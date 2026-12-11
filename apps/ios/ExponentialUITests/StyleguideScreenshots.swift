@@ -675,11 +675,13 @@ final class StyleguideScreenshots: XCTestCase {
         // Typing `#` in the composer opens THE search list as a bottom sheet,
         // its input focused and prefilled with the token after the `#`.
         let composerField = anyElement(app, identified: "new-composer-field")
-        // EXP-1558: the field is a block editor in a scroll view; its empty
-        // first line sits at the top, so a centre tap can miss it. Tap the
-        // first line and wait for the keyboard before typing.
-        for dy in [0.25, 0.5, 0.15] where !app.keyboards.firstMatch.exists {
-            composerField.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: dy)).tap()
+        // EXP-1558: the field is a block editor in a scroll view. #EXP-2696:
+        // its text holds the two issue chips (a tap on one opens the issue)
+        // and nothing below them takes focus, so tap the text's empty end
+        // (right of the last chip) and wait for the keyboard before typing.
+        let composerText = composerField.textViews.firstMatch
+        for (dx, dy) in [(0.95, 0.8), (0.95, 0.5), (0.95, 0.2)] where !app.keyboards.firstMatch.exists {
+            composerText.coordinate(withNormalizedOffset: CGVector(dx: dx, dy: dy)).tap()
             _ = app.keyboards.firstMatch.waitForExistence(timeout: Wait.nav)
         }
         app.typeText("Explain #")

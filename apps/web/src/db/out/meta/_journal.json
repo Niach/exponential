@@ -2413,8 +2413,15 @@
     {
       "idx": 344,
       "version": "7",
-      "when": 1796951665016,
-      "tag": "0345_exp2696_composer_draft_state",
+      "when": 1796953994342,
+      "tag": "0345_exp2680_mcp_event_subscriptions",
+      "breakpoints": true
+    },
+    {
+      "idx": 345,
+      "version": "7",
+      "when": 1796970080775,
+      "tag": "0346_exp2696_composer_draft_state",
       "breakpoints": true
     }
   ]

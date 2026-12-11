@@ -346,8 +346,15 @@ export const NOUN_TOOLS: readonly NounSpec[] = [
     name: `mcp_servers`,
     label: `MCP servers`,
     group: `agents`,
-    blurb: `A team's MCP servers for coding sessions (never .mcp.json): list, create, delete.`,
-    ops: { list: `mcp_servers_list`, create: `mcp_servers_add`, delete: `mcp_servers_remove` },
+    blurb: `A team's MCP servers for coding sessions (never .mcp.json): list, create, delete; events (its MCP events + the team's subscriptions), subscribe, unsubscribe (#EXP-2680: occurrences become team events upstream.<server>.<name>).`,
+    ops: {
+      list: `mcp_servers_list`,
+      events: `mcp_servers_events`,
+      create: `mcp_servers_add`,
+      delete: `mcp_servers_remove`,
+      subscribe: `mcp_servers_subscribe`,
+      unsubscribe: `mcp_servers_unsubscribe`,
+    },
   },
   // ── Sessions ──
   {

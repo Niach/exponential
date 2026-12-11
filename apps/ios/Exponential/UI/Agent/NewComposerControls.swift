@@ -7,11 +7,10 @@ import SwiftUI
 // = the same Select `readOnly`: muted text, no chevron, never opens), and the
 // top row is THE genUI Tabs. Both mount through `GenUISelectSurface`.
 
-/// The variant the top row's Tabs wear. #EXP-2696: genUI's `quiet` variant
-/// (the sliding indicator) lands in its own PR; until then the row wears
-/// `pill`, here and nowhere else, so the switch is this one line.
+/// The variant the top row's Tabs wear. #EXP-2696: genUI's `quiet` (no
+/// track, the sliding indicator), here and nowhere else.
 enum NewComposerTabsStyle {
-    static let variant = "pill"
+    static let variant = "quiet"
 }
 
 /// One bottom-row value: THE genUI Select, subtle trigger. Its trigger hugs
@@ -99,13 +98,16 @@ struct ComposerFieldSelect: View {
     }
 }
 
-/// THE genUI Tabs over one run of the top row's tabs. `selected` outside
-/// this run = none of its tabs lit (the row splits at the devices' divider).
+/// THE genUI Tabs over the top row's visible tabs: the devices' divider is
+/// the first device's `separatorBefore`, an agent's glyph wears its colour.
+/// `selected` outside the row (an overflow pick) = none lit.
 struct ComposerTabsSurface: View {
     let surfaceId: String
     let tabs: [NewComposer.Tab]
     /// A tab's glyph (an app icon or concept name) by value.
     let icons: [String: String]
+    /// A tab's icon colour by value (agents).
+    var iconColors: [String: String] = [:]
     let selected: String
     var maxWidth: CGFloat = 360
     let onPick: (String) -> Void
@@ -114,6 +116,8 @@ struct ComposerTabsSurface: View {
         let items: [CardJSON] = tabs.map { tab in
             var fields: [String: CardJSON] = ["label": .string(tab.label), "value": .string(tab.value)]
             if let icon = icons[tab.value] { fields["icon"] = .string(icon) }
+            if let color = iconColors[tab.value] { fields["iconColor"] = .string(color) }
+            if tab.separatorBefore { fields["separatorBefore"] = .bool(true) }
             return .object(fields)
         }
         let value = tabs.contains { $0.value == selected } ? selected : ""

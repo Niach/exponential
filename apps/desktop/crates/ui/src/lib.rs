@@ -349,6 +349,7 @@ mod update;
 mod user_avatar;
 mod window_frame;
 mod window_hooks;
+mod window_tab;
 #[cfg(target_os = "linux")]
 mod x11_dialog_type;
 pub mod window_size;
@@ -425,6 +426,8 @@ use gpui_component::dock::{panel_handle, register_panel};
 /// `gpui_component::init(cx)` and before any window opens.
 pub fn init(cx: &mut App) {
     eui_gpui::view::init(cx);
+    // #EXP-2700: Tab walks the window's tab stops with nothing focused.
+    window_tab::init(cx);
     // #LOGS-5: Home is the landing screen; its dawn mark rasters meanwhile.
     chat_screen::warm_dawn(cx);
     // #LOGS-6: the fonts an issue page shapes load off the main thread.

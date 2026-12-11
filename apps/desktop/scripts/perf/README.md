@@ -63,6 +63,21 @@ $P --table runs   # net p50 / p95 per scenario × arm (labels <arm>/r<N>, median
 
 **Compositor priority (from 2026-12-09, #EXP-2555).** Stressed arms run the private compositor's threads at nice −10 through rtkit (`LAG_COMP_NICE`, default on for `--mode stressed`), which is what a shipped eDE asks for itself since #4232. The installed compositor on mint (0.2.46) predates that, and at nice 0 beside the busy loops it was starved: on master, stressed hover went from 46.2 to 40.2 ms, key from 47.1 to 34.8 and wheel from 12.2 to 5.6 with only the compositor reniced. **Every stressed table before 2026-12-09 ran with the starved compositor, Chrome's included.** With it at −10, Chrome's stressed hover, key and click are ~19 ms.
 
+**Every click row before 2026-12-10 timed a skeleton board (#EXP-2698).** The bench seed (`lag_seed_db`, `seed_shapes_of`) wrote its issues without a `priority`. In the store that column is NULL, and hydrate drops a row whose `priority` is null (`dropping unhydratable row`). So the IDE on this rig had no issues: every board showed the loading skeleton, and a click switched between two skeletons. The seed now writes `priority: none`, and the boards show their rows, as on a real account. A click on a real board costs more: master's idle click went from ~17-24 to ~44 ms. Older click rows (#EXP-2569, #EXP-2617, #EXP-2693) compare skeleton boards only. Hover, key and wheel happen on Home and are unaffected.
+
+### Row chips mount their Selects on press (#EXP-2698), 2026-12-11, mint
+
+The IDE was built from master 8fdb9eeb (with #72), and the compositor from the same commit. Every issue row used to mount two invisible genUI Selects under its Priority and Status chips. A board switch shows new rows, so it built ~48 surfaces (~150 `eui.layout` calls) in the click frame. Now a press arms the Select first. Net p50 / p95 in ms, 8 interleaved rounds in alternating order (480 hover and wheel, 320 key and 240 click samples per arm), master run twice, seed with priorities (real boards):
+
+| scenario | branch stressed | master stressed (×2) | branch idle | master idle (×2) |
+|---|---|---|---|---|
+| hover | 12.3 / 17.8 | 12.1 / 17.9 · 12.4 / 18.0 | 19.0 / 25.2 * | 12.0 / 24.7 · 11.0 / 24.8 |
+| wheel | 4.4 / 15.7 | 4.9 / 15.7 · 4.0 / 15.7 | 8.6 / 15.6 | 8.5 / 18.3 · 8.8 / 18.2 |
+| key | 10.1 / 20.2 | 10.4 / 19.9 · 9.7 / 19.7 | 9.7 / 18.6 | 8.0 / 18.2 · 8.3 / 18.0 |
+| click | **34.0 / 55.5** | 57.7 / 86.9 · 59.6 / 86.2 | **25.6 / 38.0** | 45.4 / 52.1 · 40.2 / 51.8 |
+
+\* Idle hover is bimodal per arm: each run settles at ~9 or ~20 ms. With 10 more idle rounds (18 in all, 1,080 samples per arm), the branch is 10.0 / 24.8 against master's 9.8 / 24.5 and 10.1 / 24.4. On the same rig before #72 (fcde46e4, 8 rounds, Chrome alongside), click went 75 / 103 → 45 / 61 stressed and 40 / 50 → 25 / 29 idle. Chrome was 16 / 25 and 10 / 25. The gate is `lag_bench::board_switch_mounts_no_row_selects`: at most 32 genUI surface layouts per board switch (master: ~146).
+
 ### Whole frames under load removed (#EXP-2693), 2026-12-10, mint
 
 Compositor and IDE built from master 483a50fc; the branch drops the

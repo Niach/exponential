@@ -89,11 +89,13 @@ struct TriggerForm: View {
         // FIRST ROW of the trigger card — the embedded strip — not a capsule
         // under a "Trigger" heading.
         Section {
-            GlassSegmentedControl(
+            GenUITabsBar(
+                surfaceId: "trigger-kind",
                 options: ["schedule", "event"],
                 selection: draft.kind,
+                fill: true,
                 label: { $0 == "schedule" ? "Schedule" : "On event" },
-                style: .embedded,
+                identifier: { "trigger-kind-\($0)" },
                 onSelect: { draft.kind = $0 }
             )
             .listRowInsets(EdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8))

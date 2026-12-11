@@ -634,12 +634,14 @@ describe(`mcpServers.test / probe`, () => {
       error: null,
     })
     const methods = provider.mcpRequests.map((request) => request.body.method)
-    expect(methods).toEqual([`initialize`, `notifications/initialized`, `tools/list`])
+    // #EXP-2680: server/discover first; this 2025 server answers 404, so the
+    // client falls back to initialize (its session id carried after).
+    expect(methods).toEqual([`server/discover`, `initialize`, `notifications/initialized`, `tools/list`])
     expect(provider.mcpRequests[0]!.headers.get(`accept`)).toBe(
       `application/json, text/event-stream`
     )
-    expect(provider.mcpRequests[2]!.headers.get(`mcp-session-id`)).toBe(`sess-1`)
-    expect(provider.mcpRequests[2]!.headers.get(`authorization`)).toBe(`Bearer live`)
+    expect(provider.mcpRequests[3]!.headers.get(`mcp-session-id`)).toBe(`sess-1`)
+    expect(provider.mcpRequests[3]!.headers.get(`authorization`)).toBe(`Bearer live`)
   })
 
   it(`reports not connected, and a refused credential, without throwing`, async () => {
@@ -680,12 +682,15 @@ describe(`mcpServers.test / probe`, () => {
   })
 
   it(`probe: an open server is none, an unreachable one says so`, async () => {
-    vi.stubGlobal(`fetch`, async () =>
-      new Response(JSON.stringify({ jsonrpc: `2.0`, id: 1, result: {} }), {
-        status: 200,
-        headers: { "content-type": `application/json` },
-      })
-    )
+    // An open 2025 server: no server/discover (404), initialize answers.
+    vi.stubGlobal(`fetch`, async (_url: string, init: RequestInit = {}) => {
+      const body = init.body ? (JSON.parse(String(init.body)) as { id?: number; method?: string }) : {}
+      if (body.method !== `initialize`) return new Response(body.id === undefined ? null : `not found`, { status: body.id === undefined ? 202 : 404 })
+      return new Response(
+        JSON.stringify({ jsonrpc: `2.0`, id: body.id, result: { protocolVersion: `2025-06-18`, capabilities: {}, serverInfo: { name: `linear`, version: `1` } } }),
+        { status: 200, headers: { "content-type": `application/json` } }
+      )
+    })
     await expect(
       callerFor().probe({ teamId: TEAM, url: `https://mcp.linear.app/mcp` })
     ).resolves.toMatchObject({ auth: `none`, reachable: true, suggestedName: `linear` })

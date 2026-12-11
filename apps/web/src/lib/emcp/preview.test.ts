@@ -182,6 +182,10 @@ export const PREVIEW_KINDS: Record<string, EntityRefKind[]> = {
   exponential_mcp_servers_create: [],
   exponential_mcp_servers_list: [],
   exponential_mcp_servers_delete: [],
+  // #EXP-2680
+  exponential_mcp_servers_events: [],
+  exponential_mcp_servers_subscribe: [],
+  exponential_mcp_servers_unsubscribe: [],
   exponential_people_add: [`member`],
   exponential_people_list: [`list`, `member`],
   exponential_notifications_list: [`list`, `notification`],

@@ -112,7 +112,7 @@ export function fakeProvider(options: FakeProviderOptions = {}): FakeProvider {
         }
         if (body.method === `initialize`) {
           return json(
-            { jsonrpc: `2.0`, id: body.id, result: { protocolVersion: `2025-06-18`, capabilities: {} } },
+            { jsonrpc: `2.0`, id: body.id, result: { protocolVersion: `2025-06-18`, capabilities: { tools: {} }, serverInfo: { name: `fake`, version: `1.0.0` } } },
             200,
             { "mcp-session-id": `sess-1` }
           )
@@ -121,7 +121,7 @@ export function fakeProvider(options: FakeProviderOptions = {}): FakeProvider {
           return new Response(null, { status: 202 })
         }
         if (body.method === `tools/list`) {
-          const tools = Array.from({ length: options.tools ?? 3 }, (_, i) => ({ name: `t${i}` }))
+          const tools = Array.from({ length: options.tools ?? 3 }, (_, i) => ({ name: `t${i}`, inputSchema: { type: `object` } }))
           const sse =
             `: keep-alive\n\n` +
             `event: message\ndata: ${JSON.stringify({ jsonrpc: `2.0`, method: `notifications/progress` })}\n\n` +
@@ -133,4 +133,79 @@ export function fakeProvider(options: FakeProviderOptions = {}): FakeProvider {
     },
   }
   return provider
+}
+
+// #EXP-2680: a fake MCP 2026-07-28 server (no sessions, `server/discover`)
+// that advertises the Events extension (SEP-3415) with one event,
+// `issue.created`, offered by `delivery`. `events/poll` answers the queued
+// occurrences after the cursor; `events/subscribe` first runs `verify`
+// (the webhook verification the server does inside the call).
+export const EVENTS_URL = `https://events.example.com/mcp`
+
+export interface FakeEventsServer {
+  fetch: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>
+  requests: Array<{ headers: Headers; body: Record<string, unknown> }>
+  occurrences: Array<{ eventId: string; name: string; timestamp: string; data: unknown }>
+  subscribed: Array<Record<string, unknown>>
+  unsubscribed: Array<Record<string, unknown>>
+  verify: ((params: Record<string, unknown>) => Promise<void>) | null
+}
+
+export function fakeEventsServer(options: { delivery?: string[]; events?: boolean } = {}): FakeEventsServer {
+  const server: FakeEventsServer = {
+    requests: [],
+    occurrences: [],
+    subscribed: [],
+    unsubscribed: [],
+    verify: null,
+    fetch: async (input, init = {}) => {
+      const url = typeof input === `string` ? input : input.toString()
+      if (url !== EVENTS_URL || (init.method ?? `GET`).toUpperCase() !== `POST`) return new Response(null, { status: 405 })
+      const headers = new Headers(init.headers)
+      const body = JSON.parse(String(init.body)) as Record<string, unknown>
+      server.requests.push({ headers, body })
+      if (body.id === undefined) return new Response(null, { status: 202 })
+      const params = (body.params ?? {}) as Record<string, unknown>
+      const reply = (result: Record<string, unknown>) => json({ jsonrpc: `2.0`, id: body.id, result: { resultType: `complete`, ...result } })
+      switch (body.method) {
+        case `server/discover`:
+          return reply({
+            supportedVersions: [`2026-07-28`],
+            capabilities: { tools: {}, ...(options.events === false ? {} : { extensions: { "io.modelcontextprotocol/events": {} } }) },
+            _meta: { "io.modelcontextprotocol/serverInfo": { name: `fake-events`, version: `1.0.0` } },
+            ttlMs: 0,
+            cacheScope: `private`,
+          })
+        case `tools/list`:
+          return reply({ tools: [{ name: `t0`, inputSchema: { type: `object` } }], ttlMs: 0, cacheScope: `private` })
+        case `events/list`:
+          return reply({
+            events: [
+              {
+                name: `issue.created`,
+                description: `An issue was created`,
+                delivery: options.delivery ?? [`poll`, `webhook`],
+                inputSchema: { type: `object` },
+                payloadSchema: { type: `object` },
+              },
+            ],
+          })
+        case `events/poll`: {
+          const after = params.cursor === null ? server.occurrences.length : Number(String(params.cursor).replace(`c-`, ``))
+          const events = server.occurrences.slice(after).map((event, i) => ({ ...event, cursor: `c-${after + i + 1}` }))
+          return reply({ events, cursor: `c-${server.occurrences.length}`, truncated: false, hasMore: false, nextPollMs: 30000 })
+        }
+        case `events/subscribe`:
+          server.subscribed.push(params)
+          if (server.verify) await server.verify(params)
+          return reply({ id: `sub_1`, refreshBefore: `2099-01-01T00:00:00.000Z`, cursor: `c-${server.occurrences.length}`, truncated: false })
+        case `events/unsubscribe`:
+          server.unsubscribed.push(params)
+          return reply({})
+        default:
+          return json({ jsonrpc: `2.0`, id: body.id, error: { code: -32601, message: `Method not found` } }, 404)
+      }
+    },
+  }
+  return server
 }

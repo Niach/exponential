@@ -350,7 +350,7 @@ jobs:
       - uses: ./.github/actions/apt-mirror
       - name: Linux system deps (wgpu/gpui)
         run: |
-          sudo apt-get install -y \
+          bash "$GITHUB_WORKSPACE/.github/actions/apt-mirror/apt-install.sh" -y \
             libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libxcb1-dev \
             libssl-dev libfontconfig1-dev pkg-config \
             libx11-dev libxi-dev libxtst-dev libpipewire-0.3-dev clang
@@ -719,7 +719,7 @@ jobs:
       - uses: ./.github/actions/apt-mirror
       - name: Linux system deps (smithay)
         run: |
-          sudo apt-get install -y \
+          bash "$GITHUB_WORKSPACE/.github/actions/apt-mirror/apt-install.sh" -y \
             libxkbcommon-dev libpixman-1-dev libwayland-dev pkg-config \
             libudev-dev libinput-dev libgbm-dev libseat-dev libdrm-dev xwayland libegl1 \
             libpipewire-0.3-dev libclang-dev pipewire wireplumber dbus
@@ -779,10 +779,10 @@ jobs:
       - uses: ./.github/actions/apt-mirror
       - name: Linux system deps (smithay) and the user's session bus
         run: |
-          sudo apt-get install -y libxkbcommon-dev libpixman-1-dev libwayland-dev pkg-config dbus dbus-user-session
+          bash "$GITHUB_WORKSPACE/.github/actions/apt-mirror/apt-install.sh" -y libxkbcommon-dev libpixman-1-dev libwayland-dev pkg-config dbus dbus-user-session
           # A space's apps that ask for the GPU draw in software: lavapipe,
           # vkcube/vulkaninfo, eglinfo.
-          sudo apt-get install -y mesa-vulkan-drivers vulkan-tools mesa-utils
+          bash "$GITHUB_WORKSPACE/.github/actions/apt-mirror/apt-install.sh" -y mesa-vulkan-drivers vulkan-tools mesa-utils
           # `busctl --user` reaches the user manager over the session bus.
           [ -S "$XDG_RUNTIME_DIR/bus" ] || { systemctl --user daemon-reload; systemctl --user start dbus.socket; }
           busctl --user call org.freedesktop.systemd1 /org/freedesktop/systemd1 org.freedesktop.DBus.Peer Ping
@@ -828,7 +828,7 @@ jobs:
       - uses: ./.github/actions/apt-mirror
       - name: Linux system deps (wgpu/gpui, wayland)
         run: |
-          sudo apt-get install -y \
+          bash "$GITHUB_WORKSPACE/.github/actions/apt-mirror/apt-install.sh" -y \
             libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libxcb1-dev libssl-dev libfontconfig1-dev \
             libx11-dev libxi-dev libxtst-dev pkg-config clang
       - uses: dtolnay/rust-toolchain@stable
@@ -861,7 +861,7 @@ jobs:
       - uses: ./.github/actions/apt-mirror
       - name: Linux system deps (smithay + wgpu/gpui)
         run: |
-          sudo apt-get install -y \
+          bash "$GITHUB_WORKSPACE/.github/actions/apt-mirror/apt-install.sh" -y \
             libxkbcommon-dev libpixman-1-dev libwayland-dev pkg-config libxcb1-dev libssl-dev libfontconfig1-dev clang \
             mesa-vulkan-drivers libegl1
       - uses: dtolnay/rust-toolchain@stable

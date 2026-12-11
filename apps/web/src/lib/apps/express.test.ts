@@ -36,6 +36,17 @@ describe(`versionWrite`, () => {
     await expect(versionWrite(pkg)).rejects.toThrow(/surfaceVar/)
   })
 
+  // #VAPP-327: a format 7 write runs App Express's checker, not only the envelope and IR schema.
+  it(`a format 7 envelope the checker refuses is refused, naming the finding`, async () => {
+    const { hash: _h, signature: _s, ...env } = v7(`time-tracker`)
+    const body = env.body as { records: Record<string, { fields: Record<string, unknown> }>; actions: Record<string, unknown> }
+    const kind = Object.keys(body.records)[0]!
+    // Schema-valid IR, but a Text literal into every field of an insert: a type error only the checker sees.
+    const fields = Object.fromEntries(Object.keys(body.records[kind]!.fields).map((f) => [f, `"text"`]))
+    const bad = { ...env, body: { ...body, actions: { ...body.actions, broken: { params: [], uses: [], steps: [{ op: `insert`, kind, fields: { ...fields, nope: `1` } }] } } } }
+    await expect(versionWrite(bad)).rejects.toThrow(/refused by the checker: .* at \/actions\/broken/)
+  })
+
   it(`a wrong content address is refused`, async () => {
     expect(await expressIssue({ ...v7(`crm`), hash: `blake3:${`0`.repeat(64)}` })).toMatch(/hash/)
     expect(await expressIssue({ formatVersion: 6 })).toBe(FORMAT6_RETIRED)

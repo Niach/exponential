@@ -39,7 +39,8 @@ import com.exponential.app.domain.TreeGuides
 import com.exponential.app.ui.components.AgentRunMark
 import com.exponential.app.ui.components.ChatMenuItem
 import com.exponential.app.ui.components.DEFAULT_AGENT
-import com.exponential.app.ui.components.GlassSegmentedControl
+import com.exponential.app.ui.components.GenUiTab
+import com.exponential.app.ui.components.GenUiTabsBar
 import com.exponential.app.ui.components.SessionRow
 import com.exponential.app.ui.components.StatusIcon
 import com.exponential.app.ui.components.TreeGuidesRow
@@ -128,12 +129,11 @@ fun sessionScreenTreeItems(
 }
 
 /**
- * #EXP-1732: THE tabs under the header row = THE existing segmented control
- * ([GlassSegmentedControl]), testId `session-tabs`: each option the label,
- * then its count as a muted number when not null. Labels only, no icons;
- * TAB SIZING: every segment hugs its label (+ count), never stretched to
- * equal widths nor squeezed, and the strip scrolls sideways when it
- * overflows (never wrapping).
+ * #EXP-1732 / #EXP-2696: THE tabs under the header row = THE genUI Tabs
+ * ([GenUiTabsBar], `pill`), testId `session-tabs`: each tab the label, then
+ * its count (genUI's muted `count`) when not null. Labels only, no icons;
+ * every tab hugs its label (+ count). An empty counted tab is disabled
+ * (#EXP-1834): it stays in the row but never opens.
  */
 @Composable
 fun SessionScreenTabs(
@@ -144,47 +144,15 @@ fun SessionScreenTabs(
 ) {
     // #FEED-271: no tabs (an agent, the Assistant) = no strip at all.
     if (tabs.isEmpty()) return
-    Box(
+    GenUiTabsBar(
+        tabs = tabs.map { GenUiTab(it.tab.wire, it.label, count = it.count, disabled = it.disabled) },
+        selected = active.wire,
+        onSelect = { wire -> SessionScreen.Tab.of(wire)?.let(onSelect) },
         modifier = modifier
             .fillMaxWidth()
             .padding(start = 12.dp, end = 12.dp, bottom = 8.dp)
             .testTag(SessionScreen.TestIds.TABS),
-    ) {
-        Box(Modifier.horizontalScroll(rememberScrollState())) {
-            GlassSegmentedControl(
-                options = tabs.map { it.tab },
-                selected = active,
-                label = { tab -> tabs.firstOrNull { it.tab == tab }?.label ?: tab.label },
-                onSelect = onSelect,
-                testTag = { tab -> SessionScreen.TestIds.tab(tab) },
-                trailing = { tab -> segmentCount(tabs.firstOrNull { it.tab == tab }?.count) },
-                description = { tab ->
-                    val entry = tabs.firstOrNull { it.tab == tab }
-                    entry?.count?.let { "${entry.label}, $it" }
-                },
-                hug = true,
-                // #EXP-1834: an empty counted tab is disabled, never opened.
-                disabled = { tab -> tabs.firstOrNull { it.tab == tab }?.disabled == true },
-            )
-        }
-    }
-}
-
-/** A segment's muted count after its label (null = none). */
-private fun segmentCount(count: Int?): (@Composable () -> Unit)? {
-    if (count == null) return null
-    return { SessionTabCount(count) }
-}
-
-@Composable
-private fun SessionTabCount(count: Int) {
-    Spacer(Modifier.width(6.dp))
-    Text(
-        "$count",
-        style = MaterialTheme.typography.labelMedium,
-        color = MaterialTheme.colorScheme.onSurface.copy(alpha = TextEmphasis.Tertiary),
-        maxLines = 1,
-        softWrap = false,
+        surfaceId = "session-tabs",
     )
 }
 

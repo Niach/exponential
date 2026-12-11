@@ -16,24 +16,26 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.exponential.app.domain.VoiceCall
-import com.exponential.app.ui.components.GlassSegmentedControl
+import com.exponential.app.ui.components.GenUiTabsBar
 import kotlinx.coroutines.delay
 
 // FEED-272 (voice-call.json `tabs`): THE Chat | Voice tabs on top of the
-// call surface (the filled segmented control, equal segments, the same look
-// x4). Voice = the call screen as before; Chat = the agent's main chat with
+// call surface (#EXP-2696: THE genUI Tabs, `pill`, equal segments via
+// `fill`, the same look x4). Voice = the call screen as before; Chat = the agent's main chat with
 // the call docked as the pill's row ([CallChatBar], drawn by the chat screen
 // in place of its header). Switching never ends, mutes or re-dials the call.
 
 @Composable
 fun CallTabs(active: VoiceCall.Tab, onSelect: (VoiceCall.Tab) -> Unit, modifier: Modifier = Modifier) {
-    GlassSegmentedControl(
+    GenUiTabsBar(
         options = VoiceCall.Tabs.ORDER,
         selected = active,
         label = VoiceCall.Tabs::label,
         onSelect = onSelect,
-        testTag = VoiceCall.Tabs::testId,
+        key = { it.wire },
         modifier = modifier.fillMaxWidth().testTag(VoiceCall.Tabs.TABS_ID),
+        fill = true,
+        surfaceId = "call-tabs",
     )
 }
 

@@ -10,6 +10,7 @@ import { appAccessLevel } from "@/lib/apps/records-service"
 import { toolCallsOf } from "@/lib/emcp/audit"
 import { requestViaApp } from "@/lib/emcp/via-app"
 import type { McpAccess } from "@/lib/emcp/scope"
+import { publishedReader } from "@/lib/apps/app-reader"
 
 type Executor = Pick<typeof defaultDb, `select`>
 
@@ -23,7 +24,7 @@ export async function verifiedViaApp(
 ): Promise<string | null> {
   try {
     const [app] = await executor
-      .select({ id: apps.id, teamId: apps.teamId, package: apps.package, publishedVersion: apps.publishedVersion })
+      .select({ id: apps.id, teamId: apps.teamId, package: apps.package, draftPackage: apps.draftPackage, express: apps.express, publishedVersion: apps.publishedVersion })
       .from(apps)
       .where(and(eq(apps.id, claim.appId), isNull(apps.deletedAt)))
       .limit(1)
@@ -35,7 +36,8 @@ export async function verifiedViaApp(
       .limit(1)
     if (!member) return null
     const access = await appAccessLevel(executor, app.id, userId)
-    const functions = (app.package as { functions?: unknown } | null)?.functions
+    // #VAPP-327: the published envelope's functions, else the format 6 package's.
+    const functions = publishedReader(app)?.pkg.functions
     const accepted = calls.every((call) => viaAppAccepted({ version: claim.version, publishedVersion: app.publishedVersion, access, functions, call }))
     return accepted ? app.id : null
   } catch (error) {

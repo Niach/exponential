@@ -556,6 +556,9 @@ fn every_case_list_is_replayed() {
             &["parseCases", "declareCases", "readCases", "cacheKeyCases", "valueCases", "bannerCases"],
         ),
         (&fixture::upstream()["device"], &["routeCases", "answerCases", "claimCases", "bannerCases", "urlCases"]),
+        // #EXP-2680: the hub's half (upstream.json `events` is the server's,
+        // but for `advertisedCases`, replayed below).
+        (&fixture::hub()["events"], &["listChangedCases", "reconnectCases", "streamCases"]),
         (
             fixture::exposes(),
             &[
@@ -948,5 +951,78 @@ fn hub_client_relative_paths() {
     }
     for bad in ["", "/etc/passwd", "../x", "a/../b", "a\\b", "a\0b", "a//b", "./x", "a/"] {
         assert!(!hub_client::relative_path_ok(bad), "{bad:?}");
+    }
+}
+
+// ---------------------------------------------------------------- events (#EXP-2680)
+
+use emcp::contract::events::{self, StreamInput, StreamState};
+
+#[test]
+fn events_constants_match() {
+    let h = &fixture::hub()["events"];
+    assert_eq!(h["streamMethod"], events::STREAM_METHOD);
+    assert_eq!(h["listenFilter"], events::listen_filter());
+    assert_eq!(h["heartbeatMs"].as_u64(), Some(events::HEARTBEAT_MS));
+    assert_eq!(h["deadAfterHeartbeats"].as_u64(), Some(events::DEAD_AFTER_HEARTBEATS));
+    assert_eq!(h["resyncMs"].as_u64(), Some(events::RESYNC_MS));
+    assert_eq!(h["reconnect"]["baseMs"].as_u64(), Some(events::RECONNECT_BASE_MS));
+    assert_eq!(h["reconnect"]["maxMs"].as_u64(), Some(events::RECONNECT_MAX_MS));
+    let u = &fixture::upstream()["events"];
+    assert_eq!(u["extension"], events::EXTENSION);
+    assert_eq!(u["device"]["listProcedure"], events::DEVICE_LIST_PROCEDURE);
+    assert_eq!(u["device"]["forwardProcedure"], events::DEVICE_FORWARD_PROCEDURE);
+    assert_eq!(u["device"]["batchMax"].as_u64(), Some(events::DEVICE_BATCH_MAX as u64));
+}
+
+#[test]
+fn events_list_changed_cases() {
+    for case in fixture::hub()["events"]["listChangedCases"].as_array().unwrap() {
+        let got = events::list_changed_action(s(&case["method"])).map(|action| action.as_str());
+        assert_eq!(got, opt_str(&case["expected"]), "{}", case["method"]);
+    }
+}
+
+#[test]
+fn events_reconnect_cases() {
+    for case in fixture::hub()["events"]["reconnectCases"].as_array().unwrap() {
+        let attempt = case["attempt"].as_u64().unwrap() as u32;
+        assert_eq!(Some(events::reconnect_delay_ms(attempt)), case["expected"].as_u64(), "attempt {attempt}");
+    }
+}
+
+#[test]
+fn events_stream_cases() {
+    for case in fixture::hub()["events"]["streamCases"].as_array().unwrap() {
+        let mut state = StreamState::new(case["subscriptionId"].clone(), case["cursor"].as_str().map(str::to_string), 0);
+        let mut forward = Vec::new();
+        for input in case["inputs"].as_array().unwrap() {
+            let at = input["at"].as_u64().unwrap();
+            let input = if let Some(notification) = input.get("notification") {
+                StreamInput::Notification(notification.clone())
+            } else if let Some(result) = input.get("result") {
+                StreamInput::Result(result.clone())
+            } else {
+                StreamInput::Tick
+            };
+            forward.extend(events::event_stream_step(&mut state, at, &input));
+        }
+        let got = serde_json::json!({
+            "forward": forward,
+            "cursor": state.cursor,
+            "heartbeatMs": state.heartbeat_ms,
+            "ended": state.ended.map(|end| end.as_str()),
+            "lastError": state.last_error,
+        });
+        assert_eq!(got, case["expected"], "{}", case["name"]);
+    }
+}
+
+#[test]
+fn events_advertised_cases() {
+    for case in fixture::upstream()["events"]["advertisedCases"].as_array().unwrap() {
+        let (advertised, list_changed) = events::events_advertised(&case["capabilities"]);
+        let got = serde_json::json!({ "advertised": advertised, "listChanged": list_changed });
+        assert_eq!(got, case["expected"], "{}", case["name"]);
     }
 }

@@ -192,7 +192,7 @@ class StoreScreenshotsTest {
         composeRule.onAllNodes(hasTestTag("issue-chat-chip")).onFirst().performClick()
         // #EXP-1732: the child is a row of the Sessions tab (the Chat tab is
         // the root's own view); the row pushes its session view.
-        val sessionsTab = hasTestTag(SessionScreen.TestIds.tab(SessionScreen.Tab.Sessions))
+        val sessionsTab = genUiTab(SessionScreen.TestIds.TABS, SessionScreen.Tab.Sessions.label)
         flow.waitFor(sessionsTab, SYNC_TIMEOUT)
         composeRule.onNode(sessionsTab).performClick()
         val steeredRow = hasTestTag("${SessionScreen.TestIds.SESSIONS}-row") and

@@ -43,6 +43,9 @@ import com.exponential.app.ui.ci.CiSurface
 import com.exponential.app.ui.components.ComposerSubmitButton
 import com.exponential.app.ui.components.ComposerToolButton
 import com.exponential.app.ui.components.GenUiSelect
+import com.exponential.app.ui.components.GenUiTab
+import com.exponential.app.ui.components.GenUiTabsBar
+import com.exponential.app.ui.components.GenUiTabsVariant
 import com.exponential.app.ui.components.GlassDropdownMenu
 import com.exponential.app.ui.components.GlassMenuItem
 import com.exponential.app.ui.components.GlassPill
@@ -71,13 +74,8 @@ import kotlinx.serialization.json.putJsonObject
 // the keyboard: the field Selects (shrinking, then scrolling behind a fade),
 // then `+` and the primary action pinned right, never shrinking.
 
-/**
- * The ONE call site of the tabs' genUI variant: `quiet` (the sliding
- * indicator) lands with genUI's own PR; until then the `pill` variant.
- */
-internal const val NEW_COMPOSER_TABS_VARIANT = "pill"
-
-private const val TAB_CHANGE = "new-composer-tab"
+/** The ONE call site of the tabs' genUI variant: `quiet` (the sliding indicator). */
+internal const val NEW_COMPOSER_TABS_VARIANT = GenUiTabsVariant.QUIET
 
 /** The widest one bottom-row Select gets before it ellipsizes. */
 private val FIELD_MAX = 220.dp
@@ -119,31 +117,10 @@ internal fun shortTabLabel(label: String): String =
 
 private const val TAB_LABEL_MAX = 12
 
-private fun tabsNode(id: String, tabs: List<NewComposer.Tab>, selected: String, icons: Map<String, String>) = buildJsonObject {
-    put("id", id)
-    put("component", "Tabs")
-    putJsonObject("props") {
-        put("variant", NEW_COMPOSER_TABS_VARIANT)
-        put("value", selected)
-        put(
-            "tabs",
-            JsonArray(
-                tabs.map { tab ->
-                    buildJsonObject {
-                        put("label", tab.label)
-                        put("value", tab.value)
-                        icons[tab.value]?.let { put("icon", it) }
-                    }
-                },
-            ),
-        )
-    }
-    putJsonObject("on") { putJsonObject("change") { putJsonObject("event") { put("name", TAB_CHANGE) } } }
-}
-
 /**
- * The top row: genUI Tabs (one group per divider: the devices stand after a
- * vertical Separator), the selection shared. [icons] = each tab's glyph.
+ * The top row: THE genUI Tabs (`quiet`), the devices after a divider
+ * (`separatorBefore` on the first device, new-composer.json). [icons] = each
+ * tab's glyph, [iconColors] = an agent's colour on its glyph.
  */
 @Composable
 internal fun NewComposerTabsRow(
@@ -152,22 +129,23 @@ internal fun NewComposerTabsRow(
     icons: Map<String, String>,
     onPick: (String) -> Unit,
     modifier: Modifier = Modifier,
+    iconColors: Map<String, String> = emptyMap(),
 ) {
-    // ONE Tabs node (one selection): the genUI Tabs has no divider yet, so the
-    // devices follow the agents in the same row (new-composer.json
-    // `separatorBefore` returns with the `quiet` variant).
-    val tree = remember(tabs, selected, icons) {
-        tabsNode("tabs", tabs.map { it.copy(label = shortTabLabel(it.label)) }, selected, icons)
-    }
-    val pick = rememberUpdatedState(onPick)
-    CiSurface(
-        surfaceId = "new-composer-tabs",
-        tree = tree,
-        modifier = modifier.testTag(NewComposer.TestIds.TABS),
-        onAction = { name, _, payload ->
-            if (name != TAB_CHANGE) return@CiSurface
-            (payload?.get("value") as? JsonPrimitive)?.content?.let { pick.value(it) }
+    GenUiTabsBar(
+        tabs = tabs.map { tab ->
+            GenUiTab(
+                value = tab.value,
+                label = shortTabLabel(tab.label),
+                icon = icons[tab.value],
+                iconColor = iconColors[tab.value],
+                separatorBefore = tab.separatorBefore,
+            )
         },
+        selected = selected,
+        onSelect = onPick,
+        modifier = modifier.testTag(NewComposer.TestIds.TABS),
+        variant = NEW_COMPOSER_TABS_VARIANT,
+        surfaceId = "new-composer-tabs",
     )
 }
 
@@ -317,6 +295,8 @@ internal fun NewComposerPage(
     plusEnabled: Boolean = true,
     /** The `+`'s anchored add-file menu. */
     plusAnchor: @Composable () -> Unit = {},
+    /** An agent tab's colour on its glyph (`iconColor`, by tab value). */
+    tabIconColors: Map<String, String> = emptyMap(),
     /** The pending files, the field's error, the starting row (under the text). */
     strip: @Composable () -> Unit = {},
     /** What stands over the bottom row (the `@`/`:` rows, a caption). */
@@ -357,6 +337,7 @@ internal fun NewComposerPage(
             tabs = tabs.visible,
             selected = tabs.selected,
             icons = tabIcons,
+            iconColors = tabIconColors,
             onPick = onPickTab,
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
         )

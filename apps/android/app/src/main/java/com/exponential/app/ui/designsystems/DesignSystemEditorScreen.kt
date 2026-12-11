@@ -58,7 +58,7 @@ import com.exponential.app.ui.components.GlassComposer
 import com.exponential.app.ui.components.GlassDropdownMenu
 import com.exponential.app.ui.components.GlassMenuItem
 import com.exponential.app.ui.components.GlassPill
-import com.exponential.app.ui.components.GlassSegmentedControl
+import com.exponential.app.ui.components.GenUiTabsBar
 import com.exponential.app.ui.components.GlassSheet
 import com.exponential.app.ui.components.GlassSheetRow
 import com.exponential.app.ui.components.GlassTextField
@@ -159,13 +159,14 @@ fun DesignSystemEditorScreen(
                     }
                 } else null,
                 tabs = {
-                    GlassSegmentedControl(
+                    GenUiTabsBar(
                         options = DesignSystemPages.TABS_PHONE,
                         selected = tab,
                         label = { DesignSystemPages.Copy.TABS.getValue(it) },
                         onSelect = { tab = it },
                         modifier = Modifier.padding(horizontal = 16.dp).testTag(DesignSystemPages.TestIds.TABS),
-                        testTag = { "${DesignSystemPages.TestIds.TABS}-$it" },
+                        fill = true,
+                        surfaceId = "design-system-tabs",
                     )
                 },
             )

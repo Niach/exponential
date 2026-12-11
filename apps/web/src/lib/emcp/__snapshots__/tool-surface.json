@@ -6215,6 +6215,88 @@
       }
     },
     {
+      "name": "exponential_mcp_servers_events",
+      "title": null,
+      "description": "An MCP server's events (its events/list: name, description, delivery, inputSchema; null = it offers no MCP events, or it runs on a device) and the team's subscriptions to them. Each delivered occurrence is a team event upstream.<server>.<name>.",
+      "annotations": {
+        "readOnlyHint": true
+      },
+      "_meta": null,
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "exponential_mcp_servers_subscribe",
+      "title": null,
+      "description": "Subscribe the team (or, with appId, an app binding that declares this server as an upstream) to one event of an MCP server, as your connection. Owner only. Delivery is picked from the event's: webhook (https instance), poll, or the device the server runs on. Each occurrence becomes the team event upstream.<server>.<name>.",
+      "annotations": null,
+      "_meta": null,
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "arguments": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {}
+          },
+          "appId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "exponential_mcp_servers_unsubscribe",
+      "title": null,
+      "description": "Remove a subscription to an MCP server's event (subscriptionId from mcp_servers events). Owner only.",
+      "annotations": null,
+      "_meta": null,
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "subscriptionId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "subscriptionId"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
       "name": "exponential_attachments_upload",
       "title": null,
       "description": "Upload a file to an issue (issueId: UUID or identifier), or without issueId a loose file in your session's team for sessions_send attachmentIds. With dataBase64: uploads the bytes now (base64 inflates ~33%). Without it: returns attachmentId, a 10-minute signed uploadUrl and a ready curl line for filename/contentType (+ optional commentId); then call again with attachmentId alone to finalize. Images (png/jpeg/webp/gif/avif, 10 MB) and video/audio (50 MB) return \"markdown\" to embed; other types (50 MB) land in Files, no markdown, never embed. Storage limits apply.",
@@ -6454,6 +6536,9 @@
         "exponential_mcp_servers_list",
         "exponential_mcp_servers_add",
         "exponential_mcp_servers_remove",
+        "exponential_mcp_servers_events",
+        "exponential_mcp_servers_subscribe",
+        "exponential_mcp_servers_unsubscribe",
         "exponential_attachments_upload",
         "exponential_attachments_delete",
         "exponential_report_bug"
@@ -6784,6 +6869,9 @@
         "exponential_mcp_servers_list",
         "exponential_mcp_servers_add",
         "exponential_mcp_servers_remove",
+        "exponential_mcp_servers_events",
+        "exponential_mcp_servers_subscribe",
+        "exponential_mcp_servers_unsubscribe",
         "exponential_attachments_upload",
         "exponential_attachments_delete",
         "exponential_report_bug"
@@ -7160,8 +7248,11 @@
       "verb": null,
       "ops": {
         "list": "mcp_servers_list",
+        "events": "mcp_servers_events",
         "create": "mcp_servers_add",
-        "delete": "mcp_servers_remove"
+        "delete": "mcp_servers_remove",
+        "subscribe": "mcp_servers_subscribe",
+        "unsubscribe": "mcp_servers_unsubscribe"
       }
     },
     {
@@ -8513,7 +8604,7 @@
     {
       "name": "exponential_mcp_servers",
       "title": "Read MCP servers",
-      "description": "A team's MCP servers for coding sessions (never .mcp.json): list, create, delete. Writes: exponential_mcp_servers_write. op = list{teamId, limit?, offset?}",
+      "description": "A team's MCP servers for coding sessions (never .mcp.json): list, create, delete; events (its MCP events + the team's subscriptions), subscribe, unsubscribe (#EXP-2680: occurrences become team events upstream.<server>.<name>). Writes: exponential_mcp_servers_write. op = list{teamId, limit?, offset?} | events{id}",
       "annotations": {
         "title": "Read MCP servers",
         "readOnlyHint": true
@@ -8527,8 +8618,11 @@
             "type": "string",
             "enum": [
               "list",
+              "events",
               "create",
-              "delete"
+              "delete",
+              "subscribe",
+              "unsubscribe"
             ]
           }
         },
@@ -8541,7 +8635,7 @@
     {
       "name": "exponential_mcp_servers_write",
       "title": "Change MCP servers",
-      "description": "A team's MCP servers for coding sessions (never .mcp.json): list, create, delete. Reads: exponential_mcp_servers. Never delete ids from a list result. op = create{teamId, url, name?, secrets?} | delete{id}",
+      "description": "A team's MCP servers for coding sessions (never .mcp.json): list, create, delete; events (its MCP events + the team's subscriptions), subscribe, unsubscribe (#EXP-2680: occurrences become team events upstream.<server>.<name>). Reads: exponential_mcp_servers. Never delete ids from a list result. op = create{teamId, url, name?, secrets?} | delete{id} | subscribe{id, name, arguments?, appId?} | unsubscribe{id, subscriptionId}",
       "annotations": {
         "title": "Change MCP servers",
         "readOnlyHint": false,
@@ -8556,7 +8650,9 @@
             "type": "string",
             "enum": [
               "create",
-              "delete"
+              "delete",
+              "subscribe",
+              "unsubscribe"
             ]
           }
         },

@@ -14,8 +14,8 @@ import type { AgentTrigger } from "@exp/db-schema/domain"
 import { newWebhookSecret, verifyWebhook, WEBHOOK, webhookEvent, webhookPath, webhookStatus } from "@exp/emcp/webhooks"
 import { db } from "@/db/connection"
 import { appHookNonces, appHooks, mcpCalls, teamMembers } from "@/db/schema"
-import { auditFiring, loadAutomationApp, runAutomation, wakeAppAgent, type AutomationApp } from "@/lib/apps/automations"
-import { runnableTriggers, triggerAutomationName, wakeTriggers } from "@/lib/agents/app-triggers"
+import { appRunTriggers, auditFiring, loadAutomationApp, runAutomation, wakeAppAgent, type AutomationApp } from "@/lib/apps/automations"
+import { triggerAutomationName, wakeTriggers } from "@/lib/agents/app-triggers"
 import { openSecret, sealSecret } from "@/lib/emcp/vault"
 import { hookSlot } from "@/lib/apps/hook-slot"
 import { appBaseUrl } from "@/lib/notification-email-policy"
@@ -128,7 +128,7 @@ export async function handleWebhookDelivery(request: Request, appId: string, nam
   const app: AutomationApp | null = await loadAutomationApp(appId)
   if (!app) return refuse(`unknownHook`)
   const listening = (t: AgentTrigger) => t.kind === `webhook` && t.name === name
-  const runs = runnableTriggers(app.triggers, app.package).filter((r) => listening(r.trigger))
+  const runs = appRunTriggers(app).filter((r) => listening(r.trigger))
   const wakes = wakeTriggers(app.triggers).filter(listening)
   // #VAPP-347: the published body's `on` handlers on `hook.<slug>.<name>`.
   const hookEvent = hookEventName(app.slug, name)

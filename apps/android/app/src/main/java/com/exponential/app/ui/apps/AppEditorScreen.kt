@@ -109,7 +109,6 @@ import com.exponential.app.ui.components.FloatingComposer
 import com.exponential.app.ui.components.GlassComposer
 import com.exponential.app.ui.components.GlassPill
 import com.exponential.app.ui.components.GlassPillDefaults
-import com.exponential.app.ui.components.GlassSegmentedControl
 import com.exponential.app.ui.components.GlassTextField
 import com.exponential.app.ui.components.LocalDetailHaze
 import com.exponential.app.ui.components.LocalToaster

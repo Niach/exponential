@@ -56,6 +56,21 @@ export async function validateExpressPackage(pkg: unknown): Promise<ExpressEnvel
   return (env.hash === undefined ? { ...env, hash: envelopeHash(env) } : env) as ExpressEnvelope
 }
 
+/** #VAPP-327: a format 7 envelope a person or an agent writes: the envelope
+ *  and IR checks (`validateExpressPackage`), then App Express's checker
+ *  (`check`, the engine's wasm) on its body; any finding refuses the write
+ *  with the findings listed. */
+export async function checkedExpressPackage(pkg: unknown): Promise<ExpressEnvelope> {
+  const envelope = await validateExpressPackage(pkg)
+  const { writeCheckFindings } = await import(`@/lib/apps/express-migrate/engine-check`)
+  const findings = await writeCheckFindings(envelope)
+  if (findings.length > 0) {
+    const more = findings.length > 10 ? `; and ${findings.length - 10} more` : ``
+    throw new TRPCError({ code: `BAD_REQUEST`, message: `package is refused by the checker: ${findings.slice(0, 10).join(`; `)}${more} (docs/spec/apps.md A5)` })
+  }
+  return envelope
+}
+
 /** The screens' package of an envelope (null = not a loadable format 7 app). */
 export function expressView(pkg: unknown): Record<string, unknown> | null {
   if (!pkg) return null
@@ -85,7 +100,7 @@ export interface VersionWrite {
  *  test is a `testDropped:<code>` warning), any other coded issue refuses
  *  with the issues listed. A format 7 envelope is checked as is. */
 export async function versionWrite(pkg: unknown, triggers: unknown = null): Promise<VersionWrite> {
-  if (isExpressEnvelope(pkg)) return { envelope: await validateExpressPackage(pkg), package6: null, warnings: [] }
+  if (isExpressEnvelope(pkg)) return { envelope: await checkedExpressPackage(pkg), package6: null, warnings: [] }
   const package6 = validateAppPackage(pkg) as unknown as Record<string, unknown>
   const converted = convertPackage6({ package: package6, triggers })
   // An issue the records service still covers from the format 6 source
@@ -101,4 +116,14 @@ export async function versionWrite(pkg: unknown, triggers: unknown = null): Prom
   if (Object.keys(converted.assets).length > 0) throw new TRPCError({ code: `BAD_REQUEST`, message: `the converted package carries assets, which synced apps do not store yet` })
   const dropped = converted.issues.filter((i) => serverKept(i.path)).map((i) => ({ ...i, code: `${i.path.startsWith(`/tests`) ? `testDropped` : `serverKept`}:${i.code}` }))
   return { envelope: await validateExpressPackage(converted.envelope), package6, warnings: [...dropped, ...converted.warnings] }
+}
+
+/** The team MCP servers a format 7 body reads: its `upstreams` (a host key)
+ *  and every `mcp` port scoped to a server (the converter's form of a
+ *  format 6 `upstreams` entry), sorted. */
+export function expressUpstreams(body: unknown): string[] {
+  const b = isObject(body) ? body : {}
+  const ports = isObject(b.ports) ? Object.values(b.ports) : []
+  const scoped = ports.flatMap((p) => (isObject(p) && p.kind === `mcp` && isObject(p.scope) && typeof p.scope.server === `string` ? [p.scope.server] : []))
+  return [...new Set([...(Array.isArray(b.upstreams) ? b.upstreams.filter((u): u is string => typeof u === `string`) : []), ...scoped])].sort()
 }

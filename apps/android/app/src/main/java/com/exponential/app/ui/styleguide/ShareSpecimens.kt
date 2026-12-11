@@ -113,6 +113,7 @@ private fun SpecimenComposer(testId: String, text: String, attachments: List<Pen
             NewComposerPage(
                 tabs = tabs,
                 tabIcons = icons,
+                tabIconColors = specimenAgents.filter { !it.assistant }.associate { NewComposer.agentTab(it.agentId) to it.color },
                 onPickTab = {},
                 onBack = {},
                 more = {},

@@ -77,7 +77,8 @@ import com.exponential.app.ui.components.FailedActionToast
 import com.exponential.app.ui.components.GlassAlert
 import com.exponential.app.ui.components.GlassAlertAction
 import com.exponential.app.ui.components.GlassPill
-import com.exponential.app.ui.components.GlassSegmentedControl
+import com.exponential.app.ui.components.GenUiTabsBar
+import com.exponential.app.ui.components.GenUiTabsVariant
 import com.exponential.app.ui.components.GroupDivider
 import com.exponential.app.ui.components.PickerRow
 import com.exponential.app.ui.components.PrList
@@ -231,18 +232,9 @@ fun RepoPageScreen(
             // #EXP-2227: six tabs; on phones the strip scrolls sideways. A
             // pushed Code page (a folder, a file, Go to file) has none.
             if (!pushed) {
-                Box(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
-                    GlassSegmentedControl(
-                        options = RepoPage.TABS.map { it.id },
-                        selected = tab,
-                        label = { id -> RepoPage.TABS.firstOrNull { it.id == id }?.label ?: id },
-                        onSelect = {
-                            picked = true
-                            tab = it
-                        },
-                        testTag = { id -> "repo-tab-$id" },
-                        hug = true,
-                    )
+                RepoTabsBar(selected = tab) {
+                    picked = true
+                    tab = it
                 }
             }
             when {
@@ -708,4 +700,20 @@ private fun formatBytes(bytes: Long): String = when {
     bytes < 1024 -> "$bytes B"
     bytes < 1024 * 1024 -> String.format(java.util.Locale.US, "%.1f KB", bytes / 1024.0)
     else -> String.format(java.util.Locale.US, "%.1f MB", bytes / (1024.0 * 1024.0))
+}
+
+/** #EXP-2227 / #EXP-2696: the repo page's six tabs = THE genUI Tabs
+ *  (`quiet`: six don't fit a phone and a pill row can't scroll; quiet
+ *  scrolls sideways), testId `repo-tabs`; the CI specimens draw the same row. */
+@Composable
+internal fun RepoTabsBar(selected: String, modifier: Modifier = Modifier, onSelect: (String) -> Unit) {
+    GenUiTabsBar(
+        options = RepoPage.TABS.map { it.id },
+        selected = selected,
+        label = { id -> RepoPage.TABS.firstOrNull { it.id == id }?.label ?: id },
+        onSelect = onSelect,
+        modifier = modifier.fillMaxWidth().testTag("repo-tabs"),
+        variant = GenUiTabsVariant.QUIET,
+        surfaceId = "repo-tabs",
+    )
 }

@@ -366,7 +366,7 @@
         {
           "id": "agents",
           "label": "Agents",
-          "count": 18
+          "count": 21
         },
         {
           "id": "sessions",
@@ -420,11 +420,14 @@
         {
           "id": "agents",
           "label": "Agents",
-          "count": 3,
+          "count": 6,
           "rows": [
             "exponential_mcp_servers_list",
             "exponential_mcp_servers_create",
-            "exponential_mcp_servers_delete"
+            "exponential_mcp_servers_delete",
+            "exponential_mcp_servers_events",
+            "exponential_mcp_servers_subscribe",
+            "exponential_mcp_servers_unsubscribe"
           ]
         }
       ]

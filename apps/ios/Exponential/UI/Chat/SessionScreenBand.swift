@@ -145,10 +145,9 @@ struct ChatTreeItems: Equatable {
 }
 
 /// #EXP-1732: THE header tabs under the chat header, on every kind: THE
-/// segmented control (`GlassSegmentedControl`), its options the screen's
-/// `tabs` in order, each the label followed by its count as a muted number
-/// (none at 0; #EXP-1834: an empty counted tab is a disabled segment,
-/// muted and not pressable). Labels only, never icons; each segment sized to its label;
+/// genUI Tabs (#EXP-2696, `pill` through `GenUITabsBar`), its options the
+/// screen's `tabs` in order, each the label followed by its count badge
+/// (none at 0; #EXP-1834: an empty counted tab does not take a pick). Labels only, never icons; each segment sized to its label;
 /// past the phone's width it scrolls sideways (never wraps, never icon-only).
 struct SessionScreenTabs: View {
     let tabs: [SessionScreen.TabEntry]
@@ -180,26 +179,13 @@ struct SessionScreenTabs: View {
     }
 
     private var control: some View {
-        GlassSegmentedControl(
+        GenUITabsBar(
+            surfaceId: SessionScreen.TestIds.tabs,
             options: tabs.map(\.id),
             selection: selection,
             label: { entry($0)?.label ?? $0.label },
             identifier: { "\(SessionScreen.TestIds.tabs)-\($0.rawValue)" },
-            accessory: { id in
-                entry(id)?.count.map { count in
-                    AnyView(
-                        Text("\(count)")
-                            .font(.expSubheadline.weight(.medium).monospacedDigit())
-                            .foregroundStyle(.white.opacity(TextOpacity.tertiary))
-                            .lineLimit(1)
-                    )
-                }
-            },
-            accessoryGap: 4,
-            spokenLabel: { id in
-                entry(id).flatMap { tab in tab.count.map { "\(tab.label) \($0)" } }
-            },
-            hugging: true,
+            count: { entry($0)?.count },
             // #EXP-1834: an empty counted tab = THE disabled option.
             disabled: { entry($0)?.disabled ?? false },
             onSelect: onSelect
