@@ -61,9 +61,10 @@ fn strip_image_markers(text: &str) -> String {
 impl ChatScreenView {
     // ── tabs ──────────────────────────────────────────────────────────────
 
-    /// The viewer's agents (the team's rows plus their global Assistant).
+    /// The viewer's agents across every member team (#EXP-2159; the
+    /// composer has no active team, `new-composer.json` team filter).
     pub(super) fn tab_agents(&self, cx: &App) -> Vec<domain::rows::AgentDefRow> {
-        self.team_agent_defs(cx)
+        crate::session_data::member_agent_defs(cx)
     }
 
     /// The top row for the viewer now.
