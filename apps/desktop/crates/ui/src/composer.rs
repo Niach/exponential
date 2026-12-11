@@ -314,7 +314,9 @@ fn glass_composer_flat(
             .gap_1()
             .px_1p5()
             .items_end()
-            .child(v_flex().flex_1().min_w_0().py_1p5().child(field))
+            // A narrow pane (an app or design-system editor) never squeezes
+            // the text below 10rem: the values clip first.
+            .child(v_flex().flex_1().min_w(px(160.)).py_1p5().child(field))
             .child(h_flex().flex_shrink(1.).min_w_0().overflow_hidden().items_center().pb_1().child(fields))
             .child(h_flex().flex_shrink_0().gap_1().items_center().pb_1().children(tools).children(submit));
         return match row_host {
