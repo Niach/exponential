@@ -18,6 +18,7 @@ import {
   SidebarMenu,
   SidebarMenuButton,
   SidebarMenuItem,
+  SidebarProvider,
   Skeleton,
   SurfaceCard,
   Toaster,
@@ -36,7 +37,7 @@ import { showActionOrigin, surfaceAction, type ActionEvent } from "@exp/domain-c
 import { AppBridge, type DisplayMode, type HostContext } from "../bridge"
 import { applyColorMode, applyHostContext } from "../host-theme"
 import { EXPIRED_LINE, useViewLease } from "../lease"
-import { createConsentGate, createMcpAppHost, type CallTool, type ConsentGate } from "./mcp-host"
+import { createConsentGate, createMcpAppHost, handlersActive, pollAppEvents, type CallTool, type ConsentGate } from "./mcp-host"
 import { decodeGenuiResult, type GenuiAppRead, type GenuiAppRow, type GenuiScreen } from "./result"
 
 // #VAPP-292 — the genUI view (`ui://exponential/genui`): THE web renderer
@@ -169,6 +170,14 @@ function AppSurface({ app, call, origin, openLink, screen, onScreen, hostConfirm
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [host, pkg.id, templateId, screenKey])
   useEffect(() => () => host.close(), [host])
+  // #VAPP-347: live while one of the app's handlers listens on this screen.
+  const params = screen?.params ?? {}
+  const live = handlersActive(app.on, params)
+  useEffect(() => {
+    if (!live) return
+    return pollAppEvents({ call, app, params, onEvents: () => host.store.invalidate() })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [host, call, app, live, screenKey])
   const surfaceId = applied?.host === host ? applied.surfaceId : APPS_PREVIEW.surfaceId
   useEffect(() => {
     if (applied?.host !== host) return
@@ -205,8 +214,10 @@ export function AppRun({ app, call, origin, openLink, phone, hostConfirms }: { a
     )
   }
   if (shell === `sidebar`) {
+    // #VAPP-347: the menu rows read the sidebar context; this frame has no
+    // page around it to provide one (a screened app crashed here).
     return (
-      <div className="relative flex min-h-0" data-testid={APPS_TEST_IDS.run}>
+      <SidebarProvider className="relative min-h-0" data-testid={APPS_TEST_IDS.run}>
         <nav className="shrink-0 p-2" style={{ width: APPS_SCREENS.sidebarWidth }} data-testid={APPS_TEST_IDS.previewScreens}>
           <SidebarMenu>
             {screens.map((s) => (
@@ -222,7 +233,7 @@ export function AppRun({ app, call, origin, openLink, phone, hostConfirms }: { a
         <div className="relative min-h-0 min-w-0 flex-1 border-l border-border" style={{ padding: APPS_PREVIEW.padding }}>
           {content}
         </div>
-      </div>
+      </SidebarProvider>
     )
   }
   return (

@@ -14,6 +14,7 @@ pub mod broker;
 pub mod capability;
 pub mod consent;
 pub mod contract;
+pub mod events;
 pub mod express;
 pub mod express_ports;
 #[cfg(feature = "hub")]

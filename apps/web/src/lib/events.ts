@@ -91,6 +91,13 @@ export async function emitEventInTx(tx: Tx, args: EmitEventArgs): Promise<Event>
   await tx.execute(sql`SELECT pg_notify(${EVENTS_SEQ_CHANNEL}, ${String(row.seq)})`)
   await fireEventTriggersInTx(tx, row, args.privateDetail)
   await fireWatchesOnEvent(tx, row)
+  // #VAPP-347: the apps listening on the log (their `on` handlers and record
+  // triggers) run once the row is committed; what a run wrote runs nothing.
+  if (!row.origin?.startsWith(`run:`)) {
+    void import(`@/lib/apps/app-events`)
+      .then((m) => m.onEventCommitted(row))
+      .catch((err) => console.error(`[app-events] dispatch failed:`, err))
+  }
   return row
 }
 

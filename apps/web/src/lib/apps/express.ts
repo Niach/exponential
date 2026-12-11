@@ -11,6 +11,7 @@ import { TRPCError } from "@trpc/server"
 import { checkEnvelope, convertPackage6, envelopeHash, verifyEnvelope, type ConvertIssue } from "@exponential_app/eui/host/package7"
 import { validateAppPackage } from "@/lib/apps/package"
 import { hostView } from "@exp/eengine/express-host"
+import { eventDecls } from "@exp/eengine/express-events"
 import { APP_PACKAGE_MAX_BYTES } from "@exp/domain-contract/apps"
 
 export type ExpressEnvelope = Record<string, unknown> & { format: `exponential-app`; version: 7; id: string; hash: string }
@@ -38,6 +39,9 @@ export async function expressIssue(pkg: unknown, options: { cap?: boolean } = {}
   if (`refused` in check) return `package is refused: ${check.refused}${check.detail ? ` (${check.detail})` : ``}`
   const view = hostView(pkg)
   if (`refused` in view) return `package is refused: ${view.refused} (an app's versions are kind "app")`
+  // #VAPP-347: its `events` and `on` (express-events.json `declareCases`).
+  const decls = eventDecls((pkg as { body: Record<string, unknown> }).body)
+  if (`errors` in decls) return `package is refused: ${decls.errors.map((e) => `${e.code} at ${e.path}`).join(`; `)} (docs/spec/apps.md §7.0)`
   const verified = await verifyEnvelope(pkg, { allowUnsigned: true })
   if (verified.status === `invalid`) return `package is refused: ${verified.code}${verified.detail ? ` (${verified.detail})` : ``}: send it without hash and signature, or with the correct ones`
   return null

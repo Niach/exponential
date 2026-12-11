@@ -1,0 +1,476 @@
+{
+  "format": "exponential-app",
+  "version": 7,
+  "kind": "app",
+  "id": "board-kanban",
+  "packageVersion": "1.0.0",
+  "engine": 1,
+  "name": "Board kanban",
+  "description": "One board's issues as a kanban that updates live, in Exponential and in any MCP Apps host (Claude, ChatGPT).",
+  "body": {
+    "templates": {
+      "boards": {
+        "data": {
+          "boards": {
+            "rows": [],
+            "count": 0
+          }
+        },
+        "bindings": [
+          {
+            "path": "/boards",
+            "source": "exp:boards"
+          }
+        ],
+        "components": [
+          {
+            "id": "root",
+            "component": "Page",
+            "title": "Boards",
+            "children": [
+              "list"
+            ]
+          },
+          {
+            "id": "list",
+            "component": "List",
+            "divided": true,
+            "children": {
+              "componentId": "boardRow",
+              "path": "/boards/rows"
+            }
+          },
+          {
+            "id": "boardRow",
+            "component": "Row",
+            "title": {
+              "@path": "name"
+            },
+            "subtitle": {
+              "@path": "prefix"
+            },
+            "icon": "square-kanban",
+            "on": {
+              "press": {
+                "functionCall": {
+                  "@call": "app_navigate",
+                  "args": {
+                    "screen": "board",
+                    "params": {
+                      "board": {
+                        "@path": "id"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        ]
+      },
+      "board": {
+        "data": {
+          "issues": {
+            "rows": [],
+            "count": 0
+          }
+        },
+        "bindings": [
+          {
+            "path": "/issues",
+            "source": "exp:issues?board=${params.board}&limit=200"
+          }
+        ],
+        "components": [
+          {
+            "id": "root",
+            "component": "Page",
+            "title": "Board",
+            "subtitle": {
+              "@call": "pluralize",
+              "args": {
+                "value": {
+                  "@path": "/issues/count"
+                },
+                "zero": "No issues",
+                "one": "1 issue",
+                "other": "{count} issues"
+              }
+            },
+            "children": [
+              "kanban"
+            ]
+          },
+          {
+            "id": "kanban",
+            "component": "Grid",
+            "columns": {
+              "base": 1,
+              "md": 4
+            },
+            "gap": "md",
+            "children": [
+              "col_backlog",
+              "col_in_progress",
+              "col_in_review",
+              "col_done"
+            ]
+          },
+          {
+            "id": "col_backlog",
+            "component": "Card",
+            "children": [
+              "head_backlog",
+              "list_backlog"
+            ]
+          },
+          {
+            "id": "head_backlog",
+            "component": "Stack",
+            "direction": "horizontal",
+            "gap": "xs",
+            "children": [
+              "title_backlog",
+              "count_backlog"
+            ]
+          },
+          {
+            "id": "title_backlog",
+            "component": "Text",
+            "variant": "label",
+            "text": "Backlog"
+          },
+          {
+            "id": "count_backlog",
+            "component": "Text",
+            "variant": "muted",
+            "text": {
+              "@call": "formatNumber",
+              "args": {
+                "decimals": 0,
+                "value": {
+                  "@call": "expr",
+                  "args": {
+                    "expr": "size(orElse(i.rows, []).filter(x, x.status == \"backlog\"))",
+                    "default": 0,
+                    "vars": {
+                      "i": {
+                        "@path": "/issues"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          {
+            "id": "list_backlog",
+            "component": "List",
+            "gap": "xs",
+            "children": {
+              "componentId": "card_backlog",
+              "path": "/issues/rows"
+            }
+          },
+          {
+            "id": "card_backlog",
+            "component": "Row",
+            "title": {
+              "@path": "title"
+            },
+            "subtitle": {
+              "@path": "identifier"
+            },
+            "visible": {
+              "@call": "expr",
+              "args": {
+                "expr": "s == \"backlog\"",
+                "default": false,
+                "vars": {
+                  "s": {
+                    "@path": "status"
+                  }
+                }
+              }
+            }
+          },
+          {
+            "id": "col_in_progress",
+            "component": "Card",
+            "children": [
+              "head_in_progress",
+              "list_in_progress"
+            ]
+          },
+          {
+            "id": "head_in_progress",
+            "component": "Stack",
+            "direction": "horizontal",
+            "gap": "xs",
+            "children": [
+              "title_in_progress",
+              "count_in_progress"
+            ]
+          },
+          {
+            "id": "title_in_progress",
+            "component": "Text",
+            "variant": "label",
+            "text": "In progress"
+          },
+          {
+            "id": "count_in_progress",
+            "component": "Text",
+            "variant": "muted",
+            "text": {
+              "@call": "formatNumber",
+              "args": {
+                "decimals": 0,
+                "value": {
+                  "@call": "expr",
+                  "args": {
+                    "expr": "size(orElse(i.rows, []).filter(x, x.status == \"in_progress\"))",
+                    "default": 0,
+                    "vars": {
+                      "i": {
+                        "@path": "/issues"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          {
+            "id": "list_in_progress",
+            "component": "List",
+            "gap": "xs",
+            "children": {
+              "componentId": "card_in_progress",
+              "path": "/issues/rows"
+            }
+          },
+          {
+            "id": "card_in_progress",
+            "component": "Row",
+            "title": {
+              "@path": "title"
+            },
+            "subtitle": {
+              "@path": "identifier"
+            },
+            "visible": {
+              "@call": "expr",
+              "args": {
+                "expr": "s == \"in_progress\"",
+                "default": false,
+                "vars": {
+                  "s": {
+                    "@path": "status"
+                  }
+                }
+              }
+            }
+          },
+          {
+            "id": "col_in_review",
+            "component": "Card",
+            "children": [
+              "head_in_review",
+              "list_in_review"
+            ]
+          },
+          {
+            "id": "head_in_review",
+            "component": "Stack",
+            "direction": "horizontal",
+            "gap": "xs",
+            "children": [
+              "title_in_review",
+              "count_in_review"
+            ]
+          },
+          {
+            "id": "title_in_review",
+            "component": "Text",
+            "variant": "label",
+            "text": "In review"
+          },
+          {
+            "id": "count_in_review",
+            "component": "Text",
+            "variant": "muted",
+            "text": {
+              "@call": "formatNumber",
+              "args": {
+                "decimals": 0,
+                "value": {
+                  "@call": "expr",
+                  "args": {
+                    "expr": "size(orElse(i.rows, []).filter(x, x.status == \"in_review\"))",
+                    "default": 0,
+                    "vars": {
+                      "i": {
+                        "@path": "/issues"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          {
+            "id": "list_in_review",
+            "component": "List",
+            "gap": "xs",
+            "children": {
+              "componentId": "card_in_review",
+              "path": "/issues/rows"
+            }
+          },
+          {
+            "id": "card_in_review",
+            "component": "Row",
+            "title": {
+              "@path": "title"
+            },
+            "subtitle": {
+              "@path": "identifier"
+            },
+            "visible": {
+              "@call": "expr",
+              "args": {
+                "expr": "s == \"in_review\"",
+                "default": false,
+                "vars": {
+                  "s": {
+                    "@path": "status"
+                  }
+                }
+              }
+            }
+          },
+          {
+            "id": "col_done",
+            "component": "Card",
+            "children": [
+              "head_done",
+              "list_done"
+            ]
+          },
+          {
+            "id": "head_done",
+            "component": "Stack",
+            "direction": "horizontal",
+            "gap": "xs",
+            "children": [
+              "title_done",
+              "count_done"
+            ]
+          },
+          {
+            "id": "title_done",
+            "component": "Text",
+            "variant": "label",
+            "text": "Done"
+          },
+          {
+            "id": "count_done",
+            "component": "Text",
+            "variant": "muted",
+            "text": {
+              "@call": "formatNumber",
+              "args": {
+                "decimals": 0,
+                "value": {
+                  "@call": "expr",
+                  "args": {
+                    "expr": "size(orElse(i.rows, []).filter(x, x.status == \"done\"))",
+                    "default": 0,
+                    "vars": {
+                      "i": {
+                        "@path": "/issues"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          {
+            "id": "list_done",
+            "component": "List",
+            "gap": "xs",
+            "children": {
+              "componentId": "card_done",
+              "path": "/issues/rows"
+            }
+          },
+          {
+            "id": "card_done",
+            "component": "Row",
+            "title": {
+              "@path": "title"
+            },
+            "subtitle": {
+              "@path": "identifier"
+            },
+            "visible": {
+              "@call": "expr",
+              "args": {
+                "expr": "s == \"done\"",
+                "default": false,
+                "vars": {
+                  "s": {
+                    "@path": "status"
+                  }
+                }
+              }
+            }
+          }
+        ]
+      }
+    },
+    "screens": [
+      {
+        "template": "boards",
+        "title": "Boards",
+        "icon": "square-kanban"
+      },
+      {
+        "template": "board",
+        "title": "Board",
+        "icon": "square-kanban",
+        "nav": false,
+        "exposed": {
+          "description": "One board's issues as a live kanban",
+          "params": {
+            "board": {
+              "required": true,
+              "description": "The board's id"
+            }
+          }
+        }
+      }
+    ],
+    "catalogId": "https://ui.exponential.at/catalogs/exponential-app/v1",
+    "sources": [
+      "exp:boards",
+      "exp:issues"
+    ],
+    "on": [
+      {
+        "event": "issue.*",
+        "args": {
+          "boardId": "$params.board"
+        }
+      },
+      {
+        "event": "label.*",
+        "args": {
+          "boardId": "$params.board"
+        }
+      }
+    ]
+  }
+}

@@ -5704,6 +5704,38 @@ export const appHookNonces = pgTable(
   (table) => [primaryKey({ columns: [table.hookId, table.nonce] }), index(`idx_app_hook_nonces_created`).on(table.createdAt)]
 )
 
+// #VAPP-347 (event core P4, @exp/eengine fixtures/express-events.json
+// REPLAY): the server's replay of the team event log into an app's `on`
+// handlers and its agent's record triggers. SERVER-ONLY, never a shape.
+// `app_event_cursors` = the (tx_id, seq) of the last row the catch-up read
+// for the app, in the log's reading order (events.tx_id: only rows of
+// transactions older than every running one, so it never steps over a row
+// that commits later; it re-reads from there after a restart); `app_event_runs` =
+// one claim per (app, event seq, handler): a handler (`on:<index>`) or the
+// record triggers (`triggers`) run at most once per event, whichever path
+// (the post-commit dispatch, the catch-up, a second process) gets there.
+export const appEventCursors = pgTable(`app_event_cursors`, {
+  appId: uuid(`app_id`)
+    .primaryKey()
+    .references(() => apps.id, { onDelete: `cascade` }),
+  txId: xid8(`tx_id`).notNull().default(sql`'0'::xid8`),
+  seq: bigint({ mode: `number` }).notNull().default(0),
+  updatedAt: timestamp(`updated_at`, { withTimezone: true }).notNull().defaultNow(),
+})
+
+export const appEventRuns = pgTable(
+  `app_event_runs`,
+  {
+    appId: uuid(`app_id`)
+      .notNull()
+      .references(() => apps.id, { onDelete: `cascade` }),
+    seq: bigint({ mode: `number` }).notNull(),
+    handler: varchar({ length: 64 }).notNull(),
+    createdAt: timestamp(`created_at`, { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [primaryKey({ columns: [table.appId, table.seq, table.handler] }), index(`idx_app_event_runs_created`).on(table.createdAt)]
+)
+
 // #EXP-1491: the eMCP audit, one row per MCP tool call on /api/mcp (and the
 // coming /api/mcp/apps), written after the call by lib/emcp/audit.ts and
 // never in its way. SERVER-ONLY, never a shape. The columns are

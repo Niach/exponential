@@ -4,6 +4,8 @@
 // open). Pure: the server builds the show answer with `inlineShowResult`, the
 // view decodes every answer with `decodeGenuiResult`.
 
+import { hostView } from "@exp/eengine/express-host"
+
 /** The validated show card (`buildSurfaceCard`'s, kind `surface`). */
 export interface InlineCard {
   kind: `surface`
@@ -25,6 +27,9 @@ export interface GenuiAppRow {
 
 /** `exponential_apps {op: "get"}`'s answer (the fields the view reads). */
 export interface GenuiAppRead {
+  /** #VAPP-347: a format 7 app's `on` handlers (its body's; the view polls
+   *  `exponential_events_poll` while one is active and re-reads on a match). */
+  on?: unknown[]
   id: string
   slug: string
   name: string
@@ -79,6 +84,18 @@ export function toolJson(result: ToolResultLike): { ok: true; data: unknown } | 
   }
 }
 
+/** #VAPP-347: `apps get` answers a format 7 app as its envelope: the view
+ *  runs the screens' package `hostView` projects (express-host.json), and
+ *  keeps the body's `on` handlers for the live poll. */
+export function appRead(data: Record<string, unknown>): GenuiAppRead {
+  const app = data as unknown as GenuiAppRead
+  const pkg = app.package
+  if (!isObject(pkg) || pkg.format !== `exponential-app`) return app
+  const view = hostView(pkg)
+  const body = isObject(pkg.body) ? pkg.body : {}
+  return { ...app, package: `ok` in view ? view.view : null, ...(Array.isArray(body.on) ? { on: body.on } : {}) }
+}
+
 /** What a bound tool's answer draws. */
 export function decodeGenuiResult(result: ToolResultLike): GenuiScreen {
   const decoded = toolJson(result)
@@ -88,7 +105,7 @@ export function decodeGenuiResult(result: ToolResultLike): GenuiScreen {
     return { kind: `card`, card: data.card as unknown as InlineCard }
   }
   if (isObject(data) && typeof data.slug === `string` && typeof data.id === `string` && `package` in data) {
-    return { kind: `app`, app: data as unknown as GenuiAppRead, ...(result._meta?.[HOST_CONFIRMS_META] === true ? { hostConfirms: true } : {}) }
+    return { kind: `app`, app: appRead(data), ...(result._meta?.[HOST_CONFIRMS_META] === true ? { hostConfirms: true } : {}) }
   }
   if (Array.isArray(data) && data.every((row) => isObject(row) && typeof row.slug === `string` && typeof row.name === `string` && typeof row.id === `string`)) {
     return { kind: `apps`, apps: data as GenuiAppRow[] }

@@ -15,6 +15,8 @@
 | `actions` | `{name: {params, requires?, uses: [port], on?: [Trigger], expose?, steps: [Step], ensures?}}` |
 | `screens` | format 6 A2UI 1.0 screens, unchanged; `Event("name")` runs action `name` with origin `gesture` |
 | `tests` | `[{name, given, run, expect}]`, the same shape as `express-actions.json` cases |
+| `events` | `[{name, payloadSchema?}]`: what the app emits on the team event log (§7.0; hosts and the server read it, the engine never does) |
+| `on` | `[{event, args?, run?}]`: what the app listens to on the team event log (§7.0) |
 
 **Types** are strings in one small grammar: `Int`, `Dec`, `Money`, `Text`, `Bool`, `Date`, `DateTime`, `File`, `enum(a, b, …)`, `Ref<Kind>`, `List<T>`, `T?`, a record kind name (an embedded value), and in port signatures a port-kind shape name. `Money` is `Dec` with a display hint (typing treats them as one type).
 

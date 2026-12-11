@@ -1106,6 +1106,11 @@ RustBuffer uniffi_eengine_ffi_fn_func_express_entry_hash(RustBuffer entry_json, 
 RustBuffer uniffi_eengine_ffi_fn_func_express_eval(RustBuffer request_json, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_FN_FUNC_EXPRESS_EVENTS
+#define UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_FN_FUNC_EXPRESS_EVENTS
+RustBuffer uniffi_eengine_ffi_fn_func_express_events(RustBuffer request_json, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_FN_FUNC_EXPRESS_HOST_ARGS
 #define UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_FN_FUNC_EXPRESS_HOST_ARGS
 RustBuffer uniffi_eengine_ffi_fn_func_express_host_args(RustBuffer request_json, RustCallStatus *_Nonnull out_status
@@ -1513,6 +1518,12 @@ uint16_t uniffi_eengine_ffi_checksum_func_express_entry_hash(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_CHECKSUM_FUNC_EXPRESS_EVAL
 #define UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_CHECKSUM_FUNC_EXPRESS_EVAL
 uint16_t uniffi_eengine_ffi_checksum_func_express_eval(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_CHECKSUM_FUNC_EXPRESS_EVENTS
+#define UNIFFI_FFIDEF_UNIFFI_EENGINE_FFI_CHECKSUM_FUNC_EXPRESS_EVENTS
+uint16_t uniffi_eengine_ffi_checksum_func_express_events(void
     
 );
 #endif

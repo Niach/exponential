@@ -19,6 +19,8 @@ import { runnableTriggers, triggerAutomationName, wakeTriggers } from "@/lib/age
 import { openSecret, sealSecret } from "@/lib/emcp/vault"
 import { hookSlot } from "@/lib/apps/hook-slot"
 import { appBaseUrl } from "@/lib/notification-email-policy"
+import { hookEventName, matchHandlers } from "@exp/eengine/express-events"
+import { dispatchHookEvent, listeningApps } from "@/lib/apps/app-events"
 
 export { hookSlot }
 
@@ -31,10 +33,29 @@ export function hookNames(triggers: readonly AgentTrigger[] | null | undefined):
   return names
 }
 
-/** The hook names of an app (its agent's webhook triggers). */
+/** #VAPP-347: the hooks a published format 7 body listens on: its
+ *  `webhook` ports, and its `on` handlers on `hook.$app.<name>` (or its own
+ *  slug), in that order. */
+export function bodyHookNames(slug: string, body: Record<string, unknown>): string[] {
+  const names: string[] = []
+  const add = (name: string) => void (/^[a-z][a-z0-9_]{0,63}$/.test(name) && !names.includes(name) && names.push(name))
+  const ports = body.ports && typeof body.ports === `object` ? (body.ports as Record<string, { kind?: unknown }>) : {}
+  for (const p of Object.keys(ports).sort()) if (ports[p]?.kind === `webhook`) add(p)
+  for (const h of Array.isArray(body.on) ? body.on : []) {
+    const parts = typeof h?.event === `string` ? h.event.split(`.`) : []
+    if (parts.length === 3 && parts[0] === `hook` && (parts[1] === `$app` || parts[1] === slug)) add(parts[2])
+  }
+  return names
+}
+
+/** The hook names of an app (its agent's webhook triggers, then its body's). */
 async function appHookNames(appId: string): Promise<string[]> {
   const app = await loadAutomationApp(appId)
-  return app ? hookNames(app.triggers) : []
+  if (!app) return []
+  const listening = (await listeningApps(app.teamId)).find((a) => a.id === appId)
+  const names = hookNames(app.triggers)
+  for (const name of listening ? bodyHookNames(app.slug, listening.body) : []) if (!names.includes(name)) names.push(name)
+  return names
 }
 
 export interface HookRow {
@@ -109,13 +130,17 @@ export async function handleWebhookDelivery(request: Request, appId: string, nam
   const listening = (t: AgentTrigger) => t.kind === `webhook` && t.name === name
   const runs = runnableTriggers(app.triggers, app.package).filter((r) => listening(r.trigger))
   const wakes = wakeTriggers(app.triggers).filter(listening)
-  if (runs.length === 0 && wakes.length === 0) return refuse(`unknownHook`)
+  // #VAPP-347: the published body's `on` handlers on `hook.<slug>.<name>`.
+  const hookEvent = hookEventName(app.slug, name)
+  const appBody = (await listeningApps(app.teamId)).find((a) => a.id === app.id)?.body ?? {}
+  const handlers = matchHandlers({ app: { slug: app.slug }, body: appBody, event: { seq: 0, name: hookEvent, payload: { appId: app.id, hook: name } }, params: null })
+  if (runs.length === 0 && wakes.length === 0 && handlers.length === 0) return refuse(`unknownHook`)
   const [hook] = await db.select().from(appHooks).where(and(eq(appHooks.appId, app.id), eq(appHooks.name, name))).limit(1)
   const secret = hook ? openSecret(hook.secretCiphertext, hookSlot(hook.id)) : null
   if (!hook || !secret) return refuse(`unknownHook`)
   // The hook's first trigger carries its rows: every delivery under the cap leaves exactly one there.
-  const first = runs[0]?.trigger ?? wakes[0]!
-  const firstName = triggerAutomationName(first.id)
+  const first = runs[0]?.trigger ?? wakes[0]
+  const firstName = first ? triggerAutomationName(first.id) : `on_${handlers[0]!.handler}`
   if ((await deliveriesLastMinute(app.id, automationClientId(firstName), now)) >= WEBHOOK.callsPerMinute) return refuse(`rateLimited`)
 
   const startedAt = Date.now()
@@ -150,6 +175,12 @@ export async function handleWebhookDelivery(request: Request, appId: string, nam
   const fired: { name: string; status: string }[] = []
   for (const entry of runs) fired.push({ name: entry.automation.name, status: await runAutomation(app, entry, input) })
   for (const trigger of wakes) fired.push({ name: triggerAutomationName(trigger.id), status: await wakeAppAgent(app, trigger, input) })
+  // #VAPP-347: the delivery is one `hook.<slug>.<name>` event on the log
+  // (ids only: the body stays here), and the app's handlers run on it now,
+  // the body as their `body` arg.
+  const { emitEventInTx } = await import(`@/lib/events`)
+  const row = await db.transaction((tx) => emitEventInTx(tx, { teamId: app.teamId, name: hookEvent, payload: { appId: app.id, hook: name }, emittedBy: { server: true } }))
+  for (const run of await dispatchHookEvent(row, verdict.body)) fired.push({ name: run.handler.replace(`on:`, `on_`), status: run.status })
   return json(webhookStatus(`accepted`), { ok: true, runs: fired })
 }
 

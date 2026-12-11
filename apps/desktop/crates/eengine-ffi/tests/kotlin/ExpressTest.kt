@@ -232,6 +232,48 @@ fun main(args: Array<String>) {
     }
     check(runCatching { expressHostState("{\"rows\": 1}") }.exceptionOrNull() is EngineException.Invalid) { "malformed host state" }
 
+    // #VAPP-347 express-events: an app's events on the team log, every section through `expressEvents`.
+    val ev = fixture(dir, "express-events.json")
+    fun events(req: Map<String, Any?>): Any? = Json.parse(expressEvents(Json.write(req)))
+    check(events(mapOf("fn" to "limits")) == ev["limits"]) { "events limits" }
+    for (c in list(ev["nameCases"]).map(::obj)) {
+        val a = list(c["args"])
+        val fn = c["fn"] as String
+        val req = when (fn) {
+            "appEventName" -> mapOf("fn" to "names", "slug" to a[0], "name" to a[1])
+            "recordEventName" -> mapOf("fn" to "names", "slug" to a[0], "op" to a[1])
+            "hookEventName" -> mapOf("fn" to "names", "slug" to a[0], "hook" to a[1])
+            else -> mapOf("fn" to "names", "appId" to a[0])
+        }
+        check(obj(events(req))[fn] == c["expect"]) { "events name $fn" }
+    }
+    for (c in list(ev["declareCases"]).map(::obj)) {
+        val got = events(mapOf("fn" to "decls", "body" to c["body"]))
+        check(got == c["expect"]) { "${c["id"]}: decls ${Json.write(got)}" }
+    }
+    for (c in list(ev["emitCases"]).map(::obj)) {
+        val emit = obj(c["emit"])
+        val got = events(mapOf("fn" to "emit", "slug" to c["slug"], "body" to c["body"], "name" to emit["name"], "payload" to emit["payload"]))
+        check(got == c["expect"]) { "${c["id"]}: emit ${Json.write(got)}" }
+    }
+    for (c in list(ev["descriptorCases"]).map(::obj)) {
+        val got = events(mapOf("fn" to "descriptors", "slug" to c["slug"], "body" to c["body"]))
+        check(got == c["expect"]) { "${c["id"]}: descriptors ${Json.write(got)}" }
+    }
+    for (c in list(ev["patternCases"]).map(::obj)) {
+        val got = events(mapOf("fn" to "pattern", "pattern" to c["pattern"], "name" to c["name"], "slug" to c["slug"]))
+        check(got == mapOf("matches" to c["expect"])) { "pattern ${c["pattern"]} ~ ${c["name"]}: ${Json.write(got)}" }
+    }
+    for (c in list(ev["matchCases"]).map(::obj)) {
+        val got = events(mapOf("fn" to "match", "app" to mapOf("slug" to c["slug"]), "body" to c["body"], "event" to c["event"], "params" to c["params"]))
+        check(got == c["expect"]) { "${c["id"]}: match ${Json.write(got)}" }
+    }
+    for (c in list(ev["replayCases"]).map(::obj)) {
+        val got = events(mapOf("fn" to "replay", "app" to mapOf("slug" to c["slug"]), "body" to c["body"], "cursor" to c["cursor"], "events" to c["events"]))
+        check(got == c["expect"]) { "${c["id"]}: replay ${Json.write(got)}" }
+    }
+    check(runCatching { expressEvents("{\"fn\": \"nope\"}") }.exceptionOrNull() is EngineException.Invalid) { "unknown events fn" }
+
     // A malformed request is an EngineError, never a crash.
     check(runCatching { expressCheck("{}") }.exceptionOrNull() is EngineException.Invalid) { "malformed check" }
 

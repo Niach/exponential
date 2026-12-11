@@ -359,7 +359,7 @@ async function runRecords(ctx: BrokerContext, tool: BrokerTool, input: Record<st
 
 /** One of Exponential's own tools, run in-process as the member, confined to
  * the grant's team (the same handlers, checks and attribution as /api/mcp). */
-async function callExponentialTool(ctx: BrokerContext, appId: string, name: string, args: Record<string, unknown>): Promise<Record<string, unknown>> {
+export async function callExponentialTool(ctx: BrokerContext, appId: string, name: string, args: Record<string, unknown>): Promise<Record<string, unknown>> {
   const access = buildMcpAccess({ allTeams: false, teamIds: [ctx.teamId], boardIds: [] }, new Map())
   const gates = await resolveMcpToolGates(ctx.user.id, access, null)
   // #VAPP-186: what this run writes reads "via <app>".

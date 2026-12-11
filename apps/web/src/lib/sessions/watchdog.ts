@@ -82,6 +82,8 @@ export interface WatchdogRun {
   recordsMigrated: number
   /** #VAPP-220: app automation schedules run this tick. */
   hookNoncesPruned: number
+  /** #VAPP-347: app handler and record trigger runs the catch-up made. */
+  appEventsCaughtUp: number
   /** EXP-2110: voice call records written from the relay's reports, or closed without one. */
   callReports: { stored: number; closed: number }
   /** #VAPP-239: device-routed upstream calls past their life. */
@@ -1064,6 +1066,18 @@ export async function runWatchdog(now: Date = new Date()): Promise<WatchdogRun> 
       console.error(`[watchdog] hook nonces failed`, err)
       return 0
     }),
+    // #VAPP-347: the apps' log replay from their cursors (express-events.json
+    // REPLAY), then their claims past the event retention.
+    appEventsCaughtUp: await import(`@/lib/apps/app-events`)
+      .then(async (m) => {
+        const ran = await m.catchUpAppEvents(now)
+        await m.pruneAppEventRuns(new Date(now.getTime() - contract.events.retentionDays * 24 * 60 * 60 * 1000))
+        return ran
+      })
+      .catch((err) => {
+        console.error(`[watchdog] app events failed`, err)
+        return 0
+      }),
     // #VAPP-239: device-routed upstream calls a crashed request left behind.
     deviceCallsPruned: await import(`@/lib/emcp/upstream/device-call`).then((m) => m.pruneDeviceCalls(now)).catch((err) => {
       console.error(`[watchdog] device calls failed`, err)

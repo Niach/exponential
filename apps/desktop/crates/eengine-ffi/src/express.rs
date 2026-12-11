@@ -180,3 +180,18 @@ pub fn express_host_functions(body_json: String) -> Result<String, EngineError> 
     let body: Value = serde_json::from_str(&body_json).map_err(|e| invalid(format!("body: {e}")))?;
     Ok(serde_json::to_string(&eengine::express_ports::host_functions(&body)).unwrap_or_default())
 }
+
+/// #VAPP-347: an app's events on the team log (packages/eengine/fixtures/
+/// express-events.json), one JSON request dispatching on `fn` (crate eengine
+/// `events::express_events`): `decls` {body} → `{ok}` | `{errors}`; `emit`
+/// {slug, body, name, payload?} → `{name}` | `{error, path?}`; `descriptors`
+/// {slug, body} → `[{name, payloadSchema?}]`; `pattern` {pattern, name, slug}
+/// → `{matches}`; `match` {app: {slug}, body, event, params} → `[{handler,
+/// run, args}]` (params null = the server); `replay` {app: {slug}, body,
+/// cursor, events} → `{fires, cursor}`; `names` {slug, name, op, hook, appId}
+/// → `{appEventName, recordEventName, hookEventName, runOrigin}`; `limits`.
+#[uniffi::export]
+pub fn express_events(request_json: String) -> Result<String, EngineError> {
+    let request: Value = serde_json::from_str(&request_json).map_err(|e| invalid(format!("request: {e}")))?;
+    eengine::events::express_events(&request).map(|v| v.to_string()).map_err(invalid)
+}

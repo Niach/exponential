@@ -1,0 +1,7531 @@
+{
+  "$comment": "#VAPP-347 (event core P4, plan #VAPP-346; docs/spec/apps.md \u00a77.0): AN APP LISTENS AND EMITS ON THE TEAM EVENT LOG (@exp/emcp fixtures/events.json: every row has `seq`, `name`, `board_id`, `subject`, `origin`, `payload`). Two keys of a format 7 app body that the HOSTS and the SERVER read and the engine never does (they are not express-host.json `ENGINE_BODY_KEYS`, so a host or engine that predates them ignores them and an older client keeps running the app as before; client floor: every client, nothing it reads changes). EMIT (`events: [{name, payloadSchema?}]`, `declareCases` + `emitCases`): a name is 1 to 4 lowercase dot segments (`[a-z][a-z0-9_]*`, \u2264 64 characters), unique, never starting `record.` or `hook.` (`reservedEventName`: the host writes those), at most 32. `payloadSchema` is an object schema in the subset `payloadError` evaluates (type, properties, required, items, enum, additionalProperties: false, maxLength in code points, maxItems, title, description; any other keyword = `badPayloadSchema` at its pointer, so a declared schema always means what it says). An action's `exponential` port call `events.emit(name, payload)` (exponential-port.json, an effect: it runs after the commit) is stored by the server as `emitName`: a body declaring NO `events` keeps the name as given (an app written before P4); otherwise a declared name becomes `app.<slug>.<name>` (the app's slug in its team) once the payload (absent = {}) holds the schema (`badPayload` + the first failing pointer: type, enum, maxLength, maxItems, required, properties in key order, additionalProperties, items), and any other name is refused `undeclaredEvent`. The server also writes `app.<slug>.record.<create|update|delete>` for every committed record write of the app (payload ids only, RECORD_EVENT_SCHEMA: {appId, kind (the stored kind), recordId}; the row is read under its own policy) and `hook.<slug>.<hook>` for every verified webhook delivery (HOOK_EVENT_SCHEMA {appId, hook}: the body stays with the delivery and never syncs to the team). `descriptorCases` (`appEventDescriptors`): what the app adds to `events/list` (SEP-3415 `### Listing Available Events`: `name` + `payloadSchema`), declared events first, then the three record ops when the body declares records, then one hook per `webhook` port in name order. LISTEN (`on: [{event, args?, run?}]`, at most 16): `event` is a PATTERN of segments (`[a-z0-9][a-z0-9_-]*`, `*`, or `$app` right after `app`/`hook` = the app's own slug; \u2264 128 characters): `*` matches exactly one segment, a trailing `*` one or more (`patternCases`). `args` filter by equality: key `boardId` = the row's board_id, `subject` = its subject, any other key = the payload's top-level field (a missing field never equals null); a value is a JSON scalar or `$params.<p>` (any other `$` string = `badHandlerArg`). `run` names an action of the body (`unknownAction`). WHO RUNS WHAT (`matchCases`, `matchHandlers({app: {slug}, body, event, params})`): a handler WITHOUT `$params` and WITH `run` is an APP HANDLER: the SERVER (`params: null`) runs the action once per event (origin `trigger`, as the app's owner, on the published version, no agent and no session), with the args each declared param takes from the payload by name (+ `eventName` = the name, `eventSeq` = the seq when declared). An event a run wrote (origin `run:<appId>`: every handler run and every app trigger run stamps it on what it writes) runs nothing on the server: the loop guard, no chaining; `app:<id>` origins (a member's press, an app's own action) still run. A handler WITH `$params` is a SCREEN HANDLER: it is active in a VIEW whose open screen binds every one of its `$params` (null or absent = inactive), and the view runs its `run` (a host that runs actions; the MCP Apps host only re-reads). In a view (`params` an object) every active matching handler fires (no loop guard: a view re-reads what a run wrote), `run` only for screen handlers (null = re-read: the view's bindings read again). Our own clients are live through Electric and need neither. REPLAY (`replayCases`, `replayHandlers`): the server takes the log in seq order, each seq once, nothing at or below its cursor, and moves the cursor to the highest seq it saw, fired or not; the server keeps one cursor per app and claims each (app, seq, handler) once (`app_event_runs`), so a restart or a second process re-reads from the cursor and never runs a handler twice. Replayed by TS (src/express-events.ts), Rust (crate eengine `events`), Swift and Kotlin through eengine-ffi `expressEvents` (tests/swift-express, tests/kotlin).",
+  "engine": 1,
+  "limits": {
+    "events": 32,
+    "handlers": 16,
+    "nameMax": 64,
+    "patternMax": 128,
+    "schemaDepth": 8
+  },
+  "nameCases": [
+    {
+      "fn": "appEventName",
+      "args": [
+        "kanban",
+        "card_moved"
+      ],
+      "expect": "app.kanban.card_moved"
+    },
+    {
+      "fn": "recordEventName",
+      "args": [
+        "kanban",
+        "create"
+      ],
+      "expect": "app.kanban.record.create"
+    },
+    {
+      "fn": "hookEventName",
+      "args": [
+        "kanban",
+        "stripe"
+      ],
+      "expect": "hook.kanban.stripe"
+    },
+    {
+      "fn": "runOrigin",
+      "args": [
+        "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+      ],
+      "expect": "run:aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+    }
+  ],
+  "declareCases": [
+    {
+      "id": "ok-base",
+      "name": "the kanban body: two events, six handlers",
+      "body": {
+        "records": {
+          "Card": {
+            "fields": {
+              "title": {
+                "type": "Text"
+              }
+            }
+          }
+        },
+        "ports": {
+          "exp": {
+            "kind": "exponential",
+            "ops": [
+              "events.emit"
+            ]
+          },
+          "stripe": {
+            "kind": "webhook"
+          }
+        },
+        "actions": {
+          "refresh": {
+            "params": [],
+            "uses": [],
+            "steps": []
+          },
+          "count": {
+            "params": [
+              {
+                "name": "issueId",
+                "type": "Text"
+              },
+              {
+                "name": "eventName",
+                "type": "Text"
+              },
+              {
+                "name": "eventSeq",
+                "type": "Int"
+              },
+              {
+                "name": "missing",
+                "type": "Text?"
+              }
+            ],
+            "uses": [],
+            "steps": []
+          },
+          "paid": {
+            "params": [
+              {
+                "name": "hook",
+                "type": "Text"
+              }
+            ],
+            "uses": [],
+            "steps": []
+          }
+        },
+        "events": [
+          {
+            "name": "card_moved",
+            "payloadSchema": {
+              "type": "object",
+              "required": [
+                "issueId",
+                "to"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "issueId": {
+                  "type": "string"
+                },
+                "to": {
+                  "type": "string",
+                  "enum": [
+                    "backlog",
+                    "in_progress",
+                    "done"
+                  ]
+                },
+                "boardId": {
+                  "type": "string"
+                },
+                "rank": {
+                  "type": "integer"
+                },
+                "tags": {
+                  "type": "array",
+                  "maxItems": 3,
+                  "items": {
+                    "type": "string",
+                    "maxLength": 8
+                  }
+                }
+              }
+            }
+          },
+          {
+            "name": "digest.sent"
+          }
+        ],
+        "on": [
+          {
+            "event": "issue.*",
+            "args": {
+              "boardId": "$params.boardId"
+            },
+            "run": "refresh"
+          },
+          {
+            "event": "issue.created",
+            "run": "count"
+          },
+          {
+            "event": "hook.$app.stripe",
+            "run": "paid"
+          },
+          {
+            "event": "app.$app.record.*",
+            "args": {
+              "kind": "card"
+            }
+          },
+          {
+            "event": "comment.*",
+            "args": {
+              "boardId": "$params.boardId",
+              "audience": null
+            }
+          },
+          {
+            "event": "label.added",
+            "args": {
+              "labelId": "33333333-3333-4333-8333-333333333333"
+            },
+            "run": "count"
+          }
+        ]
+      },
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "id": "ok-none",
+      "name": "a body without events or on is fine (every app before P4)",
+      "body": {
+        "actions": {
+          "refresh": {
+            "params": [],
+            "uses": [],
+            "steps": []
+          },
+          "count": {
+            "params": [
+              {
+                "name": "issueId",
+                "type": "Text"
+              },
+              {
+                "name": "eventName",
+                "type": "Text"
+              },
+              {
+                "name": "eventSeq",
+                "type": "Int"
+              },
+              {
+                "name": "missing",
+                "type": "Text?"
+              }
+            ],
+            "uses": [],
+            "steps": []
+          },
+          "paid": {
+            "params": [
+              {
+                "name": "hook",
+                "type": "Text"
+              }
+            ],
+            "uses": [],
+            "steps": []
+          }
+        },
+        "records": {}
+      },
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "id": "events-not-list",
+      "name": "events must be a list",
+      "body": {
+        "actions": {
+          "refresh": {
+            "params": [],
+            "uses": [],
+            "steps": []
+          },
+          "count": {
+            "params": [
+              {
+                "name": "issueId",
+                "type": "Text"
+              },
+              {
+                "name": "eventName",
+                "type": "Text"
+              },
+              {
+                "name": "eventSeq",
+                "type": "Int"
+              },
+              {
+                "name": "missing",
+                "type": "Text?"
+              }
+            ],
+            "uses": [],
+            "steps": []
+          },
+          "paid": {
+            "params": [
+              {
+                "name": "hook",
+                "type": "Text"
+              }
+            ],
+            "uses": [],
+            "steps": []
+          }
+        },
+        "events": {
+          "card_moved": {}
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "badEvents",
+            "path": "/events"
+          }
+        ]
+      }
+    },
+    {
+      "id": "event-not-object",
+      "name": "an entry is {name, payloadSchema?}",
+      "body": {
+        "actions": {
+          "refresh": {
+            "params": [],
+            "uses": [],
+            "steps": []
+          },
+          "count": {
+            "params": [
+              {
+                "name": "issueId",
+                "type": "Text"
+              },
+              {
+                "name": "eventName",
+                "type": "Text"
+              },
+              {
+                "name": "eventSeq",
+                "type": "Int"
+              },
+              {
+                "name": "missing",
+                "type": "Text?"
+              }
+            ],
+            "uses": [],
+            "steps": []
+          },
+          "paid": {
+            "params": [
+              {
+                "name": "hook",
+                "type": "Text"
+              }
+            ],
+            "uses": [],
+            "steps": []
+          }
+        },
+        "events": [
+          "card_moved"
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "badEvent",
+            "path": "/events/0"
+          }
+        ]
+      }
+    },
+    {
+      "id": "event-extra-key",
+      "name": "an unknown key refuses the entry",
+      "body": {
+        "actions": {
+          "refresh": {
+            "params": [],
+            "uses": [],
+            "steps": []
+          },
+          "count": {
+            "params": [
+              {
+                "name": "issueId",
+                "type": "Text"
+              },
+              {
+                "name": "eventName",
+                "type": "Text"
+              },
+              {
+                "name": "eventSeq",
+                "type": "Int"
+              },
+              {
+                "name": "missing",
+                "type": "Text?"
+              }
+            ],
+            "uses": [],
+            "steps": []
+          },
+          "paid": {
+            "params": [
+              {
+                "name": "hook",
+                "type": "Text"
+              }
+            ],
+            "uses": [],
+            "steps": []
+          }
+        },
+        "events": [
+          {
+            "name": "a",
+            "schema": {}
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "badEvent",
+            "path": "/events/0"
+          }
+        ]
+      }
+    },
+    {
+      "id": "name-uppercase",
+      "name": "names are lowercase segments",
+      "body": {
+        "actions": {
+          "refresh": {
+            "params": [],
+            "uses": [],
+            "steps": []
+          },
+          "count": {
+            "params": [
+              {
+                "name": "issueId",
+                "type": "Text"
+              },
+              {
+                "name": "eventName",
+                "type": "Text"
+              },
+              {
+                "name": "eventSeq",
+                "type": "Int"
+              },
+              {
+                "name": "missing",
+                "type": "Text?"
+              }
+            ],
+            "uses": [],
+            "steps": []
+          },
+          "paid": {
+            "params": [
+              {
+                "name": "hook",
+                "type": "Text"
+              }
+            ],
+            "uses": [],
+            "steps": []
+          }
+        },
+        "events": [
+          {
+            "name": "CardMoved"
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "badEventName",
+            "path": "/events/0/name"
+          }
+        ]
+      }
+    },
+    {
+      "id": "name-five-segments",
+      "name": "at most four segments",
+      "body": {
+        "actions": {
+          "refresh": {
+            "params": [],
+            "uses": [],
+            "steps": []
+          },
+          "count": {
+            "params": [
+              {
+                "name": "issueId",
+                "type": "Text"
+              },
+              {
+                "name": "eventName",
+                "type": "Text"
+              },
+              {
+                "name": "eventSeq",
+                "type": "Int"
+              },
+              {
+                "name": "missing",
+                "type": "Text?"
+              }
+            ],
+            "uses": [],
+            "steps": []
+          },
+          "paid": {
+            "params": [
+              {
+                "name": "hook",
+                "type": "Text"
+              }
+            ],
+            "uses": [],
+            "steps": []
+          }
+        },
+        "events": [
+          {
+            "name": "a.b.c.d.e"
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "badEventName",
+            "path": "/events/0/name"
+          }
+        ]
+      }
+    },
+    {
+      "id": "name-dash",
+      "name": "a declared name has no dash (slugs do)",
+      "body": {
+        "actions": {
+          "refresh": {
+            "params": [],
+            "uses": [],
+            "steps": []
+          },
+          "count": {
+            "params": [
+              {
+                "name": "issueId",
+                "type": "Text"
+              },
+              {
+                "name": "eventName",
+                "type": "Text"
+              },
+              {
+                "name": "eventSeq",
+                "type": "Int"
+              },
+              {
+                "name": "missing",
+                "type": "Text?"
+              }
+            ],
+            "uses": [],
+            "steps": []
+          },
+          "paid": {
+            "params": [
+              {
+                "name": "hook",
+                "type": "Text"
+              }
+            ],
+            "uses": [],
+            "steps": []
+          }
+        },
+        "events": [
+          {
+            "name": "card-moved"
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "badEventName",
+            "path": "/events/0/name"
+          }
+        ]
+      }
+    },
+    {
+      "id": "name-reserved-record",
+      "name": "record.* belongs to the host",
+      "body": {
+        "actions": {
+          "refresh": {
+            "params": [],
+            "uses": [],
+            "steps": []
+          },
+          "count": {
+            "params": [
+              {
+                "name": "issueId",
+                "type": "Text"
+              },
+              {
+                "name": "eventName",
+                "type": "Text"
+              },
+              {
+                "name": "eventSeq",
+                "type": "Int"
+              },
+              {
+                "name": "missing",
+                "type": "Text?"
+              }
+            ],
+            "uses": [],
+            "steps": []
+          },
+          "paid": {
+            "params": [
+              {
+                "name": "hook",
+                "type": "Text"
+              }
+            ],
+            "uses": [],
+            "steps": []
+          }
+        },
+        "events": [
+          {
+            "name": "record.create"
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "reservedEventName",
+            "path": "/events/0/name"
+          }
+        ]
+      }
+    },
+    {
+      "id": "name-reserved-hook",
+      "name": "hook.* belongs to the host",
+      "body": {
+        "actions": {
+          "refresh": {
+            "params": [],
+            "uses": [],
+            "steps": []
+          },
+          "count": {
+            "params": [
+              {
+                "name": "issueId",
+                "type": "Text"
+              },
+              {
+                "name": "eventName",
+                "type": "Text"
+              },
+              {
+                "name": "eventSeq",
+                "type": "Int"
+              },
+              {
+                "name": "missing",
+                "type": "Text?"
+              }
+            ],
+            "uses": [],
+            "steps": []
+          },
+          "paid": {
+            "params": [
+              {
+                "name": "hook",
+                "type": "Text"
+              }
+            ],
+            "uses": [],
+            "steps": []
+          }
+        },
+        "events": [
+          {
+            "name": "hook.paid"
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "reservedEventName",
+            "path": "/events/0/name"
+          }
+        ]
+      }
+    },
+    {
+      "id": "name-duplicate",
+      "name": "a name once",
+      "body": {
+        "actions": {
+          "refresh": {
+            "params": [],
+            "uses": [],
+            "steps": []
+          },
+          "count": {
+            "params": [
+              {
+                "name": "issueId",
+                "type": "Text"
+              },
+              {
+                "name": "eventName",
+                "type": "Text"
+              },
+              {
+                "name": "eventSeq",
+                "type": "Int"
+              },
+              {
+                "name": "missing",
+                "type": "Text?"
+              }
+            ],
+            "uses": [],
+            "steps": []
+          },
+          "paid": {
+            "params": [
+              {
+                "name": "hook",
+                "type": "Text"
+              }
+            ],
+            "uses": [],
+            "steps": []
+          }
+        },
+        "events": [
+          {
+            "name": "a"
+          },
+          {
+            "name": "b"
+          },
+          {
+            "name": "a"
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "duplicateEvent",
+            "path": "/events/2/name"
+          }
+        ]
+      }
+    },
+    {
+      "id": "too-many-events",
+      "name": "at most 32",
+      "body": {
+        "actions": {
+          "refresh": {
+            "params": [],
+            "uses": [],
+            "steps": []
+          },
+          "count": {
+            "params": [
+              {
+                "name": "issueId",
+                "type": "Text"
+              },
+              {
+                "name": "eventName",
+                "type": "Text"
+              },
+              {
+                "name": "eventSeq",
+                "type": "Int"
+              },
+              {
+                "name": "missing",
+                "type": "Text?"
+              }
+            ],
+            "uses": [],
+            "steps": []
+          },
+          "paid": {
+            "params": [
+              {
+                "name": "hook",
+                "type": "Text"
+              }
+            ],
+            "uses": [],
+            "steps": []
+          }
+        },
+        "events": [
+          {
+            "name": "e0"
+          },
+          {
+            "name": "e1"
+          },
+          {
+            "name": "e2"
+          },
+          {
+            "name": "e3"
+          },
+          {
+            "name": "e4"
+          },
+          {
+            "name": "e5"
+          },
+          {
+            "name": "e6"
+          },
+          {
+            "name": "e7"
+          },
+          {
+            "name": "e8"
+          },
+          {
+            "name": "e9"
+          },
+          {
+            "name": "e10"
+          },
+          {
+            "name": "e11"
+          },
+          {
+            "name": "e12"
+          },
+          {
+            "name": "e13"
+          },
+          {
+            "name": "e14"
+          },
+          {
+            "name": "e15"
+          },
+          {
+            "name": "e16"
+          },
+          {
+            "name": "e17"
+          },
+          {
+            "name": "e18"
+          },
+          {
+            "name": "e19"
+          },
+          {
+            "name": "e20"
+          },
+          {
+            "name": "e21"
+          },
+          {
+            "name": "e22"
+          },
+          {
+            "name": "e23"
+          },
+          {
+            "name": "e24"
+          },
+          {
+            "name": "e25"
+          },
+          {
+            "name": "e26"
+          },
+          {
+            "name": "e27"
+          },
+          {
+            "name": "e28"
+          },
+          {
+            "name": "e29"
+          },
+          {
+            "name": "e30"
+          },
+          {
+            "name": "e31"
+          },
+          {
+            "name": "e32"
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "tooManyEvents",
+            "path": "/events"
+          }
+        ]
+      }
+    },
+    {
+      "id": "schema-not-object-type",
+      "name": "a payload is an object",
+      "body": {
+        "actions": {
+          "refresh": {
+            "params": [],
+            "uses": [],
+            "steps": []
+          },
+          "count": {
+            "params": [
+              {
+                "name": "issueId",
+                "type": "Text"
+              },
+              {
+                "name": "eventName",
+                "type": "Text"
+              },
+              {
+                "name": "eventSeq",
+                "type": "Int"
+              },
+              {
+                "name": "missing",
+                "type": "Text?"
+              }
+            ],
+            "uses": [],
+            "steps": []
+          },
+          "paid": {
+            "params": [
+              {
+                "name": "hook",
+                "type": "Text"
+              }
+            ],
+            "uses": [],
+            "steps": []
+          }
+        },
+        "events": [
+          {
+            "name": "a",
+            "payloadSchema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "badPayloadSchema",
+            "path": "/events/0/payloadSchema"
+          }
+        ]
+      }
+    },
+    {
+      "id": "schema-unknown-keyword",
+      "name": "only the subset checkPayload evaluates",
+      "body": {
+        "actions": {
+          "refresh": {
+            "params": [],
+            "uses": [],
+            "steps": []
+          },
+          "count": {
+            "params": [
+              {
+                "name": "issueId",
+                "type": "Text"
+              },
+              {
+                "name": "eventName",
+                "type": "Text"
+              },
+              {
+                "name": "eventSeq",
+                "type": "Int"
+              },
+              {
+                "name": "missing",
+                "type": "Text?"
+              }
+            ],
+            "uses": [],
+            "steps": []
+          },
+          "paid": {
+            "params": [
+              {
+                "name": "hook",
+                "type": "Text"
+              }
+            ],
+            "uses": [],
+            "steps": []
+          }
+        },
+        "events": [
+          {
+            "name": "a",
+            "payloadSchema": {
+              "type": "object",
+              "properties": {
+                "n": {
+                  "type": "number",
+                  "minimum": 0
+                }
+              }
+            }
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "badPayloadSchema",
+            "path": "/events/0/payloadSchema/properties/n/minimum"
+          }
+        ]
+      }
+    },
+    {
+      "id": "schema-bad-type",
+      "name": "a type is one JSON type name",
+      "body": {
+        "actions": {
+          "refresh": {
+            "params": [],
+            "uses": [],
+            "steps": []
+          },
+          "count": {
+            "params": [
+              {
+                "name": "issueId",
+                "type": "Text"
+              },
+              {
+                "name": "eventName",
+                "type": "Text"
+              },
+              {
+                "name": "eventSeq",
+                "type": "Int"
+              },
+              {
+                "name": "missing",
+                "type": "Text?"
+              }
+            ],
+            "uses": [],
+            "steps": []
+          },
+          "paid": {
+            "params": [
+              {
+                "name": "hook",
+                "type": "Text"
+              }
+            ],
+            "uses": [],
+            "steps": []
+          }
+        },
+        "events": [
+          {
+            "name": "a",
+            "payloadSchema": {
+              "type": "object",
+              "properties": {
+                "n": {
+                  "type": "int"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "badPayloadSchema",
+            "path": "/events/0/payloadSchema/properties/n/type"
+          }
+        ]
+      }
+    },
+    {
+      "id": "schema-bad-required",
+      "name": "required lists names",
+      "body": {
+        "actions": {
+          "refresh": {
+            "params": [],
+            "uses": [],
+            "steps": []
+          },
+          "count": {
+            "params": [
+              {
+                "name": "issueId",
+                "type": "Text"
+              },
+              {
+                "name": "eventName",
+                "type": "Text"
+              },
+              {
+                "name": "eventSeq",
+                "type": "Int"
+              },
+              {
+                "name": "missing",
+                "type": "Text?"
+              }
+            ],
+            "uses": [],
+            "steps": []
+          },
+          "paid": {
+            "params": [
+              {
+                "name": "hook",
+                "type": "Text"
+              }
+            ],
+            "uses": [],
+            "steps": []
+          }
+        },
+        "events": [
+          {
+            "name": "a",
+            "payloadSchema": {
+              "type": "object",
+              "required": "n"
+            }
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "badPayloadSchema",
+            "path": "/events/0/payloadSchema/required"
+          }
+        ]
+      }
+    },
+    {
+      "id": "handlers-not-list",
+      "name": "on must be a list",
+      "body": {
+        "actions": {
+          "refresh": {
+            "params": [],
+            "uses": [],
+            "steps": []
+          },
+          "count": {
+            "params": [
+              {
+                "name": "issueId",
+                "type": "Text"
+              },
+              {
+                "name": "eventName",
+                "type": "Text"
+              },
+              {
+                "name": "eventSeq",
+                "type": "Int"
+              },
+              {
+                "name": "missing",
+                "type": "Text?"
+              }
+            ],
+            "uses": [],
+            "steps": []
+          },
+          "paid": {
+            "params": [
+              {
+                "name": "hook",
+                "type": "Text"
+              }
+            ],
+            "uses": [],
+            "steps": []
+          }
+        },
+        "on": {
+          "event": "issue.*"
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "badHandlers",
+            "path": "/on"
+          }
+        ]
+      }
+    },
+    {
+      "id": "handler-extra-key",
+      "name": "{event, args?, run?} only",
+      "body": {
+        "actions": {
+          "refresh": {
+            "params": [],
+            "uses": [],
+            "steps": []
+          },
+          "count": {
+            "params": [
+              {
+                "name": "issueId",
+                "type": "Text"
+              },
+              {
+                "name": "eventName",
+                "type": "Text"
+              },
+              {
+                "name": "eventSeq",
+                "type": "Int"
+              },
+              {
+                "name": "missing",
+                "type": "Text?"
+              }
+            ],
+            "uses": [],
+            "steps": []
+          },
+          "paid": {
+            "params": [
+              {
+                "name": "hook",
+                "type": "Text"
+              }
+            ],
+            "uses": [],
+            "steps": []
+          }
+        },
+        "on": [
+          {
+            "event": "issue.*",
+            "prompt": "x"
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "badHandler",
+            "path": "/on/0"
+          }
+        ]
+      }
+    },
+    {
+      "id": "pattern-empty",
+      "name": "a pattern names something",
+      "body": {
+        "actions": {
+          "refresh": {
+            "params": [],
+            "uses": [],
+            "steps": []
+          },
+          "count": {
+            "params": [
+              {
+                "name": "issueId",
+                "type": "Text"
+              },
+              {
+                "name": "eventName",
+                "type": "Text"
+              },
+              {
+                "name": "eventSeq",
+                "type": "Int"
+              },
+              {
+                "name": "missing",
+                "type": "Text?"
+              }
+            ],
+            "uses": [],
+            "steps": []
+          },
+          "paid": {
+            "params": [
+              {
+                "name": "hook",
+                "type": "Text"
+              }
+            ],
+            "uses": [],
+            "steps": []
+          }
+        },
+        "on": [
+          {
+            "event": ""
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "badEventPattern",
+            "path": "/on/0/event"
+          }
+        ]
+      }
+    },
+    {
+      "id": "pattern-uppercase",
+      "name": "segments are lowercase",
+      "body": {
+        "actions": {
+          "refresh": {
+            "params": [],
+            "uses": [],
+            "steps": []
+          },
+          "count": {
+            "params": [
+              {
+                "name": "issueId",
+                "type": "Text"
+              },
+              {
+                "name": "eventName",
+                "type": "Text"
+              },
+              {
+                "name": "eventSeq",
+                "type": "Int"
+              },
+              {
+                "name": "missing",
+                "type": "Text?"
+              }
+            ],
+            "uses": [],
+            "steps": []
+          },
+          "paid": {
+            "params": [
+              {
+                "name": "hook",
+                "type": "Text"
+              }
+            ],
+            "uses": [],
+            "steps": []
+          }
+        },
+        "on": [
+          {
+            "event": "Issue.*"
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "badEventPattern",
+            "path": "/on/0/event"
+          }
+        ]
+      }
+    },
+    {
+      "id": "pattern-empty-segment",
+      "name": "no empty segment",
+      "body": {
+        "actions": {
+          "refresh": {
+            "params": [],
+            "uses": [],
+            "steps": []
+          },
+          "count": {
+            "params": [
+              {
+                "name": "issueId",
+                "type": "Text"
+              },
+              {
+                "name": "eventName",
+                "type": "Text"
+              },
+              {
+                "name": "eventSeq",
+                "type": "Int"
+              },
+              {
+                "name": "missing",
+                "type": "Text?"
+              }
+            ],
+            "uses": [],
+            "steps": []
+          },
+          "paid": {
+            "params": [
+              {
+                "name": "hook",
+                "type": "Text"
+              }
+            ],
+            "uses": [],
+            "steps": []
+          }
+        },
+        "on": [
+          {
+            "event": "issue..created"
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "badEventPattern",
+            "path": "/on/0/event"
+          }
+        ]
+      }
+    },
+    {
+      "id": "pattern-app-misplaced",
+      "name": "$app only after app or hook",
+      "body": {
+        "actions": {
+          "refresh": {
+            "params": [],
+            "uses": [],
+            "steps": []
+          },
+          "count": {
+            "params": [
+              {
+                "name": "issueId",
+                "type": "Text"
+              },
+              {
+                "name": "eventName",
+                "type": "Text"
+              },
+              {
+                "name": "eventSeq",
+                "type": "Int"
+              },
+              {
+                "name": "missing",
+                "type": "Text?"
+              }
+            ],
+            "uses": [],
+            "steps": []
+          },
+          "paid": {
+            "params": [
+              {
+                "name": "hook",
+                "type": "Text"
+              }
+            ],
+            "uses": [],
+            "steps": []
+          }
+        },
+        "on": [
+          {
+            "event": "issue.$app"
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "badEventPattern",
+            "path": "/on/0/event"
+          }
+        ]
+      }
+    },
+    {
+      "id": "pattern-ok-forms",
+      "name": "builtins, other apps, upstreams, free names, globs",
+      "body": {
+        "actions": {
+          "refresh": {
+            "params": [],
+            "uses": [],
+            "steps": []
+          },
+          "count": {
+            "params": [
+              {
+                "name": "issueId",
+                "type": "Text"
+              },
+              {
+                "name": "eventName",
+                "type": "Text"
+              },
+              {
+                "name": "eventSeq",
+                "type": "Int"
+              },
+              {
+                "name": "missing",
+                "type": "Text?"
+              }
+            ],
+            "uses": [],
+            "steps": []
+          },
+          "paid": {
+            "params": [
+              {
+                "name": "hook",
+                "type": "Text"
+              }
+            ],
+            "uses": [],
+            "steps": []
+          }
+        },
+        "on": [
+          {
+            "event": "pr.merged"
+          },
+          {
+            "event": "app.crm.deal_won"
+          },
+          {
+            "event": "upstream.linear.*"
+          },
+          {
+            "event": "ui-changed"
+          },
+          {
+            "event": "*"
+          },
+          {
+            "event": "app.*.record.delete"
+          }
+        ]
+      },
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "id": "arg-object",
+      "name": "an arg is a scalar",
+      "body": {
+        "actions": {
+          "refresh": {
+            "params": [],
+            "uses": [],
+            "steps": []
+          },
+          "count": {
+            "params": [
+              {
+                "name": "issueId",
+                "type": "Text"
+              },
+              {
+                "name": "eventName",
+                "type": "Text"
+              },
+              {
+                "name": "eventSeq",
+                "type": "Int"
+              },
+              {
+                "name": "missing",
+                "type": "Text?"
+              }
+            ],
+            "uses": [],
+            "steps": []
+          },
+          "paid": {
+            "params": [
+              {
+                "name": "hook",
+                "type": "Text"
+              }
+            ],
+            "uses": [],
+            "steps": []
+          }
+        },
+        "on": [
+          {
+            "event": "issue.*",
+            "args": {
+              "boardId": {
+                "eq": "x"
+              }
+            }
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "badHandlerArg",
+            "path": "/on/0/args/boardId"
+          }
+        ]
+      }
+    },
+    {
+      "id": "arg-bad-ref",
+      "name": "a $ value is $params.<ident>",
+      "body": {
+        "actions": {
+          "refresh": {
+            "params": [],
+            "uses": [],
+            "steps": []
+          },
+          "count": {
+            "params": [
+              {
+                "name": "issueId",
+                "type": "Text"
+              },
+              {
+                "name": "eventName",
+                "type": "Text"
+              },
+              {
+                "name": "eventSeq",
+                "type": "Int"
+              },
+              {
+                "name": "missing",
+                "type": "Text?"
+              }
+            ],
+            "uses": [],
+            "steps": []
+          },
+          "paid": {
+            "params": [
+              {
+                "name": "hook",
+                "type": "Text"
+              }
+            ],
+            "uses": [],
+            "steps": []
+          }
+        },
+        "on": [
+          {
+            "event": "issue.*",
+            "args": {
+              "boardId": "$screen.boardId"
+            }
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "badHandlerArg",
+            "path": "/on/0/args/boardId"
+          }
+        ]
+      }
+    },
+    {
+      "id": "arg-bad-key",
+      "name": "arg keys are identifiers",
+      "body": {
+        "actions": {
+          "refresh": {
+            "params": [],
+            "uses": [],
+            "steps": []
+          },
+          "count": {
+            "params": [
+              {
+                "name": "issueId",
+                "type": "Text"
+              },
+              {
+                "name": "eventName",
+                "type": "Text"
+              },
+              {
+                "name": "eventSeq",
+                "type": "Int"
+              },
+              {
+                "name": "missing",
+                "type": "Text?"
+              }
+            ],
+            "uses": [],
+            "steps": []
+          },
+          "paid": {
+            "params": [
+              {
+                "name": "hook",
+                "type": "Text"
+              }
+            ],
+            "uses": [],
+            "steps": []
+          }
+        },
+        "on": [
+          {
+            "event": "issue.*",
+            "args": {
+              "board-id": "x"
+            }
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "badHandlerArg",
+            "path": "/on/0/args/board-id"
+          }
+        ]
+      }
+    },
+    {
+      "id": "run-unknown",
+      "name": "run names an action of the body",
+      "body": {
+        "actions": {
+          "refresh": {
+            "params": [],
+            "uses": [],
+            "steps": []
+          },
+          "count": {
+            "params": [
+              {
+                "name": "issueId",
+                "type": "Text"
+              },
+              {
+                "name": "eventName",
+                "type": "Text"
+              },
+              {
+                "name": "eventSeq",
+                "type": "Int"
+              },
+              {
+                "name": "missing",
+                "type": "Text?"
+              }
+            ],
+            "uses": [],
+            "steps": []
+          },
+          "paid": {
+            "params": [
+              {
+                "name": "hook",
+                "type": "Text"
+              }
+            ],
+            "uses": [],
+            "steps": []
+          }
+        },
+        "on": [
+          {
+            "event": "issue.*",
+            "run": "nope"
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "unknownAction",
+            "path": "/on/0/run"
+          }
+        ]
+      }
+    },
+    {
+      "id": "too-many-handlers",
+      "name": "at most 16",
+      "body": {
+        "actions": {
+          "refresh": {
+            "params": [],
+            "uses": [],
+            "steps": []
+          },
+          "count": {
+            "params": [
+              {
+                "name": "issueId",
+                "type": "Text"
+              },
+              {
+                "name": "eventName",
+                "type": "Text"
+              },
+              {
+                "name": "eventSeq",
+                "type": "Int"
+              },
+              {
+                "name": "missing",
+                "type": "Text?"
+              }
+            ],
+            "uses": [],
+            "steps": []
+          },
+          "paid": {
+            "params": [
+              {
+                "name": "hook",
+                "type": "Text"
+              }
+            ],
+            "uses": [],
+            "steps": []
+          }
+        },
+        "on": [
+          {
+            "event": "issue.*"
+          },
+          {
+            "event": "issue.*"
+          },
+          {
+            "event": "issue.*"
+          },
+          {
+            "event": "issue.*"
+          },
+          {
+            "event": "issue.*"
+          },
+          {
+            "event": "issue.*"
+          },
+          {
+            "event": "issue.*"
+          },
+          {
+            "event": "issue.*"
+          },
+          {
+            "event": "issue.*"
+          },
+          {
+            "event": "issue.*"
+          },
+          {
+            "event": "issue.*"
+          },
+          {
+            "event": "issue.*"
+          },
+          {
+            "event": "issue.*"
+          },
+          {
+            "event": "issue.*"
+          },
+          {
+            "event": "issue.*"
+          },
+          {
+            "event": "issue.*"
+          },
+          {
+            "event": "issue.*"
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "tooManyHandlers",
+            "path": "/on"
+          }
+        ]
+      }
+    },
+    {
+      "id": "errors-in-order",
+      "name": "every error, events first, in document order",
+      "body": {
+        "actions": {
+          "refresh": {
+            "params": [],
+            "uses": [],
+            "steps": []
+          },
+          "count": {
+            "params": [
+              {
+                "name": "issueId",
+                "type": "Text"
+              },
+              {
+                "name": "eventName",
+                "type": "Text"
+              },
+              {
+                "name": "eventSeq",
+                "type": "Int"
+              },
+              {
+                "name": "missing",
+                "type": "Text?"
+              }
+            ],
+            "uses": [],
+            "steps": []
+          },
+          "paid": {
+            "params": [
+              {
+                "name": "hook",
+                "type": "Text"
+              }
+            ],
+            "uses": [],
+            "steps": []
+          }
+        },
+        "events": [
+          {
+            "name": "Bad"
+          },
+          {
+            "name": "ok",
+            "payloadSchema": {
+              "type": "array"
+            }
+          }
+        ],
+        "on": [
+          {
+            "event": "x..y",
+            "run": "nope"
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "badEventName",
+            "path": "/events/0/name"
+          },
+          {
+            "code": "badPayloadSchema",
+            "path": "/events/1/payloadSchema"
+          },
+          {
+            "code": "badEventPattern",
+            "path": "/on/0/event"
+          },
+          {
+            "code": "unknownAction",
+            "path": "/on/0/run"
+          }
+        ]
+      }
+    }
+  ],
+  "emitCases": [
+    {
+      "id": "declared",
+      "name": "a declared name lands as app.<slug>.<name>",
+      "slug": "kanban",
+      "body": {
+        "records": {
+          "Card": {
+            "fields": {
+              "title": {
+                "type": "Text"
+              }
+            }
+          }
+        },
+        "ports": {
+          "exp": {
+            "kind": "exponential",
+            "ops": [
+              "events.emit"
+            ]
+          },
+          "stripe": {
+            "kind": "webhook"
+          }
+        },
+        "actions": {
+          "refresh": {
+            "params": [],
+            "uses": [],
+            "steps": []
+          },
+          "count": {
+            "params": [
+              {
+                "name": "issueId",
+                "type": "Text"
+              },
+              {
+                "name": "eventName",
+                "type": "Text"
+              },
+              {
+                "name": "eventSeq",
+                "type": "Int"
+              },
+              {
+                "name": "missing",
+                "type": "Text?"
+              }
+            ],
+            "uses": [],
+            "steps": []
+          },
+          "paid": {
+            "params": [
+              {
+                "name": "hook",
+                "type": "Text"
+              }
+            ],
+            "uses": [],
+            "steps": []
+          }
+        },
+        "events": [
+          {
+            "name": "card_moved",
+            "payloadSchema": {
+              "type": "object",
+              "required": [
+                "issueId",
+                "to"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "issueId": {
+                  "type": "string"
+                },
+                "to": {
+                  "type": "string",
+                  "enum": [
+                    "backlog",
+                    "in_progress",
+                    "done"
+                  ]
+                },
+                "boardId": {
+                  "type": "string"
+                },
+                "rank": {
+                  "type": "integer"
+                },
+                "tags": {
+                  "type": "array",
+                  "maxItems": 3,
+                  "items": {
+                    "type": "string",
+                    "maxLength": 8
+                  }
+                }
+              }
+            }
+          },
+          {
+            "name": "digest.sent"
+          }
+        ],
+        "on": [
+          {
+            "event": "issue.*",
+            "args": {
+              "boardId": "$params.boardId"
+            },
+            "run": "refresh"
+          },
+          {
+            "event": "issue.created",
+            "run": "count"
+          },
+          {
+            "event": "hook.$app.stripe",
+            "run": "paid"
+          },
+          {
+            "event": "app.$app.record.*",
+            "args": {
+              "kind": "card"
+            }
+          },
+          {
+            "event": "comment.*",
+            "args": {
+              "boardId": "$params.boardId",
+              "audience": null
+            }
+          },
+          {
+            "event": "label.added",
+            "args": {
+              "labelId": "33333333-3333-4333-8333-333333333333"
+            },
+            "run": "count"
+          }
+        ]
+      },
+      "emit": {
+        "name": "card_moved",
+        "payload": {
+          "issueId": "11111111-1111-4111-8111-111111111111",
+          "to": "done"
+        }
+      },
+      "expect": {
+        "name": "app.kanban.card_moved"
+      }
+    },
+    {
+      "id": "declared-no-schema",
+      "name": "a name without a schema takes any payload",
+      "slug": "kanban",
+      "body": {
+        "records": {
+          "Card": {
+            "fields": {
+              "title": {
+                "type": "Text"
+              }
+            }
+          }
+        },
+        "ports": {
+          "exp": {
+            "kind": "exponential",
+            "ops": [
+              "events.emit"
+            ]
+          },
+          "stripe": {
+            "kind": "webhook"
+          }
+        },
+        "actions": {
+          "refresh": {
+            "params": [],
+            "uses": [],
+            "steps": []
+          },
+          "count": {
+            "params": [
+              {
+                "name": "issueId",
+                "type": "Text"
+              },
+              {
+                "name": "eventName",
+                "type": "Text"
+              },
+              {
+                "name": "eventSeq",
+                "type": "Int"
+              },
+              {
+                "name": "missing",
+                "type": "Text?"
+              }
+            ],
+            "uses": [],
+            "steps": []
+          },
+          "paid": {
+            "params": [
+              {
+                "name": "hook",
+                "type": "Text"
+              }
+            ],
+            "uses": [],
+            "steps": []
+          }
+        },
+        "events": [
+          {
+            "name": "card_moved",
+            "payloadSchema": {
+              "type": "object",
+              "required": [
+                "issueId",
+                "to"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "issueId": {
+                  "type": "string"
+                },
+                "to": {
+                  "type": "string",
+                  "enum": [
+                    "backlog",
+                    "in_progress",
+                    "done"
+                  ]
+                },
+                "boardId": {
+                  "type": "string"
+                },
+                "rank": {
+                  "type": "integer"
+                },
+                "tags": {
+                  "type": "array",
+                  "maxItems": 3,
+                  "items": {
+                    "type": "string",
+                    "maxLength": 8
+                  }
+                }
+              }
+            }
+          },
+          {
+            "name": "digest.sent"
+          }
+        ],
+        "on": [
+          {
+            "event": "issue.*",
+            "args": {
+              "boardId": "$params.boardId"
+            },
+            "run": "refresh"
+          },
+          {
+            "event": "issue.created",
+            "run": "count"
+          },
+          {
+            "event": "hook.$app.stripe",
+            "run": "paid"
+          },
+          {
+            "event": "app.$app.record.*",
+            "args": {
+              "kind": "card"
+            }
+          },
+          {
+            "event": "comment.*",
+            "args": {
+              "boardId": "$params.boardId",
+              "audience": null
+            }
+          },
+          {
+            "event": "label.added",
+            "args": {
+              "labelId": "33333333-3333-4333-8333-333333333333"
+            },
+            "run": "count"
+          }
+        ]
+      },
+      "emit": {
+        "name": "digest.sent",
+        "payload": {
+          "anything": [
+            1,
+            2
+          ]
+        }
+      },
+      "expect": {
+        "name": "app.kanban.digest.sent"
+      }
+    },
+    {
+      "id": "undeclared",
+      "name": "an undeclared name is refused",
+      "slug": "kanban",
+      "body": {
+        "records": {
+          "Card": {
+            "fields": {
+              "title": {
+                "type": "Text"
+              }
+            }
+          }
+        },
+        "ports": {
+          "exp": {
+            "kind": "exponential",
+            "ops": [
+              "events.emit"
+            ]
+          },
+          "stripe": {
+            "kind": "webhook"
+          }
+        },
+        "actions": {
+          "refresh": {
+            "params": [],
+            "uses": [],
+            "steps": []
+          },
+          "count": {
+            "params": [
+              {
+                "name": "issueId",
+                "type": "Text"
+              },
+              {
+                "name": "eventName",
+                "type": "Text"
+              },
+              {
+                "name": "eventSeq",
+                "type": "Int"
+              },
+              {
+                "name": "missing",
+                "type": "Text?"
+              }
+            ],
+            "uses": [],
+            "steps": []
+          },
+          "paid": {
+            "params": [
+              {
+                "name": "hook",
+                "type": "Text"
+              }
+            ],
+            "uses": [],
+            "steps": []
+          }
+        },
+        "events": [
+          {
+            "name": "card_moved",
+            "payloadSchema": {
+              "type": "object",
+              "required": [
+                "issueId",
+                "to"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "issueId": {
+                  "type": "string"
+                },
+                "to": {
+                  "type": "string",
+                  "enum": [
+                    "backlog",
+                    "in_progress",
+                    "done"
+                  ]
+                },
+                "boardId": {
+                  "type": "string"
+                },
+                "rank": {
+                  "type": "integer"
+                },
+                "tags": {
+                  "type": "array",
+                  "maxItems": 3,
+                  "items": {
+                    "type": "string",
+                    "maxLength": 8
+                  }
+                }
+              }
+            }
+          },
+          {
+            "name": "digest.sent"
+          }
+        ],
+        "on": [
+          {
+            "event": "issue.*",
+            "args": {
+              "boardId": "$params.boardId"
+            },
+            "run": "refresh"
+          },
+          {
+            "event": "issue.created",
+            "run": "count"
+          },
+          {
+            "event": "hook.$app.stripe",
+            "run": "paid"
+          },
+          {
+            "event": "app.$app.record.*",
+            "args": {
+              "kind": "card"
+            }
+          },
+          {
+            "event": "comment.*",
+            "args": {
+              "boardId": "$params.boardId",
+              "audience": null
+            }
+          },
+          {
+            "event": "label.added",
+            "args": {
+              "labelId": "33333333-3333-4333-8333-333333333333"
+            },
+            "run": "count"
+          }
+        ]
+      },
+      "emit": {
+        "name": "card_dropped",
+        "payload": {}
+      },
+      "expect": {
+        "error": "undeclaredEvent"
+      }
+    },
+    {
+      "id": "missing-required",
+      "name": "required fields",
+      "slug": "kanban",
+      "body": {
+        "records": {
+          "Card": {
+            "fields": {
+              "title": {
+                "type": "Text"
+              }
+            }
+          }
+        },
+        "ports": {
+          "exp": {
+            "kind": "exponential",
+            "ops": [
+              "events.emit"
+            ]
+          },
+          "stripe": {
+            "kind": "webhook"
+          }
+        },
+        "actions": {
+          "refresh": {
+            "params": [],
+            "uses": [],
+            "steps": []
+          },
+          "count": {
+            "params": [
+              {
+                "name": "issueId",
+                "type": "Text"
+              },
+              {
+                "name": "eventName",
+                "type": "Text"
+              },
+              {
+                "name": "eventSeq",
+                "type": "Int"
+              },
+              {
+                "name": "missing",
+                "type": "Text?"
+              }
+            ],
+            "uses": [],
+            "steps": []
+          },
+          "paid": {
+            "params": [
+              {
+                "name": "hook",
+                "type": "Text"
+              }
+            ],
+            "uses": [],
+            "steps": []
+          }
+        },
+        "events": [
+          {
+            "name": "card_moved",
+            "payloadSchema": {
+              "type": "object",
+              "required": [
+                "issueId",
+                "to"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "issueId": {
+                  "type": "string"
+                },
+                "to": {
+                  "type": "string",
+                  "enum": [
+                    "backlog",
+                    "in_progress",
+                    "done"
+                  ]
+                },
+                "boardId": {
+                  "type": "string"
+                },
+                "rank": {
+                  "type": "integer"
+                },
+                "tags": {
+                  "type": "array",
+                  "maxItems": 3,
+                  "items": {
+                    "type": "string",
+                    "maxLength": 8
+                  }
+                }
+              }
+            }
+          },
+          {
+            "name": "digest.sent"
+          }
+        ],
+        "on": [
+          {
+            "event": "issue.*",
+            "args": {
+              "boardId": "$params.boardId"
+            },
+            "run": "refresh"
+          },
+          {
+            "event": "issue.created",
+            "run": "count"
+          },
+          {
+            "event": "hook.$app.stripe",
+            "run": "paid"
+          },
+          {
+            "event": "app.$app.record.*",
+            "args": {
+              "kind": "card"
+            }
+          },
+          {
+            "event": "comment.*",
+            "args": {
+              "boardId": "$params.boardId",
+              "audience": null
+            }
+          },
+          {
+            "event": "label.added",
+            "args": {
+              "labelId": "33333333-3333-4333-8333-333333333333"
+            },
+            "run": "count"
+          }
+        ]
+      },
+      "emit": {
+        "name": "card_moved",
+        "payload": {
+          "issueId": "11111111-1111-4111-8111-111111111111"
+        }
+      },
+      "expect": {
+        "error": "badPayload",
+        "path": "/to"
+      }
+    },
+    {
+      "id": "enum",
+      "name": "enum by value",
+      "slug": "kanban",
+      "body": {
+        "records": {
+          "Card": {
+            "fields": {
+              "title": {
+                "type": "Text"
+              }
+            }
+          }
+        },
+        "ports": {
+          "exp": {
+            "kind": "exponential",
+            "ops": [
+              "events.emit"
+            ]
+          },
+          "stripe": {
+            "kind": "webhook"
+          }
+        },
+        "actions": {
+          "refresh": {
+            "params": [],
+            "uses": [],
+            "steps": []
+          },
+          "count": {
+            "params": [
+              {
+                "name": "issueId",
+                "type": "Text"
+              },
+              {
+                "name": "eventName",
+                "type": "Text"
+              },
+              {
+                "name": "eventSeq",
+                "type": "Int"
+              },
+              {
+                "name": "missing",
+                "type": "Text?"
+              }
+            ],
+            "uses": [],
+            "steps": []
+          },
+          "paid": {
+            "params": [
+              {
+                "name": "hook",
+                "type": "Text"
+              }
+            ],
+            "uses": [],
+            "steps": []
+          }
+        },
+        "events": [
+          {
+            "name": "card_moved",
+            "payloadSchema": {
+              "type": "object",
+              "required": [
+                "issueId",
+                "to"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "issueId": {
+                  "type": "string"
+                },
+                "to": {
+                  "type": "string",
+                  "enum": [
+                    "backlog",
+                    "in_progress",
+                    "done"
+                  ]
+                },
+                "boardId": {
+                  "type": "string"
+                },
+                "rank": {
+                  "type": "integer"
+                },
+                "tags": {
+                  "type": "array",
+                  "maxItems": 3,
+                  "items": {
+                    "type": "string",
+                    "maxLength": 8
+                  }
+                }
+              }
+            }
+          },
+          {
+            "name": "digest.sent"
+          }
+        ],
+        "on": [
+          {
+            "event": "issue.*",
+            "args": {
+              "boardId": "$params.boardId"
+            },
+            "run": "refresh"
+          },
+          {
+            "event": "issue.created",
+            "run": "count"
+          },
+          {
+            "event": "hook.$app.stripe",
+            "run": "paid"
+          },
+          {
+            "event": "app.$app.record.*",
+            "args": {
+              "kind": "card"
+            }
+          },
+          {
+            "event": "comment.*",
+            "args": {
+              "boardId": "$params.boardId",
+              "audience": null
+            }
+          },
+          {
+            "event": "label.added",
+            "args": {
+              "labelId": "33333333-3333-4333-8333-333333333333"
+            },
+            "run": "count"
+          }
+        ]
+      },
+      "emit": {
+        "name": "card_moved",
+        "payload": {
+          "issueId": "11111111-1111-4111-8111-111111111111",
+          "to": "archived"
+        }
+      },
+      "expect": {
+        "error": "badPayload",
+        "path": "/to"
+      }
+    },
+    {
+      "id": "additional",
+      "name": "additionalProperties false",
+      "slug": "kanban",
+      "body": {
+        "records": {
+          "Card": {
+            "fields": {
+              "title": {
+                "type": "Text"
+              }
+            }
+          }
+        },
+        "ports": {
+          "exp": {
+            "kind": "exponential",
+            "ops": [
+              "events.emit"
+            ]
+          },
+          "stripe": {
+            "kind": "webhook"
+          }
+        },
+        "actions": {
+          "refresh": {
+            "params": [],
+            "uses": [],
+            "steps": []
+          },
+          "count": {
+            "params": [
+              {
+                "name": "issueId",
+                "type": "Text"
+              },
+              {
+                "name": "eventName",
+                "type": "Text"
+              },
+              {
+                "name": "eventSeq",
+                "type": "Int"
+              },
+              {
+                "name": "missing",
+                "type": "Text?"
+              }
+            ],
+            "uses": [],
+            "steps": []
+          },
+          "paid": {
+            "params": [
+              {
+                "name": "hook",
+                "type": "Text"
+              }
+            ],
+            "uses": [],
+            "steps": []
+          }
+        },
+        "events": [
+          {
+            "name": "card_moved",
+            "payloadSchema": {
+              "type": "object",
+              "required": [
+                "issueId",
+                "to"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "issueId": {
+                  "type": "string"
+                },
+                "to": {
+                  "type": "string",
+                  "enum": [
+                    "backlog",
+                    "in_progress",
+                    "done"
+                  ]
+                },
+                "boardId": {
+                  "type": "string"
+                },
+                "rank": {
+                  "type": "integer"
+                },
+                "tags": {
+                  "type": "array",
+                  "maxItems": 3,
+                  "items": {
+                    "type": "string",
+                    "maxLength": 8
+                  }
+                }
+              }
+            }
+          },
+          {
+            "name": "digest.sent"
+          }
+        ],
+        "on": [
+          {
+            "event": "issue.*",
+            "args": {
+              "boardId": "$params.boardId"
+            },
+            "run": "refresh"
+          },
+          {
+            "event": "issue.created",
+            "run": "count"
+          },
+          {
+            "event": "hook.$app.stripe",
+            "run": "paid"
+          },
+          {
+            "event": "app.$app.record.*",
+            "args": {
+              "kind": "card"
+            }
+          },
+          {
+            "event": "comment.*",
+            "args": {
+              "boardId": "$params.boardId",
+              "audience": null
+            }
+          },
+          {
+            "event": "label.added",
+            "args": {
+              "labelId": "33333333-3333-4333-8333-333333333333"
+            },
+            "run": "count"
+          }
+        ]
+      },
+      "emit": {
+        "name": "card_moved",
+        "payload": {
+          "issueId": "11111111-1111-4111-8111-111111111111",
+          "to": "done",
+          "extra": 1
+        }
+      },
+      "expect": {
+        "error": "badPayload",
+        "path": "/extra"
+      }
+    },
+    {
+      "id": "integer",
+      "name": "integer is a whole number",
+      "slug": "kanban",
+      "body": {
+        "records": {
+          "Card": {
+            "fields": {
+              "title": {
+                "type": "Text"
+              }
+            }
+          }
+        },
+        "ports": {
+          "exp": {
+            "kind": "exponential",
+            "ops": [
+              "events.emit"
+            ]
+          },
+          "stripe": {
+            "kind": "webhook"
+          }
+        },
+        "actions": {
+          "refresh": {
+            "params": [],
+            "uses": [],
+            "steps": []
+          },
+          "count": {
+            "params": [
+              {
+                "name": "issueId",
+                "type": "Text"
+              },
+              {
+                "name": "eventName",
+                "type": "Text"
+              },
+              {
+                "name": "eventSeq",
+                "type": "Int"
+              },
+              {
+                "name": "missing",
+                "type": "Text?"
+              }
+            ],
+            "uses": [],
+            "steps": []
+          },
+          "paid": {
+            "params": [
+              {
+                "name": "hook",
+                "type": "Text"
+              }
+            ],
+            "uses": [],
+            "steps": []
+          }
+        },
+        "events": [
+          {
+            "name": "card_moved",
+            "payloadSchema": {
+              "type": "object",
+              "required": [
+                "issueId",
+                "to"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "issueId": {
+                  "type": "string"
+                },
+                "to": {
+                  "type": "string",
+                  "enum": [
+                    "backlog",
+                    "in_progress",
+                    "done"
+                  ]
+                },
+                "boardId": {
+                  "type": "string"
+                },
+                "rank": {
+                  "type": "integer"
+                },
+                "tags": {
+                  "type": "array",
+                  "maxItems": 3,
+                  "items": {
+                    "type": "string",
+                    "maxLength": 8
+                  }
+                }
+              }
+            }
+          },
+          {
+            "name": "digest.sent"
+          }
+        ],
+        "on": [
+          {
+            "event": "issue.*",
+            "args": {
+              "boardId": "$params.boardId"
+            },
+            "run": "refresh"
+          },
+          {
+            "event": "issue.created",
+            "run": "count"
+          },
+          {
+            "event": "hook.$app.stripe",
+            "run": "paid"
+          },
+          {
+            "event": "app.$app.record.*",
+            "args": {
+              "kind": "card"
+            }
+          },
+          {
+            "event": "comment.*",
+            "args": {
+              "boardId": "$params.boardId",
+              "audience": null
+            }
+          },
+          {
+            "event": "label.added",
+            "args": {
+              "labelId": "33333333-3333-4333-8333-333333333333"
+            },
+            "run": "count"
+          }
+        ]
+      },
+      "emit": {
+        "name": "card_moved",
+        "payload": {
+          "issueId": "11111111-1111-4111-8111-111111111111",
+          "to": "done",
+          "rank": 1.5
+        }
+      },
+      "expect": {
+        "error": "badPayload",
+        "path": "/rank"
+      }
+    },
+    {
+      "id": "items",
+      "name": "items and maxLength (code points)",
+      "slug": "kanban",
+      "body": {
+        "records": {
+          "Card": {
+            "fields": {
+              "title": {
+                "type": "Text"
+              }
+            }
+          }
+        },
+        "ports": {
+          "exp": {
+            "kind": "exponential",
+            "ops": [
+              "events.emit"
+            ]
+          },
+          "stripe": {
+            "kind": "webhook"
+          }
+        },
+        "actions": {
+          "refresh": {
+            "params": [],
+            "uses": [],
+            "steps": []
+          },
+          "count": {
+            "params": [
+              {
+                "name": "issueId",
+                "type": "Text"
+              },
+              {
+                "name": "eventName",
+                "type": "Text"
+              },
+              {
+                "name": "eventSeq",
+                "type": "Int"
+              },
+              {
+                "name": "missing",
+                "type": "Text?"
+              }
+            ],
+            "uses": [],
+            "steps": []
+          },
+          "paid": {
+            "params": [
+              {
+                "name": "hook",
+                "type": "Text"
+              }
+            ],
+            "uses": [],
+            "steps": []
+          }
+        },
+        "events": [
+          {
+            "name": "card_moved",
+            "payloadSchema": {
+              "type": "object",
+              "required": [
+                "issueId",
+                "to"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "issueId": {
+                  "type": "string"
+                },
+                "to": {
+                  "type": "string",
+                  "enum": [
+                    "backlog",
+                    "in_progress",
+                    "done"
+                  ]
+                },
+                "boardId": {
+                  "type": "string"
+                },
+                "rank": {
+                  "type": "integer"
+                },
+                "tags": {
+                  "type": "array",
+                  "maxItems": 3,
+                  "items": {
+                    "type": "string",
+                    "maxLength": 8
+                  }
+                }
+              }
+            }
+          },
+          {
+            "name": "digest.sent"
+          }
+        ],
+        "on": [
+          {
+            "event": "issue.*",
+            "args": {
+              "boardId": "$params.boardId"
+            },
+            "run": "refresh"
+          },
+          {
+            "event": "issue.created",
+            "run": "count"
+          },
+          {
+            "event": "hook.$app.stripe",
+            "run": "paid"
+          },
+          {
+            "event": "app.$app.record.*",
+            "args": {
+              "kind": "card"
+            }
+          },
+          {
+            "event": "comment.*",
+            "args": {
+              "boardId": "$params.boardId",
+              "audience": null
+            }
+          },
+          {
+            "event": "label.added",
+            "args": {
+              "labelId": "33333333-3333-4333-8333-333333333333"
+            },
+            "run": "count"
+          }
+        ]
+      },
+      "emit": {
+        "name": "card_moved",
+        "payload": {
+          "issueId": "11111111-1111-4111-8111-111111111111",
+          "to": "done",
+          "tags": [
+            "ok",
+            "toolongtag"
+          ]
+        }
+      },
+      "expect": {
+        "error": "badPayload",
+        "path": "/tags/1"
+      }
+    },
+    {
+      "id": "max-items",
+      "name": "maxItems",
+      "slug": "kanban",
+      "body": {
+        "records": {
+          "Card": {
+            "fields": {
+              "title": {
+                "type": "Text"
+              }
+            }
+          }
+        },
+        "ports": {
+          "exp": {
+            "kind": "exponential",
+            "ops": [
+              "events.emit"
+            ]
+          },
+          "stripe": {
+            "kind": "webhook"
+          }
+        },
+        "actions": {
+          "refresh": {
+            "params": [],
+            "uses": [],
+            "steps": []
+          },
+          "count": {
+            "params": [
+              {
+                "name": "issueId",
+                "type": "Text"
+              },
+              {
+                "name": "eventName",
+                "type": "Text"
+              },
+              {
+                "name": "eventSeq",
+                "type": "Int"
+              },
+              {
+                "name": "missing",
+                "type": "Text?"
+              }
+            ],
+            "uses": [],
+            "steps": []
+          },
+          "paid": {
+            "params": [
+              {
+                "name": "hook",
+                "type": "Text"
+              }
+            ],
+            "uses": [],
+            "steps": []
+          }
+        },
+        "events": [
+          {
+            "name": "card_moved",
+            "payloadSchema": {
+              "type": "object",
+              "required": [
+                "issueId",
+                "to"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "issueId": {
+                  "type": "string"
+                },
+                "to": {
+                  "type": "string",
+                  "enum": [
+                    "backlog",
+                    "in_progress",
+                    "done"
+                  ]
+                },
+                "boardId": {
+                  "type": "string"
+                },
+                "rank": {
+                  "type": "integer"
+                },
+                "tags": {
+                  "type": "array",
+                  "maxItems": 3,
+                  "items": {
+                    "type": "string",
+                    "maxLength": 8
+                  }
+                }
+              }
+            }
+          },
+          {
+            "name": "digest.sent"
+          }
+        ],
+        "on": [
+          {
+            "event": "issue.*",
+            "args": {
+              "boardId": "$params.boardId"
+            },
+            "run": "refresh"
+          },
+          {
+            "event": "issue.created",
+            "run": "count"
+          },
+          {
+            "event": "hook.$app.stripe",
+            "run": "paid"
+          },
+          {
+            "event": "app.$app.record.*",
+            "args": {
+              "kind": "card"
+            }
+          },
+          {
+            "event": "comment.*",
+            "args": {
+              "boardId": "$params.boardId",
+              "audience": null
+            }
+          },
+          {
+            "event": "label.added",
+            "args": {
+              "labelId": "33333333-3333-4333-8333-333333333333"
+            },
+            "run": "count"
+          }
+        ]
+      },
+      "emit": {
+        "name": "card_moved",
+        "payload": {
+          "issueId": "11111111-1111-4111-8111-111111111111",
+          "to": "done",
+          "tags": [
+            "a",
+            "b",
+            "c",
+            "d"
+          ]
+        }
+      },
+      "expect": {
+        "error": "badPayload",
+        "path": "/tags"
+      }
+    },
+    {
+      "id": "no-payload",
+      "name": "an absent payload is {}",
+      "slug": "kanban",
+      "body": {
+        "records": {
+          "Card": {
+            "fields": {
+              "title": {
+                "type": "Text"
+              }
+            }
+          }
+        },
+        "ports": {
+          "exp": {
+            "kind": "exponential",
+            "ops": [
+              "events.emit"
+            ]
+          },
+          "stripe": {
+            "kind": "webhook"
+          }
+        },
+        "actions": {
+          "refresh": {
+            "params": [],
+            "uses": [],
+            "steps": []
+          },
+          "count": {
+            "params": [
+              {
+                "name": "issueId",
+                "type": "Text"
+              },
+              {
+                "name": "eventName",
+                "type": "Text"
+              },
+              {
+                "name": "eventSeq",
+                "type": "Int"
+              },
+              {
+                "name": "missing",
+                "type": "Text?"
+              }
+            ],
+            "uses": [],
+            "steps": []
+          },
+          "paid": {
+            "params": [
+              {
+                "name": "hook",
+                "type": "Text"
+              }
+            ],
+            "uses": [],
+            "steps": []
+          }
+        },
+        "events": [
+          {
+            "name": "card_moved",
+            "payloadSchema": {
+              "type": "object",
+              "required": [
+                "issueId",
+                "to"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "issueId": {
+                  "type": "string"
+                },
+                "to": {
+                  "type": "string",
+                  "enum": [
+                    "backlog",
+                    "in_progress",
+                    "done"
+                  ]
+                },
+                "boardId": {
+                  "type": "string"
+                },
+                "rank": {
+                  "type": "integer"
+                },
+                "tags": {
+                  "type": "array",
+                  "maxItems": 3,
+                  "items": {
+                    "type": "string",
+                    "maxLength": 8
+                  }
+                }
+              }
+            }
+          },
+          {
+            "name": "digest.sent"
+          }
+        ],
+        "on": [
+          {
+            "event": "issue.*",
+            "args": {
+              "boardId": "$params.boardId"
+            },
+            "run": "refresh"
+          },
+          {
+            "event": "issue.created",
+            "run": "count"
+          },
+          {
+            "event": "hook.$app.stripe",
+            "run": "paid"
+          },
+          {
+            "event": "app.$app.record.*",
+            "args": {
+              "kind": "card"
+            }
+          },
+          {
+            "event": "comment.*",
+            "args": {
+              "boardId": "$params.boardId",
+              "audience": null
+            }
+          },
+          {
+            "event": "label.added",
+            "args": {
+              "labelId": "33333333-3333-4333-8333-333333333333"
+            },
+            "run": "count"
+          }
+        ]
+      },
+      "emit": {
+        "name": "card_moved",
+        "payload": null
+      },
+      "expect": {
+        "error": "badPayload",
+        "path": "/issueId"
+      }
+    },
+    {
+      "id": "legacy-free-name",
+      "name": "a body declaring no events emits the name as given (an older app)",
+      "slug": "kanban",
+      "body": {
+        "actions": {}
+      },
+      "emit": {
+        "name": "ui-changed",
+        "payload": {
+          "screen": "home"
+        }
+      },
+      "expect": {
+        "name": "ui-changed"
+      }
+    }
+  ],
+  "descriptorCases": [
+    {
+      "id": "kanban",
+      "name": "declared events, then record ops (the body declares records), then webhook ports",
+      "slug": "kanban",
+      "body": {
+        "records": {
+          "Card": {
+            "fields": {
+              "title": {
+                "type": "Text"
+              }
+            }
+          }
+        },
+        "ports": {
+          "exp": {
+            "kind": "exponential",
+            "ops": [
+              "events.emit"
+            ]
+          },
+          "stripe": {
+            "kind": "webhook"
+          }
+        },
+        "actions": {
+          "refresh": {
+            "params": [],
+            "uses": [],
+            "steps": []
+          },
+          "count": {
+            "params": [
+              {
+                "name": "issueId",
+                "type": "Text"
+              },
+              {
+                "name": "eventName",
+                "type": "Text"
+              },
+              {
+                "name": "eventSeq",
+                "type": "Int"
+              },
+              {
+                "name": "missing",
+                "type": "Text?"
+              }
+            ],
+            "uses": [],
+            "steps": []
+          },
+          "paid": {
+            "params": [
+              {
+                "name": "hook",
+                "type": "Text"
+              }
+            ],
+            "uses": [],
+            "steps": []
+          }
+        },
+        "events": [
+          {
+            "name": "card_moved",
+            "payloadSchema": {
+              "type": "object",
+              "required": [
+                "issueId",
+                "to"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "issueId": {
+                  "type": "string"
+                },
+                "to": {
+                  "type": "string",
+                  "enum": [
+                    "backlog",
+                    "in_progress",
+                    "done"
+                  ]
+                },
+                "boardId": {
+                  "type": "string"
+                },
+                "rank": {
+                  "type": "integer"
+                },
+                "tags": {
+                  "type": "array",
+                  "maxItems": 3,
+                  "items": {
+                    "type": "string",
+                    "maxLength": 8
+                  }
+                }
+              }
+            }
+          },
+          {
+            "name": "digest.sent"
+          }
+        ],
+        "on": [
+          {
+            "event": "issue.*",
+            "args": {
+              "boardId": "$params.boardId"
+            },
+            "run": "refresh"
+          },
+          {
+            "event": "issue.created",
+            "run": "count"
+          },
+          {
+            "event": "hook.$app.stripe",
+            "run": "paid"
+          },
+          {
+            "event": "app.$app.record.*",
+            "args": {
+              "kind": "card"
+            }
+          },
+          {
+            "event": "comment.*",
+            "args": {
+              "boardId": "$params.boardId",
+              "audience": null
+            }
+          },
+          {
+            "event": "label.added",
+            "args": {
+              "labelId": "33333333-3333-4333-8333-333333333333"
+            },
+            "run": "count"
+          }
+        ]
+      },
+      "expect": [
+        {
+          "name": "app.kanban.card_moved",
+          "payloadSchema": {
+            "type": "object",
+            "required": [
+              "issueId",
+              "to"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "issueId": {
+                "type": "string"
+              },
+              "to": {
+                "type": "string",
+                "enum": [
+                  "backlog",
+                  "in_progress",
+                  "done"
+                ]
+              },
+              "boardId": {
+                "type": "string"
+              },
+              "rank": {
+                "type": "integer"
+              },
+              "tags": {
+                "type": "array",
+                "maxItems": 3,
+                "items": {
+                  "type": "string",
+                  "maxLength": 8
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "app.kanban.digest.sent"
+        },
+        {
+          "name": "app.kanban.record.create",
+          "payloadSchema": {
+            "type": "object",
+            "required": [
+              "appId",
+              "kind",
+              "recordId"
+            ],
+            "properties": {
+              "appId": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string"
+              },
+              "recordId": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        {
+          "name": "app.kanban.record.update",
+          "payloadSchema": {
+            "type": "object",
+            "required": [
+              "appId",
+              "kind",
+              "recordId"
+            ],
+            "properties": {
+              "appId": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string"
+              },
+              "recordId": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        {
+          "name": "app.kanban.record.delete",
+          "payloadSchema": {
+            "type": "object",
+            "required": [
+              "appId",
+              "kind",
+              "recordId"
+            ],
+            "properties": {
+              "appId": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string"
+              },
+              "recordId": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        {
+          "name": "hook.kanban.stripe",
+          "payloadSchema": {
+            "type": "object",
+            "required": [
+              "appId",
+              "hook"
+            ],
+            "properties": {
+              "appId": {
+                "type": "string"
+              },
+              "hook": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "none",
+      "name": "an app with nothing to say lists nothing",
+      "slug": "plain",
+      "body": {
+        "actions": {}
+      },
+      "expect": []
+    }
+  ],
+  "patternCases": [
+    {
+      "pattern": "issue.*",
+      "name": "issue.created",
+      "slug": "kanban",
+      "expect": true
+    },
+    {
+      "pattern": "issue.*",
+      "name": "issue",
+      "slug": "kanban",
+      "expect": false
+    },
+    {
+      "pattern": "issue.*",
+      "name": "issue.a.b",
+      "slug": "kanban",
+      "expect": true
+    },
+    {
+      "pattern": "*",
+      "name": "issue.created",
+      "slug": "kanban",
+      "expect": true
+    },
+    {
+      "pattern": "*.created",
+      "name": "issue.created",
+      "slug": "kanban",
+      "expect": true
+    },
+    {
+      "pattern": "*.created",
+      "name": "comment.created",
+      "slug": "kanban",
+      "expect": true
+    },
+    {
+      "pattern": "*.created",
+      "name": "issue.a.created",
+      "slug": "kanban",
+      "expect": false
+    },
+    {
+      "pattern": "app.$app.record.*",
+      "name": "app.kanban.record.create",
+      "slug": "kanban",
+      "expect": true
+    },
+    {
+      "pattern": "app.$app.record.*",
+      "name": "app.crm.record.create",
+      "slug": "kanban",
+      "expect": false
+    },
+    {
+      "pattern": "app.*.record.delete",
+      "name": "app.crm.record.delete",
+      "slug": "kanban",
+      "expect": true
+    },
+    {
+      "pattern": "hook.$app.stripe",
+      "name": "hook.kanban.stripe",
+      "slug": "kanban",
+      "expect": true
+    },
+    {
+      "pattern": "pr.merged",
+      "name": "pr.merged",
+      "slug": "kanban",
+      "expect": true
+    },
+    {
+      "pattern": "pr.merged",
+      "name": "pr.merged.x",
+      "slug": "kanban",
+      "expect": false
+    },
+    {
+      "pattern": "ui-changed",
+      "name": "ui-changed",
+      "slug": "kanban",
+      "expect": true
+    }
+  ],
+  "matchCases": [
+    {
+      "id": "server-issue-created",
+      "name": "the server runs the app handler; the screen handler waits for a view",
+      "slug": "kanban",
+      "body": {
+        "records": {
+          "Card": {
+            "fields": {
+              "title": {
+                "type": "Text"
+              }
+            }
+          }
+        },
+        "ports": {
+          "exp": {
+            "kind": "exponential",
+            "ops": [
+              "events.emit"
+            ]
+          },
+          "stripe": {
+            "kind": "webhook"
+          }
+        },
+        "actions": {
+          "refresh": {
+            "params": [],
+            "uses": [],
+            "steps": []
+          },
+          "count": {
+            "params": [
+              {
+                "name": "issueId",
+                "type": "Text"
+              },
+              {
+                "name": "eventName",
+                "type": "Text"
+              },
+              {
+                "name": "eventSeq",
+                "type": "Int"
+              },
+              {
+                "name": "missing",
+                "type": "Text?"
+              }
+            ],
+            "uses": [],
+            "steps": []
+          },
+          "paid": {
+            "params": [
+              {
+                "name": "hook",
+                "type": "Text"
+              }
+            ],
+            "uses": [],
+            "steps": []
+          }
+        },
+        "events": [
+          {
+            "name": "card_moved",
+            "payloadSchema": {
+              "type": "object",
+              "required": [
+                "issueId",
+                "to"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "issueId": {
+                  "type": "string"
+                },
+                "to": {
+                  "type": "string",
+                  "enum": [
+                    "backlog",
+                    "in_progress",
+                    "done"
+                  ]
+                },
+                "boardId": {
+                  "type": "string"
+                },
+                "rank": {
+                  "type": "integer"
+                },
+                "tags": {
+                  "type": "array",
+                  "maxItems": 3,
+                  "items": {
+                    "type": "string",
+                    "maxLength": 8
+                  }
+                }
+              }
+            }
+          },
+          {
+            "name": "digest.sent"
+          }
+        ],
+        "on": [
+          {
+            "event": "issue.*",
+            "args": {
+              "boardId": "$params.boardId"
+            },
+            "run": "refresh"
+          },
+          {
+            "event": "issue.created",
+            "run": "count"
+          },
+          {
+            "event": "hook.$app.stripe",
+            "run": "paid"
+          },
+          {
+            "event": "app.$app.record.*",
+            "args": {
+              "kind": "card"
+            }
+          },
+          {
+            "event": "comment.*",
+            "args": {
+              "boardId": "$params.boardId",
+              "audience": null
+            }
+          },
+          {
+            "event": "label.added",
+            "args": {
+              "labelId": "33333333-3333-4333-8333-333333333333"
+            },
+            "run": "count"
+          }
+        ]
+      },
+      "event": {
+        "seq": 7,
+        "name": "issue.created",
+        "boardId": "22222222-2222-4222-8222-222222222222",
+        "subject": null,
+        "origin": null,
+        "payload": {
+          "issueId": "11111111-1111-4111-8111-111111111111",
+          "boardId": "22222222-2222-4222-8222-222222222222"
+        }
+      },
+      "params": null,
+      "expect": [
+        {
+          "handler": 1,
+          "run": "count",
+          "args": {
+            "issueId": "11111111-1111-4111-8111-111111111111",
+            "eventName": "issue.created",
+            "eventSeq": 7
+          }
+        }
+      ]
+    },
+    {
+      "id": "server-run-args",
+      "name": "run args: declared params from the payload, eventName, eventSeq",
+      "slug": "kanban",
+      "body": {
+        "records": {
+          "Card": {
+            "fields": {
+              "title": {
+                "type": "Text"
+              }
+            }
+          }
+        },
+        "ports": {
+          "exp": {
+            "kind": "exponential",
+            "ops": [
+              "events.emit"
+            ]
+          },
+          "stripe": {
+            "kind": "webhook"
+          }
+        },
+        "actions": {
+          "refresh": {
+            "params": [],
+            "uses": [],
+            "steps": []
+          },
+          "count": {
+            "params": [
+              {
+                "name": "issueId",
+                "type": "Text"
+              },
+              {
+                "name": "eventName",
+                "type": "Text"
+              },
+              {
+                "name": "eventSeq",
+                "type": "Int"
+              },
+              {
+                "name": "missing",
+                "type": "Text?"
+              }
+            ],
+            "uses": [],
+            "steps": []
+          },
+          "paid": {
+            "params": [
+              {
+                "name": "hook",
+                "type": "Text"
+              }
+            ],
+            "uses": [],
+            "steps": []
+          }
+        },
+        "events": [
+          {
+            "name": "card_moved",
+            "payloadSchema": {
+              "type": "object",
+              "required": [
+                "issueId",
+                "to"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "issueId": {
+                  "type": "string"
+                },
+                "to": {
+                  "type": "string",
+                  "enum": [
+                    "backlog",
+                    "in_progress",
+                    "done"
+                  ]
+                },
+                "boardId": {
+                  "type": "string"
+                },
+                "rank": {
+                  "type": "integer"
+                },
+                "tags": {
+                  "type": "array",
+                  "maxItems": 3,
+                  "items": {
+                    "type": "string",
+                    "maxLength": 8
+                  }
+                }
+              }
+            }
+          },
+          {
+            "name": "digest.sent"
+          }
+        ],
+        "on": [
+          {
+            "event": "issue.*",
+            "args": {
+              "boardId": "$params.boardId"
+            },
+            "run": "refresh"
+          },
+          {
+            "event": "issue.created",
+            "run": "count"
+          },
+          {
+            "event": "hook.$app.stripe",
+            "run": "paid"
+          },
+          {
+            "event": "app.$app.record.*",
+            "args": {
+              "kind": "card"
+            }
+          },
+          {
+            "event": "comment.*",
+            "args": {
+              "boardId": "$params.boardId",
+              "audience": null
+            }
+          },
+          {
+            "event": "label.added",
+            "args": {
+              "labelId": "33333333-3333-4333-8333-333333333333"
+            },
+            "run": "count"
+          }
+        ]
+      },
+      "event": {
+        "seq": 8,
+        "name": "issue.created",
+        "boardId": "22222222-2222-4222-8222-222222222222",
+        "subject": null,
+        "origin": null,
+        "payload": {
+          "issueId": "11111111-1111-4111-8111-111111111111",
+          "title": "T"
+        }
+      },
+      "params": null,
+      "expect": [
+        {
+          "handler": 1,
+          "run": "count",
+          "args": {
+            "issueId": "11111111-1111-4111-8111-111111111111",
+            "eventName": "issue.created",
+            "eventSeq": 8
+          }
+        }
+      ]
+    },
+    {
+      "id": "server-loop-guard",
+      "name": "an event a run wrote runs nothing",
+      "slug": "kanban",
+      "body": {
+        "records": {
+          "Card": {
+            "fields": {
+              "title": {
+                "type": "Text"
+              }
+            }
+          }
+        },
+        "ports": {
+          "exp": {
+            "kind": "exponential",
+            "ops": [
+              "events.emit"
+            ]
+          },
+          "stripe": {
+            "kind": "webhook"
+          }
+        },
+        "actions": {
+          "refresh": {
+            "params": [],
+            "uses": [],
+            "steps": []
+          },
+          "count": {
+            "params": [
+              {
+                "name": "issueId",
+                "type": "Text"
+              },
+              {
+                "name": "eventName",
+                "type": "Text"
+              },
+              {
+                "name": "eventSeq",
+                "type": "Int"
+              },
+              {
+                "name": "missing",
+                "type": "Text?"
+              }
+            ],
+            "uses": [],
+            "steps": []
+          },
+          "paid": {
+            "params": [
+              {
+                "name": "hook",
+                "type": "Text"
+              }
+            ],
+            "uses": [],
+            "steps": []
+          }
+        },
+        "events": [
+          {
+            "name": "card_moved",
+            "payloadSchema": {
+              "type": "object",
+              "required": [
+                "issueId",
+                "to"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "issueId": {
+                  "type": "string"
+                },
+                "to": {
+                  "type": "string",
+                  "enum": [
+                    "backlog",
+                    "in_progress",
+                    "done"
+                  ]
+                },
+                "boardId": {
+                  "type": "string"
+                },
+                "rank": {
+                  "type": "integer"
+                },
+                "tags": {
+                  "type": "array",
+                  "maxItems": 3,
+                  "items": {
+                    "type": "string",
+                    "maxLength": 8
+                  }
+                }
+              }
+            }
+          },
+          {
+            "name": "digest.sent"
+          }
+        ],
+        "on": [
+          {
+            "event": "issue.*",
+            "args": {
+              "boardId": "$params.boardId"
+            },
+            "run": "refresh"
+          },
+          {
+            "event": "issue.created",
+            "run": "count"
+          },
+          {
+            "event": "hook.$app.stripe",
+            "run": "paid"
+          },
+          {
+            "event": "app.$app.record.*",
+            "args": {
+              "kind": "card"
+            }
+          },
+          {
+            "event": "comment.*",
+            "args": {
+              "boardId": "$params.boardId",
+              "audience": null
+            }
+          },
+          {
+            "event": "label.added",
+            "args": {
+              "labelId": "33333333-3333-4333-8333-333333333333"
+            },
+            "run": "count"
+          }
+        ]
+      },
+      "event": {
+        "seq": 9,
+        "name": "issue.created",
+        "boardId": "22222222-2222-4222-8222-222222222222",
+        "subject": null,
+        "origin": "run:aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        "payload": {
+          "issueId": "11111111-1111-4111-8111-111111111111"
+        }
+      },
+      "params": null,
+      "expect": []
+    },
+    {
+      "id": "server-app-origin",
+      "name": "an app's own (non-run) writes still fire its handlers",
+      "slug": "kanban",
+      "body": {
+        "records": {
+          "Card": {
+            "fields": {
+              "title": {
+                "type": "Text"
+              }
+            }
+          }
+        },
+        "ports": {
+          "exp": {
+            "kind": "exponential",
+            "ops": [
+              "events.emit"
+            ]
+          },
+          "stripe": {
+            "kind": "webhook"
+          }
+        },
+        "actions": {
+          "refresh": {
+            "params": [],
+            "uses": [],
+            "steps": []
+          },
+          "count": {
+            "params": [
+              {
+                "name": "issueId",
+                "type": "Text"
+              },
+              {
+                "name": "eventName",
+                "type": "Text"
+              },
+              {
+                "name": "eventSeq",
+                "type": "Int"
+              },
+              {
+                "name": "missing",
+                "type": "Text?"
+              }
+            ],
+            "uses": [],
+            "steps": []
+          },
+          "paid": {
+            "params": [
+              {
+                "name": "hook",
+                "type": "Text"
+              }
+            ],
+            "uses": [],
+            "steps": []
+          }
+        },
+        "events": [
+          {
+            "name": "card_moved",
+            "payloadSchema": {
+              "type": "object",
+              "required": [
+                "issueId",
+                "to"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "issueId": {
+                  "type": "string"
+                },
+                "to": {
+                  "type": "string",
+                  "enum": [
+                    "backlog",
+                    "in_progress",
+                    "done"
+                  ]
+                },
+                "boardId": {
+                  "type": "string"
+                },
+                "rank": {
+                  "type": "integer"
+                },
+                "tags": {
+                  "type": "array",
+                  "maxItems": 3,
+                  "items": {
+                    "type": "string",
+                    "maxLength": 8
+                  }
+                }
+              }
+            }
+          },
+          {
+            "name": "digest.sent"
+          }
+        ],
+        "on": [
+          {
+            "event": "issue.*",
+            "args": {
+              "boardId": "$params.boardId"
+            },
+            "run": "refresh"
+          },
+          {
+            "event": "issue.created",
+            "run": "count"
+          },
+          {
+            "event": "hook.$app.stripe",
+            "run": "paid"
+          },
+          {
+            "event": "app.$app.record.*",
+            "args": {
+              "kind": "card"
+            }
+          },
+          {
+            "event": "comment.*",
+            "args": {
+              "boardId": "$params.boardId",
+              "audience": null
+            }
+          },
+          {
+            "event": "label.added",
+            "args": {
+              "labelId": "33333333-3333-4333-8333-333333333333"
+            },
+            "run": "count"
+          }
+        ]
+      },
+      "event": {
+        "seq": 10,
+        "name": "issue.created",
+        "boardId": "22222222-2222-4222-8222-222222222222",
+        "subject": null,
+        "origin": "app:aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        "payload": {
+          "issueId": "11111111-1111-4111-8111-111111111111"
+        }
+      },
+      "params": null,
+      "expect": [
+        {
+          "handler": 1,
+          "run": "count",
+          "args": {
+            "issueId": "11111111-1111-4111-8111-111111111111",
+            "eventName": "issue.created",
+            "eventSeq": 10
+          }
+        }
+      ]
+    },
+    {
+      "id": "server-hook",
+      "name": "the app's own webhook ($app = its slug)",
+      "slug": "kanban",
+      "body": {
+        "records": {
+          "Card": {
+            "fields": {
+              "title": {
+                "type": "Text"
+              }
+            }
+          }
+        },
+        "ports": {
+          "exp": {
+            "kind": "exponential",
+            "ops": [
+              "events.emit"
+            ]
+          },
+          "stripe": {
+            "kind": "webhook"
+          }
+        },
+        "actions": {
+          "refresh": {
+            "params": [],
+            "uses": [],
+            "steps": []
+          },
+          "count": {
+            "params": [
+              {
+                "name": "issueId",
+                "type": "Text"
+              },
+              {
+                "name": "eventName",
+                "type": "Text"
+              },
+              {
+                "name": "eventSeq",
+                "type": "Int"
+              },
+              {
+                "name": "missing",
+                "type": "Text?"
+              }
+            ],
+            "uses": [],
+            "steps": []
+          },
+          "paid": {
+            "params": [
+              {
+                "name": "hook",
+                "type": "Text"
+              }
+            ],
+            "uses": [],
+            "steps": []
+          }
+        },
+        "events": [
+          {
+            "name": "card_moved",
+            "payloadSchema": {
+              "type": "object",
+              "required": [
+                "issueId",
+                "to"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "issueId": {
+                  "type": "string"
+                },
+                "to": {
+                  "type": "string",
+                  "enum": [
+                    "backlog",
+                    "in_progress",
+                    "done"
+                  ]
+                },
+                "boardId": {
+                  "type": "string"
+                },
+                "rank": {
+                  "type": "integer"
+                },
+                "tags": {
+                  "type": "array",
+                  "maxItems": 3,
+                  "items": {
+                    "type": "string",
+                    "maxLength": 8
+                  }
+                }
+              }
+            }
+          },
+          {
+            "name": "digest.sent"
+          }
+        ],
+        "on": [
+          {
+            "event": "issue.*",
+            "args": {
+              "boardId": "$params.boardId"
+            },
+            "run": "refresh"
+          },
+          {
+            "event": "issue.created",
+            "run": "count"
+          },
+          {
+            "event": "hook.$app.stripe",
+            "run": "paid"
+          },
+          {
+            "event": "app.$app.record.*",
+            "args": {
+              "kind": "card"
+            }
+          },
+          {
+            "event": "comment.*",
+            "args": {
+              "boardId": "$params.boardId",
+              "audience": null
+            }
+          },
+          {
+            "event": "label.added",
+            "args": {
+              "labelId": "33333333-3333-4333-8333-333333333333"
+            },
+            "run": "count"
+          }
+        ]
+      },
+      "event": {
+        "seq": 11,
+        "name": "hook.kanban.stripe",
+        "boardId": null,
+        "subject": null,
+        "origin": null,
+        "payload": {
+          "appId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+          "hook": "stripe"
+        }
+      },
+      "params": null,
+      "expect": [
+        {
+          "handler": 2,
+          "run": "paid",
+          "args": {
+            "hook": "stripe"
+          }
+        }
+      ]
+    },
+    {
+      "id": "server-other-app-hook",
+      "name": "another app's hook does not match $app",
+      "slug": "kanban",
+      "body": {
+        "records": {
+          "Card": {
+            "fields": {
+              "title": {
+                "type": "Text"
+              }
+            }
+          }
+        },
+        "ports": {
+          "exp": {
+            "kind": "exponential",
+            "ops": [
+              "events.emit"
+            ]
+          },
+          "stripe": {
+            "kind": "webhook"
+          }
+        },
+        "actions": {
+          "refresh": {
+            "params": [],
+            "uses": [],
+            "steps": []
+          },
+          "count": {
+            "params": [
+              {
+                "name": "issueId",
+                "type": "Text"
+              },
+              {
+                "name": "eventName",
+                "type": "Text"
+              },
+              {
+                "name": "eventSeq",
+                "type": "Int"
+              },
+              {
+                "name": "missing",
+                "type": "Text?"
+              }
+            ],
+            "uses": [],
+            "steps": []
+          },
+          "paid": {
+            "params": [
+              {
+                "name": "hook",
+                "type": "Text"
+              }
+            ],
+            "uses": [],
+            "steps": []
+          }
+        },
+        "events": [
+          {
+            "name": "card_moved",
+            "payloadSchema": {
+              "type": "object",
+              "required": [
+                "issueId",
+                "to"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "issueId": {
+                  "type": "string"
+                },
+                "to": {
+                  "type": "string",
+                  "enum": [
+                    "backlog",
+                    "in_progress",
+                    "done"
+                  ]
+                },
+                "boardId": {
+                  "type": "string"
+                },
+                "rank": {
+                  "type": "integer"
+                },
+                "tags": {
+                  "type": "array",
+                  "maxItems": 3,
+                  "items": {
+                    "type": "string",
+                    "maxLength": 8
+                  }
+                }
+              }
+            }
+          },
+          {
+            "name": "digest.sent"
+          }
+        ],
+        "on": [
+          {
+            "event": "issue.*",
+            "args": {
+              "boardId": "$params.boardId"
+            },
+            "run": "refresh"
+          },
+          {
+            "event": "issue.created",
+            "run": "count"
+          },
+          {
+            "event": "hook.$app.stripe",
+            "run": "paid"
+          },
+          {
+            "event": "app.$app.record.*",
+            "args": {
+              "kind": "card"
+            }
+          },
+          {
+            "event": "comment.*",
+            "args": {
+              "boardId": "$params.boardId",
+              "audience": null
+            }
+          },
+          {
+            "event": "label.added",
+            "args": {
+              "labelId": "33333333-3333-4333-8333-333333333333"
+            },
+            "run": "count"
+          }
+        ]
+      },
+      "event": {
+        "seq": 12,
+        "name": "hook.crm.stripe",
+        "boardId": null,
+        "subject": null,
+        "origin": null,
+        "payload": {
+          "appId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+          "hook": "stripe"
+        }
+      },
+      "params": null,
+      "expect": []
+    },
+    {
+      "id": "server-label-filter",
+      "name": "an arg filters on a payload field",
+      "slug": "kanban",
+      "body": {
+        "records": {
+          "Card": {
+            "fields": {
+              "title": {
+                "type": "Text"
+              }
+            }
+          }
+        },
+        "ports": {
+          "exp": {
+            "kind": "exponential",
+            "ops": [
+              "events.emit"
+            ]
+          },
+          "stripe": {
+            "kind": "webhook"
+          }
+        },
+        "actions": {
+          "refresh": {
+            "params": [],
+            "uses": [],
+            "steps": []
+          },
+          "count": {
+            "params": [
+              {
+                "name": "issueId",
+                "type": "Text"
+              },
+              {
+                "name": "eventName",
+                "type": "Text"
+              },
+              {
+                "name": "eventSeq",
+                "type": "Int"
+              },
+              {
+                "name": "missing",
+                "type": "Text?"
+              }
+            ],
+            "uses": [],
+            "steps": []
+          },
+          "paid": {
+            "params": [
+              {
+                "name": "hook",
+                "type": "Text"
+              }
+            ],
+            "uses": [],
+            "steps": []
+          }
+        },
+        "events": [
+          {
+            "name": "card_moved",
+            "payloadSchema": {
+              "type": "object",
+              "required": [
+                "issueId",
+                "to"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "issueId": {
+                  "type": "string"
+                },
+                "to": {
+                  "type": "string",
+                  "enum": [
+                    "backlog",
+                    "in_progress",
+                    "done"
+                  ]
+                },
+                "boardId": {
+                  "type": "string"
+                },
+                "rank": {
+                  "type": "integer"
+                },
+                "tags": {
+                  "type": "array",
+                  "maxItems": 3,
+                  "items": {
+                    "type": "string",
+                    "maxLength": 8
+                  }
+                }
+              }
+            }
+          },
+          {
+            "name": "digest.sent"
+          }
+        ],
+        "on": [
+          {
+            "event": "issue.*",
+            "args": {
+              "boardId": "$params.boardId"
+            },
+            "run": "refresh"
+          },
+          {
+            "event": "issue.created",
+            "run": "count"
+          },
+          {
+            "event": "hook.$app.stripe",
+            "run": "paid"
+          },
+          {
+            "event": "app.$app.record.*",
+            "args": {
+              "kind": "card"
+            }
+          },
+          {
+            "event": "comment.*",
+            "args": {
+              "boardId": "$params.boardId",
+              "audience": null
+            }
+          },
+          {
+            "event": "label.added",
+            "args": {
+              "labelId": "33333333-3333-4333-8333-333333333333"
+            },
+            "run": "count"
+          }
+        ]
+      },
+      "event": {
+        "seq": 13,
+        "name": "label.added",
+        "boardId": "22222222-2222-4222-8222-222222222222",
+        "subject": null,
+        "origin": null,
+        "payload": {
+          "issueId": "11111111-1111-4111-8111-111111111111",
+          "labelId": "33333333-3333-4333-8333-333333333333"
+        }
+      },
+      "params": null,
+      "expect": [
+        {
+          "handler": 5,
+          "run": "count",
+          "args": {
+            "issueId": "11111111-1111-4111-8111-111111111111",
+            "eventName": "label.added",
+            "eventSeq": 13
+          }
+        }
+      ]
+    },
+    {
+      "id": "server-label-other",
+      "name": "a different value does not match",
+      "slug": "kanban",
+      "body": {
+        "records": {
+          "Card": {
+            "fields": {
+              "title": {
+                "type": "Text"
+              }
+            }
+          }
+        },
+        "ports": {
+          "exp": {
+            "kind": "exponential",
+            "ops": [
+              "events.emit"
+            ]
+          },
+          "stripe": {
+            "kind": "webhook"
+          }
+        },
+        "actions": {
+          "refresh": {
+            "params": [],
+            "uses": [],
+            "steps": []
+          },
+          "count": {
+            "params": [
+              {
+                "name": "issueId",
+                "type": "Text"
+              },
+              {
+                "name": "eventName",
+                "type": "Text"
+              },
+              {
+                "name": "eventSeq",
+                "type": "Int"
+              },
+              {
+                "name": "missing",
+                "type": "Text?"
+              }
+            ],
+            "uses": [],
+            "steps": []
+          },
+          "paid": {
+            "params": [
+              {
+                "name": "hook",
+                "type": "Text"
+              }
+            ],
+            "uses": [],
+            "steps": []
+          }
+        },
+        "events": [
+          {
+            "name": "card_moved",
+            "payloadSchema": {
+              "type": "object",
+              "required": [
+                "issueId",
+                "to"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "issueId": {
+                  "type": "string"
+                },
+                "to": {
+                  "type": "string",
+                  "enum": [
+                    "backlog",
+                    "in_progress",
+                    "done"
+                  ]
+                },
+                "boardId": {
+                  "type": "string"
+                },
+                "rank": {
+                  "type": "integer"
+                },
+                "tags": {
+                  "type": "array",
+                  "maxItems": 3,
+                  "items": {
+                    "type": "string",
+                    "maxLength": 8
+                  }
+                }
+              }
+            }
+          },
+          {
+            "name": "digest.sent"
+          }
+        ],
+        "on": [
+          {
+            "event": "issue.*",
+            "args": {
+              "boardId": "$params.boardId"
+            },
+            "run": "refresh"
+          },
+          {
+            "event": "issue.created",
+            "run": "count"
+          },
+          {
+            "event": "hook.$app.stripe",
+            "run": "paid"
+          },
+          {
+            "event": "app.$app.record.*",
+            "args": {
+              "kind": "card"
+            }
+          },
+          {
+            "event": "comment.*",
+            "args": {
+              "boardId": "$params.boardId",
+              "audience": null
+            }
+          },
+          {
+            "event": "label.added",
+            "args": {
+              "labelId": "33333333-3333-4333-8333-333333333333"
+            },
+            "run": "count"
+          }
+        ]
+      },
+      "event": {
+        "seq": 14,
+        "name": "label.added",
+        "boardId": "22222222-2222-4222-8222-222222222222",
+        "subject": null,
+        "origin": null,
+        "payload": {
+          "issueId": "11111111-1111-4111-8111-111111111111",
+          "labelId": "11111111-1111-4111-8111-111111111111"
+        }
+      },
+      "params": null,
+      "expect": []
+    },
+    {
+      "id": "view-board",
+      "name": "a view on the board: the screen handler runs refresh, the live handler re-reads",
+      "slug": "kanban",
+      "body": {
+        "records": {
+          "Card": {
+            "fields": {
+              "title": {
+                "type": "Text"
+              }
+            }
+          }
+        },
+        "ports": {
+          "exp": {
+            "kind": "exponential",
+            "ops": [
+              "events.emit"
+            ]
+          },
+          "stripe": {
+            "kind": "webhook"
+          }
+        },
+        "actions": {
+          "refresh": {
+            "params": [],
+            "uses": [],
+            "steps": []
+          },
+          "count": {
+            "params": [
+              {
+                "name": "issueId",
+                "type": "Text"
+              },
+              {
+                "name": "eventName",
+                "type": "Text"
+              },
+              {
+                "name": "eventSeq",
+                "type": "Int"
+              },
+              {
+                "name": "missing",
+                "type": "Text?"
+              }
+            ],
+            "uses": [],
+            "steps": []
+          },
+          "paid": {
+            "params": [
+              {
+                "name": "hook",
+                "type": "Text"
+              }
+            ],
+            "uses": [],
+            "steps": []
+          }
+        },
+        "events": [
+          {
+            "name": "card_moved",
+            "payloadSchema": {
+              "type": "object",
+              "required": [
+                "issueId",
+                "to"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "issueId": {
+                  "type": "string"
+                },
+                "to": {
+                  "type": "string",
+                  "enum": [
+                    "backlog",
+                    "in_progress",
+                    "done"
+                  ]
+                },
+                "boardId": {
+                  "type": "string"
+                },
+                "rank": {
+                  "type": "integer"
+                },
+                "tags": {
+                  "type": "array",
+                  "maxItems": 3,
+                  "items": {
+                    "type": "string",
+                    "maxLength": 8
+                  }
+                }
+              }
+            }
+          },
+          {
+            "name": "digest.sent"
+          }
+        ],
+        "on": [
+          {
+            "event": "issue.*",
+            "args": {
+              "boardId": "$params.boardId"
+            },
+            "run": "refresh"
+          },
+          {
+            "event": "issue.created",
+            "run": "count"
+          },
+          {
+            "event": "hook.$app.stripe",
+            "run": "paid"
+          },
+          {
+            "event": "app.$app.record.*",
+            "args": {
+              "kind": "card"
+            }
+          },
+          {
+            "event": "comment.*",
+            "args": {
+              "boardId": "$params.boardId",
+              "audience": null
+            }
+          },
+          {
+            "event": "label.added",
+            "args": {
+              "labelId": "33333333-3333-4333-8333-333333333333"
+            },
+            "run": "count"
+          }
+        ]
+      },
+      "event": {
+        "seq": 15,
+        "name": "issue.updated",
+        "boardId": "22222222-2222-4222-8222-222222222222",
+        "subject": null,
+        "origin": null,
+        "payload": {
+          "issueId": "11111111-1111-4111-8111-111111111111",
+          "fields": [
+            "status"
+          ]
+        }
+      },
+      "params": {
+        "boardId": "22222222-2222-4222-8222-222222222222"
+      },
+      "expect": [
+        {
+          "handler": 0,
+          "run": "refresh",
+          "args": {}
+        }
+      ]
+    },
+    {
+      "id": "view-other-board",
+      "name": "a view on another board hears nothing of this board",
+      "slug": "kanban",
+      "body": {
+        "records": {
+          "Card": {
+            "fields": {
+              "title": {
+                "type": "Text"
+              }
+            }
+          }
+        },
+        "ports": {
+          "exp": {
+            "kind": "exponential",
+            "ops": [
+              "events.emit"
+            ]
+          },
+          "stripe": {
+            "kind": "webhook"
+          }
+        },
+        "actions": {
+          "refresh": {
+            "params": [],
+            "uses": [],
+            "steps": []
+          },
+          "count": {
+            "params": [
+              {
+                "name": "issueId",
+                "type": "Text"
+              },
+              {
+                "name": "eventName",
+                "type": "Text"
+              },
+              {
+                "name": "eventSeq",
+                "type": "Int"
+              },
+              {
+                "name": "missing",
+                "type": "Text?"
+              }
+            ],
+            "uses": [],
+            "steps": []
+          },
+          "paid": {
+            "params": [
+              {
+                "name": "hook",
+                "type": "Text"
+              }
+            ],
+            "uses": [],
+            "steps": []
+          }
+        },
+        "events": [
+          {
+            "name": "card_moved",
+            "payloadSchema": {
+              "type": "object",
+              "required": [
+                "issueId",
+                "to"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "issueId": {
+                  "type": "string"
+                },
+                "to": {
+                  "type": "string",
+                  "enum": [
+                    "backlog",
+                    "in_progress",
+                    "done"
+                  ]
+                },
+                "boardId": {
+                  "type": "string"
+                },
+                "rank": {
+                  "type": "integer"
+                },
+                "tags": {
+                  "type": "array",
+                  "maxItems": 3,
+                  "items": {
+                    "type": "string",
+                    "maxLength": 8
+                  }
+                }
+              }
+            }
+          },
+          {
+            "name": "digest.sent"
+          }
+        ],
+        "on": [
+          {
+            "event": "issue.*",
+            "args": {
+              "boardId": "$params.boardId"
+            },
+            "run": "refresh"
+          },
+          {
+            "event": "issue.created",
+            "run": "count"
+          },
+          {
+            "event": "hook.$app.stripe",
+            "run": "paid"
+          },
+          {
+            "event": "app.$app.record.*",
+            "args": {
+              "kind": "card"
+            }
+          },
+          {
+            "event": "comment.*",
+            "args": {
+              "boardId": "$params.boardId",
+              "audience": null
+            }
+          },
+          {
+            "event": "label.added",
+            "args": {
+              "labelId": "33333333-3333-4333-8333-333333333333"
+            },
+            "run": "count"
+          }
+        ]
+      },
+      "event": {
+        "seq": 16,
+        "name": "issue.updated",
+        "boardId": "22222222-2222-4222-8222-222222222222",
+        "subject": null,
+        "origin": null,
+        "payload": {
+          "issueId": "11111111-1111-4111-8111-111111111111"
+        }
+      },
+      "params": {
+        "boardId": "99999999-9999-4999-8999-999999999999"
+      },
+      "expect": []
+    },
+    {
+      "id": "view-unbound",
+      "name": "a view without the param: screen handlers are inactive; app handlers only re-read",
+      "slug": "kanban",
+      "body": {
+        "records": {
+          "Card": {
+            "fields": {
+              "title": {
+                "type": "Text"
+              }
+            }
+          }
+        },
+        "ports": {
+          "exp": {
+            "kind": "exponential",
+            "ops": [
+              "events.emit"
+            ]
+          },
+          "stripe": {
+            "kind": "webhook"
+          }
+        },
+        "actions": {
+          "refresh": {
+            "params": [],
+            "uses": [],
+            "steps": []
+          },
+          "count": {
+            "params": [
+              {
+                "name": "issueId",
+                "type": "Text"
+              },
+              {
+                "name": "eventName",
+                "type": "Text"
+              },
+              {
+                "name": "eventSeq",
+                "type": "Int"
+              },
+              {
+                "name": "missing",
+                "type": "Text?"
+              }
+            ],
+            "uses": [],
+            "steps": []
+          },
+          "paid": {
+            "params": [
+              {
+                "name": "hook",
+                "type": "Text"
+              }
+            ],
+            "uses": [],
+            "steps": []
+          }
+        },
+        "events": [
+          {
+            "name": "card_moved",
+            "payloadSchema": {
+              "type": "object",
+              "required": [
+                "issueId",
+                "to"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "issueId": {
+                  "type": "string"
+                },
+                "to": {
+                  "type": "string",
+                  "enum": [
+                    "backlog",
+                    "in_progress",
+                    "done"
+                  ]
+                },
+                "boardId": {
+                  "type": "string"
+                },
+                "rank": {
+                  "type": "integer"
+                },
+                "tags": {
+                  "type": "array",
+                  "maxItems": 3,
+                  "items": {
+                    "type": "string",
+                    "maxLength": 8
+                  }
+                }
+              }
+            }
+          },
+          {
+            "name": "digest.sent"
+          }
+        ],
+        "on": [
+          {
+            "event": "issue.*",
+            "args": {
+              "boardId": "$params.boardId"
+            },
+            "run": "refresh"
+          },
+          {
+            "event": "issue.created",
+            "run": "count"
+          },
+          {
+            "event": "hook.$app.stripe",
+            "run": "paid"
+          },
+          {
+            "event": "app.$app.record.*",
+            "args": {
+              "kind": "card"
+            }
+          },
+          {
+            "event": "comment.*",
+            "args": {
+              "boardId": "$params.boardId",
+              "audience": null
+            }
+          },
+          {
+            "event": "label.added",
+            "args": {
+              "labelId": "33333333-3333-4333-8333-333333333333"
+            },
+            "run": "count"
+          }
+        ]
+      },
+      "event": {
+        "seq": 17,
+        "name": "issue.created",
+        "boardId": "22222222-2222-4222-8222-222222222222",
+        "subject": null,
+        "origin": null,
+        "payload": {
+          "issueId": "11111111-1111-4111-8111-111111111111"
+        }
+      },
+      "params": {},
+      "expect": [
+        {
+          "handler": 1,
+          "run": null,
+          "args": {}
+        }
+      ]
+    },
+    {
+      "id": "view-null-param",
+      "name": "a null param is unbound",
+      "slug": "kanban",
+      "body": {
+        "records": {
+          "Card": {
+            "fields": {
+              "title": {
+                "type": "Text"
+              }
+            }
+          }
+        },
+        "ports": {
+          "exp": {
+            "kind": "exponential",
+            "ops": [
+              "events.emit"
+            ]
+          },
+          "stripe": {
+            "kind": "webhook"
+          }
+        },
+        "actions": {
+          "refresh": {
+            "params": [],
+            "uses": [],
+            "steps": []
+          },
+          "count": {
+            "params": [
+              {
+                "name": "issueId",
+                "type": "Text"
+              },
+              {
+                "name": "eventName",
+                "type": "Text"
+              },
+              {
+                "name": "eventSeq",
+                "type": "Int"
+              },
+              {
+                "name": "missing",
+                "type": "Text?"
+              }
+            ],
+            "uses": [],
+            "steps": []
+          },
+          "paid": {
+            "params": [
+              {
+                "name": "hook",
+                "type": "Text"
+              }
+            ],
+            "uses": [],
+            "steps": []
+          }
+        },
+        "events": [
+          {
+            "name": "card_moved",
+            "payloadSchema": {
+              "type": "object",
+              "required": [
+                "issueId",
+                "to"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "issueId": {
+                  "type": "string"
+                },
+                "to": {
+                  "type": "string",
+                  "enum": [
+                    "backlog",
+                    "in_progress",
+                    "done"
+                  ]
+                },
+                "boardId": {
+                  "type": "string"
+                },
+                "rank": {
+                  "type": "integer"
+                },
+                "tags": {
+                  "type": "array",
+                  "maxItems": 3,
+                  "items": {
+                    "type": "string",
+                    "maxLength": 8
+                  }
+                }
+              }
+            }
+          },
+          {
+            "name": "digest.sent"
+          }
+        ],
+        "on": [
+          {
+            "event": "issue.*",
+            "args": {
+              "boardId": "$params.boardId"
+            },
+            "run": "refresh"
+          },
+          {
+            "event": "issue.created",
+            "run": "count"
+          },
+          {
+            "event": "hook.$app.stripe",
+            "run": "paid"
+          },
+          {
+            "event": "app.$app.record.*",
+            "args": {
+              "kind": "card"
+            }
+          },
+          {
+            "event": "comment.*",
+            "args": {
+              "boardId": "$params.boardId",
+              "audience": null
+            }
+          },
+          {
+            "event": "label.added",
+            "args": {
+              "labelId": "33333333-3333-4333-8333-333333333333"
+            },
+            "run": "count"
+          }
+        ]
+      },
+      "event": {
+        "seq": 18,
+        "name": "issue.created",
+        "boardId": "22222222-2222-4222-8222-222222222222",
+        "subject": null,
+        "origin": null,
+        "payload": {
+          "issueId": "11111111-1111-4111-8111-111111111111"
+        }
+      },
+      "params": {
+        "boardId": null
+      },
+      "expect": [
+        {
+          "handler": 1,
+          "run": null,
+          "args": {}
+        }
+      ]
+    },
+    {
+      "id": "view-run-origin",
+      "name": "a view still re-reads what a run wrote",
+      "slug": "kanban",
+      "body": {
+        "records": {
+          "Card": {
+            "fields": {
+              "title": {
+                "type": "Text"
+              }
+            }
+          }
+        },
+        "ports": {
+          "exp": {
+            "kind": "exponential",
+            "ops": [
+              "events.emit"
+            ]
+          },
+          "stripe": {
+            "kind": "webhook"
+          }
+        },
+        "actions": {
+          "refresh": {
+            "params": [],
+            "uses": [],
+            "steps": []
+          },
+          "count": {
+            "params": [
+              {
+                "name": "issueId",
+                "type": "Text"
+              },
+              {
+                "name": "eventName",
+                "type": "Text"
+              },
+              {
+                "name": "eventSeq",
+                "type": "Int"
+              },
+              {
+                "name": "missing",
+                "type": "Text?"
+              }
+            ],
+            "uses": [],
+            "steps": []
+          },
+          "paid": {
+            "params": [
+              {
+                "name": "hook",
+                "type": "Text"
+              }
+            ],
+            "uses": [],
+            "steps": []
+          }
+        },
+        "events": [
+          {
+            "name": "card_moved",
+            "payloadSchema": {
+              "type": "object",
+              "required": [
+                "issueId",
+                "to"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "issueId": {
+                  "type": "string"
+                },
+                "to": {
+                  "type": "string",
+                  "enum": [
+                    "backlog",
+                    "in_progress",
+                    "done"
+                  ]
+                },
+                "boardId": {
+                  "type": "string"
+                },
+                "rank": {
+                  "type": "integer"
+                },
+                "tags": {
+                  "type": "array",
+                  "maxItems": 3,
+                  "items": {
+                    "type": "string",
+                    "maxLength": 8
+                  }
+                }
+              }
+            }
+          },
+          {
+            "name": "digest.sent"
+          }
+        ],
+        "on": [
+          {
+            "event": "issue.*",
+            "args": {
+              "boardId": "$params.boardId"
+            },
+            "run": "refresh"
+          },
+          {
+            "event": "issue.created",
+            "run": "count"
+          },
+          {
+            "event": "hook.$app.stripe",
+            "run": "paid"
+          },
+          {
+            "event": "app.$app.record.*",
+            "args": {
+              "kind": "card"
+            }
+          },
+          {
+            "event": "comment.*",
+            "args": {
+              "boardId": "$params.boardId",
+              "audience": null
+            }
+          },
+          {
+            "event": "label.added",
+            "args": {
+              "labelId": "33333333-3333-4333-8333-333333333333"
+            },
+            "run": "count"
+          }
+        ]
+      },
+      "event": {
+        "seq": 19,
+        "name": "app.kanban.record.update",
+        "boardId": null,
+        "subject": null,
+        "origin": "run:aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        "payload": {
+          "appId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+          "kind": "card",
+          "recordId": "11111111-1111-4111-8111-111111111111"
+        }
+      },
+      "params": {},
+      "expect": [
+        {
+          "handler": 3,
+          "run": null,
+          "args": {}
+        }
+      ]
+    },
+    {
+      "id": "view-record-kind",
+      "name": "a record handler filters on kind",
+      "slug": "kanban",
+      "body": {
+        "records": {
+          "Card": {
+            "fields": {
+              "title": {
+                "type": "Text"
+              }
+            }
+          }
+        },
+        "ports": {
+          "exp": {
+            "kind": "exponential",
+            "ops": [
+              "events.emit"
+            ]
+          },
+          "stripe": {
+            "kind": "webhook"
+          }
+        },
+        "actions": {
+          "refresh": {
+            "params": [],
+            "uses": [],
+            "steps": []
+          },
+          "count": {
+            "params": [
+              {
+                "name": "issueId",
+                "type": "Text"
+              },
+              {
+                "name": "eventName",
+                "type": "Text"
+              },
+              {
+                "name": "eventSeq",
+                "type": "Int"
+              },
+              {
+                "name": "missing",
+                "type": "Text?"
+              }
+            ],
+            "uses": [],
+            "steps": []
+          },
+          "paid": {
+            "params": [
+              {
+                "name": "hook",
+                "type": "Text"
+              }
+            ],
+            "uses": [],
+            "steps": []
+          }
+        },
+        "events": [
+          {
+            "name": "card_moved",
+            "payloadSchema": {
+              "type": "object",
+              "required": [
+                "issueId",
+                "to"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "issueId": {
+                  "type": "string"
+                },
+                "to": {
+                  "type": "string",
+                  "enum": [
+                    "backlog",
+                    "in_progress",
+                    "done"
+                  ]
+                },
+                "boardId": {
+                  "type": "string"
+                },
+                "rank": {
+                  "type": "integer"
+                },
+                "tags": {
+                  "type": "array",
+                  "maxItems": 3,
+                  "items": {
+                    "type": "string",
+                    "maxLength": 8
+                  }
+                }
+              }
+            }
+          },
+          {
+            "name": "digest.sent"
+          }
+        ],
+        "on": [
+          {
+            "event": "issue.*",
+            "args": {
+              "boardId": "$params.boardId"
+            },
+            "run": "refresh"
+          },
+          {
+            "event": "issue.created",
+            "run": "count"
+          },
+          {
+            "event": "hook.$app.stripe",
+            "run": "paid"
+          },
+          {
+            "event": "app.$app.record.*",
+            "args": {
+              "kind": "card"
+            }
+          },
+          {
+            "event": "comment.*",
+            "args": {
+              "boardId": "$params.boardId",
+              "audience": null
+            }
+          },
+          {
+            "event": "label.added",
+            "args": {
+              "labelId": "33333333-3333-4333-8333-333333333333"
+            },
+            "run": "count"
+          }
+        ]
+      },
+      "event": {
+        "seq": 20,
+        "name": "app.kanban.record.create",
+        "boardId": null,
+        "subject": null,
+        "origin": null,
+        "payload": {
+          "appId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+          "kind": "column",
+          "recordId": "11111111-1111-4111-8111-111111111111"
+        }
+      },
+      "params": {},
+      "expect": []
+    },
+    {
+      "id": "view-comment-null",
+      "name": "a null arg matches a null payload field, not a missing one",
+      "slug": "kanban",
+      "body": {
+        "records": {
+          "Card": {
+            "fields": {
+              "title": {
+                "type": "Text"
+              }
+            }
+          }
+        },
+        "ports": {
+          "exp": {
+            "kind": "exponential",
+            "ops": [
+              "events.emit"
+            ]
+          },
+          "stripe": {
+            "kind": "webhook"
+          }
+        },
+        "actions": {
+          "refresh": {
+            "params": [],
+            "uses": [],
+            "steps": []
+          },
+          "count": {
+            "params": [
+              {
+                "name": "issueId",
+                "type": "Text"
+              },
+              {
+                "name": "eventName",
+                "type": "Text"
+              },
+              {
+                "name": "eventSeq",
+                "type": "Int"
+              },
+              {
+                "name": "missing",
+                "type": "Text?"
+              }
+            ],
+            "uses": [],
+            "steps": []
+          },
+          "paid": {
+            "params": [
+              {
+                "name": "hook",
+                "type": "Text"
+              }
+            ],
+            "uses": [],
+            "steps": []
+          }
+        },
+        "events": [
+          {
+            "name": "card_moved",
+            "payloadSchema": {
+              "type": "object",
+              "required": [
+                "issueId",
+                "to"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "issueId": {
+                  "type": "string"
+                },
+                "to": {
+                  "type": "string",
+                  "enum": [
+                    "backlog",
+                    "in_progress",
+                    "done"
+                  ]
+                },
+                "boardId": {
+                  "type": "string"
+                },
+                "rank": {
+                  "type": "integer"
+                },
+                "tags": {
+                  "type": "array",
+                  "maxItems": 3,
+                  "items": {
+                    "type": "string",
+                    "maxLength": 8
+                  }
+                }
+              }
+            }
+          },
+          {
+            "name": "digest.sent"
+          }
+        ],
+        "on": [
+          {
+            "event": "issue.*",
+            "args": {
+              "boardId": "$params.boardId"
+            },
+            "run": "refresh"
+          },
+          {
+            "event": "issue.created",
+            "run": "count"
+          },
+          {
+            "event": "hook.$app.stripe",
+            "run": "paid"
+          },
+          {
+            "event": "app.$app.record.*",
+            "args": {
+              "kind": "card"
+            }
+          },
+          {
+            "event": "comment.*",
+            "args": {
+              "boardId": "$params.boardId",
+              "audience": null
+            }
+          },
+          {
+            "event": "label.added",
+            "args": {
+              "labelId": "33333333-3333-4333-8333-333333333333"
+            },
+            "run": "count"
+          }
+        ]
+      },
+      "event": {
+        "seq": 21,
+        "name": "comment.created",
+        "boardId": "22222222-2222-4222-8222-222222222222",
+        "subject": null,
+        "origin": null,
+        "payload": {
+          "commentId": "11111111-1111-4111-8111-111111111111",
+          "issueId": "11111111-1111-4111-8111-111111111111",
+          "boardId": "22222222-2222-4222-8222-222222222222",
+          "audience": null
+        }
+      },
+      "params": {
+        "boardId": "22222222-2222-4222-8222-222222222222"
+      },
+      "expect": [
+        {
+          "handler": 4,
+          "run": null,
+          "args": {}
+        }
+      ]
+    },
+    {
+      "id": "view-comment-missing",
+      "name": "a missing field never equals null",
+      "slug": "kanban",
+      "body": {
+        "records": {
+          "Card": {
+            "fields": {
+              "title": {
+                "type": "Text"
+              }
+            }
+          }
+        },
+        "ports": {
+          "exp": {
+            "kind": "exponential",
+            "ops": [
+              "events.emit"
+            ]
+          },
+          "stripe": {
+            "kind": "webhook"
+          }
+        },
+        "actions": {
+          "refresh": {
+            "params": [],
+            "uses": [],
+            "steps": []
+          },
+          "count": {
+            "params": [
+              {
+                "name": "issueId",
+                "type": "Text"
+              },
+              {
+                "name": "eventName",
+                "type": "Text"
+              },
+              {
+                "name": "eventSeq",
+                "type": "Int"
+              },
+              {
+                "name": "missing",
+                "type": "Text?"
+              }
+            ],
+            "uses": [],
+            "steps": []
+          },
+          "paid": {
+            "params": [
+              {
+                "name": "hook",
+                "type": "Text"
+              }
+            ],
+            "uses": [],
+            "steps": []
+          }
+        },
+        "events": [
+          {
+            "name": "card_moved",
+            "payloadSchema": {
+              "type": "object",
+              "required": [
+                "issueId",
+                "to"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "issueId": {
+                  "type": "string"
+                },
+                "to": {
+                  "type": "string",
+                  "enum": [
+                    "backlog",
+                    "in_progress",
+                    "done"
+                  ]
+                },
+                "boardId": {
+                  "type": "string"
+                },
+                "rank": {
+                  "type": "integer"
+                },
+                "tags": {
+                  "type": "array",
+                  "maxItems": 3,
+                  "items": {
+                    "type": "string",
+                    "maxLength": 8
+                  }
+                }
+              }
+            }
+          },
+          {
+            "name": "digest.sent"
+          }
+        ],
+        "on": [
+          {
+            "event": "issue.*",
+            "args": {
+              "boardId": "$params.boardId"
+            },
+            "run": "refresh"
+          },
+          {
+            "event": "issue.created",
+            "run": "count"
+          },
+          {
+            "event": "hook.$app.stripe",
+            "run": "paid"
+          },
+          {
+            "event": "app.$app.record.*",
+            "args": {
+              "kind": "card"
+            }
+          },
+          {
+            "event": "comment.*",
+            "args": {
+              "boardId": "$params.boardId",
+              "audience": null
+            }
+          },
+          {
+            "event": "label.added",
+            "args": {
+              "labelId": "33333333-3333-4333-8333-333333333333"
+            },
+            "run": "count"
+          }
+        ]
+      },
+      "event": {
+        "seq": 22,
+        "name": "comment.created",
+        "boardId": "22222222-2222-4222-8222-222222222222",
+        "subject": null,
+        "origin": null,
+        "payload": {
+          "commentId": "11111111-1111-4111-8111-111111111111",
+          "issueId": "11111111-1111-4111-8111-111111111111",
+          "boardId": "22222222-2222-4222-8222-222222222222"
+        }
+      },
+      "params": {
+        "boardId": "22222222-2222-4222-8222-222222222222"
+      },
+      "expect": []
+    },
+    {
+      "id": "glob-one-segment",
+      "name": "* is one segment unless last",
+      "slug": "kanban",
+      "body": {
+        "records": {
+          "Card": {
+            "fields": {
+              "title": {
+                "type": "Text"
+              }
+            }
+          }
+        },
+        "ports": {
+          "exp": {
+            "kind": "exponential",
+            "ops": [
+              "events.emit"
+            ]
+          },
+          "stripe": {
+            "kind": "webhook"
+          }
+        },
+        "actions": {
+          "refresh": {
+            "params": [],
+            "uses": [],
+            "steps": []
+          },
+          "count": {
+            "params": [
+              {
+                "name": "issueId",
+                "type": "Text"
+              },
+              {
+                "name": "eventName",
+                "type": "Text"
+              },
+              {
+                "name": "eventSeq",
+                "type": "Int"
+              },
+              {
+                "name": "missing",
+                "type": "Text?"
+              }
+            ],
+            "uses": [],
+            "steps": []
+          },
+          "paid": {
+            "params": [
+              {
+                "name": "hook",
+                "type": "Text"
+              }
+            ],
+            "uses": [],
+            "steps": []
+          }
+        },
+        "events": [
+          {
+            "name": "card_moved",
+            "payloadSchema": {
+              "type": "object",
+              "required": [
+                "issueId",
+                "to"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "issueId": {
+                  "type": "string"
+                },
+                "to": {
+                  "type": "string",
+                  "enum": [
+                    "backlog",
+                    "in_progress",
+                    "done"
+                  ]
+                },
+                "boardId": {
+                  "type": "string"
+                },
+                "rank": {
+                  "type": "integer"
+                },
+                "tags": {
+                  "type": "array",
+                  "maxItems": 3,
+                  "items": {
+                    "type": "string",
+                    "maxLength": 8
+                  }
+                }
+              }
+            }
+          },
+          {
+            "name": "digest.sent"
+          }
+        ],
+        "on": [
+          {
+            "event": "issue.*",
+            "args": {
+              "boardId": "$params.boardId"
+            },
+            "run": "refresh"
+          },
+          {
+            "event": "issue.created",
+            "run": "count"
+          },
+          {
+            "event": "hook.$app.stripe",
+            "run": "paid"
+          },
+          {
+            "event": "app.$app.record.*",
+            "args": {
+              "kind": "card"
+            }
+          },
+          {
+            "event": "comment.*",
+            "args": {
+              "boardId": "$params.boardId",
+              "audience": null
+            }
+          },
+          {
+            "event": "label.added",
+            "args": {
+              "labelId": "33333333-3333-4333-8333-333333333333"
+            },
+            "run": "count"
+          }
+        ]
+      },
+      "event": {
+        "seq": 23,
+        "name": "issue.created.extra",
+        "boardId": "22222222-2222-4222-8222-222222222222",
+        "subject": null,
+        "origin": null,
+        "payload": {}
+      },
+      "params": {
+        "boardId": "22222222-2222-4222-8222-222222222222"
+      },
+      "expect": [
+        {
+          "handler": 0,
+          "run": "refresh",
+          "args": {}
+        }
+      ]
+    }
+  ],
+  "replayCases": [
+    {
+      "id": "order-and-dedupe",
+      "name": "a batch out of order with a repeat: seq order, each once",
+      "cursor": 5,
+      "events": [
+        {
+          "seq": 9,
+          "name": "issue.created",
+          "boardId": "22222222-2222-4222-8222-222222222222",
+          "subject": null,
+          "origin": null,
+          "payload": {
+            "issueId": "11111111-1111-4111-8111-111111111111"
+          }
+        },
+        {
+          "seq": 7,
+          "name": "issue.created",
+          "boardId": "22222222-2222-4222-8222-222222222222",
+          "subject": null,
+          "origin": null,
+          "payload": {
+            "issueId": "11111111-1111-4111-8111-111111111111"
+          }
+        },
+        {
+          "seq": 9,
+          "name": "issue.created",
+          "boardId": "22222222-2222-4222-8222-222222222222",
+          "subject": null,
+          "origin": null,
+          "payload": {
+            "issueId": "11111111-1111-4111-8111-111111111111"
+          }
+        },
+        {
+          "seq": 8,
+          "name": "pr.merged",
+          "boardId": null,
+          "subject": null,
+          "origin": null,
+          "payload": {
+            "pullRequestId": "11111111-1111-4111-8111-111111111111"
+          }
+        }
+      ],
+      "slug": "kanban",
+      "body": {
+        "records": {
+          "Card": {
+            "fields": {
+              "title": {
+                "type": "Text"
+              }
+            }
+          }
+        },
+        "ports": {
+          "exp": {
+            "kind": "exponential",
+            "ops": [
+              "events.emit"
+            ]
+          },
+          "stripe": {
+            "kind": "webhook"
+          }
+        },
+        "actions": {
+          "refresh": {
+            "params": [],
+            "uses": [],
+            "steps": []
+          },
+          "count": {
+            "params": [
+              {
+                "name": "issueId",
+                "type": "Text"
+              },
+              {
+                "name": "eventName",
+                "type": "Text"
+              },
+              {
+                "name": "eventSeq",
+                "type": "Int"
+              },
+              {
+                "name": "missing",
+                "type": "Text?"
+              }
+            ],
+            "uses": [],
+            "steps": []
+          },
+          "paid": {
+            "params": [
+              {
+                "name": "hook",
+                "type": "Text"
+              }
+            ],
+            "uses": [],
+            "steps": []
+          }
+        },
+        "events": [
+          {
+            "name": "card_moved",
+            "payloadSchema": {
+              "type": "object",
+              "required": [
+                "issueId",
+                "to"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "issueId": {
+                  "type": "string"
+                },
+                "to": {
+                  "type": "string",
+                  "enum": [
+                    "backlog",
+                    "in_progress",
+                    "done"
+                  ]
+                },
+                "boardId": {
+                  "type": "string"
+                },
+                "rank": {
+                  "type": "integer"
+                },
+                "tags": {
+                  "type": "array",
+                  "maxItems": 3,
+                  "items": {
+                    "type": "string",
+                    "maxLength": 8
+                  }
+                }
+              }
+            }
+          },
+          {
+            "name": "digest.sent"
+          }
+        ],
+        "on": [
+          {
+            "event": "issue.*",
+            "args": {
+              "boardId": "$params.boardId"
+            },
+            "run": "refresh"
+          },
+          {
+            "event": "issue.created",
+            "run": "count"
+          },
+          {
+            "event": "hook.$app.stripe",
+            "run": "paid"
+          },
+          {
+            "event": "app.$app.record.*",
+            "args": {
+              "kind": "card"
+            }
+          },
+          {
+            "event": "comment.*",
+            "args": {
+              "boardId": "$params.boardId",
+              "audience": null
+            }
+          },
+          {
+            "event": "label.added",
+            "args": {
+              "labelId": "33333333-3333-4333-8333-333333333333"
+            },
+            "run": "count"
+          }
+        ]
+      },
+      "expect": {
+        "fires": [
+          {
+            "seq": 7,
+            "handler": 1,
+            "run": "count",
+            "args": {
+              "issueId": "11111111-1111-4111-8111-111111111111",
+              "eventName": "issue.created",
+              "eventSeq": 7
+            }
+          },
+          {
+            "seq": 9,
+            "handler": 1,
+            "run": "count",
+            "args": {
+              "issueId": "11111111-1111-4111-8111-111111111111",
+              "eventName": "issue.created",
+              "eventSeq": 9
+            }
+          }
+        ],
+        "cursor": 9
+      }
+    },
+    {
+      "id": "cursor-skips",
+      "name": "a seq at or below the cursor never runs again (a restart replays from the cursor)",
+      "cursor": 8,
+      "events": [
+        {
+          "seq": 7,
+          "name": "issue.created",
+          "boardId": "22222222-2222-4222-8222-222222222222",
+          "subject": null,
+          "origin": null,
+          "payload": {
+            "issueId": "11111111-1111-4111-8111-111111111111"
+          }
+        },
+        {
+          "seq": 8,
+          "name": "issue.created",
+          "boardId": "22222222-2222-4222-8222-222222222222",
+          "subject": null,
+          "origin": null,
+          "payload": {
+            "issueId": "11111111-1111-4111-8111-111111111111"
+          }
+        },
+        {
+          "seq": 10,
+          "name": "label.added",
+          "boardId": "22222222-2222-4222-8222-222222222222",
+          "subject": null,
+          "origin": null,
+          "payload": {
+            "issueId": "11111111-1111-4111-8111-111111111111",
+            "labelId": "33333333-3333-4333-8333-333333333333"
+          }
+        }
+      ],
+      "slug": "kanban",
+      "body": {
+        "records": {
+          "Card": {
+            "fields": {
+              "title": {
+                "type": "Text"
+              }
+            }
+          }
+        },
+        "ports": {
+          "exp": {
+            "kind": "exponential",
+            "ops": [
+              "events.emit"
+            ]
+          },
+          "stripe": {
+            "kind": "webhook"
+          }
+        },
+        "actions": {
+          "refresh": {
+            "params": [],
+            "uses": [],
+            "steps": []
+          },
+          "count": {
+            "params": [
+              {
+                "name": "issueId",
+                "type": "Text"
+              },
+              {
+                "name": "eventName",
+                "type": "Text"
+              },
+              {
+                "name": "eventSeq",
+                "type": "Int"
+              },
+              {
+                "name": "missing",
+                "type": "Text?"
+              }
+            ],
+            "uses": [],
+            "steps": []
+          },
+          "paid": {
+            "params": [
+              {
+                "name": "hook",
+                "type": "Text"
+              }
+            ],
+            "uses": [],
+            "steps": []
+          }
+        },
+        "events": [
+          {
+            "name": "card_moved",
+            "payloadSchema": {
+              "type": "object",
+              "required": [
+                "issueId",
+                "to"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "issueId": {
+                  "type": "string"
+                },
+                "to": {
+                  "type": "string",
+                  "enum": [
+                    "backlog",
+                    "in_progress",
+                    "done"
+                  ]
+                },
+                "boardId": {
+                  "type": "string"
+                },
+                "rank": {
+                  "type": "integer"
+                },
+                "tags": {
+                  "type": "array",
+                  "maxItems": 3,
+                  "items": {
+                    "type": "string",
+                    "maxLength": 8
+                  }
+                }
+              }
+            }
+          },
+          {
+            "name": "digest.sent"
+          }
+        ],
+        "on": [
+          {
+            "event": "issue.*",
+            "args": {
+              "boardId": "$params.boardId"
+            },
+            "run": "refresh"
+          },
+          {
+            "event": "issue.created",
+            "run": "count"
+          },
+          {
+            "event": "hook.$app.stripe",
+            "run": "paid"
+          },
+          {
+            "event": "app.$app.record.*",
+            "args": {
+              "kind": "card"
+            }
+          },
+          {
+            "event": "comment.*",
+            "args": {
+              "boardId": "$params.boardId",
+              "audience": null
+            }
+          },
+          {
+            "event": "label.added",
+            "args": {
+              "labelId": "33333333-3333-4333-8333-333333333333"
+            },
+            "run": "count"
+          }
+        ]
+      },
+      "expect": {
+        "fires": [
+          {
+            "seq": 10,
+            "handler": 5,
+            "run": "count",
+            "args": {
+              "issueId": "11111111-1111-4111-8111-111111111111",
+              "eventName": "label.added",
+              "eventSeq": 10
+            }
+          }
+        ],
+        "cursor": 10
+      }
+    },
+    {
+      "id": "cursor-moves-without-fires",
+      "name": "the cursor passes events nothing matched",
+      "cursor": 0,
+      "events": [
+        {
+          "seq": 3,
+          "name": "pr.merged",
+          "boardId": null,
+          "subject": null,
+          "origin": null,
+          "payload": {}
+        },
+        {
+          "seq": 4,
+          "name": "session.ended",
+          "boardId": null,
+          "subject": null,
+          "origin": null,
+          "payload": {}
+        }
+      ],
+      "slug": "kanban",
+      "body": {
+        "records": {
+          "Card": {
+            "fields": {
+              "title": {
+                "type": "Text"
+              }
+            }
+          }
+        },
+        "ports": {
+          "exp": {
+            "kind": "exponential",
+            "ops": [
+              "events.emit"
+            ]
+          },
+          "stripe": {
+            "kind": "webhook"
+          }
+        },
+        "actions": {
+          "refresh": {
+            "params": [],
+            "uses": [],
+            "steps": []
+          },
+          "count": {
+            "params": [
+              {
+                "name": "issueId",
+                "type": "Text"
+              },
+              {
+                "name": "eventName",
+                "type": "Text"
+              },
+              {
+                "name": "eventSeq",
+                "type": "Int"
+              },
+              {
+                "name": "missing",
+                "type": "Text?"
+              }
+            ],
+            "uses": [],
+            "steps": []
+          },
+          "paid": {
+            "params": [
+              {
+                "name": "hook",
+                "type": "Text"
+              }
+            ],
+            "uses": [],
+            "steps": []
+          }
+        },
+        "events": [
+          {
+            "name": "card_moved",
+            "payloadSchema": {
+              "type": "object",
+              "required": [
+                "issueId",
+                "to"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "issueId": {
+                  "type": "string"
+                },
+                "to": {
+                  "type": "string",
+                  "enum": [
+                    "backlog",
+                    "in_progress",
+                    "done"
+                  ]
+                },
+                "boardId": {
+                  "type": "string"
+                },
+                "rank": {
+                  "type": "integer"
+                },
+                "tags": {
+                  "type": "array",
+                  "maxItems": 3,
+                  "items": {
+                    "type": "string",
+                    "maxLength": 8
+                  }
+                }
+              }
+            }
+          },
+          {
+            "name": "digest.sent"
+          }
+        ],
+        "on": [
+          {
+            "event": "issue.*",
+            "args": {
+              "boardId": "$params.boardId"
+            },
+            "run": "refresh"
+          },
+          {
+            "event": "issue.created",
+            "run": "count"
+          },
+          {
+            "event": "hook.$app.stripe",
+            "run": "paid"
+          },
+          {
+            "event": "app.$app.record.*",
+            "args": {
+              "kind": "card"
+            }
+          },
+          {
+            "event": "comment.*",
+            "args": {
+              "boardId": "$params.boardId",
+              "audience": null
+            }
+          },
+          {
+            "event": "label.added",
+            "args": {
+              "labelId": "33333333-3333-4333-8333-333333333333"
+            },
+            "run": "count"
+          }
+        ]
+      },
+      "expect": {
+        "fires": [],
+        "cursor": 4
+      }
+    },
+    {
+      "id": "run-origin-moves-cursor",
+      "name": "a run's own writes move the cursor and run nothing",
+      "cursor": 0,
+      "events": [
+        {
+          "seq": 2,
+          "name": "issue.created",
+          "boardId": "22222222-2222-4222-8222-222222222222",
+          "subject": null,
+          "origin": "run:aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+          "payload": {
+            "issueId": "11111111-1111-4111-8111-111111111111"
+          }
+        }
+      ],
+      "slug": "kanban",
+      "body": {
+        "records": {
+          "Card": {
+            "fields": {
+              "title": {
+                "type": "Text"
+              }
+            }
+          }
+        },
+        "ports": {
+          "exp": {
+            "kind": "exponential",
+            "ops": [
+              "events.emit"
+            ]
+          },
+          "stripe": {
+            "kind": "webhook"
+          }
+        },
+        "actions": {
+          "refresh": {
+            "params": [],
+            "uses": [],
+            "steps": []
+          },
+          "count": {
+            "params": [
+              {
+                "name": "issueId",
+                "type": "Text"
+              },
+              {
+                "name": "eventName",
+                "type": "Text"
+              },
+              {
+                "name": "eventSeq",
+                "type": "Int"
+              },
+              {
+                "name": "missing",
+                "type": "Text?"
+              }
+            ],
+            "uses": [],
+            "steps": []
+          },
+          "paid": {
+            "params": [
+              {
+                "name": "hook",
+                "type": "Text"
+              }
+            ],
+            "uses": [],
+            "steps": []
+          }
+        },
+        "events": [
+          {
+            "name": "card_moved",
+            "payloadSchema": {
+              "type": "object",
+              "required": [
+                "issueId",
+                "to"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "issueId": {
+                  "type": "string"
+                },
+                "to": {
+                  "type": "string",
+                  "enum": [
+                    "backlog",
+                    "in_progress",
+                    "done"
+                  ]
+                },
+                "boardId": {
+                  "type": "string"
+                },
+                "rank": {
+                  "type": "integer"
+                },
+                "tags": {
+                  "type": "array",
+                  "maxItems": 3,
+                  "items": {
+                    "type": "string",
+                    "maxLength": 8
+                  }
+                }
+              }
+            }
+          },
+          {
+            "name": "digest.sent"
+          }
+        ],
+        "on": [
+          {
+            "event": "issue.*",
+            "args": {
+              "boardId": "$params.boardId"
+            },
+            "run": "refresh"
+          },
+          {
+            "event": "issue.created",
+            "run": "count"
+          },
+          {
+            "event": "hook.$app.stripe",
+            "run": "paid"
+          },
+          {
+            "event": "app.$app.record.*",
+            "args": {
+              "kind": "card"
+            }
+          },
+          {
+            "event": "comment.*",
+            "args": {
+              "boardId": "$params.boardId",
+              "audience": null
+            }
+          },
+          {
+            "event": "label.added",
+            "args": {
+              "labelId": "33333333-3333-4333-8333-333333333333"
+            },
+            "run": "count"
+          }
+        ]
+      },
+      "expect": {
+        "fires": [],
+        "cursor": 2
+      }
+    }
+  ]
+}

@@ -5,6 +5,7 @@
 // fires nothing (@exp/emcp automations.json `matchCases`). Kept free of the
 // broker's imports: the executor (`automations.ts`) loads lazily.
 import { AsyncLocalStorage } from "node:async_hooks"
+import { runOrigin, runWithEventOrigin } from "@/lib/event-origin-scope"
 
 const scope = new AsyncLocalStorage<{ appId: string; name: string }>()
 
@@ -30,8 +31,10 @@ export function inAutomation(): boolean {
   return scope.getStore() !== undefined
 }
 
+/** #VAPP-347: what the run writes is stamped `run:<appId>` on the log, so
+ *  the post-commit dispatch (`lib/apps/app-events.ts`) runs nothing for it. */
 export function runInAutomation<T>(ctx: { appId: string; name: string }, fn: () => Promise<T>): Promise<T> {
-  return scope.run(ctx, fn)
+  return scope.run(ctx, () => runWithEventOrigin(runOrigin(ctx.appId), fn))
 }
 
 export type RecordTriggerOp = `create` | `update` | `delete`
