@@ -110,7 +110,7 @@ class NodeInfo(n: FfiNode) {
             if (pressable) return true
             return when (component) {
                 "Button", "Link", "Toggle", "Segmented", "Composer" -> true
-                "Box" -> part == "indicator"
+                "Box" -> part == "indicator" && ownerComponent == "Carousel"
                 else -> false
             }
         }

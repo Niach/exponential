@@ -4,7 +4,9 @@
 //! `exponential`), `XUI_MODE=light|dark|system`, `XUI_LOCALE=<bcp47>` (`ar`
 //! paints RTL), `XUI_DENSITY=compact|comfortable`, `XUI_OPEN=1` (open every
 //! overlay), `XUI_SCROLL=<px>` (pre-scroll), `XUI_SIZE=<w>x<h>`,
-//! `XUI_SPECIMEN=<id>` (one `specimens.json` entry instead of the sink).
+//! `XUI_SPECIMEN=<id>` (one `specimens.json` entry instead of the sink),
+//! `XUI_OPEN=<trigger id>` (open that overlay only), `XUI_PRESS=<id>,…`
+//! (press those nodes once built: nested submenus).
 
 use eui_core::surface::SurfaceSettings;
 use eui_core::theme::{Density, Mode, ModeSetting};
@@ -97,11 +99,20 @@ fn main() {
                     }
                     let tree: NestedNode = serde_json::from_value(raw).expect("the kitchen sink parses");
                     v.set_nested(tree, cx);
-                    if env("XUI_OPEN").is_some() {
+                    if let Some(open) = env("XUI_OPEN") {
                         let nodes = v.surface_mut().nodes();
-                        let ids: Vec<String> = nodes.iter().filter(|n| !n.removed).filter_map(|n| n.trigger_for.clone()).collect();
+                        let ids: Vec<String> = nodes.iter().filter(|n| !n.removed).filter_map(|n| n.trigger_for.clone()).filter(|id| open == "1" || *id == open).collect();
                         for id in ids {
                             v.surface_mut().set_open(&id, true);
+                        }
+                    }
+                    // #EXP-2696: press these nodes in order once built (a
+                    // submenu row opens its level: `XUI_PRESS=m.item.3,m.item.3.3`).
+                    for id in env("XUI_PRESS").map(|p| p.split(',').map(str::to_string).collect::<Vec<_>>()).unwrap_or_default() {
+                        let s = v.surface_mut();
+                        s.nodes();
+                        if let Some(i) = s.index_of(&id) {
+                            s.event(i, "press", None);
                         }
                     }
                     v

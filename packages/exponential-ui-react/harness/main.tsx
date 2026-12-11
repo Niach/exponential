@@ -300,7 +300,7 @@ function Controls() {
     const out: Record<string, Record<string, number> | null> = {}
     for (const c of all) {
       const box = document.querySelector<HTMLElement>(`[data-case="${c.key}"]`)
-      const el = box?.querySelector<HTMLElement>(`.xui-${c.component}-${c.part}`)
+      const el = box?.querySelector<HTMLElement>(`.xui-${c.component}-${c.part}:not(.xui-${c.component}-indicator)`)
       if (!el) {
         out[c.key] = null
         continue

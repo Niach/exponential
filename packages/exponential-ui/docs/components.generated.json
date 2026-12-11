@@ -2315,7 +2315,7 @@
       "group": "navigation",
       "lite": true,
       "specimenId": "exponential-ui-tabs",
-      "description": "Tab navigation; child i is tab i's panel.",
+      "description": "Tab navigation; child i is tab i's panel; no children = the header row only.",
       "children": "many",
       "slots": [],
       "events": [
@@ -2347,12 +2347,12 @@
         },
         {
           "name": "variant",
-          "type": "pill | strip",
+          "type": "pill | strip | quiet",
           "required": false,
           "bindable": false,
           "responsive": false,
           "default": "pill",
-          "description": "`strip`: flat tabs, `+N` overflow, drag reorder."
+          "description": "`strip`: flat tabs, `+N` overflow, drag reorder; `quiet`: no track, a soft fill on the selected tab, scrolls sideways."
         },
         {
           "name": "fill",

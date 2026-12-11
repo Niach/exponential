@@ -1,5 +1,22 @@
 package at.exponential.ui.compose
 
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.animateRectAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.offset
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.toSize
+import at.exponential.ui.theme.PaintStyle
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -130,9 +147,14 @@ internal fun SegmentedLeaf(cx: LeafContext) {
     val disabledAll = cx.model.isDisabled(cx.index)
     val model = cx.model
     val index = cx.index
-    val segment: @Composable (Int, JsonValue, Modifier) -> Unit = { k, it, slot ->
-        val value = it["value"] ?: JsonValue.Str(it["label"]?.displayText ?: "")
+    // #EXP-2696 (round-10 §2): a single Segmented slides ONE indicator to its
+    // selected item; that item then paints none of its own chrome.
+    val slide = remember(cx.node.id) { SegmentSlide() }
+    val picked = if (segmentedDrawsIndicator(props)) items.indexOfFirst { values.contains(segmentValue(it).displayText) }.takeIf { it >= 0 } else null
+    val segment: @Composable (Int, JsonValue, Modifier) -> Unit = { k, it, slot0 ->
+        val value = segmentValue(it)
         val selected = values.contains(value.displayText)
+        val slot = slot0.onGloballyPositioned { c -> slide.item(k, c) }
         val disabled = disabledAll || it["disabled"]?.bool == true
         val states = buildList {
             if (selected) add("selected")
@@ -140,7 +162,8 @@ internal fun SegmentedLeaf(cx: LeafContext) {
             // #EXP-1781: the host's forced states of this item (paint only; gpui `paint_segmented`).
             addAll(model.forcedStatesOf("${cx.node.id}.item.$k"))
         }
-        val st = cx.part("Segmented", "item", states)
+        val st0 = cx.part("Segmented", "item", states)
+        val st = if (picked == k && slide.shows(k)) st0.copy(style = st0.style.copy(background = null, gradient = null, borderColor = null, shadows = emptyList())) else st0
         val ink = st.color ?: cx.ink
         val label = it["label"]?.displayText ?: ""
         // A `bar` item's count badge reads after the label ("Chats, 3").
@@ -172,6 +195,7 @@ internal fun SegmentedLeaf(cx: LeafContext) {
     }
     if (vertical) {
         InnerBox(cx, Alignment.TopStart) {
+            SegmentIndicator(cx, slide, picked, items.size)
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(if (bar) 0.dp else cx.style.gap.dp)) {
                 for ((k, it) in items.withIndex()) segment(k, it, Modifier.fillMaxWidth())
             }
@@ -180,6 +204,7 @@ internal fun SegmentedLeaf(cx: LeafContext) {
     }
     if (bar) {
         InnerBox(cx, Alignment.CenterStart) {
+            SegmentIndicator(cx, slide, picked, items.size)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(cx.style.gap.dp), verticalAlignment = Alignment.CenterVertically) {
                 for ((k, it) in items.withIndex()) segment(k, it, Modifier.weight(1f))
             }
@@ -198,9 +223,95 @@ internal fun SegmentedLeaf(cx: LeafContext) {
         2 * (pad + border) + iw + (if (iw > 0f && lw > 0f) itemGap else 0f) + lw
     }
     InnerBox(cx, Alignment.CenterStart) {
+        SegmentIndicator(cx, slide, picked, items.size)
         SegmentRow(widths, cx.style.gap, fill) {
             for ((k, it) in items.withIndex()) segment(k, it, Modifier)
         }
+    }
+}
+
+/** An item's value (its label when it has none). */
+private fun segmentValue(item: JsonValue): JsonValue = item["value"] ?: JsonValue.Str(item["label"]?.displayText ?: "")
+
+/** #EXP-2696: a Segmented draws the sliding indicator unless `type: multiple` (eui-core `draws_indicator`). */
+internal fun segmentedDrawsIndicator(props: Map<String, JsonValue>): Boolean = props.str("type").ifEmpty { "single" } != "multiple"
+
+/**
+ * #EXP-2696: where a Segmented's items sit (px, in the leaf's content box),
+ * read from their placement (gpui measures them at prepaint the same way):
+ * the content box's and each item's coordinates; [boxes] = the items'
+ * rectangles relative to the content box (state: the indicator follows).
+ */
+internal class SegmentSlide {
+    private var host: LayoutCoordinates? = null
+    private val coords = HashMap<Int, LayoutCoordinates>()
+    val boxes = mutableStateMapOf<Int, Rect>()
+
+    fun host(c: LayoutCoordinates) {
+        host = c
+        for ((k, ic) in coords) put(k, ic)
+    }
+
+    fun item(k: Int, c: LayoutCoordinates) {
+        coords[k] = c
+        put(k, c)
+    }
+
+    /** The items beyond [count] are gone. */
+    fun trim(count: Int) {
+        coords.keys.removeAll { it >= count }
+        boxes.keys.filter { it >= count }.forEach { boxes.remove(it) }
+    }
+
+    /** Whether the indicator stands on item [k] (its box is known). */
+    fun shows(k: Int): Boolean = boxes.containsKey(k)
+
+    private fun put(k: Int, c: LayoutCoordinates) {
+        val h = host ?: return
+        if (!h.isAttached || !c.isAttached) return
+        val r = Rect(h.localPositionOf(c, Offset.Zero), c.size.toSize())
+        if (boxes[k] != r) boxes[k] = r
+    }
+}
+
+/**
+ * #EXP-2696 (round-10 §2, `fixtures/tab-indicator.json`): a single
+ * Segmented's ONE indicator, behind the items at the selected item's box,
+ * in the `Segmented/item` recipe's `selected` look (box keys only). A new
+ * box is reached by sliding from the shown one over `$motion.standard` on
+ * `$ease.standard`; the first paint and reduced motion snap; no selection
+ * = no indicator. Call first in the content box (it fills it).
+ */
+@Composable
+private fun BoxScope.SegmentIndicator(cx: LeafContext, slide: SegmentSlide, picked: Int?, count: Int) {
+    SideEffect { slide.trim(count) }
+    Box(Modifier.matchParentSize().onGloballyPositioned { slide.host(it) }) {
+        val target = picked?.let { slide.boxes[it] } ?: return@Box
+        val theme = cx.model.theme
+        val ms = theme?.motion("standard") ?: 180f
+        val e = theme?.ease("standard") ?: listOf(0.2f, 0f, 0f, 1f)
+        val spec = if (cx.model.reducedMotion || ms <= 0f) snap<Rect>() else tween<Rect>(ms.toInt(), easing = CubicBezierEasing(e[0], e[1], e[2], e[3]))
+        val shown by animateRectAsState(target, spec, label = "segmentIndicator")
+        val sel = cx.part("Segmented", "item", listOf("selected")).style
+        val look = PaintStyle(
+            background = sel.background,
+            gradient = sel.gradient,
+            borderWidth = sel.borderWidth,
+            borderWidths = sel.borderWidths,
+            borderColor = sel.borderColor,
+            borderStyle = sel.borderStyle,
+            radius = sel.radius,
+            cornerRadii = sel.cornerRadii,
+            shadows = sel.shadows,
+        )
+        val density = LocalDensity.current
+        val size = with(density) { Size(shown.width.toDp().value, shown.height.toDp().value) }
+        Box(
+            Modifier
+                .offset { IntOffset(shown.left.roundToInt(), shown.top.roundToInt()) }
+                .size(size.width.dp, size.height.dp)
+                .paintedBox(look, size),
+        )
     }
 }
 

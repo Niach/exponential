@@ -342,7 +342,7 @@ class SurfaceMeasurer(
                     val lts = ResolvedTextStyle(label.px("fontSize") ?: 12f, 400, label.px("lineHeight") ?: 16f, label.fontFamily)
                     para(unknownLabel(props, leaf.component), lts, inner, null)
                 }
-                "Box" -> if (p == "indicator") {
+                "Box" -> if (p == "indicator" && leaf.ownerComponent == "Carousel") {
                     // The dots row: the recipe sizes each DOT, the row is one dot tall (gpui, web).
                     val n = max((props.num("count") ?: 0.0).toFloat(), 0f)
                     val recipe = part("Carousel", "indicator", props)
@@ -627,7 +627,8 @@ class SurfaceMeasurer(
             val iw = if (it["icon"]?.string != null) icon else 0f
             w += max(lw, iw) + 2 * pad
         }
-        return Size(w, control("tabBar", 56f))
+        // #EXP-2696: `$control.tabBar` is the bar's BORDER box; a padded bar holds its items inside it.
+        return Size(w, max(control("tabBar", 56f) - leaf.control.insets.second, 0f))
     }
 
     /** The `bar` Segmented's caption: the `Text` caption recipe (size, line height), the item's weight. */
@@ -641,7 +642,9 @@ class SurfaceMeasurer(
         val vertical = props.str("orientation") == "vertical"
         if (props.str("variant") == "bar") {
             // VAPP-162: the rail = the root recipe's width (72) × items × `$control.tabBar` (the core fixes both).
-            if (vertical) return Size(part("Segmented", "root", props).width ?: 72f, props.list("items").count { it.obj != null } * control("tabBar", 56f))
+            // #EXP-2696: the root width is the rail's BORDER box; the items sit inside its padding.
+            val (ih, _) = leaf.control.insets
+            if (vertical) return Size(max((part("Segmented", "root", props).width ?: 72f) - ih, 0f), props.list("items").count { it.obj != null } * control("tabBar", 56f))
             return segmentedBar(leaf)
         }
         val items = props.list("items")

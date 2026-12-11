@@ -260,6 +260,24 @@ public struct PaintStyle: Equatable, Sendable {
 
     public init() {}
 
+    /// #EXP-2696: only the box keys (fill, gradient, border, radii, shadow,
+    /// backdrop blur): the sliding indicator wears a header's look.
+    public static func boxOnly(_ s: PaintStyle) -> PaintStyle {
+        var b = PaintStyle()
+        b.background = s.background
+        b.gradient = s.gradient
+        b.borderWidth = s.borderWidth
+        b.borderWidths = s.borderWidths
+        b.borderColor = s.borderColor
+        b.borderStyle = s.borderStyle
+        b.backgroundClipPadding = s.backgroundClipPadding
+        b.radius = s.radius
+        b.radii = s.radii
+        b.shadows = s.shadows
+        b.backdropBlur = s.backdropBlur
+        return b
+    }
+
     public init(_ v: FfiVisual) {
         background = v.backgroundColor.flatMap { Color(hex: $0) }
         color = v.color.flatMap { Color(hex: $0) }

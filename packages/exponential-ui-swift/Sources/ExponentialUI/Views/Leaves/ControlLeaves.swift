@@ -353,8 +353,34 @@ struct SliderTrackLeaf: View {
 /// out by the core). A `bar` item's `count` paints the `badge` centred on
 /// its icon's top-end corner (`segmentedBadgeText`: `99+` above 99, none
 /// at 0) and reads after the label ("Chats, 3").
+///
+/// #EXP-2696 (round-10 §2): a `type: single` Segmented (every variant,
+/// either orientation) draws ONE sliding `indicator` behind the items: the
+/// `item` recipe in `selected` (box keys only) at the selected item's box,
+/// moved between items with a matched geometry over `$motion.standard` on
+/// `$ease.standard`; the first paint and reduced motion snap. The selected
+/// item then paints none of its own fill, border or shadow.
 struct SegmentedLeaf: View {
     let cx: LeafContext
+    @Namespace private var indicatorSpace
+
+    /// The indicator's slide (nil = snap: reduced motion or no duration).
+    static func slide(_ model: SurfaceModel) -> Animation? {
+        let ms = model.theme?.motion("standard") ?? 180
+        guard !model.reducedMotion, ms > 0 else { return nil }
+        let e = model.theme?.ease("standard") ?? [0.2, 0, 0, 1]
+        return .timingCurve(e[0], e[1], e[2], e[3], duration: ms / 1000)
+    }
+
+    /// The selected item's own chrome the indicator paints instead.
+    static func dropChrome(_ s: PaintStyle) -> PaintStyle {
+        var s = s
+        s.background = nil
+        s.gradient = nil
+        s.borderColor = .clear
+        s.shadows = []
+        return s
+    }
 
     var body: some View {
         let props = cx.props
@@ -379,6 +405,9 @@ struct SegmentedLeaf: View {
         // #EXP-2303: on a phone an item is hit over the touch target ACROSS
         // the row only (along it the next item is the direct hit).
         let across = touchHitArea(width: vertical ? cx.inner.width : touchTargetSize, height: vertical ? touchTargetSize : h, formFactor: cx.model.formFactor)
+        let single = props.str("type") != "multiple"
+        let picked = single ? items.firstIndex { it in values.contains((it["value"] ?? .string(it["label"]?.displayText ?? "")).displayText) } : nil
+        let indicator = cx.part("Segmented", "item", states: ["selected"]).style
         let row = layout {
             ForEach(Array(items.enumerated()), id: \.offset) { k, it in
                 let value = it["value"] ?? .string(it["label"]?.displayText ?? "")
@@ -386,7 +415,9 @@ struct SegmentedLeaf: View {
                 let disabled = disabledAll || it["disabled"]?.bool == true
                 let ring = roving == k
                 let states = Self.itemStates(cx.model, id: cx.node.id, k, selected: selected, disabled: disabled, ring: ring)
-                let st = cx.part("Segmented", "item", states: states)
+                let part = cx.part("Segmented", "item", states: states)
+                let slid = picked == k
+                let st = (style: slid ? Self.dropChrome(part.style) : part.style, color: part.color)
                 let badge = bar ? Self.badge(it["count"]) : nil
                 let name = it["label"]?.displayText ?? value.displayText
                 Button {
@@ -415,10 +446,20 @@ struct SegmentedLeaf: View {
                     // toggle tiles and outline buttons). The item's own width
                     // when the recipe gives one (the rail), else wide enough
                     // that the height bounds the radius (a `full` pill).
+                    .background {
+                        if slid {
+                            Color.clear
+                                .paintedBox(PaintStyle.boxOnly(indicator), size: CGSize(width: box.width ?? max(h, 1) * 1000, height: h))
+                                .matchedGeometryEffect(id: "indicator", in: indicatorSpace)
+                                .transition(.identity)
+                                .allowsHitTesting(false)
+                                .accessibilityHidden(true)
+                        }
+                    }
                     .paintedBox(st.style, size: CGSize(width: box.width ?? max(h, 1) * 1000, height: h))
                     .overlay {
-                        if ring, st.style.shadows.isEmpty {
-                            RoundedRectangle(cornerRadius: st.style.radius).strokeBorder((cx.themeColor("ring") ?? cx.ink).opacity(FocusRing.ringOpacity), lineWidth: FocusRing.width)
+                        if ring, part.style.shadows.isEmpty {
+                            RoundedRectangle(cornerRadius: part.style.radius).strokeBorder((cx.themeColor("ring") ?? cx.ink).opacity(FocusRing.ringOpacity), lineWidth: FocusRing.width)
                         }
                     }
                     .contentShape(TouchTargetShape(base: Rectangle(), outsets: across))
@@ -429,6 +470,7 @@ struct SegmentedLeaf: View {
                 .accessibilityAddTraits(selected ? [.isButton, .isSelected] : [.isButton])
             }
         }
+        .animation(Self.slide(cx.model), value: picked)
         .frame(width: cx.inner.width, height: cx.inner.height, alignment: vertical ? .top : .leading)
         .offset(x: cx.inner.minX, y: cx.inner.minY)
         // A `bar` = navigation (the bottom destinations, the rail):

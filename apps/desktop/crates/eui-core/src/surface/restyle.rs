@@ -164,6 +164,21 @@ impl Surface {
                 }
             }
         }
+        // #EXP-2696: the rail (a vertical `bar` Segmented) is `items ×
+        // tabBar` PLUS its own vertical padding (the exponential theme pads
+        // a bar 4 so its sliding pill has room): the web's `height: auto`.
+        // An author's own height (any other value) stays as written.
+        if n.component == "Segmented" && n.part.is_none() && crate::segmented::is_rail(&n.props) {
+            let tab_bar = self.effective.as_ref().and_then(|t| t.tokens.control.get("tabBar").copied()).map(|v| v as f32).unwrap_or(56.0);
+            let tall = crate::segmented::rail_height(&n.props, tab_bar);
+            if flat.get("height").and_then(style::px).is_some_and(|h| (h - tall).abs() < 0.01) {
+                let pad = |k: &str| flat.get(k).and_then(style::px);
+                let (t, b) = (pad("paddingTop").or(pad("paddingVertical")).or(pad("padding")).unwrap_or(0.0), pad("paddingBottom").or(pad("paddingVertical")).or(pad("padding")).unwrap_or(0.0));
+                if t + b > 0.0 {
+                    flat.insert("height".to_string(), json!(tall + t + b));
+                }
+            }
+        }
         // Round 2: a CodeBlock line number sits in the `CodeBlock/gutter`
         // padding (its margins: the dumped number is the text alone).
         if n.owner_component.as_deref() == Some("CodeBlock") && n.part.as_deref() == Some("lineNumber") {

@@ -143,7 +143,8 @@
     ],
     "tabsVariant": [
       "pill",
-      "strip"
+      "strip",
+      "quiet"
     ],
     "groupType": [
       "single",
@@ -588,6 +589,15 @@
         "count": {
           "type": "number",
           "description": "Count badge after the title."
+        },
+        "iconColor": {
+          "type": "color",
+          "bindable": true,
+          "description": "Tints the icon (an agent's colour)."
+        },
+        "separatorBefore": {
+          "type": "boolean",
+          "description": "A divider before this tab (a new group)."
         }
       }
     },
@@ -654,15 +664,19 @@
             "shape": "menuItem"
           },
           "bindable": true,
-          "description": "Submenu's entries (one level deep); bind it to rows a host source feeds (statuses, members, labels)."
+          "description": "Submenu's entries (up to two levels deep); bind it to rows a host source feeds (statuses, members, labels)."
         },
         "searchable": {
           "type": "boolean",
-          "description": "Filters the submenu in a search list."
+          "description": "Filters the submenu under a search field at its top."
         },
         "placeholder": {
           "type": "string",
           "description": "Searchable submenu's placeholder."
+        },
+        "keepOpen": {
+          "type": "boolean",
+          "description": "Picking this action leaves the menu open (multi-pick); checkboxes always do."
         }
       }
     },
@@ -1769,7 +1783,8 @@
     "ZoomableImage.zoomOut": "ui-minus",
     "ZoomableImage.zoomIn": "ui-add",
     "ZoomableImage.fit": "ui-fullscreen",
-    "Checkbox.check.indeterminate": "ui-minus"
+    "Checkbox.check.indeterminate": "ui-minus",
+    "Menu.back": "ui-chevron-left"
   },
   "components": {
     "Box": {
@@ -3137,7 +3152,7 @@
       "group": "navigation",
       "lite": true,
       "children": "many",
-      "description": "Tab navigation; child i is tab i's panel.",
+      "description": "Tab navigation; child i is tab i's panel; no children = the header row only.",
       "props": {
         "tabs": {
           "type": "array",
@@ -3157,7 +3172,7 @@
           "type": "enum",
           "enum": "tabsVariant",
           "default": "pill",
-          "description": "`strip`: flat tabs, `+N` overflow, drag reorder."
+          "description": "`strip`: flat tabs, `+N` overflow, drag reorder; `quiet`: no track, a soft fill on the selected tab, scrolls sideways."
         },
         "fill": {
           "type": "boolean",

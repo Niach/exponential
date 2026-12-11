@@ -444,7 +444,7 @@ private fun PopoverLayer(model: SurfaceModel, layer: LayerInfo) {
     val preview = model.isMenuPreviewLayer(layer)
     Popup(
         popupPositionProvider = provider,
-        onDismissRequest = { if (preview) Unit else if (submenu) model.closeSubmenu(layer.owner) else model.dismissLayer(layer.owner) },
+        onDismissRequest = { if (preview) Unit else if (submenu) model.closeSubmenu(layer.owner, layer) else model.dismissLayer(layer.owner) },
         // #EDE-65: nor does a typeahead (a Popover anchored on a text
         // field): the field keeps the focus, its caret and the IME.
         properties = PopupProperties(focusable = model.popupTakesFocus(layer)),

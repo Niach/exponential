@@ -167,7 +167,9 @@ public struct NodeInfo: Identifiable, Sendable {
         }
         if isTextField { return true }
         switch (component, part) {
-        case ("Slider", "track"), ("Box", "indicator"), ("Segmented", _), ("Composer", _): return true
+        case ("Slider", "track"), ("Segmented", _), ("Composer", _): return true
+        // #EXP-2696: the Carousel's dots (a Tabs' sliding indicator is no stop).
+        case ("Box", "indicator"): return o == "Carousel"
         case ("Chart", nil): return !isSparkline
         // EXP-1586: the picture takes the zoom keys.
         case ("ZoomableImage", nil): return true

@@ -217,6 +217,10 @@ impl Builder<'_, '_> {
             if kind == "checkbox" || kind == "switch" {
                 props["checked"] = json!(entry.get("checked").and_then(Value::as_bool).unwrap_or(false));
             }
+            // #EXP-2696: a `keepOpen` action keeps the menu open.
+            if entry.get("keepOpen").and_then(Value::as_bool) == Some(true) {
+                props["keepOpen"] = json!(true);
+            }
             let row = self.part_in(list, owner, "item", "Box", NodeKind::Container, json!({"display": "flex", "flexDirection": "row", "alignItems": "center", "gap": "$spacing.sm", "flexShrink": 0}), props, &row_suffix);
             self.nodes[row as usize].pressable = !disabled;
             if pos == active {
