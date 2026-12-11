@@ -1189,9 +1189,7 @@ struct MainNavigator: View {
         if case let .board(boardAccount, id)? = path.last { return (boardAccount, id, false) }
         if isSplit, case let .board(id) = sidebar { return (accountId, id, false) }
         let boards = teamState.boards
-        let recents = ScopeRecents.read(accountId: accountId, surface: .issue) { id in
-            boards.first { $0.id == id }?.teamId
-        }
+        let recents = ScopeRecents.read(accountId: accountId, surface: .issue)
         let userId = deps.auth.userId
         let activity = (try? deps.db.pool(forAccountId: accountId).read { db in
             try ScopeWorld.activity(db, userId: userId)

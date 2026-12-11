@@ -75,7 +75,6 @@ pub struct DcAssistantSpec {
     pub delete_refused: String,
     pub schedule_refused: String,
     pub prompt_fixed: String,
-    pub legacy_instructions: String,
     pub sections: Vec<String>,
     pub schedules: Vec<DcAssistantSchedule>,
     pub default_schedule: String,
@@ -222,7 +221,6 @@ pub fn agent_settings_spec() -> DcResult<DcAgentSettingsSpec> {
                 delete_refused: assistant.copy.delete_refused.clone(),
                 schedule_refused: assistant.copy.schedule_refused.clone(),
                 prompt_fixed: assistant.copy.prompt_fixed.clone(),
-                legacy_instructions: assistant.copy.legacy_instructions.clone(),
                 sections: assistant.sections.clone(),
                 schedules: assistant
                     .schedules

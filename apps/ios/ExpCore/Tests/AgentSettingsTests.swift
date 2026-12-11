@@ -301,7 +301,6 @@ final class AgentSettingsTests: XCTestCase {
             "deleteRefused": AgentSettings.AssistantCopy.deleteRefused,
             "scheduleRefused": AgentSettings.AssistantCopy.scheduleRefused,
             "promptFixed": AgentSettings.AssistantCopy.promptFixed,
-            "legacyInstructions": AgentSettings.AssistantCopy.legacyInstructions,
         ])
         XCTAssertEqual(block["sections"] as? [String], AgentSettings.assistantSections)
         let schedules = try XCTUnwrap(block["schedules"] as? [[String: Any]])

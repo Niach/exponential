@@ -477,9 +477,7 @@ final class IssueDraftViewModel {
             boards = IssueDraftPage.boards(teams: teams, boards: rows, only: only).boards
             let offered = Set(boards.map(\.teamId))
             self.teams = teams.filter { offered.contains($0.id) }
-            issueRecents = ScopeRecents.read(accountId: accountId, surface: .issue) { id in
-                rows.first { $0.id == id }?.teamId
-            }
+            issueRecents = ScopeRecents.read(accountId: accountId, surface: .issue)
             if openedScope == nil, resolvedBoard, !reopened, parentId == nil, chatId == nil {
                 let me = deps.auth.userId
                 let activity = (try? await pool.read { db in try ScopeWorld.activity(db, userId: me) }) ?? [:]

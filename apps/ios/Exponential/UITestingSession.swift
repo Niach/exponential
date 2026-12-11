@@ -30,12 +30,6 @@ enum UITestingSession {
         ProcessInfo.processInfo.arguments.contains("-uiTesting")
     }
 
-    /// One-shot DB cleanup flags `AppDependencies` keeps in UserDefaults.
-    /// Clearing them would re-run the orphan sweep, which deletes the cached
-    /// databases of every account not signed in right now (the demo user's,
-    /// while the styleguide suite is signed in as the newcomer).
-    private static let preservedDefaultsKeys = ["peruser_db_cleanup_v1", "peruser_db_cleanup_v2"]
-
     /// Before `AuthRepository` reads the store: drop every account and the
     /// app's defaults when the suite asked for a fresh start.
     static func resetIfRequested(accountStore: AccountStore) {
@@ -43,9 +37,6 @@ enum UITestingSession {
         accountStore.removeAccounts(ids: accountStore.accounts.map(\.id))
         if let domain = Bundle.main.bundleIdentifier {
             UserDefaults.standard.removePersistentDomain(forName: domain)
-        }
-        for key in preservedDefaultsKeys {
-            UserDefaults.standard.set(true, forKey: key)
         }
     }
 

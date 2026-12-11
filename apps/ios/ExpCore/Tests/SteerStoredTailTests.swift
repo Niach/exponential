@@ -28,67 +28,21 @@ struct TailFakeCrypto: SealedCrypto {
     }
 }
 
-/// #PERF-9 STORED TAIL (fixtures/steer-enet.json): the codec, the sealing
-/// rule (a keyed tree is never stored in clear) and the file store, read-only
-/// since #EDE-114 (the chat store reads every old tail in once).
+/// #PERF-9 STORED TAILS: gone since #EXP-2709; a sign-out still deletes
+/// the files an older build left behind.
 final class SteerStoredTailTests: XCTestCase {
-    private let key = TreeSealKey(publicKey: "pub", epoch: 3)
-
-    private func frames(_ n: Int) -> [String] {
-        (0..<n).map { "{\"t\":\"activity\",\"seq\":\($0),\"event\":{\"kind\":\"narration\",\"text\":\"row \($0)\"}}" }
-    }
-
-    func testTheBodyRoundTrips() throws {
-        let body = try XCTUnwrap(SteerStoredTail.body(frames(5), key: nil, crypto: TailFakeCrypto()))
-        XCTAssertEqual(SteerStoredTail.open(body, keyed: false, keys: [:], crypto: TailFakeCrypto()), frames(5))
-    }
-
-    func testAKeyedTreeIsStoredSealedNeverInClear() throws {
-        let body = try XCTUnwrap(SteerStoredTail.body(frames(3), key: key, crypto: TailFakeCrypto()))
-        XCTAssertTrue(body.hasPrefix("exp-sealed:v1:3:"))
-        XCTAssertEqual(SteerStoredTail.open(body, keyed: true, keys: [3: Data(count: 32)], crypto: TailFakeCrypto()), frames(3))
-        // Can't seal = nothing to store.
-        XCTAssertNil(SteerStoredTail.body(frames(3), key: key, crypto: TailFakeCrypto(canSeal: false)))
-    }
-
-    func testATailThatDoesNotOpenIsNotShown() throws {
-        let body = try XCTUnwrap(SteerStoredTail.body(frames(3), key: key, crypto: TailFakeCrypto()))
-        XCTAssertNil(SteerStoredTail.open(body, keyed: true, keys: [:], crypto: TailFakeCrypto()), "no key here yet")
-        XCTAssertNil(SteerStoredTail.open("{not json", keyed: false, keys: [:], crypto: TailFakeCrypto()), "malformed")
-        XCTAssertNil(SteerStoredTail.open("{\"v\":2,\"frames\":[]}", keyed: false, keys: [:], crypto: TailFakeCrypto()), "unknown version")
-        let plain = SteerStoredTail.encode(frames(3))
-        XCTAssertNil(SteerStoredTail.open(plain, keyed: true, keys: [3: Data(count: 32)], crypto: TailFakeCrypto()), "a keyed tree's tail in clear")
-        XCTAssertEqual(SteerStoredTail.open(plain, keyed: false, keys: [:], crypto: TailFakeCrypto()), frames(3))
-    }
-
-    /// #EXP-1853: a Swift Dictionary seeds its order per instance (its
-    /// storage address), so the same frames must still encode to one text
-    /// however many dictionaries are alive around them.
-    func testTheEncodingIsCanonical() {
-        var alive: [[String: Any]] = []
-        let texts = Set((0..<500).map { i -> String in
-            alive.append(["v": i, "frames": frames(i % 3)])
-            return SteerStoredTail.encode(frames(2))
-        })
-        XCTAssertEqual(texts, [#"{"frames":["{\"t\":\"activity\",\"seq\":0,\"event\":{\"kind\":\"narration\",\"text\":\"row 0\"}}","{\"t\":\"activity\",\"seq\":1,\"event\":{\"kind\":\"narration\",\"text\":\"row 1\"}}"],"v":1}"#])
-        XCTAssertEqual(alive.count, 500)
-    }
-
-    func testTheStoreReadsListsAndForgetsTails() throws {
+    func testRemoveAccountsDeletesOnlyThoseAccountsTails() throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("tails-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: dir) }
         let store = SteerStoredTailStore(directory: dir)
-        let sealed = try XCTUnwrap(SteerStoredTail.body(frames(2), key: key, crypto: TailFakeCrypto()))
-        try store.writeBody(accountId: "acct-1", sessionId: "s1", body: sealed)
-        try store.writeBody(accountId: "acct-1", sessionId: "s0", body: SteerStoredTail.encode(frames(1)))
-        try store.writeBody(accountId: "acct-2", sessionId: "s2", body: SteerStoredTail.encode(frames(2)))
-        XCTAssertEqual(store.sessionIds(accountId: "acct-1"), ["s0", "s1"])
-        XCTAssertEqual(store.read(accountId: "acct-1", sessionId: "s1"), sealed)
-        store.remove(accountId: "acct-1", sessionId: "s1")
-        XCTAssertNil(store.read(accountId: "acct-1", sessionId: "s1"))
+        for account in ["acct-1", "acct-2"] {
+            let folder = store.folder(accountId: account)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try Data("x".utf8).write(to: folder.appendingPathComponent("s.tail"))
+        }
         store.removeAccounts(["acct-2"])
-        XCTAssertNil(store.read(accountId: "acct-2", sessionId: "s2"))
-        XCTAssertEqual(store.sessionIds(accountId: "acct-2"), [])
-        XCTAssertEqual(store.sessionIds(accountId: "acct-1"), ["s0"])
+        store.drain()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: store.folder(accountId: "acct-2").path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: store.folder(accountId: "acct-1").appendingPathComponent("s.tail").path))
     }
 }

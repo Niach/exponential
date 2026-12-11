@@ -73,7 +73,7 @@ final class SyncApplyTests: XCTestCase {
     private func seedSubscriber(id: String, unsubscribed: Bool) throws {
         try pool.write { db in
             try IssueSubscriberEntity(
-                id: id, issueId: "i1", userId: "u1", email: nil, teamId: "ws1",
+                id: id, issueId: "i1", userId: "u1", teamId: "ws1",
                 source: "manual", unsubscribed: unsubscribed,
                 createdAt: "2026-01-01T00:00:00Z", updatedAt: "2026-01-01T00:00:00Z"
             ).save(db)
@@ -629,8 +629,6 @@ final class SyncApplyTests: XCTestCase {
         let invite = try JSONDecoder().decode(TeamInviteEntity.self, from: Data(json.utf8))
         XCTAssertEqual(invite.placeholderUserId, "u-placeholder")
         XCTAssertEqual(invite.sentAt, "2026-09-24 09:00:00+00")
-        // The bearer token is excluded by the shape's columns allowlist.
-        XCTAssertNil(invite.token)
         let message = ShapeMessage<TeamInviteEntity>.insert(
             key: #""public"."team_invites"/"inv-1""#, value: invite
         )

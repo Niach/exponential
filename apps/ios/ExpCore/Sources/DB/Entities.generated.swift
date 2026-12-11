@@ -2114,7 +2114,6 @@ public struct TeamInviteEntity: Codable, FetchableRecord, PersistableRecord, Ide
     public let id: String
     public let teamId: String
     public let role: String
-    public let token: String?
     public let email: String?
     public let placeholderUserId: String?
     public let sentAt: String?
@@ -2127,7 +2126,6 @@ public struct TeamInviteEntity: Codable, FetchableRecord, PersistableRecord, Ide
         id: String,
         teamId: String,
         role: String,
-        token: String?,
         email: String? = nil,
         placeholderUserId: String? = nil,
         sentAt: String? = nil,
@@ -2139,7 +2137,6 @@ public struct TeamInviteEntity: Codable, FetchableRecord, PersistableRecord, Ide
         self.id = id
         self.teamId = teamId
         self.role = role
-        self.token = token
         self.email = email
         self.placeholderUserId = placeholderUserId
         self.sentAt = sentAt
@@ -2153,7 +2150,6 @@ public struct TeamInviteEntity: Codable, FetchableRecord, PersistableRecord, Ide
         case id
         case teamId = "team_id"
         case role
-        case token
         case email
         case placeholderUserId = "placeholder_user_id"
         case sentAt = "sent_at"
@@ -2168,7 +2164,6 @@ public struct TeamInviteEntity: Codable, FetchableRecord, PersistableRecord, Ide
         id = try c.decode(String.self, forKey: .id)
         teamId = try c.decode(String.self, forKey: .teamId)
         role = try c.decode(String.self, forKey: .role)
-        token = try c.decodeIfPresent(String.self, forKey: .token)
         email = try c.decodeIfPresent(String.self, forKey: .email)
         placeholderUserId = try c.decodeIfPresent(String.self, forKey: .placeholderUserId)
         sentAt = try c.decodeIfPresent(String.self, forKey: .sentAt)
@@ -2189,7 +2184,6 @@ public struct CommentEntity: Codable, FetchableRecord, PersistableRecord, Identi
     public let teamId: String
     public let authorId: String?
     public let body: String?
-    public let kind: String
     public let editedAt: String?
     public let createdAt: String
     public let updatedAt: String
@@ -2205,7 +2199,6 @@ public struct CommentEntity: Codable, FetchableRecord, PersistableRecord, Identi
         teamId: String,
         authorId: String?,
         body: String?,
-        kind: String,
         editedAt: String?,
         createdAt: String,
         updatedAt: String,
@@ -2220,7 +2213,6 @@ public struct CommentEntity: Codable, FetchableRecord, PersistableRecord, Identi
         self.teamId = teamId
         self.authorId = authorId
         self.body = body
-        self.kind = kind
         self.editedAt = editedAt
         self.createdAt = createdAt
         self.updatedAt = updatedAt
@@ -2237,7 +2229,6 @@ public struct CommentEntity: Codable, FetchableRecord, PersistableRecord, Identi
         case teamId = "team_id"
         case authorId = "author_id"
         case body
-        case kind
         case editedAt = "edited_at"
         case createdAt = "created_at"
         case updatedAt = "updated_at"
@@ -2255,7 +2246,6 @@ public struct CommentEntity: Codable, FetchableRecord, PersistableRecord, Identi
         teamId = try c.decode(String.self, forKey: .teamId)
         authorId = try c.decodeIfPresent(String.self, forKey: .authorId)
         body = try c.decodeIfPresent(String.self, forKey: .body)
-        kind = (try? c.decodeIfPresent(String.self, forKey: .kind)) ?? "regular"
         editedAt = try c.decodeIfPresent(String.self, forKey: .editedAt)
         createdAt = try c.decode(String.self, forKey: .createdAt)
         updatedAt = try c.decode(String.self, forKey: .updatedAt)
@@ -2461,7 +2451,6 @@ public struct IssueSubscriberEntity: Codable, FetchableRecord, PersistableRecord
     public let id: String
     public let issueId: String
     public let userId: String?
-    public let email: String?
     public let teamId: String
     public let source: String
     public let unsubscribed: Bool
@@ -2472,7 +2461,6 @@ public struct IssueSubscriberEntity: Codable, FetchableRecord, PersistableRecord
         id: String,
         issueId: String,
         userId: String?,
-        email: String?,
         teamId: String,
         source: String,
         unsubscribed: Bool,
@@ -2482,7 +2470,6 @@ public struct IssueSubscriberEntity: Codable, FetchableRecord, PersistableRecord
         self.id = id
         self.issueId = issueId
         self.userId = userId
-        self.email = email
         self.teamId = teamId
         self.source = source
         self.unsubscribed = unsubscribed
@@ -2494,7 +2481,6 @@ public struct IssueSubscriberEntity: Codable, FetchableRecord, PersistableRecord
         case id
         case issueId = "issue_id"
         case userId = "user_id"
-        case email
         case teamId = "team_id"
         case source
         case unsubscribed
@@ -2507,7 +2493,6 @@ public struct IssueSubscriberEntity: Codable, FetchableRecord, PersistableRecord
         id = try c.decode(String.self, forKey: .id)
         issueId = try c.decode(String.self, forKey: .issueId)
         userId = try c.decodeIfPresent(String.self, forKey: .userId)
-        email = try c.decodeIfPresent(String.self, forKey: .email)
         teamId = try c.decode(String.self, forKey: .teamId)
         source = try c.decode(String.self, forKey: .source)
         unsubscribed = c.decodeWireBool(forKey: .unsubscribed, default: false)
@@ -3830,7 +3815,6 @@ public enum SyncedSchema {
             Column("sandboxed", "BOOLEAN", notNull: true, default: "0"),
             Column("created_at", "TEXT", notNull: true, default: nil),
             Column("updated_at", "TEXT", notNull: true, default: nil),
-            Column("plan_mode", "BOOLEAN", notNull: true, default: "0"),
         ]),
         Table(name: "session_issues", shape: "session-issues", primaryKey: ["id"], columns: [
             Column("id", "TEXT", notNull: true, default: nil),
@@ -4125,7 +4109,6 @@ public enum SyncedSchema {
             Column("expires_at", "TEXT", notNull: true, default: nil),
             Column("created_at", "TEXT", notNull: true, default: nil),
             Column("updated_at", "TEXT", notNull: true, default: nil),
-            Column("token", "TEXT", notNull: false, default: nil),
         ]),
         Table(name: "comments", shape: "comments", primaryKey: ["id"], columns: [
             Column("id", "TEXT", notNull: true, default: nil),
@@ -4141,7 +4124,6 @@ public enum SyncedSchema {
             Column("via_app_id", "TEXT", notNull: false, default: nil),
             Column("created_at", "TEXT", notNull: true, default: nil),
             Column("updated_at", "TEXT", notNull: true, default: nil),
-            Column("kind", "TEXT", notNull: true, default: "'regular'"),
         ]),
         Table(name: "attachments", shape: "attachments", primaryKey: ["id"], columns: [
             Column("id", "TEXT", notNull: true, default: nil),
@@ -4186,7 +4168,6 @@ public enum SyncedSchema {
             Column("unsubscribed", "BOOLEAN", notNull: true, default: "0"),
             Column("created_at", "TEXT", notNull: true, default: nil),
             Column("updated_at", "TEXT", notNull: true, default: nil),
-            Column("email", "TEXT", notNull: false, default: nil),
         ]),
         Table(name: "issue_events", shape: "issue-events", primaryKey: ["id"], columns: [
             Column("id", "TEXT", notNull: true, default: nil),

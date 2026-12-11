@@ -41,8 +41,6 @@ public enum ScopePicker {
     public static let recentMax = 3
     /// Fixture `storage.key`: per account and surface (`chat` | `issue` | `share`).
     public static let storageKey = "scope-recent:v1:{account}:{surface}"
-    /// Fixture `storage.legacy.ios`: account-less, seeds the active account once.
-    public static let legacyKey = "picker_last_used_board_v1"
 
     public static func recentKey(account: String, surface: String) -> String {
         storageKey.replacingOccurrences(of: "{account}", with: account).replacingOccurrences(of: "{surface}", with: surface)

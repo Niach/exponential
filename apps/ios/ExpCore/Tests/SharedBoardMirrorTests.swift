@@ -109,26 +109,15 @@ final class SharedBoardMirrorTests: XCTestCase {
         wipeRecents()
     }
 
-    // The account-less legacy last-used board seeds the reading account's
-    // `issue` recents once, then is gone.
-    func testLegacyLastUsedSeedsTheActiveAccountOnce() throws {
+    // #EXP-2709: the account-less legacy last-used board seeds nothing any
+    // more (every client at the 0.14.153 floor already ran the seed).
+    func testLegacyLastUsedIsIgnored() throws {
         wipeRecents()
         defaults.set(try JSONEncoder().encode(["accountId": "A", "boardId": "a1"]), forKey: lastUsedKey)
 
-        let seeded = ScopeRecents.read(accountId: "A", surface: .issue, defaults: defaults) { _ in "team-A" }
-
-        XCTAssertEqual(seeded, [ScopePicker.Entry(teamId: "team-A", boardId: "a1")])
-        XCTAssertNil(defaults.data(forKey: lastUsedKey))
-        XCTAssertEqual(recent("A"), seeded)
+        XCTAssertEqual(ScopeRecents.read(accountId: "A", surface: .issue, defaults: defaults), [])
+        XCTAssertEqual(recent("A"), [])
         wipeRecents()
-    }
-
-    func testLegacyLastUsedOfAnotherAccountSeedsNobody() throws {
-        wipeRecents()
-        defaults.set(try JSONEncoder().encode(["accountId": "B", "boardId": "b1"]), forKey: lastUsedKey)
-
-        XCTAssertEqual(ScopeRecents.read(accountId: "A", surface: .issue, defaults: defaults) { _ in "team-B" }, [])
-        XCTAssertNil(defaults.data(forKey: lastUsedKey))
     }
 
     // Removing an account that was never mirrored is a no-op, not a wipe.
