@@ -16,7 +16,7 @@
 //! whole panel.
 //!
 //! #FEED-191 + #EXP-1836 (chats.json `shell.boardChips`): the board's tabs over
-//! the list, THE session screen's Segmented strip (left-aligned, a muted count
+//! the list, THE session screen's Tabs (left-aligned, a muted count
 //! after the label): All issues · My issues N (Drafts stays a rail entry on
 //! wide), My issues being the viewer's assigned issues on THIS board
 //! (`queries::my_issues`, `domain::chats::board_mine_issues`). A board switch
@@ -28,21 +28,18 @@
 //! hands it to the list, which re-renders off the synced collections.
 
 use gpui::{
-    div, px, AppContext as _, Entity, InteractiveElement as _, IntoElement, ParentElement, Render, SharedString,
-    StatefulInteractiveElement as _, Styled, Subscription, Window,
+    div, AppContext as _, Entity, IntoElement, ParentElement, Render,
+    Styled, Subscription, Window,
 };
-use gpui_component::ActiveTheme as _;
 use gpui_component::{h_flex, v_flex};
 use sync::Store;
 
 use domain::chats::CHATS;
 
+use crate::genui_tabs::{GenuiTabs, TabHeader};
 use crate::icons::registry;
 use crate::issue_list::{IssueListView, IssueQuery};
 use crate::queries;
-/// The strip's height: the session screen's tab strip (`session_chat`
-/// `SCREEN_TABS_H`).
-const BOARD_TABS_H: f32 = 32.;
 
 /// The board's tabs (`shell.boardChips`, less `drafts`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -157,50 +154,24 @@ impl BoardView {
         data.groups.iter().map(|group| group.issues.len()).sum()
     }
 
-    /// THE session screen's tab strip (`session_chat::screen_tabs`' recipe
-    /// over the same `controls::segmented` capsule): each tab sized to its
-    /// label, the count a muted number after it, left-aligned.
+    /// THE genUI Tabs (the session screen's, `session_chat::screen_tabs`):
+    /// All · Mine, the count after its label, left-aligned.
     fn tabs(&mut self, cx: &mut gpui::Context<Self>) -> impl IntoElement {
         let mine = self.mine_count(cx);
-        let selected = self.chip;
-        let muted = cx.theme().muted_foreground;
-        let chips = [(BoardChip::All, &CHATS.copy.board_chips.all), (BoardChip::Mine, &CHATS.copy.board_chips.mine)];
-        let segments: Vec<_> = chips
+        let headers = [(BoardChip::All, "all", &CHATS.copy.board_chips.all), (BoardChip::Mine, "mine", &CHATS.copy.board_chips.mine)]
             .into_iter()
-            .map(|(chip, label)| {
-                let id = match chip {
-                    BoardChip::All => "board-chip-all",
-                    BoardChip::Mine => "board-chip-mine",
-                };
-                let count = chip_count(chip, mine);
-                let name = eui_core::segmented::item_accessibility_label(label, count.as_deref());
-                crate::controls::segmented_item(chip == selected, cx)
-                    .flex_none()
-                    .px_3()
-                    .id(SharedString::from(id))
-                    .debug_selector(move || id.to_string())
-                    .role(gpui::Role::Tab)
-                    .aria_label(SharedString::from(name))
-                    .aria_selected(chip == selected)
-                    .child(SharedString::from(label.clone()))
-                    .children(count.map(|count| div().text_color(muted).child(SharedString::from(count))))
-                    .on_click(cx.listener(move |this, _, _, cx| this.set_chip(chip, cx)))
-            })
+            .map(|(chip, value, label)| TabHeader::new(value, label.clone()).count(chip_count(chip, mine).and_then(|count| count.parse().ok())))
             .collect();
-        let strip = h_flex()
-            .id("board-chips-scroll")
-            .flex_1()
-            .min_w_0()
-            .overflow_x_scroll()
-            .child(
-                crate::controls::segmented(cx)
-                    .id(SharedString::from(CHATS.test_ids.board_chip.clone()))
-                    .flex_shrink_0()
-                    .w_auto()
-                    .justify_start()
-                    .h(px(BOARD_TABS_H))
-                    .children(segments),
-            );
+        let value = match self.chip {
+            BoardChip::All => "all",
+            BoardChip::Mine => "mine",
+        };
+        let this = cx.entity().downgrade();
+        let on_event = GenuiTabs::on_change(move |value, _, cx| {
+            let chip = if value == "mine" { BoardChip::Mine } else { BoardChip::All };
+            let _ = this.update(cx, |this, cx| this.set_chip(chip, cx));
+        });
+        let strip = div().flex_1().min_w_0().child(GenuiTabs::new(format!("board-tabs-{}", cx.entity_id()), CHATS.test_ids.board_chip.clone(), headers, value, on_event).render());
         h_flex().flex_shrink_0().w_full().min_w_0().items_center().gap_3().px_4().pt_3().pb_2().child(strip).children(self.actions(cx))
     }
 

@@ -11,10 +11,6 @@ import {
   FEEDBACK_WORDS,
   Input,
   ListEmpty,
-  Tabs,
-  TabsContent,
-  TabsList,
-  TabsTrigger,
   Picker,
   conceptIcon,
 } from "@exp/ui"
@@ -24,6 +20,7 @@ import {
   formatRelative,
 } from "./-shared"
 import { pageTitle } from "@/lib/page-title"
+import { GenuiTabs } from "@/components/genui-tabs"
 
 const ShieldBan = conceptIcon(`admin-suppress`)
 const ShieldCheck = conceptIcon(`admin-suppressed`)
@@ -208,6 +205,7 @@ function AdminEmail() {
     }
   }
 
+  const tab = search.tab ?? `sent`
   return (
     <div className="mx-auto max-w-5xl space-y-4 p-4 md:p-6">
       <div>
@@ -218,28 +216,26 @@ function AdminEmail() {
         </p>
       </div>
 
-      <Tabs
-        value={search.tab ?? `sent`}
-        onValueChange={(value) =>
-          void navigate({
-            search: (prev: EmailSearch) => ({
-              ...prev,
-              tab: value === `bounces` ? `bounces` : undefined,
-            }),
-          })
-        }
-      >
-        <TabsList>
-          <TabsTrigger value="sent">Sent emails</TabsTrigger>
-          <TabsTrigger value="bounces">
-            Bounces &amp; complaints
-            {bounces.length > 0 && (
-              <Pill>{bounces.length}</Pill>
-            )}
-          </TabsTrigger>
-        </TabsList>
+      <div className="flex flex-col gap-2">
+        <GenuiTabs
+          surfaceId="admin-email-tabs"
+          value={tab}
+          onChange={(value) =>
+            void navigate({
+              search: (prev: EmailSearch) => ({
+                ...prev,
+                tab: value === `bounces` ? `bounces` : undefined,
+              }),
+            })
+          }
+          tabs={[
+            { value: `sent`, label: `Sent emails` },
+            { value: `bounces`, label: `Bounces & complaints`, ...(bounces.length > 0 ? { count: bounces.length } : {}) },
+          ]}
+        />
 
-        <TabsContent value="sent" className="mt-3 space-y-3">
+        {tab === `sent` && (
+        <div className="mt-3 space-y-3">
           <p className="text-sm text-muted-foreground">
             The outbound-email ledger, newest first — what is going out to whom.
           </p>
@@ -314,7 +310,8 @@ function AdminEmail() {
               )}
             </>
           )}
-        </TabsContent>
+        </div>
+        )}
 
         {/* Bounced/complaining recipient addresses reported by SES (via the
             SNS feedback webhook). Complaints and Permanent bounces are refused
@@ -323,7 +320,8 @@ function AdminEmail() {
             to the SES account-level suppression list by the webhook. The
             button covers only what automation deliberately leaves alone:
             Transient (soft) bounces an operator wants blocked anyway. */}
-        <TabsContent value="bounces" className="mt-3 space-y-3">
+        {tab === `bounces` && (
+        <div className="mt-3 space-y-3">
           <p className="text-sm text-muted-foreground">
             Addresses that bounced or complained, reported by SES. Hard bounces
             and complaints are blocked automatically, at send time and via the
@@ -414,8 +412,9 @@ function AdminEmail() {
               ))}
             </div>
           )}
-        </TabsContent>
-      </Tabs>
+        </div>
+        )}
+      </div>
     </div>
   )
 }

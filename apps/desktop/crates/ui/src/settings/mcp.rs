@@ -605,7 +605,6 @@ impl McpPane {
         let key = |field: &str| context.get(field).and_then(Value::as_str).unwrap_or_default().to_string();
         match name {
             "scope" => {
-                let value = key("value");
                 if let Some((scope, _)) = SCOPES.iter().find(|(scope, _)| *scope == value) {
                     self.set_scope(scope, cx);
                 }
@@ -894,9 +893,6 @@ impl HostPlugin for PanePlugin {
 pub(super) struct Chrome {
     list_hover: String,
     skeleton: String,
-    /// The segmented capsule (`controls::segmented`).
-    stroke_section: String,
-    stroke_active: String,
     /// `glass_input`'s fill and stroke, and its focus stroke.
     field_fill: String,
     field_stroke: String,
@@ -904,8 +900,6 @@ pub(super) struct Chrome {
     /// A ghost `Button`'s hover wash (the search's clear).
     ghost_hover: String,
     radius: f32,
-    /// The segmented capsule's fill (`controls::segmented`).
-    fill_section: String,
     /// An outline `Button` (gpui-component's default variant, outlined):
     /// its fill, stroke, hover fill and ink, and the disabled face.
     outline_fill: String,
@@ -922,14 +916,11 @@ impl Chrome {
         Self {
             list_hover: hex(theme.list_hover),
             skeleton: hex(theme.muted_foreground.opacity(0.18)),
-            stroke_section: hex(chrome.stroke_section),
-            stroke_active: hex(chrome.stroke_active),
             field_fill: hex(theme.input_background()),
             field_stroke: hex(theme.input),
             field_active: hex(chrome.stroke_active),
             ghost_hover: premultiplied(theme.accent.opacity(0.5)),
             radius: f32::from(theme.radius),
-            fill_section: hex(chrome.fill_section),
             outline_fill: hex(theme.input_background()),
             outline_stroke: hex(theme.input),
             outline_hover: hex(gpui_component::Colorize::mix_oklab(&theme.input, theme.transparent, 0.5)),
@@ -960,27 +951,6 @@ pub(super) fn outline_button(ink: &Ink, chrome: &Chrome, id: &str, label: &str, 
         button["style"][":hover"] = json!({"backgroundColor": chrome.outline_hover});
     }
     button
-}
-
-/// One `controls::segmented_item` (`flex_none`, `px_3`, `text_sm`, a 1 px
-/// capsule stroke): the active one in the glass active fill and stroke, the
-/// others muted. Drawn twice, `active` picks.
-fn segment(ink: &Ink, chrome: &Chrome, value: &str, label: &str, active: Value) -> [Value; 2] {
-    let draw = |on: bool| {
-        let id = format!("scope_{value}{}", if on { "_on" } else { "" });
-        let mut node = json!({"id": id, "component": "Box", "visible": if on { active.clone() } else { super::doc::not(active.clone()) },
-            "style": {"display": "flex", "flexDirection": "row", "alignItems": "center", "justifyContent": "center", "flexShrink": 0, "height": "100%", "gap": ink.r(0.25), "paddingHorizontal": ink.r(0.75), "borderRadius": 9999, "borderWidth": 1, "borderColor": if on { chrome.stroke_active.as_str() } else { "#00000000" }, "cursor": "pointer"},
-            "children": [ink.text(&format!("{id}_label"), json!(label), SM, if on { &ink.foreground } else { &ink.muted })]});
-        if on {
-            node["style"]["backgroundColor"] = json!(ink.fill_active);
-        } else {
-            node["props"] = json!({"pressable": true});
-            node["on"] = json!({"press": {"event": {"name": "scope", "context": {"value": value}}}});
-            node["style"][":hover"] = json!({"color": ink.foreground});
-        }
-        node
-    };
-    [draw(false), draw(true)]
 }
 
 /// `#rrggbbaa` of a colour gpui paints over the pane premultiplied.
@@ -1143,13 +1113,10 @@ pub(super) fn project_builtin(filter: &str, focused: bool, open: bool) -> Value 
 
 /// The Access and Clients sections (`gap_6`), Clients last.
 fn body_document(ink: &Ink, chrome: &Chrome) -> Value {
-    // Clients: the owners' Mine | Everyone over the rows.
-    // Web `SegmentedControl` (not embedded): a 32 px capsule that hugs its
-    // segments (`controls::segmented`, `p 3`), at the group's leading edge.
-    let segments: Vec<Value> = SCOPES.iter().flat_map(|(value, label)| segment(ink, chrome, value, label, super::doc::eq(path("/pane/clients/scope"), json!(value)))).collect();
-    let scopes = json!({"id": "scopes", "component": "Box",
-        "style": {"display": "flex", "flexDirection": "row", "alignItems": "center", "height": 32, "padding": 3, "borderRadius": 9999, "borderWidth": 1, "borderColor": chrome.stroke_section, "backgroundColor": chrome.fill_section},
-        "children": segments});
+    // Clients: the owners' Mine | Everyone over the rows: THE genUI Tabs
+    // (header only), at the group's leading edge.
+    let tabs: Vec<Value> = SCOPES.iter().map(|(value, label)| json!({"label": label, "value": value})).collect();
+    let scopes = json!({"id": "scopes", "component": "Tabs", "props": {"tabs": tabs, "value": path("/pane/clients/scope")}, "on": {"change": {"event": {"name": "scope"}}}});
     let scopes = json!({"id": "scopes_row", "component": "Box", "visible": path("/pane/clients/scopes"), "style": {"display": "flex", "flexDirection": "row"}, "children": [scopes]});
     let glyph16 = ink.r(1.);
     let mut client_icon = glyph("client_icon", json!("settings-mcp"), glyph16, &ink.foreground);
@@ -1414,14 +1381,11 @@ mod tests {
         let chrome = Chrome {
             list_hover: "#ffffff0a".into(),
             skeleton: "#a1a1aa2e".into(),
-            stroke_section: "#ffffff14".into(),
-            stroke_active: "#ffffff29".into(),
             field_fill: "#ffffff0a".into(),
             field_stroke: "#ffffff26".into(),
             field_active: "#ffffff29".into(),
             ghost_hover: "#27272a80".into(),
             radius: 6.,
-            fill_section: "#ffffff0a".into(),
             outline_fill: "#ffffff0d".into(),
             outline_stroke: "#ffffff26".into(),
             outline_hover: "#ffffff13".into(),

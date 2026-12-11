@@ -22,6 +22,8 @@ interface Tab {
   iconColor?: string
   /** #EXP-2696: the `separator` part before this tab (no tab, no focus stop). */
   separatorBefore?: boolean
+  /** #EXP-2696: muted, refuses presses and focus. */
+  disabled?: boolean
 }
 
 /** #EXP-2696 (round-10 contract §2): THE sliding `indicator` of a Tabs list
@@ -264,8 +266,8 @@ export function TabsNative({ node, props, rootProps, emit, scope }: NativeProps)
               >
                 <TabsPrimitive.Trigger
                   value={tab.value}
-                  disabled={folded}
-                  {...(part.at(`tab`, i, selected && `selected`) as Record<string, string>)}
+                  disabled={folded || tab.disabled === true}
+                  {...(part.at(`tab`, i, selected && `selected`, tab.disabled === true && `disabled`) as Record<string, string>)}
                   onPointerEnter={lending ? () => lend(i, `hover`) : undefined}
                   onPointerLeave={lending ? () => lend(i, null) : undefined}
                   onFocus={lending ? (e) => (e.currentTarget.matches(`:focus-visible`) ? lend(i, `focus`) : undefined) : undefined}
@@ -335,7 +337,8 @@ export function TabsNative({ node, props, rootProps, emit, scope }: NativeProps)
               key={closable || tab.separatorBefore ? undefined : tab.value}
               ref={slide.header(i)}
               value={tab.value}
-              {...(part.at(`tab`, i, selected && `selected`) as Record<string, string>)}
+              disabled={tab.disabled === true}
+              {...(part.at(`tab`, i, selected && `selected`, tab.disabled === true && `disabled`) as Record<string, string>)}
               onPointerEnter={lending ? () => lend(i, `hover`) : undefined}
               onPointerLeave={lending ? () => lend(i, null) : undefined}
               onFocus={lending ? (e) => (e.currentTarget.matches(`:focus-visible`) ? lend(i, `focus`) : undefined) : undefined}

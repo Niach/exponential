@@ -10,7 +10,7 @@
 //!   opens THE SPECIMEN PAGE. The import sheet is a Dialog of the list.
 //! - THE SPECIMEN PAGE ([`DesignSystemPage`], section
 //!   `design-system:<id>`): the name band (Back, Edit, the `…`), the
-//!   toolbar (version Select, mode Segmented), the component specimen and
+//!   toolbar (version Select, mode Tabs), the component specimen and
 //!   the screens in the system's theme (THE THEMED RENDER,
 //!   [`crate::themed_surface`]), its sources and extensions.
 //! - THE EDITOR lives in [`super::design_system_editor`].
@@ -143,7 +143,7 @@ pub(super) fn menu_items(menu: &[spec::MenuItem]) -> Value {
     )
 }
 
-/// The mode Segmented's items (`modes`, `copy.modes.*`).
+/// The mode Tabs' headers (`modes`, `copy.modes.*`).
 pub(super) fn mode_items() -> Value {
     Value::Array(spec::modes().into_iter().map(|mode| json!({"label": mode.label(), "value": mode.id()})).collect())
 }
@@ -874,14 +874,14 @@ fn page_document(ink: &Ink, skeleton_fill: &str) -> Value {
         "children": [header, toolbar, ink.skeleton_rows("skeleton", skeleton_fill, path("/pane/loading")), empty, specimen_nodes("page_", path("/pane/ready")), sources_nodes("page_", false)]})
 }
 
-/// THE TOOLBAR: the version Select (`with_version`) and the mode Segmented.
+/// THE TOOLBAR: the version Select (`with_version`) and the mode Tabs (pill).
 pub(super) fn toolbar_nodes(prefix: &str, with_version: bool) -> Value {
     let mut children = Vec::new();
     if with_version {
         children.push(json!({"id": format!("{prefix}{}", spec::test_id("version")), "component": "Select", "props": {"name": "version", "options": path("/pane/versions"), "value": path("/pane/version"), "triggerVariant": "pill"},
             "on": {"change": {"event": {"name": "version"}}}}));
     }
-    children.push(json!({"id": format!("{prefix}{}", spec::test_id("mode")), "component": "Segmented", "props": {"items": mode_items(), "value": path("/pane/mode"), "size": "sm"},
+    children.push(json!({"id": format!("{prefix}{}", spec::test_id("mode")), "component": "Tabs", "props": {"tabs": mode_items(), "value": path("/pane/mode"), "variant": "pill"},
         "on": {"change": {"event": {"name": "mode"}}}}));
     json!({"id": format!("{prefix}toolbar"), "component": "Stack", "props": {"direction": "horizontal", "gap": "sm", "align": "center"}, "children": children})
 }

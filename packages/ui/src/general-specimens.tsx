@@ -1,10 +1,10 @@
-import { GlassGroup, GlassSectionHeader, GlassTabsRow } from "./glass-rows"
+import { GenuiTabs } from "./genui-tabs"
+import { GlassGroup, GlassSectionHeader } from "./glass-rows"
 import { conceptIcon } from "./icons.generated"
 import { MentionPill } from "./mention-pill"
 import { PrList, StackRail } from "./pr-row"
 import { ScheduleFields, scheduleDraftFromCron } from "./schedule-fields"
 import { SubShellHost } from "./sub-shell"
-import { TabsTrigger } from "./tabs"
 
 // EXP-1558: the styleguide boards of three general entries (mention-pill,
 // schedule-picker, pr-row), lifted out of apps/styleguide so the app's
@@ -45,10 +45,18 @@ export function SchedulePickerSpecimen({ full = false }: { full?: boolean }) {
         {full ? (
           <>
             <GlassGroup>
-              <GlassTabsRow value="schedule" onValueChange={noop}>
-                <TabsTrigger value="schedule">Schedule</TabsTrigger>
-                <TabsTrigger value="event">On event</TabsTrigger>
-              </GlassTabsRow>
+              <div className="p-2">
+                <GenuiTabs
+                  surfaceId="schedule-specimen-kind"
+                  fill
+                  value="schedule"
+                  onChange={noop}
+                  tabs={[
+                    { value: `schedule`, label: `Schedule` },
+                    { value: `event`, label: `On event` },
+                  ]}
+                />
+              </div>
               <ScheduleFields value={WEEKLY} onChange={noop} />
             </GlassGroup>
             <GlassGroup>

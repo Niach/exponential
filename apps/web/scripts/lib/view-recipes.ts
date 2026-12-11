@@ -152,7 +152,7 @@ async function recipeOpenTeamsRowMenu(page: Page): Promise<void> {
  * VAPP-122: the phone-width `app` view photographs the PREVIEW tab (the app
  * rendered through the host with its records), like the iOS and Android
  * walks; #EXP-1732: the editor is THE session screen (its `session-tabs`
- * SegmentedControl), a phone opens on Chat.
+ * genUI Tabs), a phone opens on Chat.
  */
 async function recipeOpenAppPreviewTab(page: Page): Promise<void> {
   const tabs = page.getByTestId(`session-tabs`)

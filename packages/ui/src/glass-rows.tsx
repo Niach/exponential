@@ -7,7 +7,6 @@ import { BARE_FIELD_CLASS, Input } from "./input"
 import { Label } from "./label"
 import { Spinner } from "@exponential_app/eui-react/primitives/spinner"
 import { Switch } from "./switch"
-import { Tabs, TabsList } from "./tabs"
 import { cn } from "./cn"
 
 // EXP-616 — web ports of the iOS glass vocabulary: the row/section ladder from
@@ -373,39 +372,6 @@ function GlassGroup({
   )
 }
 
-// EXP-694 — the EMBEDDED tab row. A segmented strip stops being a
-// free-floating capsule floating above a card and becomes the group's FIRST
-// ROW: full width, no fill of its own, no capsule border, 8px of padding on
-// every side, and the hairline underneath comes from the group's `divide-y`.
-// The segments themselves are unchanged (equal width, rounded pills, the
-// active one filled `bg-glass-active`). Mirrors the iOS/Android
-// `GlassSegmentedControl` embedded style and the desktop `glass_tabs_row`.
-const GLASS_TABS_ROW = `flex h-auto w-full rounded-none border-0 bg-transparent p-2 [&>[data-slot=tabs-trigger]]:h-auto [&>[data-slot=tabs-trigger]]:flex-1 [&>[data-slot=tabs-trigger]]:py-1.5`
-
-function GlassTabsRow({
-  value,
-  onValueChange,
-  className,
-  children,
-}: {
-  value: string
-  onValueChange: (value: string) => void
-  className?: string
-  /** `TabsTrigger`s — the row supplies the `Tabs` root they need. */
-  children: React.ReactNode
-}) {
-  return (
-    <Tabs
-      data-slot="glass-tabs-row"
-      value={value}
-      onValueChange={onValueChange}
-      className="gap-0"
-    >
-      <TabsList className={cn(GLASS_TABS_ROW, className)}>{children}</TabsList>
-    </Tabs>
-  )
-}
-
 /** A text field that reads as a picker row: label leading, the value typed
  * trailing, no field chrome of its own — the group around it IS the field
  * (EXP-694, the Name row of the device sheet on every client). `trailing`
@@ -559,7 +525,6 @@ export {
   GlassSectionHeader,
   GlassRow,
   GlassGroup,
-  GlassTabsRow,
   GlassInputRow,
   GlassSearchRow,
   GlassToggleRow,

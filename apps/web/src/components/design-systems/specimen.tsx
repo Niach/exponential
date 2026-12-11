@@ -11,8 +11,9 @@ import {
   type DesignSystemVersionPick,
 } from "@exp/domain-contract/design-system-pages"
 import type { DesignSystemDocument, DesignSystemSource } from "@exp/domain-contract/design-systems"
-import { Button, DesignSystemSurface, GlassSectionHeader, ListRow, Pill, SegmentedControl, SETTINGS_LIST_CLASS, conceptIcon } from "@exp/ui"
+import { Button, DesignSystemSurface, GlassSectionHeader, ListRow, Pill, SETTINGS_LIST_CLASS, conceptIcon } from "@exp/ui"
 import { cn } from "@/lib/utils"
+import { GenuiTabs } from "@/components/genui-tabs"
 
 // #EXP-2329 (fixtures/design-system-pages.json SPECIMEN PAGE): the component
 // specimen and the screen specimens of ONE document, painted by the genUI
@@ -25,10 +26,11 @@ const WarningIcon = conceptIcon(`ui-warning`)
 export function ModeSwitch({ mode, onChange }: { mode: DesignSystemMode; onChange: (mode: DesignSystemMode) => void }) {
   return (
     <div data-testid={TEST_IDS.mode}>
-      <SegmentedControl
+      <GenuiTabs
+        surfaceId="design-system-mode"
         value={mode}
-        onValueChange={onChange}
-        options={DESIGN_SYSTEM_MODES.map((id) => ({ value: id, label: COPY.modes[id] }))}
+        onChange={(next) => onChange(next as DesignSystemMode)}
+        tabs={DESIGN_SYSTEM_MODES.map((id) => ({ value: id, label: COPY.modes[id] }))}
       />
     </div>
   )

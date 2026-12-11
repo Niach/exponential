@@ -36,6 +36,8 @@ interface Tab {
   iconColor?: string
   /** #EXP-2696: the `separator` part before this tab (no tab, no focus stop). */
   separatorBefore?: boolean
+  /** #EXP-2696: muted, refuses presses and focus. */
+  disabled?: boolean
 }
 
 /** #EXP-2696 (React's `useSlidingIndicator`): THE sliding `indicator` of a
@@ -294,7 +296,7 @@ function TabsStrip(props: NativeProps): JSX.Element {
             const selected = () => key() === value()
             const folded = () => !shown(i)
             let el: HTMLButtonElement | undefined
-            const item = roving.item(() => el, () => !folded())
+            const item = roving.item(() => el, () => !folded() && !bool(tab().disabled))
             return (
               <>
               <Show when={bool(tab().separatorBefore)}>
@@ -308,10 +310,10 @@ function TabsStrip(props: NativeProps): JSX.Element {
                   aria-selected={selected()}
                   aria-controls={contentId(key())}
                   data-state={selected() ? `active` : `inactive`}
-                  data-disabled={folded() ? `` : undefined}
-                  disabled={folded()}
+                  data-disabled={folded() || bool(tab().disabled) ? `` : undefined}
+                  disabled={folded() || bool(tab().disabled)}
                   id={triggerId(key())}
-                  {...part.at(`tab`, i, selected() && `selected`)}
+                  {...part.at(`tab`, i, selected() && `selected`, bool(tab().disabled) && `disabled`)}
                   tabindex={item.tabindex()}
                   data-orientation="horizontal"
                   data-radix-collection-item=""
@@ -321,7 +323,7 @@ function TabsStrip(props: NativeProps): JSX.Element {
                   onPointerDown={(e) => startStripDrag(e, e.currentTarget, i, () => ({ order: untrack(order), slots: untrack(slots), item: (k) => items.get(k) ?? null, rtl: untrack(rtl) }), { preview: setPreview, drop: fire })}
                   onMouseDown={(e) => {
                     item.onMouseDown(e)
-                    if (folded()) return
+                    if (folded() || bool(tab().disabled)) return
                     if (e.button === 0 && !e.ctrlKey) select(key())
                     else e.preventDefault()
                   }}
@@ -447,7 +449,7 @@ function TabsPills(props: NativeProps): JSX.Element {
             const tab = createMemo(() => tabs()[index()]!)
             const selected = () => key === value()
             let el: HTMLButtonElement | undefined
-            const item = roving.item(() => el, () => true)
+            const item = roving.item(() => el, () => !bool(tab().disabled))
             const trigger = (
               <button
                 ref={(node) => {
@@ -460,7 +462,9 @@ function TabsPills(props: NativeProps): JSX.Element {
                 aria-controls={contentId(key)}
                 data-state={selected() ? `active` : `inactive`}
                 id={triggerId(key)}
-                {...part.at(`tab`, index(), selected() && `selected`)}
+                data-disabled={bool(tab().disabled) ? `` : undefined}
+                disabled={bool(tab().disabled)}
+                {...part.at(`tab`, index(), selected() && `selected`, bool(tab().disabled) && `disabled`)}
                 tabindex={item.tabindex()}
                 data-orientation="horizontal"
                 data-radix-collection-item=""
@@ -469,6 +473,7 @@ function TabsPills(props: NativeProps): JSX.Element {
                 onBlur={() => lending() && lend(index(), null)}
                 onMouseDown={(e) => {
                   item.onMouseDown(e)
+                  if (bool(tab().disabled)) return
                   if (e.button === 0 && !e.ctrlKey) select(key)
                   else e.preventDefault()
                 }}

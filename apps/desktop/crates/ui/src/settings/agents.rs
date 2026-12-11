@@ -57,7 +57,7 @@ use coding::{CodingAgent, Settings};
 use crate::coding_flow::CodingHub;
 use crate::coding_selects::{effort_choices_for, model_choices_for};
 
-use super::doc::{hex, not, path, IdeToasts, Ink, SM};
+use super::doc::{path, IdeToasts, Ink};
 
 /// EXP-694: the pane AUTOSAVES like the Device settings dialog — no Save
 /// button. A typed CLI path settles for this long before it is written; a
@@ -158,7 +158,7 @@ impl AgentsPane {
             binding
         });
         let plugin: Rc<dyn HostPlugin> = Rc::new(PanePlugin { pane: cx.weak_entity(), inner: super::doc::ide_plugin() });
-        let view = super::doc::mount_with("settings-agents", document(&Ink::of(cx), &Chrome::of(cx)), &binding, plugin, true, window, cx);
+        let view = super::doc::mount_with("settings-agents", document(&Ink::of(cx)), &binding, plugin, true, window, cx);
         let defaults = Settings::default();
         let mut this = Self {
             controls: Controls::of(&defaults),
@@ -346,8 +346,8 @@ impl AgentsPane {
         let picked = super::doc::picked_value(payload).is_some();
         let value = super::doc::picked_value(payload).unwrap_or_default().to_string();
         match name {
-            "tab" => {
-                self.agent_tab = if field == "codex" { CodingAgent::Codex } else { CodingAgent::Claude };
+            "tab" if picked => {
+                self.agent_tab = if value == "codex" { CodingAgent::Codex } else { CodingAgent::Claude };
                 cx.notify();
             }
             // EXP-694 autosave: confirming a choice IS the save.
@@ -386,6 +386,7 @@ impl AgentsPane {
         json!({
             "claude": claude,
             "codex": !claude,
+            "agentTab": if claude { "claude" } else { "codex" },
             "path": self.shown_path,
             "pathPlaceholder": coding::settings::DEFAULT_CLAUDE_PATH,
             "claudeModel": self.controls.claude_model,
@@ -436,43 +437,6 @@ impl HostPlugin for PanePlugin {
     }
 }
 
-/// The colours the tab strip needs beyond [`Ink`]: the active segment's
-/// glass stroke.
-struct Chrome {
-    stroke_active: String,
-}
-
-impl Chrome {
-    fn of(_cx: &App) -> Self {
-        Self { stroke_active: hex(crate::controls::ide_chrome().stroke_active) }
-    }
-}
-
-/// One agent segment of the embedded tab strip (`glass_tab_item`: an equal
-/// capsule, `px_2` / `py 6`, a 1 px border, `gap_1` between the 14 px mark
-/// and the `text_sm` label); the active one wears the glass active fill and
-/// stroke. Drawn twice, `active` picks.
-fn tab(ink: &Ink, chrome: &Chrome, key: &str, icon: &str, label: &str, active: Value) -> [Value; 2] {
-    let draw = |on: bool| {
-        let id = format!("tab_{key}{}", if on { "_on" } else { "" });
-        let glyph = ink.r(0.875);
-        let mut node = json!({"id": id, "component": "Box", "visible": if on { active.clone() } else { not(active.clone()) },
-            "style": {"display": "flex", "flexDirection": "row", "alignItems": "center", "justifyContent": "center", "flexGrow": 1, "flexBasis": 0, "gap": ink.r(0.25), "paddingHorizontal": ink.r(0.5), "paddingVertical": 6, "borderRadius": 9999, "borderWidth": 1, "borderColor": if on { chrome.stroke_active.as_str() } else { "#00000000" }, "cursor": "pointer"},
-            "children": [
-                {"id": format!("{id}_icon"), "component": "Icon", "props": {"name": icon}, "style": {"width": glyph, "height": glyph, "flexShrink": 0}},
-                ink.text(&format!("{id}_label"), json!(label), SM, &ink.foreground),
-            ]});
-        if on {
-            node["style"]["backgroundColor"] = json!(ink.fill_active);
-        } else {
-            node["props"] = json!({"pressable": true});
-            node["on"] = json!({"press": {"event": {"name": "tab", "context": {"field": key}}}});
-        }
-        node
-    };
-    [draw(false), draw(true)]
-}
-
 /// A `row` Select bound to `/pane/<field>` over `/pane/<options>`.
 fn select(id: &str, label: &str, field: &str, options: &str, extra: Value) -> Value {
     let mut props = json!({"label": label, "name": id, "triggerVariant": "row", "value": path(&format!("/pane/{field}")), "options": path(&format!("/pane/{options}"))});
@@ -485,11 +449,16 @@ fn select(id: &str, label: &str, field: &str, options: &str, extra: Value) -> Va
 /// The pane's tree: ONE glass group — the agent tabs as its first row, then
 /// the active agent's rows (Claude: CLI path, Model, Effort;
 /// Codex: Model, Reasoning).
-fn document(ink: &Ink, chrome: &Chrome) -> Value {
+fn document(ink: &Ink) -> Value {
     let claude = path("/pane/claude");
     let codex = path("/pane/codex");
-    let tabs: Vec<Value> = [tab(ink, chrome, "claude", "brand-claude", CodingAgent::Claude.label(), claude.clone()), tab(ink, chrome, "codex", "brand-codex", CodingAgent::Codex.label(), codex.clone())].into_iter().flatten().collect();
-    let tabs = json!({"id": "tabs", "component": "Box", "style": {"display": "flex", "flexDirection": "row", "alignItems": "center", "width": "100%", "padding": ink.r(0.5)}, "children": tabs});
+    // THE genUI Tabs (header only), spanning the group's first row.
+    let tabs = json!({"id": "tabs", "component": "Box", "style": {"display": "flex", "flexDirection": "row", "alignItems": "center", "width": "100%", "padding": ink.r(0.5)}, "children": [
+        {"id": "agent_tabs", "component": "Tabs", "props": {"tabs": [
+            {"label": CodingAgent::Claude.label(), "value": "claude", "icon": "brand-claude"},
+            {"label": CodingAgent::Codex.label(), "value": "codex", "icon": "brand-codex"},
+        ], "value": path("/pane/agentTab"), "fill": true}, "style": {"flexGrow": 1, "minWidth": 0}, "on": {"change": {"event": {"name": "tab"}}}},
+    ]});
     let path_row = json!({"id": "cli_path", "component": "Input", "props": {"variant": "row", "label": "CLI path", "name": "cliPath", "value": path("/pane/path"), "placeholder": path("/pane/pathPlaceholder")}});
     let claude_rows = json!({"id": "claude_rows", "component": "Box", "visible": claude, "style": {"display": "flex", "flexDirection": "column", "width": "100%"},
         "children": [
@@ -542,7 +511,7 @@ mod tests {
     /// would refuse (only the IDE's literal chrome and the bound values).
     #[test]
     fn the_document_raises_no_unexpected_issue() {
-        let tree = document(&ink(), &Chrome { stroke_active: "#ffffff29".into() });
+        let tree = document(&ink());
         let bound = super::super::doc::bound_values(&tree);
         let mut surface = eui_core::surface::Surface::new("settings-agents", Default::default());
         let outcome = surface.set_nested(serde_json::from_value(tree).expect("parses"));

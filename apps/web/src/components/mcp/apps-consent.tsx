@@ -8,7 +8,6 @@ import {
   FEEDBACK_ERRORS,
   FEEDBACK_WORDS,
   Label,
-  SegmentedControl,
   Select,
   SelectContent,
   SelectItem,
@@ -20,6 +19,7 @@ import {
 } from "@exp/ui"
 import { failedAction, SKIP_ERROR_TOAST } from "@/lib/action-error"
 import { trpc } from "@/lib/trpc-client"
+import { GenuiTabs } from "@/components/genui-tabs"
 import type { ConsentApp, ConsentTeam } from "@/lib/emcp/apps-consent"
 import { APPS_COPY } from "@exp/domain-contract/apps"
 
@@ -267,10 +267,17 @@ export function AppsConsent({
         </Button>
       )}
 
-      <SegmentedControl<Access>
+      {/* Read-capped apps cannot take Full: the press snaps back. */}
+      <GenuiTabs
+        surfaceId="apps-consent-access"
+        fill
+        strict
         value={access}
-        onValueChange={(next) => setChoice({ ...choice, access: next })}
-        options={ACCESS_OPTIONS.map((o) => (o.value === `full` && readCapped ? { ...o, disabled: true } : o))}
+        onChange={(next) => {
+          if (next === `full` && readCapped) return
+          setChoice({ ...choice, access: next as Access })
+        }}
+        tabs={ACCESS_OPTIONS}
       />
 
       <p className="text-xs text-muted-foreground">

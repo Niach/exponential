@@ -244,3 +244,25 @@ fn a_phone_sheet_replaces_its_rows_with_the_submenu_behind_a_back_row() {
     s.layout(&mut fixed());
     assert!(has(&mut s, "m.item.0") && !has(&mut s, "m.back"));
 }
+
+/// #EXP-2696: a `disabled` tab is muted (`disabled` state), not pressable,
+/// and a press on it changes nothing (pill and strip alike).
+#[test]
+fn a_disabled_tab_is_muted_and_refuses_presses() {
+    for variant in ["pill", "strip", "quiet"] {
+        let tree = json!({"id": "root", "component": "Box", "children": [{"id": "tabs", "component": "Tabs", "props": {"variant": variant, "value": "a", "tabs": [
+            {"label": "Chat", "value": "a"},
+            {"label": "Issues", "value": "b", "count": 0, "disabled": true}
+        ]}}]});
+        let mut s = surface(tree);
+        s.layout(&mut fixed());
+        let tab = node(&mut s, "tabs.tab.1");
+        assert!(!tab.pressable, "{variant}");
+        assert!(tab.states.iter().any(|st| st == "disabled"), "{variant}: {:?}", tab.states);
+        assert!(node(&mut s, "tabs.tab.0").pressable, "{variant}");
+        let out = press(&mut s, "tabs.tab.1");
+        assert!(out.is_empty(), "{variant}: {out:?}");
+        s.layout(&mut fixed());
+        assert!(node(&mut s, "tabs.tab.0").states.iter().any(|st| st == "selected"), "{variant}");
+    }
+}

@@ -15,7 +15,6 @@ import {
   ListRow,
   Picker,
   Prompt,
-  SegmentedControl,
   SETTINGS_LIST_CLASS,
   SkeletonRows,
   UserAvatar,
@@ -27,6 +26,7 @@ import { failedAction, SKIP_ERROR_TOAST } from "@/lib/action-error"
 import { compactRelativeTime } from "@/lib/relative-time"
 import { promptActions, revokeMcpClientPrompt } from "@/lib/prompts"
 import { trpc } from "@/lib/trpc-client"
+import { GenuiTabs } from "@/components/genui-tabs"
 
 // #VAPP-185 (fixtures/settings-mcp.json): Settings › MCP, ONE page ×4.
 // Owner 2026-11-12: the overview line · Servers (the built-ins Exponential
@@ -118,12 +118,14 @@ function ClientsSection({ teamId, isOwner }: { teamId: string; isOwner: boolean 
     <div className="mb-6" data-testid={S.testIds.clients}>
       <GlassSectionHeader label={S.labels.clients} />
       {isOwner && (
-        <SegmentedControl<McpScope>
-          className="mb-2"
-          value={scope}
-          onValueChange={setScope}
-          options={S.scopes.map((s) => ({ value: s.value as McpScope, label: s.label }))}
-        />
+        <div className="mb-2">
+          <GenuiTabs
+            surfaceId="mcp-scope"
+            value={scope}
+            onChange={(next) => setScope(next as McpScope)}
+            tabs={S.scopes.map((s) => ({ value: s.value, label: s.label }))}
+          />
+        </div>
       )}
       {data === null ? (
         <SkeletonRows rowHeight={52} />

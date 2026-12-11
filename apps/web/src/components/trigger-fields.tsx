@@ -15,13 +15,12 @@ import {
   type AccountOption,
 } from "@/lib/accounts/account-option"
 import type { SteerDevice } from "@/lib/steer-devices"
+import { GenuiTabs } from "@/components/genui-tabs"
 import {
   FieldError,
   GlassGroup,
-  GlassTabsRow,
   Picker,
   ScheduleFields,
-  TabsTrigger,
   emptyScheduleDraft,
   scheduleDraftCron,
   scheduleDraftFromCron,
@@ -124,16 +123,22 @@ export function TriggerWhenFields({
   return (
     <div className="space-y-1">
       <GlassGroup>
-        <GlassTabsRow
-          value={draft.kind}
-          onValueChange={(kind) => {
-            if (kind === draft.kind) return
-            set({ kind: kind as TriggerDraft[`kind`] })
-          }}
-        >
-          <TabsTrigger value="schedule">Schedule</TabsTrigger>
-          <TabsTrigger value="event">On event</TabsTrigger>
-        </GlassTabsRow>
+        {/* The group's first row: THE genUI Tabs (`fill`). */}
+        <div className="p-2">
+          <GenuiTabs
+            surfaceId="trigger-kind"
+            fill
+            value={draft.kind}
+            onChange={(kind) => {
+              if (kind === draft.kind) return
+              set({ kind: kind as TriggerDraft[`kind`] })
+            }}
+            tabs={[
+              { value: `schedule`, label: `Schedule` },
+              { value: `event`, label: `On event` },
+            ]}
+          />
+        </div>
 
         {draft.kind === `schedule` && (
           <ScheduleFields

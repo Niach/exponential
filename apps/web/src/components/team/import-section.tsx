@@ -44,7 +44,6 @@ import {
   Meter,
   Pill,
   SETTINGS_LIST_CLASS,
-  SegmentedControl,
   STATUS_COLORS,
   StatusGlyph,
   categoryStatusIcon,
@@ -52,6 +51,7 @@ import {
   toast,
   Picker,
 } from "@exp/ui"
+import { GenuiTabs } from "@/components/genui-tabs"
 
 type ImportJob = Awaited<ReturnType<typeof trpc.imports.get.query>>
 
@@ -608,14 +608,15 @@ function MapStep({
           <GlassGroup className="mb-3">
             <div className="space-y-2 p-4">
               <Label className="text-xs text-muted-foreground">Route issues by</Label>
-              <SegmentedControl
+              <GenuiTabs
+                surfaceId="import-routing"
+                fill
                 value={plan.routing}
-                onValueChange={(routing) => update({ routing })}
-                options={[
+                onChange={(routing) => update({ routing: routing as typeof plan.routing })}
+                tabs={[
                   { value: `team`, label: `Linear team → board` },
                   { value: `project`, label: `Linear project → board` },
                 ]}
-                fill
               />
               <p className="text-xs text-muted-foreground">
                 {plan.routing === `team`
@@ -1028,9 +1029,10 @@ function MemberRow({
         {effective.mode === `self` ? (
           <span className="text-xs text-muted-foreground">Attributed to you</span>
         ) : (
-          <SegmentedControl<MemberChoice>
+          <GenuiTabs
+            surfaceId={`import-member-${user.key}`}
             value={choice}
-            onValueChange={(next) => {
+            onChange={(next) => {
               if (next === `member`) {
                 if (matched) {
                   setPicking(false)
@@ -1045,10 +1047,10 @@ function MemberRow({
                 onChange({ mode: `placeholder`, name: user.name, email })
               else onChange({ mode: `invite`, name: user.name, email })
             }}
-            options={[
-              { value: `member` as const, label: `Member` },
-              { value: `placeholder` as const, label: `Placeholder` },
-              ...(email ? [{ value: `invite` as const, label: `Invite` }] : []),
+            tabs={[
+              { value: `member`, label: `Member` },
+              { value: `placeholder`, label: `Placeholder` },
+              ...(email ? [{ value: `invite`, label: `Invite` }] : []),
             ]}
           />
         )}

@@ -4138,6 +4138,9 @@
         },
         "separatorBefore": {
           "description": "A divider before this tab (a new group)."
+        },
+        "disabled": {
+          "description": "Shows the tab muted and refuses it."
         }
       },
       "description": "One tab header."
