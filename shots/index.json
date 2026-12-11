@@ -7372,15 +7372,15 @@
         "file": "shots/script-card/web.webp",
         "width": 1800,
         "height": 1200,
-        "bytes": 107580,
-        "sha256": "db551def6e860676b4219b81d44d1c77418ef7a854baf7d27b54cfb2cb68f7fd"
+        "bytes": 77090,
+        "sha256": "52348198cfb3b0c22102a7d6d0d57149f3155d8429966b429b953df55ec0fc59"
       },
       "web-mobile": {
         "file": "shots/script-card/web-mobile.webp",
         "width": 828,
         "height": 1800,
-        "bytes": 65266,
-        "sha256": "65c138071aa378bfdaaee694b1d4cee1a8495502767e8987ad9a2181ec092e76"
+        "bytes": 2736,
+        "sha256": "bd493bc47b09b2103bea997e4294f6a63c2791f556847a5940c2e3c6645a61a4"
       }
     },
     "sealed-locked": {
