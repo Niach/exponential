@@ -15,8 +15,6 @@ import androidx.room.PrimaryKey
 // JS-side camelCase property names — and tRPC handlers forward those.
 // @JsonNames lets each field accept either name on deserialization.
 
-enum class CommentKind { Regular }
-
 /** EXP-741: an agent posted this comment over MCP (the "via MCP" caption). */
 val CommentEntity.isViaMcp: Boolean
     get() = source == com.exponential.app.domain.DomainContract.commentSourceMcp
@@ -29,10 +27,6 @@ val CommentEntity.isFromReporter: Boolean
 val CommentEntity.isToReporter: Boolean
     get() = !isFromReporter &&
         audience == com.exponential.app.domain.DomainContract.commentAudienceReporter
-
-// Comment kinds collapsed to regular-only (contract commentKindValues = ["regular"]);
-// tolerant decode maps any legacy value to Regular.
-fun commentKindOf(raw: String?): CommentKind = CommentKind.Regular
 
 /** Hand-written behaviour of the generated [AttachmentEntity] (Entities.generated.kt). */
 interface AttachmentEntityExtras {

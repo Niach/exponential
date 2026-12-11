@@ -13,13 +13,10 @@ import com.exponential.app.data.db.MessageEntity
 import com.exponential.app.data.db.SessionEntity
 import com.exponential.app.data.enet.PeerChat
 import com.exponential.app.data.enet.PeerNode
-import com.exponential.app.data.sealed.SealedFfi
 import com.exponential.app.data.steer.EnetJoin
 import com.exponential.app.data.steer.EnetSteerSocket
 import com.exponential.app.data.steer.SteerEnetTimings
 import com.exponential.app.data.steer.SteerTailFiles
-import com.exponential.app.data.steer.StoredTailCodec
-import com.exponential.app.data.steer.TailTree
 import com.exponential.app.data.steer.encodeSteerEnvelope
 import com.exponential.app.data.steer.parseSteerEnvelope
 import com.exponential.app.domain.TailEvent
@@ -156,7 +153,6 @@ class ChatStoreManagerTest {
     private val keys = MutableStateFlow(0)
     private val lockedIds = mutableSetOf<String>()
     private val tails = SteerTailFiles(File(dir, "steer-tail"))
-    private var treeKeys: Map<Int, ByteArray> = emptyMap()
 
     private fun manager() = ChatStoreManager(
         dataDir = File(dir, "chat-store"),
@@ -167,7 +163,6 @@ class ChatStoreManagerTest {
         settings = settings,
         unmetered = MutableStateFlow(false),
         messageBody = { row -> if (row.id in lockedIds) null else row.body },
-        openOldTail = { stored, tree -> StoredTailCodec.open(stored, tree, treeKeys, SealedFfi) },
         keys = keys,
         scope = scope,
         nowMs = { now },
@@ -244,29 +239,26 @@ class ChatStoreManagerTest {
         assertNull(stores.openTail("s1"))
     }
 
-    @Test
-    fun anOldTailIsReadInOnceThenDeleted() = runBlocking {
-        // A keyless tree's tail, and a keyed one whose key is not here yet.
-        session("s1")
-        val key = SealedFfi.generateTreeKey()
-        session("s2", sealKey = key.publicKey)
-        val events1 = (1..3).map { TailEvent(narration(it), it.toLong()) }
-        val events2 = (7..9).map { TailEvent(narration(it), it.toLong()) }
-        tails.write("acct1", "s1", StoredTailCodec.encode("s1", events1), tails.generation("acct1"))
-        val sealed = StoredTailCodec.seal(StoredTailCodec.encode("s2", events2), TailTree("s2", key.publicKey, 1), SealedFfi)!!
-        tails.write("acct1", "s2", sealed, tails.generation("acct1"))
+    /** An old build's #PERF-9 tail file left on disk. */
+    private fun oldTail(accountId: String, sessionId: String, text: String): File =
+        File(dir, "steer-tail/$accountId/$sessionId.tail").apply {
+            parentFile?.mkdirs()
+            writeText(text)
+        }
 
+    @Test
+    fun anOldTailFileIsNeverReadIn() = runBlocking {
+        // #EXP-2710: the tail -> store migration shipped in android-v0.14.151,
+        // below the floor; a left-over file is never read (only a sign-out deletes it).
+        session("s1")
+        val file = oldTail("acct1", "s1", """{"v":1,"sessionId":"s1","events":[{"seq":1,"event":${narration(1)}}]}""")
         val stores = manager()
         stores.start()
-        waitUntil("the keyless tail migrated") { tails.read("acct1", "s1") == null }
-        assertEquals(listOf(1L, 2L, 3L), stores.openTail("s1")!!.events.map { it.seq })
-        // No key: it stays (sealed, never read in clear) until the key arrives.
-        assertNull(stores.openTail("s2"))
-        assertNotNull(tails.read("acct1", "s2"))
-        treeKeys = mapOf(1 to key.secret)
+        waitUntil("the store open") { stores.openAccountId == "acct1" }
         keys.value += 1
-        waitUntil("the sealed tail migrated") { tails.read("acct1", "s2") == null }
-        assertEquals(listOf(7L, 8L, 9L), stores.openTail("s2")!!.events.map { it.seq })
+        delay(200)
+        assertNull(stores.openTail("s1"))
+        assertTrue(file.isFile)
     }
 
     @Test
@@ -290,12 +282,12 @@ class ChatStoreManagerTest {
         assertEquals(listOf(1L), stores.openTail("s1")!!.events.map { it.seq })
 
         // A deliberate sign-out: stopped, closed, deleted (the -wal/-shm too).
-        tails.write("acct1", "s9", "old tail", tails.generation("acct1"))
+        val left9 = oldTail("acct1", "s9", "old tail")
         stores.signOut("acct1").join()
         assertNull(stores.openAccountId)
         val left = File(dir, "chat-store/accounts/acct1").listFiles().orEmpty().map { it.name }
         assertTrue("left: $left", left.none { it.startsWith("chat-store.sqlite") })
-        assertNull(tails.read("acct1", "s9"))
+        assertFalse(left9.exists())
         assertTrue(storeFile("acct10").isFile)
         // Still signed in a moment longer: it does not reopen.
         delay(100)

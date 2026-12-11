@@ -1,179 +1,22 @@
 package com.exponential.app.data.steer
 
-import com.exponential.app.data.sealed.SealStatus
-import com.exponential.app.data.sealed.SealedContent
-import com.exponential.app.data.sealed.SealedCrypto
-import com.exponential.app.domain.TailEvent
 import java.io.File
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.buildJsonArray
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.intOrNull
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.longOrNull
-import kotlinx.serialization.json.put
 
 // #EDE-114 (chat-store.json S3): the chat store replaced the #PERF-9 stored
-// tail. A session opens from the store; a tail file an older build wrote is
-// read into the store ONCE (opened like before: sealed for a keyed tree), then
-// deleted (ChatStoreManager). Nothing writes tails any more; the codec and the
-// files stay for that migration and for a sign-out's delete.
-
-/** fixtures/steer-enet.json `storedTail`: the feed events a viewer kept per opened session. */
-const val STEER_STORED_TAIL = 200
-
-/** fixtures/steer-enet.json PRUNING: past the `storedTailMaxSessions` most recently opened
- *  sessions only the newest tails stay, per account. */
-const val STEER_STORED_TAIL_MAX_SESSIONS = 100
-
-/** fixtures/steer-enet.json PRUNING: a tail not opened within `storedTailMaxAgeDays` is deleted. */
-const val STEER_STORED_TAIL_MAX_AGE_DAYS = 30
-
-/** The tree a session's tail belongs to: [publicKey] = the root's `seal_public_key` (null = keyless). */
-data class TailTree(val rootId: String, val publicKey: String?, val epoch: Int)
+// tail. A session opens from the store; nothing writes or reads tail files
+// any more (android-v0.14.151 read them into the store once, #EXP-2710 dropped
+// that migration below the floor). A tail file an older build left behind is
+// only deleted, with the account's other local data on a deliberate sign-out.
 
 /**
- * #PERF-9 (steer-enet.json STORED TAIL): the tail's on-disk form. Clear form
- * = `{"v":1,"sessionId":…,"events":[{"seq":…,"event":{…}}]}`; a keyed tree
- * stores that JSON SEALED as one body envelope (`exp-sealed:v1:<epoch>:…`)
- * with the tree's current key, never in clear.
- */
-object StoredTailCodec {
-    private const val VERSION = 1
-
-    fun encode(sessionId: String, events: List<TailEvent>): String = buildJsonObject {
-        put("v", VERSION)
-        put("sessionId", sessionId)
-        put(
-            "events",
-            buildJsonArray {
-                events.forEach { tail ->
-                    add(
-                        buildJsonObject {
-                            tail.seq?.let { put("seq", it) }
-                            put("event", tail.event)
-                        },
-                    )
-                }
-            },
-        )
-    }.toString()
-
-    /** Null = not a tail of [sessionId] (malformed, another version, another session). */
-    fun decode(text: String, sessionId: String): List<TailEvent>? = runCatching {
-        val obj = Json.parseToJsonElement(text).jsonObject
-        if ((obj["v"] as? JsonPrimitive)?.intOrNull != VERSION) return null
-        if ((obj["sessionId"] as? JsonPrimitive)?.content != sessionId) return null
-        val events = obj["events"] as? JsonArray ?: return null
-        events.mapNotNull { entry ->
-            val row = entry as? JsonObject ?: return@mapNotNull null
-            val event = row["event"] as? JsonObject ?: return@mapNotNull null
-            TailEvent(event, (row["seq"] as? JsonPrimitive)?.longOrNull)
-        }
-    }.getOrNull()
-
-    /** What goes on disk for [tree], or null = write nothing (a keyed tree whose seal failed). */
-    fun seal(clear: String, tree: TailTree, crypto: SealedCrypto): String? {
-        val key = tree.publicKey ?: return clear
-        val sealed = runCatching { crypto.sealBody(key, tree.epoch, clear) }.getOrNull() ?: return null
-        // Never in clear for a keyed tree, whatever the primitive returned.
-        return sealed.takeIf { SealedContent.isSealedBody(it) }
-    }
-
-    /** The clear JSON of a stored tail, or null = it does not open here (no key yet, malformed, or clear on a keyed tree). */
-    fun open(stored: String, tree: TailTree, keys: Map<Int, ByteArray>, crypto: SealedCrypto): String? {
-        if (!SealedContent.isSealedBody(stored)) return stored.takeIf { tree.publicKey == null }
-        val opened = runCatching { crypto.openBody(stored, keys) }.getOrNull() ?: return null
-        return opened.text.takeIf { opened.status == SealStatus.Opened }
-    }
-}
-
-/**
- * The tails on disk, app-private and per account: `<root>/<account>/<session>.tail`.
- * [forget] (signing out) deletes an account's tails and bumps its generation,
- * so a write that was already on its way for the signed-out account lands nowhere.
+ * The old tails on disk, app-private and per account: `<root>/<account>/<session>.tail`.
+ * [forget] (signing out) deletes an account's tails.
  */
 class SteerTailFiles(private val root: File) {
     private val lock = Any()
-    private val generations = mutableMapOf<String, Int>()
-
-    fun generation(accountId: String): Int = synchronized(lock) { generations[accountId] ?: 0 }
-
-    fun read(accountId: String, sessionId: String): String? = synchronized(lock) {
-        val file = file(accountId, sessionId)
-        if (file.isFile) runCatching { file.readText() }.getOrNull() else null
-    }
-
-    /** False = not written: the account was forgotten since [generation] was read. */
-    fun write(accountId: String, sessionId: String, text: String, generation: Int): Boolean = synchronized(lock) {
-        if ((generations[accountId] ?: 0) != generation) return false
-        val file = file(accountId, sessionId)
-        runCatching {
-            file.parentFile?.mkdirs()
-            val tmp = File(file.parentFile, "${file.name}.tmp")
-            tmp.writeText(text)
-            if (!tmp.renameTo(file)) {
-                file.delete()
-                tmp.renameTo(file)
-            }
-        }.isSuccess
-    }
-
-    /** #EDE-114: the sessions [accountId] still has a tail file of (the store's migration). */
-    fun sessions(accountId: String): List<String> = synchronized(lock) {
-        File(root, safe(accountId)).listFiles { f -> f.isFile && f.name.endsWith(TAIL_SUFFIX) }
-            ?.map { it.name.removeSuffix(TAIL_SUFFIX) }
-            ?.sorted()
-            .orEmpty()
-    }
-
-    fun delete(accountId: String, sessionId: String) {
-        synchronized(lock) { file(accountId, sessionId).delete() }
-    }
-
-    /** PRUNING: opening a session stamps its tail's last use (the file's mtime; a write while open stamps it too). */
-    fun touch(accountId: String, sessionId: String, nowMs: Long = System.currentTimeMillis()) {
-        synchronized(lock) {
-            val file = file(accountId, sessionId)
-            if (file.isFile) file.setLastModified(nowMs)
-        }
-    }
-
-    /**
-     * PRUNING (LRU, per account): deletes every tail not used within
-     * [maxAgeDays], and every one past the [maxSessions] most recently used;
-     * both rules apply, so whichever keeps fewer wins. Returns the deleted
-     * session file names. Runs off the main thread, after each write.
-     */
-    fun prune(
-        accountId: String,
-        nowMs: Long = System.currentTimeMillis(),
-        maxSessions: Int = STEER_STORED_TAIL_MAX_SESSIONS,
-        maxAgeDays: Int = STEER_STORED_TAIL_MAX_AGE_DAYS,
-    ): List<String> = synchronized(lock) {
-        val files = File(root, safe(accountId)).listFiles { f -> f.isFile && f.name.endsWith(TAIL_SUFFIX) }
-            ?: return emptyList()
-        val cutoff = nowMs - maxAgeDays * 24L * 60L * 60L * 1000L
-        val byUse = files.map { it to it.lastModified() }
-            .sortedWith(compareByDescending<Pair<File, Long>> { it.second }.thenBy { it.first.name })
-        val doomed = byUse.filterIndexed { index, (_, used) -> index >= maxSessions || used < cutoff }.map { it.first }
-        doomed.filter { it.delete() }.map { it.name.removeSuffix(TAIL_SUFFIX) }
-    }
 
     fun forget(accountId: String) {
-        synchronized(lock) {
-            generations[accountId] = (generations[accountId] ?: 0) + 1
-            File(root, safe(accountId)).deleteRecursively()
-        }
-    }
-
-    private fun file(accountId: String, sessionId: String) = File(File(root, safe(accountId)), "${safe(sessionId)}$TAIL_SUFFIX")
-
-    private companion object {
-        const val TAIL_SUFFIX = ".tail"
+        synchronized(lock) { File(root, safe(accountId)).deleteRecursively() }
     }
 
     private fun safe(id: String) = id.replace(Regex("[^A-Za-z0-9._-]"), "_")

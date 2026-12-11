@@ -9,15 +9,6 @@ import kotlinx.serialization.json.Json
 
 private const val KEY_ACCOUNTS = "accounts"
 private const val KEY_ACTIVE_ACCOUNT_ID = "active_account_id"
-// One-shot re-key of URL-only account ids to per-user ids (see migratePerUserIdsLocked).
-private const val KEY_PERUSER_MIGRATION = "peruser_migration_v1"
-
-// Legacy single-account keys migrated on first launch.
-private const val LEGACY_KEY_INSTANCE_URL = "instance_url"
-private const val LEGACY_KEY_TOKEN = "session_token"
-private const val LEGACY_KEY_USER_EMAIL = "user_email"
-private const val LEGACY_KEY_USER_ID = "user_id"
-private const val LEGACY_KEY_IS_ADMIN = "is_admin"
 
 @Singleton
 class AccountStore @Inject constructor(
@@ -34,13 +25,8 @@ class AccountStore @Inject constructor(
 
     init {
         synchronized(lock) {
-            val loaded = loadAccounts()
-            val activeId = store.get(KEY_ACTIVE_ACCOUNT_ID)
-            val (migratedAccounts, migratedActive) = migrateLegacyIfNeeded(loaded, activeId)
-            _accounts.value = migratedAccounts
-            _activeAccountId.value = migratedActive
-            migratePerUserIdsLocked()
-            persistLocked()
+            _accounts.value = loadAccounts()
+            _activeAccountId.value = store.get(KEY_ACTIVE_ACCOUNT_ID)
         }
     }
 
@@ -184,54 +170,5 @@ class AccountStore @Inject constructor(
         return runCatching {
             json.decodeFromString<List<ServerAccount>>(raw)
         }.getOrElse { emptyList() }
-    }
-
-    // One-shot: re-key accounts stored under the old URL-only id to the per-user
-    // id, so each user gets a distinct Room DB file. A token without a userId
-    // (older build that never captured one) is cleared to force a clean re-login
-    // rather than guess an identity. The legacy URL-keyed DB files are wiped
-    // app-side (see the per-user DB cleanup in ExponentialApp).
-    private fun migratePerUserIdsLocked() {
-        if (store.get(KEY_PERUSER_MIGRATION) == "done") return
-        var activeId = _activeAccountId.value
-        _accounts.value = _accounts.value.map { account ->
-            val uid = account.userId
-            when {
-                account.token != null && uid != null &&
-                    account.id == ServerAccount.makeId(account.instanceUrl) -> {
-                    val newId = ServerAccount.makeId(account.instanceUrl, uid)
-                    if (activeId == account.id) activeId = newId
-                    account.copy(id = newId)
-                }
-                account.token != null && uid == null -> account.copy(token = null)
-                else -> account
-            }
-        }
-        _activeAccountId.value = activeId
-        store.set(KEY_PERUSER_MIGRATION, "done")
-    }
-
-    private fun migrateLegacyIfNeeded(
-        loaded: List<ServerAccount>,
-        activeId: String?,
-    ): Pair<List<ServerAccount>, String?> {
-        if (loaded.isNotEmpty()) return loaded to activeId
-        val legacyUrl = store.get(LEGACY_KEY_INSTANCE_URL) ?: return emptyList<ServerAccount>() to null
-        val id = ServerAccount.makeId(legacyUrl)
-        val account = ServerAccount(
-            id = id,
-            instanceUrl = legacyUrl,
-            token = store.get(LEGACY_KEY_TOKEN),
-            userEmail = store.get(LEGACY_KEY_USER_EMAIL),
-            userId = store.get(LEGACY_KEY_USER_ID),
-            isAdmin = store.get(LEGACY_KEY_IS_ADMIN) == "true",
-        )
-        // Wipe legacy keys.
-        store.set(LEGACY_KEY_INSTANCE_URL, null)
-        store.set(LEGACY_KEY_TOKEN, null)
-        store.set(LEGACY_KEY_USER_EMAIL, null)
-        store.set(LEGACY_KEY_USER_ID, null)
-        store.set(LEGACY_KEY_IS_ADMIN, null)
-        return listOf(account) to id
     }
 }

@@ -1,11 +1,6 @@
 package com.exponential.app.data.steer
 
 import com.exponential.app.data.db.SessionEntity
-import com.exponential.app.data.sealed.OpenedBody
-import com.exponential.app.data.sealed.OpenedCard
-import com.exponential.app.data.sealed.SealedCrypto
-import com.exponential.app.data.sealed.SealedFfi
-import com.exponential.app.data.sealed.TreeKey
 import com.exponential.app.domain.AgentFeedItem
 import com.exponential.app.domain.DomainContract
 import com.exponential.app.domain.TailEvent
@@ -28,25 +23,18 @@ import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.int
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
 
 /**
- * #PERF-9: fixtures/steer-enet.json STORED TAIL, the old on-disk tail (sealed
- * for a keyed tree, never in clear) that #EDE-114's chat store reads in once
- * (ChatStoreManagerTest); and the session view's side of the chat store: the
+ * #PERF-9: the old on-disk tail files only ever go on sign-out (#EXP-2710);
+ * and #EDE-114, the session view's side of the chat store: the
  * store's tail painted on open until the join's replay replaces it, every
  * received event recorded, Load earlier paging the store before the device.
  */
@@ -69,135 +57,15 @@ class SteerStoredTailTest {
     private fun events(range: IntRange) = range.map { TailEvent(narration(it), it.toLong()) }
 
     @Test
-    fun theCapIsTheFixtures() {
-        val path = System.getProperty("exponential.steer.enetFixture") ?: error("exponential.steer.enetFixture is not set")
-        val fixture = Json.parseToJsonElement(File(path).readText()).jsonObject
-        assertEquals(fixture.getValue("storedTail").jsonPrimitive.int, STEER_STORED_TAIL)
-        assertEquals(fixture.getValue("storedTailMaxSessions").jsonPrimitive.int, STEER_STORED_TAIL_MAX_SESSIONS)
-        assertEquals(fixture.getValue("storedTailMaxAgeDays").jsonPrimitive.int, STEER_STORED_TAIL_MAX_AGE_DAYS)
-    }
-
-    @Test
-    fun aKeyedTreesTailRoundTripsSealed() {
-        val key = SealedFfi.generateTreeKey()
-        val tree = TailTree("root-1", key.publicKey, 3)
-        val clear = StoredTailCodec.encode("s-1", events(1..5))
-        val stored = StoredTailCodec.seal(clear, tree, SealedFfi)
-        assertNotNull(stored)
-        assertTrue(stored!!.startsWith("exp-sealed:v1:3:"))
-        assertFalse("the tail is never on disk in clear", stored.contains("secret word"))
-
-        val opened = StoredTailCodec.open(stored, tree, mapOf(3 to key.secret), SealedFfi)
-        assertEquals(clear, opened)
-        val decoded = StoredTailCodec.decode(opened!!, "s-1")!!
-        assertEquals((1L..5L).toList(), decoded.map { it.seq })
-        assertEquals(narration(4), decoded[3].event)
-        // Another session's tail is not this one's.
-        assertNull(StoredTailCodec.decode(opened, "s-2"))
-    }
-
-    @Test
-    fun aTailThatDoesNotOpenIsNotShown() {
-        val key = SealedFfi.generateTreeKey()
-        val tree = TailTree("root-1", key.publicKey, 1)
-        val stored = StoredTailCodec.seal(StoredTailCodec.encode("s-1", events(1..2)), tree, SealedFfi)!!
-        // No key here yet.
-        assertNull(StoredTailCodec.open(stored, tree, emptyMap(), SealedFfi))
-        // Another tree's key.
-        val other = SealedFfi.generateTreeKey()
-        assertNull(StoredTailCodec.open(stored, tree, mapOf(1 to other.secret), SealedFfi))
-        // Malformed.
-        assertNull(StoredTailCodec.open("exp-sealed:v1:1:garbage", tree, mapOf(1 to key.secret), SealedFfi))
-        assertNull(StoredTailCodec.decode("{not json", "s-1"))
-    }
-
-    @Test
-    fun aKeyedTreeIsNeverStoredOrShownInClear() {
-        val clear = StoredTailCodec.encode("s-1", events(1..2))
-        // A seal that fails, or hands back anything but an envelope, writes nothing.
-        val failing = FakeCrypto(seal = { error("no seal") })
-        val echoing = FakeCrypto(seal = { it })
-        val tree = TailTree("root-1", "pk", 1)
-        assertNull(StoredTailCodec.seal(clear, tree, failing))
-        assertNull(StoredTailCodec.seal(clear, tree, echoing))
-        // A clear file on a keyed tree does not open.
-        assertNull(StoredTailCodec.open(clear, tree, emptyMap(), SealedFfi))
-        // A keyless tree's tail is stored as is.
-        val keyless = TailTree("root-1", null, 1)
-        assertEquals(clear, StoredTailCodec.seal(clear, keyless, failing))
-        assertEquals(clear, StoredTailCodec.open(clear, keyless, emptyMap(), failing))
-    }
-
-    private val day = 24L * 60L * 60L * 1000L
-    private val now = 1_800_000_000_000L
-
-    /** Writes `s-<i>` for each entry, last used `daysAgo` days before [now]. */
-    private fun tails(files: SteerTailFiles, account: String, vararg daysAgo: Double) {
-        daysAgo.forEachIndexed { i, ago ->
-            assertTrue(files.write(account, "s-$i", "tail", files.generation(account)))
-            files.touch(account, "s-$i", now - (ago * day).toLong())
-        }
-    }
-
-    private fun kept(files: SteerTailFiles, account: String, count: Int) =
-        (0 until count).filter { files.read(account, "s-$it") != null }
-
-    @Test
-    fun pruningDropsTailsNotOpenedWithin30Days() {
-        val files = SteerTailFiles(dir)
-        tails(files, "acct", 0.0, 29.9, 30.1, 400.0)
-        tails(files, "other", 400.0)
-        assertEquals(setOf("s-2", "s-3"), files.prune("acct", now).toSet())
-        assertEquals(listOf(0, 1), kept(files, "acct", 4))
-        // Per account: another account's tails are its own.
-        assertEquals(listOf(0), kept(files, "other", 1))
-    }
-
-    @Test
-    fun pruningKeepsOnlyThe100MostRecentlyOpened() {
-        val files = SteerTailFiles(dir)
-        // 120 fresh tails, s-0 the most recently opened.
-        tails(files, "acct", *DoubleArray(120) { it * 0.01 })
-        files.prune("acct", now)
-        assertEquals((0 until 100).toList(), kept(files, "acct", 120))
-    }
-
-    @Test
-    fun whicheverRuleKeepsFewerWins() {
-        val files = SteerTailFiles(dir)
-        // 150 tails, only 40 opened within the 30 days: the age rule keeps fewer.
-        tails(files, "acct", *DoubleArray(150) { if (it < 40) it * 0.1 else 31.0 + it })
-        files.prune("acct", now)
-        assertEquals((0 until 40).toList(), kept(files, "acct", 150))
-    }
-
-    @Test
-    fun openingASessionStampsItsLastUse() {
-        val files = SteerTailFiles(dir)
-        tails(files, "acct", *DoubleArray(101) { it.toDouble() * 0.1 })
-        // s-100 is the oldest: opening it makes it the newest, s-99 goes instead.
-        files.touch("acct", "s-100", now)
-        files.prune("acct", now)
-        assertNotNull(files.read("acct", "s-100"))
-        assertNull(files.read("acct", "s-99"))
-        assertEquals(100, kept(files, "acct", 101).size)
-    }
-
-    @Test
-    fun signingOutDeletesTheTailsAndDropsALateWrite() {
-        val files = SteerTailFiles(dir)
-        val generation = files.generation("acct")
-        assertTrue(files.write("acct", "s-1", "tail", generation))
-        assertTrue(files.write("other", "s-1", "theirs", files.generation("other")))
-        assertEquals("tail", files.read("acct", "s-1"))
-        files.forget("acct")
-        assertNull(files.read("acct", "s-1"))
-        // A write already on its way for the signed-out account lands nowhere.
-        assertFalse(files.write("acct", "s-1", "late", generation))
-        assertNull(files.read("acct", "s-1"))
-        assertEquals("theirs", files.read("other", "s-1"))
-        // Signed in again: tails are kept again.
-        assertTrue(files.write("acct", "s-1", "again", files.generation("acct")))
+    fun signingOutDeletesAnOldBuildsTailFiles() {
+        // Nothing writes tails any more; an older build's files go on sign-out.
+        val acct = File(dir, "acct").apply { mkdirs() }
+        File(acct, "s-1.tail").writeText("tail")
+        val other = File(dir, "other").apply { mkdirs() }
+        File(other, "s-1.tail").writeText("theirs")
+        SteerTailFiles(dir).forget("acct")
+        assertFalse(acct.exists())
+        assertEquals("theirs", File(other, "s-1.tail").readText())
     }
 
     /** #EDE-114: what a session view hands the chat store, and the store's pages. */
@@ -400,17 +268,6 @@ class SteerStoredTailTest {
     }
 
     // ── fakes ─────────────────────────────────────────────────────────────
-
-    private class FakeCrypto(private val seal: (String) -> String) : SealedCrypto {
-        override fun generateTreeKey(): TreeKey = error("unused")
-        override fun wrapTreeKey(installPublic: String, treeSecret: ByteArray): String = error("unused")
-        override fun unwrapTreeKey(installSecret: ByteArray, wrapped: String): ByteArray = error("unused")
-        override fun sealBody(treePublicKey: String, epoch: Int, text: String): String = seal(text)
-        override fun openBody(body: String, keys: Map<Int, ByteArray>): OpenedBody = error("unused")
-        override fun sealCard(treePublicKey: String, epoch: Int, cardJson: String): String = error("unused")
-        override fun openCard(cardJson: String, keys: Map<Int, ByteArray>): OpenedCard = error("unused")
-        override fun installSecret(identity: ByteArray): ByteArray = error("unused")
-    }
 
     private class FakeSocket(private val sent: Channel<String>?) : SteerSocket {
         private val frames = Channel<String>(Channel.UNLIMITED)

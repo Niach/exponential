@@ -25,7 +25,6 @@ class SessionEntityDecodeTest {
                 """"action_name":"Nightly","action_inputs":{"repo":"r-1"},"spawned_by_session_id":"s-0",""" +
                 """"name":"Scout","icon":"bot","color":"blue","triggers":[],"sort_order":2}""",
         )
-        assertFalse(today.planMode)
         org.junit.Assert.assertEquals("s-1", today.rootId)
         val afterDrop = json.decodeFromString(SessionEntity.serializer(), """{"id":"s-2","root_id":"s-2"}""")
         org.junit.Assert.assertEquals(today.copy(id = "s-2", rootId = "s-2"), afterDrop)

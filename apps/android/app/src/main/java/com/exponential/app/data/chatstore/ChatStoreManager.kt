@@ -19,12 +19,9 @@ import com.exponential.app.data.enet.EnetNodeManager
 import com.exponential.app.data.enet.PeerChat
 import com.exponential.app.data.enet.PeerNode
 import com.exponential.app.data.sealed.SealedContent
-import com.exponential.app.data.sealed.SealedFfi
 import com.exponential.app.data.sealed.SealedKeys
 import com.exponential.app.data.steer.SteerFeedStore
 import com.exponential.app.data.steer.SteerTailFiles
-import com.exponential.app.data.steer.StoredTailCodec
-import com.exponential.app.data.steer.TailTree
 import com.exponential.app.data.steer.encodeSteerEnvelope
 import com.exponential.app.data.steer.parseSteerEnvelope
 import com.exponential.app.domain.DomainContract
@@ -119,8 +116,9 @@ data class ChatStoreTimings(
  *   account's chats (opened with the tree key; a still-sealed one stored
  *   without a body and opened again when keys arrive) and the catch-up pages.
  * * OPEN ([openTail]): a session view paints the store's REPLAY TAIL before
- *   the live feed attaches (it replaced the #PERF-9 stored tail: an old tail
- *   file is read in once, then deleted); Load earlier pages the store first.
+ *   the live feed attaches (it replaced the #PERF-9 stored tail; an old tail
+ *   file is never read, only deleted on sign-out); Load earlier pages the
+ *   store first.
  * * THE PHONE WALK: a catch-up pass ([CatchUpDriver]) while the app is in the
  *   foreground on an unmetered network, every `passIntervalMs` and when the
  *   account's sessions change; in the background inside WorkManager's
@@ -148,8 +146,6 @@ class ChatStoreManager internal constructor(
     private val unmetered: StateFlow<Boolean>,
     /** A synced message's opened body, null = its chat key is not here yet. */
     private val messageBody: (MessageEntity) -> String?,
-    /** An old #PERF-9 tail file opened as before (null = it does not open here). */
-    private val openOldTail: (stored: String, tree: TailTree) -> String?,
     /** Changes whenever this install's tree keys do. */
     private val keys: Flow<Any>,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
@@ -178,7 +174,6 @@ class ChatStoreManager internal constructor(
         settings = settings,
         unmetered = UnmeteredNetwork.watch(context),
         messageBody = { row -> SealedContent.openMessage(row).let { if (it.locked != null) null else it.body } },
-        openOldTail = { stored, tree -> StoredTailCodec.open(stored, tree, SealedKeys.of(tree.rootId), SealedFfi) },
         keys = SealedKeys.keys,
     )
 
@@ -252,20 +247,16 @@ class ChatStoreManager internal constructor(
         // RETENTION at store open.
         retention(opened)
         within.launch { writer(opened) }
-        within.launch {
-            migrateTails(opened)
-            catchUpMessages(opened, slow = true)
-        }
+        within.launch { catchUpMessages(opened, slow = true) }
         within.launch {
             rows.messagesStamp(accountId).drop(1).debounce(timings.messagesDebounceMs).collect {
                 catchUpMessages(opened, slow = false)
             }
         }
         within.launch {
-            // Keys arrived: the still-sealed messages and old tails open now.
+            // Keys arrived: the still-sealed messages open now.
             keys.drop(1).debounce(timings.keysDebounceMs).collect {
                 catchUpMessages(opened, slow = true)
-                migrateTails(opened)
             }
         }
         within.launch {
@@ -367,14 +358,13 @@ class ChatStoreManager internal constructor(
 
     /**
      * OPEN (`chat-store.json`): [sessionId]'s stored events on the device it
-     * is on now, through the REPLAY TAIL (`steerFeed.replayTail`); an old
-     * tail file of it is read in first. Null = nothing stored (or no store).
+     * is on now, through the REPLAY TAIL (`steerFeed.replayTail`). Null =
+     * nothing stored (or no store).
      */
     suspend fun openTail(sessionId: String): StoredTail? = withContext(Dispatchers.IO) {
         val opened = withTimeoutOrNull(timings.openWaitMs) { open.filterNotNull().first() } ?: return@withContext null
         val row = rows.session(opened.accountId, sessionId) ?: return@withContext null
         if (row.deviceId.isEmpty()) return@withContext null
-        migrateTail(opened, sessionId, row)
         runCatching {
             ChatStoreCodec.parseTail(opened.store.openTail(sessionId, row.deviceId, DomainContract.steerFeedReplayTail.toUInt()))
         }.getOrNull()?.takeIf { it.events.isNotEmpty() }
@@ -401,41 +391,6 @@ class ChatStoreManager internal constructor(
     suspend fun searchAll(query: String, limit: Int): List<com.exponential.app.domain.SearchList.ChatMatch>? = withContext(Dispatchers.IO) {
         val opened = open.value ?: return@withContext null
         runCatching { ChatStoreCodec.parseAll(opened.store.searchAll(query, limit.toUInt())) }.getOrNull()
-    }
-
-    /** Reads every old #PERF-9 tail of the account into the store (those that open here). */
-    private suspend fun migrateTails(opened: Opened) {
-        for (sessionId in tailFiles.sessions(opened.accountId)) {
-            val row = rows.session(opened.accountId, sessionId) ?: continue
-            migrateTail(opened, sessionId, row)
-        }
-        // A tail that never opened here goes with the old pruning rule.
-        runCatching { tailFiles.prune(opened.accountId) }
-    }
-
-    /**
-     * An old tail file read in ONCE (opened like before: sealed for a keyed
-     * tree), then deleted. One that does not open YET (no key) stays for
-     * a later try; a clear one on a keyed tree is never read, only deleted.
-     */
-    private suspend fun migrateTail(opened: Opened, sessionId: String, row: SessionEntity) {
-        val stored = tailFiles.read(opened.accountId, sessionId) ?: return
-        val rootId = row.rootId.ifEmpty { row.id }
-        val root = if (rootId == row.id) row else rows.session(opened.accountId, rootId) ?: return
-        val tree = TailTree(rootId, root.sealPublicKey, root.sealEpoch ?: 1)
-        val clear = openOldTail(stored, tree)
-        if (clear == null) {
-            if (!SealedContent.isSealedBody(stored)) tailFiles.delete(opened.accountId, sessionId)
-            return
-        }
-        val events = StoredTailCodec.decode(clear, sessionId)
-        if (events != null && row.deviceId.isNotEmpty()) {
-            val put = runCatching {
-                opened.store.putFeed(rootId, sessionId, row.deviceId, ChatStoreCodec.feedJson(events), nowMs())
-            }
-            if (put.isFailure) return
-        }
-        tailFiles.delete(opened.accountId, sessionId)
     }
 
     // ── MESSAGES ─────────────────────────────────────────────────────────

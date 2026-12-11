@@ -26,12 +26,6 @@ class DatabaseHolder @Inject constructor(
         val accountId = forAccountId
         synchronized(lock) {
             instances[accountId]?.let { return it }
-            // Any device that ran a pre-consolidation build has an
-            // `exponential-<account>.db` carrying the v5 schema. The
-            // post-consolidation schema lives in `-v2.db`, so the legacy file
-            // is unreachable forever — purge it on first launch so it doesn't
-            // sit in the app's databases dir.
-            context.deleteDatabase("exponential-$accountId.db")
             val db = Room.databaseBuilder(
                 context,
                 ExponentialDatabase::class.java,
@@ -78,8 +72,6 @@ class DatabaseHolder @Inject constructor(
         synchronized(lock) {
             close(accountId)
             context.deleteDatabase("exponential-$accountId-v2.db")
-            // Also delete any pre-consolidation file if it survived an upgrade.
-            context.deleteDatabase("exponential-$accountId.db")
         }
     }
 }

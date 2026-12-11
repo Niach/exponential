@@ -107,31 +107,6 @@ class AccountResolverTest {
     }
 
     @Test
-    fun wipesLegacyDbForRekeyedAccount() {
-        val rekeyed = ServerAccount(
-            id = ServerAccount.makeId(url, "A"), instanceUrl = url, token = "t", userId = "A",
-        )
-        assertEquals(ServerAccount.makeId(url), legacyDbIdToWipe(rekeyed))
-    }
-
-    @Test
-    fun wipesLegacyDbForTokenlessUrlKeyedAccount() {
-        // The migration nulled a userId-less account's token but left it keyed by
-        // the URL-only id — its DB is the wrong-user cache the cleanup targets.
-        val tokenless = ServerAccount(id = ServerAccount.makeId(url), instanceUrl = url, token = null)
-        assertEquals(ServerAccount.makeId(url), legacyDbIdToWipe(tokenless))
-    }
-
-    @Test
-    fun keepsLegacyDbForLiveUrlKeyedAccount() {
-        // Defensive: a URL-keyed account that still has a token isn't a stale
-        // cache to reap (shouldn't reach cleanup post-migration, but never wipe
-        // a live account's DB out from under it).
-        val live = ServerAccount(id = ServerAccount.makeId(url), instanceUrl = url, token = "t")
-        assertNull(legacyDbIdToWipe(live))
-    }
-
-    @Test
     fun removesSignedOutDuplicateWhenSignedInSiblingExists() {
         val signedOut = ServerAccount(
             id = ServerAccount.makeId(url, "A"), instanceUrl = url, token = null, userId = "A",

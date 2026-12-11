@@ -94,12 +94,9 @@ class RowsManifestDriftTest {
     )
 
     /** Entity columns the proxy no longer sends (decode to their default). */
-    private val localOnly = listOf(
-        Diff("comments", "kind", "the column left the server table; the local default `regular` stays"),
-        Diff("issue_subscribers", "email", "the proxy excludes the widget reporter's email (PII); a pre-exclusion local column"),
-        Diff("sessions", "plan_mode", "retired server-side (#2655, NEW-14); the local column stays until a floor bump"),
-        Diff("team_invites", "token", "the proxy excludes the bearer invite token; nullable so token-less rows decode"),
-    )
+    // #EXP-2710: comments.kind, issue_subscribers.email, sessions.plan_mode and
+    // team_invites.token left Room at v149 (DropUnsyncedColumns); none is left.
+    private val localOnly = emptyList<Diff>()
 
     private fun manifestJson(): String {
         val candidates = listOf(

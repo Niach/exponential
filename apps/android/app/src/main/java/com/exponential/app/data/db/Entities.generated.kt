@@ -16,7 +16,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonNames
 
 /** The Room version of this synced schema (rows-kotlin.json `room`; ExponentialDatabase reads it). */
-const val ROOM_SCHEMA_VERSION = 148
+const val ROOM_SCHEMA_VERSION = 149
 
 @Entity(
     tableName = "teams",
@@ -257,7 +257,7 @@ data class TeamMemberEntity(
 
 @Entity(
     tableName = "team_invites",
-    indices = [Index("team_id"), Index("token")],
+    indices = [Index("team_id")],
 )
 @Serializable
 data class TeamInviteEntity(
@@ -285,9 +285,6 @@ data class TeamInviteEntity(
     @ColumnInfo(name = "expires_at") @SerialName("expires_at") @JsonNames("expiresAt") val expiresAt: String,
     @ColumnInfo(name = "created_at") @SerialName("created_at") @JsonNames("createdAt") val createdAt: String,
     @ColumnInfo(name = "updated_at") @SerialName("updated_at") @JsonNames("updatedAt") val updatedAt: String,
-    // No longer synced (server columns allowlist — the invite token is a bearer secret; owners get
-    // it once from the create mutation). Nullable default so token-less shape rows decode.
-    val token: String? = null,
 )
 
 @Entity(
@@ -323,7 +320,6 @@ data class CommentEntity(
     @ColumnInfo(name = "via_app_id") @SerialName("via_app_id") @JsonNames("viaAppId") val viaAppId: String? = null,
     @ColumnInfo(name = "created_at") @SerialName("created_at") @JsonNames("createdAt") val createdAt: String,
     @ColumnInfo(name = "updated_at") @SerialName("updated_at") @JsonNames("updatedAt") val updatedAt: String,
-    val kind: String = "regular",
 )
 
 @Entity(
@@ -412,7 +408,6 @@ data class IssueSubscriberEntity(
     val unsubscribed: PgBool = false,
     @ColumnInfo(name = "created_at") @SerialName("created_at") @JsonNames("createdAt") val createdAt: String,
     @ColumnInfo(name = "updated_at") @SerialName("updated_at") @JsonNames("updatedAt") val updatedAt: String,
-    val email: String? = null,
 )
 
 @Entity(
@@ -787,7 +782,6 @@ data class SessionEntity(
     val sandboxed: PgBool = false,
     @ColumnInfo(name = "created_at") @SerialName("created_at") @JsonNames("createdAt") val createdAt: String = "",
     @ColumnInfo(name = "updated_at") @SerialName("updated_at") @JsonNames("updatedAt") val updatedAt: String = "",
-    @ColumnInfo(name = "plan_mode") @SerialName("plan_mode") @JsonNames("planMode") val planMode: PgBool = false,
 ) : SessionEntityExtras
 
 /**
