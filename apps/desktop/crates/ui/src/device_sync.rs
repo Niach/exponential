@@ -968,7 +968,13 @@ fn beat(
             coding::upgrade_display_pick(&snapshot.settings_path);
             // `ok: false` (row removed) heals via the control channel's own
             // register on its next re-dial; the beat keeps running.
-            if result.launch_defaults.is_some() || result.launch_defaults_updated_at.is_some() {
+            // #EXP-2659: while one of the hub's saves is queued the file
+            // is older than the hub: no reconcile reads it (the next beat
+            // does, the stamps unchanged).
+            let file_current = crate::coding_flow::SettingsWriter::global().is_current();
+            if !file_current {
+                log::debug!("[device-sync] a settings save is queued; the defaults reconcile waits a beat");
+            } else if result.launch_defaults.is_some() || result.launch_defaults_updated_at.is_some() {
                 defaults_changed = reconcile_server_defaults(
                     snapshot,
                     result.launch_defaults.as_ref(),
@@ -1011,8 +1017,10 @@ fn beat(
 
     lap("commands", &mut phases);
     inventory.request(snapshot, scan_due, rescan);
-    let settings_moved =
-        !defaults_changed && coding::Settings::load(&snapshot.settings_path) != snapshot.settings;
+    // #EXP-2659: a file older than the hub (its own save still queued) is
+    // no move.
+    let settings_moved = !defaults_changed
+        && crate::coding_flow::settings_moved_on_disk(&crate::coding_flow::SettingsWriter::global(), &snapshot.settings_path, &snapshot.settings);
     BeatOutcome {
         defaults_changed,
         settings_moved,
@@ -1953,6 +1961,11 @@ fn report_worktrees(snapshot: &BeatSnapshot, last_fp: Option<u64>) -> Option<u64
 /// on the foreground so a UI save racing the beat is never undone. No doctor
 /// refresh: the beat already pushed the moved value to the devices row.
 fn adopt_disk_settings(cx: &mut App) {
+    // #EXP-2659: a save of the hub's queued since the beat looked: the file
+    // is older than the hub.
+    if !crate::coding_flow::SettingsWriter::global().is_current() {
+        return;
+    }
     let auth = crate::session::AuthContext::global(cx);
     let settings = coding::Settings::load(&coding::Settings::default_path(&auth.data_dir));
     let hub = CodingHub::global(cx);
@@ -1966,6 +1979,11 @@ fn adopt_disk_settings(cx: &mut App) {
 }
 
 fn reload_hub_settings(cx: &mut App) {
+    // #EXP-2659: the hub's own save is queued and writes over the server's
+    // copy; the next beat applies the server's again.
+    if !crate::coding_flow::SettingsWriter::global().is_current() {
+        return;
+    }
     let auth = crate::session::AuthContext::global(cx);
     let settings_path = coding::Settings::default_path(&auth.data_dir);
     let hub = CodingHub::global(cx);
