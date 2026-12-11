@@ -19474,6 +19474,47 @@
             ]
           },
           {
+            "id": "specimen_row_case_14",
+            "component": "Stack",
+            "props": {
+              "direction": "vertical",
+              "gap": "xs",
+              "align": "stretch"
+            },
+            "children": [
+              {
+                "id": "specimen_row_case_14_label",
+                "component": "Text",
+                "props": {
+                  "text": "meta · a long subtitle (320 wide)",
+                  "variant": "caption"
+                }
+              },
+              {
+                "id": "c14_run_box",
+                "component": "Box",
+                "style": {
+                  "display": "flex",
+                  "flexDirection": "column",
+                  "width": 320,
+                  "maxWidth": "100%"
+                },
+                "children": [
+                  {
+                    "id": "c14_run",
+                    "component": "Row",
+                    "props": {
+                      "title": "Nightly build and release",
+                      "subtitle": "acme/engine · exp/APP-32 · Exponential · a long branch name",
+                      "meta": "7m 12s",
+                      "icon": "trace-terminal"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
             "id": "specimen_row_state_0",
             "component": "Stack",
             "props": {

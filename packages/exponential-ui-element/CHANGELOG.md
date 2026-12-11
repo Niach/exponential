@@ -5,6 +5,7 @@ release together from a `eui-v<version>` tag (`packages/exponential-ui/release/R
 
 ## Unreleased
 
+- #EXP-2202: a Row's `meta` keeps its natural width (`flexShrink: 0`); a long title or subtitle takes the ellipsis; row-meta.json replayed in Chromium.
 - Icon `color`: through the Solid and React renderers.
 
 ## 0.22.0 (2026-11-29)

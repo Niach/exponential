@@ -1,0 +1,94 @@
+{
+  "$comment": "#EXP-2202: a Row's `meta` (a duration, a count, a time) keeps its NATURAL width, HAND-AUTHORED. Seen on the CI page at phone width: a long subtitle squeezed the meta `7m 12s` to `7m …`; the title and subtitle take the ellipsis instead (catalog/macros.json Row `meta`: `flexShrink: 0`). A case: `tree` laid out in the exponential theme, dark, at `width` and again at `wide` (where nothing truncates); `natural` ids have the SAME width at both (±0.5 px) and end inside the `row` id's box at `width` (its inline end ≤ the row's). Replayed by eui-core tests/row_meta_fixture.rs (FixedMeasure), eui-gpui tests/row_meta.rs, React + Solid + element browser/row-meta.test.ts (frames in Chromium, conformance/row-meta-browser.ts), SwiftUI RowMetaTests.swift and Compose RowMetaTest.kt (through the FFI).",
+  "wide": 1200,
+  "cases": [
+    {
+      "name": "a long subtitle never squeezes the meta (the CI page's run row)",
+      "width": 320,
+      "tree": {
+        "id": "root",
+        "component": "Box",
+        "style": {
+          "display": "flex",
+          "flexDirection": "column",
+          "width": "100%"
+        },
+        "children": [
+          {
+            "id": "r",
+            "component": "Row",
+            "props": {
+              "title": "Nightly build and release",
+              "subtitle": "acme/engine · exp/APP-32 · Exponential · a long branch name",
+              "meta": "7m 12s",
+              "icon": "trace-terminal"
+            }
+          }
+        ]
+      },
+      "row": "r",
+      "natural": [
+        "r.meta"
+      ]
+    },
+    {
+      "name": "a long title never squeezes the meta",
+      "width": 320,
+      "tree": {
+        "id": "root",
+        "component": "Box",
+        "style": {
+          "display": "flex",
+          "flexDirection": "column",
+          "width": "100%"
+        },
+        "children": [
+          {
+            "id": "r",
+            "component": "Row",
+            "props": {
+              "title": "Upload the coverage report to the artifact store and comment on the pull request",
+              "meta": "128",
+              "chevron": "right"
+            }
+          }
+        ]
+      },
+      "row": "r",
+      "natural": [
+        "r.meta"
+      ]
+    },
+    {
+      "name": "an identifier and a compact row keep the meta whole too",
+      "width": 300,
+      "tree": {
+        "id": "root",
+        "component": "Box",
+        "style": {
+          "display": "flex",
+          "flexDirection": "column",
+          "width": "100%"
+        },
+        "children": [
+          {
+            "id": "r",
+            "component": "Row",
+            "props": {
+              "title": "A chat that is no longer readable keeps its open tab",
+              "identifier": "EXP-2157",
+              "subtitle": "exponential/exponential · exp/session-3db9691f",
+              "meta": "2h ago",
+              "density": "compact"
+            }
+          }
+        ]
+      },
+      "row": "r",
+      "natural": [
+        "r.meta",
+        "r.identifier"
+      ]
+    }
+  ]
+}

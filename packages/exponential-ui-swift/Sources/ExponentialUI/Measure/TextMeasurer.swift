@@ -669,6 +669,15 @@ public enum TextShaper {
     /// character carries (`MarkdownChipRun`).
     static let chipKey = NSAttributedString.Key("ExponentialUI.chip")
 
+    /// A `code` run's family (a Text run, Markdown inline code and a fenced
+    /// block alike): the theme's mono when the platform has it, else the
+    /// system monospace (CodeBlock's rule), never the sans a missing host
+    /// family (JetBrains Mono on iOS) would resolve to (#VAPP-305,
+    /// fixtures/markdown-inline.json `documentPaint.codeFallback`).
+    static func codeFamily(_ mono: String?) -> String {
+        SurfaceMeasurer.codeStyle(TextStyle(fontSize: 0, fontWeight: 400, lineHeight: 0, fontFamily: mono ?? "ui-monospace")).fontFamily ?? "ui-monospace"
+    }
+
     /// The runs of some markdown spans in a base spec (bold/italic/code/link).
     /// #VAPP-258: with `chip` (the chip metrics), a span carrying a chip is
     /// ONE object replacement character as wide as the chip (capped at
@@ -695,7 +704,7 @@ public enum TextShaper {
             let look = looks.flatMap { i < $0.count ? $0[i] : nil }
             if let w = look?.weight { ts.fontWeight = w }
             if span.bold { ts.fontWeight = max(ts.fontWeight, 600) }
-            let family = span.code ? (mono ?? "ui-monospace") : spec.family
+            let family = span.code ? codeFamily(mono) : spec.family
             var attrs = attributes(ts, italic: span.italic, family: family, align: align)
             if i > 0, isChip(span) || isChip(spans[i - 1]),
                let edge = isChip(span) ? out.string.unicodeScalars.last : span.text.unicodeScalars.first,

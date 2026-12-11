@@ -8588,14 +8588,6 @@
               "style": {
                 "color": "$color.destructive"
               }
-            },
-            {
-              "when": {
-                "status": "skipped"
-              },
-              "style": {
-                "textDecoration": "line-through"
-              }
             }
           ],
           "description": [
@@ -20903,14 +20895,6 @@
               "style": {
                 "color": "$color.destructive"
               }
-            },
-            {
-              "when": {
-                "status": "skipped"
-              },
-              "style": {
-                "textDecoration": "line-through"
-              }
             }
           ],
           "description": [
@@ -31438,14 +31422,6 @@
               },
               "style": {
                 "color": "$color.destructive"
-              }
-            },
-            {
-              "when": {
-                "status": "skipped"
-              },
-              "style": {
-                "textDecoration": "line-through"
               }
             }
           ],
@@ -43754,14 +43730,6 @@
               },
               "style": {
                 "color": "$color.destructive"
-              }
-            },
-            {
-              "when": {
-                "status": "skipped"
-              },
-              "style": {
-                "textDecoration": "line-through"
               }
             }
           ],

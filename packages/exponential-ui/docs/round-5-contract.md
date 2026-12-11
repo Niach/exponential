@@ -192,9 +192,10 @@ returning a feed view + an async value stream; Compose a `CompositionLocal`
 
 `traceStatus` = running | error | pending | done | skipped (appended).
 `done` = the line at full strength, its icon tinted `$color.success`;
-`skipped` = dimmed like pending (line opacity 0.6) and the title struck
-through (`textDecoration: line-through`). Recipes only; the template is
-unchanged (`shimmer` still only for running).
+`skipped` = the muted title of every other step, never struck through
+(#EXP-2206: the CI redesign reads cancelled and skipped as neutral muted
+text; `theme-recipes.json` pins `TraceItem/title {status: skipped}`).
+Recipes only; the template is unchanged (`shimmer` still only for running).
 
 **Plan** parts: `root` (column; group labelled by `title`) → `card` (a Card)
 → `header` (column, gap xxs) → `title` (Heading h3) → `description` (muted)

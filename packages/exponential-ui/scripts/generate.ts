@@ -1640,6 +1640,17 @@ const SPECIMEN_EXTRA: Record<string, { label: string; node: NestedNode }[]> = {
     // stays); the state row below shows it hovered.
     { label: `revealTrailing · hover (at rest)`, node: revealRow(`hover`) },
     { label: `revealTrailing · swap (at rest)`, node: revealRow(`swap`) },
+    // #EXP-2202: the CI page's run row in a phone-wide box: the meta keeps
+    // its natural width, the title and subtitle take the ellipsis.
+    {
+      label: `meta · a long subtitle (320 wide)`,
+      node: {
+        id: `run_box`,
+        component: `Box`,
+        style: { display: `flex`, flexDirection: `column`, width: 320, maxWidth: `100%` },
+        children: [{ id: `run`, component: `Row`, props: { title: `Nightly build and release`, subtitle: `acme/engine · exp/APP-32 · Exponential · a long branch name`, meta: `7m 12s`, icon: `trace-terminal` } }],
+      },
+    },
   ],
   // VAPP-276: a bottom panel's buttons open popovers ABOVE them by `anchor`
   // (no trigger of their own): top-start at the start button, top-end at

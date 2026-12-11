@@ -575,6 +575,14 @@ const COMBO_TUPLES: [string, Record<string, unknown>][] = [
  *  lists them among the component's when-props): [component, part, prop]. */
 const PAINTER_BOOLEANS: [string, string, string][] = [[`Menu`, `item`, `destructive`]]
 
+/** Looks a decision pins even where they equal another case's (the dedupe
+ *  below keeps them), so every renderer's replay of the fixture asserts
+ *  them: [component, part, the props that must match]. #EXP-2206: a
+ *  skipped TraceItem's title is the muted title, never struck through. */
+const PINNED_LOOKS: [string, string, Record<string, unknown>][] = [[`TraceItem`, `title`, { status: `skipped` }]]
+
+const pinned = (t: RecipeTuple) => PINNED_LOOKS.some(([component, part, props]) => t.component === component && t.part === part && Object.entries(props).every(([k, v]) => t.props[k] === v))
+
 /** Every (component, part, props) a theme can be asked about: each native
  *  part × its props varied one at a time over the defaults, each macro part
  *  as the component cases + the kitchen sink produce it, + COMBO_TUPLES
@@ -643,7 +651,7 @@ export function recipesFixture(themes: ResolvedTheme[], tuples: RecipeTuple[]) {
     .filter((c): c is NonNullable<typeof c> => c !== null)
     // One case per distinct look: a prop value no theme keys on (Input
     // type=email…) resolves exactly like the defaults and is dropped.
-    .filter((c, i, all) => all.findIndex((o) => o.component === c.component && o.part === c.part && same(o.visuals, c.visuals)) === i)
+    .filter((c, i, all) => pinned(c) || all.findIndex((o) => o.component === c.component && o.part === c.part && same(o.visuals, c.visuals)) === i)
   return {
     $comment: `${THEME_HEADER} theme × component part × recipe props → the resolved visuals per mode (\`default\` = no state; a state appears only where it changes something; one case per distinct look per part). Every painter resolves the same: the native's own recipe < the node's style < the macro part's recipe (src/theme.ts resolveNodeStyle); this file locks the recipe half.`,
     themes: themes.map((t) => t.id),

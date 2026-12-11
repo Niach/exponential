@@ -3328,6 +3328,9 @@
                   "lines": 1
                 },
                 "children": [],
+                "style": {
+                  "flexShrink": 0
+                },
                 "visible": {
                   "@call": "cond",
                   "args": {
@@ -4914,6 +4917,9 @@
                   "lines": 1
                 },
                 "children": [],
+                "style": {
+                  "flexShrink": 0
+                },
                 "visible": {
                   "@call": "cond",
                   "args": {
