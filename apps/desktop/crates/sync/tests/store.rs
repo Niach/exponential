@@ -278,12 +278,13 @@ fn open_heals_the_sessions_background_column() {
     assert!(domain::session_tree::session_banner(&old).is_none());
 }
 
-/// SLOP-17 + EXP-1294 + NEW-8: open drops the tables of shapes that left the
-/// registry (`automations`, `coding_sessions`, `threads`, `thread_items`,
-/// `actions`)
-/// together with their cursor rows, idempotently (a second open is a no-op).
+/// #EXP-2708: every store a desktop/CLI at or above the 0.14.195 floor opens
+/// already ran the pre-floor local migrations (dropping the tables of shapes
+/// that left the registry, the #EXP-1730 one-tree backfill), so open no longer
+/// carries them: an unknown table and its cursor row stay untouched, and
+/// legacy-only rows are not copied into the one-tree columns.
 #[test]
-fn open_drops_the_legacy_shape_tables() {
+fn open_leaves_unknown_tables_and_rows_alone() {
     let db = TempDb::new();
     if let Some(dir) = db.path.parent() {
         std::fs::create_dir_all(dir).unwrap();
@@ -294,42 +295,30 @@ fn open_drops_the_legacy_shape_tables() {
             r#"CREATE TABLE electric_offsets (
                  shape TEXT PRIMARY KEY, handle TEXT NOT NULL, "offset" TEXT NOT NULL,
                  needs_refetch INTEGER NOT NULL DEFAULT 0, is_live INTEGER NOT NULL DEFAULT 0);
-               INSERT INTO electric_offsets (shape, handle, "offset") VALUES ('automations', 'h', '0_0');
-               INSERT INTO electric_offsets (shape, handle, "offset") VALUES ('coding_sessions', 'h', '0_0');
-               INSERT INTO electric_offsets (shape, handle, "offset") VALUES ('thread_items', 'h', '0_0');
-               INSERT INTO electric_offsets (shape, handle, "offset") VALUES ('actions', 'h', '0_0');
                INSERT INTO electric_offsets (shape, handle, "offset") VALUES ('pins', 'h', '0_0');
-               CREATE TABLE "automations" ("id" TEXT NOT NULL, PRIMARY KEY ("id"));
-               INSERT INTO "automations" ("id") VALUES ('au-1');
-               CREATE TABLE "coding_sessions" ("id" TEXT NOT NULL, "automation_id" TEXT, PRIMARY KEY ("id"));
-               INSERT INTO "coding_sessions" ("id", "automation_id") VALUES ('s-1', 'tr-1');
-               CREATE TABLE "threads" ("id" TEXT NOT NULL, PRIMARY KEY ("id"));
-               CREATE TABLE "thread_items" ("id" TEXT NOT NULL, PRIMARY KEY ("id"));
-               CREATE TABLE "actions" ("id" TEXT NOT NULL, "name" TEXT, PRIMARY KEY ("id"));
-               INSERT INTO "actions" ("id", "name") VALUES ('a-1', 'Groom');
                CREATE TABLE "pins" ("id" TEXT NOT NULL, "issue_id" TEXT, PRIMARY KEY ("id"));
-               INSERT INTO "pins" ("id", "issue_id") VALUES ('p-1', 'i-1');"#,
+               INSERT INTO "pins" ("id", "issue_id") VALUES ('p-1', 'i-1');
+               CREATE TABLE "sessions" ("id" TEXT NOT NULL, "digest" TEXT, PRIMARY KEY ("id"));
+               INSERT INTO "sessions" ("id") VALUES ('s-1');
+               CREATE TABLE "conversations" ("id" TEXT NOT NULL, "session_id" TEXT, "digest" TEXT, PRIMARY KEY ("id"));
+               INSERT INTO "conversations" ("id", "session_id", "digest") VALUES ('c-1', 's-1', '{"text":"old"}');"#,
         )
         .unwrap();
     }
 
     for _ in 0..2 {
         let store = db.open();
-        for gone in ["automations", "coding_sessions", "threads", "thread_items", "actions", "pins"] {
-            assert!(store.shape_state(gone).unwrap().is_none(), "{gone} cursor dropped");
-        }
-        // The new tree's table exists from the registry.
-        assert!(store.read_all(shape_by_name("sessions").unwrap()).unwrap().is_empty());
+        assert!(store.shape_state("pins").unwrap().is_some(), "an unknown shape's cursor is kept");
         drop(store);
         let conn = rusqlite::Connection::open(&db.path).unwrap();
-        let tables: i64 = conn
-            .query_row(
-                "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name IN ('automations', 'coding_sessions', 'threads', 'thread_items', 'actions', 'pins')",
-                [],
-                |row| row.get(0),
-            )
+        let pins: i64 = conn.query_row(r#"SELECT COUNT(*) FROM "pins""#, [], |row| row.get(0)).unwrap();
+        assert_eq!(pins, 1, "an unknown table is left alone");
+        let digest: Option<String> = conn
+            .query_row(r#"SELECT "digest" FROM "sessions" WHERE "id" = 's-1'"#, [], |row| row.get(0))
             .unwrap();
-        assert_eq!(tables, 0, "the orphaned tables are dropped");
+        assert_eq!(digest, None, "no one-tree backfill from the legacy conversations");
+        let version: i64 = conn.query_row("PRAGMA user_version", [], |row| row.get(0)).unwrap();
+        assert_eq!(version, 0, "open stamps no local schema version");
     }
 }
 

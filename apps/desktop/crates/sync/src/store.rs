@@ -160,7 +160,6 @@ impl ShapeStore {
         )?;
         writer.execute_batch(OFFSETS_DDL)?;
         writer.execute_batch(OUTBOX_DDL)?;
-        migrate_legacy_schema(&writer)?;
         for spec in &SHAPES {
             writer.execute_batch(&spec.ddl())?;
             // Additive schema healing: `CREATE TABLE IF NOT EXISTS` is a no-op
@@ -172,7 +171,6 @@ impl ShapeStore {
             // columns are left in place — hydrate ignores unknown fields).
             heal_missing_columns(&writer, spec)?;
         }
-        backfill_one_tree_columns(&writer)?;
         // #EXP-1380: every store, a new one or an existing one (IF NOT
         // EXISTS), gets the chat page's index.
         writer.execute_batch(MESSAGES_ROOT_INDEX)?;
@@ -738,61 +736,6 @@ fn row_to_map(row: &Row<'_>, names: &[String]) -> Result<Map<String, Value>> {
 // ---------------------------------------------------------------------------
 // Generic apply internals (Zig-style, table-agnostic)
 // ---------------------------------------------------------------------------
-
-/// Hand-written local migrations that run BEFORE the additive heal, all
-/// idempotent: a table whose shape left the registry is dropped together
-/// with its `electric_offsets` cursor row (nothing reads it any more, and a
-/// stale cursor must never resume a shape that comes back under the name):
-///
-/// * the pre-SLOP-2 `automations` table;
-/// * EXP-1294: `coding_sessions`, `threads` and `thread_items`
-///   (superseded by the `sessions` tree, `messages` and `pull_requests`);
-/// * NEW-8: `actions` (prompts replaced them; the server drops the shape).
-fn migrate_legacy_schema(conn: &Connection) -> Result<()> {
-    for table in LEGACY_TABLES {
-        conn.execute_batch(&format!(r#"DROP TABLE IF EXISTS "{table}""#))?;
-        conn.execute(r#"DELETE FROM electric_offsets WHERE shape = ?1"#, [table])?;
-    }
-    Ok(())
-}
-
-/// Local tables of shapes that left the registry ([`migrate_legacy_schema`]).
-const LEGACY_TABLES: [&str; 6] = ["automations", "coding_sessions", "threads", "thread_items", "actions", "pins"];
-
-/// `PRAGMA user_version` once [`backfill_one_tree_columns`] ran.
-const ONE_TREE_STORE_VERSION: i64 = 1730;
-
-/// #EXP-1730 phase A, once per store (`PRAGMA user_version`): fill the
-/// one-tree columns the readers now key on from the local legacy rows, the
-/// way the server's triggers do, so nothing blanks out before the re-snapshot
-/// [`heal_missing_columns`] stamped lands, and a Local desktop's store (no
-/// server behind it) keeps its history:
-///
-/// * `messages.session_id` = its conversation's session (a pre-NEW-8 store
-///   still has an orphaned `session_id` column the heal never re-adds, NULL
-///   on every row synced since: it is filled too);
-/// * `sessions.digest` = its session conversation's digest;
-/// * `agents.defaults` = `{deviceId, cli, account, model}` of the columns.
-fn backfill_one_tree_columns(conn: &Connection) -> Result<()> {
-    let version: i64 = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
-    if version >= ONE_TREE_STORE_VERSION {
-        return Ok(());
-    }
-    conn.execute_batch(
-        r#"UPDATE "messages" SET "session_id" = (
-             SELECT c."session_id" FROM "conversations" c WHERE c."id" = "messages"."conversation_id")
-           WHERE "session_id" IS NULL OR "session_id" = '';
-           UPDATE "sessions" SET "digest" = (
-             SELECT c."digest" FROM "conversations" c
-             WHERE c."session_id" = "sessions"."id" AND c."digest" IS NOT NULL LIMIT 1)
-           WHERE "digest" IS NULL;
-           UPDATE "agents" SET "defaults" = json_object(
-             'deviceId', NULLIF("device_id", ''), 'cli', "cli", 'account', "account", 'model', "model")
-           WHERE "defaults" IS NULL;
-           PRAGMA user_version = 1730;"#,
-    )?;
-    Ok(())
-}
 
 /// Bring an existing table up to the current [`ShapeSpec::columns`] set by
 /// adding any missing columns as `TEXT` (see the §5.4 wedge note at the call

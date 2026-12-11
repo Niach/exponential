@@ -177,7 +177,7 @@ fn revoking_a_parent_ends_its_childrens_connections() {
     assert_eq!(code(parent.revoke_grant(&other_grant.token)), ErrorCode::Forbidden, "another lineage's");
     assert_eq!(code(parent.revoke_grant(&Token::new("0".repeat(64)).unwrap())), ErrorCode::Forbidden, "an unknown one is not told apart");
     assert!(parent.windows().is_ok() && other.windows().is_ok());
-    let raw = serde_json::json!({"id": 1, "op": "revoke_grant", "grant": parent_grant.token.as_str()});
+    let raw = serde_json::json!({"id": 1, "op": "revoke_grant", "token": parent_grant.token.as_str()});
     let call: Call = serde_json::from_value(raw).unwrap();
     shell.call(call.request).unwrap();
     for (name, client) in [("parent", &mut parent), ("its second connection", &mut again), ("child", &mut child), ("grandchild", &mut grandchild)] {
