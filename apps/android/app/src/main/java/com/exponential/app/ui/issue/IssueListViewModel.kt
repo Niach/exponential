@@ -197,6 +197,17 @@ class IssueListViewModel @Inject constructor(
             else db.userDao().observeByTeam(board.teamId)
         }
 
+    /** #EXP-2207: how many repositories the board's team has; any one
+     *  lets the selection bar Start coding (the board's is only a default). */
+    val teamRepositoryCount: StateFlow<Int> =
+        combine(dbFlow, _board) { db, board -> db to board }
+            .flatMapLatest { (db, board) ->
+                if (db == null || board == null) flowOf(emptyList())
+                else db.repositoryDao().observeByTeam(board.teamId)
+            }
+            .map { it.size }
+            .flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
+
     /** #EXP-1383: the board team's agents: agent assignees on the rows and
      *  the bulk assignee picker's rows after the members. */
     val teamAgents: StateFlow<List<com.exponential.app.data.db.AgentDefinitionEntity>> =

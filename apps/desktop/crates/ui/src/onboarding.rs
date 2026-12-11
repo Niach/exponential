@@ -220,6 +220,13 @@ pub(crate) fn start_join(window_id: Option<gpui::WindowId>, cx: &mut App, token:
     request(window_id, cx, SetupRequest::Join(token));
 }
 
+/// Headless window pictures: the tools step (which comes back while this
+/// machine's agents are signed out) never covers the shell.
+#[cfg(test)]
+pub(crate) struct BenchSkipsToolsStep;
+#[cfg(test)]
+impl gpui::Global for BenchSkipsToolsStep {}
+
 pub struct OnboardingView {
     /// The account the session latches belong to — reset on account switch.
     account_id: Option<String>,
@@ -307,6 +314,11 @@ impl OnboardingView {
 
     fn tools_pending(&self, cx: &App) -> bool {
         if self.tools_step_done {
+            return false;
+        }
+        // Headless pictures run on machines whose agents are signed out.
+        #[cfg(test)]
+        if cx.has_global::<BenchSkipsToolsStep>() {
             return false;
         }
         let Some(hub) = CodingHub::global_ref(cx) else {

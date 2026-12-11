@@ -913,6 +913,69 @@ fn the_team_more_menu_stays_open_after_its_click() {
     std::mem::forget(cx);
 }
 
+/// #EXP-2207: a right-click on a repository row (top-level and inside a
+/// folder) opens its menu AT the pointer, as a board row's does.
+#[test]
+fn a_repository_row_menu_opens_at_the_pointer() {
+    use gpui::{Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PlatformInput};
+    if !gpu_or_skip("a_repository_row_menu_opens_at_the_pointer") {
+        return;
+    }
+    let mut cx = headless();
+    cx.update(seeded);
+    let handle = open(&mut cx, size(px(SIDEBAR.0), px(SIDEBAR.1)));
+    let window: gpui::AnyWindowHandle = handle.into();
+    let region = cx.update(|cx| handle.entity(cx).expect("the rail").read(cx).region());
+    let surface = cx.update(|cx| region.read(cx).surface());
+    cx.update(|cx| surface.update(cx, |v, _| v.record_bounds(true)));
+    let settle = |cx: &mut HeadlessAppContext| {
+        for _ in 0..3 {
+            draw(window, cx);
+            cx.run_until_parked();
+        }
+    };
+    let repo = |id: &str, name: &str| IdeItemInput { icon: domain::sidebar_tree::SIDEBAR_REPOSITORY_GLYPH.into(), ..item("repository", id, name) };
+    let mut input = demo(Vec::new(), None);
+    input.teams[0].items.extend([repo("r1", "engine"), repo("r4", "infra")]);
+    input.teams[0].layout.extend([entry("fo", "folder", None, None, Some("Ops"), 4.), entry("e9", "item", Some("r4"), Some("fo"), None, 1.)]);
+    cx.update(|cx| region.update(cx, |region, cx| region.show(input, None, cx)));
+    settle(&mut cx);
+    let input = |cx: &mut HeadlessAppContext, event: PlatformInput| {
+        cx.update_window(window, |_, window, cx| {
+            window.dispatch_event(event, cx);
+        })
+        .expect("the window");
+        settle(cx);
+    };
+    for row in ["ide_board_owner_row.b1", "ide_repository_row.r1", "ide_repository_child_row.r4"] {
+        let bounds = cx.update(|cx| surface.read(cx).painted_bounds(row)).unwrap_or_else(|| panic!("{row} painted"));
+        let at = gpui::point(bounds.origin.x + bounds.size.width / 3., bounds.center().y);
+        input(&mut cx, PlatformInput::MouseMove(MouseMoveEvent { position: at, pressed_button: None, modifiers: Modifiers::default() }));
+        input(&mut cx, PlatformInput::MouseDown(MouseDownEvent { button: MouseButton::Right, position: at, modifiers: Modifiers::default(), click_count: 1, first_mouse: false }));
+        input(&mut cx, PlatformInput::MouseUp(MouseUpEvent { button: MouseButton::Right, position: at, modifiers: Modifiers::default(), click_count: 1 }));
+        // Where the core puts the menu (the painter eases it the last few
+        // px into place): its top-left at the pointer, past the 4 px gap,
+        // or (no room below) its bottom-left; shifted left only to stay in.
+        let (side, menu) = cx.update(|cx| {
+            let view = surface.read(cx);
+            let layer = view.layers().iter().find(|l| l.kind == "Menu").unwrap_or_else(|| panic!("{row}: a right-click opens its menu"));
+            let f = view.frame(layer.root).expect("the menu's frame");
+            let o = view.origin();
+            (layer.placement.map(|p| p.side), gpui::Bounds::new(gpui::point(o.x + px(f.x), o.y + px(f.y)), size(px(f.w), px(f.h))))
+        });
+        eprintln!("{row}: pointer {at:?}, menu {menu:?} ({side:?})");
+        let edge = match side {
+            Some(eui_core::overlay::OverlaySide::Top) => menu.bottom() + px(4.),
+            _ => menu.top() - px(4.),
+        };
+        assert!(f32::from(edge - at.y).abs() <= 1., "{row}: the menu opens at the pointer {at:?}, not at {menu:?} ({side:?})");
+        assert!(menu.left() <= at.x && at.x < menu.right(), "{row}: the menu spans the pointer {at:?}: {menu:?}");
+        input(&mut cx, PlatformInput::KeyDown(gpui::KeyDownEvent { keystroke: gpui::Keystroke::parse("escape").unwrap(), is_held: false, prefer_character_input: false }));
+        assert!(cx.update(|cx| surface.read(cx).layers().iter().all(|l| l.kind != "Menu")), "{row}: Esc closes the menu");
+    }
+    std::mem::forget(cx);
+}
+
 /// The seeded demo's rows (seed-screenshots.ts) as ONE team list.
 fn demo(closed: Vec<String>, editing: Option<&str>) -> IdeSidebarInput {
     IdeSidebarInput {
@@ -1098,6 +1161,7 @@ fn shell_sidebar_repositories() {
     let now = chrono::Utc::now().to_rfc3339();
     cx.update(|cx| {
         crate::init(cx);
+        cx.set_global(crate::onboarding::BenchSkipsToolsStep);
         let auth = api::AuthStore::load_with_token_store(data.clone(), api::TokenStore::file_only(data.clone()));
         cx.set_global(crate::AuthContext { auth, client: Arc::new(api::AuthClient::new()), data_dir: data.clone() });
         let store = sync::Store::open(cx, None, None);
@@ -1163,12 +1227,23 @@ fn shell_sidebar_repositories() {
     go(&mut cx, Screen::Home);
     settle(&mut cx);
     shoot(&mut cx, "desktop-sidebar-repositories.png");
-    std::env::set_var("EXP_DEV_SIDEBAR_MENU", "repository");
+    // #EXP-2207: armed on Home's rows (Drafts adds a nav row above them that
+    // Home drops), so the right-click and the picture see one layout.
     go(&mut cx, Screen::Drafts);
     settle(&mut cx);
+    std::env::set_var("EXP_DEV_SIDEBAR_MENU", "repository");
     go(&mut cx, Screen::Home);
     settle(&mut cx);
     shoot(&mut cx, "desktop-sidebar-repository-menu.png");
+    // The menu opened at a point inside the row it belongs to, as drawn.
+    let surface = cx.update(|cx| crate::shell_regions::sidebar_surface(window.window_id(), cx)).expect("the sidebar");
+    let (owner, at, row) = cx.update(|cx| {
+        let view = surface.read(cx);
+        let layer = view.layers().iter().find(|l| l.kind == "Menu").expect("the repository menu open");
+        let row = layer.owner.replacen("_menu.", "_row.", 1);
+        (layer.owner.clone(), layer.anchor_frame.expect("its point"), view.index_of(&row).and_then(|i| view.frame(i)).expect("its row"))
+    });
+    assert!(row.y <= at.y && at.y < row.y + row.h && row.x <= at.x && at.x < row.x + row.w, "{owner} opened at {at:?}, outside its row {row:?}");
     std::env::remove_var("EXP_DEV_SIDEBAR_MENU");
     escape(&mut cx);
     settle(&mut cx);
