@@ -1364,6 +1364,72 @@ fn click_probe() {
     std::mem::forget(_dir);
 }
 
+/// PROBE (temporary): board switches in a loop, for a stack sampler.
+#[test]
+#[ignore = "a release probe"]
+fn switch_loop_probe() {
+    WIDGET_CLOSED.with(|c| c.set(true));
+    let (mut cx, window, _dir) = open_shell(seed_shapes());
+    for _ in 0..40 {
+        display_tick(window, &mut cx);
+    }
+    let rows = [point(px(130.), px(332.)), point(px(130.), px(360.))];
+    eprintln!("[lag] LOOP-START");
+    let n: usize = std::env::var("EXP_LOOP").ok().and_then(|v| v.parse().ok()).unwrap_or(400);
+    for k in 0..n {
+        let at = rows[k % 2];
+        cx.update_window(window, |_, window, cx| {
+            window.dispatch_event(PlatformInput::MouseMove(gpui::MouseMoveEvent { position: at, pressed_button: None, modifiers: Modifiers::default() }), cx);
+            window.dispatch_event(PlatformInput::MouseDown(gpui::MouseDownEvent { button: gpui::MouseButton::Left, position: at, modifiers: Modifiers::default(), click_count: 1, first_mouse: false }), cx);
+            window.dispatch_event(PlatformInput::MouseUp(gpui::MouseUpEvent { button: gpui::MouseButton::Left, position: at, modifiers: Modifiers::default(), click_count: 1 }), cx);
+        }).unwrap();
+        drain(&mut cx);
+        frame(window, &mut cx);
+    }
+    eprintln!("[lag] LOOP-END");
+    std::mem::forget(cx);
+    std::mem::forget(_dir);
+}
+
+/// PROBE (temporary): a whole-window refresh frame on a settled board vs a board switch.
+#[test]
+#[ignore = "a release probe"]
+fn redraw_probe() {
+    WIDGET_CLOSED.with(|c| c.set(true));
+    let (spans, _spans) = crate::span_clock::SpanClock::install();
+    let (mut cx, window, _dir) = open_shell(seed_shapes());
+    for _ in 0..40 {
+        display_tick(window, &mut cx);
+    }
+    let at = point(px(130.), px(332.));
+    cx.update_window(window, |_, window, cx| {
+        window.dispatch_event(PlatformInput::MouseMove(gpui::MouseMoveEvent { position: at, pressed_button: None, modifiers: Modifiers::default() }), cx);
+        window.dispatch_event(PlatformInput::MouseDown(gpui::MouseDownEvent { button: gpui::MouseButton::Left, position: at, modifiers: Modifiers::default(), click_count: 1, first_mouse: false }), cx);
+        window.dispatch_event(PlatformInput::MouseUp(gpui::MouseUpEvent { button: gpui::MouseButton::Left, position: at, modifiers: Modifiers::default(), click_count: 1 }), cx);
+    }).unwrap();
+    drain(&mut cx);
+    for _ in 0..20 {
+        display_tick(window, &mut cx);
+    }
+    spans.reset();
+    let mut ms = Vec::new();
+    for _ in 0..300 {
+        let started = Instant::now();
+        cx.update_window(window, |_, window, cx| {
+            window.refresh();
+            window.draw(cx).clear(cx);
+        }).unwrap();
+        ms.push(started.elapsed().as_secs_f64() * 1e3);
+    }
+    println!("[lag] refresh renders: {}", spans.top(12));
+    let mut sorted = ms.clone();
+    sorted.sort_by(f64::total_cmp);
+    println!("[lag-min] {:.3} {:.3}", sorted[0], sorted[sorted.len() / 10]);
+    summary("refresh frame (settled board)", &ms);
+    std::mem::forget(cx);
+    std::mem::forget(_dir);
+}
+
 /// #EXP-2555 (the PR gate, machine-independent): a board switch from the
 /// rail lays out a bounded number of genUI surfaces. Every issue row used to
 /// mount two invisible Selects (Priority, Status) under its chips, ~95

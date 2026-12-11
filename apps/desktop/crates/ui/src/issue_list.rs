@@ -61,6 +61,12 @@ use crate::queries::{self, BoardData};
 
 /// Row height — the web row's `h-10` (EXP-1647: same px as the web).
 const ROW_HEIGHT: f32 = 40.;
+
+/// ABLATION (probe only): `EXP_ABL=select,prio,...` drops row parts.
+fn abl(part: &str) -> bool {
+    static PARTS: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+    PARTS.get_or_init(|| std::env::var("EXP_ABL").unwrap_or_default().split(',').map(str::to_string).collect()).iter().any(|p| p == part || p == "all")
+}
 /// The list's horizontal padding — the web row's `md:px-6`. EXP-980's tree
 /// gutters are measured off it (web `base = 44 + GUIDE_INSET` = this + the
 /// 20px select cell + 5).
@@ -563,9 +569,9 @@ impl IssueListView {
                 labels,
                 guides,
                 rail,
-            } => self
+            } => if abl("row") { div().h(px(ROW_HEIGHT)).into_any_element() } else { self
                 .render_issue_row(issue, labels, guides, rail, cx)
-                .into_any_element(),
+                .into_any_element() },
         }) else {
             return div().into_any_element();
         };
@@ -608,7 +614,7 @@ impl IssueListView {
         guides: &Guides,
         rail: &RailRow,
         cx: &mut gpui::Context<Self>,
-    ) -> impl IntoElement {
+    ) -> gpui::AnyElement {
         let issue_id = issue.id.clone();
         // EXP-915: an `Rc` clone — this used to copy the whole `Issue`
         // (description included) into the menu closure per VISIBLE row per
@@ -626,7 +632,7 @@ impl IssueListView {
         let solo_team = self.solo_team;
         let compact = self.compact;
 
-        div()
+        let row = div()
             // Stable per-issue ElementId (§4.6): echo/refetch keeps row
             // identity, no scroll reset.
             .id(row_id("issue-row", &issue.id))
@@ -677,7 +683,7 @@ impl IssueListView {
             }))
             // Leading bulk-select checkbox: hover-revealed, pinned visible
             // while ANY selection exists (web `group-hover/row` parity).
-            .child({
+            .when(!abl("select"), |row| row.child({
                 let toggle_id = issue.id.clone();
                 select_cell(
                     &issue.id,
@@ -689,19 +695,19 @@ impl IssueListView {
                     }),
                     cx,
                 )
-            })
+            }))
             // 24px priority dropdown cell (stop_propagation wrapper, §4.6).
-            .child(
+            .when(!abl("prio"), |row| row.child(
                 control_cell(row_id("prio-cell", &issue.id))
                     .w_6()
                     .child(priority_dropdown(issue, cx)),
-            )
+            ))
             // 72px identifier — FIXED again (EXP-439): EXP-426 let it shrink
             // to 44px under narrow-panel pressure, but flex pressure is per
             // ROW, so only rows with trailing chips gave way and the status
             // column drifted out of line. Narrow panels reclaim the space by
             // collapsing the chips instead (the `compact` flag).
-            .child(
+            .when(!abl("ident"), |row| row.child(
                 div()
                     .w(px(72.))
                     .flex_shrink_0()
@@ -712,16 +718,16 @@ impl IssueListView {
                     .overflow_hidden()
                     .text_ellipsis()
                     .child(SharedString::from(issue.identifier.clone())),
-            )
+            ))
             // 24px status dropdown cell.
-            .child(
+            .when(!abl("status"), |row| row.child(
                 control_cell(row_id("status-cell", &issue.id))
                     .w_6()
                     .child(status_dropdown(issue, &self.team_statuses, cx)),
-            )
+            ))
             // 1fr title (truncating; the 88px floor hands further shrink
             // pressure to the identifier column — EXP-426).
-            .child(
+            .when(!abl("title"), |row| row.child(
                 h_flex()
                     .flex_1()
                     .min_w(px(88.))
@@ -751,7 +757,7 @@ impl IssueListView {
                                 )
                             }),
                     )
-            )
+            ))
             // auto labels — the web rounded-full chips, collapsed to bare
             // color dots when the panel is narrow (EXP-439: full chips ate
             // the title and forced per-row shrinking).
@@ -771,7 +777,7 @@ impl IssueListView {
             )
             // 28px assignee dropdown cell (web `AssigneeDropdown` — avatar or
             // dashed placeholder circle). Dropped entirely on a solo team.
-            .when(!solo_team, |row| {
+            .when(!solo_team && !abl("assignee"), |row| {
                 row.child(
                     control_cell(row_id("assignee-cell", &issue.id))
                         .ml_3()
@@ -781,22 +787,24 @@ impl IssueListView {
             // auto due date: CalendarDays + short date, only when set — web
             // parity; presets edit via the context menu's "Set due date"
             // submenu, mirroring `due-date-presets.tsx`.
-            .child(due_cell(issue, cx))
+            .when(!abl("due"), |row| row.child(due_cell(issue, cx)))
             // EXP-998: the blocks rail — the column the row reserves for it
             // and the node (the pill's successor). EXP-1057: hovering the dot
             // opens the mini-graph.
             .when(self.rail_width > 0., |row| {
                 row.child(div().flex_shrink_0().w(px(self.rail_width)))
             })
-            .children(crate::issue_rail::rail_node(
+            .children((!abl("rail")).then(|| crate::issue_rail::rail_node(
                 format!("rail-node-{}", issue.id),
                 &issue.id,
                 rail,
                 ROW_PAD,
                 cx,
-            ))
+            )).flatten())
             // Right-click context menu (web `IssueRowContextMenu`, §4.2/§4.6).
-            .pointer_context_menu(move |menu, window, cx| {
+            ;
+        if abl("menu") { return row.into_any_element(); }
+        row.pointer_context_menu(move |menu, window, cx| {
                 build_row_context_menu(
                     menu,
                     &menu_issue,
@@ -806,7 +814,7 @@ impl IssueListView {
                     window,
                     cx,
                 )
-            })
+            }).into_any_element()
     }
 
     // -- bulk action bar -------------------------------------------------------
@@ -1805,7 +1813,7 @@ pub(crate) fn control_cell(id: ElementId) -> gpui::Stateful<gpui::Div> {
 /// #EXP-2628: the row chip opens THE genUI Select, the same one the detail
 /// header's chip and the row menu's Priority item do — one property, one
 /// code path. A Select per row, so it names itself.
-fn priority_dropdown(issue: &Issue, cx: &App) -> impl IntoElement {
+fn priority_dropdown(issue: &Issue, cx: &App) -> gpui::AnyElement {
     let config = get_issue_priority_config(issue.priority);
     let current = issue.priority;
     let issue_id = issue.id.clone();
@@ -1817,6 +1825,8 @@ fn priority_dropdown(issue: &Issue, cx: &App) -> impl IntoElement {
         .xsmall()
         .icon(option_icon(config, cx))
         .into_any_element();
+    let trigger = if abl("pbtn") { div().size_5().flex().items_center().justify_center().child(option_icon(config, cx)).into_any_element() } else { trigger };
+    if abl("psel") { return trigger.into_any_element(); }
     crate::property_select::priority_select(
         picker_id,
         Some(current),
@@ -1827,7 +1837,7 @@ fn priority_dropdown(issue: &Issue, cx: &App) -> impl IntoElement {
             input.priority = Some(value);
             spawn_issue_update(cx, input);
         }),
-    )
+    ).into_any_element()
 }
 
 /// Status dropdown (web `StatusDropdown`). EXP-314: the trigger renders the
@@ -1937,7 +1947,7 @@ fn assignee_dropdown(
     members: &Rc<Vec<User>>,
     agents: &Rc<Vec<AgentActorRow>>,
     cx: &mut App,
-) -> impl IntoElement {
+) -> gpui::AnyElement {
     let assignee = issue
         .assignee_id
         .as_deref()
@@ -2005,6 +2015,7 @@ fn assignee_dropdown(
     let members = members.clone();
     let agents = agents.clone();
     let trigger = trigger.into_any_element();
+    if abl("apick") { return trigger; }
     crate::picker::deferred(move |window, cx| {
         // Member lists grow with the team; the picker's own filter field and
         // scroll cap are what carry that now, so the rows stay name-sorted
@@ -2029,7 +2040,7 @@ fn assignee_dropdown(
         )
         .id(picker_id)
         .render(window, cx)
-    })
+    }).into_any_element()
 }
 
 /// The shared assignee menu body (row dropdown + context-menu submenu).
