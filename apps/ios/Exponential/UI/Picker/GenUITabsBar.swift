@@ -68,6 +68,8 @@ struct GenUITabsBar<Option: Hashable>: View {
             var fields: [String: CardJSON] = ["label": .string(label(option)), "value": .string(key(index))]
             if let icon = icon(option) { fields["icon"] = .string(icon) }
             if let count = count(option) { fields["count"] = .number(Double(count)) }
+            // genUI `tab.disabled`: muted, refuses presses (the core's state).
+            if disabled(option) { fields["disabled"] = .bool(true) }
             return .object(fields)
         }
         var props: [String: CardJSON] = [

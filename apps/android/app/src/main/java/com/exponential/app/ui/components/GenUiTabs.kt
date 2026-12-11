@@ -68,6 +68,8 @@ internal fun genUiTabsNode(
                         tab.iconColor?.let { put("iconColor", it) }
                         tab.count?.let { put("count", it) }
                         if (tab.separatorBefore) put("separatorBefore", true)
+                        // genUI `tab.disabled`: muted, refuses presses.
+                        if (tab.disabled) put("disabled", true)
                     }
                 },
             ),
