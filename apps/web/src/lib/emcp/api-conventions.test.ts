@@ -152,6 +152,8 @@ const READ_ONLY_EXTRA = new Set([
   `exponential_devices_cloud`,
   // #EXP-2583: a board's weekly flow is a read.
   `exponential_boards_flow`,
+  // #EXP-2680: a server's events and the team's subscriptions are a read.
+  `exponential_mcp_servers_events`,
 ])
 function isRead(name: string): boolean {
   return /_(get|list)$/.test(name) || READ_ONLY_EXTRA.has(name)

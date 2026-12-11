@@ -63,7 +63,7 @@ jobs:
       - uses: ./.github/actions/apt-mirror
       - name: Linux system deps
         run: |
-          sudo apt-get install -y \
+          bash "$GITHUB_WORKSPACE/.github/actions/apt-mirror/apt-install.sh" -y \
             libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libxcb1-dev \
             libssl-dev libfontconfig1-dev pkg-config \
             libx11-dev libxi-dev libxtst-dev libpipewire-0.3-dev clang \

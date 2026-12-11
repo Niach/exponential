@@ -50,7 +50,7 @@ jobs:
       - name: Linux system deps
         if: runner.os == 'Linux'
         run: |
-          sudo apt-get install -y pkg-config libssl-dev
+          bash "$GITHUB_WORKSPACE/.github/actions/apt-mirror/apt-install.sh" -y pkg-config libssl-dev
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.target }}
@@ -90,7 +90,7 @@ jobs:
       - name: Linux gpui deps (the app-screen renderer)
         if: runner.os == 'Linux'
         run: |
-          sudo apt-get install -y \
+          bash "$GITHUB_WORKSPACE/.github/actions/apt-mirror/apt-install.sh" -y \
             libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libxcb1-dev \
             libfontconfig1-dev libx11-dev libxi-dev libxtst-dev clang
       - name: Build the app-screen renderer

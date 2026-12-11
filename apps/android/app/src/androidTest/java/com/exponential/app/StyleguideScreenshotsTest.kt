@@ -115,6 +115,7 @@ import com.exponential.app.ui.styleguide.RepoRunsSpecimenTestId
 import com.exponential.app.ui.styleguide.DeviceReadinessSpecimenTestId
 import com.exponential.app.ui.styleguide.PhoneTabBarSpecimenScreen
 import com.exponential.app.domain.SettingsNav
+import com.exponential.app.domain.SettingsDialogTables
 import com.exponential.app.domain.Skills
 import com.exponential.app.domain.DesignSystemPages
 import com.exponential.app.ui.styleguide.PhonePageHeaderSpecimenTestId
@@ -1613,7 +1614,7 @@ class StyleguideScreenshotsTest {
             flow.screenshot("sg_settings-team")
             Espresso.closeSoftKeyboard()
             Espresso.pressBack()
-            flow.waitFor(hasTestTag(TeamsTestIds.TEAM_SETTINGS), NAV_TIMEOUT)
+            flow.waitFor(hasTestTag(SettingsNav.ROW_TEST_ID), NAV_TIMEOUT)
             flow.settle()
         }
 
@@ -1692,7 +1693,7 @@ class StyleguideScreenshotsTest {
             flow.waitFor(settingsAgentRow, NAV_TIMEOUT)
             Espresso.closeSoftKeyboard()
             Espresso.pressBack()
-            flow.waitFor(hasTestTag(TeamsTestIds.TEAM_SETTINGS), NAV_TIMEOUT)
+            flow.waitFor(hasTestTag(SettingsNav.ROW_TEST_ID), NAV_TIMEOUT)
             flow.settle()
         }
 
@@ -1747,7 +1748,7 @@ class StyleguideScreenshotsTest {
             flow.settle()
             Espresso.closeSoftKeyboard()
             Espresso.pressBack()
-            flow.waitFor(hasTestTag(TeamsTestIds.TEAM_SETTINGS), NAV_TIMEOUT)
+            flow.waitFor(hasTestTag(SettingsNav.ROW_TEST_ID), NAV_TIMEOUT)
         }
 
         // --- sg_settings-skills / sg_settings-skill (#EXP-1661): the Team
@@ -1767,7 +1768,7 @@ class StyleguideScreenshotsTest {
             Espresso.pressBack()
             flow.waitFor(hasTestTag(Skills.LIST_TEST_ID), NAV_TIMEOUT)
             Espresso.pressBack()
-            flow.waitFor(hasTestTag(TeamsTestIds.TEAM_SETTINGS), NAV_TIMEOUT)
+            flow.waitFor(hasTestTag(SettingsNav.ROW_TEST_ID), NAV_TIMEOUT)
             flow.settle()
         }
 
@@ -1803,7 +1804,7 @@ class StyleguideScreenshotsTest {
                 Espresso.pressBack()
                 flow.waitFor(hasTestTag(DesignSystemPages.TestIds.LIST), NAV_TIMEOUT)
                 Espresso.pressBack()
-                flow.waitFor(hasTestTag(TeamsTestIds.TEAM_SETTINGS), NAV_TIMEOUT)
+                flow.waitFor(hasTestTag(SettingsNav.ROW_TEST_ID), NAV_TIMEOUT)
                 flow.settle()
             }
         }
@@ -2342,7 +2343,17 @@ class StyleguideScreenshotsTest {
         composeRule.onNode(hasTestTag(Chats.TestIds.TAB_MORE)).performClick()
         flow.waitFor(row, NAV_TIMEOUT)
         composeRule.onNode(row).performClick()
-        flow.waitFor(hasTestTag("settings-tab"), NAV_TIMEOUT)
+        // #EXP-2549 OPENING: More › Settings reopens the page last open in
+        // this app run OVER the list (back = the list): step back to it.
+        val list = hasTestTag("settings-tab")
+        for (backs in 0 until 3) {
+            val deadline = System.currentTimeMillis() + 2_000
+            while (!flow.exists(list) && System.currentTimeMillis() < deadline) flow.settle()
+            if (flow.exists(list)) break
+            Espresso.closeSoftKeyboard()
+            Espresso.pressBack()
+        }
+        flow.waitFor(list, NAV_TIMEOUT)
     }
 
     /** The seeded apps' names as their team's list shows them. */
@@ -2520,7 +2531,7 @@ class StyleguideScreenshotsTest {
     private fun leaveTeamSettingsPage() {
         Espresso.closeSoftKeyboard()
         Espresso.pressBack()
-        flow.waitFor(hasTestTag(TeamsTestIds.TEAM_SETTINGS), NAV_TIMEOUT)
+        flow.waitFor(hasTestTag(SettingsNav.ROW_TEST_ID), NAV_TIMEOUT)
         flow.settle()
     }
 
@@ -2573,14 +2584,24 @@ class StyleguideScreenshotsTest {
         node.performClick()
     }
 
-    /** The team's settings page (its `…` › Settings). */
+    /**
+     * #EXP-2682 (settings-nav.json `dialog`, phones): the team's rows of THE
+     * settings list, More › Settings with the Team caption's switcher on
+     * [TEAM_NAME] (the team `…` menu no longer carries Settings).
+     */
     private fun openTeamRoot() {
-        openTeamPage()
-        composeRule.onAllNodes(hasContentDescription("${SidebarTree.Copy.TEAM_ACTIONS}, $TEAM_NAME")).onFirst()
-            .performSemanticsAction(SemanticsActions.OnClick)
-        flow.waitFor(hasTestTag("team-menu-settings"), NAV_TIMEOUT)
-        composeRule.onNode(hasTestTag("team-menu-settings")).performClick()
-        flow.waitFor(hasTestTag(TeamsTestIds.TEAM_SETTINGS), NAV_TIMEOUT)
+        openSettingsRoot()
+        val switcher = hasTestTag(SettingsDialogTables.TestIds.SWITCHER)
+        val onTeam = switcher and (hasText(TEAM_NAME) or hasAnyDescendant(hasText(TEAM_NAME)))
+        flow.waitFor(switcher, SYNC_TIMEOUT)
+        if (!flow.exists(onTeam)) {
+            tapClearOfBar(switcher)
+            val option = hasText(TEAM_NAME) and !switcher
+            flow.waitFor(option, NAV_TIMEOUT)
+            composeRule.onAllNodes(option).onLast().performClick()
+            flow.waitFor(onTeam, NAV_TIMEOUT)
+        }
+        flow.waitFor(hasTestTag(SettingsNav.ROW_TEST_ID), NAV_TIMEOUT)
         flow.settle()
     }
 

@@ -208,7 +208,7 @@ jobs:
       - uses: ./.github/actions/apt-mirror
       - name: Linux system deps (smithay + wgpu/gpui)
         run: |
-          sudo apt-get install -y \
+          bash "$GITHUB_WORKSPACE/.github/actions/apt-mirror/apt-install.sh" -y \
             libxkbcommon-dev libpixman-1-dev libwayland-dev pkg-config libxcb1-dev libssl-dev libfontconfig1-dev clang \
             mesa-vulkan-drivers libegl1
       - uses: dtolnay/rust-toolchain@stable
@@ -277,7 +277,7 @@ jobs:
       - uses: ./.github/actions/apt-mirror
       - name: Linux system deps, the user's session bus, polkit, lingering
         run: |
-          sudo apt-get install -y \
+          bash "$GITHUB_WORKSPACE/.github/actions/apt-mirror/apt-install.sh" -y \
             libxkbcommon-dev libpixman-1-dev libwayland-dev pkg-config \
             libudev-dev libinput-dev libgbm-dev libseat-dev libdrm-dev libegl1 \
             libpipewire-0.3-dev libclang-dev dbus dbus-user-session polkitd
@@ -358,7 +358,7 @@ jobs:
           test -w /dev/kvm || sudo chmod 0666 /dev/kvm
           test -w /dev/kvm
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
-          sudo apt-get install -y nftables squashfs-tools
+          bash "$GITHUB_WORKSPACE/.github/actions/apt-mirror/apt-install.sh" -y nftables squashfs-tools
           unshare -Urn sh -c 'ip tuntap add dev t0 mode tap && nft list ruleset'
       - name: Firecracker v1.18 + the test image (pinned)
         run: sh apps/desktop/crates/cloud-host/tests/kvm/fetch-artifacts.sh "$RUNNER_TEMP/fc"
@@ -545,7 +545,7 @@ jobs:
       - uses: ./.github/actions/apt-mirror
       - name: Linux system deps (wgpu/gpui)
         run: |
-          sudo apt-get install -y \
+          bash "$GITHUB_WORKSPACE/.github/actions/apt-mirror/apt-install.sh" -y \
             libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libxcb1-dev \
             libssl-dev libfontconfig1-dev pkg-config \
             libx11-dev libxi-dev libxtst-dev libpipewire-0.3-dev clang
@@ -783,7 +783,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/apt-mirror
       - name: libopus (the fallback's system library)
-        run: sudo apt-get install -y libopus-dev pkg-config
+        run: bash "$GITHUB_WORKSPACE/.github/actions/apt-mirror/apt-install.sh" -y libopus-dev pkg-config
       - uses: dtolnay/rust-toolchain@nightly
       - uses: Swatinem/rust-cache@v2
         with:

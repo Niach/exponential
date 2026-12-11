@@ -472,6 +472,51 @@ pub fn claim_device_call(trpc: &TrpcClient, call_id: &str, device_id: &str) -> R
     trpc.mutation("mcpServers.claimDeviceCall", &Input { call_id, device_id })
 }
 
+/// #EXP-2680 (upstream.json `events.device.listProcedure`):
+/// `mcpServers.deviceEventSubscriptions({deviceId})` — **query** — the
+/// `device`-delivery subscriptions of the servers routed to this device
+/// whose member is the caller: `{id, serverId, server, skipped, name,
+/// arguments, cursor}` each (`emcp::device_events::DeviceSubscription`).
+/// `server` carries the member's RESOLVED credential (claimDeviceCall's
+/// shape): never log it. NOT_FOUND for every miss.
+pub fn device_event_subscriptions(trpc: &TrpcClient, device_id: &str) -> Result<Vec<serde_json::Value>, ApiError> {
+    #[derive(Serialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Input<'a> {
+        device_id: &'a str,
+    }
+    trpc.query_with_input("mcpServers.deviceEventSubscriptions", &Input { device_id })
+}
+
+/// `mcpServers.deviceEvents` answer.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
+pub struct DeviceEventsAccepted {
+    #[serde(default)]
+    pub accepted: u64,
+}
+
+/// #EXP-2680 (upstream.json `events.device.forwardProcedure`):
+/// `mcpServers.deviceEvents({deviceId, subscriptionId, items, cursor})` —
+/// **mutation** — one batch (at most `batchMax` hub.json `events` forwards)
+/// with the stream's cursor, which the server stores.
+pub fn device_events(
+    trpc: &TrpcClient,
+    device_id: &str,
+    subscription_id: &str,
+    items: &[serde_json::Value],
+    cursor: Option<&str>,
+) -> Result<DeviceEventsAccepted, ApiError> {
+    #[derive(Serialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Input<'a> {
+        device_id: &'a str,
+        subscription_id: &'a str,
+        items: &'a [serde_json::Value],
+        cursor: Option<&'a str>,
+    }
+    trpc.mutation("mcpServers.deviceEvents", &Input { device_id, subscription_id, items, cursor })
+}
+
 /// VAPP-239: `mcpServers.setDevice` — owner-only: run the server on one of
 /// the caller's own devices (`devices.id`), or `None` = back to the server.
 pub fn set_device(trpc: &TrpcClient, id: &str, device_id: Option<&str>) -> Result<(), ApiError> {

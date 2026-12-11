@@ -6,6 +6,7 @@ pub mod access;
 pub mod automations;
 pub mod actions;
 pub mod audit;
+pub mod events;
 pub mod exposes;
 pub mod hub;
 pub mod hub_client;

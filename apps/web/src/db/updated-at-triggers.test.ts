@@ -56,6 +56,9 @@ const APP_STAMPED: Record<string, string> = {
   // #EXP-2679: lib/events-webhooks.ts is the only writer and stamps it on
   // every subscribe/refresh (the passes touch delivery columns only).
   event_webhook_subscriptions: `lib/events-webhooks.ts stamps it on subscribe and refresh`,
+  // #EXP-2680: lib/emcp/upstream/events.ts is the only writer and stamps it
+  // on every update (subscribe, poll, refresh, gap, failure, device batch).
+  mcp_event_subscriptions: `lib/emcp/upstream/events.ts stamps it on every update`,
 }
 
 function tablesWithUpdatedAt(): string[] {

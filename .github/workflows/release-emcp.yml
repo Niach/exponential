@@ -54,7 +54,7 @@ jobs:
       - name: Linux system deps
         # No GUI: rustls on ring only (emcp turns no aws-lc on).
         run: |
-          sudo apt-get install -y \
+          bash "$GITHUB_WORKSPACE/.github/actions/apt-mirror/apt-install.sh" -y \
             libssl-dev pkg-config
       - uses: dtolnay/rust-toolchain@stable
       - uses: ./.github/actions/cargo-fetch

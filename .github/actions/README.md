@@ -20,7 +20,7 @@ the CALLER, so it cannot reach the scripts it needs; an action carries them
 | `setup-bun` | `oven-sh/setup-bun`, falling back to the same Bun from npm's registry when github.com's release download fails | every job that runs bun |
 | `bun-install` | `bun install --frozen-lockfile` with up to 3 tries, each retry on an empty package cache of its own (#EXP-2360: truncated registry tarballs); the integrity check unchanged | every job that installs the workspace |
 | `gradle-dist` | downloads every wrapper's Gradle zip itself (retrying every error, its distributionUrl then a mirror) and points the wrapper at the local file, so a services.gradle.org / github.com outage never reaches the wrapper's own unretried download; the committed `distributionSha256Sum` verifies it | every job that sets up JDK 21 |
-| `apt-mirror` | `apt-get update` off the Azure mirror: `archive.ubuntu.com` when Canonical resolves, else every source (security too) on `mirrors.edge.kernel.org`, then `ftp.halifax.rwth-aachen.de`; every later apt download of the job retries | every apt step on a GitHub-hosted runner; `updater-feed`'s minisign fallback |
+| `apt-mirror` | `apt-get update` off the Azure mirror: `archive.ubuntu.com` when Canonical resolves, else every source (security too) on `mirrors.edge.kernel.org`, then `ftp.halifax.rwth-aachen.de`; every later apt download of the job retries; installs go through its `apt-install.sh` (update + install, 3 attempts, #EXP-2699) | every apt step on a GitHub-hosted runner; `updater-feed`'s minisign fallback |
 | `bump-versions` | config-driven version + build-number bump, prints the release tags | `bump-versions.yml` |
 
 Each action's README lists its inputs. The secrets and variables they read

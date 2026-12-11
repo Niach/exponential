@@ -9,6 +9,11 @@
 // upstream MCP tool with the member's own vaulted credential (a missing link
 // answers a connect URL). Every result carries `_meta` provenance; nothing
 // chains: one call runs exactly one binding of one app.
+// #VAPP-327: an app with a format 7 envelope is read from `apps.express`
+// (`publishedReader`): its records read exposes (`body.exposes`) run as
+// before, and each exposed ACTION is a tool whose call runs the engine as
+// the member (origin `agent`), or, when it is one call of a team MCP
+// server's tool (the converter's upstream expose), that tool.
 import { currentSpace, SPACE_KEY_MESSAGE } from "@/lib/spaces/context"
 import { createHash } from "node:crypto"
 import { Client } from "@modelcontextprotocol/client"
@@ -56,7 +61,11 @@ import { appBaseUrl } from "@/lib/notification-email-policy"
 import { requestViaApp } from "@/lib/emcp/via-app"
 import { fillQueryTemplates } from "@exponential_app/eui/host/query"
 import { handOff } from "@/lib/apps/agent-handoff"
-import { getAppRecord, queryIssuesText, readAppRecordRows, readRefLookups, serverRecordsValue, teamMemberNames, teamToday, upsertRecord } from "@/lib/apps/records-service"
+import { commitRecordBatch, getAppRecord, listRecords, queryIssuesText, readAppRecordRows, readRefLookups, serverRecordsValue, teamMemberNames, teamToday, upsertRecord } from "@/lib/apps/records-service"
+import { actionTools, engineRunnable, publishedReader, readerExposes, readerPackage, readerUpstreams, type ActionTool } from "@/lib/apps/app-reader"
+import { hostArgs, type StoredRow } from "@exp/eengine/express-host"
+import type { Invocation } from "@exp/eengine/express"
+import { runExpressAction, type ExpressApp, type ExpressRunResult } from "@/lib/apps/express-run"
 
 /** The short error codes a broker answer starts with (`<code>: <words>`),
  * and how the audit reads each (@exp/emcp audit.json `callStatus`). */
@@ -130,6 +139,8 @@ export interface BrokerApp {
   level: Level
   /** The package's named `queries` (#VAPP-216: a list run's `query`). */
   queries?: Record<string, unknown>
+  /** #VAPP-327: the published format 7 app (its exposed actions run on the engine). */
+  express?: ExpressApp | null
 }
 
 /** One listed tool: its qualified name, its app and its binding. */
@@ -137,6 +148,8 @@ export interface BrokerTool {
   name: string
   app: BrokerApp
   expose: Expose
+  /** #VAPP-327: an exposed format 7 action (`actionTools`): the engine runs it. */
+  action?: ActionTool
 }
 
 /** An action binding's operation, when the broker may list it: granted on
@@ -178,26 +191,33 @@ export async function brokerTools(
       color: apps.color,
       teamId: apps.teamId,
       package: apps.package,
+      draftPackage: apps.draftPackage,
+      express: apps.express,
       grantedTools: apps.grantedTools,
       disabledTools: apps.mcpDisabledTools,
     })
     .from(apps)
     .where(and(eq(apps.teamId, teamId), isNull(apps.deletedAt)))
   const policies = await memberPolicies(userId, teamId)
-  const listed: { app: BrokerApp; exposes: Expose[]; disabled: Set<string> }[] = []
+  const listed: { app: BrokerApp; exposes: Expose[]; actions: Map<string, ActionTool>; disabled: Set<string> }[] = []
   for (const row of rows) {
-    const pkg = (row.package ?? {}) as { exposes?: unknown; records?: Record<string, unknown>; upstreams?: unknown; queries?: unknown }
-    if (!Array.isArray(pkg.exposes) || pkg.exposes.length === 0) continue
-    const upstreams = Array.isArray(pkg.upstreams) ? pkg.upstreams.filter((u): u is string => typeof u === `string`) : []
-    const exposes = pkg.exposes as Expose[]
+    // #VAPP-327: the published envelope, else the format 6 package.
+    const reader = publishedReader(row)
+    const pkg = readerPackage(reader) as { records?: Record<string, unknown>; queries?: unknown }
+    const upstreams = readerUpstreams(reader)
+    const bindings = readerExposes(reader)
     // Saved packages were validated; a binding that no longer is (a stale
     // row) is simply not offered.
-    const broken = new Set(validateExposes(exposes, { kinds: Object.keys(pkg.records ?? {}), upstreams }).map((e) => e.index))
-    if (broken.has(null)) continue
+    const broken = new Set(validateExposes(bindings, { kinds: Object.keys(pkg.records ?? {}), upstreams }).map((e) => e.index))
+    const exposes = broken.has(null) ? [] : bindings.filter((_, i) => !broken.has(i))
+    const taken = new Set(exposes.map((e) => e.name))
+    const actions = new Map(actionTools(reader).filter((t) => !taken.has(t.expose.name)).map((t) => [t.expose.name, t]))
+    if (exposes.length === 0 && actions.size === 0) continue
     const level = effectiveAccess({ grant, appId: row.id, teamId: row.teamId, appDeleted: false, role: member?.role ?? null, policy: policies.get(row.id) ?? null })
     listed.push({
-      app: { id: row.id, slug: row.slug, name: row.name, icon: row.icon, color: row.color, teamId: row.teamId, grantedTools: row.grantedTools, upstreams, level, queries: isPlainObject(pkg.queries) ? pkg.queries : undefined },
-      exposes: exposes.filter((_, i) => !broken.has(i)),
+      app: { id: row.id, slug: row.slug, name: row.name, icon: row.icon, color: row.color, teamId: row.teamId, grantedTools: row.grantedTools, upstreams, level, queries: isPlainObject(pkg.queries) ? pkg.queries : undefined, express: reader?.express ?? null },
+      exposes: [...exposes, ...[...actions.values()].map((t) => t.expose)],
+      actions,
       disabled: new Set(row.disabledTools),
     })
   }
@@ -208,10 +228,11 @@ export async function brokerTools(
   for (const named of listToolNames(listed.map((l) => ({ slug: l.app.slug, exposes: l.exposes })))) {
     const entry = bySlug.get(named.app)!
     const expose = entry.exposes.find((e) => e.name === named.tool)!
+    const action = entry.actions.get(expose.name)
     if (entry.disabled.has(expose.name)) continue
     if (!toolVisible(entry.app.level, expose.access)) continue
-    if (runVia(expose.run) === `action` && !actionListable(entry.app, (expose.run as ActionRun).action)) continue
-    tools.push({ name: named.name, app: entry.app, expose })
+    if (!action && runVia(expose.run) === `action` && !actionListable(entry.app, (expose.run as ActionRun).action)) continue
+    tools.push({ name: named.name, app: entry.app, expose, ...(action ? { action } : {}) })
   }
   return { teamId, teamSlug: team?.slug ?? ``, tools }
 }
@@ -397,9 +418,11 @@ function connectUrl(ctx: BrokerContext): string {
   return `${appBaseUrl()}/t/${ctx.teamSlug}/settings/mcp`
 }
 
-async function runUpstream(ctx: BrokerContext, tool: BrokerTool, input: Record<string, unknown>): Promise<CallToolResult> {
+/** `resolved` = the call's args already computed (#VAPP-327: an exposed
+ *  format 7 action's CEL args), else the binding's templates over `input`. */
+async function runUpstream(ctx: BrokerContext, tool: BrokerTool, input: Record<string, unknown>, resolved?: Record<string, unknown>): Promise<CallToolResult> {
   const run = tool.expose.run as UpstreamRun
-  const args = (resolveArgs(run.args ?? {}, input) ?? {}) as Record<string, unknown>
+  const args = resolved ?? ((resolveArgs(run.args ?? {}, input) ?? {}) as Record<string, unknown>)
   // #VAPP-254: the app's mapping, else exactly that name; messages and
   // provenance name the REAL server.
   const server = tool.app.upstreams.includes(run.upstream) ? await loadRoutedServer(ctx.teamId, run.upstream, tool.app.id) : null
@@ -458,11 +481,111 @@ export async function runBrokerTool(ctx: BrokerContext, tool: BrokerTool, args: 
   const invalid = argumentsError(tool.expose, args ?? {})
   if (invalid) return brokerError(tool, `invalidArguments`, invalid)
   const input = (args ?? {}) as Record<string, unknown>
+  if (tool.action) return runExposedAction(ctx, tool, tool.action, input)
   const via = runVia(tool.expose.run)
   if (via === `records`) return runRecords(ctx, tool, input)
   if (via === `action`) return runAction(ctx, tool, input)
   if (via === `agent`) return runAgent(ctx, tool, input)
   return runUpstream(ctx, tool, input)
+}
+
+// ── #VAPP-327: format 7 actions on the server ──────────────────────────────
+
+/** The app's rows one engine run reads, as its runner may read them. */
+const RUN_ROWS_MAX = 5_000
+
+export interface ServerActionRun {
+  app: { id: string; teamId: string; grantedTools: string[] }
+  express: ExpressApp
+  /** Who the run acts as (a member for a tool, the sponsor for an automation). */
+  userId: string
+  action: string
+  args: Record<string, unknown>
+  origin: Invocation[`origin`]
+  /** The in-process MCP context its `exponential` calls run in. */
+  ctx: BrokerContext
+}
+
+/** One format 7 action run on the SERVER (an exposed tool, an automation,
+ *  an app handler): the engine over the app's rows as `userId` reads them,
+ *  its writes committed as ONE `apps.records.batch` as `userId` reading
+ *  "via <app>", its `exponential` calls only what an owner granted the app
+ *  (a call nobody granted refuses the whole run: `notGranted`), run as
+ *  `userId` after the commit. `ui` effects are a screen's: dropped. */
+export async function runServerAction(run: ServerActionRun): Promise<ExpressRunResult & { message?: string }> {
+  const { serverEngine } = await import(`@/lib/apps/express-migrate/engine-check`)
+  const listed = await listRecords(run.userId, { id: run.app.id }, { limit: RUN_ROWS_MAX, offset: 0 })
+  const rows = listed.records as unknown as StoredRow[]
+  const today = await teamToday(run.app.teamId)
+  let message: string | undefined
+  const result = await runExpressAction(engineRunnable(run.express), run.app.id, run.action, run.args, {
+    engine: await serverEngine(),
+    rows,
+    origin: run.origin,
+    device: `server`,
+    commit: async (writes, writeId) => {
+      await commitRecordBatch(run.userId, { id: run.app.id }, writes, db, writeId, `action`, run.app.id)
+    },
+    ui: () => {},
+    failed: (words) => {
+      message = words
+    },
+    gate: async (call) => (actionGrantable(call.function) && grantAllows(run.app.grantedTools, call.function, call.args) ? null : `notGranted`),
+    call: async (call) => {
+      const target = parseActionName(call.function)
+      if (!target) throw new Error(`unknown function ${call.function}`)
+      const routed = nounCall(target.tool, target.op ? { ...call.args, op: target.op } : call.args)
+      const answer = await callExponentialTool(run.ctx, run.app.id, routed.name, routed.args)
+      if (answer.isError) throw new Error(String((answer.content as Array<{ text?: string }> | undefined)?.[0]?.text ?? `the call failed`).slice(0, 500))
+      const text = (answer.content as Array<{ type: string; text?: string }> | undefined)?.find((c) => c.type === `text`)?.text
+      try {
+        return answer.structuredContent ?? (text ? JSON.parse(text) : null)
+      } catch {
+        return text ?? null
+      }
+    },
+    inputs: () => ({ ...(today ? { today } : {}), me: run.userId }),
+  }).catch((e: unknown) => ({ error: e instanceof Error ? e.message : String(e) }) as ExpressRunResult)
+  return `ok` in result ? result : { ...result, message: message ?? result.error }
+}
+
+/** An engine value (its JSON form) → the format 6 JSON form a tool gets. */
+const storedValue = (type: string, v: unknown): unknown => {
+  const t = type.replace(/\?$/, ``)
+  if ((t === `Dec` || t === `Money`) && typeof v === `string`) return Number(v)
+  if (t.startsWith(`List<`) && Array.isArray(v)) return v.map((x) => storedValue(t.slice(5, -1), x))
+  return v
+}
+
+/** #VAPP-327: one exposed format 7 action for the member: the engine (origin
+ *  `agent`), or its one team MCP server call with the args the engine
+ *  evaluates over the params. */
+async function runExposedAction(ctx: BrokerContext, tool: BrokerTool, action: ActionTool, input: Record<string, unknown>): Promise<CallToolResult> {
+  const express = tool.app.express
+  if (!express) return brokerError(tool, `toolError`, `the app is not published`)
+  if (action.upstream) {
+    const { serverEngine } = await import(`@/lib/apps/express-migrate/engine-check`)
+    const engine = await serverEngine()
+    const def = (express.engineBody.actions as Record<string, { params?: { name: string; type: string }[] }>)[action.action]
+    const params = def?.params ?? []
+    const today = await teamToday(tool.app.teamId)
+    const engineArgs = hostArgs({ body: express.body, action: action.action, args: input, inputs: { now: new Date().toISOString(), me: ctx.user.id, ...(today ? { today } : {}) } })
+    const env = Object.fromEntries(params.map((p) => [p.name, { type: p.type, value: engineArgs[p.name] ?? null }]))
+    const args: Record<string, unknown> = {}
+    for (const [key, expr] of Object.entries(action.upstream.args)) {
+      const out = engine.eval({ expr, env })
+      if (`error` in out) return brokerError(tool, `invalidArguments`, `${key}: ${out.error}`)
+      if (out.value !== null) args[key] = storedValue(out.type, out.value)
+    }
+    return runUpstream(ctx, tool, input, args)
+  }
+  const out = await runServerAction({ app: tool.app, express, userId: ctx.user.id, action: action.action, args: input, origin: `agent`, ctx })
+  if (`ok` in out) {
+    const changes = out.writes.map((w) => (w.op === `delete` ? { op: `delete`, id: w.id } : { op: w.id ? `update` : `create`, kind: w.kind, id: w.id ?? w.newId }))
+    return answer(tool, { ok: true, changes })
+  }
+  if (out.message === `notGranted`) return brokerError(tool, `notGranted`, `${action.action} calls an operation that is not granted on ${tool.app.name} (a team owner grants it on the app's settings page)`)
+  return brokerError(tool, `toolError`, (out.message ?? out.error).slice(0, 500))
 }
 
 const errorText = (result: { content?: unknown }): string => {

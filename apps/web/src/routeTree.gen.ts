@@ -68,6 +68,7 @@ import { Route as ApiAttachmentsAttachmentIdRouteImport } from './routes/api/att
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
 import { Route as ApiEmailUnsubscribeRouteImport } from './routes/api/email/unsubscribe'
 import { Route as ApiGuideUploadsTokenRouteImport } from './routes/api/guide-uploads/$token'
+import { Route as ApiMcpEventsSubscriptionIdRouteImport } from './routes/api/mcp-events/$subscriptionId'
 import { Route as ApiMcpOauthCallbackRouteImport } from './routes/api/mcp-oauth/callback'
 import { Route as ApiMcpOauthClientDotjsonRouteImport } from './routes/api/mcp-oauth/client[.]json'
 import { Route as ApiMcpAppsRouteImport } from './routes/api/mcp_/apps'
@@ -518,6 +519,12 @@ const ApiGuideUploadsTokenRoute = ApiGuideUploadsTokenRouteImport.update({
   path: '/api/guide-uploads/$token',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiMcpEventsSubscriptionIdRoute =
+  ApiMcpEventsSubscriptionIdRouteImport.update({
+    id: '/api/mcp-events/$subscriptionId',
+    path: '/api/mcp-events/$subscriptionId',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const ApiMcpOauthCallbackRoute = ApiMcpOauthCallbackRouteImport.update({
   id: '/api/mcp-oauth/callback',
   path: '/api/mcp-oauth/callback',
@@ -1359,6 +1366,7 @@ export interface FileRoutesByFullPath {
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/email/unsubscribe': typeof ApiEmailUnsubscribeRoute
   '/api/guide-uploads/$token': typeof ApiGuideUploadsTokenRoute
+  '/api/mcp-events/$subscriptionId': typeof ApiMcpEventsSubscriptionIdRoute
   '/api/mcp-oauth/callback': typeof ApiMcpOauthCallbackRoute
   '/api/mcp-oauth/client.json': typeof ApiMcpOauthClientDotjsonRoute
   '/api/mcp/apps': typeof ApiMcpAppsRoute
@@ -1559,6 +1567,7 @@ export interface FileRoutesByTo {
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/email/unsubscribe': typeof ApiEmailUnsubscribeRoute
   '/api/guide-uploads/$token': typeof ApiGuideUploadsTokenRoute
+  '/api/mcp-events/$subscriptionId': typeof ApiMcpEventsSubscriptionIdRoute
   '/api/mcp-oauth/callback': typeof ApiMcpOauthCallbackRoute
   '/api/mcp-oauth/client.json': typeof ApiMcpOauthClientDotjsonRoute
   '/api/mcp/apps': typeof ApiMcpAppsRoute
@@ -1766,6 +1775,7 @@ export interface FileRoutesById {
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/email/unsubscribe': typeof ApiEmailUnsubscribeRoute
   '/api/guide-uploads/$token': typeof ApiGuideUploadsTokenRoute
+  '/api/mcp-events/$subscriptionId': typeof ApiMcpEventsSubscriptionIdRoute
   '/api/mcp-oauth/callback': typeof ApiMcpOauthCallbackRoute
   '/api/mcp-oauth/client.json': typeof ApiMcpOauthClientDotjsonRoute
   '/api/mcp_/apps': typeof ApiMcpAppsRoute
@@ -1972,6 +1982,7 @@ export interface FileRouteTypes {
     | '/api/auth/$'
     | '/api/email/unsubscribe'
     | '/api/guide-uploads/$token'
+    | '/api/mcp-events/$subscriptionId'
     | '/api/mcp-oauth/callback'
     | '/api/mcp-oauth/client.json'
     | '/api/mcp/apps'
@@ -2172,6 +2183,7 @@ export interface FileRouteTypes {
     | '/api/auth/$'
     | '/api/email/unsubscribe'
     | '/api/guide-uploads/$token'
+    | '/api/mcp-events/$subscriptionId'
     | '/api/mcp-oauth/callback'
     | '/api/mcp-oauth/client.json'
     | '/api/mcp/apps'
@@ -2378,6 +2390,7 @@ export interface FileRouteTypes {
     | '/api/auth/$'
     | '/api/email/unsubscribe'
     | '/api/guide-uploads/$token'
+    | '/api/mcp-events/$subscriptionId'
     | '/api/mcp-oauth/callback'
     | '/api/mcp-oauth/client.json'
     | '/api/mcp_/apps'
@@ -2561,6 +2574,7 @@ export interface RootRouteChildren {
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
   ApiEmailUnsubscribeRoute: typeof ApiEmailUnsubscribeRoute
   ApiGuideUploadsTokenRoute: typeof ApiGuideUploadsTokenRoute
+  ApiMcpEventsSubscriptionIdRoute: typeof ApiMcpEventsSubscriptionIdRoute
   ApiMcpOauthCallbackRoute: typeof ApiMcpOauthCallbackRoute
   ApiMcpOauthClientDotjsonRoute: typeof ApiMcpOauthClientDotjsonRoute
   ApiMcpAppsRoute: typeof ApiMcpAppsRoute
@@ -3051,6 +3065,13 @@ declare module '@tanstack/react-router' {
       path: '/api/guide-uploads/$token'
       fullPath: '/api/guide-uploads/$token'
       preLoaderRoute: typeof ApiGuideUploadsTokenRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/mcp-events/$subscriptionId': {
+      id: '/api/mcp-events/$subscriptionId'
+      path: '/api/mcp-events/$subscriptionId'
+      fullPath: '/api/mcp-events/$subscriptionId'
+      preLoaderRoute: typeof ApiMcpEventsSubscriptionIdRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/mcp-oauth/callback': {
@@ -4378,6 +4399,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiAuthSplatRoute: ApiAuthSplatRoute,
   ApiEmailUnsubscribeRoute: ApiEmailUnsubscribeRoute,
   ApiGuideUploadsTokenRoute: ApiGuideUploadsTokenRoute,
+  ApiMcpEventsSubscriptionIdRoute: ApiMcpEventsSubscriptionIdRoute,
   ApiMcpOauthCallbackRoute: ApiMcpOauthCallbackRoute,
   ApiMcpOauthClientDotjsonRoute: ApiMcpOauthClientDotjsonRoute,
   ApiMcpAppsRoute: ApiMcpAppsRoute,

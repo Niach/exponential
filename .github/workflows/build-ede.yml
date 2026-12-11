@@ -44,7 +44,7 @@ jobs:
       - uses: ./.github/actions/apt-mirror
       - name: Linux system deps (udev backend + the shell's gpui + the app, #EDE-227)
         run: |
-          sudo apt-get install -y \
+          bash "$GITHUB_WORKSPACE/.github/actions/apt-mirror/apt-install.sh" -y \
             libxkbcommon-dev libpixman-1-dev libwayland-dev pkg-config \
             libudev-dev libinput-dev libgbm-dev libseat-dev libdrm-dev libegl1 \
             libxcb1-dev libssl-dev libfontconfig1-dev clang libpipewire-0.3-dev libclang-dev \
@@ -118,7 +118,7 @@ jobs:
           set -euo pipefail
           deb="$(ls dist/exponential-desktop_*~noble1_amd64.deb)"
           dpkg-deb -f "$deb" Depends
-          sudo apt-get install -y "./$deb"
+          bash "$GITHUB_WORKSPACE/.github/actions/apt-mirror/apt-install.sh" -y "./$deb"
           /usr/lib/exponential-desktop/bin/Xwayland -version 2>&1 | grep 'Xwayland Version 24\.1\.'
           grep -q 'ExecStart=/usr/bin/exponential-ui supervise -- /usr/bin/exponential-shell' /usr/lib/systemd/user/exponential-shell.service
           systemd-analyze verify /usr/lib/systemd/user/exponential-shell.service || true
@@ -223,7 +223,7 @@ jobs:
           path: incoming
           merge-multiple: true
       - uses: ./.github/actions/apt-mirror
-      - run: sudo apt-get install -y apt-utils createrepo-c rpm gnupg rsync
+      - run: bash "$GITHUB_WORKSPACE/.github/actions/apt-mirror/apt-install.sh" -y apt-utils createrepo-c rpm gnupg rsync
       - name: The signing key
         env:
           PKG_SIGNING_KEY: ${{ secrets.PKG_SIGNING_KEY }}

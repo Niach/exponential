@@ -4,6 +4,9 @@
 // sponsor, `view` reads a server snapshot of the named fields. A guest of
 // anything but a live link gets one answer, the same as an unknown token.
 // Locked by share-links.test.ts + share-links.real-db.test.ts.
+// #VAPP-327: the published package is the format 7 envelope's
+// (`apps.express`, `publishedReader`: its `share`, `queries` and kinds in
+// their stored spelling) whenever the app has one, else `apps.package`.
 import { createHmac, randomBytes } from "node:crypto"
 import { TRPCError } from "@trpc/server"
 import { and, count, eq, gt, lt, isNull, ne, or, sql } from "drizzle-orm"
@@ -13,6 +16,7 @@ import { db } from "@/db/connection"
 import { apps, appShareLinks, appShareSubmissions, teamMembers } from "@/db/schema"
 import { readAppRecordRows, serverRecordsValue, teamMemberNames, teamToday, upsertRecord } from "@/lib/apps/records-service"
 import { appBaseUrl } from "@/lib/notification-email-policy"
+import { publishedReader, readerPackage, type ReaderRow } from "@/lib/apps/app-reader"
 import { clientIpFromRequest, TokenBucketLimiter } from "@/lib/widget/rate-limit"
 
 const HOUR_MS = 3_600_000
@@ -33,14 +37,17 @@ const sharesOf = (pkg: unknown): PackageShare[] => {
   return Array.isArray(share) ? (share as PackageShare[]) : []
 }
 
+/** The app's published package as the links read it (#VAPP-327). */
+const publishedPackage = (app: ReaderRow): Record<string, unknown> => readerPackage(publishedReader(app))
+
 const shareUrl = (token: string) => `${appBaseUrl()}/s/${token}`
 const newToken = () => randomBytes(32).toString(`base64url`)
 const TOKEN_SHAPE = /^[A-Za-z0-9_-]{1,64}$/
 
 /** Settings › Public links: every share of the published package, then the
  *  links it no longer declares that are still on. */
-export async function shareRows(app: { id: string; package: unknown }, now = new Date()): Promise<ShareRow[]> {
-  const shares = sharesOf(app.package)
+export async function shareRows(app: { id: string } & ReaderRow, now = new Date()): Promise<ShareRow[]> {
+  const shares = sharesOf(publishedPackage(app))
   const links = await db.select().from(appShareLinks).where(eq(appShareLinks.appId, app.id))
   const row = (name: string, mode: ShareMode, kind: string, declared: boolean): ShareRow => {
     const link = links.find((l) => l.name === name) ?? null
@@ -52,15 +59,15 @@ export async function shareRows(app: { id: string; package: unknown }, now = new
   return [...declared, ...orphans]
 }
 
-function declaredShare(app: { package: unknown }, name: string): PackageShare {
-  const share = sharesOf(app.package).find((s) => s.name === name)
+function declaredShare(app: ReaderRow, name: string): PackageShare {
+  const share = sharesOf(publishedPackage(app)).find((s) => s.name === name)
   if (!share) throw new TRPCError({ code: `NOT_FOUND`, message: `The published app has no public link ${name}` })
   return share
 }
 
 /** Turn a link on: a new token, the sponsor = this owner, the package's
  *  expiry from now. */
-export async function enableShareLink(userId: string, app: { id: string; teamId: string; package: unknown }, name: string, now = new Date()): Promise<void> {
+export async function enableShareLink(userId: string, app: { id: string; teamId: string } & ReaderRow, name: string, now = new Date()): Promise<void> {
   const share = declaredShare(app, name)
   const expiresAt = share.expires ? new Date(now.getTime() + share.expires * DAY_MS) : null
   await db
@@ -109,17 +116,24 @@ interface LiveLink {
  *  deleted app, a sponsor who left or is no longer an owner). */
 async function liveLink(token: string, now = new Date()): Promise<LiveLink | null> {
   if (!TOKEN_SHAPE.test(token)) return null
-  const [row] = await db.select({ link: appShareLinks, app: { id: apps.id, teamId: apps.teamId, name: apps.name, package: apps.package, deletedAt: apps.deletedAt } }).from(appShareLinks).innerJoin(apps, eq(apps.id, appShareLinks.appId)).where(eq(appShareLinks.token, token)).limit(1)
+  const [row] = await db
+    .select({ link: appShareLinks, app: { id: apps.id, teamId: apps.teamId, name: apps.name, package: apps.package, draftPackage: apps.draftPackage, express: apps.express, deletedAt: apps.deletedAt } })
+    .from(appShareLinks)
+    .innerJoin(apps, eq(apps.id, appShareLinks.appId))
+    .where(eq(appShareLinks.token, token))
+    .limit(1)
   if (!row || row.app.deletedAt) return null
-  const share = sharesOf(row.app.package).find((s) => s.name === row.link.name)
+  const pkg = publishedPackage(row.app)
+  const share = sharesOf(pkg).find((s) => s.name === row.link.name)
   const state = linkState({ revokedAt: row.link.revokedAt?.toISOString() ?? null, expiresAt: row.link.expiresAt?.toISOString() ?? null }, !!share, now.toISOString())
   const sponsor = row.link.enabledBy
   if (state !== `on` || !share || !sponsor) return null
   const [member] = await db.select({ role: teamMembers.role }).from(teamMembers).where(and(eq(teamMembers.teamId, row.app.teamId), eq(teamMembers.userId, sponsor))).limit(1)
   if (member?.role !== `owner`) return null
-  const kind = (row.app.package as { records?: Record<string, RecordKind> }).records?.[share.kind]
+  const kind = (pkg as { records?: Record<string, RecordKind> }).records?.[share.kind]
   if (!kind) return null
-  return { link: row.link, sponsor, app: row.app, share, kind, fields: guestFields(kind, share.fields) }
+  const app = { id: row.app.id, teamId: row.app.teamId, name: row.app.name, package: pkg }
+  return { link: row.link, sponsor, app, share, kind, fields: guestFields(kind, share.fields) }
 }
 
 /** The fields a guest may touch: `shareFields` without the kind's refs (a

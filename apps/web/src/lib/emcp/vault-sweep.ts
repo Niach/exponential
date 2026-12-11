@@ -13,7 +13,7 @@ import { and, eq, isNotNull, or, sql, type SQL } from "drizzle-orm"
 import type { PgColumn } from "drizzle-orm/pg-core"
 import { db } from "@/db/connection"
 import { accounts } from "@/db/auth-schema"
-import { appHooks, ciSecrets, cloudDevices, eventWebhookSubscriptions, mcpCredentials, mcpOauthClients, mcpOauthFlows, repositories } from "@/db/schema"
+import { appHooks, ciSecrets, cloudDevices, eventWebhookSubscriptions, mcpCredentials, mcpEventSubscriptions, mcpOauthClients, mcpOauthFlows, repositories } from "@/db/schema"
 import { hookSlot } from "@/lib/apps/hook-slot"
 import { reportSchedulerRun } from "@/lib/metrics/registry"
 import {
@@ -35,6 +35,7 @@ import {
   vaultKeyring,
   type AccountTokenColumn,
   type VaultSlot,
+  eventSubscriptionSlot,
 } from "@/lib/emcp/vault"
 
 /** The pool or a transaction (the real-DB test runs inside a rollback). */
@@ -226,6 +227,31 @@ export async function sweepAppHooks(database: Db = db): Promise<VaultSweepResult
   )
 }
 
+/** #EXP-2680: the upstream MCP event subscriptions' `whsec_` secrets. */
+export async function sweepEventSubscriptionSecrets(database: Db = db): Promise<VaultSweepResult> {
+  return sweepTable(
+    (after) =>
+      database
+        .select({ id: mcpEventSubscriptions.id, secret: mcpEventSubscriptions.secretCiphertext })
+        .from(mcpEventSubscriptions)
+        .where(and(isNotNull(mcpEventSubscriptions.secretCiphertext), staleCondition(mcpEventSubscriptions.secretCiphertext), sql`${mcpEventSubscriptions.id}::text > ${after}`))
+        .orderBy(sql`${mcpEventSubscriptions.id}::text`)
+        .limit(BATCH),
+    async (row) => {
+      const secret = row.secret!
+      const plain = isSealed(secret) ? openSecret(secret, eventSubscriptionSlot(row.id)) : null
+      const next = plain === null ? null : sealSecret(plain, eventSubscriptionSlot(row.id))
+      if (next !== null) {
+        await database
+          .update(mcpEventSubscriptions)
+          .set({ secretCiphertext: next })
+          .where(and(eq(mcpEventSubscriptions.id, row.id), eq(mcpEventSubscriptions.secretCiphertext, secret)))
+      }
+      return tally(next)
+    }
+  )
+}
+
 export async function sweepMcpOauthFlows(database: Db = db): Promise<VaultSweepResult> {
   return sweepTable(
     (after) =>
@@ -337,6 +363,7 @@ export async function runVaultSweep(database: Db = db): Promise<VaultSweepResult
     mcp_oauth_clients: await sweepMcpOauthClients(database),
     mcp_oauth_flows: await sweepMcpOauthFlows(database),
     app_hooks: await sweepAppHooks(database),
+    mcp_event_subscriptions: await sweepEventSubscriptionSecrets(database),
     ci_secrets: await sweepCiSecrets(database),
     repositories: await sweepSyncTokens(database),
     cloud_devices: await sweepCloudDiskKeys(database),

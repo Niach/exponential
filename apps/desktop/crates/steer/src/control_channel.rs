@@ -44,6 +44,9 @@
 //!    a team MCP server on THIS device: claimed over tRPC, run through
 //!    `emcp::device_call`, answered `upstream_answer {callId, sealed}`
 //!    ([`crate::upstream_call`]).
+//! 6c. #EXP-2680: beside the socket, [`crate::upstream_events`] holds the
+//!    `events/stream`s of the MCP servers routed to THIS device and
+//!    forwards their events over tRPC (`mcpServers.deviceEvents`).
 //! 7. keepalive (EXP-414): a [`PING_INTERVAL`] outbound ping plus a
 //!    [`LIVENESS_TIMEOUT`] inbound-silence watchdog — the socket would
 //!    otherwise idle silently forever and a NAT-killed path would leave the
@@ -110,6 +113,22 @@ pub trait ControlApi: Send + Sync + 'static {
     fn claim_upstream_call(&self, _call_id: &str, _device_id: &str) -> Result<serde_json::Value, ApiError> {
         Err(ApiError::Http { status: 404, message: "no such call".to_string() })
     }
+    /// #EXP-2680: this device's upstream event subscriptions
+    /// (`mcpServers.deviceEventSubscriptions`). The default lists none (a
+    /// host without the API: the loop stays idle).
+    fn device_event_subscriptions(&self, _device_id: &str) -> Result<Vec<serde_json::Value>, ApiError> {
+        Err(ApiError::Http { status: 404, message: "no device event subscriptions".to_string() })
+    }
+    /// #EXP-2680: forward one batch (`mcpServers.deviceEvents`).
+    fn device_events(
+        &self,
+        _device_id: &str,
+        _subscription_id: &str,
+        _items: &[serde_json::Value],
+        _cursor: Option<&str>,
+    ) -> Result<(), ApiError> {
+        Err(ApiError::Http { status: 404, message: "no device events".to_string() })
+    }
 }
 
 /// Production [`ControlApi`] over the account's tRPC client.
@@ -128,6 +147,20 @@ impl ControlApi for TrpcControlApi {
 
     fn claim_upstream_call(&self, call_id: &str, device_id: &str) -> Result<serde_json::Value, ApiError> {
         api::mcp_servers::claim_device_call(&self.0, call_id, device_id)
+    }
+
+    fn device_event_subscriptions(&self, device_id: &str) -> Result<Vec<serde_json::Value>, ApiError> {
+        api::mcp_servers::device_event_subscriptions(&self.0, device_id)
+    }
+
+    fn device_events(
+        &self,
+        device_id: &str,
+        subscription_id: &str,
+        items: &[serde_json::Value],
+        cursor: Option<&str>,
+    ) -> Result<(), ApiError> {
+        api::mcp_servers::device_events(&self.0, device_id, subscription_id, items, cursor).map(|_| ())
     }
 }
 
@@ -212,6 +245,9 @@ pub fn spawn_control_channel(
         stop_tx,
         redial_tx,
     };
+    // #EXP-2680: the upstream event streams of this device's MCP servers
+    // run beside the channel and stop with it.
+    crate::upstream_events::start(device.device_id.clone(), control_api.clone(), stopped.clone());
     runtime.handle().spawn(run_control_loop(
         device,
         control_api,

@@ -18,6 +18,10 @@
 //!   servers mounted on it for ONE run (MRTR elicitation through its
 //!   [`hub::HubHost`], tasks polled and persisted, 401 refresh, skills
 //!   fetched and verified; `packages/emcp/fixtures/hub-client.json`).
+//!   #EXP-2680: the hub drops a server's cached tools on its
+//!   `notifications/tools/list_changed` (`subscriptions/listen` on
+//!   2026-07-28), and [`device_events`] holds the `events/stream`s of the
+//!   servers routed to this device (`hub.json` `events`).
 //! - `codemode` (feature `codemode`): code mode, `exec` + `describe` over
 //!   a run's other MCP servers (moved in from `crates/codemode`).
 //! - [`contract`]: the eMCP contract of `packages/emcp` (exposes, access,
@@ -32,6 +36,7 @@ pub mod client;
 pub mod codemode;
 pub mod contract;
 pub mod device_call;
+pub mod device_events;
 pub mod hub;
 pub mod oauth;
 mod runtime;
@@ -41,5 +46,5 @@ pub mod server;
 /// through emcp and needs no second pin.
 pub use ecore;
 pub use ecore::{DeliveryVerdict, ErrorCode, Failure, SessionId, Token};
-pub use client::{CallOutcome, Client, ClientError, StdioUpstream, Upstream};
+pub use client::{CallOutcome, Client, ClientError, EventStream, StdioUpstream, StreamOutcome, Upstream};
 pub use server::{Caller, RawRequest, RawResponse, RawRoute, Refusal, Server, ServerInfo, ToolProvider};

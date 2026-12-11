@@ -56,7 +56,7 @@ export const NOUN_READ_OPS: Readonly<Record<string, readonly string[]>> = {
   agents: [`list`, `get`],
   prompts: [`list`, `get`],
   skills: [`list`, `get`],
-  mcp_servers: [`list`],
+  mcp_servers: [`list`, `events`],
   sessions: [`get`, `list`, `history`],
   apps: [`list`, `get`, `catalog`, `render`, `records_list`, `records_history`],
   events: [`list`],

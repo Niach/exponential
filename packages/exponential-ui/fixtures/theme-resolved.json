@@ -1967,23 +1967,6 @@
               }
             }
           ],
-          "indicator": [
-            {
-              "style": {
-                "height": "$border.none",
-                "backgroundColor": "#00000000"
-              }
-            },
-            {
-              "when": {
-                "variant": "strip"
-              },
-              "style": {
-                "height": "$border.none",
-                "backgroundColor": "#00000000"
-              }
-            }
-          ],
           "content": [
             {
               "style": {
@@ -12411,23 +12394,6 @@
               "style": {
                 "backgroundColor": "$color.ghostHover",
                 "color": "$color.foreground"
-              }
-            }
-          ],
-          "indicator": [
-            {
-              "style": {
-                "height": "$border.none",
-                "backgroundColor": "#00000000"
-              }
-            },
-            {
-              "when": {
-                "variant": "strip"
-              },
-              "style": {
-                "height": "$border.none",
-                "backgroundColor": "#00000000"
               }
             }
           ],
@@ -24354,39 +24320,6 @@
               }
             }
           ],
-          "indicator": [
-            {
-              "style": {
-                "height": "$border.none",
-                "backgroundColor": "#00000000"
-              }
-            },
-            {
-              "when": {
-                "variant": "strip"
-              },
-              "style": {
-                "height": "$border.none",
-                "backgroundColor": "#00000000"
-              }
-            },
-            {
-              "style": {
-                "height": "$border.thick",
-                "backgroundColor": "$color.primary",
-                "borderRadius": "$radius.full"
-              }
-            },
-            {
-              "when": {
-                "variant": "strip"
-              },
-              "style": {
-                "height": "$border.none",
-                "backgroundColor": "#00000000"
-              }
-            }
-          ],
           "content": [
             {
               "style": {
@@ -35313,23 +35246,6 @@
               "style": {
                 "backgroundColor": "$color.ghostHover",
                 "color": "$color.foreground"
-              }
-            }
-          ],
-          "indicator": [
-            {
-              "style": {
-                "height": "$border.none",
-                "backgroundColor": "#00000000"
-              }
-            },
-            {
-              "when": {
-                "variant": "strip"
-              },
-              "style": {
-                "height": "$border.none",
-                "backgroundColor": "#00000000"
               }
             }
           ],

@@ -4,12 +4,13 @@
 import { insertMcpServer, secretValuesFor } from "@/lib/trpc/mcp-servers"
 import { storeSecret } from "@/lib/emcp/upstream/credentials"
 import { probeMcpServer } from "@/lib/emcp/upstream/mcp-client"
+import { listUpstreamEvents, subscribeUpstreamEvent, unsubscribeUpstreamEvent } from "@/lib/emcp/upstream/events"
 import { z } from "zod"
 import { issueEstimationValues, MAX_MCP_SERVER_NAME, MAX_MCP_SERVER_NAMES, mcpVariableNameSchema, teamMergeModeValues } from "@exp/db-schema/domain"
 import { eq } from "drizzle-orm"
 import { db } from "@/db/connection"
 import { boards, mcpServers, teamInvites, teams } from "@/db/schema"
-import { assertTeamOwner, getBoardTeamId } from "@/lib/team-membership"
+import { assertTeamMember, assertTeamOwner, getBoardTeamId } from "@/lib/team-membership"
 import { appBaseUrl } from "@/lib/notification-email-policy"
 import { err, ok } from "../helpers"
 import { assertBoardGranted, assertFullAccess, assertTeamFullyGranted } from "../scope"
@@ -372,6 +373,71 @@ export function registerAdminTools(scope: ToolScope) {
         }
         await caller(user, request).mcpServers.remove({ id })
         return ok({ ok: true, id })
+      } catch (e) {
+        return err(e)
+      }
+    }
+  )
+  // #EXP-2680 (event core P5, @exp/emcp upstream.json `events`): upstream MCP
+  // events (SEP-3415) into the team event log as `upstream.<server>.<name>`.
+  const loadServerTeam = async (id: string) => {
+    const [row] = await db.select({ teamId: mcpServers.teamId }).from(mcpServers).where(eq(mcpServers.id, id)).limit(1)
+    if (!row) throw new Error(`MCP server not found`)
+    assertTeamFullyGranted(access, row.teamId)
+    await assertTeamMember(user.id, row.teamId)
+    return row.teamId
+  }
+
+  server.registerTool(
+    `exponential_mcp_servers_events`,
+    {
+      annotations: READ_ONLY,
+      description: `An MCP server's events (its events/list: name, description, delivery, inputSchema; null = it offers no MCP events, or it runs on a device) and the team's subscriptions to them. Each delivered occurrence is a team event upstream.<server>.<name>.`,
+      inputSchema: strictInput({ id: uuidString }),
+    },
+    async ({ id }) => {
+      try {
+        const teamId = await loadServerTeam(id)
+        return ok(await listUpstreamEvents({ userId: user.id, teamId, serverId: id }))
+      } catch (e) {
+        return err(e)
+      }
+    }
+  )
+
+  server.registerTool(
+    `exponential_mcp_servers_subscribe`,
+    {
+      description: `Subscribe the team (or, with appId, an app binding that declares this server as an upstream) to one event of an MCP server, as your connection. Owner only. Delivery is picked from the event's: webhook (https instance), poll, or the device the server runs on. Each occurrence becomes the team event upstream.<server>.<name>.`,
+      inputSchema: strictInput({
+        id: uuidString,
+        name: z.string().min(1).max(255),
+        arguments: z.record(z.string(), z.unknown()).optional(),
+        appId: uuidString.optional(),
+      }),
+    },
+    async ({ id, name, arguments: args, appId }) => {
+      try {
+        const teamId = await loadServerTeam(id)
+        await assertTeamOwner(user.id, teamId)
+        return ok(await subscribeUpstreamEvent({ userId: user.id, teamId, serverId: id, name, arguments: args, appId }))
+      } catch (e) {
+        return err(e)
+      }
+    }
+  )
+
+  server.registerTool(
+    `exponential_mcp_servers_unsubscribe`,
+    {
+      description: `Remove a subscription to an MCP server's event (subscriptionId from mcp_servers events). Owner only.`,
+      inputSchema: strictInput({ id: uuidString, subscriptionId: uuidString }),
+    },
+    async ({ id, subscriptionId }) => {
+      try {
+        const teamId = await loadServerTeam(id)
+        await assertTeamOwner(user.id, teamId)
+        return ok(await unsubscribeUpstreamEvent({ userId: user.id, teamId, subscriptionId }))
       } catch (e) {
         return err(e)
       }

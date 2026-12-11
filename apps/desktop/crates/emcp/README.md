@@ -50,7 +50,7 @@ fixtures; a crates.io package would not):
 | `packages/emcp/fixtures/audit.json` | the `mcp_calls` row: canonical JSON, the args hash, the status rule, 90-day retention |
 | `packages/emcp/fixtures/vault.json` | `ev1.<kid>.<iv>.<ciphertext‖tag>`: AES-256-GCM, the AAD binding a value to its row and key |
 | `packages/emcp/fixtures/upstream.json` | one member's connection to one upstream: states, transitions, what is callable |
-| `packages/emcp/fixtures/hub.json` | the local hub: server names, a run's `<server>__<tool>` list under its grant, routing, the `mcp_calls` row of every call |
+| `packages/emcp/fixtures/hub.json` | the local hub: server names, a run's `<server>__<tool>` list under its grant, routing, the `mcp_calls` row of every call; `events`: list_changed forwarding, the `events/stream` reducer, reconnect delays (`contract::events`) |
 | `packages/domain-contract/fixtures/app-actions.json` | which `exponential.<noun>.<op>` actions exist, which are destructive or owner-only |
 
 ## Serve, call, authorize
@@ -87,6 +87,16 @@ the tools its grant covers (a tool is `read` iff `readOnlyHint: true`); a call
 to anything else is MCP's unknown-tool error. Every `tools/call`, refused ones
 included, becomes one `mcp_calls` row (audit.json's columns) handed to your
 `AuditSink` (`MemoryAudit`, `JsonlAudit`, or your own).
+
+Upstream notifications (#EXP-2680, hub.json `events`): a mounted server's
+`notifications/tools/list_changed` drops its cached tool list (one
+`subscriptions/listen` per connection on 2026-07-28 when it advertises
+`tools.listChanged`; an older server's own notification counts the same).
+`Client::stream_events` holds one `events/stream` (SEP-3415) through the
+fixture's reducer, and `device_events::spawn` is the device host's loop over
+the servers routed to it: list the subscriptions every `resyncMs`, one stream
+each, forward in batches of `batchMax` with the cursor, reopen after
+`graceful`/`dead` with `reconnect_delay_ms` + jitter, never after `terminated`.
 
 ```rust
 let hub = emcp::hub::Hub::serve(info, Arc::new(emcp::hub::JsonlAudit::new(path)))?;
@@ -125,7 +135,8 @@ per-run `GatewayTransform`. A host with tools of its own installs a
 | `server::ToolProvider::{tools_for, try_call}` | optional: a per-run list, and MCP's unknown-tool error instead of content (`Refusal`) |
 | `hub::{Hub, Mount, HubGrant, AuditSink, MemoryAudit, JsonlAudit, AuditRow}` | the local hub |
 | `codemode::{grant, gateway_grant, revoke, worker, set_subject_table, …}` | code mode (feature `codemode`) |
-| `contract::{exposes, automations, access, audit, vault, upstream, hub, actions}` | the pure contract, one module per fixture |
+| `Client::{events_advertised, listen_list_changed, stream_events}`, `device_events::{spawn, DeviceEventsHost}` | upstream notifications and event streams (#EXP-2680) |
+| `contract::{exposes, automations, access, audit, vault, upstream, hub, events, actions}` | the pure contract, one module per fixture |
 
 `tests/fixtures.rs` replays every fixture case; `tests/loopback.rs` serves and
 calls over a real socket; `tests/hub.rs` replays hub.json's list and call cases

@@ -1880,23 +1880,6 @@
           }
         }
       ],
-      "indicator": [
-        {
-          "style": {
-            "height": "$border.none",
-            "backgroundColor": "#00000000"
-          }
-        },
-        {
-          "when": {
-            "variant": "strip"
-          },
-          "style": {
-            "height": "$border.none",
-            "backgroundColor": "#00000000"
-          }
-        }
-      ],
       "content": [
         {
           "style": {

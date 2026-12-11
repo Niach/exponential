@@ -7,7 +7,9 @@ description: >-
   archive.ubuntu.com (security stays); otherwise, or when that still fails,
   EVERY source (security too) goes to mirrors.edge.kernel.org, then
   ftp.halifax.rwth-aachen.de. Every later apt download of the job retries. Use it in place of
-  `sudo apt-get update`, before the job's `apt-get install`. Linux only.
+  `sudo apt-get update`, before the job's `apt-get install`, which goes through
+  `apt-install.sh` (#EXP-2699: update again right before the install, 3
+  attempts with a backoff, a failed or empty update fails the step). Linux only.
 
 runs:
   using: composite

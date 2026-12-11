@@ -1356,8 +1356,8 @@
         "file": "shots/chat/android.webp",
         "width": 810,
         "height": 1800,
-        "bytes": 15080,
-        "sha256": "4b0025cfa2e76ee9a79cac66f9cbd982ae8a1ccc06e81bf3a473395419329f20"
+        "bytes": 16150,
+        "sha256": "be18b552fe644e4d8aa810f23b804bb42f49363e45544087f42ee7f1ba691ac6"
       },
       "desktop": {
         "file": "shots/chat/desktop.webp",
@@ -8355,8 +8355,8 @@
         "file": "shots/settings-prompts/android.webp",
         "width": 810,
         "height": 1800,
-        "bytes": 20360,
-        "sha256": "1d29de6beb7c08543a73e2e8ea66c4842e82a2019c1a9317179339dc39a8ad21"
+        "bytes": 22514,
+        "sha256": "0f5ab618b1f0b13466a627ac4c8ba60813fa74f9e806b93561707caabce56f62"
       },
       "desktop": {
         "file": "shots/settings-prompts/desktop.webp",
@@ -8489,8 +8489,8 @@
         "file": "shots/settings-skills/android.webp",
         "width": 810,
         "height": 1800,
-        "bytes": 56110,
-        "sha256": "cc9718840606bf27da712295320c091566148b04c32507d7156a77cfd092f3c2"
+        "bytes": 63888,
+        "sha256": "dda6426b3b89114ecdf0d3c7ee4f7ed49049bc6e87aef370e2f5d691a791b91e"
       },
       "desktop": {
         "file": "shots/settings-skills/desktop.webp",
@@ -8572,8 +8572,8 @@
         "file": "shots/settings-team/android.webp",
         "width": 810,
         "height": 1800,
-        "bytes": 33460,
-        "sha256": "8857c495f89d836a05a85c374e0de7919b166aaca5ae4c6ef9c5c8b92c9d552a"
+        "bytes": 35600,
+        "sha256": "6baaac544334caeeb5327403ea4624c4bb6d029efbf26013d50dafbb067e2dff"
       },
       "ios": {
         "file": "shots/settings-team/ios.webp",
@@ -8588,8 +8588,8 @@
         "file": "shots/settings-team-agent/android.webp",
         "width": 810,
         "height": 1800,
-        "bytes": 37092,
-        "sha256": "814096642a2723f4eacd062e113ee161838d45cd06aa58b02edcc7adb451f3ae"
+        "bytes": 37166,
+        "sha256": "85e4b83fd2c4b13f49f876ec0af61d8189a9c59dde94265f0bfe83c16f80739b"
       },
       "desktop": {
         "file": "shots/settings-team-agent/desktop.webp",

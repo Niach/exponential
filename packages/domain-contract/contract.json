@@ -1785,6 +1785,39 @@
         "result": "none"
       },
       {
+        "name": "mcp_servers_events",
+        "title": "Read MCP server events",
+        "blurb": "Lists an MCP server's events and the team's subscriptions to them.",
+        "progressive": "Reading MCP server events",
+        "done": "Read MCP server events",
+        "progressiveMany": "Reading MCP server events {n} times",
+        "doneMany": "Read MCP server events {n} times",
+        "subjectKey": "id",
+        "result": "list"
+      },
+      {
+        "name": "mcp_servers_subscribe",
+        "title": "Subscribe to MCP event",
+        "blurb": "Subscribes the team to an MCP server's event; each occurrence becomes a team event.",
+        "progressive": "Subscribing to MCP event",
+        "done": "Subscribed to MCP event",
+        "progressiveMany": "Subscribing to {n} MCP events",
+        "doneMany": "Subscribed to {n} MCP events",
+        "subjectKey": "name",
+        "result": "none"
+      },
+      {
+        "name": "mcp_servers_unsubscribe",
+        "title": "Unsubscribe from MCP event",
+        "blurb": "Removes a subscription to an MCP server's event.",
+        "progressive": "Unsubscribing from MCP event",
+        "done": "Unsubscribed from MCP event",
+        "progressiveMany": "Unsubscribing from {n} MCP events",
+        "doneMany": "Unsubscribed from {n} MCP events",
+        "subjectKey": "subscriptionId",
+        "result": "none"
+      },
+      {
         "name": "sessions_get",
         "title": "Read session",
         "blurb": "Reads a session tree: the chat or agent, its sessions, pull requests and latest messages.",
@@ -2630,6 +2663,9 @@
       { "name": "mcp_servers_list", "refs": "" },
       { "name": "mcp_servers_create", "refs": "" },
       { "name": "mcp_servers_delete", "refs": "" },
+      { "name": "mcp_servers_events", "refs": "" },
+      { "name": "mcp_servers_subscribe", "refs": "" },
+      { "name": "mcp_servers_unsubscribe", "refs": "" },
       { "name": "sessions_get", "refs": "session@root" },
       { "name": "sessions_list", "refs": "list:session@" },
       { "name": "sessions_history", "refs": "" },

@@ -3,20 +3,26 @@
 //! Header VALUES are the caller's secrets: never logged, never in an error
 //! text ([`Upstream`]'s `Debug` prints names only).
 
-use std::collections::{BTreeMap, HashMap};
-use std::sync::Arc;
-use std::time::Duration;
+use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
-use rmcp::model::{
-    CallToolRequestParams, CallToolResponse, CancelTaskParams, ClientConfig, GetSkillRequestParams, GetTaskParams, ReadResourceRequestParams,
-    ReadResourceResponse, UpdateTaskParams,
+use rmcp::model::{NotificationMetaObject, 
+    CallToolRequestParams, CallToolResponse, CancelTaskParams, ClientConfig, ClientRequest, CustomNotification, CustomRequest,
+    GetSkillRequestParams, GetTaskParams, ReadResourceRequestParams, ReadResourceResponse, ServerNotification, SubscriptionFilter,
+    UpdateTaskParams,
 };
-use rmcp::service::{ClientLifecycleMode, ClientServiceExt, RoleClient, RunningService, ServiceError};
+use rmcp::service::{
+    ClientLifecycleMode, ClientServiceExt, NotificationContext, PeerRequestOptions, RoleClient, RunningService, ServiceError,
+};
+use rmcp::ClientHandler;
 use rmcp::transport::streamable_http_client::{StreamableHttpClientTransportConfig, StreamableHttpError};
 use rmcp::transport::StreamableHttpClientTransport;
 use rmcp::{Peer, ServiceExt};
 use serde_json::{json, Map, Value};
 
+use crate::contract::events::{self, StreamEnd, StreamInput, StreamState};
 use crate::runtime::block_on;
 
 /// One HTTP MCP server with its headers RESOLVED.
@@ -170,14 +176,198 @@ fn client_config(client_name: &str, capabilities: &Value) -> ClientConfig {
     .expect("a client config")
 }
 
+/// A list-changed listener ([`Client::listen_list_changed`]): called with
+/// the notification's method.
+pub type ListChangedFn = Arc<dyn Fn(&str) + Send + Sync>;
+
+/// How many `notifications/events/*` that name no open stream are kept for
+/// a stream about to register (its request id is known only once sent).
+const ORPHANS_MAX: usize = 64;
+
+/// #EXP-2680: where the client's notifications go. rmcp hands every
+/// notification no `subscriptions/listen` stream claimed to the handler;
+/// this routes list_changed to the listeners and `notifications/events/*`
+/// to the [`Client::stream_events`] whose request id they name.
+#[derive(Default)]
+struct Taps {
+    list_changed: Mutex<Vec<ListChangedFn>>,
+    streams: Mutex<HashMap<String, tokio::sync::mpsc::UnboundedSender<Value>>>,
+    orphans: Mutex<VecDeque<(String, Value)>>,
+}
+
+impl Taps {
+    fn list_changed(&self, method: &str) {
+        let listeners = self.list_changed.lock().unwrap().clone();
+        for listener in listeners {
+            listener(method);
+        }
+    }
+
+    fn event(&self, key: String, notification: Value) {
+        let streams = self.streams.lock().unwrap();
+        match streams.get(&key) {
+            Some(tx) => {
+                let _ = tx.send(notification);
+            }
+            None => {
+                let mut orphans = self.orphans.lock().unwrap();
+                if orphans.len() >= ORPHANS_MAX {
+                    orphans.pop_front();
+                }
+                orphans.push_back((key, notification));
+            }
+        }
+    }
+
+    fn register(&self, key: &str, tx: tokio::sync::mpsc::UnboundedSender<Value>) {
+        let mut streams = self.streams.lock().unwrap();
+        let mut orphans = self.orphans.lock().unwrap();
+        orphans.retain(|(orphan, notification)| {
+            if orphan == key {
+                let _ = tx.send(notification.clone());
+                false
+            } else {
+                true
+            }
+        });
+        streams.insert(key.to_string(), tx);
+    }
+
+    fn unregister(&self, key: &str) {
+        self.streams.lock().unwrap().remove(key);
+    }
+}
+
+/// The client's rmcp handler: the config's `get_info`, notifications into
+/// [`Taps`].
+#[derive(Clone)]
+struct Handler {
+    config: ClientConfig,
+    taps: Arc<Taps>,
+}
+
+impl ClientHandler for Handler {
+    async fn on_tool_list_changed(&self, _context: NotificationContext<RoleClient>) {
+        self.taps.list_changed("notifications/tools/list_changed");
+    }
+
+    async fn on_custom_notification(&self, notification: CustomNotification, context: NotificationContext<RoleClient>) {
+        let method = notification.method.clone();
+        if events::list_changed_action(&method).is_some() {
+            self.taps.list_changed(&method);
+            return;
+        }
+        if !method.starts_with("notifications/events/") {
+            return;
+        }
+        // rmcp lifts `_meta` out of the params: put it back, the reducer
+        // reads the wire's shape.
+        let mut params = match notification.params {
+            Some(Value::Object(params)) => params,
+            _ => Map::new(),
+        };
+        // rmcp 3.11 swaps the notification's extensions out before its
+        // meta, so the `_meta` arrives inside `context.extensions`: either.
+        let id = context
+            .meta
+            .subscription_id()
+            .or_else(|| context.extensions.get::<NotificationMetaObject>().and_then(NotificationMetaObject::subscription_id));
+        let Some(id) = id.and_then(|id| serde_json::to_value(id).ok()) else { return };
+        params.insert("_meta".to_string(), json!({ events::SUBSCRIPTION_ID_META: id.clone() }));
+        self.taps.event(id.to_string(), json!({ "method": method, "params": params }));
+    }
+
+    fn get_info(&self) -> ClientConfig {
+        self.config.clone()
+    }
+}
+
+/// Aborts the client's background tasks (the listen stream) with the last
+/// clone.
+#[derive(Default)]
+struct Tasks(Mutex<Vec<tokio::task::JoinHandle<()>>>);
+
+impl Drop for Tasks {
+    fn drop(&mut self) {
+        for task in self.0.lock().unwrap().drain(..) {
+            task.abort();
+        }
+    }
+}
+
+/// #EXP-2680: how [`Client::stream_events`] ended.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum StreamOutcome {
+    /// `notifications/events/terminated`: never reopen.
+    Terminated,
+    /// The server answered the request: reopen from the cursor.
+    Graceful,
+    /// Silent for `deadAfterHeartbeats` heartbeats: reopen.
+    Dead,
+    /// The caller's stop flag.
+    Stopped,
+    /// The server does not advertise the events extension: nothing sent.
+    NotAdvertised,
+    /// The request failed (a JSON-RPC error, a closed transport).
+    Failed(ClientError),
+}
+
+impl StreamOutcome {
+    /// Reopen after it (with the reconnect delay)?
+    pub fn reopens(&self) -> bool {
+        matches!(self, StreamOutcome::Graceful | StreamOutcome::Dead | StreamOutcome::Failed(_))
+    }
+}
+
+/// #EXP-2680: one finished [`Client::stream_events`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EventStream {
+    pub outcome: StreamOutcome,
+    /// The last cursor the stream took (the open's when none came).
+    pub cursor: Option<String>,
+    /// An `active` arrived (the host resets its reconnect attempts).
+    pub active: bool,
+    /// The last `notifications/events/error` message.
+    pub last_error: Option<String>,
+}
+
+enum StreamMessage {
+    Forward(Vec<Value>, Option<String>),
+    Ended(EventStream),
+}
+
+/// How long a stream that got its answer waits for late notifications.
+const STREAM_DRAIN: Duration = Duration::from_millis(50);
+
+/// How often a stream reads its clock (the dead check and the stop flag).
+const STREAM_TICK: Duration = Duration::from_secs(1);
+
+/// #EXP-2680: `capabilities` with the events extension declared
+/// (`extensions["io.modelcontextprotocol/events"] = {}`): the event-stream
+/// connections' (the hub's own `client_capabilities` stay as they are).
+pub fn with_events_extension(capabilities: &Value) -> Value {
+    let mut capabilities = match capabilities {
+        Value::Object(map) => map.clone(),
+        _ => Map::new(),
+    };
+    let extensions = capabilities.entry("extensions").or_insert_with(|| json!({}));
+    if !extensions.is_object() {
+        *extensions = json!({});
+    }
+    extensions.as_object_mut().unwrap().insert(events::EXTENSION.to_string(), json!({}));
+    Value::Object(capabilities)
+}
+
 /// A connected client (the handshake done). Cheap to share; dropping the
 /// last clone closes the connection.
 #[derive(Clone)]
 pub struct Client {
     name: Arc<str>,
     peer: Peer<RoleClient>,
+    taps: Arc<Taps>,
+    tasks: Arc<Tasks>,
     // Keeps the service task alive while any clone lives.
-    _service: Arc<RunningService<RoleClient, ClientConfig>>,
+    _service: Arc<RunningService<RoleClient, Handler>>,
     // VAPP-239: a stdio server's process, killed when the last clone drops.
     _child: Option<Arc<std::sync::Mutex<tokio::process::Child>>>,
 }
@@ -291,7 +481,8 @@ impl Client {
         A: Send + 'static,
     {
         let name: Arc<str> = name.into();
-        let config = client_config(client_name, capabilities.unwrap_or(&json!({})));
+        let taps = Arc::new(Taps::default());
+        let handler = Handler { config: client_config(client_name, capabilities.unwrap_or(&json!({}))), taps: taps.clone() };
         let lifecycle = capabilities.map(|_| ClientLifecycleMode::Auto {
             preferred_versions: vec![rmcp::model::ProtocolVersion::LATEST],
             legacy_version: Some(rmcp::model::ProtocolVersion::LATEST_WITH_INITIALIZE),
@@ -300,8 +491,8 @@ impl Client {
         let service = block_on(async move {
             timed(timeout, async {
                 let started = match lifecycle {
-                    Some(lifecycle) => config.serve_with_lifecycle(transport(), lifecycle).await,
-                    None => config.serve(transport()).await,
+                    Some(lifecycle) => handler.serve_with_lifecycle(transport(), lifecycle).await,
+                    None => handler.serve(transport()).await,
                 };
                 started.map_err(|err| match err {
                     rmcp::service::ClientInitializeError::JsonRpcError(error) => {
@@ -314,7 +505,7 @@ impl Client {
             })
             .await
         })?;
-        Ok(Client { name, peer: service.peer().clone(), _service: Arc::new(service), _child: None })
+        Ok(Client { name, peer: service.peer().clone(), taps, tasks: Arc::default(), _service: Arc::new(service), _child: None })
     }
 
     pub fn name(&self) -> &str {
@@ -414,6 +605,106 @@ impl Client {
         block_on(async move { timed(timeout, async { peer.cancel_task(params).await.map_err(|err| service_error(&name, err)) }).await })
     }
 
+    /// The server's capabilities (discover's or initialize's) as JSON.
+    fn capabilities(&self) -> Value {
+        self.peer.peer_info().and_then(|info| serde_json::to_value(&info.capabilities).ok()).unwrap_or(Value::Null)
+    }
+
+    /// #EXP-2680: upstream.json `eventsAdvertised`: (the server declares the
+    /// events extension, its `listChanged`). Not advertised = no `events/*`
+    /// request is ever sent.
+    pub fn events_advertised(&self) -> (bool, bool) {
+        events::events_advertised(&self.capabilities())
+    }
+
+    /// #EXP-2680 (hub.json `events`): `on_change(method)` for every
+    /// `notifications/tools/list_changed` (and `notifications/events/
+    /// list_changed`). An older server sends them on its session anyway; a
+    /// 2026-07-28 server that advertises `tools.listChanged` gets ONE
+    /// `subscriptions/listen` (`listenFilter`, as far as rmcp's filter
+    /// carries it: the tools), held until the last clone drops. True when
+    /// a listen stream was opened.
+    pub fn listen_list_changed(&self, on_change: impl Fn(&str) + Send + Sync + 'static) -> bool {
+        self.taps.list_changed.lock().unwrap().push(Arc::new(on_change));
+        let Some(info) = self.peer.peer_info() else { return false };
+        let modern = serde_json::to_value(&info.protocol_version).ok() == serde_json::to_value(rmcp::model::ProtocolVersion::NO_INITIALIZE).ok();
+        let advertised = info.capabilities.tools.as_ref().is_some_and(|tools| tools.list_changed == Some(true));
+        if !modern || !advertised {
+            return false;
+        }
+        let (peer, taps, name) = (self.peer.clone(), self.taps.clone(), self.name.clone());
+        // `eventsListChanged` is not one of rmcp's filter fields (a
+        // notification outside rmcp's own kinds would end its stream): the
+        // tools only on the listen stream.
+        let filter = SubscriptionFilter::builder().tools_list_changed().build();
+        let task = crate::runtime::runtime().spawn(async move {
+            let mut subscription = match peer.listen(filter).await {
+                Ok(subscription) => subscription,
+                Err(err) => {
+                    log::info!("[emcp] {name}: subscriptions/listen refused ({err})");
+                    return;
+                }
+            };
+            loop {
+                match subscription.next().await {
+                    Ok(Some(ServerNotification::ToolListChangedNotification(_))) => taps.list_changed("notifications/tools/list_changed"),
+                    Ok(Some(_)) => {}
+                    Ok(None) => break,
+                    Err(err) => {
+                        log::info!("[emcp] {name}: the listen stream failed ({err})");
+                        break;
+                    }
+                }
+            }
+        });
+        self.tasks.0.lock().unwrap().push(task);
+        true
+    }
+
+    /// #EXP-2680 (hub.json `events`, SEP-3415 §Push-Based Delivery): ONE
+    /// `events/stream {name, arguments, cursor, heartbeatMs}`, blocking
+    /// until it ends. Every notification naming its request id (the
+    /// subscription id), the final result and a clock tick go through
+    /// [`events::event_stream_step`]; each non-empty forward reaches
+    /// `sink(items, cursor)` on THIS thread. `stop` set = the request is
+    /// cancelled ([`StreamOutcome::Stopped`]). A server that does not
+    /// advertise the extension gets nothing ([`StreamOutcome::NotAdvertised`]).
+    pub fn stream_events(
+        &self,
+        name: &str,
+        arguments: Value,
+        cursor: Option<&str>,
+        heartbeat_ms: u64,
+        stop: Arc<AtomicBool>,
+        mut sink: impl FnMut(Vec<Value>, Option<&str>),
+    ) -> EventStream {
+        let opened = cursor.map(str::to_string);
+        if !self.events_advertised().0 {
+            return EventStream { outcome: StreamOutcome::NotAdvertised, cursor: opened, active: false, last_error: None };
+        }
+        let params = json!({ "name": name, "arguments": arguments, "cursor": cursor, "heartbeatMs": heartbeat_ms });
+        let (peer, taps, label) = (self.peer.clone(), self.taps.clone(), self.name.clone());
+        let (tx, rx) = std::sync::mpsc::channel::<StreamMessage>();
+        crate::runtime::runtime().spawn(async move {
+            let ended = run_stream(peer, taps, label, params, opened, stop, &tx).await;
+            let _ = tx.send(StreamMessage::Ended(ended));
+        });
+        loop {
+            match rx.recv() {
+                Ok(StreamMessage::Forward(items, cursor)) => sink(items, cursor.as_deref()),
+                Ok(StreamMessage::Ended(ended)) => return ended,
+                Err(_) => {
+                    return EventStream {
+                        outcome: StreamOutcome::Failed(ClientError::Transport(format!("{}: the stream task died", self.name))),
+                        cursor: cursor.map(str::to_string),
+                        active: false,
+                        last_error: None,
+                    }
+                }
+            }
+        }
+    }
+
     /// #NEW-148: whether the server declared the skills extension.
     pub fn supports_skills(&self) -> bool {
         self.peer.peer_info().is_some_and(|info| info.capabilities.supports_skills())
@@ -475,6 +766,93 @@ impl Client {
     }
 }
 
+/// The body of [`Client::stream_events`], on emcp's runtime.
+async fn run_stream(
+    peer: Peer<RoleClient>,
+    taps: Arc<Taps>,
+    name: Arc<str>,
+    params: Value,
+    cursor: Option<String>,
+    stop: Arc<AtomicBool>,
+    out: &std::sync::mpsc::Sender<StreamMessage>,
+) -> EventStream {
+    let ended = |state: &StreamState, outcome: StreamOutcome| EventStream {
+        outcome,
+        cursor: state.cursor.clone(),
+        active: state.active,
+        last_error: state.last_error.clone(),
+    };
+    let request = ClientRequest::CustomRequest(CustomRequest::new(events::STREAM_METHOD, Some(params)));
+    let mut handle = match peer.send_cancellable_request(request, PeerRequestOptions::no_options()).await {
+        Ok(handle) => handle,
+        Err(err) => return ended(&StreamState::new(Value::Null, cursor, 0), StreamOutcome::Failed(service_error(&name, err))),
+    };
+    let id = serde_json::to_value(&handle.id).unwrap_or(Value::Null);
+    let key = id.to_string();
+    let (tx, mut notes) = tokio::sync::mpsc::unbounded_channel::<Value>();
+    taps.register(&key, tx);
+    let started = Instant::now();
+    let at = move || started.elapsed().as_millis() as u64;
+    let mut state = StreamState::new(id, cursor, 0);
+    let mut tick = tokio::time::interval(STREAM_TICK);
+    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    let step = |state: &mut StreamState, input: StreamInput| {
+        let forwards = events::event_stream_step(state, at(), &input);
+        if !forwards.is_empty() {
+            let _ = out.send(StreamMessage::Forward(forwards, state.cursor.clone()));
+        }
+    };
+    let mut failed = None;
+    let mut stopped = false;
+    let mut answered = false;
+    while state.ended.is_none() {
+        tokio::select! {
+            biased;
+            Some(note) = notes.recv() => step(&mut state, StreamInput::Notification(note)),
+            response = &mut handle.rx => {
+                answered = true;
+                // The notifications sent before the answer come first. rmcp
+                // runs each notification's handler as its own task while
+                // the answer goes straight to this request, so the last
+                // ones may still be on their way: drained until quiet.
+                while let Ok(Some(note)) = tokio::time::timeout(STREAM_DRAIN, notes.recv()).await {
+                    step(&mut state, StreamInput::Notification(note));
+                }
+                if state.ended.is_some() {
+                    break;
+                }
+                match response {
+                    Ok(Ok(result)) => step(&mut state, StreamInput::Result(serde_json::to_value(result).unwrap_or(Value::Null))),
+                    Ok(Err(err)) => failed = Some(service_error(&name, err)),
+                    Err(_) => failed = Some(ClientError::Transport(format!("{name}: the connection closed"))),
+                }
+                break;
+            }
+            _ = tick.tick() => {
+                if stop.load(Ordering::SeqCst) {
+                    stopped = true;
+                    break;
+                }
+                step(&mut state, StreamInput::Tick);
+            }
+        }
+    }
+    taps.unregister(&key);
+    if !answered {
+        // Dead, terminated or stopped: the request goes.
+        let _ = handle.cancel(Some("the stream ended".to_string())).await;
+    }
+    let outcome = match (state.ended, failed, stopped) {
+        (Some(StreamEnd::Terminated), _, _) => StreamOutcome::Terminated,
+        (Some(StreamEnd::Graceful), _, _) => StreamOutcome::Graceful,
+        (Some(StreamEnd::Dead), _, _) => StreamOutcome::Dead,
+        (None, Some(err), _) => StreamOutcome::Failed(err),
+        (None, None, true) => StreamOutcome::Stopped,
+        (None, None, false) => StreamOutcome::Graceful,
+    };
+    ended(&state, outcome)
+}
+
 /// #NEW-148: one `tools/call` round's answer ([`Client::call_once`]).
 #[derive(Clone, Debug, PartialEq)]
 pub enum CallOutcome {
@@ -491,4 +869,121 @@ pub enum CallOutcome {
 /// make a single call per process (the CLI) or per user action.
 pub fn call_once(upstream: &Upstream, client_name: &str, tool: &str, arguments: Value, timeout: Duration) -> Result<Value, ClientError> {
     Client::connect(upstream, client_name, timeout)?.call(tool, arguments, timeout)
+}
+
+#[cfg(test)]
+mod tests {
+    //! #EXP-2680: a fake upstream over an in-memory pipe: `events/stream`
+    //! delivers a gap and an event through [`Client::stream_events`], and
+    //! an unscoped `notifications/tools/list_changed` reaches the listener.
+
+    use super::*;
+    use rmcp::model::{CustomResult, GetMeta, RequestId, ServerConfig, ToolListChangedNotification};
+    use rmcp::service::RequestContext;
+    use rmcp::{ErrorData, RoleServer, ServerHandler};
+
+    struct FakeEvents;
+
+    async fn notify(context: &RequestContext<RoleServer>, method: &str, params: Value, id: RequestId) {
+        let mut notification = CustomNotification::new(method, Some(params));
+        notification.get_meta_mut().set_subscription_id(id);
+        context.peer.send_notification(ServerNotification::CustomNotification(notification)).await.unwrap();
+    }
+
+    impl ServerHandler for FakeEvents {
+        fn get_info(&self) -> ServerConfig {
+            serde_json::from_value(json!({
+                "protocolVersion": rmcp::model::ProtocolVersion::LATEST,
+                "capabilities": { "tools": {}, "extensions": { events::EXTENSION: {} } },
+                "serverInfo": { "name": "fake-events", "version": "0" },
+            }))
+            .unwrap()
+        }
+
+        async fn on_custom_request(&self, request: CustomRequest, context: RequestContext<RoleServer>) -> Result<CustomResult, ErrorData> {
+            assert_eq!(request.method, events::STREAM_METHOD);
+            let params = request.params.clone().unwrap_or_default();
+            assert_eq!(params["name"], "issue.created");
+            assert_eq!(params["cursor"], "c-1");
+            let id = context.id.clone();
+            notify(&context, "notifications/events/active", json!({ "cursor": "c-9", "truncated": true, "heartbeatMs": 30000 }), id.clone()).await;
+            // Another stream's event: ignored.
+            notify(
+                &context,
+                "notifications/events/event",
+                json!({ "eventId": "evt-0", "name": "issue.created", "timestamp": "2026-12-09T09:59:00Z", "data": {}, "cursor": "x" }),
+                RequestId::String("other".into()),
+            )
+            .await;
+            notify(
+                &context,
+                "notifications/events/event",
+                json!({ "eventId": "evt-1", "name": "issue.created", "timestamp": "2026-12-09T10:00:00Z", "data": { "id": "LIN-1" }, "cursor": "c-10" }),
+                id,
+            )
+            .await;
+            let _ = context
+                .peer
+                .send_notification(ServerNotification::ToolListChangedNotification(ToolListChangedNotification {
+                    method: Default::default(),
+                    extensions: Default::default(),
+                }))
+                .await;
+            Ok(CustomResult(json!({ "resultType": "complete" })))
+        }
+    }
+
+    #[test]
+    fn a_stream_delivers_a_gap_and_an_event() {
+        let (client_io, server_io) = tokio::io::duplex(64 * 1024);
+        crate::runtime::runtime().spawn(async move {
+            let (read, write) = tokio::io::split(server_io);
+            if let Ok(running) = FakeEvents.serve((read, write)).await {
+                let _ = running.waiting().await;
+            }
+        });
+        let capabilities = with_events_extension(&json!({}));
+        let client = Client::start(
+            "fake",
+            "emcp-test",
+            Some(&capabilities),
+            move || tokio::io::split(client_io),
+            Duration::from_secs(10),
+        )
+        .expect("connects");
+        assert_eq!(client.events_advertised(), (true, false));
+        let changed = Arc::new(Mutex::new(Vec::<String>::new()));
+        let seen = changed.clone();
+        assert!(!client.listen_list_changed(move |method| seen.lock().unwrap().push(method.to_string())), "no tools.listChanged: no listen");
+
+        let mut forwarded = Vec::new();
+        let ended = client.stream_events("issue.created", json!({}), Some("c-1"), 30_000, Arc::new(AtomicBool::new(false)), |items, cursor| {
+            forwarded.push((items, cursor.map(str::to_string)));
+        });
+        assert_eq!(ended.outcome, StreamOutcome::Graceful, "{forwarded:?}");
+        assert_eq!(ended.cursor.as_deref(), Some("c-10"), "{ended:?} {forwarded:?}");
+        assert!(ended.active);
+        let items: Vec<Value> = forwarded.iter().flat_map(|(items, _)| items.clone()).collect();
+        assert_eq!(
+            items,
+            vec![
+                json!({ "kind": "gap", "cursor": "c-9" }),
+                json!({ "kind": "event", "eventId": "evt-1", "name": "issue.created", "timestamp": "2026-12-09T10:00:00Z", "data": { "id": "LIN-1" }, "cursor": "c-10" }),
+            ]
+        );
+        assert_eq!(forwarded.last().unwrap().1.as_deref(), Some("c-10"));
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while changed.lock().unwrap().is_empty() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(changed.lock().unwrap().as_slice(), ["notifications/tools/list_changed"]);
+    }
+
+    #[test]
+    fn events_extension_is_added_to_the_capabilities() {
+        let declared = with_events_extension(&crate::contract::hub_client::client_capabilities());
+        assert_eq!(declared["extensions"][events::EXTENSION], json!({}));
+        assert_eq!(declared["extensions"]["io.modelcontextprotocol/tasks"], json!({}));
+        assert_eq!(declared["elicitation"], json!({ "form": {}, "url": {} }));
+    }
 }
