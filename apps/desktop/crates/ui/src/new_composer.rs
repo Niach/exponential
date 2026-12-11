@@ -24,7 +24,7 @@ use domain::new_composer::{
 use gpui::prelude::*;
 use gpui::{div, px, AnyElement, App, SharedString, Window};
 use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::{h_flex, ActiveTheme as _, Icon};
+use gpui_component::{h_flex, ActiveTheme as _, ElementExt as _, Icon};
 use serde_json::{json, Value};
 
 use crate::controls::WebControl as _;
@@ -97,6 +97,42 @@ pub(crate) fn tabs_tree(tabs: &ComposerTabs, icon: &dyn Fn(&ComposerTab) -> Stri
     })
 }
 
+/// #EXP-2696 (desktop): the quiet Tabs' header around its label (the
+/// glyph, its gap, the insets) and the gap between two headers.
+const TAB_CHROME_W: f32 = 50.;
+const TAB_GAP_W: f32 = 4.;
+/// The `···` button and its gap.
+const MORE_W: f32 = 32.;
+
+/// A header's width: its label at the Tabs' 14 px, plus the chrome.
+pub(crate) fn tab_width(label: &str, window: &Window) -> f32 {
+    let font = window.text_style().font();
+    let run = gpui::TextRun { len: label.len(), font, color: gpui::black(), background_color: None, underline: None, strikethrough: None };
+    let text = window.text_system().shape_line(SharedString::from(label.to_string()), px(14.), &[run], None);
+    f32::from(text.width).ceil() + TAB_CHROME_W
+}
+
+/// The row as wide as `room` lets it be: the fixture's `maxVisible` is the
+/// most, and a narrower card moves the last tabs into `···` too, the
+/// SELECTED one never (it keeps the last visible place), the divider
+/// before the first device still shown. Pure.
+pub(crate) fn fit_tabs(mut tabs: ComposerTabs, room: f32, width: &dyn Fn(&ComposerTab) -> f32) -> ComposerTabs {
+    let room = room - MORE_W;
+    let total = |visible: &[ComposerTab]| visible.iter().map(width).sum::<f32>() + TAB_GAP_W * visible.len().saturating_sub(1) as f32;
+    while tabs.visible.len() > 1 && total(&tabs.visible) > room {
+        let Some(drop) = tabs.visible.iter().rposition(|tab| tab.value != tabs.selected) else { break };
+        let tab = tabs.visible.remove(drop);
+        tabs.overflow.insert(0, ComposerTab { separator_before: false, ..tab });
+    }
+    let mut seen_device = false;
+    for tab in &mut tabs.visible {
+        let is_device = tab.kind == ComposerTabKind::Device;
+        tab.separator_before = is_device && !seen_device;
+        seen_device |= is_device;
+    }
+    tabs
+}
+
 /// The Tabs' change event name.
 const TABS_CHANGE: &str = "new-composer-tab";
 
@@ -136,8 +172,24 @@ impl eui_gpui::host::HostPlugin for TabsPlugin {
 
 /// THE genUI Tabs of the top row, in their own surface (`key` namespaces
 /// the kept state), `selected` written to `/tab`.
-pub(crate) fn tabs_element(key: &str, tree: Value, selected: String, on_pick: OnNewPick) -> AnyElement {
+/// The headers' painted widths by label ([`fit_tabs`] reads them).
+pub(crate) type TabWidths = Rc<RefCell<std::collections::HashMap<String, f32>>>;
+
+/// A header's width: as painted, else the label's estimate scaled by how
+/// the painted ones compared to theirs.
+pub(crate) fn header_width(label: &str, widths: &TabWidths, window: &Window) -> f32 {
+    let widths = widths.borrow();
+    if let Some(width) = widths.get(label) {
+        return *width;
+    }
+    let (painted, estimated) = widths.iter().fold((0., 0.), |(painted, estimated), (label, width)| (painted + width, estimated + tab_width(label, window)));
+    let scale = if estimated > 0. { painted / estimated } else { 1. };
+    tab_width(label, window) * scale
+}
+
+pub(crate) fn tabs_element(key: &str, tree: Value, selected: String, on_pick: OnNewPick, widths: TabWidths) -> AnyElement {
     let key = SharedString::from(format!("{key}-new-composer-tabs"));
+    let labels: Vec<String> = tree["props"]["tabs"].as_array().map(|tabs| tabs.iter().map(|tab| tab["label"].as_str().unwrap_or_default().to_string()).collect()).unwrap_or_default();
     crate::picker::deferred(move |window, cx| {
         let slot = window.use_keyed_state(key.clone(), cx, |window, cx| {
             let on_pick = Rc::new(RefCell::new(None));
@@ -148,6 +200,8 @@ pub(crate) fn tabs_element(key: &str, tree: Value, selected: String, on_pick: On
                     theme: eui_core::themes::builtin_theme(crate::exponential_ui_host::THEME_ID),
                     mode: eui_core::theme::Mode::Dark,
                     host: plugin,
+                    // #EXP-2696: laid out wide, the host's box hugs the tabs.
+                    width: Some(crate::select_host::HUG_LAYOUT_WIDTH),
                     ..Default::default()
                 };
                 eui_gpui::view::SurfaceView::new(options, window, cx)
@@ -159,7 +213,10 @@ pub(crate) fn tabs_element(key: &str, tree: Value, selected: String, on_pick: On
             *slot.on_pick.borrow_mut() = Some((on_pick.clone(), handle));
             if slot.shown != tree {
                 slot.shown = tree.clone();
-                if let Ok(nested) = serde_json::from_value::<eui_core::types::NestedNode>(tree.clone()) {
+                // A row around the Tabs so they hug their headers (a root
+                // node fills the surface's width).
+                let row = json!({"id": "new-composer-tabs-row", "component": "Box", "style": {"display": "flex", "flexDirection": "row"}, "children": [tree.clone()]});
+                if let Ok(nested) = serde_json::from_value::<eui_core::types::NestedNode>(row) {
                     slot.view.update(cx, |view, cx| view.set_nested(nested, cx));
                 }
                 slot.selected.clear();
@@ -172,7 +229,25 @@ pub(crate) fn tabs_element(key: &str, tree: Value, selected: String, on_pick: On
             }
             slot.view.clone()
         });
-        div().id(key.clone()).flex().min_w_0().overflow_hidden().child(view).into_any_element()
+        let width = crate::select_host::hug_width(&view, &NEW_COMPOSER.test_ids.tabs, &key, window, cx);
+        // Each header as painted (`<tabs>.tab.<i>`), for the next fit.
+        let mut changed = false;
+        {
+            let surface = view.read(cx);
+            let mut widths = widths.borrow_mut();
+            for (index, label) in labels.iter().enumerate() {
+                let Some(frame) = surface.index_of(&format!("{}.tab.{index}", NEW_COMPOSER.test_ids.tabs)).and_then(|node| surface.frame(node)) else { continue };
+                if frame.w > 0. && widths.get(label).is_none_or(|width| (width - frame.w).abs() > 0.5) {
+                    widths.insert(label.clone(), frame.w);
+                    changed = true;
+                }
+            }
+        }
+        if changed {
+            window.refresh();
+        }
+        // Its headers' width; it gives way before `···` if the fit was off.
+        div().id(key.clone()).flex_shrink(1.).min_w_0().w(px(width)).overflow_hidden().child(view).into_any_element()
     })
     .into_any_element()
 }
@@ -234,7 +309,7 @@ pub(crate) fn team_filter_change(current: &TeamFilter, raw: &str, team_ids: &[St
 }
 
 /// THE team filter (`new-composer-teams`).
-pub(crate) fn team_filter_select(key: &str, filter: &TeamFilter, teams: &[FilterTeam], disabled: bool, on_set: Rc<dyn Fn(TeamFilter, &mut Window, &mut App)>) -> AnyElement {
+pub(crate) fn team_filter_select(key: &str, filter: &TeamFilter, teams: &[FilterTeam], disabled: bool, dev_open: bool, on_set: Rc<dyn Fn(TeamFilter, &mut Window, &mut App)>) -> AnyElement {
     let mut props = team_filter_props(filter, teams);
     if disabled {
         props["disabled"] = json!(true);
@@ -248,7 +323,7 @@ pub(crate) fn team_filter_select(key: &str, filter: &TeamFilter, teams: &[Filter
         }
     });
     let id = SharedString::from(format!("{key}-{}", NEW_COMPOSER.test_ids.team_filter));
-    crate::select_host::SelectHost { key: id.clone(), element_id: id, props, mount: None, style: None, open: false, open_on_mount: false, on_change }.render()
+    crate::select_host::SelectHost { key: id.clone(), element_id: id, props, mount: Some(crate::select_host::Hosted::Hug), style: None, open: false, open_on_mount: dev_open, on_change }.render()
 }
 
 /// The `···` menu's Select props: the tabs that did not fit, then Discard
@@ -319,14 +394,31 @@ pub(crate) fn window_buttons(key: &str, expanded: bool, on_expand: OnNewPress, o
 
 /// THE TOP ROW: the tabs and `···` on the left (they give way first), the
 /// team filter and the window buttons pinned right.
-pub(crate) fn top_row(key: &str, tabs: AnyElement, more: Option<AnyElement>, filter: Option<AnyElement>, end: Vec<AnyElement>) -> AnyElement {
+pub(crate) fn top_row(key: &str, tabs: AnyElement, more: Option<AnyElement>, filter: Option<AnyElement>, end: Vec<AnyElement>, room: Rc<std::cell::Cell<f32>>) -> AnyElement {
     h_flex()
         .id(SharedString::from(format!("{key}-{}-top", NEW_COMPOSER.test_ids.root)))
         .w_full()
         .min_w_0()
         .items_center()
         .gap_1()
-        .child(h_flex().flex_1().min_w_0().items_center().gap_1().overflow_hidden().child(tabs).children(more))
+        .child(
+            h_flex()
+                .flex_1()
+                .min_w_0()
+                .items_center()
+                .gap_1()
+                .overflow_hidden()
+                .child(tabs)
+                .children(more)
+                // The tabs' room ([`fit_tabs`]): a change redraws once.
+                .on_prepaint(move |bounds, window, _| {
+                    let width = f32::from(bounds.size.width);
+                    if (room.get() - width).abs() > 0.5 {
+                        room.set(width);
+                        window.refresh();
+                    }
+                }),
+        )
         .child(h_flex().flex_shrink_0().items_center().gap_0p5().children(filter).children(end))
         .into_any_element()
 }
@@ -448,6 +540,24 @@ mod tests {
         // Pressing All resets.
         assert_eq!(team_filter_change(&TeamFilter::Teams(vec!["t2".into()]), "t2,all", &ids), TeamFilter::All);
         assert_eq!(team_filter_props(&TeamFilter::Teams(vec!["t1".into(), "t3".into()]), &teams)["placeholder"], "2 teams");
+    }
+
+    /// A narrow row moves the last tabs into `···`, never the selected
+    /// one, and keeps the divider before the device it shows.
+    #[test]
+    fn a_narrow_row_fits_its_tabs() {
+        let agents = vec![agent("a0", "Assistant", "assistant", 0.), agent("a1", "Builder", "agent", 1.), agent("a2", "Release", "agent", 2.)];
+        let devices = vec![ComposerTabsDevice { id: "d1".into(), name: "mint".into(), online: true, coding: true }];
+        let tabs = composer_tabs(&agents, Some("u1"), &devices, Some("device:d1"), ComposerFormFactor::Wide);
+        assert_eq!(tabs.visible.len(), 5);
+        let fitted = fit_tabs(tabs.clone(), 3. * 100. + 2. * TAB_GAP_W + MORE_W, &|_| 100.);
+        let shown: Vec<&str> = fitted.visible.iter().map(|tab| tab.value.as_str()).collect();
+        assert_eq!(shown, ["issue", "agent:a0", "device:d1"]);
+        assert!(fitted.visible[2].separator_before);
+        let hidden: Vec<&str> = fitted.overflow.iter().map(|tab| tab.value.as_str()).collect();
+        assert_eq!(hidden, ["agent:a1", "agent:a2"]);
+        // Room enough: nothing moves.
+        assert_eq!(fit_tabs(tabs.clone(), 10_000., &|_| 100.), tabs);
     }
 
     #[test]

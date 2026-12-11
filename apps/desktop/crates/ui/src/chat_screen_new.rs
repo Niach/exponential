@@ -77,7 +77,9 @@ impl ChatScreenView {
             .iter()
             .map(|device| ComposerTabsDevice {
                 id: device.device_id.clone(),
-                name: device.label.clone(),
+                // The machine's own name: the picker line's " — This device"
+                // / " — <owner>" stays in the device Select.
+                name: device.label.split(" — ").next().unwrap_or_default().to_string(),
                 // The launch candidates ARE the online coding devices.
                 online: device.description.is_none() || device.is_own,
                 coding: !device.agents.is_empty() || device.is_own,
@@ -126,6 +128,44 @@ impl ChatScreenView {
         }
         if tab.kind == ComposerTabKind::Issue {
             self.ensure_issue_draft(window, cx);
+        }
+    }
+
+    /// #EXP-2696 (DEV-ONLY, `EXP_DEV_NEW_COMPOSER_TAB`): Home starts on the
+    /// capture's tab once it is in the row: `agent` = the first team agent
+    /// whose definition pins a model (else the first team agent), `device`
+    /// = the first online coding device other than this IDE.
+    pub(super) fn dev_tab(&mut self, cx: &App) {
+        if !matches!(self.presentation, Presentation::Page) {
+            return;
+        }
+        let tabs = self.new_tabs(cx);
+        let agents = self.tab_agents(cx);
+        let all: Vec<&ComposerTab> = tabs.visible.iter().chain(tabs.overflow.iter()).collect();
+        // Presence is only known once the devices caught up (before, an
+        // offline machine still reads as online).
+        let devices_known = Store::global(cx).collections().devices.read(cx).is_caught_up();
+        let agent_of = |tab: &ComposerTab| tab.target_id().and_then(|id| agents.iter().find(|agent| agent.id == id));
+        let picked = crate::screens::take_dev_new_composer_tab(|kind| {
+            let tab = match kind {
+                "issue" => all.iter().find(|tab| tab.kind == ComposerTabKind::Issue),
+                "assistant" => all.iter().find(|tab| agent_of(tab).is_some_and(|agent| agent.is_assistant())),
+                "agent" => {
+                    let team = |tab: &&&ComposerTab| tab.kind == ComposerTabKind::Agent && agent_of(tab).is_some_and(|agent| !agent.is_assistant());
+                    all.iter().filter(team).find(|tab| agent_of(tab).is_some_and(|agent| agent.model.is_some())).or_else(|| all.iter().find(team))
+                }
+                // ANOTHER machine (the capture's stub), waited for: this
+                // IDE's own entry is there first and can drop out again.
+                "device" if devices_known => {
+                    let own = |tab: &&&ComposerTab| self.device.devices.iter().any(|device| device.is_own && Some(device.device_id.as_str()) == tab.target_id());
+                    all.iter().filter(|tab| tab.kind == ComposerTabKind::Device).find(|tab| !own(tab))
+                }
+                _ => None,
+            };
+            tab.map(|tab| tab.value.clone())
+        });
+        if picked.is_some() {
+            self.tab_pick = picked;
         }
     }
 
@@ -389,7 +429,10 @@ impl ChatScreenView {
     /// field (FEED-219), its state is clamped to what the viewer has now.
     /// An old `newChat:<team>` row is read once as the text.
     pub(super) fn restore_draft(&mut self, window: &mut Window, cx: &mut gpui::Context<Self>) {
-        if self.restored || !navigation::shapes_ready(cx) {
+        // The drafts must have caught up first: a cached row from an earlier
+        // run (deleted since) would come back, and an empty collection still
+        // syncing would mark the draft restored with nothing in it.
+        if self.restored || !navigation::shapes_ready(cx) || !crate::composer_drafts::ready(cx) {
             return;
         }
         self.restored = true;
@@ -511,8 +554,21 @@ impl ChatScreenView {
     // ── rendering ─────────────────────────────────────────────────────────
 
     /// THE TOP ROW: the tabs, `···`, the team filter, expand and close.
-    pub(super) fn render_top_row(&self, cx: &mut gpui::Context<Self>) -> AnyElement {
-        let tabs = self.new_tabs(cx);
+    pub(super) fn render_top_row(&self, window: &mut Window, cx: &mut gpui::Context<Self>) -> AnyElement {
+        let key = if self.in_dialog() { "dialog" } else { "home" };
+        // #EXP-2696 (desktop): as many tabs as the row has room for.
+        let room = window
+            .use_keyed_state(SharedString::from(format!("{key}-new-composer-room")), cx, |_, _| Rc::new(std::cell::Cell::new(0f32)))
+            .read(cx)
+            .clone();
+        let widths: crate::new_composer::TabWidths = window
+            .use_keyed_state(SharedString::from(format!("{key}-new-composer-tab-widths")), cx, |_, _| Rc::new(std::cell::RefCell::new(std::collections::HashMap::new())))
+            .read(cx)
+            .clone();
+        let mut tabs = self.new_tabs(cx);
+        if room.get() > 0. {
+            tabs = crate::new_composer::fit_tabs(tabs, room.get(), &|tab| crate::new_composer::header_width(&tab.label, &widths, window));
+        }
         let agents = self.tab_agents(cx);
         let icon_cx: &App = cx;
         let icons: std::collections::HashMap<String, String> = tabs
@@ -523,7 +579,6 @@ impl ChatScreenView {
             .collect();
         let icon = |tab: &ComposerTab| icons.get(&tab.value).cloned().unwrap_or_default();
         let color = |tab: &ComposerTab| crate::new_composer::tab_icon_color(tab, &agents);
-        let key = if self.in_dialog() { "dialog" } else { "home" };
         let view = cx.entity().downgrade();
         let pick: crate::new_composer::OnNewPick = Rc::new({
             let view = view.clone();
@@ -534,7 +589,7 @@ impl ChatScreenView {
             }
         });
         let tree = crate::new_composer::tabs_tree(&tabs, &icon, &color);
-        let tabs_el = crate::new_composer::tabs_element(key, tree, tabs.selected.clone(), pick.clone());
+        let tabs_el = crate::new_composer::tabs_element(key, tree, tabs.selected.clone(), pick.clone(), widths);
         let can_discard = self.has_content(cx);
         let more_pick: crate::new_composer::OnNewPick = Rc::new({
             let view = view.clone();
@@ -559,6 +614,9 @@ impl ChatScreenView {
                 &self.team_filter,
                 &teams,
                 self.sending,
+                // DEV-ONLY (`EXP_DEV_COMPOSER_MENU=teams`): Home's filter
+                // starts open, the `new-composer-teams` capture.
+                !self.in_dialog() && crate::screens::dev_scope_picker(true),
                 Rc::new(move |next, window, cx| {
                     if let Some(view) = view.upgrade() {
                         view.update(cx, |this, cx| this.set_team_filter(next, window, cx));
@@ -586,7 +644,7 @@ impl ChatScreenView {
         } else {
             Vec::new()
         };
-        crate::new_composer::top_row(key, tabs_el, more, filter, end)
+        crate::new_composer::top_row(key, tabs_el, more, filter, end, room)
     }
 
     /// The Issue tab's title over the text (kept while another tab shows).
@@ -617,14 +675,14 @@ impl ChatScreenView {
         let mut values = Vec::new();
         for field in &row.fields {
             match field.id.as_str() {
-                "device" => values.push(device.clone().render()),
-                "account" => values.push(account.clone().render()),
+                "device" => values.push(device.clone().render_hug()),
+                "account" => values.push(account.clone().render_hug()),
                 "model" => match agent.as_ref() {
-                    Some(agent) => values.push(self.agent_model_select(key, agent, field.mode, cx).render()),
+                    Some(agent) => values.push(self.agent_model_select(key, agent, field.mode, cx).render_hug()),
                     None => {
                         let (model, effort) = self.launch_model_selects(key, cx);
-                        values.push(model.render());
-                        values.extend(effort.map(ContextSelect::render));
+                        values.push(model.render_hug());
+                        values.extend(effort.map(ContextSelect::render_hug));
                     }
                 },
                 "repository" if !runner.repos.is_empty() => {
@@ -650,7 +708,7 @@ impl ChatScreenView {
                                 }
                             })),
                         }
-                        .render(),
+                        .render_hug(),
                     );
                 }
                 _ => {}
@@ -691,7 +749,7 @@ impl ChatScreenView {
                 }
             }),
         };
-        let mut values = vec![pill.render(cx)];
+        let mut values = vec![pill.hosted(crate::select_host::Hosted::Hug)];
         if let Some(props) = self.issue_props.clone() {
             let creating = self.creating;
             values.extend(props.update(cx, |props, cx| props.property_selects("new-composer", creating, cx)));

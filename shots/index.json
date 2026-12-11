@@ -6477,6 +6477,13 @@
         "bytes": 16940,
         "sha256": "95b66d63eede8fb9c39fad30e10ab0a0939216184f4abf06d84e68b48415b02d"
       },
+      "desktop": {
+        "file": "shots/new-composer-agent/desktop.webp",
+        "width": 1800,
+        "height": 1125,
+        "bytes": 38882,
+        "sha256": "6ae281c4c8d365c0c42ed2fd883c2c4f2e88c04700683fcd30b6c42406c95c6a"
+      },
       "ios": {
         "file": "shots/new-composer-agent/ios.webp",
         "width": 828,
@@ -6492,6 +6499,13 @@
         "height": 1800,
         "bytes": 14716,
         "sha256": "e707fbb671356e14848155a822a4bdc4bc86aa6af0f5f6a60de6cdc0c3cb85e0"
+      },
+      "desktop": {
+        "file": "shots/new-composer-assistant/desktop.webp",
+        "width": 1800,
+        "height": 1125,
+        "bytes": 39224,
+        "sha256": "3c88786ac47dbdb0400c1e04ab735b4499eac4a10990106a24f3420fdd75e5ba"
       },
       "ios": {
         "file": "shots/new-composer-assistant/ios.webp",
@@ -6509,6 +6523,13 @@
         "bytes": 36540,
         "sha256": "8315939f26adc1ae9979c276568ff32a314642bbf2b2fe6e39610cee59036283"
       },
+      "desktop": {
+        "file": "shots/new-composer-context/desktop.webp",
+        "width": 1800,
+        "height": 1125,
+        "bytes": 55552,
+        "sha256": "3b5b559070f129d3a510dfbc978b7614dbc2c9051214907a35226a7b73252972"
+      },
       "ios": {
         "file": "shots/new-composer-context/ios.webp",
         "width": 828,
@@ -6524,6 +6545,13 @@
         "height": 1800,
         "bytes": 16036,
         "sha256": "b75a0092cbe296edfe1d4384ec3e51277cbde06a71a33c4b4917ac90673c2da7"
+      },
+      "desktop": {
+        "file": "shots/new-composer-device/desktop.webp",
+        "width": 1800,
+        "height": 1125,
+        "bytes": 40482,
+        "sha256": "3d50dc17f8bce5482c3c35d322c921b83d3ee7db51f96d7b30d0708efa6df096"
       },
       "ios": {
         "file": "shots/new-composer-device/ios.webp",
@@ -6541,6 +6569,13 @@
         "bytes": 20902,
         "sha256": "91f8be20b4ecdf67f8b3e7807330bf82b95cff03f4ef01c1ff4485fd2f8ba69f"
       },
+      "desktop": {
+        "file": "shots/new-composer-issue/desktop.webp",
+        "width": 1800,
+        "height": 1125,
+        "bytes": 41108,
+        "sha256": "f02faef2504bdcbf28a21c8e71b4d28f9a253a23a4946e8b2ebefd9616814718"
+      },
       "ios": {
         "file": "shots/new-composer-issue/ios.webp",
         "width": 828,
@@ -6556,6 +6591,13 @@
         "height": 1800,
         "bytes": 15518,
         "sha256": "17f6ea52138e6dddf8a85a660fad35876a4020e71550e2582b2fd042b6a9e67c"
+      },
+      "desktop": {
+        "file": "shots/new-composer-teams/desktop.webp",
+        "width": 1800,
+        "height": 1125,
+        "bytes": 42020,
+        "sha256": "9d68d501f1afc23eff2050fa07ebb3acc954cf8b5526787e5161f77a045fccb1"
       },
       "ios": {
         "file": "shots/new-composer-teams/ios.webp",

@@ -142,6 +142,16 @@ impl ContextSelect {
     }
 
     pub(crate) fn render(self) -> AnyElement {
+        self.render_mounted(None)
+    }
+
+    /// #EXP-2696: the value hugging its content (the New composer's bottom
+    /// row, where the values stand side by side).
+    pub(crate) fn render_hug(self) -> AnyElement {
+        self.render_mounted(Some(crate::select_host::Hosted::Hug))
+    }
+
+    fn render_mounted(self, mount: Option<crate::select_host::Hosted>) -> AnyElement {
         let props = self.props();
         let on_pick = self.on_pick.clone();
         let on_change: crate::select_host::OnSelectChange = Rc::new(move |value, window, cx| {
@@ -155,7 +165,7 @@ impl ContextSelect {
             key: SharedString::from(format!("{}-{}", self.key, self.slot.test_id())),
             element_id: SharedString::from(format!("{}-{}", self.key, self.slot.test_id())),
             props,
-            mount: None,
+            mount,
             style: None,
             open: false,
             open_on_mount: false,
