@@ -10,6 +10,8 @@ import SwiftUI
 ///   to the Tabs' own frame): a caller wraps it in a horizontal ScrollView
 ///   where the row may overflow.
 /// - `fill: true` spans the width it is given (equal headers).
+/// - `variant: .quiet` spans the width it is given too and scrolls itself
+///   sideways past it (no caller ScrollView).
 ///
 /// Each tab keeps its accessibility identifier: genUI's own tab elements are
 /// hidden from accessibility and an element per tab (label, count, selected
@@ -49,7 +51,11 @@ struct GenUITabsBar<Option: Hashable>: View {
     /// The room a hugging bar lays out in (its labels never wrap).
     private static var hugRoom: CGFloat { 1600 }
 
-    private var layoutWidth: CGFloat { fill ? max(width, 1) : Self.hugRoom }
+    /// The bar takes the width it is given (equal headers, or a quiet row
+    /// that scrolls itself), else it hugs its labels.
+    private var spans: Bool { fill || variant == .quiet }
+
+    private var layoutWidth: CGFloat { spans ? max(width, 1) : Self.hugRoom }
 
     private func key(_ index: Int) -> String { "\(index)" }
 
@@ -74,8 +80,8 @@ struct GenUITabsBar<Option: Hashable>: View {
             "id": .string("\(surfaceId)_root"),
             "component": .string("Stack"),
             "props": .object([
-                "direction": .string(fill ? "vertical" : "horizontal"),
-                "align": .string(fill ? "stretch" : "start"),
+                "direction": .string(spans ? "vertical" : "horizontal"),
+                "align": .string(spans ? "stretch" : "start"),
             ]),
             "children": .array([
                 .object([
@@ -93,8 +99,8 @@ struct GenUITabsBar<Option: Hashable>: View {
         let _ = { box.onPick = pick }()
         let current = tree()
         Color.clear
-            .frame(width: fill ? nil : tabsFrame.width, height: tabsFrame.height)
-            .frame(maxWidth: fill ? .infinity : nil)
+            .frame(width: spans ? nil : tabsFrame.width, height: tabsFrame.height)
+            .frame(maxWidth: spans ? .infinity : nil)
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
             .overlay(alignment: .topLeading) {
                 if let model {
@@ -107,7 +113,11 @@ struct GenUITabsBar<Option: Hashable>: View {
             }
             .clipped()
             .overlay(alignment: .topLeading) { tabElements }
-            .task { build(current) }
+            // A spanning bar waits for its width: a first layout in too little
+            // room would leave a quiet row scrolled.
+            .onChange(of: width, initial: true) { _, now in
+                if !spans || now > 0 { build(current) }
+            }
             .onChange(of: current) { _, next in _ = try? model?.setNested(json: next.compactString) }
     }
 
@@ -147,10 +157,13 @@ struct GenUITabsBar<Option: Hashable>: View {
         guard let index = model.index(of: Self.tabsId) else { return }
         let frame = model.frame(index)
         if frame.width > 0, frame.height > 0, frame != tabsFrame { tabsFrame = frame }
-        let tabs = model.nodes
-            .filter { !$0.hidden && $0.owner == Self.tabsId && $0.ownerComponent == "Tabs" && $0.part == "tab" }
+        let parts = model.nodes.filter { !$0.hidden && $0.owner == Self.tabsId && $0.ownerComponent == "Tabs" }
+        // A quiet row scrolls: its headers sit at their unscrolled frames.
+        let scrolled = parts.first { $0.part == "list" }.flatMap { model.scroll($0.index)?.offset.x } ?? 0
+        let tabs = parts
+            .filter { $0.part == "tab" }
             .sorted { $0.index < $1.index }
-            .map { model.frame($0.index) }
+            .map { model.frame($0.index).offsetBy(dx: -scrolled, dy: 0) }
         if tabs != tabFrames { tabFrames = tabs }
     }
 

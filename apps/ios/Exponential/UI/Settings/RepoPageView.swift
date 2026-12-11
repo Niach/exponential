@@ -178,25 +178,25 @@ struct RepoPageView: View {
     }
 }
 
-/// THE pill tabs over `copy.tabs` (the `SessionScreenTabs` pattern: each
-/// segment hugs its label, the strip scrolls sideways past the width).
+/// THE genUI Tabs (`quiet`) over `copy.tabs`: each tab hugs its label, the
+/// row scrolls sideways past the width.
 struct RepoTabStrip: View {
     let tab: RepoPage.Tab
     var onSelect: (RepoPage.Tab) -> Void = { _ in }
 
     var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            GenUITabsBar(
-                surfaceId: "repo-tabs",
-                options: RepoPage.tabs,
-                selection: tab,
-                label: \.label,
-                identifier: { "repo-tab-\($0.rawValue)" },
-                onSelect: onSelect
-            )
-            .padding(.horizontal, 16)
-        }
-        .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+        // #EXP-2696: `quiet` like Android (six pills crowd a phone): the row
+        // scrolls itself sideways.
+        GenUITabsBar(
+            surfaceId: "repo-tabs",
+            options: RepoPage.tabs,
+            selection: tab,
+            variant: .quiet,
+            label: \.label,
+            identifier: { "repo-tab-\($0.rawValue)" },
+            onSelect: onSelect
+        )
+        .padding(.horizontal, 16)
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.top, 8)
     }

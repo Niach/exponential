@@ -701,6 +701,8 @@ struct NewComposerLayout<Field: View, Above: View, Fields: View, Plus: View>: Vi
 
     @FocusState private var titleFocused: Bool
     @State private var fieldsWidth: CGFloat = 0
+    /// The room the tabs row leaves the Tabs (the row less `···`).
+    @State private var tabsWidth: CGFloat = 0
 
     /// One value's share of the row (the Issue tab has five fields, a
     /// chat tab three; the device's model + effort is one).
@@ -786,24 +788,23 @@ struct NewComposerLayout<Field: View, Above: View, Fields: View, Plus: View>: Vi
 
     private var tabsRow: some View {
         // ONE Tabs (`quiet`) over the visible tabs; the devices' divider is
-        // the first device tab's `separatorBefore`. It lays out in room
-        // enough for its labels (it hugs them); the row scrolls rather than
-        // clipping a long device name.
-        let room = tabs.visible.reduce(CGFloat(24)) { sum, tab in sum + (tab.kind == .device ? 240 : 130) }
-        return HStack(alignment: .top, spacing: 6) {
-            ScrollView(.horizontal, showsIndicators: false) {
-                ComposerTabsSurface(
-                    surfaceId: "composer-tabs", tabs: tabs.visible, icons: icons, iconColors: iconColors,
-                    selected: tabs.selected, maxWidth: room, onPick: onPickTab
-                )
-                .padding(.trailing, 12)
-            }
-            .mask {
-                HStack(spacing: 0) {
-                    Color.black
-                    LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing)
-                        .frame(width: 12)
+        // the first device tab's `separatorBefore`. It lays out in the row's
+        // own width and scrolls itself past it (a long device name).
+        HStack(alignment: .top, spacing: 6) {
+            // Mounted once the row's width is known: a first layout in too
+            // little room would leave the row scrolled.
+            ZStack(alignment: .topLeading) {
+                Color.clear.frame(height: 32)
+                if tabsWidth > 0 {
+                    ComposerTabsSurface(
+                        surfaceId: "composer-tabs", tabs: tabs.visible, icons: icons, iconColors: iconColors,
+                        selected: tabs.selected, maxWidth: tabsWidth, onPick: onPickTab
+                    )
                 }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background {
+                Color.clear.onGeometryChange(for: CGFloat.self) { $0.size.width } action: { tabsWidth = $0 }
             }
             moreMenu
         }
