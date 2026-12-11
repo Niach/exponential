@@ -47,6 +47,30 @@ fn model_options(choices: &[(&str, &str)], current: &str) -> Vec<ContextOption> 
     options
 }
 
+/// The model + effort Select's value (`model|effort`, the CLI default
+/// effort = empty), iOS `modelEffortSelect`.
+fn model_effort_value(model: &str, effort: &str) -> String {
+    format!("{model}|{effort}")
+}
+
+/// The model + effort Select's rows: per model, its CLI default effort
+/// (the model's label alone, `Opus`) then every level (`Opus · High`). A
+/// current model outside the list (a pinned id) still gets its rows.
+fn model_effort_options(models: &[(&str, &str)], efforts: &[(&str, &str)], current: &str) -> Vec<ContextOption> {
+    let defaults = [("", "")];
+    let efforts: Vec<(&str, &str)> = defaults.iter().copied().chain(efforts.iter().copied().filter(|(_, value)| !value.is_empty())).collect();
+    model_options(models, current)
+        .into_iter()
+        .flat_map(|model| {
+            efforts.iter().map(move |(label, value)| ContextOption {
+                value: model_effort_value(&model.value, value),
+                label: if value.is_empty() { model.label.clone() } else { format!("{} · {label}", model.label) },
+                ..Default::default()
+            })
+        })
+        .collect()
+}
+
 /// An issue description from the composer's text: the `[Image #N]`
 /// markers go (the files ride as the issue's Files).
 fn strip_image_markers(text: &str) -> String {
@@ -231,12 +255,44 @@ impl ChatScreenView {
 
     // ── the Issue tab ─────────────────────────────────────────────────────
 
-    /// The Issue tab's board: the picked one, else the window's active one.
+    /// The Issue tab's board, never empty while the filtered teams have one
+    /// (web `use-new-composer` `boardId`): the pick, else the screen's
+    /// board, else the remembered issue scope (scope-picker.json), else the
+    /// first board of the filtered teams. So the property Selects show
+    /// from the start (new-composer.json `bottomRow.issue`).
     pub(super) fn issue_board_id(&mut self, cx: &mut gpui::Context<Self>) -> Option<String> {
-        if self.issue_board.is_none() {
-            self.issue_board = navigation::new_issue_board(&self.nav, cx);
+        let usable = |this: &Self, id: &str, cx: &App| {
+            Store::global(cx).collections().boards.read(cx).get(id).is_some_and(|board| this.issue_team_in_filter(&board.team_id, cx))
+        };
+        if self.issue_board.as_deref().is_some_and(|id| usable(self, id, cx)) {
+            return self.issue_board.clone();
         }
-        self.issue_board.clone()
+        let screen = navigation::new_issue_board(&self.nav, cx).filter(|id| !id.is_empty());
+        let remembered = crate::scope_pill::resolve(crate::scope_pill::Surface::Issue, &crate::scope_pill::Open::default(), cx).board_id;
+        let found = [screen, remembered].into_iter().flatten().find(|id| usable(self, id, cx)).or_else(|| {
+            let collections = Store::global(cx).collections().clone();
+            collections
+                .teams_sorted(cx)
+                .into_iter()
+                .filter(|team| self.issue_team_in_filter(&team.id, cx))
+                .find_map(|team| collections.boards_in_team(&team.id, cx).into_iter().find(|board| board.team_id == team.id))
+                .map(|board| board.id)
+        });
+        // A restored pick whose board has not synced yet stays put.
+        if found.is_some() || self.issue_board.as_deref().is_some_and(str::is_empty) {
+            self.issue_board = found;
+        }
+        self.issue_board.clone().filter(|id| usable(self, id, cx))
+    }
+
+    /// A team the Issue tab may file into: a member team in the filter.
+    fn issue_team_in_filter(&self, team_id: &str, cx: &App) -> bool {
+        let member = Store::global(cx).collections().teams.read(cx).get(team_id).is_some();
+        member
+            && match &self.team_filter {
+                TeamFilter::All => true,
+                TeamFilter::Teams(ids) => ids.iter().any(|id| id == team_id),
+            }
     }
 
     /// The Issue tab's team (its board's).
@@ -562,12 +618,14 @@ impl ChatScreenView {
             .read(cx)
             .clone();
         let widths: crate::new_composer::TabWidths = window
-            .use_keyed_state(SharedString::from(format!("{key}-new-composer-tab-widths")), cx, |_, _| Rc::new(std::cell::RefCell::new(std::collections::HashMap::new())))
+            .use_keyed_state(SharedString::from(format!("{key}-new-composer-tab-widths")), cx, |_, _| Rc::new(std::cell::RefCell::new(crate::new_composer::TabMeasure::default())))
             .read(cx)
             .clone();
         let mut tabs = self.new_tabs(cx);
         if room.get() > 0. {
-            tabs = crate::new_composer::fit_tabs(tabs, room.get(), &|tab| crate::new_composer::header_width(&tab.label, &widths, window));
+            let metrics = widths.borrow().fit_metrics();
+            let more = self.has_content(cx);
+            tabs = crate::new_composer::fit_tabs(tabs, room.get(), &|tab| crate::new_composer::header_width(&tab.label, &widths, window), metrics, more);
         }
         let agents = self.tab_agents(cx);
         let icon_cx: &App = cx;
@@ -679,11 +737,7 @@ impl ChatScreenView {
                 "account" => values.push(account.clone().render_hug()),
                 "model" => match agent.as_ref() {
                     Some(agent) => values.push(self.agent_model_select(key, agent, field.mode, cx).render_hug()),
-                    None => {
-                        let (model, effort) = self.launch_model_selects(key, cx);
-                        values.push(model.render_hug());
-                        values.extend(effort.map(ContextSelect::render_hug));
-                    }
+                    None => values.push(self.launch_model_select(key, cx).render_hug()),
                 },
                 "repository" if !runner.repos.is_empty() => {
                     let repos = runner.repos.clone();
@@ -797,60 +851,47 @@ impl ChatScreenView {
         }
     }
 
-    /// A device tab's model and effort values (the launcher's picks): the
-    /// model always explicit (the device default when nothing is picked),
-    /// the effort's levels without a "default" row.
-    fn launch_model_selects(&self, key: &str, cx: &gpui::Context<Self>) -> (ContextSelect, Option<ContextSelect>) {
+    /// A device tab's model + effort value (new-composer.json `bottomRow.device`,
+    /// iOS `modelEffortSelect`): ONE Select over the launcher's picks, a
+    /// row per model × effort, the model always explicit (the device
+    /// default when nothing is picked), the CLI default effort = the model
+    /// alone. A pick moves both the launcher's model and its effort.
+    fn launch_model_select(&self, key: &str, cx: &gpui::Context<Self>) -> ContextSelect {
         use coding::CodingAgentExt as _;
         let Some(launch) = self.launch.as_ref() else {
-            return (ContextSelect::read(key, ContextSlot::Model, None, None, MENU_MODEL.to_string()), None);
+            return ContextSelect::read(key, ContextSlot::Model, None, None, MENU_MODEL.to_string());
         };
         let (models, picked) = launch.model_menu(cx);
         let current = Some(picked).filter(|model| !model.is_empty()).unwrap_or_else(|| launch.agent.default_model().to_string());
+        let menu = launch.composer_menu(cx);
+        let options = model_effort_options(models, menu.effort_choices, &current);
+        // An effort outside the levels reads as the model alone.
+        let value = Some(model_effort_value(&current, &menu.effort_picked))
+            .filter(|value| options.iter().any(|option| &option.value == value))
+            .unwrap_or_else(|| model_effort_value(&current, ""));
+        let placeholder = options.iter().find(|option| option.value == value).map(|option| option.label.clone()).unwrap_or_else(|| current.clone());
         let weak = cx.entity().downgrade();
-        let model = ContextSelect {
+        ContextSelect {
             key: key.to_string().into(),
             slot: ContextSlot::Model,
-            options: model_options(models, &current),
-            value: Some(current),
-            placeholder: MENU_MODEL.to_string(),
-            disabled: self.sending,
-            on_pick: Some(Rc::new(move |value, window, cx| {
-                if let Some(view) = weak.upgrade() {
-                    view.update(cx, |this, cx| {
-                        ChatScreenView::launch_access(this).pick_model(&value, window, cx);
-                        this.save_state(cx);
-                        cx.notify();
-                    });
-                }
-            })),
-        };
-        let menu = launch.composer_menu(cx);
-        let options: Vec<ContextOption> = menu
-            .effort_choices
-            .iter()
-            .filter(|(_, value)| !value.is_empty())
-            .map(|(label, value)| ContextOption { value: (*value).to_string(), label: (*label).to_string(), ..Default::default() })
-            .collect();
-        let weak = cx.entity().downgrade();
-        let effort = (!options.is_empty()).then(|| ContextSelect {
-            key: key.to_string().into(),
-            slot: ContextSlot::Effort,
-            value: Some(menu.effort_picked.clone()).filter(|value| options.iter().any(|option| &option.value == value)),
             options,
-            placeholder: menu.effort_label.to_string(),
+            value: Some(value),
+            placeholder,
             disabled: self.sending,
             on_pick: Some(Rc::new(move |value, window, cx| {
+                let Some((model, effort)) = value.split_once('|') else { return };
+                let (model, effort) = (model.to_string(), effort.to_string());
                 if let Some(view) = weak.upgrade() {
                     view.update(cx, |this, cx| {
-                        ChatScreenView::launch_access(this).pick_effort(&value, window, cx);
+                        let launch = ChatScreenView::launch_access(this);
+                        launch.pick_model(&model, window, cx);
+                        launch.pick_effort(&effort, window, cx);
                         this.save_state(cx);
                         cx.notify();
                     });
                 }
             })),
-        });
-        (model, effort)
+        }
     }
 
     // ── files ─────────────────────────────────────────────────────────────
@@ -1064,5 +1105,23 @@ mod tests {
         assert_eq!(options.len(), crate::coding_selects::model_choices_for(coding::CodingAgent::Claude).len());
         let pinned = model_options(crate::coding_selects::model_choices_for(coding::CodingAgent::Claude), "claude-x-1");
         assert_eq!(pinned.last().map(|option| option.label.as_str()), Some("claude-x-1"));
+    }
+
+    /// Model + effort is ONE Select (iOS `modelEffortSelect`): a row per
+    /// model × effort, `model|effort`, the CLI default = the model alone,
+    /// never a "Default" / "Effort" row.
+    #[test]
+    fn model_and_effort_are_one_select() {
+        let models = crate::coding_selects::model_choices_for(coding::CodingAgent::Claude);
+        let efforts = crate::coding_selects::effort_choices_for(coding::CodingAgent::Claude);
+        let options = model_effort_options(models, efforts, "opus");
+        assert_eq!(options.len(), models.len() * efforts.len());
+        let opus: Vec<(&str, &str)> = options.iter().filter(|option| option.value.starts_with("opus|")).map(|option| (option.value.as_str(), option.label.as_str())).collect();
+        assert_eq!(opus.first(), Some(&("opus|", "Opus")));
+        assert!(opus.contains(&("opus|high", "Opus · High")));
+        assert!(options.iter().all(|option| !option.label.contains("Default") && !option.label.contains("Effort") && !option.label.contains("default")));
+        assert_eq!(model_effort_value("opus", ""), "opus|");
+        let pinned = model_effort_options(models, efforts, "claude-x-1");
+        assert_eq!(pinned.last().map(|option| (option.value.as_str(), option.label.as_str())), Some(("claude-x-1|max", "claude-x-1 · Max")));
     }
 }

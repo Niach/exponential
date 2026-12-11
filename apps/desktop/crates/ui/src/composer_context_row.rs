@@ -41,8 +41,6 @@ pub(crate) enum ContextSlot {
     Model,
     /// #EXP-2696: a device tab's repository value.
     Repository,
-    /// #EXP-2696: a device tab's effort value (beside the model).
-    Effort,
 }
 
 impl ContextSlot {
@@ -54,7 +52,6 @@ impl ContextSlot {
             Self::Account => &ids.account,
             Self::Model => "new-composer-model",
             Self::Repository => "new-composer-repository",
-            Self::Effort => "new-composer-effort",
         }
     }
 
@@ -66,7 +63,6 @@ impl ContextSlot {
             Self::Account => &copy.account_title,
             Self::Model => crate::chat_screen::MENU_MODEL,
             Self::Repository => crate::chat_screen::MENU_REPOSITORY,
-            Self::Effort => "Effort",
         }
     }
 }

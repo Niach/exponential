@@ -104,25 +104,47 @@ const TAB_GAP_W: f32 = 4.;
 /// The `···` button and its gap.
 const MORE_W: f32 = 32.;
 
-/// A header's width: its label at the Tabs' 14 px, plus the chrome.
-pub(crate) fn tab_width(label: &str, window: &Window) -> f32 {
+/// A label's shaped width at the Tabs' 14 px.
+fn label_width(label: &str, window: &Window) -> f32 {
     let font = window.text_style().font();
     let run = gpui::TextRun { len: label.len(), font, color: gpui::black(), background_color: None, underline: None, strikethrough: None };
     let text = window.text_system().shape_line(SharedString::from(label.to_string()), px(14.), &[run], None);
-    f32::from(text.width).ceil() + TAB_CHROME_W
+    f32::from(text.width).ceil()
+}
+
+/// What the painted row measured, for the next fit: the gap between two
+/// headers, the divider's extra room, the row's own insets.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct FitMetrics {
+    pub gap: f32,
+    pub separator: f32,
+    pub inset: f32,
+}
+
+impl Default for FitMetrics {
+    fn default() -> Self {
+        Self { gap: TAB_GAP_W, separator: 0., inset: 0. }
+    }
 }
 
 /// The row as wide as `room` lets it be: the fixture's `maxVisible` is the
 /// most, and a narrower card moves the last tabs into `···` too, the
 /// SELECTED one never (it keeps the last visible place), the divider
-/// before the first device still shown. Pure.
-pub(crate) fn fit_tabs(mut tabs: ComposerTabs, room: f32, width: &dyn Fn(&ComposerTab) -> f32) -> ComposerTabs {
-    let room = room - MORE_W;
-    let total = |visible: &[ComposerTab]| visible.iter().map(width).sum::<f32>() + TAB_GAP_W * visible.len().saturating_sub(1) as f32;
-    while tabs.visible.len() > 1 && total(&tabs.visible) > room {
-        let Some(drop) = tabs.visible.iter().rposition(|tab| tab.value != tabs.selected) else { break };
-        let tab = tabs.visible.remove(drop);
-        tabs.overflow.insert(0, ComposerTab { separator_before: false, ..tab });
+/// before the first device still shown. `···` takes its room only when
+/// it shows (`more`: it lists something besides the tabs, Discard draft;
+/// else only once a tab goes into it). Pure.
+pub(crate) fn fit_tabs(mut tabs: ComposerTabs, room: f32, width: &dyn Fn(&ComposerTab) -> f32, metrics: FitMetrics, more: bool) -> ComposerTabs {
+    let total = |visible: &[ComposerTab]| {
+        let divider = if visible.iter().any(|tab| tab.kind == ComposerTabKind::Device) { metrics.separator } else { 0. };
+        metrics.inset + divider + visible.iter().map(width).sum::<f32>() + metrics.gap * visible.len().saturating_sub(1) as f32
+    };
+    if more || !tabs.overflow.is_empty() || total(&tabs.visible) > room {
+        let room = room - MORE_W;
+        while tabs.visible.len() > 1 && total(&tabs.visible) > room {
+            let Some(drop) = tabs.visible.iter().rposition(|tab| tab.value != tabs.selected) else { break };
+            let tab = tabs.visible.remove(drop);
+            tabs.overflow.insert(0, ComposerTab { separator_before: false, ..tab });
+        }
     }
     let mut seen_device = false;
     for tab in &mut tabs.visible {
@@ -172,24 +194,76 @@ impl eui_gpui::host::HostPlugin for TabsPlugin {
 
 /// THE genUI Tabs of the top row, in their own surface (`key` namespaces
 /// the kept state), `selected` written to `/tab`.
-/// The headers' painted widths by label ([`fit_tabs`] reads them).
-pub(crate) type TabWidths = Rc<RefCell<std::collections::HashMap<String, f32>>>;
+/// The painted row, measured ([`fit_tabs`] reads it): each header's width
+/// by label, and the row's gaps, divider and insets.
+#[derive(Default)]
+pub(crate) struct TabMeasure {
+    pub headers: std::collections::HashMap<String, f32>,
+    pub metrics: Option<FitMetrics>,
+}
 
-/// A header's width: as painted, else the label's estimate scaled by how
-/// the painted ones compared to theirs.
+pub(crate) type TabWidths = Rc<RefCell<TabMeasure>>;
+
+impl TabMeasure {
+    /// The fit's metrics: as painted, else the defaults.
+    pub(crate) fn fit_metrics(&self) -> FitMetrics {
+        self.metrics.unwrap_or_default()
+    }
+}
+
+/// A header's width: as painted, else its label's shaped width plus the
+/// chrome the painted headers showed (their width less their label's), a
+/// hair under so an unpainted tab gets painted (then measured, then the
+/// row re-fits on the real width) rather than left out on a guess. Before
+/// anything painted: the label plus [`TAB_CHROME_W`].
 pub(crate) fn header_width(label: &str, widths: &TabWidths, window: &Window) -> f32 {
-    let widths = widths.borrow();
-    if let Some(width) = widths.get(label) {
+    let measure = widths.borrow();
+    if let Some(width) = measure.headers.get(label) {
         return *width;
     }
-    let (painted, estimated) = widths.iter().fold((0., 0.), |(painted, estimated), (label, width)| (painted + width, estimated + tab_width(label, window)));
-    let scale = if estimated > 0. { painted / estimated } else { 1. };
-    tab_width(label, window) * scale
+    estimate_width(label_width(label, window), measure.headers.iter().map(|(label, width)| (label_width(label, window), *width)))
+}
+
+/// An unpainted header's estimate from its label's width and the painted
+/// headers' (label width, header width) pairs. Pure.
+pub(crate) fn estimate_width(label: f32, painted: impl Iterator<Item = (f32, f32)>) -> f32 {
+    let (count, chrome) = painted.fold((0usize, 0f32), |(count, chrome), (label, width)| (count + 1, chrome + (width - label)));
+    match count {
+        0 => label + TAB_CHROME_W,
+        count => (label + chrome / count as f32) * 0.95,
+    }
+}
+
+/// The row's metrics from its painted headers (`(x, w)` per header, which
+/// have a divider before them) and its hug width: the gap = the room
+/// between two headers without a divider, the divider = the extra room
+/// before the one with it, the inset = what the row holds beyond its
+/// headers and those. None until every header painted. Pure.
+pub(crate) fn measured_metrics(frames: &[Option<(f32, f32)>], separated: &[bool], hug: f32) -> Option<FitMetrics> {
+    let frames: Vec<(f32, f32)> = frames.iter().copied().collect::<Option<_>>()?;
+    if frames.is_empty() || hug <= 0. {
+        return None;
+    }
+    let spaces: Vec<(f32, bool)> = frames.windows(2).enumerate().map(|(i, pair)| (pair[1].0 - (pair[0].0 + pair[0].1), separated.get(i + 1).copied().unwrap_or(false))).collect();
+    let plain: Vec<f32> = spaces.iter().filter(|(_, sep)| !sep).map(|(space, _)| *space).collect();
+    let gap = if plain.is_empty() { TAB_GAP_W } else { plain.iter().sum::<f32>() / plain.len() as f32 }.max(0.);
+    // A divider before the first header sits in its x.
+    let separator = if separated.first() == Some(&true) {
+        frames[0].0
+    } else {
+        spaces.iter().find(|(_, sep)| *sep).map_or(0., |(space, _)| space - gap)
+    }
+    .max(0.);
+    let headers: f32 = frames.iter().map(|(_, w)| w).sum();
+    let divider = if separated.iter().any(|sep| *sep) { separator } else { 0. };
+    let inset = (hug - headers - gap * (frames.len() - 1) as f32 - divider).max(0.);
+    Some(FitMetrics { gap, separator, inset })
 }
 
 pub(crate) fn tabs_element(key: &str, tree: Value, selected: String, on_pick: OnNewPick, widths: TabWidths) -> AnyElement {
     let key = SharedString::from(format!("{key}-new-composer-tabs"));
     let labels: Vec<String> = tree["props"]["tabs"].as_array().map(|tabs| tabs.iter().map(|tab| tab["label"].as_str().unwrap_or_default().to_string()).collect()).unwrap_or_default();
+    let separated: Vec<bool> = tree["props"]["tabs"].as_array().map(|tabs| tabs.iter().map(|tab| tab["separatorBefore"].as_bool() == Some(true)).collect()).unwrap_or_default();
     crate::picker::deferred(move |window, cx| {
         let slot = window.use_keyed_state(key.clone(), cx, |window, cx| {
             let on_pick = Rc::new(RefCell::new(None));
@@ -230,15 +304,25 @@ pub(crate) fn tabs_element(key: &str, tree: Value, selected: String, on_pick: On
             slot.view.clone()
         });
         let width = crate::select_host::hug_width(&view, &NEW_COMPOSER.test_ids.tabs, &key, window, cx);
-        // Each header as painted (`<tabs>.tab.<i>`), for the next fit.
+        // Each header as painted (`<tabs>.tab.<i>`), and the row's gaps,
+        // divider and insets, for the next fit (a change re-fits).
         let mut changed = false;
         {
             let surface = view.read(cx);
-            let mut widths = widths.borrow_mut();
-            for (index, label) in labels.iter().enumerate() {
-                let Some(frame) = surface.index_of(&format!("{}.tab.{index}", NEW_COMPOSER.test_ids.tabs)).and_then(|node| surface.frame(node)) else { continue };
-                if frame.w > 0. && widths.get(label).is_none_or(|width| (width - frame.w).abs() > 0.5) {
-                    widths.insert(label.clone(), frame.w);
+            let frames: Vec<Option<(f32, f32)>> = (0..labels.len())
+                .map(|index| surface.index_of(&format!("{}.tab.{index}", NEW_COMPOSER.test_ids.tabs)).and_then(|node| surface.frame(node)).map(|frame| (frame.x, frame.w)).filter(|(_, w)| *w > 0.))
+                .collect();
+            let mut measure = widths.borrow_mut();
+            for (label, frame) in labels.iter().zip(&frames) {
+                let Some((_, w)) = frame else { continue };
+                if measure.headers.get(label).is_none_or(|width| (width - w).abs() > 0.5) {
+                    measure.headers.insert(label.clone(), *w);
+                    changed = true;
+                }
+            }
+            if let Some(metrics) = measured_metrics(&frames, &separated, width) {
+                if measure.metrics.is_none_or(|old| (old.gap - metrics.gap).abs() > 0.5 || (old.separator - metrics.separator).abs() > 0.5 || (old.inset - metrics.inset).abs() > 0.5) {
+                    measure.metrics = Some(metrics);
                     changed = true;
                 }
             }
@@ -550,14 +634,41 @@ mod tests {
         let devices = vec![ComposerTabsDevice { id: "d1".into(), name: "mint".into(), online: true, coding: true }];
         let tabs = composer_tabs(&agents, Some("u1"), &devices, Some("device:d1"), ComposerFormFactor::Wide);
         assert_eq!(tabs.visible.len(), 5);
-        let fitted = fit_tabs(tabs.clone(), 3. * 100. + 2. * TAB_GAP_W + MORE_W, &|_| 100.);
+        let fitted = fit_tabs(tabs.clone(), 3. * 100. + 2. * TAB_GAP_W + MORE_W, &|_| 100., FitMetrics::default(), false);
         let shown: Vec<&str> = fitted.visible.iter().map(|tab| tab.value.as_str()).collect();
         assert_eq!(shown, ["issue", "agent:a0", "device:d1"]);
         assert!(fitted.visible[2].separator_before);
         let hidden: Vec<&str> = fitted.overflow.iter().map(|tab| tab.value.as_str()).collect();
         assert_eq!(hidden, ["agent:a1", "agent:a2"]);
         // Room enough: nothing moves.
-        assert_eq!(fit_tabs(tabs.clone(), 10_000., &|_| 100.), tabs);
+        assert_eq!(fit_tabs(tabs.clone(), 10_000., &|_| 100., FitMetrics::default(), false), tabs);
+        // Everything fits without `···`: its room is not held back.
+        let exact = 5. * 100. + 4. * TAB_GAP_W;
+        assert_eq!(fit_tabs(tabs.clone(), exact, &|_| 100., FitMetrics::default(), false).visible.len(), 5);
+        assert_eq!(fit_tabs(tabs.clone(), exact - 1., &|_| 100., FitMetrics::default(), false).visible.len(), 4);
+        // A shown `···` (Discard draft) holds its room back.
+        assert_eq!(fit_tabs(tabs.clone(), exact, &|_| 100., FitMetrics::default(), true).visible.len(), 4);
+        // The measured divider and insets count.
+        let metrics = FitMetrics { gap: 2., separator: 9., inset: 6. };
+        assert_eq!(fit_tabs(tabs.clone(), 6. + 9. + 5. * 100. + 4. * 2., &|_| 100., metrics, false).visible.len(), 5);
+        assert_eq!(fit_tabs(tabs.clone(), 6. + 9. + 5. * 100. + 4. * 2. - 1., &|_| 100., metrics, false).visible.len(), 4);
+    }
+
+    /// The painted row's gaps, divider and insets; an unpainted header's
+    /// estimate rides on the painted headers' chrome, a hair under.
+    #[test]
+    fn the_row_measures_itself() {
+        // Headers at 4, 4+80+6, … the third behind a 10 px divider; 4 px
+        // after the last.
+        let frames = [Some((4., 80.)), Some((90., 60.)), Some((166., 70.))];
+        let metrics = measured_metrics(&frames, &[false, false, true], 240.).unwrap();
+        assert_eq!(metrics.gap, 6.);
+        assert_eq!(metrics.separator, 10.);
+        assert_eq!(metrics.inset, 240. - 210. - 12. - 10.);
+        assert!(measured_metrics(&[Some((0., 80.)), None], &[false, false], 100.).is_none());
+        assert_eq!(estimate_width(40., std::iter::empty()), 40. + TAB_CHROME_W);
+        let estimate = estimate_width(40., [(50., 80.), (30., 60.)].into_iter());
+        assert!(estimate < 70. && estimate > 65.);
     }
 
     #[test]
