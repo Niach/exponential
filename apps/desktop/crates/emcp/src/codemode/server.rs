@@ -279,6 +279,7 @@ fn exec(run: &Arc<Run>, arguments: &Value) -> Value {
             count: outcome.calls.count,
             elapsed_ms: outcome.elapsed.as_millis() as u64,
             calls: outcome.calls.log.clone(),
+            changes: outcome.calls.changes.clone(),
         },
     );
     outcome_result(&outcome, timeout)
@@ -686,6 +687,21 @@ mod tests {
                 ("local.glob".to_string(), json!("*.txt"), true),
             ]
         );
+        // #EXP-2297: the report keeps each change's text for the patch; the
+        // script's own answers never carried it.
+        let report = crate::codemode::take_report("s1", script).expect("the exec filed its report");
+        assert_eq!(
+            report.changes,
+            vec![
+                crate::codemode::FileChange { path: "notes/a.txt".into(), old: None, new: Some("one\ntwo\n".into()) },
+                crate::codemode::FileChange {
+                    path: "notes/a.txt".into(),
+                    old: Some("one\ntwo\n".into()),
+                    new: Some("one\nthree\n".into()),
+                },
+            ]
+        );
+        assert!(!reply.to_string().contains("exponential/change"), "{reply}");
         let described = call(&hub, "s1", "describe", json!({ "names": ["local.edit"] }));
         assert_eq!(described["result"]["structuredContent"]["tools"][0]["inputSchema"]["required"], json!(["path", "old", "new"]));
         let listed = call(&hub, "s1", "describe", json!({}))["result"]["structuredContent"].to_string();

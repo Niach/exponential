@@ -482,6 +482,8 @@ fun AgentFeedItem.Tool.scriptCardInput(): ScriptCardInput = ScriptCardInput(
     count = script?.count,
     calls = script?.calls.orEmpty(),
     elapsedMs = script?.elapsedMs,
+    // #EXP-2297: the settle's patch of the script's own file changes.
+    diff = diff,
 )
 
 /** EXP-785: a wire `toolKind`, or null for anything this build does not know. */

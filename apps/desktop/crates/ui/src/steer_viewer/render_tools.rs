@@ -175,6 +175,12 @@ impl SteerSessionView {
         let (input, failed, source) = script_card_input(item);
         let card = steer::script_card::script_card(&input);
         let id = item.id;
+        // #EXP-2297: the patch's files, only when a row shows one.
+        let files = if card.groups.iter().any(|group| !group.files.is_empty()) {
+            steer::script_card::script_diff_files(input.diff.as_deref())
+        } else {
+            Vec::new()
+        };
         crate::script_card::script_card(
             crate::script_card::ScriptCardProps {
                 id: SharedString::from(format!("steer-script-{id}")),
@@ -194,6 +200,16 @@ impl SteerSessionView {
                         });
                     })
                 }),
+                item_id: id,
+                files,
+                open_paths: self.expanded_edit_rows.get(&id),
+                on_toggle_file: Some(std::rc::Rc::new(cx.listener(move |this, path: &str, _window, cx| {
+                    let rows = this.expanded_edit_rows.entry(id).or_default();
+                    if !rows.insert(path.to_string()) {
+                        rows.remove(path);
+                    }
+                    cx.notify();
+                }))),
             },
             cx,
         )

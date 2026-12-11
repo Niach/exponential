@@ -644,6 +644,7 @@ internal fun ToolRow(
             running = !item.settled,
             failed = item.failed,
             source = item.script?.source,
+            diff = item.diff,
             modifier = if (nested) Modifier.padding(vertical = 2.dp) else Modifier,
         )
         return

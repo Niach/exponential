@@ -266,12 +266,39 @@ private val DemoIds = listOf("APP-5", "APP-9", "APP-10", "APP-14", "APP-16", "AP
 private fun ScriptCardSpecimens() {
     val calls = DemoIds.mapIndexed { i, id -> ScriptCall("exponential.exponential_issues_get", id, ok = true, ms = 180L + i * 20) } +
         DemoIds.mapIndexed { i, id -> ScriptCall("exponential.exponential_comments_list", id, ok = true, ms = 140L + i * 15) } +
-        ScriptCall("exponential.exponential_issues_pr_files", "APP-9", ok = false, ms = 95)
+        ScriptCall("exponential.exponential_issues_pr_files", "APP-9", ok = false, ms = 95) +
+        // #EXP-2297: the script's own file changes, their patch on the settle.
+        ScriptCall("local.edit", "app/build.gradle.kts", ok = true, ms = 3) +
+        ScriptCall("local.write", "docs/cold-start.md", ok = true, ms = 2)
     ScriptCardView(
-        card = ScriptCards.of(ScriptCardInput(running = false, count = 13, calls = calls, elapsedMs = 2_140)),
+        card = ScriptCards.of(
+            ScriptCardInput(running = false, count = 15, calls = calls, elapsedMs = 2_140, diff = DEMO_SCRIPT_DIFF),
+        ),
         source = DEMO_SCRIPT_SOURCE,
+        diff = DEMO_SCRIPT_DIFF,
     )
 }
+
+/** The demo feed's script patch (apps/web/scripts/screenshot-desktop.ts). */
+private const val DEMO_SCRIPT_DIFF = """--- a/app/build.gradle.kts
++++ b/app/build.gradle.kts
+@@ -41,7 +41,7 @@
+     buildTypes {
+         release {
+             isMinifyEnabled = true
+-            baselineProfile = false
++            baselineProfile = true
+             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+         }
+     }
+--- /dev/null
++++ b/docs/cold-start.md
+@@ -0,0 +1,4 @@
++# Cold start
++
++- APP-9: baseline profile on, 1.4 s → 740 ms (Pixel 6a)
++- APP-14: markdown editor still eager, ~90 ms
+"""
 
 private const val DEMO_SCRIPT_SOURCE = """const ids = ["APP-5", "APP-9", "APP-10", "APP-14", "APP-16", "APP-17"]
 const issues = await Promise.all(
@@ -281,6 +308,8 @@ const chats = await Promise.all(
   ids.map((issueId) => tools.exponential.exponential_comments_list({ issueId }))
 )
 const files = await tools.exponential.exponential_issues_pr_files({ issueId: "APP-9" })
+await tools.local.edit({ path: "app/build.gradle.kts", old: "baselineProfile = false", new: "baselineProfile = true" })
+await tools.local.write({ path: "docs/cold-start.md", content: report(issues, chats) })
 return issues.map((issue, i) => `${'$'}{issue.identifier} ${'$'}{chats[i].length} comments`)"""
 
 private val Backlog = IssueStatusResolver.builtinDefaults.first { it.builtinKey == IssueStatus.Backlog }

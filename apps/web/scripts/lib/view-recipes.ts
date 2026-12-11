@@ -868,6 +868,11 @@ async function scrollToEnd(target: Locator): Promise<void> {
 
 /** The feed at the code-mode call's Script card (EXP-1279). */
 async function recipeScrollToScriptCard(page: Page): Promise<void> {
+  // #EXP-2297: the Edited file row's patch, opened.
+  const file = page
+    .locator(`[data-testid="script-card-files"] [data-testid="file-diff-card"] button`)
+    .first()
+  if (await appears(file, 15_000)) await file.click()
   await centreCard(page, `script-card`)
 }
 

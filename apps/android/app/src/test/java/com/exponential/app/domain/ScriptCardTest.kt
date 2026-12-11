@@ -51,6 +51,7 @@ class ScriptCardTest {
                         )
                     },
                     elapsedMs = input["elapsedMs"]?.takeUnless { it is JsonNull }?.jsonPrimitive?.long,
+                    diff = input.str("diff"),
                 ),
             )
             val expected = case.getValue("expected").jsonObject
@@ -66,9 +67,17 @@ class ScriptCardTest {
                         more = it.str("more"),
                         count = it.str("count"),
                         failed = it.str("failed"),
+                        files = it.list("files").map { file ->
+                            ScriptCardFile(
+                                path = file.str("path")!!,
+                                additions = file.getValue("additions").jsonPrimitive.int,
+                                deletions = file.getValue("deletions").jsonPrimitive.int,
+                            )
+                        },
                     )
                 },
                 overflow = expected.str("overflow"),
+                truncatedLines = expected.getValue("truncatedLines").jsonPrimitive.int,
             )
             assertEquals(name, want, actual)
         }
@@ -91,6 +100,12 @@ class ScriptCardTest {
         assertEquals(ids.str("card"), ScriptCardSpec.TEST_ID_CARD)
         assertEquals(ids.str("group"), ScriptCardSpec.TEST_ID_GROUP)
         assertEquals(ids.str("source"), ScriptCardSpec.TEST_ID_SOURCE)
+        assertEquals(ids.str("files"), ScriptCardSpec.TEST_ID_FILES)
+        assertEquals(ids.str("truncated"), ScriptCardSpec.TEST_ID_TRUNCATED)
+        assertEquals(
+            fixture.getValue("editTools").jsonArray.map { it.jsonPrimitive.content },
+            ScriptCardSpec.EDIT_TOOLS,
+        )
         assertTrue(ScriptCardSpec.TOOL_KIND in DomainContract.toolKindValues)
         assertEquals(fixture.str("localServer"), ScriptCardSpec.LOCAL_SERVER)
         val labels = fixture.getValue("localLabels").jsonObject

@@ -1,5 +1,6 @@
 package com.exponential.app.ui.session
 
+import com.exponential.app.domain.isScriptCall
 import com.exponential.app.domain.MessageDelivery
 import com.exponential.app.domain.contentType
 import com.exponential.app.ui.components.TranscriptLoadEarlierButton
@@ -818,7 +819,8 @@ internal fun ActivityFeed(
                                     // The card is the only place a patch
                                     // renders now, so a one-member card draws
                                     // it rather than a row that drops it.
-                                    null -> if (!item.diff.isNullOrEmpty()) {
+                                    // #EXP-2297: a script's patch stays on its Script card.
+                                    null -> if (!item.diff.isNullOrEmpty() && !item.isScriptCall) {
                                         EditedFilesCard(
                                             items = listOf(item),
                                             liveItemId = liveRowId,

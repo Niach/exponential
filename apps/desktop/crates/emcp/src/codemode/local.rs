@@ -58,6 +58,13 @@ const GREP_MAX: usize = 2000;
 const GREP_LINE_MAX: usize = 300;
 /// grep skips files bigger than this.
 const GREP_FILE_MAX: u64 = 4 * 1024 * 1024;
+/// #EXP-2297: a write/edit answer's `_meta` key for its change (the file's
+/// old and new text), which the dispatcher takes off for the script's
+/// report before the script sees the answer.
+pub(crate) const CHANGE_META_KEY: &str = "exponential/change";
+/// #EXP-2297 (`script-card.json` `editTextMaxBytes`): a change whose old or
+/// new text is bigger keeps no text (its row shows, its patch does not).
+pub const CHANGE_TEXT_MAX_BYTES: usize = 262_144;
 
 /// How the run's shell is started. The launcher's: the run's own env (no
 /// `EXP_*` tokens), the device's sandbox for a sandboxed run.
@@ -301,19 +308,49 @@ pub(crate) fn subject(tool: &str, args: &Value) -> Option<String> {
 /// Run one local call. `Ok` = an MCP-shaped answer (`structuredContent`),
 /// `Err` = the refusal the script's promise rejects with.
 pub(crate) fn call(scope: &LocalScope, tool: &str, args: &Value, deadline: Instant, cancelled: &AtomicBool) -> Result<Value, String> {
-    let answer = match tool {
-        "sh" => sh(scope, args, deadline, cancelled),
-        "read" => read(scope, args),
-        "write" => write(scope, args),
-        "edit" => edit(scope, args),
-        "glob" => glob(scope, args),
-        "grep" => grep(scope, args),
+    let (answer, change) = match tool {
+        "sh" => sh(scope, args, deadline, cancelled).map(|answer| (answer, None)),
+        "read" => read(scope, args).map(|answer| (answer, None)),
+        "write" => write(scope, args).map(|(answer, change)| (answer, Some(change))),
+        "edit" => edit(scope, args).map(|(answer, change)| (answer, Some(change))),
+        "glob" => glob(scope, args).map(|answer| (answer, None)),
+        "grep" => grep(scope, args).map(|answer| (answer, None)),
         other => Err(format!("tool_unavailable: local.{other} (local has sh, read, write, edit, glob, grep)")),
     }?;
-    Ok(json!({
+    let mut result = json!({
         "content": [{ "type": "text", "text": answer.to_string() }],
         "structuredContent": answer,
-    }))
+    });
+    if let Some(change) = change {
+        result["_meta"] = json!({ CHANGE_META_KEY: change });
+    }
+    Ok(result)
+}
+
+/// #EXP-2297: a file change as its answer's `_meta` carries it: the old text
+/// (`null` = the call created the file) and the new one, or neither when
+/// either is over [`CHANGE_TEXT_MAX_BYTES`] (`{"over": true}`).
+fn change_meta(old: Option<&str>, new: &str) -> Value {
+    if new.len() > CHANGE_TEXT_MAX_BYTES || old.is_some_and(|old| old.len() > CHANGE_TEXT_MAX_BYTES) {
+        return json!({ "over": true });
+    }
+    json!({ "old": old, "new": new })
+}
+
+/// #EXP-2297: the change a write/edit result carries, taken off it (the
+/// script never sees it): `Some(None)` = a change over the text cap.
+pub(crate) fn take_change(result: &mut Value) -> Option<Option<(Option<String>, String)>> {
+    let meta = result.get_mut("_meta")?.as_object_mut()?;
+    let change = meta.remove(CHANGE_META_KEY)?;
+    if meta.is_empty() {
+        result.as_object_mut()?.remove("_meta");
+    }
+    if change.get("over").and_then(Value::as_bool).unwrap_or(false) {
+        return Some(None);
+    }
+    let new = change.get("new").and_then(Value::as_str)?.to_string();
+    let old = change.get("old").and_then(Value::as_str).map(str::to_string);
+    Some(Some((old, new)))
 }
 
 fn required<'a>(args: &'a Value, key: &str, tool: &str) -> Result<&'a str, String> {
@@ -502,7 +539,7 @@ fn read(scope: &LocalScope, args: &Value) -> Result<Value, String> {
     }))
 }
 
-fn write(scope: &LocalScope, args: &Value) -> Result<Value, String> {
+fn write(scope: &LocalScope, args: &Value) -> Result<(Value, Value), String> {
     let path = required(args, "path", "write")?;
     let content = required(args, "content", "write")?;
     let real = scope.writable(path)?;
@@ -510,14 +547,27 @@ fn write(scope: &LocalScope, args: &Value) -> Result<Value, String> {
         return Err(format!("{path} is a directory"));
     }
     let created = !real.exists();
+    // #EXP-2297: what the file held, for the script's patch; a file too big
+    // or not text keeps no text at all.
+    let change = if created {
+        change_meta(None, content)
+    } else {
+        match std::fs::metadata(&real) {
+            Ok(meta) if meta.len() <= CHANGE_TEXT_MAX_BYTES as u64 => match std::fs::read(&real).map(String::from_utf8) {
+                Ok(Ok(old)) => change_meta(Some(&old), content),
+                _ => json!({ "over": true }),
+            },
+            _ => json!({ "over": true }),
+        }
+    };
     if let Some(parent) = real.parent() {
         std::fs::create_dir_all(parent).map_err(|err| format!("{path}: {err}"))?;
     }
     std::fs::write(&real, content).map_err(|err| format!("{path}: {err}"))?;
-    Ok(json!({ "path": scope.display(&real), "created": created, "bytes": content.len() }))
+    Ok((json!({ "path": scope.display(&real), "created": created, "bytes": content.len() }), change))
 }
 
-fn edit(scope: &LocalScope, args: &Value) -> Result<Value, String> {
+fn edit(scope: &LocalScope, args: &Value) -> Result<(Value, Value), String> {
     let path = required(args, "path", "edit")?;
     let old = required(args, "old", "edit")?;
     let new = required(args, "new", "edit")?;
@@ -535,8 +585,8 @@ fn edit(scope: &LocalScope, args: &Value) -> Result<Value, String> {
     }
     let text = read_text(&real, path)?;
     let (replaced, count) = replace_unique(&text, old, new, all).map_err(|why| format!("local.edit {path}: {why}"))?;
-    std::fs::write(&real, replaced).map_err(|err| format!("{path}: {err}"))?;
-    Ok(json!({ "path": scope.display(&real), "replacements": count }))
+    std::fs::write(&real, &replaced).map_err(|err| format!("{path}: {err}"))?;
+    Ok((json!({ "path": scope.display(&real), "replacements": count }), change_meta(Some(&text), &replaced)))
 }
 
 /// `old` → `new` in `text`: exactly one match, or every match with `all`;
@@ -729,6 +779,36 @@ mod tests {
     fn run(scope: &LocalScope, tool: &str, args: Value) -> Result<Value, String> {
         call(scope, tool, &args, Instant::now() + Duration::from_secs(30), &AtomicBool::new(false))
             .map(|answer| answer["structuredContent"].clone())
+    }
+
+    /// #EXP-2297: a write or edit result carries the file's old and new
+    /// text under a private `_meta` key the dispatcher takes off; a text over
+    /// the cap keeps neither.
+    #[test]
+    fn writes_and_edits_carry_their_change_for_the_report() {
+        let dir = scratch("change");
+        let scope = scope(&dir);
+        let call_with = |tool: &str, args: Value| {
+            call(&scope, tool, &args, Instant::now() + Duration::from_secs(30), &AtomicBool::new(false)).unwrap()
+        };
+        let mut created = call_with("write", json!({ "path": "a.txt", "content": "one\n" }));
+        assert_eq!(take_change(&mut created), Some(Some((None, "one\n".to_string()))));
+        assert!(created.get("_meta").is_none(), "the script never sees it");
+        let mut edited = call_with("edit", json!({ "path": "a.txt", "old": "one", "new": "two" }));
+        assert_eq!(take_change(&mut edited), Some(Some((Some("one\n".to_string()), "two\n".to_string()))));
+        let mut rewritten = call_with("write", json!({ "path": "a.txt", "content": "three\n" }));
+        assert_eq!(take_change(&mut rewritten), Some(Some((Some("two\n".to_string()), "three\n".to_string()))));
+        let big = "x".repeat(CHANGE_TEXT_MAX_BYTES + 1);
+        let mut over = call_with("write", json!({ "path": "big.txt", "content": big }));
+        assert_eq!(take_change(&mut over), Some(None));
+        let mut read = call_with("read", json!({ "path": "a.txt" }));
+        assert_eq!(take_change(&mut read), None);
+        let fixture: Value =
+            serde_json::from_str(include_str!("../../../../../../packages/domain-contract/fixtures/script-card.json")).unwrap();
+        assert_eq!(fixture["editTextMaxBytes"], json!(CHANGE_TEXT_MAX_BYTES));
+        assert_eq!(fixture["editTools"], json!(["edit", "write"]));
+        assert!(changes_files("edit") && changes_files("write") && !changes_files("sh"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

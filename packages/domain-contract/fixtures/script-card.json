@@ -1,5 +1,5 @@
 {
-  "$comment": "EXP-1279 (EXP-1259 D13): the code-mode card x4. crates/codemode records every tool call a script makes as `{tool: '<server>.<tool>', subject, ok, ms}` (subject = the call's contract `subjectKey` argument for an Exponential tool, else the first string argument, trimmed to 80 chars), capped at `logCap` entries, and returns the log in the CallToolResult `_meta` under `metaKey` with the total under `metaCountKey` and the script's wall time under `metaElapsedKey` (never in the text content: the model never pays for it). The engine maps a tool call whose name ends in `codemode__exec` to contract toolKind `script` and, when its result arrives, attaches the log to the settled tool item as `script: {count, elapsedMs, calls}` (relay wire + every client's feed). Model = pure `scriptCard(input)` (TS reference packages/domain-contract/src/script-card.ts; mirrors desktop steer::script_card, iOS ExpCore ScriptCard.swift, Android domain/ScriptCard.kt), every mirror replays `cases`. Paint: the tool card shell; header = the `{ }` glyph (concept `tool-script`), `title` (medium) and the muted `meta`, trailing a `Script` disclosure (copy.script) that reveals the script source (the exec input's `script`) as plain mono lines (#EXP-2502 ONE CARD LEVEL: no border, fill or box of their own inside the card); then one row per group: the brand mark (Exponential tools) or the coding-tool glyph, the label, the muted subject + `more`, trailing `count` (muted) or `failed` (rose); `overflow` = a final muted row. Groups keep first-call order. While running: the title alone with the run's spinner. Review #15: under a minute the duration is tenths = round-half-up(ms / 100) as an INTEGER, printed `{tenths / 10}.{tenths % 10} s` (1250 ms = `1.3 s`, 1249 ms = `1.2 s`), never a float formatter. #EXP-2285: a script's built-ins (`tools.local.<tool>`: shell and file work the host runs in the session's worktree) log as `local.<tool>` (`localServer`), subject = the shell call's `description` else the command's FIRST WORD (never the command line), a file tool's path, glob's or grep's pattern; a group whose tool is `local.<tool>` with a `localLabels` entry is labelled by that entry (the generic tool glyph, never the brand mark), any other `local.*` keeps its raw name.",
+  "$comment": "EXP-1279 (EXP-1259 D13): the code-mode card x4. crates/codemode records every tool call a script makes as `{tool: '<server>.<tool>', subject, ok, ms}` (subject = the call's contract `subjectKey` argument for an Exponential tool, else the first string argument, trimmed to 80 chars), capped at `logCap` entries, and returns the log in the CallToolResult `_meta` under `metaKey` with the total under `metaCountKey` and the script's wall time under `metaElapsedKey` (never in the text content: the model never pays for it). The engine maps a tool call whose name ends in `codemode__exec` to contract toolKind `script` and, when its result arrives, attaches the log to the settled tool item as `script: {count, elapsedMs, calls}` (relay wire + every client's feed). Model = pure `scriptCard(input)` (TS reference packages/domain-contract/src/script-card.ts; mirrors desktop steer::script_card, iOS ExpCore ScriptCard.swift, Android domain/ScriptCard.kt), every mirror replays `cases`. Paint: the tool card shell; header = the `{ }` glyph (concept `tool-script`), `title` (medium) and the muted `meta`, trailing a `Script` disclosure (copy.script) that reveals the script source (the exec input's `script`) as plain mono lines (#EXP-2502 ONE CARD LEVEL: no border, fill or box of their own inside the card); then one row per group: the brand mark (Exponential tools) or the coding-tool glyph, the label, the muted subject + `more`, trailing `count` (muted) or `failed` (rose); `overflow` = a final muted row. Groups keep first-call order. While running: the title alone with the run's spinner. Review #15: under a minute the duration is tenths = round-half-up(ms / 100) as an INTEGER, printed `{tenths / 10}.{tenths % 10} s` (1250 ms = `1.3 s`, 1249 ms = `1.2 s`), never a float formatter. #EXP-2285: a script's built-ins (`tools.local.<tool>`: shell and file work the host runs in the session's worktree) log as `local.<tool>` (`localServer`), subject = the shell call's `description` else the command's FIRST WORD (never the command line), a file tool's path, glob's or grep's pattern; a group whose tool is `local.<tool>` with a `localLabels` entry is labelled by that entry (the generic tool glyph, never the brand mark), any other `local.*` keeps its raw name. #EXP-2297: a script's file changes carry their PATCH like the CLI's Edit rows. emcp's `ScriptReport` keeps each successful `local.edit`/`local.write` as `{path, old, new}` (old = null for a created file; path = the worktree-relative path the call answered), at most `editCap` per script, and a file over `editTextMaxBytes` (old or new) keeps no text (it still lists its row, without a patch). On the exec's settle the engine folds a script's changes BY PATH (the first change's old text, the last change's new text, first-change order), builds each file's unified diff exactly like an Edit call's, joins the sections, redacts and cuts the whole to the steerFeed tool-diff caps (`\\ N more lines truncated` marker) and publishes it as the settle's `tool_update.diff`; `settleCases` pins that wire patch (replayed by the desktop engine, the only publisher). A script item with a `diff` stays the Script card (never the edited-files card). The model parses `diff` (the contract's parseDiff + mergeFilesByPath) and hands each file to a group whose tool is `local.<editTools>`: the FIRST such group with a call whose trimmed subject equals the file's path, else the LAST such group (a capped log, a cut subject); no such group = the file is not shown. `files` = the group's files in patch order as `{path, additions, deletions}`; `truncatedLines` = the patch's marker count (0 = whole). Paint: each file is the edited-files card's own `FileDiffCard` row (flush, compact, collapsed; a tap opens its hunks inline, capped at diffUi.inlineDiffMaxHeight) right under its group's row, inset to the label (#EXP-2502: rows of the card, divided, no box of their own); `truncatedLines > 0` adds the file list's truncated-lines note after the groups.",
   "logCap": 200,
   "metaKey": "exponential/calls",
   "metaCountKey": "exponential/callCount",
@@ -27,7 +27,9 @@
   "testIds": {
     "card": "script-card",
     "group": "script-card-group",
-    "source": "script-card-source"
+    "source": "script-card-source",
+    "files": "script-card-files",
+    "truncated": "script-card-truncated"
   },
   "cases": [
     {
@@ -41,7 +43,8 @@
         "title": "Running a script",
         "meta": null,
         "groups": [],
-        "overflow": null
+        "overflow": null,
+        "truncatedLines": 0
       }
     },
     {
@@ -112,7 +115,8 @@
             "subject": "EXP-1253",
             "more": "+2",
             "count": "×3",
-            "failed": null
+            "failed": null,
+            "files": []
           },
           {
             "tool": "exponential.exponential_issues_update",
@@ -121,7 +125,8 @@
             "subject": "EXT-1",
             "more": null,
             "count": null,
-            "failed": null
+            "failed": null,
+            "files": []
           },
           {
             "tool": "exponential.exponential_issues_relations_add",
@@ -130,7 +135,8 @@
             "subject": "EXT-15",
             "more": "+1",
             "count": null,
-            "failed": "1 failed"
+            "failed": "1 failed",
+            "files": []
           },
           {
             "tool": "computer.screenshot",
@@ -139,7 +145,8 @@
             "subject": null,
             "more": null,
             "count": null,
-            "failed": null
+            "failed": null,
+            "files": []
           },
           {
             "tool": "exponential.exponential_comments_create",
@@ -148,10 +155,12 @@
             "subject": "MKT-6",
             "more": null,
             "count": null,
-            "failed": null
+            "failed": null,
+            "files": []
           }
         ],
-        "overflow": null
+        "overflow": null,
+        "truncatedLines": 0
       }
     },
     {
@@ -177,10 +186,12 @@
             "subject": null,
             "more": null,
             "count": null,
-            "failed": null
+            "failed": null,
+            "files": []
           }
         ],
-        "overflow": null
+        "overflow": null,
+        "truncatedLines": 0
       }
     },
     {
@@ -239,7 +250,8 @@
             "subject": "src/lib.rs",
             "more": null,
             "count": null,
-            "failed": null
+            "failed": null,
+            "files": []
           },
           {
             "tool": "local.edit",
@@ -248,7 +260,8 @@
             "subject": "src/lib.rs",
             "more": "+1",
             "count": null,
-            "failed": "1 failed"
+            "failed": "1 failed",
+            "files": []
           },
           {
             "tool": "local.sh",
@@ -257,7 +270,8 @@
             "subject": "Run tests",
             "more": null,
             "count": null,
-            "failed": null
+            "failed": null,
+            "files": []
           },
           {
             "tool": "local.grep",
@@ -266,7 +280,8 @@
             "subject": "TODO",
             "more": null,
             "count": null,
-            "failed": null
+            "failed": null,
+            "files": []
           },
           {
             "tool": "local.spawn",
@@ -275,10 +290,12 @@
             "subject": null,
             "more": null,
             "count": null,
-            "failed": null
+            "failed": null,
+            "files": []
           }
         ],
-        "overflow": null
+        "overflow": null,
+        "truncatedLines": 0
       }
     },
     {
@@ -311,10 +328,12 @@
             "subject": "EXP-1",
             "more": "+1",
             "count": "×2",
-            "failed": null
+            "failed": null,
+            "files": []
           }
         ],
-        "overflow": "201 more calls"
+        "overflow": "201 more calls",
+        "truncatedLines": 0
       }
     },
     {
@@ -328,7 +347,8 @@
         "title": "Ran a script",
         "meta": "0.1 s",
         "groups": [],
-        "overflow": null
+        "overflow": null,
+        "truncatedLines": 0
       }
     },
     {
@@ -340,7 +360,302 @@
         "title": "Ran a script",
         "meta": null,
         "groups": [],
-        "overflow": null
+        "overflow": null,
+        "truncatedLines": 0
+      }
+    },
+    {
+      "name": "an edit lists its patch under its Edited file row",
+      "input": {
+        "running": false,
+        "count": 3,
+        "elapsedMs": 400,
+        "calls": [
+          {
+            "tool": "local.read",
+            "subject": "src/lib.rs",
+            "ok": true,
+            "ms": 2
+          },
+          {
+            "tool": "local.edit",
+            "subject": "src/lib.rs",
+            "ok": true,
+            "ms": 3
+          },
+          {
+            "tool": "local.edit",
+            "subject": " src/lib.rs ",
+            "ok": true,
+            "ms": 3
+          }
+        ],
+        "diff": "--- a/src/lib.rs\n+++ b/src/lib.rs\n@@ -1,3 +1,3 @@\n fn a() {}\n-fn b() {}\n+fn c() {}\n fn d() {}\n@@ -10,2 +10,3 @@\n fn x() {}\n+fn y() {}\n fn z() {}\n"
+      },
+      "expected": {
+        "title": "Ran a script",
+        "meta": "3 calls · 0.4 s",
+        "groups": [
+          {
+            "tool": "local.read",
+            "exponential": false,
+            "label": "Read file",
+            "subject": "src/lib.rs",
+            "more": null,
+            "count": null,
+            "failed": null,
+            "files": []
+          },
+          {
+            "tool": "local.edit",
+            "exponential": false,
+            "label": "Edited file",
+            "subject": "src/lib.rs",
+            "more": "+1",
+            "count": "×2",
+            "failed": null,
+            "files": [
+              {
+                "path": "src/lib.rs",
+                "additions": 2,
+                "deletions": 1
+              }
+            ]
+          }
+        ],
+        "overflow": null,
+        "truncatedLines": 0
+      }
+    },
+    {
+      "name": "a write lists the new file under its Wrote file row",
+      "input": {
+        "running": false,
+        "count": 2,
+        "elapsedMs": 90,
+        "calls": [
+          {
+            "tool": "local.sh",
+            "subject": "Run tests",
+            "ok": true,
+            "ms": 80
+          },
+          {
+            "tool": "local.write",
+            "subject": "notes/todo.md",
+            "ok": true,
+            "ms": 1
+          }
+        ],
+        "diff": "--- /dev/null\n+++ b/notes/todo.md\n@@ -0,0 +1,2 @@\n+# Todo\n+- ship it\n"
+      },
+      "expected": {
+        "title": "Ran a script",
+        "meta": "2 calls · 0.1 s",
+        "groups": [
+          {
+            "tool": "local.sh",
+            "exponential": false,
+            "label": "Ran command",
+            "subject": "Run tests",
+            "more": null,
+            "count": null,
+            "failed": null,
+            "files": []
+          },
+          {
+            "tool": "local.write",
+            "exponential": false,
+            "label": "Wrote file",
+            "subject": "notes/todo.md",
+            "more": null,
+            "count": null,
+            "failed": null,
+            "files": [
+              {
+                "path": "notes/todo.md",
+                "additions": 2,
+                "deletions": 0
+              }
+            ]
+          }
+        ],
+        "overflow": null,
+        "truncatedLines": 0
+      }
+    },
+    {
+      "name": "a capped patch names its cut lines and a file no row names goes under the last change row",
+      "input": {
+        "running": false,
+        "count": 5,
+        "elapsedMs": 2000,
+        "calls": [
+          {
+            "tool": "local.edit",
+            "subject": "src/lib.rs",
+            "ok": true,
+            "ms": 3
+          },
+          {
+            "tool": "local.write",
+            "subject": "notes/todo.md",
+            "ok": true,
+            "ms": 1
+          },
+          {
+            "tool": "local.grep",
+            "subject": "TODO",
+            "ok": true,
+            "ms": 5
+          }
+        ],
+        "diff": "--- a/src/lib.rs\n+++ b/src/lib.rs\n@@ -1,3 +1,3 @@\n fn a() {}\n-fn b() {}\n+fn c() {}\n fn d() {}\n@@ -10,2 +10,3 @@\n fn x() {}\n+fn y() {}\n fn z() {}\n--- /dev/null\n+++ b/notes/todo.md\n@@ -0,0 +1,2 @@\n+# Todo\n+- ship it\n--- /dev/null\n+++ b/gen/big.txt\n@@ -0,0 +1,300 @@\n+line 1\n+line 2\n\\ 298 more lines truncated\n"
+      },
+      "expected": {
+        "title": "Ran a script",
+        "meta": "5 calls · 2.0 s",
+        "groups": [
+          {
+            "tool": "local.edit",
+            "exponential": false,
+            "label": "Edited file",
+            "subject": "src/lib.rs",
+            "more": null,
+            "count": null,
+            "failed": null,
+            "files": [
+              {
+                "path": "src/lib.rs",
+                "additions": 2,
+                "deletions": 1
+              }
+            ]
+          },
+          {
+            "tool": "local.write",
+            "exponential": false,
+            "label": "Wrote file",
+            "subject": "notes/todo.md",
+            "more": null,
+            "count": null,
+            "failed": null,
+            "files": [
+              {
+                "path": "notes/todo.md",
+                "additions": 2,
+                "deletions": 0
+              },
+              {
+                "path": "gen/big.txt",
+                "additions": 2,
+                "deletions": 0
+              }
+            ]
+          },
+          {
+            "tool": "local.grep",
+            "exponential": false,
+            "label": "Searched code",
+            "subject": "TODO",
+            "more": null,
+            "count": null,
+            "failed": null,
+            "files": []
+          }
+        ],
+        "overflow": "2 more calls",
+        "truncatedLines": 298
+      }
+    },
+    {
+      "name": "a redacted patch shows as published and a script without change rows shows no patch",
+      "input": {
+        "running": false,
+        "count": 2,
+        "calls": [
+          {
+            "tool": "local.edit",
+            "subject": ".env.example",
+            "ok": true,
+            "ms": 2
+          },
+          {
+            "tool": "exponential.exponential_issues_get",
+            "subject": "EXP-2297",
+            "ok": true,
+            "ms": 40
+          }
+        ],
+        "diff": "--- a/.env.example\n+++ b/.env.example\n@@ -1,1 +1,2 @@\n API_URL=http://localhost\n+TOKEN=[redacted]\n"
+      },
+      "expected": {
+        "title": "Ran a script",
+        "meta": "2 calls",
+        "groups": [
+          {
+            "tool": "local.edit",
+            "exponential": false,
+            "label": "Edited file",
+            "subject": ".env.example",
+            "more": null,
+            "count": null,
+            "failed": null,
+            "files": [
+              {
+                "path": ".env.example",
+                "additions": 1,
+                "deletions": 0
+              }
+            ]
+          },
+          {
+            "tool": "exponential.exponential_issues_get",
+            "exponential": true,
+            "label": "Read issue",
+            "subject": "EXP-2297",
+            "more": null,
+            "count": null,
+            "failed": null,
+            "files": []
+          }
+        ],
+        "overflow": null,
+        "truncatedLines": 0
+      }
+    },
+    {
+      "name": "a patch with no change row to sit under is not shown",
+      "input": {
+        "running": false,
+        "count": 1,
+        "calls": [
+          {
+            "tool": "local.read",
+            "subject": "src/lib.rs",
+            "ok": true,
+            "ms": 2
+          }
+        ],
+        "diff": "--- a/src/lib.rs\n+++ b/src/lib.rs\n@@ -1,3 +1,3 @@\n fn a() {}\n-fn b() {}\n+fn c() {}\n fn d() {}\n@@ -10,2 +10,3 @@\n fn x() {}\n+fn y() {}\n fn z() {}\n"
+      },
+      "expected": {
+        "title": "Ran a script",
+        "meta": "1 call",
+        "groups": [
+          {
+            "tool": "local.read",
+            "exponential": false,
+            "label": "Read file",
+            "subject": "src/lib.rs",
+            "more": null,
+            "count": null,
+            "failed": null,
+            "files": []
+          }
+        ],
+        "overflow": null,
+        "truncatedLines": 0
       }
     }
   ],
@@ -368,6 +683,95 @@
     {
       "ms": 75000,
       "expected": "1m"
+    }
+  ],
+  "editTools": [
+    "edit",
+    "write"
+  ],
+  "editCap": 32,
+  "editTextMaxBytes": 262144,
+  "settleCases": [
+    {
+      "name": "an edit is its file's unified diff",
+      "secrets": [],
+      "edits": [
+        {
+          "path": "src/lib.rs",
+          "old": "fn a() {}\nfn b() {}\nfn d() {}\n",
+          "new": "fn a() {}\nfn c() {}\nfn d() {}\n"
+        }
+      ],
+      "diff": "--- a/src/lib.rs\n+++ b/src/lib.rs\n@@ -1,3 +1,3 @@\n fn a() {}\n-fn b() {}\n+fn c() {}\n fn d() {}\n"
+    },
+    {
+      "name": "a created file diffs from /dev/null and two changes to one file fold into one section",
+      "secrets": [],
+      "edits": [
+        {
+          "path": "notes/todo.md",
+          "old": null,
+          "new": "# Todo\n"
+        },
+        {
+          "path": "src/lib.rs",
+          "old": "a\nb\n",
+          "new": "a\nB\n"
+        },
+        {
+          "path": "notes/todo.md",
+          "old": "# Todo\n",
+          "new": "# Todo\n- ship it\n"
+        }
+      ],
+      "diff": "--- /dev/null\n+++ b/notes/todo.md\n@@ -0,0 +1,2 @@\n+# Todo\n+- ship it\n--- a/src/lib.rs\n+++ b/src/lib.rs\n@@ -1,2 +1,2 @@\n a\n-b\n+B\n"
+    },
+    {
+      "name": "a capped patch keeps the contract's first lines and names the rest",
+      "secrets": [],
+      "edits": [
+        {
+          "path": "gen/big.txt",
+          "old": null,
+          "repeat": {
+            "line": "row",
+            "times": 300
+          }
+        }
+      ],
+      "diffLines": 200,
+      "diffEnd": "\\ 103 more lines truncated\n"
+    },
+    {
+      "name": "a secret in a change is redacted",
+      "secrets": [
+        "expu_supersecretkey"
+      ],
+      "edits": [
+        {
+          "path": ".env.example",
+          "old": "API_URL=http://localhost\n",
+          "new": "API_URL=http://localhost\nTOKEN=expu_supersecretkey\n"
+        }
+      ],
+      "diff": "--- a/.env.example\n+++ b/.env.example\n@@ -1,1 +1,2 @@\n API_URL=http://localhost\n+TOKEN=[redacted]\n"
+    },
+    {
+      "name": "a change over the text cap or that changed nothing publishes no diff",
+      "secrets": [],
+      "edits": [
+        {
+          "path": "same.txt",
+          "old": "x\n",
+          "new": "x\n"
+        },
+        {
+          "path": "huge.txt",
+          "old": null,
+          "new": null
+        }
+      ],
+      "diff": null
     }
   ]
 }

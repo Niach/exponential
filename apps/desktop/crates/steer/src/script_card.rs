@@ -50,6 +50,27 @@ pub fn local_label(tool: &str) -> Option<&'static str> {
     LOCAL_LABELS.iter().find(|(key, _)| *key == name).map(|(_, label)| *label)
 }
 
+/// #EXP-2297: the fixture's `editTools`: the built-ins whose rows carry the
+/// script's patch.
+pub const EDIT_TOOLS: &[&str] = &["edit", "write"];
+
+fn is_change_tool(tool: &str) -> bool {
+    tool.strip_prefix(LOCAL_SERVER)
+        .and_then(|rest| rest.strip_prefix('.'))
+        .is_some_and(|name| EDIT_TOOLS.contains(&name))
+}
+
+/// The files of a script settle's `diff`, merged by path: what the card's
+/// rows draw (a [`ScriptCardFile`]'s `path` names one).
+pub fn script_diff_files(diff: Option<&str>) -> Vec<domain::diff::DiffFile> {
+    diff.map(|diff| merged_files(&domain::diff::parse_diff(diff))).unwrap_or_default()
+}
+
+fn merged_files(diff: &domain::diff::Diff) -> Vec<domain::diff::DiffFile> {
+    let named: Vec<_> = diff.files.iter().filter(|file| !file.path.is_empty()).cloned().collect();
+    domain::diff::merge_files_by_path(&named)
+}
+
 /// Whether a tool NAME is a code-mode script (`mcp__codemode__exec`).
 pub fn is_script_tool(name: &str) -> bool {
     name.trim().ends_with(SCRIPT_TOOL_NAME_SUFFIX)
@@ -78,6 +99,17 @@ pub struct ScriptCardInput {
     pub calls: Option<Vec<ScriptCall>>,
     #[serde(default)]
     pub elapsed_ms: Option<u64>,
+    /// #EXP-2297: the settle's patch of the script's file changes.
+    #[serde(default)]
+    pub diff: Option<String>,
+}
+
+/// #EXP-2297: one changed file under its group's row.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
+pub struct ScriptCardFile {
+    pub path: String,
+    pub additions: u32,
+    pub deletions: u32,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
@@ -93,6 +125,8 @@ pub struct ScriptCardGroup {
     pub count: Option<String>,
     /// `1 failed` (rose), or `None`.
     pub failed: Option<String>,
+    /// The files this row changed, in patch order (edit/write rows only).
+    pub files: Vec<ScriptCardFile>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
@@ -102,6 +136,9 @@ pub struct ScriptCard {
     pub groups: Vec<ScriptCardGroup>,
     /// `12 more calls`: the log's cap cut these off.
     pub overflow: Option<String>,
+    /// Lines the publisher cut off the patch (0 = whole).
+    #[serde(rename = "truncatedLines")]
+    pub truncated_lines: u32,
 }
 
 /// `3.0 s` under a minute (integer tenths, half up), the Work card's coarse
@@ -128,6 +165,7 @@ pub fn script_card(input: &ScriptCardInput) -> ScriptCard {
             meta: None,
             groups: Vec::new(),
             overflow: None,
+            truncated_lines: 0,
         };
     }
     let calls = input.calls.as_deref().unwrap_or(&[]);
@@ -149,6 +187,7 @@ pub fn script_card(input: &ScriptCardInput) -> ScriptCard {
             None => order.push((key, vec![call])),
         }
     }
+    let order_tools: Vec<String> = order.iter().map(|(tool, _)| tool.to_string()).collect();
     let groups = order
         .into_iter()
         .map(|(tool, members)| {
@@ -172,9 +211,30 @@ pub fn script_card(input: &ScriptCardInput) -> ScriptCard {
                 subject,
                 count: (failed == 0 && members.len() > 1).then(|| format!("\u{d7}{}", members.len())),
                 failed: (failed > 0).then(|| format!("{failed} {}", copy::FAILED)),
+                files: Vec::new(),
             }
         })
-        .collect();
+        .collect::<Vec<_>>();
+    // #EXP-2297: each changed file sits under the change row that names it,
+    // else under the last change row.
+    let mut groups = groups;
+    let patch = input.diff.as_deref().map(domain::diff::parse_diff);
+    let change_rows: Vec<usize> =
+        order_tools.iter().enumerate().filter(|(_, tool)| is_change_tool(tool)).map(|(at, _)| at).collect();
+    if let (Some(patch), Some(&last)) = (patch.as_ref(), change_rows.last()) {
+        for file in merged_files(patch) {
+            let named = change_rows.iter().copied().find(|&at| {
+                calls.iter().any(|call| {
+                    call.tool.trim() == order_tools[at] && call.subject.as_deref().unwrap_or("").trim() == file.path
+                })
+            });
+            groups[named.unwrap_or(last)].files.push(ScriptCardFile {
+                path: file.path,
+                additions: file.additions,
+                deletions: file.deletions,
+            });
+        }
+    }
     let cut = count - logged;
     ScriptCard {
         title: copy::DONE.to_string(),
@@ -183,6 +243,7 @@ pub fn script_card(input: &ScriptCardInput) -> ScriptCard {
         overflow: (cut > 0).then(|| {
             format!("{cut} {}", if cut == 1 { copy::MORE_CALL } else { copy::MORE_CALLS })
         }),
+        truncated_lines: patch.and_then(|patch| patch.truncated_lines).unwrap_or(0),
     }
 }
 
@@ -200,6 +261,7 @@ mod tests {
         tool_name_suffix: String,
         local_server: String,
         local_labels: serde_json::Value,
+        edit_tools: Vec<String>,
         cases: Vec<Case>,
         durations: Vec<DurationCase>,
     }
@@ -252,6 +314,7 @@ mod tests {
             assert_eq!(fixture.copy[key], value, "copy.{key}");
         }
         assert_eq!(fixture.local_server, LOCAL_SERVER);
+        assert_eq!(fixture.edit_tools, EDIT_TOOLS);
         assert_eq!(fixture.local_labels.as_object().unwrap().len(), LOCAL_LABELS.len());
         for (key, label) in LOCAL_LABELS {
             assert_eq!(fixture.local_labels[*key], *label, "localLabels.{key}");

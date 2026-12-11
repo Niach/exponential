@@ -1201,7 +1201,8 @@ export function AgentSessionView({
         const notice = traceNotice(item.name)
         if (notice) return wrap(<TranscriptMarker label={notice} />)
         // EXP-916: a call that CARRIES a patch draws a one-member card.
-        if (item.diff) {
+        // #EXP-2297: a script's patch stays on its Script card.
+        if (item.diff && !isScriptCall(item)) {
           return wrap(
             <EditsCardRow items={[item]} liveRowId={liveRowId ?? null} />
           )
@@ -2352,7 +2353,7 @@ export function transcriptFindRows(
       const action = parseActionInput(item.text)
       const shown = action ? action.body : userBubbleText(input?.kind === `relay` || input?.kind === `member` ? input.body : item.text)
       out.push({ key, count: shown ? markdownHighlightCount(shown, query) : 0, itemId: item.id, outputCount: 0 })
-    } else if (item.kind === `tool` && !item.workflowId && !traceNotice(item.name) && !item.diff) {
+    } else if (item.kind === `tool` && !item.workflowId && !traceNotice(item.name) && (!item.diff || isScriptCall(item))) {
       out.push(findToolRow(item, key, query, null, item.id))
     }
   }
@@ -4400,6 +4401,7 @@ function ScriptCallRow({ item, flush }: { item: ToolItem; flush: boolean }) {
         running={item.settled !== true}
         failed={item.failed === true}
         source={item.script?.source}
+        diff={item.diff}
         className={TRANSCRIPT_TOOL_TEXT}
       />
     </div>

@@ -395,7 +395,10 @@ impl SteerSessionView {
                     if let Some(text) = text {
                         let count = eui_gpui::paint::highlight::markdown_highlight_count(&text, query);
                         out.push(Located { row: FindRow { key: item_key(&self.session_id, item), count, group: None, output_hit: false }, ix: Some(ix), run: None, slot: None });
-                    } else if item.is_tool() && !matches!(&item.kind, FeedKind::Tool { diff: Some(diff), .. } if !diff.is_empty()) {
+                    // #EXP-2297: a script's patch stays on its Script card.
+                    } else if item.is_tool()
+                        && !matches!(&item.kind, FeedKind::Tool { diff: Some(diff), name, .. } if !diff.is_empty() && !steer::script_card::is_script_tool(name))
+                    {
                         out.extend(tool(item, ix, None));
                     }
                 }

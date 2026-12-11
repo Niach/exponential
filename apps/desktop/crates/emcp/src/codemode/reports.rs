@@ -16,7 +16,7 @@ use std::collections::{HashMap, VecDeque};
 use std::hash::{Hash, Hasher};
 use std::sync::{LazyLock, Mutex};
 
-use crate::codemode::runtime::CallRecord;
+use crate::codemode::runtime::{CallRecord, FileChange};
 
 /// One finished exec, as the activity feed shows it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -25,6 +25,8 @@ pub struct ScriptReport {
     pub count: usize,
     pub elapsed_ms: u64,
     pub calls: Vec<CallRecord>,
+    /// #EXP-2297: the script's file changes (capped), for its patch.
+    pub changes: Vec<FileChange>,
 }
 
 /// Reports a run's engine never claimed (an exec whose result never settled
@@ -76,7 +78,7 @@ mod tests {
     use super::*;
 
     fn report(count: usize) -> ScriptReport {
-        ScriptReport { count, elapsed_ms: 5, calls: Vec::new() }
+        ScriptReport { count, elapsed_ms: 5, calls: Vec::new(), changes: Vec::new() }
     }
 
     #[test]

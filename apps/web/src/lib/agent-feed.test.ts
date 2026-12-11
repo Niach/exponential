@@ -2809,13 +2809,16 @@ describe(`code mode (EXP-1279)`, () => {
       count: null,
       calls: null,
       elapsedMs: null,
+      diff: null,
     })
     expect(
       scriptCardInput({
         settled: true,
         script: { count: 2, elapsedMs: 10, calls: [{ tool: `a.b`, ok: true }] },
       })
-    ).toEqual({ running: false, count: 2, calls: [{ tool: `a.b`, ok: true }], elapsedMs: 10 })
+    ).toEqual({ running: false, count: 2, calls: [{ tool: `a.b`, ok: true }], elapsedMs: 10, diff: null })
+    // #EXP-2297: the settle's patch of the script's own file changes.
+    expect(scriptCardInput({ settled: true, diff: `--- a/x\n+++ b/x\n` }).diff).toBe(`--- a/x\n+++ b/x\n`)
   })
 })
 

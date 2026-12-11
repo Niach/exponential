@@ -10,7 +10,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 pub use eagent::engine::mapper::*;
-use eagent::engine::{HostTools, ScriptCall, ScriptReport};
+use eagent::engine::{HostTools, ScriptCall, ScriptChange, ScriptReport};
 
 /// Exponential's own tools, by the contract tables and the code-mode report
 /// channel.
@@ -44,6 +44,11 @@ impl HostTools for ExpHostTools {
                     ok: call.ok,
                     ms: call.ms,
                 })
+                .collect(),
+            changes: report
+                .changes
+                .into_iter()
+                .map(|change| ScriptChange { path: change.path, old: change.old, new: change.new })
                 .collect(),
         })
     }
@@ -334,6 +339,7 @@ mod tests {
                     ok: true,
                     ms: Some(40),
                 }],
+                changes: Vec::new(),
             },
         );
         let mut out = MapOut::default();
@@ -367,5 +373,79 @@ mod tests {
             }
         );
         assert_eq!(coding::codemode::take_report("sess-1", script), None, "the log was taken");
+    }
+
+    /// #EXP-2297 (`script-card.json` `settleCases`): a script's file changes
+    /// are its settle's `diff`, folded by path, redacted and capped like an
+    /// edit call's patch.
+    #[test]
+    fn a_scripts_file_changes_are_its_settles_patch() {
+        let fixture: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../../../packages/domain-contract/fixtures/script-card.json"
+        ))
+        .unwrap();
+        assert_eq!(fixture["editCap"], json!(coding::codemode::CHANGE_CAP));
+        let cases = fixture["settleCases"].as_array().unwrap();
+        assert!(cases.len() >= 4);
+        for (at, case) in cases.iter().enumerate() {
+            let name = case["name"].as_str().unwrap();
+            let secrets = case["secrets"].as_array().unwrap().iter().map(|s| s.as_str().unwrap().to_string()).collect();
+            let mut mapper = Mapper::new(MapperConfig {
+                redactor: Arc::new(steer::Redactor::new(secrets)),
+                cwd: PathBuf::from("/tmp/worktree"),
+                agent: steer::SessionAgent::Claude,
+                session_seed: format!("sess-2297-{at}"),
+            });
+            let script = format!("/* {name} */ await tools.local.edit({{}})");
+            let id = format!("tc-2297-{at}");
+            let call = ToolCall::new(ToolCallId::new(id.as_str()), "mcp__codemode__exec")
+                .kind(ToolKind::Other)
+                .raw_input(json!({ "script": script }));
+            mapper.on_update(&notify(SessionUpdate::ToolCall(call)), &mut MapOut::default());
+            let text = |value: &serde_json::Value| value.as_str().map(str::to_string);
+            let changes = case["edits"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|edit| coding::codemode::FileChange {
+                    path: edit["path"].as_str().unwrap().to_string(),
+                    old: text(&edit["old"]),
+                    new: match &edit["repeat"] {
+                        serde_json::Value::Null => text(&edit["new"]),
+                        repeat => Some(
+                            format!("{}\n", repeat["line"].as_str().unwrap())
+                                .repeat(repeat["times"].as_u64().unwrap() as usize),
+                        ),
+                    },
+                })
+                .collect();
+            coding::codemode::file_report(
+                &format!("sess-2297-{at}"),
+                &script,
+                coding::codemode::ScriptReport { count: 1, elapsed_ms: 5, calls: Vec::new(), changes },
+            );
+            let mut out = MapOut::default();
+            let settle = ToolCallUpdate::new(
+                ToolCallId::new(id.as_str()),
+                ToolCallUpdateFields::new().status(ToolCallStatus::Completed),
+            );
+            mapper.on_update(&notify(SessionUpdate::ToolCallUpdate(settle)), &mut out);
+            let diff = out
+                .wire
+                .iter()
+                .find_map(|event| match event {
+                    ActivityEvent::ToolUpdate { diff, script: Some(_), .. } => Some(diff.clone()),
+                    _ => None,
+                })
+                .unwrap_or_else(|| panic!("{name}: the settle publishes"));
+            if let Some(lines) = case["diffLines"].as_u64() {
+                let diff = diff.unwrap_or_else(|| panic!("{name}: a diff"));
+                let end = case["diffEnd"].as_str().unwrap();
+                assert!(diff.ends_with(end), "{name}: {diff}");
+                assert_eq!(diff.lines().count() as u64, lines + 1, "{name}: the cap's lines + the marker");
+            } else {
+                assert_eq!(diff.as_deref(), case["diff"].as_str(), "{name}");
+            }
+        }
     }
 }

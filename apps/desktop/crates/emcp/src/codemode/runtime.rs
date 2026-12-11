@@ -161,6 +161,25 @@ pub struct CallStats {
     /// #EXP-2285: the worktree files the script's `local.write`/`edit`
     /// calls changed, first change first (the agent re-reads them).
     pub changed: Vec<String>,
+    /// #EXP-2297: the first [`CHANGE_CAP`] successful write/edit calls'
+    /// changes in the order they finished, for the script card's patch.
+    pub changes: Vec<FileChange>,
+}
+
+/// #EXP-2297 (`script-card.json` `editCap`): the most file changes one
+/// script's report keeps.
+pub const CHANGE_CAP: usize = 32;
+
+/// #EXP-2297: one `local.write`/`edit` call's change to a worktree file.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FileChange {
+    /// Worktree-relative, as the call answered it.
+    pub path: String,
+    /// What the file held before (`None` = the call created it, or the
+    /// text is over the cap).
+    pub old: Option<String>,
+    /// What it holds now; `None` = a text over the cap (no patch).
+    pub new: Option<String>,
 }
 
 /// EXP-1279: the most calls one script's log keeps (`script-card.json`
@@ -547,9 +566,22 @@ impl EngineIo for Dispatcher {
         let job: PoolJob = Box::new(move || {
             // Queued past the end: do not spend the upstream's time on it.
             let started = Instant::now();
+            // #EXP-2297: a write/edit answer's change goes to the report,
+            // never to the script.
+            let mut change = None;
             let (out, ran) = match ended(&cancelled, deadline) {
                 Some(_) => (Err("the script's deadline passed before the call started".to_string()), false),
-                None => (host.call_by(&server, &tool, args, deadline).and_then(|result| shape(result, raw)), true),
+                None => (
+                    host.call_by(&server, &tool, args, deadline)
+                        .map(|mut result| {
+                            if changes_files {
+                                change = crate::codemode::local::take_change(&mut result);
+                            }
+                            result
+                        })
+                        .and_then(|result| shape(result, raw)),
+                    true,
+                ),
             };
             {
                 let mut stats = stats.lock().unwrap();
@@ -557,6 +589,15 @@ impl EngineIo for Dispatcher {
                     stats.failed += 1;
                 }
                 let changed = out.as_ref().ok().filter(|_| changes_files).and_then(|answer| answer.get("path")).and_then(Value::as_str);
+                if let (Some(path), Some(change)) = (changed, change) {
+                    if stats.changes.len() < CHANGE_CAP {
+                        let (old, new) = match change {
+                            Some((old, new)) => (old, Some(new)),
+                            None => (None, None),
+                        };
+                        stats.changes.push(FileChange { path: path.to_string(), old, new });
+                    }
+                }
                 if let Some(path) = changed.filter(|path| !stats.changed.iter().any(|seen| seen == path)) {
                     stats.changed.push(path.to_string());
                 }
