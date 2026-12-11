@@ -1564,6 +1564,66 @@ fn board_frames_mount_no_closed_assignee_picker() {
     std::mem::forget(_dir);
 }
 
+/// #EXP-2555 (the PR gate, machine-independent): a board frame builds no
+/// closed row Select's props. Every row's Priority and Status Select used
+/// to build its props document (the options, the team's status rows) each
+/// frame, for a trigger that never reads it; it builds as the Select
+/// mounts now, and a chip press still opens its popup.
+#[test]
+fn board_frames_build_no_closed_select_props() {
+    if !gpu_or_skip("board_frames_build_no_closed_select_props") {
+        return;
+    }
+    WIDGET_CLOSED.with(|c| c.set(true));
+    let (spans, _spans) = crate::span_clock::SpanClock::install();
+    let (mut cx, window, _dir) = open_shell(seed_shapes_of(120, 20));
+    for _ in 0..40 {
+        display_tick(window, &mut cx);
+    }
+    let press = |cx: &mut HeadlessAppContext, at: gpui::Point<gpui::Pixels>| {
+        cx.update_window(window, |_, window, cx| {
+            window.dispatch_event(PlatformInput::MouseMove(gpui::MouseMoveEvent { position: at, pressed_button: None, modifiers: Modifiers::default() }), cx);
+            window.dispatch_event(PlatformInput::MouseDown(gpui::MouseDownEvent { button: gpui::MouseButton::Left, position: at, modifiers: Modifiers::default(), click_count: 1, first_mouse: false }), cx);
+            window.dispatch_event(PlatformInput::MouseUp(gpui::MouseUpEvent { button: gpui::MouseButton::Left, position: at, modifiers: Modifiers::default(), click_count: 1 }), cx);
+        })
+        .unwrap();
+        drain(cx);
+    };
+    let rows = [point(px(130.), px(332.)), point(px(130.), px(360.))];
+    let mut built = Vec::new();
+    for k in 0..4 {
+        spans.reset();
+        press(&mut cx, rows[k % 2]);
+        frame(window, &mut cx);
+        cx.update_window(window, |_, window, cx| {
+            window.refresh();
+            window.draw(cx).clear(cx);
+        })
+        .unwrap();
+        built.push((spans.entries("frame.prepaint"), spans.entries("select.props")));
+        for _ in 0..20 {
+            display_tick(window, &mut cx);
+        }
+    }
+    println!("[lag] (frames, Select props built) per board switch: {built:?}");
+    assert!(built.iter().all(|(frames, props)| *frames >= 2 && *props == 0), "board frames built closed row Selects' props: {built:?}");
+
+    // The first row's Status chip still opens its popup, its props built.
+    let image = |cx: &mut HeadlessAppContext| cx.update_window(window, |_, window, _| window.render_to_image()).unwrap().expect("a frame's pixels");
+    let before = image(&mut cx);
+    spans.reset();
+    press(&mut cx, point(px(433.), px(148.)));
+    for _ in 0..10 {
+        display_tick(window, &mut cx);
+    }
+    let after = image(&mut cx);
+    let changed = before.pixels().zip(after.pixels()).filter(|(a, b)| a != b).count();
+    assert!(changed > 2_000, "the Status chip's popup did not open ({changed} pixels changed)");
+    assert!(spans.entries("select.props") >= 1, "the opened Select built its props");
+    std::mem::forget(cx);
+    std::mem::forget(_dir);
+}
+
 /// #EXP-2555 (the PR gate, machine-independent): a board switch from the
 /// rail re-selects its rows from the last gathered input: no rail gather
 /// in the click's frame, and the rows equal what a whole derive shows.

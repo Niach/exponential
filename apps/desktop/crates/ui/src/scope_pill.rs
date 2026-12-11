@@ -502,7 +502,7 @@ impl ScopePill {
         crate::select_host::SelectHost {
             key: SharedString::from(format!("{}-scope", self.id)),
             element_id: SharedString::from(format!("{}-{TEST_ID_PILL}", self.id)),
-            props,
+            props: props.into(),
             mount: hosted,
             style: flashing.then(|| serde_json::json!({"backgroundColor": "$color.primary", "color": "$color.primaryForeground"})),
             open: shortcut_open,

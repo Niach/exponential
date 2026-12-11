@@ -276,7 +276,7 @@ impl IssueHeader {
                 .collect();
         crate::property_select::status_select(
             "prop-status-picker",
-            &offered,
+            Rc::new(offered),
             Some(&current_key),
             crate::select_host::Hosted::Trigger(trigger),
             false,

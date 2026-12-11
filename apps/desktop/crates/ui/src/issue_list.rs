@@ -962,7 +962,7 @@ pub(crate) fn render_bulk_bar<V: BulkSelectionHost>(
         // marked; a mixed selection marks no row (web `indeterminate`).
         crate::property_select::status_select(
             "bulk-status-picker",
-            &offered,
+            Rc::new(offered),
             marked.as_deref(),
             crate::select_host::Hosted::Trigger(trigger),
             busy,
@@ -1862,7 +1862,7 @@ pub(crate) fn status_dropdown(
     // vocabulary IS the row list.
     crate::property_select::status_select(
         picker_id,
-        &statuses,
+        statuses,
         Some(&current_key),
         crate::select_host::Hosted::Trigger(trigger),
         false,
@@ -2247,7 +2247,7 @@ pub(crate) fn build_row_context_menu(
                     // other status writes.
                     crate::property_select::status_select(
                         format!("menu-status-{issue_id}"),
-                        &statuses,
+                        statuses.clone(),
                         Some(&current_key),
                         mount,
                         false,

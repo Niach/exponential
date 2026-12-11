@@ -217,7 +217,7 @@ impl IssueDraft {
         // #EXP-2628: THE genUI Select under the chip.
         crate::property_select::status_select(
             SharedString::from(format!("{prefix}-status-picker")),
-            &offered,
+            Rc::new(offered),
             Some(&current_key),
             crate::select_host::Hosted::Trigger(trigger),
             false,
