@@ -11,7 +11,10 @@
 //! behind [`TOKEN_ENV`] in the run's config ([`crate::mcp_servers::attach_genui`]).
 //!
 //! A call walks the run's chain ([`domain::genui_model::effective_genui_model`]):
-//! per model ONE print-mode call of the device's own claude CLI
+//! per LOCAL model a draft of the device's llama-server, then (#EXP-2717)
+//! ONE critique pass over a valid draft whose improved block replaces it
+//! only when it passes the same checks ([`critique_pass`]); per hosted
+//! model ONE print-mode call of the device's own claude CLI
 //! ([`crate::search_translate::run_capped`]: `--model <alias>`, no tools, no
 //! MCP, no session) with eui-core's Express prompt as the system prompt and
 //! the request (+ data, + the block to change) on stdin. The answer's first
@@ -31,6 +34,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use domain::genui_model::{self as model, Availability, Effective, Failure, GenuiSettings};
+use genui_local::local::Pass;
 use serde_json::{json, Value};
 
 use crate::doctor::DoctorReport;
@@ -94,9 +98,13 @@ pub fn tools() -> Vec<Value> {
 pub type Ask = Arc<dyn Fn(&str, &str) -> Result<String, String> + Send + Sync>;
 
 /// #EXP-2302: one LOCAL completion: (model id, the tool's arguments, the
-/// attempt, 0 = first) → the raw answer (the training prompt format and the
-/// grammar are the callee's: `genui_local::local::complete`).
-pub type LocalAsk = Arc<dyn Fn(&str, &Value, u32) -> Result<String, String> + Send + Sync>;
+/// pass: a draft's attempt (0 = first) or #EXP-2717's critique of a valid
+/// draft) → the raw answer (the training prompt format and the grammar are
+/// the callee's: `genui_local::local::complete`).
+pub type LocalAsk = Arc<dyn Fn(&str, &Value, Pass<'_>) -> Result<String, String> + Send + Sync>;
+
+/// The local completion as the walk calls it.
+pub type LocalFn<'a> = dyn Fn(&str, &Value, Pass<'_>) -> Result<String, String> + 'a;
 
 /// What a run reaches the endpoint with.
 #[derive(Clone, PartialEq, Eq)]
@@ -182,8 +190,8 @@ pub fn revoke(session_id: &str) {
 /// run on, [`Translator::resolve`]) and (#EXP-2302) the imported `ui` models
 /// with the UI runtime downloaded.
 pub fn availability(translator: Option<&Translator>, data_dir: &Path) -> Availability {
-    let (installed, local_runtime) = genui_local::local::availability(data_dir);
-    Availability { claude_signed_in: translator.is_some(), installed, local_runtime }
+    let (installed, local_runtime, ram_mb) = genui_local::local::availability(data_dir);
+    Availability { claude_signed_in: translator.is_some(), installed, local_runtime, ram_mb }
 }
 
 /// #EXP-2302: how long a local model stays loaded after its last answer.
@@ -194,8 +202,8 @@ pub fn local_warm() -> Duration {
 /// #EXP-2302: the real local call: the machine's llama-server.
 pub fn local_ask(data_dir: &Path) -> LocalAsk {
     let data_dir = data_dir.to_path_buf();
-    Arc::new(move |id: &str, arguments: &Value, attempt: u32| {
-        genui_local::local::complete(&data_dir, id, arguments, attempt, timeout(), local_warm())
+    Arc::new(move |id: &str, arguments: &Value, pass: Pass<'_>| {
+        genui_local::local::complete(&data_dir, id, arguments, pass, timeout(), local_warm())
     })
 }
 
@@ -291,7 +299,7 @@ fn error_result(text: String) -> Value {
 }
 
 /// One `tools/call` as an MCP call result.
-pub fn call(effective: &Effective, ask: &dyn Fn(&str, &str) -> Result<String, String>, local: &dyn Fn(&str, &Value, u32) -> Result<String, String>, name: &str, arguments: &Value) -> Value {
+pub fn call(effective: &Effective, ask: &dyn Fn(&str, &str) -> Result<String, String>, local: &LocalFn<'_>, name: &str, arguments: &Value) -> Value {
     if name != tool_name() {
         return error_result(format!("Unknown tool: {name}"));
     }
@@ -346,7 +354,7 @@ pub fn check(answer: &str) -> Result<String, String> {
 pub fn generate(
     effective: &Effective,
     ask: &dyn Fn(&str, &str) -> Result<String, String>,
-    local: &dyn Fn(&str, &Value, u32) -> Result<String, String>,
+    local: &LocalFn<'_>,
     arguments: &Value,
 ) -> Result<String, String> {
     generate_by(effective, ask, local, arguments).map(|(block, _)| block)
@@ -356,7 +364,7 @@ pub fn generate(
 pub fn generate_by(
     effective: &Effective,
     ask: &dyn Fn(&str, &str) -> Result<String, String>,
-    local: &dyn Fn(&str, &Value, u32) -> Result<String, String>,
+    local: &LocalFn<'_>,
     arguments: &Value,
 ) -> Result<(String, String), String> {
     let prompt = request_prompt(arguments)?;
@@ -373,9 +381,12 @@ pub fn generate_by(
         // its stage-A flavour is normalised before the core compile.
         if let Some(id) = alias.strip_prefix(model::local_prefix()) {
             for attempt in 0..=retries() as u32 {
-                match local(id, arguments, attempt) {
+                match local(id, arguments, Pass::Draft { attempt }) {
                     Ok(answer) => match check(&genui_local::flavour::normalize(&answer)) {
-                        Ok(block) => return Ok((format!("<a2ui>\n{block}\n</a2ui>"), alias.clone())),
+                        Ok(block) => {
+                            let block = critique_pass(id, arguments, &answer, block, local);
+                            return Ok((format!("<a2ui>\n{block}\n</a2ui>"), alias.clone()));
+                        }
                         Err(message) => failure = Some(Failure { model: alias.clone(), reason: "failedChecks".into(), message: Some(message) }),
                     },
                     Err(message) => {
@@ -413,6 +424,27 @@ pub fn generate_by(
         parts.extend(failure);
     }
     Err(model::unavailable_message(&parts))
+}
+
+/// #EXP-2717: round 8's critique pass over a VALID local draft (`answer`
+/// as the model wrote it, `checked` its checked core block): the same model
+/// once more; its `<a2ui>` block replaces the draft only when it
+/// normalises and passes [`check`]. No block, a failed check, a failed
+/// call or the deadline keep the draft: the pass never makes a valid answer
+/// invalid. Returns the block without tags.
+pub fn critique_pass(id: &str, arguments: &Value, answer: &str, checked: String, local: &LocalFn<'_>) -> String {
+    let draft = genui_local::flavour::first_block(answer).unwrap_or_else(|| answer.trim().to_string());
+    let improved = local(id, arguments, Pass::Critique { draft: &draft }).and_then(|critique| {
+        let block = genui_local::local::critique_block(&critique).ok_or_else(|| "the critique holds no <a2ui> block".to_string())?;
+        check(&genui_local::flavour::normalize(&block))
+    });
+    match improved {
+        Ok(block) => block,
+        Err(why) => {
+            log::info!("[genui] {id}: the critique pass keeps the draft ({why})");
+            checked
+        }
+    }
 }
 
 #[cfg(test)]
@@ -516,7 +548,7 @@ mod tests {
         assert_eq!(result["isError"], true);
     }
 
-    fn no_local(_: &str, _: &Value, _: u32) -> Result<String, String> {
+    fn no_local(_: &str, _: &Value, _: Pass<'_>) -> Result<String, String> {
         panic!("no local model in this chain")
     }
 
@@ -526,27 +558,111 @@ mod tests {
     fn a_local_model_retries_then_falls_back_to_the_hosted_one() {
         let effective = Effective {
             on: true,
-            model: "local:r6-2b".into(),
-            chain: vec!["local:r6-2b".into(), "haiku".into()],
+            model: "local:r9-4b".into(),
+            chain: vec!["local:r9-4b".into(), "haiku".into()],
             skipped: vec![],
         };
         let attempts = Mutex::new(Vec::new());
-        let local = |id: &str, arguments: &Value, attempt: u32| -> Result<String, String> {
+        let local = |id: &str, arguments: &Value, pass: Pass<'_>| -> Result<String, String> {
+            let Pass::Draft { attempt } = pass else { panic!("no critique of an invalid draft") };
             attempts.lock().unwrap().push((id.to_string(), arguments["request"].as_str().unwrap_or_default().to_string(), attempt));
             Ok(BAD.to_string())
         };
         let (ask, calls) = scripted(vec![Ok(GOOD)]);
         let got = generate(&effective, &ask, &local, &json!({ "request": "Hi" })).unwrap();
         assert_eq!(got, format!("<a2ui>\n{}\n</a2ui>", check(GOOD).unwrap()));
-        assert_eq!(*attempts.lock().unwrap(), vec![("r6-2b".to_string(), "Hi".to_string(), 0), ("r6-2b".into(), "Hi".into(), 1), ("r6-2b".into(), "Hi".into(), 2)]);
+        assert_eq!(*attempts.lock().unwrap(), vec![("r9-4b".to_string(), "Hi".to_string(), 0), ("r9-4b".into(), "Hi".into(), 1), ("r9-4b".into(), "Hi".into(), 2)]);
         assert_eq!(calls.lock().unwrap().len(), 1);
         // A failed local CALL (the runtime killed) goes straight to the fallback.
-        let dead = |_: &str, _: &Value, _: u32| -> Result<String, String> { Err("llama-server exited".into()) };
+        let dead = |_: &str, _: &Value, _: Pass<'_>| -> Result<String, String> { Err("llama-server exited".into()) };
         let (ask, _) = scripted(vec![Ok(GOOD)]);
         assert!(generate(&effective, &ask, &dead, &json!({ "request": "Hi" })).is_ok());
         let (ask, _) = scripted(vec![Ok(BAD), Ok(BAD), Ok(BAD)]);
         let err = generate(&effective, &ask, &dead, &json!({ "request": "Hi" })).unwrap_err();
-        assert!(err.starts_with("genUI model unavailable: r6-2b: the call failed (llama-server exited); Claude Haiku: failed the checks"), "{err}");
+        assert!(err.starts_with("genUI model unavailable: r9-4b: the call failed (llama-server exited); Claude Haiku: failed the checks"), "{err}");
+    }
+
+    /// #EXP-2717: the critique pass over a valid local draft.
+    const DRAFT: &str = "<a2ui>\ntheme(base=\"light\")\nroot = Text(text=\"Hello\")\n</a2ui>";
+    const IMPROVED: &str = "<critique>\n- The greeting misses the name.\n</critique>\n<a2ui>\ntheme(base=\"light\")\nroot = Text(text=\"Hello, Ada\")\n</a2ui>";
+
+    fn local_only() -> Effective {
+        Effective { on: true, model: "local:r9-4b".into(), chain: vec!["local:r9-4b".into()], skipped: vec![] }
+    }
+
+    fn checked(answer: &str) -> String {
+        format!("<a2ui>\n{}\n</a2ui>", check(&genui_local::flavour::normalize(answer)).unwrap())
+    }
+
+    /// Runs the walk with a local model that drafts DRAFT, then answers the
+    /// critique with `critique`; returns the result and the passes seen.
+    fn with_critique(critique: Result<&'static str, &'static str>) -> (Result<String, String>, Vec<(String, Option<String>)>) {
+        let seen = Mutex::new(Vec::new());
+        let local = |id: &str, arguments: &Value, pass: Pass<'_>| -> Result<String, String> {
+            assert_eq!((id, arguments["request"].as_str()), ("r9-4b", Some("Greet Ada")));
+            match pass {
+                Pass::Draft { attempt } => {
+                    seen.lock().unwrap().push((format!("draft {attempt}"), None));
+                    Ok(DRAFT.to_string())
+                }
+                Pass::Critique { draft } => {
+                    seen.lock().unwrap().push(("critique".into(), Some(draft.to_string())));
+                    critique.map(str::to_string).map_err(str::to_string)
+                }
+            }
+        };
+        let got = generate(&local_only(), &ask_never(), &local, &json!({ "request": "Greet Ada" }));
+        (got, seen.into_inner().unwrap())
+    }
+
+    #[test]
+    fn a_valid_draft_gets_one_critique_pass_whose_valid_block_wins() {
+        let (got, seen) = with_critique(Ok(IMPROVED));
+        assert_eq!(got.unwrap(), checked(IMPROVED));
+        // The draft goes in as the model wrote it (the trained flavour, no tags).
+        assert_eq!(seen, vec![("draft 0".to_string(), None), ("critique".into(), Some("theme(base=\"light\")\nroot = Text(text=\"Hello\")".into()))]);
+    }
+
+    #[test]
+    fn an_invalid_rewrite_keeps_the_draft() {
+        let bad = "<critique>\n- Use a sparkle.\n</critique>\n<a2ui>\ntheme(base=\"light\")\nroot = Sparkle(text=\"hi\")\n</a2ui>";
+        let (got, seen) = with_critique(Ok(bad));
+        assert_eq!(got.unwrap(), checked(DRAFT));
+        assert_eq!(seen.len(), 2, "one critique, never a retry of it");
+    }
+
+    #[test]
+    fn a_critique_without_a_block_keeps_the_draft() {
+        let (got, _) = with_critique(Ok("<critique>\n- Meets the request.\n</critique>\n"));
+        assert_eq!(got.unwrap(), checked(DRAFT));
+    }
+
+    #[test]
+    fn a_critique_that_times_out_keeps_the_draft() {
+        let (got, _) = with_critique(Err("no answer within 120 s"));
+        assert_eq!(got.unwrap(), checked(DRAFT));
+    }
+
+    #[test]
+    fn the_critique_prompt_is_the_fixtures() {
+        assert_eq!(model::tool()["localCritique"]["system"], genui_local::local::CRITIQUE_SYSTEM);
+        assert_eq!(model::tool()["localCritique"]["ask"], genui_local::local::CRITIQUE_ASK);
+    }
+
+    #[test]
+    fn the_default_and_the_low_ram_model() {
+        assert_eq!(model::local_default(), "r9-4b");
+        assert_eq!(model::local_low_ram(), ("r8-2b", 12288));
+        let settings = GenuiSettings { genui_model: Some("local".into()), genui_fallback: None };
+        let at = |ram_mb| Availability {
+            claude_signed_in: true,
+            installed: vec!["r8-2b".into(), "r9-4b".into()],
+            local_runtime: true,
+            ram_mb,
+        };
+        assert_eq!(model::effective_genui_model(&settings, &at(Some(8 * 1024))).model, "local:r8-2b");
+        assert_eq!(model::effective_genui_model(&settings, &at(Some(16 * 1024))).model, "local:r9-4b");
+        assert_eq!(model::effective_genui_model(&settings, &at(None)).model, "local:r9-4b");
     }
 
     fn ask_never() -> impl Fn(&str, &str) -> Result<String, String> {

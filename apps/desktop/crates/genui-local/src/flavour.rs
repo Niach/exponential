@@ -56,7 +56,7 @@ pub fn normalize(answer: &str) -> String {
 
 /// The first block's Express (its tags dropped, trimmed); `None` = no
 /// block (prose only).
-fn first_block(answer: &str) -> Option<String> {
+pub fn first_block(answer: &str) -> Option<String> {
     eui_core::express::unwrap(answer).into_iter().find_map(|part| match part {
         RawPart::Block { a2ui_raw, .. } => Some(a2ui_raw.trim().to_string()),
         RawPart::Text { .. } => None,
@@ -121,6 +121,18 @@ mod tests {
         let theme = |m: &[Value]| m.iter().find_map(|m| m.pointer("/createSurface/metadata/extensions/at_exponential_theme").cloned());
         assert!(theme(&flavoured).is_some());
         assert_eq!(theme(&messages), theme(&flavoured));
+    }
+
+    /// #EXP-2717: the trained frame (rounds 7 and 8): no surface line, the
+    /// theme first, classes after it.
+    #[test]
+    fn the_trained_frame_normalises() {
+        let answer = "<a2ui>\ntheme(base=\"light\", primary=#2563eb)\n$/form/email = \"\"\nstyle(k1, \"p16\")\nroot = Box(s=k1, children=[t])\nt = Text(text=\"Hi\")\n</a2ui>";
+        let out = normalize(answer);
+        assert!(!out.contains("theme(") && !out.contains("(s=") && !out.contains("style(k1"), "{out}");
+        let messages = core(&out);
+        assert_eq!(component(&messages, "t")["text"], "Hi");
+        assert!(messages.iter().any(|m| m.pointer("/createSurface/metadata/extensions/at_exponential_theme").is_some()), "{messages:?}");
     }
 
     #[test]

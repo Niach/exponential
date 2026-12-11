@@ -12,9 +12,67 @@ use serde_json::Value;
 
 use crate::{runtime, server, store};
 
-/// The r6 training rows' system prompt (stage A flavour: theme first, then
-/// root), word for word.
+/// The training rows' system prompt (r6 to r8; stage A flavour: theme
+/// first, then root), word for word.
 pub const SYSTEM: &str = "You build user interfaces as A2UI Express with the eui core catalog. Reply with exactly one <a2ui>…</a2ui> block that builds a single surface whose id is `main`: theme first, then root.";
+
+/// #EXP-2717: round 8's critique rows' system prompt (`CRIT_SYS`), word for
+/// word (genui-model.json `tool.localCritique.system`).
+pub const CRITIQUE_SYSTEM: &str = "You review and improve user interfaces written as A2UI Express with the eui core catalog. List what the draft misses from the request in <critique>…</critique>, then reply with the complete improved <a2ui>…</a2ui> block: theme first, then root.";
+
+/// The critique turn's last line (`tool.localCritique.ask`).
+pub const CRITIQUE_ASK: &str = "Critique the draft against the request, then write the improved screen.";
+
+/// Which completion: a draft (attempt 0 = the first try) or the critique
+/// pass over a valid draft (its block as the model wrote it, no tags).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Pass<'a> {
+    Draft { attempt: u32 },
+    Critique { draft: &'a str },
+}
+
+/// The critique pass's user turn as round 8 trained it: the draft's user
+/// turn, then the draft in its block, then [`CRITIQUE_ASK`].
+pub fn critique_user_text(arguments: &Value, draft: &str) -> Result<String, String> {
+    Ok(format!("{}\n\nDraft:\n<a2ui>\n{}\n</a2ui>\n\n{CRITIQUE_ASK}", user_text(arguments)?, draft.trim()))
+}
+
+/// A critique answer's improved screen: its `<a2ui>` block (tags on),
+/// `None` when it holds none (the draft then stays).
+pub fn critique_block(answer: &str) -> Option<String> {
+    crate::flavour::first_block(answer).filter(|block| !block.is_empty()).map(|block| format!("<a2ui>\n{block}\n</a2ui>"))
+}
+
+/// This machine's total RAM in MiB (genui-model.json availability.ramMb;
+/// the same probe as the Models report's hardware), `None` = unknown.
+pub fn ram_mb() -> Option<u64> {
+    static RAM: std::sync::OnceLock<Option<u64>> = std::sync::OnceLock::new();
+    *RAM.get_or_init(probe_ram_mb)
+}
+
+#[cfg(target_os = "linux")]
+fn probe_ram_mb() -> Option<u64> {
+    let text = std::fs::read_to_string("/proc/meminfo").ok()?;
+    let line = text.lines().find(|line| line.starts_with("MemTotal:"))?;
+    let kb: u64 = line.split_whitespace().nth(1)?.parse().ok()?;
+    Some(kb / 1024)
+}
+
+#[cfg(target_os = "macos")]
+fn probe_ram_mb() -> Option<u64> {
+    let mut bytes: u64 = 0;
+    let mut size = std::mem::size_of::<u64>();
+    // SAFETY: hw.memsize is a u64; `size` says how much room `bytes` has.
+    let ok = unsafe {
+        libc::sysctlbyname(c"hw.memsize".as_ptr(), (&mut bytes as *mut u64).cast(), &mut size, std::ptr::null_mut(), 0)
+    } == 0;
+    ok.then_some(bytes / (1024 * 1024))
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+fn probe_ram_mb() -> Option<u64> {
+    None
+}
 
 /// The first try's temperature, then the retries' (the bench's).
 pub const TEMPERATURE_FIRST: f32 = 0.2;
@@ -230,10 +288,11 @@ pub fn report_items(data_dir: &Path) -> Vec<ModelItem> {
     items
 }
 
-/// genui-model.json availability: (the installed `ui` ids, localRuntime).
-pub fn availability(data_dir: &Path) -> (Vec<String>, bool) {
+/// genui-model.json availability: (the installed `ui` ids, localRuntime,
+/// ramMb).
+pub fn availability(data_dir: &Path) -> (Vec<String>, bool, Option<u64>) {
     let installed = store::list(data_dir).into_iter().map(|m| m.id).collect();
-    (installed, runtime::is_ready(data_dir))
+    (installed, runtime::is_ready(data_dir), ram_mb())
 }
 
 /// The owner's command on a `ui` model or the UI runtime (device-models
@@ -274,9 +333,10 @@ pub fn owns(model_id: &str, report_kind: Option<&str>) -> bool {
     model_id == runtime::ITEM_ID || report_kind == Some("ui")
 }
 
-/// ONE completion of the local model `id` (attempt 0 = the first try):
-/// the raw answer. The grammar is always on.
-pub fn complete(data_dir: &Path, id: &str, arguments: &Value, attempt: u32, timeout: Duration, warm: Duration) -> Result<String, String> {
+/// ONE completion of the local model `id`: a draft (the screen grammar) or
+/// the critique pass (#EXP-2717: the critique grammar, the first try's
+/// temperature): the raw answer. The grammar is always on.
+pub fn complete(data_dir: &Path, id: &str, arguments: &Value, pass: Pass<'_>, timeout: Duration, warm: Duration) -> Result<String, String> {
     if store::installed(data_dir, id).is_none() {
         return Err(format!("{id} is not downloaded"));
     }
@@ -284,14 +344,30 @@ pub fn complete(data_dir: &Path, id: &str, arguments: &Value, attempt: u32, time
         return Err("no local runtime on this device yet".into());
     }
     let model: PathBuf = store::model_file(data_dir, id)?;
-    let request = server::Completion {
-        system: SYSTEM.to_string(),
-        user: user_text(arguments)?,
-        grammar: Some(crate::grammar::express_gbnf().to_string()),
-        temperature: if attempt == 0 { TEMPERATURE_FIRST } else { TEMPERATURE_RETRY },
-        timeout,
-    };
+    let request = completion(arguments, pass, timeout)?;
     server::global(data_dir, warm).complete(&model, &request)
+}
+
+/// The request of one pass (prompt, grammar, sampling).
+pub fn completion(arguments: &Value, pass: Pass<'_>, timeout: Duration) -> Result<server::Completion, String> {
+    Ok(match pass {
+        Pass::Draft { attempt } => server::Completion {
+            system: SYSTEM.to_string(),
+            user: user_text(arguments)?,
+            grammar: Some(crate::grammar::express_gbnf().to_string()),
+            temperature: if attempt == 0 { TEMPERATURE_FIRST } else { TEMPERATURE_RETRY },
+            max_tokens: server::MAX_TOKENS,
+            timeout,
+        },
+        Pass::Critique { draft } => server::Completion {
+            system: CRITIQUE_SYSTEM.to_string(),
+            user: critique_user_text(arguments, draft)?,
+            grammar: Some(crate::grammar::critique_gbnf().to_string()),
+            temperature: TEMPERATURE_FIRST,
+            max_tokens: server::MAX_TOKENS_CRITIQUE,
+            timeout,
+        },
+    })
 }
 
 #[cfg(test)]
@@ -311,6 +387,44 @@ mod tests {
             "Current UI:\n<a2ui>\nroot = Text(text=\"x\")\n</a2ui>\n\nChange: Make it red"
         );
         assert!(user_text(&json!({})).is_err());
+    }
+
+    /// #EXP-2717: round 8's critique row, byte for byte.
+    #[test]
+    fn the_critique_turn_is_the_training_format() {
+        let draft = "theme(base=\"light\")\nroot = Text(text=\"x\")";
+        assert_eq!(
+            critique_user_text(&json!({"request": "A sign-in screen"}), &format!("\n{draft}\n")).unwrap(),
+            format!("A sign-in screen\n\nDraft:\n<a2ui>\n{draft}\n</a2ui>\n\nCritique the draft against the request, then write the improved screen.")
+        );
+        // The data rides in the request part, as in the draft's turn.
+        let with_data = critique_user_text(&json!({"request": "Show it", "data": {"a": 1}}), draft).unwrap();
+        assert!(with_data.starts_with("Show it\n\nData:\n```json\n{\n \"a\": 1\n}\n```\n\nDraft:\n<a2ui>\n"), "{with_data}");
+        assert!(critique_user_text(&json!({}), draft).is_err());
+    }
+
+    #[test]
+    fn each_pass_has_its_prompt_grammar_and_sampling() {
+        let args = json!({"request": "A login form"});
+        let draft = completion(&args, Pass::Draft { attempt: 0 }, Duration::from_secs(5)).unwrap();
+        assert_eq!((draft.system.as_str(), draft.user.as_str()), (SYSTEM, "A login form"));
+        assert_eq!(draft.grammar.as_deref(), Some(crate::grammar::express_gbnf()));
+        assert_eq!((draft.temperature, draft.max_tokens), (TEMPERATURE_FIRST, server::MAX_TOKENS));
+        let retry = completion(&args, Pass::Draft { attempt: 2 }, Duration::from_secs(5)).unwrap();
+        assert_eq!(retry.temperature, TEMPERATURE_RETRY);
+        let critique = completion(&args, Pass::Critique { draft: "root = Text(text=\"x\")" }, Duration::from_secs(5)).unwrap();
+        assert_eq!(critique.system, CRITIQUE_SYSTEM);
+        assert!(critique.user.starts_with("A login form\n\nDraft:\n<a2ui>\nroot = Text"), "{}", critique.user);
+        assert_eq!(critique.grammar.as_deref(), Some(crate::grammar::critique_gbnf()));
+        assert_eq!((critique.temperature, critique.max_tokens), (TEMPERATURE_FIRST, server::MAX_TOKENS_CRITIQUE));
+    }
+
+    #[test]
+    fn a_critique_answer_yields_its_block_or_none() {
+        let answer = "<critique>\n- Add the button.\n</critique>\n<a2ui>\ntheme(base=\"light\")\nroot = Text(text=\"y\")\n</a2ui>";
+        assert_eq!(critique_block(answer).as_deref(), Some("<a2ui>\ntheme(base=\"light\")\nroot = Text(text=\"y\")\n</a2ui>"));
+        assert_eq!(critique_block("<critique>\n- Nothing.\n</critique>\n"), None);
+        assert_eq!(critique_block("<a2ui>\n</a2ui>"), None);
     }
 
     #[test]

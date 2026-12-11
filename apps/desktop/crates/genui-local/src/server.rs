@@ -18,8 +18,11 @@ use serde_json::{json, Value};
 /// The context the server allocates (prompt + answer; the training rows'
 /// screens fit with room to spare).
 const CONTEXT: u32 = 8192;
-/// The longest answer (as the bench).
-const MAX_TOKENS: u32 = 4096;
+/// The longest draft (as the bench).
+pub const MAX_TOKENS: u32 = 4096;
+/// The longest critique answer (round 8's critique bench: the critique
+/// lines plus the whole screen again).
+pub const MAX_TOKENS_CRITIQUE: u32 = 6144;
 /// How long a start may take until `/health` answers.
 const START_LIMIT: Duration = Duration::from_secs(60);
 
@@ -30,6 +33,7 @@ pub struct Completion {
     pub user: String,
     pub grammar: Option<String>,
     pub temperature: f32,
+    pub max_tokens: u32,
     pub timeout: Duration,
 }
 
@@ -203,7 +207,7 @@ impl Server {
             ],
             "temperature": request.temperature,
             "top_p": 0.8,
-            "max_tokens": MAX_TOKENS,
+            "max_tokens": request.max_tokens,
             "chat_template_kwargs": {"enable_thinking": false},
         });
         if let Some(grammar) = &request.grammar {

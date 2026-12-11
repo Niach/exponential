@@ -18,7 +18,7 @@ public enum GenuiModel {
     public static let localPrefix = "local:"
     public static let fallbackDefault = "haiku"
     /// #EXP-2302: the local model `local` / `local:` alone means.
-    public static let localDefault = "r6-2b"
+    public static let localDefault = "r9-4b"
 
     public struct Hosted: Equatable, Sendable {
         public let value: String

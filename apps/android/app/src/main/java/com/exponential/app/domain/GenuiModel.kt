@@ -30,7 +30,7 @@ object GenuiModel {
     const val LOCAL_ID_PATTERN = "^[a-z0-9][a-z0-9._-]{0,63}$"
     const val FALLBACK_DEFAULT = "haiku"
     /** #EXP-2302: the local model `local` / `local:` alone means. */
-    const val LOCAL_DEFAULT = "r6-2b"
+    const val LOCAL_DEFAULT = "r9-4b"
 
     data class Hosted(val value: String, val label: String)
 

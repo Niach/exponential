@@ -1,5 +1,5 @@
 {
-  "$comment": "#EXP-2524 THE genUI MODEL of a device (phase 1: Off + hosted Claude; phase 2 #EXP-2302: private local Express models, desktop app + CLI daemon), one spec ×4 (desktop ui::device_settings + the device side in crates/coding; web device-settings-dialog GenuiModelSection; iOS DeviceGenuiSection; Android DeviceGenuiSection), genUI catalog components only. STORAGE: two keys of `devices.launch_defaults` (server-authoritative, the same save and CAS/convergence path as `computerUseModel`): `genuiModel` = a hosted alias from `hosted` or `local:<id>` (`localPrefix` + an id matching `localIdPattern`, a `devices.models` item of kind `ui`; `local` or `local:` alone = `localPrefix` + `localDefault`); ABSENT = Off (Off is never stored: `off` is dropped); `genuiFallback` = `off` or a hosted alias; ABSENT = `fallbackDefault`. A save REPLACES both like `computerUseModel` (every client sends both keys it shows; the fallback is sent even while the model is Off so the pick survives). CLAMP `clampGenuiSettings` (server + every reader): anything else is dropped, never an error (`clampCases`). LOGIN `claudeSignedIn(agent_accounts)` = `claude.signedIn` true or any `claude.profiles[].signedIn` true (`signedInCases`). VIEW `genuiModelView(ctx)` (ctx {settings, models (devices.models or null), peers (device-models.json ctx.peers), claudeSignedIn, local (the client IS the device), owner, online, capable (caps carry `cap`), device (its label)}) → {title, icon, notice, model, fallback}. model = {label copy.model, value, disabled, options}: options = Off (copy.off), then one per `ui` item of `deviceModelItems(models, ctx)` (device-models.json: the report's items, then the peer rows of the owner's other devices from ctx.peers, only when owner) in that order (value `local:<id>`, label copy.local with {name}; enabled when its state is `installed` or `bundled`, else disabled with description copy.reasons.notDownloaded), then `hosted` in order (disabled with description copy.reasons.noLogin ({device} filled) when not claudeSignedIn); value = the stored model when it is one of the options, else `off` (a disabled option can still be the value: the device then falls back). fallback = null while the value is `off`; else {title copy.fallback, subtitle copy.fallbackSubtitle, value (the stored fallback else fallbackDefault), disabled, options = Off + hosted (the same login rule)}. disabled (both controls) = not local AND (not owner OR not capable); offline still edits (it applies when the device comes online). notice: null on the device itself; else copy.notices.readOnly when not owner, else copy.notices.update when not capable, else copy.notices.offline when offline, else null ({device} filled). LAYOUT ×4: in the device's settings directly after the Computer use block, a group headed `title` with `icon`: the notice as an Alert, the model as ONE row picker (the same component as the Computer use model row: label copy.model, the options with their disabled + description), then the fallback as one more row picker (title, subtitle, options); test ids `testIds`. EFFECTIVE `effectiveGenuiModel(settings, availability {claudeSignedIn, installed (ids of `ui` items installed or bundled), localRuntime (this build carries the UI runtime for its platform AND `runtime.genui` is installed)})` → {on, model, chain, skipped}: on = the stored model is not Off; chain = [the chosen model, then the fallback] keeping only usable ones (hosted needs the login: reason noLogin; local needs installed: notDownloaded, then localRuntime: noRuntime), Off and repeats left out; model = chain[0] else `off`; skipped = each passed-over model with its reason, in order (`effectiveCases`). THE DEVICE (desktop app + CLI daemon): Off = no tool and no prompt change. On = every run on the device gets a local MCP server `tool.server` with ONE tool `tool.name` (`tool.description`, `tool.inputSchema`) and one more line in its prompt (`tool.promptLine`). A call walks the chain: per LOCAL model (`local:<id>`) ONE completion of the device's `llama-server` (device-models.json's `runtime.genui`; started lazily on 127.0.0.1 on a random port with a per-start token, the GGUF mmapped, GPU layers when a GPU is there else CPU, kept warm `tool.localWarmMinutes` then stopped; only its own PID is ever killed) in the training prompt format (`tool.localPrompt`: the system prompt, then the request + data + current as the user turn) with the Express GBNF ALWAYS on (generated from the eui catalog the build carries; a stage-A answer (theme line, `s=` shorthand) is normalised before the compile); per HOSTED model ONE print-mode call of the device's own claude CLI (`--model <alias>`, no tools, no MCP, no session) with the eui Express prompt as the system prompt and the request (+ data as JSON, + the current block to change) as the prompt; the answer's first `<a2ui>` block (or the whole answer) must compile with eui-core's Express compiler over the core catalog; on a failure it retries up to `tool.retries` more times with the compiler's message appended; then the next model of the chain. A success returns the validated block, wrapped in `<a2ui>` tags, as the tool's text. When nothing is left the tool returns an error result `genuiUnavailableMessage(parts)`: copy.errors.unavailable with {reasons} = `{label}: {why}` per skipped or failed model joined by `; ` (label `genuiModelLabel`: the hosted label, a local model's id, why = copy.errors.reasons[reason] or copy.errors.reasons.failedChecks / .failedCall with {message}), copy.errors.none when empty (`messageCases`). Never silent.",
+  "$comment": "#EXP-2524 THE genUI MODEL of a device (phase 1: Off + hosted Claude; phase 2 #EXP-2302: private local Express models, desktop app + CLI daemon), one spec ×4 (desktop ui::device_settings + the device side in crates/coding; web device-settings-dialog GenuiModelSection; iOS DeviceGenuiSection; Android DeviceGenuiSection), genUI catalog components only. STORAGE: two keys of `devices.launch_defaults` (server-authoritative, the same save and CAS/convergence path as `computerUseModel`): `genuiModel` = a hosted alias from `hosted` or `local:<id>` (`localPrefix` + an id matching `localIdPattern`, a `devices.models` item of kind `ui`; `local` or `local:` alone = `localPrefix` + `localDefault`); ABSENT = Off (Off is never stored: `off` is dropped); `genuiFallback` = `off` or a hosted alias; ABSENT = `fallbackDefault`. A save REPLACES both like `computerUseModel` (every client sends both keys it shows; the fallback is sent even while the model is Off so the pick survives). CLAMP `clampGenuiSettings` (server + every reader): anything else is dropped, never an error (`clampCases`). LOGIN `claudeSignedIn(agent_accounts)` = `claude.signedIn` true or any `claude.profiles[].signedIn` true (`signedInCases`). VIEW `genuiModelView(ctx)` (ctx {settings, models (devices.models or null), peers (device-models.json ctx.peers), claudeSignedIn, local (the client IS the device), owner, online, capable (caps carry `cap`), device (its label)}) → {title, icon, notice, model, fallback}. model = {label copy.model, value, disabled, options}: options = Off (copy.off), then one per `ui` item of `deviceModelItems(models, ctx)` (device-models.json: the report's items, then the peer rows of the owner's other devices from ctx.peers, only when owner) in that order (value `local:<id>`, label copy.local with {name}; enabled when its state is `installed` or `bundled`, else disabled with description copy.reasons.notDownloaded), then `hosted` in order (disabled with description copy.reasons.noLogin ({device} filled) when not claudeSignedIn); value = the stored model when it is one of the options, else `off` (a disabled option can still be the value: the device then falls back). fallback = null while the value is `off`; else {title copy.fallback, subtitle copy.fallbackSubtitle, value (the stored fallback else fallbackDefault), disabled, options = Off + hosted (the same login rule)}. disabled (both controls) = not local AND (not owner OR not capable); offline still edits (it applies when the device comes online). notice: null on the device itself; else copy.notices.readOnly when not owner, else copy.notices.update when not capable, else copy.notices.offline when offline, else null ({device} filled). LAYOUT ×4: in the device's settings directly after the Computer use block, a group headed `title` with `icon`: the notice as an Alert, the model as ONE row picker (the same component as the Computer use model row: label copy.model, the options with their disabled + description), then the fallback as one more row picker (title, subtitle, options); test ids `testIds`. EFFECTIVE `effectiveGenuiModel(settings, availability {claudeSignedIn, installed (ids of `ui` items installed or bundled), localRuntime (this build carries the UI runtime for its platform AND `runtime.genui` is installed)})` → {on, model, chain, skipped}: on = the stored model is not Off; chain = [the chosen model, then the fallback] keeping only usable ones (hosted needs the login: reason noLogin; local needs installed: notDownloaded, then localRuntime: noRuntime); LOW RAM (#EXP-2717): when availability.ramMb (the device's total RAM in MiB; absent or null = unknown) is below `localLowRam.belowRamMb`, the chosen `local:<localDefault>` becomes `local:<localLowRam.model>` before these checks, but only when that model is installed (else the default stays), Off and repeats left out; model = chain[0] else `off`; skipped = each passed-over model with its reason, in order (`effectiveCases`). THE DEVICE (desktop app + CLI daemon): Off = no tool and no prompt change. On = every run on the device gets a local MCP server `tool.server` with ONE tool `tool.name` (`tool.description`, `tool.inputSchema`) and one more line in its prompt (`tool.promptLine`). A call walks the chain: per LOCAL model (`local:<id>`) ONE draft completion of the device's `llama-server` (device-models.json's `runtime.genui`; started lazily on 127.0.0.1 on a random port with a per-start token, the GGUF mmapped, GPU layers when a GPU is there else CPU, kept warm `tool.localWarmMinutes` then stopped; only its own PID is ever killed) in the training prompt format (`tool.localPrompt`: the system prompt, then the request + data + current as the user turn) with the Express GBNF ALWAYS on (generated from the eui catalog the build carries; a stage-A answer (theme line, `s=` shorthand) is normalised before the compile); a valid local draft then gets ONE CRITIQUE PASS (#EXP-2717, round 8): the same model once more with `tool.localCritique.system` and the user turn `{request}\\n\\nDraft:\\n<a2ui>\\n{draft}\\n</a2ui>\\n\\n` + `tool.localCritique.ask` ({request} = the draft's user turn, {draft} = the draft's block as the model wrote it), at the first try's temperature, under the critique grammar (`root ::= \"<critique>\\n\" critline{1,8} \"</critique>\\n\" a2ui`, `critline ::= \"- \" [^\\n<]{1,200} \"\\n\"`, `a2ui` = the screen grammar's start rule); its `<a2ui>` block replaces the draft only when it normalises and compiles; no block, a failed check, a failed call or the deadline keep the draft (the pass never makes a valid answer invalid); per HOSTED model ONE print-mode call of the device's own claude CLI (`--model <alias>`, no tools, no MCP, no session) with the eui Express prompt as the system prompt and the request (+ data as JSON, + the current block to change) as the prompt; the answer's first `<a2ui>` block (or the whole answer) must compile with eui-core's Express compiler over the core catalog; on a failure it retries up to `tool.retries` more times with the compiler's message appended; then the next model of the chain. A success returns the validated block, wrapped in `<a2ui>` tags, as the tool's text. When nothing is left the tool returns an error result `genuiUnavailableMessage(parts)`: copy.errors.unavailable with {reasons} = `{label}: {why}` per skipped or failed model joined by `; ` (label `genuiModelLabel`: the hosted label, a local model's id, why = copy.errors.reasons[reason] or copy.errors.reasons.failedChecks / .failedCall with {message}), copy.errors.none when empty (`messageCases`). Never silent.",
   "cap": "genui-model",
   "icon": "sparkles",
   "off": "off",
@@ -42,7 +42,11 @@
       ]
     },
     "promptLine": "For cards and views in your replies, call generate_ui with what to show and put the <a2ui> block it returns in your reply as it is.",
-    "localWarmMinutes": 10
+    "localWarmMinutes": 10,
+    "localCritique": {
+      "system": "You review and improve user interfaces written as A2UI Express with the eui core catalog. List what the draft misses from the request in <critique>…</critique>, then reply with the complete improved <a2ui>…</a2ui> block: theme first, then root.",
+      "ask": "Critique the draft against the request, then write the improved screen."
+    }
   },
   "copy": {
     "title": "genUI",
@@ -1623,15 +1627,156 @@
       "availability": {
         "claudeSignedIn": true,
         "installed": [
-          "r6-2b"
+          "r9-4b"
         ],
         "localRuntime": true
       },
       "expect": {
         "on": true,
-        "model": "local:r6-2b",
+        "model": "local:r9-4b",
         "chain": [
-          "local:r6-2b",
+          "local:r9-4b",
+          "haiku"
+        ],
+        "skipped": []
+      }
+    },
+    {
+      "name": "low RAM: the default runs as the low-RAM model when it is installed",
+      "settings": {
+        "genuiModel": "local"
+      },
+      "availability": {
+        "claudeSignedIn": true,
+        "installed": [
+          "r8-2b",
+          "r9-4b"
+        ],
+        "localRuntime": true,
+        "ramMb": 8192
+      },
+      "expect": {
+        "on": true,
+        "model": "local:r8-2b",
+        "chain": [
+          "local:r8-2b",
+          "haiku"
+        ],
+        "skipped": []
+      }
+    },
+    {
+      "name": "low RAM without the low-RAM model: the default stays",
+      "settings": {
+        "genuiModel": "local"
+      },
+      "availability": {
+        "claudeSignedIn": true,
+        "installed": [
+          "r9-4b"
+        ],
+        "localRuntime": true,
+        "ramMb": 8192
+      },
+      "expect": {
+        "on": true,
+        "model": "local:r9-4b",
+        "chain": [
+          "local:r9-4b",
+          "haiku"
+        ],
+        "skipped": []
+      }
+    },
+    {
+      "name": "low RAM, only the low-RAM model installed: it runs",
+      "settings": {
+        "genuiModel": "local"
+      },
+      "availability": {
+        "claudeSignedIn": true,
+        "installed": [
+          "r8-2b"
+        ],
+        "localRuntime": true,
+        "ramMb": 8192
+      },
+      "expect": {
+        "on": true,
+        "model": "local:r8-2b",
+        "chain": [
+          "local:r8-2b",
+          "haiku"
+        ],
+        "skipped": []
+      }
+    },
+    {
+      "name": "just at the threshold: the default",
+      "settings": {
+        "genuiModel": "local"
+      },
+      "availability": {
+        "claudeSignedIn": true,
+        "installed": [
+          "r8-2b",
+          "r9-4b"
+        ],
+        "localRuntime": true,
+        "ramMb": 12288
+      },
+      "expect": {
+        "on": true,
+        "model": "local:r9-4b",
+        "chain": [
+          "local:r9-4b",
+          "haiku"
+        ],
+        "skipped": []
+      }
+    },
+    {
+      "name": "RAM unknown: the default",
+      "settings": {
+        "genuiModel": "local"
+      },
+      "availability": {
+        "claudeSignedIn": true,
+        "installed": [
+          "r8-2b",
+          "r9-4b"
+        ],
+        "localRuntime": true
+      },
+      "expect": {
+        "on": true,
+        "model": "local:r9-4b",
+        "chain": [
+          "local:r9-4b",
+          "haiku"
+        ],
+        "skipped": []
+      }
+    },
+    {
+      "name": "low RAM leaves another local pick alone",
+      "settings": {
+        "genuiModel": "local:r7-2b"
+      },
+      "availability": {
+        "claudeSignedIn": true,
+        "installed": [
+          "r7-2b",
+          "r8-2b"
+        ],
+        "localRuntime": true,
+        "ramMb": 4096
+      },
+      "expect": {
+        "on": true,
+        "model": "local:r7-2b",
+        "chain": [
+          "local:r7-2b",
           "haiku"
         ],
         "skipped": []
@@ -1690,7 +1835,7 @@
         "genuiModel": "local:"
       },
       "expect": {
-        "genuiModel": "local:r6-2b"
+        "genuiModel": "local:r9-4b"
       }
     },
     {
@@ -1700,7 +1845,7 @@
         "genuiFallback": "haiku"
       },
       "expect": {
-        "genuiModel": "local:r6-2b",
+        "genuiModel": "local:r9-4b",
         "genuiFallback": "haiku"
       }
     }
@@ -1821,5 +1966,9 @@
       "expect": "genUI model unavailable: ui.0.8b: not downloaded"
     }
   ],
-  "localDefault": "r6-2b"
+  "localDefault": "r9-4b",
+  "localLowRam": {
+    "model": "r8-2b",
+    "belowRamMb": 12288
+  }
 }
