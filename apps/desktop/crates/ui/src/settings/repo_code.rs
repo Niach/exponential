@@ -555,9 +555,14 @@ impl CodeState {
     /// `world` (the server's answers, no commit count).
     #[cfg(test)]
     pub(crate) fn load_fixture_world(&mut self) {
+        self.load_fixture_world_of("r1", "main");
+    }
+
+    /// [`Self::load_fixture_world`] as repository `repo_id`'s reads.
+    pub(crate) fn load_fixture_world_of(&mut self, repo_id: &str, default_branch: &str) {
         let world = domain::code_view::CODE_VIEW["world"].clone();
         for _ in 0..3 {
-            for read in self.take_missing(self.reads("r1", "main", "code")) {
+            for read in self.take_missing(self.reads(repo_id, default_branch, "code")) {
                 let path = read.input["path"].as_str().unwrap_or_default().to_string();
                 let value = match read.procedure {
                     "refs" => world["refs"].clone(),

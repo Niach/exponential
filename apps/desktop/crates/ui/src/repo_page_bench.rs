@@ -160,3 +160,96 @@ fn repo_page_bench() {
     std::mem::forget(cx);
     std::mem::forget(dir);
 }
+
+/// #PERF-27: a switch to a KEPT Repository page against the other top-level
+/// tabs, as the tab probe (`EXP_DEV_TAB_PROBE`) times it on a real window:
+/// the navigation, what it wakes and its frame. The big repository (on
+/// Pull requests) and a small one (the lag account's `repo0-1`), each
+/// opened once first, so every timed switch finds its page kept.
+/// `EXP_SWITCH_SAMPLES` per target (default 200), `EXP_LAG_STRESS` busy
+/// threads.
+///
+/// ```sh
+/// cargo test -p ui --release --lib repo_switch_bench -- --ignored --nocapture
+/// ```
+#[test]
+#[ignore = "a release bench: run with --ignored --nocapture"]
+fn repo_switch_bench() {
+    use crate::navigation::Screen;
+    println!("[switch] stress: {} busy threads", crate::lag_bench::stress());
+    let samples: usize = std::env::var("EXP_SWITCH_SAMPLES").ok().and_then(|n| n.parse().ok()).unwrap_or(200);
+    let (spans, _spans) = crate::span_clock::SpanClock::install();
+    let branches: Vec<domain::repo_page::RepoBranch> = std::iter::once("master".to_string())
+        .chain((0..BRANCHES - 1).map(|i| format!("exp/big-{}", i * PRS / BRANCHES)))
+        .enumerate()
+        .map(|(i, name)| domain::repo_page::RepoBranch { name, sha: format!("{:040x}", i * 7_919) })
+        .collect();
+    crate::settings::repo_page::BENCH_BRANCHES.with(|slot| *slot.borrow_mut() = Some(branches));
+    crate::settings::repo_page::BENCH_CODE.with(|on| on.set(true));
+    let (mut cx, window, dir) = open_shell(shapes());
+    // The big repository on Pull requests, the small one on Code (its
+    // default tab: the root's files and README).
+    cx.update(|cx| crate::settings::repo_page::request_tab(REPO, "pulls", cx));
+    let targets: Vec<(&str, Screen)> = vec![
+        ("repository (big, kept)", Screen::Repository { repository_id: REPO.into() }),
+        ("home", Screen::Home),
+        ("chats", Screen::Chats),
+        ("repository (small, Code, kept)", Screen::Repository { repository_id: "repo0-1".into() }),
+        ("ci", Screen::Ci),
+        ("needs-you", Screen::NeedsYou),
+    ];
+    let go = |screen: &Screen, cx: &mut HeadlessAppContext| -> f64 {
+        let screen = screen.clone();
+        let _probe = crate::lag_bench::slow_probe("switch");
+        let started = Instant::now();
+        cx.update_window(window, |_, window, cx| crate::navigation::navigate_from_rail(window, cx, screen)).unwrap();
+        drain(cx);
+        frame(window, cx);
+        started.elapsed().as_secs_f64() * 1e3
+    };
+    // Every page opened (and settled) once: the timed switches find them kept.
+    for _ in 0..2 {
+        for (_, screen) in &targets {
+            go(screen, &mut cx);
+            settle(window, &mut cx);
+        }
+    }
+    // A: a tour over two kept repositories and the other tabs (each
+    // repository switch also changes the shown page). B: one repository
+    // and Home (the same kept page each time).
+    let one: Vec<(&str, Screen)> = vec![("repository (big, same page)", targets[0].1.clone()), ("home (from the repository)", Screen::Home)];
+    for (phase, targets) in [("A", &targets), ("B", &one)] {
+        spans.reset();
+        let mut ms: Vec<Vec<f64>> = vec![Vec::new(); targets.len()];
+        // The page's own render per switch (inclusive: its data, its tree).
+        let mut page_ms: Vec<Vec<f64>> = vec![Vec::new(); targets.len()];
+        let mut watched: Vec<std::collections::BTreeMap<String, u64>> = vec![Default::default(); targets.len()];
+        for _ in 0..samples {
+            for (i, (_, screen)) in targets.iter().enumerate() {
+                spans.reset();
+                ms[i].push(go(screen, &mut cx));
+                page_ms[i].push(spans.inclusive_ms("render(RepoPage)"));
+                for label in ["render(RepoPage)", "repo_page.data", "repo_page.build", "frame.prepaint", "eui.layout"] {
+                    *watched[i].entry(label.to_string()).or_default() += spans.entries(label);
+                }
+                if ms[i].len() == samples {
+                    println!("[switch] {phase} last switch to {}: {:.1} ms · self {}", targets[i].0, ms[i][samples - 1], spans.top(10));
+                }
+                spans.pause();
+                settle(window, &mut cx);
+                spans.resume();
+            }
+        }
+        for (i, (name, _)) in targets.iter().enumerate() {
+            let per: Vec<String> = watched[i].iter().map(|(label, n)| format!("{label} {:.2}", *n as f64 / samples as f64)).collect();
+            println!("[switch] {phase} {name}: {} · per switch: {}", stats(&ms[i]), per.join(", "));
+            summary(&format!("switch to {name}"), &ms[i]);
+            if page_ms[i].iter().any(|ms| *ms > 0.0) {
+                println!("[switch] {phase} {name}: render(RepoPage) per switch: {}", stats(&page_ms[i]));
+                summary(&format!("render(RepoPage) on a switch to {name}"), &page_ms[i]);
+            }
+        }
+    }
+    std::mem::forget(cx);
+    std::mem::forget(dir);
+}

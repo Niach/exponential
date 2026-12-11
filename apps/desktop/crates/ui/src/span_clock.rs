@@ -158,6 +158,11 @@ impl SpanClock {
             .join(" · ")
     }
 
+    /// `label`'s inclusive time since the last reset, in ms.
+    pub(crate) fn inclusive_ms(&self, label: &str) -> f64 {
+        self.state.borrow().inclusive.get(label).map_or(0.0, |(time, _)| time.as_secs_f64() * 1e3)
+    }
+
     /// How many times `label` closed since the last reset.
     pub(crate) fn entries(&self, label: &str) -> u64 {
         self.state.borrow().totals.get(label).map_or(0, |(_, n)| *n)

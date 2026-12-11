@@ -87,6 +87,49 @@ struct PrKey {
 struct PrRows {
     pulls: Vec<Value>,
     branches: Value,
+    /// #PERF-27: the branch pickers' names (the default one first).
+    names: Vec<String>,
+}
+
+/// #PERF-27: what a render's data is made of: the page's small part, compared
+/// whole, and its rows (thousands of PRs, branches, runs) as their memos
+/// hold them, compared by identity. A render with nothing changed (a switch
+/// back to the kept page, a navigation, a row write elsewhere) neither copies
+/// nor compares the rows.
+#[derive(Clone)]
+struct DataParts {
+    head: Value,
+    rows: Option<(Rc<PrRows>, Rc<CiRows>)>,
+    runs: Option<Rc<Value>>,
+}
+
+impl DataParts {
+    fn same(&self, other: &Self) -> bool {
+        let rows = match (&self.rows, &other.rows) {
+            (Some((a, b)), Some((c, d))) => Rc::ptr_eq(a, c) && Rc::ptr_eq(b, d),
+            (None, None) => true,
+            _ => false,
+        };
+        let runs = match (&self.runs, &other.runs) {
+            (Some(a), Some(b)) => Rc::ptr_eq(a, b),
+            (None, None) => true,
+            _ => false,
+        };
+        rows && runs && self.head == other.head
+    }
+
+    /// The whole data [`document`] reads.
+    fn assemble(&self) -> Value {
+        let mut data = self.head.clone();
+        if let Some((prs, ci)) = &self.rows {
+            data["pulls"] = Value::Array(prs.pulls.clone());
+            data["branches"] = prs.branches.clone();
+            data["branchNames"] = json!(prs.names);
+            data["pipelines"] = Value::Array(ci.pipelines.clone());
+            data["runsTree"] = self.runs.as_deref().cloned().unwrap_or(Value::Null);
+        }
+        data
+    }
 }
 
 /// #EXP-2652: what [`CiRows`] are derived from.
@@ -151,18 +194,19 @@ pub struct RepoPage {
     key: String,
     fetched: Fetched,
     started: bool,
-    /// The data the current tree was built from.
+    /// The data the current tree was built from, and its parts.
     built: Option<Value>,
+    built_from: Option<DataParts>,
     /// #EXP-2652: the rows' part of the data and the Runs tab's tree, with
     /// what they were derived from: a render with the same inputs (a frame
     /// the window asked for, a tab switch, a sync draft) reuses them.
     derived_prs: RefCell<Option<(PrKey, Rc<PrRows>)>>,
     derived_ci: RefCell<Option<(CiKey, Rc<CiRows>)>>,
-    runs_built: RefCell<Option<(RunsKey, Value)>>,
+    runs_built: RefCell<Option<(RunsKey, Rc<Value>)>>,
     /// The gate's counts: renders, PR rows derived, Runs trees built, CI
-    /// rows derived.
+    /// rows derived, whole data assembled (#PERF-27).
     #[cfg(test)]
-    counts: std::cell::Cell<[u32; 4]>,
+    counts: std::cell::Cell<[u32; 5]>,
     shot: Option<Pinned>,
     binding: Entity<Binding<Value>>,
     view: Entity<SurfaceView>,
@@ -208,6 +252,8 @@ thread_local! {
     /// #EXP-2652: the repo page bench's branches (no server): its sections
     /// load these at once.
     pub(crate) static BENCH_BRANCHES: std::cell::RefCell<Option<Vec<RepoBranch>>> = const { std::cell::RefCell::new(None) };
+    /// #PERF-27: the bench's Code reads answer from code-view.json's world.
+    pub(crate) static BENCH_CODE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// #EXP-2171: a sidebar repository menu's Pull requests / Runs / Settings:
@@ -319,6 +365,7 @@ impl RepoPage {
             fetched: Fetched::default(),
             started: false,
             built: None,
+            built_from: None,
             derived_prs: RefCell::default(),
             derived_ci: RefCell::default(),
             runs_built: RefCell::default(),
@@ -606,7 +653,14 @@ impl RepoPage {
                 .map(|row| json!({"name": row.name, "sha": row.sha, "isDefault": row.is_default, "pr": row.pr_number.map(|n| format!("#{n}"))}))
                 .collect(),
         };
-        let rows = Rc::new(PrRows { pulls, branches });
+        let mut names: Vec<String> = match &self.fetched.branches {
+            Some(Ok(list)) => list.iter().map(|branch| branch.name.clone()).collect(),
+            _ => Vec::new(),
+        };
+        if !names.iter().any(|name| name == default_branch) {
+            names.insert(0, default_branch.to_string());
+        }
+        let rows = Rc::new(PrRows { pulls, branches, names });
         *self.derived_prs.borrow_mut() = Some((key, rows.clone()));
         rows
     }
@@ -636,7 +690,7 @@ impl RepoPage {
     /// #EXP-2652: the Runs tab's tree, built once per change of what it
     /// reads (every synced table the CI page reads, the inner tab, the
     /// clock's second: a running row's duration).
-    fn runs_tree(&self, repo: &RepoRow, rows: &CiRows, filter: domain::ci_page::CiRunsFilter, cx: &App) -> Value {
+    fn runs_tree(&self, repo: &RepoRow, rows: &CiRows, filter: domain::ci_page::CiRunsFilter, cx: &App) -> Rc<Value> {
         let revisions = if self.pinned() { Vec::new() } else { crate::ci_page::synced_revisions(cx) };
         let key = RunsKey { repo: repo.id.clone(), revisions, filter, second: self.now_ms() / 1000 };
         if let Some((_, tree)) = self.runs_built.borrow().as_ref().filter(|(at, _)| *at == key) {
@@ -648,7 +702,7 @@ impl RepoPage {
         let state = crate::ci_page::RunsState { filter: key.filter.clone(), phone: false, repository_id: Some(repo.id.clone()) };
         // The list's own filter: its one repository.
         let filter = domain::ci_page::CiRunsFilter { repository_id: Some(repo.id.clone()), ..key.filter.clone() };
-        let tree = crate::ci_page::runs_tree(&self.ci_input(repo, &rows.runs, &rows.jobs, &filter, cx), &state);
+        let tree = Rc::new(crate::ci_page::runs_tree(&self.ci_input(repo, &rows.runs, &rows.jobs, &filter, cx), &state));
         *self.runs_built.borrow_mut() = Some((key, tree.clone()));
         tree
     }
@@ -856,6 +910,12 @@ impl RepoPage {
     /// there; the sync draft follows only a sync that changed on the server.
     fn revisit(&mut self, cx: &mut gpui::Context<Self>) {
         if self.pinned() {
+            return;
+        }
+        // The bench has no server: its answers would land inside the switch
+        // they follow (a real one lands a round trip later).
+        #[cfg(test)]
+        if BENCH_BRANCHES.with(|branches| branches.borrow().is_some()) {
             return;
         }
         let (Some(repo), Some(team_id), Some(trpc)) = (self.repo().cloned(), settings_team_id(&self.nav, cx), queries::trpc_client(cx).map(std::sync::Arc::new)) else { return };
@@ -1207,6 +1267,7 @@ impl RepoPage {
     /// #EXP-2227: the Code screen (`code_view_screen`, with its `tabs`) and
     /// the Commits tree of the tab shown (`Null` for the others).
     fn code_trees(&self, repo: &RepoRow, tab: &str, _cx: &App) -> (Value, Value) {
+        let _span = tracing::trace_span!("repo_page.code").entered();
         match tab {
             "code" => {
                 // The blame ages read a minute-stable clock (no rebuild per frame).
@@ -1234,6 +1295,10 @@ impl RepoPage {
         if tab == "code" && !self.tab_explicit && domain::code_view::code_has_commits(self.code.refs().as_ref()) == Some(false) {
             self.binding.update(cx, |binding, cx| binding.update_state(|state| state["tab"] = json!("pulls"), cx));
             return;
+        }
+        #[cfg(test)]
+        if BENCH_CODE.with(std::cell::Cell::get) && tab == "code" {
+            self.code.load_fixture_world_of(&repo.id, &repo.default_branch);
         }
         let reads = self.code.reads(&repo.id, &repo.default_branch, &tab);
         let missing = self.code.take_missing(reads);
@@ -1408,12 +1473,13 @@ impl RepoPage {
         })
     }
 
-    /// The data the tree is built from.
-    fn data(&self, cx: &App) -> Value {
+    /// The data the tree is built from, in its parts ([`DataParts`]).
+    fn data(&self, cx: &App) -> DataParts {
         let _span = tracing::trace_span!("repo_page.data").entered();
+        let phase = |phase: &str| DataParts { head: json!({"phase": phase}), rows: None, runs: None };
         let repo = match &self.fetched.repo {
-            None => return json!({"phase": "loading"}),
-            Some(Err(_)) => return json!({"phase": "failed"}),
+            None => return phase("loading"),
+            Some(Err(_)) => return phase("failed"),
             Some(Ok(repo)) => repo,
         };
         let copy = &REPO_PAGE.copy;
@@ -1430,13 +1496,6 @@ impl RepoPage {
             .unwrap_or_else(|| repo.default_branch.clone());
         let prs = self.pr_rows(repo, &default_branch, cx);
         let ci_rows = self.ci_derived(repo, cx);
-        let mut names: Vec<String> = match &self.fetched.branches {
-            Some(Ok(list)) => list.iter().map(|branch| branch.name.clone()).collect(),
-            _ => Vec::new(),
-        };
-        if !names.contains(&default_branch) {
-            names.insert(0, default_branch.clone());
-        }
         let settings = self.fetched.settings.as_ref().and_then(|settings| settings.as_ref().ok());
         let mut backups: Vec<&api::repositories::RepoBackup> = settings.map(|settings| settings.backups.iter().collect()).unwrap_or_default();
         backups.sort_by(|a, b| b.created_at.cmp(&a.created_at));
@@ -1459,7 +1518,7 @@ impl RepoPage {
             });
             json!({"lastSynced": last, "error": sync.last_error.clone().filter(|error| !error.is_empty()), "hasToken": sync.has_token})
         });
-        let runs_tree = if tab == "runs" { self.runs_tree(repo, &ci_rows, self.runs_filter(cx), cx) } else { Value::Null };
+        let runs = (tab == "runs").then(|| self.runs_tree(repo, &ci_rows, self.runs_filter(cx), cx));
         let ci = match &self.fetched.ci {
             None => Value::Null,
             Some(Err(_)) => json!({"failed": true}),
@@ -1469,7 +1528,7 @@ impl RepoPage {
                 json!({"suggestions": suggestions, "secrets": secrets})
             }
         };
-        json!({
+        let head = json!({
             "phase": "ready",
             "tab": self.binding.read(cx).state()["tab"].clone(),
             "name": repo.full_name,
@@ -1477,22 +1536,18 @@ impl RepoPage {
             "ecode": ecode,
             "owner": owner,
             "manager": self.manager(cx),
-            "runsTree": runs_tree,
             "codeTree": code_tree["tree"].clone(),
             "codeTabs": code_tree["tabs"].clone(),
             "commitsTree": commits_tree,
-            "pipelines": ci_rows.pipelines,
             "ci": ci,
             "switches": repo_ci::switches(repo.provider()),
-            "pulls": prs.pulls,
-            "branches": prs.branches,
             "defaultBranch": default_branch,
-            "branchNames": names,
             "cloneUrl": self.clone_url(),
             "backups": backups,
             "sync": sync,
             "removePrompt": {"title": remove.title, "body": remove.body, "confirm": remove.action("remove").label},
-        })
+        });
+        DataParts { head, rows: Some((prs, ci_rows)), runs }
     }
 }
 
@@ -1522,7 +1577,7 @@ impl Render for RepoPage {
         if self.focus_find || self.reveal.is_some() {
             self.settle_code(window, cx);
         }
-        let data = self.data(cx);
+        let parts = self.data(cx);
         if self.repo().is_some() {
             crate::tab_probe::mark("repository", "head");
             if self.fetched.branches.is_some() {
@@ -1531,14 +1586,22 @@ impl Render for RepoPage {
         }
         // #EXP-2227: the Code screen says whether the repo tabs show above it
         // (`screen.tabs`; always on the desktop's wide layout).
-        let code_tabs_hidden = !data["codeTree"].is_null() && data["codeTabs"].as_bool() == Some(false);
-        if self.built.as_ref() != Some(&data) {
-            let _span = tracing::trace_span!("repo_page.build").entered();
-            let tree: eui_core::NestedNode = serde_json::from_value(document(&Ink::of(cx), &data)).expect("the repo page parses");
-            self.view.update(cx, |view, cx| {
-                view.set_nested(tree, cx);
-            });
-            self.built = Some(data);
+        let code_tabs_hidden = !parts.head["codeTree"].is_null() && parts.head["codeTabs"].as_bool() == Some(false);
+        // #PERF-27: the rows by identity, never copied for a render that
+        // changed nothing.
+        if !self.built_from.as_ref().is_some_and(|built| built.same(&parts)) {
+            #[cfg(test)]
+            self.count(4);
+            let data = parts.assemble();
+            if self.built.as_ref() != Some(&data) {
+                let _span = tracing::trace_span!("repo_page.build").entered();
+                let tree: eui_core::NestedNode = serde_json::from_value(document(&Ink::of(cx), &data)).expect("the repo page parses");
+                self.view.update(cx, |view, cx| {
+                    view.set_nested(tree, cx);
+                });
+                self.built = Some(data);
+            }
+            self.built_from = Some(parts);
         }
         // #EXP-2234 / #EXP-2235: a target whose node this tree just brought
         // is checked on the next render (once this frame laid it out).
@@ -2342,9 +2405,20 @@ mod derived_tests {
         for _ in 0..6 {
             frame(cx);
         }
-        let [renders, prs, _, ci] = counts(&page, cx);
+        let [renders, prs, _, ci, assembled] = counts(&page, cx);
         assert!(renders >= 6, "the page rendered every frame ({renders})");
         assert_eq!((prs, ci), (1, 1), "{renders} renders over the same rows derive them once");
+        // #PERF-27: and copy them into the data once (the first render's
+        // loading phase, then the rows): a render that changed nothing
+        // neither copies nor compares the rows.
+        assert!(assembled <= 2, "{renders} renders over the same rows assemble their data once ({assembled})");
+        for _ in 0..4 {
+            page.update(cx, |_, cx| cx.notify());
+            frame(cx);
+        }
+        let [again, _, _, _, after] = counts(&page, cx);
+        assert!(again >= renders + 4, "the page rendered again");
+        assert_eq!(after, assembled, "a render with nothing changed assembles nothing");
 
         // Another tab, a sync draft: the same rows; the Runs tab's tree once.
         tab(&page, "branches", cx);
@@ -2355,7 +2429,7 @@ mod derived_tests {
         }
         page.update(cx, |page, cx| page.binding.update(cx, |binding, cx| binding.update_state(|state| state["syncUrl"] = json!("https://example.test/x.git"), cx)));
         frame(cx);
-        let [_, prs, runs, ci] = counts(&page, cx);
+        let [_, prs, runs, ci, _] = counts(&page, cx);
         assert_eq!((prs, ci), (1, 1), "a tab switch or a draft reuses the rows");
         assert_eq!(runs, 1, "the Runs tree builds once for its rows (a pinned clock)");
 
@@ -2364,7 +2438,7 @@ mod derived_tests {
         for _ in 0..3 {
             frame(cx);
         }
-        let [_, prs, _, ci] = counts(&page, cx);
+        let [_, prs, _, ci, _] = counts(&page, cx);
         assert_eq!((prs, ci), (2, 2), "new rows derive once more");
         let pulls = page.read_with(cx, |page, _| page.built.as_ref().map(|data| data["pulls"].as_array().map_or(0, Vec::len)));
         assert_eq!(pulls, Some(101), "the open PRs of the new rows show");
