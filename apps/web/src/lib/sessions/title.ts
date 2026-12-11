@@ -4,6 +4,7 @@ import { db } from "@/db/connection"
 import { issues, messages, sessionIssues } from "@/db/schema"
 import { inSessions, messageSessionId } from "@/lib/sessions/messages"
 import { SEALED_BODY_LIKE } from "@/lib/sessions/sealed"
+import { allOn } from "@/db/all-on"
 
 // EXP-1341/NEW-1: the server's ONE display-title derivation = the contract's
 // `sessionTitle` (fixtures/session-title.json) over the same rows the
@@ -22,8 +23,8 @@ export async function deriveSessionTitles(
   const ids = rows.map((row) => row.id)
   const needsLinks = rows.some((row) => !row.title?.trim())
   const [links, inputs] = needsLinks
-    ? await Promise.all([
-        database
+    ? await allOn(database, [
+        () => database
           .select({
             sessionId: sessionIssues.sessionId,
             issueId: sessionIssues.issueId,
@@ -35,7 +36,7 @@ export async function deriveSessionTitles(
           .from(sessionIssues)
           .innerJoin(issues, sql`${issues.id} = ${sessionIssues.issueId}`)
           .where(and(inArray(sessionIssues.sessionId, ids), isNull(issues.deletedAt))),
-        database
+        () => database
           .select({
             id: messages.id,
             sessionId: messageSessionId(),

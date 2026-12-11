@@ -27,6 +27,7 @@ import { resolveTeamUserRef } from "@/lib/team-user-ref"
 import { resolveZone, zoneDay, zoneOffset } from "@exp/domain-contract/team-zone"
 import { appExtension } from "./package"
 import { appAccessLevel, loadApp, readAppRecordRows, readRefLookups, teamMemberNames } from "./records-service"
+import { allOn } from "@/db/all-on"
 
 // #FEED-218: an app screen RESOLVED on the server, as one viewer sees it:
 // the package (head or published), the screen and its params, every binding
@@ -97,26 +98,26 @@ export async function serverSourceStore(teamId: string, viewerId: string, wanted
   const want = (t: keyof SourceStore) => wanted.has(t)
   // #EXP-2161: a member space's app data holds its own sessions only.
   const space = currentSpace()
-  const [b, i, m, s, c, a, e, l] = await Promise.all([
-    want(`boards`)
+  const [b, i, m, s, c, a, e, l] = await allOn(executor, [
+    () => want(`boards`)
       ? executor.select().from(boards).where(and(eq(boards.teamId, teamId), boardVisible()))
       : [],
-    want(`issues`)
+    () => want(`issues`)
       ? executor.select().from(issues).innerJoin(boards, eq(boards.id, issues.boardId)).where(and(eq(issues.teamId, teamId), boardVisible(), issueVisible()))
       : [],
-    want(`members`) || want(`users`)
+    () => want(`members`) || want(`users`)
       ? executor.select({ userId: teamMembers.userId, role: teamMembers.role, name: users.name, email: users.email, image: users.image }).from(teamMembers).innerJoin(users, eq(users.id, teamMembers.userId)).where(eq(teamMembers.teamId, teamId))
       : [],
-    want(`sessions`)
+    () => want(`sessions`)
       ? executor.select().from(sessions).where(and(eq(sessions.teamId, teamId), or(eq(sessions.shared, true), eq(sessions.userId, viewerId)), space ? spaceReachCondition(space) : undefined)).orderBy(desc(sessions.updatedAt)).limit(2000)
       : [],
-    want(`comments`)
+    () => want(`comments`)
       ? executor.select().from(comments).where(and(eq(comments.teamId, teamId), isNull(comments.boardDeletedAt), isNull(comments.boardArchivedAt)))
       : [],
-    want(`attachments`)
+    () => want(`attachments`)
       ? executor.select().from(attachments).where(and(eq(attachments.teamId, teamId), isNull(attachments.boardDeletedAt), isNull(attachments.boardArchivedAt)))
       : [],
-    want(`issueEvents`)
+    () => want(`issueEvents`)
       ? executor
           .select({ id: issueEvents.id, issueId: issueEvents.issueId, actorUserId: issueEvents.actorUserId, createdAt: issueEvents.createdAt })
           .from(issueEvents)
@@ -125,7 +126,7 @@ export async function serverSourceStore(teamId: string, viewerId: string, wanted
           .limit(20000)
       : [],
     // The session links the viewer syncs: shared sessions or their own.
-    want(`sessionIssues`)
+    () => want(`sessionIssues`)
       ? executor
           .select({ sessionId: sessionIssues.sessionId, issueId: sessionIssues.issueId })
           .from(sessionIssues)

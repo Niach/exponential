@@ -10,7 +10,8 @@
 // triggers yet. `realDbReady` names what is missing so a skip is never silent
 // about why. #NEW-90: with REAL_DB_REQUIRED set (the release suite) a database
 // that is not ready FAILS the suite instead, so a green run means they ran.
-import { Pool } from "pg"
+import pg, { Pool } from "pg"
+import { afterAll } from "vitest"
 import { sql, type SQL } from "drizzle-orm"
 import { db } from "@/db/connection"
 
@@ -20,6 +21,7 @@ export type RealDbTx = Parameters<Parameters<typeof import("@/db/connection").db
 /** Probes DATABASE_URL once, with a short timeout. `requires` = SQL that must
  *  answer one row with a true `ok` (the schema/trigger state a suite needs). */
 export async function probeRealDb(requires: string): Promise<{ ok: boolean; reason: string }> {
+  guardOneQueryPerClient()
   const probe = await probeOnce(requires)
   if (!probe.ok && process.env.REAL_DB_REQUIRED) throw new Error(`real-DB suite required but not ready: ${probe.reason}`)
   return probe
@@ -39,6 +41,37 @@ async function probeOnce(requires: string): Promise<{ ok: boolean; reason: strin
   } finally {
     await pool.end().catch(() => {})
   }
+}
+
+/** #EXP-2165: a query sent to a pg client that is still executing one (a
+ *  `Promise.all` over one transaction, a SET queued beside the first query)
+ *  is a deprecation warning in pg 8 and an error in pg 9. Every real-DB file
+ *  records them and fails at its end, naming the query and the code that sent
+ *  it; `allOn` (db/all-on.ts) runs a transaction's queries in order. */
+const overlaps: string[] = []
+let guarded = false
+function guardOneQueryPerClient(): void {
+  if (!guarded) {
+    guarded = true
+    const proto = pg.Client.prototype as unknown as { query: (...args: unknown[]) => unknown; _activeQuery?: unknown; _queryQueue?: unknown[] }
+    const query = proto.query
+    proto.query = function (this: typeof proto, ...args: unknown[]) {
+      if (this._activeQuery || (this._queryQueue?.length ?? 0) > 0) {
+        const text = typeof args[0] === `string` ? args[0] : (args[0] as { text?: string } | undefined)?.text
+        const limit = Error.stackTraceLimit
+        Error.stackTraceLimit = 50
+        const stack = new Error().stack ?? ``
+        Error.stackTraceLimit = limit
+        const from = stack.split(`\n`).find((line) => line.includes(`/src/`) && !line.includes(`/src/test/`))?.trim() ?? `(no app frame)`
+        overlaps.push(`${String(text).replace(/\s+/g, ` `).slice(0, 120)} ← ${from}`)
+      }
+      return query.apply(this, args)
+    }
+  }
+  afterAll(() => {
+    const seen = overlaps.splice(0)
+    if (seen.length > 0) throw new Error(`a pg client got a query while executing another (pg 9 refuses it; use allOn):\n${[...new Set(seen)].join(`\n`)}`)
+  })
 }
 
 class Rollback extends Error {}

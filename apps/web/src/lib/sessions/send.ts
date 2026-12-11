@@ -133,6 +133,7 @@ import { pickOfTeam } from "@/lib/agents/team-picks"
 import { impliedRootTeam } from "@/lib/sessions/root-team"
 import { findDesignSystemEditorSession, loadDesignSystem } from "@/lib/design-systems"
 import { DESIGN_SYSTEM_PAGES_COPY, editorTitle as designSystemEditorTitle } from "@exp/domain-contract/design-system-pages"
+import { allOn } from "@/db/all-on"
 
 // EXP-1291/NEW-1/NEW-2: `sessions.send` — THE entrypoint (tRPC
 // `sessions.send` and MCP `exponential_sessions_send` both land here). Four
@@ -2442,21 +2443,21 @@ async function startChild(
 async function defaultRepository(tx: Tx, teamId: string, input: SessionsSendInput): Promise<string | null> {
   const firstIssue = input.issueIds?.[0]
   if (!firstIssue) return null
-  const [board, livePrs, teamRepos] = await Promise.all([
-    tx
+  const [board, livePrs, teamRepos] = await allOn(tx, [
+    () => tx
       .select({ repositoryId: boards.repositoryId })
       .from(issues)
       .innerJoin(boards, eq(boards.id, issues.boardId))
       .where(eq(issues.id, firstIssue))
       .limit(1),
-    tx
+    () => tx
       .select({ repositoryId: pullRequests.repositoryId })
       .from(pullRequestIssues)
       .innerJoin(pullRequests, eq(pullRequests.id, pullRequestIssues.pullRequestId))
       .where(and(eq(pullRequestIssues.issueId, firstIssue), inArray(pullRequests.state, [`open`, `draft`])))
       .orderBy(desc(pullRequests.createdAt))
       .limit(1),
-    tx
+    () => tx
       .select({ id: repositories.id })
       .from(repositories)
       .where(and(eq(repositories.teamId, teamId), isNull(repositories.archivedAt))),

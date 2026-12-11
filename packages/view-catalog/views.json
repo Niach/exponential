@@ -10285,7 +10285,7 @@
       "id": "sidebar-team-menu",
       "group": "coding",
       "title": "Sidebar · team menu",
-      "blurb": "#EXP-2124: a team row's … (or a right-click), THE sidebar menu table's `team`: New › Chat, Agent, App, Board (the last three for owners), New folder, Settings.",
+      "blurb": "#EXP-2124: a team row's right-click, THE sidebar menu table's `team`: New › Chat, Agent, App, Board, Repository (all but Chat for owners), New folder, Settings; its hover `…` holds the same menu without New (#EXP-2332).",
       "order": 90,
       "web": {
         "route": "/home",

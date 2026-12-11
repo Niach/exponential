@@ -1,4 +1,5 @@
 import { TRPCError } from "@trpc/server"
+import { allOn } from "@/db/all-on"
 import { and, eq, gt, gte, isNotNull, isNull, or, sql } from "drizzle-orm"
 import { db } from "@/db/connection"
 import {
@@ -239,7 +240,7 @@ export async function countTeamAppRecords(teamId: string, tx: Pick<typeof db, `s
 // advisory lock (`apps.ts`), so two creates at the limit cannot both pass.
 export async function assertCanCreateAppRecord(teamId: string, tx: Pick<typeof db, `select`> = db, adding = 1): Promise<void> {
   if (!isCloudInstance()) return
-  const [{ limits }, count] = await Promise.all([getTeamPlan(teamId, tx), countTeamAppRecords(teamId, tx)])
+  const [{ limits }, count] = await allOn(tx, [() => getTeamPlan(teamId, tx), () => countTeamAppRecords(teamId, tx)])
   assertAppRecordCreatable(limits, count, adding)
 }
 

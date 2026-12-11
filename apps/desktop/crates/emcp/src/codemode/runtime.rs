@@ -1229,14 +1229,16 @@ mod tests {
 
     /// Records every call's window; `slow` sleeps `ms`, `fail` refuses,
     /// `img` answers an image, `echo` answers its arguments as structured
-    /// content, `text` answers JSON text.
+    /// content, `text` answers JSON text; `meet` returns only once `n`
+    /// calls are inside it at once (`met`), or `alone` after 10 s.
     struct FakeHost {
         calls: Mutex<Vec<(String, Instant, Instant)>>,
+        inside: (Mutex<u64>, std::sync::Condvar),
     }
 
     impl FakeHost {
         fn new() -> Arc<Self> {
-            Arc::new(Self { calls: Mutex::default() })
+            Arc::new(Self { calls: Mutex::default(), inside: Default::default() })
         }
 
         fn max_concurrency(&self) -> usize {
@@ -1258,6 +1260,17 @@ mod tests {
                     std::thread::sleep(Duration::from_millis(ms));
                     Ok(json!({ "content": [{ "type": "text", "text": format!("slept {ms}") }] }))
                 }
+                "meet" => {
+                    let n = args.get("n").and_then(Value::as_u64).unwrap_or(2);
+                    let (count, arrived) = &self.inside;
+                    let mut inside = count.lock().unwrap();
+                    *inside += 1;
+                    arrived.notify_all();
+                    let (inside, wait) = arrived.wait_timeout_while(inside, Duration::from_secs(10), |inside| *inside < n).unwrap();
+                    drop(inside);
+                    let text = if wait.timed_out() { "alone" } else { "met" };
+                    Ok(json!({ "content": [{ "type": "text", "text": text }] }))
+                }
                 "fail" => Ok(json!({ "content": [{ "type": "text", "text": "no such window" }], "isError": true })),
                 "img" => Ok(json!({ "content": [
                     { "type": "text", "text": "a frame" },
@@ -1278,7 +1291,7 @@ mod tests {
 
     fn catalog() -> Arc<Catalog> {
         Arc::new(Catalog {
-            tools: ["slow", "fail", "img", "echo", "text", "big"]
+            tools: ["slow", "meet", "fail", "img", "echo", "text", "big"]
                 .into_iter()
                 .map(|name| ToolSpec {
                     server: "t".into(),
@@ -1302,22 +1315,27 @@ mod tests {
     }
 
     /// THE point of the design: awaited calls under `Promise.all` overlap.
+    /// #EXP-2160: proven by order, not by the clock: each `meet` returns only
+    /// once the other is inside the host too, which a serial runtime never
+    /// reaches (it answers `alone`); a busy machine only makes it slower.
     #[test]
     fn two_calls_under_promise_all_overlap() {
         let host = FakeHost::new();
         let outcome = run(
-            "const [a, b] = await Promise.all([tools.t.slow({ms: 300}), tools.mcp__t__slow({ms: 300})]);\nreturn [a, b];",
+            "const [a, b] = await Promise.all([tools.t.meet({n: 2}), tools.mcp__t__meet({n: 2})]);\nreturn [a, b];",
             &host,
         );
         assert_eq!(outcome.error, None, "{outcome:?}");
-        assert!(outcome.elapsed < Duration::from_millis(550), "took {:?}", outcome.elapsed);
+        assert_eq!(outcome.result, json!(["met", "met"]));
         assert_eq!(host.max_concurrency(), 2);
-        assert_eq!(outcome.result, json!(["slept 300", "slept 300"]));
         assert_eq!((outcome.calls.count, outcome.calls.failed), (2, 0));
         assert_eq!(outcome.workers, 2);
 
-        let sequential = run("await tools.t.slow({ms: 300}); await tools.t.slow({ms: 300}); return 1;", &host);
-        assert!(sequential.elapsed >= Duration::from_millis(600), "took {:?}", sequential.elapsed);
+        // Awaited one after the other, they never share the host.
+        let host = FakeHost::new();
+        let sequential = run("await tools.t.slow({ms: 20}); await tools.t.slow({ms: 20}); return 1;", &host);
+        assert_eq!(sequential.error, None, "{sequential:?}");
+        assert_eq!(host.max_concurrency(), 1);
     }
 
     #[test]
@@ -1413,7 +1431,7 @@ return { names, hasAll: ALL_TOOLS.includes("mcp__t__slow"), direct: ALL_TOOLS.in
         assert_eq!(outcome.error, None, "{outcome:?}");
         assert_eq!(outcome.result["hasAll"], json!(true));
         assert_eq!(outcome.result["direct"], json!(true));
-        assert_eq!(outcome.result["names"].as_array().unwrap().len(), 6);
+        assert_eq!(outcome.result["names"].as_array().unwrap().len(), 7);
         assert!(outcome.console.contains("caught TypeError"), "{}", outcome.console);
     }
 

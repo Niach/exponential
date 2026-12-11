@@ -2,6 +2,7 @@ import { and, eq, ilike, or } from "drizzle-orm"
 import { comments, issueDrafts, issues } from "@/db/schema"
 import { replaceAttachmentReferencesWithPlaceholder } from "@/lib/storage/issue-attachments"
 import { escapeLikePattern } from "@/lib/like-pattern"
+import { allOn } from "@/db/all-on"
 
 type Tx = Parameters<
   // eslint-disable-next-line quotes -- esbuild rejects template literals inside typeof import()
@@ -41,8 +42,8 @@ export async function replaceAttachmentReferencesInTx(
 
   const patterns = targets.map((target) => `%${escapeLikePattern(target.id)}%`)
 
-  const [issueRows, commentRows, draftRows] = await Promise.all([
-    tx
+  const [issueRows, commentRows, draftRows] = await allOn(tx, [
+    () => tx
       .select({ id: issues.id, description: issues.description })
       .from(issues)
       .where(
@@ -51,7 +52,7 @@ export async function replaceAttachmentReferencesInTx(
           or(...patterns.map((pattern) => ilike(issues.description, pattern)))
         )
       ),
-    tx
+    () => tx
       .select({ id: comments.id, body: comments.body })
       .from(comments)
       .where(
@@ -63,7 +64,7 @@ export async function replaceAttachmentReferencesInTx(
     // EXP-878: a DRAFT description embeds attachments the same way, and the
     // draft upsert applies the same round-trip guard — leave a dead id in one
     // and the draft becomes unsavable the moment its dialog closes.
-    tx
+    () => tx
       .select({ id: issueDrafts.id, description: issueDrafts.description })
       .from(issueDrafts)
       .where(

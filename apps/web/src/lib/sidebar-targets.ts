@@ -1,6 +1,7 @@
 import { and, eq, inArray, isNull, or } from "drizzle-orm"
 import { TRPCError } from "@trpc/server"
 import type { db } from "@/db/connection"
+import { allOn } from "@/db/all-on"
 import { agents, apps, boards, repositories, sessions } from "@/db/schema"
 
 type Exec = Pick<typeof db, `select`>
@@ -18,18 +19,18 @@ export async function assertSidebarTargetsInTeam(
 ): Promise<void> {
   const ids = [...new Set(targetIds)]
   if (ids.length === 0) return
-  const [boardRows, repositoryRows, agentRows, appRows, sessionRows] = await Promise.all([
-    exec.select({ id: boards.id }).from(boards).where(and(eq(boards.teamId, teamId), inArray(boards.id, ids))),
-    exec
+  const [boardRows, repositoryRows, agentRows, appRows, sessionRows] = await allOn(exec, [
+    () => exec.select({ id: boards.id }).from(boards).where(and(eq(boards.teamId, teamId), inArray(boards.id, ids))),
+    () => exec
       .select({ id: repositories.id })
       .from(repositories)
       .where(and(eq(repositories.teamId, teamId), isNull(repositories.archivedAt), inArray(repositories.id, ids))),
-    exec
+    () => exec
       .select({ id: agents.id })
       .from(agents)
       .where(and(eq(agents.teamId, teamId), eq(agents.role, `agent`), inArray(agents.id, ids))),
-    exec.select({ id: apps.id }).from(apps).where(and(eq(apps.teamId, teamId), inArray(apps.id, ids))),
-    exec
+    () => exec.select({ id: apps.id }).from(apps).where(and(eq(apps.teamId, teamId), inArray(apps.id, ids))),
+    () => exec
       .select({ id: sessions.id })
       .from(sessions)
       .where(
