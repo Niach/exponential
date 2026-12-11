@@ -280,7 +280,7 @@ fn scoped_document(width: Option<f32>) -> uicore_gpui::inline::Document {
 /// [`scoped_document`] plus #EXP-2696's ONE-LINE reply: the text, then the
 /// device · account values (an Embed this host claims, `context` wide),
 /// then `+` (moved out of the `leading` slot) and send; the scope pill
-/// alone stays left of the text.
+/// leads the values (they shrink before `+` and send).
 fn context_document(width: Option<f32>, context: Option<f32>) -> uicore_gpui::inline::Document {
     let mut doc = uicore_gpui::inline::document(uicore_docs::doc("chat").expect("the factory chat"));
     uicore_gpui::inline::only(&mut doc, "chat_footer");
@@ -288,28 +288,34 @@ fn context_document(width: Option<f32>, context: Option<f32>) -> uicore_gpui::in
         uicore_gpui::inline::set_style(&mut doc, "chat_footer", key, value);
     }
     if let Some(context) = context {
+        // A narrow pane (an app or design-system editor) keeps the text
+        // readable: the scope pill sits with the values right of the text,
+        // and they give way (shrink, clip) before `+` and send.
         let mut plus = Value::Null;
         uicore_gpui::inline::wrap_slot(&mut doc, COMPOSER, "leading", |leading| {
             plus = leading;
-            match width {
-                Some(width) => json!({
-                    "id": SCOPE, "component": "Embed",
-                    "props": {"surface": {"@path": "/chatScope"}},
-                    "style": {"width": width, "height": SCOPE_HEIGHT, "flexShrink": 0, "marginBottom": 4},
-                }),
-                None => json!({"id": "chat_lead", "component": "Box", "style": {"width": 0, "flexShrink": 0}}),
-            }
+            json!({"id": "chat_lead", "component": "Box", "style": {"width": 0, "flexShrink": 0}})
         });
         uicore_gpui::inline::set_style(&mut doc, "chat_plus_button", "marginTop", json!(0));
+        let scope = width.map(|width| {
+            json!({
+                "id": SCOPE, "component": "Embed",
+                "props": {"surface": {"@path": "/chatScope"}},
+                "style": {"width": width, "height": SCOPE_HEIGHT, "flexShrink": 1, "minWidth": 0},
+            })
+        });
         uicore_gpui::inline::wrap_slot(&mut doc, COMPOSER, "trailing", |ring| {
+            let mut children: Vec<Value> = scope.into_iter().collect();
+            children.push(json!({
+                "id": CONTEXT, "component": "Embed",
+                "props": {"surface": {"@path": "/chatContext"}},
+                "style": {"width": context, "height": CONTEXT_HEIGHT, "flexShrink": 1, "minWidth": 0},
+            }));
+            children.push(json!({"id": "chat_actions", "component": "Box", "style": {"display": "flex", "flexDirection": "row", "alignItems": "center", "gap": 4, "flexShrink": 0}, "children": [plus, ring]}));
             json!({
                 "id": "chat_trailing", "component": "Box",
                 "style": {"display": "flex", "flexDirection": "row", "alignItems": "center", "gap": 4, "flexShrink": 1, "minWidth": 0, "marginBottom": 4},
-                "children": [{
-                    "id": CONTEXT, "component": "Embed",
-                    "props": {"surface": {"@path": "/chatContext"}},
-                    "style": {"width": context, "height": CONTEXT_HEIGHT, "flexShrink": 1, "minWidth": 0},
-                }, plus, ring],
+                "children": children,
             })
         });
         return doc;
