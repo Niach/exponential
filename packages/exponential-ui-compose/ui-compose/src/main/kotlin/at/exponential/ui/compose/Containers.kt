@@ -1,5 +1,9 @@
 package at.exponential.ui.compose
 
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.animateRectAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -65,6 +69,12 @@ internal fun ChildrenLayout(size: Size, kids: List<Int>, origin: Offset, model: 
         var r = model.frame(k).translate(-origin.x, -origin.y)
         pins[k]?.let { r = r.translate(it.x, it.y) }
         rel[k] = r
+    }
+    // #EXP-2696: a sliding indicator tweens its frame in its parent.
+    for (k in kids) {
+        val n = model.node(k) ?: continue
+        if (!isSlidingIndicator(n)) continue
+        key("slide", k) { rel[k] = slidingFrame(rel.getValue(k), model.boxStyle(k), model.reducedMotion) }
     }
     FrameLayout(size = size, frames = rel) {
         for (k in kids) {
@@ -177,4 +187,26 @@ private fun CodeSelectionFollow(node: NodeInfo, model: SurfaceModel, kids: List<
         val max = snapshotFlow { sy.maxValue }.first { it > 0 }
         sy.scrollTo((top * density).roundToInt().coerceIn(0, max))
     }
+}
+
+/**
+ * #EXP-2696 (round-10 contract §2): a Tabs' `indicator` part, the ONE box
+ * behind the headers that slides to the selected one.
+ */
+internal fun isSlidingIndicator(n: NodeInfo): Boolean = n.part == "indicator" && n.component == "Box" && n.ownerComponent == "Tabs"
+
+/**
+ * #EXP-2696: the frame (in its parent) a sliding indicator SHOWS while it
+ * heads for [target]: x, y, width and height tween over the node's
+ * `transition` on its `transitionEasing` (`$motion.standard`,
+ * `$ease.standard`); a retarget mid-slide starts from the shown frame; the
+ * first paint, reduced motion and `transition: 0` (a swipe's drag) snap.
+ */
+@Composable
+internal fun slidingFrame(target: Rect, style: PaintStyle, reduced: Boolean): Rect {
+    val ms = style.transitionMs ?: 0f
+    val e = style.transitionEasing ?: listOf(0.2f, 0f, 0f, 1f)
+    val spec = if (ms <= 0f || reduced) snap<Rect>() else tween<Rect>(ms.toInt(), easing = CubicBezierEasing(e[0], e[1], e[2], e[3]))
+    val shown by animateRectAsState(target, spec, label = "indicator")
+    return shown
 }

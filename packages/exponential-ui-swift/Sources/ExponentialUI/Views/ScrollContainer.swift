@@ -38,7 +38,8 @@ struct ScrollContainer: View {
         let follow = ThumbnailFollow.target(node: node, index: index, model: model)
         let followAnchor = "xui-scroll-follow-\(node.id)"
         ScrollViewReader { proxy in
-            ScrollView(axes, showsIndicators: true) {
+            // #EXP-2696: a quiet Tabs row scrolls sideways without a bar.
+            ScrollView(axes, showsIndicators: !(node.ownerComponent == "Tabs" && node.part == "list")) {
                 ZStack(alignment: .topLeading) {
                     ChildrenLayout(size: content, kids: CodeWindow.kids(node: node, kids: kids, origin: origin, height: size.height, offset: windowY, model: model), origin: origin, model: model)
                     // The target of a programmatic jump: a point PADDED to

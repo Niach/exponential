@@ -1673,6 +1673,20 @@
               "borderRadius": 6
             }
           },
+          "variant=quiet": {
+            "props": {
+              "variant": "quiet",
+              "fill": false,
+              "closable": "none",
+              "addable": false
+            },
+            "geometry": {
+              "height": 32,
+              "paddingHorizontal": 8,
+              "gap": 4,
+              "borderRadius": 8
+            }
+          },
           "closable=none": {
             "props": {
               "variant": "pill",
@@ -3453,6 +3467,21 @@
               "borderRadius": 8
             }
           },
+          "variant=quiet": {
+            "props": {
+              "variant": "quiet",
+              "fill": false,
+              "closable": "none",
+              "addable": false
+            },
+            "geometry": {
+              "height": 28,
+              "paddingHorizontal": 10,
+              "gap": 4,
+              "borderWidth": 0,
+              "borderRadius": 9
+            }
+          },
           "closable=none": {
             "props": {
               "variant": "pill",
@@ -5212,6 +5241,20 @@
               "paddingHorizontal": 8,
               "gap": 4,
               "borderRadius": 0
+            }
+          },
+          "variant=quiet": {
+            "props": {
+              "variant": "quiet",
+              "fill": false,
+              "closable": "none",
+              "addable": false
+            },
+            "geometry": {
+              "height": 32,
+              "paddingHorizontal": 8,
+              "gap": 4,
+              "borderRadius": 14
             }
           },
           "closable=none": {
@@ -6992,6 +7035,21 @@
               "gap": 4,
               "borderWidth": 0,
               "borderRadius": 8
+            }
+          },
+          "variant=quiet": {
+            "props": {
+              "variant": "quiet",
+              "fill": false,
+              "closable": "none",
+              "addable": false
+            },
+            "geometry": {
+              "height": 28,
+              "paddingHorizontal": 10,
+              "gap": 4,
+              "borderWidth": 0,
+              "borderRadius": 9
             }
           },
           "closable=none": {

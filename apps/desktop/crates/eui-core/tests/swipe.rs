@@ -118,13 +118,13 @@ mod surface {
     }
 
     #[test]
-    fn the_neighbours_wait_one_width_aside_and_the_thumb_sits_on_the_active_tab() {
+    fn the_neighbours_wait_one_width_aside_and_the_indicator_sits_on_the_active_tab() {
         let (mut s, out) = lay_out("pill", "ltr");
         assert!(shown(&mut s, &out, "p0") && shown(&mut s, &out, "p1") && shown(&mut s, &out, "p2") && !shown(&mut s, &out, "p3"));
         let width = out.frames.iter().find(|f| f.index == index(&mut s, "tabs.content")).unwrap().w;
         assert!(width > 300.0, "{width}");
         assert_eq!((dx(&mut s, "p0"), dx(&mut s, "p1"), dx(&mut s, "p2")), (-width, 0.0, width));
-        assert!((dx(&mut s, "tabs.thumb") - tab_x(&mut s, &out, "tabs.tab.1")).abs() < 0.01);
+        assert!((tab_x(&mut s, &out, "tabs.indicator") - tab_x(&mut s, &out, "tabs.tab.1")).abs() < 0.01);
     }
 
     #[test]
@@ -133,18 +133,20 @@ mod surface {
         let width = out.frames.iter().find(|f| f.index == index(&mut s, "tabs.content")).unwrap().w;
         let (t1, t2) = (tab_x(&mut s, &out, "tabs.tab.1"), tab_x(&mut s, &out, "tabs.tab.2"));
         assert_eq!(swipe(&mut s, "move", -width / 4.0, 0.0), vec![OutEvent::Relayout]);
-        relayout(&mut s);
+        let moved = relayout(&mut s);
         assert_eq!(dx(&mut s, "p1"), -width / 4.0);
         assert_eq!(dx(&mut s, "p2"), width * 0.75);
         assert!(!animated(&mut s, "p1"), "no transition under the finger");
-        assert!((dx(&mut s, "tabs.thumb") - (t1 + (t2 - t1) * 0.25)).abs() < 0.01);
+        assert!((tab_x(&mut s, &moved, "tabs.indicator") - (t1 + (t2 - t1) * 0.25)).abs() < 0.01);
+        assert!(!animated(&mut s, "tabs.indicator"), "the indicator follows the finger");
         let out_events = swipe(&mut s, "end", -width / 4.0, -0.6);
         assert!(out_events.iter().any(|e| matches!(e, OutEvent::Action { event, context, .. } if event == "change" && context["value"] == "t2")), "{out_events:?}");
         let out = relayout(&mut s);
         assert_eq!((dx(&mut s, "p1"), dx(&mut s, "p2"), dx(&mut s, "p3")), (-width, 0.0, width));
         assert!(!shown(&mut s, &out, "p0"));
         assert!(animated(&mut s, "p2"), "the settle animates");
-        assert!((dx(&mut s, "tabs.thumb") - t2).abs() < 0.01);
+        assert!((tab_x(&mut s, &out, "tabs.indicator") - t2).abs() < 0.01);
+        assert!(animated(&mut s, "tabs.indicator"), "the indicator slides to rest");
     }
 
     #[test]

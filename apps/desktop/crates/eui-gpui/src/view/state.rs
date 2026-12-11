@@ -267,7 +267,10 @@ pub fn is_focusable(n: &PlacedNode) -> bool {
         ("Checkbox" | "Switch", Some("box" | "track")) => false,
         ("Box", Some("row")) if owner == "Table" => n.pressable,
         _ if is_text_field(n) => true,
-        ("Slider", Some("track")) | ("Box", Some("indicator")) | ("Segmented", _) | ("Composer", _) => true,
+        // #EXP-2696: a Tabs' `indicator` is a decorative box; only the
+        // Carousel's dots row is a stop.
+        ("Box", Some("indicator")) => owner == "Carousel",
+        ("Slider", Some("track")) | ("Segmented", _) | ("Composer", _) => true,
         // EXP-1586: the keys zoom while it is focused (a11y.json).
         ("ZoomableImage", None) => true,
         // Arrow keys move its tooltip between categories (a11y.json); a
@@ -557,7 +560,7 @@ pub fn role_of(n: &PlacedNode, parent_component: Option<&str>, macro_root: Optio
         ("QrCode", None) => return None,
         ("QrScanner", None) => Role::Image,
         ("Unknown", _) => Role::Note,
-        ("Box", Some("indicator")) => Role::TabList,
+        ("Box", Some("indicator")) if n.owner_component.as_deref() == Some("Carousel") => Role::TabList,
         ("Form", _) => Role::Form,
         ("Table", None) => {
             if n.props.get("selectable").and_then(Value::as_str).is_some_and(|s| s != "none") {

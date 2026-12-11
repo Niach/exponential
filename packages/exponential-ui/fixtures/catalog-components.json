@@ -4103,6 +4103,36 @@
       }
     },
     {
+      "name": "Tabs/variant=quiet",
+      "node": {
+        "id": "tabs",
+        "component": "Tabs",
+        "props": {
+          "tabs": [
+            {
+              "label": "Issue",
+              "value": "issue"
+            },
+            {
+              "label": "Session",
+              "value": "session"
+            }
+          ],
+          "value": "issue",
+          "variant": "quiet"
+        },
+        "children": [
+          {
+            "id": "tabs_child",
+            "component": "Text",
+            "props": {
+              "text": "Child"
+            }
+          }
+        ]
+      }
+    },
+    {
       "name": "Tabs/fill=true",
       "node": {
         "id": "tabs",

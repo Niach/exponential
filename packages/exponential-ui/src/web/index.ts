@@ -57,6 +57,8 @@ export { startListDrag, listDropBox, listReorderRows, listReorderStart, register
 export type { ListDragSource, ListDragHandlers } from "./list-reorder"
 export { startTabSwipe, swipeBlocked, tabPage, tabPageStyle, tabSpans, sameSpans, tabThumbStyle } from "./tabs-swipe"
 export type { TabSwipeDrag, TabSpan, TabSwipeSource, TabSwipeHandlers } from "./tabs-swipe"
+export { attachSlidingIndicator, headerBox, indicatorStyle, indicatorAttrs, INDICATOR_TRANSITION } from "./sliding-indicator"
+export type { SlidingIndicator, SlidingIndicatorSource } from "./sliding-indicator"
 export type { ListAxis } from "./list"
 export { layoutSize, visualScale, elementScale } from "./primitives/measure"
 export type { LayoutSize } from "./primitives/measure"

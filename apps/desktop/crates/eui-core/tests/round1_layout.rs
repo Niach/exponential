@@ -322,7 +322,8 @@ fn a_data_write_through_and_a_tab_switch_reuse_every_unchanged_node() {
     s.event(tab_b, "press", None);
     let switched = s.layout(&mut m);
     assert!(switched.restyled <= 6, "restyled {}", switched.restyled);
-    assert!(switched.built_nodes <= 7, "only the Tabs subtree rebuilt: {}", switched.built_nodes);
+    // #EXP-2696: + the sliding `indicator` the subtree now holds.
+    assert!(switched.built_nodes <= 8, "only the Tabs subtree rebuilt: {}", switched.built_nodes);
     assert!(switched.delta.changed.contains(&s.index_of("pb").unwrap()));
 }
 

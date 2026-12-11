@@ -3576,7 +3576,8 @@
         "content",
         "close",
         "new",
-        "more"
+        "more",
+        "separator"
       ],
       "props": [
         "variant",
@@ -3593,7 +3594,8 @@
         "item",
         "icon",
         "label",
-        "badge"
+        "badge",
+        "indicator"
       ],
       "props": [
         "type",
@@ -3855,7 +3857,8 @@
         "fade",
         "identifier",
         "detail",
-        "preview"
+        "preview",
+        "back"
       ],
       "props": [
         "openOn",

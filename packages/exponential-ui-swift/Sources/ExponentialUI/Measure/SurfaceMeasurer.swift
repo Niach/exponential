@@ -421,7 +421,7 @@ final class SurfaceMeasurer: Measurer, @unchecked Sendable {
             let label = part("Unknown", "label", props)
             let lts = TextStyle(fontSize: label.px("fontSize") ?? 12, fontWeight: 400, lineHeight: label.px("lineHeight") ?? 16, fontFamily: label.fontFamily)
             content = para(SurfaceMeasurer.unknownLabel(props, leaf.component), lts, wrap: inner, lines: nil)
-        case ("Box", "indicator"):
+        case ("Box", "indicator") where leaf.ownerComponent == "Carousel":
             let n = max(props.num("count") ?? 0, 0)
             // The dots row: the recipe sizes each DOT, the row is one dot tall.
             let recipe = part("Carousel", "indicator", props)
@@ -789,7 +789,14 @@ final class SurfaceMeasurer: Measurer, @unchecked Sendable {
             let iw: CGFloat = it["icon"]?.string != nil ? icon : 0
             w += max(lw, iw) + 2 * pad
         }
-        return CGSize(width: w, height: control("tabBar", 56))
+        // #EXP-2696: `$control.tabBar` is the bar's BORDER box; a padded bar
+        // (the exponential theme's) holds its items inside it.
+        return CGSize(width: w, height: max(0, control("tabBar", 56) - Self.insets(leaf.control).height))
+    }
+
+    /// A control's padding + border along each axis (gpui `insets`).
+    static func insets(_ c: ControlBox) -> CGSize {
+        CGSize(width: c.paddingLeft + c.paddingRight + 2 * c.borderWidth, height: c.paddingTop + c.paddingBottom + 2 * c.borderWidth)
     }
 
     /// The weight a `bar` caption is MEASURED at: the heaviest of the base,
@@ -803,7 +810,10 @@ final class SurfaceMeasurer: Measurer, @unchecked Sendable {
     /// per option (the core sets the height too).
     private func segmentedRail(_ leaf: LeafRequest) -> CGSize {
         let width = part("Segmented", "root", leaf.props).width ?? 72
-        return CGSize(width: width, height: CGFloat(leaf.props.list("items").count) * control("tabBar", 56))
+        // #EXP-2696: the recipe width is the rail's BORDER box; the core pads
+        // around the answer (its height = items × tabBar + the padding).
+        let i = Self.insets(leaf.control)
+        return CGSize(width: max(0, width - i.width), height: max(0, CGFloat(leaf.props.list("items").count) * control("tabBar", 56) - i.height))
     }
 
     private func segmented(_ leaf: LeafRequest) -> CGSize {

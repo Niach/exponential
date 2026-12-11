@@ -124,7 +124,7 @@ internal fun selfHandling(n: NodeInfo): Boolean {
     return (n.isPickerTrigger && !n.isSelectRowTrigger) ||
         (n.component == "Slider" && n.part == "track") ||
         n.component == "Segmented" ||
-        (n.component == "Box" && n.part == "indicator") ||
+        (n.component == "Box" && n.part == "indicator" && n.ownerComponent == "Carousel") ||
         (n.ownerComponent == "Resizable" && n.part == "handle") ||
         n.component == "Canvas" ||
         // #EXP-2204: LogLines and JobGraph press their own rows and nodes (CiLeaves.kt).
