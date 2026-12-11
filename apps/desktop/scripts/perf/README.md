@@ -100,7 +100,12 @@ IDE could not start the click's frame before that frame's callback. Commit →
 on screen is ~3 ms for the IDE on this compositor (fence ~2 ms, render ~1.2 ms);
 the click's remaining gap to Chrome is its own ~16 ms of CPU.
 
-**Clicks carry one extra frame (until #EDE-290).** On a stressed click the first frame the compositor presents after the IDE's commit is still the old picture: the bench's dump of the region is byte-identical to before the click, and the change lands one presented frame later. The IDE drew that frame right (`EXP_REDRAW_CHECK` finds the kept frame equal to a full redraw). With `EXP_REDRAW_CHECK=1`, which delays the IDE's present by a readback, the click lands in the first frame (to_paint 64 → 32 ms). The cause is open in #EDE-290: offering drm-syncobj on the headless rig did not fix it. Until #EDE-290 lands, read every click row of this rig, master's and branches', as one frame (~17-30 ms) late; hover, key and wheel mostly land in the first frame.
+**Clicks are timed from the release (from 2026-12-11, #EDE-290).** The bench used to send the press and the release back to back and start the clock at the press. Under load it was preempted between the two calls, so the release reached the compositor 1-11 ms after the press. By then the IDE had started a frame for the press alone. That frame changes nothing in the rail, and the IDE committed it before it read the release (`WAYLAND_DEBUG` on the IDE: `button(…, 1)`, `wl_surface.commit` at ~16 ms, then `button(…, 0)`). The compositor showed it correctly: the IDE's implicit fence was on the buffer at every commit and the commit waited for it, and the IDE uses drm-syncobj when the rig offers it. So the dumped region of that frame matched the baseline, and the click landed with the IDE's next frame. Not a compositor bug: every click row before this date carries that frame in 17-43 % of stressed samples (`skipped_frames`), mostly in p95. Now `probe-click` presses, waits `--hold` ms (default 80, a person's click), and times the release; `--hold 0` is the old way. Master IDE 8e7d4e9f (#79), compositor from the same commit, 2 interleaved rounds per arm of 30 clicks each, net p50 / p95 in ms:
+
+| click | stressed | idle |
+|---|---|---|
+| timed from the release (`--hold 80`) | 35.0 / 42.9 · 36.1 / 42.3 (1 + 0 skipped) | 24.9 / 25.7 · 24.0 / 29.5 (0 + 1 skipped) |
+| press + release, timed from the press (`--hold 0`) | 36.0 / 63.0 · 38.6 / 63.5 (13 + 6 skipped) | 24.3 / 30.4 · 34.4 / 48.8 (0 + 1 skipped) |
 
 ### Master vs #4221 (#EXP-2569), 2026-12-08, mint
 
