@@ -1444,6 +1444,51 @@ fn board_switch_mounts_no_row_selects() {
     std::mem::forget(_dir);
 }
 
+/// #EXP-2555 (the PR gate, machine-independent): a board switch from the
+/// rail re-selects its rows from the last gathered input: no rail gather
+/// in the click's frame, and the rows equal what a whole derive shows.
+#[test]
+fn board_switch_reselects_the_rail_without_a_gather() {
+    if !gpu_or_skip("board_switch_reselects_the_rail_without_a_gather") {
+        return;
+    }
+    WIDGET_CLOSED.with(|c| c.set(true));
+    let (spans, _spans) = crate::span_clock::SpanClock::install();
+    let (mut cx, window, _dir) = open_shell(seed_shapes_of(120, 20));
+    for _ in 0..40 {
+        display_tick(window, &mut cx);
+    }
+    let rows = [point(px(130.), px(332.)), point(px(130.), px(360.))];
+    let mut selected = Vec::new();
+    for k in 0..6 {
+        spans.reset();
+        let at = rows[k % 2];
+        cx.update_window(window, |_, window, cx| {
+            window.dispatch_event(PlatformInput::MouseMove(gpui::MouseMoveEvent { position: at, pressed_button: None, modifiers: Modifiers::default() }), cx);
+            window.dispatch_event(PlatformInput::MouseDown(gpui::MouseDownEvent { button: gpui::MouseButton::Left, position: at, modifiers: Modifiers::default(), click_count: 1, first_mouse: false }), cx);
+            window.dispatch_event(PlatformInput::MouseUp(gpui::MouseUpEvent { button: gpui::MouseButton::Left, position: at, modifiers: Modifiers::default(), click_count: 1 }), cx);
+        })
+        .unwrap();
+        drain(&mut cx);
+        if spans.entries("frame.prepaint") == 0 {
+            frame(window, &mut cx);
+        }
+        let (gathers, selects) = (spans.entries("rail.gather"), spans.entries("rail.select"));
+        assert_eq!((gathers, selects), (0, 1), "board switch {k}: {gathers} rail gathers, {selects} re-selects (a whole derive per switch gathered every team's rows)");
+        let (shown, derived) = cx.update(|cx| crate::shell_regions::rail_rows_and_full_derive(window.window_id(), cx)).expect("the rail's rows");
+        assert!(shown == derived, "board switch {k}: the re-selected rows differ from a whole derive");
+        let flagged: Vec<String> = shown["tree"].as_array().into_iter().flatten().filter(|row| row["selected"] == true).map(|row| row["id"].as_str().unwrap_or_default().to_string()).collect();
+        selected.push(flagged);
+        for _ in 0..20 {
+            display_tick(window, &mut cx);
+        }
+    }
+    println!("[lag] selected rail rows per board switch: {selected:?}");
+    assert!(selected.iter().all(|s| s.len() == 1) && selected[0] != selected[1] && selected[0] == selected[2], "one selected row, flipping with each switch: {selected:?}");
+    std::mem::forget(cx);
+    std::mem::forget(_dir);
+}
+
 /// The bench's window as an image (headless).
 fn shot(window: AnyWindowHandle, cx: &mut HeadlessAppContext) -> image::RgbaImage {
     cx.update_window(window, |_, window, _| window.render_to_image()).unwrap().expect("a frame's pixels")

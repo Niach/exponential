@@ -739,6 +739,8 @@ pub(crate) struct SidebarRegion {
     pub(crate) input: IdeSidebarInput,
     /// #EXP-2124: what the row menus read beside the projection.
     extras: RowExtras,
+    /// The last [`Self::refresh`] ran on an issue draft's screen.
+    draft_open: bool,
     shown: Option<Value>,
     /// #EXP-1741: the Computer button's state (the corner paints it).
     computer: Rc<RefCell<Option<crate::sidebar::ComputerState>>>,
@@ -831,6 +833,7 @@ impl SidebarRegion {
                 glyphs,
                 input: IdeSidebarInput::default(),
                 extras: RowExtras::default(),
+                draft_open: false,
                 shown: None,
                 computer,
                 computer_changed: true,
@@ -868,12 +871,39 @@ impl SidebarRegion {
         // glyphs) in this very frame; a notify now only re-rendered and
         // re-prepainted the whole rail once more on the next frame.
         *self.glyphs.borrow_mut() = glyphs;
+        self.draft_open = matches!(resolved_screen(nav, cx), Some(Screen::IssueDraft { .. }));
         self.input = input;
         self.extras = RowExtras { editing_device: self.extras.editing_device.take(), ..extras };
         self.in_render = true;
         self.push(cx);
         self.in_render = false;
         self.repaint_computer(cx);
+    }
+
+    /// #EXP-2555: the window moved to another screen and nothing the rows
+    /// read beside it changed (the store, the team, the account, the
+    /// minute): the last gathered input with the new screen, so only the
+    /// rows whose `selected` flips are written. `false` = the rows need a
+    /// whole [`Self::refresh`] (an issue draft's screen also changes the
+    /// Drafts count).
+    pub(crate) fn select(&mut self, nav: &Entity<Navigation>, cx: &mut gpui::Context<Self>) -> bool {
+        #[cfg(test)]
+        if self.frozen {
+            return true;
+        }
+        let screen = resolved_screen(nav, cx);
+        if self.shown.is_none() || self.draft_open || matches!(screen, Some(Screen::IssueDraft { .. })) {
+            return false;
+        }
+        let _span = tracing::trace_span!("rail.select").entered();
+        let board = active_board_id(nav, cx);
+        self.input.screen = screen_key(screen.as_ref(), board.as_deref(), cx);
+        self.extras.getting_started = crate::getting_started::getting_started_visible(nav, cx);
+        self.in_render = true;
+        self.push(cx);
+        self.in_render = false;
+        self.repaint_computer(cx);
+        true
     }
 
     /// #LOGS-11: the rows stand; only the Computer button may have moved.
@@ -1604,6 +1634,19 @@ fn row_menu(kind: &str, id: String, team: String, value: &str, region: gpui::Wea
             }
         }
     }
+}
+
+/// #EXP-2555 (tests): window `window_id`'s rows as shown, and as a whole
+/// derive (a gather) would show them now.
+#[cfg(test)]
+pub(crate) fn rail_rows_and_full_derive(window_id: gpui::WindowId, cx: &mut App) -> Option<(Value, Value)> {
+    let region = cx.try_global::<SidebarRegions>()?.0.get(&window_id)?.upgrade()?;
+    let nav = crate::navigation::nav_for_window_id(window_id, cx)?;
+    let (mut input, glyphs, extras) = gather(&nav, &mut TeamMarks::new(), cx);
+    let region = region.read(cx);
+    input.editing_folder = region.editing.borrow().clone();
+    let extras = RowExtras { editing_device: region.extras.editing_device.clone(), ..extras };
+    Some((region.shown.clone()?, shaped(&input, &glyphs, &extras)))
 }
 
 /// #EXP-2109: each window's sidebar, for a header's `…` (a board's menu).

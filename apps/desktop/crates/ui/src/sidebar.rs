@@ -734,6 +734,11 @@ const RAIL_UNREAD: &[&str] = &[
 ];
 
 impl RailInputs {
+    /// `next` differs from these inputs in the screen and its board alone.
+    fn selects_from(&self, next: &Self) -> bool {
+        (&self.revisions, &self.team, &self.account, self.installs, self.minute) == (&next.revisions, &next.team, &next.account, next.installs, next.minute)
+    }
+
     fn read(nav: &Entity<Navigation>, cx: &App) -> Self {
         Self {
             revisions: Store::global(cx).collections().revisions_except(RAIL_UNREAD, cx),
@@ -1055,15 +1060,19 @@ impl Render for RailView {
         // the duty cycle (#LOGS-3).
         let moved = self.derived.as_ref().is_none_or(|derived| (&derived.screen, &derived.team, &derived.board, &derived.account) != (&inputs.screen, &inputs.team, &inputs.board, &inputs.account));
         let stale = self.derived.as_ref() != Some(&inputs) && (moved || self.derive_cycle.ready(cx, |rail| &mut rail.derive_cycle));
+        // #EXP-2555: only the screen (and its board) moved since the rows
+        // were derived: they re-select, nothing is gathered again.
+        let select_only = stale && self.derived.as_ref().is_some_and(|derived| derived.selects_from(&inputs));
         let started = std::time::Instant::now();
         let me = crate::shell_regions::account_face(cx);
         self.region.update(cx, |region, cx| {
             region.set_computer(computer);
             region.set_me(me, cx);
-            if stale {
+            let reselected = select_only && region.select(&nav, cx);
+            if stale && !reselected {
                 let _span = tracing::trace_span!("rail.derive").entered();
                 region.refresh(&nav, cx);
-            } else {
+            } else if !stale {
                 region.repaint_computer(cx);
             }
         });
