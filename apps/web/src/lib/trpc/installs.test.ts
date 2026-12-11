@@ -416,3 +416,23 @@ describe(`installs.mine + revoke`, () => {
     expect(db.rows(`installs`)[0]!.revokedAt).toBeInstanceOf(Date)
   })
 })
+
+describe(`#EXP-2707 trustAnswer serves member spaces without the client's flag`, () => {
+  it(`lists the caller's own space install and its space approval`, async () => {
+    const { trustAnswer } = await import(`@/lib/install-approvals`)
+    const { SPACE_INSTALL_KIND, SPACE_APPROVAL_KIND } = await import(`@/lib/spaces/grant`)
+    const base = { userId: `u1`, x25519Public: `x`, registrationSignature: null, registrationSignedAt: null, approvalRequestedAt: null, label: null, revokedAt: null }
+    db = createFakeDb({
+      installs: [
+        { ...base, id: `i-phone`, endpointId: `e-phone`, kind: `ios`, createdAt: new Date(1) },
+        { ...base, id: `i-space`, endpointId: `e-space`, kind: SPACE_INSTALL_KIND, createdAt: new Date(2) },
+      ],
+      install_approvals: [
+        { id: `a1`, kind: SPACE_APPROVAL_KIND, subjectInstallId: `i-space`, subjectEndpointId: `e-space`, approverEndpointId: `e-phone`, signature: `s`, createdAt: new Date(3) },
+      ],
+    })
+    const answer = await trustAnswer(db as never, `u1`, { ownOnly: true })
+    expect(answer.installs.map((row) => row.installId)).toEqual([`i-phone`, `i-space`])
+    expect(answer.approvals.map((row) => row.kind)).toEqual([SPACE_APPROVAL_KIND])
+  })
+})

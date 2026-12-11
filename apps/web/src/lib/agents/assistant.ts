@@ -5,7 +5,6 @@ import {
   ASSISTANT_COPY,
   assistantScheduleTriggers,
   checkInProblem,
-  legacyCheckIn,
   type AgentTriggerLike,
 } from "@exp/domain-contract/agent-settings"
 import type { AgentTrigger } from "@exp/db-schema/domain"
@@ -125,15 +124,14 @@ export async function ensureAssistant(
 }
 
 /** #EXP-1846 (agent-settings.json `checkIn`): any agent's triggers as
- *  `agents.create`/`update` store them. An OLD client's Assistant page
- *  writes its Check in as one untagged preset schedule: that write is
- *  tagged (`legacyCases`). Then at most one Check in, on its preset's cron. */
-export function checkedAgentTriggers<T extends AgentTriggerLike>(role: string, triggers: T[]): T[] {
-  const legacy = role === `assistant` ? legacyCheckIn(triggers) : null
-  const next = legacy ? triggers.map((trigger) => ({ ...trigger, preset: legacy })) : triggers
-  const problem = checkInProblem(next)
+ *  `agents.create`/`update` store them: at most one Check in, on its
+ *  preset's cron. #EXP-2707: every floor client tags its Check in with
+ *  `preset`, so an untagged schedule is stored as written (no
+ *  `legacyCheckIn` tagging). */
+export function checkedAgentTriggers<T extends AgentTriggerLike>(_role: string, triggers: T[]): T[] {
+  const problem = checkInProblem(triggers)
   if (problem) throw new TRPCError({ code: `BAD_REQUEST`, message: problem })
-  return next
+  return triggers
 }
 
 /** The voice Assistant + device a member's voice runs on: the stored

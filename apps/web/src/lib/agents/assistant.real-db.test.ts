@@ -190,7 +190,7 @@ describe.skipIf(!ready.ok)(`agents.update / delete on an Assistant (S-3)`, () =>
     expect(agent.name).toBe(`Jarvis`)
   })
 
-  it(`#EXP-1846: holds a Check in plus any trigger; an old client's preset write is tagged`, async () => {
+  it(`#EXP-1846: holds a Check in plus any trigger; an untagged preset-cron schedule stays untagged`, async () => {
     const w = await world()
     await w.device(w.mate, `desktop`, 1)
     const assistant = (await ensureAssistant(w.mate, w.teamId))!
@@ -218,12 +218,13 @@ describe.skipIf(!ready.ok)(`agents.update / delete on an Assistant (S-3)`, () =>
         code: `BAD_REQUEST`,
       })
     }
-    // An old client's Check in: one untagged preset schedule, tagged on save.
+    // #EXP-2707: one untagged schedule on a preset cron is a plain schedule (no legacy tagging).
     const daily = await asMate.update({
       id: assistant.id,
       triggers: [{ kind: `schedule`, cron: `0 9 * * *`, tz: `Europe/Vienna`, enabled: true }],
     } as never)
-    expect(daily.agent.triggers).toEqual([expect.objectContaining({ cron: `0 9 * * *`, tz: `Europe/Vienna`, preset: `daily` })])
+    expect(daily.agent.triggers).toEqual([expect.objectContaining({ cron: `0 9 * * *`, tz: `Europe/Vienna` })])
+    expect((daily.agent.triggers[0] as { preset?: string }).preset).toBeUndefined()
     expect((await asMate.update({ id: assistant.id, triggers: [] })).agent.triggers).toEqual([])
   })
 

@@ -201,15 +201,13 @@ describe.skipIf(!ready.ok)(`#EXP-1935 the call procedures' authorization`, () =>
     const claims = claimsOf(out.ticket)
     expect(claims).toMatchObject({ role: `call_host`, sub: me, callId, deviceId: mine })
     expect(claims?.deviceOwnerId).toBeUndefined()
-    // A host that names no agent (an older build): any agent the member may call.
-    await expect(voice(me).callHostTicket({ callId, deviceId: mine })).resolves.toMatchObject({ seal: false })
     // Another agent than the id's, an id of the host's own, and the member's id on a team-mate's account.
     const refused = { code: `NOT_FOUND`, message: `No such call` }
     await expect(voice(me).callHostTicket({ callId, deviceId: mine, agentId: other })).rejects.toMatchObject(refused)
     await expect(voice(me).callHostTicket({ callId: crypto.randomUUID(), deviceId: mine, agentId })).rejects.toMatchObject(refused)
     await expect(voice(mate).callHostTicket({ callId, deviceId: theirs, agentId })).rejects.toMatchObject(refused)
-    // Without a device id (an old IDE) and without a voice device: none.
-    await expect(voice(me).callHostTicket({ callId })).rejects.toMatchObject({ code: `PRECONDITION_FAILED` })
+    // #EXP-2707: a host that names no device or no agent is refused at the input.
+    await expect(voice(me).callHostTicket({ callId } as never)).rejects.toMatchObject({ code: `BAD_REQUEST` })
   })
 })
 

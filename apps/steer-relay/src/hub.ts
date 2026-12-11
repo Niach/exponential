@@ -480,8 +480,9 @@ export class Hub {
 
   /** VAPP-43: answer a session content frame with `content_refused` on the
    *  socket that sent it and drop it. The socket stays open (a control
-   *  socket's presence must survive a stray frame from an old build); the
-   *  log names the role and the type, never a byte of the frame. */
+   *  socket's presence must survive a stray frame; #EXP-2707: no supported
+   *  build sends one, this is a guard); the log names the role and the
+   *  type, never a byte of the frame. */
   private refuseContent(conn: Conn, t: string) {
     this.contentFramesRefused += 1
     conn.sock.send(CONTENT_REFUSED_FRAME)

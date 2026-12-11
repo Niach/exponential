@@ -779,7 +779,6 @@ describe(`voice.startCall`, () => {
 })
 
 describe(`voice.callHostTicket`, () => {
-  const storedRow = [{ userId: `me`, ...stored, createdAt: new Date(), updatedAt: new Date() }]
   const mint = (patch: { userId?: string; deviceId?: string; agentId?: string; sealed?: boolean } = {}, now = new Date()) =>
     mintCallId({ userId: `me`, deviceId: `d-mint`, agentId: AGENT, sealed: false, ...patch }, now)!
   const claimsOf = (ticket: string) => {
@@ -787,23 +786,11 @@ describe(`voice.callHostTicket`, () => {
     return verdict.ok ? verdict.claims : null
   }
   const refusedCall = { code: `NOT_FOUND`, message: `No such call` }
-  /** The member's callable agents, as `memberAgentIds` reads them. */
-  const agentRows = [
-    { id: OTHER_AGENT, role: `agent`, ownerId: null },
-    { id: AGENT, role: `assistant`, ownerId: `me` },
-    { id: FOREIGN_AGENT, role: `assistant`, ownerId: `mate` },
-  ]
-
-  it(`an old IDE (no device, no agent): the voice device, the clear id of any agent the member may call`, async () => {
+  it(`#EXP-2707: a host must name its device and agent (no old-IDE voice-device fallback)`, async () => {
     const callId = mint()
-    h.state.selectQueue = [storedRow, agentRows]
-    const out = await caller.callHostTicket({ callId })
-    expect(out.url).toBe(`wss://relay.example/ws?ticket=${encodeURIComponent(out.ticket)}`)
-    expect(out.seal).toBe(false)
-    expect(claimsOf(out.ticket)).toMatchObject({ role: `call_host`, sub: `me`, callId, deviceId: `d-mint` })
-    // Another member's Assistant is not one of them, whatever id names it.
-    h.state.selectQueue = [storedRow, agentRows]
-    await expect(caller.callHostTicket({ callId: mint({ agentId: FOREIGN_AGENT }) })).rejects.toMatchObject(refusedCall)
+    await expect(caller.callHostTicket({ callId } as never)).rejects.toMatchObject({ code: `BAD_REQUEST` })
+    await expect(caller.callHostTicket({ callId, deviceId: `d-mint` } as never)).rejects.toMatchObject({ code: `BAD_REQUEST` })
+    await expect(caller.callHostTicket({ callId, agentId: AGENT } as never)).rejects.toMatchObject({ code: `BAD_REQUEST` })
   })
 
   it(`EXP-1857: any of the member's own desktops answers for itself`, async () => {
@@ -816,11 +803,6 @@ describe(`voice.callHostTicket`, () => {
     // Someone else's device is not the member's to answer for.
     h.state.selectQueue = [[]]
     await expect(caller.callHostTicket({ callId, deviceId: `d-theirs`, agentId: AGENT })).rejects.toMatchObject({ code: `NOT_FOUND`, message: `That device isn't yours` })
-  })
-
-  it(`refuses a member without a voice device`, async () => {
-    h.state.assistants = [{ id: AGENT, voiceDeviceId: null }]
-    await expect(caller.callHostTicket({ callId: mint() })).rejects.toThrow(`No voice device`)
   })
 
   it(`#EXP-1941: refuses a ring the server did not mint, and logs who and where, never the id`, async () => {
@@ -839,15 +821,9 @@ describe(`voice.callHostTicket`, () => {
       h.state.selectQueue = [own]
       await expect(caller.callHostTicket(input), name).rejects.toMatchObject(refusedCall)
     }
-    // A sealed id from a host that names no agent, or no device (the voice device).
-    h.state.selectQueue = [own, agentRows]
-    await expect(caller.callHostTicket({ callId: mint({ sealed: true }), deviceId: `d-mint` })).rejects.toMatchObject(refusedCall)
-    h.state.selectQueue = [storedRow]
-    await expect(caller.callHostTicket({ callId: mint({ sealed: true }), agentId: AGENT })).rejects.toMatchObject(refusedCall)
     const lines = warn.mock.calls.map((call) => String(call[0]))
-    expect(lines).toHaveLength(8)
+    expect(lines).toHaveLength(6)
     expect(lines[0]).toBe(`[voice] callHostTicket refused: member=me device=d-mint tried sealed and clear for the named agent`)
-    expect(lines[6]).toBe(`[voice] callHostTicket refused: member=me device=d-mint tried clear for 2 agents (the host named none)`)
     expect(lines.join(`\n`)).not.toContain(forged)
     warn.mockRestore()
   })

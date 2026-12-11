@@ -302,36 +302,18 @@ async function memberAgent(database: Db, userId: string, agentId: string): Promi
   return { teamId: agent.teamId, role: agent.role, deviceId: agent.deviceId }
 }
 
-/** Every agent the member may call (`memberAgent`'s rule, as a set). */
-async function memberAgentIds(database: Db, userId: string): Promise<string[]> {
-  const rows = await database
-    .select({ id: agents.id, role: agents.role, ownerId: agents.ownerId })
-    .from(agents)
-    .where(inMemberTeams(database, userId))
-  return rows.filter((agent) => !(agent.role === `assistant` && agent.ownerId !== userId)).map((agent) => agent.id)
-}
-
-/** #EXP-1941: the mode of a call the SERVER minted for this member and
- *  device (lib/voice-call-id.ts), or null for a ring it did not make. A host
- *  that names the ring's agent must name the id's agent, in both modes; the
- *  sealed candidate is tried only for a host that names its own device and
- *  that agent. A host that names no agent (a build before it sealed) gets
- *  the clear candidate only, tried for each agent the member may call. */
-export async function vouchedCall(
-  database: Db,
+/** #EXP-1941: the mode of a call the SERVER minted for this member,
+ *  device and agent (lib/voice-call-id.ts), or null for a ring it did not
+ *  make. The host names its own device and the ring's agent (#EXP-2707:
+ *  every floor build does); the sealed candidate is tried first. */
+export function vouchedCall(
   userId: string,
-  call: { callId: string; deviceId: string; namedDevice: boolean; agentId?: string }
-): Promise<{ sealed: boolean; tried: string } | { sealed: null; tried: string }> {
-  const binding = { userId, deviceId: call.deviceId }
-  if (call.agentId !== undefined) {
-    const named = { ...binding, agentId: call.agentId }
-    if (call.namedDevice && verifyCallId(call.callId, { ...named, sealed: true })) return { sealed: true, tried: `sealed` }
-    if (verifyCallId(call.callId, { ...named, sealed: false })) return { sealed: false, tried: `clear` }
-    return { sealed: null, tried: call.namedDevice ? `sealed and clear for the named agent` : `clear for the named agent` }
-  }
-  const agentIds = await memberAgentIds(database, userId)
-  const match = agentIds.some((agentId) => verifyCallId(call.callId, { ...binding, agentId, sealed: false }))
-  return match ? { sealed: false, tried: `clear` } : { sealed: null, tried: `clear for ${agentIds.length} agents (the host named none)` }
+  call: { callId: string; deviceId: string; agentId: string }
+): { sealed: boolean; tried: string } | { sealed: null; tried: string } {
+  const named = { userId, deviceId: call.deviceId, agentId: call.agentId }
+  if (verifyCallId(call.callId, { ...named, sealed: true })) return { sealed: true, tried: `sealed` }
+  if (verifyCallId(call.callId, { ...named, sealed: false })) return { sealed: false, tried: `clear` }
+  return { sealed: null, tried: `sealed and clear for the named agent` }
 }
 
 /** #EXP-1859: the agents `wakeToggle` reads: the agents of the member's
@@ -805,19 +787,18 @@ export const voiceRouter = router({
   // NEW-55: the voice device answers a `call_ring`. Minted for the member
   // alone; the relay admits it only into a ringing call on a device this
   // account owns. EXP-1857: any of the member's desktops may be rung; it
-  // names itself (`deviceId`, one of the member's own devices); an old IDE
-  // without it = the voice device. #EXP-1941: the relay writes the ring and
-  // could invent one, so a ticket is minted ONLY for a call id `startCall`
-  // minted for this member, this device and the agent the host names
-  // (`agentId`, the ring's; `vouchedCall` has the rule for a host that names
-  // none), within the id's life. The answer says `seal`, the mode the caller
+  // names itself (`deviceId`, one of the member's own devices). #EXP-1941:
+  // the relay writes the ring and could invent one, so a ticket is minted
+  // ONLY for a call id `startCall` minted for this member, this device and
+  // the agent the host names (`agentId`, the ring's), within the id's life.
+  // #EXP-2707: both are required (every floor build names them). The answer says `seal`, the mode the caller
   // was told. Stateless: an id is answered again while it lives.
   callHostTicket: authedProcedure
     .input(
       z.object({
         callId: z.string().uuid(),
-        deviceId: z.string().min(1).max(128).optional(),
-        agentId: z.string().uuid().optional(),
+        deviceId: z.string().min(1).max(128),
+        agentId: z.string().uuid(),
       })
     )
     .mutation(async ({ ctx, input }) => {
@@ -826,30 +807,14 @@ export const voiceRouter = router({
         throw new TRPCError({ code: `PRECONDITION_FAILED`, message: `Calls need the steer relay` })
       }
       const userId = ctx.session.user.id
-      let deviceId: string
-      if (input.deviceId !== undefined) {
-        const [own] = await ctx.db
-          .select({ deviceId: devices.deviceId })
-          .from(devices)
-          .where(and(eq(devices.userId, userId), eq(devices.deviceId, input.deviceId), isNull(devices.spaceHostId)))
-          .limit(1)
-        if (!own) throw new TRPCError({ code: `NOT_FOUND`, message: `That device isn't yours` })
-        deviceId = own.deviceId
-      } else {
-        // NEW-55 review: the ticket names the member's voice device; the
-        // relay admits it only into that device's call room.
-        const settings = await voiceSettingsOf(ctx.db, userId)
-        if (!settings.voiceDeviceId) {
-          throw new TRPCError({ code: `PRECONDITION_FAILED`, message: `No voice device` })
-        }
-        deviceId = settings.voiceDeviceId
-      }
-      const vouched = await vouchedCall(ctx.db, userId, {
-        callId: input.callId,
-        deviceId,
-        namedDevice: input.deviceId !== undefined,
-        agentId: input.agentId,
-      })
+      const [own] = await ctx.db
+        .select({ deviceId: devices.deviceId })
+        .from(devices)
+        .where(and(eq(devices.userId, userId), eq(devices.deviceId, input.deviceId), isNull(devices.spaceHostId)))
+        .limit(1)
+      if (!own) throw new TRPCError({ code: `NOT_FOUND`, message: `That device isn't yours` })
+      const deviceId = own.deviceId
+      const vouched = vouchedCall(userId, { callId: input.callId, deviceId, agentId: input.agentId })
       if (vouched.sealed === null) {
         // A healthy call that fails here must be told from a forged ring:
         // who, where and which candidates, never an id or MAC bytes.

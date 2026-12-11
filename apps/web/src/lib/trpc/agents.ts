@@ -51,7 +51,6 @@ import {
   AGENT_VOICE,
   AGENT_VOICE_WAKE_COPY,
   ASSISTANT_COPY,
-  COORDINATOR_COPY,
   LEAD_COPY,
   wakePhraseClash,
   wakePhraseOf,
@@ -312,15 +311,6 @@ export const agentsRouter = router({
           .update(teams)
           .set({ leadAssistantId: lead?.id ?? null, updatedAt: new Date() })
           .where(eq(teams.id, input.teamId))
-        // The lead replaces the coordinator (#EXP-1730 phase B drops the
-        // role): a lead pick sends the team's coordinator back to a team
-        // agent in the same write, so old clients' Coordinator row reads None.
-        if (lead) {
-          await tx
-            .update(agents)
-            .set({ role: `agent`, updatedAt: new Date() })
-            .where(and(eq(agents.teamId, input.teamId), eq(agents.role, `coordinator`)))
-        }
         if (lead) {
           // Its conversation is where the reports land: open it now (best
           // effort: a device that cannot run it leaves it for first use).
@@ -347,47 +337,6 @@ export const agentsRouter = router({
     const { triggerState: _state, ...rest } = agent
     return { agent: rest }
   }),
-
-  /** #EXP-1717 (agent-settings.json `coordinator`): the team's owners make
-   *  one team agent its coordinator (null = none); the previous one goes
-   *  back to a team agent in the same write. */
-  setCoordinator: authedProcedure
-    .input(z.object({ teamId: uuid, agentId: uuid.nullable() }))
-    .mutation(async ({ ctx, input }) => {
-      try {
-        await assertTeamOwner(ctx.session.user.id, input.teamId)
-      } catch {
-        throw new TRPCError({ code: `FORBIDDEN`, message: COORDINATOR_COPY.refusedOwner })
-      }
-      return ctx.db.transaction(async (tx) => {
-        const txid = await generateTxId(tx)
-        // One coordinator per team: concurrent picks serialize on the team row
-        // (no partial unique index: an enum value added by a migration can't
-        // be used in the same migration transaction).
-        await tx.select({ id: teams.id }).from(teams).where(eq(teams.id, input.teamId)).for(`update`)
-        if (input.agentId) {
-          const [agent] = await tx
-            .select({ teamId: agents.teamId, role: agents.role })
-            .from(agents)
-            .where(eq(agents.id, input.agentId))
-            .limit(1)
-          if (!agent || agent.teamId !== input.teamId || agent.role === `assistant`) {
-            throw new TRPCError({ code: `BAD_REQUEST`, message: COORDINATOR_COPY.refusedAgent })
-          }
-        }
-        await tx
-          .update(agents)
-          .set({ role: `agent`, updatedAt: new Date() })
-          .where(and(eq(agents.teamId, input.teamId), eq(agents.role, `coordinator`)))
-        if (input.agentId) {
-          await tx
-            .update(agents)
-            .set({ role: `coordinator`, updatedAt: new Date() })
-            .where(eq(agents.id, input.agentId))
-        }
-        return { txid }
-      })
-    }),
 
   /** Member read: the row with its server-only instructions. */
   get: authedProcedure.input(z.object({ id: uuid })).query(async ({ ctx, input }) => {
