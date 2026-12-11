@@ -505,7 +505,7 @@ fn subtle_select(prefix: &str, slot: &str, mut props: serde_json::Value, disable
         props["disabled"] = serde_json::json!(true);
     }
     let key = SharedString::from(format!("{prefix}-{slot}"));
-    crate::select_host::SelectHost { key: key.clone(), element_id: key, props, mount: None, style: None, open: false, open_on_mount: false, on_change }.render()
+    crate::select_host::SelectHost { key: key.clone(), element_id: key, props, mount: Some(crate::select_host::Hosted::Hug), style: None, open: false, open_on_mount: false, on_change }.render()
 }
 
 /// The assignee Select's props: Unassigned, the members, then the team's

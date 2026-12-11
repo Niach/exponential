@@ -2865,8 +2865,10 @@ impl ChatScreenView {
         .live(content_key)
         .dev_open(dev_open)
         // EXP-1551: `temporary` opens at the root, no row lit.
+        // #EXP-2696: `context` lights the Issue row (second, after Photo or
+        // file), its multi-pick page open beside it.
         .dev_steps(
-            usize::from(!crate::screens::dev_composer_menu_temporary()),
+            if crate::screens::dev_composer_menu_context() { 2 } else { usize::from(!crate::screens::dev_composer_menu_temporary()) },
         );
 
         // The picker's anchor: as tall as the + (the fit measures the room
@@ -2962,16 +2964,22 @@ impl Render for ChatScreenView {
             // #EXP-2696: the New composer's team, its restored draft, its tab.
             self.settle_filter_team(window, cx);
             self.restore_draft(window, cx);
+            self.dev_tab(cx);
             self.settle_tab(window, cx);
             // EXP-1557 (DEV-ONLY, `EXP_DEV_COMPOSER_TEXT`): the page types
             // the capture's text once its mention source (the team) is set.
-            if matches!(self.presentation, Presentation::Page) {
+            // #EXP-2696: once the drafts caught up (a restored draft first,
+            // then the capture's text).
+            if matches!(self.presentation, Presentation::Page) && crate::composer_drafts::ready(cx) {
                 // EXP-1649 (DEV-ONLY, `EXP_DEV_COMPOSER_ISSUES`): web's
                 // `/agent?issues=` — the issues chipped on the page itself.
                 if let Some(issue_ids) = crate::screens::take_dev_composer_issues() {
                     self.apply_seed(ChatSeed::issues(issue_ids), window, cx);
                 }
                 if let Some(text) = crate::screens::take_dev_composer_text() {
+                    // #EXP-2696: the capture's text alone: a draft the cache
+                    // showed at boot (deleted since) never prefixes it.
+                    self.input.update(cx, |input, cx| input.set_value("", window, cx));
                     self.input.read(cx).focus_handle(cx).focus(window, cx);
                     self.mention.update(cx, |mention, cx| mention.dev_type(&text, window, cx));
                     // EXP-1558: `/` opens the prompts menu (the
@@ -3203,7 +3211,7 @@ impl ChatScreenView {
         }
         // #EXP-2696 (new-composer.json): THE TOP ROW over the card; no
         // 'Start a session' title, no agent row, no context row under it.
-        let top = self.render_top_row(cx);
+        let top = self.render_top_row(window, cx);
         v_flex()
             .id(SharedString::from(domain::new_composer::NEW_COMPOSER.test_ids.root.clone()))
             .w_full()

@@ -27,6 +27,11 @@ struct ComposerDrafts {
 
 impl Global for ComposerDrafts {}
 
+/// #EXP-2696: the drafts shape caught up to its first `up-to-date` this run.
+pub(crate) fn ready(cx: &App) -> bool {
+    Store::try_global(cx).is_some_and(|store| store.collections().composer_drafts.read(cx).is_ready())
+}
+
 /// The synced row's text for `key` (None = no row).
 pub(crate) fn synced(key: &str, cx: &App) -> Option<String> {
     let store = Store::try_global(cx)?;

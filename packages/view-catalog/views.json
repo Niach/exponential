@@ -10662,10 +10662,21 @@
         "shot": "sg_new-composer-issue",
         "lane": "styleguide"
       },
+      "desktop": {
+        "drive": {
+          "kind": "screen",
+          "value": "chat"
+        },
+        "anchorDelayMs": 2500,
+        "env": {
+          "EXP_DEV_NEW_COMPOSER_TAB": "issue",
+          "EXP_DEV_COMPOSER_TEXT": "Profiled on a mid-range device, most of the time goes to the font load before the first frame."
+        }
+      },
       "notes": {
         "web": "#EXP-2696: the web and desktop halves of the New composer land in their own PRs; this view starts on the phones.",
         "web-mobile": "#EXP-2696: the web and desktop halves of the New composer land in their own PRs; this view starts on the phones.",
-        "desktop": "#EXP-2696: the web and desktop halves of the New composer land in their own PRs; this view starts on the phones."
+        "desktop": "#EXP-2696: Home's New composer (`EXP_DEV_SCREEN=chat`) with `EXP_DEV_NEW_COMPOSER_TAB=issue`: the Issue tab picked once the row is in, the description typed (`EXP_DEV_COMPOSER_TEXT`)."
       }
     },
     {
@@ -10682,10 +10693,21 @@
         "shot": "sg_new-composer-assistant",
         "lane": "styleguide"
       },
+      "desktop": {
+        "drive": {
+          "kind": "screen",
+          "value": "chat"
+        },
+        "anchorDelayMs": 2500,
+        "env": {
+          "EXP_DEV_NEW_COMPOSER_TAB": "assistant",
+          "EXP_DEV_COMPOSER_TEXT": "What blocks the iOS release this week?"
+        }
+      },
       "notes": {
         "web": "#EXP-2696: the web and desktop halves of the New composer land in their own PRs; this view starts on the phones.",
         "web-mobile": "#EXP-2696: the web and desktop halves of the New composer land in their own PRs; this view starts on the phones.",
-        "desktop": "#EXP-2696: the web and desktop halves of the New composer land in their own PRs; this view starts on the phones."
+        "desktop": "#EXP-2696: Home's New composer with `EXP_DEV_NEW_COMPOSER_TAB=assistant` (the default tab, named so a restored draft cannot move it) and a typed question."
       }
     },
     {
@@ -10702,10 +10724,21 @@
         "shot": "sg_new-composer-agent",
         "lane": "styleguide"
       },
+      "desktop": {
+        "drive": {
+          "kind": "screen",
+          "value": "chat"
+        },
+        "anchorDelayMs": 2500,
+        "env": {
+          "EXP_DEV_NEW_COMPOSER_TAB": "agent",
+          "EXP_DEV_COMPOSER_TEXT": "What blocks the iOS release this week?"
+        }
+      },
       "notes": {
         "web": "#EXP-2696: the web and desktop halves of the New composer land in their own PRs; this view starts on the phones.",
         "web-mobile": "#EXP-2696: the web and desktop halves of the New composer land in their own PRs; this view starts on the phones.",
-        "desktop": "#EXP-2696: the web and desktop halves of the New composer land in their own PRs; this view starts on the phones."
+        "desktop": "#EXP-2696: `EXP_DEV_NEW_COMPOSER_TAB=agent` picks the first team agent whose definition pins a model (the seed's Release pins Sonnet), so device, account and model read as muted text."
       }
     },
     {
@@ -10722,10 +10755,21 @@
         "shot": "sg_new-composer-device",
         "lane": "styleguide"
       },
+      "desktop": {
+        "drive": {
+          "kind": "screen",
+          "value": "chat"
+        },
+        "anchorDelayMs": 2500,
+        "env": {
+          "EXP_DEV_NEW_COMPOSER_TAB": "device",
+          "EXP_DEV_COMPOSER_TEXT": "Profile the launch path and move the font load off the main thread."
+        }
+      },
       "notes": {
         "web": "#EXP-2696: the web and desktop halves of the New composer land in their own PRs; this view starts on the phones.",
         "web-mobile": "#EXP-2696: the web and desktop halves of the New composer land in their own PRs; this view starts on the phones.",
-        "desktop": "#EXP-2696: the web and desktop halves of the New composer land in their own PRs; this view starts on the phones."
+        "desktop": "#EXP-2696: `EXP_DEV_NEW_COMPOSER_TAB=device` picks the first online coding device (the stub's Alex's MacBook Pro): repository, model + effort and account as picks."
       }
     },
     {
@@ -10742,10 +10786,20 @@
         "shot": "sg_new-composer-teams",
         "lane": "styleguide"
       },
+      "desktop": {
+        "drive": {
+          "kind": "screen",
+          "value": "chat"
+        },
+        "anchorDelayMs": 2500,
+        "env": {
+          "EXP_DEV_COMPOSER_MENU": "teams"
+        }
+      },
       "notes": {
         "web": "#EXP-2696: the web and desktop halves of the New composer land in their own PRs; this view starts on the phones.",
         "web-mobile": "#EXP-2696: the web and desktop halves of the New composer land in their own PRs; this view starts on the phones.",
-        "desktop": "#EXP-2696: the web and desktop halves of the New composer land in their own PRs; this view starts on the phones."
+        "desktop": "#EXP-2696: `EXP_DEV_COMPOSER_MENU=teams` opens Home's team filter (THE genUI Select, multiple) as it mounts (the viewer in more than one team)."
       }
     },
     {
@@ -10762,10 +10816,21 @@
         "shot": "sg_new-composer-context",
         "lane": "styleguide"
       },
+      "desktop": {
+        "drive": {
+          "kind": "screen",
+          "value": "chat"
+        },
+        "anchorDelayMs": 2500,
+        "env": {
+          "EXP_DEV_COMPOSER_MENU": "context",
+          "EXP_DEV_COMPOSER_TEXT": "Look at these two together "
+        }
+      },
       "notes": {
         "web": "#EXP-2696: the web and desktop halves of the New composer land in their own PRs; this view starts on the phones.",
         "web-mobile": "#EXP-2696: the web and desktop halves of the New composer land in their own PRs; this view starts on the phones.",
-        "desktop": "#EXP-2696: the web and desktop halves of the New composer land in their own PRs; this view starts on the phones."
+        "desktop": "#EXP-2696: `EXP_DEV_COMPOSER_MENU=context` opens Home's + with its Issue (Context) multi-pick page open, once the + holds still."
       }
     }
   ]

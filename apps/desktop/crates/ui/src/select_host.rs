@@ -31,6 +31,32 @@ pub(crate) enum Hosted {
     /// (the row menu's pointer); `on_close` fires as it closes. `open` =
     /// which open this is (each one a fresh surface, opened as it mounts).
     Hidden { on_close: OnSelectClose, open: u64 },
+    /// #EXP-2696: the Select's own trigger, HUGGING its content (an inline
+    /// value in a row: the New composer's team filter and bottom row). A
+    /// genUI surface otherwise takes its parent's whole width, so a row of
+    /// them showed only the first ([`hug_width`]).
+    Hug,
+}
+
+/// #EXP-2696: the width a hugging surface lays out at: wide enough that
+/// its content never wraps or clips, the host clipping it to the content
+/// ([`hug_width`]).
+pub(crate) const HUG_LAYOUT_WIDTH: f32 = 4000.;
+
+/// #EXP-2696: how wide `node` of `view` (laid out at [`HUG_LAYOUT_WIDTH`])
+/// painted last frame, its right edge; 0 before its first layout. A change
+/// redraws the window once, so the host's box follows its content.
+pub(crate) fn hug_width(view: &gpui::Entity<eui_gpui::view::SurfaceView>, node: &str, key: &str, window: &mut Window, cx: &mut App) -> f32 {
+    let width = {
+        let view = view.read(cx);
+        view.index_of(node).and_then(|index| view.frame(index)).map_or(0., |frame| (frame.x + frame.w).ceil())
+    };
+    let last = window.use_keyed_state(SharedString::from(format!("{key}-hug")), cx, |_, _| -1f32);
+    if (*last.read(cx) - width).abs() > 0.5 {
+        last.update(cx, |last, _| *last = width);
+        window.refresh();
+    }
+    width
 }
 
 /// One Select on screen.
@@ -82,7 +108,7 @@ impl SelectHost {
         props["open"] = json!({"@path": "/open"});
         let on = json!({"change": {"event": {"name": SELECT_CHANGE}}});
         let tree = match &self.mount {
-            None => {
+            None | Some(Hosted::Hug) => {
                 let mut select = json!({"id": "select", "component": "Select", "props": props, "on": on});
                 if let Some(style) = self.style {
                     select["style"] = style;
@@ -105,6 +131,7 @@ impl SelectHost {
             Some(Hosted::Hidden { open, .. }) => format!("{}-{open}", self.key),
             _ => self.key.to_string(),
         };
+        let hug = matches!(self.mount, Some(Hosted::Hug));
         let slot = window.use_keyed_state(SharedString::from(format!("{key}-select")), cx, |window, cx| {
             let calls: Rc<RefCell<Option<SelectCalls>>> = Rc::new(RefCell::new(None));
             let plugin = Rc::new(SelectPlugin { inner: Rc::new(crate::exponential_ui_host::IdePlugin { media_origin: String::new(), uploads: None }), calls: calls.clone() });
@@ -116,6 +143,7 @@ impl SelectHost {
                     host: plugin,
                     lift_layers: true,
                     layer_priority: gpui_base::POPUP_PRIORITY,
+                    width: hug.then_some(HUG_LAYOUT_WIDTH),
                     ..Default::default()
                 };
                 eui_gpui::view::SurfaceView::new(options, window, cx)
@@ -142,6 +170,10 @@ impl SelectHost {
         let id = self.element_id;
         match self.mount {
             None => div().id(id).flex().min_w_0().child(view).into_any_element(),
+            Some(Hosted::Hug) => {
+                let width = hug_width(&view, "select", &key, window, cx);
+                div().id(id).flex_shrink_0().w(px(width)).overflow_hidden().child(view).into_any_element()
+            }
             // The invisible Select paints FIRST, under the host's trigger:
             // the trigger takes the pointer and opens the popup.
             Some(Hosted::Trigger(trigger)) => {
