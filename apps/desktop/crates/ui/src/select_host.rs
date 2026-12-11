@@ -67,6 +67,8 @@ struct SelectCalls {
     on_change: OnSelectChange,
     on_close: Option<OnSelectClose>,
     window: gpui::AnyWindowHandle,
+    /// A host trigger's Select: its [`Armed`] entry.
+    armed: Option<(WindowId, SharedString)>,
 }
 
 impl SelectHost {
@@ -76,6 +78,14 @@ impl SelectHost {
     }
 
     pub(crate) fn build(self, window: &mut Window, cx: &mut App) -> AnyElement {
+        // #EXP-2555: a host trigger's Select mounts only once a press arms
+        // it (a board's rows built two invisible surfaces each, the bulk of
+        // a board switch's frame).
+        if let Some(Hosted::Trigger(_)) = &self.mount {
+            if !self.open && !self.open_on_mount && !Armed::has(window, &self.key, cx) {
+                return self.lazy_trigger(window);
+            }
+        }
         let mut props = self.props;
         let disabled = props["disabled"].as_bool() == Some(true);
         // `open` is bound to `/open`: a host (a chord, a trigger) opens it.
@@ -100,6 +110,7 @@ impl SelectHost {
                 _ => None,
             },
             window: window.window_handle(),
+            armed: matches!(self.mount, Some(Hosted::Trigger(_))).then(|| (window.window_handle().window_id(), self.key.clone())),
         };
         let key = match &self.mount {
             Some(Hosted::Hidden { open, .. }) => format!("{}-{open}", self.key),
@@ -136,6 +147,14 @@ impl SelectHost {
             }
             if open || (first && open_on_mount) {
                 open_view(&slot.view, cx);
+            }
+            // A press that landed before the surface existed opens it now.
+            let armed = slot.calls.borrow().as_ref().and_then(|c| c.armed.clone());
+            if let Some((window, key)) = armed {
+                if cx.try_global::<Armed>().is_some_and(|armed| armed.0.get(&(window, key.clone())) == Some(&true)) {
+                    cx.global_mut::<Armed>().0.insert((window, key), false);
+                    open_view(&slot.view, cx);
+                }
             }
             slot.view.clone()
         });
@@ -178,6 +197,57 @@ impl SelectHost {
     }
 }
 
+impl SelectHost {
+    /// The host's trigger alone, no Select under it (it lies invisible,
+    /// so the pixels are the same): a press arms the Select and repaints
+    /// the view drawing it, which mounts the surface; a click before it
+    /// mounted opens it as it mounts.
+    fn lazy_trigger(self, window: &mut Window) -> AnyElement {
+        let Some(Hosted::Trigger(trigger)) = self.mount else { unreachable!("a trigger mount") };
+        let disabled = self.props["disabled"].as_bool() == Some(true);
+        let host = window.current_view();
+        let window_id = window.window_handle().window_id();
+        let (key, click_key) = (self.key.clone(), self.key);
+        div()
+            .relative()
+            .min_w_0()
+            .child(
+                // The host's trigger inside is the control (its own role + name).
+                // a11y: a click guard, not a control
+                div()
+                    .id(self.element_id)
+                    .capture_any_mouse_down(move |_, _, cx| {
+                        let armed = cx.default_global::<Armed>();
+                        if !armed.0.contains_key(&(window_id, key.clone())) {
+                            armed.0.insert((window_id, key.clone()), false);
+                            cx.notify(host);
+                        }
+                    })
+                    .on_click(move |_, _, cx| {
+                        if !disabled {
+                            cx.default_global::<Armed>().0.insert((window_id, click_key.clone()), true);
+                            cx.notify(host);
+                        }
+                    })
+                    .child(trigger),
+            )
+            .into_any_element()
+    }
+}
+
+/// #EXP-2555: the host-trigger Selects a press armed (mounted), per window
+/// and key; `true` = open it as it mounts. A close disarms it.
+#[derive(Default)]
+struct Armed(std::collections::HashMap<(WindowId, SharedString), bool>);
+
+impl Global for Armed {}
+
+impl Armed {
+    fn has(window: &Window, key: &SharedString, cx: &App) -> bool {
+        cx.try_global::<Armed>().is_some_and(|armed| armed.0.contains_key(&(window.window_handle().window_id(), key.clone())))
+    }
+}
+
 fn open_view(view: &gpui::Entity<eui_gpui::view::SurfaceView>, cx: &mut App) {
     view.update(cx, |view, cx| {
         let _ = view.set_data("/open", Some(json!(true)), cx);
@@ -204,6 +274,11 @@ impl eui_gpui::host::HostPlugin for SelectPlugin {
         }
         // The popup's open / close fires `change {open}` with no value.
         if event.payload.as_ref().and_then(|p| p.get("open")).and_then(Value::as_bool) == Some(false) {
+            if let Some(entry) = self.calls.borrow().as_ref().and_then(|c| c.armed.clone()) {
+                cx.defer(move |cx| {
+                    cx.default_global::<Armed>().0.remove(&entry);
+                });
+            }
             let closed = self.calls.borrow().as_ref().and_then(|c| c.on_close.clone().map(|f| (f, c.window)));
             if let Some((on_close, window)) = closed {
                 cx.defer(move |cx| {

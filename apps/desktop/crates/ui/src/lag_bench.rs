@@ -82,7 +82,7 @@ pub(crate) fn seed_shapes_of(roots_total: usize, runs_total: usize) -> Vec<(&'st
             boards.push(json!({"id": format!("b{t}-{b}"), "team_id": team, "name": format!("Board {b}"), "slug": format!("board-{t}-{b}"), "prefix": format!("B{t}{b}"), "color": "#22c55e", "sort_order": b}));
         }
         for i in 0..300 {
-            issues.push(json!({"id": format!("i{t}-{i}"), "board_id": format!("b{t}-{}", i % 4), "number": i, "identifier": format!("B{t}{}-{i}", i % 4), "title": format!("Issue {i} of team {t}"), "status": "in_progress"}));
+            issues.push(json!({"id": format!("i{t}-{i}"), "board_id": format!("b{t}-{}", i % 4), "number": i, "identifier": format!("B{t}{}-{i}", i % 4), "title": format!("Issue {i} of team {t}"), "status": "in_progress", "priority": "none"}));
         }
         for r in 0..2 {
             repos.push(json!({"id": format!("repo{t}-{r}"), "team_id": team, "provider": "github", "full_name": format!("acme/repo-{t}-{r}"), "default_branch": "master", "sort_order": r}));
@@ -1272,6 +1272,310 @@ fn hover_frames_reuse_the_screen() {
         drain(&mut cx);
         same_as_fresh(&mut cx, &format!("{screen:?}"));
     }
+    std::mem::forget(cx);
+    std::mem::forget(_dir);
+}
+
+/// #EXP-2555 click probe: `lag-gpu.sh`'s `probe-click` (Board 0 ↔ Board 1
+/// of Team 0 from the rail, the widget closed): per click the dispatch and
+/// the frame it draws, and where that frame's main-thread time goes.
+#[test]
+#[ignore = "a release probe: run with --ignored --nocapture"]
+fn click_probe() {
+    WIDGET_CLOSED.with(|c| c.set(true));
+    println!("[lag] stress: {} busy threads", stress());
+    let (spans, _spans) = crate::span_clock::SpanClock::install();
+    let (mut cx, window, _dir) = open_shell(seed_shapes());
+    for _ in 0..40 {
+        display_tick(window, &mut cx);
+    }
+    let click = |cx: &mut HeadlessAppContext, at: gpui::Point<gpui::Pixels>| -> (f64, i64) {
+        let drawn = frames(&spans);
+        let started = Instant::now();
+        cx.update_window(window, |_, window, cx| {
+            window.dispatch_event(PlatformInput::MouseMove(gpui::MouseMoveEvent { position: at, pressed_button: None, modifiers: Modifiers::default() }), cx);
+            window.dispatch_event(PlatformInput::MouseDown(gpui::MouseDownEvent { button: gpui::MouseButton::Left, position: at, modifiers: Modifiers::default(), click_count: 1, first_mouse: false }), cx);
+            window.dispatch_event(PlatformInput::MouseUp(gpui::MouseUpEvent { button: gpui::MouseButton::Left, position: at, modifiers: Modifiers::default(), click_count: 1 }), cx);
+        })
+        .unwrap();
+        drain(cx);
+        if frames(&spans) == drawn {
+            frame(window, cx);
+        }
+        (started.elapsed().as_secs_f64() * 1e3, frames(&spans) - drawn)
+    };
+    let rows = [point(px(130.), px(332.)), point(px(130.), px(360.))];
+    for k in 0..6 {
+        click(&mut cx, rows[k % 2]);
+        for _ in 0..20 {
+            display_tick(window, &mut cx);
+        }
+    }
+    // The ticks after each click (its follow-up frames), counted apart.
+    spans.reset();
+    let mut later = Vec::new();
+    for k in 0..10 {
+        click(&mut cx, rows[k % 2]);
+        let f = frames(&spans);
+        for _ in 0..20 {
+            display_tick(window, &mut cx);
+        }
+        later.push(frames(&spans) - f);
+    }
+    println!("[lag] click later frames per click (20 ticks): {later:?}");
+    println!("[lag] 10 clicks + ticks renders: {}", spans.watched(&["render("]));
+    spans.reset();
+    let mut ms = Vec::new();
+    let mut drawn = Vec::new();
+    for k in 0..40 {
+        let (t, n) = click(&mut cx, rows[k % 2]);
+        ms.push(t);
+        drawn.push(n);
+        spans.pause();
+        for _ in 0..20 {
+            display_tick(window, &mut cx);
+        }
+        spans.resume();
+    }
+    println!("[lag] frames drawn at the click: {drawn:?}");
+    println!("[lag] click renders (40 clicks + ticks): {}", spans.watched(&["render(", "eui.", "frame.", "board", "rail."]));
+    println!("[lag] click self time: {}", spans.top(40));
+    summary("click (dispatch + its frame)", &ms);
+    if let Some(dir) = std::env::var_os("EXP_LAG_SHOTS") {
+        cx.capture_screenshot(window).expect("the frame").save(std::path::Path::new(&dir).join("click.png")).expect("the PNG");
+    }
+    std::mem::forget(cx);
+    std::mem::forget(_dir);
+}
+
+/// #EXP-2555 (the PR gate, machine-independent): a board switch from the
+/// rail lays out a bounded number of genUI surfaces. Every issue row used to
+/// mount two invisible Selects (Priority, Status) under its chips, ~95
+/// surface layouts in a 1600×1000 switch frame; they mount when a press arms
+/// them now, and the chip still opens its popup (a press and release in one
+/// dispatch, or with frames between them).
+#[test]
+fn board_switch_mounts_no_row_selects() {
+    if !gpu_or_skip("board_switch_mounts_no_row_selects") {
+        return;
+    }
+    WIDGET_CLOSED.with(|c| c.set(true));
+    let (spans, _spans) = crate::span_clock::SpanClock::install();
+    let (mut cx, window, _dir) = open_shell(seed_shapes_of(120, 20));
+    for _ in 0..40 {
+        display_tick(window, &mut cx);
+    }
+    let down = |cx: &mut HeadlessAppContext, at: gpui::Point<gpui::Pixels>| {
+        cx.update_window(window, |_, window, cx| {
+            window.dispatch_event(PlatformInput::MouseMove(gpui::MouseMoveEvent { position: at, pressed_button: None, modifiers: Modifiers::default() }), cx);
+            window.dispatch_event(PlatformInput::MouseDown(gpui::MouseDownEvent { button: gpui::MouseButton::Left, position: at, modifiers: Modifiers::default(), click_count: 1, first_mouse: false }), cx);
+        })
+        .unwrap();
+        drain(cx);
+    };
+    let up = |cx: &mut HeadlessAppContext, at: gpui::Point<gpui::Pixels>| {
+        cx.update_window(window, |_, window, cx| {
+            window.dispatch_event(PlatformInput::MouseUp(gpui::MouseUpEvent { button: gpui::MouseButton::Left, position: at, modifiers: Modifiers::default(), click_count: 1 }), cx);
+        })
+        .unwrap();
+        drain(cx);
+    };
+    let rows = [point(px(130.), px(332.)), point(px(130.), px(360.))];
+    let mut layouts = Vec::new();
+    for k in 0..6 {
+        spans.reset();
+        down(&mut cx, rows[k % 2]);
+        up(&mut cx, rows[k % 2]);
+        if spans.entries("frame.prepaint") == 0 {
+            frame(window, &mut cx);
+        }
+        layouts.push(spans.entries("eui.layout"));
+        for _ in 0..20 {
+            display_tick(window, &mut cx);
+        }
+    }
+    println!("[lag] genUI surface layouts per board switch: {layouts:?}");
+    assert!(layouts.iter().all(|n| *n <= 32), "a board switch laid out {layouts:?} genUI surfaces (cap 32; every row mounting its Selects: ~150)");
+
+    // The first row's Status chip opens its popup: pressed and released in
+    // one dispatch (it mounts, then opens), then with frames between.
+    let image = |cx: &mut HeadlessAppContext| cx.update_window(window, |_, window, _| window.render_to_image()).unwrap().expect("a frame's pixels");
+    let chip = point(px(433.), px(148.));
+    for split in [false, true] {
+        let before = image(&mut cx);
+        down(&mut cx, chip);
+        if split {
+            for _ in 0..3 {
+                display_tick(window, &mut cx);
+            }
+        }
+        up(&mut cx, chip);
+        for _ in 0..10 {
+            display_tick(window, &mut cx);
+        }
+        let after = image(&mut cx);
+        let changed = before.pixels().zip(after.pixels()).filter(|(a, b)| a != b).count();
+        assert!(changed > 2_000, "the Status chip's popup did not open (split press {split}: {changed} pixels changed)");
+        cx.update_window(window, |_, window, cx| window.dispatch_keystroke(Keystroke::parse("escape").unwrap(), cx)).unwrap();
+        for _ in 0..20 {
+            display_tick(window, &mut cx);
+        }
+        let closed = image(&mut cx);
+        let left = before.pixels().zip(closed.pixels()).filter(|(a, b)| a != b).count();
+        assert!(left < changed / 4, "the popup did not close (split press {split}: {left} pixels differ)");
+    }
+    std::mem::forget(cx);
+    std::mem::forget(_dir);
+}
+
+/// The bench's window as an image (headless).
+fn shot(window: AnyWindowHandle, cx: &mut HeadlessAppContext) -> image::RgbaImage {
+    cx.update_window(window, |_, window, _| window.render_to_image()).unwrap().expect("a frame's pixels")
+}
+
+/// The changed pixels between two frames: (count, bounding box in logical px).
+fn changed(a: &image::RgbaImage, b: &image::RgbaImage, scale: f32) -> (usize, Option<(f32, f32, f32, f32)>) {
+    let (mut n, mut x0, mut y0, mut x1, mut y1) = (0, u32::MAX, u32::MAX, 0, 0);
+    for (x, y, p) in a.enumerate_pixels() {
+        if b.get_pixel(x, y) != p {
+            n += 1;
+            x0 = x0.min(x);
+            y0 = y0.min(y);
+            x1 = x1.max(x);
+            y1 = y1.max(y);
+        }
+    }
+    (n, (n > 0).then(|| (x0 as f32 / scale, y0 as f32 / scale, x1 as f32 / scale, y1 as f32 / scale)))
+}
+
+/// #EXP-2555 (review of the lazy row Selects): the FIRST press on a row's
+/// Status / Priority chip, press → the frame its popup shows in: the time
+/// and the frames, a fresh row each press (its Select never mounted).
+#[test]
+#[ignore = "a release probe: run with --ignored --nocapture"]
+fn chip_press_probe() {
+    WIDGET_CLOSED.with(|c| c.set(true));
+    println!("[lag] stress: {} busy threads", stress());
+    let (spans, _spans) = crate::span_clock::SpanClock::install();
+    let (mut cx, window, _dir) = open_shell(seed_shapes());
+    let scale = cx.update_window(window, |_, window, _| window.scale_factor()).unwrap();
+    let press = |cx: &mut HeadlessAppContext, at: gpui::Point<gpui::Pixels>| {
+        cx.update_window(window, |_, window, cx| {
+            window.dispatch_event(PlatformInput::MouseMove(gpui::MouseMoveEvent { position: at, pressed_button: None, modifiers: Modifiers::default() }), cx);
+            window.dispatch_event(PlatformInput::MouseDown(gpui::MouseDownEvent { button: gpui::MouseButton::Left, position: at, modifiers: Modifiers::default(), click_count: 1, first_mouse: false }), cx);
+            window.dispatch_event(PlatformInput::MouseUp(gpui::MouseUpEvent { button: gpui::MouseButton::Left, position: at, modifiers: Modifiers::default(), click_count: 1 }), cx);
+        })
+        .unwrap();
+    };
+    let mut ms = Vec::new();
+    let mut frames_to_popup = Vec::new();
+    for round in 0..4 {
+        // A fresh board each round: no row's Select mounted.
+        let board = [point(px(130.), px(332.)), point(px(130.), px(360.))][round % 2];
+        press(&mut cx, board);
+        for _ in 0..40 {
+            display_tick(window, &mut cx);
+        }
+        for k in 0..18 {
+            let chip = point(px(if k % 2 == 0 { 433. } else { 337. }), px(148. + 40. * k as f32));
+            // The pointer rests on the chip first (its hover is not the press).
+            cx.update_window(window, |_, window, cx| {
+                window.dispatch_event(PlatformInput::MouseMove(gpui::MouseMoveEvent { position: chip, pressed_button: None, modifiers: Modifiers::default() }), cx);
+            })
+            .unwrap();
+            for _ in 0..20 {
+                display_tick(window, &mut cx);
+            }
+            let before = shot(window, &mut cx);
+            // The frames' work only: the readbacks between them are not timed.
+            let mut spent = Duration::ZERO;
+            let mut mark = Instant::now();
+            press(&mut cx, chip);
+            drain(&mut cx);
+            let mut shown = None;
+            for f in 1..=6 {
+                let drawn = frames(&spans);
+                cx.update_window(window, |_, window, cx| window.simulate_next_frame(cx)).unwrap();
+                if frames(&spans) == drawn {
+                    frame(window, &mut cx);
+                }
+                spent += mark.elapsed();
+                let (n, _) = changed(&before, &shot(window, &mut cx), scale);
+                if n > 2_000 {
+                    shown = Some(f);
+                    break;
+                }
+                // The next display tick.
+                mark = Instant::now();
+                cx.advance_clock(Duration::from_micros(16_667));
+                drain(&mut cx);
+            }
+            let Some(f) = shown else { panic!("round {round} chip {k}: no popup in 6 frames") };
+            ms.push(spent.as_secs_f64() * 1e3);
+            frames_to_popup.push(f);
+            cx.update_window(window, |_, window, cx| window.dispatch_keystroke(Keystroke::parse("escape").unwrap(), cx)).unwrap();
+            for _ in 0..20 {
+                display_tick(window, &mut cx);
+            }
+        }
+    }
+    println!("[lag] first chip press: frames until the popup shows: {frames_to_popup:?}");
+    summary("first chip press (press → the popup's frame)", &ms);
+    std::mem::forget(cx);
+    std::mem::forget(_dir);
+}
+
+/// #EXP-2555 (review): Tab walks the board's first row; Enter on each stop
+/// there: does a Select popup open.
+#[test]
+#[ignore = "a release probe: run with --ignored --nocapture"]
+fn chip_keyboard_probe() {
+    WIDGET_CLOSED.with(|c| c.set(true));
+    let (mut cx, window, _dir) = open_shell(seed_shapes_of(120, 20));
+    let scale = cx.update_window(window, |_, window, _| window.scale_factor()).unwrap();
+    let at = point(px(130.), px(332.));
+    cx.update_window(window, |_, window, cx| {
+        window.dispatch_event(PlatformInput::MouseMove(gpui::MouseMoveEvent { position: at, pressed_button: None, modifiers: Modifiers::default() }), cx);
+        window.dispatch_event(PlatformInput::MouseDown(gpui::MouseDownEvent { button: gpui::MouseButton::Left, position: at, modifiers: Modifiers::default(), click_count: 1, first_mouse: false }), cx);
+        window.dispatch_event(PlatformInput::MouseUp(gpui::MouseUpEvent { button: gpui::MouseButton::Left, position: at, modifiers: Modifiers::default(), click_count: 1 }), cx);
+        // The pointer leaves the window's interactive parts.
+        window.dispatch_event(PlatformInput::MouseMove(gpui::MouseMoveEvent { position: point(px(1500.), px(60.)), pressed_button: None, modifiers: Modifiers::default() }), cx);
+    })
+    .unwrap();
+    for _ in 0..40 {
+        display_tick(window, &mut cx);
+    }
+    let key = |cx: &mut HeadlessAppContext, k: &'static str| {
+        cx.update_window(window, |_, window, cx| window.dispatch_keystroke(Keystroke::parse(k).unwrap(), cx)).unwrap();
+        for _ in 0..20 {
+            display_tick(window, cx);
+        }
+    };
+    let mut opened = Vec::new();
+    for tab in 0..200 {
+        let before = shot(window, &mut cx);
+        key(&mut cx, "tab");
+        let after = shot(window, &mut cx);
+        let (_, bbox) = changed(&before, &after, scale);
+        let Some((x0, y0, x1, y1)) = bbox else { continue };
+        // The ring moved into the main pane: where it sits now (both rings
+        // changed: take the part in the first row band).
+        let in_row = y0 >= 125. && y1 <= 172. && x0 >= 215.;
+        if std::env::var_os("EXP_PROBE_ALL_TABS").is_some() || in_row { println!("[lag] tab {tab}: changed {x0:.0},{y0:.0} – {x1:.0},{y1:.0}{}", if in_row { " (first row)" } else { "" }); }
+        if in_row && x1 < 470. {
+            key(&mut cx, "enter");
+            let (n, popup) = changed(&after, &shot(window, &mut cx), scale);
+            println!("[lag] tab {tab}: enter changed {n} px {popup:?}");
+            if n > 2_000 {
+                opened.push(tab);
+                key(&mut cx, "escape");
+            }
+        }
+        if y0 > 172. && x0 >= 215. && x0 < 1500. && !opened.is_empty() {
+            break;
+        }
+    }
+    println!("[lag] keyboard: Enter opened a popup at tab stops {opened:?}");
     std::mem::forget(cx);
     std::mem::forget(_dir);
 }
