@@ -7,8 +7,11 @@
 //! to last, so the next process start can tell "the same sitting" apart.
 //! F22: `meeting_account` remembers the account the segments belong to, so a
 //! process that started signed out still purges them for another account.
+//! #EXP-2653: every call runs on the log's own thread ([`LogWriter`]): a
+//! commit, a prune or a sign-out's VACUUM on a slow disk never holds the UI
+//! thread.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use rusqlite::{params, Connection};
 
@@ -150,7 +153,7 @@ impl SegmentLog {
     }
 
     #[cfg(test)]
-    fn all(&self) -> Vec<LoggedSegment> {
+    pub(super) fn all(&self) -> Vec<LoggedSegment> {
         let mut statement = self
             .conn
             .prepare("SELECT meeting_id, channel, label, start_ms, end_ms, text, words FROM meeting_segments ORDER BY start_ms")
@@ -170,6 +173,149 @@ impl SegmentLog {
             .unwrap()
             .map(Result::unwrap)
             .collect()
+    }
+}
+
+/// meeting.json: a sign-out or an account switch deletes the local log.
+/// `stored` = the account the log belongs to (kept in it), `last` = the one
+/// this process saw signed in last. A sign-out = `last` signed out; a switch
+/// = another account than the log's, even after a start signed out.
+pub(super) fn purges_log(stored: Option<&str>, last: Option<&str>, now: Option<&str>) -> bool {
+    match now {
+        None => last.is_some(),
+        Some(now) => last.or(stored).is_some_and(|before| before != now),
+    }
+}
+
+/// One call for the log's thread.
+enum Op {
+    Insert(LoggedSegment),
+    /// Prune at this `now_ms`.
+    Prune(i64),
+    /// `now` is signed in, `last` was ([`purges_log`]).
+    Account { last: Option<String>, now: Option<String> },
+    Listened(String),
+    /// Answers once every earlier call ran.
+    Flushed(flume::Sender<()>),
+}
+
+/// #EXP-2653: the [`SegmentLog`] on its own thread. Calls queue and return
+/// at once; the thread opens the file, reads what the host needs at start
+/// (the listened meeting, sent on [`LogWriter::spawn`]'s receiver) and runs
+/// them in order. The log's account lives there too: the purge decides on
+/// what the file says.
+pub struct LogWriter {
+    tx: flume::Sender<Op>,
+}
+
+impl LogWriter {
+    /// Starts the thread; the receiver answers the meeting the previous
+    /// process listened to once the log is open (`None` too when it could
+    /// not be).
+    pub fn spawn(data_dir: PathBuf) -> (LogWriter, flume::Receiver<Option<String>>) {
+        let (tx, rx) = flume::unbounded();
+        let (ready_tx, ready_rx) = flume::bounded(1);
+        let spawned = std::thread::Builder::new().name("meeting-log".into()).spawn(move || {
+            let log = match SegmentLog::open(&data_dir) {
+                Ok(log) => Some(log),
+                Err(err) => {
+                    ::log::warn!("[meeting] the local segment log is unavailable: {err}");
+                    None
+                }
+            };
+            let listened = log.as_ref().and_then(|log| {
+                log.listened().unwrap_or_else(|err| {
+                    ::log::warn!("[meeting] reading the listened meeting failed: {err}");
+                    None
+                })
+            });
+            let _ = ready_tx.send(listened);
+            let mut stored = log.as_ref().and_then(|log| {
+                log.account().unwrap_or_else(|err| {
+                    ::log::warn!("[meeting] reading the log's account failed: {err}");
+                    None
+                })
+            });
+            while let Ok(op) = rx.recv() {
+                let Some(log) = log.as_ref() else {
+                    if let Op::Flushed(done) = op {
+                        let _ = done.send(());
+                    }
+                    continue;
+                };
+                run(log, &mut stored, op);
+            }
+        });
+        if let Err(err) = spawned {
+            ::log::warn!("[meeting] the local segment log's thread did not start: {err}");
+        }
+        (LogWriter { tx }, ready_rx)
+    }
+
+    pub fn insert(&self, segment: LoggedSegment) {
+        let _ = self.tx.send(Op::Insert(segment));
+    }
+
+    pub fn prune(&self, now_ms: i64) {
+        let _ = self.tx.send(Op::Prune(now_ms));
+    }
+
+    /// `now` is signed in, `last` was: purge per [`purges_log`] and
+    /// remember whose the log is.
+    pub fn account(&self, last: Option<String>, now: Option<String>) {
+        let _ = self.tx.send(Op::Account { last, now });
+    }
+
+    /// #FEED-163 RESTART: this IDE listens to `started_at`.
+    pub fn listened(&self, started_at: &str) {
+        let _ = self.tx.send(Op::Listened(started_at.to_string()));
+    }
+
+    /// Waits until every earlier call ran, at most `timeout` (a quit's
+    /// last segments); answers whether they did.
+    pub fn flush(&self, timeout: std::time::Duration) -> bool {
+        let (done, wait) = flume::bounded(1);
+        self.tx.send(Op::Flushed(done)).is_ok() && wait.recv_timeout(timeout).is_ok()
+    }
+}
+
+/// One call, on the log's thread. `stored` = the log's account.
+fn run(log: &SegmentLog, stored: &mut Option<String>, op: Op) {
+    match op {
+        Op::Insert(segment) => {
+            if let Err(err) = log.insert(&segment) {
+                ::log::warn!("[meeting] the segment was not logged: {err}");
+            }
+        }
+        Op::Prune(now) => match log.prune(now, etalk::meeting::LOCAL_RETENTION_DAYS) {
+            Ok(0) => {}
+            Ok(pruned) => ::log::info!("[meeting] pruned {pruned} local segment(s) past {} days", etalk::meeting::LOCAL_RETENTION_DAYS),
+            Err(err) => ::log::warn!("[meeting] pruning the local log failed: {err}"),
+        },
+        Op::Account { last, now } => {
+            let purge = purges_log(stored.as_deref(), last.as_deref(), now.as_deref());
+            if purge {
+                match log.clear() {
+                    Ok(gone) => ::log::info!("[meeting] signed out or switched accounts: deleted {gone} local segment(s)"),
+                    Err(err) => ::log::warn!("[meeting] deleting the local log failed: {err}"),
+                }
+            }
+            let owner = if now.is_some() || purge { now } else { stored.clone() };
+            if owner != *stored {
+                if let Err(err) = log.set_account(owner.as_deref()) {
+                    ::log::warn!("[meeting] remembering the log's account failed: {err}");
+                }
+                *stored = owner;
+            }
+        }
+        Op::Listened(started_at) => {
+            if let Err(err) = log.set_listened(&started_at) {
+                ::log::warn!("[meeting] remembering the listened meeting failed: {err}");
+            }
+        }
+        Op::Flushed(done) => {
+            let _ = done.send(());
+        }
     }
 }
 

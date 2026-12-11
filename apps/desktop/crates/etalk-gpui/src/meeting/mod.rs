@@ -61,7 +61,7 @@ use gpui::{App, AppContext as _, Context, Entity, Global};
 use etalk::meeting::{flush_step, meeting_messages, DesktopAudio, DesktopAudioCapability, FlushEvent, FlushState, MeetingSegment, MEETING};
 use etalk::voice::VoiceSettings;
 
-use self::log::{LoggedSegment, SegmentLog};
+use self::log::{purges_log, LogWriter, LoggedSegment};
 use crate::host::{self, now_ms, Notice, Outgoing, SendError, SendJob, Sent, Surface, VoiceWrite};
 use crate::push_to_talk::hotkey::{self, HotkeyEvent};
 
@@ -367,17 +367,6 @@ fn stop_drains(started_by: Option<&str>, signed_in: Option<&str>) -> bool {
     started_by.is_some() && started_by == signed_in
 }
 
-/// meeting.json: a sign-out or an account switch deletes the local log.
-/// `stored` = the account the log belongs to (kept in it), `last` = the one
-/// this process saw signed in last. A sign-out = `last` signed out; a switch
-/// = another account than the log's, even after a start signed out.
-fn purges_log(stored: Option<&str>, last: Option<&str>, now: Option<&str>) -> bool {
-    match now {
-        None => last.is_some(),
-        Some(now) => last.or(stored).is_some_and(|before| before != now),
-    }
-}
-
 /// A draining stop: the worker's last segments still join `batcher`.
 struct Stopping {
     id: String,
@@ -500,7 +489,8 @@ struct Running {
 pub struct MeetingHost {
     device_id: String,
     client: Option<etalk::SpeechClient>,
-    log: Option<SegmentLog>,
+    /// #EXP-2653: the local log, on its own thread.
+    log: Option<LogWriter>,
     running: Option<Running>,
     stopping: Option<Stopping>,
     paused: bool,
@@ -510,11 +500,12 @@ pub struct MeetingHost {
     tick_generation: u64,
     /// The account signed in when last looked at ([`purges_log`]).
     account: Option<String>,
-    /// The account the local log belongs to (kept in it, [`purges_log`]).
-    log_account: Option<String>,
     /// #FEED-163 RESTART: the meeting the previous IDE process listened to
     /// (read once at start): never listened to again without a new consent.
     listened_before: Option<String>,
+    /// #EXP-2653: the log's thread answered `listened_before`; nothing
+    /// starts listening before.
+    log_ready: bool,
     /// The restart stop + consent went out (once per process).
     resume_asked: bool,
 }
@@ -537,31 +528,24 @@ pub(crate) fn init(cx: &mut App) {
     let Some(host) = host::host(cx) else { return };
     let data_dir: PathBuf = host.data_dir();
     let device_id = host.device_id();
-    let log = match SegmentLog::open(&data_dir) {
-        Ok(log) => Some(log),
-        Err(err) => {
-            ::log::warn!("[meeting] the local segment log is unavailable: {err}");
-            None
-        }
-    };
-    let listened_before = log.as_ref().and_then(|log| {
-        log.listened().unwrap_or_else(|err| {
-            ::log::warn!("[meeting] reading the listened meeting failed: {err}");
-            None
-        })
-    });
-    let log_account = log.as_ref().and_then(|log| {
-        log.account().unwrap_or_else(|err| {
-            ::log::warn!("[meeting] reading the log's account failed: {err}");
-            None
-        })
-    });
+    // #EXP-2653: the log opens and reads on its own thread; the host
+    // follows the settings once it answered.
+    let (log, ready) = LogWriter::spawn(data_dir);
     let entity = cx.new(|cx: &mut Context<MeetingHost>| {
         cx.observe(&speaker, |this: &mut MeetingHost, _, cx| this.follow(cx)).detach();
+        cx.spawn(async move |this, cx| {
+            let listened = ready.recv_async().await.ok().flatten();
+            let _ = this.update(cx, |this, cx| {
+                this.listened_before = listened;
+                this.log_ready = true;
+                this.follow(cx);
+            });
+        })
+        .detach();
         MeetingHost {
             device_id,
             client: crate::speak_replies::client(cx),
-            log,
+            log: Some(log),
             running: None,
             stopping: None,
             paused: false,
@@ -569,8 +553,8 @@ pub(crate) fn init(cx: &mut App) {
             last_prune_ms: 0,
             tick_generation: 0,
             account: None,
-            log_account,
-            listened_before,
+            listened_before: None,
+            log_ready: false,
             resume_asked: false,
         }
     });
@@ -600,6 +584,11 @@ pub(crate) fn init(cx: &mut App) {
                 if wait.recv_timeout(QUIT_SEND_TIMEOUT).is_err() {
                     ::log::warn!("[meeting] quit: the final batch did not go out within {QUIT_SEND_TIMEOUT:?}; it stays in the local log");
                 }
+            }
+            // #EXP-2653: the log's last segments land before the process ends.
+            let flushed = entity.read(cx).log.as_ref().is_none_or(|log| log.flush(QUIT_SEND_TIMEOUT));
+            if !flushed {
+                ::log::warn!("[meeting] quit: the local log did not finish within {QUIT_SEND_TIMEOUT:?}");
             }
             async {}
         }
@@ -692,21 +681,8 @@ impl MeetingHost {
     /// `now` is signed in (None = nobody): purge the log per [`purges_log`]
     /// and remember whose it is.
     fn follow_account(&mut self, now: Option<String>) {
-        let purge = purges_log(self.log_account.as_deref(), self.account.as_deref(), now.as_deref());
         if let Some(log) = self.log.as_ref() {
-            if purge {
-                match log.clear() {
-                    Ok(gone) => ::log::info!("[meeting] signed out or switched accounts: deleted {gone} local segment(s)"),
-                    Err(err) => ::log::warn!("[meeting] deleting the local log failed: {err}"),
-                }
-            }
-            let owner = if now.is_some() || purge { now.clone() } else { self.log_account.clone() };
-            if owner != self.log_account {
-                if let Err(err) = log.set_account(owner.as_deref()) {
-                    ::log::warn!("[meeting] remembering the log's account failed: {err}");
-                }
-                self.log_account = owner;
-            }
+            log.account(self.account.clone(), now.clone());
         }
         self.account = now;
     }
@@ -718,6 +694,10 @@ impl MeetingHost {
         }
         let settings = crate::speak_replies::settings(cx);
         let mut wanted = wanted_for(&settings, &self.device_id, now_ms());
+        // #EXP-2653: RESTART below needs the log's answer first.
+        if !self.log_ready {
+            wanted = None;
+        }
         // RESTART: the sitting this IDE listened to before it was gone needs
         // a new consent: stop it and ask, never listen on.
         if wanted.as_ref().is_some_and(|wanted| {
@@ -774,9 +754,7 @@ impl MeetingHost {
         self.listening = false;
         // RESTART: remembered before anything listens.
         if let Some(log) = self.log.as_ref() {
-            if let Err(err) = log.set_listened(&wanted.id) {
-                ::log::warn!("[meeting] remembering the listened meeting failed: {err}");
-            }
+            log.listened(&wanted.id);
         }
         ::log::info!("[meeting] started on this device ({:?} desktop audio, {:?})", wanted.desktop_audio, capability);
         self.running = Some(Running {
@@ -929,11 +907,8 @@ impl MeetingHost {
     fn prune(&mut self) {
         let now = now_ms();
         self.last_prune_ms = now;
-        let Some(log) = self.log.as_ref() else { return };
-        match log.prune(now, etalk::meeting::LOCAL_RETENTION_DAYS) {
-            Ok(0) => {}
-            Ok(pruned) => ::log::info!("[meeting] pruned {pruned} local segment(s) past {} days", etalk::meeting::LOCAL_RETENTION_DAYS),
-            Err(err) => ::log::warn!("[meeting] pruning the local log failed: {err}"),
+        if let Some(log) = self.log.as_ref() {
+            log.prune(now);
         }
     }
 
@@ -981,9 +956,7 @@ impl MeetingHost {
             text: text.to_string(),
             words: serde_json::to_string(words).unwrap_or_else(|_| "[]".into()),
         };
-        if let Err(err) = log.insert(&row) {
-            ::log::warn!("[meeting] the segment was not logged: {err}");
-        }
+        log.insert(row);
     }
 
     /// One flush event now; a due batch goes out.
@@ -1339,10 +1312,67 @@ mod tests {
             last_prune_ms: 0,
             tick_generation: 0,
             account: None,
-            log_account: None,
             listened_before: None,
+            log_ready: true,
             resume_asked: false,
         }
+    }
+
+    /// #EXP-2653: the local log's writes (a segment, a sign-out's purge
+    /// and VACUUM) never wait on the disk on the UI thread: here another
+    /// connection holds the file's write lock for 1.5 s (a slow disk, a
+    /// checkpoint), and every call still returns at once; the writes land
+    /// once the lock goes.
+    #[test]
+    fn the_local_log_never_waits_on_the_disk() {
+        let dir = std::env::temp_dir().join(format!("meeting-log-off-main-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let (writer, ready) = LogWriter::spawn(dir.clone());
+        assert_eq!(ready.recv_timeout(Duration::from_secs(10)).unwrap(), None);
+        let mut host = host_running("2026-10-28T09:00:00.000Z");
+        host.log = Some(writer);
+        host.account = Some("acct-1".into());
+        host.log.as_ref().unwrap().account(None, Some("acct-1".into()));
+        host.log_segment("m1", "you", "You", "before", now_ms(), now_ms() + 1, &[]);
+        assert!(host.log.as_ref().unwrap().flush(Duration::from_secs(10)));
+
+        // Another connection holds the write lock for 1.5 s.
+        let hold = |dir: &std::path::Path| {
+            let (locked, holding) = std::sync::mpsc::channel();
+            let file = dir.join(log::FILE);
+            let holder = std::thread::spawn(move || {
+                let conn = rusqlite::Connection::open(file).unwrap();
+                conn.execute_batch("BEGIN EXCLUSIVE").unwrap();
+                locked.send(()).unwrap();
+                std::thread::sleep(Duration::from_millis(1500));
+                conn.execute_batch("COMMIT").unwrap();
+            });
+            holding.recv().unwrap();
+            holder
+        };
+        let texts = |dir: &std::path::Path| log::SegmentLog::open(dir).unwrap().all().into_iter().map(|row| row.text).collect::<Vec<_>>();
+
+        let holder = hold(&dir);
+        let started = std::time::Instant::now();
+        host.log_segment("m1", "you", "You", "during", now_ms() + 2, now_ms() + 3, &[]);
+        host.prune();
+        let waited = started.elapsed();
+        assert!(waited < Duration::from_millis(100), "a segment waited {waited:?} on the UI thread");
+        assert!(host.log.as_ref().unwrap().flush(Duration::from_secs(10)));
+        holder.join().unwrap();
+        assert_eq!(texts(&dir), ["before", "during"]);
+
+        // A sign-out's purge (DELETE, checkpoint, VACUUM).
+        let holder = hold(&dir);
+        let started = std::time::Instant::now();
+        host.follow_account(None);
+        let waited = started.elapsed();
+        assert!(waited < Duration::from_millis(100), "a sign-out waited {waited:?} on the UI thread");
+        assert!(host.log.as_ref().unwrap().flush(Duration::from_secs(10)));
+        holder.join().unwrap();
+        assert!(texts(&dir).is_empty(), "signed out: purged");
+        assert_eq!(log::SegmentLog::open(&dir).unwrap().account().unwrap(), None);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// Segments too long to share a message: one part each.
