@@ -262,6 +262,14 @@ function harnessChips(text: string) {
   return parts.filter(Boolean).map((t) => (HARNESS_CHIPS[t] ? { text: t, href: `https://app.example/i/${t.slice(1)}`, chip: { kind: `issue` as const, label: HARNESS_CHIPS[t], icon: `ui-issue` } } : { text: t }))
 }
 
+/** #VAPP-330: `outcome=<FunctionOutcome JSON>` answers every host function
+ *  call with it after `echo` ms (round4 closeOnSubmit's rollback). */
+function outcomeHost(): Pick<HostPlugin, `onFunctionCall`> {
+  const raw = params.get(`outcome`)
+  if (!raw) return {}
+  return { onFunctionCall: (call) => (window.__xuiLog.push({ call: call.name, args: call.args }), new Promise((r) => setTimeout(() => r(JSON.parse(raw)), echoMs))) }
+}
+
 /** Any nested tree from the query (keyboard + overlay suites). */
 function Tree() {
   const nested = JSON.parse(params.get(`tree`) ?? `{}`) as NestedNode
@@ -270,7 +278,7 @@ function Tree() {
   if (gen?.length === 2) data[gen[0]] = Array.from({ length: Number(gen[1]) }, (_, i) => ({ id: `r${i}`, title: `Item ${i}` }))
   const surface = useSurface({ surfaceId: `tree`, initial: nested, data })
   window.__xuiData = () => surface.data
-  const plugin = useMemo<HostPlugin>(() => ({ icons: harnessIcons, onAction: (e) => void window.__xuiLog.push({ action: e.name, event: e.event, componentId: e.componentId, context: e.context }), ...(params.get(`chips`) === `1` ? { textLinks: harnessChips } : {}) }), [])
+  const plugin = useMemo<HostPlugin>(() => ({ icons: harnessIcons, onAction: (e) => void window.__xuiLog.push({ action: e.name, event: e.event, componentId: e.componentId, context: e.context }), ...(params.get(`chips`) === `1` ? { textLinks: harnessChips } : {}), ...outcomeHost() }), [])
   const h = params.get(`height`)
   const vh = params.get(`viewportHeight`)
   const dir = params.get(`dir`)

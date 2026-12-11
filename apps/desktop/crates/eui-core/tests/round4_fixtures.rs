@@ -164,13 +164,35 @@ fn close_on_submit_the_nearest_dialog_or_drawer_around_the_form_closes() {
         let mut s = live(c);
         let form = c["form"].as_str().unwrap();
         let i = s.index_of(form).unwrap_or_else(|| panic!("{}: no form", c["name"]));
-        let events = s.event(i, "submit", None);
+        let mut events = s.event(i, "submit", None);
+        // #VAPP-330: a submit that calls a host function holds its event and
+        // the close for the call's continuation, which the host runs only
+        // when the case's FunctionOutcome did not fail (round 9 §6.8).
+        let calls = events.iter().filter(|e| matches!(e, OutEvent::FunctionCall { .. })).count();
+        assert_eq!(calls, usize::from(c.get("outcome").is_some()), "{}: the host call", c["name"]);
+        if let Some(outcome) = c.get("outcome") {
+            let failed = outcome.get("error").is_some() || matches!(outcome["decision"].as_str(), Some("deny" | "not_found"));
+            let held: Vec<OutEvent> = events.drain(..).collect();
+            for e in held {
+                match e {
+                    OutEvent::CloseAfterCall { id } if !failed => events.extend(s.set_open(&id, false)),
+                    OutEvent::Action { .. } if failed => {}
+                    OutEvent::CloseAfterCall { .. } => {}
+                    e => events.push(e),
+                }
+            }
+        } else {
+            assert!(!events.iter().any(|e| matches!(e, OutEvent::CloseAfterCall { .. })), "{}: nothing waits", c["name"]);
+        }
         let names: Vec<String> = actions(&events).into_iter().map(|(n, _)| n).collect();
         assert_eq!(serde_json::to_value(&names).unwrap(), c["actions"], "{}", c["name"]);
         assert_eq!(data_of(&s, c), c["expected"]["data"], "{}", c["name"]);
         if let Some(overlay) = c["expected"]["overlay"].as_str() {
             s.layout(&mut FixedMeasure { sizes: HashMap::new(), wrap: true });
             assert!(s.index_of(form).is_none(), "{}: {overlay} is closed", c["name"]);
+        } else {
+            s.layout(&mut FixedMeasure { sizes: HashMap::new(), wrap: true });
+            assert!(s.index_of(form).is_some(), "{}: still open", c["name"]);
         }
     }
 }

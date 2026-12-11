@@ -594,6 +594,13 @@ export function withOwnWrites(data: unknown, props: Record<string, unknown>, own
 export const OVERLAY_COMPONENTS: readonly string[] = [`Dialog`, `Drawer`, `AlertDialog`, `Popover`, `Tooltip`, `Menu`, `Toast`]
 const OVERLAYS: ReadonlySet<string> = new Set(OVERLAY_COMPONENTS)
 
+/** Round 9 §6.8: a host function's outcome (`FunctionOutcome`) that stops
+ *  its action: an `error` (a rollback), `deny` or `not_found` (a refusal). */
+export function functionFailed(outcome: unknown): boolean {
+  const o = outcome as { decision?: string; error?: unknown } | undefined | null
+  return o !== undefined && o !== null && (o.error !== undefined || o.decision === `deny` || o.decision === `not_found`)
+}
+
 /** Round 4 (VAPP-103): a successful Form submit CLOSES the overlay around
  *  the form (the author never resets the bound `open` flag). The NEAREST
  *  enclosing overlay of ANY kind decides: it closes only when it is a
@@ -602,8 +609,12 @@ const OVERLAYS: ReadonlySet<string> = new Set(OVERLAY_COMPONENTS)
  *  Toast closes nothing, nor does anything around it. The id of that
  *  overlay in the EXPANDED tree, null when nothing closes. Renderers close
  *  it like a dismiss (`open` false written through, `change {open:
- *  false}`) right after the form's `submit`. */
-export function submitClosesOverlay(root: UiNode, formId: string): string | null {
+ *  false}`) right after the form's `submit`. #VAPP-330: when `submit` calls
+ *  a HOST function, only once its `outcome` arrived and did not fail
+ *  (`functionFailed`): a rollback or a refusal keeps the overlay open with
+ *  what the person typed. */
+export function submitClosesOverlay(root: UiNode, formId: string, outcome?: unknown): string | null {
+  if (functionFailed(outcome)) return null
   const walk = (n: UiNode, overlay: UiNode | null): UiNode | null | undefined => {
     const here = OVERLAYS.has(n.component) && n.id !== formId ? n : overlay
     if (n.id === formId && n.component === `Form`) return here

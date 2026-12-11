@@ -188,7 +188,8 @@ measure contract (`src/geometry.ts`, `fixtures/control-geometry.json`).
   context resolves AFTER the component's own write, given explicitly by
   prop) and
   `submitClosesOverlay` (a valid Form submit closes the nearest overlay
-  around it when that is a dismissible Dialog/Drawer); `themeOrDefault` (never throws: the default theme + the issues); a
+  around it when that is a dismissible Dialog/Drawer; #VAPP-330: after the
+  host function it calls succeeded, `functionFailed`); `themeOrDefault` (never throws: the default theme + the issues); a
   theme must name `$schema` = `THEME_SCHEMA_ID`; an action's function is
   its `functionCall`.
 - `validateStyle` / `create` / `props` — the VAPP-4 `app-css` over the whitelist.

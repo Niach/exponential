@@ -123,12 +123,40 @@ impl SurfaceView {
         let mut events = events.into_iter().peekable();
         while let Some(e) = events.next() {
             match e {
-                // Round 9 §6.8: the function first, its event only when it did not fail.
-                OutEvent::FunctionCall { component_id, name, args } if matches!(events.peek(), Some(OutEvent::Action { .. })) => {
-                    let Some(OutEvent::Action { name: action, component_id: source, event, context, payload, user_message }) = events.next() else { continue };
+                // Round 9 §6.8: the function first, its event only when it did
+                // not fail; #VAPP-330: so is a Form submit's overlay close.
+                OutEvent::FunctionCall { component_id, name, args } if matches!(events.peek(), Some(OutEvent::Action { .. } | OutEvent::CloseAfterCall { .. })) => {
+                    let then = match events.next_if(|e| matches!(e, OutEvent::Action { .. })) {
+                        Some(OutEvent::Action { name: action, component_id: source, event, context, payload, user_message }) => Some(ActionEvent { surface_id: surface_id.clone(), event, name: action, component_id: source, context, payload, user_message }),
+                        _ => None,
+                    };
+                    let close = match events.next_if(|e| matches!(e, OutEvent::CloseAfterCall { .. })) {
+                        Some(OutEvent::CloseAfterCall { id }) => Some(id),
+                        _ => None,
+                    };
                     let then_host = host.clone();
-                    let then = ActionEvent { surface_id: surface_id.clone(), event, name: action, component_id: source, context, payload, user_message };
-                    host.on_function_call_then(&FunctionCallEvent { surface_id: surface_id.clone(), component_id, name, args }, Box::new(move |cx| then_host.on_action(&then, cx)), cx);
+                    let view = cx.entity().downgrade();
+                    let then = Box::new(move |cx: &mut gpui::App| {
+                        if let Some(then) = then {
+                            then_host.on_action(&then, cx);
+                        }
+                        // Deferred: a host that runs `then` at once runs it
+                        // inside this dispatch, with the view still leased.
+                        if let Some(id) = close {
+                            cx.defer(move |cx| {
+                                let _ = view.update(cx, |this, cx| {
+                                    let events = this.surface.set_open(&id, false);
+                                    this.dispatch(events, None, cx);
+                                });
+                            });
+                        }
+                    });
+                    host.on_function_call_then(&FunctionCallEvent { surface_id: surface_id.clone(), component_id, name, args }, then, cx);
+                }
+                // A close with no call before it: nothing to wait for.
+                OutEvent::CloseAfterCall { id } => {
+                    let events = self.surface.set_open(&id, false);
+                    self.dispatch(events, None, cx);
                 }
                 OutEvent::Action { name, component_id, event, context, payload, user_message } => host.on_action(&ActionEvent { surface_id: surface_id.clone(), event, name, component_id, context, payload, user_message }, cx),
                 OutEvent::OpenUrl { url } => host.open_url(&url, cx),

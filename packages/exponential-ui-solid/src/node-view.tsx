@@ -17,7 +17,7 @@
 
 import { ErrorBoundary, For, Show, createComputed, createEffect, createMemo, on, onCleanup, onMount, untrack, type Accessor, type JSX } from "solid-js"
 import { Dynamic } from "solid-js/web"
-import { UNKNOWN_COMPONENT, catalogView, forcedStatesOf, instanceSegment, isResponsiveValue, nativeRecipeProps, responsiveAt, templateItemKeys, templateSiteKey, withOwnWrites } from "@exponential_app/eui"
+import { UNKNOWN_COMPONENT, catalogView, forcedStatesOf, instanceSegment, isResponsiveValue, nativeRecipeProps, responsiveAt, templateItemKeys, templateSiteKey, functionFailed, withOwnWrites } from "@exponential_app/eui"
 import type { ExtensionDef, UiNode } from "@exponential_app/eui"
 import { MotionContext, PresenceList, motionAttributes, useMotionRoot, wantsPresence, type PresenceItem } from "./presence"
 import { absolutePath, ariaAttributes, cssValue, dynamicStyleEntries, getPointer, hasDynamic, isBubbleTail, isMacroComponent, nodeClass, partClass, propAttribute, queryToken, resolveAccessibility, resolveNodeProps, resolveValue, resolveVisible, styleDirection, type ResolveContext } from "@exponential_app/eui/web"
@@ -137,15 +137,9 @@ function rowPressContext(event: string, payload: Record<string, unknown> | undef
   return { ...rctx, data: { ...(rctx.data as Record<string, unknown>), $pressedRow: payload.row }, scope: `/$pressedRow` }
 }
 
-/** Round 9 §6.8: a host function's outcome that stops its action. */
-const actionFailed = (outcome: unknown): boolean => {
-  const o = outcome as { decision?: string; error?: unknown } | undefined
-  return o !== undefined && o !== null && (o.error !== undefined || o.decision === `deny` || o.decision === `not_found`)
-}
-
 /** Run one of a node's actions (round-1 contract §1 `runAction`), exactly
  *  React's `runNodeAction`. */
-export function runNodeAction(ctx: SurfaceContextValue, node: UiNode, domId: string, scope: string, event: string, payload?: Record<string, unknown>, own?: Record<string, unknown>): Promise<void> | void {
+export function runNodeAction(ctx: SurfaceContextValue, node: UiNode, domId: string, scope: string, event: string, payload?: Record<string, unknown>, own?: Record<string, unknown>): Promise<false | void> | void {
   const action = node.on?.[event]
   if (!action) return undefined
   const base = resolveContextOf(ctx, scope)
@@ -171,12 +165,21 @@ export function runNodeAction(ctx: SurfaceContextValue, node: UiNode, domId: str
   if (pending instanceof Promise) {
     // Round 9 §6.8: the function, then the event; a failure stops the action.
     return pending.then((outcome) => {
-      if (actionFailed(outcome) || !action.event) return undefined
+      // #VAPP-330: `false` = it failed (a Form's Dialog stays open).
+      if (functionFailed(outcome)) return false
+      if (!action.event) return undefined
       return runNodeEvent(ctx, action.event, domId, event, context, payload, userMessage)
     })
   }
   if (action.event) return runNodeEvent(ctx, action.event, domId, event, context, payload, userMessage)
   return undefined
+}
+
+/** #VAPP-330: whether `on.<event>` calls a HOST function, whose outcome
+ *  the action's promise reports (`false` = it failed). */
+export function callsHost(ctx: SurfaceContextValue, node: UiNode, event: string): boolean {
+  const name = node.on?.[event]?.functionCall?.[`@call`]
+  return name !== undefined && name !== `set` && !ctx.functions[name] && ctx.host.onFunctionCall !== undefined
 }
 
 function runNodeEvent(ctx: SurfaceContextValue, ev: { name: string }, domId: string, event: string, context: Record<string, unknown> | undefined, payload?: Record<string, unknown>, userMessage?: string): Promise<void> | void {
@@ -194,10 +197,11 @@ function runNodeEvent(ctx: SurfaceContextValue, ev: { name: string }, domId: str
 }
 
 /** React's `useEmitter`: the node's emitter (reads the node, scope and id
- *  at call time). */
+ *  at call time). Its promise resolves `false` when a host function failed
+ *  (#VAPP-330: the Form reads it). */
 export function createEmitter(node: Accessor<UiNode>, scope: Accessor<string>, domId: Accessor<string> = () => node().id) {
   const ctx = useSurfaceContext()
-  return (event: string, payload?: Record<string, unknown>, own?: Record<string, unknown>): Promise<void> | void => untrack(() => runNodeAction(ctx, node(), domId(), scope(), event, payload, own))
+  return (event: string, payload?: Record<string, unknown>, own?: Record<string, unknown>): Promise<void> | void => untrack(() => runNodeAction(ctx, node(), domId(), scope(), event, payload, own) as Promise<void> | void)
 }
 
 /** A node's own style `direction` (round 2 §2), matching `@media` blocks

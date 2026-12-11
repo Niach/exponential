@@ -15,7 +15,7 @@
 // once per item under the item's scope, keyed by `template.key`.
 
 import { Component, Fragment, memo, useCallback, useContext, useEffect, useMemo, useRef, useSyncExternalStore, type CSSProperties, type ReactNode } from "react"
-import { UNKNOWN_COMPONENT, forcedStatesOf, instanceSegment, isResponsiveValue, nativeRecipeProps, responsiveAt, templateItemKeys, templateSiteKey, withOwnWrites } from "@exponential_app/eui"
+import { UNKNOWN_COMPONENT, forcedStatesOf, instanceSegment, isResponsiveValue, nativeRecipeProps, responsiveAt, templateItemKeys, templateSiteKey, functionFailed, withOwnWrites } from "@exponential_app/eui"
 import type { UiNode } from "@exponential_app/eui"
 import { dynamicStyleEntries, nodeClass, queryToken, styleDirection } from "@exponential_app/eui/web"
 import { InstanceContext, ScopeContext, SurfaceContext, deriveContext, resolveContextOf, useSurfaceContext, type SurfaceContextValue } from "./context"
@@ -110,12 +110,6 @@ function rowPressContext(event: string, payload: Record<string, unknown> | undef
   return { ...rctx, data: { ...(rctx.data as Record<string, unknown>), $pressedRow: payload.row }, scope: `/$pressedRow` }
 }
 
-/** Round 9 §6.8: a host function's outcome that stops its action. */
-const actionFailed = (outcome: unknown): boolean => {
-  const o = outcome as { decision?: string; error?: unknown } | undefined
-  return o !== undefined && o !== null && (o.error !== undefined || o.decision === `deny` || o.decision === `not_found`)
-}
-
 /** Run one of a node's actions (round-1 contract §1 `runAction`): the
  *  function args AND the event context resolve against the data WITH the
  *  component's own write applied (round 4 `withOwnWrites`: `own` = what
@@ -126,7 +120,7 @@ const actionFailed = (outcome: unknown): boolean => {
  *  payload merged OVER the author's context (the payload wins a clashing
  *  key, like the Rust core's `fire`: the author's context was resolved
  *  before the write, the payload carries the value just written). */
-export function runNodeAction(ctx: SurfaceContextValue, node: UiNode, domId: string, scope: string, event: string, payload?: Record<string, unknown>, own?: Record<string, unknown>): Promise<void> | void {
+export function runNodeAction(ctx: SurfaceContextValue, node: UiNode, domId: string, scope: string, event: string, payload?: Record<string, unknown>, own?: Record<string, unknown>): Promise<false | void> | void {
   const action = node.on?.[event]
   if (!action) return undefined
   const base = resolveContextOf(ctx, scope)
@@ -154,12 +148,21 @@ export function runNodeAction(ctx: SurfaceContextValue, node: UiNode, domId: str
     // The source control stays pending until the host function settles.
     // Round 9 §6.8: the function, then the event; a failure stops the action.
     return pending.then((outcome) => {
-      if (actionFailed(outcome) || !action.event) return undefined
+      // #VAPP-330: `false` = it failed (a Form's Dialog stays open).
+      if (functionFailed(outcome)) return false
+      if (!action.event) return undefined
       return runNodeEvent(ctx, action.event, domId, event, context, payload, userMessage)
     })
   }
   if (action.event) return runNodeEvent(ctx, action.event, domId, event, context, payload, userMessage)
   return undefined
+}
+
+/** #VAPP-330: whether `on.<event>` calls a HOST function, whose outcome
+ *  the action's promise reports (`false` = it failed). */
+export function callsHost(ctx: SurfaceContextValue, node: UiNode, event: string): boolean {
+  const name = node.on?.[event]?.functionCall?.[`@call`]
+  return name !== undefined && name !== `set` && !ctx.functions[name] && ctx.host.onFunctionCall !== undefined
 }
 
 function runNodeEvent(ctx: SurfaceContextValue, ev: { name: string }, domId: string, event: string, context: Record<string, unknown> | undefined, payload?: Record<string, unknown>, userMessage?: string): Promise<void> | void {
@@ -178,7 +181,7 @@ function runNodeEvent(ctx: SurfaceContextValue, ev: { name: string }, domId: str
 
 export function useEmitter(node: UiNode, scope: string, domId: string = node.id) {
   const ctx = useSurfaceContext()
-  return useCallback((event: string, payload?: Record<string, unknown>, own?: Record<string, unknown>): Promise<void> | void => runNodeAction(ctx, node, domId, scope, event, payload, own), [node, ctx, scope, domId])
+  return useCallback((event: string, payload?: Record<string, unknown>, own?: Record<string, unknown>): Promise<false | void> | void => runNodeAction(ctx, node, domId, scope, event, payload, own), [node, ctx, scope, domId])
 }
 
 /** A node, or nothing when its `visible` resolves falsy (no layout, not in

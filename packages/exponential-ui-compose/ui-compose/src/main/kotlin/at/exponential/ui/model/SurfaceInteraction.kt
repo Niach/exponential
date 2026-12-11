@@ -53,17 +53,26 @@ internal fun SurfaceModel.dispatch(events: List<FfiEvent>, inputRevision: Int? =
                     name = v["name"]?.string ?: "",
                     args = v["args"]?.obj ?: emptyMap(),
                 )
-                // Round 9 §6.8: the function first, its event only when it did not fail.
+                // Round 9 §6.8: the function first, its event only when it did
+                // not fail; #VAPP-330: so is a Form submit's overlay close.
                 val held = events.getOrNull(next)?.takeIf { it.kind == "action" }
-                if (held == null) {
+                if (held != null) next++
+                val close = events.getOrNull(next)?.takeIf { it.kind == "closeAfterCall" }
+                if (close != null) next++
+                if (held == null && close == null) {
                     host.onFunctionCall(call)
                 } else {
-                    next++
                     val plugin = host
-                    val event = action(JsonValue.parse(held.json))
-                    plugin.onFunctionCallThen(call) { plugin.onAction(event) }
+                    val event = held?.let { action(JsonValue.parse(it.json)) }
+                    val overlay = close?.let { JsonValue.parse(it.json)["id"]?.string }
+                    plugin.onFunctionCallThen(call) {
+                        if (event != null) plugin.onAction(event)
+                        if (overlay != null) dispatch(surface.setOpen(overlay, false))
+                    }
                 }
             }
+            // A close with no call before it: nothing to wait for.
+            "closeAfterCall" -> v["id"]?.string?.let { dispatch(surface.setOpen(it, false)) }
             "input" -> {
                 val component = v["componentId"]?.string ?: ""
                 val revision = inputRevision ?: ((revisions[component] ?: 0) + 1).also { revisions[component] = it }

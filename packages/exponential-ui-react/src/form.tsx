@@ -14,7 +14,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { FormRegistry, fieldErrorsVisible, joinIds, validateOnDefault } from "@exponential_app/eui/web"
 import type { FieldChecks } from "@exponential_app/eui"
 import { useSurfaceContext } from "./context"
-import type { NativeProps } from "./node-view"
+import { callsHost, type NativeProps } from "./node-view"
 import { bool, resolvedFieldChecks, str, useParts, type PartFn } from "./natives/shared"
 
 export interface FieldHandle {
@@ -45,7 +45,8 @@ export const FormContext = createContext<FormContextValue | null>(null)
  *  Form decides — a dismissible Dialog or Drawer provides its close, every
  *  other overlay (a Popover, a non-dismissible Dialog = AlertDialog)
  *  provides null; a valid Form submit beneath calls it right after
- *  `submit` (the author never resets the bound `open` flag). */
+ *  `submit` (the author never resets the bound `open` flag), or once the
+ *  host function `submit` calls succeeded (#VAPP-330). */
 export const CloseOnSubmitContext = createContext<(() => void) | null>(null)
 
 /** #EXP-1760: an IconPicker / ColorPicker's Popover provides its close; a
@@ -85,9 +86,13 @@ export function FormNative({ node, props, rootProps, emit, children }: NativePro
     setSummary([])
     // A submit reveals the advisories it let through (round 9 §6.6).
     if (result.advised) setAttempts((n) => n + 1)
-    void emit(`submit`, { values: result.values })
-    closeOverlay?.()
-  }, [emit, ctx, closeOverlay, fields])
+    const sent = emit(`submit`, { values: result.values }) as Promise<false | void> | void
+    if (!closeOverlay) return
+    // #VAPP-330: a submit that calls a host function closes once its
+    // outcome arrived without failing: a rollback keeps what was typed.
+    if (sent instanceof Promise && callsHost(ctx, node, `submit`)) void sent.then((r) => r !== false && closeOverlay())
+    else closeOverlay()
+  }, [emit, ctx, node, closeOverlay, fields])
   const changed = useCallback((name: string, value: unknown) => void emit(`change`, { name, value }), [emit])
   const value = useMemo<FormContextValue>(() => ({ register, submit, changed, disabled, busy, attempts }), [register, submit, changed, disabled, busy, attempts])
   // Summary entries clear as their fields become valid.

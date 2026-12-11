@@ -305,6 +305,14 @@ pub enum OutEvent {
     /// against the data model and scope. Serialized `{kind: "functionCall",
     /// componentId, name, args}`.
     FunctionCall { component_id: String, name: String, args: Value },
+    /// #VAPP-330 (`round4-contract.json` closeOnSubmit): close overlay `id`
+    /// ([`Surface::set_open`] `false`) once the [`OutEvent::FunctionCall`]
+    /// before it succeeded (its FunctionOutcome has no `error` and was not
+    /// refused): a valid Form submit that calls a host function. The host
+    /// folds it into that call's continuation with the call's event; a failed
+    /// call leaves the overlay open with what was typed. Serialized
+    /// `{kind: "closeAfterCall", id}`.
+    CloseAfterCall { id: String },
     /// A bound value was written through to the data model.
     DataChanged { path: String, value: Value },
     /// A host-owned input edit (the host forwards with its revision).

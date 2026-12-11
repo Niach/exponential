@@ -233,6 +233,14 @@ function Conditions(): JSX.Element {
   return <ExponentialSurface id="cond" root={root} theme={theme as never} mode="light" width={ctx.width} viewportHeight={ctx.height} style={ctx.height === undefined ? undefined : { height: px(ctx.height) }} states={ctx.states?.map((s) => s)} formFactor={ctx.formFactor} />
 }
 
+/** #VAPP-330: `outcome=<FunctionOutcome JSON>` answers every host function
+ *  call with it after `echo` ms (React's harness). */
+function outcomeHost(): Pick<HostPlugin, `onFunctionCall`> {
+  const raw = params.get(`outcome`)
+  if (!raw) return {}
+  return { onFunctionCall: (call) => (window.__xuiLog.push({ call: call.name, args: call.args }), new Promise((r) => setTimeout(() => r(JSON.parse(raw)), echoMs))) }
+}
+
 /** Any nested tree from the query (keyboard + overlay suites). */
 function Tree(): JSX.Element {
   const nested = JSON.parse(params.get(`tree`) ?? `{}`) as NestedNode
@@ -241,7 +249,7 @@ function Tree(): JSX.Element {
   if (gen?.length === 2) data[gen[0]] = Array.from({ length: Number(gen[1]) }, (_, i) => ({ id: `r${i}`, title: `Item ${i}` }))
   const surface = createSurface({ surfaceId: `tree`, initial: nested, data })
   window.__xuiData = () => surface.data
-  const plugin: HostPlugin = { icons: harnessIcons, onAction: (e) => void window.__xuiLog.push({ action: e.name, event: e.event, componentId: e.componentId, context: e.context }) }
+  const plugin: HostPlugin = { icons: harnessIcons, onAction: (e) => void window.__xuiLog.push({ action: e.name, event: e.event, componentId: e.componentId, context: e.context }), ...outcomeHost() }
   const h = params.get(`height`)
   const vh = params.get(`viewportHeight`)
   const dir = params.get(`dir`)

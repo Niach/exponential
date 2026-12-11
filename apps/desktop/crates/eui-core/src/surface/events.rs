@@ -1758,13 +1758,20 @@ impl Surface {
         for (id, component, name) in &fields {
             values.insert(name.clone(), self.field_value(id, component));
         }
-        out.extend(self.fire(form_id, "submit", Some(json!({"values": values}))));
+        let fired = self.fire(form_id, "submit", Some(json!({"values": values})));
+        let calls = fired.iter().any(|e| matches!(e, OutEvent::FunctionCall { .. }));
+        out.extend(fired);
         // Round 4 (VAPP-103, `src/dynamic.ts submitClosesOverlay`): a valid
         // submit closes the nearest overlay around the form when it is a
         // dismissible Dialog or Drawer, like a dismiss (`open` false
-        // written through, `change {open: false}`).
+        // written through, `change {open: false}`). #VAPP-330: a submit that
+        // calls a host function closes only once the call succeeded.
         if let Some(overlay) = self.enclosing_modal(form_id) {
-            out.extend(self.set_open(&overlay, false));
+            if calls {
+                out.push(OutEvent::CloseAfterCall { id: overlay });
+            } else {
+                out.extend(self.set_open(&overlay, false));
+            }
         }
         out.push(OutEvent::Relayout);
         out
