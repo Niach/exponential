@@ -1,51 +1,100 @@
-// A minimal Streamable HTTP MCP client for the server's two checks: `probe`
-// (what does this URL need before an owner adds it?) and `test` (does the
-// member's credential open a session and list tools?). JSON-RPC over POST
-// with `accept: application/json, text/event-stream`; an SSE answer is read
-// until the message with our id arrives. The `Mcp-Session-Id` the
-// initialize answer carries rides every later request. Never logs a header.
+// THE server's MCP client of team upstreams (#EXP-2680: MCP 2026-07-28), on
+// the official @modelcontextprotocol/client: `connect` probes with
+// `server/discover` (2026-07-28 §Discovery; every request then carries the
+// per-request `_meta` envelope and the MCP-Protocol-Version / Mcp-Method
+// headers, no session) and falls back to the 2025 `initialize` handshake for
+// an older server (§Backward Compatibility with Initialization-Based
+// Versions; its `Mcp-Session-Id` then rides every request). An
+// `input_required` result (§Multi Round-Trip Requests) is retried by the SDK
+// with the echoed `requestState`; we declare no elicitation, sampling or
+// roots, so a server may ask for nothing else. Every request declares the
+// Events extension (SEP-3415 §Capability Negotiation, @exp/emcp
+// upstream.json `events`). All traffic goes through `mcpFetch` (the SSRF
+// guard, no redirects on POST, the timeout). Never logs a header.
+import { Client, ProtocolError, SdkHttpError, StreamableHTTPClientTransport } from "@modelcontextprotocol/client"
+import { z } from "zod"
+import { eventsAdvertised, UPSTREAM_EVENTS } from "@exp/emcp/upstream-events"
 import { McpHttpError, mcpFetch } from "@/lib/emcp/upstream/net"
 import { discover } from "@/lib/emcp/upstream/oauth-client"
-import { readJsonRpcAnswer, type JsonRpcMessage } from "@/lib/emcp/upstream/json-rpc-reader"
 
-const PROTOCOL_VERSION = `2025-06-18`
+const CLIENT_INFO = { name: `Exponential`, version: `1.0.0` }
 
-interface Session {
-  url: string
-  headers: Record<string, string>
-  sessionId: string | null
-  protocolVersion: string
+/** A failure talking to an upstream: `refused` = it refused the credential
+ *  (HTTP 401/403, reconnect), `rpc` = a JSON-RPC error answer, `failed` =
+ *  anything else (unreachable, a timeout, a malformed answer). */
+export class UpstreamError extends Error {
+  constructor(
+    readonly kind: `refused` | `rpc` | `failed`,
+    message: string,
+    readonly code: number | null = null,
+    readonly status: number | null = null
+  ) {
+    super(message)
+  }
 }
 
-async function rpc(
-  session: Session,
-  body: Record<string, unknown>
-): Promise<{ response: Response; message: JsonRpcMessage | null }> {
-  const headers: Record<string, string> = {
-    ...session.headers,
-    "content-type": `application/json`,
-    accept: `application/json, text/event-stream`,
-    "mcp-protocol-version": session.protocolVersion,
+function httpStatusOf(error: unknown): number | null {
+  if (error instanceof SdkHttpError) return error.status
+  const status = (error as { status?: unknown; data?: { status?: unknown } } | null)?.data?.status
+  return typeof status === `number` ? status : null
+}
+
+function causeOf(error: unknown): McpHttpError | null {
+  for (let e: unknown = error, depth = 0; e && depth < 5; e = (e as { cause?: unknown }).cause, depth++) {
+    if (e instanceof McpHttpError) return e
   }
-  if (session.sessionId) headers[`mcp-session-id`] = session.sessionId
-  const response = await mcpFetch(session.url, {
-    method: `POST`,
-    headers,
-    body: JSON.stringify(body),
+  return null
+}
+
+/** Any client failure as an UpstreamError with a sentence safe to show. */
+export function upstreamError(error: unknown): UpstreamError {
+  if (error instanceof UpstreamError) return error
+  const status = httpStatusOf(error)
+  if (status === 401 || status === 403) return new UpstreamError(`refused`, `the server refused the credential (HTTP ${status}); reconnect`, null, status)
+  if (status !== null) return new UpstreamError(`failed`, `the server answered HTTP ${status}`, null, status)
+  if (error instanceof ProtocolError) return new UpstreamError(`rpc`, error.message.slice(0, 300), error.code)
+  const transport = causeOf(error)
+  if (transport) return new UpstreamError(`failed`, transport.message)
+  return new UpstreamError(`failed`, `the connection failed`)
+}
+
+/** One connected client of `url` (discover or initialize done), closed after
+ *  `fn`, whatever it does. Throws UpstreamError. */
+export async function withUpstream<T>(url: string, headers: Record<string, string>, fn: (client: Client) => Promise<T>): Promise<T> {
+  const client = new Client(CLIENT_INFO, {
+    capabilities: { extensions: { [UPSTREAM_EVENTS.extension]: {} } },
+    versionNegotiation: { mode: `auto` },
   })
-  const id = typeof body.id === `number` ? body.id : null
-  if (!response.ok || id === null) {
-    await response.body?.cancel().catch(() => undefined)
-    return { response, message: null }
+  const transport = new StreamableHTTPClientTransport(new URL(url), {
+    requestInit: { headers },
+    fetch: (input, init) => mcpFetch(String(input), init),
+  })
+  try {
+    await client.connect(transport)
+  } catch (e) {
+    await client.close().catch(() => undefined)
+    throw upstreamError(e)
   }
-  return { response, message: await readJsonRpcAnswer(response, id) }
+  try {
+    return await fn(client)
+  } catch (e) {
+    throw upstreamError(e)
+  } finally {
+    // A legacy session is ended by the transport (DELETE); best effort.
+    await transport.terminateSession?.().catch(() => undefined)
+    await client.close().catch(() => undefined)
+  }
 }
 
-function statusError(response: Response): string {
-  if (response.status === 401 || response.status === 403) {
-    return `the server refused the credential (HTTP ${response.status}); reconnect`
+const anyResult = z.looseObject({})
+
+/** SEP-3415: one `events/*` request to a connected client. Never sent to a
+ *  server that does not advertise the extension (§Capability Negotiation). */
+export async function eventsRequest(client: Client, method: `events/list` | `events/poll` | `events/subscribe` | `events/unsubscribe`, params: Record<string, unknown>): Promise<Record<string, unknown>> {
+  if (!eventsAdvertised(client.getServerCapabilities()).advertised) {
+    throw new UpstreamError(`failed`, `the server does not offer MCP events`)
   }
-  return `the server answered HTTP ${response.status}`
+  return (await client.request({ method, params } as never, anyResult)) as Record<string, unknown>
 }
 
 /** One tool of an upstream's tools/list, as Settings › MCP lists it. */
@@ -73,7 +122,7 @@ export function upstreamToolRow(tool: unknown): UpstreamToolRow | null {
   return { name: t.name, title, blurb }
 }
 
-/** initialize → notifications/initialized → tools/list with `headers`. */
+/** connect → tools/list with `headers`. */
 export async function testMcpServer(
   url: string,
   headers: Record<string, string>
@@ -82,75 +131,30 @@ export async function testMcpServer(
   return { ok: listed.ok, tools: listed.tools?.length ?? null, error: listed.error }
 }
 
-/** initialize → notifications/initialized → tools/list (every page, up to
- *  five) with `headers`: the server's tools as rows. */
+/** connect → tools/list (every page, up to five) with `headers`: the
+ *  server's tools as rows. */
 export async function listMcpServerTools(
   url: string,
   headers: Record<string, string>
 ): Promise<{ ok: boolean; tools: UpstreamToolRow[] | null; error: string | null }> {
-  const session: Session = { url, headers, sessionId: null, protocolVersion: PROTOCOL_VERSION }
   try {
-    const init = await rpc(session, {
-      jsonrpc: `2.0`,
-      id: 1,
-      method: `initialize`,
-      params: {
-        protocolVersion: PROTOCOL_VERSION,
-        capabilities: {},
-        clientInfo: { name: `Exponential`, version: `1.0.0` },
-      },
+    const rows = await withUpstream(url, headers, async (client) => {
+      const out: UpstreamToolRow[] = []
+      let cursor: string | undefined
+      for (let page = 0; page < MAX_TOOL_PAGES; page++) {
+        const list = await client.listTools(cursor ? { cursor } : undefined, { cacheMode: `bypass` })
+        for (const tool of list.tools) {
+          const row = upstreamToolRow(tool)
+          if (row) out.push(row)
+        }
+        cursor = list.nextCursor || undefined
+        if (!cursor) break
+      }
+      return out
     })
-    if (!init.response.ok) {
-      return { ok: false, tools: null, error: statusError(init.response) }
-    }
-    if (!init.message?.result) {
-      return {
-        ok: false,
-        tools: null,
-        error: init.message?.error?.message?.slice(0, 300) ?? `no initialize answer`,
-      }
-    }
-    session.sessionId = init.response.headers.get(`mcp-session-id`)
-    const negotiated = init.message.result.protocolVersion
-    if (typeof negotiated === `string`) session.protocolVersion = negotiated
-    await rpc(session, { jsonrpc: `2.0`, method: `notifications/initialized` })
-    const rows: UpstreamToolRow[] = []
-    let failure: string | null = null
-    let cursor: string | null = null
-    for (let page = 0; page < MAX_TOOL_PAGES; page++) {
-      const list = await rpc(session, { jsonrpc: `2.0`, id: 2 + page, method: `tools/list`, params: cursor ? { cursor } : {} })
-      if (!list.response.ok) {
-        failure = statusError(list.response)
-        break
-      }
-      const tools = list.message?.result?.tools
-      if (!Array.isArray(tools)) {
-        failure = list.message?.error?.message?.slice(0, 300) ?? `no tools/list answer`
-        break
-      }
-      for (const tool of tools) {
-        const row = upstreamToolRow(tool)
-        if (row) rows.push(row)
-      }
-      const next = list.message?.result?.nextCursor
-      cursor = typeof next === `string` && next ? next : null
-      if (!cursor) break
-    }
-    if (session.sessionId) {
-      // Best effort: let the server drop the session now.
-      void mcpFetch(url, {
-        method: `DELETE`,
-        headers: { ...headers, "mcp-session-id": session.sessionId },
-      }).catch(() => undefined)
-    }
-    if (failure !== null) return { ok: false, tools: null, error: failure }
     return { ok: true, tools: rows, error: null }
   } catch (e) {
-    return {
-      ok: false,
-      tools: null,
-      error: e instanceof McpHttpError ? e.message : `the connection failed`,
-    }
+    return { ok: false, tools: null, error: upstreamError(e).message }
   }
 }
 
@@ -179,8 +183,9 @@ export interface ProbeResult {
   scopes: string[]
 }
 
-/** What an http URL needs: an unauthenticated initialize that succeeds =
- * `none`; a 401/403 with OAuth metadata = `oauth` (+ the advertised scopes). */
+/** What an http URL needs: an unauthenticated `server/discover` (2026-07-28)
+ * or, for an older server, `initialize` that succeeds = `none`; a 401/403
+ * with OAuth metadata = `oauth` (+ the advertised scopes). */
 export async function probeMcpServer(rawUrl: string): Promise<ProbeResult> {
   const url = rawUrl.trim()
   const result: ProbeResult = {
@@ -191,23 +196,18 @@ export async function probeMcpServer(rawUrl: string): Promise<ProbeResult> {
     error: null,
     scopes: [],
   }
-  const session: Session = { url, headers: {}, sessionId: null, protocolVersion: PROTOCOL_VERSION }
-  let status: number
+  let status: number | null = null
   try {
-    const init = await rpc(session, {
-      jsonrpc: `2.0`,
-      id: 1,
-      method: `initialize`,
-      params: {
-        protocolVersion: PROTOCOL_VERSION,
-        capabilities: {},
-        clientInfo: { name: `Exponential`, version: `1.0.0` },
-      },
-    })
-    status = init.response.status
+    await withUpstream(url, {}, async () => undefined)
+    status = 200
   } catch (e) {
-    result.error = e instanceof McpHttpError ? e.message : `the connection failed`
-    return result
+    const error = upstreamError(e)
+    // A JSON-RPC answer means it is there and needs no credential.
+    if (error.kind === `failed` && error.status === null) {
+      result.error = error.message
+      return result
+    }
+    status = error.status ?? 200
   }
   result.reachable = true
   if (status >= 200 && status < 300) return result
@@ -235,8 +235,9 @@ export type UpstreamCall =
 
 const TOOL_LIST_PAGES = 10
 
-/** initialize → notifications/initialized → tools/list (the tool's live
- * annotations, which `check` may veto before anything runs) → tools/call. */
+/** connect → tools/list (the tool's live annotations, which `check` may
+ * veto before anything runs) → tools/call (an `input_required` answer is
+ * retried by the client, §Multi Round-Trip Requests). */
 export async function callUpstreamTool(
   url: string,
   headers: Record<string, string>,
@@ -244,49 +245,25 @@ export async function callUpstreamTool(
   args: Record<string, unknown>,
   check: (annotations: Record<string, unknown> | null) => string | null
 ): Promise<UpstreamCall | { ok: false; reason: `vetoed`; error: string }> {
-  const session: Session = { url, headers, sessionId: null, protocolVersion: PROTOCOL_VERSION }
-  const refusedOrFailed = (response: Response): UpstreamCall =>
-    response.status === 401 || response.status === 403
-      ? { ok: false, reason: `refused`, error: statusError(response) }
-      : { ok: false, reason: `failed`, error: statusError(response) }
   try {
-    const init = await rpc(session, {
-      jsonrpc: `2.0`,
-      id: 1,
-      method: `initialize`,
-      params: { protocolVersion: PROTOCOL_VERSION, capabilities: {}, clientInfo: { name: `Exponential`, version: `1.0.0` } },
+    return await withUpstream(url, headers, async (client) => {
+      let found: Record<string, unknown> | null = null
+      let cursor: string | undefined
+      for (let page = 0; page < TOOL_LIST_PAGES && !found; page++) {
+        const list = await client.listTools(cursor ? { cursor } : undefined, { cacheMode: `bypass` })
+        found = (list.tools.find((t) => t.name === tool) as Record<string, unknown> | undefined) ?? null
+        cursor = list.nextCursor || undefined
+        if (!cursor) break
+      }
+      if (!found) return { ok: false as const, reason: `noTool` as const, error: `the server lists no tool ${tool}` }
+      const annotations = found.annotations && typeof found.annotations === `object` ? (found.annotations as Record<string, unknown>) : null
+      const vetoed = check(annotations)
+      if (vetoed) return { ok: false as const, reason: `vetoed` as const, error: vetoed }
+      const result = (await client.callTool({ name: tool, arguments: args })) as Record<string, unknown>
+      return { ok: true as const, annotations, result }
     })
-    if (!init.response.ok) return refusedOrFailed(init.response)
-    if (!init.message?.result) return { ok: false, reason: `failed`, error: init.message?.error?.message?.slice(0, 300) ?? `no initialize answer` }
-    session.sessionId = init.response.headers.get(`mcp-session-id`)
-    const negotiated = init.message.result.protocolVersion
-    if (typeof negotiated === `string`) session.protocolVersion = negotiated
-    await rpc(session, { jsonrpc: `2.0`, method: `notifications/initialized` })
-    let found: Record<string, unknown> | null = null
-    let cursor: string | undefined
-    for (let page = 0; page < TOOL_LIST_PAGES && !found; page++) {
-      const list = await rpc(session, { jsonrpc: `2.0`, id: 2 + page, method: `tools/list`, params: cursor ? { cursor } : {} })
-      if (!list.response.ok) return refusedOrFailed(list.response)
-      const tools = list.message?.result?.tools
-      if (!Array.isArray(tools)) return { ok: false, reason: `failed`, error: list.message?.error?.message?.slice(0, 300) ?? `no tools/list answer` }
-      found = (tools.find((t) => t && typeof t === `object` && (t as { name?: unknown }).name === tool) as Record<string, unknown> | undefined) ?? null
-      const next = list.message?.result?.nextCursor
-      if (typeof next !== `string` || !next) break
-      cursor = next
-    }
-    if (!found) return { ok: false, reason: `noTool`, error: `the server lists no tool ${tool}` }
-    const annotations = found.annotations && typeof found.annotations === `object` ? (found.annotations as Record<string, unknown>) : null
-    const vetoed = check(annotations)
-    if (vetoed) return { ok: false, reason: `vetoed`, error: vetoed }
-    const call = await rpc(session, { jsonrpc: `2.0`, id: 100, method: `tools/call`, params: { name: tool, arguments: args } })
-    if (!call.response.ok) return refusedOrFailed(call.response)
-    if (!call.message?.result) return { ok: false, reason: `failed`, error: call.message?.error?.message?.slice(0, 300) ?? `no tools/call answer` }
-    return { ok: true, annotations, result: call.message.result }
   } catch (e) {
-    return { ok: false, reason: `failed`, error: e instanceof McpHttpError ? e.message : `the connection failed` }
-  } finally {
-    if (session.sessionId) {
-      void mcpFetch(url, { method: `DELETE`, headers: { ...headers, "mcp-session-id": session.sessionId } }).catch(() => undefined)
-    }
+    const error = upstreamError(e)
+    return { ok: false, reason: error.kind === `refused` ? `refused` : `failed`, error: error.message }
   }
 }

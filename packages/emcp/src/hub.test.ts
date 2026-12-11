@@ -2,7 +2,21 @@
 import { describe, expect, test } from "bun:test"
 
 import fixture from "../fixtures/hub.json" with { type: "json" }
-import { type HubGrant, type HubOutcome, type HubServer, hubAuditRow, hubRoute, hubServerNameValid, hubToolList } from "./hub"
+import {
+  type EventStreamInput,
+  eventStreamOpen,
+  eventStreamStep,
+  type HubGrant,
+  type HubOutcome,
+  type HubServer,
+  hubAuditRow,
+  hubRoute,
+  hubServerNameValid,
+  hubToolList,
+  listChangedAction,
+  reconnectDelayMs,
+  type StreamForward,
+} from "./hub"
 
 const servers = fixture.servers as HubServer[]
 
@@ -58,6 +72,29 @@ describe(`createdAt`, () => {
         createdAtMs: entry.ms,
       })
       expect(row.createdAt).toBe(entry.expected)
+    })
+  }
+})
+
+describe(`events: listChangedAction`, () => {
+  for (const entry of fixture.events.listChangedCases) test(entry.method, () => expect(listChangedAction(entry.method)).toBe(entry.expected as never))
+})
+
+describe(`events: reconnectDelayMs`, () => {
+  for (const entry of fixture.events.reconnectCases) test(String(entry.attempt), () => expect(reconnectDelayMs(entry.attempt)).toBe(entry.expected))
+})
+
+describe(`events: eventStreamStep`, () => {
+  for (const entry of fixture.events.streamCases) {
+    test(entry.name, () => {
+      let state = eventStreamOpen(entry.subscriptionId, entry.cursor)
+      const forward: StreamForward[] = []
+      for (const input of entry.inputs) {
+        const out = eventStreamStep(state, input as EventStreamInput)
+        state = out.state
+        forward.push(...out.forward)
+      }
+      expect({ forward, cursor: state.cursor, heartbeatMs: state.heartbeatMs, ended: state.ended, lastError: state.lastError }).toEqual(entry.expected as never)
     })
   }
 })

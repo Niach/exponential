@@ -192,6 +192,11 @@ export function cloudDiskKeySlot(id: string): VaultSlot {
   return { table: `cloud_devices`, column: `disk_key_ciphertext`, rowId: id }
 }
 
+/** #EXP-2680: an upstream MCP event subscription's `whsec_` webhook secret. */
+export function eventSubscriptionSlot(id: string): VaultSlot {
+  return { table: `mcp_event_subscriptions`, column: `secret_ciphertext`, rowId: id }
+}
+
 /** #EXP-2679: an MCP events webhook subscription's signing secret (the
  *  current one; `previous` = the rotated one still dual-signing). */
 export function eventWebhookSecretSlot(id: string, previous = false): VaultSlot {

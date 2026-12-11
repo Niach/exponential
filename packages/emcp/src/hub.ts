@@ -105,3 +105,91 @@ export function hubAuditRow(input: {
     createdAt: new Date(input.createdAtMs).toISOString(),
   }
 }
+
+// #EXP-2680 (event core P5, fixtures/hub.json `events`): the hub forwards an
+// upstream's `list_changed` and, for a device-routed server, its
+// `events/stream` (SEP-3415 §Push-Based Delivery) to the server.
+
+export const HUB_EVENTS = fixture.events
+
+/** What a `list_changed` notification of a mounted upstream does. */
+export function listChangedAction(method: string): `refreshTools` | `refreshEvents` | null {
+  if (method === `notifications/tools/list_changed`) return `refreshTools`
+  if (method === `notifications/events/list_changed`) return `refreshEvents`
+  return null
+}
+
+/** The wait before reopening a stream after `attempt` failures (no jitter). */
+export function reconnectDelayMs(attempt: number): number {
+  return Math.min(HUB_EVENTS.reconnect.maxMs, HUB_EVENTS.reconnect.baseMs * 2 ** Math.min(attempt, 30))
+}
+
+export type StreamForward =
+  | { kind: `event`; eventId: string; name: string; timestamp: string; data: unknown; cursor: string | null }
+  | { kind: `gap`; cursor: string }
+  | { kind: `terminated`; error: Record<string, unknown> }
+
+export interface EventStreamState {
+  subscriptionId: string | number
+  cursor: string | null
+  heartbeatMs: number
+  lastAt: number
+  ended: `terminated` | `graceful` | `dead` | null
+  lastError: string | null
+}
+
+export type EventStreamInput =
+  | { at: number; notification: { method: string; params?: Record<string, unknown> } }
+  | { at: number; result: Record<string, unknown> }
+  | { at: number; tick: true }
+
+const SUBSCRIPTION_ID_KEY = `io.modelcontextprotocol/subscriptionId`
+
+/** A stream just opened from `cursor` at `at`. */
+export function eventStreamOpen(subscriptionId: string | number, cursor: string | null, at = 0): EventStreamState {
+  return { subscriptionId, cursor, heartbeatMs: HUB_EVENTS.heartbeatMs, lastAt: at, ended: null, lastError: null }
+}
+
+/** One input into the stream: the next state and what to forward. */
+export function eventStreamStep(state: EventStreamState, input: EventStreamInput): { state: EventStreamState; forward: StreamForward[] } {
+  if (state.ended) return { state, forward: [] }
+  if (`tick` in input) {
+    const dead = input.at - state.lastAt >= HUB_EVENTS.deadAfterHeartbeats * state.heartbeatMs
+    return { state: dead ? { ...state, ended: `dead` } : state, forward: [] }
+  }
+  if (`result` in input) return { state: { ...state, ended: `graceful` }, forward: [] }
+  const params = input.notification.params ?? {}
+  const meta = params._meta as Record<string, unknown> | undefined
+  if (meta?.[SUBSCRIPTION_ID_KEY] !== state.subscriptionId) return { state, forward: [] }
+  const next: EventStreamState = { ...state, lastAt: input.at }
+  const cursor = typeof params.cursor === `string` ? params.cursor : null
+  switch (input.notification.method) {
+    case `notifications/events/active`: {
+      if (cursor !== null) next.cursor = cursor
+      if (typeof params.heartbeatMs === `number` && params.heartbeatMs > 0) next.heartbeatMs = params.heartbeatMs
+      return { state: next, forward: params.truncated === true && cursor !== null ? [{ kind: `gap`, cursor }] : [] }
+    }
+    case `notifications/events/event`: {
+      if (typeof params.eventId !== `string` || typeof params.name !== `string` || typeof params.timestamp !== `string`) return { state: next, forward: [] }
+      if (cursor !== null) next.cursor = cursor
+      return {
+        state: next,
+        forward: [{ kind: `event`, eventId: params.eventId, name: params.name, timestamp: params.timestamp, data: params.data ?? null, cursor }],
+      }
+    }
+    case `notifications/events/heartbeat`:
+      if (cursor !== null) next.cursor = cursor
+      return { state: next, forward: [] }
+    case `notifications/events/error`: {
+      const error = params.error as { message?: unknown } | undefined
+      next.lastError = typeof error?.message === `string` ? error.message : `error`
+      return { state: next, forward: [] }
+    }
+    case `notifications/events/terminated`: {
+      const error = (params.error && typeof params.error === `object` ? params.error : {}) as Record<string, unknown>
+      return { state: { ...next, ended: `terminated` }, forward: [{ kind: `terminated`, error }] }
+    }
+    default:
+      return { state: next, forward: [] }
+  }
+}

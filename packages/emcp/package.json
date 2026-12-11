@@ -23,6 +23,7 @@
     "./hub": "./src/hub.ts",
     "./automations": "./src/automations.ts",
     "./webhooks": "./src/webhooks.ts",
+    "./upstream-events": "./src/upstream-events.ts",
     "./deletes": "./src/deletes.ts",
     "./duplicates": "./src/duplicates.ts",
     "./issue-origin": "./src/issue-origin.ts",

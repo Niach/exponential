@@ -51,6 +51,7 @@ use serde_json::{json, Map, Value};
 
 pub use crate::contract::hub::{AuditRow, HubGrant, HubOutcome};
 use crate::contract::hub::{self as rules, RowInput};
+use crate::contract::events::{list_changed_action, ListChangedAction};
 use crate::contract::hub_client::{self as client_rules, copy, SkillEntry, TaskStatus};
 pub use crate::contract::hub_client::TaskTrace;
 use crate::server::{error_result, Refusal, UNKNOWN_TOOL_CODE};
@@ -208,13 +209,14 @@ struct Mounted {
     scope: Option<(SessionId, String)>,
     /// The upstream's connected client (one handshake per mount).
     client: Mutex<Option<Client>>,
-    /// The tools, listed once ([`Hub::refresh`] lists them again).
-    tools: Mutex<Option<Vec<Value>>>,
+    /// The tools, listed once ([`Hub::refresh`] lists them again; #EXP-2680:
+    /// so does the server's `notifications/tools/list_changed`).
+    tools: Arc<Mutex<Option<Vec<Value>>>>,
 }
 
 impl Mounted {
     fn new(mount: Mount, scope: Option<(SessionId, String)>) -> Arc<Mounted> {
-        Arc::new(Mounted { mount: RwLock::new(mount), scope, client: Mutex::new(None), tools: Mutex::new(None) })
+        Arc::new(Mounted { mount: RwLock::new(mount), scope, client: Mutex::new(None), tools: Arc::new(Mutex::new(None)) })
     }
 
     fn provider(&self) -> Option<Arc<dyn ToolProvider>> {
@@ -242,6 +244,17 @@ impl Mounted {
             Mount::Provider(_) => return Err(ClientError::Transport(format!("{name} is not an MCP server"))),
         }
         .inspect_err(|err| log::warn!("[emcp] hub: initialize {name} failed: {err}"))?;
+        // #EXP-2680 (hub.json `events.listChangedCases`): the server's
+        // list_changed drops the cached tools (one listen per connection,
+        // closed with it).
+        let tools = Arc::downgrade(&self.tools);
+        client.listen_list_changed(move |method| {
+            if list_changed_action(method) == Some(ListChangedAction::RefreshTools) {
+                if let Some(tools) = tools.upgrade() {
+                    *tools.lock().unwrap() = None;
+                }
+            }
+        });
         *slot = Some(client.clone());
         Ok(client)
     }

@@ -2409,6 +2409,13 @@
       "when": 1796905716430,
       "tag": "0344_vapp347_app_event_handlers",
       "breakpoints": true
+    },
+    {
+      "idx": 344,
+      "version": "7",
+      "when": 1796953994342,
+      "tag": "0345_exp2680_mcp_event_subscriptions",
+      "breakpoints": true
     }
   ]
 }

@@ -4987,6 +4987,53 @@ export const mcpDeviceCalls = pgTable(
   (table) => [index(`idx_mcp_device_calls_expires`).on(table.expiresAt)]
 )
 
+// #EXP-2680 (event core P5, @exp/emcp upstream.json `events`): ONE
+// subscription to an upstream MCP server's event (SEP-3415), made by a team
+// owner for the team (`app_id` null) or for an app binding (`app_id`), acting
+// as that owner's connection (`user_id`). `delivery` = `webhook` (the server
+// POSTs to /api/mcp-events/<id>, signed with the vault-sealed `whsec_`
+// secret; `upstream_id` = its `sub_...` id, refreshed before
+// `refresh_before`), `poll` (the watchdog polls from `cursor` at
+// `next_poll_at`) or `device` (the member's device hub streams it and
+// forwards occurrences). Each occurrence becomes one team event
+// `upstream.<server>.<name>`. SERVER-ONLY, never a shape (no client floor).
+export const mcpEventSubscriptions = pgTable(
+  `mcp_event_subscriptions`,
+  {
+    id: uuidPk(),
+    teamId: uuid(`team_id`)
+      .notNull()
+      .references(() => teams.id, { onDelete: `cascade` }),
+    serverId: uuid(`server_id`)
+      .notNull()
+      .references(() => mcpServers.id, { onDelete: `cascade` }),
+    appId: uuid(`app_id`).references((): AnyPgColumn => apps.id, { onDelete: `cascade` }),
+    userId: text(`user_id`)
+      .notNull()
+      .references(() => users.id, { onDelete: `cascade` }),
+    name: varchar({ length: 255 }).notNull(),
+    arguments: jsonb().$type<Record<string, unknown>>().notNull().default(sql`'{}'::jsonb`),
+    // sha256 of the canonical JSON of `arguments`: the identity (§Subscription identity).
+    argsKey: varchar(`args_key`, { length: 71 }).notNull(),
+    // Documented varchar: webhook | poll | device.
+    delivery: varchar({ length: 16 }).notNull(),
+    // Documented varchar: pending | active | failed.
+    status: varchar({ length: 16 }).notNull().default(`pending`),
+    error: text(),
+    cursor: text(),
+    upstreamId: varchar(`upstream_id`, { length: 255 }),
+    secretCiphertext: text(`secret_ciphertext`),
+    refreshBefore: timestamp(`refresh_before`, { withTimezone: true }),
+    nextPollAt: timestamp(`next_poll_at`, { withTimezone: true }),
+    ...timestamps,
+  },
+  (table) => [
+    unique(`mcp_event_subscriptions_identity`).on(table.serverId, table.appId, table.name, table.argsKey).nullsNotDistinct(),
+    index(`idx_mcp_event_subscriptions_team`).on(table.teamId),
+    index(`idx_mcp_event_subscriptions_poll`).on(table.nextPollAt).where(sql`delivery = 'poll'`),
+  ]
+)
+
 // The RFC 7591 dynamic-registration cache: one client per (issuer,
 // redirect_uri, registration_endpoint), shared by every team and member of
 // the instance (a CIMD provider needs no row — the client id IS our
@@ -6057,6 +6104,7 @@ export type CiJob = InferSelectModel<typeof ciJobs>
 export type Repository = InferSelectModel<typeof repositories>
 export type McpServer = InferSelectModel<typeof mcpServers>
 export type McpDeviceCall = InferSelectModel<typeof mcpDeviceCalls>
+export type McpEventSubscription = InferSelectModel<typeof mcpEventSubscriptions>
 export type McpCredential = InferSelectModel<typeof mcpCredentials>
 export type McpOauthClient = InferSelectModel<typeof mcpOauthClients>
 export type McpOauthFlow = InferSelectModel<typeof mcpOauthFlows>

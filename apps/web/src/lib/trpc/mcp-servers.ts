@@ -57,6 +57,9 @@ import { safeReturnTo } from "@/lib/emcp/upstream/urls"
 import { McpHttpError } from "@/lib/emcp/upstream/net"
 import { McpOauthError } from "@/lib/emcp/upstream/oauth-client"
 import { listMcpServerTools, probeMcpServer, testMcpServer, type UpstreamToolRow } from "@/lib/emcp/upstream/mcp-client"
+import { deviceEventSubscriptions, deviceEvents } from "@/lib/emcp/upstream/events"
+import { UPSTREAM_EVENTS } from "@exp/emcp/upstream-events"
+import type { StreamForward } from "@exp/emcp/hub"
 import { claimDeviceCall } from "@/lib/emcp/upstream/device-call"
 import { mcpUrlAllowed } from "@exp/emcp/upstream"
 import { sessionLaunchPick, sessionLaunchTeams, uniqueLaunchNames } from "@/lib/agents/team-picks"
@@ -548,6 +551,60 @@ export const mcpServersRouter = router({
       const claimed = await claimDeviceCall({ callId: input.callId, userId: ctx.session.user.id, steerDeviceId: input.deviceId })
       if (!claimed) throw new TRPCError({ code: `NOT_FOUND`, message: `No such call` })
       return claimed
+    }),
+
+  // #EXP-2680 (@exp/emcp upstream.json `events.device`, hub.json `events`):
+  // the device half of an upstream MCP event subscription on a stdio/LAN
+  // server. The device lists its subscriptions (each with the server resolved
+  // with the caller's OWN credential) and forwards what its `events/stream`
+  // delivered; every miss is the same NOT_FOUND. Additive: checked against
+  // desktop + CLI 0.14.202, which never call them.
+  deviceEventSubscriptions: authedProcedure
+    .input(z.object({ deviceId: z.string().min(1).max(128) }))
+    .query(async ({ ctx, input }) => {
+      if (await isAgentApiKeySession(ctx.db, ctx.session)) {
+        throw new TRPCError({ code: `FORBIDDEN`, message: `An agent's key never streams device events.` })
+      }
+      return deviceEventSubscriptions({ userId: ctx.session.user.id, steerDeviceId: input.deviceId })
+    }),
+
+  deviceEvents: authedProcedure
+    .input(
+      z.object({
+        deviceId: z.string().min(1).max(128),
+        subscriptionId: z.string().uuid(),
+        cursor: z.string().max(4096).nullable(),
+        items: z
+          .array(
+            z.discriminatedUnion(`kind`, [
+              z.object({
+                kind: z.literal(`event`),
+                eventId: z.string().min(1).max(1024),
+                name: z.string().min(1).max(255),
+                timestamp: z.string().max(64),
+                data: z.unknown(),
+                cursor: z.string().max(4096).nullable(),
+              }),
+              z.object({ kind: z.literal(`gap`), cursor: z.string().max(4096) }),
+              z.object({ kind: z.literal(`terminated`), error: z.record(z.string(), z.unknown()) }),
+            ])
+          )
+          .max(UPSTREAM_EVENTS.device.batchMax),
+      })
+    )
+    .mutation(async ({ ctx, input }) => {
+      if (await isAgentApiKeySession(ctx.db, ctx.session)) {
+        throw new TRPCError({ code: `FORBIDDEN`, message: `An agent's key never streams device events.` })
+      }
+      const done = await deviceEvents({
+        userId: ctx.session.user.id,
+        steerDeviceId: input.deviceId,
+        subscriptionId: input.subscriptionId,
+        items: input.items as StreamForward[],
+        cursor: input.cursor,
+      })
+      if (!done) throw new TRPCError({ code: `NOT_FOUND`, message: `No such subscription` })
+      return done
     }),
 
   // Credentials and flows cascade with the server.

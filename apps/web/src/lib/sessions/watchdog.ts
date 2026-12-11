@@ -88,6 +88,8 @@ export interface WatchdogRun {
   callReports: { stored: number; closed: number }
   /** #VAPP-239: device-routed upstream calls past their life. */
   deviceCallsPruned: number
+  // #EXP-2680: upstream MCP event subscriptions polled / refreshed (null = the run failed).
+  upstreamEvents: { polled: number; emitted: number; refreshed: number; failed: number } | null
   /** EXP-1610: PRs whose CI check sat queued too long, flagged once. */
   checksQueued: number
   checksSwept: number
@@ -1065,6 +1067,12 @@ export async function runWatchdog(now: Date = new Date()): Promise<WatchdogRun> 
     hookNoncesPruned: await import(`@/lib/apps/webhooks`).then((m) => m.pruneHookNonces(now)).catch((err) => {
       console.error(`[watchdog] hook nonces failed`, err)
       return 0
+    }),
+    // #EXP-2680: poll the due upstream MCP event subscriptions, refresh the
+    // webhook ones near their refreshBefore.
+    upstreamEvents: await import(`@/lib/emcp/upstream/events`).then((m) => m.runUpstreamEventSubscriptions(now)).catch((err) => {
+      console.error(`[watchdog] upstream events failed`, err)
+      return null
     }),
     // #VAPP-347: the apps' log replay from their cursors (express-events.json
     // REPLAY), then their claims past the event retention.
