@@ -15,10 +15,10 @@
  *   [--min-age-hours 24] [--keep <train id>,<train id>] [--list]
  */
 import {
+  listGithubTrainRefs as listTrainRefs,
   planTrainRefSweep,
   SWEEP_DEFAULT_LIMIT,
   SWEEP_MIN_AGE_MS,
-  type TrainRefEntry,
 } from "@/lib/merge-train/sweep-train-refs"
 
 function flag(name: string): string | null {
@@ -30,40 +30,6 @@ const API = `https://api.github.com`
 
 function headers(token: string): Record<string, string> {
   return { Authorization: `Bearer ${token}`, Accept: `application/vnd.github+json`, "X-GitHub-Api-Version": `2022-11-28` }
-}
-
-/** Every `exp-train/*` branch with its head's commit date (GraphQL, 100 a page). */
-async function listTrainRefs(repo: string, token: string): Promise<TrainRefEntry[]> {
-  const [owner, name] = repo.split(`/`)
-  const query = `query($owner: String!, $name: String!, $after: String) {
-    repository(owner: $owner, name: $name) {
-      refs(refPrefix: "refs/heads/exp-train/", first: 100, after: $after) {
-        pageInfo { hasNextPage endCursor }
-        nodes { name target { ... on Commit { committedDate } } }
-      }
-    }
-  }`
-  const out: TrainRefEntry[] = []
-  let after: string | null = null
-  for (;;) {
-    const res = await fetch(`${API}/graphql`, {
-      method: `POST`,
-      headers: headers(token),
-      body: JSON.stringify({ query, variables: { owner, name, after } }),
-    })
-    if (!res.ok) throw new Error(`GitHub GraphQL returned ${res.status}: ${await res.text()}`)
-    const body = (await res.json()) as {
-      errors?: unknown
-      data?: { repository?: { refs: { pageInfo: { hasNextPage: boolean; endCursor: string | null }; nodes: Array<{ name: string; target?: { committedDate?: string } }> } } }
-    }
-    const refs = body.data?.repository?.refs
-    if (body.errors || !refs) throw new Error(`GitHub GraphQL: ${JSON.stringify(body.errors ?? body)}`)
-    for (const node of refs.nodes) {
-      out.push({ name: `exp-train/${node.name}`, committedAt: node.target?.committedDate ? new Date(node.target.committedDate) : null })
-    }
-    if (!refs.pageInfo.hasNextPage) return out
-    after = refs.pageInfo.endCursor
-  }
 }
 
 /** The target database's live trains on `repo` (none without DATABASE_URL). */

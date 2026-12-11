@@ -42,6 +42,7 @@ describe(`uiPlatformsOfPaths`, () => {
         `apps/ios/Exponential/Tests/NavTests.swift`,
         `apps/android/app/src/test/java/A.kt`,
         `apps/desktop/crates/ui/tests/sidebar.rs`,
+        `apps/desktop/crates/ui/src/session_pickup.rs`,
         `packages/ui/src/menu.test.tsx`,
       ])
     ).toEqual([])

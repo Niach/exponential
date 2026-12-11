@@ -402,9 +402,15 @@ impl Engine<'_> {
             }
         }
         // 2. The commands, in policy order, after the repo's setup.
+        //    #FEED-372: a setup that fails is this machine's (a tool missing
+        //    from its PATH), never the unit's: a pipeline error, nobody bounces.
         for step in &steps {
             let Some(command) = &step.command else { continue };
-            if !self.setup() || !(self.run)(command, &self.git.dir) {
+            if !self.setup() {
+                let setup = self.config.setup.clone().unwrap_or_default();
+                return Err(Fail::Error(Error::Invalid(format!("the repo's setup `{setup}` failed on the composing machine"))));
+            }
+            if !(self.run)(command, &self.git.dir) {
                 return Err(Fail::Conflict(step.paths.clone()));
             }
         }

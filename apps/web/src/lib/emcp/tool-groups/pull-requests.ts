@@ -276,8 +276,11 @@ export function registerPullRequestTools(scope: ToolScope) {
         }
         const { pr } = await selectPr(selector)
         // EXP-1709: hold / resume auto-merge (merge-train.json `hold`, `resume`).
-        if (hold !== undefined) {
-          const train = await import(`@/lib/merge-train/worker`)
+        // #FEED-371: the answer always carries the queue state a hold left,
+        // also beside a title/body edit (a hold:false racing another
+        // session's re-hold answered only `checks`, so nobody saw it).
+        const train = hold !== undefined ? await import(`@/lib/merge-train/worker`) : null
+        if (train) {
           await (hold ? train.holdPullRequest : train.resumePullRequest)(pr.id)
           if (title === undefined && body === undefined && draft === undefined) {
             return ok({ ...prRef(pr), mergeQueue: await train.queueReport(pr.id), checks: await prChecks(pr.id) })
@@ -290,7 +293,12 @@ export function registerPullRequestTools(scope: ToolScope) {
           ...(body !== undefined ? { body } : {}),
           ...(draft !== undefined ? { draft } : {}),
         })
-        return ok({ ...prRef(pr), ...(isRecord(result) ? result : {}), checks: await prChecks(pr.id) })
+        return ok({
+          ...prRef(pr),
+          ...(isRecord(result) ? result : {}),
+          ...(train ? { mergeQueue: await train.queueReport(pr.id) } : {}),
+          checks: await prChecks(pr.id),
+        })
       } catch (e) {
         return err(e)
       }

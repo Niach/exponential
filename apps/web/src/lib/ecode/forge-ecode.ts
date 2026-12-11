@@ -470,6 +470,11 @@ export function createEcodeForge(host: EcodeHost): Forge {
     async releasePipelines(repo, live) {
       const { releaseEcodeTrains } = await import(`@/lib/ci/train`)
       await releaseEcodeTrains(host, repo, live)
+      // #EXP-2719: and what the mirror kept of finished runs (hourly).
+      const { sweepBridge } = await import(`@/lib/ci/train-bridge`)
+      await sweepBridge(repo, live).catch((err: unknown) =>
+        console.error(`[merge-train] ${repo.fullName}: sweeping the mirror's train refs failed`, err)
+      )
     },
     // #EXP-2534: a bridged train's ref on the GitHub mirror goes with its run.
     async releasePipeline(repo, trainId) {

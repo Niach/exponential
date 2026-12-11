@@ -225,9 +225,12 @@ function squash(
     }
   }
   // 2. The commands, in policy order, after the repo's setup.
+  //    #FEED-372: a setup that fails is this machine's (a tool missing from
+  //    its PATH), never the unit's: a pipeline error, so nobody bounces.
   for (const step of verdict.steps) {
     if (!step.command) continue
-    if (!setup() || !run(step.command, git.dir)) throw new UnitConflict(step.paths)
+    if (!setup()) throw new Error(`the repo's setup \`${config.setup}\` failed on the composing machine`)
+    if (!run(step.command, git.dir)) throw new UnitConflict(step.paths)
   }
   git.must(`add`, `-A`)
   // 3. A renumber must regenerate exactly what it dropped.

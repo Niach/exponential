@@ -11,8 +11,8 @@
 //! sweep beat ([`sweep`]) reads `/proc` for this user's processes that carry
 //! a session id but live in no scope of that session (nor in a host's own
 //! cgroup: the app's and the daemon's helpers), grouped by cgroup. Each such
-//! group is logged and told to its session ONCE (a device reply, so its
-//! parent hears it through the bus), and the device doctor shows the
+//! group is logged and told to its session ONCE (a device notice: its
+//! parent hears it through the bus, a session watching it does not, #FEED-370), and the device doctor shows the
 //! biggest (`device_doctor::add_escaped`). Nothing that escaped is ever
 //! stopped here: it may be the very server the person asked for.
 //!

@@ -61,3 +61,89 @@ export function planTrainRefSweep(
   const later = stale.slice(limit)
   return { remove: stale.slice(0, limit), kept, later, more: later.length }
 }
+
+// ── #EXP-2719: the standing sweep of a hosted repo's GitHub mirror ──────────
+// The worker drops each finished run's ref in the pass it finished in
+// (`releaseFinished`, an in-memory list): a delete that failed, or a run that
+// finished right before a restart, left its ref for good. The ecode forge's
+// per-pass release now also runs this sweep on the mirror, at most once an
+// hour per repository, with the same plan (live runs, the 24 h guard, the
+// limit), so the backlog clears and nothing stays behind.
+
+const GITHUB_API = `https://api.github.com`
+
+function githubHeaders(token: string): Record<string, string> {
+  return { Authorization: `Bearer ${token}`, Accept: `application/vnd.github+json`, "X-GitHub-Api-Version": `2022-11-28` }
+}
+
+/** Every `exp-train/*` branch of a GitHub repo with its head's commit date
+ *  (GraphQL, 100 a page). */
+export async function listGithubTrainRefs(repo: string, token: string, fetchImpl: typeof fetch = fetch): Promise<TrainRefEntry[]> {
+  const [owner, name] = repo.split(`/`)
+  const query = `query($owner: String!, $name: String!, $after: String) {
+    repository(owner: $owner, name: $name) {
+      refs(refPrefix: "refs/heads/${TRAIN_REF_PREFIX}", first: 100, after: $after) {
+        pageInfo { hasNextPage endCursor }
+        nodes { name target { ... on Commit { committedDate } } }
+      }
+    }
+  }`
+  const out: TrainRefEntry[] = []
+  let after: string | null = null
+  for (;;) {
+    const res = await fetchImpl(`${GITHUB_API}/graphql`, {
+      method: `POST`,
+      headers: githubHeaders(token),
+      body: JSON.stringify({ query, variables: { owner, name, after } }),
+    })
+    if (!res.ok) throw new Error(`GitHub GraphQL returned ${res.status}: ${await res.text()}`)
+    const body = (await res.json()) as {
+      errors?: unknown
+      data?: { repository?: { refs: { pageInfo: { hasNextPage: boolean; endCursor: string | null }; nodes: Array<{ name: string; target?: { committedDate?: string } }> } } }
+    }
+    const refs = body.data?.repository?.refs
+    if (body.errors || !refs) throw new Error(`GitHub GraphQL: ${JSON.stringify(body.errors ?? body)}`)
+    for (const node of refs.nodes) {
+      out.push({ name: `${TRAIN_REF_PREFIX}${node.name}`, committedAt: node.target?.committedDate ? new Date(node.target.committedDate) : null })
+    }
+    if (!refs.pageInfo.hasNextPage) return out
+    after = refs.pageInfo.endCursor
+  }
+}
+
+/** One sweep: list, plan, delete what the plan names (one failure never
+ *  stops the rest). → the refs it deleted. */
+export async function sweepTrainRefs(opts: {
+  list: () => Promise<TrainRefEntry[]>
+  remove: (branch: string) => Promise<unknown>
+  live: ReadonlySet<string>
+  now: Date
+  limit?: number
+}): Promise<string[]> {
+  const plan = planTrainRefSweep(await opts.list(), { now: opts.now, live: opts.live, ...(opts.limit !== undefined ? { limit: opts.limit } : {}) })
+  const deleted: string[] = []
+  for (const ref of plan.remove) {
+    try {
+      await opts.remove(ref.name)
+      deleted.push(ref.name)
+    } catch (error) {
+      console.error(`[merge-train] sweeping ${ref.name} failed`, error)
+    }
+  }
+  return deleted
+}
+
+/** At most one sweep per key every `everyMs`. */
+export const BRIDGE_SWEEP_EVERY_MS = 3_600_000
+const lastSweep = new Map<string, number>()
+
+export function sweepDue(key: string, now: Date, everyMs: number = BRIDGE_SWEEP_EVERY_MS): boolean {
+  const last = lastSweep.get(key)
+  if (last !== undefined && now.getTime() - last < everyMs) return false
+  lastSweep.set(key, now.getTime())
+  return true
+}
+
+export function resetSweepsForTests(): void {
+  lastSweep.clear()
+}

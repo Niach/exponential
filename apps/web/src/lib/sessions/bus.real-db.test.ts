@@ -359,6 +359,21 @@ describe.skipIf(!ready.ok)(`the bus: a child's transitions reach its parent`, ()
 })
 
 describe.skipIf(!ready.ok)(`the bus: watchers (wakeOn) and answers`, () => {
+  it(`#FEED-370: a device notice about a child reaches its parent, never a sibling that watches it`, async () => {
+    const w = await world()
+    const rootId = await w.root()
+    const childId = await w.child(rootId, `rig`)
+    const sibling = await w.child(rootId, `parked`)
+    await sendSession({ userId: w.owner, callerSessionId: sibling, viaMcp: true, input: { sessionId: sibling, wakeOn: [childId] } })
+    await w.host.claim({ sessionId: childId, deviceId: w.deviceId })
+    await w.host.reply({ sessionId: childId, body: `bash (pid 7, exp-9fc1-lag-gpu.service) runs outside its run.`, notice: true })
+    expect((await fromChild(sibling, childId)).filter((m) => m.card === null)).toEqual([])
+    expect((await fromChild(rootId, childId)).filter((m) => m.card === null)).toMatchObject([{ consumedAt: null }])
+    // A real turn still wakes the watching sibling.
+    await w.host.reply({ sessionId: childId, body: `Rig done.` })
+    expect((await fromChild(sibling, childId)).filter((m) => m.card === null)).toMatchObject([{ body: `Rig done.` }])
+  })
+
   it(`wakeOn makes the CALLER a listener until the watched session ends`, async () => {
     const w = await world()
     const watcher = await w.root(`watcher`)
