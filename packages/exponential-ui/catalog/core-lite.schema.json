@@ -20735,6 +20735,10 @@
         "separatorBefore": {
           "type": "boolean",
           "description": "A divider before this tab (a new group)."
+        },
+        "disabled": {
+          "type": "boolean",
+          "description": "Shows the tab muted and refuses it."
         }
       },
       "required": [

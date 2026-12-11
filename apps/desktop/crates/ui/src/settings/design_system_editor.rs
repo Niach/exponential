@@ -6,7 +6,7 @@
 //! CHAT ([`DesignSystemChat`]: the viewer's in-place editor session over THE
 //! composer, its first send `sessions.send {designSystemId}`) : the TAB pane
 //! (`5 : 7`, a hairline between) whose genUI Tabs pick Preview (the mode
-//! Segmented over the specimen of the EDITED document, THE THEMED RENDER),
+//! Tabs over the specimen of the EDITED document, THE THEMED RENDER),
 //! Tokens (THE TOKEN EDITOR, data-driven from `tokenGroups`) or Details
 //! (name, description, guidance, the extensions and sources, a linked
 //! source's Unlink).
@@ -594,7 +594,7 @@ fn token_row(gi: usize, fi: usize, field: &TokenField) -> Value {
 }
 
 /// THE TOKEN EDITOR: one Section per `tokenGroups` entry (the colour
-/// group's mode Segmented first), a Group of its rows.
+/// group's mode Tabs first), a Group of its rows.
 fn tokens_nodes() -> Value {
     let groups: Vec<Value> = spec::TOKEN_GROUPS
         .iter()
@@ -603,7 +603,7 @@ fn tokens_nodes() -> Value {
             let rows: Vec<Value> = group.fields.iter().enumerate().map(|(fi, field)| token_row(gi, fi, field)).collect();
             let mut children = Vec::new();
             if group.mode_switch {
-                children.push(json!({"id": format!("g{gi}_mode"), "component": "Segmented", "props": {"items": mode_items(), "value": path("/pane/colorMode"), "size": "sm"},
+                children.push(json!({"id": format!("g{gi}_mode"), "component": "Tabs", "props": {"tabs": mode_items(), "value": path("/pane/colorMode"), "variant": "pill"},
                     "on": {"change": {"event": {"name": "colorMode"}}}}));
             }
             children.push(json!({"id": format!("g{gi}_group"), "component": "Group", "children": rows}));

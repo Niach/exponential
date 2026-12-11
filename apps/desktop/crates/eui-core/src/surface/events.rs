@@ -521,6 +521,8 @@ impl Surface {
             return out;
         }
         match (owner_component.as_str(), part.as_deref(), event) {
+            // #EXP-2696: a disabled tab ignores presses.
+            ("Tabs", Some("tab"), "press") if n.props.get("disabled").and_then(Value::as_bool) == Some(true) => {}
             ("Tabs", Some("tab"), "press") => {
                 let value = n.props.get("value").map(js).unwrap_or_default();
                 self.subtree_pending.insert(owner_id.clone());

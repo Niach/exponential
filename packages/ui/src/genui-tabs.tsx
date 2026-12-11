@@ -45,6 +45,8 @@ export interface GenuiTab {
   separatorBefore?: boolean
   /** The count after the label (muted). */
   count?: number
+  /** Muted and refuses presses (the catalog's `tab.disabled`). */
+  disabled?: boolean
   /** Stamped on the tab's header as `data-testid`. */
   testId?: string
   /** More `data-*` stamped on the tab's header (a `menuProps` target). */
@@ -260,6 +262,7 @@ function TabsSurface({
               ...(tab.iconColor ? { iconColor: tab.iconColor } : {}),
               ...(tab.separatorBefore ? { separatorBefore: true } : {}),
               ...(tab.count !== undefined ? { count: tab.count } : {}),
+              ...(tab.disabled ? { disabled: true } : {}),
             })),
           },
           on: {

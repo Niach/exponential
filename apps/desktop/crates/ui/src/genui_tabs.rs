@@ -126,6 +126,9 @@ pub(crate) fn tabs_tree(id: &str, headers: &[TabHeader], variant: TabsVariant, o
             if tab.separator_before {
                 header["separatorBefore"] = json!(true);
             }
+            if tab.disabled {
+                header["disabled"] = json!(true);
+            }
             header
         })
         .collect();

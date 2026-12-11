@@ -173,7 +173,21 @@ impl Builder<'_, '_> {
         if let Some(count) = tab.get("count") {
             props["count"] = count.clone();
         }
+        if tab.get("disabled").and_then(Value::as_bool) == Some(true) {
+            props["disabled"] = json!(true);
+        }
         props
+    }
+
+    /// #EXP-2696: a `disabled` tab is muted (its recipe's `disabled` state)
+    /// and takes no press, focus or key; else a pressable header.
+    fn tab_pressable(&mut self, t: u32, tab: &Value) {
+        if tab.get("disabled").and_then(Value::as_bool) == Some(true) {
+            self.add_state(t, "disabled");
+            self.nodes[t as usize].pressable = false;
+        } else {
+            self.nodes[t as usize].pressable = true;
+        }
     }
 
     /// VAPP-279: the `strip` header row (the IDE's work tabs): per tab an
@@ -228,7 +242,7 @@ impl Builder<'_, '_> {
             if selected {
                 self.add_state(t, "selected");
             }
-            self.nodes[t as usize].pressable = true;
+            self.tab_pressable(t, tab);
             if closable {
                 let name = tab.get("label").map(js).unwrap_or_default();
                 let label = self.string_with("closeTab", &[("name", &name)]);
@@ -297,7 +311,7 @@ impl Builder<'_, '_> {
             if thumbed && selected {
                 self.drop_selected_fill(t);
             }
-            self.nodes[t as usize].pressable = true;
+            self.tab_pressable(t, tab);
             // EXP-1259: the close glyph after the title (`closable`); a
             // `hover` one shows while its tab (or itself) is hovered or
             // focused: the surface lends it the tab's states.

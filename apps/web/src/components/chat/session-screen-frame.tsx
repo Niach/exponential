@@ -95,7 +95,7 @@ export interface SessionScreenFrameProps {
  *  by its count (none for null). #FEED-239: pressing ANY tab, the active one
  *  too, closes the opened item; a wide app's strip has no Chat tab, so while
  *  the chat is full width none is selected. #EXP-1834: an empty tab is
- *  never opened (the screen falls back; `strict` snaps the press back). */
+ *  muted and never opened (the catalog's `tab.disabled`). */
 export function SessionScreenTabs({
   screen,
   onTab,
@@ -126,6 +126,7 @@ export function SessionScreenTabs({
           value: tab.id,
           label: tab.label,
           ...(tab.count !== null ? { count: tab.count } : {}),
+          ...(tab.disabled ? { disabled: true } : {}),
         }))}
       />
     </div>
