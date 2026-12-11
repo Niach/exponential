@@ -29,9 +29,8 @@ use serde_json::{json, Value};
 
 use crate::controls::WebControl as _;
 
-/// THE Tabs' variant. `pill` until genUI's `quiet` (the sliding indicator)
-/// lands in eui-core / eui-gpui; switching is this one line.
-pub(crate) const TABS_VARIANT: &str = "pill";
+/// THE Tabs' variant: genUI's `quiet` (no track, the soft fill slides).
+pub(crate) const TABS_VARIANT: &str = "quiet";
 
 /// A pick: a tab value, a team filter, a `···` row.
 pub(crate) type OnNewPick = Rc<dyn Fn(String, &mut Window, &mut App)>;
@@ -58,35 +57,43 @@ pub(crate) fn tab_icon(tab: &ComposerTab, agents: &[domain::rows::AgentDefRow], 
     }
 }
 
-/// THE Tabs' header list for `tabs` (each with its glyph).
-fn tab_headers(tabs: &[&ComposerTab], icon: &dyn Fn(&ComposerTab) -> String) -> Vec<Value> {
-    tabs.iter().map(|tab| json!({"label": tab.label, "value": tab.value, "icon": icon(tab)})).collect()
+/// An agent tab's colour (its stored `#rrggbb`, else the fixture default);
+/// none for Issue, the Assistant (the brand mark) and devices.
+pub(crate) fn tab_icon_color(tab: &ComposerTab, agents: &[domain::rows::AgentDefRow]) -> Option<String> {
+    if tab.kind != ComposerTabKind::Agent {
+        return None;
+    }
+    let agent = tab.target_id().and_then(|id| agents.iter().find(|agent| agent.id == id))?;
+    if agent.is_assistant() {
+        return None;
+    }
+    Some(agent.color.clone().unwrap_or_else(|| domain::session_tree::CHATS_LIST.agent_defaults.color.clone()))
 }
 
-/// The top row's tabs as ONE genUI tree: the Tabs before the divider (Issue
-/// and the agents), a vertical Separator, the Tabs after it (the devices);
-/// both bound to `/tab`, so the one selected value lights exactly one
-/// header. Pure.
-pub(crate) fn tabs_tree(tabs: &ComposerTabs, icon: &dyn Fn(&ComposerTab) -> String) -> Value {
-    let split = tabs.visible.iter().position(|tab| tab.separator_before).unwrap_or(tabs.visible.len());
-    let (before, after): (Vec<&ComposerTab>, Vec<&ComposerTab>) = (tabs.visible[..split].iter().collect(), tabs.visible[split..].iter().collect());
-    let one = |id: &str, headers: Vec<Value>| {
-        json!({
-            "id": id, "component": "Tabs",
-            "props": {"tabs": headers, "value": {"@path": "/tab"}, "variant": TABS_VARIANT},
-            "on": {"change": {"event": {"name": TABS_CHANGE}}},
-            "style": {"flexShrink": 0},
+/// The top row's tabs as ONE genUI Tabs (`quiet`): the catalog's divider
+/// before the first device (`separatorBefore`), agents' glyphs in their
+/// colour (`iconColor`), bound to `/tab`, so the indicator slides across
+/// the whole row. Pure.
+pub(crate) fn tabs_tree(tabs: &ComposerTabs, icon: &dyn Fn(&ComposerTab) -> String, color: &dyn Fn(&ComposerTab) -> Option<String>) -> Value {
+    let headers: Vec<Value> = tabs
+        .visible
+        .iter()
+        .map(|tab| {
+            let mut header = json!({"label": tab.label, "value": tab.value, "icon": icon(tab)});
+            if let Some(color) = color(tab) {
+                header["iconColor"] = json!(color);
+            }
+            if tab.separator_before {
+                header["separatorBefore"] = json!(true);
+            }
+            header
         })
-    };
-    let mut children = vec![one("new-composer-tabs-main", tab_headers(&before, icon))];
-    if !after.is_empty() {
-        children.push(json!({"id": "new-composer-tabs-divider", "component": "Separator", "props": {"orientation": "vertical"}, "style": {"height": 16, "marginHorizontal": 4}}));
-        children.push(one("new-composer-tabs-devices", tab_headers(&after, icon)));
-    }
+        .collect();
     json!({
-        "id": NEW_COMPOSER.test_ids.tabs, "component": "Box",
-        "style": {"display": "flex", "flexDirection": "row", "alignItems": "center", "minWidth": 0, "overflow": "hidden"},
-        "children": children,
+        "id": NEW_COMPOSER.test_ids.tabs, "component": "Tabs",
+        "props": {"tabs": headers, "value": {"@path": "/tab"}, "variant": TABS_VARIANT},
+        "on": {"change": {"event": {"name": TABS_CHANGE}}},
+        "style": {"flexShrink": 1, "minWidth": 0},
     })
 }
 
@@ -397,20 +404,21 @@ mod tests {
         composer_tabs(&agents, Some("u1"), &devices, None, ComposerFormFactor::Wide)
     }
 
-    /// The tabs: one tree, the divider between the agents and the devices,
-    /// both halves bound to `/tab`, the variant behind [`TABS_VARIANT`].
+    /// The tabs: ONE quiet Tabs bound to `/tab`, the divider before the
+    /// first device, agents tinted, Issue and the Assistant not.
     #[test]
-    fn the_tabs_split_at_the_divider() {
-        let tree = tabs_tree(&sample(), &|tab| tab.value.clone());
-        let children = tree["children"].as_array().unwrap();
-        assert_eq!(children.len(), 3);
-        assert_eq!(children[0]["component"], "Tabs");
-        assert_eq!(children[0]["props"]["variant"], TABS_VARIANT);
-        assert_eq!(children[0]["props"]["value"], json!({"@path": "/tab"}));
-        let labels: Vec<&str> = children[0]["props"]["tabs"].as_array().unwrap().iter().map(|t| t["label"].as_str().unwrap()).collect();
-        assert_eq!(labels, ["Issue", "Assistant", "Builder"]);
-        assert_eq!(children[1]["component"], "Separator");
-        assert_eq!(children[2]["props"]["tabs"][0]["value"], "device:d1");
+    fn the_tabs_are_one_quiet_row() {
+        let tree = tabs_tree(&sample(), &|tab| tab.value.clone(), &|tab| (tab.value == "agent:a1").then(|| "#ff0000".to_string()));
+        assert_eq!(tree["component"], "Tabs");
+        assert_eq!(tree["props"]["variant"], "quiet");
+        assert_eq!(tree["props"]["value"], json!({"@path": "/tab"}));
+        let tabs = tree["props"]["tabs"].as_array().unwrap();
+        let labels: Vec<&str> = tabs.iter().map(|t| t["label"].as_str().unwrap()).collect();
+        assert_eq!(labels, ["Issue", "Assistant", "Builder", "mint"]);
+        assert_eq!(tabs[2]["iconColor"], "#ff0000");
+        assert!(tabs[1].get("iconColor").is_none());
+        assert_eq!(tabs[3]["separatorBefore"], true);
+        assert!(tabs[0].get("separatorBefore").is_none());
     }
 
     /// All teams is the default and the only checked row; the teams sit

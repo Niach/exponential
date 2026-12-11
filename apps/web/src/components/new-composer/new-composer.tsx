@@ -13,6 +13,7 @@ import {
   useComposerFileDrop,
   useDelayedFlag,
   type MenuEntry,
+  agentGlyph,
 } from "@exp/ui"
 import type { User } from "@/db/schema"
 import type { MentionTextareaHandle } from "@/components/mention-textarea"
@@ -48,6 +49,15 @@ const CloseIcon = conceptIcon(`ui-close`)
 const ChevronIcon = conceptIcon(`ui-chevron-down`)
 
 /** The tab's glyph: Issue's concept, an agent's icon, a device. */
+/** An agent tab's colour (its glyph's, `agentGlyph`); none for the rest. */
+function tabIconColor(tab: ComposerTab, model: NewComposerModel): string | undefined {
+  if (tab.kind !== `agent`) return undefined
+  const id = tab.value.slice(`agent:`.length)
+  const agent = model.launch.agentRow?.agents.find((row) => row.id === id)
+  if (!agent || agent.role === `assistant`) return undefined
+  return agentGlyph(agent).color
+}
+
 function tabIcon(tab: ComposerTab, model: NewComposerModel): string {
   if (tab.kind === `issue`) return `nav-create-issue`
   if (tab.kind === `device`) return `ui-device`
@@ -128,6 +138,7 @@ export function NewComposer({
     value: tab.value,
     label: tab.label,
     icon: tabIcon(tab, model),
+    iconColor: tabIconColor(tab, model),
     separatorBefore: tab.separatorBefore,
   }))
 

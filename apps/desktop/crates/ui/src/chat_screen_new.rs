@@ -521,6 +521,7 @@ impl ChatScreenView {
             .map(|tab| (tab.value.clone(), crate::new_composer::tab_icon(tab, &agents, icon_cx)))
             .collect();
         let icon = |tab: &ComposerTab| icons.get(&tab.value).cloned().unwrap_or_default();
+        let color = |tab: &ComposerTab| crate::new_composer::tab_icon_color(tab, &agents);
         let key = if self.in_dialog() { "dialog" } else { "home" };
         let view = cx.entity().downgrade();
         let pick: crate::new_composer::OnNewPick = Rc::new({
@@ -531,7 +532,7 @@ impl ChatScreenView {
                 }
             }
         });
-        let tree = crate::new_composer::tabs_tree(&tabs, &icon);
+        let tree = crate::new_composer::tabs_tree(&tabs, &icon, &color);
         let tabs_el = crate::new_composer::tabs_element(key, tree, tabs.selected.clone(), pick.clone());
         let can_discard = self.has_content(cx);
         let more_pick: crate::new_composer::OnNewPick = Rc::new({
