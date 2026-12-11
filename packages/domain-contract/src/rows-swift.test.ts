@@ -40,12 +40,17 @@ describe(`rows-swift`, () => {
   it(`keeps the store's drops and local columns`, () => {
     const names = (table: string) => storeColumns(table).map((column) => column.name)
     expect(names(`issue_labels`)).not.toContain(`board_id`)
-    expect(names(`sessions`)).toContain(`plan_mode`)
     expect(names(`sessions`)).not.toContain(`subagent_key`)
-    // PII stays server-side, the local columns stay declared.
-    expect(names(`issue_subscribers`)).toContain(`email`)
-    expect(names(`team_invites`)).toContain(`token`)
-    expect(entityFields(`sessions`).map((field) => field.column)).not.toContain(`plan_mode`)
+    // #EXP-2709: the columns no shape sends left the store at the iOS floor (v129).
+    for (const [table, column] of [
+      [`sessions`, `plan_mode`],
+      [`issue_subscribers`, `email`],
+      [`team_invites`, `token`],
+      [`comments`, `kind`],
+    ]) {
+      expect(names(table)).not.toContain(column)
+      expect(entityFields(table).map((field) => field.column)).not.toContain(column)
+    }
   })
 
   it(`names no unused preset`, () => {
