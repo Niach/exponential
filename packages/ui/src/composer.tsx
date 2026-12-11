@@ -147,10 +147,13 @@ function Composer({
       )}
       {strip}
       {flat ? (
-        <div data-layout="flat" className="flex items-end gap-1 px-1.5">
+        // #EXP-2696: one line while the text keeps 10rem beside the values
+        // and actions; a narrower card (a side pane) wraps them under the
+        // text, right-aligned, where the values ellipsize before `+` / send.
+        <div data-layout="flat" className="flex flex-wrap items-end gap-x-1 px-1.5">
           <div className="flex shrink-0 items-center gap-0.5 pb-1.5">{tools}</div>
-          <div className="min-w-0 flex-1">{children}</div>
-          <div className="flex shrink-0 items-center gap-1 pb-1">{submit}</div>
+          <div className="min-w-0 flex-1 basis-40">{children}</div>
+          <div className="ml-auto flex min-w-0 max-w-full items-center gap-1 pb-1">{submit}</div>
         </div>
       ) : inline ? (
         <div className="flex items-end gap-1">

@@ -846,7 +846,7 @@ export function SessionComposer({
         }
         submit={
           <>
-            <span data-testid="session-composer-context" className="inline-flex min-w-0 max-w-[50vw] items-center overflow-hidden pb-0.5 max-md:max-w-[calc(100vw-9rem)]">
+            <span data-testid="session-composer-context" className="inline-flex min-w-0 max-w-[50vw] shrink items-center overflow-hidden pb-0.5 max-md:max-w-[calc(100vw-9rem)]">
               <ComposerContextRow
                 className="px-0"
                 start={teamsPick ? <TeamScopePill pick={teamsPick} subtle disabled={sending || (row !== null && ended && appId === undefined)} /> : null}
