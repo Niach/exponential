@@ -30,10 +30,16 @@ fetch_minisign() {
     echo "::warning::the minisign release download failed; using the distro's minisign"
     if ! command -v minisign >/dev/null; then
       # The shared mirror fallback (#2668) when the checkout carries it.
-      local apt_mirror
-      apt_mirror="$(dirname "${BASH_SOURCE[0]}")/../apt-mirror/apt-mirror.sh"
-      if [ -f "$apt_mirror" ]; then bash "$apt_mirror" >/dev/null; else sudo apt-get update -qq; fi
-      sudo apt-get install -y -qq minisign >/dev/null
+      local apt_dir
+      apt_dir="$(dirname "${BASH_SOURCE[0]}")/../apt-mirror"
+      if [ -f "$apt_dir/apt-mirror.sh" ]; then bash "$apt_dir/apt-mirror.sh" >/dev/null; fi
+      # #EXP-2699: update + install with retries, loud on a failed update.
+      if [ -f "$apt_dir/apt-install.sh" ]; then
+        bash "$apt_dir/apt-install.sh" -y -qq minisign >/dev/null
+      else
+        sudo apt-get update -qq
+        sudo apt-get install -y -qq minisign >/dev/null
+      fi
     fi
     minisign="$(command -v minisign)"
   fi

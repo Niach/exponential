@@ -35,8 +35,17 @@ docker=0
 install_build_deps() {
   local sudo=""
   [ "$(id -u)" = 0 ] || sudo=sudo
-  $sudo apt-get update -q
-  DEBIAN_FRONTEND=noninteractive $sudo apt-get install -y -q --no-install-recommends "${BUILD_DEPS[@]}"
+  # #EXP-2699: update right before the install, 3 attempts with a backoff.
+  local attempt
+  for attempt in 1 2 3; do
+    if $sudo apt-get update -q &&
+      $sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends "${BUILD_DEPS[@]}"; then
+      return 0
+    fi
+    [ "$attempt" -eq 3 ] || { echo "apt-get failed (attempt $attempt/3); retrying" >&2; sleep $((attempt * 15)); }
+  done
+  echo "::error::apt-get update/install of the Xwayland build deps failed after 3 attempts" >&2
+  return 1
 }
 if [ "${1:-}" = --deps-only ]; then
   install_build_deps
