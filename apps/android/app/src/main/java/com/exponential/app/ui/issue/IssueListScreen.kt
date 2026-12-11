@@ -123,10 +123,9 @@ private const val BOARD_CHIP_MINE = "mine"
 private const val BOARD_CHIP_DRAFTS = "drafts"
 
 /** The board tabs (chats.json `shell.boardChips`, #EXP-1836): All issues ·
- *  My issues N · Drafts N (only while there are drafts) as THE session
- *  screen's segmented strip ([GlassSegmentedControl], hugging segments,
- *  scrolling sideways), left-aligned, each count after its label in muted
- *  text (none at zero). */
+ *  My issues N · Drafts N (only while there are drafts) as THE genUI Tabs
+ *  (#EXP-2696, `pill`, hugging tabs, testId the `boardChip` row),
+ *  left-aligned, each count after its label in muted text (none at zero). */
 @Composable
 private fun BoardChips(
     selected: String,
@@ -146,37 +145,18 @@ private fun BoardChips(
         BOARD_CHIP_DRAFTS -> draftsCount
         else -> null
     }?.takeIf { it > 0 }
-    Box(
+    com.exponential.app.ui.components.GenUiTabsBar(
+        options = chips,
+        selected = selected,
+        label = ::label,
+        onSelect = onSelect,
+        count = ::count,
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 6.dp),
-    ) {
-        Box(Modifier.horizontalScroll(rememberScrollState())) {
-            com.exponential.app.ui.components.GlassSegmentedControl(
-                options = chips,
-                selected = selected,
-                label = ::label,
-                onSelect = onSelect,
-                testTag = { chip -> "${com.exponential.app.domain.Chats.TestIds.BOARD_CHIP}-$chip" },
-                trailing = { chip ->
-                    count(chip)?.let { n ->
-                        {
-                            Spacer(Modifier.width(6.dp))
-                            Text(
-                                "$n",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = TextEmphasis.Tertiary),
-                                maxLines = 1,
-                                softWrap = false,
-                            )
-                        }
-                    }
-                },
-                description = { chip -> count(chip)?.let { "${label(chip)}, $it" } },
-                hug = true,
-            )
-        }
-    }
+            .padding(horizontal = 16.dp, vertical = 6.dp)
+            .testTag(com.exponential.app.domain.Chats.TestIds.BOARD_CHIP),
+        surfaceId = "board-chips",
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

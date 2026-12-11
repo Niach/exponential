@@ -208,6 +208,13 @@ fun NewComposerScreen(
             }
         }
     }
+    // #EXP-2696: an agent's colour on its tab glyph (the Assistant keeps its mark's ink).
+    val tabIconColors = remember(allTabs, agents) {
+        allTabs.mapNotNull { tab ->
+            if (tab.kind != NewComposer.TabKind.Agent) return@mapNotNull null
+            agents.firstOrNull { it.agentId == tab.id }?.takeIf { !it.assistant && it.color.isNotEmpty() }?.let { tab.value to it.color }
+        }.toMap()
+    }
     // The selected tab names the recipient / the machine (never a draft write).
     LaunchedEffect(selected.value) {
         viewModel.showTab(selected.value)
@@ -540,6 +547,7 @@ fun NewComposerScreen(
     NewComposerPage(
         tabs = tabs,
         tabIcons = tabIcons,
+        tabIconColors = tabIconColors,
         onPickTab = viewModel::pickTab,
         onBack = ::leave,
         moreOpen = moreOpen,

@@ -338,7 +338,7 @@ class StyleguideScreenshotsTest {
         )
 
         /** #EXP-1384: the Board tab's root is up (its All issues tab, #EXP-1836). */
-        private val BOARD_ROOT_TAG = "${Chats.TestIds.BOARD_CHIP}-all"
+        private val BOARD_ROOT = genUiTab(Chats.TestIds.BOARD_CHIP, Chats.Copy.BOARD_CHIP_ALL)
 
         /** VAPP-122: the seeded Working hours app, with records (web `DEMO_APP_SLUG`). */
         private const val DEMO_APP_SLUG = "working-hours"
@@ -579,7 +579,7 @@ class StyleguideScreenshotsTest {
         // visibly progresses and fails fast once it settled without APP-5.
         step("board") {
             openTeamItem(TEAM_BOARD_NAME)
-            flow.waitFor(hasTestTag(BOARD_ROOT_TAG), NAV_TIMEOUT)
+            flow.waitFor(BOARD_ROOT, NAV_TIMEOUT)
             waitForFirstBoardSync()
             flow.waitForGone(hasText("Syncing", substring = true), FIRST_SYNC_TIMEOUT)
             flow.settle()
@@ -729,7 +729,7 @@ class StyleguideScreenshotsTest {
             flow.screenshot("sg_issue-comments")
 
             composeRule.onNode(hasContentDescription("Back")).performClick()
-            flow.waitFor(hasTestTag(BOARD_ROOT_TAG), NAV_TIMEOUT)
+            flow.waitFor(BOARD_ROOT, NAV_TIMEOUT)
             flow.settle()
         }
 
@@ -751,7 +751,7 @@ class StyleguideScreenshotsTest {
             flow.screenshot("sg_issue-reporter-comments")
 
             composeRule.onNode(hasContentDescription("Back")).performClick()
-            flow.waitFor(hasTestTag(BOARD_ROOT_TAG), NAV_TIMEOUT)
+            flow.waitFor(BOARD_ROOT, NAV_TIMEOUT)
             flow.settle()
         }
 
@@ -770,7 +770,7 @@ class StyleguideScreenshotsTest {
             flow.settle()
             flow.screenshot("sg_issue-create")
             composeRule.onNode(hasContentDescription("Back")).performClick()
-            flow.waitFor(hasTestTag(BOARD_ROOT_TAG), NAV_TIMEOUT)
+            flow.waitFor(BOARD_ROOT, NAV_TIMEOUT)
             flow.settle()
         }
 
@@ -779,13 +779,13 @@ class StyleguideScreenshotsTest {
         step("drafts") {
             openBoardRoot()
             if (ScreenshotFlow.anyRequested("sg_drafts")) {
-                val draftsChip = hasTestTag("${Chats.TestIds.BOARD_CHIP}-drafts")
+                val draftsChip = genUiTab(Chats.TestIds.BOARD_CHIP, Chats.Copy.BOARD_CHIP_DRAFTS)
                 flow.waitFor(draftsChip, SYNC_TIMEOUT)
                 composeRule.onNode(draftsChip).performClick()
                 flow.waitFor(hasText(IssueDraftPage.UNTITLED), SYNC_TIMEOUT)
                 flow.settle()
                 flow.screenshot("sg_drafts")
-                composeRule.onNode(hasTestTag(BOARD_ROOT_TAG)).performClick()
+                composeRule.onNode(BOARD_ROOT).performClick()
                 flow.waitFor(hasText(SHOWCASE_ISSUE_TITLE), NAV_TIMEOUT)
                 flow.settle()
             }
@@ -839,7 +839,7 @@ class StyleguideScreenshotsTest {
                 composeRule.onAllNodes(hasTestTag("issue-chat-chip")).onFirst().performScrollTo()
                 composeRule.onAllNodes(hasTestTag("issue-chat-chip")).onFirst().performClick()
                 // #EXP-1732: THE session screen's Results tab.
-                val resultsTab = hasTestTag(SessionScreen.TestIds.tab(SessionScreen.Tab.Results))
+                val resultsTab = genUiTab(SessionScreen.TestIds.TABS, SessionScreen.Tab.Results.label)
                 flow.waitFor(resultsTab, NAV_TIMEOUT)
                 if (ScreenshotFlow.isShotWanted("sg_chat-results")) {
                     composeRule.onNode(resultsTab).performClick()
@@ -874,7 +874,7 @@ class StyleguideScreenshotsTest {
 
             // Issue → board.
             composeRule.onNode(hasContentDescription("Back")).performClick()
-            flow.waitFor(hasTestTag(BOARD_ROOT_TAG), NAV_TIMEOUT)
+            flow.waitFor(BOARD_ROOT, NAV_TIMEOUT)
             flow.settle()
         }
 
@@ -924,7 +924,7 @@ class StyleguideScreenshotsTest {
                 }
                 flow.waitForGone(hasTestTag(SessionScreen.TestIds.TABS), NAV_TIMEOUT)
                 composeRule.onNode(hasContentDescription("Back")).performClick()
-                flow.waitFor(hasTestTag(BOARD_ROOT_TAG), NAV_TIMEOUT)
+                flow.waitFor(BOARD_ROOT, NAV_TIMEOUT)
                 flow.settle()
             }
         }
@@ -938,13 +938,13 @@ class StyleguideScreenshotsTest {
         step("my-issues") {
             openBoardRoot()
             if (ScreenshotFlow.anyRequested("sg_my-issues")) {
-                val mineChip = hasTestTag("${Chats.TestIds.BOARD_CHIP}-mine")
+                val mineChip = genUiTab(Chats.TestIds.BOARD_CHIP, Chats.Copy.BOARD_CHIP_MINE)
                 flow.waitFor(mineChip, NAV_TIMEOUT)
                 composeRule.onNode(mineChip).performClick()
                 flow.waitFor(hasText(MY_ISSUE_TITLE, substring = true), SYNC_TIMEOUT)
                 flow.settle()
                 flow.screenshot("sg_my-issues")
-                composeRule.onNode(hasTestTag("${Chats.TestIds.BOARD_CHIP}-all")).performClick()
+                composeRule.onNode(BOARD_ROOT).performClick()
                 flow.settle()
             }
         }
@@ -1176,7 +1176,7 @@ class StyleguideScreenshotsTest {
             flow.waitFor(hasTestTag("app-run-edit"), NAV_TIMEOUT)
             composeRule.onNode(hasTestTag("app-run-edit")).performClick()
             flow.waitFor(hasTestTag(SessionScreen.TestIds.TABS), NAV_TIMEOUT)
-            composeRule.onNode(hasTestTag(SessionScreen.TestIds.tab(SessionScreen.Tab.Preview))).performClick()
+            composeRule.onNode(genUiTab(SessionScreen.TestIds.TABS, SessionScreen.Tab.Preview.label)).performClick()
             flow.waitFor(hasTestTag(Apps.TestIds.PREVIEW), SYNC_TIMEOUT)
             flow.settle(longer = true)
             flow.screenshot("sg_app")
@@ -1184,7 +1184,7 @@ class StyleguideScreenshotsTest {
             // Data segment: the kind select + Add record over the picked kind's
             // rows (Working hours' seeded records, newest first).
             if (ScreenshotFlow.anyRequested("sg_app-data")) {
-                composeRule.onNode(hasTestTag(SessionScreen.TestIds.tab(SessionScreen.Tab.Data))).performClick()
+                composeRule.onNode(genUiTab(SessionScreen.TestIds.TABS, SessionScreen.Tab.Data.label)).performClick()
                 flow.waitFor(hasTestTag(Apps.TestIds.DATA), NAV_TIMEOUT)
                 flow.waitFor(hasTestTag(AppRecords.DataTestIds.ROW), SYNC_TIMEOUT)
                 flow.settle()
@@ -1193,7 +1193,7 @@ class StyleguideScreenshotsTest {
             // #EXP-1650: web-mobile opens the `…` menu's sheets and Export over
             // the editor's Chat segment.
             if (ScreenshotFlow.anyRequested("sg_app-versions", "sg_app-settings", "sg_app-export")) {
-                composeRule.onNode(hasTestTag(SessionScreen.TestIds.tab(SessionScreen.Tab.Chat))).performClick()
+                composeRule.onNode(genUiTab(SessionScreen.TestIds.TABS, SessionScreen.Tab.Chat.label)).performClick()
                 flow.waitFor(hasTestTag(Apps.TestIds.CHAT), NAV_TIMEOUT)
                 flow.settle()
             }
@@ -1204,12 +1204,12 @@ class StyleguideScreenshotsTest {
             // Tools; #FEED-239: Export + Delete app are `…` entries), the
             // pushed item over the editor.
             if (ScreenshotFlow.anyRequested("sg_app-versions")) {
-                composeRule.onNode(hasTestTag(SessionScreen.TestIds.tab(SessionScreen.Tab.Versions))).performClick()
+                composeRule.onNode(genUiTab(SessionScreen.TestIds.TABS, SessionScreen.Tab.Versions.label)).performClick()
                 flow.waitFor(hasTestTag(Apps.TestIds.VERSIONS), NAV_TIMEOUT)
                 flow.waitFor(hasTestTag("${Apps.TestIds.VERSION_ROW}-1"), SYNC_TIMEOUT)
                 flow.settle()
                 flow.screenshot("sg_app-versions")
-                composeRule.onNode(hasTestTag(SessionScreen.TestIds.tab(SessionScreen.Tab.Chat))).performClick()
+                composeRule.onNode(genUiTab(SessionScreen.TestIds.TABS, SessionScreen.Tab.Chat.label)).performClick()
                 flow.waitForGone(hasTestTag(Apps.TestIds.VERSIONS), NAV_TIMEOUT)
                 flow.settle()
             }
@@ -1338,7 +1338,7 @@ class StyleguideScreenshotsTest {
                 openEditorFromRun()
                 // #EXP-1850: the Events tab = the agent's triggers (webhook,
                 // schedule, record), Webhooks and Recent runs.
-                composeRule.onNode(hasTestTag(SessionScreen.TestIds.tab(SessionScreen.Tab.Events))).performClick()
+                composeRule.onNode(genUiTab(SessionScreen.TestIds.TABS, SessionScreen.Tab.Events.label)).performClick()
                 flow.waitFor(hasTestTag(Apps.TestIds.EVENTS_TAB), SYNC_TIMEOUT)
                 flow.waitFor(hasTestTag(Apps.TestIds.RUN_ROW), SYNC_TIMEOUT)
                 flow.waitFor(hasTestTag(Apps.TestIds.WEBHOOKS), SYNC_TIMEOUT)
@@ -1380,7 +1380,7 @@ class StyleguideScreenshotsTest {
                 // #EXP-1732: Versions is a tab now: put the menu away first.
                 Espresso.pressBack()
                 flow.waitForGone(hasTestTag("app-menu-sheet"), NAV_TIMEOUT)
-                composeRule.onNode(hasTestTag(SessionScreen.TestIds.tab(SessionScreen.Tab.Versions))).performClick()
+                composeRule.onNode(genUiTab(SessionScreen.TestIds.TABS, SessionScreen.Tab.Versions.label)).performClick()
                 flow.waitFor(hasTestTag(Apps.TestIds.VERSIONS), NAV_TIMEOUT)
                 // #EXP-2222: the seeded sweep is pinned (`migration_pinned`):
                 // the watchdog never supersedes it, so the line is always there.
@@ -1397,7 +1397,7 @@ class StyleguideScreenshotsTest {
 
                 openAppRun("crm")
                 openEditorFromRun()
-                composeRule.onNode(hasTestTag(SessionScreen.TestIds.tab(SessionScreen.Tab.Data))).performClick()
+                composeRule.onNode(genUiTab(SessionScreen.TestIds.TABS, SessionScreen.Tab.Data.label)).performClick()
                 flow.waitFor(hasTestTag(AppRecords.DataTestIds.ROW), SYNC_TIMEOUT)
                 flow.settle()
                 composeRule.onNode(hasTestTag(AppRecords.CsvTestIds.BUTTON)).performClick()
@@ -1523,7 +1523,7 @@ class StyleguideScreenshotsTest {
             // session. Its pending question takes the composer's place
             // (EXP-1306), so the question card is the gate.
             // #EXP-1732: the child = a row of the Sessions tab; it pushes its view.
-            composeRule.onNode(hasTestTag(SessionScreen.TestIds.tab(SessionScreen.Tab.Sessions))).performClick()
+            composeRule.onNode(genUiTab(SessionScreen.TestIds.TABS, SessionScreen.Tab.Sessions.label)).performClick()
             val childRow = hasTestTag("${SessionScreen.TestIds.SESSIONS}-row") and
                 hasText(CHILD_SESSION_TITLE, substring = true)
             flow.waitFor(childRow, SYNC_TIMEOUT)
@@ -1793,8 +1793,8 @@ class StyleguideScreenshotsTest {
                 flow.screenshot("sg_settings-design-system")
                 composeRule.onNode(hasTestTag(DesignSystemPages.TestIds.EDIT)).performClick()
                 flow.waitFor(hasTestTag(DesignSystemPages.TestIds.EDITOR), NAV_TIMEOUT)
-                flow.waitFor(hasTestTag("${DesignSystemPages.TestIds.TABS}-preview"), NAV_TIMEOUT)
-                composeRule.onNode(hasTestTag("${DesignSystemPages.TestIds.TABS}-preview")).performClick()
+                flow.waitFor(genUiTab(DesignSystemPages.TestIds.TABS, DesignSystemPages.Copy.TABS.getValue("preview")), NAV_TIMEOUT)
+                composeRule.onNode(genUiTab(DesignSystemPages.TestIds.TABS, DesignSystemPages.Copy.TABS.getValue("preview"))).performClick()
                 flow.waitFor(hasTestTag(DesignSystemPages.TestIds.SPECIMEN), NAV_TIMEOUT)
                 flow.settle(longer = true)
                 flow.screenshot("sg_design-system-editor")
@@ -2508,9 +2508,9 @@ class StyleguideScreenshotsTest {
     /** EXP-1558: the demo board, whatever a failed step left the walk on. */
     private fun openBoardRoot() {
         openTeamItem(TEAM_BOARD_NAME)
-        flow.waitFor(hasTestTag(BOARD_ROOT_TAG), NAV_TIMEOUT)
+        flow.waitFor(BOARD_ROOT, NAV_TIMEOUT)
         if (!flow.exists(hasTestTag("issue-list"))) {
-            composeRule.onNode(hasTestTag(BOARD_ROOT_TAG)).performClick()
+            composeRule.onNode(BOARD_ROOT).performClick()
         }
         flow.waitFor(hasTestTag("issue-list"), SYNC_TIMEOUT)
         composeRule.onNode(hasTestTag("issue-list")).performScrollToIndex(0)

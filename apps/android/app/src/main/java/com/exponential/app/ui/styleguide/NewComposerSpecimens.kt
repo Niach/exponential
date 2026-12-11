@@ -78,6 +78,13 @@ private val tabIcons = mapOf(
     "device:d1" to NewComposerGlyphs.DEVICE,
 )
 
+/** #EXP-2696: each agent's colour on its tab glyph (the Assistant none). */
+private val tabIconColors = mapOf(
+    "agent:a1" to "#60a5fa",
+    "agent:a2" to "#f472b6",
+    "agent:a3" to "#f59e0b",
+)
+
 private val specimenIssues = listOf(
     specimenIssue("i3", "APP-3", "Dark mode contrast pass across settings", "in_progress"),
     specimenIssue("i6", "APP-6", "Push notification deep links open the wrong tab", "backlog"),
@@ -125,6 +132,7 @@ fun NewComposerSpecimenScreen(kind: NewComposerSpecimenKind) {
             NewComposerPage(
                 tabs = tabs,
                 tabIcons = tabIcons,
+                tabIconColors = tabIconColors,
                 onPickTab = {},
                 onBack = {},
                 more = { close -> NewComposerMoreRow(NewComposer.Copy.DISCARD, onClick = close, destructive = true) },

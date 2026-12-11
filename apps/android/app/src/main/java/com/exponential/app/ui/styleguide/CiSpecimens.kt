@@ -1,7 +1,6 @@
 package com.exponential.app.ui.styleguide
 
 import androidx.compose.foundation.layout.Box
-import com.exponential.app.ui.components.GlassSegmentedControl
 import com.exponential.app.ui.components.PinnedScaffold
 import com.exponential.app.ui.components.PageHeader
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -156,16 +155,7 @@ fun RepoRunsSpecimenScreen() {
                     .testTag(RepoRunsSpecimenTestId),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                Box(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
-                    GlassSegmentedControl(
-                        options = RepoPage.TABS.map { it.id },
-                        selected = RepoPage.TAB_RUNS,
-                        label = { id -> RepoPage.TABS.firstOrNull { it.id == id }?.label ?: id },
-                        onSelect = {},
-                        testTag = { id -> "repo-tab-$id" },
-                        hug = true,
-                    )
-                }
+                com.exponential.app.ui.repo.RepoTabsBar(selected = RepoPage.TAB_RUNS) {}
                 RepoRunsTab(CiPageSpecimen.INPUT, repo.id, filter) { name, _, payload ->
                     val value = (payload?.get("value") as? JsonPrimitive)?.contentOrNull
                     CiPageView.filterAfter(filter, name, value)?.let { filter = it }
