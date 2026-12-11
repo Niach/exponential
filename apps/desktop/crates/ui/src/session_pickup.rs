@@ -12,7 +12,7 @@
 //!   [`coding::pickup::launch_queued`] / [`coding::pickup::resume_session`] /
 //!   [`coding::pickup::deliver_messages`] on the background executor; their
 //!   `LaunchFn` hops back to the foreground and starts the engine through
-//!   [`crate::coding_flow::host_prepared`].
+//!   [`crate::coding_flow::begin_host`].
 //! - everything else → [`coding::pickup::execute`] straight away (it only
 //!   touches the live engine).
 //!
@@ -31,6 +31,26 @@ use sync::Store;
 
 use crate::coding_flow::{self, LocalSessions};
 use crate::queries;
+
+/// #EXP-2659: one hosted launch in three hops: `begin` on the foreground,
+/// `run` on the background executor (the engine start: a machine-wide flock,
+/// git calls, a codex spawn), `finish` back on the foreground. The main
+/// thread runs other work while `run` does.
+async fn in_three_hops<J, F, T, S, Fut>(
+    cx: &mut gpui::AsyncApp,
+    begin: impl FnOnce(&mut App) -> Result<(J, F), String>,
+    run: impl FnOnce(J) -> Fut,
+    finish: impl FnOnce(F, T, &mut App) -> Result<S, String>,
+) -> Result<S, String>
+where
+    J: Send + 'static,
+    T: Send + 'static,
+    Fut: std::future::Future<Output = T> + Send + 'static,
+{
+    let (job, rest) = cx.update(begin)?;
+    let done = cx.background_executor().spawn(run(job)).await;
+    cx.update(|cx| finish(rest, done, cx))
+}
 
 /// One `LaunchFn` call handed to the foreground: the prepared launch and
 /// where its answer goes.
@@ -138,7 +158,13 @@ pub(crate) fn install(cx: &mut App) {
     });
     cx.spawn(async move |cx| {
         while let Ok((prepared, reply)) = inbox.recv_async().await {
-            let hosted = cx.update(|cx| coding_flow::host_prepared(prepared, cx));
+            let hosted = in_three_hops(
+                cx,
+                |cx| coding_flow::begin_host(prepared, cx),
+                |start| async move { start.run() },
+                coding_flow::finish_host,
+            )
+            .await;
             let _ = reply.send(
                 hosted.map(|session| -> Arc<dyn LiveEngine> { Arc::new(session) }),
             );
@@ -1456,6 +1482,43 @@ fn launch_fn(cx: &App) -> pickup::LaunchFn {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #EXP-2659: while a hosted launch starts its engine (`run`), the
+    /// foreground runs other work: here a foreground task must run before
+    /// the start can end. Inside one foreground update (the old
+    /// `host_prepared`) it never would.
+    #[gpui::test]
+    async fn a_launch_starts_its_engine_off_the_foreground(cx: &mut gpui::TestAppContext) {
+        let (go, wait) = flume::bounded::<()>(1);
+        let order = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let hosted = cx.spawn({
+            let order = order.clone();
+            async move |mut cx| {
+                in_three_hops(
+                    &mut cx,
+                    |cx| {
+                        order.borrow_mut().push("begin");
+                        let seen = order.clone();
+                        cx.spawn(async move |_| {
+                            seen.borrow_mut().push("foreground");
+                            let _ = go.send_async(()).await;
+                        })
+                        .detach();
+                        Ok((wait, order.clone()))
+                    },
+                    |wait| async move { wait.recv_async().await.is_ok() },
+                    |order, started, _| {
+                        order.borrow_mut().push("finish");
+                        Ok(started)
+                    },
+                )
+                .await
+            }
+        });
+        cx.run_until_parked();
+        assert_eq!(hosted.await, Ok(true));
+        assert_eq!(*order.borrow(), vec!["begin", "foreground", "finish"]);
+    }
 
     /// #EXP-1412: a claimed row nothing here runs is stranded; a row with an
     /// engine, a start in flight, between turns or on another device is not.
