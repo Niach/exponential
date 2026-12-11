@@ -1520,12 +1520,29 @@ impl Builder<'_, '_> {
             self.add(slot, Some(wrap), layer, scope, false);
         }
         let bar = self.part(&owner, "bar", "Box", NodeKind::Container, json!({"display": "flex", "flexDirection": "row", "alignItems": "center", "gap": "$spacing.xs", "height": "$control.buttonIcon", "flexShrink": 0, "alignSelf": "stretch"}), json!({}));
+        // #EXP-2696: a FLAT row's field sits on the spacer, so the spacer
+        // keeps [`crate::measure::COMPOSER_FLAT_FIELD_MIN`] (+ the attach control and its
+        // gap, the margin) and `trailing` gives way first (it shrinks to
+        // nothing, clipped); `leading` and the send square never shrink.
+        let flat = str_prop(&node.props, "layout") == Some("flat");
+        let spacer = if !flat {
+            json!({"flexGrow": 1, "flexShrink": 1, "minWidth": 0})
+        } else if bool_prop(&node.props, "attachments") {
+            json!({"flexGrow": 1, "flexShrink": 1, "minWidth": crate::measure::COMPOSER_FLAT_FIELD_MIN + crate::measure::COMPOSER_ATTACH_W, "marginInlineEnd": "$spacing.xs"})
+        } else {
+            json!({"flexGrow": 1, "flexShrink": 1, "minWidth": crate::measure::COMPOSER_FLAT_FIELD_MIN})
+        };
         for (name, grow) in [("leading", false), ("trailing", true)] {
             if grow {
-                self.part_in(bar, &owner, "spacer", "Box", NodeKind::Container, json!({"flexGrow": 1, "flexShrink": 1, "minWidth": 0}), json!({}), "");
+                self.part_in(bar, &owner, "spacer", "Box", NodeKind::Container, spacer.clone(), json!({}), "");
             }
             let Some(slot) = slots.get(name) else { continue };
-            let wrap = self.part_in(bar, &owner, name, "Box", NodeKind::Container, json!({"display": "flex", "flexDirection": "row", "alignItems": "center", "flexShrink": 0}), json!({}), "");
+            let style = if flat && grow {
+                json!({"display": "flex", "flexDirection": "row", "alignItems": "center", "flexShrink": 1, "minWidth": 0, "overflow": "hidden"})
+            } else {
+                json!({"display": "flex", "flexDirection": "row", "alignItems": "center", "flexShrink": 0})
+            };
+            let wrap = self.part_in(bar, &owner, name, "Box", NodeKind::Container, style, json!({}), "");
             self.add(slot, Some(wrap), layer, scope, false);
         }
         self.part_in(bar, &owner, "sendSpace", "Box", NodeKind::Container, json!({"width": "$control.buttonIcon", "height": "$control.buttonIcon", "flexShrink": 0}), json!({}), "");

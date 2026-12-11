@@ -73,6 +73,10 @@ pub struct ControlBox {
 /// either side), what a flat Composer's field leaves for it.
 pub const COMPOSER_ATTACH_W: f32 = 32.0;
 
+/// #EXP-2696: the narrowest a FLAT Composer's field gets (10rem, web's
+/// `basis-40`): its `trailing` slot gives way first (shrinks, clipped).
+pub const COMPOSER_FLAT_FIELD_MIN: f32 = 160.0;
+
 /// One leaf the host must measure. `index` names the layout node; the host
 /// keys its own caches on it. `lines` = the `Text` prop (truncate to N lines).
 #[derive(Debug, Clone)]

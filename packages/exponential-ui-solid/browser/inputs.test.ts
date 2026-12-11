@@ -331,6 +331,51 @@ describe(`interaction parity with React (the same script, the same __xuiLog)`, (
       async (page) => ({ value: await page.locator(`textarea`).inputValue(), disabled: await page.getAttribute(`.xui-Composer-send`, `disabled`) })
     )
   })
+
+  // #EXP-2696: a NARROW flat Composer (360 px, the app editor's chat column)
+  // whose `trailing` slot is wider than its row keeps the field 160 px wide;
+  // `trailing` gives way (shrinks, clipped), `leading` and send keep their
+  // size and nothing ends past the card (eui-core's
+  // a_narrow_flat_composer_keeps_its_field_and_clips_trailing).
+  it(`Composer (flat, narrow): the field keeps 160 px, trailing gives way`, async () => {
+    const node = {
+      id: `root`,
+      component: `Box`,
+      style: { width: 360 },
+      children: [
+        {
+          id: `co`,
+          component: `Composer`,
+          props: { layout: `flat`, placeholder: `Reply`, attachments: true },
+          slots: {
+            leading: { id: `plus`, component: `Button`, props: { icon: `ui-add`, label: `Options`, variant: `ghost`, size: `icon` } },
+            trailing: { id: `values`, component: `Box`, style: { width: 300, height: 20, flexShrink: 1, minWidth: 0 } },
+          },
+        },
+      ],
+    }
+    const out = await bothAgree(
+      tree(node),
+      async () => {},
+      (page) =>
+        page.evaluate(() => {
+          const box = (s: string) => document.querySelector(s)!.getBoundingClientRect()
+          const card = box(`[data-xui-id="co"]`)
+          const field = box(`.xui-Composer-field`)
+          const trailing = box(`.xui-composer-trailing`)
+          const send = box(`.xui-Composer-send`)
+          const lead = box(`.xui-composer-leading`)
+          return {
+            field: field.width >= 159.5,
+            trailing: trailing.width < 300,
+            clipped: getComputedStyle(document.querySelector(`.xui-composer-trailing`)!).overflow !== `visible`,
+            inside: Math.max(trailing.right, send.right) <= card.right + 0.5,
+            controls: [Math.round(lead.width), Math.round(send.width)],
+          }
+        })
+    )
+    expect(out.state).toMatchObject({ field: true, trailing: true, clipped: true, inside: true })
+  })
 })
 
 interface SelectCase {
