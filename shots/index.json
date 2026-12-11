@@ -154,8 +154,8 @@
         "file": "shots/app/desktop.webp",
         "width": 1800,
         "height": 1125,
-        "bytes": 82106,
-        "sha256": "01b531932fd5790d43d77704c1920cafe0de91f65588a1e210b2f3ed78a29d73"
+        "bytes": 82518,
+        "sha256": "b82d591da36e1b6129004b015f0efe700b7447abcdc1b86e33b484cdd8fe95db"
       },
       "ios": {
         "file": "shots/app/ios.webp",
@@ -2146,8 +2146,8 @@
         "file": "shots/design-system-editor/desktop.webp",
         "width": 1800,
         "height": 1125,
-        "bytes": 64150,
-        "sha256": "b104cedf8a505a2d28daa671a67fbcb4e29a36b3f56ef0901ae27facdadeec5e"
+        "bytes": 64088,
+        "sha256": "82ddfa6cd5ac0de4baa27c5c8eae28d4c88418af7930aadcb53474ab82fe0f8a"
       },
       "ios": {
         "file": "shots/design-system-editor/ios.webp",
