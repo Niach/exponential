@@ -5,7 +5,7 @@ import { GenuiSelect } from "@/components/genui-select"
 import { CONTEXT_COPY } from "@/components/composer-context-row"
 import { ScopePicker } from "@/components/scope-picker"
 import { IssuePropertiesPanel } from "@/components/issue-properties-panel"
-import { CLI_DEFAULT_EFFORT, effortLabel, modelChoices } from "@/components/launch-dialog/launch-options-pane"
+import { CLI_DEFAULT_EFFORT, effortLabel, modelChoices, modelLabel } from "@/components/launch-dialog/launch-options-pane"
 import { TeamStatusesProvider } from "@/hooks/use-team-statuses"
 import { useTeamUsers } from "@/hooks/use-team-data"
 import { useMyAgentConversation } from "@/hooks/use-agent-row"
@@ -211,10 +211,8 @@ function AgentFields({ model, me, fields }: { model: NewComposerModel; me: strin
 function DeviceFields({ model, fields, disabled }: { model: NewComposerModel; fields: readonly ComposerField[]; disabled?: boolean }) {
   const { launch: launchModel } = model
   const { launch } = launchModel
-  const efforts = [
-    { value: CLI_DEFAULT_EFFORT, label: `Default effort` },
-    ...agentEffortValues(launch.agent).map((value) => ({ value, label: effortLabel(value) })),
-  ]
+  const current = launch.model || defaultModelFor(launch.agent)
+  const effort = launch.effortValue || CLI_DEFAULT_EFFORT
   const picks: Record<string, FieldPick[]> = {
     repository: [
       {
@@ -227,24 +225,22 @@ function DeviceFields({ model, fields, disabled }: { model: NewComposerModel; fi
         onChange: launchModel.setRepoId,
       },
     ],
+    // new-composer.json `bottomRow.device`: model + effort = ONE Select
+    // (iOS `modelEffortSelect`): a row per model and effort, the CLI default
+    // effort = the model alone; the trigger always names the model.
     model: [
       {
         id: `model`,
         title: `Model`,
-        placeholder: `Model`,
-        value: launch.model || null,
+        placeholder: modelEffortLabel(current, effort),
+        value: `${current}|${effort}`,
         disabled,
-        options: modelChoices(launch.agent).map((choice) => ({ value: choice.value, label: choice.label })),
-        onChange: launch.setModel,
-      },
-      {
-        id: `effort`,
-        title: `Effort`,
-        placeholder: `Effort`,
-        value: launch.effortValue || CLI_DEFAULT_EFFORT,
-        disabled,
-        options: efforts,
-        onChange: launch.setEffortValue,
+        options: modelEffortOptions(launch.agent),
+        onChange: (value) => {
+          const [model, picked] = value.split(`|`)
+          if (model) launch.setModel(model)
+          launch.setEffortValue(picked ?? CLI_DEFAULT_EFFORT)
+        },
       },
     ],
     account: [
@@ -266,4 +262,19 @@ function DeviceFields({ model, fields, disabled }: { model: NewComposerModel; fi
     ],
   }
   return <>{fields.flatMap((field) => (picks[field.id] ?? []).map((pick) => <FieldSelect key={pick.id} pick={pick} />))}</>
+}
+
+/** A device's model + effort row label: `Opus · High`; the CLI default
+ *  effort = the model alone. */
+export function modelEffortLabel(model: string, effort: string): string {
+  const label = modelLabel(model)
+  return effort === CLI_DEFAULT_EFFORT ? label : `${label} · ${effortLabel(effort)}`
+}
+
+/** Every model × effort of `agent` as one Select's rows (`model|effort`). */
+export function modelEffortOptions(agent: string): FieldOption[] {
+  const efforts = [CLI_DEFAULT_EFFORT, ...agentEffortValues(agent)]
+  return modelChoices(agent).flatMap((choice) =>
+    efforts.map((effort) => ({ value: `${choice.value}|${effort}`, label: modelEffortLabel(choice.value, effort) })),
+  )
 }
