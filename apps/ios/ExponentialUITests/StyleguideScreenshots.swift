@@ -2272,8 +2272,42 @@ final class StyleguideScreenshots: XCTestCase {
             )
         }
         if ScreenshotShots.isWanted("sg_script-card") || ScreenshotShots.isWanted("sg_work-card") {
+            // #EXP-2297: the card and its open patch need the room the
+            // pending plan's decision card takes over the feed: fold it.
+            if ScreenshotShots.isWanted("sg_script-card") {
+                let fold = self.anyElement(app, identified: "decision-card-fold")
+                if fold.exists, fold.isHittable {
+                    fold.tap()
+                    settle(1)
+                }
+            }
             revealFeedCard("script-card")
+            // #EXP-2297: the Edited file row's patch, opened (web's recipe).
+            let editFile = self.anyElement(app, identified: "script-card-files")
+                .descendants(matching: .any).matching(identifier: "changes-file-row").firstMatch
+            let opened = editFile.waitForExistence(timeout: 5) && editFile.isHittable
+            if opened {
+                editFile.tap()
+                settle(1)
+                // The feed keeps its tail: the open patch pushed the card's
+                // top up under the strip. Short drags on the rows above it
+                // (never on the patch, whose own scroller takes the drag)
+                // bring it back down.
+                let card = self.anyElement(app, identified: "script-card")
+                var drags = 0
+                while drags < 8, card.exists, card.frame.minY < strip.frame.maxY + 8 {
+                    let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2))
+                    from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 0, dy: 110)))
+                    drags += 1
+                }
+                revealFeedCard("script-card")
+            }
             snapshot("sg_script-card", settle: 2)
+            // Closed again, so the drags up to the Work card land on the feed.
+            if opened, editFile.isHittable {
+                editFile.tap()
+                settle(1)
+            }
             revealFeedCard("work-card")
             snapshot("sg_work-card", settle: 2)
         }

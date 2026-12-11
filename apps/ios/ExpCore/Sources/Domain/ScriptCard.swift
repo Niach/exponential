@@ -89,12 +89,31 @@ public struct ScriptCardInput: Equatable, Sendable {
     public let count: Int?
     public let calls: [ScriptCall]?
     public let elapsedMs: Int?
+    /// #EXP-2297: the settle's patch of the script's file changes.
+    public let diff: String?
 
-    public init(running: Bool, count: Int? = nil, calls: [ScriptCall]? = nil, elapsedMs: Int? = nil) {
+    public init(
+        running: Bool, count: Int? = nil, calls: [ScriptCall]? = nil, elapsedMs: Int? = nil,
+        diff: String? = nil
+    ) {
         self.running = running
         self.count = count
         self.calls = calls
         self.elapsedMs = elapsedMs
+        self.diff = diff
+    }
+}
+
+/// #EXP-2297: one changed file under its group's row.
+public struct ScriptCardFile: Equatable, Sendable {
+    public let path: String
+    public let additions: Int
+    public let deletions: Int
+
+    public init(path: String, additions: Int, deletions: Int) {
+        self.path = path
+        self.additions = additions
+        self.deletions = deletions
     }
 }
 
@@ -110,10 +129,12 @@ public struct ScriptCardGroup: Equatable, Sendable {
     public let count: String?
     /// `1 failed` (rose), or nil.
     public let failed: String?
+    /// The files this row changed, in patch order (edit/write rows only).
+    public var files: [ScriptCardFile]
 
     public init(
         tool: String, exponential: Bool, label: String, subject: String?, more: String?,
-        count: String?, failed: String?
+        count: String?, failed: String?, files: [ScriptCardFile] = []
     ) {
         self.tool = tool
         self.exponential = exponential
@@ -122,6 +143,7 @@ public struct ScriptCardGroup: Equatable, Sendable {
         self.more = more
         self.count = count
         self.failed = failed
+        self.files = files
     }
 }
 
@@ -131,12 +153,17 @@ public struct ScriptCard: Equatable, Sendable {
     public let groups: [ScriptCardGroup]
     /// `12 more calls`: the log's cap cut these off.
     public let overflow: String?
+    /// Lines the publisher cut off the patch (0 = whole).
+    public let truncatedLines: Int
 
-    public init(title: String, meta: String?, groups: [ScriptCardGroup], overflow: String?) {
+    public init(
+        title: String, meta: String?, groups: [ScriptCardGroup], overflow: String?, truncatedLines: Int = 0
+    ) {
         self.title = title
         self.meta = meta
         self.groups = groups
         self.overflow = overflow
+        self.truncatedLines = truncatedLines
     }
 }
 
@@ -188,6 +215,28 @@ public enum ScriptCards {
         public static let card = "script-card"
         public static let group = "script-card-group"
         public static let source = "script-card-source"
+        public static let files = "script-card-files"
+        public static let truncated = "script-card-truncated"
+    }
+
+    /// #EXP-2297: fixture `editTools`: the built-ins whose rows carry the
+    /// script's patch.
+    public static let editTools = ["edit", "write"]
+
+    static func isChangeTool(_ tool: String) -> Bool {
+        let prefix = "\(localServer)."
+        return tool.hasPrefix(prefix) && editTools.contains(String(tool.dropFirst(prefix.count)))
+    }
+
+    /// #EXP-2297: the files of a script settle's `diff`, merged by path:
+    /// what the card's rows draw (a `ScriptCardFile.path` names one).
+    public static func diffFiles(_ diff: String?) -> [Diff.File] {
+        guard let diff, !diff.isEmpty else { return [] }
+        return merged(Diff.parse(diff))
+    }
+
+    private static func merged(_ parsed: Diff.Parsed) -> [Diff.File] {
+        Diff.mergeFilesByPath(parsed.files.filter { !$0.path.isEmpty })
     }
 
     /// A code-mode `exec` call: contract toolKind `script`, or (a publisher
@@ -215,9 +264,11 @@ public enum ScriptCards {
 
     /// The card's input for one tool row: without a log (an older codemode)
     /// it is the bare "Ran a script".
-    public static func input(settled: Bool, log: AgentScriptLog?) -> ScriptCardInput {
+    /// #EXP-2297: `diff` = the settle's patch of the script's own file changes.
+    public static func input(settled: Bool, log: AgentScriptLog?, diff: String? = nil) -> ScriptCardInput {
         ScriptCardInput(
-            running: !settled, count: log?.count, calls: log?.calls, elapsedMs: log?.elapsedMs
+            running: !settled, count: log?.count, calls: log?.calls, elapsedMs: log?.elapsedMs,
+            diff: diff
         )
     }
 
@@ -245,7 +296,7 @@ public enum ScriptCards {
             }
             byTool[key]?.append(call)
         }
-        let groups = order.map { tool -> ScriptCardGroup in
+        var groups = order.map { tool -> ScriptCardGroup in
             let members = byTool[tool] ?? []
             let name = tool.split(separator: ".", omittingEmptySubsequences: false).last.map(String.init) ?? tool
             let display = ExpToolDisplay.resolve(toolName: name)
@@ -263,12 +314,29 @@ public enum ScriptCards {
                 failed: failed > 0 ? "\(failed) \(Copy.failed)" : nil
             )
         }
+        // #EXP-2297: each changed file sits under the change row that names
+        // it, else under the last change row.
+        let patch = input.diff.flatMap { $0.isEmpty ? nil : Diff.parse($0) }
+        let changeRows = order.indices.filter { isChangeTool(order[$0]) }
+        if let patch, let last = changeRows.last {
+            for file in merged(patch) {
+                let named = changeRows.first { at in
+                    (byTool[order[at]] ?? []).contains {
+                        ($0.subject ?? "").trimmingCharacters(in: .whitespacesAndNewlines) == file.path
+                    }
+                }
+                groups[named ?? last].files.append(
+                    ScriptCardFile(path: file.path, additions: file.additions, deletions: file.deletions)
+                )
+            }
+        }
         let cut = count - calls.count
         return ScriptCard(
             title: Copy.done,
             meta: meta.isEmpty ? nil : meta.joined(separator: separator),
             groups: groups,
-            overflow: cut > 0 ? "\(cut) \(cut == 1 ? Copy.moreCall : Copy.moreCalls)" : nil
+            overflow: cut > 0 ? "\(cut) \(cut == 1 ? Copy.moreCall : Copy.moreCalls)" : nil,
+            truncatedLines: patch?.truncatedLines ?? 0
         )
     }
 }

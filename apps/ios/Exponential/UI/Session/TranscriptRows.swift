@@ -1076,10 +1076,10 @@ struct SubagentItemRow: View {
     @ViewBuilder
     private var content: some View {
         switch item {
-        case let .tool(_, name, _, _, _, kind, settled, failed, _, _, _, script, _)
+        case let .tool(_, name, _, _, _, kind, settled, failed, diff, _, _, script, _)
             where ScriptCards.isScriptCall(name: name, toolKind: kind):
             // EXP-1279: a lane's code-mode call is its Script card too.
-            ScriptCallRow(settled: settled, failed: failed, script: script)
+            ScriptCallRow(settled: settled, failed: failed, script: script, diff: diff)
         case let .tool(_, name, _, _, _, _, _, _, _, _, _, _, _) where TranscriptGrouping.traceNotice(name) != nil:
             // #EXP-1864: a notice = THE inline marker on its own line.
             TranscriptMarkerRow(label: TranscriptGrouping.traceNotice(name) ?? "")

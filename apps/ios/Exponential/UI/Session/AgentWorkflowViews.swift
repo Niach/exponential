@@ -156,13 +156,38 @@ struct ScriptCallRow: View {
     let settled: Bool
     let failed: Bool
     let script: AgentScriptLog?
+    /// #EXP-2297: the settle's patch of the script's own file changes; a
+    /// script item with a `diff` stays this card.
+    var diff: String? = nil
 
     var body: some View {
         ScriptCardView(
-            card: ScriptCards.card(ScriptCards.input(settled: settled, log: script)),
+            card: ScriptCards.card(ScriptCards.input(settled: settled, log: script, diff: diff)),
             running: !settled,
             failed: failed,
-            source: script?.source
+            source: script?.source,
+            diff: diff
+        ) { file in
+            ScriptCardFileRow(file: file)
+        }
+    }
+}
+
+/// #EXP-2297: one file a script changed, under its Edited file / Wrote file
+/// row: the edited-files card's own row (flush, compact), collapsed until a
+/// tap, its open patch capped at `diffUi.inlineDiffMaxHeight`.
+struct ScriptCardFileRow: View {
+    let file: Diff.File
+    @State private var expanded = false
+
+    var body: some View {
+        DiffFileCard(
+            file: file,
+            expanded: expanded,
+            compact: true,
+            flush: true,
+            maxBodyHeight: CGFloat(DomainContract.diffUiInlineDiffMaxHeight),
+            onToggle: { expanded.toggle() }
         )
     }
 }

@@ -315,7 +315,32 @@ struct ChatCardsScreen: View {
       ids.map((issueId) => tools.exponential.exponential_comments_list({ issueId }))
     )
     const files = await tools.exponential.exponential_issues_pr_files({ issueId: "APP-9" })
+    await tools.local.edit({ path: "app/build.gradle.kts", old: "baselineProfile = false", new: "baselineProfile = true" })
+    await tools.local.write({ path: "docs/cold-start.md", content: report(issues, chats) })
     return issues.map((issue, i) => `${issue.identifier} ${chats[i].length} comments`)
+    """
+
+    /// #EXP-2297: the demo feed's script patch (apps/web/scripts/screenshot-desktop.ts).
+    private static let scriptDiff = """
+    --- a/app/build.gradle.kts
+    +++ b/app/build.gradle.kts
+    @@ -41,7 +41,7 @@
+         buildTypes {
+             release {
+                 isMinifyEnabled = true
+    -            baselineProfile = false
+    +            baselineProfile = true
+                 proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+             }
+         }
+    --- /dev/null
+    +++ b/docs/cold-start.md
+    @@ -0,0 +1,4 @@
+    +# Cold start
+    +
+    +- APP-9: baseline profile on, 1.4 s → 740 ms (Pixel 6a)
+    +- APP-14: markdown editor still eager, ~90 ms
+
     """
 
     @ViewBuilder
@@ -327,11 +352,21 @@ struct ChatCardsScreen: View {
             + Self.scriptIds.enumerated().map { index, id in
                 ScriptCall(tool: "exponential.exponential_comments_list", subject: id, ok: true, ms: 140 + index * 15)
             }
-            + [ScriptCall(tool: "exponential.exponential_issues_pr_files", subject: "APP-9", ok: false, ms: 95)]
+            + [
+                ScriptCall(tool: "exponential.exponential_issues_pr_files", subject: "APP-9", ok: false, ms: 95),
+                // #EXP-2297: the script's own file changes, their patch on the settle.
+                ScriptCall(tool: "local.edit", subject: "app/build.gradle.kts", ok: true, ms: 3),
+                ScriptCall(tool: "local.write", subject: "docs/cold-start.md", ok: true, ms: 2),
+            ]
         ScriptCardView(
-            card: ScriptCards.card(ScriptCardInput(running: false, count: calls.count, calls: calls, elapsedMs: 2_140)),
-            source: Self.scriptSource
-        )
+            card: ScriptCards.card(ScriptCardInput(
+                running: false, count: calls.count, calls: calls, elapsedMs: 2_140, diff: Self.scriptDiff
+            )),
+            source: Self.scriptSource,
+            diff: Self.scriptDiff
+        ) { file in
+            ScriptCardFileRow(file: file)
+        }
     }
 
     // MARK: - Comment card (D14)
