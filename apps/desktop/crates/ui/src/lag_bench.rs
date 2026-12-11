@@ -1525,6 +1525,84 @@ fn chip_press_probe() {
     std::mem::forget(_dir);
 }
 
+/// #EXP-2700: with nothing focused (a row press focuses nothing), Tab walks
+/// the window's tab stops into the board: it reaches the first row's chips,
+/// and Enter and Space on one open its Select; Shift-Tab walks back.
+#[test]
+fn tab_reaches_a_row_chip_and_enter_opens_it() {
+    if !gpu_or_skip("tab_reaches_a_row_chip_and_enter_opens_it") {
+        return;
+    }
+    WIDGET_CLOSED.with(|c| c.set(true));
+    let (mut cx, window, _dir) = open_shell(seed_shapes_of(120, 20));
+    let scale = cx.update_window(window, |_, window, _| window.scale_factor()).unwrap();
+    let at = point(px(130.), px(332.));
+    cx.update_window(window, |_, window, cx| {
+        window.dispatch_event(PlatformInput::MouseMove(gpui::MouseMoveEvent { position: at, pressed_button: None, modifiers: Modifiers::default() }), cx);
+        window.dispatch_event(PlatformInput::MouseDown(gpui::MouseDownEvent { button: gpui::MouseButton::Left, position: at, modifiers: Modifiers::default(), click_count: 1, first_mouse: false }), cx);
+        window.dispatch_event(PlatformInput::MouseUp(gpui::MouseUpEvent { button: gpui::MouseButton::Left, position: at, modifiers: Modifiers::default(), click_count: 1 }), cx);
+        window.dispatch_event(PlatformInput::MouseMove(gpui::MouseMoveEvent { position: point(px(1500.), px(60.)), pressed_button: None, modifiers: Modifiers::default() }), cx);
+    })
+    .unwrap();
+    for _ in 0..40 {
+        display_tick(window, &mut cx);
+    }
+    let key = |cx: &mut HeadlessAppContext, k: &'static str| {
+        cx.update_window(window, |_, window, cx| window.dispatch_keystroke(Keystroke::parse(k).unwrap(), cx)).unwrap();
+        for _ in 0..20 {
+            display_tick(window, cx);
+        }
+    };
+    let focused = |cx: &mut HeadlessAppContext| cx.update_window(window, |_, window, cx| window.focused(cx)).unwrap();
+    assert!(focused(&mut cx).is_none(), "the board press focused something: the case under test is a Tab with nothing focused");
+    // Shift-Tab from nothing lands on the last stop, Tab from there wraps on.
+    key(&mut cx, "shift-tab");
+    assert!(focused(&mut cx).is_some(), "Shift-Tab with nothing focused focused nothing");
+    cx.update_window(window, |_, window, cx| window.blur(cx)).unwrap();
+    for _ in 0..20 {
+        display_tick(window, &mut cx);
+    }
+    let mut chip = None;
+    for tab in 0..300 {
+        let before = shot(window, &mut cx);
+        key(&mut cx, "tab");
+        let after = shot(window, &mut cx);
+        let Some((x0, y0, x1, y1)) = changed(&before, &after, scale).1 else { continue };
+        // The ring on one of the first row's chips (Priority, Status).
+        if y0 >= 125. && y1 <= 172. && x0 >= 215. && x1 < 470. {
+            chip = Some((tab, after, focused(&mut cx)));
+            break;
+        }
+    }
+    let Some((tab, ring, handle)) = chip else { panic!("300 Tabs never focused a row chip of the board") };
+    // The frames themselves, for a person to look at (opt-in).
+    let keep = std::env::var_os("EXP_KEYBOARD_SHOTS").map(std::path::PathBuf::from);
+    if let Some(dir) = &keep {
+        ring.save(dir.join("focused-chip.png")).unwrap();
+    }
+    for activation in ["enter", "space"] {
+        key(&mut cx, activation);
+        let open = shot(window, &mut cx);
+        if let Some(dir) = &keep {
+            open.save(dir.join(format!("{activation}-opened.png"))).unwrap();
+        }
+        let (n, _) = changed(&ring, &open, scale);
+        assert!(n > 2_000, "{activation} on the row chip at tab stop {tab} opened no Select ({n} pixels changed)");
+        key(&mut cx, "escape");
+        // Back on the chip for the next key.
+        if focused(&mut cx) != handle {
+            if let Some(handle) = handle.clone() {
+                cx.update_window(window, |_, window, cx| window.focus(&handle, cx)).unwrap();
+                for _ in 0..20 {
+                    display_tick(window, &mut cx);
+                }
+            }
+        }
+    }
+    std::mem::forget(cx);
+    std::mem::forget(_dir);
+}
+
 /// #EXP-2555 (review): Tab walks the board's first row; Enter on each stop
 /// there: does a Select popup open.
 #[test]
