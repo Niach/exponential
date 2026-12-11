@@ -53,17 +53,26 @@ internal fun SurfaceModel.dispatch(events: List<FfiEvent>, inputRevision: Int? =
                     name = v["name"]?.string ?: "",
                     args = v["args"]?.obj ?: emptyMap(),
                 )
-                // Round 9 §6.8: the function first, its event only when it did not fail.
+                // Round 9 §6.8: the function first, its event only when it did
+                // not fail; #VAPP-330: so is a Form submit's overlay close.
                 val held = events.getOrNull(next)?.takeIf { it.kind == "action" }
-                if (held == null) {
+                if (held != null) next++
+                val close = events.getOrNull(next)?.takeIf { it.kind == "closeAfterCall" }
+                if (close != null) next++
+                if (held == null && close == null) {
                     host.onFunctionCall(call)
                 } else {
-                    next++
                     val plugin = host
-                    val event = action(JsonValue.parse(held.json))
-                    plugin.onFunctionCallThen(call) { plugin.onAction(event) }
+                    val event = held?.let { action(JsonValue.parse(it.json)) }
+                    val overlay = close?.let { JsonValue.parse(it.json)["id"]?.string }
+                    plugin.onFunctionCallThen(call) {
+                        if (event != null) plugin.onAction(event)
+                        if (overlay != null) dispatch(surface.setOpen(overlay, false))
+                    }
                 }
             }
+            // A close with no call before it: nothing to wait for.
+            "closeAfterCall" -> v["id"]?.string?.let { dispatch(surface.setOpen(it, false)) }
             "input" -> {
                 val component = v["componentId"]?.string ?: ""
                 val revision = inputRevision ?: ((revisions[component] ?: 0) + 1).also { revisions[component] = it }
@@ -797,9 +806,18 @@ fun isFieldAnchor(component: String, part: String?): Boolean =
  */
 fun SurfaceModel.popupTakesFocus(layer: LayerInfo): Boolean = !isMenuPreviewLayer(layer) && !isTypeaheadLayer(layer)
 
-/** Close the open submenu of the Menu `owner` (its row toggles it), the menu stays open. */
-fun SurfaceModel.closeSubmenu(owner: String) {
-    val row = nodes.firstOrNull { it.owner == owner && it.ownerComponent == "Menu" && it.part == "item" && it.open && it.props.str("kind") == "submenu" } ?: return
+/**
+ * Close the open submenu of the Menu `owner` (its row toggles it), the menu
+ * stays open. #EXP-2696: submenus nest two levels; [layer] = the submenu
+ * layer to close (root `<owner>.content.<i>[.<j>]`, its row
+ * `<owner>.item.<i>[.<j>]`), only it and what it opened go; null = the
+ * deepest open one.
+ */
+fun SurfaceModel.closeSubmenu(owner: String, layer: LayerInfo? = null) {
+    val open = nodes.filter { !it.removed && it.owner == owner && it.ownerComponent == "Menu" && it.part == "item" && it.open && it.props.str("kind") == "submenu" }
+    val rootId = layer?.let { node(it.root)?.id }
+    val row = rootId?.let { id -> open.firstOrNull { it.id == id.replaceFirst("$owner.content.", "$owner.item.") } }
+        ?: open.maxByOrNull { it.id.count { c -> c == '.' } } ?: return
     fire(row.index, "press")
 }
 

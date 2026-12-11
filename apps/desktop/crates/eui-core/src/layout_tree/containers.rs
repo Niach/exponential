@@ -27,8 +27,13 @@ impl Builder<'_, '_> {
         } else {
             self.tab_pills(&owner, &tabs, &values, &active);
         }
-        let content = self.part(&owner, "content", "Box", NodeKind::Container, json!({"display": "flex", "flexDirection": "column"}), json!({}));
+        // #EXP-2696: header only: a Tabs with NO children draws no `content`
+        // part at all (`value` + `change` are the whole API).
         let count = self.child_keys(node, scope).len();
+        if count == 0 {
+            return;
+        }
+        let content = self.part(&owner, "content", "Box", NodeKind::Container, json!({"display": "flex", "flexDirection": "column"}), json!({}));
         if bool_prop(&owner.props, "swipeable") {
             self.tab_pages(&owner, content, node, scope, count, values.iter().position(|v| *v == active).unwrap_or(0));
             return;
@@ -69,21 +74,32 @@ impl Builder<'_, '_> {
         }
     }
 
-    /// FEED-200: a `swipeable` Tabs' `thumb`: the selected tab's chrome (the
-    /// `tab` recipe, the `item` one on a strip, in the `selected` state)
-    /// painted as its own box behind the headers, so it can follow the
-    /// swipe: at the active tab's span, interpolated towards the
-    /// neighbour's by the drawn offset (`swipe::swipe_indicator`). True =
-    /// drawn (the headers then drop their own selected fill).
-    fn tab_thumb(&mut self, list: u32, owner: &super::LNode, values: &[String], active: &str, header: &str) -> bool {
-        if !bool_prop(&owner.props, "swipeable") {
-            return false;
-        }
+    /// #EXP-2696 (round-10 §2, FEED-200's `thumb` renamed): the sliding
+    /// `indicator` of EVERY Tabs: the selected header's chrome (the `tab`
+    /// recipe, the `item` one on a strip, in the `selected` state) painted
+    /// as its own box behind the headers, at the selected header's span as
+    /// measured after a pass (`Surface::fit_tab_pagers`). Placed by
+    /// `left`/`top`/`width`/`height` (list coordinates), so a painter tweens
+    /// the whole frame over the node's `transition` (`$motion.standard` on
+    /// `$ease.standard`). A swipeable Tabs' live drag moves it with the
+    /// finger (interpolated towards the neighbour's span by the drawn offset,
+    /// `swipe::swipe_indicator`), `transition: 0` while the finger is down.
+    /// True = drawn (the selected header then drops its own fill, border
+    /// colour and shadow).
+    fn tab_indicator(&mut self, list: u32, owner: &super::LNode, values: &[String], active: &str, header: &str) -> bool {
         self.style_default(list, &[("position", json!("relative"))]);
-        let Some(pager) = self.ctx.local.tab_pager.get(&owner.id).cloned() else { return false };
         let at = values.iter().position(|v| v == active).unwrap_or(0);
-        let Some((x0, y, w0, h)) = pager.spans.get(at).copied().flatten() else { return false };
-        let drag = self.ctx.local.tab_swipe.get(&owner.id).copied();
+        let span = self.ctx.local.tab_pager.get(&owner.id).cloned().and_then(|pager| pager.spans.get(at).copied().flatten().map(|s| (pager, s)));
+        let Some((pager, (x0, y, w0, h))) = span else {
+            // Before the headers are measured (the first pass): the node
+            // already holds its place, not displayed, so its slot is in
+            // pre-order with the headers' (painters walk slots in
+            // pre-order) and it appears, without a slide, once measured.
+            let indicator = self.part_in(list, owner, "indicator", "Box", NodeKind::Container, json!({"display": "none", "position": "absolute", "pointerEvents": "none"}), json!({}), "");
+            self.nodes[indicator as usize].accessibility = Some(json!({"hidden": true}));
+            return false;
+        };
+        let drag = self.ctx.local.tab_swipe.get(&owner.id).copied().filter(|_| bool_prop(&owner.props, "swipeable"));
         let (x, w) = match drag {
             Some(offset) => {
                 let target = at as i64 + crate::swipe::swipe_step(f64::from(offset), pager.rtl);
@@ -99,16 +115,15 @@ impl Builder<'_, '_> {
         };
         let mut style = vec![
             ("position", json!("absolute")),
-            ("left", json!(0)),
+            ("left", json!(x)),
             ("top", json!(y)),
             ("width", json!(w)),
             ("height", json!(h)),
-            ("transform", json!(format!("translate({x}px, 0px)"))),
             ("pointerEvents", json!("none")),
         ];
-        style.extend(pager_motion(drag.is_some()));
-        let thumb = self.part_in(list, owner, "thumb", "Box", NodeKind::Container, json!({}), json!({}), "");
-        let n = &mut self.nodes[thumb as usize];
+        style.extend(indicator_motion(drag.is_some()));
+        let indicator = self.part_in(list, owner, "indicator", "Box", NodeKind::Container, json!({}), json!({}), "");
+        let n = &mut self.nodes[indicator as usize];
         for (k, v) in style {
             n.base_style.insert(k.to_string(), v);
             n.authored_keys.push(k.to_string());
@@ -118,18 +133,47 @@ impl Builder<'_, '_> {
             q.states = vec!["selected".to_string()];
         }
         n.accessibility = Some(json!({"hidden": true}));
+        self.query_prop(indicator, "selected", Value::Bool(true));
         true
     }
 
-    /// FEED-200: a header the `thumb` paints for: no selected fill of its own.
-    fn drop_selected_fill(&mut self, index: u32, shadow: bool) {
+    /// #EXP-2696: a header the `indicator` paints for: none of its own
+    /// selected chrome (fill, border colour, shadow); its text and icon
+    /// colours stay.
+    fn drop_selected_fill(&mut self, index: u32) {
         let n = &mut self.nodes[index as usize];
-        n.base_style.insert("backgroundColor".to_string(), json!("#00000000"));
-        n.authored_keys.push("backgroundColor".to_string());
-        if shadow {
-            n.base_style.insert("boxShadow".to_string(), json!("$shadow.none"));
-            n.authored_keys.push("boxShadow".to_string());
+        for (k, v) in [("backgroundColor", json!("#00000000")), ("borderColor", json!("#00000000")), ("boxShadow", json!("$shadow.none"))] {
+            n.base_style.insert(k.to_string(), v);
+            n.authored_keys.push(k.to_string());
         }
+    }
+
+    /// #EXP-2696: the `separator` part before a tab with `separatorBefore`
+    /// (any variant): a vertical hairline (its recipe: 1 × 16,
+    /// `$color.border`), centred on the row, `$spacing.xs` either side; no
+    /// tab (no focus stop, no press, hidden from AT).
+    fn tab_separator(&mut self, list: u32, owner: &super::LNode, tab: &Value, i: usize) {
+        if tab.get("separatorBefore").and_then(Value::as_bool) != Some(true) {
+            return;
+        }
+        let s = self.part_in(list, owner, "separator", "Box", NodeKind::Container, json!({"alignSelf": "center", "flexShrink": 0, "marginHorizontal": "$spacing.xs"}), json!({}), &format!(".{i}"));
+        self.nodes[s as usize].accessibility = Some(json!({"hidden": true}));
+    }
+
+    /// The tab leaf's props: title, one line, value, `icon` (+ #EXP-2696
+    /// `iconColor`: tints the icon only), `count`.
+    fn tab_props(tab: &Value, value: &str) -> Value {
+        let mut props = json!({"text": tab.get("label").map(js).unwrap_or_default(), "lines": 1, "value": value});
+        if let Some(icon) = tab.get("icon") {
+            props["icon"] = icon.clone();
+            if let Some(color) = tab.get("iconColor").filter(|c| c.is_string()) {
+                props["iconColor"] = color.clone();
+            }
+        }
+        if let Some(count) = tab.get("count") {
+            props["count"] = count.clone();
+        }
+        props
     }
 
     /// VAPP-279: the `strip` header row (the IDE's work tabs): per tab an
@@ -148,9 +192,12 @@ impl Builder<'_, '_> {
         let closable = matches!(str_prop(&owner.props, "closable"), Some("hover" | "always"));
         let folded = json!({"position": "absolute", "top": 0, "insetInlineStart": 0, "visibility": "hidden", "pointerEvents": "none"});
         let list = self.part(owner, "list", "Box", NodeKind::Container, json!({"display": "flex", "flexDirection": "row", "alignItems": "center", "alignSelf": "stretch", "position": "relative"}), json!({}));
-        let thumbed = self.tab_thumb(list, owner, values, active, "item");
+        let thumbed = self.tab_indicator(list, owner, values, active, "item");
         for &i in &order {
             let tab = &tabs[i];
+            if shown(i) {
+                self.tab_separator(list, owner, tab, i);
+            }
             let selected = values[i] == active;
             let mut style = json!({"display": "flex", "flexDirection": "row", "alignItems": "center", "flexShrink": 0, "minWidth": 0, "maxWidth": crate::layout::TAB_STRIP_MAX_WIDTH});
             // The IDE's chip: the × sits `$spacing.xs` from the end border
@@ -165,19 +212,13 @@ impl Builder<'_, '_> {
             }
             let item = self.part_in(list, owner, "item", "Box", NodeKind::Container, style, json!({"value": values[i]}), &format!(".{i}"));
             if thumbed && selected {
-                self.drop_selected_fill(item, false);
+                self.drop_selected_fill(item);
             }
             self.query_prop(item, "selected", Value::Bool(selected));
             if selected {
                 self.add_state(item, "selected");
             }
-            let mut props = json!({"text": tab.get("label").map(js).unwrap_or_default(), "lines": 1, "value": values[i]});
-            if let Some(icon) = tab.get("icon") {
-                props["icon"] = icon.clone();
-            }
-            if let Some(count) = tab.get("count") {
-                props["count"] = count.clone();
-            }
+            let props = Self::tab_props(tab, &values[i]);
             let mut tab_style = json!({"display": "flex", "flexDirection": "row", "alignItems": "center", "flexShrink": 1, "minWidth": 0});
             if closable {
                 tab_style["paddingInlineEnd"] = json!("$spacing.xs");
@@ -223,19 +264,27 @@ impl Builder<'_, '_> {
         let owner = owner.clone();
         let fill = bool_prop(&owner.props, "fill");
         let closable = matches!(str_prop(&owner.props, "closable"), Some("hover" | "always"));
-        let list = self.part(&owner, "list", "Box", NodeKind::Container, json!({"display": "flex", "flexDirection": "row", "alignItems": "stretch", "alignSelf": if fill { "stretch" } else { "flex-start" }}), json!({}));
-        let thumbed = self.tab_thumb(list, &owner, values, active, "tab");
+        // #EXP-2696: `quiet` = a row that never wraps and scrolls sideways
+        // when wider than its box (a horizontal scroller), the tabs at their
+        // natural width.
+        let quiet = str_prop(&owner.props, "variant") == Some("quiet");
+        let mut list_style = json!({"display": "flex", "flexDirection": "row", "alignItems": "stretch", "alignSelf": if fill { "stretch" } else { "flex-start" }});
+        if quiet {
+            list_style["flexWrap"] = json!("nowrap");
+            list_style["overflowX"] = json!("auto");
+            list_style["maxWidth"] = json!("100%");
+            list_style["minWidth"] = json!(0);
+        }
+        let list = self.part(&owner, "list", "Box", NodeKind::Container, list_style, json!({}));
+        let thumbed = self.tab_indicator(list, &owner, values, active, "tab");
         for (i, tab) in tabs.iter().enumerate() {
-            let label = tab.get("label").map(js).unwrap_or_default();
-            let mut props = json!({"text": label, "lines": 1, "value": values[i]});
-            if let Some(icon) = tab.get("icon") {
-                props["icon"] = icon.clone();
-            }
-            if let Some(count) = tab.get("count") {
-                props["count"] = count.clone();
-            }
+            self.tab_separator(list, &owner, tab, i);
+            let props = Self::tab_props(tab, &values[i]);
             let selected = values[i] == active;
             let mut style = json!({"display": "flex", "flexDirection": "row", "alignItems": "center", "justifyContent": "center"});
+            if quiet {
+                style["flexShrink"] = json!(0);
+            }
             if fill {
                 style["flexGrow"] = json!(1);
                 style["flexBasis"] = json!(0);
@@ -246,7 +295,7 @@ impl Builder<'_, '_> {
                 self.add_state(t, "selected");
             }
             if thumbed && selected {
-                self.drop_selected_fill(t, true);
+                self.drop_selected_fill(t);
             }
             self.nodes[t as usize].pressable = true;
             // EXP-1259: the close glyph after the title (`closable`); a
@@ -732,6 +781,15 @@ pub(crate) use WindowAxis as Axis;
 
 /// FEED-200: the pager's motion: none under a finger, else the settle
 /// (`$motion.standard`, `$ease.decelerate`).
+/// #EXP-2696: the indicator slides on `$ease.standard`; never under a finger.
+fn indicator_motion(dragging: bool) -> Vec<(&'static str, Value)> {
+    if dragging {
+        vec![("transition", json!(0))]
+    } else {
+        vec![("transition", json!("$motion.standard")), ("transitionEasing", json!("$ease.standard"))]
+    }
+}
+
 fn pager_motion(dragging: bool) -> Vec<(&'static str, Value)> {
     if dragging {
         vec![("transition", json!(0))]

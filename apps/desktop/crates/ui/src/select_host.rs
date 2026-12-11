@@ -174,9 +174,19 @@ impl SelectHost {
                         // a11y: a click guard, not a control
                         div()
                             .id(id)
-                            .on_click(move |_, _, cx| {
-                                if !disabled {
+                            .on_click({
+                                let opener = opener.clone();
+                                move |_, _, cx| {
+                                    if !disabled {
+                                        open_view(&opener, cx);
+                                    }
+                                }
+                            })
+                            // #EXP-2700: Enter / Space on the focused trigger.
+                            .on_key_down(move |event, _, cx| {
+                                if !disabled && activates(event) {
                                     open_view(&opener, cx);
+                                    cx.stop_propagation();
                                 }
                             })
                             .child(trigger),
@@ -207,7 +217,7 @@ impl SelectHost {
         let disabled = self.props["disabled"].as_bool() == Some(true);
         let host = window.current_view();
         let window_id = window.window_handle().window_id();
-        let (key, click_key) = (self.key.clone(), self.key);
+        let (key, click_key, key_key) = (self.key.clone(), self.key.clone(), self.key);
         div()
             .relative()
             .min_w_0()
@@ -229,6 +239,16 @@ impl SelectHost {
                             cx.notify(host);
                         }
                     })
+                    // #EXP-2700: Enter / Space on the focused trigger arm and
+                    // open it as the click does (a keyboard click reaches
+                    // only the focused Button, never this guard).
+                    .on_key_down(move |event, _, cx| {
+                        if !disabled && activates(event) {
+                            cx.default_global::<Armed>().0.insert((window_id, key_key.clone()), true);
+                            cx.notify(host);
+                            cx.stop_propagation();
+                        }
+                    })
                     .child(trigger),
             )
             .into_any_element()
@@ -246,6 +266,11 @@ impl Armed {
     fn has(window: &Window, key: &SharedString, cx: &App) -> bool {
         cx.try_global::<Armed>().is_some_and(|armed| armed.0.contains_key(&(window.window_handle().window_id(), key.clone())))
     }
+}
+
+/// #EXP-2700: a plain Enter or Space (not a repeat) on the focused trigger.
+fn activates(event: &gpui::KeyDownEvent) -> bool {
+    !event.is_held && matches!(event.keystroke.key.as_str(), "enter" | "space") && !event.keystroke.modifiers.modified()
 }
 
 fn open_view(view: &gpui::Entity<eui_gpui::view::SurfaceView>, cx: &mut App) {

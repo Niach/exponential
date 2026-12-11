@@ -1774,6 +1774,17 @@
             "padding": "$spacing.none",
             "gap": "$spacing.xs"
           }
+        },
+        {
+          "when": {
+            "variant": "quiet"
+          },
+          "style": {
+            "backgroundColor": "#00000000",
+            "borderRadius": "$radius.none",
+            "padding": "$spacing.none",
+            "gap": "$spacing.xxs"
+          }
         }
       ],
       "tab": [
@@ -1843,22 +1854,29 @@
             "backgroundColor": "#00000000",
             "boxShadow": "$shadow.none"
           }
-        }
-      ],
-      "indicator": [
+        },
         {
+          "when": {
+            "variant": "quiet"
+          },
           "style": {
-            "height": "$border.none",
-            "backgroundColor": "#00000000"
+            "height": "$control.buttonSm",
+            "paddingHorizontal": "$spacing.sm",
+            "gap": "$spacing.xs",
+            "borderRadius": "$radius.md",
+            "backgroundColor": "#00000000",
+            "boxShadow": "$shadow.none"
           }
         },
         {
           "when": {
-            "variant": "strip"
+            "variant": "quiet",
+            "state": "selected"
           },
           "style": {
-            "height": "$border.none",
-            "backgroundColor": "#00000000"
+            "backgroundColor": "$color.accent",
+            "color": "$color.foreground",
+            "boxShadow": "$shadow.none"
           }
         }
       ],
@@ -2013,6 +2031,15 @@
           },
           "style": {
             "color": "$color.foreground"
+          }
+        }
+      ],
+      "separator": [
+        {
+          "style": {
+            "width": 1,
+            "height": 16,
+            "backgroundColor": "$color.border"
           }
         }
       ]

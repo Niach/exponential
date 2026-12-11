@@ -364,11 +364,13 @@ platform :ios do
       # The store lane keeps fastlane's default cache dir: PopRects.swift
       # writes the pop-out sidecars beside it, where screenshots:pop-sidecars
       # reads them.
+      ENV["EXP_SNAPSHOT_LANE"] = "1"
       snapshot(
         devices: STORE_DEVICES.map { |model| ExpSnapshotLanes.simulator(model, tag, runtime) },
         derived_data_path: derived_data,
       )
     ensure
+      ENV.delete("EXP_SNAPSHOT_LANE")
       ENV.delete("TEST_RUNNER_EXP_SHOTS")
     end
     merge_pop_sidecars("ios")
@@ -406,6 +408,7 @@ platform :ios do
       # and the store Snapfile gets loaded instead.
       sg_cache = File.expand_path("~/Library/Caches/tools.fastlane/exp-#{tag}-sg")
       ExpSnapshotLanes.session_manifest_add("dir", sg_cache) if ExpSnapshotLanes.session_owned?(tag)
+      ENV["EXP_SNAPSHOT_LANE"] = "1"
       ExpSnapshotLanes.with_cache_dir(sg_cache) do
         snapshot(
           devices: STYLEGUIDE_DEVICES.map { |model| ExpSnapshotLanes.simulator(model, tag, runtime) },
@@ -415,6 +418,7 @@ platform :ios do
         )
       end
     ensure
+      ENV.delete("EXP_SNAPSHOT_LANE")
       ENV.delete("SNAPFILE_NAME")
       ENV.delete("TEST_RUNNER_EXP_SHOTS")
     end

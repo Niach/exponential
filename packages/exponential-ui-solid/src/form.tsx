@@ -12,7 +12,7 @@ import { FormRegistry, fieldErrorsVisible, joinIds, validateOnDefault } from "@e
 import type { FieldChecks } from "@exponential_app/eui"
 import type { UiNode } from "@exponential_app/eui"
 import { useSurfaceContext } from "./context"
-import type { NativeProps } from "./node-view"
+import { callsHost, type NativeProps } from "./node-view"
 import { bool, parts, resolvedFieldChecks, str, type PartFn } from "./natives/shared"
 
 export interface FieldHandle {
@@ -42,7 +42,7 @@ export const FormContext = createContext<FormContextValue | null>(null)
 
 /** Round 4 (`submitClosesOverlay`): the NEAREST overlay around a Form
  *  decides; a dismissible Dialog or Drawer provides its close, every other
- *  overlay provides null. */
+ *  overlay provides null (#VAPP-330: after a host function's success). */
 export const CloseOnSubmitContext = createContext<(() => void) | null>(null)
 
 /** #EXP-1760: an IconPicker / ColorPicker's Popover provides its close; a
@@ -76,8 +76,12 @@ export function FormNative(props: NativeProps): JSX.Element {
     setSummary([])
     // A submit reveals the advisories it let through (round 9 §6.6).
     if (result.advised) setAttempts((n) => n + 1)
-    void props.emit(`submit`, { values: result.values })
-    closeOverlay?.()
+    const sent = props.emit(`submit`, { values: result.values }) as Promise<false | void> | void
+    if (!closeOverlay) return
+    // #VAPP-330: a submit that calls a host function closes once its
+    // outcome arrived without failing: a rollback keeps what was typed.
+    if (sent instanceof Promise && callsHost(ctx, props.node, `submit`)) void sent.then((r) => r !== false && closeOverlay())
+    else closeOverlay()
   }
   const value: FormContextValue = {
     register: (field) => fields.register(field),

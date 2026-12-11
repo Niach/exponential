@@ -81,19 +81,3 @@ internal fun duplicateSignedOutAccountIds(
         .filter { it.token == null && it.id != activeId && it.instanceUrl in signedInUrls }
         .map { it.id }
 }
-
-/**
- * The legacy URL-keyed DB id to wipe for [account] during the one-shot per-user
- * cleanup, or null to keep it. Wipe when:
- *  - the account was re-keyed to a per-user id (its old URL-keyed DB may hold
- *    another user's cache), or
- *  - the migration nulled its token because the userId was unknown — that
- *    account is STILL keyed by the URL-only id, so its DB is the exact
- *    wrong-user cache this cleanup exists to destroy. Safe to wipe: a tokenless
- *    account runs no pipeline, and a future login re-keys it to a fresh
- *    per-user DB.
- */
-internal fun legacyDbIdToWipe(account: ServerAccount): String? {
-    val urlOnlyId = ServerAccount.makeId(account.instanceUrl)
-    return if (account.id != urlOnlyId || account.token == null) urlOnlyId else null
-}

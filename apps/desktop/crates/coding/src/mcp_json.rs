@@ -41,11 +41,6 @@ use crate::argv::{McpServerWire, McpWireTransport};
 
 pub use eagent::mcp::MCP_JSON_FILE;
 
-/// The pre-EXP-98 file name. Worktrees/clones prepared by older app versions
-/// still carry it, and its mere presence re-raises claude's project-approval
-/// dialog — see [`remove_stale_legacy_mcp_json`].
-pub const LEGACY_MCP_JSON_FILE: &str = ".mcp.json";
-
 // Struct (not `serde_json::json!`) so key order is declaration order —
 // serde_json's default Map would alphabetize and break byte-stable output.
 #[derive(Serialize)]
@@ -162,9 +157,7 @@ pub fn render_mcp_json_with(
 
 /// Write `.exp-mcp.json` into the worktree root, `0600` on unix (it carries
 /// the raw personal key; `claude` runs as the same user). Overwrites every
-/// launch so a regenerated key (§7.2) is picked up on the next session, and
-/// reclaims a stale pre-EXP-98 `.mcp.json` so reused worktrees stop
-/// re-raising claude's project-approval dialog.
+/// launch so a regenerated key (§7.2) is picked up on the next session.
 ///
 /// EXP-474: callers must guarantee the file is git-ignored BEFORE writing —
 /// the enforcing caller is the launcher's `wire_agent_mcp`, which hard-fails
@@ -178,35 +171,7 @@ pub fn write_mcp_json(
     let path = worktree.join(MCP_JSON_FILE);
     let content = render_mcp_json(base_url, personal_key, session_id);
     write_private(&path, &content)?;
-    remove_stale_legacy_mcp_json(worktree);
     Ok(path)
-}
-
-/// Best-effort delete of a stale launcher-written `.mcp.json` (the pre-EXP-98
-/// name) in `dir` — its mere presence re-raises claude's project-approval
-/// dialog (the startup scan ignores `--strict-mcp-config`). Only a file that
-/// is PROVABLY ours goes (`mcpServers.exponential.headers.Authorization`
-/// bearing an `expu_` key): a repo-committed `.mcp.json` is tracked content
-/// whose deletion would surface as a git change claude might commit, so any
-/// other shape is left alone.
-pub fn remove_stale_legacy_mcp_json(dir: &Path) {
-    let path = dir.join(LEGACY_MCP_JSON_FILE);
-    let Ok(raw) = fs::read_to_string(&path) else {
-        return;
-    };
-    let Ok(value) = serde_json::from_str::<serde_json::Value>(&raw) else {
-        return;
-    };
-    let launcher_written = value
-        .get("mcpServers")
-        .and_then(|servers| servers.get("exponential"))
-        .and_then(|server| server.get("headers"))
-        .and_then(|headers| headers.get("Authorization"))
-        .and_then(|auth| auth.as_str())
-        .is_some_and(|auth| auth.starts_with("Bearer expu_"));
-    if launcher_written {
-        let _ = fs::remove_file(&path);
-    }
 }
 
 /// 0600-perms-before-content write (same posture as the api token store).
@@ -419,48 +384,20 @@ mod tests {
         dir
     }
 
-    /// EXP-98: a pre-rename launcher `.mcp.json` left in a reused worktree is
-    /// reclaimed on the next write (its presence alone re-raises claude's
-    /// project-approval dialog).
+    /// #EXP-2708: a `.mcp.json` in the worktree is never touched, even one
+    /// shaped like the pre-EXP-98 launcher file (every install at the
+    /// 0.14.195 floor already reclaimed those); a repo-committed one is
+    /// tracked content.
     #[test]
-    fn write_reclaims_a_stale_legacy_launcher_file() {
-        let dir = temp_dir("legacy");
-        fs::write(
-            dir.join(LEGACY_MCP_JSON_FILE),
-            render_mcp_json("http://localhost:8321", "expu_stale", None),
-        )
-        .unwrap();
+    fn write_leaves_an_existing_mcp_json_alone() {
+        let dir = temp_dir("dot-mcp");
+        let launcher_shaped = render_mcp_json("http://localhost:8321", "expu_stale", None);
+        fs::write(dir.join(".mcp.json"), &launcher_shaped).unwrap();
 
         write_mcp_json(&dir, "http://localhost:8321", "expu_fresh", None).unwrap();
-        assert!(!dir.join(LEGACY_MCP_JSON_FILE).exists(), "stale file must go");
+        assert_eq!(fs::read_to_string(dir.join(".mcp.json")).unwrap(), launcher_shaped);
         assert!(dir.join(MCP_JSON_FILE).exists());
 
         let _ = fs::remove_dir_all(&dir);
-    }
-
-    /// A repo-committed `.mcp.json` (any non-launcher shape) is tracked
-    /// content — deleting it would surface as a git change claude might
-    /// commit, so it must survive untouched.
-    #[test]
-    fn foreign_mcp_json_is_never_deleted() {
-        let dir = temp_dir("foreign");
-        let foreign = r#"{"mcpServers":{"other":{"command":"npx","args":["-y","some-server"]}}}"#;
-        fs::write(dir.join(LEGACY_MCP_JSON_FILE), foreign).unwrap();
-        // Not even valid JSON is touched.
-        let garbled_dir = temp_dir("garbled");
-        fs::write(garbled_dir.join(LEGACY_MCP_JSON_FILE), "{not json").unwrap();
-
-        write_mcp_json(&dir, "http://localhost:8321", "expu_fresh", None).unwrap();
-        remove_stale_legacy_mcp_json(&garbled_dir);
-
-        assert_eq!(
-            fs::read_to_string(dir.join(LEGACY_MCP_JSON_FILE)).unwrap(),
-            foreign,
-            "repo-owned .mcp.json must survive"
-        );
-        assert!(garbled_dir.join(LEGACY_MCP_JSON_FILE).exists());
-
-        let _ = fs::remove_dir_all(&dir);
-        let _ = fs::remove_dir_all(&garbled_dir);
     }
 }

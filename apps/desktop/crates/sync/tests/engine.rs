@@ -939,8 +939,8 @@ fn restart_account_rebuilds_a_live_pipeline() {
 
 /// #EXP-2653: a restart opens the store with the `pipelines` lock released
 /// and the old store still in place: while the open waits on the file (here
-/// a write transaction another connection holds; in the field a detached
-/// shape thread's commit), `store()`, which the main thread calls on every
+/// a write transaction another connection holds while the open heals a
+/// missing column; in the field a detached shape thread's commit), `store()`, which the main thread calls on every
 /// delta, answers at once.
 #[test]
 fn a_restart_never_holds_the_store_lookup() {
@@ -959,13 +959,17 @@ fn a_restart_never_holds_the_store_lookup() {
         .unwrap());
 
     let holder = rusqlite::Connection::open(dir.db_path()).unwrap();
-    holder.execute_batch("BEGIN IMMEDIATE").unwrap();
+    // #EXP-2708: open no longer writes to an up-to-date store; a column the
+    // build has and the file lacks makes it write (the additive heal).
+    let labels = shape_by_name("labels").unwrap();
+    let column = labels.columns.last().unwrap();
+    holder.execute_batch(&format!(r#"ALTER TABLE "labels" DROP COLUMN "{column}"; BEGIN IMMEDIATE;"#)).unwrap();
     let restart = std::thread::spawn({
         let manager = Arc::clone(&manager);
         move || manager.restart_account("acct-1")
     });
     std::thread::sleep(Duration::from_millis(400));
-    assert!(!restart.is_finished(), "the open waits on the held write lock");
+    assert!(!restart.is_finished(), "the open waits on the held lock");
     let asked = Instant::now();
     assert!(manager.store("acct-1").is_some(), "the old store stays readable");
     assert!(asked.elapsed() < Duration::from_millis(100), "store() waited {:?}", asked.elapsed());

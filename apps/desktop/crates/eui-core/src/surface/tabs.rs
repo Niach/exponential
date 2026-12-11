@@ -181,28 +181,38 @@ impl Surface {
         }
     }
 
-    /// FEED-200: after a pass, measure every `swipeable` Tabs (the content's
-    /// width, the direction, each header's span from the list's origin).
-    /// True when one changed (its subtree is queued; the pass runs again).
+    /// FEED-200 + #EXP-2696: after a pass, measure EVERY Tabs (the content's
+    /// width, 0 without one; the direction; each header's span from the
+    /// list's padding box: what its sliding `indicator` sits on). True when one
+    /// changed (its subtree is queued; the pass runs again).
     pub(super) fn fit_tab_pagers(&mut self, frames: &[Frame]) -> bool {
         let ids: Vec<(String, usize)> = self
             .nodes
             .iter()
             .enumerate()
-            .filter(|(i, n)| self.live.get(*i).copied().unwrap_or(false) && n.component == "Tabs" && n.part.is_none() && n.props.get("swipeable").and_then(Value::as_bool) == Some(true))
+            .filter(|(i, n)| self.live.get(*i).copied().unwrap_or(false) && n.component == "Tabs" && n.part.is_none())
             .map(|(_, n)| (n.id.clone(), n.props.get("tabs").and_then(Value::as_array).map(Vec::len).unwrap_or(0)))
             .collect();
         let mut changed = false;
         for (id, n) in ids {
             let frame = |key: &str| self.slot_of.get(&format!("{id}.{key}")).and_then(|&s| frames.get(s as usize).copied());
-            let (Some(content), Some(list)) = (frame("content"), frame("list")) else { continue };
-            let header = if self.is_tab_strip(&id) { "item" } else { "tab" };
+            let Some(list) = frame("list") else { continue };
+            // An absolute box is placed from the list's PADDING box (inside
+            // its border): the spans are measured from there.
+            let (bl, bt) = self.slot_of.get(&format!("{id}.list")).map(|&l| {
+                let b = self.engine.style(l).border;
+                (b.left.into_raw().value(), b.top.into_raw().value())
+            }).unwrap_or((0.0, 0.0));
+            let list = Frame { x: list.x + bl, y: list.y + bt, ..list };
+            let width = frame("content").map(|c| c.w).unwrap_or(0.0);
+            let variant = self.node_by_id(&id).and_then(|n| n.props.get("variant")).and_then(Value::as_str).map(str::to_string);
+            let header = crate::tab_indicator::indicator_header_part("Tabs", variant.as_deref());
             let fit = self.local.tab_fit.get(&id);
             let spans = (0..n)
                 .map(|i| if fit.is_some_and(|f| !f.contains(&i)) { None } else { frame(&format!("{header}.{i}")).map(|f| (f.x - list.x, f.y - list.y, f.w, f.h)) })
                 .collect();
             let rtl = self.slot_of.get(&id).and_then(|&s| self.node_state.get(s as usize)).is_some_and(|s| s.direction == Direction::Rtl);
-            let pager = TabPager { width: content.w, rtl, spans };
+            let pager = TabPager { width, rtl, spans };
             if self.local.tab_pager.get(&id).is_some_and(|p| pager_near(p, &pager)) {
                 continue;
             }
@@ -216,7 +226,7 @@ impl Surface {
     /// FEED-200: `swipe {phase: start|move|end|cancel, offset, velocity}` on
     /// a `swipeable` Tabs (its root or `content`; `offset` = screen px since
     /// the swipe started, `velocity` = px/ms at the release). A move draws
-    /// the panels and the `thumb` at `swipe::swipe_offset`; the end settles
+    /// the panels and the `indicator` at `swipe::swipe_offset`; the end settles
     /// (`swipe::swipe_settle`): a new tab writes `value` through and fires
     /// `change {value}` like a press; either way the pager animates to rest.
     pub(super) fn tab_swipe(&mut self, owner_id: &str, payload: Option<&Value>) -> Vec<OutEvent> {

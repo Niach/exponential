@@ -1612,6 +1612,12 @@ struct SidebarRegions(HashMap<gpui::WindowId, gpui::WeakEntity<SidebarRegion>>);
 
 impl gpui::Global for SidebarRegions {}
 
+/// Window `window`'s sidebar document (the shell pictures read its menus).
+#[cfg(test)]
+pub(crate) fn sidebar_surface(window: gpui::WindowId, cx: &App) -> Option<Entity<SurfaceView>> {
+    cx.try_global::<SidebarRegions>()?.0.get(&window)?.upgrade().map(|region| region.read(cx).surface())
+}
+
 /// #EXP-2109 (header-actions.json `board`): the board header's `…`: its
 /// sidebar menu without what the + does.
 pub(crate) fn board_header_menu(board_id: &str, cx: &App) -> Vec<&'static str> {

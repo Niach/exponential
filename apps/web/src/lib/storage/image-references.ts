@@ -2,6 +2,7 @@ import { and, eq, ilike, isNotNull, or, sql } from "drizzle-orm"
 import type { db } from "@/db/connection"
 import { attachments, comments, issues } from "@/db/schema"
 import { collectReferencedAttachmentIds, isAcceptedImageContentType } from "@/lib/storage/issue-attachments"
+import { allOn } from "@/db/all-on"
 
 type Tx = Parameters<Parameters<(typeof db)[`transaction`]>[0]>[0]
 
@@ -79,14 +80,14 @@ async function collectTeamReferencedAttachmentIdsInTx(
 ): Promise<Set<string>> {
   const pattern = `%/api/attachments/%`
 
-  const [descriptionRows, commentRows, ownerLinkedRows] = await Promise.all([
-    tx
+  const [descriptionRows, commentRows, ownerLinkedRows] = await allOn(tx, [
+    () => tx
       .select({ text: issues.description })
       .from(issues)
       .where(
         and(eq(issues.teamId, teamId), ilike(issues.description, pattern))
       ),
-    tx
+    () => tx
       .select({ text: comments.body })
       .from(comments)
       .where(and(eq(comments.teamId, teamId), ilike(comments.body, pattern))),
@@ -96,7 +97,7 @@ async function collectTeamReferencedAttachmentIdsInTx(
     // the unsaved draft description, which is not an issue or a comment. The
     // owning column IS the reference; they die with the draft. EXP-1247: a
     // FILE-path upload (`as_file`) is a Files row, never a markdown embed.
-    tx
+    () => tx
       .select({ id: attachments.id })
       .from(attachments)
       .where(

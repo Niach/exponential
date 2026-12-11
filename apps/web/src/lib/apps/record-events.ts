@@ -8,6 +8,11 @@
 import { recordEventName, type RecordOp } from "@exp/eengine/express-events"
 import type { Tx } from "@/lib/sessions/tx"
 import { causingSessionId } from "@/lib/apps/automation-scope"
+// #VAPP-349: static, so the event graph (sessions, triggers, watches) loads
+// with this module, never inside a record write's transaction (a cold load
+// there held the write's locks and txid open for seconds). The graph does
+// not import this file back (no cycle).
+import { emitEventInTx } from "@/lib/events"
 
 export interface RecordLogEvent {
   /** The stored kind. */
@@ -18,7 +23,6 @@ export interface RecordLogEvent {
 
 export async function emitRecordEventsInTx(tx: Tx, app: { id: string; slug: string; teamId: string }, writes: readonly RecordLogEvent[], userId: string): Promise<void> {
   if (writes.length === 0) return
-  const { emitEventInTx } = await import(`@/lib/events`)
   // The session the write runs for (the MCP gate's caller): the agent loop
   // guard reads it off the row (`events.session_id`).
   const sessionId = causingSessionId()

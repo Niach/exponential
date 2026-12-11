@@ -5,6 +5,7 @@ release together from a `eui-v<version>` tag (`packages/exponential-ui/release/R
 
 ## Unreleased
 
+- A Form submit's `closeAfterCall` runs in the host function's continuation (`onFunctionCallThen`), after its event (#VAPP-330): a rollback keeps the Dialog open with the typed input (`SubmitCloseTest`).
 - A Row's `revealTrailing` (#EXP-2685) needs no painter work: the core's `display: none` arrives as `visibilityHidden` (`RowRevealTest`).
 - A press Menu on a phone (no hover pointer, below `md`) opens as the core's bottom sheet layer, presented through the Drawer's `ModalBottomSheet` (#EXP-2460); a long press on a Row root with a press Menu in its trailing slot opens that Menu (the core's `contextmenu` on the row) and fires no `press`.
 - AudioPlayer plays one at a time per app (#FEED-346, `fixtures/audio-session.json`): every AudioPlayer (any surface, a Markdown audio) joins `AudioSession.app`; starting one pauses the one playing (it keeps its position). A host's own audio players can join it (`AudioSessionPlayer`, `start`); Video stays out.

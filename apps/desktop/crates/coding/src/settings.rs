@@ -51,77 +51,6 @@ pub const EFFORT_LEVELS: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
 /// default applies). Blank is a VALID value here (EXP-56).
 pub const DEFAULT_CLAUDE_EFFORT: &str = "";
 
-/// Settings keys retired by past reworks, scrubbed from the file on every
-/// [`Settings::save`] (the merge-save would otherwise carry them forever):
-/// the release-run subagent knobs and the release toggles (EXP-106 — batch
-/// runs replaced release runs), the even older `releaseAutonomous`, and the
-/// EXP-201 per-run-mode toggle pairs (EXP-206 merged them into the
-/// per-AGENT fields below — issue and batch runs share one default), and
-/// the EXP-484 pinned usage window (EXP-688 renders every window as a card,
-/// so there is nothing left to pin), and the EXP-690 per-agent skip toggles
-/// (every run bypasses permissions now, so there is nothing to persist), and
-/// the EXP-282 rail state (EXP-723 removed the collapsible rail — the sidebar
-/// is always expanded, so there is no preference left to hold), and the
-/// EXP-742 collapsed-dock bubble (EXP-769 replaced the sliding dock with the
-/// session bar, which has no collapsed form to pick), and the EXP-201 pi keys
-/// (EXP-849 dropped the agent for good), and the EXP-746 `externalAgents`
-/// list (EXP-862 dropped external ACP agents whole — a settings file carrying
-/// one still loads, and the next save drops the key), and the EXP-872
-/// `defaultAccount` (EXP-1158: a launch naming no account runs on the login
-/// last used on this device, so there is no default to store;
-/// [`migrate_default_account`] seeds that pointer from it once), and the
-/// EXP-1029 workflow model pair (SLOP-3 removed workflows), and the
-/// EXP-981 subagent model + the dispatcher thread models (#EXP-1734: one
-/// model default for every session).
-/// Foreign top-level keys other subsystems own (`launchDefaultsSync`,
-/// `actionAutomations`) ride the merge-save untouched and must never enter
-/// this list.
-const DEAD_KEYS: [&str; 33] = [
-    "usageWindow",
-    "subagentModel",
-    "subagentEffort",
-    "releaseUltracode",
-    "releasePlanMode",
-    "releaseAutonomous",
-    "issueUltracode",
-    "batchUltracode",
-    "issuePlanMode",
-    "batchPlanMode",
-    "issueSkipPermissions",
-    "batchSkipPermissions",
-    "claudeSkipPermissions",
-    "codexSkipPermissions",
-    "railExpanded",
-    "startInTerminal",
-    "terminalDockBubble",
-    "piPath",
-    "piModel",
-    "piThinking",
-    "piPlanMode",
-    "externalAgents",
-    // EXP-909: the claude keep-alive toggle (EXP-852) — the refresh has ONE
-    // path now and no setting.
-    "claudeKeepAlive",
-    "defaultAccount",
-    // SLOP-3: the workflow model pair (EXP-1029) — workflows are gone.
-    "workflowModel",
-    "workflowStrongModel",
-    // The pre-document engine state (`workflowEngine.<deviceId>`).
-    "workflowEngine",
-    // #FEED-161: the NEW-59 Work screen NUMBER; the pick is a display id
-    // now (`computerUseDisplayId`), no legacy.
-    "computerUseDisplay",
-    // S-3: the per-device plan-mode default (the plan toggle is gone; a
-    // launch never enters plan mode from a UI default).
-    "claudePlanMode",
-    // #EXP-1734: opus everywhere; no subagent or thread model setting.
-    "claudeSubagentModel",
-    "claudeThreadModel",
-    "codexThreadModel",
-    // #EXP-2306: the ultracode default (the mode is gone).
-    "claudeUltracode",
-];
-
 /// [`Settings::computer_use_display_id_pushed`] on disk.
 const PUSHED_KEY: &str = "computerUseDisplayIdPushed";
 
@@ -248,44 +177,6 @@ fn lenient_agent<'de, D: serde::Deserializer<'de>>(
         .unwrap_or_default())
 }
 
-/// The retired EXP-872 key [`migrate_default_account`] reads before it goes.
-const DEFAULT_ACCOUNT_KEY: &str = "defaultAccount";
-
-/// EXP-1158 — the ONE-TIME upgrade of a stored `defaultAccount`: it becomes
-/// `agent`'s (the file's `defaultAgent`) LAST USED login, so a machine whose
-/// default was a named profile keeps running unnamed launches on it instead
-/// of silently moving to another one. Then the key leaves the file — before
-/// any save would drop it unseen, and so a later pick is never overwritten
-/// by a second pass. A profile that no longer exists (and the retired
-/// `system`) seeds nothing.
-fn migrate_default_account(path: &Path, agent: CodingAgent) {
-    let Some(data_dir) = path.parent() else {
-        return;
-    };
-    let _guard = api::settings_lock::locked(data_dir);
-    let Some(mut root) = fs::read_to_string(path)
-        .ok()
-        .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok())
-    else {
-        return;
-    };
-    let Some(account) = root.as_object_mut().and_then(|object| object.remove(DEFAULT_ACCOUNT_KEY))
-    else {
-        return;
-    };
-    let account = account.as_str().map(str::trim).unwrap_or_default();
-    if !account.is_empty() && !crate::agent_profiles::is_unpinned(Some(account)) {
-        if let Err(err) = crate::agent_profiles::note_last_used(data_dir, agent, account) {
-            log::warn!("coding: stored default account not carried over ({account}): {err}");
-        }
-    }
-    let mut rendered = serde_json::to_string_pretty(&root).expect("render settings json");
-    rendered.push('\n');
-    if let Err(err) = api::atomic_file::write_atomic(path, &rendered) {
-        log::warn!("coding: retired defaultAccount not dropped: {err}");
-    }
-}
-
 impl Default for Settings {
     fn default() -> Self {
         Self {
@@ -338,9 +229,6 @@ impl Settings {
             .as_deref()
             .and_then(|raw| serde_json::from_str::<Settings>(raw).ok())
             .unwrap_or_default();
-        if raw.as_deref().is_some_and(|raw| raw.contains(DEFAULT_ACCOUNT_KEY)) {
-            migrate_default_account(path, settings.default_agent);
-        }
         let defaults = Settings::default();
         if settings.claude_path.trim().is_empty() {
             settings.claude_path = defaults.claude_path;
@@ -405,9 +293,6 @@ impl Settings {
             }
             if pushed {
                 target.insert(PUSHED_KEY.to_string(), serde_json::Value::Bool(true));
-            }
-            for key in DEAD_KEYS {
-                target.remove(key);
             }
         }
         let mut rendered = serde_json::to_string_pretty(&root).expect("render settings json");
@@ -660,8 +545,7 @@ mod tests {
         assert_eq!(settings.codex_model, "gpt-6-luna");
         assert_eq!(settings.computer_use_model, "haiku");
         // #EXP-1734: a file from before still carries the retired subagent
-        // and thread models; it loads (the keys are ignored) and the next
-        // save drops them.
+        // and thread models; it loads (the keys are ignored).
         fs::write(
             &path,
             r#"{"claudeModel":"sonnet","claudeSubagentModel":" Sonnet ","claudeThreadModel":"fable","codexThreadModel":"gpt-5.6-terra"}"#,
@@ -670,12 +554,6 @@ mod tests {
         let settings = Settings::load(&path);
         assert_eq!(settings.claude_model, "sonnet");
         assert_eq!(settings.codex_model, "gpt-6-luna");
-        settings.save(&path).unwrap();
-        let root: serde_json::Value =
-            serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
-        for dead in ["claudeSubagentModel", "claudeThreadModel", "codexThreadModel"] {
-            assert!(root.get(dead).is_none(), "{dead} must be scrubbed");
-        }
     }
 
     #[test]
@@ -891,10 +769,9 @@ mod tests {
     /// Per-agent run fields (EXP-206): MISSING keys must fill from the
     /// manual `Default` impl (container-level `#[serde(default)]`) —
     /// auto-rotate TRUE, everything else FALSE. Explicit bools round-trip; the
-    /// dead release-era AND per-run-mode keys are ignored on load and
-    /// scrubbed from the file on save.
+    /// dead release-era AND per-run-mode keys are ignored on load.
     #[test]
-    fn agent_run_fields_fill_from_defaults_and_dead_keys_are_scrubbed() {
+    fn agent_run_fields_fill_from_defaults_and_dead_keys_are_ignored() {
         let dir = TempDir::new("agent-fields");
         let path = dir.0.join("settings.json");
         fs::write(&path, r#"{"claudeModel":"sonnet"}"#).unwrap();
@@ -910,32 +787,6 @@ mod tests {
         // #EXP-2306: an old file still carrying `claudeUltracode` loads.
         let settings = Settings::load(&path);
         assert_eq!(settings.claude_model, DEFAULT_CLAUDE_MODEL);
-
-        // Saving scrubs the retired keys the merge-save would otherwise
-        // carry forever.
-        settings.save(&path).unwrap();
-        let root: serde_json::Value =
-            serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
-        for dead in [
-            "subagentModel",
-            "piPath",
-            "piModel",
-            "piThinking",
-            "piPlanMode",
-            "claudePlanMode",
-            "releaseUltracode",
-            "issueUltracode",
-            "batchUltracode",
-            "issuePlanMode",
-            "batchPlanMode",
-            "issueSkipPermissions",
-            "batchSkipPermissions",
-            "claudeSkipPermissions",
-            "codexSkipPermissions",
-            "claudeUltracode",
-        ] {
-            assert!(root.get(dead).is_none(), "{dead} must be scrubbed");
-        }
     }
 
     #[test]
@@ -977,166 +828,54 @@ mod tests {
         assert_eq!(Settings::load(&path), settings);
     }
 
-    /// EXP-1158: the EXP-872 `defaultAccount` is DEAD — an unnamed launch
-    /// runs on the login last used on this device. A file still carrying it
-    /// loads untouched and the next save drops it.
+    /// #EXP-2708: the retired-key scrub and the EXP-1158 one-time
+    /// `defaultAccount` upgrade are gone (every install at the 0.14.195
+    /// floor already ran them). A retired key is an unknown key like any
+    /// other: it loads ignored and rides the merge-save untouched, and a
+    /// stored `defaultAccount` neither seeds the last used login nor leaves
+    /// the file on load.
     #[test]
-    fn the_retired_exp_872_account_key_is_dropped_on_save() {
-        let dir = TempDir::new("exp-872-account-dead");
-        let path = dir.0.join("settings.json");
-        fs::write(&path, r#"{"defaultAgent":"codex","defaultAccount":"0a1b2c3d"}"#).unwrap();
-        let settings = Settings::load(&path);
-        assert_eq!(settings.default_agent, CodingAgent::Codex, "the rest still parses");
-        settings.save(&path).unwrap();
-
-        let root: serde_json::Value =
-            serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
-        assert!(root.get("defaultAccount").is_none());
-        assert_eq!(root["defaultAgent"], "codex");
-    }
-
-    /// EXP-1158: the stored default account seeds the LAST USED login once,
-    /// before the key goes — a machine whose default was "Work" keeps its
-    /// unnamed launches there. A profile that no longer exists seeds nothing.
-    #[test]
-    fn a_stored_default_account_becomes_the_last_used_login_once() {
-        let dir = TempDir::new("exp-1158-default-account-migrates");
+    fn retired_keys_are_plain_unknown_keys() {
+        let dir = TempDir::new("exp-2708-retired-keys");
         let path = dir.0.join("settings.json");
         let agent = CodingAgent::Codex;
-        // `work` is the first profile — the last used login when nothing is
-        // recorded — so the stored `home` proves the carry-over.
         let work = crate::agent_profiles::create(&dir.0, agent).unwrap();
         let home = crate::agent_profiles::create(&dir.0, agent).unwrap();
-        let stored = |account: &str| {
-            fs::write(&path, format!(r#"{{"defaultAgent":"codex","defaultAccount":"{account}","other":1}}"#))
-                .unwrap();
-        };
-        stored(&home.id);
-        Settings::load(&path);
-        assert_eq!(crate::agent_profiles::active_profile(&dir.0, agent), Some(home.id.clone()));
-        // The key left with the load (foreign keys stay), so a later pick is
-        // never overwritten by a second pass.
-        let root: serde_json::Value =
-            serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
-        assert!(root.get("defaultAccount").is_none());
-        assert_eq!(root["defaultAgent"], "codex");
-        assert_eq!(root["other"], 1);
-        crate::agent_profiles::note_last_used(&dir.0, agent, &work.id).unwrap();
-        Settings::load(&path);
-        assert_eq!(crate::agent_profiles::active_profile(&dir.0, agent), Some(work.id.clone()));
-        // A profile that is gone seeds nothing; the key still goes.
-        stored("deadbeef");
-        Settings::load(&path);
-        assert_eq!(crate::agent_profiles::active_profile(&dir.0, agent), Some(work.id.clone()));
-        assert!(!fs::read_to_string(&path).unwrap().contains("defaultAccount"));
-    }
-
-    /// EXP-773: `startInTerminal` is a DEAD key — the PTY coding path is
-    /// gone, so a settings file carrying it loads fine and the next save
-    /// drops it.
-    #[test]
-    fn a_retired_start_in_terminal_key_is_dropped_on_save() {
-        let dir = TempDir::new("start-in-terminal-dead");
-        let path = dir.0.join("settings.json");
-        fs::write(
-            &path,
-            r#"{"startInTerminal":true,"claudeKeepAlive":true,"launchDefaultsSync":{"desk-1":{"dirty":true}}}"#,
-        )
-        .unwrap();
+        let raw = format!(
+            r#"{{"defaultAgent":"codex","defaultAccount":"{}","railExpanded":false,"usageWindow":{{"claude":"model:fable"}},"externalAgents":[],"startInTerminal":true,"computerUseDisplay":2}}"#,
+            home.id
+        );
+        fs::write(&path, &raw).unwrap();
         let settings = Settings::load(&path);
-        settings.save(&path).unwrap();
-
-        let root: serde_json::Value =
-            serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
-        assert!(root.get("startInTerminal").is_none());
-        assert!(root.get("claudeKeepAlive").is_none(), "EXP-909: retired with the toggle");
-        assert_eq!(root["launchDefaultsSync"]["desk-1"]["dirty"], true);
-    }
-
-    /// EXP-862: external ACP agents are gone. A settings.json still
-    /// carrying the EXP-746 `externalAgents` list loads (the rest of the
-    /// file parses untouched) and the next save scrubs the dead key.
-    #[test]
-    fn a_retired_external_agents_key_is_dropped_on_save() {
-        let dir = TempDir::new("external-agents-dead");
-        let path = dir.0.join("settings.json");
-        fs::write(
-            &path,
-            r#"{"externalAgents":[{"id":"acme","command":"acme-acp"}],"claudeModel":"sonnet"}"#,
-        )
-        .unwrap();
-        let settings = Settings::load(&path);
-        assert_eq!(settings.claude_model, "sonnet", "the rest still parses");
-        settings.save(&path).unwrap();
-
-        let root: serde_json::Value =
-            serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
-        assert!(root.get("externalAgents").is_none());
-    }
-
-    /// EXP-688: the EXP-484 per-agent pinned usage window is gone (every
-    /// window renders as its own card), and EXP-769 took the EXP-742
-    /// collapsed-dock bubble with the whole sliding dock. An old
-    /// settings.json carrying either key still loads — unknown keys are
-    /// ignored — and the merge-save scrubs them out via [`DEAD_KEYS`]
-    /// instead of carrying them forever.
-    #[test]
-    fn the_retired_usage_window_pick_is_scrubbed_on_save() {
-        let dir = TempDir::new("usage-window");
-        let path = dir.0.join("settings.json");
-        fs::write(
-            &path,
-            r#"{"claudeModel":"opus","usageWindow":{"claude":"model:fable"},"terminalDockBubble":true}"#,
-        )
-        .unwrap();
-        let settings = Settings::load(&path);
-        assert_eq!(settings.claude_model, "opus", "the rest still parses");
-        settings.save(&path).unwrap();
-        let raw = fs::read_to_string(&path).unwrap();
-        assert!(!raw.contains("usageWindow"), "{raw}");
-        assert!(!raw.contains("terminalDockBubble"), "{raw}");
-    }
-
-    /// #FEED-161: the NEW-59 Work screen number is gone (the pick is a
-    /// display id now, no legacy): an old file loads as Auto and the
-    /// merge-save scrubs the key.
-    #[test]
-    fn the_retired_work_screen_number_is_scrubbed_on_save() {
-        let dir = TempDir::new("work-screen-number");
-        let path = dir.0.join("settings.json");
-        fs::write(&path, r#"{"claudeModel":"opus","computerUseDisplay":2}"#).unwrap();
-        let settings = Settings::load(&path);
+        assert_eq!(settings.default_agent, agent, "the rest still parses");
         assert_eq!(settings.computer_use_display_id, None);
-        assert!(!settings.computer_use_display_id_pushed);
+        assert_eq!(fs::read_to_string(&path).unwrap(), raw, "load leaves the file alone");
+        assert_eq!(
+            crate::agent_profiles::active_profile(&dir.0, agent),
+            Some(work.id.clone()),
+            "the stored default account seeds nothing"
+        );
+
         settings.save(&path).unwrap();
-        let raw = fs::read_to_string(&path).unwrap();
-        assert!(!raw.contains("\"computerUseDisplay\""), "{raw}");
-        // The pushed flag only turns on: a stale copy saving false keeps it.
+        let root: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+        for key in ["defaultAccount", "railExpanded", "usageWindow", "externalAgents", "startInTerminal", "computerUseDisplay"] {
+            assert!(root.get(key).is_some(), "{key} rides the merge-save");
+        }
+        assert_eq!(root["defaultAgent"], "codex");
+    }
+
+    /// #FEED-161: the pushed flag only turns on: a stale copy saving false
+    /// keeps it; a blank display id is Auto.
+    #[test]
+    fn the_display_pushed_flag_only_turns_on() {
+        let dir = TempDir::new("display-pushed");
+        let path = dir.0.join("settings.json");
         Settings { computer_use_display_id_pushed: true, ..Settings::default() }.save(&path).unwrap();
         Settings::default().save(&path).unwrap();
         assert!(Settings::load(&path).computer_use_display_id_pushed);
         fs::write(&path, r#"{"computerUseDisplayId":"  "}"#).unwrap();
         assert_eq!(Settings::load(&path).computer_use_display_id, None, "blank = Auto");
-    }
-
-    /// EXP-723: the EXP-282 rail-expanded preference is gone (the sidebar is
-    /// always open). Same contract as the usage window above — an old file
-    /// still loads, and the merge-save scrubs the key instead of carrying it
-    /// forever.
-    #[test]
-    fn the_retired_rail_state_is_scrubbed_on_save() {
-        let dir = TempDir::new("rail-expanded");
-        let path = dir.0.join("settings.json");
-        fs::write(
-            &path,
-            r#"{"claudeModel":"opus","railExpanded":false}"#,
-        )
-        .unwrap();
-        let settings = Settings::load(&path);
-        assert_eq!(settings.claude_model, "opus", "the rest still parses");
-        settings.save(&path).unwrap();
-        let raw = fs::read_to_string(&path).unwrap();
-        assert!(!raw.contains("railExpanded"), "{raw}");
     }
 
     /// EXP-551: the emoji prefs are hand-editable like every other key —

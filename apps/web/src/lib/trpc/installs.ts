@@ -402,10 +402,12 @@ export const installsRouter = router({
   // stores and relays; every client judges the signatures itself.
 
   /** Every live install of the caller's account and its team-mates, with
-   *  every approval about them (`reconcileTrust`'s input). */
+   *  every approval about them (`reconcileTrust`'s input). `spaces` is
+   *  accepted and ignored (#EXP-2707: spaces are always served; floor
+   *  builds still send it). */
   trust: authedProcedure.input(z.object({ installId: z.string().uuid(), spaces: z.boolean().optional() })).query(async ({ ctx, input }) => {
     await ownInstall(ctx.db, ctx.session.user.id, input.installId)
-    return trustAnswer(ctx.db, ctx.session.user.id, { spaces: input.spaces || !!ctx.space, ownOnly: !!ctx.space })
+    return trustAnswer(ctx.db, ctx.session.user.id, { ownOnly: !!ctx.space })
   }),
 
   /** A build that follows the trust rule and is not trusted yet asks once. */

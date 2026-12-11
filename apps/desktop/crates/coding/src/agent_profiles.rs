@@ -45,9 +45,8 @@ const INDEX_FILE: &str = "profiles.json";
 /// ([`staging_dir`]); [`valid_id`] never takes one.
 const STAGING_PREFIX: &str = ".login-";
 
-/// One profile row. `created_at` / `last_login_at` are ISO instants. A
-/// legacy `label` (or any other unknown key) is read past and dropped on
-/// the next write.
+/// One profile row. `created_at` / `last_login_at` are ISO instants. An
+/// unknown key is read past and dropped on the next write.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AgentProfile {
@@ -59,8 +58,8 @@ pub struct AgentProfile {
     pub last_login_at: Option<String>,
 }
 
-/// `profiles.json`: the profiles and the last used id. A legacy
-/// `ambientHidden` key is read past and dropped on the next write.
+/// `profiles.json`: the profiles and the last used id. An unknown key is
+/// read past and dropped on the next write.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 struct Index {

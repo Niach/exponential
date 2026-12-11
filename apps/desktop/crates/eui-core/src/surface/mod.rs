@@ -305,6 +305,14 @@ pub enum OutEvent {
     /// against the data model and scope. Serialized `{kind: "functionCall",
     /// componentId, name, args}`.
     FunctionCall { component_id: String, name: String, args: Value },
+    /// #VAPP-330 (`round4-contract.json` closeOnSubmit): close overlay `id`
+    /// ([`Surface::set_open`] `false`) once the [`OutEvent::FunctionCall`]
+    /// before it succeeded (its FunctionOutcome has no `error` and was not
+    /// refused): a valid Form submit that calls a host function. The host
+    /// folds it into that call's continuation with the call's event; a failed
+    /// call leaves the overlay open with what was typed. Serialized
+    /// `{kind: "closeAfterCall", id}`.
+    CloseAfterCall { id: String },
     /// A bound value was written through to the data model.
     DataChanged { path: String, value: Value },
     /// A host-owned input edit (the host forwards with its revision).
@@ -2107,20 +2115,25 @@ impl Surface {
         self.menu_preview_states(slot);
         let n = &self.nodes[slot as usize];
         let hovered = self.states.get(&n.id).is_some_and(|s| s.iter().any(|x| x == "hover"));
-        // EXP-1259: a pointer over a top-level Menu row opens ITS submenu
-        // (or closes another row's), like the web's; keys and presses still
-        // open one too.
+        // EXP-1259: a pointer over a Menu row opens ITS submenu (or closes
+        // another row's), like the web's; keys and presses still open one
+        // too. #EXP-2696: at either depth (the open path keeps the levels
+        // above the row; a plain row closes what its level had open).
         if let (true, Some(owner), Some("Menu"), Some("item")) = (hovered, n.owner.clone(), n.owner_component.as_deref(), n.part.as_deref()) {
-            let top = n.id.strip_prefix(&format!("{owner}.item.")).filter(|rest| !rest.contains('.')).and_then(|i| i.parse::<usize>().ok());
-            if let Some(i) = top {
+            let row: Option<Vec<usize>> = n.id.strip_prefix(&format!("{owner}.item.")).map(|rest| rest.split('.').map(|p| p.parse::<usize>().ok()).collect::<Option<Vec<usize>>>()).flatten();
+            let depth = crate::layout_tree::MENU_SUBMENU_DEPTH;
+            if let Some(row) = row.filter(|r| !r.is_empty() && r.len() <= depth && !self.menu_sheet()) {
                 let submenu = n.props.get("kind").and_then(Value::as_str) == Some("submenu");
-                let open = self.local.submenu.get(&owner).copied();
-                let next = if submenu { Some(i) } else { None };
-                if open != next && (submenu || open.is_some()) {
-                    match next {
-                        Some(i) => self.local.submenu.insert(owner.clone(), i),
-                        None => self.local.submenu.remove(&owner),
-                    };
+                let open = self.local.submenu.get(&owner).cloned().unwrap_or_default();
+                let next = if submenu { row.clone() } else { row[..row.len() - 1].to_vec() };
+                // A row of a searchable list (`position`) never changes the path.
+                let searched = n.props.get("position").is_some();
+                if !searched && open != next && (submenu || open.len() > next.len()) {
+                    if next.is_empty() {
+                        self.local.submenu.remove(&owner);
+                    } else {
+                        self.local.submenu.insert(owner.clone(), next);
+                    }
                     self.needs_build = true;
                     if !self.pending.iter().any(|e| matches!(e, OutEvent::Relayout)) {
                         self.pending.push(OutEvent::Relayout);

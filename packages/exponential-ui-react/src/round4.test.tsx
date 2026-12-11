@@ -4,7 +4,7 @@
 // Form submit inside a Dialog or Drawer closes it.
 
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { cleanup, fireEvent, render } from "@testing-library/react"
+import { act, cleanup, fireEvent, render } from "@testing-library/react"
 import { CORE_CATALOG_ID, reduceNested } from "@exponential_app/eui"
 import type { NestedNode } from "@exponential_app/eui"
 import fixture from "@exponential_app/eui/fixtures/round4-contract.json"
@@ -37,9 +37,14 @@ describe(`round 4: the component's own write lands before its context resolves`,
 
 describe(`round 4: a valid Form submit closes the Dialog or Drawer around it`, () => {
   for (const c of fixture.closeOnSubmit) {
-    it(c.name, () => {
+    it(c.name, async () => {
       const actions: SurfaceActionEvent[] = []
-      const surface = (data: Record<string, unknown>) => <ExponentialSurface root={tree(c.input)} data={data} theme="neutral" id={`cs${fixture.closeOnSubmit.indexOf(c)}`} host={{ onAction: (e) => void actions.push(e) }} />
+      // #VAPP-330: the host answers the submit's function call with the
+      // case's FunctionOutcome, after a turn of the event loop.
+      const outcome = (c as { outcome?: unknown }).outcome
+      const calls: string[] = []
+      const onFunctionCall = outcome ? (call: { name: string }) => (calls.push(call.name), new Promise((r) => setTimeout(() => r(outcome), 0))) : undefined
+      const surface = (data: Record<string, unknown>) => <ExponentialSurface root={tree(c.input)} data={data} theme="neutral" id={`cs${fixture.closeOnSubmit.indexOf(c)}`} host={{ onAction: (e) => void actions.push(e), onFunctionCall }} />
       const { container } = render(surface(c.data))
       const find = () => document.querySelector(`[data-xui-id="${c.form}_go"] button, button[data-xui-id="${c.form}_go"]`) ?? document.querySelector(`[data-xui-id="${c.form}_go"]`)
       // A Popover open at mount inside a Dialog loses to the Dialog's focus
@@ -49,9 +54,17 @@ describe(`round 4: a valid Form submit closes the Dialog or Drawer around it`, (
       const go = find()
       expect(go, c.name).not.toBeNull()
       fireEvent.click(go!)
+      if (outcome) {
+        // Nothing closes before the outcome arrives.
+        expect(calls).toEqual([(c.input as unknown as { children: { children: { on: { submit: { functionCall: { "@call": string } } } }[] }[] }).children[0]!.children[0]!.on.submit.functionCall[`@call`]])
+        expect(document.querySelector(`[data-xui-id="${c.form}"]`), `${c.name}: open while the call runs`).not.toBeNull()
+        await act(() => new Promise((r) => setTimeout(r, 10)))
+      }
       expect(actions.map((a) => a.name)).toEqual(c.actions)
       if (c.expected.overlay) expect(document.querySelector(`[data-xui-id="${c.form}"]`), `${c.expected.overlay} closed`).toBeNull()
       else expect(document.querySelector(`[data-xui-id="${c.form}"]`), `${c.name}: still open`).not.toBeNull()
+      // The typed input stays (the data keeps \`draft\`).
+      if (!c.expected.overlay && document.querySelector(`[data-xui-id="${c.form}"]`)) expect(document.querySelector<HTMLInputElement>(`[data-xui-id="${c.form}_title"] input, input[data-xui-id="${c.form}_title"]`)?.value).toBe(c.expected.data.draft)
       void container
     })
   }

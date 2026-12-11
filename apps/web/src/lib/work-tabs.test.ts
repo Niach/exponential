@@ -3,14 +3,12 @@ import {
   closeTabs,
   EMPTY_WORK_TABS,
   isNewRunPath,
-  migrateLegacyWorkTabs,
   NEW_RUN_TAB,
   openNewRunTab,
   openTabInBackground,
   originCreatesTab,
   parseWorkTabsState,
   partitionTabs,
-  PREVIOUS_WORK_TABS_STORAGE_KEY,
   pruneTabs,
   routePathFromLocation,
   routeTabKey,
@@ -512,48 +510,10 @@ describe(`parseWorkTabsState`, () => {
   })
 })
 
-describe(`migrateLegacyWorkTabs (#EXP-2027)`, () => {
-  const v3 = (tabs: unknown[]) => JSON.stringify({ tabs })
-
-  it(`merges the per-team v3 blobs into one list, each tab tagged with its team`, () => {
-    const merged = migrateLegacyWorkTabs(null, [
-      { teamId: `t1`, raw: v3([{ kind: `issue`, issueId: `i1`, from: null }, { kind: `new`, from: null }]) },
-      { teamId: `t2`, raw: v3([{ kind: `chat`, chatId: `c2`, from: `chats` }, { kind: `new`, from: null }]) },
-    ])
-    expect(merged.tabs).toEqual([
-      issue(`i1`, null, { teamId: `t1`, teamSlug: `` }),
-      NEW_RUN_TAB,
-      chat(`c2`, `chats`, { teamId: `t2`, teamSlug: `` }),
-    ])
-  })
-
-  it(`keeps the v4 tabs first and drops duplicates and junk`, () => {
-    const current = JSON.stringify(state([chat(`c2`, null, OTHER)]))
-    const merged = migrateLegacyWorkTabs(current, [
-      { teamId: `t2`, raw: v3([{ kind: `chat`, chatId: `c2`, from: null }]) },
-      { teamId: `t3`, raw: `{nope` },
-      { teamId: ``, raw: v3([{ kind: `chat`, chatId: `c9`, from: null }]) },
-    ])
-    expect(merged.tabs).toEqual([chat(`c2`, null, OTHER)])
-    expect(migrateLegacyWorkTabs(null, [])).toBe(EMPTY_WORK_TABS)
-  })
-
-  it(`#EXP-2124: v5 first, then the v4 blob unchanged, then the v3 blobs`, () => {
+describe(`#EXP-2707 the stored strip is the v5 blob only`, () => {
+  it(`reads v5; a v3-shaped tab without its team is dropped`, () => {
     expect(WORK_TABS_STORAGE_KEY).toBe(`exp:work-tabs:v5`)
-    expect(PREVIOUS_WORK_TABS_STORAGE_KEY).toBe(`exp:work-tabs:v4`)
-    const v5 = JSON.stringify(state([{ kind: `page`, page: `chats`, from: null }]))
-    const v4 = JSON.stringify(state([chat(`c2`, null, OTHER), NEW_RUN_TAB, issue(`i1`)]))
-    const merged = migrateLegacyWorkTabs(
-      v5,
-      [{ teamId: `t1`, raw: v3([{ kind: `issue`, issueId: `i1`, from: null }, { kind: `issue`, issueId: `i3`, from: null }]) }],
-      v4
-    )
-    expect(merged.tabs).toEqual([
-      { kind: `page`, page: `chats`, from: null },
-      chat(`c2`, null, OTHER),
-      NEW_RUN_TAB,
-      issue(`i1`),
-      issue(`i3`, null, { teamId: `t1`, teamSlug: `` }),
-    ])
+    const v5 = JSON.stringify({ tabs: [{ kind: `page`, page: `chats`, from: null }, { kind: `issue`, issueId: `i1`, from: null }] })
+    expect(parseWorkTabsState(v5).tabs).toEqual([{ kind: `page`, page: `chats`, from: null }])
   })
 })

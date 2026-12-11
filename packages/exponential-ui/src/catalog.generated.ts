@@ -45,7 +45,7 @@ export const ENUMS = {
   iconSize: ["sm","default","lg","xl"],
   spinnerSize: ["xs","sm","default","lg"],
   tabClosable: ["none","hover","always"],
-  tabsVariant: ["pill","strip"],
+  tabsVariant: ["pill","strip","quiet"],
   groupType: ["single","multiple"],
   rowChevron: ["none","right","selector"],
   rowReveal: ["hover","swap"],
@@ -215,8 +215,8 @@ export interface Shapes {
   option: { label: string | Dynamic; selectedLabel?: string; value: string; icon?: IconName; iconColor?: string | Dynamic; disabled?: boolean; description?: string; trailing?: string; hint?: string; identifier?: string; section?: string; mono?: boolean; image?: string; count?: number | Dynamic }
   selectPreset: { label: string; values?: string[]; icon?: IconName; disabled?: boolean }
   check: { condition: Dynamic; message?: string }
-  tab: { label: string | Dynamic; value: string; icon?: IconName; count?: number }
-  menuItem: { label?: string; value?: string; kind?: MenuItemKindValue; icon?: IconName; iconColor?: string | Dynamic; shortcut?: string; identifier?: string; detail?: string; preview?: Record<string, unknown> | Dynamic; checked?: boolean | Dynamic; destructive?: boolean; disabled?: boolean; items?: Shapes["menuItem"][] | Dynamic; searchable?: boolean; placeholder?: string }
+  tab: { label: string | Dynamic; value: string; icon?: IconName; count?: number; iconColor?: string | Dynamic; separatorBefore?: boolean }
+  menuItem: { label?: string; value?: string; kind?: MenuItemKindValue; icon?: IconName; iconColor?: string | Dynamic; shortcut?: string; identifier?: string; detail?: string; preview?: Record<string, unknown> | Dynamic; checked?: boolean | Dynamic; destructive?: boolean; disabled?: boolean; items?: Shapes["menuItem"][] | Dynamic; searchable?: boolean; placeholder?: string; keepOpen?: boolean }
   searchItem: { label: string | Dynamic; value: string; icon?: IconName; identifier?: string; disabled?: boolean }
   accordionItem: { title: string | Dynamic; value: string; count?: number }
   segment: { value: number; tone?: ToneValue; label?: string }

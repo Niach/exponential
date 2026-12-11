@@ -3317,7 +3317,7 @@
     },
     "Tabs": {
       "type": "object",
-      "description": "Tab navigation; child i is tab i's panel.",
+      "description": "Tab navigation; child i is tab i's panel; no children = the header row only.",
       "properties": {
         "component": {
           "const": "Tabs"
@@ -3336,9 +3336,10 @@
         "variant": {
           "enum": [
             "pill",
-            "strip"
+            "strip",
+            "quiet"
           ],
-          "description": "`strip`: flat tabs, `+N` overflow, drag reorder.",
+          "description": "`strip`: flat tabs, `+N` overflow, drag reorder; `quiet`: no track, a soft fill on the selected tab, scrolls sideways.",
           "default": "pill"
         },
         "fill": {
@@ -20725,6 +20726,15 @@
         "count": {
           "type": "number",
           "description": "Count badge after the title."
+        },
+        "iconColor": {
+          "$ref": "common_types.json#/$defs/DynamicString",
+          "pattern": "^\\$color\\.[a-zA-Z0-9]+$",
+          "description": "Tints the icon (an agent's colour)."
+        },
+        "separatorBefore": {
+          "type": "boolean",
+          "description": "A divider before this tab (a new group)."
         }
       },
       "required": [
@@ -21456,15 +21466,19 @@
               "$ref": "common_types.json#/$defs/FunctionCall"
             }
           ],
-          "description": "Submenu's entries (one level deep); bind it to rows a host source feeds (statuses, members, labels)."
+          "description": "Submenu's entries (up to two levels deep); bind it to rows a host source feeds (statuses, members, labels)."
         },
         "searchable": {
           "type": "boolean",
-          "description": "Filters the submenu in a search list."
+          "description": "Filters the submenu under a search field at its top."
         },
         "placeholder": {
           "type": "string",
           "description": "Searchable submenu's placeholder."
+        },
+        "keepOpen": {
+          "type": "boolean",
+          "description": "Picking this action leaves the menu open (multi-pick); checkboxes always do."
         }
       },
       "additionalProperties": false

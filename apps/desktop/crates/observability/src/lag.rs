@@ -450,7 +450,16 @@ fn report_hang(hang: Hang) {
             eprintln!("[frame-stats]   why: {} · {} · {}", probe.cause(), probe.thread_line(), probe.system_line());
         }
     }
-    if !crate::sentry_enabled() {
+    let sentry = crate::sentry_enabled();
+    // #EXP-2653: name the native stacks only for what is reported (the
+    // first lookup reads the binary's symbol table).
+    let native = if duration >= HANG_EVENT && sentry || PRINT.load(Ordering::Relaxed) { hang.probe.as_ref().and_then(native_report) } else { None };
+    if PRINT.load(Ordering::Relaxed) {
+        if let Some(native) = &native {
+            eprintln!("[frame-stats]   native: {} · in {}", native.sites, native.leaf);
+        }
+    }
+    if !sentry {
         return;
     }
     let stacks: Vec<String> = hang.stacks.iter().take(5).map(|(stack, n)| format!("{n}× {stack}")).collect();
@@ -474,10 +483,54 @@ fn report_hang(hang: Hang) {
                 event.tags.insert("hang_wait".into(), wait.chars().take(64).collect());
             }
             event.extra.insert("thread".into(), probe.thread_line().into());
+            // #EXP-2653: who held the main thread, by its own frames.
+            if let Some(native) = &native {
+                if let Some(site) = &native.site {
+                    event.tags.insert("hang_site".into(), site.chars().take(200).collect());
+                }
+                event.tags.insert("hang_leaf".into(), native.leaf.chars().take(64).collect());
+                event.extra.insert("native_sites".into(), native.sites.clone().into());
+                event.extra.insert("native_stack".into(), native.stack.clone().into());
+            }
             event.extra.insert("system".into(), probe.system_line().into());
         }
         sentry::Hub::main().capture_event(event);
     }
+}
+
+/// A hang's native stacks, named.
+struct NativeReport {
+    /// The innermost frame of our code in the most sampled stack.
+    site: Option<String>,
+    /// That stack's innermost frame (the syscall it sat in).
+    leaf: String,
+    /// `{n}× {site}` for the most sampled stacks.
+    sites: String,
+    /// The most sampled stack, leaf first, one frame a line.
+    stack: String,
+}
+
+/// Native stacks named per report.
+const NATIVE_STACKS: usize = 5;
+/// Workspace crates a site may be in besides the traced ones.
+const NATIVE_OURS: &[&str] = &[
+    "chat_store", "history_index", "member_space", "updater", "etalk", "etalk_gpui", "etalk_engine", "exp_http", "elocal", "ecode", "genui_local",
+    "domain", "emcp", "epilot", "eagent", "theme", "codemode", "crash_monitor", "stall_watch", "thread_priority", "main_wait",
+];
+/// Frames per named stack in the event.
+const NATIVE_FRAMES: usize = 48;
+
+fn native_report(probe: &crate::probe::HangProbe) -> Option<NativeReport> {
+    let ours: Vec<&str> = crate::OUR_TARGETS.iter().chain(NATIVE_OURS).copied().collect();
+    let named: Vec<(crate::native_stack::Named, u32)> = probe.native.iter().take(NATIVE_STACKS).map(|(pcs, n)| (crate::native_stack::name(pcs), *n)).collect();
+    let (top, _) = named.first()?;
+    let sites = named.iter().map(|(stack, n)| format!("{n}× {}", stack.site(&ours).or(stack.leaf()).unwrap_or("?"))).collect::<Vec<_>>().join("\n");
+    Some(NativeReport {
+        site: top.site(&ours).map(str::to_string),
+        leaf: top.leaf().unwrap_or("?").to_string(),
+        sites,
+        stack: top.frames.iter().take(NATIVE_FRAMES).cloned().collect::<Vec<_>>().join("\n"),
+    })
 }
 
 fn system_time(at: Instant) -> SystemTime {

@@ -3,6 +3,9 @@
 // connection (@exp/emcp upstream.json `binding`: its `$comment` is the spec).
 // One read = one tool of one of the app's own upstreams; nothing chains. A
 // good answer is cached 60 s per (member, server, tool, args); errors are not.
+// #VAPP-327: the packages that permit a read are the format 7 envelopes'
+// (`apps.express`, then `express_draft`; their upstreams = the `mcp` ports
+// scoped to a team server) when the app has them, else the format 6 ones.
 import { PROVENANCE_KEYS } from "@exp/emcp/exposes"
 import {
   UPSTREAM_BINDING,
@@ -19,6 +22,7 @@ import type { App } from "@/db/schema"
 import { resolveForLaunch } from "@/lib/emcp/upstream/credentials"
 import { callUpstreamTool } from "@/lib/emcp/upstream/mcp-client"
 import { callOnDevice, loadRoutedServer, routeServer } from "@/lib/emcp/upstream/device-call"
+import { headReader, publishedReader, type ReaderRow } from "@/lib/apps/app-reader"
 
 /** What a host gets back: the answer + the provenance of an ok one. */
 export type UpstreamRead = (UpstreamReadAnswer & { message?: string }) & { meta?: Record<string, string> }
@@ -52,8 +56,8 @@ const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((s): s is
 /** The package that permits the read: the published one, else the head
  *  (the editor's draft preview), whichever declares the server and lists
  *  the source. */
-function permittingPackage(app: Pick<App, `package` | `draftPackage`>, source: string, server: string): PackageView | null {
-  for (const pkg of [app.package, app.draftPackage] as (PackageView | null)[]) {
+function permittingPackage(app: ReaderRow, source: string, server: string): PackageView | null {
+  for (const pkg of [publishedReader(app)?.pkg, headReader(app)?.pkg] as (PackageView | null | undefined)[]) {
     if (!pkg) continue
     if (!strings(pkg.upstreams).includes(server)) continue
     const sources = Array.isArray(pkg.sources) ? strings(pkg.sources) : undefined
@@ -69,7 +73,7 @@ const refusal = (error: string, server: string, message: string): UpstreamRead =
  *  checks). `now` = ms (tests). */
 export async function readUpstreamBinding(
   userId: string,
-  app: Pick<App, `id` | `slug` | `teamId` | `package` | `draftPackage`>,
+  app: Pick<App, `id` | `slug` | `teamId`> & ReaderRow,
   source: string,
   now: number = Date.now()
 ): Promise<UpstreamRead> {

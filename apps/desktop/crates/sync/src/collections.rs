@@ -480,6 +480,13 @@ impl<T: ShapeRow> Collection<T> {
         self.note_write(&key);
     }
 
+    /// The shape's phase as a synced batch sets it (tests of the readers
+    /// that wait for [`Self::is_ready`]).
+    #[doc(hidden)]
+    pub fn set_phase_for_test(&mut self, phase: ShapeSyncPhase) {
+        self.set_phase(phase);
+    }
+
     /// A delete as a synced batch lands it (tests of the readers that
     /// follow [`Self::changed_since`]).
     #[doc(hidden)]

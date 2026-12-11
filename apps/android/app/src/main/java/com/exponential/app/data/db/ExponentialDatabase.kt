@@ -176,6 +176,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
     // v148 (#EXP-2516): teams.previous_slugs (a renamed team's old slugs, so
     //      old links still resolve), AutoMigration 147 -> 148; only the teams
     //      shape refetches ([RefetchTeams]).
+    // v149 (#EXP-2710): comments.kind, issue_subscribers.email,
+    //      sessions.plan_mode and team_invites.token (+ its index), local
+    //      columns no shape has sent since before the floor, leave Room;
+    //      AutoMigration 148 -> 149 ([DropUnsyncedColumns]); no shape refetches.
     version = ROOM_SCHEMA_VERSION,
     exportSchema = true,
     autoMigrations = [
@@ -184,6 +188,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         AutoMigration(from = 145, to = 146, spec = DropUltracodeAndStorySeenAt::class),
         AutoMigration(from = 146, to = 147),
         AutoMigration(from = 147, to = 148, spec = RefetchTeams::class),
+        AutoMigration(from = 148, to = 149, spec = DropUnsyncedColumns::class),
     ],
 )
 @TypeConverters(StringListConverters::class)
@@ -260,3 +265,10 @@ class RefetchTeams : AutoMigrationSpec {
 @DeleteColumn(tableName = "sessions", columnName = "ultracode")
 @DeleteColumn(tableName = "session_reads", columnName = "story_seen_at")
 class DropUltracodeAndStorySeenAt : AutoMigrationSpec
+
+/** v149 (#EXP-2710): local columns the shapes no longer send (rows-kotlin.json `extra`, gone). */
+@DeleteColumn(tableName = "comments", columnName = "kind")
+@DeleteColumn(tableName = "issue_subscribers", columnName = "email")
+@DeleteColumn(tableName = "sessions", columnName = "plan_mode")
+@DeleteColumn(tableName = "team_invites", columnName = "token")
+class DropUnsyncedColumns : AutoMigrationSpec

@@ -135,6 +135,7 @@ pub mod text_highlight;
 pub mod text_runs;
 pub mod text_truncate;
 pub mod tabs_strip;
+pub mod tab_indicator;
 pub mod theme;
 pub mod text_shimmer;
 pub mod voice_wave;

@@ -53,6 +53,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.exponential.app.data.db.IssueEntity
 import com.exponential.app.data.db.LabelEntity
 import com.exponential.app.data.db.UserEntity
+import com.exponential.app.domain.CodingReadiness
 import com.exponential.app.domain.AgentComposerSeed
 import com.exponential.app.domain.IssueGraph
 import com.exponential.app.domain.IssuePriority
@@ -240,6 +241,7 @@ fun IssueListScreen(
     val teamAgents by viewModel.teamAgents.collectAsStateWithLifecycle()
     val assignableAgents by viewModel.assignableAgents.collectAsStateWithLifecycle()
     val soloMemberId = soloMemberIdRaw.takeIf { teamAgents.isEmpty() }
+    val teamRepositoryCount by viewModel.teamRepositoryCount.collectAsStateWithLifecycle()
     val steerEnabled by viewModel.steerEnabled.collectAsStateWithLifecycle()
     val steerDevices by viewModel.devices.collectAsStateWithLifecycle()
 
@@ -377,7 +379,7 @@ fun IssueListScreen(
                         selectedIds = setOf(id)
                         // Resolve relay + device presence while the user is
                         // still picking, so Start coding is ready when tapped.
-                        if (state.board?.repositoryId != null) viewModel.ensureSteerLoaded()
+                        if (state.board?.repositoryId != null || teamRepositoryCount > 0) viewModel.ensureSteerLoaded()
                     },
                     onOpenGraph = { id -> graphIssueId = id },
                     gettingStarted = gettingStarted,
@@ -398,9 +400,13 @@ fun IssueListScreen(
                         sharedStatus = sharedStatus,
                         // Assignee is meaningless in a solo team (one member).
                         showAssignee = soloMemberId == null,
-                        // Only repo-backed boards can code, and only while the
-                        // relay isn't known-off.
-                        showStartCoding = state.board?.repositoryId != null && steerEnabled != false,
+                        // #EXP-2207: a team with any repository can code on
+                        // any issue, while the relay isn't known-off.
+                        showStartCoding = CodingReadiness.bulkStartCodingVisible(
+                            state.board?.repositoryId,
+                            teamRepositoryCount,
+                            steerEnabled,
+                        ),
                         // Same gate as the single-issue delete: any member
                         // moderates (permissions are membership-only).
                         showDelete = permissions.isModerator,
@@ -939,7 +945,7 @@ private fun IconColumn(
 /**
  * The floating multi-select action bar (EXP-239 / EXP-247) — the mobile sibling
  * of the desktop bulk bar / web BulkActionBar: count + Status/Priority/Assignee/
- * Labels property buttons + Start coding (repo-backed boards only) + clear. The
+ * Labels property buttons + Start coding (any team repository, #EXP-2207) + clear. The
  * shared-value glyphs reflect a selection that all share one status/priority;
  * mixed selections fall back to neutral placeholder glyphs. Opaque backing
  * beneath the glass tint so scrolling rows never bleed through.

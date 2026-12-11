@@ -369,13 +369,13 @@ export default {
     return app.fetch(req)
   },
   websocket: {
-    // The biggest legitimate text frame is a `call_event` (8 KiB), but an
-    // old build's control socket may still send a large content frame: it
-    // must be answered `content_refused`, not have its socket closed by a
-    // payload cap, so the cap stays where the content protocol had it.
-    // #EXP-1525: a sealed tunnel frame carries up to TUNNEL_MAX_DATA_BYTES
-    // of base64 ciphertext (one chatMaxBytes envelope, sealed) plus its
-    // JSON wrapper.
+    // The cap is set by the biggest legitimate text frame: #EXP-1525 a
+    // sealed tunnel frame carries up to TUNNEL_MAX_DATA_BYTES (1.5 MiB) of
+    // base64 ciphertext (one chatMaxBytes envelope, sealed) plus its JSON
+    // wrapper (a `call_event` is 8 KiB). #EXP-2707: no supported build sends
+    // a session content frame to the relay any more (steer content rides
+    // eNet or the sealed tunnel); a stray one is still answered
+    // `content_refused` (hub.ts) as a guard, within this cap.
     maxPayloadLength: 2 * 1024 * 1024,
     open(ws: ServerWebSocket<WsData>) {
       hub.onOpen(adapt(ws), ws.data.claims)

@@ -35,6 +35,7 @@
 
 pub mod config;
 pub mod lag;
+pub mod native_stack;
 pub mod probe;
 pub mod scrub;
 mod transport;
@@ -305,7 +306,7 @@ fn our_targets(level: tracing_subscriber::filter::LevelFilter) -> tracing_subscr
 }
 
 /// The crates whose spans and events we read (module-path prefixes).
-const OUR_TARGETS: &[&str] = &[
+pub(crate) const OUR_TARGETS: &[&str] = &[
     "app", "exp_cli", "exp_desktop", "ui", "sync", "api", "coding", "steer", "engine", "eengine", "eengine_ffi", "eengine_desktop",
     "gpui_markdown_editor", "uicore_docs", "uicore_gpui", "uicore_data", "eui_gpui", "eui_core", "terminal", "observability",
 ];

@@ -2402,3 +2402,46 @@ fn workflow_tick_headless() {
     println!("[2630] spans per {ticks} ticks: {}", spans.watched(&["steer.", "chat.", "render(", "eui."]));
     std::mem::forget(cx);
 }
+
+/// #EXP-2157: a chat that stops being readable while its tab is open (its
+/// row leaves the synced sessions: unshared, moved to another team) drops
+/// its transcript and says "Chat not found", like web and Android; never
+/// a kept transcript or "The agent is starting".
+#[gpui::test]
+fn a_chat_that_leaves_the_sessions_shape_says_chat_not_found(cx: &mut gpui::TestAppContext) {
+    use sync::ShapeRow as _;
+    seed_agent_chat("Hey", cx);
+    cx.update(|cx| {
+        let sessions = Store::global(cx).collections().sessions.clone();
+        sessions.update(cx, |collection, cx| {
+            collection.set_phase_for_test(sync::ShapeSyncPhase::Live);
+            cx.notify();
+        });
+    });
+    let (view, cx) = cx.add_window_view(|window, cx| SessionChatScreenView::new("r1".to_string(), window, cx));
+    for _ in 0..3 {
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        cx.run_until_parked();
+    }
+    cx.update(|_, cx| assert!(view.read(cx).model.is_some(), "the readable chat shows its transcript"));
+    cx.update(|_, cx| {
+        let sessions = Store::global(cx).collections().sessions.clone();
+        sessions.update(cx, |collection, cx| {
+            let key = collection.get("r1").expect("the root").key();
+            collection.remove_for_test(&key);
+            cx.notify();
+        });
+    });
+    for _ in 0..3 {
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        cx.run_until_parked();
+    }
+    cx.update(|_, cx| assert!(view.read(cx).model.is_none(), "the gone chat's transcript goes with its row"));
+    // Past the grace: the page says so.
+    view.update(cx, |view, _| view.opened_at -= MISSING_GRACE);
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    cx.update(|_, cx| {
+        let ready = Store::global(cx).collections().sessions.read(cx).is_ready();
+        assert!(chat_not_found(ready, view.read(cx).model.is_some(), view.read(cx).opened_at.elapsed()));
+    });
+}

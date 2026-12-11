@@ -11,9 +11,7 @@ import coil3.ImageLoader
 import coil3.SingletonImageLoader
 import com.exponential.app.data.auth.AccountDeduplicator
 import com.exponential.app.data.auth.AuthRepository
-import com.exponential.app.data.auth.SecureStore
 import com.exponential.app.data.auth.TimezoneClaimer
-import com.exponential.app.data.auth.legacyDbIdToWipe
 import com.exponential.app.data.db.DatabaseHolder
 import com.exponential.app.data.electric.SyncManager
 import com.exponential.app.data.enet.EnetNodeManager
@@ -26,7 +24,6 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import io.ktor.client.HttpClient
 
-private const val KEY_PERUSER_DB_CLEANUP = "peruser_db_cleanup_v1"
 
 @HiltAndroidApp
 class ExponentialApp : Application(), SingletonImageLoader.Factory {
@@ -46,7 +43,6 @@ class ExponentialApp : Application(), SingletonImageLoader.Factory {
     @Inject lateinit var auth: AuthRepository
     @Inject lateinit var httpClient: HttpClient
     @Inject lateinit var databaseHolder: DatabaseHolder
-    @Inject lateinit var secureStore: SecureStore
     @Inject lateinit var accountDeduplicator: AccountDeduplicator
     @Inject lateinit var steerConnectionStore: SteerConnectionStore
     @Inject lateinit var chatStores: com.exponential.app.data.chatstore.ChatStoreManager
@@ -66,7 +62,6 @@ class ExponentialApp : Application(), SingletonImageLoader.Factory {
         // whatever a surface's own width; a tablet: derived from the width.
         if (resources.configuration.smallestScreenWidthDp < 600) at.exponential.ui.model.SurfaceSettings.defaultFormFactor = "phone"
         createIssueNotificationChannel()
-        cleanupLegacyAccountDatabases()
         // Self-heal a device that already carries a duplicate server row, before
         // anything opens its DB or starts its pipelines.
         accountDeduplicator.prune()
@@ -152,20 +147,6 @@ class ExponentialApp : Application(), SingletonImageLoader.Factory {
                 chatStores.setForeground(false)
             }
         })
-    }
-
-    // One-shot: AccountStore has re-keyed accounts to per-user ids by now. The
-    // old URL-only DB file (`exponential-<urlOnlyId>-v2.db`) may hold a DIFFERENT
-    // user's cached data — the "logged into the wrong account" bug — so wipe it
-    // rather than rename. Covers both re-keyed accounts AND accounts the
-    // migration left tokenless (userId unknown), whose URL-keyed DB is exactly
-    // the wrong-user cache. Each affected account resyncs once under its new id.
-    private fun cleanupLegacyAccountDatabases() {
-        if (secureStore.get(KEY_PERUSER_DB_CLEANUP) == "done") return
-        for (account in auth.accounts.value) {
-            legacyDbIdToWipe(account)?.let { databaseHolder.deleteFiles(it) }
-        }
-        secureStore.set(KEY_PERUSER_DB_CLEANUP, "done")
     }
 
     override fun newImageLoader(context: coil3.PlatformContext): ImageLoader = imageLoader

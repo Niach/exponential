@@ -12,7 +12,8 @@
 //                    the component's own write (withOwnWrites + runAction)
 //     closeOnSubmit  a successful Form submit closes the nearest overlay
 //                    around it when that is a dismissible Dialog/Drawer
-//                    (submitClosesOverlay)
+//                    (submitClosesOverlay), once the host function it calls
+//                    succeeded (#VAPP-330)
 
 import { CORE_CATALOG_ID } from "../src/catalog"
 import { runAction, submitClosesOverlay, withOwnWrites, writePointer, absolutePath } from "../src/dynamic"
@@ -203,18 +204,20 @@ const OWN_WRITE: { name: string; input: NestedNode; data: Record<string, unknown
 // closeOnSubmit
 // ---------------------------------------------------------------------------
 
-const form = (id: string, submit: string): NestedNode => ({
+/** `submit` = the event the submit sends; `call` = a HOST function it
+ *  calls first (#VAPP-330: the time tracker's `actions_log`). */
+const form = (id: string, submit: string | null, call?: string): NestedNode => ({
   id,
   component: `Form`,
   props: { name: id },
-  on: { submit: { event: { name: submit } } },
+  on: { submit: { ...(call ? { functionCall: { "@call": call, args: { title: { "@path": `/draft` } } } } : {}), ...(submit ? { event: { name: submit } } : {}) } },
   children: [
     { id: `${id}_title`, component: `Input`, props: { name: `title`, label: `Title`, value: { "@path": `/draft` } } },
     { id: `${id}_go`, component: `Button`, props: { label: `Create`, submit: true } },
   ],
 })
 
-const CLOSE_ON_SUBMIT: { name: string; input: NestedNode; data: Record<string, unknown>; form: string; actions: string[] }[] = [
+const CLOSE_ON_SUBMIT: { name: string; input: NestedNode; data: Record<string, unknown>; form: string; actions: string[]; outcome?: Record<string, unknown> }[] = [
   {
     name: `a Form in a Dialog: submit, then the Dialog closes (bound open written false, change fired)`,
     input: { id: `root`, component: `Box`, children: [{ id: `dlg`, component: `Dialog`, props: { title: `New issue`, open: { "@path": `/open` } }, on: { change: { event: { name: `dialogChanged` } } }, children: [form(`f`, `create`)] }] },
@@ -260,6 +263,32 @@ const CLOSE_ON_SUBMIT: { name: string; input: NestedNode; data: Record<string, u
     data: { open: true, draft: `x` },
     form: `f`,
     actions: [`confirmName`],
+  },
+  // #VAPP-330: a submit that calls a host function closes only once the
+  // host's FunctionOutcome came back without failing.
+  {
+    name: `a host function call succeeds: its event, then the Dialog closes`,
+    input: { id: `root`, component: `Box`, children: [{ id: `dlg`, component: `Dialog`, props: { title: `Log hours`, open: { "@path": `/open` } }, on: { change: { event: { name: `dialogChanged` } } }, children: [form(`f`, `logged`, `actions_log`)] }] },
+    data: { open: true, draft: `Pairing on the release notes` },
+    form: `f`,
+    outcome: { decision: `allow`, result: { writes: 1 } },
+    actions: [`logged`, `dialogChanged`],
+  },
+  {
+    name: `a host function call rolls back: the Dialog stays open with the typed input`,
+    input: { id: `root`, component: `Box`, children: [{ id: `dlg`, component: `Dialog`, props: { title: `Log hours`, open: { "@path": `/open` } }, on: { change: { event: { name: `dialogChanged` } } }, children: [form(`f`, `logged`, `actions_log`)] }] },
+    data: { open: true, draft: `Pairing on the release notes` },
+    form: `f`,
+    outcome: { decision: `allow`, error: `Keep the note under 500 characters` },
+    actions: [],
+  },
+  {
+    name: `a refused host function call: the Drawer stays open`,
+    input: { id: `root`, component: `Box`, children: [{ id: `drw`, component: `Drawer`, props: { title: `Filters`, open: { "@path": `/panel` }, side: `right` }, children: [form(`f`, null, `actions_apply`)] }] },
+    data: { panel: true, draft: `x` },
+    form: `f`,
+    outcome: { decision: `deny` },
+    actions: [],
   },
   {
     name: `a Form outside any overlay closes nothing`,
@@ -380,7 +409,7 @@ const BUDGET: { name: string; input: NestedNode; data: unknown; sites: BudgetSit
 export function round4Fixture() {
   const reduce = (input: NestedNode) => reduceNested(input, { catalogId: CORE_CATALOG_ID })
   return {
-    $comment: `${HEADER} Round 4 (VAPP-103), replayed by the TS reference (src/round4.test.ts) and the Rust core (tests/round4_fixtures.rs). validate: reduce the nested input with the core catalog: the issues equal \`issues\` in order. depth: reduce the nested input: the issues equal \`issues\` and the Unknown placeholders (pre-order, root then each lifted template: children before slots) equal \`placeholders\` (maxDepth holds AFTER expansion, each tree from level 1). templateBudget: reduce, set the data (\`{\"$fill\": n}\` = n zeros) and build every item: each template site (\`holder\` in \`scope\`) builds its first \`built\` items (ids \`template + instance + .i\`), and the build reports \`issues\` (ONE: the template whose next item did not fit maxTemplateItems or maxComponents) (a node's style, then the functions its props, visible and on actions call, then a Table's slot columns; a colour is a \`$color.*\` token, never a literal; a host function is namespaced, \`app.toast\`). filter: call the core \`filter\` with \`args\`: the result equals \`expected\`. ownWrite: fire \`event\` with \`payload\` on \`target\` (the interaction): the component writes \`own\` (by prop, exactly what it wrote, never inferred from the payload) and sends \`sent\`; the data model equals \`expected.data\` and the action that leaves carries \`expected.action\` (its context resolved AFTER the own write, \`sent\` merged over it). closeOnSubmit: submit the valid \`form\`: the actions leave in \`actions\` order, the overlay \`expected.overlay\` closes (null = none: the NEAREST enclosing overlay of any kind decides, and only a dismissible Dialog or Drawer closes) and the data equals \`expected.data\`.`,
+    $comment: `${HEADER} Round 4 (VAPP-103), replayed by the TS reference (src/round4.test.ts) and the Rust core (tests/round4_fixtures.rs). validate: reduce the nested input with the core catalog: the issues equal \`issues\` in order. depth: reduce the nested input: the issues equal \`issues\` and the Unknown placeholders (pre-order, root then each lifted template: children before slots) equal \`placeholders\` (maxDepth holds AFTER expansion, each tree from level 1). templateBudget: reduce, set the data (\`{\"$fill\": n}\` = n zeros) and build every item: each template site (\`holder\` in \`scope\`) builds its first \`built\` items (ids \`template + instance + .i\`), and the build reports \`issues\` (ONE: the template whose next item did not fit maxTemplateItems or maxComponents) (a node's style, then the functions its props, visible and on actions call, then a Table's slot columns; a colour is a \`$color.*\` token, never a literal; a host function is namespaced, \`app.toast\`). filter: call the core \`filter\` with \`args\`: the result equals \`expected\`. ownWrite: fire \`event\` with \`payload\` on \`target\` (the interaction): the component writes \`own\` (by prop, exactly what it wrote, never inferred from the payload) and sends \`sent\`; the data model equals \`expected.data\` and the action that leaves carries \`expected.action\` (its context resolved AFTER the own write, \`sent\` merged over it). closeOnSubmit: submit the valid \`form\`: the actions leave in \`actions\` order, the overlay \`expected.overlay\` closes (null = none: the NEAREST enclosing overlay of any kind decides, and only a dismissible Dialog or Drawer closes) and the data equals \`expected.data\`. #VAPP-330: a case with \`outcome\` calls a host function on submit: the host answers that FunctionOutcome, and the overlay closes only AFTER it, when it did not fail (an \`error\` = a rollback, \`deny\` / \`not_found\` = a refusal): a failed one keeps the overlay open, the typed input in the data, and stops the event (round 9 §6.8). Without \`outcome\` the overlay closes right after \`submit\`.`,
     catalogId: CORE_CATALOG_ID,
     validate: VALIDATE.map((c) => ({ ...c, issues: reduce(c.input).issues })),
     depth: DEPTH.map((c) => {
@@ -407,7 +436,7 @@ export function round4Fixture() {
     closeOnSubmit: CLOSE_ON_SUBMIT.map((c) => {
       const { root, issues } = reduce(c.input)
       if (issues.length) throw new Error(`round4 closeOnSubmit "${c.name}": ${JSON.stringify(issues)}`)
-      const overlay = submitClosesOverlay(root, c.form)
+      const overlay = submitClosesOverlay(root, c.form, c.outcome)
       const open = overlay ? byId(root, overlay)!.props.open : undefined
       const data = isBinding(open) ? writePointer(c.data, absolutePath(open[`@path`]), false).data : c.data
       return { ...c, expected: { overlay, data } }

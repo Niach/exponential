@@ -41,10 +41,12 @@ describe(`rows-kotlin`, () => {
     expect(draft.session_id).toMatchObject({ field: `chatId`, roomColumn: `thread_id` })
   })
 
-  it(`syncs every manifest table but the omitted, with the local columns last`, () => {
+  it(`syncs every manifest table but the omitted, without the columns no shape sends`, () => {
     expect(syncedTables()).not.toContain(`conversations`)
-    expect(entityFields(`sessions`).at(-1)?.column).toBe(`plan_mode`)
-    expect(entityFields(`issue_subscribers`).map((field) => field.column)).toContain(`email`)
-    expect(entityFields(`team_invites`).map((field) => field.column)).toContain(`token`)
+    // #EXP-2710: the last local-only columns left Room at v149.
+    expect(entityFields(`sessions`).map((field) => field.column)).not.toContain(`plan_mode`)
+    expect(entityFields(`issue_subscribers`).map((field) => field.column)).not.toContain(`email`)
+    expect(entityFields(`team_invites`).map((field) => field.column)).not.toContain(`token`)
+    expect(entityFields(`comments`).map((field) => field.column)).not.toContain(`kind`)
   })
 })

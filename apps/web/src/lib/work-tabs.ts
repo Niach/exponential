@@ -480,15 +480,6 @@ export { partitionTabs } from "@exp/domain-contract/session-tree"
  *  tabs join v5 (a new kind parses or drops: older builds drop it). */
 export const WORK_TABS_STORAGE_KEY = `exp:work-tabs:v5`
 
-/** The v4 blob `migrateLegacyWorkTabs` merges (its tabs parse unchanged). */
-export const PREVIOUS_WORK_TABS_STORAGE_KEY = `exp:work-tabs:v4`
-
-/** The v3 per-team keys `migrateLegacyWorkTabs` merges. */
-export const LEGACY_WORK_TABS_PREFIX = `exp:work-tabs:v3:`
-export function legacyWorkTabsStorageKey(teamId: string): string {
-  return `${LEGACY_WORK_TABS_PREFIX}${teamId}`
-}
-
 function str(value: unknown): value is string {
   return typeof value === `string` && value !== ``
 }
@@ -500,16 +491,15 @@ function optStr(value: unknown): string | null {
 /** The tab kinds that carry no team. */
 const TEAMLESS_KINDS: readonly unknown[] = [`new`, `page`, `device`]
 
-/** One stored tab. `team` = the team a v3 per-team blob was keyed on (its
- *  tabs carried none); a v4/v5 team tab without its team is dropped. */
-function parseTab(value: unknown, team?: string): WorkTab | null {
+/** One stored tab; a team tab without its team is dropped. */
+function parseTab(value: unknown): WorkTab | null {
   if (typeof value !== `object` || value === null) return null
   const raw = value as Record<string, unknown>
-  const teamId = team ?? (str(raw.teamId) ? raw.teamId : null)
+  const teamId = str(raw.teamId) ? raw.teamId : null
   if (!TEAMLESS_KINDS.includes(raw.kind) && !teamId) return null
   const owner: TabTeam = {
     teamId: teamId ?? ``,
-    teamSlug: team === undefined && str(raw.teamSlug) ? raw.teamSlug : ``,
+    teamSlug: str(raw.teamSlug) ? raw.teamSlug : ``,
   }
   switch (raw.kind) {
     case `issue`:
@@ -549,9 +539,17 @@ function parseTab(value: unknown, team?: string): WorkTab | null {
 
 /** Read a stored state back. Anything malformed is dropped — a corrupt or
  * foreign blob is an empty strip, never a crash. Duplicate keys keep the
- * first. */
+ * first. #EXP-2707: only the v5 blob is read (the v3/v4 migration is gone). */
 export function parseWorkTabsState(raw: string | null | undefined): WorkTabsState {
-  return mergeTabs([{ raw }])
+  const seen = new Set<string>()
+  const tabs: WorkTab[] = []
+  for (const entry of rawTabs(raw)) {
+    const tab = parseTab(entry)
+    if (!tab || seen.has(tabKey(tab))) continue
+    seen.add(tabKey(tab))
+    tabs.push(tab)
+  }
+  return tabs.length === 0 ? EMPTY_WORK_TABS : { tabs }
 }
 
 function rawTabs(raw: string | null | undefined): unknown[] {
@@ -565,35 +563,4 @@ function rawTabs(raw: string | null | undefined): unknown[] {
   if (typeof json !== `object` || json === null) return []
   const tabs = (json as { tabs?: unknown }).tabs
   return Array.isArray(tabs) ? tabs : []
-}
-
-function mergeTabs(sources: readonly { raw: string | null | undefined; teamId?: string }[]): WorkTabsState {
-  const seen = new Set<string>()
-  const tabs: WorkTab[] = []
-  for (const source of sources) {
-    for (const entry of rawTabs(source.raw)) {
-      const tab = parseTab(entry, source.teamId)
-      if (!tab || seen.has(tabKey(tab))) continue
-      seen.add(tabKey(tab))
-      tabs.push(tab)
-    }
-  }
-  return tabs.length === 0 ? EMPTY_WORK_TABS : { tabs }
-}
-
-/** #EXP-2027: the one store from the current blob plus every v3 per-team
- *  blob (`legacy`, each tagged with the team it was keyed on). #EXP-2124:
- *  the current (v5) tabs first, then the v4 blob's (`previous`), then each
- *  team's in the given order; duplicates keep the first, so there is still
- *  one New session tab. */
-export function migrateLegacyWorkTabs(
-  current: string | null | undefined,
-  legacy: readonly { teamId: string; raw: string | null | undefined }[],
-  previous: string | null | undefined = null
-): WorkTabsState {
-  return mergeTabs([
-    { raw: current },
-    { raw: previous },
-    ...legacy.filter((entry) => entry.teamId !== ``),
-  ])
 }

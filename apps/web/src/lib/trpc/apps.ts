@@ -22,7 +22,7 @@ import { agents, appVersions, apps, mcpCalls, mcpServers, sessions, teams, type 
 import { assertTeamMember, getTeamMember } from "@/lib/auth/membership"
 import { resolveTeamAccess } from "@/lib/auth/access"
 import { appPackageIssues, packageBytes, recordKindSchema, upstreamIssues } from "@/lib/apps/package"
-import { FORMAT6_RETIRED, isExpressEnvelope, validateExpressPackage, versionWrite, type ExpressEnvelope } from "@/lib/apps/express"
+import { FORMAT6_RETIRED, checkedExpressPackage, expressView, isExpressEnvelope, validateExpressPackage, versionWrite, type ExpressEnvelope } from "@/lib/apps/express"
 import { kindName7 } from "@exponential_app/eui/host/package7"
 import { APP_TEMPLATES_COPY } from "@exp/domain-contract/app-templates"
 import { APP_EXPORT_COPY, APP_EXPORT_LIMITS, parseAppImportShape, type ImportIssue, type ParsedAppImport } from "@exp/domain-contract/app-export"
@@ -42,10 +42,11 @@ import { readUpstreamBinding } from "@/lib/emcp/upstream-reads"
 import { recordMcpCalls, type McpCallRow } from "@/lib/emcp/audit"
 import { bindingsOf, declaredUpstreams, writeUpstreamMappings } from "@/lib/apps/upstream-mapping"
 import { resolveUpstreamServer } from "@exp/emcp/upstream"
-import { runVia, validateExposes, type AgentRun, type Expose } from "@exp/emcp/exposes"
+import { runVia, validateExposes, type AgentRun } from "@exp/emcp/exposes"
 import { handOff } from "@/lib/apps/agent-handoff"
 import { templateImportText } from "@/lib/apps/templates"
 import { appRowIconFill } from "@/lib/apps/app-icon"
+import { headReader, publishedReader, readerExposes, readerPackage, readerUpstreams } from "@/lib/apps/app-reader"
 
 // VAPP-110: Exponential APPS. The rows sync (the `apps` shape carries the
 // head package; `app_versions` their metadata); the writes here return a
@@ -135,9 +136,19 @@ export function grantVersion(app: Pick<App, `headVersion` | `publishedVersion`>)
   return app.publishedVersion > 0 ? app.publishedVersion : app.headVersion
 }
 
-/** eApps V1: the package grants refer to (the published one, else the head). */
-function grantPackage(app: Pick<App, `package` | `draftPackage`>): unknown {
-  return app.package ?? app.draftPackage
+/** eApps V1: the package grants refer to (the published one, else the
+ *  head). #VAPP-327: the format 7 envelope's functions (its `exponential`
+ *  ports) beside the format 6 package's: until the cutover old clients
+ *  still run the format 6 source's, whose patterns (`exponential_issues_*`)
+ *  the converter carries as no port. */
+function grantPackage(app: Pick<App, `package` | `draftPackage`> & Partial<Pick<App, `express` | `expressDraft`>>): unknown {
+  const six = app.package ?? app.draftPackage
+  const seven = (publishedReader(app) ?? headReader(app))?.pkg
+  const functions = (pkg: unknown): string[] => {
+    const list = (pkg as { functions?: unknown } | null | undefined)?.functions
+    return Array.isArray(list) ? list.filter((f): f is string => typeof f === `string`) : []
+  }
+  return { functions: [...new Set([...functions(six), ...functions(seven)])] }
 }
 
 /** VAPP-120: the grants follow the package that RUNS: a name it no longer
@@ -238,10 +249,13 @@ export async function publishVersionInTx(
       expressDraft: head && head.format === 7 ? head.package : null,
       // #VAPP-334: an app with no icon of its own shows its envelope's glyph in every nav.
       ...appRowIconFill(locked, row.package),
-      // Until the cutover: a version written as format 6 keeps old clients and
-      // the server's format 6 readers (automations, exposes, share links) on
-      // its source; a format 7-only version leaves them on the last one.
-      ...(row.package6 ? { package: row.package6, draftPackage: head?.package6 ?? null, grantedTools: carriedGrants(locked.grantedTools, row.package6, args.byOwner) } : {}),
+      // Until the cutover: a version written as format 6 keeps old clients on
+      // its source; a format 7-only version leaves them on the last one. The
+      // server's own readers read `express` (#VAPP-327), so the grants follow
+      // the envelope's functions there (an owner's publish keeps them).
+      ...(row.package6
+        ? { package: row.package6, draftPackage: head?.package6 ?? null, grantedTools: carriedGrants(locked.grantedTools, row.package6, args.byOwner) }
+        : { grantedTools: carriedGrants(locked.grantedTools, publishedReader({ express: row.package })?.pkg ?? null, args.byOwner) }),
       updatedAt: new Date(),
     })
     .where(eq(apps.id, app.id))
@@ -316,6 +330,27 @@ export async function checkAppImport(
     if (verified.status === `invalid`) return { issues: verified.issues, file: null }
   }
   const at = (path: string) => (bare ? path : `/package${path === `/` ? `` : path}`)
+  // #VAPP-327: a format 7 envelope is checked as an `apps upsert` of it
+  // (envelope, IR, the engine's checker), each record against its kind's
+  // format 7 schema (a format 6 spelling names its PascalCase kind).
+  if (isExpressEnvelope(file.package)) {
+    const refusal = await checkedExpressPackage(file.package).then(
+      () => null,
+      (e: unknown) => (e instanceof Error ? e.message : String(e))
+    )
+    if (refusal) return { issues: [{ path: at(`/`), message: refusal }], file: null }
+    const view = expressView(file.package) ?? {}
+    const issues: ImportIssue[] = []
+    file.records.forEach((record, i) => {
+      const schema = recordKindSchema(view, kindName7(record.kind))
+      if (!schema) return void issues.push({ path: `/records/${i}/kind`, message: `the package declares no record kind "${record.kind}"` })
+      for (const issue of validateRecord(schema, record.data)) issues.push({ path: `/records/${i}/data${issue.path === `/` ? `` : issue.path}`, message: issue.message })
+      const bytes = packageBytes(record.data)
+      if (bytes > APP_RECORD_MAX_BYTES) issues.push({ path: `/records/${i}/data`, message: `is ${bytes} bytes; the cap is ${APP_RECORD_MAX_BYTES}` })
+      if (importer) record.author = importAuthor(importer.userId, importer.role, record.author, importer.members)
+    })
+    return issues.length > 0 ? { issues, file: null } : { issues: [], file }
+  }
   // #EXP-1829: a file's `automations` (the old format) become the new app
   // agent's triggers; the package keeps none.
   const automations = (file.package as { automations?: unknown }).automations
@@ -680,7 +715,7 @@ export const appsRouter = router({
           // publish takes the same lock), so a grant lands only on the version
           // the owner saw; a newer one = CONFLICT and the owner grants again.
           const [locked] = await tx
-            .select({ headVersion: apps.headVersion, publishedVersion: apps.publishedVersion, package: apps.package, draftPackage: apps.draftPackage })
+            .select({ headVersion: apps.headVersion, publishedVersion: apps.publishedVersion, package: apps.package, draftPackage: apps.draftPackage, express: apps.express, expressDraft: apps.expressDraft })
             .from(apps)
             .where(eq(apps.id, id))
             .for(`update`)
@@ -924,12 +959,13 @@ export const appsRouter = router({
       const app = await loadApp(ctx.db, input)
       await assertTeamMember(userId, app.teamId)
       await assertAppAccess(ctx.db, app, userId, `write`)
-      const pkg = (app.package ?? {}) as { exposes?: unknown; records?: Record<string, unknown>; upstreams?: unknown }
-      const exposes = Array.isArray(pkg.exposes) ? (pkg.exposes as Expose[]) : []
+      // #VAPP-327: the published envelope's `exposes`, else the format 6 package's.
+      const reader = publishedReader(app)
+      const pkg = readerPackage(reader) as { records?: Record<string, unknown> }
+      const exposes = readerExposes(reader)
       const index = exposes.findIndex((e) => e?.name === input.tool)
       const expose = exposes[index]
-      const upstreams = Array.isArray(pkg.upstreams) ? pkg.upstreams.filter((u): u is string => typeof u === `string`) : []
-      const broken = validateExposes(exposes, { kinds: Object.keys(pkg.records ?? {}), upstreams }).some((e) => e.index === null || e.index === index)
+      const broken = validateExposes(exposes, { kinds: Object.keys(pkg.records ?? {}), upstreams: readerUpstreams(reader) }).some((e) => e.index === null || e.index === index)
       if (!expose || broken || runVia(expose.run) !== `agent` || app.mcpDisabledTools.includes(expose.name)) {
         throw new TRPCError({ code: `NOT_FOUND`, message: `${app.name} has no agent hand-off ${JSON.stringify(input.tool)}` })
       }

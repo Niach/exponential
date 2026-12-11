@@ -5,6 +5,7 @@ import { Button, Dialog, DialogBody, DialogContent, DialogFooter, DialogHeader, 
 import type { AppListEntry } from "@/hooks/use-apps"
 import { failedAction } from "@/lib/action-error"
 import { appRecordCollection } from "@/lib/collections"
+import { exportPackage } from "@/lib/apps/export-package"
 
 // VAPP-121 (fixtures/app-export.json): Export = ONE dialog titled
 // `copy.exportTitle`, a single "Include records" switch row (only when the
@@ -31,7 +32,7 @@ export function AppExportDialog({ app, onOpenChange }: { app: AppListEntry | nul
   )
   const count = records?.length ?? 0
   // eApps V1: the export carries the head (the draft, else the published package).
-  const pkg = (app?.row?.draftPackage ?? app?.row?.package ?? null) as Record<string, unknown> | null
+  const pkg = (app?.row ? exportPackage(app.row) : null) as Record<string, unknown> | null
 
   const exportFile = () => {
     if (!app || !pkg) return

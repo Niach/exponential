@@ -27,7 +27,8 @@
 //!   `--region X,Y,W,H` (output pixels) counts only a presented frame whose
 //!   pixels in that rectangle changed (#EXP-2555: an app's spinner or caret
 //!   elsewhere never ends a sample). `probe-click` moves to `--at` point i,
-//!   then times a left click (press + release) there.
+//!   presses the left button there and times its release `--hold` ms
+//!   (default 80) later.
 //!
 //! Every sample starts after a random 0..1 refresh pause, so the frame
 //! clock's phase is sampled evenly. Output: one summary line per metric on
@@ -57,6 +58,11 @@ use wayland_protocols::{
 const APP_ID: &str = "ede-latency-bench";
 const REFRESH_MS: f64 = 1000.0 / 60.0;
 const KEY_A: u32 = 30;
+/// #EDE-290: `probe-click`'s default hold, a person's press-to-release.
+/// Timed from the press with the release right after it, a release that
+/// came late (the bench preempted under load) found the app drawing a frame
+/// for the press alone, which changes nothing: the click looked a frame late.
+const CLICK_HOLD_MS: f64 = 80.0;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Kind {
@@ -343,10 +349,12 @@ struct Args {
     keys: Vec<u32>,
     region: Option<(usize, usize, usize, usize)>,
     size: (i32, i32),
+    /// `probe-click`: how long the button is held before the timed release.
+    hold_ms: f64,
 }
 
 fn parse() -> Args {
-    let mut a = Args { mode: String::new(), samples: 300, seconds: 10.0, settle_ms: 0.0, label: String::new(), json: None, output: None, points: Vec::new(), keys: Vec::new(), region: None, size: (800, 600) };
+    let mut a = Args { mode: String::new(), samples: 300, seconds: 10.0, settle_ms: 0.0, label: String::new(), json: None, output: None, points: Vec::new(), keys: Vec::new(), region: None, size: (800, 600), hold_ms: CLICK_HOLD_MS };
     let mut it = std::env::args().skip(1);
     while let Some(arg) = it.next() {
         let mut val = || it.next().unwrap_or_else(|| panic!("{arg} needs a value"));
@@ -354,6 +362,7 @@ fn parse() -> Args {
             "--samples" => a.samples = val().parse().expect("--samples N"),
             "--seconds" => a.seconds = val().parse().expect("--seconds S"),
             "--settle" => a.settle_ms = val().parse().expect("--settle MS"),
+            "--hold" => a.hold_ms = val().parse().expect("--hold MS"),
             "--label" => a.label = val(),
             "--json" => a.json = Some(val()),
             "--output" => a.output = Some(val()),
@@ -514,6 +523,13 @@ fn own_client(args: &Args, ipc: &mut Client, jitter: &mut Jitter) {
 }
 
 /// Someone else draws: inject, then poll captures until a new frame shows.
+/// #EDE-290: the event `probe-click` starts its clock at: the release
+/// (apps act on it) after a press `hold_ms` before; with no hold the press,
+/// its release sent right after it.
+fn click_timed(hold_ms: f64) -> InputEvent {
+    InputEvent::PointerButton { button: 0x110, pressed: hold_ms <= 0.0 }
+}
+
 fn probe(args: &Args, ipc: &mut Client, jitter: &mut Jitter) {
     let output = match &args.output {
         Some(o) => o.clone(),
@@ -552,7 +568,7 @@ fn probe(args: &Args, ipc: &mut Client, jitter: &mut Jitter) {
         }
         "probe-click" => {
             assert!(!args.points.is_empty(), "probe-click needs --at X,Y (click targets)");
-            vec![InputEvent::PointerButton { button: 0x110, pressed: true }]
+            vec![click_timed(args.hold_ms)]
         }
         "probe-key" => {
             if let Some(p) = args.points.first() {
@@ -573,6 +589,10 @@ fn probe(args: &Args, ipc: &mut Client, jitter: &mut Jitter) {
     for i in 0..args.samples {
         if args.mode == "probe-click" {
             ipc.input_as_person(InputEvent::PointerMotion { x: at(i).0, y: at(i).1 }).expect("motion");
+            if args.hold_ms > 0.0 {
+                ipc.input_as_person(InputEvent::PointerButton { button: 0x110, pressed: true }).expect("press");
+                std::thread::sleep(Duration::from_secs_f64(args.hold_ms / 1e3));
+            }
         }
         jitter.pause();
         // Catch up with frames drawn in the pause (a blinking caret, an
@@ -584,7 +604,7 @@ fn probe(args: &Args, ipc: &mut Client, jitter: &mut Jitter) {
         let t0 = Instant::now();
         ipc.input_as_person(events[i % events.len()].clone()).expect("inject");
         // A click is a press and its release (apps act on the release).
-        if let InputEvent::PointerButton { button, .. } = events[i % events.len()] {
+        if let InputEvent::PointerButton { button, pressed: true } = events[i % events.len()] {
             ipc.input_as_person(InputEvent::PointerButton { button, pressed: false }).expect("release");
         }
         let mut polls = 0u32;
@@ -627,4 +647,19 @@ fn probe(args: &Args, ipc: &mut Client, jitter: &mut Jitter) {
         }
     }
     report(args, vec![("net_paint_ms", &net), ("to_paint_ms", &paint), ("capture_ms", &capture), ("polls", &polls_n)], serde_json::json!({ "lost": lost, "output": output, "region": args.region, "skipped_frames": skipped }));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{click_timed, InputEvent, CLICK_HOLD_MS};
+
+    /// #EDE-290: a click is timed from its release, the press held before
+    /// it; a release sent right after the press came late under load and
+    /// the app drew the press alone first.
+    #[test]
+    fn a_click_is_timed_from_its_release() {
+        assert!(CLICK_HOLD_MS > 0.0);
+        assert!(matches!(click_timed(CLICK_HOLD_MS), InputEvent::PointerButton { pressed: false, .. }));
+        assert!(matches!(click_timed(0.0), InputEvent::PointerButton { pressed: true, .. }));
+    }
 }

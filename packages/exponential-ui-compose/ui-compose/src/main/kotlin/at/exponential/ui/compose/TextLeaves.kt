@@ -395,7 +395,9 @@ internal fun TabLeaf(cx: LeafContext) {
             horizontalArrangement = Arrangement.spacedBy(cx.spacing("xs").dp, Alignment.CenterHorizontally),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            cx.props["icon"]?.string?.let { IconView(it, 16f, cx.ink, cx.model, rtl = cx.rtl) }
+            // #EXP-2696: `iconColor` tints the icon only (the label keeps the tab's ink).
+            val iconInk = cx.props["iconColor"]?.string?.let(cx::propColor) ?: cx.ink
+            cx.props["icon"]?.string?.let { IconView(it, 16f, iconInk, cx.model, rtl = cx.rtl) }
             LeafLine(cx, cx.props.shownText("text"), Modifier.weight(1f, fill = false))
             cx.props["count"]?.let { count -> LeafLine(cx, count.displayText, color = cx.themeColor("mutedForeground") ?: cx.ink) }
         }

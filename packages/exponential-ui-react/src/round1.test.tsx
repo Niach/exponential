@@ -790,7 +790,7 @@ describe(`round 3 natives (VAPP-102)`, () => {
     const el = container.querySelector(`[data-xui-id="s"]`)!
     expect(el.getAttribute(`data-r-variant`)).toBe(`segmented`)
     expect(el.querySelectorAll(`.xui-Segmented-label`).length).toBe(2)
-    const items = el.querySelectorAll(`.xui-Segmented-item`)
+    const items = el.querySelectorAll(`[data-xui-part="Segmented/item"]`)
     fireEvent.click(items[1])
     expect(events[0].context).toEqual({ value: `board` })
   })
@@ -801,7 +801,7 @@ describe(`round 3 natives (VAPP-102)`, () => {
     const nav = container.querySelector(`[data-xui-id="tb"]`)!
     expect(nav.tagName).toBe(`NAV`)
     expect(nav.getAttribute(`data-r-variant`)).toBe(`bar`)
-    const items = Array.from(nav.querySelectorAll<HTMLButtonElement>(`.xui-Segmented-item`))
+    const items = Array.from(nav.querySelectorAll<HTMLButtonElement>(`[data-xui-part="Segmented/item"]`))
     expect(items.map((b) => b.getAttribute(`aria-current`))).toEqual([null, `page`, null])
     expect(items.map((b) => b.tabIndex)).toEqual([-1, 0, -1])
     // icon BEFORE label (the column puts it above)

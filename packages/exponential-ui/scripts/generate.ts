@@ -1263,6 +1263,31 @@ const SPECIMEN_EXTRA: Record<string, { label: string; node: NestedNode }[]> = {
         children: [{ id: `switch_plus`, component: `Button`, props: { icon: `ui-add`, label: `Options`, variant: `ghost`, size: `icon` } }],
       },
     },
+    // #EXP-2696: the composer's "+": multi-pick (checkboxes and `keepOpen`
+    // actions leave it open), submenus two levels deep (+ › MCP connectors ›
+    // Add connector), the deepest one searchable (its search field on top).
+    {
+      label: `items · keepOpen + nested submenus (multi-pick)`,
+      node: {
+        id: `multi_menu`,
+        component: `Menu`,
+        props: {
+          label: `Options`,
+          items: [
+            { label: `Attach a file`, value: `attach`, icon: `ui-attach`, keepOpen: true },
+            { label: `Plan first`, value: `plan`, kind: `checkbox`, checked: true },
+            { kind: `separator` },
+            { label: `MCP connectors`, kind: `submenu`, detail: `2`, items: [
+              { label: `GitHub`, value: `github`, kind: `checkbox`, checked: true },
+              { label: `Sentry`, value: `sentry`, kind: `checkbox`, checked: true },
+              { kind: `separator` },
+              { label: `Add connector`, kind: `submenu`, searchable: true, placeholder: `Search connectors`, items: [{ label: `Figma`, value: `figma`, keepOpen: true }, { label: `Linear`, value: `linear`, keepOpen: true }, { label: `Notion`, value: `notion`, keepOpen: true }] },
+            ] },
+          ],
+        },
+        children: [{ id: `multi_plus`, component: `Button`, props: { icon: `ui-add`, label: `Options`, variant: `ghost`, size: `icon` } }],
+      },
+    },
   ],
   // #EXP-1629 / #EXP-1754 (fixtures/avatar.json): no seed = the name keys the
   // hue, nothing at all = the muted fallback, an
@@ -1915,6 +1940,22 @@ const SPECIMEN_EXTRA: Record<string, { label: string; node: NestedNode }[]> = {
     // FEED-200: panels that page by swipe on touch (the thumb at rest).
     label: `swipeable · true · fill`,
     node: { id: `swipe`, component: `Tabs`, props: { swipeable: true, fill: true, value: `activity`, tabs: [`Dashboard`, `Activity`, `Income`, `Expenses`].map((label) => ({ label, value: label.toLowerCase() })) }, style: { maxWidth: 360 }, children: [`Dashboard`, `Activity`, `Income`, `Expenses`].map((label) => ({ id: `swipe_${label.toLowerCase()}`, component: `Text`, props: { text: `The ${label.toLowerCase()} panel.`, variant: `body` } })) },
+   }, {
+    // #EXP-2696: the composer's top row: quiet tabs, header only (no
+    // panels), icons (an agent's in its colour), group dividers.
+    label: `variant · quiet · icons + iconColor · separatorBefore · no panels`,
+    node: { id: `quiet`, component: `Tabs`, props: { variant: `quiet`, value: `assistant`, tabs: [
+      { label: `Issue`, value: `issue`, icon: `ui-issue` },
+      { label: `Assistant`, value: `assistant`, icon: `coding-assistant` },
+      { label: `Reviewer`, value: `reviewer`, icon: `bot`, iconColor: `$color.chart4` },
+      { label: `Triage`, value: `triage`, icon: `bot`, iconColor: `$color.chart2` },
+      { label: `MacBook`, value: `macbook`, icon: `ui-device`, separatorBefore: true },
+      { label: `More`, value: `more`, icon: `ui-more`, separatorBefore: true },
+    ] } },
+  }, {
+    // #EXP-2696: a narrow quiet row scrolls sideways, never wraps.
+    label: `variant · quiet · overflow (scrolls)`,
+    node: { id: `quiet_narrow`, component: `Tabs`, props: { variant: `quiet`, value: `t1`, tabs: [`Issue`, `Assistant`, `Reviewer`, `Triage`, `Planner`, `MacBook`].map((label, i) => ({ label, value: `t${i}` })) }, style: { width: 280 } },
   }],
   Input: [{
     // #EXP-2549: a search field leads with its magnifier (no label).

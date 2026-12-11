@@ -108,12 +108,41 @@ class RoomSchemaMigrationTest {
                 cursor.moveToFirst()
                 assertEquals(schema(ROOM_SCHEMA_VERSION).str("identityHash"), cursor.getString(0))
             }
+            // #EXP-2710 (v149): the local columns no shape sends any more are gone.
+            for ((table, column) in droppedAtV149) {
+                db.query("SELECT name FROM pragma_table_info('$table')").use { cursor ->
+                    val columns = buildList { while (cursor.moveToNext()) add(cursor.getString(0)) }
+                    assertTrue("$table.$column dropped (has $columns)", column !in columns)
+                }
+            }
+            db.query("SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'index_team_invites_token'").use {
+                assertEquals("the token index went with its column", 0, it.count)
+            }
             // A migrated row reads back through a DAO into its generated entity.
             val team = runBlocking { room.teamDao().observeById("teams-row").first() }
             assertEquals("teams-row", team?.name)
         } finally {
             room.close()
             context.deleteDatabase(name)
+        }
+    }
+
+    private val droppedAtV149 = listOf(
+        "comments" to "kind",
+        "issue_subscribers" to "email",
+        "sessions" to "plan_mode",
+        "team_invites" to "token",
+    )
+
+    @Test
+    fun `the v149 schema no longer has the unsynced local columns`() {
+        val v149 = schema(149).getValue("entities").jsonArray.map { it.jsonObject }.associateBy { it.str("tableName") }
+        for ((table, column) in droppedAtV149) {
+            val columns = v149.getValue(table).getValue("fields").jsonArray.map { it.jsonObject.str("columnName") }
+            assertTrue("$table.$column", column !in columns)
+            assertTrue("$table.$column was there at v148", column in schema(148).getValue("entities").jsonArray
+                .map { it.jsonObject }.first { it.str("tableName") == table }.getValue("fields").jsonArray
+                .map { it.jsonObject.str("columnName") })
         }
     }
 

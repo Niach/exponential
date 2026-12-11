@@ -1,8 +1,8 @@
 {
   "$comment": "Kotlin overrides for the generated Android Room rows (#EXP-2430, domain core P3a): packages/domain-contract/scripts/rows-kotlin.ts turns fixtures/rows.json + this file into apps/android/app/src/main/java/com/exponential/app/data/db/Entities.generated.kt (the synced @Entity + @Serializable classes, fields in manifest order, then `extra`). A column without an override hydrates by its Postgres type: the primary key = `str`, boolean = `bool`, integer = `int`, bigint = `long`, double precision = `double` (strict) / `double0`, jsonb = `json`, arrays = `idList`, everything else = `optStr` when nullable, else `str` (strict tables: a required field) or `string` (\"\" default). A field is the column in camelCase (Room column and serial name = the wire name, @JsonNames = the camelCase alias tRPC rows carry). An override is a preset name or {preset?, type?, default? (null = none), serializer?, field? (the Kotlin name), column? (the Room column, when it differs from the wire name), roomDefault? (@ColumnInfo defaultValue), names? (@JsonNames)}. Per table: `omit` (a manifest table Android does not sync, with the reason), `class`, `doc`, `strict`, `indices`, `implements` (the hand-written *Extras interface in Entities.kt or a domain interface), `override` (columns that interface declares), `skip` (columns the entity does not decode; reasons in RowsManifestDriftTest.kt), `columns`, `extra` (local-only columns), `docs` (per column). `room` = the Room version and the synced-schema hash it was cut at: `generate` bumps the version when the hash moves; add the matching AutoMigration in ExponentialDatabase.",
   "room": {
-    "version": 148,
-    "schemaHash": "815ef2fa2f431e72"
+    "version": 149,
+    "schemaHash": "aad92760d3d4f953"
   },
   "presets": {
     "str": {
@@ -240,20 +240,13 @@
       "indices": [
         [
           "team_id"
-        ],
-        [
-          "token"
         ]
       ],
       "columns": {
         "invited_by_id": "optStr"
       },
-      "extra": {
-        "token": "optStr"
-      },
       "docs": {
         "invited_by_id": "Who created the invite (synced with the shape; not rendered yet).",
-        "token": "No longer synced (server columns allowlist — the invite token is a bearer secret; owners get it once from the create mutation). Nullable default so token-less shape rows decode.",
         "email": "Optional invited address (EXP-188 invite-by-email) — display metadata for the pending list; the server mails the invite link when it's set.",
         "placeholder_user_id": "EXP-630: the placeholder member this email invite created — a roster row (users + team_members) that exists before the person signs in. Member lists badge it \"Invited\" / \"Invite expired\" while `accepted_at` is null. Null for link invites and for invites to an existing account.",
         "sent_at": "EXP-1076: when the invite LINK was issued. Null = a roster row nobody was ever invited (the Linear import seats its placeholders without a mail) — member lists read \"Not invited\", never \"Invite expired\" (such rows are minted with `expires_at = created_at`)."
@@ -281,12 +274,6 @@
           "default": "com.exponential.app.domain.DomainContract.commentAudienceTeam"
         },
         "body": "json"
-      },
-      "extra": {
-        "kind": {
-          "type": "String",
-          "default": "\"regular\""
-        }
       },
       "docs": {
         "board_id": "Denormalized issue→board id (v7 server trigger).",
@@ -372,9 +359,6 @@
           "team_id"
         ]
       ],
-      "extra": {
-        "email": "optStr"
-      },
       "docs": {
         "user_id": "Nullable now: widget-reporter rows carry an email instead of a user_id."
       }
@@ -561,9 +545,6 @@
         "clear_tree": {
           "roomDefault": "0"
         }
-      },
-      "extra": {
-        "plan_mode": "bool"
       },
       "docs": {
         "root_id": "The root's id (its own on a root).",

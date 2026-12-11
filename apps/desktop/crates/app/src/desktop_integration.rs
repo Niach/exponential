@@ -13,9 +13,7 @@
 //! - We only rewrite the file when its contents change, then refresh the
 //!   desktop DB, and we assert ourselves as the `x-scheme-handler/exponential`
 //!   default in `mimeapps.list` (so the channel you're running wins if both a
-//!   prod and a staging build are installed). Installs that registered the
-//!   pre-rename `exp://` scheme get their stale `x-scheme-handler/exp` default
-//!   dropped in the same write.
+//!   prod and a staging build are installed).
 //!
 //! Everything here is best-effort: a failure just means deep links won't route
 //! until a package installs the handler — it must never block startup.
@@ -29,11 +27,6 @@ use crate::channel::{APP_ID, APP_NAME};
 fn scheme_entry() -> String {
     format!("x-scheme-handler/{}", api::login::OAUTH_CALLBACK_SCHEME)
 }
-
-/// The pre-rename scheme's mimeapps key (EXP-41): dropped from the default
-/// list whenever we assert the current one, so old installs don't keep a dead
-/// `exp://` claim around.
-const LEGACY_SCHEME_ENTRY: &str = "x-scheme-handler/exp";
 
 /// The executable the browser should launch for an `exponential://` callback
 /// and whether it is the AppImage: only for the USER's install (#EXP-1875,
@@ -196,8 +189,7 @@ fn refresh_desktop_database(apps_dir: &Path) {
 
 /// Ensure `mimeapps.list` maps `x-scheme-handler/exponential` to our
 /// `.desktop` under `[Default Applications]` (what `xdg-mime default` writes)
-/// — done in-process so it works without the `xdg-utils` binaries. Also drops
-/// the stale pre-rename `x-scheme-handler/exp` default (EXP-41 cleanup).
+/// — done in-process so it works without the `xdg-utils` binaries.
 /// Rewrites only on change.
 fn ensure_default_handler(desktop_name: &str) -> std::io::Result<()> {
     let Some(config_dir) = dirs::config_dir() else {
@@ -205,11 +197,7 @@ fn ensure_default_handler(desktop_name: &str) -> std::io::Result<()> {
     };
     let path = config_dir.join("mimeapps.list");
     let existing = std::fs::read_to_string(&path).unwrap_or_default();
-    let entry = scheme_entry();
-    let desired_line = format!("{entry}={desktop_name}");
-
-    let updated = upsert_default_application(&existing, &entry, &desired_line);
-    let updated = remove_default_application(&updated, LEGACY_SCHEME_ENTRY);
+    let updated = with_default_handler(&existing, desktop_name);
     if updated == existing {
         return Ok(());
     }
@@ -217,6 +205,13 @@ fn ensure_default_handler(desktop_name: &str) -> std::io::Result<()> {
     std::fs::create_dir_all(&config_dir)?;
     let mut file = std::fs::File::create(&path)?;
     file.write_all(updated.as_bytes())
+}
+
+/// Pure helper: `mimeapps.list` `contents` with our scheme's default set to
+/// `desktop_name`; every other line stays as it was.
+fn with_default_handler(contents: &str, desktop_name: &str) -> String {
+    let entry = scheme_entry();
+    upsert_default_application(contents, &entry, &format!("{entry}={desktop_name}"))
 }
 
 /// Pure helper: return `contents` with `key=` set to `desired_line` inside the
@@ -259,46 +254,11 @@ fn upsert_default_application(contents: &str, key: &str, desired_line: &str) -> 
     out
 }
 
-/// Pure helper: return `contents` with any `key=` line removed from the
-/// `[Default Applications]` section (other sections untouched).
-fn remove_default_application(contents: &str, key: &str) -> String {
-    let key_prefix = format!("{key}=");
-    let lines: Vec<&str> = contents.lines().collect();
-
-    let Some(start) = lines
-        .iter()
-        .position(|line| line.trim() == "[Default Applications]")
-    else {
-        return contents.to_string();
-    };
-    let end = lines[start + 1..]
-        .iter()
-        .position(|line| line.trim_start().starts_with('['))
-        .map(|offset| start + 1 + offset)
-        .unwrap_or(lines.len());
-
-    let mut kept: Vec<&str> = Vec::with_capacity(lines.len());
-    kept.extend_from_slice(&lines[..start + 1]);
-    kept.extend(
-        lines[start + 1..end]
-            .iter()
-            .filter(|line| !line.trim_start().starts_with(&key_prefix)),
-    );
-    kept.extend_from_slice(&lines[end..]);
-    if kept.len() == lines.len() {
-        return contents.to_string();
-    }
-
-    let mut out = kept.join("\n");
-    out.push('\n');
-    out
-}
-
 #[cfg(test)]
 mod tests {
     use std::path::Path;
 
-    use super::{exec_escape, launch_target, remove_default_application, upsert_default_application, ICON_SVG};
+    use super::{exec_escape, launch_target, upsert_default_application, with_default_handler, ICON_SVG};
     use updater::install::{Install, NotTheUsers};
 
     /// #EXP-1875: only the user's install registers the handler.
@@ -425,24 +385,12 @@ mod tests {
     }
 
     #[test]
-    fn removes_stale_legacy_scheme_default() {
-        // The pre-rename `exp` entry goes; the new `exponential` entry (which
-        // shares the prefix) and unrelated keys stay.
-        let input = format!(
-            "[Default Applications]\nx-scheme-handler/exp=at.exponential.desktop\n{LINE}\n\
-             [Added Associations]\nx-scheme-handler/exp=y.desktop;\n"
-        );
-        let out = remove_default_application(&input, "x-scheme-handler/exp");
-        assert!(!out.contains("x-scheme-handler/exp=at.exponential.desktop"));
+    fn leaves_other_scheme_defaults_alone() {
+        // #EXP-2708: the pre-rename `exp` default (EXP-41, 0.6.0) is no
+        // longer scrubbed: every install at the 0.14.195 floor already did it.
+        let input = "[Default Applications]\nx-scheme-handler/exp=at.exponential.desktop\n";
+        let out = with_default_handler(input, "at.exponential.desktop");
+        assert!(out.contains("x-scheme-handler/exp=at.exponential.desktop\n"));
         assert!(out.contains(LINE));
-        // Other sections are untouched.
-        assert!(out.contains("x-scheme-handler/exp=y.desktop;"));
-    }
-
-    #[test]
-    fn remove_is_noop_without_the_key() {
-        let input = format!("[Default Applications]\n{LINE}\n");
-        let out = remove_default_application(&input, "x-scheme-handler/exp");
-        assert_eq!(out, input);
     }
 }

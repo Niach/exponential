@@ -39,8 +39,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.exponential.app.data.db.AttachmentEntity
-import com.exponential.app.data.db.CommentKind
-import com.exponential.app.data.db.commentKindOf
 import com.exponential.app.domain.ActivityFold
 import com.exponential.app.domain.DomainContract
 import com.exponential.app.domain.isInlineImage
@@ -131,12 +129,9 @@ fun IssueComments(
     // EXP-468: the unfolded timeline, behind the header toggle; reset per issue.
     var showAllActivity by remember(issueId) { mutableStateOf(false) }
 
-    val humanComments = remember(state.comments) {
-        state.comments.filter { commentKindOf(it.kind) == CommentKind.Regular }
-    }
     // EXP-741: replies ride inside their parent's card, so only top-level
     // comments are timeline entries.
-    val nested = remember(humanComments) { nestComments(humanComments) }
+    val nested = remember(state.comments) { nestComments(state.comments) }
     // Timeline: the created item pinned first, then regular comments + activity
     // events merged by time. The id is a secondary sort key so items sharing a
     // createdAt (e.g. a comment + the status event of one mutation) keep a
@@ -145,13 +140,13 @@ fun IssueComments(
     // because they break a run the way any other unfoldable event does — with
     // every regular comment of this issue (replies too) as a barrier, so a
     // reviewer's comment keeps the round trip it sits between visible.
-    val foldedEvents = remember(state.events, humanComments, showAllActivity) {
+    val foldedEvents = remember(state.events, state.comments, showAllActivity) {
         if (showAllActivity) {
             state.events
         } else {
             ActivityFold.foldActivity(
                 state.events,
-                humanComments.map {
+                state.comments.map {
                     ActivityFold.ActivityBarrier(it.issueId, it.authorId, it.createdAt, it.authorAgentId)
                 },
             )

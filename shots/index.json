@@ -1356,8 +1356,8 @@
         "file": "shots/chat/android.webp",
         "width": 810,
         "height": 1800,
-        "bytes": 15080,
-        "sha256": "4b0025cfa2e76ee9a79cac66f9cbd982ae8a1ccc06e81bf3a473395419329f20"
+        "bytes": 16150,
+        "sha256": "be18b552fe644e4d8aa810f23b804bb42f49363e45544087f42ee7f1ba691ac6"
       },
       "desktop": {
         "file": "shots/chat/desktop.webp",
@@ -1638,8 +1638,8 @@
         "file": "shots/chat-screen/android.webp",
         "width": 810,
         "height": 1800,
-        "bytes": 80742,
-        "sha256": "7dd9ebb1f9e9ce65e751dee901e5b8467230895c50f29f759dd4546a163ec740"
+        "bytes": 83082,
+        "sha256": "4f5b57edc49eacb2ede6c35b22aa981eee6bad6530b58b8c9aee1d1bde807410"
       },
       "desktop": {
         "file": "shots/chat-screen/desktop.webp",
@@ -4253,8 +4253,8 @@
         "file": "shots/exponential-ui-menu/android.webp",
         "width": 810,
         "height": 1800,
-        "bytes": 15044,
-        "sha256": "ddc7b56a54a4bc7105447401a1d727aa6410fda4f8f3032920c3015019a53850"
+        "bytes": 19380,
+        "sha256": "12eca2f733b1c5c2cebbd4be5d0ae00ed64b8796f2a74abd87b2e2d1830c3633"
       },
       "desktop": {
         "file": "shots/exponential-ui-menu/desktop.webp",
@@ -4267,8 +4267,8 @@
         "file": "shots/exponential-ui-menu/ios.webp",
         "width": 828,
         "height": 1800,
-        "bytes": 16092,
-        "sha256": "2f0274ac73d6d9454fc8da75885c774f44d8f86e4d3b0a14ae0fe1a7f41dd51d"
+        "bytes": 19668,
+        "sha256": "cd3f6e74d817d457f7f4297eb12ba8e74dbaaf1381d23b2b3df7a7416607e97d"
       },
       "web": {
         "file": "shots/exponential-ui-menu/web.webp",
@@ -4927,8 +4927,8 @@
         "file": "shots/exponential-ui-segmented/android.webp",
         "width": 810,
         "height": 1800,
-        "bytes": 28836,
-        "sha256": "b67c53554cac55088186079bafe6b3c15399f7cfa76caeb7df2e935f23b24693"
+        "bytes": 29214,
+        "sha256": "7e0e5d9152128b30c19a7f90ed83002ec3eca8b7c54489da11119e787bcfa0fb"
       },
       "desktop": {
         "file": "shots/exponential-ui-segmented/desktop.webp",
@@ -4941,8 +4941,8 @@
         "file": "shots/exponential-ui-segmented/ios.webp",
         "width": 828,
         "height": 1800,
-        "bytes": 30484,
-        "sha256": "c699ecc5abb13174cd7b8b57a7c573046ed5d64e1eea2787dabf8d85201df24a"
+        "bytes": 30502,
+        "sha256": "8437a7a79171eb50a00d182159633d0d71d68ffb729a6fe7a651ff5b48476733"
       },
       "web": {
         "file": "shots/exponential-ui-segmented/web.webp",
@@ -5391,8 +5391,8 @@
         "file": "shots/exponential-ui-tabs/android.webp",
         "width": 810,
         "height": 1800,
-        "bytes": 39760,
-        "sha256": "9cf4f7859cb1840195b3391507ffc3ac3ab8aff5e1ef80483cb9e2d23847dacb"
+        "bytes": 48686,
+        "sha256": "0810db07626604f6e3d2c267c23697e707cc15bb2b20650def319acb20287f6c"
       },
       "desktop": {
         "file": "shots/exponential-ui-tabs/desktop.webp",
@@ -5405,8 +5405,8 @@
         "file": "shots/exponential-ui-tabs/ios.webp",
         "width": 828,
         "height": 1800,
-        "bytes": 39758,
-        "sha256": "6e806a6d7b7855cafacab6544e036c6abea0c3c81bcf43be09cd01c5c39d4682"
+        "bytes": 50170,
+        "sha256": "1329e4cbf831d7aa608015fbc4f7176b21b2089bab5f8b4ae0158042cd47907a"
       },
       "web": {
         "file": "shots/exponential-ui-tabs/web.webp",
@@ -8217,8 +8217,8 @@
         "file": "shots/settings-prompts/android.webp",
         "width": 810,
         "height": 1800,
-        "bytes": 20360,
-        "sha256": "1d29de6beb7c08543a73e2e8ea66c4842e82a2019c1a9317179339dc39a8ad21"
+        "bytes": 22514,
+        "sha256": "0f5ab618b1f0b13466a627ac4c8ba60813fa74f9e806b93561707caabce56f62"
       },
       "desktop": {
         "file": "shots/settings-prompts/desktop.webp",
@@ -8351,8 +8351,8 @@
         "file": "shots/settings-skills/android.webp",
         "width": 810,
         "height": 1800,
-        "bytes": 56110,
-        "sha256": "cc9718840606bf27da712295320c091566148b04c32507d7156a77cfd092f3c2"
+        "bytes": 63888,
+        "sha256": "dda6426b3b89114ecdf0d3c7ee4f7ed49049bc6e87aef370e2f5d691a791b91e"
       },
       "desktop": {
         "file": "shots/settings-skills/desktop.webp",
@@ -8434,8 +8434,8 @@
         "file": "shots/settings-team/android.webp",
         "width": 810,
         "height": 1800,
-        "bytes": 33460,
-        "sha256": "8857c495f89d836a05a85c374e0de7919b166aaca5ae4c6ef9c5c8b92c9d552a"
+        "bytes": 35600,
+        "sha256": "6baaac544334caeeb5327403ea4624c4bb6d029efbf26013d50dafbb067e2dff"
       },
       "ios": {
         "file": "shots/settings-team/ios.webp",
@@ -8450,8 +8450,8 @@
         "file": "shots/settings-team-agent/android.webp",
         "width": 810,
         "height": 1800,
-        "bytes": 37092,
-        "sha256": "814096642a2723f4eacd062e113ee161838d45cd06aa58b02edcc7adb451f3ae"
+        "bytes": 37166,
+        "sha256": "85e4b83fd2c4b13f49f876ec0af61d8189a9c59dde94265f0bfe83c16f80739b"
       },
       "desktop": {
         "file": "shots/settings-team-agent/desktop.webp",

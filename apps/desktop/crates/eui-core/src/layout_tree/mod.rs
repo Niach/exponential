@@ -20,7 +20,7 @@ pub mod fields;
 mod misc;
 mod overlays;
 pub use misc::{log_lines_height, log_toolbar_height};
-pub use overlays::is_context_menu;
+pub use overlays::{is_context_menu, MENU_SUBMENU_DEPTH};
 pub mod search;
 mod table;
 
@@ -408,8 +408,10 @@ pub struct LocalState {
     pub month: HashMap<String, (i32, u32)>,
     /// A DateRangePicker's first pick, waiting for the second.
     pub range_anchor: HashMap<String, String>,
-    /// The open submenu of a menu (item index).
-    pub submenu: HashMap<String, usize>,
+    /// #EXP-2696: the open submenus of a menu: the row index at each depth
+    /// (`[i]` = row i's submenu, `[i, j]` = its row j's too; at most
+    /// `MENU_SUBMENU_DEPTH`).
+    pub submenu: HashMap<String, Vec<usize>>,
     /// #EXP-1629: each open menu's item `preview` state (which row's shows).
     pub menu_preview: HashMap<String, crate::menu_preview::MenuPreview>,
     /// EXP-1259: the highlighted row of a SearchList (by its id) or of a

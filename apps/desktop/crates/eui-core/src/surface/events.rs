@@ -558,6 +558,7 @@ impl Surface {
                 out.push(OutEvent::Relayout);
             }
             ("Menu", Some("item"), "press") => out.extend(self.menu_select(&n, &owner_id)),
+            ("Menu", Some("back"), "press") => out.extend(self.menu_back(&owner_id)),
             ("Toast", Some("action"), "press") => {
                 out.extend(self.fire(&owner_id, "action", None));
                 out.extend(self.dismiss_toast(&owner_id));
@@ -619,10 +620,9 @@ impl Surface {
             ("Menu", Some("search"), "key") => {
                 let key = payload.as_ref().and_then(|p| p.get("key")).map(js).unwrap_or_default();
                 if key == "ArrowLeft" {
-                    // Back to the parent menu (the field's caret sits at its start).
-                    self.local.submenu.remove(&owner_id);
-                    self.needs_build = true;
-                    out.push(OutEvent::Relayout);
+                    // Back to the parent menu (the field's caret sits at its
+                    // start): up one level (#EXP-2696).
+                    out.extend(self.menu_back(&owner_id));
                 } else {
                     let list = format!("{owner_id}.list{}", n.id.get(owner_id.len() + ".search".len()..).unwrap_or_default());
                     out.extend(self.search_key(&n.id, &owner_id, &list, &key));
@@ -1002,11 +1002,16 @@ impl Surface {
         let path: Vec<usize> = n.id.strip_prefix(&format!("{owner_id}.item.")).map(|s| s.split('.').filter_map(|p| p.parse().ok()).collect()).unwrap_or_default();
         let mut out = vec![];
         if kind == "submenu" {
-            let i = path.first().copied().unwrap_or(0);
-            if self.local.submenu.get(owner_id) == Some(&i) {
+            // #EXP-2696: open it (closing any deeper one), or close it (and
+            // what it opened) when it is open; two levels at most.
+            let row: Vec<usize> = path.iter().copied().take(crate::layout_tree::MENU_SUBMENU_DEPTH).collect();
+            let open = self.local.submenu.get(owner_id).cloned().unwrap_or_default();
+            let mut next = if open.starts_with(&row) { row[..row.len().saturating_sub(1)].to_vec() } else { row };
+            if next.is_empty() {
                 self.local.submenu.remove(owner_id);
             } else {
-                self.local.submenu.insert(owner_id.to_string(), i);
+                next.truncate(crate::layout_tree::MENU_SUBMENU_DEPTH);
+                self.local.submenu.insert(owner_id.to_string(), next);
             }
             self.needs_build = true;
             out.push(OutEvent::Relayout);
@@ -1036,9 +1041,24 @@ impl Surface {
             // the React renderer); an action closes it.
         } else {
             out.extend(self.fire(owner_id, "select", Some(json!({"value": value}))));
-            out.extend(self.set_open(owner_id, false));
+            // #EXP-2696: a `keepOpen` action stays open (multi-pick).
+            if n.props.get("keepOpen").and_then(Value::as_bool) != Some(true) {
+                out.extend(self.set_open(owner_id, false));
+            }
         }
         out
+    }
+
+    /// #EXP-2696: a phone sheet's `back` row: up one submenu level.
+    fn menu_back(&mut self, owner_id: &str) -> Vec<OutEvent> {
+        if let Some(path) = self.local.submenu.get_mut(owner_id) {
+            path.pop();
+            if path.is_empty() {
+                self.local.submenu.remove(owner_id);
+            }
+        }
+        self.needs_build = true;
+        vec![OutEvent::Relayout]
     }
 
     /// EXP-1259: a search field's text changed: the filter reruns, the
@@ -1738,13 +1758,20 @@ impl Surface {
         for (id, component, name) in &fields {
             values.insert(name.clone(), self.field_value(id, component));
         }
-        out.extend(self.fire(form_id, "submit", Some(json!({"values": values}))));
+        let fired = self.fire(form_id, "submit", Some(json!({"values": values})));
+        let calls = fired.iter().any(|e| matches!(e, OutEvent::FunctionCall { .. }));
+        out.extend(fired);
         // Round 4 (VAPP-103, `src/dynamic.ts submitClosesOverlay`): a valid
         // submit closes the nearest overlay around the form when it is a
         // dismissible Dialog or Drawer, like a dismiss (`open` false
-        // written through, `change {open: false}`).
+        // written through, `change {open: false}`). #VAPP-330: a submit that
+        // calls a host function closes only once the call succeeded.
         if let Some(overlay) = self.enclosing_modal(form_id) {
-            out.extend(self.set_open(&overlay, false));
+            if calls {
+                out.push(OutEvent::CloseAfterCall { id: overlay });
+            } else {
+                out.extend(self.set_open(&overlay, false));
+            }
         }
         out.push(OutEvent::Relayout);
         out

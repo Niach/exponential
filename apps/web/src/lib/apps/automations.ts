@@ -14,6 +14,13 @@
 // `runInAutomation`, so what it writes or emits fires nothing. A paused run
 // trigger (its owner gone or read-only) notifies the team's owners once per
 // pause.
+// #VAPP-327: an app with a format 7 envelope runs from `apps.express`
+// (`publishedReader`): a run trigger whose when-part an action of the
+// published envelope carries in its `on` (the converter's form of the
+// trigger, `triggerAction`) runs THAT action on the engine (origin
+// `trigger`, as the owner, its calls behind the app's grants); any other
+// run trigger runs its own binding through the broker, checked against the
+// envelope's kinds and upstreams.
 import { and, eq, gt, inArray, isNull, like, sql } from "drizzle-orm"
 import {
   automationClientId,
@@ -29,6 +36,7 @@ import {
 import { agentAuditTool, agentSlug } from "@exp/emcp/exposes"
 import { argsHash, callStatus, type CallStatus } from "@exp/emcp/audit"
 import type { AgentTrigger, AgentTriggerState } from "@exp/db-schema/domain"
+import { kindName7 } from "@exp/eengine/express-host"
 import { db } from "@/db/connection"
 import { levelOf } from "@/lib/apps/app-access-level"
 import { agents, appAccess, apps, events, mcpCalls, teamMembers, teams, users, type App, type Event } from "@/db/schema"
@@ -37,12 +45,14 @@ import { runInAutomation, type RecordTriggerOp } from "@/lib/apps/automation-sco
 import {
   fillPrompt,
   runnableTriggers,
+  triggerAutomation,
   triggerAutomationName,
   triggerLabel,
   wakeTriggers,
   type RunTrigger,
 } from "@/lib/agents/app-triggers"
-import { classifyAppToolResponse, runBrokerTool, type BrokerApp, type BrokerTool } from "@/lib/emcp/apps-broker"
+import { classifyAppToolResponse, runBrokerTool, runServerAction, type BrokerApp, type BrokerTool } from "@/lib/emcp/apps-broker"
+import { publishedReader, readerPackage, readerUpstreams, type AppReader } from "@/lib/apps/app-reader"
 import { recordMcpCalls } from "@/lib/emcp/audit"
 import { loadRoutedServer } from "@/lib/emcp/upstream/device-call"
 import { notifyAutomationPaused } from "@/lib/integrations/notifications"
@@ -51,7 +61,7 @@ import { triggerCardHint } from "@exp/domain-contract/agent-settings"
 import { appBaseUrl } from "@/lib/notification-email-policy"
 
 /** An app with its agent: the triggers, their state and the owner a run acts as. */
-export type AutomationApp = Pick<App, `id` | `slug` | `name` | `icon` | `color` | `teamId` | `package` | `grantedTools`> & {
+export type AutomationApp = Pick<App, `id` | `slug` | `name` | `icon` | `color` | `teamId` | `package` | `grantedTools`> & Partial<Pick<App, `draftPackage` | `express`>> & {
   agentId: string
   ownerId: string
   agentName: string
@@ -67,6 +77,8 @@ const APP_COLUMNS = {
   color: apps.color,
   teamId: apps.teamId,
   package: apps.package,
+  draftPackage: apps.draftPackage,
+  express: apps.express,
   grantedTools: apps.grantedTools,
   agentId: agents.id,
   ownerId: agents.ownerId,
@@ -187,18 +199,94 @@ function handoffRef(automation: Automation, input: AutomationInput): { kind: str
   return { kind: automation.on.record.kind, id: input.record.id }
 }
 
-/** One run: the rate cap, the owner, then the binding through the broker. */
-export async function runAutomation(app: AutomationApp, entry: RunTrigger, input: AutomationInput): Promise<CallStatus> {
+/** A run trigger as the executor runs it: #VAPP-327 `action` = the
+ *  published envelope's action that carries its when-part (the engine runs
+ *  it), else its own binding (the broker). */
+export type AppRunTrigger = RunTrigger & { action?: string }
+
+/** #VAPP-327: a trigger's when-part as an action's `on` entry (the
+ *  converter's form, express-convert.json: a schedule's cron, an event's
+ *  name, a record kind's change, a webhook's port name), null = none. */
+export function triggerActionOn(trigger: AgentTrigger): Record<string, unknown> | null {
+  if (trigger.kind === `schedule`) return { schedule: trigger.cron }
+  if (trigger.kind === `event`) return { event: trigger.name }
+  if (trigger.kind === `record`) return { record: { kind: kindName7(trigger.record), change: trigger.op === `create` ? `insert` : trigger.op } }
+  if (trigger.kind === `webhook`) return { webhook: trigger.name.replace(/[^A-Za-z0-9_]+/g, `_`) }
+  return null
+}
+
+/** JSON with object keys sorted (an `on` entry's key order is no part of it). */
+const canonical = (v: unknown): string =>
+  Array.isArray(v) ? `[${v.map(canonical).join(`,`)}]` : v && typeof v === `object` ? `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${canonical((v as Record<string, unknown>)[k])}`).join(`,`)}}` : JSON.stringify(v)
+const sameOn = (a: unknown, b: unknown) => canonical(a) === canonical(b)
+
+/** #VAPP-327: the published envelope's action that runs `trigger` (the
+ *  first by name whose `on` carries its when-part), else null. */
+export function triggerAction(reader: AppReader | null, trigger: AgentTrigger): string | null {
+  const on = triggerActionOn(trigger)
+  const actions = reader?.express?.engineBody.actions
+  if (!on || !actions || typeof actions !== `object`) return null
+  for (const name of Object.keys(actions).sort()) {
+    const list = (actions as Record<string, { on?: unknown }>)[name]?.on
+    if (Array.isArray(list) && list.some((entry) => sameOn(entry, on))) return name
+  }
+  return null
+}
+
+/** The enabled run triggers the PUBLISHED version can run (#VAPP-327: the
+ *  envelope's actions first, then the bindings it validates). */
+export function appRunTriggers(app: Pick<AutomationApp, `triggers` | `package` | `draftPackage` | `express`>): AppRunTrigger[] {
+  const reader = publishedReader(app)
+  const bound = runnableTriggers(app.triggers, readerPackage(reader))
+  if (reader?.format !== 7) return bound
+  const byId = new Map(bound.map((r) => [r.trigger.id, r]))
+  const out: AppRunTrigger[] = []
+  for (const trigger of app.triggers ?? []) {
+    if (!trigger || trigger.enabled === false || typeof trigger.id !== `string` || !trigger.run) continue
+    const action = triggerAction(reader, trigger)
+    const automation = triggerAutomation(trigger)
+    if (action && automation) out.push({ trigger, automation, action })
+    else if (byId.has(trigger.id)) out.push(byId.get(trigger.id)!)
+  }
+  return out
+}
+
+/** #VAPP-327: a trigger's action on the engine as the sponsor (origin
+ *  `trigger`); a record trigger passes its record as the `record` param. */
+async function runTriggerAction(app: AutomationApp, action: string, input: AutomationInput, sponsorId: string, name: string): Promise<{ status: CallStatus; error: string | null }> {
+  const reader = publishedReader(app)
+  const [user] = await db.select().from(users).where(eq(users.id, sponsorId)).limit(1)
+  const [team] = await db.select({ slug: teams.slug }).from(teams).where(eq(teams.id, app.teamId)).limit(1)
+  if (!reader?.express || !user || !team) return { status: `failed`, error: `notRunnable` }
+  const params = ((reader.express.engineBody.actions as Record<string, { params?: { name: string }[] }>)[action]?.params ?? []).map((p) => p.name)
+  const args: Record<string, unknown> = {}
+  if (params.includes(`record`) && typeof input.record?.id === `string`) args.record = input.record.id
+  const ctx = { user, request: new Request(`${appBaseUrl()}/api/mcp/apps`), teamId: app.teamId, teamSlug: team.slug }
+  try {
+    const out = await runInAutomation({ appId: app.id, name }, () => runServerAction({ app, express: reader.express!, userId: sponsorId, action, args, origin: `trigger`, ctx }))
+    if (`ok` in out) return { status: `ok`, error: null }
+    return out.message === `notGranted` ? { status: `denied`, error: `notGranted` } : { status: `failed`, error: (out.message ?? out.error).slice(0, 128) }
+  } catch (err) {
+    console.error(`[automations] ${app.slug}/${action} failed:`, err)
+    return { status: `failed`, error: `toolError` }
+  }
+}
+
+/** One run: the rate cap, the owner, then the action on the engine
+ *  (#VAPP-327) or the binding through the broker. */
+export async function runAutomation(app: AutomationApp, entry: AppRunTrigger, input: AutomationInput): Promise<CallStatus> {
   const { trigger, automation } = entry
   const startedAt = Date.now()
+  const audit = (userId: string | null, status: CallStatus, error: string | null) =>
+    entry.action ? auditFiring(app, automation.name, `action:${entry.action}`, userId, status, error, startedAt, input) : auditAutomation(app, automation, userId, status, error, startedAt, input)
   if (!rateAllows(await runsLastMinute(app.id))) {
-    await auditAutomation(app, automation, app.ownerId, `denied`, `rateLimited`, startedAt, input)
+    await audit(app.ownerId, `denied`, `rateLimited`)
     return `denied`
   }
   const sponsor = await sponsorOf(app)
   const state = app.triggerState?.[trigger.id]
   if (`paused` in sponsor) {
-    await auditAutomation(app, automation, app.ownerId, `denied`, sponsor.paused, startedAt, input)
+    await audit(app.ownerId, `denied`, sponsor.paused)
     if (state?.paused !== sponsor.paused) {
       await patchState(app.agentId, trigger.id, { paused: sponsor.paused, pausedAt: new Date().toISOString() })
       await notifyPaused(app, trigger, sponsor.paused)
@@ -206,10 +294,18 @@ export async function runAutomation(app: AutomationApp, entry: RunTrigger, input
     return `denied`
   }
   if (state?.paused) await patchState(app.agentId, trigger.id, { paused: null, pausedAt: null })
+  if (entry.action) {
+    const ran = await runTriggerAction(app, entry.action, input, sponsor.userId, automation.name)
+    await audit(sponsor.userId, ran.status, ran.error)
+    if (ran.status === `ok`) await noteTriggerSuccess(app.agentId, trigger.id)
+    else await noteTriggerFailure(app.agentId, trigger.id, ran.error ?? ran.status)
+    return ran.status
+  }
   const [user] = await db.select().from(users).where(eq(users.id, sponsor.userId)).limit(1)
   const [team] = await db.select({ slug: teams.slug }).from(teams).where(eq(teams.id, app.teamId)).limit(1)
   if (!user || !team) return `denied`
-  const pkg = (app.package ?? {}) as { upstreams?: unknown; queries?: unknown }
+  const reader = publishedReader(app)
+  const pkg = readerPackage(reader) as { queries?: unknown }
   const brokerApp: BrokerApp = {
     id: app.id,
     slug: app.slug,
@@ -218,7 +314,7 @@ export async function runAutomation(app: AutomationApp, entry: RunTrigger, input
     color: app.color,
     teamId: app.teamId,
     grantedTools: app.grantedTools,
-    upstreams: Array.isArray(pkg.upstreams) ? pkg.upstreams.filter((u): u is string => typeof u === `string`) : [],
+    upstreams: readerUpstreams(reader),
     level: `write`,
     queries: pkg.queries && typeof pkg.queries === `object` && !Array.isArray(pkg.queries) ? (pkg.queries as Record<string, unknown>) : undefined,
   }
@@ -307,7 +403,7 @@ async function notifyPaused(app: AutomationApp, trigger: AgentTrigger, reason: S
 /** The app's triggers a record write, an event or a webhook fires: the run
  *  triggers (`matchAutomations`, the agent hand-off guard) and the wakes. */
 function matching(app: AutomationApp, firedBy: Parameters<typeof matchAutomations>[1], wake: (t: AgentTrigger) => boolean) {
-  const runnable = runnableTriggers(app.triggers, app.package)
+  const runnable = appRunTriggers(app)
   const names = new Set(matchAutomations(runnable.map((r) => r.automation), firedBy, false))
   return { runs: runnable.filter((r) => names.has(r.automation.name)), wakes: wakeTriggers(app.triggers).filter(wake) }
 }
@@ -365,7 +461,7 @@ export async function fireEventAutomations(event: Event, agentIds: readonly stri
 export async function runScheduledTrigger(agentId: string, triggerId: string, at: Date): Promise<CallStatus | null> {
   const app = await loadAutomationAppByAgent(agentId)
   if (!app) return null
-  const entry = runnableTriggers(app.triggers, app.package).find((r) => r.trigger.id === triggerId)
+  const entry = appRunTriggers(app).find((r) => r.trigger.id === triggerId)
   if (!entry) return null
   return runAutomation(app, entry, { firedAt: at.toISOString() })
 }
@@ -391,7 +487,7 @@ export interface AutomationRow {
 export async function automationRows(app: Pick<App, `id`>): Promise<AutomationRow[]> {
   const loaded = await loadAutomationApp(app.id)
   if (!loaded) return []
-  const list = runnableTriggers(loaded.triggers, loaded.package)
+  const list = appRunTriggers(loaded)
   if (list.length === 0) return []
   const latest = await db
     .select({
@@ -410,12 +506,12 @@ export async function automationRows(app: Pick<App, `id`>): Promise<AutomationRo
   const sponsor = await sponsorOf(loaded)
   const [person] =
     `userId` in sponsor ? await db.select({ name: users.name, email: users.email }).from(users).where(eq(users.id, sponsor.userId)).limit(1) : []
-  return list.map(({ trigger, automation }) => {
+  return list.map(({ trigger, automation, action }) => {
     const row = byClient.get(automationClientId(automation.name))
     return {
       name: triggerLabel(trigger),
       on: automation.on,
-      tool: automationTool(automation.run),
+      tool: action ? `action:${action}` : automationTool(automation.run),
       paused: `paused` in sponsor ? sponsor.paused : null,
       sponsorName: person ? person.name || person.email : null,
       lastRunAt: iso(row?.lastRunAt),

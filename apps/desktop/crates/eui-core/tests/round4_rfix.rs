@@ -87,6 +87,7 @@ fn out_events_are_camel_case_on_the_wire() {
     assert_eq!(wire(OutEvent::PickFiles { component_id: "up".into(), accept: None, multiple: true }), json!({"kind": "pickFiles", "componentId": "up", "multiple": true}));
     assert_eq!(wire(OutEvent::FunctionCall { component_id: "b".into(), name: "app_toast".into(), args: json!({}) }), json!({"kind": "functionCall", "componentId": "b", "name": "app_toast", "args": {}}));
     assert_eq!(wire(OutEvent::HoverTimer { owner: "hc".into(), delay_ms: 150 }), json!({"kind": "hoverTimer", "owner": "hc", "delayMs": 150}));
+    assert_eq!(wire(OutEvent::CloseAfterCall { id: "dlg".into() }), json!({"kind": "closeAfterCall", "id": "dlg"}));
     // And back.
     let back: OutEvent = serde_json::from_value(json!({"kind": "pickFiles", "componentId": "up", "multiple": false})).unwrap();
     assert_eq!(back, OutEvent::PickFiles { component_id: "up".into(), accept: None, multiple: false });

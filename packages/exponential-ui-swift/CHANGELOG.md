@@ -5,6 +5,7 @@ release together from a `eui-v<version>` tag (`packages/exponential-ui/release/R
 
 ## Unreleased
 
+- A Form submit's `closeAfterCall` runs in the host function's continuation (`onFunctionCallThen`), after its event (#VAPP-330): a rollback keeps the Dialog open with the typed input (`SubmitCloseTests`).
 - A Row's `revealTrailing` (#EXP-2685): the core's `display: none` hides the row's trailing controls; a node inside a `display: none` box is no Tab stop any more (`focusOrder`), as on the web and gpui.
 - A press Menu on an iPhone (no hover pointer, below `md`) opens as the core's bottom sheet layer, painted on the Drawer's sheet path (scrim, handle, drag down) (#EXP-2460); a long press on a Row root with a press Menu in its trailing slot opens that Menu (`SurfaceModel.rowLongPress`, the core's `contextmenu` on the row) and its Button release fires no `press`.
 - Primitives in Inter at the theme's type scale (#EXP-2421): `PrimitiveTokens.type` carries `type.size.*` / `type.weight.*` (the painter fills it from the surface theme), the default sans is the bundled Inter, and `tokens.sans(_:weight:)` sets text. EmptyStateView (title 18 / 600, description and list line 14, the action 14 / 500), ChoiceTiles (14 / 500 over 12) and Kbd (12 / 500) no longer use the system font. The keyboard focus ring is the web's: 3 pt at 50 % of `ring`, no offset; a destructive Button rings in `destructive` at 20 % light / 40 % dark.

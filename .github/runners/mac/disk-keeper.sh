@@ -56,6 +56,14 @@
 # Steps 1b, 9, 10 and 11 exist because everything older than a day was already gone
 # on 2026-12-09 and free disk still sat at 27-29 GB: the keeper must hold
 # DISK_KEEPER_TARGET_GB by itself, without a person's cleanup.
+# Swap is disk too and no step can free it (#EXP-2711): the swap files share
+# the APFS container. On 2026-12-11 swap swung between 19 and 23 GB within
+# minutes, and fseventsd (up 24 days) held 16 GB of it, so free disk fell
+# from 30 to 22 GB while every step freed nothing. Every start/done line
+# carries the swap in use. Ending below DISK_KEEPER_MIN_GB with at least
+# DISK_KEEPER_SWAP_WARN_GB (8) of swap, the warning names the swap and the
+# biggest memory holder: only a restart of that process (fseventsd: sudo
+# launchctl kickstart -k system/com.apple.fseventsd) or a reboot frees it.
 # A worktree is LIVE (never touched) when it is locked (`git worktree lock`, a
 # Claude agent's), holds a `.git` index.lock, is some process's cwd, has a file
 # written in the last day (build output aside), or has anything uncommitted
@@ -69,7 +77,8 @@
 # several times a day, 2026-12-09), DISK_KEEPER_MIN_GB
 # (30: warn below it after cleaning), DISK_KEEPER_REPOS (~/Exponential/repos:
 # where the repos and their worktrees live), CARGO_TARGET_DIR, DISK_KEEPER_SESSION_DAYS
-# (7), DISK_KEEPER_SCCACHE_GB (8), DISK_KEEPER_BUILD_MINUTES (60), EXP_SESSION_MANIFEST_DIR (the session manifests).
+# (7), DISK_KEEPER_SCCACHE_GB (8), DISK_KEEPER_BUILD_MINUTES (60), DISK_KEEPER_SWAP_WARN_GB
+# (8), EXP_SESSION_MANIFEST_DIR (the session manifests).
 set -uo pipefail
 
 TARGET_GB="${DISK_KEEPER_TARGET_GB:-45}"
@@ -81,7 +90,7 @@ MODE=clean
 case "${1:-}" in
   "") ;;
   --dry-run) MODE=dry-run ;;
-  -h|--help) sed -n '2,46p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+  -h|--help) sed -n '2,/^set -uo/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'; exit 0 ;;
   *) echo "usage: $0 [--dry-run]" >&2; exit 2 ;;
 esac
 [ "$(uname -s)" = "Darwin" ] || { echo "disk-keeper: macOS only" >&2; exit 0; }
@@ -117,6 +126,10 @@ epoch() {
   case "$t" in *Z) zone="+0000" ;; *) zone="$(printf '%s' "${t: -6}" | tr -d ':')" ;; esac
   date -j -f '%Y-%m-%dT%H:%M:%S%z' "$base$zone" +%s 2>/dev/null || echo 0
 }
+# Swap in use, whole GB (`vm.swapusage`: "total = …M  used = 22603.88M  free = …").
+swap_gb() { sysctl -n vm.swapusage 2>/dev/null | awk '{ for (i = 1; i < NF; i++) if ($i == "used") { v = $(i + 2); sub(/M$/, "", v); printf "%d", v / 1024 } }'; }
+# The process holding the most memory (resident + compressed/swapped), as "name size".
+top_mem() { top -l 1 -o mem -n 1 -stats command,mem 2>/dev/null | tail -1 | awk '{ print $1, $NF }'; }
 human() { awk -v k="$1" 'BEGIN { if (k >= 1048576) printf "%.1f GB", k / 1048576; else printf "%d MB", k / 1024 }'; }
 
 # Delete whole paths (dirs or files).
@@ -157,10 +170,10 @@ clean_cargo_target() {
 start="$(free_gb)"
 if [ "$MODE" != "dry-run" ] && [ "$start" -ge "$TARGET_GB" ]; then
   # Quiet when healthy: one line an hour so the log shows the job is alive.
-  [ "$(date +%M)" -lt 15 ] && log "ok ${start} GB free"
+  [ "$(date +%M)" -lt 15 ] && log "ok ${start} GB free, swap $(swap_gb) GB"
   exit 0
 fi
-log "start ${start} GB free (cleaning until ${TARGET_GB} GB)"
+log "start ${start} GB free, swap $(swap_gb) GB (cleaning until ${TARGET_GB} GB)"
 
 # Every process's cwd, once (the cheapest "a session is working here" signal).
 CWDS="$(lsof -a -u "$(id -un)" -d cwd -Fn 2>/dev/null | sed -n 's/^n//p' | sort -u)"
@@ -431,8 +444,13 @@ if low && [ ${#SHARED_TARGETS[@]} -gt 0 ]; then
 fi
 
 end="$(free_gb)"
-log "done ${end} GB free (was ${start} GB)"
+swap="$(swap_gb)"
+log "done ${end} GB free (was ${start} GB), swap ${swap:-?} GB"
 if [ "$MODE" != "dry-run" ] && [ "$end" -lt "$MIN_GB" ]; then
-  warn "${end} GB free, below ${MIN_GB} GB after cleaning: see $LOG"
+  if [ "${swap:-0}" -ge "${DISK_KEEPER_SWAP_WARN_GB:-8}" ]; then
+    warn "${end} GB free, below ${MIN_GB} GB after cleaning; swap holds ${swap} GB (biggest: $(top_mem)): restart that process or reboot"
+  else
+    warn "${end} GB free, below ${MIN_GB} GB after cleaning: see $LOG"
+  fi
 fi
 exit 0

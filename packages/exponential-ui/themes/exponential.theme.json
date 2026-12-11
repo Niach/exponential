@@ -2227,6 +2227,18 @@
             "backgroundColor": "#00000000",
             "borderWidth": 0
           }
+        },
+        {
+          "when": {
+            "variant": "quiet"
+          },
+          "style": {
+            "backgroundColor": "#00000000",
+            "borderWidth": 0,
+            "borderRadius": 0,
+            "padding": 0,
+            "gap": 2
+          }
         }
       ],
       "tab": [
@@ -2266,6 +2278,37 @@
           "style": {
             "backgroundColor": "#00000000"
           }
+        },
+        {
+          "when": {
+            "variant": "quiet"
+          },
+          "style": {
+            "height": 28,
+            "paddingHorizontal": 10,
+            "borderWidth": 0,
+            "borderRadius": 9,
+            "color": "$color.mutedForeground"
+          }
+        },
+        {
+          "when": {
+            "variant": "quiet",
+            "state": "hover"
+          },
+          "style": {
+            "color": "$color.foreground"
+          }
+        },
+        {
+          "when": {
+            "variant": "quiet",
+            "state": "selected"
+          },
+          "style": {
+            "backgroundColor": "$color.ghostHover",
+            "color": "$color.foreground"
+          }
         }
       ],
       "item": [
@@ -2285,6 +2328,15 @@
           },
           "style": {
             "height": "$control.toggle"
+          }
+        }
+      ],
+      "separator": [
+        {
+          "style": {
+            "width": 1,
+            "height": 16,
+            "backgroundColor": "$color.border"
           }
         }
       ]
@@ -2309,6 +2361,26 @@
             "gap": 0,
             "borderWidth": "$border.hairline",
             "borderColor": "$color.strokeSection"
+          }
+        },
+        {
+          "when": {
+            "variant": "bar"
+          },
+          "style": {
+            "paddingHorizontal": 4,
+            "paddingVertical": 2
+          }
+        },
+        {
+          "when": {
+            "variant": "bar",
+            "orientation": "vertical"
+          },
+          "style": {
+            "width": 80,
+            "paddingHorizontal": 4,
+            "paddingVertical": 4
           }
         }
       ],
@@ -2368,6 +2440,16 @@
             "backgroundColor": "$color.accent",
             "borderColor": "$color.strokeActive",
             "boxShadow": "$shadow.none"
+          }
+        },
+        {
+          "when": {
+            "variant": "bar",
+            "state": "selected"
+          },
+          "style": {
+            "backgroundColor": "$color.accent",
+            "borderRadius": "$radius.full"
           }
         }
       ]

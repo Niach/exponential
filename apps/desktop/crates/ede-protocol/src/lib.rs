@@ -244,12 +244,11 @@ pub enum Request {
         expires_at: Option<i64>,
     },
     /// Ends a grant: by its token, or a bound one (#EDE-172) by its id, the
-    /// `token` of the reply that opened it (also read as `grant`). A bound
+    /// `token` of the reply that opened it. A bound
     /// grant's connections end with it, and so do its children's. `system`
     /// ends any grant but the root; any grant ends itself and what was
     /// opened on it.
     RevokeGrant {
-        #[serde(alias = "grant")]
         token: Token,
     },
     /// #EDE-172: one more connection holding a grant, as a descriptor
@@ -2623,7 +2622,7 @@ mod tests {
 
     /// #EDE-172: the channel ops on the wire. A hello without a token
     /// leaves the field out; `revoke_grant` takes a bound grant's id as
-    /// `grant` too.
+    /// `token` only (#EXP-2708: no client ever sent the `grant` alias).
     #[test]
     fn channel_ops_are_flat_json_and_round_trip() {
         let token = || Token::new("ab".repeat(32)).unwrap();
@@ -2643,8 +2642,7 @@ mod tests {
             assert_eq!(serde_json::to_value(&call).unwrap(), json);
             assert_eq!(serde_json::from_value::<Call>(json).unwrap(), call);
         }
-        let by_id: Call = serde_json::from_value(serde_json::json!({"id": 2, "op": "revoke_grant", "grant": "ab".repeat(32)})).unwrap();
-        assert_eq!(by_id.request, Request::RevokeGrant { token: token() });
+        assert!(serde_json::from_value::<Call>(serde_json::json!({"id": 2, "op": "revoke_grant", "grant": "ab".repeat(32)})).is_err(), "no `grant` alias");
         assert_eq!(Request::OpenChannel { session_id: None, capabilities: vec![], expires_at: None }.capability(), None, "any grant; the arm checks what it holds");
         assert_eq!(Request::RevokeGrant { token: token() }.capability(), None, "system, or the grant's own lineage: the arm checks");
     }

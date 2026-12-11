@@ -1,5 +1,6 @@
 //! Overlay natives (Dialog, Drawer, Popover, Tooltip, Menu), menus with
-//! checkbox / label / separator entries and ONE level of submenus, and the
+//! checkbox / label / separator entries and TWO levels of submenus
+//! (#EXP-2696), and the
 //! Toast band. The trigger stays inline; the content is a LAYER with its own
 //! root (`<owner>.content`), placed by the surface against the viewport, an
 //! anchor or a point. Round 3: `Menu` replaces DropdownMenu + ContextMenu
@@ -18,6 +19,10 @@ use crate::types::UiNode;
 pub fn is_context_menu(component: &str, props: &crate::types::Props) -> bool {
     component == "Menu" && str_prop(props, "openOn") == Some("contextmenu")
 }
+
+/// #EXP-2696: how deep submenus nest (a submenu's entry may itself be a
+/// submenu, once).
+pub const MENU_SUBMENU_DEPTH: usize = 2;
 
 /// Toasts visible at once (the newest three).
 pub const MAX_TOASTS: usize = 3;
@@ -235,12 +240,11 @@ impl Builder<'_, '_> {
                 self.nodes[body as usize].part_query = None;
                 self.nodes[body as usize].macro_query = None;
                 let items = owner.props.get("items").and_then(Value::as_array).cloned().unwrap_or_default();
-                self.menu_items(body, &owner_now, &items, "", true);
-                scroll_body = Some(body);
+                scroll_body = Some(self.menu_sheet_rows(body, &owner_now, &items));
             }
             "Menu" => {
                 let items = owner.props.get("items").and_then(Value::as_array).cloned().unwrap_or_default();
-                self.menu_items(root, &owner_now, &items, "", true);
+                self.menu_items(root, &owner_now, &items, "", false);
                 scroll_body = Some(root);
             }
             _ => {
@@ -273,11 +277,57 @@ impl Builder<'_, '_> {
         }
     }
 
-    /// Menu entries (`menuItem.kind`): an action, checkbox or switch ROW
-    /// (check, label, shortcut, switch track, submenu indicator), a separator, a group label; an
-    /// open submenu becomes its own layer beside its row.
-    pub(crate) fn menu_items(&mut self, parent: u32, owner: &LNode, items: &[Value], prefix: &str, top: bool) {
-        let open_sub = if top { self.ctx.local.submenu.get(&owner.id).copied() } else { None };
+    /// #EXP-2696: a phone sheet's rows: the open submenu (`local.submenu`,
+    /// a path) REPLACES the menu's rows with its own, headed by the `back`
+    /// row (the `Menu.back` glyph + `$string.back` on the `item` look) that
+    /// goes up one level; a searchable one keeps its head on top. Returns
+    /// the node that scrolls.
+    fn menu_sheet_rows(&mut self, body: u32, owner: &LNode, items: &[Value]) -> u32 {
+        let path = self.ctx.local.submenu.get(&owner.id).cloned().unwrap_or_default();
+        let mut level: Vec<Value> = items.to_vec();
+        let mut entry: Option<Value> = None;
+        let mut walked: Vec<usize> = Vec::new();
+        for &i in path.iter().take(MENU_SUBMENU_DEPTH) {
+            let Some(item) = level.get(i).filter(|it| it.get("kind").and_then(Value::as_str) == Some("submenu")).cloned() else { break };
+            walked.push(i);
+            level = item.get("items").and_then(Value::as_array).cloned().unwrap_or_default();
+            entry = Some(item);
+        }
+        let Some(entry) = entry else {
+            self.menu_items(body, owner, items, "", true);
+            return body;
+        };
+        let suffix: String = walked.iter().map(|i| format!(".{i}")).collect();
+        let back = self.part_in(body, owner, "back", "Box", NodeKind::Container, json!({"display": "flex", "flexDirection": "row", "alignItems": "center", "gap": "$spacing.sm", "flexShrink": 0}), json!({"kind": "back"}), "");
+        if let Some(q) = &mut self.nodes[back as usize].part_query {
+            q.part = "item".to_string();
+        }
+        self.query_prop(back, "destructive", Value::Bool(false));
+        self.nodes[back as usize].pressable = true;
+        let text = self.string("back");
+        let icon = super::builtin_icon("Menu.back").unwrap_or("ui-chevron-left");
+        let l = self.part_in(back, owner, "itemLabel", "Text", NodeKind::Leaf, json!({"flexGrow": 1, "flexShrink": 1, "minWidth": 0}), json!({"text": text, "lines": 1, "icon": icon}), ".back");
+        self.nodes[l as usize].part_query = None;
+        if entry.get("searchable").and_then(Value::as_bool) == Some(true) {
+            self.menu_search(body, owner, &entry, &suffix);
+            return self.slot_of_id(&format!("{}.list{suffix}", owner.id)).unwrap_or(body);
+        }
+        self.menu_items(body, owner, &level, &suffix, true);
+        body
+    }
+
+    ///
+    /// #EXP-2696: submenus nest TWO levels; the open ones are a path
+    /// (`local.submenu`: the row index at each depth, `prefix` = this
+    /// level's). `sheet` = a phone sheet's rows: a submenu row opens no
+    /// layer (the sheet replaces its rows, `menu_sheet_rows`).
+    pub(crate) fn menu_items(&mut self, parent: u32, owner: &LNode, items: &[Value], prefix: &str, sheet: bool) {
+        let here: Vec<usize> = prefix.split('.').filter_map(|p| p.parse().ok()).collect();
+        let open_sub = if sheet || here.len() >= MENU_SUBMENU_DEPTH {
+            None
+        } else {
+            self.ctx.local.submenu.get(&owner.id).filter(|p| p.len() > here.len() && p.starts_with(&here)).map(|p| p[here.len()])
+        };
         // #EXP-1629: the row whose `preview` shows (`crate::menu_preview`).
         let shown_preview = self.ctx.local.menu_preview.get(&owner.id).and_then(|m| m.shown.clone());
         for (i, item) in items.iter().enumerate() {
@@ -302,6 +352,11 @@ impl Builder<'_, '_> {
                     let destructive = item.get("destructive").and_then(Value::as_bool) == Some(true);
                     if destructive {
                         props["destructive"] = json!(true);
+                    }
+                    // #EXP-2696: a `keepOpen` action fires `select` and the
+                    // menu stays open (multi-pick).
+                    if item.get("keepOpen").and_then(Value::as_bool) == Some(true) {
+                        props["keepOpen"] = json!(true);
                     }
                     // #EXP-1629: an action or checkbox row with a `preview`
                     // (a submenu parent's own is ignored).

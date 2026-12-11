@@ -262,7 +262,8 @@ impl SurfaceView {
         // #EXP-2685: a box going `display: none` (a reveal Row's control
         // the pointer left) snaps to its zero frame, as on the web: its
         // shrink would draw the glyph sliding out of the row.
-        let f = if self.ghosting.get() { target } else { Some(self.motion.frame(index, target, self.now())).filter(|f| *f == target || !self.in_display_none(index)).unwrap_or(target) };
+        let origin = n.parent.and_then(|p| self.frames.get(p as usize)).map(|f| (f.x, f.y)).unwrap_or((0.0, 0.0));
+        let f = if self.ghosting.get() { target } else { Some(self.motion.frame(index, target, origin, self.now())).filter(|f| *f == target || !self.in_display_none(index)).unwrap_or(target) };
         // Round 2 §2: a keyframe animation composes OUTSIDE the node's own
         // transform; opacity multiplies; a leaf scales about its centre; a
         // rotation turns an Icon's glyph (gpui rotates no other box).
@@ -1435,7 +1436,7 @@ impl SurfaceView {
                 natives::slider(&lcx, frac)
             }
             ("Segmented", _) => self.paint_segmented(&lcx, index, window, cx),
-            ("Box", Some("indicator")) => self.paint_indicator(&lcx, index, cx),
+            ("Box", Some("indicator")) if n.owner_component.as_deref() == Some("Carousel") => self.paint_indicator(&lcx, index, cx),
             ("Input" | "Select" | "DatePicker" | "Textarea" | "NumberField" | "TimePicker" | "DateRangePicker" | "ChipInput", None) => {
                 let v = display_text(n.props.get("value"));
                 let shown = if v.is_empty() { lcx.str("placeholder").to_string() } else { v };
@@ -2174,7 +2175,9 @@ impl SurfaceView {
         let ih = if rail {
             px_prop(&item_props, "height").unwrap_or_else(|| crate::paint::parts::control(lcx.theme, "tabBar", 56.0))
         } else if bar {
-            lcx.h
+            // #EXP-2696: inside the bar's padding (the exponential theme pads
+            // it 4 so its selection pill has room).
+            lcx.inner().3
         } else {
             px_prop(&item_props, "height").unwrap_or(lcx.h)
         };
@@ -2189,6 +2192,60 @@ impl SurfaceView {
         let roving = self.group_index(n);
         let frame = div().absolute().left(px(x)).top(px(y)).w(px(w)).h(px(h));
         let mut row = if vertical { frame.flex().flex_col().items_stretch() } else { lcx.row(frame).items_center() }.gap(px(lcx.style.gap));
+        // #EXP-2696: a single Segmented's sliding `indicator` (every
+        // variant, either orientation): ONE box behind the items at the
+        // selected item's box (measured at the last prepaint), wearing the
+        // `item` recipe in `selected` (box keys only); the selected item
+        // then paints none of its own chrome. A new box is reached by
+        // sliding (`$motion.standard`, `$ease.standard`); reduced motion and
+        // the first paint snap.
+        let single = eui_core::tab_indicator::draws_indicator("Segmented", &n.props);
+        let picked = items.iter().position(|it| chosen.contains(&display_text(Some(&it.get("value").cloned().unwrap_or(Value::Null))))).filter(|_| single);
+        let indicator = picked.and_then(|k| {
+            let mut slides = self.seg_slides.borrow_mut();
+            let st = slides.entry(n.id.clone()).or_default();
+            let target = st.items.get(k).copied().filter(|_| st.items.len() == items.len())?;
+            let theme = lcx.theme;
+            let ms = theme.and_then(|t| t.tokens.motion.get("standard").copied()).unwrap_or(super::motion::ENTER_FALLBACK_MS);
+            let ease = theme.and_then(|t| t.tokens.ease.get("standard")).filter(|e| e.len() == 4).map_or([0.2, 0.0, 0.0, 1.0], |e| [e[0], e[1], e[2], e[3]]);
+            let (b, sliding) = st.at(target, self.now(), ms, ease, self.surface.settings().reduced_motion);
+            if sliding {
+                window.request_animation_frame();
+            }
+            Some(b)
+        });
+        if picked.is_none() {
+            if let Some(st) = self.seg_slides.borrow_mut().get_mut(&n.id) {
+                st.from = None;
+                st.to = None;
+            }
+        }
+        {
+            let (ix, iy, iw, ih2) = indicator.map_or((0.0, 0.0, 0.0, 0.0), |b| (b.x as f32, b.y as f32, b.w as f32, b.h as f32));
+            let mut ind = div().absolute().left(px(ix)).top(px(iy)).w(px(iw)).h(px(ih2));
+            if indicator.is_some() {
+                let sel = lcx.part("Segmented", "item", &["selected".to_string()]);
+                ind = styled_box(ind, &PaintStyle { opacity: None, ..sel }, iw, ih2);
+            }
+            row = row.child(ind);
+            let slides = self.seg_slides.clone();
+            let id = n.id.clone();
+            row = row.on_children_prepainted(move |bounds, window, _| {
+                let Some(first) = bounds.first() else { return };
+                let mut map = slides.borrow_mut();
+                let st = map.entry(id.clone()).or_default();
+                let (ox, oy) = (f32::from(first.origin.x) - ix, f32::from(first.origin.y) - iy);
+                let boxes: Vec<eui_core::tab_indicator::IndicatorBox> = bounds[1..]
+                    .iter()
+                    .map(|b| eui_core::tab_indicator::IndicatorBox { x: f64::from(f32::from(b.origin.x) - ox), y: f64::from(f32::from(b.origin.y) - oy), w: f64::from(f32::from(b.size.width)), h: f64::from(f32::from(b.size.height)) })
+                    .collect();
+                let near = st.items.len() == boxes.len() && st.items.iter().zip(&boxes).all(|(a, b)| (a.x - b.x).abs() < 0.5 && (a.y - b.y).abs() < 0.5 && (a.w - b.w).abs() < 0.5 && (a.h - b.h).abs() < 0.5);
+                if !near {
+                    st.items = boxes;
+                    window.refresh();
+                }
+            });
+        }
         for (k, it) in items.iter().enumerate() {
             let value = it.get("value").cloned().unwrap_or(Value::Null);
             let selected = chosen.contains(&display_text(Some(&value)));
@@ -2216,6 +2273,8 @@ impl SurfaceView {
                 }
             }
             let s = lcx.part("Segmented", "item", &st);
+            // #EXP-2696: the indicator paints the selection's chrome.
+            let s = if indicator.is_some() && picked == Some(k) { PaintStyle { bg: None, border_color: Some(gpui::transparent_black()), shadows: Vec::new(), ..s } } else { s };
             let color = s.color.unwrap_or(lcx.ink);
             let label = display_text(it.get("label"));
             if bar {

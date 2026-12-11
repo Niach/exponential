@@ -141,7 +141,8 @@
     ],
     "tabsVariant": [
       "pill",
-      "strip"
+      "strip",
+      "quiet"
     ],
     "groupType": [
       "single",
@@ -558,6 +559,13 @@
         },
         "count": {
           "type": "number"
+        },
+        "iconColor": {
+          "type": "color",
+          "bindable": true
+        },
+        "separatorBefore": {
+          "type": "boolean"
         }
       }
     },
@@ -617,6 +625,9 @@
         },
         "placeholder": {
           "type": "string"
+        },
+        "keepOpen": {
+          "type": "boolean"
         }
       }
     },
@@ -1565,7 +1576,8 @@
     "ZoomableImage.zoomOut": "ui-minus",
     "ZoomableImage.zoomIn": "ui-add",
     "ZoomableImage.fit": "ui-fullscreen",
-    "Checkbox.check.indeterminate": "ui-minus"
+    "Checkbox.check.indeterminate": "ui-minus",
+    "Menu.back": "ui-chevron-left"
   },
   "components": {
     "Box": {

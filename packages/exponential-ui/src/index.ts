@@ -55,7 +55,7 @@ export type { CalendarDay, DateBucket } from "./dates"
 
 export { expandMacros, isResponsiveValue, responsiveAt, propsAt, BREAKPOINTS } from "./macros"
 // Round 1: bind-time evaluation, built-in strings, locale, the CodeBlock tokenizer.
-export { resolveDynamic, isVisible, runAction, withOwnWrites, submitClosesOverlay, bindTree, readPointer, writePointer, writeTokens, POINTER_ISSUES, absolutePath, readPath, hasItem, isDataSchema, resolveProp, resolveNodeProps, hasRowSlots, rowScope, bindRowSlot, sectionScope, bindSectionHeader, BIND_FUNCTIONS, BIND_FUNCTION_NAMES, EFFECT_FUNCTIONS, USER_ACTIVATION_FUNCTIONS, RENDERER_ONLY_FUNCTIONS, VALIDATOR_FUNCTIONS, FunctionFailure, catalogFunctionNames, checkResult, evaluateCall, evaluateCheck, fieldChecks, isHostFunctionName, resolveWithFailure, shownResult } from "./dynamic"
+export { resolveDynamic, isVisible, runAction, withOwnWrites, submitClosesOverlay, functionFailed, bindTree, readPointer, writePointer, writeTokens, POINTER_ISSUES, absolutePath, readPath, hasItem, isDataSchema, resolveProp, resolveNodeProps, hasRowSlots, rowScope, bindRowSlot, sectionScope, bindSectionHeader, BIND_FUNCTIONS, BIND_FUNCTION_NAMES, EFFECT_FUNCTIONS, USER_ACTIVATION_FUNCTIONS, RENDERER_ONLY_FUNCTIONS, VALIDATOR_FUNCTIONS, FunctionFailure, catalogFunctionNames, checkResult, evaluateCall, evaluateCheck, fieldChecks, isHostFunctionName, resolveWithFailure, shownResult } from "./dynamic"
 export { describeSurface, type DescribeOptions, type SurfaceDescription } from "./describe"
 export { agentCallRefusal, nestedCallRefusal, allowedCallers, checkArgs, declaredFunction, INDEX_FUNCTION, requiresUserActivation } from "./functions"
 export type { AllowedCallers } from "./functions"
@@ -108,6 +108,7 @@ export { FORCED_STATE_NAMES, forcedStatesOf, normalizeForcedStates, type ForcedS
 export { boardDropSlot, boardMoveContext, listDropSlot, listMoveContext, LIST_DROP_EDGE, type BoardColumn, type BoardDrop, type ListDrop, type ListDropPosition, type ListMoveContext, type ListReorderRow } from "./list-reorder"
 export { SELECT_SEARCH_AFTER, selectAvatars, selectCheckedPresetLabel, selectCreateRow, selectOptionMatches, selectPresentsAsSheet, selectPresetPress, selectPresetSet, selectPresetStates, selectReadOnly, selectShowsSearch, selectTriggerText, type SelectPickerOption, type SelectPreset } from "./select-picker"
 export { SWIPE, swipeBlocks, swipeIndicator, swipeLock, swipeOffset, swipeProgress, swipeSettle, swipeStep, type SwipeLock } from "./swipe"
+export { drawsIndicator, indicatorAt, indicatorHeaderPart, type IndicatorBox } from "./tab-indicator"
 export { MIDDLE_MIN_KEPT, middleTruncateWidth } from "./text-truncate"
 export { DROP_CAP, RUN_MARKS, RUN_WEIGHTS, dropCapLines, dropCapSize, dropCapSplit, runsText, textRuns, textSpans } from "./text-runs"
 export type { RunMark, RunWeight, TextRun } from "./text-runs"

@@ -127,19 +127,11 @@ pub(crate) const SHAPES: &[&str] = &[
 ];
 
 impl Workspaces {
-    /// Opens the machine's Local desktops index (the IDE's, #EDE-65: eDE's
-    /// own under `config_dir` imported once; the goldens keep theirs under
-    /// `config_dir`) and the shared accounts.
+    /// Opens the machine's Local desktops index (the IDE's, #EDE-65; the
+    /// goldens keep theirs under `config_dir`) and the shared accounts.
     pub fn open(config_dir: &Path, demo: bool) -> Result<Self, String> {
-        let desktops = if demo {
-            elocal::Desktops::open(config_dir).map_err(|e| format!("desktops.json: {e}"))?
-        } else {
-            let (desktops, imported) = elocal::Desktops::open_importing(elocal::machine_root(), Some(config_dir)).map_err(|e| format!("desktops.json: {e}"))?;
-            if !imported.ids.is_empty() || !imported.kept.is_empty() {
-                tracing::info!(imported = ?imported.ids, kept = ?imported.kept, replaced = ?imported.replaced, root = %desktops.root().display(), "the Local desktops joined the machine's index");
-            }
-            desktops
-        };
+        let root = if demo { config_dir.to_path_buf() } else { elocal::machine_root() };
+        let desktops = elocal::Desktops::open(root).map_err(|e| format!("desktops.json: {e}"))?;
         let auth = api::AuthStore::load(api::default_data_dir());
         let data_dir = std::env::var_os("XDG_DATA_HOME")
             .filter(|v| !v.is_empty())
@@ -680,5 +672,23 @@ mod tests {
             assert!(SHAPES.contains(shape), "{shape}");
             assert!(sync::shapes::shape_by_name(shape).is_some(), "{shape} is a synced shape");
         }
+    }
+
+    /// #EXP-2708: eDE's pre-#EDE-65 `desktops.json` beside its config is no
+    /// longer imported (every install at the 0.14.195 floor already did):
+    /// the shell opens the machine's index alone and leaves the old files be.
+    #[test]
+    fn edes_old_index_is_never_imported() {
+        let (config, data) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap().keep());
+        std::env::set_var("EXP_DATA_DIR", &data);
+        let old = "87858284-4a75-4d80-9c77-fdebc809cbab";
+        let index = format!(r#"{{"version": 1, "current": "{old}", "desktops": [{{"id": "{old}", "name": "Local", "createdAt": "2026-11-06T23:40:45.434Z"}}]}}"#);
+        std::fs::write(config.path().join("desktops.json"), &index).unwrap();
+        let workspaces = Workspaces::open(config.path(), false).unwrap();
+        assert_eq!(workspaces.desktops.root(), elocal::machine_root().as_path());
+        assert!(workspaces.desktops.get(old).is_none(), "the old index is not read");
+        assert_eq!(workspaces.desktops.active().len(), 1, "the machine's own first desktop");
+        assert_eq!(std::fs::read_to_string(config.path().join("desktops.json")).unwrap(), index);
+        assert!(!config.path().join("desktops.migrated.json").exists());
     }
 }

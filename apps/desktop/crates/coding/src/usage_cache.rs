@@ -141,8 +141,6 @@ pub const MAX_DEAD_REFRESH_TOKENS: usize = 4;
 
 /// EXP-792 (EXP-747 B3): entries are keyed `agent:profileId` — one poll
 /// policy per LOGIN, so a 429 on one profile never backs off its siblings.
-/// An older file's ambient-login rows (bare `agent`, `agent:system`) are
-/// dropped on load.
 pub fn entry_key(agent: &str, profile: &str) -> String {
     format!("{agent}:{profile}")
 }
@@ -331,10 +329,6 @@ fn load_unlocked(data_dir: &Path) -> UsageCache {
     let mut cache = UsageCache::default();
     for (key, value) in object {
         match serde_json::from_value::<AgentCacheEntry>(value.clone()) {
-            // The AMBIENT login's rows — a bare `claude` (pre-profile) or
-            // `claude:system` — are dropped: no ambient login is ever
-            // probed, and the next save leaves them out.
-            Ok(_) if is_ambient_key(&key) => {}
             Ok(entry) => {
                 cache.entries.insert(key, entry);
             }
@@ -394,15 +388,6 @@ fn save_unlocked(data_dir: &Path, cache: &UsageCache) {
     let _ = std::fs::create_dir_all(data_dir);
     if std::fs::write(&tmp, json).is_ok() {
         let _ = std::fs::rename(&tmp, &path);
-    }
-}
-
-/// A key the AMBIENT login's numbers were cached under by an older build:
-/// the bare agent id, or `<agent>:system`.
-fn is_ambient_key(key: &str) -> bool {
-    match key.split_once(':') {
-        None => true,
-        Some((_, profile)) => profile == "system",
     }
 }
 
@@ -1068,11 +1053,11 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// The AMBIENT login's rows an older build wrote — bare `claude` keys and
-    /// `<agent>:system` — are dropped on load and gone after the next save;
-    /// profile rows and unparseable foreign rows survive.
+    /// #EXP-2708: load keeps every parseable row as it is: the pre-profile
+    /// AMBIENT rows (bare `claude`, `<agent>:system`, 0.14.35) are no longer
+    /// filtered, every install at the 0.14.195 floor already dropped them.
     #[test]
-    fn load_drops_the_ambient_logins_rows() {
+    fn load_keeps_every_parseable_row() {
         let dir = temp_dir("ambient");
         let entry = AgentCacheEntry { unchanged_streak: 7, ..AgentCacheEntry::default() };
         let mut object = serde_json::Map::new();
@@ -1081,13 +1066,9 @@ mod tests {
         object.insert("codex:0a1b2c3d".into(), serde_json::to_value(&entry).unwrap());
         std::fs::write(cache_path(&dir), serde_json::to_string(&object).unwrap()).unwrap();
         let loaded = load(&dir);
-        assert_eq!(loaded.get("claude"), None);
-        assert_eq!(loaded.get(&entry_key("codex", "system")), None);
+        assert_eq!(loaded.get("claude"), Some(&entry));
+        assert_eq!(loaded.get(&entry_key("codex", "system")), Some(&entry));
         assert_eq!(loaded.get(&entry_key("codex", "0a1b2c3d")), Some(&entry));
-        save(&dir, &loaded);
-        let raw = std::fs::read_to_string(cache_path(&dir)).unwrap();
-        assert!(!raw.contains("system"), "{raw}");
-        assert!(!raw.contains("\"claude\""), "{raw}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

@@ -4,7 +4,12 @@
 //! `exponential`), `XUI_MODE=light|dark|system`, `XUI_LOCALE=<bcp47>` (`ar`
 //! paints RTL), `XUI_DENSITY=compact|comfortable`, `XUI_OPEN=1` (open every
 //! overlay), `XUI_SCROLL=<px>` (pre-scroll), `XUI_SIZE=<w>x<h>`,
-//! `XUI_SPECIMEN=<id>` (one `specimens.json` entry instead of the sink).
+//! `XUI_SPECIMEN=<id>` (one `specimens.json` entry instead of the sink),
+//! `XUI_OPEN=<trigger id>` (open that overlay only), `XUI_PRESS=<id>,…`
+//! (press those nodes once built: nested submenus),
+//! `XUI_SUBMIT_CASE=<name substring>` (#VAPP-330: one `round4-contract.json`
+//! closeOnSubmit case, its form submitted once painted, every host function
+//! answered with the case's `outcome`: the rollback keeps the Dialog open).
 
 use eui_core::surface::SurfaceSettings;
 use eui_core::theme::{Density, Mode, ModeSetting};
@@ -15,6 +20,22 @@ use serde_json::{json, Value};
 
 const KITCHEN_SINK: &str = include_str!("../../../../../packages/exponential-ui/fixtures/kitchen-sink.json");
 const SPECIMENS: &str = include_str!("../../../../../packages/exponential-ui/fixtures/specimens.json");
+const ROUND4: &str = include_str!("../../../../../packages/exponential-ui/fixtures/round4-contract.json");
+
+/// `XUI_SUBMIT_CASE`'s host: every function call answers `outcome`; `then`
+/// (the call's event, a submit's close) runs only when it did not fail.
+struct Answering {
+    outcome: Value,
+}
+
+impl eui_gpui::host::HostPlugin for Answering {
+    fn on_function_call_then(&self, _event: &eui_gpui::host::FunctionCallEvent, then: Box<dyn FnOnce(&mut App)>, cx: &mut App) {
+        let failed = self.outcome.get("error").is_some() || matches!(self.outcome["decision"].as_str(), Some("deny" | "not_found"));
+        if !failed {
+            cx.defer(then);
+        }
+    }
+}
 
 struct Shell {
     view: Entity<SurfaceView>,
@@ -75,8 +96,27 @@ fn main() {
         cx.open_window(
             WindowOptions { window_bounds: Some(WindowBounds::Windowed(bounds)), titlebar: Some(TitlebarOptions { title: Some("Exponential UI kitchen sink".into()), ..Default::default() }), ..Default::default() },
             move |window, cx| {
+                let submit_case: Option<Value> = env("XUI_SUBMIT_CASE").map(|name| {
+                    let all: Value = serde_json::from_str(ROUND4).expect("the round 4 fixture parses");
+                    all["closeOnSubmit"].as_array().and_then(|c| c.iter().find(|c| c["name"].as_str().is_some_and(|n| n.contains(name.as_str())))).cloned().expect("a closeOnSubmit case with that name")
+                });
                 let view = cx.new(|cx| {
-                    let mut v = SurfaceView::new(SurfaceViewOptions { surface_id: "kitchen-sink".into(), theme, mode, settings: Some(settings), ..Default::default() }, window, cx);
+                    let host: std::rc::Rc<dyn eui_gpui::host::HostPlugin> = match &submit_case {
+                        Some(c) => std::rc::Rc::new(Answering { outcome: c["outcome"].clone() }),
+                        None => SurfaceViewOptions::default().host,
+                    };
+                    let mut v = SurfaceView::new(SurfaceViewOptions { surface_id: "kitchen-sink".into(), theme, mode, settings: Some(settings), host, ..Default::default() }, window, cx);
+                    if let Some(c) = &submit_case {
+                        v.set_data("", Some(c["data"].clone()), cx).expect("data");
+                        v.set_nested(serde_json::from_value(c["input"].clone()).expect("the case's tree"), cx);
+                        let go = format!("{}_go", c["form"].as_str().unwrap_or_default());
+                        cx.on_next_frame(window, move |v: &mut SurfaceView, window, cx| {
+                            if let Some(i) = v.index_of(&go) {
+                                v.press(i, window, cx);
+                            }
+                        });
+                        return v;
+                    }
                     v.set_data("/draft", Some(json!({"title": ""})), cx).expect("data");
                     v.set_data("/ui", Some(json!({"confirmOpen": false})), cx).expect("data");
                     let posts: Vec<Value> = (0..40).map(|i| json!({"title": format!("Post {}", i + 1), "score": format!("{} points", (40 - i) * 7)})).collect();
@@ -97,11 +137,20 @@ fn main() {
                     }
                     let tree: NestedNode = serde_json::from_value(raw).expect("the kitchen sink parses");
                     v.set_nested(tree, cx);
-                    if env("XUI_OPEN").is_some() {
+                    if let Some(open) = env("XUI_OPEN") {
                         let nodes = v.surface_mut().nodes();
-                        let ids: Vec<String> = nodes.iter().filter(|n| !n.removed).filter_map(|n| n.trigger_for.clone()).collect();
+                        let ids: Vec<String> = nodes.iter().filter(|n| !n.removed).filter_map(|n| n.trigger_for.clone()).filter(|id| open == "1" || *id == open).collect();
                         for id in ids {
                             v.surface_mut().set_open(&id, true);
+                        }
+                    }
+                    // #EXP-2696: press these nodes in order once built (a
+                    // submenu row opens its level: `XUI_PRESS=m.item.3,m.item.3.3`).
+                    for id in env("XUI_PRESS").map(|p| p.split(',').map(str::to_string).collect::<Vec<_>>()).unwrap_or_default() {
+                        let s = v.surface_mut();
+                        s.nodes();
+                        if let Some(i) = s.index_of(&id) {
+                            s.event(i, "press", None);
                         }
                     }
                     v

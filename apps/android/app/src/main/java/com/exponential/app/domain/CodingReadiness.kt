@@ -205,6 +205,16 @@ object CodingReadiness {
         return best
     }
 
+    /**
+     * #EXP-2207 (coding-readiness.json `chatRepo` READINESS): the issue list's
+     * selection bar offers Start coding when the board names a default
+     * repository OR the team has any repository (a board's repository is only
+     * a default; web's bulk bar offers every selected issue), and the relay
+     * is not known-off.
+     */
+    fun bulkStartCodingVisible(boardRepositoryId: String?, teamRepositoryCount: Int, steerEnabled: Boolean?): Boolean =
+        (boardRepositoryId != null || teamRepositoryCount > 0) && steerEnabled != false
+
     fun derive(input: Input): Readiness {
         val hasRepository = input.boardRepository != null || input.teamRepositoryCount > 0
         val visible = input.isMember && input.remoteStartEnabled != false

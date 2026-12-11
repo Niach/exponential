@@ -795,7 +795,7 @@
           "description": "Active tab's value; bind it for two-way state."
         },
         "variant": {
-          "description": "`strip`: flat tabs, `+N` overflow, drag reorder."
+          "description": "`strip`: flat tabs, `+N` overflow, drag reorder; `quiet`: no track, a soft fill on the selected tab, scrolls sideways."
         },
         "fill": {
           "description": "Headers span the width."
@@ -810,7 +810,7 @@
           "description": "Touch swipe pages panels."
         }
       },
-      "description": "Tab navigation; child i is tab i's panel.",
+      "description": "Tab navigation; child i is tab i's panel; no children = the header row only.",
       "example": {
         "tabs": [
           {
@@ -4132,6 +4132,12 @@
         },
         "count": {
           "description": "Count badge after the title."
+        },
+        "iconColor": {
+          "description": "Tints the icon (an agent's colour)."
+        },
+        "separatorBefore": {
+          "description": "A divider before this tab (a new group)."
         }
       },
       "description": "One tab header."
@@ -4175,13 +4181,16 @@
           "description": "Shows the entry greyed and inert."
         },
         "items": {
-          "description": "Submenu's entries (one level deep); bind it to rows a host source feeds (statuses, members, labels)."
+          "description": "Submenu's entries (up to two levels deep); bind it to rows a host source feeds (statuses, members, labels)."
         },
         "searchable": {
-          "description": "Filters the submenu in a search list."
+          "description": "Filters the submenu under a search field at its top."
         },
         "placeholder": {
           "description": "Searchable submenu's placeholder."
+        },
+        "keepOpen": {
+          "description": "Picking this action leaves the menu open (multi-pick); checkboxes always do."
         }
       },
       "description": "One menu entry: an action, a checkbox, a separator, a group label or a submenu."

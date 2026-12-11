@@ -41,15 +41,30 @@ extension SurfaceModel {
                 openLink(v["url"]?.string ?? "")
             case "functionCall":
                 let call = SurfaceFunctionCall(surfaceId: id, componentId: v["componentId"]?.string ?? "", name: v["name"]?.string ?? "", args: v["args"]?.object ?? [:])
-                // Round 9 §6.8: the function first, its event only when it did not fail.
+                // Round 9 §6.8: the function first, its event only when it did
+                // not fail; #VAPP-330: so is a Form submit's overlay close.
+                var event: SurfaceActionEvent?
                 if next < events.count, events[next].kind == "action" {
-                    let plugin = host
-                    let event = action(JSONValue.parse(events[next].json))
+                    event = action(JSONValue.parse(events[next].json))
                     next += 1
-                    plugin.onFunctionCallThen(call) { plugin.onAction(event) }
-                } else {
-                    host.onFunctionCall(call)
                 }
+                var close: String?
+                if next < events.count, events[next].kind == "closeAfterCall" {
+                    close = JSONValue.parse(events[next].json)["id"]?.string
+                    next += 1
+                }
+                if event == nil, close == nil {
+                    host.onFunctionCall(call)
+                } else {
+                    let plugin = host
+                    plugin.onFunctionCallThen(call) { [weak self] in
+                        if let event { plugin.onAction(event) }
+                        if let close, let self { self.dispatch(self.surface.setOpen(id: close, open: false)) }
+                    }
+                }
+            case "closeAfterCall":
+                // A close with no call before it: nothing to wait for.
+                if let close = v["id"]?.string { dispatch(surface.setOpen(id: close, open: false)) }
             case "input":
                 let component = v["componentId"]?.string ?? ""
                 let revision: Int

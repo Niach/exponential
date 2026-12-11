@@ -382,6 +382,18 @@ describe.skipIf(!ready.ok)(`apps router (real db)`, () => {
   // its batch lands.
   it(`R8: publishing a version with migrations sweeps the records`, async () => {
     const { runRecordSweeps } = await import(`@/lib/apps/record-sweep`)
+    // #EXP-2156: the publish kicks its own sweep in the background. While it
+    // holds the rows (FOR UPDATE), ours skips them (SKIP LOCKED), moves
+    // nothing and returns with the version still `running`: sweep until the
+    // version leaves `running`, whichever of the two finishes it.
+    const sweepUntilSettled = async (appId: string, number: number, opts: { limit?: number; budgetMs?: number } = {}) => {
+      const deadline = Date.now() + 30_000
+      for (;;) {
+        const [row] = await db.select().from(appVersions).where(and(eq(appVersions.appId, appId), eq(appVersions.number, number)))
+        if (row!.migrationState !== `running` || Date.now() > deadline) return
+        if ((await runRecordSweeps({ appId, ...opts })) === 0) await new Promise((r) => setTimeout(r, 20))
+      }
+    }
     const w = await world()
     const v1 = { ...RECORDS_PACKAGE, records: { entry: { schema: { type: `object`, properties: { date: { type: `string`, format: `date` }, minutes: { type: `integer` }, note: { type: `string` } }, required: [`date`, `minutes`] } } } }
     const created = await caller(w.owner).create({ teamId: w.teamId, name: `Hours`, package: v1 })
@@ -397,13 +409,7 @@ describe.skipIf(!ready.ok)(`apps router (real db)`, () => {
     await caller(w.owner).upsertPackage({ id, package: v2 })
     const { published } = await caller(w.owner).publish({ id })
     // Two records per batch, one batch per call: resumable.
-    await new Promise((r) => setTimeout(r, 50))
-    let rounds = 0
-    for (;;) {
-      const [row] = await db.select().from(appVersions).where(and(eq(appVersions.appId, id), eq(appVersions.number, published)))
-      if (row!.migrationState !== `running` || rounds++ > 10) break
-      await runRecordSweeps({ appId: id, limit: 2, budgetMs: 0 })
-    }
+    await sweepUntilSettled(id, published, { limit: 2, budgetMs: 0 })
     const [version] = await db.select().from(appVersions).where(and(eq(appVersions.appId, id), eq(appVersions.number, published)))
     expect(version).toMatchObject({ migrationState: `done`, migrationTotal: 5, migrationDone: 5, migrationBy: w.owner, migrationFrom: 1 })
     const rows = await db.select().from(appRecords).where(eq(appRecords.appId, id))
@@ -420,13 +426,13 @@ describe.skipIf(!ready.ok)(`apps router (real db)`, () => {
     const v3 = { ...v2, version: `3.0.0`, migrations: [{ from: `^2`, kind: `entry`, ops: [{ map: { field: `hours`, expr: `'many'` } }] }] }
     await caller(w.owner).upsertPackage({ id, package: v3 })
     const third = await caller(w.owner).publish({ id })
-    await runRecordSweeps({ appId: id })
+    await sweepUntilSettled(id, third.published)
     const [failed] = await db.select().from(appVersions).where(and(eq(appVersions.appId, id), eq(appVersions.number, third.published)))
     expect(failed!.migrationState).toBe(`failed`)
     expect(failed!.migrationError).toMatch(/^record .*: \/hours: a number/)
     const after = await db.select().from(appRecords).where(eq(appRecords.appId, id))
     expect(after.every((r) => r.schemaVersion === published && typeof (r.data as { hours?: unknown }).hours === `number`)).toBe(true)
-  })
+  }, 60_000)
 
   // #EXP-2222: the capture seed's sweep on an unpublished version is PINNED:
   // the watchdog's tick leaves it running at its numbers, where an unpinned one

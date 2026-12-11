@@ -4,7 +4,7 @@
 import { describe, expect, test } from "bun:test"
 import fixture from "../fixtures/round4-contract.json" with { type: "json" }
 import { CORE_CATALOG_ID } from "./catalog"
-import { readPointer, runAction, submitClosesOverlay, withOwnWrites, writePointer } from "./dynamic"
+import { functionFailed, readPointer, runAction, submitClosesOverlay, withOwnWrites, writePointer } from "./dynamic"
 import { CORE_FUNCTIONS } from "./expr"
 import { reduceNested } from "./reducer"
 import { templateBudget, templateSiteKey } from "./list"
@@ -86,7 +86,9 @@ describe(`round4-contract.json`, () => {
   })
 
   test(`closeOnSubmit: the nearest Dialog or Drawer around the Form closes`, () => {
-    for (const c of fixture.closeOnSubmit) expect(submitClosesOverlay(reduce(c.input as unknown as NestedNode).root, c.form), c.name).toBe(c.expected.overlay)
+    for (const c of fixture.closeOnSubmit) expect(submitClosesOverlay(reduce(c.input as unknown as NestedNode).root, c.form, (c as { outcome?: unknown }).outcome), c.name).toBe(c.expected.overlay)
+    // #VAPP-330: a failed outcome (the rollback, the refusal) closes nothing.
+    expect(fixture.closeOnSubmit.filter((c) => functionFailed((c as { outcome?: unknown }).outcome)).map((c) => c.expected.overlay)).toEqual([null, null])
   })
 })
 

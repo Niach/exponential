@@ -186,7 +186,10 @@ describe(`Dialog + Drawer`, () => {
 describe(`round 4: a valid Form submit closes the nearest dismissible Dialog or Drawer`, () => {
   for (const c of round4.closeOnSubmit) {
     it(c.name, async () => {
-      const o = await both(tree(c.input, c.data), async (page, step) => {
+      // #VAPP-330: the harness answers the submit's host function with the
+      // case's FunctionOutcome (`outcome`).
+      const outcome = (c as { outcome?: unknown }).outcome
+      const o = await both(tree(c.input, c.data, outcome ? { outcome: JSON.stringify(outcome) } : {}), async (page, step) => {
         await settle(page, 300)
         const go = `[data-xui-id="${c.form}_go"]`
         // A Popover open at mount next to an opening Dialog loses to its
@@ -199,7 +202,8 @@ describe(`round 4: a valid Form submit closes the nearest dismissible Dialog or 
         await settle(page)
         step(await count(page, `[data-xui-id="${c.form}"]`))
       })
-      expect(o.log.map((l) => (l as { action: string }).action)).toEqual(c.actions)
+      expect(o.log.filter((l) => `action` in (l as object)).map((l) => (l as { action: string }).action)).toEqual(c.actions)
+      expect(o.log.filter((l) => `call` in (l as object)).length).toBe(outcome ? 1 : 0)
       expect(o.steps).toEqual([c.expected.overlay ? 0 : 1])
       expect(o.data).toEqual(c.expected.data)
     })

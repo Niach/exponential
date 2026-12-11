@@ -54,7 +54,7 @@ fun LeafContent(context: LeafContext) {
         "JobGraph" -> JobGraphLeaf(cx)
         "TreeGuides" -> TreeGuidesLeaf(cx)
         "Unknown" -> UnknownLeaf(cx)
-        "Box" -> if (n.part == "indicator") CarouselIndicatorLeaf(cx)
+        "Box" -> if (n.part == "indicator" && n.ownerComponent == "Carousel") CarouselIndicatorLeaf(cx)
         "Input" -> if (n.part == "field") TextFieldLeaf(cx, multiline = false)
         "Textarea" -> if (n.part == "field") TextFieldLeaf(cx, multiline = true)
         "Composer" -> ComposerLeaf(cx)

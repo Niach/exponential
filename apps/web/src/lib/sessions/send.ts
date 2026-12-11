@@ -133,6 +133,7 @@ import { pickOfTeam } from "@/lib/agents/team-picks"
 import { impliedRootTeam } from "@/lib/sessions/root-team"
 import { findDesignSystemEditorSession, loadDesignSystem } from "@/lib/design-systems"
 import { DESIGN_SYSTEM_PAGES_COPY, editorTitle as designSystemEditorTitle } from "@exp/domain-contract/design-system-pages"
+import { allOn } from "@/db/all-on"
 
 // EXP-1291/NEW-1/NEW-2: `sessions.send` — THE entrypoint (tRPC
 // `sessions.send` and MCP `exponential_sessions_send` both land here). Four
@@ -490,10 +491,6 @@ export const PLAIN_IN_SEALED_TREE_MESSAGE = `This chat is end-to-end encrypted: 
  *  and card answer, even when launched before the device's key holder ran. */
 export const SEALING_WRITER_MIN_VERSION = `0.14.96`
 
-/** #FEED-311: the first desktop/CLI release that seals for the person's own
- *  MCP clients and scripts on the device (`coding::client_mcp`). */
-export const LOCAL_CLIENT_MIN_VERSION = `0.14.184`
-
 /** #FEED-184: what a refused plaintext write says about its writer: the
  *  device (and its version) the session runs on, and what sealing needs. */
 export async function plainWriterHint(
@@ -505,7 +502,7 @@ export async function plainWriterHint(
   // (an MCP client outside one, or an app that did not seal): say so
   // instead of blaming devices that may well be current.
   if (!writerSessionId) {
-    return `: this sender is not an Exponential session (only a device that holds the chat's key can encrypt). Run your MCP client through the key holder on your own device: \`exponential mcp serve\`, or the desktop app started with the argument \`mcp\` (${LOCAL_CLIENT_MIN_VERSION} or newer, the app or \`exponential daemon\` running and approved); from a shell use \`exponential sessions message\` or \`exponential agents message\`. Or send from the web, iOS or Android app`
+    return `: this sender is not an Exponential session (only a device that holds the chat's key can encrypt). Run your MCP client through the key holder on your own device: \`exponential mcp serve\`, or the desktop app started with the argument \`mcp\` (the app or \`exponential daemon\` running and approved); from a shell use \`exponential sessions message\` or \`exponential agents message\`. Or send from the web, iOS or Android app`
   }
   const [session] = await database
     .select({ userId: sessions.userId, deviceId: sessions.deviceId })
@@ -2446,21 +2443,21 @@ async function startChild(
 async function defaultRepository(tx: Tx, teamId: string, input: SessionsSendInput): Promise<string | null> {
   const firstIssue = input.issueIds?.[0]
   if (!firstIssue) return null
-  const [board, livePrs, teamRepos] = await Promise.all([
-    tx
+  const [board, livePrs, teamRepos] = await allOn(tx, [
+    () => tx
       .select({ repositoryId: boards.repositoryId })
       .from(issues)
       .innerJoin(boards, eq(boards.id, issues.boardId))
       .where(eq(issues.id, firstIssue))
       .limit(1),
-    tx
+    () => tx
       .select({ repositoryId: pullRequests.repositoryId })
       .from(pullRequestIssues)
       .innerJoin(pullRequests, eq(pullRequests.id, pullRequestIssues.pullRequestId))
       .where(and(eq(pullRequestIssues.issueId, firstIssue), inArray(pullRequests.state, [`open`, `draft`])))
       .orderBy(desc(pullRequests.createdAt))
       .limit(1),
-    tx
+    () => tx
       .select({ id: repositories.id })
       .from(repositories)
       .where(and(eq(repositories.teamId, teamId), isNull(repositories.archivedAt))),

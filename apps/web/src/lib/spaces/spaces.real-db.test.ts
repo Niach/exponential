@@ -461,11 +461,11 @@ describe.skipIf(!ready.ok)(`#EXP-2161 member spaces`, () => {
     expect((await as(r.member).sessionKeys.pending({ installId: r.phone.installId })).filter((p) => p.targetInstallId === r.install.installId)).toEqual([])
   })
 
-  it(`what clients are served: an older one no space, a newer one pins it as a space`, async () => {
+  it(`what clients are served: the space, with or without the (ignored, #EXP-2707) flag, pinned as a space`, async () => {
     const r = await running()
-    const older = await as(r.member).installs.trust({ installId: r.phone.installId })
-    expect(older.installs.map((i) => i.installId)).not.toContain(r.install.installId)
-    expect(older.approvals.map((a) => a.kind as string)).not.toContain(`space`)
+    const unflagged = await as(r.member).installs.trust({ installId: r.phone.installId })
+    expect(unflagged.installs.map((i) => i.installId)).toContain(r.install.installId)
+    expect(unflagged.approvals.map((a) => a.kind as string)).toContain(`space`)
     const mate = await registerInstall(as(r.teamOwner), r.teamOwner, `web`)
     expect((await as(r.teamOwner).installs.trust({ installId: mate.installId, spaces: true })).installs.map((i) => i.installId)).not.toContain(r.install.installId)
     expect((await as(r.teamOwner).installs.list({ teamId: r.teamId })).map((i) => i.installId)).not.toContain(r.install.installId)

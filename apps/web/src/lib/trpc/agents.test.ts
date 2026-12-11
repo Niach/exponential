@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { agentVoicePatchSchema, agentWakeClash, mergeAgentVoice, reconcileAgentAccount } from "./agents"
+import { agentsRouter, agentVoicePatchSchema, agentWakeClash, mergeAgentVoice, reconcileAgentAccount } from "./agents"
 import type { DeviceAgentAccounts } from "@/db/schema"
 
 // S-3: an agent's login is re-checked against its device on every save, so
@@ -80,5 +80,12 @@ describe(`agentWakeClash`, () => {
     expect(agentWakeClash(bro, { voice: { wakePhrase: `Hey Opps` } }, team)).toBeNull()
     expect(agentWakeClash(ops, { voice: { wakePhrase: `Hey Bros` } }, team)).toBeNull()
     expect(agentWakeClash(ops, { voice: { wakePhrase: `Hey Studio` } }, team)).toBeNull()
+  })
+})
+
+describe(`#EXP-2707 the coordinator wire is gone`, () => {
+  it(`agents.setCoordinator is no longer on the router (no floor client calls it)`, () => {
+    expect(Object.keys(agentsRouter._def.procedures)).not.toContain(`setCoordinator`)
+    expect(Object.keys(agentsRouter._def.procedures)).toContain(`setLeadAssistant`)
   })
 })

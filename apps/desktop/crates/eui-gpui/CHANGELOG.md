@@ -5,6 +5,7 @@ release together from a `eui-v<version>` tag (`packages/exponential-ui/release/R
 
 ## Unreleased
 
+- A Form submit's `closeAfterCall` runs in the host function's continuation (`on_function_call_then`), after its event (#VAPP-330): a rollback keeps the Dialog open with the typed input (`tests/submit_close.rs`).
 - A Row's `revealTrailing` (#EXP-2685): the core's restyle hides and shows the controls (`tests/row_reveal.rs`: the fixture, the pointer, Tab, an open Menu). A `display: none` box now builds no element at all (it painted a clipped zero frame; a sidebar's hidden gears and Menus cost every redraw ~5 %), and one going `display: none` snaps instead of easing its size.
 - Markdown chips report their hover (#EXP-2246): `HostPlugin::on_chip_hover(chip_id, href, bounds, ..)` when the pointer enters (`Some`: the chip's painted box) or leaves (`None`) a `text_links` chip, forwarded through bindings and Embeds; the default does nothing. The IDE hangs its issue preview off it.
 - Icon `color`: the glyph paints in `LeafCx::prop_color` (a `$color.<name>` token of the theme, else the host's hex) over the tone's ink and a mark's own fill; unreadable = ignored.

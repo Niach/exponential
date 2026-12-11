@@ -4,6 +4,8 @@ import at.exponential.ui.catalog.CatalogConstants
 import at.exponential.ui.compose.handleKey
 import at.exponential.ui.json.JsonValue
 import at.exponential.ui.model.SurfaceModel
+import at.exponential.ui.model.SurfaceOptions
+import at.exponential.ui.model.SurfaceSettings
 import at.exponential.ui.model.fieldEdited
 import at.exponential.ui.model.fieldFocused
 import at.exponential.ui.model.fieldSubmitted
@@ -33,8 +35,8 @@ class BatchUiTest {
     @Before
     fun setUp() = Fixtures.require()
 
-    private fun model(json: String, host: RecordingHost = RecordingHost(), scope: CoroutineScope = CoroutineScope(Dispatchers.Unconfined)): SurfaceModel {
-        val m = SurfaceModel("batch", host = host, scope = scope, shaper = noShaper)
+    private fun model(json: String, host: RecordingHost = RecordingHost(), scope: CoroutineScope = CoroutineScope(Dispatchers.Unconfined), options: SurfaceOptions = SurfaceOptions()): SurfaceModel {
+        val m = SurfaceModel("batch", options, host = host, scope = scope, shaper = noShaper)
         m.fixedMeasure = true
         m.setNested(json)
         m.setViewport(400f, 800f)
@@ -75,7 +77,7 @@ class BatchUiTest {
     @Test
     fun tabPicksAndLeftAtTheStartLeavesASearchableSubmenu() {
         val host = RecordingHost()
-        val m = model("""{"id": "root", "component": "Box", "children": [{"id": "m", "component": "Menu", "props": {"label": "Add", "items": [{"label": "Implement issue", "kind": "submenu", "searchable": true, "items": [{"label": "One", "value": "1"}, {"label": "Two", "value": "2"}]}]}, "on": {"select": {"event": {"name": "pick"}}}}]}""", host)
+        val m = model("""{"id": "root", "component": "Box", "children": [{"id": "m", "component": "Menu", "props": {"label": "Add", "items": [{"label": "Implement issue", "kind": "submenu", "searchable": true, "items": [{"label": "One", "value": "1"}, {"label": "Two", "value": "2"}]}]}, "on": {"select": {"event": {"name": "pick"}}}}]}""", host, options = SurfaceOptions(settings = SurfaceSettings(hover = true)))
         m.press(m.idx("m.trigger"))
         m.press(m.idx("m.item.0"))
         assertEquals(2, m.layers.size)

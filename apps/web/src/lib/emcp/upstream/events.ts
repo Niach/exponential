@@ -29,7 +29,7 @@ import type { StreamForward } from "@exp/emcp/hub"
 import { db as defaultDb } from "@/db/connection"
 import { apps, devices, events, mcpEventSubscriptions, mcpServers, type McpEventSubscription } from "@/db/schema"
 import { emitEventInTx } from "@/lib/events"
-import { declaredUpstreams } from "@/lib/apps/upstream-mapping"
+import { headReader, publishedReader, readerUpstreams } from "@/lib/apps/app-reader"
 import { resolveForLaunch, type ResolvedMcpServer } from "@/lib/emcp/upstream/credentials"
 import { loadRoutedServer } from "@/lib/emcp/upstream/device-call"
 import { eventsRequest, upstreamError, withUpstream } from "@/lib/emcp/upstream/mcp-client"
@@ -143,9 +143,14 @@ export async function listUpstreamEvents(input: { userId: string; teamId: string
 /** #EXP-2680: an app binding's subscription must name a server one of the
  *  app's declared upstreams resolves to (upstream.json `mapping`). */
 async function assertAppBinding(db: Db, teamId: string, appId: string, serverId: string): Promise<void> {
-  const [app] = await db.select({ package: apps.package, draftPackage: apps.draftPackage }).from(apps).where(and(eq(apps.id, appId), eq(apps.teamId, teamId))).limit(1)
+  const [app] = await db
+    .select({ package: apps.package, draftPackage: apps.draftPackage, express: apps.express, expressDraft: apps.expressDraft })
+    .from(apps)
+    .where(and(eq(apps.id, appId), eq(apps.teamId, teamId)))
+    .limit(1)
   if (!app) throw new EventSubscriptionError(`app not found`)
-  const declared = [...new Set([...declaredUpstreams(app.package), ...declaredUpstreams(app.draftPackage)])]
+  // #VAPP-327: the format 7 envelopes' upstreams when the app has them.
+  const declared = [...new Set([...readerUpstreams(publishedReader(app)), ...readerUpstreams(headReader(app))])]
   for (const upstream of declared) {
     if ((await loadRoutedServer(teamId, upstream, appId, db))?.id === serverId) return
   }

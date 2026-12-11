@@ -25,13 +25,60 @@ import { NodeView } from "../node-view"
 import { createBoundState } from "./bound"
 import { bool, BuiltinIcon, css, num, objects, parts, str, type PartFn } from "./shared"
 import { createCollapsibleContent, createRovingGroup } from "../behaviors"
-import { isReorderKey, sameSpans, segmentedBadge, startStripDrag, startTabSwipe, stripFit, stripKeyMove, tabPage, tabPageStyle, tabSpans, tabThumbStyle, type TabSpan, type TabSwipeDrag } from "@exponential_app/eui/web"
+import { attachSlidingIndicator, indicatorAttrs, isReorderKey, propColor, segmentedBadge, startStripDrag, startTabSwipe, stripFit, stripKeyMove, tabPage, tabPageStyle, type TabSwipeDrag } from "@exponential_app/eui/web"
 
 interface Tab {
   label: string
   value: string
   icon?: string
   count?: number
+  /** #EXP-2696: the icon's tint (`$color.<name>` or a bound host colour). */
+  iconColor?: string
+  /** #EXP-2696: the `separator` part before this tab (no tab, no focus stop). */
+  separatorBefore?: boolean
+}
+
+/** #EXP-2696 (React's `useSlidingIndicator`): THE sliding `indicator` of a
+ *  Tabs list or a single Segmented (`@exponential_app/eui/web`
+ *  sliding-indicator), placed after every change and every resize; a
+ *  swipe's `drag` carries it with no transition. */
+function createSlidingIndicator(o: { on: Accessor<boolean>; header: (index: number) => HTMLElement | undefined; count: Accessor<number>; active: Accessor<number>; drag?: Accessor<TabSwipeDrag | null>; rtl: Accessor<boolean>; layout?: () => unknown }) {
+  const ctx = useSurfaceContext()
+  let list: HTMLElement | undefined
+  let indicator: HTMLElement | undefined
+  let ctl: ReturnType<typeof attachSlidingIndicator> | undefined
+  onMount(() => {
+    if (!list || !indicator || !untrack(o.on)) return
+    ctl = attachSlidingIndicator(list, indicator, {
+      headers: () => Array.from({ length: untrack(o.count) }, (_, i) => o.header(i)),
+      active: () => untrack(o.active),
+      drag: () => (o.drag ? untrack(o.drag) : null),
+      rtl: () => untrack(o.rtl),
+      reduced: () => ctx.reducedMotion,
+    })
+    onCleanup(() => ctl?.dispose())
+  })
+  createEffect(() => {
+    o.count()
+    o.active()
+    o.drag?.()
+    o.layout?.()
+    ctl?.sync()
+  })
+  return {
+    list: (el: HTMLElement) => void (list = el),
+    indicator: (el: HTMLElement) => void (indicator = el),
+  }
+}
+
+/** The tab's glyph, `iconColor` tinting the icon only. */
+function TabIcon(props: { tab: Tab }): JSX.Element {
+  const ctx = useSurfaceContext()
+  return (
+    <Show when={props.tab.icon}>
+      {(icon) => <IconGlyph icons={ctx.host.icons} name={icon()} class="xui-icon" width={16} height={16} style={propColor(props.tab.iconColor) ? { color: propColor(props.tab.iconColor)! } : undefined} />}
+    </Show>
+  )
 }
 
 const sameKeys = (a: readonly string[], b: readonly string[]): boolean => a.length === b.length && a.every((x, i) => x === b[i])
@@ -47,42 +94,15 @@ const childAt = (node: () => UiNode, index: Accessor<number>) => createMemo(() =
 
 /** FEED-200 (React's `useTabSwipe`): a `swipeable` Tabs' pager
  *  (`@exponential_app/eui/web` tabs-swipe, the core's `tab_pages` /
- *  `tab_thumb` / `tab_swipe` twin): the live drag, each header's span
- *  (measured after every change and resize) and the `thumb` they place; a
+ *  `tab_swipe` twin): the live drag (the sliding indicator follows it); a
  *  settle selects like a header press. */
-function createTabSwipe(o: { on: Accessor<boolean>; tabs: Accessor<Tab[]>; value: Accessor<string>; rtl: Accessor<boolean>; select: (value: string) => void; header: (index: number) => HTMLElement | undefined; layout?: () => unknown }) {
+function createTabSwipe(o: { on: Accessor<boolean>; tabs: Accessor<Tab[]>; value: Accessor<string>; rtl: Accessor<boolean>; select: (value: string) => void }) {
   const [drag, setDrag] = createSignal<TabSwipeDrag | null>(null)
-  const [spans, setSpans] = createSignal<(TabSpan | null)[] | null>(null)
-  let list: HTMLElement | undefined
   const active = createMemo(() => Math.max(0, o.tabs().findIndex((t) => t.value === o.value())))
-  const measure = () => {
-    if (!untrack(o.on)) return
-    const next = tabSpans(untrack(o.tabs).map((_, i) => o.header(i)))
-    if (!sameSpans(untrack(spans), next)) setSpans(next)
-  }
-  createEffect(() => {
-    o.on()
-    o.tabs()
-    o.value()
-    o.layout?.()
-    measure()
-  })
-  onMount(() => {
-    if (!list || typeof ResizeObserver === `undefined`) return
-    const observer = new ResizeObserver(() => measure())
-    observer.observe(list)
-    onCleanup(() => observer.disconnect())
-  })
-  const thumb = createMemo(() => {
-    const s = spans()
-    return o.on() && s ? tabThumbStyle(s, active(), drag(), o.rtl()) : null
-  })
   return {
     on: o.on,
     drag,
-    thumb,
     active,
-    list: (el: HTMLElement) => void (list = el),
     pointerDown: (e: PointerEvent, pager: HTMLElement) =>
       startTabSwipe(e, pager, () => ({ index: untrack(active), count: untrack(o.tabs).length, rtl: untrack(o.rtl) }), {
         drag: (d) => setDrag(d),
@@ -96,12 +116,9 @@ function createTabSwipe(o: { on: Accessor<boolean>; tabs: Accessor<Tab[]>; value
 
 type TabSwipe = ReturnType<typeof createTabSwipe>
 
-/** The `thumb` wears the selected header's recipe (`tab`, `item` on a
- *  strip) so every theme paints it like that header. */
-const thumbAttrs = (part: PartFn, header: `tab` | `item`) => {
-  const attrs = part(`thumb`, `selected`)
-  return { ...attrs, class: String(attrs.class).replace(`xui-Tabs-thumb`, `xui-Tabs-${header} xui-Tabs-thumb`) }
-}
+/** The `indicator` wears the selected header's recipe (`tab`, `item` on a
+ *  strip, a Segmented `item`) so every theme paints it like that header. */
+const indicatorPart = (part: PartFn, component: string, header: `tab` | `item`) => indicatorAttrs(part(`indicator`, `selected`), component, header)
 
 /** The panels (React's `TabPanels`): only the ACTIVE one is placed
  *  (`<id>.content`); the others are hidden, but a swipeable Tabs draws the
@@ -151,8 +168,9 @@ function tabPanels(o: { node: () => UiNode; keys: Accessor<string[]>; value: Acc
       }}
     </For>
   )
+  // #EXP-2696: header only (no children) = no content part at all.
   return (
-    <>
+    <Show when={o.node().children.length > 0}>
       {o.swipe.on() ? (
         <div class="xui-Tabs-pager" onPointerDown={(e) => o.swipe.pointerDown(e, e.currentTarget)}>
           {panels()}
@@ -160,7 +178,7 @@ function tabPanels(o: { node: () => UiNode; keys: Accessor<string[]>; value: Acc
       ) : (
         panels()
       )}
-    </>
+    </Show>
   )
 }
 
@@ -245,7 +263,8 @@ function TabsStrip(props: NativeProps): JSX.Element {
     if (move) void props.emit(`reorder`, { from: move.from, to: move.to, value: untrack(tabs)[move.from]?.value ?? null })
   }
   const keys = keysOf(tabs, (t) => t.value)
-  const swipe = createTabSwipe({ on: () => bool(props.props.swipeable), tabs, value, rtl, select, header: (i) => items.get(i), layout: () => [order(), fit()] })
+  const swipe = createTabSwipe({ on: () => bool(props.props.swipeable), tabs, value, rtl, select })
+  const slide = createSlidingIndicator({ on: () => true, header: (i) => items.get(i), count: () => tabs().length, active: () => tabs().findIndex((t) => t.value === value()), drag: () => (swipe.on() ? swipe.drag() : null), rtl, layout: () => [order(), fit()] })
   const initial = untrack(value)
   let mountPrevented = true
   onMount(() => {
@@ -257,7 +276,7 @@ function TabsStrip(props: NativeProps): JSX.Element {
       <div
         ref={(el) => {
           list = el
-          swipe.list(el)
+          slide.list(el)
         }}
         role="tablist"
         aria-orientation="horizontal"
@@ -267,7 +286,7 @@ function TabsStrip(props: NativeProps): JSX.Element {
         style={{ outline: `none` }}
         {...roving.groupHandlers}
       >
-        <Show when={swipe.thumb()}>{(style) => <div {...thumbAttrs(part, `item`)} aria-hidden="true" style={style()} />}</Show>
+        <div ref={slide.indicator} {...indicatorPart(part, `Tabs`, `item`)} />
         <For each={order()}>
           {(i) => {
             const tab = createMemo(() => tabs()[i]!)
@@ -277,7 +296,11 @@ function TabsStrip(props: NativeProps): JSX.Element {
             let el: HTMLButtonElement | undefined
             const item = roving.item(() => el, () => !folded())
             return (
-              <div ref={(node) => items.set(i, node)} {...part.at(`item`, i, selected() && `selected`)} data-folded={folded() ? `` : undefined} style={selected() && swipe.thumb() ? { "background-color": `transparent` } : undefined}>
+              <>
+              <Show when={bool(tab().separatorBefore)}>
+                <div {...part(`separator`)} aria-hidden="true" />
+              </Show>
+              <div ref={(node) => items.set(i, node)} {...part.at(`item`, i, selected() && `selected`)} data-folded={folded() ? `` : undefined}>
                 <button
                   ref={el}
                   type="button"
@@ -319,11 +342,10 @@ function TabsStrip(props: NativeProps): JSX.Element {
                   }}
                 >
                   <span class="xui-Tabs-tab-body">
-                    {tab().icon ? <IconGlyph icons={ctx.host.icons} name={tab().icon!} class="xui-icon" width={16} height={16} /> : null}
+                    <TabIcon tab={tab()} />
                     <span>{str(tab().label)}</span>
                     {tab().count !== undefined ? <span data-count="">{ctx.formatter.number(num(tab().count))}</span> : null}
                   </span>
-                  <span {...part(`indicator`, selected() && `selected`)} aria-hidden="true" />
                 </button>
                 <Show when={closable()}>
                   <button
@@ -339,6 +361,7 @@ function TabsStrip(props: NativeProps): JSX.Element {
                   </button>
                 </Show>
               </div>
+              </>
             )
           }}
         </For>
@@ -392,7 +415,8 @@ function TabsPills(props: NativeProps): JSX.Element {
   const keys = keysOf(tabs, (t) => t.value)
   const heads = new Map<string, HTMLElement>()
   const rtl = () => ctx.direction === `rtl`
-  const swipe = createTabSwipe({ on: () => bool(props.props.swipeable), tabs, value, rtl, select, header: (i) => heads.get(untrack(tabs)[i]?.value ?? ``) })
+  const swipe = createTabSwipe({ on: () => bool(props.props.swipeable), tabs, value, rtl, select })
+  const slide = createSlidingIndicator({ on: () => true, header: (i) => heads.get(untrack(tabs)[i]?.value ?? ``), count: () => tabs().length, active: () => tabs().findIndex((t) => t.value === value()), drag: () => (swipe.on() ? swipe.drag() : null), rtl, layout: () => keys() })
   // Radix: the panel active at MOUNT renders `animation-duration: 0s`
   // until the first render after its next frame.
   const initial = untrack(value)
@@ -406,7 +430,7 @@ function TabsPills(props: NativeProps): JSX.Element {
       <div
         ref={(el) => {
           list = el
-          swipe.list(el)
+          slide.list(el)
         }}
         role="tablist"
         aria-orientation="horizontal"
@@ -417,7 +441,7 @@ function TabsPills(props: NativeProps): JSX.Element {
         style={{ outline: `none` }}
         {...roving.groupHandlers}
       >
-        <Show when={swipe.thumb()}>{(style) => <div {...thumbAttrs(part, `tab`)} aria-hidden="true" style={style()} />}</Show>
+        <div ref={slide.indicator} {...indicatorPart(part, `Tabs`, `tab`)} />
         <For each={keys()}>
           {(key, index) => {
             const tab = createMemo(() => tabs()[index()]!)
@@ -437,7 +461,6 @@ function TabsPills(props: NativeProps): JSX.Element {
                 data-state={selected() ? `active` : `inactive`}
                 id={triggerId(key)}
                 {...part.at(`tab`, index(), selected() && `selected`)}
-                style={selected() && swipe.thumb() ? { "background-color": `transparent`, "box-shadow": `none` } : undefined}
                 tabindex={item.tabindex()}
                 data-orientation="horizontal"
                 data-radix-collection-item=""
@@ -460,15 +483,17 @@ function TabsPills(props: NativeProps): JSX.Element {
                 }}
               >
                 <span class="xui-Tabs-tab-body">
-                  {tab().icon ? <IconGlyph icons={ctx.host.icons} name={tab().icon!} class="xui-icon" width={16} height={16} /> : null}
+                  <TabIcon tab={tab()} />
                   <span>{str(tab().label)}</span>
                   {tab().count !== undefined ? <span data-count="">{ctx.formatter.number(num(tab().count))}</span> : null}
                 </span>
-                <span {...part(`indicator`, selected() && `selected`)} aria-hidden="true" />
               </button>
             )
             return (
               <>
+                <Show when={bool(tab().separatorBefore)}>
+                  <div {...part(`separator`)} aria-hidden="true" />
+                </Show>
                 {trigger}
                 <Show when={closable()}>
                   <button
@@ -552,6 +577,9 @@ export function SegmentedNative(props: NativeProps): JSX.Element {
   )
   const keys = keysOf(items, (i) => i.value)
   let root: HTMLDivElement | undefined
+  const itemEls = new Map<string, HTMLElement>()
+  // #EXP-2696: a single Segmented slides ONE indicator (a `bar` its own).
+  const slide = createSlidingIndicator({ on: () => !bar() && !multiple(), header: (i) => itemEls.get(untrack(keys)[i] ?? ``), count: () => keys().length, active: () => (multiple() ? -1 : items().findIndex((item) => item.value === value())), rtl: () => ctx.direction === `rtl`, layout: () => [keys(), variant()] })
   const roving = createRovingGroup({ orientation: () => (vertical() ? `vertical` : undefined), dir: () => ctx.direction, loop: true, items: () => (root ? Array.from(root.querySelectorAll<HTMLElement>(`:scope > button`)) : []), focusable: (el) => !(el as HTMLButtonElement).disabled, active: (el) => el.getAttribute(`data-state`) === `on` })
   const press = (item: Item) => {
     const raw = untrack(() => props.props.value)
@@ -571,7 +599,13 @@ export function SegmentedNative(props: NativeProps): JSX.Element {
     <Show
       when={bar()}
       fallback={
-        <div ref={root} {...roving.group()} role="group" {...props.rootProps} dir={ctx.direction} style={{ outline: `none`, ...((props.rootProps.style as Record<string, string> | undefined) ?? {}) }} {...roving.groupHandlers}>
+        <div ref={(el) => {
+          root = el
+          slide.list(el)
+        }} {...roving.group()} role="group" {...props.rootProps} dir={ctx.direction} style={{ outline: `none`, ...((props.rootProps.style as Record<string, string> | undefined) ?? {}) }} {...roving.groupHandlers}>
+          <Show when={!multiple()}>
+            <div ref={slide.indicator} {...indicatorPart(part, `Segmented`, `item`)} />
+          </Show>
           <For each={keys()}>
             {(key, index) => {
               const item = createMemo(() => items()[index()]!)
@@ -581,7 +615,10 @@ export function SegmentedNative(props: NativeProps): JSX.Element {
               const r = roving.item(() => el, () => !disabled())
               return (
                 <button
-                  ref={el}
+                  ref={(node) => {
+                    el = node
+                    itemEls.set(key, node)
+                  }}
                   type="button"
                   role={multiple() ? undefined : `radio`}
                   aria-checked={multiple() ? undefined : selected()}
@@ -626,6 +663,7 @@ function SegmentedBar(props: { rootProps: Record<string, unknown>; vertical: Acc
   const selectedIndex = () => props.items().findIndex((item) => item.value === props.value() && !bool(item.disabled))
   const [focusIndex, setFocusIndex] = createSignal<number | null>(null)
   const stop = () => focusIndex() ?? (selectedIndex() >= 0 ? selectedIndex() : (enabled()[0] ?? -1))
+  const slide = createSlidingIndicator({ on: () => true, header: (i) => refs[i], count: () => props.keys().length, active: () => props.items().findIndex((item) => item.value === props.value()), rtl: () => ctx.direction === `rtl`, layout: () => [props.keys(), props.vertical()] })
   const move = (from: number, key: string) => {
     const en = enabled()
     if (!en.length) return
@@ -645,7 +683,8 @@ function SegmentedBar(props: { rootProps: Record<string, unknown>; vertical: Acc
     return true
   }
   return (
-    <nav {...props.rootProps} dir={ctx.direction}>
+    <nav ref={slide.list} {...props.rootProps} dir={ctx.direction}>
+      <div ref={slide.indicator} {...indicatorPart(props.part, `Segmented`, `item`)} />
       <For each={props.keys()}>
         {(key, index) => {
           const item = createMemo(() => props.items()[index()]!)

@@ -63,6 +63,7 @@ import type { StreamForward } from "@exp/emcp/hub"
 import { claimDeviceCall } from "@/lib/emcp/upstream/device-call"
 import { mcpUrlAllowed } from "@exp/emcp/upstream"
 import { sessionLaunchPick, sessionLaunchTeams, uniqueLaunchNames } from "@/lib/agents/team-picks"
+import { publishedReader, readerUpstreams } from "@/lib/apps/app-reader"
 
 export type { McpConnection, McpConnectionStatus } from "@/lib/emcp/upstream/credentials"
 export type {
@@ -351,15 +352,13 @@ export const mcpServersRouter = router({
           .where(eq(teamMembers.teamId, input.teamId)),
       ])
       const teamApps = await ctx.db
-        .select({ name: apps.name, package: apps.package })
+        .select({ name: apps.name, package: apps.package, draftPackage: apps.draftPackage, express: apps.express })
         .from(apps)
         .where(and(eq(apps.teamId, input.teamId), isNull(apps.deletedAt)))
+      // #VAPP-327: the published envelope's upstreams, else the format 6 package's.
       const usedBy = (server: string) =>
         teamApps
-          .filter((app) => {
-            const upstreams = (app.package as { upstreams?: unknown } | null)?.upstreams
-            return Array.isArray(upstreams) && upstreams.includes(server)
-          })
+          .filter((app) => readerUpstreams(publishedReader(app)).includes(server))
           .map((app) => app.name)
           .sort((a, b) => a.localeCompare(b))
       const memberIds = new Set(members.map((member) => member.userId))

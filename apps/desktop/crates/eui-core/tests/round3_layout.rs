@@ -144,8 +144,11 @@ fn a_vertical_bar_is_a_rail_of_fixed_items() {
         let rail = frame(&s, &out, "rail");
         // #EXP-2420: the exponential chain's `$control.tabBar` is the phones' 52.
         let item = if matches!(theme, "exponential" | "orange") { 52.0 } else { 56.0 };
-        assert_eq!((rail.w, rail.h), (72.0, 3.0 * item), "{theme}");
-        assert_eq!(frame(&s, &out, "body").x, 72.0, "{theme}");
+        // #EXP-2696: the exponential chain pads a bar 4 (its sliding pill):
+        // the rail is 80 wide (its recipe) and its items + that padding tall.
+        let (wide, pad) = if matches!(theme, "exponential" | "orange") { (80.0, 8.0) } else { (72.0, 0.0) };
+        assert_eq!((rail.w, rail.h), (wide, 3.0 * item + pad), "{theme}");
+        assert_eq!(frame(&s, &out, "body").x, wide, "{theme}");
     }
     assert_eq!(eui_core::segmented::rail_item(2, 72.0, 56.0), (0.0, 112.0, 72.0, 56.0));
 }

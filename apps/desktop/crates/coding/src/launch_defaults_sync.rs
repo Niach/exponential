@@ -10,8 +10,7 @@
 //! "launchDefaultsSync": { "<deviceId>": { "syncedAt": "…", "dirty": false, "hash": "…" } }
 //! ```
 //!
-//! `Settings::save`'s merge-preserve keeps the key; it must never enter
-//! `DEAD_KEYS`. `syncedAt` echoes the server's `launchDefaultsUpdatedAt`
+//! `Settings::save`'s merge-preserve keeps the key. `syncedAt` echoes the server's `launchDefaultsUpdatedAt`
 //! stamp VERBATIM (equality compare, no clock semantics); `hash` is the
 //! local fingerprint at the last convergence, so a hand-edit (or an IDE
 //! save) is detectable as `fingerprint != hash`; `dirty` queues a push that

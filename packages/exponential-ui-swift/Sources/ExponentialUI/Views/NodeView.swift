@@ -94,7 +94,8 @@ private func selfHandling(_ n: NodeInfo) -> Bool {
     switch (n.component, n.part) {
     // Round 8: a Canvas sends its own `press {x, y}` (CanvasLeaf).
     // #EXP-2204: LogLines and JobGraph press their own rows and nodes.
-    case ("Slider", "track"), ("Segmented", _), ("Box", "indicator"), ("Canvas", _), ("LogLines", _), ("JobGraph", _): return true
+    case ("Slider", "track"), ("Segmented", _), ("Canvas", _), ("LogLines", _), ("JobGraph", _): return true
+    case ("Box", "indicator"): return n.ownerComponent == "Carousel"
     default: return false
     }
 }
@@ -335,12 +336,23 @@ struct ChildrenLayout: View {
 
     var body: some View {
         var rel: [Int: CGRect] = [:]
-        for k in kids { rel[k] = model.frame(k).offsetBy(dx: -origin.x, dy: -origin.y) }
+        // #EXP-2696: a sliding box (the Tabs `indicator`) sits at the
+        // parent's origin and moves by an animated offset instead.
+        var slides: [Int: CGPoint] = [:]
+        for k in kids {
+            var r = model.frame(k).offsetBy(dx: -origin.x, dy: -origin.y)
+            if SlideOffset.slides(model.node(k), model.style(k)) {
+                slides[k] = r.origin
+                r.origin = .zero
+            }
+            rel[k] = r
+        }
         // VAPP-250: read in `body`: ForEach's closure runs outside its observation.
         let pins = model.sticky
         return FrameLayout(size: size, frames: rel) {
             ForEach(kids, id: \.self) { k in
                 NodeView(index: k)
+                    .modifier(SlideOffset(offset: slides[k], animation: slides[k] == nil ? nil : model.style(k).transition?.animation(reduceMotion: model.reducedMotion)))
                     // Round 2: a sticky node / pinned section header moves by the core's offset.
                     .modifier(StickyModifier(offset: pins[k]))
                     .layoutValue(key: NodeIndexKey.self, value: k)
@@ -348,6 +360,31 @@ struct ChildrenLayout: View {
                     .accessibilitySortPriority(model.accessibilityPriority(k))
             }
         }
+    }
+}
+
+/// #EXP-2696 (round-10 §2): a transitioned DECORATIVE box
+/// (`pointerEvents: none` + a `transition`: the sliding Tabs indicator)
+/// tweens its place in its parent too, not only its size (gpui
+/// `frame_changed` with `position`): the offset animates with the node's own
+/// transition; SwiftUI retargets a slide from the shown frame; reduced
+/// motion and a drag (`transition: 0`) snap; the first paint never slides.
+struct SlideOffset: ViewModifier {
+    let offset: CGPoint?
+    let animation: Animation?
+
+    /// The Tabs indicator always (a swipe drag's `transition: 0` keeps its
+    /// place in the tree), any other decorative transitioned box too.
+    static func slides(_ n: NodeInfo?, _ s: PaintStyle) -> Bool {
+        if n?.ownerComponent == "Tabs", n?.part == "indicator" { return true }
+        return s.pointerNone && (s.transition?.durationMs ?? 0) > 0
+    }
+
+    func body(content: Content) -> some View {
+        let o = offset ?? .zero
+        content
+            .offset(x: o.x, y: o.y)
+            .animation(animation, value: o)
     }
 }
 

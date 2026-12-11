@@ -3,7 +3,7 @@
 // `value` written through (multiple = comma-joined when it came as a
 // string, an array when it came as one).
 
-import { Fragment, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react"
+import { Fragment, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type Ref } from "react"
 import { useBoundState } from "./bound"
 import { Accordion as AccordionPrimitive, Tabs as TabsPrimitive, ToggleGroup as ToggleGroupPrimitive } from "radix-ui"
 import { useSurfaceContext } from "../context"
@@ -11,13 +11,71 @@ import { IconGlyph } from "../icons"
 import type { NativeProps } from "../node-view"
 import { NodeView } from "../node-view"
 import { bool, BuiltinIcon, num, str, useParts, type PartFn, objects } from "./shared"
-import { isReorderKey, sameSpans, segmentedBadge, startStripDrag, startTabSwipe, stripFit, stripKeyMove, tabPage, tabPageStyle, tabSpans, tabThumbStyle, type TabSpan, type TabSwipeDrag } from "@exponential_app/eui/web"
+import { attachSlidingIndicator, indicatorAttrs, isReorderKey, propColor, segmentedBadge, startStripDrag, startTabSwipe, stripFit, stripKeyMove, tabPage, tabPageStyle, type SlidingIndicator, type TabSwipeDrag } from "@exponential_app/eui/web"
 
 interface Tab {
   label: string
   value: string
   icon?: string
   count?: number
+  /** #EXP-2696: the icon's tint (`$color.<name>` or a bound host colour). */
+  iconColor?: string
+  /** #EXP-2696: the `separator` part before this tab (no tab, no focus stop). */
+  separatorBefore?: boolean
+}
+
+/** #EXP-2696 (round-10 contract §2): THE sliding `indicator` of a Tabs list
+ *  or a single Segmented (`@exponential_app/eui/web` sliding-indicator): ONE
+ *  element behind the headers placed on the selected one's box after every
+ *  render and every resize, sliding there over `$motion.standard`; a swipe's
+ *  `drag` carries it with no transition. `layout` re-attaches it when the
+ *  list element changes (a variant swap). */
+function useSlidingIndicator(on: boolean, layout: string, active: number, drag: TabSwipeDrag | null, rtl: boolean) {
+  const ctx = useSurfaceContext()
+  const list = useRef<HTMLDivElement | null>(null)
+  const indicator = useRef<HTMLDivElement | null>(null)
+  const headers = useRef(new Map<number, HTMLElement>())
+  const state = useRef({ active, drag, rtl, reduced: ctx.reducedMotion })
+  state.current = { active, drag, rtl, reduced: ctx.reducedMotion }
+  const ctl = useRef<SlidingIndicator | null>(null)
+  useLayoutEffect(() => {
+    const el = list.current
+    const ind = indicator.current
+    if (!on || !el || !ind) return
+    const c = attachSlidingIndicator(el, ind, {
+      headers: () => {
+        const out: (HTMLElement | undefined)[] = []
+        for (const [i, h] of headers.current) out[i] = h
+        return out
+      },
+      active: () => state.current.active,
+      drag: () => state.current.drag,
+      rtl: () => state.current.rtl,
+      reduced: () => state.current.reduced,
+    })
+    ctl.current = c
+    return () => {
+      c.dispose()
+      ctl.current = null
+    }
+  }, [on, layout])
+  useLayoutEffect(() => ctl.current?.sync())
+  return {
+    list,
+    indicator,
+    header: (i: number) => (el: HTMLElement | null) => {
+      if (el) headers.current.set(i, el)
+      else headers.current.delete(i)
+    },
+  }
+}
+
+/** The tab's glyph, `iconColor` tinting the icon only. */
+function TabIcon({ tab }: { tab: Tab }) {
+  const ctx = useSurfaceContext()
+  if (!tab.icon) return null
+  const color = propColor(tab.iconColor)
+  return <IconGlyph icons={ctx.host.icons} name={tab.icon} className="xui-icon" width={16} height={16} style={color ? { color } : undefined} />
 }
 
 /** VAPP-279: a `strip` Tabs' state: the strip order (the live drag
@@ -86,41 +144,15 @@ function useTabStrip(tabs: Tab[], value: string, rtl: boolean, on: boolean, emit
 }
 
 /** FEED-200: a `swipeable` Tabs' pager (`@exponential_app/eui/web`
- *  tabs-swipe, the core's `tab_pages` / `tab_thumb` / `tab_swipe` twin): the
- *  live drag, each header's span (measured after every layout change) and
- *  the `thumb` they place; a settle selects like a header press. */
+ *  tabs-swipe, the core's `tab_pages` / `tab_swipe` twin): the live drag
+ *  (the sliding indicator follows it); a settle selects like a header press. */
 function useTabSwipe(on: boolean, tabs: Tab[], value: string, rtl: boolean, select: (value: string) => void) {
   const [drag, setDrag] = useState<TabSwipeDrag | null>(null)
-  const [spans, setSpans] = useState<(TabSpan | null)[] | null>(null)
-  const list = useRef<HTMLDivElement | null>(null)
-  const headers = useRef(new Map<number, HTMLElement>())
   const active = Math.max(0, tabs.findIndex((t) => t.value === value))
-  const measure = () => {
-    if (!on) return
-    const next = tabSpans(tabs.map((_, i) => headers.current.get(i)))
-    setSpans((cur) => (sameSpans(cur, next) ? cur : next))
-  }
-  const measureRef = useRef(measure)
-  measureRef.current = measure
-  useLayoutEffect(() => measureRef.current())
-  useLayoutEffect(() => {
-    const el = list.current
-    if (!on || !el || typeof ResizeObserver === `undefined`) return
-    const observer = new ResizeObserver(() => measureRef.current())
-    observer.observe(el)
-    return () => observer.disconnect()
-  }, [on])
-  const thumb = on && spans ? tabThumbStyle(spans, active, drag, rtl) : null
   return {
     on,
     drag,
-    thumb,
     active,
-    list,
-    header: (i: number) => (el: HTMLElement | null) => {
-      if (el) headers.current.set(i, el)
-      else headers.current.delete(i)
-    },
     pointerDown: (e: PointerEvent, pager: HTMLElement) =>
       startTabSwipe(e, pager, () => ({ index: active, count: tabs.length, rtl }), {
         drag: setDrag,
@@ -134,17 +166,16 @@ function useTabSwipe(on: boolean, tabs: Tab[], value: string, rtl: boolean, sele
 
 type TabSwipe = ReturnType<typeof useTabSwipe>
 
-/** The `thumb` wears the selected header's recipe (`tab`, `item` on a
- *  strip) so every theme paints it like that header. */
-const thumbAttrs = (part: PartFn, header: `tab` | `item`): Record<string, string> => {
-  const attrs = part(`thumb`, `selected`) as Record<string, string>
-  return { ...attrs, className: attrs.className!.replace(`xui-Tabs-thumb`, `xui-Tabs-${header} xui-Tabs-thumb`) }
-}
+/** The `indicator` wears the selected header's recipe (`tab`, `item` on a
+ *  strip, a Segmented `item`) so every theme paints it like that header. */
+const indicatorPart = (part: PartFn, component: string, header: `tab` | `item`): Record<string, string> => indicatorAttrs(part(`indicator`, `selected`) as Record<string, string>, component, header)
 
 /** The panels: only the ACTIVE one is placed (`<id>.content`); the others
  *  are hidden, but a swipeable Tabs draws the active one's neighbours
  *  (inert, out of flow) inside the clipping `pager`. */
 function TabPanels({ node, tabs, value, part, swipe, rtl }: { node: NativeProps[`node`]; tabs: Tab[]; value: string; part: PartFn; swipe: TabSwipe; rtl: boolean }) {
+  // #EXP-2696: header only (no children) = no content part at all.
+  if (node.children.length === 0) return null
   const panels = tabs.map((tab, i) => {
     const attrs = part(`content`) as Record<string, string>
     if (tab.value !== value) delete attrs[`data-xui-id`]
@@ -192,6 +223,9 @@ export function TabsNative({ node, props, rootProps, emit, scope }: NativeProps)
     void emit(`change`, { value: next }, { value: next })
   }
   const swipe = useTabSwipe(bool(props.swipeable), tabs, value, rtl, select)
+  const active = tabs.findIndex((t) => t.value === value)
+  const slide = useSlidingIndicator(true, strip.on ? `strip` : `tabs`, active, swipe.on ? swipe.drag : null, rtl)
+  const separator = (tab: Tab) => (bool(tab.separatorBefore) ? <div {...(part(`separator`) as Record<string, string>)} aria-hidden="true" /> : null)
   if (strip.on) {
     const tabOf = (i: number) => tabs[i]!
     return (
@@ -206,27 +240,27 @@ export function TabsNative({ node, props, rootProps, emit, scope }: NativeProps)
         <TabsPrimitive.List
           ref={(el: HTMLDivElement | null) => {
             strip.list.current = el
-            swipe.list.current = el
+            slide.list.current = el
           }}
           {...(part(`list`) as Record<string, string>)}
           data-xui-swipe={swipe.on ? `` : undefined}
           loop
         >
-          {swipe.thumb ? <div {...thumbAttrs(part, `item`)} aria-hidden="true" style={swipe.thumb} /> : null}
+          <div ref={slide.indicator} {...indicatorPart(part, `Tabs`, `item`)} />
           {strip.order.map((i) => {
             const tab = tabOf(i)
             const selected = tab.value === value
             const folded = !strip.shown(i)
             return (
+              <Fragment key={tab.value}>
+              {separator(tab)}
               <div
-                key={tab.value}
                 ref={(el) => {
                   strip.item(i)(el)
-                  swipe.header(i)(el)
+                  slide.header(i)(el)
                 }}
                 {...(part.at(`item`, i, selected && `selected`) as Record<string, string>)}
                 data-folded={folded ? `` : undefined}
-                style={selected && swipe.thumb ? { backgroundColor: `transparent` } : undefined}
               >
                 <TabsPrimitive.Trigger
                   value={tab.value}
@@ -240,11 +274,10 @@ export function TabsNative({ node, props, rootProps, emit, scope }: NativeProps)
                   onKeyDown={(e) => strip.keyDown(e, i)}
                 >
                   <span className="xui-Tabs-tab-body">
-                    {tab.icon ? <IconGlyph icons={ctx.host.icons} name={tab.icon} className="xui-icon" width={16} height={16} /> : null}
+                    <TabIcon tab={tab} />
                     <span>{str(tab.label)}</span>
                     {tab.count !== undefined ? <span data-count="">{ctx.formatter.number(num(tab.count))}</span> : null}
                   </span>
-                  <span {...(part(`indicator`, selected && `selected`) as Record<string, string>)} aria-hidden="true" />
                 </TabsPrimitive.Trigger>
                 {closable ? (
                   <button
@@ -260,6 +293,7 @@ export function TabsNative({ node, props, rootProps, emit, scope }: NativeProps)
                   </button>
                 ) : null}
               </div>
+              </Fragment>
             )
           })}
           <button
@@ -292,33 +326,38 @@ export function TabsNative({ node, props, rootProps, emit, scope }: NativeProps)
       activationMode="automatic"
       dir={ctx.direction}
     >
-      <TabsPrimitive.List ref={swipe.list} {...(part(`list`) as Record<string, string>)} data-fill={fill ? `true` : undefined} data-xui-swipe={swipe.on ? `` : undefined} loop>
-        {swipe.thumb ? <div {...thumbAttrs(part, `tab`)} aria-hidden="true" style={swipe.thumb} /> : null}
+      <TabsPrimitive.List ref={slide.list} {...(part(`list`) as Record<string, string>)} data-fill={fill ? `true` : undefined} data-xui-swipe={swipe.on ? `` : undefined} loop>
+        <div ref={slide.indicator} {...indicatorPart(part, `Tabs`, `tab`)} />
         {tabs.map((tab, i) => {
           const selected = tab.value === value
           const trigger = (
             <TabsPrimitive.Trigger
-              key={tab.value}
-              ref={swipe.on ? swipe.header(i) : undefined}
+              key={closable || tab.separatorBefore ? undefined : tab.value}
+              ref={slide.header(i)}
               value={tab.value}
               {...(part.at(`tab`, i, selected && `selected`) as Record<string, string>)}
-              style={selected && swipe.thumb ? { backgroundColor: `transparent`, boxShadow: `none` } : undefined}
               onPointerEnter={lending ? () => lend(i, `hover`) : undefined}
               onPointerLeave={lending ? () => lend(i, null) : undefined}
               onFocus={lending ? (e) => (e.currentTarget.matches(`:focus-visible`) ? lend(i, `focus`) : undefined) : undefined}
               onBlur={lending ? () => lend(i, null) : undefined}
             >
               <span className="xui-Tabs-tab-body">
-                {tab.icon ? <IconGlyph icons={ctx.host.icons} name={tab.icon} className="xui-icon" width={16} height={16} /> : null}
+                <TabIcon tab={tab} />
                 <span>{str(tab.label)}</span>
                 {tab.count !== undefined ? <span data-count="">{ctx.formatter.number(num(tab.count))}</span> : null}
               </span>
-              <span {...(part(`indicator`, selected && `selected`) as Record<string, string>)} aria-hidden="true" />
             </TabsPrimitive.Trigger>
           )
-          if (!closable) return trigger
+          if (!closable && !tab.separatorBefore) return trigger
+          if (!closable) return (
+            <Fragment key={tab.value}>
+              {separator(tab)}
+              {trigger}
+            </Fragment>
+          )
           return (
             <Fragment key={tab.value}>
+              {separator(tab)}
               {trigger}
               <button
                 type="button"
@@ -395,6 +434,9 @@ export function SegmentedNative({ node, props, rootProps, emit, scope }: NativeP
     </>
     )
   }
+  const rtl = ctx.direction === `rtl`
+  // #EXP-2696: a single Segmented slides ONE indicator (a `bar` its own).
+  const slide = useSlidingIndicator(!bar && !multiple, variant, multiple ? -1 : items.findIndex((item) => item.value === value), null, rtl)
   if (bar) return <SegmentedBar node={node} rootProps={rootProps} vertical={vertical} items={items} value={value as string} part={part} content={content} onPick={(next) => {
     setValue(next)
     void emit(`change`, { value: next }, { value: next })
@@ -403,7 +445,7 @@ export function SegmentedNative({ node, props, rootProps, emit, scope }: NativeP
     const selected = isSelected(item)
     // #EXP-1781: a host's forced `<id>.item.<i>` (the item has no placed id).
     return (
-      <ToggleGroupPrimitive.Item key={item.value} value={item.value} disabled={bool(item.disabled)} aria-label={item.label ? undefined : item.value} {...(part(`item`, selected && `selected`, bool(item.disabled) && `disabled`, ...part.forced(`${part.domId}.item.${i}`)) as Record<string, string>)}>
+      <ToggleGroupPrimitive.Item key={item.value} ref={multiple ? undefined : slide.header(i)} value={item.value} disabled={bool(item.disabled)} aria-label={item.label ? undefined : item.value} {...(part(`item`, selected && `selected`, bool(item.disabled) && `disabled`, ...part.forced(`${part.domId}.item.${i}`)) as Record<string, string>)}>
         {content(item, selected)}
       </ToggleGroupPrimitive.Item>
     )
@@ -429,6 +471,7 @@ export function SegmentedNative({ node, props, rootProps, emit, scope }: NativeP
   return (
     <ToggleGroupPrimitive.Root
       {...(rootProps as Record<string, unknown>)}
+      ref={slide.list}
       type="single"
       value={value as string}
       loop
@@ -440,6 +483,7 @@ export function SegmentedNative({ node, props, rootProps, emit, scope }: NativeP
       }}
       dir={ctx.direction}
     >
+      <div ref={slide.indicator} {...indicatorPart(part, `Segmented`, `item`)} />
       {body}
     </ToggleGroupPrimitive.Root>
   )
@@ -454,6 +498,7 @@ function SegmentedBar({ rootProps, vertical, items, value, part, content, onPick
   const selectedIndex = items.findIndex((item) => item.value === value && !bool(item.disabled))
   const [focusIndex, setFocusIndex] = useState<number | null>(null)
   const stop = focusIndex ?? (selectedIndex >= 0 ? selectedIndex : (enabled[0] ?? -1))
+  const slide = useSlidingIndicator(true, `bar`, items.findIndex((item) => item.value === value), null, ctx.direction === `rtl`)
   const move = (from: number, key: string) => {
     if (!enabled.length) return
     const at = enabled.indexOf(from)
@@ -471,14 +516,18 @@ function SegmentedBar({ rootProps, vertical, items, value, part, content, onPick
     return true
   }
   return (
-    <nav {...(rootProps as Record<string, unknown>)} dir={ctx.direction}>
+    <nav ref={slide.list as unknown as Ref<HTMLElement>} {...(rootProps as Record<string, unknown>)} dir={ctx.direction}>
+      <div ref={slide.indicator} {...indicatorPart(part, `Segmented`, `item`)} />
       {items.map((item, i) => {
         const selected = item.value === value
         const disabled = bool(item.disabled)
         return (
           <button
             key={item.value}
-            ref={(el) => void (refs.current[i] = el)}
+            ref={(el) => {
+              refs.current[i] = el
+              slide.header(i)(el)
+            }}
             type="button"
             {...(part(`item`, selected && `selected`, disabled && `disabled`, ...part.forced(`${part.domId}.item.${i}`)) as Record<string, string>)}
             disabled={disabled}

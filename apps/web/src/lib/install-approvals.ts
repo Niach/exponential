@@ -47,14 +47,14 @@ function servedInstall(row: Install): ServedInstall {
 
 /** `installs.trust`: every live install of the caller's account and of its
  *  team-mates, and every approval about them (`reconcileTrust`'s input). */
-/** #EXP-2161: member-space installs (and `space` approvals) are served to a
- *  client that asks (`spaces`; released builds decode the approval kinds as
- *  a closed set), the caller's own account's only. `ownOnly` (a space's
- *  key): no team-mate. */
+/** #EXP-2161: member-space installs (and `space` approvals) are served, the
+ *  caller's own account's only (#EXP-2707: every floor build asked with
+ *  `spaces`, so they are always served). `ownOnly` (a space's key): no
+ *  team-mate. */
 export async function trustAnswer(
   database: Reader,
   userId: string,
-  opts: { spaces?: boolean; ownOnly?: boolean } = {}
+  opts: { ownOnly?: boolean } = {}
 ): Promise<{ installs: ServedInstall[]; approvals: ServedApproval[] }> {
   const userIds = opts.ownOnly ? [userId] : await trustUserIds(database, userId)
   const rows = (
@@ -63,7 +63,7 @@ export async function trustAnswer(
       .from(installs)
       .where(and(inArray(installs.userId, userIds), isNull(installs.revokedAt)))
       .orderBy(asc(installs.createdAt), asc(installs.id))
-  ).filter((row) => !row.revokedAt && userIds.includes(row.userId) && (row.kind !== SPACE_INSTALL_KIND || (opts.spaces && row.userId === userId)))
+  ).filter((row) => !row.revokedAt && userIds.includes(row.userId) && (row.kind !== SPACE_INSTALL_KIND || row.userId === userId))
   if (rows.length === 0) return { installs: [], approvals: [] }
   const ids = rows.map((row) => row.id)
   const approvals = (
@@ -72,7 +72,7 @@ export async function trustAnswer(
       .from(installApprovals)
       .where(inArray(installApprovals.subjectInstallId, ids))
       .orderBy(asc(installApprovals.createdAt), asc(installApprovals.id))
-  ).filter((row) => ids.includes(row.subjectInstallId) && (opts.spaces || row.kind !== SPACE_APPROVAL_KIND))
+  ).filter((row) => ids.includes(row.subjectInstallId))
   return {
     installs: rows.map(servedInstall),
     approvals: approvals.map((row) => ({

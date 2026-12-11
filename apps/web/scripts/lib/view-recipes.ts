@@ -939,14 +939,15 @@ async function recipeOpenAddServer(page: Page): Promise<void> {
 }
 
 /**
- * #EXP-2027 (sidebar-tree.json `teamMenu`): a team row's `…` opens THE team
- * menu; hovering New opens its submenu (Board, Agent, App, Session).
+ * #EXP-2027 (sidebar-tree.json `teamMenu`): a right-click on a team row opens
+ * THE whole team menu (New, New folder, Settings); hovering New opens THE New
+ * list. #EXP-2332: the hover `…` holds the menu WITHOUT New (header-actions.json
+ * `rows.team`, New is the row's +), so the recipe right-clicks.
  */
 async function recipeOpenSidebarTeamMenu(page: Page): Promise<void> {
-  const button = page.getByTestId(`sidebar-team-menu-button`).first()
-  await button.waitFor({ state: `attached`, timeout: 30_000 })
-  await page.getByTestId(`sidebar-team-row`).first().hover()
-  await button.click()
+  const row = page.getByTestId(`sidebar-team-row`).first().locator(`[data-menu]`).first()
+  await row.waitFor({ timeout: 30_000 })
+  await row.click({ button: `right` })
   const next = page.getByRole(`menuitem`, { name: `New`, exact: true }).first()
   await next.waitFor({ timeout: 15_000 })
   await next.hover()
