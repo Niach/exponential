@@ -9,7 +9,7 @@
 // kinds a host passes (the built-ins + `exponential`), then each of its
 // `tests` (outcome + rollback code, as eengine-core's packtest compares
 // them). Any finding holds the app.
-import { readFileSync } from "node:fs"
+import { existsSync, readFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { HOST_PORT_KINDS, HOST_SERVED_KINDS, hostView, screenCalls } from "@exp/eengine/express-host"
@@ -21,10 +21,18 @@ import checkFixture from "@exp/eengine/fixtures/express-check.json" with { type:
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), `..`, `..`, `..`, `..`, `..`, `..`)
 let engine: Promise<ExpressEngine> | null = null
 
+/** Where the committed wasm lives: beside the sources (a checkout, the
+ *  scripts), else under the working directory (#VAPP-327: the production
+ *  image runs the bundled server from /app, beside its `packages`). */
+function wasmDir(): string {
+  const candidates = [join(ROOT, `packages/eengine/wasm`), join(process.cwd(), `packages/eengine/wasm`), join(process.cwd(), `../../packages/eengine/wasm`)]
+  return candidates.find((dir) => existsSync(join(dir, `eengine_express_wasm_bg.wasm`))) ?? candidates[0]!
+}
+
 /** The committed wasm build (packages/eengine/wasm), loaded once. */
 export function serverEngine(): Promise<ExpressEngine> {
   engine ??= (async () => {
-    const dir = join(ROOT, `packages/eengine/wasm`)
+    const dir = wasmDir()
     const glue = (await import(join(dir, `eengine_express_wasm.js`))) as ExpressWasm & { initSync: (o: { module: Uint8Array }) => void }
     glue.initSync({ module: readFileSync(join(dir, `eengine_express_wasm_bg.wasm`)) })
     return expressEngine(glue)
@@ -53,6 +61,43 @@ export const WEB_PORT_KINDS: Json = {
     (ports as unknown as { builtins: PortDef[] }).builtins.filter((k) => (ports.profiles.web as string[]).includes(k.kind)).map((k) => [k.kind, kindJson(k)])
   ),
   ...HOST_PORT_KINDS,
+}
+
+/** #VAPP-327: every port kind a host registers (ports.json `builtins`, all
+ *  profiles: the server's `webhook` and `vault` too), the engine 1
+ *  built-ins and `exponential`: what a WRITE is checked against (a write is
+ *  refused only for what no host could load; which host serves a port is
+ *  the flag-day guard's question, `engineFindings`). */
+export const WRITE_PORT_KINDS: Json = {
+  ...Object.fromEntries(Object.entries(checkFixture.portKinds as Json).filter(([, k]) => isObject(k) && k.builtin === true)),
+  ...Object.fromEntries((ports as unknown as { builtins: PortDef[] }).builtins.map((k) => [k.kind, kindJson(k)])),
+  ...HOST_PORT_KINDS,
+}
+
+/** #VAPP-327: the checker's findings on a format 7 envelope a person or an
+ *  agent WRITES (`apps upsert`, create, import): `code at path`, empty =
+ *  it checks. An `mcp` port (a team MCP server or a format 6 tool server)
+ *  is the host's, never the engine's (no `mcp` kind is registered): it is
+ *  checked without it and without the actions that use it. */
+export async function writeCheckFindings(envelope: Json): Promise<string[]> {
+  const view = hostView(envelope)
+  if (!(`ok` in view)) return [`view: ${view.refused}`]
+  const ports = isObject(view.engineBody.ports) ? view.engineBody.ports : {}
+  const hostOnly = new Set(Object.entries(ports).filter(([, p]) => isObject(p) && p.kind === `mcp`).map(([n]) => n))
+  const actions = isObject(view.engineBody.actions) ? view.engineBody.actions : {}
+  const brokered = new Set(Object.entries(actions).filter(([, a]) => isObject(a) && Array.isArray(a.uses) && a.uses.some((u) => hostOnly.has(u as string))).map(([name]) => name))
+  const body = hostOnly.size
+    ? {
+        ...view.engineBody,
+        ports: Object.fromEntries(Object.entries(ports).filter(([n]) => !hostOnly.has(n))),
+        actions: Object.fromEntries(Object.entries(actions).filter(([name]) => !brokered.has(name))),
+        ...(Array.isArray(view.engineBody.tests) ? { tests: (view.engineBody.tests as unknown[]).filter((t) => !(isObject(t) && isObject(t.run) && brokered.has(String(t.run.action)))) } : {}),
+      }
+    : view.engineBody
+  const verdict = (await serverEngine()).check({ body, portKinds: WRITE_PORT_KINDS })
+  if (`errors` in verdict) return verdict.errors.map((d) => `${d.code} at ${d.path}`)
+  if (`refused` in verdict) return verdict.refused.map((d) => `${d.code} at ${d.path}`)
+  return []
 }
 
 /** #VAPP-340: how a synced format 7 host serves a declared port.

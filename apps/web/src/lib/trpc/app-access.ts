@@ -18,6 +18,7 @@ import { automationRows } from "@/lib/apps/automations"
 import { bindingsOf, writeUpstreamMappings } from "@/lib/apps/upstream-mapping"
 import { hookRows, rotateHookSecret } from "@/lib/apps/webhooks"
 import { enableShareLink, expireShareLink, revokeShareLink, rotateShareLink, shareRows } from "@/lib/apps/share-links"
+import { actionTools, headReader, publishedReader, readerExposes, readerUpstreams, type AppReader, type ReaderRow } from "@/lib/apps/app-reader"
 
 // #VAPP-183: who may use which app's MCP tools (@exp/emcp access.json).
 // The member × app POLICY (Settings › MCP Access): owners set a level per
@@ -30,14 +31,17 @@ import { enableShareLink, expireShareLink, revokeShareLink, rotateShareLink, sha
 const uuid = z.string().uuid()
 const levelSchema = z.enum(POLICY_LEVELS as unknown as [Level, ...Level[]])
 
-const exposesOf = (pkg: unknown): Expose[] => {
-  const exposes = (pkg as { exposes?: unknown } | null)?.exposes
-  return Array.isArray(exposes) ? (exposes as Expose[]) : []
+// #VAPP-327: an app's tools and upstreams are its published format 7
+// envelope's (`publishedReader`: its records read exposes and exposed
+// actions, its `mcp` ports' servers) whenever it has one, else the format 6
+// package's.
+const exposesOf = (app: ReaderRow): Expose[] => {
+  const reader = publishedReader(app)
+  const exposes = readerExposes(reader)
+  const names = new Set(exposes.map((e) => e.name))
+  return [...exposes, ...actionTools(reader).map((t) => t.expose).filter((e) => !names.has(e.name))]
 }
-const upstreamsOf = (pkg: unknown): string[] => {
-  const upstreams = (pkg as { upstreams?: unknown } | null)?.upstreams
-  return Array.isArray(upstreams) ? upstreams.filter((u): u is string => typeof u === `string`).sort() : []
-}
+const upstreamsOf = (reader: AppReader | null): string[] => [...readerUpstreams(reader)].sort()
 
 async function memberOrNotFound(userId: string, teamId: string) {
   const member = await getTeamMember(userId, teamId)
@@ -65,20 +69,21 @@ export const appAccessRouter = router({
   list: authedProcedure.input(z.object({ teamId: uuid })).query(async ({ ctx, input }) => {
     const me = await memberOrNotFound(ctx.session.user.id, input.teamId)
     const appRows = await ctx.db
-      .select({ id: apps.id, slug: apps.slug, name: apps.name, icon: apps.icon, color: apps.color, package: apps.package, createdBy: apps.createdBy, defaultAccess: apps.defaultAccess })
+      .select({ id: apps.id, slug: apps.slug, name: apps.name, icon: apps.icon, color: apps.color, package: apps.package, draftPackage: apps.draftPackage, express: apps.express, createdBy: apps.createdBy, defaultAccess: apps.defaultAccess })
       .from(apps)
       .where(and(eq(apps.teamId, input.teamId), isNull(apps.deletedAt)))
       .orderBy(asc(apps.name))
     const toolApps = appRows
-      .filter((a) => exposesOf(a.package).length > 0)
+      .map((a) => ({ a, exposes: exposesOf(a) }))
+      .filter(({ exposes }) => exposes.length > 0)
       // Settings › MCP: the open Team apps row lists each app's tools.
-      .map(({ package: pkg, createdBy, defaultAccess, ...a }) => ({
+      .map(({ a: { package: _pkg, draftPackage: _draft, express: _express, createdBy, defaultAccess, ...a }, exposes }) => ({
         ...a,
         createdBy,
         // #FEED-242: the "Everyone else" row (owners set it).
         defaultAccess: defaultAccess as Level,
-        toolCount: exposesOf(pkg).length,
-        tools: exposesOf(pkg).map((e) => ({ name: e.name, title: e.title || e.name, blurb: (e.description ?? ``).trim().split(/\r?\n/)[0] ?? `` })),
+        toolCount: exposes.length,
+        tools: exposes.map((e) => ({ name: e.name, title: e.title || e.name, blurb: (e.description ?? ``).trim().split(/\r?\n/)[0] ?? `` })),
       }))
       .sort((a, b) => a.name.localeCompare(b.name, `en`, { sensitivity: `base` }))
     const owner = me.role === `owner`
@@ -171,13 +176,13 @@ export const appAccessRouter = router({
    * connection to each. */
   appTools: authedProcedure.input(z.object({ appId: uuid })).query(async ({ ctx, input }) => {
     const [app] = await ctx.db
-      .select({ id: apps.id, teamId: apps.teamId, package: apps.package, publishedBy: apps.publishedBy, disabled: apps.mcpDisabledTools })
+      .select({ id: apps.id, teamId: apps.teamId, package: apps.package, draftPackage: apps.draftPackage, express: apps.express, publishedBy: apps.publishedBy, disabled: apps.mcpDisabledTools })
       .from(apps)
       .where(and(eq(apps.id, input.appId), isNull(apps.deletedAt)))
       .limit(1)
     if (!app) throw new TRPCError({ code: `NOT_FOUND`, message: `App not found` })
     const me = await memberOrNotFound(ctx.session.user.id, app.teamId)
-    const names = upstreamsOf(app.package)
+    const names = upstreamsOf(publishedReader(app))
     const servers = names.length
       ? await ctx.db
           .select({ id: mcpServers.id, name: mcpServers.name, auth: mcpServers.auth })
@@ -201,7 +206,7 @@ export const appAccessRouter = router({
     const disabled = new Set(app.disabled)
     return {
       canToggle: me.role === `owner`,
-      tools: exposesOf(app.package).map((e) => ({
+      tools: exposesOf(app).map((e) => ({
         name: e.name,
         title: e.title,
         access: e.access,
@@ -217,7 +222,7 @@ export const appAccessRouter = router({
       // #VAPP-237: the published package's webhooks (URL, minted or not).
       hooks: await hookRows({ id: input.appId }),
       // VAPP-241: the public links, owners only (the rows carry the guest URLs).
-      shares: (await shareRows({ id: input.appId, package: app.package })).map((row) => (me.role === `owner` ? row : { ...row, url: null })),
+      shares: (await shareRows({ ...app, id: input.appId })).map((row) => (me.role === `owner` ? row : { ...row, url: null })),
     }
   }),
 
@@ -228,14 +233,14 @@ export const appAccessRouter = router({
     .input(z.object({ appId: uuid, upstream: z.string().min(1).max(64), serverId: uuid.nullable() }))
     .mutation(async ({ ctx, input }) => {
       const [app] = await ctx.db
-        .select({ id: apps.id, teamId: apps.teamId, package: apps.package, draftPackage: apps.draftPackage })
+        .select({ id: apps.id, teamId: apps.teamId, package: apps.package, draftPackage: apps.draftPackage, express: apps.express, expressDraft: apps.expressDraft })
         .from(apps)
         .where(and(eq(apps.id, input.appId), isNull(apps.deletedAt)))
         .limit(1)
       if (!app) throw new TRPCError({ code: `NOT_FOUND`, message: `App not found` })
       const me = await memberOrNotFound(ctx.session.user.id, app.teamId)
       if (me.role !== `owner`) throw new TRPCError({ code: `FORBIDDEN`, message: `Only a team owner picks an app's servers` })
-      if (!upstreamsOf(app.package).includes(input.upstream) && !upstreamsOf(app.draftPackage).includes(input.upstream)) {
+      if (!upstreamsOf(publishedReader(app)).includes(input.upstream) && !upstreamsOf(headReader(app)).includes(input.upstream)) {
         throw new TRPCError({ code: `BAD_REQUEST`, message: `the app does not declare ${input.upstream}` })
       }
       await recordMcpCalls(await writeUpstreamMappings(ctx.db, app, ctx.session.user.id, [{ upstream: input.upstream, serverId: input.serverId }]))
@@ -263,7 +268,7 @@ export const appAccessRouter = router({
     .input(z.object({ appId: uuid, name: z.string().min(1).max(24), action: z.enum([`enable`, `rotate`, `revoke`, `expire`]), days: z.number().int().min(1).max(MAX_SHARE_EXPIRES_DAYS).nullish() }))
     .mutation(async ({ ctx, input }) => {
       const [app] = await ctx.db
-        .select({ id: apps.id, teamId: apps.teamId, package: apps.package })
+        .select({ id: apps.id, teamId: apps.teamId, package: apps.package, draftPackage: apps.draftPackage, express: apps.express })
         .from(apps)
         .where(and(eq(apps.id, input.appId), isNull(apps.deletedAt)))
         .limit(1)

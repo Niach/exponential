@@ -103,6 +103,11 @@ export interface ParsedAppImport {
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === `object` && v !== null && !Array.isArray(v)
 
+/** #VAPP-327: a format 7 envelope's `format` (docs/spec/apps.md Part I A3). */
+const ENVELOPE_FORMAT = `exponential-app`
+/** #VAPP-327: a format 7 kind (`Entry`), beside the format 6 spelling. */
+const KIND7 = /^[A-Z][A-Za-z0-9]{0,31}$/
+
 const NUL = `\u0000`
 const pointerToken = (key: string) => key.replace(/~/g, `~0`).replace(/\//g, `~1`).replace(/\u0000/g, `\\u0000`)
 
@@ -135,7 +140,9 @@ function walkImport(root: unknown, max: number): { tooDeep: boolean; nul: Import
 
 /** The structural half of an import: JSON, the format, the app identity,
  *  the package's presence and the records' shape. A bare package (an object
- *  with `templates` and no `format`) is accepted and named by its `name`. */
+ *  with `templates` and no `format`) is accepted and named by its `name`;
+ *  so is a bare format 7 envelope (#VAPP-327: `format` "exponential-app",
+ *  `version` 7). */
 export function parseAppImport(text: string): ParsedAppImport {
   const { issues, file } = parseAppImportShape(text)
   return { issues, file }
@@ -162,7 +169,7 @@ export function parseAppImportShape(text: string): ParsedAppImport & { bare: boo
     return fail([{ path: `/`, message: `is nested deeper than ${APP_EXPORT_LIMITS.maxDepth} levels` }])
   }
   if (walked.nul.length > 0) return fail(walked.nul)
-  if (value.format === undefined && `templates` in value) {
+  if ((value.format === undefined && `templates` in value) || (value.format === ENVELOPE_FORMAT && value.version === 7)) {
     const name = typeof value.name === `string` && value.name.trim() ? value.name.trim().slice(0, APP_NAME_MAX) : `Imported app`
     return { issues: [], file: { app: { name, icon: null, color: null, description: `` }, package: value, records: [] }, bare: true }
   }
@@ -189,7 +196,7 @@ export function parseAppImportShape(text: string): ParsedAppImport & { bare: boo
     else
       value.records.forEach((r, i) => {
         if (!isObject(r)) return void issues.push({ path: `/records/${i}`, message: `must be {kind, data}` })
-        const kindOk = typeof r.kind === `string` && APP_RECORD_KIND_PATTERN.test(r.kind)
+        const kindOk = typeof r.kind === `string` && (APP_RECORD_KIND_PATTERN.test(r.kind) || KIND7.test(r.kind))
         if (!kindOk) issues.push({ path: `/records/${i}/kind`, message: `must be a kind` })
         if (!isObject(r.data)) issues.push({ path: `/records/${i}/data`, message: `must be an object` })
         const authorOk = r.author === undefined || r.author === null || (typeof r.author === `string` && r.author.length > 0 && r.author.length <= 64)

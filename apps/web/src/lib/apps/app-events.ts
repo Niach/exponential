@@ -24,13 +24,10 @@
 import { and, asc, desc, eq, inArray, isNull, lt, sql } from "drizzle-orm"
 import { appEventDescriptors, matchHandlers, type Fire, type LogEvent } from "@exp/eengine/express-events"
 import { rateAllows } from "@exp/emcp/automations"
-import { grantAllows, parseActionName } from "@exp/domain-contract/app-actions"
-import { nounCall } from "@exp/mcp-apps/tool-names"
-import type { StoredRow } from "@exp/eengine/express-host"
 import { db } from "@/db/connection"
 import { agents, appEventCursors, appEventRuns, apps, events, teams, users, type Event } from "@/db/schema"
 import { runInAutomation, type RecordTriggerOp } from "@/lib/apps/automation-scope"
-import { expressApp, runExpressAction, type ExpressRunResult } from "@/lib/apps/express-run"
+import { expressApp } from "@/lib/apps/express-run"
 import { appBaseUrl } from "@/lib/notification-email-policy"
 
 const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === `object` && !Array.isArray(v)
@@ -156,10 +153,6 @@ export function triggerRunnable<T extends { engineBody: Record<string, unknown> 
   return { ...app, engineBody: { ...app.engineBody, actions: { ...actions, [action]: { ...target, on: [{ event: `on` }] } } } }
 }
 
-/** The app's rows the run reads, as its owner may read them (the engine's
- *  state; at most this many). */
-const RUN_ROWS_MAX = 5_000
-
 /** One app handler: the engine runs `fire.run` (origin `trigger`) as the
  *  app's owner; its writes and calls carry `run:<appId>`. */
 export async function runHandler(app: ListeningApp, fire: Fire, row: Event, extra?: Record<string, unknown>): Promise<string> {
@@ -186,49 +179,14 @@ export async function runHandler(app: ListeningApp, fire: Fire, row: Event, extr
     await auditFiring(full, name, tool, sponsor.userId, `failed`, `notRunnable`, startedAt, input)
     return `failed`
   }
-  const [{ serverEngine }, { listRecords, commitRecordBatch, teamToday }, { callExponentialTool }] = await Promise.all([
-    import(`@/lib/apps/express-migrate/engine-check`),
-    import(`@/lib/apps/records-service`),
-    import(`@/lib/emcp/apps-broker`),
-  ])
+  const { runServerAction } = await import(`@/lib/emcp/apps-broker`)
   const ctx = { user, request: new Request(`${appBaseUrl()}/api/mcp/apps`), teamId: app.teamId, teamSlug: team.slug }
-  let error: string | null = null
-  const result: ExpressRunResult = await runInAutomation({ appId: app.id, name }, async () => {
-    const listed = await listRecords(sponsor.userId, { id: app.id }, { limit: RUN_ROWS_MAX, offset: 0 })
-    const rows = listed.records as unknown as StoredRow[]
-    const today = await teamToday(app.teamId)
-    return runExpressAction(express, app.id, fire.run!, { ...fire.args, ...(extra ?? {}) }, {
-      engine: await serverEngine(),
-      rows,
-      origin: `trigger`,
-      device: `server`,
-      commit: async (writes, writeId) => {
-        await commitRecordBatch(sponsor.userId, { id: app.id }, writes, db, writeId, `action`, app.id)
-      },
-      ui: () => {},
-      failed: (message) => {
-        error = message
-      },
-      // An automation's rule: only what an owner granted the app runs.
-      gate: async (call) => (grantAllows(full.grantedTools, call.function, call.args) ? null : `notGranted`),
-      call: async (call) => {
-        const target = parseActionName(call.function)
-        if (!target) throw new Error(`unknown function ${call.function}`)
-        const routed = nounCall(target.tool, target.op ? { ...call.args, op: target.op } : call.args)
-        const answer = await callExponentialTool(ctx, app.id, routed.name, routed.args)
-        if (answer.isError) throw new Error(String((answer.content as Array<{ text?: string }> | undefined)?.[0]?.text ?? `the call failed`).slice(0, 500))
-        const text = (answer.content as Array<{ type: string; text?: string }> | undefined)?.find((c) => c.type === `text`)?.text
-        try {
-          return answer.structuredContent ?? (text ? JSON.parse(text) : null)
-        } catch {
-          return text ?? null
-        }
-      },
-      inputs: () => ({ ...(today ? { today } : {}), me: sponsor.userId }),
-    })
-  }).catch((e: unknown) => ({ error: e instanceof Error ? e.message : String(e) }))
+  // An automation's rule: only what an owner granted the app runs (`runServerAction`'s gate).
+  const result = await runInAutomation({ appId: app.id, name }, () =>
+    runServerAction({ app: { id: app.id, teamId: app.teamId, grantedTools: full.grantedTools }, express, userId: sponsor.userId, action: fire.run!, args: { ...fire.args, ...(extra ?? {}) }, origin: `trigger`, ctx })
+  ).catch((e: unknown) => ({ error: e instanceof Error ? e.message : String(e), message: undefined }))
   const status = `ok` in result ? `ok` : `failed`
-  await auditFiring(full, name, tool, sponsor.userId, status, `ok` in result ? null : (error ?? result.error).slice(0, 128), startedAt, input)
+  await auditFiring(full, name, tool, sponsor.userId, status, `ok` in result ? null : (result.message ?? result.error).slice(0, 128), startedAt, input)
   return status
 }
 

@@ -9,11 +9,14 @@ import { TRPCError } from "@trpc/server"
 import { db as defaultDb } from "@/db/connection"
 import { appUpstreamBindings, mcpServers } from "@/db/schema"
 import type { McpCallRow } from "@/lib/emcp/audit"
+import { expressUpstreams, isExpressEnvelope } from "@/lib/apps/express"
 
 type Db = Pick<typeof defaultDb, `select` | `insert` | `delete`>
 
 /** A package's declared upstream names. */
 export function declaredUpstreams(pkg: unknown): string[] {
+  // #VAPP-327: a format 7 envelope's are its `mcp` ports scoped to a team server.
+  if (isExpressEnvelope(pkg)) return expressUpstreams((pkg as { body?: unknown }).body)
   const upstreams = (pkg as { upstreams?: unknown } | null)?.upstreams
   return Array.isArray(upstreams) ? upstreams.filter((u): u is string => typeof u === `string`) : []
 }
