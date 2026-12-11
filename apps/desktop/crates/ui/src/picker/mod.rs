@@ -280,6 +280,45 @@ pub(crate) struct Picker<T: Clone> {
     pub toggle_keys: bool,
 }
 
+/// #EXP-2555: a search surface's filter field, made on the first frame its
+/// surface renders (open) and dropped with it (its element state is only
+/// kept while the surface renders); an inline picker hands its own in.
+pub(crate) struct LazyQuery {
+    key: ElementId,
+    placeholder: Option<SharedString>,
+    made: std::cell::RefCell<Option<Entity<InputState>>>,
+}
+
+impl LazyQuery {
+    fn new(key: ElementId, placeholder: Option<SharedString>) -> Self {
+        Self { key, placeholder, made: Default::default() }
+    }
+
+    fn made(query: Entity<InputState>) -> Self {
+        Self { key: ElementId::Name("".into()), placeholder: None, made: std::cell::RefCell::new(Some(query)) }
+    }
+
+    fn get(&self, window: &mut Window, cx: &mut App) -> Entity<InputState> {
+        if let Some(query) = self.made.borrow().as_ref() {
+            return query.clone();
+        }
+        let placeholder = self.placeholder.clone().unwrap_or_else(|| SharedString::from("Search…"));
+        let query = window.use_keyed_state(self.key.clone(), cx, |window, cx| {
+            #[cfg(test)]
+            PICKER_FIELDS_MADE.with(|n| n.set(n.get() + 1));
+            InputState::new(window, cx).placeholder(placeholder)
+        });
+        *self.made.borrow_mut() = Some(query.clone());
+        query
+    }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// #EXP-2555 (tests): the search surfaces' filter fields made so far.
+    pub(crate) static PICKER_FIELDS_MADE: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// EXP-1249: what a caller-opened picker runs when its surface closes.
 pub(crate) type PickerOnClose = Rc<dyn Fn(&mut Window, &mut App)>;
 
@@ -673,10 +712,12 @@ impl<T: Clone + PartialEq + 'static> Picker<T> {
             ElementId::Name(SharedString::from(format!("{id:?}-picker-{suffix}")))
         };
 
-        let query = window.use_keyed_state(key("query"), cx, |window, cx| {
-            InputState::new(window, cx)
-                .placeholder(placeholder.unwrap_or_else(|| SharedString::from("Search…")))
-        });
+        // #EXP-2555: the filter field exists only while the surface is
+        // open ([`SurfaceParts::query`]): a closed picker on every board row
+        // built a text input each, the bulk of its cost in a board switch.
+        // A field made on each open starts empty, as the open handler
+        // cleared it.
+        let query = LazyQuery::new(key("query"), placeholder);
         let state = window.use_keyed_state(key("state"), cx, |_, _| PickerSurfaceState::default());
         // SLOP-28: the rows viewport's scroll — ↑/↓ keep the cursor in view,
         // and the bottom fade reads where it stands.
@@ -686,7 +727,6 @@ impl<T: Clone + PartialEq + 'static> Picker<T> {
             .clone();
 
         let rows_id = key("rows");
-        let query_for_open = query.clone();
         let state_for_open = state.clone();
         let mut popover = Popover::new(key("surface")).p_1();
         popover = match width {
@@ -704,7 +744,6 @@ impl<T: Clone + PartialEq + 'static> Picker<T> {
         if opened.is_some() {
             popover = popover.open(true);
         }
-        let caller_open = opened.is_some();
         let parts = Rc::new(SurfaceParts {
             items,
             value,
@@ -718,11 +757,11 @@ impl<T: Clone + PartialEq + 'static> Picker<T> {
             footer,
             max,
             multi,
-            query: query.clone(),
+            query,
             state: state.clone(),
             scroll,
             rows_id,
-            caller_open,
+            focus_on_open: search,
             shortcuts,
             header,
             toggle_keys,
@@ -730,14 +769,11 @@ impl<T: Clone + PartialEq + 'static> Picker<T> {
         popover
             .trigger(PickerTrigger::new(key("trigger"), trigger))
             .on_open_change(move |open, window, cx| {
-                // Every open is a fresh pick: an empty filter, the top row
-                // under the cursor, the field focused (the web
-                // `CommandInput` recipe).
-                query_for_open.update(cx, |input, cx| input.set_value("", window, cx));
+                // Every open is a fresh pick: an empty filter (a fresh
+                // field), the top row under the cursor, the field focused
+                // on the surface's first frame (the web `CommandInput`
+                // recipe).
                 state_for_open.update(cx, |state, _| state.reset());
-                if *open && search {
-                    query_for_open.read(cx).focus_handle(cx).focus(window, cx);
-                }
                 if !*open {
                     if let Some(on_close) = &opened {
                         on_close(window, cx);
@@ -820,11 +856,11 @@ impl<T: Clone + PartialEq + 'static> Picker<T> {
             footer,
             max,
             multi,
-            query: query.clone(),
+            query: LazyQuery::made(query.clone()),
             state: state.clone(),
             scroll,
             rows_id: key("rows"),
-            caller_open,
+            focus_on_open: caller_open,
             shortcuts,
             header,
             toggle_keys,
@@ -1126,11 +1162,14 @@ struct SurfaceParts<T: Clone> {
     footer: Option<PickerFooter>,
     max: Option<usize>,
     multi: bool,
-    query: Entity<InputState>,
+    query: LazyQuery,
     state: Entity<PickerSurfaceState>,
     scroll: gpui::ScrollHandle,
     rows_id: ElementId,
-    caller_open: bool,
+    /// The field takes focus on the surface's first frame after an open
+    /// (the search surface; an inline one only when its caller opened it,
+    /// a press focuses it there).
+    focus_on_open: bool,
     shortcuts: bool,
     header: Option<PickerFooter>,
     toggle_keys: bool,
@@ -1158,16 +1197,16 @@ fn surface_body<T: Clone + PartialEq + 'static>(
     let footer = parts.footer.clone();
     let max = parts.max;
     let multi = parts.multi;
-    let query = parts.query.clone();
+    let query = parts.query.get(window, cx);
     let state = parts.state.clone();
     let scroll = parts.scroll.clone();
     let rows_id = parts.rows_id.clone();
-    let caller_open = parts.caller_open;
+    let focus_on_open = parts.focus_on_open;
     let state_for_focus = state.clone();
     let query_for_focus = query.clone();
-                // A caller-opened surface never ran the open handler above,
-                // so its field takes focus on the first frame here.
-                if caller_open && search && state_for_focus.update(cx, |state, _| state.claim_focus()) {
+                // The field takes focus on the surface's first frame after
+                // an open (it is made on that frame).
+                if focus_on_open && search && state_for_focus.update(cx, |state, _| state.claim_focus()) {
                     query_for_focus.read(cx).focus_handle(cx).focus(window, cx);
                 }
                 use gpui::{InteractiveElement as _, StatefulInteractiveElement as _};

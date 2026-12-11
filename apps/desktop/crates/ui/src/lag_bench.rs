@@ -1428,6 +1428,67 @@ fn board_switch_mounts_no_row_selects() {
     std::mem::forget(_dir);
 }
 
+/// #EXP-2555 (the PR gate, machine-independent): a board switch makes no
+/// picker filter field. Every issue row's assignee chip mounted a search
+/// picker, whose field (a text input) was made per row while the picker
+/// sat closed; it is made when the surface opens now, and the chip still
+/// opens its picker, a fresh field each time.
+#[test]
+fn board_switch_makes_no_picker_fields() {
+    if !gpu_or_skip("board_switch_makes_no_picker_fields") {
+        return;
+    }
+    WIDGET_CLOSED.with(|c| c.set(true));
+    let (mut cx, window, _dir) = open_shell(seed_shapes_of(120, 20));
+    for _ in 0..40 {
+        display_tick(window, &mut cx);
+    }
+    let made = || crate::picker::PICKER_FIELDS_MADE.with(std::cell::Cell::get);
+    let press = |cx: &mut HeadlessAppContext, at: gpui::Point<gpui::Pixels>| {
+        cx.update_window(window, |_, window, cx| {
+            window.dispatch_event(PlatformInput::MouseMove(gpui::MouseMoveEvent { position: at, pressed_button: None, modifiers: Modifiers::default() }), cx);
+            window.dispatch_event(PlatformInput::MouseDown(gpui::MouseDownEvent { button: gpui::MouseButton::Left, position: at, modifiers: Modifiers::default(), click_count: 1, first_mouse: false }), cx);
+            window.dispatch_event(PlatformInput::MouseUp(gpui::MouseUpEvent { button: gpui::MouseButton::Left, position: at, modifiers: Modifiers::default(), click_count: 1 }), cx);
+        })
+        .unwrap();
+        drain(cx);
+        for _ in 0..20 {
+            display_tick(window, cx);
+        }
+    };
+    let rows = [point(px(130.), px(332.)), point(px(130.), px(360.))];
+    let mut fields = Vec::new();
+    for k in 0..6 {
+        let before = made();
+        press(&mut cx, rows[k % 2]);
+        fields.push(made() - before);
+    }
+    println!("[lag] picker fields made per board switch: {fields:?}");
+    assert!(fields.iter().all(|n| *n == 0), "a board switch made picker fields {fields:?} (every row's closed assignee picker made one)");
+
+    // The first row's assignee chip opens its picker, with a fresh field.
+    let chip = point(px(ASSIGNEE_CHIP_X), px(148.));
+    for open in 0..2 {
+        let before = shot(window, &mut cx);
+        let made_before = made();
+        press(&mut cx, chip);
+        let (opened, _) = changed(&before, &shot(window, &mut cx), 1.0);
+        assert!(opened > 2_000, "open {open}: the assignee picker did not open ({opened} pixels changed)");
+        assert_eq!(made() - made_before, 1, "open {open}: the open surface makes its one field");
+        cx.update_window(window, |_, window, cx| window.dispatch_keystroke(Keystroke::parse("escape").unwrap(), cx)).unwrap();
+        for _ in 0..20 {
+            display_tick(window, &mut cx);
+        }
+        let (left, _) = changed(&before, &shot(window, &mut cx), 1.0);
+        assert!(left < opened / 4, "open {open}: the picker did not close ({left} pixels differ)");
+    }
+    std::mem::forget(cx);
+    std::mem::forget(_dir);
+}
+
+/// The first issue row's assignee chip (x, the bench window's layout).
+const ASSIGNEE_CHIP_X: f32 = 1539.;
+
 /// The bench's window as an image (headless).
 fn shot(window: AnyWindowHandle, cx: &mut HeadlessAppContext) -> image::RgbaImage {
     cx.update_window(window, |_, window, _| window.render_to_image()).unwrap().expect("a frame's pixels")
