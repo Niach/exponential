@@ -274,6 +274,70 @@ export function uploadEmbeds(markdown: string): string[] {
   return [...markdown.matchAll(UPLOAD_EMBED)].map((match) => match[1] ?? ``)
 }
 
+const SURFACE_UPLOAD_SRC = new RegExp(`^${PLAN_CARD_UPLOAD_SCHEME}(\\S*)$`)
+
+/** Maps every string in a surface (tree and data), leaving the rest as is. */
+function mapSurfaceStrings<T>(value: T, fn: (text: string) => string): T {
+  if (typeof value === `string`) return fn(value) as T
+  if (Array.isArray(value)) return value.map((item) => mapSurfaceStrings(item, fn)) as T
+  if (value && typeof value === `object`) {
+    return Object.fromEntries(Object.entries(value).map(([key, inner]) => [key, mapSurfaceStrings(inner, fn)])) as T
+  }
+  return value
+}
+
+/** #FEED-379: every picture label a surface names: a whole `upload:<label>`
+ *  string (an Image `src`) or a `](upload:<label>)` embed (a Markdown text),
+ *  anywhere in its tree or data. */
+export function surfaceUploads(surface: unknown): string[] {
+  const labels: string[] = []
+  mapSurfaceStrings(surface, (text) => {
+    const src = SURFACE_UPLOAD_SRC.exec(text)
+    if (src) labels.push(src[1] ?? ``)
+    else labels.push(...uploadEmbeds(text))
+    return text
+  })
+  return labels
+}
+
+/** #FEED-379: a surface names only declared pictures, like a page's text. */
+function checkSurfaceUploads(surface: unknown, declared: ReadonlySet<string>, where: string) {
+  for (const label of surfaceUploads(surface)) {
+    if (!label) throw bad(`${where} has an ${PLAN_CARD_UPLOAD_SCHEME} reference without a label: write ${PLAN_CARD_UPLOAD_SCHEME}<label> with a label in pictures`)
+    assertDeclared(declared, label, `${where}'s ${PLAN_CARD_UPLOAD_SCHEME}${label}`)
+  }
+}
+
+/** #FEED-379: a surface once `label`'s upload landed: its `upload:<label>`
+ *  sources and embeds point at the attachment (as a plan's text does). */
+function resolveSurfaceUpload<T>(surface: T, label: string, attachmentId: string): T {
+  const url = buildAttachmentUrl(attachmentId)
+  return mapSurfaceStrings(surface, (text) =>
+    text === `${PLAN_CARD_UPLOAD_SCHEME}${label}`
+      ? url
+      : text.split(`](${PLAN_CARD_UPLOAD_SCHEME}${label})`).join(`](${url})`)
+  )
+}
+
+/** `resolveUpload` plus the card's surfaces (its own, a plan page's). */
+export function resolveCardUpload<T extends AskCardLike | MessageCard>(
+  card: T,
+  upload: { label: string; attachmentId: string; width: number | null; height: number | null }
+): T {
+  const before = card as unknown as AskCardLike
+  if (!(before.pictures ?? []).some((picture) => picture.label === upload.label)) return card
+  const next = { ...(resolveUpload(before, upload) as unknown as Record<string, unknown>) }
+  if (next.surface) next.surface = resolveSurfaceUpload(next.surface, upload.label, upload.attachmentId)
+  if (next.kind === `plan` && Array.isArray(next.pages)) {
+    next.pages = next.pages.map((page: unknown) =>
+      page && typeof page === `object` && (page as { surface?: unknown }).surface
+        ? { ...page, surface: resolveSurfaceUpload((page as { surface: unknown }).surface, upload.label, upload.attachmentId) }
+        : page
+    )
+  }
+  return next as unknown as T
+}
+
 /** `exponential_plan_propose`'s card (pure; BAD_REQUEST names the fix). */
 export function buildPlanCard(input: PlanProposeInput): Extract<MessageCard, { kind: `plan` }> {
   const pictures = cardPictures(input.pictures)
@@ -299,7 +363,7 @@ export function buildPlanCard(input: PlanProposeInput): Extract<MessageCard, { k
       text,
       pictures: labels,
       // #EXP-2374: stored only when set (plan-card.json `pages`).
-      ...(page.surface ? { surface: pageSurface(page.surface, where) } : {}),
+      ...(page.surface ? { surface: pageSurface(page.surface, declared, where) } : {}),
       question: page.question ? planQuestion(page.question, declared, `${where}.question`) : null,
     }
   })
@@ -314,7 +378,7 @@ export function buildPlanCard(input: PlanProposeInput): Extract<MessageCard, { k
     // The domain-contract page types `root` loosely (unknown); db-schema a record.
     pages: pages as PlanPage[],
     pictures,
-    surface: validateCardSurface(input.surface),
+    surface: cardSurface(input.surface, declared),
     decision: null,
     fresh: null,
     feedback: null,
@@ -324,13 +388,23 @@ export function buildPlanCard(input: PlanProposeInput): Extract<MessageCard, { k
 }
 
 /** A page's view, its errors named by page. */
-function pageSurface(surface: CardSurfaceInput, where: string): NonNullable<ReturnType<typeof validateCardSurface>> {
+function pageSurface(surface: CardSurfaceInput, declared: ReadonlySet<string>, where: string): NonNullable<ReturnType<typeof validateCardSurface>> {
+  let checked: NonNullable<ReturnType<typeof validateCardSurface>>
   try {
-    return validateCardSurface(surface)!
+    checked = validateCardSurface(surface)!
   } catch (error) {
     if (error instanceof TRPCError) throw bad(`${where}.${error.message}`)
     throw error
   }
+  checkSurfaceUploads(checked, declared, `${where}.surface`)
+  return checked
+}
+
+/** A card's own surface, checked, its pictures declared. */
+function cardSurface(surface: CardSurfaceInput | undefined, declared: ReadonlySet<string>): ReturnType<typeof validateCardSurface> {
+  const checked = validateCardSurface(surface)
+  if (checked) checkSurfaceUploads(checked, declared, `surface`)
+  return checked
 }
 
 function planQuestion(
@@ -382,7 +456,7 @@ export function buildQuestionCard(input: SessionsAskInput): Extract<MessageCard,
     pictures,
     multi: input.multi === true,
     custom,
-    surface: validateCardSurface(input.surface),
+    surface: cardSurface(input.surface, declared),
     answer: null,
     answers: null,
     surfaceData: null,
@@ -468,6 +542,7 @@ export function buildSurfaceCard(input: {
   // results-tab.json: a surface may carry a result's screenshots; a plain
   // surface is a result only when asked (or once a picture lands).
   const pictures = cardPictures(input.pictures)
+  checkSurfaceUploads(surface, new Set(pictures.map((picture) => picture.label)), `surface`)
   // The cap lives here, not in the show schema (its own byte budget).
   const description = input.description?.trim() || null
   if (description && description.length > PLAN_CARD_DESCRIPTION_MAX) {
@@ -627,7 +702,7 @@ export function carryPictures(before: MessageCard, card: ShowCard): ShowCard {
   let next = card
   for (const picture of before.pictures ?? []) {
     if (!picture.attachmentId) continue
-    next = resolveUpload(next as AskCardLike, {
+    next = resolveCardUpload(next, {
       label: picture.label,
       attachmentId: picture.attachmentId,
       width: picture.width ?? null,
@@ -998,7 +1073,7 @@ export async function publishCardPicture(
       const next = sealed
         ? fileSealedPicture(card, input.label, prepared.attachmentId)
         : withPicturesSurface(
-            resolveUpload(card as AskCardLike, {
+            resolveCardUpload(card, {
               label: input.label,
               attachmentId: prepared.attachmentId,
               width: prepared.width,
