@@ -55,10 +55,13 @@ end
 # styleguide_screenshots` run them on lane-owned clones ("<model> exp-<tag>",
 # see the Fastfile's ExpSnapshotLanes), so the lanes never share a simulator;
 # a bare `fastlane snapshot` uses the plain simulators named here.
+# #EXP-2185: snapshot validates this list when it loads the file, so a lane
+# (which passes its clones) skips it: a Mac without the plain simulators
+# otherwise fails the lane before it starts.
 devices([
   "iPhone 17 Pro Max",
   "iPad Pro 13-inch (M5)",
-])
+]) unless ENV["EXP_SNAPSHOT_LANE"] == "1"
 
 # Both devices exist twice (release + Xcode-beta runtimes); pin the release
 # runtime — the beta runtime's XCTest flags internally-caught errors as

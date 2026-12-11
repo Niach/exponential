@@ -628,6 +628,9 @@ final class StyleguideScreenshots: XCTestCase {
                 _ = app.keyboards.firstMatch.waitForExistence(timeout: Wait.nav)
             }
             expect(app.keyboards.firstMatch, within: Wait.nav, "The home composer never took focus for the / shot")
+            // #EXP-2185: `/` opens the menu only on an empty line; a draft an
+            // earlier (failed) attempt left behind is cleared first.
+            clearText(of: slashField.textViews.firstMatch)
             app.typeText("/")
             expect(
                 anyElement(app, identified: "agent-composer-slash-menu"),
@@ -713,8 +716,14 @@ final class StyleguideScreenshots: XCTestCase {
         expect(refSheet, within: Wait.nav, "Typing # did not open the search-list sheet")
         // EXP-1558: `APP`, the seeded board's key, as web types it
         // (view-recipes `typeIssueRef`): every issue matches, the list's
-        // uncapped face.
-        app.typeText("APP")
+        // uncapped face. #EXP-2185: the sheet's input takes focus a beat
+        // after the sheet appears; typed before that, part of the token
+        // lands in the composer. Type once the input owns the keyboard.
+        let refInput = refSheet.descendants(matching: .any).matching(identifier: "search-list-input").firstMatch
+        expect(refInput, within: Wait.nav, "The # sheet drew no search input")
+        let focused = XCTNSPredicateExpectation(predicate: NSPredicate(format: "hasKeyboardFocus == true"), object: refInput)
+        XCTAssertEqual(XCTWaiter().wait(for: [focused], timeout: Wait.nav), .completed, "The # sheet's input never took focus")
+        refInput.typeText("APP")
         expect(
             app.descendants(matching: .any).matching(identifier: "search-list-row").element(boundBy: 2),
             within: Wait.sync,
@@ -727,7 +736,10 @@ final class StyleguideScreenshots: XCTestCase {
         _ = refSheet.waitForNonExistence(timeout: Wait.nav)
         // The composer keeps focus, and the keyboard hides the floating bar:
         // empty it (nothing left behind) and drag the page to dismiss it.
-        clearText(of: composerField)
+        // #EXP-2185: the text lives in the field's text view (the field is
+        // its scroll view, which carries no value): clear THAT, or the
+        // `Explain #` draft outlives the walk.
+        clearText(of: composerField.textViews.firstMatch)
         for _ in 0..<3 where app.keyboards.firstMatch.exists {
             app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3))
                 .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.9)))
@@ -1016,8 +1028,9 @@ final class StyleguideScreenshots: XCTestCase {
         let wantsAgentsPage = ScreenshotShots.isWanted("sg_settings-agents")
         if ScreenshotShots.isWanted("sg_settings-team-agent") || wantsAgentsPage {
             let agentsRow = teamSettingsRow(app, "Agents")
-            scrollUntilVisible(app, agentsRow, attempts: 4)
-            agentsRow.tap()
+            // #EXP-2185: the row may sit under the docked tab bar (#EXP-2184):
+            // scroll it into the readable band, then tap it there.
+            revealAndTap(app, agentsRow, "Team settings › Agents never cleared the tab bar")
             if wantsAgentsPage {
                 let lead = anyElement(app, identified: "settings-agents-lead")
                 expect(lead, within: Wait.sync, "The Agents page drew no Lead Assistant row")
@@ -1039,8 +1052,7 @@ final class StyleguideScreenshots: XCTestCase {
                 .matching(NSPredicate(format: "label CONTAINS %@", Self.agentName))
                 .firstMatch
             expect(agentRow, within: Wait.sync, "Team settings listed no \(Self.agentName) agent")
-            scrollUntilVisible(app, agentRow, attempts: 8)
-            agentRow.tap()
+            revealAndTap(app, agentRow, "The Triage agent row never cleared the tab bar")
             expect(anyElement(app, identified: "trigger-row"), within: Wait.sync, "\(Self.agentName)'s page drew no Schedule row")
             // The editor mounts only once `sessions.getAgent` answered
             // (a failure draws a retry instead), so it IS the content gate.
@@ -1105,8 +1117,7 @@ final class StyleguideScreenshots: XCTestCase {
         // mode so the capture needs no seeded id. Nothing is saved.
         if ScreenshotShots.isWanted("sg_settings-prompts") || ScreenshotShots.isWanted("sg_settings-prompt") {
             let promptsRow = teamSettingsRow(app, "Prompts")
-            scrollUntilVisible(app, promptsRow, attempts: 4)
-            promptsRow.tap()
+            revealAndTap(app, promptsRow, "Team settings › Prompts never cleared the tab bar")
             let newPrompt = anyElement(app, identified: "prompts-new")
             scrollUntilVisible(app, newPrompt, attempts: 10)
             expect(newPrompt, within: Wait.sync, "Team settings drew no Prompts band with New prompt")
@@ -1124,8 +1135,7 @@ final class StyleguideScreenshots: XCTestCase {
         // row's read-only page when the seed has a skill. Nothing is saved.
         if ScreenshotShots.isWanted("sg_settings-skills") || ScreenshotShots.isWanted("sg_settings-skill") {
             let skillsRow = teamSettingsRow(app, "Skills")
-            scrollUntilVisible(app, skillsRow, attempts: 4)
-            skillsRow.tap()
+            revealAndTap(app, skillsRow, "Team settings › Skills never cleared the tab bar")
             expect(anyElement(app, identified: "settings-skills-page"), within: Wait.sync, "Settings › Skills did not open")
             snapshot("sg_settings-skills", settle: 2)
             let firstSkill = anyElement(app, identified: "settings-skills-row")
@@ -1146,8 +1156,7 @@ final class StyleguideScreenshots: XCTestCase {
             || ScreenshotShots.isWanted("sg_design-system-editor")
         if ScreenshotShots.isWanted("sg_settings-design-systems") || wantsDesignSystem {
             let designRow = teamSettingsRow(app, "Design systems")
-            scrollUntilVisible(app, designRow, attempts: 4)
-            designRow.tap()
+            revealAndTap(app, designRow, "Team settings › Design systems never cleared the tab bar")
             expect(anyElement(app, identified: "design-systems-list"), within: Wait.sync, "Settings › Design systems did not open")
             expect(anyElement(app, containing: "Invoice"), within: Wait.network, "The design systems list never showed Invoice")
             snapshot("sg_settings-design-systems", settle: 2)
@@ -1285,12 +1294,18 @@ final class StyleguideScreenshots: XCTestCase {
         )
         snapshot("sg_onboarding-invite", settle: 2)
 
-        app.buttons["Skip for now"].firstMatch.tap()
-        expect(
-            app.otherElements["onboarding-devices-step"],
-            within: Wait.nav,
-            "The wizard never reached its devices step"
-        )
+        // #EXP-2185: Skip is disabled while the step is busy and a tap then
+        // does nothing: tap the wizard's own Skip once it is enabled, and
+        // again while the invite step still stands.
+        let skip = app.buttons["team-setup-skip"]
+        let devicesStep = anyElement(app, identified: "onboarding-devices-step")
+        for _ in 0..<3 where !devicesStep.exists {
+            let enabled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isEnabled == true AND isHittable == true"), object: skip)
+            _ = XCTWaiter().wait(for: [enabled], timeout: Wait.nav)
+            if skip.exists, skip.isHittable { skip.tap() }
+            _ = devicesStep.waitForExistence(timeout: Wait.nav)
+        }
+        expect(devicesStep, within: Wait.nav, "The wizard never reached its devices step")
         snapshot("sg_onboarding-devices", settle: 2)
 
         // ── sg_feedback-states: the six feedback kinds (EXP-1275) ────────────
@@ -2261,9 +2276,18 @@ final class StyleguideScreenshots: XCTestCase {
             let card = id == "work-card"
                 ? app.staticTexts["cold-start-review"].firstMatch
                 : self.anyElement(app, identified: id)
+            // #EXP-2185: the stub's pending plan fills THE Dock and leaves the
+            // feed a short band above it, and a swipe on the dock card moves
+            // nothing: drag inside the band between the strip and the dock.
+            let dock = self.anyElement(app, identified: "dock")
             var drags = 0
-            while drags < 14, !(card.exists && card.isHittable && card.frame.minY > strip.frame.maxY) {
-                app.swipeDown(velocity: .slow)
+            while drags < 40, !(card.exists && card.isHittable && card.frame.minY > strip.frame.maxY) {
+                let window = app.windows.firstMatch.frame
+                let top = strip.frame.maxY + 16
+                let bottom = (dock.exists && dock.frame.minY > top + 80 ? dock.frame.minY : window.maxY * 0.6) - 16
+                let origin = app.coordinate(withNormalizedOffset: .zero)
+                origin.withOffset(CGVector(dx: window.midX, dy: top))
+                    .press(forDuration: 0.05, thenDragTo: origin.withOffset(CGVector(dx: window.midX, dy: bottom)))
                 drags += 1
             }
             XCTAssertTrue(
