@@ -33,6 +33,8 @@ const DRAWS_NOTHING = [
   /Tests\.swift$/,
   /^apps\/ios\/ExpCore\//,
   /^apps\/desktop\/crates\/ui\/src\/session_pickup\.rs$/,
+  // #EXP-2717: Android's genUI-model domain mirror (ExpCore's twin, constants + the clamp; no Compose).
+  /^apps\/android\/app\/src\/main\/java\/com\/exponential\/app\/domain\/GenuiModel\.kt$/,
 ]
 const WEB_APP_DRAWS = /\.(tsx|css)$/
 

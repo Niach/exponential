@@ -33,7 +33,8 @@ use serde_json::Value;
 
 const COMMON: &str = "common_types.json#/$defs/";
 
-/// What a reply starts with (gramtool's `prompt::REPLY_START`).
+/// What a reply starts with (gramtool's `prompt::REPLY_START`; the
+/// trained frame drops the surface line: [`trained_frame`]).
 const REPLY_START: &str = "<a2ui>\nsurface(\"main\")\n";
 
 /// How many more of a repeated item a rule takes after the first.
@@ -70,10 +71,47 @@ pub fn extended_catalog() -> &'static Value {
     })
 }
 
-/// The GBNF over [`extended_catalog`], built once.
+/// The SCREEN grammar a local model drafts under, built once: gramtool's
+/// GBNF over [`extended_catalog`] in the frame rounds 7 and 8 were trained
+/// and benched on ([`trained_frame`]).
 pub fn express_gbnf() -> &'static str {
     static GBNF: OnceLock<String> = OnceLock::new();
-    GBNF.get_or_init(|| gbnf(extended_catalog()))
+    GBNF.get_or_init(|| trained_frame(&gbnf(extended_catalog())))
+}
+
+/// gramtool's frame opens with `surface("main")` and an optional theme;
+/// round 7's `gen7.gbnf` (what r7 and r8 were trained and benched on) has
+/// no surface line and the theme first, always: `root ::= "<a2ui>\n" xtheme
+/// "\n" …`. The rest of the grammar is gramtool's, byte for byte. A grammar
+/// without the extension keeps its frame.
+const GRAMTOOL_FRAME: &str = r#"root ::= "<a2ui>\nsurface(\"main\")\n" (xtheme "\n")? "#;
+const TRAINED_FRAME: &str = r#"root ::= "<a2ui>\n" xtheme "\n" "#;
+
+/// gramtool's screen grammar in the trained frame (see [`GRAMTOOL_FRAME`]).
+pub fn trained_frame(gramtool: &str) -> String {
+    match gramtool.strip_prefix(GRAMTOOL_FRAME) {
+        Some(rest) => format!("{TRAINED_FRAME}{rest}"),
+        None => gramtool.to_string(),
+    }
+}
+
+/// #EXP-2717: the critique pass's head (round 8's `crit8.gbnf`): one to
+/// eight `- ` lines in a `<critique>` block, then the screen.
+const CRITIQUE_HEAD: &str = "root ::= \"<critique>\\n\" critline{1,8} \"</critique>\\n\" a2ui\n\
+critline ::= \"- \" [^\\n<]{1,200} \"\\n\"\n";
+
+/// A screen grammar behind the critique head: its start rule renamed
+/// `root` → `a2ui` (the first line; no other rule is named `root`).
+pub fn critique_of(screen: &str) -> String {
+    let body = screen.strip_prefix("root ::= ").map(|rest| format!("a2ui ::= {rest}")).unwrap_or_else(|| screen.to_string());
+    format!("{CRITIQUE_HEAD}{body}")
+}
+
+/// #EXP-2717: the grammar of the critique pass, built once: round 8's
+/// `crit8.gbnf` over the catalog this build carries.
+pub fn critique_gbnf() -> &'static str {
+    static GBNF: OnceLock<String> = OnceLock::new();
+    GBNF.get_or_init(|| critique_of(express_gbnf()))
 }
 
 /// The screen GBNF of any catalog (an A2UI catalog definition). The start
@@ -719,11 +757,44 @@ mod tests {
         }
     }
 
-    /// The build's own grammar comes from the catalog it carries.
+    /// The build's own grammar comes from the catalog it carries, in the
+    /// trained frame.
     #[test]
     fn the_build_grammar_is_the_carried_catalogs() {
-        assert_eq!(express_gbnf(), gbnf(extended_catalog()));
+        assert_eq!(express_gbnf(), trained_frame(&gbnf(extended_catalog())));
         assert!(express_gbnf().starts_with("root ::= "));
+    }
+
+    /// #EXP-2717: round 7's `gen7.gbnf` = gramtool's grammar with this one
+    /// first rule changed (mint `~/genui-runs/r7/grammar/{gramtool-gen,gen7}.gbnf`).
+    #[test]
+    fn the_trained_frame_is_gen7s() {
+        let golden = include_str!("../tests/express-eui.gbnf");
+        let ours = trained_frame(golden);
+        let (first, rest) = ours.split_once('\n').unwrap();
+        assert_eq!(
+            first,
+            r#"root ::= "<a2ui>\n" xtheme "\n" (data "\n"){0,64} (xclasses "\n")? "root = " component "\n" (stmt "\n"){0,300} "</a2ui>""#
+        );
+        assert_eq!(rest, golden.split_once('\n').unwrap().1);
+        assert!(!express_gbnf().contains("surface("), "the trained frame has no surface line");
+        // A grammar without the extension keeps gramtool's frame.
+        assert_eq!(trained_frame("root ::= \"<a2ui>\\nsurface(\\\"main\\\")\\n\" x\n"), "root ::= \"<a2ui>\\nsurface(\\\"main\\\")\\n\" x\n");
+    }
+
+    /// #EXP-2717: round 8's `crit8.gbnf` = the critique head + gen7 with
+    /// its start rule renamed `a2ui`.
+    #[test]
+    fn the_critique_grammar_is_crit8s() {
+        let g = critique_gbnf();
+        let mut lines = g.lines();
+        assert_eq!(lines.next(), Some(r#"root ::= "<critique>\n" critline{1,8} "</critique>\n" a2ui"#));
+        assert_eq!(lines.next(), Some(r#"critline ::= "- " [^\n<]{1,200} "\n""#));
+        assert_eq!(lines.next(), Some(express_gbnf().lines().next().unwrap().replacen("root ::= ", "a2ui ::= ", 1).as_str()));
+        assert_eq!(lines.collect::<Vec<_>>(), express_gbnf().lines().skip(1).collect::<Vec<_>>());
+        // One start rule: nothing else defines `root` or `a2ui`.
+        assert_eq!(g.lines().filter(|l| l.starts_with("root ::=")).count(), 1);
+        assert_eq!(g.lines().filter(|l| l.starts_with("a2ui ::=")).count(), 1);
     }
 
     #[test]
@@ -737,7 +808,8 @@ mod tests {
     #[test]
     fn the_frame_and_the_flavour() {
         let g = express_gbnf();
-        assert!(g.starts_with(r#"root ::= "<a2ui>\nsurface(\"main\")\n" (xtheme "\n")?"#), "{}", &g[..200]);
+        assert!(g.starts_with(r#"root ::= "<a2ui>\n" xtheme "\n" (data"#), "{}", &g[..200]);
+        assert!(gbnf(extended_catalog()).starts_with(GRAMTOOL_FRAME));
         assert!(g.contains("xk1 ::= \"style(k1, \" XSWORDS \")\""));
         assert!(g.contains("\"s=\" xsval"));
     }

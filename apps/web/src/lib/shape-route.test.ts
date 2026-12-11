@@ -1161,3 +1161,39 @@ describe(`subset params (on-demand shapes)`, () => {
     expect(originUrl.searchParams.has(`subset__where`)).toBe(false)
   })
 })
+
+// #EXP-2722: the whole `ci_jobs` table (98k rows on prod) ran Android 0.14.174
+// out of heap on every start. The shape keeps open jobs + the last 24–30 h,
+// with a cutoff that only moves in 6 h steps (stable shape identity).
+describe(`ci-jobs shape bound`, () => {
+  const whereAt = async (iso: string) => {
+    vi.useFakeTimers({ toFake: [`Date`] })
+    vi.setSystemTime(new Date(iso))
+    try {
+      const originUrl = new URL(`https://electric.example/v1/shape`)
+      resolveSession.mockResolvedValue({ user: { id: `user-1` } })
+      prepareElectricUrl.mockReturnValue(originUrl)
+      membership.getUserTeamIds.mockResolvedValue([`w-1`])
+      proxyElectricRequest.mockResolvedValue(new Response(`ok`))
+      await shapeHandler(ciJobsRoute)({
+        request: new Request(`https://example.com/api/shapes/ci-jobs?offset=-1`, {
+          headers: { authorization: `Bearer t` },
+        }),
+      })
+      return originUrl.searchParams.get(`where`)
+    } finally {
+      vi.useRealTimers()
+    }
+  }
+
+  it(`keeps only the caller's teams' open jobs and those completed in the last 24–30 h`, async () => {
+    expect(await whereAt(`2026-12-11T20:49:00Z`)).toBe(
+      `("team_id" IN ('w-1')) AND (("completed_at" IS NULL) OR ("completed_at" >= '2026-12-10T18:00:00.000Z'::timestamptz))`
+    )
+  })
+
+  it(`moves the cutoff only every 6 h, so one step keeps one shape`, async () => {
+    expect(await whereAt(`2026-12-11T18:00:00Z`)).toBe(await whereAt(`2026-12-11T23:59:59Z`))
+    expect(await whereAt(`2026-12-11T17:59:59Z`)).not.toBe(await whereAt(`2026-12-11T18:00:00Z`))
+  })
+})

@@ -41,7 +41,11 @@
       ]
     },
     "promptLine": "For cards and views in your replies, call generate_ui with what to show and put the <a2ui> block it returns in your reply as it is.",
-    "localWarmMinutes": 10
+    "localWarmMinutes": 10,
+    "localCritique": {
+      "system": "You review and improve user interfaces written as A2UI Express with the eui core catalog. List what the draft misses from the request in <critique>…</critique>, then reply with the complete improved <a2ui>…</a2ui> block: theme first, then root.",
+      "ask": "Critique the draft against the request, then write the improved screen."
+    }
   },
   "copy": {
     "title": "genUI",
@@ -89,5 +93,9 @@
     "fallback": "device-genui-fallback",
     "notice": "device-genui-notice"
   },
-  "localDefault": "r6-2b"
+  "localDefault": "r9-4b",
+  "localLowRam": {
+    "model": "r8-2b",
+    "belowRamMb": 12288
+  }
 }

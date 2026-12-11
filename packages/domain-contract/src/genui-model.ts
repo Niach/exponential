@@ -19,6 +19,8 @@ export const GENUI_MODEL_LOCAL_PREFIX = fixture.localPrefix
 export const GENUI_FALLBACK_DEFAULT = fixture.fallbackDefault
 /** #EXP-2302: the local model `local` / `local:` alone means. */
 export const GENUI_LOCAL_DEFAULT = fixture.localDefault
+/** #EXP-2717: the local model the default runs as below `belowRamMb` of RAM. */
+export const GENUI_LOCAL_LOW_RAM = fixture.localLowRam as { model: string; belowRamMb: number }
 export const GENUI_HOSTED = fixture.hosted as { value: string; label: string }[]
 /** The `generate_ui` tool the device serves while the setting is on. */
 export const GENUI_TOOL = fixture.tool
@@ -69,6 +71,8 @@ export interface GenuiAvailability {
   installed: string[]
   /** This build carries the UI runtime and `runtime.genui` is installed. */
   localRuntime: boolean
+  /** #EXP-2717: the device's total RAM in MiB (absent or null = unknown). */
+  ramMb?: number | null
 }
 
 export interface GenuiEffective {
@@ -198,10 +202,18 @@ function unavailable(model: string, a: GenuiAvailability): GenuiReason | null {
   return a.localRuntime ? null : `noRuntime`
 }
 
+/** #EXP-2717: below `localLowRam.belowRamMb` the default local model runs as
+ *  the low-RAM one, when that one is installed. */
+function lowRamModel(chosen: string, a: GenuiAvailability): string {
+  if (chosen !== `${GENUI_MODEL_LOCAL_PREFIX}${GENUI_LOCAL_DEFAULT}`) return chosen
+  if (a.ramMb == null || a.ramMb >= GENUI_LOCAL_LOW_RAM.belowRamMb) return chosen
+  return a.installed.includes(GENUI_LOCAL_LOW_RAM.model) ? `${GENUI_MODEL_LOCAL_PREFIX}${GENUI_LOCAL_LOW_RAM.model}` : chosen
+}
+
 /** #EXP-2524: what the device's `generate_ui` runs on: the chosen model,
  *  else the fallback, else nothing (the tool then answers `copy.errors.unavailable`). */
 export function effectiveGenuiModel(settings: GenuiSettings, availability: GenuiAvailability): GenuiEffective {
-  const chosen = genuiModelValue(settings)
+  const chosen = lowRamModel(genuiModelValue(settings), availability)
   if (chosen === GENUI_MODEL_OFF) return { on: false, model: GENUI_MODEL_OFF, chain: [], skipped: [] }
   const chain: string[] = []
   const skipped: GenuiEffective[`skipped`] = []

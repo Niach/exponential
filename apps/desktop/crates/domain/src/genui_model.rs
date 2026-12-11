@@ -94,6 +94,25 @@ pub fn local_default() -> &'static str {
     str_at(&GENUI_MODEL["localDefault"])
 }
 
+/// #EXP-2717: (`localLowRam.model`, `localLowRam.belowRamMb`): the local
+/// model the default runs as on a device with less RAM.
+pub fn local_low_ram() -> (&'static str, u64) {
+    let low = &GENUI_MODEL["localLowRam"];
+    (str_at(&low["model"]), low["belowRamMb"].as_u64().unwrap_or(0))
+}
+
+/// #EXP-2717: below `belowRamMb` the default local model runs as the
+/// low-RAM one, when that one is installed.
+fn low_ram_model(chosen: String, a: &Availability) -> String {
+    let (low, below) = local_low_ram();
+    let low_ram = a.ram_mb.is_some_and(|mb| mb < below);
+    if low_ram && chosen == format!("{}{}", local_prefix(), local_default()) && a.installed.iter().any(|i| i == low) {
+        format!("{}{low}", local_prefix())
+    } else {
+        chosen
+    }
+}
+
 fn is_local(model: &str) -> bool {
     model.strip_prefix(local_prefix()).is_some_and(|id| LOCAL_ID.is_match(id))
 }
@@ -287,6 +306,9 @@ pub struct Availability {
     /// This build carries the UI runtime and `runtime.genui` is installed.
     #[serde(default)]
     pub local_runtime: bool,
+    /// #EXP-2717: the device's total RAM in MiB (`None` = unknown).
+    #[serde(default)]
+    pub ram_mb: Option<u64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -322,7 +344,7 @@ fn unavailable(model: &str, a: &Availability) -> Option<&'static str> {
 /// #EXP-2524: what the device's `generate_ui` runs on: the chosen model,
 /// else the fallback, else nothing.
 pub fn effective_genui_model(settings: &GenuiSettings, availability: &Availability) -> Effective {
-    let chosen = model_value(settings);
+    let chosen = low_ram_model(model_value(settings), availability);
     if chosen == off() {
         return Effective { on: false, model: off().to_string(), chain: Vec::new(), skipped: Vec::new() };
     }

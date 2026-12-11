@@ -46,7 +46,7 @@ pub fn run(args: &[String]) -> CommandResult {
             reject_unknown_flags(&rest)?;
             let [file] = rest.as_slice() else { bail!("Name one GGUF file.\n\n{USAGE}") };
             if id.is_empty() {
-                bail!("Name the model's id (--id), e.g. r6-2b.");
+                bail!("Name the model's id (--id), e.g. r9-4b.");
             }
             let spec = store::ImportSpec { id, name, version, quant };
             let manifest = store::import(&data_dir, &PathBuf::from(file), &spec, |_| {}).map_err(anyhow::Error::msg)?;

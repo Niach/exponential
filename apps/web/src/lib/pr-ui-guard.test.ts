@@ -43,6 +43,7 @@ describe(`uiPlatformsOfPaths`, () => {
         `apps/android/app/src/test/java/A.kt`,
         `apps/desktop/crates/ui/tests/sidebar.rs`,
         `apps/desktop/crates/ui/src/session_pickup.rs`,
+        `apps/android/app/src/main/java/com/exponential/app/domain/GenuiModel.kt`,
         `packages/ui/src/menu.test.tsx`,
       ])
     ).toEqual([])
