@@ -299,7 +299,7 @@ export function MessageBubble({
 
 /** #EXP-1772: a relay's session name over its bubble, ` ›` right of it;
  *  the name line's size and colour, the only press. */
-function RelayName({ name, onPress }: { name: string; onPress?: () => void }) {
+export function RelayName({ name, onPress }: { name: string; onPress?: () => void }) {
   const label = `${name} ${TRANSCRIPT_COPY.linkChevron}`
   const className = `max-w-full truncate px-1 text-xs font-medium text-muted-foreground`
   if (!onPress) {

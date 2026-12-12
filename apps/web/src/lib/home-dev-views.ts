@@ -23,6 +23,7 @@ export const DEV_VIEWS = [
   `trace`,
   `code-block`,
   `ask-dock`,
+  `relay-ask`,
   `dock-card`,
   `device-readiness`,
   `plan-card`,

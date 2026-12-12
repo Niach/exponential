@@ -8071,6 +8071,51 @@
       }
     },
     {
+      "id": "relay-ask",
+      "group": "coding",
+      "title": "Forwarded ask",
+      "blurb": "#EXP-2741 (transcript-grouping.json ASK INPUTS): a child's plan or question forwarded into a parent chat (the Assistant's) is THE decision card under the child's name line, answered on the child (first answer wins with Needs you); a relay whose origin is not synced reads its text without the agent-only lines.",
+      "order": 111,
+      "web": {
+        "route": "/home?dev=relay-ask",
+        "anchor": {
+          "testId": "relay-ask-specimen",
+          "timeoutMs": 20000
+        },
+        "settleMs": 800
+      },
+      "webMobile": {
+        "route": "/home?dev=relay-ask",
+        "anchor": {
+          "testId": "relay-ask-specimen",
+          "timeoutMs": 20000
+        },
+        "settleMs": 800
+      },
+      "ios": {
+        "shot": "sg_relay-ask",
+        "lane": "styleguide"
+      },
+      "android": {
+        "shot": "sg_relay-ask",
+        "lane": "styleguide"
+      },
+      "desktop": {
+        "drive": {
+          "kind": "screen",
+          "value": "specimen:relay-ask"
+        },
+        "anchorDelayMs": 1500
+      },
+      "notes": {
+        "web": "The DEV-ONLY `?dev=relay-ask` on the Agent route: `@exp/ui` `RelayAskSpecimen`, the agent chat feed's forwarded-ask rows (the live one: agent-session.tsx).",
+        "web-mobile": "Inherits web.",
+        "ios": "The capture-only specimen, shot sg_relay-ask.",
+        "android": "The capture-only specimen (the real ActivityFeed + ChatAskCard), shot sg_relay-ask.",
+        "desktop": "The DEV-ONLY `EXP_DEV_SCREEN=styleguide:relay-ask`."
+      }
+    },
+    {
       "id": "ask-dock",
       "group": "coding",
       "title": "Ask dock",
