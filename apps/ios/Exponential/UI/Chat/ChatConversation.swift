@@ -360,7 +360,7 @@ struct ChatAskCard: View {
             }
             // #EXP-2324: the answer's pictures and files, read-only.
             if card.answered {
-                AnswerAttachmentsView(attachments: card.answerAttachments, markdownContext: markdownContext)
+                AnswerAttachmentsView(attachments: card.answerAttachments, annotations: card.answerAnnotations, markdownContext: markdownContext)
             }
             if editable, !busy {
                 let issue = PlanCard.answerIssue(

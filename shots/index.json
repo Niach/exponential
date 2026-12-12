@@ -142,6 +142,15 @@
         "sha256": "3c624aebdb75090bffeaa5b504b4b1df5c9222c2951c8510df4cc1b172b0cce7"
       }
     },
+    "annotate": {
+      "ios": {
+        "file": "shots/annotate/ios.webp",
+        "width": 828,
+        "height": 1800,
+        "bytes": 21634,
+        "sha256": "34a0d807082c2aa7693af37a1ccc9e1fe871cb4818bcf6d0810fabb8be02e0c7"
+      }
+    },
     "app": {
       "android": {
         "file": "shots/app/android.webp",

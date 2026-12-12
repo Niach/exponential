@@ -58,6 +58,9 @@ struct AnswerMessageInput: Encodable {
     var surfaceData: CardJSON? = nil
     /// #EXP-2324: the answer's uploaded pictures and files, strip order.
     var attachmentIds: [String]? = nil
+    /// #EXP-2740 (annotation.json WIRE): the annotated pictures, each PNG
+    /// one of `attachmentIds` (nil = none; a sealed card seals them inside).
+    var annotations: [CardJSON]? = nil
 }
 
 /// #EXP-1561 (waiting-cards.json DISMISS): `sessions.answer({messageId,
@@ -362,13 +365,15 @@ public final class SessionsApi: Sendable {
         answers: CardAnswers? = nil,
         surfaceData: CardJSON? = nil,
         attachmentIds: [String]? = nil,
+        annotations: [Annotation] = [],
         sealedOnly: Bool = false
     ) async throws {
         let input = AnswerMessageInput(
             messageId: messageId, answer: answer, decision: decision,
             fresh: decision == .approved && fresh ? true : nil, feedback: feedback,
             answers: answers, surfaceData: surfaceData,
-            attachmentIds: attachmentIds?.isEmpty == false ? attachmentIds : nil
+            attachmentIds: attachmentIds?.isEmpty == false ? attachmentIds : nil,
+            annotations: annotations.isEmpty ? nil : annotations.compactMap { CardJSON(any: $0.jsonObject) }
         )
         // EXP-1459: a sealed card is answered by re-sealing it whole.
         if let sealed = try await sealer?.sealAnswer(accountId: accountId, input) {

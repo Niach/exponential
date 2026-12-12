@@ -16,6 +16,18 @@ import UIKit
 // uploads the strip (the composer's session upload) and sends the ids as the
 // answer's `attachmentIds`.
 
+/// #EXP-2740 (annotation.json): a staged drawing: its source picture (`item`
+/// = where it loads from on this client, to reopen it), the source's
+/// pixels, the marks as sent and the viewer target it was drawn under.
+struct DecisionAnnotation {
+    let source: AnnotationSource
+    let item: PictureViewerItem
+    let width: Double
+    let height: Double
+    let marks: [AnnotationMark]
+    let target: PictureAnnotateTarget
+}
+
 /// One card's answer strip and the editors of its answer fields.
 @MainActor
 @Observable
@@ -27,6 +39,10 @@ final class DecisionAttachments: ComposerAttachmentStaging {
 
     var pendingImages: [PendingSteerImage] = []
     var pendingFiles: [PendingSteerFile] = []
+    /// #EXP-2740: the strip's ANNOTATED images (by pending image id).
+    var annotated: [UUID: DecisionAnnotation] = [:]
+    /// A drawing's marker lands at the END of its field, not at the caret.
+    @ObservationIgnored private var caretAtEnd = false
     /// The session the card lives in (the picks upload there).
     @ObservationIgnored var sessionId: String?
     /// The field a pick, paste or drop drops its marker into (nil = none:
@@ -58,7 +74,7 @@ final class DecisionAttachments: ComposerAttachmentStaging {
     // MARK: ComposerAttachmentStaging
 
     var stagingText: String { target.flatMap { editors[$0]?.plainText } ?? "" }
-    var stagingCaret: Int? { target.flatMap { editors[$0]?.plainTextCaret } }
+    var stagingCaret: Int? { caretAtEnd ? nil : target.flatMap { editors[$0]?.plainTextCaret } }
 
     func setStagingText(_ text: String, caret: Int) {
         guard let target, let editor = editors[target] else { return }
@@ -85,6 +101,51 @@ final class DecisionAttachments: ComposerAttachmentStaging {
     func removeStaged(id: UUID) {
         pendingImages.removeAll { $0.id == id }
         pendingFiles.removeAll { $0.id == id }
+        annotated[id] = nil
+    }
+
+    // MARK: #EXP-2740 annotated entries
+
+    /// The staged drawing on `source` (an attachment id), if any.
+    func annotation(source: String) -> DecisionAnnotation? {
+        annotated.values.first { $0.source.attachmentId == source }
+    }
+
+    /// Add to answer: a drawing on a source that already has an entry
+    /// REPLACES it in place (same position, same marker); else it stages as
+    /// a new image (THE caps and toasts) with its marker at the end of
+    /// `field` (none when nil).
+    func stageAnnotated(png: Data, entry: DecisionAnnotation, field: String?) {
+        let name = "\(entry.source.label.map(Self.fileStem) ?? "annotated").png"
+        if let existing = annotated.first(where: { $0.value.source.attachmentId == entry.source.attachmentId })?.key,
+           let index = pendingImages.firstIndex(where: { $0.id == existing }) {
+            let image = PendingSteerImage(data: png, filename: name, contentType: "image/png", uploadedId: nil)
+            pendingImages[index] = image
+            annotated[existing] = nil
+            annotated[image.id] = entry
+            return
+        }
+        let before = Set(pendingImages.map(\.id))
+        target = field
+        caretAtEnd = true
+        stageAttachments([.image(PendingCommentAttachment(data: png, filename: name, contentType: "image/png"))])
+        caretAtEnd = false
+        if let added = pendingImages.first(where: { !before.contains($0.id) }) { annotated[added.id] = entry }
+    }
+
+    private static func fileStem(_ label: String) -> String {
+        let stem = label.unicodeScalars.map { CharacterSet.alphanumerics.contains($0) || $0 == "-" ? String($0) : "-" }.joined()
+        return stem.isEmpty ? "annotated" : stem
+    }
+
+    /// The decision's `annotations` once the strip is up (each PNG's id).
+    var uploadedAnnotations: [Annotation] {
+        pendingImages.compactMap { image in
+            guard let entry = annotated[image.id], let id = image.uploadedId else { return nil }
+            return Annotation(
+                attachmentId: id, source: entry.source, width: entry.width, height: entry.height, marks: entry.marks
+            )
+        }
     }
 
     /// THE strip's X: an image's markers leave EVERY field of the card and
@@ -135,6 +196,7 @@ final class DecisionAttachments: ComposerAttachmentStaging {
     func clear() {
         pendingImages = []
         pendingFiles = []
+        annotated = [:]
     }
 }
 
@@ -157,7 +219,8 @@ extension ChatCardAnswer {
         try await sessionsApi.answer(
             accountId: accountId, messageId: messageId, answer: answer, decision: decision,
             fresh: fresh, feedback: feedback, answers: answers, surfaceData: surfaceData,
-            attachmentIds: attachmentIds
+            attachmentIds: attachmentIds,
+            annotations: staged?.uploadedAnnotations ?? []
         )
         staged?.clear()
     }
@@ -322,14 +385,35 @@ struct DecisionAnswerField: View {
 }
 
 /// THE composer's strip for a card (drawn only while it holds something).
+/// #EXP-2740: an annotated picture wears the badge; pressed, it reopens the
+/// viewer in annotate mode with its marks; a plain picture opens the viewer.
 struct DecisionAttachmentStrip: View {
     let attachments: DecisionAttachments
 
+    @State private var viewer: PictureViewerSet?
+
     var body: some View {
         if !attachments.isEmpty {
-            PendingAttachmentStrip(items: attachments.stripItems) { id in attachments.remove(id: id) }
+            PendingAttachmentStrip(
+                items: attachments.stripItems,
+                badged: Set(attachments.annotated.keys),
+                onOpen: open
+            ) { id in attachments.remove(id: id) }
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier(DecisionCard.TestIds.attachments)
+                .pictureViewer($viewer)
+        }
+    }
+
+    private func open(_ id: UUID) {
+        if let entry = attachments.annotated[id] {
+            var target = entry.target
+            target.start = entry.marks
+            viewer = PictureViewerSet(items: [entry.item], annotate: target)
+        } else if let image = attachments.pendingImages.first(where: { $0.id == id }) {
+            viewer = PictureViewerSet(items: [
+                PictureViewerItem(id: id.uuidString, src: "", label: image.filename, data: image.data),
+            ])
         }
     }
 }
@@ -338,13 +422,19 @@ struct DecisionAttachmentStrip: View {
 /// thumbnails (a press opens the lightbox), files as THE file rows.
 struct AnswerAttachmentsView: View {
     let attachments: [PlanCard.AnswerAttachment]
+    /// #EXP-2740: the answer's annotated pictures (thumbnail + badge + notes).
+    var annotations: [Annotation] = []
     var markdownContext: AgentMarkdownContext?
 
     var body: some View {
-        let images = attachments.filter(\.image).map(\.id)
+        let drawn = annotations.filter { annotation in attachments.contains { $0.image && $0.id == annotation.attachmentId } }
+        let images = attachments.filter(\.image).map(\.id).filter { id in !drawn.contains { $0.attachmentId == id } }
         let files = attachments.filter { !$0.image }
         if !attachments.isEmpty {
             VStack(alignment: .leading, spacing: 6) {
+                ForEach(drawn, id: \.attachmentId) { annotation in
+                    ClosedAnnotationRow(annotation: annotation)
+                }
                 if !images.isEmpty {
                     AgentMarkdownText(
                         text: SteerImageMessage.build(text: "", attachmentIds: images),
@@ -370,5 +460,63 @@ extension View {
             attachments.target = field
             await attachments.ingestFiles(urls)
         }
+    }
+}
+
+/// #EXP-2740 CLOSED CARD: an annotated picture's thumbnail (THE answer
+/// thumbnail with its badge; a press opens the viewer) beside its notes.
+private struct ClosedAnnotationRow: View {
+    let annotation: Annotation
+
+    @State private var viewer: PictureViewerSet?
+
+    var body: some View {
+        let side = CGFloat(Annotations.Layout.closedThumb)
+        HStack(alignment: .top, spacing: 8) {
+            Button {
+                let src = "/api/attachments/\(annotation.attachmentId)"
+                viewer = PictureViewerSet(items: [PictureViewerItem(id: annotation.attachmentId, src: src, label: annotation.source.label ?? "")])
+            } label: {
+                PlanCardPicture(attachmentId: annotation.attachmentId)
+                    .frame(width: side, height: side * annotation.height / max(1, annotation.width))
+                    .background(Color.white.opacity(0.06))
+                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                    .overlay(alignment: .bottomLeading) { AnnotationBadge().padding(4) }
+            }
+            .buttonStyle(.plain)
+            let notes = annotation.marks.compactMap { mark -> (n: Int, color: String, text: String)? in
+                if case let .note(color, n, _, text) = mark { return (n, color, text) }
+                return nil
+            }
+            if !notes.isEmpty {
+                VStack(alignment: .leading, spacing: 4) {
+                    ForEach(notes, id: \.n) { note in
+                        HStack(alignment: .firstTextBaseline, spacing: 6) {
+                            Text("\(note.n)")
+                                .font(.exp(size: 11, weight: .semibold))
+                                .foregroundStyle(Color(AnnotationDrawing.color(Annotations.swatch(note.color).hex)))
+                            Text(note.text)
+                                .font(.exp(size: 11))
+                                .foregroundStyle(DesignTokens.Palette.foreground)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                }
+            }
+        }
+        .pictureViewer($viewer)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier(Annotations.TestIds.closed)
+    }
+}
+
+/// #EXP-2740: THE annotated badge (`layout.badge`, `icons.annotate`).
+struct AnnotationBadge: View {
+    var body: some View {
+        AppIcon(AppIcons.annotate, size: 12, weight: .medium)
+            .foregroundStyle(.white)
+            .frame(width: CGFloat(Annotations.Layout.badge), height: CGFloat(Annotations.Layout.badge))
+            .background(Color.black.opacity(0.7), in: RoundedRectangle(cornerRadius: 6))
+            .accessibilityIdentifier(Annotations.TestIds.badge)
     }
 }

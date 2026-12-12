@@ -291,7 +291,9 @@ public final class SessionSealer: @unchecked Sendable {
             deviceIds: [],
             shared: root?.shared ?? false
         ), await holder.sealAllowed(accountId: accountId, rootId: rootId, key: key) else { throw SealedOnlyError() }
-        let answered = SealedAnswer.answeredCard(card, input)
+        var answered = SealedAnswer.answeredCard(card, input)
+        // #EXP-2740: the annotations are content: sealed inside the card, never clear.
+        if let annotations = input.annotations, !annotations.isEmpty { answered["answerAnnotations"] = annotations.map(\.any) }
         guard let data = try? JSONSerialization.data(withJSONObject: answered, options: [.sortedKeys]),
               let json = String(data: data, encoding: .utf8),
               let envelope = try? crypto.sealCard(treePublicKey: key.publicKey, epoch: key.epoch, cardJson: json),

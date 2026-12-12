@@ -63,8 +63,11 @@ struct PlanPageBody: View {
                                 part: .content,
                                 onJump: { go($0, count: count) }
                             )
-                            // A picture opens THE plan lightbox.
-                            .environment(\.markdownImageTapHandler) { src in openLightbox(src: src) }
+                            // A picture opens THE plan lightbox (#EXP-2740:
+                            // with Annotate while the plan waits on this viewer).
+                            .environment(\.markdownImageTapHandler) { src in
+                                lightbox = model.pictureSet(src: src, annotate: answering && !busy, step: step)
+                            }
                         }
                     }
                     .frame(maxWidth: CGFloat(PlanPage.Layout.columnMaxWidth), alignment: .leading)
@@ -185,26 +188,6 @@ struct PlanPageBody: View {
         withAnimation(motion.standard) {
             drafts.steps[card.id] = DecisionCard.clamp(next, steps: count)
         }
-    }
-
-    // MARK: - THE lightbox
-
-    private static func attachmentId(_ src: String) -> String {
-        String(src.split(separator: "?").first?.split(separator: "/").last ?? "")
-    }
-
-    private func openLightbox(src: String) {
-        // Every page's pictures (an unshown one included: #EXP-2296 pages only).
-        let pages = DecisionCard.pages(card).compactMap(\.text)
-        let all = PlanPage.pictures(pages.joined(separator: "\n\n"))
-        let items = all.map { entry in
-            let id = Self.attachmentId(entry.src)
-            return PictureViewerItem(id: id.isEmpty ? entry.src : id, src: entry.src, label: entry.alt)
-        }
-        guard !items.isEmpty else { return }
-        let id = Self.attachmentId(src)
-        let start = all.firstIndex { $0.src == src } ?? all.firstIndex { Self.attachmentId($0.src) == id } ?? 0
-        lightbox = PictureViewerSet(items: items, start: start)
     }
 
     // MARK: - Data

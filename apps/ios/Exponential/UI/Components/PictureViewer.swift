@@ -26,18 +26,43 @@ struct PictureViewerItem: Identifiable, Hashable, Sendable {
     let src: String
     /// The picture's accessible name (alt / label / filename).
     let label: String
+    /// #EXP-2740: the bytes themselves (a staged answer picture), else nil.
+    var data: Data? = nil
+}
+
+/// #EXP-2740 (annotation.json): the viewer's pictures belong to a waiting
+/// card this viewer may answer: the header's Annotate enters annotate mode,
+/// and Add to answer stages the drawing into that card's answer strip.
+struct PictureAnnotateTarget {
+    let cardId: String
+    let sessionId: String?
+    /// The current step's answer field (the drawing's marker lands at its
+    /// end; nil = the step has none).
+    let field: String?
+    /// The card's `pictures` labels by attachment id.
+    var labels: [String: String] = [:]
+    /// A staged drawing reopened: its marks (the viewer opens in annotate
+    /// mode, and Cancel closes it).
+    var start: [AnnotationMark]? = nil
+    /// The specimen's opening state (tool, colour, the note being edited).
+    var tool: AnnotateTool = .pen
+    var color: String? = nil
+    var editing: Int? = nil
 }
 
 /// What the viewer opens: a set of pictures and the one it starts at.
 struct PictureViewerSet: Identifiable {
     let items: [PictureViewerItem]
     let start: Int
+    /// #EXP-2740: nil = the viewer exactly as before (no Annotate).
+    var annotate: PictureAnnotateTarget?
 
     var id: String { items.indices.contains(start) ? items[start].id : "" }
 
-    init(items: [PictureViewerItem], start: Int = 0) {
+    init(items: [PictureViewerItem], start: Int = 0, annotate: PictureAnnotateTarget? = nil) {
         self.items = items
         self.start = min(max(0, start), max(0, items.count - 1))
+        self.annotate = annotate
     }
 }
 
@@ -66,6 +91,8 @@ struct PictureViewer: View {
     @State private var tall = false
     @State private var forward = true
     @State private var dragDown: CGFloat = 0
+    /// #EXP-2740: annotate mode over the shown picture.
+    @State private var annotating = false
 
     /// A horizontal swipe this far (pt) steps the set (web `SWIPE_PX`).
     private static let swipe: CGFloat = 48
@@ -77,6 +104,27 @@ struct PictureViewer: View {
     }
 
     var body: some View {
+        if annotating, let target = pictures.annotate, let item {
+            AnnotatePictureHost(
+                item: item,
+                marks: target.start ?? stagedMarks(target, item: item),
+                tool: target.tool,
+                color: target.color,
+                editing: target.editing,
+                onCancel: {
+                    if target.start != nil { onClose() } else { annotating = false }
+                },
+                onDone: { png, marks, size in
+                    stage(target, item: item, png: png, marks: marks, size: size)
+                    onClose()
+                }
+            )
+        } else {
+            viewing
+        }
+    }
+
+    private var viewing: some View {
         ZStack {
             Color.black.ignoresSafeArea()
             VStack(spacing: 0) {
@@ -108,9 +156,37 @@ struct PictureViewer: View {
             }
         }
         .preferredColorScheme(.dark)
-        .onAppear { index = pictures.start }
+        .onAppear {
+            index = pictures.start
+            if pictures.annotate?.start != nil { annotating = true }
+        }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("picture-viewer")
+    }
+
+    // MARK: - Annotate (#EXP-2740)
+
+    /// The drawing this card already stages for the picture (annotating it
+    /// again continues it and replaces its entry).
+    private func stagedMarks(_ target: PictureAnnotateTarget, item: PictureViewerItem) -> [AnnotationMark] {
+        DecisionDrafts.shared.attachments(target.cardId, sessionId: target.sessionId)
+            .annotation(source: item.id)?.marks ?? []
+    }
+
+    private func stage(_ target: PictureAnnotateTarget, item: PictureViewerItem, png: Data, marks: [AnnotationMark], size: CGSize) {
+        let label = target.labels[item.id]
+        DecisionDrafts.shared.attachments(target.cardId, sessionId: target.sessionId).stageAnnotated(
+            png: png,
+            entry: DecisionAnnotation(
+                source: AnnotationSource(attachmentId: item.id, label: label),
+                item: item,
+                width: size.width,
+                height: size.height,
+                marks: marks,
+                target: target
+            ),
+            field: target.field
+        )
     }
 
     // MARK: - Chrome
@@ -144,6 +220,22 @@ struct PictureViewer: View {
                 GhostIconButton(AppIcons.uiClose, accessibilityLabel: "Close", tint: .white, action: onClose)
                     .accessibilityIdentifier("picture-viewer-close")
                 Spacer(minLength: 0)
+                if pictures.annotate != nil {
+                    // #EXP-2740: the ghost Annotate (only for an answerable card's picture).
+                    Button { annotating = true } label: {
+                        HStack(spacing: 6) {
+                            AppIcon(AppIcons.annotate, size: 15, weight: .medium)
+                            Text(Annotations.Copy.annotate)
+                                .font(.expCaption.weight(.medium))
+                        }
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, GlassPillTokens.horizontalPaddingSm)
+                        .frame(height: GlassPillTokens.heightSm)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(PressScaleButtonStyle(dims: true))
+                    .accessibilityIdentifier(Annotations.TestIds.annotate)
+                }
             }
         }
         .padding(.horizontal, 8)
@@ -272,6 +364,12 @@ private struct PictureViewerPage: View {
         phase = .loading
         original = nil
         onZoomed(false)
+        // #EXP-2740: a staged answer picture carries its bytes.
+        if let data = item.data, let decoded = PictureViewerDecode(image: UIImage(data: data) ?? UIImage()) {
+            original = data
+            phase = .ready(decoded)
+            return
+        }
         if let tile = SpecimenPicture.image(item.src), let decoded = PictureViewerDecode(image: tile) {
             original = tile.pngData()
             phase = .ready(decoded)

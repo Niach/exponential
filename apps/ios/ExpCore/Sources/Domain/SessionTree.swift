@@ -458,6 +458,9 @@ public struct TreeMessageCard: Equatable, Sendable {
     /// #EXP-2324 question / plan: the answer's pictures and files (strip
     /// order, server-stamped).
     public let answerAttachments: [PlanCard.AnswerAttachment]
+    /// #EXP-2740 (annotation.json): the answer's annotated pictures (read
+    /// tolerantly; those without marks dropped).
+    public let answerAnnotations: [Annotation]
 
     public init(
         kind: String?,
@@ -505,10 +508,12 @@ public struct TreeMessageCard: Equatable, Sendable {
         pages: [ChatPlanPage]? = nil,
         pageCount: Int? = nil,
         questionCount: Int? = nil,
-        answerAttachments: [PlanCard.AnswerAttachment] = []
+        answerAttachments: [PlanCard.AnswerAttachment] = [],
+        answerAnnotations: [Annotation] = []
     ) {
         self.kind = kind
         self.answerAttachments = answerAttachments
+        self.answerAnnotations = answerAnnotations
         self.pages = pages
         self.pageCount = pageCount
         self.questionCount = questionCount
@@ -683,7 +688,8 @@ public struct TreeMessageCard: Equatable, Sendable {
             pages: text("kind") == "plan" ? ChatPlanPage.list(object, pictures: pictures) : nil,
             pageCount: count("pageCount"),
             questionCount: count("questionCount"),
-            answerAttachments: PlanCard.AnswerAttachment.list(object["answerAttachments"])
+            answerAttachments: PlanCard.AnswerAttachment.list(object["answerAttachments"]),
+            answerAnnotations: Annotations.read(object["answerAnnotations"]).filter { !$0.marks.isEmpty }
         )
     }
 
@@ -1112,6 +1118,7 @@ public enum SessionChatRow: Equatable, Sendable {
                 dismissed: card.dismissed ? true : nil,
                 elicitation: card.elicitation,
                 answerAttachments: card.answerAttachments,
+                answerAnnotations: card.answerAnnotations,
                 withdrawn: card.withdrawn ? true : nil,
                 withdrawnReason: card.withdrawn ? card.withdrawnReason : nil
             ))
@@ -1134,6 +1141,7 @@ public enum SessionChatRow: Equatable, Sendable {
                 title: title,
                 pages: pages,
                 answerAttachments: card.answerAttachments,
+                answerAnnotations: card.answerAnnotations,
                 withdrawn: card.withdrawn ? true : nil,
                 withdrawnReason: card.withdrawn ? card.withdrawnReason : nil
             ))
@@ -1188,6 +1196,8 @@ public struct ChatQuestionRow: Equatable, Sendable, Identifiable {
     public let elicitation: ElicitationCard.Sidecar?
     /// #EXP-2324: the answer's pictures and files (read-only once closed).
     public let answerAttachments: [PlanCard.AnswerAttachment]
+    /// #EXP-2740: the answer's annotated pictures (empty = none).
+    public let answerAnnotations: [Annotation]
     /// #FEED-344 (waiting-cards.json WITHDRAW): its session withdrew it
     /// (+ the reason); nil = not withdrawn / no reason.
     public let withdrawn: Bool?
@@ -1208,6 +1218,7 @@ public struct ChatQuestionRow: Equatable, Sendable, Identifiable {
         dismissed: Bool? = nil,
         elicitation: ElicitationCard.Sidecar? = nil,
         answerAttachments: [PlanCard.AnswerAttachment] = [],
+        answerAnnotations: [Annotation] = [],
         withdrawn: Bool? = nil,
         withdrawnReason: String? = nil
     ) {
@@ -1216,6 +1227,7 @@ public struct ChatQuestionRow: Equatable, Sendable, Identifiable {
         self.dismissed = dismissed
         self.elicitation = elicitation
         self.answerAttachments = answerAttachments
+        self.answerAnnotations = answerAnnotations
         self.id = id
         self.sessionId = sessionId
         self.question = question
@@ -1272,6 +1284,8 @@ public struct ChatPlanRow: Equatable, Sendable, Identifiable {
     public let pages: [ChatPlanPage]
     /// #EXP-2324: the answer's pictures and files (read-only once decided).
     public let answerAttachments: [PlanCard.AnswerAttachment]
+    /// #EXP-2740: the answer's annotated pictures (empty = none).
+    public let answerAnnotations: [Annotation]
     /// #FEED-344 (waiting-cards.json WITHDRAW): its session withdrew it
     /// (+ the reason); nil = not withdrawn / no reason.
     public let withdrawn: Bool?
@@ -1291,6 +1305,7 @@ public struct ChatPlanRow: Equatable, Sendable, Identifiable {
         title: String? = nil,
         pages: [ChatPlanPage] = [],
         answerAttachments: [PlanCard.AnswerAttachment] = [],
+        answerAnnotations: [Annotation] = [],
         withdrawn: Bool? = nil,
         withdrawnReason: String? = nil
     ) {
@@ -1300,6 +1315,7 @@ public struct ChatPlanRow: Equatable, Sendable, Identifiable {
         self.withdrawn = withdrawn
         self.withdrawnReason = withdrawnReason
         self.answerAttachments = answerAttachments
+        self.answerAnnotations = answerAnnotations
         self.title = title
         self.pages = pages
         self.questions = questions

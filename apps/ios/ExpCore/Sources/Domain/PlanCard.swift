@@ -393,7 +393,11 @@ public enum PlanCard {
             let feedback = string("feedback").trimmingCharacters(in: .whitespacesAndNewlines)
             if !feedback.isEmpty { parts.append(t.feedback.replacingOccurrences(of: "{feedback}", with: feedback)) }
         }
-        let block = answerAttachmentBlock(AnswerAttachment.list(card["answerAttachments"]))
+        let attachments = AnswerAttachment.list(card["answerAttachments"])
+        // #EXP-2740: the annotated pictures' marks, before the files they name.
+        let annotations = Annotations.paragraph(Annotations.read(card["answerAnnotations"]), attachments: attachments)
+        if !annotations.isEmpty { parts.append(annotations) }
+        let block = answerAttachmentBlock(attachments)
         if !block.isEmpty { parts.append(block) }
         return parts.joined(separator: "\n\n")
     }
