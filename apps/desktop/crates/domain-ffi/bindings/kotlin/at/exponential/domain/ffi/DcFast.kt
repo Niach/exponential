@@ -76,7 +76,7 @@ object DcFast {
     @Throws(DcException::class) fun `ciRunLogSections`(`text`: kotlin.String, `steps`: List<DcCiStep>, `jobRunning`: kotlin.Boolean, `nowMs`: kotlin.Long): List<DcCiLogSection> = DcFastCall.call(47, FcTypeDcError, { c -> c.string(`text`); c.buffer(FcSequenceTypeDcCiStep, `steps`); c.out.put(FfiConverterBoolean.lower(`jobRunning`)); c.out.putLong(FfiConverterLong.lower(`nowMs`)) }) { c -> FcSequenceTypeDcCiLogSection.read(c.skip()) }
     @Throws(DcException::class) fun `ciRunLogView`(`text`: kotlin.String): DcCiLogView = DcFastCall.call(48, FcTypeDcError, { c -> c.string(`text`) }) { c -> FcTypeDcCiLogView.read(c.skip()) }
     @Throws(DcException::class) fun `ciRunPage`(`run`: DcCiRun, `jobs`: List<DcCiJob>, `pullRequest`: DcCiPullRequest?, `author`: kotlin.String?, `nowMs`: kotlin.Long, `selected`: kotlin.String?, `selectedSteps`: List<DcCiStep>, `log`: kotlin.String?): DcCiRunPage = DcFastCall.call(49, FcTypeDcError, { c -> c.buffer(FcTypeDcCiRun, `run`); c.buffer(FcSequenceTypeDcCiJob, `jobs`); c.buffer(FcOptionalTypeDcCiPullRequest, `pullRequest`); c.buffer(FcOptionalString, `author`); c.out.putLong(FfiConverterLong.lower(`nowMs`)); c.buffer(FcOptionalString, `selected`); c.buffer(FcSequenceTypeDcCiStep, `selectedSteps`); c.buffer(FcOptionalString, `log`) }) { c -> FcTypeDcCiRunPage.read(c.skip()) }
-    @Throws(DcException::class) fun `ciRunStatus`(`state`: kotlin.String, `jobs`: List<DcCiJob>): DcCiRunStatus = DcFastCall.call(50, FcTypeDcError, { c -> c.string(`state`); c.buffer(FcSequenceTypeDcCiJob, `jobs`) }) { c -> FcTypeDcCiRunStatus.read(c.skip()) }
+    @Throws(DcException::class) fun `ciRunStatus`(`state`: kotlin.String, `jobs`: List<DcCiJob>, `conclusion`: kotlin.String? = null): DcCiRunStatus = DcFastCall.call(50, FcTypeDcError, { c -> c.string(`state`); c.buffer(FcSequenceTypeDcCiJob, `jobs`); c.buffer(FcOptionalString, `conclusion`) }) { c -> FcTypeDcCiRunStatus.read(c.skip()) }
     @Throws(DcException::class) fun `ciRunStatusTone`(`status`: DcCiRunStatus): DcCiTone = DcFastCall.call(51, FcTypeDcError, { c -> c.buffer(FcTypeDcCiRunStatus, `status`) }) { c -> FcTypeDcCiTone.read(c.skip()) }
     @Throws(DcException::class) fun `ciRunSteps`(`steps`: List<DcCiStep>, `nowMs`: kotlin.Long): List<DcCiTraceItem> = DcFastCall.call(52, FcTypeDcError, { c -> c.buffer(FcSequenceTypeDcCiStep, `steps`); c.out.putLong(FfiConverterLong.lower(`nowMs`)) }) { c -> FcSequenceTypeDcCiTraceItem.read(c.skip()) }
     @Throws(DcException::class) fun `ciRunStepsOf`(`stepsJson`: kotlin.String?): List<DcCiStep> = DcFastCall.call(53, FcTypeDcError, { c -> c.buffer(FcOptionalString, `stepsJson`) }) { c -> FcSequenceTypeDcCiStep.read(c.skip()) }
@@ -1731,6 +1731,7 @@ internal object FcTypeDcCiPageRun: FfiConverterRustBuffer<DcCiPageRun> {
             FcString.read(buf),
             FcOptionalString.read(buf),
             FcOptionalString.read(buf),
+            FcOptionalString.read(buf),
         )
     }
 
@@ -1750,7 +1751,8 @@ internal object FcTypeDcCiPageRun: FfiConverterRustBuffer<DcCiPageRun> {
             FcOptionalString.allocationSize(value.`completedAt`) +
             FcString.allocationSize(value.`createdAt`) +
             FcOptionalString.allocationSize(value.`title`) +
-            FcOptionalString.allocationSize(value.`mergeTrainId`)
+            FcOptionalString.allocationSize(value.`mergeTrainId`) +
+            FcOptionalString.allocationSize(value.`conclusion`)
     )
 
     override fun write(value: DcCiPageRun, buf: ByteBuffer) {
@@ -1770,6 +1772,7 @@ internal object FcTypeDcCiPageRun: FfiConverterRustBuffer<DcCiPageRun> {
             FcString.write(value.`createdAt`, buf)
             FcOptionalString.write(value.`title`, buf)
             FcOptionalString.write(value.`mergeTrainId`, buf)
+            FcOptionalString.write(value.`conclusion`, buf)
     }
 }
 
@@ -1991,6 +1994,7 @@ internal object FcTypeDcCiRun: FfiConverterRustBuffer<DcCiRun> {
             FcOptionalString.read(buf),
             FcOptionalString.read(buf),
             FcOptionalString.read(buf),
+            FcOptionalString.read(buf),
         )
     }
 
@@ -2008,7 +2012,8 @@ internal object FcTypeDcCiRun: FfiConverterRustBuffer<DcCiRun> {
             FcOptionalString.allocationSize(value.`externalUrl`) +
             FcOptionalString.allocationSize(value.`externalAccess`) +
             FcOptionalString.allocationSize(value.`title`) +
-            FcOptionalString.allocationSize(value.`createdAt`)
+            FcOptionalString.allocationSize(value.`createdAt`) +
+            FcOptionalString.allocationSize(value.`conclusion`)
     )
 
     override fun write(value: DcCiRun, buf: ByteBuffer) {
@@ -2026,6 +2031,7 @@ internal object FcTypeDcCiRun: FfiConverterRustBuffer<DcCiRun> {
             FcOptionalString.write(value.`externalAccess`, buf)
             FcOptionalString.write(value.`title`, buf)
             FcOptionalString.write(value.`createdAt`, buf)
+            FcOptionalString.write(value.`conclusion`, buf)
     }
 }
 

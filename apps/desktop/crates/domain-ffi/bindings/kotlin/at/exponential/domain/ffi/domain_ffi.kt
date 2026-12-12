@@ -1066,7 +1066,7 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_domain_ffi_fn_func_ci_run_page(`run`: RustBuffer.ByValue,`jobs`: RustBuffer.ByValue,`pullRequest`: RustBuffer.ByValue,`author`: RustBuffer.ByValue,`nowMs`: Long,`selected`: RustBuffer.ByValue,`selectedSteps`: RustBuffer.ByValue,`log`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    external fun uniffi_domain_ffi_fn_func_ci_run_status(`state`: RustBuffer.ByValue,`jobs`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    external fun uniffi_domain_ffi_fn_func_ci_run_status(`state`: RustBuffer.ByValue,`jobs`: RustBuffer.ByValue,`conclusion`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_domain_ffi_fn_func_ci_run_status_tone(`status`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -4773,6 +4773,11 @@ data class DcCiPageRun (
     var `title`: kotlin.String?
     , 
     var `mergeTrainId`: kotlin.String?
+    , 
+    /**
+     * #EXP-2724: `ci_runs.conclusion` (null while pending or unknown).
+     */
+    var `conclusion`: kotlin.String? = null 
     
 ){
     
@@ -4805,6 +4810,7 @@ public object FfiConverterTypeDcCiPageRun: FfiConverterRustBuffer<DcCiPageRun> {
             FfiConverterString.read(buf),
             FfiConverterOptionalString.read(buf),
             FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
         )
     }
 
@@ -4824,7 +4830,8 @@ public object FfiConverterTypeDcCiPageRun: FfiConverterRustBuffer<DcCiPageRun> {
             FfiConverterOptionalString.allocationSize(value.`completedAt`) +
             FfiConverterString.allocationSize(value.`createdAt`) +
             FfiConverterOptionalString.allocationSize(value.`title`) +
-            FfiConverterOptionalString.allocationSize(value.`mergeTrainId`)
+            FfiConverterOptionalString.allocationSize(value.`mergeTrainId`) +
+            FfiConverterOptionalString.allocationSize(value.`conclusion`)
     )
 
     override fun write(value: DcCiPageRun, buf: ByteBuffer) {
@@ -4844,6 +4851,7 @@ public object FfiConverterTypeDcCiPageRun: FfiConverterRustBuffer<DcCiPageRun> {
             FfiConverterString.write(value.`createdAt`, buf)
             FfiConverterOptionalString.write(value.`title`, buf)
             FfiConverterOptionalString.write(value.`mergeTrainId`, buf)
+            FfiConverterOptionalString.write(value.`conclusion`, buf)
     }
 }
 
@@ -5296,6 +5304,11 @@ data class DcCiRun (
     var `title`: kotlin.String?
     , 
     var `createdAt`: kotlin.String?
+    , 
+    /**
+     * #EXP-2724: `ci_runs.conclusion` (null while pending or unknown).
+     */
+    var `conclusion`: kotlin.String? = null 
     
 ){
     
@@ -5326,6 +5339,7 @@ public object FfiConverterTypeDcCiRun: FfiConverterRustBuffer<DcCiRun> {
             FfiConverterOptionalString.read(buf),
             FfiConverterOptionalString.read(buf),
             FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
         )
     }
 
@@ -5343,7 +5357,8 @@ public object FfiConverterTypeDcCiRun: FfiConverterRustBuffer<DcCiRun> {
             FfiConverterOptionalString.allocationSize(value.`externalUrl`) +
             FfiConverterOptionalString.allocationSize(value.`externalAccess`) +
             FfiConverterOptionalString.allocationSize(value.`title`) +
-            FfiConverterOptionalString.allocationSize(value.`createdAt`)
+            FfiConverterOptionalString.allocationSize(value.`createdAt`) +
+            FfiConverterOptionalString.allocationSize(value.`conclusion`)
     )
 
     override fun write(value: DcCiRun, buf: ByteBuffer) {
@@ -5361,6 +5376,7 @@ public object FfiConverterTypeDcCiRun: FfiConverterRustBuffer<DcCiRun> {
             FfiConverterOptionalString.write(value.`externalAccess`, buf)
             FfiConverterOptionalString.write(value.`title`, buf)
             FfiConverterOptionalString.write(value.`createdAt`, buf)
+            FfiConverterOptionalString.write(value.`conclusion`, buf)
     }
 }
 
@@ -15851,16 +15867,18 @@ public object FfiConverterSequenceSequenceSequenceString: FfiConverterRustBuffer
     
 
         /**
-         * `runStatus`: the run's status from its state and jobs.
+         * `runStatus`: the run's status from its state, jobs and (#EXP-2724) its
+         * stored conclusion.
          */
-    @Throws(DcException::class) fun `ciRunStatus`(`state`: kotlin.String, `jobs`: List<DcCiJob>): DcCiRunStatus {
+    @Throws(DcException::class) fun `ciRunStatus`(`state`: kotlin.String, `jobs`: List<DcCiJob>, `conclusion`: kotlin.String? = null): DcCiRunStatus {
             return FfiConverterTypeDcCiRunStatus.lift(
     uniffiRustCallWithError(DcException) { _status ->
     UniffiLib.uniffi_domain_ffi_fn_func_ci_run_status(
     
         
         FfiConverterString.lower(`state`),
-        FfiConverterSequenceTypeDcCiJob.lower(`jobs`),_status)
+        FfiConverterSequenceTypeDcCiJob.lower(`jobs`),
+        FfiConverterOptionalString.lower(`conclusion`),_status)
 }
     )
     }

@@ -460,6 +460,7 @@ fn ci_run_of(run: &Value) -> DcCiRun {
         external_access: s(&run["externalAccess"]),
         title: s(&run["title"]),
         created_at: s(&run["createdAt"]),
+        conclusion: s(&run["conclusion"]),
     }
 }
 
@@ -814,6 +815,7 @@ fn ci_run_page_bundles_the_single_reads() {
         external_access: None,
         title: None,
         created_at: None,
+        conclusion: None,
     };
     let steps = vec![DcCiStep { name: "build".into(), status: "completed".into(), conclusion: Some("failure".into()), started_at: Some(0), completed_at: Some(5_000) }];
     let now = 1_794_564_600_000;

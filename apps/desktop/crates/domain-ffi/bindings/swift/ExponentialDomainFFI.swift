@@ -4126,13 +4126,20 @@ public struct DcCiPageRun: Equatable, Hashable {
     public var createdAt: String
     public var title: String?
     public var mergeTrainId: String?
+    /**
+     * #EXP-2724: `ci_runs.conclusion` (null while pending or unknown).
+     */
+    public var conclusion: String?
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
     public init(id: String, repositoryId: String, number: Int64, name: String, sha: String, 
         /**
          * The run's git ref (`ci_runs.ref`).
-         */refName: String?, trigger: String, state: String, pullRequestId: String?, createdByUserId: String?, provider: String, startedAt: String?, completedAt: String?, createdAt: String, title: String?, mergeTrainId: String?) {
+         */refName: String?, trigger: String, state: String, pullRequestId: String?, createdByUserId: String?, provider: String, startedAt: String?, completedAt: String?, createdAt: String, title: String?, mergeTrainId: String?, 
+        /**
+         * #EXP-2724: `ci_runs.conclusion` (null while pending or unknown).
+         */conclusion: String? = nil) {
         self.id = id
         self.repositoryId = repositoryId
         self.number = number
@@ -4149,6 +4156,7 @@ public struct DcCiPageRun: Equatable, Hashable {
         self.createdAt = createdAt
         self.title = title
         self.mergeTrainId = mergeTrainId
+        self.conclusion = conclusion
     }
 
     
@@ -4182,7 +4190,8 @@ public struct FfiConverterTypeDcCiPageRun: FfiConverterRustBuffer {
                 completedAt: FfiConverterOptionString.read(from: &buf), 
                 createdAt: FfiConverterString.read(from: &buf), 
                 title: FfiConverterOptionString.read(from: &buf), 
-                mergeTrainId: FfiConverterOptionString.read(from: &buf)
+                mergeTrainId: FfiConverterOptionString.read(from: &buf), 
+                conclusion: FfiConverterOptionString.read(from: &buf)
         )
     }
 
@@ -4203,6 +4212,7 @@ public struct FfiConverterTypeDcCiPageRun: FfiConverterRustBuffer {
         FfiConverterString.write(value.createdAt, into: &buf)
         FfiConverterOptionString.write(value.title, into: &buf)
         FfiConverterOptionString.write(value.mergeTrainId, into: &buf)
+        FfiConverterOptionString.write(value.conclusion, into: &buf)
     }
 }
 
@@ -4751,6 +4761,10 @@ public struct DcCiRun: Equatable, Hashable {
     public var externalAccess: String?
     public var title: String?
     public var createdAt: String?
+    /**
+     * #EXP-2724: `ci_runs.conclusion` (null while pending or unknown).
+     */
+    public var conclusion: String?
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -4760,7 +4774,10 @@ public struct DcCiRun: Equatable, Hashable {
          */state: String, error: String?, sha: String, startedAt: String?, completedAt: String?, refName: String?, 
         /**
          * `exponential` | `github`.
-         */provider: String?, externalUrl: String?, externalAccess: String?, title: String?, createdAt: String?) {
+         */provider: String?, externalUrl: String?, externalAccess: String?, title: String?, createdAt: String?, 
+        /**
+         * #EXP-2724: `ci_runs.conclusion` (null while pending or unknown).
+         */conclusion: String? = nil) {
         self.id = id
         self.number = number
         self.name = name
@@ -4775,6 +4792,7 @@ public struct DcCiRun: Equatable, Hashable {
         self.externalAccess = externalAccess
         self.title = title
         self.createdAt = createdAt
+        self.conclusion = conclusion
     }
 
     
@@ -4806,7 +4824,8 @@ public struct FfiConverterTypeDcCiRun: FfiConverterRustBuffer {
                 externalUrl: FfiConverterOptionString.read(from: &buf), 
                 externalAccess: FfiConverterOptionString.read(from: &buf), 
                 title: FfiConverterOptionString.read(from: &buf), 
-                createdAt: FfiConverterOptionString.read(from: &buf)
+                createdAt: FfiConverterOptionString.read(from: &buf), 
+                conclusion: FfiConverterOptionString.read(from: &buf)
         )
     }
 
@@ -4825,6 +4844,7 @@ public struct FfiConverterTypeDcCiRun: FfiConverterRustBuffer {
         FfiConverterOptionString.write(value.externalAccess, into: &buf)
         FfiConverterOptionString.write(value.title, into: &buf)
         FfiConverterOptionString.write(value.createdAt, into: &buf)
+        FfiConverterOptionString.write(value.conclusion, into: &buf)
     }
 }
 
@@ -16578,14 +16598,16 @@ public func ciRunPage(run: DcCiRun, jobs: [DcCiJob], pullRequest: DcCiPullReques
 })
 }
 /**
- * `runStatus`: the run's status from its state and jobs.
+ * `runStatus`: the run's status from its state, jobs and (#EXP-2724) its
+ * stored conclusion.
  */
-public func ciRunStatus(state: String, jobs: [DcCiJob])throws  -> DcCiRunStatus  {
+public func ciRunStatus(state: String, jobs: [DcCiJob], conclusion: String? = nil)throws  -> DcCiRunStatus  {
     return try  FfiConverterTypeDcCiRunStatus_lift(try rustCallWithError(FfiConverterTypeDcError_lift) {
         uniffiCallStatus in
     uniffi_domain_ffi_fn_func_ci_run_status(
         FfiConverterString.lower(state),
-        FfiConverterSequenceTypeDcCiJob.lower(jobs),uniffiCallStatus
+        FfiConverterSequenceTypeDcCiJob.lower(jobs),
+        FfiConverterOptionString.lower(conclusion),uniffiCallStatus
     )
 })
 }
@@ -17661,7 +17683,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_domain_ffi_checksum_func_ci_run_page() != 15747) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_domain_ffi_checksum_func_ci_run_status() != 58946) {
+    if (uniffi_domain_ffi_checksum_func_ci_run_status() != 65163) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_domain_ffi_checksum_func_ci_run_status_tone() != 39867) {
