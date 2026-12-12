@@ -117,6 +117,18 @@ describe.skipIf(!ready.ok)(`#EXP-1731: sessions.subagent`, () => {
     expect(await row(sub.id)).toMatchObject({ status: `running`, busy: true, endedAt: null })
   })
 
+  it(`#EXP-2635: the first titled edge names the row, whichever edge wrote it`, async () => {
+    const { owner, deviceId, rootId } = await setup()
+    // The race above, in its losing order: the untitled edge writes the row.
+    const first = await caller(owner).subagent({ sessionId: rootId, deviceId, key: `toolu_t`, status: `running` })
+    expect((await row(first.sessionId!)).title).toBeNull()
+    await caller(owner).subagent({ sessionId: rootId, deviceId, key: `toolu_t`, status: `running`, title: `Find call sites` })
+    expect((await row(first.sessionId!)).title).toBe(`Find call sites`)
+    // A later title never renames it.
+    await caller(owner).subagent({ sessionId: rootId, deviceId, key: `toolu_t`, status: `running`, title: `Something else` })
+    expect((await row(first.sessionId!)).title).toBe(`Find call sites`)
+  })
+
   it(`ignores another device's edge, refuses one under a subagent, redirects a send, and sweeps on the parent's turn end`, async () => {
     const { owner, deviceId, rootId } = await setup()
     expect((await caller(owner).subagent({ sessionId: rootId, deviceId: `other`, key: `k`, status: `running` })).sessionId).toBeNull()

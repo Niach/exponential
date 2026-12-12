@@ -166,6 +166,9 @@ export async function subagentEdgeInTx(
       .set({
         // A resumed subagent (its CLI ran the same key again) is live again in place.
         ...(revive ? { status: `running` as const, busy: true, endedAt: null, updatedAt: now } : {}),
+        // #EXP-2635: the first edge carrying a title names the row, even when
+        // a racing untitled edge wrote it first (an existing title stays).
+        ...(title ? { title: sql`COALESCE(${sessions.title}, ${title})` } : {}),
         lastActivityAt: now,
       })
       .where(eq(sessions.id, existing.id))

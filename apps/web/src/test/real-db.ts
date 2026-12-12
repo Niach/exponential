@@ -128,3 +128,21 @@ export async function shadowTables(tx: RealDbTx, tables: readonly string[], wher
 export async function oneAtATime(tx: RealDbTx, name: string): Promise<void> {
   await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${name}))`)
 }
+
+/** #VAPP-351: waits until the event log's visibility horizon (events-feed.ts
+ *  `eventHorizon`, `pg_snapshot_xmin`) has passed every one of `txIds`, so a
+ *  feed read from then on MUST return those rows. The real-DB files run side
+ *  by side on ONE database and most hold a case-long transaction
+ *  (`inRollback`): one opened before a row's commit keeps the row behind the
+ *  horizon until it ends. Wait for exactly that, never a fixed delay. */
+export async function eventsVisible(txIds: readonly (string | bigint | number)[], timeoutMs = 45_000): Promise<void> {
+  const top = txIds.reduce<bigint>((max, id) => (BigInt(id) > max ? BigInt(id) : max), 0n)
+  const deadline = Date.now() + timeoutMs
+  for (;;) {
+    const result = await db.execute(sql`SELECT pg_snapshot_xmin(pg_current_snapshot())::text AS xmin`)
+    const xmin = BigInt((result.rows[0] as { xmin: string }).xmin)
+    if (xmin > top) return
+    if (Date.now() > deadline) throw new Error(`event horizon ${xmin} still at or below tx ${top} after ${timeoutMs} ms: a transaction older than the rows never ended`)
+    await new Promise((resolve) => setTimeout(resolve, 25))
+  }
+}

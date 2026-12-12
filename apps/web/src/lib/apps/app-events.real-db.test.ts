@@ -11,7 +11,7 @@ import { afterAll, describe, expect, it, vi } from "vitest"
 import { and, eq, sql } from "drizzle-orm"
 import { db } from "@/db/connection"
 import { appEventCursors, appEventRuns, appRecords, apps, devices, events, mcpCalls, teamMembers, teams } from "@/db/schema"
-import { probeRealDb } from "@/test/real-db"
+import { eventsVisible, probeRealDb } from "@/test/real-db"
 
 vi.mock(`@/lib/integrations/notifications`, async (importOriginal) => {
   const real = await importOriginal<typeof import("@/lib/integrations/notifications")>()
@@ -181,7 +181,7 @@ describe.skipIf(!ready.ok)(`app events (real db)`, () => {
     expect(moved!.seq).toBeGreaterThanOrEqual(lost.seq)
   })
 
-  it.skip(`events_poll: an app view's events for its open screen, through the feed's cursor`, async () => { // Flake: VAPP-351
+  it(`events_poll: an app view's events for its open screen, through the feed's cursor`, async () => {
     const w = await world()
     const { appEventsPoll } = await import(`@/lib/emcp/app-events-poll`)
     const { buildMcpAccess } = await import(`@/lib/emcp/scope`)
@@ -195,9 +195,14 @@ describe.skipIf(!ready.ok)(`app events (real db)`, () => {
     const start = await appEventsPoll(w.owner, access, { ...args, cursor: null })
     expect(start.events).toEqual([])
     expect(typeof start.cursor).toBe(`string`)
-    await db.transaction((tx) => emitEventInTx(tx, { teamId: w.teamId, name: `issue.updated`, payload: { issueId: crypto.randomUUID(), boardId: board }, emittedBy: { server: true } }))
-    await db.transaction((tx) => emitEventInTx(tx, { teamId: w.teamId, name: `issue.updated`, payload: { issueId: crypto.randomUUID(), boardId: other }, emittedBy: { server: true } }))
-    await db.transaction((tx) => emitEventInTx(tx, { teamId: w.teamId, name: `pr.merged`, payload: {}, emittedBy: { server: true } }))
+    const emitted = [
+      await db.transaction((tx) => emitEventInTx(tx, { teamId: w.teamId, name: `issue.updated`, payload: { issueId: crypto.randomUUID(), boardId: board }, emittedBy: { server: true } })),
+      await db.transaction((tx) => emitEventInTx(tx, { teamId: w.teamId, name: `issue.updated`, payload: { issueId: crypto.randomUUID(), boardId: other }, emittedBy: { server: true } })),
+      await db.transaction((tx) => emitEventInTx(tx, { teamId: w.teamId, name: `pr.merged`, payload: {}, emittedBy: { server: true } })),
+    ]
+    // #VAPP-351: a neighbour file's open transaction holds the horizon below
+    // these rows; the feed returns them only once it ends.
+    await eventsVisible(emitted.map((row) => row.txId))
     const next = await appEventsPoll(w.owner, access, { ...args, cursor: start.cursor })
     expect(next.events.map((e) => [e.name, e.data.boardId])).toEqual([[`issue.updated`, board]])
     expect(next.hasMore).toBe(false)

@@ -40,6 +40,7 @@ const { insertMessage } = await import(`@/lib/sessions/messages`)
 const { endSession } = await import(`@/lib/sessions/lifecycle`)
 const { resetTaskRateWindows } = await import(`./tasks`)
 const { invalidateMembershipCaches } = await import(`@/lib/auth/membership-cache`)
+const { mcpAuditsSettled } = await import(`./audit`)
 
 const MODERN = `2026-07-28`
 const id8 = () => crypto.randomUUID().slice(0, 8)
@@ -145,7 +146,7 @@ describe.skipIf(!ready.ok)(`/api/mcp extensions (real db, #NEW-147)`, () => {
     expect(foreign.error?.code).toBe(-32602)
 
     // Every method is audited with its method (audit.json `method`).
-    await new Promise((resolve) => setTimeout(resolve, 200))
+    await mcpAuditsSettled()
     const rows = await db.select({ method: mcpCalls.method, tool: mcpCalls.tool, status: mcpCalls.status }).from(mcpCalls).where(eq(mcpCalls.userId, w.userId))
     expect(rows.map((row) => row.method).sort()).toEqual([`resources/read`, `skills/get`, `skills/get`, `skills/list`])
     expect(rows.find((row) => row.method === `resources/read`)!.tool).toBe(own)
@@ -279,7 +280,7 @@ describe.skipIf(!ready.ok)(`/api/mcp extensions (real db, #NEW-147)`, () => {
     await endSession({ userId: w.userId, sessionId, failure: `killed` })
     const failed = await rpc(w.token, `tasks/get`, { taskId: secondId })
     expect(failed.result).toMatchObject({ status: `failed`, error: { code: tasksFixture.failureCode, message: tasksFixture.failures.killed } })
-    await new Promise((resolve) => setTimeout(resolve, 200))
+    await mcpAuditsSettled()
     const rows = await db
       .select({ tool: mcpCalls.tool })
       .from(mcpCalls)

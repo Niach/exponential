@@ -28,7 +28,7 @@ import { serveEventsStream } from "@/lib/emcp/events-mcp"
 import { serveSubscriptionsListen, type ListenSource } from "@/lib/emcp/subscriptions-listen"
 import { eventDescriptors } from "@/lib/events-feed"
 import { readableTeamIds } from "@/lib/events-feed"
-import { auditedRequests, auditRows, recordMcpCalls, type AuditOptions } from "@/lib/emcp/audit"
+import { auditedRequests, auditRows, recordMcpCalls, trackMcpAudit, type AuditOptions } from "@/lib/emcp/audit"
 import { deviceHistoryOn, resolveMcpToolGates, type McpToolGates } from "@/lib/emcp/gates"
 import { MCP_SESSION_HEADER, parseMcpSessionHeader } from "@/lib/emcp/session-header"
 import { actingSession } from "@exp/emcp/access"
@@ -426,7 +426,7 @@ async function serveGated(gatedCaller: EmcpCaller, request: Request, provider: T
     const response = await runAsSession(caller.gates.inSession ? caller.sessionId : null, () => handleMcpPost(server, request, body))
     if (audited) {
       const latencyMs = performance.now() - started
-      void response
+      trackMcpAudit(response
         .clone()
         .json()
         .catch(() => null)
@@ -447,7 +447,7 @@ async function serveGated(gatedCaller: EmcpCaller, request: Request, provider: T
               audit
             )
           )
-        )
+        ))
     }
     return response
   } finally {

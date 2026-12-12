@@ -221,6 +221,22 @@ export async function recordMcpCalls(rows: McpCallRow[]): Promise<void> {
   }
 }
 
+// #EXP-2718: an endpoint writes its rows AFTER answering (gate.ts). The
+// writes still in flight, so a reader of `mcp_calls` (a test, a shutdown)
+// can wait for exactly them instead of guessing a delay.
+const pendingAudits = new Set<Promise<unknown>>()
+
+/** Track an audit write the response does not wait for. */
+export function trackMcpAudit(write: Promise<unknown>): void {
+  pendingAudits.add(write)
+  void write.finally(() => pendingAudits.delete(write))
+}
+
+/** Resolves once every audit write started so far has landed. */
+export async function mcpAuditsSettled(): Promise<void> {
+  while (pendingAudits.size > 0) await Promise.allSettled([...pendingAudits])
+}
+
 // ── Retention ───────────────────────────────────────────────────────────
 
 export const AUDIT_RETENTION_MS = AUDIT_RETENTION_DAYS * 86_400_000
