@@ -281,6 +281,9 @@ class AnnotateState(initial: List<Annotation.Mark>) {
     /** The note whose text is being edited (its `n`), null = none. */
     var editing by mutableStateOf<Int?>(null)
 
+    /** A note placed or picked takes the keyboard (a specimen's still: false). */
+    var focusNotes: Boolean = true
+
     /** The mark under the finger (not yet in [marks]). */
     var drawing by mutableStateOf<Annotation.Mark?>(null)
 
@@ -537,7 +540,7 @@ private fun androidx.compose.foundation.layout.RowScope.NoteInput(note: Annotati
         )
     }
     GhostText(Annotation.Copy.DELETE_NOTE) { state.deleteNote(note.n) }
-    LaunchedEffect(focus, note.n) { if (focus) runCatching { focusRequester.requestFocus() } }
+    LaunchedEffect(focus, note.n) { if (focus && state.focusNotes) runCatching { focusRequester.requestFocus() } }
 }
 
 private val ToolIcons: Map<Annotation.Tool, ImageVector>

@@ -50,6 +50,8 @@ fun AnnotateSpecimenScreen() {
             tool = Annotation.Tool.entries.first { it.wire == spec.getValue("tool").jsonPrimitive.content }
             color = spec.getValue("color").jsonPrimitive.content
             editing = spec.getValue("editing").jsonPrimitive.int
+            // The still shows the note row, not the keyboard.
+            focusNotes = false
         }
     }
     val target = remember { AnnotateTarget(marks = null, name = "annotated-specimen") {} }
