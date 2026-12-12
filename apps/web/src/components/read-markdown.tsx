@@ -84,10 +84,13 @@ export function useInlineRefRows(active: boolean): number {
         setVersion((n) => n + 1)
       })
     }
-    const subs = [repositoryCollection, pullRequestCollection, ciRunCollection, ciJobCollection].map((collection) => {
-      void collection.preload().catch(() => undefined)
-      return collection.subscribeChanges(bump)
-    })
+    for (const collection of [repositoryCollection, pullRequestCollection, ciRunCollection, ciJobCollection]) void collection.preload().catch(() => undefined)
+    const subs = [
+      repositoryCollection.subscribeChanges(bump),
+      pullRequestCollection.subscribeChanges(bump),
+      ciRunCollection.subscribeChanges(bump),
+      ciJobCollection.subscribeChanges(bump),
+    ]
     return () => {
       if (frame) window.cancelAnimationFrame(frame)
       for (const sub of subs) sub.unsubscribe()
