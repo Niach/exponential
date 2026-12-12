@@ -41,7 +41,7 @@ const RUNTIME_KEYS: &[(&str, &[&str])] = &[
     ("session-chat.json", &["copy", "testIds"]),
     ("chat-express.json", &["gate", "replyEvent", "limits", "copy", "prompt", "layout"]),
     ("sealed-content.json", &["placeholder"]),
-    ("transcript-grouping.json", &["layout", "copy", "notices", "checkInSpecimen", "checkInSpecimenAgent", "blank"]),
+    ("transcript-grouping.json", &["layout", "copy", "notices", "checkInSpecimen", "checkInSpecimenAgent", "blank", "ask"]),
     ("plan-card.json", &["copy", "testIds", "tiles", "card", "uploadScheme", "answerText", "stepper", "pages"]),
     ("nav-badges.json", &["max", "tones", "geometry", "destinations", "teamMark"]),
 ];

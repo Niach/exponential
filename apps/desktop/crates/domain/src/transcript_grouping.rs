@@ -78,6 +78,24 @@ struct Fixture {
     check_in_specimen_agent: CheckInSpecimenAgent,
     /// #FEED-256: the blank characters.
     blank: BlankSpec,
+    /// #EXP-2741: a forwarded ask's leads and agent-only lines.
+    ask: AskSpec,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct AskLeads {
+    private_plan: String,
+    private_question: String,
+    plan: String,
+    question: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct AskSpec {
+    leads: AskLeads,
+    agent_lines: Vec<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -637,6 +655,94 @@ pub fn feed_input(text: &str) -> Option<FeedInput> {
     })
 }
 
+/// #EXP-2741: what a forwarded ask is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AskInputKind {
+    Plan,
+    Question,
+}
+
+impl AskInputKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Plan => "plan",
+            Self::Question => "question",
+        }
+    }
+}
+
+/// #EXP-2741 (`askInputCases`): a relay body that is a child's forwarded ask.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AskInput {
+    pub kind: AskInputKind,
+    pub private: bool,
+    /// The body without the agent-only `Decide with …` / `Answer with …` /
+    /// `Read it with …` lines, end-trimmed.
+    pub text: String,
+}
+
+/// #EXP-2741 (`askInputCases`): the relay body's ask lead (the private ones
+/// first) gives its kind; `text` drops every agent-only line. Else `None`.
+pub fn ask_input(body: &str) -> Option<AskInput> {
+    let leads = &FIXTURE.ask.leads;
+    let (kind, private) = [
+        (&leads.private_plan, AskInputKind::Plan, true),
+        (&leads.private_question, AskInputKind::Question, true),
+        (&leads.plan, AskInputKind::Plan, false),
+        (&leads.question, AskInputKind::Question, false),
+    ]
+    .into_iter()
+    .find(|(lead, _, _)| body.starts_with(lead.as_str()))
+    .map(|(_, kind, private)| (kind, private))?;
+    let agent_lines = &FIXTURE.ask.agent_lines;
+    let text = body
+        .split('\n')
+        .filter(|line| !agent_lines.iter().any(|start| line.starts_with(start.as_str())))
+        .collect::<Vec<_>>()
+        .join("\n")
+        .trim_end()
+        .to_string();
+    Some(AskInput { kind, private, text })
+}
+
+/// A synced message as [`ask_origin`] reads it: its `card` as the synced
+/// JSON (`None` = no card).
+#[derive(Debug, Clone, Copy)]
+pub struct AskMirror<'a> {
+    pub id: &'a str,
+    pub body: &'a str,
+    pub card: Option<&'a serde_json::Value>,
+    pub created_at: &'a str,
+}
+
+/// #EXP-2741 (`askOriginCases`): the origin message id of the relay's `ask`
+/// mirror among the viewed session's synced messages (card.kind `ask`,
+/// card.sessionId = the relay's, a string messageId, the same body trimmed;
+/// the newest by createdAt, then id), else `None`.
+pub fn ask_origin<'a>(session_id: &str, body: &str, messages: impl IntoIterator<Item = AskMirror<'a>>) -> Option<String> {
+    let body = body.trim();
+    let mut best: Option<(AskMirror<'a>, &'a str)> = None;
+    for message in messages {
+        let Some(card) = message.card else { continue };
+        if card.get("kind").and_then(|v| v.as_str()) != Some("ask")
+            || card.get("sessionId").and_then(|v| v.as_str()) != Some(session_id)
+        {
+            continue;
+        }
+        let Some(origin) = card.get("messageId").and_then(|v| v.as_str()) else { continue };
+        if message.body.trim() != body {
+            continue;
+        }
+        let newer = best.as_ref().is_none_or(|(held, _)| {
+            message.created_at > held.created_at || (message.created_at == held.created_at && message.id > held.id)
+        });
+        if newer {
+            best = Some((message, origin));
+        }
+    }
+    best.map(|(_, origin)| origin.to_string())
+}
+
 /// What a feed row is to `markers_shown`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FeedRowKind {
@@ -971,6 +1077,44 @@ mod tests {
                 }
             });
             assert_eq!(got.unwrap_or(Value::Null), case["expected"], "{name}");
+        }
+    }
+
+    /// #EXP-2741: `askInputCases`.
+    #[test]
+    fn every_ask_input_case_reads() {
+        let fixture = fixture();
+        let cases = fixture["askInputCases"].as_array().unwrap();
+        assert!(!cases.is_empty());
+        for case in cases {
+            let name = case["name"].as_str().unwrap();
+            let got = ask_input(case["body"].as_str().unwrap()).map(|ask| {
+                json!({"kind": ask.kind.as_str(), "private": ask.private, "text": ask.text})
+            });
+            assert_eq!(got.unwrap_or(Value::Null), case["expected"], "{name}");
+        }
+    }
+
+    /// #EXP-2741: `askOriginCases`.
+    #[test]
+    fn every_ask_origin_case_matches() {
+        let fixture = fixture();
+        let cases = fixture["askOriginCases"].as_array().unwrap();
+        assert!(!cases.is_empty());
+        for case in cases {
+            let name = case["name"].as_str().unwrap();
+            let messages = case["messages"].as_array().unwrap();
+            let got = ask_origin(
+                case["relay"]["sessionId"].as_str().unwrap(),
+                case["relay"]["body"].as_str().unwrap(),
+                messages.iter().map(|m| AskMirror {
+                    id: m["id"].as_str().unwrap(),
+                    body: m["body"].as_str().unwrap(),
+                    card: Some(&m["card"]).filter(|card| !card.is_null()),
+                    created_at: m["createdAt"].as_str().unwrap(),
+                }),
+            );
+            assert_eq!(got.map(Value::from).unwrap_or(Value::Null), case["expected"], "{name}");
         }
     }
 

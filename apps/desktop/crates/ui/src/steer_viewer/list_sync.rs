@@ -601,6 +601,8 @@ impl SteerSessionView {
         {
             let _span = tracing::trace_span!("steer.conversation_cards").entered();
             self.refresh_conversation_cards(focus.is_none(), cx);
+            // #EXP-2741: a forwarded plan / question = THE origin card.
+            self.refresh_relay_asks(focus.is_none(), cx);
         }
         // #FEED-237: the viewer's own pending bubbles under the transcript.
         {
@@ -1011,7 +1013,12 @@ impl SteerSessionView {
                     },
                     _ => None,
                 };
-                let row = chat_row(&RowFacts { key: &row_key, content, layout, gap: f32::from(self.row_gap(ix)), cards, at });
+                // #EXP-2741: a relay drawing THE origin card is the IDE's row.
+                let ask_card = match spec {
+                    Some(FeedRowSpec::Single { item, .. }) => items.get(*item).is_some_and(|item| self.relay_asks.contains_key(&item.id)),
+                    _ => false,
+                };
+                let row = chat_row(&RowFacts { key: &row_key, content, layout, gap: f32::from(self.row_gap(ix)), cards, at, ask_card });
                 match &row {
                     uicore_model::chat::ChatRowInput::Host { .. } => {
                         host_rows.insert(host_id(&row_key), HostRow::List { ix, fingerprint: key.fingerprint });

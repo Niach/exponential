@@ -93,6 +93,9 @@ pub(crate) struct RowFacts<'a> {
     /// #EXP-1756 / #EXP-1864: the row's `HH:mm` (epoch ms): a prompt's
     /// `at`, a narration's first fragment's.
     pub at: Option<i64>,
+    /// #EXP-2741: a relay that draws THE origin card of the child's plan /
+    /// question it forwards ([`relay_ask_card`]): the IDE's row.
+    pub ask_card: bool,
 }
 
 /// A prompt (or #EXP-1772 a relay) the document's bubble shows as the IDE
@@ -101,6 +104,44 @@ pub(crate) struct RowFacts<'a> {
 pub(crate) fn prompt_is_plain(text: &str) -> bool {
     let parsed = steer::parse_steer_message(text);
     parsed.files.is_empty() && parsed.attachment_ids.is_empty()
+}
+
+/// #EXP-2741 (transcript-grouping.json ASK INPUTS): what a relay's bubble
+/// reads: a forwarded ask without the agent-only `Decide with …` /
+/// `Answer with …` / `Read it with …` lines, any other body as it is.
+pub(crate) fn relay_text(body: String) -> String {
+    match domain::transcript_grouping::ask_input(&body) {
+        Some(ask) => ask.text,
+        None => body,
+    }
+}
+
+/// #EXP-2741 (`askOriginCases`): the feed input `text` as THE origin card
+/// of the child's plan / question it forwards: a relay (never a report)
+/// whose body is an ask, its `ask` mirror among `messages` (the viewed
+/// session's synced ones), the origin loaded by id (`origin_of`, as the
+/// #EXP-1399 escalated cards do), synced, of that child, and a question or
+/// plan. `None` = the relay stays a bubble ([`relay_text`]).
+pub(crate) fn relay_ask_card<'a>(
+    text: &str,
+    messages: &[domain::rows::MessageRow],
+    origin_of: impl Fn(&str) -> Option<&'a domain::rows::MessageRow>,
+) -> Option<domain::session_tree::SessionChatRow> {
+    use domain::session_tree::SessionChatRow;
+    use domain::transcript_grouping::{ask_input, ask_origin, AskMirror};
+    let Some(FeedInput::Relay { session_id, body, report: false, .. }) = feed_input(text) else { return None };
+    ask_input(&body)?;
+    let mirrors = messages.iter().map(|message| AskMirror {
+        id: &message.id,
+        body: message.body_text(),
+        card: message.card.as_ref(),
+        created_at: message.created_at.as_deref().unwrap_or_default(),
+    });
+    let origin = origin_of(&ask_origin(&session_id, &body, mirrors)?)?;
+    if origin.session_id != session_id {
+        return None;
+    }
+    domain::session_tree::ask_card_row(origin).filter(|row| matches!(row, SessionChatRow::Question { .. } | SessionChatRow::Plan { .. }))
 }
 
 /// The document's gap spacers (3, 8, 12, 16 px): the nearest one.
@@ -118,7 +159,7 @@ fn spacer(gap: f32) -> u32 {
 /// which the document's `out` bubble has no column for).
 pub(crate) fn chat_row(facts: &RowFacts) -> ChatRowInput {
     let host = || ChatRowInput::Host { id: facts.key.to_string() };
-    if facts.cards {
+    if facts.cards || facts.ask_card {
         return host();
     }
     let sender = facts.layout.and_then(|layout| layout.sender.as_ref());
@@ -144,7 +185,9 @@ pub(crate) fn chat_row(facts: &RowFacts) -> ChatRowInput {
         // A session's input (`Message from …`) reads as its body alone.
         RowContent::Prompt(text) if !own => match feed_input(text) {
             // #EXP-1990: a group chat's member line too.
-            Some(FeedInput::Relay { body, .. } | FeedInput::Member { body, .. }) => body,
+            // #EXP-2741: a forwarded ask never shows its agent-only lines.
+            Some(FeedInput::Relay { body, .. }) => relay_text(body),
+            Some(FeedInput::Member { body, .. }) => body,
             _ => text.to_string(),
         },
         RowContent::Prompt(text) | RowContent::Narration(text) => text.to_string(),
@@ -1126,7 +1169,7 @@ mod tests {
     }
 
     fn facts<'a>(content: RowContent<'a>, layout: Option<&'a TranscriptRowLayout>, gap: f32, cards: bool) -> RowFacts<'a> {
-        RowFacts { key: "r7", content, layout, gap, cards, at: None }
+        RowFacts { key: "r7", content, layout, gap, cards, at: None, ask_card: false }
     }
 
     /// #FEED-239: the viewer's own bubble wears THEIR avatar on the right:
@@ -1181,6 +1224,52 @@ mod tests {
         // A tagged system input is the IDE's marker row.
         let marker = "[schedule] Schedule `*/30 * * * *` fired.";
         assert!(matches!(chat_row(&facts(RowContent::Prompt(marker), None, 8., false)), ChatRowInput::Host { .. }));
+    }
+
+    /// #EXP-2741 (transcript-grouping.json ASK INPUTS): a child's forwarded
+    /// plan = THE origin card when its mirror and origin are synced (the
+    /// IDE's row), else its bubble without the agent-only lines.
+    #[test]
+    fn a_forwarded_ask_is_the_origin_card_or_its_text() {
+        use domain::rows::MessageRow;
+        use domain::session_tree::SessionChatRow;
+        use serde_json::json;
+        let body = "Proposes a plan:\n\nSplit the PR.\n\nDecide with exponential_sessions_send({sessionId: \"c1\", answer: {…}}) if it is yours to decide; otherwise end your turn, a person decides in the card.";
+        let text = format!("Message from Split (session c1): {body}");
+        let mirror = MessageRow {
+            id: "a1".into(),
+            session_id: "root".into(),
+            body: Some(format!("{body}\n")),
+            card: Some(json!({"kind": "ask", "sessionId": "c1", "messageId": "p1"})),
+            created_at: Some("2026-12-12T17:44:00.000Z".into()),
+            ..MessageRow::default()
+        };
+        let origin = MessageRow {
+            id: "p1".into(),
+            session_id: "c1".into(),
+            body: Some("Split the PR.".into()),
+            card: Some(json!({"kind": "plan", "plan": "Split the PR.", "questions": [{"id": "db", "question": "Database?", "options": ["Postgres", "SQLite"]}]})),
+            ..MessageRow::default()
+        };
+        let messages = [mirror.clone()];
+        let lookup = |id: &str| (id == "p1").then_some(&origin);
+        let card = relay_ask_card(&text, &messages, lookup).expect("THE origin card");
+        assert!(matches!(&card, SessionChatRow::Plan { id, session_id, .. } if id == "p1" && session_id == "c1"));
+        // Not synced, another child's origin, a report, a plain relay: no card.
+        assert!(relay_ask_card(&text, &messages, |_| None).is_none());
+        let stranger = MessageRow { session_id: "c2".into(), ..origin.clone() };
+        assert!(relay_ask_card(&text, &messages, |_| Some(&stranger)).is_none());
+        let report = format!("Report from Split (session c1, ended): {body}");
+        assert!(relay_ask_card(&report, &messages, lookup).is_none());
+        assert!(relay_ask_card("Message from Split (session c1): All green.", &messages, lookup).is_none());
+        // A card row is the IDE's; without one the bubble reads the text.
+        let session = TranscriptSender { kind: SenderKind::Session, id: "c1".into(), name: "Split".into(), link: Some("c1".into()) };
+        let other = layout(TranscriptSide::Other, Some(session), true, true);
+        let asked = RowFacts { ask_card: true, ..facts(RowContent::Prompt(&text), Some(&other), 8., false) };
+        assert!(matches!(chat_row(&asked), ChatRowInput::Host { .. }));
+        let ChatRowInput::Message { body, name, .. } = chat_row(&facts(RowContent::Prompt(&text), Some(&other), 8., false)) else { panic!("a bubble") };
+        assert_eq!(body, "Proposes a plan:\n\nSplit the PR.");
+        assert_eq!(name.as_deref(), Some("Split"));
     }
 
     /// #EXP-2071: an Express row and a press are the IDE's rows.

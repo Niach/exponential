@@ -242,6 +242,8 @@ impl SteerSessionView {
             no_feed_scroll: gpui::ScrollHandle::new(),
             offline_line: None,
             conv_memo: None,
+            relay_asks: HashMap::new(),
+            relay_asks_key: None,
             queue_from: None,
             own_asks: Vec::new(),
             conv_base: 0,
