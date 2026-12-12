@@ -955,6 +955,18 @@ impl SurfaceView {
         self.surface.set_data(path, value)
     }
 
+    /// #EXP-2555: [`Self::set_data_in_render`] for several pointers, the
+    /// surface counting them in one pass ([`eui_core::surface::Surface::set_data_all`]);
+    /// the values already there are no writes.
+    pub fn set_data_all_in_render(&mut self, writes: Vec<(String, serde_json::Value)>) -> Result<(), String> {
+        let writes: Vec<(String, serde_json::Value)> = writes.into_iter().filter(|(path, value)| self.note_data(path, Some(value))).collect();
+        if writes.is_empty() {
+            return Ok(());
+        }
+        self.changed = true;
+        self.surface.set_data_all(writes)
+    }
+
     /// #VAPP-288: a PROGRAMMATIC write (a package action's `sets`): like
     /// [`SurfaceView::set_data`], and it bumps the surface's write epoch, so
     /// a focused field bound to `path` adopts the value.

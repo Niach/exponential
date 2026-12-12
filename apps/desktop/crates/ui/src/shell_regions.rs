@@ -597,6 +597,57 @@ fn shaped(input: &IdeSidebarInput, glyphs: &HashMap<String, Glyph>, extras: &Row
     value
 }
 
+/// #EXP-2555: the `selected` flags of `shown` (a [`shaped`] document) that
+/// `sidebar` (the fixture's rows for a new screen) flips, as pointers into
+/// `shown`; `None` when the rows differ by more than their flags (a row
+/// came, went or moved, or a Pull requests row's flag flipped: that tree is
+/// built into the document, not bound).
+fn selection_flips(shown: &Value, sidebar: &uicore_model::ide::IdeSidebar) -> Option<Vec<(String, bool)>> {
+    fn list<'a>(shown: &Value, path: &str, rows: impl ExactSizeIterator<Item = (&'a str, bool)>, out: &mut Vec<(String, bool)>) -> Option<()> {
+        let have = shown.pointer(path)?.as_array()?;
+        if have.len() != rows.len() {
+            return None;
+        }
+        for (ix, (row, (id, selected))) in have.iter().zip(rows).enumerate() {
+            if row["id"].as_str() != Some(id) {
+                return None;
+            }
+            // A row without the flag (the Active label) is not selected.
+            if row["selected"].as_bool().unwrap_or(false) != selected {
+                out.push((format!("{path}/{ix}/selected"), selected));
+            }
+        }
+        Some(())
+    }
+    let mut out = Vec::new();
+    list(shown, "/nav", sidebar.nav.iter().map(|r| (r.id.as_str(), r.selected)), &mut out)?;
+    list(shown, "/devices", sidebar.devices.iter().map(|r| (r.id.as_str(), r.selected)), &mut out)?;
+    list(shown, "/ci", sidebar.ci.iter().map(|r| (r.id.as_str(), r.selected)), &mut out)?;
+    let teams = shown["teams"].as_array()?;
+    if teams.len() != sidebar.teams.len() {
+        return None;
+    }
+    // The tree's rows: every team's rows, then (with any) the Active label
+    // and the Active rows (`tree_rows`).
+    let mut tree = Vec::new();
+    for (ix, team) in sidebar.teams.iter().enumerate() {
+        list(shown, &format!("/teams/{ix}/rows"), team.rows.iter().map(|r| (r.id.as_str(), r.selected)), &mut out)?;
+        tree.extend(team.rows.iter().map(|r| (r.id.clone(), r.selected)));
+    }
+    list(shown, "/active", sidebar.active.iter().map(|r| (r.id.as_str(), r.selected)), &mut out)?;
+    if !sidebar.active.is_empty() {
+        tree.push(("active".to_string(), false));
+        tree.extend(sidebar.active.iter().map(|r| (format!("{ACTIVE_KEY}{}", r.id), r.selected)));
+    }
+    list(shown, "/tree", tree.iter().map(|(id, selected)| (id.as_str(), *selected)), &mut out)?;
+    // The Pull requests rows are host-built nodes: any flip there rebuilds them.
+    let prs = shown["prs"].as_array()?;
+    if prs.len() != sidebar.prs.len() || prs.iter().zip(&sidebar.prs).any(|(row, pr)| row["id"].as_str() != Some(pr.id.as_str()) || row["selected"].as_bool().unwrap_or(false) != pr.selected) {
+        return None;
+    }
+    Some(out)
+}
+
 /// A glyph wearing a team's mark: `ide:marked:<row>|<team mark>|<glyph>`.
 const TEAM_MARKED: &str = "ide:marked:";
 
@@ -899,11 +950,55 @@ impl SidebarRegion {
         let board = active_board_id(nav, cx);
         self.input.screen = screen_key(screen.as_ref(), board.as_deref(), cx);
         self.extras.getting_started = crate::getting_started::getting_started_visible(nav, cx);
+        // #EXP-2555: only `selected` flags flipped: those leaves alone, not
+        // the whole document reshaped and diffed.
+        if let Some(flips) = self.flipped_rows() {
+            self.write_flips(flips, cx);
+            self.repaint_computer(cx);
+            return true;
+        }
         self.in_render = true;
         self.push(cx);
         self.in_render = false;
         self.repaint_computer(cx);
         true
+    }
+
+    /// #EXP-2555: the rows whose `selected` flag the screen just flipped, as
+    /// (pointer under `/shell/ide`, flag); `None` = more than the flags
+    /// moved (a row came or went, a Pull requests row lit, Getting started,
+    /// a folder edit) and the rows need a whole [`Self::push`].
+    fn flipped_rows(&self) -> Option<Vec<(String, bool)>> {
+        if self.focus_pending || *self.editing.borrow() != self.input.editing_folder {
+            return None;
+        }
+        let shown = self.shown.as_ref()?;
+        if shown["gettingStarted"] != json!(self.extras.getting_started) {
+            return None;
+        }
+        selection_flips(shown, &ide_sidebar(&self.input))
+    }
+
+    /// Writes [`Self::flipped_rows`] into the shown rows and the document
+    /// (from the rail's render: the frame picks them up).
+    fn write_flips(&mut self, flips: Vec<(String, bool)>, cx: &mut gpui::Context<Self>) {
+        if flips.is_empty() {
+            return;
+        }
+        let Some(shown) = self.shown.as_mut() else { return };
+        for (pointer, on) in &flips {
+            if let Some(flag) = shown.pointer_mut(pointer) {
+                *flag = json!(on);
+            }
+        }
+        #[cfg(test)]
+        {
+            self.data_writes += 1;
+        }
+        self.view.update(cx, |view, _| {
+            let _span = tracing::trace_span!("rail.set_data").entered();
+            let _ = view.set_data_all_in_render(flips.into_iter().map(|(pointer, on)| (format!("/shell/ide{pointer}"), json!(on))).collect());
+        });
     }
 
     /// #LOGS-11: the rows stand; only the Computer button may have moved.
@@ -2907,6 +3002,59 @@ mod tests {
         let rows = value["teams"][0]["rows"].as_array().unwrap();
         assert_eq!(rows.iter().find(|r| r["id"] == "b1").unwrap()["menu"], "board");
         assert_eq!(rows.iter().find(|r| r["id"] == "a1").unwrap()["menu"], "agent");
+    }
+
+    /// #EXP-2555: a screen change written as its flipped `selected` flags
+    /// alone gives the rows a whole reshape gives; one that moves more than
+    /// the flags (a row comes or goes, a Pull requests row lights) asks for
+    /// the reshape.
+    #[test]
+    fn selection_flips_equal_a_whole_reshape() {
+        let item = |kind: &str, id: &str| IdeItemInput { kind: kind.into(), id: id.into(), name: id.into(), icon: String::new(), session_ids: if kind == "session" { vec![format!("{id}-child")] } else { Vec::new() }, ..Default::default() };
+        let layout = vec![
+            IdeLayoutEntry { id: "f1".into(), kind: "folder".into(), target_id: None, parent_id: None, name: Some("Work".into()), sort_order: 1. },
+            IdeLayoutEntry { id: "e1".into(), kind: "item".into(), target_id: Some("b2".into()), parent_id: Some("f1".into()), name: None, sort_order: 2. },
+        ];
+        let team = |id: &str, open: bool| IdeTeamInput { id: id.into(), name: id.into(), mark: String::new(), open, owner: true, items: vec![item("board", &format!("{id}b1")), item("board", "b2"), item("agent", &format!("{id}a1")), item("session", &format!("{id}s1")), item("repository", &format!("{id}r1"))], layout: layout.clone() };
+        let input = IdeSidebarInput {
+            devices: vec![IdeDeviceInput { id: "d1".into(), name: "Mint".into(), icon: String::new(), online: true, team_mark: None }],
+            devices_open: true,
+            teams: vec![team("t1", true), team("t2", true), team("t3", false)],
+            active: vec![IdeActiveInput { id: "c1".into(), title: "Chat".into(), icon: String::new(), session_ids: vec!["c1x".into()], team_mark: None, team: Some("t1".into()) }],
+            assistant: Some(uicore_model::ide::IdeAssistantInput { id: "as1".into(), name: "Bro".into(), unread: 0, needs_you: false }),
+            repos: vec![IdeRepoInput { id: "rp".into(), name: "rp".into(), prs: vec![IdePrInput { id: "pr1".into(), identifier: "#1".into(), title: "One".into(), subtitle: "a → b".into(), depth: 0, session: Some("prchat".into()) }] }],
+            drafts: 0,
+            needs_you: 0,
+            ..Default::default()
+        };
+        let screens = [
+            "home", "chats", "ci", "drafts", "needs-you", "board:t1b1", "board:t2b1", "board:b2", "board:t3b1", "agent:t1a1", "agent:as1", "chat:t1s1", "session:t2s1-child", "chat:c1", "session:c1x",
+            "repo:t1r1", "repo:rp", "chat:prchat", "device:d1", "device-settings:d1", "settings",
+        ];
+        let extras = RowExtras::default();
+        let mut quick = 0;
+        for from in screens {
+            for to in screens {
+                let mut shown = shaped(&IdeSidebarInput { screen: from.into(), ..input.clone() }, &HashMap::new(), &extras);
+                let next = IdeSidebarInput { screen: to.into(), ..input.clone() };
+                let whole = shaped(&next, &HashMap::new(), &extras);
+                let Some(flips) = selection_flips(&shown, &ide_sidebar(&next)) else {
+                    let moved = [from, to].iter().any(|s| matches!(*s, "drafts" | "needs-you" | "repo:rp" | "chat:prchat"));
+                    assert!(moved, "{from} → {to}: only flags moved, yet a whole reshape");
+                    continue;
+                };
+                for (pointer, on) in flips {
+                    *shown.pointer_mut(&pointer).expect("a shown flag") = json!(on);
+                }
+                assert_eq!(shown, whole, "{from} → {to}");
+                quick += 1;
+            }
+        }
+        assert!(quick > 250, "{quick} quick switches");
+        // Board → board: the two rows' flags, in their team's rows and the tree.
+        let shown = shaped(&IdeSidebarInput { screen: "board:t1b1".into(), ..input.clone() }, &HashMap::new(), &extras);
+        let flips = selection_flips(&shown, &ide_sidebar(&IdeSidebarInput { screen: "board:t2b1".into(), ..input.clone() })).unwrap();
+        assert_eq!(flips.len(), 4, "{flips:?}");
     }
 
     /// #EXP-2171 (sidebar-tree.json `repositoryRow`): a repository row opens

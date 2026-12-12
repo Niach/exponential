@@ -292,3 +292,26 @@ fn a_row_moved_to_the_top_rewrites_the_shifted_rows_in_one_pass() {
         assert_same(&mut live, &mut fresh, &format!("{height:?}: after the row moved"));
     }
 }
+
+/// #EXP-2555: a few flags written at once (`set_data_all`, the desktop
+/// rail's re-selected rows) rebuild just their rows and lay out like a
+/// fresh surface with the same data.
+#[test]
+fn several_flags_written_at_once_rebuild_their_rows() {
+    let mut data = doc(30);
+    data["tree"][3]["hover"] = json!(true);
+    let mut live = surface(None, &data);
+    let mut m = fixed();
+    live.layout(&mut m);
+    let per_row = row_nodes(&mut live, "r3").max(row_nodes(&mut live, "r4"));
+    live.set_data_all(vec![("/doc/tree/3/hover".into(), json!(false)), ("/doc/tree/4/hover".into(), json!(true))]).unwrap();
+    let out = live.layout(&mut m);
+    assert!(out.built_nodes as usize <= 2 * per_row + 4, "built {} nodes (a row is {per_row})", out.built_nodes);
+    data["tree"][3]["hover"] = json!(false);
+    data["tree"][4]["hover"] = json!(true);
+    let mut fresh = surface(None, &data);
+    assert_same(&mut live, &mut fresh, "after two flags at once");
+    // A refused write stops there; the writes before it stand.
+    assert!(live.set_data_all(vec![("/doc/tree/5/hover".into(), json!(true)), ("/doc/tree/999/hover".into(), json!(true))]).is_err());
+    assert_eq!(live.data()["doc"]["tree"][5]["hover"], json!(true));
+}
