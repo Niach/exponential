@@ -380,7 +380,7 @@ export function registerTeamTools(scope: ToolScope) {
   server.registerTool(
     `exponential_repositories_configure_ci`,
     {
-      description: `Switch Exponential's own CI on or off for a team repository (enabled); actionsRunners = the team's runner devices also serve its GitHub Actions; requiredChecks = check names the merge train also requires (replaces the list). The member who shared the repository or a team owner. Logged as a repository.ci_configured team event.`,
+      description: `Switch Exponential's own CI on or off for a team repository (enabled); actionsRunners = the team's runner devices also serve its GitHub Actions (independent of enabled; runs-on: [self-hosted, exp-actions-runner]; the GitHub App needs Administration: write); requiredChecks = check names the merge train also requires (replaces the list). The member who shared the repository or a team owner. Logged as a repository.ci_configured team event.`,
       inputSchema: strictInput({
         repositoryId: uuidString,
         enabled: z.boolean(),

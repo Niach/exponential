@@ -806,10 +806,23 @@ describe.skipIf(!ready.ok)(`eCode CI`, { timeout: 30_000 }, () => {
         repositoryId: f.repositoryId,
         fullName: `org/${f.slug}`,
         url: `https://github.com/org/${f.slug}`,
-        labels: [`self-hosted`, `linux`, `exp-linux`],
+        // #FEED-380: `exp-actions-runner` on every device's runner.
+        labels: [`self-hosted`, `exp-actions-runner`, `linux`, `exp-linux`],
         name: `danny-s-mint-${f.slug}`,
+        // #FEED-378: the device's cap and pause ride along (defaults for an older row); Docker hidden.
+        memoryMaxMb: 8192,
+        pauseWhenBusy: true,
+        docker: false,
       },
     ])
+    // #FEED-378: the owner opts the Docker socket in (kept when a client omits it).
+    const { ciRouter } = await import(`@/lib/trpc/ci`)
+    const caller = ciRouter.createCaller({ session: { user: { id: f.userId } }, db, request: new Request(`http://x.test`) } as never)
+    const settings = { deviceId: f.deviceId, enabled: true, labels: [`exp-linux`], slots: 2, timeoutMin: 60, memoryMaxMb: 4096, pauseWhenBusy: false }
+    expect((await caller.setRunner({ ...settings, actionsDocker: true })).runner).toMatchObject({ actionsDocker: true })
+    expect((await caller.setRunner(settings)).runner).toMatchObject({ actionsDocker: true })
+    expect(await ar.actionsRunnerTargets(f.userId, f.deviceId)).toMatchObject([{ memoryMaxMb: 4096, pauseWhenBusy: false, docker: true }])
+    expect((await caller.setRunner({ ...settings, actionsDocker: false })).runner.actionsDocker).toBeUndefined()
     const minted: string[] = []
     ar.setRunnerTokenSourceForTests({
       mint: async (repo, kind) => {

@@ -220,6 +220,15 @@ pub struct ActionsRunnerTarget {
     pub url: String,
     pub labels: Vec<String>,
     pub name: String,
+    /// #FEED-378: the runner's memory cap (MiB); absent from an older server.
+    #[serde(default)]
+    pub memory_max_mb: Option<u64>,
+    /// #FEED-380: no new registration while a game runs.
+    #[serde(default)]
+    pub pause_when_busy: bool,
+    /// #FEED-378: the jobs may use the host's Docker socket (absent = hidden).
+    #[serde(default)]
+    pub docker: bool,
 }
 
 /// `ci.actionsRunners`: what this device registers `actions/runner` for.

@@ -1324,6 +1324,9 @@ export interface DeviceRunnerSettings {
   timeoutMin: number
   memoryMaxMb?: number
   pauseWhenBusy?: boolean
+  /** #FEED-378: the GitHub Actions runner's jobs may use the host's Docker
+   *  socket (root-equal on the host); unset = hidden from them. */
+  actionsDocker?: boolean
 }
 
 // #EXP-1617: `repositories.ci_config`.

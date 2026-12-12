@@ -299,6 +299,8 @@ export const ciRouter = router({
           .refine((mb) => mb % RUNNER_LIMITS.memoryMaxMb.step === 0, `A multiple of ${RUNNER_LIMITS.memoryMaxMb.step} MB`)
           .optional(),
         pauseWhenBusy: z.boolean().optional(),
+        // #FEED-378: omitted = kept (the clients' settings forms never send it).
+        actionsDocker: z.boolean().optional(),
       })
     )
     .mutation(async ({ ctx, input }) => {
@@ -320,6 +322,7 @@ export const ciRouter = router({
         timeoutMin: input.timeoutMin,
         memoryMaxMb: input.memoryMaxMb ?? device.runner?.memoryMaxMb ?? RUNNER_DEFAULTS.memoryMaxMb,
         pauseWhenBusy: input.pauseWhenBusy ?? device.runner?.pauseWhenBusy ?? RUNNER_DEFAULTS.pauseWhenBusy,
+        ...((input.actionsDocker ?? device.runner?.actionsDocker) ? { actionsDocker: true } : {}),
       }
       const updated = await ctx.db.update(devices).set({ runner }).where(mine).returning({ id: devices.id })
       if (updated.length === 0) throw new TRPCError({ code: `NOT_FOUND`, message: `Device not found` })

@@ -171,12 +171,58 @@ impl JobSandbox {
 
     /// The step's argv: scope, then helper, then the shell.
     fn wrap(&self, base: &Command) -> Vec<OsString> {
-        let mut argv = scope_args(self.scope, self.containment.memory_max_mb);
-        argv.extend(helper_argv(&self.containment));
-        argv.push(base.get_program().to_owned());
-        argv.extend(base.get_args().map(|arg| arg.to_owned()));
-        argv
+        contained_argv(self.scope, &self.containment, base)
     }
+}
+
+fn contained_argv(scope: ScopeMode, containment: &Containment, base: &Command) -> Vec<OsString> {
+    let mut argv = scope_args(scope, containment.memory_max_mb);
+    argv.extend(helper_argv(containment));
+    argv.push(base.get_program().to_owned());
+    argv.extend(base.get_args().map(|arg| arg.to_owned()));
+    argv
+}
+
+/// #FEED-378: `base` (a long-lived process: the GitHub Actions runner) under
+/// a step's containment: its own systemd user scope (MemoryMax, CPUWeight=1)
+/// where this host has one, the namespace sandbox when `containment` names a
+/// helper, SCHED_IDLE + nice 19. `base`'s environment and directory carry over.
+pub fn contain(base: &Command, containment: &Containment) -> Command {
+    let argv = contained_argv(scope_mode(), containment, base);
+    let mut command = Command::new(&argv[0]);
+    command.args(&argv[1..]);
+    if let Some(dir) = base.get_current_dir() {
+        command.current_dir(dir);
+    }
+    for (key, value) in base.get_envs() {
+        match value {
+            Some(value) => command.env(key, value),
+            None => command.env_remove(key),
+        };
+    }
+    idle(&mut command);
+    command
+}
+
+/// SCHED_IDLE + nice 19 for `command` and everything it starts (Linux).
+fn idle(command: &mut Command) {
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::unix::process::CommandExt;
+        // SAFETY: async-signal-safe syscalls only (sched_setscheduler,
+        // setpriority) between fork and exec; no allocation. Inherited by
+        // systemd-run, the helper and the step.
+        unsafe {
+            command.pre_exec(|| {
+                let param = libc::sched_param { sched_priority: 0 };
+                libc::sched_setscheduler(0, libc::SCHED_IDLE, &param);
+                libc::setpriority(libc::PRIO_PROCESS, 0, 19);
+                Ok(())
+            });
+        }
+    }
+    #[cfg(not(target_os = "linux"))]
+    let _ = command;
 }
 
 impl Sandbox for JobSandbox {
@@ -189,21 +235,7 @@ impl Sandbox for JobSandbox {
         let argv = self.wrap(&base);
         let mut command = Command::new(&argv[0]);
         command.args(&argv[1..]).current_dir(cwd);
-        #[cfg(target_os = "linux")]
-        {
-            use std::os::unix::process::CommandExt;
-            // SAFETY: async-signal-safe syscalls only (sched_setscheduler,
-            // setpriority) between fork and exec; no allocation. Inherited by
-            // systemd-run, the helper and the step.
-            unsafe {
-                command.pre_exec(|| {
-                    let param = libc::sched_param { sched_priority: 0 };
-                    libc::sched_setscheduler(0, libc::SCHED_IDLE, &param);
-                    libc::setpriority(libc::PRIO_PROCESS, 0, 19);
-                    Ok(())
-                });
-            }
-        }
+        idle(&mut command);
         command
     }
 

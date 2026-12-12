@@ -65,7 +65,7 @@ public enum RepoCi {
             case .actionsRunners:
                 SwitchCopy(
                     label: "GitHub Actions on team devices",
-                    description: "Team devices with a CI runner also run this repository's GitHub Actions jobs."
+                    description: "Team devices with a CI runner also run this repository's GitHub Actions jobs. Jobs reach the device's network; on a Mac they also see its files."
                 )
             case .pullRequestSecrets:
                 SwitchCopy(
