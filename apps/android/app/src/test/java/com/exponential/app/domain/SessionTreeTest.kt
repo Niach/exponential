@@ -1009,4 +1009,24 @@ class SessionTreeTest {
         assertEquals(listOf(PlanPage.Picture("arch", "/api/attachments/att-1"), PlanPage.Picture("wip", "upload:wip")), first.sources)
         assertEquals(first.sources, DecisionCard.page(first).pictures)
     }
+
+    /** #EXP-2740: a question / plan row carries the card's `answerAnnotations` (read tolerantly, empty drawings dropped). */
+    @Test
+    fun `ask rows carry answerAnnotations`() {
+        val card = Json.parseToJsonElement(
+            """{"kind": "question", "question": "Which?", "options": ["A"], "answer": "A",
+               "answerAttachments": [{"id": "a1", "name": "annotated.png", "image": true}],
+               "answerAnnotations": [{"attachmentId": "a1", "source": {"attachmentId": "s1", "label": null}, "width": 10, "height": 10,
+                 "marks": [{"kind": "box", "color": "blue", "from": [0.1, 0.1], "to": [0.2, 0.2]}]},
+                 {"attachmentId": "a2", "source": {"attachmentId": "s2"}, "width": 10, "height": 10, "marks": []}, 7]}""",
+        ).jsonObject
+        val message = SessionTree.Message(
+            id = "m1", sessionId = "r1", authorKind = "agent", authorId = null, body = "", card = card,
+            answeredAt = "2027-01-15T08:00:00.000Z", consumedAt = null, createdAt = "2027-01-15T08:00:00.000Z", authorSessionId = "r1",
+        )
+        val row = SessionTree.askRow(message) as SessionTree.SessionChatRow.Question
+        assertEquals(1, row.answerAnnotations.size)
+        assertEquals(Annotation.Source("s1", null), row.answerAnnotations[0].source)
+        assertEquals(listOf(Annotation.Mark.Box("blue", Annotation.Point(0.1, 0.1), Annotation.Point(0.2, 0.2))), row.answerAnnotations[0].marks)
+    }
 }

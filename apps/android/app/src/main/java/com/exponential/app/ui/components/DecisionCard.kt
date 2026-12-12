@@ -74,6 +74,7 @@ import com.exponential.app.ui.chat.CardButtonLook
 import com.exponential.app.ui.chat.CardSurfaceHandle
 import com.exponential.app.ui.chat.CardSurfaceView
 import com.exponential.app.ui.markdown.LocalMarkdownImageClick
+import kotlinx.serialization.json.JsonArray
 import com.exponential.app.ui.plan.PlanPictureGroup
 import com.exponential.app.ui.chat.ChatAnswer
 import com.exponential.app.ui.chat.ChatPlanDecision
@@ -127,6 +128,9 @@ class DecisionDraft {
 
     /** #EXP-2324 ATTACH: THE card's ONE strip (pictures and files). */
     val attachments = mutableStateListOf<com.exponential.app.domain.PendingAttachment>()
+
+    /** #EXP-2740: the strip's ANNOTATED entries (by [PendingAttachment.key]). */
+    val annotated = androidx.compose.runtime.mutableStateMapOf<String, DecisionAnnotation>()
 
     /** #EXP-2550: answer fields that open already expanded (a specimen's
      *  seeded field holding text); a field otherwise opens on a tap. */
@@ -271,7 +275,8 @@ fun DecisionCardView(
     // footer; the body gives way and scrolls the field into view.
     val answerFocus = remember(ask.id) { mutableStateOf<String?>(null) }
     val typing = answerFocus.value != null && !model.answered
-    CompositionLocalProvider(LocalAnswerFocus provides answerFocus) {
+    // #EXP-2740: the card's pictures open THE viewer (Annotate while it waits).
+    CompositionLocalProvider(LocalAnswerFocus provides answerFocus) { DecisionPictureHost(model, draft, { DecisionCard.stepField(model.steps, model.pages, step) }) {
         Column(
             modifier = modifier
                 .fillMaxWidth()
@@ -319,7 +324,7 @@ fun DecisionCardView(
                 decider = decider,
             )
         }
-    }
+    } }
 }
 
 /** The header: row 1 = the dot, the muted caption, the counter and glyphs;
@@ -802,7 +807,10 @@ private fun DecisionReview(
 @Composable
 internal fun DecisionAttachments(model: DecisionModel, draft: DecisionDraft) {
     if (model.answered) {
-        AnswerAttachmentsView(model.plan?.answerAttachments ?: model.question?.answerAttachments.orEmpty())
+        AnswerAttachmentsView(
+            model.plan?.answerAttachments ?: model.question?.answerAttachments.orEmpty(),
+            annotations = model.plan?.answerAnnotations ?: model.question?.answerAnnotations.orEmpty(),
+        )
     } else {
         DecisionAttachmentStrip(draft, enabled = true)
     }
@@ -867,20 +875,22 @@ internal class DecisionDecider(
         state = if (ok) AnswerState.Acked else null
         if (ok) {
             this.draft.attachments.clear()
+            this.draft.annotated.clear()
             onDecided()
         }
     }
 
-    private fun decide(thing: String, send: (attachmentIds: List<String>?) -> Unit) {
+    private fun decide(thing: String, send: (attachmentIds: List<String>?, annotations: JsonArray?) -> Unit) {
         val sessionId = model.plan?.sessionId ?: model.question?.sessionId
         state = AnswerState.Sending
         if (draft.attachments.isEmpty() || sessionId == null) {
-            send(null)
+            send(null, null)
             return
         }
         scope.launch {
             draft.uploadAttachments(context, sessionId, thing)
-                .onSuccess { ids -> send(ids) }
+                // #EXP-2740: the drawings name their uploaded PNGs.
+                .onSuccess { ids -> send(ids, draft.annotationsJson()) }
                 .onFailure { failure ->
                     state = null
                     toaster?.error(failure.message ?: "Couldn't answer the $thing")
@@ -923,14 +933,14 @@ internal class DecisionDecider(
         val question = model.question ?: return
         if (!canAnswer) return
         val labels = questionLabels
-        decide("question") { ids ->
-            actions.onAnswer(question.id, AskAnswer(PlanCard.joinAnswers(labels), labels, surfaceHandle?.snapshot(), ids), settle)
+        decide("question") { ids, annotations ->
+            actions.onAnswer(question.id, AskAnswer(PlanCard.joinAnswers(labels), labels, surfaceHandle?.snapshot(), ids, annotations), settle)
         }
     }
 
     fun requestChanges() {
         val plan = model.plan ?: return
-        decide("plan") { ids ->
+        decide("plan") { ids, annotations ->
             actions.onDecidePlan(
                 plan.id,
                 PlanAnswer(
@@ -940,6 +950,7 @@ internal class DecisionDecider(
                     answers = draft.answers(model).filterValues { it.isNotEmpty() }.takeIf { it.isNotEmpty() },
                     surfaceData = surfaceHandle?.snapshot(),
                     attachmentIds = ids,
+                    annotations = annotations,
                 ),
                 settle,
             )
@@ -949,7 +960,7 @@ internal class DecisionDecider(
     fun approve(fresh: Boolean) {
         val plan = model.plan ?: return
         val answers = draft.answers(model)
-        decide("plan") { ids ->
+        decide("plan") { ids, annotations ->
             actions.onDecidePlan(
                 plan.id,
                 PlanAnswer(
@@ -959,6 +970,7 @@ internal class DecisionDecider(
                     answers = answers.filterValues { it.isNotEmpty() }.takeIf { it.isNotEmpty() },
                     surfaceData = surfaceHandle?.snapshot(),
                     attachmentIds = ids,
+                    annotations = annotations,
                 ),
                 settle,
             )

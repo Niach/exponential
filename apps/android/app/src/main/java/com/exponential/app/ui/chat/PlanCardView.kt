@@ -488,6 +488,7 @@ internal fun ColumnScope.PlanAskCard(
             com.exponential.app.ui.components.AnswerAttachmentsView(
                 plan?.answerAttachments ?: question?.answerAttachments.orEmpty(),
                 Modifier.padding(top = 4.dp),
+                annotations = plan?.answerAnnotations ?: question?.answerAnnotations.orEmpty(),
             )
         } else if (plan != null) {
             // FEED-140 (chats.json TRANSCRIPT): a WAITING plan is always

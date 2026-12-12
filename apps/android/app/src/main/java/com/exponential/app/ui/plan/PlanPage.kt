@@ -59,6 +59,7 @@ import com.exponential.app.ui.components.composerDropTarget
 import com.exponential.app.ui.components.rememberDecisionAttach
 import com.exponential.app.ui.components.rememberDecisionDecider
 import com.exponential.app.ui.components.DecisionDrafts
+import com.exponential.app.ui.components.DecisionPictureHost
 import com.exponential.app.ui.components.DecisionFooterRow
 import com.exponential.app.ui.components.DecisionModel
 import com.exponential.app.ui.components.DecisionPager
@@ -157,16 +158,6 @@ fun PlanPageContent(
     val draft = remember(row.id) { DecisionDrafts.of(row.id) }
     var step by rememberSaveable(row.id) { mutableIntStateOf(initialStep) }
     val surfaceHandle = remember(row.id) { CardSurfaceHandle() }
-    // THE lightbox: the page groups' loaded pictures, then the pages' inline ones.
-    val pictures = remember(model) {
-        val inline = PlanPage.pictures(model.pages.mapNotNull { it.text }.joinToString("\n\n"))
-        (model.pages.flatMap { it.pictures }.filterNot { it.src.startsWith(PlanCard.UPLOAD_SCHEME) } + inline)
-            .distinctBy { it.src }
-    }
-    var lightbox by remember { mutableStateOf<Int?>(null) }
-    val openPicture: (String) -> Unit = { src ->
-        lightbox = pictures.indexOfFirst { it.src == src }.coerceAtLeast(0)
-    }
     val actions = remember(onDecidePlan) {
         DecisionActions(
             onAnswer = { _, _, settled -> settled(false) },
@@ -182,6 +173,8 @@ fun PlanPageContent(
     val attach = rememberDecisionAttach(draft, enabled = waiting) { DecisionCard.stepField(model.steps, model.pages, step) }
     val over = attach.drop?.over == true
     val decider = rememberDecisionDecider(model, draft, actions, surfaceHandle)
+    // THE lightbox (#EXP-2740: Annotate while the plan waits) over every card picture.
+    DecisionPictureHost(model, draft, { DecisionCard.stepField(model.steps, model.pages, step) }) {
     Column(
         modifier
             .fillMaxSize()
@@ -232,7 +225,7 @@ fun PlanPageContent(
                 }
             }
             PlanStepper(model.steps, step)
-            CompositionLocalProvider(LocalMarkdownImageClick provides openPicture) {
+            run {
                 DecisionPager(
                     model = model,
                     draft = draft,
@@ -282,10 +275,7 @@ fun PlanPageContent(
             )
         }
     }
-    lightbox?.let { start ->
-        PlanLightbox(pictures = pictures, start = start, onDismiss = { lightbox = null })
     }
-    BackHandler(enabled = lightbox != null) { lightbox = null }
 }
 
 /** THE genUI Stepper (its exponential look), collapsed on phones:
@@ -529,12 +519,3 @@ fun PlanOutlineList(
     }
 }
 
-/** THE lightbox: every plan picture in document order in THE picture
- *  viewer (EXP-1586): zoomable, `‹ i / n ›`; the close glyph or Back closes. */
-@Composable
-private fun PlanLightbox(pictures: List<PlanPage.Picture>, start: Int, onDismiss: () -> Unit) {
-    val items = remember(pictures) {
-        pictures.map { PictureViewerItem(id = attachmentIdFromUrl(it.src) ?: it.src, src = it.src, label = it.alt) }
-    }
-    PictureViewer(items = items, start = start, onClose = onDismiss)
-}

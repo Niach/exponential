@@ -1,6 +1,11 @@
 package com.exponential.app.ui.work
 
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
+import com.exponential.app.domain.Annotation
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -83,8 +88,17 @@ import kotlinx.coroutines.withContext
 // picture rests, a horizontal swipe (no wrap); a step opens the next picture
 // at rest. Closing = ✕ or Back. A camera photo shows upright (its EXIF turn).
 
-/** One picture: [id] = the attachment id (the zoom's reset key), [src] its relative URL. */
-data class PictureViewerItem(val id: String, val src: String, val label: String)
+/** One picture: [id] = the attachment id (the zoom's reset key), [src] its relative URL.
+ *  #EXP-2740: [bytes] = a picture held on this device (a strip entry, a
+ *  specimen sample: drawn from them, never fetched); [annotate] = it belongs
+ *  to a waiting card this viewer can answer (the header's Annotate). */
+data class PictureViewerItem(
+    val id: String,
+    val src: String,
+    val label: String,
+    val bytes: ByteArray? = null,
+    val annotate: AnnotateTarget? = null,
+)
 
 /** What the viewer opens: a set of pictures and the one it starts at. */
 data class PictureViewerSet(val items: List<PictureViewerItem>, val start: Int = 0)
@@ -100,10 +114,22 @@ fun PictureViewer(items: List<PictureViewerItem>, start: Int = 0, onClose: () ->
     // The shown picture is off its rest view: the set does not step.
     var zoomed by remember { mutableStateOf(false) }
     LaunchedEffect(pager.currentPage) { zoomed = false }
+    // #EXP-2740: the picture being annotated (annotate mode), null = viewing.
+    val opening = items.getOrNull(start.coerceIn(0, items.lastIndex))?.takeIf { it.annotate?.start == true }
+    var annotating by remember { mutableStateOf(opening) }
     Dialog(
         onDismissRequest = onClose,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
     ) {
+        annotating?.let { item ->
+            val target = item.annotate ?: return@let
+            Annotator(item, target, onClose = { done ->
+                // Add to answer closes the viewer; Cancel goes back to it
+                // (or closes it when it opened straight into annotating).
+                if (done || opening != null) onClose() else annotating = null
+            })
+            return@Dialog
+        }
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -157,6 +183,22 @@ fun PictureViewer(items: List<PictureViewerItem>, start: Int = 0, onClose: () ->
                     tint = Color.White,
                     borderless = true,
                 )
+                // #EXP-2740: Annotate, only for a picture of a card this viewer can answer.
+                items.getOrNull(pager.currentPage)?.takeIf { it.annotate != null }?.let { item ->
+                    Row(
+                        modifier = Modifier
+                            .align(Alignment.CenterEnd)
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable(role = Role.Button) { annotating = item }
+                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                            .testTag(Annotation.TestIds.ANNOTATE),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(ExpIcons.annotate, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+                        Text(Annotation.Copy.ANNOTATE, style = MaterialTheme.typography.bodyMedium, color = Color.White)
+                    }
+                }
             }
             // #EXP-1948: the image menu's toasts over the viewer's window.
             OverlayToastHost()
@@ -213,7 +255,7 @@ private fun PictureViewerPage(item: PictureViewerItem, current: Boolean, onZoome
     }
     val attachmentId = remember(item.src) { attachmentIdFromUrl(item.src) }
     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        if (attachmentId == null) {
+        if (attachmentId == null || item.bytes != null) {
             CoilPicture(item, state, onZoomed)
         } else {
             val load = rememberTallImage(attachmentId)
@@ -238,7 +280,10 @@ private fun ZoomablePicture(
     // #EXP-1948: the picture on screen answers a long press with the image menu.
     val context = LocalContext.current
     var menu by remember(item.id) { mutableStateOf(false) }
-    val bytes = remember(item.src) { attachmentIdFromUrl(item.src)?.let { attachmentImageBytes(context, it) } ?: imageBytesForSrc(context, item.src) }
+    val bytes = remember(item.src, item.bytes) {
+        item.bytes?.let { held -> com.exponential.app.ui.components.ImageBytes { held } }
+            ?: attachmentIdFromUrl(item.src)?.let { attachmentImageBytes(context, it) } ?: imageBytesForSrc(context, item.src)
+    }
     Box(Modifier.fillMaxSize().imageLongPress(enabled = true) { menu = true }) {
         ZoomableImageView(
             naturalSize = naturalSize,
@@ -335,9 +380,9 @@ private fun StripPicture(
 private fun CoilPicture(item: PictureViewerItem, state: ZoomableImageState, onZoomed: (Boolean) -> Unit) {
     val context = LocalContext.current
     val painter = rememberAsyncImagePainter(
-        remember(item.src) {
+        remember(item.src, item.bytes) {
             ImageRequest.Builder(context)
-                .data(item.src)
+                .data(item.bytes ?: item.src)
                 .size(coil3.size.Size.ORIGINAL)
                 .build()
         },
