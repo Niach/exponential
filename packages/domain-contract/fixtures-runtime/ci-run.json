@@ -167,6 +167,66 @@
         "status": "failed",
         "tone": "danger"
       }
+    },
+    {
+      "name": "#EXP-2724 cancelled with no jobs synced: the stored conclusion",
+      "state": "failure",
+      "conclusion": "cancelled",
+      "jobs": [],
+      "expected": {
+        "status": "cancelled",
+        "tone": "neutral"
+      }
+    },
+    {
+      "name": "#EXP-2724 failed with no jobs synced: the stored conclusion",
+      "state": "failure",
+      "conclusion": "failure",
+      "jobs": [],
+      "expected": {
+        "status": "failed",
+        "tone": "danger"
+      }
+    },
+    {
+      "name": "#EXP-2724 the conclusion beats partially synced jobs",
+      "state": "failure",
+      "conclusion": "failure",
+      "jobs": [
+        {
+          "status": "completed",
+          "conclusion": "cancelled"
+        }
+      ],
+      "expected": {
+        "status": "failed",
+        "tone": "danger"
+      }
+    },
+    {
+      "name": "#EXP-2724 passed with no jobs synced",
+      "state": "success",
+      "conclusion": "success",
+      "jobs": [],
+      "expected": {
+        "status": "passed",
+        "tone": "success"
+      }
+    },
+    {
+      "name": "#EXP-2724 a re-run is pending again: the jobs decide, a stale conclusion is ignored",
+      "state": "pending",
+      "conclusion": "failure",
+      "jobs": [
+        {
+          "status": "in_progress",
+          "conclusion": null
+        }
+      ],
+      "expected": {
+        "status": "running",
+        "tone": "info"
+      }
     }
   ],
   "jobRows": [

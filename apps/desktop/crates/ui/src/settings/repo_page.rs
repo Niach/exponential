@@ -138,8 +138,9 @@ struct CiKey {
     repo: String,
     /// `ci_runs`, `ci_jobs`.
     revisions: [u64; 2],
-    /// The CI config's required checks (`None` = not loaded).
-    required: Option<Vec<String>>,
+    /// The CI config's required checks and (#EXP-2724) the server's check
+    /// names (`None` = not loaded).
+    required: Option<(Vec<String>, Vec<String>)>,
 }
 
 /// #EXP-2652: the pipelines and the required checks' suggestions of
@@ -669,7 +670,7 @@ impl RepoPage {
     /// `repo`, derived once per change of what they read ([`CiKey`]).
     fn ci_derived(&self, repo: &RepoRow, cx: &App) -> Rc<CiRows> {
         let required = match &self.fetched.ci {
-            Some(Ok(ci)) => Some(ci.config.required_checks.clone().unwrap_or_default()),
+            Some(Ok(ci)) => Some((ci.config.required_checks.clone().unwrap_or_default(), ci.checks.clone())),
             _ => None,
         };
         let key = CiKey { repo: repo.id.clone(), revisions: [self.revision(|c| &c.ci_runs, cx), self.revision(|c| &c.ci_jobs, cx)], required };
@@ -681,7 +682,11 @@ impl RepoPage {
         self.count(3);
         let (runs, jobs) = self.ci_rows(&repo.id, cx);
         let pipelines: Vec<Value> = repo_ci::pipeline_rows(&runs).into_iter().map(|row| json!({"name": row.name, "state": row.state})).collect();
-        let suggestions = key.required.as_ref().map(|required| repo_ci::required_suggestions(&runs, &jobs, required).into_iter().map(|name| json!({"label": name, "value": name})).collect());
+        // #EXP-2724: from `ci.repoSettings` → `checks`, not the synced jobs.
+        let suggestions = key
+            .required
+            .as_ref()
+            .map(|(required, checks)| repo_ci::check_suggestions(checks, required).into_iter().map(|name| json!({"label": name, "value": name})).collect());
         let rows = Rc::new(CiRows { pipelines, suggestions, runs, jobs });
         *self.derived_ci.borrow_mut() = Some((key, rows.clone()));
         rows

@@ -20,6 +20,8 @@ export interface RepoRunInput {
   ref: string | null
   trigger: string
   state: string
+  /** #EXP-2724: `ci_runs.conclusion` (null while pending or unknown). */
+  conclusion?: string | null
   startedAt: string | null
   completedAt: string | null
 }
@@ -70,7 +72,7 @@ export function runRows(runs: readonly RepoRunInput[], jobs: readonly RepoRunJob
     .sort((a, b) => b.number - a.number)
     .slice(0, REPO_CI_LIMITS.runs)
     .map((run) => {
-      const { status } = ciRunStatus(run.state, jobs.filter((job) => job.runId === run.id))
+      const { status } = ciRunStatus(run.state, jobs.filter((job) => job.runId === run.id), run.conclusion)
       const started = msOf(run.startedAt)
       const commit = run.sha.slice(0, 7)
       const ref = run.ref ?? REPO_CI_COPY.runs.noRef
@@ -115,6 +117,14 @@ export function requiredSuggestions(
 ): string[] {
   const newest = new Set(pipelineRows(runs.map((r) => ({ ...r, state: `pending` }))).map((p) => p.runId))
   const names = new Set(jobs.filter((job) => newest.has(job.runId)).map((job) => job.check))
+  for (const name of required) names.delete(name)
+  return [...names].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
+}
+
+/** #EXP-2724: the required-checks field's suggestions from the server's
+ *  `ci.repoSettings` → `checks`: without the required ones, once each, sorted. */
+export function checkSuggestions(checks: readonly string[], required: readonly string[]): string[] {
+  const names = new Set(checks)
   for (const name of required) names.delete(name)
   return [...names].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
 }

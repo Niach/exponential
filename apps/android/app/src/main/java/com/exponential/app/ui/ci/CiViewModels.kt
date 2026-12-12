@@ -7,6 +7,7 @@ import com.exponential.app.data.api.CiApi
 import com.exponential.app.data.api.RepositoriesApi
 import com.exponential.app.data.api.trpcErrorMessage
 import com.exponential.app.data.auth.AuthRepository
+import com.exponential.app.data.db.CiJobEntity
 import com.exponential.app.data.db.CiJobRunRow
 import com.exponential.app.data.db.CiRunEntity
 import com.exponential.app.data.db.DatabaseHolder
@@ -75,6 +76,25 @@ internal fun CiJobRunRow.toJob(labels: Map<String, String>): CiRun.Job = CiRun.J
     needs = CiRun.parseNeeds(needs),
 )
 
+/** #EXP-2724: a `ci.runJobs` job as the synced projection the page reads. */
+internal fun CiJobEntity.toRunRow() = CiJobRunRow(
+    id = id,
+    runId = runId,
+    key = key,
+    check = check,
+    position = position,
+    status = status,
+    conclusion = conclusion,
+    reason = reason,
+    runnerDeviceId = runnerDeviceId,
+    runsOn = runsOn,
+    needs = needs,
+    steps = steps,
+    startedAt = startedAt,
+    completedAt = completedAt,
+    provider = provider,
+)
+
 internal fun CiRunEntity.toRun(): CiRun.Run = CiRun.Run(
     id = id,
     number = number ?: 0,
@@ -90,11 +110,13 @@ internal fun CiRunEntity.toRun(): CiRun.Run = CiRun.Run(
     externalAccess = externalAccess,
     title = title,
     createdAt = createdAt,
+    conclusion = conclusion,
 )
 
 /**
  * #EXP-1617 / #EXP-1804 (ci-run.json): THE run page (`ci-run/{runId}?job=`).
- * The run and its jobs are synced rows; the selected job's LOG is read on
+ * The run and its jobs are synced rows (#EXP-2724: a finished run also reads
+ * `ci.runJobs` once, shown as the union); the selected job's LOG is read on
  * demand (`ci.log`): once from 0, then from `nextOffset` every
  * [CiRun.LIVE_TAIL_MS] while it is not `complete`.
  */
@@ -118,6 +140,40 @@ class CiRunViewModel @Inject constructor(
         .flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     private val devices = dbFlow.scopedQuery(emptyList<DeviceEntity>()) { it.deviceDao().observeAll() }
+
+    /** #EXP-2724: a finished run's jobs from `ci.runJobs` (in memory only). */
+    private val fetchedJobs = MutableStateFlow<List<CiJobRunRow>>(emptyList())
+    private var jobsAsked = false
+
+    /** #EXP-2724 (ci-run.json DATA): the synced jobs, plus for a finished run
+     *  the fetched ones by id (a synced row wins), in planner order. */
+    private val runJobRows: StateFlow<List<CiJobRunRow>> = combine(
+        dbFlow.scopedQuery(emptyList<CiJobRunRow>()) { it.ciJobDao().observeByRun(runId) },
+        fetchedJobs,
+        run.map { it?.state }.distinctUntilChanged(),
+    ) { synced, fetched, state ->
+        if (state == null || state == "pending" || fetched.isEmpty()) {
+            synced
+        } else {
+            val ids = synced.mapTo(HashSet()) { it.id }
+            (synced + fetched.filter { it.id !in ids })
+                .sortedWith(compareBy<CiJobRunRow>({ it.position ?: Int.MIN_VALUE }, { it.id }))
+        }
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    private fun loadRunJobs(run: CiRunEntity) {
+        if (jobsAsked || run.state == "pending") return
+        val accountId = auth.activeAccountId.value ?: return
+        jobsAsked = true
+        viewModelScope.launch {
+            runCatching { api.runJobs(accountId, run.id) }
+                .onSuccess { jobs -> fetchedJobs.value = jobs.map { it.toRunRow() } }
+                .onFailure {
+                    if (it is CancellationException) throw it
+                    jobsAsked = false
+                }
+        }
+    }
 
     /** #EXP-2172: the run's pull request (number, base: the chip strip), when synced. */
     val pullRequest: StateFlow<CiRun.PullRequest?> = run.map { it?.pullRequestId }.distinctUntilChanged().flatMapLatest { id ->
@@ -153,7 +209,7 @@ class CiRunViewModel @Inject constructor(
                 allPrs,
                 if (trainId == null) flowOf(emptyList<MergeTrainEntity>()) else dbFlow.scopedQuery(emptyList<MergeTrainEntity>()) { it.mergeTrainDao().observeById(trainId) },
                 if (trainId == null) flowOf(emptyList<MergeTrainEventEntity>()) else dbFlow.scopedQuery(emptyList<MergeTrainEventEntity>()) { it.mergeTrainEventDao().observeByTrain(trainId) },
-                dbFlow.scopedQuery(emptyList<CiJobRunRow>()) { it.ciJobDao().observeByRun(row.id) },
+                runJobRows,
             ) { repos, prs, trains, events, jobs ->
                 CiPage.runContext(
                     row.toPageRun(),
@@ -206,7 +262,7 @@ class CiRunViewModel @Inject constructor(
     }
 
     val jobs: StateFlow<List<CiRun.Job>> = combine(
-        dbFlow.scopedQuery(emptyList<CiJobRunRow>()) { it.ciJobDao().observeByRun(runId) },
+        runJobRows,
         devices,
     ) { rows, devices ->
         val labels = devices.associate { it.id to it.label.ifBlank { it.deviceId } }
@@ -230,7 +286,12 @@ class CiRunViewModel @Inject constructor(
             selectedJobId.collect { jobId -> startTail(jobId) }
         }
         viewModelScope.launch {
-            run.collect { row -> if (row != null) loadRepository(row) }
+            run.collect { row ->
+                if (row != null) {
+                    loadRepository(row)
+                    loadRunJobs(row)
+                }
+            }
         }
     }
 

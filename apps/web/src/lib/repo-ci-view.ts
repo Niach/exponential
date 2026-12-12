@@ -65,6 +65,7 @@ export function repoRunInput(run: {
   ref?: string | null
   trigger: string
   state: string
+  conclusion?: string | null
   startedAt?: Date | string | null
   completedAt?: Date | string | null
 }): RepoRunInput {
@@ -76,6 +77,7 @@ export function repoRunInput(run: {
     ref: run.ref ?? null,
     trigger: run.trigger,
     state: run.state,
+    conclusion: run.conclusion ?? null,
     startedAt: toIso(run.startedAt),
     completedAt: toIso(run.completedAt),
   }

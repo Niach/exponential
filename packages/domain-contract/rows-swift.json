@@ -376,7 +376,7 @@
         "provider": {"preset": "strOr", "default": "\"exponential\""},
         "external_attempt": "looseOptInt"
       },
-      "order": ["id", "teamId", "repositoryId", "number", "name", "sha", "ref", "trigger", "pullRequestId", "state", "error", "rerunOf", "createdByUserId", "startedAt", "completedAt", "createdAt", "updatedAt", "provider", "externalId", "externalUrl", "externalAttempt", "externalAccess", "title", "mergeTrainId"]
+      "order": ["id", "teamId", "repositoryId", "number", "name", "sha", "ref", "trigger", "pullRequestId", "state", "error", "rerunOf", "createdByUserId", "startedAt", "completedAt", "createdAt", "updatedAt", "provider", "externalId", "externalUrl", "externalAttempt", "externalAccess", "title", "mergeTrainId", "conclusion"]
     },
     "ci_jobs": {
       "struct": "CiJobEntity",

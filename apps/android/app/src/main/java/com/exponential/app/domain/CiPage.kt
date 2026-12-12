@@ -94,6 +94,8 @@ object CiPage {
         val title: String? = null,
         /** #EXP-2214: the merge queue run it tests (`ci_runs.merge_train_id`). */
         val mergeTrainId: String? = null,
+        /** #EXP-2724: `ci_runs.conclusion` (null while pending or unknown). */
+        val conclusion: String? = null,
     )
 
     data class Job(
@@ -275,7 +277,7 @@ object CiPage {
             Run(
                 id = "", repositoryId = repositoryId, number = 0, name = "", sha = "", ref = ref, trigger = trigger, state = "",
                 pullRequestId = pullRequestId, createdByUserId = null, provider = "", startedAt = null, completedAt = null,
-                createdAt = "", mergeTrainId = mergeTrainId,
+                createdAt = "", mergeTrainId = mergeTrainId, conclusion = null,
             ),
             repos,
         )
@@ -447,7 +449,7 @@ object CiPage {
     private fun Run.toDc() = DcCiPageRun(
         id = id, repositoryId = repositoryId, number = number.toLong(), name = name, sha = sha, refName = ref, trigger = trigger,
         state = state, pullRequestId = pullRequestId, createdByUserId = createdByUserId, provider = provider, startedAt = startedAt,
-        completedAt = completedAt, createdAt = createdAt, title = title, mergeTrainId = mergeTrainId,
+        completedAt = completedAt, createdAt = createdAt, title = title, mergeTrainId = mergeTrainId, conclusion = conclusion,
     )
 
     private fun Job.toDc() = DcCiPageJob(id, runId, check, status, conclusion, runsOn, runnerDeviceId, provider)

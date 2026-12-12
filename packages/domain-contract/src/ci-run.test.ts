@@ -25,7 +25,7 @@ import {
 // #EXP-1804: the TS reference replays fixtures/ci-run.json and runner-settings.json.
 describe(`ci-run fixture`, () => {
   it.each(fixture.runStatus)(`runStatus: $name`, (c) => {
-    expect(ciRunStatus(c.state, c.jobs)).toEqual(c.expected)
+    expect(ciRunStatus(c.state, c.jobs, (c as { conclusion?: string | null }).conclusion)).toEqual(c.expected)
   })
   it.each(fixture.jobsCaption)(`jobsCaption: $name`, (c) => expect(ciJobsCaption(c.jobs)).toBe(c.expected))
   it.each(fixture.jobSummary)(`jobSummary: $name`, (c) => expect(ciJobSummary(c.job as never, c.now)).toBe(c.expected))

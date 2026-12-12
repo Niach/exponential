@@ -250,6 +250,69 @@
           "startedAt": "2026-11-13T08:00:00.000Z"
         }
       ]
+    },
+    {
+      "name": "#EXP-2724 an old run without synced jobs: the stored conclusion",
+      "now": "2026-11-13T10:30:00.000Z",
+      "runs": [
+        {
+          "id": "r7",
+          "number": 7,
+          "name": "ci",
+          "sha": "fffffff6666666",
+          "ref": "main",
+          "trigger": "push",
+          "state": "failure",
+          "conclusion": "cancelled",
+          "startedAt": "2026-11-10T08:00:00.000Z",
+          "completedAt": "2026-11-10T08:02:00.000Z"
+        },
+        {
+          "id": "r6",
+          "number": 6,
+          "name": "ci",
+          "sha": "ggggggg7777777",
+          "ref": "main",
+          "trigger": "push",
+          "state": "failure",
+          "conclusion": "failure",
+          "startedAt": "2026-11-09T08:00:00.000Z",
+          "completedAt": "2026-11-09T08:01:00.000Z"
+        }
+      ],
+      "jobs": [],
+      "expected": [
+        {
+          "id": "r7",
+          "identifier": "#7",
+          "title": "ci",
+          "status": "cancelled",
+          "statusLabel": "Cancelled",
+          "glyph": "ci-skipped",
+          "tone": "muted",
+          "commit": "fffffff",
+          "ref": "main",
+          "trigger": "Push",
+          "subtitle": "main · fffffff · Push",
+          "duration": "2m 0s",
+          "startedAt": "2026-11-10T08:00:00.000Z"
+        },
+        {
+          "id": "r6",
+          "identifier": "#6",
+          "title": "ci",
+          "status": "failed",
+          "statusLabel": "Failed",
+          "glyph": "ci-failed",
+          "tone": "red",
+          "commit": "ggggggg",
+          "ref": "main",
+          "trigger": "Push",
+          "subtitle": "main · ggggggg · Push",
+          "duration": "1m 0s",
+          "startedAt": "2026-11-09T08:00:00.000Z"
+        }
+      ]
     }
   ],
   "pipelineRows": [
@@ -343,6 +406,32 @@
         "eslint",
         "test (linux)"
       ]
+    }
+  ],
+  "checkSuggestions": [
+    {
+      "name": "the server's checks minus the required ones, sorted, once each",
+      "checks": [
+        "test (linux)",
+        "build",
+        "eslint",
+        "test (linux)"
+      ],
+      "required": [
+        "build"
+      ],
+      "expected": [
+        "eslint",
+        "test (linux)"
+      ]
+    },
+    {
+      "name": "none",
+      "checks": [],
+      "required": [
+        "build"
+      ],
+      "expected": []
     }
   ],
   "secretName": [

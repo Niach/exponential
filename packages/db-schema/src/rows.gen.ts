@@ -208,6 +208,7 @@ export const ciRunsColumns = {
   trigger: z.string().max(16),
   pullRequestId: z.string().uuid().nullable(),
   state: z.string().max(16),
+  conclusion: z.string().max(16).nullable(),
   error: z.string().nullable(),
   rerunOf: z.string().uuid().nullable(),
   createdByUserId: z.string().nullable(),

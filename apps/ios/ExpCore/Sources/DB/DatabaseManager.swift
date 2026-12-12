@@ -3710,6 +3710,25 @@ public final class DatabaseManager: @unchecked Sendable {
             }
         }
 
+        // v130 (#EXP-2724, ci-run.json `runStatus`): `ci_runs.conclusion`
+        // (the stored outcome: a finished run needs no jobs); the ci-runs
+        // cursor resets only when the column was added, so synced rows
+        // re-arrive carrying it.
+        migrator.registerMigration("v130_ci_run_conclusion") { db in
+            guard try db.tableExists("ci_runs") else { return }
+            guard try db.columns(in: "ci_runs").contains(where: { $0.name == "conclusion" }) == false else { return }
+            try db.alter(table: "ci_runs") { t in
+                t.add(column: "conclusion", .text)
+            }
+            if try db.tableExists("electric_offsets") {
+                try db.execute(sql: """
+                    UPDATE "electric_offsets"
+                    SET "handle" = '', "offset" = '-1', "needs_refetch" = 1, "is_live" = 0
+                    WHERE "shape" = 'ci-runs'
+                    """)
+            }
+        }
+
         return migrator
     }
 

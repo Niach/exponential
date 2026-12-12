@@ -21,7 +21,7 @@ func ciPageInput(_ raw: [String: Any]) throws -> CiPage.Input {
             state: try XCTUnwrap(str(r["state"])), pullRequestId: str(r["pullRequestId"]),
             createdByUserId: str(r["createdByUserId"]), provider: try XCTUnwrap(str(r["provider"])),
             startedAt: str(r["startedAt"]), completedAt: str(r["completedAt"]), createdAt: try XCTUnwrap(str(r["createdAt"])),
-            title: str(r["title"]), mergeTrainId: str(r["mergeTrainId"])
+            title: str(r["title"]), mergeTrainId: str(r["mergeTrainId"]), conclusion: str(r["conclusion"])
         )
     }
     let jobs = try ((raw["jobs"] as? [[String: Any]]) ?? []).map { j in

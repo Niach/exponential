@@ -104,6 +104,8 @@ object RepoCi {
         val state: String = "pending",
         val startedAt: String? = null,
         val completedAt: String? = null,
+        /** #EXP-2724: `ci_runs.conclusion` (null while pending or unknown). */
+        val conclusion: String? = null,
     )
 
     /** One `ci_jobs` row as the folds read it. */
@@ -144,7 +146,7 @@ object RepoCi {
     fun runRows(runs: List<Run>, jobs: List<Job>, nowMs: Long): List<RunRow> {
         val byRun = jobs.groupBy { it.runId }
         return runs.sortedByDescending { it.number }.take(MAX_RUNS).map { run ->
-            val (status, _) = CiRun.runStatus(run.state, byRun[run.id].orEmpty().map { it.status to it.conclusion })
+            val (status, _) = CiRun.runStatus(run.state, byRun[run.id].orEmpty().map { it.status to it.conclusion }, run.conclusion)
             val (glyph, tone) = glyphOf(status)
             val started = msOf(run.startedAt)
             val commit = run.sha.take(7)
@@ -195,6 +197,14 @@ object RepoCi {
     fun requiredSuggestions(runs: List<Run>, jobs: List<Job>, required: List<String>): List<String> {
         val newest = pipelineRows(runs).map { it.runId }.toSet()
         val names = jobs.filter { it.runId in newest }.map { it.check }.toMutableSet()
+        names.removeAll(required.toSet())
+        return names.sortedWith(byCodePoint)
+    }
+
+    /** #EXP-2724: the required-checks field's suggestions from `ci.repoSettings`
+     *  → `checks`: without the required ones, once each, code-point order. */
+    fun checkSuggestions(checks: List<String>, required: List<String>): List<String> {
+        val names = checks.toMutableSet()
         names.removeAll(required.toSet())
         return names.sortedWith(byCodePoint)
     }

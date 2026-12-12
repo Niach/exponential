@@ -5,7 +5,7 @@ import XCTest
 // #EXP-1617 E4 part 4: the repo page's Runs tab + CI settings, replayed by
 // path against packages/domain-contract/fixtures/repo-ci.json (TS
 // `repo-ci.test.ts`, desktop `domain::repo_ci`, Android `RepoCiTest`): EVERY
-// runRows, pipelineRows, requiredSuggestions, secretName and switches case,
+// runRows, pipelineRows, requiredSuggestions, checkSuggestions, secretName and switches case,
 // comparing the WHOLE result, plus the copy, test ids and limits; then the
 // genUI trees (`RepoCiView`, web `repo-ci-view.ts`).
 final class RepoCiTests: XCTestCase {
@@ -25,7 +25,8 @@ final class RepoCiTests: XCTestCase {
             trigger: raw["trigger"] as? String ?? "",
             state: raw["state"] as? String ?? "pending",
             startedAt: raw["startedAt"] as? String,
-            completedAt: raw["completedAt"] as? String
+            completedAt: raw["completedAt"] as? String,
+            conclusion: raw["conclusion"] as? String
         )
     }
 
@@ -142,6 +143,16 @@ final class RepoCiTests: XCTestCase {
             let got = RepoCi.requiredSuggestions(
                 try runs(item), jobs: try jobs(item), required: item["required"] as? [String] ?? []
             )
+            XCTAssertEqual(got, item["expected"] as? [String], item["name"] as? String ?? "")
+        }
+    }
+
+    /// #EXP-2724: the server's `checks` minus the required ones.
+    func testCheckSuggestions() throws {
+        let all = try cases("checkSuggestions")
+        XCTAssertFalse(all.isEmpty)
+        for item in all {
+            let got = RepoCi.checkSuggestions(item["checks"] as? [String] ?? [], required: item["required"] as? [String] ?? [])
             XCTAssertEqual(got, item["expected"] as? [String], item["name"] as? String ?? "")
         }
     }

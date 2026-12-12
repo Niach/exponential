@@ -519,7 +519,7 @@ RustBuffer uniffi_domain_ffi_fn_func_ci_run_page(RustBuffer run, RustBuffer jobs
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_CI_RUN_STATUS
 #define UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_CI_RUN_STATUS
-RustBuffer uniffi_domain_ffi_fn_func_ci_run_status(RustBuffer state, RustBuffer jobs, RustCallStatus *_Nonnull out_status
+RustBuffer uniffi_domain_ffi_fn_func_ci_run_status(RustBuffer state, RustBuffer jobs, RustBuffer conclusion, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_DOMAIN_FFI_FN_FUNC_CI_RUN_STATUS_TONE

@@ -19,7 +19,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** [RepoCi] replays `fixtures/repo-ci.json` (runRows, pipelineRows,
- *  requiredSuggestions, secretName, switches), comparing the WHOLE result;
+ *  requiredSuggestions, checkSuggestions, secretName, switches), comparing the WHOLE result;
  *  the copy, testIds, limits and the styleguide specimen equal the fixture's. */
 class RepoCiTest {
 
@@ -40,6 +40,7 @@ class RepoCiTest {
         state = o.str("state") ?: "pending",
         startedAt = o.str("startedAt"),
         completedAt = o.str("completedAt"),
+        conclusion = o.str("conclusion"),
     )
 
     private fun job(o: JsonObject) = RepoCi.Job(
@@ -96,6 +97,19 @@ class RepoCiTest {
         for (c in all) {
             val required = c.getValue("required").jsonArray.map { it.jsonPrimitive.content }
             val actual = JsonArray(RepoCi.requiredSuggestions(runs(c), jobs(c), required).map(::JsonPrimitive))
+            assertEquals(c.str("name"), c.getValue("expected"), actual)
+        }
+    }
+
+    @Test
+    fun `checkSuggestions cases`() {
+        // #EXP-2724: the required field's suggestions from `ci.repoSettings` → `checks`.
+        val all = fixture.cases("checkSuggestions")
+        assertTrue(all.isNotEmpty())
+        for (c in all) {
+            val checks = c.getValue("checks").jsonArray.map { it.jsonPrimitive.content }
+            val required = c.getValue("required").jsonArray.map { it.jsonPrimitive.content }
+            val actual = JsonArray(RepoCi.checkSuggestions(checks, required).map(::JsonPrimitive))
             assertEquals(c.str("name"), c.getValue("expected"), actual)
         }
     }

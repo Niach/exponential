@@ -153,6 +153,7 @@ internal fun CiRunEntity.toPageRun(): CiPage.Run = CiPage.Run(
     createdAt = createdAt,
     title = title,
     mergeTrainId = mergeTrainId,
+    conclusion = conclusion,
 )
 
 /** #EXP-2214: the synced repositories row (the default branch = its override, else GitHub's). */

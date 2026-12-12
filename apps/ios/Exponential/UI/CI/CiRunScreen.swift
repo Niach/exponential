@@ -11,7 +11,10 @@ import SwiftUI
 // iPad (#EXP-2665: the JobGraph over the jobs and the selected job's
 // LogView). The run, its jobs, its PR and its author are synced rows; the
 // selected job's LOG is read on demand (`ci.log`): once from 0, then from
-// `nextOffset` every `liveTailMs` while it is not complete.
+// `nextOffset` every `liveTailMs` while it is not complete. #EXP-2724: the
+// ci-jobs shape keeps only open jobs + the last 24–30 h, so a FINISHED run
+// also reads `ci.runJobs` once and shows the union by id (a synced row wins);
+// the read jobs stay in memory.
 
 /// The route's screen: the synced run + jobs, the tailed log.
 struct CiRunScreen: View {
@@ -50,6 +53,10 @@ struct CiRunScreen: View {
     @State private var repository: String?
     /// Phones: drilled into the selected job (its Card alone).
     @State private var jobOpen = false
+    /// #EXP-2724: a finished run's jobs from `ci.runJobs` (never in GRDB) and
+    /// their runner devices' labels.
+    @State private var readJobs: [CiJobEntity] = []
+    @State private var readLabels: [String: String] = [:]
 
     private var phone: Bool { sizeClass != .regular }
 
@@ -64,8 +71,21 @@ struct CiRunScreen: View {
 
     private var shownLog: String? { tail.jobId == selected && tail.loaded ? tail.text : nil }
 
+    /// #EXP-2724: the synced jobs plus the read ones they lack (by id), in
+    /// planner order.
+    private var allJobs: [CiJobEntity] {
+        guard !readJobs.isEmpty else { return rows.jobs }
+        let synced = Set(rows.jobs.map(\.id))
+        return (rows.jobs + readJobs.filter { !synced.contains($0.id) }).sorted { $0.position < $1.position }
+    }
+
     private var jobs: [CiRun.Job] {
-        rows.jobs.map { $0.job(runnerLabel: $0.runnerDeviceId.flatMap { rows.labels[$0] }) }
+        allJobs.map { $0.job(runnerLabel: $0.runnerDeviceId.flatMap { rows.labels[$0] ?? readLabels[$0] }) }
+    }
+
+    /// #EXP-2724: the run once it finished (nil while pending or unsynced).
+    private var finishedRun: String? {
+        rows.run.flatMap { $0.state == "pending" ? nil : $0.id }
     }
 
     private var selected: String? { CiRun.defaultJob(jobs, requested: picked ?? requestedJob) }
@@ -112,6 +132,7 @@ struct CiRunScreen: View {
         }
         .task { await observe() }
         .task(id: rows.run?.teamId) { await loadRepository() }
+        .task(id: finishedRun) { await readFinishedJobs(finishedRun) }
         .task(id: selected) { await tailLog(selected) }
         .task(id: running) {
             // The durations of what still runs tick.
@@ -184,6 +205,22 @@ struct CiRunScreen: View {
         } catch {
             resolved = true
         }
+    }
+
+    /// #EXP-2724 (ci-run.json DATA): a finished run reads `ci.runJobs` ONCE;
+    /// a failure leaves the synced jobs alone.
+    private func readFinishedJobs(_ id: String?) async {
+        guard let id else { return }
+        guard let fetched = try? await deps.ciApi.runJobs(accountId: accountId, runId: id), !Task.isCancelled else { return }
+        let known = Set(rows.labels.keys)
+        let missing = Set(fetched.compactMap(\.runnerDeviceId)).subtracting(known)
+        var labels: [String: String] = [:]
+        if !missing.isEmpty, let pool = try? deps.db.pool(forAccountId: accountId),
+           let devices = try? await pool.read({ db in try DeviceEntity.filter(keys: Array(missing)).fetchAll(db) }) {
+            for device in devices { labels[device.id] = device.label.isEmpty ? device.deviceId : device.label }
+        }
+        readLabels = labels
+        readJobs = fetched
     }
 
     /// `ci.log` from 0, then from `nextOffset` every `liveTailMs` until whole.

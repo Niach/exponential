@@ -9,7 +9,9 @@
 //!
 //! DATA: the synced `ci_runs` / `ci_jobs` rows and the devices shape; the
 //! selected job's log through tRPC `ci.log` (read once from 0, then from
-//! `nextOffset` every `liveTailMs` while not `complete`). WRITES: `ci.rerun`
+//! `nextOffset` every `liveTailMs` while not `complete`); #EXP-2724: a
+//! finished run's jobs also through `ci.runJobs` once (the ci-jobs shape
+//! keeps only the last 24–30 h), shown with the synced ones. WRITES: `ci.rerun`
 //! (then the new run opens), `ci.cancel`, `ci.setRunner` (the device owner).
 
 use std::rc::Rc;
@@ -548,6 +550,10 @@ pub(crate) struct CiRunView {
     busy: Option<&'static str>,
     /// #EXP-2439: the jobs filter field's text.
     filter: String,
+    /// #EXP-2724: a finished run's jobs read on demand (the run they are of).
+    read_jobs: Option<(String, Vec<CiJobRow>)>,
+    /// The `ci.runJobs` read in flight (the run it reads).
+    reading: Option<(String, Task<()>)>,
     view: Entity<SurfaceView>,
     last: Value,
     scroll: gpui::ScrollHandle,
@@ -587,7 +593,20 @@ impl CiRunView {
                 subscriptions.push(cx.observe(&collections.merge_train_events, |_, _, cx| cx.notify()));
             }
         }
-        Self { source, requested, logs: Default::default(), tail: None, busy: None, filter: String::new(), view, last: Value::Null, scroll: gpui::ScrollHandle::new(), _subscriptions: subscriptions }
+        Self {
+            source,
+            requested,
+            logs: Default::default(),
+            tail: None,
+            busy: None,
+            filter: String::new(),
+            read_jobs: None,
+            reading: None,
+            view,
+            last: Value::Null,
+            scroll: gpui::ScrollHandle::new(),
+            _subscriptions: subscriptions,
+        }
     }
 
     #[cfg(test)]
@@ -751,6 +770,35 @@ impl CiRunView {
         self.tail = Some((id, task));
     }
 
+    /// #EXP-2724: reads a FINISHED run's jobs once (`ci.runJobs`); a pending
+    /// run's open jobs are all synced.
+    fn read_jobs(&mut self, run_id: &str, cx: &mut Context<Self>) {
+        if self.read_jobs.as_ref().is_some_and(|(id, _)| id == run_id) || self.reading.as_ref().is_some_and(|(id, _)| id == run_id) {
+            return;
+        }
+        let Some(trpc) = queries::trpc_client(cx) else { return };
+        let id = run_id.to_string();
+        let task = cx.spawn({
+            let id = id.clone();
+            async move |this: WeakEntity<Self>, cx| {
+                let read_id = id.clone();
+                let read = cx.background_executor().spawn(async move { api::ci::run_jobs(&trpc, &read_id) }).await;
+                let _ = this.update(cx, |this, cx| {
+                    match read {
+                        Ok(jobs) => this.read_jobs = Some((id.clone(), jobs)),
+                        Err(err) => {
+                            log::warn!("[ci] ci.runJobs {id}: {err}");
+                            this.read_jobs = Some((id.clone(), Vec::new()));
+                        }
+                    }
+                    this.reading = None;
+                    cx.notify();
+                });
+            }
+        });
+        self.reading = Some((id, task));
+    }
+
     fn page(&mut self, cx: &mut Context<Self>) -> Option<Value> {
         match self.source.clone() {
             Source::Specimen => {
@@ -782,7 +830,12 @@ impl CiRunView {
                 let store = Store::try_global(cx)?;
                 let collections = store.collections().clone();
                 let run = collections.ci_runs.read(cx).get(&run_id).cloned()?;
-                let jobs: Vec<CiJobRow> = collections.ci_jobs.read(cx).in_group(&run_id).cloned().collect();
+                let synced: Vec<CiJobRow> = collections.ci_jobs.read(cx).in_group(&run_id).cloned().collect();
+                if run.state != "pending" {
+                    self.read_jobs(&run_id, cx);
+                }
+                let read: &[CiJobRow] = self.read_jobs.as_ref().filter(|(id, _)| *id == run_id).map(|(_, jobs)| jobs.as_slice()).unwrap_or(&[]);
+                let jobs = model::union_jobs(synced, read);
                 let selected = model::ci_default_job(&jobs, self.requested.as_deref());
                 let log = selected.as_ref().and_then(|id| self.logs.get(id)).map(|log| log.text.clone());
                 let pull_request: Option<(i64, String)> = run

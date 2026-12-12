@@ -202,6 +202,8 @@ export const CI_RUN_COLUMNS = [
   `title`,
   // #EXP-2214: the merge queue run it tests.
   `merge_train_id`,
+  // #EXP-2724: the stored outcome (success | failure | cancelled; null while pending).
+  `conclusion`,
   `created_at`,
   `updated_at`,
 ]

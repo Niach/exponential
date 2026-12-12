@@ -70,6 +70,7 @@ class CiRunViewTest {
         externalAccess = o.str("externalAccess"),
         title = o.str("title"),
         createdAt = o.str("createdAt") ?: "",
+        conclusion = o.str("conclusion"),
     )
 
     /** #EXP-2214: the model's `context` (ci-page.json `ciRunContext`). */

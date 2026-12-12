@@ -57,7 +57,9 @@ fn exported_functions() -> Vec<String> {
     for source in sources {
         let mut lines = source.lines();
         while let Some(line) = lines.next() {
-            if line.trim() != "#[uniffi::export]" {
+            // `#[uniffi::export(default(...))]` too (#EXP-2724: ci_run_status).
+            let attr = line.trim();
+            if attr != "#[uniffi::export]" && !attr.starts_with("#[uniffi::export(") {
                 continue;
             }
             let next = lines.next().unwrap_or_default().trim();
@@ -460,6 +462,7 @@ fn ci_run_of(run: &Value) -> DcCiRun {
         external_access: s(&run["externalAccess"]),
         title: s(&run["title"]),
         created_at: s(&run["createdAt"]),
+        conclusion: s(&run["conclusion"]),
     }
 }
 
@@ -516,7 +519,7 @@ fn ci_run_cases_replay_through_the_binding() {
         assert_eq!(Value::Array(got), case["expected"], "{}", case["name"]);
     }
     for case in f["runStatus"].as_array().unwrap() {
-        let status = ci_run_status(text(&case["state"]), ci_jobs(&case["jobs"])).unwrap();
+        let status = ci_run_status(text(&case["state"]), ci_jobs(&case["jobs"]), case["conclusion"].as_str().map(str::to_string)).unwrap();
         let tone = ci_run_status_tone(status).unwrap();
         assert_eq!(json!({"status": status_id(status), "tone": tone_id(tone)}), case["expected"], "{}", case["name"]);
     }
@@ -814,6 +817,7 @@ fn ci_run_page_bundles_the_single_reads() {
         external_access: None,
         title: None,
         created_at: None,
+        conclusion: None,
     };
     let steps = vec![DcCiStep { name: "build".into(), status: "completed".into(), conclusion: Some("failure".into()), started_at: Some(0), completed_at: Some(5_000) }];
     let now = 1_794_564_600_000;

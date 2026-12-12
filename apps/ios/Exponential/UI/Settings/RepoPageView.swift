@@ -43,7 +43,7 @@ struct RepoPageView: View {
     @State private var repo: TeamRepo?
     @State private var loaded = false
     @State private var prs: [PullRequestEntity] = []
-    /// #EXP-1617 (repo-ci.json): the synced runs + jobs and `ci.repoSettings`.
+    /// #EXP-1617 (repo-ci.json): the synced runs and `ci.repoSettings`.
     @State private var ci = RepoCiModel()
 
     var body: some View {

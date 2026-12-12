@@ -168,10 +168,14 @@ describe.skipIf(!ready.ok)(`eCode CI`, { timeout: 30_000 }, () => {
     const first = (await plan(`d`.repeat(40))) as { runId: string }
     const second = (await plan(`e`.repeat(40))) as { runId: string }
     const state = async (id: string) => (await db.select({ state: ciRuns.state }).from(ciRuns).where(eq(ciRuns.id, id)))[0]!.state
+    const conclusion = async (id: string) => (await db.select({ conclusion: ciRuns.conclusion }).from(ciRuns).where(eq(ciRuns.id, id)))[0]!.conclusion
     // The old run is over (its jobs cancelled); the new one waits for a runner.
     expect(await state(first.runId)).not.toBe(`pending`)
     expect(new Set((await jobsOf(first.runId)).map((job) => job.conclusion))).toEqual(new Set([`cancelled`]))
+    // #EXP-2724: stored, so the lists need no jobs to say cancelled.
+    expect(await conclusion(first.runId)).toBe(`cancelled`)
     expect(await state(second.runId)).toBe(`pending`)
+    expect(await conclusion(second.runId)).toBeNull()
     // The old head's rows are gone, never left red; the new head's are the PR's.
     const prRows = await db.select({ sha: pullRequestChecks.headSha }).from(pullRequestChecks).where(eq(pullRequestChecks.pullRequestId, pr!.id))
     expect(prRows.length).toBeGreaterThan(0)
@@ -286,6 +290,7 @@ describe.skipIf(!ready.ok)(`eCode CI`, { timeout: 30_000 }, () => {
     await runs.finishJob({ jobId: test.id, token: claimedTest!.token, conclusion: `failure` })
     const [run] = await db.select().from(ciRuns).where(eq(ciRuns.id, runId))
     expect(run.state).toBe(`failure`)
+    expect(run.conclusion).toBe(`failure`)
 
     // Cancel completes the rest.
     await runs.cancelRun(runId)
@@ -295,6 +300,20 @@ describe.skipIf(!ready.ok)(`eCode CI`, { timeout: 30_000 }, () => {
       [`test`, `failure`],
       [`mac`, `cancelled`],
     ])
+    // #EXP-2724: a real failure stays `failure` beside a cancelled job; the
+    // on-demand reads answer from the database, not the synced shape.
+    const [done] = await db.select().from(ciRuns).where(eq(ciRuns.id, runId))
+    expect(done.conclusion).toBe(`failure`)
+    const { runJobs, repoCheckNames } = await import(`@/lib/ci/run-reads`)
+    const read = await runJobs(runId)
+    expect(read.map((job) => [job.check, job.conclusion])).toEqual([
+      [`build`, `success`],
+      [`test`, `failure`],
+      [`mac`, `cancelled`],
+    ])
+    expect(read[0]).not.toHaveProperty(`spec`)
+    expect(typeof read[0]!.queuedAt).toBe(`string`)
+    expect(await repoCheckNames(done.repositoryId)).toEqual([`build`, `mac`, `test`])
   })
 
   it(`a killed runner's job is re-queued once, then fails (runner_lost); a hung one times out`, async () => {

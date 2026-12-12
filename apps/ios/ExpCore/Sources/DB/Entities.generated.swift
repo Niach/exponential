@@ -2859,6 +2859,7 @@ public struct CiRunEntity: Codable, FetchableRecord, PersistableRecord, Identifi
     public let externalAccess: String?
     public let title: String?
     public let mergeTrainId: String?
+    public let conclusion: String?
 
     public init(
         id: String,
@@ -2884,7 +2885,8 @@ public struct CiRunEntity: Codable, FetchableRecord, PersistableRecord, Identifi
         externalAttempt: Int? = nil,
         externalAccess: String? = nil,
         title: String? = nil,
-        mergeTrainId: String? = nil
+        mergeTrainId: String? = nil,
+        conclusion: String? = nil
     ) {
         self.id = id
         self.teamId = teamId
@@ -2910,6 +2912,7 @@ public struct CiRunEntity: Codable, FetchableRecord, PersistableRecord, Identifi
         self.externalAccess = externalAccess
         self.title = title
         self.mergeTrainId = mergeTrainId
+        self.conclusion = conclusion
     }
 
     enum CodingKeys: String, CodingKey {
@@ -2937,6 +2940,7 @@ public struct CiRunEntity: Codable, FetchableRecord, PersistableRecord, Identifi
         case externalAccess = "external_access"
         case title
         case mergeTrainId = "merge_train_id"
+        case conclusion
     }
 
     public init(from decoder: Decoder) throws {
@@ -2965,6 +2969,7 @@ public struct CiRunEntity: Codable, FetchableRecord, PersistableRecord, Identifi
         externalAccess = try c.decodeIfPresent(String.self, forKey: .externalAccess)
         title = try c.decodeIfPresent(String.self, forKey: .title)
         mergeTrainId = try c.decodeIfPresent(String.self, forKey: .mergeTrainId)
+        conclusion = try c.decodeIfPresent(String.self, forKey: .conclusion)
     }
 }
 
@@ -4251,6 +4256,7 @@ public enum SyncedSchema {
             Column("external_access", "TEXT", notNull: false, default: nil),
             Column("title", "TEXT", notNull: false, default: nil),
             Column("merge_train_id", "TEXT", notNull: false, default: nil),
+            Column("conclusion", "TEXT", notNull: false, default: nil),
             Column("created_at", "TEXT", notNull: true, default: nil),
             Column("updated_at", "TEXT", notNull: true, default: nil),
         ]),

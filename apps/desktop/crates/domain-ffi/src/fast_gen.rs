@@ -391,9 +391,9 @@ pub(crate) fn dispatch(id: i32, r: &mut Reader, w: &mut Writer) -> Result<(), St
             unsafe { { let v = uniffi_domain_ffi_fn_func_ci_run_page(a0, a1, a2, a3, a4, a5, a6, a7, &mut s); w.buffer(s, v) } }
         }
         50 => {
-            extern "C" { fn uniffi_domain_ffi_fn_func_ci_run_status(a0: RustBuffer, a1: RustBuffer, s: &mut RustCallStatus) -> RustBuffer; }
-            let a0 = r.buffer()?; let a1 = r.buffer()?; let mut s = RustCallStatus::default();
-            unsafe { { let v = uniffi_domain_ffi_fn_func_ci_run_status(a0, a1, &mut s); w.buffer(s, v) } }
+            extern "C" { fn uniffi_domain_ffi_fn_func_ci_run_status(a0: RustBuffer, a1: RustBuffer, a2: RustBuffer, s: &mut RustCallStatus) -> RustBuffer; }
+            let a0 = r.buffer()?; let a1 = r.buffer()?; let a2 = r.buffer()?; let mut s = RustCallStatus::default();
+            unsafe { { let v = uniffi_domain_ffi_fn_func_ci_run_status(a0, a1, a2, &mut s); w.buffer(s, v) } }
         }
         51 => {
             extern "C" { fn uniffi_domain_ffi_fn_func_ci_run_status_tone(a0: RustBuffer, s: &mut RustCallStatus) -> RustBuffer; }

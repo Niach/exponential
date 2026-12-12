@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { githubLogText, githubRunState, stepsFromGithub, triggerFromGithub } from "./github-runs"
+import { githubLogText, githubRunConclusion, githubRunState, stepsFromGithub, triggerFromGithub } from "./github-runs"
 
 describe(`GitHub Actions rows (#EXP-2172)`, () => {
   it(`rolls a run up like our runs`, () => {
@@ -9,6 +9,15 @@ describe(`GitHub Actions rows (#EXP-2172)`, () => {
     expect(githubRunState(`completed`, `skipped`)).toBe(`success`)
     expect(githubRunState(`completed`, `failure`)).toBe(`failure`)
     expect(githubRunState(`completed`, `cancelled`)).toBe(`failure`)
+  })
+
+  // #EXP-2724: the stored conclusion keeps a cancelled run cancelled
+  // without its jobs (the ci-jobs shape keeps only the last 24–30 h).
+  it(`stores GitHub's conclusion beside the state`, () => {
+    expect(githubRunConclusion(`in_progress`, null)).toBeNull()
+    expect(githubRunConclusion(`completed`, `cancelled`)).toBe(`cancelled`)
+    expect(githubRunConclusion(`completed`, `timed_out`)).toBe(`failure`)
+    expect(githubRunConclusion(`completed`, `neutral`)).toBe(`success`)
   })
 
   it(`names GitHub's events with our triggers`, () => {

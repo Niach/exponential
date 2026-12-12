@@ -196,6 +196,7 @@ import {
 } from "./screenshot-demo"
 import { escapeReporterText } from "@/lib/reporter-text"
 import { DEVICE_SANDBOX, SANDBOX_DOCTOR_KEY } from "@exp/domain-contract/device-sandbox"
+import { ciRunConclusion } from "@exp/domain-contract/ci-run"
 
 const TEAMMATES = [
   { id: MEMBER_ID, name: `Mira Chen`, email: MEMBER_EMAIL },
@@ -3704,6 +3705,8 @@ async function insertCiRuns(ctx: { teamId: string; repositoryId: string; demoId:
         trigger: run.trigger,
         pullRequestId: run.pr ? (prIds.get(run.pr) ?? null) : null,
         state: run.state,
+        // #EXP-2724: stored like the server writes it.
+        conclusion: ciRunConclusion(run.state, run.jobs.map((job) => ({ status: job.status, conclusion: job.conclusion ?? null }))),
         createdByUserId: run.trigger === `manual` ? demoId : null,
         startedAt,
         completedAt,

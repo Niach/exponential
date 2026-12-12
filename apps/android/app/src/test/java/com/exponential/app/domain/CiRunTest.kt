@@ -72,6 +72,7 @@ class CiRunTest {
         externalAccess = o.str("externalAccess"),
         title = o.str("title"),
         createdAt = o.str("createdAt") ?: "",
+        conclusion = o.str("conclusion"),
     )
 
     private fun row(o: JsonObject) = listOf(o.str("id"), o.str("title"), o.str("subtitle"), o.str("glyph"), o.str("tone"), o.str("duration"), o.str("status"), o.str("statusTone"))

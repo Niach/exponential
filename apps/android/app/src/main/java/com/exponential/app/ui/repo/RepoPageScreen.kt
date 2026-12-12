@@ -160,7 +160,6 @@ fun RepoPageScreen(
     val failure by viewModel.failure.collectAsStateWithLifecycle()
     val isManager by viewModel.isManager.collectAsStateWithLifecycle()
     val ciRuns by viewModel.ciRuns.collectAsStateWithLifecycle()
-    val ciJobs by viewModel.ciJobs.collectAsStateWithLifecycle()
     val ciPageInput by viewModel.ciPageInput.collectAsStateWithLifecycle()
     val runsFilter by viewModel.runsFilter.collectAsStateWithLifecycle()
     val codeState by viewModel.code.state.collectAsStateWithLifecycle()
@@ -305,7 +304,6 @@ fun RepoPageScreen(
                         RepoCiSection(
                             provider = repo.provider,
                             runs = ciRuns,
-                            jobs = ciJobs,
                             ci = state.ci,
                             canManage = isManager,
                             onSetRequired = viewModel::setRequiredChecks,
