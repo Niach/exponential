@@ -7,6 +7,7 @@ import com.exponential.app.data.db.MappedRows
 import com.exponential.app.data.db.TeamEntity
 import com.exponential.app.domain.IssueSearch
 import com.exponential.app.domain.allocatedBytes
+import com.exponential.app.domain.retainedSize
 import com.exponential.app.ui.agent.issueOption
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -59,25 +60,16 @@ class IssueRefMemoryTest {
 
     private fun targets(rows: List<IssueEntity>) = chatTeamIssueRefTargets(rows, boards, statuses, teams.map { it.id })
 
-    /** What [block]'s result keeps live (full GCs before and after; a JVM model of ART). */
-    private fun <T : Any> retainedBytes(block: () -> T): Pair<Long, T> {
-        val rt = Runtime.getRuntime()
-        fun used(): Long {
-            repeat(3) { System.gc(); Thread.sleep(50) }
-            return rt.totalMemory() - rt.freeMemory()
-        }
-        val before = used()
-        val result = block()
-        val after = used()
-        return (after - before) to result
-    }
-
     @Test
     fun theComposerOptionsShareTheTableAndCostLittle() {
         targets(read()).take(50).map(::issueOption) // warm up
-        val (tableBytes, table) = retainedBytes { read() }
-        val (targetBytes, targets) = retainedBytes { targets(table) }
-        val (optionBytes, options) = retainedBytes { targets.map(::issueOption) }
+        // #EXP-2689: what each result holds beyond what was already there.
+        val table = read()
+        val tableBytes = retainedSize(table, boards, teams)
+        val targets = targets(table)
+        val targetBytes = retainedSize(targets, table, boards, teams)
+        val options = targets.map(::issueOption)
+        val optionBytes = retainedSize(options, targets, table, boards, teams)
         val (allocated, _) = allocatedBytes { targets.map(::issueOption) }
         val pool = issueRefMenuPool(table, boards, statuses, teams, teams.first().id)
         val (keystroke, _) = allocatedBytes { IssueSearch.rank(pool.targets, "flaky", limit = Int.MAX_VALUE) }
@@ -99,10 +91,12 @@ class IssueRefMemoryTest {
         val readers = 4
         targets(read().take(50)) // warm up
         // Before: each re-read's fresh rows; a stopped reader keeps its read's targets.
-        val (freshBytes, _) = retainedBytes { List(readers) { targets(read()) } }
+        val fresh = List(readers) { targets(read()) }
+        val freshBytes = retainedSize(fresh, boards, teams)
         // Now: the shared read hands unchanged rows back as the same instances.
         val rows = MappedRows<IssueEntity, IssueEntity>({ it.id }) { it }
-        val (stableBytes, stale) = retainedBytes { List(readers) { targets(rows.read(read())) } }
+        val stale = List(readers) { targets(rows.read(read())) }
+        val stableBytes = retainedSize(stale to rows, boards, teams)
         println(
             "ERR-45: $readers stopped readers of re-read issue tables keep ${freshBytes / 1_000_000} MB, " +
                 "with unchanged rows shared ${stableBytes / 1_000_000} MB",

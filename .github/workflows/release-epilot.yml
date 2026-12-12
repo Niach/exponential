@@ -58,7 +58,7 @@ jobs:
             libssl-dev libfontconfig1-dev pkg-config \
             libx11-dev libxi-dev libxtst-dev libpipewire-0.3-dev clang \
             libasound2-dev libopus-dev cmake
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: ./.github/actions/rust-toolchain
       - uses: ./.github/actions/cargo-fetch
         with:
           restore: 'false'

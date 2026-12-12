@@ -63,7 +63,7 @@ jobs:
       - name: Build Xwayland
         if: steps.xwayland.outputs.cache-hit != 'true'
         run: apps/ede/packaging/xwayland/build.sh ~/ede-xwayland
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: ./.github/actions/rust-toolchain
       - uses: Swatinem/rust-cache@v2
         if: github.event_name == 'pull_request'
         with:

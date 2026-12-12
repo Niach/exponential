@@ -354,7 +354,8 @@ jobs:
             libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libxcb1-dev \
             libssl-dev libfontconfig1-dev pkg-config \
             libx11-dev libxi-dev libxtst-dev libpipewire-0.3-dev clang
-      - uses: dtolnay/rust-toolchain@stable
+      # #EXP-2690: the image's stable, no live channel sync (train run 8927).
+      - uses: ./.github/actions/rust-toolchain
       # Self-hosted keeps its own sccache (.github/runners/README.md).
       # Every rust-cache here saves on master only (P1): PR and train refs
       # restore the master entry seed-rust-caches.yml writes, and no longer
@@ -484,7 +485,7 @@ jobs:
     runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: ./.github/actions/rust-toolchain
       - uses: Swatinem/rust-cache@v2
         with:
           save-if: ${{ github.ref == 'refs/heads/master' }}
@@ -509,7 +510,7 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: ./.github/actions/rust-toolchain
       - uses: Swatinem/rust-cache@v2
         with:
           save-if: ${{ github.ref == 'refs/heads/master' }}
@@ -560,7 +561,7 @@ jobs:
           packages: 'platforms;android-36 build-tools;35.0.0'
       # The eNet facade's host build, loaded through JNA by PushSealFixtureTest
       # and the eNet install tests (as in release-suite.yml).
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: ./.github/actions/rust-toolchain
       - uses: Swatinem/rust-cache@v2
         if: runner.environment == 'github-hosted'
         with:
@@ -589,13 +590,9 @@ jobs:
         run: cargo build -p exponential-ui-ffi --release --locked
       # Restore only: seed-gradle-caches.yml saves the entry on master (a PR
       # ref's entry no other ref can read). The Mint keeps its own warm home.
+      # #EXP-2688: the seed + the cold-fill belt when it is missing.
       - name: Restore the Gradle caches
-        if: runner.environment == 'github-hosted'
-        uses: actions/cache/restore@v4
-        with:
-          path: ~/.gradle/caches
-          key: gradle-android-
-          restore-keys: gradle-android-
+        uses: ./.github/actions/gradle-home
       - name: Assemble + unit tests
         working-directory: apps/android
         env:
@@ -623,7 +620,7 @@ jobs:
         uses: android-actions/setup-android@v3
         with:
           packages: 'platforms;android-36 build-tools;35.0.0'
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: ./.github/actions/rust-toolchain
       - uses: Swatinem/rust-cache@v2
         if: runner.environment == 'github-hosted'
         with:
@@ -636,13 +633,9 @@ jobs:
         run: cargo build -p eengine-ffi --release --features cli --locked
       # Restore only: seed-gradle-caches.yml saves the entry on master (a PR
       # ref's entry no other ref can read). The Mint keeps its own warm home.
+      # #EXP-2688: the seed + the cold-fill belt when it is missing.
       - name: Restore the Gradle caches
-        if: runner.environment == 'github-hosted'
-        uses: actions/cache/restore@v4
-        with:
-          path: ~/.gradle/caches
-          key: gradle-android-
-          restore-keys: gradle-android-
+        uses: ./.github/actions/gradle-home
       - name: Compile + unit tests
         working-directory: apps/runner/android
         run: $GITHUB_WORKSPACE/.github/scripts/mint-gradle-lock.sh ../../../packages/exponential-ui-compose/gradlew -p . :app:compileReleaseKotlin :app:testDebugUnitTest --no-daemon
@@ -723,7 +716,7 @@ jobs:
             libxkbcommon-dev libpixman-1-dev libwayland-dev pkg-config \
             libudev-dev libinput-dev libgbm-dev libseat-dev libdrm-dev xwayland libegl1 \
             libpipewire-0.3-dev libclang-dev pipewire wireplumber dbus
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: ./.github/actions/rust-toolchain
       - uses: Swatinem/rust-cache@v2
         if: runner.environment == 'github-hosted'
         with:
@@ -790,7 +783,7 @@ jobs:
           # logout, so only the compositor's own end stops what a space left.
           sudo loginctl enable-linger "$(id -un)"
           loginctl show-user "$(id -un)" --property=Linger
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: ./.github/actions/rust-toolchain
       - uses: Swatinem/rust-cache@v2
         with:
           save-if: ${{ github.ref == 'refs/heads/master' }}
@@ -831,7 +824,7 @@ jobs:
           bash "$GITHUB_WORKSPACE/.github/actions/apt-mirror/apt-install.sh" -y \
             libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libxcb1-dev libssl-dev libfontconfig1-dev \
             libx11-dev libxi-dev libxtst-dev pkg-config clang
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: ./.github/actions/rust-toolchain
       - uses: Swatinem/rust-cache@v2
         if: runner.environment == 'github-hosted'
         with:
@@ -864,7 +857,7 @@ jobs:
           bash "$GITHUB_WORKSPACE/.github/actions/apt-mirror/apt-install.sh" -y \
             libxkbcommon-dev libpixman-1-dev libwayland-dev pkg-config libxcb1-dev libssl-dev libfontconfig1-dev clang \
             mesa-vulkan-drivers libegl1
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: ./.github/actions/rust-toolchain
       - uses: Swatinem/rust-cache@v2
         if: runner.environment == 'github-hosted'
         with:

@@ -51,7 +51,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           bash "$GITHUB_WORKSPACE/.github/actions/apt-mirror/apt-install.sh" -y pkg-config libssl-dev
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: ./.github/actions/rust-toolchain
         with:
           targets: ${{ matrix.target }}
       # Version from the cli-v* tag (0.0.0 on workflow_dispatch) — compiled

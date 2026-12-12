@@ -56,7 +56,7 @@ jobs:
         run: |
           bash "$GITHUB_WORKSPACE/.github/actions/apt-mirror/apt-install.sh" -y \
             libssl-dev pkg-config
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: ./.github/actions/rust-toolchain
       - uses: ./.github/actions/cargo-fetch
         with:
           restore: 'false'

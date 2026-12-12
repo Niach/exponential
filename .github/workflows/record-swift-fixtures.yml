@@ -37,7 +37,7 @@ jobs:
         run: bash "$GITHUB_WORKSPACE/.github/scripts/disk-guard.sh"
       - name: Select Xcode 27
         run: bash .github/scripts/select-xcode.sh
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: ./.github/actions/rust-toolchain
         with:
           targets: aarch64-apple-ios,aarch64-apple-ios-sim,x86_64-apple-ios,aarch64-apple-darwin,x86_64-apple-darwin
       - name: Build the xcframework (macOS slice)

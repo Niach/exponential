@@ -17,7 +17,7 @@ for f in "${releases[@]}"; do
     /^      - / { if (hit && !pr) { print f ": " hit; e = 1 } hit = ""; pr = 0 }
     /uses: (actions\/cache|Swatinem\/rust-cache|gradle\/actions)|^ +cache: / { hit = $0 }
     /if: github.event_name == .pull_request./ { pr = 1 }
-    /uses: \.\/\.github\/actions\/cargo-fetch/ { hit = $0 }
+    /uses: \.\/\.github\/actions\/(cargo-fetch|gradle-home)/ { hit = $0 }
     /restore: (.false.|\$\{\{ github.event_name == .pull_request. \}\})|dir: ..$/ { pr = 1 }
     END { if (hit && !pr) { print f ": " hit; e = 1 } exit e }' "$f" || fail "$f reads a shared cache"
 done

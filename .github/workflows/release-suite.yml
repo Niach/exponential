@@ -211,7 +211,7 @@ jobs:
           bash "$GITHUB_WORKSPACE/.github/actions/apt-mirror/apt-install.sh" -y \
             libxkbcommon-dev libpixman-1-dev libwayland-dev pkg-config libxcb1-dev libssl-dev libfontconfig1-dev clang \
             mesa-vulkan-drivers libegl1
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: ./.github/actions/rust-toolchain
       # Every rust-cache here saves on master only, which never runs this:
       # a tag's or a dispatched branch's entry no other ref can read (~1 GB
       # each, per branch) evicted the master seeds (2026-11-20/21).
@@ -286,7 +286,7 @@ jobs:
           busctl --user call org.freedesktop.systemd1 /org/freedesktop/systemd1 org.freedesktop.DBus.Peer Ping
           sudo loginctl enable-linger "$(id -un)"
           loginctl show-user "$(id -un)" --property=Linger
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: ./.github/actions/rust-toolchain
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: |
@@ -362,7 +362,7 @@ jobs:
           unshare -Urn sh -c 'ip tuntap add dev t0 mode tap && nft list ruleset'
       - name: Firecracker v1.18 + the test image (pinned)
         run: sh apps/desktop/crates/cloud-host/tests/kvm/fetch-artifacts.sh "$RUNNER_TEMP/fc"
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: ./.github/actions/rust-toolchain
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: apps/desktop
@@ -549,7 +549,7 @@ jobs:
             libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libxcb1-dev \
             libssl-dev libfontconfig1-dev pkg-config \
             libx11-dev libxi-dev libxtst-dev libpipewire-0.3-dev clang
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: ./.github/actions/rust-toolchain
       # Self-hosted keeps its own sccache (.github/runners/README.md).
       - uses: Swatinem/rust-cache@v2
         if: runner.environment == 'github-hosted'
@@ -721,7 +721,7 @@ jobs:
       - name: Disk guard (self-hosted Mac, EXP-1396)
         if: runner.environment == 'self-hosted'
         run: bash "$GITHUB_WORKSPACE/.github/scripts/disk-guard.sh"
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: ./.github/actions/rust-toolchain
       - uses: Swatinem/rust-cache@v2
         if: runner.environment == 'github-hosted'
         with:
@@ -742,7 +742,7 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: ./.github/actions/rust-toolchain
       - uses: Swatinem/rust-cache@v2
         with:
           save-if: ${{ github.ref == 'refs/heads/master' }}
@@ -818,7 +818,7 @@ jobs:
     runs-on: ${{ fromJSON(needs.pick.outputs.linux) }}
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: ./.github/actions/rust-toolchain
       - uses: Swatinem/rust-cache@v2
         if: runner.environment == 'github-hosted'
         with:
@@ -856,7 +856,7 @@ jobs:
         run: bash "$GITHUB_WORKSPACE/.github/scripts/disk-guard.sh"
       - name: Select Xcode 27
         run: bash .github/scripts/select-xcode.sh
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: ./.github/actions/rust-toolchain
       - uses: Swatinem/rust-cache@v2
         if: runner.environment == 'github-hosted'
         with:
@@ -884,7 +884,7 @@ jobs:
           packages: 'platforms;android-36 build-tools;35.0.0'
       # EXP-1435 / EXP-1457: the eNet facade's host build, loaded through JNA by
       # PushSealFixtureTest and the eNet install tests (real nodes on localhost).
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: ./.github/actions/rust-toolchain
       - uses: Swatinem/rust-cache@v2
         if: runner.environment == 'github-hosted'
         with:
@@ -908,13 +908,9 @@ jobs:
         working-directory: apps/desktop
         run: cargo build -p exponential-ui-ffi --release
       # Restore only: seed-gradle-caches.yml saves the entry on master.
+      # #EXP-2688: the seed + the cold-fill belt when it is missing.
       - name: Restore the Gradle caches
-        if: runner.environment == 'github-hosted'
-        uses: actions/cache/restore@v4
-        with:
-          path: ~/.gradle/caches
-          key: gradle-android-
-          restore-keys: gradle-android-
+        uses: ./.github/actions/gradle-home
       - name: Android unit tests
         working-directory: apps/android
         # #EXP-2571: one Gradle build at a time on the Mint (mint-gradle-lock.sh).

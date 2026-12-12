@@ -1,0 +1,69 @@
+name: rust-toolchain
+description: >-
+  #EXP-2690: dtolnay/rust-toolchain@stable without its live fetch.
+  `rustup toolchain install stable` downloads the channel manifest from
+  static.rust-lang.org on every job, even when the image's stable is already
+  the newest ("unchanged"), and one timed-out connection failed the `desktop`
+  job (train run 8927). A GitHub-hosted image ships its stable through rustup
+  (the image README's Rust Tools, e.g. 1.100.1 on ubuntu26/20261129), pinned
+  per image version, so there this uses it as is: no download. A self-hosted
+  runner keeps its stable current as before, and a failed sync keeps the one
+  it has. Only a runner without a stable (a first-ever cold fill) installs it,
+  retried. Same environment as dtolnay's (CARGO_HOME, CARGO_INCREMENTAL=0,
+  CARGO_TERM_COLOR=always), so rust-cache keys stay the same.
+inputs:
+  targets:
+    description: Comma- or space-separated targets to add to stable (only the missing ones are fetched).
+    default: ''
+  components:
+    description: Comma- or space-separated components to add to stable (only the missing ones are fetched).
+    default: ''
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        RUNNER_ENV: ${{ runner.environment }}
+        TARGETS: ${{ inputs.targets }}
+        COMPONENTS: ${{ inputs.components }}
+      run: |
+        set -euo pipefail
+        CARGO_HOME="${CARGO_HOME:-$HOME/.cargo}"
+        echo "CARGO_HOME=$CARGO_HOME" >> "$GITHUB_ENV"
+        if ! command -v rustup >/dev/null 2>&1; then
+          # No rustup at all (a bare container): the cold fill.
+          curl --proto '=https' --tlsv1.2 --retry 10 --retry-connrefused --retry-all-errors --location --silent --show-error --fail https://sh.rustup.rs \
+            | sh -s -- --default-toolchain none -y
+          echo "$CARGO_HOME/bin" >> "$GITHUB_PATH"
+          export PATH="$CARGO_HOME/bin:$PATH"
+        fi
+        install_stable() {
+          for attempt in 1 2 3 4 5; do
+            rustup toolchain install stable --profile minimal --no-self-update && return 0
+            [ "$attempt" = 5 ] && return 1
+            echo "::warning title=rustup::installing stable failed (attempt $attempt of 5)"
+            sleep $((attempt * 15))
+          done
+        }
+        toolchains="$(rustup toolchain list)"
+        if grep -q '^stable-' <<<"$toolchains"; then
+          if [ "$RUNNER_ENV" = github-hosted ]; then
+            echo "The image's stable, no channel sync: $(rustc +stable --version)"
+          elif ! rustup toolchain install stable --profile minimal --no-self-update; then
+            echo "::warning title=rustup::the stable channel sync failed; keeping this runner's $(rustc +stable --version)"
+          fi
+        else
+          install_stable
+        fi
+        rustup default stable
+        installed_targets="$(rustup target list --installed --toolchain stable)"
+        for t in ${TARGETS//,/ }; do
+          grep -qxF "$t" <<<"$installed_targets" || rustup target add --toolchain stable "$t"
+        done
+        installed_components="$(rustup component list --installed --toolchain stable)"
+        for c in ${COMPONENTS//,/ }; do
+          grep -q "^$c\(-\|$\)" <<<"$installed_components" || rustup component add --toolchain stable "$c"
+        done
+        if [ -z "${CARGO_INCREMENTAL+set}" ]; then echo CARGO_INCREMENTAL=0 >> "$GITHUB_ENV"; fi
+        if [ -z "${CARGO_TERM_COLOR+set}" ]; then echo CARGO_TERM_COLOR=always >> "$GITHUB_ENV"; fi
+        rustc +stable --version --verbose

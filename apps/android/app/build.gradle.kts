@@ -198,6 +198,15 @@ android {
         unitTests.all {
             it.dependsOn(robolectricJars)
             it.inputs.files(robolectricJars).withPropertyName("robolectricJars").withPathSensitivity(PathSensitivity.NAME_ONLY)
+            // #EXP-2729: a failed test's log carries its whole cause chain, not
+            // only `IllegalStateException at <test>.kt:<line>`: a one-off CI
+            // failure is diagnosable from the job log alone.
+            it.testLogging {
+                events(org.gradle.api.tasks.testing.logging.TestLogEvent.FAILED)
+                exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+                showCauses = true
+                showStackTraces = true
+            }
             it.systemProperty("robolectric.offline", "true")
             it.systemProperty("robolectric.dependency.dir", robolectricJarsDir.get().asFile.absolutePath)
             // #EXP-2231: genUI's binding picks android.system.SystemCleaner under

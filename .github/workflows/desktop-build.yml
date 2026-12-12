@@ -43,7 +43,7 @@ jobs:
         run: |
           eval "$(apps/desktop/scripts/pipewire-headers.sh "$RUNNER_TEMP/pipewire-headers")"
           echo "PKG_CONFIG_PATH=$PKG_CONFIG_PATH" >> "$GITHUB_ENV"
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: ./.github/actions/rust-toolchain
       - uses: ./.github/actions/cargo-fetch
         with:
           restore: 'false'

@@ -59,7 +59,7 @@ jobs:
           mkdir -p apps/desktop/crates/exponential-mobile-ffi/out
           cp -R "$store/ExponentialMobileFFI.xcframework" apps/desktop/crates/exponential-mobile-ffi/out/
           echo "hit=true" >> "$GITHUB_OUTPUT"
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: ./.github/actions/rust-toolchain
         if: steps.xcf.outputs.hit != 'true'
         with:
           targets: aarch64-apple-darwin

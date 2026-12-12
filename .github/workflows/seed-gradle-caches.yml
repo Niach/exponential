@@ -38,6 +38,7 @@ on:
       - packages/exponential-ui-compose/gradle.properties
       - .github/workflows/seed-gradle-caches.yml
       - .github/gradle/**
+      - .github/actions/gradle-home/**
   schedule:
     - cron: '17 3 * * *'
   workflow_dispatch: {}
@@ -69,6 +70,11 @@ jobs:
           distribution: temurin
           java-version: '21'
       - uses: ./.github/actions/gradle-dist
+      # #EXP-2688: the seed always fills cold, so it gets the belt (its own
+      # android-all fetch drew Maven Central's 429 on 2026-12-10 and -12).
+      - uses: ./.github/actions/gradle-home
+        with:
+          restore: 'false'
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
         with:
@@ -102,10 +108,24 @@ jobs:
       # look in use or due for a cleanup.
       - name: Drop the lock files
         run: find ~/.gradle/caches \( -name '*.lock' -o -name gc.properties \) -delete
-      - uses: ./.github/actions/drop-master-caches
-        with:
-          prefix: gradle-android-
+      # #EXP-2688: save FIRST, then delete the entries it replaces (as
+      # seed-cargo-registry.yml does). drop-master-caches before the save left
+      # master without any `gradle-android-` entry for the ~10 s of the upload,
+      # and a release push starts this seed and the release tags' Gradle jobs
+      # together, both ~14 min to that point: release-suite 1087's `eui /
+      # compose` restored at 09:23:07, the drop ran 09:23:06-07, the save
+      # 09:23:07-17 ("Cache not found", then android-all from Maven Central:
+      # 429). The overlap is those seconds, not the old prune jobs' minutes.
       - uses: actions/cache/save@v4
         with:
           path: ~/.gradle/caches
           key: gradle-android-${{ github.run_id }}
+      - name: Delete the replaced entries
+        if: github.ref == 'refs/heads/master'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KEY: gradle-android-${{ github.run_id }}
+        run: |
+          gh cache list --repo "$GITHUB_REPOSITORY" --ref refs/heads/master --key gradle-android- --limit 100 --json key --jq '.[].key' \
+            | { grep -vxF "$KEY" || true; } \
+            | while read -r old; do echo "delete $old"; gh cache delete --repo "$GITHUB_REPOSITORY" "$old" || echo "::warning::could not delete $old"; done
