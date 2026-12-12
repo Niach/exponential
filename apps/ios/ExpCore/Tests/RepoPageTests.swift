@@ -16,6 +16,17 @@ final class RepoPageTests: XCTestCase {
         let tabCases: [TabCase]
         let syncCases: [SyncCase]
         let pullLinkCases: [PullLinkCase]
+        let repoLinkCases: [PullLinkCase]
+        let focusCases: [FocusCase]
+    }
+
+    private struct FocusExpected: Decodable { let rows: [String]; let focus: Int? }
+
+    private struct FocusCase: Decodable {
+        let name: String
+        let prs: [PrJSON]
+        let focus: Int?
+        let expected: FocusExpected
     }
 
     private struct LinkRepoJSON: Decodable {
@@ -132,6 +143,27 @@ final class RepoPageTests: XCTestCase {
         for entry in cases {
             let repo = RepoPage.pullLinkRepo(entry.repos.map(\.repo), teamSlug: entry.teamSlug, name: entry.linkName)
             XCTAssertEqual(repo?.slug, entry.expected, entry.name)
+        }
+    }
+
+    // #EXP-2742: the repository a repo, branch or commit link names, `repoLinkCases`.
+    func testRepoLinkCases() throws {
+        let cases = try fixture().repoLinkCases
+        XCTAssertFalse(cases.isEmpty)
+        for entry in cases {
+            let repo = RepoPage.repoLinkRepo(entry.repos.map(\.repo), teamSlug: entry.teamSlug, name: entry.linkName)
+            XCTAssertEqual(repo?.slug, entry.expected, entry.name)
+        }
+    }
+
+    // #EXP-2742: a PR link's focus on the Pull requests tab, `focusCases`.
+    func testFocusCases() throws {
+        let cases = try fixture().focusCases
+        XCTAssertFalse(cases.isEmpty)
+        for entry in cases {
+            let got = RepoPage.prFocus(entry.prs.map(\.pr), focus: entry.focus)
+            XCTAssertEqual(got.rows.map(\.identifier), entry.expected.rows, entry.name)
+            XCTAssertEqual(got.focus, entry.expected.focus, entry.name)
         }
     }
 

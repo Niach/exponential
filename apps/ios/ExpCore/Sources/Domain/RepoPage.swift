@@ -276,6 +276,26 @@ public enum RepoPage {
         return rows
     }
 
+    /// #EXP-2742 (`focusCases`): the Pull requests tab with a PR link's
+    /// focus: the live tree, plus the focused PR's row last when it is
+    /// merged or closed; `focus` = its row's index (nil = none).
+    public static func prFocus(_ prs: [Pr], focus: Int?) -> (rows: [PrRow], focus: Int?) {
+        var rows = prTree(prs)
+        if let focus, let target = prs.first(where: { $0.number == focus }), !live(target) {
+            rows.append(PrRow(
+                id: target.id,
+                number: target.number,
+                identifier: "#\(target.number)",
+                title: target.title ?? "",
+                depth: 0,
+                subtitle: "\(target.head) → \(target.base)",
+                draft: false,
+                checks: target.checksState == "none" ? nil : target.checksState
+            ))
+        }
+        return (rows, focus.flatMap { focus in rows.firstIndex { $0.number == focus } })
+    }
+
     /// The default branch first, then by name (code points).
     public static func branches(_ branches: [(name: String, sha: String)], defaultBranch: String, prs: [Pr]) -> [BranchRow] {
         let sorted = branches.enumerated().sorted { a, b in

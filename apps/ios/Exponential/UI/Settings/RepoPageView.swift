@@ -290,7 +290,10 @@ private struct RepoPullsTab: View {
     static func rowId(_ number: Int) -> String { "repo-pr-\(number)" }
 
     var body: some View {
-        let rows = RepoPage.prTree(prs.map(RepoPage.Pr.init))
+        // #EXP-2742 (repo-page.json `focusCases`): a link's PR active, a
+        // merged or closed one shown last.
+        let shown = RepoPage.prFocus(prs.map(RepoPage.Pr.init), focus: focused)
+        let rows = shown.rows
         if rows.isEmpty {
             EmptyState(title: RepoPage.Copy.Pulls.empty, size: .list)
         } else {
@@ -298,10 +301,9 @@ private struct RepoPullsTab: View {
             let guides = TreeGuides.compute(depths: rows.map(\.depth))
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
-                    let number = byId[row.id]?.number
                     PrRow(
                         identifier: row.identifier, title: row.title, subtitle: row.subtitle, guide: guides[index],
-                        active: number != nil && number == focused
+                        active: index == shown.focus
                     ) {
                         HStack(spacing: 6) {
                             if let checks = row.checks {
@@ -316,7 +318,7 @@ private struct RepoPullsTab: View {
                             }
                         }
                     }
-                    .id(number.map(Self.rowId) ?? row.id)
+                    .id(Self.rowId(row.number))
                     .accessibilityIdentifier("repo-pr-row")
                 }
             }
