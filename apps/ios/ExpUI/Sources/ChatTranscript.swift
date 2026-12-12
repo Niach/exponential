@@ -135,11 +135,7 @@ public struct MessageBubble<Content: View, Footer: View>: View {
             if let onPress, !own {
                 VStack(alignment: .leading, spacing: 4) {
                     if let name {
-                        nameLine(name)
-                            .contentShape(Rectangle())
-                            .onTapGesture(perform: onPress)
-                            .accessibilityAddTraits(.isButton)
-                            .accessibilityIdentifier("message-bubble-link")
+                        RelayNameLine(name: name, onPress: onPress)
                     }
                     bubble
                 }
@@ -148,6 +144,32 @@ public struct MessageBubble<Content: View, Footer: View>: View {
             }
         }
         .accessibilityIdentifier(own ? "user-message-bubble" : "chat-bubble")
+    }
+}
+
+/// #EXP-1772: a relay's name line (ending in ` ›`) above its bubble or,
+/// #EXP-2741, the forwarded card it draws; only this line opens the
+/// sender's session.
+public struct RelayNameLine: View {
+    let name: String
+    let onPress: () -> Void
+
+    public init(name: String, onPress: @escaping () -> Void) {
+        self.name = name
+        self.onPress = onPress
+    }
+
+    public var body: some View {
+        Text(name)
+            .font(.exp(size: TranscriptGrouping.Layout.nameSize, weight: .medium))
+            .foregroundStyle(.white.opacity(TextOpacity.secondary))
+            .lineLimit(1)
+            .truncationMode(.tail)
+            .accessibilityIdentifier("message-bubble-author")
+            .contentShape(Rectangle())
+            .onTapGesture(perform: onPress)
+            .accessibilityAddTraits(.isButton)
+            .accessibilityIdentifier("message-bubble-link")
     }
 }
 

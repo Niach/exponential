@@ -503,6 +503,9 @@ extension AgentSessionView {
             switch item {
             case .question:
                 volatile = true
+            case let .userMessage(_, text, _, _):
+                // #EXP-2741: a forwarded ask's card moves with its origin.
+                volatile = TranscriptGrouping.crossSessionInput(text).map { relayAsks.card($0) != nil } ?? false
             case .subagent, .thought, .narration:
                 working = model.agentWorking
             case let .tool(_, _, _, _, callId, _, _, _, _, _, _, _, _):
@@ -677,9 +680,16 @@ extension AgentSessionView {
                     // #EXP-1736: a parent's or child's message reaching this
                     // session = THAT session's bubble; #EXP-1772: a relay,
                     // its name ` ›` above it the only press; #FEED-238: it
-                    // folds like every bubble.
-                    senderBubble(input.body, layout: layout, streaming: false, time: time)
-                        .modifier(FindRowMark(id: id))
+                    // folds like every bubble. #EXP-2741: a child's
+                    // forwarded ask = THE origin card under that name line,
+                    // else its bubble without the agent-only lines.
+                    if let card = relayAsks.card(input) {
+                        relayAskCard(card, layout: layout)
+                            .modifier(FindRowMark(id: id))
+                    } else {
+                        senderBubble(RelayAsks.bubbleText(input), layout: layout, streaming: false, time: time)
+                            .modifier(FindRowMark(id: id))
+                    }
                 } else if layout?.side == .other {
                     // ONE origin rule: the feed's first prompt = the
                     // origin's bubble (the session that started this one).
@@ -772,6 +782,31 @@ extension AgentSessionView {
                 AgentMarkdownText(text: text, context: markdownContext, streaming: streaming, hugsWidth: true)
             }
         }
+    }
+
+    /// #EXP-2741: a forwarded ask's origin card (`RelayAskCard`).
+    func relayAskCard(_ row: SessionChatRow, layout: TranscriptGrouping.RowLayout?) -> some View {
+        let link = layout?.sender?.link
+        return RelayAskCard(
+            row: row,
+            name: layout?.name == true ? layout?.sender?.displayName : nil,
+            onOpenSender: link.map { sessionId in { openSender(sessionId) } },
+            canAnswer: model?.mayPost == true,
+            answeringId: toolAnsweringId,
+            docked: bandAsks.contains { $0.id == row.id },
+            markdownContext: markdownContext,
+            maxBodyHeight: max(160, faceHeight * CGFloat(DecisionCard.Layout.maxBodyFraction)),
+            onOpenFull: { openRelayPlan(row) },
+            onSubmit: submitToolAnswer
+        )
+    }
+
+    /// The decision card's open-full glyph: THE origin's plan page.
+    private func openRelayPlan(_ row: SessionChatRow) {
+        guard case let .plan(card) = row else { return }
+        let deps = deps
+        let accountId = accountId
+        Task { pushRoute(await AppRoute.openingPlan(card.sessionId, messageId: card.id, accountId: accountId, deps: deps)) }
     }
 
     private func openSender(_ sessionId: String) {
