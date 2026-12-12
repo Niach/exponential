@@ -62,7 +62,7 @@ import { UPSTREAM_EVENTS } from "@exp/emcp/upstream-events"
 import type { StreamForward } from "@exp/emcp/hub"
 import { claimDeviceCall } from "@/lib/emcp/upstream/device-call"
 import { mcpUrlAllowed } from "@exp/emcp/upstream"
-import { sessionLaunchPick, sessionLaunchTeams, uniqueLaunchNames } from "@/lib/agents/team-picks"
+import { sessionLaunchMcpServerIds, sessionLaunchTeams, uniqueLaunchNames } from "@/lib/agents/team-picks"
 import { publishedReader, readerUpstreams } from "@/lib/apps/app-reader"
 
 export type { McpConnection, McpConnectionStatus } from "@/lib/emcp/upstream/credentials"
@@ -877,7 +877,7 @@ export const mcpServersRouter = router({
       // servers with the member's own credentials (`treeTeams` holds only
       // teams they belong to). `sessions.mcpPicks` answers the same pick.
       const launchTeams = await sessionLaunchTeams(ctx.db, run)
-      const serverIds = await sessionLaunchPick(ctx.db, `mcp`, run, run.mcpServerIds)
+      const serverIds = await sessionLaunchMcpServerIds(ctx.db, run)
       const now = new Date()
       const resolved = await resolveForLaunch(
         ctx.db,

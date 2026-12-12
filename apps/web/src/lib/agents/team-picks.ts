@@ -81,6 +81,15 @@ export async function teamDefaultSkillIds(reader: Reader, teamId: string): Promi
   return rows.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0)).map((row) => row.id)
 }
 
+/** A team's `enabledByDefault` MCP servers, in list order (by name). */
+export async function teamDefaultMcpServerIds(reader: Reader, teamId: string): Promise<string[]> {
+  const rows = await reader
+    .select({ id: mcpServers.id, name: mcpServers.name })
+    .from(mcpServers)
+    .where(and(eq(mcpServers.teamId, teamId), eq(mcpServers.enabledByDefault, true)))
+  return rows.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0)).map((row) => row.id)
+}
+
 /** What a session launches with: its list ∩ its launch teams' rows (a gone
  *  row stays, skipped with a reason at launch). */
 export async function sessionLaunchPick(
@@ -106,6 +115,20 @@ export async function sessionLaunchSkillIds(
   const picked = session.skillIds ?? (await teamDefaultSkillIds(reader, session.teamId))
   const skillIds = await sessionLaunchPick(reader, `skills`, session, picked)
   return sessionSkillIds(reader as never, { teamId: session.teamId, skillIds, appId: session.appId })
+}
+
+/** A session's effective MCP server pick (`mcpServers.resolveForLaunch`
+ *  and `sessions.mcpPicks` answer the same). */
+export async function sessionLaunchMcpServerIds(
+  reader: Reader,
+  session: { teamId: string; rootId: string | null; mcpServerIds: string[] | null }
+): Promise<string[]> {
+  // #EXP-2686 (#FEED-368's rule for skills): a session nobody picked for
+  // (NULL: a start over MCP, an agent without servers, a child of such a
+  // root) runs with its team's `enabledByDefault` servers, as the launch
+  // dialogs preselect them. An explicit empty pick (`[]`) launches none.
+  const picked = session.mcpServerIds ?? (await teamDefaultMcpServerIds(reader, session.teamId))
+  return sessionLaunchPick(reader, `mcp`, session, picked)
 }
 
 /** Launch entries of different teams' servers with the same name get `-2`,

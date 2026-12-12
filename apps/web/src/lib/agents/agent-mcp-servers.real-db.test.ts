@@ -119,8 +119,9 @@ describe.skipIf(!ready.ok)(`agent MCP servers (#EXP-1793)`, () => {
       sendSession({ userId: owner, input: { agentId: agent.id, text: `x`, mcpServerIds: [foreign] } as never })
     ).rejects.toMatchObject({ code: `BAD_REQUEST` })
     expect((await conversation(agent.id, owner))!.mcpServerIds).toEqual([linear])
+    // #EXP-2686: a cleared pick is stored `[]` (NULL = the team's defaults).
     await sendSession({ userId: owner, input: { agentId: agent.id, text: `none`, mcpServerIds: [] } as never })
-    expect((await conversation(agent.id, owner))!.mcpServerIds).toBeNull()
+    expect((await conversation(agent.id, owner))!.mcpServerIds).toEqual([])
 
     // A root the agent's tree starts without a pick takes the agent's list.
     const convo = (await conversation(agent.id, owner))!

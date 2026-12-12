@@ -1902,8 +1902,9 @@ describe.skipIf(!ready.ok)(`the sessions router: device procedures and answers`,
     })
     expect(await owner.mcpPicks({ sessionId: child.sessionId })).toEqual({ mcpServerIds: [server!.id] })
     // Omitted = unchanged; a null effort = the agent's default; [] = none.
+    // #EXP-2686: stored `[]`, never NULL (NULL = the team's default-on servers).
     await owner.configure({ sessionId: child.sessionId, effort: null, mcpServerIds: [] })
-    expect(await row(child.sessionId)).toMatchObject({ effort: null, mcpServerIds: null })
+    expect(await row(child.sessionId)).toMatchObject({ effort: null, mcpServerIds: [] })
     expect(await owner.mcpPicks({ sessionId: child.sessionId })).toEqual({ mcpServerIds: [] })
 
     // Validation: the agent's own effort set, the team's own MCP servers.

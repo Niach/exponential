@@ -1721,12 +1721,14 @@ async function messageSession(
       const txid = await generateTxId(tx)
       // Under the row lock: the verdict reads the wall as it is now.
       await liftWallInTx(tx, target.id, wallChange)
+      // #EXP-2686 / #FEED-368: a live session's cleared pick (the composer
+      // sends `[]`) is stored `[]`; NULL would launch the team's defaults.
       const mcpServerIds =
         input.mcpServerIds === undefined
           ? undefined
-          : await assertMcpServersInTeam(tx, target.teamId, input.mcpServerIds)
+          : ((await assertMcpServersInTeam(tx, target.teamId, input.mcpServerIds)) ?? [])
       const skillIds =
-        input.skillIds === undefined ? undefined : await assertSkillsInTeam(tx, target.teamId, input.skillIds)
+        input.skillIds === undefined ? undefined : ((await assertSkillsInTeam(tx, target.teamId, input.skillIds)) ?? [])
       if (switching || Object.keys(picks).length > 0 || mcpServerIds !== undefined || skillIds !== undefined) {
         await tx
           .update(sessions)
@@ -1961,10 +1963,11 @@ async function messageAgent(
     // their teams' rows (the member's own rights; #EXP-1988 uses each for
     // its team's work).
     const pickTeams = agent.role === `assistant` ? await getUserTeamIds(userId) : agent.teamId
+    // #EXP-2686 / #FEED-368: a cleared pick (`[]`) stays `[]` (NULL = the team's defaults).
     const mcpServerIds =
-      input.mcpServerIds === undefined ? undefined : await assertMcpServersInTeam(tx, pickTeams, input.mcpServerIds)
+      input.mcpServerIds === undefined ? undefined : ((await assertMcpServersInTeam(tx, pickTeams, input.mcpServerIds)) ?? [])
     const skillIds =
-      input.skillIds === undefined ? undefined : await assertSkillsInTeam(tx, pickTeams, input.skillIds)
+      input.skillIds === undefined ? undefined : ((await assertSkillsInTeam(tx, pickTeams, input.skillIds)) ?? [])
     // #FEED-316: the turn's Computer use pick = the conversation's; the roots it starts inherit it.
     // #EXP-2231: never in the sandbox (FORBIDDEN over MCP, stored false else).
     assertSandboxComputerUse({ sandboxed: session.sandboxed, pick: input.computerUse, viaMcp })
