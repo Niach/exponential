@@ -2908,8 +2908,6 @@ data class DcAssistantSpec (
     , 
     var `promptFixed`: kotlin.String
     , 
-    var `legacyInstructions`: kotlin.String
-    , 
     var `sections`: List<kotlin.String>
     , 
     var `schedules`: List<DcAssistantSchedule>
@@ -2940,7 +2938,6 @@ public object FfiConverterTypeDcAssistantSpec: FfiConverterRustBuffer<DcAssistan
             FfiConverterString.read(buf),
             FfiConverterString.read(buf),
             FfiConverterString.read(buf),
-            FfiConverterString.read(buf),
             FfiConverterSequenceString.read(buf),
             FfiConverterSequenceTypeDcAssistantSchedule.read(buf),
             FfiConverterString.read(buf),
@@ -2957,7 +2954,6 @@ public object FfiConverterTypeDcAssistantSpec: FfiConverterRustBuffer<DcAssistan
             FfiConverterString.allocationSize(value.`deleteRefused`) +
             FfiConverterString.allocationSize(value.`scheduleRefused`) +
             FfiConverterString.allocationSize(value.`promptFixed`) +
-            FfiConverterString.allocationSize(value.`legacyInstructions`) +
             FfiConverterSequenceString.allocationSize(value.`sections`) +
             FfiConverterSequenceTypeDcAssistantSchedule.allocationSize(value.`schedules`) +
             FfiConverterString.allocationSize(value.`defaultSchedule`)
@@ -2973,7 +2969,6 @@ public object FfiConverterTypeDcAssistantSpec: FfiConverterRustBuffer<DcAssistan
             FfiConverterString.write(value.`deleteRefused`, buf)
             FfiConverterString.write(value.`scheduleRefused`, buf)
             FfiConverterString.write(value.`promptFixed`, buf)
-            FfiConverterString.write(value.`legacyInstructions`, buf)
             FfiConverterSequenceString.write(value.`sections`, buf)
             FfiConverterSequenceTypeDcAssistantSchedule.write(value.`schedules`, buf)
             FfiConverterString.write(value.`defaultSchedule`, buf)

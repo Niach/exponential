@@ -91,9 +91,7 @@ struct IntentBoard: AppIntents.AppEntity {
         let boards = world.boards.compactMap { board in
             teamNames[board.teamId].map { IntentBoard(id: board.id, name: board.name, teamName: $0) }
         }
-        let recents = ScopeRecents.read(accountId: context.accountId, surface: .issue) { id in
-            world.boards.first { $0.id == id }?.teamId
-        }
+        let recents = ScopeRecents.read(accountId: context.accountId, surface: .issue)
         let resolved = ScopePicker.resolveDefault(world: world, mode: .teamBoard, recents: recents)
         return (boards, resolved.boardId)
     }

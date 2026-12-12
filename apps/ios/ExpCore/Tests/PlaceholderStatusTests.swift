@@ -22,7 +22,6 @@ final class PlaceholderStatusTests: XCTestCase {
             id: id,
             teamId: "team-1",
             role: "member",
-            token: nil,
             email: "invitee@example.com",
             placeholderUserId: placeholderUserId,
             sentAt: sentAt,

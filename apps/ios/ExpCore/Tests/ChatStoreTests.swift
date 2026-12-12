@@ -3,8 +3,8 @@ import GRDB
 import XCTest
 
 // #EDE-114 (chat-store.json S3 = phones): the iOS wiring of the chat store:
-// the wire shapes, the storage setting, the hub (feeds in, OPEN out, the old
-// tails read in once, retention, sign-out vs expiry), the catch-up chunk
+// the wire shapes, the storage setting, the hub (feeds in, OPEN out, old
+// tails never read in, retention, sign-out vs expiry), the catch-up chunk
 // routing and the walk's driver. Over fakes everywhere (`swift test`, no
 // library); over the real store (`chat-store-ffi`) when ExpCore links it.
 
@@ -304,7 +304,9 @@ final class ChatStoreTests: XCTestCase {
 
     // MARK: - The old stored tails
 
-    func testAnOldTailIsReadInOnceThenDeleted() throws {
+    /// #EXP-2709: an old tail file is no longer read in (every build at the
+    /// 0.14.153 floor did that already); it stays until a sign-out.
+    func testAnOldTailIsNotReadIn() throws {
         let manager = DatabaseManager()
         let accountId = "chat-store-tail-\(UUID().uuidString.prefix(8))"
         accounts.append((manager, accountId))
@@ -312,39 +314,23 @@ final class ChatStoreTests: XCTestCase {
         let at = "2026-11-17T09:00:00Z"
         try pool.write { db in
             try SessionEntity(id: "s-plain", teamId: "t1", userId: "u1", deviceId: "dev-1", createdAt: at, updatedAt: at).save(db)
-            try SessionEntity(
-                id: "s-keyed", teamId: "t1", userId: "u1", deviceId: "dev-2", createdAt: at, updatedAt: at,
-                sealPublicKey: "pub", sealEpoch: 3
-            ).save(db)
-            try SessionEntity(
-                id: "s-locked", teamId: "t1", userId: "u1", deviceId: "dev-2", createdAt: at, updatedAt: at,
-                sealPublicKey: "pub", sealEpoch: 4
-            ).save(db)
         }
         let tails = SteerStoredTailStore(directory: tempDir())
-        let crypto = TailFakeCrypto()
-        try tails.writeBody(accountId: accountId, sessionId: "s-plain", body: SteerStoredTail.encode([activity(1, "plain")]))
-        let key = TreeSealKey(publicKey: "pub", epoch: 3)
-        try tails.writeBody(accountId: accountId, sessionId: "s-keyed", body: try XCTUnwrap(SteerStoredTail.body([activity(5, "sealed")], key: key, crypto: crypto)))
-        try tails.writeBody(accountId: accountId, sessionId: "s-locked", body: try XCTUnwrap(SteerStoredTail.body([activity(6, "later")], key: TreeSealKey(publicKey: "pub", epoch: 4), crypto: crypto)))
-        try tails.writeBody(accountId: accountId, sessionId: "s-gone", body: SteerStoredTail.encode([activity(1, "x")]))
-        let ring = SealedKeyRing(persistence: .memory)
-        ring.add([(rootId: "s-keyed", epoch: 3, secret: Data(count: 32))])
+        let file = tails.folder(accountId: accountId).appendingPathComponent("s-plain.tail")
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let body = try JSONSerialization.data(withJSONObject: ["v": 1, "frames": [activity(1, "plain")]], options: [.sortedKeys])
+        try body.write(to: file)
         let fake = FakeFactory()
         let hub = ChatStoreHub(factory: fake.factory, directory: tempDir(), defaults: defaults(), tails: tails)
-        hub.configure(db: manager, opener: SealedOpener(crypto: crypto, ring: ring))
+        hub.configure(db: manager, opener: SealedOpener(crypto: TailFakeCrypto(), ring: SealedKeyRing(persistence: .memory)))
         hub.sync(accounts: [accountId: "u1"])
         hub.drain()
         let store = try XCTUnwrap(fake.stores[accountId])
-        XCTAssertEqual(try store.count(sessionId: "s-plain", deviceId: "dev-1"), 1)
-        XCTAssertEqual(try store.count(sessionId: "s-keyed", deviceId: "dev-2"), 1, "a sealed tail opens with the tree key")
-        XCTAssertEqual(tails.sessionIds(accountId: accountId), ["s-locked"], "read in once, then deleted; one without its key yet waits")
-        XCTAssertEqual(try store.count(sessionId: "s-locked", deviceId: "dev-2"), 0)
-        // Its key arrives: the next open reads it in.
-        ring.add([(rootId: "s-locked", epoch: 4, secret: Data(count: 32))])
-        let open = try XCTUnwrap(hub.openTail(accountId: accountId, sessionId: "s-locked", deviceId: "dev-2"))
-        XCTAssertEqual(open.frames.compactMap { SteerWireFrame.parse($0)?.seq }, [6])
-        XCTAssertEqual(tails.sessionIds(accountId: accountId), [])
+        XCTAssertEqual(try store.count(sessionId: "s-plain", deviceId: "dev-1"), 0)
+        _ = hub.openTail(accountId: accountId, sessionId: "s-plain", deviceId: "dev-1")
+        XCTAssertEqual(try store.count(sessionId: "s-plain", deviceId: "dev-1"), 0)
+        tails.drain()
+        XCTAssertTrue(FileManager.default.fileExists(atPath: file.path))
     }
 
     // MARK: - Messages
@@ -405,7 +391,8 @@ final class ChatStoreTests: XCTestCase {
     func testADeliberateSignOutDeletesTheStoreAnExpiryKeepsIt() throws {
         let fake = FakeFactory()
         let tails = SteerStoredTailStore(directory: tempDir())
-        try tails.writeBody(accountId: "a2", sessionId: "s", body: "x")
+        try FileManager.default.createDirectory(at: tails.folder(accountId: "a2"), withIntermediateDirectories: true)
+        try Data("x".utf8).write(to: tails.folder(accountId: "a2").appendingPathComponent("s.tail"))
         let hub = hub(fake, tails: tails)
         hub.closeWait = 0.2
         hub.sync(accounts: ["a1": "u1", "a2": "u2"])
@@ -422,7 +409,8 @@ final class ChatStoreTests: XCTestCase {
         hub.signOut(accountId: "a2")
         hub.drain()
         XCTAssertEqual(fake.deleted, ["a2"])
-        XCTAssertEqual(tails.sessionIds(accountId: "a2"), [])
+        tails.drain()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: tails.folder(accountId: "a2").path))
         XCTAssertGreaterThan(hub.generation(accountId: "a2"), generation)
         hub.sync(accounts: ["a2": "u2"])
         hub.drain()

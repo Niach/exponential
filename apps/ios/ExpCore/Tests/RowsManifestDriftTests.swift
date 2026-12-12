@@ -53,11 +53,7 @@ final class RowsManifestDriftTests: XCTestCase {
         Diff(table: "agents", column: "cli", reason: "#EXP-2715 left the shape (the runner picks are `defaults`); the local column stays"),
         Diff(table: "agents", column: "device_id", reason: "#EXP-2715 left the shape (the runner picks are `defaults`); the local column stays"),
         Diff(table: "agents", column: "model", reason: "#EXP-2715 left the shape (the runner picks are `defaults`); the local column stays"),
-        Diff(table: "comments", column: "kind", reason: "the column left the server table; the local default `regular` stays"),
         Diff(table: "devices", column: "shared_team_id", reason: "v34 replaced it with shared_team_ids; it stays declared but unread"),
-        Diff(table: "issue_subscribers", column: "email", reason: "the proxy excludes the widget reporter's email (PII); a pre-exclusion local column"),
-        Diff(table: "sessions", column: "plan_mode", reason: "retired server-side (#2655, NEW-14); the local column stays until a floor bump"),
-        Diff(table: "team_invites", column: "token", reason: "the proxy excludes the bearer invite token; a pre-exclusion local column"),
     ]
 
     private var tempDir: URL!

@@ -306,7 +306,6 @@
       "deleteRefused": "The Assistant can't be deleted",
       "scheduleRefused": "The Assistant checks in on a schedule only",
       "promptFixed": "The Assistant's prompt is built in",
-      "legacyInstructions": "Your Assistant now runs on Exponential's built-in prompt, so its instructions field is gone. Your old instructions, to move into a team agent if you still need them:",
       "decisionPush": "Your Assistant needs a decision"
     },
     "sections": [

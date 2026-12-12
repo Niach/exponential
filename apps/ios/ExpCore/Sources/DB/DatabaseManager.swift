@@ -22,13 +22,6 @@ public final class DatabaseManager: @unchecked Sendable {
         defer { lock.unlock() }
         if let existing = pools[accountId] { return existing }
 
-        // Devices that ran older builds have superseded `exponential-<account>`
-        // files (the pre-v2 singular-name schema through the `-v4`
-        // workspace/project-era schema). The current schema lives in the
-        // `-v5.sqlite` file, so every older file is unreachable forever —
-        // purge them on first launch so they don't sit on disk eating space.
-        DatabaseManager.removeLegacyFile(for: accountId)
-
         let path = try DatabaseManager.fileURL(for: accountId).path
         var config = Configuration()
         config.foreignKeysEnabled = true
@@ -93,55 +86,6 @@ public final class DatabaseManager: @unchecked Sendable {
             let target = parent.appendingPathComponent(base + suffix)
             if fm.fileExists(atPath: target.path) {
                 try? fm.removeItem(at: target)
-            }
-        }
-        // Also remove any legacy pre-v5 file if it survived an upgrade.
-        removeLegacyFile(for: accountId)
-    }
-
-    private static func removeLegacyFile(for accountId: String) {
-        let fm = FileManager.default
-        guard let parent = try? fileURL(for: accountId).deletingLastPathComponent() else { return }
-        // Purge every superseded file-name generation: the pre-v2 singular-name
-        // file, the v2 file, the v3 file (replaced by -v4 in the hard-cut
-        // greenfield reshape), and the v4 file (replaced by -v5 in the EXP-180
-        // workspace→team / project→board rename — renamed tables + columns, so
-        // the old snapshot is a resyncable cache we simply drop).
-        let legacyBases = [
-            "exponential-\(accountId).sqlite",
-            "exponential-\(accountId)-v2.sqlite",
-            "exponential-\(accountId)-v3.sqlite",
-            "exponential-\(accountId)-v4.sqlite",
-        ]
-        for legacyBase in legacyBases {
-            for suffix in ["", "-wal", "-shm"] {
-                let target = parent.appendingPathComponent(legacyBase + suffix)
-                if fm.fileExists(atPath: target.path) {
-                    try? fm.removeItem(at: target)
-                }
-            }
-        }
-    }
-
-    /// Delete every canonical (`-v5`) DB file whose account id isn't in
-    /// `accountIds` — orphans left behind by the id re-key migrations (widening
-    /// 4-byte ids to 8-byte). One-shot cleanup; a full resync of the surviving
-    /// accounts follows naturally.
-    public static func deleteOrphanDatabaseFiles(keeping accountIds: Set<String>) {
-        let fm = FileManager.default
-        // Any accountId resolves the shared directory; the id itself is unused.
-        guard let dir = try? fileURL(for: "x").deletingLastPathComponent(),
-              let entries = try? fm.contentsOfDirectory(atPath: dir.path) else { return }
-        let prefix = "exponential-"
-        let suffix = "-v5.sqlite"
-        for name in entries where name.hasPrefix(prefix) && name.hasSuffix(suffix) {
-            let id = String(name.dropFirst(prefix.count).dropLast(suffix.count))
-            guard !id.isEmpty, !accountIds.contains(id) else { continue }
-            for sideSuffix in ["", "-wal", "-shm"] {
-                let target = dir.appendingPathComponent(name + sideSuffix)
-                if fm.fileExists(atPath: target.path) {
-                    try? fm.removeItem(at: target)
-                }
             }
         }
     }
@@ -3749,8 +3693,30 @@ public final class DatabaseManager: @unchecked Sendable {
             }
         }
 
+        // v129 (#EXP-2709, iOS floor 0.14.153): the local columns no shape
+        // sends any more (`RowsManifestDriftTests` listed them "until a floor
+        // bump") go, the v126 way: guarded on presence, an index over one
+        // dropped first. Rows keep their cursors: nothing synced changed.
+        migrator.registerMigration("v129_drop_unsynced_columns") { db in
+            for (table, column) in DatabaseManager.floorDeadColumns {
+                guard try db.tableExists(table) else { continue }
+                guard try db.columns(in: table).contains(where: { $0.name == column }) else { continue }
+                for index in try db.indexes(on: table) where index.columns.contains(column) {
+                    try db.drop(index: index.name)
+                }
+                try db.alter(table: table) { t in
+                    t.drop(column: column)
+                }
+            }
+        }
+
         return migrator
     }
+
+    /// v129: (table, column) the server stopped sending before the 0.14.153 floor.
+    static let floorDeadColumns = [
+        ("team_invites", "token"), ("comments", "kind"), ("issue_subscribers", "email"), ("sessions", "plan_mode"),
+    ]
 
     /// #EXP-2329: the `design_systems` / `design_system_versions` /
     /// `design_system_defaults` tables, mirroring the shape allowlists
@@ -4179,7 +4145,6 @@ public final class DatabaseManager: @unchecked Sendable {
             t.column("account", .text)
             t.column("model", .text)
             t.column("effort", .text)
-            t.column("plan_mode", .boolean).notNull().defaults(to: false)
             t.column("computer_use", .boolean).notNull().defaults(to: false)
             t.column("repository_id", .text)
             t.column("branch", .text)

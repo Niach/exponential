@@ -393,7 +393,6 @@ pub struct AssistantCopy {
     pub schedule_refused: String,
     /// #EXP-1439: `agents.update` refuses instructions for an Assistant.
     pub prompt_fixed: String,
-    pub legacy_instructions: String,
 }
 
 /// #EXP-1439: the Assistant's built-in, versioned prompt (server-side; read-only here).

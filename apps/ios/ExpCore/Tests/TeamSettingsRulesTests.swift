@@ -21,7 +21,7 @@ final class TeamSettingsRulesTests: XCTestCase {
         email: String? = nil
     ) -> TeamInviteEntity {
         TeamInviteEntity(
-            id: id, teamId: "team-1", role: "member", token: nil, email: email,
+            id: id, teamId: "team-1", role: "member", email: email,
             expiresAt: expiresAt, acceptedAt: acceptedAt,
             createdAt: "2026-09-19T10:00:00Z", updatedAt: "2026-09-19T10:00:00Z"
         )

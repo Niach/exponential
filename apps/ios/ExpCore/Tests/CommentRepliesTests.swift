@@ -6,7 +6,7 @@ final class CommentRepliesTests: XCTestCase {
     private func row(_ id: String, parent: String? = nil) -> CommentEntity {
         CommentEntity(
             id: id, issueId: "i-1", teamId: "t-1", authorId: "u-1", body: "hi",
-            kind: "regular", editedAt: nil, createdAt: "2026-07-03T10:00:00Z",
+            editedAt: nil, createdAt: "2026-07-03T10:00:00Z",
             updatedAt: "2026-07-03T10:00:00Z", parentId: parent
         )
     }
@@ -33,7 +33,7 @@ final class CommentRepliesTests: XCTestCase {
         XCTAssertFalse(row("a").isViaMcp)
         let mcp = CommentEntity(
             id: "m", issueId: "i-1", teamId: "t-1", authorId: "u-1", body: "bot",
-            kind: "regular", editedAt: nil, createdAt: "2026-07-03T10:00:00Z",
+            editedAt: nil, createdAt: "2026-07-03T10:00:00Z",
             updatedAt: "2026-07-03T10:00:00Z", source: DomainContract.commentSourceMcp
         )
         XCTAssertTrue(mcp.isViaMcp)
@@ -43,7 +43,7 @@ final class CommentRepliesTests: XCTestCase {
     func testReporterFlagsReadOffSourceAndAudience() {
         let fromReporter = CommentEntity(
             id: "r", issueId: "i-1", teamId: "t-1", authorId: nil, body: "still broken",
-            kind: "regular", editedAt: nil, createdAt: "2026-07-03T10:00:00Z",
+            editedAt: nil, createdAt: "2026-07-03T10:00:00Z",
             updatedAt: "2026-07-03T10:00:00Z", source: DomainContract.commentSourceReporter,
             audience: DomainContract.commentAudienceReporter
         )
@@ -54,7 +54,7 @@ final class CommentRepliesTests: XCTestCase {
 
         let toReporter = CommentEntity(
             id: "m", issueId: "i-1", teamId: "t-1", authorId: "u-1", body: "fixed",
-            kind: "regular", editedAt: nil, createdAt: "2026-07-03T10:00:00Z",
+            editedAt: nil, createdAt: "2026-07-03T10:00:00Z",
             updatedAt: "2026-07-03T10:00:00Z", source: DomainContract.commentSourceUser,
             audience: DomainContract.commentAudienceReporter
         )
