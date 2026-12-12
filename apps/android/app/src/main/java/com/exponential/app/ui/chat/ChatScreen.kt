@@ -623,7 +623,7 @@ fun ChatScreen(
     // #EXP-1732: the Chat tab's Dock = the root's own (its Queue, else a Live
     // child's) plus the root's suggested tasks, over THE composer.
     val onDecidePlan: ChatPlanDecision = { id, d, settled ->
-        viewModel.decidePlan(id, d.approved, d.fresh, d.feedback, settled, d.answers, d.surfaceData, d.attachmentIds)
+        viewModel.decidePlan(id, d.approved, d.fresh, d.feedback, settled, d.answers, d.surfaceData, d.attachmentIds, d.annotations)
     }
     // #EXP-2293: THE TREE's waiting plans and questions (ask-dock
     // `chatPendingAsks`: the root's and every descendant's) are THE decision
@@ -632,7 +632,7 @@ fun ChatScreen(
         com.exponential.app.ui.components.DecisionActions(
             onAnswer = { id, a, settled -> viewModel.answerQuestion(id, a, settled) },
             onDecidePlan = { id, d, settled ->
-                viewModel.decidePlan(id, d.approved, d.fresh, d.feedback, settled, d.answers, d.surfaceData, d.attachmentIds)
+                viewModel.decidePlan(id, d.approved, d.fresh, d.feedback, settled, d.answers, d.surfaceData, d.attachmentIds, d.annotations)
             },
             onDismiss = { id, settled -> viewModel.dismissCard(id, settled) },
             onOpenFull = { sessionId, messageId -> openPlanHere.open(sessionId, messageId) },

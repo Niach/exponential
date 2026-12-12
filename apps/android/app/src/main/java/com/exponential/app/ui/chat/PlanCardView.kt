@@ -77,6 +77,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import com.exponential.app.ui.session.QuestionOptionButton
 import com.exponential.app.ui.theme.GlassTokens
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 
 /** EXP-1280: a question card's answer — [answer] = the compat string (the
@@ -88,6 +89,8 @@ data class AskAnswer(
     val surfaceData: JsonObject? = null,
     /** #EXP-2324: the answer's uploaded pictures and files, strip order. */
     val attachmentIds: List<String>? = null,
+    /** #EXP-2740: the annotated pictures among them (`Annotation.itemsJson`). */
+    val annotations: JsonArray? = null,
 )
 
 /** EXP-1280: a plan card's decision (ask-dock.json `planOptions`) + the
@@ -100,6 +103,8 @@ data class PlanAnswer(
     val surfaceData: JsonObject? = null,
     /** #EXP-2324: the answer's uploaded pictures and files, strip order. */
     val attachmentIds: List<String>? = null,
+    /** #EXP-2740: the annotated pictures among them (`Annotation.itemsJson`). */
+    val annotations: JsonArray? = null,
 )
 
 /** One choice question in the card's form (a plan question, or the
