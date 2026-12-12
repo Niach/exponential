@@ -442,7 +442,8 @@ final class AppMarkdownHost: HostPlugin {
     }
 
     var urlPolicy: UrlPolicy? {
-        let linkBase = deps.flatMap { LinkOpener.linkBase(teamId: teamId, accountId: accountId, deps: $0) }
+        let linkBase = specimen.map { AppLink.expandTeamLink("~/", team: $0.team) }
+            ?? deps.flatMap { LinkOpener.linkBase(teamId: teamId, accountId: accountId, deps: $0) }
         return UrlPolicy(
             schemes: ["https", "http", "mailto", "tel", "exp-issue", "exp-mention"],
             allowPrivate: baseURL?.host.map { [$0] }, baseUrl: origin, linkBase: linkBase
