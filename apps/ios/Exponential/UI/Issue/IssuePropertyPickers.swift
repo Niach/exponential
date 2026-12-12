@@ -40,14 +40,16 @@ protocol IssuePropertyActions: AnyObject {
 ///   it (L27 — the face parks its canonical-issue picker); nil hides it (a
 ///   draft has nothing to be a duplicate of yet).
 /// - `onSelectBoard`: the face parks the board for its "Move issue" confirm;
-///   the draft just takes it.
+///   the draft passes nil (#EXP-2668: its board chip hosts the Select).
 struct IssuePropertyPickers<Model: IssuePropertyActions>: View {
     @Environment(AppDependencies.self) private var deps
     let model: Model
     let child: Binding<IssuePropertyChild?>
     var boardPickerTitle: String = ScopePicker.SelectCopy.moveTitle
     var onPickDuplicate: (() -> Void)? = nil
-    let onSelectBoard: (BoardEntity) -> Void
+    /// nil = no board picker here (#EXP-2668: the New issue page's board
+    /// chip hosts THE scope Select itself).
+    let onSelectBoard: ((BoardEntity) -> Void)?
     let onDismiss: () -> Void
 
     var body: some View {
@@ -112,14 +114,16 @@ struct IssuePropertyPickers<Model: IssuePropertyActions>: View {
                 onCreate: { name in model.createLabelPick(named: name) }
             )
 
-            MoveBoardPicker(
-                boards: model.pickerBoards,
-                selectedId: model.pickedBoardId,
-                open: issuePickerOpen(child, .moveBoard),
-                onDismiss: onDismiss,
-                title: boardPickerTitle,
-                onSelect: onSelectBoard
-            )
+            if let onSelectBoard {
+                MoveBoardPicker(
+                    boards: model.pickerBoards,
+                    selectedId: model.pickedBoardId,
+                    open: issuePickerOpen(child, .moveBoard),
+                    onDismiss: onDismiss,
+                    title: boardPickerTitle,
+                    onSelect: onSelectBoard
+                )
+            }
         }
     }
 }

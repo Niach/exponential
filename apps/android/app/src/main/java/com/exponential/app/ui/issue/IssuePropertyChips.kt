@@ -81,7 +81,9 @@ data class IssuePropertySubject(
  *
  * EXP-1170: with no Properties sheet ([onOpenProperties] null, the New issue
  * page) there is no box tap; the empty Due date chip shows too, in the ×4
- * page order status · priority · assignee · labels · due date · board.
+ * page order board · status · priority · assignee · labels · due date
+ * (#EXP-2668: the board chip FIRST, [leadingChip]; no estimate on a draft).
+ * The issue detail keeps its board chip LAST ([board]).
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -109,6 +111,8 @@ fun IssuePropertyChips(
     boardEntity: BoardEntity? = null,
     /** #EXP-1383: the resolved agent assignee: THE AGENT MARK + its name. */
     assigneeAgent: AgentSettings.AgentRowLike? = null,
+    /** #EXP-2668: New issue's board chip (THE scope Select's host), FIRST in the box. */
+    leadingChip: (@Composable () -> Unit)? = null,
 ) {
     val priority = subject.priority
     val pageMode = onOpenProperties == null
@@ -133,6 +137,7 @@ fun IssuePropertyChips(
             // stacked into an unreadable box for non-moderators.
             .padding(GlassPillDefaults.ChipBoxPadding),
     ) {
+        leadingChip?.invoke()
         GlassPill(
             status.name,
             size = PillSize.Sm,
@@ -188,7 +193,7 @@ fun IssuePropertyChips(
         }
         // P46: ONE order ×4 — status · priority · assignee · labels · due
         // date · board (the estimate, where the team keeps one, after the
-        // due date). The face shows no empty Due date chip; the labels chip
+        // due date; #EXP-2668: New issue's board chip leads instead). The face shows no empty Due date chip; the labels chip
         // is always there (web's is).
         LabelsChip(issueLabels, isModerator, onOpenLabels)
         DueDateChip(subject.dueDate, isModerator, onOpenDueDate, showEmpty = pageMode)

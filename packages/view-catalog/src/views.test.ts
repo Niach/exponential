@@ -99,6 +99,7 @@ const PINNED_RECIPES = [
   `openComposerMenuTemporary`,
   `openComposerSkillsMenu`,
   `openComposerTeamsMenu`,
+  `openIssueDraftBoardChip`,
   `openComposerAddFile`,
   `openShareTargets`,
   `typeSlashInComposer`,

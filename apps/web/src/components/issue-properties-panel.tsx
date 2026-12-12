@@ -1,3 +1,4 @@
+import type { ReactNode } from "react"
 import { conceptIcon, Pill, DatePicker, BoardGlyph } from "@exp/ui"
 import type { User } from "@/db/schema"
 import type { IssueEstimation, IssuePriority, IssueSource } from "@/lib/domain"
@@ -80,6 +81,8 @@ export interface IssuePropertiesPanelProps {
   creatableOnly?: boolean
   /** EXP-1170: no board chip at all (New issue: #EXP-2249 the scope pill is its first line). */
   hideBoard?: boolean
+  /** #EXP-2668: chips before Status (New issue's board chip). */
+  leading?: ReactNode
   /** Extra classes for the chip row's own container, so hosts can drop it
    *  into their own card without fighting a baked-in border. */
   className?: string
@@ -338,6 +341,7 @@ export function IssuePropertiesPanel(props: IssuePropertiesPanelProps) {
         props.className
       )}
     >
+      {props.leading}
       {statusControl}
       {priorityControl}
       {!isSolo && assigneeControl}

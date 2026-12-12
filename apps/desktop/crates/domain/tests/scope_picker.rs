@@ -50,6 +50,15 @@ fn pill_cases() {
 }
 
 #[test]
+fn chip_cases() {
+    let f = fixture();
+    for case in cases(&f["chip"], "cases") {
+        let input: ScopeChipInput = serde_json::from_value(merged(&f, &case["input"])).unwrap();
+        assert_eq!(json!(scope_chip_label(&input)), case["expected"], "{}", case["name"]);
+    }
+}
+
+#[test]
 fn record_cases() {
     let f = fixture();
     for case in cases(&f, "recordCases") {

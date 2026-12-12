@@ -707,6 +707,42 @@
       }
     },
     {
+      "id": "issue-create-board",
+      "group": "issues",
+      "title": "New issue › Board",
+      "blurb": "#EXP-2668 (scope-picker.json `chip`): New issue's FIRST property chip, the board (its glyph in its colour, Team › Board), open: THE genUI Select of the team › board pick, the boards under their teams, the picked one checked.",
+      "order": 9,
+      "web": {
+        "route": "/t/$teamSlug/drafts/$draftId",
+        "anchor": {
+          "testId": "issue-draft-page",
+          "timeoutMs": 20000
+        },
+        "recipe": "openIssueDraftBoardChip",
+        "settleMs": 600
+      },
+      "webMobile": "inherit",
+      "ios": {
+        "shot": "sg_issue-create-board",
+        "lane": "styleguide"
+      },
+      "android": {
+        "shot": "sg_issue-create-board",
+        "lane": "styleguide"
+      },
+      "desktop": {
+        "drive": {
+          "kind": "screen",
+          "value": "draft"
+        },
+        "anchorDelayMs": 1500,
+        "env": {
+          "EXP_DEV_TOOL": "board",
+          "EXP_DEV_DRAFT_MENU": "board"
+        }
+      }
+    },
+    {
       "id": "search",
       "group": "issues",
       "title": "Search",

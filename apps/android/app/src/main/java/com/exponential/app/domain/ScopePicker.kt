@@ -29,6 +29,8 @@ object ScopePicker {
     const val FLASH_MS = 2400L
 
     const val TEST_ID_PILL = "scope-pill"
+    /** #EXP-2668: New issue's board chip (scope-picker.json `chip.testId`). */
+    const val TEST_ID_CHIP = "issue-draft-board-chip"
     fun optionTestId(id: String): String = "scope-option-$id"
     fun sectionTestId(id: String): String = "scope-section-$id"
 
@@ -272,6 +274,18 @@ object ScopePicker {
             return COPY_PAIR.replace("{team}", ix.teamById.getValue(board.teamId).name).replace("{board}", board.name)
         }
         return value.teamId?.let { ix.teamById[it] }?.name ?: COPY_CHOOSE_TEAM
+    }
+
+    /**
+     * #EXP-2668: New issue's board chip (the first property chip): the board under its
+     * team, the board alone while exactly one team has visible boards, nothing picked (or
+     * a board the viewer no longer sees) = [COPY_CHOOSE_BOARD]. TS `scopeChipLabel`.
+     */
+    fun chipLabel(world: World, value: Value): String {
+        val ix = Index(world)
+        val board = value.boardId?.let { ix.boardById[it] } ?: return COPY_CHOOSE_BOARD
+        if (ix.boardsByTeam.size <= 1) return board.name
+        return COPY_PAIR.replace("{team}", ix.teamById.getValue(board.teamId).name).replace("{board}", board.name)
     }
 
     // ── Live cues (#EXP-2273 / #EXP-2275) ───────────────────────────────────

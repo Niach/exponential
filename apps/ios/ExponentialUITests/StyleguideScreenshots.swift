@@ -17,7 +17,7 @@ import XCTest
 ///   sg_sign-in ·
 ///   sg_board-empty ·
 ///   sg_board-bulk-edit · sg_issue-comments · sg_issue-reporter-comments · sg_issue-properties ·
-///   sg_issue-create · sg_search · sg_my-issues · sg_agents ·
+///   sg_issue-create · sg_issue-create-board (#EXP-2668) · sg_search · sg_my-issues · sg_agents ·
 ///   sg_chat · sg_composer-menu · sg_chat-issues ·
 ///   sg_machine-settings · sg_settings-agents · sg_settings-team-agent · sg_settings-assistant · sg_chats ·
 ///   sg_session-row · sg_pr-row ·
@@ -474,6 +474,17 @@ final class StyleguideScreenshots: XCTestCase {
         expect(titleField, within: Wait.nav, "Create-issue page did not open")
         dismissKeyboard(app)
         snapshot("sg_issue-create", settle: 2)
+        // ── sg_issue-create-board (#EXP-2668): the FIRST chip, the board,
+        // open: THE genUI Select of the team › board pick. Nothing is picked,
+        // so the page stays empty; a scrim tap closes the popup again.
+        if ScreenshotShots.isWanted("sg_issue-create-board") {
+            let boardChip = app.buttons["issue-draft-board-chip"].firstMatch
+            expect(boardChip, within: Wait.nav, "The New issue page has no board chip")
+            boardChip.tap()
+            snapshot("sg_issue-create-board", settle: 2)
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.08)).tap()
+            settle(1)
+        }
         // EXP-1170: the run must not leave anything in the seed; Back from
         // an empty page writes nothing (and deletes a transient row if one
         // was ever written).

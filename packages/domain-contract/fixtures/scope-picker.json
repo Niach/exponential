@@ -2946,5 +2946,85 @@
         }
       }
     ]
+  },
+  "chip": {
+    "$comment": "#EXP-2668 (Danny 2026-12-09: \"First property chip\"): on New issue the team › board pick is no line of its own above the title any more: it is the FIRST property chip, before status, priority, assignee, labels and due date (issue-draft.json), ×4. The chip hosts THE Select above (teamBoard, the same `scopeSelectNode`, its reason as the picked row's description), the flash and the reason hint stay (the chip wears them like the pill did). It reads like its siblings: the board's glyph in the board's colour (none = THE board fallback, as in `select`), then `scopeChipLabel`: the picked board under its team as copy.pair; while the viewer has exactly one team that can host an issue (a team with a visible board) the board's name alone; nothing picked (or a board the viewer no longer sees) = copy.chooseBoard. The next identifier (`EXP-43`) the pill's line carried trails the chip as muted monospace text, nothing else moves.",
+    "testId": "issue-draft-board-chip",
+    "cases": [
+      {
+        "name": "several teams: the board under its team",
+        "input": {
+          "value": {
+            "teamId": "t1",
+            "boardId": "b2",
+            "teamIds": null
+          }
+        },
+        "expected": "Exponential › Desktop"
+      },
+      {
+        "name": "one team: the board alone",
+        "input": {
+          "teams": [
+            {
+              "id": "t2",
+              "name": "Feedback",
+              "lastActivityAt": null
+            }
+          ],
+          "value": {
+            "teamId": "t2",
+            "boardId": "b4",
+            "teamIds": null
+          }
+        },
+        "expected": "Site"
+      },
+      {
+        "name": "a team without boards does not count",
+        "input": {
+          "teams": [
+            {
+              "id": "t1",
+              "name": "Exponential",
+              "lastActivityAt": null
+            },
+            {
+              "id": "t3",
+              "name": "Ops",
+              "lastActivityAt": null
+            }
+          ],
+          "value": {
+            "teamId": "t1",
+            "boardId": "b1",
+            "teamIds": null
+          }
+        },
+        "expected": "Exponential"
+      },
+      {
+        "name": "nothing picked yet",
+        "input": {
+          "value": {
+            "teamId": null,
+            "boardId": null,
+            "teamIds": null
+          }
+        },
+        "expected": "Choose board"
+      },
+      {
+        "name": "a board the viewer no longer sees",
+        "input": {
+          "value": {
+            "teamId": "t9",
+            "boardId": "b9",
+            "teamIds": null
+          }
+        },
+        "expected": "Choose board"
+      }
+    ]
   }
 }

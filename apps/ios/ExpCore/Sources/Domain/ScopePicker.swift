@@ -405,6 +405,22 @@ public enum ScopePicker {
         return team.name
     }
 
+    /// #EXP-2668 (fixture `chip`): New issue's board chip, its property
+    /// chips' first: the board under its team; the board alone while exactly
+    /// one team has visible boards; nothing picked (or a board the viewer no
+    /// longer sees) = `chooseBoard`.
+    public static func chipLabel(world: World, value: Value) -> String {
+        let ix = Index(world)
+        guard let id = value.boardId, let board = ix.boardById[id], let team = ix.teamById[board.teamId] else {
+            return Copy.chooseBoard
+        }
+        if ix.boardsByTeam.count <= 1 { return board.name }
+        return Copy.pair.replacingOccurrences(of: "{team}", with: team.name).replacingOccurrences(of: "{board}", with: board.name)
+    }
+
+    /// Fixture `chip.testId`.
+    public static let chipTestId = "issue-draft-board-chip"
+
     /// A successful create's destination leads the surface's recents.
     public static func recordUse(_ recents: [Entry], _ entry: Entry) -> [Entry] {
         Array(([entry] + recents.filter { $0 != entry }).prefix(recentMax))

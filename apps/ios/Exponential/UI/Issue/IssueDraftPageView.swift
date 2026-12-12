@@ -21,9 +21,6 @@ struct IssueDraftPageView: View {
 
     @State private var vm: IssueDraftViewModel
 
-    /// The board picker's title: the draft PICKS its board, it never moves.
-    static let boardPickerTitle = ScopePicker.SelectCopy.createTitle
-
     init(
         draftId: String,
         boardId: String?,
@@ -188,8 +185,8 @@ struct IssueDraftPageView: View {
             IssuePropertyPickers(
                 model: vm,
                 child: $child,
-                boardPickerTitle: Self.boardPickerTitle,
-                onSelectBoard: { board in vm.setBoard(board.id) },
+                // #EXP-2668: the board chip hosts THE scope Select itself.
+                onSelectBoard: nil,
                 onDismiss: {}
             )
         }
@@ -367,7 +364,6 @@ struct IssueDraftPageView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 VStack(alignment: .leading, spacing: 8) {
-                    scopeLine
                     // Parent mode (EXP-1097): the line the face draws.
                     if let parent = vm.parentIssue {
                         IssueParentLine(
@@ -424,8 +420,10 @@ struct IssueDraftPageView: View {
                     hidesAssignee: vm.hidesAssignee,
                     estimationType: DomainContract.issueEstimationNone,
                     isModerator: vm.permissions.isModerator,
-                    // #EXP-2263: the board is the scope pill's (first line).
+                    // #EXP-2668: the board is the FIRST chip (THE scope
+                    // Select), never the face's trailing board chip.
                     board: nil,
+                    leadingChip: AnyView(boardChip),
                     showsUnsetDueDate: true,
                     backgroundOpensProperties: false,
                     onTapProperty: { child = $0 },
@@ -470,10 +468,6 @@ struct IssueDraftPageView: View {
         }
     }
 
-    /// #EXP-2263 (scope-picker.json, mode `teamBoard`, surface `issue`):
-    /// the first line, THE scope pill "Team › Board" and the board's next
-    /// identifier muted after it. A chat's or a parent's draft offers its
-    /// team's boards only (`vm.boards`).
     /// The cues of the title and description (and whether the default is in).
     private var cueKey: String {
         guard vm.openedScope != nil else { return "" }
@@ -481,33 +475,25 @@ struct IssueDraftPageView: View {
         return "\(cues.issueRefs)|\(cues.url ?? "")"
     }
 
-    private var scopeLine: some View {
-        HStack(spacing: 8) {
-            ScopePickerControl(
-                world: ScopeWorld.world(teams: vm.teams, boards: vm.boards),
-                mode: .teamBoard,
-                value: ScopePicker.Value(teamId: vm.board?.teamId, boardId: vm.board?.id),
-                reason: vm.scopeReason,
-                teamIcons: Dictionary(
-                    vm.teams.compactMap { team in team.iconUrl.map { (team.id, $0) } },
-                    uniquingKeysWith: { first, _ in first }
-                ),
-                // #EXP-2267: an unboarded draft always offers its pick.
-                disabled: vm.creating || (vm.board != nil && vm.boards.count < 2),
-                flash: vm.liveScope.flash,
-                title: ScopePicker.SelectCopy.createTitle
-            ) { picked in
-                if let boardId = picked.boardId { vm.setBoard(boardId) }
-            }
-            if let next = vm.nextIdentifier {
-                Text(next)
-                    .font(.expMono(.caption))
-                    .foregroundStyle(.white.opacity(TextOpacity.tertiary))
-                    .lineLimit(1)
-                    .accessibilityIdentifier("issue-draft-next-identifier")
-            }
-            Spacer(minLength: 0)
-        }
+    /// #EXP-2668 (scope-picker.json `chip`, mode `teamBoard`, surface
+    /// `issue`): the FIRST property chip, the board's glyph in its colour +
+    /// `ScopePicker.chipLabel`, the board's next identifier muted after it.
+    /// It opens THE scope Select (host-driven, the trigger hidden). A chat's
+    /// or a parent's draft offers its team's boards only (`vm.boards`).
+    private var boardChip: some View {
+        IssueDraftBoardChip(
+            world: ScopeWorld.world(teams: vm.teams, boards: vm.boards),
+            board: vm.board,
+            reason: vm.scopeReason,
+            teamIcons: Dictionary(
+                vm.teams.compactMap { team in team.iconUrl.map { (team.id, $0) } },
+                uniquingKeysWith: { first, _ in first }
+            ),
+            // #EXP-2267: an unboarded draft always offers its pick.
+            disabled: vm.creating || (vm.board != nil && vm.boards.count < 2),
+            flash: vm.liveScope.flash,
+            nextIdentifier: vm.nextIdentifier
+        ) { boardId in vm.setBoard(boardId) }
     }
 
     /// The property children that present a view of their own — on a draft
@@ -529,3 +515,78 @@ struct IssueDraftPageView: View {
 /// EXP-1284: the lead word of a draft's `In <chat>` line (web + Android
 /// read the same word).
 private let draftInChatPrefix = "In"
+
+/// #EXP-2668: New issue's board chip. The pill-shaped trigger is the chip
+/// itself (a `GlassPill` like its siblings); THE scope Select rides behind it
+/// host-driven (`ScopePickerControl`, `hideTrigger`), so its popup, search and
+/// reason description stay the one Select's. Each bump of `flash` (a live cue
+/// moved the pick) paints the chip `primary` for `ScopePicker.flashMs`, as the
+/// pill did (the control announces the reason to VoiceOver).
+private struct IssueDraftBoardChip: View {
+    let world: ScopePicker.World
+    let board: BoardEntity?
+    let reason: String?
+    let teamIcons: [String: String]
+    let disabled: Bool
+    let flash: Int
+    let nextIdentifier: String?
+    let onPick: (String) -> Void
+
+    @State private var open = false
+    @State private var flashing = false
+    @State private var flashSeen: Int?
+
+    private var value: ScopePicker.Value { ScopePicker.Value(teamId: board?.teamId, boardId: board?.id) }
+
+    var body: some View {
+        HStack(spacing: 6) {
+            GlassPill(
+                ScopePicker.chipLabel(world: world, value: value),
+                mode: .action { open = true },
+                primary: flashing,
+                enabled: !disabled
+            ) {
+                if let board {
+                    AppIcon(BoardTypeDisplay.iconName(for: board), size: GlassPillTokens.glyphSm)
+                        .foregroundStyle(flashing ? DesignTokens.Palette.primaryForeground : (Color(hex: board.color ?? BOARD_FALLBACK_COLOR) ?? .gray))
+                } else {
+                    AppIcon("square-kanban", size: GlassPillTokens.glyphSm)
+                        .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                }
+            }
+            .accessibilityIdentifier(ScopePicker.chipTestId)
+            .background {
+                ScopePickerControl(
+                    world: world,
+                    mode: .teamBoard,
+                    value: value,
+                    reason: reason,
+                    teamIcons: teamIcons,
+                    disabled: disabled,
+                    flash: flash,
+                    open: $open,
+                    hideTrigger: true,
+                    title: ScopePicker.SelectCopy.createTitle
+                ) { picked in
+                    if let boardId = picked.boardId { onPick(boardId) }
+                }
+                .accessibilityHidden(true)
+            }
+            if let nextIdentifier {
+                Text(nextIdentifier)
+                    .font(.expMono(.caption))
+                    .foregroundStyle(.white.opacity(TextOpacity.tertiary))
+                    .lineLimit(1)
+                    .accessibilityIdentifier("issue-draft-next-identifier")
+            }
+        }
+        .task(id: flash) {
+            guard let seen = flashSeen else { flashSeen = flash; return }
+            guard flash != seen else { return }
+            flashSeen = flash
+            flashing = true
+            try? await Task.sleep(for: .milliseconds(ScopePicker.flashMs))
+            flashing = false
+        }
+    }
+}

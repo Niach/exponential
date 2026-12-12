@@ -37,6 +37,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.rule.GrantPermissionRule
 import com.exponential.app.data.steer.STEER_NO_FEED_IDLE_TITLE
 import com.exponential.app.domain.DevicesList
+import com.exponential.app.domain.ScopePicker
 import com.exponential.app.domain.AgentHome
 import com.exponential.app.domain.AppExport
 import com.exponential.app.domain.AppRecords
@@ -179,7 +180,7 @@ import tools.fastlane.screengrab.locale.LocaleTestRule
  *   sg_sign-in ·
  *   sg_board-empty ·
  *   sg_board-bulk-edit · sg_issue-comments · sg_issue-reporter-comments · sg_issue-properties ·
- *   sg_issue-create · sg_search · sg_my-issues · sg_agents ·
+ *   sg_issue-create · sg_issue-create-board (#EXP-2668) · sg_search · sg_my-issues · sg_agents ·
  *   sg_chat · sg_composer-menu · sg_chat-issues ·
  *   sg_machine-settings · sg_chats ·
  *   sg_session-row · sg_pr-row · sg_pr-checks · sg_ci-run · sg_ci · sg_runner-settings · sg_device-sandbox · sg_cloud-device · sg_cloud-device-page ·
@@ -764,6 +765,23 @@ class StyleguideScreenshotsTest {
             Espresso.closeSoftKeyboard()
             flow.settle()
             flow.screenshot("sg_issue-create")
+            // #EXP-2668 (scope-picker.json `chip`): the board chip, the FIRST
+            // property chip, opens THE team › board Select (its sheet).
+            if (ScreenshotFlow.anyRequested("sg_issue-create-board")) {
+                val chip = composeRule.onNode(hasTestTag(ScopePicker.TEST_ID_CHIP))
+                // The picked board's own row in the sheet: its name, once more than the chip says it.
+                val picked = chip.fetchSemanticsNode().config
+                    .getOrNull(androidx.compose.ui.semantics.SemanticsProperties.Text).orEmpty()
+                    .joinToString("") { it.text }.substringAfterLast(" › ")
+                fun rows() = composeRule.onAllNodes(hasText(picked), useUnmergedTree = true).fetchSemanticsNodes().size
+                val before = rows()
+                chip.performClick()
+                composeRule.waitUntil(NAV_TIMEOUT) { rows() > before }
+                flow.settle()
+                flow.screenshot("sg_issue-create-board")
+                Espresso.pressBack()
+                flow.settle()
+            }
             composeRule.onNode(hasContentDescription("Back")).performClick()
             flow.waitFor(hasTestTag(BOARD_ROOT_TAG), NAV_TIMEOUT)
             flow.settle()

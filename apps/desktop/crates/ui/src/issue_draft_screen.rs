@@ -55,7 +55,7 @@ use gpui_component::{
     button::{Button, ButtonVariants as _},
     h_flex,
     input::{InputEvent, TextareaState},
-    v_flex, ActiveTheme as _, Disableable as _, Icon,
+    v_flex, ActiveTheme as _, Disableable as _, Icon, Sizable as _,
 };
 use sync::Store;
 
@@ -75,6 +75,9 @@ use crate::navigation::{
     nav_for_window, resolved_screen, HeldNavigation, LeaveGuard, LeaveQueue, Navigation, Screen,
 };
 use crate::wysiwyg::WysiwygDescription;
+
+/// #EXP-2668: scope-picker.json `chip.testId`.
+pub(crate) const TEST_ID_BOARD_CHIP: &str = "issue-draft-board-chip";
 
 // ---------------------------------------------------------------------------
 // openers
@@ -1521,23 +1524,32 @@ impl IssueDraftView {
         Store::global(cx).collections().boards.read(cx).get(&parts.target.board_id).cloned()
     }
 
-    /// #EXP-2249: the page's first line: THE scope pill (Team › Board) and the
-    /// next identifier. A chat's new issue keeps to the chat's team.
-    fn scope_row(&self, parts: &DraftParts, cx: &mut gpui::Context<Self>) -> AnyElement {
+    /// #EXP-2668 (scope-picker.json `chip`): the FIRST property chip, THE
+    /// scope pill (#EXP-2249) as a chip: the board's glyph in its colour and
+    /// `scopeChipLabel`, opening THE genUI Select (teamBoard, the reason as
+    /// the picked row's description, the cue flash, ⌘⇧E). The next
+    /// identifier trails it, muted. A chat's new issue keeps to the chat's team.
+    fn board_chip(&self, parts: &DraftParts, cx: &mut gpui::Context<Self>) -> Vec<AnyElement> {
         let board = self.target_board(cx);
         let next = board.as_ref().map(|board| crate::scope_pill::next_identifier(board, cx));
         let view = cx.entity().downgrade();
+        let value = domain::scope_picker::ScopeValue {
+            team_id: board.as_ref().map(|board| board.team_id.clone()),
+            board_id: board.as_ref().map(|board| board.id.clone()),
+            team_ids: None,
+        };
+        let only = parts.target.chat_id.as_ref().and(board.as_ref()).map(|board| board.team_id.clone());
+        let label = domain::scope_picker::scope_chip_label(&domain::scope_picker::ScopeChipInput {
+            world: crate::scope_pill::world(only.as_deref(), cx),
+            value: value.clone(),
+        });
         let pill = crate::scope_pill::ScopePill {
             id: "draft".into(),
             surface: crate::scope_pill::Surface::Issue,
             multi: false,
-            value: domain::scope_picker::ScopeValue {
-                team_id: board.as_ref().map(|board| board.team_id.clone()),
-                board_id: board.as_ref().map(|board| board.id.clone()),
-                team_ids: None,
-            },
+            value,
             resolved: parts.scope.clone(),
-            only: parts.target.chat_id.as_ref().and(board).map(|board| board.team_id),
+            only,
             disabled: self.creating,
             flash: parts.scope_flash,
             host: Some(self.focus_handle.clone()),
@@ -1550,21 +1562,42 @@ impl IssueDraftView {
                 }
             }),
         };
-        h_flex()
-            .px(px(WORK_GUTTER))
-            // Centred on the floating bar's Create.
-            .mt(px(20.))
-            .gap_2()
-            .items_center()
-            .child(pill.render(cx))
-            .children(next.map(|next| {
-                div()
-                    .flex_shrink_0()
-                    .text_xs()
-                    .text_color(cx.theme().muted_foreground)
-                    .child(SharedString::from(next))
-            }))
-            .into_any_element()
+        let disabled = self.creating;
+        let trigger: crate::scope_pill::ChipTrigger = Box::new(move |flashing, _window, cx| {
+            let icon = match &board {
+                Some(board) => {
+                    let tint = board.color.as_deref().and_then(crate::issue_header::parse_hex_color);
+                    let icon = crate::icons::board_icon(board);
+                    match (flashing, tint) {
+                        (false, Some(tint)) => icon.text_color(tint),
+                        _ => icon,
+                    }
+                }
+                None => Icon::from(crate::icons::ExpIcon::SquareKanban),
+            };
+            let button = match flashing {
+                // #EXP-2273: a cue moved the pick: the chip wears the accent.
+                true => crate::surface::glass_pill_button_primary(TEST_ID_BOARD_CHIP, crate::surface::PillSize::Sm).accessibility_label(label.clone()),
+                false => crate::pickers::chip_button(TEST_ID_BOARD_CHIP, cx).accessibility_label(label.clone()),
+            };
+            button
+                .disabled(disabled)
+                .icon(icon.xsmall())
+                .child(crate::pickers::chip_label(label, false, cx))
+                .into_any_element()
+        });
+        let chip = pill.chip(trigger);
+        let mut out = vec![chip];
+        out.extend(next.map(|next| {
+            div()
+                .flex_shrink_0()
+                .text_xs()
+                .font_family(cx.theme().mono_font_family.clone())
+                .text_color(cx.theme().muted_foreground)
+                .child(SharedString::from(next))
+                .into_any_element()
+        }));
+        out
     }
 
     /// The scope pill's pick (final for this draft); the draft it moved.
@@ -1635,7 +1668,9 @@ impl IssueDraftView {
 
     /// The property tray: the [`IssueDraft`] chips.
     fn tray(&self, parts: &DraftParts, cx: &mut gpui::Context<Self>) -> AnyElement {
-        let mut chips = parts.props.update(cx, |props, cx| props.chips("draft", cx));
+        // #EXP-2668: the board chip (and its next identifier) leads the row.
+        let mut chips = self.board_chip(parts, cx);
+        chips.extend(parts.props.update(cx, |props, cx| props.chips("draft", cx)));
         // EXP-1284: the chat this issue files into, "In <chat>".
         if let Some(chat_id) = parts.target.chat_id.as_deref() {
             chips.push(crate::session_chat::draft_chat_chip(chat_id, cx));
@@ -1819,7 +1854,6 @@ impl Render for IssueDraftView {
             }
         })
         .into_any_element();
-        let scope_row = self.scope_row(parts, cx);
         let pinned = crate::work_header::tray_pinned(&self.body_scroll, &self.tray_top);
         let (header, rows) = crate::work_header::scrolling_title_rows(
             crate::work_header::TitleChrome {
@@ -1831,7 +1865,7 @@ impl Render for IssueDraftView {
                 entity_id: cx.entity_id(),
             },
             collapsed,
-            vec![scope_row, title_row],
+            vec![title_row],
             tray,
             Vec::new(),
             compact,

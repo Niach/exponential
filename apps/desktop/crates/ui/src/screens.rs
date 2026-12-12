@@ -1072,12 +1072,14 @@ pub(crate) fn dev_composer_menu_temporary() -> bool {
 
 /// #EXP-2249 — DEV-ONLY: the scope pill's popup starts open: on a composer
 /// `EXP_DEV_COMPOSER_MENU=teams` (the `composer-teams-menu` capture), on the
-/// New issue page `EXP_DEV_SCOPE_PICKER=issue`.
+/// New issue page `EXP_DEV_SCOPE_PICKER=issue` or #EXP-2668
+/// `EXP_DEV_DRAFT_MENU=board` (the `issue-create-board` capture: the board
+/// chip's Select, once painted).
 pub(crate) fn dev_scope_picker(chat: bool) -> bool {
     static OPEN: std::sync::OnceLock<(bool, bool)> = std::sync::OnceLock::new();
     let (chats, issue) = OPEN.get_or_init(|| {
         let is = |key: &str, value: &str| std::env::var(key).ok().as_deref() == Some(value);
-        (is("EXP_DEV_COMPOSER_MENU", "teams"), is("EXP_DEV_SCOPE_PICKER", "issue"))
+        (is("EXP_DEV_COMPOSER_MENU", "teams"), is("EXP_DEV_SCOPE_PICKER", "issue") || is("EXP_DEV_DRAFT_MENU", "board"))
     });
     if chat { *chats } else { *issue }
 }

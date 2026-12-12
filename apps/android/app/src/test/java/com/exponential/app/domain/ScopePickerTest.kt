@@ -163,6 +163,22 @@ class ScopePickerTest {
     }
 
     @Test
+    fun `chip cases match the fixture`() {
+        val chip = fixture.getValue("chip").jsonObject
+        assertEquals(chip.str("testId"), ScopePicker.TEST_ID_CHIP)
+        val cases = chip.getValue("cases").jsonArray.map { it.jsonObject }.also { assertTrue("chip.cases", it.isNotEmpty()) }
+        for (case in cases) {
+            val input = merged(case)
+            val value = input.getValue("value").jsonObject
+            val got = ScopePicker.chipLabel(
+                world(input),
+                ScopePicker.Value(value.str("teamId"), value.str("boardId"), value.strings("teamIds")),
+            )
+            assertEquals(case.str("name"), case.str("expected"), got)
+        }
+    }
+
+    @Test
     fun `recordCases match the fixture`() {
         for (case in cases("recordCases")) {
             val input = case.getValue("input").jsonObject

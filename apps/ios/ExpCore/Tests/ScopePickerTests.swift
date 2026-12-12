@@ -170,6 +170,23 @@ final class ScopePickerTests: XCTestCase {
         }
     }
 
+    // #EXP-2668: New issue's board chip label (`chip.cases`).
+    func testReplaysEveryChipCase() throws {
+        let json = try fixture()
+        let chip = try XCTUnwrap(json["chip"] as? [String: Any])
+        XCTAssertEqual(chip["testId"] as? String, ScopePicker.chipTestId)
+        for testCase in try cases(chip, "cases") {
+            let name = try XCTUnwrap(testCase["name"] as? String)
+            let input = try merged(json, testCase)
+            let value = try XCTUnwrap(input["value"] as? [String: Any])
+            let got = ScopePicker.chipLabel(
+                world: try world(input),
+                value: ScopePicker.Value(teamId: str(value, "teamId"), boardId: str(value, "boardId"), teamIds: value["teamIds"] as? [String])
+            )
+            XCTAssertEqual(got, testCase["expected"] as? String, name)
+        }
+    }
+
     func testReplaysEveryRecordCase() throws {
         let json = try fixture()
         for testCase in try cases(json, "recordCases") {

@@ -15,8 +15,8 @@ import SwiftUI
 /// EXP-1170: the New issue page wears the SAME box over its draft (a
 /// `Subject` instead of an issue row): no estimate (the draft passes
 /// `issueEstimationNone`), a due-date chip even while unset, a board chip
-/// iff the team has more than one board (the face always passes its board),
-/// and no Properties sheet behind the box.
+/// and no Properties sheet behind the box. #EXP-2668: the draft's board is
+/// its FIRST chip (`leadingChip`, THE scope Select), never the trailing one.
 struct IssuePropertyChipsBox: View {
     /// The values the chips read — an issue row's, or a draft's.
     struct Subject {
@@ -67,6 +67,9 @@ struct IssuePropertyChipsBox: View {
     /// team): the board's own glyph in its colour + its name, no chevron.
     /// nil = no board chip.
     var board: BoardEntity? = nil
+    /// #EXP-2668 (scope-picker.json `chip`): New issue's board chip, the
+    /// FIRST chip (THE scope Select behind it); nil = none.
+    var leadingChip: AnyView? = nil
     /// EXP-1170: show the due-date chip ("Due date") while it is unset — the
     /// draft has no Properties sheet to set it from.
     var showsUnsetDueDate: Bool = false
@@ -90,6 +93,7 @@ struct IssuePropertyChipsBox: View {
     var body: some View {
         let priority = IssuePriority.from(subject.priority)
         FlowLayout(spacing: GlassPillTokens.chipBoxGap) {
+            if let leadingChip { leadingChip }
             chip(target: .status, label: status.name) {
                 AppIcon(status.iconName, size: GlassPillTokens.glyphSm)
                     .foregroundStyle(status.color)

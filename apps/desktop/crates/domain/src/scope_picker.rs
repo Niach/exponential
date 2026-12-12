@@ -289,6 +289,15 @@ pub struct ScopePillInput {
     pub value: ScopeValue,
 }
 
+/// #EXP-2668: New issue's board chip (scope-picker.json `chip`).
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScopeChipInput {
+    #[serde(flatten)]
+    pub world: ScopeWorld,
+    pub value: ScopeValue,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ScopeOption {
     pub id: String,
@@ -588,6 +597,22 @@ pub fn scope_pill_label(input: &ScopePillInput) -> String {
         Some(team) => team.name.clone(),
         None => copy.choose_team.clone(),
     }
+}
+
+/// #EXP-2668: what New issue's board chip reads: `Team › Board`, the board
+/// alone while exactly one team has visible boards, `chooseBoard` when nothing
+/// (or a board the viewer no longer sees) is picked.
+pub fn scope_chip_label(input: &ScopeChipInput) -> String {
+    let ix = Index::new(&input.world);
+    let copy = &SCOPE_PICKER.copy;
+    let Some(board) = input.value.board_id.as_deref().and_then(|id| ix.board_by_id.get(id)) else {
+        return copy.choose_board.clone();
+    };
+    if ix.boards_by_team.len() <= 1 {
+        return board.name.clone();
+    }
+    let team = ix.team_by_id[board.team_id.as_str()];
+    copy.pair.replace("{team}", &team.name).replace("{board}", &board.name)
 }
 
 /// A successful create's destination leads the surface's recents.

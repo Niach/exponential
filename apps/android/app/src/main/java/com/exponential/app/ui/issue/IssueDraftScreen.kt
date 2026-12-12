@@ -11,7 +11,7 @@ import androidx.compose.ui.text.font.FontFamily
 import com.exponential.app.domain.ScopePicker
 import com.exponential.app.domain.ShareTargets
 import com.exponential.app.ui.components.GlassSubmitButton
-import com.exponential.app.ui.scope.ScopeSelect
+import com.exponential.app.ui.scope.ScopeBoardChip
 import com.exponential.app.ui.scope.scopeReason
 import com.exponential.app.ui.share.ShareDestination
 import com.exponential.app.ui.share.SharePreviewLine
@@ -405,7 +405,8 @@ fun IssueDraftScreen(
                             .fillMaxWidth(),
                     ) {
                         // #EXP-2249: where the issue goes, first. A share says it
-                        // as the "Create in" group, the page as the pill.
+                        // as the "Create in" group; the page (#EXP-2668) as the
+                        // FIRST property chip below the title.
                         if (shareMode) {
                             ShareDestination(
                                 source = scopeSource,
@@ -415,34 +416,6 @@ fun IssueDraftScreen(
                                 onPick = viewModel::pickBoard,
                             )
                             ShareTargets.previewLabel(shareImages.size)?.let { SharePreviewLine(shareImages, it) }
-                        } else {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-                            ) {
-                                // Picks directly: nothing exists yet, so no move confirm.
-                                ScopeSelect(
-                                    source = scopeSource,
-                                    mode = ScopePicker.Mode.TEAM_BOARD,
-                                    value = scopeValue,
-                                    onChange = { next -> next.boardId?.let(viewModel::pickBoard) },
-                                    modifier = Modifier.weight(1f, fill = false),
-                                    flash = scopeFlash,
-                                    reason = scopeReason(scopeDefault, scopeValue),
-                                    title = ScopePicker.SELECT_COPY_CREATE_TITLE,
-                                )
-                                nextIdentifier?.let { next ->
-                                    Text(
-                                        next,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontFamily = FontFamily.Monospace,
-                                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = TextEmphasis.Tertiary),
-                                        maxLines = 1,
-                                        modifier = Modifier.testTag("issue-next-identifier"),
-                                    )
-                                }
-                            }
                         }
 
                         // Parent mode: "Sub-issue of [chip]" above the title.
@@ -500,6 +473,36 @@ fun IssueDraftScreen(
                             onOpenEstimate = {},
                             onOpenLabels = { sheet = DraftSheet.Labels },
                             onOpenProperties = null,
+                            // #EXP-2668 (scope-picker.json `chip`): the board chip
+                            // first, THE Select picking directly (nothing exists
+                            // yet, so no move confirm); the next identifier trails it.
+                            leadingChip = if (shareMode) null else {
+                                {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        ScopeBoardChip(
+                                            source = scopeSource,
+                                            value = scopeValue,
+                                            onChange = { next -> next.boardId?.let(viewModel::pickBoard) },
+                                            flash = scopeFlash,
+                                            reason = scopeReason(scopeDefault, scopeValue),
+                                            title = ScopePicker.SELECT_COPY_CREATE_TITLE,
+                                        )
+                                        nextIdentifier?.let { next ->
+                                            Text(
+                                                next,
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontFamily = FontFamily.Monospace,
+                                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = TextEmphasis.Tertiary),
+                                                maxLines = 1,
+                                                modifier = Modifier.testTag("issue-next-identifier"),
+                                            )
+                                        }
+                                    }
+                                }
+                            },
                         )
 
                         Spacer(Modifier.height(16.dp))

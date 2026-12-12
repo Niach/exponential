@@ -31,6 +31,7 @@
     { "id": "issue-comments", "class": "native", "with": "the same editor for the composer; nested comments are Row + Markdown" },
     { "id": "issue-reporter-comments", "class": "native", "with": "as issue-comments; the reporter's Avatar seeds by name (fixtures/avatar.json keys)" },
     { "id": "issue-create", "class": "native", "with": "the markdown editor; title + property Chips + FileUpload otherwise" },
+    { "id": "issue-create-board", "class": "native", "with": "the issue-create page with its board chip's Select open (the genUI Select popup itself is catalog)" },
     { "id": "search", "class": "expressible", "with": "SearchList over Section + Row" },
     { "id": "board-empty", "class": "expressible", "with": "EmptyState + the getting-started block (Section + Meter + Row)" },
     { "id": "board-bulk-edit", "class": "expressible", "with": "Toolbar as the floating selection bar (Chip count + Select ×3 + Button)" },

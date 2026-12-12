@@ -17,11 +17,14 @@ import {
   WorkHeader,
   WorkStickyTray,
   BOARD_FALLBACK_COLOR,
+  BoardGlyph,
 } from "@exp/ui"
 import {
   scopeOptions,
   SCOPE_PICKER_COPY,
   scopePillLabel,
+  scopeChipLabel,
+  SCOPE_CHIP_TEST_ID,
   SCOPE_SELECT_COPY,
   scopeTextCues,
   type ScopeDefault,
@@ -636,15 +639,27 @@ export function IssueDraftPage({
       if (option.board) pickBoard(option.board)
     },
   }
-  const scopeLine = (
-    <div className="flex min-w-0 items-center gap-2 px-5 pt-3">
-      <ScopePicker {...picker} />
+  // #EXP-2668 (scope-picker.json `chip`): where the issue goes is its FIRST
+  // property chip (glyph in the board's colour, Team › Board), the next
+  // identifier muted after it.
+  const boardChip = (
+    <>
+      <ScopePicker
+        {...picker}
+        asPill
+        trigger={
+          <Pill mode="action" disabled={disabled} data-testid={SCOPE_CHIP_TEST_ID}>
+            <BoardGlyph board={!unplaced && board ? board : { color: BOARD_FALLBACK_COLOR }} className="size-3.5" />
+            <span className="max-w-[14rem] truncate">{scopeChipLabel({ ...scopeWorld(scopeTeams, boards), value: scopeValue })}</span>
+          </Pill>
+        }
+      />
       {nextIdentifier && (
         <span className="shrink-0 font-mono text-xs text-muted-foreground" data-testid="issue-draft-next-identifier">
           {nextIdentifier}
         </span>
       )}
-    </div>
+    </>
   )
   const { copy: issuePageCopy, recentChips } = SHARE_TARGETS.issuePage
   const world = scopeWorld(scopeTeams, boards)
@@ -748,6 +763,7 @@ export function IssueDraftPage({
           boardColor={board?.color ?? BOARD_FALLBACK_COLOR}
           boardPrefix={board?.prefix ?? ``}
           hideBoard
+          leading={boardChip}
           creatableOnly
           disabled={disabled}
         />
@@ -866,7 +882,7 @@ export function IssueDraftPage({
           className={`flex-1 overflow-y-auto pb-[max(2rem,env(safe-area-inset-bottom))] ${FAB_CLEARANCE_CLASS}`}
           style={{ paddingTop: mobileHeaderSize.height }}
         >
-          {fromShare ? shareScope : scopeLine}
+          {fromShare && shareScope}
           <div ref={titleRef}>{titleInput}</div>
           {chatRow}
           {!fromShare && tray}
@@ -902,8 +918,8 @@ export function IssueDraftPage({
               trailing={fromShare ? undefined : createButton}
             />
             <div className={WORK_COLUMN_CLASS}>
-              <div style={{ paddingRight: clusterSize.width }}>{fromShare ? shareScope : scopeLine}</div>
-              <div ref={titleRef} className="pt-2">
+              {fromShare && shareScope}
+              <div ref={titleRef} className="pt-2" style={{ paddingRight: clusterSize.width }}>
                 {titleInput}
               </div>
               {chatRow}

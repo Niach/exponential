@@ -341,6 +341,18 @@ export function scopePillLabel(input: ScopePillInput): string {
   return team ? team.name : copy.chooseTeam
 }
 
+/** #EXP-2668 (`chip`): New issue's first property chip: Team › Board, the
+ *  board alone while one team can host an issue. */
+export const SCOPE_CHIP_TEST_ID = fixture.chip.testId
+
+export function scopeChipLabel(input: ScopeWorld & { value: ScopeValue }): string {
+  const ix = index(input)
+  const board = input.value.boardId ? ix.boardById.get(input.value.boardId) : undefined
+  if (!board) return SCOPE_PICKER_COPY.chooseBoard
+  if (ix.boardsByTeam.size <= 1) return board.name
+  return SCOPE_PICKER_COPY.pair.replace(`{team}`, ix.teamById.get(board.teamId)!.name).replace(`{board}`, board.name)
+}
+
 /** A successful create's destination leads the surface's recents. */
 export function recordScopeUse(recents: ScopeEntry[], entry: ScopeEntry): ScopeEntry[] {
   const next: ScopeEntry = { teamId: entry.teamId, boardId: entry.boardId ?? null }

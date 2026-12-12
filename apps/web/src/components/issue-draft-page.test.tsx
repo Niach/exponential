@@ -1,4 +1,4 @@
-import type { ComponentProps } from "react"
+import type { ComponentProps, ReactNode } from "react"
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { TooltipProvider } from "@exp/ui"
@@ -131,8 +131,15 @@ vi.mock(`@/components/issue-files-section`, () => ({
     return null
   },
 }))
+// #EXP-2668: the panel's own chips stand in as one Status marker after the
+// page's leading board chip.
 vi.mock(`@/components/issue-properties-panel`, () => ({
-  IssuePropertiesPanel: () => null,
+  IssuePropertiesPanel: (props: { leading?: ReactNode }) => (
+    <div data-testid="issue-draft-chips">
+      {props.leading}
+      <span data-testid="issue-draft-status-chip" />
+    </div>
+  ),
 }))
 vi.mock(`@/hooks/use-next-issue-identifier`, () => ({
   useNextIssueIdentifier: (board?: { prefix: string }) => (board ? `${board.prefix}-8` : null),
@@ -246,7 +253,7 @@ describe(`IssueDraftPage chrome`, () => {
   })
 })
 
-// #EXP-2249: the scope line, and a share's Create in group.
+// #EXP-2249 / #EXP-2668: the board chip, and a share's Create in group.
 describe(`IssueDraftPage scope`, () => {
   const teams = [
     { id: `t1`, name: `Acme`, iconUrl: null },
@@ -256,17 +263,28 @@ describe(`IssueDraftPage scope`, () => {
   const at = { teamId: `t1`, boardId: `b1`, teamIds: null, reason: `recent` as const }
   const nowhere = { teamId: null, boardId: null, teamIds: null, reason: null }
 
-  it(`Team › Board leads, the next identifier beside it, Create names the board`, () => {
+  it(`#EXP-2668: the board is the FIRST chip, Team › Board, the next identifier after it`, () => {
     renderPage({ boards: [board, ios], scope: { teams, resolved: at, recents: [] } })
-    // #EXP-2625: the pill IS the genUI Select: the board's name.
-    expect(screen.getByRole(`combobox`).textContent).toContain(`Web`)
+    const chips = screen.getByTestId(`issue-draft-chips`)
+    const chip = screen.getByTestId(`issue-draft-board-chip`)
+    expect(chips.contains(chip)).toBe(true)
+    expect(chip.compareDocumentPosition(screen.getByTestId(`issue-draft-status-chip`)) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(chip.textContent).toBe(`Acme › Web`)
+    // Still THE scope pill: the flash, its hint and the shortcut ride on it.
+    expect(chip.closest(`[data-testid="scope-pill"]`)).toBeTruthy()
+    expect(screen.getAllByTestId(`scope-pill`)).toHaveLength(1)
     expect(screen.getByTestId(`issue-draft-next-identifier`).textContent).toBe(`WEB-8`)
     expect(screen.getByTestId(`issue-draft-create`).textContent).toBe(`Create WEB issue`)
   })
 
+  it(`#EXP-2668: one team reads the board alone`, () => {
+    renderPage({ boards: [board, { ...ios, id: `b3`, teamId: `t1` } as Board], scope: { teams, resolved: at, recents: [] } })
+    expect(screen.getByTestId(`issue-draft-board-chip`).textContent).toBe(`Web`)
+  })
+
   it(`no default: Choose board, nothing written until a pick`, () => {
     renderPage({ boards: [board, ios], scope: { teams, resolved: nowhere, recents: [] } })
-    expect(screen.getByRole(`combobox`).textContent).toContain(`Choose board`)
+    expect(screen.getByTestId(`issue-draft-board-chip`).textContent).toBe(`Choose board`)
     expect(editor.options).toMatchObject({ unplaced: true })
   })
 

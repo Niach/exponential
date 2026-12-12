@@ -11,6 +11,7 @@ import {
   scopeMultiToggle,
   scopeOptions,
   scopePillLabel,
+  scopeChipLabel,
   scopeRecentKey,
   scopeRepositoryCue,
   scopeTextCues,
@@ -36,6 +37,12 @@ describe(`scopeOptions`, () => {
 describe(`scopePillLabel`, () => {
   for (const entry of fixture.pillCases) {
     test(entry.name, () => expect(scopePillLabel(merged<ScopePillInput>(entry.input))).toBe(entry.expected))
+  }
+})
+
+describe(`scopeChipLabel`, () => {
+  for (const entry of fixture.chip.cases) {
+    test(entry.name, () => expect(scopeChipLabel(merged<ScopePillInput>(entry.input))).toBe(entry.expected))
   }
 })
 

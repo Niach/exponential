@@ -169,5 +169,8 @@
       "moveTitle": "Move to board",
       "createTitle": "Create in"
     }
+  },
+  "chip": {
+    "testId": "issue-draft-board-chip"
   }
 }

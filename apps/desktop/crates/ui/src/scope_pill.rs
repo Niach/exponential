@@ -445,11 +445,22 @@ impl ScopePill {
         crate::picker::deferred(move |window, cx| self.build_select(Some(host), window, cx)).into_any_element()
     }
 
+    /// #EXP-2668: New issue's board chip, THE pill as a property chip: the
+    /// host's trigger, built knowing whether the cue flash is on; the chord
+    /// (⌘⇧E) and the dev capture open it like the pill.
+    pub(crate) fn chip(self, trigger: ChipTrigger) -> AnyElement {
+        crate::picker::deferred(move |window, cx| self.build_select_with(None, Some(trigger), window, cx)).into_any_element()
+    }
+
     /// #EXP-2625: the pill + popup ARE one genUI Select in its own surface
     /// (presets, `{count} teams`, avatars, search past 8, the phone sheet),
     /// hosted by [`crate::select_host`]; its `change` maps through
     /// `scopeSelectChange` to the host's callbacks.
     fn build_select(self, hosted: Option<Hosted>, window: &mut Window, cx: &mut App) -> AnyElement {
+        self.build_select_with(hosted, None, window, cx)
+    }
+
+    fn build_select_with(self, hosted: Option<Hosted>, chip: Option<ChipTrigger>, window: &mut Window, cx: &mut App) -> AnyElement {
         let current = self.multi_current(window, cx);
         let mut props = self.select_props(current, cx);
         if self.disabled {
@@ -499,12 +510,17 @@ impl ScopePill {
         });
         // DEV-ONLY captures: the popup starts open (`dev_scope_picker`).
         let dev = hosted.is_none() && self.surface != Surface::Move && crate::screens::dev_scope_picker(self.surface == Surface::Chat);
+        // #EXP-2668: the chip wears the cue flash itself (the pill's fill stays off).
+        let (hosted, style) = match chip {
+            Some(trigger) => (Some(Hosted::Trigger(trigger(flashing, window, cx))), None),
+            None => (hosted, flashing.then(|| serde_json::json!({"backgroundColor": "$color.primary", "color": "$color.primaryForeground"}))),
+        };
         crate::select_host::SelectHost {
             key: SharedString::from(format!("{}-scope", self.id)),
             element_id: SharedString::from(format!("{}-{TEST_ID_PILL}", self.id)),
             props,
             mount: hosted,
-            style: flashing.then(|| serde_json::json!({"backgroundColor": "$color.primary", "color": "$color.primaryForeground"})),
+            style,
             open: shortcut_open,
             open_on_mount: dev,
             on_change,
@@ -534,6 +550,9 @@ fn register(window: WindowId, pill: &gpui::Entity<PillState>, cx: &mut App) {
 
 /// #EXP-2628: a Select whose trigger is the host's ([`crate::select_host::Hosted`]).
 pub(crate) use crate::select_host::Hosted;
+
+/// [`ScopePill::chip`]'s trigger: `flashing` → the accent paint.
+pub(crate) type ChipTrigger = Box<dyn FnOnce(bool, &mut Window, &mut App) -> AnyElement>;
 
 /// The Select's trigger text for `props` (eui-core's rule).
 fn select_trigger_text(props: &serde_json::Value) -> String {

@@ -51,6 +51,9 @@ export interface ScopePickerProps {
   /** Instead of the pill (the share page's rows, the board chip): a press
    *  on it opens the Select's popup under it. */
   trigger?: ReactNode
+  /** #EXP-2668: the `trigger` IS the surface's pill (New issue's board
+   *  chip): it flashes with its hint and the scope shortcut opens it. */
+  asPill?: boolean
   disabled?: boolean
   className?: string
   /** Driven by the host (a menu item), with no trigger of its own: `true`
@@ -92,12 +95,13 @@ export function ScopePicker({
   anchor,
   onClose,
   title,
+  asPill = false,
 }: ScopePickerProps) {
   const [uncontrolledOpen, setUncontrolledOpen] = useState(false)
   const open = controlledOpen ?? uncontrolledOpen
   const isMobile = useIsMobile()
   const changeOpen = (next: boolean) => (onOpenChange ?? setUncontrolledOpen)(next)
-  const hosted = Boolean(trigger) || Boolean(hideTrigger)
+  const hosted = !asPill && (Boolean(trigger) || Boolean(hideTrigger))
 
   // #EXP-2273: a cue moved the pick: the pill flashes and says why.
   const [flashing, setFlashing] = useState(false)

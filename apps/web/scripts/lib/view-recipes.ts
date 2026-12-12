@@ -725,6 +725,15 @@ async function recipeOpenComposerTeamsMenu(page: Page): Promise<void> {
   await page.mouse.move(0, 0)
 }
 
+/** #EXP-2668: New issue's first chip, the board, opens THE team › board Select. */
+async function recipeOpenIssueDraftBoardChip(page: Page): Promise<void> {
+  const chip = page.getByTestId(`issue-draft-board-chip`).filter({ visible: true }).first()
+  await chip.waitFor({ timeout: 30_000 })
+  await chip.click()
+  await page.getByRole(`option`).filter({ visible: true }).first().waitFor({ timeout: 15_000 })
+  await page.mouse.move(0, 0)
+}
+
 /** EXP-1635: on a phone, Photo or file pushes Camera | Photos | File. */
 async function recipeOpenComposerAddFile(page: Page): Promise<void> {
   const plus = page.getByTestId(`agent-composer-plus-button`).filter({ visible: true }).first()
@@ -1157,6 +1166,7 @@ export const RECIPES: Record<string, Recipe> = {
   openComposerMenuTemporary: recipeOpenComposerMenuTemporary,
   openComposerSkillsMenu: recipeOpenComposerSkillsMenu,
   openComposerTeamsMenu: recipeOpenComposerTeamsMenu,
+  openIssueDraftBoardChip: recipeOpenIssueDraftBoardChip,
   openComposerAddFile: recipeOpenComposerAddFile,
   openShareTargets: recipeOpenShareTargets,
   typeSlashInComposer: recipeTypeSlashInComposer,
