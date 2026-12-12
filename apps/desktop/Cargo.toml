@@ -178,6 +178,11 @@ gpui-pre-apple = { path = "vendor/gpui-pre-apple" }
 # `expect`s the result, so an input method committing "ü" (0xFC) panicked the
 # IDE (vendor/xim-ctext/PATCHES.md).
 xim-ctext = { path = "vendor/xim-ctext" }
+# #EXP-2490: taffy 0.12.2 (the version gpui pins) whose flex container no
+# longer floors an item's intrinsic contribution by the CONTAINER's padding
+# + border (vendor/taffy/PATCHES.md; taffy 0.15 dropped it too): a 46 px
+# box in a column padded 24 + 24 counted 48.
+taffy = { path = "vendor/taffy" }
 
 
 [patch."https://github.com/Niach/exponential"]
