@@ -470,8 +470,8 @@
     "values": ["low", "medium", "high", "xhigh", "max"]
   },
   "codexModel": {
-    "$comment": "#EXP-2312: what codex 0.160 offers a ChatGPT account (model/list, 2026-12-02); gpt-5.6-sol is refused there (model_not_in_accessible_catalog). The device still checks every pick against its codex's live list and keeps codex's own default for one it does not offer.",
-    "values": ["gpt-6-luna", "gpt-5.6-terra", "gpt-5.6-luna"]
+    "$comment": "#FEED-383: what codex 0.177.3 (the managed pin) offers a ChatGPT Plus account (model/list + an exec per model, 2026-12-12); codex 0.160 refused gpt-6.3-astra and gpt-5.6-sol there (model_not_in_accessible_catalog: the catalog is gated by the CLI version, not the plan). The device still checks every pick against its codex's live list and keeps codex's own default for one it does not offer.",
+    "values": ["gpt-6.3-astra", "gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.1-sol", "gpt-6.1-terra", "gpt-6-astra", "gpt-6-sol", "gpt-6-luna", "gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna"]
   },
   "codexEffort": {
     "$comment": "#EXP-2312: codex 0.160's supportedReasoningEfforts (no model offers minimal); an effort the picked model lacks becomes its default on the device.",

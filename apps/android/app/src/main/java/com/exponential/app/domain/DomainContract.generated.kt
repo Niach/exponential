@@ -53,7 +53,7 @@ object DomainContract {
     val codingAgentValues: List<String> = listOf("claude", "codex")
     val codingModelValues: List<String> = listOf("fable", "opus", "sonnet", "haiku")
     val codingEffortValues: List<String> = listOf("low", "medium", "high", "xhigh", "max")
-    val codexModelValues: List<String> = listOf("gpt-6-luna", "gpt-5.6-terra", "gpt-5.6-luna")
+    val codexModelValues: List<String> = listOf("gpt-6.3-astra", "gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.1-sol", "gpt-6.1-terra", "gpt-6-astra", "gpt-6-sol", "gpt-6-luna", "gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna")
     val codexEffortValues: List<String> = listOf("low", "medium", "high", "xhigh", "max")
     val mcpTransportValues: List<String> = listOf("http", "stdio")
     val mcpAuthValues: List<String> = listOf("none", "oauth", "secret")

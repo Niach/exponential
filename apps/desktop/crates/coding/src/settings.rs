@@ -676,7 +676,7 @@ mod tests {
         let path = dir.0.join("settings.json");
         fs::write(
             &path,
-            r#"{"codexModel":" GPT-5.6-Sol ","codexEffort":"minimal"}"#,
+            r#"{"codexModel":" GPT-4-Turbo ","codexEffort":"minimal"}"#,
         )
         .unwrap();
         let settings = Settings::load(&path);
