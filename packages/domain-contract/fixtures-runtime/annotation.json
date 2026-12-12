@@ -1,0 +1,125 @@
+{
+  "copy": {
+    "annotate": "Annotate",
+    "addToAnswer": "Add to answer",
+    "cancel": "Cancel",
+    "notes": "Notes",
+    "notePlaceholder": "Note",
+    "deleteNote": "Delete",
+    "undo": "Undo",
+    "redo": "Redo",
+    "discardTitle": "Discard your drawing?",
+    "discard": "Discard",
+    "keep": "Keep drawing",
+    "flattenFailed": "Couldn't add the drawing",
+    "tools": {
+      "pen": "Pen",
+      "arrow": "Arrow",
+      "box": "Box",
+      "note": "Note"
+    }
+  },
+  "icons": {
+    "annotate": "annotate",
+    "pen": "annotate-pen",
+    "arrow": "annotate-arrow",
+    "box": "annotate-box",
+    "note": "annotate-note",
+    "undo": "ui-undo",
+    "redo": "ui-redo"
+  },
+  "testIds": {
+    "annotate": "annotate-open",
+    "toolbar": "annotate-toolbar",
+    "tool": "annotate-tool",
+    "swatch": "annotate-swatch",
+    "undo": "annotate-undo",
+    "redo": "annotate-redo",
+    "done": "annotate-done",
+    "cancel": "annotate-cancel",
+    "notes": "annotate-notes",
+    "note": "annotate-note",
+    "badge": "annotate-badge",
+    "closed": "annotate-closed"
+  },
+  "tools": [
+    "pen",
+    "arrow",
+    "box",
+    "note"
+  ],
+  "swatches": [
+    {
+      "name": "red",
+      "hex": "#ef4444",
+      "on": "#ffffff"
+    },
+    {
+      "name": "yellow",
+      "hex": "#facc15",
+      "on": "#111111"
+    },
+    {
+      "name": "blue",
+      "hex": "#3b82f6",
+      "on": "#ffffff"
+    },
+    {
+      "name": "white",
+      "hex": "#fafafa",
+      "on": "#111111"
+    }
+  ],
+  "limits": {
+    "maxAnnotations": 4,
+    "maxMarks": 64,
+    "maxPoints": 256,
+    "maxNoteChars": 500,
+    "maxLongSide": 2048,
+    "maxLabelFraction": 0.4,
+    "simplifyTolerance": 0.002,
+    "minExtent": 0.01,
+    "decimals": 4
+  },
+  "geometry": {
+    "strokeFraction": 0.006,
+    "minStroke": 2,
+    "headFraction": 0.03,
+    "headStrokes": 4,
+    "headAngle": 28,
+    "pinFraction": 0.04,
+    "minPin": 20,
+    "pinRing": 2,
+    "fontScale": 0.5,
+    "labelPadFraction": 0.25,
+    "labelGapFraction": 0.25,
+    "labelRadiusFraction": 0.2
+  },
+  "layout": {
+    "toolbar": {
+      "button": 32,
+      "gap": 4,
+      "padding": 6,
+      "radius": 12,
+      "swatch": 18,
+      "swatchRing": 2,
+      "bottom": 24
+    },
+    "notesWidth": 290,
+    "notesMinWidth": 900,
+    "badge": 20,
+    "closedThumb": 120
+  },
+  "answerText": {
+    "header": "Annotations:",
+    "pictureLabeled": "- Image #{n} = picture \"{label}\" ({count}):",
+    "pictureUnlabeled": "- Image #{n} = picture /api/attachments/{source} ({count}):",
+    "markOne": "1 mark",
+    "markMany": "{n} marks",
+    "markLine": "  - {mark}",
+    "note": "note {n} at {x}%, {y}%: {text}",
+    "pen": "{color} pen around {x0}–{x1}% × {y0}–{y1}%",
+    "box": "{color} box {x0}–{x1}% × {y0}–{y1}%",
+    "arrow": "{color} arrow from {x0}%, {y0}% to {x1}%, {y1}%"
+  }
+}

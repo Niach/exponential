@@ -1,4 +1,4 @@
-import { PLAN_CARD_SURFACE_MAX_BYTES, type MessageCard } from "@exp/db-schema/domain"
+import { PLAN_CARD_SURFACE_MAX_BYTES, type AnswerAnnotation, type MessageCard } from "@exp/db-schema/domain"
 import {
   answerIssue,
   joinAnswers,
@@ -33,6 +33,9 @@ export interface CardAnswerInput {
   /** #EXP-2324: the answer's files (the server claims and names them; a
    *  sealed card takes them too, in clear like `attachment_ids`). */
   attachmentIds?: string[]
+  /** #EXP-2740 (annotation.json): the annotated pictures among them (a
+   *  sealed card carries them INSIDE its envelope instead). */
+  annotations?: AnswerAnnotation[]
 }
 
 export type CardAnswerResult =
@@ -110,7 +113,14 @@ export const SEALED_CARD_PLAIN_ANSWER_MESSAGE = `This card is end-to-end encrypt
 function answeredSealedCard(card: MessageCard, input: CardAnswerInput): CardAnswerResult {
   const sealed = input.sealedCard
   if (!sealed) return bad(SEALED_CARD_PLAIN_ANSWER_MESSAGE)
-  if (input.answer !== undefined || input.answers !== undefined || input.feedback !== undefined || input.surfaceData !== undefined) {
+  if (
+    input.answer !== undefined ||
+    input.answers !== undefined ||
+    input.feedback !== undefined ||
+    input.surfaceData !== undefined ||
+    // #EXP-2740: a sealed card's annotations ride inside it (`answerAnnotations`).
+    input.annotations !== undefined
+  ) {
     return bad(`This card is end-to-end encrypted: its answers go inside sealedCard`)
   }
   if (!validSealedCard(sealed)) return bad(`sealedCard must be {kind, sealed: "v1:<epoch>:<b64url>"} plus clear fields only`)

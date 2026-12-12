@@ -4,6 +4,10 @@ import { failedAction, SKIP_ERROR_TOAST } from "@/lib/action-error"
 import { messageCollection, sessionCollection } from "@/lib/collections"
 import { uploadTeamSessionImageFile } from "@/lib/storage/issue-image-upload"
 import { trpc } from "@/lib/trpc-client"
+import type { AnswerAnnotation } from "@exp/db-schema/domain"
+
+/** #EXP-2740: an annotation's `attachmentId` before its PNG uploaded. */
+export const ANNOTATION_FILE_PREFIX = `file:`
 
 // The card answer paths every conversation shares (the chat screen, its
 // Dock, an app editor's chat): `sessions.answer`, `sessions.unqueue`, and a
@@ -29,6 +33,10 @@ export type CardAnswer = {
   /** #EXP-2324: the answer's strip, uploaded here (the composer's path)
    *  before the answer goes; its ids join `attachmentIds`. */
   files?: readonly File[]
+  /** #EXP-2740 (annotation.json): the annotated pictures among `files`,
+   *  each `attachmentId` = the index of its file (`file:<i>`) until the
+   *  upload swaps in the id. */
+  annotations?: AnswerAnnotation[]
 }
 
 /** #EXP-2324: uploads an answer's `files` into the card's team (the
@@ -40,8 +48,20 @@ async function withUploadedFiles(messageId: string, input: CardAnswer): Promise<
   const teamId = message?.sessionId ? (sessionCollection.get(message.sessionId) as { teamId?: string } | undefined)?.teamId : undefined
   if (!teamId) throw new Error(`This card's chat is not synced yet`)
   const ids: string[] = [...(rest.attachmentIds ?? [])]
-  for (const file of files) ids.push((await uploadTeamSessionImageFile(teamId, file)).id)
-  return { ...rest, attachmentIds: ids }
+  const uploaded: string[] = []
+  for (const file of files) {
+    const id = (await uploadTeamSessionImageFile(teamId, file)).id
+    ids.push(id)
+    uploaded.push(id)
+  }
+  // #EXP-2740: an annotation names its PNG by strip index until uploaded.
+  const annotations = rest.annotations?.map((annotation) => {
+    const index = annotation.attachmentId.startsWith(ANNOTATION_FILE_PREFIX)
+      ? Number(annotation.attachmentId.slice(ANNOTATION_FILE_PREFIX.length))
+      : -1
+    return index >= 0 && uploaded[index] ? { ...annotation, attachmentId: uploaded[index] } : annotation
+  })
+  return { ...rest, attachmentIds: ids, ...(annotations ? { annotations } : {}) }
 }
 
 /** Answer a question / decide a plan IN its card (`sessions.answer`); a

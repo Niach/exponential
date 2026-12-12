@@ -1,0 +1,435 @@
+{
+  "$comment": "#EXP-2740 ANNOTATE A PICTURE ×4 (web, desktop, iOS, Android; Danny approved the plan card 2026-12-12: pen, arrow, box, note). ONE annotation model and ONE transport for any picture of an ANSWERABLE card (a waiting plan or question card the viewer may answer: its page pictures, the mosaic, the markdown pictures of its pages and question; later result pictures and the composer reuse it unchanged). TS reference `src/annotation.ts`; desktop `domain::annotation`, iOS ExpCore `Annotation.swift`, Android `domain/Annotation.kt` replay every `*Cases` except `issueCases` (the server's, TS only; `@501` there = 501 `x`) (numbers within 0.01 where the case says `approx`, else the WHOLE value). Numbers: round half up = ⌊v + 0.5⌋; `pct(v)` = round half up of v × 100; `quantize(v)` = v clamped to 0…1, rounded half up to `limits.decimals` places; `simplifyPoints` = Ramer–Douglas–Peucker over the normalised points (distance of p to the segment a→b = |dx·(ay − py) − (ax − px)·dy| / √(dx² + dy²), d = b − a; a zero-length segment = √((px − ax)² + (py − ay)²); split at the FIRST farthest point when its distance > tolerance), then over `max` points sampled at index ⌊i·(n − 1)/(max − 1)⌋; `isDegenerate` = a pen under two points, or a pen/arrow/box whose extent max(Δx, Δy) < `limits.minExtent`; `geometry(w, h)` of the FLATTENED size (short = min): stroke = max(minStroke, round(short·strokeFraction)), head = round(max(stroke·headStrokes, short·headFraction)), pin = max(minPin, round(short·pinFraction)), font = round(pin·fontScale), labelPad / labelGap / labelRadius = round(pin·the fraction); `arrowHead(from, to, head)` in pixels = to − head·(cos, sin)(θ ± headAngle°), θ = atan2(to − from), + first; `labelRect` = {width: text w + 2·labelPad, height: max(text h + 2·labelPad, pin)} right of the pin (x = pin x + pin/2 + labelGap) if it fits, else left (x = pin x − pin/2 − labelGap − width) if x ≥ 0, else right clamped to 0…max(0, W − width); y = pin y − height/2 clamped to 0…max(0, H − height); `noteAt` = the nearest pin within `radius` picture pixels (ties: the higher n), else null; `finalMarks` = degenerate marks and blank notes dropped, note texts trimmed, notes renumbered 1… in order; `markText`: a note's whitespace runs collapse to one space. WHERE: THE image viewer (web ImagePreviewDialog, desktop image_preview.rs, iOS + Android PictureViewer) gains a ghost `copy.annotate` button (concept `icons.annotate`, test id `testIds.annotate`) in its header ONLY when its host passes an annotate target (the picture belongs to a waiting card this viewer can answer); no target = the viewer exactly as before. A press enters ANNOTATE MODE in the same viewer over the same zoomable picture: the header = `copy.cancel` (ghost) + `copy.addToAnswer` (primary sm, `testIds.done`), set navigation (prev/next, swipe) off; a floating TOOLBAR (`layout.toolbar`, the card surface + hairline, test id `testIds.toolbar`) centred at the bottom: the four tools (`tools` order, icon-only ghost buttons, the active one filled `$color.accent`), a divider, the four swatches (`swatches`, a `layout.toolbar.swatch` px dot, the picked one ringed `layout.toolbar.swatchRing` px in `$color.foreground`), a divider, Undo (`icons.undo`) and Redo (`icons.redo`), disabled when nothing to undo/redo. Default tool `pen`, default colour `swatches[0]` (red). INPUT: a pointer drag (web, desktop) or ONE finger (phones) draws with the tool: pen = the path, arrow = from the press to the release, box = the press and release corners; two fingers pinch and pan on phones, the zoom pill, Mod-wheel and space+drag still zoom/pan on a pointer. Note = a press places pin `nextNote(marks)` at the point and focuses its text: wide (viewer ≥ `layout.notesMinWidth`) in THE notes list (`layout.notesWidth` px column at the right, caption `copy.notes`, one row per note: the pin + THE input, placeholder `copy.notePlaceholder`, a ghost delete `copy.deleteNote`); narrow = ONE row over the toolbar (the pin + the input + `copy.deleteNote`), the keyboard up. A note press ON an existing pin (`noteAt`) edits that note instead. Deleting a note = `removeNote` (the later notes renumber). A finished mark that `isDegenerate` is dropped. Every mark is stored NORMALISED (0…1 of the source picture, `quantize`; pen points through `simplifyPoints`). Undo/redo = the mark list's history (a note's text edit is not a step). Cancel or Escape with marks asks `copy.discardTitle` (`copy.discard` / `copy.keep`); without marks it just leaves. ADD TO ANSWER: FLATTEN (below) to a PNG, stage it into the card's answer strip (decision-card.json #EXP-2324 ATTACH: same caps, same toasts; its `[Image #N]` marker at the end of the current step's text field, none when the step has none) as an ANNOTATED entry (its thumbnail wears the `layout.badge` px `icons.annotate` badge at its bottom-left, test id `testIds.badge`) carrying {source, width, height, marks}; the viewer closes. An ANNOTATED entry pressed in the strip reopens the viewer in annotate mode with its marks; annotating a source that already has an entry REPLACES that entry in place (same position, same marker). A plain strip thumbnail pressed opens the viewer. A failed flatten = THE error toast `copy.flattenFailed`; the strip is unchanged. THE DECISION uploads the strip as before and sends `annotations` [Annotation] beside `attachmentIds` (each `attachmentId` = the uploaded PNG's id); dismiss sends none. FLATTEN (`flattenSize`, `geometry`): the source decoded at full resolution, scaled so its long side ≤ `limits.maxLongSide`, the marks drawn on top in their swatch colour (`stroke` px round caps/joins; arrow = the shaft + the two `arrowHead` lines; box = the outline), then every note: a `pin` px disc in its colour with a `pinRing` px `#ffffff` ring and its number centred (`font` px, semibold, the swatch's `on` colour), and its TEXT burned in as a label (`labelRect`: a `font` px semibold line in the `on` colour on a rounded (`labelRadius`) rect of the swatch colour, `labelPad` padding, at most `limits.maxLabelFraction` of the picture wide (longer text truncated with `…`), right of the pin unless it would cross the edge, then left; vertically centred on the pin, clamped inside). The PNG thus stands alone for a person and for an older device that drops the `Annotations:` paragraph. WIRE (`sessions.answer` / `sessions.resolveCard` / `sessions_send {answer: {annotations}}`): Annotation = {attachmentId (one of the answer's `attachmentIds`), source: {attachmentId, label|null} (label = the card's `pictures` label of that attachment), width, height (source pixels), marks: [{kind: `pen`, color, points: [[x,y]…]} | {kind: `arrow`|`box`, color, from: [x,y], to: [x,y]} | {kind: `note`, color, n, at: [x,y], text}]}; the server refuses an `annotationIssue` (BAD_REQUEST naming it), then stamps `answerAnnotations` (the list as sent, in the card next to `answerAttachments`; a sealed card carries them inside its envelope). READ (`readAnnotations`, `readCases`): every client reads a stored card TOLERANTLY: a malformed annotation or mark is dropped, never the card. AGENT (plan-card.json answerText): `annotationsParagraph(annotations, answerAttachments)` = `answerText.header` then per annotation whose PNG is one of the answer's images (`Image #n` = its 1-based place among the answer's images): the picture line (`pictureLabeled`|`pictureUnlabeled`, `markOne`|`markMany`) and one `markLine` per mark (`markText`); it sits between the feedback and the attachment block; none = no paragraph. CLOSED CARD: under its answer, each annotated picture's thumbnail (THE answer thumbnail, its badge) beside its notes (`n` in its swatch colour + the text, `2xs`), read-only; a press opens the viewer. FLOORS (Android 0.14.173, iOS 0.14.153, desktop/CLI 0.14.195, all with #EXP-2324): an older client ignores `answerAnnotations` and shows the PNG as a plain answer attachment; an older device builds answerText without the paragraph (the PNG still arrives, its notes burned in).",
+  "copy": {
+    "annotate": "Annotate",
+    "addToAnswer": "Add to answer",
+    "cancel": "Cancel",
+    "notes": "Notes",
+    "notePlaceholder": "Note",
+    "deleteNote": "Delete",
+    "undo": "Undo",
+    "redo": "Redo",
+    "discardTitle": "Discard your drawing?",
+    "discard": "Discard",
+    "keep": "Keep drawing",
+    "flattenFailed": "Couldn't add the drawing",
+    "tools": {
+      "pen": "Pen",
+      "arrow": "Arrow",
+      "box": "Box",
+      "note": "Note"
+    }
+  },
+  "icons": {
+    "annotate": "annotate",
+    "pen": "annotate-pen",
+    "arrow": "annotate-arrow",
+    "box": "annotate-box",
+    "note": "annotate-note",
+    "undo": "ui-undo",
+    "redo": "ui-redo"
+  },
+  "testIds": {
+    "annotate": "annotate-open",
+    "toolbar": "annotate-toolbar",
+    "tool": "annotate-tool",
+    "swatch": "annotate-swatch",
+    "undo": "annotate-undo",
+    "redo": "annotate-redo",
+    "done": "annotate-done",
+    "cancel": "annotate-cancel",
+    "notes": "annotate-notes",
+    "note": "annotate-note",
+    "badge": "annotate-badge",
+    "closed": "annotate-closed"
+  },
+  "tools": ["pen", "arrow", "box", "note"],
+  "swatches": [
+    { "name": "red", "hex": "#ef4444", "on": "#ffffff" },
+    { "name": "yellow", "hex": "#facc15", "on": "#111111" },
+    { "name": "blue", "hex": "#3b82f6", "on": "#ffffff" },
+    { "name": "white", "hex": "#fafafa", "on": "#111111" }
+  ],
+  "limits": {
+    "maxAnnotations": 4,
+    "maxMarks": 64,
+    "maxPoints": 256,
+    "maxNoteChars": 500,
+    "maxLongSide": 2048,
+    "maxLabelFraction": 0.4,
+    "simplifyTolerance": 0.002,
+    "minExtent": 0.01,
+    "decimals": 4
+  },
+  "geometry": {
+    "strokeFraction": 0.006,
+    "minStroke": 2,
+    "headFraction": 0.03,
+    "headStrokes": 4,
+    "headAngle": 28,
+    "pinFraction": 0.04,
+    "minPin": 20,
+    "pinRing": 2,
+    "fontScale": 0.5,
+    "labelPadFraction": 0.25,
+    "labelGapFraction": 0.25,
+    "labelRadiusFraction": 0.2
+  },
+  "layout": {
+    "toolbar": {
+      "button": 32,
+      "gap": 4,
+      "padding": 6,
+      "radius": 12,
+      "swatch": 18,
+      "swatchRing": 2,
+      "bottom": 24
+    },
+    "notesWidth": 290,
+    "notesMinWidth": 900,
+    "badge": 20,
+    "closedThumb": 120
+  },
+  "answerText": {
+    "header": "Annotations:",
+    "pictureLabeled": "- Image #{n} = picture \"{label}\" ({count}):",
+    "pictureUnlabeled": "- Image #{n} = picture /api/attachments/{source} ({count}):",
+    "markOne": "1 mark",
+    "markMany": "{n} marks",
+    "markLine": "  - {mark}",
+    "note": "note {n} at {x}%, {y}%: {text}",
+    "pen": "{color} pen around {x0}–{x1}% × {y0}–{y1}%",
+    "box": "{color} box {x0}–{x1}% × {y0}–{y1}%",
+    "arrow": "{color} arrow from {x0}%, {y0}% to {x1}%, {y1}%"
+  },
+  "quantizeCases": [
+    { "value": 0.123456, "expected": 0.1235 },
+    { "value": -0.2, "expected": 0, "$why": "clamped to the picture" },
+    { "value": 1.7, "expected": 1 },
+    { "value": 0.5, "expected": 0.5 },
+    { "value": 0.99995, "expected": 1 }
+  ],
+  "simplifyCases": [
+    {
+      "name": "a straight line keeps its ends",
+      "points": [[0, 0], [0.1, 0.1], [0.2, 0.2], [0.3, 0.3]],
+      "tolerance": 0.002,
+      "max": 256,
+      "expected": [[0, 0], [0.3, 0.3]]
+    },
+    {
+      "name": "a corner stays",
+      "points": [[0, 0], [0.2, 0], [0.2, 0.2]],
+      "tolerance": 0.002,
+      "max": 256,
+      "expected": [[0, 0], [0.2, 0], [0.2, 0.2]]
+    },
+    {
+      "name": "jitter under the tolerance goes",
+      "points": [[0, 0], [0.1, 0.001], [0.2, 0], [0.3, 0.2]],
+      "tolerance": 0.002,
+      "max": 256,
+      "expected": [[0, 0], [0.2, 0], [0.3, 0.2]]
+    },
+    {
+      "name": "over the cap: evenly sampled, ends kept",
+      "points": [[0, 0], [0.1, 0.5], [0.2, 0], [0.3, 0.5], [0.4, 0], [0.5, 0.5], [0.6, 0]],
+      "tolerance": 0.002,
+      "max": 4,
+      "expected": [[0, 0], [0.2, 0], [0.4, 0], [0.6, 0]]
+    },
+    {
+      "name": "one point stays one point",
+      "points": [[0.4, 0.4]],
+      "tolerance": 0.002,
+      "max": 256,
+      "expected": [[0.4, 0.4]]
+    },
+    {
+      "name": "a closed loop (same ends) keeps its far point",
+      "points": [[0.1, 0.1], [0.3, 0.1], [0.3, 0.3], [0.1, 0.1]],
+      "tolerance": 0.002,
+      "max": 256,
+      "expected": [[0.1, 0.1], [0.3, 0.1], [0.3, 0.3], [0.1, 0.1]]
+    }
+  ],
+  "degenerateCases": [
+    { "mark": { "kind": "pen", "color": "red", "points": [[0.5, 0.5]] }, "expected": true, "$why": "a pen needs two points" },
+    { "mark": { "kind": "pen", "color": "red", "points": [[0.5, 0.5], [0.505, 0.5]] }, "expected": true, "$why": "extent under minExtent" },
+    { "mark": { "kind": "pen", "color": "red", "points": [[0.5, 0.5], [0.52, 0.5]] }, "expected": false },
+    { "mark": { "kind": "arrow", "color": "red", "from": [0.1, 0.1], "to": [0.105, 0.105] }, "expected": true },
+    { "mark": { "kind": "box", "color": "red", "from": [0.1, 0.1], "to": [0.3, 0.105] }, "expected": false, "$why": "one side long enough" },
+    { "mark": { "kind": "note", "color": "red", "n": 1, "at": [0.1, 0.1], "text": "" }, "expected": false, "$why": "a note is never degenerate while drawing; an empty note is dropped on Add to answer (`finalMarks`)" }
+  ],
+  "geometryCases": [
+    { "width": 1600, "height": 1000, "expected": { "stroke": 6, "head": 30, "pin": 40, "font": 20, "labelPad": 10, "labelGap": 10, "labelRadius": 8 } },
+    { "width": 300, "height": 200, "expected": { "stroke": 2, "head": 8, "pin": 20, "font": 10, "labelPad": 5, "labelGap": 5, "labelRadius": 4 } },
+    { "width": 828, "height": 1792, "expected": { "stroke": 5, "head": 25, "pin": 33, "font": 17, "labelPad": 8, "labelGap": 8, "labelRadius": 7 } }
+  ],
+  "flattenSizeCases": [
+    { "width": 1600, "height": 1000, "expected": [1600, 1000] },
+    { "width": 4096, "height": 2048, "expected": [2048, 1024] },
+    { "width": 1290, "height": 2796, "expected": [945, 2048] }
+  ],
+  "arrowHeadCases": [
+    {
+      "name": "pointing right",
+      "approx": true,
+      "from": [0, 50],
+      "to": [100, 50],
+      "head": 10,
+      "expected": [[91.17, 45.31], [91.17, 54.69]]
+    },
+    {
+      "name": "pointing down",
+      "approx": true,
+      "from": [50, 0],
+      "to": [50, 100],
+      "head": 10,
+      "expected": [[54.69, 91.17], [45.31, 91.17]]
+    }
+  ],
+  "labelRectCases": [
+    {
+      "name": "right of the pin",
+      "pin": [100, 100],
+      "text": [80, 20],
+      "picture": [1000, 600],
+      "geometry": { "pin": 40, "labelPad": 10, "labelGap": 10 },
+      "expected": { "x": 130, "y": 80, "width": 100, "height": 40 }
+    },
+    {
+      "name": "too close to the right edge: left of the pin",
+      "pin": [950, 100],
+      "text": [80, 20],
+      "picture": [1000, 600],
+      "geometry": { "pin": 40, "labelPad": 10, "labelGap": 10 },
+      "expected": { "x": 820, "y": 80, "width": 100, "height": 40 }
+    },
+    {
+      "name": "clamped inside at the top",
+      "pin": [100, 5],
+      "text": [80, 20],
+      "picture": [1000, 600],
+      "geometry": { "pin": 40, "labelPad": 10, "labelGap": 10 },
+      "expected": { "x": 130, "y": 0, "width": 100, "height": 40 }
+    },
+    {
+      "name": "no room on either side: right, clamped to the edge",
+      "pin": [100, 100],
+      "text": [180, 20],
+      "picture": [200, 200],
+      "geometry": { "pin": 40, "labelPad": 10, "labelGap": 10 },
+      "expected": { "x": 0, "y": 80, "width": 200, "height": 40 }
+    }
+  ],
+  "noteCases": [
+    {
+      "name": "the next note number follows the highest",
+      "op": "next",
+      "marks": [
+        { "kind": "note", "color": "red", "n": 1, "at": [0.1, 0.1], "text": "a" },
+        { "kind": "pen", "color": "red", "points": [[0, 0], [0.5, 0.5]] },
+        { "kind": "note", "color": "red", "n": 2, "at": [0.2, 0.2], "text": "b" }
+      ],
+      "expected": 3
+    },
+    { "name": "no notes: 1", "op": "next", "marks": [], "expected": 1 },
+    {
+      "name": "removing a note renumbers the later ones",
+      "op": "remove",
+      "n": 1,
+      "marks": [
+        { "kind": "note", "color": "red", "n": 1, "at": [0.1, 0.1], "text": "a" },
+        { "kind": "pen", "color": "red", "points": [[0, 0], [0.5, 0.5]] },
+        { "kind": "note", "color": "blue", "n": 2, "at": [0.2, 0.2], "text": "b" }
+      ],
+      "expected": [
+        { "kind": "pen", "color": "red", "points": [[0, 0], [0.5, 0.5]] },
+        { "kind": "note", "color": "blue", "n": 1, "at": [0.2, 0.2], "text": "b" }
+      ]
+    },
+    {
+      "name": "a press on a pin hits it (radius in picture pixels)",
+      "op": "at",
+      "marks": [
+        { "kind": "note", "color": "red", "n": 1, "at": [0.1, 0.1], "text": "a" },
+        { "kind": "note", "color": "red", "n": 2, "at": [0.5, 0.5], "text": "b" }
+      ],
+      "point": [0.51, 0.5],
+      "picture": [1000, 1000],
+      "radius": 20,
+      "expected": 2
+    },
+    {
+      "name": "a press beside every pin hits none",
+      "op": "at",
+      "marks": [{ "kind": "note", "color": "red", "n": 1, "at": [0.1, 0.1], "text": "a" }],
+      "point": [0.5, 0.5],
+      "picture": [1000, 1000],
+      "radius": 20,
+      "expected": null
+    },
+    {
+      "name": "finalMarks drops empty notes, trims texts and renumbers",
+      "op": "final",
+      "marks": [
+        { "kind": "note", "color": "red", "n": 1, "at": [0.1, 0.1], "text": "   " },
+        { "kind": "note", "color": "red", "n": 2, "at": [0.2, 0.2], "text": " keep \n me " },
+        { "kind": "arrow", "color": "yellow", "from": [0.1, 0.1], "to": [0.105, 0.1] }
+      ],
+      "expected": [{ "kind": "note", "color": "red", "n": 1, "at": [0.2, 0.2], "text": "keep \n me" }]
+    }
+  ],
+  "markTextCases": [
+    { "mark": { "kind": "note", "color": "red", "n": 1, "at": [0.7412, 0.04], "text": "Hero half\nas tall" }, "expected": "note 1 at 74%, 4%: Hero half as tall" },
+    { "mark": { "kind": "pen", "color": "red", "points": [[0.24, 0.3], [0.74, 0.02], [0.5, 0.36]] }, "expected": "red pen around 24–74% × 2–36%" },
+    { "mark": { "kind": "box", "color": "blue", "from": [0.97, 0.28], "to": [0.8, 0.18] }, "expected": "blue box 80–97% × 18–28%" },
+    { "mark": { "kind": "arrow", "color": "yellow", "from": [0.4, 0.88], "to": [0.685, 0.875] }, "expected": "yellow arrow from 40%, 88% to 69%, 88%" }
+  ],
+  "paragraphCases": [
+    {
+      "name": "one labelled picture, the second image of the answer",
+      "annotations": [
+        {
+          "attachmentId": "a2",
+          "source": { "attachmentId": "s1", "label": "editor-mock" },
+          "width": 1600,
+          "height": 1000,
+          "marks": [
+            { "kind": "note", "color": "red", "n": 1, "at": [0.74, 0.04], "text": "Hero half as tall" },
+            { "kind": "pen", "color": "red", "points": [[0.24, 0.02], [0.74, 0.36]] },
+            { "kind": "note", "color": "yellow", "n": 2, "at": [0.53, 0.88], "text": "Primary button here" }
+          ]
+        }
+      ],
+      "attachments": [
+        { "id": "a1", "name": "photo.png", "image": true },
+        { "id": "f1", "name": "notes.txt", "image": false },
+        { "id": "a2", "name": "annotated.png", "image": true }
+      ],
+      "expected": "Annotations:\n- Image #2 = picture \"editor-mock\" (3 marks):\n  - note 1 at 74%, 4%: Hero half as tall\n  - red pen around 24–74% × 2–36%\n  - note 2 at 53%, 88%: Primary button here"
+    },
+    {
+      "name": "an unlabelled source with one mark",
+      "annotations": [
+        {
+          "attachmentId": "a1",
+          "source": { "attachmentId": "s9", "label": null },
+          "width": 800,
+          "height": 600,
+          "marks": [{ "kind": "box", "color": "blue", "from": [0.1, 0.1], "to": [0.2, 0.2] }]
+        }
+      ],
+      "attachments": [{ "id": "a1", "name": "annotated.png", "image": true }],
+      "expected": "Annotations:\n- Image #1 = picture /api/attachments/s9 (1 mark):\n  - blue box 10–20% × 10–20%"
+    },
+    {
+      "name": "an annotation whose PNG is not an answer image is left out; none left = no paragraph",
+      "annotations": [
+        {
+          "attachmentId": "gone",
+          "source": { "attachmentId": "s1", "label": "x" },
+          "width": 10,
+          "height": 10,
+          "marks": [{ "kind": "box", "color": "blue", "from": [0.1, 0.1], "to": [0.2, 0.2] }]
+        }
+      ],
+      "attachments": [{ "id": "a1", "name": "a.png", "image": true }],
+      "expected": ""
+    },
+    { "name": "no annotations", "annotations": [], "attachments": [], "expected": "" }
+  ],
+  "issueCases": [
+    {
+      "name": "fine",
+      "attachmentIds": ["a1"],
+      "annotations": [
+        { "attachmentId": "a1", "source": { "attachmentId": "s1", "label": null }, "width": 10, "height": 10, "marks": [{ "kind": "note", "color": "red", "n": 1, "at": [0.5, 0.5], "text": "x" }] }
+      ],
+      "expected": null
+    },
+    {
+      "name": "the PNG must be one of the answer's attachments",
+      "attachmentIds": ["a1"],
+      "annotations": [
+        { "attachmentId": "zz", "source": { "attachmentId": "s1", "label": null }, "width": 10, "height": 10, "marks": [{ "kind": "note", "color": "red", "n": 1, "at": [0.5, 0.5], "text": "x" }] }
+      ],
+      "expected": "unknownAttachment"
+    },
+    {
+      "name": "one annotation per PNG",
+      "attachmentIds": ["a1"],
+      "annotations": [
+        { "attachmentId": "a1", "source": { "attachmentId": "s1", "label": null }, "width": 10, "height": 10, "marks": [{ "kind": "note", "color": "red", "n": 1, "at": [0.5, 0.5], "text": "x" }] },
+        { "attachmentId": "a1", "source": { "attachmentId": "s2", "label": null }, "width": 10, "height": 10, "marks": [{ "kind": "note", "color": "red", "n": 1, "at": [0.5, 0.5], "text": "x" }] }
+      ],
+      "expected": "duplicate"
+    },
+    {
+      "name": "no marks",
+      "attachmentIds": ["a1"],
+      "annotations": [{ "attachmentId": "a1", "source": { "attachmentId": "s1", "label": null }, "width": 10, "height": 10, "marks": [] }],
+      "expected": "empty"
+    },
+    {
+      "name": "a point outside the picture",
+      "attachmentIds": ["a1"],
+      "annotations": [
+        { "attachmentId": "a1", "source": { "attachmentId": "s1", "label": null }, "width": 10, "height": 10, "marks": [{ "kind": "arrow", "color": "red", "from": [0.5, 0.5], "to": [1.2, 0.5] }] }
+      ],
+      "expected": "outOfRange"
+    },
+    {
+      "name": "an unknown colour",
+      "attachmentIds": ["a1"],
+      "annotations": [
+        { "attachmentId": "a1", "source": { "attachmentId": "s1", "label": null }, "width": 10, "height": 10, "marks": [{ "kind": "box", "color": "pink", "from": [0.1, 0.1], "to": [0.5, 0.5] }] }
+      ],
+      "expected": "badColor"
+    },
+    {
+      "name": "a note too long",
+      "attachmentIds": ["a1"],
+      "annotations": [
+        { "attachmentId": "a1", "source": { "attachmentId": "s1", "label": null }, "width": 10, "height": 10, "marks": [{ "kind": "note", "color": "red", "n": 1, "at": [0.5, 0.5], "text": "@501" }] }
+      ],
+      "expected": "noteTooLong",
+      "$why": "`@501` = a text of 501 `x`"
+    }
+  ],
+  "readCases": [
+    {
+      "name": "malformed annotations and marks are dropped, never the card",
+      "value": [
+        null,
+        { "attachmentId": "a1" },
+        {
+          "attachmentId": "a2",
+          "source": { "attachmentId": "s2" },
+          "width": 100,
+          "height": 50,
+          "marks": [
+            { "kind": "pen", "color": "red", "points": [[0, 0], [0.5, "x"], [1, 1]] },
+            { "kind": "laser", "color": "red" },
+            { "kind": "note", "color": "red", "n": 1, "at": [0.5, 0.5], "text": "ok" },
+            { "kind": "arrow", "color": "red", "from": [0, 0] }
+          ]
+        }
+      ],
+      "expected": [
+        {
+          "attachmentId": "a2",
+          "source": { "attachmentId": "s2", "label": null },
+          "width": 100,
+          "height": 50,
+          "marks": [
+            { "kind": "pen", "color": "red", "points": [[0, 0], [1, 1]] },
+            { "kind": "note", "color": "red", "n": 1, "at": [0.5, 0.5], "text": "ok" }
+          ]
+        }
+      ]
+    },
+    { "name": "not a list", "value": { "x": 1 }, "expected": [] }
+  ]
+}
