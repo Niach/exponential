@@ -1,7 +1,8 @@
 import { render } from "@testing-library/react"
 import { describe, expect, it, vi } from "vitest"
 import { FeedText } from "@/components/feed-text"
-import { attachmentImageSize, entityTokens, linkBareUrls, proseSegments } from "@/components/read-markdown"
+import { attachmentImageSize, linkBareUrls, proseSegments } from "@/components/read-markdown"
+import type { InlineRefWorld } from "@/lib/inline-refs"
 
 // #VAPP-258: a chat's text is genUI's Markdown with the app as its host: a
 // resolved `@<email>` is a mention chip (chat e4a04d22), a resolved
@@ -52,14 +53,30 @@ describe(`read-markdown helpers`, () => {
     expect(linkBareUrls("`https://a.dev` [d](https://a.dev)")).toBe("`https://a.dev` [d](https://a.dev)")
     expect(linkBareUrls("```\nhttps://a.dev\n```")).toBe("```\nhttps://a.dev\n```")
   })
-  it(`turns rewritten entity links into chip tokens`, () => {
-    const { text, entities } = entityTokens(`open [Web](https://app.dev/t/a/boards/web#exp-chip-board) now`)
-    expect(entities).toEqual([{ label: `Web`, href: `https://app.dev/t/a/boards/web`, icon: `nav-boards` }])
-    expect(proseSegments(text, entities, null, null, false)).toEqual([
-      { text: `open ` },
-      { text: `Web`, href: `https://app.dev/t/a/boards/web`, chip: { kind: `entity`, label: `Web`, icon: `nav-boards` } },
-      { text: ` now` },
+  // #EXP-2742 (inline-refs.json): a PR link chips with its state's glyph in
+  // its colour, a commit with its short sha, an unsynced CI run stays a link.
+  it(`chips repo links through the tokenizer`, () => {
+    const none = () => null
+    const world: InlineRefWorld = {
+      issue: none,
+      member: none,
+      session: none,
+      board: none,
+      agent: none,
+      repos: () => [{ id: `r1`, slug: `tools`, fullName: `acme/tools`, provider: `ecode` }],
+      pull: (repo, number) => (repo.id === `r1` && number === 7 ? { title: `Old work`, state: `merged` } : null),
+      ciRun: none,
+      ciJob: none,
+    }
+    expect(proseSegments(`see ~/repos/tools/pulls/7 at ~/repos/tools/commits/9C72E28C6F, ~/ci/x`, { origin: `https://app.dev`, team: `acme`, bare: false, world, issueRefs: null })).toEqual([
+      { text: `see ` },
+      { text: `~/repos/tools/pulls/7`, href: `~/repos/tools/pulls/7`, chip: { kind: `entity`, ident: `#7`, label: `Old work`, icon: `exp-status|pr-merged|var(--color-violet-400, oklch(70.2% 0.183 293.541))` } },
+      { text: ` at ` },
+      { text: `~/repos/tools/commits/9C72E28C6F`, href: `~/repos/tools/commits/9C72E28C6F`, chip: { kind: `entity`, label: `9c72e28`, icon: `ui-commit` } },
+      { text: `, ` },
+      { text: `~/ci/x`, href: `~/ci/x` },
     ])
+    expect(proseSegments(`nothing`, { origin: `https://app.dev`, team: `acme`, bare: false, world, issueRefs: null })).toBeNull()
   })
   it(`sizes a picture from its row, scaled to the ?w= width`, () => {
     expect(attachmentImageSize(`/api/attachments/a`, { width: 800, height: 400 })).toEqual({ width: 800, height: 400 })

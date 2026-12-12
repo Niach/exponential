@@ -9,7 +9,6 @@
 
 import { screenPath } from "@exp/domain-contract/apps"
 import { crossAppTarget } from "@exponential_app/eui/host"
-import { splitIssueRefs } from "@/lib/issue-refs"
 
 export type AppLink =
   | { kind: `issue`; teamSlug: string; boardSlug: string; identifier: string }
@@ -188,26 +187,6 @@ export function crossAppLink(
   const decided = crossAppTarget(target.package ?? {}, link.kind === `appScreen` ? link.screen : null, link.kind === `appScreen` ? link.params : null)
   if (`error` in decided) return null
   return { kind: `appScreen`, teamSlug: link.teamSlug, appSlug: link.appSlug, screen: decided.screen, params: decided.params }
-}
-
-/** #EXP-1674: a Row subtitle's `#IDENT` refs that resolve, as a host's
- *  `textLinks` segments on the short issue route; null = no link.
- *  #EXP-2664: `teamOf` = the slug of the team a ref's issue lives in (null =
- *  unresolved): a ref links through the ISSUE's team, never the surface's (an
- *  Assistant chat reads several teams). */
-export function issueTextLinks(
-  text: string,
-  teamOf: (identifier: string) => string | null | undefined
-): { text: string; href?: string }[] | null {
-  if (!text.includes(`#`)) return null
-  let linked = false
-  const segments = splitIssueRefs(text).map((segment) => {
-    const href = segment.identifier ? expandTeamLink(`~/issues/${segment.identifier}`, teamOf(segment.identifier)) : null
-    if (!href) return { text: segment.text }
-    linked = true
-    return { text: segment.text, href }
-  })
-  return linked ? segments : null
 }
 
 /** The toast of a link the viewer cannot open (app-link.json `copy.noAccess`). */

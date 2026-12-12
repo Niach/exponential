@@ -6,8 +6,6 @@ import { useFindRowHighlight } from "@/components/chat/find-in-chat"
 // prose with its bare identifiers chipped (EXP-760), bare URLs linked and
 // in-app links chipped (#EXP-1674), chat density.
 
-export { useChippedProse } from "@/components/read-markdown"
-
 export function FeedText({
   text,
   ariaLabel,

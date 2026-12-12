@@ -26,7 +26,8 @@
 // No private hook: if one is ever needed, the SDK's API is incomplete.
 
 import { toastRecordUndo } from "@/lib/apps/record-undo"
-import { appLinkPath, classifyAppLink, crossAppLink, isRoutedAppPath, issueTextLinks, LINK_NO_ACCESS } from "@/lib/app-link"
+import { appLinkPath, classifyAppLink, crossAppLink, isRoutedAppPath, LINK_NO_ACCESS } from "@/lib/app-link"
+import { inlineTextLinks } from "@/lib/inline-refs"
 import { useState, useSyncExternalStore } from "react"
 import { eq } from "@tanstack/react-db"
 import { A2UI_VERSION, ExponentialHost, isPrivateHost, readPointer } from "@exponential_app/eui"
@@ -861,10 +862,11 @@ export function createAppHost(options: AppHostOptions): AppHost {
         if (path && (link.kind !== `app` || isRoutedAppPath(link.path))) options.navigate(path)
         else window.open(link.kind === `external` ? link.url : url, `_blank`, `noopener,noreferrer`)
       },
-      // #EXP-1674: a Row subtitle's `#IDENT` refs that resolve in the app's team.
+      // #EXP-1674 / #EXP-2742 (inline-refs.json): a Row subtitle's refs: the
+      // `#IDENT`s that resolve in the app's team, `~/…` and app URLs.
       textLinks: (text) => {
         const team = teamCollection.toArray.find((t) => t.id === options.teamId)?.slug
-        return issueTextLinks(text, (identifier) => (team && issueHref(identifier.toUpperCase())?.startsWith(`/t/${team}/`) ? team : null))
+        return inlineTextLinks(text, { origin, team }, (identifier) => (team && issueHref(identifier.toUpperCase())?.startsWith(`/t/${team}/`) ? team : null))
       },
     },
   }, origin, upstreamAnswers)

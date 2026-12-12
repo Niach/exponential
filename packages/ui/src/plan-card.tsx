@@ -132,7 +132,9 @@ export interface CardLinks {
   linkBase?: string
   /** A link the URL policy allowed (plan-card.json `linkCases` still decides). */
   openUrl: (url: string) => void
-  textLinks: (text: string) => { text: string; href?: string }[] | null
+  /** #EXP-2742: segments may carry a chip (inline-refs.json), painted by a
+   *  card's Markdown; a Row subtitle paints it as its plain link. */
+  textLinks: NonNullable<HostPlugin[`textLinks`]>
 }
 
 const CardLinksContext = createContext<CardLinks | null>(null)

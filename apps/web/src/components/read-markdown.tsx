@@ -3,19 +3,17 @@ import { AppMarkdown, ICON_COMPONENTS, ImagePreviewDialog, useIsMobile } from "@
 import type { HostPlugin, IconComponent } from "@exponential_app/eui-react"
 import type { MarkdownOptions, TextLinkSegment } from "@exponential_app/eui/web"
 import type { IconName } from "@exp/icons"
-import { ENTITY_REF_ICON } from "@exp/domain-contract/entity-preview"
+import { ciJobStatus, ciRunStatus } from "@exp/domain-contract/ci-run"
 import { ReadIssueRefHoverLayer } from "@/components/issue-editor/issue-ref-hover-layer"
 import { useIssueRefs, type IssueRefContextValue } from "@/components/issue-ref-provider"
 import { useMentions, type MentionContextValue } from "@/components/mention-provider"
 import { useAppLinkClick } from "@/hooks/use-app-link-click"
 import { expandTeamLink, teamSlugOfPath } from "@/lib/app-link"
-import { chipBareAppLinks } from "@/lib/prose-links"
-import { agentCollection, attachmentCollection, boardCollection, sessionCollection, teamCollection } from "@/lib/collections"
+import { inlineAppUrls, inlineRefSegments, type InlineChipTone, type InlineRefWorld } from "@/lib/inline-refs"
+import { agentCollection, attachmentCollection, boardCollection, ciJobCollection, ciRunCollection, pullRequestCollection, repositoryCollection, sessionCollection, teamCollection } from "@/lib/collections"
 import { exponentialUiIcons } from "@/lib/exponential-ui-icons"
-import { splitIssueRefs } from "@/lib/issue-refs"
 import { attachmentIdFromSrc, stripQuery, widthParamFromSrc } from "@/lib/markdown-image"
 import { isOwnAttachmentHref } from "@/lib/markdown-media"
-import { createMentionRegExp } from "@/lib/mention-refs"
 import { isAudioContentType, isVideoContentType } from "@/lib/storage/issue-attachments"
 import { ownPrivateHosts } from "@exponential_app/eui/web"
 import { imageSource, imageSourceAllowed } from "@exp/domain-contract/image-actions"
@@ -28,33 +26,58 @@ import { imageSource, imageSourceAllowed } from "@exp/domain-contract/image-acti
 // lightbox; a lone video / audio link is a media block. Links route in-app
 // through THE opener (EXP-1188), a capture handler on the root.
 
-/** #EXP-1674 (prose-links.json): agent prose with its bare in-app URLs
- *  rewritten to their chips: an issue through THE `#IDENT` chip, any other
- *  synced row as the entity chip's link run. Display text only. */
-export function useChippedProse(text: string): string {
-  const issueRefs = useIssueRefs()
-  if (typeof window === `undefined` || !text.includes(`://`)) return text
-  // #EXP-2079 (agent-settings.json `assistant.chatTeams` (7)): the rows of
-  // the CHAT TEAMS (the Assistant's conversation: its turn's teams), plus
-  // the viewer's own rows of a team they do not sync (their personal team).
-  const teamIds = refTeamIds(issueRefs)
+/** #EXP-2742 (inline-refs.json): the viewer's SYNCED rows as the tokenizer's
+ *  world. Rows of the CHAT TEAMS (#EXP-2079, agent-settings.json
+ *  `assistant.chatTeams` (7)), plus the viewer's own rows of a team they do
+ *  not sync (their personal team); repositories, PRs and CI of the link's
+ *  team. */
+export function inlineRefWorld(
+  issueRefs: Pick<IssueRefContextValue, `resolve`> | null,
+  mentions: Pick<MentionContextValue, `resolve`> | null,
+  teamIds: readonly string[],
+  linkTeam: string | null
+): InlineRefWorld {
   const inScope = (teamId: string) => teamIds.includes(teamId) || !teamCollection.has(teamId)
-  return chipBareAppLinks(text, window.location.origin, linkTeamSlug(issueRefs), (kind, id) => {
-    switch (kind) {
-      case `issue`:
-        return issueRefs?.resolve(id)?.title
-      case `board`:
-        return boardCollection.toArray.find((board) => teamIds.includes(board.teamId) && board.slug === id)?.name
-      case `session`: {
-        const session = sessionCollection.get(id)
-        return session && inScope(session.teamId) ? session.title?.trim() || `Session` : null
-      }
-      case `agent`: {
-        const agent = agentCollection.get(id)
-        return agent && inScope(agent.teamId) ? agent.name : null
-      }
-    }
-  })
+  const linkTeamId = () => (linkTeam ? teamCollection.toArray.find((team) => team.slug.toLowerCase() === linkTeam.toLowerCase())?.id : undefined)
+  return {
+    issue: (identifier) => issueRefs?.resolve(identifier),
+    member: (email) => mentions?.resolve(email),
+    session: (id) => {
+      const session = sessionCollection.get(id)
+      return session && inScope(session.teamId) ? { title: session.title } : null
+    },
+    board: (slug) => boardCollection.toArray.find((board) => teamIds.includes(board.teamId) && board.slug === slug),
+    agent: (id) => {
+      const agent = agentCollection.get(id)
+      return agent && inScope(agent.teamId) ? agent : null
+    },
+    repos: () => {
+      const teamId = linkTeamId()
+      return teamId ? repositoryCollection.toArray.filter((repo) => repo.teamId === teamId) : []
+    },
+    pull: (repo, number) => pullRequestCollection.toArray.find((pr) => pr.repositoryId === repo.id && pr.number === number),
+    ciRun: (id) => {
+      const run = ciRunCollection.get(id)
+      if (!run || run.teamId !== linkTeamId()) return null
+      const jobs = ciJobCollection.toArray.filter((job) => job.runId === id)
+      return { name: run.name, number: run.number, status: ciRunStatus(run.state, jobs, run.conclusion).status }
+    },
+    ciJob: (id) => {
+      const job = ciJobCollection.get(id)
+      return job ? { runId: job.runId, name: job.check, status: ciJobStatus(job) } : null
+    },
+  }
+}
+
+/** #EXP-2742 (inline-refs.json `proseCases`): read-only Markdown with its
+ *  bare app URLs that chip rewritten to their `~/` form, which the text
+ *  links then chip. Display text only. */
+export function useInlineAppUrls(text: string): string {
+  const issueRefs = useIssueRefs()
+  const mentions = useMentions()
+  if (typeof window === `undefined` || !text.includes(`://`)) return text
+  const team = linkTeamSlug(issueRefs)
+  return inlineAppUrls(text, window.location.origin, team, inlineRefWorld(issueRefs, mentions, refTeamIds(issueRefs), team))
 }
 
 /** The teams the refs of this surface resolve in (a chat's scope: its chat
@@ -93,27 +116,9 @@ export interface ReadMarkdownProps {
 /** A chat picture's height cap (px); a document has none. */
 export const CHAT_IMAGE_MAX_HEIGHT = 240
 
-const ENTITY_CHIP = /\[((?:\\.|[^\]\\])*)\]\(([^()\s]*)#exp-chip-(board|session|agent)\)/g
-const TOKEN_OPEN = ``
-const TOKEN_CLOSE = ``
-const TOKEN = /(\d+)/g
 const BARE_URL = /(?<![\w[<(/])https?:\/\/[^\s<>()[\]`"']+/gi
 const TRAILING = /[.,;:!?*_~]+$/
 const STATUS_ICON = `exp-status|`
-
-export type Entity = { label: string; href: string; icon: string }
-
-/** The `#exp-chip-` links `chipBareAppLinks` wrote, as private tokens the
- *  text links turn into entity chips (a markdown link's label never asks). */
-export function entityTokens(text: string): { text: string; entities: Entity[] } {
-  if (!text.includes(`#exp-chip-`)) return { text, entities: [] }
-  const entities: Entity[] = []
-  const out = text.replace(ENTITY_CHIP, (_whole, label: string, href: string, kind: string) => {
-    entities.push({ label: label.replace(/\\(.)/g, `$1`), href, icon: ENTITY_REF_ICON[kind] ?? ENTITY_REF_ICON.issue! })
-    return `${TOKEN_OPEN}${entities.length - 1}${TOKEN_CLOSE}`
-  })
-  return { text: out, entities }
-}
 
 /** Agent prose's bare URLs as links (EXP-440 `linkify`): outside fences and
  *  code spans, never one already inside a link. */
@@ -148,60 +153,48 @@ export function linkBareUrls(text: string): string {
     .join(`\n`)
 }
 
-type Segment = TextLinkSegment
+/** #EXP-2742: a chip tone's colour (the PR pill's, the CI status's). */
+const TONE_COLOR: Record<InlineChipTone, string> = {
+  green: `var(--color-emerald-500, oklch(69.6% 0.17 162.48))`,
+  violet: `var(--color-violet-400, oklch(70.2% 0.183 293.541))`,
+  red: `var(--color-red-500, oklch(63.7% 0.237 25.331))`,
+  blue: `var(--color-blue-500, oklch(62.3% 0.214 259.815))`,
+  muted: `var(--muted-foreground)`,
+}
 
-/** catalog/host.json `textLinks` over one text piece: the entity tokens, the
- *  `#IDENT` refs that resolve in the team (identifier + title, the status
- *  glyph) and the known `@email` mentions (the member's name). */
-export function proseSegments(
-  piece: string,
-  entities: readonly Entity[],
-  issueRefs: Pick<IssueRefContextValue, `resolve`> | null,
-  mentions: Pick<MentionContextValue, `resolve`> | null,
+export interface ProseContext {
+  origin: string
+  /** The surface's team (`~/` expands against it). */
+  team: string | null
+  /** Bare identifiers chip too (agent prose, EXP-760). */
   bare: boolean
-): Segment[] | null {
-  const hits: { start: number; end: number; segment: Segment }[] = []
-  if (entities.length > 0 && piece.includes(TOKEN_OPEN)) {
-    for (const m of piece.matchAll(TOKEN)) {
-      const e = entities[Number(m[1])]
-      if (e) hits.push({ start: m.index, end: m.index + m[0].length, segment: { text: e.label, href: e.href, chip: { kind: `entity`, label: e.label, icon: e.icon } } })
+  world: InlineRefWorld
+  issueRefs: Pick<IssueRefContextValue, `resolve`> | null
+}
+
+/** catalog/host.json `textLinks` over one text piece: THE tokenizer
+ *  (inline-refs.json) and its chips: `#IDENT` (the status glyph, the mono
+ *  identifier, the title), `@email` (the member's name), `~/…` and app URLs
+ *  (repo, PR, branch, commit, CI, session, board, agent), plain links. */
+export function proseSegments(piece: string, context: ProseContext): TextLinkSegment[] | null {
+  const segments = inlineRefSegments(piece, { origin: context.origin, team: context.team, bare: context.bare }, context.world)
+  if (segments.every((segment) => typeof segment === `string`)) return null
+  return segments.map((segment): TextLinkSegment => {
+    if (typeof segment === `string`) return { text: segment }
+    if (!(`chip` in segment)) return segment
+    const { chip } = segment
+    if (chip.kind === `issue`) {
+      const resolved = context.issueRefs?.resolve(chip.ident ?? chip.label)
+      if (!resolved) return { text: segment.text, href: segment.href }
+      // #EXP-2664: a `#IDENT` opens through the ISSUE's team; `~/` = the
+      // surface's (an Assistant chat's first chat team), which may not hold it.
+      const href = segment.text.startsWith(`~/`) || segment.text.includes(`://`) ? segment.href! : (expandTeamLink(`~/issues/${resolved.identifier}`, resolved.teamSlug) ?? segment.href!)
+      return { text: segment.text, href, chip: { kind: `issue`, label: chip.label, ...(chip.ident ? { ident: chip.ident } : {}), icon: `${STATUS_ICON}${resolved.statusIcon}|${resolved.statusColor}` } }
     }
-  }
-  if (issueRefs) {
-    let at = 0
-    for (const s of splitIssueRefs(piece, { bare })) {
-      const resolved = s.identifier ? issueRefs.resolve(s.identifier) : null
-      if (resolved) {
-        // Today's issue chip: the status glyph, the mono identifier, the title.
-        const title = resolved.title.trim()
-        const chip = title ? { kind: `issue` as const, ident: resolved.identifier, label: title } : { kind: `issue` as const, label: resolved.identifier }
-        // #EXP-2664: through the ISSUE's team; `~/` = the surface's (an
-        // Assistant chat's first chat team), which may not hold it.
-        const href = (resolved.teamSlug ? expandTeamLink(`~/issues/${resolved.identifier}`, resolved.teamSlug) : null) ?? `~/issues/${resolved.identifier}`
-        hits.push({ start: at, end: at + s.text.length, segment: { text: s.text, href, chip: { ...chip, icon: `${STATUS_ICON}${resolved.statusIcon}|${resolved.statusColor}` } } })
-      }
-      at += s.text.length
-    }
-  }
-  if (mentions && piece.includes(`@`)) {
-    for (const m of piece.matchAll(createMentionRegExp())) {
-      const email = m[1]!
-      const member = mentions.resolve(email)
-      if (member) hits.push({ start: m.index, end: m.index + m[0].length, segment: { text: m[0], href: `mailto:${email}`, chip: { kind: `mention`, label: `@${member.name.trim() || email}` } } })
-    }
-  }
-  if (hits.length === 0) return null
-  hits.sort((a, b) => a.start - b.start)
-  const out: Segment[] = []
-  let at = 0
-  for (const hit of hits) {
-    if (hit.start < at) continue
-    if (hit.start > at) out.push({ text: piece.slice(at, hit.start) })
-    out.push(hit.segment)
-    at = hit.end
-  }
-  if (at < piece.length) out.push({ text: piece.slice(at) })
-  return out
+    if (chip.kind === `mention`) return { text: segment.text, href: `mailto:${segment.text.slice(1)}`, chip: { kind: `mention`, label: chip.label } }
+    const icon = chip.tone ? `${STATUS_ICON}${chip.icon}|${TONE_COLOR[chip.tone]}` : chip.icon
+    return { text: segment.text, href: segment.href, chip: { kind: `entity`, label: chip.label, ...(chip.ident ? { ident: chip.ident } : {}), ...(icon ? { icon } : {}) } }
+  })
 }
 
 /** A synced attachment's display size: its probed pixels, scaled to the
@@ -230,7 +223,7 @@ const appIcon = exponentialUiIcons as (name: string) => IconComponent | undefine
 const appIcons = (name: string) => statusIcon(name) ?? appIcon(name)
 
 /** The app as genUI's Markdown host for one surface. */
-export function useReadMarkdownHost(options: MarkdownOptions, agentProse: boolean, entities: readonly Entity[], onImagePress?: (src: string) => void): HostPlugin {
+export function useReadMarkdownHost(options: MarkdownOptions, agentProse: boolean, onImagePress?: (src: string) => void): HostPlugin {
   const issueRefs = useIssueRefs()
   const mentions = useMentions()
   const { breaks, density, streaming, imageMaxHeight, selectable } = options
@@ -261,18 +254,17 @@ export function useReadMarkdownHost(options: MarkdownOptions, agentProse: boolea
         const kind = isVideoContentType(row.contentType) ? `video` : isAudioContentType(row.contentType) ? `audio` : null
         return kind ? { kind, name: row.filename } : null
       },
-      textLinks: (piece) => proseSegments(piece, entities, issueRefs, mentions, agentProse),
+      textLinks: (piece) => proseSegments(piece, { origin, team, bare: agentProse, world: inlineRefWorld(issueRefs, mentions, refTeamIds(issueRefs), team), issueRefs }),
     } satisfies HostPlugin
-  }, [origin, team, breaks, density, streaming, imageMaxHeight, selectable, onImagePress, issueRefs, mentions, agentProse, entities])
+  }, [origin, team, breaks, density, streaming, imageMaxHeight, selectable, onImagePress, issueRefs, mentions, agentProse])
 }
 
 /** THE read-only Markdown of the app. */
 export function ReadMarkdown({ text, surface = `chat`, ariaLabel, hardBreaks, agentProse = false, streaming, className, highlight }: ReadMarkdownProps) {
   const onLinkClick = useAppLinkClick()
   const [preview, setPreview] = useState<string | null>(null)
-  const chipped = useChippedProse(agentProse ? text : ``)
-  const prose = agentProse ? linkBareUrls(chipped) : text
-  const { text: shown, entities } = useMemo(() => entityTokens(prose), [prose])
+  const chipped = useInlineAppUrls(text)
+  const shown = agentProse ? linkBareUrls(chipped) : chipped
   const host = useReadMarkdownHost(
     {
       breaks: hardBreaks ? `hard` : undefined,
@@ -281,7 +273,6 @@ export function ReadMarkdown({ text, surface = `chat`, ariaLabel, hardBreaks, ag
       imageMaxHeight: surface === `document` ? null : CHAT_IMAGE_MAX_HEIGHT,
     },
     agentProse,
-    entities,
     setPreview
   )
   const onClickCapture = useCallback(

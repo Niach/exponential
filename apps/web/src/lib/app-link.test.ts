@@ -1,7 +1,8 @@
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { describe, expect, it } from "vitest"
-import { cardLinkOpens, classifyAppLink, expandTeamLinksInMarkdown, isRoutedAppPath, crossAppLink, issueTextLinks, linkOpenOutcome, linkTeamId, ROUTED_APP_PREFIXES, sessionLinkTeam, type AppLink } from "./app-link"
+import { inlineTextLinks } from "./inline-refs"
+import { cardLinkOpens, classifyAppLink, expandTeamLinksInMarkdown, isRoutedAppPath, crossAppLink, linkOpenOutcome, linkTeamId, ROUTED_APP_PREFIXES, sessionLinkTeam, type AppLink } from "./app-link"
 import planCard from "@exp/domain-contract/fixtures/plan-card.json"
 
 // EXP-1188: the ×4 contract — desktop `domain::app_link`, iOS `AppLinkTests`,
@@ -136,19 +137,27 @@ describe(`#EXP-1674: a chat card's links`, () => {
   it(`only refs that resolve become links, on the team's short route`, () => {
     const known = (id: string) => (id === `VAPP-203` ? null : `my team`)
     const subtitle = `#VAPP-202 #VAPP-203 merged · V1 #1758`
-    const segments = issueTextLinks(subtitle, known)!
+    const segments = inlineTextLinks(subtitle, { origin: ``, team: null }, known)!
     expect(segments.map((segment) => segment.text).join(``)).toBe(subtitle)
     expect(segments.filter((segment) => segment.href)).toEqual([{ text: `#VAPP-202`, href: `/t/my%20team/issues/VAPP-202` }])
-    expect(issueTextLinks(`#VAPP-203`, known)).toBeNull()
-    expect(issueTextLinks(`no refs`, known)).toBeNull()
+    expect(inlineTextLinks(`#VAPP-203`, { origin: ``, team: null }, known)).toBeNull()
+    expect(inlineTextLinks(`no refs`, { origin: ``, team: null }, known)).toBeNull()
   })
 
   it(`#EXP-2664: a ref links through its issue's own team, not the surface's`, () => {
     const teamOf = (id: string) => (id.startsWith(`EXP-`) ? `exponential` : `erechnung`)
-    const segments = issueTextLinks(`#EXP-2653 and #ER-4`, teamOf)!
+    const segments = inlineTextLinks(`#EXP-2653 and #ER-4`, { origin: ``, team: null }, teamOf)!
     expect(segments.filter((segment) => segment.href)).toEqual([
       { text: `#EXP-2653`, href: `/t/exponential/issues/EXP-2653` },
       { text: `#ER-4`, href: `/t/erechnung/issues/ER-4` },
+    ])
+  })
+
+  it(`#EXP-2742: a subtitle's \`~/\` and app links link as written`, () => {
+    const segments = inlineTextLinks(`PR ~/repos/tools/pulls/7 · https://app.example/t/acme/ci/r1`, { origin: `https://app.example`, team: `acme` }, () => null)!
+    expect(segments.filter((segment) => segment.href)).toEqual([
+      { text: `~/repos/tools/pulls/7`, href: `~/repos/tools/pulls/7` },
+      { text: `https://app.example/t/acme/ci/r1`, href: `https://app.example/t/acme/ci/r1` },
     ])
   })
 })
