@@ -26,7 +26,9 @@
   "testIds": {
     "card": "script-card",
     "group": "script-card-group",
-    "source": "script-card-source"
+    "source": "script-card-source",
+    "files": "script-card-files",
+    "truncated": "script-card-truncated"
   },
   "durations": [
     {
@@ -53,5 +55,11 @@
       "ms": 75000,
       "expected": "1m"
     }
-  ]
+  ],
+  "editTools": [
+    "edit",
+    "write"
+  ],
+  "editCap": 32,
+  "editTextMaxBytes": 262144
 }

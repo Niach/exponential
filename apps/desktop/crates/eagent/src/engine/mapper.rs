@@ -2948,10 +2948,12 @@ impl Mapper {
             Some(_) => self.wire_tool_output(id),
             None => None,
         };
-        let script = match status {
+        let (script, script_diff) = match status {
             Some(_) => self.script_log(id),
-            None => None,
+            None => (None, None),
         };
+        // #EXP-2297: a script's own file changes are its settle's patch.
+        let diff = diff.or(script_diff);
         if status.is_none() && diff.is_none() && preview.is_none() && output.is_none() {
             return;
         }
@@ -3056,15 +3058,24 @@ impl Mapper {
     /// then cut to the relay's caps. A script without a log (an older code
     /// mode, a refused script, a replay) still publishes its source. `None`
     /// for every other tool.
-    fn script_log(&self, id: &str) -> Option<wire::frames::ScriptLog> {
-        let state = self.tools.get(id)?;
+    ///
+    /// #EXP-2297: plus the script's PATCH — its file changes folded by path
+    /// ([`script_patch`]), redacted and cut like an edit call's
+    /// ([`Self::wire_patch`]) — for the settle's `diff`.
+    fn script_log(&self, id: &str) -> (Option<wire::frames::ScriptLog>, Option<String>) {
+        let Some(state) = self.tools.get(id) else { return (None, None) };
         if !is_script_tool(&state.title) {
-            return None;
+            return (None, None);
         }
-        let source = state.raw_input.as_ref().and_then(script_source)?;
+        let Some(source) = state.raw_input.as_ref().and_then(script_source) else { return (None, None) };
         let redact = |text: &str| self.config.redactor.redact(text);
         let mut log = wire::frames::ScriptLog { source: Some(redact(source)), ..Default::default() };
+        let mut patch = None;
         if let Some(report) = self.config.host_tools.take_script_report(&self.config.session_seed, source) {
+            let joined = script_patch(&report.changes);
+            if !joined.is_empty() {
+                patch = Some(self.wire_patch(&joined));
+            }
             log.count = Some(u32::try_from(report.count).unwrap_or(u32::MAX));
             log.elapsed_ms = Some(report.elapsed_ms);
             log.calls = report
@@ -3078,7 +3089,7 @@ impl Mapper {
                 })
                 .collect();
         }
-        Some(log.clamp())
+        (Some(log.clamp()), patch)
     }
 
     /// Queue a settled tool call for eviction. Re-settling one (a `failed`
@@ -4708,6 +4719,30 @@ fn exp_tool_input(tools: &dyn HostTools, title: &str, raw_input: Option<&Value>)
 /// EXP-1279: the code-mode tool, `exec` on the `codemode` server, as either
 /// adapter titles it: claude `mcp__codemode__exec` (contract
 /// `script-card.json` `toolNameSuffix`), codex `mcp.codemode.exec`.
+/// #EXP-2297 (`script-card.json` `settleCases`): a script's file changes as
+/// ONE unified patch — folded by path (the first change's old text, the
+/// last change's new text, first-change order), one section per file built
+/// like an edit call's ([`wire::tool_diff::unified_diff`]); a file whose
+/// text the host did not keep (over its cap) or that ends as it began has
+/// no section. Empty = nothing to publish.
+pub(crate) fn script_patch(changes: &[super::ScriptChange]) -> String {
+    // (path, first old, last new, every change kept its text)
+    let mut files: Vec<(&str, Option<&str>, Option<&str>, bool)> = Vec::new();
+    for change in changes {
+        match files.iter_mut().find(|(path, ..)| *path == change.path) {
+            Some(file) => {
+                file.2 = change.new.as_deref();
+                file.3 &= change.new.is_some();
+            }
+            None => files.push((&change.path, change.old.as_deref(), change.new.as_deref(), change.new.is_some())),
+        }
+    }
+    files
+        .into_iter()
+        .filter_map(|(path, old, new, whole)| Some(wire::tool_diff::unified_diff(path, old, new.filter(|_| whole)?)))
+        .collect()
+}
+
 fn is_script_tool(title: &str) -> bool {
     let title = title.trim();
     let server = CODEMODE_SERVER_NAME;

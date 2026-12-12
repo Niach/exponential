@@ -340,7 +340,7 @@ diff --git a/app/src/main/java/com/exponential/app/data/sync/BoardSnapshotCache.
     name: `mcp__codemode__exec`,
     toolKind: `script`,
     script: {
-      count: 13,
+      count: 15,
       elapsedMs: 2_140,
       calls: [
         ...[`APP-5`, `APP-9`, `APP-10`, `APP-14`, `APP-16`, `APP-17`].map((subject, index) => ({
@@ -356,6 +356,9 @@ diff --git a/app/src/main/java/com/exponential/app/data/sync/BoardSnapshotCache.
           ms: 140 + index * 15,
         })),
         { tool: `exponential.exponential_issues_pr_files`, subject: `APP-9`, ok: false, ms: 95 },
+        // #EXP-2297: the script's own file changes, their patch on the settle.
+        { tool: `local.edit`, subject: `app/build.gradle.kts`, ok: true, ms: 3 },
+        { tool: `local.write`, subject: `docs/cold-start.md`, ok: true, ms: 2 },
       ],
       source: `const ids = ["APP-5", "APP-9", "APP-10", "APP-14", "APP-16", "APP-17"]
 const issues = await Promise.all(
@@ -365,8 +368,29 @@ const chats = await Promise.all(
   ids.map((issueId) => tools.exponential.exponential_comments_list({ issueId }))
 )
 const files = await tools.exponential.exponential_issues_pr_files({ issueId: "APP-9" })
+await tools.local.edit({ path: "app/build.gradle.kts", old: "baselineProfile = false", new: "baselineProfile = true" })
+await tools.local.write({ path: "docs/cold-start.md", content: report(issues, chats) })
 return issues.map((issue, i) => \`\${issue.identifier} \${chats[i].length} comments\`)`,
     },
+    diff: `--- a/app/build.gradle.kts
++++ b/app/build.gradle.kts
+@@ -41,7 +41,7 @@
+     buildTypes {
+         release {
+             isMinifyEnabled = true
+-            baselineProfile = false
++            baselineProfile = true
+             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+         }
+     }
+--- /dev/null
++++ b/docs/cold-start.md
+@@ -0,0 +1,4 @@
++# Cold start
++
++- APP-9: baseline profile on, 1.4 s → 740 ms (Pixel 6a)
++- APP-14: markdown editor still eager, ~90 ms
+`,
   },
   // EXP-1241: the agent's comment on the image-cache issue, the
   // `comment-call-card` view. `preview` is filled in at startup from the

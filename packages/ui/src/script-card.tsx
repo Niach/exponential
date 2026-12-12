@@ -1,10 +1,16 @@
-import { useState } from "react"
-import type { ScriptCard as ScriptCardModel } from "@exp/domain-contract/script-card"
+import { useMemo, useState } from "react"
+import { contract } from "@exp/domain-contract"
+import {
+  scriptDiffFiles,
+  type ScriptCard as ScriptCardModel,
+} from "@exp/domain-contract/script-card"
 import fixture from "@exp/domain-contract/fixtures-runtime/script-card.json"
 
 import { cn } from "./cn"
 import { ExponentialLogo } from "./exponential-logo"
 import { Spinner } from "./feedback"
+import { FileDiffCard } from "./file-diff-card"
+import { truncatedLinesNote } from "./file-diff-list"
 import { conceptIcon } from "./icons.generated"
 
 // EXP-1279 (EXP-1259 D13): a code-mode call (`mcp__codemode__exec`, contract
@@ -14,6 +20,11 @@ import { conceptIcon } from "./icons.generated"
 // rose) and the script itself behind the "Script" disclosure. The model is
 // the contract's (`scriptCard()`, fixture `script-card.json` ×4); this only
 // paints it.
+//
+// #EXP-2297: an Edited file / Wrote file row carries the files it changed
+// (`group.files`, out of the settle's `diff`): each is the edited-files card's
+// own `FileDiffCard` row (flush, compact, collapsed; a tap opens its hunks)
+// right under its group's row.
 
 const TEST_IDS = fixture.testIds
 
@@ -26,6 +37,7 @@ export function ScriptCard({
   running = false,
   failed = false,
   source,
+  diff,
   className,
 }: {
   /** `scriptCard(input)` from `@exp/domain-contract/script-card`. */
@@ -36,9 +48,23 @@ export function ScriptCard({
   failed?: boolean
   /** The exec input's `script`; absent = no disclosure. */
   source?: string | null
+  /** #EXP-2297: the settle's patch (`item.diff`), drawn under its rows. */
+  diff?: string | null
   className?: string
 }) {
   const [open, setOpen] = useState(false)
+  const files = useMemo(
+    () => new Map(scriptDiffFiles(diff).map((file) => [file.path, file])),
+    [diff]
+  )
+  const [openPaths, setOpenPaths] = useState<ReadonlySet<string>>(() => new Set())
+  const toggle = (path: string) =>
+    setOpenPaths((prev) => {
+      const next = new Set(prev)
+      if (next.has(path)) next.delete(path)
+      else next.add(path)
+      return next
+    })
   const script = source?.trim() ? source : null
   return (
     <div
@@ -95,8 +121,8 @@ export function ScriptCard({
       {(card.groups.length > 0 || card.overflow) && (
         <div className="pb-1.5">
           {card.groups.map((group) => (
+            <div key={group.tool} className="min-w-0">
             <div
-              key={group.tool}
               data-testid={TEST_IDS.group}
               className="flex h-7 min-w-0 items-center gap-2 px-3"
             >
@@ -129,7 +155,45 @@ export function ScriptCard({
                 </span>
               )}
             </div>
+            {group.files.length > 0 && (
+              <div
+                data-testid={TEST_IDS.files}
+                // #EXP-2502 (one card level): rows of the card, no box of their own.
+                className="mb-1 ml-8 mr-3 min-w-0 divide-y divide-glass-stroke"
+              >
+                {group.files.map((entry) => {
+                  const file = files.get(entry.path)
+                  if (!file) return null
+                  const isOpen = openPaths.has(entry.path)
+                  return (
+                    <div
+                      key={entry.path}
+                      className={cn(`min-w-0`, isOpen && `overflow-auto overscroll-contain`)}
+                      style={isOpen ? { maxHeight: contract.diffUi.inlineDiffMaxHeight } : undefined}
+                    >
+                      <FileDiffCard
+                        flush
+                        eager
+                        density="compact"
+                        open={isOpen}
+                        onOpenChange={() => toggle(entry.path)}
+                        file={file}
+                      />
+                    </div>
+                  )
+                })}
+              </div>
+            )}
+            </div>
           ))}
+          {card.truncatedLines > 0 && (
+            <div
+              data-testid={TEST_IDS.truncated}
+              className="flex h-7 min-w-0 items-center px-3 text-caption text-muted-foreground"
+            >
+              {truncatedLinesNote(card.truncatedLines)}
+            </div>
+          )}
           {card.overflow && (
             <div className="flex h-7 min-w-0 items-center px-3 text-muted-foreground">
               {card.overflow}

@@ -967,7 +967,7 @@ extension AgentSessionView {
             )
         } else if ScriptCards.isScriptCall(item) {
             // EXP-1279: a code-mode call is its Script card.
-            ScriptCallRow(settled: settled, failed: failed, script: script)
+            ScriptCallRow(settled: settled, failed: failed, script: script, diff: diff)
         } else if settled, !failed, isCommentCall(name) {
             // EXP-1241: a SETTLED comment call is the comment itself; running
             // or failed it keeps its ordinary row.

@@ -8,6 +8,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.key
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.layout.layout
+import com.exponential.app.domain.isScriptCall
 import com.exponential.app.domain.AskDock
 import com.exponential.app.domain.SessionTree
 import com.exponential.app.domain.AgentFeedItem
@@ -179,7 +180,7 @@ internal fun dropHiddenFeedRows(rows: List<AgentFeedRow>, workflowIds: Set<Strin
             is AgentFeedItem.Tool -> when {
                 TranscriptGrouping.traceNotice(item.name) != null -> TranscriptGrouping.FeedRowRole.Quiet
                 // A card stays drawn: a Workflow call, an edit's patch, a `show` call.
-                item.callId?.let { it in workflowIds } == true || !item.diff.isNullOrEmpty() ||
+                item.callId?.let { it in workflowIds } == true || (!item.diff.isNullOrEmpty() && !item.isScriptCall) ||
                     ExpToolDisplay.row(item.name) == com.exponential.app.domain.AskDock.SHOW_CARD_CALL -> TranscriptGrouping.FeedRowRole.Other
                 else -> TranscriptGrouping.FeedRowRole.Work
             }

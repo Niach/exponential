@@ -21,6 +21,20 @@ pub struct ScriptReport {
     pub count: usize,
     pub elapsed_ms: u64,
     pub calls: Vec<ScriptCall>,
+    /// #EXP-2297: the script's file changes, in the order they finished
+    /// (capped by the host) — the settle's patch.
+    pub changes: Vec<ScriptChange>,
+}
+
+/// #EXP-2297: one file a script wrote or edited.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ScriptChange {
+    /// Worktree-relative.
+    pub path: String,
+    /// What the file held before; `None` = the script created it.
+    pub old: Option<String>,
+    /// What it holds now; `None` = a text over the host's cap (no patch).
+    pub new: Option<String>,
 }
 
 /// One upstream call a script made.

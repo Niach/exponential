@@ -6,6 +6,11 @@
 //! itself behind a "Script" disclosure. What it says is the pure model
 //! `steer::script_card` (byte-locked by `fixtures/script-card.json`); this
 //! module paints it. A script call never joins a generic tool fold.
+//!
+//! #EXP-2297: an Edited file / Wrote file row carries the files it changed
+//! (`group.files`, out of the settle's `diff`): each is the edited-files
+//! card's own file row ([`crate::session_extras::edit_row_ready`]: collapsed,
+//! a click opens its hunks inline) right under its group's row.
 
 use std::rc::Rc;
 
@@ -35,6 +40,13 @@ pub(crate) struct ScriptCardProps<'a> {
     pub source: Option<String>,
     pub source_open: bool,
     pub on_toggle_source: Option<SourceToggle>,
+    /// #EXP-2297: the feed item (the file rows' ids), its patch's files
+    /// merged by path (`steer::script_card::script_diff_files`), the paths
+    /// the reader opened and the toggle.
+    pub item_id: steer::feed::FeedItemId,
+    pub files: Vec<domain::diff::DiffFile>,
+    pub open_paths: Option<&'a std::collections::HashSet<String>>,
+    pub on_toggle_file: Option<crate::session_extras::EditRowClick>,
 }
 
 fn tool_text<E: Styled>(element: E) -> E {
@@ -135,8 +147,9 @@ pub(crate) fn script_card(props: ScriptCardProps<'_>, cx: &App) -> AnyElement {
                 .child(SharedString::from(props.source.clone().unwrap_or_default())),
         );
     }
-    if !card.groups.is_empty() || card.overflow.is_some() {
+    if !card.groups.is_empty() || card.overflow.is_some() || card.truncated_lines > 0 {
         let mut rows = v_flex().w_full().min_w_0().pb_1p5();
+        let mut file_index = 0usize;
         for group in &card.groups {
             let mark = if group.exponential {
                 // The app's own mark, the one our MCP rows already wear.
@@ -184,6 +197,50 @@ pub(crate) fn script_card(props: ScriptCardProps<'_>, cx: &App) -> AnyElement {
                             )
                         })
                     }),
+            );
+            // #EXP-2297: the group's files, inset to its label (#EXP-2502:
+            // rows of the card, divided by hairlines, no box of their own).
+            let mut files = v_flex().w_full().min_w_0();
+            let mut any = false;
+            for entry in &group.files {
+                let (Some(file), Some(toggle)) =
+                    (props.files.iter().find(|file| file.path == entry.path), props.on_toggle_file.clone())
+                else {
+                    continue;
+                };
+                let open = props.open_paths.is_some_and(|open| open.contains(&entry.path));
+                let (row, _) = crate::session_extras::edit_row_ready(
+                    props.item_id,
+                    file_index,
+                    &entry.path,
+                    file,
+                    open,
+                    false,
+                    toggle,
+                    cx,
+                );
+                file_index += 1;
+                let mut slot = div().w_full().min_w_0();
+                if any {
+                    slot = slot.border_t_1().border_color(theme::tokens::glass::STROKE_ROW.to_hsla());
+                }
+                any = true;
+                files = files.child(slot.child(row));
+            }
+            if any {
+                rows = rows.child(div().w_full().min_w_0().pl(px(32.)).pr_3().pb_1().child(files));
+            }
+        }
+        if card.truncated_lines > 0 {
+            rows = rows.child(
+                tool_text(h_flex())
+                    .w_full()
+                    .h(px(28.))
+                    .px_3()
+                    .items_center()
+                    .text_2xs()
+                    .text_color(muted)
+                    .child(SharedString::from(crate::session_extras::truncated_lines_note(card.truncated_lines))),
             );
         }
         if let Some(overflow) = card.overflow.clone() {

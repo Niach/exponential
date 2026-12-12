@@ -38,7 +38,7 @@ use std::sync::{Arc, OnceLock};
 pub use gateway::{GatewayTransform, GatewayUpstream, ROUTE as GATEWAY_ROUTE};
 pub use local::{LocalScope, PlainShell, Shell, LOCAL_SERVER};
 pub use reports::{publish as file_report, take_report, ScriptReport};
-pub use runtime::{call_subject, display_tool_name, set_subject_table, CallRecord, SubjectTable, LOG_CAP};
+pub use runtime::{call_subject, display_tool_name, set_subject_table, CallRecord, FileChange, SubjectTable, CHANGE_CAP, LOG_CAP};
 pub use server::{META_CALLS_KEY, META_COUNT_KEY, META_ELAPSED_KEY, SERVER_NAME};
 
 /// The env var the run's token rides in; the MCP config only ever says

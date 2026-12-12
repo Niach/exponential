@@ -1153,6 +1153,20 @@ impl SteerSessionView {
         if self.dev_scrolled_to == Some(row) {
             return;
         }
+        // #EXP-2297: the capture shows the Edited file row's patch opened
+        // (web's recipe opens it too).
+        if target == "script-card" {
+            let opened = self.rows[row].item_indices().iter().find_map(|&ix| {
+                let item = items.get(ix)?;
+                let (input, _, _) = super::row_helpers::script_card_input(item);
+                let card = steer::script_card::script_card(&input);
+                let path = card.groups.iter().find_map(|group| group.files.first())?.path.clone();
+                Some((item.id, path))
+            });
+            if let Some((id, path)) = opened {
+                self.expanded_edit_rows.entry(id).or_default().insert(path);
+            }
+        }
         // EXP-1558: the parked row centred in the viewport (#EDE-65 lane O:
         // the document centres it in one step).
         self.dev_scrolled_to = Some(row);

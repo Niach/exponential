@@ -261,7 +261,7 @@ internal fun transcriptFindRows(
                         out += TranscriptFindRow(FindInChat.Row(keys.getValue(item.id), countMarkdown(findUserMessageProse(text))), item.id, 0)
                     }
                 }
-                is AgentFeedItem.Tool -> if (item.diff.isNullOrEmpty() && item.callId !in workflowIds) tool(item, null)
+                is AgentFeedItem.Tool -> if ((item.diff.isNullOrEmpty() || item.isScriptCall) && item.callId !in workflowIds) tool(item, null)
                 else -> Unit
             }
             else -> Unit

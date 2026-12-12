@@ -449,7 +449,7 @@ pub(crate) fn render_edit_card(
 /// The flag says whether that open body SCROLLS (it is taller than
 /// [`domain::contract::DIFF_UI_INLINE_DIFF_MAX_HEIGHT`], EXP-1142) — then it
 /// takes no rounded bottom, and the card lays a band under it.
-fn edit_row_ready(
+pub(crate) fn edit_row_ready(
     id: FeedItemId,
     index: usize,
     path: &str,

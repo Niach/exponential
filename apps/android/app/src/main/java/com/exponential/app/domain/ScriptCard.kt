@@ -46,10 +46,21 @@ object ScriptCardSpec {
         return LOCAL_LABELS[tool.removePrefix(prefix)]
     }
 
+    /** #EXP-2297: fixture `editTools`: the built-ins whose rows carry the
+     *  script's patch. */
+    val EDIT_TOOLS: List<String> = listOf("edit", "write")
+
+    fun isChangeTool(tool: String): Boolean {
+        val prefix = "$LOCAL_SERVER."
+        return tool.startsWith(prefix) && tool.removePrefix(prefix) in EDIT_TOOLS
+    }
+
     // fixture `testIds`
     const val TEST_ID_CARD = "script-card"
     const val TEST_ID_GROUP = "script-card-group"
     const val TEST_ID_SOURCE = "script-card-source"
+    const val TEST_ID_FILES = "script-card-files"
+    const val TEST_ID_TRUNCATED = "script-card-truncated"
 }
 
 /** One entry of codemode's call log (the settling `tool_update.script`). */
@@ -75,7 +86,12 @@ data class ScriptCardInput(
     val count: Int? = null,
     val calls: List<ScriptCall> = emptyList(),
     val elapsedMs: Long? = null,
+    /** #EXP-2297: the settle's patch of the script's file changes. */
+    val diff: String? = null,
 )
+
+/** #EXP-2297: one changed file under its group's row. */
+data class ScriptCardFile(val path: String, val additions: Int, val deletions: Int)
 
 data class ScriptCardGroup(
     val tool: String,
@@ -89,6 +105,8 @@ data class ScriptCardGroup(
     val count: String?,
     /** `1 failed` (rose), or null. */
     val failed: String?,
+    /** The files this row changed, in patch order (edit/write rows only). */
+    val files: List<ScriptCardFile> = emptyList(),
 )
 
 data class ScriptCard(
@@ -97,6 +115,8 @@ data class ScriptCard(
     val groups: List<ScriptCardGroup>,
     /** `12 more calls`: the log's cap cut these off. */
     val overflow: String?,
+    /** Lines the publisher cut off the patch (0 = whole). */
+    val truncatedLines: Int = 0,
 )
 
 object ScriptCards {
@@ -118,6 +138,14 @@ object ScriptCards {
         val tenths = (maxOf(0L, ms) + 50) / 100
         return "${tenths / 10}.${tenths % 10} s"
     }
+
+    /** #EXP-2297: the files of a script settle's `diff`, merged by path:
+     *  what the card's rows draw (a [ScriptCardFile.path] names one). */
+    fun diffFiles(diff: String?): List<Diff.File> =
+        if (diff.isNullOrEmpty()) emptyList() else merged(Diff.parse(diff))
+
+    private fun merged(parsed: Diff.Parsed): List<Diff.File> =
+        Diff.mergeFilesByPath(parsed.files.filter { it.path.isNotEmpty() })
 
     private fun plural(count: Int, one: String, many: String) = "$count ${if (count == 1) one else many}"
 
@@ -146,16 +174,34 @@ object ScriptCards {
                 failed = if (failed > 0) "$failed ${ScriptCardSpec.FAILED}" else null,
             )
         }
+        // #EXP-2297: each changed file sits under the change row that names
+        // it, else under the last change row.
+        val patch = input.diff?.takeIf { it.isNotEmpty() }?.let { Diff.parse(it) }
+        val tools = byTool.keys.toList()
+        val changeRows = tools.indices.filter { ScriptCardSpec.isChangeTool(tools[it]) }
+        val withFiles = if (patch != null && changeRows.isNotEmpty()) {
+            val files = List(groups.size) { mutableListOf<ScriptCardFile>() }
+            for (file in merged(patch)) {
+                val named = changeRows.firstOrNull { at ->
+                    byTool.getValue(tools[at]).any { it.subject?.trim().orEmpty() == file.path }
+                }
+                files[named ?: changeRows.last()] += ScriptCardFile(file.path, file.additions, file.deletions)
+            }
+            groups.mapIndexed { at, group -> group.copy(files = files[at]) }
+        } else {
+            groups
+        }
         val cut = count - calls.size
         return ScriptCard(
             title = ScriptCardSpec.DONE,
             meta = meta.takeIf { it.isNotEmpty() }?.joinToString(ScriptCardSpec.SEPARATOR),
-            groups = groups,
+            groups = withFiles,
             overflow = if (cut > 0) {
                 "$cut ${if (cut == 1) ScriptCardSpec.MORE_CALL else ScriptCardSpec.MORE_CALLS}"
             } else {
                 null
             },
+            truncatedLines = patch?.truncatedLines ?: 0,
         )
     }
 }

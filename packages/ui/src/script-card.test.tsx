@@ -15,7 +15,7 @@ describe(`ScriptCard`, () => {
   for (const c of cases) {
     it(`paints: ${c.name}`, () => {
       const card = scriptCard(c.input)
-      render(<ScriptCard card={card} running={c.input.running} />)
+      render(<ScriptCard card={card} running={c.input.running} diff={c.input.diff} />)
       const root = screen.getByTestId(fixture.testIds.card)
       expect(root.textContent).toContain(card.title)
       if (card.meta) expect(root.textContent).toContain(card.meta)
@@ -27,6 +27,18 @@ describe(`ScriptCard`, () => {
         else if (group.count) expect(groups[index].textContent).toContain(group.count)
       })
       if (card.overflow) expect(root.textContent).toContain(card.overflow)
+      // #EXP-2297: a change row's files sit right under it, one block per row.
+      const blocks = screen.queryAllByTestId(fixture.testIds.files)
+      const withFiles = card.groups.filter((group) => group.files.length > 0)
+      expect(blocks).toHaveLength(withFiles.length)
+      withFiles.forEach((group, index) => {
+        expect(blocks[index].previousElementSibling?.textContent).toContain(group.label)
+        for (const file of group.files) {
+          expect(blocks[index].textContent).toContain(file.path.split(`/`).pop()!)
+        }
+      })
+      const note = screen.queryByTestId(fixture.testIds.truncated)
+      expect(note !== null).toBe(card.truncatedLines > 0)
     })
   }
 

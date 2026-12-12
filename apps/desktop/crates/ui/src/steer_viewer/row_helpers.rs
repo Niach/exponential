@@ -325,7 +325,7 @@ pub(crate) const COMMENTED_ON_LABEL: &str = "Commented on";
 /// "older codemode without a log" case: the title alone, plus the source
 /// when that came alone.
 pub(super) fn script_card_input(item: &FeedItem) -> (steer::script_card::ScriptCardInput, bool, Option<String>) {
-    let FeedKind::Tool { settled, failed, script, .. } = &item.kind else {
+    let FeedKind::Tool { settled, failed, script, diff, .. } = &item.kind else {
         return (steer::script_card::ScriptCardInput::default(), false, None);
     };
     let log = script.as_ref();
@@ -346,6 +346,7 @@ pub(super) fn script_card_input(item: &FeedItem) -> (steer::script_card::ScriptC
             count: log.and_then(|log| log.count).map(u64::from),
             calls,
             elapsed_ms: log.and_then(|log| log.elapsed_ms),
+            diff: diff.clone(),
         },
         *failed,
         log.and_then(|log| log.source.clone()),

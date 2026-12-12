@@ -4,6 +4,14 @@ import androidx.compose.animation.core.animateFloatAsState
 import com.exponential.app.ui.theme.ExpMono
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
+import com.exponential.app.domain.ScriptCards
+import com.exponential.app.domain.diffTruncationNote
+import com.exponential.app.ui.issue.DiffFileCard
+import com.exponential.app.ui.theme.GlassTokens
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -48,6 +56,11 @@ import com.exponential.app.ui.theme.TextEmphasis
 // the script itself behind the "Script" disclosure. The model is
 // `domain/ScriptCard.kt` (fixture `script-card.json` ×4); this only paints it.
 // Web `@exp/ui` `ScriptCard`.
+//
+// #EXP-2297: an Edited file / Wrote file row carries the files it changed
+// (`group.files`, out of the settle's `diff`): each is the edited-files card's
+// own flush, compact [DiffFileCard] (collapsed; a tap opens its hunks) right
+// under its group's row, inset to the label.
 
 @Composable
 fun ScriptCardView(
@@ -59,8 +72,12 @@ fun ScriptCardView(
     failed: Boolean = false,
     /** The exec input's `script`; null = no disclosure. */
     source: String? = null,
+    /** #EXP-2297: the settle's patch (`item.diff`), drawn under its rows. */
+    diff: String? = null,
 ) {
     var open by rememberSaveable { mutableStateOf(false) }
+    val files = remember(diff) { ScriptCards.diffFiles(diff).associateBy { it.path } }
+    var openPaths by remember(diff) { mutableStateOf(emptySet<String>()) }
     val script = source?.takeIf { it.isNotBlank() }
     val style = chatCardTextStyle()
     val muted = chatCardMuted()
@@ -131,7 +148,7 @@ fun ScriptCardView(
                     .testTag(ScriptCardSpec.TEST_ID_SOURCE),
             )
         }
-        if (card.groups.isNotEmpty() || card.overflow != null) {
+        if (card.groups.isNotEmpty() || card.overflow != null || card.truncatedLines > 0) {
             Column(modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
                 card.groups.forEach { group ->
                     Row(
@@ -167,6 +184,59 @@ fun ScriptCardView(
                                 maxLines = 1,
                             )
                         }
+                    }
+                    val shown = group.files.mapNotNull { files[it.path] }
+                    if (shown.isNotEmpty()) {
+                        // #EXP-2502 (one card level): rows of the card, divided
+                        // by hairlines, no box of their own.
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 32.dp, end = 12.dp, bottom = 4.dp)
+                                .testTag(ScriptCardSpec.TEST_ID_FILES),
+                        ) {
+                            shown.forEachIndexed { index, file ->
+                                key(file.path) {
+                                    if (index > 0) {
+                                        HorizontalDivider(thickness = GlassTokens.Hairline, color = GlassTokens.StrokeRow)
+                                    }
+                                    val expanded = file.path in openPaths
+                                    val body: @Composable () -> Unit = {
+                                        DiffFileCard(
+                                            file = file,
+                                            expanded = expanded,
+                                            onToggle = {
+                                                openPaths = if (expanded) openPaths - file.path else openPaths + file.path
+                                            },
+                                            compact = true,
+                                            flush = true,
+                                        )
+                                    }
+                                    if (expanded) {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .heightIn(max = DomainContract.diffUiInlineDiffMaxHeight.dp)
+                                                .verticalScroll(rememberScrollState()),
+                                        ) { body() }
+                                    } else {
+                                        body()
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                if (card.truncatedLines > 0) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(28.dp)
+                            .padding(horizontal = 12.dp)
+                            .testTag(ScriptCardSpec.TEST_ID_TRUNCATED),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(diffTruncationNote(card.truncatedLines), style = MaterialTheme.typography.labelSmall, color = muted, maxLines = 1)
                     }
                 }
                 card.overflow?.let { overflow ->

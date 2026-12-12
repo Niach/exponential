@@ -7,6 +7,7 @@
 
 import contractJson from "../contract.json" with { type: "json" }
 import fixture from "../fixtures-runtime/script-card.json" with { type: "json" }
+import { mergeFilesByPath, parseDiff, type Diff, type DiffFile } from "./diff"
 import { expToolIndex } from "./exp-tool-group"
 import { workDurationShort } from "./work-card"
 
@@ -28,6 +29,19 @@ export function scriptLocalLabel(tool: string): string | null {
 }
 export const SCRIPT_CARD_SEPARATOR = ` · `
 
+/** #EXP-2297: the built-ins whose rows carry the script's patch. */
+const EDIT_TOOLS: readonly string[] = fixture.editTools.map((name) => `${SCRIPT_LOCAL_SERVER}.${name}`)
+
+/** The files of a script settle's `diff`, merged by path: what the card's
+ *  rows draw (`ScriptCardFile.path` names one). */
+export function scriptDiffFiles(diff: string | null | undefined): DiffFile[] {
+  return diff ? mergedFiles(parseDiff(diff)) : []
+}
+
+function mergedFiles(diff: Diff): DiffFile[] {
+  return mergeFilesByPath(diff.files.filter((file) => file.path !== ``))
+}
+
 /** One entry of codemode's call log (`_meta["exponential/calls"]`). */
 export interface ScriptCall {
   /** `<server>.<tool>` as the script called it. */
@@ -43,6 +57,15 @@ export interface ScriptCardInput {
   count?: number | null
   calls?: readonly ScriptCall[] | null
   elapsedMs?: number | null
+  /** #EXP-2297: the settle's patch of the script's file changes. */
+  diff?: string | null
+}
+
+/** #EXP-2297: one changed file under its group's row. */
+export interface ScriptCardFile {
+  path: string
+  additions: number
+  deletions: number
 }
 
 export interface ScriptCardGroup {
@@ -57,6 +80,8 @@ export interface ScriptCardGroup {
   count: string | null
   /** `1 failed` (rose), or null. */
   failed: string | null
+  /** The files this row changed, in patch order (edit/write rows only). */
+  files: ScriptCardFile[]
 }
 
 export interface ScriptCard {
@@ -65,6 +90,8 @@ export interface ScriptCard {
   groups: ScriptCardGroup[]
   /** `12 more calls`: the log's cap cut these off. */
   overflow: string | null
+  /** Lines the publisher cut off the patch (0 = whole). */
+  truncatedLines: number
 }
 
 /** `3.0 s` under a minute (integer tenths, half up), the Work card's coarse
@@ -83,7 +110,7 @@ function plural(count: number, one: string, many: string): string {
 
 export function scriptCard(input: ScriptCardInput): ScriptCard {
   if (input.running) {
-    return { title: fixture.copy.running, meta: null, groups: [], overflow: null }
+    return { title: fixture.copy.running, meta: null, groups: [], overflow: null, truncatedLines: 0 }
   }
   const calls = input.calls ?? []
   const count = Math.max(input.count ?? calls.length, calls.length)
@@ -115,13 +142,31 @@ export function scriptCard(input: ScriptCardInput): ScriptCard {
       more: subject && members.length > 1 ? `+${members.length - 1}` : null,
       count: failed === 0 && members.length > 1 ? `×${members.length}` : null,
       failed: failed > 0 ? `${failed} ${fixture.copy.failed}` : null,
+      files: [],
     }
   })
+  // #EXP-2297: each changed file sits under the change row that names it,
+  // else under the last change row.
+  const patch = input.diff ? parseDiff(input.diff) : null
+  const changeRows = order.flatMap((tool, at) => (EDIT_TOOLS.includes(tool) ? [at] : []))
+  if (patch && changeRows.length > 0) {
+    for (const file of mergedFiles(patch)) {
+      const named = changeRows.find((at) =>
+        byTool.get(order[at])!.some((call) => (call.subject ?? ``).trim() === file.path)
+      )
+      groups[named ?? changeRows[changeRows.length - 1]].files.push({
+        path: file.path,
+        additions: file.additions,
+        deletions: file.deletions,
+      })
+    }
+  }
   const cut = count - calls.length
   return {
     title: fixture.copy.done,
     meta: meta.length > 0 ? meta.join(SCRIPT_CARD_SEPARATOR) : null,
     groups,
     overflow: cut > 0 ? `${cut} ${cut === 1 ? fixture.copy.moreCall : fixture.copy.moreCalls}` : null,
+    truncatedLines: patch?.truncatedLines ?? 0,
   }
 }

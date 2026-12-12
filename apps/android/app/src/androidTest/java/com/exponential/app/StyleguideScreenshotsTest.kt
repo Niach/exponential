@@ -36,6 +36,7 @@ import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.rule.GrantPermissionRule
 import com.exponential.app.data.steer.STEER_NO_FEED_IDLE_TITLE
+import com.exponential.app.domain.DecisionCard
 import com.exponential.app.domain.DevicesList
 import com.exponential.app.domain.ScopePicker
 import com.exponential.app.domain.AgentHome
@@ -1619,8 +1620,38 @@ class StyleguideScreenshotsTest {
                     flow.waitFor(card, SYNC_TIMEOUT)
                     flow.settle()
                 }
+                // #EXP-2297: the pending plan's card covers half the feed; fold
+                // it so the Script card with its open patch fits (iOS does too).
+                runCatching {
+                    composeRule.onAllNodes(hasTestTag(DecisionCard.TestIds.FOLD)).onFirst().performClick()
+                    flow.settle()
+                }
                 // The names stay literal: views.test.ts reads them off the source.
                 revealFeedCard("script-card")
+                // #EXP-2297: the card's head below the top bar (revealFeedCard
+                // stops as soon as any of it shows), then the Edited file
+                // row's patch opened (web's recipe), the head re-checked.
+                fun headBelowTopBar() = runCatching {
+                    repeat(8) {
+                        val top = composeRule.onAllNodes(hasTestTag("script-card")).onFirst()
+                            .fetchSemanticsNode().boundsInRoot.top
+                        val want = 300f
+                        if (top >= want - 40f) return@runCatching
+                        composeRule.onNode(feed).performTouchInput {
+                            swipeDown(startY = centerY, endY = centerY + (want - top + 60f).coerceIn(140f, 500f), durationMillis = 500)
+                        }
+                        flow.settle()
+                    }
+                }
+                headBelowTopBar()
+                runCatching {
+                    composeRule.onAllNodes(
+                        hasTestTag("changes-file-row") and hasAnyAncestor(hasTestTag("script-card-files")),
+                        useUnmergedTree = true,
+                    ).onFirst().performClick()
+                    flow.settle()
+                }
+                headBelowTopBar()
                 flow.screenshot("sg_script-card")
                 revealFeedCard("work-card")
                 flow.screenshot("sg_work-card")

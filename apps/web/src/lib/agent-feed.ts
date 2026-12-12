@@ -2772,12 +2772,14 @@ export function parseScriptLog(value: unknown): ScriptLog | null {
 export function scriptCardInput(item: {
   settled?: boolean
   script?: ScriptLog
+  diff?: string
 }): ScriptCardInput {
   return {
     running: item.settled !== true,
     count: item.script?.count ?? null,
     calls: item.script?.calls ?? null,
     elapsedMs: item.script?.elapsedMs ?? null,
+    diff: item.diff ?? null,
   }
 }
 

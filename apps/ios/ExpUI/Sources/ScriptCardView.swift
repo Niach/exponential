@@ -9,7 +9,13 @@ import SwiftUI
 // (`ScriptCards.card`, fixture `script-card.json` ×4); this only paints it.
 // Web `@exp/ui` `ScriptCard`, desktop `ui::script_card`, Android
 // `ScriptCard.kt`.
-public struct ScriptCardView: View {
+//
+// #EXP-2297: an Edited file / Wrote file row carries the files it changed
+// (`group.files`, out of the settle's `diff`): each is the host's `fileRow`
+// (the app's edited-files card row: flush, compact, collapsed, a tap opens
+// its hunks) right under its group's row, inset to the label, hairline
+// between files; the publisher's cut is the file list's note after the groups.
+public struct ScriptCardView<FileRow: View>: View {
     let card: ScriptCard
     /// The call is still going: the title alone with the run's spinner.
     let running: Bool
@@ -17,16 +23,26 @@ public struct ScriptCardView: View {
     let failed: Bool
     /// The exec input's `script`; nil = no disclosure.
     let source: String?
+    /// #EXP-2297: the settle's files by path (`ScriptCards.diffFiles`).
+    let files: [String: Diff.File]
+    let fileRow: (Diff.File) -> FileRow
 
     @State private var open = false
     @Environment(\.motion) private var motion
 
-    public init(card: ScriptCard, running: Bool = false, failed: Bool = false, source: String? = nil) {
+    public init(
+        card: ScriptCard, running: Bool = false, failed: Bool = false, source: String? = nil,
+        diff: String?, @ViewBuilder fileRow: @escaping (Diff.File) -> FileRow
+    ) {
         self.card = card
         self.running = running
         self.failed = failed
         let trimmed = source?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         self.source = trimmed.isEmpty ? nil : source
+        self.files = card.groups.contains { !$0.files.isEmpty }
+            ? Dictionary(ScriptCards.diffFiles(diff).map { ($0.path, $0) }, uniquingKeysWith: { first, _ in first })
+            : [:]
+        self.fileRow = fileRow
     }
 
     public var body: some View {
@@ -49,10 +65,23 @@ public struct ScriptCardView: View {
                 .transition(.opacity)
                 .accessibilityIdentifier(ScriptCards.TestIds.source)
             }
-            if !card.groups.isEmpty || card.overflow != nil {
+            if !card.groups.isEmpty || card.overflow != nil || card.truncatedLines > 0 {
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(card.groups, id: \.tool) { group in
                         groupRow(group)
+                        fileRows(group)
+                    }
+                    if card.truncatedLines > 0 {
+                        HStack {
+                            Text(AgentFeed.diffTruncationNote(card.truncatedLines))
+                                .font(.expCaption2)
+                                .foregroundStyle(muted)
+                                .lineLimit(1)
+                            Spacer(minLength: 0)
+                        }
+                        .padding(.horizontal, 12)
+                        .frame(height: 28)
+                        .accessibilityIdentifier(ScriptCards.TestIds.truncated)
                     }
                     if let overflow = card.overflow {
                         HStack {
@@ -142,5 +171,32 @@ public struct ScriptCardView: View {
         .accessibilityIdentifier(ScriptCards.TestIds.group)
     }
 
+    /// #EXP-2502 (one card level): rows of the card, divided by hairlines,
+    /// no box of their own.
+    @ViewBuilder
+    private func fileRows(_ group: ScriptCardGroup) -> some View {
+        let shown = group.files.compactMap { files[$0.path] }
+        if !shown.isEmpty {
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(Array(shown.enumerated()), id: \.element.path) { index, file in
+                    if index > 0 { GlassDivider() }
+                    fileRow(file)
+                }
+            }
+            .padding(.leading, 32)
+            .padding(.trailing, 12)
+            .padding(.bottom, 4)
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier(ScriptCards.TestIds.files)
+        }
+    }
+
     private var muted: Color { .white.opacity(TextOpacity.tertiary) }
+}
+
+public extension ScriptCardView where FileRow == EmptyView {
+    /// A card without file rows (no patch to draw).
+    init(card: ScriptCard, running: Bool = false, failed: Bool = false, source: String? = nil) {
+        self.init(card: card, running: running, failed: failed, source: source, diff: nil) { _ in EmptyView() }
+    }
 }

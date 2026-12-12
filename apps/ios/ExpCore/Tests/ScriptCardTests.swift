@@ -22,7 +22,7 @@ final class ScriptCardTests: XCTestCase {
 
     func testEveryFixtureCaseRendersTheWholeCard() throws {
         let cases = try XCTUnwrap(try fixture()["cases"] as? [[String: Any]])
-        XCTAssertGreaterThanOrEqual(cases.count, 6)
+        XCTAssertGreaterThanOrEqual(cases.count, 12)
         for c in cases {
             let name = try XCTUnwrap(c["name"] as? String)
             let raw = try XCTUnwrap(c["input"] as? [String: Any])
@@ -40,7 +40,8 @@ final class ScriptCardTests: XCTestCase {
                 running: raw["running"] as? Bool ?? false,
                 count: (raw["count"] as? NSNumber)?.intValue,
                 calls: calls,
-                elapsedMs: (raw["elapsedMs"] as? NSNumber)?.intValue
+                elapsedMs: (raw["elapsedMs"] as? NSNumber)?.intValue,
+                diff: raw["diff"] as? String
             ))
             let want = try XCTUnwrap(c["expected"] as? [String: Any])
             let groups = try (want["groups"] as? [[String: Any]] ?? []).map { group in
@@ -51,7 +52,14 @@ final class ScriptCardTests: XCTestCase {
                     subject: group["subject"] as? String,
                     more: group["more"] as? String,
                     count: group["count"] as? String,
-                    failed: group["failed"] as? String
+                    failed: group["failed"] as? String,
+                    files: try XCTUnwrap(group["files"] as? [[String: Any]]).map { file in
+                        ScriptCardFile(
+                            path: try XCTUnwrap(file["path"] as? String),
+                            additions: try XCTUnwrap(file["additions"] as? Int),
+                            deletions: try XCTUnwrap(file["deletions"] as? Int)
+                        )
+                    }
                 )
             }
             XCTAssertEqual(
@@ -60,7 +68,8 @@ final class ScriptCardTests: XCTestCase {
                     title: try XCTUnwrap(want["title"] as? String),
                     meta: want["meta"] as? String,
                     groups: groups,
-                    overflow: want["overflow"] as? String
+                    overflow: want["overflow"] as? String,
+                    truncatedLines: try XCTUnwrap(want["truncatedLines"] as? Int)
                 ),
                 name
             )
@@ -94,7 +103,10 @@ final class ScriptCardTests: XCTestCase {
             "card": ScriptCards.TestIds.card,
             "group": ScriptCards.TestIds.group,
             "source": ScriptCards.TestIds.source,
+            "files": ScriptCards.TestIds.files,
+            "truncated": ScriptCards.TestIds.truncated,
         ])
+        XCTAssertEqual(fixture["editTools"] as? [String], ScriptCards.editTools)
         XCTAssertTrue(DomainContract.toolKindValues.contains(ScriptCards.toolKind))
         XCTAssertEqual(fixture["localServer"] as? String, ScriptCards.localServer)
         XCTAssertEqual(try XCTUnwrap(fixture["localLabels"] as? [String: String]), ScriptCards.localLabels)
