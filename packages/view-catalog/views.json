@@ -8296,6 +8296,51 @@
       }
     },
     {
+      "id": "annotate",
+      "group": "coding",
+      "title": "Annotate a picture",
+      "blurb": "#EXP-2740 (annotation.json): THE image viewer in annotate mode over a plan picture of a waiting card: pen, arrow, box and note tools, four swatches, undo/redo, the notes (wide: a list beside the picture; phones: the note row over the toolbar), Cancel and Add to answer.",
+      "order": 111,
+      "web": {
+        "route": "/home?dev=annotate",
+        "anchor": {
+          "testId": "annotate-specimen",
+          "timeoutMs": 20000
+        },
+        "settleMs": 800
+      },
+      "webMobile": {
+        "route": "/home?dev=annotate",
+        "anchor": {
+          "testId": "annotate-specimen",
+          "timeoutMs": 20000
+        },
+        "settleMs": 800
+      },
+      "ios": {
+        "shot": "sg_annotate",
+        "lane": "styleguide"
+      },
+      "android": {
+        "shot": "sg_annotate",
+        "lane": "styleguide"
+      },
+      "desktop": {
+        "drive": {
+          "kind": "screen",
+          "value": "specimen:annotate"
+        },
+        "anchorDelayMs": 1500
+      },
+      "notes": {
+        "web": "The DEV-ONLY `?dev=annotate` on the Agent route: `@exp/ui` `AnnotateSpecimen` (annotation.json `specimen`) at 1280 × 720 over the stand-in plan picture.",
+        "web-mobile": "Inherits web: the phone layout (note row over the toolbar).",
+        "ios": "The specimen in ChatSpecimens / StyleguideScreenshots (annotation.json `specimen`), shot sg_annotate.",
+        "android": "The same specimen in StyleguideScreenshotsTest, shot sg_annotate.",
+        "desktop": "The DEV-ONLY specimen screen `specimen:annotate` (annotation.json `specimen`)."
+      }
+    },
+    {
       "id": "code-block",
       "group": "coding",
       "title": "Code block",
