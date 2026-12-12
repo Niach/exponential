@@ -12,20 +12,26 @@ export const RECORD_KIND_PATTERN = /^[a-z][a-z0-9_]{0,31}$/
 export const RECORD_RESERVED_KEYS: readonly string[] = [`id`, `createdAt`, `updatedAt`, `createdBy`, `authorId`, `author`]
 export const RECORD_FIELD_TYPES: readonly string[] = [`string`, `number`, `integer`, `boolean`, `array`]
 export const RECORD_ITEM_TYPES: readonly string[] = [`string`, `number`, `integer`, `boolean`]
+/** #VAPP-331: a MARKED (format 7, `express`) view's kinds also take `object`
+ *  (a field or a list item): a format 7 `File` ({hash, name, mime, size}) or
+ *  an embedded record kind (`List<Line>`), whose values are JSON objects the
+ *  engine checks; a format 6 package never declares one. */
+export const RECORD_EXPRESS_FIELD_TYPES: readonly string[] = [...RECORD_FIELD_TYPES, `object`]
+export const RECORD_EXPRESS_ITEM_TYPES: readonly string[] = [...RECORD_ITEM_TYPES, `object`]
 export const RECORD_FORMATS: readonly string[] = [`date`, `date-time`, `time`, `attachment`]
 /** eApps R7 (VAPP-221): an `attachment` value is the instance's attachment
  *  route, relative, with a lowercase uuid: `/api/attachments/<id>`. */
 export const RECORD_ATTACHMENT_REF = /^\/api\/attachments\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/
 
 export interface RecordItems {
-  type: `string` | `number` | `integer` | `boolean`
+  type: `string` | `number` | `integer` | `boolean` | `object`
   enum?: string[]
   /** String items only (eApps R7: `attachment` = a list of files). */
   format?: `date` | `date-time` | `time` | `attachment`
 }
 
 export interface RecordField {
-  type: `string` | `number` | `integer` | `boolean` | `array`
+  type: `string` | `number` | `integer` | `boolean` | `array` | `object`
   /** Strings only: the allowed values. */
   enum?: string[]
   /** Arrays only: what an item is. */
@@ -74,9 +80,12 @@ export function withoutNulls(data: Record<string, unknown>): Record<string, unkn
 
 /** Every problem with a kind's schema, each with a JSON pointer under `at`.
  *  VAPP-206: an action's params are no record: `params` lets them name a
- *  reserved key (`id`). */
-export function validateRecordSchema(schema: unknown, at: string, options: { params?: boolean } = {}): PackageIssue[] {
+ *  reserved key (`id`). #VAPP-331: `express` (a marked view's kinds) also
+ *  takes `object` fields and items. */
+export function validateRecordSchema(schema: unknown, at: string, options: { params?: boolean; express?: boolean } = {}): PackageIssue[] {
   const issues: PackageIssue[] = []
+  const fieldTypes = options.express ? RECORD_EXPRESS_FIELD_TYPES : RECORD_FIELD_TYPES
+  const itemTypes = options.express ? RECORD_EXPRESS_ITEM_TYPES : RECORD_ITEM_TYPES
   if (!isObject(schema) || schema.type !== `object` || !isObject(schema.properties)) return [{ path: at, message: `a record schema is {type: "object", properties}` }]
   // Keys in sorted order: the issue order never depends on how a host's JSON
   // layer ordered the object (Swift and Kotlin dictionaries do not keep it).
@@ -84,14 +93,14 @@ export function validateRecordSchema(schema: unknown, at: string, options: { par
     const field = (schema.properties as Record<string, unknown>)[name]
     const fp = `${at}/properties/${name}`
     if (!options.params && RECORD_RESERVED_KEYS.includes(name)) issues.push({ path: fp, message: `${name} is a reserved record key` })
-    if (!isObject(field) || typeof field.type !== `string` || !RECORD_FIELD_TYPES.includes(field.type)) {
-      issues.push({ path: fp, message: `a field is {type: ${RECORD_FIELD_TYPES.join(`|`)}}` })
+    if (!isObject(field) || typeof field.type !== `string` || !fieldTypes.includes(field.type)) {
+      issues.push({ path: fp, message: `a field is {type: ${fieldTypes.join(`|`)}}` })
       continue
     }
     if (field.enum !== undefined && (!isStringList(field.enum) || !field.enum.length || field.type !== `string`)) issues.push({ path: `${fp}/enum`, message: `enum is a non-empty list of strings on a string field` })
     if (field.type === `array`) {
       const items = field.items
-      if (!isObject(items) || typeof items.type !== `string` || !RECORD_ITEM_TYPES.includes(items.type)) issues.push({ path: `${fp}/items`, message: `items is {type: ${RECORD_ITEM_TYPES.join(`|`)}}` })
+      if (!isObject(items) || typeof items.type !== `string` || !itemTypes.includes(items.type)) issues.push({ path: `${fp}/items`, message: `items is {type: ${itemTypes.join(`|`)}}` })
       else {
         if (items.enum !== undefined && (!isStringList(items.enum) || !items.enum.length || items.type !== `string`)) issues.push({ path: `${fp}/items/enum`, message: `enum is a non-empty list of strings on a string item` })
         if (items.format !== undefined && (typeof items.format !== `string` || !RECORD_FORMATS.includes(items.format) || items.type !== `string`)) issues.push({ path: `${fp}/items/format`, message: `format is ${RECORD_FORMATS.join(`|`)} on a string item` })
@@ -135,6 +144,9 @@ function checkScalar(type: string, value: unknown, at: string, field: { enum?: s
       return issues
     case `boolean`:
       return typeof value === `boolean` ? [] : [{ path: at, message: `a boolean` }]
+    case `object`:
+      // #VAPP-331: a marked view's File or embedded record; the engine checks its shape.
+      return isObject(value) ? [] : [{ path: at, message: `an object` }]
     default:
       return []
   }

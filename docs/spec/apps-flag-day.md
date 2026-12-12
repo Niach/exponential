@@ -103,7 +103,7 @@ bun scripts/express-browser-check.ts run --base-url https://next.exponential.at 
 - **Exit 1 = stop:**
   - any `FAILED` app: "needs an update", a console or page error, an HTTP 4xx/5xx, an empty screen, or a form button that opens nothing;
   - or a refused import.
-- **Expected results:** the line of an app the flag day holds lists its `HELD` issues. A held app's failure is not served to members on format 7, so it doesn't block. Until #VAPP-331, `rechnungen` and `shopify-rechnungen` fail (erechner samples, not in the gallery).
+- **Expected results:** the line of an app the flag day holds lists its `HELD` issues. A held app's failure is not served to members on format 7, so it doesn't block. Since #VAPP-331 the erechner samples `rechnungen` and `shopify-rechnungen` (not in the gallery) paint too.
 - **Afterwards:** delete the test user, its session and its `installs` rows (Playwright registers one per load).
 
 **Submit parity (`--submit`, #VAPP-328).** Add `--submit --member-bearer "$MEMBER_TOKEN"` to the `run` above. The member is a second test user who is not in the team: the run's owner invites them through an invite link (no mail) and they accept. `--no-walk` skips the screen walk.

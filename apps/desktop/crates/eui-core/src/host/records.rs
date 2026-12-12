@@ -34,6 +34,12 @@ pub fn express_actions(pkg: &serde_json::Map<String, Value>) -> Option<Vec<&str>
 pub const RECORD_RESERVED_KEYS: &[&str] = &["id", "createdAt", "updatedAt", "createdBy", "authorId", "author"];
 pub const RECORD_FIELD_TYPES: &[&str] = &["string", "number", "integer", "boolean", "array"];
 pub const RECORD_ITEM_TYPES: &[&str] = &["string", "number", "integer", "boolean"];
+/// #VAPP-331: a MARKED (format 7, `express`) view's kinds also take `object`
+/// (a field or a list item): a format 7 `File` or an embedded record kind,
+/// whose values are JSON objects the engine checks; a format 6 package never
+/// declares one.
+pub const RECORD_EXPRESS_FIELD_TYPES: &[&str] = &["string", "number", "integer", "boolean", "array", "object"];
+pub const RECORD_EXPRESS_ITEM_TYPES: &[&str] = &["string", "number", "integer", "boolean", "object"];
 pub const RECORD_FORMATS: &[&str] = &["date", "date-time", "time", "attachment"];
 
 /// eApps R7 (VAPP-221): the id of an `attachment` value
@@ -68,16 +74,22 @@ pub fn without_nulls(data: &Value) -> Value {
 
 /// Every problem with a kind's schema, each with a JSON pointer under `at`.
 pub fn validate_record_schema(schema: &Value, at: &str) -> Vec<PackageIssue> {
-    validate_schema(schema, at, true)
+    validate_schema(schema, at, true, false)
+}
+
+/// #VAPP-331: a marked (format 7) view's kind: also `object` fields and items.
+pub fn validate_express_record_schema(schema: &Value, at: &str) -> Vec<PackageIssue> {
+    validate_schema(schema, at, true, true)
 }
 
 /// VAPP-206: an action's params are no record: they may name a reserved key (`id`).
 pub fn validate_params_schema(schema: &Value, at: &str) -> Vec<PackageIssue> {
-    validate_schema(schema, at, false)
+    validate_schema(schema, at, false, false)
 }
 
-fn validate_schema(schema: &Value, at: &str, reserved: bool) -> Vec<PackageIssue> {
+fn validate_schema(schema: &Value, at: &str, reserved: bool, express: bool) -> Vec<PackageIssue> {
     let mut issues = Vec::new();
+    let (field_types, item_types) = if express { (RECORD_EXPRESS_FIELD_TYPES, RECORD_EXPRESS_ITEM_TYPES) } else { (RECORD_FIELD_TYPES, RECORD_ITEM_TYPES) };
     let Some((obj, properties)) = schema.as_object().filter(|o| o.get("type").and_then(Value::as_str) == Some("object")).and_then(|o| o.get("properties").and_then(Value::as_object).map(|p| (o, p))) else {
         return vec![issue(at, "a record schema is {type: \"object\", properties}")];
     };
@@ -91,8 +103,8 @@ fn validate_schema(schema: &Value, at: &str, reserved: bool) -> Vec<PackageIssue
         if reserved && RECORD_RESERVED_KEYS.contains(&name.as_str()) {
             issues.push(issue(&fp, format!("{name} is a reserved record key")));
         }
-        let Some(field) = field.as_object().filter(|f| f.get("type").and_then(Value::as_str).is_some_and(|t| RECORD_FIELD_TYPES.contains(&t))) else {
-            issues.push(issue(&fp, format!("a field is {{type: {}}}", RECORD_FIELD_TYPES.join("|"))));
+        let Some(field) = field.as_object().filter(|f| f.get("type").and_then(Value::as_str).is_some_and(|t| field_types.contains(&t))) else {
+            issues.push(issue(&fp, format!("a field is {{type: {}}}", field_types.join("|"))));
             continue;
         };
         let ty = field["type"].as_str().unwrap_or("");
@@ -102,8 +114,8 @@ fn validate_schema(schema: &Value, at: &str, reserved: bool) -> Vec<PackageIssue
             }
         }
         if ty == "array" {
-            match field.get("items").and_then(Value::as_object).filter(|i| i.get("type").and_then(Value::as_str).is_some_and(|t| RECORD_ITEM_TYPES.contains(&t))) {
-                None => issues.push(issue(format!("{fp}/items"), format!("items is {{type: {}}}", RECORD_ITEM_TYPES.join("|")))),
+            match field.get("items").and_then(Value::as_object).filter(|i| i.get("type").and_then(Value::as_str).is_some_and(|t| item_types.contains(&t))) {
+                None => issues.push(issue(format!("{fp}/items"), format!("items is {{type: {}}}", item_types.join("|")))),
                 Some(items) => {
                     if let Some(e) = items.get("enum") {
                         if !non_empty_string_list(e) || items["type"].as_str() != Some("string") {
@@ -245,6 +257,14 @@ fn check_scalar(ty: &str, value: &Value, at: &str, field: &serde_json::Map<Strin
                 issues
             } else {
                 vec![issue(at, "a boolean")]
+            }
+        }
+        // #VAPP-331: a marked view's File or embedded record; the engine checks its shape.
+        "object" => {
+            if value.is_object() {
+                issues
+            } else {
+                vec![issue(at, "an object")]
             }
         }
         _ => issues,

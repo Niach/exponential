@@ -89,9 +89,15 @@ function toStored(type: string, v: unknown): unknown {
   return v
 }
 
-/** A format 7 field type → its format 6 record schema field. */
-function schemaField(type: string): Record<string, unknown> {
+/** #VAPP-331: the catalog of a view whose body names none (a compiled `.express` body). */
+export const DEFAULT_CATALOG_ID = `https://ui.exponential.at/catalogs/core/v1`
+
+/** A format 7 field type → its format 6 record schema field. #VAPP-331: a
+ *  File or a kind the body declares (an embedded record) is an `object`,
+ *  which a marked view's renderers accept. */
+function schemaField(type: string, kinds: ReadonlySet<string> = new Set()): Record<string, unknown> {
   const t = bare(type)
+  if (kinds.has(t)) return { type: `object` }
   if (t === `Int`) return { type: `integer` }
   if (t === `Dec` || t === `Money`) return { type: `number` }
   if (t === `Bool`) return { type: `boolean` }
@@ -99,7 +105,7 @@ function schemaField(type: string): Record<string, unknown> {
   if (t === `DateTime`) return { type: `string`, format: `date-time` }
   const en = /^enum\((.*)\)$/.exec(t)
   if (en) return { type: `string`, enum: en[1]!.split(`,`).map((s) => s.trim()) }
-  if (t.startsWith(`List<`)) return { type: `array`, items: schemaField(t.slice(5, -1)) }
+  if (t.startsWith(`List<`)) return { type: `array`, items: schemaField(t.slice(5, -1), kinds) }
   if (t === `File`) return { type: `object` }
   return { type: `string` }
 }
@@ -118,7 +124,7 @@ const isAuthorField = (name: string, f: { type: string }) => name === AUTHOR_FIE
 const writtenFields = (k: Kinds[string]) => storedFields(k).filter(([name, f]) => !isAuthorField(name, f))
 
 /** A format 7 kind → its format 6 record kind (schema, computed, title, description, policy). */
-function recordKind6(k: Kinds[string]): Record<string, unknown> {
+function recordKind6(k: Kinds[string], kinds: ReadonlySet<string>): Record<string, unknown> {
   const properties: Record<string, unknown> = {}
   const required: string[] = []
   const computed: Record<string, string> = {}
@@ -129,7 +135,7 @@ function recordKind6(k: Kinds[string]): Record<string, unknown> {
       continue
     }
     if (isAuthorField(name, f)) continue
-    const field = schemaField(f.type)
+    const field = schemaField(f.type, kinds)
     if (f.max !== undefined && field.type === `array`) field.maxLength = f.max
     if (f.default !== undefined) field.default = toStored(f.type, f.default)
     properties[name] = field
@@ -172,6 +178,7 @@ export function hostView(envelope: unknown): HostView {
   }
   for (const key of [`description`, `icon`] as const) if (envelope[key] !== undefined) view[key] = envelope[key]
   for (const key of VIEW_KEYS) if (body[key] !== undefined) view[key] = body[key]
+  if (typeof view.catalogId !== `string` || !view.catalogId) view.catalogId = DEFAULT_CATALOG_ID
   if (resolved.catalogs.length > 0) {
     view.catalogs = resolved.catalogs
     view.extensions = [...(Array.isArray(view.extensions) ? view.extensions : []), ...resolved.extensions]
@@ -184,7 +191,8 @@ export function hostView(envelope: unknown): HostView {
   // through the host's records functions, i.e. the server's records service
   // (schema, policy, quota); every other press is an engine action.
   view.functions = [`records_*`]
-  view.records = Object.fromEntries(Object.entries(kindsOf(body)).map(([kind, k]) => [kind, recordKind6(k)]))
+  const kinds = new Set(Object.keys(kindsOf(body)))
+  view.records = Object.fromEntries(Object.entries(kindsOf(body)).map(([kind, k]) => [kind, recordKind6(k, kinds)]))
   const actions = isObject(body.actions) ? Object.keys(body.actions).sort() : []
   // The marker the renderers' package check reads: PascalCase kinds are
   // fine, and a press names one of these engine actions (no format 6 args).

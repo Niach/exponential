@@ -9,7 +9,7 @@ use serde_json::{json, Map, Value};
 use super::policy::matches_pattern;
 use super::query::parse_records_json;
 use super::record_store::RECORDS_SCHEME;
-use super::records::{express_actions, is_express_kind, is_record_kind, validate_record_schema};
+use super::records::{express_actions, is_express_kind, is_record_kind, validate_express_record_schema, validate_record_schema};
 use super::sources::parse_source;
 use super::exposes::{validate_package_exposes, validate_upstreams};
 use super::tools::validate_tools;
@@ -288,7 +288,10 @@ pub fn validate_package_in<S: AsRef<str>>(pkg: &Value, host_catalog_ids: &[S], h
                     match def.as_object() {
                         None => issues.push(issue(&at, "a kind is {schema, title?, policy?}")),
                         Some(def) => {
-                            issues.extend(validate_record_schema(def.get("schema").unwrap_or(&Value::Null), &format!("{at}/schema")));
+                            let schema = def.get("schema").unwrap_or(&Value::Null);
+                            let at_schema = format!("{at}/schema");
+                            // #VAPP-331: a marked view's kinds also take `object` (File, embedded records).
+                            issues.extend(if express_actions(p).is_some() { validate_express_record_schema(schema, &at_schema) } else { validate_record_schema(schema, &at_schema) });
                             // eApps R3: who may read, create, update and delete.
                             if let Some(policy) = def.get("policy") {
                                 issues.extend(super::record_policy::validate_record_policy(policy, &format!("{at}/policy")));
