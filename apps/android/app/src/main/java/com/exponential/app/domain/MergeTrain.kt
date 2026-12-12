@@ -50,6 +50,9 @@ object MergeTrain {
             const val RETRY = "Retry"
             const val MERGE_NOW = "Merge now"
             const val CLOSE = "Close PR"
+            const val HELD_TITLE = "Waiting for you on #{number}"
+            const val HELD = "On hold"
+            const val RESUME = "Resume auto-merge"
         }
 
         object Settings {
@@ -89,7 +92,7 @@ object MergeTrain {
 
     // ── NEEDS YOU ──────────────────────────────────────────────────────────
 
-    enum class StuckAction(val wire: String) { Retry("retry"), MergeNow("merge-now"), ClosePr("close-pr") }
+    enum class StuckAction(val wire: String) { Retry("retry"), Resume("resume"), MergeNow("merge-now"), ClosePr("close-pr") }
 
     data class StuckRow(val title: String, val meta: String, val actions: List<StuckAction>)
 
@@ -114,7 +117,7 @@ object MergeTrain {
      * The Needs you row of a stuck PR, or null: `held` by the limits, or a
      * `conflict`/`failing` whose opener's device is offline 2 h+
      * ([deviceOfflineSince] = when it went offline, null while online). A
-     * person's Hold is a decision already made: never a row. Actions: Retry
+     * #EXP-2739: a person's Hold waits for a person (Resume first). Actions: Retry
      * (= Resume), Merge now (owners), Close PR.
      */
     fun stuckRow(
@@ -126,6 +129,18 @@ object MergeTrain {
         owner: Boolean,
     ): StuckRow? {
         val copy = Copy.NeedsYou
+        // #EXP-2739: a person's Hold waits for a person, Resume first.
+        if (state == "held" && holdReason == "person") {
+            return StuckRow(
+                title = copy.HELD_TITLE.replace("{number}", number.toString()),
+                meta = copy.HELD,
+                actions = if (owner) {
+                    listOf(StuckAction.Resume, StuckAction.MergeNow, StuckAction.ClosePr)
+                } else {
+                    listOf(StuckAction.Resume, StuckAction.ClosePr)
+                },
+            )
+        }
         val offlineMs = deviceOfflineSince?.let(WireTimestamps::parseEpochMs)
         val meta = when {
             state == "held" && holdReason == "bounces" -> copy.BOUNCES.replace("{count}", Limits.BOUNCES.toString())

@@ -161,6 +161,7 @@ struct NeedsYouButtons: View {
     static func label(_ action: MergeTrain.StuckRow.Action) -> String {
         switch action {
         case .retry: MergeTrain.Copy.NeedsYou.retry
+        case .resume: MergeTrain.Copy.NeedsYou.resume
         case .mergeNow: MergeTrain.Copy.NeedsYou.mergeNow
         case .closePr: MergeTrain.Copy.NeedsYou.close
         }

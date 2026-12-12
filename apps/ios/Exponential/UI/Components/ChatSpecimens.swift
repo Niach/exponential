@@ -908,7 +908,20 @@ struct NeedsYouSpecimens: View {
         now: WireTimestamps.parse("2027-01-15T10:00:00.000Z") ?? Date(), owner: true
     )
 
-    private static let rows = decisions + (stuck.map { stuck in
+    /// #EXP-2739: a person's Hold (`Waiting for you on #14`, `On hold`,
+    /// Resume auto-merge · Merge now · Close PR), above the stuck row.
+    private static let held = MergeTrain.stuckRow(
+        number: 14, state: "held", holdReason: "person", deviceOfflineSince: nil,
+        now: WireTimestamps.parse("2027-01-15T10:00:00.000Z") ?? Date(), owner: true
+    )
+
+    private static let rows = decisions + (held.map { held in
+        [NeedsYou.Row(
+            messageId: "pr14", sessionId: "r2", rootId: "r2", kind: .pr, opens: .results,
+            title: held.title, chat: "Palette", meta: held.meta, age: "2h",
+            createdAt: "2027-01-15T06:00:00.000Z", actions: held.actions, number: 14
+        )]
+    } ?? []) + (stuck.map { stuck in
         [NeedsYou.Row(
             messageId: "pr12", sessionId: "r2", rootId: "r2", kind: .pr, opens: .results,
             title: stuck.title, chat: "Palette", meta: stuck.meta, age: "3h",

@@ -35,7 +35,10 @@
       "offline": "Device offline",
       "retry": "Retry",
       "mergeNow": "Merge now",
-      "close": "Close PR"
+      "close": "Close PR",
+      "heldTitle": "Waiting for you on #{number}",
+      "held": "On hold",
+      "resume": "Resume auto-merge"
     },
     "settings": {
       "label": "Merge",
@@ -5113,7 +5116,7 @@
       }
     },
     {
-      "name": "a person's Hold is no row",
+      "name": "a person's Hold waits for a person, owner",
       "input": {
         "number": 12,
         "state": "held",
@@ -5122,7 +5125,34 @@
         "now": "2027-01-15T10:00:00.000Z",
         "owner": true
       },
-      "expected": null
+      "expected": {
+        "title": "Waiting for you on #12",
+        "meta": "On hold",
+        "actions": [
+          "resume",
+          "merge-now",
+          "close-pr"
+        ]
+      }
+    },
+    {
+      "name": "a person's Hold, member: no Merge now",
+      "input": {
+        "number": 106,
+        "state": "held",
+        "holdReason": "person",
+        "deviceOfflineSince": null,
+        "now": "2027-01-15T10:00:00.000Z",
+        "owner": false
+      },
+      "expected": {
+        "title": "Waiting for you on #106",
+        "meta": "On hold",
+        "actions": [
+          "resume",
+          "close-pr"
+        ]
+      }
     },
     {
       "name": "conflict, device offline 2 h",

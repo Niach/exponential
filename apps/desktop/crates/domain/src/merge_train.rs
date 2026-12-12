@@ -61,6 +61,9 @@ pub struct NeedsYouCopy {
     pub retry: String,
     pub merge_now: String,
     pub close: String,
+    pub held_title: String,
+    pub held: String,
+    pub resume: String,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -384,6 +387,8 @@ pub fn merge_menu_entries(
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StuckAction {
     Retry,
+    /// #EXP-2739: a person's Hold's Resume auto-merge (the same resume).
+    Resume,
     MergeNow,
     ClosePr,
 }
@@ -392,6 +397,7 @@ impl StuckAction {
     pub fn id(self) -> &'static str {
         match self {
             Self::Retry => "retry",
+            Self::Resume => "resume",
             Self::MergeNow => "merge-now",
             Self::ClosePr => "close-pr",
         }
@@ -402,6 +408,7 @@ impl StuckAction {
         let copy = &MERGE_TRAIN.copy.needs_you;
         match self {
             Self::Retry => copy.retry.as_str(),
+            Self::Resume => copy.resume.as_str(),
             Self::MergeNow => copy.merge_now.as_str(),
             Self::ClosePr => copy.close.as_str(),
         }
@@ -439,8 +446,9 @@ pub struct StuckRow {
 
 /// `stuckRow`: the Needs you row of a stuck PR, or None: `held` by the
 /// limits, or a `conflict`/`failing` whose opener's device is offline
-/// `limits.offlineHours`+ (`device_offline_since_ms`, None while online). A
-/// person's Hold is never a row. Times are UTC milliseconds.
+/// `limits.offlineHours`+ (`device_offline_since_ms`, None while online).
+/// #EXP-2739: a person's Hold waits for a person (`Waiting for you on #N`,
+/// Resume first). Times are UTC milliseconds.
 pub fn stuck_row(
     number: i64,
     state: &str,
@@ -452,6 +460,17 @@ pub fn stuck_row(
     let spec = &*MERGE_TRAIN;
     let copy = &spec.copy.needs_you;
     let held = state == contract::PR_MERGE_STATE_HELD;
+    if held && hold_reason == Some("person") {
+        return Some(StuckRow {
+            title: copy.held_title.replace("{number}", &number.to_string()),
+            meta: copy.held.clone(),
+            actions: if owner {
+                vec![StuckAction::Resume, StuckAction::MergeNow, StuckAction::ClosePr]
+            } else {
+                vec![StuckAction::Resume, StuckAction::ClosePr]
+            },
+        });
+    }
     let meta = if held && hold_reason == Some("bounces") {
         copy.bounces.replace("{count}", &spec.limits.bounces.to_string())
     } else if held && hold_reason == Some("timeout") {

@@ -74,10 +74,30 @@ internal val NEEDS_YOU_SPECIMEN_STUCK: NeedsYou.Row = MergeTrain.stuckRow(
     )
 }
 
+/**
+ * #EXP-2739: a person's Hold above the stuck row: merge-train.json
+ * `stuckRow`'s `holdReason: person` case as `#14` (`Waiting for you on #14`,
+ * `On hold`, Resume auto-merge · Merge now · Close PR; web `pr14`).
+ */
+internal val NEEDS_YOU_SPECIMEN_HELD: NeedsYou.Row = MergeTrain.stuckRow(
+    number = 14,
+    state = "held",
+    holdReason = "person",
+    deviceOfflineSince = null,
+    nowMs = WireTimestamps.parseEpochMs("2027-01-15T10:00:00.000Z")!!,
+    owner = true,
+)!!.let { held ->
+    NeedsYou.Row(
+        messageId = "pr14", sessionId = "r2", rootId = "r2", kind = NeedsYou.Kind.Pr, opens = NeedsYou.Opens.Results,
+        title = held.title, chat = "Palette", meta = held.meta, age = "2h",
+        createdAt = "2027-01-15T06:00:00.000Z", actions = held.actions, pullRequestNumber = 14,
+    )
+}
+
 /** `needs-you`: the phone entry row, then THE list (shot `sg_needs-you`). */
 @Composable
 fun NeedsYouSpecimenScreen() {
-    val rows = NEEDS_YOU_SPECIMEN_ROWS + NEEDS_YOU_SPECIMEN_STUCK
+    val rows = NEEDS_YOU_SPECIMEN_ROWS + NEEDS_YOU_SPECIMEN_HELD + NEEDS_YOU_SPECIMEN_STUCK
     AppBackground(Modifier.testTag(NeedsYouSpecimenTestId)) {
         Column(Modifier.fillMaxSize().statusBarsPadding().padding(vertical = 16.dp)) {
             NeedsYouEntryRow(count = rows.size, onClick = {})
