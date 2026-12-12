@@ -19,19 +19,52 @@ import { trpc } from "@/lib/trpc-client"
 // #EXP-1617 / #EXP-1804 (ci-run.json DATA): the run page's synced rows (the
 // `ci_runs` row, its `ci_jobs`, the runner devices' labels) and the selected
 // job's log, read on demand: once from 0, then from `nextOffset` every
-// `liveTailMs` while not `complete`.
+// `liveTailMs` while not `complete`. #EXP-2724: the ci-jobs shape keeps only
+// open jobs + the last 24–30 h, so a FINISHED run also reads `ci.runJobs`
+// once and shows the union by id (a synced row wins).
 
 const toIso = (value: Date | string | null | undefined): string | null =>
   value == null ? null : typeof value === `string` ? value : value.toISOString()
+
+type ReadJob = Awaited<ReturnType<typeof trpc.ci.runJobs.query>>[`jobs`][number]
+
+/** #EXP-2724: a finished run's jobs from the server, read once per run (a
+ *  pending run's open jobs are all synced). */
+function useReadJobs(runId: string | null | undefined, finished: boolean): ReadJob[] {
+  const [read, setRead] = useState<{ runId: string; jobs: ReadJob[] } | null>(null)
+  useEffect(() => {
+    if (!runId || !finished) return
+    let stopped = false
+    trpc.ci.runJobs
+      .query({ runId })
+      .then((answer) => {
+        if (!stopped) setRead({ runId, jobs: answer.jobs })
+      })
+      .catch((error) => console.warn(`[ci] run jobs read failed`, error))
+    return () => {
+      stopped = true
+    }
+  }, [runId, finished])
+  return read && read.runId === runId ? read.jobs : EMPTY_JOBS
+}
+
+const EMPTY_JOBS: ReadJob[] = []
 
 /** The run as the page reads it (null = not synced / not visible). */
 export function useCiRun(runId: string | null | undefined): { model: CiRunModel | null; ready: boolean } {
   const { data: runs, isReady } = useLiveQuery(
     (query) => (runId ? query.from({ r: ciRunCollection }).where(({ r }) => eq(r.id, runId)) : undefined)
   )
-  const { data: jobs } = useLiveQuery(
+  const { data: synced } = useLiveQuery(
     (query) => (runId ? query.from({ j: ciJobCollection }).where(({ j }) => eq(j.runId, runId)) : undefined)
   )
+  const readJobs = useReadJobs(runId, Boolean(runs?.[0] && runs[0].state !== `pending`))
+  const jobs = useMemo(() => {
+    const live = synced ?? []
+    if (readJobs.length === 0) return live
+    const have = new Set(live.map((job) => job.id))
+    return [...live, ...(readJobs.filter((job) => !have.has(job.id)) as unknown as typeof live)]
+  }, [synced, readJobs])
   const { data: devices } = useLiveQuery((query) => query.from({ d: deviceCollection }))
   const run0 = runs?.[0]
   const repos = useTeamRepos(run0?.teamId)
@@ -67,6 +100,7 @@ export function useCiRun(runId: string | null | undefined): { model: CiRunModel 
         number: run.number,
         name: run.name,
         state: run.state,
+        conclusion: run.conclusion ?? null,
         error: run.error ?? null,
         sha: run.sha,
         startedAt: toIso(run.startedAt),

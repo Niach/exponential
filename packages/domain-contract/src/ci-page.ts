@@ -31,6 +31,9 @@ export interface CiPageRun {
   ref: string | null
   trigger: string
   state: string
+  /** #EXP-2724: the stored outcome (`ci_runs.conclusion`; null while
+   *  pending or unknown): a finished run needs no jobs. */
+  conclusion?: string | null
   pullRequestId: string | null
   createdByUserId: string | null
   provider: string
@@ -164,7 +167,8 @@ function runAt(run: Pick<CiPageRun, `startedAt` | `createdAt`>): number {
 function statusOf(run: CiPageRun, jobs: readonly CiPageJob[]): CiRunStatus {
   return ciRunStatus(
     run.state,
-    jobs.filter((job) => job.runId === run.id)
+    jobs.filter((job) => job.runId === run.id),
+    run.conclusion
   ).status
 }
 
@@ -449,7 +453,7 @@ function runsInWindow(input: Pick<CiPageInput, `runs` | `jobs` | `now`>): Array<
   const byRun = jobsByRun(input.jobs)
   const out: Array<{ run: CiPageRun; status: CiRunStatus; at: number }> = []
   for (const run of input.runs) {
-    const status = ciRunStatus(run.state, byRun.get(run.id) ?? []).status
+    const status = ciRunStatus(run.state, byRun.get(run.id) ?? [], run.conclusion).status
     const at = runAt(run)
     if (RUNS_LIVE_RANK[status] === 2 && at < since) continue
     out.push({ run, status, at })

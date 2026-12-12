@@ -46,6 +46,7 @@ export const toCiPageRun = (run: Synced<typeof selectCiRunSchema>): CiPageRun =>
   ref: run.ref ?? null,
   trigger: run.trigger,
   state: run.state,
+  conclusion: run.conclusion ?? null,
   pullRequestId: run.pullRequestId ?? null,
   createdByUserId: run.createdByUserId ?? null,
   provider: run.provider ?? `exponential`,

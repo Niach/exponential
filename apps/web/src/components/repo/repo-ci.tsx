@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useNavigate } from "@tanstack/react-router"
-import { eq, inArray, useLiveQuery } from "@tanstack/react-db"
+import { eq, useLiveQuery } from "@tanstack/react-db"
 import type { SurfaceActionEvent, SurfaceState } from "@exponential_app/eui-react"
-import { REPO_CI_TEST_IDS, pipelineRows, requiredSuggestions } from "@exp/domain-contract/repo-ci"
+import { REPO_CI_TEST_IDS, checkSuggestions, pipelineRows } from "@exp/domain-contract/repo-ci"
 import { CI_RUNS_ALL, type CiPageInput, type CiRunsFilter } from "@exp/domain-contract/ci-page"
 import { SkeletonRows, useIsMobile } from "@exp/ui"
 import { CiSurface } from "@/components/ci/ci-surface"
@@ -10,7 +10,7 @@ import { useCiPageRows, useCiRepos } from "@/hooks/use-ci-page"
 import { CiPageView } from "@/components/ci/ci-page"
 import { useNow } from "@/hooks/use-now"
 import { failedAction, SKIP_ERROR_TOAST } from "@/lib/action-error"
-import { ciJobCollection, ciRunCollection } from "@/lib/collections"
+import { ciRunCollection } from "@/lib/collections"
 import {
   REPO_CI_EVENTS,
   REPO_CI_PATHS,
@@ -26,28 +26,13 @@ import { trpc } from "@/lib/trpc-client"
 // the CI section of its Settings tab, over the synced `ci_runs` / `ci_jobs`
 // of the repository and `ci.repoSettings`.
 
-/** The repository's synced runs (reference inputs) and their jobs. */
+/** The repository's synced runs (reference inputs). #EXP-2724: no jobs:
+ *  the required-checks suggestions come from `ci.repoSettings` → `checks`. */
 function useRepoRuns(repositoryId: string) {
   const { data: runs, isReady } = useLiveQuery(
     (q) => q.from({ r: ciRunCollection }).where(({ r }) => eq(r.repositoryId, repositoryId))
   )
-  const runIds = useMemo(() => (runs ?? []).map((run) => run.id).sort(), [runs])
-  const { data: jobs } = useLiveQuery(
-    (q) => (runIds.length > 0 ? q.from({ j: ciJobCollection }).where(({ j }) => inArray(j.runId, runIds)) : undefined)
-  )
-  return useMemo(
-    () => ({
-      ready: Boolean(isReady),
-      runs: (runs ?? []).map(repoRunInput),
-      jobs: (jobs ?? []).map((job) => ({
-        runId: job.runId,
-        check: job.check,
-        status: String(job.status),
-        conclusion: job.conclusion == null ? null : String(job.conclusion),
-      })),
-    }),
-    [isReady, runs, jobs]
-  )
+  return useMemo(() => ({ ready: Boolean(isReady), runs: (runs ?? []).map(repoRunInput) }), [isReady, runs])
 }
 
 /** #EXP-2665: THE CI page's runs list over this one repository (its
@@ -95,8 +80,9 @@ const iso = (value: Date | string): string => (typeof value === `string` ? value
  *  the repo or a team owner (everyone else: disabled, no secret actions). */
 export function RepoCiSection({ repositoryId, provider, manager }: { repositoryId: string; provider: string; manager: boolean }) {
   const phone = useIsMobile()
-  const { runs, jobs } = useRepoRuns(repositoryId)
+  const { runs } = useRepoRuns(repositoryId)
   const [config, setConfig] = useState<CiConfig | null>(null)
+  const [checks, setChecks] = useState<string[]>([])
   const [secrets, setSecrets] = useState<RepoCiSecret[] | null>(null)
   const [busy, setBusy] = useState(false)
   const surfaceRef = useRef<SurfaceState | null>(null)
@@ -106,6 +92,7 @@ export function RepoCiSection({ repositoryId, provider, manager }: { repositoryI
     try {
       const next = await trpc.ci.repoSettings.query({ repositoryId }, SKIP_ERROR_TOAST)
       setConfig(configOf(next.config))
+      setChecks(next.checks ?? [])
       setSecrets(next.secrets.map((s) => ({ name: s.name, updatedAt: iso(s.updatedAt) })))
     } catch (err) {
       setConfig((c) => c ?? configOf(null))
@@ -119,7 +106,7 @@ export function RepoCiSection({ repositoryId, provider, manager }: { repositoryI
 
   const current = config ?? configOf(null)
   const pipelines = useMemo(() => pipelineRows(runs), [runs])
-  const suggestions = useMemo(() => requiredSuggestions(runs, jobs, current.requiredChecks), [runs, jobs, current.requiredChecks])
+  const suggestions = useMemo(() => checkSuggestions(checks, current.requiredChecks), [checks, current.requiredChecks])
   const tree = useMemo(
     () => repoCiSectionTree({ phone, provider, manager, pipelines, suggestions, secrets, config: current, busy }),
     // eslint-disable-next-line react-hooks/exhaustive-deps

@@ -2430,6 +2430,13 @@
       "when": 1797038569436,
       "tag": "0347_vapp325_device_hook_deliveries",
       "breakpoints": true
+    },
+    {
+      "idx": 347,
+      "version": "7",
+      "when": 1797073494454,
+      "tag": "0348_exp2724_ci_run_conclusion",
+      "breakpoints": true
     }
   ]
 }

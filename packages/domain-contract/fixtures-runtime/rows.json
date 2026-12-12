@@ -625,6 +625,10 @@
           "type": "uuid",
           "nullable": true
         },
+        "conclusion": {
+          "type": "varchar(16)",
+          "nullable": true
+        },
         "created_at": {
           "type": "timestamp with time zone",
           "nullable": false

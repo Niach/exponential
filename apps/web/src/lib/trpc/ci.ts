@@ -30,6 +30,7 @@ import {
   startRun,
 } from "@/lib/ci/runs"
 import { appendLog, CI_LOG_CHUNK_MAX, CI_LOG_READ_MAX, readLog } from "@/lib/ci/logs"
+import { repoCheckNames, runJobs } from "@/lib/ci/run-reads"
 import { cancelGithubRun, GITHUB_CI, githubJobLog, rerunGithubRun } from "@/lib/ci/github-runs"
 import { actionsRunnerTargets, actionsRunnerToken } from "@/lib/ci/actions-runners"
 import { emitEventInTx } from "@/lib/events"
@@ -140,6 +141,15 @@ export const ciRouter = router({
     return { steps: job.steps }
   }),
 
+  // #EXP-2724 (ci-run.json DATA): a run's jobs, on demand. The ci-jobs shape
+  // keeps only open jobs + the last 24–30 h; a finished run's page reads
+  // this once and shows the union with its synced rows.
+  runJobs: authedProcedure.input(z.object({ runId: z.string().uuid() })).query(async ({ ctx, input }) => {
+    const run = await loadRunForMember(input.runId)
+    await assertTeamMember(ctx.session.user.id, run.teamId)
+    return { jobs: await runJobs(run.id) }
+  }),
+
   rerun: authedProcedure
     .input(z.object({ runId: z.string().uuid(), failedOnly: z.boolean().default(true) }))
     .mutation(async ({ ctx, input }) => {
@@ -202,10 +212,10 @@ export const ciRouter = router({
 
   repoSettings: authedProcedure.input(z.object({ repositoryId: z.string().uuid() })).query(async ({ ctx, input }) => {
     const repo = await memberRepo(ctx.session.user.id, input.repositoryId)
-    return {
-      config: repo.ciConfig as RepositoryCiConfig,
-      secrets: await listSecretNames(repo.id),
-    }
+    const [secrets, checks] = await Promise.all([listSecretNames(repo.id), repoCheckNames(repo.id)])
+    // #EXP-2724 (repo-ci.json `checkSuggestions`): `checks` = the newest
+    // run's checks of each pipeline, from the database (not the synced jobs).
+    return { config: repo.ciConfig as RepositoryCiConfig, secrets, checks }
   }),
 
   setRepoConfig: authedProcedure

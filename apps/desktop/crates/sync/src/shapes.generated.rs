@@ -633,6 +633,7 @@ pub const CI_RUNS: &[&str] = &[
     "external_access",
     "title",
     "merge_train_id",
+    "conclusion",
     "created_at",
     "updated_at",
 ];

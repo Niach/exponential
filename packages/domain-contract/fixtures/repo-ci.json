@@ -1,5 +1,5 @@
 {
-  "$comment": "#EXP-1617 E4 part 4: THE REPO PAGE'S RUNS TAB AND ITS CI SETTINGS ×4 (repo-page.json's page; genUI catalogue components only, mockups approved). DATA: the synced `ci_runs` + `ci_jobs` of the repository (shapes ci-runs / ci-jobs), the repo row (provider, `ci_config` from tRPC `ci.repoSettings`) and its secret NAMES (`ci.repoSettings` → secrets [{name, updatedAt}]; values are never read back). RUNS TAB (replaces the EmptyState): `runRows(runs, jobs, now)` newest run number first, at most `limits.runs`: WIDE (web, desktop) a `Table` with the columns `copy.runs.columns` in that order (status = the glyph `Icon` tinted by its tone + `copy.status[status]`; run = `#n name`; commit = the sha's 7; ref; trigger = `copy.triggers[trigger]`; duration; started = relative time), PHONES one `Row` per run (leading glyph, identifier `#n`, title = name, subtitle = `ref · sha7 · trigger label`, meta = duration); a row or table row opens the run page (`/t/$teamSlug/ci/$runId`); no runs = `EmptyState` (repo-page.json `copy.runs.empty`). The status of a run is ci-run.json `runStatus` over its jobs; glyph/tone: queued → ci-queued muted, running → ci-running muted, passed → ci-passed green, failed → ci-failed red, cancelled → ci-skipped muted. Duration = pr-checks formatDuration of (completedAt or now) − startedAt, null before it started; ref = the run's ref, else copy.runs.noRef. SETTINGS TAB, after the repo's own rows, TWO `Section`s, the same on every form factor (#EXP-2532): a `Section` titled `copy.ci.section` holding (1) the pipelines: `pipelineRows(runs, jobs)` = one `Row` per pipeline NAME (its newest run), title = the name, meta = a `Chip{dot}` of repo-page.json `copy.checks[state]` for that run's state (pending | success | failure); none = one muted `Text` copy.ci.noPipeline; (2) `copy.ci.required.label` as a `SettingsRow` holding a `ChipInput` (values = ci_config.requiredChecks, suggestions = `requiredSuggestions`, placeholder copy.ci.required.placeholder) writing `ci.setRepoConfig{requiredChecks}`; (3) `switches(provider)` as `SettingsRow` + `Switch` each (label/description from copy.ci[switch]), writing `ci.setRepoConfig{githubStatuses | actionsRunners | pullRequestSecrets}`; `pullRequestSecrets` (#EXP-2180, every provider, off by default) lets pull request runs (and runs of other branches) take the repository's secrets too: off, a job's secrets reach only tag and merge-train runs and push or manual runs of the default branch; any other run gets none and its log says which names were withheld and why; every secret set or delete writes an audit event; then a `Section` titled `copy.ci.secrets.title` (count = the secrets, none = no count; it waits while the names load) holding one `Row` per secret (title = name, meta = updated, relative; no Table, no Heading), each with a compact delete action in its trailing slot (a `Button{variant: ghost, size: sm}` labelled copy.ci.secrets.delete, no icon, opening an `AlertDialog` copy.ci.secrets.deleteTitle / deleteConfirm → `ci.deleteSecret`); Add secret is the Section's own action (`actionLabel` copy.ci.secrets.add, firing `action`), opening a `Dialog` (phones: a `Drawer`) with an `Input` copy.ci.secrets.name (validated by `secretName`, invalid = inline copy.ci.secrets.invalid), an `Input{type:password}` copy.ci.secrets.value and `FormActions` (copy.ci.secrets.cancel / copy.ci.secrets.save → `ci.setSecret`); no secrets = one muted `Text` copy.ci.secrets.empty. Only the repo's managers (the member who shared it, or a team owner) can change anything: for others every control is disabled and the secret actions are hidden. Replayed by packages/domain-contract (bun test), desktop domain::repo_ci, iOS ExpCore RepoCi, Android domain RepoCi: every mirror replays runRows, pipelineRows, requiredSuggestions, secretName and switches, comparing the WHOLE result.",
+  "$comment": "#EXP-1617 E4 part 4: THE REPO PAGE'S RUNS TAB AND ITS CI SETTINGS ×4 (repo-page.json's page; genUI catalogue components only, mockups approved). DATA: the synced `ci_runs` + `ci_jobs` of the repository (shapes ci-runs / ci-jobs), the repo row (provider, `ci_config` from tRPC `ci.repoSettings`) and its secret NAMES (`ci.repoSettings` → secrets [{name, updatedAt}]; values are never read back). RUNS TAB (replaces the EmptyState): `runRows(runs, jobs, now)` newest run number first, at most `limits.runs`: WIDE (web, desktop) a `Table` with the columns `copy.runs.columns` in that order (status = the glyph `Icon` tinted by its tone + `copy.status[status]`; run = `#n name`; commit = the sha's 7; ref; trigger = `copy.triggers[trigger]`; duration; started = relative time), PHONES one `Row` per run (leading glyph, identifier `#n`, title = name, subtitle = `ref · sha7 · trigger label`, meta = duration); a row or table row opens the run page (`/t/$teamSlug/ci/$runId`); no runs = `EmptyState` (repo-page.json `copy.runs.empty`). The status of a run is ci-run.json `runStatus` over its state, jobs and (#EXP-2724) `conclusion`; glyph/tone: queued → ci-queued muted, running → ci-running muted, passed → ci-passed green, failed → ci-failed red, cancelled → ci-skipped muted. Duration = pr-checks formatDuration of (completedAt or now) − startedAt, null before it started; ref = the run's ref, else copy.runs.noRef. SETTINGS TAB, after the repo's own rows, TWO `Section`s, the same on every form factor (#EXP-2532): a `Section` titled `copy.ci.section` holding (1) the pipelines: `pipelineRows(runs, jobs)` = one `Row` per pipeline NAME (its newest run), title = the name, meta = a `Chip{dot}` of repo-page.json `copy.checks[state]` for that run's state (pending | success | failure); none = one muted `Text` copy.ci.noPipeline; (2) `copy.ci.required.label` as a `SettingsRow` holding a `ChipInput` (values = ci_config.requiredChecks, suggestions = #EXP-2724 `checkSuggestions(checks, required)` over `ci.repoSettings` → `checks` (the server's `requiredSuggestions(runs, jobs, [])` over the repository's newest run of each pipeline and its jobs, read from the database: the synced ci-jobs shape holds only the last 24–30 h, so the suggestions vanished once the newest run was older), placeholder copy.ci.required.placeholder) writing `ci.setRepoConfig{requiredChecks}`; (3) `switches(provider)` as `SettingsRow` + `Switch` each (label/description from copy.ci[switch]), writing `ci.setRepoConfig{githubStatuses | actionsRunners | pullRequestSecrets}`; `pullRequestSecrets` (#EXP-2180, every provider, off by default) lets pull request runs (and runs of other branches) take the repository's secrets too: off, a job's secrets reach only tag and merge-train runs and push or manual runs of the default branch; any other run gets none and its log says which names were withheld and why; every secret set or delete writes an audit event; then a `Section` titled `copy.ci.secrets.title` (count = the secrets, none = no count; it waits while the names load) holding one `Row` per secret (title = name, meta = updated, relative; no Table, no Heading), each with a compact delete action in its trailing slot (a `Button{variant: ghost, size: sm}` labelled copy.ci.secrets.delete, no icon, opening an `AlertDialog` copy.ci.secrets.deleteTitle / deleteConfirm → `ci.deleteSecret`); Add secret is the Section's own action (`actionLabel` copy.ci.secrets.add, firing `action`), opening a `Dialog` (phones: a `Drawer`) with an `Input` copy.ci.secrets.name (validated by `secretName`, invalid = inline copy.ci.secrets.invalid), an `Input{type:password}` copy.ci.secrets.value and `FormActions` (copy.ci.secrets.cancel / copy.ci.secrets.save → `ci.setSecret`); no secrets = one muted `Text` copy.ci.secrets.empty. Only the repo's managers (the member who shared it, or a team owner) can change anything: for others every control is disabled and the secret actions are hidden. Replayed by packages/domain-contract (bun test), desktop domain::repo_ci, iOS ExpCore RepoCi, Android domain RepoCi: every mirror replays runRows, pipelineRows, requiredSuggestions, checkSuggestions, secretName and switches, comparing the WHOLE result. #EXP-2724: `checkSuggestions(checks, required)` = the checks without the required ones and without repeats, sorted (code-point order).",
   "copy": {
     "runs": {
       "noRef": "—",
@@ -251,6 +251,69 @@
           "startedAt": "2026-11-13T08:00:00.000Z"
         }
       ]
+    },
+    {
+      "name": "#EXP-2724 an old run without synced jobs: the stored conclusion",
+      "now": "2026-11-13T10:30:00.000Z",
+      "runs": [
+        {
+          "id": "r7",
+          "number": 7,
+          "name": "ci",
+          "sha": "fffffff6666666",
+          "ref": "main",
+          "trigger": "push",
+          "state": "failure",
+          "conclusion": "cancelled",
+          "startedAt": "2026-11-10T08:00:00.000Z",
+          "completedAt": "2026-11-10T08:02:00.000Z"
+        },
+        {
+          "id": "r6",
+          "number": 6,
+          "name": "ci",
+          "sha": "ggggggg7777777",
+          "ref": "main",
+          "trigger": "push",
+          "state": "failure",
+          "conclusion": "failure",
+          "startedAt": "2026-11-09T08:00:00.000Z",
+          "completedAt": "2026-11-09T08:01:00.000Z"
+        }
+      ],
+      "jobs": [],
+      "expected": [
+        {
+          "id": "r7",
+          "identifier": "#7",
+          "title": "ci",
+          "status": "cancelled",
+          "statusLabel": "Cancelled",
+          "glyph": "ci-skipped",
+          "tone": "muted",
+          "commit": "fffffff",
+          "ref": "main",
+          "trigger": "Push",
+          "subtitle": "main · fffffff · Push",
+          "duration": "2m 0s",
+          "startedAt": "2026-11-10T08:00:00.000Z"
+        },
+        {
+          "id": "r6",
+          "identifier": "#6",
+          "title": "ci",
+          "status": "failed",
+          "statusLabel": "Failed",
+          "glyph": "ci-failed",
+          "tone": "red",
+          "commit": "ggggggg",
+          "ref": "main",
+          "trigger": "Push",
+          "subtitle": "main · ggggggg · Push",
+          "duration": "1m 0s",
+          "startedAt": "2026-11-09T08:00:00.000Z"
+        }
+      ]
     }
   ],
   "pipelineRows": [
@@ -344,6 +407,32 @@
         "eslint",
         "test (linux)"
       ]
+    }
+  ],
+  "checkSuggestions": [
+    {
+      "name": "the server's checks minus the required ones, sorted, once each",
+      "checks": [
+        "test (linux)",
+        "build",
+        "eslint",
+        "test (linux)"
+      ],
+      "required": [
+        "build"
+      ],
+      "expected": [
+        "eslint",
+        "test (linux)"
+      ]
+    },
+    {
+      "name": "none",
+      "checks": [],
+      "required": [
+        "build"
+      ],
+      "expected": []
     }
   ],
   "secretName": [

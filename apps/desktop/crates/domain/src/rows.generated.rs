@@ -1153,6 +1153,8 @@ pub struct CiRunRow {
     #[serde(default)]
     pub merge_train_id: Option<String>,
     #[serde(default)]
+    pub conclusion: Option<String>,
+    #[serde(default)]
     pub created_at: Option<String>,
     #[serde(default)]
     pub updated_at: Option<String>,

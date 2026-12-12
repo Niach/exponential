@@ -49,6 +49,8 @@ export interface CiRunModel {
     number: number
     name: string
     state: string
+    /** #EXP-2724: the stored outcome (`ci_runs.conclusion`). */
+    conclusion?: string | null
     error: string | null
     sha: string
     startedAt: string | null

@@ -4209,6 +4209,12 @@ export const ciRuns = pgTable(
     }),
     // pending | success | failure (the rollup over the jobs).
     state: varchar({ length: 16 }).notNull().default(`pending`),
+    // #EXP-2724: the stored outcome beside `state` (ci-run.json
+    // `runStatus`): null while pending, else success | failure | cancelled
+    // (failure unless every stopped job was cancelled; GitHub: the run's
+    // own conclusion). Written wherever `state` is, so the clients' lists
+    // never need a finished run's jobs (the ci-jobs shape keeps ~30 h).
+    conclusion: varchar({ length: 16 }),
     error: text(),
     // The run this one re-runs (Re-run failed).
     rerunOf: uuid(`rerun_of`).references((): AnyPgColumn => ciRuns.id, {

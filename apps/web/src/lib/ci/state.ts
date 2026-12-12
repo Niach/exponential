@@ -6,6 +6,7 @@
 
 import type { CiJob } from "@exp/db-schema"
 import { isFailingConclusion, type CheckConclusion, type Job as SpecJob, type Runner as SpecRunner, type RunnerState } from "@exp/ecode"
+import { ciRunConclusion, type CiRunConclusion } from "@exp/domain-contract/ci-run"
 
 /** A job row as the scheduler sees it. */
 export function specJob(row: CiJob): SpecJob {
@@ -86,6 +87,13 @@ export function rollupOf(jobs: ReadonlyArray<Pick<SpecJob, `status` | `conclusio
   if (jobs.some(failing)) return `failure`
   if (jobs.some((job) => job.status !== `completed`)) return `pending`
   return `success`
+}
+
+/** #EXP-2724: `ci_runs.conclusion` for a rollup over its jobs (ci-run.json
+ *  `runStatus`'s rule: a failure whose stopped jobs were all cancelled is
+ *  `cancelled`); null while pending. Written with every `state`. */
+export function conclusionOf(rollup: `pending` | `success` | `failure`, jobs: ReadonlyArray<Pick<SpecJob, `status` | `conclusion`>>): CiRunConclusion | null {
+  return ciRunConclusion(rollup, jobs)
 }
 
 /** The labels a runner device offers: its settings' labels plus its OS. */

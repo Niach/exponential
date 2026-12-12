@@ -1,8 +1,8 @@
 {
   "$comment": "Kotlin overrides for the generated Android Room rows (#EXP-2430, domain core P3a): packages/domain-contract/scripts/rows-kotlin.ts turns fixtures/rows.json + this file into apps/android/app/src/main/java/com/exponential/app/data/db/Entities.generated.kt (the synced @Entity + @Serializable classes, fields in manifest order, then `extra`). A column without an override hydrates by its Postgres type: the primary key = `str`, boolean = `bool`, integer = `int`, bigint = `long`, double precision = `double` (strict) / `double0`, jsonb = `json`, arrays = `idList`, everything else = `optStr` when nullable, else `str` (strict tables: a required field) or `string` (\"\" default). A field is the column in camelCase (Room column and serial name = the wire name, @JsonNames = the camelCase alias tRPC rows carry). An override is a preset name or {preset?, type?, default? (null = none), serializer?, field? (the Kotlin name), column? (the Room column, when it differs from the wire name), roomDefault? (@ColumnInfo defaultValue), names? (@JsonNames)}. Per table: `omit` (a manifest table Android does not sync, with the reason), `class`, `doc`, `strict`, `indices`, `implements` (the hand-written *Extras interface in Entities.kt or a domain interface), `override` (columns that interface declares), `skip` (columns the entity does not decode; reasons in RowsManifestDriftTest.kt), `columns`, `extra` (local-only columns), `docs` (per column). `room` = the Room version and the synced-schema hash it was cut at: `generate` bumps the version when the hash moves; add the matching AutoMigration in ExponentialDatabase.",
   "room": {
-    "version": 149,
-    "schemaHash": "aad92760d3d4f953"
+    "version": 150,
+    "schemaHash": "de5e30570ae90574"
   },
   "presets": {
     "str": {

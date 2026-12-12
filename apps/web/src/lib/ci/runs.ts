@@ -59,7 +59,7 @@ import { repoInstallationId } from "@/lib/ecode/provider-config"
 import { writePullRequestChecks, type CheckInput } from "@/lib/integrations/pr-checks"
 import { writeCommitCheck } from "@/lib/merge-train/commit-checks"
 import { appBaseUrl } from "@/lib/notification-email-policy"
-import { jobDiff, rollupOf, runState, runnerLabels } from "@/lib/ci/state"
+import { conclusionOf, jobDiff, rollupOf, runState, runnerLabels } from "@/lib/ci/state"
 import { withRepoRequired } from "@/lib/ci/required"
 import { prefixWorkflowChecks } from "@/lib/ci/check-names"
 import { capStoredSteps } from "@/lib/ci/sync-cap"
@@ -326,6 +326,7 @@ async function startOneRun(repo: RepoRow, input: StartRunInput, source: Pipeline
         pullRequestId: input.pullRequestId ?? null,
         mergeTrainId,
         state: errors.length > 0 ? `failure` : `pending`,
+        conclusion: errors.length > 0 ? `failure` : null,
         error: errors.length > 0 ? errors.join(`\n`).slice(0, 4000) : null,
         rerunOf: input.rerunOf ?? null,
         createdByUserId: input.createdByUserId ?? null,
@@ -381,7 +382,10 @@ async function startOneRun(repo: RepoRow, input: StartRunInput, source: Pipeline
     }
     const rollup = plan.jobs.length === 0 ? `success` : rollupOf(outcome.state.jobs)
     if (rollup !== `pending`) {
-      await tx.update(ciRuns).set({ state: rollup, completedAt: now }).where(eq(ciRuns.id, run.id))
+      await tx
+        .update(ciRuns)
+        .set({ state: rollup, conclusion: conclusionOf(rollup, outcome.state.jobs), completedAt: now })
+        .where(eq(ciRuns.id, run.id))
     }
     return run.id
   })
@@ -673,10 +677,11 @@ async function applyToRun(
       changed.push(row.id)
     }
     const rollup = rollupOf(outcome.state.jobs)
-    if (rollup !== run.state || (rollup !== `pending` && !run.completedAt)) {
+    const conclusion = conclusionOf(rollup, outcome.state.jobs)
+    if (rollup !== run.state || conclusion !== (run.conclusion ?? null) || (rollup !== `pending` && !run.completedAt)) {
       await tx
         .update(ciRuns)
-        .set({ state: rollup, completedAt: rollup === `pending` ? null : run.completedAt ?? now })
+        .set({ state: rollup, conclusion, completedAt: rollup === `pending` ? null : run.completedAt ?? now })
         .where(eq(ciRuns.id, runId))
     }
     return { changed, outcome, teamId: run.teamId }
@@ -1144,7 +1149,7 @@ export async function rerunRun(args: { runId: string; failedOnly: boolean; userI
       )
     }
     if (old.length === 0 || old.every(keep)) {
-      await tx.update(ciRuns).set({ state: `success`, completedAt: now }).where(eq(ciRuns.id, next.id))
+      await tx.update(ciRuns).set({ state: `success`, conclusion: `success`, completedAt: now }).where(eq(ciRuns.id, next.id))
     }
     return next.id
   })

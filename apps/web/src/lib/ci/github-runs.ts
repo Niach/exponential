@@ -113,6 +113,14 @@ export function githubRunState(status: string | null | undefined, conclusion: st
   return conclusion === `success` || conclusion === `skipped` || conclusion === `neutral` ? `success` : `failure`
 }
 
+/** #EXP-2724: a GitHub run's `ci_runs.conclusion`: null until completed,
+ *  GitHub's `cancelled` stays cancelled, the rest follow `githubRunState`. */
+export function githubRunConclusion(status: string | null | undefined, conclusion: string | null | undefined): `success` | `failure` | `cancelled` | null {
+  const state = githubRunState(status, conclusion)
+  if (state === `pending`) return null
+  return conclusion === `cancelled` ? `cancelled` : state
+}
+
 /** The steps of a GitHub job as our runner's `CiStepState`s (epoch ms). */
 export function stepsFromGithub(steps: GithubWorkflowJob[`steps`]): CiStepState[] {
   return (steps ?? []).slice(0, 256).flatMap((step) => {
@@ -180,6 +188,7 @@ export async function ingestWorkflowRun(args: {
       mergeTrainId: await linkedTrainId(repo.id, run.head_branch),
       pullRequestId: prs.find((pr) => pr.repositoryId === repo.id)?.id ?? null,
       state: githubRunState(status, run.conclusion),
+      conclusion: githubRunConclusion(status, run.conclusion),
       createdByUserId: createdBy,
       startedAt,
       completedAt,
@@ -352,7 +361,7 @@ export async function rerunGithubRun(run: CiRun, failedOnly: boolean): Promise<s
   const res = await githubFetch(path, { method: `POST`, headers: githubApiHeaders(token) })
   if (res.status === 403 || res.status === 404) throw new TRPCError({ code: `PRECONDITION_FAILED`, message: ACTIONS_WRITE_MESSAGE(fullName) })
   if (!res.ok) throw new TRPCError({ code: `BAD_GATEWAY`, message: `GitHub refused the re-run (${res.status}): ${await githubErrorMessage(res)}` })
-  await db.update(ciRuns).set({ state: `pending`, completedAt: null }).where(eq(ciRuns.id, run.id))
+  await db.update(ciRuns).set({ state: `pending`, conclusion: null, completedAt: null }).where(eq(ciRuns.id, run.id))
   return run.id
 }
 

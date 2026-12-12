@@ -33,15 +33,28 @@ const STATUS_TONE = (status: CiRunStatus): CiTone => CI_STATUS_TONES[status].ton
  *  failing conclusions; a run's page still counts it here). */
 const stopped = (job: CiJobLike): boolean => isFailingCheck(job) || (job.status === `completed` && job.conclusion === `cancelled`)
 
-/** The run's status for its first tile. */
-export function ciRunStatus(state: string, jobs: readonly CiJobLike[]): { status: CiRunStatus; tone: CiTone } {
+/** #EXP-2724: `ci_runs.conclusion`, what the server stores beside `state`
+ *  (null while pending): failure unless every stopped job was cancelled. */
+export type CiRunConclusion = `success` | `failure` | `cancelled`
+
+/** #EXP-2724: the conclusion the server writes for a run's rollup `state`
+ *  over its jobs (the same rule `ciRunStatus` derives from the jobs). */
+export function ciRunConclusion(state: string, jobs: readonly CiJobLike[]): CiRunConclusion | null {
+  if (state === `pending`) return null
+  if (state === `success`) return `success`
+  const failing = jobs.filter(stopped)
+  return failing.length > 0 && failing.every((job) => job.conclusion === `cancelled`) ? `cancelled` : `failure`
+}
+
+const CONCLUSION_STATUS: Record<CiRunConclusion, CiRunStatus> = { success: `passed`, failure: `failed`, cancelled: `cancelled` }
+
+/** The run's status for its first tile. #EXP-2724: a finished run's stored
+ *  `conclusion` decides (its jobs may not be synced); null = the jobs. */
+export function ciRunStatus(state: string, jobs: readonly CiJobLike[], conclusion?: string | null): { status: CiRunStatus; tone: CiTone } {
   let status: CiRunStatus
   if (state === `pending`) status = jobs.some((job) => job.status === `in_progress`) ? `running` : `queued`
-  else if (state === `success`) status = `passed`
-  else {
-    const failing = jobs.filter(stopped)
-    status = failing.length > 0 && failing.every((job) => job.conclusion === `cancelled`) ? `cancelled` : `failed`
-  }
+  else if (conclusion && conclusion in CONCLUSION_STATUS) status = CONCLUSION_STATUS[conclusion as CiRunConclusion]
+  else status = CONCLUSION_STATUS[ciRunConclusion(state, jobs)!]
   return { status, tone: STATUS_TONE(status) }
 }
 
@@ -235,13 +248,13 @@ const DOT: Record<CiTone, string> = {
 /** The chip strip under the title: status (with its dot) · ref → base ·
  *  sha · #PR · author · duration · runners; a chip without data is left out. */
 export function ciRunChips(input: {
-  run: { state: string; sha: string; ref: string | null; startedAt: string | null; completedAt: string | null }
+  run: { state: string; conclusion?: string | null; sha: string; ref: string | null; startedAt: string | null; completedAt: string | null }
   jobs: ReadonlyArray<CiJobLike & { runnerLabel: string | null }>
   pullRequest: { number: number; base: string } | null
   author: string | null
   now: Date | string
 }): CiRunChip[] {
-  const { status, tone } = ciRunStatus(input.run.state, input.jobs)
+  const { status, tone } = ciRunStatus(input.run.state, input.jobs, input.run.conclusion)
   const started = msOf(input.run.startedAt)
   const end = msOf(input.run.completedAt) ?? (typeof input.now === `string` ? Date.parse(input.now) : input.now.getTime())
   const runners = [...new Set(input.jobs.flatMap((job) => (job.runnerLabel ? [job.runnerLabel] : [])))]
