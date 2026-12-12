@@ -5,6 +5,7 @@ release together from a `eui-v<version>` tag (`packages/exponential-ui/release/R
 
 ## Unreleased
 
+- #EXP-2622: a Row whose `trailing` slot child is hidden by a `visible` lays its meta out flush, as without the slot ×5: the expander hoists a `$wrap` part's children's `visible` onto the wrapper, so no empty centring Box keeps a gap (row-meta.json `sameEnd`).
 - #EXP-2202: a Row's `meta` keeps its natural width (`flexShrink: 0`); a long title or subtitle takes the ellipsis; row-meta.json replayed in Chromium.
 - #EXP-2206: a skipped TraceItem's title is the muted title, never struck through (theme-recipes.json pins it).
 - #VAPP-305: markdown-inline.json `documentPaint.codeFallback`.
