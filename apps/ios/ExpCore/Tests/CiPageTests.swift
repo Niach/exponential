@@ -175,12 +175,66 @@ final class CiPageRowsTests: XCTestCase {
                 conclusion: "failure", createdAt: "x", updatedAt: "x", provider: "github"
             ).save(db)
         }
-        let input = try pool.read { db in try CiPage.fetchRows(db) }
+        let now = try XCTUnwrap(WireTimestamps.parse("2026-11-28T09:00:00.000Z"))
+        let input = try pool.read { db in try CiPage.fetchRows(db, now: now) }
         XCTAssertEqual(input.runs.map(\.provider), ["github"])
         XCTAssertEqual(input.runs.first?.title, "Pricing page copy")
         XCTAssertEqual(input.users, [CiPage.User(id: "u-me", name: "Mara Lind", image: nil)])
         XCTAssertEqual(input.jobs.first?.runsOn, ["linux"])
         // #EXP-2665: a finished run runs no job: no CI badge.
         XCTAssertEqual(CiPage.runningJobs(runs: input.runs, jobs: input.jobs), NavBadges.Value(count: 0, tone: .muted))
+    }
+
+    // #EXP-2722: ci-page.json's window, pinned.
+    func testRecentDaysIsTheFixtures() throws {
+        let limits = try XCTUnwrap(try ciFixture("ci-page.json")["limits"] as? [String: Any])
+        XCTAssertEqual(limits["recentDays"] as? Int, CiPage.recentDays)
+    }
+
+    /// #EXP-2722: many finished runs with completed jobs (98k on prod ran
+    /// Android out of heap). The page reads only its window's runs and their
+    /// jobs; the badge only the running jobs of the pending runs.
+    func testNeverReadsEveryJob() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("ci-page-window-\(UUID().uuidString).sqlite")
+        let pool = try DatabasePool(path: url.path)
+        try DatabaseManager.runMigrations(on: pool)
+        try pool.write { db in
+            func run(_ id: String, state: String, startedAt: String?, createdAt: String) throws {
+                try CiRunEntity(
+                    id: id, teamId: "t", repositoryId: "repo", number: 1, name: "ci", state: state,
+                    startedAt: startedAt, createdAt: createdAt, updatedAt: "x"
+                ).save(db)
+            }
+            func job(_ id: String, run: String, status: String) throws {
+                try CiJobEntity(id: id, teamId: "t", runId: run, check: id, status: status, createdAt: "x", updatedAt: "x").save(db)
+            }
+            for n in 0 ..< 200 {
+                try run("old\(n)", state: "success", startedAt: "2026-10-01 10:00:00+00", createdAt: "2026-10-01 09:59:00+00")
+                for k in 0 ..< 5 { try job("old\(n)-\(k)", run: "old\(n)", status: "completed") }
+            }
+            try run("recent", state: "failure", startedAt: nil, createdAt: "2026-12-10T08:00:00.000Z")
+            try job("recent-1", run: "recent", status: "completed")
+            try run("live", state: "pending", startedAt: "2026-09-01T00:00:00Z", createdAt: "2026-09-01T00:00:00Z")
+            try job("live-1", run: "live", status: "in_progress")
+            try job("live-2", run: "live", status: "queued")
+            try job("live-3", run: "live", status: "completed")
+        }
+        let now = try XCTUnwrap(WireTimestamps.parse("2026-12-11T12:00:00.000Z"))
+        let input = try pool.read { db in try CiPage.fetchRows(db, now: now) }
+        XCTAssertEqual(Set(input.runs.map(\.id)), ["recent", "live"])
+        XCTAssertEqual(Set(input.jobs.map(\.id)), ["recent-1", "live-1", "live-2", "live-3"])
+
+        var jobReads: [String] = []
+        let badge = try pool.read { db -> NavBadges.Value in
+            db.trace { event in
+                let sql = event.expandedDescription
+                if sql.hasPrefix("SELECT"), sql.contains("FROM \"ci_jobs\"") { jobReads.append(sql) }
+            }
+            defer { db.trace(options: [], nil) }
+            return try CiPage.badgeRows(db)
+        }
+        XCTAssertEqual(badge, NavBadges.Value(count: 1, tone: .muted))
+        XCTAssertFalse(jobReads.isEmpty)
+        for sql in jobReads { XCTAssertTrue(sql.contains("'in_progress'"), "the badge reads every job: \(sql)") }
     }
 }
