@@ -81,19 +81,23 @@ interface PaneProps {
   onCount?: (page: string, count: number) => void
 }
 
-const PaneContext = { current: null as null | Omit<PaneProps, `page` | `filter`> }
+// The host's live callbacks/state the node cannot carry. The resolved team
+// rides the node itself (`team`): #EXP-2616, a cold load renders before the
+// teams sync, and a team read from here never repainted the pane.
+const PaneContext = { current: null as null | Omit<PaneProps, `page` | `filter` | `teamSlug`> }
 
 function PanePainter({ props, rootProps }: ExtensionComponentProps) {
   const host = PaneContext.current
   const page = typeof props.page === `string` ? props.page : ``
   const filter = typeof props.filter === `string` ? props.filter : ``
+  const teamSlug = typeof props.team === `string` ? props.team : ``
   if (!host || !page) return null
   const words = settingsSearchWords(filter)
   const body = (
     <SettingsPageBody
       page={page}
       sub={filter ? null : host.sub}
-      teamSlug={host.teamSlug}
+      teamSlug={teamSlug}
       search={filter ? {} : host.search}
       userId={host.userId}
     />
@@ -125,6 +129,7 @@ const PANE_EXTENSION = defineReactExtension({
         props: {
           page: { type: `string`, required: true, description: `The page id.` },
           filter: { type: `string`, description: `The search query (filter mode).` },
+          team: { type: `string`, description: `The resolved team's slug ('' = not synced yet), so its arrival repaints.` },
           sub: { type: `string`, description: `The page's open sub-page ('' = none).` },
           route: { type: `string`, description: `The page's search params (JSON), so a change repaints.` },
         },
@@ -247,10 +252,11 @@ function head(title: string, description: string): NestedNode {
   } as NestedNode
 }
 
-function pane(page: string, filter?: string, state?: { sub: string | null; search: Record<string, unknown> }): NestedNode {
-  // `sub` + `route` ride the node so the surface repaints the pane when only
-  // the sub-page or the page's search changes (a board row inside All boards).
-  const props = filter ? { page, filter } : { page, sub: state?.sub ?? ``, route: JSON.stringify(state?.search ?? {}) }
+function pane(page: string, team: string | null, filter?: string, state?: { sub: string | null; search: Record<string, unknown> }): NestedNode {
+  // `team`, `sub` + `route` ride the node so the surface repaints the pane
+  // when only the team resolves (a cold load, #EXP-2616), the sub-page or the
+  // page's search changes (a board row inside All boards).
+  const props = filter ? { page, team: team ?? ``, filter } : { page, team: team ?? ``, sub: state?.sub ?? ``, route: JSON.stringify(state?.search ?? {}) }
   return { id: `settings-pane-${page.replace(/[^a-zA-Z0-9]/g, `_`)}${filter ? `-f` : ``}`, component: `SettingsPane`, props } as NestedNode
 }
 
@@ -270,7 +276,7 @@ function resultBody(input: TreeInput): NestedNode[] {
         component: `Section`,
         props: { title: result.title, actionLabel: SETTINGS_SEARCH_COPY.open },
         on: { action: { event: { name: EVENTS.open, context: { page: result.page } } } },
-        children: [pane(result.page, input.state.query)],
+        children: [pane(result.page, input.teamSlug, input.state.query)],
       }) as NestedNode
   )
   return input.noMatch ? [...empty, ...groups] : groups
@@ -281,7 +287,7 @@ function wideTree(input: TreeInput): NestedNode {
   const right: NestedNode[] = input.results
     ? [head(input.resultHead!.title, input.noMatch ? `` : input.resultHead!.caption), ...resultBody(input)]
     : input.page
-      ? [head(title, description), pane(input.page, undefined, input.state)]
+      ? [head(title, description), pane(input.page, input.teamSlug, undefined, input.state)]
       : []
   return dialogFrame({
     id: `settings-shell`,
@@ -317,7 +323,7 @@ function phoneTree(input: TreeInput): NestedNode {
       on: { back: { event: { name: EVENTS.back } } },
       children: [
         ...(description ? [{ id: `settings-head-description`, component: `Text`, props: { text: description, variant: `muted` }, style: { paddingHorizontal: 4 } }] : []),
-        pane(input.page, undefined, input.state),
+        pane(input.page, input.teamSlug, undefined, input.state),
       ],
     } as NestedNode)
   }
@@ -467,7 +473,7 @@ function OpenSettingsDialog({ state, routeTeamSlug, userId }: { state: SettingsD
   const onCount = useCallback((id: string, count: number) => {
     setCounts((current) => (current[id] === count ? current : { ...current, [id]: count }))
   }, [])
-  PaneContext.current = { teamSlug: teamSlug ?? ``, userId, sub: state.sub, search: state.search, onCount }
+  PaneContext.current = { userId, sub: state.sub, search: state.search, onCount }
 
   const onAction = (event: SurfaceActionEvent) => {
     const payload = (event.payload ?? {}) as Record<string, unknown>
