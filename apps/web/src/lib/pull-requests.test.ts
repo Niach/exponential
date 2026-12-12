@@ -106,7 +106,7 @@ vi.mock(`@/lib/pr-pictures`, () => ({
 }))
 vi.mock(`@/lib/pr-ui-guard`, async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/pr-ui-guard")>()),
-  compareChangedPaths: vi.fn(async () => []),
+  compareChangedFiles: vi.fn(async () => []),
 }))
 vi.mock(`@/lib/trpc/repositories`, () => ({
   effectiveDefaultBranch: (repo: { defaultBranch: string; defaultBranchOverride: string | null }) =>
@@ -121,7 +121,7 @@ import * as gh from "@/lib/integrations/github-pr"
 import * as sync from "@/lib/integrations/pr-sync"
 import * as stacks from "@/lib/pr-stacks"
 import { patchPullDescription } from "@/lib/trpc/pr-update"
-import { compareChangedPaths } from "@/lib/pr-ui-guard"
+import { compareChangedFiles } from "@/lib/pr-ui-guard"
 import { compareCommitMessages, linkedIssuesOfPullRequest, loadPrPictures } from "@/lib/pr-pictures"
 import { prDefaultIssueIds } from "@/lib/sessions/pr-issues"
 import { _clearPrActorClaims, takePrOpenClaim } from "@/lib/integrations/pr-actor-claims"
@@ -308,14 +308,14 @@ describe(`openPullRequest`, () => {
   // tool's warning) and the merge train holds the PR until they have one.
   it(`opens a UI diff without a labelled picture and names the missing platforms`, async () => {
     chatOf([picture(`web-mobile nav`)])
-    vi.mocked(compareChangedPaths).mockResolvedValueOnce([
-      `apps/web/src/components/nav.tsx`,
-      `apps/ios/Sources/Nav.swift`,
-      `README.md`,
+    vi.mocked(compareChangedFiles).mockResolvedValueOnce([
+      { path: `apps/web/src/components/nav.tsx` },
+      { path: `apps/ios/Sources/Nav.swift` },
+      { path: `README.md` },
     ])
     const opened = await openPullRequest({ userId: `u-1`, callerSessionId: `sess-1`, title: `Nav` })
     expect(opened.missingPictures).toEqual([`ios`])
-    expect(compareChangedPaths).toHaveBeenCalledWith(
+    expect(compareChangedFiles).toHaveBeenCalledWith(
       expect.objectContaining({ repo: `o/r`, base: `master`, head: `exp/chat-abcd1234`, token: `tok` })
     )
     expect(gh.createPullRequest).toHaveBeenCalled()
@@ -323,9 +323,9 @@ describe(`openPullRequest`, () => {
 
   it(`notRun is kept on the PR row and closes the body, but never covers its platform`, async () => {
     chatOf([picture(`web nav`)])
-    vi.mocked(compareChangedPaths).mockResolvedValueOnce([
-      `apps/web/src/components/nav.tsx`,
-      `apps/android/app/src/main/Nav.kt`,
+    vi.mocked(compareChangedFiles).mockResolvedValueOnce([
+      { path: `apps/web/src/components/nav.tsx` },
+      { path: `apps/android/app/src/main/Nav.kt` },
     ])
     const opened = await openPullRequest({
       userId: `u-1`,
@@ -355,7 +355,7 @@ describe(`openPullRequest`, () => {
 
   it(`a failed compare never blocks the PR`, async () => {
     chatOf([])
-    vi.mocked(compareChangedPaths).mockRejectedValueOnce(new Error(`GitHub returned 502`))
+    vi.mocked(compareChangedFiles).mockRejectedValueOnce(new Error(`GitHub returned 502`))
     const warn = vi.spyOn(console, `warn`).mockImplementation(() => {})
     await openPullRequest({ userId: `u-1`, callerSessionId: `sess-1`, title: `Nav` })
     expect(gh.createPullRequest).toHaveBeenCalled()
@@ -386,7 +386,7 @@ describe(`openPullRequest`, () => {
       expect(result.number).toBe(1)
       expect(opened).toEqual([{ token: ``, base: `main` }])
       expect(resolveGatedRepoToken).not.toHaveBeenCalled()
-      expect(compareChangedPaths).not.toHaveBeenCalled()
+      expect(compareChangedFiles).not.toHaveBeenCalled()
       expect(compareCommitMessages).not.toHaveBeenCalled()
     } finally {
       setForgeForTests(null)
@@ -405,7 +405,7 @@ describe(`openPullRequest`, () => {
 
   it(`a sealed card's clear pictures pass the UI gate and land in the body by label`, async () => {
     await sealedChat([sealedSurface({ pictures: [{ label: `web nav`, attachmentId: `att-sealed` }] })])
-    vi.mocked(compareChangedPaths).mockResolvedValueOnce([`apps/web/src/components/nav.tsx`])
+    vi.mocked(compareChangedFiles).mockResolvedValueOnce([{ path: `apps/web/src/components/nav.tsx` }])
     await openPullRequest({ userId: `u-1`, callerSessionId: `sess-1`, title: `Nav` })
     expect(gh.createPullRequest).toHaveBeenCalledWith(
       expect.objectContaining({ body: `Nav\n\n**web** · [web nav](https://exp.example/api/attachments/att-sealed)${FOOTER}` })
@@ -417,7 +417,7 @@ describe(`openPullRequest`, () => {
       sealedSurface({ result: false, pictures: [{ label: `web nav`, attachmentId: `att-chat` }] }),
       sealedSurface({ result: true, pictures: [{ label: `web nav` }] }),
     ])
-    vi.mocked(compareChangedPaths).mockResolvedValueOnce([`apps/web/src/components/nav.tsx`])
+    vi.mocked(compareChangedFiles).mockResolvedValueOnce([{ path: `apps/web/src/components/nav.tsx` }])
     const opened = await openPullRequest({ userId: `u-1`, callerSessionId: `sess-1`, title: `Nav` })
     expect(opened.missingPictures).toEqual([`web`])
   })
