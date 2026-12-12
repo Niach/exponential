@@ -307,7 +307,8 @@ describe(`shape route handler`, () => {
     expect(proxyElectricRequest).toHaveBeenCalledWith(
       originUrl,
       request.signal,
-      `gzip, deflate`
+      `gzip, deflate`,
+      undefined
     )
   })
 })
