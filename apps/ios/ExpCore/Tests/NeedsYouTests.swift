@@ -141,7 +141,8 @@ final class NeedsYouTests: XCTestCase {
 
     /// #EXP-1710 (merge-train.json NEEDS YOU): `auto` mode drops the ready
     /// rows, `approval` keeps them; a stuck PR is ONE pr row with its
-    /// actions in either mode; a person's Hold is none.
+    /// actions in either mode; #EXP-2739: a person's Hold is a row too
+    /// (`Waiting for you on #N`, Resume first).
     func testMergeTrainRows() throws {
         let now = try XCTUnwrap(WireTimestamps.parse("2027-01-15T10:00:00.000Z")).timeIntervalSince1970 * 1000
         let sessions = [
@@ -165,7 +166,7 @@ final class NeedsYouTests: XCTestCase {
         let auto = NeedsYou.rows(
             now: now, me: "me", sessions: sessions, messages: [], pullRequests: prs, mergeMode: "auto", owner: true
         )
-        XCTAssertEqual(auto.map(\.messageId).sorted(), ["offline", "stuck"])
+        XCTAssertEqual(auto.map(\.messageId).sorted(), ["offline", "person", "stuck"])
         let stuck = try XCTUnwrap(auto.first { $0.messageId == "stuck" })
         XCTAssertEqual(stuck.title, "Auto-merge stuck on #12")
         XCTAssertEqual(stuck.meta, "3 bounces")
@@ -173,11 +174,16 @@ final class NeedsYouTests: XCTestCase {
         XCTAssertEqual(stuck.opens, .results)
         XCTAssertEqual(stuck.actions, [.retry, .mergeNow, .closePr])
         XCTAssertEqual(auto.first { $0.messageId == "offline" }?.meta, "Device offline")
+        let held = try XCTUnwrap(auto.first { $0.messageId == "person" })
+        XCTAssertEqual(held.title, "Waiting for you on #13")
+        XCTAssertEqual(held.meta, "On hold")
+        XCTAssertEqual(held.actions, [.resume, .mergeNow, .closePr])
         let approval = NeedsYou.rows(
             now: now, me: "me", sessions: sessions, messages: [], pullRequests: prs, mergeMode: "approval", owner: false
         )
-        XCTAssertEqual(approval.map(\.messageId).sorted(), ["offline", "ready", "stuck"])
+        XCTAssertEqual(approval.map(\.messageId).sorted(), ["offline", "person", "ready", "stuck"])
         XCTAssertEqual(approval.first { $0.messageId == "stuck" }?.actions, [.retry, .closePr])
+        XCTAssertEqual(approval.first { $0.messageId == "person" }?.actions, [.resume, .closePr])
         XCTAssertEqual(approval.first { $0.messageId == "ready" }?.actions, [])
     }
 
