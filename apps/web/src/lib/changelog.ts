@@ -25,6 +25,18 @@ export interface ChangelogEntry {
 // Newest first.
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: `2026-12-11-steadier-under-load`,
+    date: `2026-12-11`,
+    title: `A steadier desktop under load, live apps, and MCP events`,
+    summary: `Desktop and CLI 0.14.204 and Android 0.14.175: the desktop stays responsive under load and keeps slow work off its main thread, apps and MCP clients follow the team's events live, and Android sheets with lists scroll calmly; Android no longer runs out of memory at startup on a big CI history.`,
+    body: `- **Steadier desktop**: under load the desktop redraws only what changed, switching boards answers faster, and saving settings, starting a hosted run, the speech worker and removing an account no longer block the window.
+- **Keyboard**: Tab walks the desktop's controls with nothing focused, and Enter or Space opens a row's picker.
+- **Live apps and MCP events**: apps listen to and emit team events, a board's kanban stays live inside MCP Apps hosts, and MCP clients can poll, stream or receive webhooks for events.
+- **Quieter tabs**: tabs and segmented controls slide their indicator, and menus can pick several items.
+- **Android**: bottom sheets with a list no longer bounce, lock up or close on a fling, and an untitled plan page is named by its heading.
+- **Fix**: the CI badge reads only running jobs, so Android starts again on a team with a long CI history.`,
+  },
+  {
     id: `2026-12-10-local-genui-models`,
     date: `2026-12-10`,
     title: `Private local models for generated UI`,

@@ -50,13 +50,16 @@ pub(crate) struct ChangelogEntry {
 /// The head entry of the web `CHANGELOG` — see the module docs: this is a
 /// verbatim mirror, gated by a web-side test.
 pub(crate) const LATEST: ChangelogEntry = ChangelogEntry {
-    id: "2026-12-10-local-genui-models",
-    date: "2026-12-10",
-    title: "Private local models for generated UI",
-    summary: "Desktop and CLI 0.14.203: a device can generate UI with your own local model, shared only with you over P2P, with Claude Haiku as the fallback.",
-    body: r##"- **Local genUI models**: import a model on your device; it runs on a pinned llama-server, always grammar-constrained, and only you can use it over P2P.
-- **Fallback**: when the local model can't answer, Claude Haiku takes over.
-- **Steadier sessions**: settings overlays stay on top, skills that are on by default reach every session, and an ended session is reported once."##,
+    id: "2026-12-11-steadier-under-load",
+    date: "2026-12-11",
+    title: "A steadier desktop under load, live apps, and MCP events",
+    summary: "Desktop and CLI 0.14.204 and Android 0.14.175: the desktop stays responsive under load and keeps slow work off its main thread, apps and MCP clients follow the team's events live, and Android sheets with lists scroll calmly; Android no longer runs out of memory at startup on a big CI history.",
+    body: r##"- **Steadier desktop**: under load the desktop redraws only what changed, switching boards answers faster, and saving settings, starting a hosted run, the speech worker and removing an account no longer block the window.
+- **Keyboard**: Tab walks the desktop's controls with nothing focused, and Enter or Space opens a row's picker.
+- **Live apps and MCP events**: apps listen to and emit team events, a board's kanban stays live inside MCP Apps hosts, and MCP clients can poll, stream or receive webhooks for events.
+- **Quieter tabs**: tabs and segmented controls slide their indicator, and menus can pick several items.
+- **Android**: bottom sheets with a list no longer bounce, lock up or close on a fling, and an untitled plan page is named by its heading.
+- **Fix**: the CI badge reads only running jobs, so Android starts again on a team with a long CI history."##,
 };
 
 /// Whether the rail's "What's new" card renders, given the stored

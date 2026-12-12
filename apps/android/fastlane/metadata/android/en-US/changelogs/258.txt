@@ -1,0 +1,4 @@
+- Starts again on a team with a long CI history
+- Bottom sheets with a list scroll calmly and never close on a fling
+- Untitled plan pages are named by their heading
+- Apps follow the team's events live
