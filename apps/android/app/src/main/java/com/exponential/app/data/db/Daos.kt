@@ -1168,14 +1168,54 @@ data class CiJobPageRow(
     val provider: String,
 )
 
+/** #ERR-52: a `ci_jobs` row as the run page reads it; `steps` over
+ *  [CI_JOB_STEPS_READ_MAX] chars reads as `[]` (no step statuses) so one
+ *  oversized row never overflows a 2 MB CursorWindow. */
+data class CiJobRunRow(
+    val id: String,
+    val runId: String,
+    val key: String,
+    val check: String,
+    val position: Int?,
+    val status: String,
+    val conclusion: String?,
+    val reason: String?,
+    val runnerDeviceId: String?,
+    val runsOn: String?,
+    val needs: String?,
+    val steps: String?,
+    val startedAt: String?,
+    val completedAt: String?,
+    val provider: String,
+)
+
+/** #ERR-52: a held queued job as `prHeld` reads it. */
+data class CiJobHeldRow(val runId: String, val status: String, val position: Int?, val heldBy: String?, val heldReason: String?)
+
+/** #ERR-52: the longest `steps` / `needs` / `runs_on` text the run page reads
+ *  (chars); the server caps the synced `steps` at 64 KiB, so this only trips
+ *  on a row synced before that cap. */
+const val CI_JOB_STEPS_READ_MAX = 262_144
+
 /** #EXP-2722: a `ci_jobs` row as the repository's CI section reads it. */
 data class CiJobStatusRow(val runId: String, val status: String, val conclusion: String?, val check: String)
 
 // #EXP-1617 / #EXP-1804: the jobs of every run (the run page, the CI page).
 @Dao
 interface CiJobDao {
-    @Query("SELECT * FROM ci_jobs WHERE run_id = :runId ORDER BY position, id")
-    fun observeByRun(runId: String): Flow<List<CiJobEntity>>
+    /** #ERR-52: one run's jobs, only the run page's columns, the JSON ones
+     *  bounded ([CI_JOB_STEPS_READ_MAX]): never `SELECT *` (a 2 MB+ row threw
+     *  SQLiteBlobTooBigException and crashed the page). */
+    @Query(
+        "SELECT id, run_id AS runId, `key`, `check`, position, status, conclusion, reason, " +
+            "runner_device_id AS runnerDeviceId, " +
+            "CASE WHEN length(runs_on) <= $CI_JOB_STEPS_READ_MAX THEN runs_on ELSE '[]' END AS runsOn, " +
+            "CASE WHEN length(needs) <= $CI_JOB_STEPS_READ_MAX THEN needs ELSE '[]' END AS needs, " +
+            "CASE WHEN length(steps) <= $CI_JOB_STEPS_READ_MAX THEN steps ELSE '[]' END AS steps, " +
+            "started_at AS startedAt, completed_at AS completedAt, provider " +
+            "FROM ci_jobs WHERE run_id = :runId ORDER BY position, id",
+    )
+    fun observeByRun(runId: String): Flow<List<CiJobRunRow>>
 
     /** #EXP-1617 (repo-ci.json) + #EXP-2722: the statuses of the jobs the
      *  repository's CI section reads: its newest [maxRuns] runs (Runs) and
@@ -1214,8 +1254,11 @@ interface CiJobDao {
     fun observeRunningCount(): Flow<Int>
 
     /** #EXP-2512: the queued jobs of these runs a runner declined (held). */
-    @Query("SELECT * FROM ci_jobs WHERE run_id IN (:runIds) AND status = 'queued' AND held_reason IS NOT NULL")
-    fun observeHeld(runIds: List<String>): Flow<List<CiJobEntity>>
+    @Query(
+        "SELECT run_id AS runId, status, position, held_by AS heldBy, held_reason AS heldReason " +
+            "FROM ci_jobs WHERE run_id IN (:runIds) AND status = 'queued' AND held_reason IS NOT NULL",
+    )
+    fun observeHeld(runIds: List<String>): Flow<List<CiJobHeldRow>>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(item: CiJobEntity)

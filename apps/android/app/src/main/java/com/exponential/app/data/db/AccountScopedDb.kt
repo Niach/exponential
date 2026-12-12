@@ -1,5 +1,7 @@
 package com.exponential.app.data.db
 
+import android.database.sqlite.SQLiteBlobTooBigException
+import com.exponential.app.Observability
 import com.exponential.app.data.auth.AuthRepository
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -33,7 +35,22 @@ fun <T> Flow<ExponentialDatabase?>.scopedQuery(
     empty: T,
     query: (ExponentialDatabase) -> Flow<T>,
 ): Flow<T> = flatMapLatest { db ->
-    if (db == null) flowOf(empty) else query(db).catch { e -> if (isClosedDatabase(db, e)) emit(empty) else throw e }
+    if (db == null) {
+        flowOf(empty)
+    } else {
+        query(db).catch { e ->
+            when {
+                isClosedDatabase(db, e) -> emit(empty)
+                e is SQLiteBlobTooBigException -> {
+                    // #ERR-52: a synced row too big for a CursorWindow
+                    // degrades the screen to empty instead of killing the app.
+                    Observability.nonFatal("scopedQuery", "a row is too big to read; showing none", e)
+                    emit(empty)
+                }
+                else -> throw e
+            }
+        }
+    }
 }
 
 /**

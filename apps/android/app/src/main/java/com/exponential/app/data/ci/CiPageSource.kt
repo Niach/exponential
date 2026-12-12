@@ -1,7 +1,7 @@
 package com.exponential.app.data.ci
 
 import com.exponential.app.data.auth.AuthRepository
-import com.exponential.app.data.db.CiJobEntity
+import com.exponential.app.data.db.CiJobRunRow
 import com.exponential.app.data.db.CiJobPageRow
 import com.exponential.app.data.db.CiRunEntity
 import com.exponential.app.data.db.DatabaseHolder
@@ -233,7 +233,7 @@ internal fun CiJobPageRow.toPageJob(): CiPage.Job = CiPage.Job(
 )
 
 /** The run page's jobs (one run's rows, [com.exponential.app.data.db.CiJobDao.observeByRun]). */
-internal fun CiJobEntity.toPageJob(): CiPage.Job = CiPage.Job(
+internal fun CiJobRunRow.toPageJob(): CiPage.Job = CiPage.Job(
     id = id,
     runId = runId,
     check = check,
