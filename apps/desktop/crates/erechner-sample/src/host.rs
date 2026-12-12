@@ -12,6 +12,7 @@ use std::sync::{Arc, Mutex};
 use eengine::express::{ExpressApp, RunContext, RunResult};
 use eengine::ports::broker::{consent_grants, InstalledApp, LoadIssue};
 use eengine::ports::decl::PortDecl;
+use eengine::ports::inbound::{hooks_of, route, InboundRequest, Install, Refusal};
 use eengine::ports::effects::{EffectEntry, EffectOutbox, MemoryEffectStore};
 use eengine::ports::trigger::{Fire, TriggerRunner};
 use eengine::providers::BlobStore;
@@ -148,6 +149,21 @@ impl SampleHost {
             out.push((f, r));
         }
         out
+    }
+
+    /// #VAPP-325: one inbound webhook request, as the desktop's listener
+    /// hands it over: routed under the installs' `tokens` to a GRANTED
+    /// webhook port, its HMAC checked against `secret`, then that binding's
+    /// triggers fired (and what their commits fire in turn).
+    pub fn deliver(&mut self, tokens: &BTreeMap<String, String>, secret: &dyn Fn(&str, &str) -> Option<String>, req: &InboundRequest, now_ms: i64) -> Result<Vec<(Fire, RunResult)>, Refusal> {
+        let installs: Vec<Install> = self
+            .apps
+            .iter()
+            .filter_map(|(id, a)| Some(Install { app: id.clone(), token: tokens.get(id)?.clone(), hooks: hooks_of(&a.app.decls, &a.app.grants) }))
+            .collect();
+        let d = route(&installs, req, secret)?;
+        let fires = self.triggers.lock().unwrap().webhook(&d.app, &d.binding, &d.payload, now_ms);
+        Ok(self.fire(fires))
     }
 
     /// The schedule triggers due at `now_ms`.

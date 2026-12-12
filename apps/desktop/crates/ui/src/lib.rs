@@ -319,6 +319,7 @@ pub mod steer_wiring;
 pub mod enet_wiring;
 // #EXP-1950: install approval (Needs you's rows, the waiting state).
 mod install_approval;
+mod local_app_hooks;
 mod local_app_screen;
 mod local_apps;
 // EXP-1459: sealed session content (open at ingest, seal sends + answers).

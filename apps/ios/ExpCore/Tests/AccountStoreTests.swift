@@ -5,14 +5,13 @@ import XCTest
 // Per-user account identity state machine (the "logged into the wrong account"
 // fix). Two users on the same server must resolve to DISTINCT account ids (hence
 // distinct DB files); the same user re-logging in must refresh in place without
-// a wipe; a pending (pre-login) record must re-key to the per-user id; and the
-// one-shot startup migration must re-key legacy URL-keyed records.
+// a wipe; and a pending (pre-login) record must re-key to the per-user id.
+// The pre-0.14.153 startup migrations are gone (#EXP-2709): loading takes the
+// stored records as they are.
 final class AccountStoreTests: XCTestCase {
     // Mirrors AccountStore's private keychain keys (stable persisted names).
     private let keyAccounts = "accounts"
     private let keyActiveAccountId = "active_account_id"
-    private let keyMigrationV1 = "peruser_migration_v1"
-    private let keyMigrationV2 = "peruser_migration_v2"
 
     private final class FakeKeychain: KeychainStoring, @unchecked Sendable {
         private let lock = NSLock()
@@ -140,100 +139,42 @@ final class AccountStoreTests: XCTestCase {
         )
     }
 
-    // Startup migration: a legacy URL-keyed, signed-in record re-keys to its
-    // per-user id (keeping its token).
-    func testMigrationRekeysLegacyUrlKeyedAccount() throws {
+    // #EXP-2709: no startup migration runs any more. A URL-keyed signed-in
+    // record and a 4-byte id load unchanged, with no migration flag written.
+    func testLoadKeepsStoredIdsWithoutMigrationFlags() throws {
         let fake = FakeKeychain()
-        let legacyId = ServerAccount.makeId(for: url)
-        let legacy = ServerAccount(
-            id: legacyId, instanceUrl: url, token: "tok", userEmail: "a@x.com",
+        let urlKeyed = ServerAccount(
+            id: ServerAccount.makeId(for: url), instanceUrl: url, token: "tok", userEmail: "a@x.com",
             userName: "A", userId: "A", isAdmin: false, lastUsedAt: Date()
         )
-        fake.set(keyAccounts, value: String(data: try JSONEncoder().encode([legacy]), encoding: .utf8))
-        fake.set(keyActiveAccountId, value: legacyId)
-
-        let store = AccountStore(keychain: fake)
-        let perUserId = ServerAccount.makeId(instanceUrl: url, userId: "A")
-        XCTAssertEqual(store.accounts.count, 1)
-        XCTAssertEqual(store.accounts.first?.id, perUserId)
-        XCTAssertEqual(store.activeAccountId, perUserId)
-        XCTAssertEqual(store.accounts.first?.token, "tok")
-    }
-
-    // Startup migration: a legacy record signed in but with no captured userId
-    // can't be re-keyed — its token is nulled to force a clean re-login.
-    func testMigrationNullsTokenWhenUserIdUnknown() throws {
-        let fake = FakeKeychain()
-        let legacyId = ServerAccount.makeId(for: url)
-        let legacy = ServerAccount(
-            id: legacyId, instanceUrl: url, token: "tok", userEmail: nil,
+        let shortId = ServerAccount(
+            id: "abcd1234", instanceUrl: "https://other.example.com", token: "tok2", userEmail: nil,
             userName: nil, userId: nil, isAdmin: false, lastUsedAt: Date()
         )
-        fake.set(keyAccounts, value: String(data: try JSONEncoder().encode([legacy]), encoding: .utf8))
-        fake.set(keyActiveAccountId, value: legacyId)
+        fake.set(keyAccounts, value: String(data: try JSONEncoder().encode([urlKeyed, shortId]), encoding: .utf8))
+        fake.set(keyActiveAccountId, value: urlKeyed.id)
 
+        let before = fake.writeCount
         let store = AccountStore(keychain: fake)
-        XCTAssertEqual(store.accounts.count, 1)
-        XCTAssertEqual(store.accounts.first?.id, legacyId, "no userId → id unchanged")
-        XCTAssertNil(store.accounts.first?.token, "token must be cleared to force re-login")
+        XCTAssertEqual(store.accounts.map(\.id), [urlKeyed.id, "abcd1234"])
+        XCTAssertEqual(store.activeAccountId, urlKeyed.id)
+        XCTAssertEqual(store.accounts.map(\.token), ["tok", "tok2"])
+        XCTAssertEqual(fake.writeCount, before, "loading must not write")
+        XCTAssertNil(fake.raw("peruser_migration_v1"))
+        XCTAssertNil(fake.raw("peruser_migration_v2"))
     }
 
-    // v2 widening: a post-v1 install with a 4-byte (8 hex char) per-user id
-    // re-keys to the widened 8-byte (16 hex char) id, keeping its token.
-    func testMigrationV2WidensPerUserId() throws {
+    // #EXP-2709: the pre-multi-account single-account keys are ignored.
+    func testLegacySingleAccountKeysAreIgnored() {
         let fake = FakeKeychain()
-        let shortId = "abcd1234" // 8 hex chars = the legacy 4-byte width
-        let account = ServerAccount(
-            id: shortId, instanceUrl: url, token: "tok", userEmail: "a@x.com",
-            userName: "A", userId: "A", isAdmin: false, lastUsedAt: Date()
-        )
-        fake.set(keyAccounts, value: String(data: try JSONEncoder().encode([account]), encoding: .utf8))
-        fake.set(keyActiveAccountId, value: shortId)
-        fake.set(keyMigrationV1, value: "true") // v1 already ran on 0.9.2
+        fake.set("instance_url", value: url)
+        fake.set("session_token", value: "tok")
+        fake.set("user_id", value: "A")
 
         let store = AccountStore(keychain: fake)
-        let widened = ServerAccount.makeId(instanceUrl: url, userId: "A")
-        XCTAssertEqual(widened.count, 16, "widened ids are 8 bytes / 16 hex chars")
-        XCTAssertEqual(store.accounts.first?.id, widened)
-        XCTAssertEqual(store.activeAccountId, widened)
-        XCTAssertEqual(store.accounts.first?.token, "tok")
-    }
-
-    // v2 widening: a legacy pending (url-only) short id widens to the url-only
-    // 8-byte id.
-    func testMigrationV2WidensPendingId() throws {
-        let fake = FakeKeychain()
-        let shortId = "0011eeff"
-        let account = ServerAccount(
-            id: shortId, instanceUrl: url, token: nil, userEmail: nil,
-            userName: nil, userId: nil, isAdmin: false, lastUsedAt: Date()
-        )
-        fake.set(keyAccounts, value: String(data: try JSONEncoder().encode([account]), encoding: .utf8))
-        fake.set(keyActiveAccountId, value: shortId)
-        fake.set(keyMigrationV1, value: "true")
-
-        let store = AccountStore(keychain: fake)
-        XCTAssertEqual(store.accounts.first?.id, ServerAccount.makeId(for: url))
-        XCTAssertEqual(store.activeAccountId, ServerAccount.makeId(for: url))
-    }
-
-    // v2 is idempotent: an already-widened 16-char id is left untouched.
-    func testMigrationV2LeavesWidenedIdsUntouched() throws {
-        let fake = FakeKeychain()
-        let widened = ServerAccount.makeId(instanceUrl: url, userId: "A")
-        let account = ServerAccount(
-            id: widened, instanceUrl: url, token: "tok", userEmail: "a@x.com",
-            userName: "A", userId: "A", isAdmin: false, lastUsedAt: Date()
-        )
-        fake.set(keyAccounts, value: String(data: try JSONEncoder().encode([account]), encoding: .utf8))
-        fake.set(keyActiveAccountId, value: widened)
-        fake.set(keyMigrationV1, value: "true")
-        // keyMigrationV2 unset → v2 runs but must no-op on the 16-char id.
-
-        let store = AccountStore(keychain: fake)
-        XCTAssertEqual(store.accounts.count, 1)
-        XCTAssertEqual(store.accounts.first?.id, widened)
-        XCTAssertEqual(store.activeAccountId, widened)
+        XCTAssertTrue(store.accounts.isEmpty)
+        XCTAssertNil(store.activeAccountId)
+        XCTAssertEqual(fake.raw("instance_url"), url, "nothing reads or deletes them")
     }
 
     // MARK: - Destructive-persistence regressions (EXP-405)
@@ -266,7 +207,7 @@ final class AccountStoreTests: XCTestCase {
         XCTAssertEqual(recovered.accounts.first?.token, "tok")
     }
 
-    // A clean load with nothing to migrate must not rewrite the keychain at
+    // A clean load must not rewrite the keychain at
     // all — every write is exposure to write-path failures, and the share
     // extension runs this init on every share-sheet invocation.
     func testCleanInitPerformsNoWrites() throws {
@@ -278,9 +219,6 @@ final class AccountStoreTests: XCTestCase {
         )
         fake.set(keyAccounts, value: String(data: try JSONEncoder().encode([account]), encoding: .utf8))
         fake.set(keyActiveAccountId, value: account.id)
-        fake.set(keyMigrationV1, value: "true")
-        fake.set(keyMigrationV2, value: "true")
-
         let before = fake.writeCount
         let store = AccountStore(keychain: fake)
         XCTAssertEqual(store.accounts.count, 1)

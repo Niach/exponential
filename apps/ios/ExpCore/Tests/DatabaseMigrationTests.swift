@@ -153,7 +153,8 @@ final class DatabaseMigrationTests: XCTestCase {
              "v116_repositories", "v117_ci_external", "v118_ci_run_title", "v119_merge_queue",
              "v120_device_sandbox", "v121_device_models", "v122_apps_express",
              "v123_design_systems", "v124_cloud_devices", "v125_cloud_device_starter",
-             "v126_drop_ultracode_story_seen_at", "v127_ci_job_held", "v128_team_previous_slugs"]
+             "v126_drop_ultracode_story_seen_at", "v127_ci_job_held", "v128_team_previous_slugs",
+             "v129_drop_unsynced_columns"]
         )
     }
 
@@ -228,7 +229,8 @@ final class DatabaseMigrationTests: XCTestCase {
              "v116_repositories", "v117_ci_external", "v118_ci_run_title", "v119_merge_queue",
              "v120_device_sandbox", "v121_device_models", "v122_apps_express",
              "v123_design_systems", "v124_cloud_devices", "v125_cloud_device_starter",
-             "v126_drop_ultracode_story_seen_at", "v127_ci_job_held", "v128_team_previous_slugs"]
+             "v126_drop_ultracode_story_seen_at", "v127_ci_job_held", "v128_team_previous_slugs",
+             "v129_drop_unsynced_columns"]
         )
     }
 
@@ -775,7 +777,8 @@ final class DatabaseMigrationTests: XCTestCase {
              "v116_repositories", "v117_ci_external", "v118_ci_run_title", "v119_merge_queue",
              "v120_device_sandbox", "v121_device_models", "v122_apps_express",
              "v123_design_systems", "v124_cloud_devices", "v125_cloud_device_starter",
-             "v126_drop_ultracode_story_seen_at", "v127_ci_job_held", "v128_team_previous_slugs"]
+             "v126_drop_ultracode_story_seen_at", "v127_ci_job_held", "v128_team_previous_slugs",
+             "v129_drop_unsynced_columns"]
         )
         let teamIdColumn = try pool.read { db in
             try db.columns(in: "notifications").first { $0.name == "team_id" }
@@ -898,7 +901,8 @@ final class DatabaseMigrationTests: XCTestCase {
              "v116_repositories", "v117_ci_external", "v118_ci_run_title", "v119_merge_queue",
              "v120_device_sandbox", "v121_device_models", "v122_apps_express",
              "v123_design_systems", "v124_cloud_devices", "v125_cloud_device_starter",
-             "v126_drop_ultracode_story_seen_at", "v127_ci_job_held", "v128_team_previous_slugs"]
+             "v126_drop_ultracode_story_seen_at", "v127_ci_job_held", "v128_team_previous_slugs",
+             "v129_drop_unsynced_columns"]
         )
         let emailColumn = try pool.read { db in
             try db.columns(in: "team_invites").first { $0.name == "email" }
@@ -1142,10 +1146,10 @@ final class DatabaseMigrationTests: XCTestCase {
         XCTAssertNoThrow(try pool.write { db in
             try db.execute(sql: """
                 INSERT INTO "comments" (
-                    "id", "issue_id", "team_id", "author_id", "body", "kind",
+                    "id", "issue_id", "team_id", "author_id", "body",
                     "created_at", "updated_at", "source", "audience"
                 )
-                VALUES ('c2', 'i1', 'w1', NULL, 'still broken', 'regular',
+                VALUES ('c2', 'i1', 'w1', NULL, 'still broken',
                         '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z', 'reporter', 'reporter')
                 """)
         })
@@ -1888,7 +1892,7 @@ final class DatabaseMigrationTests: XCTestCase {
         // EXP-630: story points ride the issues shape, the scale the teams one.
         XCTAssertTrue(try columnNames(pool, "issues").contains("estimate"))
         XCTAssertTrue(try columnNames(pool, "teams").contains("estimation_type"))
-        XCTAssertTrue(try columnNames(pool, "issue_subscribers").contains("email"))
+        XCTAssertFalse(try columnNames(pool, "issue_subscribers").contains("email"))
         // issues.source ('user'|'widget') + a nullable creator_id (a
         // widget-sourced issue has no human creator).
         XCTAssertTrue(try columnNames(pool, "issues").contains("source"))
@@ -1932,7 +1936,7 @@ final class DatabaseMigrationTests: XCTestCase {
         XCTAssertEqual(
             try columnNames(pool, "sessions"),
             ["id", "team_id", "parent_id", "root_id", "depth", "user_id",
-             "device_id", "cli", "account", "model", "effort", "plan_mode",
+             "device_id", "cli", "account", "model", "effort",
              "computer_use", "repository_id", "branch", "status", "busy",
              "needs_input", "blocked", "started_at", "last_turn_at", "ended_at",
              "shared", "title", "guide", "created_at", "updated_at", "agent_id", "app_id",
@@ -2063,7 +2067,7 @@ final class DatabaseMigrationTests: XCTestCase {
         }
         XCTAssertEqual(
             sessionBools,
-            ["plan_mode", "computer_use", "busy", "needs_input", "shared", "background", "clear_tree", "sandboxed"]
+            ["computer_use", "busy", "needs_input", "shared", "background", "clear_tree", "sandboxed"]
         )
 
         // Custom issue statuses (EXP-314, 16th shape): the team-scoped table
@@ -2116,13 +2120,9 @@ final class DatabaseMigrationTests: XCTestCase {
         XCTAssertNotNil(notifTeamId)
         XCTAssertFalse(notifTeamId?.isNotNull ?? true)
 
-        // The invite bearer token is not synced (server allowlist), so the
-        // local column must be nullable.
-        let inviteToken = try pool.read { db in
-            try db.columns(in: "team_invites").first { $0.name == "token" }
-        }
-        XCTAssertNotNil(inviteToken)
-        XCTAssertFalse(inviteToken?.isNotNull ?? true)
+        // The invite bearer token is not synced (server allowlist): v129
+        // dropped the local column (#EXP-2709).
+        XCTAssertFalse(try columnNames(pool, "team_invites").contains("token"))
 
         // team_invites.email (nullable, EXP-188): set when the invite was
         // sent by email; rides the team-invites shape for the pending list.
@@ -3532,7 +3532,7 @@ final class DatabaseMigrationTests: XCTestCase {
                 XCTAssertFalse(cols.contains(column), "\(table).\(column)")
             }
         }
-        XCTAssertTrue(sessionCols.isSuperset(of: ["agent_id", "app_id", "device_id", "plan_mode"]))
+        XCTAssertTrue(sessionCols.isSuperset(of: ["agent_id", "app_id", "device_id"]))
         try pool.read { db in
             XCTAssertFalse(try db.tableExists("actions"))
             XCTAssertEqual(try String.fetchAll(db, sql: "SELECT \"id\" FROM \"pins\""), ["p-issue"])
@@ -3829,6 +3829,55 @@ final class DatabaseMigrationTests: XCTestCase {
         XCTAssertNoThrow(try DatabaseManager.runMigrations(on: pool))
         XCTAssertFalse(try columnNames(pool, "sessions").contains("ultracode"))
         XCTAssertFalse(try columnNames(pool, "session_reads").contains("story_seen_at"))
+    }
+
+    // #EXP-2709: v129 drops the four columns no shape sends any more (the
+    // 0.14.153 floor), an index over one included; the rows stay, no cursor
+    // resets, and a re-run is a no-op.
+    func testFloorDeadColumnsDropped() throws {
+        let pool = try makePool("exp2709-drop-unsynced-columns")
+        let migrator = DatabaseManager.makeMigrator()
+        try migrator.migrate(pool, upTo: "v128_team_previous_slugs")
+        try pool.write { db in
+            // A store created before createSessionTreeTables stopped
+            // declaring it still carries `plan_mode`.
+            if try db.columns(in: "sessions").contains(where: { $0.name == "plan_mode" }) == false {
+                try db.execute(sql: "ALTER TABLE \"sessions\" ADD COLUMN \"plan_mode\" BOOLEAN NOT NULL DEFAULT 0")
+            }
+            try db.execute(sql: """
+                INSERT INTO "team_invites" ("id", "team_id", "role", "token", "expires_at", "created_at", "updated_at")
+                VALUES ('inv-1', 't', 'member', 'tok', 'x', 'x', 'x')
+                """)
+            try db.execute(sql: """
+                INSERT INTO "comments" ("id", "issue_id", "team_id", "body", "kind", "created_at", "updated_at")
+                VALUES ('c-1', 'i', 't', 'hi', 'regular', 'x', 'x')
+                """)
+            try db.execute(sql: """
+                INSERT INTO "issue_subscribers" ("id", "issue_id", "email", "team_id", "source", "created_at", "updated_at")
+                VALUES ('sub-1', 'i', 'r@x.com', 't', 'widget_reporter', 'x', 'x')
+                """)
+            try db.execute(sql: """
+                INSERT INTO "sessions" ("id", "team_id", "root_id", "user_id", "device_id", "plan_mode", "created_at", "updated_at")
+                VALUES ('s-1', 't', 's-1', 'u', 'd', 1, 'x', 'x')
+                """)
+            XCTAssertTrue(try db.indexes(on: "team_invites").contains { $0.columns == ["token"] })
+        }
+        for (table, column) in DatabaseManager.floorDeadColumns {
+            XCTAssertTrue(try columnNames(pool, table).contains(column), "\(table).\(column) before")
+        }
+
+        XCTAssertNoThrow(try migrator.migrate(pool, upTo: "v129_drop_unsynced_columns"))
+        for (table, column) in DatabaseManager.floorDeadColumns {
+            XCTAssertFalse(try columnNames(pool, table).contains(column), "\(table).\(column) after")
+        }
+        try pool.read { db in
+            XCTAssertFalse(try db.indexes(on: "team_invites").contains { $0.columns.contains("token") })
+            XCTAssertEqual(try String.fetchOne(db, sql: "SELECT \"id\" FROM \"team_invites\""), "inv-1")
+            XCTAssertEqual(try String.fetchOne(db, sql: "SELECT \"body\" FROM \"comments\""), "hi")
+            XCTAssertEqual(try String.fetchOne(db, sql: "SELECT \"source\" FROM \"issue_subscribers\""), "widget_reporter")
+            XCTAssertEqual(try String.fetchOne(db, sql: "SELECT \"id\" FROM \"sessions\""), "s-1")
+        }
+        XCTAssertNoThrow(try DatabaseManager.runMigrations(on: pool))
     }
 
     // #EXP-1388: v84 adds `session_reads.archived_at`, resetting ONLY the

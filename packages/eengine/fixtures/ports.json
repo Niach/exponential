@@ -1,5 +1,5 @@
 {
-  "$comment": "#VAPP-313 (epic #VAPP-310 App Express v1; plan v3 §2.9, app-express-stack §2.1 + §6 decisions 2 and 6): PORTS ARE THE ONLY PERMISSION MODEL. A package's authority is exactly its declared ports (`port name: kind(ops…, scope…)`) and `app` imports (`uses-app`), intersected with the grants the person gave; nothing is ambient (no network, files, clock, random or other app's records). THE HOST PORT SDK: a host registers ONE `Port` per kind in a `PortRegistry` (kind = `kindPattern`, not a `reservedKinds` entry, unique; ops = `opPattern`, unique). Each op has a CLASS (`opClasses`, docs/spec/apps.md A6.2): `read` = no outside change, its result is a logged input of the action; `reserve` = runs now as a prepare that joins the action's transaction (the port sees commit or abort, e.g. an archive put); `effect` = an outside change that NEVER runs inside the action: the outbox releases it after commit. Kinds may be namespaced (`test.mail`, `erechner.invoice`); `engineKinds` (`app`, `seq`, `ui`) are the engine's own and never registered; `ui` (`toast`, `navigate`, `setSurface`, all effects) never enters the outbox: the host applies it to this device's surface right after commit, `setSurface` for every origin, `toast` and `navigate` only for a gesture. An op also carries the checker's signature (docs/spec/apps.md A7: named `params` in positional order with optional `default`, `result` = a type or null, optional `maxItems`/`maxItemsArg`/`source`/`clearance`), a kind its `types` and its `scope` keys `{key: {type, required}}`; the registry hands the core its `portKinds` in exactly express-check.json's shape (`testPorts` = express-check.json `portKinds` `test.mail` and `test.codec`, plus a label and verbs). Anything domain-specific (invoice codecs, PDF, archive, mail, storage) is registered by its app (erechner) through the SDK; `builtins` are the generic first-party ports (files = one folder the person picks per install (a package may only say `scope: \"picked-folder\"`; `read` answers a File `{hash, name, mime, size}` whose `hash` is the lowercase hex BLAKE3 of the bytes, which is also the id of the content-addressed blob store (`BlobStore::put_content`), `write` takes one (a `blake3:` prefix allowed)), net = https to declared origins where `{name}` is one DNS label (an optional `auth` names the app's Vault secret sent as a bearer token; `get` answers `{status, body}`), webhook = an inbound path with no ops that only triggers, kv = small state in the Vault, its writes `reserve` ops staged per transaction, vault = the declared secrets the person stored). HOST PROFILES: `profiles` are the baseline kinds per host class; a host's own profile = its registry's kinds + `engineKinds`; a package whose `requires` a profile lacks is not installable there (`profileCases`, missing in requires order). THE PORTS of a package are the IR's `body.ports` map `{name: {kind, ops, scope, optional?, why?, target?, imports?}}`, read in name order; an `app` port has kind `app`, no ops, `target {id, major, hash}` and `imports {records, actions}`. The type-level load check (uses, declared ⊆ kind ops, scope keys, grants, disabled actions) is the core's (express-check.json `portCases`). HOST CHECK (`hostCheckCases`, ports in name order, `path` = a pointer into the body): a non-engine kind is registered on this host (`portKindUnknown`, detail = the kind), each op exists (`opUnknown`, detail = the op), the port accepts the scope's VALUES (`scopeInvalid` at `/scope`, detail = the port's message); an `app` port targets another app (`selfImport`), installed (`appNotInstalled`, detail = the id) with the pinned hash (`appHash`, detail = the installed hash), exporting every import (`importUnknown`, detail = the name) and closing no cycle over installed app ports (`importCycle`). GRANTS are `{binding: {ops, scope}}` (absent = not granted), attenuation only (`withinCases`: granted ops ⊆ declared ops; every granted scope key is declared and equal, a list a subset); a call runs under the EFFECTIVE scope = the declared scope overlaid with the grant's keys. CALL CHECK (`decideCases`, at every call and again when the outbox runs an effect): undeclared binding = unknown `undeclaredPort`; an op the binding does not declare (an `app` port: does not import) = denied `undeclaredOp`; no grant = denied `portNotGranted`; an `app` port with a grant = call; an op outside the grant = denied `opNotGranted`; `seq` = call; a kind this host lacks = unavailable; the port refuses the args under the effective scope = denied `outOfScope: <message>`; else call. CONSENT (`consentCases`): ONE sheet at install generated from the ports: a bottom Drawer titled `copy.sheetTitle`, one Switch per port in name order except `silentKinds` (`seq` and `ui` reach nothing outside the app: always granted, no line); label = the kind's label, then `: ` + the declared ops' verbs when it has ops, then ` (` + the port's scope description + `)` when it has one; an `app` port = `copy.appLine` with the target id and its imported actions; description = the why, + ` ` + `copy.optional` for an optional port; checked bound to /grants/<binding>, all true; the footer Button `copy.confirm` answers `ports.consent {grants}`, dismissing = `ports.consent {dismissed: true}`; only existing genUI components. The answer: true = the FULL grant (declared ops and scope), anything else = none, undeclared names ignored; a required port left without a grant refuses the install (`missing`, name order). UPDATE (`updateCases`): a grant survives a package update where the binding asks for no more than was granted (same kind, ops ⊆ the granted ops, scope within the old effective scope; an `app` port: the same target and imports ⊆ before) and is renewed as the new declaration's full grant (never above the old one, never above the new declaration); everything else is asked again, gone bindings drop. OUTBOX RUNNER (`backoffCases`, `effectCases`): a committed transaction's outbox entries `{key, port, op, args}` (the core's, A6.3: `key` is stable across replays) are released in step order; the key is the entry's id and is passed to the port (net sends it as `Idempotency-Key`); releasing a key already queued queues nothing. `run_due(now)` runs entries oldest first; one waits while an earlier entry of the same app and binding is not done or dead (order per port). `unavailable`/`transient` retry after `backoff.baseMs × factor^(failures−1)` capped at `capMs`, up to `maxAttempts` attempts; any other error, a refusal at run time (the grant is re-checked) or the last attempt = `dead`. The UI shows `copy.dead(One)` while any is dead, else `copy.waiting(One)` while any waits, with Retry (a fresh set of attempts, due now) and Dismiss (dropped, never sent). TRIGGERS (`cronCases`, `cronInvalid`, `durationCases`, `triggerCases`, `triggerInvalid`, `hmacCases`) come from the IR's `actions.<name>.on` (actions in name order, each one's triggers in order; one key of `schedule` · `event` (+ `debounce`) · `record {kind, change}` (+ `debounce`) · `webhook` (a webhook port's binding), else `badTrigger`): `schedule` = five-field cron (`*`, `a-b`, `a,b`, `*/n`, `a/n`, `a-b/n`; day-of-week 0–7 with 0 and 7 Sunday; both day fields restricted = either matches) read in the runner's wall-clock offset, the next fire strictly after; missed runs coalesce into ONE fire; `event`/`record` fire at once or, with `debounce` (`^[0-9]+(s|m|h)$`; `0s` = none), once the source was quiet that long (each hit restarts the wait, the last payload wins); events never cross apps; `webhook` fires when the host verified the request: HMAC-SHA256 over the raw body, signature as `sha256=<hex>`, bare hex or base64, compared in constant time. A fire's time is the tick's or the hit's time (the action's `now`, an input). JOBS (`jobCases`): a long job runs as batches, each one transaction under `jobs.fuelPerBatch` fuel that consumes the cursor and answers the next; the cursor persists after each committed batch (restart = resume from it); progress = processed against a known total (per mille); a retryable batch failure keeps the job running with the error shown, any other fails it; Cancel takes effect before the next batch. The interpreter that makes the calls is #VAPP-312; the IR that carries `ports`/`uses`/`on` is #VAPP-311. MIGRATION (`capabilityPorts`): a format 6 capability becomes the port kind `kinds[<capability>]` (`device.<name>`; `http` is the builtin `net`); its ops are the capability's tools in catalog order with `classes[<capability>.<tool>]`, the scope's verb, and signatures generated from the v1 tools' app-facing JSON Schemas (string Text, integer Int, number Dec, boolean Bool, array `List<T>`, object = a named type `<Tool>_<field>` in PascalCase with its `maxItems` as `max`; an optional param without a default becomes `T?` defaulting to null and is left out of the native call; an effect has no result, other ops return their output shape `<Tool>Result`); a host registers its existing native through `CapabilityPort`, which calls through the same bridge as format 6 (invalid params = `invalid`, isError = `failed`, unreachable or timeout = `transient`). `unmapped` lists the capabilities that do not migrate yet, with why. `snapshot` locks the generated kind of one capability.",
+  "$comment": "#VAPP-313 (epic #VAPP-310 App Express v1; plan v3 §2.9, app-express-stack §2.1 + §6 decisions 2 and 6): PORTS ARE THE ONLY PERMISSION MODEL. A package's authority is exactly its declared ports (`port name: kind(ops…, scope…)`) and `app` imports (`uses-app`), intersected with the grants the person gave; nothing is ambient (no network, files, clock, random or other app's records). THE HOST PORT SDK: a host registers ONE `Port` per kind in a `PortRegistry` (kind = `kindPattern`, not a `reservedKinds` entry, unique; ops = `opPattern`, unique). Each op has a CLASS (`opClasses`, docs/spec/apps.md A6.2): `read` = no outside change, its result is a logged input of the action; `reserve` = runs now as a prepare that joins the action's transaction (the port sees commit or abort, e.g. an archive put); `effect` = an outside change that NEVER runs inside the action: the outbox releases it after commit. Kinds may be namespaced (`test.mail`, `erechner.invoice`); `engineKinds` (`app`, `seq`, `ui`) are the engine's own and never registered; `ui` (`toast`, `navigate`, `setSurface`, all effects) never enters the outbox: the host applies it to this device's surface right after commit, `setSurface` for every origin, `toast` and `navigate` only for a gesture. An op also carries the checker's signature (docs/spec/apps.md A7: named `params` in positional order with optional `default`, `result` = a type or null, optional `maxItems`/`maxItemsArg`/`source`/`clearance`), a kind its `types` and its `scope` keys `{key: {type, required}}`; the registry hands the core its `portKinds` in exactly express-check.json's shape (`testPorts` = express-check.json `portKinds` `test.mail` and `test.codec`, plus a label and verbs). Anything domain-specific (invoice codecs, PDF, archive, mail, storage) is registered by its app (erechner) through the SDK; `builtins` are the generic first-party ports (files = one folder the person picks per install (a package may only say `scope: \"picked-folder\"`; `read` answers a File `{hash, name, mime, size}` whose `hash` is the lowercase hex BLAKE3 of the bytes, which is also the id of the content-addressed blob store (`BlobStore::put_content`), `write` takes one (a `blake3:` prefix allowed)), net = https to declared origins where `{name}` is one DNS label (an optional `auth` names the app's Vault secret sent as a bearer token; `get` answers `{status, body}`), webhook = an inbound path with no ops that only triggers, kv = small state in the Vault, its writes `reserve` ops staged per transaction, vault = the declared secrets the person stored). HOST PROFILES: `profiles` are the baseline kinds per host class; a host's own profile = its registry's kinds + `engineKinds`; a package whose `requires` a profile lacks is not installable there (`profileCases`, missing in requires order). THE PORTS of a package are the IR's `body.ports` map `{name: {kind, ops, scope, optional?, why?, target?, imports?}}`, read in name order; an `app` port has kind `app`, no ops, `target {id, major, hash}` and `imports {records, actions}`. The type-level load check (uses, declared ⊆ kind ops, scope keys, grants, disabled actions) is the core's (express-check.json `portCases`). HOST CHECK (`hostCheckCases`, ports in name order, `path` = a pointer into the body): a non-engine kind is registered on this host (`portKindUnknown`, detail = the kind), each op exists (`opUnknown`, detail = the op), the port accepts the scope's VALUES (`scopeInvalid` at `/scope`, detail = the port's message); an `app` port targets another app (`selfImport`), installed (`appNotInstalled`, detail = the id) with the pinned hash (`appHash`, detail = the installed hash), exporting every import (`importUnknown`, detail = the name) and closing no cycle over installed app ports (`importCycle`). GRANTS are `{binding: {ops, scope}}` (absent = not granted), attenuation only (`withinCases`: granted ops ⊆ declared ops; every granted scope key is declared and equal, a list a subset); a call runs under the EFFECTIVE scope = the declared scope overlaid with the grant's keys. CALL CHECK (`decideCases`, at every call and again when the outbox runs an effect): undeclared binding = unknown `undeclaredPort`; an op the binding does not declare (an `app` port: does not import) = denied `undeclaredOp`; no grant = denied `portNotGranted`; an `app` port with a grant = call; an op outside the grant = denied `opNotGranted`; `seq` = call; a kind this host lacks = unavailable; the port refuses the args under the effective scope = denied `outOfScope: <message>`; else call. CONSENT (`consentCases`): ONE sheet at install generated from the ports: a bottom Drawer titled `copy.sheetTitle`, one Switch per port in name order except `silentKinds` (`seq` and `ui` reach nothing outside the app: always granted, no line); label = the kind's label, then `: ` + the declared ops' verbs when it has ops, then ` (` + the port's scope description + `)` when it has one; an `app` port = `copy.appLine` with the target id and its imported actions; description = the why, + ` ` + `copy.optional` for an optional port; checked bound to /grants/<binding>, all true; the footer Button `copy.confirm` answers `ports.consent {grants}`, dismissing = `ports.consent {dismissed: true}`; only existing genUI components. The answer: true = the FULL grant (declared ops and scope), anything else = none, undeclared names ignored; a required port left without a grant refuses the install (`missing`, name order). UPDATE (`updateCases`): a grant survives a package update where the binding asks for no more than was granted (same kind, ops ⊆ the granted ops, scope within the old effective scope; an `app` port: the same target and imports ⊆ before) and is renewed as the new declaration's full grant (never above the old one, never above the new declaration); everything else is asked again, gone bindings drop. OUTBOX RUNNER (`backoffCases`, `effectCases`): a committed transaction's outbox entries `{key, port, op, args}` (the core's, A6.3: `key` is stable across replays) are released in step order; the key is the entry's id and is passed to the port (net sends it as `Idempotency-Key`); releasing a key already queued queues nothing. `run_due(now)` runs entries oldest first; one waits while an earlier entry of the same app and binding is not done or dead (order per port). `unavailable`/`transient` retry after `backoff.baseMs × factor^(failures−1)` capped at `capMs`, up to `maxAttempts` attempts; any other error, a refusal at run time (the grant is re-checked) or the last attempt = `dead`. The UI shows `copy.dead(One)` while any is dead, else `copy.waiting(One)` while any waits, with Retry (a fresh set of attempts, due now) and Dismiss (dropped, never sent). TRIGGERS (`cronCases`, `cronInvalid`, `durationCases`, `triggerCases`, `triggerInvalid`, `hmacCases`) come from the IR's `actions.<name>.on` (actions in name order, each one's triggers in order; one key of `schedule` · `event` (+ `debounce`) · `record {kind, change}` (+ `debounce`) · `webhook` (a webhook port's binding), else `badTrigger`): `schedule` = five-field cron (`*`, `a-b`, `a,b`, `*/n`, `a/n`, `a-b/n`; day-of-week 0–7 with 0 and 7 Sunday; both day fields restricted = either matches) read in the runner's wall-clock offset, the next fire strictly after; missed runs coalesce into ONE fire; `event`/`record` fire at once or, with `debounce` (`^[0-9]+(s|m|h)$`; `0s` = none), once the source was quiet that long (each hit restarts the wait, the last payload wins); events never cross apps; `webhook` fires when the host verified the request: HMAC-SHA256 over the raw body, signature as `sha256=<hex>`, bare hex or base64, compared in constant time. INBOUND (`inboundCases`, #VAPP-325): a device host routes `POST /hooks/<token>/<path>`, where `token` is the install's own unguessable token (the URL is the capability) and `path` a GRANTED webhook port's effective scope `path` (a port without a grant has no route); in order: not POST = 405 `method`; no such shape, an unknown token or path = 404 `unknown`; a body over `inbound.maxBody` = 413 `tooLarge`; a port with `hmac`: no secret stored under that name = 401 `noSecret`, no signature header (`inbound.signatureHeaders`, the first present) = 401 `unsigned`, a signature that does not verify = 401 `badSignature`; the body is parsed only after it verifies, anything but a JSON object = 400 `notJson`; else the delivery `{app, binding, payload}` fires that binding's webhook triggers. The desktop listens on 127.0.0.1 only. PUBLIC RELAY (`inbound.relay`, #VAPP-325, Danny's option A): a public service posts to the SERVER at `POST <instance>/api/apps/hooks/device/<device>.<token>/<path>` where `<device>` is the receiving desktop's `devices.id` and `<token>` the install's token; the server refuses a body over `maxBody` (413 `tooLarge`), an unknown device or malformed token (404 `unknown`), more than `callsPerMinute` deliveries per (device, token) (429 `rateLimited`), the relay switched off (503 `offline`), then keeps the request {path `/hooks/<token>/<path>`, the `forwardHeaders` present, the raw body} IN MEMORY ONLY under a fresh `callId` (never stored: the audit row has the device, a token digest, bytes, status and time, never the body) and POSTs `{callId}` to the relay `POST /devices/:userId/:deviceId/hook`; the relay sends `hook_call {callId}` down that device's control socket and holds the request until the device's `hook_answer {callId, status, code?}` (`answerTimeoutMs`). Only the id and the status cross the relay (VAPP-43: no content): the device CLAIMS the request over its own authenticated API (`claimProcedure` {callId, deviceId}: the caller's own unexpired, unclaimed call for that steer device, once, else NOT_FOUND alike), routes it through the same `inboundCases` rules and HMAC check as a local POST, fires, and answers its status. The server answers the sender the device's status and `{ok}`/`{error: code}`; relay `device_offline`, `no_answer`, `busy` or an error = 503 `offline` (the sender retries). CLIENT FLOOR: `hook_call` is a new frame; a desktop before #VAPP-325 ignores it (unparseable control frames are dropped), so its senders get 503 after the timeout; no `CLIENT_MIN_VERSION_*` bump. A fire's time is the tick's or the hit's time (the action's `now`, an input). JOBS (`jobCases`): a long job runs as batches, each one transaction under `jobs.fuelPerBatch` fuel that consumes the cursor and answers the next; the cursor persists after each committed batch (restart = resume from it); progress = processed against a known total (per mille); a retryable batch failure keeps the job running with the error shown, any other fails it; Cancel takes effect before the next batch. The interpreter that makes the calls is #VAPP-312; the IR that carries `ports`/`uses`/`on` is #VAPP-311. MIGRATION (`capabilityPorts`): a format 6 capability becomes the port kind `kinds[<capability>]` (`device.<name>`; `http` is the builtin `net`); its ops are the capability's tools in catalog order with `classes[<capability>.<tool>]`, the scope's verb, and signatures generated from the v1 tools' app-facing JSON Schemas (string Text, integer Int, number Dec, boolean Bool, array `List<T>`, object = a named type `<Tool>_<field>` in PascalCase with its `maxItems` as `max`; an optional param without a default becomes `T?` defaulting to null and is left out of the native call; an effect has no result, other ops return their output shape `<Tool>Result`); a host registers its existing native through `CapabilityPort`, which calls through the same bridge as format 6 (invalid params = `invalid`, isError = `failed`, unreachable or timeout = `transient`). `unmapped` lists the capabilities that do not migrate yet, with why. `snapshot` locks the generated kind of one capability.",
   "$portKindsFrom": "express-check.json portKinds: the test ports' kind_json() equals these entries (the shape the core's checker reads)",
   "kindPattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)?$",
   "kindMaxLength": 32,
@@ -3237,5 +3237,292 @@
         "scope": {}
       }
     }
+  },
+  "inbound": {
+    "maxBody": 262144,
+    "signatureHeaders": [
+      "x-shopify-hmac-sha256",
+      "x-hub-signature-256",
+      "x-signature"
+    ],
+    "relay": {
+      "publicPath": "/api/apps/hooks/device/{device}.{token}/{path}",
+      "relayPath": "/devices/{userId}/{deviceId}/hook",
+      "claimProcedure": "apps.claimDeviceHook",
+      "answerTimeoutMs": 25000,
+      "callsPerMinute": 60,
+      "forwardHeaders": [
+        "content-type",
+        "x-shopify-hmac-sha256",
+        "x-hub-signature-256",
+        "x-signature"
+      ],
+      "offlineStatus": 503
+    }
+  },
+  "inboundCases": {
+    "installs": [
+      {
+        "app": "shop",
+        "token": "t0k3n-shop",
+        "ports": {
+          "hook": {
+            "kind": "webhook",
+            "ops": [],
+            "scope": {
+              "path": "shopify/orders-paid",
+              "hmac": "shopify"
+            }
+          },
+          "ping": {
+            "kind": "webhook",
+            "ops": [],
+            "scope": {
+              "path": "ping"
+            }
+          },
+          "off": {
+            "kind": "webhook",
+            "ops": [],
+            "scope": {
+              "path": "off/x"
+            }
+          }
+        },
+        "granted": [
+          "hook",
+          "ping"
+        ]
+      },
+      {
+        "app": "other",
+        "token": "t0k3n-other",
+        "ports": {
+          "hook": {
+            "kind": "webhook",
+            "ops": [],
+            "scope": {
+              "path": "shopify/orders-paid",
+              "hmac": "shopify"
+            }
+          }
+        },
+        "granted": [
+          "hook"
+        ]
+      }
+    ],
+    "secrets": {
+      "shop": {
+        "shopify": "s3cret"
+      }
+    },
+    "cases": [
+      {
+        "name": "a Shopify signature (base64) delivers",
+        "request": {
+          "method": "POST",
+          "path": "/hooks/t0k3n-shop/shopify/orders-paid",
+          "headers": {
+            "X-Shopify-Hmac-Sha256": "Y92rNNpYOOODVF6ckLQPdKTj2qvF3ZqNSaUYda1LJBg="
+          },
+          "body": "{\"id\":1}"
+        },
+        "delivery": {
+          "app": "shop",
+          "binding": "hook",
+          "payload": {
+            "id": 1
+          }
+        }
+      },
+      {
+        "name": "a GitHub signature (sha256=hex) delivers",
+        "request": {
+          "method": "POST",
+          "path": "/hooks/t0k3n-shop/shopify/orders-paid",
+          "headers": {
+            "X-Hub-Signature-256": "sha256=63ddab34da5838e383545e9c90b40f74a4e3daabc5dd9a8d49a51875ad4b2418"
+          },
+          "body": "{\"id\":1}"
+        },
+        "delivery": {
+          "app": "shop",
+          "binding": "hook",
+          "payload": {
+            "id": 1
+          }
+        }
+      },
+      {
+        "name": "a query and a trailing slash are ignored",
+        "request": {
+          "method": "POST",
+          "path": "/hooks/t0k3n-shop/shopify/orders-paid/?x=1",
+          "headers": {
+            "x-signature": "sha256=63ddab34da5838e383545e9c90b40f74a4e3daabc5dd9a8d49a51875ad4b2418"
+          },
+          "body": "{\"id\":1}"
+        },
+        "delivery": {
+          "app": "shop",
+          "binding": "hook",
+          "payload": {
+            "id": 1
+          }
+        }
+      },
+      {
+        "name": "an unsigned port takes the token alone",
+        "request": {
+          "method": "POST",
+          "path": "/hooks/t0k3n-shop/ping",
+          "headers": {},
+          "body": "{\"hello\":\"world\"}"
+        },
+        "delivery": {
+          "app": "shop",
+          "binding": "ping",
+          "payload": {
+            "hello": "world"
+          }
+        }
+      },
+      {
+        "name": "GET is refused",
+        "request": {
+          "method": "GET",
+          "path": "/hooks/t0k3n-shop/shopify/orders-paid",
+          "headers": {
+            "x-signature": "sha256=63ddab34da5838e383545e9c90b40f74a4e3daabc5dd9a8d49a51875ad4b2418"
+          },
+          "body": "{\"id\":1}"
+        },
+        "status": 405,
+        "code": "method"
+      },
+      {
+        "name": "outside /hooks",
+        "request": {
+          "method": "POST",
+          "path": "/shopify/orders-paid",
+          "headers": {},
+          "body": "{\"id\":1}"
+        },
+        "status": 404,
+        "code": "unknown"
+      },
+      {
+        "name": "an unknown token",
+        "request": {
+          "method": "POST",
+          "path": "/hooks/t0k3n-nope/shopify/orders-paid",
+          "headers": {
+            "x-signature": "sha256=63ddab34da5838e383545e9c90b40f74a4e3daabc5dd9a8d49a51875ad4b2418"
+          },
+          "body": "{\"id\":1}"
+        },
+        "status": 404,
+        "code": "unknown"
+      },
+      {
+        "name": "an undeclared path",
+        "request": {
+          "method": "POST",
+          "path": "/hooks/t0k3n-shop/shopify/orders-create",
+          "headers": {
+            "x-signature": "sha256=63ddab34da5838e383545e9c90b40f74a4e3daabc5dd9a8d49a51875ad4b2418"
+          },
+          "body": "{\"id\":1}"
+        },
+        "status": 404,
+        "code": "unknown"
+      },
+      {
+        "name": "a port without a grant has no route",
+        "request": {
+          "method": "POST",
+          "path": "/hooks/t0k3n-shop/off/x",
+          "headers": {},
+          "body": "{\"id\":1}"
+        },
+        "status": 404,
+        "code": "unknown"
+      },
+      {
+        "name": "too large",
+        "request": {
+          "method": "POST",
+          "path": "/hooks/t0k3n-shop/shopify/orders-paid",
+          "headers": {
+            "x-signature": "sha256=63ddab34da5838e383545e9c90b40f74a4e3daabc5dd9a8d49a51875ad4b2418"
+          },
+          "bodySize": 262145
+        },
+        "status": 413,
+        "code": "tooLarge"
+      },
+      {
+        "name": "no secret stored",
+        "request": {
+          "method": "POST",
+          "path": "/hooks/t0k3n-other/shopify/orders-paid",
+          "headers": {
+            "x-signature": "sha256=63ddab34da5838e383545e9c90b40f74a4e3daabc5dd9a8d49a51875ad4b2418"
+          },
+          "body": "{\"id\":1}"
+        },
+        "status": 401,
+        "code": "noSecret"
+      },
+      {
+        "name": "no signature",
+        "request": {
+          "method": "POST",
+          "path": "/hooks/t0k3n-shop/shopify/orders-paid",
+          "headers": {},
+          "body": "{\"id\":1}"
+        },
+        "status": 401,
+        "code": "unsigned"
+      },
+      {
+        "name": "a wrong signature",
+        "request": {
+          "method": "POST",
+          "path": "/hooks/t0k3n-shop/shopify/orders-paid",
+          "headers": {
+            "X-Shopify-Hmac-Sha256": "AAAArNNpYOOODVF6ckLQPdKTj2qvF3ZqNSaUYda1LJBg="
+          },
+          "body": "{\"id\":1}"
+        },
+        "status": 401,
+        "code": "badSignature"
+      },
+      {
+        "name": "a body changed after signing",
+        "request": {
+          "method": "POST",
+          "path": "/hooks/t0k3n-shop/shopify/orders-paid",
+          "headers": {
+            "x-signature": "sha256=63ddab34da5838e383545e9c90b40f74a4e3daabc5dd9a8d49a51875ad4b2418"
+          },
+          "body": "{\"id\":2}"
+        },
+        "status": 401,
+        "code": "badSignature"
+      },
+      {
+        "name": "not a JSON object",
+        "request": {
+          "method": "POST",
+          "path": "/hooks/t0k3n-shop/ping",
+          "headers": {},
+          "body": "[1]"
+        },
+        "status": 400,
+        "code": "notJson"
+      }
+    ]
   }
 }

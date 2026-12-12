@@ -16,9 +16,18 @@
 //!   effects land in the app's screen data. Triggers and the outbox run on
 //!   [`LocalApps::tick`].
 //!
+//! - **Webhooks** (#VAPP-325): a loopback listener
+//!   (`eengine::ports::inbound`, 127.0.0.1 on a port kept across starts in
+//!   `<dir>/webhook-port`) routes `POST /hooks/<install token>/<port path>`
+//!   to a GRANTED `webhook` port of that install, checks its HMAC against
+//!   the secret the person stored, and fires the port's `on webhook`
+//!   triggers ([`Runtime::deliver`]).
+//!
 //! Stored under `<data dir>/local-apps/<id>/`: `package.json` (the signed
-//! envelope as installed), `grants.json` (the consent answer) and
-//! `state.json` (the records, the JSON form).
+//! envelope as installed), `grants.json` (the consent answer),
+//! `state.json` (the records, the JSON form), `webhook-token` (the
+//! install's route token) and `webhook-secrets.json` (`{name: secret}`,
+//! 0600: the same file posture as the account tokens, never the keyring).
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -28,6 +37,7 @@ use eengine::express::{ExpressApp, RunContext, RunResult, UiEffect, UiHost};
 use eengine::ports::broker::{consent_grants, consent_sheet, InstalledApp};
 use eengine::ports::decl::PortDecl;
 use eengine::ports::effects::{EffectEntry, EffectOutbox, MemoryEffectStore};
+use eengine::ports::inbound::{answer, hooks_of, route, InboundRequest, Install};
 use eengine::ports::trigger::{Fire, TriggerRunner};
 use eengine::ports::{PortError, PortRegistry};
 use eengine::providers::BlobStore;
@@ -133,6 +143,8 @@ pub(crate) struct Runtime {
     surfaces: Surfaces,
     device: String,
     rand: u64,
+    /// The loopback webhook listener's port, once it listens.
+    pub(crate) hook_port: Option<u16>,
     /// Ports that live as long as the runtime (the sample's mail server).
     _keep: Vec<Box<dyn std::any::Any + Send>>,
 }
@@ -165,6 +177,7 @@ impl Runtime {
             surfaces: Surfaces::default(),
             device,
             rand: 0,
+            hook_port: None,
             _keep: keep,
         };
         rt.load_installed();
@@ -268,6 +281,7 @@ impl Runtime {
         std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
         std::fs::write(dir.join("package.json"), serde_json::to_string_pretty(&c.env).unwrap_or_default()).map_err(|e| e.to_string())?;
         std::fs::write(dir.join("grants.json"), answers.to_string()).map_err(|e| e.to_string())?;
+        self.hook_token(id);
         self.pending.remove(id);
         self.save(id);
         Ok(())
@@ -296,6 +310,80 @@ impl Runtime {
         if let Err(e) = std::fs::write(self.dir.join(id).join("state.json"), state.to_string()) {
             log::warn!("[local-apps] {id}: state not saved: {e}");
         }
+    }
+
+    /// The install's webhook route token (made once, kept in its folder).
+    pub(crate) fn hook_token(&self, id: &str) -> Option<String> {
+        let path = self.dir.join(id).join("webhook-token");
+        if let Some(t) = std::fs::read_to_string(&path).ok().map(|t| t.trim().to_string()).filter(|t| t.len() >= 32) {
+            return Some(t);
+        }
+        if !self.dir.join(id).is_dir() {
+            return None;
+        }
+        let token = format!("{}{}", uuid::Uuid::new_v4().simple(), uuid::Uuid::new_v4().simple());
+        write_private(&path, token.as_bytes()).map_err(|e| log::warn!("[local-apps] {id}: webhook token not saved: {e}")).ok()?;
+        Some(token)
+    }
+
+    /// The webhook secrets the person stored for `id` (`{name: secret}`).
+    fn hook_secrets(&self, id: &str) -> Map<String, Value> {
+        std::fs::read_to_string(self.dir.join(id).join("webhook-secrets.json")).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()).and_then(|v| v.as_object().cloned()).unwrap_or_default()
+    }
+
+    /// Store (or, empty, remove) the secret `name` a signed webhook port of `id` checks.
+    pub(crate) fn set_hook_secret(&self, id: &str, name: &str, secret: &str) -> Result<(), String> {
+        if !self.apps.contains_key(id) {
+            return Err("notInstalled".into());
+        }
+        let mut all = self.hook_secrets(id);
+        match secret.trim() {
+            "" => all.remove(name),
+            s => all.insert(name.to_string(), Value::String(s.to_string())),
+        };
+        write_private(&self.dir.join(id).join("webhook-secrets.json"), Value::Object(all).to_string().as_bytes()).map_err(|e| e.to_string())
+    }
+
+    /// `id`'s granted webhook ports as the Webhooks sheet shows them: the
+    /// loopback URL, and the public one when this device is signed in to an
+    /// instance (`public` = (instance URL, this device's `devices.id`)).
+    pub(crate) fn hooks_view(&self, id: &str, public: Option<(&str, &str)>) -> Vec<HookView> {
+        let (Some(a), Some(token)) = (self.apps.get(id), self.hook_token(id)) else { return Vec::new() };
+        let secrets = self.hook_secrets(id);
+        hooks_of(&a.app.decls, &a.app.grants)
+            .into_iter()
+            .map(|h| HookView {
+                stored: h.hmac.as_ref().is_some_and(|n| secrets.contains_key(n)),
+                local: self.hook_port.map(|port| format!("http://127.0.0.1:{port}/hooks/{token}/{}", h.path)),
+                public: public.map(|(instance, device)| public_hook_url(instance, device, &token, &h.path)),
+                binding: h.binding,
+                path: h.path,
+                secret: h.hmac,
+            })
+            .collect()
+    }
+
+    /// One inbound webhook request (the listener's thread): routed to a
+    /// granted webhook port by the install's token, its HMAC checked, then
+    /// that port's triggers fired and the due effects run. Answers the
+    /// HTTP status and JSON body.
+    pub(crate) fn deliver(&mut self, req: &InboundRequest) -> (u16, String) {
+        let installs: Vec<Install> = self
+            .apps
+            .iter()
+            .filter_map(|(id, a)| Some(Install { app: id.clone(), token: self.hook_token(id)?, hooks: hooks_of(&a.app.decls, &a.app.grants) }))
+            .collect();
+        let secret = |app: &str, name: &str| self.hook_secrets(app).get(name).and_then(Value::as_str).map(str::to_string);
+        let delivery = match route(&installs, req, &secret) {
+            Ok(d) => d,
+            Err(refusal) => return answer(&Err(refusal)),
+        };
+        let fires = self.triggers.lock().unwrap().webhook(&delivery.app, &delivery.binding, &delivery.payload, now_ms());
+        let fired = fires.len();
+        log::info!("[local-apps] {} webhook {}: {fired} fired", delivery.app, delivery.binding);
+        self.fire(fires);
+        self.run_effects();
+        answer(&Ok(fired))
     }
 
     /// Installed apps: (id, name), by name.
@@ -482,6 +570,85 @@ impl Runtime {
     }
 }
 
+/// One webhook port as the Webhooks sheet shows it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct HookView {
+    pub(crate) binding: String,
+    pub(crate) path: String,
+    /// `http://127.0.0.1:<port>/hooks/<token>/<path>` once the listener runs.
+    pub(crate) local: Option<String>,
+    /// The server's public route to this device (ports.json `inbound.relay.publicPath`).
+    pub(crate) public: Option<String>,
+    /// The secret's name when the port is signed.
+    pub(crate) secret: Option<String>,
+    /// A secret is stored under that name.
+    pub(crate) stored: bool,
+}
+
+/// `<instance>/api/apps/hooks/device/<device>.<token>/<path>` (ports.json `inbound.relay.publicPath`).
+pub(crate) fn public_hook_url(instance: &str, device: &str, token: &str, path: &str) -> String {
+    let pattern = eengine::contract::PORTS["inbound"]["relay"]["publicPath"].as_str().unwrap_or("/api/apps/hooks/device/{device}.{token}/{path}");
+    format!("{}{}", instance.trim_end_matches('/'), pattern.replace("{device}", device).replace("{token}", token).replace("{path}", path))
+}
+
+/// Write a file only its owner reads (0600 on unix).
+fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    options.open(path)?.write_all(bytes)
+}
+
+/// Start the loopback webhook listener for `apps`: the port it had last
+/// time (`<dir>/webhook-port`) so URLs survive a restart, else any free one.
+fn start_hooks(apps: &LocalApps, dir: &Path) -> Option<eengine::ports::inbound::listener::WebhookListener> {
+    use eengine::ports::inbound::listener::WebhookListener;
+    let kept = std::fs::read_to_string(dir.join("webhook-port")).ok().and_then(|p| p.trim().parse::<u16>().ok());
+    let weak = Arc::downgrade(&apps.0);
+    let handler: eengine::ports::inbound::listener::Handler = Arc::new(move |req| match weak.upgrade() {
+        Some(rt) => rt.lock().unwrap().deliver(&req),
+        None => (503, r#"{"error":"unavailable"}"#.into()),
+    });
+    // The kept port may still be closing (a listener just dropped, the last
+    // run's process exiting): a few short tries before a new port.
+    let reuse = |p: u16| {
+        (0..20).find_map(|i| {
+            if i > 0 {
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+            WebhookListener::start(p, handler.clone()).ok()
+        })
+    };
+    let listener = kept.and_then(reuse).or_else(|| match WebhookListener::start(0, handler.clone()) {
+        Ok(l) => Some(l),
+        Err(e) => {
+            log::warn!("[local-apps] the webhook listener did not start: {e}");
+            None
+        }
+    })?;
+    let port = listener.addr().port();
+    let _ = std::fs::write(dir.join("webhook-port"), port.to_string());
+    apps.0.lock().unwrap().hook_port = Some(port);
+    Some(listener)
+}
+
+/// #VAPP-325: a claimed public webhook (`steer::hook_call`) into the runtime:
+/// the same route, grant and HMAC check as a loopback POST.
+fn relay_handler(apps: &LocalApps) -> steer::hook_call::HookHandler {
+    let weak = Arc::downgrade(&apps.0);
+    Arc::new(move |req: steer::hook_call::HookRequest| match weak.upgrade() {
+        Some(rt) => rt.lock().unwrap().deliver(&InboundRequest { method: "POST".into(), path: req.path, headers: req.headers, body: req.body }),
+        None => (503, r#"{"error":"offline"}"#.into()),
+    })
+}
+
+/// The running listener (dropped = stopped).
+struct Hooks(#[allow(dead_code)] Option<eengine::ports::inbound::listener::WebhookListener>);
+
+impl gpui::Global for Hooks {}
+
 fn chrono_offset_minutes() -> i32 {
     chrono::Local::now().offset().local_minus_utc() / 60
 }
@@ -502,9 +669,13 @@ impl LocalApps {
     pub(crate) fn init(cx: &mut gpui::App) {
         let Some(dir) = crate::window_size::app_data_dir().map(|d| d.join("local-apps")) else { return };
         let (registry, keep) = host_ports(&dir);
-        let mut rt = Runtime::new(dir, registry, keep);
+        let mut rt = Runtime::new(dir.clone(), registry, keep);
         dev_seed(&mut rt);
-        cx.set_global(LocalApps(Arc::new(Mutex::new(rt))));
+        let apps = LocalApps(Arc::new(Mutex::new(rt)));
+        cx.set_global(Hooks(start_hooks(&apps, &dir)));
+        // #VAPP-325: public webhooks the server relayed (`steer::hook_call`) take the same path.
+        steer::hook_call::set_handler(relay_handler(&apps));
+        cx.set_global(apps);
     }
 }
 
@@ -557,6 +728,8 @@ fn host_ports(dir: &Path) -> (PortRegistry, Vec<Box<dyn std::any::Any + Send>>) 
     let mut registry = PortRegistry::new();
     let files = Arc::new(eengine::ports::builtin::FilesPort::new());
     let _ = registry.register(files);
+    // #VAPP-325: inbound webhooks reach this device through the loopback listener.
+    let _ = registry.register(Arc::new(eengine::ports::builtin::WebhookPort));
     let _ = dir;
     (registry, Vec::new())
 }
@@ -613,5 +786,102 @@ mod tests {
         assert!(rt.check("{}").is_err());
         let env = json!({"format": "exponential-app", "version": 7, "kind": "app", "id": "notes", "packageVersion": "1.0.0", "engine": 1, "name": "Notes", "body": {}});
         assert_eq!(rt.check(&env.to_string()).unwrap_err(), "unsigned");
+    }
+
+    /// A signed package with one signed webhook port whose `on webhook` inserts a row.
+    fn ping_package() -> String {
+        use eui_core::host::package7::{base64url_encode, envelope_digest, envelope_hash};
+        use ring::signature::KeyPair;
+        let mut env = json!({"format": "exponential-app", "version": 7, "kind": "app", "id": "ping", "packageVersion": "1.0.0", "engine": 1, "name": "Ping",
+            "requires": ["webhook"],
+            "body": {
+                "records": {"Ping": {"fields": {"n": {"type": "Int"}}}},
+                "ports": {"hook": {"kind": "webhook", "ops": [], "scope": {"path": "ping/now", "hmac": "ping"}, "why": "Hears pings"}},
+                "actions": {"onPing": {"params": [{"name": "n", "type": "Int"}], "uses": [], "on": [{"webhook": "hook"}],
+                    "steps": [{"op": "insert", "kind": "Ping", "fields": {"n": "n"}}]}},
+                "screens": [{"template": "main", "title": "Ping"}],
+                "templates": {"main": {"components": [{"id": "root", "component": "Page", "title": "Ping", "children": []}], "data": {}}}
+            }});
+        let pair = ring::signature::Ed25519KeyPair::from_seed_unchecked(&[7u8; 32]).unwrap();
+        let sig = pair.sign(&envelope_digest(&env));
+        let hash = envelope_hash(&env);
+        let o = env.as_object_mut().unwrap();
+        o.insert("hash".into(), json!(hash));
+        o.insert("signature".into(), json!({"alg": "ed25519", "key": base64url_encode(pair.public_key().as_ref()), "sig": base64url_encode(sig.as_ref())}));
+        env.to_string()
+    }
+
+    fn post(url: &str, signature: &str, body: &str) -> String {
+        use std::io::{Read, Write};
+        let rest = url.strip_prefix("http://").unwrap();
+        let (addr, path) = rest.split_at(rest.find('/').unwrap());
+        let mut s = std::net::TcpStream::connect(addr).unwrap();
+        write!(s, "POST {path} HTTP/1.1\r\nHost: {addr}\r\nX-Signature: {signature}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
+        let mut out = String::new();
+        s.read_to_string(&mut out).unwrap();
+        out
+    }
+
+    /// #VAPP-325: an installed local app's granted webhook port listens on
+    /// 127.0.0.1 under the install's token; a POST signed with the stored
+    /// secret fires its `on webhook` and commits; the URL survives a restart.
+    #[test]
+    fn a_signed_post_to_the_install_url_fires_the_webhook_trigger() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut registry = PortRegistry::new();
+        registry.register(Arc::new(eengine::ports::builtin::WebhookPort)).unwrap();
+        let mut rt = Runtime::new(dir.path().to_path_buf(), registry, Vec::new());
+        let c = rt.check(&ping_package()).unwrap();
+        rt.hold(c);
+        rt.install("ping", &json!({"hook": true})).unwrap();
+        let apps = LocalApps(Arc::new(Mutex::new(rt)));
+        let listener = start_hooks(&apps, dir.path()).expect("listening");
+        assert!(listener.addr().ip().is_loopback());
+        let view = apps.0.lock().unwrap().hooks_view("ping", Some(("https://app.example.test/", "d-1")))[0].clone();
+        let token = std::fs::read_to_string(dir.path().join("ping/webhook-token")).unwrap();
+        let url = format!("http://127.0.0.1:{}/hooks/{token}/ping/now", listener.addr().port());
+        assert_eq!(view, HookView {
+            binding: "hook".into(),
+            path: "ping/now".into(),
+            local: Some(url.clone()),
+            public: Some(format!("https://app.example.test/api/apps/hooks/device/d-1.{token}/ping/now")),
+            secret: Some("ping".into()),
+            stored: false,
+        });
+
+        let body = r#"{"n":7}"#;
+        let sig = {
+            let tag = ring::hmac::sign(&ring::hmac::Key::new(ring::hmac::HMAC_SHA256, b"pssst"), body.as_bytes());
+            format!("sha256={}", tag.as_ref().iter().map(|b| format!("{b:02x}")).collect::<String>())
+        };
+        // No secret stored yet: refused, nothing ran.
+        let refused = post(&url, &sig, body);
+        assert!(refused.starts_with("HTTP/1.1 401") && refused.contains("noSecret"), "{refused}");
+        apps.0.lock().unwrap().set_hook_secret("ping", "ping", "pssst").unwrap();
+        assert!(apps.0.lock().unwrap().hooks_view("ping", None)[0].stored);
+        let ok = post(&url, &sig, body);
+        assert!(ok.starts_with("HTTP/1.1 202"), "{ok}");
+        let rows = eengine_core::packtest::state_json(&apps.0.lock().unwrap().apps["ping"].state)["Ping"].clone();
+        assert_eq!(rows[0]["n"], 7, "{rows}");
+        // The same request relayed by the server (claimed over the API): the same check, the same fire.
+        let relayed = relay_handler(&apps);
+        let req = |sig: &str| steer::hook_call::HookRequest { path: format!("/hooks/{token}/ping/now"), headers: vec![("x-signature".into(), sig.into())], body: body.as_bytes().to_vec() };
+        assert_eq!(relayed(req("sha256=00")).0, 401);
+        assert_eq!(relayed(req(&sig)).0, 202);
+        let rows = eengine_core::packtest::state_json(&apps.0.lock().unwrap().apps["ping"].state)["Ping"].clone();
+        assert_eq!(rows.as_array().map(Vec::len), Some(2), "{rows}");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(dir.path().join("ping/webhook-secrets.json")).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o600);
+        }
+
+        // A restart keeps the port and the token, so the URL a service holds still works.
+        let port = listener.addr().port();
+        drop(listener);
+        let again = start_hooks(&apps, dir.path()).expect("listening again");
+        assert_eq!(again.addr().port(), port);
+        assert_eq!(apps.0.lock().unwrap().hooks_view("ping", None)[0].local.as_deref(), Some(url.as_str()));
     }
 }

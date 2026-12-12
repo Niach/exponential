@@ -177,6 +177,18 @@ describe(`proxyElectricRequest gzip`, () => {
     await expect(response.text()).resolves.toBe(bigBody)
   })
 
+  // #ERR-52: a shape's transform (ci-jobs' cap) runs on a 200 body before
+  // gzip; an error body passes untouched.
+  it(`runs a shape's body transform on 200s only, before gzip`, async () => {
+    const shout = (body: ArrayBuffer) => new TextEncoder().encode(new TextDecoder().decode(body).toUpperCase()).buffer as ArrayBuffer
+    stubBody(bigBody)
+    const ok = await proxyElectricRequest(new URL(`http://localhost:30000/v1/shape?table=ci_jobs`), undefined, `gzip`, shout)
+    expect(gunzipSync(new Uint8Array(await ok.arrayBuffer())).toString(`utf8`)).toBe(bigBody.toUpperCase())
+    vi.stubGlobal(`fetch`, vi.fn().mockResolvedValue(new Response(`must-refetch`, { status: 409 })))
+    const conflict = await proxyElectricRequest(new URL(`http://localhost:30000/v1/shape?table=ci_jobs`), undefined, `identity`, shout)
+    await expect(conflict.text()).resolves.toBe(`must-refetch`)
+  })
+
   it(`does not compress tiny live long-poll responses`, async () => {
     // An idle live poll is ~40 bytes of up-to-date control message; gzip would
     // make it bigger and burn CPU on every one of 15 shapes per client.

@@ -5,6 +5,7 @@ import {
   getSteerRelayConfig,
   mintSteerTicket,
   relayPostCompact,
+  relayPostHookCall,
   relayPostKill,
   relayPostNudge,
   relayPostInterrupt,
@@ -425,4 +426,29 @@ describe(`relay admin HTTP`, () => {
       reason: `relay_error`,
     })
   }, 10_000)
+})
+
+describe(`relayPostHookCall (#VAPP-325)`, () => {
+  it(`posts only {callId} to the fixture's relay path and reads the device's status`, async () => {
+    const fetchImpl = vi.fn<RelayFetch>().mockResolvedValue(fakeResponse(200, { ok: true, delivered: true, status: 202 }))
+    expect(await relayPostHookCall(CONFIG, DEVICE, `call-1`, fetchImpl)).toEqual({ delivered: true, status: 202 })
+    const [url, init] = fetchImpl.mock.calls[0]!
+    expect(url).toBe(`https://steer.example.com/devices/host-1/dev-1/hook`)
+    expect(init?.body).toBe(JSON.stringify({ callId: `call-1` }))
+    expect(init?.headers?.[`x-relay-secret`]).toBe(`test-secret`)
+  })
+
+  it(`carries the device's error code`, async () => {
+    const fetchImpl = vi.fn<RelayFetch>().mockResolvedValue(fakeResponse(200, { ok: true, delivered: true, status: 401, code: `badSignature` }))
+    expect(await relayPostHookCall(CONFIG, DEVICE, `call-1`, fetchImpl)).toEqual({ delivered: true, status: 401, code: `badSignature` })
+  })
+
+  it(`not delivered: the relay's reason; an old relay's 404 or a throw = relay_error`, async () => {
+    const offline = vi.fn<RelayFetch>().mockResolvedValue(fakeResponse(200, { ok: true, delivered: false, reason: `device_offline` }))
+    expect(await relayPostHookCall(CONFIG, DEVICE, `c`, offline)).toEqual({ delivered: false, reason: `device_offline` })
+    const old = vi.fn<RelayFetch>().mockResolvedValue(fakeResponse(404, { error: `not found` }))
+    expect(await relayPostHookCall(CONFIG, DEVICE, `c`, old)).toEqual({ delivered: false, reason: `relay_error` })
+    const thrown = vi.fn<RelayFetch>().mockRejectedValue(new Error(`boom`))
+    expect(await relayPostHookCall(CONFIG, DEVICE, `c`, thrown)).toEqual({ delivered: false, reason: `relay_error` })
+  })
 })

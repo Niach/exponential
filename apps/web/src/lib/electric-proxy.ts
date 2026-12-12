@@ -261,7 +261,8 @@ registerElectricProxyGauges(
 export async function proxyElectricRequest(
   originUrl: URL,
   signal?: AbortSignal,
-  acceptEncoding?: string | null
+  acceptEncoding?: string | null,
+  transformBody?: (body: ArrayBuffer) => ArrayBuffer
 ): Promise<Response> {
   const isSnapshot = !isLiveRequest(originUrl)
   if (isSnapshot) {
@@ -291,7 +292,7 @@ export async function proxyElectricRequest(
         attributes: { "electric.live": !isSnapshot },
       },
       async (span) => {
-        const res = await proxyElectricRequestInner(originUrl, signal, acceptEncoding)
+        const res = await proxyElectricRequestInner(originUrl, signal, acceptEncoding, transformBody)
         span.setAttribute(`http.response.status_code`, res.status)
         return res
       }
@@ -349,7 +350,8 @@ function acceptsGzip(acceptEncoding: string | null | undefined): boolean {
 async function proxyElectricRequestInner(
   originUrl: URL,
   signal?: AbortSignal,
-  acceptEncoding?: string | null
+  acceptEncoding?: string | null,
+  transformBody?: (body: ArrayBuffer) => ArrayBuffer
 ): Promise<Response> {
   let response: Response
   try {
@@ -371,6 +373,8 @@ async function proxyElectricRequestInner(
     }
     return new Response(`Upstream body read failed`, { status: 502 })
   }
+  // #ERR-52: a shape's own payload rewrite (ci-jobs caps its JSON columns).
+  if (transformBody && response.status === 200) body = transformBody(body)
 
   const headers = new Headers(response.headers)
   headers.delete(`content-encoding`)

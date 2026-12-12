@@ -22,6 +22,9 @@
 //!   deterministic backoff, their status visible to the UI.
 //! - [`trigger`]: package triggers (`schedule`, `event`, `record`,
 //!   `webhook`) with debounce; webhook HMAC verification.
+//! - [`inbound`]: inbound webhooks on a device (#VAPP-325): a granted
+//!   webhook port's route under the install's token, the HMAC check, and
+//!   (feature `listener`) the loopback HTTP listener.
 //! - [`jobs`]: long-running jobs: batches under a fuel budget, progress,
 //!   cancel, a resumable cursor.
 //! - [`builtin`]: the generic first-party ports: `files` (a picked folder),
@@ -34,6 +37,7 @@ pub mod builtin;
 pub mod capability;
 pub mod decl;
 pub mod effects;
+pub mod inbound;
 pub mod jobs;
 pub mod port;
 pub mod trigger;

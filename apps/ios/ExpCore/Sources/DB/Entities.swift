@@ -336,23 +336,7 @@ public struct AppRecordOutboxEntity: Codable, FetchableRecord, PersistableRecord
 
 // MARK: - Comment
 
-public enum CommentKind: String, Codable, Sendable {
-    case regular
-    case question
-    case plan
-
-    public init(rawString: String?) {
-        switch rawString {
-        case "question": self = .question
-        case "plan": self = .plan
-        default: self = .regular
-        }
-    }
-}
-
 extension CommentEntity {
-    public var commentKind: CommentKind { CommentKind(rawString: kind) }
-
     public var isViaMcp: Bool { source == DomainContract.commentSourceMcp }
 
     /// The reporter wrote it (author NULL, named after the submission).

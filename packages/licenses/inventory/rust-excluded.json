@@ -32,10 +32,6 @@
       "reason": "not in the resolved graph for any target in deny.toml — an optional or platform-gated dependency cargo never builds for us"
     },
     {
-      "package": "ascii@1.1.0",
-      "reason": "dev-dependency only — compiled for tests and benchmarks, never linked into a distributed artifact"
-    },
-    {
       "package": "async_io_stream@0.3.3",
       "reason": "not in the resolved graph for any target in deny.toml — an optional or platform-gated dependency cargo never builds for us"
     },
@@ -58,10 +54,6 @@
     {
       "package": "chat-store@0.1.0",
       "reason": "workspace member — Exponential's own Apache-2.0 code, covered by the repository LICENSE"
-    },
-    {
-      "package": "chunked_transfer@1.5.0",
-      "reason": "dev-dependency only — compiled for tests and benchmarks, never linked into a distributed artifact"
     },
     {
       "package": "ci-runner@0.14.204",
@@ -578,10 +570,6 @@
     {
       "package": "thread-priority@0.14.204",
       "reason": "workspace member — Exponential's own Apache-2.0 code, covered by the repository LICENSE"
-    },
-    {
-      "package": "tiny_http@0.12.0",
-      "reason": "dev-dependency only — compiled for tests and benchmarks, never linked into a distributed artifact"
     },
     {
       "package": "tokio-socks@0.5.3",

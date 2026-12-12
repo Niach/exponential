@@ -7,7 +7,7 @@ import com.exponential.app.data.api.CiApi
 import com.exponential.app.data.api.RepositoriesApi
 import com.exponential.app.data.api.trpcErrorMessage
 import com.exponential.app.data.auth.AuthRepository
-import com.exponential.app.data.db.CiJobEntity
+import com.exponential.app.data.db.CiJobRunRow
 import com.exponential.app.data.db.CiRunEntity
 import com.exponential.app.data.db.DatabaseHolder
 import com.exponential.app.data.db.DeviceEntity
@@ -59,7 +59,7 @@ data class CiLogState(
 )
 
 /** A synced `ci_jobs` row as the page's [CiRun.Job] ([labels] = device row id → label). */
-internal fun CiJobEntity.toJob(labels: Map<String, String>): CiRun.Job = CiRun.Job(
+internal fun CiJobRunRow.toJob(labels: Map<String, String>): CiRun.Job = CiRun.Job(
     id = id,
     check = check,
     position = position ?: 0,
@@ -153,7 +153,7 @@ class CiRunViewModel @Inject constructor(
                 allPrs,
                 if (trainId == null) flowOf(emptyList<MergeTrainEntity>()) else dbFlow.scopedQuery(emptyList<MergeTrainEntity>()) { it.mergeTrainDao().observeById(trainId) },
                 if (trainId == null) flowOf(emptyList<MergeTrainEventEntity>()) else dbFlow.scopedQuery(emptyList<MergeTrainEventEntity>()) { it.mergeTrainEventDao().observeByTrain(trainId) },
-                dbFlow.scopedQuery(emptyList<CiJobEntity>()) { it.ciJobDao().observeByRun(row.id) },
+                dbFlow.scopedQuery(emptyList<CiJobRunRow>()) { it.ciJobDao().observeByRun(row.id) },
             ) { repos, prs, trains, events, jobs ->
                 CiPage.runContext(
                     row.toPageRun(),
@@ -206,7 +206,7 @@ class CiRunViewModel @Inject constructor(
     }
 
     val jobs: StateFlow<List<CiRun.Job>> = combine(
-        dbFlow.scopedQuery(emptyList<CiJobEntity>()) { it.ciJobDao().observeByRun(runId) },
+        dbFlow.scopedQuery(emptyList<CiJobRunRow>()) { it.ciJobDao().observeByRun(runId) },
         devices,
     ) { rows, devices ->
         val labels = devices.associate { it.id to it.label.ifBlank { it.deviceId } }

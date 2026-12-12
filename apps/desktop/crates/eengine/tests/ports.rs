@@ -504,3 +504,65 @@ fn capabilities_migrate_onto_ports() {
     assert_eq!(port.call(&cx, "list", &json!({"limit": 1000})).unwrap_err().code, PortErrorCode::Invalid);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// #VAPP-325: the inbound route, the grant gate and the HMAC check of a device's webhooks.
+#[test]
+fn inbound_cases() {
+    use eengine::ports::inbound::{hooks_of, route, Install, InboundRequest, MAX_BODY, SIGNATURE_HEADERS};
+    let fixture = &PORTS["inboundCases"];
+    assert_eq!(PORTS["inbound"]["maxBody"].as_u64(), Some(MAX_BODY as u64));
+    assert_eq!(PORTS["inbound"]["signatureHeaders"], json!(SIGNATURE_HEADERS));
+    let installs: Vec<Install> = fixture["installs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|i| {
+            let decls = PortDecl::of_body(&json!({"ports": i["ports"]}));
+            let answer: serde_json::Map<String, Value> = i["granted"].as_array().unwrap().iter().map(|g| (g.as_str().unwrap().to_string(), json!(true))).collect();
+            let grants = consent_grants(&decls, &Value::Object(answer));
+            Install { app: i["app"].as_str().unwrap().into(), token: i["token"].as_str().unwrap().into(), hooks: hooks_of(&decls, &grants) }
+        })
+        .collect();
+    let secrets = fixture["secrets"].clone();
+    let secret = move |app: &str, name: &str| secrets[app][name].as_str().map(str::to_string);
+    for c in fixture["cases"].as_array().unwrap() {
+        let r = &c["request"];
+        let body = match r["bodySize"].as_u64() {
+            Some(n) => vec![b' '; n as usize],
+            None => r["body"].as_str().unwrap().as_bytes().to_vec(),
+        };
+        let req = InboundRequest {
+            method: r["method"].as_str().unwrap().into(),
+            path: r["path"].as_str().unwrap().into(),
+            headers: r["headers"].as_object().unwrap().iter().map(|(k, v)| (k.clone(), v.as_str().unwrap().to_string())).collect(),
+            body,
+        };
+        match (route(&installs, &req, &secret), c.get("delivery")) {
+            (Ok(d), Some(want)) => assert_eq!((json!(d.app), json!(d.binding), d.payload), (want["app"].clone(), want["binding"].clone(), want["payload"].clone()), "{}", c["name"]),
+            (Err(e), None) => assert_eq!((json!(e.status), json!(e.code)), (c["status"].clone(), c["code"].clone()), "{}", c["name"]),
+            (got, _) => panic!("{}: {got:?}", c["name"]),
+        }
+    }
+}
+
+/// #VAPP-325: the loopback listener answers what its handler answers, on 127.0.0.1 only.
+#[cfg(feature = "listener")]
+#[test]
+fn the_listener_serves_loopback_posts() {
+    use std::io::{Read, Write};
+    use eengine::ports::inbound::listener::WebhookListener;
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let log = seen.clone();
+    let l = WebhookListener::start(0, Arc::new(move |req| {
+        log.lock().unwrap().push((req.method.clone(), req.path.clone(), req.header("x-signature").map(str::to_string), req.body.clone()));
+        (202, r#"{"ok":true}"#.into())
+    }))
+    .unwrap();
+    assert!(l.addr().ip().is_loopback());
+    let mut s = std::net::TcpStream::connect(l.addr()).unwrap();
+    s.write_all(b"POST /hooks/t/p HTTP/1.1\r\nHost: x\r\nX-Signature: abc\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}").unwrap();
+    let mut out = String::new();
+    s.read_to_string(&mut out).unwrap();
+    assert!(out.starts_with("HTTP/1.1 202"), "{out}");
+    assert_eq!(seen.lock().unwrap()[0], ("POST".into(), "/hooks/t/p".into(), Some("abc".into()), b"{}".to_vec()));
+}

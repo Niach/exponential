@@ -63,6 +63,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flatMapLatest
@@ -228,6 +229,9 @@ class ChatViewModel @Inject constructor(
                                     runs.map { com.exponential.app.domain.PrChecks.HeldRun(it.id, it.pullRequestId, it.mergeTrainId, it.state) },
                                     jobs.map { com.exponential.app.domain.PrChecks.HeldJob(it.runId, it.status, it.position ?: 0, it.heldBy, it.heldReason) },
                                 )
+                            }.catch { e ->
+                                // #ERR-52: an unreadable row degrades to "not held".
+                                if (e is android.database.sqlite.SQLiteBlobTooBigException) emit(null) else throw e
                             }
                         }
                     }

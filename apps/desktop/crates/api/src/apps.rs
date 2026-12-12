@@ -506,6 +506,21 @@ pub fn upstream_read(trpc: &TrpcClient, app_id: &str, source: &str) -> Result<Up
     trpc.query_with_input("apps.upstreamRead", &UpstreamReadInput { id: app_id, source })
 }
 
+/// #VAPP-325 (ports.json `inbound.relay.claimProcedure`):
+/// `apps.claimDeviceHook({callId, deviceId})` — **mutation** — claims ONE
+/// public webhook request the server routed to this device (`deviceId` =
+/// the steer device id): `{path, headers: [[name, value]], body: <base64>}`,
+/// once; NOT_FOUND for anything else.
+pub fn claim_device_hook(trpc: &TrpcClient, call_id: &str, device_id: &str) -> Result<Value, ApiError> {
+    #[derive(Serialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Input<'a> {
+        call_id: &'a str,
+        device_id: &'a str,
+    }
+    trpc.mutation("apps.claimDeviceHook", &Input { call_id, device_id })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

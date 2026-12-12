@@ -421,7 +421,6 @@ public enum AgentSettings {
         public static let scheduleRefused = "The Assistant checks in on a schedule only"
         /// #EXP-1439: `agents.update` refuses an Assistant's instructions.
         public static let promptFixed = "The Assistant's prompt is built in"
-        public static let legacyInstructions = "Your Assistant now runs on Exponential's built-in prompt, so its instructions field is gone. Your old instructions, to move into a team agent if you still need them:"
     }
 
     /// The Assistant page's sections top to bottom (fixture

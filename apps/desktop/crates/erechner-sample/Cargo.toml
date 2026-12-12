@@ -21,6 +21,8 @@ base64 = "0.22"
 
 [dev-dependencies]
 tempfile = "3"
+# #VAPP-325: the webhook trigger end to end from an HTTP POST to the loopback listener.
+eengine = { path = "../eengine", features = ["listener"] }
 # #VAPP-328: the gallery check projects each v7 envelope as the natives do (`host::view`).
 eengine-express = { path = "../eengine-express" }
 # The natives build eui-core with its built-in themes (a template may extend `neutral`).

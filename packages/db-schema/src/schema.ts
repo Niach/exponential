@@ -4981,6 +4981,33 @@ export const mcpDeviceCalls = pgTable(
   (table) => [index(`idx_mcp_device_calls_expires`).on(table.expiresAt)]
 )
 
+// #VAPP-325 (@exp/eengine fixtures/ports.json `inbound.relay`): ONE row per
+// public webhook delivery the server relayed (or tried to) to a member's
+// desktop. SERVER-ONLY, never a shape. The audit and the per (device,
+// token) rate cap; NEVER the body, never the token (`token_digest` = a
+// sha256 hex prefix). `status` is null while the delivery is in flight.
+// The watchdog drops rows older than a day.
+export const deviceHookDeliveries = pgTable(
+  `device_hook_deliveries`,
+  {
+    id: uuidPk(),
+    deviceId: uuid(`device_id`)
+      .notNull()
+      .references(() => devices.id, { onDelete: `cascade` }),
+    tokenDigest: varchar(`token_digest`, { length: 64 }).notNull(),
+    bytes: integer().notNull(),
+    status: integer(),
+    code: varchar({ length: 64 }),
+    createdAt: timestamp(`created_at`, { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    index(`idx_device_hook_deliveries_key`).on(table.deviceId, table.tokenDigest, table.createdAt),
+    index(`idx_device_hook_deliveries_created`).on(table.createdAt),
+  ]
+)
+
 // #EXP-2680 (event core P5, @exp/emcp upstream.json `events`): ONE
 // subscription to an upstream MCP server's event (SEP-3415), made by a team
 // owner for the team (`app_id` null) or for an app binding (`app_id`), acting

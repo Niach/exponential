@@ -7,7 +7,10 @@
 //     `kill {sessionId}`, `interrupt {sessionId}` and `compact_request` from
 //     the web server's admin routes, and answers the last with
 //     `compact_verdict`; (VAPP-239) `upstream_call {callId}`, answered with
-//     `upstream_answer {callId, sealed}`;
+//     `upstream_answer {callId, sealed}`; (#VAPP-325) `hook_call {callId}`,
+//     answered with `hook_answer {callId, status, code?}` (an id down, a
+//     status up: no content; the webhook body reaches the device over its
+//     own authenticated API, never through the relay);
 //   - a voice call's `caller` and `call_host` sockets (NEW-55) exchange the
 //     call frames below.
 // The session content frames (`CONTENT_FRAME_TYPES`: a session's activity,
@@ -805,6 +808,19 @@ export const upstreamAnswerFrame = z.object({
   sealed: z.string().min(1).max(UPSTREAM_ANSWER_MAX_CHARS),
 })
 
+// #VAPP-325 (@exp/eengine ports.json `inbound.relay`), control → relay: the
+// device's answer to a `hook_call`: the HTTP status it routed the claimed
+// webhook to and, for an error, its code (`unknown`, `badSignature`, ...).
+// Never a body: the relay routes it by `callId` to the web server's awaiting
+// `POST /devices/:userId/:deviceId/hook`. NOT a content frame. Only the
+// control socket the call went down may answer it.
+export const hookAnswerFrame = z.object({
+  t: z.literal(`hook_answer`),
+  callId: z.string().min(1).max(64),
+  status: z.number().int().min(100).max(599),
+  code: z.string().max(64).optional(),
+})
+
 // NEW-55, caller → relay → host: the caller's microphone closed or opened
 // (replies keep playing either way). Forwarded verbatim.
 export const callMuteFrame = z.object({
@@ -862,6 +878,7 @@ export const clientFrame = z.discriminatedUnion(`t`, [
   tunnelCloseFrame,
   compactVerdictFrame,
   upstreamAnswerFrame,
+  hookAnswerFrame,
   callMuteFrame,
   callEventFrame,
   callEndFrame,
@@ -921,6 +938,11 @@ export type ServerFrame =
   // authenticated API, runs it and answers `upstream_answer`. Only the id
   // crosses the relay.
   | { t: `upstream_call`; callId: string }
+  // #VAPP-325: relay → a device's CONTROL socket. A public service posted an
+  // App Express webhook to the server for this device; the device claims
+  // `callId` over its own authenticated API (the body never crosses the
+  // relay), routes it like a local POST and answers `hook_answer`.
+  | { t: `hook_call`; callId: string }
   // EXP-481: fire-and-forget check-in nudge to a device's control socket —
   // the web server persisted new work (a queued command, edited launch
   // defaults) and an online device should heartbeat NOW instead of on its

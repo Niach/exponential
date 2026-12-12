@@ -126,6 +126,20 @@ export const ciRouter = router({
       return readLog(job, input.offset)
     }),
 
+  // #ERR-52: a job's every step, on demand (the synced row's `steps` stop at
+  // 64 KiB of JSON, `lib/ci/sync-cap`).
+  jobSteps: authedProcedure.input(z.object({ jobId: z.string().uuid() })).query(async ({ ctx, input }) => {
+    const db = (await import(`@/db/connection`)).db
+    const [job] = await db
+      .select({ teamId: ciJobs.teamId, steps: ciJobs.steps })
+      .from(ciJobs)
+      .where(eq(ciJobs.id, input.jobId))
+      .limit(1)
+    if (!job) throw new TRPCError({ code: `NOT_FOUND`, message: `Job not found` })
+    await assertTeamMember(ctx.session.user.id, job.teamId)
+    return { steps: job.steps }
+  }),
+
   rerun: authedProcedure
     .input(z.object({ runId: z.string().uuid(), failedOnly: z.boolean().default(true) }))
     .mutation(async ({ ctx, input }) => {

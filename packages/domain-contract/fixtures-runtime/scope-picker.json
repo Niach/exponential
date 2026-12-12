@@ -34,7 +34,7 @@
     "legacy": {
       "web": "exp.lastVisited",
       "desktop": "lastBoardId",
-      "ios": "picker_last_used_board_v1",
+      "ios": null,
       "android": "last_board_id_{account}"
     }
   },

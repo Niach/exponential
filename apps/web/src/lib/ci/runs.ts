@@ -62,6 +62,7 @@ import { appBaseUrl } from "@/lib/notification-email-policy"
 import { jobDiff, rollupOf, runState, runnerLabels } from "@/lib/ci/state"
 import { withRepoRequired } from "@/lib/ci/required"
 import { prefixWorkflowChecks } from "@/lib/ci/check-names"
+import { capStoredSteps } from "@/lib/ci/sync-cap"
 
 /** The device cap of a build that runs `ci_job` commands. */
 export const CI_RUNNER_CAP = `ci-runner`
@@ -348,7 +349,8 @@ async function startOneRun(repo: RepoRow, input: StartRunInput, source: Pipeline
       needs: job.needs.flatMap((check) => (idOfCheck.has(check) ? [idOfCheck.get(check)!] : [])),
       matrix: job.matrix,
       timeoutMin: job.timeoutMin,
-      steps: job.steps.map((step): CiStepState => ({ name: step.name, status: `queued`, conclusion: null, startedAt: null, completedAt: null })),
+      // #ERR-52: the runner's and GitHub's caps hold for the planner too.
+      steps: capStoredSteps(job.steps.map((step): CiStepState => ({ name: step.name, status: `queued`, conclusion: null, startedAt: null, completedAt: null }))),
       queuedAt: now,
       spec: specOf(job),
     }))
@@ -1127,7 +1129,7 @@ export async function rerunRun(args: { runId: string; failedOnly: boolean; userI
                 status: `completed` as const,
                 conclusion: `success` as const,
                 reason: `reused`,
-                steps: job.steps,
+                steps: capStoredSteps(job.steps),
                 logKey: job.logKey,
                 logBytes: 0,
                 logChunks: job.logChunks,
@@ -1136,7 +1138,7 @@ export async function rerunRun(args: { runId: string; failedOnly: boolean; userI
                 runnerDeviceId: job.runnerDeviceId,
               }
             : {
-                steps: job.steps.map((step): CiStepState => ({ name: step.name, status: `queued`, conclusion: null, startedAt: null, completedAt: null })),
+                steps: capStoredSteps(job.steps.map((step): CiStepState => ({ name: step.name, status: `queued`, conclusion: null, startedAt: null, completedAt: null }))),
               }),
         }))
       )

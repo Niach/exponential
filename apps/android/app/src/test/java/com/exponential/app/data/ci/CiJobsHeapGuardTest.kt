@@ -3,6 +3,8 @@ package com.exponential.app.data.ci
 import android.app.Application
 import androidx.room.Room
 import com.exponential.app.data.db.ExponentialDatabase
+import android.database.sqlite.SQLiteBlobTooBigException
+import com.exponential.app.domain.CiRun
 import com.exponential.app.domain.NavBadges
 import java.io.File
 import java.time.Instant
@@ -115,13 +117,43 @@ class CiJobsHeapGuardTest {
         assertEquals(46 * 20 + 5 + 5 + 5, jobs.size)
     }
 
+    /** #ERR-52: one `ci_jobs` row over the 2 MB CursorWindow (its `steps`)
+     *  threw SQLiteBlobTooBigException from `SELECT *` and crashed the run
+     *  page. The run page and the held-jobs read now select their columns
+     *  and read an oversized `steps` as none. */
+    @Test
+    fun `a run page with a row over 2 MB reads instead of throwing`() = runBlocking {
+        val huge = "[" + (1..9_000).joinToString(",") { """{"name":"${"x".repeat(255)} $it","status":"completed","conclusion":"success","startedAt":null,"completedAt":null}""" } + "]"
+        assertTrue(huge.length > 2_500_000)
+        val sql = db.openHelper.writableDatabase
+        sql.execSQL(
+            "INSERT INTO ci_jobs (id, team_id, run_id, `key`, `check`, position, status, conclusion, steps, held_by, held_reason, provider, created_at, updated_at) " +
+                "VALUES ('big', 't', 'live-a', 'big', 'check big', 9, 'queued', NULL, ?, 'mint', 'game', 'exponential', '', '')",
+            arrayOf<Any?>(huge),
+        )
+        // The control: the old `SELECT *` cannot read this row.
+        val thrown = runCatching { sql.query("SELECT * FROM ci_jobs WHERE id = 'big'").use { it.moveToFirst(); it.getString(it.getColumnIndexOrThrow("steps")) } }
+        assertTrue(thrown.exceptionOrNull().toString(), thrown.exceptionOrNull() is SQLiteBlobTooBigException)
+
+        val jobs = db.ciJobDao().observeByRun("live-a").first()
+        assertEquals(listOf("live-a-0", "live-a-1", "live-a-2", "big"), jobs.map { it.id })
+        val big = jobs.last()
+        assertEquals("[]", big.steps)
+        assertTrue(CiRun.parseSteps(big.steps).isEmpty())
+        assertEquals(40, CiRun.parseSteps(jobs.first().steps).size)
+
+        val held = db.ciJobDao().observeHeld(listOf("live-a")).first()
+        assertEquals("live-a", held.single().runId)
+        assertEquals("game", held.single().heldReason)
+    }
+
     /** Never again an unbounded read of the jobs table (the 0.14.174 OOM). */
     @Test
     fun `no DAO reads the whole ci_jobs table`() {
         val daos = listOf("src/main/java/com/exponential/app/data/db/Daos.kt", "app/src/main/java/com/exponential/app/data/db/Daos.kt")
             .map(::File).first { it.isFile }.readText()
-        val unbounded = Regex("""SELECT \* FROM ci_jobs"(\s*\))?\s*\n""")
-        assertFalse(unbounded.containsMatchIn(daos))
+        // #ERR-52: and never `SELECT *` at all (a single 2 MB+ row).
+        assertFalse(daos.contains("\"SELECT * FROM ci_jobs"))
         val source = listOf("src/main/java/com/exponential/app/data/ci/CiPageSource.kt", "app/src/main/java/com/exponential/app/data/ci/CiPageSource.kt")
             .map(::File).first { it.isFile }.readText()
         assertFalse(source.contains("ciJobDao().observeAll()"))

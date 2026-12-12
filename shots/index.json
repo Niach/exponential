@@ -2473,8 +2473,8 @@
         "file": "shots/ede-notification-center/ede.webp",
         "width": 1280,
         "height": 720,
-        "bytes": 16784,
-        "sha256": "d8df795c4369d639f806ff0f095348603208cc2f9d4c44832ee6c456355be06e"
+        "bytes": 16736,
+        "sha256": "46d9cf5a1957fb7bcae8cac72e858d9b3774ea8e3c4c23f5bce11473f459d516"
       }
     },
     "ede-notifications": {
@@ -6114,8 +6114,8 @@
         "file": "shots/issue-comments/ios.webp",
         "width": 828,
         "height": 1800,
-        "bytes": 59962,
-        "sha256": "3fcb4de0906403d0f3bddfd9c823b6f1e9967067d477fa23e6fe5f283ba93956"
+        "bytes": 62468,
+        "sha256": "6078ab9fcfca045e332187a96a1bbac69ddd680d814b2c399cb2424a6bd2db80"
       },
       "web": {
         "file": "shots/issue-comments/web.webp",

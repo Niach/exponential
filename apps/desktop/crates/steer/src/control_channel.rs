@@ -40,6 +40,9 @@
 //!    this socket (`tunnel_open` / `tunnel_data` / `tunnel_close`); each is
 //!    served by [`crate::tunnel::serve`] like an eNet viewer, its envelopes
 //!    sealed to the session's tree key and queued back up this socket.
+//! 6c. #VAPP-325: `hook_call {callId}` = a public webhook the server routed
+//!    to this device's local apps: claimed over the API, delivered, answered
+//!    `hook_answer {callId, status, code?}` ([`crate::hook_call`]).
 //! 6b. VAPP-239: `upstream_call {callId}` = an app call the server routed to
 //!    a team MCP server on THIS device: claimed over tRPC, run through
 //!    `emcp::device_call`, answered `upstream_answer {callId, sealed}`
@@ -113,6 +116,11 @@ pub trait ControlApi: Send + Sync + 'static {
     fn claim_upstream_call(&self, _call_id: &str, _device_id: &str) -> Result<serde_json::Value, ApiError> {
         Err(ApiError::Http { status: 404, message: "no such call".to_string() })
     }
+    /// #VAPP-325: claim a public webhook request (`apps.claimDeviceHook`).
+    /// The default claims nothing.
+    fn claim_hook_call(&self, _call_id: &str, _device_id: &str) -> Result<serde_json::Value, ApiError> {
+        Err(ApiError::Http { status: 404, message: "no such call".to_string() })
+    }
     /// #EXP-2680: this device's upstream event subscriptions
     /// (`mcpServers.deviceEventSubscriptions`). The default lists none (a
     /// host without the API: the loop stays idle).
@@ -147,6 +155,10 @@ impl ControlApi for TrpcControlApi {
 
     fn claim_upstream_call(&self, call_id: &str, device_id: &str) -> Result<serde_json::Value, ApiError> {
         api::mcp_servers::claim_device_call(&self.0, call_id, device_id)
+    }
+
+    fn claim_hook_call(&self, call_id: &str, device_id: &str) -> Result<serde_json::Value, ApiError> {
+        api::apps::claim_device_hook(&self.0, call_id, device_id)
     }
 
     fn device_event_subscriptions(&self, device_id: &str) -> Result<Vec<serde_json::Value>, ApiError> {
@@ -537,6 +549,14 @@ async fn connect_and_listen(
                         match crate::upstream_call::UpstreamCallFrame::parse(&text) {
                             Some(call) => crate::upstream_call::spawn(call.call_id, device.device_id.clone(), control_api.clone(), out_tx.clone()),
                             None => log::debug!("steer control: malformed upstream_call ignored"),
+                        }
+                    }
+                    // #VAPP-325: a public webhook for the local apps
+                    // (`crate::hook_call`): claimed, delivered, its status answered.
+                    Some(Ok(Message::Text(text))) if text.contains("\"hook_call\"") => {
+                        match crate::hook_call::HookCallFrame::parse(&text) {
+                            Some(call) => crate::hook_call::spawn(call.call_id, device.device_id.clone(), control_api.clone(), out_tx.clone()),
+                            None => log::debug!("steer control: malformed hook_call ignored"),
                         }
                     }
                     Some(Ok(Message::Text(text))) if text.contains("\"tunnel_") => {

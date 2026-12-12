@@ -40,11 +40,14 @@ eengine-core = { git = "https://github.com/Niach/exponential", tag = "eengine-co
 rusqlite = { workspace = true, optional = true }
 # `hub` (E2, VAPP-262): capabilities as MCP tools on an in-process MCP Proxy hub.
 emcp = { git = "https://github.com/Niach/exponential", tag = "emcp-v0.2.0", optional = true }
+# `listener` (#VAPP-325): the loopback webhook listener a desktop host runs.
+tiny_http = { version = "0.12", default-features = false, optional = true }
 
 [features]
 default = []
 sqlite = ["dep:rusqlite"]
 hub = ["dep:emcp"]
+listener = ["dep:tiny_http"]
 
 [dev-dependencies]
 toml = "0.8"

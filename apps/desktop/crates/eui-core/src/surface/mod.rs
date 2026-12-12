@@ -1802,6 +1802,28 @@ impl Surface {
         Ok(())
     }
 
+    /// #EXP-2555: [`Self::set_data`] for several pointers at once (a host
+    /// flipping a few flags), counted in ONE pass over the readers (a write
+    /// each was a pass each). A refused write stops there and returns the
+    /// reason; the writes before it stand.
+    pub fn set_data_all(&mut self, writes: Vec<(String, Value)>) -> Result<(), String> {
+        let mut paths = Vec::new();
+        let mut outcome = Ok(());
+        for (path, value) in writes {
+            let changed = self.changed_by(&path, Some(&value));
+            if let Err(error) = set_pointer(&mut self.data, &path, Some(value)) {
+                outcome = Err(error);
+                break;
+            }
+            match changed {
+                Some(changed) => paths.extend(changed),
+                None => paths.push(path),
+            }
+        }
+        self.data_written_all(&paths);
+        outcome
+    }
+
     /// #EXP-2457: the pointers a write of `value` at `path` changes (none
     /// when it is the value already there); `None` = count `path` as
     /// written whole (nothing there yet, a removal, an append, a pointer

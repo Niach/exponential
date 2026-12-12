@@ -1801,14 +1801,13 @@ public struct DcAssistantSpec: Equatable, Hashable {
     public var deleteRefused: String
     public var scheduleRefused: String
     public var promptFixed: String
-    public var legacyInstructions: String
     public var sections: [String]
     public var schedules: [DcAssistantSchedule]
     public var defaultSchedule: String
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(title: String, name: String, runsOn: String, checkIn: String, voice: String, noDevice: String, deleteRefused: String, scheduleRefused: String, promptFixed: String, legacyInstructions: String, sections: [String], schedules: [DcAssistantSchedule], defaultSchedule: String) {
+    public init(title: String, name: String, runsOn: String, checkIn: String, voice: String, noDevice: String, deleteRefused: String, scheduleRefused: String, promptFixed: String, sections: [String], schedules: [DcAssistantSchedule], defaultSchedule: String) {
         self.title = title
         self.name = name
         self.runsOn = runsOn
@@ -1818,7 +1817,6 @@ public struct DcAssistantSpec: Equatable, Hashable {
         self.deleteRefused = deleteRefused
         self.scheduleRefused = scheduleRefused
         self.promptFixed = promptFixed
-        self.legacyInstructions = legacyInstructions
         self.sections = sections
         self.schedules = schedules
         self.defaultSchedule = defaultSchedule
@@ -1849,7 +1847,6 @@ public struct FfiConverterTypeDcAssistantSpec: FfiConverterRustBuffer {
                 deleteRefused: FfiConverterString.read(from: &buf), 
                 scheduleRefused: FfiConverterString.read(from: &buf), 
                 promptFixed: FfiConverterString.read(from: &buf), 
-                legacyInstructions: FfiConverterString.read(from: &buf), 
                 sections: FfiConverterSequenceString.read(from: &buf), 
                 schedules: FfiConverterSequenceTypeDcAssistantSchedule.read(from: &buf), 
                 defaultSchedule: FfiConverterString.read(from: &buf)
@@ -1866,7 +1863,6 @@ public struct FfiConverterTypeDcAssistantSpec: FfiConverterRustBuffer {
         FfiConverterString.write(value.deleteRefused, into: &buf)
         FfiConverterString.write(value.scheduleRefused, into: &buf)
         FfiConverterString.write(value.promptFixed, into: &buf)
-        FfiConverterString.write(value.legacyInstructions, into: &buf)
         FfiConverterSequenceString.write(value.sections, into: &buf)
         FfiConverterSequenceTypeDcAssistantSchedule.write(value.schedules, into: &buf)
         FfiConverterString.write(value.defaultSchedule, into: &buf)

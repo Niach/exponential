@@ -43,6 +43,9 @@ interface ShapeRouteHandlerOptions {
   // 'on-demand'`): its `subset__*` snapshot params are forwarded when they
   // only name its allowlisted `columns` (`prepareSubsetParams`).
   subsets?: boolean
+  // #ERR-52: rewrites a 200 response's (buffered) body before it goes out:
+  // ci-jobs caps its JSON columns so no synced row outgrows a client.
+  transformBody?: (body: ArrayBuffer) => ArrayBuffer
 }
 
 export function createShapeRouteHandler({
@@ -51,6 +54,7 @@ export function createShapeRouteHandler({
   requireAuth = false,
   columns,
   subsets = false,
+  transformBody,
 }: ShapeRouteHandlerOptions) {
   return async ({ request }: { request: Request }) => {
     // Outdated native clients get 426 before anything else — sync engines
@@ -131,7 +135,8 @@ export function createShapeRouteHandler({
     const response = await proxyElectricRequest(
       originUrl,
       request.signal,
-      request.headers.get(`accept-encoding`)
+      request.headers.get(`accept-encoding`),
+      transformBody
     )
     recordShapeRequest(
       table,

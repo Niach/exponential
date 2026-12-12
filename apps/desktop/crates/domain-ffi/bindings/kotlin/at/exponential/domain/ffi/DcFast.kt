@@ -820,7 +820,6 @@ internal object FcTypeDcAssistantSpec: FfiConverterRustBuffer<DcAssistantSpec> {
             FcString.read(buf),
             FcString.read(buf),
             FcString.read(buf),
-            FcString.read(buf),
             FcSequenceString.read(buf),
             FcSequenceTypeDcAssistantSchedule.read(buf),
             FcString.read(buf),
@@ -837,7 +836,6 @@ internal object FcTypeDcAssistantSpec: FfiConverterRustBuffer<DcAssistantSpec> {
             FcString.allocationSize(value.`deleteRefused`) +
             FcString.allocationSize(value.`scheduleRefused`) +
             FcString.allocationSize(value.`promptFixed`) +
-            FcString.allocationSize(value.`legacyInstructions`) +
             FcSequenceString.allocationSize(value.`sections`) +
             FcSequenceTypeDcAssistantSchedule.allocationSize(value.`schedules`) +
             FcString.allocationSize(value.`defaultSchedule`)
@@ -853,7 +851,6 @@ internal object FcTypeDcAssistantSpec: FfiConverterRustBuffer<DcAssistantSpec> {
             FcString.write(value.`deleteRefused`, buf)
             FcString.write(value.`scheduleRefused`, buf)
             FcString.write(value.`promptFixed`, buf)
-            FcString.write(value.`legacyInstructions`, buf)
             FcSequenceString.write(value.`sections`, buf)
             FcSequenceTypeDcAssistantSchedule.write(value.`schedules`, buf)
             FcString.write(value.`defaultSchedule`, buf)

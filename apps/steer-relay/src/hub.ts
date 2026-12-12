@@ -1,5 +1,6 @@
 // The relay hub: device presence, the control routes down a device's control
-// socket (check_in, kill, interrupt, compact_request) and (NEW-55) voice call
+// socket (check_in, kill, interrupt, compact_request, upstream_call,
+// hook_call) and (NEW-55) voice call
 // rooms, all in memory (masterplan §3.1/§3.4). No DB, no persistence: if the
 // relay restarts, sockets reconnect and re-announce; nothing durable is lost
 // because nothing durable existed.
@@ -25,6 +26,13 @@
 // the session's host device and the hub forwards opaque `data` (exp-steer
 // envelopes sealed to the session tree key) both ways by tunnel id. It never
 // parses, stores or logs `data`.
+//
+// #VAPP-325: an App Express webhook delivered through the server to a
+// desktop (eengine ports.json `inbound.relay`) is NOT an exception: no
+// content crosses. The hub sends `hook_call {callId}` down the device's
+// control socket and routes back `hook_answer {callId, status, code?}`; the
+// webhook body goes from the server to the device over the device's own
+// authenticated API, never through the relay.
 
 import type { SteerTicketClaims } from "@exp/steer-ticket"
 import {
@@ -235,6 +243,28 @@ interface UpstreamAsk {
   timer: ReturnType<typeof setTimeout>
 }
 
+/** #VAPP-325: what `POST /devices/:userId/:deviceId/hook` gets back.
+ *  `delivered: false` = the device's control socket is not connected
+ *  (`device_offline`), it never answered (`no_answer`) or the call id is
+ *  already waiting (`busy`). A delivered answer is the device's HTTP status
+ *  (and its error `code`), never a body. */
+export type HookCallOutcome =
+  | { delivered: false; reason: `device_offline` | `no_answer` | `busy` }
+  | { delivered: true; status: number; code?: string }
+
+interface HookAsk {
+  control: Conn
+  ownerId: string
+  deviceId: string
+  resolve: (outcome: HookCallOutcome) => void
+  timer: ReturnType<typeof setTimeout>
+}
+
+/** #VAPP-325: how long a `hook_call` may wait for the device's answer
+ *  (@exp/eengine ports.json `inbound.relay.answerTimeoutMs`; the web
+ *  server's fetch timeout sits above it). */
+export const HOOK_ANSWER_TIMEOUT_MS = 25_000
+
 /** VAPP-239: how long an `upstream_call` may wait for the device's answer
  *  (@exp/emcp upstream.json `device.answerTimeoutMs`; the web server's fetch
  *  timeout sits above it). */
@@ -269,6 +299,8 @@ export class Hub {
   private compactAsks = new Map<string, CompactAsk>()
   /** VAPP-239: callId → its in-flight upstream call. */
   private upstreamAsks = new Map<string, UpstreamAsk>()
+  /** #VAPP-325: callId → its in-flight webhook call. */
+  private hookAsks = new Map<string, HookAsk>()
   /** NEW-55: callId → call room, and the voice device (owner + deviceId) →
    *  its ONE running callId (a second caller reads `busy`). */
   private calls = new Map<string, CallRoom>()
@@ -293,6 +325,10 @@ export class Hub {
    *  the device never answered. */
   private upstreamCalls = 0
   private upstreamTimeouts = 0
+  /** #VAPP-325: `hook_call`s sent down a control socket, and how many the
+   *  device never answered. */
+  private hookCalls = 0
+  private hookTimeouts = 0
   /** NEW-55: calls rung, the three ways a ring fails, and the audio frames
    *  forwarded / dropped (wrong kind, oversized, not paired) / skipped (a
    *  saturated peer). */
@@ -334,6 +370,9 @@ export class Hub {
     }
     for (const callId of [...this.upstreamAsks.keys()]) {
       this.settleUpstreamAsk(callId, { delivered: false, reason: `device_offline` })
+    }
+    for (const callId of [...this.hookAsks.keys()]) {
+      this.settleHookAsk(callId, { delivered: false, reason: `device_offline` })
     }
   }
 
@@ -545,6 +584,13 @@ export class Hub {
       }
     }
 
+    // #VAPP-325: a webhook call that went down THIS socket is lost.
+    for (const [callId, ask] of [...this.hookAsks]) {
+      if (ask.control === conn) {
+        this.settleHookAsk(callId, { delivered: false, reason: `device_offline` })
+      }
+    }
+
     // Device presence eviction.
     if (conn.deviceId) {
       const byDevice = this.devices.get(conn.claims.sub)
@@ -623,6 +669,23 @@ export class Hub {
         if (!ask || ask.control !== conn) return
         if (ask.ownerId !== conn.claims.sub || ask.deviceId !== conn.deviceId) return
         this.settleUpstreamAsk(msg.callId, { delivered: true, sealed: msg.sealed })
+        return
+      }
+
+      // #VAPP-325: the device's status for ONE pending `hook_call`, from the
+      // control socket it went down (same owner + deviceId); any other
+      // socket's answer, and an answer with no call open, is dropped.
+      case `hook_answer`: {
+        if (conn.claims.role !== `control` || !conn.deviceId) return
+        const ask = this.hookAsks.get(msg.callId)
+        if (!ask || ask.control !== conn) return
+        if (ask.ownerId !== conn.claims.sub || ask.deviceId !== conn.deviceId) return
+        this.settleHookAsk(
+          msg.callId,
+          msg.code === undefined
+            ? { delivered: true, status: msg.status }
+            : { delivered: true, status: msg.status, code: msg.code }
+        )
         return
       }
 
@@ -814,6 +877,31 @@ export class Hub {
     })
   }
 
+  /** #VAPP-325: send `hook_call {callId}` down the device's control socket
+   *  and wait for its status. Only the id goes down, only a status comes up. */
+  requestHookCall(device: DeviceRef, callId: string): Promise<HookCallOutcome> {
+    const control = this.controlFor(device)
+    if (!control) return Promise.resolve({ delivered: false, reason: `device_offline` })
+    if (this.hookAsks.has(callId)) return Promise.resolve({ delivered: false, reason: `busy` })
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => {
+        this.hookTimeouts += 1
+        this.settleHookAsk(callId, { delivered: false, reason: `no_answer` })
+      }, HOOK_ANSWER_TIMEOUT_MS)
+      this.hookAsks.set(callId, { control, ownerId: device.userId, deviceId: device.deviceId, resolve, timer })
+      this.hookCalls += 1
+      control.sock.send(frame({ t: `hook_call`, callId }))
+    })
+  }
+
+  private settleHookAsk(callId: string, outcome: HookCallOutcome) {
+    const ask = this.hookAsks.get(callId)
+    if (!ask) return
+    clearTimeout(ask.timer)
+    this.hookAsks.delete(callId)
+    ask.resolve(outcome)
+  }
+
   private settleUpstreamAsk(callId: string, outcome: UpstreamCallOutcome) {
     const ask = this.upstreamAsks.get(callId)
     if (!ask) return
@@ -850,6 +938,8 @@ export class Hub {
       compactVerdictTimeouts: this.compactVerdictTimeouts,
       upstreamCalls: this.upstreamCalls,
       upstreamTimeouts: this.upstreamTimeouts,
+      hookCalls: this.hookCalls,
+      hookTimeouts: this.hookTimeouts,
       callRings: this.callRings,
       callDeviceOffline: this.callDeviceOffline,
       callBusy: this.callBusy,

@@ -26,7 +26,7 @@ main-wait = { path = "../main-wait" }
 theme = { path = "../theme" }
 app-painters = { path = "../app-painters" }
 domain = { path = "../domain" }
-eengine = { path = "../eengine" }
+eengine = { path = "../eengine", features = ["listener"] }
 # #VAPP-318: local format 7 apps (the core's State and Invocation).
 eengine-core = { path = "../eengine-core" }
 # #VAPP-324: the format 7 host boundary + the engine as JSON (synced apps).

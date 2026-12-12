@@ -4,8 +4,6 @@ import Foundation
 /// per account per surface (`chat` | `issue` | `share`), in the app-group
 /// defaults so the share extension reads and writes the same lists. A
 /// SUCCESSFUL create records its destination (`ScopePicker.recordUse`).
-/// The account-less legacy `picker_last_used_board_v1` seeds the `issue`
-/// recents of the account that first reads them, then is deleted.
 public enum ScopeRecents {
     public enum Surface: String, CaseIterable, Sendable {
         case chat, issue, share
@@ -16,34 +14,14 @@ public enum ScopeRecents {
         let boardId: String?
     }
 
-    /// The legacy value's shape (`SharedBoardMirror.LastUsedBoard`).
-    private struct Legacy: Codable {
-        let accountId: String
-        let boardId: String
-    }
-
     public static func read(
-        accountId: String, surface: Surface, defaults: UserDefaults? = SharedAppGroup.defaults,
-        teamOfBoard: (String) -> String? = { _ in nil }
+        accountId: String, surface: Surface, defaults: UserDefaults? = SharedAppGroup.defaults
     ) -> [ScopePicker.Entry] {
-        guard !accountId.isEmpty, let defaults else { return [] }
-        let key = ScopePicker.recentKey(account: accountId, surface: surface.rawValue)
-        if let data = defaults.data(forKey: key), let list = try? JSONDecoder().decode([Stored].self, from: data) {
-            return list.map { ScopePicker.Entry(teamId: $0.teamId, boardId: $0.boardId) }
-        }
-        // The new key is absent: the legacy value seeds `issue` once.
-        guard surface == .issue, let data = defaults.data(forKey: ScopePicker.legacyKey) else { return [] }
-        guard let legacy = try? JSONDecoder().decode(Legacy.self, from: data), legacy.accountId == accountId else {
-            // Another account's (or unreadable): it seeds nobody.
-            defaults.removeObject(forKey: ScopePicker.legacyKey)
-            return []
-        }
-        // A reader that cannot place the board leaves it for one that can.
-        guard let teamId = teamOfBoard(legacy.boardId) else { return [] }
-        defaults.removeObject(forKey: ScopePicker.legacyKey)
-        let seeded = [ScopePicker.Entry(teamId: teamId, boardId: legacy.boardId)]
-        write(seeded, accountId: accountId, surface: surface, defaults: defaults)
-        return seeded
+        guard !accountId.isEmpty, let defaults,
+              let data = defaults.data(forKey: ScopePicker.recentKey(account: accountId, surface: surface.rawValue)),
+              let list = try? JSONDecoder().decode([Stored].self, from: data)
+        else { return [] }
+        return list.map { ScopePicker.Entry(teamId: $0.teamId, boardId: $0.boardId) }
     }
 
     /// A successful create: `entry` leads the surface's recents.

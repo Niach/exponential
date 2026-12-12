@@ -309,3 +309,66 @@ fn hmac_sha256_hex(key: &[u8], msg: &[u8]) -> String {
     let tag = ring::hmac::sign(&ring::hmac::Key::new(ring::hmac::HMAC_SHA256, key), msg);
     tag.as_ref().iter().map(|b| format!("{b:02x}")).collect()
 }
+
+/// #VAPP-325: the signed samples/apps/v7 Shopify extension's `on webhook`
+/// fires end to end from a real HTTP POST to the desktop's loopback
+/// listener: route under the install's token, the granted port, the
+/// Shopify HMAC (base64 in `X-Shopify-Hmac-Sha256`), the trigger, the
+/// cross-app call into Rechnungen. A wrong signature fires nothing.
+#[test]
+fn a_shopify_post_to_the_loopback_listener_fires_the_webhook_trigger() {
+    use std::collections::BTreeMap;
+    use std::io::{Read, Write};
+    use std::sync::{Arc, Mutex};
+
+    use base64::Engine as _;
+    use eengine::ports::inbound::answer;
+    use eengine::ports::inbound::listener::WebhookListener;
+
+    let dir = tempfile::tempdir().unwrap();
+    let mut h = SampleHost::new(dir.path()).unwrap();
+    let signed = |id: &str| -> Value { serde_json::from_str(&std::fs::read_to_string(erechner_sample::v7_dir().join(id).join("package.json")).unwrap()).unwrap() };
+    for id in ["rechnungen", "shopify-rechnungen"] {
+        let env = signed(id);
+        h.install(&env, &SampleHost::all(&env), NOW).unwrap_or_else(|e| panic!("install {id}: {e:?}"));
+    }
+    let host = Arc::new(Mutex::new(h));
+    let tokens: BTreeMap<String, String> = [("shopify-rechnungen".to_string(), "9f3c1d2e7a4b4c5d8e6f0a1b2c3d4e5f".to_string())].into();
+    let secret: &'static [u8] = b"shopify-test-secret";
+    let served = host.clone();
+    let listener = WebhookListener::start(
+        0,
+        Arc::new(move |req| {
+            let lookup = |app: &str, name: &str| (app == "shopify-rechnungen" && name == "shopify").then(|| String::from_utf8_lossy(secret).into_owned());
+            answer(&served.lock().unwrap().deliver(&tokens, &lookup, &req, NOW).map(|ran| ran.len()))
+        }),
+    )
+    .unwrap();
+    let post = |path: &str, signature: &str, body: &[u8]| -> String {
+        let mut s = std::net::TcpStream::connect(listener.addr()).unwrap();
+        let head = format!("POST {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nX-Shopify-Hmac-Sha256: {signature}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
+        s.write_all(head.as_bytes()).unwrap();
+        s.write_all(body).unwrap();
+        let mut out = String::new();
+        s.read_to_string(&mut out).unwrap();
+        out
+    };
+    let body = br##"{"order":{"orderId":1001,"name":"#1001","customer":{"name":"Ada GmbH","email":"ada@example.org"},"lineItems":[{"title":"Tasse","quantity":2,"price":"12.50","taxRate":"0.19"}]}}"##;
+    let sig = base64::engine::general_purpose::STANDARD.encode(ring::hmac::sign(&ring::hmac::Key::new(ring::hmac::HMAC_SHA256, secret), body).as_ref());
+    let url = "/hooks/9f3c1d2e7a4b4c5d8e6f0a1b2c3d4e5f/shopify/orders-paid";
+
+    // A forged signature and a wrong token: refused, nothing ran.
+    let forged = post(url, "AAAA", body);
+    assert!(forged.starts_with("HTTP/1.1 401") && forged.contains("badSignature"), "{forged}");
+    let lost = post("/hooks/0000/shopify/orders-paid", &sig, body);
+    assert!(lost.starts_with("HTTP/1.1 404"), "{lost}");
+    assert!(host.lock().unwrap().rows("shopify-rechnungen", "Order").is_empty());
+
+    // Shopify's signed POST: 202, one fire, the order here and the issued invoice in Rechnungen.
+    let ok = post(url, &sig, body);
+    assert!(ok.starts_with("HTTP/1.1 202") && ok.contains(r#""ok":true"#), "{ok}");
+    let h = host.lock().unwrap();
+    assert_eq!(h.rows("shopify-rechnungen", "Order")[0]["total"], "25.00");
+    let inv = &h.rows("rechnungen", "Invoice")[0];
+    assert_eq!((inv["number"].as_str(), inv["status"].as_str(), inv["total"].as_str()), (Some("RE-2026-1"), Some("sent"), Some("29.75")));
+}

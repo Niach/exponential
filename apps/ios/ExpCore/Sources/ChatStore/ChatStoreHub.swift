@@ -126,7 +126,7 @@ public final class ChatStoreHub: @unchecked Sendable {
     // MARK: - Accounts
 
     /// The signed-in accounts (accountId → userId). A new one's store opens
-    /// off the main thread (retention, the old tails read in); one no longer
+    /// off the main thread (retention); one no longer
     /// signed in is CLOSED and its files stay (an expiry, a switch: SIGN-OUT
     /// `expired`). A deliberate sign-out calls `signOut` first.
     public func sync(accounts next: [String: String]) {
@@ -143,7 +143,6 @@ public final class ChatStoreHub: @unchecked Sendable {
         for accountId in added {
             queue.async { [self] in
                 guard store(accountId: accountId) != nil else { return }
-                migrateTails(accountId: accountId)
                 startMessages(accountId: accountId)
                 scheduleMessages(accountId: accountId, after: .seconds(0))
                 startCatchUp(accountId: accountId)
@@ -226,7 +225,7 @@ public final class ChatStoreHub: @unchecked Sendable {
     /// #EDE-120 SIGN-OUT (`signOut`, a DELIBERATE sign-out only): stops the
     /// walk and the writer, closes the store, then deletes the account's
     /// store files (never another file; tried again a few times, never
-    /// awaited by the sign-out). Its old stored tails go too.
+    /// awaited by the sign-out). Its leftover #PERF-9 tail files go too.
     public func signOut(accountId: String) {
         let held = lock.withLock { () -> WeakStore? in
             signingOut.insert(accountId)
@@ -300,11 +299,9 @@ public final class ChatStoreHub: @unchecked Sendable {
     // MARK: - Reads
 
     /// OPEN (blocking, off main): the session's stored events on `deviceId`
-    /// through the REPLAY TAIL, as `activity` frame texts; an old stored
-    /// tail of the session is read in first (then deleted).
+    /// through the REPLAY TAIL, as `activity` frame texts.
     public func openTail(accountId: String, sessionId: String, deviceId: String) -> (frames: [String], truncated: Bool)? {
         guard !deviceId.isEmpty, let store = store(accountId: accountId) else { return nil }
-        migrateTail(accountId: accountId, sessionId: sessionId, store: store)
         guard let json = try? store.openTail(sessionId: sessionId, deviceId: deviceId, tail: UInt32(AgentFeed.replayTail)) else {
             return nil
         }
@@ -342,49 +339,6 @@ public final class ChatStoreHub: @unchecked Sendable {
         queue.async {
             for store in open { _ = try? store.applyRetention(nowMs: now, windowDays: days) }
         }
-    }
-
-    // MARK: - The old stored tails (#PERF-9)
-
-    /// Reads in every old tail of the account once (then deletes it).
-    func migrateTails(accountId: String) {
-        guard let store = store(accountId: accountId) else { return }
-        for sessionId in tails.sessionIds(accountId: accountId) {
-            migrateTail(accountId: accountId, sessionId: sessionId, store: store)
-        }
-    }
-
-    /// One session's old tail into the store: opened as the tail always was
-    /// (a keyed tree's is sealed), stored as the feed of the device the
-    /// session is on, then deleted. One that does not open YET (its key is
-    /// not here) waits for the next open; a malformed one, or one of a
-    /// session that is gone, is deleted.
-    func migrateTail(accountId: String, sessionId: String, store: ChatStoreBackend) {
-        guard let body = tails.read(accountId: accountId, sessionId: sessionId) else { return }
-        let (db, opener) = lock.withLock { (self.db, self.opener) }
-        guard let pool = try? db?.pool(forAccountId: accountId) else { return }
-        guard let row = (try? pool.read({ try SessionEntity.fetchOne($0, key: sessionId) })) ?? nil else {
-            tails.remove(accountId: accountId, sessionId: sessionId)
-            return
-        }
-        let rootId = row.rootId.isEmpty ? row.id : row.rootId
-        let root = rootId == row.id ? row : (try? pool.read { try SessionEntity.fetchOne($0, key: rootId) }) ?? nil
-        let key = root?.sealKey
-        let keyed = root == nil || key != nil
-        let keys = opener.ring.keys(rootId: rootId)
-        guard let frames = SteerStoredTail.open(body, keyed: keyed, keys: keys, crypto: opener.crypto) else {
-            if keyed, SealedEnvelope.isSealedBody(body), keys.isEmpty { return }
-            tails.remove(accountId: accountId, sessionId: sessionId)
-            return
-        }
-        if let json = ChatStoreWire.feedJson(frames), !row.deviceId.isEmpty {
-            do {
-                _ = try store.putFeed(rootId: rootId, sessionId: sessionId, deviceId: row.deviceId, eventsJson: json, nowMs: now())
-            } catch {
-                return
-            }
-        }
-        tails.remove(accountId: accountId, sessionId: sessionId)
     }
 }
 

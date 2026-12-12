@@ -20,6 +20,10 @@ final class MenuPreviewTests: XCTestCase {
     private func mount(_ tree: JSONValue, host: Round1Host) throws -> SurfaceModel {
         let m = try makeModel("menu", theme: "neutral", mode: .light, width: 390)
         m.host = host
+        // A mouse (hover): previews are a pointer feature, and a submenu opens
+        // as its own layer beside its row (#EXP-2696: a touch phone's sheet
+        // replaces the menu's rows instead).
+        m.setSettings(SurfaceSettings(hover: true))
         try m.setNested(json: tree.json)
         m.pass()
         m.setOpen("m", true)

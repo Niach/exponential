@@ -80,7 +80,7 @@
         "scope_team_ids": "optList"
       },
       "order": ["id", "teamId", "parentId", "rootId", "depth", "userId", "deviceId", "cli", "account", "model", "effort", "computerUse", "repositoryId", "branch", "status", "busy", "background", "needsInput", "blocked", "startedAt", "lastTurnAt", "endedAt", "shared", "title", "guide", "createdAt", "updatedAt", "agentId", "appId", "agentInstructionsAt", "startedByAgentId", "sealPublicKey", "sealEpoch", "sealedTitle", "viaAppId", "scopeTeamIds", "digest", "watching", "clearTree", "voiceCall", "sandboxed"],
-      "store": {"drop": ["subagent_model", "seal_rotate_epoch", "subagent_key"], "add": {"plan_mode": "BOOLEAN NOT NULL DEFAULT 0"}}
+      "store": {"drop": ["subagent_model", "seal_rotate_epoch", "subagent_key"]}
     },
     "session_issues": {
       "struct": "SessionIssueEntity",
@@ -277,10 +277,7 @@
       "columns": {
         "accepted_at": {"init": null}
       },
-      "extra": {
-        "token": {"preset": "optStr", "init": null}
-      },
-      "order": ["id", "teamId", "role", "token", "email", "placeholderUserId", "sentAt", "expiresAt", "acceptedAt", "createdAt", "updatedAt"],
+      "order": ["id", "teamId", "role", "email", "placeholderUserId", "sentAt", "expiresAt", "acceptedAt", "createdAt", "updatedAt"],
       "store": {"drop": ["invited_by_id"]}
     },
     "comments": {
@@ -296,10 +293,7 @@
         "author_agent_id": "looseStr",
         "via_app_id": "looseStr"
       },
-      "extra": {
-        "kind": {"preset": "looseStrOr", "default": "\"regular\"", "init": null}
-      },
-      "order": ["id", "issueId", "teamId", "authorId", "body", "kind", "editedAt", "createdAt", "updatedAt", "parentId", "source", "audience", "authorAgentId", "viaAppId"],
+      "order": ["id", "issueId", "teamId", "authorId", "body", "editedAt", "createdAt", "updatedAt", "parentId", "source", "audience", "authorAgentId", "viaAppId"],
       "store": {"drop": ["board_id"]}
     },
     "attachments": {
@@ -327,10 +321,7 @@
     "issue_subscribers": {
       "struct": "IssueSubscriberEntity",
       "initDefaults": false,
-      "extra": {
-        "email": "optStr"
-      },
-      "order": ["id", "issueId", "userId", "email", "teamId", "source", "unsubscribed", "createdAt", "updatedAt"]
+      "order": ["id", "issueId", "userId", "teamId", "source", "unsubscribed", "createdAt", "updatedAt"]
     },
     "issue_events": {
       "struct": "IssueEventEntity",
