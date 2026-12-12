@@ -57,7 +57,9 @@ fn exported_functions() -> Vec<String> {
     for source in sources {
         let mut lines = source.lines();
         while let Some(line) = lines.next() {
-            if line.trim() != "#[uniffi::export]" {
+            // `#[uniffi::export(default(...))]` too (#EXP-2724: ci_run_status).
+            let attr = line.trim();
+            if attr != "#[uniffi::export]" && !attr.starts_with("#[uniffi::export(") {
                 continue;
             }
             let next = lines.next().unwrap_or_default().trim();
