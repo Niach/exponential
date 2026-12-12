@@ -38,6 +38,9 @@ vi.mock(`@/lib/agents/team-picks`, async (importOriginal) => {
     ...real,
     sessionLaunchTeams: async (_reader: unknown, session: { teamId: string }) => [session.teamId],
     sessionLaunchPick: async (_reader: unknown, _kind: unknown, _session: unknown, ids: string[] | null) => [...new Set(ids ?? [])],
+    sessionLaunchMcpServerIds: async (_reader: unknown, session: { mcpServerIds: string[] | null }) => [
+      ...new Set(session.mcpServerIds ?? []),
+    ],
     sessionLaunchSkillIds: async (reader: unknown, session: { teamId: string; skillIds: string[] | null; appId: string | null }) =>
       (await import(`@/lib/skills/builtin`)).sessionSkillIds(reader as never, session),
   }

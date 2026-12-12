@@ -55,10 +55,12 @@ export async function configureSession(
     const next = await mergedAgentPick(db, kind, { existing, written: written ?? [], pickTeamId: null, agentTeamId: target.teamId })
     return next.length > 0 ? next : null
   }
+  // #EXP-2686: a cleared pick is stored `[]`, never NULL (NULL = nobody
+  // picked = the team's default-on servers).
   const mcpServerIds =
     input.mcpServerIds === undefined
       ? undefined
-      : await merged(`mcp`, target.mcpServerIds, await assertMcpServers(pickTeams, input.mcpServerIds))
+      : ((await merged(`mcp`, target.mcpServerIds, await assertMcpServers(pickTeams, input.mcpServerIds))) ?? [])
   // #EXP-1656: the skill pick, server-only like the MCP pick (the device
   // reads it back through `sessions.skillPicks` / `skills.resolveForLaunch`).
   // #FEED-368: a cleared pick is stored `[]`, never NULL: NULL = nobody

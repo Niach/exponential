@@ -57,7 +57,7 @@ import { markConsumedLinesRead } from "@/lib/sessions/reads"
 import { fireAndForgetDismiss, markSessionNotificationsRead } from "@/lib/notification-dismiss"
 import { configureSession, mcpPicks, skillPicks } from "@/lib/sessions/configure"
 import { unwatch as unwatchSession } from "@/lib/sessions/watches"
-import { sessionLaunchPick, sessionLaunchSkillIds } from "@/lib/agents/team-picks"
+import { sessionLaunchMcpServerIds, sessionLaunchSkillIds } from "@/lib/agents/team-picks"
 import {
   answerFiles,
   cardAnswerInput,
@@ -711,7 +711,7 @@ export const sessionsRouter = router({
       const session = await loadSessionForUser(ctx.session.user.id, input.sessionId)
       await assertCanSteer(ctx.session.user.id, session)
       // #EXP-1988: the launch pick `mcpServers.resolveForLaunch` answers.
-      return { mcpServerIds: mcpPicks({ mcpServerIds: await sessionLaunchPick(ctx.db, `mcp`, session, session.mcpServerIds) }) }
+      return { mcpServerIds: mcpPicks({ mcpServerIds: await sessionLaunchMcpServerIds(ctx.db, session) }) }
     }),
 
   /** #EXP-1656: the session's server-only skill pick (sorted ids), for
