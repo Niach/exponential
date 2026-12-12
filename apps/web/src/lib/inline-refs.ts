@@ -6,9 +6,9 @@
  * Display only: nothing here ever serializes.
  */
 
-import { pullLinkRepo, type PullLinkRepo } from "@exp/domain-contract/repo-page"
+import { pullLinkRepo, repoLinkRepo, type PullLinkRepo } from "@exp/domain-contract/repo-page"
 import fixture from "@exp/domain-contract/fixtures-runtime/inline-refs.json"
-import { classifyAppLink, type AppLink } from "./app-link"
+import { classifyAppLink, expandTeamLink, type AppLink } from "./app-link"
 
 export type InlineToken =
   | { kind: `issue`; text: string; identifier: string }
@@ -172,7 +172,7 @@ function issueChip(world: InlineRefWorld, identifier: string): InlineChip | null
 /** The chip a route link draws, null = a plain link. */
 export function linkChip(link: AppLink, team: string | null | undefined, world: InlineRefWorld): InlineChip | null {
   if (!team || !(`teamSlug` in link) || link.teamSlug.toLowerCase() !== team.toLowerCase()) return null
-  const repoOf = (name: string) => pullLinkRepo(world.repos(), team, name)
+  const repoOf = (name: string) => repoLinkRepo(world.repos(), team, name)
   switch (link.kind) {
     case `issue`:
     case `issueRef`:
@@ -194,7 +194,7 @@ export function linkChip(link: AppLink, team: string | null | undefined, world: 
       return repo ? { kind: `repo`, icon: KINDS.repo.icon, label: repo.fullName } : null
     }
     case `pull`: {
-      const repo = repoOf(link.repo)
+      const repo = pullLinkRepo(world.repos(), team, link.repo)
       const pr = repo ? world.pull(repo, link.number) : null
       const look = pr ? KINDS.pull.states[pr.state] : undefined
       if (!pr || !look) return null
@@ -258,6 +258,25 @@ export function inlineRefSegments(text: string, options: InlineRefOptions, world
     else pushText(segment.text)
   }
   return out
+}
+
+/** #EXP-1674 / #EXP-2742: a `hostLinks` Text's links (an app surface's Row
+ *  subtitle): every token as a plain link, `#IDENT` through its issue's team
+ *  (`teamOf`, null = unresolved = text, #EXP-2664); null = no link. */
+export function inlineTextLinks(
+  text: string,
+  options: InlineRefOptions,
+  teamOf: (identifier: string) => string | null | undefined
+): { text: string; href?: string }[] | null {
+  let linked = false
+  const segments = inlineRefs(text, options).map((segment) => {
+    if (!(`kind` in segment) || segment.kind === `mention`) return { text: segment.text }
+    const href = segment.kind === `issue` ? expandTeamLink(`~/issues/${segment.identifier}`, teamOf(segment.identifier)) : segment.text
+    if (!href) return { text: segment.text }
+    linked = true
+    return { text: segment.text, href }
+  })
+  return linked ? segments : null
 }
 
 // ── Bare app URLs in markdown ───────────────────────────────────────────────

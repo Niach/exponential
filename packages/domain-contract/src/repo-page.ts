@@ -164,3 +164,11 @@ export function repoSyncNeedsToken(url: string | null | undefined): boolean {
   const host = rest.split(`/`)[0]!.split(`:`)[0]!.toLowerCase()
   return host !== `github.com`
 }
+
+/** #EXP-2742 (inline-refs.json): the repository a repo, branch or commit
+ *  link (`/t/<team>/repos/<name>/…`) names: the synced repository whose slug
+ *  is `<name>` (the route key), else a hosted repo named by its full-name
+ *  segment (`pullLinkRepo`). A PR link resolves by `pullLinkRepo` itself. */
+export function repoLinkRepo<T extends PullLinkRepo>(repos: readonly T[], teamSlug: string, name: string): T | null {
+  return repos.find((repo) => repo.slug === name) ?? pullLinkRepo(repos, teamSlug, name)
+}
