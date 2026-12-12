@@ -145,7 +145,7 @@ export interface InlineRefWorld {
   board: (slug: string) => { name: string } | null | undefined
   agent: (id: string) => { name: string } | null | undefined
   repos: () => readonly (PullLinkRepo & { id?: string })[]
-  pull: (repo: PullLinkRepo & { id?: string }, number: number) => { title: string; state: string } | null | undefined
+  pull: (repo: PullLinkRepo & { id?: string }, number: number) => { title: string | null; state: string } | null | undefined
   ciRun: (id: string) => { name: string; number: number; status: CiStatus } | null | undefined
   ciJob: (id: string) => { runId: string; name: string; status: CiStatus } | null | undefined
 }
@@ -198,7 +198,7 @@ export function linkChip(link: AppLink, team: string | null | undefined, world: 
       const pr = repo ? world.pull(repo, link.number) : null
       const look = pr ? KINDS.pull.states[pr.state] : undefined
       if (!pr || !look) return null
-      const title = pr.title.trim()
+      const title = (pr.title ?? ``).trim()
       const ident = `#${link.number}`
       return title ? { kind: `pull`, icon: look.icon, tone: look.tone, ident, label: title } : { kind: `pull`, icon: look.icon, tone: look.tone, label: ident }
     }

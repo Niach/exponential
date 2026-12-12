@@ -415,6 +415,9 @@ export const DEMO_FEED_QUESTION = `Cold start is at 740ms (target <800ms). Lazy-
  *                    Triage agent (NEW-2: an `agents` row).
  */
 export const DEMO_CHAT_ID = `5d7a2c90-3e41-4b8f-9c16-8a2e4f0b7d13`
+/** #EXP-2742: the engine's green PR run, linked as `~/ci/<id>` in the
+ *  cold-start chat's reply (inline-refs.json chips). */
+export const DEMO_CI_RUN_ID = `3b8e1f4a-6c2d-4e9b-8a7f-1d5c9e2b4f60`
 export const DEMO_SESSION_ID = `7c1f0a52-6f3c-4e19-9a2b-2d5d0f7c8e41`
 export const DEMO_AGENT_ID = `6530c2d7-ed10-46b0-ac66-c78020fd73d9`
 /** #EXP-1659: the `settings-skill` view's skill (db-migration). */

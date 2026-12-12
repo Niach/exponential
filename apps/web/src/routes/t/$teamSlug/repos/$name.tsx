@@ -13,13 +13,19 @@ export const Route = createFileRoute(`/t/$teamSlug/repos/$name`)({
       throw redirect({ to: `/auth/login`, search: { redirect: location.href } })
     }
   },
-  validateSearch: (search: Record<string, unknown>): { tab?: RepoTab } =>
-    typeof search.tab === `string` ? { tab: repoTab(search.tab) } : {},
+  // #EXP-2742: `?pr=<n>` = a PR link's focus (repo-page.json `repoPrFocus`).
+  validateSearch: (search: Record<string, unknown>): { tab?: RepoTab; pr?: number } => {
+    const pr = Number(search.pr)
+    return {
+      ...(typeof search.tab === `string` ? { tab: repoTab(search.tab) } : {}),
+      ...(Number.isInteger(pr) && pr > 0 ? { pr } : {}),
+    }
+  },
   component: RepoRoute,
 })
 
 function RepoRoute() {
   const { teamSlug, name } = Route.useParams()
-  const { tab } = Route.useSearch()
-  return <RepoRouteBody teamSlug={teamSlug} name={name} tab={tab ?? null} code={null} />
+  const { tab, pr } = Route.useSearch()
+  return <RepoRouteBody teamSlug={teamSlug} name={name} tab={tab ?? null} code={null} focusPr={pr ?? null} />
 }

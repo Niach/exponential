@@ -3589,6 +3589,8 @@ describe(`pull request tools (EXP-1291)`, () => {
       pullRequestId: PR_ID,
       number: 7,
       url: PR.url,
+      // #EXP-2742: the in-app link (null: the mocked db names no repository).
+      link: null,
       checks: red,
       logs: [{ name: `gate`, url: red.failing[0]!.url, excerpt: `##[error]boom` }],
     })
