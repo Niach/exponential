@@ -93,6 +93,10 @@ pub enum BranchPush {
     /// `HEAD` carries `n` commits `origin`'s branch lacks: the agent's to
     /// push; meanwhile the WIP snapshot carries them.
     Unpushed(usize),
+    /// `origin` has no such branch any more, but `HEAD`'s work landed in
+    /// `origin/<base>` (the merge train squash-merged it and deleted the
+    /// branch): nothing to carry, an old snapshot is dropped.
+    Landed,
     /// Inspection failed; retried next pass.
     Failed(String),
 }
@@ -100,7 +104,7 @@ pub enum BranchPush {
 impl BranchPush {
     /// `HEAD` is on `origin`'s branch (nothing of it lives only here).
     pub fn on_origin(&self) -> bool {
-        matches!(self, Self::UpToDate)
+        matches!(self, Self::UpToDate | Self::Landed)
     }
 }
 
@@ -236,7 +240,8 @@ pub fn branch_state(target: &PushTarget) -> BranchPush {
         return BranchPush::Busy;
     }
     let tracking = format!("refs/remotes/origin/{}", target.branch);
-    let range: Vec<String> = if rev(worktree, &tracking).is_some() {
+    let tracked = rev(worktree, &tracking).is_some();
+    let range: Vec<String> = if tracked {
         vec!["HEAD".into(), "--not".into(), tracking]
     } else {
         vec!["HEAD".into(), "--not".into(), "--remotes=origin".into()]
@@ -246,10 +251,33 @@ pub fn branch_state(target: &PushTarget) -> BranchPush {
     match git(worktree, &args, "git rev-list --count (auto-push)") {
         Ok(out) => match out.trim().parse::<usize>().unwrap_or(0) {
             0 => BranchPush::UpToDate,
+            // A squash merge never puts the branch's own commits on origin:
+            // once the train deleted the branch they counted as unpushed
+            // forever and kept `HEAD` parked on the hidden ref.
+            _ if !tracked && head_landed(target) => BranchPush::Landed,
             ahead => BranchPush::Unpushed(ahead),
         },
         Err(detail) => BranchPush::Failed(detail),
     }
+}
+
+/// `HEAD`'s work is in `origin/<base>` or `origin/<default>` (ancestry,
+/// per-commit or squash patch equivalence: [`crate::prune::branch_landed`]).
+fn head_landed(target: &PushTarget) -> bool {
+    let worktree = &target.worktree;
+    let Some(head) = rev(worktree, "HEAD") else {
+        return false;
+    };
+    let mut bases: Vec<String> = target.base_branch.iter().cloned().collect();
+    if let Some(default) = default_branch(worktree) {
+        if !bases.contains(&default) {
+            bases.push(default);
+        }
+    }
+    bases.iter().any(|base| {
+        rev(worktree, &format!("refs/remotes/origin/{base}")).is_some()
+            && crate::prune::branch_landed(worktree, &head, &format!("origin/{base}"), &Default::default())
+    })
 }
 
 /// Basenames that read like credentials and never leave the machine in a
@@ -649,7 +677,7 @@ fn registry_base(worktree: &Path) -> Option<String> {
 }
 
 fn log_report(target: &PushTarget, report: &SyncReport, why: &str) {
-    let quiet = matches!(report.branch, BranchPush::UpToDate | BranchPush::NotOnBranch | BranchPush::NotARepo)
+    let quiet = matches!(report.branch, BranchPush::UpToDate | BranchPush::Landed | BranchPush::NotOnBranch | BranchPush::NotARepo)
         && matches!(report.wip, None | Some(WipPush::Clean | WipPush::Unchanged));
     if quiet {
         return;
@@ -1067,6 +1095,44 @@ mod tests {
         assert_eq!(report.branch, BranchPush::UpToDate);
         assert_eq!(report.wip, Some(WipPush::Dropped));
         assert_eq!(fx.origin_rev(&wip_ref(BRANCH)), None);
+    }
+
+    /// A branch the merge train squash-merged and deleted: its commits are on
+    /// no origin ref, but its work is in `origin/main`. The parked `HEAD` is
+    /// dropped from the hidden ref instead of staying there for good.
+    #[test]
+    fn a_squash_merged_branch_drops_its_parked_head() {
+        let fx = Fixture::new("landed");
+        let (_, wt) = fx.device("a", BRANCH);
+        commit(&wt, "one.txt", "one");
+        commit(&wt, "two.txt", "two");
+        let report = sync(&target(&wt), false);
+        assert_eq!(report.branch, BranchPush::Unpushed(2));
+        assert!(matches!(report.wip, Some(WipPush::Pushed { .. })), "{report:?}");
+        assert!(fx.origin_rev(&wip_ref(BRANCH)).is_some());
+
+        // The agent pushes; the train squashes the branch onto main and
+        // deletes it; the device's next fetch prunes its tracking ref.
+        agent_push(&wt);
+        let (lander, _) = fx.device("train", "exp/unused");
+        git_ok(&lander, &["fetch", "--quiet", "origin", &format!("refs/heads/{BRANCH}:refs/heads/landing")]);
+        git_ok(&lander, &["merge", "--squash", "landing"]);
+        git_ok(&lander, &["commit", "--quiet", "-m", "squash (#1)"]);
+        git_ok(&lander, &["push", "--quiet", "origin", "main"]);
+        git_ok(&fx.origin, &["update-ref", "-d", &format!("refs/heads/{BRANCH}")]);
+        git_ok(&wt, &["fetch", "--quiet", "--prune", "origin"]);
+
+        assert_eq!(branch_state(&target(&wt)), BranchPush::Landed);
+        let report = sync(&target(&wt), true);
+        assert_eq!(report.branch, BranchPush::Landed);
+        assert_eq!(report.wip, Some(WipPush::Dropped));
+        assert_eq!(fx.origin_rev(&wip_ref(BRANCH)), None);
+
+        // Work after the landing is unpushed again and rides the ref.
+        commit(&wt, "three.txt", "three");
+        let report = sync(&target(&wt), false);
+        assert!(matches!(report.branch, BranchPush::Unpushed(_)), "{report:?}");
+        assert!(fx.origin_rev(&wip_ref(BRANCH)).is_some());
     }
 
     /// EXP-2060: a pass (the HEAD check, the snapshot in its temporary
