@@ -53,6 +53,7 @@ let messages: unknown[] = []
 const answerMutate = vi.fn(async (_input: unknown, _opts?: unknown) => ({ txid: 1 }))
 // #EXP-1998: the page hook, stable while `messages` is (like the real memo).
 let messagePage: { rows: unknown[]; more: boolean } | undefined
+let mirrorOrigins: unknown[] = []
 // #EXP-2443: the waits view reads its own live queries (covered by waits.json + dock tests).
 vi.mock(`@/components/session-waits`, () => ({ useWaits: () => ({ view: null, renderSheet: () => null }) }))
 
@@ -64,6 +65,8 @@ vi.mock(`@/hooks/use-session-tree`, () => ({
   },
   useSessionCard: () => null,
   loadEarlierMessages: () => {},
+  // #EXP-2741: the ask mirrors' origin cards (loaded by id).
+  useMirrorOrigins: () => mirrorOrigins,
 }))
 vi.mock(`@/hooks/use-session-nav`, () => ({ useXrefAgent: () => () => null }))
 const openPlan = vi.hoisted(() => vi.fn())
@@ -946,5 +949,70 @@ describe(`pending rows`, () => {
         c.name
       ).toEqual(c.expected)
     }
+  })
+})
+
+// #EXP-2741 (transcript-grouping.json ASK INPUTS): a child's forwarded plan
+// is THE origin card in the parent's transcript, answered on the origin.
+describe(`AgentSessionView forwarded asks (#EXP-2741)`, () => {
+  const decide = `Decide with exponential_sessions_send({sessionId: "c1", answer: {…}}) where answer = {decision: "approved" | "rejected"} if it is yours to decide; otherwise end your turn, a person decides in the card.`
+  const body = `Proposes a plan:\n\nSplit the store.\n\n${decide}`
+  const relay = { id: 1, seq: 1, kind: `user_message` as const, text: `Message from Split the store (session c1): ${body}` }
+  const mirror = {
+    id: `m-mirror`,
+    sessionId: `s1`,
+    rootId: `s1`,
+    teamId: `t1`,
+    authorKind: `agent`,
+    authorId: null,
+    authorSessionId: `c1`,
+    body,
+    card: { kind: `ask`, sessionId: `c1`, messageId: `m-origin` },
+    answeredAt: null,
+    consumedAt: new Date().toISOString(),
+    createdAt: new Date().toISOString(),
+  }
+  const origin = {
+    ...mirror,
+    id: `m-origin`,
+    sessionId: `c1`,
+    rootId: `c1`,
+    authorSessionId: null,
+    body: ``,
+    card: { kind: `plan`, pages: [{ title: null, text: `Split the store.`, pictures: [], question: null }] },
+  }
+  beforeEach(() => {
+    answerMutate.mockClear()
+  })
+
+  it(`draws THE origin plan card, never the agent lines, and answers the origin`, async () => {
+    messages = [mirror]
+    mirrorOrigins = [origin]
+    snapshot = snap({ feed: [relay] })
+    render(
+      <TooltipProvider>
+        <AgentSessionView session={session} composer={<div />} />
+      </TooltipProvider>
+    )
+    const card = screen.getByTestId(`session-ask-relay`)
+    expect(card.getAttribute(`data-card-id`)).toBe(`m-origin`)
+    expect(card.textContent).toContain(`Split the store.`)
+    expect(screen.getByTestId(`transcript-feed`).textContent).not.toContain(`Decide with`)
+    expect(card.querySelector(`[data-testid="decision-card"]`)).toBeTruthy()
+    fireEvent.click(within(card).getByRole(`button`, { name: /next/i }))
+    fireEvent.click(within(card).getAllByRole(`button`, { name: /approve/i })[0]!)
+    await vi.waitFor(() => expect(answerMutate).toHaveBeenCalled())
+    expect(answerMutate.mock.calls[0]![0]).toMatchObject({ messageId: `m-origin` })
+  })
+
+  it(`no origin = the relay bubble without the agent lines`, () => {
+    messages = [mirror]
+    mirrorOrigins = []
+    snapshot = snap({ feed: [relay] })
+    render(<AgentSessionView session={session} composer={<div />} />)
+    expect(screen.queryByTestId(`session-ask-relay`)).toBeNull()
+    const feed = screen.getByTestId(`transcript-feed`).textContent ?? ``
+    expect(feed).toContain(`Split the store.`)
+    expect(feed).not.toContain(`Decide with`)
   })
 })
