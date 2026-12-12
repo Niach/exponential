@@ -1,0 +1,3 @@
+- New issues start with their board as the first chip
+- The CI run page reads only the jobs it shows
+- Scripts show their local edits

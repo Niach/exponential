@@ -50,16 +50,15 @@ pub(crate) struct ChangelogEntry {
 /// The head entry of the web `CHANGELOG` — see the module docs: this is a
 /// verbatim mirror, gated by a web-side test.
 pub(crate) const LATEST: ChangelogEntry = ChangelogEntry {
-    id: "2026-12-11-steadier-under-load",
-    date: "2026-12-11",
-    title: "A steadier desktop under load, live apps, and MCP events",
-    summary: "Desktop and CLI 0.14.204 and Android 0.14.175: the desktop stays responsive under load and keeps slow work off its main thread, apps and MCP clients follow the team's events live, and Android sheets with lists scroll calmly; Android no longer runs out of memory at startup on a big CI history.",
-    body: r##"- **Steadier desktop**: under load the desktop redraws only what changed, switching boards answers faster, and saving settings, starting a hosted run, the speech worker and removing an account no longer block the window.
-- **Keyboard**: Tab walks the desktop's controls with nothing focused, and Enter or Space opens a row's picker.
-- **Live apps and MCP events**: apps listen to and emit team events, a board's kanban stays live inside MCP Apps hosts, and MCP clients can poll, stream or receive webhooks for events.
-- **Quieter tabs**: tabs and segmented controls slide their indicator, and menus can pick several items.
-- **Android**: bottom sheets with a list no longer bounce, lock up or close on a fling, and an untitled plan page is named by its heading.
-- **Fix**: the CI badge reads only running jobs, so Android starts again on a team with a long CI history."##,
+    id: "2026-12-12-board-chip-webhooks",
+    date: "2026-12-12",
+    title: "New issues start from their board, App webhooks on the desktop, and a lighter CI badge",
+    summary: "Desktop and CLI 0.14.205, Android 0.14.176 and iOS 0.14.157 (after App Store review): a new issue's board is its first property chip, App Express webhooks reach the desktop, scripts show their local edits, and the CI views read only the jobs they need.",
+    body: r##"- **New issue**: the board is the first property chip, on every platform.
+- **App webhooks**: App Express webhook triggers reach the desktop through a local listener or the public relay, set up in a Webhooks sheet.
+- **Scripts**: a script's local edits show their patch on the Script card.
+- **Lighter CI views**: the CI badge counts only running jobs, and the run page reads only the jobs it shows, so big CI histories no longer slow the apps down.
+- **Faster board switch**: switching boards on the desktop updates only the rows that change."##,
 };
 
 /// Whether the rail's "What's new" card renders, given the stored

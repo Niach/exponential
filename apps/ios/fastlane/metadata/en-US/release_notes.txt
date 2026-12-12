@@ -1,3 +1,7 @@
+- New issues start with their board as the first chip
+- The CI badge counts only running jobs
+- Scripts show their local edits
+- Apps follow the team's events live
 - CI is one runs list with a job graph and logs
 - Issue links open the issue in its own team
 - Plan pages keep their question in a centred footer

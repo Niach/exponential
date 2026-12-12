@@ -25,6 +25,17 @@ export interface ChangelogEntry {
 // Newest first.
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: `2026-12-12-board-chip-webhooks`,
+    date: `2026-12-12`,
+    title: `New issues start from their board, App webhooks on the desktop, and a lighter CI badge`,
+    summary: `Desktop and CLI 0.14.205, Android 0.14.176 and iOS 0.14.157 (after App Store review): a new issue's board is its first property chip, App Express webhooks reach the desktop, scripts show their local edits, and the CI views read only the jobs they need.`,
+    body: `- **New issue**: the board is the first property chip, on every platform.
+- **App webhooks**: App Express webhook triggers reach the desktop through a local listener or the public relay, set up in a Webhooks sheet.
+- **Scripts**: a script's local edits show their patch on the Script card.
+- **Lighter CI views**: the CI badge counts only running jobs, and the run page reads only the jobs it shows, so big CI histories no longer slow the apps down.
+- **Faster board switch**: switching boards on the desktop updates only the rows that change.`,
+  },
+  {
     id: `2026-12-11-steadier-under-load`,
     date: `2026-12-11`,
     title: `A steadier desktop under load, live apps, and MCP events`,
