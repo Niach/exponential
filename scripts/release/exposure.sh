@@ -10,7 +10,8 @@
 # $EXP_COOLIFY_CONFIG (default ~/.config/coolify/config.json); the token goes to curl on stdin, never argv.
 . "$(dirname "$0")/env.sh"
 PUBLIC_HOSTS="app.exponential.at next.exponential.at exponential.at steer.exponential.at steer-next.exponential.at
-  push.exponential.at ui.exponential.at pkg.exponential.at relay.exponential.at straehhuber.com www.straehhuber.com"
+  push.exponential.at ui.exponential.at pkg.exponential.at relay.exponential.at flash.exponential.at
+  straehhuber.com www.straehhuber.com"
 [ -n "$DRY_RUN" ] && : "${EXPOSURE_FIXTURES:=$REL/fixtures/exposure/clean}"
 D=${EXPOSURE_FIXTURES:-}
 if [ -z "$D" ]; then
