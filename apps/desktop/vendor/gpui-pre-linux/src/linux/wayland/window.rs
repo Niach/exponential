@@ -45,7 +45,7 @@ use gpui::{
     popup::PopupOptions,
     px, size,
 };
-use gpui_wgpu::{CompositorGpuHint, WgpuRenderer, WgpuSurfaceConfig, wgpu};
+use gpui_wgpu::{CompositorGpuHint, WgpuRenderer, WgpuSurfaceConfig};
 
 #[derive(Default)]
 pub(crate) struct Callbacks {
@@ -596,7 +596,8 @@ impl WaylandWindowState {
                 },
                 transparent: true,
                 // Prefer Mailbox to avoid blocking. Falls back to FIFO if Mailbox is unsupported.
-                preferred_present_mode: Some(wgpu::PresentMode::Mailbox),
+                // Exponential patch (DESKTOP-2): the same constant as X11.
+                preferred_present_mode: Some(crate::linux::present_mode::SURFACE_PRESENT_MODE),
             };
             WgpuRenderer::new(gpu_context, &raw_window, config, compositor_gpu)?
         };

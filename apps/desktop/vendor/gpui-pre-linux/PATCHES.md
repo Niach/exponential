@@ -269,6 +269,25 @@ older than #4199; with a current one the early frame under load cut the
 stressed click and kept the wheel faster than with the gate. Test:
 `input_frame_tests`, in the gate's vendored patch test step.
 
+## Windows present in Mailbox on X11 too (DESKTOP-2)
+
+Marked `Exponential patch (DESKTOP-2)` in `src/linux/present_mode.rs`
+(new), `src/linux/x11/window.rs` and `src/linux/wayland/window.rs`. The X11
+window asked for no present mode, i.e. FIFO, and FIFO's
+`get_current_texture` waits on the main thread for the display to take a
+frame: up to wgpu's one-second frame timeout for the previous frame's fence
+and again for the next image. A window on no CRTC (another workspace, a
+minimized one a compositing window manager keeps mapped) gets the X
+server's fake 1 Hz vblank, and the NVIDIA driver waits in a sleep loop:
+GlitchTip DESKTOP-2, ~60 "Main thread hung for 2.0 s" from Linux Mint
+(Xorg + Cinnamon, RTX 4090) in 0.14.203/0.14.204, every one in
+`hrtimer_nanosleep`, outside every span, right after a frame's paint, and
+capped at 2.0 s (2 x the timeout). Both windows now ask for
+`SURFACE_PRESENT_MODE` (Mailbox: a present replaces the queued image, so an
+acquire never waits for the display); the renderer falls back to FIFO where
+a surface lacks it (`WgpuRenderer::new` checks the surface's modes).
+Test: `present_mode::tests`.
+
 ## Packaging
 
 `Cargo.toml` stays the crates.io-normalised manifest. Dropped from the

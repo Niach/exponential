@@ -829,7 +829,9 @@ impl X11WindowState {
                     // If the window appearance changes, then the renderer will get updated
                     // too
                     transparent: false,
-                    preferred_present_mode: None,
+                    // Exponential patch (DESKTOP-2): Mailbox, never FIFO's
+                    // wait for a (fake, 1 Hz) vblank on the main thread.
+                    preferred_present_mode: Some(crate::linux::present_mode::SURFACE_PRESENT_MODE),
                 };
                 WgpuRenderer::new(gpu_context, &raw_window, config, compositor_gpu)?
             };
