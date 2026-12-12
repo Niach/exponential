@@ -32,5 +32,5 @@ fn settings_agents_typed() {
 #[test]
 #[ignore]
 fn settings_agents_codex() {
-    agents("agents-codex", AgentsShot { tab: coding::CodingAgent::Codex, codex_model: "gpt-5.6-terra", codex_effort: "high", ..agents_shot() });
+    agents("agents-codex", AgentsShot { tab: coding::CodingAgent::Codex, codex_model: "gpt-6.3-astra", codex_effort: "high", ..agents_shot() });
 }
