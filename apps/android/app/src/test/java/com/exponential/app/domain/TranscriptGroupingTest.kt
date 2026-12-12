@@ -157,6 +157,59 @@ class TranscriptGroupingTest {
     }
 
     @Test
+    fun `ask leads and agent lines match the fixture (EXP-2741)`() {
+        val ask = fixture.getValue("ask").jsonObject
+        val leads = ask.getValue("leads").jsonObject
+        assertEquals(leads.str("privatePlan"), TranscriptGrouping.Ask.LEAD_PRIVATE_PLAN)
+        assertEquals(leads.str("privateQuestion"), TranscriptGrouping.Ask.LEAD_PRIVATE_QUESTION)
+        assertEquals(leads.str("plan"), TranscriptGrouping.Ask.LEAD_PLAN)
+        assertEquals(leads.str("question"), TranscriptGrouping.Ask.LEAD_QUESTION)
+        assertEquals(
+            ask.getValue("agentLines").jsonArray.map { it.jsonPrimitive.content },
+            TranscriptGrouping.Ask.AGENT_LINES,
+        )
+    }
+
+    @Test
+    fun `every ask input case matches the fixture (EXP-2741)`() {
+        val cases = fixture.getValue("askInputCases").jsonArray.map { it.jsonObject }
+        assertTrue(cases.isNotEmpty())
+        for (case in cases) {
+            val expected = case["expected"]?.takeUnless { it is JsonNull }?.jsonObject?.let {
+                TranscriptGrouping.AskInput(
+                    kind = TranscriptGrouping.AskKind.entries.first { k -> k.wire == it.str("kind") },
+                    private = it.getValue("private").jsonPrimitive.boolean,
+                    text = it.str("text")!!,
+                )
+            }
+            assertEquals(case.str("name"), expected, TranscriptGrouping.askInput(case.str("body")!!))
+        }
+    }
+
+    @Test
+    fun `every ask origin case matches the fixture (EXP-2741)`() {
+        val cases = fixture.getValue("askOriginCases").jsonArray.map { it.jsonObject }
+        assertTrue(cases.isNotEmpty())
+        for (case in cases) {
+            val relay = case.getValue("relay").jsonObject
+            val messages = case.getValue("messages").jsonArray.map {
+                val m = it.jsonObject
+                TranscriptGrouping.AskMirror(
+                    id = m.str("id")!!,
+                    body = m.str("body")!!,
+                    card = m["card"]?.takeUnless { c -> c is JsonNull }?.jsonObject,
+                    createdAt = m.str("createdAt")!!,
+                )
+            }
+            assertEquals(
+                case.str("name"),
+                case.str("expected"),
+                TranscriptGrouping.askOrigin(relay.str("sessionId")!!, relay.str("body")!!, messages),
+            )
+        }
+    }
+
+    @Test
     fun `every member input case matches the fixture (EXP-1990)`() {
         val cases = fixture.getValue("memberInputCases").jsonArray.map { it.jsonObject }
         assertTrue(cases.isNotEmpty())

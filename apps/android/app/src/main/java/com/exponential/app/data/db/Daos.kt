@@ -665,6 +665,18 @@ abstract class MessageDao {
     abstract fun rawObserveByIds(ids: List<String>): Flow<List<MessageEntity>>
     fun observeByIds(ids: List<String>): Flow<List<MessageEntity>> = rawObserveByIds(ids).openedMessages()
 
+    // #EXP-2741 (transcript-grouping.json ASK INPUTS): a session's `ask`
+    // mirrors posted by the given children (the relays' sessions), what
+    // `askOrigin` reads (a sealed card keeps its `kind` in clear; the
+    // reference decides on the OPENED card).
+    @Query(
+        "SELECT * FROM messages WHERE session_id = :sessionId AND author_session_id IN (:authorSessionIds) " +
+            "AND card LIKE '%\"kind\"%\"ask\"%' ORDER BY created_at, id",
+    )
+    abstract fun rawObserveAskMirrors(sessionId: String, authorSessionIds: List<String>): Flow<List<MessageEntity>>
+    fun observeAskMirrors(sessionId: String, authorSessionIds: List<String>): Flow<List<MessageEntity>> =
+        rawObserveAskMirrors(sessionId, authorSessionIds).openedMessages()
+
     // A session's person messages the device has not consumed (the queue bar).
     @Query(
         "SELECT * FROM messages WHERE session_id = :sessionId AND author_kind = 'user' " +

@@ -269,6 +269,72 @@ object TranscriptGrouping {
         return FeedInput.Relay(cross.name, cross.sessionId, cross.body, cross.kind == InputKind.Report)
     }
 
+    // #EXP-2741 (ASK INPUTS): a relay that is a child's forwarded ask.
+
+    /** `ask` of the fixture: the leads (private ones tried first) and the
+     *  starts of the agent-only lines. */
+    object Ask {
+        const val LEAD_PRIVATE_PLAN = "Proposes a plan in a private chat."
+        const val LEAD_PRIVATE_QUESTION = "Asks a question in a private chat."
+        const val LEAD_PLAN = "Proposes a plan:"
+        const val LEAD_QUESTION = "Asks: "
+        val AGENT_LINES: List<String> = listOf(
+            "Decide with exponential_sessions_send(",
+            "Answer with exponential_sessions_send(",
+            "Read it with exponential_sessions(",
+        )
+    }
+
+    enum class AskKind(val wire: String) { Plan("plan"), Question("question") }
+
+    /** A forwarded ask's kind, private or not, and the text a person reads. */
+    data class AskInput(val kind: AskKind, val private: Boolean, val text: String)
+
+    private val ASK_LEADS: List<Triple<String, AskKind, Boolean>> = listOf(
+        Triple(Ask.LEAD_PRIVATE_PLAN, AskKind.Plan, true),
+        Triple(Ask.LEAD_PRIVATE_QUESTION, AskKind.Question, true),
+        Triple(Ask.LEAD_PLAN, AskKind.Plan, false),
+        Triple(Ask.LEAD_QUESTION, AskKind.Question, false),
+    )
+
+    /** #EXP-2741 (`askInputCases`): [body] as a forwarded ask (its lead opens
+     *  it), the agent-only lines dropped, end-trimmed; else null. */
+    fun askInput(body: String): AskInput? {
+        val lead = ASK_LEADS.firstOrNull { body.startsWith(it.first) } ?: return null
+        val text = body.split("\n")
+            .filterNot { line -> Ask.AGENT_LINES.any { line.startsWith(it) } }
+            .joinToString("\n")
+            .trimEnd()
+        return AskInput(lead.second, lead.third, text)
+    }
+
+    /** A synced message as [askOrigin] reads it. */
+    data class AskMirror(val id: String, val body: String, val card: kotlinx.serialization.json.JsonObject?, val createdAt: String)
+
+    /** #EXP-2741 (`askOriginCases`): the origin message id of the relay's
+     *  `ask` mirror among the viewed session's synced messages (same child,
+     *  same body trimmed; the newest by createdAt, then id), else null. */
+    fun askOrigin(relaySessionId: String, relayBody: String, messages: List<AskMirror>): String? {
+        val body = relayBody.trim()
+        var best: AskMirror? = null
+        var origin: String? = null
+        for (message in messages) {
+            val card = message.card ?: continue
+            fun str(key: String) = (card[key] as? kotlinx.serialization.json.JsonPrimitive)?.takeIf { it.isString }?.content
+            if (str("kind") != DomainContract.messageCardKindAsk || str("sessionId") != relaySessionId) continue
+            val messageId = str("messageId") ?: continue
+            if (message.body.trim() != body) continue
+            val b = best
+            val newer = b == null || message.createdAt > b.createdAt ||
+                (message.createdAt == b.createdAt && message.id > b.id)
+            if (newer) {
+                best = message
+                origin = messageId
+            }
+        }
+        return origin
+    }
+
     enum class FeedRowKind(val wire: String) { Marker("marker"), Input("input"), Reply("reply"), Other("other") }
 
     /** Per row: is it drawn? A marker only when a reply follows it before the
