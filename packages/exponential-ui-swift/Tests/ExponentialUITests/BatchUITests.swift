@@ -12,10 +12,11 @@ final class BatchUITests: XCTestCase {
         try XCTSkipUnless(Fixtures.available(), "fixtures not in this checkout")
     }
 
-    private func model(_ tree: String, host: HostPlugin? = nil) throws -> SurfaceModel {
+    private func model(_ tree: String, host: HostPlugin? = nil, settings: SurfaceSettings = SurfaceSettings()) throws -> SurfaceModel {
         let host = host ?? NoHost()
         var options = SurfaceOptions()
         options.theme = ThemeHandle.builtin("neutral")
+        options.settings = settings
         let m = try SurfaceModel(id: "batch", options: options, host: host)
         try m.setNested(json: tree)
         m.setViewport(width: 400, height: 800)
@@ -48,7 +49,9 @@ final class BatchUITests: XCTestCase {
 
     func testTabPicksAndLeftAtTheStartLeavesASearchableSubmenu() throws {
         let host = RecordingHost()
-        let m = try model(#"{"id": "root", "component": "Box", "children": [{"id": "m", "component": "Menu", "props": {"label": "Add", "items": [{"label": "Implement issue", "kind": "submenu", "searchable": true, "items": [{"label": "One", "value": "1"}, {"label": "Two", "value": "2"}]}]}, "on": {"select": {"event": {"name": "pick"}}}}]}"#, host: host)
+        let m = try model(#"{"id": "root", "component": "Box", "children": [{"id": "m", "component": "Menu", "props": {"label": "Add", "items": [{"label": "Implement issue", "kind": "submenu", "searchable": true, "items": [{"label": "One", "value": "1"}, {"label": "Two", "value": "2"}]}]}, "on": {"select": {"event": {"name": "pick"}}}}]}"#, host: host, settings: SurfaceSettings(hover: true))
+        // #EXP-2696: a pointer's popup menu (a touch phone's sheet replaces
+        // its rows with the submenu's instead of opening a layer).
         m.press(id: "m.trigger")
         m.press(id: "m.item.0")
         let field = try XCTUnwrap(m.index(of: "m.search.0"))

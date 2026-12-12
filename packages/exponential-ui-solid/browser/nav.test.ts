@@ -172,7 +172,7 @@ describe(`Segmented`, () => {
       step(
         await page.evaluate(() => {
           const bar = document.querySelector(`[data-xui-id="tb"]`)!.getBoundingClientRect()
-          const item = document.querySelector(`[data-xui-id="tb"] .xui-Segmented-item`)!
+          const item = document.querySelector(`[data-xui-id="tb"] .xui-Segmented-item:not(.xui-Segmented-indicator)`)!
           const icon = item.querySelector(`.xui-Segmented-icon`)!.getBoundingClientRect()
           const label = item.querySelector(`.xui-Segmented-label`)!.getBoundingClientRect()
           return { w: bar.width, h: bar.height, iconAbove: icon.bottom <= label.top + 0.5, centred: Math.abs(icon.left + icon.width / 2 - (label.left + label.width / 2)) < 1, role: document.querySelector(`[data-xui-id="tb"]`)!.tagName }

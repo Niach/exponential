@@ -2473,8 +2473,8 @@
         "file": "shots/ede-notification-center/ede.webp",
         "width": 1280,
         "height": 720,
-        "bytes": 16784,
-        "sha256": "d8df795c4369d639f806ff0f095348603208cc2f9d4c44832ee6c456355be06e"
+        "bytes": 16736,
+        "sha256": "46d9cf5a1957fb7bcae8cac72e858d9b3774ea8e3c4c23f5bce11473f459d516"
       }
     },
     "ede-notifications": {
