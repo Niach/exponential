@@ -1,7 +1,10 @@
-import { useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode, type TouchEvent } from "react"
+import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode, type TouchEvent } from "react"
 import { Dialog, DialogContent, DialogTitle } from "./dialog"
 import { SESSION_RESULT_TALL_ASPECT } from "./session-results"
 import { ZoomableImage } from "./zoomable-image"
+import { ANNOTATION_COPY, ANNOTATION_TEST_IDS } from "@exp/domain-contract/annotation"
+import { AnnotateIcon, Annotator, type AnnotateTarget } from "./annotator"
+import { Button } from "./button"
 
 export type PreviewMediaKind = `image` | `video` | `audio`
 
@@ -53,6 +56,9 @@ interface ImagePreviewDialogProps extends Omit<PreviewMediaProps, `onZoom`> {
   /** ←/→ (and a phone swipe at rest) step through a set. */
   onPrev?: () => void
   onNext?: () => void
+  /** #EXP-2740 (annotation.json): the picture belongs to a waiting card
+   *  this viewer may answer: the header's Annotate enters annotate mode. */
+  annotate?: AnnotateTarget | null
 }
 
 /** A horizontal swipe this far (px) steps the set on a phone. */
@@ -200,8 +206,16 @@ export function ImagePreviewDialog({
   panel,
   onPrev,
   onNext,
+  annotate,
 }: ImagePreviewDialogProps) {
   const contentRef = useRef<HTMLDivElement | null>(null)
+  // #EXP-2740: annotate mode, per opened picture (a staged drawing reopens in it).
+  const startAnnotating = annotate?.start === true
+  const [annotating, setAnnotating] = useState(startAnnotating)
+  useEffect(() => {
+    if (open) setAnnotating(startAnnotating)
+  }, [open, src, startAnnotating])
+  const annotatingNow = annotate && kind === `image` && annotating
   const swipeFrom = useRef<{ x: number; y: number } | null>(null)
   // The picture's last settled zoom; a new picture opens at rest.
   const zoom = useRef({ src, atFit: true })
@@ -250,6 +264,47 @@ export function ImagePreviewDialog({
     if (dx > SWIPE_PX) onPrev?.()
     else if (-dx > SWIPE_PX) onNext?.()
   }
+  if (annotatingNow && annotate) {
+    return (
+      <Dialog open={open} onOpenChange={onOpenChange}>
+        <DialogContent
+          ref={contentRef}
+          mobile="page"
+          showCloseButton={false}
+          data-testid="image-preview-annotate"
+          className="gap-0 overflow-hidden border-0 p-0 max-sm:p-0 sm:p-0 sm:h-dvh sm:w-screen sm:max-w-none sm:rounded-none"
+          aria-describedby={undefined}
+          onEscapeKeyDown={(event) => event.preventDefault()}
+          onOpenAutoFocus={onOpenAutoFocus}
+        >
+          <DialogTitle className="sr-only">{label}</DialogTitle>
+          <Annotator
+            key={src}
+            src={src}
+            label={label}
+            target={annotate}
+            onClose={(done) => {
+              if (done || annotate.start) onOpenChange(false)
+              else setAnnotating(false)
+            }}
+          />
+        </DialogContent>
+      </Dialog>
+    )
+  }
+  const annotateButton =
+    annotate && kind === `image` ? (
+      <Button
+        variant="ghost"
+        size="sm"
+        data-testid={ANNOTATION_TEST_IDS.annotate}
+        className="absolute top-2 right-12 z-10 bg-background/60 max-sm:top-[calc(0.5rem+env(safe-area-inset-top))]"
+        onClick={() => setAnnotating(true)}
+      >
+        <AnnotateIcon className="size-4" />
+        {ANNOTATION_COPY.annotate}
+      </Button>
+    ) : null
   if (panel !== undefined) {
     return (
       <Dialog open={open} onOpenChange={onOpenChange}>
@@ -314,6 +369,7 @@ export function ImagePreviewDialog({
         onTouchEnd={onTouchEnd}
       >
         <DialogTitle className="sr-only">{label}</DialogTitle>
+        {annotateButton}
         <PreviewMedia
           src={src}
           alt={alt}

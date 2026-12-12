@@ -4,6 +4,7 @@ import { decisionCountsLine } from "@exp/domain-contract/decision-card"
 import type { SessionChatRow } from "@exp/domain-contract/session-tree"
 import { cn } from "./cn"
 import {
+  DecisionAnnotateHost,
   DecisionDot,
   DecisionFooterBar,
   DecisionStepBody,
@@ -152,6 +153,7 @@ export function PlanPage({
   const hasQuestion = Boolean(page?.question)
 
   return (
+    <DecisionAnnotateHost decision={decision}>
     <div
       ref={root}
       data-testid={PLAN_PAGE_TEST_IDS.page}
@@ -250,7 +252,9 @@ export function PlanPage({
         label={shown?.alt ?? ``}
         onPrev={lightbox !== null && lightbox > 0 ? () => setLightbox(lightbox - 1) : undefined}
         onNext={lightbox !== null && lightbox < pictures.length - 1 ? () => setLightbox(lightbox + 1) : undefined}
+        annotate={shown ? decision.annotateTarget(shown.src) : null}
       />
     </div>
+    </DecisionAnnotateHost>
   )
 }

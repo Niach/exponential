@@ -6,6 +6,8 @@ import { Button } from "./button"
 import { cn } from "./cn"
 import { conceptIcon } from "./icons.generated"
 import { toast } from "./toast"
+import { ANNOTATION_LAYOUT, ANNOTATION_TEST_IDS, type AnnotationMark, type AnnotationSource } from "@exp/domain-contract/annotation"
+import { AnnotateIcon, AnnotationNotes } from "./annotator"
 
 // #EXP-2324 (decision-card.json ATTACH, plan-card.json ANSWER ATTACHMENTS):
 // an answer's pictures and files, staged exactly like THE composer's
@@ -19,6 +21,19 @@ export interface DecisionAttachment {
   file: File
   /** The preview object URL, also the strip's key. */
   url: string
+  /** #EXP-2740 (annotation.json): a drawing on `source` (this file = its
+   *  flattened PNG); pressing the thumbnail reopens it with its marks. */
+  annotation?: DecisionAnnotation
+}
+
+/** #EXP-2740: a staged drawing: its source picture (`src` = where it loads
+ *  from on this client) and its marks in the source's pixels. */
+export interface DecisionAnnotation {
+  source: AnnotationSource
+  src: string
+  width: number
+  height: number
+  marks: AnnotationMark[]
 }
 
 export interface DecisionAttachHost {
@@ -123,7 +138,15 @@ export function DecisionAttachmentStrip({
   disabled,
   className,
 }: {
-  entries: readonly { key: string; kind: ComposerAttachmentKind; src: string | null; name: string }[]
+  entries: readonly {
+    key: string
+    kind: ComposerAttachmentKind
+    src: string | null
+    name: string
+    /** #EXP-2740: an annotated picture wears the badge; a closed card lists its notes beside it. */
+    annotated?: boolean
+    notes?: readonly AnnotationMark[]
+  }[]
   onRemove?: (key: string) => void
   onOpen?: (key: string) => void
   disabled?: boolean
@@ -134,15 +157,29 @@ export function DecisionAttachmentStrip({
     <div data-testid={DECISION_CARD_TEST_IDS.attachments} className={cn(`flex flex-wrap items-center gap-2 pt-1.5`, className)}>
       {entries.map((entry) =>
         entry.kind === `image` && entry.src ? (
-          <AttachmentThumb
-            key={entry.key}
-            src={entry.src}
-            alt={entry.name}
-            removeLabel={onRemove ? `Remove image` : undefined}
-            onRemove={onRemove ? () => onRemove(entry.key) : undefined}
-            onOpen={onOpen ? () => onOpen(entry.key) : undefined}
-            disabled={disabled}
-          />
+          <span key={entry.key} className="flex items-start gap-2">
+            <span className="relative inline-flex">
+              <AttachmentThumb
+                src={entry.src}
+                alt={entry.name}
+                removeLabel={onRemove ? `Remove image` : undefined}
+                onRemove={onRemove ? () => onRemove(entry.key) : undefined}
+                onOpen={onOpen ? () => onOpen(entry.key) : undefined}
+                disabled={disabled}
+              />
+              {entry.annotated && (
+                <span
+                  data-testid={ANNOTATION_TEST_IDS.badge}
+                  aria-hidden
+                  className="pointer-events-none absolute bottom-1 left-1 inline-flex items-center justify-center rounded-md bg-black/70 text-white"
+                  style={{ width: ANNOTATION_LAYOUT.badge, height: ANNOTATION_LAYOUT.badge }}
+                >
+                  <AnnotateIcon className="size-3" />
+                </span>
+              )}
+            </span>
+            {entry.notes && entry.notes.length > 0 && <AnnotationNotes marks={entry.notes} />}
+          </span>
         ) : (
           <AttachmentFileTile
             key={entry.key}

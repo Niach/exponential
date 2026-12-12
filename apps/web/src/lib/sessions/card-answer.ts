@@ -1,4 +1,5 @@
-import { PLAN_CARD_SURFACE_MAX_BYTES, type AnswerAnnotation, type MessageCard } from "@exp/db-schema/domain"
+import { PLAN_CARD_SURFACE_MAX_BYTES, type MessageCard } from "@exp/db-schema/domain"
+import type { Annotation } from "@exp/domain-contract/annotation"
 import {
   answerIssue,
   joinAnswers,
@@ -35,7 +36,7 @@ export interface CardAnswerInput {
   attachmentIds?: string[]
   /** #EXP-2740 (annotation.json): the annotated pictures among them (a
    *  sealed card carries them INSIDE its envelope instead). */
-  annotations?: AnswerAnnotation[]
+  annotations?: Annotation[]
 }
 
 export type CardAnswerResult =

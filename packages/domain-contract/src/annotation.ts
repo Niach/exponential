@@ -367,3 +367,4 @@ export function readAnnotations(value: unknown): Annotation[] {
   }
   return out
 }
+export const ANNOTATION_SPECIMEN = fixture.specimen
