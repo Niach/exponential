@@ -802,14 +802,9 @@ data class AgentDefinitionEntity(
     val icon: String? = null,
     val color: String? = null,
     @Serializable(with = JsonAsStringSerializer::class) val triggers: String? = null,
-    // The steer deviceId its conversations run on, the CLI, account and model.
-    @ColumnInfo(name = "device_id") @SerialName("device_id") @JsonNames("deviceId") val deviceId: String = "",
-    val cli: String? = null,
-    val account: String? = null,
-    val model: String? = null,
-    // #EXP-1730 phase A ([MIGRATION_120_121]): the runner defaults as one object `{deviceId, cli,
-    // account, model}` (raw jsonb TEXT, trigger-kept with the four legacy columns above, which
-    // phase B drops). Readers use [runnerDefaults], never the legacy columns.
+    // #EXP-1730 ([MIGRATION_120_121]): the runner defaults as one object `{deviceId, cli, account,
+    // model}` (raw jsonb TEXT; #EXP-2715: the only synced copy, the legacy columns are local-only).
+    // Readers use [runnerDefaults], never the legacy columns.
     @Serializable(with = JsonAsStringSerializer::class) override val defaults: String? = null,
     // #EXP-1661: the skills every run of the agent starts with (raw jsonb TEXT, a string array;
     // [skillIdList] reads it).
@@ -837,6 +832,13 @@ data class AgentDefinitionEntity(
     val groupChatId: String? = null,
     @ColumnInfo(name = "created_at") @SerialName("created_at") @JsonNames("createdAt") val createdAt: String = "",
     @ColumnInfo(name = "updated_at") @SerialName("updated_at") @JsonNames("updatedAt") val updatedAt: String = "",
+    // Local-only since #EXP-2715 (the shape stopped sending it with the CLI, account and model):
+    // the steer deviceId its conversations ran on. Kept so the Room schema stays put; readers use
+    // [runnerDefaults].
+    @ColumnInfo(name = "device_id") @SerialName("device_id") @JsonNames("deviceId") val deviceId: String = "",
+    val cli: String? = null,
+    val account: String? = null,
+    val model: String? = null,
 ) : AgentDefinitionEntityExtras
 
 /**

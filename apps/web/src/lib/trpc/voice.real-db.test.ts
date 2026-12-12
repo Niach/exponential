@@ -109,7 +109,7 @@ async function agent(
 ): Promise<string> {
   const [row] = await db
     .insert(agents)
-    .values({ teamId, name: role, icon: null, color: null, instructions: ``, deviceId, ownerId, role, createdAt })
+    .values({ teamId, name: role, icon: null, color: null, instructions: ``, defaults: { deviceId: deviceId, cli: null, account: null, model: null }, ownerId, role, createdAt })
     .returning({ id: agents.id })
   return row!.id
 }

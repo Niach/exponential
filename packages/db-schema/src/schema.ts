@@ -2979,14 +2979,11 @@ export const agents = pgTable(
     // agents list/get read them): no client floor.
     lastRunAt: timestamp(`last_run_at`, { withTimezone: true }),
     runCount: integer(`run_count`).notNull().default(0),
-    deviceId: varchar(`device_id`, { length: 128 }).notNull(),
-    cli: varchar({ length: 16 }),
-    account: varchar({ length: 64 }),
-    model: varchar({ length: 64 }),
-    // #EXP-1730 (one-tree model): the runner defaults as one object. Phase
-    // A: trigger `sync_agent_defaults` keeps it and the four columns above
-    // in step (a write of either side fills the other); phase B drops the
-    // columns. SYNCED.
+    // #EXP-1730 (one-tree model): the runner defaults as one object
+    // `{deviceId, cli, account, model}`. #EXP-2715 (phase B): the legacy
+    // `device_id`/`cli`/`account`/`model` columns are gone (contract step
+    // 0346); their trigger `sync_agent_defaults` kept them in step until the
+    // step ran. SYNCED.
     defaults: jsonb()
       .$type<AgentDefaults>()
       .notNull()
@@ -3041,7 +3038,7 @@ export const agents = pgTable(
   },
   (table) => [
     index(`idx_agents_team`).on(table.teamId),
-    index(`idx_agents_device`).on(table.deviceId),
+    index(`idx_agents_defaults_device`).on(sql`(defaults->>'deviceId')`),
     uniqueIndex(`uniq_agents_assistant`)
       .on(table.ownerId)
       .where(sql`role = 'assistant'`),
@@ -3882,9 +3879,6 @@ export const sessionReads = pgTable(
     // #EXP-1388: the viewer archived the chat (on the ROOT's row; NULL = in
     // the list). Per viewer, like the read; `sessions.setArchived`.
     archivedAt: timestamp(`archived_at`, { withTimezone: true }),
-    // #FEED-191 leftover: nothing writes or reads it any more (the clients
-    // still decode it from the shape). A later migration removes it.
-    storySeenAt: timestamp(`story_seen_at`, { withTimezone: true }),
     ...timestamps,
   },
   (table) => [
@@ -4518,8 +4512,8 @@ export const composerDrafts = pgTable(
 // mixed list per team (boards, agents, apps and the root sessions the member
 // placed; the target's table is resolved from its uuid, never stored). The
 // per-kind sections (board, agent, app) were its projection for older clients
-// until floor step B (#EXP-2504): the server writes `team` only, and the
-// CHECK keeps the old values for rows a contract step deletes. Per USER like the drafts (the shape is the static
+// until floor step B (#EXP-2504): the server writes `team` only, and
+// (#EXP-2713) the CHECK holds only `team`. Per USER like the drafts (the shape is the static
 // `user_id = me`), team-scoped for the cascade and for grouping. One row per
 // node: a FOLDER (`name`, top level only: two layers max) or an ITEM placing
 // `target_id` (a board / repository / agent / app / session id; no FK, the section names the table:
@@ -4547,7 +4541,7 @@ export const sidebarLayout = pgTable(
     ...timestamps,
   },
   (table) => [
-    check(`sidebar_layout_section_check`, sql`section IN ('team', 'board', 'agent', 'app', 'repository')`),
+    check(`sidebar_layout_section_check`, sql`section IN ('team')`),
     check(
       `sidebar_layout_kind_check`,
       sql`(kind = 'folder' AND parent_id IS NULL AND (target_id IS NULL OR section <> 'team')) OR (kind = 'item' AND target_id IS NOT NULL)`

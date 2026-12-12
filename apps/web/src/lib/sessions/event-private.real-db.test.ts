@@ -128,7 +128,7 @@ async function world() {
     (
       await db
         .insert(agents)
-        .values({ teamId, name: `Agent ${id8()}`, deviceId, ownerId, triggers })
+        .values({ teamId, name: `Agent ${id8()}`, defaults: { deviceId: deviceId, cli: null, account: null, model: null }, ownerId, triggers })
         .returning()
     )[0]!
   /** A chat with `SECRET` as its prompt (so its title) and a branch. */

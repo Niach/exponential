@@ -20,7 +20,7 @@ z3 = []
 [dependencies]
 eengine-core = { path = "../eengine-core" }
 serde_json = { workspace = true }
-a2ui-express = { version = "=0.4.2", optional = true } # the workspace's one pin (eui-core); tests in the final shape since 0.4.1
+a2ui-express = { version = "=0.4.3", optional = true } # the workspace's one pin (eui-core); tests in the final shape since 0.4.1
 
 [[bin]]
 name = "eengine-gates"

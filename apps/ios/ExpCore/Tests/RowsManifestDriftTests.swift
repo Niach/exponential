@@ -49,6 +49,10 @@ final class RowsManifestDriftTests: XCTestCase {
 
     /// Migrated columns the proxy no longer sends (always their default).
     private let localOnly: [Diff] = [
+        Diff(table: "agents", column: "account", reason: "#EXP-2715 left the shape (the runner picks are `defaults`); the local column stays"),
+        Diff(table: "agents", column: "cli", reason: "#EXP-2715 left the shape (the runner picks are `defaults`); the local column stays"),
+        Diff(table: "agents", column: "device_id", reason: "#EXP-2715 left the shape (the runner picks are `defaults`); the local column stays"),
+        Diff(table: "agents", column: "model", reason: "#EXP-2715 left the shape (the runner picks are `defaults`); the local column stays"),
         Diff(table: "devices", column: "shared_team_id", reason: "v34 replaced it with shared_team_ids; it stays declared but unread"),
     ]
 

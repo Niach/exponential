@@ -11,6 +11,8 @@ import type { AgentTrigger } from "@exp/db-schema/domain"
 import { createHash } from "node:crypto"
 import { db } from "@/db/connection"
 import { agents, devices, teamMembers, teams, userVoiceSettings, type Agent } from "@/db/schema"
+import { agentDeviceIdSql } from "@/lib/agents/runner-sql"
+import { agentDefaultsWrite } from "@/lib/agents/runner"
 import { getTeamMember } from "@/lib/auth/membership"
 import { invalidateMembershipCaches } from "@/lib/auth/membership-cache"
 import { getSteerRelayConfig, relayPostNudge } from "@/lib/steer"
@@ -110,7 +112,7 @@ export async function ensureAssistant(
         ...trigger,
         id: crypto.randomUUID(),
       })) as AgentTrigger[],
-      deviceId,
+      defaults: agentDefaultsWrite(null, { deviceId }),
       ownerId: userId,
       role: `assistant`,
       sortOrder: 0,
@@ -145,7 +147,7 @@ export async function voiceAssistantOf(
   storedAgentId: string | null
 ): Promise<{ agentId: string | null; voiceDeviceId: string | null }> {
   const mine = await exec
-    .select({ id: agents.id, deviceId: agents.deviceId })
+    .select({ id: agents.id, deviceId: agentDeviceIdSql })
     .from(agents)
     .innerJoin(teams, eq(teams.id, agents.teamId))
     .leftJoin(teamMembers, and(eq(teamMembers.teamId, agents.teamId), eq(teamMembers.userId, userId)))

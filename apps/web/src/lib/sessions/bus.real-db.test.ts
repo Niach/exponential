@@ -459,7 +459,7 @@ describe.skipIf(!ready.ok)(`the bus: watchers (wakeOn) and answers`, () => {
 
   it(`#FEED-206: a chat an agent started, revived after its end, reports to that agent again (explicit and automatic end)`, async () => {
     const w = await world()
-    const [agent] = await db.insert(agents).values({ teamId: w.teamId, name: `Voicer`, deviceId: w.deviceId, ownerId: w.owner }).returning()
+    const [agent] = await db.insert(agents).values({ teamId: w.teamId, name: `Voicer`, defaults: { deviceId: w.deviceId, cli: null, account: null, model: null }, ownerId: w.owner }).returning()
     const conversation = (await sendSession({ userId: w.owner, input: { agentId: agent!.id, text: `Hi.` } })).sessionId
     const chat = (
       await sendSession({

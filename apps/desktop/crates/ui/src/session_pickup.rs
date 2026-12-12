@@ -316,7 +316,7 @@ pub(crate) fn install(cx: &mut App) {
                 // #EXP-2351: a process a session started outside its run (a
                 // user service) is named in the doctor and told to it once.
                 coding::scope_escapes::sweep(&data_dir, &|session, text| match &trpc {
-                    Some(trpc) => coding::pickup::device_reply(trpc, session, text),
+                    Some(trpc) => coding::pickup::device_notice(trpc, session, text),
                     None => Err("signed out".to_string()),
                 });
                 done.store(false, std::sync::atomic::Ordering::SeqCst);

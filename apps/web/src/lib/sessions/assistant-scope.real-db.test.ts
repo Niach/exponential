@@ -82,11 +82,11 @@ async function world() {
   await db.insert(devices).values({ userId: me, deviceId, label: `mac`, kind: `desktop` })
   const [assistant] = await db
     .insert(agents)
-    .values({ teamId: personal, name: `Assistant`, instructions: ``, triggers: [], deviceId, ownerId: me, role: `assistant` })
+    .values({ teamId: personal, name: `Assistant`, instructions: ``, triggers: [], defaults: { deviceId: deviceId, cli: null, account: null, model: null }, ownerId: me, role: `assistant` })
     .returning()
   const [teamAgent] = await db
     .insert(agents)
-    .values({ teamId: a, name: `Sloppy`, instructions: ``, triggers: [], deviceId, ownerId: me, role: `agent` })
+    .values({ teamId: a, name: `Sloppy`, instructions: ``, triggers: [], defaults: { deviceId: deviceId, cli: null, account: null, model: null }, ownerId: me, role: `agent` })
     .returning()
   const conv = await sendSession({ userId: me, input: { agentId: assistant!.id, text: `Hi.` } })
   return { me, a, b, foreign, personal, deviceId, assistant: assistant!, teamAgent: teamAgent!, conv: conv.sessionId }
@@ -106,7 +106,7 @@ describe.skipIf(!ready.ok)(`#EXP-1720 the Assistant's teams`, () => {
     const w = await world()
     const shared = `dev-${id8()}`
     await db.insert(devices).values({ userId: w.me, deviceId: shared, label: `box`, kind: `desktop`, sharedTeamIds: [w.a] })
-    await db.update(agents).set({ deviceId: shared }).where(eq(agents.id, w.assistant.id))
+    await db.update(agents).set({ defaults: sql`${agents.defaults} || jsonb_build_object('deviceId', ${shared}::text)` }).where(eq(agents.id, w.assistant.id))
     await db.delete(sessions).where(eq(sessions.id, w.conv))
     const conv = await sendSession({ userId: w.me, input: { agentId: w.assistant.id, text: `Hi.` } })
     const [root] = await db.select().from(sessions).where(eq(sessions.id, conv.sessionId))

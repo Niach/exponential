@@ -14,7 +14,6 @@ import com.exponential.app.data.api.TeamRepo
 import com.exponential.app.data.api.trpcErrorMessage
 import com.exponential.app.data.auth.AuthRepository
 import com.exponential.app.data.db.DatabaseHolder
-import com.exponential.app.data.db.CiJobEntity
 import com.exponential.app.data.db.CiRunEntity
 import com.exponential.app.data.db.PullRequestEntity
 import com.exponential.app.data.db.accountDatabaseFlow
@@ -67,7 +66,7 @@ internal fun CiRunEntity.toRepoCiRun() = RepoCi.Run(
     completedAt = completedAt,
 )
 
-internal fun CiJobEntity.toRepoCiJob() = RepoCi.Job(runId = runId, status = status, conclusion = conclusion, check = check)
+internal fun com.exponential.app.data.db.CiJobStatusRow.toRepoCiJob() = RepoCi.Job(runId = runId, status = status, conclusion = conclusion, check = check)
 
 /** The repo page's server reads (repositories are never synced). */
 data class RepoPageState(
@@ -131,7 +130,7 @@ class RepoPageViewModel @Inject constructor(
     val ciJobs: StateFlow<List<RepoCi.Job>> = dbFlow
         .flatMapLatest { db ->
             if (db == null) flowOf(emptyList())
-            else db.ciJobDao().observeByRepository(repositoryId).map { rows -> rows.map { it.toRepoCiJob() } }
+            else db.ciJobDao().observeStatusesByRepository(repositoryId, RepoCi.MAX_RUNS).map { rows -> rows.map { it.toRepoCiJob() } }
         }
         .flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 

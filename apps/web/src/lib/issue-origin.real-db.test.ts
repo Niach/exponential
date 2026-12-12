@@ -35,7 +35,7 @@ describe.skipIf(!ready.ok)(`issue origins (#EXP-2583)`, () => {
     await db.insert(teamMembers).values({ teamId, userId: owner, role: `owner` })
     const [board] = await db.insert(boards).values({ teamId, name: `Core`, slug: `core-${id8()}`, prefix: `OR` }).returning({ id: boards.id })
     const agent = async (role: `agent` | `assistant`) =>
-      (await db.insert(agents).values({ teamId, name: role, deviceId: `dev`, ownerId: owner, role, triggers: [] }).returning())[0]!
+      (await db.insert(agents).values({ teamId, name: role, defaults: { deviceId: `dev`, cli: null, account: null, model: null }, ownerId: owner, role, triggers: [] }).returning())[0]!
     const assistant = await agent(`assistant`)
     const teamAgent = await agent(`agent`)
     const session = async (values: { agentId?: string | null; rootId?: string; parentId?: string | null }) => {

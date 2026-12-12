@@ -253,10 +253,19 @@ fn to_stored(ty: &str, v: Option<&Json>) -> Json {
     }
 }
 
-/// A format 7 field type → its format 6 record schema field.
-fn schema_field(ty: &str) -> Map<String, Json> {
+/// #VAPP-331: the catalog of a view whose body names none (a compiled `.express` body).
+pub const DEFAULT_CATALOG_ID: &str = "https://ui.exponential.at/catalogs/core/v1";
+
+/// A format 7 field type → its format 6 record schema field. #VAPP-331: a
+/// File or a kind the body declares (an embedded record) is an `object`,
+/// which a marked view's renderers accept.
+fn schema_field(ty: &str, kinds: &[&str]) -> Map<String, Json> {
     let t = bare(ty);
     let mut m = Map::new();
+    if kinds.contains(&t) {
+        m.insert("type".to_owned(), json!("object"));
+        return m;
+    }
     let mut put = |k: &str, v: Json| {
         m.insert(k.to_owned(), v);
     };
@@ -279,7 +288,7 @@ fn schema_field(ty: &str) -> Map<String, Json> {
                 put("enum", Json::Array(inner.split(',').map(|s| Json::String(s.trim().to_owned())).collect()));
             } else if let Some(item) = list_item(t) {
                 put("type", json!("array"));
-                put("items", Json::Object(schema_field(item)));
+                put("items", Json::Object(schema_field(item, kinds)));
             } else {
                 put("type", json!("string"));
             }
@@ -322,7 +331,7 @@ fn is_singleton(k: &Json) -> bool {
 }
 
 /// A format 7 kind → its format 6 record kind (schema, computed, title, description, policy).
-fn record_kind6(k: &Json) -> Json {
+fn record_kind6(k: &Json, kinds: &[&str]) -> Json {
     let mut properties = Map::new();
     let mut required = Vec::new();
     let mut computed = Map::new();
@@ -336,7 +345,7 @@ fn record_kind6(k: &Json) -> Json {
             if is_author_field(name, ty) {
                 continue;
             }
-            let mut field = schema_field(ty);
+            let mut field = schema_field(ty, kinds);
             if let Some(max) = f.get("max") {
                 if field.get("type") == Some(&json!("array")) {
                     field.insert("maxLength".into(), max.clone());
@@ -423,12 +432,16 @@ pub fn view(envelope: &Json) -> Json {
             }
         }
     }
+    if !v.get("catalogId").and_then(Json::as_str).is_some_and(|c| !c.is_empty()) {
+        v.insert("catalogId".into(), json!(DEFAULT_CATALOG_ID));
+    }
     v.entry("templates").or_insert_with(|| json!({}));
     v.entry("sources").or_insert_with(|| json!([]));
     // The records host functions the converted templates call directly.
     v.insert("functions".into(), json!(["records_*"]));
+    let kind_names: Vec<&str> = kinds_of(body).map(|ks| ks.keys().map(String::as_str).collect()).unwrap_or_default();
     let records: Map<String, Json> =
-        kinds_of(body).map(|ks| ks.iter().map(|(k, x)| (k.clone(), record_kind6(x))).collect()).unwrap_or_default();
+        kinds_of(body).map(|ks| ks.iter().map(|(k, x)| (k.clone(), record_kind6(x, &kind_names))).collect()).unwrap_or_default();
     v.insert("records".into(), Json::Object(records));
     let mut actions: Vec<&String> = b.get("actions").and_then(Json::as_object).map(|a| a.keys().collect()).unwrap_or_default();
     actions.sort();

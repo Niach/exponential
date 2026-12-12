@@ -1,5 +1,6 @@
 import { and, asc, desc, eq, isNull, sql } from "drizzle-orm"
 import { agents, apps, devices, teamMembers, type App } from "@/db/schema"
+import { agentDefaultsWrite } from "@/lib/agents/runner"
 import { db } from "@/db/connection"
 import type { Tx } from "@/lib/sessions/tx"
 
@@ -34,7 +35,7 @@ export async function createAppAgentInTx(tx: Tx, app: App, userId: string): Prom
       name: app.name,
       icon: app.icon,
       color: app.color,
-      deviceId,
+      defaults: agentDefaultsWrite(null, { deviceId }),
       ownerId: userId,
       role: `agent`,
     })

@@ -119,9 +119,13 @@ extension CiPage {
     /// requests, the runs' authors (users), the repositories (#EXP-2214:
     /// names and default branches) and the merge queue's trains and
     /// history. `now` is the caller's.
-    public static func fetchRows(_ db: Database) throws -> Input {
-        let runs = try CiRunEntity.fetchAll(db)
-        let jobs = try CiJobEntity.fetchAll(db)
+    ///
+    /// #EXP-2722: only the runs the list can show (`windowRuns`) and their
+    /// jobs, through SQL: never the whole `ci_jobs` table (98k rows on prod
+    /// ran Android out of heap).
+    public static func fetchRows(_ db: Database, now: Date = Date()) throws -> Input {
+        let runs = try windowRuns(now: now).fetchAll(db)
+        let jobs = runs.isEmpty ? [] : try CiJobEntity.filter(runs.map(\.id).contains(Column("run_id"))).fetchAll(db)
         let prs = try PullRequestEntity.fetchAll(db)
         let authors = Set(runs.compactMap(\.createdByUserId))
         let users = authors.isEmpty ? [] : try UserEntity.filter(keys: Array(authors)).fetchAll(db)
@@ -135,6 +139,25 @@ extension CiPage {
             trainEvents: try MergeTrainEventEntity.fetchAll(db).map(\.pageEvent),
             now: ""
         )
+    }
+}
+
+extension CiPage {
+    /// ci-page.json `limits.recentDays` (pinned by `CiPageRowsTests`).
+    static let recentDays = 14
+
+    /// #EXP-2722: a superset of the runs list's window (`runsInWindow`):
+    /// every pending run, and any run started (else created) on or after the
+    /// day before `now - recentDays`. Both wire forms (`yyyy-MM-dd HH…`,
+    /// `yyyy-MM-ddTHH…`) start with the date, so a date prefix compares
+    /// right; the core still cuts the window to the millisecond.
+    static func windowRuns(now: Date) -> QueryInterfaceRequest<CiRunEntity> {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        let since = now.addingTimeInterval(-Double(recentDays + 1) * 86_400)
+        let day = calendar.dateComponents([.year, .month, .day], from: since)
+        let floor = String(format: "%04d-%02d-%02d", day.year ?? 0, day.month ?? 0, day.day ?? 0)
+        return CiRunEntity.filter(sql: "state = 'pending' OR COALESCE(NULLIF(started_at, ''), created_at) >= ?", arguments: [floor])
     }
 }
 
@@ -166,12 +189,18 @@ extension CiJobEntity {
 extension CiPage {
     /// nav-badges.json destination `ci` live (the iPad sidebar's CI row, the
     /// phones' More entry): #EXP-2665 the running jobs (`ciRunningJobs`)
-    /// over the synced pending runs and their jobs.
+    /// over the synced pending runs and their jobs. #EXP-2722: SQL reads
+    /// only the `in_progress` jobs of the pending runs (indexed `run_id`).
     public static func badgeObservation() -> ValueObservation<ValueReducers.Fetch<NavBadges.Value>> {
-        ValueObservation.tracking { db in
-            let runs = try CiRunEntity.filter(Column("state") == "pending").fetchAll(db)
-            let jobs = runs.isEmpty ? [] : try CiJobEntity.filter(runs.map(\.id).contains(Column("run_id"))).fetchAll(db)
-            return runningJobs(runs: runs.map(\.pageRun), jobs: jobs.map(\.pageJob))
-        }
+        ValueObservation.tracking { db in try badgeRows(db) }
+    }
+
+    /// The badge's one read: the pending runs and their running jobs.
+    public static func badgeRows(_ db: Database) throws -> NavBadges.Value {
+        let runs = try CiRunEntity.filter(Column("state") == "pending").fetchAll(db)
+        let jobs = runs.isEmpty ? [] : try CiJobEntity
+            .filter(Column("status") == "in_progress" && runs.map(\.id).contains(Column("run_id")))
+            .fetchAll(db)
+        return runningJobs(runs: runs.map(\.pageRun), jobs: jobs.map(\.pageJob))
     }
 }

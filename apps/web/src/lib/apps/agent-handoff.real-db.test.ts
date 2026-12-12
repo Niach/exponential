@@ -84,7 +84,7 @@ async function world() {
   ])
   const deviceId = `dev-${id8()}`
   await db.insert(devices).values({ userId: owner, deviceId, label: `box`, kind: `desktop`, lastSeenAt: new Date(), sharedTeamIds: [teamId] })
-  const [agent] = await db.insert(agents).values({ teamId, name: `Triage Bot`, deviceId, ownerId: owner }).returning({ id: agents.id })
+  const [agent] = await db.insert(agents).values({ teamId, name: `Triage Bot`, defaults: { deviceId: deviceId, cli: null, account: null, model: null }, ownerId: owner }).returning({ id: agents.id })
   const [app] = await db
     .insert(apps)
     .values({ teamId, slug: `requests`, name: `Requests`, package: PACKAGE as never, headVersion: 1, publishedVersion: 1, publishedBy: owner, createdBy: owner })

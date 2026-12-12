@@ -604,7 +604,8 @@ describe(`voice.startCall`, () => {
   const SERVER = (patch: Record<string, unknown> = {}) => desktop(`d-server`, `server`, { kind: `server`, ...patch })
   const MAC = (patch: Record<string, unknown> = {}) =>
     desktop(`d-mac`, `macbook`, { lastSeenAt: new Date(Date.now() - 1000), ...patch })
-  const agentOn = (deviceId: string) => [{ id: AGENT, deviceId }]
+  // #EXP-2715: the runner device lives in `defaults` (the legacy column is gone).
+  const agentOn = (deviceId: string) => [{ id: AGENT, defaults: { deviceId, cli: null, account: null, model: null } }]
   const reasons = callFixture.copy.reasons
   const refused = (message: string) => ({ code: `PRECONDITION_FAILED`, message })
   const claimsOf = (ticket: string) => {
@@ -713,10 +714,10 @@ describe(`voice.startCall`, () => {
   })
 
   it(`S-3: refuses another member's Assistant, takes the caller's own`, async () => {
-    h.state.selectQueue = [[{ role: `assistant`, ownerId: `someone-else`, deviceId: `d-mint` }]]
+    h.state.selectQueue = [[{ role: `assistant`, ownerId: `someone-else`, defaults: { deviceId: `d-mint`, cli: null, account: null, model: null } }]]
     await expect(caller.startCall({ agentId: AGENT, platform: `phone` })).rejects.toMatchObject({ code: `NOT_FOUND` })
     h.state.selectQueue = [
-      [{ role: `assistant`, ownerId: `me`, deviceId: `d-mint` }],
+      [{ role: `assistant`, ownerId: `me`, defaults: { deviceId: `d-mint`, cli: null, account: null, model: null } }],
       [{ userId: `me`, ...stored }],
       [MINT()],
     ]

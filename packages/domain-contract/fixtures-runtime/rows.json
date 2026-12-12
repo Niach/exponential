@@ -29,22 +29,6 @@
           "type": "jsonb",
           "nullable": false
         },
-        "device_id": {
-          "type": "varchar(128)",
-          "nullable": false
-        },
-        "cli": {
-          "type": "varchar(16)",
-          "nullable": true
-        },
-        "account": {
-          "type": "varchar(64)",
-          "nullable": true
-        },
-        "model": {
-          "type": "varchar(64)",
-          "nullable": true
-        },
         "defaults": {
           "type": "jsonb",
           "nullable": false

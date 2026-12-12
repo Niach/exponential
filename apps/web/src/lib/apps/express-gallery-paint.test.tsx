@@ -44,11 +44,7 @@ const ME = `user-check`
 
 /** Envelopes the web cannot paint yet, each with the issue that fixes it.
  *  This test FAILS once one paints: then drop it from here. */
-const KNOWN_BROKEN: Record<string, string> = {
-  // #VAPP-331 (erechner): the compiled bodies carry no catalogId, and a File field has no format 6 schema.
-  rechnungen: `catalogId is a required string`,
-  "shopify-rechnungen": `catalogId is a required string`,
-}
+const KNOWN_BROKEN: Record<string, string> = {}
 
 const samples = readdirSync(V7, { withFileTypes: true })
   .filter((d) => d.isDirectory())
@@ -101,6 +97,15 @@ describe(`every samples/apps/v7 envelope paints on the web (#VAPP-328)`, () => {
   let errors: string[] = []
   beforeEach(() => {
     errors = []
+    // jsdom has none; a Switch (rechnungen's) measures itself with one, as every browser has.
+    vi.stubGlobal(
+      `ResizeObserver`,
+      class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      }
+    )
     vi.spyOn(console, `error`).mockImplementation((...args: unknown[]) => void errors.push(args.map(String).join(` `)))
   })
   afterEach(() => {

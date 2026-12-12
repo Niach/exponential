@@ -88,6 +88,29 @@ export const CONTRACT_STEPS: ContractStep[] = [
     drops: [{ table: `sessions`, column: `ultracode` }],
     sql: `ALTER TABLE "sessions" DROP COLUMN IF EXISTS "ultracode"; DELETE FROM "sidebar_layout" WHERE "section" IN ('board', 'agent', 'app')`,
   },
+  // #EXP-2386 (approved 2026-12-11; floors iOS 0.14.153, Android 0.14.173,
+  // desktop/CLI 0.14.195). #EXP-2713: the #FEED-191 leftover nothing reads
+  // (out of the shape since floor step B).
+  {
+    id: `0346_drop_session_reads_story_seen_at`,
+    drops: [{ table: `session_reads`, column: `story_seen_at` }],
+    sql: `ALTER TABLE "session_reads" DROP COLUMN IF EXISTS "story_seen_at"`,
+  },
+  // #EXP-2715 (#EXP-1730 phase B): the runner defaults live in
+  // `agents.defaults` only. Until this runs, `sync_agent_defaults` fills the
+  // legacy columns from the object (and the object from an older release's
+  // column writes); the step drops it with them (0001_triggers.sql creates
+  // it only while `agents.device_id` exists).
+  {
+    id: `0346_drop_agents_legacy_defaults`,
+    drops: [
+      { table: `agents`, column: `device_id` },
+      { table: `agents`, column: `cli` },
+      { table: `agents`, column: `account` },
+      { table: `agents`, column: `model` },
+    ],
+    sql: `DROP TRIGGER IF EXISTS "sync_agent_defaults" ON "agents"; DROP FUNCTION IF EXISTS sync_agent_defaults(); ALTER TABLE "agents" DROP COLUMN IF EXISTS "device_id"; ALTER TABLE "agents" DROP COLUMN IF EXISTS "cli"; ALTER TABLE "agents" DROP COLUMN IF EXISTS "account"; ALTER TABLE "agents" DROP COLUMN IF EXISTS "model"`,
+  },
 ]
 
 // A statement that breaks the release still serving during a rollout.

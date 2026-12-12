@@ -1085,10 +1085,16 @@ interface CiRunDao {
     @Query("SELECT * FROM ci_runs WHERE id = :id LIMIT 1")
     suspend fun getById(id: String): CiRunEntity?
 
-    /** #EXP-2172 (ci-page.json): every run of every member team (the CI page
-     *  and its badge; the rule orders and caps). */
-    @Query("SELECT * FROM ci_runs")
-    fun observeAll(): Flow<List<CiRunEntity>>
+    /** #EXP-2172 (ci-page.json) + #EXP-2722: the CI page's runs of every
+     *  member team: the pending ones plus those started (else queued) on or
+     *  after [sinceDay] (`yyyy-MM-dd`, a day before `limits.recentDays`; a
+     *  date prefix compares right against both `T` and space timestamps).
+     *  The rule orders, windows exactly and caps. */
+    @Query(
+        "SELECT * FROM ci_runs WHERE state = 'pending' " +
+            "OR COALESCE(NULLIF(started_at, ''), created_at) >= :sinceDay",
+    )
+    fun observeForPage(sinceDay: String): Flow<List<CiRunEntity>>
 
     /** #EXP-1617 (repo-ci.json): a repository's runs (the Runs tab, the CI section). */
     /** #EXP-2175: the getting-started `ci` step: a team run went green. */
@@ -1150,19 +1156,62 @@ interface MergeTrainEventDao {
     suspend fun clear()
 }
 
+/** #EXP-2722: a `ci_jobs` row as the CI page reads it (no `steps`, `needs`, `matrix`). */
+data class CiJobPageRow(
+    val id: String,
+    val runId: String,
+    val check: String,
+    val status: String,
+    val conclusion: String?,
+    val runsOn: String?,
+    val runnerDeviceId: String?,
+    val provider: String,
+)
+
+/** #EXP-2722: a `ci_jobs` row as the repository's CI section reads it. */
+data class CiJobStatusRow(val runId: String, val status: String, val conclusion: String?, val check: String)
+
 // #EXP-1617 / #EXP-1804: the jobs of every run (the run page, the CI page).
 @Dao
 interface CiJobDao {
     @Query("SELECT * FROM ci_jobs WHERE run_id = :runId ORDER BY position, id")
     fun observeByRun(runId: String): Flow<List<CiJobEntity>>
 
-    /** #EXP-1617 (repo-ci.json): the jobs of a repository's runs. */
-    @Query("SELECT * FROM ci_jobs WHERE run_id IN (SELECT id FROM ci_runs WHERE repository_id = :repositoryId) ORDER BY position, id")
-    fun observeByRepository(repositoryId: String): Flow<List<CiJobEntity>>
+    /** #EXP-1617 (repo-ci.json) + #EXP-2722: the statuses of the jobs the
+     *  repository's CI section reads: its newest [maxRuns] runs (Runs) and
+     *  each pipeline's newest run (required-check suggestions). Never the
+     *  whole history, never `steps`. */
+    @Query(
+        "SELECT run_id AS runId, status, conclusion, `check` FROM ci_jobs WHERE run_id IN (" +
+            "SELECT r.id FROM ci_runs r WHERE r.repository_id = :repositoryId AND (" +
+            "r.id IN (SELECT id FROM ci_runs WHERE repository_id = :repositoryId ORDER BY number DESC LIMIT :maxRuns) " +
+            "OR r.number = (SELECT MAX(n.number) FROM ci_runs n WHERE n.repository_id = :repositoryId AND n.name = r.name))" +
+            ") ORDER BY position, id",
+    )
+    fun observeStatusesByRepository(repositoryId: String, maxRuns: Int): Flow<List<CiJobStatusRow>>
 
-    /** #EXP-2172 (ci-page.json): every job (run statuses, runner slots). */
-    @Query("SELECT * FROM ci_jobs")
-    fun observeAll(): Flow<List<CiJobEntity>>
+    /** #EXP-2172 (ci-page.json) + #EXP-2722: the jobs the CI page's runs
+     *  ([CiRunDao.observeForPage], same window) decide on, only the columns
+     *  the page reads. A `success` run is Passed by its state alone
+     *  (`ciRunStatus`), so only the pending runs' jobs (running vs queued)
+     *  and the other finished runs' (failed vs cancelled, What happened's
+     *  job) are read. Never `SELECT * FROM ci_jobs`: 98k rows ran a Pixel 7
+     *  out of heap on every start (0.14.174). */
+    @Query(
+        "SELECT id, run_id AS runId, `check`, status, conclusion, runs_on AS runsOn, " +
+            "runner_device_id AS runnerDeviceId, provider FROM ci_jobs WHERE run_id IN (" +
+            "SELECT id FROM ci_runs WHERE state = 'pending' OR (state <> 'success' " +
+            "AND COALESCE(NULLIF(started_at, ''), created_at) >= :sinceDay))",
+    )
+    fun observeForPage(sinceDay: String): Flow<List<CiJobPageRow>>
+
+    /** nav-badges.json `ci` (#EXP-2665 `ciRunningJobs`) + #EXP-2722: the
+     *  in-progress jobs of the pending runs, counted in SQL. */
+    @Query(
+        "SELECT COUNT(*) FROM ci_jobs WHERE status = 'in_progress' " +
+            "AND run_id IN (SELECT id FROM ci_runs WHERE state = 'pending')",
+    )
+    fun observeRunningCount(): Flow<Int>
 
     /** #EXP-2512: the queued jobs of these runs a runner declined (held). */
     @Query("SELECT * FROM ci_jobs WHERE run_id IN (:runIds) AND status = 'queued' AND held_reason IS NOT NULL")

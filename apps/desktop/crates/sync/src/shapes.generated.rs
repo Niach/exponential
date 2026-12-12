@@ -448,10 +448,6 @@ pub const AGENTS: &[&str] = &[
     "icon",
     "color",
     "triggers",
-    "device_id",
-    "cli",
-    "account",
-    "model",
     "defaults",
     "skill_ids",
     "mcp_server_ids",
@@ -463,6 +459,10 @@ pub const AGENTS: &[&str] = &[
     "group_chat_id",
     "created_at",
     "updated_at",
+    "device_id",
+    "cli",
+    "account",
+    "model",
 ];
 
 /// `events`: the store's columns, PK first.

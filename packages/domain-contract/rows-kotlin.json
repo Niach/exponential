@@ -594,9 +594,15 @@
       "columns": {
         "role": "optStr"
       },
+      "extra": {
+        "device_id": "string",
+        "cli": "optStr",
+        "account": "optStr",
+        "model": "optStr"
+      },
       "docs": {
-        "device_id": "The steer deviceId its conversations run on, the CLI, account and model.",
-        "defaults": "#EXP-1730 phase A ([MIGRATION_120_121]): the runner defaults as one object `{deviceId, cli, account, model}` (raw jsonb TEXT, trigger-kept with the four legacy columns above, which phase B drops). Readers use [runnerDefaults], never the legacy columns.",
+        "device_id": "Local-only since #EXP-2715 (the shape stopped sending it with the CLI, account and model): the steer deviceId its conversations ran on. Kept so the Room schema stays put; readers use [runnerDefaults].",
+        "defaults": "#EXP-1730 ([MIGRATION_120_121]): the runner defaults as one object `{deviceId, cli, account, model}` (raw jsonb TEXT; #EXP-2715: the only synced copy, the legacy columns are local-only). Readers use [runnerDefaults], never the legacy columns.",
         "instructions_updated_at": "#EXP-1383: stamped only when the instructions TEXT changes.",
         "role": "S-3: contract `agentRole` (assistant | agent); tolerant: missing = agent.",
         "skill_ids": "#EXP-1661: the skills every run of the agent starts with (raw jsonb TEXT, a string array; [skillIdList] reads it).",

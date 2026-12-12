@@ -13,11 +13,8 @@ export const AGENT_COLUMNS = [
   `icon`,
   `color`,
   `triggers`,
-  `device_id`,
-  `cli`,
-  `account`,
-  `model`,
-  // #EXP-1730 phase A: the runner defaults as one object (trigger-kept).
+  // #EXP-1730: the runner defaults as one object (#EXP-2715: the legacy
+  // device_id/cli/account/model columns left the shape; floors decode them optional).
   `defaults`,
   // #EXP-1656: the skills every run of the agent starts with.
   `skill_ids`,

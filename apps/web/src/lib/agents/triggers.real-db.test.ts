@@ -60,7 +60,7 @@ async function world() {
     (
       await db
         .insert(agents)
-        .values({ teamId, name, deviceId, ownerId: owner, triggers: triggers as never })
+        .values({ teamId, name, defaults: { deviceId: deviceId, cli: null, account: null, model: null }, ownerId: owner, triggers: triggers as never })
         .returning()
     )[0]!
   return { owner, teamId, deviceId, agent }

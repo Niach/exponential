@@ -5,6 +5,7 @@ import { LEAD_COPY } from "@exp/domain-contract/agent-settings"
 import { db } from "@/db/connection"
 import { agents, devices, messages, sessions, teamMembers, teams } from "@/db/schema"
 import { probeRealDb } from "@/test/real-db"
+import { withAgentRunner } from "@/lib/agents/runner"
 
 // #EXP-1735 (agent-settings.json `lead`, eagent bus.json `leadOf`): the
 // team's lead Assistant hears the asks and reports of the work another
@@ -70,9 +71,9 @@ async function world() {
     await db.insert(devices).values({ userId, deviceId, label: `mac`, kind: `desktop` })
     const [row] = await db
       .insert(agents)
-      .values({ teamId: team!.id, name: `Assistant`, instructions: ``, triggers: [], deviceId, ownerId: userId, role: `assistant` })
+      .values({ teamId: team!.id, name: `Assistant`, instructions: ``, triggers: [], defaults: { deviceId: deviceId, cli: null, account: null, model: null }, ownerId: userId, role: `assistant` })
       .returning()
-    return row!
+    return withAgentRunner(row!)
   }
   const mine = await assistant(owner)
   const lead = await assistant(mate)

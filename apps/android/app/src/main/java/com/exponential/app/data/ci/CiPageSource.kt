@@ -2,8 +2,10 @@ package com.exponential.app.data.ci
 
 import com.exponential.app.data.auth.AuthRepository
 import com.exponential.app.data.db.CiJobEntity
+import com.exponential.app.data.db.CiJobPageRow
 import com.exponential.app.data.db.CiRunEntity
 import com.exponential.app.data.db.DatabaseHolder
+import com.exponential.app.data.db.ExponentialDatabase
 import com.exponential.app.data.db.MergeTrainEntity
 import com.exponential.app.data.db.MergeTrainEventEntity
 import com.exponential.app.data.db.PullRequestEntity
@@ -13,6 +15,9 @@ import com.exponential.app.data.db.accountDatabaseFlow
 import com.exponential.app.data.db.scopedQuery
 import com.exponential.app.domain.CiPage
 import com.exponential.app.domain.NavBadges
+import java.time.Instant
+import java.time.ZoneOffset
+import java.time.temporal.ChronoUnit
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.Dispatchers
@@ -45,7 +50,7 @@ class CiPageSource @Inject constructor(
 
     private data class Rows(
         val runs: List<CiRunEntity>,
-        val jobs: List<CiJobEntity>,
+        val jobs: List<CiJobPageRow>,
         val prs: List<PullRequestEntity>,
         val users: List<UserEntity>,
         val repos: List<RepositoryEntity> = emptyList(),
@@ -55,8 +60,8 @@ class CiPageSource @Inject constructor(
 
     /** Every input but `now`. */
     val input: Flow<CiPage.Input> = combine(
-        dbFlow.scopedQuery(emptyList<CiRunEntity>()) { it.ciRunDao().observeAll() },
-        dbFlow.scopedQuery(emptyList<CiJobEntity>()) { it.ciJobDao().observeAll() },
+        dbFlow.scopedQuery(emptyList<CiRunEntity>()) { it.ciRunDao().observeForPage(ciPageSinceDay()) },
+        dbFlow.scopedQuery(emptyList<CiJobPageRow>()) { it.ciJobDao().observeForPage(ciPageSinceDay()) },
         dbFlow.scopedQuery(emptyList<PullRequestEntity>()) { it.pullRequestDao().observeAll() },
         dbFlow.scopedQuery(emptyList<UserEntity>()) { it.userDao().observeAll() },
     ) { runs, jobs, prs, users -> Rows(runs, jobs, prs, users) }
@@ -67,28 +72,17 @@ class CiPageSource @Inject constructor(
         .flowOn(Dispatchers.Default)
 
     /** nav-badges.json destination `ci` (#EXP-2665 `ciRunningJobs`: the
-     *  in-progress jobs of the pending runs, muted; no clock needed). Reads
-     *  only the pending runs and their jobs, not the page's whole input. */
-    val badge: Flow<NavBadges.Badge> = combine(
-        dbFlow.scopedQuery(emptyList<CiRunEntity>()) { it.ciRunDao().observeAll() },
-        dbFlow.scopedQuery(emptyList<CiJobEntity>()) { it.ciJobDao().observeAll() },
-    ) { runs, jobs ->
-        val pending = runs.filter { it.state == "pending" }
-        if (pending.isEmpty()) return@combine NavBadges.NONE
-        val ids = pending.mapTo(HashSet()) { it.id }
-        CiPage.runningJobs(
-            CiPage.Input(
-                runs = pending.map { it.toPageRun() },
-                jobs = jobs.filter { it.runId in ids && it.status == "in_progress" }.map { it.toPageJob() },
-            ),
-        )
-    }.distinctUntilChanged().flowOn(Dispatchers.Default)
+     *  in-progress jobs of the pending runs, muted; no clock needed).
+     *  #EXP-2722: counted in SQL ([ciBadgeOf]); AppNavHost builds it at
+     *  startup, so it never reads job rows. */
+    val badge: Flow<NavBadges.Badge> = dbFlow.scopedQuery(NavBadges.NONE) { ciBadgeOf(it) }
+        .distinctUntilChanged().flowOn(Dispatchers.Default)
 
     // #EXP-2452: an unchanged synced row keeps its page row's instance across
     // emissions, so the CI page's CiPage.Index sends the core only the rows
     // that changed.
     private val runRows = RowMemo(CiRunEntity::id) { it.toPageRun() }
-    private val jobRows = RowMemo(CiJobEntity::id) { it.toPageJob() }
+    private val jobRows = RowMemo(CiJobPageRow::id) { it.toPageJob() }
     private val repoRows = RowMemo(RepositoryEntity::id) { it.toPageRepo() }
     private val prRows = RowMemo(PullRequestEntity::id) { it.toPagePr() }
     private val trainRows = RowMemo(MergeTrainEntity::id) { it.toPageTrain() }
@@ -108,6 +102,20 @@ class CiPageSource @Inject constructor(
         },
     )
 }
+
+/** #EXP-2722: the CI badge's value from ONE SQL count (the in-progress
+ *  jobs of the pending runs), never the jobs table read into memory. */
+internal fun ciBadgeOf(db: ExponentialDatabase): Flow<NavBadges.Badge> =
+    db.ciJobDao().observeRunningCount().map { NavBadges.badge(it, attention = false) }
+
+/** ci-page.json `limits.recentDays` (14) + one day: the page's SQL window
+ *  ([com.exponential.app.data.db.CiRunDao.observeForPage]); the core then
+ *  windows exactly. */
+internal const val CI_PAGE_WINDOW_DAYS = 15L
+
+/** The window's first day (`yyyy-MM-dd`, UTC), read when the page subscribes. */
+internal fun ciPageSinceDay(now: Instant = Instant.now()): String =
+    now.minus(CI_PAGE_WINDOW_DAYS, ChronoUnit.DAYS).atOffset(ZoneOffset.UTC).toLocalDate().toString()
 
 /** #EXP-2452: [of] maps a synced table to page rows, reusing the previous
  *  row of an entity that did not change (data class equality). */
@@ -213,6 +221,18 @@ internal fun MergeTrainEventEntity.toPageTrainEvent(): CiPage.TrainEvent = CiPag
     createdAt = createdAt,
 )
 
+internal fun CiJobPageRow.toPageJob(): CiPage.Job = CiPage.Job(
+    id = id,
+    runId = runId,
+    check = check,
+    status = status,
+    conclusion = conclusion,
+    runsOn = strings(runsOn),
+    runnerDeviceId = runnerDeviceId,
+    provider = provider,
+)
+
+/** The run page's jobs (one run's rows, [com.exponential.app.data.db.CiJobDao.observeByRun]). */
 internal fun CiJobEntity.toPageJob(): CiPage.Job = CiPage.Job(
     id = id,
     runId = runId,

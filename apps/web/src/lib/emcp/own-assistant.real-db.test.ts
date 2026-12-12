@@ -87,15 +87,15 @@ async function world() {
   await db.insert(devices).values({ userId: mate.id, deviceId: mateDevice, label: `box`, kind: `desktop` })
   const [assistant] = await db
     .insert(agents)
-    .values({ teamId: personal, name: `Assistant`, instructions: ``, triggers: [], deviceId, ownerId: me.id, role: `assistant` })
+    .values({ teamId: personal, name: `Assistant`, instructions: ``, triggers: [], defaults: { deviceId: deviceId, cli: null, account: null, model: null }, ownerId: me.id, role: `assistant` })
     .returning()
   const [mateAssistant] = await db
     .insert(agents)
-    .values({ teamId: matePersonal, name: `Assistant`, instructions: ``, triggers: [], deviceId: mateDevice, ownerId: mate.id, role: `assistant` })
+    .values({ teamId: matePersonal, name: `Assistant`, instructions: ``, triggers: [], defaults: { deviceId: mateDevice, cli: null, account: null, model: null }, ownerId: mate.id, role: `assistant` })
     .returning()
   const [teamAgent] = await db
     .insert(agents)
-    .values({ teamId: a, name: `Sloppy`, instructions: ``, triggers: [], deviceId, ownerId: me.id, role: `agent` })
+    .values({ teamId: a, name: `Sloppy`, instructions: ``, triggers: [], defaults: { deviceId: deviceId, cli: null, account: null, model: null }, ownerId: me.id, role: `agent` })
     .returning()
   const conv = (await sendSession({ userId: me.id, input: { agentId: assistant!.id, text: `Hi.` } })).sessionId
   const mateConv = (await sendSession({ userId: mate.id, input: { agentId: mateAssistant!.id, text: `Hi.` } })).sessionId
@@ -205,7 +205,7 @@ describe.skipIf(!ready.ok)(`#EXP-2107 a chat reaches its member's own Assistant`
     // My conversation with an agent my teammate owns.
     const [mates] = await db
       .insert(agents)
-      .values({ teamId: w.a, name: `Mates`, instructions: ``, triggers: [], deviceId: w.deviceId, ownerId: w.mate.id, role: `agent` })
+      .values({ teamId: w.a, name: `Mates`, instructions: ``, triggers: [], defaults: { deviceId: w.deviceId, cli: null, account: null, model: null }, ownerId: w.mate.id, role: `agent` })
       .returning()
     const matesConv = (await sendSession({ userId: w.me.id, input: { agentId: mates!.id, text: `Hi.` } })).sessionId
     const theirs = await (await tools(w.me, matesConv))(`sessions_send`, { sessionId: w.conv, text: `Not mine.` })

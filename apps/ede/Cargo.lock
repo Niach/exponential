@@ -4,9 +4,9 @@ version = 4
 
 [[package]]
 name = "a2ui-express"
-version = "0.4.2"
+version = "0.4.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "64d8d55b369742253b65fcc3cd5220db0a4895a6e5421566ccf1c2dd43fd0fae"
+checksum = "8eaed06244dce17094bceaf79e98534c25c785873835cc244ac5e44c9ecc0a1f"
 dependencies = [
  "serde_json",
  "thiserror 2.0.21",

@@ -206,7 +206,7 @@ export function issueSearchBackend(
   executor: EmbeddingExecutor = db,
   embed: (text: string) => Promise<Float32Array | null> = embedQuery
 ): IssueSearchBackend {
-  return {
+  const backend: IssueSearchBackend = {
     available: async () =>
       executor === db
         ? issueEmbeddingsAvailable()
@@ -266,6 +266,30 @@ export function issueSearchBackend(
         )})`)
       return result.rows.map(toHitRow)
     },
+  }
+  return executor === db ? backend : inOrder(backend)
+}
+
+/** #EXP-2165: a transaction is ONE pg client. `searchIssues` starts the
+ *  embedding's `available` check beside the lexical query, which the pool
+ *  runs on two connections but a transaction would send to a client still
+ *  executing the first (pg 9 refuses it). Over anything but the pool the
+ *  backend's database calls run one after the other, in call order. */
+function inOrder(backend: IssueSearchBackend): IssueSearchBackend {
+  let last: Promise<unknown> = Promise.resolve()
+  const queued = <A extends unknown[], R>(call: (...args: A) => Promise<R>) =>
+    (...args: A): Promise<R> => {
+      const next = last.then(() => call(...args))
+      last = next.catch(() => {})
+      return next
+    }
+  return {
+    available: queued(backend.available),
+    lexical: queued(backend.lexical),
+    embed: backend.embed,
+    source: queued(backend.source),
+    nearest: queued(backend.nearest),
+    rows: queued(backend.rows),
   }
 }
 

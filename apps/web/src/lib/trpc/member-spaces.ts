@@ -8,6 +8,7 @@ import { and, arrayContains, eq, inArray, isNull, sql } from "drizzle-orm"
 import { MEMBER_SPACE } from "@exp/domain-contract/member-space"
 import { auth } from "@/lib/auth"
 import { agents, devices, installs, sessions, teamMembers, users } from "@/db/schema"
+import { agentRunner } from "@/lib/agents/runner"
 import { ensureAssistant, findAssistant, syncVoiceMirror } from "@/lib/agents/assistant"
 import { assertNotAgentApiKeySession } from "@/lib/auth/api-key-kind"
 import { assertTeamMember } from "@/lib/auth/membership"
@@ -103,7 +104,7 @@ export const memberSpacesRouter = router({
         await tx.select({ id: agents.id }).from(agents).where(and(eq(agents.ownerId, userId), eq(agents.role, `assistant`))).for(`no key update`)
         const assistant = await findAssistant(tx, userId)
         // Idempotent: already there (through another team now, if so).
-        if (current && current.spaceHostId === host.id && assistant?.deviceId === current.deviceId) {
+        if (current && current.spaceHostId === host.id && (assistant ? agentRunner(assistant).deviceId : undefined) === current.deviceId) {
           if (current.spaceTeamId !== input.teamId) {
             await tx.update(devices).set({ spaceTeamId: input.teamId, updatedAt: now }).where(eq(devices.id, current.id))
           }
@@ -127,7 +128,10 @@ export const memberSpacesRouter = router({
         const own = assistant ?? (await ensureAssistant(userId, null, tx, deviceId))
         if (!own) throw new TRPCError({ code: `CONFLICT`, message: `Your Assistant just changed; try again.` })
         const kills = await detachConversationInTx(tx, own.id, userId, now, host.label)
-        await tx.update(agents).set({ deviceId, account: null, updatedAt: now }).where(eq(agents.id, own.id))
+        await tx
+          .update(agents)
+          .set({ defaults: sql`${agents.defaults} || jsonb_build_object('deviceId', ${deviceId}::text, 'account', NULL::text)`, updatedAt: now })
+          .where(eq(agents.id, own.id))
         return { txid, host, spaceId, deviceId, ended, kills }
       })
       nudgeDevice(result.host.userId, result.host.deviceId)
@@ -227,7 +231,7 @@ export const memberSpacesRouter = router({
     const userId = ctx.session.user.id
     const [space] = await spaceRows(ctx.db, eq(devices.userId, userId))
     const assistant = await findAssistant(ctx.db, userId)
-    const ended = assistant !== null && assistant.deviceId === ``
+    const ended = assistant !== null && agentRunner(assistant).deviceId === ``
     if (!space) return { space: null, ended }
     const [install] = await ctx.db
       .select({ id: installs.id, endpointId: installs.endpointId })

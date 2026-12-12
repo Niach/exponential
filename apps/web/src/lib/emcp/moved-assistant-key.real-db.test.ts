@@ -121,11 +121,11 @@ async function world() {
   await db.insert(devices).values({ userId: me.id, deviceId, label: `mac`, kind: `desktop` })
   const [assistant] = await db
     .insert(agents)
-    .values({ teamId: personal.id, name: `Assistant`, instructions: ``, triggers: [], deviceId, ownerId: me.id, role: `assistant` })
+    .values({ teamId: personal.id, name: `Assistant`, instructions: ``, triggers: [], defaults: { deviceId: deviceId, cli: null, account: null, model: null }, ownerId: me.id, role: `assistant` })
     .returning()
   const [teamAgent] = await db
     .insert(agents)
-    .values({ teamId: a.id, name: `Sloppy`, instructions: ``, triggers: [], deviceId, ownerId: me.id, role: `agent` })
+    .values({ teamId: a.id, name: `Sloppy`, instructions: ``, triggers: [], defaults: { deviceId: deviceId, cli: null, account: null, model: null }, ownerId: me.id, role: `agent` })
     .returning()
   const conv = (await sendSession({ userId: me.id, input: { agentId: assistant!.id, text: `Hi.` } })).sessionId
   const [root] = await db.select().from(sessions).where(eq(sessions.id, conv))
@@ -277,7 +277,7 @@ describe.skipIf(!ready.ok)(`#EXP-2079 a moved Assistant conversation still live 
     await db.insert(devices).values({ userId: w.other.id, deviceId: theirDevice, label: `box`, kind: `desktop` })
     const [theirs] = await db
       .insert(agents)
-      .values({ teamId: theirHome.id, name: `Assistant`, instructions: ``, triggers: [], deviceId: theirDevice, ownerId: w.other.id, role: `assistant` })
+      .values({ teamId: theirHome.id, name: `Assistant`, instructions: ``, triggers: [], defaults: { deviceId: theirDevice, cli: null, account: null, model: null }, ownerId: w.other.id, role: `assistant` })
       .returning()
     const theirConv = (await sendSession({ userId: w.other.id, input: { agentId: theirs!.id, text: `Hi.` } })).sessionId
     expect(await movedAssistantKeyScope(w.oldKey, requestFor(theirConv), w.me.id, theirConv)).toBeNull()

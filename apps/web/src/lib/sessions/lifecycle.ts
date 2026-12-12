@@ -5,6 +5,7 @@ import { KILL_REASON_DELETED } from "@exp/domain-contract/held-gone"
 import { isPersistent } from "@exp/domain-contract/session-kind"
 import { db } from "@/db/connection"
 import { agents, attachments, devices, messages, sessions, users, type Session } from "@/db/schema"
+import { agentOnDevice } from "@/lib/agents/runner-sql"
 import { generateTxId } from "@/lib/trpc"
 import { emitEventInTx } from "@/lib/events"
 import { emitsSessionEnded } from "@exp/emcp/events"
@@ -725,7 +726,7 @@ export async function pauseDeviceAgents(
       triggers: sql`(SELECT coalesce(jsonb_agg(t || '{"enabled": false}'::jsonb), '[]'::jsonb) FROM jsonb_array_elements(${agents.triggers}) t)`,
       updatedAt: new Date(),
     })
-    .where(and(eq(agents.deviceId, deviceId), inArray(agents.teamId, teamIds)))
+    .where(and(agentOnDevice(deviceId), inArray(agents.teamId, teamIds)))
     .returning({ id: agents.id })
   if (paused.length > 0) {
     await tx

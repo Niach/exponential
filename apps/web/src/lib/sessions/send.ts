@@ -2034,7 +2034,7 @@ async function messageApp(
   }
   // #EXP-1849: the app agent's slot runs every member's root when set.
   const [slot] = app.agentId
-    ? await db.select({ deviceId: agents.deviceId }).from(agents).where(eq(agents.id, app.agentId)).limit(1)
+    ? await db.select({ defaults: agents.defaults }).from(agents).where(eq(agents.id, app.agentId)).limit(1)
     : []
   const deviceId = appRootDevice(slot ?? null, input.deviceId ?? (await defaultDeviceFor(userId)))
   if (!deviceId) {

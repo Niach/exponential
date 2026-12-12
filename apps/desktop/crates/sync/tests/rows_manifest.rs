@@ -34,6 +34,10 @@ const NOT_STORED: &[(&str, &str, &str)] = &[
 const LOCAL_ONLY: &[(&str, &str, &str)] = &[
     ("issue_labels", "created_at", "the table has no timestamps; a local column from the first store schema, never filled"),
     ("sessions", "plan_mode", "retired server-side (#2655, NEW-14); the local column stays because heal_missing_columns is additive-only"),
+    ("agents", "device_id", "left the shape (#EXP-2715, runner picks = `defaults`); kept local: backfill_one_tree_columns reads it on a fresh store"),
+    ("agents", "cli", "left the shape (#EXP-2715, runner picks = `defaults`); kept local: backfill_one_tree_columns reads it on a fresh store"),
+    ("agents", "account", "left the shape (#EXP-2715, runner picks = `defaults`); kept local: backfill_one_tree_columns reads it on a fresh store"),
+    ("agents", "model", "left the shape (#EXP-2715, runner picks = `defaults`); kept local: backfill_one_tree_columns reads it on a fresh store"),
 ];
 
 /// Row-struct fields the manifest does not send. (table, field, reason)

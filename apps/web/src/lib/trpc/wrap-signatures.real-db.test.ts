@@ -81,7 +81,7 @@ async function world() {
   await db.insert(boards).values({ teamId, name: `Core`, slug: `core-${id8()}`, prefix: `WS` })
   const deviceId = `dev-${id8()}`
   await db.insert(devices).values({ userId: me, deviceId, label: `box`, kind: `desktop` })
-  const [agent] = await db.insert(agents).values({ teamId, name: `Helper`, deviceId, ownerId: me }).returning({ id: agents.id })
+  const [agent] = await db.insert(agents).values({ teamId, name: `Helper`, defaults: { deviceId: deviceId, cli: null, account: null, model: null }, ownerId: me }).returning({ id: agents.id })
   const root = async () => {
     const id = crypto.randomUUID()
     await db.insert(sessions).values({ id, rootId: id, teamId, userId: me, deviceId, status: `idle`, title: `Chat` } as never)

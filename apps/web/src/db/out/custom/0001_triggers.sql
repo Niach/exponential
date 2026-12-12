@@ -874,6 +874,9 @@ CREATE OR REPLACE TRIGGER mirror_conversation_digest
 -- agents.defaults <-> agents.device_id/cli/account/model: a write that
 -- changes only `defaults` (or an insert without a device) leads with the
 -- object; otherwise the columns lead. Either way both end up equal.
+-- #EXP-2715: the server writes `defaults` only; the trigger lives until the
+-- contract step `0346_drop_agents_legacy_defaults` drops it with the
+-- columns (created only while they exist, so a later boot never revives it).
 CREATE OR REPLACE FUNCTION sync_agent_defaults()
 RETURNS TRIGGER AS $$
 BEGIN
@@ -898,9 +901,20 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql;
 
-CREATE OR REPLACE TRIGGER sync_agent_defaults
-  BEFORE INSERT OR UPDATE ON agents
-  FOR EACH ROW EXECUTE FUNCTION sync_agent_defaults();
+DO $$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_name = 'agents' AND column_name = 'device_id'
+  ) THEN
+    CREATE OR REPLACE TRIGGER sync_agent_defaults
+      BEFORE INSERT OR UPDATE ON agents
+      FOR EACH ROW EXECUTE FUNCTION sync_agent_defaults();
+  ELSE
+    DROP TRIGGER IF EXISTS sync_agent_defaults ON agents;
+    DROP FUNCTION IF EXISTS sync_agent_defaults();
+  END IF;
+END $$;
 
 -- The pre-EXP-1291 run/thread functions (their tables are gone, so are
 -- their triggers): dropped so no stale body lingers.

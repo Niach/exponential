@@ -14,6 +14,7 @@ import { ASSISTANT, ASSISTANT_COPY } from "@exp/domain-contract/agent-settings"
 import { db } from "@/db/connection"
 import { agents, boards, devices, issues, sessions, skills, teamMembers, teams, userVoiceSettings } from "@/db/schema"
 import { inRollback, probeRealDb, type RealDbTx } from "@/test/real-db"
+import { agentRunner, withAgentRunner } from "@/lib/agents/runner"
 
 vi.mock(`@/lib/steer`, async (importOriginal) => {
   const real = await importOriginal<typeof import("@/lib/steer")>()
@@ -32,6 +33,11 @@ const ready = await probeRealDb(`
   ) AS ok
 `)
 if (!ready.ok) console.info(`[assistant.real-db] skipped: ${ready.reason}`)
+// #EXP-2715: a replay of a migration that reads the legacy
+// `agents.device_id`, gone once contract step 0346 ran (CI applies it).
+const legacyAgentColumns =
+  ready.ok &&
+  (await db.execute<{ ok: boolean }>(sql`SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'agents' AND column_name = 'device_id') AS ok`)).rows[0]!.ok
 
 const { ensureAssistant, personalTeamSlug } = await import(`@/lib/agents/assistant`)
 const { agentsRouter } = await import(`@/lib/trpc/agents`)
@@ -102,7 +108,7 @@ describe.skipIf(!ready.ok)(`ensureAssistant (S-3)`, () => {
     expect(b?.id).toBe(a?.id)
     const rows = await assistantsOf(w.teamId, w.mate)
     expect(rows).toHaveLength(1)
-    expect(rows[0]).toMatchObject({
+    expect(withAgentRunner(rows[0]!)).toMatchObject({
       name: ASSISTANT_COPY.name,
       icon: null,
       color: null,
@@ -158,7 +164,7 @@ describe.skipIf(!ready.ok)(`ensureAssistant (S-3)`, () => {
     expect(await ensureAssistant(w.mate, w.teamId)).toBeNull()
     expect(await assistantsOf(w.teamId, w.mate)).toHaveLength(0)
     const phone = await w.device(w.mate, `phone`, 1)
-    expect((await ensureAssistant(w.mate, w.teamId))?.deviceId).toBe(phone)
+    expect(agentRunner(await ensureAssistant(w.mate, w.teamId)).deviceId).toBe(phone)
   })
 
   it(`refuses a non-member`, async () => {
@@ -259,7 +265,7 @@ describe.skipIf(!ready.ok)(`agents.update keeps a rotated conversation login (EX
     const box = await w.device(w.owner, `server`, 1)
     const [bot] = await db
       .insert(agents)
-      .values({ teamId: w.teamId, name: `Triage`, deviceId: box, ownerId: w.owner, account: `home` })
+      .values({ teamId: w.teamId, name: `Triage`, defaults: { deviceId: box, cli: null, account: `home`, model: null }, ownerId: w.owner })
       .returning()
     const convo = (await db.transaction((tx) => conversationInTx(tx, bot!, w.owner))).session
     // The device rotated the conversation onto another login.
@@ -269,7 +275,7 @@ describe.skipIf(!ready.ok)(`agents.update keeps a rotated conversation login (EX
     await asOwner.update({ id: bot!.id, name: `Triage bot` })
     const account = async () => (await db.select().from(sessions).where(eq(sessions.id, convo.id)))[0]!.account
     expect(await account()).toBe(`work`)
-    expect((await db.select().from(agents).where(eq(agents.id, bot!.id)))[0]).toMatchObject({ account: `home`, sortOrder: 3 })
+    expect(withAgentRunner((await db.select().from(agents).where(eq(agents.id, bot!.id)))[0]!)).toMatchObject({ account: `home`, sortOrder: 3 })
     await asOwner.update({ id: bot!.id, account: `home` })
     expect(await account()).toBe(`home`)
   })
@@ -331,7 +337,7 @@ const conversation = async (
   await tx.insert(sessions).values({ id, rootId: id, teamId, agentId, userId, deviceId, kind: `agent` } as never)
 }
 
-describe.skipIf(!ready.ok)(`migration 0208 data step (S-3)`, () => {
+describe.skipIf(!ready.ok || !legacyAgentColumns)(`migration 0208 data step (S-3)`, () => {
   it(`has the data statements`, () => {
     expect(MIGRATION.length).toBe(4)
   })
@@ -346,7 +352,7 @@ describe.skipIf(!ready.ok)(`migration 0208 data step (S-3)`, () => {
       ]
       const [shared] = await tx
         .insert(agents)
-        .values({ teamId: w.teamId, ownerId: w.owner, deviceId: ownerDesktop, name: `Triage`, icon: `bot`, color: `#ff0000`, triggers })
+        .values({ teamId: w.teamId, ownerId: w.owner, defaults: { deviceId: ownerDesktop, cli: null, account: null, model: null }, name: `Triage`, icon: `bot`, color: `#ff0000`, triggers })
         .returning()
       // The mate talks to the owner's agent: it is a team agent.
       await conversation(tx, w.teamId, shared!.id, w.mate, ownerDesktop)
@@ -355,7 +361,7 @@ describe.skipIf(!ready.ok)(`migration 0208 data step (S-3)`, () => {
       const eventTriggers = [{ id: crypto.randomUUID(), kind: `event` as const, name: `issue.created`, enabled: true }]
       const [evented] = await tx
         .insert(agents)
-        .values({ teamId: w.teamId, ownerId: third, deviceId: ownerDesktop, name: `Watcher`, icon: `eye`, triggers: eventTriggers })
+        .values({ teamId: w.teamId, ownerId: third, defaults: { deviceId: ownerDesktop, cli: null, account: null, model: null }, name: `Watcher`, icon: `eye`, triggers: eventTriggers })
         .returning()
       await tx.insert(userVoiceSettings).values([
         { userId: w.owner, agentId: shared!.id, voiceDeviceId: ownerDesktop },
@@ -381,7 +387,7 @@ describe.skipIf(!ready.ok)(`migration 0208 data step (S-3)`, () => {
         .values({
           teamId: w.teamId,
           ownerId: w.mate,
-          deviceId: desktop,
+          defaults: { deviceId: desktop, cli: null, account: null, model: null },
           name: `Voice`,
           triggers: [
             { id: crypto.randomUUID(), kind: `schedule`, cron: `*/5 * * * *`, enabled: true },
@@ -408,11 +414,11 @@ describe.skipIf(!ready.ok)(`migration 0208 data step (S-3)`, () => {
     const desktop = await w.device(w.mate, `desktop`, 1)
     const phone = await w.device(w.owner, `phone`, 1)
     await inRollback(async (tx) => {
-      const insert = async (values: Partial<typeof agents.$inferInsert> & { ownerId: string; deviceId: string }) =>
+      const insert = async ({ deviceId, ...values }: Partial<typeof agents.$inferInsert> & { ownerId: string; deviceId: string }) =>
         (
           await tx
             .insert(agents)
-            .values({ teamId: w.teamId, name: `Voice`, icon: `bot`, color: `#ff0000`, ...values })
+            .values({ teamId: w.teamId, name: `Voice`, icon: `bot`, color: `#ff0000`, defaults: { deviceId, cli: null, account: null, model: null }, ...values })
             .returning()
         )[0]!
       // The mate's own voice agent with a paused schedule and an enabled

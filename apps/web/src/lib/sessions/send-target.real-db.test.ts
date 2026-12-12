@@ -85,7 +85,7 @@ const bodyOf = async (id: string | null | undefined) =>
 describe.skipIf(!ready.ok)(`sessions.sendTarget`, () => {
   it(`an agent: no conversation yet, then the sealed first send keys it, later sends seal to that key`, async () => {
     const w = await world()
-    const [agent] = await db.insert(agents).values({ teamId: w.teamId, name: `Helper`, deviceId: w.deviceId, ownerId: w.owner }).returning()
+    const [agent] = await db.insert(agents).values({ teamId: w.teamId, name: `Helper`, defaults: { deviceId: w.deviceId, cli: null, account: null, model: null }, ownerId: w.owner }).returning()
     const api = caller(w.owner)
     expect(await api.sendTarget({ agentId: agent!.id })).toEqual({ rootId: null, epoch: null, publicKey: null, brief: null, clearTree: false, rotationDue: false, vouch: null })
 
@@ -137,7 +137,7 @@ describe.skipIf(!ready.ok)(`sessions.sendTarget`, () => {
     await db.insert(teamMembers).values({ teamId: w.teamId, userId: other, role: `member` })
     const [assistant] = await db
       .insert(agents)
-      .values({ teamId: w.teamId, name: `Mine`, deviceId: w.deviceId, ownerId: w.owner, role: `assistant` })
+      .values({ teamId: w.teamId, name: `Mine`, defaults: { deviceId: w.deviceId, cli: null, account: null, model: null }, ownerId: w.owner, role: `assistant` })
       .returning()
     await expect(caller(other).sendTarget({ agentId: assistant!.id })).rejects.toThrow(/not found/i)
   })

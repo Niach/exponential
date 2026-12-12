@@ -267,7 +267,7 @@ export function validatePackage(pkg: unknown, hostCatalogIds: readonly string[] 
         if (!RECORD_KIND_PATTERN.test(kind) && !(express && EXPRESS_KIND_PATTERN.test(kind))) issues.push({ path: at, message: `a kind is lowercase letters, digits and underscores` })
         if (!isObject(def)) issues.push({ path: at, message: `a kind is {schema, title?, policy?}` })
         else {
-          issues.push(...validateRecordSchema(def.schema, `${at}/schema`))
+          issues.push(...validateRecordSchema(def.schema, `${at}/schema`, { express }))
           // eApps R3: who may read, create, update and delete (record-policy.json).
           if (def.policy !== undefined) issues.push(...validateRecordPolicy(def.policy, `${at}/policy`))
           // VAPP-214 (Q3): computed fields, typed against the schema.
