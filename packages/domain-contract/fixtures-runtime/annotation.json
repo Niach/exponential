@@ -123,8 +123,10 @@
     "arrow": "{color} arrow from {x0}%, {y0}% to {x1}%, {y1}%"
   },
   "specimen": {
-    "width": 1600,
-    "height": 1000,
+    "attachment": "sg-1",
+    "label": "Part A · editor mockup",
+    "width": 960,
+    "height": 600,
     "tool": "note",
     "color": "red",
     "editing": 2,

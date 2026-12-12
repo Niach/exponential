@@ -13,6 +13,7 @@ import {
   PlanCardSpecimen,
   ElicitationCardSpecimen,
   PlanPageSpecimen,
+  AnnotateSpecimen,
   ChatListSpecimen,
   ChatSelectionSpecimen,
   ChatMenusSpecimen,
@@ -62,6 +63,8 @@ export function HomeDevView({ dev }: { dev: DevView }) {
         <ElicitationCardSpecimen />
       ) : dev === `plan-page` ? (
         <PlanPageSpecimen size={isMobile ? `phone` : `wide`} />
+      ) : dev === `annotate` ? (
+        <AnnotateSpecimen size={isMobile ? `phone` : `wide`} />
       ) : dev === `chat-list` ? (
         <ChatListSpecimen />
       ) : dev === `chat-menus` ? (

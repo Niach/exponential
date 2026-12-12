@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useState, type ComponentType, type MouseEvent, type SVGProps } from "react"
-import { AppMarkdown, ICON_COMPONENTS, ImagePreviewDialog, useIsMobile } from "@exp/ui"
+import { AppMarkdown, ICON_COMPONENTS, ImagePreviewDialog, useAnnotateTarget, useIsMobile } from "@exp/ui"
 import type { HostPlugin, IconComponent } from "@exponential_app/eui-react"
 import type { MarkdownOptions, TextLinkSegment } from "@exponential_app/eui/web"
 import type { IconName } from "@exp/icons"
@@ -270,6 +270,8 @@ export function useReadMarkdownHost(options: MarkdownOptions, agentProse: boolea
 export function ReadMarkdown({ text, surface = `chat`, ariaLabel, hardBreaks, agentProse = false, streaming, className, highlight }: ReadMarkdownProps) {
   const onLinkClick = useAppLinkClick()
   const [preview, setPreview] = useState<string | null>(null)
+  // #EXP-2740: a picture of a waiting card takes Annotate (its card's host).
+  const annotate = useAnnotateTarget(preview)
   const chipped = useChippedProse(agentProse ? text : ``)
   const prose = agentProse ? linkBareUrls(chipped) : text
   const { text: shown, entities } = useMemo(() => entityTokens(prose), [prose])
@@ -310,6 +312,7 @@ export function ReadMarkdown({ text, surface = `chat`, ariaLabel, hardBreaks, ag
           alt={row?.filename ?? ``}
           label={row?.filename ?? `Image`}
           naturalSize={row && typeof row.width === `number` && typeof row.height === `number` ? { width: row.width, height: row.height } : null}
+          annotate={annotate}
         />
       ) : null}
     </div>

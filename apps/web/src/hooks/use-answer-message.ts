@@ -4,7 +4,7 @@ import { failedAction, SKIP_ERROR_TOAST } from "@/lib/action-error"
 import { messageCollection, sessionCollection } from "@/lib/collections"
 import { uploadTeamSessionImageFile } from "@/lib/storage/issue-image-upload"
 import { trpc } from "@/lib/trpc-client"
-import type { AnswerAnnotation } from "@exp/db-schema/domain"
+import type { Annotation } from "@exp/domain-contract/annotation"
 
 /** #EXP-2740: an annotation's `attachmentId` before its PNG uploaded. */
 export const ANNOTATION_FILE_PREFIX = `file:`
@@ -36,7 +36,7 @@ export type CardAnswer = {
   /** #EXP-2740 (annotation.json): the annotated pictures among `files`,
    *  each `attachmentId` = the index of its file (`file:<i>`) until the
    *  upload swaps in the id. */
-  annotations?: AnswerAnnotation[]
+  annotations?: Annotation[]
 }
 
 /** #EXP-2324: uploads an answer's `files` into the card's team (the

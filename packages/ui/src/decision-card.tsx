@@ -25,6 +25,9 @@ import {
   useDecisionAttachHost,
   type DecisionAttachment,
 } from "./decision-attach"
+import { annotationSourceId, AnnotateHostProvider, type AnnotateResult, type AnnotateTarget } from "./annotator"
+import { ImagePreviewDialog } from "./image-preview-dialog"
+import { readAnnotations, type AnnotationSource } from "@exp/domain-contract/annotation"
 import { CheckboxMark } from "./checkbox"
 import { ChoiceTiles } from "./choice-tiles"
 import { cn } from "./cn"
@@ -224,6 +227,56 @@ export function useDecision(row: DecisionRow, busy: boolean, handlers: DecisionH
     return question?.custom ? { kind: `custom`, questionId: question.id } : null
   }
 
+  // #EXP-2740 (annotation.json): a drawing on one of the card's pictures
+  // joins the strip as its flattened PNG; the same source again replaces it.
+  const annotated = (result: AnnotateResult, source: AnnotationSource, src: string) => {
+    if (!attachHost) return
+    const annotation = { source, src, width: result.width, height: result.height, marks: result.marks }
+    update((d) => {
+      const at = d.attachments.findIndex((entry) => entry.annotation?.source.attachmentId === source.attachmentId)
+      if (at >= 0) {
+        const old = d.attachments[at]!
+        if (typeof URL.revokeObjectURL === `function`) URL.revokeObjectURL(old.url)
+        const url = (attachHost.createUrl ?? ((file: File) => URL.createObjectURL(file)))(result.file)
+        const attachments = d.attachments.map((entry, i) => (i === at ? { ...entry, file: result.file, url, annotation } : entry))
+        return { ...d, attachments }
+      }
+      const field = stepField()
+      const text = field ? fieldText(d, field) : ``
+      const staged = stageDecisionFiles(attachHost, d.attachments, [result.file], text, text.length)
+      if (!staged || staged.attachments.length === d.attachments.length) return d
+      const attachments = staged.attachments.map((entry, i) => (i === staged.attachments.length - 1 ? { ...entry, annotation } : entry))
+      const next = { ...d, attachments }
+      return field ? withFieldText(next, field, staged.text) : next
+    })
+  }
+  const labelOf = (attachmentId: string): string | null => {
+    for (const page of row.type === `plan` ? row.pages : []) {
+      const hit = page.pictures.find((picture) => picture.attachmentId === attachmentId)
+      if (hit) return hit.label
+    }
+    return null
+  }
+  /** The annotate target of a card picture at `src` (null = not answerable now). */
+  const annotateTarget = (src: string): AnnotateTarget | null => {
+    if (!canAttach) return null
+    const id = annotationSourceId(src)
+    if (!id) return null
+    const label = labelOf(id)
+    const staged = draft.attachments.find((entry) => entry.annotation?.source.attachmentId === id)
+    return {
+      marks: staged?.annotation?.marks ?? null,
+      name: `annotated-${label ?? id.slice(0, 8)}`,
+      onDone: (result) => annotated(result, { attachmentId: id, label }, src),
+    }
+  }
+  /** #EXP-2740: the strip's drawings as the answer's `annotations` (`file:<i>` until uploaded). */
+  const annotations = draft.attachments.flatMap((entry, index) =>
+    entry.annotation
+      ? [{ attachmentId: `file:${index}`, source: entry.annotation.source, width: entry.annotation.width, height: entry.annotation.height, marks: entry.annotation.marks }]
+      : []
+  )
+
   const decide = (decision: `approved` | `rejected`, fresh = false) => {
     if (!interactive || row.type !== `plan`) return
     if (decision === `approved` && approveIssue) return
@@ -233,6 +286,7 @@ export function useDecision(row: DecisionRow, busy: boolean, handlers: DecisionH
       ...(decision === `approved` && fresh ? { fresh: true } : {}),
       ...(note ? { feedback: note } : {}),
       ...(files.length > 0 ? { files } : {}),
+      ...(annotations.length > 0 ? { annotations } : {}),
       ...(Object.keys(answers).length > 0 ? { answers } : {}),
       ...(row.surface && surfaceData.current ? { surfaceData: surfaceData.current } : {}),
     })
@@ -244,6 +298,7 @@ export function useDecision(row: DecisionRow, busy: boolean, handlers: DecisionH
       answer: joinAnswers(labels),
       answers: labels,
       ...(files.length > 0 ? { files } : {}),
+      ...(annotations.length > 0 ? { annotations } : {}),
       ...(row.surface && surfaceData.current ? { surfaceData: surfaceData.current } : {}),
     })
   }
@@ -265,7 +320,15 @@ export function useDecision(row: DecisionRow, busy: boolean, handlers: DecisionH
     attach,
     detach,
     stepField,
+    annotateTarget,
+    annotated,
   }
+}
+
+/** #EXP-2740: the card's pictures take Annotate while it waits. */
+export function DecisionAnnotateHost({ decision, children }: { decision: ReturnType<typeof useDecision>; children: ReactNode }) {
+  const { annotateTarget, canAttach } = decision
+  return <AnnotateHostProvider value={canAttach ? { targetFor: annotateTarget } : null}>{children}</AnnotateHostProvider>
 }
 
 export interface DecisionHandlers {
@@ -934,7 +997,9 @@ export function DecisionCard({
         </div>
       </header>
       <div className="min-h-0 overflow-y-auto overscroll-contain" style={{ maxHeight: `${maxBodyFraction * 100}vh` }} {...swipe}>
-        <DecisionStepBody decision={decision} row={row} renderText={renderText} attachmentSrc={attachmentSrc} hideTitle={title} />
+        <DecisionAnnotateHost decision={decision}>
+          <DecisionStepBody decision={decision} row={row} renderText={renderText} attachmentSrc={attachmentSrc} hideTitle={title} />
+        </DecisionAnnotateHost>
       </div>
       <DecisionStrip decision={decision} busy={busy} />
       <DecisionFooterBar decision={decision} row={row} busy={busy} onDismiss={onDismiss} />
@@ -951,25 +1016,75 @@ export function useDecisionDrop(decision: ReturnType<typeof useDecision>) {
 
 /** #EXP-2324: the card's pending strip (absent while empty). */
 export function DecisionStrip({ decision, busy, className }: { decision: ReturnType<typeof useDecision>; busy: boolean; className?: string }) {
-  const { draft, detach, interactive } = decision
+  const { draft, detach, interactive, annotated } = decision
+  // #EXP-2740: a thumbnail opens the viewer; a drawing reopens in annotate mode.
+  const [opened, setOpened] = useState<DecisionAttachment | null>(null)
   if (!interactive || draft.attachments.length === 0) return null
+  const drawing = opened?.annotation
   return (
-    <DecisionAttachmentStrip
-      className={className}
-      entries={draft.attachments.map((entry) => ({ key: entry.url, kind: entry.kind, src: entry.url, name: entry.file.name }))}
-      onRemove={detach}
-      disabled={busy}
-    />
+    <>
+      <DecisionAttachmentStrip
+        className={className}
+        entries={draft.attachments.map((entry) => ({
+          key: entry.url,
+          kind: entry.kind,
+          src: entry.url,
+          name: entry.file.name,
+          annotated: entry.annotation !== undefined,
+        }))}
+        onRemove={detach}
+        onOpen={(key) => setOpened(draft.attachments.find((entry) => entry.url === key) ?? null)}
+        disabled={busy}
+      />
+      <ImagePreviewDialog
+        open={opened !== null}
+        onOpenChange={(open) => (open ? undefined : setOpened(null))}
+        src={drawing ? drawing.src : (opened?.url ?? ``)}
+        alt={opened?.file.name ?? ``}
+        label={opened?.file.name ?? ``}
+        annotate={
+          drawing
+            ? { marks: drawing.marks, start: true, name: opened!.file.name.replace(/\.png$/, ``), onDone: (result) => annotated(result, drawing.source, drawing.src) }
+            : null
+        }
+      />
+    </>
   )
 }
 
 /** #EXP-2324: a closed card's answer pictures and files, read-only. */
 export function AnsweredAttachments({ row, attachmentSrc }: { row: DecisionRow; attachmentSrc: (attachmentId: string) => string }) {
   const list = row.answerAttachments ?? []
+  // #EXP-2740: an annotated picture wears the badge, its notes beside it; a press opens the viewer.
+  const drawings = readAnnotations(row.answerAnnotations)
+  const [opened, setOpened] = useState<{ id: string; name: string } | null>(null)
   return (
-    <DecisionAttachmentStrip
-      entries={list.map((entry) => ({ key: entry.id, kind: entry.image ? `image` : `file`, src: entry.image ? attachmentSrc(entry.id) : null, name: entry.name }))}
-    />
+    <>
+      <DecisionAttachmentStrip
+        entries={list.map((entry) => {
+          const drawing = drawings.find((annotation) => annotation.attachmentId === entry.id)
+          return {
+            key: entry.id,
+            kind: entry.image ? `image` : `file`,
+            src: entry.image ? attachmentSrc(entry.id) : null,
+            name: entry.name,
+            annotated: drawing !== undefined,
+            notes: drawing?.marks,
+          }
+        })}
+        onOpen={(key) => {
+          const entry = list.find((candidate) => candidate.id === key)
+          if (entry?.image) setOpened({ id: entry.id, name: entry.name })
+        }}
+      />
+      <ImagePreviewDialog
+        open={opened !== null}
+        onOpenChange={(open) => (open ? undefined : setOpened(null))}
+        src={opened ? attachmentSrc(opened.id) : ``}
+        alt={opened?.name ?? ``}
+        label={opened?.name ?? ``}
+      />
+    </>
   )
 }
 

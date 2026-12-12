@@ -1454,9 +1454,11 @@
     }
   ],
   "specimen": {
-    "$comment": "The `annotate` view ×4 (views.json): THE viewer in annotate mode over the platform's stand-in plan picture (plan-page.json's placeholder), these marks drawn, tool `tool`, colour `color`, the notes list (wide) or the note row of `editing` (phones, its text in the field).",
-    "width": 1600,
-    "height": 1000,
+    "$comment": "The `annotate` view ×4 (views.json): THE viewer in annotate mode over THE committed sample picture `attachment` (samples.json `attachments`: sg-1 = editor.png, 960 × 600, bundled, never fetched), these marks drawn, tool `tool`, colour `color`; wide (1280 × 720) = the notes list beside the picture, phones = the note row of `editing` over the toolbar (its text in the field).",
+    "attachment": "sg-1",
+    "label": "Part A · editor mockup",
+    "width": 960,
+    "height": 600,
     "tool": "note",
     "color": "red",
     "editing": 2,
