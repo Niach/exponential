@@ -51,7 +51,7 @@ async function world(voice: AgentVoice = { language: `de` }) {
   await db.insert(devices).values({ userId: owner, deviceId, label: `box`, kind: `desktop`, sharedTeamIds: [] })
   const [agent] = await db
     .insert(agents)
-    .values({ teamId: team!.id, name: `Ops`, icon: `rocket`, color: `#ff0000`, instructions: ``, deviceId, ownerId: owner, role: `agent`, voice })
+    .values({ teamId: team!.id, name: `Ops`, icon: `rocket`, color: `#ff0000`, instructions: ``, defaults: { deviceId: deviceId, cli: null, account: null, model: null }, ownerId: owner, role: `agent`, voice })
     .returning({ id: agents.id })
   return { owner, agentId: agent!.id }
 }

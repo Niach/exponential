@@ -226,7 +226,7 @@ describe.skipIf(!ready.ok)(`FEED-148: a registered machine id is not the host`, 
       .values({
         teamId: w.teamId,
         name: `Nightly`,
-        deviceId: w.deviceId,
+        defaults: { deviceId: w.deviceId, cli: null, account: null, model: null },
         ownerId: w.lead,
         triggers: [{ id: `t1`, enabled: true, kind: `schedule`, cron: `0 3 * * *` }] as never,
       })
@@ -432,7 +432,7 @@ describe.skipIf(!ready.ok)(`FEED-149: squats, the owner's drop, the holder's nam
       .values({
         teamId: w.teamId,
         name: `Nightly`,
-        deviceId: w.deviceId,
+        defaults: { deviceId: w.deviceId, cli: null, account: null, model: null },
         ownerId: w.lead,
         triggers: [{ id: `t1`, enabled: true, kind: `schedule`, cron: `0 3 * * *` }] as never,
       })
@@ -498,7 +498,7 @@ async function nightly(w: Awaited<ReturnType<typeof world>>) {
     .values({
       teamId: w.teamId,
       name: `Nightly`,
-      deviceId: w.deviceId,
+      defaults: { deviceId: w.deviceId, cli: null, account: null, model: null },
       ownerId: w.lead,
       triggers: [{ id: `t1`, enabled: true, kind: `schedule`, cron: `0 3 * * *` }] as never,
     })

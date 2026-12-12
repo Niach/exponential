@@ -94,7 +94,7 @@ export function AgentChannel({
   // NEW-70 (voice-call.json): THE telephone left of `…`, the call card over the chat.
   // EXP-1857: it rings the agent's own desktop (else the fallback) and
   // greets in the agent's language.
-  const callAvailability = useVoiceCallAvailability(agent?.deviceId ?? null, agent?.voice?.language || undefined)
+  const callAvailability = useVoiceCallAvailability(agent?.defaults?.deviceId ?? null, agent?.voice?.language || undefined)
   const voiceCall = useVoiceCall(agentId)
   usePageTitle(agent?.name ? pageTitle(agent.name, CHATS_LIST_COPY.agents) : undefined)
 

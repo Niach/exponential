@@ -14,7 +14,7 @@
  *
  * Run after `seed:screenshots`, on an isolated stack only: it writes.
  */
-import { and, eq, inArray, isNotNull } from "drizzle-orm"
+import { and, eq, inArray, isNotNull, sql } from "drizzle-orm"
 import { signApproval, signRegistration } from "@exp/domain-contract/install-trust"
 import { MEMBER_SPACE } from "@exp/domain-contract/member-space"
 import trust from "@exp/domain-contract/fixtures/install-trust.json" with { type: "json" }
@@ -122,7 +122,10 @@ if (bound) {
 }
 await db
   .update(agents)
-  .set({ deviceId: bound ? SPACE_DEVICE : state === `ended` ? `` : DEMO_DEVICE_ID, account: null, updatedAt: new Date() })
+  .set({
+    defaults: sql`${agents.defaults} || jsonb_build_object('deviceId', ${bound ? SPACE_DEVICE : state === `ended` ? null : DEMO_DEVICE_ID}::text, 'account', NULL::text)`,
+    updatedAt: new Date(),
+  })
   .where(and(eq(agents.ownerId, demo), eq(agents.role, `assistant`)))
 // The demo machine reads online beside them (the relay stub's job otherwise).
 await db.update(devices).set({ lastSeenAt }).where(and(eq(devices.userId, demo), eq(devices.deviceId, DEMO_DEVICE_ID)))

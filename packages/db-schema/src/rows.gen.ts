@@ -23,10 +23,6 @@ export const agentsColumns = {
   triggerState: json as unknown as z.ZodType<Row<typeof S.agents>["triggerState"]>,
   lastRunAt: z.date().nullable(),
   runCount: z.number().min(-2147483648).max(2147483647).int(),
-  deviceId: z.string().max(128),
-  cli: z.string().max(16).nullable(),
-  account: z.string().max(64).nullable(),
-  model: z.string().max(64).nullable(),
   defaults: json as unknown as z.ZodType<Row<typeof S.agents>["defaults"]>,
   skillIds: json as unknown as z.ZodType<Row<typeof S.agents>["skillIds"]>,
   mcpServerIds: json as unknown as z.ZodType<Row<typeof S.agents>["mcpServerIds"]>,
@@ -781,7 +777,6 @@ export const sessionReadsColumns = {
   sessionId: z.string().uuid(),
   readAt: z.date(),
   archivedAt: z.date().nullable(),
-  storySeenAt: z.date().nullable(),
   createdAt: z.date(),
   updatedAt: z.date(),
 }

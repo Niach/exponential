@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 import { TEAM_IMPORT_TABLES } from "@exp/domain-contract/team-import"
 import { allTableMeta, tableMeta } from "@/lib/team-import/tables"
-import { convertRow, IdMap, planRow, type ImportIdentity } from "@/lib/team-import/apply"
+import { convertRow, IdMap, importedAgentDefaults, planRow, type ImportIdentity } from "@/lib/team-import/apply"
 
 // #EXP-1713: the pure half of the commit over the real drizzle metadata (no
 // database): the references the schema declares follow a remap, user
@@ -74,5 +74,16 @@ describe(`convertRow`, () => {
     expect(convertRow(meta, { id: `l1`, team_id: `t`, name: `Bug`, created_at: `2026-01-01T00:00:00.000Z`, color: null }, `l1`)).toEqual({ id: `l1`, teamId: `t`, name: `Bug`, createdAt: new Date(`2026-01-01T00:00:00.000Z`) })
     expect(() => convertRow(meta, { id: `l1`, team_id: `t` }, `l1`)).toThrow(`labels l1: name is required`)
     expect(() => convertRow(meta, { id: `l1`, team_id: `t`, name: `x`, created_at: `nope` }, `l1`)).toThrow(`created_at is not a timestamp`)
+  })
+})
+
+// #EXP-2715: the legacy runner columns are gone server-side; an imported
+// agent's picks land in `defaults` (a local store may still hold them in
+// the legacy columns), on the importing device when known.
+describe(`importedAgentDefaults`, () => {
+  it(`reads defaults first, then the legacy columns; the importing device wins`, () => {
+    expect(importedAgentDefaults(undefined, { device_id: `dev-local`, cli: `claude`, account: ``, model: null }, null)).toEqual({ deviceId: `dev-local`, cli: `claude`, account: null, model: null })
+    expect(importedAgentDefaults(`{"deviceId":"dev-a","model":"opus"}`, { device_id: `dev-b`, cli: `codex` }, null)).toEqual({ deviceId: `dev-a`, cli: `codex`, account: null, model: `opus` })
+    expect(importedAgentDefaults({ deviceId: `dev-a`, cli: `claude` }, {}, `dev-here`)).toEqual({ deviceId: `dev-here`, cli: `claude`, account: null, model: null })
   })
 })

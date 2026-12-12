@@ -128,7 +128,7 @@ async function staleCard(voice: boolean) {
   await db.insert(devices).values({ userId: me.id, deviceId, label: `mac`, kind: `desktop` })
   const [assistant] = await db
     .insert(agents)
-    .values({ teamId: team!.id, name: `Assistant`, instructions: ``, triggers: [], deviceId, ownerId: me.id, role: `assistant` })
+    .values({ teamId: team!.id, name: `Assistant`, instructions: ``, triggers: [], defaults: { deviceId: deviceId, cli: null, account: null, model: null }, ownerId: me.id, role: `assistant` })
     .returning()
   const { sessionId } = await sendSession({ userId: me.id, input: { agentId: assistant!.id, text: `Hi.` } })
   const host = trpc(me.id)

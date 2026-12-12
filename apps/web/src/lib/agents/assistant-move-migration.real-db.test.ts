@@ -45,6 +45,7 @@ import {
   teams,
 } from "@/db/schema"
 import { probeRealDb } from "@/test/real-db"
+import { agentRunner } from "@/lib/agents/runner"
 
 const OUT = join(dirname(fileURLToPath(import.meta.url)), `../../db/out`)
 // Found by name: its number moves when another migration lands first.
@@ -259,7 +260,7 @@ describe.skipIf(!ready.ok)(`the one-Assistant-per-owner migration through drizzl
       )
       const soloSkill = await skill(soloTeam, `delta`)
       const asSolo = await assistant(soloHome!.id, solo, `dev-${id8()}`, `2026-10-03T09:00:00Z`, { skillIds: [soloSkill], mcpServerIds: [] })
-      const rSolo = await root({ teamId: soloHome!.id, agentId: asSolo.id, userId: solo, deviceId: asSolo.deviceId, lastActivityAt: `2026-11-19T09:00:00Z`, skillIds: [soloSkill] })
+      const rSolo = await root({ teamId: soloHome!.id, agentId: asSolo.id, userId: solo, deviceId: agentRunner(asSolo).deviceId, lastActivityAt: `2026-11-19T09:00:00Z`, skillIds: [soloSkill] })
       await say(rSolo, soloHome!.id, solo, `mine alone`, false)
       // (3) A member without an Assistant, and a team agent of theirs.
       const plain = await user(`plain`)
@@ -314,7 +315,7 @@ describe.skipIf(!ready.ok)(`the one-Assistant-per-owner migration through drizzl
       // The index: no second Assistant for one owner, in any team (today's
       // schema now: drizzle writes it).
       const current = async (teamId: string, ownerId: string, deviceId: string) =>
-        (await db.insert(agents).values({ teamId, ownerId, deviceId, name: `Assistant`, role: `assistant` } as never).returning())[0]!
+        (await db.insert(agents).values({ teamId, ownerId, defaults: { deviceId: deviceId, cli: null, account: null, model: null }, name: `Assistant`, role: `assistant` } as never).returning())[0]!
       for (const teamId of [teamA, home!.id, soloTeam]) {
         const owner = teamId === soloTeam ? solo : me
         await expect(current(teamId, owner, deviceId)).rejects.toMatchObject({

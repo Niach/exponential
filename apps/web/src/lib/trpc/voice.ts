@@ -47,6 +47,7 @@ import {
 
 import type { db as Database } from "@/db/connection"
 import { agents, devices, teamMembers, teams, userVoiceSettings, type Agent } from "@/db/schema"
+import { agentRunner } from "@/lib/agents/runner"
 import { adminProcedure, authedProcedure, generateTxId, router } from "@/lib/trpc"
 import { resolveTeamAccess } from "@/lib/auth/access"
 import {
@@ -292,14 +293,14 @@ function inMemberTeams(database: Db, userId: string) {
 /** The agent, when it is one of the member's teams' (#NEW-64 folded in):
  *  the agents a member can talk to, with its Runs on device. S-3: another
  *  member's Assistant is theirs alone (`loadAgentForUser`'s rule). */
-async function memberAgent(database: Db, userId: string, agentId: string): Promise<{ teamId: string; role: Agent[`role`]; deviceId: string } | null> {
+async function memberAgent(database: Db, userId: string, agentId: string): Promise<{ teamId: string; role: Agent[`role`]; defaults: Agent[`defaults`]; deviceId: string } | null> {
   const [agent] = await database
-    .select({ teamId: agents.teamId, role: agents.role, ownerId: agents.ownerId, deviceId: agents.deviceId })
+    .select({ teamId: agents.teamId, role: agents.role, ownerId: agents.ownerId, defaults: agents.defaults })
     .from(agents)
     .where(and(eq(agents.id, agentId), inMemberTeams(database, userId)))
     .limit(1)
   if (agent === undefined || (agent.role === `assistant` && agent.ownerId !== userId)) return null
-  return { teamId: agent.teamId, role: agent.role, deviceId: agent.deviceId }
+  return { teamId: agent.teamId, role: agent.role, defaults: agent.defaults, deviceId: agentRunner(agent).deviceId }
 }
 
 /** #EXP-1941: the mode of a call the SERVER minted for this member,

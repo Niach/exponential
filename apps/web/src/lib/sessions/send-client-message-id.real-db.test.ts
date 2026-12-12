@@ -123,7 +123,7 @@ describe.skipIf(!ready.ok)(`F21 sessions.send clientMessageId`, () => {
     const me = caller(w.owner)
     const [agent] = await db
       .insert(agents)
-      .values({ teamId: w.teamId, name: `Ops`, deviceId: w.deviceId, ownerId: w.owner })
+      .values({ teamId: w.teamId, name: `Ops`, defaults: { deviceId: w.deviceId, cli: null, account: null, model: null }, ownerId: w.owner })
       .returning({ id: agents.id })
     const turn = (text: string, key: string) => me.send({ teamId: w.teamId, agentId: agent!.id, text, clientMessageId: key })
     for (const round of [`first`, `later`]) {

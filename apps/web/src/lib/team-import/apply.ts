@@ -29,6 +29,8 @@ import {
   type StatusLike,
 } from "@exp/domain-contract/team-import"
 import { ARRAY_REFERENCES, DROPPED_COLUMNS, IMPORT_TABLES, tableMeta, type TableMeta } from "@/lib/team-import/tables"
+import { agentDefaultsWrite } from "@/lib/agents/runner"
+import type { AgentDefaults } from "@exp/db-schema/domain"
 
 export type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0]
 
@@ -65,6 +67,33 @@ const BATCH = 200
 
 function bad(message: string): TRPCError {
   return new TRPCError({ code: `BAD_REQUEST`, message })
+}
+
+/** #EXP-2715: an imported agent's runner picks: its `defaults` (object or
+ *  JSON text), else the legacy columns a local store still carries; the
+ *  device is the importing one when known. */
+export function importedAgentDefaults(
+  defaults: unknown,
+  local: Record<string, unknown>,
+  deviceId: string | null
+): AgentDefaults {
+  let parsed: Partial<AgentDefaults> = {}
+  try {
+    const value = typeof defaults === `string` ? JSON.parse(defaults) : defaults
+    if (value && typeof value === `object` && !Array.isArray(value)) parsed = value as Partial<AgentDefaults>
+  } catch {
+    parsed = {}
+  }
+  const text = (value: unknown) => (typeof value === `string` && value !== `` ? value : null)
+  return agentDefaultsWrite(
+    {
+      deviceId: parsed.deviceId ?? text(local.device_id),
+      cli: parsed.cli ?? text(local.cli),
+      account: parsed.account ?? text(local.account),
+      model: parsed.model ?? text(local.model),
+    },
+    deviceId ? { deviceId } : {}
+  )
 }
 
 /** One row as the server stores it: the team's, dropped columns gone,
@@ -410,9 +439,13 @@ export async function applyImport(
       case `comments`:
         await applyGeneric(ctx, meta, rows, (row, localId) => ({ ...row, board_id: boardOfIssue(ctx, row, meta.name, localId) }))
         break
-      case `agents`:
-        await applyGeneric(ctx, meta, rows, (row) => ({ ...row, device_id: ctx.deviceId ?? row.device_id }))
+      case `agents`: {
+        // #EXP-2715: the runner picks live in `defaults`; a local store may
+        // still carry them in the legacy columns, and the device is this one.
+        const staged = new Map(rows.map((r) => [r.localId, r.row]))
+        await applyGeneric(ctx, meta, rows, (row, localId) => ({ ...row, defaults: importedAgentDefaults(row.defaults, staged.get(localId) ?? {}, ctx.deviceId) }))
         break
+      }
       case `sessions`:
         await applySessions(ctx, meta, rows)
         break

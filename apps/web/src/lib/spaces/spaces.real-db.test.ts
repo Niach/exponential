@@ -14,6 +14,7 @@ import { db } from "@/db/connection"
 import { apikeys } from "@/db/auth-schema"
 import { agents, deviceCommands, devices, installs, messages, notifications, sessionKeys, sessions, teamMembers, teams } from "@/db/schema"
 import { probeRealDb } from "@/test/real-db"
+import { agentRunner } from "@/lib/agents/runner"
 
 process.env.BETTER_AUTH_SECRET ||= `member-spaces-test-secret-0123456789abcdef`
 
@@ -223,7 +224,7 @@ describe.skipIf(!ready.ok)(`#EXP-2161 member spaces`, () => {
     expect(s.deviceId.startsWith(MEMBER_SPACE.deviceIdPrefix)).toBe(true)
     expect(await session(s.old.id)).toMatchObject({ status: `ended`, agentId: null, deviceId: s.laptop.deviceId })
     const agent = (await findAssistant(db, s.member))!
-    expect(agent).toMatchObject({ deviceId: s.deviceId, account: null })
+    expect(agentRunner(agent)).toMatchObject({ deviceId: s.deviceId, account: null })
     expect(nudges).toContain(`${s.hostOwner}:${s.host.deviceId}`)
     expect(await as(s.member).memberSpaces.request({ deviceId: s.host.deviceId, teamId: s.teamId })).toMatchObject({ spaceId: s.spaceId })
     const fresh = await db.transaction(async (tx) => (await conversationInTx(tx, agent, s.member)).session)
@@ -588,7 +589,7 @@ describe.skipIf(!ready.ok)(`#EXP-2161 member spaces`, () => {
 
   it(`no other agent or app is spoken to, and an assignment wakes none`, async () => {
     const r = await running({ key: false })
-    const [bot] = await db.insert(agents).values({ teamId: r.teamId, name: `Bot`, instructions: ``, deviceId: r.host.deviceId, ownerId: r.hostOwner, role: `agent` }).returning()
+    const [bot] = await db.insert(agents).values({ teamId: r.teamId, name: `Bot`, instructions: ``, defaults: { deviceId: r.host.deviceId, cli: null, account: null, model: null }, ownerId: r.hostOwner, role: `agent` }).returning()
     expect(await code(asAgent(r, { agentId: bot!.id }))).toBe(`FORBIDDEN`)
     expect(await code(asAgent(r, { appId: crypto.randomUUID() }))).toBe(`FORBIDDEN`)
     const { postAgentInputInTx } = await import(`@/lib/agents/triggers`)
@@ -619,7 +620,7 @@ describe.skipIf(!ready.ok)(`#EXP-2161 member spaces`, () => {
         as(s.member).memberSpaces.request({ deviceId: s.host.deviceId, teamId: s.teamId }).catch(() => null),
         as(s.member).agents.update({ id: s.agentId, deviceId: desk.deviceId }).catch(() => null),
       ])
-      const agent = (await findAssistant(db, s.member))!
+      const agent = agentRunner(await findAssistant(db, s.member))
       const spaces = await db.select().from(devices).where(and(eq(devices.userId, s.member), sql`space_host_id IS NOT NULL`))
       expect(spaces.map((d) => d.deviceId)).toEqual(agent.deviceId.startsWith(`space-`) ? [agent.deviceId] : [])
     }
@@ -678,7 +679,7 @@ describe.skipIf(!ready.ok)(`#EXP-2161 member spaces`, () => {
         () => fireScheduledTriggers(),
         () => endInvalidSpaces()
       )
-      const agent = (await findAssistant(db, r.member))!
+      const agent = agentRunner(await findAssistant(db, r.member))
       const spaces = await db.select().from(devices).where(and(eq(devices.userId, r.member), sql`space_host_id IS NOT NULL`))
       expect(spaces.map((d) => d.deviceId)).toEqual(agent.deviceId.startsWith(`space-`) ? [agent.deviceId] : [])
     }
@@ -819,7 +820,7 @@ describe.skipIf(!ready.ok)(`#EXP-2161 member spaces`, () => {
       const root = await session(r.root.id)
       expect(root.sealRotateEpoch).toBe(1)
       expect((await session(child)).status).toBe(`ended`)
-      const agent = (await findAssistant(db, r.member))!
+      const agent = agentRunner(await findAssistant(db, r.member))
       expect(root).toMatchObject({ agentId: null, status: `ended`, busy: false, deviceId: r.deviceId })
       // The old conversation's key reaches the member's own installs only.
       expect([...(await treeReaders(db, root)).keys()]).toEqual([r.phone.installId])
@@ -905,6 +906,6 @@ describe.skipIf(!ready.ok)(`#EXP-2161 member spaces`, () => {
     const bare = await user()
     await db.insert(teamMembers).values({ teamId: s.teamId, userId: bare, role: `member` })
     const { deviceId } = await as(bare).memberSpaces.request({ deviceId: s.host.deviceId, teamId: s.teamId })
-    expect((await findAssistant(db, bare))!.deviceId).toBe(deviceId)
+    expect(agentRunner(await findAssistant(db, bare)).deviceId).toBe(deviceId)
   })
 })

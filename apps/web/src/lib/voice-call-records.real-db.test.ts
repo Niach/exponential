@@ -70,7 +70,7 @@ async function world(): Promise<World> {
   })
   const [agent] = await db
     .insert(agents)
-    .values({ teamId, name: `Agent`, icon: null, color: null, instructions: ``, deviceId, ownerId: member, role: `agent` })
+    .values({ teamId, name: `Agent`, icon: null, color: null, instructions: ``, defaults: { deviceId: deviceId, cli: null, account: null, model: null }, ownerId: member, role: `agent` })
     .returning({ id: agents.id })
   return { owner, member, teamId, agentId: agent!.id, deviceId }
 }

@@ -9,6 +9,7 @@ import { db } from "@/db/connection"
 import { agents, apps, conversations, messages, sessions, type Agent, type Event, type Session } from "@/db/schema"
 import { briefedText } from "@/lib/apps/editor-session"
 import { conversationInTx } from "@/lib/agents/conversation"
+import { agentRunner } from "@/lib/agents/runner"
 import { groupChatAgent } from "@/lib/agents/group-chat"
 import { latestCronMatch, parseCron } from "@/lib/agents/cron"
 import { askHidden } from "@/lib/sessions/bus"
@@ -178,7 +179,7 @@ export async function postAgentInputInTx(
     },
   })
   // #EXP-1849: the row's own device (an app agent's slot may be empty).
-  return created ?? { ownerId: agent.ownerId, deviceId: session.deviceId ?? agent.deviceId }
+  return created ?? { ownerId: agent.ownerId, deviceId: session.deviceId ?? agentRunner(agent).deviceId }
 }
 
 /** #EXP-2583: a wake the server posts into an agent counts as its run
@@ -346,7 +347,7 @@ export async function fireScheduledTriggers(now: Date = new Date()): Promise<num
               .set({ body, updatedAt: now, ...(tick.pending ? {} : { consumedAt: null }) })
               .where(eq(messages.id, tick.id))
             if (!tick.pending) {
-              hosts.push({ ownerId: agent.ownerId, deviceId: agent.deviceId })
+              hosts.push({ ownerId: agent.ownerId, deviceId: agentRunner(agent).deviceId })
               // #EXP-2583: a re-armed tick is a run (an unread one is the same run).
               await noteAgentRun(tx, agent.id, now)
               // #EXP-2583: a re-armed card is a firing (an unread one taking

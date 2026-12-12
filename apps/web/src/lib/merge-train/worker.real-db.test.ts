@@ -1110,7 +1110,7 @@ describe.skipIf(!ready.ok)(`EXP-1709: the merge train worker`, () => {
     const w = await world()
     const [agent] = await db
       .insert(agents)
-      .values({ teamId: w.teamId, name: `Assistant`, instructions: ``, deviceId: w.deviceId, ownerId: w.owner, role: `assistant`, sortOrder: 0 })
+      .values({ teamId: w.teamId, name: `Assistant`, instructions: ``, defaults: { deviceId: w.deviceId, cli: null, account: null, model: null }, ownerId: w.owner, role: `assistant`, sortOrder: 0 })
       .returning({ id: agents.id })
     const [conversation] = await db
       .select({ id: sessions.id })
@@ -1381,7 +1381,7 @@ describe.skipIf(!ready.ok)(`EXP-1709: the merge train worker`, () => {
     const w = await world()
     const [agent] = await db
       .insert(agents)
-      .values({ teamId: w.teamId, name: `Assistant`, instructions: ``, deviceId: w.deviceId, ownerId: w.owner, role: `assistant`, sortOrder: 0 })
+      .values({ teamId: w.teamId, name: `Assistant`, instructions: ``, defaults: { deviceId: w.deviceId, cli: null, account: null, model: null }, ownerId: w.owner, role: `assistant`, sortOrder: 0 })
       .returning({ id: agents.id })
     const conversation = (await sendSession({ userId: w.owner, input: { agentId: agent!.id, text: `hi` } })).sessionId
     const a = await w.pr(881)

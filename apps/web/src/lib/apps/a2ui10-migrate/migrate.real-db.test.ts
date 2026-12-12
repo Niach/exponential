@@ -193,8 +193,8 @@ describe.skipIf(!ready.ok)(`a2ui10-migrate on a real database`, () => {
       const dotted = run(`exponential.issues.create`)
       const agent = (
         await tx.execute<{ id: string }>(sql`
-        INSERT INTO agents (team_id, owner_id, device_id, name, triggers, created_at, updated_at)
-        VALUES (${s.teamId}, ${s.userId}, 'dev', 'Runner', ${JSON.stringify([wake, dotted])}::jsonb, ${FIXED}::timestamptz, ${FIXED}::timestamptz) RETURNING id`)
+        INSERT INTO agents (team_id, owner_id, defaults, name, triggers, created_at, updated_at)
+        VALUES (${s.teamId}, ${s.userId}, '{"deviceId": "dev"}'::jsonb, 'Runner', ${JSON.stringify([wake, dotted])}::jsonb, ${FIXED}::timestamptz, ${FIXED}::timestamptz) RETURNING id`)
       ).rows[0]!.id
       const dry = await runA2ui10Migration(tx as Client, { apply: false, teamId: s.teamId })
       expect(dry.columns[`agents.triggers`]).toMatchObject({ total: 1, toRewrite: 1, rewritten: 0, synced: true })

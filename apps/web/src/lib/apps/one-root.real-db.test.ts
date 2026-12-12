@@ -12,6 +12,8 @@ import { and, eq, isNull, sql } from "drizzle-orm"
 import { db } from "@/db/connection"
 import { agents, apps, devices, messages, sessions, teamMembers, teams } from "@/db/schema"
 import { probeRealDb } from "@/test/real-db"
+import { agentRunner } from "@/lib/agents/runner"
+import { agentDeviceIdSql } from "@/lib/agents/runner-sql"
 
 process.env.BETTER_AUTH_SECRET ||= `one-root-test-secret-0123456789abcdef`
 
@@ -30,6 +32,11 @@ vi.mock(`@/lib/conversion/events`, () => ({ recordConversionEvent: async () => {
 
 const ready = await probeRealDb(`SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'apps' AND column_name = 'agent_id') AS ok`)
 if (!ready.ok) console.info(`[one-root.real-db] skipped: ${ready.reason}`)
+// #EXP-2715: a replay of a migration that reads the legacy
+// `agents.device_id`, gone once contract step 0346 ran (CI applies it).
+const legacyAgentColumns =
+  ready.ok &&
+  (await db.execute<{ ok: boolean }>(sql`SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'agents' AND column_name = 'device_id') AS ok`)).rows[0]!.ok
 
 const { sendSession } = await import(`@/lib/sessions/send`)
 const { endSession } = await import(`@/lib/sessions/lifecycle`)
@@ -89,7 +96,7 @@ describe.skipIf(!ready.ok)(`one root per app and member (#EXP-1849)`, () => {
   it(`a new app's agent starts with an empty slot; a member's editor root is their chat with it and never ends`, async () => {
     const w = await world()
     const [agent] = await db.select().from(agents).where(eq(agents.id, w.agentId))
-    expect(agent?.deviceId).toBe(``)
+    expect(agentRunner(agent).deviceId).toBe(``)
     const sent = await sendSession({ userId: w.member, input: { appId: w.app.id, deviceId: w.memberDevice, text: `make it blue` } })
     const [root] = await db.select().from(sessions).where(eq(sessions.id, sent.sessionId))
     expect(root).toMatchObject({ appId: w.app.id, agentId: w.agentId, userId: w.member, deviceId: w.memberDevice, parentId: null })
@@ -129,19 +136,19 @@ describe.skipIf(!ready.ok)(`one root per app and member (#EXP-1849)`, () => {
     const [ownerRoot] = await db.select({ deviceId: sessions.deviceId }).from(sessions).where(eq(sessions.id, ownerSent.sessionId))
     expect(ownerRoot?.deviceId).toBe(w.server)
     await owner.update({ id: w.agentId, deviceId: `` })
-    const [agent] = await db.select({ deviceId: agents.deviceId }).from(agents).where(eq(agents.id, w.agentId))
+    const [agent] = await db.select({ deviceId: agentDeviceIdSql }).from(agents).where(eq(agents.id, w.agentId))
     expect(agent?.deviceId).toBe(``)
     // Members cannot write the slot; a plain agent never empties its device.
     await expect(asUser(w.member).update({ id: w.agentId, deviceId: w.server })).rejects.toThrow()
-    const [plain] = await db.insert(agents).values({ teamId: w.teamId, name: `Plain`, deviceId: w.server, ownerId: w.owner }).returning({ id: agents.id })
+    const [plain] = await db.insert(agents).values({ teamId: w.teamId, name: `Plain`, defaults: { deviceId: w.server, cli: null, account: null, model: null }, ownerId: w.owner }).returning({ id: agents.id })
     await expect(owner.update({ id: plain!.id, deviceId: `` })).rejects.toThrow(/Pick a device/)
   })
 
-  it(`the migration merges a legacy editor root with the agent and keeps an older conversation as a plain chat`, async () => {
+  it.skipIf(!legacyAgentColumns)(`the migration merges a legacy editor root with the agent and keeps an older conversation as a plain chat`, async () => {
     const w = await world()
     // A pre-#EXP-1849 world: the agent on the owner's own device, an editor
     // root without the agent and a separate conversation with it.
-    await db.update(agents).set({ deviceId: w.ownerDevice }).where(eq(agents.id, w.agentId))
+    await db.update(agents).set({ defaults: sql`${agents.defaults} || jsonb_build_object('deviceId', ${w.ownerDevice}::text)` }).where(eq(agents.id, w.agentId))
     const editorId = crypto.randomUUID()
     const convoId = crypto.randomUUID()
     await db.insert(sessions).values([
@@ -154,7 +161,7 @@ describe.skipIf(!ready.ok)(`one root per app and member (#EXP-1849)`, () => {
     const [convo] = await db.select({ agentId: sessions.agentId }).from(sessions).where(eq(sessions.id, convoId))
     expect(editor?.agentId).toBe(w.agentId)
     expect(convo?.agentId).toBeNull()
-    const [agent] = await db.select({ deviceId: agents.deviceId }).from(agents).where(eq(agents.id, w.agentId))
+    const [agent] = await db.select({ deviceId: agentDeviceIdSql }).from(agents).where(eq(agents.id, w.agentId))
     expect(agent?.deviceId).toBe(``)
   })
 })

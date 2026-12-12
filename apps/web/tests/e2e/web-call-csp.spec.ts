@@ -45,7 +45,7 @@ async function seedCallableAgent(app: AppFixture, teamSlug: string): Promise<str
   })
   const [agent] = await db
     .insert(agents)
-    .values({ teamId: team!.id, name: `Echo`, icon: null, color: null, instructions: ``, deviceId, ownerId: owner!.id, role: `agent` })
+    .values({ teamId: team!.id, name: `Echo`, icon: null, color: null, instructions: ``, defaults: { deviceId: deviceId, cli: null, account: null, model: null }, ownerId: owner!.id, role: `agent` })
     .returning({ id: agents.id })
   return agent!.id
 }

@@ -1010,9 +1010,9 @@ export type AgentTriggerState = Record<
 >
 
 /** #EXP-1730 (one-tree model): an agent's runner defaults, the picks every
- *  run of it starts with. Phase A keeps them in step with the legacy
- *  `agents.device_id`/`cli`/`account`/`model` columns (trigger
- *  `sync_agent_defaults`); phase B drops those columns. */
+ *  run of it starts with. #EXP-2715 (phase B): the only copy; the legacy
+ *  `agents.device_id`/`cli`/`account`/`model` columns are gone (the API
+ *  still accepts and answers them, `lib/agents/runner.ts`). */
 export interface AgentDefaults {
   deviceId: string | null
   cli: string | null

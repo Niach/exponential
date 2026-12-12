@@ -99,7 +99,7 @@ async function install(userId: string, deviceRowId: string | null = null) {
 
 type Runner = Pick<typeof db, `insert`>
 const agent = async (runner: Runner, teamId: string, ownerId: string, deviceId: string, role: `agent` | `assistant` | `coordinator` = `agent`) =>
-  (await runner.insert(agents).values({ teamId, ownerId, deviceId, name: `Triage`, role } as never).returning())[0]!
+  (await runner.insert(agents).values({ teamId, ownerId, defaults: { deviceId: deviceId, cli: null, account: null, model: null }, name: `Triage`, role } as never).returning())[0]!
 
 const agentRow = async (id: string) => (await db.select().from(agents).where(eq(agents.id, id)).limit(1))[0]!
 const sessionRow = async (id: string) => (await db.select().from(sessions).where(eq(sessions.id, id)).limit(1))[0]!
@@ -265,7 +265,7 @@ describe.skipIf(!ready.ok)(`team agents as group chats (#EXP-1990)`, () => {
     expect(await sessionRow(old.sessionId)).toMatchObject({ userId: owner, shared: false })
     // The owner leaves; the other owner moves the agent to their own machine.
     await db.delete(teamMembers).where(and(eq(teamMembers.teamId, teamId), eq(teamMembers.userId, owner)))
-    await db.update(agents).set({ deviceId: otherBox.deviceId }).where(eq(agents.id, a.id))
+    await db.update(agents).set({ defaults: sql`${agents.defaults} || jsonb_build_object('deviceId', ${otherBox.deviceId}::text)` }).where(eq(agents.id, a.id))
     await db.update(sessions).set({ deviceId: otherBox.deviceId }).where(eq(sessions.id, old.sessionId))
     const fresh = await sendSession({ userId: other, input: { agentId: a.id, text: `ours now` } })
     expect(fresh.sessionId).not.toBe(old.sessionId)
@@ -501,7 +501,7 @@ describe.skipIf(!ready.ok)(`team agents as group chats (#EXP-1990)`, () => {
         const uuidOf = new Map<string, string>()
         const uuid = (fid: string): string => uuidOf.get(fid) ?? (uuidOf.set(fid, crypto.randomUUID()), uuidOf.get(fid)!)
         for (const row of c.agents) {
-          await tx.insert(agents).values({ id: uuid(row.id), teamId, ownerId: owner, deviceId: box.deviceId, name: row.id, role: row.role } as never)
+          await tx.insert(agents).values({ id: uuid(row.id), teamId, ownerId: owner, defaults: { deviceId: box.deviceId, cli: null, account: null, model: null }, name: row.id, role: row.role } as never)
         }
         const appOf = new Map<string, string>()
         for (const [index, row] of c.roots.entries()) {

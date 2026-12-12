@@ -172,7 +172,7 @@ describe.skipIf(!ready.ok)(`#EXP-1957 server-composed lines in a keyed tree`, ()
   it(caseOf(`appHandoff`).name, async () => {
     resetHandoffSlots()
     const w = await world()
-    const [agent] = await db.insert(agents).values({ teamId: w.teamId, name: `Triage Bot`, deviceId: w.deviceId, ownerId: w.owner }).returning({ id: agents.id })
+    const [agent] = await db.insert(agents).values({ teamId: w.teamId, name: `Triage Bot`, defaults: { deviceId: w.deviceId, cli: null, account: null, model: null }, ownerId: w.owner }).returning({ id: agents.id })
     const [app] = await db
       .insert(apps)
       .values({ teamId: w.teamId, slug: `requests-${id8()}`, name: `Requests`, package: {} as never, headVersion: 1, publishedVersion: 1, publishedBy: w.owner, createdBy: w.owner })

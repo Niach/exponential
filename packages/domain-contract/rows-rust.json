@@ -182,15 +182,15 @@
     },
     "agents": {
       "struct": "AgentDefWire",
-      "doc": "The `agents` row as it arrives (the store's TEXT cells or the wire): [`AgentDefRow`] with the runner defaults still in their `defaults` object. The legacy `device_id`/`cli`/`account`/`model` columns are not fields, so they are ignored.",
+      "doc": "The `agents` row as it arrives (the store's TEXT cells or the wire): [`AgentDefRow`] with the runner defaults still in their `defaults` object. The legacy `device_id`/`cli`/`account`/`model` columns left the shape (#EXP-2715); the store keeps them (the one-tree backfill reads them).",
       "derive": "Deserialize",
       "pub": false,
-      "skip": ["device_id", "cli", "account", "model"],
       "columns": {
         "skill_ids": "idList",
         "mcp_server_ids": "idList",
         "role": {"ty": "String", "serde": "default = \"default_agent_role\", deserialize_with = \"tolerant_agent_role\""}
-      }
+      },
+      "store": {"add": ["device_id", "cli", "account", "model"]}
     },
     "events": {
       "struct": "EventRow",

@@ -3,6 +3,7 @@ import { and, desc, eq, isNull } from "drizzle-orm"
 import { editorBrief } from "@exp/domain-contract/apps"
 import { db } from "@/db/connection"
 import { agents, apps, devices, sessions, type Agent, type App, type Session } from "@/db/schema"
+import { agentRunner } from "@/lib/agents/runner"
 import { getTeamMember } from "@/lib/auth/membership"
 import { resolveSessionDevice } from "@/lib/sessions/send"
 import { startSandboxed } from "@/lib/sessions/sandbox"
@@ -67,8 +68,8 @@ async function appAgentOf(tx: Tx | typeof db, app: Pick<App, `agentId`>): Promis
 
 /** #EXP-1849: the device a member's app root runs on: the app agent's SLOT
  *  (its `deviceId`, a team-shared device) when set, else the member's pick. */
-export function appRootDevice(agent: Pick<Agent, `deviceId`> | null, picked: string | null): string | null {
-  return agent?.deviceId ? agent.deviceId : picked
+export function appRootDevice(agent: Pick<Agent, `defaults`> | null, picked: string | null): string | null {
+  return agentRunner(agent).deviceId || picked
 }
 
 /**
@@ -87,7 +88,7 @@ export async function createEditorSessionInTx(
   runner: { cli?: string | null; account?: string | null; model?: string | null }
 ): Promise<{ session: Session; created: { ownerId: string; deviceId: string } | null }> {
   const agent = await appAgentOf(tx, app)
-  const slot = agent?.deviceId ? agent : null
+  const slot = agent && agentRunner(agent).deviceId ? agentRunner(agent) : null
   const target = slot ? slot.deviceId : deviceId
   const device = await resolveSessionDevice(userId, app.teamId, target)
   // #EXP-2231: on a teammate's slot the member's editor runs in its sandbox.

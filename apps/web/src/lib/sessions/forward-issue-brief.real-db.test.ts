@@ -61,7 +61,7 @@ async function setup() {
   await db.insert(devices).values({ userId: owner, deviceId, label: `box`, kind: `server` })
   const [agent] = await db
     .insert(agents)
-    .values({ teamId, name: `Big Brother`, deviceId, ownerId: owner })
+    .values({ teamId, name: `Big Brother`, defaults: { deviceId: deviceId, cli: null, account: null, model: null }, ownerId: owner })
     .returning()
   const [board] = await db
     .insert(boards)

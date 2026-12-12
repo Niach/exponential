@@ -148,7 +148,7 @@ describe.skipIf(!ready.ok)(`the Assistant's quiet chat (#EXP-1439)`, () => {
     const w = await world()
     const [agent] = await db
       .insert(agents)
-      .values({ teamId: w.teamId, name: `Sloppy`, deviceId: w.deviceId, ownerId: w.owner })
+      .values({ teamId: w.teamId, name: `Sloppy`, defaults: { deviceId: w.deviceId, cli: null, account: null, model: null }, ownerId: w.owner })
       .returning()
     const team = (await db.transaction((tx) => conversationInTx(tx, agent!, w.owner))).session
     const childOf = async (parent: typeof w.conversation) => {

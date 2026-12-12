@@ -97,3 +97,31 @@ describe(`contract steps`, () => {
     })
   }
 })
+
+// #EXP-2386 (approved 2026-12-11): the legacy cleanup's irreversible steps.
+describe(`legacy cleanup (#EXP-2713, #EXP-2715)`, () => {
+  const step = (id: string) => CONTRACT_STEPS.find((s) => s.id === id)
+  it(`contract-drops session_reads.story_seen_at (#EXP-2713)`, () => {
+    expect(step(`0346_drop_session_reads_story_seen_at`)?.drops).toEqual([{ table: `session_reads`, column: `story_seen_at` }])
+    expect(columnsByTable.get(`session_reads`)?.has(`story_seen_at`)).toBe(false)
+  })
+  it(`deletes the non-team sidebar rows before the CHECK narrows to team (#EXP-2713)`, () => {
+    const migration = migrationSql(`0346_exp2386_legacy_drops`)
+    const del = migration.indexOf(`DELETE FROM "sidebar_layout" WHERE "section" <> 'team'`)
+    const check = migration.indexOf(`ADD CONSTRAINT "sidebar_layout_section_check" CHECK (section IN ('team'))`)
+    expect(del).toBeGreaterThanOrEqual(0)
+    expect(check).toBeGreaterThan(del)
+  })
+  it(`contract-drops the legacy agents runner columns and their trigger (#EXP-2715)`, () => {
+    const agentsStep = step(`0346_drop_agents_legacy_defaults`)
+    expect(agentsStep?.drops).toEqual([`device_id`, `cli`, `account`, `model`].map((column) => ({ table: `agents`, column })))
+    expect(agentsStep?.sql).toMatch(/DROP TRIGGER IF EXISTS "sync_agent_defaults" ON "agents"/)
+    for (const column of [`device_id`, `cli`, `account`, `model`]) expect(columnsByTable.get(`agents`)?.has(column)).toBe(false)
+    // The boot SQL creates the trigger only while the columns exist, so a
+    // boot after the step never revives it (its body names them).
+    const triggers = readFileSync(join(out, `custom`, `0001_triggers.sql`), `utf8`)
+    const create = triggers.indexOf(`CREATE OR REPLACE TRIGGER sync_agent_defaults`)
+    const guard = triggers.lastIndexOf(`column_name = 'device_id'`, create)
+    expect(guard).toBeGreaterThan(triggers.lastIndexOf(`CREATE OR REPLACE FUNCTION sync_agent_defaults`, create))
+  })
+})

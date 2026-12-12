@@ -1,6 +1,7 @@
 import { and, eq, isNull } from "drizzle-orm"
 import { MEETING_COPY, stopNote, type MeetingStopReason } from "@exp/etalk/meeting"
 import { agents, devices, sessions } from "@/db/schema"
+import { agentDeviceIdSql } from "@/lib/agents/runner-sql"
 import { insertMessage } from "@/lib/sessions/messages"
 import type { Db } from "@/lib/sessions/tx"
 
@@ -19,7 +20,7 @@ export const MEETING_SHARED_REFUSED = MEETING_COPY.sharedRefused
  *  screen-memory.json TOOL) to `agentId`? */
 export async function voiceAgentIsPrivate(exec: Db, userId: string, agentId: string): Promise<boolean> {
   const [agent] = await exec
-    .select({ deviceId: agents.deviceId })
+    .select({ deviceId: agentDeviceIdSql })
     .from(agents)
     .where(eq(agents.id, agentId))
     .limit(1)

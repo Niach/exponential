@@ -77,7 +77,7 @@ async function device(userId: string, sharedTeamIds: string[] = []): Promise<str
 async function agent(teamId: string, ownerId: string, deviceId: string, role: `assistant` | `agent` = `agent`): Promise<string> {
   const [row] = await db
     .insert(agents)
-    .values({ teamId, name: `Helper`, icon: null, color: null, instructions: ``, deviceId, ownerId, role, createdAt: NOW })
+    .values({ teamId, name: `Helper`, icon: null, color: null, instructions: ``, defaults: { deviceId: deviceId, cli: null, account: null, model: null }, ownerId, role, createdAt: NOW })
     .returning({ id: agents.id })
   return row!.id
 }

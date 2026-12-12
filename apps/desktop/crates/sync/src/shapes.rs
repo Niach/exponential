@@ -774,7 +774,8 @@ mod tests {
     fn the_new2_shapes_match_the_proxies() {
         assert_eq!(
             shape_by_name("agents").unwrap().columns,
-            &["id", "team_id", "name", "icon", "color", "triggers", "device_id", "cli", "account", "model", "defaults", "skill_ids", "mcp_server_ids", "voice", "owner_id", "sort_order", "role", "instructions_updated_at", "group_chat_id", "created_at", "updated_at"]
+            // #EXP-2715: the legacy runner columns are local-only (last).
+            &["id", "team_id", "name", "icon", "color", "triggers", "defaults", "skill_ids", "mcp_server_ids", "voice", "owner_id", "sort_order", "role", "instructions_updated_at", "group_chat_id", "created_at", "updated_at", "device_id", "cli", "account", "model"]
         );
         assert_eq!(
             shape_by_name("events").unwrap().columns,

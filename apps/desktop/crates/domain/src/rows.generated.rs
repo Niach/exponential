@@ -808,7 +808,7 @@ pub struct PullRequestIssueRow {
 
 /// The `agents` row as it arrives (the store's TEXT cells or the wire): [`AgentDefRow`] with the
 /// runner defaults still in their `defaults` object. The legacy `device_id`/`cli`/`account`/`model`
-/// columns are not fields, so they are ignored.
+/// columns left the shape (#EXP-2715); the store keeps them (the one-tree backfill reads them).
 #[derive(Deserialize)]
 struct AgentDefWire {
     id: String,

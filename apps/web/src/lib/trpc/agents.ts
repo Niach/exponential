@@ -36,6 +36,7 @@ import {
 } from "@/db/schema"
 import { assertTeamMember, assertTeamOwner, getTeamMember, getUserTeamIds } from "@/lib/auth/membership"
 import { conversationInTx, loadAgentForUser } from "@/lib/agents/conversation"
+import { agentDefaultsWrite, agentRunner, withAgentRunner } from "@/lib/agents/runner"
 import { restampTreesInTx } from "@/lib/agents/group-chat"
 import { getSteerRelayConfig, relayPostNudge } from "@/lib/steer"
 import { relayKillDeletedBestEffort, treeKillTargets } from "@/lib/sessions/lifecycle"
@@ -249,10 +250,8 @@ export const agentsRouter = router({
         icon: agents.icon,
         color: agents.color,
         triggers: agents.triggers,
-        deviceId: agents.deviceId,
-        cli: agents.cli,
-        account: agents.account,
-        model: agents.model,
+        // #EXP-2715: the runner picks, answered as the legacy fields too.
+        defaults: agents.defaults,
         ownerId: agents.ownerId,
         role: agents.role,
         sortOrder: agents.sortOrder,
@@ -272,7 +271,7 @@ export const agentsRouter = router({
     // named with `lead: true` (another member's is listed by id, name and
     // owner only) so every member's Assistant knows whom it reports to.
     const lead = await teamLead(ctx.db, input.teamId)
-    const listed = rows.map((row) => ({ ...row, lead: row.id === lead?.agentId }))
+    const listed = rows.map((row) => ({ ...withAgentRunner(row), lead: row.id === lead?.agentId }))
     if (lead && !rows.some((row) => row.id === lead.agentId)) {
       listed.push({ id: lead.agentId, teamId: input.teamId, name: lead.name, ownerId: lead.userId, role: `assistant`, lead: true } as (typeof listed)[number])
     }
@@ -335,14 +334,14 @@ export const agentsRouter = router({
     const agent = await ensureAssistant(ctx.session.user.id, input?.teamId ?? null)
     if (!agent) return { agent: null }
     const { triggerState: _state, ...rest } = agent
-    return { agent: rest }
+    return { agent: withAgentRunner(rest) }
   }),
 
   /** Member read: the row with its server-only instructions. */
   get: authedProcedure.input(z.object({ id: uuid })).query(async ({ ctx, input }) => {
     const agent = await loadAgentForUser(ctx.session.user.id, input.id)
     const { triggerState: _state, ...rest } = agent
-    return { agent: rest }
+    return { agent: withAgentRunner(rest) }
   }),
 
   create: authedProcedure
@@ -381,17 +380,20 @@ export const agentsRouter = router({
               assertTriggersFit(triggers, null)
               return triggers
             })(),
-            deviceId: input.deviceId,
-            cli: input.cli ?? null,
-            account: input.account ?? null,
-            model,
+            // #EXP-2715: the clients still send the legacy fields.
+            defaults: agentDefaultsWrite(null, {
+              deviceId: input.deviceId,
+              cli: input.cli ?? null,
+              account: input.account ?? null,
+              model,
+            }),
             skillIds,
             mcpServerIds,
             repositoryId: input.repositoryId ?? null,
             ownerId: userId,
           })
           .returning()
-        return { agent: agent!, txid }
+        return { agent: withAgentRunner(agent!), txid }
       })
     }),
 
@@ -436,9 +438,11 @@ export const agentsRouter = router({
     .mutation(async ({ ctx, input }) => {
       const userId = ctx.session.user.id
       let agent = await loadOwnedAgent(userId, input.id)
+      // #EXP-2715: the picks live in `defaults`; the input keeps the legacy fields.
+      let runner = agentRunner(agent)
       // #EXP-2161 (member-space.json, PICKING): only `memberSpaces.request`
       // puts the Assistant on a space; a space's own key moves it nowhere.
-      if (input.deviceId !== undefined && input.deviceId !== agent.deviceId) {
+      if (input.deviceId !== undefined && input.deviceId !== runner.deviceId) {
         assertOutsideSpace()
         if (isSpaceDeviceId(input.deviceId)) throw new TRPCError({ code: `BAD_REQUEST`, message: SPACE_PICK_REFUSAL })
       }
@@ -470,11 +474,11 @@ export const agentsRouter = router({
         const clash = agentWakeClash(agent, { voice: mergeAgentVoice(agent.voice ?? {}, input.voice) }, teamAgents)
         if (clash) throw new TRPCError({ code: `BAD_REQUEST`, message: clash })
       }
-      const cli = input.cli ?? agent.cli ?? undefined
+      const cli = input.cli ?? runner.cli ?? undefined
       // The model comes from the CLI's vocabulary like a send's; a blank (an
       // old client's "CLI default") = unset, never stored.
       const model = input.model === undefined ? undefined : input.model || null
-      if (model || input.cli) assertRunnerVocabulary({ cli, ...(model ?? agent.model ? { model: (model ?? agent.model)! } : {}) })
+      if (model || input.cli) assertRunnerVocabulary({ cli, ...(model ?? runner.model ? { model: (model ?? runner.model)! } : {}) })
       // A new device re-stamps every conversation's visibility (its device's
       // share decides it) and hands them over: queued again, the new device
       // boots them, the old one drops rows that no longer name it.
@@ -482,7 +486,7 @@ export const agentsRouter = router({
       // (each member's own device) or a device shared with the team.
       const appAgent = (await appOfAgent(agent.id)) !== null
       if (input.deviceId === `` && !appAgent) throw new TRPCError({ code: `BAD_REQUEST`, message: `Pick a device` })
-      const clearSlot = appAgent && input.deviceId === `` && agent.deviceId !== ``
+      const clearSlot = appAgent && input.deviceId === `` && runner.deviceId !== ``
       // #FEED-365: only a team agent has a repository.
       const repositoryChange = input.repositoryId !== undefined && input.repositoryId !== (agent.repositoryId ?? null)
       if (repositoryChange && agent.role === `assistant`) throw new TRPCError({ code: `BAD_REQUEST`, message: AGENT_REPOSITORY_COPY.assistantRefused })
@@ -497,15 +501,16 @@ export const agentsRouter = router({
         const [fresh] = await tx.select().from(agents).where(eq(agents.id, agent.id)).for(`no key update`)
         if (!fresh) throw new TRPCError({ code: `NOT_FOUND`, message: `Agent not found` })
         agent = fresh
+        runner = agentRunner(fresh)
         // #EXP-1259: the new device is read under its share lock.
         const moved =
-          input.deviceId !== undefined && input.deviceId !== `` && input.deviceId !== agent.deviceId
+          input.deviceId !== undefined && input.deviceId !== `` && input.deviceId !== runner.deviceId
             ? await resolveSessionDeviceInTx(tx, userId, agent.teamId, input.deviceId)
             : null
         if (moved && agent.role === `assistant`) {
           if (moved.ownerId !== userId) throw new TRPCError({ code: `BAD_REQUEST`, message: SPACE_PICK_REFUSAL })
           // #EXP-2161: away from a space ends it.
-          if (isSpaceDeviceId(agent.deviceId)) {
+          if (isSpaceDeviceId(runner.deviceId)) {
             endedSpaces = await endSpacesInTx(tx, await spaceIdsOf(tx, eq(devices.userId, userId)), `picked`)
           }
         }
@@ -514,12 +519,12 @@ export const agentsRouter = router({
         }
         // #EXP-1849: with an empty slot each member's app root keeps its own
         // device and runner; only skills and MCP servers follow the agent.
-        const slotless = appAgent && (clearSlot || (!moved && agent.deviceId === ``))
+        const slotless = appAgent && (clearSlot || (!moved && runner.deviceId === ``))
         // S-3: the login is re-checked on every save against the device the
         // agent runs on, and the conversations take the SAME value, so the
         // definition and its sessions never drift apart (a profile the
         // device lacks falls back to its active one).
-        const deviceId = moved ? input.deviceId! : agent.deviceId
+        const deviceId = moved ? input.deviceId! : runner.deviceId
         const ownerId = moved
           ? moved.ownerId
           : await resolveSessionDevice(userId, agent.teamId, deviceId, tx, { space: agent.role === `assistant` }).then(
@@ -527,14 +532,26 @@ export const agentsRouter = router({
               () => null
             )
         const account = reconcileAgentAccount(
-          input.account !== undefined ? input.account : agent.account,
+          input.account !== undefined ? input.account : runner.account,
           cli ?? null,
           await deviceAgentAccounts(tx, ownerId, deviceId)
         )
         // Only an explicit pick or a reconcile CHANGE writes the login: a
         // rename / toggle / reorder never undoes a device-reported rotation
         // of a conversation's account (EXP-849).
-        const accountWrite = input.account !== undefined || account !== agent.account ? { account } : {}
+        const accountWrite = input.account !== undefined || account !== runner.account ? { account } : {}
+        // #EXP-2715: a pick rewrites `defaults` (under the row lock read above).
+        const defaultsWrite =
+          input.cli !== undefined || `account` in accountWrite || model !== undefined || moved || clearSlot
+            ? {
+                defaults: agentDefaultsWrite(agent.defaults, {
+                  ...(input.cli !== undefined ? { cli: input.cli } : {}),
+                  ...accountWrite,
+                  ...(model !== undefined ? { model } : {}),
+                  ...(moved ? { deviceId: input.deviceId } : clearSlot ? { deviceId: null } : {}),
+                }),
+              }
+            : {}
         // #EXP-1984: an Assistant (personal team) picks among the rows of
         // every team of its member; a team agent among its own team's.
         const pickTeams = agent.role === `assistant` ? await getUserTeamIds(agent.ownerId) : [agent.teamId]
@@ -587,14 +604,11 @@ export const agentsRouter = router({
               ? { instructions: input.instructions, instructionsUpdatedAt: now }
               : {}),
             ...(triggers !== undefined ? { triggers } : {}),
-            ...(input.cli !== undefined ? { cli: input.cli } : {}),
-            ...accountWrite,
-            ...(model !== undefined ? { model } : {}),
+            ...defaultsWrite,
             ...(skillIds !== undefined ? { skillIds } : {}),
             ...(mcpServerIds !== undefined ? { mcpServerIds } : {}),
             ...(voice !== undefined ? { voice } : {}),
             ...(input.sortOrder !== undefined ? { sortOrder: input.sortOrder } : {}),
-            ...(moved ? { deviceId: input.deviceId } : clearSlot ? { deviceId: `` } : {}),
             ...(repositoryChange ? { repositoryId: input.repositoryId } : {}),
             ...(reenabled.length > 0 ? { triggerState: clearFailuresSql(reenabled) } : {}),
             updatedAt: now,
@@ -659,7 +673,7 @@ export const agentsRouter = router({
           if (moved) await restampTreesInTx(tx, ids, moved.shared)
         }
         const { triggerState: _state, ...rest } = updated!
-        return { agent: rest, txid }
+        return { agent: withAgentRunner(rest), txid }
       })
       await finishEndedSpaces(endedSpaces)
       if (repositoryEnded.length > 0) {
@@ -667,7 +681,7 @@ export const agentsRouter = router({
         await relayKillSessionsBestEffort(repositoryEnded, KILL_REASONS.agentRepository).catch(() => {})
       }
       // S-3: the Assistant's device IS the member's voice device.
-      if (agent.role === `assistant` && result.agent.deviceId !== agent.deviceId) {
+      if (agent.role === `assistant` && result.agent.deviceId !== runner.deviceId) {
         await syncVoiceMirror(ctx.db, agent.ownerId)
       }
       return result

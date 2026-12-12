@@ -5,6 +5,7 @@ import { and, eq, inArray, isNotNull, isNull, or, sql, type SQL } from "drizzle-
 import { alias } from "drizzle-orm/pg-core"
 import { MEMBER_SPACE, spaceEnds, spaceTeams } from "@exp/domain-contract/member-space"
 import { agents, devices, installApprovals, sessions, teamMembers, teams, type Session } from "@/db/schema"
+import { agentDeviceIdSql } from "@/lib/agents/runner-sql"
 import type { SpaceGrant } from "@/lib/spaces/context"
 
 /** Anything that can `select` (the pool, a transaction). */
@@ -84,7 +85,7 @@ export async function loadSpaceGrant(exec: SpaceReader, userId: string, spaceId:
     .where(and(eq(teams.ownerId, userId), eq(teams.kind, `personal`)))
     .limit(1)
   const [assistant] = await exec
-    .select({ id: agents.id, deviceId: agents.deviceId })
+    .select({ id: agents.id, deviceId: agentDeviceIdSql })
     .from(agents)
     .where(and(eq(agents.ownerId, userId), eq(agents.role, `assistant`)))
     .limit(1)

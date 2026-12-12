@@ -9,6 +9,7 @@ import { alias } from "drizzle-orm/pg-core"
 import { MEMBER_SPACE, MEMBER_SPACE_COPY, type SpaceEndCause } from "@exp/domain-contract/member-space"
 import { apikeys } from "@/db/auth-schema"
 import { agents, devices, installs, messages, sessions, sessionWatches } from "@/db/schema"
+import { agentOnDevice } from "@/lib/agents/runner-sql"
 import { parseApiKeyMetadata } from "@/lib/auth/api-key-kind"
 import { closeAskMirrorsOf, forgetWatched } from "@/lib/sessions/bus"
 import { relayKillTargets, treeKillTargets, type KillTarget } from "@/lib/sessions/lifecycle"
@@ -165,8 +166,8 @@ export async function endSpacesInTx(tx: Tx, spaceIds: readonly string[], cause: 
     // Never a fallback to another device: the page asks for one.
     await tx
       .update(agents)
-      .set({ deviceId: ``, account: null, updatedAt: now })
-      .where(and(eq(agents.ownerId, row.userId), eq(agents.role, `assistant`), eq(agents.deviceId, row.deviceId)))
+      .set({ defaults: sql`${agents.defaults} || '{"deviceId": null, "account": null}'::jsonb`, updatedAt: now })
+      .where(and(eq(agents.ownerId, row.userId), eq(agents.role, `assistant`), agentOnDevice(row.deviceId)))
     await tx.delete(devices).where(eq(devices.id, row.spaceId))
     // #EXP-1951: what its install read is due for a rotation.
     await dropNonReaderKeysInTx(tx, held, { gone: new Set(installIds) })

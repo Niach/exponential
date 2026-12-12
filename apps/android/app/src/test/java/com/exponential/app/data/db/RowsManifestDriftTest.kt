@@ -95,8 +95,13 @@ class RowsManifestDriftTest {
 
     /** Entity columns the proxy no longer sends (decode to their default). */
     // #EXP-2710: comments.kind, issue_subscribers.email, sessions.plan_mode and
-    // team_invites.token left Room at v149 (DropUnsyncedColumns); none is left.
-    private val localOnly = emptyList<Diff>()
+    // team_invites.token left Room at v149 (DropUnsyncedColumns).
+    private val localOnly = listOf(
+        Diff("agents", "account", "#EXP-2715 left the shape (the runner picks are `defaults`); the local column stays"),
+        Diff("agents", "cli", "#EXP-2715 left the shape (the runner picks are `defaults`); the local column stays"),
+        Diff("agents", "device_id", "#EXP-2715 left the shape (the runner picks are `defaults`); the local column stays"),
+        Diff("agents", "model", "#EXP-2715 left the shape (the runner picks are `defaults`); the local column stays"),
+    )
 
     private fun manifestJson(): String {
         val candidates = listOf(

@@ -111,7 +111,7 @@ async function managed() {
   const w = await world()
   const [agent] = await db
     .insert(agents)
-    .values({ teamId: w.teamId, name: `Big Brother`, deviceId: w.deviceId, ownerId: w.owner })
+    .values({ teamId: w.teamId, name: `Big Brother`, defaults: { deviceId: w.deviceId, cli: null, account: null, model: null }, ownerId: w.owner })
     .returning({ id: agents.id })
   const conversation = (await sendSession({ userId: w.owner, input: { agentId: agent!.id, text: `watch` } })).sessionId
   const chat = (
@@ -251,7 +251,7 @@ async function privateUnderShared() {
   await db.insert(devices).values({ userId: w.owner, deviceId: sharedDevice, label: `team box`, kind: `server`, sharedTeamIds: [w.teamId] })
   const [agent] = await db
     .insert(agents)
-    .values({ teamId: w.teamId, name: `Big Brother`, deviceId: sharedDevice, ownerId: w.owner })
+    .values({ teamId: w.teamId, name: `Big Brother`, defaults: { deviceId: sharedDevice, cli: null, account: null, model: null }, ownerId: w.owner })
     .returning({ id: agents.id })
   const conversation = (await sendSession({ userId: w.owner, input: { agentId: agent!.id, text: `watch` } })).sessionId
   const chat = (
@@ -327,7 +327,7 @@ describe.skipIf(!ready.ok)(`escalate review: a private card never reaches reader
     await db.insert(devices).values({ userId: other, deviceId: otherDevice, label: `theirs`, kind: `server` })
     const [theirs] = await db
       .insert(agents)
-      .values({ teamId: w.teamId, name: `Their agent`, deviceId: otherDevice, ownerId: other })
+      .values({ teamId: w.teamId, name: `Their agent`, defaults: { deviceId: otherDevice, cli: null, account: null, model: null }, ownerId: other })
       .returning({ id: agents.id })
     const theirConversation = (await sendSession({ userId: other, input: { agentId: theirs!.id, text: `hi` } })).sessionId
     // watchSessions refuses a private session the watcher's account cannot see.

@@ -109,7 +109,7 @@ async function managed(shared: boolean) {
   }
   const [agent] = await db
     .insert(agents)
-    .values({ teamId, name: `Big Brother`, deviceId: agentDevice, ownerId: owner })
+    .values({ teamId, name: `Big Brother`, defaults: { deviceId: agentDevice, cli: null, account: null, model: null }, ownerId: owner })
     .returning({ id: agents.id })
   const conversation = (await sendSession({ userId: owner, input: { agentId: agent!.id, text: `watch` } })).sessionId
   const chat = (

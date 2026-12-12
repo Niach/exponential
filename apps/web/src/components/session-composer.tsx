@@ -571,7 +571,7 @@ export function SessionComposer({
   const { agent: chatAgent } = useAgentRow(surface === `agent` ? agentRowId : null)
   const computerUse = useAgentComputerUse({
     enabled: surface === `agent`,
-    deviceId: row?.deviceId ?? chatAgent?.deviceId ?? null,
+    deviceId: row?.deviceId ?? chatAgent?.defaults?.deviceId ?? null,
     chatKey: sessionId ?? agentRowId,
     seed: row?.computerUse ?? false,
   })

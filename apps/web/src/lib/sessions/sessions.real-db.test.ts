@@ -964,7 +964,7 @@ describe.skipIf(!ready.ok)(`sessions.send — children, messages, continuation`,
     // conversation session (persistent: End refuses).
     const [ada] = await db
       .insert(agents)
-      .values({ teamId: w.teamId, name: `Ada`, icon: `rocket`, color: `#ff0000`, instructions: `Be brief.`, deviceId: w.deviceId, ownerId: w.owner })
+      .values({ teamId: w.teamId, name: `Ada`, icon: `rocket`, color: `#ff0000`, instructions: `Be brief.`, defaults: { deviceId: w.deviceId, cli: null, account: null, model: null }, ownerId: w.owner })
       .returning({ id: agents.id })
     const agent = await sendSession({ userId: w.owner, input: { agentId: ada!.id, text: `hello` } })
     expect(await row(agent.sessionId)).toMatchObject({
@@ -1626,7 +1626,7 @@ describe.skipIf(!ready.ok)(`the sessions router: device procedures and answers`,
     const w = await world({ shared: true })
     const [ada] = await db
       .insert(agents)
-      .values({ teamId: w.teamId, name: `Ada`, icon: `rocket`, color: `#ff0000`, deviceId: w.deviceId, ownerId: w.owner })
+      .values({ teamId: w.teamId, name: `Ada`, icon: `rocket`, color: `#ff0000`, defaults: { deviceId: w.deviceId, cli: null, account: null, model: null }, ownerId: w.owner })
       .returning({ id: agents.id })
     const voice = await sendSession({ userId: w.owner, input: { agentId: ada!.id, text: `hello` } })
     // A shared conversation: the teammate can read and steer it.
@@ -1684,7 +1684,7 @@ describe.skipIf(!ready.ok)(`the sessions router: device procedures and answers`,
     const w = await world({ shared: true })
     const [ada] = await db
       .insert(agents)
-      .values({ teamId: w.teamId, name: `Ada`, icon: `rocket`, color: `#ff0000`, deviceId: w.deviceId, ownerId: w.owner })
+      .values({ teamId: w.teamId, name: `Ada`, icon: `rocket`, color: `#ff0000`, defaults: { deviceId: w.deviceId, cli: null, account: null, model: null }, ownerId: w.owner })
       .returning({ id: agents.id })
     const voice = await sendSession({ userId: w.owner, input: { agentId: ada!.id, text: `hello` } })
     await db.update(sessions).set({ shared: true }).where(eq(sessions.id, voice.sessionId))
@@ -2663,7 +2663,7 @@ describe.skipIf(!ready.ok)(`NEW-1: moving a session to another device`, async ()
 
     const [bot] = await db
       .insert(agents)
-      .values({ teamId: w.teamId, name: `Bot`, deviceId: w.deviceId, ownerId: w.owner })
+      .values({ teamId: w.teamId, name: `Bot`, defaults: { deviceId: w.deviceId, cli: null, account: null, model: null }, ownerId: w.owner })
       .returning({ id: agents.id })
     const agent = await sendSession({ userId: w.owner, input: { agentId: bot!.id, text: `hi` } })
     await refuse(w.target, MOVE_COPY.agent, agent.sessionId)
@@ -3030,7 +3030,7 @@ describe.skipIf(!ready.ok)(`sessions.delete (Chats)`, async () => {
     const w = await world({ shared: true })
     const [agent] = await db
       .insert(agents)
-      .values({ teamId: w.teamId, name: `Bot`, deviceId: w.deviceId, ownerId: w.owner })
+      .values({ teamId: w.teamId, name: `Bot`, defaults: { deviceId: w.deviceId, cli: null, account: null, model: null }, ownerId: w.owner })
       .returning({ id: agents.id })
     const sent = await sendSession({ userId: w.owner, input: { agentId: agent!.id, text: `hi` } })
     await expect(caller(w.owner).delete({ sessionId: sent.sessionId })).rejects.toMatchObject({ code: `BAD_REQUEST` })
@@ -3296,7 +3296,7 @@ describe.skipIf(!ready.ok)(`S-3: one text + one card per turn, edited in place`,
     const w = await world()
     const [bot] = await db
       .insert(agents)
-      .values({ teamId: w.teamId, name: `Bot`, deviceId: w.deviceId, ownerId: w.owner })
+      .values({ teamId: w.teamId, name: `Bot`, defaults: { deviceId: w.deviceId, cli: null, account: null, model: null }, ownerId: w.owner })
       .returning({ id: agents.id })
     const convo = await sendSession({ userId: w.owner, input: { agentId: bot!.id, text: `watch it` } })
     const host = caller(w.owner)
@@ -3315,7 +3315,7 @@ describe.skipIf(!ready.ok)(`S-3: one text + one card per turn, edited in place`,
     const w = await world()
     const [bot] = await db
       .insert(agents)
-      .values({ teamId: w.teamId, name: `Bot`, deviceId: w.deviceId, ownerId: w.owner })
+      .values({ teamId: w.teamId, name: `Bot`, defaults: { deviceId: w.deviceId, cli: null, account: null, model: null }, ownerId: w.owner })
       .returning({ id: agents.id })
     const convo = await sendSession({ userId: w.owner, input: { agentId: bot!.id, text: `M1` } })
     const host = caller(w.owner)
@@ -3382,7 +3382,7 @@ describe.skipIf(!ready.ok)(`S-3: one text + one card per turn, edited in place`,
     for (const role of [`agent`, `assistant`] as const) {
       const [bot] = await db
         .insert(agents)
-        .values({ teamId: w.teamId, name: `Bot ${role}`, deviceId: w.deviceId, ownerId: w.owner, role })
+        .values({ teamId: w.teamId, name: `Bot ${role}`, defaults: { deviceId: w.deviceId, cli: null, account: null, model: null }, ownerId: w.owner, role })
         .returning({ id: agents.id })
       const convo = await sendSession({ userId: w.owner, input: { agentId: bot!.id, text: `M1` } })
       const host = caller(w.owner)

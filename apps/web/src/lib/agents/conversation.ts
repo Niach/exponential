@@ -11,6 +11,7 @@ import { DEVICE_NOT_SHARED_MESSAGE, resolveSessionDevice } from "@/lib/sessions/
 import { startSandboxed } from "@/lib/sessions/sandbox"
 import type { Tx } from "@/lib/sessions/tx"
 import { endPrivateConversationsInTx, groupChatAgent, restampTreesInTx } from "./group-chat"
+import { agentRunner } from "./runner"
 
 // NEW-2: an agent RUNS as conversation sessions, on the agent's device and
 // login, never ending (session-kind.json: persistent). Created on first
@@ -107,13 +108,13 @@ async function groupChatInTx(
     }
     await tx.update(agents).set({ groupChatId: null }).where(eq(agents.id, locked.id))
   }
-  const device = await resolveSessionDevice(userId, locked.teamId, locked.deviceId, tx)
+  const device = await resolveSessionDevice(userId, locked.teamId, agentRunner(locked).deviceId, tx)
   // Its starter: the agent's owner while they are a member who may run on
   // its machine (their triggers fire into it), else the member opening it.
   const ownerRuns =
     locked.ownerId !== userId &&
     !!(await getTeamMember(locked.ownerId, locked.teamId)) &&
-    (await resolveSessionDevice(locked.ownerId, locked.teamId, locked.deviceId, tx).then(
+    (await resolveSessionDevice(locked.ownerId, locked.teamId, agentRunner(locked).deviceId, tx).then(
       () => true,
       () => false
     ))
@@ -133,7 +134,7 @@ async function groupChatInTx(
     })
     .returning()
   await tx.update(agents).set({ groupChatId: id }).where(eq(agents.id, locked.id))
-  return { session: session!, created: { ownerId: device.ownerId, deviceId: locked.deviceId } }
+  return { session: session!, created: { ownerId: device.ownerId, deviceId: agentRunner(locked).deviceId } }
 }
 
 /** A fresh conversation root's values, but its starter and visibility. */
@@ -145,10 +146,8 @@ function conversationValues(agent: Agent, id: string) {
     rootId: id,
     depth: 0,
     agentId: agent.id,
-    deviceId: agent.deviceId,
-    cli: agent.cli,
-    account: agent.account,
-    model: agent.model,
+    // #EXP-2715: its device, CLI, login and model (`defaults`).
+    ...agentRunner(agent),
     // #EXP-1656: the agent's skills (its triggers fire into this row too).
     skillIds: agent.skillIds.length > 0 ? agent.skillIds : null,
     // #EXP-1793: and its MCP servers.
@@ -196,7 +195,7 @@ export async function conversationInTx(
   if (!locked) throw new TRPCError({ code: `NOT_FOUND`, message: `Agent not found` })
   agent = locked
   assertAssistantHasDevice(agent)
-  const device = await resolveSessionDevice(userId, agent.teamId, agent.deviceId, tx, { space: agent.role === `assistant` })
+  const device = await resolveSessionDevice(userId, agent.teamId, agentRunner(agent).deviceId, tx, { space: agent.role === `assistant` })
   // #EXP-2231: the member's conversation on a teammate's box runs in its sandbox.
   const sandboxed = startSandboxed(device, userId)
   const id = crypto.randomUUID()
@@ -211,5 +210,5 @@ export async function conversationInTx(
     if (!raced) throw new TRPCError({ code: `CONFLICT`, message: `The conversation just changed; try again.` })
     return { session: raced, created: null }
   }
-  return { session, created: { ownerId: device.ownerId, deviceId: agent.deviceId } }
+  return { session, created: { ownerId: device.ownerId, deviceId: agentRunner(agent).deviceId } }
 }

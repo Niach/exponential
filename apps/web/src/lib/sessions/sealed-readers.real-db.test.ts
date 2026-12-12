@@ -174,7 +174,7 @@ async function managed() {
   const w = await world()
   const [agent] = await db
     .insert(agents)
-    .values({ teamId: w.teamId, name: `Watcher`, deviceId: w.deviceId, ownerId: w.owner })
+    .values({ teamId: w.teamId, name: `Watcher`, defaults: { deviceId: w.deviceId, cli: null, account: null, model: null }, ownerId: w.owner })
     .returning({ id: agents.id })
   const conversation = (await sendSession({ userId: w.owner, input: { agentId: agent!.id, text: `watch` } })).sessionId
   const chat = (

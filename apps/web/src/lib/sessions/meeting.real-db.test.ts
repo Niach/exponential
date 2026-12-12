@@ -79,7 +79,7 @@ async function world(shared = false) {
     (
       await db
         .insert(agents)
-        .values({ teamId, name, icon: `rocket`, color: `#ff0000`, instructions: ``, deviceId, ownerId: owner, role })
+        .values({ teamId, name, icon: `rocket`, color: `#ff0000`, instructions: ``, defaults: { deviceId: deviceId, cli: null, account: null, model: null }, ownerId: owner, role })
         .returning({ id: agents.id })
     )[0]!.id
   // S-3: the voice agent is the owner's Assistant (voice.get derives it).

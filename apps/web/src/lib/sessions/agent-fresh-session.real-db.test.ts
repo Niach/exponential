@@ -52,7 +52,7 @@ describe.skipIf(!ready.ok)(`#FEED-172 agent reuse`, () => {
     await db.insert(teamMembers).values({ teamId, userId: owner, role: `owner` })
     const deviceId = `dev-${id8()}`
     await db.insert(devices).values({ userId: owner, deviceId, label: `box`, kind: `server` })
-    const [agent] = await db.insert(agents).values({ teamId, name: `Helper`, deviceId, ownerId: owner }).returning()
+    const [agent] = await db.insert(agents).values({ teamId, name: `Helper`, defaults: { deviceId: deviceId, cli: null, account: null, model: null }, ownerId: owner }).returning()
 
     // The agent's conversation, then a chat it starts.
     const conversation = await sendSession({ userId: owner, input: { agentId: agent!.id, text: `Hi.` } })
@@ -121,7 +121,7 @@ describe.skipIf(!ready.ok)(`#FEED-172 agent reuse`, () => {
     await db.insert(teamMembers).values({ teamId, userId: owner, role: `owner` })
     const deviceId = `dev-${id8()}`
     await db.insert(devices).values({ userId: owner, deviceId, label: `box`, kind: `server` })
-    const [agent] = await db.insert(agents).values({ teamId, name: `Helper`, deviceId, ownerId: owner }).returning()
+    const [agent] = await db.insert(agents).values({ teamId, name: `Helper`, defaults: { deviceId: deviceId, cli: null, account: null, model: null }, ownerId: owner }).returning()
     const conversation = await sendSession({ userId: owner, input: { agentId: agent!.id, text: `Hi.` } })
     const chat = await sendSession({
       userId: owner,

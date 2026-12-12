@@ -131,7 +131,6 @@
       "struct": "AgentDefinitionEntity",
       "doc": "NEW-2: a team agent is a DEFINITION, never a session; it runs as one conversation session per member (`sessions.agent_id`). The `agents` shape allowlist; `instructions` + `trigger_state` stay server-only. `triggers` = the raw jsonb TEXT (`AgentTriggers.parse` reads it); \"[]\" = none.",
       "init": false,
-      "skip": ["device_id", "cli", "account", "model"],
       "columns": {
         "name": "strOr",
         "triggers": {"preset": "jsonOr", "default": "\"[]\""},

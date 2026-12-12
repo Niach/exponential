@@ -130,7 +130,7 @@ async function world() {
     { userId: u.id, deviceId: personal, label: `personal`, kind: `server`, sharedTeamIds: [] },
     { userId: u.id, deviceId: bBox, label: `${MARK} box`, kind: `server`, sharedTeamIds: [teamB] },
   ])
-  const [agentA] = await db.insert(agents).values({ teamId: teamA, name: `Alpha agent`, deviceId: personal, ownerId: u.id }).returning()
+  const [agentA] = await db.insert(agents).values({ teamId: teamA, name: `Alpha agent`, defaults: { deviceId: personal, cli: null, account: null, model: null }, ownerId: u.id }).returning()
   const caller = (await db.transaction((tx) => conversationInTx(tx, agentA!, u.id))).session
   const chatA = await sendSession({ userId: u.id, input: { teamId: teamA, deviceId: personal, text: `Alpha chat` } as never })
 
@@ -170,7 +170,7 @@ async function world() {
     number: 1,
     document: { format: 1, theme: { extends: `exponential` }, guidance: `${MARK} guidance` },
   })
-  const [agentB] = await db.insert(agents).values({ teamId: teamB, name: `${MARK} agent`, deviceId: bBox, ownerId: u.id }).returning({ id: agents.id })
+  const [agentB] = await db.insert(agents).values({ teamId: teamB, name: `${MARK} agent`, defaults: { deviceId: bBox, cli: null, account: null, model: null }, ownerId: u.id }).returning({ id: agents.id })
   const [eventB] = await db
     .insert(events)
     .values({ teamId: teamB, name: `teamb.secret`, payload: { note: MARK }, emittedBy: `user`, userId: u.id })
