@@ -46,6 +46,8 @@ import { runVia, validateExposes, type AgentRun } from "@exp/emcp/exposes"
 import { handOff } from "@/lib/apps/agent-handoff"
 import { templateImportText } from "@/lib/apps/templates"
 import { appRowIconFill } from "@/lib/apps/app-icon"
+import { claimDeviceHook } from "@/lib/apps/device-hooks"
+import { isAgentApiKeySession } from "@/lib/auth/api-key-kind"
 import { headReader, publishedReader, readerExposes, readerPackage, readerUpstreams } from "@/lib/apps/app-reader"
 
 // VAPP-110: Exponential APPS. The rows sync (the `apps` shape carries the
@@ -510,6 +512,21 @@ async function assertAppAccess(db: Pick<typeof import("@/db/connection").db, `se
 }
 
 export const appsRouter = router({
+  /** #VAPP-325 (ports.json `inbound.relay.claimProcedure`): the desktop
+   *  claims a public webhook the relay announced (`hook_call {callId}`):
+   *  the caller's own unexpired, unclaimed call for that steer device, once.
+   *  Every miss = the same NOT_FOUND. The agent's key never claims. */
+  claimDeviceHook: authedProcedure
+    .input(z.object({ callId: z.string().uuid(), deviceId: z.string().min(1).max(128) }))
+    .mutation(async ({ ctx, input }) => {
+      if (await isAgentApiKeySession(ctx.db, ctx.session)) {
+        throw new TRPCError({ code: `FORBIDDEN`, message: `An agent's key never claims device hooks.` })
+      }
+      const claimed = claimDeviceHook({ callId: input.callId, userId: ctx.session.user.id, steerDeviceId: input.deviceId })
+      if (!claimed) throw new TRPCError({ code: `NOT_FOUND`, message: `No such call` })
+      return claimed
+    }),
+
   list: authedProcedure
     .input(z.object({ teamId: uuid }))
     .query(async ({ ctx, input }) => {

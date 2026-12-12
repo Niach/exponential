@@ -1,6 +1,6 @@
 import { describe, expect, spyOn, test } from "bun:test"
 import type { SteerTicketClaims } from "@exp/steer-ticket"
-import { COMPACT_VERDICT_TIMEOUT_MS, Hub, type RelaySocket, TUNNEL_HIGH_WATER, UPSTREAM_ANSWER_TIMEOUT_MS } from "./hub"
+import { COMPACT_VERDICT_TIMEOUT_MS, HOOK_ANSWER_TIMEOUT_MS, Hub, type RelaySocket, TUNNEL_HIGH_WATER, UPSTREAM_ANSWER_TIMEOUT_MS } from "./hub"
 import {
   CALL_ALIVE_MS,
   CALL_IDLE_TIMEOUT_MS,
@@ -553,6 +553,100 @@ describe(`upstream calls via the device's control socket`, () => {
   })
 })
 
+// #VAPP-325: an App Express webhook for a desktop: only the id goes down,
+// only a status (and an error code) comes up; never a body.
+describe(`webhook calls via the device's control socket`, () => {
+  const device = { userId: `owner`, deviceId: `dev-1` }
+
+  test(`the call id goes down and the status comes back`, async () => {
+    const hub = new Hub()
+    const desktop = connectDevice(hub)
+    const pending = hub.requestHookCall(device, `hook-1`)
+    expect(desktop.lastFrame(`hook_call`)).toEqual({ t: `hook_call`, callId: `hook-1` })
+    hub.onMessage(desktop, JSON.stringify({ t: `hook_answer`, callId: `hook-1`, status: 401, code: `badSignature` }))
+    expect(await pending).toEqual({ delivered: true, status: 401, code: `badSignature` })
+
+    const ok = hub.requestHookCall(device, `hook-2`)
+    hub.onMessage(desktop, JSON.stringify({ t: `hook_answer`, callId: `hook-2`, status: 200 }))
+    expect(await ok).toEqual({ delivered: true, status: 200 })
+    expect(hub.counters().hookCalls).toBe(2)
+    // A hook answer is not a content frame.
+    expect(hub.counters().contentFramesRefused).toBe(0)
+    expect(desktop.frames().some((f) => f.t === `error`)).toBe(false)
+    hub.destroy()
+  })
+
+  test(`a second call with the same id is busy`, async () => {
+    const hub = new Hub()
+    const desktop = connectDevice(hub)
+    const pending = hub.requestHookCall(device, `hook-1`)
+    expect(await hub.requestHookCall(device, `hook-1`)).toEqual({ delivered: false, reason: `busy` })
+    hub.onMessage(desktop, JSON.stringify({ t: `hook_answer`, callId: `hook-1`, status: 202 }))
+    expect(await pending).toEqual({ delivered: true, status: 202 })
+    hub.destroy()
+  })
+
+  test(`another socket's answer and malformed answers are ignored`, async () => {
+    const hub = new Hub()
+    const desktop = connectDevice(hub)
+    const other = connectDevice(hub, `owner`, `dev-2`)
+    const stranger = connectDevice(hub, `intruder`, `dev-1`)
+    let settled: unknown = null
+    const pending = hub.requestHookCall(device, `hook-1`).then((o) => (settled = o))
+    hub.onMessage(other, JSON.stringify({ t: `hook_answer`, callId: `hook-1`, status: 200 }))
+    hub.onMessage(stranger, JSON.stringify({ t: `hook_answer`, callId: `hook-1`, status: 200 }))
+    for (const bad of [
+      { t: `hook_answer`, callId: `hook-1`, status: 99 },
+      { t: `hook_answer`, callId: `hook-1`, status: 600 },
+      { t: `hook_answer`, callId: `hook-1`, status: 200.5 },
+      { t: `hook_answer`, callId: `hook-1`, status: `200` },
+      { t: `hook_answer`, callId: `hook-1` },
+      { t: `hook_answer`, callId: ``, status: 200 },
+      { t: `hook_answer`, callId: `x`.repeat(65), status: 200 },
+      { t: `hook_answer`, callId: `hook-1`, status: 200, code: `x`.repeat(65) },
+    ]) {
+      quietly(() => hub.onMessage(desktop, JSON.stringify(bad)))
+    }
+    await Promise.resolve()
+    expect(settled).toBeNull()
+    hub.onMessage(desktop, JSON.stringify({ t: `hook_answer`, callId: `hook-1`, status: 204 }))
+    await pending
+    expect(settled).toEqual({ delivered: true, status: 204 })
+    hub.destroy()
+  })
+
+  test(`offline, dropped and silent devices`, async () => {
+    const hub = new Hub()
+    expect(await hub.requestHookCall(device, `hook-1`)).toEqual({ delivered: false, reason: `device_offline` })
+    const desktop = connectDevice(hub)
+    const dropped = hub.requestHookCall(device, `hook-2`)
+    hub.onClose(desktop)
+    expect(await dropped).toEqual({ delivered: false, reason: `device_offline` })
+
+    connectDevice(hub)
+    expect(HOOK_ANSWER_TIMEOUT_MS).toBe(25_000)
+    const realSetTimeout = globalThis.setTimeout
+    let fire: (() => void) | null = null
+    globalThis.setTimeout = ((fn: () => void, ms: number) => {
+      if (ms === HOOK_ANSWER_TIMEOUT_MS) {
+        fire = fn
+        return 0 as unknown as ReturnType<typeof setTimeout>
+      }
+      return realSetTimeout(fn, ms)
+    }) as typeof setTimeout
+    let pending: Promise<unknown>
+    try {
+      pending = hub.requestHookCall(device, `hook-3`)
+    } finally {
+      globalThis.setTimeout = realSetTimeout
+    }
+    fire!()
+    expect(await pending!).toEqual({ delivered: false, reason: `no_answer` })
+    expect(hub.counters().hookTimeouts).toBe(1)
+    hub.destroy()
+  })
+})
+
 describe(`stats counters (EXP-553)`, () => {
   test(`counters start at zero and track opens`, () => {
     const hub = new Hub()
@@ -563,6 +657,8 @@ describe(`stats counters (EXP-553)`, () => {
       compactVerdictTimeouts: 0,
       upstreamCalls: 0,
       upstreamTimeouts: 0,
+      hookCalls: 0,
+      hookTimeouts: 0,
       callRings: 0,
       callDeviceOffline: 0,
       callBusy: 0,

@@ -3148,6 +3148,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.10.9",
+ "tiny_http",
  "toml 0.8.23",
  "tracing",
  "url",

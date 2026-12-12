@@ -15,8 +15,12 @@
 // server switches its caller's platform on (#EXP-1941, `VOICE_CALL_SEAL`);
 // every other call still crosses this process readable (the
 // member's words, the reply's sentences, the audio), and until sealing is
-// mandatory the server decides which calls are sealed. It never persists a
-// byte.
+// mandatory the server decides which calls are sealed. NOT an exception:
+// an App Express webhook delivered to a desktop (#VAPP-325, eengine
+// ports.json `inbound.relay`) carries only an id down (`hook_call {callId}`)
+// and a status up (`hook_answer {callId, status, code?}`); the webhook body
+// goes from the server to the device over the device's own authenticated API,
+// never through the relay. It never persists a byte.
 // `STEER_RELAY_SECRET` unset ⇒ the relay refuses connections (503) — the web
 // app equally treats the subsystem as off when STEER_RELAY_URL is unset.
 
@@ -286,6 +290,33 @@ app.post(`/devices/:userId/:deviceId/upstream`, async (c) => {
     return c.json({ error: `Bad request` }, 400)
   }
   const outcome = await hub.requestUpstreamCall({ userId, deviceId }, callId)
+  return c.json({ ok: true, ...outcome })
+})
+
+// #VAPP-325 (eengine ports.json `inbound.relay`): an App Express webhook the
+// server received for this device. The server names it by id alone; the
+// device claims the request over its own API, routes it and answers
+// `hook_answer` with a status (and an error code), which is this response
+// (`{delivered: true, status, code?}`). No body crosses the relay. 200 with
+// delivered=false when the device is not connected (`device_offline`), never
+// answered (`no_answer`) or the id already waits (`busy`).
+app.post(`/devices/:userId/:deviceId/hook`, async (c) => {
+  const userId = c.req.param(`userId`)
+  const deviceId = c.req.param(`deviceId`)
+  const body = (await c.req.json().catch(() => null)) as { callId?: unknown } | null
+  const callId = body?.callId
+  if (
+    userId.length === 0 ||
+    deviceId.length === 0 ||
+    userId.length > ID_MAX_CHARS ||
+    deviceId.length > ID_MAX_CHARS ||
+    typeof callId !== `string` ||
+    callId.length === 0 ||
+    callId.length > 64
+  ) {
+    return c.json({ error: `Bad request` }, 400)
+  }
+  const outcome = await hub.requestHookCall({ userId, deviceId }, callId)
   return c.json({ ok: true, ...outcome })
 })
 

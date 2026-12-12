@@ -79,6 +79,10 @@ pub(crate) struct LocalAppView {
     busy: bool,
     /// The capture script ran (once per view).
     scripted: bool,
+    /// #VAPP-325: the webhook ports the sheet shows (a change repaints).
+    hooks: Vec<crate::local_apps::HookView>,
+    /// Repaint with the sheet open (after a save).
+    keep_open: bool,
 }
 
 impl LocalAppView {
@@ -101,7 +105,7 @@ impl LocalAppView {
             ..Default::default()
         };
         let view = cx.new(|cx| SurfaceView::new(options, window, cx));
-        let mut this = Self { id: package_id(app).unwrap_or_default().to_string(), view, shown: Shown::Nothing, data: Value::Null, busy: false, scripted: false };
+        let mut this = Self { id: package_id(app).unwrap_or_default().to_string(), view, shown: Shown::Nothing, data: Value::Null, busy: false, scripted: false, hooks: Vec::new(), keep_open: std::env::var("EXP_DEV_LOCAL_APP_HOOKS").is_ok_and(|v| v == "open") };
         this.refresh(true, cx);
         // Schedules and the outbox: the runtime's beat while the screen is open.
         cx.spawn(async move |this: WeakEntity<Self>, cx| loop {
@@ -124,6 +128,7 @@ impl LocalAppView {
     /// app (`open` = the screen just opened: `event("screen.open")`).
     fn refresh(&mut self, open: bool, cx: &mut Context<Self>) {
         let Some(apps) = LocalApps::global(cx) else { return };
+        let public = crate::local_app_hooks::public_base(cx);
         let mut rt = apps.0.lock().unwrap();
         if let Some((components, data)) = rt.consent(&self.id) {
             if self.shown != Shown::Consent {
@@ -142,9 +147,20 @@ impl LocalAppView {
                 failures = rt.run_script(&self.id, &steps);
             }
         }
-        let Some((components, data)) = rt.screen(&self.id) else { return };
+        let Some((mut components, mut data)) = rt.screen(&self.id) else { return };
+        let hooks = rt.hooks_view(&self.id, public.as_ref().map(|(i, d)| (i.as_str(), d.as_str())));
         let toasts = rt.take_toasts();
         drop(rt);
+        // The sheet's state is the host's: keep it out of the package's diff.
+        let sheet_open = self.keep_open || self.view.read(cx).surface().get_data(&format!("/{}/open", crate::local_app_hooks::DATA_KEY)).and_then(Value::as_bool).unwrap_or(false);
+        self.keep_open = false;
+        crate::local_app_hooks::augment(&mut components, &mut data, &hooks, sheet_open);
+        if hooks != self.hooks {
+            self.hooks = hooks;
+            if self.shown == Shown::App {
+                self.shown = Shown::Nothing;
+            }
+        }
         if self.shown != Shown::App {
             self.paint(components, data, cx);
             self.shown = Shown::App;
@@ -152,7 +168,7 @@ impl LocalAppView {
             if let Value::Object(top) = &data {
                 self.view.update(cx, |view, cx| {
                     for (k, v) in top {
-                        if self.data.get(k) != Some(v) {
+                        if k != crate::local_app_hooks::DATA_KEY && self.data.get(k) != Some(v) {
                             let _ = view.assign_data(&format!("/{k}"), Some(v.clone()), cx);
                         }
                     }
@@ -192,6 +208,27 @@ impl LocalAppView {
     fn on_action(&mut self, event: ActionEvent, cx: &mut Context<Self>) {
         if event.name == "ports.consent" {
             return self.on_consent(&event.context, cx);
+        }
+        if event.name == crate::local_app_hooks::COPY {
+            let text = event.context["text"].as_str().unwrap_or_default().to_string();
+            cx.write_to_clipboard(gpui::ClipboardItem::new_string(text));
+            toast::show_in_active_window(Toast::success(domain::apps::APPS.copy.webhooks.copied.clone()), cx);
+            return;
+        }
+        if event.name == crate::local_app_hooks::SAVE {
+            let Some(apps) = LocalApps::global(cx) else { return };
+            let (name, secret) = (event.context["name"].as_str().unwrap_or_default(), event.context["secret"].as_str().unwrap_or_default());
+            let saved = apps.0.lock().unwrap().set_hook_secret(&self.id, name, secret);
+            match saved {
+                Ok(()) => {
+                    // Repaint (Ready / No secret) with the sheet still open, the input cleared.
+                    self.keep_open = true;
+                    self.hooks.clear();
+                    self.refresh(false, cx);
+                }
+                Err(e) => toast::show_in_active_window(Toast::error("Couldn't save the secret").description(e), cx),
+            }
+            return;
         }
         if self.busy {
             return;

@@ -88,6 +88,8 @@ export interface WatchdogRun {
   callReports: { stored: number; closed: number }
   /** #VAPP-239: device-routed upstream calls past their life. */
   deviceCallsPruned: number
+  /** #VAPP-325: relayed device webhook delivery rows older than a day. */
+  deviceHooksPruned: number
   // #EXP-2680: upstream MCP event subscriptions polled / refreshed (null = the run failed).
   upstreamEvents: { polled: number; emitted: number; refreshed: number; failed: number } | null
   /** EXP-1610: PRs whose CI check sat queued too long, flagged once. */
@@ -1089,6 +1091,11 @@ export async function runWatchdog(now: Date = new Date()): Promise<WatchdogRun> 
     // #VAPP-239: device-routed upstream calls a crashed request left behind.
     deviceCallsPruned: await import(`@/lib/emcp/upstream/device-call`).then((m) => m.pruneDeviceCalls(now)).catch((err) => {
       console.error(`[watchdog] device calls failed`, err)
+      return 0
+    }),
+    // #VAPP-325: device webhook delivery rows past a day (the audit + rate cap).
+    deviceHooksPruned: await import(`@/lib/apps/device-hooks`).then((m) => m.pruneDeviceHookDeliveries(now)).catch((err) => {
+      console.error(`[watchdog] device hooks failed`, err)
       return 0
     }),
     // EXP-2110: the voice calls that ended on the relay, into `voice_calls`.

@@ -205,6 +205,7 @@ import { Route as TTeamSlugSettingsPromptsNewRouteImport } from './routes/t/$tea
 import { Route as TTeamSlugSettingsSkillsIndexRouteImport } from './routes/t/$teamSlug/settings/skills/index'
 import { Route as TTeamSlugSettingsSkillsSkillIdRouteImport } from './routes/t/$teamSlug/settings/skills/$skillId'
 import { Route as TTeamSlugSettingsSkillsNewRouteImport } from './routes/t/$teamSlug/settings/skills/new'
+import { Route as ApiAppsHooksDeviceHookSplatRouteImport } from './routes/api/apps/hooks/device/$hook/$'
 import { Route as ApiReposRepositoryIdRawRefSplatRouteImport } from './routes/api/repos/$repositoryId/raw/$ref/$'
 import { Route as TTeamSlugBoardsBoardSlugIssuesIssueIdentifierRouteImport } from './routes/t/$teamSlug/boards/$boardSlug/issues/$issueIdentifier'
 import { Route as TTeamSlugReposNameBlameSplatRouteImport } from './routes/t/$teamSlug/repos/$name_.blame.$'
@@ -1255,6 +1256,12 @@ const TTeamSlugSettingsSkillsNewRoute =
     path: '/skills/new',
     getParentRoute: () => TTeamSlugSettingsRouteRoute,
   } as any)
+const ApiAppsHooksDeviceHookSplatRoute =
+  ApiAppsHooksDeviceHookSplatRouteImport.update({
+    id: '/api/apps/hooks/device/$hook/$',
+    path: '/api/apps/hooks/device/$hook/$',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const ApiReposRepositoryIdRawRefSplatRoute =
   ApiReposRepositoryIdRawRefSplatRouteImport.update({
     id: '/api/repos/$repositoryId/raw/$ref/$',
@@ -1505,6 +1512,7 @@ export interface FileRoutesByFullPath {
   '/t/$teamSlug/settings/design-systems/': typeof TTeamSlugSettingsDesignSystemsIndexRoute
   '/t/$teamSlug/settings/prompts/': typeof TTeamSlugSettingsPromptsIndexRoute
   '/t/$teamSlug/settings/skills/': typeof TTeamSlugSettingsSkillsIndexRoute
+  '/api/apps/hooks/device/$hook/$': typeof ApiAppsHooksDeviceHookSplatRoute
   '/api/repos/$repositoryId/raw/$ref/$': typeof ApiReposRepositoryIdRawRefSplatRoute
   '/t/$teamSlug/boards/$boardSlug/issues/$issueIdentifier': typeof TTeamSlugBoardsBoardSlugIssuesIssueIdentifierRoute
   '/t/$teamSlug/repos/$name/blame/$': typeof TTeamSlugReposNameBlameSplatRoute
@@ -1706,6 +1714,7 @@ export interface FileRoutesByTo {
   '/t/$teamSlug/settings/design-systems': typeof TTeamSlugSettingsDesignSystemsIndexRoute
   '/t/$teamSlug/settings/prompts': typeof TTeamSlugSettingsPromptsIndexRoute
   '/t/$teamSlug/settings/skills': typeof TTeamSlugSettingsSkillsIndexRoute
+  '/api/apps/hooks/device/$hook/$': typeof ApiAppsHooksDeviceHookSplatRoute
   '/api/repos/$repositoryId/raw/$ref/$': typeof ApiReposRepositoryIdRawRefSplatRoute
   '/t/$teamSlug/boards/$boardSlug/issues/$issueIdentifier': typeof TTeamSlugBoardsBoardSlugIssuesIssueIdentifierRoute
   '/t/$teamSlug/repos/$name/blame/$': typeof TTeamSlugReposNameBlameSplatRoute
@@ -1914,6 +1923,7 @@ export interface FileRoutesById {
   '/t/$teamSlug/settings/design-systems/': typeof TTeamSlugSettingsDesignSystemsIndexRoute
   '/t/$teamSlug/settings/prompts/': typeof TTeamSlugSettingsPromptsIndexRoute
   '/t/$teamSlug/settings/skills/': typeof TTeamSlugSettingsSkillsIndexRoute
+  '/api/apps/hooks/device/$hook/$': typeof ApiAppsHooksDeviceHookSplatRoute
   '/api/repos/$repositoryId/raw/$ref/$': typeof ApiReposRepositoryIdRawRefSplatRoute
   '/t/$teamSlug/boards/$boardSlug/issues/$issueIdentifier': typeof TTeamSlugBoardsBoardSlugIssuesIssueIdentifierRoute
   '/t/$teamSlug/repos/$name_/blame/$': typeof TTeamSlugReposNameBlameSplatRoute
@@ -2121,6 +2131,7 @@ export interface FileRouteTypes {
     | '/t/$teamSlug/settings/design-systems/'
     | '/t/$teamSlug/settings/prompts/'
     | '/t/$teamSlug/settings/skills/'
+    | '/api/apps/hooks/device/$hook/$'
     | '/api/repos/$repositoryId/raw/$ref/$'
     | '/t/$teamSlug/boards/$boardSlug/issues/$issueIdentifier'
     | '/t/$teamSlug/repos/$name/blame/$'
@@ -2322,6 +2333,7 @@ export interface FileRouteTypes {
     | '/t/$teamSlug/settings/design-systems'
     | '/t/$teamSlug/settings/prompts'
     | '/t/$teamSlug/settings/skills'
+    | '/api/apps/hooks/device/$hook/$'
     | '/api/repos/$repositoryId/raw/$ref/$'
     | '/t/$teamSlug/boards/$boardSlug/issues/$issueIdentifier'
     | '/t/$teamSlug/repos/$name/blame/$'
@@ -2529,6 +2541,7 @@ export interface FileRouteTypes {
     | '/t/$teamSlug/settings/design-systems/'
     | '/t/$teamSlug/settings/prompts/'
     | '/t/$teamSlug/settings/skills/'
+    | '/api/apps/hooks/device/$hook/$'
     | '/api/repos/$repositoryId/raw/$ref/$'
     | '/t/$teamSlug/boards/$boardSlug/issues/$issueIdentifier'
     | '/t/$teamSlug/repos/$name_/blame/$'
@@ -2649,6 +2662,7 @@ export interface RootRouteChildren {
   ApiTeamsTeamIdSessionFilesRoute: typeof ApiTeamsTeamIdSessionFilesRoute
   Char91DotwellKnownChar93OauthProtectedResourceApiMcpAppsRoute: typeof Char91DotwellKnownChar93OauthProtectedResourceApiMcpAppsRoute
   ApiAppsHooksAppIdNameRoute: typeof ApiAppsHooksAppIdNameRoute
+  ApiAppsHooksDeviceHookSplatRoute: typeof ApiAppsHooksDeviceHookSplatRoute
   ApiReposRepositoryIdRawRefSplatRoute: typeof ApiReposRepositoryIdRawRefSplatRoute
 }
 
@@ -4026,6 +4040,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof TTeamSlugSettingsSkillsNewRouteImport
       parentRoute: typeof TTeamSlugSettingsRouteRoute
     }
+    '/api/apps/hooks/device/$hook/$': {
+      id: '/api/apps/hooks/device/$hook/$'
+      path: '/api/apps/hooks/device/$hook/$'
+      fullPath: '/api/apps/hooks/device/$hook/$'
+      preLoaderRoute: typeof ApiAppsHooksDeviceHookSplatRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/repos/$repositoryId/raw/$ref/$': {
       id: '/api/repos/$repositoryId/raw/$ref/$'
       path: '/api/repos/$repositoryId/raw/$ref/$'
@@ -4476,6 +4497,7 @@ const rootRouteChildren: RootRouteChildren = {
   Char91DotwellKnownChar93OauthProtectedResourceApiMcpAppsRoute:
     Char91DotwellKnownChar93OauthProtectedResourceApiMcpAppsRoute,
   ApiAppsHooksAppIdNameRoute: ApiAppsHooksAppIdNameRoute,
+  ApiAppsHooksDeviceHookSplatRoute: ApiAppsHooksDeviceHookSplatRoute,
   ApiReposRepositoryIdRawRefSplatRoute: ApiReposRepositoryIdRawRefSplatRoute,
 }
 export const routeTree = rootRouteImport

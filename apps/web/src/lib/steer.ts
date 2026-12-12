@@ -13,6 +13,7 @@
 // packages/steer-ticket.
 
 import { signSteerTicket, type SteerTicketClaims } from "@exp/steer-ticket"
+import ports from "@exp/eengine/fixtures/ports.json" with { type: "json" }
 
 // ── Config (env) ──────────────────────────────────────────────────────────────
 
@@ -499,6 +500,53 @@ export async function relayPostUpstreamCall(
     if (!res.ok) return { delivered: false, reason: `relay_error` }
     const json = (await res.json().catch(() => null)) as { delivered?: unknown; sealed?: unknown; reason?: unknown } | null
     if (json?.delivered === true && typeof json.sealed === `string`) return { delivered: true, sealed: json.sealed }
+    const reason = json?.reason
+    return { delivered: false, reason: reason === `device_offline` || reason === `no_answer` || reason === `busy` ? reason : `relay_error` }
+  } catch {
+    return { delivered: false, reason: `relay_error` }
+  }
+}
+
+/** #VAPP-325: what `POST /devices/:userId/:deviceId/hook` answers: the
+ * status the device answered its claimed webhook with (and its error code),
+ * or why there is none. */
+export type RelayHookOutcome =
+  | { delivered: true; status: number; code?: string }
+  | { delivered: false; reason: `device_offline` | `no_answer` | `busy` | `relay_error` }
+
+const HOOK_RELAY = ports.inbound.relay
+
+/** Sits above the relay's own wait (ports.json `inbound.relay.answerTimeoutMs`),
+ * so the relay answers first with a structured `no_answer`. */
+const RELAY_HOOK_TIMEOUT_MS = HOOK_RELAY.answerTimeoutMs + 3_000
+
+/**
+ * #VAPP-325 (ports.json `inbound.relay`): hand one public webhook to a
+ * device. Only the call id goes down and only the device's status comes
+ * back (VAPP-43: no content); the device claims the request over its own
+ * API. An old relay without the route (404) = `relay_error`. Never throws.
+ */
+export async function relayPostHookCall(
+  config: SteerRelayConfig,
+  device: RelayDevice,
+  callId: string,
+  fetchImpl: RelayFetch = globalThis.fetch
+): Promise<RelayHookOutcome> {
+  try {
+    const path = HOOK_RELAY.relayPath
+      .replace(`{userId}`, encodeURIComponent(device.userId))
+      .replace(`{deviceId}`, encodeURIComponent(device.deviceId))
+    const res = await fetchImpl(`${steerServerHttpBase(config)}${path}`, {
+      method: `POST`,
+      headers: { "content-type": `application/json`, "x-relay-secret": config.secret },
+      body: JSON.stringify({ callId }),
+      signal: AbortSignal.timeout(RELAY_HOOK_TIMEOUT_MS),
+    })
+    if (!res.ok) return { delivered: false, reason: `relay_error` }
+    const json = (await res.json().catch(() => null)) as { delivered?: unknown; status?: unknown; code?: unknown; reason?: unknown } | null
+    if (json?.delivered === true && typeof json.status === `number` && Number.isInteger(json.status) && json.status >= 200 && json.status <= 599) {
+      return typeof json.code === `string` ? { delivered: true, status: json.status, code: json.code.slice(0, 64) } : { delivered: true, status: json.status }
+    }
     const reason = json?.reason
     return { delivered: false, reason: reason === `device_offline` || reason === `no_answer` || reason === `busy` ? reason : `relay_error` }
   } catch {
