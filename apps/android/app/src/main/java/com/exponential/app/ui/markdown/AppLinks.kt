@@ -17,7 +17,7 @@ import com.exponential.app.data.auth.AuthRepository
 import com.exponential.app.data.db.DatabaseHolder
 import com.exponential.app.data.push.DeepLinkBus
 import com.exponential.app.domain.AppLink
-import com.exponential.app.domain.ProseLinks
+import com.exponential.app.domain.InlineRefs
 import com.exponential.app.domain.cardLinkOpens
 import com.exponential.app.domain.classifyAppLink
 import com.exponential.app.domain.expandTeamLink
@@ -76,6 +76,8 @@ internal fun appLinkAnnotation(
         is AppLink.Issue, is AppLink.IssueRef, is AppLink.Board, is AppLink.Session, is AppLink.Plan,
         is AppLink.Chats, is AppLink.Agent, is AppLink.AgentHome, is AppLink.Inbox,
         is AppLink.Devices, is AppLink.Settings, is AppLink.AppHome, is AppLink.AppScreen,
+        // #EXP-2742: the native repo page and CI run page, never GitHub.
+        is AppLink.Repo, is AppLink.Pull, is AppLink.Branch, is AppLink.Commit, is AppLink.CiRun,
         // EXP-1188: another instance page and a web source open in the
         // in-app browser (a Custom Tab), like iOS's Safari sheet; mailto
         // keeps the system handler.
@@ -139,6 +141,8 @@ interface AppLinksEntryPoint {
 
 private fun appLinksEntryPoint(context: Context): AppLinksEntryPoint =
     EntryPointAccessors.fromApplication(context.applicationContext, AppLinksEntryPoint::class.java)
+
+internal fun appLinksEntryPointOf(context: Context): AppLinksEntryPoint = appLinksEntryPoint(context)
 
 /** #EXP-2282: the last slug read per (account, team id), process-wide. */
 internal object TeamSlugMemo {
@@ -213,52 +217,6 @@ fun rememberAppLinkHandler(teamId: String? = null, chatTeamIds: List<String>? = 
 }
 
 /**
- * #EXP-1674 (prose-links.json): agent prose with its bare in-app URLs rewritten
- * to their chips, under the transcript's [LocalIssueRefBare] (display-only, like
- * the bare identifiers: descriptions, comments and every stored-text path keep
- * their bytes). The raw text until the synced rows have been read.
- */
-@Composable
-internal fun rememberChippedProse(text: String): String {
-    val handler = LocalAppLinks.current
-    val issueRefs = LocalIssueRefs.current
-    val enabled = LocalIssueRefBare.current && handler != null && text.contains("://")
-    val context = LocalContext.current
-    val chipped by produceState(text, text, enabled, handler, issueRefs) {
-        value = text
-        val links = handler
-        val teamId = links?.teamId
-        if (!enabled || links == null || teamId == null) return@produceState
-        // Here, not on composition: a render outside the app has no entry point.
-        val entryPoint = appLinksEntryPoint(context)
-        val account = entryPoint.authRepository().activeAccountId.value ?: return@produceState
-        val asked = LinkedHashSet<Pair<ProseLinks.ChipKind, String>>()
-        ProseLinks.chipBareAppLinks(text, links.origin, links.team) { kind, id ->
-            asked.add(kind to id)
-            null
-        }
-        if (asked.isEmpty()) return@produceState
-        val db = runCatching { entryPoint.databaseHolder().database(account) }.getOrNull() ?: return@produceState
-        val titles = asked.associateWith { (kind, id) ->
-            runCatching {
-                when (kind) {
-                    ProseLinks.ChipKind.Issue -> issueRefs?.resolve(id)?.title
-                    ProseLinks.ChipKind.Board -> db.boardDao().observeBySlug(teamId, id).first()?.name
-                    // #EXP-2079: a row of any chat team ([teamId] = the first).
-                    ProseLinks.ChipKind.Session -> db.sessionDao().observeById(id).first()
-                        ?.takeIf { it.teamId in links.teamIds }
-                        ?.let { row -> row.title?.takeIf { it.isNotBlank() } ?: "Session" }
-                    ProseLinks.ChipKind.Agent -> db.agentDefinitionDao().observeById(id).first()
-                        ?.takeIf { it.teamId in links.teamIds }?.name
-                }
-            }.getOrNull()
-        }
-        value = ProseLinks.chipBareAppLinks(text, links.origin, links.team) { kind, id -> titles[kind to id] }
-    }
-    return if (enabled) chipped else text
-}
-
-/**
  * #EXP-1674: a host's `textLinks` for a `hostLinks` Text (the Row subtitle): the
  * `#IDENT` refs that resolve in [teamId], on the team's short issue route; an
  * unresolved ref stays text. Collected: issues sync in behind the surface.
@@ -279,7 +237,8 @@ fun rememberIssueTextLinks(teamId: String?, teamSlug: String?): (String) -> List
             }
         }
     }
-    return remember(known, teamSlug) { { text -> issueTextLinks(text, teamSlug, known) } }
+    val origin = LocalAppLinks.current?.origin.orEmpty()
+    return remember(known, teamSlug, origin) { { text -> issueTextLinks(text, teamSlug, known, origin) } }
 }
 
 /**
@@ -308,7 +267,8 @@ fun rememberChatIssueTextLinks(teamIds: List<String>): (String) -> List<TextLink
             }
         }
     }
-    return remember(known) { { text -> issueTextLinks(text, known) } }
+    val links = LocalAppLinks.current
+    return remember(known, links?.origin, links?.team) { { text -> issueTextLinks(text, known, links?.origin.orEmpty(), links?.team) } }
 }
 
 /** Uppercased identifier → its team's slug over [teams] (slug, identifiers)
@@ -323,35 +283,18 @@ internal fun issueTeamSlugs(teams: List<Pair<String?, List<String>>>): Map<Strin
 }
 
 /** The pure half of [rememberChatIssueTextLinks]: [known] = uppercased
- *  identifier → its team's slug; null = no link. */
-internal fun issueTextLinks(text: String, known: Map<String, String>): List<TextLinkSegment>? {
-    val segments = mutableListOf<TextLinkSegment>()
-    var at = 0
-    for (match in IssueRefs.findAll(text)) {
-        val team = known[match.identifier.uppercase()] ?: continue
-        val href = expandTeamLink("~/issues/${match.identifier}", team) ?: continue
-        if (match.start > at) segments += TextLinkSegment(text.substring(at, match.start))
-        segments += TextLinkSegment(text.substring(match.start, match.end), href)
-        at = match.end
-    }
-    if (segments.isEmpty()) return null
-    if (at < text.length) segments += TextLinkSegment(text.substring(at))
-    return segments
-}
+ *  identifier → its team's slug; null = no link. #EXP-2742: THE tokenizer's
+ *  tokens as plain links ([InlineRefs.textLinks]), a `#IDENT` through its
+ *  issue's team (#EXP-2664), an unresolved one text. */
+internal fun issueTextLinks(
+    text: String,
+    known: Map<String, String>,
+    origin: String = "",
+    team: String? = null,
+): List<TextLinkSegment>? =
+    InlineRefs.textLinks(text, origin, team) { known[it.uppercase()] }?.map { (piece, href) -> TextLinkSegment(piece, href) }
 
 /** The pure half of [rememberIssueTextLinks]: null = no link. */
-internal fun issueTextLinks(text: String, team: String?, known: Set<String>): List<TextLinkSegment>? {
-    if (team == null) return null
-    val segments = mutableListOf<TextLinkSegment>()
-    var at = 0
-    for (match in IssueRefs.findAll(text)) {
-        if (match.identifier.uppercase() !in known) continue
-        val href = expandTeamLink("~/issues/${match.identifier}", team) ?: continue
-        if (match.start > at) segments += TextLinkSegment(text.substring(at, match.start))
-        segments += TextLinkSegment(text.substring(match.start, match.end), href)
-        at = match.end
-    }
-    if (segments.isEmpty()) return null
-    if (at < text.length) segments += TextLinkSegment(text.substring(at))
-    return segments
-}
+internal fun issueTextLinks(text: String, team: String?, known: Set<String>, origin: String = ""): List<TextLinkSegment>? =
+    InlineRefs.textLinks(text, origin, team) { if (it.uppercase() in known) team else null }
+        ?.map { (piece, href) -> TextLinkSegment(piece, href) }

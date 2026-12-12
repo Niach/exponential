@@ -208,6 +208,7 @@ data class PrListRow(
     val onOpen: (() -> Unit)? = null,
     val testTag: String = PR_ROW_TAG,
     val trailing: (@Composable () -> Unit)? = null,
+    val modifier: Modifier = Modifier,
 )
 
 /** A PR TREE (or a flat run of single PRs): rows nest with tree guides,
@@ -219,6 +220,7 @@ fun PrList(rows: List<PrListRow>, modifier: Modifier = Modifier) {
         rows.forEachIndexed { index, row ->
             PrRow(
                 title = row.title,
+                modifier = row.modifier,
                 node = row.node,
                 identifier = row.identifier,
                 word = row.word,

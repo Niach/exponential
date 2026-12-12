@@ -1499,6 +1499,22 @@ private fun AuthenticatedNav(
                     nullable = true
                     defaultValue = null
                 },
+                // #EXP-2742: a link's focus.
+                navArgument("pr") {
+                    type = NavType.StringType
+                    nullable = true
+                    defaultValue = null
+                },
+                navArgument("ref") {
+                    type = NavType.StringType
+                    nullable = true
+                    defaultValue = null
+                },
+                navArgument("sha") {
+                    type = NavType.StringType
+                    nullable = true
+                    defaultValue = null
+                },
             ),
         ) {
             val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current

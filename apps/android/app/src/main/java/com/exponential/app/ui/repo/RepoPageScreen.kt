@@ -1,5 +1,6 @@
 package com.exponential.app.ui.repo
 
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.horizontalScroll
@@ -272,7 +273,7 @@ fun RepoPageScreen(
                         testTag = "repo-commits",
                     ) { name, ctx, payload -> perform(viewModel.code.onCommitsEvent(name, ctx, payload)) }
                 }
-                tab == RepoPage.TAB_PULLS -> PullsTab(prs)
+                tab == RepoPage.TAB_PULLS -> PullsTab(prs, (viewModel.focus as? RepoPage.Focus.Pull)?.number)
                 tab == RepoPage.TAB_RUNS -> {
                     val input = ciPageInput
                     // A pending run's duration ticks.
@@ -321,10 +322,18 @@ fun RepoPageScreen(
 /** PULL REQUESTS: `repoPrTree` rows, nested with tree guides, as plain
  *  Section rows (#EXP-2169: no card); each row's meta = the checks dot (its
  *  label the description), then the merge-train Badge. */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-private fun PullsTab(prs: List<PullRequestEntity>) {
+private fun PullsTab(prs: List<PullRequestEntity>, focused: Int? = null) {
     val byId = remember(prs) { prs.associateBy { it.id } }
-    val rows = remember(prs) { RepoPage.repoPrTree(prs.map { it.toRepoPr() }) }
+    // #EXP-2742 (repo-page.json `focusCases`): a link's PR active and
+    // scrolled into view, a merged or closed one shown last.
+    val shown = remember(prs, focused) { RepoPage.repoPrFocus(prs.map { it.toRepoPr() }, focused) }
+    val rows = shown.rows
+    val focusRequester = remember { androidx.compose.foundation.relocation.BringIntoViewRequester() }
+    LaunchedEffect(shown.focus) {
+        if (shown.focus != null) focusRequester.bringIntoView()
+    }
     if (rows.isEmpty()) {
         EmptyState(title = RepoPage.Copy.Pulls.EMPTY, size = EmptyStateSize.List)
         return
@@ -332,10 +341,16 @@ private fun PullsTab(prs: List<PullRequestEntity>) {
     val trainIds = remember(prs) { prs.map { it.mergeTrainId } }
     PrList(
         modifier = Modifier.testTag("repo-pulls"),
-        rows = rows.map { row ->
+        rows = rows.mapIndexed { index, row ->
             val pr = byId.getValue(row.id)
             PrListRow(
                 key = row.id,
+                active = index == shown.focus,
+                modifier = if (index == shown.focus) {
+                    Modifier.bringIntoViewRequester(focusRequester)
+                } else {
+                    Modifier
+                },
                 title = row.title,
                 identifier = row.identifier,
                 depth = row.depth,

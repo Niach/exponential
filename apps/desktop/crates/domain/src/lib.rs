@@ -164,8 +164,9 @@ pub mod app_share;
 pub mod app_sources;
 // EXP-1188: what a clicked link in agent prose opens, fixture-locked ×4.
 pub mod app_link;
-// #EXP-1674: a bare in-app URL in agent prose reads as its chip, fixture-locked ×4.
-pub mod prose_links;
+// #EXP-2742: THE one tokenizer of inline references (#IDENT, @email, ~/…, app
+// URLs) and their chips, fixture-locked ×4 (inline-refs.json).
+pub mod inline_refs;
 pub mod board;
 // Chat 58cb32df: Chats (menus, dividers, the surface card's reply rule), fixture-locked ×4.
 pub mod chats;

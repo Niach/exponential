@@ -188,13 +188,25 @@ object Routes {
     fun designSystemEditor(designSystemId: String, tab: String? = null): String =
         "design-system-editor/$designSystemId" + (tab?.let { "?tab=$it" } ?: "")
     /** #EXP-1616 (repo-page.json): one repository's page; `tab` = repoTab. */
-    const val REPO_PATTERN = "team/{teamId}/repo/{repositoryId}?tab={tab}"
+    /** #EXP-2742: `pr` / `ref` / `sha` = a link's focus (a PR on Pull
+     *  requests, Code at a branch, Commits from a commit). */
+    const val REPO_PATTERN = "team/{teamId}/repo/{repositoryId}?tab={tab}&pr={pr}&ref={ref}&sha={sha}"
 
     /** #EXP-2171 (repo-page.json NEW › REPOSITORY): New › Repository (owners). */
     const val NEW_REPOSITORY_PATTERN = "team/{teamId}/new-repository"
     fun newRepository(teamId: String): String = "team/$teamId/new-repository"
-    fun repo(teamId: String, repositoryId: String, tab: String? = null): String =
-        "team/$teamId/repo/$repositoryId" + (tab?.let { "?tab=$it" } ?: "")
+    fun repo(teamId: String, repositoryId: String, tab: String? = null, focus: com.exponential.app.domain.RepoPage.Focus? = null): String {
+        val query = buildList {
+            tab?.let { add("tab=${android.net.Uri.encode(it)}") }
+            when (focus) {
+                is com.exponential.app.domain.RepoPage.Focus.Pull -> add("pr=${focus.number}")
+                is com.exponential.app.domain.RepoPage.Focus.Branch -> add("ref=${android.net.Uri.encode(focus.ref)}")
+                is com.exponential.app.domain.RepoPage.Focus.Commit -> add("sha=${android.net.Uri.encode(focus.sha)}")
+                null -> Unit
+            }
+        }
+        return "team/$teamId/repo/$repositoryId" + if (query.isEmpty()) "" else query.joinToString("&", prefix = "?")
+    }
 
     /** VAPP-110: one app's EDITOR (VAPP-242: only from a `…` › Edit app). */
     /** VAPP-218: `tab` = the editor tab to open on, `screen` + `params` are

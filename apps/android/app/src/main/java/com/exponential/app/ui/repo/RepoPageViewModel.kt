@@ -100,8 +100,14 @@ class RepoPageViewModel @Inject constructor(
 ) : ViewModel() {
 
     val repositoryId: String = savedStateHandle.get<String>("repositoryId").orEmpty()
-    /** The route's `tab` param as given (repoTab re-reads it once the refs say whether a commit exists). */
-    val tabParam: String? = savedStateHandle.get<String>("tab")
+    /** #EXP-2742: a link's focus (`pr` | `ref` | `sha`), null = none. */
+    val focus: RepoPage.Focus? = savedStateHandle.get<String>("pr")?.toIntOrNull()?.let { RepoPage.Focus.Pull(it) }
+        ?: savedStateHandle.get<String>("ref")?.takeIf { it.isNotEmpty() }?.let { RepoPage.Focus.Branch(it) }
+        ?: savedStateHandle.get<String>("sha")?.takeIf { it.isNotEmpty() }?.let { RepoPage.Focus.Commit(it) }
+
+    /** The route's `tab` param as given (repoTab re-reads it once the refs say
+     *  whether a commit exists); a link's focus names its own tab. */
+    val tabParam: String? = focus?.tab ?: savedStateHandle.get<String>("tab")
     val initialTab: String = RepoPage.repoTab(tabParam)
 
     private val dbFlow = accountDatabaseFlow(auth, holder)
@@ -269,7 +275,11 @@ class RepoPageViewModel @Inject constructor(
             }
             _state.value = _state.value.copy(loaded = true, repo = repo)
             if (repo != null) {
-                code.start(repo.defaultBranch)
+                code.start(
+                    repo.defaultBranch,
+                    ref = (focus as? RepoPage.Focus.Branch)?.ref,
+                    commit = (focus as? RepoPage.Focus.Commit)?.sha,
+                )
                 loadDetails(accountId, repo)
             }
         }

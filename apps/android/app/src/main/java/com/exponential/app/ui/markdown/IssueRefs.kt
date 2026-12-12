@@ -12,6 +12,7 @@ import com.exponential.app.data.db.IssueStatusEntity
 import com.exponential.app.data.db.TeamEntity
 import com.exponential.app.data.crossTeamOrder
 import com.exponential.app.data.db.scopedQuery
+import com.exponential.app.domain.InlineRefs
 import com.exponential.app.domain.IssueIndex
 import com.exponential.app.domain.IssueRefMenu
 import com.exponential.app.domain.IssueSearch
@@ -406,44 +407,19 @@ object IssueRefs {
         val bare: Boolean = false,
     )
 
-    // Mirrors ISSUE_REF_SOURCE in apps/web/src/lib/issue-refs.ts: `#` must not
-    // be glued to a word or another `#` (so `foo#MET-1` / `##MET-1` don't
-    // match), the identifier is `{PREFIX}-{number}`, and the match must end at
-    // a token boundary (so `#MET-115-2` / `#MET-115abc` don't half-match).
-    // `\\w` and `\\d` are spelled out ASCII: Android's java.util.regex is ICU, whose
-    // are Unicode (`fixtures/issue-refs.json`, #EXP-1674).
-    private const val HASH = "(?<![A-Za-z0-9_#])#([A-Za-z][A-Za-z0-9]*-[0-9]+)"
-    private const val TAIL = "(?![A-Za-z0-9_-])"
-
-    // Mirrors ISSUE_REF_BARE_SOURCE (EXP-760): an UPPERCASE prefix only, so
-    // `utf-8` / `x86-64` / `exp-758` never chip, and not glued to a word, a
-    // `#` or a `-` — `foo-EXP-1` stays text while `exp/EXP-758` chips.
-    private const val BARE = "(?<![A-Za-z0-9_#-])([A-Z][A-Z0-9]*-[0-9]+)"
-
-    private val REGEX = Regex("$HASH$TAIL")
-    private val REGEX_BARE = Regex("(?:$HASH|$BARE)$TAIL")
-
     /**
      * All `#IDENTIFIER` tokens in [text], identifiers as written (not
      * normalized). [bare] additionally matches bare `EXP-758` tokens — the
-     * steering feeds' display-only mode, never a stored-text path.
+     * steering feeds' display-only mode, never a stored-text path. #EXP-2742:
+     * THE tokenizer's issue tokens ([InlineRefs], inline-refs.json): a URL
+     * or a mention is its own token, so an identifier inside one never is.
      */
     fun findAll(text: String, bare: Boolean = false): List<Match> {
         if (!bare && !text.contains('#')) return emptyList()
-        val regex = if (bare) REGEX_BARE else REGEX
-        return regex.findAll(text)
-            .map { m ->
-                // Group 1 is the `#` form, group 2 the bare one; exactly one
-                // participates (the bare regex has both, the other only one).
-                val hashed = m.groupValues[1]
-                val identifier = if (hashed.isNotEmpty()) hashed else m.groupValues[2]
-                Match(
-                    m.range.first,
-                    m.range.last + 1,
-                    identifier,
-                    bare = hashed.isEmpty(),
-                )
+        return InlineRefs.spans(text, origin = "", team = null, bare = bare).mapNotNull { (start, token) ->
+            (token as? InlineRefs.Token.Issue)?.let {
+                Match(start, start + it.text.length, it.identifier, bare = !it.text.startsWith('#'))
             }
-            .toList()
+        }
     }
 }

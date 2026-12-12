@@ -138,9 +138,19 @@ class RepoCodeController(
     /** The route shown (before the refs: the root at [fallbackBranch]). */
     fun route(): CodeView.Route = _state.value.stack.lastOrNull() ?: CodeView.Route("tree", fallbackBranch)
 
-    /** Reads the refs once, then the root at the default branch. */
-    fun start(defaultBranch: String) {
+    /** #EXP-2742: a link's branch (the Code tab's root) and commit (the
+     *  Commits tab's first ref). */
+    private var focusRef: String? = null
+    private var focusCommit: String? = null
+
+    /** Reads the refs once, then the root at the default branch ([ref] = a
+     *  link's branch instead; [commit] = the Commits tab's first ref). */
+    fun start(defaultBranch: String, ref: String? = null, commit: String? = null) {
         fallbackBranch = defaultBranch
+        if (!started) {
+            focusRef = ref
+            focusCommit = commit
+        }
         if (started) return
         started = true
         loadRefs()
@@ -157,7 +167,7 @@ class RepoCodeController(
                 null
             }
             update { s ->
-                val root = CodeView.Route("tree", refs?.defaultBranch ?: refs?.refs?.firstOrNull()?.name ?: fallbackBranch)
+                val root = CodeView.Route("tree", focusRef ?: refs?.defaultBranch ?: refs?.refs?.firstOrNull()?.name ?: fallbackBranch)
                 s.copy(refsLoaded = true, refs = refs, stack = s.stack.ifEmpty { listOf(root) })
             }
             ensure(route())
@@ -339,7 +349,7 @@ class RepoCodeController(
     /** Opens the Commits tab's first read when it has none yet. */
     fun ensureCommits() {
         val c = _state.value.commits
-        if (c.ref == null && _state.value.refsLoaded) openCommits(route().ref, "")
+        if (c.ref == null && _state.value.refsLoaded) openCommits(focusCommit ?: route().ref, "")
     }
 
     private fun loadLog(ref: String, path: String, cursor: String?) {

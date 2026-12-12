@@ -15,7 +15,7 @@ use gpui_markdown_editor::{
 };
 
 use super::serialize::CONTRACT_FIXTURES;
-use super::{normalize_for_wysiwyg, scan_issue_refs, scan_mentions};
+use super::{issue_ref_ranges, mention_ranges, normalize_for_wysiwyg};
 
 #[gpui::test]
 async fn contract_fixtures_survive_wysiwyg_round_trip(cx: &mut TestAppContext) {
@@ -145,7 +145,7 @@ struct DecorateEverything;
 
 impl ReferenceDecorator for DecorateEverything {
     fn scan(&self, text: &str) -> Vec<ReferenceSpan> {
-        let mut spans: Vec<ReferenceSpan> = scan_mentions(text)
+        let mut spans: Vec<ReferenceSpan> = mention_ranges(text)
             .into_iter()
             .map(|range| ReferenceSpan {
                 range,
@@ -153,7 +153,7 @@ impl ReferenceDecorator for DecorateEverything {
                 display_suffix: None,
                 icon: None,
             })
-            .chain(scan_issue_refs(text).into_iter().map(|range| ReferenceSpan {
+            .chain(issue_ref_ranges(text).into_iter().map(|range| ReferenceSpan {
                 range,
                 kind: ReferenceKind::IssueRef,
                 display_suffix: Some(SharedString::from(

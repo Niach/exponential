@@ -8,8 +8,9 @@
 //!
 //! This file only supplies the host hooks (`catalog/host.json` markdown),
 //! as Android's `MarkdownView.kt` and iOS's `AppMarkdownHost.swift` do:
-//! `#IDENT` refs (the status glyph in its tint), `@email` mentions and the
-//! agent's in-app links (prose-links.json) as chips; links through the
+//! THE tokenizer's references (#EXP-2742, `domain::inline_refs`): `#IDENT`
+//! (the status glyph in its tint), `@email`, `~/…` and app URLs (repos, PRs,
+//! branches, commits, CI runs, sessions, boards, agents) as chips; links through the
 //! app-link rule; `/api/attachments/{id}` pictures sized from the synced
 //! rows, with the account's bearer, opening THE image preview; video /
 //! audio / file links as media blocks; chat = `density: chat` (soft breaks,
@@ -72,7 +73,8 @@ pub struct MarkdownView {
     on_source_edit: Option<SourceEditCallback>,
     /// EXP-1188: bare `http(s)://` URLs link (display-only).
     autolink: bool,
-    /// #EXP-1674: agent prose's bare in-app URLs read as chips in this team.
+    /// #EXP-1674 / #EXP-2742: the surface's team (a chat teams key): its
+    /// `~/…` and app URLs read as chips; `None` = the active team's.
     chip_team: Option<String>,
     selectable: bool,
     /// `density: chat` (EXP-698 / EXP-787: the transcript rhythm).
@@ -81,6 +83,17 @@ pub struct MarkdownView {
     streaming: bool,
     /// #EDE-129: the leaf's genUI `highlight` (find in chat), `None` = no marks.
     highlight: Option<serde_json::Value>,
+    /// #EXP-2742: a capture specimen's own world (no store).
+    world: Option<InlineWorld>,
+}
+
+/// #EXP-2742: a world THE tokenizer's chips read instead of the store (a
+/// capture specimen): the surface's team slug and instance origin.
+#[derive(Clone)]
+pub(crate) struct InlineWorld {
+    pub team_slug: String,
+    pub origin: String,
+    pub world: Rc<dyn domain::inline_refs::InlineRefWorld>,
 }
 
 impl MarkdownView {
@@ -100,7 +113,14 @@ impl MarkdownView {
             chat: false,
             streaming: false,
             highlight: None,
+            world: None,
         }
+    }
+
+    /// #EXP-2742: chips read `world` (a capture specimen), not the store.
+    pub(crate) fn inline_world(mut self, world: InlineWorld) -> Self {
+        self.world = Some(world);
+        self
     }
 
     /// #EDE-129: the find-in-chat marks (genUI `highlight` `{query, current?}`).
@@ -109,8 +129,8 @@ impl MarkdownView {
         self
     }
 
-    /// #EXP-1674 (prose-links.json): agent prose reads its bare in-app URLs as
-    /// chips, in `team_id`'s scope. Display only.
+    /// #EXP-2742 (inline-refs.json): the text's `~/…` and app URLs read as
+    /// chips in `team_id`'s scope. Display only.
     pub fn chip_app_links(mut self, team_id: impl Into<String>) -> Self {
         self.chip_team = Some(team_id.into());
         self
@@ -214,29 +234,14 @@ pub(crate) fn open_link_href(url: &str) {
 // The source handed to the painter
 // ---------------------------------------------------------------------------
 
-/// An entity chip spliced out of the source (prose-links.json).
-#[derive(Clone, Debug, PartialEq)]
-struct ProseEntity {
-    label: String,
-    href: String,
-    kind: domain::prose_links::ProseChipKind,
-}
-
-const TOKEN_OPEN: char = '\u{E000}';
-const TOKEN_CLOSE: char = '\u{E001}';
-
-/// The text handed to the painter: every rewritten in-app link
-/// (`[title](url#exp-chip-kind)`) replaced by a private-use token the text
-/// links answer as its entity chip (a markdown link's label never asks the
-/// host), and with `autolink` every bare `http(s)://` url outside code
-/// written as a link. Android's `AppMarkdown.prepare`.
-fn prepare(markdown: &str, autolink: bool) -> (String, Vec<ProseEntity>) {
-    let chips = markdown.contains("#exp-chip-");
+/// The text handed to the painter: with `autolink` every bare `http(s)://`
+/// url outside code written as a link (a bare app URL that chips was already
+/// rewritten to its `~/` shorthand, [`crate::links::inline_app_urls`]).
+fn prepare(markdown: &str, autolink: bool) -> String {
     let lowered = autolink.then(|| markdown.to_ascii_lowercase());
     let urls = lowered.as_deref().is_some_and(|l| l.contains("http://") || l.contains("https://"));
-    let mut entities = Vec::new();
-    if !chips && !urls {
-        return (markdown.to_string(), entities);
+    if !urls {
+        return markdown.to_string();
     }
     let mut fence: Option<&str> = None;
     let mut out = String::with_capacity(markdown.len() + 16);
@@ -254,10 +259,10 @@ fn prepare(markdown: &str, autolink: bool) -> (String, Vec<ProseEntity>) {
         } else if fence.is_some() {
             out.push_str(line);
         } else {
-            rewrite_line(line, chips, urls, &mut entities, &mut out);
+            rewrite_line(line, &mut out);
         }
     }
-    (out, entities)
+    out
 }
 
 fn fence_mark(line: &str) -> Option<&'static str> {
@@ -275,8 +280,8 @@ fn fence_mark(line: &str) -> Option<&'static str> {
 }
 
 /// `[label](dest)` (an optional `"title"`) at the start of `s`, not an image:
-/// (label, dest, byte length).
-fn link_at(s: &str) -> Option<(&str, &str, usize)> {
+/// its byte length.
+fn link_at(s: &str) -> Option<usize> {
     let b = s.as_bytes();
     if b.first() != Some(&b'[') {
         return None;
@@ -288,7 +293,6 @@ fn link_at(s: &str) -> Option<(&str, &str, usize)> {
     if i >= b.len() || b.get(i + 1) != Some(&b'(') {
         return None;
     }
-    let label = &s[1..i];
     let start = i + 2;
     let mut j = start;
     while j < b.len() && b[j] != b')' && !b[j].is_ascii_whitespace() {
@@ -308,35 +312,17 @@ fn link_at(s: &str) -> Option<(&str, &str, usize)> {
             return None;
         }
         let consumed = s.len() - after.len() + 1;
-        return Some((label, dest, consumed));
+        return Some(consumed);
     }
-    (b.get(j) == Some(&b')')).then_some((label, dest, j + 1))
-}
-
-fn unescape(label: &str) -> String {
-    if !label.contains('\\') {
-        return label.to_string();
-    }
-    let mut out = String::with_capacity(label.len());
-    let mut chars = label.chars();
-    while let Some(c) = chars.next() {
-        match (c, chars.clone().next()) {
-            ('\\', Some(next)) => {
-                out.push(next);
-                chars.next();
-            }
-            _ => out.push(c),
-        }
-    }
-    out
+    (b.get(j) == Some(&b')')).then_some(j + 1)
 }
 
 const URL_STOPS: &[u8] = b" \t<>()[]`\"'";
 const URL_TRAILING: &[u8] = b".,;:!?*_~";
 
-/// One line outside a fence: its code spans kept, chip links tokenized, bare
+/// One line outside a fence: its code spans and markdown links kept, bare
 /// urls linked.
-fn rewrite_line(line: &str, chips: bool, urls: bool, entities: &mut Vec<ProseEntity>, out: &mut String) {
+fn rewrite_line(line: &str, out: &mut String) {
     let b = line.as_bytes();
     let mut at = 0;
     while at < b.len() {
@@ -350,22 +336,13 @@ fn rewrite_line(line: &str, chips: bool, urls: bool, entities: &mut Vec<ProseEnt
             continue;
         }
         if ch == b'[' && (at == 0 || b[at - 1] != b'!') {
-            if let Some((label, dest, n)) = link_at(&line[at..]) {
-                let kind = chips.then(|| domain::prose_links::prose_chip_kind(dest)).flatten();
-                match kind {
-                    Some(kind) => {
-                        out.push(TOKEN_OPEN);
-                        out.push_str(&entities.len().to_string());
-                        out.push(TOKEN_CLOSE);
-                        entities.push(ProseEntity { label: unescape(label), href: dest.to_string(), kind });
-                    }
-                    None => out.push_str(&line[at..at + n]),
-                }
+            if let Some(n) = link_at(&line[at..]) {
+                out.push_str(&line[at..at + n]);
                 at += n;
                 continue;
             }
         }
-        if urls && (ch == b'h' || ch == b'H') {
+        if ch == b'h' || ch == b'H' {
             let rest = &line[at..];
             let lower = rest.get(..8).map(str::to_ascii_lowercase).unwrap_or_default();
             if lower.starts_with("http://") || lower.starts_with("https://") {
@@ -453,7 +430,14 @@ fn task_box_at(line: &str) -> Option<usize> {
 #[derive(Default)]
 struct HostConfig {
     resolver: Option<RefResolver>,
-    entities: Vec<ProseEntity>,
+    /// #EXP-2742: the surface's team id (a chat teams key; `None` = the
+    /// active team's), its slug and the instance origin THE tokenizer reads.
+    team: Option<String>,
+    team_slug: Option<String>,
+    origin: String,
+    /// A specimen's world and `~/` base ([`MarkdownView::inline_world`]).
+    world: Option<Rc<dyn domain::inline_refs::InlineRefWorld>>,
+    link_base: Option<String>,
     images: Option<Entity<ImageCache>>,
     on_open_issue: Option<Callback>,
     on_open_link: Option<Callback>,
@@ -505,24 +489,16 @@ impl AppMarkdownHost {
     /// prepares its own (the entity chips numbered across all of them), and
     /// this host set to answer for every one.
     pub(crate) fn prepare_document(&self, bodies: &[String], prose: DocumentProse, cx: &App) -> Vec<String> {
-        let mut entities = Vec::new();
-        let texts: Vec<String> = bodies
-            .iter()
-            .map(|body| {
-                let source = match prose.chip_team.as_deref() {
-                    Some(team_id) => crate::links::chip_prose_links(body, Some(team_id), cx),
-                    None => body.clone(),
-                };
-                let (text, own) = prepare(&source, true);
-                let text = renumber_tokens(&text, entities.len());
-                entities.extend(own);
-                text
-            })
-            .collect();
+        let team = crate::links::surface_team_id(prose.chip_team.as_deref(), cx);
+        let texts: Vec<String> = bodies.iter().map(|body| prepare(&crate::links::inline_app_urls(body, team.as_deref(), cx), true)).collect();
         let resolves = prose.resolver.is_some();
         *self.config.borrow_mut() = HostConfig {
             resolver: prose.resolver,
-            entities,
+            team_slug: team.as_deref().and_then(|team| crate::links::chip_team_slug(team, cx)),
+            team,
+            origin: crate::links::link_origin(cx),
+            world: None,
+            link_base: None,
             images: prose.images,
             on_open_issue: prose.on_open_issue,
             on_open_link: prose.on_open_link,
@@ -561,7 +537,8 @@ pub(crate) struct DocumentProse {
     pub images: Option<Entity<ImageCache>>,
     pub on_open_issue: Option<Callback>,
     pub on_open_link: Option<Callback>,
-    /// The team whose bare in-app URLs read as chips.
+    /// The team whose `~/…` and app URLs read as chips (`None` = the
+    /// active team's).
     pub chip_team: Option<String>,
 }
 
@@ -570,29 +547,6 @@ fn text_key(text: &str) -> u64 {
     let mut hasher = std::hash::DefaultHasher::new();
     text.hash(&mut hasher);
     hasher.finish()
-}
-
-/// `text`'s entity tokens numbered from `base` (a document's bodies share
-/// one entity list).
-fn renumber_tokens(text: &str, base: usize) -> String {
-    if base == 0 || !text.contains(TOKEN_OPEN) {
-        return text.to_string();
-    }
-    let mut out = String::with_capacity(text.len() + 8);
-    let mut rest = text;
-    while let Some(open) = rest.find(TOKEN_OPEN) {
-        let body = open + TOKEN_OPEN.len_utf8();
-        let Some(close) = rest[body..].find(TOKEN_CLOSE).map(|i| body + i) else { break };
-        out.push_str(&rest[..body]);
-        match rest[body..close].parse::<usize>() {
-            Ok(n) => out.push_str(&(n + base).to_string()),
-            Err(_) => out.push_str(&rest[body..close]),
-        }
-        out.push(TOKEN_CLOSE);
-        rest = &rest[close + TOKEN_CLOSE.len_utf8()..];
-    }
-    out.push_str(rest);
-    out
 }
 
 /// The chip of a resolved `#IDENT`: the token as written + the title, the
@@ -608,73 +562,86 @@ fn issue_chip(token: &str, chip: &super::IssueChipData) -> TextLinkChip {
     TextLinkChip { kind: "issue".into(), label, icon: Some(format!("{STATUS_ICON}{}|{hex}", chip.icon_path)), ident }
 }
 
-/// entity-chip.json `entityRefIcon` of a prose chip's kind.
-fn prose_chip_concept(kind: domain::prose_links::ProseChipKind) -> &'static str {
-    use domain::prose_links::ProseChipKind;
-    match kind {
-        ProseChipKind::Issue => "ui-issue",
-        ProseChipKind::Board => "nav-boards",
-        ProseChipKind::Session => "coding-running",
-        ProseChipKind::Agent => "settings-agents",
+/// A chip icon in a tone: `tone|<concept>|<tone>` (inline-refs.json
+/// `kinds.tones`: the PR pill's and the CI status colours).
+const TONE_ICON: &str = "tone|";
+
+fn tone_color(tone: &str) -> Option<Hsla> {
+    Some(match tone {
+        "green" => theme::tokens::GREEN.to_hsla(),
+        "violet" => theme::tokens::avatar::VIOLET.to_hsla(),
+        "red" => theme::tokens::RED.to_hsla(),
+        "blue" => theme::tokens::BLUE.to_hsla(),
+        "muted" => theme::tokens::MUTED_FOREGROUND.to_hsla(),
+        _ => return None,
+    })
+}
+
+/// THE genUI inline Chip of one of THE tokenizer's chips (#EXP-2742): an
+/// issue = the status glyph in its tint (`exp-issue:` opens it through the
+/// surface's issue opener and hangs its preview), a mention = `exp-mention:`
+/// (opens nothing), every other kind an `entity` chip on its link.
+fn inline_chip(text: &str, href: Option<&str>, chip: &domain::inline_refs::InlineChip, resolver: Option<&RefResolver>, cx: &App) -> Option<TextLink> {
+    use domain::inline_refs::InlineChipKind;
+    match chip.kind {
+        InlineChipKind::Issue => {
+            // The href is `~/issues/<IDENTIFIER>` (or the link as written).
+            let identifier = chip.ident.as_deref().unwrap_or(&chip.label);
+            let data = (resolver?.issue_chip)(identifier, cx)?;
+            let mut link = issue_chip(identifier, &data);
+            if let Some(href) = href.filter(|href| !href.starts_with("~/issues/")) {
+                // A written issue link opens as written (its board route).
+                return Some(TextLink { text: text.to_string(), href: Some(href.to_string()), chip: Some(link) });
+            }
+            link.kind = "issue".into();
+            Some(TextLink { text: text.to_string(), href: Some(format!("{ISSUE_SCHEME}:{identifier}")), chip: Some(link) })
+        }
+        InlineChipKind::Mention => {
+            let email = text.trim_start_matches('@');
+            let label = chip.label.trim_start_matches('@').to_string();
+            Some(TextLink { text: text.to_string(), href: Some(format!("{MENTION_SCHEME}:{email}")), chip: Some(TextLinkChip { kind: "mention".into(), label, icon: None, ident: None }) })
+        }
+        _ => {
+            let icon = chip.icon.map(|icon| match chip.tone {
+                Some(tone) => format!("{TONE_ICON}{icon}|{}", tone.id()),
+                None => icon.to_string(),
+            });
+            let label = match chip.kind {
+                InlineChipKind::Pull | InlineChipKind::Session => super::truncate_chip_title(&chip.label),
+                _ => chip.label.clone(),
+            };
+            Some(TextLink { text: text.to_string(), href: href.map(str::to_string), chip: Some(TextLinkChip { kind: "entity".into(), label, icon, ident: chip.ident.clone() }) })
+        }
     }
 }
 
-/// `catalog/host.json` `textLinks` with chips over one text piece: the
-/// entity tokens, the `#IDENT` refs that resolve and the known `@email`
-/// mentions; `None` = nothing to link.
+/// `catalog/host.json` `textLinks` with chips over one text piece: THE
+/// tokenizer's segments (#EXP-2742, inline-refs.json `chipCases`) against
+/// what the viewer synced; `None` = nothing to link.
 fn segments(piece: &str, config: &HostConfig, cx: &App) -> Option<Vec<TextLink>> {
-    let mut hits: Vec<(usize, usize, TextLink)> = Vec::new();
-    if !config.entities.is_empty() && piece.contains(TOKEN_OPEN) {
-        let mut at = 0;
-        while let Some(open) = piece[at..].find(TOKEN_OPEN).map(|i| at + i) {
-            let body = open + TOKEN_OPEN.len_utf8();
-            let Some(close) = piece[body..].find(TOKEN_CLOSE).map(|i| body + i) else { break };
-            let end = close + TOKEN_CLOSE.len_utf8();
-            if let Some(entity) = piece[body..close].parse::<usize>().ok().and_then(|n| config.entities.get(n)) {
-                let chip = TextLinkChip { kind: "entity".into(), label: entity.label.clone(), icon: Some(prose_chip_concept(entity.kind).into()), ident: None };
-                hits.push((open, end, TextLink { text: piece[open..end].to_string(), href: Some(entity.href.clone()), chip: Some(chip) }));
-            }
-            at = end;
-        }
-    }
-    if let Some(resolver) = &config.resolver {
-        if piece.contains('#') || resolver.bare {
-            for range in super::scan_issue_refs_with(piece, resolver.bare) {
-                let token = &piece[range.clone()];
-                let identifier = token.trim_start_matches('#');
-                let Some(chip) = (resolver.issue_chip)(identifier, cx) else { continue };
-                hits.push((range.start, range.end, TextLink { text: token.to_string(), href: Some(format!("{ISSUE_SCHEME}:{identifier}")), chip: Some(issue_chip(token, &chip)) }));
-            }
-        }
-        if piece.contains('@') {
-            for range in super::scan_mentions(piece) {
-                let token = &piece[range.clone()];
-                let email = &token[1..];
-                let Some(name) = (resolver.member_name)(email, cx) else { continue };
-                let label = if name.trim().is_empty() { email.to_string() } else { name.trim().to_string() };
-                hits.push((range.start, range.end, TextLink { text: token.to_string(), href: Some(format!("{MENTION_SCHEME}:{email}")), chip: Some(TextLinkChip { kind: "mention".into(), label, icon: None, ident: None }) }));
-            }
-        }
-    }
-    if hits.is_empty() {
+    let bare = config.resolver.as_ref().is_some_and(|resolver| resolver.bare);
+    if !bare && !piece.contains(['#', '@', '~', ':']) {
         return None;
     }
-    hits.sort_by_key(|(start, _, _)| *start);
-    let mut out = Vec::with_capacity(hits.len() * 2 + 1);
-    let mut at = 0;
-    for (start, end, link) in hits {
-        if start < at {
-            continue;
-        }
-        if start > at {
-            out.push(TextLink { text: piece[at..start].to_string(), href: None, chip: None });
-        }
-        out.push(link);
-        at = end;
+    let store = crate::links::StoreWorld { team_id: config.team.clone().unwrap_or_default(), resolver: config.resolver.clone(), fallback: false, cx };
+    let world: &dyn domain::inline_refs::InlineRefWorld = match &config.world {
+        Some(world) => world.as_ref(),
+        None => &store,
+    };
+    let shown = domain::inline_refs::inline_ref_segments(piece, &config.origin, config.team_slug.as_deref(), bare, world);
+    if shown.iter().all(|segment| matches!(segment, domain::inline_refs::InlineShown::Text(_))) {
+        return None;
     }
-    if at < piece.len() {
-        out.push(TextLink { text: piece[at..].to_string(), href: None, chip: None });
-    }
+    let out = shown
+        .into_iter()
+        .map(|segment| match segment {
+            domain::inline_refs::InlineShown::Text(text) => TextLink { text, href: None, chip: None },
+            domain::inline_refs::InlineShown::Link { text, href } => TextLink { text, href: Some(href), chip: None },
+            domain::inline_refs::InlineShown::Chip { text, href, chip } => {
+                inline_chip(&text, href.as_deref(), &chip, config.resolver.as_ref(), cx).unwrap_or(TextLink { text, href: None, chip: None })
+            }
+        })
+        .collect();
     Some(out)
 }
 
@@ -685,6 +652,9 @@ impl HostPlugin for AppMarkdownHost {
 
     /// An issue chip's status glyph in its own tint.
     fn chip_icon(&self, name: &str, size: f32, _color: Hsla) -> Option<gpui::AnyElement> {
+        if let Some((concept, tone)) = name.strip_prefix(TONE_ICON).and_then(|rest| rest.rsplit_once('|')) {
+            return Some(eui_gpui::paint::icons::concept(self, concept, size, tone_color(tone)?));
+        }
         let rest = name.strip_prefix(STATUS_ICON)?;
         let (path, hex) = rest.rsplit_once('|')?;
         let tint = eui_gpui::paint::color::parse_hex(hex)?;
@@ -698,6 +668,9 @@ impl HostPlugin for AppMarkdownHost {
         let mut policy = self.media.url_policy().unwrap_or_default();
         policy.schemes = Some(["https", "http", "mailto", ISSUE_SCHEME, MENTION_SCHEME].map(str::to_string).to_vec());
         policy.allow_private = Some(vec!["*".into()]);
+        if let Some(base) = self.config.borrow().link_base.clone() {
+            policy.link_base = Some(base);
+        }
         Some(policy)
     }
 
@@ -890,6 +863,8 @@ pub(crate) fn store_revision(cx: &App) -> u64 {
         c.team_members.read(cx).revision(),
         c.attachments.read(cx).revision(),
         c.sessions.read(cx).revision(),
+        // #EXP-2742: repo, PR and CI chips.
+        (c.repositories.read(cx).revision(), c.pull_requests.read(cx).revision(), c.ci_runs.read(cx).revision(), c.ci_jobs.read(cx).revision()),
     )
         .hash(&mut h);
     h.finish()
@@ -910,13 +885,11 @@ impl gpui::Global for Surfaces {}
 fn hooks_mark(text: &str, host: &AppMarkdownHost, cx: &App) -> u64 {
     let mut hasher = std::hash::DefaultHasher::new();
     let config = host.config.borrow();
-    if config.resolver.is_some() {
-        for line in text.split('\n') {
-            if let Some(links) = segments(line, &config, cx) {
-                for link in links.iter().filter_map(|l| l.chip.as_ref()) {
-                    link.label.hash(&mut hasher);
-                    link.icon.hash(&mut hasher);
-                }
+    for line in text.split('\n') {
+        if let Some(links) = segments(line, &config, cx) {
+            for link in links.iter().filter_map(|l| l.chip.as_ref()) {
+                link.label.hash(&mut hasher);
+                link.icon.hash(&mut hasher);
             }
         }
     }
@@ -948,11 +921,9 @@ fn leaf(text: &str, highlight: Option<&serde_json::Value>) -> eui_core::NestedNo
 /// #EDE-129: how many find-in-chat matches a view of `source` paints (the
 /// text as [`MarkdownView`] shows it, by the genUI Markdown's rule).
 pub(crate) fn highlight_count(source: &str, autolink: bool, chip_team: Option<&str>, query: &str, cx: &App) -> usize {
-    let source = match chip_team {
-        Some(team_id) => crate::links::chip_prose_links(source, Some(team_id), cx),
-        None => source.to_string(),
-    };
-    eui_gpui::paint::highlight::markdown_highlight_count(&prepare(&source, autolink).0, query)
+    let team = crate::links::surface_team_id(chip_team, cx);
+    let source = crate::links::inline_app_urls(source, team.as_deref(), cx);
+    eui_gpui::paint::highlight::markdown_highlight_count(&prepare(&source, autolink), query)
 }
 
 fn new_surface(id: &SharedString, host: Rc<AppMarkdownHost>, text: &str, highlight: Option<&serde_json::Value>, window: &mut Window, cx: &mut App) -> Entity<SurfaceView> {
@@ -981,11 +952,12 @@ fn new_surface(id: &SharedString, host: Rc<AppMarkdownHost>, text: &str, highlig
 
 impl gpui::RenderOnce for MarkdownView {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let mut source = self.source;
-        if let Some(team_id) = self.chip_team.as_deref() {
-            source = crate::links::chip_prose_links(&source, Some(team_id), cx);
-        }
-        let (text, entities) = prepare(&source, self.autolink);
+        let source = self.source;
+        let chip_team = crate::links::surface_team_id(self.chip_team.as_deref(), cx);
+        let text = match &self.world {
+            Some(specimen) => prepare(&domain::inline_refs::inline_app_urls(&source, &specimen.origin, Some(&specimen.team_slug), specimen.world.as_ref()), self.autolink),
+            None => prepare(&crate::links::inline_app_urls(&source, chip_team.as_deref(), cx), self.autolink),
+        };
         let key = (window.window_handle().window_id(), self.id.clone());
         let team = self.chip_team.clone();
         let surfaces = cx.default_global::<Surfaces>();
@@ -999,7 +971,14 @@ impl gpui::RenderOnce for MarkdownView {
         let resolves = self.resolver.is_some();
         let config = HostConfig {
             resolver: self.resolver,
-            entities,
+            team_slug: match &self.world {
+                Some(specimen) => Some(specimen.team_slug.clone()),
+                None => chip_team.as_deref().and_then(|team| crate::links::chip_team_slug(team, cx)),
+            },
+            team: chip_team,
+            origin: self.world.as_ref().map_or_else(|| crate::links::link_origin(cx), |specimen| specimen.origin.clone()),
+            link_base: self.world.as_ref().map(|specimen| format!("{}/t/{}/", specimen.origin, specimen.team_slug)),
+            world: self.world.as_ref().map(|specimen| specimen.world.clone()),
             images: self.images,
             on_open_issue: self.on_open_issue,
             on_open_link: self.on_open_link,
@@ -1068,18 +1047,6 @@ impl gpui::RenderOnce for MarkdownView {
 mod tests {
     use super::*;
 
-    /// #EDE-65 lane O: a document's bodies share one entity list: a later
-    /// body's chip tokens count on from the bodies before it.
-    #[test]
-    fn a_documents_entity_tokens_number_across_its_bodies() {
-        let token = |n: usize| format!("{TOKEN_OPEN}{n}{TOKEN_CLOSE}");
-        let text = format!("see {} and {} done", token(0), token(1));
-        assert_eq!(renumber_tokens(&text, 3), format!("see {} and {} done", token(3), token(4)));
-        assert_eq!(renumber_tokens(&text, 0), text);
-        let open = format!("half {TOKEN_OPEN}2 open");
-        assert_eq!(renumber_tokens(&open, 5), open, "an unclosed token stays");
-    }
-
     /// A markdown href reaches the OS opener only as http(s) or mailto.
     #[test]
     fn only_web_and_mailto_hrefs_are_openable() {
@@ -1100,18 +1067,10 @@ mod tests {
 
     #[test]
     fn prepare_links_bare_urls_outside_code_and_fences() {
-        let (text, entities) = prepare("see https://x.example/a. and `https://y.example` too\n```\nhttps://z.example\n```", true);
-        assert!(entities.is_empty());
+        let text = prepare("see https://x.example/a. and `https://y.example` too\n```\nhttps://z.example\n```", true);
         assert_eq!(text, "see [https://x.example/a](https://x.example/a). and `https://y.example` too\n```\nhttps://z.example\n```");
-        let (kept, _) = prepare("[a](https://x.example) https://x.example", false);
+        let kept = prepare("[a](https://x.example) https://x.example", false);
         assert_eq!(kept, "[a](https://x.example) https://x.example");
-    }
-
-    #[test]
-    fn prepare_tokenizes_prose_chip_links() {
-        let (text, entities) = prepare("on [Mobile](https://app.example/t/acme/boards/mobile#exp-chip-board) now", false);
-        assert_eq!(text, "on \u{E000}0\u{E001} now");
-        assert_eq!(entities, vec![ProseEntity { label: "Mobile".into(), href: "https://app.example/t/acme/boards/mobile#exp-chip-board".into(), kind: domain::prose_links::ProseChipKind::Board }]);
     }
 
     #[test]

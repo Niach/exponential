@@ -53,6 +53,16 @@ pub enum AppLink {
         screen: String,
         params: std::collections::BTreeMap<String, String>,
     },
+    /// #EXP-2742: a repository's page; `tab` = its `?tab=` (empty = none).
+    Repo { team_slug: String, repo: String, tab: Option<String> },
+    /// #EXP-2742: one pull request (the repo page's Pull requests tab, focused).
+    Pull { team_slug: String, repo: String, number: u64 },
+    /// #EXP-2742: a branch (the Code tab on it); `git_ref` may hold `/`.
+    Branch { team_slug: String, repo: String, git_ref: String },
+    /// #EXP-2742: a commit (the Commits tab at it).
+    Commit { team_slug: String, repo: String, sha: String },
+    /// #EXP-2742: the CI run page; `job_id` = its `?job=` (empty = none).
+    CiRun { team_slug: String, run_id: String, job_id: Option<String> },
     /// Another page on THIS instance: the path as written (query + hash
     /// kept), resolved against the instance origin by the caller.
     App { path: String },
@@ -217,6 +227,87 @@ fn route(team: &str, rest: &[&str], path: &str) -> Option<AppLink> {
             team_slug,
             app_slug: app.to_string(),
         },
+        // #EXP-2742 (inline-refs.json): the repo page, its PRs, branches and
+        // commits, and the CI run page.
+        ["repos", repo] => AppLink::Repo {
+            team_slug,
+            repo: repo.to_string(),
+            tab: query_value(path, "tab"),
+        },
+        ["repos", repo, "pulls", number] if is_pr_number(number) => AppLink::Pull {
+            team_slug,
+            repo: repo.to_string(),
+            number: number.parse().ok()?,
+        },
+        ["repos", repo, "tree", git_ref @ ..] if !git_ref.is_empty() => AppLink::Branch {
+            team_slug,
+            repo: repo.to_string(),
+            git_ref: git_ref.join("/"),
+        },
+        ["repos", repo, "commits", sha] if is_sha(sha) => AppLink::Commit {
+            team_slug,
+            repo: repo.to_string(),
+            sha: sha.to_string(),
+        },
+        ["ci", run] => AppLink::CiRun {
+            team_slug,
+            run_id: run.to_string(),
+            job_id: query_value(path, "job"),
+        },
+        _ => return None,
+    })
+}
+
+/// `[1-9][0-9]*`.
+fn is_pr_number(text: &str) -> bool {
+    !text.is_empty() && !text.starts_with('0') && text.bytes().all(|b| b.is_ascii_digit())
+}
+
+/// `[0-9A-Fa-f]{7,64}`.
+fn is_sha(text: &str) -> bool {
+    (7..=64).contains(&text.len()) && text.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+/// #EXP-2742: one query value (`tab`, `job`), decoded; the last repeat wins;
+/// `None` when absent or empty.
+fn query_value(path: &str, key: &str) -> Option<String> {
+    let q = path.find('?')?;
+    let rest = &path[q + 1..];
+    let query = &rest[..rest.find('#').unwrap_or(rest.len())];
+    let mut found = None;
+    for pair in query.split('&') {
+        let (k, v) = pair.split_once('=').unwrap_or((pair, ""));
+        if strict_decode(k) == key {
+            found = Some(strict_decode(v));
+        }
+    }
+    found.filter(|value| !value.is_empty())
+}
+
+/// #EXP-2742: the in-app path of a route link (`appLinkPath`'s route rows).
+pub fn route_link_path(link: &AppLink) -> Option<String> {
+    let e = encode_uri_component;
+    Some(match link {
+        AppLink::Repo { team_slug, repo, tab } => format!(
+            "/t/{}/repos/{}{}",
+            e(team_slug),
+            e(repo),
+            tab.as_deref().map(|tab| format!("?tab={}", e(tab))).unwrap_or_default()
+        ),
+        AppLink::Pull { team_slug, repo, number } => format!("/t/{}/repos/{}/pulls/{number}", e(team_slug), e(repo)),
+        AppLink::Branch { team_slug, repo, git_ref } => format!(
+            "/t/{}/repos/{}/tree/{}",
+            e(team_slug),
+            e(repo),
+            git_ref.split('/').map(e).collect::<Vec<_>>().join("/")
+        ),
+        AppLink::Commit { team_slug, repo, sha } => format!("/t/{}/repos/{}/commits/{}", e(team_slug), e(repo), e(sha)),
+        AppLink::CiRun { team_slug, run_id, job_id } => format!(
+            "/t/{}/ci/{}{}",
+            e(team_slug),
+            e(run_id),
+            job_id.as_deref().map(|job| format!("?job={}", e(job))).unwrap_or_default()
+        ),
         _ => return None,
     })
 }
@@ -406,6 +497,14 @@ mod tests {
         app_slug: Option<String>,
         screen: Option<String>,
         params: Option<std::collections::BTreeMap<String, String>>,
+        repo: Option<String>,
+        tab: Option<String>,
+        number: Option<u64>,
+        #[serde(rename = "ref")]
+        git_ref: Option<String>,
+        sha: Option<String>,
+        run_id: Option<String>,
+        job_id: Option<String>,
     }
 
     impl FixtureLink {
@@ -454,6 +553,31 @@ mod tests {
                     app_slug: self.app_slug.unwrap(),
                     screen: self.screen.unwrap(),
                     params: self.params.unwrap(),
+                },
+                "repo" => AppLink::Repo {
+                    team_slug: self.team_slug.unwrap(),
+                    repo: self.repo.unwrap(),
+                    tab: self.tab,
+                },
+                "pull" => AppLink::Pull {
+                    team_slug: self.team_slug.unwrap(),
+                    repo: self.repo.unwrap(),
+                    number: self.number.unwrap(),
+                },
+                "branch" => AppLink::Branch {
+                    team_slug: self.team_slug.unwrap(),
+                    repo: self.repo.unwrap(),
+                    git_ref: self.git_ref.unwrap(),
+                },
+                "commit" => AppLink::Commit {
+                    team_slug: self.team_slug.unwrap(),
+                    repo: self.repo.unwrap(),
+                    sha: self.sha.unwrap(),
+                },
+                "ciRun" => AppLink::CiRun {
+                    team_slug: self.team_slug.unwrap(),
+                    run_id: self.run_id.unwrap(),
+                    job_id: self.job_id,
                 },
                 "app" => AppLink::App { path: self.path.unwrap() },
                 "external" => AppLink::External { url: self.url.unwrap() },

@@ -223,6 +223,64 @@ object RepoPage {
         return rows
     }
 
+    /** #EXP-2742 (`focusCases`): the Pull requests tab with a PR link's
+     *  focus: the live tree, plus the focused PR's row last when it is merged
+     *  or closed; `focus` = its row's index (null = none). */
+    data class PrFocus(val rows: List<PrRow>, val focus: Int?)
+
+    fun repoPrFocus(prs: List<Pr>, focus: Int?): PrFocus {
+        val rows = repoPrTree(prs).toMutableList()
+        val target = focus?.let { n -> prs.firstOrNull { it.number == n } }
+        if (target != null && target.state !in LIVE) {
+            rows.add(
+                PrRow(
+                    id = target.id,
+                    number = target.number,
+                    identifier = "#${target.number}",
+                    title = target.title ?: "",
+                    depth = 0,
+                    subtitle = "${target.head} → ${target.base}",
+                    draft = false,
+                    checks = if (target.checksState == "none") null else target.checksState,
+                ),
+            )
+        }
+        val index = if (focus == null) -1 else rows.indexOfFirst { it.number == focus }
+        return PrFocus(rows, index.takeIf { it >= 0 })
+    }
+
+    /** #EXP-2742: what a link opens the repo page on: a PR on Pull requests
+     *  (scrolled into view, highlighted), the Code tab on a branch, the
+     *  Commits tab from a commit. */
+    sealed interface Focus {
+        val tab: String
+
+        data class Pull(val number: Int) : Focus { override val tab get() = TAB_PULLS }
+        data class Branch(val ref: String) : Focus { override val tab get() = TAB_CODE }
+        data class Commit(val sha: String) : Focus { override val tab get() = TAB_COMMITS }
+    }
+
+    /** A synced repository as a link names it. */
+    data class LinkRepo(val slug: String, val fullName: String, val provider: String, val id: String? = null)
+
+    /** #EXP-2738 (`pullLinkCases`): the repository a PR link
+     *  (`/t/<team>/repos/<name>/pulls/<n>`, built from the hosted FULL NAME)
+     *  names: the team's hosted repo whose full name is `<team>/<name>`, else
+     *  its ONE hosted repo whose full name ends in `/<name>` (a renamed team),
+     *  else the repo whose slug is `<name>`; null = none. */
+    fun pullLinkRepo(repos: List<LinkRepo>, teamSlug: String, name: String): LinkRepo? {
+        val hosted = repos.filter { it.provider == PROVIDER_ECODE }
+        hosted.firstOrNull { it.fullName == "$teamSlug/$name" }?.let { return it }
+        val tail = hosted.filter { it.fullName.split('/').last() == name }
+        if (tail.size == 1) return tail[0]
+        return repos.firstOrNull { it.slug == name }
+    }
+
+    /** #EXP-2742 (`repoLinkCases`): the repository a repo, branch or commit
+     *  link names: the slug first (the route key), else [pullLinkRepo]. */
+    fun repoLinkRepo(repos: List<LinkRepo>, teamSlug: String, name: String): LinkRepo? =
+        repos.firstOrNull { it.slug == name } ?: pullLinkRepo(repos, teamSlug, name)
+
     /** The default branch first, then by name (code points). */
     fun repoBranches(branches: List<Pair<String, String>>, defaultBranch: String, prs: List<Pr>): List<BranchRow> {
         fun prOf(name: String): Int? =

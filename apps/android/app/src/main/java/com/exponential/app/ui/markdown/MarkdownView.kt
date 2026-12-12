@@ -57,7 +57,7 @@ import com.exponential.app.domain.ImageActions
 import com.exponential.app.ui.components.ImageActionsBox
 import com.exponential.app.ui.components.imageBytesForSrc
 import com.exponential.app.ui.components.rememberInstanceOrigin
-import com.exponential.app.domain.ProseLinks
+import com.exponential.app.domain.InlineRefs
 import com.exponential.app.domain.classifyAppLink
 import com.exponential.app.ui.apps.APP_THEME_ID
 import com.exponential.app.ui.components.entityConceptIcon
@@ -76,9 +76,10 @@ private val MONO_FONTS = at.exponential.ui.primitives.MarkdownFontResolver { _, 
  * implementation with genUI's catalog `Markdown` (the Exponential UI
  * primitives' `MarkdownView` on the `Markdown` recipes of the app's theme,
  * [MarkdownPainter.styles]); this file only supplies the host hooks
- * (catalog/host.json `markdown`): `#IDENT` refs ([LocalIssueRefs]) and
- * `@email` mentions ([LocalMentions]) as chip segments, the transcript's
- * rewritten in-app links (prose-links.json) as entity chips, links through
+ * (catalog/host.json `markdown`): THE tokenizer's chips (#EXP-2742,
+ * inline-refs.json): `#IDENT` refs ([LocalIssueRefs]), `@email` mentions
+ * ([LocalMentions]) and `~/…` / app links to synced sessions, boards, agents,
+ * repos, PRs, branches, commits and CI runs (entity chips), links through
  * the app-link rule ([LocalAppLinks], app-link.json), `/api/attachments/{id}`
  * images sized from the synced rows ([LocalAttachmentDims]) and pressable
  * through [LocalMarkdownImageClick], attachment links as players or a file
@@ -117,12 +118,19 @@ fun MarkdownView(
     val opener by rememberUpdatedState(LocalAttachmentLinkOpener.current)
     val onImageClick = LocalMarkdownImageClick.current
     val uri = LocalUriHandler.current
-    val shown = rememberChippedProse(markdown)
+    // #EXP-2742 (inline-refs.json): a specimen's own team; else the surface's.
+    val specimen = LocalInlineRefSpecimen.current
+    val links = appLinks ?: specimen?.let { AppLinkHandler(SPECIMEN_ORIGIN, it.team) { _, _ -> } }
+    val world = rememberInlineRefWorld(links, issueRefs, mentions, rows = markdown.contains("~/") || markdown.contains("://"))
+    // (3) bare app URLs that chip read as their `~/` shorthand (display only).
+    val shown = remember(markdown, links, world) {
+        links?.let { InlineRefs.appUrls(markdown, it.origin, it.team, world) } ?: markdown
+    }
     val source = remember(shown, autolink) { AppMarkdown.prepare(shown, autolink) }
     val look = AppMarkdown.look(chat, LocalDensity.current.fontScale)
-    val policy = remember(appLinks) { { href: String -> AppMarkdown.police(href, appLinks) } }
-    val segments = remember(source, issueRefs, mentions, bare) {
-        { piece: String -> AppMarkdown.segments(piece, source, issueRefs, mentions, bare) }
+    val policy = remember(links) { { href: String -> AppMarkdown.police(href, links) } }
+    val segments = remember(links, world, issueRefs, bare, specimen) {
+        { piece: String -> AppMarkdown.segments(piece, links, world, issueRefs, bare, specimen != null) }
     }
     val imageSize = remember(dims) { { src: String -> AppMarkdown.imageSize(src, dims) } }
     val attachments = remember(dims, source) { { href: String -> AppMarkdown.attachment(href, dims, source) } }
@@ -203,13 +211,32 @@ val LocalMarkdownImageClick = compositionLocalOf<((url: String) -> Unit)?> { nul
  */
 val LocalAttachmentLinkOpener = compositionLocalOf<((String) -> Unit)?> { null }
 
-/** A chip's icon: a concept / registry name, or a `status|<glyph>|<argb>` issue status. */
+/** The origin a specimen's links are read against (capture only). */
+private const val SPECIMEN_ORIGIN = "https://app.exponential.at"
+
+/** A chip's icon: a concept / registry name, a `status|<glyph>|<argb>` issue
+ *  status, or a `tone:<tone>:<concept>` (#EXP-2742, inline-refs.json `kinds.tones`). */
 @Composable
 private fun ChipIcon(name: String, size: Float, color: Color) {
     val status = AppMarkdown.statusIcon(name)
-    val vector = if (status != null) ExpIcons.byName(status.first) else entityConceptIcon(name) ?: ExpIcons.byName(name)
+    val toned = AppMarkdown.toneIcon(name)
+    val vector = when {
+        status != null -> ExpIcons.byName(status.first)
+        toned != null -> entityConceptIcon(toned.first) ?: ExpIcons.byConcept(toned.first) ?: ExpIcons.byName(toned.first)
+        else -> entityConceptIcon(name) ?: ExpIcons.byConcept(name) ?: ExpIcons.byName(name)
+    }
     if (vector == null) return
-    Icon(vector, contentDescription = null, tint = status?.second ?: color, modifier = Modifier.size(size.dp))
+    val tint = status?.second ?: toned?.second?.let { toneColor(it, color) } ?: color
+    Icon(vector, contentDescription = null, tint = tint, modifier = Modifier.size(size.dp))
+}
+
+/** inline-refs.json `kinds.tones`: the PR pill's and the CI statuses' colours. */
+private fun toneColor(tone: InlineRefs.Tone, ink: Color): Color = when (tone) {
+    InlineRefs.Tone.Green -> com.exponential.app.ui.theme.DesignTokens.Semantic.Green
+    InlineRefs.Tone.Violet -> com.exponential.app.ui.theme.DesignTokens.Avatar.Violet
+    InlineRefs.Tone.Red -> com.exponential.app.ui.theme.DesignTokens.Semantic.Red
+    InlineRefs.Tone.Blue -> com.exponential.app.ui.theme.DesignTokens.Semantic.Blue
+    InlineRefs.Tone.Muted -> ink.copy(alpha = com.exponential.app.ui.theme.TextEmphasis.Tertiary)
 }
 
 /** catalog/host.json `attachment`: the app's players for video / audio, a file row otherwise. */
@@ -317,33 +344,23 @@ object AppMarkdown {
         return Look(styles, colors, t.radius("md").takeIf { it > 0f } ?: 6f, highlighter)
     }
 
-    /** An entity chip spliced out of the source (prose-links.json). */
-    data class Entity(val label: String, val href: String, val kind: ProseLinks.ChipKind)
-
     /**
-     * The text handed to the painter: every rewritten in-app link
-     * (`[title](url#exp-chip-kind)`) replaced by a private-use token the text
-     * links answer as its entity chip (a markdown link's label never asks the
-     * host), and with [autolink] every bare `http(s)://` url outside code
-     * written as a link. [labels] = each link's label by destination (an
-     * attachment's name).
+     * The text handed to the painter: with [autolink] every bare `http(s)://`
+     * url outside code written as a link (#EXP-2742: an app URL that chips was
+     * already rewritten to its `~/` shorthand, [InlineRefs.appUrls]). [labels]
+     * = each link's label by destination (an attachment's name).
      */
-    class Source(val text: String, val entities: List<Entity>, val labels: Map<String, String>)
+    class Source(val text: String, val labels: Map<String, String>)
 
-    private const val TOKEN_OPEN = ''
-    private const val TOKEN_CLOSE = ''
     private val LINK = Regex("""(?<!!)\[((?:\\.|[^\\\]])*)\]\(([^)\s]+)(?:\s+"[^"]*")?\)""")
-    private val TOKEN = Regex("$TOKEN_OPEN(\\d+)$TOKEN_CLOSE")
     private const val URL_STOPS = " \t<>()[]`\"'"
     private const val URL_TRAILING = ".,;:!?*_~"
 
     fun prepare(markdown: String, autolink: Boolean): Source {
         val labels = HashMap<String, String>()
-        val entities = ArrayList<Entity>()
-        val hasChips = markdown.contains("#exp-chip-")
         val bareUrls = autolink && (markdown.contains("http://", true) || markdown.contains("https://", true))
         for (m in LINK.findAll(markdown)) labels.putIfAbsent(m.groupValues[2], unescape(m.groupValues[1]))
-        if (!hasChips && !bareUrls) return Source(markdown, entities, labels)
+        if (!bareUrls) return Source(markdown, labels)
         var fence: String? = null
         val text = markdown.split("\n").joinToString("\n") { line ->
             val mark = fenceMark(line)
@@ -353,10 +370,10 @@ object AppMarkdown {
                     line
                 }
                 fence != null -> line
-                else -> rewriteLine(line, hasChips, bareUrls, entities)
+                else -> rewriteLine(line)
             }
         }
-        return Source(text, entities, labels)
+        return Source(text, labels)
     }
 
     private fun fenceMark(line: String): String? {
@@ -365,8 +382,8 @@ object AppMarkdown {
         return if (rest.startsWith("```") || rest.startsWith("~~~")) rest.substring(0, 3) else null
     }
 
-    /** One line outside a fence: its code spans kept, chip links tokenized, bare urls linked. */
-    private fun rewriteLine(line: String, chips: Boolean, urls: Boolean, entities: MutableList<Entity>): String {
+    /** One line outside a fence: its code spans and links kept, bare urls linked. */
+    private fun rewriteLine(line: String): String {
         val out = StringBuilder(line.length)
         var at = 0
         while (at < line.length) {
@@ -383,18 +400,12 @@ object AppMarkdown {
             if (ch == '[' && (at == 0 || line[at - 1] != '!')) {
                 val m = LINK.matchAt(line, at)
                 if (m != null) {
-                    val kind = if (chips) ProseLinks.chipKind(m.groupValues[2]) else null
-                    if (kind != null) {
-                        out.append(TOKEN_OPEN).append(entities.size).append(TOKEN_CLOSE)
-                        entities.add(Entity(unescape(m.groupValues[1]), m.groupValues[2], kind))
-                    } else {
-                        out.append(m.value)
-                    }
+                    out.append(m.value)
                     at = m.range.last + 1
                     continue
                 }
             }
-            if (urls && (line.startsWith("http://", at, true) || line.startsWith("https://", at, true))) {
+            if ((line.startsWith("http://", at, true) || line.startsWith("https://", at, true))) {
                 val prev = line.getOrNull(at - 1)
                 val glued = prev != null && (prev.isLetterOrDigit() || prev == '_' || prev == '[' || prev == '<' || prev == '(')
                 if (!glued) {
@@ -436,66 +447,62 @@ object AppMarkdown {
     private const val MENTION_SCHEME = "exp-mention:"
     private const val STATUS_ICON = "status|"
 
+    private const val TONE_ICON = "tone:"
+
     /**
-     * catalog/host.json `textLinks` with chips over one text piece: the
-     * entity tokens, the `#IDENT` refs that resolve (an issue chip: the
-     * identifier + title, the status glyph) and the known `@email`
-     * mentions (the member's name); null = nothing to link.
+     * catalog/host.json `textLinks` with chips over one text piece: #EXP-2742
+     * THE tokenizer's render ([InlineRefs.chipSegments], inline-refs.json
+     * `chipCases`) over [links]' team and [world]: an issue chip (the
+     * identifier mono, the title, the status glyph) opens its issue, a
+     * mention chip is inert, every other chip (repo, PR, branch, commit, CI,
+     * session, board, agent: the icon in its tone) and plain link opens
+     * through the app-link rule; null = nothing to link.
      */
     fun segments(
         piece: String,
-        source: Source,
+        links: AppLinkHandler?,
+        world: InlineRefs.World,
         issueRefs: IssueRefHandler?,
-        mentions: MentionResolver?,
         bare: Boolean,
+        specimen: Boolean = false,
     ): List<MarkdownTextLink>? {
-        class Hit(val start: Int, val end: Int, val link: MarkdownTextLink)
-        val hits = ArrayList<Hit>()
-        if (source.entities.isNotEmpty() && piece.contains(TOKEN_OPEN)) {
-            for (m in TOKEN.findAll(piece)) {
-                val e = source.entities.getOrNull(m.groupValues[1].toInt()) ?: continue
-                hits.add(Hit(m.range.first, m.range.last + 1, MarkdownTextLink(e.label, e.href, MarkdownChip("entity", e.label, e.kind.icon))))
+        val shown = InlineRefs.chipSegments(piece, links?.origin.orEmpty(), links?.team, bare, world)
+        if (shown.all { it is InlineRefs.Shown.Text }) return null
+        return shown.map { segment ->
+            when (segment) {
+                is InlineRefs.Shown.Text -> MarkdownTextLink(segment.text)
+                is InlineRefs.Shown.Link -> MarkdownTextLink(segment.text, segment.href)
+                is InlineRefs.Shown.ChipRef -> {
+                    val chip = segment.chip
+                    when (chip.kind) {
+                        InlineRefs.ChipKind.Issue -> {
+                            val identifier = chip.ident ?: chip.label
+                            val label = if (chip.ident == null) chip.label else chipTitle(chip.label)
+                            val status = issueRefs?.resolve(identifier)?.resolvedStatus
+                            val icon = status?.let { "$STATUS_ICON${it.iconName}|${resolvedStatusColor(it).toArgb()}" }
+                                ?: if (specimen) "${STATUS_ICON}progress-2-4|${com.exponential.app.ui.theme.DesignTokens.Semantic.Yellow.toArgb()}" else null
+                            MarkdownTextLink(segment.text, ISSUE_SCHEME + identifier, MarkdownChip("issue", label, icon, chip.ident))
+                        }
+                        InlineRefs.ChipKind.Mention ->
+                            MarkdownTextLink(segment.text, MENTION_SCHEME + segment.text.drop(1), MarkdownChip("mention", chip.label))
+                        else -> {
+                            val icon = chip.icon?.let { icon -> chip.tone?.let { "$TONE_ICON${it.wire}:$icon" } ?: icon }
+                            MarkdownTextLink(segment.text, segment.href, MarkdownChip("entity", chip.label, icon, chip.ident))
+                        }
+                    }
+                }
             }
         }
-        if (issueRefs != null) {
-            for (match in IssueRefs.findAll(piece, bare)) {
-                val target = issueRefs.resolve(match.identifier) ?: continue
-                val title = chipTitle(target.title)
-                val label = if (title.isEmpty()) target.identifier else "${target.identifier} $title"
-                val icon = target.resolvedStatus?.let { "$STATUS_ICON${it.iconName}|${resolvedStatusColor(it).toArgb()}" }
-                hits.add(
-                    Hit(
-                        match.start,
-                        match.end,
-                        MarkdownTextLink(piece.substring(match.start, match.end), ISSUE_SCHEME + target.identifier, MarkdownChip("issue", label, icon)),
-                    ),
-                )
-            }
-        }
-        if (mentions != null) {
-            for (match in Mentions.findAll(piece)) {
-                val member = mentions.resolve(match.email) ?: continue
-                hits.add(
-                    Hit(
-                        match.start,
-                        match.end,
-                        MarkdownTextLink(piece.substring(match.start, match.end), MENTION_SCHEME + match.email, MarkdownChip("mention", member.name.trim().ifEmpty { match.email })),
-                    ),
-                )
-            }
-        }
-        if (hits.isEmpty()) return null
-        hits.sortBy { it.start }
-        val out = ArrayList<MarkdownTextLink>()
-        var at = 0
-        for (hit in hits) {
-            if (hit.start < at) continue
-            if (hit.start > at) out.add(MarkdownTextLink(piece.substring(at, hit.start)))
-            out.add(hit.link)
-            at = hit.end
-        }
-        if (at < piece.length) out.add(MarkdownTextLink(piece.substring(at)))
-        return out
+    }
+
+    /** `tone:<tone>:<concept>` → the concept and its tone; null = another icon. */
+    fun toneIcon(name: String): Pair<String, InlineRefs.Tone>? {
+        if (!name.startsWith(TONE_ICON)) return null
+        val rest = name.removePrefix(TONE_ICON)
+        val colon = rest.indexOf(':')
+        if (colon < 0) return null
+        val tone = InlineRefs.Tone.of(rest.substring(0, colon)) ?: return null
+        return rest.substring(colon + 1) to tone
     }
 
     /** `status|<glyph>|<argb>` → the glyph and its colour; null = another icon. */

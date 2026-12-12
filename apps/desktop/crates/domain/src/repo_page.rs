@@ -279,6 +279,66 @@ pub fn repo_pr_tree(prs: &[RepoPr]) -> Vec<RepoPrRow> {
     rows
 }
 
+/// #EXP-2742: the Pull requests tab with a PR link's `?pr=` focus: the live
+/// tree, plus the focused PR's row last when it is merged or closed; the
+/// second value = its row's index (`None` = none).
+pub fn repo_pr_focus(prs: &[RepoPr], focus: Option<i64>) -> (Vec<RepoPrRow>, Option<usize>) {
+    let mut rows = repo_pr_tree(prs);
+    if let Some(target) = focus.and_then(|number| prs.iter().find(|pr| pr.number == number)) {
+        if !live(target) {
+            rows.push(RepoPrRow {
+                id: target.id.clone(),
+                number: target.number,
+                identifier: format!("#{}", target.number),
+                title: target.title.clone().unwrap_or_default(),
+                depth: 0,
+                subtitle: format!("{} → {}", target.head, target.base),
+                draft: false,
+                checks: (target.checks_state != "none").then(|| target.checks_state.clone()),
+            });
+        }
+    }
+    let index = focus.and_then(|number| rows.iter().position(|row| row.number == number));
+    (rows, index)
+}
+
+/// A synced repository as the link resolvers read it.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PullLinkRepo {
+    pub slug: String,
+    pub full_name: String,
+    pub provider: String,
+}
+
+/// #EXP-2738: the repository a hosted PR's url (`/t/<team>/repos/<name>/pulls/<n>`,
+/// built from the FULL NAME) names: the team's hosted repo whose full name is
+/// `<team>/<name>`, else its ONE hosted repo whose full name ends in
+/// `/<name>`, else the repo whose slug is `<name>`.
+pub fn pull_link_repo<'a, T>(repos: &'a [T], team_slug: &str, name: &str, key: impl Fn(&T) -> (&str, &str, &str) + Copy) -> Option<&'a T> {
+    let hosted: Vec<&T> = repos.iter().filter(|&repo| key(repo).2 == "ecode").collect();
+    let exact = format!("{team_slug}/{name}");
+    if let Some(repo) = hosted.iter().copied().find(|&repo| key(repo).1 == exact) {
+        return Some(repo);
+    }
+    let tail: Vec<&T> = hosted.iter().copied().filter(|&repo| key(repo).1.rsplit('/').next() == Some(name)).collect();
+    if tail.len() == 1 {
+        return Some(tail[0]);
+    }
+    repos.iter().find(|&repo| key(repo).0 == name)
+}
+
+/// #EXP-2742: the repository a repo, branch or commit link names: the
+/// synced repository whose slug is `<name>`, else [`pull_link_repo`].
+pub fn repo_link_repo<'a, T>(repos: &'a [T], team_slug: &str, name: &str, key: impl Fn(&T) -> (&str, &str, &str) + Copy) -> Option<&'a T> {
+    repos.iter().find(|&repo| key(repo).0 == name).or_else(|| pull_link_repo(repos, team_slug, name, key))
+}
+
+/// The key of a [`PullLinkRepo`]: `(slug, full name, provider)`.
+pub fn pull_link_key(repo: &PullLinkRepo) -> (&str, &str, &str) {
+    (&repo.slug, &repo.full_name, &repo.provider)
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct RepoBranch {
     pub name: String,
@@ -472,6 +532,37 @@ mod tests {
         for case in cases {
             let modes = repo_sync_modes(case["mode"].as_str().unwrap(), case["empty"].as_bool().unwrap());
             let got = serde_json::json!({"modes": modes, "token": repo_sync_needs_token(case["url"].as_str())});
+            assert_eq!(got, case["expected"], "{}", case["name"]);
+        }
+    }
+
+    #[test]
+    fn repo_page_link_cases() {
+        let fixture = fixture();
+        for key in ["pullLinkCases", "repoLinkCases"] {
+            let cases = fixture[key].as_array().unwrap();
+            assert!(!cases.is_empty());
+            for case in cases {
+                let repos: Vec<PullLinkRepo> = serde_json::from_value(case["repos"].clone()).unwrap();
+                let (team, name) = (case["teamSlug"].as_str().unwrap(), case["linkName"].as_str().unwrap());
+                let got = if key == "pullLinkCases" {
+                    pull_link_repo(&repos, team, name, pull_link_key)
+                } else {
+                    repo_link_repo(&repos, team, name, pull_link_key)
+                };
+                assert_eq!(got.map(|repo| repo.slug.as_str()), case["expected"].as_str(), "{key}: {}", case["name"]);
+            }
+        }
+    }
+
+    #[test]
+    fn repo_page_focus_cases() {
+        let fixture = fixture();
+        let cases = fixture["focusCases"].as_array().unwrap();
+        assert!(!cases.is_empty());
+        for case in cases {
+            let (rows, focus) = repo_pr_focus(&prs(&case["prs"]), case["focus"].as_i64());
+            let got = serde_json::json!({"rows": rows.iter().map(|row| row.identifier.clone()).collect::<Vec<_>>(), "focus": focus});
             assert_eq!(got, case["expected"], "{}", case["name"]);
         }
     }

@@ -44,7 +44,7 @@ use eui_gpui::binding::Binding;
 use eui_gpui::view::SurfaceView;
 
 use domain::repo_ci;
-use domain::repo_page::{repo_branches, repo_pr_tree, repo_sync_modes, repo_sync_needs_token, RepoBranch, RepoPr, REPO_PAGE};
+use domain::repo_page::{repo_branches, repo_pr_focus, repo_sync_modes, repo_sync_needs_token, RepoBranch, RepoPr, REPO_PAGE};
 use domain::rows::{CiJobRow, CiRunRow, PullRequestRow};
 
 use crate::navigation::{settings_team_id, Navigation};
@@ -81,6 +81,7 @@ struct PrKey {
     revision: u64,
     branches: Option<Result<Vec<RepoBranch>, String>>,
     default_branch: String,
+    focus: Option<i64>,
 }
 
 /// #EXP-2652: the PR tree and the branches of [`RepoPage::data`].
@@ -216,6 +217,11 @@ pub struct RepoPage {
     screen: bool,
     /// #EXP-2227: the Code + Commits tabs' route state and reads.
     code: super::repo_code::CodeState,
+    /// #EXP-2742 (repo-page.json `focusCases`): a link's PR, highlighted on
+    /// Pull requests (a merged or closed one shown last).
+    focus_pr: Option<i64>,
+    /// #EXP-2742: the focused PR's row still to scroll into view.
+    reveal_pr: bool,
     /// The tab was asked for (a drive, a menu, a pick): the empty-repository
     /// fallback to Pull requests (`repo_tab`) leaves it alone.
     tab_explicit: bool,
@@ -259,14 +265,33 @@ thread_local! {
 
 /// #EXP-2171: a sidebar repository menu's Pull requests / Runs / Settings:
 /// the tab the repository's page opens on next (taken once by the page).
+/// #EXP-2742: a link's PR, branch or commit too (app-link.json OPENING).
 #[derive(Default)]
-struct RepoTabRequest(Option<(String, &'static str)>);
+struct RepoTabRequest(Option<(String, RepoFocus)>);
 
 impl gpui::Global for RepoTabRequest {}
 
+/// #EXP-2742 (app-link.json OPENING): where a link lands on the repo page.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum RepoFocus {
+    /// A tab (`repoTab`); `None` = the page's default.
+    Tab(Option<String>),
+    /// Pull requests, this PR highlighted (merged and closed too).
+    Pull(i64),
+    /// The Code tab on this ref.
+    Branch(String),
+    /// The Commits tab from this commit.
+    Commit(String),
+}
+
 /// Open repository `id`'s page on `tab` (repo-page.json `repoTab`).
 pub(crate) fn request_tab(id: &str, tab: &str, cx: &mut App) {
-    cx.set_global(RepoTabRequest(Some((id.to_string(), domain::repo_page::repo_tab(Some(tab), None)))));
+    request_focus(id, RepoFocus::Tab(Some(tab.to_string())), cx);
+}
+
+/// #EXP-2742: open repository `id`'s page on a link's `focus`.
+pub(crate) fn request_focus(id: &str, focus: RepoFocus, cx: &mut App) {
+    cx.set_global(RepoTabRequest(Some((id.to_string(), focus))));
 }
 
 impl RepoPage {
@@ -377,6 +402,8 @@ impl RepoPage {
             view,
             screen: false,
             code,
+            focus_pr: None,
+            reveal_pr: false,
             tab_explicit,
             focus: cx.focus_handle(),
             outer: None,
@@ -426,6 +453,16 @@ impl RepoPage {
                 }
             }
         }
+        // #EXP-2742: a PR link's row, once laid out, scrolled into view (a
+        // later sync re-renders: no extra draws while it is not there yet).
+        if self.reveal_pr {
+            if self.binding.read(cx).state()["tab"].as_str() != Some("pulls") {
+                self.reveal_pr = false;
+            } else if let Some(done) = self.reveal_focused_pr(cx) {
+                self.reveal_pr = !done;
+                again |= !done;
+            }
+        }
         if again {
             self.settle_tries += 1;
             if self.settle_tries > 20 {
@@ -436,6 +473,34 @@ impl RepoPage {
         } else {
             self.settle_tries = 0;
         }
+    }
+
+    /// #EXP-2742: scroll the focused PR's row to the middle of the outer
+    /// scroller. `Some(true)` = it shows, `Some(false)` = scrolled (check
+    /// again), `None` = not laid out yet.
+    fn reveal_focused_pr(&self, cx: &mut gpui::Context<Self>) -> Option<bool> {
+        let index = self.built.as_ref()?["pulls"].as_array()?.iter().position(|row| row["selected"].as_bool() == Some(true))?;
+        let Some(outer) = self.outer.clone() else { return Some(true) };
+        let view = self.view.read(cx);
+        let id = format!("pr_{index}");
+        let frame = view.placed_nodes().iter().find(|n| !n.removed && n.id == id).and_then(|n| view.frame(n.index)).filter(|frame| frame.h > 0.0)?;
+        let viewport = outer.bounds();
+        let height = f32::from(viewport.size.height);
+        if height <= 0.0 {
+            return None;
+        }
+        let scroll = -f32::from(outer.offset().y);
+        let top = f32::from(view.origin().y) + frame.y - f32::from(viewport.origin.y) + scroll;
+        if top >= scroll && top + frame.h <= scroll + height {
+            return Some(true);
+        }
+        let next = (top - (height - frame.h) / 2.0).clamp(0.0, f32::from(outer.max_offset().y).max(0.0));
+        if (next - scroll).abs() < 1.0 {
+            return Some(true);
+        }
+        let offset = outer.offset();
+        outer.set_offset(gpui::point(offset.x, gpui::px(-next)));
+        Some(false)
     }
 
     /// The tree last built holds a `component` node.
@@ -628,6 +693,7 @@ impl RepoPage {
             revision: self.revision(|c| &c.pull_requests, cx),
             branches: self.fetched.branches.clone(),
             default_branch: default_branch.to_string(),
+            focus: self.focus_pr,
         };
         if let Some((_, rows)) = self.derived_prs.borrow().as_ref().filter(|(at, _)| *at == key) {
             return rows.clone();
@@ -638,12 +704,14 @@ impl RepoPage {
         let pull_rows = self.pull_rows(&repo.id, cx);
         let by_id: HashMap<&str, &PullRequestRow> = pull_rows.iter().map(|pull| (pull.id.as_str(), pull)).collect();
         let prs: Vec<RepoPr> = pull_rows.iter().map(RepoPr::from_row).collect();
-        let pulls: Vec<Value> = repo_pr_tree(&prs)
+        let (tree, focus) = repo_pr_focus(&prs, self.focus_pr);
+        let pulls: Vec<Value> = tree
             .into_iter()
-            .map(|row| {
+            .enumerate()
+            .map(|(index, row)| {
                 let pill = by_id.get(row.id.as_str()).map(|pull| domain::repo_page::merge_pill(pull));
                 let (label, glyph) = pill.map_or((String::new(), ""), |p| (p.label, p.glyph.id()));
-                json!({"key": row.id, "identifier": row.identifier, "title": row.title, "subtitle": row.subtitle, "depth": row.depth, "checks": row.checks, "pill": label, "pillGlyph": glyph})
+                json!({"key": row.id, "identifier": row.identifier, "title": row.title, "subtitle": row.subtitle, "depth": row.depth, "checks": row.checks, "pill": label, "pillGlyph": glyph, "selected": focus == Some(index)})
             })
             .collect();
         let branches = match &self.fetched.branches {
@@ -900,12 +968,37 @@ impl RepoPage {
     }
 
     /// #EXP-2171: a sidebar menu's tab for this repository, taken once.
+    /// #EXP-2742: a link's PR (highlighted), branch (Code on it) or commit
+    /// (Commits from it).
     fn take_tab_request(&mut self, cx: &mut gpui::Context<Self>) {
-        let Some((id, tab)) = cx.try_global::<RepoTabRequest>().and_then(|request| request.0.clone()) else { return };
+        let Some((id, focus)) = cx.try_global::<RepoTabRequest>().and_then(|request| request.0.clone()) else { return };
         if id != self.key && self.repo().is_none_or(|repo| repo.id != id) {
             return;
         }
         cx.set_global(RepoTabRequest(None));
+        self.focus_pr = None;
+        let tab = match focus {
+            RepoFocus::Tab(None) => {
+                cx.notify();
+                return;
+            }
+            RepoFocus::Tab(Some(tab)) => domain::repo_page::repo_tab(Some(&tab), None),
+            RepoFocus::Pull(number) => {
+                self.focus_pr = Some(number);
+                self.reveal_pr = true;
+                self.derived_prs.take();
+                "pulls"
+            }
+            RepoFocus::Branch(r#ref) => {
+                self.code.route = domain::code_view::CodeRoute { kind: domain::code_view::CodeRouteKind::Tree, r#ref, path: String::new(), selection: None, plain: false };
+                "code"
+            }
+            RepoFocus::Commit(sha) => {
+                self.code.commits_ref = sha;
+                self.code.commits_path = String::new();
+                "commits"
+            }
+        };
         self.tab_explicit = true;
         self.binding.update(cx, |binding, cx| binding.update_state(|state| state["tab"] = json!(tab), cx));
     }
@@ -1579,7 +1672,7 @@ impl Render for RepoPage {
         self.take_tab_request(cx);
         self.ensure_code(cx);
         // #EXP-2234 / #EXP-2235: against the last frame's layout.
-        if self.focus_find || self.reveal.is_some() {
+        if self.focus_find || self.reveal.is_some() || self.reveal_pr {
             self.settle_code(window, cx);
         }
         let parts = self.data(cx);
@@ -1710,7 +1803,7 @@ fn pulls_tab(data: &Value) -> Value {
                 meta.push(badge);
             }
             json!({"id": id, "component": "Row",
-                "props": {"title": row["title"], "identifier": row["identifier"], "subtitle": row["subtitle"], "depth": row["depth"], "pressable": true},
+                "props": {"title": row["title"], "identifier": row["identifier"], "subtitle": row["subtitle"], "depth": row["depth"], "pressable": true, "selected": row["selected"].as_bool().unwrap_or(false)},
                 "on": {"press": {"event": {"name": "pr", "context": {"key": row["key"]}}}},
                 // THE PR node ×4 (web `PrNode`): a 12px ring in the success
                 // tone before the identifier.
