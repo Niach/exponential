@@ -22,9 +22,10 @@ import { compareCommitMessages, linkedIssuesOfPullRequest, loadPrPictures, chatU
 import { logicalSessionIds } from "@/lib/sessions/guide-entries"
 import { prDefaultIssueIds } from "@/lib/sessions/pr-issues"
 import {
-  compareChangedPaths,
+  compareChangedFiles,
   missingPlatformPictures,
-  uiPlatformsOfPaths,
+  uiPlatformsOfFiles,
+  type ChangedFile,
   type UiPlatform,
 } from "@/lib/pr-ui-guard"
 import { ForgeError, forgeFor, type Forge, type ForgeRepo } from "@/lib/ecode/forge"
@@ -122,14 +123,14 @@ async function missingUiPictures(args: {
   token: string
   pictures: { label: string; attachmentId: string }[]
 }): Promise<UiPlatform[]> {
-  let paths: string[]
+  let files: ChangedFile[]
   try {
-    paths = await compareChangedPaths(args)
+    files = await compareChangedFiles(args)
   } catch (err) {
     console.warn(`[pr_open] UI picture check skipped for ${args.repo} ${args.base}...${args.head}:`, err)
     return []
   }
-  return missingPlatformPictures(uiPlatformsOfPaths(paths), args.pictures)
+  return missingPlatformPictures(uiPlatformsOfFiles(files), args.pictures)
 }
 
 async function loadRoot(rootId: string): Promise<{ id: string; teamId: string } | null> {

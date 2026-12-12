@@ -100,6 +100,8 @@ export interface WatchdogRun {
   /** #EXP-1617: CI log chunks of deleted teams/jobs removed (hourly). */
   ciLogsFlushed: number
   ciLogsPruned: number
+  /** #EXP-2721: finished CI runs past the CI page's window deleted (hourly). */
+  ciRunsPruned: number
   /** EXP-1706: live PRs whose state the reconciler re-read. */
   prsReconciled: number
   /** #EXP-1797: issues purged from the trash past its retention. */
@@ -1129,6 +1131,13 @@ export async function runWatchdog(now: Date = new Date()): Promise<WatchdogRun> 
       .then((m) => m.sweepOrphanLogs(now))
       .catch((err) => {
         console.error(`[watchdog] CI log sweep failed`, err)
+        return 0
+      }),
+    // #EXP-2721: CI history past the CI page's window (lib/ci/retention.ts).
+    ciRunsPruned: await import(`@/lib/ci/retention`)
+      .then((m) => m.ciRetentionPass(now))
+      .catch((err) => {
+        console.error(`[watchdog] CI retention failed`, err)
         return 0
       }),
     // EXP-1706 (issue-lifecycle.json `reconcile`): a lost `closed` delivery

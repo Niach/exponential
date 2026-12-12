@@ -10,7 +10,7 @@ import { picturesText } from "@exp/domain-contract/merge-train"
 import { messages, pullRequests, sessions } from "@/db/schema"
 import type { Forge, ForgeRepo } from "@/lib/ecode/forge"
 import { loadPrPictures } from "@/lib/pr-pictures"
-import { missingPlatformPictures, uiPlatformsOfPaths, type UiPlatform } from "@/lib/pr-ui-guard"
+import { missingPlatformPictures, uiPlatformsOfFiles, withDecidingPatches, type ChangedFile, type UiPlatform } from "@/lib/pr-ui-guard"
 import { insertMessage } from "@/lib/sessions/messages"
 import type { Tx } from "@/lib/sessions/tx"
 import { generateTxId } from "@/lib/trpc"
@@ -18,18 +18,41 @@ import { supersedePrMerge } from "@/lib/merge-train/messages"
 
 type PrRow = typeof pullRequests.$inferSelect
 
+const FILE_TEXTS_MAX = 64
+const fileTexts = new Map<string, Promise<string | null>>()
+
+/** A file's text at a commit sha, kept (immutable) for the next passes. */
+function readFileAt(forge: Forge, at: ForgeRepo, repositoryId: string, sha: string, path: string): Promise<string | null> {
+  const key = `${repositoryId}:${sha}:${path}`
+  const hit = fileTexts.get(key)
+  if (hit) return hit
+  const read = forge.readFile(at, path, sha)
+  read.catch(() => fileTexts.delete(key))
+  fileTexts.set(key, read)
+  if (fileTexts.size > FILE_TEXTS_MAX) fileTexts.delete(fileTexts.keys().next().value!)
+  return read
+}
+
 /** The UI platforms the PR changes without a labelled result picture;
  *  none for a PR no session opened or a diff the forge cannot read. */
 export async function missingPrPictures(forge: Forge, at: ForgeRepo, pr: PrRow): Promise<UiPlatform[]> {
   if (!pr.rootSessionId) return []
-  let paths: string[]
+  let files: ChangedFile[]
   try {
-    paths = (await forge.files(at, pr.number)).flatMap((file) => (file.previousPath ? [file.path, file.previousPath] : [file.path]))
+    // #EXP-2725: eCode lists no patches; a release bump's few files are
+    // read at the tips' shas, once per sha (the worker asks every pass).
+    const listed = await forge.files(at, pr.number)
+    const tips = new Map<string, Promise<string | null>>()
+    const tip = (branch: string) => tips.get(branch) ?? tips.set(branch, forge.readBranch(at, branch)).get(branch)!
+    files = await withDecidingPatches(listed, async (path, side) => {
+      const sha = await tip(side === `base` ? pr.base : pr.head)
+      return sha ? readFileAt(forge, at, pr.repositoryId, sha, path) : null
+    })
   } catch (err) {
     console.warn(`[merge-train] picture check of #${pr.number} skipped`, err)
     return []
   }
-  const platforms = uiPlatformsOfPaths(paths)
+  const platforms = uiPlatformsOfFiles(files)
   if (platforms.length === 0) return []
   const pictures = await loadPrPictures(pr.rootSessionId, pr.sessionId, {
     pullRequestId: pr.id,
