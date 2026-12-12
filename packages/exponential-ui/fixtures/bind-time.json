@@ -136763,6 +136763,21 @@
                             "surface": "flat",
                             "depth": 0
                           }
+                        },
+                        "visible": {
+                          "@call": "not",
+                          "args": {
+                            "value": {
+                              "@call": "cond",
+                              "args": {
+                                "if": {
+                                  "@path": "/collapsed"
+                                },
+                                "then": true,
+                                "else": false
+                              }
+                            }
+                          }
                         }
                       },
                       {
@@ -137935,27 +137950,6 @@
                           "pressable": true
                         },
                         "children": [
-                          {
-                            "id": "inbox.trailing",
-                            "component": "Box",
-                            "props": {},
-                            "children": [],
-                            "style": {
-                              "display": "flex",
-                              "flexDirection": "row",
-                              "alignItems": "center"
-                            },
-                            "recipe": {
-                              "macro": "Row",
-                              "part": "trailing",
-                              "props": {
-                                "selected": true,
-                                "density": "default",
-                                "surface": "flat",
-                                "depth": 0
-                              }
-                            }
-                          },
                           {
                             "id": "inbox.tip",
                             "component": "Tooltip",

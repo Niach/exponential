@@ -197,7 +197,24 @@ function expandTemplate(
   if (tpl.$wrap !== undefined && decideConditions({ $if: tpl.$wrap }, ctx) === false) return buildNode(tpl, exp, ctx, parentId, undefined).children
   const visible = decided === true ? undefined : decided
   const id = tpl.part === `root` ? exp.source.id : `${parentId}.${tpl.part}`
-  return [buildNode(tpl, exp, ctx, id, visible)]
+  const node = buildNode(tpl, exp, ctx, id, visible)
+  if (tpl.$wrap !== undefined) hoistWrappedVisible(node)
+  return [node]
+}
+
+/** #EXP-2622: a kept `$wrap` part whose every child carries a `visible`
+ *  (a slot child hidden by a dynamic or literal condition) takes it too
+ *  (`or{values}` over several, and-ed with its own), so a hidden child
+ *  leaves no empty wrapper (and no gap) in its row. */
+function hoistWrappedVisible(node: UiNode) {
+  if (node.children.length === 0) return
+  const conds: unknown[] = []
+  for (const child of node.children) {
+    if (child.visible === undefined || child.visible === true) return
+    conds.push(child.visible)
+  }
+  const hoisted = andOf(conds, `or`)
+  node.visible = node.visible === undefined ? hoisted : andOf([node.visible, hoisted], `and`)
 }
 
 const canon = (v: unknown) => JSON.stringify(v)

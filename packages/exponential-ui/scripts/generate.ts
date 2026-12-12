@@ -2613,8 +2613,20 @@ function meterRangeCases(): ComponentCase[] {
   return [{ name: `Meter/range`, node: { id: `heart`, component: `Meter`, props: { label: `Resting`, max: 120, segments: [{ value: 64, tone: `success` }], range: [50, 80] } } }]
 }
 
+/** #EXP-2622: a Row's trailing slot child hidden by a dynamic `visible`
+ *  hands it to the slot's centring wrapper (`$wrap`), so the hidden child
+ *  leaves no empty Box (and no gap) in the row; a foldable head's `trail`
+ *  keeps its fold part, so it stays. */
+function hiddenTrailingCases(): ComponentCase[] {
+  const lock = (): NestedNode => ({ id: `lock`, component: `Icon`, props: { name: `ede-lock`, size: `sm`, label: `Secured` }, visible: { "@call": `cond`, args: { if: { "@path": `/secured` }, then: true, else: false } } })
+  return [
+    { name: `Row/trailing:hidden`, node: { id: `ap`, component: `Row`, props: { title: `Office`, meta: `47%`, icon: `ede-wifi` }, slots: { trailing: lock() } } },
+    { name: `Row/fold:hidden-trailing`, node: { ...foldRow(true), slots: { trailing: lock() } } },
+  ]
+}
+
 function macroCases(all: ComponentCase[]) {
-  return [...all, ...boundMacroCases(), ...avatarBadgeCases(), ...treeGuideCases(), ...authoredStyleCases(), ...omittedPropCases(), ...railCases(), ...foldCases(), ...railFoldCases(), ...treeCases(), ...railTreeCases(), ...messageBubbleCases(), ...meterRangeCases()]
+  return [...all, ...boundMacroCases(), ...avatarBadgeCases(), ...treeGuideCases(), ...authoredStyleCases(), ...omittedPropCases(), ...railCases(), ...foldCases(), ...railFoldCases(), ...treeCases(), ...railTreeCases(), ...messageBubbleCases(), ...meterRangeCases(), ...hiddenTrailingCases()]
     .filter((c) => coreCatalog.components[c.node.component].kind === `macro`)
     .map((c) => {
       const result = reduceNested(c.node, { catalogId: CORE_CATALOG_ID })

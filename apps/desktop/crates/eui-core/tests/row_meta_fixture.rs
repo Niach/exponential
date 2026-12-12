@@ -48,8 +48,11 @@ fn every_row_meta_case_replays() {
         let width = c["width"].as_f64().unwrap() as f32;
         let row = c["row"].as_str().unwrap().to_string();
         let natural = strings(&c["natural"]);
+        // #EXP-2622: `sameEnd` pairs end at the same inline position.
+        let same_end: Vec<Vec<String>> = c.get("sameEnd").and_then(Value::as_array).map(|pairs| pairs.iter().map(strings).collect()).unwrap_or_default();
         let mut ids = natural.clone();
         ids.push(row.clone());
+        ids.extend(same_end.iter().flatten().cloned());
         let narrow = frames(&c["tree"], width, &ids, name);
         let roomy = frames(&c["tree"], wide, &ids, name);
         let r = narrow[&row];
@@ -59,6 +62,10 @@ fn every_row_meta_case_replays() {
             assert!(w.w > 0.0, "{name}: {id} has a width at {wide}");
             assert!((n.w - w.w).abs() <= 0.5, "{name}: {id} keeps its natural width: {} at {width}, {} at {wide}", n.w, w.w);
             assert!(n.x + n.w <= r.x + r.w + 0.5, "{name}: {id} ends inside the row at {width}: {n:?} in {r:?}");
+        }
+        for pair in &same_end {
+            let (a, b) = (narrow[&pair[0]], narrow[&pair[1]]);
+            assert!((a.x + a.w - (b.x + b.w)).abs() <= 0.5, "{name}: {} ends where {} does at {width}: {a:?} vs {b:?}", pair[0], pair[1]);
         }
     }
 }

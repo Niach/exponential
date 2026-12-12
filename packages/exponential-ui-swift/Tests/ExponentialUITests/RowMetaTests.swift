@@ -32,6 +32,12 @@ final class RowMetaTests: XCTestCase {
                 XCTAssertEqual(at.width, free.width, accuracy: 0.5, "\(name): \(id) keeps its natural width")
                 XCTAssertLessThanOrEqual(at.maxX, row.maxX + 0.5, "\(name): \(id) ends inside the row")
             }
+            // #EXP-2622: `sameEnd` pairs end at the same inline position.
+            for pair in (c["sameEnd"]?.array ?? []).map({ ($0.array ?? []).compactMap(\.string) }) where pair.count == 2 {
+                let a = narrow.frame(try XCTUnwrap(narrow.index(of: pair[0]), "\(name): no node \(pair[0])"))
+                let b = narrow.frame(try XCTUnwrap(narrow.index(of: pair[1]), "\(name): no node \(pair[1])"))
+                XCTAssertEqual(a.maxX, b.maxX, accuracy: 0.5, "\(name): \(pair[0]) ends where \(pair[1]) does")
+            }
         }
     }
 }
