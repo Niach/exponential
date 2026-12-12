@@ -31,7 +31,7 @@ const PLAN: Extract<SessionChatRow, { type: `plan` }> = {
   ] as never,
   title: `New composer v4`,
   pages: [
-    page(`Selects below the box`, `The value Selects (team › board, status, device, account, model) move **out of the text box** into a quiet row under it. Only \`+\` and Send stay in the box.`),
+    page(`Selects below the box`, `The value Selects (team › board, status, device, account, model) move out of the text box into a quiet row under it. Only + and Send stay in the box.`),
     page(null, null, `go`),
   ],
   surface: null,
