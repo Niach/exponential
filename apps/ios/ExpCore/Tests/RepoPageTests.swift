@@ -15,6 +15,22 @@ final class RepoPageTests: XCTestCase {
         let rollupCases: [RollupCase]
         let tabCases: [TabCase]
         let syncCases: [SyncCase]
+        let pullLinkCases: [PullLinkCase]
+    }
+
+    private struct LinkRepoJSON: Decodable {
+        let slug: String
+        let fullName: String
+        let provider: String
+        var repo: RepoPage.LinkRepo { RepoPage.LinkRepo(slug: slug, fullName: fullName, provider: provider) }
+    }
+
+    private struct PullLinkCase: Decodable {
+        let name: String
+        let repos: [LinkRepoJSON]
+        let teamSlug: String
+        let linkName: String
+        let expected: String?
     }
 
     private struct TabEntry: Decodable { let id: String; let label: String }
@@ -107,6 +123,16 @@ final class RepoPageTests: XCTestCase {
             .deletingLastPathComponent()          // the repo root
             .appendingPathComponent("packages/domain-contract/fixtures/repo-page.json")
         return try JSONDecoder().decode(Fixture.self, from: Data(contentsOf: url))
+    }
+
+    // #EXP-2738: the repository a PR link names, `pullLinkCases`.
+    func testPullLinkCases() throws {
+        let cases = try fixture().pullLinkCases
+        XCTAssertFalse(cases.isEmpty)
+        for entry in cases {
+            let repo = RepoPage.pullLinkRepo(entry.repos.map(\.repo), teamSlug: entry.teamSlug, name: entry.linkName)
+            XCTAssertEqual(repo?.slug, entry.expected, entry.name)
+        }
     }
 
     func testTreeCases() throws {

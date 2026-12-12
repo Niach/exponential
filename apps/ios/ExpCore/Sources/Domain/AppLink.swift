@@ -27,6 +27,18 @@ public enum AppLink: Equatable, Sendable {
     /// VAPP-218: one screen of a team app (`/t/<team>/apps/<app>/<screen>`),
     /// its query = the screen's params: THE RUN VIEW showing that screen.
     case appScreen(teamSlug: String, appSlug: String, screen: String, params: [String: String])
+    /// #EXP-2742: THE repo page (`/t/<team>/repos/<repo>`), `tab` = the
+    /// query's `tab` (nil = absent or empty). `repo` = the segment as
+    /// written (a slug or a hosted full-name segment, `RepoPage.repoLinkRepo`).
+    case repo(teamSlug: String, repo: String, tab: String?)
+    /// #EXP-2742: a PR on the repo page's Pull requests tab.
+    case pull(teamSlug: String, repo: String, number: Int)
+    /// #EXP-2742: the Code tab on a branch (`tree/<ref…>`).
+    case branch(teamSlug: String, repo: String, ref: String)
+    /// #EXP-2742: the Commits tab from a commit (7 to 64 hex characters).
+    case commit(teamSlug: String, repo: String, sha: String)
+    /// #EXP-2742: THE CI run page, `jobId` = the query's `job`.
+    case ciRun(teamSlug: String, runId: String, jobId: String?)
     /// Another page on this instance, the path as written (query + hash kept).
     case app(path: String)
     /// Open as given (another origin, `mailto:`).
@@ -155,7 +167,9 @@ public enum AppLink: Equatable, Sendable {
              let .session(team, _), let .plan(team, _, _),
              let .chats(team), let .agent(team, _), let .agentHome(team),
              let .inbox(team), let .devices(team), let .settings(team, _),
-             let .appHome(team, _), let .appScreen(team, _, _, _):
+             let .appHome(team, _), let .appScreen(team, _, _, _),
+             let .repo(team, _, _), let .pull(team, _, _), let .branch(team, _, _),
+             let .commit(team, _, _), let .ciRun(team, _, _):
             return team
         case let .app(path):
             let parts = Self.segments(path)
@@ -240,6 +254,19 @@ public enum AppLink: Equatable, Sendable {
             return .appScreen(teamSlug: team, appSlug: parts[3], screen: parts[4], params: screenQueryParams(written))
         case "apps" where count == 4:
             return .appHome(teamSlug: team, appSlug: parts[3])
+        // #EXP-2742 (inline-refs.json): the repo page, its PRs, branches and
+        // commits, and the CI run page.
+        case "repos" where count == 4:
+            return .repo(teamSlug: team, repo: parts[3], tab: queryValue(written, "tab"))
+        case "repos" where count == 6 && parts[4] == "pulls" && isPrNumber(parts[5]):
+            guard let number = Int(parts[5]) else { return .app(path: written) }
+            return .pull(teamSlug: team, repo: parts[3], number: number)
+        case "repos" where count >= 6 && parts[4] == "tree":
+            return .branch(teamSlug: team, repo: parts[3], ref: parts[5...].joined(separator: "/"))
+        case "repos" where count == 6 && parts[4] == "commits" && isSha(parts[5]):
+            return .commit(teamSlug: team, repo: parts[3], sha: parts[5])
+        case "ci" where count == 4:
+            return .ciRun(teamSlug: team, runId: parts[3], jobId: queryValue(written, "job"))
         default:
             return .app(path: written)
         }
@@ -271,6 +298,37 @@ public enum AppLink: Equatable, Sendable {
             found[key] = equals.map { decoded(String(decoding: pair[pair.index(after: $0)...], as: UTF8.self)) } ?? ""
         }
         return found
+    }
+
+    /// ASCII digits not starting with 0.
+    private static func isPrNumber(_ text: String) -> Bool {
+        guard let first = text.unicodeScalars.first, first != "0" else { return false }
+        return text.unicodeScalars.allSatisfy { $0 >= "0" && $0 <= "9" }
+    }
+
+    /// 7 to 64 ASCII hex characters.
+    private static func isSha(_ text: String) -> Bool {
+        let scalars = text.unicodeScalars
+        return (7...64).contains(scalars.count) && scalars.allSatisfy {
+            ($0 >= "0" && $0 <= "9") || ($0 >= "a" && $0 <= "f") || ($0 >= "A" && $0 <= "F")
+        }
+    }
+
+    /// #EXP-2742: one query value (`tab`, `job`) read as `screenQueryParams`
+    /// reads its pairs, the last repeat winning; nil when absent or empty.
+    static func queryValue(_ path: String, _ key: String) -> String? {
+        let bytes = Array(path.utf8)
+        guard let question = bytes.firstIndex(of: UInt8(ascii: "?")) else { return nil }
+        let start = question + 1
+        let end = bytes[start...].firstIndex(of: UInt8(ascii: "#")) ?? bytes.endIndex
+        var found: String?
+        for pair in bytes[start..<end].split(separator: UInt8(ascii: "&"), omittingEmptySubsequences: false) {
+            let equals = pair.firstIndex(of: UInt8(ascii: "="))
+            let rawKey = equals.map { pair[pair.startIndex..<$0] } ?? pair
+            guard decoded(String(decoding: rawKey, as: UTF8.self)) == key else { continue }
+            found = equals.map { decoded(String(decoding: pair[pair.index(after: $0)...], as: UTF8.self)) } ?? ""
+        }
+        return found?.isEmpty == false ? found : nil
     }
 
     /// `decodeURIComponent`, a bad escape kept as written.

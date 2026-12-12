@@ -82,43 +82,19 @@ public func expChipAttributes(baseColor: PlatformColor?) -> [NSAttributedString.
     return attrs
 }
 
-/// Inline issue references (`#MET-115`) — the same interchange form as the web
-/// (`apps/web/src/lib/issue-refs.ts`): plain GFM text, typeable by hand, and
-/// rendered as a tappable pill ONLY when the identifier resolves to an issue in
-/// the local store. Unresolved tokens stay plain text.
+/// Inline issue references (`#MET-115`): plain GFM text, typeable by hand,
+/// rendered as a tappable pill ONLY when the identifier resolves to an issue
+/// in the local store. Unresolved tokens stay plain text. #EXP-2742: the
+/// tokens are ExpCore `InlineRefs`' (inline-refs.json, THE tokenizer ×4).
 public enum IssueRefs {
-    /// Mirrors the web `ISSUE_REF_SOURCE`: `#` not glued to a word or another
-    /// `#`, identifier = `{PREFIX}-{number}`, ending at a token boundary.
-    ///
-    /// `\\w` and `\\d` are spelled out ASCII: ICU's are Unicode, JS's and
-    /// Rust's scan ASCII (`fixtures/issue-refs.json`, #EXP-1674).
-    public static let pattern = "(?<![A-Za-z0-9_#])#([A-Za-z][A-Za-z0-9]*-[0-9]+)(?![A-Za-z0-9_-])"
-
-    /// EXP-760 — mirrors the web `ISSUE_REF_BARE_SOURCE`: the STEERING feeds
-    /// also chip identifiers written WITHOUT the `#` (agents narrate
-    /// `EXP-758`). Display-only and opt-in: the bare alternative needs an
-    /// UPPERCASE prefix (`utf-8` / `x86-64` / `exp-758` never match) and must
-    /// not be glued to a word, a `#` or a `-` (`foo-EXP-1` stays text, while
-    /// `exp/EXP-758` chips). Group 1 is the `#` form, group 2 the bare one.
-    /// Never used for stored text: extraction and auto-relations keep `#`.
-    public static let barePattern =
-        "(?:(?<![A-Za-z0-9_#])#([A-Za-z][A-Za-z0-9]*-[0-9]+)|(?<![A-Za-z0-9_#-])([A-Z][A-Z0-9]*-[0-9]+))(?![A-Za-z0-9_-])"
-
-    // NSRegularExpression is Sendable + documented thread-safe for matching.
-    private static let regex = try! NSRegularExpression(pattern: pattern)
-    private static let bareRegex = try! NSRegularExpression(pattern: barePattern)
-
-    private static func matcher(bare: Bool) -> NSRegularExpression {
-        bare ? bareRegex : regex
-    }
-
-    /// The identifier group that actually fired: `#`-form first, bare second.
-    /// The non-bare regex has a single group, hence the arity guard.
-    private static func identifierRange(_ match: NSTextCheckingResult) -> NSRange {
-        let hashed = match.range(at: 1)
-        if hashed.location != NSNotFound { return hashed }
-        guard match.numberOfRanges > 2 else { return hashed }
-        return match.range(at: 2)
+    /// The issue tokens of `text` (`bare` = EXP-760's bare `EXP-758` too,
+    /// display-only, agent narration). No origin and no team: an URL is still
+    /// a token (a ref inside it stays text) but `~/` never is.
+    static func issueHits(_ text: String, bare: Bool) -> [(range: NSRange, text: String, identifier: String)] {
+        InlineRefs.hits(text, origin: "", team: nil, bare: bare).compactMap { hit in
+            guard case let .issue(token, identifier) = hit.token else { return nil }
+            return (hit.range, token, identifier)
+        }
     }
 
     public struct Match: Sendable {
@@ -143,34 +119,14 @@ public enum IssueRefs {
     public static func matches(in text: String, bare: Bool = false) -> [Match] {
         let ns = text as NSString
         guard ns.length > 0 else { return [] }
-        // Cheap bail-out for the `#`-only contract; bare tokens carry no
-        // sentinel character, so the scan always runs in bare mode.
         if !bare, ns.range(of: "#").location == NSNotFound { return [] }
         let masked = expMaskCodeRegions(text)
-        let maskedNS = masked as NSString
-        // Fail-safe width guard: masking is UTF-16-width preserving, so the
-        // masked string's ranges are meant to map 1:1 onto the original. If a
-        // masking bug ever broke that invariant, applying a masked range to the
-        // original text would raise an uncatchable NSRangeException. Rather than
-        // risk it, decorate nothing — refs render as plain text, never a crash.
-        guard maskedNS.length == ns.length else { return [] }
-        return matcher(bare: bare)
-            .matches(in: masked, range: NSRange(location: 0, length: maskedNS.length))
-            .compactMap {
-                let idRange = identifierRange($0)
-                guard idRange.location != NSNotFound else { return nil }
-                // Substring on the SAME NSString the range came from. Matched
-                // characters are never masked (masked chars are spaces, which
-                // can't be part of a #ID-n match), so the masked token equals
-                // the original token, case intact.
-                let token = maskedNS.substring(with: $0.range)
-                return Match(
-                    range: $0.range,
-                    identifier: maskedNS.substring(with: idRange).uppercased(),
-                    token: token,
-                    isBare: !token.hasPrefix("#")
-                )
-            }
+        // Masking is UTF-16-width preserving; if that ever broke, decorate
+        // nothing rather than risk an uncatchable NSRangeException.
+        guard (masked as NSString).length == ns.length else { return [] }
+        return issueHits(masked, bare: bare).map {
+            Match(range: $0.range, identifier: $0.identifier.uppercased(), token: $0.text, isBare: !$0.text.hasPrefix("#"))
+        }
     }
 
     /// Decorate resolved `#IDENTIFIER` tokens in an already-rendered attributed
@@ -185,7 +141,7 @@ public enum IssueRefs {
     ) -> NSAttributedString {
         guard attributed.length > 0 else { return attributed }
         let ns = attributed.string as NSString
-        let found = regex.matches(in: attributed.string, range: NSRange(location: 0, length: ns.length))
+        let found = issueHits(attributed.string, bare: false)
         guard !found.isEmpty else { return attributed }
 
         var mutable: NSMutableAttributedString?
@@ -212,7 +168,7 @@ public enum IssueRefs {
                 || attrs[.markdownStrikethrough] as? Bool == true {
                 continue
             }
-            let identifier = ns.substring(with: match.range(at: 1)).uppercased()
+            let identifier = match.identifier.uppercased()
             guard let issueId = resolver(identifier) else { continue }
             let status = statusResolver?(identifier)
             var chipAttrs = expChipAttributes(baseColor: attrs[.foregroundColor] as? PlatformColor)

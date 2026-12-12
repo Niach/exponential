@@ -316,6 +316,60 @@ public enum RepoPage {
         return hasCommits == false ? .pulls : .code
     }
 
+    // MARK: - Links (#EXP-2738, #EXP-2742)
+
+    /// #EXP-2742 (app-link.json): what a link opens the repo page on: a PR
+    /// on Pull requests (scrolled into view, highlighted), the Code tab on a
+    /// branch, the Commits tab from a commit.
+    public enum Focus: Hashable, Sendable {
+        case pull(Int)
+        case branch(String)
+        case commit(String)
+
+        /// The tab it opens.
+        public var tab: Tab {
+            switch self {
+            case .pull: .pulls
+            case .branch: .code
+            case .commit: .commits
+            }
+        }
+    }
+
+    /// A synced repository as a link names it.
+    public struct LinkRepo: Equatable, Sendable {
+        public let id: String?
+        public let slug: String
+        public let fullName: String
+        public let provider: String
+
+        public init(id: String? = nil, slug: String, fullName: String, provider: String) {
+            self.id = id
+            self.slug = slug
+            self.fullName = fullName
+            self.provider = provider
+        }
+    }
+
+    /// #EXP-2738 (`pullLinkCases`): the repository a PR link
+    /// (`/t/<team>/repos/<name>/pulls/<n>`, built from the hosted FULL NAME)
+    /// names: the team's hosted repo whose full name is `<team>/<name>`, else
+    /// its ONE hosted repo whose full name ends in `/<name>` (a renamed
+    /// team), else the repo whose slug is `<name>`; nil = none.
+    public static func pullLinkRepo(_ repos: [LinkRepo], teamSlug: String, name: String) -> LinkRepo? {
+        let hosted = repos.filter { $0.provider == "ecode" }
+        if let exact = hosted.first(where: { $0.fullName == "\(teamSlug)/\(name)" }) { return exact }
+        let tail = hosted.filter { $0.fullName.split(separator: "/", omittingEmptySubsequences: false).last.map(String.init) == name }
+        if tail.count == 1 { return tail[0] }
+        return repos.first { $0.slug == name }
+    }
+
+    /// #EXP-2742 (inline-refs.json): the repository a repo, branch or commit
+    /// link names: the slug first (the route key), else `pullLinkRepo`.
+    public static func repoLinkRepo(_ repos: [LinkRepo], teamSlug: String, name: String) -> LinkRepo? {
+        repos.first { $0.slug == name } ?? pullLinkRepo(repos, teamSlug: teamSlug, name: name)
+    }
+
     // MARK: - Sync (#EXP-2176)
 
     /// `none` | `mirror` | `import` (RepositoriesApi's `RepoSyncMode`).

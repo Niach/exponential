@@ -119,7 +119,8 @@ enum AppRoute: Hashable {
     /// requests, Runs or Settings).
     /// #EXP-2227: `tab` nil = `RepoPage.tab(nil, hasCommits)` (Code once a
     /// commit exists).
-    case repo(accountId: String, teamId: String, repositoryId: String, isOwner: Bool, tab: RepoPage.Tab? = nil)
+    /// #EXP-2742: `focus` = a link's PR, branch or commit.
+    case repo(accountId: String, teamId: String, repositoryId: String, isOwner: Bool, tab: RepoPage.Tab? = nil, focus: RepoPage.Focus? = nil)
     /// #EXP-2227 (code-view.json): phones' drill-down from the Code tab: a
     /// folder, a file or Go to file as its own page.
     case repoCode(accountId: String, repo: RepoCodeRepo, route: CodeView.Route)
@@ -1667,9 +1668,9 @@ extension MainNavigator {
         case let .mcpActivity(accountId, teamId):
             McpActivityPage(teamId: teamId)
                 .environment(\.accountId, accountId)
-        case let .repo(accountId, teamId, repositoryId, isOwner, tab):
-            RepoPageView(teamId: teamId, repositoryId: repositoryId, isOwner: isOwner, initialTab: tab)
-                .id("\(repositoryId)/\(tab?.rawValue ?? "")")
+        case let .repo(accountId, teamId, repositoryId, isOwner, tab, focus):
+            RepoPageView(teamId: teamId, repositoryId: repositoryId, isOwner: isOwner, initialTab: tab, focus: focus)
+                .id("\(repositoryId)/\(tab?.rawValue ?? "")/\(focus.map { "\($0)" } ?? "")")
                 .environment(\.accountId, accountId)
         case let .repoCode(accountId, repo, route):
             RepoCodeScreen(repo: repo, route: route)

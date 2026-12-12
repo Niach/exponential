@@ -16,6 +16,9 @@ struct AgentMarkdownContext {
     let httpClient: HTTPClient?
     /// EXP-760: set by the steering screens so resolved issue identifiers chip.
     var issueRefs: AgentIssueRefContext?
+    /// #EXP-2742 styleguide capture only: a fixed world and team for the
+    /// inline chips (`InlineRefsSpecimens`), never the store.
+    var specimenWorld: (team: String, world: InlineRefs.World)?
 }
 
 /// EXP-760 — what the steering feed needs to chip issue identifiers: the run's

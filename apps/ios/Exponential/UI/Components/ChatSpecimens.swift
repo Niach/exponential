@@ -879,6 +879,56 @@ struct MentionPillSpecimens: View {
     }
 }
 
+/// #EXP-2742 `inline-refs` (capture only): agent prose through THE
+/// tokenizer, every chip kind (issue, PR by state, branch, commit, CI run
+/// and job, repo, session, mention) over inline-refs.json's world, and a
+/// link to nothing synced left plain.
+struct InlineRefsSpecimens: View {
+    @Environment(AppDependencies.self) private var deps
+
+    static let world: InlineRefs.World = {
+        var world = InlineRefs.World()
+        let repos = [RepoPage.LinkRepo(id: "r-tools", slug: "tools", fullName: "acme/tools", provider: "ecode")]
+        let pulls: [Int: InlineRefs.Pull] = [
+            106: InlineRefs.Pull(title: "Inline refs", state: "open"),
+            7: InlineRefs.Pull(title: "Old work", state: "merged"),
+            8: InlineRefs.Pull(title: "Dropped", state: "closed"),
+        ]
+        world.issue = { $0 == "EXP-42" ? (identifier: "EXP-42", title: "Fix the flicker") : nil }
+        world.member = { $0 == "ana@acme.dev" ? "Ana" : nil }
+        world.session = { $0 == "s1" ? "Fix the flicker" : nil }
+        world.repos = { repos }
+        world.pull = { _, number in pulls[number] }
+        world.ciRun = { $0 == "r1" ? InlineRefs.CiRunRef(name: "test", number: 42, status: .failed) : nil }
+        world.ciJob = { $0 == "j1" ? InlineRefs.CiJobRef(runId: "r1", name: "gate", status: .failed) : nil }
+        return world
+    }()
+
+    static let lines = [
+        "Opened ~/repos/tools/pulls/106 for #EXP-42 on ~/repos/tools/tree/exp/inline-refs, at ~/repos/tools/commits/9c72e28c6f.",
+        "CI: ~/ci/r1?job=j1 failed in ~/ci/r1; ~/repos/tools/pulls/7 landed, ~/repos/tools/pulls/8 was dropped.",
+        "Everything lives in ~/repos/tools, picked up from ~/sessions/s1. cc @ana@acme.dev",
+        "Not synced here, so a plain link: ~/repos/tools/pulls/404",
+    ]
+
+    private var context: AgentMarkdownContext {
+        AgentMarkdownContext(
+            baseURL: URL(string: "https://app.exponential.at"), accountId: "", httpClient: deps.httpClient,
+            specimenWorld: (team: "acme", world: Self.world)
+        )
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            ForEach(Self.lines, id: \.self) { line in
+                AgentMarkdownText(text: line, context: context)
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("inline-refs-specimen")
+    }
+}
+
 /// #EXP-1662 `plan-page` capture (`-uiTestingStyleguide plan-page`, presented
 /// by the navigator beside `ChatCardsScreen`).
 struct PlanPageSpecimenScreen: View {
