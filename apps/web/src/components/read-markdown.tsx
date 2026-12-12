@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState, type ComponentType, type MouseEvent, type SVGProps } from "react"
+import { useCallback, useEffect, useMemo, useState, type ComponentType, type MouseEvent, type SVGProps } from "react"
 import { AppMarkdown, ICON_COMPONENTS, ImagePreviewDialog, useIsMobile } from "@exp/ui"
 import type { HostPlugin, IconComponent } from "@exponential_app/eui-react"
 import type { MarkdownOptions, TextLinkSegment } from "@exponential_app/eui/web"
@@ -67,6 +67,33 @@ export function inlineRefWorld(
       return job ? { runId: job.runId, name: job.check, status: ciJobStatus(job) } : null
     },
   }
+}
+
+/** #EXP-2742: a counter that moves when the repositories, PRs or CI rows
+ *  sync or change (one bump per frame), so a link's chip appears once its
+ *  row arrives. `active` = the text could hold a link (`~/`, `://`). */
+export function useInlineRefRows(active: boolean): number {
+  const [version, setVersion] = useState(0)
+  useEffect(() => {
+    if (!active || typeof window === `undefined`) return
+    let frame = 0
+    const bump = () => {
+      if (frame) return
+      frame = window.requestAnimationFrame(() => {
+        frame = 0
+        setVersion((n) => n + 1)
+      })
+    }
+    const subs = [repositoryCollection, pullRequestCollection, ciRunCollection, ciJobCollection].map((collection) => {
+      void collection.preload().catch(() => undefined)
+      return collection.subscribeChanges(bump)
+    })
+    return () => {
+      if (frame) window.cancelAnimationFrame(frame)
+      for (const sub of subs) sub.unsubscribe()
+    }
+  }, [active])
+  return version
 }
 
 /** #EXP-2742 (inline-refs.json `proseCases`): read-only Markdown with its
@@ -223,7 +250,7 @@ const appIcon = exponentialUiIcons as (name: string) => IconComponent | undefine
 const appIcons = (name: string) => statusIcon(name) ?? appIcon(name)
 
 /** The app as genUI's Markdown host for one surface. */
-export function useReadMarkdownHost(options: MarkdownOptions, agentProse: boolean, onImagePress?: (src: string) => void): HostPlugin {
+export function useReadMarkdownHost(options: MarkdownOptions, agentProse: boolean, onImagePress?: (src: string) => void, rows = 0): HostPlugin {
   const issueRefs = useIssueRefs()
   const mentions = useMentions()
   const { breaks, density, streaming, imageMaxHeight, selectable } = options
@@ -256,13 +283,16 @@ export function useReadMarkdownHost(options: MarkdownOptions, agentProse: boolea
       },
       textLinks: (piece) => proseSegments(piece, { origin, team, bare: agentProse, world: inlineRefWorld(issueRefs, mentions, refTeamIds(issueRefs), team), issueRefs }),
     } satisfies HostPlugin
-  }, [origin, team, breaks, density, streaming, imageMaxHeight, selectable, onImagePress, issueRefs, mentions, agentProse])
+    // `rows`: the synced rows a link chips from changed (useInlineRefRows).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [origin, team, breaks, density, streaming, imageMaxHeight, selectable, onImagePress, issueRefs, mentions, agentProse, rows])
 }
 
 /** THE read-only Markdown of the app. */
 export function ReadMarkdown({ text, surface = `chat`, ariaLabel, hardBreaks, agentProse = false, streaming, className, highlight }: ReadMarkdownProps) {
   const onLinkClick = useAppLinkClick()
   const [preview, setPreview] = useState<string | null>(null)
+  const rows = useInlineRefRows(text.includes(`~/`) || text.includes(`://`))
   const chipped = useInlineAppUrls(text)
   const shown = agentProse ? linkBareUrls(chipped) : chipped
   const host = useReadMarkdownHost(
@@ -273,7 +303,8 @@ export function ReadMarkdown({ text, surface = `chat`, ariaLabel, hardBreaks, ag
       imageMaxHeight: surface === `document` ? null : CHAT_IMAGE_MAX_HEIGHT,
     },
     agentProse,
-    setPreview
+    setPreview,
+    rows
   )
   const onClickCapture = useCallback(
     (event: MouseEvent<HTMLElement>) => {

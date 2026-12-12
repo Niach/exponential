@@ -3,7 +3,7 @@ import { useNavigate } from "@tanstack/react-router"
 import { CardLinksProvider, type CardLinks } from "@exp/ui"
 import { useIssueRefs } from "@/components/issue-ref-provider"
 import { useMentions } from "@/components/mention-provider"
-import { inlineRefWorld, proseSegments } from "@/components/read-markdown"
+import { inlineRefWorld, proseSegments, useInlineRefRows } from "@/components/read-markdown"
 import { appLinkPath, cardLinkOpens, classifyAppLink, isRoutedAppPath } from "@/lib/app-link"
 
 /** #EXP-1674 (plan-card.json): a chat card's links go through THE classifier;
@@ -15,6 +15,7 @@ export function CardLinksHost({ teamSlug, children }: { teamSlug: string; childr
   const navigate = useNavigate()
   const issueRefs = useIssueRefs()
   const mentions = useMentions()
+  const rows = useInlineRefRows(true)
   const links = useMemo<CardLinks>(
     () => ({
       linkBase: `/t/${encodeURIComponent(teamSlug)}`,
@@ -35,7 +36,9 @@ export function CardLinksHost({ teamSlug, children }: { teamSlug: string; childr
           issueRefs,
         }),
     }),
-    [navigate, issueRefs, mentions, teamSlug]
+    // `rows`: a link's chip appears once its row syncs.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [navigate, issueRefs, mentions, teamSlug, rows]
   )
   return <CardLinksProvider value={links}>{children}</CardLinksProvider>
 }

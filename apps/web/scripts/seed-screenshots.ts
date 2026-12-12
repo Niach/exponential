@@ -1464,7 +1464,7 @@ async function seedSessionTree(ctx: {
       {
         sessionId: ids.coldStart,
         author: `agent`,
-        body: `### Board snapshot cache\n\nThe last rendered board is written to disk on every sync and painted on launch, then replaced in place once the shape catches up.\n\nDeferred the shape subscribe until after the first frame and added a board snapshot cache that paints the last board before sync finishes: 740 ms on the CI device, under the 800 ms target. Filed #${fb3} for the editor's highlighting bundle.`,
+        body: `### Board snapshot cache\n\nThe last rendered board is written to disk on every sync and painted on launch, then replaced in place once the shape catches up.\n\nDeferred the shape subscribe until after the first frame and added a board snapshot cache that paints the last board before sync finishes: 740 ms on the CI device, under the 800 ms target. Filed #${fb3} for the editor's highlighting bundle.\n\nThe cache reads packs through ~/repos/engine/pulls/1 (~/repos/engine/tree/exp/APP-31 at ~/repos/engine/commits/4f2c9e1a7b3d5e60), green on ~/ci/${DEMO_CI_RUN_ID}.`,
         at: minutesAgo(11),
       },
       // #FEED-256: a turn that ended on a lone zero-width space (stored by a
