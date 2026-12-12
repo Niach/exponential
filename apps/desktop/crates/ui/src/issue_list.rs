@@ -720,37 +720,33 @@ impl IssueListView {
                     .child(status_dropdown(issue, &self.team_statuses, cx)),
             )
             // 1fr title (truncating; the 88px floor hands further shrink
-            // pressure to the identifier column — EXP-426).
+            // pressure to the identifier column — EXP-426). #EXP-2555: one
+            // box, the title's own text (no wrapper, no highlight run without
+            // a via-app tail).
             .child(
-                h_flex()
+                div()
                     .flex_1()
                     .min_w(px(88.))
                     .ml_2()
-                    .gap_1p5()
-                    .items_center()
-                    .child(
-                        div()
-                            .flex_shrink(1.)
-                            .text_sm()
-                            .whitespace_nowrap()
-                            .overflow_hidden()
-                            .text_ellipsis()
-                            .child({
-                                // #VAPP-231 (via-app.json): the caption is the title's
-                                // muted tail, so a narrow row cuts it first.
-                                let via_app = crate::comments::synced_app_name(issue.via_app_id.as_deref(), cx);
-                                let tail = domain::via_app::with_via_app("", via_app.as_deref());
-                                let start = issue.title.len();
-                                gpui::StyledText::new(format!("{}{tail}", issue.title)).with_highlights(
-                                    (!tail.is_empty()).then(|| {
-                                        (
-                                            start..start + tail.len(),
-                                            gpui::HighlightStyle { color: Some(cx.theme().muted_foreground), ..Default::default() },
-                                        )
-                                    }),
-                                )
-                            }),
-                    )
+                    .text_sm()
+                    .whitespace_nowrap()
+                    .overflow_hidden()
+                    .text_ellipsis()
+                    .child({
+                        // #VAPP-231 (via-app.json): the caption is the title's
+                        // muted tail, so a narrow row cuts it first.
+                        let via_app = crate::comments::synced_app_name(issue.via_app_id.as_deref(), cx);
+                        let tail = domain::via_app::with_via_app("", via_app.as_deref());
+                        if tail.is_empty() {
+                            gpui::StyledText::new(issue.title.clone())
+                        } else {
+                            let start = issue.title.len();
+                            gpui::StyledText::new(format!("{}{tail}", issue.title)).with_highlights([(
+                                start..start + tail.len(),
+                                gpui::HighlightStyle { color: Some(cx.theme().muted_foreground), ..Default::default() },
+                            )])
+                        }
+                    }),
             )
             // auto labels — the web rounded-full chips, collapsed to bare
             // color dots when the panel is narrow (EXP-439: full chips ate

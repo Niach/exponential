@@ -213,6 +213,8 @@ pub struct Button {
     hover_group_held: bool,
     size: Size,
     content_style: StyleRefinement,
+    /// [`Self::content_style`] was set (a compound control's content box).
+    content_styled: bool,
     icon_size: Option<Size>,
     compact: bool,
     tooltip: Option<(
@@ -266,6 +268,7 @@ impl Button {
             border_edges: Edges::all(true),
             size: Size::Medium,
             content_style: StyleRefinement::default(),
+            content_styled: false,
             icon_size: None,
             tooltip: None,
             tooltip_placement: None,
@@ -306,6 +309,7 @@ impl Button {
     /// retain their normal size-derived content style.
     pub(crate) fn content_style(mut self, style: StyleRefinement, icon_size: Size) -> Self {
         self.content_style = style;
+        self.content_styled = true;
         self.icon_size = Some(icon_size);
         self
     }
@@ -778,7 +782,16 @@ impl RenderOnce for Button {
         // Like an HTML `title`, the tooltip describes the button (unless it
         // is already its name).
         let description = tooltip.filter(|_| !named_by_tooltip);
-        let content = h_flex()
+        // Exponential patch (#EXP-2555): a bare icon button (no label, no
+        // children, no caret, not loading, no compound content style) draws
+        // its icon straight in the root, which centres it the same way: the
+        // label box around it cost an element per icon button per frame
+        // (two per board row).
+        let bare_icon = self.icon.is_some() && self.label.is_none() && children.is_empty() && !self.dropdown_caret && !self.loading && !self.content_styled;
+        let content = if bare_icon {
+            self.icon.map(|icon| icon.with_size(icon_size).into_any_element())
+        } else {
+            Some(h_flex()
             .id("label")
             .size_full()
             .min_w_0()
@@ -813,7 +826,9 @@ impl RenderOnce for Button {
             .when(self.dropdown_caret, |this| {
                 this.when(has_content, |this| this.justify_between())
                     .child(Caret::new(self.size).text_color(normal_style.fg.opacity(0.75)))
-            });
+            })
+            .into_any_element())
+        };
         root.role(self.role.resolve(|| {
             if self.variant.is_link() {
                 Role::Link
@@ -859,7 +874,7 @@ impl RenderOnce for Button {
         .track_focus(&focus_handle)
         .tab_index(self.tab_index)
         .tab_stop(self.tab_stop)
-        .child(content)
+        .children(content)
         // Fade the whole button while loading, so every variant is dimmed by
         // the same amount. Fading `bg`, `border` and `fg` one by one instead
         // only shows up on variants that have a background to begin with:
