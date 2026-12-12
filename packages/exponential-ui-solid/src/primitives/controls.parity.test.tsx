@@ -5,10 +5,19 @@
 // transform), each case builds the React side with `createElement`.
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { act, createElement as h, Fragment } from "react"
-import { expectElementParity, renderReactElement, renderSolidElement, serializeBody } from "../test/parity"
+import { createElement as h, Fragment } from "react"
+import { act } from "../test/act"
+import { expectElementParity, renderReactElement, renderSolidElement, serializeBody } from "../test/element-parity"
 
-const reactModule = async (name: string): Promise<Record<string, any>> => (await import(/* @vite-ignore */ `@exponential_app/eui-react/primitives/${name}`)) as Record<string, any>
+const reactModule = (name: string): Promise<Record<string, any>> => import(/* @vite-ignore */ `@exponential_app/eui-react/primitives/${name}`) as Promise<Record<string, any>>
+// #EXP-2167: every React module loads at collection (top-level await), never
+// inside a test or a hook: a cold load is seconds of a test's 5 s budget.
+const [RC, RSelect, RCommand, lucide] = await Promise.all([
+  Promise.all([`checkbox`, `switch`, `tabs`, `segmented-control`, `collapsible`, `scroll-area`, `avatar`].map(reactModule)).then((mods) => Object.assign({}, ...mods) as Record<string, any>),
+  reactModule(`select`),
+  reactModule(`command`),
+  import(/* @vite-ignore */ `lucide-react`) as Promise<Record<string, any>>,
+])
 
 // ── checkbox · switch · tabs · segmented-control · collapsible · scroll-area · avatar ──
 
@@ -22,13 +31,6 @@ import { ScrollArea } from "./scroll-area"
 import { Avatar, AvatarFallback, AvatarImage } from "./avatar"
 
 describe(`plain controls parity`, () => {
-  let RC: Record<string, any>
-  let lucide: Record<string, any>
-  beforeAll(async () => {
-    RC = Object.assign({}, ...(await Promise.all([`checkbox`, `switch`, `tabs`, `segmented-control`, `collapsible`, `scroll-area`, `avatar`].map(reactModule))))
-    lucide = (await import(/* @vite-ignore */ `lucide-react`)) as Record<string, any>
-  })
-
   const checkboxStates: [string, Record<string, unknown>][] = [
     [`unchecked`, {}],
     [`checked`, { defaultChecked: true }],
@@ -200,10 +202,7 @@ describe(`plain controls parity`, () => {
 import * as SolidSelect from "./select"
 
 describe(`Select parity`, () => {
-  let R: Record<string, any>
-  beforeAll(async () => {
-    R = await reactModule(`select`)
-  })
+  const R = RSelect
   const S = SolidSelect
   const reactItems = (disabledLast = false) => [
     h(R.SelectGroup, { key: `g1` }, h(R.SelectLabel, null, `Fruits`), h(R.SelectItem, { value: `apple` }, `Apple`), h(R.SelectItem, { value: `banana` }, `Banana`)),
@@ -334,8 +333,7 @@ describe(`command parity`, () => {
   ]
   for (const [name, c] of cases) {
     it(name, async () => {
-      const R = await reactModule(`command`)
-      await expectElementParity({ react: commandReact(R, c), solid: commandSolid(c) })
+      await expectElementParity({ react: commandReact(RCommand, c), solid: commandSolid(c) })
     })
   }
 })

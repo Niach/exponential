@@ -4,7 +4,7 @@
 // forced states, dark + rtl.
 
 import { describe, expect, it } from "vitest"
-import { act } from "react"
+import { act } from "../test/act"
 import { PENDING_DELAY_MS } from "@exponential_app/eui"
 import type { NestedNode } from "@exponential_app/eui"
 import components from "@exponential_app/eui/fixtures/catalog-components.json"

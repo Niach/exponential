@@ -7,7 +7,7 @@
 // single Select's value with the chosen option's icon and shows no label.
 
 import { describe, expect, it, vi } from "vitest"
-import { act } from "react"
+import { act } from "../test/act"
 import type { NestedNode } from "@exponential_app/eui"
 import fixture from "@exponential_app/eui/fixtures/select-picker.json"
 import { renderReact, renderSolidSurface, type ParityCase } from "../test/parity"

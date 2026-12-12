@@ -4,24 +4,22 @@
 // show (the copy button after a copy, a live prop change).
 
 import { createElement, type ReactElement } from "react"
+import { act } from "../test/act"
 import { createSignal } from "solid-js"
 import { SPECIMENS as SOLID } from "../../harness/primitives/plain"
-import { expectElementParity, renderReactElement, renderSolidElement, serializeBody, serializeDom } from "../test/parity"
+import { expectElementParity, renderReactElement, renderSolidElement, serializeBody, serializeDom } from "../test/element-parity"
 import { CodeBlockCopyButton, Progress } from "./index"
 
 // The React side's JSX stays out of this package's Solid transform: loaded
-// at run time (see src/test/parity.ts).
+// by path (see src/test/parity.ts).
 const REACT_SPECIMENS = `${import.meta.dirname}/../../../exponential-ui-react/harness/primitives/plain.tsx`
 const REACT_PRIMITIVES = `@exponential_app/eui-react/primitives`
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type AnyComponent = (props: any) => ReactElement
-let react: Record<string, () => ReactElement>
-let R: Record<string, AnyComponent>
-
-beforeAll(async () => {
-  react = ((await import(/* @vite-ignore */ REACT_SPECIMENS)) as { SPECIMENS: Record<string, () => ReactElement> }).SPECIMENS
-  R = (await import(/* @vite-ignore */ REACT_PRIMITIVES)) as Record<string, AnyComponent>
-})
+// #EXP-2167: loaded at collection (top-level await), never inside a test
+// or a hook: a cold load is seconds of a test's 5 s budget.
+const react = ((await import(/* @vite-ignore */ REACT_SPECIMENS)) as { SPECIMENS: Record<string, () => ReactElement> }).SPECIMENS
+const R = (await import(/* @vite-ignore */ REACT_PRIMITIVES)) as Record<string, AnyComponent>
 
 describe(`plain primitives: DOM parity with React`, () => {
   it(`both harnesses define the same specimen ids`, () => {
@@ -42,7 +40,6 @@ describe(`plain primitives: DOM parity with React`, () => {
     }
     
     const r = await renderReactElement(() => createElement(R.CodeBlockCopyButton!, { value: `x` }))
-    const { act } = await import(`react`)
     await act(press)
     const reactDom = serializeBody()
     r.cleanup()

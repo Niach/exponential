@@ -4,6 +4,7 @@
 // negatives, gaps, labels, a full pie, a title), dark + rtl + forced states.
 
 import { describe, expect, it } from "vitest"
+import { act } from "../test/act"
 import type { NestedNode } from "@exponential_app/eui"
 import components from "@exponential_app/eui/fixtures/catalog-components.json"
 import specimens from "@exponential_app/eui/fixtures/specimens.json"
@@ -70,7 +71,6 @@ describe(`Chart DOM parity with React`, () => {
 // dimmed bars/slices, the bigger dot, `data-active` and the tooltip part.
 describe(`Chart DOM parity with React, a highlighted category`, () => {
   const keyed = async (c: ParityCase, keys: string[], highlighted = true) => {
-    const { act } = await import(`react`)
     const r = await renderReact(c)
     const s = await renderSolidSurface(c)
     try {

@@ -5,7 +5,7 @@
 // Solid transform), Solid via JSX.
 
 import { createElement, Fragment } from "react"
-import { expectElementParity, renderElementsBoth } from "../test/parity"
+import { expectElementParity, renderElementsBoth } from "../test/element-parity"
 
 const BUTTON = `inline-flex h-9 items-center justify-center gap-2 rounded-md border border-input px-4 py-2 text-sm font-medium shadow-xs hover:bg-accent`
 const BLOCK = `bg-primary text-primary-foreground rounded-md p-4`

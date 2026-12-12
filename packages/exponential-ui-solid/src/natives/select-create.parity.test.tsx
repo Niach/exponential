@@ -7,7 +7,7 @@
 // Menu's part), and the phone sheet's `title` row (never the popover's).
 
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { act } from "react"
+import { act } from "../test/act"
 import type { NestedNode } from "@exponential_app/eui"
 import fixture from "@exponential_app/eui/fixtures/select-picker.json"
 import { renderReact, renderSolidSurface, type ParityCase } from "../test/parity"

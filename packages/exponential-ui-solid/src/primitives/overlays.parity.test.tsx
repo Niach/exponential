@@ -5,24 +5,22 @@
 // states a single specimen does not show.
 
 import { createElement as h, type ReactElement } from "react"
+import { act } from "../test/act"
 import type { JSX } from "solid-js"
 import { SPECIMENS as SOLID } from "../../harness/primitives/overlays"
-import { expectElementParity, renderReactElement, renderSolidElement, serializeBody } from "../test/parity"
+import { expectElementParity, renderReactElement, renderSolidElement, serializeBody } from "../test/element-parity"
 import * as S from "./index"
 
 // The React side's JSX stays out of this package's Solid transform: loaded
-// at run time (see src/test/parity.ts).
+// by path (see src/test/parity.ts).
 const REACT_SPECIMENS = `${import.meta.dirname}/../../../exponential-ui-react/harness/primitives/overlays.tsx`
 const REACT_PRIMITIVES = `@exponential_app/eui-react/primitives`
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type AnyComponent = (props: any) => ReactElement
-let react: Record<string, () => ReactElement>
-let R: Record<string, AnyComponent>
-
-beforeAll(async () => {
-  react = ((await import(/* @vite-ignore */ REACT_SPECIMENS)) as { SPECIMENS: Record<string, () => ReactElement> }).SPECIMENS
-  R = (await import(/* @vite-ignore */ REACT_PRIMITIVES)) as Record<string, AnyComponent>
-})
+// #EXP-2167: loaded at collection (top-level await), never inside a test
+// or a hook: a cold load is seconds of a test's 5 s budget.
+const react = ((await import(/* @vite-ignore */ REACT_SPECIMENS)) as { SPECIMENS: Record<string, () => ReactElement> }).SPECIMENS
+const R = (await import(/* @vite-ignore */ REACT_PRIMITIVES)) as Record<string, AnyComponent>
 
 const parity = (react: () => ReactElement, solid: () => JSX.Element) => expectElementParity({ react, solid })
 
@@ -368,7 +366,6 @@ describe(`Toaster`, () => {
         }
         await new Promise((res) => setTimeout(res, 0))
       }
-      const { act } = await import(`react`)
       const rr = await renderReactElement(() => h(R.Toaster!, { store: r, touch }))
       const collapsedR = serializeBody()
       await act(expand)

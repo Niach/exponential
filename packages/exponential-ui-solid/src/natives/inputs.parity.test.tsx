@@ -2,9 +2,9 @@
 // fixture case, forced states, dark + rtl, inside a Form, invalid fields,
 // and interactions replayed on both surfaces).
 
-import { describe, it } from "vitest"
+import { describe, expect, it } from "vitest"
 import type { NestedNode } from "@exponential_app/eui"
-import { expectParity, fixtureCases } from "./inputs-parity"
+import { expectParity, fixtureCases, renderPair } from "./inputs-parity"
 
 const COMPONENTS = [`Input`, `Textarea`, `NumberField`, `Checkbox`, `Radio`, `Switch`, `Slider`, `Composer`] as const
 const STATES = [`hover`, `focus`, `pressed`, `checked`, `open`, `disabled`, `invalid`]
@@ -54,6 +54,16 @@ describe(`inputs: inside a Form`, () => {
     expectParity({ tree: form, data: { title: ``, seats: 2, agree: true }, theme: `exponential` }, (root) => {
       fire(root.querySelector(`form`), `submit`)
     }))
+  // #EXP-2167: the 30 ms announce was a wall-clock race (one side spoken,
+  // the other not yet, under load); both snapshots hold it, on any machine.
+  it(`submit: both sides' snapshots hold the announcement`, async () => {
+    const { react, solid } = await renderPair({ tree: form, data: { title: ``, seats: 2, agree: true }, theme: `exponential` }, (root) => {
+      fire(root.querySelector(`form`), `submit`)
+    })
+    const assertive = (dom: string) => dom.slice(dom.indexOf(`data-xui-live="assertive"`)).split(`</div>`)[0]
+    expect(assertive(react)).toContain(`Check the highlighted fields`)
+    expect(assertive(solid)).toContain(`Check the highlighted fields`)
+  })
   it(`disabled Form`, async () => expectParity({ tree: { ...form, props: { disabled: true } } as NestedNode, data: { title: `x`, seats: 2, agree: false } }))
 })
 

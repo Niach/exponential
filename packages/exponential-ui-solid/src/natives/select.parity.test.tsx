@@ -3,7 +3,7 @@
 // hidden native select, invalid, an empty list, host-sourced options).
 
 import { describe, expect, it } from "vitest"
-import { act } from "react"
+import { act } from "../test/act"
 import type { NestedNode } from "@exponential_app/eui"
 import { renderReact, renderSolidSurface, type ParityCase } from "../test/parity"
 import { expectParity, fixtureCases } from "./inputs-parity"
@@ -168,29 +168,30 @@ describe(`select: open popup`, () => {
     expect(solid).toEqual(react)
     expect(react).toEqual([[`XS, S, M`, true], [null, null]])
   })
-  it(`option sections: the unsectioned first, each section's under its heading (#EXP-2161)`, async () => {
-    const rows = async (render: typeof renderReact | typeof renderSolidSurface, wrap: (f: () => Promise<void>) => Promise<void>, props: Record<string, unknown>) => {
-      const r = await render({ tree: sel({ value: `mint`, options: SECTIONED, ...props }), theme: `exponential`, mode: `dark` })
-      try {
-        await wrap(async () => {
-          openIt(r.root)
-          await settle()
-        })
-        const content = r.root.ownerDocument.querySelector<HTMLElement>(`[data-xui-overlay="Select"]`)!
-        return Array.from(content.querySelectorAll(`.xui-Select-item, .xui-Select-sectionHeading`)).map((el) =>
-          el.classList.contains(`xui-Select-sectionHeading`) ? [`heading`, el.textContent, el.getAttribute(`role`)] : [`option`, el.textContent, el.getAttribute(`data-r-join-top`) ?? null, el.getAttribute(`data-r-join-bottom`) ?? null]
-        )
-      } finally {
-        r.cleanup()
-      }
+  // One case per trigger (#EXP-2167: four open popups on both sides in one
+  // test were 1.3 s idle, past the 5 s budget under load).
+  const sectionRows = async (render: typeof renderReact | typeof renderSolidSurface, wrap: (f: () => Promise<void>) => Promise<void>, props: Record<string, unknown>) => {
+    const r = await render({ tree: sel({ value: `mint`, options: SECTIONED, ...props }), theme: `exponential`, mode: `dark` })
+    try {
+      await wrap(async () => {
+        openIt(r.root)
+        await settle()
+      })
+      const content = r.root.ownerDocument.querySelector<HTMLElement>(`[data-xui-overlay="Select"]`)!
+      return Array.from(content.querySelectorAll(`.xui-Select-item, .xui-Select-sectionHeading`)).map((el) =>
+        el.classList.contains(`xui-Select-sectionHeading`) ? [`heading`, el.textContent, el.getAttribute(`role`)] : [`option`, el.textContent, el.getAttribute(`data-r-join-top`) ?? null, el.getAttribute(`data-r-join-bottom`) ?? null]
+      )
+    } finally {
+      r.cleanup()
     }
-    for (const props of [{ triggerVariant: `row` }, { triggerVariant: `button` }, { searchable: true }, { multiple: true, value: `mint,acme:build,acme:unraid` }]) {
-      const react = await rows(renderReact, (f) => act(f), props)
-      const solid = await rows(renderSolidSurface, (f) => f(), props)
-      expect(solid, JSON.stringify(props)).toEqual(react)
-      expect(react.map((r) => r.slice(0, 2)), JSON.stringify(props)).toEqual([[`option`, `mint`], [`heading`, `Acme`], [`option`, `build`], [`option`, `unraid`], [`heading`, `Side project`], [`option`, `build`]])
-    }
-  })
+  }
+  for (const props of [{ triggerVariant: `row` }, { triggerVariant: `button` }, { searchable: true }, { multiple: true, value: `mint,acme:build,acme:unraid` }])
+    it(`option sections ${JSON.stringify(props)}: the unsectioned first, each section's under its heading (#EXP-2161)`, async () => {
+      const react = await sectionRows(renderReact, (f) => act(f), props)
+      const solid = await sectionRows(renderSolidSurface, (f) => f(), props)
+      expect(solid).toEqual(react)
+      expect(react.map((r) => r.slice(0, 2))).toEqual([[`option`, `mint`], [`heading`, `Acme`], [`option`, `build`], [`option`, `unraid`], [`heading`, `Side project`], [`option`, `build`]])
+    })
   it(`multiple: chosen = selected + check, the cursor (the first CHOSEN option, the IDE's multi picker) = hover`, async () => {
     const { react, solid } = await both({ tree: sel({ multiple: true, value: [`sprint`] }) })
     expect(solid).toEqual(react)

@@ -6,19 +6,19 @@
 import { createElement, type FunctionComponent } from "react"
 import { Calendar } from "./calendar"
 import type { CalendarProps } from "./calendar"
-import { expectElementParity } from "../test/parity"
+import { expectElementParity } from "../test/element-parity"
 
 const REACT_CALENDAR = `@exponential_app/eui-react/primitives/calendar`
 type ReactCalendar = { Calendar: FunctionComponent<Record<string, unknown>>; CalendarDayButton: FunctionComponent<Record<string, unknown>> }
-let reactCalendar: ReactCalendar | undefined
-const loadReact = async () => (reactCalendar ??= (await import(/* @vite-ignore */ REACT_CALENDAR)) as ReactCalendar)
+// #EXP-2167: loaded at collection (top-level await), never inside a test:
+// a cold load is seconds of a test's 5 s budget.
+const { Calendar: ReactCalendarComponent } = (await import(/* @vite-ignore */ REACT_CALENDAR)) as ReactCalendar
 
 const d = (y: number, m: number, day: number) => new Date(y, m - 1, day)
 const TODAY = d(2026, 10, 22)
 
 /** One case: the same props on both sides (a factory: fresh Dates each). */
 async function parity(props: () => Record<string, unknown>, wrap?: Record<string, string>, solidProps: () => Record<string, unknown> = props) {
-  const { Calendar: ReactCalendarComponent } = await loadReact()
   await expectElementParity({
     react: () => (wrap ? createElement(`div`, wrap, createElement(ReactCalendarComponent, props())) : createElement(ReactCalendarComponent, props())),
     solid: () => (wrap ? <div {...wrap}><Calendar {...(solidProps() as CalendarProps)} /></div> : <Calendar {...(solidProps() as CalendarProps)} />),

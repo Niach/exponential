@@ -5,6 +5,7 @@
 // dark + rtl + forced states, and the DOM after a pick by click and by keys.
 
 import { describe, expect, it } from "vitest"
+import { act } from "../test/act"
 import type { NestedNode } from "@exponential_app/eui"
 import components from "@exponential_app/eui/fixtures/catalog-components.json"
 import specimens from "@exponential_app/eui/fixtures/specimens.json"
@@ -57,7 +58,6 @@ describe(`ChoiceTiles DOM parity with React`, () => {
 
 /** The DOM after the same input on both sides. */
 async function afterInput(c: ParityCase, input: (root: Element) => void, mustContain?: string): Promise<void> {
-  const { act } = await import(`react`)
   const r = await renderReact(c)
   const s = await renderSolidSurface(c)
   try {

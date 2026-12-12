@@ -5,7 +5,7 @@
 // de-AT (a Monday week start).
 
 import { describe, expect, it } from "vitest"
-import { act } from "react"
+import { act } from "../test/act"
 import fixture from "@exponential_app/eui/fixtures/catalog-components.json"
 import type { NestedNode } from "@exponential_app/eui"
 import { renderReact, renderSolidSurface, serializeDom, type ParityCase } from "../test/parity"

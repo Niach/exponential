@@ -5,8 +5,8 @@
 // trigger label, the search field past 8 options, the avatar column, and
 // the phone sheet with Done.
 
-import { afterEach, describe, expect, it, vi } from "vitest"
-import { act } from "react"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { act } from "../test/act"
 import type { NestedNode } from "@exponential_app/eui"
 import fixture from "@exponential_app/eui/fixtures/select-picker.json"
 import { renderReact, renderSolidSurface, type ParityCase } from "../test/parity"
@@ -151,7 +151,20 @@ describe(`select-picker.json searchCases: the field past 8 options`, () => {
 
 // A row with a picture waits for it (Avatar's 300 ms fallback delay; jsdom
 // never loads it): its initials are asserted where there is none.
+//
+// #EXP-2167: "waits" was a race on the wall clock: a run slower than 300 ms
+// between render and read (load) painted the initials on one side only. The
+// fallback timers (≥ 300 ms) are held for these cases, so the snapshot is
+// the waiting state at any speed; the short timers the settle uses run.
 describe(`select-picker.json avatarCases: the avatar column`, () => {
+  beforeEach(() => {
+    const realWindow = window.setTimeout
+    const realGlobal = globalThis.setTimeout
+    const hold = (real: typeof setTimeout, self: object) => ((fn: () => void, ms?: number, ...args: unknown[]) => ((ms ?? 0) >= 300 ? 0 : Reflect.apply(real, self, [fn, ms, ...args]))) as unknown as typeof setTimeout
+    vi.spyOn(window, `setTimeout`).mockImplementation(hold(realWindow, window))
+    if (realGlobal !== realWindow) vi.spyOn(globalThis, `setTimeout`).mockImplementation(hold(realGlobal, globalThis))
+  })
+  afterEach(() => vi.restoreAllMocks())
   for (const c of fx.avatarCases)
     it(c.name, async () => {
       const { react, solid } = await onBoth({ tree: sel({ multiple: true, options: c.options }) }, () =>

@@ -5,7 +5,7 @@
 // many-page Carousel, dark + rtl).
 
 import { describe, expect, it } from "vitest"
-import { act } from "react"
+import { act } from "../test/act"
 import fixture from "@exponential_app/eui/fixtures/catalog-components.json"
 import type { NestedNode } from "@exponential_app/eui"
 import { expectDomParity, renderReact, renderSolidSurface, serializeDom, type ParityCase } from "../test/parity"

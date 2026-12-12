@@ -5,10 +5,10 @@
 // DOMs are compared.
 
 import { expect } from "vitest"
-import { act } from "react"
+import { act } from "../test/act"
 import fixture from "@exponential_app/eui/fixtures/catalog-components.json"
 import type { NestedNode } from "@exponential_app/eui"
-import { renderReact, renderSolidSurface, serializeDom, type ParityCase } from "../test/parity"
+import { announced, renderReact, renderSolidSurface, serializeDom, type ParityCase } from "../test/parity"
 
 const ID_ATTRS = [`id`, `for`, `aria-controls`, `aria-labelledby`, `aria-describedby`, `aria-activedescendant`]
 const REACT_ID = /_r_([0-9a-z]+)_/g
@@ -36,6 +36,7 @@ export async function renderPair(c: ParityCase, ...interact: Interaction[]): Pro
       await act(async () => {
         await step(r.root)
       })
+    if (interact.length) await act(announced)
     foldReactIds(r.root)
     react = serializeDom(r.root)
   } finally {
@@ -47,6 +48,7 @@ export async function renderPair(c: ParityCase, ...interact: Interaction[]): Pro
       await step(s.root)
       await new Promise((res) => setTimeout(res, 0))
     }
+    if (interact.length) await announced()
     return { react, solid: serializeDom(s.root) }
   } finally {
     s.cleanup()

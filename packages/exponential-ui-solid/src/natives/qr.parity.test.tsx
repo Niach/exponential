@@ -5,10 +5,10 @@
 // that refuses, disabled, forced states, dark + rtl.
 
 import { describe, expect, it } from "vitest"
-import { act } from "react"
+import { act } from "../test/act"
 import type { NestedNode } from "@exponential_app/eui"
 import components from "@exponential_app/eui/fixtures/catalog-components.json"
-import { expectDomParity, renderReact, renderSolidSurface, serializeDom, type ParityCase } from "../test/parity"
+import { announced, expectDomParity, renderReact, renderSolidSurface, serializeDom, type ParityCase } from "../test/parity"
 
 type Case = { name: string; node: NestedNode }
 const MINE = new Set([`QrCode`, `QrScanner`])
@@ -56,7 +56,7 @@ async function expectCameraParity(c: ParityCase, values: string[] = []): Promise
         react.push(v)
         solid.push(v)
       }
-      await new Promise((done) => setTimeout(done, 10))
+      await announced()
     })
     expect(s.root.querySelector(`.xui-QrScanner-feed video`)).not.toBeNull()
     expect(serializeDom(s.root)).toBe(serializeDom(r.root))
