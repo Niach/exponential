@@ -469,6 +469,88 @@ public enum TranscriptGrouping {
         }
     }
 
+    /// #EXP-2741 fixture `ask`: a forwarded ask's leads (eagent rules.json;
+    /// the private ones first) and the starts of its agent-only lines.
+    public enum Ask {
+        public static let leads: [(text: String, kind: AskInput.Kind, private: Bool)] = [
+            ("Proposes a plan in a private chat.", .plan, true),
+            ("Asks a question in a private chat.", .question, true),
+            ("Proposes a plan:", .plan, false),
+            ("Asks: ", .question, false),
+        ]
+        public static let agentLines = [
+            "Decide with exponential_sessions_send(",
+            "Answer with exponential_sessions_send(",
+            "Read it with exponential_sessions(",
+        ]
+    }
+
+    /// #EXP-2741 (`askInputCases`): a relay body that is a child's forwarded
+    /// ask: its kind, private or not, and the text a person reads (the
+    /// agent-only lines dropped).
+    public struct AskInput: Equatable, Sendable {
+        public enum Kind: String, Equatable, Sendable {
+            case plan
+            case question
+        }
+
+        public let kind: Kind
+        public let `private`: Bool
+        public let text: String
+
+        public init(kind: Kind, private: Bool, text: String) {
+            self.kind = kind
+            self.private = `private`
+            self.text = text
+        }
+    }
+
+    public static func askInput(_ body: String) -> AskInput? {
+        guard let lead = Ask.leads.first(where: { body.hasPrefix($0.text) }) else { return nil }
+        let lines = body.split(separator: "\n", omittingEmptySubsequences: false)
+            .filter { line in !Ask.agentLines.contains { line.hasPrefix($0) } }
+        var text = lines.joined(separator: "\n")
+        while let last = text.unicodeScalars.last, CharacterSet.whitespacesAndNewlines.contains(last) {
+            text.unicodeScalars.removeLast()
+        }
+        return AskInput(kind: lead.kind, private: lead.private, text: text)
+    }
+
+    /// A synced message as `askOrigin` reads it.
+    public struct AskMirror: Equatable, Sendable {
+        public let id: String
+        public let body: String
+        public let card: TreeMessageCard?
+        public let createdAt: String
+
+        public init(id: String, body: String, card: TreeMessageCard?, createdAt: String) {
+            self.id = id
+            self.body = body
+            self.card = card
+            self.createdAt = createdAt
+        }
+    }
+
+    /// #EXP-2741 (`askOriginCases`): the origin message id of the relay's
+    /// `ask` mirror among the viewed session's synced messages (same child,
+    /// same body trimmed; the newest by createdAt, then id), else nil.
+    public static func askOrigin(sessionId: String, body: String, messages: [AskMirror]) -> String? {
+        let trimmed = body.trimmingCharacters(in: .whitespacesAndNewlines)
+        var best: (message: AskMirror, origin: String)?
+        for message in messages {
+            guard let card = message.card, card.kind == "ask", card.sessionId == sessionId,
+                  let origin = card.messageId,
+                  message.body.trimmingCharacters(in: .whitespacesAndNewlines) == trimmed
+            else { continue }
+            let newer = best.map {
+                message.createdAt > $0.message.createdAt
+                    || (message.createdAt == $0.message.createdAt && message.id > $0.message.id)
+            } ?? true
+            if newer { best = (message, origin) }
+        }
+        return best?.origin
+    }
+
     public enum FeedRowKind: String, Equatable, Sendable {
         case marker
         case input

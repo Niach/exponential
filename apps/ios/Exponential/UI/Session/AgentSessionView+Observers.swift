@@ -46,7 +46,7 @@ extension AgentSessionView {
                     originSessionId = nil
                     continue
                 }
-                let (link, suggestions, asks, names) = await Task.detached(priority: .utility) {
+                let (link, suggestions, asks, names, relays) = await Task.detached(priority: .utility) {
                     let view = rows.view(now: Date(), focus: id == rows.root.id ? nil : id)
                     // EXP-1323: only a ROOT's own Conversation holds them.
                     let suggestions: [SessionChatRow] = id == rows.root.id
@@ -76,13 +76,14 @@ extension AgentSessionView {
                             names[row.id] = rows.session(id: sessionId)?.title ?? SessionTitle.Copy.untitled
                         }
                     }
-                    return (view.origin, suggestions, asks, names)
+                    return (view.origin, suggestions, asks, names, RelayAsks.read(rows.messages, sessionId: id))
                 }.value
                 transcriptRows = rows
                 originSessionId = link?.sessionId
                 suggestionRows = suggestions
                 if asks != treeAsks { treeAsks = asks }
                 if names != askSessionNames { askSessionNames = names }
+                if relays != relayAsks { relayAsks = relays }
             }
         } catch {}
     }
