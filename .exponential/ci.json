@@ -25,7 +25,7 @@
       "steps": [
         {
           "name": "Install",
-          "run": "export PATH=\"$HOME/.bun/bin:$PATH\"\nbun install --frozen-lockfile"
+          "run": "bash scripts/ci/bun-install.sh"
         },
         {
           "name": "Typecheck",
@@ -51,7 +51,7 @@
       "steps": [
         {
           "name": "Install",
-          "run": "export PATH=\"$HOME/.bun/bin:$PATH\"\nbun install --frozen-lockfile"
+          "run": "bash scripts/ci/bun-install.sh"
         },
         {
           "name": "Contract tests",
@@ -86,7 +86,7 @@
       "steps": [
         {
           "name": "Install",
-          "run": "export PATH=\"$HOME/.bun/bin:$PATH\"\nbun install --frozen-lockfile"
+          "run": "bash scripts/ci/bun-install.sh"
         },
         {
           "name": "Merge train engine",
@@ -102,6 +102,8 @@
       "timeoutMin": 10,
       "paths": [
         "scripts/release/**",
+        "scripts/ci/**",
+        ".github/actions/bun-install/**",
         ".github/hetzner/**",
         ".exponential/ci.json"
       ],
@@ -113,6 +115,10 @@
         {
           "name": "GlitchTip retention",
           "run": "python3 .github/hetzner/test_glitchtip_maintenance.py"
+        },
+        {
+          "name": "bun install retry",
+          "run": "bash scripts/ci/bun-install.test.sh"
         }
       ]
     },
@@ -125,7 +131,7 @@
       "steps": [
         {
           "name": "Install",
-          "run": "export PATH=\"$HOME/.bun/bin:$PATH\"\nbun install --frozen-lockfile"
+          "run": "bash scripts/ci/bun-install.sh"
         },
         {
           "name": "Rewrite gaps",
@@ -155,7 +161,7 @@
       "steps": [
         {
           "name": "Install",
-          "run": "export PATH=\"$HOME/.bun/bin:$PATH\"\nbun install --frozen-lockfile"
+          "run": "bash scripts/ci/bun-install.sh"
         },
         {
           "name": "Shots tests",
@@ -183,7 +189,7 @@
       "steps": [
         {
           "name": "Install",
-          "run": "export PATH=\"$HOME/.bun/bin:$PATH\"\nbun install --frozen-lockfile"
+          "run": "bash scripts/ci/bun-install.sh"
         },
         {
           "name": "uicore tests + typecheck",
@@ -238,7 +244,7 @@
       "steps": [
         {
           "name": "Install",
-          "run": "export PATH=\"$HOME/.bun/bin:$PATH\"\nbun install --frozen-lockfile"
+          "run": "bash scripts/ci/bun-install.sh"
         },
         {
           "name": "Engine TS",
