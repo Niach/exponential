@@ -27,6 +27,11 @@ stall-watch = { path = "../stall-watch" }
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_System_Threading", "Win32_System_SystemInformation"] }
 
+# DESKTOP-2: the hung main thread's own CFI unwind on Linux (already in the
+# binary through crash-monitor's minidump-unwind).
+[target.'cfg(target_os = "linux")'.dependencies]
+framehop = { version = "0.16", default-features = false, features = ["std"] }
+
 [dev-dependencies]
 # #EXP-2653: the wait spans the lag layer names.
 main-wait = { path = "../main-wait" }

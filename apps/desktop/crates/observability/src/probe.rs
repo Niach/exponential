@@ -27,7 +27,7 @@ pub(crate) fn mark_main_thread() {
     let _ = NATIVE.set(crate::native_stack::Target::current());
 }
 
-/// #EXP-2653: the main thread's native stack target (macOS), set once.
+/// #EXP-2653: the main thread's native stack target (macOS, Linux), set once.
 static NATIVE: std::sync::OnceLock<Option<crate::native_stack::Target>> = std::sync::OnceLock::new();
 
 /// Native stacks kept per hang (a 10 s hang samples ~500 times).
@@ -132,7 +132,7 @@ pub struct HangProbe {
     /// the syscall), samples per answer, most first; empty elsewhere.
     pub waits: Vec<(String, u32)>,
     /// #EXP-2653: the main thread's native stacks (return addresses, leaf
-    /// first), samples per stack, most first; macOS only, unnamed
+    /// first), samples per stack, most first; macOS and Linux, unnamed
     /// ([`crate::native_stack::name`] names them off the main thread).
     pub native: Vec<(Vec<u64>, u32)>,
     pub system: SystemSample,
