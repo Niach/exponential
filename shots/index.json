@@ -1800,8 +1800,8 @@
         "file": "shots/ci/ios.webp",
         "width": 828,
         "height": 1800,
-        "bytes": 108658,
-        "sha256": "4c297d55e3e905530d307aaf4f0df4315bbbd523014154e7ea9697aec2eea763"
+        "bytes": 85156,
+        "sha256": "15b96a6a61fd97003ac90d5fa2aa56da278f64e4cfbcb56ef5983018bcaee09a"
       },
       "web": {
         "file": "shots/ci/web.webp",
@@ -1837,8 +1837,8 @@
         "file": "shots/ci-run/ios.webp",
         "width": 828,
         "height": 1800,
-        "bytes": 45894,
-        "sha256": "031b687a82d5ec06d9b927b1748ba9a6381a1e40e87212ed1410d215bb73dded"
+        "bytes": 33944,
+        "sha256": "ff447a58b281dac87e0b223a10c5d5f596bbfaf8de860708b39e47f8ee6979bc"
       },
       "web": {
         "file": "shots/ci-run/web.webp",
@@ -7109,8 +7109,8 @@
         "file": "shots/repo-ci/ios.webp",
         "width": 828,
         "height": 1800,
-        "bytes": 41092,
-        "sha256": "ffb672d4ac0e9616eceffa26487a556a8f916e0a8515567738382c9abfb3591b"
+        "bytes": 54762,
+        "sha256": "e00590975eeb5b626e9cec50287aabd977f1a9c1b888e0d2e500f15c12b5fdb1"
       },
       "web": {
         "file": "shots/repo-ci/web.webp",
