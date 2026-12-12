@@ -13,6 +13,7 @@ import {
   isTeamFullyGranted,
   isTeamVisible,
   reporterFallbackAllowed,
+  reporterReplyAllowed,
   assertTransfersAllowed,
   clampMcpAccessToTeams,
   markOwnChatAccess,
@@ -249,5 +250,23 @@ describe(`reporterFallbackAllowed (NEW-85)`, () => {
       expect(reporterFallbackAllowed(access, null)).toBe(false)
       expect(reporterFallbackAllowed(access, { unattended: false })).toBe(false)
     }
+  })
+})
+
+// #FEED-382: a reporter reply needs full access, or member rights over the
+// issue's whole team (the Assistant, a team agent); a grant never.
+describe(`reporterReplyAllowed (FEED-382)`, () => {
+  const assistant = { ...clampMcpAccessToTeams(FULL_ACCESS, [`ws-a`, `ws-b`], new Map(), `session`), memberRights: true }
+  it(`allows full access anywhere and member rights on a covered team`, () => {
+    expect(reporterReplyAllowed(FULL_ACCESS, `ws-z`)).toBe(true)
+    expect(reporterReplyAllowed(assistant, `ws-a`)).toBe(true)
+    expect(reporterReplyAllowed(assistant, `ws-b`)).toBe(true)
+  })
+  it(`refuses member rights outside its teams and grants without them`, () => {
+    expect(reporterReplyAllowed(assistant, `ws-c`)).toBe(false)
+    const grant = buildMcpAccess({ allTeams: false, teamIds: [`ws-a`], boardIds: [] }, new Map())
+    expect(reporterReplyAllowed(grant, `ws-a`)).toBe(false)
+    const boardOnly = { ...buildMcpAccess({ allTeams: false, teamIds: [], boardIds: [`b-1`] }, new Map([[`b-1`, `ws-a`]])), memberRights: true }
+    expect(reporterReplyAllowed(boardOnly, `ws-a`)).toBe(false)
   })
 })

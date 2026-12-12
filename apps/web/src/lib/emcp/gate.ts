@@ -311,7 +311,12 @@ export async function accessForActingSession(
   const base = moved ? await resolveMcpAccessForGrant(moved, `agent`) : resolved.access
   // #FEED-347: the member's own credential (no OAuth client, no scoped key, no space key).
   const ownCredential = resolved.clientId === null && !resolved.key && !resolved.space
-  return confineMcpAccessToActingSession(base, request, userId, sessionId, ownCredential)
+  const access = await confineMcpAccessToActingSession(base, request, userId, sessionId, ownCredential)
+  // #FEED-382: the member's own credential, or the agent key their launcher
+  // minted (the Assistant's, a team agent's), acts with the member's rights;
+  // an OAuth grant, a scoped personal key or a space key does not.
+  const memberRights = !resolved.clientId && !resolved.space && (!resolved.key || resolved.key.kind === `agent`)
+  return memberRights && !access.full ? { ...access, memberRights: true } : access
 }
 
 /** The team an audit row names: the one team a confined access reaches,

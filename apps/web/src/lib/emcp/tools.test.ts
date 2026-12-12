@@ -2775,6 +2775,50 @@ describe(`exponential_comments_create audience reporter`, () => {
     expect(sql).not.toContain(`wake_on`)
   })
 
+  // #FEED-382: the member's Assistant (a team-confined agent key, member
+  // rights) may email the reporter of an issue in a team it covers; the
+  // same scope without member rights (an OAuth grant, a scoped key) or a
+  // team it does not cover is still refused, with a way to get access.
+  // The mocked issue sits in team `ws-1`, board `proj-1`.
+  const ON_WS_1: McpAccess = {
+    full: false,
+    fullTeamIds: new Set([`ws-1`]),
+    grantedBoardIds: new Set(),
+    visibleTeamIds: new Set([`ws-1`]),
+  }
+
+  it(`allows member rights on a covered team, refuses grants and other teams`, async () => {
+    caller.comments.create.mockResolvedValue({ comment: { id: UUID }, reporterEmailed: true })
+    const assistant: McpAccess = { ...ON_WS_1, origin: `session`, memberRights: true }
+    const ok = await collectTools(USER, null, ALL_MCP_TOOL_GATES, assistant).get(`exponential_comments_create`)!(args)
+    expect(ok.isError).toBeFalsy()
+    expect(caller.comments.create).toHaveBeenCalledWith(expect.objectContaining({ audience: `reporter` }))
+    caller.comments.create.mockClear()
+
+    const otherTeam: McpAccess = {
+      ...assistant,
+      fullTeamIds: new Set([`ws-2`]),
+      visibleTeamIds: new Set([`ws-1`, `ws-2`]),
+      grantedBoardIds: new Set([`proj-1`]),
+    }
+    const boardOnly: McpAccess = { ...assistant, fullTeamIds: new Set(), grantedBoardIds: new Set([`proj-1`]) }
+    for (const access of [{ ...ON_WS_1, origin: `oauth` as const }, { ...ON_WS_1, origin: `apiKey` as const }, otherTeam, boardOnly]) {
+      const result = await collectTools(USER, null, ALL_MCP_TOOL_GATES, access).get(`exponential_comments_create`)!(args)
+      expect(result.isError).toBe(true)
+      expect(result.content[0].text).toContain(`Settings → Security`)
+    }
+    expect(caller.comments.create).not.toHaveBeenCalled()
+  })
+
+  it(`refuses member rights in an unattended session`, async () => {
+    dbRows.current = [ownSession({ parentId: UUID })]
+    const assistant: McpAccess = { ...ON_WS_1, origin: `session`, memberRights: true }
+    const result = await collectTools(USER, SESSION, ALL_MCP_TOOL_GATES, assistant).get(`exponential_comments_create`)!(args)
+    expect(result.isError).toBe(true)
+    expect(result.content[0].text).toContain(`unattended`)
+    expect(caller.comments.create).not.toHaveBeenCalled()
+  })
+
   it(`keeps it for a person's own session, and a team comment for anyone`, async () => {
     caller.comments.create.mockResolvedValue({
       comment: { id: UUID },

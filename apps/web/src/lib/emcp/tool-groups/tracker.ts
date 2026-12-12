@@ -26,7 +26,7 @@ import { inlineImageForContext } from "../inline-image"
 import { listIssueAttachments } from "../handlers/attachments-list"
 import { listReporterComments } from "../handlers/reporter-view"
 import { ALWAYS_LOAD_META } from "../always-load"
-import { assertBoardGranted, assertTeamFullyGranted, assertTeamVisible } from "../scope"
+import { assertBoardGranted, assertTeamFullyGranted, assertTeamVisible, REPORTER_REPLY_DENIED, reporterReplyAllowed } from "../scope"
 import { messageSessionId } from "@/lib/sessions/messages"
 import { caller, commentWireColumns, getLabelContext, getStatusContext, isoDateTime, issueStatusEnumSchema, MAX_INLINE_TEXT_BYTES, page, pageInput, READ_ONLY, resolveIssueId, strictInput, uuidString } from "./shared"
 import type { ToolScope } from "./scope"
@@ -622,14 +622,13 @@ export function registerTrackerTools(scope: ToolScope) {
         // SLOP-4: a reporter reply EMAILS an outside address with text the
         // reporter chose, so it needs a person behind it: never a
         // board-confined OAuth grant or scoped key, never an unattended run.
+        // #FEED-382: the member's own rights confined to teams (the
+        // Assistant, a team agent) may, on an issue of a team they cover.
         // The reporter's OWN reply (NEW-19) is one too; resolveIssueTarget
-        // already takes that fallback only under the same rule (NEW-85).
+        // already takes that fallback only under the full-access rule (NEW-85).
         if (audience === `reporter` || target.kind === `reporter`) {
-          if (!access.full) {
-            throw new Error(
-              `audience "reporter" needs a full-access credential: this connection is confined to chosen teams/boards. Post a team comment instead.`
-            )
-          }
+          const allowed = target.kind === `reporter` ? access.full : reporterReplyAllowed(access, target.ctxIssue.teamId)
+          if (!allowed) throw new Error(REPORTER_REPLY_DENIED)
           const own = await loadCallerSession()
           if (own?.unattended) {
             throw new Error(

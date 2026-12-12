@@ -46,6 +46,12 @@ export interface McpAccess {
    *  it may still move files between the member's own machines
    *  (`assertTransfersAllowed`). Never set for agent trees, OAuth or scoped keys. */
   ownChat?: boolean
+  /** #FEED-382: the credential acts with the member's own rights (their
+   *  cookie, an unscoped or session-bound key of theirs, or the agent key
+   *  their launcher minted for their Assistant or a team agent), however a
+   *  session tree clamped it. Never set for OAuth grants, scoped personal
+   *  keys or space keys: those are app/MCP selections, not the member. */
+  memberRights?: boolean
 }
 
 export const FULL_ACCESS: McpAccess = {
@@ -229,6 +235,22 @@ export function reporterFallbackAllowed(
   caller: { unattended: boolean } | null
 ): boolean {
   return access.full && caller?.unattended !== true
+}
+
+/** #FEED-382: the refusal of a reporter reply (`audience: "reporter"`) on
+ *  an issue outside what this connection may email for. */
+export const REPORTER_REPLY_DENIED =
+  `audience "reporter" emails someone outside the team, so it needs the member's own rights over the issue's whole team: this connection is an app/MCP grant, a scoped API key, or confined to other teams/boards. Send it from the member's own session or their Assistant (in a team it works in), or re-authorize the connection with all teams (Settings → Security for a key). Post a team comment instead.`
+
+/** #FEED-382 (SLOP-4): may this connection email the reporter of an issue in
+ *  `teamId`? Full access may; so may a member-rights credential (the
+ *  Assistant, a team agent, a chat on the member's own key) whose access
+ *  covers the issue's WHOLE team. An OAuth grant or scoped key confined to
+ *  teams/boards never may, nor anything confined away from that team. The
+ *  unattended rule (a person behind it) is checked beside this. */
+export function reporterReplyAllowed(access: McpAccess, teamId: string): boolean {
+  if (access.full) return true
+  return access.memberRights === true && access.fullTeamIds.has(teamId)
 }
 
 export function isTeamVisible(access: McpAccess, teamId: string) {
