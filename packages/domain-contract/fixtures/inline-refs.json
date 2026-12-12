@@ -1,0 +1,1698 @@
+{
+  "$comment": "#EXP-2742 (Danny 2026-12-12, session e21e328e): THE ONE TOKENIZER of inline references ×4. It replaces the scanners of issue-refs.json (`#IDENT`), prose-links.json (bare app URLs) and lib/mention-refs.ts (`@email`, no fixture until now) and the per-platform text-to-chip steps: web lib/inline-refs.ts, desktop domain::inline_refs, iOS ExpCore InlineRefs.swift, Android domain/InlineRefs.kt replay `cases`, `chipCases` and `proseCases` comparing the WHOLE output. app-link.json stays THE router (its `classifyAppLink` names every link token). (1) TOKENIZE `inlineRefs(text, {origin, team, bare})` (`cases`; `origin` and `team` from the top level unless a case sets them, `bare` false unless set) = the text as segments, plain text and TOKENS, that concatenate back to the text; `tokens` = the tokens in order. Scan left to right; at each position try LINK, then MENTION, then ISSUE; the first that matches is a token and the scan resumes after it, else the scan moves one character on. Word characters, letters and digits are ASCII ONLY: any other character is a boundary. LINK: a candidate starts at `http://` or `https://` (any case) or `~/`, whose previous character is not an ASCII word character, `[`, `<`, or the `(` of `](`; a `~/` also not after `/`, `.`, `-` or `~`. It runs up to an ASCII space, tab, CR, LF or any of `<>()[]`\"'` and its backtick, then drops trailing `.,;:!?*_~`. `classifyAppLink(candidate, origin, team)` names it: an `http(s)` candidate that classifies `external` = token `{kind: url, text}` (a plain link); `ignore` = no token; any in-app kind (`app` included) = token `{kind: link, text, link}`. A `~/` candidate is a token only when it classifies as a ROUTE kind (not `app`, not `ignore`), so `cd ~/code` stays prose; without a team it never is. MENTION: at `@`: the local part = the run of `[A-Za-z0-9._%+-]` after it (at least one), then `@`, then the domain = the LONGEST prefix of the following run of `[A-Za-z0-9.-]` that is `X.L` with X non-empty and L two or more ASCII letters; token `{kind: mention, text, email}` (`email` = the text after the first `@`, as written; members match lowercased). No match = no token at this `@`. ISSUE: `#` not glued to an ASCII word character or another `#`, then `{PREFIX}-{number}` (a letter, letters or digits, `-`, digits; any case), ending at a boundary (no ASCII word character or `-` after it). With `bare` (agent narration only, display-only, never stored) also an identifier with no `#` whose prefix is UPPERCASE, not glued to an ASCII word character, `#` or `-` (`/` before it is fine). Token `{kind: issue, text, identifier}` (`identifier` = the text without its `#`). WHERE IT RUNS: on TEXT RUNS only, never code (a code span, a fence), a markdown link's label or destination, or an autolink: genUI Markdown's `textLinks` pieces (markdown-text-links.json; a bare http(s) URL never reaches it, see (3)) and a `hostLinks` Text's whole text (a Row subtitle, a card). Display only: descriptions, comments and their editors keep their bytes. (2) CHIP `inlineRefSegments(text, opts, world)` (`chipCases`, the `world` = the viewer's SYNCED rows) = the render: a plain string (adjacent text merged), `{text, href}` = a plain link, or `{text, href?, chip: {kind, icon?, ident?, label, tone?}}` = THE genUI inline Chip (catalog/host.json markdown: the icon, the ident in mono, the label; `tone` colours the icon: `kinds.tones`). A token whose target is not synced, or whose team is not `team` (case-insensitive), stays a plain link (`url` and route kinds without a chip kind too); an issue or mention that does not resolve stays text. Chip by kind (`kinds`): issue token, or a link of kind issue/issueRef = `issue` (world `issues` by the UPPERCASED identifier): ident = the identifier, label = the title, icon `status` = the issue's status glyph in its colour; a blank title = label the identifier, no ident; href = the link as written, `~/issues/<IDENTIFIER>` for a token (opens in the ISSUE's team, #EXP-2664). mention = `mention` (world `members` by lowercased email): label `@<name>`, `@<email>` when the name is blank; no icon, no href: it opens nothing. session = label the title, `Session` when blank. board, agent = the name. repo, pull, branch, commit = the repository by repo-page.json `pullLinkRepo(world.repos, team, link.repo)` (a hosted repo's full-name segment wins over a slug, #EXP-2738); repo = label the full name; pull = the PR of that repository and number (world `pulls`, `repo` = its slug): ident `#<n>`, label the title (blank = label `#<n>`, no ident), icon + tone by `state` (`kinds.pull.states`, the PR pill's colours); branch = label `ref`; commit = label the sha's first 7 characters lowercased. ciRun = `ci` (world `ciRuns`; `status` = ci-run.ts `ciRunStatus`/`ciJobStatus`): with a `jobId` naming a job OF THAT RUN (world `ciJobs`) label = the job's check name and its status, else `<run name> #<number>` and the run's status; icon + tone = `kinds.ci.statuses`. Every other route kind (plan, settings, inbox, app…) = a plain link. A chip's tap opens its href through THE opener (app-link.json OPENING; `~/` = the surface's linkBase). In the IDE a repo or PR chip opens the in-app repo page, never GitHub. (3) BARE APP URLS IN MARKDOWN `inlineAppUrls(markdown, origin, team, world)` (`proseCases`): genUI Markdown never asks `textLinks` about a bare URL, so before parsing every read-only Markdown (descriptions, comments, chats, plans, results; display only) a bare http(s) URL whose LINK token CHIPS (2) is rewritten to its team shorthand: `~/` + the path after `/t/<team>/` with its query, without its hash; the tokenizer then chips it in its text run. THE SCAN, line by line (prose-links.json's): a line whose first non-space characters (at most 3 spaces) are three backticks or tildes opens a fence, closed by a line starting the same way; fenced lines stay as written (an unclosed fence runs to the end); in other lines a run of n backticks opens a code span closed by the next run of exactly n (no such run = plain text); a span stays as written; elsewhere the URL candidates of (1). Anything else stays as written (no team = nothing changes). SUPERSEDES issue-refs.json, prose-links.json and their `#exp-chip-` link markers (`proseChipKind`): each platform drops its own scanner once it replays this file; the old fixtures are deleted with the last one.",
+  "origin": "https://app.exponential.at",
+  "team": "acme",
+  "kinds": {
+    "issue": {
+      "icon": "status"
+    },
+    "mention": {},
+    "session": {
+      "icon": "coding-running",
+      "blank": "Session"
+    },
+    "board": {
+      "icon": "nav-boards"
+    },
+    "agent": {
+      "icon": "settings-agents"
+    },
+    "repo": {
+      "icon": "ui-repository"
+    },
+    "pull": {
+      "states": {
+        "open": {
+          "icon": "pr-open",
+          "tone": "green"
+        },
+        "merged": {
+          "icon": "pr-merged",
+          "tone": "violet"
+        },
+        "closed": {
+          "icon": "pr-closed",
+          "tone": "red"
+        },
+        "draft": {
+          "icon": "pr-draft",
+          "tone": "muted"
+        }
+      }
+    },
+    "branch": {
+      "icon": "ui-branch"
+    },
+    "commit": {
+      "icon": "ui-commit",
+      "shaLength": 7
+    },
+    "ci": {
+      "statuses": {
+        "queued": {
+          "icon": "ci-queued",
+          "tone": "muted"
+        },
+        "running": {
+          "icon": "ci-running",
+          "tone": "blue"
+        },
+        "passed": {
+          "icon": "ci-passed",
+          "tone": "green"
+        },
+        "failed": {
+          "icon": "ci-failed",
+          "tone": "red"
+        },
+        "cancelled": {
+          "icon": "ci-skipped",
+          "tone": "muted"
+        }
+      }
+    },
+    "tones": {
+      "green": "the success colour (the open PR pill)",
+      "violet": "the merged colour (the merged PR pill)",
+      "red": "the danger colour",
+      "blue": "the info colour (running)",
+      "muted": "the muted foreground"
+    }
+  },
+  "routeKinds": {
+    "issue": "issue",
+    "issueRef": "issue",
+    "session": "session",
+    "board": "board",
+    "agent": "agent",
+    "repo": "repo",
+    "pull": "pull",
+    "branch": "branch",
+    "commit": "commit",
+    "ciRun": "ci"
+  },
+  "world": {
+    "issues": {
+      "EXP-42": "Fix the flicker",
+      "EXP-7": "Ship it",
+      "EXP-9": "  "
+    },
+    "members": {
+      "ana@acme.dev": "Ana",
+      "bo@acme.dev": ""
+    },
+    "boards": {
+      "web": "Web"
+    },
+    "sessions": {
+      "s1": "Fix the flicker",
+      "s3": ""
+    },
+    "agents": {
+      "a1": "Triage"
+    },
+    "repos": [
+      {
+        "slug": "exponential",
+        "fullName": "Niach/exponential",
+        "provider": "github"
+      },
+      {
+        "slug": "acme-exponential",
+        "fullName": "acme/exponential",
+        "provider": "ecode"
+      },
+      {
+        "slug": "tools",
+        "fullName": "acme/tools",
+        "provider": "ecode"
+      },
+      {
+        "slug": "site",
+        "fullName": "Niach/site",
+        "provider": "github"
+      }
+    ],
+    "pulls": [
+      {
+        "repo": "tools",
+        "number": 106,
+        "title": "Inline refs",
+        "state": "open"
+      },
+      {
+        "repo": "tools",
+        "number": 7,
+        "title": "Old work",
+        "state": "merged"
+      },
+      {
+        "repo": "tools",
+        "number": 8,
+        "title": "Dropped",
+        "state": "closed"
+      },
+      {
+        "repo": "tools",
+        "number": 9,
+        "title": "Sketch",
+        "state": "draft"
+      },
+      {
+        "repo": "acme-exponential",
+        "number": 5,
+        "title": "Hosted five",
+        "state": "open"
+      },
+      {
+        "repo": "exponential",
+        "number": 5,
+        "title": "GitHub five",
+        "state": "merged"
+      },
+      {
+        "repo": "tools",
+        "number": 10,
+        "title": "  ",
+        "state": "open"
+      },
+      {
+        "repo": "site",
+        "number": 3,
+        "title": "GitHub three",
+        "state": "merged"
+      }
+    ],
+    "ciRuns": {
+      "r1": {
+        "name": "test",
+        "number": 42,
+        "status": "failed"
+      },
+      "r2": {
+        "name": "test",
+        "number": 43,
+        "status": "running"
+      }
+    },
+    "ciJobs": {
+      "j1": {
+        "runId": "r1",
+        "name": "gate",
+        "status": "failed"
+      },
+      "j2": {
+        "runId": "r2",
+        "name": "web",
+        "status": "queued"
+      }
+    }
+  },
+  "cases": [
+    {
+      "name": "issue: a token in prose",
+      "text": "see #EXP-42 now",
+      "tokens": [
+        {
+          "kind": "issue",
+          "text": "#EXP-42",
+          "identifier": "EXP-42"
+        }
+      ]
+    },
+    {
+      "name": "issue: a token alone",
+      "text": "#EXP-1",
+      "tokens": [
+        {
+          "kind": "issue",
+          "text": "#EXP-1",
+          "identifier": "EXP-1"
+        }
+      ]
+    },
+    {
+      "name": "issue: several tokens in order",
+      "text": "#A-1 #B-2,#C-3",
+      "tokens": [
+        {
+          "kind": "issue",
+          "text": "#A-1",
+          "identifier": "A-1"
+        },
+        {
+          "kind": "issue",
+          "text": "#B-2",
+          "identifier": "B-2"
+        },
+        {
+          "kind": "issue",
+          "text": "#C-3",
+          "identifier": "C-3"
+        }
+      ]
+    },
+    {
+      "name": "issue: the status card's subtitle",
+      "text": "#VAPP-202 #VAPP-203 merged · V1 #1758",
+      "tokens": [
+        {
+          "kind": "issue",
+          "text": "#VAPP-202",
+          "identifier": "VAPP-202"
+        },
+        {
+          "kind": "issue",
+          "text": "#VAPP-203",
+          "identifier": "VAPP-203"
+        }
+      ]
+    },
+    {
+      "name": "issue: a lowercase prefix keeps its hash form",
+      "text": "#exp-12",
+      "tokens": [
+        {
+          "kind": "issue",
+          "text": "#exp-12",
+          "identifier": "exp-12"
+        }
+      ]
+    },
+    {
+      "name": "issue: digits in the prefix",
+      "text": "#X86-64 and #A1B2-3",
+      "tokens": [
+        {
+          "kind": "issue",
+          "text": "#X86-64",
+          "identifier": "X86-64"
+        },
+        {
+          "kind": "issue",
+          "text": "#A1B2-3",
+          "identifier": "A1B2-3"
+        }
+      ]
+    },
+    {
+      "name": "issue: a prefix must start with a letter",
+      "text": "#1A-2",
+      "tokens": []
+    },
+    {
+      "name": "issue: a number alone is no token",
+      "text": "#1758 and #EXP and #EXP-",
+      "tokens": []
+    },
+    {
+      "name": "issue: glued to a word",
+      "text": "foo#MET-1",
+      "tokens": []
+    },
+    {
+      "name": "issue: glued to an underscore",
+      "text": "_#MET-1",
+      "tokens": []
+    },
+    {
+      "name": "issue: glued to another hash",
+      "text": "##MET-1",
+      "tokens": []
+    },
+    {
+      "name": "issue: a tail letter",
+      "text": "#MET-115abc",
+      "tokens": []
+    },
+    {
+      "name": "issue: a tail dash",
+      "text": "#MET-115-2",
+      "tokens": []
+    },
+    {
+      "name": "issue: a tail underscore",
+      "text": "#MET-1_x",
+      "tokens": []
+    },
+    {
+      "name": "issue: punctuation around it",
+      "text": "(#EXP-9). [#EXP-10]: #EXP-11!",
+      "tokens": [
+        {
+          "kind": "issue",
+          "text": "#EXP-9",
+          "identifier": "EXP-9"
+        },
+        {
+          "kind": "issue",
+          "text": "#EXP-10",
+          "identifier": "EXP-10"
+        },
+        {
+          "kind": "issue",
+          "text": "#EXP-11",
+          "identifier": "EXP-11"
+        }
+      ]
+    },
+    {
+      "name": "issue: a slash before the hash is fine",
+      "text": "exp/#EXP-7",
+      "tokens": [
+        {
+          "kind": "issue",
+          "text": "#EXP-7",
+          "identifier": "EXP-7"
+        }
+      ]
+    },
+    {
+      "name": "issue: a dash before the hash is fine",
+      "text": "x-#EXP-7",
+      "tokens": [
+        {
+          "kind": "issue",
+          "text": "#EXP-7",
+          "identifier": "EXP-7"
+        }
+      ]
+    },
+    {
+      "name": "issue: a non-ASCII letter before the hash is a boundary",
+      "text": "é#EXP-7",
+      "tokens": [
+        {
+          "kind": "issue",
+          "text": "#EXP-7",
+          "identifier": "EXP-7"
+        }
+      ]
+    },
+    {
+      "name": "issue: a non-ASCII letter after the token is a boundary",
+      "text": "#EXP-7é",
+      "tokens": [
+        {
+          "kind": "issue",
+          "text": "#EXP-7",
+          "identifier": "EXP-7"
+        }
+      ]
+    },
+    {
+      "name": "issue: a non-ASCII digit is no digit",
+      "text": "#EXP-٣",
+      "tokens": []
+    },
+    {
+      "name": "issue: an emoji beside it",
+      "text": "🚀#EXP-7🚀",
+      "tokens": [
+        {
+          "kind": "issue",
+          "text": "#EXP-7",
+          "identifier": "EXP-7"
+        }
+      ]
+    },
+    {
+      "name": "issue: bare tokens need the bare mode",
+      "text": "see EXP-12 and #EXP-13",
+      "tokens": [
+        {
+          "kind": "issue",
+          "text": "#EXP-13",
+          "identifier": "EXP-13"
+        }
+      ]
+    },
+    {
+      "name": "issue, bare: bare tokens need the bare mode",
+      "text": "see EXP-12 and #EXP-13",
+      "bare": true,
+      "tokens": [
+        {
+          "kind": "issue",
+          "text": "EXP-12",
+          "identifier": "EXP-12"
+        },
+        {
+          "kind": "issue",
+          "text": "#EXP-13",
+          "identifier": "EXP-13"
+        }
+      ]
+    },
+    {
+      "name": "issue: a branch name chips in bare mode",
+      "text": "exp/EXP-758",
+      "tokens": []
+    },
+    {
+      "name": "issue, bare: a branch name chips in bare mode",
+      "text": "exp/EXP-758",
+      "bare": true,
+      "tokens": [
+        {
+          "kind": "issue",
+          "text": "EXP-758",
+          "identifier": "EXP-758"
+        }
+      ]
+    },
+    {
+      "name": "issue: a lowercase bare prefix is prose",
+      "text": "utf-8 and x86-64 and exp-758",
+      "tokens": []
+    },
+    {
+      "name": "issue: a bare mixed case prefix is prose",
+      "text": "Exp-1",
+      "tokens": []
+    },
+    {
+      "name": "issue: a bare digit prefix",
+      "text": "A1-2",
+      "tokens": []
+    },
+    {
+      "name": "issue, bare: a bare digit prefix",
+      "text": "A1-2",
+      "bare": true,
+      "tokens": [
+        {
+          "kind": "issue",
+          "text": "A1-2",
+          "identifier": "A1-2"
+        }
+      ]
+    },
+    {
+      "name": "issue: a bare token glued to a word",
+      "text": "fooEXP-1",
+      "tokens": []
+    },
+    {
+      "name": "issue: a bare token glued to a dash",
+      "text": "foo-EXP-1",
+      "tokens": []
+    },
+    {
+      "name": "issue: a bare token glued to a hash run",
+      "text": "##EXP-1",
+      "tokens": []
+    },
+    {
+      "name": "issue: a bare token tail",
+      "text": "EXP-115abc EXP-1-2",
+      "tokens": []
+    },
+    {
+      "name": "issue: a bare token in punctuation",
+      "text": "(EXP-9).",
+      "tokens": []
+    },
+    {
+      "name": "issue, bare: a bare token in punctuation",
+      "text": "(EXP-9).",
+      "bare": true,
+      "tokens": [
+        {
+          "kind": "issue",
+          "text": "EXP-9",
+          "identifier": "EXP-9"
+        }
+      ]
+    },
+    {
+      "name": "issue: a bare token after a non-ASCII letter",
+      "text": "éEXP-9",
+      "tokens": []
+    },
+    {
+      "name": "issue, bare: a bare token after a non-ASCII letter",
+      "text": "éEXP-9",
+      "bare": true,
+      "tokens": [
+        {
+          "kind": "issue",
+          "text": "EXP-9",
+          "identifier": "EXP-9"
+        }
+      ]
+    },
+    {
+      "name": "issue: an empty text",
+      "text": "",
+      "tokens": []
+    },
+    {
+      "name": "mention: in prose",
+      "text": "ask @ana@acme.dev now",
+      "tokens": [
+        {
+          "kind": "mention",
+          "text": "@ana@acme.dev",
+          "email": "ana@acme.dev"
+        }
+      ]
+    },
+    {
+      "name": "mention: the domain keeps its subdomains, a trailing dot is prose",
+      "text": "cc @bo.x+1@mail.acme.co.uk.",
+      "tokens": [
+        {
+          "kind": "mention",
+          "text": "@bo.x+1@mail.acme.co.uk",
+          "email": "bo.x+1@mail.acme.co.uk"
+        }
+      ]
+    },
+    {
+      "name": "mention: the domain ends at its last letters-only label",
+      "text": "@a@b.co.uk-x",
+      "tokens": [
+        {
+          "kind": "mention",
+          "text": "@a@b.co.uk",
+          "email": "a@b.co.uk"
+        }
+      ]
+    },
+    {
+      "name": "mention: a plain email is no mention",
+      "text": "mail ana@acme.dev",
+      "tokens": []
+    },
+    {
+      "name": "mention: a one-letter top level is no mention",
+      "text": "@ana@acme.d",
+      "tokens": []
+    },
+    {
+      "name": "mention: a name without a domain is no mention",
+      "text": "@ana and @former-member",
+      "tokens": []
+    },
+    {
+      "name": "mention: case is kept as written",
+      "text": "@Ana@Acme.DEV",
+      "tokens": [
+        {
+          "kind": "mention",
+          "text": "@Ana@Acme.DEV",
+          "email": "Ana@Acme.DEV"
+        }
+      ]
+    },
+    {
+      "name": "mention: next to an issue",
+      "text": "@ana@acme.dev #EXP-42",
+      "tokens": [
+        {
+          "kind": "mention",
+          "text": "@ana@acme.dev",
+          "email": "ana@acme.dev"
+        },
+        {
+          "kind": "issue",
+          "text": "#EXP-42",
+          "identifier": "EXP-42"
+        }
+      ]
+    },
+    {
+      "name": "link: the short issue route",
+      "text": "see ~/issues/EXP-12.",
+      "tokens": [
+        {
+          "kind": "link",
+          "text": "~/issues/EXP-12",
+          "link": {
+            "kind": "issueRef",
+            "teamSlug": "acme",
+            "identifier": "EXP-12"
+          }
+        }
+      ]
+    },
+    {
+      "name": "link: a session",
+      "text": "(~/sessions/s1)",
+      "tokens": [
+        {
+          "kind": "link",
+          "text": "~/sessions/s1",
+          "link": {
+            "kind": "session",
+            "teamSlug": "acme",
+            "sessionId": "s1"
+          }
+        }
+      ]
+    },
+    {
+      "name": "link: a repository",
+      "text": "in ~/repos/tools,",
+      "tokens": [
+        {
+          "kind": "link",
+          "text": "~/repos/tools",
+          "link": {
+            "kind": "repo",
+            "teamSlug": "acme",
+            "repo": "tools",
+            "tab": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "link: a repository tab",
+      "text": "~/repos/tools?tab=runs",
+      "tokens": [
+        {
+          "kind": "link",
+          "text": "~/repos/tools?tab=runs",
+          "link": {
+            "kind": "repo",
+            "teamSlug": "acme",
+            "repo": "tools",
+            "tab": "runs"
+          }
+        }
+      ]
+    },
+    {
+      "name": "link: a pull request",
+      "text": "opened ~/repos/tools/pulls/106!",
+      "tokens": [
+        {
+          "kind": "link",
+          "text": "~/repos/tools/pulls/106",
+          "link": {
+            "kind": "pull",
+            "teamSlug": "acme",
+            "repo": "tools",
+            "number": 106
+          }
+        }
+      ]
+    },
+    {
+      "name": "link: a branch, slashes and all",
+      "text": "on ~/repos/tools/tree/exp/session-1 now",
+      "tokens": [
+        {
+          "kind": "link",
+          "text": "~/repos/tools/tree/exp/session-1",
+          "link": {
+            "kind": "branch",
+            "teamSlug": "acme",
+            "repo": "tools",
+            "ref": "exp/session-1"
+          }
+        }
+      ]
+    },
+    {
+      "name": "link: a commit",
+      "text": "~/repos/tools/commits/9C72E28C6F",
+      "tokens": [
+        {
+          "kind": "link",
+          "text": "~/repos/tools/commits/9C72E28C6F",
+          "link": {
+            "kind": "commit",
+            "teamSlug": "acme",
+            "repo": "tools",
+            "sha": "9C72E28C6F"
+          }
+        }
+      ]
+    },
+    {
+      "name": "link: a CI run",
+      "text": "red: ~/ci/r1",
+      "tokens": [
+        {
+          "kind": "link",
+          "text": "~/ci/r1",
+          "link": {
+            "kind": "ciRun",
+            "teamSlug": "acme",
+            "runId": "r1",
+            "jobId": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "link: a CI job",
+      "text": "~/ci/r1?job=j1;",
+      "tokens": [
+        {
+          "kind": "link",
+          "text": "~/ci/r1?job=j1",
+          "link": {
+            "kind": "ciRun",
+            "teamSlug": "acme",
+            "runId": "r1",
+            "jobId": "j1"
+          }
+        }
+      ]
+    },
+    {
+      "name": "link: a route without a chip kind is still a link",
+      "text": "~/settings/members",
+      "tokens": [
+        {
+          "kind": "link",
+          "text": "~/settings/members",
+          "link": {
+            "kind": "settings",
+            "teamSlug": "acme",
+            "section": "members"
+          }
+        }
+      ]
+    },
+    {
+      "name": "link: a shell path is prose",
+      "text": "cd ~/code/exponential && ls ~/.cache",
+      "tokens": []
+    },
+    {
+      "name": "link: an unknown page under the team is prose",
+      "text": "~/settings/agents/a1",
+      "tokens": []
+    },
+    {
+      "name": "link: a parent segment is prose",
+      "text": "~/../admin",
+      "tokens": []
+    },
+    {
+      "name": "link: glued to a word or a path is prose",
+      "text": "a~/issues/EXP-1 b/~/issues/EXP-1",
+      "tokens": []
+    },
+    {
+      "name": "link: no team, no shorthand",
+      "text": "~/issues/EXP-12 and #EXP-12",
+      "team": null,
+      "tokens": [
+        {
+          "kind": "issue",
+          "text": "#EXP-12",
+          "identifier": "EXP-12"
+        }
+      ]
+    },
+    {
+      "name": "link: a markdown destination is not a bare link",
+      "text": "[the fix](~/issues/EXP-12)",
+      "tokens": []
+    },
+    {
+      "name": "url: an app url reads as its route",
+      "text": "landed https://app.exponential.at/t/acme/boards/web/issues/EXP-42 today",
+      "tokens": [
+        {
+          "kind": "link",
+          "text": "https://app.exponential.at/t/acme/boards/web/issues/EXP-42",
+          "link": {
+            "kind": "issue",
+            "teamSlug": "acme",
+            "boardSlug": "web",
+            "identifier": "EXP-42"
+          }
+        }
+      ]
+    },
+    {
+      "name": "url: a hosted PR url (full name segment)",
+      "text": "https://app.exponential.at/t/acme/repos/exponential/pulls/5).",
+      "tokens": [
+        {
+          "kind": "link",
+          "text": "https://app.exponential.at/t/acme/repos/exponential/pulls/5",
+          "link": {
+            "kind": "pull",
+            "teamSlug": "acme",
+            "repo": "exponential",
+            "number": 5
+          }
+        }
+      ]
+    },
+    {
+      "name": "url: another team's app url is a link of that team",
+      "text": "https://app.exponential.at/t/other/ci/r9",
+      "tokens": [
+        {
+          "kind": "link",
+          "text": "https://app.exponential.at/t/other/ci/r9",
+          "link": {
+            "kind": "ciRun",
+            "teamSlug": "other",
+            "runId": "r9",
+            "jobId": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "url: an unknown app page is still an app link",
+      "text": "https://app.exponential.at/t/acme/settings/agents/a1",
+      "tokens": [
+        {
+          "kind": "link",
+          "text": "https://app.exponential.at/t/acme/settings/agents/a1",
+          "link": {
+            "kind": "app",
+            "path": "/t/acme/settings/agents/a1"
+          }
+        }
+      ]
+    },
+    {
+      "name": "url: another site is a plain url",
+      "text": "docs: https://docs.rs/serde?x=1#y.",
+      "tokens": [
+        {
+          "kind": "url",
+          "text": "https://docs.rs/serde?x=1#y"
+        }
+      ]
+    },
+    {
+      "name": "url: a placeholder host is prose",
+      "text": "https://… and https://intranet/x",
+      "tokens": []
+    },
+    {
+      "name": "url: glued to a word is prose",
+      "text": "xhttps://example.com/a",
+      "tokens": []
+    },
+    {
+      "name": "url: an angle autolink and a markdown link stay markdown's",
+      "text": "<https://example.com/a> [x](https://example.com/b) [https://example.com/c]",
+      "tokens": []
+    },
+    {
+      "name": "url: the url swallows the refs inside it",
+      "text": "https://example.com/#EXP-1 @a@b.co",
+      "tokens": [
+        {
+          "kind": "url",
+          "text": "https://example.com/#EXP-1"
+        },
+        {
+          "kind": "mention",
+          "text": "@a@b.co",
+          "email": "a@b.co"
+        }
+      ]
+    },
+    {
+      "name": "url: a stop character ends it",
+      "text": "https://example.com/a\"b https://example.com/c'd",
+      "tokens": [
+        {
+          "kind": "url",
+          "text": "https://example.com/a"
+        },
+        {
+          "kind": "url",
+          "text": "https://example.com/c"
+        }
+      ]
+    },
+    {
+      "name": "url: a newline ends it",
+      "text": "https://example.com/a\nhttps://example.com/b",
+      "tokens": [
+        {
+          "kind": "url",
+          "text": "https://example.com/a"
+        },
+        {
+          "kind": "url",
+          "text": "https://example.com/b"
+        }
+      ]
+    },
+    {
+      "name": "url: any case scheme",
+      "text": "HTTPS://Example.com/A",
+      "tokens": [
+        {
+          "kind": "url",
+          "text": "HTTPS://Example.com/A"
+        }
+      ]
+    },
+    {
+      "name": "all kinds in order",
+      "text": "#EXP-42 by @ana@acme.dev in ~/repos/tools/pulls/106, see https://example.com and EXP-7",
+      "bare": true,
+      "tokens": [
+        {
+          "kind": "issue",
+          "text": "#EXP-42",
+          "identifier": "EXP-42"
+        },
+        {
+          "kind": "mention",
+          "text": "@ana@acme.dev",
+          "email": "ana@acme.dev"
+        },
+        {
+          "kind": "link",
+          "text": "~/repos/tools/pulls/106",
+          "link": {
+            "kind": "pull",
+            "teamSlug": "acme",
+            "repo": "tools",
+            "number": 106
+          }
+        },
+        {
+          "kind": "url",
+          "text": "https://example.com"
+        },
+        {
+          "kind": "issue",
+          "text": "EXP-7",
+          "identifier": "EXP-7"
+        }
+      ]
+    },
+    {
+      "name": "non-ASCII prose around tokens",
+      "text": "Grüße ~/ci/r1 🚀 @ana@acme.dev",
+      "tokens": [
+        {
+          "kind": "link",
+          "text": "~/ci/r1",
+          "link": {
+            "kind": "ciRun",
+            "teamSlug": "acme",
+            "runId": "r1",
+            "jobId": null
+          }
+        },
+        {
+          "kind": "mention",
+          "text": "@ana@acme.dev",
+          "email": "ana@acme.dev"
+        }
+      ]
+    }
+  ],
+  "chipCases": [
+    {
+      "name": "an issue: its identifier mono, its title, its status glyph",
+      "text": "see #EXP-42 now",
+      "segments": [
+        "see ",
+        {
+          "text": "#EXP-42",
+          "href": "~/issues/EXP-42",
+          "chip": {
+            "kind": "issue",
+            "icon": "status",
+            "ident": "EXP-42",
+            "label": "Fix the flicker"
+          }
+        },
+        " now"
+      ]
+    },
+    {
+      "name": "an issue written in lowercase opens by its identifier",
+      "text": "#exp-7",
+      "segments": [
+        {
+          "text": "#exp-7",
+          "href": "~/issues/EXP-7",
+          "chip": {
+            "kind": "issue",
+            "icon": "status",
+            "ident": "EXP-7",
+            "label": "Ship it"
+          }
+        }
+      ]
+    },
+    {
+      "name": "an issue with a blank title reads its identifier",
+      "text": "#EXP-9",
+      "segments": [
+        {
+          "text": "#EXP-9",
+          "href": "~/issues/EXP-9",
+          "chip": {
+            "kind": "issue",
+            "icon": "status",
+            "label": "EXP-9"
+          }
+        }
+      ]
+    },
+    {
+      "name": "an issue that did not sync stays text",
+      "text": "#EXP-404 and EXP-42",
+      "segments": [
+        "#EXP-404 and EXP-42"
+      ]
+    },
+    {
+      "name": "a bare identifier chips in bare mode",
+      "text": "exp/EXP-42",
+      "bare": true,
+      "segments": [
+        "exp/",
+        {
+          "text": "EXP-42",
+          "href": "~/issues/EXP-42",
+          "chip": {
+            "kind": "issue",
+            "icon": "status",
+            "ident": "EXP-42",
+            "label": "Fix the flicker"
+          }
+        }
+      ]
+    },
+    {
+      "name": "an issue link chips as the issue",
+      "text": "~/issues/EXP-42",
+      "segments": [
+        {
+          "text": "~/issues/EXP-42",
+          "href": "~/issues/EXP-42",
+          "chip": {
+            "kind": "issue",
+            "icon": "status",
+            "ident": "EXP-42",
+            "label": "Fix the flicker"
+          }
+        }
+      ]
+    },
+    {
+      "name": "an issue url chips as the issue, opening as written",
+      "text": "https://app.exponential.at/t/acme/boards/web/issues/exp-7",
+      "segments": [
+        {
+          "text": "https://app.exponential.at/t/acme/boards/web/issues/exp-7",
+          "href": "https://app.exponential.at/t/acme/boards/web/issues/exp-7",
+          "chip": {
+            "kind": "issue",
+            "icon": "status",
+            "ident": "EXP-7",
+            "label": "Ship it"
+          }
+        }
+      ]
+    },
+    {
+      "name": "a member's mention reads the name and opens nothing",
+      "text": "cc @Ana@acme.dev.",
+      "segments": [
+        "cc ",
+        {
+          "text": "@Ana@acme.dev",
+          "chip": {
+            "kind": "mention",
+            "label": "@Ana"
+          }
+        },
+        "."
+      ]
+    },
+    {
+      "name": "a member with no name reads the email",
+      "text": "@bo@acme.dev",
+      "segments": [
+        {
+          "text": "@bo@acme.dev",
+          "chip": {
+            "kind": "mention",
+            "label": "@bo@acme.dev"
+          }
+        }
+      ]
+    },
+    {
+      "name": "an unknown email stays text",
+      "text": "@zed@acme.dev",
+      "segments": [
+        "@zed@acme.dev"
+      ]
+    },
+    {
+      "name": "a session reads its title",
+      "text": "~/sessions/s1",
+      "segments": [
+        {
+          "text": "~/sessions/s1",
+          "href": "~/sessions/s1",
+          "chip": {
+            "kind": "session",
+            "icon": "coding-running",
+            "label": "Fix the flicker"
+          }
+        }
+      ]
+    },
+    {
+      "name": "a session with no title reads Session",
+      "text": "~/sessions/s3?child=x",
+      "segments": [
+        {
+          "text": "~/sessions/s3?child=x",
+          "href": "~/sessions/s3?child=x",
+          "chip": {
+            "kind": "session",
+            "icon": "coding-running",
+            "label": "Session"
+          }
+        }
+      ]
+    },
+    {
+      "name": "a board and an agent",
+      "text": "~/boards/web ~/agents/a1",
+      "segments": [
+        {
+          "text": "~/boards/web",
+          "href": "~/boards/web",
+          "chip": {
+            "kind": "board",
+            "icon": "nav-boards",
+            "label": "Web"
+          }
+        },
+        " ",
+        {
+          "text": "~/agents/a1",
+          "href": "~/agents/a1",
+          "chip": {
+            "kind": "agent",
+            "icon": "settings-agents",
+            "label": "Triage"
+          }
+        }
+      ]
+    },
+    {
+      "name": "a repository reads its full name",
+      "text": "~/repos/tools",
+      "segments": [
+        {
+          "text": "~/repos/tools",
+          "href": "~/repos/tools",
+          "chip": {
+            "kind": "repo",
+            "icon": "ui-repository",
+            "label": "acme/tools"
+          }
+        }
+      ]
+    },
+    {
+      "name": "a repository named by its hosted full name",
+      "text": "~/repos/exponential?tab=runs",
+      "segments": [
+        {
+          "text": "~/repos/exponential?tab=runs",
+          "href": "~/repos/exponential?tab=runs",
+          "chip": {
+            "kind": "repo",
+            "icon": "ui-repository",
+            "label": "acme/exponential"
+          }
+        }
+      ]
+    },
+    {
+      "name": "an open PR: its number mono, its title, the open glyph in green",
+      "text": "~/repos/tools/pulls/106",
+      "segments": [
+        {
+          "text": "~/repos/tools/pulls/106",
+          "href": "~/repos/tools/pulls/106",
+          "chip": {
+            "kind": "pull",
+            "icon": "pr-open",
+            "tone": "green",
+            "ident": "#106",
+            "label": "Inline refs"
+          }
+        }
+      ]
+    },
+    {
+      "name": "a merged, a closed and a draft PR",
+      "text": "~/repos/tools/pulls/7 ~/repos/tools/pulls/8 ~/repos/tools/pulls/9",
+      "segments": [
+        {
+          "text": "~/repos/tools/pulls/7",
+          "href": "~/repos/tools/pulls/7",
+          "chip": {
+            "kind": "pull",
+            "icon": "pr-merged",
+            "tone": "violet",
+            "ident": "#7",
+            "label": "Old work"
+          }
+        },
+        " ",
+        {
+          "text": "~/repos/tools/pulls/8",
+          "href": "~/repos/tools/pulls/8",
+          "chip": {
+            "kind": "pull",
+            "icon": "pr-closed",
+            "tone": "red",
+            "ident": "#8",
+            "label": "Dropped"
+          }
+        },
+        " ",
+        {
+          "text": "~/repos/tools/pulls/9",
+          "href": "~/repos/tools/pulls/9",
+          "chip": {
+            "kind": "pull",
+            "icon": "pr-draft",
+            "tone": "muted",
+            "ident": "#9",
+            "label": "Sketch"
+          }
+        }
+      ]
+    },
+    {
+      "name": "a PR with a blank title reads its number",
+      "text": "~/repos/tools/pulls/10",
+      "segments": [
+        {
+          "text": "~/repos/tools/pulls/10",
+          "href": "~/repos/tools/pulls/10",
+          "chip": {
+            "kind": "pull",
+            "icon": "pr-open",
+            "tone": "green",
+            "label": "#10"
+          }
+        }
+      ]
+    },
+    {
+      "name": "a hosted PR by full name beats the GitHub repo holding the slug",
+      "text": "https://app.exponential.at/t/acme/repos/exponential/pulls/5",
+      "segments": [
+        {
+          "text": "https://app.exponential.at/t/acme/repos/exponential/pulls/5",
+          "href": "https://app.exponential.at/t/acme/repos/exponential/pulls/5",
+          "chip": {
+            "kind": "pull",
+            "icon": "pr-open",
+            "tone": "green",
+            "ident": "#5",
+            "label": "Hosted five"
+          }
+        }
+      ]
+    },
+    {
+      "name": "the shorthand names the hosted repo by its full name too",
+      "text": "~/repos/exponential/pulls/5",
+      "segments": [
+        {
+          "text": "~/repos/exponential/pulls/5",
+          "href": "~/repos/exponential/pulls/5",
+          "chip": {
+            "kind": "pull",
+            "icon": "pr-open",
+            "tone": "green",
+            "ident": "#5",
+            "label": "Hosted five"
+          }
+        }
+      ]
+    },
+    {
+      "name": "a GitHub repo by its slug",
+      "text": "~/repos/site/pulls/3",
+      "segments": [
+        {
+          "text": "~/repos/site/pulls/3",
+          "href": "~/repos/site/pulls/3",
+          "chip": {
+            "kind": "pull",
+            "icon": "pr-merged",
+            "tone": "violet",
+            "ident": "#3",
+            "label": "GitHub three"
+          }
+        }
+      ]
+    },
+    {
+      "name": "a PR that did not sync stays a plain link",
+      "text": "~/repos/tools/pulls/404",
+      "segments": [
+        {
+          "text": "~/repos/tools/pulls/404",
+          "href": "~/repos/tools/pulls/404"
+        }
+      ]
+    },
+    {
+      "name": "a branch reads its name",
+      "text": "~/repos/tools/tree/exp/session-1",
+      "segments": [
+        {
+          "text": "~/repos/tools/tree/exp/session-1",
+          "href": "~/repos/tools/tree/exp/session-1",
+          "chip": {
+            "kind": "branch",
+            "icon": "ui-branch",
+            "label": "exp/session-1"
+          }
+        }
+      ]
+    },
+    {
+      "name": "a commit reads its short sha, lowercased",
+      "text": "~/repos/tools/commits/9C72E28C6F1A",
+      "segments": [
+        {
+          "text": "~/repos/tools/commits/9C72E28C6F1A",
+          "href": "~/repos/tools/commits/9C72E28C6F1A",
+          "chip": {
+            "kind": "commit",
+            "icon": "ui-commit",
+            "label": "9c72e28"
+          }
+        }
+      ]
+    },
+    {
+      "name": "an unknown repository stays a plain link",
+      "text": "~/repos/nope/tree/main ~/repos/nope",
+      "segments": [
+        {
+          "text": "~/repos/nope/tree/main",
+          "href": "~/repos/nope/tree/main"
+        },
+        " ",
+        {
+          "text": "~/repos/nope",
+          "href": "~/repos/nope"
+        }
+      ]
+    },
+    {
+      "name": "a CI run reads its name and number, its status glyph",
+      "text": "~/ci/r1 ~/ci/r2",
+      "segments": [
+        {
+          "text": "~/ci/r1",
+          "href": "~/ci/r1",
+          "chip": {
+            "kind": "ci",
+            "icon": "ci-failed",
+            "tone": "red",
+            "label": "test #42"
+          }
+        },
+        " ",
+        {
+          "text": "~/ci/r2",
+          "href": "~/ci/r2",
+          "chip": {
+            "kind": "ci",
+            "icon": "ci-running",
+            "tone": "blue",
+            "label": "test #43"
+          }
+        }
+      ]
+    },
+    {
+      "name": "a CI job reads the job",
+      "text": "~/ci/r2?job=j2",
+      "segments": [
+        {
+          "text": "~/ci/r2?job=j2",
+          "href": "~/ci/r2?job=j2",
+          "chip": {
+            "kind": "ci",
+            "icon": "ci-queued",
+            "tone": "muted",
+            "label": "web"
+          }
+        }
+      ]
+    },
+    {
+      "name": "a job of another run or unknown reads the run",
+      "text": "~/ci/r2?job=j1 ~/ci/r1?job=zz",
+      "segments": [
+        {
+          "text": "~/ci/r2?job=j1",
+          "href": "~/ci/r2?job=j1",
+          "chip": {
+            "kind": "ci",
+            "icon": "ci-running",
+            "tone": "blue",
+            "label": "test #43"
+          }
+        },
+        " ",
+        {
+          "text": "~/ci/r1?job=zz",
+          "href": "~/ci/r1?job=zz",
+          "chip": {
+            "kind": "ci",
+            "icon": "ci-failed",
+            "tone": "red",
+            "label": "test #42"
+          }
+        }
+      ]
+    },
+    {
+      "name": "a CI run that did not sync stays a plain link",
+      "text": "~/ci/r404",
+      "segments": [
+        {
+          "text": "~/ci/r404",
+          "href": "~/ci/r404"
+        }
+      ]
+    },
+    {
+      "name": "another team's link stays a plain link",
+      "text": "https://app.exponential.at/t/other/ci/r1",
+      "segments": [
+        {
+          "text": "https://app.exponential.at/t/other/ci/r1",
+          "href": "https://app.exponential.at/t/other/ci/r1"
+        }
+      ]
+    },
+    {
+      "name": "the team matches case-insensitively",
+      "text": "https://app.exponential.at/t/ACME/ci/r1",
+      "segments": [
+        {
+          "text": "https://app.exponential.at/t/ACME/ci/r1",
+          "href": "https://app.exponential.at/t/ACME/ci/r1",
+          "chip": {
+            "kind": "ci",
+            "icon": "ci-failed",
+            "tone": "red",
+            "label": "test #42"
+          }
+        }
+      ]
+    },
+    {
+      "name": "a route without a chip kind is a plain link",
+      "text": "~/settings/members and https://app.exponential.at/t/acme/settings/agents/a1",
+      "segments": [
+        {
+          "text": "~/settings/members",
+          "href": "~/settings/members"
+        },
+        " and ",
+        {
+          "text": "https://app.exponential.at/t/acme/settings/agents/a1",
+          "href": "https://app.exponential.at/t/acme/settings/agents/a1"
+        }
+      ]
+    },
+    {
+      "name": "another site is a plain link",
+      "text": "see https://docs.rs/serde.",
+      "segments": [
+        "see ",
+        {
+          "text": "https://docs.rs/serde",
+          "href": "https://docs.rs/serde"
+        },
+        "."
+      ]
+    },
+    {
+      "name": "nothing to chip",
+      "text": "nothing here",
+      "segments": [
+        "nothing here"
+      ]
+    },
+    {
+      "name": "an empty text",
+      "text": "",
+      "segments": []
+    }
+  ],
+  "proseCases": [
+    {
+      "name": "a bare issue url becomes its shorthand",
+      "text": "landed https://app.exponential.at/t/acme/boards/web/issues/EXP-42 today",
+      "out": "landed ~/boards/web/issues/EXP-42 today"
+    },
+    {
+      "name": "the short issue route, trailing punctuation stays prose",
+      "text": "(https://app.exponential.at/t/acme/issues/EXP-7), ok?",
+      "out": "(~/issues/EXP-7), ok?"
+    },
+    {
+      "name": "a PR url by full name",
+      "text": "https://app.exponential.at/t/acme/repos/exponential/pulls/5.",
+      "out": "~/repos/exponential/pulls/5."
+    },
+    {
+      "name": "a CI job url keeps its query, drops its hash",
+      "text": "https://app.exponential.at/t/acme/ci/r1?job=j1#log",
+      "out": "~/ci/r1?job=j1"
+    },
+    {
+      "name": "a chat keeps its query",
+      "text": "https://app.exponential.at/t/acme/sessions/s1?child=x#top",
+      "out": "~/sessions/s1?child=x"
+    },
+    {
+      "name": "an issue that did not sync stays the url",
+      "text": "see https://app.exponential.at/t/acme/issues/EXP-404 ok",
+      "out": "see https://app.exponential.at/t/acme/issues/EXP-404 ok"
+    },
+    {
+      "name": "a PR that did not sync stays the url",
+      "text": "https://app.exponential.at/t/acme/repos/tools/pulls/404",
+      "out": "https://app.exponential.at/t/acme/repos/tools/pulls/404"
+    },
+    {
+      "name": "a labelled link stays the author's text",
+      "text": "[the fix](https://app.exponential.at/t/acme/issues/EXP-42)",
+      "out": "[the fix](https://app.exponential.at/t/acme/issues/EXP-42)"
+    },
+    {
+      "name": "a label that is the url stays as written",
+      "text": "[https://app.exponential.at/t/acme/issues/EXP-42](https://app.exponential.at/t/acme/issues/EXP-42)",
+      "out": "[https://app.exponential.at/t/acme/issues/EXP-42](https://app.exponential.at/t/acme/issues/EXP-42)"
+    },
+    {
+      "name": "an angle autolink stays as written",
+      "text": "<https://app.exponential.at/t/acme/issues/EXP-42>",
+      "out": "<https://app.exponential.at/t/acme/issues/EXP-42>"
+    },
+    {
+      "name": "inline code stays code",
+      "text": "`https://app.exponential.at/t/acme/issues/EXP-42` and https://app.exponential.at/t/acme/issues/EXP-7",
+      "out": "`https://app.exponential.at/t/acme/issues/EXP-42` and ~/issues/EXP-7"
+    },
+    {
+      "name": "a double backtick span",
+      "text": "``a ` https://app.exponential.at/t/acme/issues/EXP-42`` b",
+      "out": "``a ` https://app.exponential.at/t/acme/issues/EXP-42`` b"
+    },
+    {
+      "name": "an unclosed backtick is text",
+      "text": "a ` https://app.exponential.at/t/acme/issues/EXP-7",
+      "out": "a ` ~/issues/EXP-7"
+    },
+    {
+      "name": "a fence stays code",
+      "text": "```\nhttps://app.exponential.at/t/acme/issues/EXP-42\n```\nhttps://app.exponential.at/t/acme/issues/EXP-7",
+      "out": "```\nhttps://app.exponential.at/t/acme/issues/EXP-42\n```\n~/issues/EXP-7"
+    },
+    {
+      "name": "a tilde fence stays code",
+      "text": "~~~md\nhttps://app.exponential.at/t/acme/issues/EXP-42\n~~~",
+      "out": "~~~md\nhttps://app.exponential.at/t/acme/issues/EXP-42\n~~~"
+    },
+    {
+      "name": "another team's url stays the url",
+      "text": "https://app.exponential.at/t/other/issues/EXP-42",
+      "out": "https://app.exponential.at/t/other/issues/EXP-42"
+    },
+    {
+      "name": "the team matches case-insensitively",
+      "text": "https://app.exponential.at/t/ACME/issues/EXP-42",
+      "out": "~/issues/EXP-42"
+    },
+    {
+      "name": "another instance stays the url",
+      "text": "https://other.example/t/acme/issues/EXP-42",
+      "out": "https://other.example/t/acme/issues/EXP-42"
+    },
+    {
+      "name": "a url glued to a word is prose",
+      "text": "xhttps://app.exponential.at/t/acme/issues/EXP-42",
+      "out": "xhttps://app.exponential.at/t/acme/issues/EXP-42"
+    },
+    {
+      "name": "a settings page stays the url",
+      "text": "https://app.exponential.at/t/acme/settings/members",
+      "out": "https://app.exponential.at/t/acme/settings/members"
+    },
+    {
+      "name": "a plan page stays the url",
+      "text": "https://app.exponential.at/t/acme/sessions/s1/plan/m1",
+      "out": "https://app.exponential.at/t/acme/sessions/s1/plan/m1"
+    },
+    {
+      "name": "two urls",
+      "text": "https://app.exponential.at/t/acme/issues/EXP-42 https://app.exponential.at/t/acme/boards/web",
+      "out": "~/issues/EXP-42 ~/boards/web"
+    },
+    {
+      "name": "non-ASCII prose around it",
+      "text": "Grüße https://app.exponential.at/t/acme/repos/tools 🚀",
+      "out": "Grüße ~/repos/tools 🚀"
+    },
+    {
+      "name": "no team, nothing changes",
+      "text": "https://app.exponential.at/t/acme/issues/EXP-42",
+      "team": null,
+      "out": "https://app.exponential.at/t/acme/issues/EXP-42"
+    },
+    {
+      "name": "prose with no url is untouched",
+      "text": "nothing here, #EXP-42 ~/issues/EXP-7",
+      "out": "nothing here, #EXP-42 ~/issues/EXP-7"
+    }
+  ]
+}

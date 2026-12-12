@@ -1,0 +1,210 @@
+{
+  "origin": "https://app.exponential.at",
+  "team": "acme",
+  "kinds": {
+    "issue": {
+      "icon": "status"
+    },
+    "mention": {},
+    "session": {
+      "icon": "coding-running",
+      "blank": "Session"
+    },
+    "board": {
+      "icon": "nav-boards"
+    },
+    "agent": {
+      "icon": "settings-agents"
+    },
+    "repo": {
+      "icon": "ui-repository"
+    },
+    "pull": {
+      "states": {
+        "open": {
+          "icon": "pr-open",
+          "tone": "green"
+        },
+        "merged": {
+          "icon": "pr-merged",
+          "tone": "violet"
+        },
+        "closed": {
+          "icon": "pr-closed",
+          "tone": "red"
+        },
+        "draft": {
+          "icon": "pr-draft",
+          "tone": "muted"
+        }
+      }
+    },
+    "branch": {
+      "icon": "ui-branch"
+    },
+    "commit": {
+      "icon": "ui-commit",
+      "shaLength": 7
+    },
+    "ci": {
+      "statuses": {
+        "queued": {
+          "icon": "ci-queued",
+          "tone": "muted"
+        },
+        "running": {
+          "icon": "ci-running",
+          "tone": "blue"
+        },
+        "passed": {
+          "icon": "ci-passed",
+          "tone": "green"
+        },
+        "failed": {
+          "icon": "ci-failed",
+          "tone": "red"
+        },
+        "cancelled": {
+          "icon": "ci-skipped",
+          "tone": "muted"
+        }
+      }
+    },
+    "tones": {
+      "green": "the success colour (the open PR pill)",
+      "violet": "the merged colour (the merged PR pill)",
+      "red": "the danger colour",
+      "blue": "the info colour (running)",
+      "muted": "the muted foreground"
+    }
+  },
+  "routeKinds": {
+    "issue": "issue",
+    "issueRef": "issue",
+    "session": "session",
+    "board": "board",
+    "agent": "agent",
+    "repo": "repo",
+    "pull": "pull",
+    "branch": "branch",
+    "commit": "commit",
+    "ciRun": "ci"
+  },
+  "world": {
+    "issues": {
+      "EXP-42": "Fix the flicker",
+      "EXP-7": "Ship it",
+      "EXP-9": "  "
+    },
+    "members": {
+      "ana@acme.dev": "Ana",
+      "bo@acme.dev": ""
+    },
+    "boards": {
+      "web": "Web"
+    },
+    "sessions": {
+      "s1": "Fix the flicker",
+      "s3": ""
+    },
+    "agents": {
+      "a1": "Triage"
+    },
+    "repos": [
+      {
+        "slug": "exponential",
+        "fullName": "Niach/exponential",
+        "provider": "github"
+      },
+      {
+        "slug": "acme-exponential",
+        "fullName": "acme/exponential",
+        "provider": "ecode"
+      },
+      {
+        "slug": "tools",
+        "fullName": "acme/tools",
+        "provider": "ecode"
+      },
+      {
+        "slug": "site",
+        "fullName": "Niach/site",
+        "provider": "github"
+      }
+    ],
+    "pulls": [
+      {
+        "repo": "tools",
+        "number": 106,
+        "title": "Inline refs",
+        "state": "open"
+      },
+      {
+        "repo": "tools",
+        "number": 7,
+        "title": "Old work",
+        "state": "merged"
+      },
+      {
+        "repo": "tools",
+        "number": 8,
+        "title": "Dropped",
+        "state": "closed"
+      },
+      {
+        "repo": "tools",
+        "number": 9,
+        "title": "Sketch",
+        "state": "draft"
+      },
+      {
+        "repo": "acme-exponential",
+        "number": 5,
+        "title": "Hosted five",
+        "state": "open"
+      },
+      {
+        "repo": "exponential",
+        "number": 5,
+        "title": "GitHub five",
+        "state": "merged"
+      },
+      {
+        "repo": "tools",
+        "number": 10,
+        "title": "  ",
+        "state": "open"
+      },
+      {
+        "repo": "site",
+        "number": 3,
+        "title": "GitHub three",
+        "state": "merged"
+      }
+    ],
+    "ciRuns": {
+      "r1": {
+        "name": "test",
+        "number": 42,
+        "status": "failed"
+      },
+      "r2": {
+        "name": "test",
+        "number": 43,
+        "status": "running"
+      }
+    },
+    "ciJobs": {
+      "j1": {
+        "runId": "r1",
+        "name": "gate",
+        "status": "failed"
+      },
+      "j2": {
+        "runId": "r2",
+        "name": "web",
+        "status": "queued"
+      }
+    }
+  }
+}

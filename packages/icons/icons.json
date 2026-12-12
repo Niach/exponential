@@ -367,6 +367,7 @@
     "ui-sign-in": "log-in",
     "ui-sign-out": "log-out",
     "ui-branch": "git-branch",
+    "ui-commit": "git-commit-horizontal",
     "ui-submit": "circle-arrow-up",
     "ui-properties": "sliders-horizontal",
     "ui-team": "users",

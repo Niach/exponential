@@ -258,6 +258,7 @@ public enum AppIcons {
         "gem",
         "gift",
         "git-branch",
+        "git-commit-horizontal",
         "git-compare-arrows",
         "git-merge",
         "git-pull-request",
@@ -699,6 +700,7 @@ public enum AppIcons {
         "ui-clock": "clock",
         "ui-close": "x",
         "ui-cloud": "cloud",
+        "ui-commit": "git-commit-horizontal",
         "ui-copy": "copy",
         "ui-delete": "trash-2",
         "ui-delete-account": "user-x",
@@ -1341,6 +1343,8 @@ public enum AppIcons {
     public static let uiClose: String = "x"
     /// Concept `ui-cloud`.
     public static let uiCloud: String = "cloud"
+    /// Concept `ui-commit`.
+    public static let uiCommit: String = "git-commit-horizontal"
     /// Concept `ui-copy`.
     public static let uiCopy: String = "copy"
     /// Concept `ui-delete`.

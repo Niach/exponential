@@ -263,6 +263,7 @@ pub fn icon_by_name(name: &str) -> Option<ExpIcon> {
         "gem" => ExpIcon::Gem,
         "gift" => ExpIcon::Gift,
         "git-branch" => ExpIcon::GitBranch,
+        "git-commit-horizontal" => ExpIcon::GitCommitHorizontal,
         "git-compare-arrows" => ExpIcon::GitCompareArrows,
         "git-merge" => ExpIcon::GitMerge,
         "git-pull-request" => ExpIcon::GitPullRequest,
@@ -949,6 +950,8 @@ pub const UI_CLOCK: ExpIcon = ExpIcon::Clock;
 pub const UI_CLOSE: ExpIcon = ExpIcon::X;
 /// Registry concept `ui-cloud` -> Lucide `cloud`.
 pub const UI_CLOUD: ExpIcon = ExpIcon::Cloud;
+/// Registry concept `ui-commit` -> Lucide `git-commit-horizontal`.
+pub const UI_COMMIT: ExpIcon = ExpIcon::GitCommitHorizontal;
 /// Registry concept `ui-copy` -> Lucide `copy`.
 pub const UI_COPY: ExpIcon = ExpIcon::Copy;
 /// Registry concept `ui-delete` -> Lucide `trash-2`.
@@ -1414,6 +1417,7 @@ pub fn concept_by_name(name: &str) -> Option<ExpIcon> {
         "ui-clock" => UI_CLOCK,
         "ui-close" => UI_CLOSE,
         "ui-cloud" => UI_CLOUD,
+        "ui-commit" => UI_COMMIT,
         "ui-copy" => UI_COPY,
         "ui-delete" => UI_DELETE,
         "ui-delete-account" => UI_DELETE_ACCOUNT,
