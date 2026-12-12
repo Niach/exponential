@@ -1297,10 +1297,12 @@ export function AgentSessionView({
               {link && layout?.name && sender ? (
                 <RelayName name={sender.name} onPress={openSessionRef.current ? () => openSessionRef.current?.(link) : undefined} />
               ) : null}
-              {(askCard.type === `plan` && askCard.decision === null) ||
-              (askCard.type === `question` && !askCard.answered && !askCard.dismissed) ? (
+              {!bandIds.has(askCard.id) &&
+              ((askCard.type === `plan` && askCard.decision === null) ||
+                (askCard.type === `question` && !askCard.answered && !askCard.dismissed)) ? (
                 // Waiting: THE decision card (pages, pictures, questions,
-                // Approve / Changes needed), answered on the origin.
+                // Approve / Changes needed), answered on the origin; one the
+                // band already holds (an escalated card) = the compact row.
                 <DecisionCard
                   row={askCard}
                   renderText={renderChatText}
