@@ -269,7 +269,7 @@ impl Armed {
 }
 
 /// #EXP-2700: a plain Enter or Space (not a repeat) on the focused trigger.
-fn activates(event: &gpui::KeyDownEvent) -> bool {
+pub(crate) fn activates(event: &gpui::KeyDownEvent) -> bool {
     !event.is_held && matches!(event.keystroke.key.as_str(), "enter" | "space") && !event.keystroke.modifiers.modified()
 }
 

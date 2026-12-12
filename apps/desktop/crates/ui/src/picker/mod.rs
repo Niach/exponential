@@ -645,6 +645,7 @@ impl<T: Clone + PartialEq + 'static> Picker<T> {
     /// (EXP-963) made every host hold two entities of its own, a picker here
     /// owns them, which is what lets ten typed pickers share one surface.
     fn render_search(self, id: ElementId, window: &mut Window, cx: &mut App) -> AnyElement {
+        let _span = tracing::trace_span!("picker.search").entered();
         let Picker {
             items,
             mode,
@@ -1922,6 +1923,58 @@ pub(crate) fn deferred(
         build: Some(Box::new(build)),
     }
 }
+
+/// #EXP-2555: a picker that mounts on press. Until a press lands on it, it
+/// is the caller's trigger alone (the pixels are the same: a closed picker
+/// draws nothing but its trigger) — a board's rows each built a whole
+/// search picker under the assignee chip (its items, filter field and
+/// popover) on every frame. A press (or Enter / Space on the focused
+/// trigger) mounts it open, as the popover's own press opened it: `build`
+/// gets the close callback for [`Picker::open`], and the picker drops back
+/// to its trigger once it closes.
+pub(crate) fn on_press(
+    key: SharedString,
+    trigger: AnyElement,
+    build: impl FnOnce(AnyElement, PickerOnClose, &mut Window, &mut App) -> AnyElement + 'static,
+) -> DeferredPicker {
+    deferred(move |window, cx| {
+        let entry = (window.window_handle().window_id(), key.clone());
+        let host = window.current_view();
+        if cx.try_global::<PressedPickers>().is_some_and(|pressed| pressed.0.contains(&entry)) {
+            let on_close: PickerOnClose = Rc::new(move |_, cx: &mut App| {
+                cx.default_global::<PressedPickers>().0.remove(&entry);
+                cx.notify(host);
+            });
+            return build(trigger, on_close, window, cx);
+        }
+        let (pressed, keyed) = (entry.clone(), entry);
+        // The trigger inside is the control (its own role + name).
+        // a11y: a click guard, not a control
+        div()
+            .id(ElementId::Name(key))
+            .on_mouse_down(gpui::MouseButton::Left, move |_, _, cx| {
+                cx.stop_propagation();
+                cx.default_global::<PressedPickers>().0.insert(pressed.clone());
+                cx.notify(host);
+            })
+            .on_key_down(move |event, _, cx| {
+                if crate::select_host::activates(event) {
+                    cx.default_global::<PressedPickers>().0.insert(keyed.clone());
+                    cx.notify(host);
+                    cx.stop_propagation();
+                }
+            })
+            .child(trigger)
+            .into_any_element()
+    })
+}
+
+/// #EXP-2555: the [`on_press`] pickers a press mounted open, per window and
+/// key, until they close.
+#[derive(Default)]
+struct PressedPickers(std::collections::HashSet<(gpui::WindowId, SharedString)>);
+
+impl gpui::Global for PressedPickers {}
 
 /// The caller's trigger, wrapped so the surfaces can take it: upstream's
 /// `DropdownMenu` wants a `Styled + Selectable + InteractiveElement +

@@ -2005,11 +2005,13 @@ fn assignee_dropdown(
     let members = members.clone();
     let agents = agents.clone();
     let trigger = trigger.into_any_element();
-    crate::picker::deferred(move |window, cx| {
+    // #EXP-2555: the picker (its items, filter field and popover) mounts
+    // when a press lands on the chip, not on every board frame.
+    crate::picker::on_press(SharedString::from(format!("assignee-chip-{}", issue.id)), trigger, move |trigger, on_close, window, cx| {
         // Member lists grow with the team; the picker's own filter field and
         // scroll cap are what carry that now, so the rows stay name-sorted
         // rather than current-first (the mark already says who is on it).
-        crate::picker::assignee_picker::assignee_picker(
+        let picker = crate::picker::assignee_picker::assignee_picker(
             &members,
             &agents,
             crate::picker::PickerMode::Single,
@@ -2028,7 +2030,8 @@ fn assignee_dropdown(
             }),
         )
         .id(picker_id)
-        .render(window, cx)
+        .open(on_close);
+        picker.render(window, cx)
     })
 }
 

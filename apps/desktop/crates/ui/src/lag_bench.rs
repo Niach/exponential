@@ -1364,6 +1364,48 @@ fn click_probe() {
     std::mem::forget(_dir);
 }
 
+/// #EXP-2555 refresh probe: a whole-window refresh frame over a settled
+/// board (Board 0 of Team 0, the widget closed), what every frame that
+/// redraws the board's rows pays; the min and p10 are the steadiest
+/// numbers on a busy machine (`[lag-min]`).
+#[test]
+#[ignore = "a release probe: run with --ignored --nocapture"]
+fn redraw_probe() {
+    WIDGET_CLOSED.with(|c| c.set(true));
+    let (spans, _spans) = crate::span_clock::SpanClock::install();
+    let (mut cx, window, _dir) = open_shell(seed_shapes());
+    for _ in 0..40 {
+        display_tick(window, &mut cx);
+    }
+    let at = point(px(130.), px(332.));
+    cx.update_window(window, |_, window, cx| {
+        window.dispatch_event(PlatformInput::MouseMove(gpui::MouseMoveEvent { position: at, pressed_button: None, modifiers: Modifiers::default() }), cx);
+        window.dispatch_event(PlatformInput::MouseDown(gpui::MouseDownEvent { button: gpui::MouseButton::Left, position: at, modifiers: Modifiers::default(), click_count: 1, first_mouse: false }), cx);
+        window.dispatch_event(PlatformInput::MouseUp(gpui::MouseUpEvent { button: gpui::MouseButton::Left, position: at, modifiers: Modifiers::default(), click_count: 1 }), cx);
+    }).unwrap();
+    drain(&mut cx);
+    for _ in 0..20 {
+        display_tick(window, &mut cx);
+    }
+    spans.reset();
+    let mut ms = Vec::new();
+    for _ in 0..300 {
+        let started = Instant::now();
+        cx.update_window(window, |_, window, cx| {
+            window.refresh();
+            window.draw(cx).clear(cx);
+        }).unwrap();
+        ms.push(started.elapsed().as_secs_f64() * 1e3);
+    }
+    println!("[lag] refresh renders: {}", spans.top(12));
+    let mut sorted = ms.clone();
+    sorted.sort_by(f64::total_cmp);
+    println!("[lag-min] {:.3} {:.3}", sorted[0], sorted[sorted.len() / 10]);
+    summary("refresh frame (settled board)", &ms);
+    std::mem::forget(cx);
+    std::mem::forget(_dir);
+}
+
 /// #EXP-2555 (the PR gate, machine-independent): a board switch from the
 /// rail lays out a bounded number of genUI surfaces. Every issue row used to
 /// mount two invisible Selects (Priority, Status) under its chips, ~95
@@ -1440,6 +1482,84 @@ fn board_switch_mounts_no_row_selects() {
         let left = before.pixels().zip(closed.pixels()).filter(|(a, b)| a != b).count();
         assert!(left < changed / 4, "the popup did not close (split press {split}: {left} pixels differ)");
     }
+    std::mem::forget(cx);
+    std::mem::forget(_dir);
+}
+
+/// #EXP-2555 (the PR gate, machine-independent): a board frame mounts no
+/// closed assignee picker. Every issue row's assignee chip mounted a whole
+/// search picker (its items, filter field and popover) each frame; it
+/// mounts open on a press now, and drops back to the chip as it closes.
+#[test]
+fn board_frames_mount_no_closed_assignee_picker() {
+    if !gpu_or_skip("board_frames_mount_no_closed_assignee_picker") {
+        return;
+    }
+    WIDGET_CLOSED.with(|c| c.set(true));
+    let (spans, _spans) = crate::span_clock::SpanClock::install();
+    let (mut cx, window, _dir) = open_shell(seed_shapes_of(120, 20));
+    for _ in 0..40 {
+        display_tick(window, &mut cx);
+    }
+    let press = |cx: &mut HeadlessAppContext, at: gpui::Point<gpui::Pixels>| {
+        cx.update_window(window, |_, window, cx| {
+            window.dispatch_event(PlatformInput::MouseMove(gpui::MouseMoveEvent { position: at, pressed_button: None, modifiers: Modifiers::default() }), cx);
+            window.dispatch_event(PlatformInput::MouseDown(gpui::MouseDownEvent { button: gpui::MouseButton::Left, position: at, modifiers: Modifiers::default(), click_count: 1, first_mouse: false }), cx);
+            window.dispatch_event(PlatformInput::MouseUp(gpui::MouseUpEvent { button: gpui::MouseButton::Left, position: at, modifiers: Modifiers::default(), click_count: 1 }), cx);
+        })
+        .unwrap();
+        drain(cx);
+    };
+    // On Board 0, the first row's assignee chip opens its picker, Escape
+    // closes it, and the next press opens it again.
+    press(&mut cx, point(px(130.), px(332.)));
+    for _ in 0..20 {
+        display_tick(window, &mut cx);
+    }
+    let image = |cx: &mut HeadlessAppContext| cx.update_window(window, |_, window, _| window.render_to_image()).unwrap().expect("a frame's pixels");
+    let chip = point(px(1539.), px(148.));
+    for round in 0..2 {
+        let before = image(&mut cx);
+        press(&mut cx, chip);
+        for _ in 0..10 {
+            display_tick(window, &mut cx);
+        }
+        let after = image(&mut cx);
+        if let Some(dir) = std::env::var_os("EXP_LAG_SHOTS") {
+            after.save(std::path::Path::new(&dir).join(format!("assignee-open-{round}.png"))).expect("the PNG");
+        }
+        let changed = before.pixels().zip(after.pixels()).filter(|(a, b)| a != b).count();
+        assert!(changed > 2_000, "round {round}: the assignee chip's picker did not open ({changed} pixels changed)");
+        cx.update_window(window, |_, window, cx| window.dispatch_keystroke(Keystroke::parse("escape").unwrap(), cx)).unwrap();
+        for _ in 0..20 {
+            display_tick(window, &mut cx);
+        }
+        let closed = image(&mut cx);
+        let left = before.pixels().zip(closed.pixels()).filter(|(a, b)| a != b).count();
+        assert!(left < changed / 4, "round {round}: the picker did not close ({left} pixels differ)");
+        spans.reset();
+        frame(window, &mut cx);
+        assert_eq!(spans.entries("picker.search"), 0, "round {round}: the closed picker stayed mounted");
+    }
+    let rows = [point(px(130.), px(332.)), point(px(130.), px(360.))];
+    let mut mounted = Vec::new();
+    for k in 0..4 {
+        spans.reset();
+        press(&mut cx, rows[k % 2]);
+        frame(window, &mut cx);
+        cx.update_window(window, |_, window, cx| {
+            window.refresh();
+            window.draw(cx).clear(cx);
+        })
+        .unwrap();
+        mounted.push((spans.entries("frame.prepaint"), spans.entries("picker.search")));
+        for _ in 0..20 {
+            display_tick(window, &mut cx);
+        }
+    }
+    println!("[lag] (frames, search pickers mounted) per board switch: {mounted:?}");
+    assert!(mounted.iter().all(|(frames, pickers)| *frames >= 2 && *pickers == 0), "board frames mounted closed assignee pickers: {mounted:?}");
+
     std::mem::forget(cx);
     std::mem::forget(_dir);
 }
