@@ -281,7 +281,6 @@ internal fun RepoRunsTab(
 internal fun RepoCiSection(
     provider: String?,
     runs: List<RepoCi.Run>,
-    jobs: List<RepoCi.Job>,
     ci: RepoCiSettings?,
     canManage: Boolean,
     onSetRequired: (List<String>) -> Unit,
@@ -293,7 +292,9 @@ internal fun RepoCiSection(
     var adding by remember { mutableStateOf(false) }
     val required = ci?.config?.requiredChecks.orEmpty()
     val pipelines = remember(runs) { RepoCi.pipelineRows(runs) }
-    val suggestions = remember(runs, jobs, required) { RepoCi.requiredSuggestions(runs, jobs, required) }
+    // #EXP-2724: the server's checks (`ci.repoSettings`), not the synced jobs.
+    val checks = ci?.checks.orEmpty()
+    val suggestions = remember(checks, required) { RepoCi.checkSuggestions(checks, required) }
     val githubStatuses = ci?.config?.githubStatuses == true
     val actionsRunners = ci?.config?.actionsRunners == true
     val pullRequestSecrets = ci?.config?.pullRequestSecrets == true

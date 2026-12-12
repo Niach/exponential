@@ -85,14 +85,17 @@ public struct RepoCiConfig: Decodable, Sendable, Equatable {
 }
 
 /// `ci.repoSettings`'s answer: the config + the secret NAMES (values are
-/// never read back).
+/// never read back) + (#EXP-2724) `checks`, the newest run's checks of each
+/// pipeline (repo-ci.json `checkSuggestions`).
 public struct RepoCiSettings: Decodable, Sendable, Equatable {
     public var config: RepoCiConfig
     public var secrets: [RepoCi.Secret]
+    public var checks: [String]
 
-    public init(config: RepoCiConfig = RepoCiConfig(), secrets: [RepoCi.Secret] = []) {
+    public init(config: RepoCiConfig = RepoCiConfig(), secrets: [RepoCi.Secret] = [], checks: [String] = []) {
         self.config = config
         self.secrets = secrets
+        self.checks = checks
     }
 
     private struct SecretJSON: Decodable {
@@ -105,9 +108,67 @@ public struct RepoCiSettings: Decodable, Sendable, Equatable {
         config = (try? c.decodeIfPresent(RepoCiConfig.self, forKey: .config)) ?? RepoCiConfig()
         secrets = (try c.decodeIfPresent([SecretJSON].self, forKey: .secrets) ?? [])
             .map { RepoCi.Secret(name: $0.name, updatedAt: $0.updatedAt ?? "") }
+        checks = (try? c.decodeIfPresent([String].self, forKey: .checks)) ?? []
     }
 
-    enum CodingKeys: String, CodingKey { case config, secrets }
+    enum CodingKeys: String, CodingKey { case config, secrets, checks }
+}
+
+/// #EXP-2724 `ci.runJobs`'s answer: a run's jobs in the synced `ci_jobs`
+/// columns, camelCase (the entity's keys are the shape's snake_case), jsonb
+/// as JSON values. Kept in memory by the run page, never written to GRDB.
+struct CiRunJobsAnswer: Decodable {
+    let jobs: [CiJobEntity]
+
+    private struct Row: Decodable {
+        let entity: CiJobEntity
+
+        enum CodingKeys: String, CodingKey {
+            case id, teamId, runId, key, check, position, runsOn, needs, matrix, timeoutMin, status, conclusion, reason
+            case runnerDeviceId, steps, logKey, logBytes, queuedAt, startedAt, completedAt, createdAt, updatedAt
+            case provider, externalId, externalUrl, heldBy, heldReason
+        }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            entity = CiJobEntity(
+                id: try c.decode(String.self, forKey: .id),
+                teamId: try c.decodeIfPresent(String.self, forKey: .teamId) ?? "",
+                runId: try c.decode(String.self, forKey: .runId),
+                key: try c.decodeIfPresent(String.self, forKey: .key) ?? "",
+                check: try c.decodeIfPresent(String.self, forKey: .check) ?? "",
+                position: (try? c.decodeWireInt(forKey: .position)) ?? 0,
+                runsOn: c.decodeWireJsonString(forKey: .runsOn),
+                needs: c.decodeWireJsonString(forKey: .needs),
+                matrix: c.decodeWireJsonString(forKey: .matrix),
+                timeoutMin: (try? c.decodeWireInt(forKey: .timeoutMin)) ?? 60,
+                status: try c.decodeIfPresent(String.self, forKey: .status) ?? DomainContract.prCheckStatusQueued,
+                conclusion: try c.decodeIfPresent(String.self, forKey: .conclusion),
+                reason: try c.decodeIfPresent(String.self, forKey: .reason),
+                runnerDeviceId: try c.decodeIfPresent(String.self, forKey: .runnerDeviceId),
+                steps: c.decodeWireJsonString(forKey: .steps),
+                logKey: try c.decodeIfPresent(String.self, forKey: .logKey),
+                logBytes: (try? c.decodeWireInt(forKey: .logBytes)) ?? 0,
+                queuedAt: try c.decodeIfPresent(String.self, forKey: .queuedAt),
+                startedAt: try c.decodeIfPresent(String.self, forKey: .startedAt),
+                completedAt: try c.decodeIfPresent(String.self, forKey: .completedAt),
+                createdAt: try c.decodeIfPresent(String.self, forKey: .createdAt) ?? "",
+                updatedAt: try c.decodeIfPresent(String.self, forKey: .updatedAt) ?? "",
+                provider: try c.decodeIfPresent(String.self, forKey: .provider) ?? "exponential",
+                externalId: try c.decodeIfPresent(String.self, forKey: .externalId),
+                externalUrl: try c.decodeIfPresent(String.self, forKey: .externalUrl),
+                heldBy: try c.decodeIfPresent(String.self, forKey: .heldBy),
+                heldReason: try c.decodeIfPresent(String.self, forKey: .heldReason)
+            )
+        }
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        jobs = (try c.decodeIfPresent([Row].self, forKey: .jobs) ?? []).map(\.entity)
+    }
+
+    enum CodingKeys: String, CodingKey { case jobs }
 }
 
 private struct CiRepoInput: Encodable {
@@ -155,6 +216,13 @@ public final class CiApi: Sendable {
             accountId: accountId, path: "ci.rerun", input: CiRerunInput(runId: runId, failedOnly: failedOnly)
         )
         return result.runId
+    }
+
+    /// #EXP-2724 `ci.runJobs{runId}` (members): a finished run's jobs, read
+    /// once by its page (the ci-jobs shape keeps only open + recent ones).
+    public func runJobs(accountId: String, runId: String) async throws -> [CiJobEntity] {
+        let answer: CiRunJobsAnswer = try await trpc.query(accountId: accountId, path: "ci.runJobs", input: CiRunIdInput(runId: runId))
+        return answer.jobs
     }
 
     /// `ci.cancel{runId}` (ours or, #EXP-2172, a GitHub run).

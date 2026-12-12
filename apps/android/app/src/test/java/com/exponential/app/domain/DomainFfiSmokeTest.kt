@@ -168,7 +168,7 @@ class DomainFfiSmokeTest {
     private val ciRun = DcCiRun(
         id = "r12", number = 12, name = "ci", state = "failure", error = null, sha = "8f3c2a9d1e7b4c6a5f0e9d8c7b6a5f4e3d2c1b0a",
         startedAt = "2026-11-13T10:00:00.000Z", completedAt = "2026-11-13T10:12:40.000Z", refName = "exp/APP-33",
-        provider = "exponential", externalUrl = null, externalAccess = null, title = null, createdAt = null,
+        provider = "exponential", externalUrl = null, externalAccess = null, title = null, createdAt = null, conclusion = null,
     )
     private val jobNowMs = 1_794_564_600_000L // 2026-11-13T10:10:00Z
 
@@ -421,7 +421,7 @@ class DomainFfiSmokeTest {
             assertEquals(8L, ciRunLimits().jobFilterAbove)
         },
         "ci_run_title" to { assertEquals("Run #482", ciRunTitle(482)) },
-        "ci_run_status" to { assertEquals(DcCiRunStatus.FAILED, ciRunStatus("failure", listOf(job, passed))) },
+        "ci_run_status" to { assertEquals(DcCiRunStatus.FAILED, ciRunStatus("failure", listOf(job, passed), null)) },
         "ci_run_status_tone" to { assertEquals(DcCiTone.INFO, ciRunStatusTone(DcCiRunStatus.RUNNING)) },
         "ci_run_job_status" to { assertEquals(DcCiRunStatus.QUEUED, ciRunJobStatus("queued", null)) },
         "ci_run_job_rows" to {

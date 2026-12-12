@@ -17,7 +17,6 @@ import SwiftUI
 struct RepoCiSectionView: View {
     let provider: String
     let runs: [RepoCi.Run]
-    let jobs: [RepoCi.Job]
     let settings: RepoCiSettings?
     let manager: Bool
     var onSetRequired: ([String]) -> Void = { _ in }
@@ -42,7 +41,8 @@ struct RepoCiSectionView: View {
         let tree = RepoCiView.sectionTree(
             provider: provider,
             pipelines: RepoCi.pipelineRows(runs),
-            suggestions: RepoCi.requiredSuggestions(runs, jobs: jobs, required: config.requiredChecks),
+            // #EXP-2724: from `ci.repoSettings` → `checks`, not the synced jobs.
+            suggestions: RepoCi.checkSuggestions(settings?.checks ?? [], required: config.requiredChecks),
             secrets: settings?.secrets,
             githubStatuses: config.githubStatuses,
             actionsRunners: config.actionsRunners,
@@ -192,42 +192,29 @@ struct AddSecretSheet: View {
     }
 }
 
-/// The live CI half of the repo page: the repository's synced `ci_runs` +
-/// `ci_jobs` (GRDB) and `ci.repoSettings`, writing through `CiApi`. A failed
-/// write = a toast with Retry, then a re-read puts the stored values back.
+/// The live CI half of the repo page: the repository's synced `ci_runs`
+/// (GRDB) and `ci.repoSettings`, writing through `CiApi`. A failed write = a
+/// toast with Retry, then a re-read puts the stored values back. #EXP-2724:
+/// no jobs (the suggestions are `ci.repoSettings` → `checks`).
 @MainActor
 @Observable
 final class RepoCiModel {
     private(set) var runs: [RepoCi.Run] = []
-    private(set) var jobs: [RepoCi.Job] = []
     /// nil = `ci.repoSettings` still loading.
     private(set) var settings: RepoCiSettings?
 
-    private struct Snapshot: Equatable {
-        let runs: [CiRunEntity]
-        let jobs: [CiJobEntity]
-    }
-
     func observe(pool: DatabasePool, repositoryId: String) async {
-        let observation = ValueObservation.tracking { db -> Snapshot in
-            let runs = try CiRunEntity.filter(Column("repository_id") == repositoryId).fetchAll(db)
-            // #EXP-2722: the folds read only each pipeline's newest run's jobs.
-            let newest = RepoCi.pipelineRows(runs.map { RepoCi.Run(
-                id: $0.id, number: $0.number, name: $0.name, sha: $0.sha, ref: $0.ref, trigger: $0.trigger,
-                state: $0.state, startedAt: $0.startedAt, completedAt: $0.completedAt
-            ) }).map(\.runId)
-            let jobs = newest.isEmpty ? [] : try CiJobEntity.filter(newest.contains(Column("run_id"))).fetchAll(db)
-            return Snapshot(runs: runs, jobs: jobs)
+        let observation = ValueObservation.tracking { db in
+            try CiRunEntity.filter(Column("repository_id") == repositoryId).fetchAll(db)
         }
         do {
             for try await next in observation.removeDuplicates().values(in: pool) {
-                runs = next.runs.map {
+                runs = next.map {
                     RepoCi.Run(
                         id: $0.id, number: $0.number, name: $0.name, sha: $0.sha, ref: $0.ref, trigger: $0.trigger,
-                        state: $0.state, startedAt: $0.startedAt, completedAt: $0.completedAt
+                        state: $0.state, startedAt: $0.startedAt, completedAt: $0.completedAt, conclusion: $0.conclusion
                     )
                 }
-                jobs = next.jobs.map { RepoCi.Job(runId: $0.runId, status: $0.status, conclusion: $0.conclusion, check: $0.check) }
             }
         } catch {}
     }
@@ -269,7 +256,6 @@ struct RepoCiLive: View {
         RepoCiSectionView(
             provider: provider,
             runs: model.runs,
-            jobs: model.jobs,
             settings: model.settings,
             manager: manager,
             onSetRequired: { checks in

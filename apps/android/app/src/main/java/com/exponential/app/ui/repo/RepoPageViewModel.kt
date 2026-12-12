@@ -64,9 +64,9 @@ internal fun CiRunEntity.toRepoCiRun() = RepoCi.Run(
     state = state,
     startedAt = startedAt,
     completedAt = completedAt,
+    conclusion = conclusion,
 )
 
-internal fun com.exponential.app.data.db.CiJobStatusRow.toRepoCiJob() = RepoCi.Job(runId = runId, status = status, conclusion = conclusion, check = check)
 
 /** The repo page's server reads (repositories are never synced). */
 data class RepoPageState(
@@ -119,18 +119,12 @@ class RepoPageViewModel @Inject constructor(
         }
         .flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    /** #EXP-1617 (repo-ci.json): the repo's synced CI runs + their jobs. */
+    /** #EXP-1617 (repo-ci.json): the repo's synced CI runs (#EXP-2724: the
+     *  required-check suggestions come from `ci.repoSettings`, no jobs read). */
     val ciRuns: StateFlow<List<RepoCi.Run>> = dbFlow
         .flatMapLatest { db ->
             if (db == null) flowOf(emptyList())
             else db.ciRunDao().observeByRepository(repositoryId).map { rows -> rows.map { it.toRepoCiRun() } }
-        }
-        .flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
-
-    val ciJobs: StateFlow<List<RepoCi.Job>> = dbFlow
-        .flatMapLatest { db ->
-            if (db == null) flowOf(emptyList())
-            else db.ciJobDao().observeStatusesByRepository(repositoryId, RepoCi.MAX_RUNS).map { rows -> rows.map { it.toRepoCiJob() } }
         }
         .flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 

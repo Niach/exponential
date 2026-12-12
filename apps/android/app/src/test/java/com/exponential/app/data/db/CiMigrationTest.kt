@@ -4,6 +4,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import com.exponential.app.data.ci.toPageRun
 import com.exponential.app.data.ci.toPageTrain
 import com.exponential.app.data.ci.toPageTrainEvent
+import com.exponential.app.ui.ci.toRunRow
 import com.exponential.app.domain.CiRun
 import com.exponential.app.domain.RunnerSettings
 import java.lang.reflect.Proxy
@@ -172,5 +173,38 @@ class CiMigrationTest {
         assertEquals(2, event.attempt)
         val run = json.decodeFromString(CiRunEntity.serializer(), """{"id": "r91", "state": "pending", "merge_train_id": "t1"}""")
         assertEquals("t1", run.toPageRun().mergeTrainId)
+    }
+
+    @Test
+    fun `v150 refetches only ci_runs, and conclusion decodes`() {
+        val statements = mutableListOf<String>()
+        RefetchCiRuns().onPostMigrate(recording(statements))
+        assertEquals(1, statements.size)
+        assertTrue(statements.single().endsWith("WHERE `shape` = 'ci_runs'"))
+        val run = json.decodeFromString(CiRunEntity.serializer(), """{"id": "r7", "state": "failure", "conclusion": "cancelled"}""")
+        assertEquals("cancelled", run.conclusion)
+        assertEquals("cancelled", run.toPageRun().conclusion)
+    }
+
+    @Test
+    fun `a ci runJobs job decodes from its camelCase keys and jsonb arrays`() {
+        // #EXP-2724: `ci.runJobs` answers the synced columns, camelCase, jsonb as JSON.
+        val job = json.decodeFromString(
+            CiJobEntity.serializer(),
+            """{"id": "j1", "teamId": "team", "runId": "r7", "key": "test", "check": "test (linux)", "position": 2,
+             "runsOn": ["linux"], "needs": ["build"], "matrix": {"os": "linux"}, "timeoutMin": 60, "status": "completed",
+             "conclusion": "failure", "reason": null, "runnerDeviceId": "d1",
+             "steps": [{"name": "Checkout", "status": "completed", "conclusion": "success", "startedAt": 1794564255000, "completedAt": 1794564259000}],
+             "logKey": null, "logBytes": 0, "queuedAt": "2026-11-10T08:00:00.000Z", "startedAt": "2026-11-10T08:00:01.000Z",
+             "completedAt": "2026-11-10T08:02:00.000Z", "provider": "exponential", "externalId": null, "externalUrl": null,
+             "heldBy": null, "heldReason": null, "createdAt": "2026-11-10T08:00:00.000Z", "updatedAt": "2026-11-10T08:02:00.000Z"}""",
+        )
+        assertEquals("r7", job.runId)
+        assertEquals("d1", job.runnerDeviceId)
+        assertEquals(2, job.position)
+        val row = job.toRunRow()
+        assertEquals("""["build"]""", row.needs)
+        assertEquals(1, CiRun.parseSteps(row.steps).size)
+        assertEquals("2026-11-10T08:02:00.000Z", row.completedAt)
     }
 }

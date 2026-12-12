@@ -134,6 +134,24 @@ pub fn log(trpc: &TrpcClient, job_id: &str, offset: u64) -> Result<LogRead, ApiE
     trpc.query_with_input("ci.log", &Input { job_id, offset })
 }
 
+/// #EXP-2724 `ci.runJobs{runId}`: a run's jobs from the server (the ci-jobs
+/// shape keeps only open jobs + the last 24–30 h); the run page shows them
+/// with its synced rows ([`domain::ci_run::union_jobs`]).
+pub fn run_jobs(trpc: &TrpcClient, run_id: &str) -> Result<Vec<domain::rows::CiJobRow>, ApiError> {
+    #[derive(Serialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Input<'a> {
+        run_id: &'a str,
+    }
+    #[derive(Deserialize)]
+    struct Out {
+        #[serde(default)]
+        jobs: Vec<serde_json::Value>,
+    }
+    let out: Out = trpc.query_with_input("ci.runJobs", &Input { run_id })?;
+    Ok(domain::ci_run::wire_jobs(&out.jobs))
+}
+
 /// `ci.rerun{runId, failedOnly}`: the new run's id.
 pub fn rerun(trpc: &TrpcClient, run_id: &str, failed_only: bool) -> Result<String, ApiError> {
     #[derive(Serialize)]
@@ -287,6 +305,11 @@ pub struct RepoCiSettings {
     pub config: RepoCiConfig,
     #[serde(default)]
     pub secrets: Vec<RepoCiSecret>,
+    /// #EXP-2724 (repo-ci.json `checkSuggestions`): the checks of each
+    /// pipeline's newest run, read by the server (the synced jobs keep only
+    /// the last 24–30 h). Absent from an older server = none.
+    #[serde(default)]
+    pub checks: Vec<String>,
 }
 
 fn config_or_default<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<RepoCiConfig, D::Error> {
@@ -365,6 +388,9 @@ mod repo_ci_tests {
         assert_eq!(out.config.github_statuses, Some(true));
         assert_eq!(out.config.actions_runners, None);
         assert_eq!(out.secrets[0].name, "NPM_TOKEN");
+        assert!(out.checks.is_empty());
+        let with: RepoCiSettings = serde_json::from_str(r#"{"config":{},"secrets":[],"checks":["build","test"]}"#).unwrap();
+        assert_eq!(with.checks, vec!["build".to_string(), "test".to_string()]);
         let empty: RepoCiSettings = serde_json::from_str(r#"{"config":null,"secrets":[]}"#).unwrap();
         assert_eq!(empty, RepoCiSettings::default());
     }

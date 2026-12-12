@@ -1197,9 +1197,6 @@ data class CiJobHeldRow(val runId: String, val status: String, val position: Int
  *  on a row synced before that cap. */
 const val CI_JOB_STEPS_READ_MAX = 262_144
 
-/** #EXP-2722: a `ci_jobs` row as the repository's CI section reads it. */
-data class CiJobStatusRow(val runId: String, val status: String, val conclusion: String?, val check: String)
-
 // #EXP-1617 / #EXP-1804: the jobs of every run (the run page, the CI page).
 @Dao
 interface CiJobDao {
@@ -1217,18 +1214,8 @@ interface CiJobDao {
     )
     fun observeByRun(runId: String): Flow<List<CiJobRunRow>>
 
-    /** #EXP-1617 (repo-ci.json) + #EXP-2722: the statuses of the jobs the
-     *  repository's CI section reads: its newest [maxRuns] runs (Runs) and
-     *  each pipeline's newest run (required-check suggestions). Never the
-     *  whole history, never `steps`. */
-    @Query(
-        "SELECT run_id AS runId, status, conclusion, `check` FROM ci_jobs WHERE run_id IN (" +
-            "SELECT r.id FROM ci_runs r WHERE r.repository_id = :repositoryId AND (" +
-            "r.id IN (SELECT id FROM ci_runs WHERE repository_id = :repositoryId ORDER BY number DESC LIMIT :maxRuns) " +
-            "OR r.number = (SELECT MAX(n.number) FROM ci_runs n WHERE n.repository_id = :repositoryId AND n.name = r.name))" +
-            ") ORDER BY position, id",
-    )
-    fun observeStatusesByRepository(repositoryId: String, maxRuns: Int): Flow<List<CiJobStatusRow>>
+    // #EXP-2724: the repository's CI section reads no jobs (its required-check
+    // suggestions = `ci.repoSettings` → `checks`).
 
     /** #EXP-2172 (ci-page.json) + #EXP-2722: the jobs the CI page's runs
      *  ([CiRunDao.observeForPage], same window) decide on, only the columns

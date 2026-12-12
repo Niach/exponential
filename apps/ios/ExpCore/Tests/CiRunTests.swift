@@ -69,7 +69,8 @@ func ciRunModel(_ raw: [String: Any]) throws -> CiRun.Run {
         externalUrl: ciString(raw["externalUrl"]),
         externalAccess: ciString(raw["externalAccess"]),
         title: ciString(raw["title"]),
-        createdAt: ciString(raw["createdAt"])
+        createdAt: ciString(raw["createdAt"]),
+        conclusion: ciString(raw["conclusion"])
     )
 }
 
@@ -97,7 +98,10 @@ final class CiRunTests: XCTestCase {
     func testRunStatus() throws {
         for item in try cases("ci-run.json", "runStatus") {
             let jobs = try XCTUnwrap(item["jobs"] as? [[String: Any]]).map { ($0["status"] as! String, ciString($0["conclusion"])) }
-            let (status, tone) = CiRun.runStatus(state: try XCTUnwrap(ciString(item["state"])), jobs: jobs)
+            // #EXP-2724: a case may carry the run's stored `conclusion`.
+            let (status, tone) = CiRun.runStatus(
+                state: try XCTUnwrap(ciString(item["state"])), jobs: jobs, conclusion: ciString(item["conclusion"])
+            )
             XCTAssertEqual(["status": status.rawValue, "tone": tone] as NSDictionary, item["expected"] as? NSDictionary, "\(item["name"] ?? "")")
         }
     }

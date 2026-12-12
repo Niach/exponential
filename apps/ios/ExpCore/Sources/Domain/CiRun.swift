@@ -73,14 +73,17 @@ public enum CiRun {
         /// name) and when it was created (the age when it never started).
         public let title: String?
         public let createdAt: String?
+        /// #EXP-2724: `ci_runs.conclusion` (nil while pending or unknown).
+        public let conclusion: String?
 
         public init(
             id: String, number: Int, name: String, state: String, error: String?, sha: String, startedAt: String?,
             completedAt: String?, ref: String? = nil, provider: String = "exponential", externalUrl: String? = nil,
-            externalAccess: String? = nil, title: String? = nil, createdAt: String? = nil
+            externalAccess: String? = nil, title: String? = nil, createdAt: String? = nil, conclusion: String? = nil
         ) {
             self.title = title
             self.createdAt = createdAt
+            self.conclusion = conclusion
             self.ref = ref
             self.provider = provider
             self.externalUrl = externalUrl
@@ -99,7 +102,7 @@ public enum CiRun {
             DcCiRun(
                 id: id, number: Int64(number), name: name, state: state, error: error, sha: sha, startedAt: startedAt,
                 completedAt: completedAt, refName: ref, provider: provider, externalUrl: externalUrl,
-                externalAccess: externalAccess, title: title, createdAt: createdAt
+                externalAccess: externalAccess, title: title, createdAt: createdAt, conclusion: conclusion
             )
         }
     }
@@ -255,10 +258,20 @@ public enum CiRun {
     /// Stays Swift: the repo page's Runs tab (`RepoCi`, not in the core yet)
     /// calls it once PER RUN, and the core answers it per run only; the CI
     /// page and the run page read their statuses from the core's list calls.
-    public static func runStatus(state: String, jobs: [(status: String, conclusion: String?)]) -> (status: Status, tone: String) {
+    /// #EXP-2724: a finished run's stored `conclusion` decides (its jobs may
+    /// not be synced); nil = derive from the jobs.
+    public static func runStatus(
+        state: String, jobs: [(status: String, conclusion: String?)], conclusion: String? = nil
+    ) -> (status: Status, tone: String) {
         let status: Status
         if state == "pending" {
             status = jobs.contains { $0.status == "in_progress" } ? .running : .queued
+        } else if conclusion == "success" {
+            status = .passed
+        } else if conclusion == "failure" {
+            status = .failed
+        } else if conclusion == "cancelled" {
+            status = .cancelled
         } else if state == "success" {
             status = .passed
         } else {
@@ -437,7 +450,8 @@ public enum CiRun {
     ) -> Actions {
         let run = DcCiRun(
             id: "", number: 0, name: "", state: state, error: error, sha: "", startedAt: nil, completedAt: nil, refName: nil,
-            provider: provider, externalUrl: externalUrl, externalAccess: externalAccess, title: nil, createdAt: nil
+            provider: provider, externalUrl: externalUrl, externalAccess: externalAccess, title: nil, createdAt: nil,
+            conclusion: nil
         )
         let actions: DcCiRunActions? = dc(nil) { try ciRunActions(run: run) }
         return Actions(

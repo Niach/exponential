@@ -110,13 +110,6 @@ class CiJobsHeapGuardTest {
         assertTrue(db.ciRunDao().observeForPage(ciPageSinceDay(now)).first().any { it.id == "iso" })
     }
 
-    @Test
-    fun `the repository's CI section reads its newest runs' job statuses only`() = runBlocking {
-        val jobs = db.ciJobDao().observeStatusesByRepository("repo", 50).first()
-        // Runs 353..402 by number (50 runs): old 353..398 (46) × 20, green 5, recent 5, live 5.
-        assertEquals(46 * 20 + 5 + 5 + 5, jobs.size)
-    }
-
     /** #ERR-52: one `ci_jobs` row over the 2 MB CursorWindow (its `steps`)
      *  threw SQLiteBlobTooBigException from `SELECT *` and crashed the run
      *  page. The run page and the held-jobs read now select their columns

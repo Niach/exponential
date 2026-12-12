@@ -32,6 +32,9 @@ pub struct DcCiPageRun {
     pub created_at: String,
     pub title: Option<String>,
     pub merge_train_id: Option<String>,
+    /// #EXP-2724: `ci_runs.conclusion` (null while pending or unknown).
+    #[uniffi(default = None)]
+    pub conclusion: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, uniffi::Record)]
@@ -238,6 +241,7 @@ impl From<DcCiPageRun> for d::CiPageRun {
             created_at,
             title,
             merge_train_id,
+            conclusion,
         } = r;
         d::CiPageRun {
             id,
@@ -256,6 +260,7 @@ impl From<DcCiPageRun> for d::CiPageRun {
             created_at,
             title,
             merge_train_id,
+            conclusion,
         }
     }
 }
@@ -279,6 +284,7 @@ impl From<d::CiPageRun> for DcCiPageRun {
             created_at,
             title,
             merge_train_id,
+            conclusion,
         } = r;
         DcCiPageRun {
             id,
@@ -297,6 +303,7 @@ impl From<d::CiPageRun> for DcCiPageRun {
             created_at,
             title,
             merge_train_id,
+            conclusion,
         }
     }
 }

@@ -104,7 +104,7 @@ pub fn run_rows(runs: &[CiRunRow], jobs: &[CiJobRow], now_ms: i64) -> Vec<RepoRu
         .take(runs_limit())
         .map(|run| {
             let own: Vec<CiJobRow> = jobs.iter().filter(|job| job.run_id == run.id).cloned().collect();
-            let status = ci_run_status(&run.state, &own);
+            let status = ci_run_status(&run.state, run.conclusion.as_deref(), &own);
             let (glyph, tone) = status_glyph(status);
             let commit: String = run.sha.chars().take(7).collect();
             let r#ref = run.r#ref.clone().unwrap_or_else(|| copy("runs.noRef").to_string());
@@ -168,6 +168,16 @@ pub fn pipeline_rows(runs: &[CiRunRow]) -> Vec<PipelineRow> {
 pub fn required_suggestions(runs: &[CiRunRow], jobs: &[CiJobRow], required: &[String]) -> Vec<String> {
     let newest: BTreeSet<String> = pipeline_rows(runs).into_iter().map(|row| row.run_id).collect();
     let mut names: BTreeSet<String> = jobs.iter().filter(|job| newest.contains(&job.run_id)).map(|job| job.check.clone()).collect();
+    for name in required {
+        names.remove(name);
+    }
+    names.into_iter().collect()
+}
+
+/// #EXP-2724 `checkSuggestions`: the server's `ci.repoSettings` → `checks`
+/// without the required ones, once each, sorted.
+pub fn check_suggestions(checks: &[String], required: &[String]) -> Vec<String> {
+    let mut names: BTreeSet<String> = checks.iter().cloned().collect();
     for name in required {
         names.remove(name);
     }
@@ -299,6 +309,18 @@ mod tests {
         for case in fixture()["requiredSuggestions"].as_array().unwrap() {
             let required: Vec<String> = case["required"].as_array().unwrap().iter().map(|v| v.as_str().unwrap().to_string()).collect();
             let got = required_suggestions(&fixture_runs(&case["runs"]), &fixture_jobs(&case["jobs"]), &required);
+            assert_eq!(json!(got), case["expected"], "{}", case["name"]);
+        }
+    }
+
+    #[test]
+    fn check_suggestions_match_the_fixture() {
+        let strings = |value: &Value| -> Vec<String> { value.as_array().unwrap().iter().map(|v| v.as_str().unwrap().to_string()).collect() };
+        let fixture = fixture();
+        let cases = fixture["checkSuggestions"].as_array().unwrap();
+        assert!(!cases.is_empty());
+        for case in cases {
+            let got = check_suggestions(&strings(&case["checks"]), &strings(&case["required"]));
             assert_eq!(json!(got), case["expected"], "{}", case["name"]);
         }
     }

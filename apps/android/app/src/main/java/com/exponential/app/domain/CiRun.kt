@@ -171,6 +171,8 @@ object CiRun {
         /** #EXP-2172 redesign: what the run is about (else the pipeline's name). */
         val title: String? = null,
         val createdAt: String = "",
+        /** #EXP-2724: `ci_runs.conclusion` (null while pending or unknown). */
+        val conclusion: String? = null,
     )
 
     data class JobRow(
@@ -219,6 +221,7 @@ object CiRun {
         id = id, number = number.toLong(), name = name, state = state, error = error, sha = sha, startedAt = startedAt,
         completedAt = completedAt, refName = ref, provider = provider, externalUrl = externalUrl,
         externalAccess = externalAccess, title = title, createdAt = createdAt.ifEmpty { null },
+        conclusion = conclusion,
     )
 
     private fun Step.toDc() = DcCiStep(name, status, conclusion, startedAt, completedAt)
@@ -277,8 +280,8 @@ object CiRun {
     // ── the rules ────────────────────────────────────────────────────────
 
     /** The run's status for its first tile. */
-    fun runStatus(state: String, jobs: List<Pair<String, String?>>): Pair<RunStatus, Tone> {
-        val status = ciRunStatus(state, jobs.map { pairJob(it.first, it.second) }).toStatus()
+    fun runStatus(state: String, jobs: List<Pair<String, String?>>, conclusion: String?): Pair<RunStatus, Tone> {
+        val status = ciRunStatus(state, jobs.map { pairJob(it.first, it.second) }, conclusion).toStatus()
         return status to toneOf(status)
     }
 
@@ -345,6 +348,7 @@ object CiRun {
         val run = DcCiRun(
             id = "", number = 0, name = "", state = state, error = error, sha = "", startedAt = null, completedAt = null,
             refName = null, provider = provider, externalUrl = externalUrl, externalAccess = externalAccess, title = null, createdAt = null,
+            conclusion = null,
         )
         return actionsOf(run)
     }

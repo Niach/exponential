@@ -187,6 +187,8 @@ fun RepoCiSpecimenScreen() {
             RepoCiSettings(
                 config = RepoCiConfig(requiredChecks = RepoCi.SPECIMEN_REQUIRED, githubStatuses = true, actionsRunners = false),
                 secrets = RepoCi.SPECIMEN_SECRETS.map { (name, at) -> RepoCiSecret(name, at) },
+                // #EXP-2724: the server's checks, as it folds them.
+                checks = RepoCi.requiredSuggestions(RepoCi.SPECIMEN_RUNS, RepoCi.SPECIMEN_JOBS, emptyList()),
             ),
         )
     }
@@ -216,7 +218,6 @@ fun RepoCiSpecimenScreen() {
             RepoCiSection(
                 provider = RepoPage.PROVIDER_GITHUB,
                 runs = RepoCi.SPECIMEN_RUNS,
-                jobs = RepoCi.SPECIMEN_JOBS,
                 ci = ci,
                 canManage = true,
                 onSetRequired = { ci = ci.copy(config = ci.config.copy(requiredChecks = it)) },

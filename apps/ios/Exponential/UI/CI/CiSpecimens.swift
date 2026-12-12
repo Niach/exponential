@@ -25,7 +25,7 @@ struct CiRunSpecimens: View {
             id: "g1207", number: 1207, name: "build-ios", state: r.state, error: nil, sha: r.sha,
             startedAt: r.startedAt, completedAt: r.completedAt, ref: "release/2.4", provider: "github",
             externalUrl: "https://github.com/acme/mobile/actions/runs/1207", externalAccess: "write",
-            title: "Bump the widget to 2.4.1", createdAt: r.createdAt
+            title: "Bump the widget to 2.4.1", createdAt: r.createdAt, conclusion: r.conclusion
         )
         return CiRunView.Model(run: run, repository: "acme/mobile", pullRequest: nil, author: nil, jobs: CiRun.specimenJobs)
     }
@@ -129,7 +129,9 @@ struct RepoRunsSpecimens: View {
 struct RepoCiSpecimens: View {
     @State private var settings = RepoCiSettings(
         config: RepoCiConfig(requiredChecks: RepoCi.specimenRequired, githubStatuses: true, actionsRunners: false),
-        secrets: RepoCi.specimenSecrets
+        secrets: RepoCi.specimenSecrets,
+        // #EXP-2724: the server's `checks` = each pipeline's newest run's checks.
+        checks: RepoCi.requiredSuggestions(RepoCi.specimenRuns, jobs: RepoCi.specimenJobs, required: [])
     )
 
     /// #EXP-2176: the Settings tab's sync section above it, a mirror that
@@ -158,7 +160,6 @@ struct RepoCiSpecimens: View {
         RepoCiSectionView(
             provider: "github",
             runs: RepoCi.specimenRuns,
-            jobs: RepoCi.specimenJobs,
             settings: settings,
             manager: true,
             onSetRequired: { settings.config.requiredChecks = $0 },

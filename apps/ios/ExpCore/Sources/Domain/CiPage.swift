@@ -84,13 +84,17 @@ public enum CiPage {
         public let title: String?
         /// #EXP-2214: the merge queue run it tests (`ci_runs.merge_train_id`).
         public let mergeTrainId: String?
+        /// #EXP-2724: `ci_runs.conclusion` (nil while pending or unknown).
+        public let conclusion: String?
 
         public init(
             id: String, repositoryId: String, number: Int, name: String, sha: String = "", ref: String?,
             trigger: String, state: String, pullRequestId: String?, createdByUserId: String?, provider: String,
-            startedAt: String?, completedAt: String?, createdAt: String, title: String? = nil, mergeTrainId: String? = nil
+            startedAt: String?, completedAt: String?, createdAt: String, title: String? = nil, mergeTrainId: String? = nil,
+            conclusion: String? = nil
         ) {
             self.title = title
+            self.conclusion = conclusion
             self.id = id
             self.repositoryId = repositoryId
             self.number = number
@@ -548,7 +552,7 @@ extension CiPage.Run {
             id: r.id, repositoryId: r.repositoryId, number: Int(r.number), name: r.name, sha: r.sha, ref: r.refName,
             trigger: r.trigger, state: r.state, pullRequestId: r.pullRequestId, createdByUserId: r.createdByUserId,
             provider: r.provider, startedAt: r.startedAt, completedAt: r.completedAt, createdAt: r.createdAt,
-            title: r.title, mergeTrainId: r.mergeTrainId
+            title: r.title, mergeTrainId: r.mergeTrainId, conclusion: r.conclusion
         )
     }
 
@@ -556,7 +560,8 @@ extension CiPage.Run {
         DcCiPageRun(
             id: id, repositoryId: repositoryId, number: Int64(number), name: name, sha: sha, refName: ref, trigger: trigger,
             state: state, pullRequestId: pullRequestId, createdByUserId: createdByUserId, provider: provider,
-            startedAt: startedAt, completedAt: completedAt, createdAt: createdAt, title: title, mergeTrainId: mergeTrainId
+            startedAt: startedAt, completedAt: completedAt, createdAt: createdAt, title: title, mergeTrainId: mergeTrainId,
+            conclusion: conclusion
         )
     }
 }

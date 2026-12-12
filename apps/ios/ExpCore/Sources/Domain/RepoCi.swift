@@ -118,11 +118,14 @@ public enum RepoCi {
         public let state: String
         public let startedAt: String?
         public let completedAt: String?
+        /// #EXP-2724: `ci_runs.conclusion` (nil while pending or unknown).
+        public let conclusion: String?
 
         public init(
             id: String, number: Int, name: String, sha: String = "", ref: String? = nil, trigger: String = "",
-            state: String = "pending", startedAt: String? = nil, completedAt: String? = nil
+            state: String = "pending", startedAt: String? = nil, completedAt: String? = nil, conclusion: String? = nil
         ) {
+            self.conclusion = conclusion
             self.id = id
             self.number = number
             self.name = name
@@ -207,7 +210,9 @@ public enum RepoCi {
             .sorted { $0.element.number != $1.element.number ? $0.element.number > $1.element.number : $0.offset < $1.offset }
             .prefix(maxRuns)
             .map { _, run in
-                let (status, _) = CiRun.runStatus(state: run.state, jobs: (byRun[run.id] ?? []).map { ($0.status, $0.conclusion) })
+                let (status, _) = CiRun.runStatus(
+                    state: run.state, jobs: (byRun[run.id] ?? []).map { ($0.status, $0.conclusion) }, conclusion: run.conclusion
+                )
                 let (glyph, tone) = glyph(status)
                 let commit = String(run.sha.prefix(7))
                 let ref = run.ref ?? Copy.Runs.noRef
@@ -253,6 +258,12 @@ public enum RepoCi {
         var names = Set(jobs.filter { newest.contains($0.runId) }.map(\.check))
         names.subtract(required)
         return names.sorted(by: RepoPage.codePointLess)
+    }
+
+    /// #EXP-2724: the required-checks field's suggestions from `ci.repoSettings`
+    /// → `checks`: without the required ones, once each, code-point order.
+    public static func checkSuggestions(_ checks: [String], required: [String]) -> [String] {
+        Set(checks).subtracting(required).sorted(by: RepoPage.codePointLess)
     }
 
     /// A secret name the server stores (an env var name, ≤ 128).

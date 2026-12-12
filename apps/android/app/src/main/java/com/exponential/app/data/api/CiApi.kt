@@ -1,5 +1,6 @@
 package com.exponential.app.data.api
 
+import com.exponential.app.data.db.CiJobEntity
 import com.exponential.app.domain.RunnerSettings
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -27,6 +28,11 @@ private data class CiRerunInput(@SerialName("runId") val runId: String, @SerialN
 
 @Serializable
 private data class CiRunIdInput(@SerialName("runId") val runId: String)
+
+/** #EXP-2724 `ci.runJobs`' answer: the run's jobs in the synced columns
+ *  (camelCase, the entity's @JsonNames aliases). */
+@Serializable
+private data class CiRunJobsResult(@SerialName("jobs") val jobs: List<CiJobEntity> = emptyList())
 
 @Serializable
 data class CiRerunResult(@SerialName("runId") val runId: String)
@@ -61,6 +67,9 @@ data class RepoCiSecret(@SerialName("name") val name: String, @SerialName("updat
 data class RepoCiSettings(
     @SerialName("config") val config: RepoCiConfig = RepoCiConfig(),
     @SerialName("secrets") val secrets: List<RepoCiSecret> = emptyList(),
+    /** #EXP-2724: the checks of each pipeline's newest run (the required
+     *  field's suggestions, repo-ci.json `checkSuggestions`). */
+    @SerialName("checks") val checks: List<String> = emptyList(),
 )
 
 @Serializable
@@ -114,6 +123,17 @@ class CiApi @Inject constructor(private val trpc: TrpcClient) {
             inputSerializer = CiLogInput.serializer(),
             outputSerializer = CiLogChunk.serializer(),
         )
+
+    /** #EXP-2724 `ci.runJobs{runId}`: a run's jobs, read on demand (the ci-jobs
+     *  shape keeps only open jobs + the last 24–30 h); never written to Room. */
+    suspend fun runJobs(accountId: String, runId: String): List<CiJobEntity> =
+        trpc.query(
+            accountId,
+            path = "ci.runJobs",
+            input = CiRunIdInput(runId),
+            inputSerializer = CiRunIdInput.serializer(),
+            outputSerializer = CiRunJobsResult.serializer(),
+        ).jobs
 
     /** `ci.rerun{runId, failedOnly: true}`: the new run's id (the page opens it). */
     suspend fun rerunFailed(accountId: String, runId: String): String = rerun(accountId, runId, failedOnly = true)

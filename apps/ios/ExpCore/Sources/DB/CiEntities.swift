@@ -15,7 +15,7 @@ extension CiRunEntity {
         CiRun.Run(
             id: id, number: number, name: name, state: state, error: error, sha: sha, startedAt: startedAt,
             completedAt: completedAt, ref: ref, provider: provider, externalUrl: externalUrl, externalAccess: externalAccess,
-            title: title, createdAt: createdAt.isEmpty ? nil : createdAt
+            title: title, createdAt: createdAt.isEmpty ? nil : createdAt, conclusion: conclusion
         )
     }
 }
@@ -166,7 +166,8 @@ extension CiRunEntity {
         CiPage.Run(
             id: id, repositoryId: repositoryId, number: number, name: name, sha: sha, ref: ref, trigger: trigger,
             state: state, pullRequestId: pullRequestId, createdByUserId: createdByUserId, provider: provider,
-            startedAt: startedAt, completedAt: completedAt, createdAt: createdAt, title: title, mergeTrainId: mergeTrainId
+            startedAt: startedAt, completedAt: completedAt, createdAt: createdAt, title: title, mergeTrainId: mergeTrainId,
+            conclusion: conclusion
         )
     }
 }

@@ -180,6 +180,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
     //      sessions.plan_mode and team_invites.token (+ its index), local
     //      columns no shape has sent since before the floor, leave Room;
     //      AutoMigration 148 -> 149 ([DropUnsyncedColumns]); no shape refetches.
+    // v150 (#EXP-2724): ci_runs.conclusion (a finished run's stored outcome,
+    //      so its status needs no jobs), AutoMigration 149 -> 150; only the
+    //      ci_runs shape refetches ([RefetchCiRuns]).
     version = ROOM_SCHEMA_VERSION,
     exportSchema = true,
     autoMigrations = [
@@ -189,6 +192,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         AutoMigration(from = 146, to = 147),
         AutoMigration(from = 147, to = 148, spec = RefetchTeams::class),
         AutoMigration(from = 148, to = 149, spec = DropUnsyncedColumns::class),
+        AutoMigration(from = 149, to = 150, spec = RefetchCiRuns::class),
     ],
 )
 @TypeConverters(StringListConverters::class)
@@ -257,6 +261,16 @@ class RefetchTeams : AutoMigrationSpec {
         db.execSQL(
             "UPDATE `electric_offsets` SET `handle` = '', `offset` = '-1', `is_live` = 0, " +
                 "`needs_refetch` = 1 WHERE `shape` = 'teams'",
+        )
+    }
+}
+
+/** v150 (#EXP-2724): the ci_runs shape refetches so rows re-arrive with `conclusion`. */
+class RefetchCiRuns : AutoMigrationSpec {
+    override fun onPostMigrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "UPDATE `electric_offsets` SET `handle` = '', `offset` = '-1', `is_live` = 0, " +
+                "`needs_refetch` = 1 WHERE `shape` = 'ci_runs'",
         )
     }
 }

@@ -134,19 +134,25 @@ fn job_failing(job: &CiJobRow) -> bool {
 }
 
 /// `runStatus`: queued = pending with nothing in progress, running = pending
-/// with a job in progress, passed = success, cancelled = a failure whose
-/// failing jobs are ALL cancelled, failed = any other failure.
-pub fn ci_run_status(state: &str, jobs: &[CiJobRow]) -> CiRunStatus {
+/// with a job in progress; a finished run (#EXP-2724) = its stored
+/// `conclusion` when set (success → passed, failure → failed, cancelled →
+/// cancelled: its jobs may not be synced), else from the jobs: passed =
+/// success, cancelled = a failure whose failing jobs are ALL cancelled,
+/// failed = any other failure.
+pub fn ci_run_status(state: &str, conclusion: Option<&str>, jobs: &[CiJobRow]) -> CiRunStatus {
     let jobs: Vec<(&str, Option<&str>)> = jobs.iter().map(|job| (job.status.as_str(), job.conclusion.as_deref())).collect();
-    ci_run_status_of(state, &jobs)
+    ci_run_status_of(state, conclusion, &jobs)
 }
 
 /// [`ci_run_status`] over `(status, conclusion)` pairs.
-pub fn ci_run_status_of(state: &str, jobs: &[(&str, Option<&str>)]) -> CiRunStatus {
-    match state {
-        "pending" if jobs.iter().any(|(status, _)| *status == "in_progress") => CiRunStatus::Running,
-        "pending" => CiRunStatus::Queued,
-        "success" => CiRunStatus::Passed,
+pub fn ci_run_status_of(state: &str, conclusion: Option<&str>, jobs: &[(&str, Option<&str>)]) -> CiRunStatus {
+    match (state, conclusion) {
+        ("pending", _) if jobs.iter().any(|(status, _)| *status == "in_progress") => CiRunStatus::Running,
+        ("pending", _) => CiRunStatus::Queued,
+        (_, Some("success")) => CiRunStatus::Passed,
+        (_, Some("failure")) => CiRunStatus::Failed,
+        (_, Some("cancelled")) => CiRunStatus::Cancelled,
+        ("success", _) => CiRunStatus::Passed,
         _ => {
             let failing: Vec<&(&str, Option<&str>)> = jobs.iter().filter(|(status, conclusion)| stopped(status, *conclusion)).collect();
             if !failing.is_empty() && failing.iter().all(|(_, conclusion)| *conclusion == Some("cancelled")) {
@@ -281,7 +287,7 @@ pub fn ci_run_chips(
     author: Option<&str>,
     now_ms: i64,
 ) -> Vec<CiRunChip> {
-    let status = ci_run_status(&run.state, jobs);
+    let status = ci_run_status(&run.state, run.conclusion.as_deref(), jobs);
     let mut chips = vec![CiRunChip { id: "status", label: copy(&format!("status.{}", status.id())).into(), icon: None, dot: Some(dot_of(status.tone())) }];
     if let Some(r#ref) = run.r#ref.as_deref() {
         let label = match pull_request {
@@ -870,6 +876,42 @@ pub fn ci_log_sections(text: &str, steps: &[CiStep], job_running: bool, now_ms: 
         .collect()
 }
 
+// ── #EXP-2724: a finished run's jobs read on demand (`ci.runJobs`) ──────
+
+/// `ci.runJobs`' camelCase rows as synced rows (unreadable ones dropped).
+pub fn wire_jobs(jobs: &[Value]) -> Vec<CiJobRow> {
+    fn snake(key: &str) -> String {
+        let mut out = String::with_capacity(key.len() + 4);
+        for c in key.chars() {
+            if c.is_ascii_uppercase() {
+                out.push('_');
+                out.push(c.to_ascii_lowercase());
+            } else {
+                out.push(c);
+            }
+        }
+        out
+    }
+    jobs.iter()
+        .filter_map(|job| {
+            let object: serde_json::Map<String, Value> = job.as_object()?.iter().map(|(k, v)| (snake(k), v.clone())).collect();
+            serde_json::from_value(Value::Object(object)).ok()
+        })
+        .collect()
+}
+
+/// ci-run.json DATA: the run page's jobs = the synced rows plus the ones
+/// read on demand that are not synced (a synced row wins: it is live).
+pub fn union_jobs(synced: Vec<CiJobRow>, read: &[CiJobRow]) -> Vec<CiJobRow> {
+    if read.is_empty() {
+        return synced;
+    }
+    let have: std::collections::HashSet<String> = synced.iter().map(|job| job.id.clone()).collect();
+    let mut out = synced;
+    out.extend(read.iter().filter(|job| !have.contains(&job.id)).cloned());
+    out
+}
+
 // ── the fixtures as rows (the specimens ×4 draw from them) ───────────────
 
 /// The fixture's camelCase jobs as synced rows (`runnerLabel` rides in
@@ -943,6 +985,7 @@ pub fn fixture_run(run: &Value) -> CiRunRow {
         external_attempt: None,
         external_access: text("externalAccess"),
         merge_train_id: text("mergeTrainId"),
+        conclusion: text("conclusion"),
         created_at: text("createdAt"),
         updated_at: None,
     }
@@ -980,9 +1023,23 @@ mod tests {
     }
 
     #[test]
+    fn read_jobs_join_the_synced_ones() {
+        let read = wire_jobs(&[
+            json!({"id": "a", "runId": "r", "check": "build", "position": 0, "status": "completed", "conclusion": "success", "steps": [], "needs": [], "matrix": {}, "runsOn": ["linux"], "queuedAt": "2026-11-01T00:00:00.000Z"}),
+            json!({"id": "b", "runId": "r", "check": "test", "position": 1, "status": "completed", "conclusion": "cancelled", "steps": [], "needs": ["a"], "matrix": {}, "runsOn": []}),
+            json!("not a row"),
+        ]);
+        assert_eq!(read.iter().map(|job| (job.id.as_str(), job.check.as_str(), job.position)).collect::<Vec<_>>(), vec![("a", "build", Some(0)), ("b", "test", Some(1))]);
+        let mut live = read[0].clone();
+        live.status = "in_progress".into();
+        let jobs = union_jobs(vec![live], &read);
+        assert_eq!(jobs.iter().map(|job| (job.id.as_str(), job.status.as_str())).collect::<Vec<_>>(), vec![("a", "in_progress"), ("b", "completed")]);
+    }
+
+    #[test]
     fn run_status_matches_the_fixture() {
         for case in fixture()["runStatus"].as_array().unwrap() {
-            let status = ci_run_status(case["state"].as_str().unwrap(), &fixture_jobs(&case["jobs"]));
+            let status = ci_run_status(case["state"].as_str().unwrap(), case["conclusion"].as_str(), &fixture_jobs(&case["jobs"]));
             assert_eq!(json!({"status": status.id(), "tone": status.tone().id()}), case["expected"], "{}", case["name"]);
         }
     }

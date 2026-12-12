@@ -244,6 +244,7 @@ pub(crate) fn page_run(run: &domain::rows::CiRunRow) -> CiPageRun {
         created_at: run.created_at.as_deref().map(iso_instant).unwrap_or_default(),
         title: run.title.clone().filter(|title| !title.is_empty()),
         merge_train_id: run.merge_train_id.clone(),
+        conclusion: run.conclusion.clone(),
     }
 }
 

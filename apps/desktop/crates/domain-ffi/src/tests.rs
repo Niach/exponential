@@ -516,7 +516,7 @@ fn ci_run_cases_replay_through_the_binding() {
         assert_eq!(Value::Array(got), case["expected"], "{}", case["name"]);
     }
     for case in f["runStatus"].as_array().unwrap() {
-        let status = ci_run_status(text(&case["state"]), ci_jobs(&case["jobs"])).unwrap();
+        let status = ci_run_status(text(&case["state"]), ci_jobs(&case["jobs"]), case["conclusion"].as_str().map(str::to_string)).unwrap();
         let tone = ci_run_status_tone(status).unwrap();
         assert_eq!(json!({"status": status_id(status), "tone": tone_id(tone)}), case["expected"], "{}", case["name"]);
     }

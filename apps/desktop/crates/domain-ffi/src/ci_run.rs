@@ -33,6 +33,9 @@ pub struct DcCiRun {
     pub external_access: Option<String>,
     pub title: Option<String>,
     pub created_at: Option<String>,
+    /// #EXP-2724: `ci_runs.conclusion` (null while pending or unknown).
+    #[uniffi(default = None)]
+    pub conclusion: Option<String>,
 }
 
 /// One step as the runner reports it (`ci_jobs.steps[]`, epoch ms).
@@ -244,11 +247,13 @@ fn run_row(run: DcCiRun) -> DcResult<CiRunRow> {
         external_access,
         title,
         created_at,
+        conclusion,
     } = run;
     hydrate(json!({
         "id": id, "number": number, "name": name, "state": state, "error": error, "sha": sha,
         "started_at": started_at, "completed_at": completed_at, "ref": ref_name, "provider": provider,
         "external_url": external_url, "external_access": external_access, "title": title, "created_at": created_at,
+        "conclusion": conclusion,
     }))
 }
 
@@ -417,10 +422,11 @@ pub fn ci_run_title(number: i64) -> DcResult<String> {
     guard(|| Ok(d::run_title(number)))
 }
 
-/// `runStatus`: the run's status from its state and jobs.
-#[uniffi::export]
-pub fn ci_run_status(state: String, jobs: Vec<DcCiJob>) -> DcResult<DcCiRunStatus> {
-    guard(|| Ok(d::ci_run_status(&state, &job_rows(&jobs)?).into()))
+/// `runStatus`: the run's status from its state, jobs and (#EXP-2724) its
+/// stored conclusion.
+#[uniffi::export(default(conclusion = None))]
+pub fn ci_run_status(state: String, jobs: Vec<DcCiJob>, conclusion: Option<String>) -> DcResult<DcCiRunStatus> {
+    guard(|| Ok(d::ci_run_status(&state, conclusion.as_deref(), &job_rows(&jobs)?).into()))
 }
 
 /// A status's tile tone.

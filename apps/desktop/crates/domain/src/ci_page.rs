@@ -72,6 +72,10 @@ pub struct CiPageRun {
     /// #EXP-2214: the merge queue run it tests (`ci_runs.merge_train_id`).
     #[serde(default)]
     pub merge_train_id: Option<String>,
+    /// #EXP-2724: the stored outcome (`ci_runs.conclusion`; None while
+    /// pending or unknown): a finished run needs no jobs.
+    #[serde(default)]
+    pub conclusion: Option<String>,
 }
 
 /// A person a run names (its author), from the users shape.
@@ -361,7 +365,7 @@ impl<'a> JobIndex<'a> {
     }
 
     fn status(&self, run: &CiPageRun) -> CiRunStatus {
-        ci_run_status_of(&run.state, self.0.get(run.id.as_str()).map(Vec::as_slice).unwrap_or(&[]))
+        ci_run_status_of(&run.state, run.conclusion.as_deref(), self.0.get(run.id.as_str()).map(Vec::as_slice).unwrap_or(&[]))
     }
 }
 

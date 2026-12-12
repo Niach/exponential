@@ -46,6 +46,7 @@ class CiPageTest {
             createdAt = o.str("createdAt") ?: "",
             title = o.str("title"),
             mergeTrainId = o.str("mergeTrainId"),
+            conclusion = o.str("conclusion"),
         )
 
         fun job(o: JsonObject) = CiPage.Job(
