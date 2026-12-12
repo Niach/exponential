@@ -265,6 +265,23 @@ fn frames(spans: &crate::span_clock::SpanClock) -> i64 {
     spans.entries("frame.prepaint") as i64 - FORCED.with(|n| n.get()) as i64
 }
 
+/// #EXP-2728: display ticks a real 20 ms apart until 10 in a row draw
+/// nothing. The test's ticks move only the test clock, but some animations
+/// (a hover's tint transition, gpui-component's entrances) run on the WALL
+/// clock: a fast run reached its next count while one still drew a frame
+/// per tick, a slow one did not. Panics if something animates for 5 s.
+fn settle_wall_clock(window: AnyWindowHandle, cx: &mut HeadlessAppContext, spans: &crate::span_clock::SpanClock) {
+    let began = Instant::now();
+    let mut quiet = 0;
+    while quiet < 10 {
+        assert!(began.elapsed() < Duration::from_secs(5), "still animating after 5 s of wall clock");
+        let at = frames(spans);
+        std::thread::sleep(Duration::from_millis(20));
+        display_tick(window, cx);
+        quiet = if frames(spans) == at { quiet + 1 } else { 0 };
+    }
+}
+
 /// #EXP-2569: one display tick of a real window's frame loop: the clock
 /// moves 16.7 ms, what fell due runs, then the next-frame callbacks
 /// (animations); a test app draws whatever they dirtied.
@@ -649,6 +666,7 @@ fn one_frame_per_input() {
     for _ in 0..40 {
         display_tick(window, &mut cx);
     }
+    settle_wall_clock(window, &mut cx, &spans);
     let still = frames(&spans);
     for _ in 0..10 {
         display_tick(window, &mut cx);
@@ -675,6 +693,7 @@ fn one_frame_per_input() {
     // The pointer down the sidebar's rows: one frame each (+ the hover's
     // transition, an animation).
     for k in 0..4 {
+        settle_wall_clock(window, &mut cx, &spans);
         let (drawn, _) = follow(&mut cx, 20, &mv(point(px(130.), px(300. + k as f32 * 28.))));
         assert_eq!(drawn, 1, "pointer move {k} drew {drawn} frames");
     }
@@ -684,6 +703,7 @@ fn one_frame_per_input() {
     // hover transitions' frames between them).
     let rail = point(px(130.), px(520.));
     follow(&mut cx, 20, &mv(rail));
+    settle_wall_clock(window, &mut cx, &spans);
     let tick = move |window: &mut Window, cx: &mut gpui::App| {
         window.dispatch_event(PlatformInput::Scroll(ScrollEvent { position: rail, delta: ScrollDelta::Pixels(point(px(0.), px(-40.))), ..Default::default() }), cx);
     };
