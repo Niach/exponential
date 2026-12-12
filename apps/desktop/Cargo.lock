@@ -9530,6 +9530,7 @@ dependencies = [
  "backtrace",
  "crash-monitor",
  "exp-http",
+ "framehop",
  "libc",
  "log",
  "main-wait",

@@ -1,4 +1,5 @@
-//! #EXP-2653: the main thread's own native stack while it hangs (macOS).
+//! #EXP-2653: the main thread's own native stack while it hangs (macOS,
+//! Linux).
 //!
 //! A hang outside every span read `(no span)`: the span stack names only
 //! the code that opened one, and a disk read in gpui's event loop, a
@@ -10,8 +11,22 @@
 //! debug info is split off into the dSYM).
 //!
 //! Between suspend and resume the watchdog allocates nothing and takes no
-//! lock: the main thread may hold the allocator's. Elsewhere [`Target`] is
-//! never set and every call is a no-op.
+//! lock: the main thread may hold the allocator's.
+//!
+//! Linux (DESKTOP-2): nothing suspends a thread there, and release builds
+//! keep no frame pointers. A hung main thread sits in a syscall, though, and
+//! the kernel says where: `/proc/self/task/<tid>/syscall` ends in its stack
+//! pointer and pc. The watchdog copies that thread's stack from the stack
+//! pointer up (`process_vm_readv` on its own process: a page that went away
+//! is an error, never a fault) and unwinds the copy by the binary's own CFI
+//! (`.eh_frame`, kept for panics in every build) through the binary and
+//! libc (x86_64, the `cfi` module). Where that finds nothing, the words that
+//! point into the text right after a call instruction are kept instead:
+//! the return addresses, plus the odd stale one a frame left in a local. A second read of the `syscall` file must find the same
+//! stack pointer, else the thread moved while it was copied and the sample
+//! is dropped.
+//!
+//! Elsewhere [`Target`] is never set and every call is a no-op.
 
 /// Frames kept per sample (leaf first).
 pub const MAX_FRAMES: usize = 64;
@@ -29,10 +44,11 @@ impl Frames {
     }
 }
 
-/// The thread to sample: its Mach port and its stack's bounds.
+/// The thread to sample: its Mach port (macOS) or tid (Linux) and its
+/// stack's bounds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Target {
-    pub port: u32,
+    pub thread: u64,
     /// Lowest and one-past-highest stack address.
     pub stack: (u64, u64),
 }
@@ -46,10 +62,30 @@ impl Target {
             let this = libc::pthread_self();
             (libc::pthread_mach_thread_np(this), libc::pthread_get_stackaddr_np(this) as u64, libc::pthread_get_stacksize_np(this) as u64)
         };
-        (port != 0 && top > size).then_some(Self { port, stack: (top - size, top) })
+        (port != 0 && top > size).then_some(Self { thread: u64::from(port), stack: (top - size, top) })
     }
 
-    #[cfg(not(target_os = "macos"))]
+    /// The calling thread.
+    #[cfg(target_os = "linux")]
+    pub fn current() -> Option<Self> {
+        // SAFETY: gettid has no preconditions; the attr is initialised by
+        // pthread_getattr_np before it is read and destroyed after.
+        unsafe {
+            let tid = libc::syscall(libc::SYS_gettid) as u64;
+            let mut attr = std::mem::MaybeUninit::<libc::pthread_attr_t>::uninit();
+            if libc::pthread_getattr_np(libc::pthread_self(), attr.as_mut_ptr()) != 0 {
+                return None;
+            }
+            let mut low: *mut libc::c_void = std::ptr::null_mut();
+            let mut size: libc::size_t = 0;
+            let ok = libc::pthread_attr_getstack(attr.as_ptr(), &mut low, &mut size) == 0;
+            libc::pthread_attr_destroy(attr.as_mut_ptr());
+            let low = low as u64;
+            (ok && tid != 0 && size != 0).then_some(Self { thread: tid, stack: (low, low.saturating_add(size as u64)) })
+        }
+    }
+
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
     pub fn current() -> Option<Self> {
         None
     }
@@ -75,11 +111,12 @@ pub fn sample(target: Target) -> Option<Frames> {
         }
     }
 
+    let port = target.thread as u32;
     // SAFETY: a valid port of a thread of this process; resumed by `Resume`.
-    if unsafe { mach::thread_suspend(target.port) } != 0 {
+    if unsafe { mach::thread_suspend(port) } != 0 {
         return None;
     }
-    let _resume = Resume(target.port);
+    let _resume = Resume(port);
     // (pc, the return address in a register if any, frame pointer).
     #[cfg(target_arch = "aarch64")]
     let (pc, lr, fp) = {
@@ -87,7 +124,7 @@ pub fn sample(target: Target) -> Option<Frames> {
         let mut state = [0u64; 34];
         let mut count = 68u32;
         // SAFETY: `state` holds ARM_THREAD_STATE64_COUNT u32s.
-        if unsafe { mach::thread_get_state(target.port, 6, state.as_mut_ptr().cast(), &mut count) } != 0 {
+        if unsafe { mach::thread_get_state(port, 6, state.as_mut_ptr().cast(), &mut count) } != 0 {
             return None;
         }
         (state[32], Some(state[30]), state[29])
@@ -98,7 +135,7 @@ pub fn sample(target: Target) -> Option<Frames> {
         let mut state = [0u64; 21];
         let mut count = 42u32;
         // SAFETY: `state` holds x86_THREAD_STATE64_COUNT u32s.
-        if unsafe { mach::thread_get_state(target.port, 4, state.as_mut_ptr().cast(), &mut count) } != 0 {
+        if unsafe { mach::thread_get_state(port, 4, state.as_mut_ptr().cast(), &mut count) } != 0 {
             return None;
         }
         (state[16], None, state[6])
@@ -135,18 +172,360 @@ pub fn sample(target: Target) -> Option<Frames> {
     Some(frames)
 }
 
-#[cfg(not(target_os = "macos"))]
+/// Copies the stack of `target` while it sits in a syscall and walks it.
+/// `None` when it runs (no syscall to read), moved while it was read, or
+/// its stack could not be read.
+#[cfg(target_os = "linux")]
+pub fn sample(target: Target) -> Option<Frames> {
+    let path = format!("/proc/self/task/{}/syscall", target.thread);
+    let (sp, pc) = syscall_sp_pc(&std::fs::read_to_string(&path).ok()?)?;
+    let (low, high) = target.stack;
+    if sp >= high || sp < low {
+        return None;
+    }
+    let len = (high - sp).min(MAX_SCAN as u64) as usize & !7;
+    let mut words = vec![0u64; len / 8];
+    let local = libc::iovec { iov_base: words.as_mut_ptr().cast(), iov_len: len };
+    let remote = libc::iovec { iov_base: sp as *mut libc::c_void, iov_len: len };
+    // SAFETY: reads this process's own memory into `words` (`len` bytes);
+    // an unmapped page fails the call, it never faults.
+    let read = unsafe { libc::process_vm_readv(libc::getpid(), &local, 1, &remote, 1, 0) };
+    if read <= 0 {
+        return None;
+    }
+    words.truncate(read as usize / 8);
+    // The thread left the syscall while it was copied: the copy is torn.
+    if syscall_sp_pc(&std::fs::read_to_string(&path).ok()?)? != (sp, pc) {
+        return None;
+    }
+    let stack = Stack { sp, words: &words };
+    let text = text_ranges();
+    // Words that point right after a call into the binary or libc, with
+    // the slot each sits in: the return addresses, and some stale ones.
+    let candidates = || stack.words.iter().enumerate().filter(|(_, word)| returns_into(text, **word)).map(|(i, word)| (sp + 8 * i as u64, *word));
+    // A walk starts in the binary only: a stale libc word right below the
+    // first real frame would walk one frame longer than the real start.
+    #[cfg(target_arch = "x86_64")]
+    if let Some(frames) = cfi::unwind(pc, &stack, |at| returns_into(text, at), candidates().filter(|(_, word)| in_exe(text, *word))) {
+        return Some(frames);
+    }
+    let mut frames = Frames { pcs: [0; MAX_FRAMES], len: 1 };
+    frames.pcs[0] = pc;
+    for (_, word) in candidates().take(MAX_FRAMES - 1) {
+        frames.pcs[frames.len] = word;
+        frames.len += 1;
+    }
+    Some(frames)
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
 pub fn sample(_: Target) -> Option<Frames> {
     None
 }
 
+/// Linux: a copy of a thread's stack from its stack pointer up.
+#[cfg(target_os = "linux")]
+struct Stack<'a> {
+    sp: u64,
+    words: &'a [u64],
+}
+
+#[cfg(target_os = "linux")]
+impl Stack<'_> {
+    #[cfg_attr(not(target_arch = "x86_64"), allow(dead_code))]
+    fn read(&self, at: u64) -> Result<u64, ()> {
+        let offset = at.checked_sub(self.sp).ok_or(())?;
+        if offset % 8 != 0 {
+            return Err(());
+        }
+        self.words.get((offset / 8) as usize).copied().ok_or(())
+    }
+}
+
+/// Linux: `at` lies in the binary's own text.
+#[cfg(target_os = "linux")]
+#[cfg_attr(not(target_arch = "x86_64"), allow(dead_code))]
+fn in_exe(text: &[TextRange], at: u64) -> bool {
+    text.iter().any(|range| range.exe && at >= range.low && at < range.high)
+}
+
+/// Linux: `at` points into `text` right after a call instruction.
+#[cfg(target_os = "linux")]
+fn returns_into(text: &[TextRange], at: u64) -> bool {
+    let Some(start) = at.checked_sub(CALL_WINDOW) else { return false };
+    if !text.iter().any(|range| start >= range.low && at <= range.high) {
+        return false;
+    }
+    // SAFETY: `start .. at` lies inside a mapped, read-only text segment of
+    // the binary or libc, both mapped for the process's life.
+    follows_call(unsafe { std::slice::from_raw_parts(start as *const u8, CALL_WINDOW as usize) })
+}
+
+/// Linux x86_64: the copied stack unwound by CFI (framehop over the
+/// `.eh_frame` the binary and libc carry in memory).
+///
+/// The kernel gives a blocked thread's stack pointer and pc, no other
+/// register. A libc built with frame pointers (Ubuntu 24.04 on) finds its
+/// frame through `rbp`, so the walk from the pc alone may stop in libc at
+/// once. So it also starts at each of the first candidate return addresses
+/// (slot + 8 = the caller's stack pointer, the word below the slot = the
+/// `rbp` a frame-pointer callee pushed), every walk going on only while
+/// each frame returns right after a call, and keeps the longest.
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+mod cfi {
+    use super::{Frames, Stack, MAX_FRAMES};
+    use framehop::x86_64::{CacheX86_64, UnwindRegsX86_64, UnwinderX86_64};
+    use framehop::{ExplicitModuleSectionInfo, FrameAddress, Module, Unwinder};
+    use std::sync::{Mutex, OnceLock};
+
+    /// Frames a walk must go on for to count.
+    const MIN_WALK: usize = 3;
+    /// Candidate starts tried.
+    const STARTS: usize = 16;
+    /// The most frames one walk counts.
+    const MAX_WALK: usize = 2048;
+
+    type Walker = (UnwinderX86_64<&'static [u8]>, CacheX86_64);
+
+    /// Walks from (`pc`, `stack.sp`) and from each of the first candidate
+    /// starts; the longest walk wins.
+    pub(super) fn unwind(pc: u64, stack: &Stack<'_>, returns: impl Fn(u64) -> bool, candidates: impl Iterator<Item = (u64, u64)>) -> Option<Frames> {
+        static WALKER: OnceLock<Option<Mutex<Walker>>> = OnceLock::new();
+        let walker = WALKER.get_or_init(|| modules().map(|unwinder| Mutex::new((unwinder, CacheX86_64::new())))).as_ref()?;
+        let mut walker = walker.lock().unwrap_or_else(|poison| poison.into_inner());
+        let (unwinder, cache) = &mut *walker;
+        let mut best: Option<(usize, Frames)> = None;
+        let mut consider = |depth: usize, frames: Frames| {
+            if depth >= MIN_WALK && best.as_ref().is_none_or(|(most, _)| depth > *most) {
+                best = Some((depth, frames));
+            }
+        };
+        let mut frames = Frames { pcs: [0; MAX_FRAMES], len: 1 };
+        frames.pcs[0] = pc;
+        let mut regs = UnwindRegsX86_64::new(pc, stack.sp, 0);
+        let depth = walk(unwinder, cache, stack, &returns, FrameAddress::from_instruction_pointer(pc), &mut regs, &mut frames);
+        consider(depth, frames);
+        for (slot, ret) in candidates.take(STARTS) {
+            let Some(start) = FrameAddress::from_return_address(ret) else { continue };
+            let mut frames = Frames { pcs: [0; MAX_FRAMES], len: 2 };
+            frames.pcs[0] = pc;
+            frames.pcs[1] = ret;
+            let bp = slot.checked_sub(8).and_then(|below| stack.read(below).ok()).unwrap_or(0);
+            let mut regs = UnwindRegsX86_64::new(ret, slot + 8, bp);
+            let depth = walk(unwinder, cache, stack, &returns, start, &mut regs, &mut frames);
+            consider(depth + 1, frames);
+        }
+        best.map(|(_, frames)| frames)
+    }
+
+    /// Unwinds from `address` while each next frame returns right after a
+    /// call, keeping the first [`MAX_FRAMES`] in `frames`; how many frames
+    /// it walked (up to [`MAX_WALK`]). A walk that started on a stale word
+    /// lands on a real frame further up and skips the ones in between: the
+    /// real start walks more.
+    fn walk(unwinder: &UnwinderX86_64<&'static [u8]>, cache: &mut CacheX86_64, stack: &Stack<'_>, returns: &impl Fn(u64) -> bool, mut address: FrameAddress, regs: &mut UnwindRegsX86_64, frames: &mut Frames) -> usize {
+        let mut read = |at: u64| stack.read(at);
+        let mut walked = 0;
+        while walked < MAX_WALK {
+            let Ok(Some(next)) = unwinder.unwind_frame(address, regs, cache, &mut read) else { break };
+            let Some(at) = FrameAddress::from_return_address(next).filter(|_| returns(next)) else { break };
+            if frames.len < MAX_FRAMES {
+                frames.pcs[frames.len] = next;
+                frames.len += 1;
+            }
+            walked += 1;
+            address = at;
+        }
+        walked
+    }
+
+    /// The binary and libc as framehop modules: both stay mapped for the
+    /// process's life (a `dlopen`ed library may not, so none is taken).
+    fn modules() -> Option<UnwinderX86_64<&'static [u8]>> {
+        let mut found: Vec<Module<&'static [u8]>> = Vec::new();
+        unsafe extern "C" fn each(info: *mut libc::dl_phdr_info, _: libc::size_t, data: *mut libc::c_void) -> libc::c_int {
+            // SAFETY: the loader hands a valid info for the call's duration;
+            // `data` is the `Vec` below.
+            let (info, found) = unsafe { (&*info, &mut *(data as *mut Vec<Module<&'static [u8]>>)) };
+            // SAFETY: as above, a NUL-terminated name or null.
+            let name = if info.dlpi_name.is_null() { String::new() } else { unsafe { std::ffi::CStr::from_ptr(info.dlpi_name) }.to_string_lossy().into_owned() };
+            let is_exe = name.is_empty();
+            if is_exe || super::is_libc(&name) {
+                // SAFETY: `dlpi_phdr` points at `dlpi_phnum` headers of an
+                // object that stays mapped (the binary, libc).
+                let module = unsafe { module(if is_exe { "exe".into() } else { name }, info.dlpi_addr, std::slice::from_raw_parts(info.dlpi_phdr, info.dlpi_phnum as usize)) };
+                found.extend(module);
+            }
+            0
+        }
+        // SAFETY: `each` matches the callback's signature and only touches
+        // `found` through `data`.
+        unsafe { libc::dl_iterate_phdr(Some(each), (&mut found as *mut Vec<Module<&'static [u8]>>).cast()) };
+        if found.is_empty() {
+            return None;
+        }
+        let mut unwinder = UnwinderX86_64::new();
+        for module in found {
+            unwinder.add_module(module);
+        }
+        Some(unwinder)
+    }
+
+    /// One loaded object as a module: its executable segment, its
+    /// `.eh_frame_hdr` (`PT_GNU_EH_FRAME`) and the `.eh_frame` that names,
+    /// as slices of the mapped image.
+    ///
+    /// SAFETY: `base` and `headers` describe an object mapped for the
+    /// process's life.
+    unsafe fn module(name: String, base: u64, headers: &[libc::Elf64_Phdr]) -> Option<Module<&'static [u8]>> {
+        let text = headers.iter().find(|h| h.p_type == libc::PT_LOAD && h.p_flags & libc::PF_X != 0)?;
+        let hdr = headers.iter().find(|h| h.p_type == libc::PT_GNU_EH_FRAME)?;
+        // SAFETY: segments of a mapped object (the caller's promise).
+        let slice = |vaddr: u64, len: u64| -> &'static [u8] { unsafe { std::slice::from_raw_parts((base + vaddr) as *const u8, len as usize) } };
+        let hdr_data = slice(hdr.p_vaddr, hdr.p_memsz);
+        // eh_frame_hdr: version 1, the eh_frame_ptr encoding, then the
+        // pointer; linkers write it pc-relative sdata4 (0x1b).
+        if hdr_data.len() < 8 || hdr_data[0] != 1 || hdr_data[1] != 0x1b {
+            return None;
+        }
+        let relative = i32::from_le_bytes(hdr_data[4..8].try_into().ok()?) as i64;
+        let eh_frame = (hdr.p_vaddr as i64 + 4 + relative) as u64;
+        // `.eh_frame`'s size is not in the header: up to its segment's end.
+        let segment = headers.iter().find(|h| h.p_type == libc::PT_LOAD && eh_frame >= h.p_vaddr && eh_frame < h.p_vaddr + h.p_memsz)?;
+        let eh_frame_len = segment.p_vaddr + segment.p_memsz - eh_frame;
+        let info = ExplicitModuleSectionInfo {
+            base_svma: 0,
+            text_svma: Some(text.p_vaddr..text.p_vaddr + text.p_memsz),
+            text: Some(slice(text.p_vaddr, text.p_memsz)),
+            eh_frame_svma: Some(eh_frame..eh_frame + eh_frame_len),
+            eh_frame: Some(slice(eh_frame, eh_frame_len)),
+            eh_frame_hdr_svma: Some(hdr.p_vaddr..hdr.p_vaddr + hdr.p_memsz),
+            eh_frame_hdr: Some(hdr_data),
+            ..Default::default()
+        };
+        let loads = || headers.iter().filter(|h| h.p_type == libc::PT_LOAD);
+        let low = loads().map(|h| h.p_vaddr).min()?;
+        let high = loads().map(|h| h.p_vaddr + h.p_memsz).max()?;
+        Some(Module::new(name, base + low..base + high, base, info))
+    }
+}
+
+/// Pure: a loaded object's path names libc.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn is_libc(path: &str) -> bool {
+    path.rsplit('/').next().is_some_and(|file| file.starts_with("libc.so"))
+}
+
+/// Linux: the most stack (from the stack pointer up) one sample copies.
+#[cfg(target_os = "linux")]
+const MAX_SCAN: usize = 512 * 1024;
+
+/// The bytes before a return address [`follows_call`] reads.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+const CALL_WINDOW: u64 = if cfg!(target_arch = "aarch64") { 4 } else { 7 };
+
+/// Linux: the executable mappings of the binary and libc, read once.
+#[cfg(target_os = "linux")]
+fn text_ranges() -> &'static [TextRange] {
+    static RANGES: std::sync::OnceLock<Vec<TextRange>> = std::sync::OnceLock::new();
+    RANGES.get_or_init(|| {
+        let exe = std::fs::read_link("/proc/self/exe").ok();
+        let maps = std::fs::read_to_string("/proc/self/maps").unwrap_or_default();
+        exe.map(|exe| text_mappings(&maps, &exe.to_string_lossy())).unwrap_or_default()
+    })
+}
+
+/// Pure: `/proc/<pid>/maps` → the executable ranges mapped from `exe` or
+/// libc.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn text_mappings(maps: &str, exe: &str) -> Vec<TextRange> {
+    maps.lines()
+        .filter_map(|line| {
+            let mut fields = line.split_whitespace();
+            let range = fields.next()?;
+            let perms = fields.next()?;
+            let path = fields.nth(3)?;
+            if !perms.contains('x') || (path != exe && !is_libc(path)) {
+                return None;
+            }
+            let (low, high) = range.split_once('-')?;
+            Some(TextRange { low: u64::from_str_radix(low, 16).ok()?, high: u64::from_str_radix(high, 16).ok()?, exe: path == exe })
+        })
+        .collect()
+}
+
+/// One executable mapping: `low .. high`, of the binary itself or of libc.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+struct TextRange {
+    low: u64,
+    high: u64,
+    exe: bool,
+}
+
+/// Pure: `/proc/<pid>/task/<tid>/syscall` → (stack pointer, pc) of a thread
+/// blocked in the kernel: `nr a1 … a6 sp pc` in a syscall, `-1 sp pc`
+/// blocked outside one; `running` reads nothing.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn syscall_sp_pc(text: &str) -> Option<(u64, u64)> {
+    let fields: Vec<&str> = text.split_whitespace().collect();
+    if fields.len() < 3 || fields[0] == "running" {
+        return None;
+    }
+    let hex = |field: &str| u64::from_str_radix(field.strip_prefix("0x")?, 16).ok();
+    let sp = hex(fields[fields.len() - 2])?;
+    let pc = hex(fields[fields.len() - 1])?;
+    (sp != 0 && pc != 0).then_some((sp, pc))
+}
+
+/// Pure: `before` (the [`CALL_WINDOW`] bytes ending at a candidate return
+/// address) ends in a call instruction. x86_64: `call rel32` (`E8`) or
+/// `call r/m` (`FF /2`, any addressing form, a REX prefix aside); aarch64:
+/// `bl`, `blr` or `blraa`-family.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn follows_call(before: &[u8]) -> bool {
+    if cfg!(target_arch = "aarch64") {
+        let Some(word) = before.last_chunk::<4>() else { return false };
+        let insn = u32::from_le_bytes(*word);
+        return insn & 0xFC00_0000 == 0x9400_0000 || insn & 0xFFFF_FC1F == 0xD63F_0000 || insn & 0xFEFF_F800 == 0xD63F_0800;
+    }
+    let n = before.len();
+    if n >= 5 && before[n - 5] == 0xE8 {
+        return true;
+    }
+    (2..=7.min(n)).any(|len| {
+        let at = n - len;
+        before[at] == 0xFF && before.get(at + 1).is_some_and(|&modrm| modrm & 0x38 == 0x10 && call_rm_len(modrm, before.get(at + 2).copied()) == len)
+    })
+}
+
+/// Pure: the length of an `FF /2` call from its ModRM (and SIB) byte.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn call_rm_len(modrm: u8, sib: Option<u8>) -> usize {
+    let (mode, rm) = (modrm >> 6, modrm & 7);
+    let sib_base_disp32 = sib.is_some_and(|sib| sib & 7 == 5);
+    match (mode, rm) {
+        (3, _) => 2,
+        (0, 4) if sib_base_disp32 => 7,
+        (0, 4) => 3,
+        (0, 5) => 6,
+        (0, _) => 2,
+        (1, 4) => 4,
+        (1, _) => 3,
+        (2, 4) => 7,
+        _ => 6,
+    }
+}
+
 /// Pure: a frame record at `fp` lies wholly inside `stack` and is aligned.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 fn valid_frame(fp: u64, (low, high): (u64, u64)) -> bool {
     fp % 8 == 0 && fp >= low && fp.checked_add(16).is_some_and(|end| end <= high)
 }
 
 /// Pure: an arm64e return address may carry a pointer signature in its
 /// high bits; user addresses fit in 47.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 fn strip_pac(pc: u64) -> u64 {
     pc & 0x0000_7fff_ffff_ffff
 }
@@ -247,6 +626,96 @@ mod tests {
         assert!(is_ours("{closure#0} (chat-store/src/lib.rs:3)", &["chat_store"]));
         assert!(!is_ours("render (uicore-gpui/src/lib.rs:12)", &["ui"]));
         assert_eq!(strip_pac(0x8012_0000_1234_5678), 0x0000_0000_1234_5678);
+    }
+
+    #[test]
+    fn the_syscall_file_reads_sp_and_pc() {
+        let blocked = "230 0x0 0x0 0x7ffd1a2b3c40 0x0 0x0 0x0 0x7ffd1a2b3c28 0x7f1e2d3c4b5a\n";
+        assert_eq!(syscall_sp_pc(blocked), Some((0x7ffd_1a2b_3c28, 0x7f1e_2d3c_4b5a)));
+        assert_eq!(syscall_sp_pc("-1 0x7ffd00001000 0x55550000abcd\n"), Some((0x7ffd_0000_1000, 0x5555_0000_abcd)));
+        assert_eq!(syscall_sp_pc("running\n"), None);
+        assert_eq!(syscall_sp_pc(""), None);
+    }
+
+    #[test]
+    fn the_text_is_the_binarys_executable_mappings() {
+        let maps = "\
+555500000000-555500100000 r--p 00000000 103:02 42 /opt/exp/exp-desktop
+555500100000-555502000000 r-xp 00100000 103:02 42 /opt/exp/exp-desktop
+7f0000000000-7f0000100000 r-xp 00000000 103:02 77 /usr/lib/x86_64-linux-gnu/libc.so.6
+7ffd00000000-7ffd00021000 rw-p 00000000 00:00 0 [stack]
+7ffd00100000-7ffd00102000 r-xp 00000000 00:00 0 [vdso]
+";
+        assert_eq!(
+            text_mappings(maps, "/opt/exp/exp-desktop"),
+            vec![TextRange { low: 0x5555_0010_0000, high: 0x5555_0200_0000, exe: true }, TextRange { low: 0x7f00_0000_0000, high: 0x7f00_0010_0000, exe: false }]
+        );
+    }
+
+    #[test]
+    #[cfg(target_arch = "x86_64")]
+    fn a_return_address_follows_a_call() {
+        // call rel32
+        assert!(follows_call(&[0x90, 0x90, 0xE8, 1, 2, 3, 4]));
+        // call rax / call r11 (REX)
+        assert!(follows_call(&[0, 0, 0, 0, 0, 0xFF, 0xD0]));
+        assert!(follows_call(&[0, 0, 0, 0, 0x41, 0xFF, 0xD3]));
+        // call [rax]; call [rbx+8]; call [rip+disp32]; call [rax+rcx*8+disp32]
+        assert!(follows_call(&[0, 0, 0, 0, 0, 0xFF, 0x10]));
+        assert!(follows_call(&[0, 0, 0, 0, 0xFF, 0x53, 0x08]));
+        assert!(follows_call(&[0, 0xFF, 0x15, 1, 2, 3, 4]));
+        assert!(follows_call(&[0xFF, 0x94, 0xC8, 1, 2, 3, 4]));
+        // jmp rax (FF /4) and plain data are no calls.
+        assert!(!follows_call(&[0, 0, 0, 0, 0, 0xFF, 0xE0]));
+        assert!(!follows_call(&[0x48, 0x89, 0xC7, 0x48, 0x89, 0xDE, 0x90]));
+    }
+
+    /// DESKTOP-2: a thread asleep in a named function reads that function
+    /// as its site, from its own stack (Linux: no suspend, no frame
+    /// pointers).
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_thread_asleep_names_the_function_it_sleeps_in() {
+        use std::sync::mpsc;
+        #[inline(never)]
+        fn desktop_2_asleep_in_here(target: mpsc::Sender<Target>) {
+            target.send(Target::current().unwrap()).unwrap();
+            std::thread::sleep(std::time::Duration::from_millis(600));
+            std::hint::black_box(());
+        }
+        let (target_tx, target_rx) = mpsc::channel();
+        let thread = std::thread::spawn(move || desktop_2_asleep_in_here(target_tx));
+        let target = target_rx.recv().unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        let frames = sample(target).expect("sampled");
+        thread.join().unwrap();
+        let named = name(frames.as_slice());
+        assert!(named.leaf().is_some_and(|leaf| leaf.contains("nanosleep")), "{:#?}", named.frames);
+        assert!(named.site(&["observability"]).is_some_and(|f| f.contains("desktop_2_asleep_in_here")), "{:#?}", named.frames);
+    }
+
+    /// A running thread has no syscall to read: no sample, no guess.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_running_thread_is_not_sampled() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use std::sync::{mpsc, Arc};
+        let stop = Arc::new(AtomicBool::new(false));
+        let (target_tx, target_rx) = mpsc::channel();
+        let spinning = stop.clone();
+        let thread = std::thread::spawn(move || {
+            target_tx.send(Target::current().unwrap()).unwrap();
+            while !spinning.load(Ordering::Relaxed) {
+                std::hint::spin_loop();
+            }
+        });
+        let target = target_rx.recv().unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        let sampled = (0..20).filter(|_| sample(target).is_some()).count();
+        stop.store(true, Ordering::Relaxed);
+        thread.join().unwrap();
+        // A preempted spinner may read as blocked once in a while.
+        assert!(sampled <= 2, "{sampled} of 20 samples of a running thread");
     }
 
     /// The sampler reads another thread's real stack while it blocks, and

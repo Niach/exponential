@@ -16,6 +16,9 @@ mod clipboard_formats;
 // Exponential patch (#ERR-4): dropped-data parsing shared by X11 and Wayland.
 #[cfg(any(feature = "wayland", feature = "x11"))]
 mod uri_list;
+// Exponential patch (DESKTOP-2): the present mode both windows ask for.
+#[cfg(any(feature = "wayland", feature = "x11"))]
+mod present_mode;
 #[cfg(feature = "wayland")]
 mod wayland;
 #[cfg(feature = "x11")]

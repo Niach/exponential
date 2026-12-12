@@ -7,8 +7,15 @@
 #
 #   apps/desktop/scripts/perf/lag-gpu.sh --app ide|chrome --out DIR
 #     [--bin EXP_DESKTOP] [--mode idle|stressed] [--label L] [--seed DIR]
-#     [--cpus 8-15] [--samples-scale 1]
+#     [--cpus 8-15] [--samples-scale 1] [--x11] [--idle-stats SECONDS]
 #   apps/desktop/scripts/perf/lag-gpu.sh --table DIR   # medians per label
+#
+# - --x11 (DESKTOP-2, IDE only): the IDE as an X11 client of the private
+#   compositor's own Xwayland (Present over DRI3 on the same iGPU), the path
+#   an Xorg desktop takes, instead of a Wayland client.
+# - --idle-stats SECONDS: before the probes, SECONDS with no input; each
+#   process's CPU time over them (<tag>.idle-stats.json, also appended to
+#   idle-stats.jsonl) and the IDE's own `[frame-stats]` lines from the window.
 #
 # - Input goes in through the compositor's person path (ede-protocol
 #   `Input { bindings: true }`, apps/ede/crates/ede-bench `probe-*` modes);
@@ -63,7 +70,7 @@ print(f"\nnet p50 / p95 ms (input → first presented frame changing the region)
 PY
 fi
 
-app=""; bin=""; mode=idle; out=""; label=""; seed=""; cpus=8-15; scale=1
+app=""; bin=""; mode=idle; out=""; label=""; seed=""; cpus=8-15; scale=1; x11=0; idle_stats=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --app) app="$2"; shift 2 ;;
@@ -74,6 +81,8 @@ while [ $# -gt 0 ]; do
     --seed) seed="$2"; shift 2 ;;
     --cpus) cpus="$2"; shift 2 ;;
     --samples-scale) scale="$2"; shift 2 ;;
+    --x11) x11=1; shift ;;
+    --idle-stats) idle_stats="$2"; shift 2 ;;
     -h|--help) sed -n '2,/^set -euo/{/^set -euo/!p}' "$0"; exit 0 ;;
     *) echo "lag-gpu: unknown argument $1" >&2; exit 2 ;;
   esac
@@ -107,6 +116,8 @@ if [ -z "${LAG_GPU_UNIT:-}" ]; then
   args=(--app "$app" --mode "$mode" --out "$out" --label "$label" --cpus "$cpus" --samples-scale "$scale")
   [ -n "$bin" ] && args+=(--bin "$bin")
   [ -n "$seed" ] && args+=(--seed "$seed")
+  [ "$x11" = 1 ] && args+=(--x11)
+  args+=(--idle-stats "$idle_stats")
   set +e
   systemd-run --user --wait --pipe --collect --quiet --unit="$unit" --slice=app.slice \
     -p MemoryMax=6G -p MemorySwapMax=0 -p CPUQuota="$((ncpu * 100))%" \
@@ -143,6 +154,8 @@ envs=(PATH=/usr/local/bin:/usr/bin:/bin HOME="$scratch/home" XDG_RUNTIME_DIR="$r
 if [ "$app" = ide ]; then
   cp -r "$seed" "$scratch/data"
   cmd="EXP_DATA_DIR='$scratch/data' EXP_WINDOW_SIZE=1600x1000 EXP_SKIP_ONBOARDING=1 EXP_DEV_ASSISTANT_OPEN=1 exec '$bin'"
+  # DESKTOP-2: gpui takes Wayland whenever WAYLAND_DISPLAY is set.
+  [ "$x11" = 1 ] && cmd="unset WAYLAND_DISPLAY; [ -n \"\${DISPLAY:-}\" ] || { echo 'lag-gpu: no Xwayland DISPLAY' >&2; exit 1; }; $cmd"
 else
   cmd="exec '$CHROME' --ozone-platform=wayland --user-data-dir='$scratch/chrome' --no-first-run --no-default-browser-check --password-store=basic --test-type --window-size=1600,1000 --app=file://$here/chrome-page.html"
 fi
@@ -150,7 +163,7 @@ cat > "$scratch/bus.conf" <<BUS
 <busconfig><type>session</type><listen>unix:dir=$scratch</listen><auth>EXTERNAL</auth>
 <policy context="default"><allow send_destination="*" eavesdrop="true"/><allow eavesdrop="true"/><allow own="*"/></policy></busconfig>
 BUS
-env -i "${envs[@]}" dbus-run-session --config-file="$scratch/bus.conf" -- "$comp" --headless 1920x1200 --no-xwayland -- sh -c "$cmd" > "$log" 2>&1 &
+env -i "${envs[@]}" dbus-run-session --config-file="$scratch/bus.conf" -- "$comp" --headless 1920x1200 $([ "$x11" = 1 ] || echo --no-xwayland) -- sh -c "$cmd" > "$log" 2>&1 &
 groups+=("$!")
 
 sock=""
@@ -182,6 +195,33 @@ for p in $(pgrep -g "${groups[0]}" 2>/dev/null); do
   [ -n "$n" ] && echo "$(tr '\0' ' ' < /proc/"$p"/cmdline | cut -c1-120) :: $n"
 done > "$out/$tag.gpu.txt" || true
 c "$ctl" capture --png "$out/$tag.png" > /dev/null 2>&1 || true
+
+# DESKTOP-2: CPU per process and the IDE's frame counts over a window with
+# no input (its offline spinner animates).
+if [ "$idle_stats" != 0 ]; then
+  cpu_of_group() { for p in $(pgrep -g "${groups[0]}" 2>/dev/null); do
+    [ -r /proc/"$p"/stat ] && echo "$p $(tr '\0' ' ' < /proc/"$p"/cmdline | cut -c1-60 | tr ' ' '_') $(awk '{print $14 + $15}' /proc/"$p"/stat)"; done; }
+  before="$(cpu_of_group)"; lines0=$(wc -l < "$log"); t0=$(date +%s.%N)
+  sleep "$idle_stats"
+  after="$(cpu_of_group)"; t1=$(date +%s.%N)
+  frames="$(tail -n +"$((lines0 + 1))" "$log" | sed 's/\x1b\[[0-9;]*m//g' | grep -E '\[frame-stats\] [0-9]+s ' || true)"
+  BEFORE="$before" AFTER="$after" FRAMES="$frames" python3 -I - "$label" "$mode" "$t0" "$t1" "$(getconf CLK_TCK)" > "$out/$tag.idle-stats.json" <<'PY'
+import json, os, re, sys
+label, mode, t0, t1, hz = sys.argv[1], sys.argv[2], float(sys.argv[3]), float(sys.argv[4]), int(sys.argv[5])
+parse = lambda s: {l.split()[0]: (l.split()[1], int(l.split()[2])) for l in s.splitlines() if l.strip()}
+b, a = parse(os.environ["BEFORE"]), parse(os.environ["AFTER"])
+wall = t1 - t0
+procs = {}
+for pid, (name, ticks) in a.items():
+    if pid in b:
+        key = name.split("_")[0].rsplit("/", 1)[-1]
+        procs[key] = procs.get(key, 0) + (ticks - b[pid][1]) / hz * 1000 / wall
+frames = [(int(m[1]), int(m[2])) for m in re.finditer(r"\[frame-stats\] (\d+)s · (\d+) frames", os.environ["FRAMES"])]
+print(json.dumps({"label": label, "mode": mode, "wall_s": round(wall, 2), "cpu_ms_per_s": {k: round(v, 1) for k, v in sorted(procs.items())},
+                  "frames_per_s": round(sum(f for _, f in frames) / max(1, sum(s for s, _ in frames)), 2), "frame_windows": frames}))
+PY
+  cat "$out/$tag.idle-stats.json" >> "$out/idle-stats.jsonl"
+fi
 
 if [ "$mode" = stressed ]; then
   sh -c "i=0; while [ \$i -lt $ncpu ]; do (while :; do :; done) & i=\$((i+1)); done; wait" &
