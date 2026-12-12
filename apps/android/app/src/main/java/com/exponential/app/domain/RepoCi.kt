@@ -60,7 +60,7 @@ object RepoCi {
             Switch.GithubStatuses to SwitchCopy("Report to GitHub", "Our checks also show on GitHub as commit statuses."),
             Switch.ActionsRunners to SwitchCopy(
                 "GitHub Actions on team devices",
-                "Team devices with a CI runner also run this repository's GitHub Actions jobs.",
+                "Team devices with a CI runner also run this repository's GitHub Actions jobs. Jobs reach the device's network; on a Mac they also see its files.",
             ),
             Switch.PullRequestSecrets to SwitchCopy(
                 "Secrets for pull requests",

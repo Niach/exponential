@@ -2671,7 +2671,7 @@
     {
       "name": "exponential_devices_runner",
       "title": null,
-      "description": "Switch one of YOUR devices' CI runner on or off (Run CI jobs): it runs the pipelines of every team you belong to; its other runner settings stay.",
+      "description": "Switch one of YOUR devices' CI runner on or off (Run CI jobs): it runs the pipelines of every team you belong to, and GitHub Actions jobs of repos with actionsRunners (runs-on: [self-hosted, exp-actions-runner], or a label of this device). Omitted settings stay. labels = extra runs-on labels; pauseWhenBusy = wait while a game runs; actionsDocker = Actions jobs may use the host's Docker socket (root-equal; off by default).",
       "annotations": null,
       "_meta": null,
       "inputSchema": {
@@ -2684,6 +2684,34 @@
             "maxLength": 128
           },
           "enabled": {
+            "type": "boolean"
+          },
+          "labels": {
+            "maxItems": 16,
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "slots": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "timeoutMin": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "memoryMaxMb": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "pauseWhenBusy": {
+            "type": "boolean"
+          },
+          "actionsDocker": {
             "type": "boolean"
           }
         },
@@ -3407,7 +3435,7 @@
     {
       "name": "exponential_repositories_configure_ci",
       "title": null,
-      "description": "Switch Exponential's own CI on or off for a team repository (enabled); actionsRunners = the team's runner devices also serve its GitHub Actions; requiredChecks = check names the merge train also requires (replaces the list). The member who shared the repository or a team owner. Logged as a repository.ci_configured team event.",
+      "description": "Switch Exponential's own CI on or off for a team repository (enabled); actionsRunners = the team's runner devices also serve its GitHub Actions (independent of enabled; runs-on: [self-hosted, exp-actions-runner]; the GitHub App needs Administration: write); requiredChecks = check names the merge train also requires (replaces the list). The member who shared the repository or a team owner. Logged as a repository.ci_configured team event.",
       "annotations": null,
       "_meta": null,
       "inputSchema": {
@@ -8335,7 +8363,7 @@
     {
       "name": "exponential_devices_write",
       "title": "Change devices",
-      "description": "Devices (machines running sessions): list, account_login (sign a device's agent login in), share/unshare with a team, runner (its CI runner), cloud (your cloud device: create, suspend, restart, reset, delete). Reads: exponential_devices. Never delete ids from a list result. op = account_login{deviceId, agent, profileId?, longLived?, code?, commandId?} | share{deviceId, teamId} | unshare{deviceId, teamId} | runner{deviceId, enabled} | cloud_create{} | cloud_suspend{id} | cloud_restart{id} | cloud_reset{id} | cloud_delete{id}",
+      "description": "Devices (machines running sessions): list, account_login (sign a device's agent login in), share/unshare with a team, runner (its CI runner), cloud (your cloud device: create, suspend, restart, reset, delete). Reads: exponential_devices. Never delete ids from a list result. op = account_login{deviceId, agent, profileId?, longLived?, code?, commandId?} | share{deviceId, teamId} | unshare{deviceId, teamId} | runner{deviceId, enabled, labels?, slots?, timeoutMin?, memoryMaxMb?, pauseWhenBusy?, actionsDocker?} | cloud_create{} | cloud_suspend{id} | cloud_restart{id} | cloud_reset{id} | cloud_delete{id}",
       "annotations": {
         "title": "Change devices",
         "readOnlyHint": false,

@@ -2556,6 +2556,24 @@ describe(`exponential_devices_share / unshare / runner`, () => {
     expect(parseOk(result)).toMatchObject({ deviceId: `box-1`, runner: { enabled: true } })
   })
 
+  it(`sets labels, pause and the Docker opt-in, keeping what it omits (#FEED-380)`, async () => {
+    dbRows.current = [{ sharedTeamIds: [], runner: { enabled: true, labels: [`gpu`], slots: 2, timeoutMin: 30, memoryMaxMb: 4096, pauseWhenBusy: true } }]
+    caller.ci.setRunner.mockImplementation(async (input: Record<string, unknown>) => ({ runner: input }))
+    await tool(`exponential_devices_runner`)({ deviceId: `box-1`, enabled: true, labels: [` Exp-CI `], pauseWhenBusy: false, actionsDocker: true })
+    expect(caller.ci.setRunner).toHaveBeenLastCalledWith({
+      deviceId: `box-1`,
+      enabled: true,
+      labels: [`exp-ci`],
+      slots: 2,
+      timeoutMin: 30,
+      memoryMaxMb: 4096,
+      pauseWhenBusy: false,
+      actionsDocker: true,
+    })
+    const bad = await tool(`exponential_devices_runner`)({ deviceId: `box-1`, enabled: true, labels: [`two words`] })
+    expect(bad.isError).toBe(true)
+  })
+
   it(`fills a never-set-up runner with the defaults`, async () => {
     dbRows.current = [{ sharedTeamIds: [], runner: null }]
     caller.ci.setRunner.mockResolvedValue({ runner: {} })

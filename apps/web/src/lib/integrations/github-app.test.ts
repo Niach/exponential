@@ -500,6 +500,32 @@ describe(`installation token minting (repo scoping)`, () => {
     expect(mintCalls(fetchMock)).toHaveLength(2)
   })
 
+  it(`forgetRepoInstallationTokens drops only that repo's cached token (#FEED-380)`, async () => {
+    // A token keeps the permissions of its mint: after a person accepts
+    // Administration: write, the runner-token path must re-mint, not wait
+    // out the cache.
+    const mod = await loadWithAppEnv()
+    let mintCount = 0
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      if (/\/repos\/acme\/(website|api)\/installation$/.test(url)) {
+        return jsonResponse({ id: 42 })
+      }
+      if (url.endsWith(`/app/installations/42/access_tokens`)) {
+        mintCount += 1
+        const body = JSON.parse(init?.body as string) as { repositories: string[] }
+        return tokenResponse(`tok-${body.repositories[0]}-${mintCount}`)
+      }
+      throw new Error(`unexpected fetch: ${url}`)
+    })
+    vi.stubGlobal(`fetch`, fetchMock)
+    expect((await mod.resolveRepoInstallationTokenInfo(`acme/website`))?.token).toBe(`tok-website-1`)
+    expect((await mod.resolveRepoInstallationTokenInfo(`acme/api`))?.token).toBe(`tok-api-2`)
+    mod.forgetRepoInstallationTokens(`acme/website`)
+    expect((await mod.resolveRepoInstallationTokenInfo(`acme/website`))?.token).toBe(`tok-website-3`)
+    expect((await mod.resolveRepoInstallationTokenInfo(`acme/api`))?.token).toBe(`tok-api-2`)
+    expect(mintCalls(fetchMock)).toHaveLength(3)
+  })
+
   it(`re-mints instead of serving a cached token inside the 10-min margin`, async () => {
     // EXP-73: the old 60s margin could serve a token with ~2 min of real life
     // to the desktop, which embeds it as ambient git credentials and schedules

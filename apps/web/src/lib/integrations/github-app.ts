@@ -120,6 +120,16 @@ export async function installationIdForRepo(
 // token must never be served from, or poison, the wide slot.
 const tokenCache = new Map<string, { token: string; expiresAt: number }>()
 
+// #FEED-380: drop the cached repo-scoped tokens of `repo` ("owner/name"). A
+// token keeps the permissions its installation had when it was minted: after
+// a person accepts a new permission (Administration: write for runner
+// tokens) the cached one still lacks it for up to 50 minutes.
+export function forgetRepoInstallationTokens(repo: string): void {
+  for (const key of tokenCache.keys()) {
+    if (key.endsWith(`#${repo}`)) tokenCache.delete(key)
+  }
+}
+
 // Serve-from-cache margin against the REAL GitHub expiry. 10 minutes, not a
 // token's-almost-dead 60s: the desktop embeds these tokens as ambient git
 // credentials and schedules its refresh 8 min before the expiry we report

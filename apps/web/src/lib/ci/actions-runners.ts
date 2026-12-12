@@ -2,8 +2,9 @@
 // self-hosted runners. A repository opts in (`ci_config.actionsRunners`); then
 // every enabled runner device of its team (`devices.runner.enabled`, cap
 // `actions-runner`) registers one official `actions/runner` for it, labelled
-// `self-hosted` + its OS + its runner labels (`exp-linux` / `exp-mac` are
-// device labels, so `pick-runner.yml` keeps finding them). The daemon asks
+// `self-hosted` + `exp-actions-runner` + its OS + its runner labels
+// (`exp-linux` / `exp-mac` are device labels, so `pick-runner.yml` keeps
+// finding them; #FEED-380: `exp-actions-runner` was documented, never sent). The daemon asks
 // `ci.actionsRunners` what to serve and `ci.actionsRunnerToken` for each
 // registration (ephemeral: one job, then a fresh registration) or removal.
 //
@@ -16,13 +17,16 @@ import { and, eq, inArray, sql } from "drizzle-orm"
 import { TRPCError } from "@trpc/server"
 import { db } from "@/db/connection"
 import { devices, repositories, teamMembers, type DeviceRunnerSettings, type RepositoryCiConfig } from "@/db/schema"
-import { resolveRepoInstallationToken, githubApiHeaders } from "@/lib/integrations/github-app"
+import { forgetRepoInstallationTokens, resolveRepoInstallationToken, githubApiHeaders } from "@/lib/integrations/github-app"
 import { githubFetch } from "@/lib/integrations/github-client"
 import { githubErrorMessage } from "@/lib/integrations/github-error"
 import { runnerLabels } from "@/lib/ci/state"
+import { RUNNER_DEFAULTS } from "@exp/domain-contract/ci-run"
 
 /** The daemon cap of a build that runs `actions/runner` for its team. */
 export const ACTIONS_RUNNER_CAP = `actions-runner`
+/** The label every device's Actions runner carries (`runs-on: [self-hosted, exp-actions-runner]`). */
+export const ACTIONS_RUNNER_LABEL = `exp-actions-runner`
 
 export type RunnerTokenKind = `registration` | `remove`
 
@@ -43,12 +47,22 @@ export const ADMINISTRATION_WRITE_MESSAGE = (fullName: string) =>
 /** The App's installation token → `POST …/actions/runners/{registration,remove}-token`. */
 export const appTokenSource: RunnerTokenSource = {
   async mint(repo, kind) {
-    const installationToken = await resolveRepoInstallationToken(repo.fullName, { fallbackInstallationId: repo.installationId })
-    if (!installationToken) throw new TRPCError({ code: `PRECONDITION_FAILED`, message: `The GitHub App has no access to ${repo.fullName}` })
-    const res = await githubFetch(`/repos/${repo.fullName}/actions/runners/${kind}-token`, {
-      method: `POST`,
-      headers: githubApiHeaders(installationToken),
-    })
+    const post = async () => {
+      const installationToken = await resolveRepoInstallationToken(repo.fullName, { fallbackInstallationId: repo.installationId })
+      if (!installationToken) throw new TRPCError({ code: `PRECONDITION_FAILED`, message: `The GitHub App has no access to ${repo.fullName}` })
+      return githubFetch(`/repos/${repo.fullName}/actions/runners/${kind}-token`, {
+        method: `POST`,
+        headers: githubApiHeaders(installationToken),
+      })
+    }
+    let res = await post()
+    // #FEED-380: a cached installation token predates an accepted
+    // Administration: write; one fresh mint before calling it missing (the
+    // ~1 h registration delay was that cache running out).
+    if (res.status === 403 || res.status === 404) {
+      forgetRepoInstallationTokens(repo.fullName)
+      res = await post()
+    }
     if (res.status === 403 || res.status === 404) {
       throw new TRPCError({ code: `PRECONDITION_FAILED`, message: ADMINISTRATION_WRITE_MESSAGE(repo.fullName) })
     }
@@ -75,6 +89,12 @@ export interface ActionsRunnerTarget {
   labels: string[]
   /** `config.sh --name`: unique per device and repo. */
   name: string
+  /** #FEED-378: the runner's memory cap (its systemd scope), the device's runner setting. */
+  memoryMaxMb: number
+  /** #FEED-380: no new registration while a game runs. */
+  pauseWhenBusy: boolean
+  /** #FEED-378: the jobs may use the host's Docker socket (off = hidden). */
+  docker: boolean
 }
 
 type DeviceRow = {
@@ -115,7 +135,10 @@ export async function actionsRunnerTargets(userId: string, deviceId: string): Pr
         sql`${repositories.archivedAt} IS NULL`
       )
     )
-  const labels = [`self-hosted`, ...runnerLabels(device.platform, device.runner.labels)]
+  const labels = [...new Set([`self-hosted`, ACTIONS_RUNNER_LABEL, ...runnerLabels(device.platform, device.runner.labels)])]
+  const memoryMaxMb = device.runner.memoryMaxMb ?? RUNNER_DEFAULTS.memoryMaxMb
+  const pauseWhenBusy = device.runner.pauseWhenBusy ?? RUNNER_DEFAULTS.pauseWhenBusy
+  const docker = device.runner.actionsDocker === true
   // One registration per (device, full name): two teams connecting one repo
   // still give the machine one runner there.
   const seen = new Set<string>()
@@ -128,6 +151,9 @@ export async function actionsRunnerTargets(userId: string, deviceId: string): Pr
       url: `https://github.com/${repo.fullName}`,
       labels,
       name: `${slug(device.label)}-${slug(repo.fullName.split(`/`).pop() ?? repo.fullName)}`,
+      memoryMaxMb,
+      pauseWhenBusy,
+      docker,
     }))
 }
 

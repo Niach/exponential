@@ -2,7 +2,7 @@
 // Moved verbatim out of tools.ts's registerExponentialTools, which composes
 // the groups in registration order.
 import { z } from "zod"
-import { RUNNER_DEFAULTS } from "@exp/domain-contract/ci-run"
+import { RUNNER_DEFAULTS, RUNNER_LIMITS, normalizeRunnerLabel } from "@exp/domain-contract/ci-run"
 import { and, eq, isNull } from "drizzle-orm"
 import { db } from "@/db/connection"
 import { devices } from "@/db/schema"
@@ -211,13 +211,33 @@ export function registerDeviceTools(scope: ToolScope) {
   server.registerTool(
     `exponential_devices_runner`,
     {
-      description: `Switch one of YOUR devices' CI runner on or off (Run CI jobs): it runs the pipelines of every team you belong to; its other runner settings stay.`,
-      inputSchema: strictInput({ deviceId: z.string().min(1).max(128), enabled: z.boolean() }),
+      description: `Switch one of YOUR devices' CI runner on or off (Run CI jobs): it runs the pipelines of every team you belong to, and GitHub Actions jobs of repos with actionsRunners (runs-on: [self-hosted, exp-actions-runner], or a label of this device). Omitted settings stay. labels = extra runs-on labels; pauseWhenBusy = wait while a game runs; actionsDocker = Actions jobs may use the host's Docker socket (root-equal; off by default).`,
+      inputSchema: strictInput({
+        deviceId: z.string().min(1).max(128),
+        enabled: z.boolean(),
+        // #FEED-380: the settings the device page edits, here too.
+        labels: z.array(z.string()).max(RUNNER_LIMITS.labels).optional(),
+        slots: z.number().int().optional(),
+        timeoutMin: z.number().int().optional(),
+        memoryMaxMb: z.number().int().optional(),
+        pauseWhenBusy: z.boolean().optional(),
+        actionsDocker: z.boolean().optional(),
+      }),
     },
-    async ({ deviceId, enabled }) => {
+    async ({ deviceId, enabled, labels, ...rest }) => {
       try {
         const row = await ownDeviceInGrant(deviceId)
-        const settings = { ...RUNNER_DEFAULTS, ...(row.runner ?? {}), enabled }
+        const given = Object.fromEntries(Object.entries(rest).filter(([, value]) => value !== undefined))
+        const normalized = labels?.map((label) => normalizeRunnerLabel(label))
+        const bad = labels?.find((_, i) => normalized?.[i] === null)
+        if (bad !== undefined) throw new Error(`Invalid runner label "${bad}": lowercase letters, digits, dots, dashes or underscores`)
+        const settings = {
+          ...RUNNER_DEFAULTS,
+          ...(row.runner ?? {}),
+          ...given,
+          ...(normalized ? { labels: normalized as string[] } : {}),
+          enabled,
+        }
         const { runner } = await caller(user, request).ci.setRunner({ deviceId, ...settings })
         return ok({ deviceId, runner })
       } catch (e) {
