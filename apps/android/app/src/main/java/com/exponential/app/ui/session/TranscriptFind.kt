@@ -255,7 +255,10 @@ internal fun transcriptFindRows(
                         }
                     } else if (!skip && input !is TranscriptGrouping.FeedInput.Marker) {
                         // #EXP-1990: a member input = its body.
-                        val text = (input as? TranscriptGrouping.FeedInput.Relay)?.body
+                        // #EXP-2741: a forwarded ask's bubble reads without the agent lines.
+                        val text = (input as? TranscriptGrouping.FeedInput.Relay)?.let { r ->
+                            (if (r.report) null else TranscriptGrouping.askInput(r.body)?.text) ?: r.body
+                        }
                             ?: (input as? TranscriptGrouping.FeedInput.Member)?.body
                             ?: item.text
                         out += TranscriptFindRow(FindInChat.Row(keys.getValue(item.id), countMarkdown(findUserMessageProse(text))), item.id, 0)

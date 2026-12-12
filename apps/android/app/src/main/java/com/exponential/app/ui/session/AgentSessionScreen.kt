@@ -567,6 +567,8 @@ private fun RunFaceContent(
         syncedTailAll.drop(findWidenedSkip(syncedTailAllIds, com.exponential.app.data.steer.STEER_SYNCED_TAIL_MAX, findWiden))
     }
     val feed = if (syncedTail.isEmpty()) activity.feed else activity.feed + syncedTail
+    val relayAsks = remember(feed) { relayAskSessions(feed) }
+    LaunchedEffect(relayAsks) { viewModel.setRelayAskSessions(relayAsks) }
     val latestDiff = activity.latestDiff
     val killError by viewModel.killError.collectAsStateWithLifecycle()
     // FEED-79 (EXP-1259 D10): a failed kill call (EXP-268) is the error toast
@@ -889,12 +891,25 @@ private fun RunFaceContent(
     val dismissToolCard: (String, (Boolean) -> Unit) -> Unit = { messageId, settled ->
         viewModel.answerCard(AnswerInput.dismiss(messageId), "card", settled)
     }
+    // #EXP-2741: a relayed child's WAITING ask = THE decision card, answered
+    // on the origin message id (THE answer path, `sessions.answer`).
+    val relayOpenPlan = com.exponential.app.ui.plan.LocalOpenPlanPage.current
+    val relayAskActions = remember(viewModel, relayOpenPlan) {
+        com.exponential.app.ui.components.DecisionActions(
+            onAnswer = answerToolCard,
+            onDecidePlan = decideToolPlan,
+            onDismiss = dismissToolCard,
+            onOpenFull = { sessionId, messageId -> relayOpenPlan.open(sessionId, messageId) },
+        )
+    }
     // EXP-1398 (ask-dock.json `anchorCases`): EVERY session card draws inline
     // after the call that posted it (the rest at the head); a waiting one
     // ALSO sits in the Dock (FEED-140).
     val sessionCards by viewModel.sessionCards.collectAsStateWithLifecycle()
     // #NEW-146: the posted elicitation cards, drawn for their live frames.
     val elicitationCards by viewModel.elicitationCards.collectAsStateWithLifecycle()
+    // #EXP-2741 (ASK INPUTS): a relayed child's ask draws THE origin card.
+    val askOrigins by viewModel.askOrigins.collectAsStateWithLifecycle()
     // #FEED-327 (ask-dock.json HELD CARDS): while older transcript can
     // still load, an answered card with no call in the feed waits for the
     // page that brings its call (never a pile above the transcript).
@@ -1388,6 +1403,8 @@ private fun RunFaceContent(
                     sessionCards = cardSlots,
                     renderCard = renderSessionCard,
                     elicitationCards = elicitationCards,
+                    askOrigins = askOrigins,
+                    askActions = relayAskActions,
                     calls = feedCalls,
                     ownTail = pendingTail,
                     onOwnAction = viewModel::ownBubbleAction,

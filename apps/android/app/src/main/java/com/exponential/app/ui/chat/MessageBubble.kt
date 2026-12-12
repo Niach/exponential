@@ -284,25 +284,46 @@ fun RelayBubble(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Column(modifier = modifier.fillMaxWidth()) {
-        if (!author.isNullOrEmpty()) {
-            Text(
-                author,
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontSize = TranscriptGrouping.Layout.NAME_SIZE.sp,
-                    fontWeight = FontWeight.Medium,
-                ),
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = TextEmphasis.Secondary),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier
-                    .padding(bottom = 2.dp)
-                    .clip(RoundedCornerShape(4.dp))
-                    .then(if (onOpen != null) Modifier.clickable(role = Role.Button, onClick = onOpen) else Modifier)
-                    .padding(horizontal = 2.dp)
-                    .testTag("message-relay-author"),
-            )
-        }
+        RelayAuthorLine(author, onOpen)
         MessageBubble(own = false, time = time, queued = queued, tail = tail, content = content)
+    }
+}
+
+/** #EXP-1772: a relay's name line ([author], `<name> ›`), ABOVE its bubble
+ *  or card; ONLY it is the press ([onOpen]: the session). */
+@Composable
+fun RelayAuthorLine(author: String?, onOpen: (() -> Unit)?) {
+    if (author.isNullOrEmpty()) return
+    Text(
+        author,
+        style = MaterialTheme.typography.labelSmall.copy(
+            fontSize = TranscriptGrouping.Layout.NAME_SIZE.sp,
+            fontWeight = FontWeight.Medium,
+        ),
+        color = MaterialTheme.colorScheme.onSurface.copy(alpha = TextEmphasis.Secondary),
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier
+            .padding(bottom = 2.dp)
+            .clip(RoundedCornerShape(4.dp))
+            .then(if (onOpen != null) Modifier.clickable(role = Role.Button, onClick = onOpen) else Modifier)
+            .padding(horizontal = 2.dp)
+            .testTag("message-relay-author"),
+    )
+}
+
+/** #EXP-2741 (transcript-grouping.json ASK INPUTS): a relayed child's ask
+ *  = THE origin card ([card]) under the relay's name line. */
+@Composable
+fun RelayCard(
+    author: String?,
+    onOpen: (() -> Unit)?,
+    modifier: Modifier = Modifier,
+    card: @Composable () -> Unit,
+) {
+    Column(modifier = modifier.fillMaxWidth().testTag("message-relay-ask")) {
+        RelayAuthorLine(author, onOpen)
+        card()
     }
 }
 

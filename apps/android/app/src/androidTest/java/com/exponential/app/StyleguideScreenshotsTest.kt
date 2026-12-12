@@ -306,6 +306,8 @@ class StyleguideScreenshotsTest {
             // #EXP-2369: the cloud device's cards, page top and limit state.
             "sg_cloud-device", "sg_cloud-device-page",
             "sg_chat-list", "sg_phone-tab-bar", "sg_phone-page-header", "sg_chat-header", "sg_chat-transcript", "sg_chat-menus", "sg_schedule-picker",
+            // #EXP-2741: a child's forwarded asks in an agent chat's feed.
+            "sg_relay-ask",
             // #EXP-1388: the Chats multi-selection + the Archived entry.
             "sg_chat-selection",
             // EXP-1459: the locked state for sealed content.
@@ -2245,6 +2247,11 @@ class StyleguideScreenshotsTest {
         flow.screenshot("sg_app-consent")
         show(ChatTranscriptSpecimenTestId) { ChatTranscriptSpecimenScreen() }
         flow.screenshot("sg_chat-transcript")
+        // #EXP-2741 (transcript-grouping.json ASK INPUTS): an agent chat's
+        // feed relaying its children's asks (a waiting plan = THE decision
+        // card, an answered question, a private plan's bubble).
+        show(com.exponential.app.ui.styleguide.RelayAskSpecimenTestId) { com.exponential.app.ui.styleguide.RelayAskSpecimenScreen() }
+        flow.screenshot("sg_relay-ask")
         show(ChatMenusSpecimenTestId) { ChatMenusSpecimenScreen() }
         flow.screenshot("sg_chat-menus")
         // #EXP-1388: the Chats list selecting (the Archived entry first, two

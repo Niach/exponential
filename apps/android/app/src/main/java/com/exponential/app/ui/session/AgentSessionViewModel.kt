@@ -2161,6 +2161,46 @@ class AgentSessionViewModel @AssistedInject constructor(
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ElicitationFeedCards.None)
 
+    /** #EXP-2741: the children whose forwarded asks the feed relays (set by
+     *  the screen from its rows). */
+    private val relayAskSessions = MutableStateFlow<List<String>>(emptyList())
+    fun setRelayAskSessions(ids: List<String>) {
+        relayAskSessions.value = ids
+    }
+
+    /**
+     * #EXP-2741 (transcript-grouping.json ASK INPUTS): this session's `ask`
+     * mirrors of those children (what `askOrigin` reads) and the ORIGIN
+     * cards they name, loaded by id as the #EXP-1399 escalated cards are.
+     */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val askOrigins: StateFlow<FeedAskOrigins> = relayAskSessions
+        .flatMapLatest { ids ->
+            if (ids.isEmpty()) {
+                flowOf(emptyList())
+            } else {
+                dbFlow.scopedQuery(emptyList<SessionTree.Message>()) { db ->
+                    db.keyedMessages(db.messageDao().observeAskMirrors(codingSessionId, ids))
+                }
+            }
+        }
+        .map { rows -> rows.map { com.exponential.app.domain.TranscriptGrouping.AskMirror(it.id, it.body, it.card, it.createdAt) } }
+        .distinctUntilChanged()
+        .flatMapLatest { mirrors ->
+            val ids = mirrors.mapNotNull { m ->
+                (m.card?.get("messageId") as? kotlinx.serialization.json.JsonPrimitive)?.takeIf { it.isString }?.content
+            }.distinct().sorted()
+            if (ids.isEmpty()) {
+                flowOf(FeedAskOrigins.of(mirrors, emptyList()))
+            } else {
+                dbFlow.scopedQuery(emptyList<SessionTree.Message>()) { db -> db.keyedMessages(db.messageDao().observeByIds(ids)) }
+                    .map { origins -> FeedAskOrigins.of(mirrors, origins) }
+            }
+        }
+        .distinctUntilChanged()
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), FeedAskOrigins.None)
+
     /** The plan / question rows of [sessionCards] (the dock's sources). */
     val toolAsks: StateFlow<List<SessionTree.SessionChatRow>> = sessionCards
         .map { cards -> cards.filter { it.first.kind != AskDock.SessionCardKind.Surface }.map { it.second } }
