@@ -7,7 +7,7 @@ import {
 } from "@tanstack/react-router"
 import { TanStackRouterDevtools } from "@tanstack/react-router-devtools"
 import { DecisionAttachProvider, ImageMenuHost, Toaster, TooltipProvider, useIsMobile } from "@exp/ui"
-import { HostFormFactorContext } from "@exponential_app/eui-react"
+import { HostFormFactorContext } from "@exponential_app/eui-react/host-form-factor"
 import { classifyPendingFile } from "@/lib/pending-images"
 import { LinkToast } from "@/lib/link-toast"
 import { SessionProvider, useSession } from "@/hooks/use-session"

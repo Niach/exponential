@@ -25,6 +25,7 @@
     "./pr-checks": "./src/pr-checks.ts",
     "./ci-run": "./src/ci-run.ts",
     "./ci-page": "./src/ci-page.ts",
+    "./ci-page-search": "./src/ci-page-search.ts",
     "./repo-ci": "./src/repo-ci.ts",
     "./merge-train": "./src/merge-train.ts",
     "./board-flow": "./src/board-flow.ts",

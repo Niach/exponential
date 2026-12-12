@@ -1,5 +1,6 @@
 import { createFileRoute, Navigate, useNavigate } from "@tanstack/react-router"
 import { ASSISTANT_COPY, isAssistant } from "@exp/domain-contract/agent-settings"
+import { AGENT_TITLES } from "@/lib/route-copy"
 import { EmptyState, SkeletonRows, conceptIcon, useIsMobile } from "@exp/ui"
 import { AgentChannel } from "@/components/chat/agent-channel"
 import { validateChatSearch } from "@/lib/session-screen-search"
@@ -10,7 +11,7 @@ import { pageTitle } from "@/lib/page-title"
 // #EXP-2109 (chats.json `shell`): the phones' ASSISTANT tab, the viewer's one
 // Assistant conversation; md+ opens the same chat as its own page.
 export const Route = createFileRoute(`/_app/assistant`)({
-  head: () => ({ meta: [{ title: pageTitle(ASSISTANT_COPY.title) }] }),
+  head: () => ({ meta: [{ title: pageTitle(AGENT_TITLES.assistant) }] }),
   validateSearch: validateChatSearch,
   component: AssistantRoute,
 })

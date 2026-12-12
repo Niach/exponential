@@ -180,8 +180,7 @@ export function issueTextLinks(
   return linked ? segments : null
 }
 
-/** The toast of a link the viewer cannot open (app-link.json `copy.noAccess`). */
-export const LINK_NO_ACCESS = `Not found or no access`
+export { LINK_NO_ACCESS } from "@/lib/link-no-access"
 
 export type LinkOpenOutcome = `open` | `switchTeam` | `noAccess` | `browser` | `notFound`
 

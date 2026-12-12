@@ -12,7 +12,8 @@ import { useTeamBySlug } from "@/hooks/use-team-data"
 import { useSession } from "@/hooks/use-session"
 import { useApps } from "@/hooks/use-apps"
 import { pageTitle, usePageTitle } from "@/lib/page-title"
-import { CHATS_LIST_COPY, type SessionRow } from "@/lib/session-tree"
+import type { SessionRow } from "@/lib/session-tree"
+import { CHATS_TITLES } from "@/lib/route-copy"
 
 // EXP-1733: ONE route per session. A chat IS a root session, so
 // `/sessions/$id` of a ROOT renders THE session screen (#EXP-1732,
@@ -46,7 +47,7 @@ type SessionSearch = ChatSearch & { view?: `guide` }
 const SYNC_GRACE_MS = 4_000
 
 export const Route = createFileRoute(`/t/$teamSlug/sessions/$sessionId`)({
-  head: () => ({ meta: [{ title: pageTitle(CHATS_LIST_COPY.title) }] }),
+  head: () => ({ meta: [{ title: pageTitle(CHATS_TITLES.title) }] }),
   validateSearch: (search: Record<string, unknown>): SessionSearch => ({
     ...validateChatSearch(search),
     ...(search.view === `guide` ? { view: `guide` as const } : {}),
@@ -61,8 +62,10 @@ export const Route = createFileRoute(`/t/$teamSlug/sessions/$sessionId`)({
   },
   // #EXP-2245: the chat's messages are asked for with the navigation (never
   // for a link that is only preloaded: a list of chats is many links).
+  // #EXP-2422: through `import()`: the hooks module (≈1.2 MB with its domain
+  // models) is the page's own chunk, not the entry every page loads.
   loader: ({ params, preload }) => {
-    if (!preload) preloadChatMessages(params.sessionId)
+    if (!preload) void import(`@/hooks/use-session-tree`).then((module) => module.preloadChatMessages(params.sessionId))
   },
   component: SessionPage,
 })
@@ -172,7 +175,7 @@ function ChatPage({
   )
   usePageTitle(
     chat.view && chat.titleReady
-      ? pageTitle(chat.view.title, CHATS_LIST_COPY.title)
+      ? pageTitle(chat.view.title, CHATS_TITLES.title)
       : undefined
   )
 

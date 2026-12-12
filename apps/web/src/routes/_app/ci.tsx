@@ -1,6 +1,8 @@
 import { useMemo } from "react"
 import { createFileRoute, useNavigate, useRouter } from "@tanstack/react-router"
-import { CI_KIND_FILTERS, CI_PAGE_COPY, CI_RUNS_STATUSES, type CiKindFilter, type CiPageInput, type CiRunsFilter, type CiRunsStatus } from "@exp/domain-contract/ci-page"
+import type { CiKindFilter, CiPageInput, CiRunsFilter, CiRunsStatus } from "@exp/domain-contract/ci-page"
+import { CI_KIND_FILTERS, CI_RUNS_STATUSES } from "@exp/domain-contract/ci-page-search"
+import { CI_TITLE } from "@/lib/route-copy"
 import { conceptIcon, MobileDetailHeader, SkeletonRows, useIsMobile } from "@exp/ui"
 import { CiPageView } from "@/components/ci/ci-page"
 import { useMemberTeams } from "@/components/home/use-member-teams"
@@ -20,7 +22,7 @@ const CiIcon = conceptIcon(`nav-ci`)
 type CiSearch = { status?: CiRunsStatus; repo?: string; branch?: string; event?: CiKindFilter }
 
 export const Route = createFileRoute(`/_app/ci`)({
-  head: () => ({ meta: [{ title: pageTitle(CI_PAGE_COPY.title) }] }),
+  head: () => ({ meta: [{ title: pageTitle(CI_TITLE) }] }),
   // #EXP-2665: the pickers ride the search params (a reload and Back keep
   // them); `all` is no param.
   validateSearch: (search: Record<string, unknown>): CiSearch => ({
@@ -74,14 +76,14 @@ function CiRoute() {
       {isMobile && (
         <div className="sticky top-0 z-20 pt-[env(safe-area-inset-top)]">
           <MobileDetailHeader
-            title={<PushedTitle>{CI_PAGE_COPY.title}</PushedTitle>}
+            title={<PushedTitle>{CI_TITLE}</PushedTitle>}
             onBack={() => (router.history.canGoBack() ? router.history.back() : void navigate({ to: `/chats` }))}
           />
         </div>
       )}
       <div className={pageFrameClass()}>
         {/* #EXP-2169: wide pages carry the entity heading (the device page's). */}
-        {!isMobile && <PageHeading icon={CiIcon} title={CI_PAGE_COPY.title} />}
+        {!isMobile && <PageHeading icon={CiIcon} title={CI_TITLE} />}
         {rows.ready ? (
           <CiPageView input={input} filter={filter} onFilter={setFilter} onOpenRun={openRun} />
         ) : (

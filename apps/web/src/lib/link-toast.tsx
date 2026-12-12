@@ -1,7 +1,7 @@
 import { useEffect } from "react"
 import { useRouterState } from "@tanstack/react-router"
 import { toast } from "@exp/ui"
-import { LINK_NO_ACCESS } from "@/lib/app-link"
+import { LINK_NO_ACCESS } from "@/lib/link-no-access"
 
 // #EXP-1674: a link to a team the viewer is not in redirects home from a route
 // guard, before anything can toast. The guard leaves a note; the root shows it

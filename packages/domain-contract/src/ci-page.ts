@@ -3,6 +3,7 @@ import { ciRunStatus, type CiRunStatus } from "./ci-run"
 import { formatCheckDuration, type CheckGlyph } from "./pr-checks"
 import { MERGE_TRAIN_LIMITS } from "./merge-train"
 import { REPO_CI_COPY } from "./repo-ci"
+export { CI_KIND_FILTERS, CI_RUNS_STATUSES } from "./ci-page-search"
 
 // #EXP-2172 (fixtures/ci-page.json): THE CI page (one root row after Devices,
 // across every member team) and its badge. #EXP-2665 (Danny 2026-12-09, "just
@@ -18,7 +19,6 @@ export const CI_PAGE_TEST_IDS = fixture.testIds
 export type CiSource = `exponential` | `github`
 /** #EXP-2665: the Event picker (`all` = every kind). */
 export type CiKindFilter = `all` | CiRunKind
-export const CI_KIND_FILTERS: readonly CiKindFilter[] = [`all`, `pull_request`, `train`, `release`, `branch`]
 /** #EXP-2214: what a run is for (`ciRunKind`). */
 export type CiRunKind = `train` | `pull_request` | `release` | `branch`
 
@@ -404,7 +404,6 @@ export function ciRunContext(
 // event; nothing asks the viewer to act. The badge counts running jobs.
 
 export type CiRunsStatus = `all` | `running` | `queued` | `passed` | `failed` | `cancelled`
-export const CI_RUNS_STATUSES: readonly CiRunsStatus[] = [`all`, `running`, `queued`, `passed`, `failed`, `cancelled`]
 
 export interface CiRunsFilter {
   status: CiRunsStatus

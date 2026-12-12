@@ -6,13 +6,13 @@ import { validateChatSearch } from "@/lib/session-screen-search"
 import { useAgentRow } from "@/hooks/use-agent-row"
 import { useSession } from "@/hooks/use-session"
 import { pageTitle } from "@/lib/page-title"
-import { CHATS_LIST_COPY } from "@/lib/session-tree"
+import { CHATS_TITLES } from "@/lib/route-copy"
 
 // A team agent's chat (or, on md+, the Assistant's): `AgentChannel`. #EXP-2109:
 // on a phone the viewer's Assistant is a TAB, so its link opens that tab.
 
 export const Route = createFileRoute(`/t/$teamSlug/agents/$agentId`)({
-  head: () => ({ meta: [{ title: pageTitle(CHATS_LIST_COPY.agents) }] }),
+  head: () => ({ meta: [{ title: pageTitle(CHATS_TITLES.agents) }] }),
   validateSearch: validateChatSearch,
   beforeLoad: async ({ context, location }) => {
     if (!context.session) {

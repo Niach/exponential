@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react"
 import { createFileRoute, Navigate, redirect } from "@tanstack/react-router"
 import { SkeletonRows } from "@exp/ui"
-import { SHARE_TARGETS } from "@exp/domain-contract/share-targets"
+import { SHARE_TITLE } from "@/lib/route-copy"
 import { ShareTargetsPage } from "@/components/share-targets-page"
 import { pageTitle } from "@/lib/page-title"
 import {
@@ -37,7 +37,7 @@ async function resolveShare({ title, text, url }: ShareSearch): Promise<PendingS
 }
 
 export const Route = createFileRoute(`/_authenticated/share`)({
-  head: () => ({ meta: [{ title: pageTitle(SHARE_TARGETS.copy.title) }] }),
+  head: () => ({ meta: [{ title: pageTitle(SHARE_TITLE) }] }),
   validateSearch: (search: Record<string, unknown>): ShareSearch => ({
     title: str(search.title),
     text: str(search.text),
