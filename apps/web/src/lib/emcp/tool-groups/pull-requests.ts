@@ -6,7 +6,7 @@ import { pullRequestChecksBrief } from "@/lib/integrations/pr-checks"
 import { z } from "zod"
 import { and, eq, inArray, isNull } from "drizzle-orm"
 import { db } from "@/db/connection"
-import { repositories, sessions } from "@/db/schema"
+import { pullRequests, repositories, sessions } from "@/db/schema"
 import { getIssueTeamContext, getTeamMember } from "@/lib/team-membership"
 import { noteAgentIssueActivity } from "@/lib/integrations/pr-actor-claims"
 import { loadRepositoryForTeam } from "@/lib/trpc/repositories"
@@ -92,6 +92,18 @@ export function registerPullRequestTools(scope: ToolScope) {
     return repos.length === 1 ? repos[0]!.id : null
   }
 
+  /** #EXP-2742 (inline-refs.json): the PR's in-app link, what to write in
+   *  chat (`~/repos/<slug>/pulls/<n>`), next to its `url`. */
+  async function prLink(pullRequestId: string): Promise<string | null> {
+    const [row] = await db
+      .select({ slug: repositories.slug, number: pullRequests.number })
+      .from(pullRequests)
+      .innerJoin(repositories, eq(repositories.id, pullRequests.repositoryId))
+      .where(eq(pullRequests.id, pullRequestId))
+      .limit(1)
+    return row?.slug ? `~/repos/${row.slug}/pulls/${row.number}` : null
+  }
+
   const prRef = (pr: { id: string; number: number; url: string }) => ({
     pullRequestId: pr.id,
     number: pr.number,
@@ -168,7 +180,7 @@ export function registerPullRequestTools(scope: ToolScope) {
           : {}
         // #EXP-2631: a UI diff without its pictures opens; the train holds it.
         const pictureNote = missingPictures ? { warning: missingPicturesMessage(missingPictures) } : {}
-        return ok({ ...opened, ...stackNote, ...pictureNote, checks: await prChecks(result.pullRequestId) })
+        return ok({ ...opened, link: await prLink(result.pullRequestId), ...stackNote, ...pictureNote, checks: await prChecks(result.pullRequestId) })
       } catch (e) {
         return err(e)
       }
@@ -363,7 +375,7 @@ export function registerPullRequestTools(scope: ToolScope) {
       try {
         const { pr } = await selectPr(selector)
         const checks = await prChecks(pr.id)
-        const row: Record<string, unknown> = { ...pr, pullRequestId: pr.id }
+        const row: Record<string, unknown> = { ...pr, pullRequestId: pr.id, link: await prLink(pr.id) }
         const out: Record<string, unknown> = {}
         for (const key of PR_GET_KEYS) if (key in row) out[key] = row[key]
         return ok({ ...out, checks, logs: await pullRequestFailingLogs(pr, checks.failing) })

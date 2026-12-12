@@ -86,6 +86,28 @@ export function repoPrTree(prs: readonly RepoPr[]): RepoPrRow[] {
   return rows
 }
 
+/** #EXP-2742: the Pull requests tab with a PR link's `?pr=` focus: the
+ *  live tree, plus the focused PR's row last when it is merged or closed;
+ *  `focus` = its row's index (null = none). */
+export function repoPrFocus(prs: readonly RepoPr[], focus: number | null): { rows: RepoPrRow[]; focus: number | null } {
+  const rows = repoPrTree(prs)
+  const target = focus === null ? undefined : prs.find((pr) => pr.number === focus)
+  if (target && !LIVE.has(target.state)) {
+    rows.push({
+      id: target.id,
+      number: target.number,
+      identifier: `#${target.number}`,
+      title: target.title ?? ``,
+      depth: 0,
+      subtitle: `${target.head} → ${target.base}`,
+      draft: false,
+      checks: target.checksState === `none` ? null : target.checksState,
+    })
+  }
+  const index = focus === null ? -1 : rows.findIndex((row) => row.number === focus)
+  return { rows, focus: index === -1 ? null : index }
+}
+
 export interface RepoBranchRow {
   name: string
   /** The first 7 characters of the sha. */
