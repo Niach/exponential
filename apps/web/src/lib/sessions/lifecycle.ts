@@ -517,7 +517,8 @@ export async function endSession(args: {
     }, SELF_END_KILL_GRACE_MS)
     timer.unref?.()
   }
-  if (result.endedIds.length > 0) trainEdge(session.rootId)
+  // #FEED-388: a park counts as finished for its PR's train: re-run readiness.
+  if (result.endedIds.length > 0 || result.parked) trainEdge(session.rootId)
   return result
 }
 
