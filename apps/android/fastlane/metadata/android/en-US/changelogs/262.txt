@@ -1,0 +1,2 @@
+- Fixes a crash at startup on large teams caused by running out of memory while syncing
+- Sessions load faster: the session list syncs first, a session's children when you open it
