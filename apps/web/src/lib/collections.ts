@@ -18,8 +18,10 @@ import {
   sealSyncStore,
   syncStoreDatabase,
   syncStorePlanned,
+  syncStoreVouchedFor,
   watchPageRestore,
 } from "@/lib/sync-store/account"
+import { isBoardPath, isChatPath, startFirstFill } from "@/lib/sync-store/first-fill"
 import {
   selectSyncedAgentSchema,
   selectSyncedEventSchema,
@@ -899,9 +901,29 @@ const CHROME_COLLECTIONS = [
   issueDraftCollection,
   teamInviteCollection,
 ]
+/** How long a first fill on a board holds the bulky collections at most. */
+const FIRST_FILL_HOLD_MS = 10_000
 if (persistence) {
-  whenSyncStoreAccount(() => {
-    for (const collection of CHROME_COLLECTIONS) void collection.preload().catch(() => undefined)
+  whenSyncStoreAccount((userId) => {
+    // #EXP-2422: a first fill on a board syncs its issues ahead of the
+    // sessions and pull requests, on a chat its session ahead of the issues
+    // and pull requests (first-fill.ts).
+    const path = !syncStoreVouchedFor(userId) && typeof window !== `undefined` ? window.location.pathname : ``
+    if (isBoardPath(path)) {
+      startFirstFill(
+        CHROME_COLLECTIONS,
+        [sessionCollection, sessionIssueCollection, pullRequestCollection, notificationCollection],
+        [boardCollection, issueCollection, issueStatusCollection],
+        FIRST_FILL_HOLD_MS
+      )
+    } else if (isChatPath(path)) {
+      startFirstFill(
+        CHROME_COLLECTIONS,
+        [issueCollection, pullRequestCollection, notificationCollection],
+        [sessionCollection, deviceCollection],
+        FIRST_FILL_HOLD_MS
+      )
+    } else startFirstFill(CHROME_COLLECTIONS, [], [], FIRST_FILL_HOLD_MS)
   })
 }
 

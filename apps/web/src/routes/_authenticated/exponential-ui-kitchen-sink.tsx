@@ -32,7 +32,9 @@ export const Route = createFileRoute(`/_authenticated/exponential-ui-kitchen-sin
       // The page checks the id (`isSpecimenId` reads specimens.json, which
       // stays out of the route tree, #EXP-2422).
       specimen: typeof search.specimen === `string` && search.specimen ? search.specimen : undefined,
-      theme: typeof search.theme === `string` && BUILTIN_THEME_IDS.includes(search.theme) ? search.theme : undefined,
+      // The page checks the theme too (#EXP-2422: the genUI package entry
+      // stays out of the route tree).
+      theme: typeof search.theme === `string` && search.theme ? search.theme : undefined,
       mode: search.mode === `light` ? `light` : undefined,
       width: Number.isFinite(width) && width > 0 ? width : undefined,
       rtl: flag(search.rtl) || undefined,
@@ -42,7 +44,8 @@ export const Route = createFileRoute(`/_authenticated/exponential-ui-kitchen-sin
 })
 
 function KitchenSinkPage() {
-  const { specimen, theme, mode, width, rtl } = Route.useSearch()
+  const { specimen, theme: asked, mode, width, rtl } = Route.useSearch()
+  const theme = asked && BUILTIN_THEME_IDS.includes(asked) ? asked : undefined
   if (specimen && isSpecimenId(specimen)) return <ExponentialUiSpecimen id={specimen} theme={theme} mode={mode} width={width} rtl={rtl} />
   return <KitchenSink theme={theme} mode={mode} width={width} rtl={rtl} />
 }

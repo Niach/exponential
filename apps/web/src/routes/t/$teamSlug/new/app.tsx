@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react"
 import { createFileRoute, useNavigate } from "@tanstack/react-router"
 import { APPS_COPY, APPS_RUN, APPS_TEST_IDS } from "@exp/domain-contract/apps"
+import { APPS_ROUTE } from "@/lib/route-copy"
 import { conceptIcon, ListRow, SETTINGS_LIST_CLASS, Separator } from "@exp/ui"
 import { AppImportForm } from "@/components/apps/app-import-dialog"
 import { NewPageHeading } from "@/components/team/new-page-heading"
@@ -17,7 +18,7 @@ import { pageTitle } from "@/lib/page-title"
 // imported app opens its editor in this page's place. Owner-only: anyone
 // else lands on Home.
 export const Route = createFileRoute(`/t/$teamSlug/new/app`)({
-  head: () => ({ meta: [{ title: pageTitle(APPS_COPY.newApp) }] }),
+  head: () => ({ meta: [{ title: pageTitle(APPS_ROUTE.newApp) }] }),
   component: NewAppRoute,
 })
 

@@ -232,6 +232,12 @@ let sealing = false
  *  runs them in that order). */
 let inTransaction = false
 
+/** #EXP-2422: whether `userId`'s file was filled and flushed before (false =
+ *  this load is THE FIRST FILL: everything comes over the network). */
+export function syncStoreVouchedFor(userId: string, using: SyncStoreEnv = current()): boolean {
+  return using.local?.getItem(STORED_KEY) === userId
+}
+
 /** Runs `listener` once somebody is known to be signed in on this page (at
  *  once if they already are): the moment the store starts to open. */
 export function whenSyncStoreAccount(listener: (userId: string) => void): void {

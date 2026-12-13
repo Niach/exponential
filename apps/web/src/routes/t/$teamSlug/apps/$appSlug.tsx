@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 import { createFileRoute, redirect, useNavigate, useParams, useSearch } from "@tanstack/react-router"
-import { APPS_COPY, APPS_EDITOR_TABS, screenPath } from "@exp/domain-contract/apps"
+import { screenPath } from "@exp/domain-contract/apps"
+import { APPS_ROUTE } from "@/lib/route-copy"
 import { conceptIcon, EmptyState, SkeletonRows } from "@exp/ui"
 import { AppRunView } from "@/components/apps/app-run-view"
 import { useApp, useApps } from "@/hooks/use-apps"
@@ -22,12 +23,12 @@ const NavAppsIcon = conceptIcon(`nav-apps`)
 const SYNC_GRACE_MS = 4_000
 
 export const Route = createFileRoute(`/t/$teamSlug/apps/$appSlug`)({
-  head: () => ({ meta: [{ title: pageTitle(APPS_COPY.title) }] }),
+  head: () => ({ meta: [{ title: pageTitle(APPS_ROUTE.title) }] }),
   beforeLoad: async ({ context, location, params, search }) => {
     if (!context.session) {
       throw redirect({ to: `/auth/login`, search: { redirect: location.href } })
     }
-    const tab = (search as Record<string, unknown>)[APPS_EDITOR_TABS.search]
+    const tab = (search as Record<string, unknown>)[APPS_ROUTE.tabSearch]
     if (typeof tab === `string` && tab) {
       throw redirect({ to: `/t/$teamSlug/app-editor/$appSlug`, params, search: { tab }, replace: true })
     }
@@ -60,7 +61,7 @@ function AppRunPage() {
       else void navigate({ to: `/t/$teamSlug/apps/$appSlug`, params: { teamSlug, appSlug: app.slug }, replace: true })
     }
   }, [app, appSlug, teamSlug, navigate, requestedScreen])
-  usePageTitle(app ? pageTitle(app.name, APPS_COPY.title) : undefined)
+  usePageTitle(app ? pageTitle(app.name, APPS_ROUTE.title) : undefined)
 
   const [graceOver, setGraceOver] = useState(false)
   useEffect(() => {

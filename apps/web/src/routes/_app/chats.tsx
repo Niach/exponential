@@ -18,7 +18,7 @@ import { useTeamMemberships } from "@/hooks/use-team-data"
 import { SIDEBAR_TEAM_LIST_ATTR, sidebarTeamDrop } from "@/hooks/use-sidebar-tree"
 import { pageTitle } from "@/lib/page-title"
 import { canSteerSession } from "@/lib/session-account-switch"
-import { CHATS_LIST_COPY } from "@/lib/session-tree"
+import { CHATS_TITLES } from "@/lib/route-copy"
 
 // #EXP-2027 (sidebar-tree.json ROOT `chats`): the TEAM-LESS Chats list,
 // every width (#EXP-2109: the phones' Chats tab, under THE page header with
@@ -62,7 +62,7 @@ function startChatRowDrag(
 }
 
 export const Route = createFileRoute(`/_app/chats`)({
-  head: () => ({ meta: [{ title: pageTitle(CHATS_LIST_COPY.title) }] }),
+  head: () => ({ meta: [{ title: pageTitle(CHATS_TITLES.title) }] }),
   validateSearch: (search: Record<string, unknown>): { view?: `archived` } =>
     search.view === `archived` ? { view: `archived` } : {},
   component: ChatsRoute,

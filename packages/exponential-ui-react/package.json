@@ -5,11 +5,15 @@
   "description": "genUI for React: the reference renderer of the core A2UI catalog on Radix with real CSS, runtime themes, extensions, and the shadcn primitive set the Exponential app shares.",
   "license": "Apache-2.0",
   "type": "module",
+  "sideEffects": [
+    "*.css"
+  ],
   "main": "./src/index.ts",
   "types": "./src/index.ts",
   "exports": {
     ".": "./src/index.ts",
     "./primitives": "./src/primitives/index.ts",
+    "./host-form-factor": "./src/host-form-factor.ts",
     "./primitives/*": "./src/primitives/*.tsx",
     "./styles.css": "./dist/exponential-ui-react.css",
     "./fixtures/*": "./fixtures/*"

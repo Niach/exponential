@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react"
 import { createFileRoute, redirect, useNavigate } from "@tanstack/react-router"
-import { APPS_COPY, APPS_EDITOR_TABS, APPS_PREVIEW } from "@exp/domain-contract/apps"
+import { APPS_ROUTE } from "@/lib/route-copy"
 import { conceptIcon, EmptyState, SkeletonRows } from "@exp/ui"
 import { AppEditor } from "@/components/apps/app-editor"
 import { useApp, useApps } from "@/hooks/use-apps"
@@ -28,17 +28,17 @@ type AppEditorSearch = { tab?: string; open?: string; session?: string; frame?: 
 
 export const Route = createFileRoute(`/t/$teamSlug/app-editor/$appSlug`)({
   validateSearch: (search: Record<string, unknown>): AppEditorSearch => {
-    const tab = search[APPS_EDITOR_TABS.search]
+    const tab = search[APPS_ROUTE.tabSearch]
     const frame = search.frame
     return {
       ...(typeof tab === `string` && tab ? { tab } : {}),
       // #EXP-1732: the item opened over the tab (settings, a session).
       ...(search.open === `settings` || search.open === `session` ? { open: search.open } : {}),
       ...(search.open === `session` && typeof search.session === `string` && search.session ? { session: search.session } : {}),
-      ...(typeof frame === `string` && (APPS_PREVIEW.frames as string[]).includes(frame) ? { frame: frame as `desktop` | `phone` } : {}),
+      ...(typeof frame === `string` && APPS_ROUTE.frames.includes(frame) ? { frame: frame as `desktop` | `phone` } : {}),
     }
   },
-  head: () => ({ meta: [{ title: pageTitle(APPS_COPY.title) }] }),
+  head: () => ({ meta: [{ title: pageTitle(APPS_ROUTE.title) }] }),
   beforeLoad: async ({ context, location }) => {
     if (!context.session) {
       throw redirect({ to: `/auth/login`, search: { redirect: location.href } })
@@ -64,7 +64,7 @@ function AppEditorPage() {
       void navigate({ to: `/t/$teamSlug/app-editor/$appSlug`, params: { teamSlug, appSlug: app.slug }, search: (prev: AppEditorSearch) => prev, replace: true })
     }
   }, [app, appSlug, teamSlug, navigate])
-  usePageTitle(app ? pageTitle(app.name, APPS_COPY.title) : undefined)
+  usePageTitle(app ? pageTitle(app.name, APPS_ROUTE.title) : undefined)
 
   const [graceOver, setGraceOver] = useState(false)
   useEffect(() => {

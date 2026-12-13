@@ -1,6 +1,7 @@
 import { useCallback, useMemo } from "react"
 import { createFileRoute, useNavigate, useRouter } from "@tanstack/react-router"
-import { NEEDS_YOU_COPY, type NeedsYouRow } from "@exp/domain-contract/needs-you"
+import type { NeedsYouRow } from "@exp/domain-contract/needs-you"
+import { NEEDS_YOU_TITLE } from "@/lib/route-copy"
 import { FAB_CLEARANCE_CLASS, MobileDetailHeader, NeedsYouList, SkeletonRows, useIsMobile } from "@exp/ui"
 import { NeedsYouStuckActions, useNeedsYouPress } from "@/components/needs-you-stuck-actions"
 import { PushedTitle } from "@/components/team/mobile-page-header"
@@ -18,7 +19,7 @@ import { useInstallTrust } from "@/lib/enet/use-install-trust"
 // team (the viewer's Assistant's in the default team).
 
 export const Route = createFileRoute(`/_app/needs-you`)({
-  head: () => ({ meta: [{ title: pageTitle(NEEDS_YOU_COPY.entry) }] }),
+  head: () => ({ meta: [{ title: pageTitle(NEEDS_YOU_TITLE) }] }),
   component: NeedsYouRoute,
 })
 
@@ -54,7 +55,7 @@ function NeedsYouRoute() {
       {isMobile && (
         <div className="sticky top-0 z-20 pt-[env(safe-area-inset-top)]">
           <MobileDetailHeader
-            title={<PushedTitle>{NEEDS_YOU_COPY.entry}</PushedTitle>}
+            title={<PushedTitle>{NEEDS_YOU_TITLE}</PushedTitle>}
             onBack={() => (router.history.canGoBack() ? router.history.back() : void navigate({ to: `/chats` }))}
           />
         </div>

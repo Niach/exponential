@@ -157,6 +157,26 @@ export function toTreePullRequest(row: PullRequestRow): TreePullRequest {
   return { id: row.id, number: row.number, state: row.state }
 }
 
+// #EXP-2423: the chat lists ask `sessionWaitingOf` for EVERY root over the
+// same rows: a scan of all rows per root was O(roots × rows) (4,400 sessions:
+// 1.4 s of a cold /chats on a desktop CPU, ×4 on a phone). The live children
+// are grouped once per rows array (rows order kept).
+const liveChildren = new WeakMap<readonly SessionRow[], Map<string, SessionRow[]>>()
+function liveChildrenByParent(rows: readonly SessionRow[]): Map<string, SessionRow[]> {
+  let byParent = liveChildren.get(rows)
+  if (!byParent) {
+    byParent = new Map()
+    for (const child of rows) {
+      if (!child.parentId || child.status === `ended`) continue
+      const siblings = byParent.get(child.parentId)
+      if (siblings) siblings.push(child)
+      else byParent.set(child.parentId, [child])
+    }
+    liveChildren.set(rows, byParent)
+  }
+  return byParent
+}
+
 /** #NEW-49 (session-card.json `sessionWaiting`): what `row` waits on: its
  *  live children by the names their cards show (tree order), then its
  *  watches; null = nothing. `rows` = its tree (any superset). */
@@ -165,9 +185,7 @@ export function sessionWaitingOf(
   rows: readonly SessionRow[],
   titles: ReadonlyMap<string, string>
 ): string | null {
-  const children = rows
-    .filter((child) => child.parentId === row.id && child.status !== `ended`)
-    .map(toTreeSession)
+  const children = (liveChildrenByParent(rows).get(row.id) ?? []).map(toTreeSession)
   const named = treeOrder(children).map((child) => ({ id: child.id, name: titles.get(child.id) ?? `` }))
   return sessionWaiting(Array.isArray(row.watching) ? row.watching : null, named)
 }
