@@ -124,7 +124,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 pub use api::steer::{MintTicketResult, MintedTicket, SteerConfig};
 pub use control_channel::{
-    spawn_control_channel, CheckInFn, ControlApi, ControlChannelHandle, DeviceIdentity, TrpcControlApi,
+    spawn_control_channel, CheckInFn, ControlApi, ControlChannelHandle, DeviceIdentity,
 };
 pub use activity::{
     clamp_config_state, normalize_compaction_trigger, stop_now, synthetic_question_id, truncate,

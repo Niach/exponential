@@ -308,7 +308,7 @@ pub(crate) fn sign_out_with(forget: bool, cx: &mut App) {
                     &account.instance_url,
                     Arc::new(api::StaticToken(token.clone())),
                 );
-                enet.revoke_blocking(&trpc);
+                enet.revoke_blocking(&backend_exponential::TrpcInstalls(Arc::new(trpc)));
             }
             if !session_ids.is_empty() {
                 let trpc = api::TrpcClient::new(
@@ -316,7 +316,7 @@ pub(crate) fn sign_out_with(forget: bool, cx: &mut App) {
                     Arc::new(api::StaticToken(token.clone())),
                 );
                 for id in session_ids {
-                    let result = api::sessions::end(&trpc, &id);
+                    let result = api::sessions::end(&trpc, &id).map_err(runner_core::WorkError::from);
                     if let Err(err) = &result {
                         eprintln!(
                             "[exp-desktop] session: sign-out end of coding session {id} failed: {err}"

@@ -59,7 +59,7 @@ pub struct DeviceKey {
 
 /// What a register carries to prove the key: the public key, the instant it
 /// signed, and the signature (all lowercase hex but `signed_at`).
-#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct KeyProof {
     pub public_key: String,

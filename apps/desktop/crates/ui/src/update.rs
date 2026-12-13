@@ -514,7 +514,9 @@ fn watch_restart(cx: &mut App, model: Entity<UpdateState>) {
                 // #EXP-2174: a ready update takes no new CI job, #EXP-2377:
                 // but only once the sessions would let it restart (an hour
                 // of waiting on busy turns starved the team's CI).
-                ci_runner::set_draining(watch.ci_drains());
+                if let Some(runner) = crate::ci_runner_host::runner() {
+                    runner.set_draining(watch.ci_drains());
+                }
                 // Held through the restart itself: nothing starts beside it.
                 let draining = gate != updater::restart::RestartGate::Wait;
                 if draining != coding::pickup::turns_held() {

@@ -504,7 +504,7 @@ fn viewer_install(ctx: &Ctx, runtime: &steer::SteerRuntime, row: &RemoteSession)
             identity_path: steer::enet::identity_path(&ctx.data_dir, &ctx.account.id, InstallKind::Daemon),
             net: steer::enet::EnetConfig::default(),
         },
-        Arc::clone(&ctx.trpc) as Arc<dyn steer::enet::InstallRegistry>,
+        backend_exponential::TrpcInstalls::new(Arc::clone(&ctx.trpc)) as Arc<dyn steer::enet::InstallRegistry>,
         Arc::new(move || teams.clone()),
     );
     if !install.wait_passes_blocking(1, ENET_START_BUDGET) {

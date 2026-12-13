@@ -175,7 +175,7 @@ async fn a_sealed_agent_message_reaches_the_target_install_and_dedups_against_el
     assert_eq!(arrived.card, row.card, "the card stays sealed");
     assert!(arrived.body.as_deref().unwrap().starts_with(enet_core::sealed::SEALED_BODY_PREFIX));
     assert!(arrived.consumed_at.is_none());
-    assert!(coding::pickup::is_pending_input(&arrived), "the pickup feeds it as the parent's input");
+    assert!(coding::pickup::is_pending_input(&runner_core::WorkMessage::from(&arrived)), "the pickup feeds it as the parent's input");
 
     // The pickup merge: alone it adds the row; once Electric has the same
     // id the inbox copy is gone for good.

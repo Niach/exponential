@@ -326,27 +326,6 @@ pub trait InstallRegistry: Send + Sync + 'static {
     }
 }
 
-impl InstallRegistry for api::TrpcClient {
-    fn client(self: Arc<Self>) -> Option<Arc<api::TrpcClient>> {
-        Some(self)
-    }
-    fn register(&self, input: &RegisterInstall) -> Result<String, ApiError> {
-        api::installs::register(self, input).map(|r| r.install_id)
-    }
-    fn list(&self, team_id: &str) -> Result<Vec<InstallEntry>, ApiError> {
-        api::installs::list(self, team_id)
-    }
-    fn revoke(&self, install_id: &str) -> Result<(), ApiError> {
-        api::installs::revoke(self, install_id)
-    }
-    fn keys(self: Arc<Self>) -> Option<Arc<dyn crate::seal_keys::KeyApi>> {
-        Some(self)
-    }
-    fn trust(self: Arc<Self>) -> Option<Arc<dyn crate::install_trust::TrustApi>> {
-        Some(self)
-    }
-}
-
 /// The ids of every team the user is in, read at call time (the desktop's
 /// synced `teams` collection, the daemon's `teams` shape).
 pub type TeamIds = Arc<dyn Fn() -> Vec<String> + Send + Sync>;

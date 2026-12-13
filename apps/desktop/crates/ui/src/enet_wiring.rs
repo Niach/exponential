@@ -21,8 +21,17 @@ struct EnetInstalls {
     _teams: Option<Subscription>,
     /// #EXP-1941: the key holder watcher runs ([`watch_key_holder`]).
     watching: bool,
+    /// #FEED-295: the active account's device-to-device transfers, on its
+    /// node (#EXP-2750: was process-wide in `steer::file_transfer`).
+    transfers: Option<steer::file_transfer::FileTransfers>,
 }
 impl Global for EnetInstalls {}
+
+/// #FEED-295: the active account's device-to-device transfers (`None` = no
+/// node runs).
+pub(crate) fn transfers(cx: &App) -> Option<steer::file_transfer::FileTransfers> {
+    cx.try_global::<EnetInstalls>().and_then(|state| state.transfers.clone())
+}
 
 fn synced_team_ids(cx: &App) -> Vec<String> {
     let mut ids: Vec<String> = Store::global(cx)
@@ -59,6 +68,7 @@ fn installs(cx: &mut App) -> &mut EnetInstalls {
             team_ids,
             _teams: Some(subscription),
             watching: false,
+            transfers: None,
         });
     }
     cx.global_mut::<EnetInstalls>()
@@ -103,7 +113,7 @@ pub fn start(account: &api::Account, cx: &mut App) {
     let node = InstallNode::start(
         runtime.handle(),
         spec,
-        trpc,
+        backend_exponential::TrpcInstalls::new(trpc),
         Arc::new(move || team_ids.lock().unwrap_or_else(|p| p.into_inner()).clone()),
     );
     // VAPP-43 STORED REPLAY: this machine's journals, read under the access
@@ -119,12 +129,12 @@ pub fn start(account: &api::Account, cx: &mut App) {
     // #EXP-2161: the one root a member space takes part in.
     node.set_own_assistant(own_assistant_lookup(own_rows, account.id.clone(), account.user_id.clone()));
     // #FEED-295: this account's device-to-device transfers run on its node.
-    steer::file_transfer::set_current(Some(steer::file_transfer::FileTransfers::new(
+    state.transfers = Some(steer::file_transfer::FileTransfers::new(
         runtime.handle().clone(),
         node.clone(),
         transfers_trpc,
         auth.data_dir.clone(),
-    )));
+    ));
     state.by_account.insert(account.id.clone(), node);
     watch_key_holder(cx);
 }
@@ -238,7 +248,7 @@ pub fn stop(account_id: &str, cx: &mut App) -> Option<InstallNode> {
     let node = cx.global_mut::<EnetInstalls>().by_account.remove(account_id)?;
     node.stop();
     // #FEED-295: no transfers on a stopped node (the next start sets them).
-    steer::file_transfer::set_current(None);
+    cx.global_mut::<EnetInstalls>().transfers = None;
     Some(node)
 }
 

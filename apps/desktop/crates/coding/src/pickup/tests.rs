@@ -11,8 +11,8 @@ use std::sync::{Arc, Mutex};
 
 const DEV: &str = "dev-1";
 
-fn session(id: &str, status: &str, device: &str, created_at: &str) -> SessionRow {
-    SessionRow {
+fn session(id: &str, status: &str, device: &str, created_at: &str) -> WorkItem {
+    WorkItem {
         id: id.to_string(),
         team_id: Some("team-1".to_string()),
         device_id: Some(device.to_string()),
@@ -20,30 +20,30 @@ fn session(id: &str, status: &str, device: &str, created_at: &str) -> SessionRow
         status: Some(status.to_string()),
         title: Some("Code review".to_string()),
         created_at: Some(created_at.to_string()),
-        ..SessionRow::default()
+        ..WorkItem::default()
     }
 }
 
-fn agent(id: &str, status: &str) -> SessionRow {
-    SessionRow {
+fn agent(id: &str, status: &str) -> WorkItem {
+    WorkItem {
         agent_id: Some("ag-triage".to_string()),
         ..session(id, status, DEV, "2026-10-01T00:00:00Z")
     }
 }
 
-fn message(id: &str, session_id: &str, created_at: &str) -> MessageRow {
-    MessageRow {
+fn message(id: &str, session_id: &str, created_at: &str) -> WorkMessage {
+    WorkMessage {
         id: id.to_string(),
         session_id: session_id.to_string(),
         author_kind: Some("user".to_string()),
         body: Some(format!("body of {id}")),
         created_at: Some(created_at.to_string()),
-        ..MessageRow::default()
+        ..WorkMessage::default()
     }
 }
 
-fn card(id: &str, session_id: &str, answered: bool) -> MessageRow {
-    MessageRow {
+fn card(id: &str, session_id: &str, answered: bool) -> WorkMessage {
+    WorkMessage {
         author_kind: Some("agent".to_string()),
         body: Some(String::new()),
         card: Some(serde_json::json!({
@@ -55,14 +55,14 @@ fn card(id: &str, session_id: &str, answered: bool) -> MessageRow {
     }
 }
 
-fn consumed(mut row: MessageRow) -> MessageRow {
+fn consumed(mut row: WorkMessage) -> WorkMessage {
     row.consumed_at = Some("2026-10-02T00:00:09Z".to_string());
     row
 }
 
 struct Pass {
-    sessions: Vec<SessionRow>,
-    messages: Vec<MessageRow>,
+    sessions: Vec<WorkItem>,
+    messages: Vec<WorkMessage>,
     live: HashMap<String, LiveView>,
     in_flight: HashSet<String>,
     revive_held: HashSet<String>,
@@ -72,7 +72,7 @@ struct Pass {
 }
 
 impl Pass {
-    fn new(sessions: Vec<SessionRow>, messages: Vec<MessageRow>) -> Self {
+    fn new(sessions: Vec<WorkItem>, messages: Vec<WorkMessage>) -> Self {
         Self {
             sessions,
             messages,
@@ -227,7 +227,7 @@ fn plan_revives_a_persistent_root_once_its_device_is_back() {
 
 /// EXP-1374: an interrupted row (`blocked` = `device_offline` |
 /// `restarted` with `resume: true`).
-fn interrupted(mut row: SessionRow, kind: &str, resume: Option<bool>) -> SessionRow {
+fn interrupted(mut row: WorkItem, kind: &str, resume: Option<bool>) -> WorkItem {
     row.blocked = Some(match resume {
         Some(resume) => serde_json::json!({ "kind": kind, "resume": resume }),
         None => serde_json::json!({ "kind": kind }),
@@ -425,11 +425,11 @@ fn continue_prompt_names_the_reason() {
 /// between turns goes idle.
 #[test]
 fn reclaim_steps_cover_every_left_behind_row() {
-    let row = |status: &str, busy: bool| SessionRow {
+    let row = |status: &str, busy: bool| WorkItem {
         id: "s".to_string(),
         status: Some(status.to_string()),
         busy,
-        ..SessionRow::default()
+        ..WorkItem::default()
     };
     assert_eq!(reclaim_step(&row("running", true), false, true), ReclaimStep::Continue);
     assert_eq!(reclaim_step(&row("idle", true), false, true), ReclaimStep::Continue);
@@ -444,11 +444,11 @@ fn reclaim_steps_cover_every_left_behind_row() {
 /// still replays (a fresh launch from its brief), an idle one waits.
 #[test]
 fn a_claimed_row_that_never_started_is_unstarted() {
-    let row = |status: &str, busy: bool| SessionRow {
+    let row = |status: &str, busy: bool| WorkItem {
         id: "s".to_string(),
         status: Some(status.to_string()),
         busy,
-        ..SessionRow::default()
+        ..WorkItem::default()
     };
     assert_eq!(reclaim_step(&row("running", false), false, false), ReclaimStep::Unstarted);
     assert_eq!(reclaim_step(&row("running", true), false, false), ReclaimStep::Unstarted);
@@ -467,7 +467,7 @@ fn a_record_without_an_agent_session_reclaims_as_unstarted() {
     assert!(!reclaim_recorded(&dir.0, "s1"), "no record");
     crate::run_registry::record(&dir.0, record(&dir.0, "s1"));
     assert!(!reclaim_recorded(&dir.0, "s1"), "prepared, never a session");
-    let running = SessionRow { id: "s1".to_string(), status: Some("running".to_string()), ..SessionRow::default() };
+    let running = WorkItem { id: "s1".to_string(), status: Some("running".to_string()), ..WorkItem::default() };
     assert_eq!(reclaim_step(&running, false, reclaim_recorded(&dir.0, "s1")), ReclaimStep::Unstarted);
     crate::run_registry::record(
         &dir.0,
@@ -502,13 +502,13 @@ fn a_pruned_run_is_not_unstarted() {
     assert!(reclaim_recorded(&dir.0, "ran"));
     assert!(!reclaim_recorded(&dir.0, "prepared"));
     assert!(!reclaim_recorded(&dir.0, "other"));
-    let row = |id: &str, status: &str, busy: bool| SessionRow {
+    let row = |id: &str, status: &str, busy: bool| WorkItem {
         id: id.to_string(),
         status: Some(status.to_string()),
         busy,
-        ..SessionRow::default()
+        ..WorkItem::default()
     };
-    let step = |row: &SessionRow| reclaim_step(row, false, reclaim_recorded(&dir.0, &row.id));
+    let step = |row: &WorkItem| reclaim_step(row, false, reclaim_recorded(&dir.0, &row.id));
     assert_eq!(step(&row("ran", "running", false)), ReclaimStep::Idle);
     assert_eq!(step(&row("ran", "running", true)), ReclaimStep::Continue);
     assert_eq!(step(&row("prepared", "running", false)), ReclaimStep::Unstarted);
@@ -522,11 +522,11 @@ fn a_pruned_run_is_not_unstarted() {
 /// never says "Could not start" (the replay starts it).
 #[test]
 fn a_busy_row_with_no_record_and_a_pending_input_replays() {
-    let row = SessionRow {
+    let row = WorkItem {
         id: "s".to_string(),
         status: Some("running".to_string()),
         busy: true,
-        ..SessionRow::default()
+        ..WorkItem::default()
     };
     assert_eq!(reclaim_step(&row, true, false), ReclaimStep::Replay);
 }
@@ -567,8 +567,8 @@ fn the_registry_holds_a_revived_root() {
 }
 
 /// EXP-1329: a child's end, as the server posts it on the PARENT.
-fn report(id: &str, parent: &str, child: &str, summary: &str) -> MessageRow {
-    MessageRow {
+fn report(id: &str, parent: &str, child: &str, summary: &str) -> WorkMessage {
+    WorkMessage {
         author_kind: Some("agent".to_string()),
         author_session_id: Some(child.to_string()),
         body: Some(summary.to_string()),
@@ -586,8 +586,8 @@ fn sealed_inputs_reach_the_agent_opened() {
     use crate::sealing::{self, test_support};
     let _serial = test_support::serial();
     let fake = test_support::install_fake();
-    let parent = SessionRow { root_id: Some("sp".to_string()), ..session("sp", "idle", DEV, "2026-10-01T00:00:00Z") };
-    let mut child = SessionRow {
+    let parent = WorkItem { root_id: Some("sp".to_string()), ..session("sp", "idle", DEV, "2026-10-01T00:00:00Z") };
+    let mut child = WorkItem {
         parent_id: Some("sp".to_string()),
         root_id: Some("sp".to_string()),
         title: Some("Session".to_string()),
@@ -596,8 +596,8 @@ fn sealed_inputs_reach_the_agent_opened() {
     fake.keyring.note_sessions(&[parent.clone(), child.clone()]);
     child.sealed_title = Some(sealing::seal_body("sp", "Fix the cart").unwrap());
     let sealed = |text: &str| sealing::seal_body_for_session("sp", text).unwrap();
-    let person = MessageRow { body: Some(sealed("hello sealed")), ..message("sm1", "sp", "2026-10-02T00:00:01Z") };
-    let report = MessageRow {
+    let person = WorkMessage { body: Some(sealed("hello sealed")), ..message("sm1", "sp", "2026-10-02T00:00:01Z") };
+    let report = WorkMessage {
         body: Some(sealed("Opened PR #12.")),
         card: Some(sealing::seal_card_for_session(
             "sp",
@@ -606,20 +606,20 @@ fn sealed_inputs_reach_the_agent_opened() {
         ..report("sr1", "sp", "sc", "")
     };
     assert!(report.card.as_ref().unwrap().get("summary").is_none());
-    let asked = MessageRow {
+    let asked = WorkMessage {
         author_kind: Some("agent".to_string()),
         author_session_id: Some("sc".to_string()),
         body: Some(sealed("Which branch?")),
         ..message("sq1", "sp", "2026-10-02T00:00:06Z")
     };
     let foreign = sealing::generate_tree_key();
-    let locked_row = MessageRow {
+    let locked_row = WorkMessage {
         body: Some(enet_core::sealed::seal_body(&foreign.public, 1, "not for us").unwrap()),
         ..message("sl1", "sp", "2026-10-02T00:00:07Z")
     };
     // #EXP-2069: a pressed view's sealed action card opens like any card.
     let action = serde_json::json!({"kind": "action", "name": "reply", "context": null, "surfaceId": "m:m1#1", "block": "m:m1#1", "messageId": "m1"});
-    let pressed = MessageRow {
+    let pressed = WorkMessage {
         body: Some(sealed("Ship it")),
         card: Some(sealing::seal_card_for_session("sp", &action).unwrap()),
         ..message("sa1", "sp", "2026-10-02T00:00:08Z")
@@ -633,7 +633,7 @@ fn sealed_inputs_reach_the_agent_opened() {
         sealing::LOCKED_TEXT.to_string(),
         "[action] {\"name\":\"reply\",\"surfaceId\":\"m:m1#1\",\"block\":\"m:m1#1\",\"messageId\":\"m1\",\"context\":null}\nShip it".to_string(),
     ];
-    let bodies = |messages: &[MessageRow]| messages.iter().map(|m| m.body.clone().unwrap_or_default()).collect::<Vec<_>>();
+    let bodies = |messages: &[WorkMessage]| messages.iter().map(|m| m.body.clone().unwrap_or_default()).collect::<Vec<_>>();
 
     let woke = Pass::new(vec![parent.clone(), child.clone()], rows.clone()).run();
     let live = Pass::new(vec![parent, child], rows).live("sp", LiveView::default()).run();
@@ -656,21 +656,21 @@ fn sealed_inputs_reach_the_agent_opened() {
 #[test]
 fn a_message_waiting_for_its_key_is_said_once() {
     let row = session("sk-said", "idle", DEV, "2026-10-01T00:00:00Z");
-    let locked = MessageRow {
+    let locked = WorkMessage {
         body: Some(String::new()),
         seal: Some(SealState::Locked),
         ..message("mk-said", "sk-said", "2026-10-02T00:00:01Z")
     };
     assert!(Pass::new(vec![row.clone()], vec![locked.clone()]).run().is_empty());
     assert!(!super::note_awaiting_key(&locked), "the pass said it already");
-    let other = MessageRow { id: "mk-said-2".to_string(), ..locked };
+    let other = WorkMessage { id: "mk-said-2".to_string(), ..locked };
     assert!(super::note_awaiting_key(&other), "a new message is said");
 }
 
 #[test]
 fn a_message_waiting_for_its_key_is_held_not_consumed_empty() {
     let row = session("sk", "idle", DEV, "2026-10-01T00:00:00Z");
-    let locked = MessageRow {
+    let locked = WorkMessage {
         body: Some(String::new()),
         seal: Some(SealState::Locked),
         ..message("mk", "sk", "2026-10-02T00:00:01Z")
@@ -680,7 +680,7 @@ fn a_message_waiting_for_its_key_is_held_not_consumed_empty() {
     let live = Pass::new(vec![row.clone()], vec![locked.clone()]).live("sk", LiveView::default()).run();
     assert!(live.is_empty(), "never delivered empty to a live engine either: {live:?}");
 
-    let opened = MessageRow {
+    let opened = WorkMessage {
         body: Some("all but not 4".to_string()),
         seal: Some(SealState::Opened),
         ..locked.clone()
@@ -689,7 +689,7 @@ fn a_message_waiting_for_its_key_is_held_not_consumed_empty() {
     let [PickupAction::Resume { messages, .. }] = woke.as_slice() else { panic!("{woke:?}") };
     assert_eq!(messages.iter().map(|m| m.body.as_deref()).collect::<Vec<_>>(), vec![Some("all but not 4")]);
 
-    let unreadable = MessageRow { seal: Some(SealState::Unreadable), ..locked };
+    let unreadable = WorkMessage { seal: Some(SealState::Unreadable), ..locked };
     let woke = Pass::new(vec![row], vec![unreadable]).run();
     let [PickupAction::Resume { messages, .. }] = woke.as_slice() else { panic!("{woke:?}") };
     assert_eq!(messages[0].body.as_deref(), Some(crate::sealing::LOCKED_TEXT));
@@ -706,9 +706,9 @@ fn a_raw_sealed_message_waits_for_the_key_holder_never_the_placeholder() {
     use crate::sealing::{self, test_support};
     let _serial = test_support::serial();
     let fake = test_support::install_fake();
-    let row = SessionRow { root_id: Some("sr".to_string()), ..session("sr", "idle", DEV, "2026-10-01T00:00:00Z") };
+    let row = WorkItem { root_id: Some("sr".to_string()), ..session("sr", "idle", DEV, "2026-10-01T00:00:00Z") };
     fake.keyring.note_sessions(std::slice::from_ref(&row));
-    let sealed = MessageRow {
+    let sealed = WorkMessage {
         body: Some(sealing::seal_body("sr", "Ship the fix").unwrap()),
         ..message("mr", "sr", "2026-10-02T00:00:01Z")
     };
@@ -734,7 +734,7 @@ fn a_brief_fetched_before_the_key_holder_is_up_waits_for_it() {
     use crate::sealing::{self, test_support};
     let _serial = test_support::serial();
     let fake = test_support::install_fake();
-    let row = SessionRow { root_id: Some("sb".to_string()), ..session("sb", "idle", DEV, "2026-10-01T00:00:00Z") };
+    let row = WorkItem { root_id: Some("sb".to_string()), ..session("sb", "idle", DEV, "2026-10-01T00:00:00Z") };
     fake.keyring.note_sessions(std::slice::from_ref(&row));
     let envelope = sealing::seal_body("sb", "Align the sidebar").unwrap();
     sealing::uninstall();
@@ -768,17 +768,17 @@ fn sealed_attachments_reach_the_agent() {
     use crate::sealing::{self, test_support};
     let _serial = test_support::serial();
     let fake = test_support::install_fake();
-    let row = SessionRow { root_id: Some("si".to_string()), ..session("si", "idle", DEV, "2026-10-01T00:00:00Z") };
+    let row = WorkItem { root_id: Some("si".to_string()), ..session("si", "idle", DEV, "2026-10-01T00:00:00Z") };
     fake.keyring.note_sessions(std::slice::from_ref(&row));
     const SHOT: &str = "11111111-2222-3333-4444-555555555555";
     const PLAIN: &str = "66666666-7777-8888-9999-000000000000";
-    let sealed = MessageRow {
+    let sealed = WorkMessage {
         body: Some(sealing::seal_body("si", "cant answer plan: [Image #1] newest IDE").unwrap()),
         attachment_ids: vec![SHOT.to_string()],
         ..message("sm1", "si", "2026-10-02T00:00:01Z")
     };
     let plain_body = format!("see\n\n![a.png](/api/attachments/{PLAIN})");
-    let plain = MessageRow {
+    let plain = WorkMessage {
         body: Some(plain_body.clone()),
         attachment_ids: vec![PLAIN.to_string()],
         ..message("sm2", "si", "2026-10-02T00:00:02Z")
@@ -791,7 +791,7 @@ fn sealed_attachments_reach_the_agent() {
         format!("cant answer plan: [Image #1] newest IDE\n\n![image](/api/attachments/{SHOT})"),
         plain_body,
     ];
-    let bodies = |messages: &[MessageRow]| messages.iter().map(|m| m.body.clone().unwrap_or_default()).collect::<Vec<_>>();
+    let bodies = |messages: &[WorkMessage]| messages.iter().map(|m| m.body.clone().unwrap_or_default()).collect::<Vec<_>>();
     let [PickupAction::Resume { messages, .. }] = woke.as_slice() else { panic!("{woke:?}") };
     assert_eq!(bodies(messages), expected);
     let [PickupAction::Deliver { messages, .. }] = live.as_slice() else { panic!("{live:?}") };
@@ -807,15 +807,15 @@ fn forwarded_issues_reach_the_agent() {
     use crate::sealing::{self, test_support};
     let _serial = test_support::serial();
     let fake = test_support::install_fake();
-    let row = SessionRow { root_id: Some("si".to_string()), ..session("si", "idle", DEV, "2026-10-01T00:00:00Z") };
+    let row = WorkItem { root_id: Some("si".to_string()), ..session("si", "idle", DEV, "2026-10-01T00:00:00Z") };
     fake.keyring.note_sessions(std::slice::from_ref(&row));
     const BRIEF: &str = "## Issues\n\n- EXP-1584 Agent picks drop the issue\n\n### EXP-1584\n\nThe agent only got the prompt.";
-    let sealed = MessageRow {
+    let sealed = WorkMessage {
         body: Some(sealing::seal_body("si", "Please look.").unwrap()),
         issue_brief: Some(BRIEF.to_string()),
         ..message("fm1", "si", "2026-10-02T00:00:01Z")
     };
-    let plain = MessageRow {
+    let plain = WorkMessage {
         body: Some("Link #EXP-1584".to_string()),
         issue_brief: Some(BRIEF.to_string()),
         ..message("fm2", "si", "2026-10-02T00:00:02Z")
@@ -825,7 +825,7 @@ fn forwarded_issues_reach_the_agent() {
     let live = Pass::new(vec![row], rows).live("si", LiveView::default()).run();
     sealing::uninstall();
     let expected = vec![format!("Please look.\n\n{BRIEF}"), format!("Link #EXP-1584\n\n{BRIEF}")];
-    let bodies = |messages: &[MessageRow]| messages.iter().map(|m| m.body.clone().unwrap_or_default()).collect::<Vec<_>>();
+    let bodies = |messages: &[WorkMessage]| messages.iter().map(|m| m.body.clone().unwrap_or_default()).collect::<Vec<_>>();
     let [PickupAction::Resume { messages, .. }] = woke.as_slice() else { panic!("{woke:?}") };
     assert_eq!(bodies(messages), expected);
     let [PickupAction::Deliver { messages, .. }] = live.as_slice() else { panic!("{live:?}") };
@@ -846,7 +846,7 @@ fn sealed_request_carries_its_attachments() {
     );
     assert_eq!(request_with_attachments("", &[line.clone()]), line);
     assert_eq!(request_with_attachments("words", &[]), "words");
-    let wire: api::session_device::SessionBrief =
+    let wire: runner_core::work::SessionBrief =
         serde_json::from_value(serde_json::json!({"brief": "", "sealedAttachments": [line]})).unwrap();
     assert_eq!(wire.sealed_attachments.len(), 1);
 }
@@ -859,21 +859,21 @@ fn sealed_cards_answer_opened_and_write_back_sealed() {
     use crate::sealing::{self, test_support};
     let _serial = test_support::serial();
     let fake = test_support::install_fake();
-    let row = SessionRow { root_id: Some("sa".to_string()), ..session("sa", "running", DEV, "2026-10-01T00:00:00Z") };
+    let row = WorkItem { root_id: Some("sa".to_string()), ..session("sa", "running", DEV, "2026-10-01T00:00:00Z") };
     fake.keyring.note_sessions(std::slice::from_ref(&row));
     let full = serde_json::json!({"kind": "question", "question": "Which?", "options": ["a", "b"], "questionId": "q-1"});
     let answered = serde_json::json!({
         "kind": "question", "question": "Which?", "options": ["a", "b"], "questionId": "q-1", "answer": "a",
     });
-    let card_row = MessageRow { card: Some(sealing::seal_card_for_session("sa", &answered).unwrap()), ..card("sq", "sa", true) };
+    let card_row = WorkMessage { card: Some(sealing::seal_card_for_session("sa", &answered).unwrap()), ..card("sq", "sa", true) };
     let view = LiveView { open_cards: HashMap::from([("sq".to_string(), "q-1".to_string())]), ..LiveView::default() };
     let actions = Pass::new(vec![row], vec![card_row]).live("sa", view).run();
 
     remember_sealed_card("sw", "sa", &full);
-    let input = api::sessions::AnswerInput { message_id: "sw".into(), answer: Some(" b ".into()), ..Default::default() };
+    let input = runner_core::work::AnswerInput { message_id: "sw".into(), answer: Some(" b ".into()), ..Default::default() };
     let written = sealed_answer(&input);
     let reopened = written.as_ref().map(|card| sealing::open_card("sa", card).card);
-    let plain_input = api::sessions::AnswerInput { message_id: "unknown".into(), ..input.clone() };
+    let plain_input = runner_core::work::AnswerInput { message_id: "unknown".into(), ..input.clone() };
     let unknown = sealed_answer(&plain_input);
 
     let envelope = sealing::seal_body("sa", "Speed it up").unwrap();
@@ -951,7 +951,7 @@ fn sealed_request_waits_for_its_key() {
     use crate::sealing::{self, test_support};
     let _serial = test_support::serial();
     let fake = test_support::install_fake();
-    let row = SessionRow { root_id: Some("sk".to_string()), ..session("sk", "running", DEV, "2026-10-01T00:00:00Z") };
+    let row = WorkItem { root_id: Some("sk".to_string()), ..session("sk", "running", DEV, "2026-10-01T00:00:00Z") };
     fake.keyring.note_sessions(std::slice::from_ref(&row));
     let envelope = sealing::seal_body("sk", "Align the sidebar").unwrap();
     let foreign = sealing::generate_tree_key();
@@ -970,7 +970,7 @@ fn sealed_request_waits_for_its_key() {
 #[test]
 fn answered_card_mirrors_the_servers_merge() {
     let plan = serde_json::json!({"kind": "plan", "pages": [{"text": "Do it"}, {"question": {"id": "q", "prompt": "Q?", "options": []}}]});
-    let input = api::sessions::AnswerInput {
+    let input = runner_core::work::AnswerInput {
         message_id: "m".into(),
         decision: Some("approved".into()),
         fresh: Some(true),
@@ -984,11 +984,11 @@ fn answered_card_mirrors_the_servers_merge() {
     assert!(merged["feedback"].is_null());
     assert_eq!(merged["answers"], serde_json::json!({"q": ["A"]}));
     let question = serde_json::json!({"kind": "question", "question": "Which?"});
-    let picks = api::sessions::AnswerInput { answers: Some(serde_json::json!(["a", "b"])), ..Default::default() };
+    let picks = runner_core::work::AnswerInput { answers: Some(serde_json::json!(["a", "b"])), ..Default::default() };
     let merged = answered_card(&question, &picks).unwrap();
     assert_eq!(merged["answers"], serde_json::json!(["a", "b"]));
     assert!(merged["answer"].as_str().is_some_and(|a| a.contains('a') && a.contains('b')));
-    assert_eq!(answered_card(&question, &api::sessions::AnswerInput::default()), None);
+    assert_eq!(answered_card(&question, &runner_core::work::AnswerInput::default()), None);
     assert_eq!(answered_card(&serde_json::json!({"kind": "report"}), &input), None);
 }
 
@@ -999,10 +999,10 @@ fn pending_input_is_a_persons_message_or_another_sessions() {
     assert!(is_pending_input(&report("r1", "s1", "c1", "Done.")));
     assert!(!is_pending_input(&consumed(report("r1", "s1", "c1", "Done."))));
     // The session's own reply and its cards never wait.
-    let reply = MessageRow { author_kind: Some("agent".to_string()), ..message("a1", "s1", "t") };
+    let reply = WorkMessage { author_kind: Some("agent".to_string()), ..message("a1", "s1", "t") };
     assert!(!is_pending_input(&reply));
     assert!(!is_pending_input(&card("q1", "s1", false)));
-    let own = MessageRow { author_session_id: Some("s1".to_string()), ..reply.clone() };
+    let own = WorkMessage { author_session_id: Some("s1".to_string()), ..reply.clone() };
     assert!(!is_pending_input(&own));
 }
 
@@ -1015,7 +1015,7 @@ fn an_action_card_reads_as_its_action_input() {
     let cases = fixture["inputCases"].as_array().expect("inputCases");
     assert!(!cases.is_empty());
     for case in cases {
-        let row = MessageRow {
+        let row = WorkMessage {
             body: Some(case["body"].as_str().unwrap().to_string()),
             card: Some(case["card"].clone()),
             ..message("m9", "s1", "2026-10-02T00:00:00Z")
@@ -1024,13 +1024,13 @@ fn an_action_card_reads_as_its_action_input() {
         assert_eq!(input_text(&row, &[], &MemberInputs::default()), case["expected"].as_str().unwrap(), "{}", case["name"]);
     }
     // A card that is not an action reads as before.
-    let plain = MessageRow { card: Some(serde_json::json!({"kind": "note"})), ..message("m8", "s1", "t") };
+    let plain = WorkMessage { card: Some(serde_json::json!({"kind": "note"})), ..message("m8", "s1", "t") };
     assert_eq!(input_text(&plain, &[], &MemberInputs::default()), "body of m8");
 }
 
 #[test]
 fn a_report_reads_as_the_childs_summary_with_its_id() {
-    let child = SessionRow { title: Some("Fix the cart".to_string()), ..session("c1", "ended", DEV, "t") };
+    let child = WorkItem { title: Some("Fix the cart".to_string()), ..session("c1", "ended", DEV, "t") };
     let sessions = vec![child];
     assert_eq!(
         input_text(&report("r1", "s1", "c1", "Opened PR #12."), &sessions, &MemberInputs::default()),
@@ -1043,7 +1043,7 @@ fn a_report_reads_as_the_childs_summary_with_its_id() {
         input_text(&bare, &sessions, &MemberInputs::default()),
         "Report from Session (session c9, ended): Ended without a summary."
     );
-    let asked = MessageRow {
+    let asked = WorkMessage {
         card: None,
         body: Some("Which branch?".to_string()),
         ..report("q2", "s1", "c1", "")
@@ -1056,7 +1056,7 @@ fn a_report_reads_as_the_childs_summary_with_its_id() {
 fn a_system_input_is_led_by_its_marker_tag() {
     // #EXP-1772 (transcript-grouping.json feedInput): an `event` card's
     // input reads `[<key>] ` + exactly today's text.
-    let event = |card: serde_json::Value, body: &str| MessageRow {
+    let event = |card: serde_json::Value, body: &str| WorkMessage {
         body: Some(body.to_string()),
         card: Some(card),
         ..message("e1", "s1", "2026-10-02T00:00:01Z")
@@ -1077,8 +1077,8 @@ fn a_system_input_is_led_by_its_marker_tag() {
     let other = event(serde_json::json!({"kind": "event", "event": "issue_linked"}), "x");
     assert_eq!(input_text(&other, &[], &MemberInputs::default()), "[event] x");
     // A session status line keeps its `Message from …` lead after the tag.
-    let child = SessionRow { title: Some("Fix the cart".to_string()), ..session("c1", "running", DEV, "t") };
-    let status = MessageRow {
+    let child = WorkItem { title: Some("Fix the cart".to_string()), ..session("c1", "running", DEV, "t") };
+    let status = WorkMessage {
         author_kind: Some("system".to_string()),
         author_session_id: Some("c1".to_string()),
         body: Some("Started working on its device.".to_string()),
@@ -1106,7 +1106,7 @@ fn a_group_chats_person_line_names_its_member() {
     let agent = |id: &str, group: Option<&str>| -> domain::rows::AgentDefRow {
         serde_json::from_value(serde_json::json!({"id": id, "group_chat_id": group})).expect("an agents row")
     };
-    let root = |id: &str, agent: &str| SessionRow { agent_id: Some(agent.to_string()), ..session(id, "idle", DEV, "t") };
+    let root = |id: &str, agent: &str| WorkItem { agent_id: Some(agent.to_string()), ..session(id, "idle", DEV, "t") };
     let user = |id: &str, name: Option<&str>| domain::rows::User {
         id: id.to_string(),
         name: name.map(str::to_string),
@@ -1117,12 +1117,12 @@ fn a_group_chats_person_line_names_its_member() {
     };
     // g1 = Release's group chat; p1 = a private conversation with an
     // agent that has no group chat; c1 = a child of the group chat.
-    let child = SessionRow { parent_id: Some("g1".to_string()), ..root("c1", "a1") };
+    let child = WorkItem { parent_id: Some("g1".to_string()), ..root("c1", "a1") };
     let sessions = vec![root("g1", "a1"), root("p1", "a2"), child];
     let agents = vec![agent("a1", Some("g1")), agent("a2", None)];
     let users = vec![user("u-mira", Some("Mira Chen")), user("u-blank", Some("  "))];
     let members = MemberInputs::new(&sessions, &agents, &users);
-    let by = |session: &str, author: &str, body: &str| MessageRow {
+    let by = |session: &str, author: &str, body: &str| WorkMessage {
         author_id: Some(author.to_string()),
         body: Some(body.to_string()),
         ..message("m1", session, "2026-10-02T00:00:00Z")
@@ -1150,21 +1150,21 @@ fn a_group_chats_person_line_names_its_member() {
         let row = by("g1", "u-mira", command);
         let body = input_text(&row, &sessions, &members);
         assert_eq!(body, command);
-        assert_eq!(is_new_conversation(&MessageRow { body: Some(body), ..row }), command.trim() == "/new");
+        assert_eq!(is_new_conversation(&WorkMessage { body: Some(body), ..row }), command.trim() == "/new");
     }
     // A message without an author keeps its body.
     assert_eq!(input_text(&message("m1", "g1", "t"), &sessions, &members), "body of m1");
     // A trigger's event card keeps its tag, an action card its form,
     // another session's message its own lead.
-    let fired = MessageRow {
+    let fired = WorkMessage {
         card: Some(serde_json::json!({"kind": "event", "event": "trigger_fired", "name": null})),
         ..by("g1", "u-mira", "Schedule `*/30 * * * *` fired.")
     };
     assert_eq!(input_text(&fired, &sessions, &members), "[schedule] Schedule `*/30 * * * *` fired.");
     let case = &domain::chat_express::fixture()["inputCases"][0];
-    let pressed = MessageRow { card: Some(case["card"].clone()), ..by("g1", "u-mira", case["body"].as_str().unwrap()) };
+    let pressed = WorkMessage { card: Some(case["card"].clone()), ..by("g1", "u-mira", case["body"].as_str().unwrap()) };
     assert_eq!(input_text(&pressed, &sessions, &members), case["expected"].as_str().unwrap());
-    let relayed = MessageRow {
+    let relayed = WorkMessage {
         author_kind: Some("agent".to_string()),
         author_session_id: Some("c1".to_string()),
         ..by("g1", "u-mira", "Which branch?")
@@ -1176,7 +1176,7 @@ fn a_group_chats_person_line_names_its_member() {
     // The plan hands the worded text on; the row it read is untouched.
     let pending = by("g1", "u-mira", "Ship it");
     let live: HashMap<String, LiveView> = HashMap::from([("g1".to_string(), LiveView::default())]);
-    let rows = vec![SessionRow { status: Some("idle".to_string()), ..root("g1", "a1") }];
+    let rows = vec![WorkItem { status: Some("idle".to_string()), ..root("g1", "a1") }];
     let actions = plan(PickupInput {
         device_id: DEV,
         sessions: &rows,
@@ -1236,7 +1236,7 @@ fn a_group_chats_person_line_names_its_member() {
 fn a_private_report_reads_with_its_hint_never_the_bare_lead() {
     // #FEED-158 (packages/eagent incidents.json): the starter got only
     // "A private chat finished." and took the run for empty.
-    let child = SessionRow { title: Some("MA-1418".to_string()), ..session("d02b2da4", "ended", DEV, "t") };
+    let child = WorkItem { title: Some("MA-1418".to_string()), ..session("d02b2da4", "ended", DEV, "t") };
     let mut hidden = report("r1", "s1", "d02b2da4", "A private chat finished.");
     hidden.body = Some(
         "A private chat finished.\nRead it with exponential_sessions({op: \"get\", id: \"d02b2da4\"}) if your account may see it."
@@ -1251,13 +1251,13 @@ fn a_private_report_reads_with_its_hint_never_the_bare_lead() {
 #[test]
 fn a_report_wakes_an_idle_parent_and_reaches_a_live_one_like_a_message() {
     let parent = session("s1", "idle", DEV, "2026-10-01T00:00:00Z");
-    let child = SessionRow {
+    let child = WorkItem {
         parent_id: Some("s1".to_string()),
         title: Some("Fix the cart".to_string()),
         ..session("c1", "ended", DEV, "2026-10-01T00:00:01Z")
     };
     let rows = vec![report("r1", "s1", "c1", "Opened PR #12.")];
-    let expected = MessageRow {
+    let expected = WorkMessage {
         body: Some("Report from Fix the cart (session c1, ended): Opened PR #12.".to_string()),
         ..rows[0].clone()
     };
@@ -1407,12 +1407,12 @@ fn a_missing_row_is_no_kill_until_the_sessions_shape_is_caught_up() {
 /// session that moved here and ended later) never does.
 #[test]
 fn only_a_recorded_move_from_this_device_hands_its_branch_off() {
-    let ended = |id: &str, device: &str| SessionRow {
+    let ended = |id: &str, device: &str| WorkItem {
         branch: Some(format!("exp/session-{id}")),
         ended_at: Some("2026-10-02T00:00:01Z".to_string()),
         ..session(id, "ended", device, "2026-10-01T00:00:00Z")
     };
-    let moved_line = |id: &str, session: &str, at: &str| MessageRow {
+    let moved_line = |id: &str, session: &str, at: &str| WorkMessage {
         author_kind: Some("system".to_string()),
         body: Some("Moved from Laptop to DESKTOP-2K0CVDE".to_string()),
         consumed_at: Some(at.to_string()),
@@ -1463,44 +1463,8 @@ fn only_a_recorded_move_from_this_device_hands_its_branch_off() {
         .live("s3", LiveView::default());
     assert_eq!(old.run(), vec![PickupAction::Kill { session_id: "s3".to_string() }]);
     // A person's text that reads the same is no moved line.
-    let person = MessageRow { body: Some("Moved from here".to_string()), ..message("m7", "s6", "2026-10-02T00:00:01Z") };
+    let person = WorkMessage { body: Some("Moved from here".to_string()), ..message("m7", "s6", "2026-10-02T00:00:01Z") };
     assert!(!relocated_just_now(&ended("s6", DEV), &[&person], DEV));
-}
-
-/// EXP-1542: the records come off the synced events, SERVER-emitted
-/// only (an agent's `events_emit` of the same name is none), a
-/// `session.handed_off` naming the move marks it done.
-#[test]
-fn move_records_read_the_servers_events_only() {
-    let event = |id: &str, name: &str, by: &str, payload: serde_json::Value| domain::rows::EventRow {
-        id: id.to_string(),
-        team_id: Some("team-1".to_string()),
-        name: Some(name.to_string()),
-        payload: Some(payload),
-        emitted_by: Some(by.to_string()),
-        session_id: None,
-        user_id: None,
-        created_at: None,
-    };
-    let moved = |id: &str, by: &str| {
-        event(id, SESSION_MOVED_EVENT, by, serde_json::json!({"sessionId": "s1", "continuationId": "s2", "fromDeviceId": DEV, "toDeviceId": "dev-b"}))
-    };
-    let events = vec![
-        moved("e1", "server"),
-        moved("e2", "session"),
-        moved("e3", "server"),
-        event("e4", SESSION_HANDED_OFF_EVENT, "server", serde_json::json!({"moveId": "e1", "outcome": "pushed"})),
-        event("e5", SESSION_HANDED_OFF_EVENT, "session", serde_json::json!({"moveId": "e3", "outcome": "pushed"})),
-        event("e6", SESSION_MOVED_EVENT, "server", serde_json::json!({"sessionId": "s1"})),
-    ];
-    let records = move_records(&events);
-    assert_eq!(
-        records,
-        vec![
-            MoveRecord { id: "e1".to_string(), session_id: "s1".to_string(), from_device_id: DEV.to_string(), handed_off: true },
-            MoveRecord { id: "e3".to_string(), session_id: "s1".to_string(), from_device_id: DEV.to_string(), handed_off: false },
-        ]
-    );
 }
 
 /// EXP-1542 (review): a no-engine hand-off with no run record reports
@@ -1581,7 +1545,7 @@ fn a_relay_answer_maps_onto_its_card_once() {
         .expect("the card");
     assert_eq!(
         input,
-        api::sessions::AnswerInput {
+        runner_core::work::AnswerInput {
             message_id: "c1".into(),
             answer: None,
             decision: Some("rejected".into()),
@@ -2215,7 +2179,7 @@ fn a_message_stranded_twice_retires_the_engine_for_a_new_run() {
 #[test]
 fn a_stranded_message_is_redelivered_not_carried_by_a_reconfigure() {
     let launched = session("s1", "idle", DEV, "t");
-    let row = SessionRow { effort: Some("high".to_string()), ..launched.clone() };
+    let row = WorkItem { effort: Some("high".to_string()), ..launched.clone() };
     let options = Some(LaunchedOptions::of(&launched, Some(Vec::new())));
     let m1 = message("m1", "s1", "t1");
     let stranded = LiveView {
@@ -2633,7 +2597,7 @@ fn a_failed_start_replies_consumes_the_tried_messages_and_idles() {
     drop(requests);
     // The consumed ids are the pickup's own now: never handed again.
     let pending = vec![message("m1", "sess-1", "t"), message("m3", "sess-1", "t")];
-    let mut refs: Vec<&MessageRow> = pending.iter().collect();
+    let mut refs: Vec<&WorkMessage> = pending.iter().collect();
     host.deps.live.take_owed(&mut refs, &[]);
     assert_eq!(refs.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(), vec!["m3"]);
 }
@@ -2646,7 +2610,7 @@ fn a_failed_start_replies_consumes_the_tried_messages_and_idles() {
 fn a_device_reply_in_a_keyed_tree_carries_a_copy_for_every_listening_tree() {
     let _serial = crate::sealing::test_support::serial();
     let fake = crate::sealing::test_support::install_fake();
-    fake.keyring.note_sessions(&[SessionRow {
+    fake.keyring.note_sessions(&[WorkItem {
         id: "fs-child".into(),
         root_id: Some("fs-child".into()),
         ..Default::default()
@@ -2739,7 +2703,7 @@ fn an_unstarted_session_reports_start_failed_never_plain_idle() {
         canned_server_recording(vec![(200, REPLY_OK.to_string()), (200, REPORT_OK.to_string())]);
     let dir = temp_dir("pickup-unstarted");
     let host = host(&base, &dir.0, |_| {});
-    settle_unstarted_on(&host.deps.coding.trpc, "sess-1", Some(DEV));
+    settle_unstarted_on(&*host.deps.coding.work, "sess-1", Some(DEV));
     assert_eq!(procedures(&requests), vec!["sessions.reply", "sessions.report"]);
     let requests = requests.lock().unwrap();
     assert!(requests[0].contains("the runner restarted before it began"), "{}", requests[0]);
@@ -2816,11 +2780,11 @@ fn a_failed_switch_resume_replies_once() {
     let mut host = host(&base, &dir.0, |_| {});
     host.deps.launch = Arc::new(|_prepared: crate::PreparedLaunch| Err("engine refused to start".to_string()));
     crate::run_registry::record(&dir.0, record(&dir.0, "sess-1"));
-    let launched = SessionRow { effort: Some("low".to_string()), ..session("sess-1", "idle", DEV, "t") };
+    let launched = WorkItem { effort: Some("low".to_string()), ..session("sess-1", "idle", DEV, "t") };
     let old = Arc::new(FakeEngine::default());
     host.deps.live.insert_for("sess-1", old.clone(), None, Some(String::new()));
     host.deps.live.set_options("sess-1", Some(LaunchedOptions::of(&launched, Some(Vec::new()))));
-    let row = SessionRow { effort: Some("high".to_string()), ..launched.clone() };
+    let row = WorkItem { effort: Some("high".to_string()), ..launched.clone() };
     let pending = vec![message("m1", "sess-1", "2026-10-02T00:00:01Z")];
     let action = PickupAction::Switch { session: row, account: String::new(), messages: pending.clone() };
     let err = execute(&action, &host.deps).unwrap_err();
@@ -2831,7 +2795,7 @@ fn a_failed_switch_resume_replies_once() {
     );
     let requests = requests.lock().unwrap();
     assert!(requests[4].contains(r#""kind":"start_failed""#), "{}", requests[4]);
-    let pending: Vec<&MessageRow> = pending.iter().collect();
+    let pending: Vec<&WorkMessage> = pending.iter().collect();
     assert!(host.deps.live.refused_before("sess-1", &pending), "explained once");
 }
 
@@ -2858,9 +2822,9 @@ fn a_failed_resume_never_idles_over_a_report_that_may_have_landed() {
     let gone = host(&base, &dir.0, |_| {});
     fail_wake("sess-1", "Couldn't resume this session: boom", &gone.deps);
     assert_eq!(procedures(&requests), vec!["sessions.reply"]);
-    assert!(!start_failed_rejected(&ApiError::Transport { message: "timed out".to_string(), offline: false }));
-    assert!(!start_failed_rejected(&ApiError::Http { status: 500, message: String::new() }));
-    assert!(start_failed_rejected(&ApiError::Http { status: 400, message: String::new() }));
+    assert!(!start_failed_rejected(&WorkError::Transport { message: "timed out".to_string(), offline: false }));
+    assert!(!start_failed_rejected(&WorkError::Http { status: 500, message: String::new() }));
+    assert!(start_failed_rejected(&WorkError::Http { status: 400, message: String::new() }));
 }
 
 #[test]
@@ -2941,14 +2905,14 @@ fn only_a_persons_row_is_handed_as_the_persons() {
     let dir = temp_dir("pickup-deliver-author");
     let host = host(&canned_server(vec![]), &dir.0, |_| {});
     host.deps.live.insert("s1", host.engine.clone(), None);
-    let wake = MessageRow {
+    let wake = WorkMessage {
         author_kind: Some("system".to_string()),
         author_session_id: Some("child-1".to_string()),
         ..message("w1", "s1", "2026-10-02T00:00:02Z")
     };
     // #FEED-298: a schedule tick, authored as the member by the server
     // (so every device delivers it), is no person's turn either.
-    let tick = MessageRow {
+    let tick = WorkMessage {
         body: Some("Schedule `0 * * * *` fired.".to_string()),
         card: Some(serde_json::json!({"kind": "event", "event": "trigger_fired", "triggerId": "t1", "name": null})),
         ..message("t1", "s1", "2026-10-02T00:00:05Z")
@@ -2972,7 +2936,7 @@ fn received_messages_are_acked_delivered_once() {
     let dir = temp_dir("pickup-delivered-ack");
     let host = host(&canned_server(vec![]), &dir.0, |_| {});
     host.deps.live.insert("s1", host.engine.clone(), None);
-    let report = MessageRow {
+    let report = WorkMessage {
         author_kind: Some("agent".to_string()),
         author_session_id: Some("child-1".to_string()),
         ..message("r1", "s1", "2026-10-02T00:00:03Z")
@@ -3113,8 +3077,8 @@ fn a_known_row_with_no_record_starts_afresh_and_delivers_after_the_brief() {
 
 // ---- #EXP-1383: `/new` on an agent's conversation restarts the engine ----
 
-fn new_command(id: &str, session_id: &str, created_at: &str) -> MessageRow {
-    MessageRow { body: Some(" /new ".to_string()), ..message(id, session_id, created_at) }
+fn new_command(id: &str, session_id: &str, created_at: &str) -> WorkMessage {
+    WorkMessage { body: Some(" /new ".to_string()), ..message(id, session_id, created_at) }
 }
 
 /// A live agent root whose row asks for a between-turn restart: its
@@ -3123,8 +3087,8 @@ fn new_command(id: &str, session_id: &str, created_at: &str) -> MessageRow {
 /// a message before it still carries the reconfigure.
 #[test]
 fn an_agent_new_is_delivered_not_planned_as_a_reconfigure() {
-    let launched = SessionRow { agent_id: Some("ag-1".to_string()), ..session("sess-1", "idle", DEV, "t") };
-    let row = SessionRow { effort: Some("high".to_string()), ..launched.clone() };
+    let launched = WorkItem { agent_id: Some("ag-1".to_string()), ..session("sess-1", "idle", DEV, "t") };
+    let row = WorkItem { effort: Some("high".to_string()), ..launched.clone() };
     let view = LiveView { options: Some(LaunchedOptions::of(&launched, Some(Vec::new()))), ..LiveView::default() };
     let alone = Pass::new(vec![row.clone()], vec![new_command("n1", "sess-1", "t1")]).live("sess-1", view.clone()).run();
     assert!(matches!(alone.as_slice(), [PickupAction::Deliver { .. }]), "{alone:?}");
@@ -3162,9 +3126,9 @@ fn wait_until(what: &str, done: impl Fn() -> bool) {
 fn only_a_persons_exact_new_is_the_command() {
     assert!(is_new_conversation(&new_command("n", "s", "t")));
     assert!(!is_new_conversation(&message("m", "s", "t")));
-    let longer = MessageRow { body: Some("/new please".to_string()), ..message("m", "s", "t") };
+    let longer = WorkMessage { body: Some("/new please".to_string()), ..message("m", "s", "t") };
     assert!(!is_new_conversation(&longer));
-    let agents = MessageRow { author_kind: Some("agent".to_string()), ..new_command("n", "s", "t") };
+    let agents = WorkMessage { author_kind: Some("agent".to_string()), ..new_command("n", "s", "t") };
     assert!(!is_new_conversation(&agents));
 }
 
@@ -3398,7 +3362,7 @@ fn a_fresh_launch_delivers_what_the_claim_left_pending() {
     let record = crate::run_registry::get(&dir.0, "sess-1").expect("record");
     assert_eq!(record.issues, vec!["EXP-12".to_string()]);
 
-    let start = MessageRow {
+    let start = WorkMessage {
         body: Some("Make login faster.".to_string()),
         ..consumed(message("m1", "sess-1", "2026-10-02T00:00:01Z"))
     };
@@ -3507,7 +3471,7 @@ fn an_owed_consume_is_settled_not_redelivered() {
 
 // ---- EXP-849: the account switch ----
 
-fn on_account(mut row: SessionRow, account: &str) -> SessionRow {
+fn on_account(mut row: WorkItem, account: &str) -> WorkItem {
     row.account = Some(account.to_string());
     row
 }
@@ -3570,7 +3534,7 @@ fn a_launch_honors_the_rows_account() {
     // The live entry knows the login the run landed on.
     assert_eq!(views["sess-1"].running_account, record.account());
     let running = on_account(session("sess-1", "running", DEV, "t"), "aaaa");
-    let pass = |row: SessionRow, messages: &[MessageRow]| {
+    let pass = |row: WorkItem, messages: &[WorkMessage]| {
         plan(PickupInput {
             device_id: DEV,
             sessions: std::slice::from_ref(&row),
@@ -3594,12 +3558,12 @@ fn a_launch_honors_the_rows_account() {
         [PickupAction::Switch { account, messages, .. }] if account == "bbbb" && messages.len() == 1
     ));
     // … or the usage wall it continues past.
-    let walled = SessionRow { blocked: Some(serde_json::json!({"kind": "rate_limit"})), ..moved.clone() };
+    let walled = WorkItem { blocked: Some(serde_json::json!({"kind": "rate_limit"})), ..moved.clone() };
     assert!(matches!(
         pass(walled, &[]).as_slice(),
         [PickupAction::Switch { account, messages, .. }] if account == "bbbb" && messages.is_empty()
     ));
-    let cleared = SessionRow { blocked: Some(serde_json::Value::Null), ..moved };
+    let cleared = WorkItem { blocked: Some(serde_json::Value::Null), ..moved };
     assert!(pass(cleared, &[]).is_empty());
 }
 
@@ -3977,7 +3941,7 @@ fn a_refused_switch_puts_the_lifted_wall_back() {
         "kind": "rate_limit", "agent": "claude", "window": "weekly",
         "resetsAt": "2026-10-03T00:00:00Z", "since": "2026-10-02T00:00:00Z",
     });
-    let row = SessionRow { blocked: Some(wall), ..on_account(session("sess-1", "idle", DEV, "t"), &target.id) };
+    let row = WorkItem { blocked: Some(wall), ..on_account(session("sess-1", "idle", DEV, "t"), &target.id) };
     let pending = vec![message("m1", "sess-1", "2026-10-02T00:00:01Z")];
     assert!(matches!(switch_session(&row, &target.id, None, &pending, &host.deps), Ok(Switched::Refused(_))));
     let shown = requests.lock().unwrap()[0].clone();
@@ -3991,8 +3955,8 @@ fn a_refused_switch_puts_the_lifted_wall_back() {
     );
     // An unwalled row (or a cleared wall) has nothing to put back.
     assert_eq!(row_wall(&session("sess-1", "idle", DEV, "t")), None);
-    assert_eq!(row_wall(&SessionRow { blocked: Some(serde_json::Value::Null), ..row.clone() }), None);
-    let stampless = SessionRow { blocked: Some(serde_json::json!({"kind": "rate_limit"})), ..row };
+    assert_eq!(row_wall(&WorkItem { blocked: Some(serde_json::Value::Null), ..row.clone() }), None);
+    let stampless = WorkItem { blocked: Some(serde_json::json!({"kind": "rate_limit"})), ..row };
     let back = row_wall(&stampless).expect("a wall");
     assert_eq!((back.kind.as_str(), back.resets_at, back.handled), ("rate_limit", None, Some(true)));
 }
@@ -4038,7 +4002,7 @@ fn the_briefs_issues_section_names_the_identifiers_in_order() {
 
 // ---- EXP-1334: options change mid-session ----
 
-fn launched_for(row: &SessionRow, mcp: Option<Vec<String>>) -> LiveView {
+fn launched_for(row: &WorkItem, mcp: Option<Vec<String>>) -> LiveView {
     LiveView { options: Some(LaunchedOptions::of(row, mcp)), ..LiveView::default() }
 }
 
@@ -4052,10 +4016,10 @@ fn a_row_whose_options_moved_plans_a_reconfigure() {
     let base = session("s1", "idle", DEV, "t");
     let view = launched_for(&base, Some(Vec::new()));
     let pending = message("m1", "s1", "2026-10-02T00:00:00Z");
-    let run = |row: &SessionRow, messages: &[MessageRow], view: &LiveView| {
+    let run = |row: &WorkItem, messages: &[WorkMessage], view: &LiveView| {
         Pass::new(vec![row.clone()], messages.to_vec()).live("s1", view.clone()).run()
     };
-    let reconfigure = |row: &SessionRow, messages: &[MessageRow]| PickupAction::Switch {
+    let reconfigure = |row: &WorkItem, messages: &[WorkMessage]| PickupAction::Switch {
         session: row.clone(),
         account: String::new(),
         messages: messages.to_vec(),
@@ -4064,27 +4028,27 @@ fn a_row_whose_options_moved_plans_a_reconfigure() {
     assert_eq!(run(&base, &[pending.clone()], &view), vec![deliver.clone()]);
     assert!(run(&base, &[], &view).is_empty());
 
-    let planned = SessionRow { plan_mode: true, busy: true, ..base.clone() };
+    let planned = WorkItem { plan_mode: true, busy: true, ..base.clone() };
     assert_eq!(run(&planned, &[], &view), vec![reconfigure(&planned, &[])]);
 
     for moved in [
-        SessionRow { effort: Some("high".to_string()), ..base.clone() },
-        SessionRow { computer_use: true, ..base.clone() },
+        WorkItem { effort: Some("high".to_string()), ..base.clone() },
+        WorkItem { computer_use: true, ..base.clone() },
     ] {
         assert!(run(&moved, &[], &view).is_empty(), "waits for a turn: {moved:?}");
         assert_eq!(run(&moved, &[pending.clone()], &view), vec![reconfigure(&moved, &[pending.clone()])]);
         assert_eq!(run(&moved, &[pending.clone()], &LiveView::default()), vec![deliver.clone()]);
     }
     // A blank effort is the default, like none.
-    let blank = SessionRow { effort: Some("  ".to_string()), ..base.clone() };
+    let blank = WorkItem { effort: Some("  ".to_string()), ..base.clone() };
     assert_eq!(run(&blank, &[pending.clone()], &view), vec![deliver.clone()]);
 
     // The MCP pick is server-only: a row that moved is re-checked at the
     // next idle turn; never mid-turn, never with an unknown pick.
-    let touched = SessionRow { updated_at: Some("2026-10-02T00:00:09Z".to_string()), ..base.clone() };
+    let touched = WorkItem { updated_at: Some("2026-10-02T00:00:09Z".to_string()), ..base.clone() };
     assert_eq!(run(&touched, &[pending.clone()], &view), vec![reconfigure(&touched, &[pending.clone()])]);
     assert!(run(&touched, &[], &view).is_empty());
-    let busy = SessionRow { busy: true, ..touched.clone() };
+    let busy = WorkItem { busy: true, ..touched.clone() };
     assert_eq!(run(&busy, &[pending.clone()], &view), vec![deliver.clone()]);
     assert_eq!(run(&touched, &[pending.clone()], &launched_for(&base, None)), vec![deliver]);
 }
@@ -4101,7 +4065,7 @@ fn a_plan_mode_change_switches_the_live_engine() {
     let launched = session("sess-1", "idle", DEV, "t");
     host.deps.live.insert_for("sess-1", host.engine.clone(), None, Some("aaaa".to_string()));
     host.deps.live.set_options("sess-1", Some(LaunchedOptions::of(&launched, Some(Vec::new()))));
-    let row = SessionRow { plan_mode: true, ..on_account(launched.clone(), "bbbb") };
+    let row = WorkItem { plan_mode: true, ..on_account(launched.clone(), "bbbb") };
     let pending = vec![message("m1", "sess-1", "2026-10-02T00:00:01Z")];
 
     assert_eq!(switch_session(&row, "", None, &pending, &host.deps), Ok(Switched::AlreadyOn));
@@ -4131,7 +4095,7 @@ fn a_launch_option_change_restarts_the_run_between_turns() {
     let mut low = record(&dir.0, "sess-1");
     low.effort = "low".to_string();
     crate::run_registry::record(&dir.0, low);
-    let launched = SessionRow {
+    let launched = WorkItem {
         effort: Some("low".to_string()),
         plan_mode: true,
         updated_at: Some("u0".to_string()),
@@ -4141,7 +4105,7 @@ fn a_launch_option_change_restarts_the_run_between_turns() {
     *old.mode.lock().unwrap() = Some(true);
     host.deps.live.insert_for("sess-1", old.clone(), None, Some(String::new()));
     host.deps.live.set_options("sess-1", Some(LaunchedOptions::of(&launched, Some(Vec::new()))));
-    let row = SessionRow {
+    let row = WorkItem {
         effort: Some("high".to_string()),
         computer_use: true,
         ..launched.clone()
@@ -4193,7 +4157,7 @@ fn a_relaunch_tells_the_conversation_which_background_tasks_it_ended() {
         let mut low = record(&dir.0, "sess-1");
         low.effort = "low".to_string();
         crate::run_registry::record(&dir.0, low);
-        let launched = SessionRow {
+        let launched = WorkItem {
             effort: Some("low".to_string()),
             updated_at: Some("u0".to_string()),
             ..session("sess-1", "idle", DEV, "t")
@@ -4202,7 +4166,7 @@ fn a_relaunch_tells_the_conversation_which_background_tasks_it_ended() {
         *old.background.lock().unwrap() = background.iter().map(|task| task.to_string()).collect();
         host.deps.live.insert_for("sess-1", old.clone(), None, Some(String::new()));
         host.deps.live.set_options("sess-1", Some(LaunchedOptions::of(&launched, Some(Vec::new()))));
-        let row = SessionRow { effort: Some("high".to_string()), ..launched.clone() };
+        let row = WorkItem { effort: Some("high".to_string()), ..launched.clone() };
         let pending = vec![message("m1", "sess-1", "2026-10-02T00:00:01Z")];
         assert_eq!(switch_session(&row, "", None, &pending, &host.deps), Ok(Switched::Moved));
         assert_eq!(*old.killed.lock().unwrap(), Some("suspended"));
@@ -4237,10 +4201,10 @@ fn a_cleared_effort_restarts_on_the_default() {
     let mut high = record(&dir.0, "sess-1");
     high.effort = "max".to_string();
     crate::run_registry::record(&dir.0, high);
-    let launched = SessionRow { effort: Some("max".to_string()), ..session("sess-1", "idle", DEV, "t") };
+    let launched = WorkItem { effort: Some("max".to_string()), ..session("sess-1", "idle", DEV, "t") };
     host.deps.live.insert_for("sess-1", Arc::new(FakeEngine::default()), None, Some(String::new()));
     host.deps.live.set_options("sess-1", Some(LaunchedOptions::of(&launched, Some(Vec::new()))));
-    let row = SessionRow { effort: None, ..launched };
+    let row = WorkItem { effort: None, ..launched };
     let pending = vec![message("m1", "sess-1", "2026-10-02T00:00:01Z")];
     assert_eq!(switch_session(&row, "", None, &pending, &host.deps), Ok(Switched::Moved));
     assert_eq!(host.launched.lock().unwrap()[0].effort, host.deps.options.effort);
@@ -4267,7 +4231,7 @@ fn a_moved_mcp_pick_restarts_the_run_between_turns() {
     host.deps.live.insert_for("sess-1", old.clone(), None, Some(String::new()));
     host.deps.live.set_options("sess-1", Some(LaunchedOptions::of(&launched, Some(vec!["srv-a".to_string()]))));
 
-    let touched = SessionRow { updated_at: Some("u1".to_string()), ..launched.clone() };
+    let touched = WorkItem { updated_at: Some("u1".to_string()), ..launched.clone() };
     let first = vec![message("m1", "sess-1", "2026-10-02T00:00:01Z")];
     assert_eq!(switch_session(&touched, "", None, &first, &host.deps), Ok(Switched::AlreadyOn));
     assert_eq!(old.delivered_ids(), vec!["m1"]);
@@ -4275,7 +4239,7 @@ fn a_moved_mcp_pick_restarts_the_run_between_turns() {
     assert_eq!(verified.mcp_checked_at.as_deref(), Some("u1"));
     assert!(!options_delta(&touched, &verified).mcp_due);
 
-    let moved = SessionRow { updated_at: Some("u2".to_string()), ..launched };
+    let moved = WorkItem { updated_at: Some("u2".to_string()), ..launched };
     let second = vec![message("m2", "sess-1", "2026-10-02T00:00:02Z")];
     assert_eq!(switch_session(&moved, "", None, &second, &host.deps), Ok(Switched::Moved));
     assert_eq!(*old.killed.lock().unwrap(), Some("suspended"));
@@ -4317,7 +4281,7 @@ fn a_moved_skill_pick_restarts_the_run_between_turns() {
         Some(LaunchedOptions::of(&launched, None).with_skills(Some(vec!["k-a".to_string()]))),
     );
 
-    let touched = SessionRow { updated_at: Some("u1".to_string()), ..launched.clone() };
+    let touched = WorkItem { updated_at: Some("u1".to_string()), ..launched.clone() };
     let first = vec![message("m1", "sess-1", "2026-10-02T00:00:01Z")];
     assert_eq!(switch_session(&touched, "", None, &first, &host.deps), Ok(Switched::AlreadyOn));
     assert_eq!(old.delivered_ids(), vec!["m1"]);
@@ -4325,7 +4289,7 @@ fn a_moved_skill_pick_restarts_the_run_between_turns() {
     assert_eq!(verified.mcp_checked_at.as_deref(), Some("u1"));
     assert!(!options_delta(&touched, &verified).mcp_due);
 
-    let moved = SessionRow { updated_at: Some("u2".to_string()), ..launched };
+    let moved = WorkItem { updated_at: Some("u2".to_string()), ..launched };
     let second = vec![message("m2", "sess-1", "2026-10-02T00:00:02Z")];
     assert_eq!(switch_session(&moved, "", None, &second, &host.deps), Ok(Switched::Moved));
     assert_eq!(*old.killed.lock().unwrap(), Some("suspended"));
@@ -4351,14 +4315,14 @@ fn the_engines_plan_mode_never_writes_the_row() {
     let (base, requests) = canned_server_recording(vec![(200, REPORT_OK.to_string())]);
     let host = host(&base, &dir.0, |_| {});
     crate::run_registry::record(&dir.0, record(&dir.0, "sess-1"));
-    let planning = SessionRow {
+    let planning = WorkItem {
         plan_mode: true,
         updated_at: Some("u1".to_string()),
         ..session("sess-1", "idle", DEV, "t")
     };
     host.deps.live.insert_for("sess-1", host.engine.clone(), None, Some(String::new()));
     host.deps.live.set_options("sess-1", Some(LaunchedOptions::of(&planning, Some(Vec::new()))));
-    let pass = |row: &SessionRow| {
+    let pass = |row: &WorkItem| {
         host.deps.live.settle_options(std::slice::from_ref(row));
         plan(PickupInput {
             device_id: DEV,
@@ -4377,7 +4341,7 @@ fn the_engines_plan_mode_never_writes_the_row() {
     assert!(pass(&planning).is_empty());
     assert!(procedures(&requests).is_empty(), "no sessions.report");
     // A person's pick still switches it.
-    let off = SessionRow { plan_mode: false, updated_at: Some("u2".to_string()), ..planning };
+    let off = WorkItem { plan_mode: false, updated_at: Some("u2".to_string()), ..planning };
     assert!(matches!(pass(&off).as_slice(), [PickupAction::Switch { account, .. }] if account.is_empty()));
     assert_eq!(switch_session(&off, "", None, &[], &host.deps), Ok(Switched::AlreadyOn));
     assert_eq!(*host.engine.plan_switches.lock().unwrap(), vec![false]);
@@ -4385,8 +4349,8 @@ fn the_engines_plan_mode_never_writes_the_row() {
 }
 
 /// EXP-1280: a card the session posted through a tool, answered.
-fn tool_card(id: &str, session_id: &str, card: serde_json::Value) -> MessageRow {
-    MessageRow {
+fn tool_card(id: &str, session_id: &str, card: serde_json::Value) -> WorkMessage {
+    WorkMessage {
         author_kind: Some("agent".to_string()),
         author_session_id: Some(session_id.to_string()),
         body: Some(String::new()),
@@ -4431,7 +4395,7 @@ fn an_answered_tool_card_is_delivered_as_the_next_turn() {
         consumed(tool_card("c1", "l1", approved_plan())),
         tool_card("h1", "l1", approved_plan()),
     ];
-    let sessions: Vec<SessionRow> =
+    let sessions: Vec<WorkItem> =
         ["l1", "l2", "l3", "l4"].iter().map(|id| session(id, "idle", DEV, "t")).collect();
     let actions = Pass::new(sessions, messages)
         .live("l1", handed(&["h1"]))
@@ -4475,12 +4439,12 @@ fn an_approval_leaves_plan_mode_silently() {
     let dir = temp_dir("pickup-approval");
     let (base, _requests) = canned_server_recording(vec![]);
     let host = host(&base, &dir.0, |_| {});
-    let planning = SessionRow { plan_mode: true, ..session("sess-1", "idle", DEV, "t") };
+    let planning = WorkItem { plan_mode: true, ..session("sess-1", "idle", DEV, "t") };
     host.deps.live.insert_for("sess-1", host.engine.clone(), None, Some(String::new()));
     host.deps.live.set_options("sess-1", Some(LaunchedOptions::of(&planning, Some(Vec::new()))));
-    let flipped = SessionRow { plan_mode: false, ..planning.clone() };
+    let flipped = WorkItem { plan_mode: false, ..planning.clone() };
     let card = tool_card("p1", "sess-1", approved_plan());
-    let pass = |row: &SessionRow, messages: &[MessageRow]| {
+    let pass = |row: &WorkItem, messages: &[WorkMessage]| {
         plan(PickupInput {
             device_id: DEV,
             sessions: std::slice::from_ref(row),
@@ -4511,7 +4475,7 @@ fn an_approval_leaves_plan_mode_silently() {
     assert!(stale.is_empty(), "stale until echoed: {stale:?}");
     host.deps.live.settle_options(std::slice::from_ref(&flipped));
     assert!(host.deps.live.options("sess-1").unwrap().plan_approved.is_none());
-    let picked = SessionRow { plan_mode: true, ..flipped };
+    let picked = WorkItem { plan_mode: true, ..flipped };
     assert!(matches!(
         pass(&picked, std::slice::from_ref(&card)).as_slice(),
         [PickupAction::Switch { account, .. }] if account.is_empty()
@@ -4528,8 +4492,8 @@ fn an_approval_leaves_plan_mode_silently() {
 /// ON-flip is a person's even with a plan card open.
 #[test]
 fn a_plan_mode_off_flip_waits_for_the_plan_card_it_belongs_to() {
-    let planning = SessionRow { plan_mode: true, ..session("sess-1", "idle", DEV, "t") };
-    let flipped = SessionRow { plan_mode: false, ..planning.clone() };
+    let planning = WorkItem { plan_mode: true, ..session("sess-1", "idle", DEV, "t") };
+    let flipped = WorkItem { plan_mode: false, ..planning.clone() };
     let view = LiveView { options: Some(LaunchedOptions::of(&planning, Some(Vec::new()))), ..LiveView::default() };
     let mut open = tool_card("p1", "sess-1", serde_json::json!({"kind": "plan", "pages": [{"text": "1. One"}]}));
     open.answered_at = None;
@@ -4619,7 +4583,7 @@ fn a_dismissed_tool_card_is_delivered_as_its_dismissed_line() {
         ],
         "{actions:?}"
     );
-    let input = api::sessions::AnswerInput { message_id: "q1".into(), dismissed: Some(true), ..Default::default() };
+    let input = runner_core::work::AnswerInput { message_id: "q1".into(), dismissed: Some(true), ..Default::default() };
     assert_eq!(sealed_answer(&input), None, "a dismiss re-seals nothing");
 }
 
@@ -4731,7 +4695,7 @@ fn a_wake_refused_for_good_consumes_the_messages_it_answered() {
         (200, CONSUME_OK.to_string()),
     ]);
     let host = host(&base, &dir.0, |_| {});
-    let row = SessionRow { team_id: None, ..agent("agent-1", "idle") };
+    let row = WorkItem { team_id: None, ..agent("agent-1", "idle") };
     let rows = vec![message("m1", "agent-1", "2026-10-02T00:00:01Z")];
     assert_eq!(resume_session(&row, &rows, &host.deps), Ok(Vec::new()));
     assert_eq!(
@@ -4834,11 +4798,11 @@ fn a_report_keeps_the_old_value_stale_until_echoed_or_timed_out() {
     }
     let mut options = LaunchedOptions::of(&session("s1", "idle", DEV, "t"), None);
     options.model_reported = Some(("haiku".to_string(), now));
-    let stale = SessionRow { model: Some("opus".to_string()), ..session("s1", "idle", DEV, "t") };
+    let stale = WorkItem { model: Some("opus".to_string()), ..session("s1", "idle", DEV, "t") };
     assert_eq!(options_delta(&stale, &options), OptionsDelta::default());
     options.settle_reports(&stale);
     assert!(options.model_reported.is_some(), "no echo yet");
-    let echo = SessionRow { model: Some("haiku".to_string()), ..session("s1", "idle", DEV, "t") };
+    let echo = WorkItem { model: Some("haiku".to_string()), ..session("s1", "idle", DEV, "t") };
     options.settle_reports(&echo);
     assert!(options.model_reported.is_none());
 }
@@ -4854,7 +4818,7 @@ fn the_model_follows_the_row_and_the_agent() {
     let (base, requests) = canned_server_recording(vec![(200, REPORT_OK.to_string())]);
     let host = host(&base, &dir.0, |_| {});
     crate::run_registry::record(&dir.0, record(&dir.0, "sess-1"));
-    let launched = SessionRow {
+    let launched = WorkItem {
         model: Some("opus".to_string()),
         updated_at: Some("u1".to_string()),
         ..session("sess-1", "idle", DEV, "t")
@@ -4865,7 +4829,7 @@ fn the_model_follows_the_row_and_the_agent() {
         Some(LaunchedOptions::of(&launched, Some(Vec::new())).for_agent(CodingAgent::Claude)),
     );
     *host.engine.model.lock().unwrap() = Some("opus".to_string());
-    let pass = |row: &SessionRow| {
+    let pass = |row: &WorkItem| {
         host.deps.live.settle_options(std::slice::from_ref(row));
         plan(PickupInput {
             device_id: DEV,
@@ -4883,7 +4847,7 @@ fn the_model_follows_the_row_and_the_agent() {
     assert!(pass(&launched).is_empty());
 
     // A person picks sonnet: switched live, no restart, no request.
-    let picked = SessionRow { model: Some("sonnet".to_string()), updated_at: Some("u2".to_string()), ..launched.clone() };
+    let picked = WorkItem { model: Some("sonnet".to_string()), updated_at: Some("u2".to_string()), ..launched.clone() };
     assert!(matches!(pass(&picked).as_slice(), [PickupAction::Switch { account, .. }] if account.is_empty()));
     assert_eq!(switch_session(&picked, "", None, &[], &host.deps), Ok(Switched::AlreadyOn));
     assert_eq!(*host.engine.model_switches.lock().unwrap(), vec!["sonnet".to_string()]);
@@ -4900,7 +4864,7 @@ fn the_model_follows_the_row_and_the_agent() {
     assert!(report.ends_with(r#"{"sessionId":"sess-1","model":"haiku"}"#), "{report}");
     assert_eq!(host.engine.model_switches.lock().unwrap().len(), 1, "never switched back");
     assert!(pass(&picked).is_empty(), "the stale row moves nothing");
-    let echoed = SessionRow { model: Some("haiku".to_string()), updated_at: Some("u3".to_string()), ..picked };
+    let echoed = WorkItem { model: Some("haiku".to_string()), updated_at: Some("u3".to_string()), ..picked };
     assert!(pass(&echoed).is_empty());
 
     // A model id outside the vocabulary is never written back.
@@ -4928,7 +4892,7 @@ fn an_account_switch_keeps_the_model_the_run_is_on() {
     on_a.set_account(Some(crate::test_support::TEST_PROFILE));
     on_a.model = "sonnet".to_string();
     crate::run_registry::record(&dir.0, on_a);
-    let launched = SessionRow {
+    let launched = WorkItem {
         model: Some("sonnet".to_string()),
         updated_at: Some("u1".to_string()),
         ..on_account(session("sess-1", "idle", DEV, "t"), crate::test_support::TEST_PROFILE)
@@ -4946,7 +4910,7 @@ fn an_account_switch_keeps_the_model_the_run_is_on() {
     );
     // The person's `/model opus`, not on the row yet.
     *old.model.lock().unwrap() = Some("opus".to_string());
-    let switched = SessionRow { updated_at: Some("u2".to_string()), ..on_account(launched, &target.id) };
+    let switched = WorkItem { updated_at: Some("u2".to_string()), ..on_account(launched, &target.id) };
 
     assert_eq!(switch_session(&switched, &target.id, Some("moved"), &[], &host.deps), Ok(Switched::Moved));
     let launched = host.launched.lock().unwrap().clone();
@@ -4968,13 +4932,13 @@ fn an_account_switch_keeps_the_model_the_run_is_on() {
 /// with all of them.
 #[test]
 fn a_cleared_model_wall_hands_the_queued_messages() {
-    let walled = SessionRow {
+    let walled = WorkItem {
         model: Some("opus".to_string()),
         updated_at: Some("u1".to_string()),
         blocked: Some(serde_json::json!({"kind": "rate_limit", "model": "opus"})),
         ..session("sess-1", SESSION_STATUS_IDLE, DEV, "2026-10-01T00:00:00Z")
     };
-    let cleared = SessionRow {
+    let cleared = WorkItem {
         model: Some("sonnet".to_string()),
         updated_at: Some("u2".to_string()),
         blocked: Some(serde_json::Value::Null),
@@ -4984,7 +4948,7 @@ fn a_cleared_model_wall_hands_the_queued_messages() {
         message("m2", "sess-1", "2026-10-02T00:00:02Z"),
         message("m1", "sess-1", "2026-10-02T00:00:01Z"),
     ];
-    let ids = |messages: &[MessageRow]| messages.iter().map(|m| m.id.clone()).collect::<Vec<_>>();
+    let ids = |messages: &[WorkMessage]| messages.iter().map(|m| m.id.clone()).collect::<Vec<_>>();
     let view = LiveView {
         row_account: Some(String::new()),
         options: Some(LaunchedOptions::of(&walled, Some(Vec::new())).for_agent(CodingAgent::Claude)),
@@ -5138,8 +5102,8 @@ fn a_claim_keys_the_root_and_reseals_its_plaintext_first_message() {
         (200, r#"{"result":{"data":{"messageId":"m-first","body":"Review the login page."}}}"#.to_string()),
         (200, r#"{"result":{"data":{"txid":"3"}}}"#.to_string()),
     ]);
-    let trpc = Arc::new(api::trpc::TrpcClient::new(&base, Arc::new(api::StaticToken("t".into()))));
-    let row = SessionRow { root_id: Some("rs-root".into()), ..session("rs-root", "queued", DEV, "2026-10-01T00:00:00Z") };
+    let trpc: Arc<dyn WorkSink> = Arc::new(api::trpc::TrpcClient::new(&base, Arc::new(api::StaticToken("t".into()))));
+    let row = WorkItem { root_id: Some("rs-root".into()), ..session("rs-root", "queued", DEV, "2026-10-01T00:00:00Z") };
     key_and_reseal_at_claim(&trpc, &row, DEV);
     assert_eq!(fake.created.lock().unwrap().as_slice(), ["rs-root"]);
     assert_eq!(procedures(&requests), vec!["sessions.resealTarget", "sessions.reseal"]);
@@ -5152,15 +5116,15 @@ fn a_claim_keys_the_root_and_reseals_its_plaintext_first_message() {
 
     // A clear root (an outside MCP client's): no key, no re-seal, no call.
     let (base, requests) = canned_server_recording(vec![]);
-    let trpc = Arc::new(api::trpc::TrpcClient::new(&base, Arc::new(api::StaticToken("t".into()))));
-    let clear = SessionRow { root_id: Some("rs-clear".into()), clear_tree: true, ..session("rs-clear", "queued", DEV, "2026-10-01T00:00:00Z") };
+    let trpc: Arc<dyn WorkSink> = Arc::new(api::trpc::TrpcClient::new(&base, Arc::new(api::StaticToken("t".into()))));
+    let clear = WorkItem { root_id: Some("rs-clear".into()), clear_tree: true, ..session("rs-clear", "queued", DEV, "2026-10-01T00:00:00Z") };
     key_and_reseal_at_claim(&trpc, &clear, DEV);
     assert_eq!(fake.created.lock().unwrap().as_slice(), ["rs-root"]);
     assert!(requests.lock().unwrap().is_empty());
 
     // Nothing to re-seal: one query, no write.
     let (base, requests) = canned_server_recording(vec![(200, r#"{"result":{"data":null}}"#.to_string())]);
-    let trpc = Arc::new(api::trpc::TrpcClient::new(&base, Arc::new(api::StaticToken("t".into()))));
+    let trpc: Arc<dyn WorkSink> = Arc::new(api::trpc::TrpcClient::new(&base, Arc::new(api::StaticToken("t".into()))));
     key_and_reseal_at_claim(&trpc, &row, DEV);
     assert_eq!(procedures(&requests), vec!["sessions.resealTarget"]);
     sealing::uninstall();
@@ -5186,8 +5150,8 @@ fn a_claim_before_the_key_holder_registers_reseals_before_the_first_reply() {
         (200, r#"{"result":{"data":{"messageId":"0b7d4e2a-91c3-4f6e-a8d5-2e6f1c9b7a04","body":"Triage the new issues on the board."}}}"#.to_string()),
         (200, r#"{"result":{"data":{"txid":"41"}}}"#.to_string()),
     ]);
-    let trpc = Arc::new(api::trpc::TrpcClient::new(&base, Arc::new(api::StaticToken("t".into()))));
-    let row = SessionRow { root_id: Some(ROOT.into()), ..session(ROOT, "queued", DEV, "2026-11-18T07:00:00Z") };
+    let trpc: Arc<dyn WorkSink> = Arc::new(api::trpc::TrpcClient::new(&base, Arc::new(api::StaticToken("t".into()))));
+    let row = WorkItem { root_id: Some(ROOT.into()), ..session(ROOT, "queued", DEV, "2026-11-18T07:00:00Z") };
 
     key_and_reseal_at_claim(&trpc, &row, DEV);
     assert!(sealing::claim_held(ROOT));
@@ -5231,8 +5195,8 @@ fn a_claim_waits_for_a_key_holder_still_coming_up() {
         (200, r#"{"result":{"data":{"messageId":"5f2a8c1e-0d4b-4e79-b3a6-91c7e2d0f458","body":"Write the weekly summary."}}}"#.to_string()),
         (200, r#"{"result":{"data":{"txid":"7"}}}"#.to_string()),
     ]);
-    let trpc = Arc::new(api::trpc::TrpcClient::new(&base, Arc::new(api::StaticToken("t".into()))));
-    let row = SessionRow { root_id: Some(ROOT.into()), ..session(ROOT, "queued", DEV, "2026-11-18T07:00:00Z") };
+    let trpc: Arc<dyn WorkSink> = Arc::new(api::trpc::TrpcClient::new(&base, Arc::new(api::StaticToken("t".into()))));
+    let row = WorkItem { root_id: Some(ROOT.into()), ..session(ROOT, "queued", DEV, "2026-11-18T07:00:00Z") };
     let holder = std::thread::spawn(|| {
         std::thread::sleep(std::time::Duration::from_millis(200));
         test_support::install_fake()
@@ -5282,9 +5246,9 @@ fn bus_bursts_coalesce_as_the_fixture_says() {
 /// settle window); a person's message in the queue goes at once.
 #[test]
 fn drop_bus_bursts_holds_an_idle_bus_only_queue() {
-    let mut idle = SessionRow { id: "s-burst".into(), ..Default::default() };
+    let mut idle = WorkItem { id: "s-burst".into(), ..Default::default() };
     idle.busy = false;
-    let bus = MessageRow {
+    let bus = WorkMessage {
         id: "m-bus-1".into(),
         session_id: "s-burst".into(),
         author_session_id: Some("child".into()),
@@ -5295,7 +5259,7 @@ fn drop_bus_bursts_holds_an_idle_bus_only_queue() {
     let wait = drop_bus_bursts(&mut actions, std::slice::from_ref(&idle)).expect("held");
     assert!(actions.is_empty());
     assert!(wait <= BUS_SETTLE);
-    let person = MessageRow {
+    let person = WorkMessage {
         id: "m-person-1".into(),
         session_id: "s-burst".into(),
         author_kind: Some(domain::contract::MESSAGE_AUTHOR_KIND_USER.into()),

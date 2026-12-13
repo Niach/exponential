@@ -51,6 +51,10 @@ coding = { path = "../coding" }
 # #EXP-2749: the host loop's shared pieces (caps, device commands, launch
 # defaults, pickup steps), one library with the CLI daemon.
 runner = { path = "../runner" }
+# #EXP-2750: the runner core (the pickup's work) and the Exponential backend
+# (its control channel calls, its install registry, its synced work).
+runner-core = { path = "../runner-core" }
+backend-exponential = { path = "../backend-exponential" }
 # NEW-58: the IDE turns on the Linux ScreenCast portal + PipeWire capturer
 # (the CLI daemon, which links `screen` through `coding`, never does).
 epilot-screen = { path = "../epilot-screen", features = ["portal"] }

@@ -1,0 +1,24 @@
+# #EXP-2750 (phase 2 of the generic runner, #EXP-2748): the runner core's
+# vocabulary: the `Backend` an adapter implements (identity, presence, work
+# source, run sink, commands, tools, git credentials, peers), the work it
+# hands the host (`WorkItem`, `WorkMessage`) and the device's writes about
+# that work (`WorkSink`, `RunSink`). Types and traits only: no network, no
+# gpui, no tokio. `coding`, `engine` and `runner` plan and run on it;
+# `backend-exponential` implements it over tRPC and the synced shapes.
+[package]
+name = "runner-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+# The session vocabulary (statuses, kinds) and the seal state of a row.
+domain = { path = "../domain" }
+# The reply cards and subagent rows a run posts (the agent core's).
+eagent = { path = "../eagent" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+# The daemon's pid liveness probe (`host::daemon_pid`).
+[target.'cfg(unix)'.dependencies]
+libc = { workspace = true }

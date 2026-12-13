@@ -17,9 +17,19 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use anyhow::{bail, Context as _};
-use domain::rows::{MessageRow, SessionRow};
+use backend_exponential::rows::{
+    read_shape_rows, read_shape_rows_where, root_issue_identifiers, sandbox_rows, session_item, session_row,
+};
+#[cfg(test)]
+use backend_exponential::rows::{pickup_session_ids, read_keyed_messages, read_move_records};
+use backend_exponential::{TrpcControlApi, TrpcInstalls};
+#[cfg(test)]
+use domain::rows::MessageRow;
+use domain::rows::SessionRow;
+use runner_core::work::{WorkItem, WorkMessage};
+use runner_core::RunSink as _;
 use coding::LaunchOptions;
-use steer::{ControlApi, DeviceIdentity, TrpcControlApi};
+use steer::{ControlApi, DeviceIdentity};
 
 use crate::context::{self, Ctx};
 use crate::launch;
@@ -81,10 +91,13 @@ use crate::caps::UPDATE_CHECK_CAP;
 // Signal handling — shared with `code`'s detached wait.
 // ---------------------------------------------------------------------------
 
-static SHUTDOWN: AtomicBool = AtomicBool::new(false);
+/// A SIGINT/SIGTERM arrived: the OS's stop request, process-wide by
+/// nature (a signal handler may only touch a static). Every other stop is
+/// the host's own [`runner_core::backend::Shutdown`] (#EXP-2750).
+static SIGNALED: AtomicBool = AtomicBool::new(false);
 
 extern "C" fn on_signal(_signal: libc::c_int) {
-    SHUTDOWN.store(true, Ordering::SeqCst);
+    SIGNALED.store(true, Ordering::SeqCst);
 }
 
 pub fn install_signal_handler() {
@@ -96,16 +109,15 @@ pub fn install_signal_handler() {
 }
 
 pub fn shutdown_requested() -> bool {
-    SHUTDOWN.load(Ordering::SeqCst)
+    SIGNALED.load(Ordering::SeqCst)
 }
 
 // ---------------------------------------------------------------------------
-// Pidfile
+// Pidfile (#EXP-2750: the runner core's, `runner_core::host`)
 // ---------------------------------------------------------------------------
 
-fn pidfile(data_dir: &Path) -> PathBuf {
-    data_dir.join("cli-daemon.pid")
-}
+pub use runner_core::host::daemon_pid;
+use runner_core::host::pidfile;
 
 /// VAPP-167: the socket the daemon's viewer proxy listens on
 /// ([`steer::viewer_proxy`]).
@@ -120,68 +132,6 @@ pub fn viewer_socket(data_dir: &Path) -> PathBuf {
 /// silently revert a rename made in the web UI's machine list.
 fn applied_label_file(data_dir: &Path) -> PathBuf {
     data_dir.join("cli-daemon.label")
-}
-
-/// The running daemon's pid, liveness- AND identity-checked. The pidfile
-/// survives an unclean shutdown (power loss, OOM SIGKILL, hard reboot), and
-/// after a reboot the recorded pid can belong to ANY live same-user process
-/// — `kill(pid, 0)` alone then blocks startup forever (and lets `uninstall`
-/// signal an innocent process), so a live pid only counts when it still
-/// looks like our binary.
-pub fn daemon_pid(data_dir: &Path) -> Option<u32> {
-    let raw = std::fs::read_to_string(pidfile(data_dir)).ok()?;
-    let pid: u32 = raw.trim().parse().ok()?;
-    (pid_alive(pid) && pid_is_exponential(pid)).then_some(pid)
-}
-
-#[cfg(unix)]
-fn pid_alive(pid: u32) -> bool {
-    unsafe { libc::kill(pid as i32, 0) == 0 }
-}
-
-/// #EXP-2753: no signal 0 on Windows.
-#[cfg(not(unix))]
-fn pid_alive(pid: u32) -> bool {
-    coding::process::is_alive(pid)
-}
-
-/// Best-effort process-identity probe: does `pid` run an executable named
-/// `exponential`? Fails OPEN (true) when the identity cannot be read — a
-/// pid racing its own exit or a /proc-less mount must keep the conservative
-/// "a daemon is already running" behavior, never yield two daemons.
-fn pid_is_exponential(pid: u32) -> bool {
-    #[cfg(target_os = "linux")]
-    {
-        // /proc/<pid>/comm is the executable name truncated to 15 bytes —
-        // "exponential" (11) fits whole.
-        match std::fs::read_to_string(format!("/proc/{pid}/comm")) {
-            Ok(comm) => comm.trim() == "exponential",
-            Err(_) => true,
-        }
-    }
-    #[cfg(target_os = "macos")]
-    {
-        let mut buf = [0u8; libc::PROC_PIDPATHINFO_MAXSIZE as usize];
-        let len = unsafe {
-            libc::proc_pidpath(
-                pid as libc::c_int,
-                buf.as_mut_ptr() as *mut libc::c_void,
-                buf.len() as u32,
-            )
-        };
-        if len <= 0 {
-            return true;
-        }
-        let path = String::from_utf8_lossy(&buf[..len as usize]).into_owned();
-        Path::new(&path)
-            .file_name()
-            .is_none_or(|name| name == "exponential")
-    }
-    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-    {
-        let _ = pid;
-        true
-    }
 }
 
 // ---------------------------------------------------------------------------
@@ -254,11 +204,7 @@ fn update_seen(
 /// desktops require the namespace sandbox, #EXP-2181). #EXP-2304: its eCode
 /// git jobs keep their caches where #EXP-1616 put them.
 fn ci_runner_for(ctx: &Ctx) -> Arc<ci_runner::Runner> {
-    static RUNNER: std::sync::OnceLock<Arc<ci_runner::Runner>> = std::sync::OnceLock::new();
-    Arc::clone(RUNNER.get_or_init(|| {
-        let runner = ci_runner::Runner::new(ctx.data_dir.join("ci"), ci_runner::Containment::default(), false);
-        Arc::new(runner.with_ecode_cache(ctx.data_dir.join("ecode").join("repos")))
-    }))
+    ctx.backend.ci_runner(&ctx.data_dir)
 }
 
 /// EXP-641: whether a gated daemon should (re-)arm the update now. Pure so
@@ -393,6 +339,10 @@ pub fn run(label_flag: Option<String>) -> anyhow::Result<ExitCode> {
     std::fs::write(pidfile(&ctx.data_dir), std::process::id().to_string())
         .context("write the daemon pidfile")?;
     install_signal_handler();
+    // #EXP-2750: this host's stop (a signal, or its backend refusing it).
+    let shutdown = runner_core::backend::Shutdown::new();
+    // The account's backend state is the one this process's sealing reads.
+    ctx.backend.activate();
     // #EXP-1616: `git … exp://` works in every session this daemon starts.
     coding::ecode_helper::install_git_helper(&ctx.data_dir);
     // #EXP-1618: the device's background pusher: every session branch and
@@ -400,6 +350,7 @@ pub fn run(label_flag: Option<String>) -> anyhow::Result<ExitCode> {
     coding::auto_push::ensure_started(&ctx.data_dir);
 
     let device_id = ctx.device_id();
+    ctx.backend.set_device_id(&device_id);
     let explicit_label = label_flag.filter(|label| !label.is_empty());
     let device_label = explicit_label
         .clone()
@@ -638,7 +589,7 @@ pub fn run(label_flag: Option<String>) -> anyhow::Result<ExitCode> {
                 ),
                 net: steer::enet::EnetConfig::default(),
             },
-            Arc::clone(&ctx.trpc) as Arc<dyn steer::enet::InstallRegistry>,
+            TrpcInstalls::new(Arc::clone(&ctx.trpc)) as Arc<dyn steer::enet::InstallRegistry>,
             Arc::new(move || synced_team_ids(&teams)),
         );
         // #EXP-2161: the one root a member space takes part in. A space's own
@@ -670,9 +621,11 @@ pub fn run(label_flag: Option<String>) -> anyhow::Result<ExitCode> {
         });
         node
     });
+    // #EXP-2750: the node's allowlist is the backend's peers.
+    ctx.backend.set_enet(enet.clone());
     // #FEED-295: device-to-device transfers run on this install's node.
     if let (Some(runtime), Some(node)) = (runtime.as_ref(), enet.as_ref()) {
-        steer::file_transfer::set_current(Some(steer::file_transfer::FileTransfers::new(
+        ctx.backend.set_transfers(Some(steer::file_transfer::FileTransfers::new(
             runtime.handle().clone(),
             node.clone(),
             Arc::clone(&ctx.trpc),
@@ -837,7 +790,7 @@ pub fn run(label_flag: Option<String>) -> anyhow::Result<ExitCode> {
     // trunk sync, so it offers its clones here. `None` = the first beat.
     let mut last_cargo_gc: Option<Instant> = None;
     let cargo_gc_running = Arc::new(AtomicBool::new(false));
-    while !shutdown_requested() {
+    while !shutdown_requested() && !shutdown.requested() {
         // The 1 Hz loop: starts and messages arrive on the worker (shape
         // deltas), never here.
         std::thread::sleep(Duration::from_secs(1));
@@ -914,7 +867,7 @@ pub fn run(label_flag: Option<String>) -> anyhow::Result<ExitCode> {
                                 // #EXP-2038: a held launch gate is tried
                                 // again within minutes.
                                 let verdict = coding::finish_session_worktree_retrying(
-                                    &trpc,
+                                    &*trpc,
                                     &session_id,
                                     &cleanup,
                                     &live,
@@ -1070,7 +1023,7 @@ pub fn run(label_flag: Option<String>) -> anyhow::Result<ExitCode> {
                 // #EXP-2351: a process a session started outside its run (a
                 // user service) is named in the doctor and told to it once.
                 coding::scope_escapes::sweep(&data_dir, &|session, text| {
-                    coding::pickup::device_notice(&trpc, session, text)
+                    coding::pickup::device_notice(&*trpc, session, text)
                 });
                 sweep_cargo_targets(&repos_root, &data_dir);
                 // #EXP-2518: then unused triples, stale DerivedData and ended
@@ -1168,25 +1121,35 @@ pub fn run(label_flag: Option<String>) -> anyhow::Result<ExitCode> {
             let live_session_ids = pickup.heartbeat_live_ids();
             // EXP-1374: each engine's last activity (skipped when empty).
             let session_activity = pickup.heartbeat_activity();
-            match api::devices::heartbeat(
-                &ctx.trpc,
-                &api::devices::HeartbeatInput {
-                    device_id: &device_id,
-                    active_sessions: live_now as u32,
-                    defaults_synced_at: synced_at.as_deref(),
-                    agent_accounts: send_accounts.then_some(accounts_json.as_ref()).flatten(),
-                    agent_usage: send_usage.then_some(usage_json.as_ref()).flatten(),
-                    doctor: doctor_json.as_ref(),
-                    models: models_json.as_ref(),
-                    live_session_ids: live_session_ids.as_deref(),
-                    session_activity: Some(&session_activity),
-                    draining_for_update: coding::pickup::turns_held(),
-                },
-            ) {
+            // #EXP-2750: Exponential's own blocks ride the beat by wire name.
+            let mut extra = serde_json::Map::new();
+            for (key, value) in [
+                ("agentAccounts", send_accounts.then_some(accounts_json.as_ref()).flatten()),
+                ("agentUsage", send_usage.then_some(usage_json.as_ref()).flatten()),
+                ("doctor", doctor_json.as_ref()),
+                ("models", models_json.as_ref()),
+            ] {
+                if let Some(value) = value {
+                    extra.insert(key.to_string(), value.clone());
+                }
+            }
+            let beat = runner_core::backend::Beat {
+                device_id: device_id.clone(),
+                active_sessions: live_now as u32,
+                defaults_synced_at: synced_at.clone(),
+                live_session_ids: live_session_ids.clone(),
+                session_activity: session_activity
+                    .iter()
+                    .map(|activity| runner_core::backend::Activity { session_id: activity.session_id.clone(), at: activity.at.clone() })
+                    .collect(),
+                draining_for_update: coding::pickup::turns_held(),
+                extra,
+            };
+            match runner_core::backend::Presence::beat(&*ctx.backend, &beat) {
                 Ok(result) => {
                     heartbeat_health.on_ok("devices.heartbeat", carried_optional);
                     // #EXP-1858: the member's voice language (a call's default).
-                    if let (Some(voice), Some(settings)) = (&voice, result.voice.clone()) {
+                    if let (Some(voice), Some(settings)) = (&voice, backend_exponential::presence::beat_voice(&result)) {
                         voice.settings(settings);
                     }
                     // Only an ACCEPTED beat updates the last-sent copies: a
@@ -1256,15 +1219,16 @@ pub fn run(label_flag: Option<String>) -> anyhow::Result<ExitCode> {
                     // EXP-481: the beat's work pull — commands + (on stamp
                     // mismatch) the authoritative launch defaults.
                     if !result.commands.is_empty() {
-                        device_worker.send(DeviceWork::Commands(result.commands)).ok();
+                        let commands = result.commands.into_iter().map(backend_exponential::presence::pending_command).collect();
+                        device_worker.send(DeviceWork::Commands(commands)).ok();
                     }
                     if result.launch_defaults.is_some()
-                        || result.launch_defaults_updated_at.is_some()
+                        || result.launch_defaults_stamp.is_some()
                     {
                         device_worker
                             .send(DeviceWork::ServerDefaults {
                                 defaults: result.launch_defaults,
-                                stamp: result.launch_defaults_updated_at,
+                                stamp: result.launch_defaults_stamp,
                             })
                             .ok();
                     } else if result.ok {
@@ -1276,22 +1240,22 @@ pub fn run(label_flag: Option<String>) -> anyhow::Result<ExitCode> {
                 }
                 // #EXP-2161: the key is gone (the space ended, or a newer
                 // key): the host knows which.
-                Err(api::ApiError::Unauthorized) if space => {
+                Err(runner_core::WorkError::Unauthorized) if space => {
                     log::warn!("the space key was refused: stopping");
                     crate::space::unauthorized();
-                    SHUTDOWN.store(true, Ordering::SeqCst);
+                    shutdown.request();
                 }
-                Err(api::ApiError::UpgradeRequired) if space => {
+                Err(runner_core::WorkError::UpgradeRequired) if space => {
                     log::warn!("devices.heartbeat: HTTP 426 (the host updates)");
                 }
-                Err(api::ApiError::UpgradeRequired) => {
+                Err(runner_core::WorkError::UpgradeRequired) => {
                     // EXP-641: the min-version gate. Not a transient — the
                     // loop below updates out of it.
                     if !gated.swap(true, Ordering::SeqCst) {
                         log::warn!("devices.heartbeat: HTTP 426 — the server no longer accepts this build");
                     }
                 }
-                Err(err) => heartbeat_health.on_err("devices.heartbeat", &err, carried_optional),
+                Err(err) => heartbeat_health.on_err("devices.heartbeat", &api::ApiError::from(err), carried_optional),
             }
             // EXP-484: collect for the NEXT beat, off this loop (a codex
             // app-server probe blocks for seconds, and this loop also owns
@@ -1308,7 +1272,7 @@ pub fn run(label_flag: Option<String>) -> anyhow::Result<ExitCode> {
                 AccountFollow::SignedOut => log::warn!("{} was signed out on this machine; waiting for the next sign-in", ctx.account.email),
                 AccountFollow::Restart => {
                     log::info!("signed in again; restarting the daemon");
-                    ci_runner::stop_all(CI_STOP_WAIT);
+                    ci_runner_for(&ctx).stop_all(CI_STOP_WAIT);
                     suspend_for_restart(&sessions, UpdateTrigger::Now);
                     if let Some(handle) = control.take() {
                         handle.stop();
@@ -1403,7 +1367,7 @@ pub fn run(label_flag: Option<String>) -> anyhow::Result<ExitCode> {
         }
         // #EXP-2174: while an update waits, the CI runner takes no new job;
         // the running ones hold the restart (at most to their timeout).
-        ci_runner::set_draining(pending_update.is_some());
+        ci_runner_for(&ctx).set_draining(pending_update.is_some());
         if let Some(PendingUpdate { trigger, since }) = pending_update {
             // EXP-1489: every live session paused between turns, the cap
             // reached, or an immediate trigger: install, and on a new build
@@ -1461,7 +1425,7 @@ pub fn run(label_flag: Option<String>) -> anyhow::Result<ExitCode> {
                         coding::pickup::hold_turns(true);
                         // #EXP-2174: a job still running (Update now, a
                         // refused build) is cut and queued again once.
-                        ci_runner::stop_all(CI_STOP_WAIT);
+                        ci_runner_for(&ctx).stop_all(CI_STOP_WAIT);
                         suspend_for_restart(&sessions, trigger);
                         // #EXP-2161: the spaces come back on the new build.
                         if let Some(members) = &members {
@@ -1628,7 +1592,7 @@ pub fn run(label_flag: Option<String>) -> anyhow::Result<ExitCode> {
     // supervisors end the rows), reap PTY escapees, drop the pidfile. ------
     log::info!("daemon stopping");
     // #EXP-2174: running CI jobs are cut and handed back (queued again once).
-    ci_runner::stop_all(CI_STOP_WAIT);
+    ci_runner_for(&ctx).stop_all(CI_STOP_WAIT);
     // #EXP-2161: the spaces save and stop beside this daemon's own sweep
     // (a service stop has one time limit); nothing is deleted.
     let members_down = members.clone().map(|members| std::thread::spawn(move || members.stop_all()));
@@ -1854,32 +1818,41 @@ fn register_device(
         serde_json::to_value(coding::device_doctor::current(&settings, &ctx.data_dir, doctor)).ok();
     // #EXP-2248: the Models report, always on register.
     let models = serde_json::to_value(etalk_engine::device_models::report(&ctx.data_dir)).ok();
-    let result = api::devices::register(
-        &ctx.trpc,
-        &api::devices::RegisterDevice {
-            device_id,
-            label: device_label,
+    // #EXP-2750: Exponential's own blocks ride the advert by wire name.
+    let mut extra = serde_json::Map::new();
+    // EXP-484 (A3): who is signed in where, straight off the last doctor
+    // pass — the usage windows are a heartbeat concern (they need the
+    // collector), the accounts map is not, and a just-registered machine
+    // should already say "signed in as …". EXP-1196: the readiness block,
+    // always on register. #EXP-2248: the Models report, always on register.
+    for (key, value) in [
+        ("launchDefaults", Some(launch_defaults)),
+        ("agentAccounts", agent_accounts),
+        ("doctor", device_doctor),
+        ("models", models),
+        ("key", proof.as_ref().and_then(|proof| serde_json::to_value(proof).ok())),
+    ] {
+        if let Some(value) = value {
+            extra.insert(key.to_string(), value);
+        }
+    }
+    let result = runner_core::backend::Presence::register(
+        &*ctx.backend,
+        &runner_core::backend::DeviceAdvert {
+            device_id: device_id.to_string(),
+            label: device_label.to_string(),
             // #EXP-2365: a cloud guest (its boot helper wrote the marker
             // from MMDS) registers as kind `cloud`.
-            kind: crate::cloud_guest::device_kind(),
-            platform: Some(std::env::consts::OS),
-            agents: &advertised.agents,
-            unauthed_agents: &advertised.unauthed_agents,
+            kind: crate::cloud_guest::device_kind().to_string(),
+            platform: Some(std::env::consts::OS.to_string()),
+            agents: advertised.agents.clone(),
+            unauthed_agents: advertised.unauthed_agents.clone(),
             // EXP-749: the ACP-ready subset, sent even when empty.
-            acp_agents: Some(&advertised.acp_agents),
-            caps: &caps,
-            launch_defaults: Some(&launch_defaults),
-            // EXP-484 (A3): who is signed in where, straight off the last
-            // doctor pass — the usage windows are a heartbeat concern (they
-            // need the collector), the accounts map is not, and a
-            // just-registered machine should already say "signed in as …".
-            agent_accounts: agent_accounts.as_ref(),
-            version: Some(crate::cli_version()),
-            // EXP-1196: the readiness block, always on register.
-            doctor: device_doctor.as_ref(),
-            models: models.as_ref(),
+            acp_agents: Some(advertised.acp_agents.clone()),
+            caps: caps.clone(),
+            version: Some(crate::cli_version().to_string()),
             launch: registration.launch_pending,
-            key: proof.as_ref(),
+            extra,
         },
     );
     match result {
@@ -1896,11 +1869,11 @@ fn register_device(
                     "another account holds this machine's key in Exponential — sharing it with a team is refused until an instance admin resets the key"
                 );
             }
-            if result.launch_defaults.is_some() || result.launch_defaults_updated_at.is_some() {
+            if result.launch_defaults.is_some() || result.launch_defaults_stamp.is_some() {
                 device_worker
                     .send(DeviceWork::ServerDefaults {
                         defaults: result.launch_defaults,
-                        stamp: result.launch_defaults_updated_at,
+                        stamp: result.launch_defaults_stamp,
                     })
                     .ok();
             }
@@ -1912,7 +1885,7 @@ fn register_device(
             // presence reads online, so say that loudly; a transport error
             // stays a warning and retries.
             match &err {
-                api::ApiError::Http { status: 400..=499, .. } => log::error!(
+                runner_core::WorkError::Http { status: 400..=499, .. } => log::error!(
                     "devices.register rejected ({err}) — this machine will not appear in the web UI until a register succeeds (retrying on the heartbeat cadence)"
                 ),
                 _ => log::warn!("devices.register failed (transport error): {err}"),
@@ -2055,9 +2028,9 @@ fn reconcile_stale_sessions(ctx: &Ctx, reclaim: bool) -> HashSet<String> {
                 !record.kind.is_persistent() && record.unreported_end()
             });
             if entry.crashed || !owed_end {
-                let result = api::session_device::report(&trpc, &entry.id, &idle_report(&device_id));
+                let result = trpc.report(&entry.id, &idle_report(&device_id));
                 registry::apply_end_outcome(&data_dir, &entry.id, &result);
-            } else if coding::end_session(&trpc, &entry.id).is_ok() {
+            } else if coding::end_session(&*trpc, &entry.id).is_ok() {
                 // The end observer applied the outcome to the registry.
                 coding::run_registry::update(&data_dir, &entry.id, |record| {
                     record.set_unreported_end(false);
@@ -2411,7 +2384,7 @@ fn switch_account(
     };
     let row = pickup
         .store()
-        .and_then(|store| session_row(&store, session_id))
+        .and_then(|store| session_item(&store, session_id))
         .ok_or_else(|| anyhow::anyhow!("session {session_id} is not synced on this device"))?;
     match coding::pickup::switch_session(&row, &target, Some(&prompt), &[], &pickup.deps()) {
         Ok(coding::pickup::Switched::Moved | coding::pickup::Switched::AlreadyOn) => Ok(()),
@@ -2780,7 +2753,9 @@ fn run_device_command(
             ci_runner::ecode_jobs::handle(&ci_runner_for(ctx), &ctx.trpc, &command.id, &command.payload);
             return;
         }
-        steer::file_transfer::SEND_KIND | steer::file_transfer::RECEIVE_KIND => shared::file_transfer(command),
+        steer::file_transfer::SEND_KIND | steer::file_transfer::RECEIVE_KIND => {
+            shared::file_transfer(ctx.backend.transfers().as_ref(), command)
+        }
         "tree_key" => shared::tree_key(&ctx.trpc, logins_inflight, command),
         updater::app_shot::COMMAND_KIND => shared::app_shot(&ctx.trpc, logins_inflight, command),
         other => {
@@ -3233,7 +3208,7 @@ impl DaemonPickup {
         // #EXP-2231 (device-sandbox.json): the rows the launcher decides a
         // session's sandbox from: this device's and the tree's root's.
         let (sandbox_sync, sandbox_account, this_device) = (self.sync.clone(), account_id.clone(), self.ctx.device_id());
-        coding::session_sandbox::install_rows(Arc::new(move |row: &SessionRow| {
+        coding::session_sandbox::install_rows(Arc::new(move |row: &WorkItem| {
             sandbox_sync
                 .as_ref()
                 .and_then(|sync| sync.store(&sandbox_account))
@@ -3375,31 +3350,24 @@ impl DaemonHost {
         let Some(store) = self.pickup.store() else {
             return;
         };
+        // #EXP-2750: the store is the backend's work source.
+        self.pickup.ctx.backend.set_store(Some(Arc::clone(&store)));
         if self.synced.ready(PICKUP_SHAPES) {
-            let rows = read_shape_rows::<SessionRow>(&store, "sessions");
             // #EXP-1821: only the messages of the sessions this pass acts on.
+            // EXP-1542: the server's move records (empty until synced).
             let held = self.pickup.live.live_views().into_keys().chain(self.pickup.excluded());
-            let mut messages = read_keyed_messages(&store, &pickup_session_ids(&rows, &self.pickup.device_id, held));
+            let work = backend_exponential::rows::snapshot(&store, &self.pickup.device_id, held, self.synced.ready(&["events"]));
             // EXP-1458: who an engine reply's `@email` names.
             let users = read_shape_rows::<domain::rows::User>(&store, "users");
             coding::sealing::note_users(users.iter().filter_map(|user| Some((user.id.clone(), user.email.clone()?))));
-            // EXP-1458: agent-to-agent messages that came over eNet ahead
-            // of their synced copy (deduped by id against it).
-            coding::direct_inbox::merge(&mut messages);
-            // EXP-1542: the server's move records (empty until synced).
-            let moves = if self.synced.ready(&["events"]) {
-                read_move_records(&store)
-            } else {
-                Vec::new()
-            };
             // #EXP-1990: the group chats and the members' names (empty
             // until `agents` synced: every input as before).
             let member_inputs = coding::pickup::MemberInputs::new(
-                &rows,
+                &work.items,
                 &read_shape_rows::<domain::rows::AgentDefRow>(&store, "agents"),
                 &users,
             );
-            self.pickup_pass(&rows, &messages, &moves, &member_inputs, sessions_complete(&store));
+            self.pickup_pass(&work.items, &work.messages, &work.moves, &member_inputs, work.complete);
         }
     }
 
@@ -3409,8 +3377,8 @@ impl DaemonHost {
     /// only touch a live engine and run right here.
     fn pickup_pass(
         &mut self,
-        rows: &[SessionRow],
-        messages: &[MessageRow],
+        rows: &[WorkItem],
+        messages: &[WorkMessage],
         moves: &[coding::pickup::MoveRecord],
         member_inputs: &coding::pickup::MemberInputs,
         sessions_complete: bool,
@@ -3450,7 +3418,7 @@ impl DaemonHost {
         // #EXP-2354: no new engine while the machine is short of memory;
         // the beat plans the held ones again until there is room.
         let memory_told = coding::pickup::drop_memory_held(&mut actions);
-        coding::pickup::tell_memory_held(Arc::clone(&self.pickup.ctx.trpc), memory_told);
+        coding::pickup::tell_memory_held(self.pickup.ctx.work(), memory_told);
         // #EXP-2589 (eagent coalesce.json): an idle reader's bus-only queue
         // waits for its burst to settle; a timer runs the pass it waits for.
         static BUS_TIMER: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -3624,7 +3592,7 @@ impl DaemonHost {
     ///
     /// A row another process on this machine holds (a foreground `code`) is
     /// skipped by its claim lock (EXP-229).
-    fn reconcile_rows(&self, rows: &[SessionRow], messages: &[MessageRow]) {
+    fn reconcile_rows(&self, rows: &[WorkItem], messages: &[WorkMessage]) {
         let pending = pending_session_ids(messages);
         let left_behind = std::mem::take(&mut *lock_or_recover(&self.pickup.reclaiming));
         let mut stale = Vec::new();
@@ -3669,7 +3637,7 @@ impl DaemonHost {
                     .spawn(move || {
                         let _guard = guard;
                         let continued =
-                            crate::pickup_steps::continue_mid_turn(&pickup.ctx.trpc, &pickup.device_id, &row, &deps);
+                            crate::pickup_steps::continue_mid_turn(&*pickup.ctx.work(), &pickup.device_id, &row, &deps);
                         if continued.is_err() {
                             pickup.back_off(&row.id);
                         }
@@ -3681,7 +3649,7 @@ impl DaemonHost {
             }
         }
         crate::pickup_steps::report_reclaimed(
-            Arc::clone(&self.pickup.ctx.trpc),
+            self.pickup.ctx.work(),
             self.pickup.device_id.clone(),
             unstarted,
             stale,
@@ -3694,160 +3662,12 @@ impl DaemonHost {
 /// another session posted (a child's `report`, a child asking its parent):
 /// [`coding::pickup::is_pending_input`], the pickup's own predicate, so the
 /// reconcile's Resume reads the same rows.
-fn pending_session_ids(messages: &[MessageRow]) -> HashSet<&str> {
+fn pending_session_ids(messages: &[WorkMessage]) -> HashSet<&str> {
     messages
         .iter()
         .filter(|message| coding::pickup::is_pending_input(message))
         .map(|message| message.session_id.as_str())
         .collect()
-}
-
-/// One synced `sessions` row, point-read by primary key (§5.8).
-/// #EXP-2231: the rows `coding::session_sandbox::decide` reads for `row`:
-/// this device's (`devices`, by its `device_id`) and the tree's root's owner.
-fn sandbox_rows(store: &sync::store::ShapeStore, this_device: &str, row: &SessionRow) -> coding::session_sandbox::Rows {
-    let device = read_shape_rows_where::<domain::rows::DeviceRow>(store, "devices", "device_id", &[this_device]).into_iter().next();
-    let root = row.root_id_or_self();
-    let root_user_id = if root == row.id { row.user_id.clone() } else { session_row(store, root).and_then(|root| root.user_id) };
-    coding::session_sandbox::Rows { device, root_user_id }
-}
-
-fn session_row(store: &sync::store::ShapeStore, session_id: &str) -> Option<SessionRow> {
-    let spec = sync::shapes::shape_by_name("sessions")?;
-    let row = store
-        .read_by_key(spec, &sync::protocol::RowKey::Single(session_id.to_string()))
-        .ok()??;
-    serde_json::from_value(serde_json::Value::Object(row)).ok()
-}
-
-/// A root's linked issue identifiers in link order (`session_issues` ⋈
-/// `issues`) — the branch name and the run's label. Issues not synced here
-/// are skipped.
-fn root_issue_identifiers(store: &sync::store::ShapeStore, root_id: &str) -> Vec<String> {
-    let links = read_shape_rows::<domain::rows::SessionIssueRow>(store, "session_issues");
-    ordered_issue_ids(links, root_id)
-        .into_iter()
-        .filter_map(|issue_id| issue_field(store, &issue_id, "identifier"))
-        .collect()
-}
-
-/// A root's linked issue ids in `sort_order`, ties by
-/// row id (pure, unit-tested).
-fn ordered_issue_ids(
-    links: Vec<domain::rows::SessionIssueRow>,
-    root_id: &str,
-) -> Vec<String> {
-    let order = |link: &domain::rows::SessionIssueRow| link.sort_order.unwrap_or(0.0);
-    let mut links: Vec<_> = links
-        .into_iter()
-        .filter(|link| link.session_id == root_id)
-        .collect();
-    links.sort_by(|a, b| order(a).total_cmp(&order(b)).then_with(|| a.id.cmp(&b.id)));
-    links.into_iter().map(|link| link.issue_id).collect()
-}
-
-/// Hydrate a whole shape table into row structs (§5.5 tolerant decode — an
-/// undecodable row is dropped, never fatal). A shape the sync crate has no
-/// spec for reads empty.
-pub(crate) fn read_shape_rows<T: serde::de::DeserializeOwned>(
-    store: &sync::store::ShapeStore,
-    shape: &str,
-) -> Vec<T> {
-    let Some(spec) = sync::shapes::shape_by_name(shape) else {
-        return Vec::new();
-    };
-    match store.read_all(spec) {
-        Ok(rows) => rows
-            .into_iter()
-            .filter_map(|row| serde_json::from_value(serde_json::Value::Object(row)).ok())
-            .collect(),
-        Err(err) => {
-            log::debug!("daemon sync: reading the {shape} table failed: {err}");
-            Vec::new()
-        }
-    }
-}
-
-/// #EXP-1730: the synced messages of `session_ids`, keyed by their own
-/// `session_id` (`domain::message_session::key_messages_by_session`).
-/// #EXP-1821: never the whole table: hydrating every message the team ever
-/// wrote on each pass held the daemon near 1 GB at idle.
-pub(crate) fn read_keyed_messages(store: &sync::store::ShapeStore, session_ids: &[String]) -> Vec<MessageRow> {
-    let ids: Vec<&str> = session_ids.iter().map(String::as_str).collect();
-    let messages = read_shape_rows_where::<MessageRow>(store, "messages", "session_id", &ids);
-    domain::message_session::key_messages_by_session(&messages)
-}
-
-/// #EXP-1821: [`read_shape_rows`] narrowed to the rows whose `column` is one
-/// of `values` (`ShapeStore::read_where_in`).
-pub(crate) fn read_shape_rows_where<T: serde::de::DeserializeOwned>(
-    store: &sync::store::ShapeStore,
-    shape: &str,
-    column: &str,
-    values: &[&str],
-) -> Vec<T> {
-    let Some(spec) = sync::shapes::shape_by_name(shape) else {
-        return Vec::new();
-    };
-    match store.read_where_in(spec, column, values) {
-        Ok(rows) => rows
-            .into_iter()
-            .filter_map(|row| serde_json::from_value(serde_json::Value::Object(row)).ok())
-            .collect(),
-        Err(err) => {
-            log::debug!("daemon sync: reading the {shape} table failed: {err}");
-            Vec::new()
-        }
-    }
-}
-
-/// #EXP-1821: the server's move records (`coding::pickup::move_records`)
-/// from the only two event names they read, not the whole team stream.
-/// #FEED-359: the `sessions` shape is caught up (live, no refetch in
-/// flight): only then is a row missing from it gone (`PickupInput::sessions_complete`).
-pub(crate) fn sessions_complete(store: &sync::store::ShapeStore) -> bool {
-    matches!(store.shape_state("sessions"), Ok(Some(state)) if state.is_live && !state.needs_refetch)
-}
-
-pub(crate) fn read_move_records(store: &sync::store::ShapeStore) -> Vec<coding::pickup::MoveRecord> {
-    coding::pickup::move_records(&read_shape_rows_where::<domain::rows::EventRow>(
-        store,
-        "events",
-        "name",
-        &[coding::pickup::SESSION_MOVED_EVENT, coding::pickup::SESSION_HANDED_OFF_EVENT],
-    ))
-}
-
-/// #EXP-1821: the sessions a pickup pass reads messages for. `plan` and the
-/// re-claim only ever act on a row naming this device that is not ended
-/// (launch, resume, revive, continue, re-claim) or on a session whose
-/// engine runs here (`held`: deliveries, answers, revokes, the kill's
-/// hand-off), so every other session's messages change nothing.
-pub(crate) fn pickup_session_ids(
-    rows: &[SessionRow],
-    device_id: &str,
-    held: impl IntoIterator<Item = String>,
-) -> Vec<String> {
-    let mut ids: Vec<String> = rows
-        .iter()
-        .filter(|row| row.on_device(device_id) && !row.status_is(domain::contract::SESSION_STATUS_ENDED))
-        .map(|row| row.id.clone())
-        .chain(held)
-        .collect();
-    ids.sort_unstable();
-    ids.dedup();
-    ids
-}
-
-/// One column of one issue, point-read by primary key (§5.8).
-fn issue_field(store: &sync::store::ShapeStore, issue_id: &str, column: &str) -> Option<String> {
-    let spec = sync::shapes::shape_by_name("issues")?;
-    let row = store
-        .read_by_key(spec, &sync::protocol::RowKey::Single(issue_id.to_string()))
-        .ok()??;
-    row.get(column)
-        .and_then(serde_json::Value::as_str)
-        .map(str::to_string)
 }
 
 // (the service management — install, uninstall, status — lives with the CLI command)
@@ -3882,11 +3702,11 @@ mod memory_probe {
             let store = Arc::clone(&store);
             let device = device.clone();
             kept = std::thread::spawn(move || {
-                let rows = read_shape_rows::<SessionRow>(&store, "sessions");
+                let rows = runner_core::work::items(&read_shape_rows::<SessionRow>(&store, "sessions"));
                 let (messages, moves) = if all {
                     let messages = read_shape_rows::<MessageRow>(&store, "messages");
                     let messages = domain::message_session::key_messages_by_session(&messages);
-                    let moves = coding::pickup::move_records(&read_shape_rows::<domain::rows::EventRow>(&store, "events"));
+                    let moves = backend_exponential::rows::move_records(&read_shape_rows::<domain::rows::EventRow>(&store, "events"));
                     (messages, moves)
                 } else {
                     let ids = pickup_session_ids(&rows, &device, Vec::new());
@@ -4282,28 +4102,10 @@ mod tests {
             agent_message("m-own", "s-own-reply", None),
             agent_message("m-self", "s-self", Some("s-self")),
         ];
+        let messages = runner_core::work::messages(&messages);
         let mut pending: Vec<&str> = pending_session_ids(&messages).into_iter().collect();
         pending.sort_unstable();
         assert_eq!(pending, vec!["s-person", "s-reported"]);
-    }
-
-    /// The branch and label follow the chat's link order — `sort_order`
-    /// as a number, never as text; other roots' links never leak in.
-    #[test]
-    fn a_roots_issues_come_in_link_order() {
-        let link = |id: &str, session: &str, issue: &str, order: serde_json::Value| {
-            serde_json::from_value::<domain::rows::SessionIssueRow>(serde_json::json!({
-                "id": id, "session_id": session, "issue_id": issue, "sort_order": order,
-            }))
-            .expect("link decodes")
-        };
-        let links = vec![
-            link("l1", "root", "i-ten", serde_json::json!("10")),
-            link("l2", "root", "i-two", serde_json::json!("2")),
-            link("l3", "other", "i-x", serde_json::json!("1")),
-            link("l4", "root", "i-three", serde_json::json!(3.0)),
-        ];
-        assert_eq!(ordered_issue_ids(links, "root"), vec!["i-two", "i-three", "i-ten"]);
     }
 
     /// The pickup's input shapes wake the pass, everything else is ignored
@@ -4441,26 +4243,6 @@ mod tests {
     /// The daemon's shapes are real shapes (the v2 pickup trio once
     /// #EXP-1294's specs land — until then the pipeline skips them), and
     /// deliberately NOT the desktop's whole set.
-    /// #EXP-1821: a pass reads the messages of this device's live rows and
-    /// of the engines it holds, never the whole team's.
-    #[test]
-    fn a_pass_reads_only_its_own_sessions_messages() {
-        let row = |id: &str, device: &str, status: &str| -> SessionRow {
-            serde_json::from_value(serde_json::json!({"id": id, "device_id": device, "status": status})).unwrap()
-        };
-        let rows = vec![
-            row("queued-here", "d1", "queued"),
-            row("idle-here", "d1", "idle"),
-            row("ended-here", "d1", "ended"),
-            row("elsewhere", "d2", "running"),
-            row("moved-away", "d2", "running"),
-        ];
-        assert_eq!(
-            pickup_session_ids(&rows, "d1", ["moved-away".to_string(), "idle-here".to_string()]),
-            ["idle-here", "moved-away", "queued-here"]
-        );
-    }
-
     #[test]
     fn daemon_shapes_are_a_real_subset() {
         assert!(DAEMON_SHAPES.len() < 20);
@@ -4478,46 +4260,5 @@ mod tests {
         assert!(DAEMON_SHAPES.contains(&"devices"));
     }
 
-    /// #EXP-2231: `decide`, the label and the allowed hosts from the rows the
-    /// daemon's own pipeline stored (Electric's text values).
-    #[test]
-    fn the_sandbox_reads_the_daemons_synced_device_row() {
-        use sync::protocol::{RowKey, ShapeMessage};
-        let dir = std::env::temp_dir().join(format!("exp-sandbox-rows-{}", std::process::id()));
-        let store = sync::store::ShapeStore::open(&dir.join("sync-cli.sqlite")).unwrap();
-        let insert = |value: serde_json::Value| ShapeMessage::Insert {
-            key: RowKey::Single(value["id"].as_str().unwrap().to_string()),
-            value: value.as_object().unwrap().clone(),
-        };
-        let put = |shape: &str, rows: Vec<serde_json::Value>| {
-            let spec = sync::shapes::shape_by_name(shape).unwrap();
-            store.apply_batch(spec, &rows.into_iter().map(insert).collect::<Vec<_>>(), None).unwrap();
-        };
-        put(
-            "devices",
-            vec![
-                serde_json::json!({"id": "row-1", "device_id": "dev-1", "user_id": "owner", "label": "mint", "sandbox": "true", "sandbox_hosts": "{10.0.0.5:5432,127.0.0.1:22}", "shared_team_ids": "{t1}"}),
-                serde_json::json!({"id": "row-2", "device_id": "dev-2", "user_id": "owner", "label": "other", "sandbox": "false"}),
-            ],
-        );
-        put(
-            "sessions",
-            vec![
-                serde_json::json!({"id": "root-mira", "user_id": "mira", "team_id": "t1"}),
-                serde_json::json!({"id": "root-owner", "user_id": "owner", "team_id": "t1"}),
-            ],
-        );
-        let child = |root: &str| -> SessionRow { serde_json::from_value(serde_json::json!({"id": format!("c-{root}"), "root_id": root, "parent_id": root, "user_id": "owner", "team_id": "t1"})).unwrap() };
-        let rows = sandbox_rows(&store, "dev-1", &child("root-mira"));
-        let device = rows.device.as_ref().expect("this device's row");
-        assert_eq!(device.label.as_deref(), Some("mint"));
-        assert_eq!(rows.root_user_id.as_deref(), Some("mira"));
-        assert!(coding::session_sandbox::decide(&child("root-mira"), &rows), "a teammate's tree is sandboxed");
-        assert!(!coding::session_sandbox::decide(&child("root-owner"), &sandbox_rows(&store, "dev-1", &child("root-owner"))), "the owner's own is not");
-        assert!(!coding::session_sandbox::decide(&child("root-mira"), &sandbox_rows(&store, "dev-2", &child("root-mira"))), "a device with the sandbox off");
-        // The owner's allowed hosts reach the launcher (loopback never).
-        let hosts = coding::session_sandbox::resolve_hosts(&device.sandbox_hosts);
-        assert_eq!(hosts, vec![("10.0.0.5".to_string(), "10.0.0.5:5432".parse().unwrap())]);
-        let _ = std::fs::remove_dir_all(&dir);
-    }
+
 }

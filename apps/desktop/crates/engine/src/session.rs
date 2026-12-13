@@ -42,6 +42,9 @@ pub struct EngineStart {
     /// pre-spawn) — [`start`] debug-asserts it.
     pub prepared: coding::PreparedLaunch,
     pub trpc: Arc<api::TrpcClient>,
+    /// #EXP-2750: where the run writes about its session (the backend's
+    /// sink; the Exponential backend's is the same client).
+    pub work: Arc<dyn runner_core::WorkSink>,
     pub runtime: Arc<steer::SteerRuntime>,
     pub data_dir: PathBuf,
     pub account_id: String,
@@ -212,6 +215,7 @@ impl EngineSession {
         let lifecycle = Arc::new(RunLifecycle::new(LifecycleSpec {
             // A replay owns no row: its backend never calls the server.
             trpc: Arc::new(api::TrpcClient::new("http://127.0.0.1", Arc::new(|| None))),
+            work: Arc::new(api::TrpcClient::new("http://127.0.0.1", Arc::new(|| None))),
             runtime: Arc::clone(&runtime),
             host: Arc::new(NoHost),
             kill: KillFeed::inert(),
@@ -366,6 +370,7 @@ where
     let EngineStart {
         prepared,
         trpc,
+        work,
         runtime,
         data_dir,
         // EXP-105/EXP-444 identity: carried for the hosts; the connection
@@ -395,6 +400,7 @@ where
     let attachments = crate::host::steer_localizer(&hook, &embeds);
     let lifecycle = Arc::new(RunLifecycle::new(LifecycleSpec {
         trpc,
+        work,
         runtime: Arc::clone(&runtime),
         host,
         kill,

@@ -999,7 +999,10 @@ pub struct StoredSession {
 impl StoredSession {
     /// `None` when the row names no team or starter.
     pub fn of(row: &domain::rows::SessionRow) -> Option<StoredSession> {
-        Some(StoredSession { audience: SteerAudience::of(row)?, ended: row.is_ended() })
+        Some(StoredSession {
+            audience: SteerAudience::named(row.team_id.as_deref(), row.user_id.as_deref(), row.shared)?,
+            ended: row.is_ended(),
+        })
     }
 }
 

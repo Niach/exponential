@@ -10,7 +10,7 @@
 //!
 //! Before it claims, the runner declines a job (the server dispatches it
 //! again or elsewhere) while
-//! - an update is about to restart ([`set_draining`], #EXP-2144, #EXP-2377): the restart waits for the
+//! - an update is about to restart ([`Runner::set_draining`], #EXP-2144, #EXP-2377): the restart waits for the
 //!   running jobs instead, at most until each one's timeout ([`hold_left`]);
 //! - a game runs and the settings say `pauseWhenBusy` (#EXP-2377: games only);
 //! - the host requires the namespace sandbox and this machine cannot hide the
@@ -66,12 +66,23 @@ pub struct Runner {
     /// test names its helper binary).
     pub ecode_exe: Option<PathBuf>,
     ready: OnceLock<Result<(), String>>,
+    /// #EXP-2144: an update is ready; while set, this runner claims no new
+    /// job (#EXP-2750: the runner's own, was process-wide).
+    draining: AtomicBool,
 }
 
 impl Runner {
     pub fn new(work_root: PathBuf, containment: Containment, require_hidden: bool) -> Self {
         let ecode_cache = work_root.join("ecode");
-        Self { work_root, containment, require_hidden, ecode_cache, ecode_exe: None, ready: OnceLock::new() }
+        Self {
+            work_root,
+            containment,
+            require_hidden,
+            ecode_cache,
+            ecode_exe: None,
+            ready: OnceLock::new(),
+            draining: AtomicBool::new(false),
+        }
     }
 
     /// Where the eCode job caches live (the daemon keeps its existing ones).
@@ -167,21 +178,30 @@ pub(crate) struct Live {
 
 static JOBS: LazyLock<Mutex<BTreeMap<String, Live>>> = LazyLock::new(|| Mutex::new(BTreeMap::new()));
 pub(crate) static COMMANDS: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(|| Mutex::new(HashSet::new()));
-static DRAINING: AtomicBool = AtomicBool::new(false);
 
 pub(crate) fn jobs() -> std::sync::MutexGuard<'static, BTreeMap<String, Live>> {
     JOBS.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// #EXP-2144: an update is ready; while set, no new job is claimed.
-pub fn set_draining(on: bool) {
-    if DRAINING.swap(on, Ordering::SeqCst) != on {
-        log::info!("ci runner: {}", if on { "an update waits: no new jobs" } else { "taking jobs again" });
+impl Runner {
+    /// #EXP-2144: an update is ready; while set, no new job is claimed.
+    pub fn set_draining(&self, on: bool) {
+        if self.draining.swap(on, Ordering::SeqCst) != on {
+            log::info!("ci runner: {}", if on { "an update waits: no new jobs" } else { "taking jobs again" });
+        }
     }
-}
 
-pub fn draining() -> bool {
-    DRAINING.load(Ordering::SeqCst)
+    pub fn draining(&self) -> bool {
+        self.draining.load(Ordering::SeqCst)
+    }
+
+    /// Cut every running job and hand it back to the server (`ci.release`:
+    /// it is queued again, every time: #EXP-2377). Waits up to `wait` for
+    /// the jobs to stop; the number still running then.
+    pub fn stop_all(&self, wait: Duration) -> usize {
+        self.set_draining(true);
+        stop_jobs(wait)
+    }
 }
 
 /// How many jobs run here now.
@@ -195,11 +215,9 @@ pub fn hold_left(now: Instant) -> Option<Duration> {
     jobs().values().map(|live| live.deadline.saturating_duration_since(now)).max()
 }
 
-/// Cut every running job and hand it back to the server (`ci.release`: it is
-/// queued again, every time: #EXP-2377). Waits up to `wait` for the jobs to stop; the number
-/// still running then.
-pub fn stop_all(wait: Duration) -> usize {
-    set_draining(true);
+/// Aborts every running job and waits up to `wait` for them to stop; the
+/// number still running then ([`Runner::stop_all`]).
+fn stop_jobs(wait: Duration) -> usize {
     for live in jobs().values() {
         live.abort.store(true, Ordering::SeqCst);
     }
@@ -247,7 +265,7 @@ pub(crate) fn complete(trpc: &TrpcClient, command_id: &str, ok: bool, message: &
 /// fullscreen, `An update is waiting` update, any other `Paused:` or a failure
 /// other); keep their prefixes.
 fn decline(runner: &Runner, command: &JobCommand) -> Option<(bool, String)> {
-    if draining() {
+    if runner.draining() {
         return Some((true, "An update is waiting: this runner takes no new jobs.".to_string()));
     }
     if let Err(reason) = runner.readiness() {
@@ -521,9 +539,9 @@ pub(crate) mod tests {
         let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
         let runner = Runner::new(std::env::temp_dir().join("exp-ci-decline"), Containment::default(), false);
         let command = JobCommand { job_id: "j".into(), ..Default::default() };
-        set_draining(true);
+        runner.set_draining(true);
         let declined = decline(&runner, &command);
-        set_draining(false);
+        runner.set_draining(false);
         assert!(declined.is_some_and(|(ok, message)| ok && message.contains("update")));
         assert!(decline(&runner, &command).is_none());
     }

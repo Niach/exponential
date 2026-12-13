@@ -132,7 +132,7 @@ mod tests {
         let mut messages = vec![row("other")];
         inbox.merge(&mut messages, now);
         assert_eq!(messages.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(), ["other", "m1"]);
-        assert!(crate::pickup::is_pending_input(&messages[1]));
+        assert!(crate::pickup::is_pending_input(&runner_core::WorkMessage::from(&messages[1])));
         // Still held until the Electric copy shows.
         let mut again = Vec::new();
         inbox.merge(&mut again, now);

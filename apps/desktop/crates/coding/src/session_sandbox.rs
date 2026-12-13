@@ -25,7 +25,8 @@ use std::net::{IpAddr, SocketAddr, ToSocketAddrs as _};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, RwLock};
 
-use domain::rows::{DeviceRow, SessionRow};
+use domain::rows::DeviceRow;
+use runner_core::WorkItem;
 use eagent::spawn::SpaceWrap;
 
 use crate::agent::CodingAgent;
@@ -39,7 +40,7 @@ pub struct Rows {
     pub root_user_id: Option<String>,
 }
 
-type RowsFn = Arc<dyn Fn(&SessionRow) -> Rows + Send + Sync>;
+type RowsFn = Arc<dyn Fn(&WorkItem) -> Rows + Send + Sync>;
 
 static ROWS: RwLock<Option<RowsFn>> = RwLock::new(None);
 
@@ -48,13 +49,13 @@ pub fn install_rows(rows: RowsFn) {
     *ROWS.write().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(rows);
 }
 
-pub(crate) fn rows_of(row: &SessionRow) -> Rows {
+pub(crate) fn rows_of(row: &WorkItem) -> Rows {
     let rows = ROWS.read().unwrap_or_else(|poisoned| poisoned.into_inner()).clone();
     rows.map(|rows| rows(row)).unwrap_or_default()
 }
 
 /// `sandboxed || (device.sandbox && root.user_id != device owner)`.
-pub fn decide(row: &SessionRow, rows: &Rows) -> bool {
+pub fn decide(row: &WorkItem, rows: &Rows) -> bool {
     if row.sandboxed {
         return true;
     }
@@ -64,7 +65,7 @@ pub fn decide(row: &SessionRow, rows: &Rows) -> bool {
 }
 
 /// Whether `row` runs sandboxed here, with the rows that said so.
-pub fn sandboxed(row: &SessionRow) -> (bool, Rows) {
+pub fn sandboxed(row: &WorkItem) -> (bool, Rows) {
     let rows = rows_of(row);
     (decide(row, &rows), rows)
 }
@@ -371,8 +372,8 @@ fn which(program: &Path) -> Option<PathBuf> {
 mod tests {
     use super::*;
 
-    fn row(value: serde_json::Value) -> SessionRow {
-        serde_json::from_value(value).unwrap()
+    fn row(value: serde_json::Value) -> WorkItem {
+        WorkItem::from(serde_json::from_value::<domain::rows::SessionRow>(value).unwrap())
     }
 
     fn device(sandbox: bool) -> DeviceRow {

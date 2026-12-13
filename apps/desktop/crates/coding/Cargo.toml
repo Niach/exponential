@@ -6,6 +6,9 @@ license.workspace = true
 publish = false
 
 [dependencies]
+# #EXP-2750: the runner core: the pickup plans on its `WorkItem`s and writes
+# back through its `WorkSink` / `RunSink`.
+runner-core = { path = "../runner-core" }
 # #EXP-2653: the main thread's waits name themselves in a hang.
 main-wait = { path = "../main-wait" }
 # EXP-1426: the single-account agent core (server-free); this crate re-exports

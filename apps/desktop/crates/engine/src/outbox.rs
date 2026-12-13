@@ -49,7 +49,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use api::session_device::{ListenerTree, ReplyCard, ReplyExtras, ReplyResult, SubagentRow};
-use api::ApiError;
+use runner_core::work::{WorkError, WorkSink};
 use serde_json::Value;
 use coding::sealing;
 
@@ -86,60 +86,61 @@ pub trait ConversationApi: Send + Sync + 'static {
         body: &str,
         card: Option<&Value>,
         extras: &ReplyExtras,
-    ) -> Result<ReplyResult, ApiError>;
-    fn listeners(&self, _session_id: &str) -> Result<Vec<ListenerTree>, ApiError> {
+    ) -> Result<ReplyResult, WorkError>;
+    fn listeners(&self, _session_id: &str) -> Result<Vec<ListenerTree>, WorkError> {
         Ok(Vec::new())
     }
-    fn consume(&self, session_id: &str, message_ids: &[String]) -> Result<(), ApiError>;
+    fn consume(&self, session_id: &str, message_ids: &[String]) -> Result<(), WorkError>;
     /// #EXP-1959: `sessions.noKeyHolder`, the session's one line that this
     /// device holds no key holder (`reason` = a `sealing::HolderOff` code).
-    fn no_key_holder(&self, _session_id: &str, _reason: &str) -> Result<(), ApiError> {
+    fn no_key_holder(&self, _session_id: &str, _reason: &str) -> Result<(), WorkError> {
         Ok(())
     }
     /// #EXP-1731: `sessions.subagent`, one CLI subagent edge under
     /// `session_id` (a fake that does not care records nothing).
-    fn subagent(&self, _session_id: &str, _row: &SubagentRow) -> Result<(), ApiError> {
+    fn subagent(&self, _session_id: &str, _row: &SubagentRow) -> Result<(), WorkError> {
         Ok(())
     }
 }
 
-impl ConversationApi for api::TrpcClient {
+/// #EXP-2750: the outbox over the backend's [`WorkSink`] (the Exponential
+/// backend's is the tRPC client: `sessions.reply` / `listeners` / `consume`
+/// / `subagent` / `noKeyHolder`).
+pub struct SinkConversation(pub Arc<dyn WorkSink>);
+
+impl ConversationApi for SinkConversation {
     fn reply(
         &self,
         session_id: &str,
         body: &str,
         card: Option<&Value>,
         extras: &ReplyExtras,
-    ) -> Result<ReplyResult, ApiError> {
-        api::session_device::reply_sealed(self, session_id, body, card, extras)
+    ) -> Result<ReplyResult, WorkError> {
+        self.0.reply_sealed(session_id, body, card, extras)
     }
 
-    fn listeners(&self, session_id: &str) -> Result<Vec<ListenerTree>, ApiError> {
-        api::session_device::listeners(self, session_id)
+    fn listeners(&self, session_id: &str) -> Result<Vec<ListenerTree>, WorkError> {
+        self.0.listeners(session_id)
     }
 
-    fn consume(&self, session_id: &str, message_ids: &[String]) -> Result<(), ApiError> {
-        api::session_device::consume(self, session_id, message_ids)
+    fn consume(&self, session_id: &str, message_ids: &[String]) -> Result<(), WorkError> {
+        self.0.consume(session_id, message_ids)
     }
 
-    fn subagent(&self, session_id: &str, row: &SubagentRow) -> Result<(), ApiError> {
-        api::session_device::subagent(self, session_id, row).map(|_| ())
+    fn subagent(&self, session_id: &str, row: &SubagentRow) -> Result<(), WorkError> {
+        self.0.subagent(session_id, row).map(|_| ())
     }
 
-    fn no_key_holder(&self, session_id: &str, reason: &str) -> Result<(), ApiError> {
-        api::session_device::no_key_holder(self, session_id, reason)
+    fn no_key_holder(&self, session_id: &str, reason: &str) -> Result<(), WorkError> {
+        self.0.no_key_holder(session_id, reason)
     }
 }
 
 /// A failure worth another attempt: the network, a server error, a timeout
 /// or a rate limit. Every other refusal (a 4xx, a decode error) would fail
 /// the same way again.
-pub fn retryable(err: &ApiError) -> bool {
-    match err {
-        ApiError::Transport { .. } => true,
-        ApiError::Http { status, .. } => *status >= 500 || *status == 408 || *status == 429,
-        _ => false,
-    }
+pub fn retryable(err: &WorkError) -> bool {
+    err.transient()
 }
 
 /// The card's question id, for the cards answered IN the Conversation.
@@ -625,7 +626,7 @@ fn with_retry<R>(
     closing: &AtomicBool,
     what: &str,
     until_closing: bool,
-    mut call: impl FnMut() -> Result<R, ApiError>,
+    mut call: impl FnMut() -> Result<R, WorkError>,
 ) -> Option<R> {
     let mut waits = RETRY_BACKOFF.iter();
     let last = RETRY_BACKOFF[RETRY_BACKOFF.len() - 1];
@@ -790,13 +791,13 @@ mod tests {
             body: &str,
             card: Option<&serde_json::Value>,
             extras: &ReplyExtras,
-        ) -> Result<ReplyResult, ApiError> {
+        ) -> Result<ReplyResult, WorkError> {
             self.extras.lock().unwrap().push(extras.clone());
             {
                 let mut fail = self.fail_replies.lock().unwrap();
                 if *fail > 0 {
                     *fail -= 1;
-                    return Err(ApiError::Http { status: 503, message: "down".into() });
+                    return Err(WorkError::Http { status: 503, message: "down".into() });
                 }
             }
             self.calls.lock().unwrap().push(Call::Reply(body.to_string(), card.cloned()));
@@ -804,25 +805,25 @@ mod tests {
             Ok(ReplyResult { message_id, listeners: self.trees.lock().unwrap().clone() })
         }
 
-        fn listeners(&self, _session: &str) -> Result<Vec<ListenerTree>, ApiError> {
+        fn listeners(&self, _session: &str) -> Result<Vec<ListenerTree>, WorkError> {
             *self.listener_calls.lock().unwrap() += 1;
             Ok(self.trees.lock().unwrap().clone())
         }
 
-        fn consume(&self, _session: &str, ids: &[String]) -> Result<(), ApiError> {
+        fn consume(&self, _session: &str, ids: &[String]) -> Result<(), WorkError> {
             if self.stale.as_ref().is_some_and(|stale| ids.contains(stale)) {
-                return Err(ApiError::Http { status: 400, message: "unknown message".into() });
+                return Err(WorkError::Http { status: 400, message: "unknown message".into() });
             }
             self.calls.lock().unwrap().push(Call::Consume(ids.to_vec()));
             Ok(())
         }
 
-        fn no_key_holder(&self, session: &str, reason: &str) -> Result<(), ApiError> {
+        fn no_key_holder(&self, session: &str, reason: &str) -> Result<(), WorkError> {
             self.no_key_holder.lock().unwrap().push((session.to_string(), reason.to_string()));
             Ok(())
         }
 
-        fn subagent(&self, _session: &str, row: &SubagentRow) -> Result<(), ApiError> {
+        fn subagent(&self, _session: &str, row: &SubagentRow) -> Result<(), WorkError> {
             self.calls
                 .lock()
                 .unwrap()
@@ -959,11 +960,11 @@ mod tests {
     fn a_consume_the_server_never_took_is_reported_unconsumed() {
         struct Down;
         impl ConversationApi for Down {
-            fn reply(&self, _: &str, _: &str, _: Option<&serde_json::Value>, _: &ReplyExtras) -> Result<ReplyResult, ApiError> {
+            fn reply(&self, _: &str, _: &str, _: Option<&serde_json::Value>, _: &ReplyExtras) -> Result<ReplyResult, WorkError> {
                 Ok(ReplyResult { message_id: "m".into(), listeners: Vec::new() })
             }
-            fn consume(&self, _: &str, _: &[String]) -> Result<(), ApiError> {
-                Err(ApiError::transport("offline"))
+            fn consume(&self, _: &str, _: &[String]) -> Result<(), WorkError> {
+                Err(WorkError::Transport { message: "offline".into(), offline: false })
             }
         }
         let outbox = Outbox::spawn(test_runtime(), Arc::new(Down), clear("sess-1"));
@@ -1069,11 +1070,11 @@ mod tests {
 
     #[test]
     fn only_transient_failures_retry() {
-        assert!(retryable(&ApiError::transport("offline")));
-        assert!(retryable(&ApiError::Http { status: 502, message: String::new() }));
-        assert!(retryable(&ApiError::Http { status: 429, message: String::new() }));
-        assert!(!retryable(&ApiError::Http { status: 400, message: String::new() }));
-        assert!(!retryable(&ApiError::Unauthorized));
+        assert!(retryable(&WorkError::Transport { message: "offline".into(), offline: false }));
+        assert!(retryable(&WorkError::Http { status: 502, message: String::new() }));
+        assert!(retryable(&WorkError::Http { status: 429, message: String::new() }));
+        assert!(!retryable(&WorkError::Http { status: 400, message: String::new() }));
+        assert!(!retryable(&WorkError::Unauthorized));
     }
 
     /// #EDE-97: no silent plaintext. A reply that cannot be sealed yet (no

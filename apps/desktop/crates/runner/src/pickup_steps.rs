@@ -3,7 +3,7 @@
 //! drives them from its worker thread over its own shape store, the desktop
 //! from its gpui loop over the app's collections (`ui::session_pickup`).
 
-use domain::rows::{MessageRow, SessionRow};
+use runner_core::work::{WorkItem, WorkMessage, WorkSink};
 
 /// NEW-5 / EXP-1292: a session with no engine on this device, or one
 /// re-claimed between turns — idle and not working. Stamped with this
@@ -40,7 +40,7 @@ pub fn switch_kind(account: &str) -> &'static str {
 /// the ids of its pending inputs (a person's queued messages AND another
 /// session's, EXP-1329: both plan a Resume) — any change re-opens the
 /// session to the plan.
-pub fn fingerprint<'a>(row: &SessionRow, messages: impl IntoIterator<Item = &'a MessageRow>) -> String {
+pub fn fingerprint<'a>(row: &WorkItem, messages: impl IntoIterator<Item = &'a WorkMessage>) -> String {
     let mut at = format!(
         "{}|{}",
         row.updated_at.as_deref().unwrap_or_default(),
@@ -78,7 +78,7 @@ pub enum Reclaim {
 
 /// NEW-5: re-claim `row` (`pending` = an input waits for it): the claim
 /// lock probe, then [`coding::pickup::reclaim_step`] over its run record.
-pub fn reclaim_row(data_dir: &std::path::Path, row: &SessionRow, pending: bool) -> Reclaim {
+pub fn reclaim_row(data_dir: &std::path::Path, row: &WorkItem, pending: bool) -> Reclaim {
     if !matches!(coding::pickup::ClaimLock::try_acquire(data_dir, &row.id), Ok(Some(_))) {
         log::info!("reclaim: session {} runs in another process here — skipped", row.id);
         return Reclaim::Contended;
@@ -104,16 +104,16 @@ pub fn reclaim_row(data_dir: &std::path::Path, row: &SessionRow, pending: bool) 
 
 /// NEW-5: the re-claim's reports, on a thread of their own: the never
 /// started rows settle, the ones between turns go idle.
-pub fn report_reclaimed(trpc: std::sync::Arc<api::TrpcClient>, device_id: String, unstarted: Vec<String>, idle: Vec<String>) {
+pub fn report_reclaimed(sink: std::sync::Arc<dyn WorkSink>, device_id: String, unstarted: Vec<String>, idle: Vec<String>) {
     if unstarted.is_empty() && idle.is_empty() {
         return;
     }
     std::thread::spawn(move || {
         for session_id in unstarted {
-            coding::pickup::settle_unstarted_on(&trpc, &session_id, Some(&device_id));
+            coding::pickup::settle_unstarted_on(&*sink, &session_id, Some(&device_id));
         }
         for session_id in idle {
-            if let Err(err) = api::session_device::report(&trpc, &session_id, &idle_report(&device_id)) {
+            if let Err(err) = sink.report(&session_id, &idle_report(&device_id)) {
                 log::warn!("reclaim: session {session_id} not reported idle: {err}");
             }
         }
@@ -125,9 +125,9 @@ pub fn report_reclaimed(trpc: std::sync::Arc<api::TrpcClient>, device_id: String
 /// run record here it goes idle. Blocking (the engine start). `Err` = not
 /// continued: the caller backs it off.
 pub fn continue_mid_turn(
-    trpc: &api::TrpcClient,
+    sink: &dyn WorkSink,
     device_id: &str,
-    row: &SessionRow,
+    row: &WorkItem,
     deps: &coding::pickup::PickupDeps,
 ) -> Result<(), String> {
     let id = row.id.as_str();
@@ -137,7 +137,7 @@ pub fn continue_mid_turn(
             Ok(())
         }
         Ok(false) => {
-            match api::session_device::report(trpc, id, &idle_report(device_id)) {
+            match sink.report(id, &idle_report(device_id)) {
                 Ok(()) => log::info!("reclaim: session {id} was mid-turn with no run record here — now idle"),
                 Err(err) => log::warn!("reclaim: session {id} not reported idle: {err}"),
             }

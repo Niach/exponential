@@ -38,6 +38,92 @@ pub use enet_core::sealed::{
     wrap_tree_key, BodyEnvelope, OpenStatus, OpenedBody, OpenedCard, TreeKey, SEALED_BODY_PREFIX,
 };
 
+/// #EXP-2750: a session of a tree as sealing reads it: the synced row
+/// (`domain::rows::SessionRow`) and the runner core's
+/// [`runner_core::WorkItem`] alike.
+pub trait TreeRow {
+    fn tree_id(&self) -> &str;
+    fn tree_root_id(&self) -> Option<&str>;
+    fn tree_parent_id(&self) -> Option<&str>;
+    fn tree_clear(&self) -> bool;
+    fn tree_seal(&self) -> TreeSeal<'_>;
+    fn tree_title(&self) -> Option<&str>;
+}
+
+/// A root's seal columns ([`TreeRow::tree_seal`]).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct TreeSeal<'a> {
+    pub public_key: Option<&'a str>,
+    pub epoch: Option<i64>,
+    pub rotate_epoch: Option<i64>,
+    pub sealed_title: Option<&'a str>,
+}
+
+/// #EXP-2750: one conversation line as sealing opens it: the synced row
+/// (`domain::rows::MessageRow`) and the runner core's
+/// [`runner_core::WorkMessage`] alike.
+pub trait SealedLine: Clone {
+    fn line_session_id(&self) -> &str;
+    fn line_root_id(&self) -> Option<&str>;
+    fn line_body(&self) -> Option<&str>;
+    fn line_card(&self) -> Option<&Value>;
+    fn set_line_body(&mut self, body: Option<String>);
+    fn set_line_card(&mut self, card: Option<Value>);
+}
+
+macro_rules! sealed_rows {
+    ($($row:ty, $line:ty);*) => {$(
+        impl TreeRow for $row {
+            fn tree_id(&self) -> &str {
+                &self.id
+            }
+            fn tree_root_id(&self) -> Option<&str> {
+                self.root_id.as_deref()
+            }
+            fn tree_parent_id(&self) -> Option<&str> {
+                self.parent_id.as_deref()
+            }
+            fn tree_clear(&self) -> bool {
+                self.clear_tree
+            }
+            fn tree_seal(&self) -> TreeSeal<'_> {
+                TreeSeal {
+                    public_key: self.seal_public_key.as_deref(),
+                    epoch: self.seal_epoch,
+                    rotate_epoch: self.seal_rotate_epoch,
+                    sealed_title: self.sealed_title.as_deref(),
+                }
+            }
+            fn tree_title(&self) -> Option<&str> {
+                self.title.as_deref()
+            }
+        }
+
+        impl SealedLine for $line {
+            fn line_session_id(&self) -> &str {
+                &self.session_id
+            }
+            fn line_root_id(&self) -> Option<&str> {
+                self.root_id.as_deref()
+            }
+            fn line_body(&self) -> Option<&str> {
+                self.body.as_deref()
+            }
+            fn line_card(&self) -> Option<&Value> {
+                self.card.as_ref()
+            }
+            fn set_line_body(&mut self, body: Option<String>) {
+                self.body = body;
+            }
+            fn set_line_card(&mut self, card: Option<Value>) {
+                self.card = card;
+            }
+        }
+    )*};
+}
+
+sealed_rows!(SessionRow, MessageRow; runner_core::WorkItem, runner_core::WorkMessage);
+
 /// The keyring file beside the install's eNet identity.
 pub fn keyring_path(data_dir: &Path, account_id: &str, daemon: bool) -> PathBuf {
     api::seal_keyring_path(data_dir, account_id, daemon)
@@ -197,29 +283,31 @@ impl Keyring {
     /// Learns the session → root map and the roots' current keys from the
     /// host's synced `sessions` rows (every pickup pass calls it). Returns
     /// whether a root newly asks for a rotation (#FEED-177).
-    pub fn note_sessions(&self, rows: &[SessionRow]) -> bool {
+    pub fn note_sessions<R: TreeRow>(&self, rows: &[R]) -> bool {
         let mut keys = Vec::new();
         let mut flagged = false;
         {
             let mut state = write(&self.state);
             for row in rows {
-                let root = row.root_id.as_deref().filter(|r| !r.is_empty()).unwrap_or(&row.id);
-                if state.roots.get(&row.id).map(String::as_str) != Some(root) {
-                    state.roots.insert(row.id.clone(), root.to_string());
+                let id = row.tree_id();
+                let root = row.tree_root_id().filter(|r| !r.is_empty()).unwrap_or(id);
+                if state.roots.get(id).map(String::as_str) != Some(root) {
+                    state.roots.insert(id.to_string(), root.to_string());
                 }
-                if row.is_root() && row.clear_tree {
-                    note_clear_tree(&row.id);
+                let is_root = row.tree_parent_id().is_none_or(str::is_empty);
+                if is_root && row.tree_clear() {
+                    note_clear_tree(id);
                 }
-                if row.is_root() {
-                    match row.seal_rotate_epoch.and_then(|e| u32::try_from(e).ok()) {
-                        Some(epoch) => flagged |= state.rotations.insert(row.id.clone(), epoch) != Some(epoch),
+                if is_root {
+                    match row.tree_seal().rotate_epoch.and_then(|e| u32::try_from(e).ok()) {
+                        Some(epoch) => flagged |= state.rotations.insert(id.to_string(), epoch) != Some(epoch),
                         None => {
-                            state.rotations.remove(&row.id);
+                            state.rotations.remove(id);
                         }
                     }
-                    if let (Some(key), Some(epoch)) = (row.seal_public_key.as_deref(), row.seal_epoch) {
+                    if let (Some(key), Some(epoch)) = (row.tree_seal().public_key, row.tree_seal().epoch) {
                         if let (Ok(public), Ok(epoch)) = (public_key_from_b64(key), u32::try_from(epoch)) {
-                            keys.push((row.id.clone(), epoch, public));
+                            keys.push((id.to_string(), epoch, public));
                         }
                     }
                 }
@@ -409,51 +497,115 @@ pub fn check_seal(root_id: &str, epoch: u32, public: &[u8; 32], vouch: Option<&V
     }
 }
 
-/// #EXP-1950 (install-trust.json): this install's own code while it waits
-/// for approval (`None` = trusted, or no rule): the daemon's doctor row and
-/// log say "Waiting for approval · <code>".
-static INSTALL_WAITING: RwLock<Option<String>> = RwLock::new(None);
+/// #EXP-2750: one backend's sealing state (its key holder, its preloaded
+/// keyring, its clear trees, its members' emails, its held claims): what
+/// was process-wide is a value the backend owns ([`SealContext::new`],
+/// [`activate`]). The free functions read the active backend's; the first
+/// backend of a process takes the process's own ([`context`]), so a single
+/// account behaves exactly as before.
+pub struct SealContext {
+    /// #EXP-1950 (install-trust.json): this install's own code while it
+    /// waits for approval (`None` = trusted, or no rule): the daemon's
+    /// doctor row and log say "Waiting for approval · <code>".
+    install_waiting: RwLock<Option<String>>,
+    service: RwLock<Option<Arc<dyn SealService>>>,
+    /// The install's persisted keyring, loaded from disk at boot
+    /// ([`preload`]) before its key holder runs: the holder needs a
+    /// registered install and a running eNet node (network), the reader
+    /// only the secrets it already has.
+    preloaded: RwLock<Option<Arc<Keyring>>>,
+    fallback: std::sync::OnceLock<Keyring>,
+    /// #FEED-184: this backend WILL have a seal service (its eNet node is
+    /// starting, the key holder comes once the install registers). Until it
+    /// does, writers wait for it ([`sealer`]) instead of sending in clear,
+    /// and launches still route their agents through the MCP gateway.
+    expected: AtomicBool,
+    /// #FEED-192: when the key holder started coming, while it is.
+    expected_since: RwLock<Option<Instant>>,
+    /// Moves on every install / uninstall: a swapped keyring is a change
+    /// even when its own counter reads the same as the one before (a
+    /// keyring loaded from disk starts at 0, like the empty fallback).
+    generation: AtomicU64,
+    /// #EXP-1959: the reason of the last [`holder_off`], until one is
+    /// coming again.
+    off: RwLock<Option<HolderOff>>,
+    /// #EXP-1959 (b): the claims whose keying waits for a key holder
+    /// ([`hold_claim`]).
+    held_claims: Mutex<Option<HashMap<String, HeldClaim>>>,
+    /// #EDE-97: the roots known to be CLEAR trees (`sessions.clear_tree`,
+    /// roots only, never changes), independent of the key holder (a clear
+    /// tree needs none).
+    clear: RwLock<Option<std::collections::HashSet<String>>>,
+    /// EXP-1458: the users the host's synced `users` rows name, `(id,
+    /// email)`: whom an `@email` in an engine reply mentions (the server
+    /// cannot read a sealed body, so the writer sends `mentionUserIds`).
+    /// Independent of the key service: plaintext replies name their
+    /// mentions too.
+    users: RwLock<Vec<(String, String)>>,
+}
+
+impl SealContext {
+    const fn empty() -> Self {
+        Self {
+            install_waiting: RwLock::new(None),
+            service: RwLock::new(None),
+            preloaded: RwLock::new(None),
+            fallback: std::sync::OnceLock::new(),
+            expected: AtomicBool::new(false),
+            expected_since: RwLock::new(None),
+            generation: AtomicU64::new(0),
+            off: RwLock::new(None),
+            held_claims: Mutex::new(None),
+            clear: RwLock::new(None),
+            users: RwLock::new(Vec::new()),
+        }
+    }
+
+    /// A backend's own state, empty. It lives as long as the process (a
+    /// backend is never dropped while its runs may still seal).
+    pub fn new() -> &'static SealContext {
+        Box::leak(Box::new(Self::empty()))
+    }
+
+    /// The process's own: the first backend's.
+    pub fn process() -> &'static SealContext {
+        static PROCESS: SealContext = SealContext::empty();
+        &PROCESS
+    }
+}
+
+static ACTIVE: RwLock<Option<&'static SealContext>> = RwLock::new(None);
+
+/// The active backend's sealing state ([`SealContext::process`] until one
+/// is activated).
+pub fn context() -> &'static SealContext {
+    (*read(&ACTIVE)).unwrap_or_else(SealContext::process)
+}
+
+/// Makes `ctx` the state every free function of this module reads.
+pub fn activate(ctx: &'static SealContext) {
+    *write(&ACTIVE) = Some(ctx);
+}
 
 pub fn set_install_waiting(code: Option<String>) {
-    *write(&INSTALL_WAITING) = code;
+    *write(&context().install_waiting) = code;
 }
 
 pub fn install_waiting() -> Option<String> {
-    read(&INSTALL_WAITING).clone()
+    read(&context().install_waiting).clone()
 }
-
-static SERVICE: RwLock<Option<Arc<dyn SealService>>> = RwLock::new(None);
-/// The install's persisted keyring, loaded from disk at boot ([`preload`])
-/// before its key holder runs: the holder needs a registered install and a
-/// running eNet node (network), the reader only the secrets it already has.
-static PRELOADED: RwLock<Option<Arc<Keyring>>> = RwLock::new(None);
-static FALLBACK: std::sync::OnceLock<Keyring> = std::sync::OnceLock::new();
-
-/// #FEED-184: this process WILL have a seal service (its eNet node is
-/// starting, the key holder comes once the install registers). Until it
-/// does, writers wait for it ([`sealer`]) instead of sending in clear, and
-/// launches still route their agents through the MCP gateway.
-static EXPECTED: AtomicBool = AtomicBool::new(false);
-
-/// #FEED-192: when the key holder started coming, while it is.
-static EXPECTED_SINCE: RwLock<Option<Instant>> = RwLock::new(None);
-
-/// Moves on every install / uninstall: a swapped keyring is a change even
-/// when its own counter reads the same as the one before (a keyring loaded
-/// from disk starts at 0, like the empty fallback).
-static GENERATION: AtomicU64 = AtomicU64::new(0);
 
 /// Installs the process's seal service (the key holder, once registered).
 pub fn install(service: Arc<dyn SealService>) {
-    *write(&SERVICE) = Some(service);
-    GENERATION.fetch_add(1, Ordering::SeqCst);
+    *write(&context().service) = Some(service);
+    context().generation.fetch_add(1, Ordering::SeqCst);
 }
 
 /// Removes it (sign-out); nothing seals or opens afterwards.
 pub fn uninstall() {
-    *write(&SERVICE) = None;
-    GENERATION.fetch_add(1, Ordering::SeqCst);
-    *HELD_CLAIMS.lock().unwrap_or_else(|p| p.into_inner()) = None;
+    *write(&context().service) = None;
+    context().generation.fetch_add(1, Ordering::SeqCst);
+    *context().held_claims.lock().unwrap_or_else(|p| p.into_inner()) = None;
 }
 
 /// The keyring persisted at `path`, loaded now and made the process's
@@ -462,22 +614,22 @@ pub fn uninstall() {
 /// after a launch instead of once the install registered. Idempotent per
 /// path; another path (an account switch) replaces it.
 pub fn preload(path: PathBuf) -> Arc<Keyring> {
-    if let Some(keyring) = read(&PRELOADED).as_ref().filter(|k| k.path() == Some(path.as_path())) {
+    if let Some(keyring) = read(&context().preloaded).as_ref().filter(|k| k.path() == Some(path.as_path())) {
         return Arc::clone(keyring);
     }
     let keyring = Arc::new(Keyring::load(path));
-    *write(&PRELOADED) = Some(Arc::clone(&keyring));
-    GENERATION.fetch_add(1, Ordering::SeqCst);
+    *write(&context().preloaded) = Some(Arc::clone(&keyring));
+    context().generation.fetch_add(1, Ordering::SeqCst);
     keyring
 }
 
 /// Drops the preloaded keyring of `path` (sign-out); another path's stays.
 pub fn unload(path: &Path) {
-    let mut preloaded = write(&PRELOADED);
+    let mut preloaded = write(&context().preloaded);
     if preloaded.as_ref().is_some_and(|k| k.path() == Some(path)) {
         *preloaded = None;
         drop(preloaded);
-        GENERATION.fetch_add(1, Ordering::SeqCst);
+        context().generation.fetch_add(1, Ordering::SeqCst);
     }
 }
 
@@ -489,16 +641,16 @@ pub fn cached_secret(root_id: &str, epoch: u32) -> Option<[u8; 32]> {
 }
 
 pub fn service() -> Option<Arc<dyn SealService>> {
-    read(&SERVICE).clone()
+    read(&context().service).clone()
 }
 
 /// #FEED-184: marks (or clears) a key holder as coming: set when the
 /// install's eNet node starts, cleared when it stops or can never register.
 pub fn expect_service(expected: bool) {
-    EXPECTED.store(expected, Ordering::SeqCst);
-    *write(&EXPECTED_SINCE) = expected.then(Instant::now);
+    context().expected.store(expected, Ordering::SeqCst);
+    *write(&context().expected_since) = expected.then(Instant::now);
     if expected {
-        *write(&OFF) = None;
+        *write(&context().off) = None;
     }
 }
 
@@ -543,23 +695,20 @@ impl HolderOff {
     }
 }
 
-/// #EXP-1959: the reason of the last [`holder_off`], until one is coming again.
-static OFF: RwLock<Option<HolderOff>> = RwLock::new(None);
-
 /// #EXP-1959: eNet gave up for `reason`: no key holder comes in this
 /// process ([`expect_service`] `false`, plus why).
 pub fn holder_off(reason: HolderOff) {
     expect_service(false);
-    *write(&OFF) = Some(reason);
+    *write(&context().off) = Some(reason);
 }
 
 /// #EXP-1959: why no key holder runs nor comes in this process, when eNet
 /// said so ([`holder_off`]); `None` while one runs or is coming.
 pub fn holder_off_reason() -> Option<HolderOff> {
-    if service().is_some() || EXPECTED.load(Ordering::SeqCst) {
+    if service().is_some() || context().expected.load(Ordering::SeqCst) {
         return None;
     }
-    *read(&OFF)
+    *read(&context().off)
 }
 
 /// #FEED-192: this process has no key holder, and none is about to arrive
@@ -569,12 +718,12 @@ pub fn key_holder_missing() -> bool {
     if service().is_some() {
         return false;
     }
-    read(&EXPECTED_SINCE).map_or(true, |since| since.elapsed() >= SERVICE_WAIT)
+    read(&context().expected_since).map_or(true, |since| since.elapsed() >= SERVICE_WAIT)
 }
 
 /// A seal service is installed, or one is coming ([`expect_service`]).
 pub fn service_expected() -> bool {
-    EXPECTED.load(Ordering::SeqCst) || service().is_some()
+    context().expected.load(Ordering::SeqCst) || service().is_some()
 }
 
 /// #FEED-184: how long a writer waits for an expected key holder (a boot
@@ -597,7 +746,7 @@ pub fn sealer() -> Result<Arc<dyn SealService>, SealError> {
     if let Some(service) = service() {
         return Ok(service);
     }
-    if !EXPECTED.load(Ordering::SeqCst) {
+    if !context().expected.load(Ordering::SeqCst) {
         return Err(SealError::NoService);
     }
     let deadline = Instant::now() + Duration::from_millis(SERVICE_WAIT_MS.load(Ordering::SeqCst));
@@ -605,7 +754,7 @@ pub fn sealer() -> Result<Arc<dyn SealService>, SealError> {
         if let Some(service) = service() {
             return Ok(service);
         }
-        if !EXPECTED.load(Ordering::SeqCst) {
+        if !context().expected.load(Ordering::SeqCst) {
             return Err(SealError::NoService);
         }
         let left = deadline.saturating_duration_since(Instant::now());
@@ -622,17 +771,16 @@ pub fn sealer() -> Result<Arc<dyn SealService>, SealError> {
 /// ([`seal_body_for_session`] / [`seal_card_for_session`]), so the re-seal
 /// still lands while no agent reply follows the first message.
 type HeldClaim = Box<dyn FnOnce() + Send>;
-static HELD_CLAIMS: Mutex<Option<HashMap<String, HeldClaim>>> = Mutex::new(None);
 
 /// Holds `session_id`'s claim work until a key holder runs (a later hold
 /// of the same session replaces it).
 pub fn hold_claim(session_id: &str, run: HeldClaim) {
-    HELD_CLAIMS.lock().unwrap_or_else(|p| p.into_inner()).get_or_insert_with(Default::default).insert(session_id.to_string(), run);
+    context().held_claims.lock().unwrap_or_else(|p| p.into_inner()).get_or_insert_with(Default::default).insert(session_id.to_string(), run);
 }
 
 /// Whether `session_id`'s claim work still waits for a key holder.
 pub fn claim_held(session_id: &str) -> bool {
-    HELD_CLAIMS.lock().unwrap_or_else(|p| p.into_inner()).as_ref().is_some_and(|held| held.contains_key(session_id))
+    context().held_claims.lock().unwrap_or_else(|p| p.into_inner()).as_ref().is_some_and(|held| held.contains_key(session_id))
 }
 
 /// Runs `session_id`'s held claim work once a key holder is up (waited for
@@ -643,7 +791,7 @@ fn run_held_claim(session_id: &str) -> Result<(), SealError> {
         return Ok(());
     }
     sealer()?;
-    let run = HELD_CLAIMS.lock().unwrap_or_else(|p| p.into_inner()).as_mut().and_then(|held| held.remove(session_id));
+    let run = context().held_claims.lock().unwrap_or_else(|p| p.into_inner()).as_mut().and_then(|held| held.remove(session_id));
     if let Some(run) = run {
         run();
     }
@@ -664,10 +812,10 @@ fn with_keyring<R>(f: impl FnOnce(&Keyring) -> R) -> R {
     if let Some(service) = service() {
         return f(service.keyring());
     }
-    let preloaded = read(&PRELOADED).clone();
+    let preloaded = read(&context().preloaded).clone();
     match preloaded {
         Some(keyring) => f(&keyring),
-        None => f(FALLBACK.get_or_init(Keyring::in_memory)),
+        None => f(context().fallback.get_or_init(Keyring::in_memory)),
     }
 }
 
@@ -694,50 +842,39 @@ pub fn can_open_tree(root_id: &str, epoch: Option<u32>) -> bool {
     held() || (epoch.is_none() && !tree_keyed(root_id) && service.makes_keys())
 }
 
-/// #EDE-97: the roots known to be CLEAR trees (`sessions.clear_tree`, roots
-/// only, never changes): process-global, independent of the key holder (a
-/// clear tree needs none).
-static CLEAR: RwLock<Option<std::collections::HashSet<String>>> = RwLock::new(None);
-
 /// Records `root_id` as a clear tree (the synced row says `clear_tree`).
 pub fn note_clear_tree(root_id: &str) {
     if root_id.is_empty() || tree_clear(root_id) {
         return;
     }
-    write(&CLEAR).get_or_insert_with(Default::default).insert(root_id.to_string());
+    write(&context().clear).get_or_insert_with(Default::default).insert(root_id.to_string());
 }
 
 /// #EDE-97: `root_id` is a clear tree: plaintext is its legal wire, nobody
 /// keys it.
 pub fn tree_clear(root_id: &str) -> bool {
-    read(&CLEAR).as_ref().is_some_and(|clear| clear.contains(root_id))
+    read(&context().clear).as_ref().is_some_and(|clear| clear.contains(root_id))
 }
 
 /// [`Keyring::changed`] of the installed keyring, moved by every service
 /// swap too: the persisted keys a holder brings at boot re-open the rows
 /// locked before it registered, not its first `sessionKeys.mine` pull.
 pub fn changed() -> u64 {
-    (GENERATION.load(Ordering::SeqCst) << 40).wrapping_add(with_keyring(Keyring::changed))
+    (context().generation.load(Ordering::SeqCst) << 40).wrapping_add(with_keyring(Keyring::changed))
 }
 
 /// Feeds the synced `sessions` rows (session → root, current keys).
-pub fn note_sessions(rows: &[SessionRow]) {
+pub fn note_sessions<R: TreeRow>(rows: &[R]) {
     // #FEED-177: a newly flagged root rotates in the holder's next pass.
     if with_keyring(|keyring| keyring.note_sessions(rows)) {
         wake_holder();
     }
 }
 
-/// EXP-1458: the users the host's synced `users` rows name, `(id, email)`:
-/// whom an `@email` in an engine reply mentions (the server cannot read a
-/// sealed body, so the writer sends `mentionUserIds`). Independent of the
-/// key service: plaintext replies name their mentions too.
-static USERS: RwLock<Vec<(String, String)>> = RwLock::new(Vec::new());
-
 /// Feeds the synced `users` rows (each pickup pass; replaces the set).
 pub fn note_users(users: impl IntoIterator<Item = (String, String)>) {
     let users: Vec<(String, String)> = users.into_iter().collect();
-    let mut known = USERS.write().unwrap_or_else(|p| p.into_inner());
+    let mut known = context().users.write().unwrap_or_else(|p| p.into_inner());
     if *known != users {
         *known = users;
     }
@@ -746,7 +883,7 @@ pub fn note_users(users: impl IntoIterator<Item = (String, String)>) {
 /// The user ids `text` mentions (`@email`, resolved against [`note_users`];
 /// unknown emails dropped, each user once).
 pub fn mention_user_ids(text: &str) -> Vec<String> {
-    let users = read(&USERS);
+    let users = read(&context().users);
     domain::sealed::mention_user_ids(text, users.iter().map(|(id, email)| (id.as_str(), email.as_str())))
 }
 
@@ -1300,36 +1437,36 @@ pub const LOCKED_TEXT: &str = "[encrypted content this device cannot open yet]";
 /// A message row with its body and card opened (the agent-facing copy).
 /// Content this install cannot open reads [`LOCKED_TEXT`]; a locked card
 /// keeps its clear part.
-pub fn open_message(message: &MessageRow) -> MessageRow {
+pub fn open_message<M: SealedLine>(message: &M) -> M {
     open_message_keyed(message).0
 }
 
 /// [`open_message`], plus whether a part stayed shut for want of its key
 /// (`noKey`: the key may still arrive, #EXP-2086), as opposed to content
 /// that can never open here (a newer version, broken).
-pub fn open_message_keyed(message: &MessageRow) -> (MessageRow, bool) {
-    let sealed_body = message.body.as_deref().is_some_and(|b| b.starts_with(SEALED_BODY_PREFIX));
-    let sealed_card = message.card.as_ref().is_some_and(|c| c.get("sealed").is_some());
+pub fn open_message_keyed<M: SealedLine>(message: &M) -> (M, bool) {
+    let sealed_body = message.line_body().is_some_and(|b| b.starts_with(SEALED_BODY_PREFIX));
+    let sealed_card = message.line_card().is_some_and(|c| c.get("sealed").is_some());
     if !sealed_body && !sealed_card {
         return (message.clone(), false);
     }
     let root = message
-        .root_id
-        .clone()
+        .line_root_id()
         .filter(|r| !r.is_empty())
-        .or_else(|| root_of(&message.session_id))
-        .unwrap_or_else(|| message.session_id.clone());
+        .map(str::to_string)
+        .or_else(|| root_of(message.line_session_id()))
+        .unwrap_or_else(|| message.line_session_id().to_string());
     let mut out = message.clone();
     let mut no_key = false;
     if sealed_body {
-        let opened = open_body(&root, message.body_text());
+        let opened = open_body(&root, message.line_body().unwrap_or_default());
         no_key |= opened.status == OpenStatus::NoKey;
-        out.body = Some(opened.text.unwrap_or_else(|| LOCKED_TEXT.to_string()));
+        out.set_line_body(Some(opened.text.unwrap_or_else(|| LOCKED_TEXT.to_string())));
     }
-    if let (true, Some(card)) = (sealed_card, message.card.as_ref()) {
+    if let (true, Some(card)) = (sealed_card, message.line_card()) {
         let opened = open_card(&root, card);
         no_key |= opened.status == OpenStatus::NoKey;
-        out.card = Some(opened.card);
+        out.set_line_card(Some(opened.card));
     }
     (out, no_key)
 }
@@ -1340,15 +1477,15 @@ pub fn open_messages(messages: &[MessageRow]) -> Vec<MessageRow> {
 }
 
 /// A session's title: the opened `sealed_title`, else the plaintext title.
-pub fn open_session_title(row: &SessionRow) -> Option<String> {
-    let sealed = row.sealed_title.as_deref().filter(|t| !t.is_empty());
+pub fn open_session_title<R: TreeRow>(row: &R) -> Option<String> {
+    let sealed = row.tree_seal().sealed_title.filter(|t| !t.is_empty());
     if let Some(sealed) = sealed {
-        let root = row.root_id.as_deref().filter(|r| !r.is_empty()).unwrap_or(&row.id);
+        let root = row.tree_root_id().filter(|r| !r.is_empty()).unwrap_or(row.tree_id());
         if let Some(text) = open_body_text(root, sealed) {
             return Some(text);
         }
     }
-    row.title.clone()
+    row.tree_title().map(str::to_string)
 }
 
 /// The rows with their titles opened (`title` = the opened sealed title).
@@ -1775,9 +1912,9 @@ mod tests {
             assert_eq!(keyring.root_of("child").as_deref(), Some("root-1"), "{name}");
             // Another account's node stopping leaves it; its own sign-out drops it.
             unload(&dir.join("other"));
-            assert!(read(&PRELOADED).is_some(), "{name}");
+            assert!(read(&context().preloaded).is_some(), "{name}");
             unload(&path);
-            assert!(read(&PRELOADED).is_none(), "{name}");
+            assert!(read(&context().preloaded).is_none(), "{name}");
         }
         let _ = std::fs::remove_dir_all(&dir);
     }

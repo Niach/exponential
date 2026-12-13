@@ -278,8 +278,10 @@ pub(crate) fn make_deps(
     store
         .set("acct", SecretKind::PersonalApiKeyPurpose, api::users::AGENT_KEY_PURPOSE)
         .unwrap();
+    let trpc = Arc::new(TrpcClient::new(base, Arc::new(StaticToken("tok".into()))));
     CodingDeps {
-        trpc: Arc::new(TrpcClient::new(base, Arc::new(StaticToken("tok".into())))),
+        work: Arc::clone(&trpc) as _,
+        trpc,
         token_store: Arc::new(store),
         account_id: "acct".to_string(),
         settings: Settings {

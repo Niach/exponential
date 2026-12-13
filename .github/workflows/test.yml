@@ -383,7 +383,8 @@ jobs:
       # `cargo test` stays in release-suite.yml); #EDE-55: the Local desktop
       # store, its parity replay and the api Transport seam; the CLI's own
       # tests (exp-cli: unit + `tests/data_dir.rs`, EXP_DATA_DIR isolation) and
-      # its host loop's (#EXP-2749: runner, the library the desktop shares);
+      # its host loop's (#EXP-2749: runner, the library the desktop shares;
+      # #EXP-2750: runner-core, its Backend facets, and backend-exponential);
       # #EXP-1616: git-remote-exp (real git against a stand-in server: push,
       # clone, the forge jobs, and backup → wipe → restore). #FEED-244: the
       # app-screen renderer (a real headless render) and the updater (its
@@ -424,7 +425,7 @@ jobs:
         run: >-
           cargo nextest run --locked --no-fail-fast
           -p ecore -p ecode-core -p ecode -p eengine -p eengine-core -p eengine-express -p eengine-gates -p eengine-ffi -p eengine-desktop -p eengine-runner -p eengine-bundle -p erechner-sample
-          -p eagent -p history-index -p coding -p ui -p engine -p elocal -p api -p exp-http -p exp-cli -p runner -p git-remote-exp -p eui-shot -p updater
+          -p eagent -p history-index -p coding -p ui -p engine -p elocal -p api -p exp-http -p exp-cli -p runner -p runner-core -p backend-exponential -p git-remote-exp -p eui-shot -p updater
           -p epilot -p epilot-screen -p emcp -p enet-core -p exponential-net-ffi -p steer -p etalk -p ci-runner -p cloud-host
           --features eengine/sqlite,eengine/hub,eengine-ffi/hub,eagent/local-model,ecode/github,ecode/exponential,ecode/workflows,emcp/codemode
           -E 'kind(lib) | (package(eagent) & binary(dependency_gate)) | not (package(eagent) | package(coding) | package(ui) | package(enet-core) | package(steer) | (package(exponential-net-ffi) & binary(facade)) | test(the_sweep_skips_a_download_in_progress_elsewhere))'

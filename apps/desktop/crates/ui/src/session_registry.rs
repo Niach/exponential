@@ -161,8 +161,8 @@ pub(crate) fn remove(data_dir: &Path, session_id: &str) {
 /// session — generic over the payload, which only the error half decides.
 /// Resolved (2xx, or a 4xx meaning swept/foreign) drops the entry; anything
 /// else (transport, 5xx, 401, and the 426 min-version gate —
-/// `ApiError::UpgradeRequired`) keeps it for the next launch's reconcile.
-fn on_end_outcome<T>(data_dir: &Path, session_id: &str, result: &Result<T, api::ApiError>) {
+/// `WorkError::UpgradeRequired`) keeps it for the next launch's reconcile.
+fn on_end_outcome<T>(data_dir: &Path, session_id: &str, result: &Result<T, runner_core::WorkError>) {
     if end_outcome_resolves(result) {
         remove(data_dir, session_id);
     } else if let Err(err) = result {
@@ -317,10 +317,10 @@ fn process_is_alive(pid: u32) -> bool {
 /// row already swept, 403 = not ours anymore after an EXP-105 resurrection —
 /// our end can never succeed, stop retrying); transport / 401 / 5xx
 /// (mid-deploy) keep the entry for the next sign-in.
-pub(crate) fn end_outcome_resolves<T>(result: &Result<T, api::ApiError>) -> bool {
+pub(crate) fn end_outcome_resolves<T>(result: &Result<T, runner_core::WorkError>) -> bool {
     match result {
         Ok(_) => true,
-        Err(api::ApiError::Http { status, .. }) => (400..500).contains(status),
+        Err(runner_core::WorkError::Http { status, .. }) => (400..500).contains(status),
         Err(_) => false,
     }
 }
@@ -662,20 +662,20 @@ mod tests {
     fn end_outcome_resolution_matrix() {
         assert!(end_outcome_resolves(&Ok(())));
         for status in [400u16, 403, 404] {
-            assert!(end_outcome_resolves::<()>(&Err(api::ApiError::Http {
+            assert!(end_outcome_resolves::<()>(&Err(runner_core::WorkError::Http {
                 status,
                 message: String::new(),
             })));
         }
-        assert!(!end_outcome_resolves::<()>(&Err(api::ApiError::Http {
+        assert!(!end_outcome_resolves::<()>(&Err(runner_core::WorkError::Http {
             status: 500,
             message: String::new(),
         })));
-        assert!(!end_outcome_resolves::<()>(&Err(api::ApiError::transport("refused"))));
-        assert!(!end_outcome_resolves::<()>(&Err(api::ApiError::Unauthorized)));
+        assert!(!end_outcome_resolves::<()>(&Err(runner_core::WorkError::Transport { message: "refused".into(), offline: false })));
+        assert!(!end_outcome_resolves::<()>(&Err(runner_core::WorkError::Unauthorized)));
         // EXP-640: the min-version gate rejects the CALL, not the session —
         // the row is still `running` and must stay recorded.
-        assert!(!end_outcome_resolves::<()>(&Err(api::ApiError::UpgradeRequired)));
+        assert!(!end_outcome_resolves::<()>(&Err(runner_core::WorkError::UpgradeRequired)));
     }
 
     #[test]
@@ -685,12 +685,12 @@ mod tests {
 
         // EXP-640: a 426-gated end (the superseded build's quit-time sweep)
         // keeps the entry for the relaunched build's reconcile.
-        on_end_outcome::<()>(&dir.path, "sess-1", &Err(api::ApiError::UpgradeRequired));
+        on_end_outcome::<()>(&dir.path, "sess-1", &Err(runner_core::WorkError::UpgradeRequired));
         assert_eq!(session_ids_for_account(&dir.path, "acct-1"), vec!["sess-1"]);
         on_end_outcome::<()>(
             &dir.path,
             "sess-1",
-            &Err(api::ApiError::transport("refused")),
+            &Err(runner_core::WorkError::Transport { message: "refused".into(), offline: false }),
         );
         assert_eq!(session_ids_for_account(&dir.path, "acct-1"), vec!["sess-1"]);
 
@@ -703,13 +703,13 @@ mod tests {
         on_end_outcome::<()>(
             &dir.path,
             "sess-2",
-            &Err(api::ApiError::Http {
+            &Err(runner_core::WorkError::Http {
                 status: 404,
                 message: String::new(),
             }),
         );
         assert!(session_ids_for_account(&dir.path, "acct-1").is_empty());
         // Unknown ids are a no-op either way.
-        on_end_outcome::<()>(&dir.path, "sess-unknown", &Err(api::ApiError::Unauthorized));
+        on_end_outcome::<()>(&dir.path, "sess-unknown", &Err(runner_core::WorkError::Unauthorized));
     }
 }

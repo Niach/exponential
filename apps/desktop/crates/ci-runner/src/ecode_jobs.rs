@@ -38,7 +38,7 @@ use api::TrpcClient;
 use serde_json::{json, Value};
 
 use crate::sandbox::{helper_argv, scope_args, scope_mode};
-use crate::{complete, draining, jobs, Live, Runner, COMMANDS};
+use crate::{complete, jobs, Live, Runner, COMMANDS};
 
 /// The cap that makes the server pick this machine for jobs.
 pub const ECODE_JOBS_CAP: &str = "ecode-jobs";
@@ -186,7 +186,7 @@ pub fn decline(runner: &Runner, command: &EcodeCommand, busy: Option<&str>) -> O
     if !pausable(&command.op) {
         return None;
     }
-    if draining() {
+    if runner.draining() {
         return Some("An update is waiting: this runner takes no new jobs.".to_string());
     }
     match busy {
@@ -203,7 +203,7 @@ fn run(runner: &Runner, server: &str, command_id: &str, command: &EcodeCommand) 
         match decline(runner, command, busy) {
             None => break None,
             // Only a busy machine is worth waiting for.
-            Some(reason) if busy.is_some() && !draining() && started.elapsed() < PAUSE_MAX => {
+            Some(reason) if busy.is_some() && !runner.draining() && started.elapsed() < PAUSE_MAX => {
                 if started.elapsed() < PAUSE_POLL {
                     log::info!("ecode job {} ({}): {reason} Waiting.", command_id, command.op);
                 }
@@ -458,9 +458,9 @@ mod tests {
         let unpaused = EcodeCommand { pause_when_busy: false, ..compose.clone() };
         assert!(decline(&runner, &unpaused, Some("a game is running")).is_none());
         // An update waits: no new heavy job, reads still answer.
-        crate::set_draining(true);
+        runner.set_draining(true);
         let draining = (decline(&runner, &compose, None), decline(&runner, &read, None));
-        crate::set_draining(false);
+        runner.set_draining(false);
         assert!(draining.0.is_some_and(|r| r.contains("update")));
         assert!(draining.1.is_none());
     }

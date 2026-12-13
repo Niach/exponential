@@ -1,0 +1,124 @@
+//! The host process's own files: the daemon's pidfile and the running
+//! binary (#EXP-2750: moved here from `runner::daemon` and
+//! `runner::self_update`, so a backend's host-side parts (its member spaces)
+//! read them without the host loop).
+
+use std::path::{Path, PathBuf};
+
+/// The daemon's pidfile.
+pub fn pidfile(data_dir: &Path) -> PathBuf {
+    data_dir.join("cli-daemon.pid")
+}
+
+/// The running daemon's pid, liveness- AND identity-checked. The pidfile
+/// survives an unclean shutdown (power loss, OOM SIGKILL, hard reboot), and
+/// after a reboot the recorded pid can belong to ANY live same-user process
+/// — `kill(pid, 0)` alone then blocks startup forever (and lets `uninstall`
+/// signal an innocent process), so a live pid only counts when it still
+/// looks like our binary.
+pub fn daemon_pid(data_dir: &Path) -> Option<u32> {
+    let raw = std::fs::read_to_string(pidfile(data_dir)).ok()?;
+    let pid: u32 = raw.trim().parse().ok()?;
+    (pid_alive(pid) && pid_is_exponential(pid)).then_some(pid)
+}
+
+#[cfg(unix)]
+fn pid_alive(pid: u32) -> bool {
+    unsafe { libc::kill(pid as i32, 0) == 0 }
+}
+
+/// #EXP-2753: no signal 0 on Windows: `tasklist` names the pid when it
+/// runs (`coding::process::is_alive`'s rule; one that cannot run at all
+/// reads alive).
+#[cfg(not(unix))]
+fn pid_alive(pid: u32) -> bool {
+    use std::os::windows::process::CommandExt as _;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    if pid == 0 {
+        return false;
+    }
+    let Ok(output) = std::process::Command::new("tasklist")
+        .args(["/FI", &format!("PID eq {pid}"), "/NH"])
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+    else {
+        return true;
+    };
+    if !output.status.success() {
+        return true;
+    }
+    let wanted = pid.to_string();
+    String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .filter(|line| !line.trim_start().starts_with("INFO:"))
+        .any(|line| line.split_whitespace().any(|field| field == wanted))
+}
+
+/// Best-effort process-identity probe: does `pid` run an executable named
+/// `exponential`? Fails OPEN (true) when the identity cannot be read — a
+/// pid racing its own exit or a /proc-less mount must keep the conservative
+/// "a daemon is already running" behavior, never yield two daemons.
+fn pid_is_exponential(pid: u32) -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        // /proc/<pid>/comm is the executable name truncated to 15 bytes —
+        // "exponential" (11) fits whole.
+        match std::fs::read_to_string(format!("/proc/{pid}/comm")) {
+            Ok(comm) => comm.trim() == "exponential",
+            Err(_) => true,
+        }
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let mut buf = [0u8; libc::PROC_PIDPATHINFO_MAXSIZE as usize];
+        let len = unsafe {
+            libc::proc_pidpath(
+                pid as libc::c_int,
+                buf.as_mut_ptr() as *mut libc::c_void,
+                buf.len() as u32,
+            )
+        };
+        if len <= 0 {
+            return true;
+        }
+        let path = String::from_utf8_lossy(&buf[..len as usize]).into_owned();
+        Path::new(&path)
+            .file_name()
+            .is_none_or(|name| name == "exponential")
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    {
+        let _ = pid;
+        true
+    }
+}
+
+/// The path this binary lives at, healed of Linux's post-replace artifact
+/// (EXP-414): once the installer renames the new binary over the running
+/// one, `/proc/self/exe` — and so `std::env::current_exe()` — reads
+/// `<path> (deleted)`. Left as-is, the re-exec after an install fails with
+/// ENOENT (the daemon keeps running the OLD version, so the update loops),
+/// and a NEXT install writes a literal `exponential (deleted)` file next to
+/// the real binary. Strip the suffix whenever the raw path is gone and the
+/// stripped sibling exists.
+pub fn running_exe() -> std::io::Result<std::path::PathBuf> {
+    Ok(heal_deleted_suffix(std::env::current_exe()?))
+}
+
+pub fn heal_deleted_suffix(path: std::path::PathBuf) -> std::path::PathBuf {
+    const SUFFIX: &str = " (deleted)";
+    let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
+        return path;
+    };
+    let Some(stripped) = name.strip_suffix(SUFFIX) else {
+        return path;
+    };
+    // Prefer the stripped sibling even when a literal `… (deleted)` file
+    // exists — a previous unfixed build may have installed one.
+    let healed = path.with_file_name(stripped);
+    if healed.exists() {
+        healed
+    } else {
+        path
+    }
+}

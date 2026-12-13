@@ -205,10 +205,10 @@ pub fn sessions_owned_by(data_dir: &Path, pid: u32) -> usize {
 /// transport/401/5xx — and the 426 min-version gate, `UpgradeRequired`, which
 /// rejects the CALL while the row stays `running` — keep it for the next
 /// start's reconcile.
-pub fn end_outcome_resolves(result: &Result<(), api::ApiError>) -> bool {
+pub fn end_outcome_resolves(result: &Result<(), runner_core::WorkError>) -> bool {
     match result {
         Ok(_) => true,
-        Err(api::ApiError::Http { status, .. }) => (400..500).contains(status),
+        Err(runner_core::WorkError::Http { status, .. }) => (400..500).contains(status),
         Err(_) => false,
     }
 }
@@ -219,7 +219,7 @@ pub fn end_outcome_resolves(result: &Result<(), api::ApiError>) -> bool {
 pub fn apply_end_outcome(
     data_dir: &Path,
     session_id: &str,
-    result: &Result<(), api::ApiError>,
+    result: &Result<(), runner_core::WorkError>,
 ) {
     if end_outcome_resolves(result) {
         remove(data_dir, session_id);
@@ -422,17 +422,17 @@ mod tests {
     fn end_outcome_resolution_matrix() {
         assert!(end_outcome_resolves(&Ok(())));
         for status in [400u16, 403, 404] {
-            assert!(end_outcome_resolves(&Err(api::ApiError::Http {
+            assert!(end_outcome_resolves(&Err(runner_core::WorkError::Http {
                 status,
                 message: String::new(),
             })));
         }
-        assert!(!end_outcome_resolves(&Err(api::ApiError::Http {
+        assert!(!end_outcome_resolves(&Err(runner_core::WorkError::Http {
             status: 500,
             message: String::new(),
         })));
-        assert!(!end_outcome_resolves(&Err(api::ApiError::transport("refused"))));
-        assert!(!end_outcome_resolves(&Err(api::ApiError::Unauthorized)));
-        assert!(!end_outcome_resolves(&Err(api::ApiError::UpgradeRequired)));
+        assert!(!end_outcome_resolves(&Err(runner_core::WorkError::Transport { message: "refused".into(), offline: false })));
+        assert!(!end_outcome_resolves(&Err(runner_core::WorkError::Unauthorized)));
+        assert!(!end_outcome_resolves(&Err(runner_core::WorkError::UpgradeRequired)));
     }
 }

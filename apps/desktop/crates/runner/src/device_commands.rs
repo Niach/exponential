@@ -117,8 +117,11 @@ pub fn app_shot(trpc: &Arc<api::TrpcClient>, claims: &Claims, command: &api::dev
 
 /// #FEED-295: one side of a device-to-device transfer, on this account's
 /// eNet node; its task completes the command.
-pub fn file_transfer(command: &api::devices::PendingCommand) -> Answer {
-    match steer::file_transfer::dispatch(command) {
+pub fn file_transfer(
+    transfers: Option<&steer::file_transfer::FileTransfers>,
+    command: &api::devices::PendingCommand,
+) -> Answer {
+    match steer::file_transfer::dispatch(transfers, command) {
         None => Answer::Spawned,
         Some((ok, message)) => Answer::Now(ok, message),
     }

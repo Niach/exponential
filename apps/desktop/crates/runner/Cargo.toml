@@ -14,6 +14,10 @@ license.workspace = true
 publish = false
 
 [dependencies]
+# #EXP-2750: the runner core (the work vocabulary, the `Backend` facets, the
+# host's pidfile) and the Exponential backend this host runs.
+runner-core = { path = "../runner-core" }
+backend-exponential = { path = "../backend-exponential" }
 api = { path = "../api" }
 domain = { path = "../domain" }
 coding = { path = "../coding" }

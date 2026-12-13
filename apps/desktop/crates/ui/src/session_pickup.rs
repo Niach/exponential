@@ -28,6 +28,7 @@ use gpui::{App, Global};
 
 use coding::pickup::{self, LaunchQueued, LiveEngine, PickupAction, PickupDeps, PickupInput};
 use domain::rows::{MessageRow, SessionRow};
+use runner_core::work::{WorkItem, WorkMessage};
 use sync::Store;
 
 use runner::pickup_steps::{fingerprint, switch_kind, Reclaim};
@@ -458,7 +459,7 @@ fn move_events_moved(cx: &mut App) -> bool {
         let events = store.collections().events.read(cx);
         let mut ids: Vec<&str> = events
             .iter()
-            .filter(|event| matches!(event.name.as_deref(), Some(pickup::SESSION_MOVED_EVENT | pickup::SESSION_HANDED_OFF_EVENT)))
+            .filter(|event| matches!(event.name.as_deref(), Some(backend_exponential::rows::SESSION_MOVED_EVENT | backend_exponential::rows::SESSION_HANDED_OFF_EVENT)))
             .map(|event| event.id.as_str())
             .collect();
         ids.sort_unstable();
@@ -567,7 +568,7 @@ struct PlannedPass {
     /// #EXP-2589: when the earliest held bus burst is due.
     bus_wait: Option<Duration>,
     /// The rows the steps act on.
-    sessions: Vec<SessionRow>,
+    sessions: Vec<WorkItem>,
     /// The fingerprints of those and of the sessions stalled at the
     /// snapshot ([`Self::checked`]).
     fingerprints: HashMap<String, String>,
@@ -653,7 +654,7 @@ fn snapshot_pass(cx: &mut App) -> Option<PassSnapshot> {
         .events
         .read(cx)
         .iter()
-        .filter(|event| matches!(event.name.as_deref(), Some(pickup::SESSION_MOVED_EVENT | pickup::SESSION_HANDED_OFF_EVENT)))
+        .filter(|event| matches!(event.name.as_deref(), Some(backend_exponential::rows::SESSION_MOVED_EVENT | backend_exponential::rows::SESSION_HANDED_OFF_EVENT)))
         .cloned()
         .collect();
     // #EXP-1990: a team agent's group chat words each person's message
@@ -812,13 +813,15 @@ fn plan_pass(snapshot: PassSnapshot) -> PlannedPass {
         boot_sweep,
         sessions_complete,
     } = snapshot;
-    let sessions: Vec<SessionRow> = sessions.iter().map(|row| SessionRow::clone(row)).collect();
+    // #EXP-2750: the synced rows as the runner core's work.
+    let sessions: Vec<WorkItem> = sessions.iter().map(|row| WorkItem::from(&**row)).collect();
     let mut messages: Vec<MessageRow> = messages.iter().flat_map(|share| share.iter().cloned()).chain(extra_messages).collect();
     let member_inputs = pickup::MemberInputs::new(&sessions, agents.iter(), member_users.iter());
     coding::sealing::note_users(users);
     // EXP-1458: agent-to-agent messages that came over eNet ahead of their
     // synced copy (deduped by id against it).
     coding::direct_inbox::merge(&mut messages);
+    let messages: Vec<WorkMessage> = runner_core::work::messages(&messages);
     for session_id in live.prune() {
         log::debug!("[pickup] session {session_id}'s engine is gone");
     }
@@ -826,7 +829,7 @@ fn plan_pass(snapshot: PassSnapshot) -> PlannedPass {
     live.settle_options(&sessions);
     // #LOGS-11: the messages grouped once (was a scan of every hosted
     // message per hosted session).
-    let mut by_session: HashMap<&str, Vec<&MessageRow>> = HashMap::new();
+    let mut by_session: HashMap<&str, Vec<&WorkMessage>> = HashMap::new();
     for message in &messages {
         by_session.entry(message.session_id.as_str()).or_default().push(message);
     }
@@ -846,7 +849,7 @@ fn plan_pass(snapshot: PassSnapshot) -> PlannedPass {
     let views = live.live_views();
     let revive_held = live.revive_held();
     let wall_due = live.wall_due(&data_dir);
-    let moves = pickup::move_records(&move_events);
+    let moves = backend_exponential::rows::move_records(&move_events);
     let mut actions: Vec<PickupAction> = pickup::plan(PickupInput {
         device_id: &device_id,
         sessions: &sessions,
@@ -882,7 +885,7 @@ fn plan_pass(snapshot: PassSnapshot) -> PlannedPass {
         .map(action_session_id)
         .chain(reclaim.mid_turn.iter().map(|row| row.id.as_str()))
         .collect();
-    let sessions: Vec<SessionRow> = sessions.into_iter().filter(|row| acting.contains(row.id.as_str())).collect();
+    let sessions: Vec<WorkItem> = sessions.into_iter().filter(|row| acting.contains(row.id.as_str())).collect();
     let fingerprints: HashMap<String, String> = fingerprints
         .into_iter()
         .filter(|(id, _)| acting.contains(id.as_str()) || stalled.contains_key(id))
@@ -937,7 +940,7 @@ fn dispatch_pass(planned: PlannedPass, cx: &mut App) -> Option<(Vec<PickupAction
     }
     // Only the roots the steps are about: their linked issues' keys.
     let acting: HashSet<&str> = blocking.iter().chain(&quick).map(action_session_id).collect();
-    let rows: Vec<SessionRow> = sessions.iter().filter(|row| acting.contains(row.id.as_str())).cloned().collect();
+    let rows: Vec<WorkItem> = sessions.iter().filter(|row| acting.contains(row.id.as_str())).cloned().collect();
     let deps = Arc::new(pickup_deps(&device_id, &rows, cx)?);
     for action in blocking {
         let session_id = action_session_id(&action).to_string();
@@ -1057,7 +1060,7 @@ pub(crate) fn hosted_ids(cx: &App) -> Vec<String> {
 /// `reconcile_rows` takes back at startup.
 fn stranded_rows(
     device_id: &str,
-    sessions: &[SessionRow],
+    sessions: &[WorkItem],
     live: &HashSet<String>,
     in_flight: &HashSet<String>,
 ) -> Vec<String> {
@@ -1081,7 +1084,7 @@ struct Reclaimed {
     /// A row a sibling process here still holds: retry on the timer.
     contended: bool,
     /// Mid-turn rows: a continuation turn each.
-    mid_turn: Vec<SessionRow>,
+    mid_turn: Vec<WorkItem>,
     /// Re-claimed between turns: reported idle.
     idle: Vec<String>,
     /// Claimed but never started: settled.
@@ -1099,8 +1102,8 @@ struct Reclaimed {
 fn reclaim_left_behind(
     device_id: &str,
     data_dir: &std::path::Path,
-    sessions: &[SessionRow],
-    messages: &[MessageRow],
+    sessions: &[WorkItem],
+    messages: &[WorkMessage],
     live: &pickup::LiveRegistry,
     in_flight: &HashSet<String>,
 ) -> Reclaimed {
@@ -1145,7 +1148,7 @@ fn reclaim_left_behind(
 /// continuation turns (in flight, on the background executor).
 fn finish_reclaim(
     device_id: &str,
-    sessions: &[SessionRow],
+    sessions: &[WorkItem],
     reclaim: Reclaimed,
     fingerprints: &HashMap<String, String>,
     cx: &mut App,
@@ -1157,7 +1160,7 @@ fn finish_reclaim(
     let Some(trpc) = queries::trpc_client(cx).map(Arc::new) else {
         return;
     };
-    runner::pickup_steps::report_reclaimed(Arc::clone(&trpc), device_id.to_string(), unstarted, idle);
+    runner::pickup_steps::report_reclaimed(Arc::clone(&trpc) as Arc<dyn runner_core::WorkSink>, device_id.to_string(), unstarted, idle);
     if mid_turn.is_empty() {
         return;
     }
@@ -1174,7 +1177,7 @@ fn finish_reclaim(
         let trpc = Arc::clone(&trpc);
         let device_id = device_id.to_string();
         spawn_step(row.id.clone(), at, cx, move || {
-            match runner::pickup_steps::continue_mid_turn(&trpc, &device_id, &row, &deps) {
+            match runner::pickup_steps::continue_mid_turn(&*trpc, &device_id, &row, &deps) {
                 Ok(()) => StepOutcome::Progressed,
                 Err(_) => StepOutcome::Failed,
             }
@@ -1242,14 +1245,14 @@ pub(crate) fn switch_locally(
     if !live.get(session_id).is_some_and(|engine| !engine.is_done() && engine.is_idle()) {
         return false;
     }
-    let Some(row) = crate::session_data::session(session_id, cx) else {
+    let Some(row) = crate::session_data::session(session_id, cx).map(WorkItem::from) else {
         return false;
     };
     let device_id = queries::own_device_id(cx);
     let Some(deps) = pickup_deps(&device_id, std::slice::from_ref(&row), cx) else {
         return false;
     };
-    let at = fingerprint(&row, None::<&MessageRow>);
+    let at = fingerprint(&row, None::<&WorkMessage>);
     let id = session_id.to_string();
     spawn_step(id.clone(), at, cx, move || {
         switched(&id, &target, pickup::switch_session(&row, &target, Some(&prompt), &[], &deps))
@@ -1369,7 +1372,7 @@ fn spawn_step(
 /// What the pickup needs from this app, snapshotted on the foreground. The
 /// root → identifiers map is captured whole: the pickup asks it on the
 /// background executor, where the collections are unreachable.
-fn pickup_deps(device_id: &str, sessions: &[SessionRow], cx: &mut App) -> Option<PickupDeps> {
+fn pickup_deps(device_id: &str, sessions: &[WorkItem], cx: &mut App) -> Option<PickupDeps> {
     let coding = coding_flow::build_coding_deps(cx)?;
     let settings = coding.settings.clone();
     // The host defaults under every row's pickers; the row decides plan
@@ -1458,12 +1461,12 @@ mod tests {
     /// engine, a start in flight, between turns or on another device is not.
     #[test]
     fn a_running_row_with_nothing_behind_it_is_stranded() {
-        let row = |id: &str, status: &str, busy: bool, device: &str| SessionRow {
+        let row = |id: &str, status: &str, busy: bool, device: &str| WorkItem {
             id: id.to_string(),
             status: Some(status.to_string()),
             busy,
             device_id: Some(device.to_string()),
-            ..SessionRow::default()
+            ..WorkItem::default()
         };
         let rows = vec![
             row("claimed", "running", false, "dev"),
@@ -1482,43 +1485,47 @@ mod tests {
 
     #[test]
     fn the_fingerprint_moves_with_the_row_and_its_queue() {
-        let row: SessionRow = serde_json::from_value(serde_json::json!({
+        let row: WorkItem = serde_json::from_value::<SessionRow>(serde_json::json!({
             "id": "s-1", "status": "queued", "updated_at": "t1",
         }))
-        .unwrap();
-        let before = fingerprint(&row, None::<&MessageRow>);
-        let message = MessageRow {
+        .unwrap()
+        .into();
+        let before = fingerprint(&row, None::<&WorkMessage>);
+        let message = WorkMessage {
             session_id: "s-1".into(),
-            ..serde_json::from_value(serde_json::json!({
+            ..serde_json::from_value::<MessageRow>(serde_json::json!({
                 "id": "m-1", "conversation_id": "c-1", "root_id": "s-1", "author_kind": "user",
             }))
             .unwrap()
+            .into()
         };
         assert_ne!(before, fingerprint(&row, &[message]));
         let mut later = row.clone();
         later.updated_at = Some("t2".into());
-        assert_ne!(before, fingerprint(&later, None::<&MessageRow>));
+        assert_ne!(before, fingerprint(&later, None::<&WorkMessage>));
     }
 
     /// EXP-1329: another session's message plans a Resume too, so it moves
     /// the fingerprint a stalled Resume waits on — a consumed one does not.
     #[test]
     fn the_fingerprint_moves_with_another_sessions_pending_input() {
-        let row: SessionRow = serde_json::from_value(serde_json::json!({
+        let row: WorkItem = serde_json::from_value::<SessionRow>(serde_json::json!({
             "id": "s-1", "status": "idle", "updated_at": "t1",
         }))
-        .unwrap();
-        let before = fingerprint(&row, None::<&MessageRow>);
-        let from_agent = MessageRow {
+        .unwrap()
+        .into();
+        let before = fingerprint(&row, None::<&WorkMessage>);
+        let from_agent = WorkMessage {
             session_id: "s-1".into(),
-            ..serde_json::from_value(serde_json::json!({
+            ..serde_json::from_value::<MessageRow>(serde_json::json!({
                 "id": "m-2", "conversation_id": "c-1", "root_id": "s-1", "author_kind": "agent",
                 "author_session_id": "s-9",
             }))
             .unwrap()
+            .into()
         };
         assert_ne!(before, fingerprint(&row, &[from_agent.clone()]));
-        let consumed = MessageRow { consumed_at: Some("t2".into()), ..from_agent };
+        let consumed = WorkMessage { consumed_at: Some("t2".into()), ..from_agent };
         assert_eq!(before, fingerprint(&row, &[consumed]));
     }
 }

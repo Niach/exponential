@@ -11,8 +11,8 @@ const SESSION_ID: &str = "5ECB3C42-1f2e-4c7a-9d1b-0a7b6c5d4e3f";
 
 /// A claimed CHAT row (EXP-1292) — the runner pickers the dialog
 /// defaults used to carry: claude, fable, plan mode ON.
-fn row(id: &str, repository_id: Option<&str>) -> SessionRow {
-    serde_json::from_value(serde_json::json!({
+fn row(id: &str, repository_id: Option<&str>) -> runner_core::WorkItem {
+    serde_json::from_value::<domain::rows::SessionRow>(serde_json::json!({
         "id": id,
         "team_id": "ws-1",
         "kind": "thread",
@@ -26,6 +26,7 @@ fn row(id: &str, repository_id: Option<&str>) -> SessionRow {
         "title": "Code review",
     }))
     .unwrap()
+    .into()
 }
 
 /// The host defaults the row's pickers layer over.
@@ -50,7 +51,7 @@ fn base_options() -> LaunchOptions {
 /// reported leftover, then its old row's `exp/leftover-<id8>`.
 #[test]
 fn a_moved_continuation_waits_for_its_source_hand_off_bounded() {
-    use api::session_device::{HandedOff, SessionMove};
+    use runner_core::work::{HandedOff, SessionMove};
     let moved = SessionMove {
         move_id: "mv-1".to_string(),
         session_id: "1a2b3c4d-0000".to_string(),
@@ -110,7 +111,7 @@ fn a_moved_continuation_waits_for_its_source_hand_off_bounded() {
 fn a_stalled_end_reports_its_reason() {
     let (base, requests) = canned_server_recording(vec![(200, REPORT_OK.to_string()), (200, REPORT_OK.to_string())]);
     let trpc = TrpcClient::new(&base, Arc::new(api::StaticToken("t".into())));
-    end_session_because(&trpc, "s-stalled", Some(session_device::EndReason::Stalled)).unwrap();
+    end_session_because(&trpc, "s-stalled", Some(runner_core::work::EndReason::Stalled)).unwrap();
     end_session(&trpc, "s-plain").unwrap();
     let requests = requests.lock().unwrap().clone();
     assert!(requests[0].contains("sessions.report"), "{}", requests[0]);
@@ -134,13 +135,13 @@ fn an_end_report_reads_the_rows_status_from_the_reply() {
     assert!(end_session_because(&trpc, "s-child", None).unwrap().ended);
     assert!(!end_session_because(&trpc, "s-root", None).unwrap().ended, "the server kept it");
     assert!(!end_session_because(&trpc, "s-old-server", None).unwrap().ended, "the sweep's");
-    let lost = end_session_lost(&trpc, "s-lost", session_device::LostReason::ProcessLost, true).unwrap();
+    let lost = end_session_lost(&trpc, "s-lost", runner_core::work::LostReason::ProcessLost, true).unwrap();
     assert!(!lost.ended, "a lost run never ends");
 }
 
 const BRIEF: &str = "Work on EXP-42: Fix login flicker.\n\n## Request\n\nThe login page flickers.";
 
-fn session_request(row: SessionRow, identifiers: &[&str]) -> SessionLaunchRequest {
+fn session_request(row: runner_core::WorkItem, identifiers: &[&str]) -> SessionLaunchRequest {
     SessionLaunchRequest {
         session: row,
         brief: SessionBrief {
@@ -1509,7 +1510,7 @@ fn an_agent_root_carries_its_instructions_and_records_as_an_agent() {
 /// test row's team (`ws-1`).
 const TEAM_MINT_OK: &str = r#"{"result":{"data":{"key":"expu_team_ws1","id":"key-t","name":"Device: box (agent)","start":"expu_te","prefix":"expu_","createdAt":"2026-10-24T10:00:00.000Z","scope":{"teams":[{"id":"ws-1","name":"Acme"}],"boards":[]}}}}"#;
 
-fn agent_row(id: &str) -> SessionRow {
+fn agent_row(id: &str) -> runner_core::WorkItem {
     let mut agent = row(id, None);
     agent.agent_id = Some("ag-1".to_string());
     agent.plan_mode = false;
@@ -3398,7 +3399,7 @@ fn a_brief_with_memories_writes_the_profiles_memory_dir() {
     assert!(find(&dir.0, "MEMORY.md").is_none(), "no memories, no dir");
 
     req.session = row("mem-1", None);
-    req.brief.memories = Some(vec![api::session_device::LaunchMemory {
+    req.brief.memories = Some(vec![runner_core::work::LaunchMemory {
         name: "ci".to_string(),
         description: "CI rules".to_string(),
         kind: "project".to_string(),

@@ -16,7 +16,7 @@ pub use eagent::engine::host::*;
 /// (EXP-1292: `coding::end_session` for a chat session, the idle report
 /// for an agent root), carried here so the CLI can apply
 /// `registry::end_outcome_resolves` (EXP-641) without writing it twice.
-pub type EngineExit = eagent::engine::host::EngineExit<Result<(), api::error::ApiError>>;
+pub type EngineExit = eagent::engine::host::EngineExit<Result<(), runner_core::WorkError>>;
 
 /// The one callback the two hosts implement. Fired ONCE per run, off the
 /// engine thread — the desktop marshals to the gpui foreground itself.

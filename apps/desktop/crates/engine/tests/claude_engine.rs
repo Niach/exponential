@@ -55,13 +55,13 @@ impl engine::outbox::ConversationApi for RecordingConversation {
         body: &str,
         _card: Option<&serde_json::Value>,
         _extras: &api::session_device::ReplyExtras,
-    ) -> Result<api::session_device::ReplyResult, api::ApiError> {
+    ) -> Result<api::session_device::ReplyResult, runner_core::WorkError> {
         let mut replies = self.replies.lock().expect("the reply log is not poisoned");
         replies.push(body.to_string());
         Ok(api::session_device::ReplyResult { message_id: format!("msg-{}", replies.len()), listeners: Vec::new() })
     }
 
-    fn consume(&self, _session_id: &str, _message_ids: &[String]) -> Result<(), api::ApiError> {
+    fn consume(&self, _session_id: &str, _message_ids: &[String]) -> Result<(), runner_core::WorkError> {
         Ok(())
     }
 }
@@ -249,6 +249,7 @@ fn start_parts(
         EngineStart {
             prepared: launch,
             trpc: Arc::new(api::TrpcClient::new("http://127.0.0.1:1", Arc::new(|| None))),
+            work: Arc::new(api::TrpcClient::new("http://127.0.0.1:1", Arc::new(|| None))),
             runtime: Arc::clone(&runtime),
             data_dir: work.clone(),
             account_id: "acct-1".to_string(),

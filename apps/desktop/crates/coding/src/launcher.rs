@@ -26,7 +26,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
 use api::error::ApiError;
-use api::session_device::{self, ReportStatus, SessionBrief, SessionReport};
+use runner_core::run::RunSink;
+use runner_core::work::{ReportReply, ReportStatus, SessionBrief, SessionReport, WorkError, WorkItem, WorkSink};
 use api::token_store::TokenStore;
 use api::trpc::TrpcClient;
 use api::users;
@@ -51,7 +52,6 @@ use crate::mcp_servers::ResolvedMcp;
 use crate::run_cleanup::RunCleanup;
 use crate::run_registry::{launch_extra, RunKind, RunRecord};
 use crate::settings::Settings;
-use domain::rows::SessionRow;
 
 /// EXP-511: the per-worktree scratch dir the steer publisher downloads a
 /// steered message's image attachments into, so the agent reads a FILE instead
@@ -281,7 +281,7 @@ pub const SESSION_BRANCH_PREFIX: &str = "exp/session-";
 /// brief's (a child of a coding parent works under that parent's branch, so
 /// the issue branch is the parent's, never its own).
 pub fn session_branch(
-    row: &SessionRow,
+    row: &WorkItem,
     issue_identifiers: &[String],
     branch_prefix: &str,
     parent_branch: Option<&str>,
@@ -299,7 +299,7 @@ pub fn session_branch(
 /// its run record's issues): every root (NEW-1: a root works itself), or a
 /// child whose brief names no `parent_branch`. A child of a coding parent
 /// never does (that parent holds the issue branch).
-pub fn owns_issue_work(row: &SessionRow, parent_branch: Option<&str>) -> bool {
+pub fn owns_issue_work(row: &WorkItem, parent_branch: Option<&str>) -> bool {
     !is_child_session(row) || parent_branch.map(str::trim).is_none_or(str::is_empty)
 }
 
@@ -307,7 +307,7 @@ pub fn owns_issue_work(row: &SessionRow, parent_branch: Option<&str>) -> bool {
 /// ([`crate::skill::Extras::dispatch`]): exactly an agent's conversation
 /// session (the persistent kind). NEW-1: the row's legacy `dispatch` stamp
 /// is a read shim and never decides anything.
-pub fn dispatches(row: &SessionRow) -> bool {
+pub fn dispatches(row: &WorkItem) -> bool {
     row.is_persistent()
 }
 
@@ -320,21 +320,21 @@ fn named_text(text: &Option<String>) -> Option<String> {
 }
 
 /// EXP-1292 — whether the row is a sub-session (it has a parent).
-pub fn is_child_session(row: &SessionRow) -> bool {
+pub fn is_child_session(row: &WorkItem) -> bool {
     row.parent_id.as_deref().is_some_and(|parent| !parent.trim().is_empty())
 }
 
 /// #EXP-2631 (`chat-express.json`): nobody reads the session in person: the
 /// server says so (`sessions.brief` `unattended`: a child, or a root another
 /// live session watches), or the row is a child (an older server).
-fn unattended(row: &SessionRow, brief: &SessionBrief) -> bool {
+fn unattended(row: &WorkItem, brief: &SessionBrief) -> bool {
     brief.unattended || is_child_session(row)
 }
 
 /// EXP-1292 — the session's OWN branch, `exp/session-<id8>`
 /// ([`SESSION_BRANCH_PREFIX`]): nobody else's, so the session owns (and may
 /// reclaim) its worktree.
-pub fn session_own_branch(row: &SessionRow) -> String {
+pub fn session_own_branch(row: &WorkItem) -> String {
     format!("{SESSION_BRANCH_PREFIX}{}", crate::run_cleanup::session_id8(&row.id))
 }
 
@@ -345,7 +345,7 @@ pub fn session_own_branch(row: &SessionRow) -> String {
 /// `## Issues` lines: a child's brief lists only its ASSIGNED issues), the
 /// brief's `## Request` first line — else `Untitled`. Never a
 /// generic `Session`.
-pub fn session_label(row: &SessionRow, issue_identifiers: &[String], brief: &str) -> String {
+pub fn session_label(row: &WorkItem, issue_identifiers: &[String], brief: &str) -> String {
     use domain::session_title::{title_from_parts, TitleIssue};
     let titled = crate::pickup::brief_issues(brief);
     let issues: Vec<TitleIssue<'_>> = issue_identifiers
@@ -380,7 +380,7 @@ fn brief_request(brief: &str) -> Option<&str> {
 /// everything.
 ///
 /// Every launch leaves here with an explicit model.
-pub fn session_launch_options(row: &SessionRow, base: &LaunchOptions, settings: &Settings) -> LaunchOptions {
+pub fn session_launch_options(row: &WorkItem, base: &LaunchOptions, settings: &Settings) -> LaunchOptions {
     let mut options = runner_options(row, base, settings);
     let agent = options.agent;
     options.model = explicit_model(agent, &options.model, settings);
@@ -402,7 +402,7 @@ fn explicit_model(agent: CodingAgent, model: &str, settings: &Settings) -> Strin
     crate::settings::normalize_choice(model, agent.model_values(), fallback)
 }
 
-fn runner_options(row: &SessionRow, base: &LaunchOptions, settings: &Settings) -> LaunchOptions {
+fn runner_options(row: &WorkItem, base: &LaunchOptions, settings: &Settings) -> LaunchOptions {
     use crate::settings::normalize_choice;
     // #FEED-342: the row's agent, a NULL (or unknown) one being claude's —
     // as every client reads it. Never the machine's default agent (the
@@ -460,7 +460,7 @@ fn runner_options(row: &SessionRow, base: &LaunchOptions, settings: &Settings) -
 pub struct SessionLaunchRequest {
     /// The claimed row (runner pickers: cli, account, model, effort,
     /// plan_mode, computer_use, repository_id, branch, kind).
-    pub session: SessionRow,
+    pub session: WorkItem,
     /// Seed prompt = `brief.brief`; system append layers = runbook +
     /// `team_prompt` + `agent_instructions`; a child's worktree bases on
     /// `parent_branch`.
@@ -598,7 +598,7 @@ const CONTINUE_POLL: std::time::Duration = std::time::Duration::from_secs(3);
 /// EXP-1542 (#FEED-169, review): the move a session continues when it came
 /// from ANOTHER device (`brief.moved`); `None` = it never moved, or moved
 /// from here.
-pub fn moved_here<'a>(brief: &'a SessionBrief, device_id: Option<&str>) -> Option<&'a api::session_device::SessionMove> {
+pub fn moved_here<'a>(brief: &'a SessionBrief, device_id: Option<&str>) -> Option<&'a runner_core::work::SessionMove> {
     brief.moved.as_ref().filter(|moved| Some(moved.from_device_id.as_str()) != device_id)
 }
 
@@ -609,7 +609,7 @@ pub const HAND_OFF_FRESH: std::time::Duration = std::time::Duration::from_secs(1
 
 /// EXP-1542: whether `moved` is recent enough to wait for
 /// ([`HAND_OFF_FRESH`]); an unreadable time counts as recent.
-pub fn hand_off_fresh(moved: &api::session_device::SessionMove, now_ms: i64) -> bool {
+pub fn hand_off_fresh(moved: &runner_core::work::SessionMove, now_ms: i64) -> bool {
     moved
         .moved_at
         .as_deref()
@@ -624,12 +624,12 @@ pub fn hand_off_fresh(moved: &api::session_device::SessionMove, now_ms: i64) -> 
 /// state comes back still without `handed_off` (the run's first turn says
 /// so). Callers hold no launch gate while it waits.
 pub fn await_hand_off(
-    trpc: &api::trpc::TrpcClient,
+    sink: &dyn WorkSink,
     session_id: &str,
-    moved: &api::session_device::SessionMove,
+    moved: &runner_core::work::SessionMove,
     wait: std::time::Duration,
     poll: std::time::Duration,
-) -> api::session_device::SessionMove {
+) -> runner_core::work::SessionMove {
     let deadline = std::time::Instant::now() + wait;
     let mut state = moved.clone();
     if !hand_off_fresh(moved, chrono::Utc::now().timestamp_millis()) {
@@ -637,7 +637,7 @@ pub fn await_hand_off(
     }
     while state.handed_off.is_none() && std::time::Instant::now() + poll <= deadline {
         std::thread::sleep(poll);
-        match api::session_device::move_state(trpc, session_id) {
+        match sink.move_state(session_id) {
             Ok(Some(next)) => state = next,
             Ok(None) => break,
             Err(err) => log::info!("session {session_id}: move state not read: {err}"),
@@ -650,7 +650,7 @@ pub fn await_hand_off(
 /// origin has no `<branch>`: the branch its old device parked the work on
 /// (the reported one, then the moved row's `exp/leftover-<id8>`), most
 /// wanted first; the caller appends its usual bases.
-pub fn moved_base_candidates(moved: &api::session_device::SessionMove) -> Vec<String> {
+pub fn moved_base_candidates(moved: &runner_core::work::SessionMove) -> Vec<String> {
     let reported = moved.handed_off.as_ref().and_then(|handed| handed.leftover.clone());
     let own = Some(format!(
         "{}{}",
@@ -677,7 +677,7 @@ pub fn moved_base_candidates(moved: &api::session_device::SessionMove) -> Vec<St
 /// old stop's snapshot (a release shepherd's, 18 days behind), never its
 /// current work; its children cut from the default instead.
 pub fn child_base_candidates(
-    row: &SessionRow,
+    row: &WorkItem,
     parent_branch: &str,
     default_branch: &str,
     continues_move: bool,
@@ -710,7 +710,7 @@ pub fn child_base_candidates(
 
 /// FEED-170 — the branch the server row names for a resumed run (the
 /// record's when the row has none).
-fn reported_branch<'a>(row: &'a SessionRow, recorded: &'a str) -> &'a str {
+fn reported_branch<'a>(row: &'a WorkItem, recorded: &'a str) -> &'a str {
     row.branch.as_deref().map(str::trim).filter(|branch| !branch.is_empty()).unwrap_or(recorded)
 }
 
@@ -818,6 +818,10 @@ impl WorktreeProvider for GitWorktrees {
 pub struct CodingDeps {
     /// Mutation client bound to the signed-in account (bearer at call time).
     pub trpc: Arc<TrpcClient>,
+    /// #EXP-2750: where the pickup and the launch write about the sessions
+    /// they run (the backend's [`WorkSink`]; the Exponential backend's is
+    /// the same client).
+    pub work: Arc<dyn WorkSink>,
     /// The file-based secret store holding the hidden `expu_` key (§7.2).
     pub token_store: Arc<TokenStore>,
     /// The account the key/session belong to ([`api::accounts`] id form).
@@ -1209,11 +1213,17 @@ pub struct SteerAudience {
 
 impl SteerAudience {
     /// The audience of `row`, when the row names its team and starter.
-    pub fn of(row: &domain::rows::SessionRow) -> Option<SteerAudience> {
+    pub fn of(row: &WorkItem) -> Option<SteerAudience> {
+        Self::named(row.team_id.as_deref(), row.user_id.as_deref(), row.shared)
+    }
+
+    /// The audience a session's team, starter and sharing name, when both
+    /// are set (a synced row's columns as they are).
+    pub fn named(team_id: Option<&str>, starter_user_id: Option<&str>, shared: bool) -> Option<SteerAudience> {
         Some(SteerAudience {
-            team_id: row.team_id.clone().filter(|id| !id.is_empty())?,
-            starter_user_id: row.user_id.clone().filter(|id| !id.is_empty())?,
-            shared: row.shared,
+            team_id: team_id.filter(|id| !id.is_empty())?.to_string(),
+            starter_user_id: starter_user_id.filter(|id| !id.is_empty())?.to_string(),
+            shared,
         })
     }
 }
@@ -1296,7 +1306,7 @@ fn gateway_allowed_here() -> bool {
     GATEWAY_IN_TEST.with(std::cell::Cell::get)
 }
 
-fn mcp_route(deps: &CodingDeps, row: &SessionRow, personal_key: &str) -> Result<(String, String), DisabledReason> {
+fn mcp_route(deps: &CodingDeps, row: &WorkItem, personal_key: &str) -> Result<(String, String), DisabledReason> {
     let direct = || (deps.trpc.base_url().to_string(), personal_key.to_string());
     if !gateway_allowed_here() {
         return Ok(direct());
@@ -1320,7 +1330,7 @@ fn mcp_route(deps: &CodingDeps, row: &SessionRow, personal_key: &str) -> Result<
 /// [`mcp_route`]'s answer for the gateway `grant`: without one only a clear
 /// tree (plaintext is its legal wire) is wired directly.
 fn gateway_or_direct(
-    row: &SessionRow,
+    row: &WorkItem,
     grant: Result<codemode::Grant, String>,
     direct: impl FnOnce() -> (String, String),
 ) -> Result<(String, String), DisabledReason> {
@@ -2109,7 +2119,7 @@ fn session_keys_here() -> bool {
 /// everything else (#EXP-2028) a key bound to the session itself. `Err` =
 /// an agent tree with no team to scope to (never the full key instead).
 pub fn session_key_scope(
-    row: &SessionRow,
+    row: &WorkItem,
     brief: &SessionBrief,
     record: Option<&RunRecord>,
 ) -> Result<SessionKeyScope, DisabledReason> {
@@ -2227,7 +2237,7 @@ fn launch_secrets(
 /// `<data_dir>/scratch/<root id>/<session id>/` ([`crate::scratch`]), path
 /// segments sanitized (server ids are untrusted here by design, so a crafted
 /// id can never escape the scratch root). Created on demand.
-fn scratch_cwd(deps: &CodingDeps, row: &SessionRow) -> Result<PathBuf, CodingError> {
+fn scratch_cwd(deps: &CodingDeps, row: &WorkItem) -> Result<PathBuf, CodingError> {
     let (Some(root), Some(session)) = (path_segment(row.root_id_or_self()), path_segment(&row.id)) else {
         return Err(CodingError::Io("empty session id".to_string()));
     };
@@ -2239,7 +2249,7 @@ fn scratch_cwd(deps: &CodingDeps, row: &SessionRow) -> Result<PathBuf, CodingErr
 
 /// #EXP-2231: a sandboxed repo-less session's scratch dir
 /// ([`crate::session_sandbox::TeamDirs::scratch`]), made 0700.
-fn sandbox_scratch(sandbox: &crate::session_sandbox::Launch, row: &SessionRow) -> Result<PathBuf, CodingError> {
+fn sandbox_scratch(sandbox: &crate::session_sandbox::Launch, row: &WorkItem) -> Result<PathBuf, CodingError> {
     let dir = sandbox
         .dirs
         .scratch(row.root_id_or_self(), &row.id)
@@ -2257,13 +2267,13 @@ fn sandbox_scratch(sandbox: &crate::session_sandbox::Launch, row: &SessionRow) -
 /// once its worktree exists (the host claims with no branch). Best-effort:
 /// a lost write costs the row its branch label until the agent's PR lands,
 /// never the launch. #FEED-348: with the base it was cut from, when known.
-fn report_branch(trpc: &TrpcClient, session_id: &str, branch: &str, base_branch: Option<&str>) {
+fn report_branch(sink: &dyn WorkSink, session_id: &str, branch: &str, base_branch: Option<&str>) {
     let report = SessionReport {
         branch: Some(branch.to_string()),
         base_branch: base_branch.filter(|base| !base.is_empty()).map(str::to_string),
         ..SessionReport::default()
     };
-    if let Err(err) = session_device::report(trpc, session_id, &report) {
+    if let Err(err) = sink.report(session_id, &report) {
         log::warn!("coding: session {session_id}'s branch {branch} not reported: {err}");
     }
 }
@@ -2390,7 +2400,7 @@ fn prepare_session(
             // for its old device's hand-off (bounded), BEFORE it takes the
             // clone's launch gate; a session that never moved never waits.
             let moved = moved_here(&req.brief, deps.device_id.as_deref())
-                .map(|moved| await_hand_off(&deps.trpc, &session_id, moved, CONTINUE_WAIT, CONTINUE_POLL));
+                .map(|moved| await_hand_off(&*deps.work, &session_id, moved, CONTINUE_WAIT, CONTINUE_POLL));
             launch_hold = Some(crate::launch_gate::hold(&clone));
             {
                 let mut branch = session_branch(row, own_issues, &deps.settings.branch_prefix, parent_branch);
@@ -2541,7 +2551,7 @@ fn prepare_session(
     };
     // Step 2 — the branch the row runs on, now that its worktree exists.
     if let Some(workspace) = &workspace {
-        report_branch(&deps.trpc, &session_id, &workspace.branch, Some(&workspace.base_branch));
+        report_branch(&*deps.work, &session_id, &workspace.branch, Some(&workspace.base_branch));
     }
 
     // Step 3 — the EXP-474 ignore guard, then the per-agent MCP wiring
@@ -2828,7 +2838,7 @@ struct RepoWorkspace {
 /// `None` = not sandboxed. Err = it must be and cannot: refused with the
 /// fixture's copy, never started without it.
 fn sandbox_launch(
-    row: &SessionRow,
+    row: &WorkItem,
     deps: &CodingDeps,
     agent: CodingAgent,
     account: Option<&str>,
@@ -3144,7 +3154,7 @@ fn prepare_resume(
         // worktree still stands) waits for the other device's hand-off too,
         // outside the launch gate.
         let moved = moved_here(&req.brief, deps.device_id.as_deref())
-            .map(|moved| await_hand_off(&deps.trpc, &session_id, moved, CONTINUE_WAIT, CONTINUE_POLL));
+            .map(|moved| await_hand_off(&*deps.work, &session_id, moved, CONTINUE_WAIT, CONTINUE_POLL));
         launch_hold = Some(crate::launch_gate::hold(clone));
         // A reclaimed worktree is cut from the CURRENT base: the parent's
         // branch while the brief still names one, else the repo default (a
@@ -3240,7 +3250,7 @@ fn prepare_resume(
                         record.session_id,
                         reported_branch(row, branch),
                     );
-                    report_branch(&deps.trpc, &session_id, &carried, record.base_branch.as_deref());
+                    report_branch(&*deps.work, &session_id, &carried, record.base_branch.as_deref());
                 }
             }
             // A branch-less repo-backed record still needs its ambient auth
@@ -3802,7 +3812,7 @@ fn launch_memories(
     profile_dir: Option<&Path>,
     repo_root: &Path,
     session_id: &str,
-    memories: Option<&[api::session_device::LaunchMemory]>,
+    memories: Option<&[runner_core::work::LaunchMemory]>,
 ) -> LaunchMemory {
     let none = LaunchMemory { synced: false, layer: None };
     let Some(memories) = memories else { return none };
@@ -4193,7 +4203,7 @@ fn agent_shell_tab_title(agent: CodingAgent, req: &AgentShellRequest, cwd: &Path
 /// hangs off it: an entry is dropped only once the end actually RESOLVED —
 /// an end rejected by the server's 426 min-version gate must leave the
 /// entry for the reconcile to retry.
-pub type SessionEndObserver = Arc<dyn Fn(&str, &Result<(), ApiError>) + Send + Sync>;
+pub type SessionEndObserver = Arc<dyn Fn(&str, &Result<(), WorkError>) + Send + Sync>;
 
 static SESSION_END_OBSERVER: OnceLock<SessionEndObserver> = OnceLock::new();
 
@@ -4208,21 +4218,21 @@ pub fn set_session_end_observer(observer: SessionEndObserver) {
 /// [`SessionEndObserver`]. Every end this crate issues goes through here so
 /// the host's registry sees each outcome exactly where it happens. A team
 /// agent never ends — its host calls [`idle_session`] instead.
-pub fn end_session(trpc: &TrpcClient, session_id: &str) -> Result<(), ApiError> {
-    end_session_because(trpc, session_id, None).map(drop)
+pub fn end_session(sink: &dyn RunSink, session_id: &str) -> Result<(), WorkError> {
+    end_session_because(sink, session_id, None).map(drop)
 }
 
 /// One end report: the write, then the [`SessionEndObserver`]. #EXP-2058:
 /// → whether the row reads ended now (the server keeps a root chat, an
 /// agent and a lost run alive).
 fn report_end(
-    trpc: &TrpcClient,
+    sink: &dyn RunSink,
     session_id: &str,
     report: &SessionReport,
-) -> Result<session_device::ReportReply, ApiError> {
-    let (result, reply) = match session_device::report_reply(trpc, session_id, report) {
+) -> Result<ReportReply, WorkError> {
+    let (result, reply) = match sink.report_reply(session_id, report) {
         Ok(reply) => (Ok(()), reply),
-        Err(err) => (Err(err), session_device::ReportReply::default()),
+        Err(err) => (Err(err), ReportReply::default()),
     };
     if let Some(observer) = SESSION_END_OBSERVER.get() {
         observer(session_id, &result);
@@ -4234,11 +4244,11 @@ fn report_end(
 /// (`endReason`), so the parent's report is the reason, never "Ended
 /// without a summary.". Through the same [`SessionEndObserver`].
 pub fn end_session_because(
-    trpc: &TrpcClient,
+    sink: &dyn RunSink,
     session_id: &str,
-    reason: Option<session_device::EndReason>,
-) -> Result<session_device::ReportReply, ApiError> {
-    report_end(trpc, session_id, &SessionReport { end_reason: reason, ..end_report() })
+    reason: Option<runner_core::work::EndReason>,
+) -> Result<ReportReply, WorkError> {
+    report_end(sink, session_id, &SessionReport { end_reason: reason, ..end_report() })
 }
 
 /// NEW-17: the end of a run whose PROCESS went away without the agent
@@ -4247,26 +4257,26 @@ pub fn end_session_because(
 /// device continues) instead of ending it as if a person had. Through the
 /// same [`SessionEndObserver`] as [`end_session`].
 pub fn end_session_lost(
-    trpc: &TrpcClient,
+    sink: &dyn RunSink,
     session_id: &str,
-    lost: session_device::LostReason,
+    lost: runner_core::work::LostReason,
     mid_turn: bool,
-) -> Result<session_device::ReportReply, ApiError> {
+) -> Result<ReportReply, WorkError> {
     let report = SessionReport {
         status: Some(ReportStatus::Ended),
         lost: Some(lost),
         mid_turn: Some(mid_turn),
         ..SessionReport::default()
     };
-    report_end(trpc, session_id, &report)
+    report_end(sink, session_id, &report)
 }
 
 /// Best-effort session end for teardown paths that bypass the engine's own
 /// end (app quit with a live child, a spawn that failed after prepare).
 /// Idempotent server-side; the outcome still reaches the
 /// [`SessionEndObserver`].
-pub fn end_session_best_effort(trpc: &TrpcClient, session_id: &str) {
-    let _ = end_session(trpc, session_id);
+pub fn end_session_best_effort(sink: &dyn RunSink, session_id: &str) {
+    let _ = end_session(sink, session_id);
 }
 
 /// EXP-1292 — a team AGENT's process exited: `sessions.report{status:
@@ -4275,16 +4285,16 @@ pub fn end_session_best_effort(trpc: &TrpcClient, session_id: &str) {
 ///
 /// #FEED-85: the idle report also clears `busy` — a session idled here (a
 /// refused wake, a revive given up) is never left spinning on every client.
-pub fn idle_session(trpc: &TrpcClient, session_id: &str) -> Result<(), ApiError> {
-    session_device::report(trpc, session_id, &idle_report())
+pub fn idle_session(sink: &dyn RunSink, session_id: &str) -> Result<(), WorkError> {
+    sink.report(session_id, &idle_report())
 }
 
 /// [`idle_session`] stamped with the reporting device (EXP-1252): the
 /// server drops an idle from a device the row no longer names, so a stale
 /// local copy never idles a session that moved to the user's other device.
 /// Every caller that knows its device id uses this one.
-pub fn idle_session_on(trpc: &TrpcClient, session_id: &str, device_id: Option<&str>) -> Result<(), ApiError> {
-    session_device::report(trpc, session_id, &idle_report_on(device_id))
+pub fn idle_session_on(sink: &dyn RunSink, session_id: &str, device_id: Option<&str>) -> Result<(), WorkError> {
+    sink.report(session_id, &idle_report_on(device_id))
 }
 
 /// #FEED-85: [`idle_session`]'s write — idle and not busy.

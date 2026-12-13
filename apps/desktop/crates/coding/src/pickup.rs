@@ -15,8 +15,6 @@
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 
-use api::session_device;
-use api::ApiError;
 
 use crate::launcher::{DisabledReason, PrepareRequest, Prepared, ResumeRun, SessionLaunchRequest};
 use crate::run_registry::RunRecord;
@@ -24,7 +22,7 @@ use domain::contract::{
     SESSION_STATUS_ENDED, SESSION_STATUS_IDLE, SESSION_STATUS_QUEUED,
     SESSION_STATUS_RUNNING,
 };
-use domain::rows::{MessageRow, SessionRow};
+use runner_core::work::{WorkItem, WorkMessage, WorkError, WorkSink};
 use domain::sealed::SealState;
 
 /// What the host knows about one session it runs RIGHT NOW (an engine is
@@ -124,7 +122,7 @@ pub struct LaunchedOptions {
 impl LaunchedOptions {
     /// The options a run launched for `row` honors (`mcp` = the pick the
     /// launch resolved).
-    pub fn of(row: &SessionRow, mcp: Option<Vec<String>>) -> Self {
+    pub fn of(row: &WorkItem, mcp: Option<Vec<String>>) -> Self {
         Self {
             plan_mode: row.plan_mode,
             effort: row_effort(row),
@@ -148,14 +146,14 @@ impl LaunchedOptions {
 
     /// EXP-1280: does `row` still show plan mode from BEFORE the approval
     /// this device delivered ([`Self::plan_approved`])? Such a row is stale.
-    fn plan_stale(&self, row: &SessionRow) -> bool {
+    fn plan_stale(&self, row: &WorkItem) -> bool {
         let approved = self.plan_approved.map(|at| (false, at));
         report_unechoed(approved.as_ref(), &row.plan_mode)
     }
 
     /// Does `row` still show the model from BEFORE the device reported the
     /// agent's own move (the report not echoed yet)? Such a row is stale.
-    fn model_stale(&self, row: &SessionRow) -> bool {
+    fn model_stale(&self, row: &WorkItem) -> bool {
         match (&self.model_reported, row_model(row)) {
             (Some(_), Some(model)) => report_unechoed(self.model_reported.as_ref(), &model),
             _ => false,
@@ -165,7 +163,7 @@ impl LaunchedOptions {
     /// A row carrying the reported value IS the echo: the stale marks it
     /// clears are gone for good (a later row showing the other value is a
     /// person's pick).
-    fn settle_reports(&mut self, row: &SessionRow) {
+    fn settle_reports(&mut self, row: &WorkItem) {
         if !row.plan_mode {
             self.plan_approved = None;
         }
@@ -195,11 +193,11 @@ fn report_unechoed<T: PartialEq>(reported: Option<&(T, std::time::Instant)>, val
     reported.is_some_and(|(reported, at)| reported != value && at.elapsed() < REPORT_ECHO_WAIT)
 }
 
-fn row_model(row: &SessionRow) -> Option<String> {
+fn row_model(row: &WorkItem) -> Option<String> {
     row.model.as_deref().map(str::trim).filter(|model| !model.is_empty()).map(str::to_string)
 }
 
-fn row_effort(row: &SessionRow) -> Option<String> {
+fn row_effort(row: &WorkItem) -> Option<String> {
     row.effort.as_deref().map(str::trim).filter(|effort| !effort.is_empty()).map(str::to_string)
 }
 
@@ -224,7 +222,7 @@ pub struct OptionsDelta {
 }
 
 /// EXP-1334: the row's options against the ones its engine honors.
-pub fn options_delta(row: &SessionRow, launched: &LaunchedOptions) -> OptionsDelta {
+pub fn options_delta(row: &WorkItem, launched: &LaunchedOptions) -> OptionsDelta {
     let model_stale = launched.model_stale(row);
     let stale = launched.plan_stale(row);
     OptionsDelta {
@@ -252,7 +250,7 @@ pub fn options_delta(row: &SessionRow, launched: &LaunchedOptions) -> OptionsDel
 /// card rather than steer "Plan mode is off: go ahead." as a turn of its own
 /// (the agent would build without the answers, and the approval arriving
 /// next would find a turn running).
-fn reconfigure_due(row: &SessionRow, view: &LiveView, has_messages: bool, plan_card: bool) -> bool {
+fn reconfigure_due(row: &WorkItem, view: &LiveView, has_messages: bool, plan_card: bool) -> bool {
     let Some(launched) = &view.options else {
         return false;
     };
@@ -283,13 +281,13 @@ fn agent_model_move(view: &LiveView) -> Option<String> {
 /// after it) never reads as a person's change (a resume then launches on
 /// the row's model). Best-effort: an unlanded report is retried at the next
 /// pass. EXP-1280: plan mode has no agent-side moves (Exponential's flag).
-fn sync_agent_state(row: &SessionRow, engine: &dyn LiveEngine, deps: &PickupDeps) {
+fn sync_agent_state(row: &WorkItem, engine: &dyn LiveEngine, deps: &PickupDeps) {
     let session_id = row.id.as_str();
     let Some(launched) = deps.live.options(session_id) else { return };
     let view = LiveView { options: Some(launched), agent_model: engine.model(), ..LiveView::default() };
     let Some(model) = agent_model_move(&view) else { return };
-    let report = session_device::SessionReport { model: Some(model.clone()), ..session_device::SessionReport::default() };
-    if let Err(err) = session_device::report(&deps.coding.trpc, session_id, &report) {
+    let report = runner_core::work::SessionReport { model: Some(model.clone()), ..runner_core::work::SessionReport::default() };
+    if let Err(err) = deps.coding.work.report(session_id, &report) {
         log::warn!("pickup: session {session_id}'s own model not reported: {err}");
         return;
     }
@@ -332,10 +330,10 @@ pub struct PickupInput<'a> {
     /// THIS host's steer device id.
     pub device_id: &'a str,
     /// Every visible `sessions` row.
-    pub sessions: &'a [SessionRow],
+    pub sessions: &'a [WorkItem],
     /// Every visible `messages` row that lives in a session (#EXP-1730: its
     /// own `session_id`, `domain::message_session::key_messages_by_session`).
-    pub messages: &'a [MessageRow],
+    pub messages: &'a [WorkMessage],
     /// Sessions with an engine attached in this process.
     pub live: &'a HashMap<String, LiveView>,
     /// Sessions this host is claiming/launching/resuming right now (no
@@ -379,7 +377,7 @@ impl MemberInputs {
     /// `sessions` = the rows this pass plans over; a root counts when its
     /// own agent's row names it (`domain::agent_settings::is_group_chat_root`).
     pub fn new<'a>(
-        sessions: &[SessionRow],
+        sessions: &[WorkItem],
         agents: impl IntoIterator<Item = &'a domain::rows::AgentDefRow>,
         users: impl IntoIterator<Item = &'a domain::rows::User>,
     ) -> Self {
@@ -421,7 +419,7 @@ impl MemberInputs {
 pub enum PickupAction {
     /// A `queued` row naming this device with no engine here: take the
     /// [`ClaimLock`], `sessions.claim`, `sessions.brief`, prepare, launch.
-    Launch { session: SessionRow },
+    Launch { session: WorkItem },
     /// A `running`/`idle` row on this device with NO engine here (the host
     /// restarted, or an agent's process exited idle) that has pending person
     /// messages: re-spawn the SAME row's agent CLI from its run record
@@ -430,24 +428,24 @@ pub enum PickupAction {
     /// EVERY pending message rides along (oldest first) — a wake refused
     /// for an older set is retried the moment a NEW message arrives, which
     /// the oldest alone could never show ([`LiveRegistry::refused_before`]).
-    Resume { session: SessionRow, messages: Vec<MessageRow> },
+    Resume { session: WorkItem, messages: Vec<WorkMessage> },
     /// EXP-1341: a PERSISTENT root (`domain::session_kind`, an agent) on
     /// this device reading `running`/`idle` with NO engine here and nothing
     /// pending (its device came back, its process is gone): [`revive_session`]
     /// resumes it from its run record with no prompt (it idles, waiting), or
     /// with no record launches it from its brief. Once per absence
     /// ([`LiveRegistry::revive_held`]).
-    Revive { session: SessionRow },
+    Revive { session: WorkItem },
     /// EXP-1374: a NON-persistent `running`/`idle` row on this device with
     /// no engine here and nothing pending whose run was INTERRUPTED mid-turn
     /// (`blocked.kind` `device_offline` | `restarted`, `blocked.resume`):
     /// [`continue_interrupted`] resumes the SAME row from its run record
     /// with [`continue_prompt`] as a device-made seed turn (nothing to
     /// consume). Once per absence ([`LiveRegistry::revive_held`]).
-    Continue { session: SessionRow },
+    Continue { session: WorkItem },
     /// Pending person messages of a LIVE session not yet handed to its
     /// engine, oldest first: `EngineSession::deliver(id, body)` each.
-    Deliver { session_id: String, messages: Vec<MessageRow> },
+    Deliver { session_id: String, messages: Vec<WorkMessage> },
     /// A message handed to the engine but still unconsumed whose row is gone
     /// (`sessions.unqueue` deleted it): drop it from the engine's queue.
     Revoke { session_id: String, message_id: String },
@@ -475,7 +473,7 @@ pub enum PickupAction {
     /// EXP-1334: an EMPTY `account` = a RECONFIGURE (the row's options moved
     /// past its engine's, [`options_delta`]): the login stays, plan mode
     /// switches live, the rest restarts the run between turns.
-    Switch { session: SessionRow, account: String, messages: Vec<MessageRow> },
+    Switch { session: WorkItem, account: String, messages: Vec<WorkMessage> },
     /// EXP-1252: a live engine here whose row names ANOTHER device (an
     /// agent moved in Settings): stop it with [`RELEASED_OUTCOME`] — it
     /// writes nothing to the row (one writer). NEW-1: a session's Move to
@@ -497,59 +495,9 @@ pub enum PickupAction {
 /// "Moved from <device> to <device>").
 pub const MOVED_LINE_PREFIX: &str = "Moved from ";
 
-/// EXP-1542: the server-emitted event recording a move (`session.moved`,
-/// payload `{sessionId, continuationId, fromDeviceId, toDeviceId}`) and its
-/// source's hand-off (`session.handed_off`, payload `{moveId, outcome}`).
-pub const SESSION_MOVED_EVENT: &str = "session.moved";
-pub const SESSION_HANDED_OFF_EVENT: &str = "session.handed_off";
-
-/// EXP-1542 (#FEED-169): one move as the server recorded it.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct MoveRecord {
-    /// The `session.moved` event's id.
-    pub id: String,
-    /// The row that moved (a relocation's ended row, a revived root).
-    pub session_id: String,
-    pub from_device_id: String,
-    /// A `session.handed_off` record names it: nothing left to do.
-    pub handed_off: bool,
-}
-
-/// EXP-1542: the moves in the synced `events` (SERVER-emitted only: an
-/// agent's `events_emit` of the same name is no record).
-pub fn move_records(events: &[domain::rows::EventRow]) -> Vec<MoveRecord> {
-    let by_server = |event: &&domain::rows::EventRow| event.emitted_by.as_deref() == Some("server");
-    let field = |event: &domain::rows::EventRow, key: &str| {
-        event
-            .payload
-            .as_ref()
-            .and_then(|payload| payload.get(key))
-            .and_then(serde_json::Value::as_str)
-            .filter(|value| !value.is_empty())
-            .map(str::to_string)
-    };
-    let handed: HashSet<String> = events
-        .iter()
-        .filter(by_server)
-        .filter(|event| event.name.as_deref() == Some(SESSION_HANDED_OFF_EVENT))
-        .filter_map(|event| field(event, "moveId"))
-        .collect();
-    let mut moves: Vec<MoveRecord> = events
-        .iter()
-        .filter(by_server)
-        .filter(|event| event.name.as_deref() == Some(SESSION_MOVED_EVENT))
-        .filter_map(|event| {
-            Some(MoveRecord {
-                id: event.id.clone(),
-                session_id: field(event, "sessionId")?,
-                from_device_id: field(event, "fromDeviceId")?,
-                handed_off: handed.contains(&event.id),
-            })
-        })
-        .collect();
-    moves.sort_by(|a, b| a.id.cmp(&b.id));
-    moves
-}
+/// EXP-1542 (#FEED-169): one move as the backend recorded it (the runner
+/// core's; the Exponential backend reads them off its synced `events`).
+pub use runner_core::backend::MoveRecord;
 
 /// How close to its end a live row's moved line must be for
 /// [`relocated_just_now`] (the server writes both in one transaction).
@@ -561,7 +509,7 @@ const RELOCATED_WINDOW_MS: i64 = 120_000;
 /// line written with its end (within [`RELOCATED_WINDOW_MS`] of
 /// `ended_at`). A session that moved HERE earlier and ended here later
 /// carries an old line: never a match.
-pub fn relocated_just_now(row: &SessionRow, messages: &[&MessageRow], device_id: &str) -> bool {
+pub fn relocated_just_now(row: &WorkItem, messages: &[&WorkMessage], device_id: &str) -> bool {
     let ended_at = row.ended_at.as_deref().and_then(domain::instant::parse_instant);
     row.status_is(SESSION_STATUS_ENDED)
         && row.on_device(device_id)
@@ -618,7 +566,7 @@ impl PickupAction {
 ///   it comes back), unless [`PickupInput::revive_held`] names it.
 /// - **Continue** (EXP-1374): the same for a NON-persistent row its device
 ///   left mid-turn (`blocked` = an interruption with `resume: true`,
-///   [`SessionRow::continue_interruption`]), unless
+///   [`WorkItem::continue_interruption`]), unless
 ///   [`PickupInput::revive_held`] names it. A pending input wins (Resume:
 ///   its report clears the flag). EXP-2099: also any row whose usage wall
 ///   reset ([`PickupInput::wall_due`]).
@@ -642,7 +590,7 @@ pub fn plan(input: PickupInput<'_>) -> Vec<PickupAction> {
     crate::sealing::note_sessions(input.sessions);
     let held_open: HashSet<&str> =
         input.live.values().flat_map(|view| view.open_cards.keys().map(String::as_str)).collect();
-    let opened: Vec<Cow<'_, MessageRow>> = input
+    let opened: Vec<Cow<'_, WorkMessage>> = input
         .messages
         .iter()
         .map(|m| {
@@ -652,16 +600,16 @@ pub fn plan(input: PickupInput<'_>) -> Vec<PickupAction> {
             } else if unconsumed && m.seal == Some(SealState::Unreadable) {
                 // #EXP-1479: a row the sync store opened in place and could
                 // never read reads the locked placeholder, as a raw one does.
-                Cow::Owned(MessageRow { body: Some(crate::sealing::LOCKED_TEXT.to_string()), ..m.clone() })
+                Cow::Owned(WorkMessage { body: Some(crate::sealing::LOCKED_TEXT.to_string()), ..m.clone() })
             } else {
                 Cow::Borrowed(m)
             }
         })
         .collect();
-    let all_messages: Vec<&MessageRow> = opened.iter().map(|m| m.as_ref()).collect();
-    let rows: HashMap<&str, &SessionRow> =
+    let all_messages: Vec<&WorkMessage> = opened.iter().map(|m| m.as_ref()).collect();
+    let rows: HashMap<&str, &WorkItem> =
         input.sessions.iter().map(|row| (row.id.as_str(), row)).collect();
-    let messages: HashMap<&str, &MessageRow> =
+    let messages: HashMap<&str, &WorkMessage> =
         all_messages.iter().map(|row| (row.id.as_str(), *row)).collect();
     // #FEED-350: pending input held for its key is said in the log (once per
     // message), so a session the server reads "Not picked up" while its
@@ -673,11 +621,11 @@ pub fn plan(input: PickupInput<'_>) -> Vec<PickupAction> {
     }
     // EXP-1329: pending INPUT — a person's message or another session's (a
     // child's report), the latter worded as its turn ([`input_text`]).
-    let inputs: Vec<MessageRow> = all_messages
+    let inputs: Vec<WorkMessage> = all_messages
         .iter()
         .copied()
         .filter(|m| is_pending_input(m) && !awaits_key(m))
-        .map(|m| MessageRow {
+        .map(|m| WorkMessage {
             body: Some(with_issue_brief(
                 &with_attachment_embeds(&input_text(m, input.sessions, input.member_inputs), &m.attachment_ids),
                 m.issue_brief.as_deref(),
@@ -685,7 +633,7 @@ pub fn plan(input: PickupInput<'_>) -> Vec<PickupAction> {
             ..m.clone()
         })
         .collect();
-    let mut pending: HashMap<&str, Vec<&MessageRow>> = HashMap::new();
+    let mut pending: HashMap<&str, Vec<&WorkMessage>> = HashMap::new();
     for message in &inputs {
         pending.entry(message.session_id.as_str()).or_default().push(message);
     }
@@ -694,13 +642,13 @@ pub fn plan(input: PickupInput<'_>) -> Vec<PickupAction> {
     }
     // EXP-1280: answered tool-posted cards, worded as the agent's next turn
     // (`domain::plan_card::answer_text`), oldest first per session.
-    let answered_cards: Vec<MessageRow> = all_messages
+    let answered_cards: Vec<WorkMessage> = all_messages
         .iter()
         .copied()
         .filter(|m| is_answered_tool_card(m) && !awaits_key(m))
-        .map(|m| MessageRow { body: Some(answered_card_input(m, input.member_inputs)), ..m.clone() })
+        .map(|m| WorkMessage { body: Some(answered_card_input(m, input.member_inputs)), ..m.clone() })
         .collect();
-    let mut answered: HashMap<&str, Vec<&MessageRow>> = HashMap::new();
+    let mut answered: HashMap<&str, Vec<&WorkMessage>> = HashMap::new();
     for card in &answered_cards {
         answered.entry(card.session_id.as_str()).or_default().push(card);
     }
@@ -710,7 +658,7 @@ pub fn plan(input: PickupInput<'_>) -> Vec<PickupAction> {
 
     // #LOGS-11: each session's own open plan cards, grouped once (was a
     // scan of every message per live session).
-    let mut open_plan_cards: HashMap<&str, Vec<&MessageRow>> = HashMap::new();
+    let mut open_plan_cards: HashMap<&str, Vec<&WorkMessage>> = HashMap::new();
     for message in all_messages.iter().copied().filter(|m| is_open_own_plan_card(m)) {
         open_plan_cards.entry(message.session_id.as_str()).or_default().push(message);
     }
@@ -778,7 +726,7 @@ pub fn plan(input: PickupInput<'_>) -> Vec<PickupAction> {
     }
 
     // 2. Launches and resumes, oldest row first.
-    let mut starts: Vec<(&SessionRow, PickupAction)> = Vec::new();
+    let mut starts: Vec<(&WorkItem, PickupAction)> = Vec::new();
     for row in input.sessions {
         if !row.on_device(input.device_id)
             || input.live.contains_key(&row.id)
@@ -792,7 +740,7 @@ pub fn plan(input: PickupInput<'_>) -> Vec<PickupAction> {
             // EXP-1280: an answered tool card wakes its session too (its
             // engine went away while the card waited). FEED-129: the whole
             // pending set rides the Resume, inputs first, then cards.
-            let mut queue: Vec<MessageRow> = pending
+            let mut queue: Vec<WorkMessage> = pending
                 .get(row.id.as_str())
                 .map(|queue| queue.iter().map(|m| (*m).clone()).collect())
                 .unwrap_or_default();
@@ -819,8 +767,8 @@ pub fn plan(input: PickupInput<'_>) -> Vec<PickupAction> {
     // sessions.
     let mut switches = Vec::new();
     let mut revokes = Vec::new();
-    let mut deliveries: Vec<(&MessageRow, PickupAction)> = Vec::new();
-    let mut answers: Vec<(&MessageRow, PickupAction)> = Vec::new();
+    let mut deliveries: Vec<(&WorkMessage, PickupAction)> = Vec::new();
+    let mut answers: Vec<(&WorkMessage, PickupAction)> = Vec::new();
     for &session_id in live_ids.iter().filter(|id| !killed.contains(*id)) {
         let view = &input.live[session_id];
         let mut handed: Vec<&String> = view.handed.iter().collect();
@@ -841,7 +789,7 @@ pub fn plan(input: PickupInput<'_>) -> Vec<PickupAction> {
                 });
             }
         }
-        let fresh: Vec<&MessageRow> = pending
+        let fresh: Vec<&WorkMessage> = pending
             .get(session_id)
             .map(|queue| {
                 queue
@@ -852,7 +800,7 @@ pub fn plan(input: PickupInput<'_>) -> Vec<PickupAction> {
             })
             .unwrap_or_default();
         // EXP-1280: the session's answered tool cards not handed yet.
-        let cards: Vec<&MessageRow> = answered
+        let cards: Vec<&WorkMessage> = answered
             .get(session_id)
             .map(|queue| {
                 queue
@@ -1122,7 +1070,7 @@ pub enum BurstAuthor {
     System,
 }
 
-pub fn burst_author(message: &MessageRow) -> BurstAuthor {
+pub fn burst_author(message: &WorkMessage) -> BurstAuthor {
     if message.is_from_user() {
         BurstAuthor::Person
     } else if message
@@ -1154,7 +1102,7 @@ static BUS_SEEN: std::sync::Mutex<Option<HashMap<String, std::time::Instant>>> =
 /// Holds every Resume and Deliver of an idle row whose queue is all bus
 /// lines until its burst settles ([`burst_hold_until`]); returns how long
 /// until the earliest held one is due (the host runs a pass then).
-pub fn drop_bus_bursts(actions: &mut Vec<PickupAction>, rows: &[SessionRow]) -> Option<std::time::Duration> {
+pub fn drop_bus_bursts(actions: &mut Vec<PickupAction>, rows: &[WorkItem]) -> Option<std::time::Duration> {
     let now = std::time::Instant::now();
     let mut seen = locked(&BUS_SEEN);
     let seen = seen.get_or_insert_with(HashMap::new);
@@ -1203,13 +1151,13 @@ pub fn memory_held() -> bool {
 
 /// Post [`hold_for_memory`]'s reasons into their sessions, off the caller's
 /// thread (each reaches the session's parent through the bus).
-pub fn tell_memory_held(trpc: std::sync::Arc<api::TrpcClient>, tell: Vec<(String, String)>) {
+pub fn tell_memory_held(sink: std::sync::Arc<dyn WorkSink>, tell: Vec<(String, String)>) {
     if tell.is_empty() {
         return;
     }
     let _ = std::thread::Builder::new().name("exp-memory-hold".to_string()).spawn(move || {
         for (session_id, reason) in tell {
-            if let Err(err) = device_reply(&trpc, &session_id, &reason) {
+            if let Err(err) = device_reply(&*sink, &session_id, &reason) {
                 log::warn!("pickup: memory hold of session {session_id} not replied: {err}");
             }
         }
@@ -1243,7 +1191,7 @@ pub fn starts_in_flight(begun: impl IntoIterator<Item = std::time::Instant>, now
 /// finds it [`Switched::AlreadyOn`] and honors it: the device's own
 /// `sessions.report{account}` read back, never a move); a real move waits
 /// for a turn to carry it (`has_messages`, or a walled row to continue).
-fn switch_target(row: &SessionRow, view: &LiveView, has_messages: bool) -> Option<String> {
+fn switch_target(row: &WorkItem, view: &LiveView, has_messages: bool) -> Option<String> {
     let wanted = crate::agent_profiles::profile_id(row.account.as_deref());
     let honored = view.row_account.as_deref()?;
     if wanted.is_empty() || wanted == honored {
@@ -1256,7 +1204,7 @@ fn switch_target(row: &SessionRow, view: &LiveView, has_messages: bool) -> Optio
 }
 
 /// EXP-804: the row carries a usage wall (`blocked` set, not JSON null).
-fn row_walled(row: &SessionRow) -> bool {
+fn row_walled(row: &WorkItem) -> bool {
     row.blocked.as_ref().is_some_and(|wall| !wall.is_null())
 }
 
@@ -1280,12 +1228,12 @@ pub fn card_message_for(open_cards: &HashMap<String, String>, question_id: &str)
 /// [`remember_sealed_card`]) is written back as `sealedCard`: the full card
 /// with the answer merged in ([`answered_card`]), re-sealed, beside the
 /// clear `decision` / `fresh`.
-pub fn write_back_card(trpc: std::sync::Arc<api::TrpcClient>, mut input: api::sessions::AnswerInput) {
+pub fn write_back_card(sink: std::sync::Arc<dyn WorkSink>, mut input: runner_core::work::AnswerInput) {
     let spawned = std::thread::Builder::new().name("resolve-card".to_string()).spawn(move || {
         if input.sealed_card.is_none() {
             input.sealed_card = sealed_answer(&input);
         }
-        if let Err(err) = api::sessions::resolve_card(&trpc, &input) {
+        if let Err(err) = sink.resolve_card(&input) {
             log::warn!("pickup: resolve card {} failed: {err}", input.message_id);
         }
     });
@@ -1298,7 +1246,7 @@ pub fn write_back_card(trpc: std::sync::Arc<api::TrpcClient>, mut input: api::se
 /// consumes (the server's `pendingInput`): a person's, or one another
 /// SESSION posted into this one (`author_session_id`: a child's `report`
 /// card, a child asking its parent) — never the session's own reply.
-pub fn is_pending_input(message: &MessageRow) -> bool {
+pub fn is_pending_input(message: &WorkMessage) -> bool {
     if !message.consumed_at.as_deref().is_none_or(str::is_empty) {
         return false;
     }
@@ -1315,7 +1263,7 @@ pub fn is_pending_input(message: &MessageRow) -> bool {
 /// behind it) that a person answered (`answered_at`) and the device has not
 /// consumed yet. Its answer is the agent's next turn
 /// ([`PickupAction::DeliverAnswer`], [`answered_card_text`]).
-pub fn is_answered_tool_card(message: &MessageRow) -> bool {
+pub fn is_answered_tool_card(message: &WorkMessage) -> bool {
     let Some(card) = message.card.as_ref() else { return false };
     matches!(message.card_kind(), Some("plan" | "question"))
         && !card_superseded(card)
@@ -1330,7 +1278,7 @@ pub fn is_answered_tool_card(message: &MessageRow) -> bool {
 
 /// EXP-1280: the turn an answered tool card reaches the agent as
 /// (`fixtures/plan-card.json` `answerText`).
-pub fn answered_card_text(message: &MessageRow) -> String {
+pub fn answered_card_text(message: &WorkMessage) -> String {
     message.card.as_ref().map(domain::plan_card::answer_text).unwrap_or_default()
 }
 
@@ -1338,7 +1286,7 @@ pub fn answered_card_text(message: &MessageRow) -> String {
 /// as the agent gets it: in a team agent's GROUP CHAT root the member who
 /// answered (the server's clear `answeredBy`; absent = a session answered)
 /// words it like their message ([`input_text`]).
-pub fn answered_card_input(message: &MessageRow, members: &MemberInputs) -> String {
+pub fn answered_card_input(message: &WorkMessage, members: &MemberInputs) -> String {
     let text = answered_card_text(message);
     let by = message.card.as_ref().and_then(|card| card.get("answeredBy")).and_then(serde_json::Value::as_str);
     match by.filter(|id| !id.is_empty()) {
@@ -1372,7 +1320,7 @@ fn card_fresh(card: &serde_json::Value) -> bool {
 /// unanswered, or answered and not yet delivered. While one is open the
 /// server's `plan_mode=false` flip belongs to its approval
 /// ([`reconfigure_due`]).
-fn is_open_own_plan_card(message: &MessageRow) -> bool {
+fn is_open_own_plan_card(message: &WorkMessage) -> bool {
     let Some(card) = message.card.as_ref() else {
         return false;
     };
@@ -1401,7 +1349,7 @@ fn is_open_own_plan_card(message: &MessageRow) -> bool {
 /// synced name, else `copy.formerMember`. Only this prompt wears it: the
 /// row's body is never rewritten. #FEED-312: a builtin command (`/new`) is
 /// acted on, so it stays bare ([`is_new_conversation`] reads it).
-pub fn input_text(message: &MessageRow, sessions: &[SessionRow], members: &MemberInputs) -> String {
+pub fn input_text(message: &WorkMessage, sessions: &[WorkItem], members: &MemberInputs) -> String {
     let text = input_body_text(message, sessions);
     if let Some(key) = input_tag(message) {
         return format!("[{key}] {text}");
@@ -1421,7 +1369,7 @@ pub fn input_text(message: &MessageRow, sessions: &[SessionRow], members: &Membe
 }
 
 /// #EXP-2069: the message's `action` card, when it carries one that reads.
-fn action_card(message: &MessageRow) -> Option<domain::chat_express::ActionCard> {
+fn action_card(message: &WorkMessage) -> Option<domain::chat_express::ActionCard> {
     if message.card_kind() != Some("action") {
         return None;
     }
@@ -1432,7 +1380,7 @@ fn action_card(message: &MessageRow) -> Option<domain::chat_express::ActionCard>
 /// whose card is an `event` has one (`schedule` = a schedule firing, a
 /// `trigger_fired` without a name; `event` = an event firing or any other
 /// event; the PR lines by name; `session` = any `session_*` status line).
-pub fn input_tag(message: &MessageRow) -> Option<&'static str> {
+pub fn input_tag(message: &WorkMessage) -> Option<&'static str> {
     if message.card_kind() != Some("event") {
         return None;
     }
@@ -1455,7 +1403,7 @@ pub fn input_tag(message: &MessageRow) -> Option<&'static str> {
     })
 }
 
-fn input_body_text(message: &MessageRow, sessions: &[SessionRow]) -> String {
+fn input_body_text(message: &WorkMessage, sessions: &[WorkItem]) -> String {
     // #EXP-2069 (`chat-express.json` `inputCases`): a pressed view's action
     // card (opened already when sealed) reaches the agent as its `[action]`
     // line, then the body.
@@ -1523,14 +1471,14 @@ pub fn with_issue_brief(body: &str, issue_brief: Option<&str>) -> String {
     }
 }
 
-fn message_order(a: &MessageRow, b: &MessageRow) -> std::cmp::Ordering {
+fn message_order(a: &WorkMessage, b: &WorkMessage) -> std::cmp::Ordering {
     (&a.created_at, &a.id).cmp(&(&b.created_at, &b.id))
 }
 
 // --- EXP-1458: sealed content ------------------------------------------------
 
 /// A row whose body or card is sealed (`exp-sealed:` / `{.., sealed}`).
-fn is_sealed_message(message: &MessageRow) -> bool {
+fn is_sealed_message(message: &WorkMessage) -> bool {
     message.body.as_deref().is_some_and(|body| body.starts_with(crate::sealing::SEALED_BODY_PREFIX))
         || message.card.as_ref().is_some_and(|card| card.get("sealed").is_some())
 }
@@ -1541,7 +1489,7 @@ fn is_sealed_message(message: &MessageRow) -> bool {
 /// part. It is not handed on — a wake would seed an empty turn and consume
 /// the person's message unread — but waits: the store re-opens it once a
 /// holder wraps the key, and the next pass delivers the real text.
-fn awaits_key(message: &MessageRow) -> bool {
+fn awaits_key(message: &WorkMessage) -> bool {
     message.seal == Some(SealState::Locked)
 }
 
@@ -1557,7 +1505,7 @@ static AWAITING_KEY: std::sync::Mutex<Option<HashSet<String>>> = std::sync::Mute
 /// no key to seal with), and the server's watchdog reads the session "Not
 /// picked up". Said in the log ONCE per message, with what the key holder
 /// is doing; `true` = said now.
-fn note_awaiting_key(message: &MessageRow) -> bool {
+fn note_awaiting_key(message: &WorkMessage) -> bool {
     let mut said = locked(&AWAITING_KEY);
     let said = said.get_or_insert_with(HashSet::new);
     if said.contains(&message.id) {
@@ -1595,7 +1543,7 @@ fn note_awaiting_key(message: &MessageRow) -> bool {
 /// ([`awaits_key`]) and the placeholder is never handed on as the person's
 /// text. Each later pass opens it again (and, with a holder, pulls the
 /// tree's wraps).
-fn open_for_agent(message: &MessageRow) -> MessageRow {
+fn open_for_agent(message: &WorkMessage) -> WorkMessage {
     let (mut opened, no_key) = crate::sealing::open_message_keyed(message);
     if no_key {
         opened.seal = Some(SealState::Locked);
@@ -1636,7 +1584,7 @@ fn sealed_card_of(message_id: &str) -> Option<(String, serde_json::Value)> {
 /// The `sealedCard` of a device write-back, `None` when the card is not a
 /// sealed one this process knows (or sealing is impossible now: the
 /// plaintext answer goes as ever).
-fn sealed_answer(input: &api::sessions::AnswerInput) -> Option<serde_json::Value> {
+fn sealed_answer(input: &runner_core::work::AnswerInput) -> Option<serde_json::Value> {
     // #EXP-1561: a dismiss carries no answer; the server stamps the clear
     // fields beside the envelope.
     if input.dismissed == Some(true) {
@@ -1655,7 +1603,7 @@ fn sealed_answer(input: &api::sessions::AnswerInput) -> Option<serde_json::Value
 /// read: a question takes `answer` + `answers` (the picked labels, else the
 /// free text), a plan `decision` + `fresh` + `feedback` (+ `answers`);
 /// either may carry `surfaceData`. `None` = nothing to answer it with.
-pub fn answered_card(card: &serde_json::Value, input: &api::sessions::AnswerInput) -> Option<serde_json::Value> {
+pub fn answered_card(card: &serde_json::Value, input: &runner_core::work::AnswerInput) -> Option<serde_json::Value> {
     use serde_json::Value;
     let picks = |labels: &[Value]| -> Vec<String> {
         labels.iter().filter_map(Value::as_str).map(str::trim).filter(|l| !l.is_empty()).map(str::to_string).collect()
@@ -1790,11 +1738,11 @@ fn cut_to_bytes(text: &str, max: usize) -> String {
 /// as its Request, waiting up to `key_wait` for the tree key (FEED-178: a
 /// launch must not start an agent on a brief without its request).
 fn fetch_brief_waiting(
-    trpc: &api::TrpcClient,
+    sink: &dyn WorkSink,
     session_id: &str,
     key_wait: std::time::Duration,
-) -> Result<session_device::SessionBrief, ApiError> {
-    let mut brief = session_device::brief(trpc, session_id)?;
+) -> Result<runner_core::work::SessionBrief, WorkError> {
+    let mut brief = sink.brief(session_id)?;
     let root = || crate::sealing::root_of(session_id).unwrap_or_else(|| session_id.to_string());
     // #EXP-2086: a pass right after a daemon start runs before its key
     // holder is up; a COMING holder is waited for (bounded,
@@ -1824,36 +1772,36 @@ fn fetch_brief_waiting(
 
 /// [`fetch_brief_waiting`] without waiting (a resume / wake: the brief only
 /// names the issues, the request already ran).
-fn fetch_brief(trpc: &api::TrpcClient, session_id: &str) -> Result<session_device::SessionBrief, ApiError> {
-    fetch_brief_waiting(trpc, session_id, std::time::Duration::ZERO)
+fn fetch_brief(sink: &dyn WorkSink, session_id: &str) -> Result<runner_core::work::SessionBrief, WorkError> {
+    fetch_brief_waiting(sink, session_id, std::time::Duration::ZERO)
 }
 
 /// The row a launch / wake prepares from: its root noted for the engine's
 /// sealing (a row that names one: a row rebuilt from a run record does
 /// not), its title opened.
-fn opened_launch_row(row: &SessionRow) -> SessionRow {
+fn opened_launch_row(row: &WorkItem) -> WorkItem {
     if row.root_id.as_deref().is_some_and(|root| !root.is_empty()) {
         crate::sealing::note_sessions(std::slice::from_ref(row));
     }
     match row.sealed_title.as_deref().filter(|t| !t.is_empty()) {
         None => row.clone(),
-        Some(_) => SessionRow { title: crate::sealing::open_session_title(row), ..row.clone() },
+        Some(_) => WorkItem { title: crate::sealing::open_session_title(row), ..row.clone() },
     }
 }
 
 /// A device-written reply (a refusal, a failed start) sealed to the
 /// session's tree; #EDE-97: plaintext only into a clear tree, otherwise a
 /// reply that cannot be sealed is not sent (the `Err` says why; callers log).
-pub fn device_reply(trpc: &api::TrpcClient, session_id: &str, text: &str) -> Result<String, String> {
+pub fn device_reply(sink: &dyn runner_core::RunSink, session_id: &str, text: &str) -> Result<String, String> {
     let body = crate::sealing::seal_body_for_session(session_id, text)
         .map_err(|err| format!("it could not be encrypted ({err})"))?;
     // #FEED-297: a sealed line reaches a listener in ANOTHER tree (the
     // Assistant that started this session) only as its own copy; without
     // one that listener read "A private chat replied." for every failed
     // start, never the reason. The engine's outbox does the same.
-    let mut extras = session_device::ReplyExtras::default();
+    let mut extras = runner_core::work::ReplyExtras::default();
     if body.starts_with(crate::sealing::SEALED_BODY_PREFIX) {
-        match session_device::listeners(trpc, session_id) {
+        match sink.listeners(session_id) {
             Ok(trees) => {
                 let copies: Vec<_> =
                     trees.iter().filter_map(|tree| crate::sealing::listener_copy(tree, text)).collect();
@@ -1862,7 +1810,7 @@ pub fn device_reply(trpc: &api::TrpcClient, session_id: &str, text: &str) -> Res
             Err(err) => log::warn!("pickup: sessions.listeners of {session_id} failed: {err}"),
         }
     }
-    session_device::reply_sealed(trpc, session_id, &body, None, &extras)
+    sink.reply_sealed(session_id, &body, None, &extras)
         .map(|result| result.message_id)
         .map_err(|err| err.to_string())
 }
@@ -1872,11 +1820,11 @@ pub fn device_reply(trpc: &api::TrpcClient, session_id: &str, text: &str) -> Res
 /// relays it to the session's parent only, never to a session that watches
 /// it (a sibling parked on it was woken for each one). Same tree only: no
 /// listener copies.
-pub fn device_notice(trpc: &api::TrpcClient, session_id: &str, text: &str) -> Result<String, String> {
+pub fn device_notice(sink: &dyn runner_core::RunSink, session_id: &str, text: &str) -> Result<String, String> {
     let body = crate::sealing::seal_body_for_session(session_id, text)
         .map_err(|err| format!("it could not be encrypted ({err})"))?;
-    let extras = session_device::ReplyExtras { notice: Some(true), ..Default::default() };
-    session_device::reply_sealed(trpc, session_id, &body, None, &extras)
+    let extras = runner_core::work::ReplyExtras { notice: Some(true), ..Default::default() };
+    sink.reply_sealed(session_id, &body, None, &extras)
         .map(|result| result.message_id)
         .map_err(|err| err.to_string())
 }
@@ -1890,22 +1838,22 @@ pub fn device_notice(trpc: &api::TrpcClient, session_id: &str, text: &str) -> Re
 /// HELD and the session's first sealed write runs it before it posts
 /// ([`crate::sealing::hold_claim`]), so the first message is re-sealed while
 /// no agent reply follows it yet. BLOCKING.
-fn key_and_reseal_at_claim(trpc: &std::sync::Arc<api::TrpcClient>, row: &SessionRow, device_id: &str) {
+fn key_and_reseal_at_claim(sink: &std::sync::Arc<dyn WorkSink>, row: &WorkItem, device_id: &str) {
     let root = row.root_id_or_self().to_string();
     if (row.is_root() && row.clear_tree) || crate::sealing::tree_clear(&root) {
         return;
     }
     if crate::sealing::sealer().is_err() {
         log::info!("pickup: no key holder at the claim of {}: its keying and re-seal wait for one", row.id);
-        let (trpc, held, device_id) = (std::sync::Arc::clone(trpc), row.clone(), device_id.to_string());
-        crate::sealing::hold_claim(&row.id, Box::new(move || key_and_reseal(&trpc, &held, &device_id)));
+        let (sink, held, device_id) = (std::sync::Arc::clone(sink), row.clone(), device_id.to_string());
+        crate::sealing::hold_claim(&row.id, Box::new(move || key_and_reseal(&*sink, &held, &device_id)));
         return;
     }
-    key_and_reseal(trpc, row, device_id);
+    key_and_reseal(&**sink, row, device_id);
 }
 
 /// [`key_and_reseal_at_claim`] with a key holder up.
-fn key_and_reseal(trpc: &api::TrpcClient, row: &SessionRow, device_id: &str) {
+fn key_and_reseal(sink: &dyn WorkSink, row: &WorkItem, device_id: &str) {
     let root = row.root_id_or_self().to_string();
     // Never a clear tree here (the claim returned on one).
     let clear = false;
@@ -1915,7 +1863,7 @@ fn key_and_reseal(trpc: &api::TrpcClient, row: &SessionRow, device_id: &str) {
     if !crate::sealing::tree_keyed(&root) {
         return;
     }
-    let target = match session_device::reseal_target(trpc, &row.id, device_id) {
+    let target = match sink.reseal_target(&row.id, device_id) {
         Ok(Some(target)) => target,
         Ok(None) => return,
         Err(err) => {
@@ -1929,7 +1877,7 @@ fn key_and_reseal(trpc: &api::TrpcClient, row: &SessionRow, device_id: &str) {
     }
     match crate::sealing::seal_body(&root, &target.body) {
         Ok(body) => {
-            if let Err(err) = session_device::reseal(trpc, &row.id, device_id, &target.message_id, &body) {
+            if let Err(err) = sink.reseal(&row.id, device_id, &target.message_id, &body) {
                 log::warn!("pickup: the first message of {} was not re-sealed: {err}", row.id);
             }
         }
@@ -2132,7 +2080,7 @@ pub struct LiveRegistry {
     /// without an engine coming up yet, with the attempts so far: retried
     /// through [`LiveRegistry::retry_launches`] even once the row reads
     /// `running`, so a transient failure never strands it.
-    unsettled: std::sync::Mutex<HashMap<String, (SessionRow, u32)>>,
+    unsettled: std::sync::Mutex<HashMap<String, (WorkItem, u32)>>,
     /// Rows whose claim the server refused for a reason the person must hear
     /// (a session limit) → the row's `updated_at` then: explained once, not
     /// re-claimed until the row changes.
@@ -2661,7 +2609,7 @@ impl LiveRegistry {
 
     /// Drop handed ids whose rows are consumed — they need no more
     /// bookkeeping (a gone row stays handed until its [`PickupAction::Revoke`]).
-    pub fn settle_handed(&self, messages: &[MessageRow]) {
+    pub fn settle_handed(&self, messages: &[WorkMessage]) {
         let consumed: HashSet<&str> = messages
             .iter()
             .filter(|m| m.consumed_at.is_some())
@@ -2682,7 +2630,7 @@ impl LiveRegistry {
     /// ([`LaunchedOptions::model_reported`]): from then on a row showing the
     /// other value is a person's pick. Hosts call it with the pass's rows
     /// before [`Self::live_views`].
-    pub fn settle_options(&self, sessions: &[SessionRow]) {
+    pub fn settle_options(&self, sessions: &[WorkItem]) {
         let mut entries = self.lock();
         for row in sessions {
             if let Some(options) = entries.get_mut(row.id.as_str()).and_then(|entry| entry.options.as_mut()) {
@@ -2700,10 +2648,10 @@ impl LiveRegistry {
     pub fn retry_launches(
         &self,
         device_id: &str,
-        sessions: &[SessionRow],
+        sessions: &[WorkItem],
         in_flight: &HashSet<String>,
     ) -> Vec<PickupAction> {
-        let rows: HashMap<&str, &SessionRow> =
+        let rows: HashMap<&str, &WorkItem> =
             sessions.iter().map(|row| (row.id.as_str(), row)).collect();
         let mut unsettled = locked(&self.unsettled);
         unsettled.retain(|id, _| {
@@ -2726,7 +2674,7 @@ impl LiveRegistry {
     }
 
     /// Bump a claimed row's failed attempts; returns the count.
-    fn note_unsettled(&self, row: &SessionRow) -> u32 {
+    fn note_unsettled(&self, row: &WorkItem) -> u32 {
         let mut unsettled = locked(&self.unsettled);
         let entry = unsettled.entry(row.id.clone()).or_insert_with(|| (row.clone(), 0));
         entry.1 += 1;
@@ -2756,14 +2704,14 @@ impl LiveRegistry {
         decision: Option<String>,
         fresh: Option<bool>,
         feedback: Option<String>,
-    ) -> Option<api::sessions::AnswerInput> {
+    ) -> Option<runner_core::work::AnswerInput> {
         let mut entries = self.lock();
         let entry = entries.get_mut(session_id)?;
         let message_id = card_message_for(&entry.engine.open_cards(), question_id)?;
         if !entry.answered.insert(message_id.clone()) {
             return None;
         }
-        Some(api::sessions::AnswerInput { message_id, answer, decision, fresh, feedback, ..Default::default() })
+        Some(runner_core::work::AnswerInput { message_id, answer, decision, fresh, feedback, ..Default::default() })
     }
 
     fn mark_answered(&self, session_id: &str, message_id: &str) {
@@ -2783,7 +2731,7 @@ impl LiveRegistry {
     /// was refused (or failed) and its backoff has not run out. A set
     /// holding a NEW message drops the memo: it is tried, and explained,
     /// afresh.
-    fn refused_before(&self, session_id: &str, pending: &[&MessageRow]) -> bool {
+    fn refused_before(&self, session_id: &str, pending: &[&WorkMessage]) -> bool {
         let mut refused = locked(&self.refused);
         let Some(refusal) = refused.get(session_id) else {
             return false;
@@ -2797,7 +2745,7 @@ impl LiveRegistry {
 
     /// Remember a refused or failed wake of `pending` and when it is tried
     /// again ([`refusal_backoff`], counted per unchanged set).
-    fn note_refused(&self, session_id: &str, pending: &[&MessageRow], reason: &str) {
+    fn note_refused(&self, session_id: &str, pending: &[&WorkMessage], reason: &str) {
         let mut refused = locked(&self.refused);
         let attempts = refused.get(session_id).map_or(0, |refusal| refusal.attempts) + 1;
         refused.insert(
@@ -2828,7 +2776,7 @@ impl LiveRegistry {
     /// [`LiveRegistry::consuming`]. EXP-1292: the start's own message needs
     /// no such care — `sessions.claim` consumes it (the brief's Request
     /// carries it).
-    fn take_owed(&self, pending: &mut Vec<&MessageRow>, owed: &[String]) -> Vec<String> {
+    fn take_owed(&self, pending: &mut Vec<&WorkMessage>, owed: &[String]) -> Vec<String> {
         let mut covered: Vec<String> =
             pending.iter().filter(|m| owed.contains(&m.id)).map(|m| m.id.clone()).collect();
         let mut consuming = locked(&self.consuming);
@@ -2897,11 +2845,11 @@ fn consume_off_thread(
     if ids.is_empty() {
         return;
     }
-    let trpc = std::sync::Arc::clone(&deps.coding.trpc);
+    let sink = std::sync::Arc::clone(&deps.coding.work);
     let session_id = session_id.to_string();
     let spawned = std::thread::Builder::new().name("exp-pickup-consume".to_string()).spawn(move || {
         for wait in CONSUME_RETRY {
-            match session_device::consume(&trpc, &session_id, &ids) {
+            match sink.consume(&session_id, &ids) {
                 Ok(()) => return then(),
                 Err(err) if transient(&err) => {
                     log::debug!("pickup: consume of {ids:?} failed, retrying: {err}");
@@ -2927,7 +2875,7 @@ fn consume_off_thread(
 /// ([`LiveRegistry::take_unacked`]), fire-and-forget off this thread: a
 /// transient failure retries on [`CONSUME_RETRY`], a refusal (a server
 /// without the procedure) is only logged — the consume stamps it anyway.
-fn ack_received(deps: &PickupDeps, session_id: &str, messages: &[&MessageRow]) {
+fn ack_received(deps: &PickupDeps, session_id: &str, messages: &[&WorkMessage]) {
     let ids: Vec<String> = messages
         .iter()
         .filter(|m| m.is_from_user() && m.consumed_at.as_deref().is_none_or(str::is_empty))
@@ -2940,11 +2888,11 @@ fn ack_received(deps: &PickupDeps, session_id: &str, messages: &[&MessageRow]) {
     if let Some(sink) = locked(&deps.live.delivered_sink).clone() {
         return sink(session_id, ids);
     }
-    let trpc = std::sync::Arc::clone(&deps.coding.trpc);
+    let sink = std::sync::Arc::clone(&deps.coding.work);
     let session_id = session_id.to_string();
     let spawned = std::thread::Builder::new().name("exp-pickup-delivered".to_string()).spawn(move || {
         for wait in CONSUME_RETRY {
-            match api::sessions::delivered(&trpc, &session_id, &ids) {
+            match sink.delivered(&session_id, &ids) {
                 Ok(()) => return,
                 Err(err) if transient(&err) => {
                     log::debug!("pickup: delivered ack of {ids:?} failed, retrying: {err}");
@@ -2972,19 +2920,16 @@ const CONSUME_RETRY: [std::time::Duration; 4] = [
 
 /// A failure worth another attempt: the network, a server error, a timeout
 /// or a rate limit (`engine::outbox::retryable`'s rule).
-fn transient(err: &ApiError) -> bool {
-    match err {
-        ApiError::Transport { .. } => true,
-        ApiError::Http { status, .. } => *status >= 500 || *status == 408 || *status == 429,
-        _ => false,
-    }
+fn transient(err: &WorkError) -> bool {
+    err.transient()
 }
 
 /// A prepare failure worth another attempt: git/IO (a clone or fetch over a
 /// flaky network) and transient API errors; an API refusal is final.
 fn prepare_transient(err: &crate::CodingError) -> bool {
     match err {
-        crate::CodingError::Api(err) => transient(err),
+        crate::CodingError::Api(err) => matches!(err, api::ApiError::Transport { .. })
+            || matches!(err, api::ApiError::Http { status, .. } if *status >= 500 || *status == 408 || *status == 429),
         _ => true,
     }
 }
@@ -3044,7 +2989,7 @@ pub enum LaunchQueued {
 ///   replied and the row idles (the next message tries afresh);
 /// - a genuine refusal (a disabled prepare, a 4xx brief, a failed spawn) is
 ///   replied, then a chat is reported `ended`, an agent `idle`.
-pub fn launch_queued(row: &SessionRow, deps: &PickupDeps) -> Result<LaunchQueued, String> {
+pub fn launch_queued(row: &WorkItem, deps: &PickupDeps) -> Result<LaunchQueued, String> {
     let retrying = deps.live.is_unsettled(&row.id)
         && (row.status_is(SESSION_STATUS_QUEUED) || row.status_is(SESSION_STATUS_RUNNING));
     if !row.status_is(SESSION_STATUS_QUEUED) && !retrying {
@@ -3097,15 +3042,15 @@ pub fn launch_queued(row: &SessionRow, deps: &PickupDeps) -> Result<LaunchQueued
     };
     let mut waits = CLAIM_RETRY.iter();
     loop {
-        match session_device::claim(&deps.coding.trpc, &row.id, Some(&deps.device_id), None) {
+        match deps.coding.work.claim(&row.id, Some(&deps.device_id), None) {
             Ok(()) => break,
-            Err(ApiError::Http { status, message }) if claim_refused(status) => {
+            Err(WorkError::Http { status, message }) if claim_refused(status) => {
                 deps.live.settle(&row.id);
                 log::info!("pickup: session {} not claimed ({status}): {message}", row.id);
                 if !claim_lost(status) {
                     locked(&deps.live.claim_refused).insert(row.id.clone(), row.updated_at.clone());
                     let reason = format!("Couldn't start this session: {message}");
-                    if let Err(err) = device_reply(&deps.coding.trpc, &row.id, &reason) {
+                    if let Err(err) = device_reply(&*deps.coding.work, &row.id, &reason) {
                         log::warn!("pickup: claim refusal of {} not replied: {err}", row.id);
                     }
                 }
@@ -3121,8 +3066,8 @@ pub fn launch_queued(row: &SessionRow, deps: &PickupDeps) -> Result<LaunchQueued
     // now, not at its first output, so a send into it never waits long;
     // #EDE-97: never a clear root, and the server's plaintext first message
     // is re-sealed.
-    key_and_reseal_at_claim(&deps.coding.trpc, row, &deps.device_id);
-    let brief = match fetch_brief_waiting(&deps.coding.trpc, &row.id, SEALED_REQUEST_WAIT) {
+    key_and_reseal_at_claim(&deps.coding.work, row, &deps.device_id);
+    let brief = match fetch_brief_waiting(&*deps.coding.work, &row.id, SEALED_REQUEST_WAIT) {
         Ok(brief) => brief,
         Err(err) if transient(&err) => {
             return Err(gave_up(err.to_string()));
@@ -3207,11 +3152,11 @@ fn missing_base_branch(error: &str) -> Option<&str> {
 /// clears the flag.
 fn fail_start(session_id: &str, error: &str, tried: &[String], deps: &PickupDeps) {
     log::warn!("pickup: session {session_id} failed to start: {error}");
-    say_start_failed(&deps.coding.trpc, session_id, &start_failure(error), Some(&deps.device_id), || {
+    say_start_failed(&*deps.coding.work, session_id, &start_failure(error), Some(&deps.device_id), || {
         let tried: Vec<String> =
             tried.iter().filter(|id| locked(&deps.live.consuming).insert((*id).clone())).cloned().collect();
         if !tried.is_empty() {
-            if let Err(err) = session_device::consume(&deps.coding.trpc, session_id, &tried) {
+            if let Err(err) = deps.coding.work.consume(session_id, &tried) {
                 log::warn!("pickup: tried messages of session {session_id} not consumed yet: {err}");
                 consume_off_thread(deps, session_id, tried, || {});
             }
@@ -3223,18 +3168,18 @@ fn fail_start(session_id: &str, error: &str, tried: &[String], deps: &PickupDeps
 /// [`settle_unstarted_on`]'s alike: the reason as the session's reply (which
 /// wakes its listeners), `before_report`, then [`start_failed_report`].
 fn say_start_failed(
-    trpc: &api::trpc::TrpcClient,
+    sink: &dyn WorkSink,
     session_id: &str,
     reason: &str,
     device_id: Option<&str>,
     before_report: impl FnOnce(),
 ) {
-    if let Err(err) = device_reply(trpc, session_id, reason) {
+    if let Err(err) = device_reply(sink, session_id, reason) {
         log::warn!("pickup: start failure of session {session_id} not replied: {err}");
     }
     before_report();
     let report = start_failed_report(device_id, &crate::agent_accounts::now_iso());
-    if let Err(err) = session_device::report(trpc, session_id, &report) {
+    if let Err(err) = sink.report(session_id, &report) {
         log::warn!("pickup: failed start of session {session_id} not reported: {err}");
     }
 }
@@ -3245,9 +3190,9 @@ fn say_start_failed(
 /// no wall and sends no push (the "Could not start" reply already reached
 /// the sender). Stamped with `device_id`: a stale host flags nothing.
 /// EXP-1542: [`settle_unstarted_on`] reports the same flag.
-pub fn start_failed_report(device_id: Option<&str>, now: &str) -> session_device::SessionReport {
-    session_device::SessionReport {
-        blocked: Some(Some(session_device::BlockedInput {
+pub fn start_failed_report(device_id: Option<&str>, now: &str) -> runner_core::work::SessionReport {
+    runner_core::work::SessionReport {
+        blocked: Some(Some(runner_core::work::BlockedInput {
             kind: "start_failed".to_string(),
             agent: String::new(),
             window: String::new(),
@@ -3275,7 +3220,7 @@ pub fn start_failed_report(device_id: Option<&str>, now: &str) -> session_device
 /// the row reported `idle`, and not retried until a NEW message arrives.
 pub fn deliver_messages(
     session_id: &str,
-    rows: &[MessageRow],
+    rows: &[WorkMessage],
     deps: &PickupDeps,
 ) -> Result<Vec<String>, WakeError> {
     deliver(session_id, None, rows, deps)
@@ -3286,8 +3231,8 @@ pub fn deliver_messages(
 /// session with no run record left here (a purged record) starts afresh
 /// from its brief, the messages delivered after it.
 pub fn resume_session(
-    row: &SessionRow,
-    rows: &[MessageRow],
+    row: &WorkItem,
+    rows: &[WorkMessage],
     deps: &PickupDeps,
 ) -> Result<Vec<String>, WakeError> {
     deliver(&row.id, Some(row), rows, deps)
@@ -3341,7 +3286,7 @@ pub const NEW_CONVERSATION_COMMAND: &str = "/new";
 
 /// #EXP-1383: a person's `/new` (trimmed, exactly — the transcript's
 /// `dividers.new` rule).
-pub fn is_new_conversation(message: &MessageRow) -> bool {
+pub fn is_new_conversation(message: &WorkMessage) -> bool {
     message.is_from_user()
         && message.body.as_deref().is_some_and(|body| body.trim() == NEW_CONVERSATION_COMMAND)
 }
@@ -3364,7 +3309,7 @@ fn agent_root_run(deps: &PickupDeps, session_id: &str) -> bool {
 fn restart_agent_off_thread(
     session_id: &str,
     engine: std::sync::Arc<dyn LiveEngine>,
-    rows: Vec<MessageRow>,
+    rows: Vec<WorkMessage>,
     deps: &PickupDeps,
 ) {
     if !locked(&deps.live.restarting).insert(session_id.to_string()) {
@@ -3411,13 +3356,13 @@ impl Drop for RestartDone<'_> {
 
 fn deliver(
     session_id: &str,
-    row: Option<&SessionRow>,
-    rows: &[MessageRow],
+    row: Option<&WorkItem>,
+    rows: &[WorkMessage],
     deps: &PickupDeps,
 ) -> Result<Vec<String>, WakeError> {
     // EXP-1280: an answered tool card rides a Resume too (its body is the
     // answer text, [`plan`]).
-    let mut pending: Vec<&MessageRow> = rows
+    let mut pending: Vec<&WorkMessage> = rows
         .iter()
         .filter(|m| m.session_id == session_id && (is_pending_input(m) || is_answered_tool_card(m)))
         .collect();
@@ -3488,7 +3433,7 @@ fn deliver(
     };
     // A transient failure here leaves everything as it was: the next pass
     // tries again.
-    let brief = fetch_brief(&deps.coding.trpc, session_id)
+    let brief = fetch_brief(&*deps.coding.work, session_id)
         .map_err(|err| format!("brief of session {session_id}: {err}"))?;
     let mut identifiers = (deps.issue_identifiers)(row.root_id_or_self());
     if identifiers.is_empty() {
@@ -3536,7 +3481,7 @@ fn deliver(
             // whatever the prepare below does).
             WakeAccount::Refused(reason) => {
                 log::info!("pickup: account switch of {session_id} on wake refused: {reason}");
-                if let Err(err) = device_reply(&deps.coding.trpc, session_id, &reason) {
+                if let Err(err) = device_reply(&*deps.coding.work, session_id, &reason) {
                     log::warn!("pickup: switch refusal of {session_id} not replied: {err}");
                 }
                 honor_row_account(deps, session_id, &mut resume.record, account.as_deref());
@@ -3621,7 +3566,7 @@ fn deliver(
 /// ([`LiveRegistry::revive_held`]) up to [`MAX_LAUNCH_ATTEMPTS`], then the
 /// row idles and stays down until a message wakes it; a refusal idles it at
 /// once (a persistent session never ends).
-pub fn revive_session(row: &SessionRow, deps: &PickupDeps) -> Result<(), WakeError> {
+pub fn revive_session(row: &WorkItem, deps: &PickupDeps) -> Result<(), WakeError> {
     let session_id = row.id.as_str();
     if deps.live.contains_live(session_id) {
         deps.live.settle_revive(session_id);
@@ -3637,13 +3582,13 @@ pub fn revive_session(row: &SessionRow, deps: &PickupDeps) -> Result<(), WakeErr
         log::warn!("pickup: reviving session {session_id} failed: {reason}");
         if attempt >= MAX_LAUNCH_ATTEMPTS {
             deps.live.settle_revive(session_id);
-            if let Err(err) = crate::idle_session_on(&deps.coding.trpc, session_id, Some(&deps.device_id)) {
+            if let Err(err) = crate::idle_session_on(&*deps.coding.work, session_id, Some(&deps.device_id)) {
                 log::warn!("pickup: unrevived session {session_id} not reported: {err}");
             }
         }
         reason
     };
-    let brief = fetch_brief(&deps.coding.trpc, session_id)
+    let brief = fetch_brief(&*deps.coding.work, session_id)
         .map_err(|err| give_up(format!("brief of session {session_id}: {err}")))?;
     let record = crate::run_registry::get(&deps.coding.data_dir, session_id);
     let mut identifiers = brief_issue_identifiers(&brief.brief);
@@ -3676,7 +3621,7 @@ pub fn revive_session(row: &SessionRow, deps: &PickupDeps) -> Result<(), WakeErr
             deps.live.settle_revive(session_id);
             let reason = reason.message();
             log::warn!("pickup: session {session_id} not revived: {reason}");
-            if let Err(err) = crate::idle_session_on(&deps.coding.trpc, session_id, Some(&deps.device_id)) {
+            if let Err(err) = crate::idle_session_on(&*deps.coding.work, session_id, Some(&deps.device_id)) {
                 log::warn!("pickup: unrevived session {session_id} not reported: {err}");
             }
             Err(reason.into())
@@ -3729,7 +3674,7 @@ pub(crate) fn run_started(record: &RunRecord) -> bool {
 /// [`ReclaimStep`] for `row` (`pending` = an input waits for it; `recorded`
 /// = this machine holds its run record and that run had an agent session,
 /// [`reclaim_recorded`]). Pure.
-pub fn reclaim_step(row: &SessionRow, pending: bool, recorded: bool) -> ReclaimStep {
+pub fn reclaim_step(row: &WorkItem, pending: bool, recorded: bool) -> ReclaimStep {
     if pending {
         ReclaimStep::Replay
     } else if !recorded && (row.busy || row.status_is(SESSION_STATUS_RUNNING)) {
@@ -3752,9 +3697,9 @@ pub const UNSTARTED_REPLY: &str = "Could not start: the runner restarted before 
 /// like every other failed start, never plain Idle. Stamped with THIS host's
 /// device id (EXP-1252), so a stale copy of a session that moved to another
 /// device idles nothing.
-pub fn settle_unstarted_on(trpc: &api::trpc::TrpcClient, session_id: &str, device_id: Option<&str>) {
+pub fn settle_unstarted_on(sink: &dyn WorkSink, session_id: &str, device_id: Option<&str>) {
     log::warn!("pickup: session {session_id} was claimed but never started here");
-    say_start_failed(trpc, session_id, UNSTARTED_REPLY, device_id, || {});
+    say_start_failed(sink, session_id, UNSTARTED_REPLY, device_id, || {});
 }
 
 /// NEW-5: the continuation turn a session gets when its host restarted
@@ -3768,7 +3713,7 @@ pub const RESTART_CONTINUATION: &str = "The runner restarted while your last tur
 /// `Ok(false)` = nothing was spawned and nothing settled (no run record
 /// here, or another process holds it): the caller idles the row. A refused
 /// prepare or spawn is replied and the row idled ([`refuse`]).
-pub fn continue_after_restart(row: &SessionRow, deps: &PickupDeps) -> Result<bool, String> {
+pub fn continue_after_restart(row: &WorkItem, deps: &PickupDeps) -> Result<bool, String> {
     let session_id = row.id.as_str();
     if deps.live.contains_live(session_id) {
         return Ok(true);
@@ -3779,7 +3724,7 @@ pub fn continue_after_restart(row: &SessionRow, deps: &PickupDeps) -> Result<boo
     let Some(claim) = ClaimLock::try_acquire(&deps.coding.data_dir, session_id)? else {
         return Ok(false);
     };
-    let brief = fetch_brief(&deps.coding.trpc, session_id)
+    let brief = fetch_brief(&*deps.coding.work, session_id)
         .map_err(|err| format!("brief of session {session_id}: {err}"))?;
     // #EXP-1406: as [`continue_interrupted`]'s: the caller idles the row.
     if !crate::continue_attempts::note(&deps.coding.data_dir, session_id) {
@@ -3798,8 +3743,8 @@ pub fn continue_prompt(kind: &str) -> String {
 
 /// EXP-1489: the seed turn a [`revive_session`] resumes a persistent root
 /// with — empty (it idles, waiting) unless the root was cut mid-turn
-/// ([`SessionRow::continue_interruption`]): then [`continue_prompt`].
-pub fn revive_prompt(row: &SessionRow) -> String {
+/// ([`WorkItem::continue_interruption`]): then [`continue_prompt`].
+pub fn revive_prompt(row: &WorkItem) -> String {
     row.continue_interruption().map(continue_prompt).unwrap_or_default()
 }
 
@@ -3810,7 +3755,7 @@ pub fn revive_prompt(row: &SessionRow) -> String {
 /// (the brief) backs off like a revive; no run record here leaves the row
 /// alone (the server's `resumeMinutes` rule hands it to a person); a
 /// refused prepare or spawn is replied and the row idled ([`refuse`]).
-pub fn continue_interrupted(row: &SessionRow, deps: &PickupDeps) -> Result<(), WakeError> {
+pub fn continue_interrupted(row: &WorkItem, deps: &PickupDeps) -> Result<(), WakeError> {
     let session_id = row.id.as_str();
     if deps.live.contains_live(session_id) {
         deps.live.settle_revive(session_id);
@@ -3840,7 +3785,7 @@ pub fn continue_interrupted(row: &SessionRow, deps: &PickupDeps) -> Result<(), W
         return contended(session_id, deps);
     };
     let attempt = deps.live.note_revive(session_id);
-    let brief = match fetch_brief(&deps.coding.trpc, session_id) {
+    let brief = match fetch_brief(&*deps.coding.work, session_id) {
         Ok(brief) => brief,
         Err(err) => {
             if attempt >= MAX_LAUNCH_ATTEMPTS {
@@ -3868,7 +3813,7 @@ pub fn continue_interrupted(row: &SessionRow, deps: &PickupDeps) -> Result<(), W
 /// [`eagent::engine::wall_resume::WALL_RESUME_PROMPT`] as the seed turn. The
 /// reset is dropped when that turn STARTS (the engine does), so a process
 /// that dies before it tries again, as often as `continue_attempts` allows.
-fn continue_walled(row: &SessionRow, deps: &PickupDeps) -> Result<(), WakeError> {
+fn continue_walled(row: &WorkItem, deps: &PickupDeps) -> Result<(), WakeError> {
     let session_id = row.id.as_str();
     let data_dir = &deps.coding.data_dir;
     let Some(claim) = ClaimLock::try_acquire(data_dir, session_id)? else {
@@ -3885,7 +3830,7 @@ fn continue_walled(row: &SessionRow, deps: &PickupDeps) -> Result<(), WakeError>
         return Ok(());
     };
     deps.live.note_revive(session_id);
-    let brief = fetch_brief(&deps.coding.trpc, session_id)
+    let brief = fetch_brief(&*deps.coding.work, session_id)
         .map_err(|err| format!("brief of session {session_id}: {err}"))?;
     if !crate::continue_attempts::note(data_dir, session_id) {
         crate::wall_resume::set(data_dir, session_id, None);
@@ -3914,7 +3859,7 @@ pub const MEMORY_RESUME_PROMPT: &str = "Your run could not start earlier: this d
 /// its cgroup has room ([`crate::memory_wait::due`]), from its run record
 /// with [`MEMORY_RESUME_PROMPT`]. The wait is dropped by the spawn; a start
 /// that fails for memory again notes it again (the engine's failed start).
-fn continue_memory_waited(row: &SessionRow, deps: &PickupDeps) -> Result<(), WakeError> {
+fn continue_memory_waited(row: &WorkItem, deps: &PickupDeps) -> Result<(), WakeError> {
     let session_id = row.id.as_str();
     let data_dir = &deps.coding.data_dir;
     let Some(claim) = ClaimLock::try_acquire(data_dir, session_id)? else {
@@ -3929,7 +3874,7 @@ fn continue_memory_waited(row: &SessionRow, deps: &PickupDeps) -> Result<(), Wak
         return Ok(());
     };
     deps.live.note_revive(session_id);
-    let brief = fetch_brief(&deps.coding.trpc, session_id)
+    let brief = fetch_brief(&*deps.coding.work, session_id)
         .map_err(|err| format!("brief of session {session_id}: {err}"))?;
     if !crate::continue_attempts::note(data_dir, session_id) {
         crate::memory_wait::clear(data_dir, session_id);
@@ -3964,10 +3909,10 @@ fn contended(session_id: &str, deps: &PickupDeps) -> Result<(), WakeError> {
 /// device-made seed turn (nothing to consume). A refused prepare or spawn
 /// is replied and the row idled ([`refuse`]).
 fn spawn_continuation(
-    row: &SessionRow,
+    row: &WorkItem,
     record: RunRecord,
     claim: ClaimLock,
-    brief: session_device::SessionBrief,
+    brief: runner_core::work::SessionBrief,
     prompt: String,
     deps: &PickupDeps,
 ) -> Result<(), String> {
@@ -4168,7 +4113,7 @@ pub fn hand_off(session_id: &str, live: bool, move_id: Option<&str>, deps: &Pick
     let cleanup = match hand_off_step(record, std::process::id(), crate::process::is_alive) {
         HandOffStep::Nothing => {
             let done = crate::run_cleanup::report_hand_off(
-                &deps.coding.trpc,
+                &*deps.coding.work,
                 &move_id,
                 &crate::run_cleanup::HandOff::Nothing("nothing ran here".to_string()),
             );
@@ -4183,7 +4128,7 @@ pub fn hand_off(session_id: &str, live: bool, move_id: Option<&str>, deps: &Pick
     };
     set_hand_off_state(&key, HandOffState::Running);
     let data_dir = deps.coding.data_dir.clone();
-    let trpc = std::sync::Arc::clone(&deps.coding.trpc);
+    let sink = std::sync::Arc::clone(&deps.coding.work);
     let session_id = session_id.to_string();
     let thread_key = key.clone();
     let spawned = std::thread::Builder::new().name("exp-pickup-hand-off".to_string()).spawn(move || {
@@ -4193,10 +4138,10 @@ pub fn hand_off(session_id: &str, live: bool, move_id: Option<&str>, deps: &Pick
         log::info!("pickup: moved session {session_id} handed off {}: {outcome:?}", cleanup.branch);
         if let crate::run_cleanup::HandOff::Parked(parked) = &outcome {
             if cleanup.worktree.is_dir() {
-                crate::run_cleanup::post_leftover_note(&trpc, &session_id, parked);
+                crate::run_cleanup::post_leftover_note(&*sink, &session_id, parked);
             }
         }
-        let done = crate::run_cleanup::report_hand_off(&trpc, &move_id, &outcome);
+        let done = crate::run_cleanup::report_hand_off(&*sink, &move_id, &outcome);
         let next = std::time::Instant::now() + HAND_OFF_RETRY;
         set_hand_off_state(&thread_key, if done { HandOffState::Done } else { HandOffState::RetryAt(next) });
     });
@@ -4282,11 +4227,11 @@ fn report_running_account(deps: &PickupDeps, session_id: &str, honored: Option<&
     if honored.is_empty() || running.is_empty() || honored == running {
         return;
     }
-    let report = session_device::SessionReport {
+    let report = runner_core::work::SessionReport {
         account: Some(running.to_string()),
-        ..session_device::SessionReport::default()
+        ..runner_core::work::SessionReport::default()
     };
-    if let Err(err) = session_device::report(&deps.coding.trpc, session_id, &report) {
+    if let Err(err) = deps.coding.work.report(session_id, &report) {
         log::warn!("pickup: session {session_id}'s login {running} not reported: {err}");
     }
 }
@@ -4361,10 +4306,10 @@ const SWITCH_STOP_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(
 /// pending person rows (consumed by the engine), else the launcher's
 /// continue prompt; the rest are handed to the new engine.
 pub fn switch_session(
-    row: &SessionRow,
+    row: &WorkItem,
     target: &str,
     prompt: Option<&str>,
-    messages: &[MessageRow],
+    messages: &[WorkMessage],
     deps: &PickupDeps,
 ) -> Result<Switched, SwitchError> {
     let session_id = row.id.as_str();
@@ -4379,7 +4324,7 @@ pub fn switch_session(
     let mut record = crate::run_registry::get(&deps.coding.data_dir, session_id)
         .ok_or_else(|| failed(format!("no local run record for session {session_id}")))?;
     let handed = deps.live.handed(session_id);
-    let mut pending: Vec<&MessageRow> = messages
+    let mut pending: Vec<&WorkMessage> = messages
         .iter()
         .filter(|m| m.session_id == session_id && is_pending_input(m) && !handed.contains(&m.id))
         .collect();
@@ -4396,7 +4341,7 @@ pub fn switch_session(
     let reconfiguring = target.is_empty();
     // Nothing moves: the row's pick is honored (live entry AND record, so
     // the two agree) and its messages go to the engine as they are.
-    let stay = |record: &mut RunRecord, pending: &[&MessageRow]| {
+    let stay = |record: &mut RunRecord, pending: &[&WorkMessage]| {
         if !reconfiguring {
             deps.live.set_row_account(session_id, honored.clone());
             honor_row_account(deps, session_id, record, row.account.as_deref());
@@ -4436,7 +4381,7 @@ pub fn switch_session(
     if account_moves {
         if let Some(reason) = switch_refusal(&record, &target, deps) {
             log::info!("pickup: account switch of {session_id} refused: {reason}");
-            if let Err(err) = device_reply(&deps.coding.trpc, session_id, &reason) {
+            if let Err(err) = device_reply(&*deps.coding.work, session_id, &reason) {
                 log::warn!("pickup: switch refusal of {session_id} not replied: {err}");
             }
             // The row says the login the run keeps.
@@ -4477,7 +4422,7 @@ pub fn switch_session(
     let mut launch_row = row.clone();
     // Cleared on every way out but a landed move (that run's turn edges
     // take over); the wall the row carried comes back with it.
-    let mut switching = SwitchingShown { trpc: account_moves.then_some(&*deps.coding.trpc), session_id, blocked: row_wall(row) };
+    let mut switching = SwitchingShown { sink: account_moves.then_some(&*deps.coding.work), session_id, blocked: row_wall(row) };
     if let Some(model) = &model {
         launch_row.model = Some(model.clone());
         record_model(deps, session_id, model);
@@ -4523,7 +4468,7 @@ pub fn switch_session(
     let claim = ClaimLock::try_acquire(&deps.coding.data_dir, session_id)
         .map_err(failed)?
         .ok_or_else(|| failed(format!("session {session_id} is held by another process")))?;
-    let brief = fetch_brief(&deps.coding.trpc, session_id)
+    let brief = fetch_brief(&*deps.coding.work, session_id)
         .map_err(|err| failed(format!("brief of session {session_id}: {err}")))?;
     let mut identifiers = (deps.issue_identifiers)(row.root_id_or_self());
     if identifiers.is_empty() {
@@ -4571,12 +4516,12 @@ pub fn switch_session(
             }
             hand(&*engine, session_id, &rest, deps);
             // The landed run's turn edges take over the switching state.
-            switching.trpc = None;
-            let running = session_device::SessionReport {
-                status: Some(session_device::ReportStatus::Running),
-                ..session_device::SessionReport::default()
+            switching.sink = None;
+            let running = runner_core::work::SessionReport {
+                status: Some(runner_core::work::ReportStatus::Running),
+                ..runner_core::work::SessionReport::default()
             };
-            if let Err(err) = session_device::report(&deps.coding.trpc, session_id, &running) {
+            if let Err(err) = deps.coding.work.report(session_id, &running) {
                 log::warn!("pickup: switched session {session_id} not reported running: {err}");
             }
             Ok(Switched::Moved)
@@ -4632,15 +4577,15 @@ pub fn relaunch_note(ended: &[String]) -> Option<String> {
 /// usage wall it lifted off the row, owed back on a switch that led
 /// nowhere.
 struct SwitchingShown<'a> {
-    trpc: Option<&'a api::trpc::TrpcClient>,
+    sink: Option<&'a dyn WorkSink>,
     session_id: &'a str,
-    blocked: Option<session_device::BlockedInput>,
+    blocked: Option<runner_core::work::BlockedInput>,
 }
 
 impl Drop for SwitchingShown<'_> {
     fn drop(&mut self) {
-        if let Some(trpc) = self.trpc.take() {
-            report_switch_settled(trpc, self.session_id, self.blocked.take());
+        if let Some(sink) = self.sink.take() {
+            report_switch_settled(sink, self.session_id, self.blocked.take());
         }
     }
 }
@@ -4650,10 +4595,10 @@ impl Drop for SwitchingShown<'_> {
 /// wall. Marked `handled`: the server already ran its notification verdict
 /// on this very wall when the device first reported it, so putting it back
 /// is never a NEW wall (no second push).
-fn row_wall(row: &SessionRow) -> Option<session_device::BlockedInput> {
+fn row_wall(row: &WorkItem) -> Option<runner_core::work::BlockedInput> {
     let wall = row.blocked.as_ref().filter(|wall| wall.is_object())?;
     let text = |key: &str| wall.get(key).and_then(serde_json::Value::as_str).unwrap_or_default().to_string();
-    Some(session_device::BlockedInput {
+    Some(runner_core::work::BlockedInput {
         kind: text("kind"),
         agent: text("agent"),
         window: text("window"),
@@ -4668,12 +4613,12 @@ fn row_wall(row: &SessionRow) -> Option<session_device::BlockedInput> {
 /// one). Best-effort.
 pub fn report_switching(deps: &PickupDeps, session_id: &str) {
     // The wall stays with the login the run leaves.
-    let report = session_device::SessionReport {
+    let report = runner_core::work::SessionReport {
         busy: Some(true),
         blocked: Some(None),
-        ..session_device::SessionReport::default()
+        ..runner_core::work::SessionReport::default()
     };
-    if let Err(err) = session_device::report(&deps.coding.trpc, session_id, &report) {
+    if let Err(err) = deps.coding.work.report(session_id, &report) {
         log::warn!("pickup: switching state of {session_id} not reported: {err}");
     }
 }
@@ -4683,13 +4628,13 @@ pub fn report_switching(deps: &PickupDeps, session_id: &str) {
 /// lifted (`blocked`, as the row carried it) put back, else a walled run
 /// that stays on its login shows no "Usage limit" and its engine's next
 /// `blocked` report reads as a brand-new wall (another push). Best-effort.
-pub fn report_switch_settled(trpc: &api::trpc::TrpcClient, session_id: &str, blocked: Option<session_device::BlockedInput>) {
-    let report = session_device::SessionReport {
+pub fn report_switch_settled(sink: &dyn WorkSink, session_id: &str, blocked: Option<runner_core::work::BlockedInput>) {
+    let report = runner_core::work::SessionReport {
         busy: Some(false),
         blocked: blocked.map(Some),
-        ..session_device::SessionReport::default()
+        ..runner_core::work::SessionReport::default()
     };
-    if let Err(err) = session_device::report(trpc, session_id, &report) {
+    if let Err(err) = sink.report(session_id, &report) {
         log::warn!("pickup: settled switch of {session_id} not reported: {err}");
     }
 }
@@ -4702,11 +4647,11 @@ fn keep_model(deps: &PickupDeps, session_id: &str, model: String, reported: Opti
     let reported = match reported.filter(|(value, _)| *value == model) {
         Some(reported) => reported,
         None => {
-            let report = session_device::SessionReport {
+            let report = runner_core::work::SessionReport {
                 model: Some(model.clone()),
-                ..session_device::SessionReport::default()
+                ..runner_core::work::SessionReport::default()
             };
-            if let Err(err) = session_device::report(&deps.coding.trpc, session_id, &report) {
+            if let Err(err) = deps.coding.work.report(session_id, &report) {
                 log::warn!("pickup: switched session {session_id}'s model not reported: {err}");
             }
             (model, std::time::Instant::now())
@@ -4723,13 +4668,13 @@ fn keep_model(deps: &PickupDeps, session_id: &str, model: String, reported: Opti
 /// #EXP-1658: the skill pick rides the same check (`sessions.skillPicks`
 /// against `LaunchedOptions::skills`): a pick change between turns restarts
 /// the run, whose resume re-resolves and rewrites the skills folder.
-fn mcp_pick_moved(row: &SessionRow, deps: &PickupDeps) -> bool {
+fn mcp_pick_moved(row: &WorkItem, deps: &PickupDeps) -> bool {
     let session_id = row.id.as_str();
     let launched = deps.live.options(session_id);
     let launched_mcp = launched.as_ref().and_then(|options| options.mcp.clone());
     let launched_skills = launched.and_then(|options| options.skills);
     let mcp_moved = launched_mcp.is_some()
-        && match session_device::mcp_picks(&deps.coding.trpc, session_id) {
+        && match deps.coding.work.mcp_picks(session_id) {
             Ok(pick) => launched_mcp.as_ref() != Some(&pick),
             Err(err) => {
                 log::warn!("pickup: session {session_id}'s MCP pick not read: {err}");
@@ -4738,7 +4683,7 @@ fn mcp_pick_moved(row: &SessionRow, deps: &PickupDeps) -> bool {
         };
     let skills_moved = !mcp_moved
         && launched_skills.is_some()
-        && match session_device::skill_picks(&deps.coding.trpc, session_id) {
+        && match deps.coding.work.skill_picks(session_id) {
             Ok(pick) => launched_skills.as_ref() != Some(&pick),
             Err(err) => {
                 log::warn!("pickup: session {session_id}'s skill pick not read: {err}");
@@ -4812,7 +4757,7 @@ fn claim_lost(status: u16) -> bool {
 fn hand(
     engine: &dyn LiveEngine,
     session_id: &str,
-    messages: &[&MessageRow],
+    messages: &[&WorkMessage],
     deps: &PickupDeps,
 ) -> Vec<String> {
     let ids: Vec<String> = messages.iter().map(|m| m.id.clone()).collect();
@@ -4843,7 +4788,7 @@ fn spawn(
     claim: ClaimLock,
     waking: bool,
     row_account: Option<String>,
-    launched_for: Option<&SessionRow>,
+    launched_for: Option<&WorkItem>,
     deps: &PickupDeps,
 ) -> Result<std::sync::Arc<dyn LiveEngine>, String> {
     // EXP-1334: the row's options this engine honors from now on (unknown
@@ -4895,13 +4840,13 @@ fn spawn(
 /// `idle`, so a later message can try again.
 fn refuse(persistent: bool, session_id: &str, reason: &str, waking: bool, deps: &PickupDeps) {
     log::warn!("pickup: session {session_id} refused: {reason}");
-    if let Err(err) = device_reply(&deps.coding.trpc, session_id, reason) {
+    if let Err(err) = device_reply(&*deps.coding.work, session_id, reason) {
         log::warn!("pickup: refusal of session {session_id} not replied: {err}");
     }
     let settled = if persistent || waking {
-        crate::idle_session_on(&deps.coding.trpc, session_id, Some(&deps.device_id))
+        crate::idle_session_on(&*deps.coding.work, session_id, Some(&deps.device_id))
     } else {
-        crate::end_session(&deps.coding.trpc, session_id)
+        crate::end_session(&*deps.coding.work, session_id)
     };
     if let Err(err) = settled {
         log::warn!("pickup: refused session {session_id} not reported: {err}");
@@ -4929,7 +4874,7 @@ fn refuse_wake(
     persistent: bool,
     session_id: &str,
     reason: &DisabledReason,
-    pending: &[&MessageRow],
+    pending: &[&WorkMessage],
     deps: &PickupDeps,
 ) -> RefusedWake {
     let message = reason.message();
@@ -4943,7 +4888,7 @@ fn refuse_wake(
     let tried: Vec<String> =
         pending.iter().filter(|m| locked(&deps.live.consuming).insert(m.id.clone())).map(|m| m.id.clone()).collect();
     if !tried.is_empty() {
-        if let Err(err) = session_device::consume(&deps.coding.trpc, session_id, &tried) {
+        if let Err(err) = deps.coding.work.consume(session_id, &tried) {
             log::warn!("pickup: refused messages of session {session_id} not consumed yet: {err}");
             consume_off_thread(deps, session_id, tried, || {});
         }
@@ -4964,15 +4909,15 @@ fn refuse_wake(
 /// plain idle after it would clear it: nothing more is sent.
 fn fail_wake(session_id: &str, reason: &str, deps: &PickupDeps) {
     log::warn!("pickup: session {session_id} failed to wake: {reason}");
-    if let Err(err) = device_reply(&deps.coding.trpc, session_id, reason) {
+    if let Err(err) = device_reply(&*deps.coding.work, session_id, reason) {
         log::warn!("pickup: failed wake of session {session_id} not replied: {err}");
     }
     let report = start_failed_report(Some(&deps.device_id), &crate::agent_accounts::now_iso());
-    match session_device::report(&deps.coding.trpc, session_id, &report) {
+    match deps.coding.work.report(session_id, &report) {
         Ok(()) => {}
         Err(err) if start_failed_rejected(&err) => {
             log::warn!("pickup: failed wake of session {session_id} not flagged ({err}); idling it");
-            if let Err(err) = crate::idle_session_on(&deps.coding.trpc, session_id, Some(&deps.device_id)) {
+            if let Err(err) = crate::idle_session_on(&*deps.coding.work, session_id, Some(&deps.device_id)) {
                 log::warn!("pickup: failed wake of session {session_id} not reported: {err}");
             }
         }
@@ -4983,17 +4928,17 @@ fn fail_wake(session_id: &str, reason: &str, deps: &PickupDeps) {
 /// #FEED-183 (review): the server REFUSED the `start_failed` report's shape
 /// (an older server's validation: HTTP 400 BAD_REQUEST), as opposed to a
 /// report that may have landed (a timeout, the network, a 5xx).
-fn start_failed_rejected(err: &ApiError) -> bool {
-    matches!(err, ApiError::Http { status: 400, .. })
+fn start_failed_rejected(err: &WorkError) -> bool {
+    matches!(err, WorkError::Http { status: 400, .. })
 }
 
 
 /// A session row rebuilt from its run record, for a wake with no row at
 /// hand: the recorded agent/model/effort/account/workspace (computer use is
 /// not recorded, so it stays off).
-fn row_from_record(record: &RunRecord, device_id: &str) -> SessionRow {
+fn row_from_record(record: &RunRecord, device_id: &str) -> WorkItem {
     let some = |value: &str| (!value.trim().is_empty()).then(|| value.to_string());
-    SessionRow {
+    WorkItem {
         id: record.session_id.clone(),
         team_id: some(&record.team_id),
         // NEW-2: persistence keys on `agent_id`; the record keeps the kind
@@ -5009,7 +4954,7 @@ fn row_from_record(record: &RunRecord, device_id: &str) -> SessionRow {
         branch: record.branch.clone(),
         status: Some(SESSION_STATUS_IDLE.to_string()),
         title: record.title.clone(),
-        ..SessionRow::default()
+        ..WorkItem::default()
     }
 }
 

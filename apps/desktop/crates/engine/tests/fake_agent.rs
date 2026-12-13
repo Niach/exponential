@@ -697,13 +697,13 @@ impl engine::outbox::ConversationApi for RecordingConversation {
         body: &str,
         card: Option<&serde_json::Value>,
         _extras: &api::session_device::ReplyExtras,
-    ) -> Result<api::session_device::ReplyResult, api::ApiError> {
+    ) -> Result<api::session_device::ReplyResult, runner_core::WorkError> {
         let mut replies = self.replies.lock().expect("the reply log is not poisoned");
         replies.push((body.to_string(), card.cloned()));
         Ok(api::session_device::ReplyResult { message_id: format!("msg-{}", replies.len()), listeners: Vec::new() })
     }
 
-    fn consume(&self, _session_id: &str, message_ids: &[String]) -> Result<(), api::ApiError> {
+    fn consume(&self, _session_id: &str, message_ids: &[String]) -> Result<(), runner_core::WorkError> {
         self.consumed
             .lock()
             .expect("the consume log is not poisoned")
@@ -835,6 +835,7 @@ fn start_fake_prepared(
             // Nothing in these tests talks to a server; an unroutable base
             // makes every stray call fail immediately instead of hanging.
             trpc: Arc::new(api::TrpcClient::new("http://127.0.0.1:1", Arc::new(|| None))),
+            work: Arc::new(api::TrpcClient::new("http://127.0.0.1:1", Arc::new(|| None))),
             runtime: Arc::clone(&runtime),
             data_dir: worktree.clone(),
             account_id: "acct-1".to_string(),
@@ -1812,6 +1813,7 @@ fn a_run_that_dies_in_its_handshake_ends_as_a_failed_phase() {
         EngineStart {
             prepared: prepared("sess-dead", worktree.clone()),
             trpc: Arc::new(api::TrpcClient::new("http://127.0.0.1:1", Arc::new(|| None))),
+            work: Arc::new(api::TrpcClient::new("http://127.0.0.1:1", Arc::new(|| None))),
             runtime: Arc::clone(&runtime),
             data_dir: worktree.clone(),
             account_id: "acct-1".to_string(),
@@ -1936,6 +1938,7 @@ fn a_launch_that_dies_before_its_first_turn_says_it_could_not_start() {
         EngineStart {
             prepared: launch,
             trpc: Arc::new(api::TrpcClient::new(&base, Arc::new(|| None))),
+            work: Arc::new(api::TrpcClient::new(&base, Arc::new(|| None))),
             runtime: Arc::clone(&runtime),
             data_dir: worktree.clone(),
             account_id: "acct-1".to_string(),
@@ -2487,6 +2490,7 @@ fn start_computer_run(name: &str, space: bool) -> (Harness, Arc<Mutex<Vec<String
         EngineStart {
             prepared: launch,
             trpc: Arc::new(api::TrpcClient::new(&base, Arc::new(|| Some("tok".to_string())))),
+            work: Arc::new(api::TrpcClient::new(&base, Arc::new(|| Some("tok".to_string())))),
             runtime: Arc::clone(&runtime),
             data_dir: worktree.clone(),
             account_id: "acct-1".to_string(),
@@ -2541,6 +2545,7 @@ fn a_failed_thread_spawn_detaches_the_side_car() {
         EngineStart {
             prepared: prepared("sess-no-thread", worktree.clone()),
             trpc: Arc::new(api::TrpcClient::new(&base, Arc::new(|| Some("tok".to_string())))),
+            work: Arc::new(api::TrpcClient::new(&base, Arc::new(|| Some("tok".to_string())))),
             runtime: Arc::clone(&runtime),
             data_dir: worktree,
             account_id: "acct-1".to_string(),

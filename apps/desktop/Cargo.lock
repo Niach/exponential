@@ -345,6 +345,7 @@ dependencies = [
  "open",
  "reqwest",
  "ring",
+ "runner-core",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -846,6 +847,30 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e7178fe5f7d460b13895ebb9dcb28a3a6216d2df2574a0806cb51b555d297f38"
 dependencies = [
  "arrayvec",
+]
+
+[[package]]
+name = "backend-exponential"
+version = "0.14.206"
+dependencies = [
+ "anyhow",
+ "api",
+ "ci-runner",
+ "coding",
+ "domain",
+ "enet-core",
+ "etalk",
+ "flume 0.11.1",
+ "git-remote-exp",
+ "log",
+ "member-space",
+ "runner-core",
+ "serde",
+ "serde_json",
+ "steer",
+ "sync",
+ "terminal",
+ "uuid",
 ]
 
 [[package]]
@@ -1871,6 +1896,7 @@ dependencies = [
  "main-wait",
  "member-space",
  "reqwest",
+ "runner-core",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -3419,6 +3445,7 @@ dependencies = [
  "eagent",
  "flume 0.11.1",
  "log",
+ "runner-core",
  "serde",
  "serde_json",
  "steer",
@@ -3882,6 +3909,7 @@ version = "0.14.206"
 dependencies = [
  "anyhow",
  "api",
+ "backend-exponential",
  "base64 0.22.1",
  "chat-store",
  "chrono",
@@ -11275,6 +11303,7 @@ version = "0.14.206"
 dependencies = [
  "anyhow",
  "api",
+ "backend-exponential",
  "chat-store",
  "chrono",
  "ci-runner",
@@ -11293,6 +11322,7 @@ dependencies = [
  "member-space",
  "observability",
  "open",
+ "runner-core",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -11301,6 +11331,17 @@ dependencies = [
  "terminal",
  "updater",
  "uuid",
+]
+
+[[package]]
+name = "runner-core"
+version = "0.14.206"
+dependencies = [
+ "domain",
+ "eagent",
+ "libc",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -12545,6 +12586,7 @@ dependencies = [
  "log",
  "regex",
  "ring",
+ "runner-core",
  "serde",
  "serde_json",
  "terminal",
@@ -14308,6 +14350,7 @@ dependencies = [
  "anyhow",
  "api",
  "app-painters",
+ "backend-exponential",
  "base64 0.22.1",
  "blake3",
  "chat-store",
@@ -14359,6 +14402,7 @@ dependencies = [
  "ring",
  "ropey",
  "runner",
+ "runner-core",
  "serde",
  "serde_json",
  "sha2 0.10.9",

@@ -32,7 +32,8 @@ use std::sync::Arc;
 
 use gpui::{App, AppContext as _, Entity, Global};
 
-use steer::{spawn_control_channel, ControlApi, ControlChannelHandle, DeviceIdentity, SteerRuntime, TrpcControlApi};
+use backend_exponential::TrpcControlApi;
+use steer::{spawn_control_channel, ControlApi, ControlChannelHandle, DeviceIdentity, SteerRuntime};
 use sync::{KillWatch, Store};
 
 use crate::coding_flow;

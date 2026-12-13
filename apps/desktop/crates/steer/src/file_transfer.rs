@@ -310,23 +310,13 @@ struct Inner {
     claimed: Mutex<HashSet<String>>,
 }
 
-/// The process's transfers: the running install's (the daemon's one node,
-/// the desktop app's active account). Hosts set it when the node starts.
-static CURRENT: Mutex<Option<FileTransfers>> = Mutex::new(None);
-
-pub fn set_current(transfers: Option<FileTransfers>) {
-    *CURRENT.lock().unwrap_or_else(|e| e.into_inner()) = transfers;
-}
-
-pub fn current() -> Option<FileTransfers> {
-    CURRENT.lock().unwrap_or_else(|e| e.into_inner()).clone()
-}
-
 /// A host's `file_send` / `file_receive` arm: `Some((false, why))` when this
 /// process cannot run it (complete it so); `None` = started or already
 /// running (the task completes it itself).
-pub fn dispatch(command: &PendingCommand) -> Option<(bool, String)> {
-    match current() {
+/// `transfers` = the running install's (#EXP-2750: its backend's, the
+/// daemon's one node, the desktop app's active account; `None` = no node).
+pub fn dispatch(transfers: Option<&FileTransfers>, command: &PendingCommand) -> Option<(bool, String)> {
+    match transfers {
         Some(transfers) => {
             transfers.start(command);
             None

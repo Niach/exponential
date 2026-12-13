@@ -12,6 +12,9 @@ publish = false
 staging = []
 
 [dependencies]
+# #EXP-2750: the runner core's work vocabulary: this crate is its tRPC wire
+# (`WorkSink` / `RunSink` for `TrpcClient`, the device protocol's types).
+runner-core = { path = "../runner-core" }
 # #EXP-2653: the main thread's waits name themselves in a hang.
 main-wait = { path = "../main-wait" }
 # EXP-1426: the single-account agent core (server-free); this crate re-exports

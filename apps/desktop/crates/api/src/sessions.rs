@@ -403,47 +403,9 @@ pub fn unlink_issue(trpc: &TrpcClient, session_id: &str, issue_id: &str) -> Resu
     trpc.mutation("sessions.unlinkIssue", &Input { session_id, issue_id })
 }
 
-/// `sessions.answer` input: a question card takes `answer` (EXP-1280: or
-/// `answers`, its picked labels), a plan card `decision` (`approved` |
-/// `rejected`) + optional `feedback` and `answers` (`{questionId: labels}`);
-/// either may carry `surfaceData`, the inline surface's data model at
-/// answer time (`fixtures/plan-card.json`).
-#[derive(Clone, Debug, Default, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct AnswerInput {
-    pub message_id: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub answer: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub decision: Option<String>,
-    /// An approval that starts in a fresh context (ask-dock.json
-    /// `planOptions`); only with `decision: approved`.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub fresh: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub feedback: Option<String>,
-    /// EXP-1280: a plan card's `{questionId: labels[]}`, a question card's
-    /// `labels[]`.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub answers: Option<serde_json::Value>,
-    /// EXP-1280: the inline surface's data model at answer time.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub surface_data: Option<serde_json::Value>,
-    /// EXP-1458: the FULL card re-sealed with the answer in it
-    /// (`{...clear, sealed}`); with it go only the clear `decision` /
-    /// `fresh`, never `answer` / `answers` / `feedback` / `surfaceData`.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub sealed_card: Option<serde_json::Value>,
-    /// #EXP-1561 (waiting-cards.json DISMISS): dismiss the card instead of
-    /// answering it; sent ALONE (with `message_id`), nothing else rides
-    /// along.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub dismissed: Option<bool>,
-    /// #EXP-2324 (plan-card.json ANSWER ATTACHMENTS): the answer's uploaded
-    /// pictures and files, strip order; clear beside a sealed card too.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub attachment_ids: Option<Vec<String>>,
-}
+// #EXP-2750: the answer's type is the runner core's (a device writes it back
+// through its `RunSink` too).
+pub use runner_core::work::wire::AnswerInput;
 
 /// Answer a question/plan card in place.
 pub fn answer(trpc: &TrpcClient, input: &AnswerInput) -> Result<TxOutput, ApiError> {

@@ -607,6 +607,8 @@ struct BeatSnapshot {
     /// member's voice device: the microphone while a key is bound or the
     /// wake word is on, speech, and S-3's wake word row).
     voice: crate::device_readiness::VoiceRows,
+    /// #FEED-295: the active account's device-to-device transfers.
+    transfers: Option<steer::file_transfer::FileTransfers>,
 }
 
 /// What this loop last SENT, so an unchanged payload is left off the beat
@@ -728,6 +730,7 @@ fn snapshot_for(account_id: &str, cx: &mut App) -> Result<BeatSnapshot, Snapshot
         usage,
         check_in,
         voice: crate::device_readiness::voice_rows(cx),
+        transfers: crate::enet_wiring::transfers(cx),
     })
 }
 
@@ -1216,7 +1219,9 @@ fn run_device_command(
             &snapshot.doctor_soon,
         ),
         "tree_key" => shared::tree_key(&snapshot.trpc, &snapshot.inflight_logins, command),
-        steer::file_transfer::SEND_KIND | steer::file_transfer::RECEIVE_KIND => shared::file_transfer(command),
+        steer::file_transfer::SEND_KIND | steer::file_transfer::RECEIVE_KIND => {
+            shared::file_transfer(snapshot.transfers.as_ref(), command)
+        }
         updater::app_shot::COMMAND_KIND => shared::app_shot(&snapshot.trpc, &snapshot.inflight_logins, command),
         "agent_usage_refresh" => shared::usage_refresh(
             &snapshot.trpc,

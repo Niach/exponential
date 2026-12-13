@@ -310,6 +310,7 @@ pub fn launch(
         engine::EngineStart {
             prepared,
             trpc: Arc::clone(&env.ctx.trpc),
+            work: env.ctx.work(),
             runtime: Arc::clone(runtime),
             data_dir: env.ctx.data_dir.clone(),
             account_id: env.ctx.account.id.clone(),

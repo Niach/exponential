@@ -258,35 +258,7 @@ pub fn exec_self() {
     log::warn!("re-exec after update is not supported on Windows: restart to run the new binary");
 }
 
-/// The path this binary lives at, healed of Linux's post-replace artifact
-/// (EXP-414): once the installer renames the new binary over the running
-/// one, `/proc/self/exe` — and so `std::env::current_exe()` — reads
-/// `<path> (deleted)`. Left as-is, the re-exec after an install fails with
-/// ENOENT (the daemon keeps running the OLD version, so the update loops),
-/// and a NEXT install writes a literal `exponential (deleted)` file next to
-/// the real binary. Strip the suffix whenever the raw path is gone and the
-/// stripped sibling exists.
-pub fn running_exe() -> std::io::Result<std::path::PathBuf> {
-    Ok(heal_deleted_suffix(std::env::current_exe()?))
-}
-
-fn heal_deleted_suffix(path: std::path::PathBuf) -> std::path::PathBuf {
-    const SUFFIX: &str = " (deleted)";
-    let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
-        return path;
-    };
-    let Some(stripped) = name.strip_suffix(SUFFIX) else {
-        return path;
-    };
-    // Prefer the stripped sibling even when a literal `… (deleted)` file
-    // exists — a previous unfixed build may have installed one.
-    let healed = path.with_file_name(stripped);
-    if healed.exists() {
-        healed
-    } else {
-        path
-    }
-}
+pub use runner_core::host::running_exe;
 
 /// #FEED-186: the HIGHEST published `cli-v*` release that carries this
 /// machine's binary. The API lists by creation date, not version, and a
@@ -320,8 +292,9 @@ fn is_newer(candidate: &str, current: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use runner_core::host::heal_deleted_suffix;
     use super::{
-        heal_deleted_suffix, is_newer, newest_release, resolve_advert, resolve_check, update_check_answer, Asset,
+        is_newer, newest_release, resolve_advert, resolve_check, update_check_answer, Asset,
         Release, Resolved, Target, UpdateCheck,
     };
     use updater::feed::ReleaseFiles;

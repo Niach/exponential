@@ -749,11 +749,11 @@ fn origin_has_branch(clone: &Path, branch: &str) -> bool {
 /// EXP-1542: report a hand-off's terminal outcome for `move_id`
 /// (`sessions.handedOff`). `true` = recorded (or nothing to record yet:
 /// [`HandOff::Retry`] reports nothing and returns `false`).
-pub fn report_hand_off(trpc: &api::trpc::TrpcClient, move_id: &str, outcome: &HandOff) -> bool {
+pub fn report_hand_off(sink: &dyn runner_core::WorkSink, move_id: &str, outcome: &HandOff) -> bool {
     let Some((outcome, leftover)) = outcome.outcome() else {
         return false;
     };
-    match api::session_device::handed_off(trpc, move_id, outcome, leftover) {
+    match sink.handed_off(move_id, outcome, leftover) {
         Ok(()) => true,
         Err(err) => {
             log::warn!("hand-off of move {move_id} not reported: {err}");
@@ -769,7 +769,7 @@ pub fn report_hand_off(trpc: &api::trpc::TrpcClient, move_id: &str, outcome: &Ha
 /// daemon's pass does once this process is gone
 /// (`coding::pickup::HandOffStep::Wait`). `None` = it never moved.
 pub fn hand_off_on_exit(
-    trpc: &api::trpc::TrpcClient,
+    sink: &dyn runner_core::WorkSink,
     session_id: &str,
     cleanup: Option<&RunCleanup>,
 ) -> Option<HandOff> {
@@ -778,10 +778,10 @@ pub fn hand_off_on_exit(
     let outcome = hand_off_moved_branch(cleanup, &LiveHolders::default(), &session_id8(session_id));
     log::info!("session {session_id} moved away: handed off {} on exit: {outcome:?}", cleanup.branch);
     if let HandOff::Parked(parked) = &outcome {
-        post_leftover_note(trpc, session_id, parked);
+        post_leftover_note(sink, session_id, parked);
     }
     if let Some(move_id) = marked {
-        report_hand_off(trpc, &move_id, &outcome);
+        report_hand_off(sink, &move_id, &outcome);
     }
     Some(outcome)
 }
@@ -850,7 +850,7 @@ pub fn leftover_note(branch: &str) -> String {
 /// it off any UI thread. A lost post is logged, never retried (the branch
 /// stands on `origin` either way).
 pub fn finish_session_worktree(
-    trpc: &api::trpc::TrpcClient,
+    sink: &dyn runner_core::WorkSink,
     session_id: &str,
     cleanup: &RunCleanup,
     live: &LiveHolders,
@@ -858,7 +858,7 @@ pub fn finish_session_worktree(
     // EXP-1542: a moved session's branch goes to origin first, and the
     // move's record hears it (the pickup reports a move it had no id for).
     let moved = take_moved(session_id);
-    finish_session_worktree_as(trpc, session_id, cleanup, live, &moved)
+    finish_session_worktree_as(sink, session_id, cleanup, live, &moved)
 }
 
 /// #EXP-2038: a finish the clone's launch gate refused tries again every
@@ -873,7 +873,7 @@ pub const GATE_RETRY_TRIES: u32 = 10;
 /// gives up once a run of the session itself is live again (a revive: the
 /// worktree is its). Blocking for up to minutes: the host's finish thread.
 pub fn finish_session_worktree_retrying(
-    trpc: &api::trpc::TrpcClient,
+    sink: &dyn runner_core::WorkSink,
     session_id: &str,
     cleanup: &RunCleanup,
     live: &LiveHolders,
@@ -881,7 +881,7 @@ pub fn finish_session_worktree_retrying(
 ) -> FinishOutcome {
     let moved = take_moved(session_id);
     retry_gate_held(data_dir, session_id, live, GATE_RETRY_EVERY, GATE_RETRY_TRIES, |live| {
-        finish_session_worktree_as(trpc, session_id, cleanup, live, &moved)
+        finish_session_worktree_as(sink, session_id, cleanup, live, &moved)
     })
 }
 
@@ -912,7 +912,7 @@ fn retry_gate_held(
 }
 
 fn finish_session_worktree_as(
-    trpc: &api::trpc::TrpcClient,
+    sink: &dyn runner_core::WorkSink,
     session_id: &str,
     cleanup: &RunCleanup,
     live: &LiveHolders,
@@ -924,11 +924,11 @@ fn finish_session_worktree_as(
         finish_worktree(cleanup, live, &session_id8(session_id))
     };
     if let FinishOutcome::Removed { leftover: Some(branch) } = &outcome {
-        post_leftover_note(trpc, session_id, branch);
+        post_leftover_note(sink, session_id, branch);
     }
     if let (Some(Some(move_id)), FinishOutcome::Removed { leftover }) = (moved, &outcome) {
         let handed = leftover.clone().filter(|kept| !is_wip_ref(kept)).map_or(HandOff::Pushed, HandOff::Parked);
-        report_hand_off(trpc, move_id, &handed);
+        report_hand_off(sink, move_id, &handed);
     }
     outcome
 }
@@ -938,8 +938,8 @@ fn finish_session_worktree_as(
 /// (the server's line + an inbox row for the starter, so a leftover is
 /// never silently orphaned); a server without it gets the old
 /// `sessions.reply` line.
-pub fn post_leftover_note(trpc: &api::trpc::TrpcClient, session_id: &str, branch: &str) {
-    match api::session_device::leftover(trpc, session_id, branch) {
+pub fn post_leftover_note(sink: &dyn runner_core::RunSink, session_id: &str, branch: &str) {
+    match sink.leftover(session_id, branch) {
         Ok(()) => return,
         // #EXP-2694: a server without the hidden-ref form: the work comes
         // back on the next prepare anyway, no reply line for it.
@@ -957,7 +957,7 @@ pub fn post_leftover_note(trpc: &api::trpc::TrpcClient, session_id: &str, branch
             return;
         }
     };
-    if let Err(err) = api::session_device::reply(trpc, session_id, &body, None) {
+    if let Err(err) = sink.reply(session_id, &body, None) {
         log::warn!("run cleanup [{session_id}]: leftover note for {branch} not posted: {err}");
     }
 }

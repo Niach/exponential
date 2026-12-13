@@ -23,7 +23,8 @@ pub mod device_commands;
 pub mod inventory;
 pub mod launch;
 pub mod launch_defaults;
-pub mod members;
+// #EXP-2750: the Exponential backend's (members' spaces, the voice host).
+pub use backend_exponential::members;
 pub mod pickup_steps;
 pub mod prefs;
 pub mod registry;
@@ -31,7 +32,7 @@ pub mod self_update;
 pub mod session_env;
 pub mod session_host;
 pub mod space;
-pub mod voice_host;
+pub use backend_exponential::voice_host;
 
 /// The CLI's own version: release CI injects the `cli-v*` tag version via
 /// `EXP_CLI_VERSION`; dev builds fall back to the workspace version.

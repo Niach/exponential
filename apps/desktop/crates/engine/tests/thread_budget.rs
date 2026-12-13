@@ -186,6 +186,7 @@ fn host(runtime: &Arc<steer::SteerRuntime>, index: usize) -> Hosted {
             prepared: prepared(&session_id, &work),
             // Unroutable: every server call fails at once.
             trpc: Arc::new(api::TrpcClient::new("http://127.0.0.1:1", Arc::new(|| None))),
+            work: Arc::new(api::TrpcClient::new("http://127.0.0.1:1", Arc::new(|| None))),
             runtime: Arc::clone(runtime),
             data_dir: work.clone(),
             account_id: "acct-1".to_string(),

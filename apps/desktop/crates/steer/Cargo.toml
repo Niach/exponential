@@ -71,5 +71,7 @@ regex = "1"
 chat-store = { path = "../chat-store" }
 
 [dev-dependencies]
+# #EXP-2750: the pickup reads the runner core's messages.
+runner-core = { path = "../runner-core" }
 # EXP-1457: verifies the install-register signature independently of enet-core.
 ring = "0.17"

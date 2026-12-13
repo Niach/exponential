@@ -66,6 +66,7 @@ pub fn agent_options(
 pub fn coding_deps(ctx: &Ctx, runtime: Option<&Arc<steer::SteerRuntime>>) -> CodingDeps {
     CodingDeps {
         trpc: Arc::clone(&ctx.trpc),
+        work: ctx.work(),
         token_store: Arc::clone(&ctx.token_store),
         account_id: ctx.account.id.clone(),
         settings: ctx.settings.clone(),
@@ -243,7 +244,7 @@ pub fn start_foreground(
             })
         },
     }));
-    let outcome = coding::pickup::launch_queued(&row, &deps).map_err(|err| anyhow!(err));
+    let outcome = coding::pickup::launch_queued(&runner_core::WorkItem::from(&row), &deps).map_err(|err| anyhow!(err));
     drop(gate);
     match outcome? {
         LaunchQueued::Launched { .. } => {
@@ -304,7 +305,7 @@ fn spawn_foreground_pickup(
             // EXP-1542 (review): this process never runs the daemon's
             // finish: a run that moved away hands its branch on as it exits
             // (and the daemon retries whatever is left once it is gone).
-            coding::run_cleanup::hand_off_on_exit(&deps.coding.trpc, &session_id, cleanup.as_ref());
+            coding::run_cleanup::hand_off_on_exit(&*deps.coding.work, &session_id, cleanup.as_ref());
         })
         .inspect_err(|err| log::warn!("foreground pickup failed to spawn: {err}"))
         .ok()
@@ -400,18 +401,18 @@ fn foreground_pass(
     refused_switch: &mut Option<String>,
 ) {
     use coding::pickup::PickupAction;
-    let rows: Vec<SessionRow> = crate::daemon::read_shape_rows(store, "sessions");
+    let rows: Vec<runner_core::WorkItem> =
+        runner_core::work::items(&backend_exponential::rows::read_shape_rows::<SessionRow>(store, "sessions"));
     // #EXP-1730: keyed by their own `session_id`.
     // #EXP-1821: this process acts on its one session only.
-    let messages: Vec<domain::rows::MessageRow> =
-        crate::daemon::read_keyed_messages(store, &[session_id.to_string()]);
+    let messages = backend_exponential::rows::work_messages(store, &[session_id.to_string()]);
     deps.live.settle_handed(&messages);
     let views = deps.live.live_views();
     let in_flight = std::collections::HashSet::new();
     let revive_held = deps.live.revive_held();
     let wall_due = deps.live.wall_due(&deps.coding.data_dir);
     // EXP-1542: the move records, once that shape synced (else empty).
-    let moves = crate::daemon::read_move_records(store);
+    let moves = backend_exponential::rows::read_move_records(store);
     let actions = coding::pickup::plan(coding::pickup::PickupInput {
         device_id: &deps.device_id,
         sessions: &rows,
@@ -425,7 +426,7 @@ fn foreground_pass(
         // (this store syncs no `agents`).
         member_inputs: &coding::pickup::MemberInputs::default(),
         // #FEED-359: a row missing mid-refetch is not gone.
-        sessions_complete: crate::daemon::sessions_complete(store),
+        sessions_complete: backend_exponential::rows::sessions_complete(store),
     });
     for action in actions {
         let ours = match &action {
@@ -617,7 +618,7 @@ pub fn answer_tapped_registry(trpc: Arc<api::TrpcClient>) -> Arc<LiveRegistry> {
             // EXP-1280: a multi-select's picks ride `answers` too — the
             // closed card highlights off them (the IDE's tap does the same).
             input.answers = resolution.answers.as_ref().map(|labels| serde_json::json!(labels));
-            coding::pickup::write_back_card(Arc::clone(&trpc), input);
+            coding::pickup::write_back_card(Arc::clone(&trpc) as Arc<dyn runner_core::WorkSink>, input);
         }
     }));
     live
@@ -651,13 +652,21 @@ mod tests {
             &account.instance_url,
             auth.token_provider(&account.id),
         ));
+        let token_store = Arc::new(api::token_store::TokenStore::new(dir.clone()));
+        let backend = backend_exponential::ExponentialBackend::new(
+            account.clone(),
+            Arc::clone(&auth),
+            Arc::clone(&trpc),
+            Arc::clone(&token_store),
+        );
         let ctx = Ctx {
             data_dir: dir.clone(),
             auth,
             account,
             trpc,
-            token_store: Arc::new(api::token_store::TokenStore::new(dir.clone())),
+            token_store,
             settings: coding::Settings::default(),
+            backend,
         };
         (TempDir(dir), ctx)
     }

@@ -1,0 +1,43 @@
+# #EXP-2750 (phase 2 of the generic runner, #EXP-2748): the Exponential
+# backend: everything a host asks of an Exponential server, behind the runner
+# core's `Backend` facets. tRPC (register, beat, commands, the control
+# channel's calls, the install registry), the synced `sessions` / `messages`
+# / `events` shapes read as the runner core's work, the voice host and the
+# members' spaces. Headless: no gpui; the desktop links it beside its UI.
+[package]
+name = "backend-exponential"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+runner-core = { path = "../runner-core" }
+api = { path = "../api" }
+domain = { path = "../domain" }
+coding = { path = "../coding" }
+steer = { path = "../steer" }
+# The daemon's own Electric pipeline: its store is the work source.
+sync = { path = "../sync", default-features = false }
+terminal = { path = "../terminal", default-features = false }
+# #EXP-2161: members' Assistants on a server shared with their team.
+member-space = { path = "../member-space" }
+# #EXP-1617: the CI runner of this backend's jobs (its drain is the runner's).
+ci-runner = { path = "../ci-runner" }
+# `exp://` remotes: the repo token mint (`GitCredentials`).
+git-remote-exp = { path = "../git-remote-exp" }
+# #EXP-1858: speech on a server, headless (no microphone, no speakers).
+etalk = { path = "../etalk", default-features = false }
+# #EXP-1858: a call's utterance is sealed with its conversation's key.
+enet-core = { path = "../enet-core", default-features = false }
+
+anyhow = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+flume = { workspace = true }
+uuid = { workspace = true }
+log = "0.4"
+
+[dev-dependencies]
+# #ERR-29: etalk's log capture, for the voice host's tests of its dead ends.
+etalk = { path = "../etalk", default-features = false, features = ["test-support"] }

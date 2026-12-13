@@ -53,6 +53,8 @@ use eagent::engine::host::RunBackend;
 use crate::host::{EngineCommand, EngineExit, EngineHost, KillFeed, KillReason, SessionCtx};
 use crate::local::EnginePhase;
 use crate::mapper::Reply;
+use runner_core::work::{WorkError, WorkSink};
+use runner_core::RunSink;
 use crate::session::EngineError;
 use steer::SessionBlockedReport as _;
 
@@ -61,7 +63,11 @@ use steer::SessionBlockedReport as _;
 /// attachment hook the publisher shares with the seed prompt, and the
 /// side-car machinery once attached.
 pub(crate) struct RunLifecycle {
+    /// The clone refresher's token mint (the run's repository credentials).
     trpc: Arc<api::TrpcClient>,
+    /// #EXP-2750: every write about the run's session (reports, replies,
+    /// consumes): the backend's sink.
+    work: Arc<dyn WorkSink>,
     runtime: Arc<steer::SteerRuntime>,
     host: Arc<dyn EngineHost>,
     /// The host's kill source, until [`RunBackend::attach`] takes it.
@@ -136,6 +142,7 @@ impl RunComputer for Epilot {
 /// What [`RunLifecycle::start`] needs before the context exists.
 pub(crate) struct LifecycleSpec {
     pub(crate) trpc: Arc<api::TrpcClient>,
+    pub(crate) work: Arc<dyn WorkSink>,
     pub(crate) runtime: Arc<steer::SteerRuntime>,
     pub(crate) host: Arc<dyn EngineHost>,
     pub(crate) kill: KillFeed,
@@ -160,6 +167,7 @@ impl RunLifecycle {
         }
         RunLifecycle {
             trpc: spec.trpc,
+            work: spec.work,
             runtime: spec.runtime,
             host: spec.host,
             kill: Mutex::new(Some(spec.kill)),
@@ -190,7 +198,7 @@ impl RunLifecycle {
         if !running {
             self.computer.turn_ended(session_id);
             // Part of #EXP-2584: the turn's memory changes go up.
-            coding::memory_sync::turn_ended(&self.trpc, session_id);
+            coding::memory_sync::turn_ended(&(Arc::clone(&self.work) as Arc<dyn RunSink>), session_id);
         } else if self.space_run {
             self.computer.turn_started(session_id);
         }
@@ -256,7 +264,7 @@ impl RunBackend for RunLifecycle {
             attached.end(ctx, self, outcome, child, error);
         }
         // Part of #EXP-2584: a last memory sync, and the run stops syncing.
-        coding::memory_sync::run_ended(&self.trpc, &ctx.session_id);
+        coding::memory_sync::run_ended(&(Arc::clone(&self.work) as Arc<dyn RunSink>), &ctx.session_id);
     }
 
     fn record_session_ids(&self, ctx: &SessionCtx) {
@@ -311,7 +319,7 @@ impl RunBackend for RunLifecycle {
 
     fn fresh_context_kept(&self, message_id: &str) {
         coding::pickup::write_back_card(
-            Arc::clone(&self.trpc),
+            Arc::clone(&self.work),
             crate::host::fresh_context_downgrade(message_id),
         );
     }
@@ -386,7 +394,7 @@ impl Attached {
         if life.outbox.get().is_none() {
             let _ = life.outbox.set(crate::outbox::Outbox::spawn(
                 life.runtime.handle(),
-                Arc::clone(&life.trpc) as Arc<dyn crate::outbox::ConversationApi>,
+                Arc::new(crate::outbox::SinkConversation(Arc::clone(&life.work))) as Arc<dyn crate::outbox::ConversationApi>,
                 &ctx.session_id,
             ));
         }
@@ -414,7 +422,7 @@ impl Attached {
         let ticker_exit = spawn_tickers(
             life.runtime.handle(),
             &ctx,
-            Arc::clone(&life.trpc),
+            Arc::clone(&life.work),
             Arc::clone(&life.lost),
             Arc::clone(&active),
             commands,
@@ -553,9 +561,9 @@ impl Attached {
             if released {
                 Ok(())
             } else if failed_start {
-                report_failed_start(ctx, &life.trpc, &failed_start_reason(error.as_deref(), outcome))
+                report_failed_start(ctx, &*life.work, &failed_start_reason(error.as_deref(), outcome))
             } else {
-                finish_row(ctx, &life.trpc, outcome, lost).map(|reply| row_ended = reply.ended)
+                finish_row(ctx, &*life.work, outcome, lost).map(|reply| row_ended = reply.ended)
             }
         });
         // #EXP-2058: an end this device reported and the server confirmed
@@ -655,10 +663,10 @@ pub(crate) fn title_report(session_id: &str, title: &str) -> Option<api::session
 
 fn finish_row(
     ctx: &SessionCtx,
-    trpc: &api::TrpcClient,
+    work: &dyn WorkSink,
     outcome: &str,
-    lost: Option<api::session_device::LostReason>,
-) -> Result<api::session_device::ReportReply, api::ApiError> {
+    lost: Option<runner_core::work::LostReason>,
+) -> Result<runner_core::work::ReportReply, WorkError> {
     // A turn the agent never closed (the slot stays open on a death).
     let mid_turn = ctx.busy_at_shutdown.load(Ordering::SeqCst) || !ctx.turn_signal.is_idle();
     if !ends_row(ctx.persistent, outcome) {
@@ -667,11 +675,11 @@ fn finish_row(
             mid_turn: lost.map(|_| mid_turn),
             ..agent_idle_report()
         };
-        return api::session_device::report_reply(trpc, &ctx.session_id, &report);
+        return work.report_reply(&ctx.session_id, &report);
     }
     match lost {
-        Some(lost) => coding::end_session_lost(trpc, &ctx.session_id, lost, mid_turn),
-        None => coding::end_session_because(trpc, &ctx.session_id, end_reason(ctx)),
+        Some(lost) => coding::end_session_lost(work, &ctx.session_id, lost, mid_turn),
+        None => coding::end_session_because(work, &ctx.session_id, end_reason(ctx)),
     }
 }
 
@@ -707,7 +715,7 @@ pub(crate) fn failed_start_reason(error: Option<&str>, outcome: &str) -> String 
 /// then idle + blocked `start_failed`, so the row reads `Couldn't start`
 /// under Needs you and the next message starts it again. The reply goes
 /// out directly: the outbox is already closed.
-fn report_failed_start(ctx: &SessionCtx, trpc: &api::TrpcClient, reason: &str) -> Result<(), api::ApiError> {
+fn report_failed_start(ctx: &SessionCtx, work: &dyn WorkSink, reason: &str) -> Result<(), WorkError> {
     log::warn!("engine: session {} failed to start: {reason}", ctx.session_id);
     let mut text = coding::pickup::start_failure(reason);
     // #EXP-2335: a start the device's memory failed waits for room and goes
@@ -719,11 +727,11 @@ fn report_failed_start(ctx: &SessionCtx, trpc: &api::TrpcClient, reason: &str) -
     // #EDE-97: never in clear: an unsealable reason stays in the log.
     // #FEED-297: with a copy for every listening tree (the Assistant that
     // started it reads the reason, not "A private chat replied.").
-    if let Err(err) = coding::pickup::device_reply(trpc, &ctx.session_id, &text) {
+    if let Err(err) = coding::pickup::device_reply(work, &ctx.session_id, &text) {
         log::warn!("engine: failed start of {} not replied: {err}", ctx.session_id);
     }
     let report = coding::pickup::start_failed_report(None, &coding::agent_accounts::now_iso());
-    api::session_device::report(trpc, &ctx.session_id, &report)
+    work.report(&ctx.session_id, &report)
 }
 
 /// #EXP-2335: a failed start whose reason is the device's memory, of a
@@ -1144,8 +1152,8 @@ fn spawn_kill_pump(
 fn spawn_tickers(
     runtime: &tokio::runtime::Handle,
     ctx: &Arc<SessionCtx>,
-    trpc: Arc<api::TrpcClient>,
-    lost: Arc<OnceLock<api::session_device::LostReason>>,
+    work: Arc<dyn WorkSink>,
+    lost: Arc<OnceLock<runner_core::work::LostReason>>,
     active: Arc<AtomicBool>,
     commands: flume::Sender<EngineCommand>,
 ) -> flume::Receiver<()> {
@@ -1173,10 +1181,10 @@ fn spawn_tickers(
     // EXP-1418: the turns seen so far ([`missed_turn`]).
     let mut seen_turns = 0u64;
     let report = {
-        let trpc = Arc::clone(&trpc);
+        let work = Arc::clone(&work);
         let session_id = ctx.session_id.clone();
         move |report: api::session_device::SessionReport| {
-            api::session_device::report(&trpc, &session_id, &report).is_ok()
+            work.report(&session_id, &report).is_ok()
         }
     };
     let hook: Option<steer::NeedsInputHook> = {

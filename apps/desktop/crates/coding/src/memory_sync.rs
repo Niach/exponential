@@ -440,12 +440,12 @@ fn iso(time: SystemTime) -> String {
 
 /// Uploads what changed in `dir` since the launcher last synced it. A dir
 /// it never took over is left alone. Answers the number of entries sent.
-pub fn sync_dir(trpc: &api::TrpcClient, session_id: &str, dir: &Path) -> io::Result<usize> {
+pub fn sync_dir(sink: &dyn runner_core::RunSink, session_id: &str, dir: &Path) -> io::Result<usize> {
     locked(dir, || {
         let Some(mut manifest) = load_manifest(dir) else { return Ok(0) };
         let mut sent = 0;
         if !manifest.imported {
-            sent += import_dir(trpc, session_id, dir, &mut manifest)?;
+            sent += import_dir(sink, session_id, dir, &mut manifest)?;
             manifest.imported = true;
             save_manifest(dir, &manifest)?;
         }
@@ -459,10 +459,10 @@ pub fn sync_dir(trpc: &api::TrpcClient, session_id: &str, dir: &Path) -> io::Res
         for (file, reason) in &diff.refused {
             log::info!("memory: {} is not a memory ({reason}), not synced", dir.join(file).display());
         }
-        let writes: Vec<api::session_device::MemoryWrite> = diff
+        let writes: Vec<runner_core::work::MemoryWrite> = diff
             .writes
             .iter()
-            .map(|m| api::session_device::MemoryWrite {
+            .map(|m| runner_core::work::MemoryWrite {
                 name: m.name.clone(),
                 description: m.description.clone(),
                 kind: m.kind.clone(),
@@ -470,14 +470,14 @@ pub fn sync_dir(trpc: &api::TrpcClient, session_id: &str, dir: &Path) -> io::Res
                 written_at: iso(held[&format!("{}.md", m.name)].modified),
             })
             .collect();
-        let archives: Vec<api::session_device::MemoryArchive> = diff
+        let archives: Vec<runner_core::work::MemoryArchive> = diff
             .archives
             .iter()
-            .map(|name| api::session_device::MemoryArchive { name: name.clone(), written_at: iso(SystemTime::now()) })
+            .map(|name| runner_core::work::MemoryArchive { name: name.clone(), written_at: iso(SystemTime::now()) })
             .collect();
-        sent += send_writes(trpc, session_id, "sync", dir, &mut manifest, &writes, &texts)?;
+        sent += send_writes(sink, session_id, "sync", dir, &mut manifest, &writes, &texts)?;
         for chunk in archives.chunks(UPSERT_MAX_WRITES) {
-            api::session_device::memories_upsert(trpc, session_id, "sync", &[], chunk).map_err(io::Error::other)?;
+            sink.memories_upsert(session_id, "sync", &[], chunk).map_err(io::Error::other)?;
             for archive in chunk {
                 manifest.written.remove(&format!("{}.md", archive.name));
             }
@@ -492,7 +492,7 @@ pub fn sync_dir(trpc: &api::TrpcClient, session_id: &str, dir: &Path) -> io::Res
 /// older than the takeover that the launcher never wrote goes up in `import`
 /// mode (a name the team already has is skipped: the server's copy replaces
 /// the file at the next launch). A file that is not a memory stays as it is.
-fn import_dir(trpc: &api::TrpcClient, session_id: &str, dir: &Path, manifest: &mut Manifest) -> io::Result<usize> {
+fn import_dir(sink: &dyn runner_core::RunSink, session_id: &str, dir: &Path, manifest: &mut Manifest) -> io::Result<usize> {
     let since = SystemTime::UNIX_EPOCH + Duration::from_secs(manifest.since);
     let mut writes = Vec::new();
     let mut texts = BTreeMap::new();
@@ -501,7 +501,7 @@ fn import_dir(trpc: &api::TrpcClient, session_id: &str, dir: &Path, manifest: &m
             continue;
         }
         match parse_file(&file, &entry.text) {
-            Ok(m) => writes.push(api::session_device::MemoryWrite {
+            Ok(m) => writes.push(runner_core::work::MemoryWrite {
                 name: m.name,
                 description: m.description,
                 kind: m.kind,
@@ -515,7 +515,7 @@ fn import_dir(trpc: &api::TrpcClient, session_id: &str, dir: &Path, manifest: &m
         }
         texts.insert(file, entry.text);
     }
-    send_writes(trpc, session_id, "import", dir, manifest, &writes, &texts)
+    send_writes(sink, session_id, "import", dir, manifest, &writes, &texts)
 }
 
 /// Sends `writes` in chunks; each one the server took (any outcome but
@@ -524,18 +524,18 @@ fn import_dir(trpc: &api::TrpcClient, session_id: &str, dir: &Path, manifest: &m
 /// A refused file stays the device's own: noted apart (not offered again
 /// while unchanged), never recorded as synced, so never removed.
 fn send_writes(
-    trpc: &api::TrpcClient,
+    sink: &dyn runner_core::RunSink,
     session_id: &str,
     mode: &str,
     dir: &Path,
     manifest: &mut Manifest,
-    writes: &[api::session_device::MemoryWrite],
+    writes: &[runner_core::work::MemoryWrite],
     texts: &BTreeMap<String, String>,
 ) -> io::Result<usize> {
     let mut sent = 0;
     for chunk in writes.chunks(UPSERT_MAX_WRITES) {
         let results =
-            api::session_device::memories_upsert(trpc, session_id, mode, chunk, &[]).map_err(io::Error::other)?;
+            sink.memories_upsert(session_id, mode, chunk, &[]).map_err(io::Error::other)?;
         for (write, result) in chunk.iter().zip(results.iter()) {
             let file = format!("{}.md", write.name);
             let sent = digest(&texts[&file]);
@@ -568,9 +568,9 @@ fn dir_of(session_id: &str) -> Option<PathBuf> {
     runs().lock().unwrap_or_else(|p| p.into_inner()).get(session_id).cloned()
 }
 
-fn sync_in_background(trpc: Arc<api::TrpcClient>, session_id: String, dir: PathBuf) {
+fn sync_in_background(sink: Arc<dyn runner_core::RunSink>, session_id: String, dir: PathBuf) {
     let spawned = std::thread::Builder::new().name("memory-sync".into()).spawn(move || {
-        match sync_dir(&trpc, &session_id, &dir) {
+        match sync_dir(&*sink, &session_id, &dir) {
             Ok(0) => {}
             Ok(sent) => log::info!("memory: synced {sent} change(s) of {} for {session_id}", dir.display()),
             Err(err) => log::warn!("memory: sync of {} for {session_id} failed, retried next turn: {err}", dir.display()),
@@ -582,17 +582,17 @@ fn sync_in_background(trpc: Arc<api::TrpcClient>, session_id: String, dir: PathB
 }
 
 /// A turn of the run ended: its dir's changes go up.
-pub fn turn_ended(trpc: &Arc<api::TrpcClient>, session_id: &str) {
+pub fn turn_ended(sink: &Arc<dyn runner_core::RunSink>, session_id: &str) {
     if let Some(dir) = dir_of(session_id) {
-        sync_in_background(Arc::clone(trpc), session_id.to_string(), dir);
+        sync_in_background(Arc::clone(sink), session_id.to_string(), dir);
     }
 }
 
 /// The run exited: a last sync, and it stops syncing.
-pub fn run_ended(trpc: &Arc<api::TrpcClient>, session_id: &str) {
+pub fn run_ended(sink: &Arc<dyn runner_core::RunSink>, session_id: &str) {
     let dir = runs().lock().unwrap_or_else(|p| p.into_inner()).remove(session_id);
     if let Some(dir) = dir {
-        sync_in_background(Arc::clone(trpc), session_id.to_string(), dir);
+        sync_in_background(Arc::clone(sink), session_id.to_string(), dir);
     }
 }
 

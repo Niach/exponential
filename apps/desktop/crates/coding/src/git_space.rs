@@ -31,22 +31,22 @@
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::{Arc, RwLock};
+use std::sync::Arc;
 use std::time::Duration;
 
 use eagent::process::{real_path, Git};
 
 use crate::session_sandbox;
 
-/// What a git space reaches beyond the public internet.
+/// What a git space reaches beyond the public internet: the backend's
+/// instance (#EXP-2750: held by the builder [`install`] hands git, was
+/// process-wide).
 #[derive(Clone, Debug, Default)]
 struct Config {
     instance: Option<(String, u16)>,
     /// The instance's URL as a space reaches it.
     server: String,
 }
-
-static CONFIG: RwLock<Option<Config>> = RwLock::new(None);
 
 /// How long a git space's dirs stay after it ran (one still running keeps
 /// its lock and is never removed).
@@ -88,8 +88,8 @@ pub fn install(data_dir: &Path, instance_url: &str) {
         log::warn!("the device sandbox's root: {err}");
     }
     let reach = session_sandbox::Reach::new(instance_url);
-    *CONFIG.write().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(Config { instance: reach.instance, server: reach.server });
-    eagent::process::install_sandbox(Arc::new(build));
+    let config = Config { instance: reach.instance, server: reach.server };
+    eagent::process::install_sandbox(Arc::new(move |git: &Git, root: &Path| build_with(&config, git, root)));
 }
 
 fn refused(what: impl std::fmt::Display) -> io::Error {
@@ -349,16 +349,15 @@ fn system_git() -> io::Result<PathBuf> {
 
 /// The allowed hosts of this device as its synced row says now.
 fn device_hosts() -> Vec<(String, std::net::SocketAddr)> {
-    let rows = session_sandbox::rows_of(&domain::rows::SessionRow::default());
+    let rows = session_sandbox::rows_of(&runner_core::WorkItem::default());
     session_sandbox::resolve_hosts(rows.device.as_ref().map_or(&[][..], |device| device.sandbox_hosts.as_slice()))
 }
 
 /// The member-space spec of `git`'s space (no argv yet).
-fn spec(git: &Git, root: &Path, exe: &Path) -> io::Result<member_space::Spec> {
+fn spec(config: &Config, git: &Git, root: &Path, exe: &Path) -> io::Result<member_space::Spec> {
     let shown = shown(git, root)?;
     let (home, host) = fresh_space(root)?;
     let program = system_git()?;
-    let config = CONFIG.read().unwrap_or_else(|poisoned| poisoned.into_inner()).clone().unwrap_or_default();
     let env: Vec<(String, String)> = git
         .get_env()
         .iter()
@@ -377,7 +376,7 @@ fn spec(git: &Git, root: &Path, exe: &Path) -> io::Result<member_space::Spec> {
         read: shown.read,
         cache: None,
         env,
-        instance: config.instance,
+        instance: config.instance.clone(),
         hosts: device_hosts(),
         loopback: Vec::new(),
         host_env: std::env::vars().collect(),
@@ -392,12 +391,18 @@ fn spec(git: &Git, root: &Path, exe: &Path) -> io::Result<member_space::Spec> {
     Ok(spec)
 }
 
+/// [`build_with`] reaching no instance.
+#[cfg(test)]
+fn build(git: &Git, root: &Path) -> io::Result<Command> {
+    build_with(&Config::default(), git, root)
+}
+
 /// `eagent::process::Git`'s builder for a sandbox path: the launcher of a
 /// fresh git-only session space. Err = the sandbox is unavailable here or
 /// the call reaches past one repository of one team.
-pub fn build(git: &Git, root: &Path) -> io::Result<Command> {
+fn build_with(config: &Config, git: &Git, root: &Path) -> io::Result<Command> {
     let exe = session_sandbox::launcher().map_err(refused)?;
-    let spec = spec(git, root, &exe)?;
+    let spec = spec(config, git, root, &exe)?;
     #[cfg(unix)]
     {
         Ok(member_space::session_command(&exe, &spec))

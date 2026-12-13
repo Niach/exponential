@@ -717,8 +717,8 @@ pub fn install_quit_hook(cx: &mut App) {
         crate::quit_reason::note_quit();
         // #EXP-2174: running CI jobs are cut and handed back to the server
         // (queued again, every time) before the app goes.
-        if ci_runner::running() > 0 {
-            let left = ci_runner::stop_all(crate::ci_runner_host::STOP_WAIT);
+        if let Some(runner) = crate::ci_runner_host::runner().filter(|_| ci_runner::running() > 0) {
+            let left = runner.stop_all(crate::ci_runner_host::STOP_WAIT);
             log::info!("[ui] quit: CI jobs handed back ({left} still stopping)");
         }
         // EXP-746: an ACP run's agent is OUR child, not a PTY's — nothing
@@ -1051,6 +1051,8 @@ pub fn build_coding_deps(cx: &mut App) -> Option<CodingDeps> {
     let hub = CodingHub::global(cx);
     let settings = hub.read(cx).settings.clone();
     Some(CodingDeps {
+        // #EXP-2750: the pickup's and the launch's sink (the account's client).
+        work: Arc::clone(&trpc) as Arc<dyn runner_core::WorkSink>,
         trpc,
         token_store: Arc::new(api::token_store::TokenStore::new(data_dir.clone())),
         account_id: account.id,
@@ -1165,6 +1167,7 @@ pub(crate) fn begin_host(
     let start = engine::EngineStart {
         prepared,
         trpc: Arc::clone(&trpc),
+        work: Arc::clone(&trpc) as Arc<dyn runner_core::WorkSink>,
         runtime,
         data_dir: coding_data_dir(cx),
         account_id: account.id,

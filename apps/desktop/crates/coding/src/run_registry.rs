@@ -132,7 +132,7 @@ pub enum RunKind {
 impl RunKind {
     /// The row's kind (NEW-2: derived from `agent_id`, never the legacy
     /// `kind` shim; anything but an agent's conversation = a chat; the wire value stays `thread`).
-    pub fn of(row: &domain::rows::SessionRow) -> Self {
+    pub fn of(row: &runner_core::WorkItem) -> Self {
         if row.is_agent() {
             Self::Agent
         } else {

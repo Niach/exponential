@@ -18,6 +18,9 @@ pub struct Ctx {
     pub trpc: Arc<TrpcClient>,
     pub token_store: Arc<TokenStore>,
     pub settings: Settings,
+    /// #EXP-2750: the account as this host's backend (presence, the work
+    /// source, the sinks its pickup and runs write through).
+    pub backend: Arc<backend_exponential::ExponentialBackend>,
 }
 
 impl Ctx {
@@ -28,6 +31,11 @@ impl Ctx {
     /// two devices.
     pub fn device_id(&self) -> String {
         api::device_identity::cli_device_id(&self.data_dir)
+    }
+
+    /// The backend's sink for the pickup and the runs.
+    pub fn work(&self) -> Arc<dyn runner_core::WorkSink> {
+        self.backend.work()
     }
 }
 
@@ -68,6 +76,12 @@ pub fn load() -> anyhow::Result<Ctx> {
     ));
     let settings = Settings::load(&Settings::default_path(&data_dir));
     let token_store = Arc::new(TokenStore::new(data_dir.clone()));
+    let backend = backend_exponential::ExponentialBackend::new(
+        account.clone(),
+        Arc::clone(&auth),
+        Arc::clone(&trpc),
+        Arc::clone(&token_store),
+    );
     Ok(Ctx {
         data_dir,
         auth,
@@ -75,6 +89,7 @@ pub fn load() -> anyhow::Result<Ctx> {
         trpc,
         token_store,
         settings,
+        backend,
     })
 }
 

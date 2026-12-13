@@ -19,6 +19,8 @@ publish = false
 # the modules that moved there, so every caller keeps its old path.
 eagent = { path = "../eagent" }
 api = { path = "../api" }
+# #EXP-2750: a run writes about its session through the runner core's sinks.
+runner-core = { path = "../runner-core" }
 domain = { path = "../domain" }
 # The engine uses the launcher core (PreparedLaunch/AcpLaunch, settings, run
 # registry). EXP-781 retired coding's `gpui` feature — the crate is gpui-free
