@@ -62,12 +62,12 @@ final class ShapeClientTests: XCTestCase {
             tokenProvider: { nil },
             pool: pool,
             session: makeShapeSession(),
-            onMessages: { _, _ in }
+            applyMessages: { _, _ in }
         )
     }
 
     private func decode(_ json: String) -> [ShapeMessage<Row>] {
-        makeClient().decodeMessages(Data(json.utf8))
+        try! makeClient().decodeMessages(Data(json.utf8))
     }
 
     // MARK: - Control messages

@@ -63,9 +63,10 @@ public final class ShapeClient<T: Codable & Sendable>: Sendable {
     private let baseUrlProvider: @Sendable () -> String?
     private let tokenProvider: @Sendable () -> String?
     private let pool: DatabasePool
-    /// Applies one batch and, in the SAME transaction, the offset row the
-    /// response advanced to (nil = nothing to persist, EXP-1358).
-    private let onMessages: @Sendable ([ShapeMessage<T>], ElectricOffset?) async throws -> Void
+    /// Applies one batch of a response inside the response's transaction
+    /// (#ERR-54: a response is applied `shapeApplyBatch` messages at a time,
+    /// all of them and its offset row in ONE transaction).
+    private let applyMessages: @Sendable (Database, [ShapeMessage<T>]) throws -> Void
     /// #EXP-2744: the shape is read `log=changes_only`: no snapshot ever
     /// streams (the rows come from subset snapshots, `SessionChildren`), so
     /// a fresh stream replaces nothing and calls `onFreshStream` instead.
@@ -84,7 +85,7 @@ public final class ShapeClient<T: Codable & Sendable>: Sendable {
         session: URLSession,
         changesOnly: Bool = false,
         onFreshStream: (@Sendable () async -> Void)? = nil,
-        onMessages: @escaping @Sendable ([ShapeMessage<T>], ElectricOffset?) async throws -> Void
+        applyMessages: @escaping @Sendable (Database, [ShapeMessage<T>]) throws -> Void
     ) {
         self.shapeName = shapeName
         self.urlPath = urlPath
@@ -93,7 +94,7 @@ public final class ShapeClient<T: Codable & Sendable>: Sendable {
         self.tokenProvider = tokenProvider
         self.pool = pool
         self.session = session
-        self.onMessages = onMessages
+        self.applyMessages = applyMessages
         self.changesOnly = changesOnly
         self.onFreshStream = onFreshStream
     }
@@ -347,7 +348,13 @@ public final class ShapeClient<T: Codable & Sendable>: Sendable {
         request.setValue(AppConstants.clientVersionHeaderValue, forHTTPHeaderField: "x-client-version")
 
         let startedAt = DispatchTime.now().uptimeNanoseconds
-        let (data, response) = try await session.data(for: request)
+        // #ERR-54: downloaded, never read whole into memory. After a handle
+        // rotation every shape re-snapshots at once, each response an
+        // Electric chunk of up to ~10.5 MB; `data(for:)` held every one of
+        // them (and its decoded rows) while it waited for GRDB's single
+        // writer. The file is mapped and decoded a batch at a time below.
+        let (downloaded, response) = try await session.download(for: request)
+        let data = try ShapeSpool.take(downloaded)
         guard let httpResponse = response as? HTTPURLResponse else {
             throw ShapeError.invalidResponse
         }
@@ -451,71 +458,40 @@ public final class ShapeClient<T: Codable & Sendable>: Sendable {
         let handle = httpResponse.value(forHTTPHeaderField: "electric-handle")
         let offset = httpResponse.value(forHTTPHeaderField: "electric-offset")
 
-        var messages = decodeMessages(data)
-
-        // Handle inline must-refetch control message in the response body:
-        // strip it, mark the row needs_refetch (no handle — the old one is
-        // dead), and signal a pending refetch so the next poll replaces all
-        // rows atomically.
-        let hasInlineMustRefetch = messages.contains { if case .mustRefetch = $0 { true } else { false } }
-        if hasInlineMustRefetch {
-            messages.removeAll { if case .mustRefetch = $0 { true } else { false } }
-            try await pool.write { db in
-                try ElectricOffset(
-                    shape: shapeName, handle: "", offset: initialOffset,
-                    needsRefetch: true, isLive: false
-                ).save(db)
+        // After a 409 / inline must-refetch, this is the re-fetch with fresh
+        // data. A leading .mustRefetch makes the apply DELETE + INSERT in one
+        // transaction — ValueObservation never sees an empty table. A first
+        // snapshot (no cursor) replaces the table too. #EXP-2744: a
+        // changes-only stream holds no snapshot to replace with; its reader
+        // reloads its subsets instead.
+        let isSnapshot = shapeSnapshotReplacesTable(saved)
+        let applied: AppliedBody
+        do {
+            applied = try await pool.write { db in
+                try self.applyBody(
+                    data, db: db, wipe: isSnapshot && !self.changesOnly,
+                    saved: saved, handle: handle, offset: offset, wasLive: wasLive, refetching: refetching
+                )
             }
-            if !messages.isEmpty {
-                try await onMessages(messages, nil)
-            }
+        } catch is SnapshotRefetch {
+            // A must-refetch inside a snapshot's body: its transaction rolled
+            // back (the old rows stay) and the marker re-snapshots.
+            try await pool.write { db in try ElectricOffset.refetch(shape: self.shapeName).save(db) }
             return PollResult(shouldPause: true, cursor: nil)
         }
-
-        // Only up-to-date flips the shape live — snapshot-end merely closes a
-        // snapshot chunk and catch-up polls must stay non-live until Electric
-        // says we reached head.
-        let sawUpToDate = messages.contains { if case .upToDate = $0 { true } else { false } }
-
-        // After a 409 / inline must-refetch, this is the re-fetch with fresh
-        // data. Prepend .mustRefetch so applyBatch does DELETE + INSERTs in
-        // one transaction — ValueObservation never sees an empty table.
-        // A first snapshot (no cursor) replaces the table too.
-        // #EXP-2744: a changes-only stream holds no snapshot to replace
-        // with; its reader reloads its subsets instead.
-        if shapeSnapshotReplacesTable(saved) {
-            if changesOnly {
-                if let onFreshStream { Task { await onFreshStream() } }
-            } else {
-                messages.insert(.mustRefetch, at: 0)
-            }
+        if applied.rows > 0 {
+            logger.info("[\(self.shapeName)] \(applied.messages) msgs (\(applied.inserts) ins, \(applied.updates) upd, \(applied.partials) partial)")
+            SyncDebug.shared.log("[\(shapeName)] \(applied.inserts) ins, \(applied.updates) upd, \(applied.partials) partial")
         }
 
-        let inserts = messages.filter { if case .insert = $0 { true } else { false } }.count
-        let updates = messages.filter { if case .update = $0 { true } else { false } }.count
-        let partials = messages.filter { if case .partialUpdate = $0 { true } else { false } }.count
-        // EXP-1358: the offset row rides the batch's own transaction (one
-        // commit per poll, never two), and a poll that moved nothing — the
-        // bare `up-to-date` every ~20s live hold answers with — writes NOTHING.
-        // Every write to `electric_offsets` re-fires each observation that
-        // reads a shape's `isLive`, so 26 shapes used to tick the issue list,
-        // the inbox and every open issue once a second while idle.
-        var next: ElectricOffset?
-        if let handle, let offset {
-            let live = sawUpToDate || (wasLive && !refetching)
-            let candidate = ElectricOffset(
-                shape: shapeName, handle: handle, offset: offset,
-                needsRefetch: false, isLive: live
-            )
-            if !Self.sameOffset(saved, candidate) { next = candidate }
+        // Handle inline must-refetch control message in the response body:
+        // the rows around it were applied, the row is marked needs_refetch (no
+        // handle — the old one is dead) in the same transaction, and the next
+        // poll replaces all rows atomically.
+        if applied.mustRefetch {
+            return PollResult(shouldPause: true, cursor: nil)
         }
-        if !messages.isEmpty {
-            logger.info("[\(self.shapeName)] \(messages.count) msgs (\(inserts) ins, \(updates) upd, \(partials) partial)")
-            SyncDebug.shared.log("[\(shapeName)] \(inserts) ins, \(updates) upd, \(partials) partial")
-            try await onMessages(messages, next)
-        } else if let next {
-            try await pool.write { db in try next.save(db) }
-        }
+        if isSnapshot, changesOnly, let onFreshStream { Task { await onFreshStream() } }
 
         // Pace the loop when a non-live poll made no progress, so a response
         // that never reaches up-to-date can't spin-request.
@@ -523,9 +499,87 @@ public final class ShapeClient<T: Codable & Sendable>: Sendable {
         // too, so if one ever came back empty without up-to-date it must be
         // paced like any other no-progress poll rather than spin-requesting.
         return PollResult(
-            shouldPause: !goLive && !sawUpToDate && messages.isEmpty,
+            shouldPause: !goLive && !applied.upToDate && applied.messages == 0,
             cursor: httpResponse.value(forHTTPHeaderField: "electric-cursor")
         )
+    }
+
+    /// What one response's apply did: the controls seen, the messages decoded
+    /// and the data ops among them.
+    struct AppliedBody {
+        var upToDate = false
+        var mustRefetch = false
+        var messages = 0
+        var inserts = 0
+        var updates = 0
+        var partials = 0
+        var deletes = 0
+        var rows: Int { inserts + updates + partials + deletes }
+    }
+
+    /// A must-refetch inside a snapshot's body: aborts (rolls back) its transaction.
+    struct SnapshotRefetch: Error {}
+
+    /// #ERR-54: decodes `body` one message at a time and applies it in
+    /// batches of at most `shapeApplyBatch`, inside the caller's ONE
+    /// transaction: a response is still an atomic write (a decode error half
+    /// way rolls all of it back, a snapshot's wipe and its rows land
+    /// together), but at most one batch of decoded rows is alive.
+    ///
+    /// EXP-1358: the offset row rides the same transaction (one commit per
+    /// poll, never two), and a poll that moved nothing — the bare
+    /// `up-to-date` every ~20s live hold answers with — writes no offset.
+    /// Every write to `electric_offsets` re-fires each observation that reads
+    /// a shape's `isLive`, so 26 shapes used to tick the issue list, the inbox
+    /// and every open issue once a second while idle.
+    func applyBody(
+        _ body: Data, db: Database, wipe: Bool, saved: ElectricOffset?,
+        handle: String?, offset: String?, wasLive: Bool, refetching: Bool
+    ) throws -> AppliedBody {
+        var applied = AppliedBody()
+        var reader = ShapeBodyReader(body)
+        var batch: [ShapeMessage<T>] = []
+        batch.reserveCapacity(min(shapeApplyBatch, 64))
+        if wipe { batch.append(.mustRefetch) }
+        while let element = try reader.next() {
+            guard let message = try decodeElement(element) else { continue }
+            applied.messages += 1
+            switch message {
+            case .mustRefetch:
+                applied.mustRefetch = true
+                if wipe { throw SnapshotRefetch() }
+                continue
+            case .upToDate: applied.upToDate = true
+            case .insert: applied.inserts += 1
+            case .update: applied.updates += 1
+            case .partialUpdate: applied.partials += 1
+            case .delete: applied.deletes += 1
+            }
+            batch.append(message)
+            if batch.count >= shapeApplyBatch {
+                try applyMessages(db, batch)
+                batch.removeAll(keepingCapacity: true)
+            }
+        }
+        if !batch.isEmpty { try applyMessages(db, batch) }
+
+        if applied.mustRefetch {
+            try ElectricOffset(
+                shape: shapeName, handle: "", offset: initialOffset,
+                needsRefetch: true, isLive: false
+            ).save(db)
+        } else if let handle, let offset {
+            // Only up-to-date flips the shape live — snapshot-end merely closes
+            // a snapshot chunk and catch-up polls must stay non-live until
+            // Electric says we reached head.
+            let live = applied.upToDate || (wasLive && !refetching)
+            let next = ElectricOffset(
+                shape: shapeName, handle: handle, offset: offset,
+                needsRefetch: false, isLive: live
+            )
+            if !Self.sameOffset(saved, next) { try next.save(db) }
+        }
+        return applied
     }
 
     /// One poll's query: an initial snapshot / post-409 refetch from
@@ -578,19 +632,33 @@ public final class ShapeClient<T: Codable & Sendable>: Sendable {
     // Internal (not private) so ExpCoreTests can lock the wire-format mapping
     // (controls incl. snapshot-end, type-aware entity decoding, raw partial
     // updates).
-    func decodeMessages(_ data: Data) -> [ShapeMessage<T>] {
-        guard !data.isEmpty else { return [] }
-
-        // Electric sends a JSON array of message objects. Parse with
-        // JSONSerialization, then re-encode each value for type-aware Codable
-        // decoding: every column arrives as a JSON string, and the entities' wire
-        // decoders accept both the string and native-scalar forms per field (see
-        // WireDecoding.swift) — no whole-row blind coercion.
-        guard let array = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else {
-            logger.warning("[\(self.shapeName)] top-level decode failed")
-            return []
+    func decodeMessages(_ data: Data) throws -> [ShapeMessage<T>] {
+        var reader = ShapeBodyReader(data)
+        var out: [ShapeMessage<T>] = []
+        while let element = try reader.next() {
+            if let message = try decodeElement(element) { out.append(message) }
         }
-        return array.compactMap { mapRawDict($0) }
+        return out
+    }
+
+    /// One element of a response. Electric sends a JSON array of message
+    /// objects: each is parsed with JSONSerialization, then its value
+    /// re-encoded for type-aware Codable decoding: every column arrives as a
+    /// JSON string, and the entities' wire decoders accept both the string
+    /// and native-scalar forms per field (see WireDecoding.swift) — no
+    /// whole-row blind coercion. An element that is not a JSON object fails
+    /// the poll (REV-15, Android parity): returning no messages let the poll
+    /// persist the response's offset and skip every row in it for good.
+    private func decodeElement(_ element: Data) throws -> ShapeMessage<T>? {
+        // The whole response decodes inside one write closure: drain each
+        // message's Foundation temporaries now, not when the response ends.
+        try autoreleasepool {
+            guard let dict = try? JSONSerialization.jsonObject(with: element) as? [String: Any] else {
+                logger.warning("[\(self.shapeName)] message decode failed")
+                throw ShapeError.malformedBody
+            }
+            return mapRawDict(dict)
+        }
     }
 
     private func mapRawDict(_ dict: [String: Any]) -> ShapeMessage<T>? {
@@ -669,6 +737,10 @@ public enum ShapeError: Error {
     /// #EXP-1623: HTTP 404, the server does not serve this shape (yet);
     /// run() re-asks every `unknownShapeRetry`.
     case unknownShape
+    /// #ERR-54: a 2xx body that is not a JSON array of message objects
+    /// (proxy mangling, a truncated download): a poll error, retried from the
+    /// same offset, never an empty batch.
+    case malformedBody
 }
 
 /// The poll from `saved` is a snapshot that REPLACES the table: a

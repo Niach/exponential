@@ -725,16 +725,14 @@ public final class SyncManager: @unchecked Sendable {
         if changesOnly {
             onFreshStream = { await SessionChildren.shared.streamStarted(accountId: accountId) }
         }
-        let onMessages: @Sendable ([ShapeMessage<T>], ElectricOffset?) async throws -> Void = { messages, offset in
+        let applyMessages: @Sendable (Database, [ShapeMessage<T>]) throws -> Void = { db, messages in
             // #EXP-2744: a subset snapshot in flight may be older than what
             // this batch writes into `sessions`.
             if table == "sessions" {
                 let ids: [String] = messages.compactMap { $0.key.flatMap(electricKeyId) }
                 SessionChildren.shared.streamTouched(accountId: accountId, ids: ids)
             }
-            try await applyBatch(
-                messages: messages, name: name, table: table, pool: pool, offset: offset, scope: scope
-            )
+            try ExpCore.applyMessages(messages, name: name, table: table, scope: scope, db: db)
         }
         let client = ShapeClient<T>(
             shapeName: name,
@@ -746,7 +744,7 @@ public final class SyncManager: @unchecked Sendable {
             session: session,
             changesOnly: changesOnly,
             onFreshStream: onFreshStream,
-            onMessages: onMessages
+            applyMessages: applyMessages
         )
         return Task {
             do {
@@ -778,25 +776,34 @@ func applyBatch<T: PersistableRecord & Sendable>(
         // rows it covers — one observation tick per poll, and a quit between
         // the two writes can no longer replay a batch it already applied.
         if let offset { try offset.save(gdb) }
-        for message in messages {
-            switch message {
-            case let .insert(_, value):
-                try value.save(gdb)
-            case let .update(_, value):
-                try value.save(gdb)
-            case let .partialUpdate(key, columnData):
-                try applyPartialUpdate(name: name, key: key, columnData: columnData, table: table, db: gdb)
-            case let .delete(key, value):
-                if let value {
-                    try value.delete(gdb)
-                } else {
-                    try deleteByKey(key: key, table: table, db: gdb)
-                }
-            case .upToDate:
-                break
-            case .mustRefetch:
-                try gdb.execute(sql: "DELETE FROM \(table)" + (scope.map { " WHERE \($0)" } ?? ""))
+        try applyMessages(messages, name: name, table: table, scope: scope, db: gdb)
+    }
+}
+
+/// One batch of a response, inside the response's transaction (#ERR-54:
+/// `ShapeClient.applyBody` hands a response over `shapeApplyBatch` messages
+/// at a time).
+func applyMessages<T: PersistableRecord & Sendable>(
+    _ messages: [ShapeMessage<T>], name: String, table: String, scope: String? = nil, db gdb: Database
+) throws {
+    for message in messages {
+        switch message {
+        case let .insert(_, value):
+            try value.save(gdb)
+        case let .update(_, value):
+            try value.save(gdb)
+        case let .partialUpdate(key, columnData):
+            try applyPartialUpdate(name: name, key: key, columnData: columnData, table: table, db: gdb)
+        case let .delete(key, value):
+            if let value {
+                try value.delete(gdb)
+            } else {
+                try deleteByKey(key: key, table: table, db: gdb)
             }
+        case .upToDate:
+            break
+        case .mustRefetch:
+            try gdb.execute(sql: "DELETE FROM \(table)" + (scope.map { " WHERE \($0)" } ?? ""))
         }
     }
 }

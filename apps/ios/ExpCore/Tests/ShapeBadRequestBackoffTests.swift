@@ -50,7 +50,7 @@ final class ShapeBadRequestBackoffTests: XCTestCase {
             shapeName: "issues", urlPath: "/api/shapes/issues", accountId: accountId,
             baseUrlProvider: { "https://shape.test" }, tokenProvider: { "token" },
             pool: pool, session: URLSession(configuration: config),
-            onMessages: { _, _ in }
+            applyMessages: { _, _ in }
         )
 
         let loop = Task { try await client.run() }
