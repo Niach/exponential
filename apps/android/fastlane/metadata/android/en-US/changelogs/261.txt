@@ -1,0 +1,1 @@
+- Fixes a crash on large teams caused by running out of memory while syncing
