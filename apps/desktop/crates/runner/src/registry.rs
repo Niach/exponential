@@ -114,13 +114,10 @@ pub fn mark_ended(data_dir: &Path, session_id: &str) {
     }
 }
 
-/// `kill(pid, 0)` liveness: alive on success or EPERM; gone on ESRCH.
+/// `kill(pid, 0)` liveness: alive on success or EPERM; gone on ESRCH
+/// (#EXP-2753: `tasklist` on Windows).
 fn process_alive(pid: u32) -> bool {
-    if pid == 0 || pid > i32::MAX as u32 {
-        return false;
-    }
-    let result = unsafe { libc::kill(pid as i32, 0) };
-    result == 0 || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
+    coding::process::is_alive(pid)
 }
 
 /// One stale entry ([`stale_entries`]).

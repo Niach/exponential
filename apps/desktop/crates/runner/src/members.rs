@@ -40,7 +40,9 @@ const QUIET_WITHIN: Duration = Duration::from_secs(15);
 /// When an end that failed is tried again (its save never is).
 const END_RETRY: Duration = Duration::from_secs(5 * 60);
 /// The memory one space may use: half the machine's, at most this.
+#[cfg_attr(not(unix), allow(dead_code))]
 const MEMORY_MAX: u64 = 16 << 30;
+#[cfg_attr(not(unix), allow(dead_code))]
 const TASKS_MAX: u64 = 4096;
 /// Present once a space's last save was started: it is never run again.
 const SAVED_FILE: &str = ".saved";
@@ -198,6 +200,7 @@ fn plain(text: &str) -> String {
 }
 
 /// The machine's memory, in bytes.
+#[cfg_attr(not(unix), allow(dead_code))]
 fn memory_total() -> Option<u64> {
     let text = std::fs::read_to_string("/proc/meminfo").ok()?;
     let line = text.lines().find(|line| line.starts_with("MemTotal:"))?;
@@ -206,6 +209,7 @@ fn memory_total() -> Option<u64> {
 
 /// `systemd-run`'s arguments for one space: its own scope with hard limits;
 /// `env -i` again, the scope's environment is the host's.
+#[cfg_attr(not(unix), allow(dead_code))]
 fn scope_argv(memory_max: u64) -> Vec<String> {
     let mut argv: Vec<String> = ["--user", "--scope", "--quiet", "--collect"].map(String::from).to_vec();
     for limit in [
@@ -223,6 +227,7 @@ fn scope_argv(memory_max: u64) -> Vec<String> {
 
 /// The scope's arguments when this host's user manager takes them (asked
 /// once); None = no such limits here.
+#[cfg_attr(not(unix), allow(dead_code))]
 fn scope() -> Option<&'static Vec<String>> {
     static SCOPE: std::sync::OnceLock<Option<Vec<String>>> = std::sync::OnceLock::new();
     SCOPE
@@ -247,7 +252,22 @@ fn scope() -> Option<&'static Vec<String>> {
         .as_ref()
 }
 
+/// #EXP-2753: member spaces are Linux-only; off Unix the launcher exits at
+/// once and the space reports a failed start.
+#[cfg(not(unix))]
+fn launcher(exe: &Path) -> std::process::Command {
+    use std::process::Stdio;
+    let mut command = std::process::Command::new(exe);
+    command
+        .arg(member_space::LAUNCHER_ARG)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    command
+}
+
 /// [`member_space::command`], in a scope of its own where there is one.
+#[cfg(unix)]
 fn launcher(exe: &Path) -> std::process::Command {
     use std::os::unix::process::CommandExt as _;
     use std::process::Stdio;
@@ -765,6 +785,12 @@ impl Supervisor {
     }
 }
 
+#[cfg(not(unix))]
+fn private_dir(path: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(path)
+}
+
+#[cfg(unix)]
 fn private_dir(path: &Path) -> std::io::Result<()> {
     use std::os::unix::fs::{DirBuilderExt as _, PermissionsExt as _};
     std::fs::DirBuilder::new().recursive(true).mode(0o700).create(path)?;
@@ -966,7 +992,8 @@ pub fn status(data_dir: &Path) -> Vec<MemberStatus> {
     rows
 }
 
-#[cfg(test)]
+// #EXP-2753: member spaces and their tests are Unix-only (modes, symlinks).
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
 

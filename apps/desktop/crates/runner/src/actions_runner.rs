@@ -682,7 +682,8 @@ pub fn spawn(ctx: std::sync::Arc<crate::context::Ctx>) {
     }
 }
 
-#[cfg(test)]
+// #EXP-2753: the stub runner is shell scripts with Unix modes.
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
     use std::cell::RefCell;

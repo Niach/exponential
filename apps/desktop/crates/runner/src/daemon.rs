@@ -131,8 +131,18 @@ fn applied_label_file(data_dir: &Path) -> PathBuf {
 pub fn daemon_pid(data_dir: &Path) -> Option<u32> {
     let raw = std::fs::read_to_string(pidfile(data_dir)).ok()?;
     let pid: u32 = raw.trim().parse().ok()?;
-    let alive = unsafe { libc::kill(pid as i32, 0) } == 0;
-    (alive && pid_is_exponential(pid)).then_some(pid)
+    (pid_alive(pid) && pid_is_exponential(pid)).then_some(pid)
+}
+
+#[cfg(unix)]
+fn pid_alive(pid: u32) -> bool {
+    unsafe { libc::kill(pid as i32, 0) == 0 }
+}
+
+/// #EXP-2753: no signal 0 on Windows.
+#[cfg(not(unix))]
+fn pid_alive(pid: u32) -> bool {
+    coding::process::is_alive(pid)
 }
 
 /// Best-effort process-identity probe: does `pid` run an executable named
@@ -672,6 +682,8 @@ pub fn run(label_flag: Option<String>) -> anyhow::Result<ExitCode> {
     // VAPP-167: the CLI cannot run a node of its own while this one holds the
     // install's eNet identity, so `sessions log --follow` asks this daemon
     // to view for it over the local socket.
+    // #EXP-2753: a Unix socket; on Windows `sessions log --follow` refuses.
+    #[cfg(unix)]
     let viewer_proxy = runtime.as_ref().zip(enet.as_ref()).and_then(|(runtime, node)| {
         let (runtime, install, trpc) = (Arc::clone(runtime), node.clone(), Arc::clone(&ctx.trpc));
         let spawn: steer::viewer_proxy::SpawnViewer = Arc::new(move |session_id, events_tx| {
@@ -682,6 +694,8 @@ pub fn run(label_flag: Option<String>) -> anyhow::Result<ExitCode> {
             .map_err(|err| log::warn!("the viewer proxy socket failed to bind (`sessions log --follow` will refuse here): {err}"))
             .ok()
     });
+    #[cfg(not(unix))]
+    let viewer_proxy: Option<()> = None;
     // #EXP-1858: speech on a server: the call host of the agents that run
     // here (headless; the worker only while one does, see `voice_host`).
     let voice = runtime.as_ref().filter(|_| !space).and_then(|runtime| {
@@ -1618,9 +1632,12 @@ pub fn run(label_flag: Option<String>) -> anyhow::Result<ExitCode> {
     // #EXP-2161: the spaces save and stop beside this daemon's own sweep
     // (a service stop has one time limit); nothing is deleted.
     let members_down = members.clone().map(|members| std::thread::spawn(move || members.stop_all()));
+    #[cfg(unix)]
     if let Some(proxy) = &viewer_proxy {
         proxy.stop();
     }
+    #[cfg(not(unix))]
+    let _ = viewer_proxy;
     if let Some(handle) = control.take() {
         handle.stop();
     }

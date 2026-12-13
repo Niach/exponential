@@ -241,6 +241,7 @@ pub fn auto_check_due(data_dir: &std::path::Path, interval_secs: u64) -> bool {
 
 /// Replace this process with the (freshly installed) binary at the same
 /// path, same argv. Same pid — a daemon pidfile stays valid across it.
+#[cfg(unix)]
 pub fn exec_self() {
     use std::os::unix::process::CommandExt as _;
     let Ok(exe) = running_exe() else {
@@ -249,6 +250,12 @@ pub fn exec_self() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let err = std::process::Command::new(exe).args(args).exec();
     log::warn!("re-exec after update failed: {err}");
+}
+
+/// #EXP-2753: no exec on Windows: the new binary takes over at the next start.
+#[cfg(not(unix))]
+pub fn exec_self() {
+    log::warn!("re-exec after update is not supported on Windows: restart to run the new binary");
 }
 
 /// The path this binary lives at, healed of Linux's post-replace artifact
