@@ -1282,7 +1282,7 @@
           "model": null,
           "cli": "codex"
         },
-        "expected": "gpt-6-luna"
+        "expected": "gpt-6.3-astra"
       },
       {
         "name": "no CLI = claude",

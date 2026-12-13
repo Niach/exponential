@@ -860,7 +860,7 @@ mod tests {
             None,
             None,
         );
-        assert_eq!(opts.model, "gpt-6-luna");
+        assert_eq!(opts.model, "gpt-6.3-astra");
 
         // F7: an option-less claude start must never park an unattended
         // desktop at the plan gate.
@@ -889,7 +889,7 @@ mod tests {
         settings.claude_effort = "high".to_string();
         let opts = LaunchOptions::remote(&settings, Some("codex"), None, None, None, None);
         assert_eq!(opts.agent, CodingAgent::Codex);
-        assert_eq!(opts.model, "gpt-6-luna", "claude's opus must not leak onto codex");
+        assert_eq!(opts.model, "gpt-6.3-astra", "claude's opus must not leak onto codex");
         assert_eq!(opts.effort, "");
 
         // And when codex IS the default agent, its persisted pair applies.

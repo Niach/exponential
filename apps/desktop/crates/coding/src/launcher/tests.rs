@@ -660,7 +660,7 @@ fn a_roots_pickers_decide_the_options() {
     assert_eq!(session_launch_options(&plain, &blank_host, &deps.settings).model, "opus");
     plain.cli = Some("codex".to_string());
     deps.settings.codex_model = String::new();
-    assert_eq!(session_launch_options(&plain, &blank_host, &deps.settings).model, "gpt-6-luna");
+    assert_eq!(session_launch_options(&plain, &blank_host, &deps.settings).model, "gpt-6.3-astra");
 }
 
 /// EXP-1341: the label = THE session title over what the launch knows

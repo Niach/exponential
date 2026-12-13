@@ -309,9 +309,9 @@
     "onlineWindowSeconds": 90
   },
   "deviceAgentDefaults": {
-    "$comment": "Owner 2026-10-15: every model is EXPLICIT, no blank/CLI default anywhere. A device that never set a key reads these; a launch always passes a model. #EXP-1734 (EDE-63, owner 2026-11-07): 'all model defaults to opus. everywhere': ONE claude default for every session (roots, team agents, the Assistant, children); the thread and subagent model settings are gone (old devices may still send threadModel/subagentModel: readers ignore them). codexModel = codex's one default.",
+    "$comment": "Owner 2026-10-15: every model is EXPLICIT, no blank/CLI default anywhere. A device that never set a key reads these; a launch always passes a model. #EXP-1734 (EDE-63, owner 2026-11-07): 'all model defaults to opus. everywhere': ONE claude default for every session (roots, team agents, the Assistant, children); the thread and subagent model settings are gone (old devices may still send threadModel/subagentModel: readers ignore them). codexModel = codex's one default (session ceece8e3, owner 2026-12-12: gpt-6.3-astra, codex 0.177.3's own default, for every user who never picked one).",
     "model": "opus",
-    "codexModel": "gpt-6-luna"
+    "codexModel": "gpt-6.3-astra"
   },
   "team": {
     "agentPromptMaxBytes": 12288
@@ -470,12 +470,12 @@
     "values": ["low", "medium", "high", "xhigh", "max"]
   },
   "codexModel": {
-    "$comment": "#EXP-2312: what codex 0.160 offers a ChatGPT account (model/list, 2026-12-02); gpt-5.6-sol is refused there (model_not_in_accessible_catalog). The device still checks every pick against its codex's live list and keeps codex's own default for one it does not offer.",
-    "values": ["gpt-6-luna", "gpt-5.6-terra", "gpt-5.6-luna"]
+    "$comment": "#EXP-2312: what codex offers a ChatGPT account (model/list); gpt-5.6-sol is refused there (model_not_in_accessible_catalog). Session ceece8e3 (2026-12-12): codex 0.177.3's model/list, newest first, plus gpt-5.6-terra (hidden from that list now but still served, kept for those who picked it); an older codex lacks gpt-6.3-astra, hence MIN_CODEX_ACP_VERSION 0.177.1. The device still checks every pick against its codex's live list and keeps codex's own default for one it does not offer.",
+    "values": ["gpt-6.3-astra", "gpt-6.2-sol", "gpt-6.2-astra", "gpt-6.1-terra", "gpt-6.1-sol", "gpt-6-astra", "gpt-6-sol", "gpt-6-luna", "gpt-5.6-terra", "gpt-5.6-luna"]
   },
   "codexEffort": {
-    "$comment": "#EXP-2312: codex 0.160's supportedReasoningEfforts (no model offers minimal); an effort the picked model lacks becomes its default on the device.",
-    "values": ["low", "medium", "high", "xhigh", "max"]
+    "$comment": "#EXP-2312: codex's supportedReasoningEfforts (no model offers minimal); an effort the picked model lacks becomes its default on the device. Session ceece8e3: codex 0.177.3 adds ultra (every 6.x but gpt-6-luna). Its persistent effort (gpt-6.3-astra only, 24h turns) is NOT offered yet (#EXP-2736).",
+    "values": ["low", "medium", "high", "xhigh", "max", "ultra"]
   },
   "mcpTransport": {
     "values": ["http", "stdio"]

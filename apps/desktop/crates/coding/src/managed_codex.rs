@@ -47,10 +47,12 @@ use crate::settings::Settings;
 /// repos/openai/codex/releases/tags/<tag>` lists them as `digest`), then a
 /// fresh install picks the new dir up and prunes the old one. #EXP-2312: and
 /// the protocol snapshot the engine's drift gate reads
-/// (`engine/tests/fixtures/codex/snapshot-protocol.py`).
-pub const PINNED_VERSION: &str = "0.160.1";
+/// (`engine/tests/fixtures/codex/snapshot-protocol.py`). Session ceece8e3:
+/// 0.177.3, whose bundled default is gpt-6.3-astra (the contract default);
+/// it must stay at or above `MIN_CODEX_ACP_VERSION`.
+pub const PINNED_VERSION: &str = "0.177.3";
 /// The GitHub release tag the tarballs live under.
-pub const RELEASE_TAG: &str = "rust-v0.160.1";
+pub const RELEASE_TAG: &str = "rust-v0.177.3";
 /// Where the tarballs are fetched from unless [`RELEASE_BASE_ENV`] says
 /// otherwise: `<base>/<tag>/<asset>`.
 pub const DEFAULT_RELEASE_BASE: &str = "https://github.com/openai/codex/releases/download";
@@ -72,32 +74,32 @@ pub const ASSETS: [PinnedAsset; 6] = [
     PinnedAsset {
         target: "aarch64-apple-darwin",
         asset: "codex-aarch64-apple-darwin.tar.gz",
-        sha256: "670af2b049d9c95afb74d7da385f30c5033d13a07175001dd8958c51944984d0",
+        sha256: "f6b0aa9a547a3e51c160103e7bc75d5070842e8986d9b134b52d25ee4b70ba34",
     },
     PinnedAsset {
         target: "x86_64-apple-darwin",
         asset: "codex-x86_64-apple-darwin.tar.gz",
-        sha256: "8d938ddb93c4424b1d45f1606984ed514c5aa70e463302a6a2227fba7af02db7",
+        sha256: "01a5ec94887b2ae908799de10a68f9f7e5555e725a970e7b255f3eb74adcbef4",
     },
     PinnedAsset {
         target: "aarch64-unknown-linux-musl",
         asset: "codex-aarch64-unknown-linux-musl.tar.gz",
-        sha256: "f54dc5852042445bf41da3aa31156f3cb02f52c5a1a04074de73dc5598f7e1f7",
+        sha256: "88db59695c8cf9637ae9ac9978e037d969d11c1d862f7e26847af44803746080",
     },
     PinnedAsset {
         target: "x86_64-unknown-linux-musl",
         asset: "codex-x86_64-unknown-linux-musl.tar.gz",
-        sha256: "9226581be592d18f7e7f740a352fdb63aa61e45e39f7eb9b09d3888c84bba33f",
+        sha256: "bd983f2a0525cef736287e86eccc741b51867252eea891ecc2967ad6c83e191a",
     },
     PinnedAsset {
         target: "aarch64-pc-windows-msvc",
         asset: "codex-aarch64-pc-windows-msvc.exe.tar.gz",
-        sha256: "c122926788e8cf2215d93a70b93bb36a486a9a94b389fba1756c023d0751439a",
+        sha256: "7677780e2c842251630ec67fb9394e2e988efd7de25382be7005d95b24eaa4ed",
     },
     PinnedAsset {
         target: "x86_64-pc-windows-msvc",
         asset: "codex-x86_64-pc-windows-msvc.exe.tar.gz",
-        sha256: "12cf8aa4f5e4ef3e6602f6c0e98838f8092f63357f01bd3c7379b216df27cc78",
+        sha256: "c919838d6e1d056544ff0d9b5e5a32e47e9e6236020d2aebf4bc5ddb07755879",
     },
 ];
 
@@ -111,32 +113,32 @@ pub const HOST_ASSETS: [PinnedAsset; 6] = [
     PinnedAsset {
         target: "aarch64-apple-darwin",
         asset: "codex-code-mode-host-aarch64-apple-darwin.tar.gz",
-        sha256: "6e502df69d9220fa305b0c3c7c17ba8f31ab1d4591fc140084dbb823e800c7db",
+        sha256: "088606fb46287cc3e1ee976e4ec15f31c6c9b6e260d7823cc72bd00a5f744cd6",
     },
     PinnedAsset {
         target: "x86_64-apple-darwin",
         asset: "codex-code-mode-host-x86_64-apple-darwin.tar.gz",
-        sha256: "cd0ae67e1c2c6cab9c065e3287a56f068961c5592e114c1ccd6e9a4909bba147",
+        sha256: "9c51c3e2c5f7cde62d08e6da65347c42e726f36b904a9b43823685e6c510230c",
     },
     PinnedAsset {
         target: "aarch64-unknown-linux-musl",
         asset: "codex-code-mode-host-aarch64-unknown-linux-musl.tar.gz",
-        sha256: "e5e027e6689efda2e3570aa600179f0ebb18632803350e152ed6c9b97dcf9741",
+        sha256: "2e90adae0a2d48c4527bb0d66a6cd7cf7d9597ec6c84141777370033cd014dbe",
     },
     PinnedAsset {
         target: "x86_64-unknown-linux-musl",
         asset: "codex-code-mode-host-x86_64-unknown-linux-musl.tar.gz",
-        sha256: "8a69207d97545ac753b6585974e1e67a4c51ae5deacf06517db512bb25e0e3c2",
+        sha256: "f3a06d6cbb093796a7bb05e4fd5bf49830f4f4f7c1ad1370bf3d6a19132512ce",
     },
     PinnedAsset {
         target: "aarch64-pc-windows-msvc",
         asset: "codex-code-mode-host-aarch64-pc-windows-msvc.exe.tar.gz",
-        sha256: "dfdae157916c3479f840f087cd06a21f7cd748cac5dcfcc221f190d368f85cd0",
+        sha256: "b872b75f7bdefbaaca77b4ccaf472cd40a5906f46b2bc2fbb47d6dd366be0c7b",
     },
     PinnedAsset {
         target: "x86_64-pc-windows-msvc",
         asset: "codex-code-mode-host-x86_64-pc-windows-msvc.exe.tar.gz",
-        sha256: "40f9fa92d6d1366d12b67c6668e3bf69324efae02bd5f58e069c8a6c5c161b15",
+        sha256: "5a083d31a1a155aa329051ae3c3c2c8c2405d11a4b922a5a4ee4564f40f02be3",
     },
 ];
 
@@ -731,6 +733,16 @@ pub fn ensure_for(settings: &Settings, data_dir: &Path, agent: CodingAgent) -> R
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Session ceece8e3: the managed pin is what nearly every host runs, so
+    /// it must clear the launch floor (else every Codex launch is refused)
+    /// and know the contract's default model (0.177.1+ ships gpt-6.3-astra).
+    #[test]
+    fn the_pin_clears_the_codex_launch_floor() {
+        let pin = crate::doctor::parse_codex_version(PINNED_VERSION).expect("a semver pin");
+        assert!(pin >= eagent::detect::MIN_CODEX_ACP_VERSION, "{PINNED_VERSION}");
+        assert_eq!(RELEASE_TAG, format!("rust-v{PINNED_VERSION}"));
+    }
 
     struct TempDir(PathBuf);
     impl TempDir {

@@ -7,6 +7,8 @@ import com.exponential.app.data.api.SteerDevice
 import com.exponential.app.data.api.setLaunchDefaultsInput
 import com.exponential.app.domain.DomainContract
 import com.exponential.app.ui.components.computerUseModelOptions
+import com.exponential.app.ui.components.effortLabel
+import com.exponential.app.ui.components.modelLabel
 import com.exponential.app.ui.components.modelOptionsFor
 import com.exponential.app.ui.components.seedComputerUseModel
 import kotlinx.serialization.json.Json
@@ -464,6 +466,15 @@ class DeviceSettingsDefaultsTest {
         assertEquals("opus", claude.model)
         val codex = agentDraft(device(), "codex")
         assertEquals(DomainContract.deviceAgentDefaultsCodexModel, codex.model)
+        // Session ceece8e3: GPT-6.3 Astra is codex's default and first row;
+        // the older models stay listed, each with an explicit label.
+        assertEquals("gpt-6.3-astra", codex.model)
+        assertEquals("gpt-6.3-astra", modelOptionsFor("codex").first())
+        assertEquals(true, "gpt-6-luna" in modelOptionsFor("codex"))
+        assertEquals("GPT-6.3 Astra", modelLabel("gpt-6.3-astra"))
+        modelOptionsFor("codex").forEach { assertEquals(true, modelLabel(it).startsWith("GPT-")) }
+        assertEquals(true, "ultra" in DomainContract.codexEffortValues)
+        assertEquals("Ultra", effortLabel("ultra"))
 
         // A stored blank (the retired CLI default) reads as the contract default.
         val blank = agentDraft(

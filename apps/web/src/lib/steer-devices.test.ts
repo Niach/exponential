@@ -138,8 +138,13 @@ describe(`device launch defaults`, () => {
     expect(agentSeed(`claude`, { model: `opus`, effort: `` })).toEqual({ model: `opus`, effort: `` })
     // No blank model anywhere, codex included: it reads as the default.
     expect(agentSeed(`codex`, { model: ``, effort: `high` })).toEqual({
-      model: `gpt-6-luna`,
+      model: `gpt-6.3-astra`,
       effort: `high`,
+    })
+    // An older codex pick stays (session ceece8e3: every model is listed).
+    expect(agentSeed(`codex`, { model: `gpt-6-luna`, effort: `ultra` })).toEqual({
+      model: `gpt-6-luna`,
+      effort: `ultra`,
     })
     // A foreign/unknown value falls back to the static default.
     expect(agentSeed(`claude`, { model: ``, effort: `warp9` })).toEqual({

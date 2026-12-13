@@ -1341,7 +1341,7 @@ mod tests {
                 DoctorReport {
                     git: check(Tool::Git, None),
                     claude: signed_out(check(Tool::Claude, Some("2.1.289 (Claude Code)"))),
-                    codex: check(Tool::Codex, Some("0.156.1")),
+                    codex: check(Tool::Codex, Some("0.177.3")),
                 },
                 settings(true),
                 ComputerState::Supported { permissions: Vec::new(), space: None },
@@ -1826,7 +1826,7 @@ mod tests {
         let report = DoctorReport {
             git: check(Tool::Git, Some("2.55.0")),
             claude,
-            codex: check(Tool::Codex, Some("0.143.9")),
+            codex: check(Tool::Codex, Some("0.156.1")),
         };
         let doctor = build(&report, &settings(true), ComputerState::Unsupported(None));
         assert_eq!(
@@ -1838,7 +1838,7 @@ mod tests {
         assert_eq!(
             doctor.items[2],
             item("codex", DoctorGroup::Agents, DoctorState::Action)
-                .detail("0.143.9 · needs 0.144.0")
+                .detail("0.156.1 · needs 0.177.1")
                 .action(DoctorAction::Update)
         );
         assert_eq!(

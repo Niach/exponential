@@ -820,7 +820,7 @@ fn apply_codex_acp(check: &mut ToolCheck) {
     let (min_major, min_minor, min_patch) = MIN_CODEX_ACP_VERSION;
     check.acp = Some(false);
     check.acp_note = Some(format!(
-        "Codex {major}.{minor}.{patch} has no app-server this build can drive. \
+        "Codex {major}.{minor}.{patch} is too old for this build (no GPT-6.3 Astra). \
 Update to {min_major}.{min_minor}.{min_patch}+ to run coding sessions."
     ));
 }
@@ -1610,24 +1610,30 @@ mod tests {
     /// so the launch is refused (EXP-773) — with a note saying why.
     #[test]
     fn codex_acp_gate_has_a_version_floor() {
-        let mut old = green(Tool::Codex, "0.143.9");
+        // Session ceece8e3: the floor is 0.177.1, the first codex with the
+        // default model gpt-6.3-astra; 0.156.1 (mint's) refuses that model.
+        let mut old = green(Tool::Codex, "0.177.0");
         apply_codex_acp(&mut old);
         assert!(old.ok, "the launch gate is presence + sign-in alone");
         assert_eq!(old.acp, Some(false));
         assert!(
             old.acp_note
                 .as_deref()
-                .is_some_and(|note| note.contains("0.144.0")),
+                .is_some_and(|note| note.contains("0.177.1") && note.contains("GPT-6.3 Astra")),
             "{:?}",
             old.acp_note
         );
 
-        let mut floor = green(Tool::Codex, "0.144.0");
+        let mut mint = green(Tool::Codex, "0.156.1");
+        apply_codex_acp(&mut mint);
+        assert_eq!(mint.acp, Some(false));
+
+        let mut floor = green(Tool::Codex, "0.177.1");
         apply_codex_acp(&mut floor);
         assert_eq!(floor.acp, Some(true));
         assert_eq!(floor.acp_note, None);
 
-        let mut newer = green(Tool::Codex, "0.153.3");
+        let mut newer = green(Tool::Codex, "0.177.3");
         apply_codex_acp(&mut newer);
         assert_eq!(newer.acp, Some(true));
 

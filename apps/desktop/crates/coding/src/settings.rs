@@ -526,7 +526,7 @@ mod tests {
         let settings = Settings::default();
         assert_eq!(settings.computer_use_model, "haiku");
         assert_eq!(settings.claude_model, "opus");
-        assert_eq!(settings.codex_model, "gpt-6-luna");
+        assert_eq!(settings.codex_model, "gpt-6.3-astra");
     }
 
     /// No blank "CLI default" model survives a load: blank, unknown or
@@ -542,7 +542,7 @@ mod tests {
         .unwrap();
         let settings = Settings::load(&path);
         assert_eq!(settings.claude_model, "opus");
-        assert_eq!(settings.codex_model, "gpt-6-luna");
+        assert_eq!(settings.codex_model, "gpt-6.3-astra");
         assert_eq!(settings.computer_use_model, "haiku");
         // #EXP-1734: a file from before still carries the retired subagent
         // and thread models; it loads (the keys are ignored).
@@ -553,7 +553,7 @@ mod tests {
         .unwrap();
         let settings = Settings::load(&path);
         assert_eq!(settings.claude_model, "sonnet");
-        assert_eq!(settings.codex_model, "gpt-6-luna");
+        assert_eq!(settings.codex_model, "gpt-6.3-astra");
     }
 
     #[test]
@@ -609,7 +609,7 @@ mod tests {
         assert_eq!(settings.claude_model, "opus");
         assert_eq!(settings.claude_effort, "");
         // Codex: the contract model, the CLI's own effort (blank = omit).
-        assert_eq!(settings.codex_model, "gpt-6-luna");
+        assert_eq!(settings.codex_model, "gpt-6.3-astra");
         assert_eq!(settings.codex_effort, "");
         // S-3: no plan-mode default. EXP-690: skip-permissions is no longer
         // a setting — every run bypasses.
@@ -680,7 +680,7 @@ mod tests {
         )
         .unwrap();
         let settings = Settings::load(&path);
-        assert_eq!(settings.codex_model, "gpt-6-luna");
+        assert_eq!(settings.codex_model, "gpt-6.3-astra");
         assert_eq!(settings.codex_effort, "", "#EXP-2314: codex has no minimal — degrade to blank");
     }
 

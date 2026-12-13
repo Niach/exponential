@@ -154,7 +154,7 @@
         "items": [
           { "key": "git", "group": "required", "state": "error", "detail": "Not installed", "action": "install" },
           { "key": "claude", "group": "agents", "state": "action", "detail": "Signed out", "action": "sign_in" },
-          { "key": "codex", "group": "agents", "state": "ok", "detail": "0.156.1" },
+          { "key": "codex", "group": "agents", "state": "ok", "detail": "0.177.3" },
           { "key": "computer_use", "group": "computer_use", "state": "ok" }
         ]
       },

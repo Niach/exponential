@@ -60,7 +60,13 @@ pub const MIN_CLAUDE_ACP_VERSION: (u32, u32, u32) = (2, 1, 263);
 /// below it is unverified, not known-broken, which is exactly why the check
 /// never turns the doctor row red — but a coding launch below it is refused
 /// with the note (EXP-773), the same as claude's.
-pub const MIN_CODEX_ACP_VERSION: (u32, u32, u32) = (0, 144, 0);
+///
+/// Session ceece8e3 (owner 2026-12-12): raised to 0.177.1, the first codex
+/// that knows gpt-6.3-astra, the contract's default codex model. An older
+/// codex (0.156.1 verified) refuses that model outright (HTTP 400
+/// `model_not_in_accessible_catalog`), so every default launch would fail;
+/// the doctor's Update action is the path up.
+pub const MIN_CODEX_ACP_VERSION: (u32, u32, u32) = (0, 177, 1);
 
 /// The local binaries a host ever shells out to (§7.1 step 3: argv `git` +
 /// the agent CLIs, never `gh`).

@@ -41,12 +41,24 @@ pub fn claude_cli_model(model: &str) -> String {
 /// The claude `--effort` levels the CLI accepts (blank = omit the flag).
 pub const CLAUDE_EFFORT_LEVELS: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
 
-/// Codex models (contract `codexModel`; #EXP-2312: what codex 0.160 offers
-/// a ChatGPT account). Every model is explicit: no blank "CLI default".
-pub const CODEX_MODELS: [&str; 3] = ["gpt-6-luna", "gpt-5.6-terra", "gpt-5.6-luna"];
+/// Codex models (contract `codexModel`; #EXP-2312: what codex offers a
+/// ChatGPT account, 0.177.3's list since session ceece8e3). Every model is
+/// explicit: no blank "CLI default".
+pub const CODEX_MODELS: [&str; 10] = [
+    "gpt-6.3-astra",
+    "gpt-6.2-sol",
+    "gpt-6.2-astra",
+    "gpt-6.1-terra",
+    "gpt-6.1-sol",
+    "gpt-6-astra",
+    "gpt-6-sol",
+    "gpt-6-luna",
+    "gpt-5.6-terra",
+    "gpt-5.6-luna",
+];
 
 /// Codex reasoning levels (contract `codexEffort`); blank = omit.
-pub const CODEX_EFFORTS: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
+pub const CODEX_EFFORTS: [&str; 6] = ["low", "medium", "high", "xhigh", "max", "ultra"];
 
 /// The coding agent CLIs the desktop can launch. `id()` strings are the wire
 /// vocabulary (contract `codingAgent`, steer frames, settings.json).
