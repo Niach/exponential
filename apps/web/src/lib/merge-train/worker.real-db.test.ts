@@ -65,6 +65,7 @@ if (!ready.ok) console.info(`[merge-train worker.real-db] skipped: ${ready.reaso
 const { sendSession } = await import(`@/lib/sessions/send`)
 const { applyPullRequestBase, recordPullRequestOpened } = await import(`@/lib/integrations/pr-sync`)
 const worker = await import(`@/lib/merge-train/worker`)
+const { endSession } = await import(`@/lib/sessions/lifecycle`)
 const { setForgeForTests } = await import(`@/lib/ecode/forge`)
 const { confirmRetry } = await import(`@/lib/merge-train/confirm`)
 confirmRetry.delaysMs = [0, 0, 0]
@@ -439,6 +440,28 @@ describe.skipIf(!ready.ok)(`EXP-1709: the merge train worker`, () => {
     await pass(w.repoId)
     expect((await prRow(a)).mergeWait).toBeNull()
     expect(fake.dispatches.map((d) => d.units.map((u) => u.prs.map((p) => p.number)))).toEqual([[[348]]])
+  })
+
+  it(`#FEED-388: an opener its own End parked on the open PR never holds it: no deadlock`, async () => {
+    const w = await world()
+    const a = await w.pr(388)
+    const kid = w.children[388]!
+    await w.idle()
+    // The opener in its last turn: it holds the green PR, as any working opener.
+    await db.update(sessions).set({ status: `running`, busy: true, branch: `exp/388`, baseBranch: `main` }).where(eq(sessions.id, kid))
+    await pass(w.repoId)
+    expect((await prRow(a)).mergeWait).toBe(`session`)
+    expect((await worker.queueReport(a))?.waitingOn.map((s) => s.sessionId)).toEqual([kid])
+    // It calls end: the open PR parks it (#EXP-2581), it does not end.
+    const ended = await endSession({ userId: w.owner, sessionId: kid, summary: `Done`, endedBy: { kind: `session`, id: kid, title: null }, caller: kid })
+    expect([ended.parked?.numbers, ended.endedIds]).toEqual([[388], []])
+    // Still busy (or re-queued by a wake-up): it waits for the merge, so it holds nothing.
+    expect((await worker.queueReport(a))?.waitingOn).toEqual([])
+    await pass(w.repoId)
+    expect((await prRow(a)).mergeWait).toBeNull()
+    expect(fake.dispatches.map((d) => d.units.map((u) => u.prs.map((p) => p.number)))).toEqual([[[388]]])
+    await db.update(sessions).set({ status: `queued`, busy: false }).where(eq(sessions.id, kid))
+    expect((await worker.queueReport(a))?.waitingOn).toEqual([])
   })
 
   it(`waits for the opener's subtree, then batches ready PRs, lands them on green and tells each opener`, async () => {

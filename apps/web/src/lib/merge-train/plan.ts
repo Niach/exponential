@@ -53,15 +53,27 @@ export interface PlanSession extends HolderSession {}
 /** merge-train.json READINESS: nothing of the opener's subtree holds the PR
  *  (`subtreeHolders`). No opener (a PR opened outside a session) or an
  *  opener that is gone = idle. */
-export function subtreeIdle(openerId: string | null, head: string | null, sessions: readonly PlanSession[]): boolean {
-  return subtreeWorking(openerId, head, sessions).length === 0
+export function subtreeIdle(
+  openerId: string | null,
+  head: string | null,
+  sessions: readonly PlanSession[],
+  closeWatchers: readonly string[] = []
+): boolean {
+  return subtreeWorking(openerId, head, sessions, closeWatchers).length === 0
 }
 
 /** #FEED-348: the sessions of the opener's subtree that hold its PR (the
  *  opener while it works, a working descendant feeding `head`; option C:
- *  `holders`), opener first, then by depth: what `session` waits on. */
-export function subtreeWorking<T extends PlanSession>(openerId: string | null, head: string | null, sessions: readonly T[]): T[] {
-  return subtreeHolders({ openerId, head, sessions })
+ *  `holders`), opener first, then by depth: what `session` waits on.
+ *  #FEED-388: `closeWatchers` (waiting on this PR's close, e.g. parked by
+ *  their own End) never hold it. */
+export function subtreeWorking<T extends PlanSession>(
+  openerId: string | null,
+  head: string | null,
+  sessions: readonly T[],
+  closeWatchers: readonly string[] = []
+): T[] {
+  return subtreeHolders({ openerId, head, sessions, closeWatchers })
 }
 
 /** One run as the worker keeps it: units of PR keys (ids in the worker,

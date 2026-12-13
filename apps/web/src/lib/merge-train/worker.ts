@@ -63,7 +63,7 @@ import {
   type TrainUnit,
 } from "@exp/domain-contract/merge-train"
 import { db, pool } from "@/db/connection"
-import { ciJobs, ciRuns, mergeTrainEvents, mergeTrains, pullRequestChecks, pullRequests, repositories, sessions, teams, users } from "@/db/schema"
+import { ciJobs, ciRuns, mergeTrainEvents, mergeTrains, pullRequestChecks, pullRequests, repositories, sessions, sessionWatches, teams, users } from "@/db/schema"
 import { forgeFor, type Forge, type ForgeRepo } from "@/lib/ecode/forge"
 import { readCommitChecks, TRAIN_REF_PREFIX } from "@/lib/merge-train/commit-checks"
 import { confirmLanding } from "@/lib/merge-train/confirm"
@@ -311,6 +311,24 @@ function stepPullRequest(prId: string, event: MergeEvent, ctx: StepContext): Pro
 
 // ── readiness ────────────────────────────────────────────────────────────
 
+/** #FEED-388 (merge-train.json `holders` closeWatchers): per PR, the
+ *  sessions waiting on its close (a `pr_closed` watch: their own End parked
+ *  them on it, or `pr:N:closed`). They wait for the merge, so they never
+ *  hold it. */
+async function closeWatchersOf(prIds: readonly string[]): Promise<Map<string, string[]>> {
+  const out = new Map<string, string[]>()
+  if (prIds.length === 0) return out
+  const rows = await db
+    .select({ subjectId: sessionWatches.subjectId, sessionId: sessionWatches.sessionId })
+    .from(sessionWatches)
+    .where(and(eq(sessionWatches.kind, `pr_closed`), inArray(sessionWatches.subjectId, [...prIds]), isNotNull(sessionWatches.sessionId)))
+  for (const row of rows) {
+    if (!row.subjectId || !row.sessionId) continue
+    out.set(row.subjectId, [...(out.get(row.subjectId) ?? []), row.sessionId])
+  }
+  return out
+}
+
 type ReadinessInputs = Awaited<ReturnType<typeof readinessInputs>>
 
 async function readinessInputs(prs: PrRow[], repo: RepoRow, forge: Forge) {
@@ -330,6 +348,7 @@ async function readinessInputs(prs: PrRow[], repo: RepoRow, forge: Forge) {
           })
           .from(sessions)
           .where(inArray(sessions.rootId, roots))
+  const closeWatchers = await closeWatchersOf(prs.flatMap((pr) => (pr.sessionId ? [pr.id] : [])))
   const modes = new Map<string, TeamMergeMode>()
   for (const teamId of new Set(prs.map((pr) => pr.teamId))) {
     const [team] = await db.select({ mode: teams.mergeMode }).from(teams).where(eq(teams.id, teamId)).limit(1)
@@ -418,12 +437,12 @@ async function readinessInputs(prs: PrRow[], repo: RepoRow, forge: Forge) {
         .innerJoin(pullRequests, eq(pullRequests.id, pullRequestChecks.pullRequestId))
         .where(and(eq(pullRequests.repositoryId, repo.id), sql`${pullRequests.createdAt} > now() - interval '14 days'`))
         .limit(1)
-  return { tree, modes, checks, reported, stacked, required, informational, ciSeen: seen !== undefined }
+  return { tree, closeWatchers, modes, checks, reported, stacked, required, informational, ciSeen: seen !== undefined }
 }
 
 function waitOf(
   pr: PrRow,
-  { tree, modes, checks, stacked, required, informational }: ReadinessInputs,
+  { tree, closeWatchers, modes, checks, stacked, required, informational }: ReadinessInputs,
   missingPictures: readonly string[] = []
 ): MergeWait | null {
   const rows = checks.get(pr.id) ?? []
@@ -435,7 +454,8 @@ function waitOf(
     subtreeIdle: subtreeIdle(
       pr.sessionId,
       pr.head,
-      tree.filter((s) => s.rootId === pr.rootSessionId)
+      tree.filter((s) => s.rootId === pr.rootSessionId),
+      closeWatchers.get(pr.id) ?? []
     ),
     mode: modes.get(pr.teamId) ?? `auto`,
     approved: pr.mergeApprovedAt !== null,
@@ -1803,7 +1823,8 @@ export async function queueReport(pullRequestId: string): Promise<QueueReport | 
           .from(sessions)
           .where(eq(sessions.rootId, pr.rootSessionId))
       : []
-  const waitingOn = subtreeWorking(pr.sessionId, pr.head, tree).map((s) => ({ sessionId: s.id, title: s.title, branch: s.branch, status: s.status }))
+  const watchers = tree.length > 0 ? ((await closeWatchersOf([pr.id])).get(pr.id) ?? []) : []
+  const waitingOn = subtreeWorking(pr.sessionId, pr.head, tree, watchers).map((s) => ({ sessionId: s.id, title: s.title, branch: s.branch, status: s.status }))
   return {
     state: pr.mergeState as PrMergeState,
     wait: pr.mergeWait,

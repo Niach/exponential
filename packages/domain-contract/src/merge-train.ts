@@ -75,13 +75,19 @@ export interface HolderSession {
  *  opener's subtree that hold a PR whose head is `head` at `session`,
  *  opener first, then by depth. A descendant holds only when it works and
  *  feeds the head (its recorded base or its own branch is a feeding
- *  branch); an unrecorded base holds and feeds, as before. */
+ *  branch); an unrecorded base holds and feeds, as before. #FEED-388: a
+ *  session waiting on this PR's close (`closeWatchers`: its own End parked
+ *  it, #EXP-2581, or it waits on `pr:N:closed`) waits for the merge, so it
+ *  never holds it, busy or queued. */
 export function subtreeHolders<T extends HolderSession>(input: {
   openerId: string | null
   head: string | null
   sessions: readonly T[]
+  /** #FEED-388: the sessions with a `pr_closed` watch on this PR. */
+  closeWatchers?: readonly string[]
 }): T[] {
   const { openerId, head, sessions } = input
+  const waitsForMerge = new Set(input.closeWatchers ?? [])
   if (!openerId) return []
   const opener = sessions.find((s) => s.id === openerId)
   if (!opener) return []
@@ -119,7 +125,7 @@ export function subtreeHolders<T extends HolderSession>(input: {
     s.baseBranch === null ||
     feeding.has(s.baseBranch) ||
     (s.branch !== null && feeding.has(s.branch))
-  return order.filter((s) => works(s) && (s === opener || feeds(s)))
+  return order.filter((s) => works(s) && !waitsForMerge.has(s.id) && (s === opener || feeds(s)))
 }
 
 /** The pre-train state a readiness verdict maps to. */
