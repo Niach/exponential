@@ -79,5 +79,10 @@ fn the_row_meta_fixture_replays(cx: &mut TestAppContext) {
             assert!((f32::from(b.size.width) - w).abs() <= 0.5, "{name}: {id} keeps its natural width: {:?} at {width}, {w} at {wide}", b.size.width);
             assert!(f32::from(b.right()) <= f32::from(r.right()) + 0.5, "{name}: {id} ends inside the row at {width}: {b:?} in {r:?}");
         }
+        // #EXP-2622: `sameEnd` pairs end at the same inline position.
+        for pair in c.get("sameEnd").and_then(Value::as_array).into_iter().flatten().map(strings) {
+            let (a, b) = (bounds(&view, vcx, &pair[0], name), bounds(&view, vcx, &pair[1], name));
+            assert!((f32::from(a.right()) - f32::from(b.right())).abs() <= 0.5, "{name}: {} ends where {} does at {width}: {a:?} vs {b:?}", pair[0], pair[1]);
+        }
     }
 }

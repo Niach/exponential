@@ -5,6 +5,7 @@ release together from a `eui-v<version>` tag (`packages/exponential-ui/release/R
 
 ## Unreleased
 
+- #EXP-2622: a kept `$wrap` part whose every child carries a `visible` takes it (a hidden Row trailing slot leaves no gap); row-meta.json `sameEnd` replayed.
 - #EXP-2202: row-meta.json replayed (a Row's meta keeps its natural width; `tests/row_meta_fixture.rs`).
 - A valid Form submit that calls a host function no longer closes its Dialog or Drawer at once (#VAPP-330): the new `OutEvent::CloseAfterCall {id}` (`{kind: "closeAfterCall", id}`) follows the call (and its event), and the host closes the overlay (`set_open(id, false)`) in the call's continuation, only when it did not fail. A submit without a host function closes as before.
 - A Row's `revealTrailing` (#EXP-2685, `surface/reveal.rs`): its trailing controls are `display: none` until the row root is hovered or `focus-visible`, a node of its trailing part is `focus-visible`, or a Menu there is open (`swap`: its other trailing items hide while revealed). A state change restyles that row's controls only (`set_states`, `set_open`): no build. A reveal Row's root is `hover_styled` in every theme. The roles are cached per slot and computed again only when the structure changes, so a node of no reveal Row pays one lookup per restyle.

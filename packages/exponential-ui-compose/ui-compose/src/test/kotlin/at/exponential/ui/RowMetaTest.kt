@@ -63,6 +63,12 @@ class RowMetaTest {
                 assertEquals("$name: $id keeps its natural width at $width", free.width, at.width, 0.5f)
                 assertTrue("$name: $id ends at ${at.right}, past the row's ${rowFrame.right}", at.right <= rowFrame.right + 0.01f)
             }
+            // #EXP-2622: `sameEnd` pairs end at the same inline position.
+            for (pair in c["sameEnd"]?.array.orEmpty().map { strings(it) }) {
+                val a = narrow.frame(narrow.idx(name, pair[0]))
+                val b = narrow.frame(narrow.idx(name, pair[1]))
+                assertEquals("$name: ${pair[0]} ends where ${pair[1]} does", b.right, a.right, 0.5f)
+            }
             ran++
         }
         return ran

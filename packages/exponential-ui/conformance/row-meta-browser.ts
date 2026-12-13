@@ -15,6 +15,8 @@ interface Case {
   tree: unknown
   row: string
   natural: string[]
+  /** #EXP-2622: pairs of ids that end at the same inline position at `width`. */
+  sameEnd?: [string, string][]
 }
 
 type Box = { left: number; right: number; width: number } | null
@@ -45,7 +47,7 @@ export async function replayRowMeta(serveScript: string): Promise<{ ran: number;
     }
     for (const c of cases) {
       ran++
-      const ids = [c.row, ...c.natural]
+      const ids = [c.row, ...c.natural, ...(c.sameEnd ?? []).flat()]
       const narrow: Record<string, Box> = await boxes(c.tree, c.width, ids)
       const roomy: Record<string, Box> = await boxes(c.tree, wide, ids)
       const row = narrow[c.row]
@@ -59,6 +61,12 @@ export async function replayRowMeta(serveScript: string): Promise<{ ran: number;
         }
         if (Math.abs(at.width - free.width) > 0.5) failures.push(`${c.name}: ${id} width ${at.width.toFixed(2)} at ${c.width}, ${free.width.toFixed(2)} at ${wide}`)
         if (row && at.right > row.right + 0.5) failures.push(`${c.name}: ${id} ends at ${at.right.toFixed(2)}, past ${c.row}'s ${row.right.toFixed(2)}`)
+      }
+      for (const [a, b] of c.sameEnd ?? []) {
+        const x = narrow[a]
+        const y = narrow[b]
+        if (!x || !y) failures.push(`${c.name}: ${a} or ${b} not painted at ${c.width}`)
+        else if (Math.abs(x.right - y.right) > 0.5) failures.push(`${c.name}: ${a} ends at ${x.right.toFixed(2)}, ${b} at ${y.right.toFixed(2)}`)
       }
     }
   } finally {

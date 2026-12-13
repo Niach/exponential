@@ -287,7 +287,33 @@ fn expand_template(tpl: &MacroTemplate, exp: &mut Expansion, ctx: &ExprContext, 
         return build_node(tpl, exp, ctx, parent_id.to_string(), None).children;
     }
     let id = if tpl.part == "root" { exp.source.id.clone() } else { format!("{parent_id}.{}", tpl.part) };
-    vec![build_node(tpl, exp, ctx, id, visible)]
+    let mut node = build_node(tpl, exp, ctx, id, visible);
+    if tpl.wrap.is_some() {
+        hoist_wrapped_visible(&mut node);
+    }
+    vec![node]
+}
+
+/// #EXP-2622: a kept `$wrap` part whose every child carries a `visible`
+/// (a slot child hidden by a dynamic or literal condition) takes it too
+/// (`or{values}` over several, and-ed with its own), so a hidden child
+/// leaves no empty wrapper (and no gap) in its row.
+fn hoist_wrapped_visible(node: &mut UiNode) {
+    if node.children.is_empty() {
+        return;
+    }
+    let mut conds = Vec::with_capacity(node.children.len());
+    for child in &node.children {
+        match &child.visible {
+            None | Some(Value::Bool(true)) => return,
+            Some(v) => conds.push(v.clone()),
+        }
+    }
+    let hoisted = combine(conds, "or");
+    node.visible = Some(match node.visible.take() {
+        None => hoisted,
+        Some(own) => combine(vec![own, hoisted], "and"),
+    });
 }
 
 /// The part's style: evaluated with the base props, then once per
