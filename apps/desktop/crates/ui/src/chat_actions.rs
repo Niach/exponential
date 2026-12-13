@@ -279,6 +279,40 @@ fn spawn_selection(action: domain::chats::ChatSelectionAction, ids: Vec<String>,
     .detach();
 }
 
+/// #EXP-2666 (chats.json MARK ALL READ): the Chats page header's Mark all
+/// read = `sessions.setRead {read: true}` over `ids` (`chats_mark_all_read`)
+/// in batches of 200, no confirmation, a running selection untouched; a
+/// failure = `copy.toasts.selectionFailed`. Resolves when the calls are done.
+pub(crate) fn mark_all_read(ids: Vec<String>, cx: &mut App) -> gpui::Task<()> {
+    if ids.is_empty() {
+        return gpui::Task::ready(());
+    }
+    let Some(trpc) = crate::queries::trpc_client(cx) else {
+        failed(&CHATS.copy.toasts.selection_failed, None, cx);
+        return gpui::Task::ready(());
+    };
+    cx.spawn(async move |cx| {
+        let error: Option<api::ApiError> = cx
+            .background_executor()
+            .spawn(async move {
+                let mut first_err = None;
+                for chunk in ids.chunks(SELECTION_CHUNK) {
+                    if let Err(err) = api::sessions::set_read(&trpc, chunk, true) {
+                        first_err.get_or_insert(err);
+                    }
+                }
+                first_err
+            })
+            .await;
+        if let Some(err) = error {
+            let _ = cx.update(|cx| {
+                log::warn!("[chats] mark all read failed: {err}");
+                failed(&CHATS.copy.toasts.selection_failed, Some(&err), cx);
+            });
+        }
+    })
+}
+
 /// `sessions.setRead` / `setArchived` take up to 200 ids a call.
 const SELECTION_CHUNK: usize = 200;
 

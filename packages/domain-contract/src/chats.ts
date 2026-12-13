@@ -688,6 +688,20 @@ export function chatSelectionActions(input: {
   return out
 }
 
+/** #EXP-2666: the Chats page's Mark all read (`markAllCases`): the
+ *  conversations of every listed row (chat rows, then agent and app rows)
+ *  with unreadCount > 0, each once, in list order; none on the Archived
+ *  page. Empty = no header button. */
+export function chatsMarkAllRead(input: {
+  rows: readonly { sessionId: string | null; unreadCount: number }[]
+  view?: ChatListView
+}): string[] {
+  if (input.view === `archived`) return []
+  const ids = new Set<string>()
+  for (const row of input.rows) if (row.sessionId !== null && row.unreadCount > 0) ids.add(row.sessionId)
+  return [...ids]
+}
+
 /** #EXP-1388: a pointer's range select (shift-click): the ids between the
  *  anchor and the clicked row in list order, both ends included; a missing
  *  anchor = the clicked row alone (`rangeCases`). */

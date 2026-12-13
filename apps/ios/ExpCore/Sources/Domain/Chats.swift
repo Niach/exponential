@@ -102,6 +102,8 @@ public enum Chats {
             public static let count = "{n}"
             public static let markRead = "Mark read"
             public static let markUnread = "Mark unread"
+            /// #EXP-2666: the Chats page header's Mark all read.
+            public static let markAllRead = "Mark all read"
             public static let archive = "Archive"
             public static let unarchive = "Unarchive"
             public static let delete = "Delete"
@@ -1123,6 +1125,32 @@ public enum Chats {
         ]
         if rows.allSatisfy({ $0.canSteer && $0.canDelete }) { out.append(ChatSelectionItem(action: .delete, sessionIds: ids)) }
         return out
+    }
+
+    /// #EXP-2666 (`markAllCases`): one listed row for the Chats page's Mark
+    /// all read: a chat row, or an agent / app row's conversation (nil =
+    /// none yet).
+    public struct MarkAllRow: Equatable, Sendable {
+        public let sessionId: String?
+        public let unreadCount: Int
+
+        public init(sessionId: String?, unreadCount: Int) {
+            self.sessionId = sessionId
+            self.unreadCount = unreadCount
+        }
+    }
+
+    /// #EXP-2666 (`markAllCases`): the Chats page's Mark all read: the
+    /// conversations of every listed row (chat rows, then agent and app
+    /// rows) with unread replies, each once, in list order; none on the
+    /// Archived page. Empty = no header button.
+    public static func chatsMarkAllRead(rows: [MarkAllRow], view: ChatListView = .list) -> [String] {
+        guard view != .archived else { return [] }
+        var seen = Set<String>()
+        return rows.compactMap { row in
+            guard let id = row.sessionId, row.unreadCount > 0, seen.insert(id).inserted else { return nil }
+            return id
+        }
     }
 
     /// #EXP-1388 (`rangeCases`): a pointer's range select.

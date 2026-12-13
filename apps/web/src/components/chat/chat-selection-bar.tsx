@@ -97,6 +97,18 @@ async function runChatAction(action: ChatSelectionAction, sessionIds: readonly s
   if (failures.length > 0) throw new SelectionError(failures.length, sessionIds.length, failures[0])
 }
 
+/** #EXP-2666 (chats.json MARK ALL READ): the Chats page header's Mark all
+ *  read = `sessions.setRead {read: true}` over `chatsMarkAllRead`'s ids,
+ *  batched; a failure toasts `copy.toasts.selectionFailed`. */
+export async function markAllChatsRead(sessionIds: readonly string[]): Promise<void> {
+  if (sessionIds.length === 0) return
+  try {
+    await runChatAction(`markRead`, sessionIds)
+  } catch (error) {
+    toastActionError(COPY.toasts.selectionFailed, { description: actionErrorDescription(error) })
+  }
+}
+
 export function ChatSelectionBar({
   rows,
   view,

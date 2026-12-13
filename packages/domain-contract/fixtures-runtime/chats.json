@@ -106,6 +106,7 @@
       "count": "{n}",
       "markRead": "Mark read",
       "markUnread": "Mark unread",
+      "markAllRead": "Mark all read",
       "archive": "Archive",
       "unarchive": "Unarchive",
       "delete": "Delete",

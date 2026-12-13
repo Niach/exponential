@@ -66,6 +66,7 @@ import com.exponential.app.ui.components.LocalPageHeaderActions
 import com.exponential.app.ui.components.PageHeader
 import com.exponential.app.ui.components.PinnedHeaderColumn
 import com.exponential.app.ui.components.PageHeaderActions
+import com.exponential.app.ui.components.PageHeaderCircle
 import com.exponential.app.ui.components.EmptyState
 import com.exponential.app.ui.components.FailedActionToast
 import com.exponential.app.ui.components.GlassSheetSearchField
@@ -192,6 +193,17 @@ fun ChatsScreen(
         )
     }
 
+    // #EXP-2666 (`markAllCases`): the unread conversations of every listed
+    // row (chat rows, then agent and app rows); empty = no header button.
+    val unreadIds = remember(list, agentRows, appRows, view) {
+        Chats.chatsMarkAllRead(
+            chatDisplayedRows(list.rows, view).map { Chats.MarkAllRow(it.sessionId, it.unreadCount) } +
+                agentRows.map { Chats.MarkAllRow(it.sessionId, it.unreadCount) } +
+                appRows.map { Chats.MarkAllRow(it.sessionId, it.unreadCount) },
+            view,
+        )
+    }
+
     Box(Modifier.fillMaxSize()) {
         Scaffold(containerColor = Color.Transparent) { padding ->
             ChatsContent(
@@ -225,6 +237,7 @@ fun ChatsScreen(
                 onBack = onBack,
                 selected = selected,
                 onToggleSelect = { id -> selected = if (id in selected) selected - id else selected + id },
+                onMarkAllRead = if (unreadIds.isEmpty()) null else ({ viewModel.setRead(unreadIds, read = true) }),
                 modifier = Modifier.padding(padding),
             )
         }
@@ -333,6 +346,8 @@ fun ChatsContent(
     onOpenNeedsYou: () -> Unit = {},
     /** #EDE-98: a root's title marks ([Chats.chatMarks]); none by default. */
     marksOf: (rootId: String) -> List<String> = { emptyList() },
+    /** #EXP-2666: the header's Mark all read; null = no button. */
+    onMarkAllRead: (() -> Unit)? = null,
     /** #EXP-2109: a root's, an agent's or an app's team mark; null = none. */
     teamOf: (id: String) -> com.exponential.app.data.db.TeamEntity? = { null },
 ) {
@@ -370,7 +385,20 @@ fun ChatsContent(
             if (archivedPage) {
                 PageHeader(title = Chats.Copy.ARCHIVED_TITLE, onBack = onBack)
             } else {
-                PageHeader(title = Chats.Copy.HEADERS.getValue("chats"), actions = headerActions)
+                PageHeader(
+                    title = Chats.Copy.HEADERS.getValue("chats"),
+                    actions = headerActions,
+                    pageAction = onMarkAllRead?.let { markAll ->
+                        {
+                            PageHeaderCircle(
+                                ExpIcons.notificationMarkRead,
+                                Chats.Copy.SELECTION_MARK_ALL_READ,
+                                onClick = markAll,
+                                modifier = Modifier.testTag("chats-mark-all-read"),
+                            )
+                        }
+                    },
+                )
             }
         },
     ) {

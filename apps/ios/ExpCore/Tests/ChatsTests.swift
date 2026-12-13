@@ -6,7 +6,7 @@ import XCTest
 // desktop `domain::chats`) against fixtures/chats.json: every case group
 // (previewCases, timeCases, listCases, menuCases,
 // agentMenuCases, replyCases, dividerCases, plainCases, windowCases, digestCases,
-// selectionCases, rangeCases, dotCases, sectionCases, boardMineCases, marksCases) plus the copy, test
+// selectionCases, markAllCases, rangeCases, dotCases, sectionCases, boardMineCases, marksCases) plus the copy, test
 // ids, shell and surface-card constants. Whole expected objects are compared
 // as JSON values.
 final class ChatsTests: XCTestCase {
@@ -492,6 +492,19 @@ final class ChatsTests: XCTestCase {
         }
     }
 
+    /// #EXP-2666 `markAllCases`: the Chats page's Mark all read.
+    func testMarkAllCases() throws {
+        for testCase in try cases("markAllCases") {
+            let name = string(testCase["name"]) ?? ""
+            let input = try XCTUnwrap(testCase["input"] as? [String: Any], name)
+            let rows = try XCTUnwrap(input["rows"] as? [[String: Any]], name).map { row in
+                Chats.MarkAllRow(sessionId: string(row["sessionId"]), unreadCount: try XCTUnwrap(row["unreadCount"] as? Int))
+            }
+            let view = try string(input["view"]).map { try XCTUnwrap(Chats.ChatListView(rawValue: $0)) } ?? .list
+            XCTAssertEqual(Chats.chatsMarkAllRead(rows: rows, view: view), try XCTUnwrap(testCase["expected"] as? [String], name), name)
+        }
+    }
+
     /// #EXP-1388 `rangeCases`.
     func testRangeCases() throws {
         for testCase in try cases("rangeCases") {
@@ -641,7 +654,7 @@ final class ChatsTests: XCTestCase {
         XCTAssertEqual(copy["working"] as? String, C.working)
         XCTAssertEqual(copy["selection"] as? [String: String], [
             "select": C.Selection.select, "count": C.Selection.count, "markRead": C.Selection.markRead,
-            "markUnread": C.Selection.markUnread, "archive": C.Selection.archive, "unarchive": C.Selection.unarchive,
+            "markUnread": C.Selection.markUnread, "markAllRead": C.Selection.markAllRead, "archive": C.Selection.archive, "unarchive": C.Selection.unarchive,
             "delete": C.Selection.delete, "confirmDeleteMany": C.Selection.confirmDeleteMany,
         ])
         XCTAssertEqual(C.Selection.countLine(2), "2")

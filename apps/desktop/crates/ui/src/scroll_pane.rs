@@ -169,8 +169,10 @@ pub(crate) fn page_scaffold_with(
 /// a wide entity page (a device, the CI page, a repository): the page's glyph
 /// at 24px, then its bold title at the settings pages' size. Callers append
 /// their meta and trailing controls; draw it inside `controls::web_rem` (the
-/// settings pages' 16px rem) like the device page does.
-pub(crate) fn page_heading(icon: gpui_component::Icon, title: gpui::SharedString, cx: &gpui::App) -> Div {
+/// settings pages' 16px rem) like the device page does. #EXP-2666: a page
+/// without a glyph (the Chats page, web `PageHeading` without `icon`)
+/// passes `None`.
+pub(crate) fn page_heading(icon: impl Into<Option<gpui_component::Icon>>, title: gpui::SharedString, cx: &gpui::App) -> Div {
     use gpui_component::ActiveTheme as _;
     let theme = cx.theme();
     gpui_component::h_flex()
@@ -178,7 +180,7 @@ pub(crate) fn page_heading(icon: gpui_component::Icon, title: gpui::SharedString
         .min_w_0()
         .items_center()
         .gap_3()
-        .child(icon.size(px(PAGE_HEADING_GLYPH_PX)).flex_shrink_0().text_color(theme.foreground.opacity(0.85)))
+        .children(icon.into().map(|icon| icon.size(px(PAGE_HEADING_GLYPH_PX)).flex_shrink_0().text_color(theme.foreground.opacity(0.85))))
         .child(page_title(title, cx))
 }
 

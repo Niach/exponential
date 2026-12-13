@@ -72,6 +72,9 @@ fun PageHeader(
     /** #EXP-2172: a detail header's second line (the chat header's subtitle
      *  style), e.g. a CI run's repository under `name #n`. */
     subtitle: String? = null,
+    /** #EXP-2666 (header-actions.json `page`): the page's own circle, FIRST,
+     *  before Search (the Chats page's Mark all read). */
+    pageAction: (@Composable () -> Unit)? = null,
 ) {
     val circle = Chats.Shell.Header.CIRCLE.dp
     if (onBack != null) {
@@ -134,6 +137,7 @@ fun PageHeader(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
+        pageAction?.invoke()
         if (buttons) Chats.Shell.Header.BUTTONS.forEach { concept ->
             when (concept) {
                 "nav-search" -> PageHeaderCircle(

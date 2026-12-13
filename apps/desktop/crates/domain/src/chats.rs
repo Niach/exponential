@@ -11,7 +11,7 @@
 //! spec, [`plain_line`], and the lists' per-conversation digest
 //! ([`digest_messages`], `digestCases`), and #EXP-1388's selection + archive
 //! ([`chat_selection_actions`], [`chat_selection_range`], [`chats_unread`],
-//! [`chat_delete_title`]), and #FEED-191's list sections ([`chat_sections`]), and #EXP-1836's board My issues ([`board_mine_issues`]).
+//! [`chat_delete_title`], #EXP-2666 [`chats_mark_all_read`]), and #FEED-191's list sections ([`chat_sections`]), and #EXP-1836's board My issues ([`board_mine_issues`]).
 //! Byte-locked by `fixtures/chats.json`; pure.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -72,6 +72,8 @@ pub struct ChatsSelectionCopy {
     pub count: String,
     pub mark_read: String,
     pub mark_unread: String,
+    /// #EXP-2666: the Chats page header's Mark all read.
+    pub mark_all_read: String,
     pub archive: String,
     pub unarchive: String,
     pub delete: String,
@@ -1471,6 +1473,33 @@ pub fn chat_selection_actions(rows: &[ChatSelectionRow], view: ChatListView) -> 
     out
 }
 
+/// #EXP-2666: one listed row as Mark all read reads it: its conversation
+/// (none = an agent / app row without one) and its unread count.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChatMarkAllRow<'a> {
+    pub session_id: Option<&'a str>,
+    pub unread_count: usize,
+}
+
+/// #EXP-2666 (`markAllCases`): the Chats page's Mark all read: the
+/// conversations of every listed row (chat rows, then agent and app rows)
+/// with unread replies, each once, in list order; none on the Archived page.
+/// Empty = no header button.
+pub fn chats_mark_all_read(rows: &[ChatMarkAllRow<'_>], view: ChatListView) -> Vec<String> {
+    if view == ChatListView::Archived {
+        return Vec::new();
+    }
+    let mut out: Vec<String> = Vec::new();
+    for row in rows {
+        if let Some(id) = row.session_id.filter(|_| row.unread_count > 0) {
+            if !out.iter().any(|seen| seen == id) {
+                out.push(id.to_string());
+            }
+        }
+    }
+    out
+}
+
 /// #EXP-1388 (`rangeCases`): a shift-click's range: the ids between the
 /// anchor and the target in list order, both included; a missing anchor =
 /// the target alone; a target not in the list = nothing.
@@ -2097,6 +2126,32 @@ mod tests {
             });
             assert_eq!(serde_json::to_value(&got).unwrap(), case["expected"], "{}", case["name"]);
         }
+    }
+
+    #[test]
+    fn mark_all_cases_match_the_fixture() {
+        let fixture = fixture();
+        let cases = fixture["markAllCases"].as_array().unwrap();
+        assert!(!cases.is_empty());
+        for case in cases {
+            let input = &case["input"];
+            let rows: Vec<ChatMarkAllRow<'_>> = input["rows"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|row| ChatMarkAllRow {
+                    session_id: row["sessionId"].as_str(),
+                    unread_count: row["unreadCount"].as_u64().unwrap() as usize,
+                })
+                .collect();
+            let view = match input["view"].as_str() {
+                Some("archived") => ChatListView::Archived,
+                _ => ChatListView::List,
+            };
+            let got = serde_json::to_value(chats_mark_all_read(&rows, view)).unwrap();
+            assert_eq!(got, case["expected"], "{}", case["name"]);
+        }
+        assert_eq!(CHATS.copy.selection.mark_all_read, "Mark all read");
     }
 
     #[test]
