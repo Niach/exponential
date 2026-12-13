@@ -203,3 +203,40 @@ environment `prod` for real users. A device counts as Test Lab when
 `Settings.System` `firebase.test.lab = true`, its Build.MODEL is
 `OnePlus8Pro`, or its screen is 288×448 px: the robots don't all set the
 setting (#ERR-22, 0.14.137+220 reported as `prod`).
+
+# Central logs (`logs.exponential.at`, #EXP-2757)
+
+Every container's stdout/stderr on hetzner-1 goes to VictoriaLogs, which
+sessions query through a private MCP and Danny through vmui. Coolify service
+`logs` (uuid `abvba48gsgaxsdlfckt6stan`, project exponential), defined in
+`logs/` here:
+
+| container | image | cap | role |
+| --- | --- | --- | --- |
+| `victorialogs` | `victoriametrics/victoria-logs:v1.56.0` | 256m | storage: 30 days, at most 2 GiB (oldest days go first), stops ingesting below 6 GiB free on the host (the 80 % disk alert is ~15 GiB free) |
+| `vector` | `timberio/vector:0.63.0-alpine` | 128m | `docker_logs` over the read-only socket (`logs/vector.yaml`): strips ANSI, `resource`/`service`/`project`/`env` from the `coolify.*` labels, a `level` (JSON field, else the first level word), redacts bearer tokens, `token=`/`password=`, URL credentials, DSN keys, GitHub/sk- keys and JWTs; drops the GlitchTip worker below `warn` (85 % of all lines) and its own service |
+| `mcp` | `ghcr.io/victoriametrics/mcp-victorialogs:v1.11.0` | 64m | read-only tools (query, hits, facets, stats, field and stream names); `MCP_AUTH_TOKEN` = Coolify's `SERVICE_PASSWORD_64_LOGSMCP` |
+| `mcp-proxy` | `caddy:2.10-alpine` | 96m | `logs/Caddyfile`: `/mcp` strips the Access headers and injects the bearer; `/select/vmui` + `/select/logsql` → VictoriaLogs; everything else (`/insert`, `/delete`, `/internal`) 404 |
+| `cloudflared` | `cloudflare/cloudflared:2026.10.7` | 128m | tunnel `logs-hetzner` (`TUNNEL_TOKEN` = env `CF_TUNNEL_TOKEN`): `logs.exponential.at` → `http://mcp-proxy:8080` |
+
+No ports, no Coolify proxy route. Cloudflare Access: app "Logs (owner only)"
+on `logs.exponential.at` (Danny's email, OTP) and "Logs MCP (service token)"
+on `logs.exponential.at/mcp` (service token `exponential-logs-mcp`, one
+`Authorization` header carrying `{"cf-access-client-id":…,"cf-access-client-secret":…}`,
+expires 2027-12-13). Exponential: team MCP server `Logs`, `auth: secret`, off
+by default, connected by Danny only (not shared). Keys: mint `~/.secrets.md`
+"Central logs".
+
+Stream fields: `host, project, env, resource, service`; plain fields: `level`
+(`fatal|error|warn|info|debug|trace|unknown`), `stream`, `container`, `image`.
+Queries: `{resource="exponential-web"} level:error _time:1h`,
+`_time:1d "ECONNRESET" | stats by (resource) count()`.
+
+To change it: edit `logs/`, then `python3 .github/hetzner/logs/render-coolify.py`
+gives the compose for Coolify (it inlines `vector.yaml` and the `Caddyfile` as
+file `content:`; neither may contain a dollar sign), paste it into the service
+(or `PATCH /api/v1/services/<uuid>` with `docker_compose_raw`, base64) and
+restart. Locally: `docker compose up` in `logs/` with
+`SERVICE_PASSWORD_64_LOGSMCP` and `CF_TUNNEL_TOKEN` set (drop `exclude_from_hc`).
+Vector reads from its own start on (no backfill); a host's logs before that
+exist only in Docker's 3 × 10 MB files.

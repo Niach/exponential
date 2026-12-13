@@ -1,0 +1,86 @@
+# Vector for the Coolify service `logs` (#EXP-2757): every container's
+# stdout/stderr on the host -> VictoriaLogs. No dollar sign anywhere in this file:
+# Coolify interpolates it in a compose `content:`.
+data_dir: /var/lib/vector
+sources:
+  docker:
+    type: docker_logs
+    docker_host: unix:///var/run/docker.sock
+    exclude_containers: [coolify-sentinel]
+transforms:
+  shape:
+    type: remap
+    inputs: [docker]
+    drop_on_abort: true
+    source: |
+      labels = object(.label) ?? {}
+      name = string(.container_name) ?? "unknown"
+      resource = string(labels."coolify.resourceName") ?? name
+      service = string(labels."coolify.serviceName") ?? resource
+      project = string(labels."coolify.projectName") ?? "none"
+      env = string(labels."coolify.environmentName") ?? "none"
+      # Our own stack never ships itself (no feedback loop).
+      if resource == "logs" { abort }
+      msg = strip_ansi_escape_codes(string(.message) ?? "")
+      if strip_whitespace(msg) == "" { abort }
+
+      json, err = parse_json(msg)
+      if err != null || !is_object(json) { json = {} }
+      lvl = downcase(string(json.level) ?? string(json.severity) ?? string(json.lvl) ?? "")
+      if lvl == "" {
+        m = parse_regex(msg, r'(?i)\b(?P<l>fatal|panic|critical|error|err|warning|warn|info|notice|log|debug|trace)\b') ?? {}
+        lvl = downcase(string(m.l) ?? "")
+      }
+      if lvl == "err" { lvl = "error" }
+      if lvl == "warning" { lvl = "warn" }
+      if lvl == "panic" || lvl == "critical" { lvl = "fatal" }
+      if lvl == "log" || lvl == "notice" { lvl = "info" }
+      if lvl == "" { lvl = "unknown" }
+
+      # The GlitchTip worker is ~85 % of all lines and almost all noise.
+      if resource == "glitchtip" && service == "worker" && !includes(["warn", "error", "fatal"], lvl) { abort }
+
+      # Secrets never reach storage.
+      msg = redact(msg, filters: [
+        r'(?i)bearer\s+[A-Za-z0-9._~+/=-]{8,}',
+        r'(?i)\b(token|secret|password|passwd|api[_-]?key|access[_-]?key|authorization|cookie|set-cookie)(["\x27]?\s*[:=]\s*)["\x27]?[^\s"\x27&,;]{6,}',
+        r'(?i)[a-z][a-z0-9+.-]*://[^\s/:@]+:[^\s/@]+@',
+        r'https?://[0-9a-f]{32}@',
+        r'\bgh[pousr]_[A-Za-z0-9]{20,}',
+        r'\bsk-[A-Za-z0-9_-]{20,}',
+        r'\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}'
+      ])
+
+      . = {
+        "_time": .timestamp,
+        "_msg": msg,
+        "host": "hetzner-1",
+        "project": project,
+        "env": env,
+        "resource": resource,
+        "service": service,
+        "level": lvl,
+        "stream": .stream,
+        "container": name,
+        "image": .image
+      }
+sinks:
+  victorialogs:
+    type: http
+    inputs: [shape]
+    uri: http://victorialogs:9428/insert/jsonline?_stream_fields=host,project,env,resource,service&_msg_field=_msg&_time_field=_time
+    method: post
+    encoding:
+      codec: json
+    framing:
+      method: newline_delimited
+    compression: gzip
+    healthcheck:
+      enabled: false
+    batch:
+      max_bytes: 1048576
+      timeout_secs: 2
+    buffer:
+      type: memory
+      max_events: 10000
+      when_full: drop_newest

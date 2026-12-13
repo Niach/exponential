@@ -1,0 +1,85 @@
+# Central logs for hetzner-1 (#EXP-2757): Coolify service `logs`.
+# NO ports, NO SERVICE_FQDN: nothing is routed by the Coolify proxy. The only
+# way in is the cloudflared sidecar (Cloudflare Tunnel logs-hetzner + Access):
+# logs.exponential.at -> mcp-proxy:8080 (/mcp = service token, vmui = Danny).
+# Coolify gets this file through render-coolify.py (inlines vector.yaml and the
+# Caddyfile as file `content:`); locally `docker compose up` works as is.
+services:
+  victorialogs:
+    image: victoriametrics/victoria-logs:v1.56.0
+    command:
+      - -storageDataPath=/vlogs
+      - -httpListenAddr=:9428
+      - -retentionPeriod=30d
+      # Oldest days go first once the data passes 2 GiB.
+      - -retention.maxDiskSpaceUsageBytes=2GiB
+      # Stop ingesting before the host reaches its 80 % disk alert (#ERR-40).
+      - -storage.minFreeDiskSpaceBytes=6GiB
+      - -loggerLevel=WARN
+    volumes:
+      - logs-vlogs:/vlogs
+    mem_limit: 256m
+    # The image is scratch (no shell, no wget): no healthcheck.
+    restart: unless-stopped
+  vector:
+    image: timberio/vector:0.63.0-alpine
+    command: ["--config", "/etc/vector/vector.yaml", "--quiet"]
+    volumes:
+      - type: bind
+        source: /var/run/docker.sock
+        target: /var/run/docker.sock
+        read_only: true
+      - type: bind
+        source: ./vector.yaml
+        target: /etc/vector/vector.yaml
+        read_only: true
+      - logs-vector:/var/lib/vector
+    mem_limit: 128m
+    depends_on:
+      victorialogs: {condition: service_started}
+    restart: unless-stopped
+    exclude_from_hc: true
+  mcp:
+    image: ghcr.io/victoriametrics/mcp-victorialogs:v1.11.0
+    environment:
+      VL_INSTANCE_ENTRYPOINT: http://victorialogs:9428
+      MCP_SERVER_MODE: http
+      MCP_LISTEN_ADDR: 0.0.0.0:8081
+      MCP_AUTH_TOKEN: ${SERVICE_PASSWORD_64_LOGSMCP}
+    mem_limit: 64m
+    depends_on:
+      victorialogs: {condition: service_started}
+    restart: unless-stopped
+    exclude_from_hc: true
+  mcp-proxy:
+    image: caddy:2.10-alpine
+    command: ["caddy", "run", "--adapter", "caddyfile", "--config", "/etc/caddy/Caddyfile"]
+    environment:
+      LOGS_MCP_TOKEN: ${SERVICE_PASSWORD_64_LOGSMCP}
+    volumes:
+      - type: bind
+        source: ./Caddyfile
+        target: /etc/caddy/Caddyfile
+        read_only: true
+    mem_limit: 96m
+    depends_on:
+      victorialogs: {condition: service_started}
+    restart: unless-stopped
+    exclude_from_hc: true
+  cloudflared:
+    image: cloudflare/cloudflared:2026.10.7
+    command: ["tunnel", "--no-autoupdate", "--metrics", "0.0.0.0:2000", "run"]
+    environment:
+      TUNNEL_TOKEN: ${CF_TUNNEL_TOKEN}
+    mem_limit: 128m
+    depends_on:
+      victorialogs: {condition: service_started}
+    healthcheck:
+      test: ["CMD", "cloudflared", "tunnel", "--metrics", "localhost:2000", "ready"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+    restart: unless-stopped
+volumes:
+  logs-vlogs:
+  logs-vector:
