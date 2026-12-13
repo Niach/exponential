@@ -5,7 +5,7 @@ import com.exponential.app.data.db.ElectricOffsetDao
 import com.exponential.app.data.db.ElectricOffsetEntity
 import io.ktor.client.HttpClient
 import io.ktor.client.plugins.timeout
-import io.ktor.client.request.get
+import io.ktor.client.request.prepareGet
 import io.ktor.client.request.header
 import io.ktor.client.request.parameter
 import io.ktor.client.statement.HttpResponse
@@ -83,6 +83,10 @@ private const val SCHEMA_RESET_THRESHOLD = 3
 // exponential ladder so a genuine outage still can't be hammered.
 private const val NETWORK_UNREADY_RETRY_MS = 750L
 private const val NETWORK_UNREADY_BURST = 6
+// #ERR-54: decoded messages handed to onMessages at once. One response (an
+// Electric chunk, up to ~10.5 MB) is applied in batches of this size inside one
+// transaction, so at most one batch of decoded rows is alive per shape.
+internal const val APPLY_BATCH = 500
 
 /**
  * Thrown on HTTP 401/403 so the run loop can report it as an *auth* failure.
@@ -173,6 +177,10 @@ class ShapeClient<T : Any>(
     // the children's changes-only stream starts at `now` (from `-1` Electric
     // replays the shape's whole change log: 10.4 MB on a busy stack).
     private val initialOffset: String = INITIAL_OFFSET,
+    // #ERR-54: runs one response's whole apply (every [onMessages] batch of
+    // it) as ONE database transaction. SyncManager passes Room's
+    // withTransaction; the default (tests) just runs the block.
+    private val inTransaction: suspend (suspend () -> Unit) -> Unit = { it() },
 ) {
 
     // Wake-ups from [kick]. CONFLATED: several kicks arriving while the loop is
@@ -532,7 +540,7 @@ class ShapeClient<T : Any>(
         // that rides a possibly-dead pooled socket on resume, and it holds
         // nothing open, so waiting 90s for it only prolongs stale content.
         val budgetMs = if (kind == "confirm") CONFIRM_TIMEOUT_MS else REQUEST_TIMEOUT_MS
-        val response: HttpResponse = withTimeoutOrNull(budgetMs + 30_000L) {
+        val response: Fetched = withTimeoutOrNull(budgetMs + 30_000L) {
             // Race the request against a kick. Cancelling mid-request loses
             // nothing: the offset is written only after a successful response
             // and the batch is applied in one db.withTransaction, so an
@@ -541,7 +549,14 @@ class ShapeClient<T : Any>(
                 val kicked = java.util.concurrent.atomic.AtomicBoolean(false)
                 val paused = java.util.concurrent.atomic.AtomicBoolean(false)
                 val call = async {
-                    client.get("$baseUrl$urlPath") {
+                    // #ERR-54: prepareGet + execute STREAMS the body. A plain
+                    // client.get() returns only after ktor's SaveBody has read
+                    // the whole response into one ByteArray: a 10.5 MB array
+                    // (plus its growing copies) per in-flight snapshot chunk,
+                    // the 10486414-byte allocations of the OOM. The body is
+                    // spooled inside the block, so the read stays part of this
+                    // kickable, pausable, time-boxed call.
+                    client.prepareGet("$baseUrl$urlPath") {
                         // Long-poll budget — overrides the client-wide 30s
                         // default, which would kill the idle live hold (see
                         // REQUEST_TIMEOUT_MS). connect is set explicitly: this
@@ -577,7 +592,7 @@ class ShapeClient<T : Any>(
                                 lastCursor?.let { parameter("cursor", it) }
                             }
                         }
-                    }
+                    }.execute { fetched -> Fetched.read(fetched, shapeName) }
                 }
                 val watcher = launch {
                     kicks.receive()
@@ -624,7 +639,7 @@ class ShapeClient<T : Any>(
             if (response.status == HttpStatusCode.BadRequest) {
                 android.util.Log.w(
                     "ShapeClient",
-                    "[$shapeName] HTTP 400 — resetting shape: ${response.bodyAsText().take(300)}"
+                    "[$shapeName] HTTP 400 — resetting shape: ${response.errorText}"
                 )
             }
             // Mark, don't wipe: deleting the rows here emptied the local table
@@ -670,22 +685,28 @@ class ShapeClient<T : Any>(
         // Absent on a response that carries none — an older cursor is no more
         // useful than none at all.
         lastCursor = response.headers["electric-cursor"]
-        // #ERR-19: streamed, one message at a time — a snapshot chunk of the
-        // messages shape (many MB) used to sit in memory as ONE string AND a
-        // whole JsonElement tree before a single row was mapped.
-        val decoded = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            decodeMessages(response.bodyAsChannel().toInputStream())
+        // #ERR-54: the body is already on disk (a small one in memory), and it
+        // is decoded and applied a bounded batch at a time inside ONE
+        // transaction. A response is an Electric chunk of up to ~10.5 MB, and
+        // after a handle rotation every shape re-snapshots at once: holding
+        // each shape's whole chunk (as bytes, then as decoded rows) while it
+        // waited for Room's single writer filled the 256 MB heap within
+        // seconds of a cold start (ANDROID-42/43). Now a waiting shape holds a
+        // file, not rows.
+        val body = response.body ?: throw IOException("Shape $shapeName HTTP ${response.status.value} without a body")
+        val applied = try {
+            body.use { applyBody(it, isSnapshot) }
+        } catch (refetch: SnapshotRefetch) {
+            // A must-refetch inside a snapshot's body: the transaction rolled
+            // back, the old rows stay, and the marker below re-snapshots.
+            Applied(upToDate = false, mustRefetch = true, rows = 0, messages = 0)
         }
 
         // An inline must-refetch inside a 200 body (iOS ShapeClient.swift
         // parity): strip it rather than forwarding the wipe, and mark the shape
         // so the next poll re-snapshots atomically. Rows stay put meanwhile.
-        if (decoded.any { it is ShapeMessage.MustRefetch }) {
-            val rest = decoded.filterNot { it is ShapeMessage.MustRefetch }
-            if (rest.isNotEmpty()) {
-                onMessages(rest)
-                onApplied(countDataOps(rest))
-            }
+        if (applied.mustRefetch) {
+            if (applied.rows > 0) onApplied(applied.rows)
             offsetDao.upsert(
                 ElectricOffsetEntity(
                     shape = shapeName,
@@ -698,19 +719,8 @@ class ShapeClient<T : Any>(
             return PollOutcome(completed = false, pause = true)
         }
 
-        val sawUpToDate = decoded.any { it is ShapeMessage.UpToDate }
-        // The refetch batch: the wipe rides IN FRONT of the snapshot rows, so
-        // SyncManager's single transaction does DELETE-then-INSERT atomically.
-        // A first snapshot (no cursor at all) wipes too: the batch is applied
-        // before its cursor is written, so a process that dies in between (or
-        // an older build that never stored this shape's cursor) leaves rows
-        // without one, and a later delete on the server never reaches them —
-        // a deleted conversation's messages showed twice next to the new one.
-        val messages = if (isSnapshot) listOf(ShapeMessage.MustRefetch) + decoded else decoded
-        if (messages.isNotEmpty()) {
-            onMessages(messages)
-            onApplied(countDataOps(messages))
-        }
+        val sawUpToDate = applied.upToDate
+        if (applied.rows > 0) onApplied(applied.rows)
 
         if (handle != null && offset != null) {
             offsetDao.upsert(
@@ -732,49 +742,135 @@ class ShapeClient<T : Any>(
             // non-live too, so if one ever came back empty without up-to-date
             // it must be paced like any other no-progress poll rather than
             // spin-requesting.
-            pause = !goLive && !sawUpToDate && decoded.isEmpty(),
+            pause = !goLive && !sawUpToDate && applied.messages == 0,
             kind = kind,
-            rows = countDataOps(messages),
+            rows = applied.rows,
         )
     }
 
-    /** Data ops (insert/update/partial/delete) in a batch — control msgs excluded. */
-    private fun countDataOps(messages: List<ShapeMessage<T>>): Int = messages.count {
-        it is ShapeMessage.Insert || it is ShapeMessage.PartialUpdate || it is ShapeMessage.Delete
+    /**
+     * #ERR-54: one response, read inside ktor's execute block (so nothing
+     * saves its body): the status, the headers, and either the spooled body
+     * (2xx), the start of an error text (400), or nothing.
+     */
+    private class Fetched(
+        val status: HttpStatusCode,
+        val headers: io.ktor.http.Headers,
+        val body: SpooledBody?,
+        val errorText: String?,
+    ) {
+        companion object {
+            suspend fun read(response: HttpResponse, label: String): Fetched = Fetched(
+                status = response.status,
+                headers = response.headers,
+                body = if (response.status.isSuccess()) {
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        SpooledBody.of(response.bodyAsChannel().toInputStream(), label)
+                    }
+                } else null,
+                errorText = if (response.status == HttpStatusCode.BadRequest) response.bodyAsText().take(300) else null,
+            )
+        }
+    }
+
+    /** What one response's apply did: the control messages seen, data ops applied, messages decoded. */
+    private class Applied(val upToDate: Boolean, val mustRefetch: Boolean, val rows: Int, val messages: Int)
+
+    /** A must-refetch inside a snapshot's body: aborts (rolls back) its transaction. */
+    private class SnapshotRefetch : Exception("must-refetch inside a snapshot")
+
+    /**
+     * #ERR-54: decodes [body] one message at a time and hands it to
+     * [onMessages] in batches of at most [APPLY_BATCH], all inside ONE
+     * [inTransaction]: a response is still an atomic write (a decode error
+     * half way rolls the whole response back, and a snapshot's wipe and its
+     * rows land together), but at most one batch of decoded rows is alive.
+     *
+     * The refetch batch: the wipe rides IN FRONT of the snapshot rows, so the
+     * transaction does DELETE-then-INSERT atomically. A first snapshot (no
+     * cursor at all) wipes too: the batch is applied before its cursor is
+     * written, so a process that dies in between (or an older build that never
+     * stored this shape's cursor) leaves rows without one, and a later delete
+     * on the server never reaches them — a deleted conversation's messages
+     * showed twice next to the new one.
+     */
+    private suspend fun applyBody(body: SpooledBody, isSnapshot: Boolean): Applied {
+        var upToDate = false
+        var mustRefetch = false
+        var rows = 0
+        var messages = 0
+        inTransaction {
+            body.open().use { stream ->
+                val batch = ArrayList<ShapeMessage<T>>()
+                if (isSnapshot) batch.add(ShapeMessage.MustRefetch)
+                val decoded = decodeIterator(stream)
+                while (decodeNext(decoded)) {
+                    val message = mapMessage(decodeFailures { decoded.next() }) ?: continue
+                    messages++
+                    when (message) {
+                        ShapeMessage.MustRefetch -> {
+                            mustRefetch = true
+                            if (isSnapshot) throw SnapshotRefetch()
+                            continue
+                        }
+                        ShapeMessage.UpToDate -> upToDate = true
+                        else -> rows++
+                    }
+                    batch.add(message)
+                    if (batch.size >= APPLY_BATCH) {
+                        onMessages(ArrayList(batch))
+                        batch.clear()
+                    }
+                }
+                if (batch.isNotEmpty()) onMessages(ArrayList(batch))
+            }
+        }
+        return Applied(upToDate, mustRefetch, rows, messages)
     }
 
     @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
-    internal fun decodeMessages(body: java.io.InputStream): List<ShapeMessage<T>> {
+    private fun decodeIterator(body: java.io.InputStream): Iterator<RawMessage> {
         val input = java.io.BufferedInputStream(body, 64 * 1024)
         // A blank body = no messages (never a decode error).
         while (true) {
             input.mark(1)
             val b = input.read()
-            if (b == -1) return emptyList()
+            if (b == -1) return emptyList<RawMessage>().iterator()
             if (b != ' '.code && b != '\n'.code && b != '\r'.code && b != '\t'.code) {
                 input.reset()
                 break
             }
         }
-        return try {
-            val out = ArrayList<ShapeMessage<T>>()
+        return decodeFailures {
             json.decodeToSequence(input, RawMessage.serializer(), kotlinx.serialization.json.DecodeSequenceMode.ARRAY_WRAPPED)
-                .forEach { msg -> mapMessage(msg)?.let(out::add) }
-            out
-        } catch (error: SerializationException) {
-            // A 200 whose body won't decode (proxy/CDN mangling, a header/body
-            // mismatch like the dev bridge's gzip bug) must be a poll ERROR,
-            // never an empty batch: returning emptyList let pollOnce persist
-            // the response's new offset and stamp success, permanently
-            // skipping every row in the batch (REV-15). Throwing routes it
-            // through the run loop's report/backoff path, which retries from
-            // the SAME saved offset.
-            throw IOException("Shape $shapeName body decode failed: ${error.message}", error)
+                .iterator()
         }
     }
 
-    /** [decodeMessages] of a whole body (tests). */
-    internal fun decodeMessages(body: String): List<ShapeMessage<T>> = decodeMessages(body.byteInputStream())
+    /** [Iterator.hasNext] of a decode, a mangled body failing as a poll error. */
+    private fun decodeNext(decoded: Iterator<RawMessage>): Boolean = decodeFailures { decoded.hasNext() }
+
+    // A 200 whose body won't decode (proxy/CDN mangling, a header/body
+    // mismatch like the dev bridge's gzip bug) must be a poll ERROR, never an
+    // empty batch: returning nothing let pollOnce persist the response's new
+    // offset and stamp success, permanently skipping every row in the batch
+    // (REV-15). Throwing routes it through the run loop's report/backoff path,
+    // which retries from the SAME saved offset; the transaction rolls back.
+    private inline fun <R> decodeFailures(block: () -> R): R = try {
+        block()
+    } catch (error: IllegalArgumentException) {
+        // SerializationException is one; kotlinx's lazy sequence reports some
+        // malformed input as a plain IllegalArgumentException too.
+        throw IOException("Shape $shapeName body decode failed: ${error.message}", error)
+    }
+
+    /** Every message of a whole body (tests). */
+    internal fun decodeMessages(body: String): List<ShapeMessage<T>> {
+        val out = ArrayList<ShapeMessage<T>>()
+        val decoded = decodeIterator(body.byteInputStream())
+        while (decodeNext(decoded)) mapMessage(decodeFailures { decoded.next() })?.let(out::add)
+        return out
+    }
 
     private fun mapMessage(msg: RawMessage): ShapeMessage<T>? {
         val control = (msg.headers["control"] as? JsonElement)?.jsonPrimitive?.contentOrNull

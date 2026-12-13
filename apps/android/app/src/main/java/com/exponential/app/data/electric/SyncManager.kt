@@ -162,6 +162,9 @@ class SyncManager @Inject constructor(
     }
 
     fun start() {
+        // #ERR-54: a process killed mid-poll leaves its spooled response behind.
+        val startedAt = System.currentTimeMillis()
+        scope.launch(Dispatchers.IO) { runCatching { SpooledBody.deleteLeftovers(before = startedAt) } }
         scope.launch {
             // Reconcile on every change to the signed-in-account set. Map to
             // just the set of "signed in" accountIds so unrelated mutations
@@ -1014,6 +1017,9 @@ class SyncManager @Inject constructor(
             active = syncActive,
             extraParams = extraParams,
             initialOffset = initialOffset,
+            // #ERR-54: a whole response (all its onMessages batches) is one
+            // transaction; the nested withTransaction below joins it.
+            inTransaction = { block -> db.withTransaction { block() } },
             onMessages = { messages ->
                 // Apply each long-poll batch in one transaction (parity with iOS
                 // applyBatch) so a batch is an atomic write and the concurrent

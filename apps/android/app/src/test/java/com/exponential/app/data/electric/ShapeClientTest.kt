@@ -97,6 +97,7 @@ class ShapeClientTest {
         engineDispatcher: kotlinx.coroutines.CoroutineDispatcher? = null,
         extraParams: Map<String, String> = emptyMap(),
         initialOffset: String = INITIAL_OFFSET,
+        inTransaction: suspend (suspend () -> Unit) -> Unit = { it() },
         handler: suspend MockRequestHandleScope.(HttpRequestData) -> io.ktor.client.request.HttpResponseData,
     ): ShapeClient<Row> {
         val engine = MockEngine(
@@ -124,6 +125,7 @@ class ShapeClientTest {
             active = active,
             extraParams = extraParams,
             initialOffset = initialOffset,
+            inTransaction = inTransaction,
         )
     }
 
@@ -1070,5 +1072,116 @@ class ShapeClientTest {
         assertEquals(501, decoded.size)
         assertEquals(ShapeMessage.UpToDate, decoded.last())
         assertTrue(runCatching { shapeClient.decodeMessages("[{\"headers\":") }.exceptionOrNull() is kotlinx.io.IOException)
+    }
+
+    private fun insertRows(n: Int) =
+        (1..n).joinToString(",") { """{"headers":{"operation":"insert"},"key":"k$it","value":{"id":"r$it","name":"n$it"}}""" }
+
+    /**
+     * #ERR-54 (ANDROID-42/43): a snapshot chunk is applied a bounded batch at
+     * a time, every batch inside the ONE transaction of its response, the
+     * wipe in front of the first. Holding a whole decoded chunk per shape
+     * while every shape re-snapshotted at once was the cold-start OOM.
+     */
+    @Test
+    fun aLargeSnapshotIsAppliedInBoundedBatchesInsideOneTransaction() = runBlocking {
+        val dao = FakeOffsetDao()
+        val batches = CopyOnWriteArrayList<List<ShapeMessage<Row>>>()
+        val inTx = java.util.concurrent.atomic.AtomicBoolean(false)
+        val batchesOutsideTx = java.util.concurrent.atomic.AtomicInteger(0)
+        val transactions = java.util.concurrent.atomic.AtomicInteger(0)
+        val rows = 1_234
+        val shapeClient = client(
+            dao = dao,
+            onMessages = { batch ->
+                if (!inTx.get()) batchesOutsideTx.incrementAndGet()
+                batches.add(batch)
+            },
+            inTransaction = { block ->
+                transactions.incrementAndGet()
+                inTx.set(true)
+                try { block() } finally { inTx.set(false) }
+            },
+            handler = {
+                respond("[${insertRows(rows)},{\"headers\":{\"control\":\"up-to-date\"}}]", HttpStatusCode.OK, shapeHeaders())
+            },
+        )
+        val job = launch { shapeClient.run() }
+        withTimeout(10_000) {
+            while (batches.flatten().none { it is ShapeMessage.UpToDate }) kotlinx.coroutines.delay(20)
+        }
+        job.cancel()
+        job.join()
+
+        assertEquals(ShapeMessage.MustRefetch, batches.first().first())
+        assertEquals(rows, batches.flatten().count { it is ShapeMessage.Insert })
+        assertTrue(batches.all { it.size <= APPLY_BATCH })
+        assertTrue(batches.size >= rows / APPLY_BATCH)
+        assertEquals(0, batchesOutsideTx.get())
+        assertEquals("h1", dao.map["rows"]?.handle)
+    }
+
+    /**
+     * #ERR-54: a body that breaks after some batches were applied fails the
+     * whole transaction: the cursor does not move, so the response is
+     * retried from the same offset (REV-15) instead of half applied.
+     */
+    @Test
+    fun aBodyThatBreaksHalfWayFailsItsTransactionAndKeepsTheCursor() = runBlocking {
+        val dao = FakeOffsetDao()
+        dao.map["rows"] = ElectricOffsetEntity(shape = "rows", handle = "h0", offset = "5_1", isLive = false)
+        val committed = CopyOnWriteArrayList<ShapeMessage<Row>>()
+        val errors = CopyOnWriteArrayList<String?>()
+        val shapeClient = client(
+            dao = dao,
+            onMessages = { committed.addAll(it) },
+            onError = { _, message, _ -> errors.add(message) },
+            inTransaction = { block ->
+                val before = committed.size
+                try { block() } catch (error: Throwable) {
+                    // Roll back what this transaction applied.
+                    while (committed.size > before) committed.removeAt(committed.size - 1)
+                    throw error
+                }
+            },
+            handler = { respond("[${insertRows(1_200)},{\"headers\":", HttpStatusCode.OK, shapeHeaders(handle = "h0", offset = "9_9")) },
+        )
+        val job = launch { shapeClient.run() }
+        withTimeout(10_000) { while (errors.isEmpty()) kotlinx.coroutines.delay(20) }
+        job.cancel()
+        job.join()
+
+        assertTrue(errors.first()!!.contains("decode failed"))
+        assertTrue(committed.isEmpty())
+        assertEquals("5_1", dao.map["rows"]?.offset)
+    }
+
+    /** #ERR-54: a small body stays in memory, a chunk-sized one is spooled to a file that close deletes. */
+    @Test
+    fun spooledBodiesKeepSmallOnesInMemoryAndDeleteTheirFile() {
+        val dir = java.nio.file.Files.createTempDirectory("spool").toFile()
+        try {
+            val small = SpooledBody.of("[]".byteInputStream(), "rows", dir)
+            assertEquals("[]", small.open().readBytes().decodeToString())
+            assertEquals(0, dir.listFiles()!!.size)
+            small.close()
+
+            val big = "[" + insertRows(6_000) + "]"
+            assertTrue(big.length > SPOOL_IN_MEMORY_BYTES)
+            val spooled = SpooledBody.of(big.byteInputStream(), "issues", dir)
+            assertEquals(1, dir.listFiles()!!.size)
+            assertEquals(big, spooled.open().readBytes().decodeToString())
+            spooled.close()
+            assertEquals(0, dir.listFiles()!!.size)
+
+            // A killed process's leftover goes; a file being written now stays.
+            val old = java.io.File(dir, "shape-issues-1.json").apply { writeText("x"); setLastModified(1_000) }
+            val fresh = java.io.File(dir, "shape-issues-2.json").apply { writeText("x") }
+            SpooledBody.deleteLeftovers(before = 2_000, dir = dir)
+            assertFalse(old.exists())
+            assertTrue(fresh.exists())
+        } finally {
+            dir.deleteRecursively()
+        }
     }
 }
