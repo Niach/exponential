@@ -543,9 +543,12 @@ impl Named {
         self.frames.iter().map(String::as_str).find(|frame| is_ours(frame, ours))
     }
 
-    /// The innermost frame (the syscall it sits in: `__open`, `fsync`).
+    /// The innermost named frame (the syscall it sits in: `__open`,
+    /// `fsync`); a libc without symbols for its syscall wrappers (Ubuntu
+    /// 26.04's `clock_nanosleep`, #EXP-2756) leaves a bare address first, so
+    /// the first frame only when none has a name.
     pub fn leaf(&self) -> Option<&str> {
-        self.frames.first().map(String::as_str)
+        self.frames.iter().map(String::as_str).find(|frame| !frame.starts_with("0x")).or_else(|| self.frames.first().map(String::as_str))
     }
 }
 
@@ -617,6 +620,10 @@ mod tests {
             ],
         };
         assert_eq!(named.leaf(), Some("__open"));
+        // #EXP-2756: a libc syscall wrapper without a symbol is skipped.
+        let unnamed = Named { frames: vec!["0x76796e0b4712".into(), "std::sys::thread::unix::sleep::nanosleep (thread/unix.rs:566)".into()] };
+        assert_eq!(unnamed.leaf(), Some("std::sys::thread::unix::sleep::nanosleep (thread/unix.rs:566)"));
+        assert_eq!(Named { frames: vec!["0x1".into()] }.leaf(), Some("0x1"));
         assert_eq!(named.site(&["ui", "sync"]), Some("<ui::shell::Shell as gpui::Render>::render (shell.rs:12)"));
         assert_eq!(named.site(&["sync"]), None);
         // A crate name that is only a prefix of another is not ours.
