@@ -120,7 +120,7 @@ pub fn parse_messages(body: &[u8], composite_keys: bool) -> Vec<ShapeMessage> {
         .collect()
 }
 
-fn parse_message(item: Value, composite_keys: bool) -> Option<ShapeMessage> {
+pub(crate) fn parse_message(item: Value, composite_keys: bool) -> Option<ShapeMessage> {
     let Value::Object(mut obj) = item else {
         return None;
     };

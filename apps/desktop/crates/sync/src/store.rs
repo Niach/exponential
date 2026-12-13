@@ -277,28 +277,35 @@ impl ShapeStore {
         msgs: &[ShapeMessage],
         state: Option<&ShapeState>,
     ) -> Result<()> {
-        let _span = tracing::debug_span!("sync.write_batch", shape = spec.name, messages = msgs.len()).entered();
-        let mut conn = self.lock_writer();
-        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        for msg in msgs {
-            match msg {
-                ShapeMessage::Insert { key, value } | ShapeMessage::Update { key, value } => {
-                    upsert_row(&tx, spec, key, value)?;
-                }
-                ShapeMessage::Delete { key } => {
-                    delete_by_key(&tx, spec, key)?;
-                }
-                ShapeMessage::MustRefetch => {
-                    tx.execute(&format!("DELETE FROM \"{}\"", spec.name), [])?;
-                }
-                ShapeMessage::UpToDate => { /* no row effect */ }
+        self.with_batch(spec, |tx| -> Result<((), bool)> {
+            tx.apply(msgs)?;
+            if let Some(state) = state {
+                tx.set_state(state)?;
             }
+            Ok(((), true))
+        })
+    }
+
+    /// #ERR-54: one response's ONE `BEGIN IMMEDIATE … COMMIT`, written a
+    /// bounded batch at a time. `f` applies batches through the [`BatchTx`]
+    /// and returns `(value, commit)`: `commit == false` (or an error) rolls
+    /// the whole response back, rows and cursor alike.
+    pub fn with_batch<T, E: From<StoreError>>(
+        &self,
+        spec: &ShapeSpec,
+        f: impl FnOnce(&mut BatchTx<'_>) -> std::result::Result<(T, bool), E>,
+    ) -> std::result::Result<T, E> {
+        let _span = tracing::debug_span!("sync.write_batch", shape = spec.name).entered();
+        let mut conn = self.lock_writer();
+        let tx = conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(StoreError::from)?;
+        let mut batch = BatchTx { tx: &tx, spec_name: spec.name, spec };
+        let (value, commit) = f(&mut batch)?;
+        if commit {
+            tx.commit().map_err(StoreError::from)?; // ONE commit per response — never per row
         }
-        if let Some(state) = state {
-            upsert_state(&tx, spec.name, state)?;
-        }
-        tx.commit()?; // ONE commit per batch — never per row
-        Ok(())
+        Ok(value)
     }
 
     // -- leaving a team (#FEED-328) -------------------------------------------
@@ -899,6 +906,42 @@ fn bind_value(v: &Value) -> SqlValue {
         Value::Bool(b) => SqlValue::Text(if *b { "t" } else { "f" }.to_string()),
         Value::Null => SqlValue::Null, // real SQL NULL
         other => SqlValue::Text(serde_json::to_string(other).expect("serializing JSON value")),
+    }
+}
+
+/// #ERR-54: the open transaction of [`ShapeStore::with_batch`].
+pub struct BatchTx<'a> {
+    tx: &'a rusqlite::Transaction<'a>,
+    spec_name: &'static str,
+    spec: &'a ShapeSpec,
+}
+
+impl BatchTx<'_> {
+    /// Applies `msgs` inside the transaction. [`ShapeMessage::MustRefetch`]
+    /// is `DELETE FROM {table}`, so the §5.6c synthetic head (prepended by
+    /// the client on the post-409 refetch) shares one commit with the fresh
+    /// inserts — no empty-table flicker for readers.
+    pub fn apply(&mut self, msgs: &[ShapeMessage]) -> Result<()> {
+        for msg in msgs {
+            match msg {
+                ShapeMessage::Insert { key, value } | ShapeMessage::Update { key, value } => {
+                    upsert_row(self.tx, self.spec, key, value)?;
+                }
+                ShapeMessage::Delete { key } => {
+                    delete_by_key(self.tx, self.spec, key)?;
+                }
+                ShapeMessage::MustRefetch => {
+                    self.tx.execute(&format!("DELETE FROM \"{}\"", self.spec_name), [])?;
+                }
+                ShapeMessage::UpToDate => { /* no row effect */ }
+            }
+        }
+        Ok(())
+    }
+
+    /// Persists the shape's new cursor inside the same transaction (§5.4).
+    pub fn set_state(&mut self, state: &ShapeState) -> Result<()> {
+        upsert_state(self.tx, self.spec_name, state)
     }
 }
 

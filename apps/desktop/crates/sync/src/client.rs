@@ -46,9 +46,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use crate::body::{for_each_message, DecodeError, ResponseBody, APPLY_BATCH};
 use crate::protocol::{
-    build_url, contains_snapshot_end, contains_up_to_date, parse_messages, request_params,
-    strip_inline_must_refetch, RowKey, ShapeMessage, ShapeResponseHeaders, ShapeState,
+    build_url, request_params, RowKey, ShapeMessage, ShapeResponseHeaders, ShapeState,
 };
 use crate::shapes::ShapeSpec;
 use crate::store::{ShapeStore, StoreError};
@@ -114,12 +114,13 @@ pub const MIN_LIVE_REPOLL: Duration = Duration::from_secs(1);
 /// A raw shape-proxy response. Non-2xx statuses come back as `Ok` responses —
 /// only DNS/TCP/TLS/timeout failures are [`TransportError`]s — so the
 /// 401/409 state machine lives in ONE place ([`ShapeClient::poll_once`]).
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub struct TransportResponse {
     pub status: u16,
     /// Raw `(name, value)` pairs; names matched case-insensitively downstream.
     pub headers: Vec<(String, String)>,
-    pub body: Vec<u8>,
+    /// #ERR-54: spooled (a big body to a temp file), never one whole buffer.
+    pub body: ResponseBody,
 }
 
 /// DNS / TCP / TLS / timeout — transient; the loop retries with backoff.
@@ -230,10 +231,13 @@ impl ShapeTransport for HttpTransport {
                 )
             })
             .collect();
-        let body = response
-            .bytes()
-            .map_err(|e| TransportError(format!("body read: {}", api::http::error_chain(&e))))?
-            .to_vec();
+        // #ERR-54: spool, never `bytes()`: a snapshot chunk is ~10.5 MB, and
+        // after a handle rotation every shape thread held its whole chunk
+        // (plus a copy, a Value tree and a Vec of messages) at once. The
+        // read finishes here, so the store's writer is never held across
+        // the network.
+        let body = ResponseBody::spool(response)
+            .map_err(|e| TransportError(format!("body read: {e}")))?;
         Ok(TransportResponse {
             status,
             headers,
@@ -362,6 +366,15 @@ pub enum ShapeError {
     Http(u16),
     Transport(TransportError),
     Store(StoreError),
+    /// #ERR-54: the body broke half way (a cut connection, a truncated
+    /// spool); its transaction rolled back and the cursor stays put.
+    Decode(String),
+}
+
+impl From<StoreError> for ShapeError {
+    fn from(e: StoreError) -> Self {
+        ShapeError::Store(e)
+    }
 }
 
 impl std::fmt::Display for ShapeError {
@@ -372,6 +385,7 @@ impl std::fmt::Display for ShapeError {
             ShapeError::Http(status) => write!(f, "http {status}"),
             ShapeError::Transport(e) => write!(f, "{e}"),
             ShapeError::Store(e) => write!(f, "store: {e}"),
+            ShapeError::Decode(e) => write!(f, "decode: {e}"),
         }
     }
 }
@@ -693,21 +707,94 @@ impl ShapeClient {
             return Err(ShapeError::Http(response.status));
         }
 
-        let msgs = parse_messages(&response.body, spec.composite_keys());
-        let (mut msgs, had_inline_refetch) = strip_inline_must_refetch(msgs);
+        // #ERR-54: decode the (spooled) body ONE message at a time and apply
+        // it APPLY_BATCH at a time, all inside the response's ONE transaction
+        // (rows + cursor, §5.4): a shape thread holds one batch, not a
+        // decoded chunk.
+        let mut body = response.body;
+        let streamed = self.cfg.store.with_batch(spec, |tx| -> Result<(Streamed, bool), ShapeError> {
+            let mut s = Streamed::default();
+            let mut pending: Vec<ShapeMessage> = Vec::with_capacity(APPLY_BATCH);
+            let reader = body
+                .reader()
+                .map_err(|e| ShapeError::Transport(TransportError(format!("body read: {e}"))))?;
+            let decoded = for_each_message(reader, spec.composite_keys(), |msg| -> Result<(), Halt> {
+                match &msg {
+                    ShapeMessage::MustRefetch => {
+                        // Inline must-refetch (§5.6c). Inside a refetch the
+                        // wipe is already in this transaction: roll it all
+                        // back, the stale rows stay, and the marker below
+                        // re-snapshots. Otherwise the rows riding alongside
+                        // still apply.
+                        s.inline_refetch = true;
+                        return if refetching { Err(Halt::Refetch) } else { Ok(()) };
+                    }
+                    ShapeMessage::UpToDate => s.saw_up_to_date = true,
+                    ShapeMessage::Insert { key, .. }
+                    | ShapeMessage::Update { key, .. }
+                    | ShapeMessage::Delete { key } => s.keys.push(key.clone()),
+                }
+                // Post-409/inline refetch: THIS response is the fresh
+                // snapshot. The synthetic MustRefetch head runs DELETE + the
+                // fresh INSERTs inside one commit (§5.6c step 2) — a reader
+                // never observes an empty table.
+                if refetching && s.messages == 0 {
+                    pending.push(ShapeMessage::MustRefetch);
+                }
+                s.messages += 1;
+                pending.push(msg);
+                if pending.len() >= APPLY_BATCH {
+                    tx.apply(&pending).map_err(Halt::Store)?;
+                    pending.clear();
+                }
+                Ok(())
+            });
+            match decoded {
+                Ok(summary) => s.snapshot_end = summary.snapshot_end,
+                Err(DecodeError::Sink(Halt::Refetch)) => return Ok((s, false)),
+                Err(DecodeError::Sink(Halt::Store(e))) => return Err(ShapeError::Store(e)),
+                Err(DecodeError::Json(e)) => return Err(ShapeError::Decode(e)),
+            }
+            if refetching && s.messages == 0 {
+                // §5.6c hardening: a refetch response that decoded to ZERO
+                // messages must NOT blindly run the DELETE head or adopt the
+                // response cursor: that would persist an empty table AND
+                // clear the refetch marker — the "all issues vanished"
+                // symptom, made durable. The ONE legitimate zero-message form
+                // is a genuinely empty snapshot, which live Electric (1.6.9)
+                // sends as a LONE `snapshot-end` control (no rows, no
+                // `up-to-date` — that only arrives on the follow-up poll).
+                // Only that form may complete the swap; anything else
+                // (empty/malformed body) keeps the marker and stale rows and
+                // retries after the pause.
+                if !s.snapshot_end {
+                    s.kept_marker = true;
+                    return Ok((s, false));
+                }
+                pending.push(ShapeMessage::MustRefetch);
+            }
+            if !pending.is_empty() {
+                tx.apply(&pending)?;
+            }
+            // The dead handle/offset of an inline must-refetch response is
+            // never persisted. Otherwise rows + cursor commit together; a
+            // response without handle/offset applies its rows and leaves the
+            // cursor (at-least-once + idempotent upserts). Only up-to-date
+            // flips the shape live (§5.2 — snapshot-end never does).
+            if !s.inline_refetch {
+                if let Some(state) = ShapeState::after_apply(&headers, saved.as_ref(), s.saw_up_to_date) {
+                    tx.set_state(&state)?;
+                }
+            }
+            Ok((s, true))
+        })?;
 
-        if had_inline_refetch {
-            // Inline must-refetch (§5.6c): apply whatever rode alongside,
-            // then mark the refetch (no replacement handle — the inline case
-            // carries none). The dead handle/offset from this response is
-            // never persisted.
-            if !msgs.is_empty() {
-                let keys = row_keys(&msgs);
-                self.cfg
-                    .store
-                    .apply_batch(spec, &msgs, None)
-                    .map_err(ShapeError::Store)?;
-                self.emit_applied(keys, false, false);
+        if streamed.inline_refetch {
+            // Inline must-refetch (§5.6c): whatever rode alongside is applied
+            // (outside a refetch), then the refetch is marked (no replacement
+            // handle — the inline case carries none).
+            if !refetching && !streamed.keys.is_empty() {
+                self.emit_applied(streamed.keys, false, false);
             }
             self.cfg
                 .store
@@ -720,47 +807,17 @@ impl ShapeClient {
                 back_off: false,
             });
         }
-
-        // Only up-to-date flips the shape live (§5.2 — snapshot-end never
-        // does; the parser already dropped it).
-        let saw_up_to_date = contains_up_to_date(&msgs);
-
-        // Post-409/inline refetch: THIS response is the fresh snapshot.
-        // Prepend the synthetic MustRefetch head so apply_batch runs
-        // DELETE + fresh INSERTs inside one commit (§5.6c step 2) — a reader
-        // never observes an empty table.
-        if refetching {
-            // §5.6c hardening: a refetch response that decoded to ZERO
-            // messages must NOT blindly run the DELETE head or adopt the
-            // response cursor: that would persist an empty table AND clear
-            // the refetch marker — the "all issues vanished"
-            // symptom, made durable. The ONE legitimate zero-message form is
-            // a genuinely empty snapshot, which live Electric (1.6.9) sends
-            // as a LONE `snapshot-end` control (no rows, no `up-to-date` —
-            // that only arrives on the follow-up poll). Only that form may
-            // complete the swap; anything else (empty/malformed body) keeps
-            // the marker and stale rows and retries after the pause.
-            if msgs.is_empty() && !contains_snapshot_end(&response.body) {
-                return Ok(PollOutcome {
-                    pause: true,
-                    idle_live: false,
-                    back_off: false,
-                });
-            }
-            msgs.insert(0, ShapeMessage::MustRefetch);
+        if streamed.kept_marker {
+            return Ok(PollOutcome {
+                pause: true,
+                idle_live: false,
+                back_off: false,
+            });
         }
 
-        let keys = row_keys(&msgs);
-        let next_state = ShapeState::after_apply(&headers, saved.as_ref(), saw_up_to_date);
-        if !msgs.is_empty() || next_state.is_some() {
-            // Rows + cursor in ONE transaction (§5.4); when the response
-            // carried no handle/offset the rows still apply and the cursor
-            // stays put (at-least-once + idempotent upserts).
-            self.cfg
-                .store
-                .apply_batch(spec, &msgs, next_state.as_ref())
-                .map_err(ShapeError::Store)?;
-        }
+        let saw_up_to_date = streamed.saw_up_to_date;
+        let progressed = streamed.messages > 0 || refetching;
+        let keys = streamed.keys;
         let has_row_ops = !keys.is_empty() || refetching;
         if has_row_ops || saw_up_to_date {
             self.emit_applied(keys, refetching, saw_up_to_date);
@@ -772,7 +829,7 @@ impl ShapeClient {
         Ok(PollOutcome {
             // iOS parity: pace when a NON-live poll made no progress, so a
             // response that never reaches up-to-date can't spin-request.
-            pause: !was_live && !saw_up_to_date && msgs.is_empty(),
+            pause: !was_live && !saw_up_to_date && !progressed,
             idle_live: was_live && !has_row_ops,
             back_off: false,
         })
@@ -842,16 +899,26 @@ impl ShapeClient {
     }
 }
 
-/// The row keys a batch touches (upserts + deletes; controls carry none).
-fn row_keys(msgs: &[ShapeMessage]) -> Vec<RowKey> {
-    msgs.iter()
-        .filter_map(|m| match m {
-            ShapeMessage::Insert { key, .. }
-            | ShapeMessage::Update { key, .. }
-            | ShapeMessage::Delete { key } => Some(key.clone()),
-            ShapeMessage::UpToDate | ShapeMessage::MustRefetch => None,
-        })
-        .collect()
+/// #ERR-54: what one streamed response held, beside the rows it applied.
+#[derive(Default)]
+struct Streamed {
+    /// The row keys it upserted/deleted (controls carry none).
+    keys: Vec<RowKey>,
+    /// Messages applied (controls included, the synthetic head not).
+    messages: usize,
+    saw_up_to_date: bool,
+    snapshot_end: bool,
+    /// It carried an inline `must-refetch`.
+    inline_refetch: bool,
+    /// A refetch response with nothing to swap in: rolled back, marker kept.
+    kept_marker: bool,
+}
+
+/// Why the streamed apply stopped early.
+enum Halt {
+    /// An inline must-refetch inside a refetch: roll the response back.
+    Refetch,
+    Store(StoreError),
 }
 
 /// EXP-533: which read timeout one poll takes. The short [`CATCH_UP_TIMEOUT`]

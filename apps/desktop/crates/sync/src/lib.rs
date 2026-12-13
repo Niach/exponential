@@ -23,6 +23,7 @@
 
 pub mod activity;
 pub mod app_outbox;
+pub mod body;
 pub mod client;
 #[cfg(feature = "gpui")]
 pub mod collections;

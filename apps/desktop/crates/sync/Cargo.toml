@@ -39,6 +39,8 @@ thread-priority = { path = "../thread-priority" }
 # EXP-1459: opens sealed session content (`sealed.rs`); the push-only build
 # (no iroh), the node feature comes from the hosts' own edge.
 enet-core = { path = "../enet-core", default-features = false }
+# #ERR-54: a big shape response is spooled to an anonymous temp file.
+tempfile = "3"
 
 [features]
 default = ["gpui"]
