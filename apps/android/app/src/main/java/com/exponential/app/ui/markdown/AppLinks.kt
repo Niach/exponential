@@ -231,8 +231,8 @@ fun rememberIssueTextLinks(teamId: String?, teamSlug: String?): (String) -> List
         value = emptySet()
         if (account != null && teamId != null) {
             runCatching {
-                entryPoint.databaseHolder().database(account).issueDao().observeByTeam(teamId).collect { issues ->
-                    value = issues.mapTo(HashSet()) { it.identifier.uppercase() }
+                entryPoint.databaseHolder().database(account).issueDao().observeIdentifiersByTeam(teamId).collect { identifiers ->
+                    value = identifiers.mapTo(HashSet()) { it.uppercase() }
                 }
             }
         }
@@ -259,8 +259,8 @@ fun rememberChatIssueTextLinks(teamIds: List<String>): (String) -> List<TextLink
             runCatching {
                 val db = entryPoint.databaseHolder().database(account)
                 val perTeam: List<Flow<Pair<String?, List<String>>>> = teamIds.map { id ->
-                    combine(db.teamDao().observeById(id), db.issueDao().observeByTeam(id)) { team, issues ->
-                        team?.slug to issues.map { it.identifier.uppercase() }
+                    combine(db.teamDao().observeById(id), db.issueDao().observeIdentifiersByTeam(id)) { team, identifiers ->
+                        team?.slug to identifiers.map { it.uppercase() }
                     }
                 }
                 combine(perTeam) { teams -> issueTeamSlugs(teams.toList()) }.collect { value = it }

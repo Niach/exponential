@@ -92,20 +92,29 @@ abstract class IssueDao(private val db: RoomDatabase) {
     // #ERR-23: ONE live copy per database, however many readers, re-read at
     // most once a second however fast the sync writes (SharedReads.kt).
     // #ERR-45: an unchanged row keeps its instance across re-reads.
-    private val sharedAll by lazy { db.wholeTableRows<IssueEntity>("issues", { it.id }) { all() } }
+    // #ERR-53: read in pages by id, unchanged rows as the instances already held.
+    // rowid = the order `SELECT * FROM issues` (all) has always returned.
+    @Query("SELECT id FROM issues ORDER BY rowid")
+    abstract suspend fun allIds(): List<String>
+
+    @Query("SELECT * FROM issues WHERE id IN (:ids)")
+    abstract suspend fun pageByIds(ids: List<String>): List<IssueEntity>
+
+    private val sharedAll by lazy { db.wholeTableRows<IssueEntity>("issues", { it.id }, { allIds() }) { pageByIds(it) } }
     fun observeAll(): Flow<List<IssueEntity>> = sharedAll
 
     // A chat's linked issues (a session card's title), by id.
     @Query("SELECT * FROM issues WHERE id IN (:ids)")
     abstract fun observeByIds(ids: List<String>): Flow<List<IssueEntity>>
 
-    // #EXP-1382: the ACTIVE team's issues (the global search's local pool),
-    // over its live boards only.
+    // A team's issue identifiers over its live boards (the `#IDENT` text links).
+    // #ERR-53: identifiers only: the text links need nothing else, and the
+    // whole rows were a second copy of every description the team has.
     @Query(
-        "SELECT issues.* FROM issues INNER JOIN boards ON boards.id = issues.board_id " +
+        "SELECT issues.identifier FROM issues INNER JOIN boards ON boards.id = issues.board_id " +
             "WHERE boards.team_id = :teamId AND boards.deleted_at IS NULL",
     )
-    abstract fun observeByTeam(teamId: String): Flow<List<IssueEntity>>
+    abstract fun observeIdentifiersByTeam(teamId: String): Flow<List<String>>
 
     // Cross-board "My Issues" view (masterplan §5a): everything assigned to me.
     @Query("SELECT * FROM issues WHERE assignee_id = :userId ORDER BY sort_order, created_at")
@@ -467,8 +476,17 @@ abstract class SessionDao(private val db: RoomDatabase) {
     // at most once a second however fast the sync writes (SharedReads.kt): the
     // Chats list, the widgets, an agent's chat, the apps host each held their
     // own whole table and re-read it on every synced write.
+    // #ERR-53: in pages by id, every unchanged row as the instance already
+    // held: a re-read used to be a fresh copy of every digest, about once a
+    // second while agents run, and the Chats caches pinned older ones.
+    @Query("SELECT id FROM sessions ORDER BY created_at, id")
+    abstract suspend fun allIds(): List<String>
+
+    @Query("SELECT * FROM sessions WHERE id IN (:ids)")
+    abstract suspend fun pageByIds(ids: List<String>): List<SessionEntity>
+
     private val sharedAll by lazy {
-        db.invalidationTracker.createFlow("sessions").throttledRead { all() }.openedSessions().sharedRead()
+        db.pagedTableRows<SessionEntity>("sessions", { it.id }, { allIds() }) { pageByIds(it) }.openedSessions().sharedRead()
     }
     fun observeAll(): Flow<List<SessionEntity>> = sharedAll
 
@@ -1036,7 +1054,16 @@ abstract class PullRequestDao(private val db: RoomDatabase) {
     // #ERR-23: ONE live copy per database, however many readers, re-read at
     // most once a second however fast the sync writes (SharedReads.kt).
     // #ERR-45: an unchanged row keeps its instance across re-reads.
-    private val sharedAll by lazy { db.wholeTableRows<PullRequestEntity>("pull_requests", { it.id }) { all() } }
+    // #ERR-53: read in pages by id, unchanged rows as the instances already held.
+    @Query("SELECT id FROM pull_requests ORDER BY created_at, id")
+    abstract suspend fun allIds(): List<String>
+
+    @Query("SELECT * FROM pull_requests WHERE id IN (:ids)")
+    abstract suspend fun pageByIds(ids: List<String>): List<PullRequestEntity>
+
+    private val sharedAll by lazy {
+        db.wholeTableRows<PullRequestEntity>("pull_requests", { it.id }, { allIds() }) { pageByIds(it) }
+    }
     fun observeAll(): Flow<List<PullRequestEntity>> = sharedAll
 
     @Query("SELECT * FROM pull_requests WHERE id = :id LIMIT 1")

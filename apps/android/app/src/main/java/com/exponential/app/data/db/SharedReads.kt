@@ -13,6 +13,9 @@ import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.shareIn
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import java.lang.ref.WeakReference
 
 /**
  * #ERR-23: a Room observe query over a WHOLE table runs once per collector
@@ -66,18 +69,41 @@ internal fun <T> Flow<*>.throttledRead(
 /**
  * One account database's whole [table]: shared ([sharedRead]) and throttled
  * ([throttledRead]). #ERR-45: rows with a [key]; a re-read hands back the
- * LAST read's instance of every unchanged row ([MappedRows]). A reader that
- * stopped collecting (a ViewModel under another screen) keeps the rows of
- * the table it last saw; with fresh instances per re-read each such reader
- * pinned a whole copy of every issue description, once per second of sync.
- * Now they all point at the same rows. The cache lives with the upstream
- * (dropped with it, [sharedRead]).
+ * held instance of every unchanged row. A reader that stopped collecting (a
+ * ViewModel under another screen) keeps the rows of the table it last saw;
+ * with fresh instances per re-read each such reader pinned a whole copy of
+ * every issue description, once per second of sync. Now they all point at
+ * the same rows. #ERR-53: also across an upstream restart, and read in
+ * pages ([pagedTableRows]).
  */
-internal fun <T : Any> RoomDatabase.wholeTableRows(table: String, key: (T) -> String, read: suspend () -> List<T>): Flow<List<T>> =
-    flow {
-        val rows = MappedRows<T, T>(key) { it }
-        emitAll(invalidationTracker.createFlow(table).throttledRead { rows.read(read()) })
-    }.sharedRead()
+internal fun <T : Any> RoomDatabase.wholeTableRows(
+    table: String,
+    key: (T) -> String,
+    ids: suspend () -> List<String>,
+    page: suspend (List<String>) -> List<T>,
+): Flow<List<T>> = pagedTableRows(table, key, ids, page).sharedRead()
+
+/**
+ * #ERR-53: one account database's whole [table], throttled ([throttledRead])
+ * but NOT shared (a caller that maps the rows first, e.g. the sessions'
+ * opening, shares after its map). The table is read as its ids ([ids], in
+ * the order the readers get) and then [SharedReads.PAGE_ROWS] rows at a
+ * time by id ([page]), each row handed back as the instance the app
+ * already holds when it is unchanged ([CanonicalRows]): a re-read under a
+ * steady sync allocates one page of rows, never a second whole table, and
+ * every holder (whatever generation it last saw) points at the same rows.
+ */
+internal fun <T : Any> RoomDatabase.pagedTableRows(
+    table: String,
+    key: (T) -> String,
+    ids: suspend () -> List<String>,
+    page: suspend (List<String>) -> List<T>,
+): Flow<List<T>> {
+    // Outlives the shared upstream (dropped STOP_TIMEOUT_MS after its last
+    // reader): a returning reader gets the rows the back stack still holds.
+    val rows = CanonicalRows(key)
+    return invalidationTracker.createFlow(table).throttledRead { rows.readInPages(ids(), page = page) }
+}
 
 internal object SharedReads {
     /** A screen change (old screen leaves, new one arrives) keeps the copy. */
@@ -85,7 +111,64 @@ internal object SharedReads {
 
     /** The fastest a whole table is re-read while the sync keeps writing it. */
     const val MIN_INTERVAL_MS = 1_000L
+
+    /** #ERR-53: rows per page of a whole-table read (SQLite's bind limit is 999 on old Androids). */
+    const val PAGE_ROWS = 200
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+}
+
+/**
+ * #ERR-53: ONE instance per unchanged row across every re-read of a table,
+ * also after the shared upstream stopped and started again (a screen that
+ * left keeps the rows it last saw; a re-read used to build a fresh copy of
+ * every session digest and issue description beside them: 3 copies of the
+ * digests, 2 of the descriptions on a large account, and the 256 MB heap ran
+ * out). The cache only points WEAKLY at the rows: it keeps nothing alive a
+ * reader doesn't, so a table nobody reads costs a map of ids.
+ */
+internal class CanonicalRows<T : Any>(private val key: (T) -> String) {
+    private val lock = Mutex()
+    private var last: Map<String, WeakReference<T>> = emptyMap()
+
+    /** Rows handed back as the instance already held (the memory tests read it). */
+    @Volatile
+    var reused: Int = 0
+        private set
+
+    /**
+     * The rows of [ids], in that order, read [pageRows] at a time by [page];
+     * an id the table no longer has (deleted between the two reads) is
+     * skipped, a row [page] returns twice is kept once.
+     */
+    suspend fun readInPages(
+        ids: List<String>,
+        pageRows: Int = SharedReads.PAGE_ROWS,
+        page: suspend (List<String>) -> List<T>,
+    ): List<T> = lock.withLock {
+        val previous = last
+        val next = HashMap<String, WeakReference<T>>(ids.size * 2)
+        val out = ArrayList<T>(ids.size)
+        for (chunk in ids.chunked(pageRows)) {
+            val byId = HashMap<String, T>(chunk.size * 2)
+            for (row in page(chunk)) byId[key(row)] = row
+            for (id in chunk) {
+                if (id in next) continue
+                val row = byId[id] ?: continue
+                val ref = previous[id]
+                val held = ref?.get()
+                if (held != null && held == row) {
+                    reused++
+                    next[id] = ref
+                    out.add(held)
+                } else {
+                    next[id] = WeakReference(row)
+                    out.add(row)
+                }
+            }
+        }
+        last = next
+        out
+    }
 }
 
 /**
