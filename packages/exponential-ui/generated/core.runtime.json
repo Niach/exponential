@@ -1,6 +1,88 @@
 {
   "id": "https://ui.exponential.at/catalogs/core/v1",
   "liteId": "https://ui.exponential.at/catalogs/core-lite/v1",
+  "micro": {
+    "id": "https://ui.exponential.at/catalogs/core-micro/v1",
+    "components": {
+      "Stack": [
+        "direction",
+        "gap",
+        "align",
+        "justify",
+        "style"
+      ],
+      "Text": [
+        "text",
+        "variant",
+        "align",
+        "lines",
+        "tone"
+      ],
+      "Heading": [
+        "text",
+        "level"
+      ],
+      "Icon": [
+        "name",
+        "size",
+        "tone",
+        "color",
+        "label"
+      ],
+      "Badge": [
+        "text",
+        "variant"
+      ],
+      "Progress": [
+        "value",
+        "max",
+        "label",
+        "valueText",
+        "tone"
+      ],
+      "Ring": [
+        "value",
+        "rings",
+        "sweep",
+        "size",
+        "tone",
+        "label"
+      ],
+      "Row": [
+        "title",
+        "subtitle",
+        "meta",
+        "value",
+        "icon",
+        "chevron",
+        "selected",
+        "pressable"
+      ],
+      "List": [
+        "direction",
+        "gap",
+        "divided"
+      ],
+      "Button": [
+        "label",
+        "variant",
+        "size",
+        "tone",
+        "disabled"
+      ],
+      "Spinner": [
+        "size",
+        "label"
+      ],
+      "VoiceWave": [
+        "activity",
+        "level",
+        "bands",
+        "size",
+        "label"
+      ]
+    }
+  },
   "name": "Exponential UI core",
   "version": "1",
   "unknownComponent": "Unknown",

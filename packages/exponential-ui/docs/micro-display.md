@@ -1,0 +1,209 @@
+# genUI micro: the display wire (v1)
+
+#CHRM-4. A microcontroller screen cannot run eui-core, so the phone does. It
+reduces and lays out a `core-micro` surface at the screen's size, turns the
+placed nodes into a flat display list and sends that list as CBOR messages:
+a keyframe first, then dirty-rectangle diffs. The device paints the messages
+with baked bitmap fonts and icons. It never sees the catalog, the theme or a
+layout.
+
+- Reference: `apps/desktop/crates/eui-micro` (Rust). `MicroSurface::frame(t_ms)`
+  returns the messages for a frame.
+- Fixtures:
+  - `fixtures/micro-specimens.json`: one surface per micro component, plus a demo.
+  - `fixtures/micro-display.json`: wire vectors.
+  - `fixtures/micro-keyframes.json`: each specimen's keyframe messages, the input of a firmware golden test.
+- Goldens: `micro/goldens/<specimen>.png`, rendered by the tiny-skia
+  reference painter.
+- Firmware data: `micro/assets.bin` (fonts and icons), `micro/assets.json`
+  (its table of contents and the palette) and `micro/eui_micro.h`.
+
+Everything here is product-neutral. The ARC is the first device to use it.
+
+## Screen
+
+The first target is round: **466 × 466 device px** with RGB565 colour.
+eui-core lays out at **233 × 233 logical px** (scale 2) with the phone's
+density. All wire coordinates are integer device px, origin top-left, y down.
+Content outside the inscribed circle is invisible, so micro surfaces centre
+their content and pad the root by at least 24 logical px.
+
+## Colours
+
+A colour is one unsigned integer: **RGB565 in bits 0–15** and
+**255 − alpha in bits 16–23**. An opaque colour is therefore a plain RGB565
+value. To expand a channel to 8 bits, replicate its top bits (r8 = r5 << 3 | r5 >> 2).
+Blending is source-over in sRGB.
+
+## Messages
+
+Each DISPLAY message is **one CBOR array of at most 4096 bytes**. The CBOR
+subset is unsigned and negative ints, text strings and definite-length
+arrays, every head in its shortest form.
+
+```text
+[1, flags, frame, part, parts, assets, patch, patch, …]
+patch = [x, y, w, h, background, op, op, …]
+```
+
+| field | meaning |
+|---|---|
+| `1` | wire version |
+| `flags` | bit 0 `KEY`: a keyframe, whose patches tile the whole screen |
+| `frame` | u16 frame counter (wraps); every part of one frame shares it |
+| `part`, `parts` | this message's index within the frame, and the frame's message count |
+| `assets` | the `asset_id` of the pack the phone measured with (see Asset pack) |
+
+A **patch** is a rectangle that the painter repaints from scratch:
+
+1. Fill the rectangle with `background`.
+2. Replay its ops in order, each clipped to the rectangle ∩ the current clip.
+
+A patch carries every op that touches it, so each message can be painted on
+its own, as soon as it arrives.
+
+### Ops
+
+Every op is an array whose first element is its code. Sizes are device px;
+angles are **tenths of a degree, clockwise from 12 o'clock**.
+
+| code | op | fields | paints |
+|---|---|---|---|
+| 1 | FILL | `x, y, w, h, r, color` | an antialiased rounded rectangle; `r` is clamped to half the shorter edge |
+| 2 | STROKE | `x, y, w, h, r, width, color` | a border inside that rounded rectangle: the outer shape minus the shape inset by `width`, with radius `max(r − width, 0)` (even-odd) |
+| 3 | ARC | `cx, cy, r, width, start, sweep, color` | a stroke `width` wide, centred on radius `r`, from `start` over `sweep` (negative = counter-clockwise), with round caps; abs(`sweep`) ≥ 3600 is a full circle without caps |
+| 4 | TEXT | `x, baseline, font, color, text` | one line of text. The pen starts at (`x`, `baseline`). Each glyph's mask is drawn at (`pen + left`, `baseline − top`) and the pen advances by `advance`. No kerning; a glyph missing from the font draws as `?` |
+| 5 | ICON | `x, y, icon, size, color` | the icon's baked `size` px mask, tinted with `color` |
+| 6 | CLIP | `x, y, w, h` or nothing | sets the clip to that rectangle ∩ the patch; `[6]` resets the clip to the patch |
+
+To blend a mask (glyph or icon): source alpha = mask alpha × colour alpha / 255.
+Unknown op codes are an error; drop the message.
+
+### Frames, diffs and recovery
+
+- **First frame, reconnect, reset:** the first frame after a reset is a keyframe.
+- **Later frames:** only the dirty rectangles are sent. These are the bounds
+  of every op that appeared, disappeared or changed paint order since the
+  previous frame. Nearby rectangles are merged, and a frame has at most 8.
+  A frame with no change sends nothing.
+- **Splitting:** packing is greedy. A patch too big for one message is split
+  in halves across its longer edge until each half fits. A typical keyframe
+  is 0.2–0.6 KB, so splitting is rare.
+- **Presenting:** paint each message into the framebuffer as it arrives, then
+  present (flush to the panel) after part `parts − 1`.
+- **Lost or mismatched messages:** the ARC must ask the phone for a keyframe
+  when any of these happens:
+  - a part is missing (the frame or part sequence jumps),
+  - `assets` ≠ its own pack's id,
+  - a message doesn't decode.
+
+  The request is a LOCAL message (proposed: `{"t": "display.refresh"}`). The
+  phone calls `MicroSurface::reset()` and sends a keyframe.
+- **Animation:** a Spinner turns and a VoiceWave moves. The phone keeps
+  sending frames while `MicroSurface::animates()` holds, at about 15 fps.
+  Each of those frames is a small diff (the spinner vector shows about
+  130 B per frame).
+
+### Transport (ARC)
+
+- Link frame kind `0x06 DISPLAY` on GATT characteristic
+  `8d3f0006-5b1e-4c6a-9b7e-2c0a6f3c1a00` (write without response; ARC wire v1, #ARC-3).
+- One DISPLAY message is one reassembled link message (≤ 4096 B).
+- It is plaintext: the phone renders the screen, so it reads it anyway.
+
+## Asset pack
+
+`micro/assets.bin` is little-endian, with offsets from the start of the pack.
+The firmware embeds it, and the phone embeds the same file (`Assets::embedded()`)
+to measure text. Both sides therefore use the same advances, and a line never
+wraps differently on the two.
+
+```text
+header (24 B)  "EUIM" | u16 version = 1 | u16 font_count | u16 icon_count |
+               u8 icon_size_count | u8 0 | u32 asset_id | u32 fonts_off | u32 icons_off
+icon sizes     icon_size_count × u8 (device px), at offset 24, padded to 4
+font (16 B)    u8 size_px | u8 ascent | u8 descent | u8 0 | u16 weight |
+               u16 glyph_count | u32 glyphs_off | u32 0
+glyph (16 B)   u32 codepoint | u8 advance | i8 left | i8 top | u8 w | u8 h |
+               u8 0 | u16 0 | u32 bitmap_off          (sorted by codepoint)
+icon index     icon_count × icon_size_count × u32 bitmap_off
+bitmaps        A4 RLE: each byte = (run − 1) << 4 | alpha4, run 1..16;
+               alpha8 = alpha4 × 17; rows top to bottom, runs cross rows
+```
+
+- `asset_id` is the CRC-32 (IEEE) of every byte after the header.
+- `left` is the bitmap's left edge relative to the pen. `top` is its top edge
+  above the baseline (y up). A space has `w = h = 0`.
+- **Fonts:** Inter (OFL), baked at 12 faces (logical size/weight):
+
+  | size | weights |
+  |---|---|
+  | 12 | 400, 500 |
+  | 14 | 400, 500, 600 |
+  | 16 | 400, 500, 600 |
+  | 18 | 600 |
+  | 20 | 600 |
+  | 24 | 600 |
+  | 30 | 700 |
+
+  Device px is twice the logical size. Each face has 210 glyphs: printable
+  ASCII, Latin-1, and `–—‘’‚“”„•…‹›€™←↑→↓−`. The phone replaces any other
+  character with `?` before it measures. It snaps a theme text style to the
+  nearest size, then the nearest weight.
+- **Icons:** every lucide glyph the apps ship (`apps/desktop/assets/icons`,
+  ISC), baked at 32, 40, 48 and 56 px (Icon sm, default, lg, xl).
+  `assets.json` `names` maps every eUI icon name to its icon id. The phone
+  resolves names; the wire carries ids.
+- **Palette:** `assets.json` `palette` (and the `EUI_<MODE>_<TOKEN>` macros in
+  `eui_micro.h`) holds the exponential theme's colour tokens as wire colours,
+  for screens the firmware draws itself.
+
+## Painting a frame, by component
+
+The phone side does this work. It is listed so that a painter author knows
+where each op comes from.
+
+- **Every node:**
+  - its resolved background becomes a FILL (a gradient uses its first stop);
+  - its border becomes a STROKE (borders set per side become FILL strips);
+  - `color` is inherited down the tree;
+  - `opacity` multiplies the alpha of everything below it;
+  - `overflow: hidden` and scroll containers clip their children.
+- **Text:** broken into lines with the baked advances and truncated with `…`
+  at `lines`, then aligned. Each line is one TEXT op; the baseline uses CSS
+  half-leading in the line box.
+- **Button and other label leaves:** one label line, centred. Button shows
+  its label only.
+- **Icon:** the nearest baked size not larger than the box, centred.
+- **Ring:** for each ring, a track ARC and a value ARC
+  (`eui_core::data_viz::ring_arcs`); the label is centred.
+- **Spinner:** one ARC. The radius is 9/24 of the box and the stroke 2/24. It
+  covers 288° starting at 3 o'clock and turns once every 800 ms.
+- **VoiceWave:** always the bars meter (`eui_core::voice_wave::voice_wave_bars`):
+  one FILL per bar.
+
+## Conformance
+
+- `micro/goldens/<id>.png` is each micro specimen painted by
+  `eui_micro::raster` from its keyframe messages. The image is quantised to
+  RGB565, and everything outside the circle is transparent.
+- A device painter matches when, inside the circle, each pixel is within
+  **±8 per channel**. Its shape antialiasing may differ; text and icons are
+  the same masks.
+- `fixtures/micro-display.json` locks the exact bytes of keyframes, diffs,
+  animation frames, resets and splitting.
+- `cargo test -p eui-micro --features raster` replays both.
+- To regenerate: `cargo run -p eui-micro --features gen -- all` (from
+  apps/desktop).
+
+## The core-micro catalog
+
+`https://ui.exponential.at/catalogs/core-micro/v1` (`catalog/core-micro.schema.json`):
+
+Stack, Text, Heading, Icon, Badge, Progress, Ring, Row, List, Button (label only),
+Spinner, VoiceWave (bars). Each component offers only the props this painter
+honours.
+
+It is a third id over the core's definitions, like core-lite. The reducers
+accept it, but it is not in `SUPPORTED_CATALOG_IDS`: only a micro host
+offers it.

@@ -1,0 +1,367 @@
+//! A laid-out surface → its display list. Each placed node paints its
+//! resolved visual (fill, border) and, by component, its content: text
+//! lines, a label, an icon, ring arcs, the spinner arc or the VoiceWave
+//! bars. Colours inherit like CSS (`color`), opacity multiplies down the
+//! tree, `overflow: hidden` and scroll containers clip their children.
+
+use std::collections::HashMap;
+
+use eui_core::layout_tree::NodeKind;
+use eui_core::style::Visual;
+use eui_core::surface::{LayoutOutput, PlacedFrame, PlacedNode, Surface};
+use eui_core::theme::{self, Mode, RecipeQuery, ResolvedTheme};
+use serde_json::{Map, Value};
+
+use crate::assets::{Assets, Font};
+use crate::display::{color, fade, parse_color, Color, DisplayList, Item, Op, Rect, SCALE};
+use crate::text;
+
+/// The spinner's turn (ms), gpui's.
+pub const SPINNER_PERIOD_MS: f64 = 800.0;
+
+fn d(v: f32) -> i32 {
+    (v * SCALE).round() as i32
+}
+
+fn device(f: &PlacedFrame, dx: f32, dy: f32) -> Rect {
+    let (x0, y0, x1, y1) = (d(f.x + dx), d(f.y + dy), d(f.x + dx + f.w), d(f.y + dy + f.h));
+    Rect::new(x0, y0, x1 - x0, y1 - y0)
+}
+
+/// The bounds an op can touch (antialiasing included).
+pub fn op_bounds(assets: &Assets, op: &Op) -> Rect {
+    match op {
+        Op::Fill { rect, .. } | Op::Stroke { rect, .. } => *rect,
+        Op::Arc { cx, cy, r, width, .. } => {
+            let e = r + (width + 1) / 2 + 1;
+            Rect::new(cx - e, cy - e, 2 * e, 2 * e)
+        }
+        Op::Text { x, baseline, font, text, .. } => {
+            let font = assets.font(*font);
+            let (mut x0, mut x1, mut top, mut bottom) = (*x, *x, *baseline - font.ascent as i32, *baseline + font.descent as i32);
+            let mut pen = *x;
+            for c in text.chars() {
+                if let Some(g) = font.glyph(c) {
+                    x0 = x0.min(pen + g.left as i32);
+                    x1 = x1.max(pen + g.left as i32 + g.w as i32).max(pen + g.advance as i32);
+                    top = top.min(*baseline - g.top as i32);
+                    bottom = bottom.max(*baseline - g.top as i32 + g.h as i32);
+                }
+                pen += font.advance(c);
+            }
+            Rect::new(x0, top, x1 - x0, bottom - top).inflate(1)
+        }
+        Op::Icon { x, y, size, .. } => Rect::new(*x, *y, *size as i32, *size as i32),
+    }
+}
+
+/// The resolved recipe of `component/part` for a node's props.
+pub fn part_props(theme: Option<&ResolvedTheme>, mode: Mode, component: &str, part: &str, props: &Map<String, Value>) -> Map<String, Value> {
+    let Some(theme) = theme else { return Map::new() };
+    let query = RecipeQuery::new(component, part, eui_core::recipes::native_recipe_props(component, props), Vec::new());
+    theme::resolve_recipe(theme, &query, mode)
+}
+
+fn prop_color(m: &Map<String, Value>, key: &str) -> Option<Color> {
+    m.get(key).and_then(Value::as_str).and_then(parse_color)
+}
+
+fn prop_px(m: &Map<String, Value>, key: &str) -> Option<f32> {
+    m.get(key).and_then(eui_core::style::px)
+}
+
+struct Painter<'a> {
+    assets: &'a Assets,
+    theme: Option<&'a ResolvedTheme>,
+    mode: Mode,
+    t_ms: f64,
+    nodes: HashMap<u32, &'a PlacedNode>,
+    frames: HashMap<u32, PlacedFrame>,
+    scrolls: HashMap<u32, (f32, f32)>,
+    items: Vec<Item>,
+    animates: bool,
+}
+
+#[derive(Clone, Copy)]
+struct Cx {
+    ink: Color,
+    alpha: f32,
+    clip: Option<Rect>,
+    dx: f32,
+    dy: f32,
+}
+
+impl Painter<'_> {
+    fn push(&mut self, op: Op, cx: &Cx) {
+        let c = match &op {
+            Op::Fill { color, .. } | Op::Stroke { color, .. } | Op::Arc { color, .. } | Op::Text { color, .. } | Op::Icon { color, .. } => *color,
+        };
+        if crate::display::alpha(c) == 0 {
+            return;
+        }
+        let mut bounds = op_bounds(self.assets, &op).intersect(&Rect::SCREEN);
+        if let Some(clip) = cx.clip {
+            bounds = bounds.intersect(&clip);
+        }
+        if bounds.is_empty() {
+            return;
+        }
+        let op = match op {
+            Op::Fill { rect, r, color } => Op::Fill { rect, r, color: fade(color, cx.alpha) },
+            Op::Stroke { rect, r, width, color } => Op::Stroke { rect, r, width, color: fade(color, cx.alpha) },
+            Op::Arc { cx: x, cy, r, width, start, sweep, color } => Op::Arc { cx: x, cy, r, width, start, sweep, color: fade(color, cx.alpha) },
+            Op::Text { x, baseline, font, color, text } => Op::Text { x, baseline, font, color: fade(color, cx.alpha), text },
+            Op::Icon { x, y, icon, size, color } => Op::Icon { x, y, icon, size, color: fade(color, cx.alpha) },
+        };
+        self.items.push(Item { op, clip: cx.clip, bounds });
+    }
+
+    fn node(&mut self, s: &Surface, index: u32, cx: Cx) {
+        let Some(n) = self.nodes.get(&index).copied() else { return };
+        let Some(f) = self.frames.get(&index).copied() else { return };
+        if n.hidden || n.removed {
+            return;
+        }
+        let v = s.visual(index).cloned().unwrap_or_default();
+        if v.visibility_hidden || v.display_none {
+            return;
+        }
+        let mut cx = Cx { alpha: cx.alpha * v.opacity.unwrap_or(1.0), ..cx };
+        let rect = device(&f, cx.dx, cx.dy);
+        self.boxed(&v, rect, &cx);
+        if let Some(c) = v.color.as_deref().and_then(parse_color) {
+            cx.ink = c;
+        }
+        match n.component.as_str() {
+            "Text" => self.text(s, index, n, &v, rect, &cx),
+            "Icon" => self.icon(n, rect, &cx),
+            "Ring" => self.ring(n, rect, &cx),
+            "Spinner" => self.spinner(rect, &cx),
+            // core-micro: VoiceWave = the bars meter; no child is painted.
+            "VoiceWave" => return self.bars(n, &f, &cx),
+            _ if n.kind == NodeKind::Leaf => self.label(s, index, n, &v, rect, &cx),
+            _ => {}
+        }
+        if v.overflow_hidden || v.overflow_scroll {
+            cx.clip = Some(cx.clip.map_or(rect, |c| c.intersect(&rect)));
+        }
+        if let Some((ox, oy)) = self.scrolls.get(&index) {
+            cx.dx -= ox;
+            cx.dy -= oy;
+        }
+        for child in n.children.clone() {
+            self.node(s, child, cx);
+        }
+    }
+
+    fn boxed(&mut self, v: &Visual, rect: Rect, cx: &Cx) {
+        let r = v.border_radius.map_or(0, |r| d(r).min(rect.w.min(rect.h) / 2).max(0));
+        let bg = v.background_color.as_deref().and_then(parse_color).or_else(|| v.background_gradient.as_ref().and_then(|g| g.stops.first()).and_then(|s| parse_color(&s.color)));
+        if let Some(bg) = bg {
+            self.push(Op::Fill { rect, r, color: bg }, cx);
+        }
+        let bw = v.border_width.unwrap_or(0.0);
+        if bw > 0.0 && v.border_widths.is_none() {
+            if let Some(c) = v.border_color.as_deref().and_then(parse_color) {
+                self.push(Op::Stroke { rect, r, width: d(bw).max(1), color: c }, cx);
+            }
+        } else if let (Some(w), Some(c)) = (v.border_widths, v.border_color.as_deref().and_then(parse_color)) {
+            // Per-side borders: each side a strip (dividers, underlines).
+            let [t, rt, b, l] = w.map(|x| if x > 0.0 { d(x).max(1) } else { 0 });
+            for strip in [Rect::new(rect.x, rect.y, rect.w, t), Rect::new(rect.right() - rt, rect.y, rt, rect.h), Rect::new(rect.x, rect.bottom() - b, rect.w, b), Rect::new(rect.x, rect.y, l, rect.h)] {
+                if !strip.is_empty() {
+                    self.push(Op::Fill { rect: strip, r: 0, color: c }, cx);
+                }
+            }
+        }
+    }
+
+    fn face(&self, s: &Surface, index: u32, v: &Visual) -> (u8, i32) {
+        match s.text_style(index) {
+            Some(ts) => text::face(self.assets, ts.font_size, ts.font_weight, ts.line_height),
+            None => text::face(self.assets, v.font_size.unwrap_or(14.0), v.font_weight.unwrap_or(400), v.line_height.unwrap_or(20.0)),
+        }
+    }
+
+    fn content(v: &Visual, rect: Rect) -> Rect {
+        let p = v.padding.unwrap_or([0.0; 4]);
+        Rect::new(rect.x + d(p[3]), rect.y + d(p[0]), rect.w - d(p[1]) - d(p[3]), rect.h - d(p[0]) - d(p[2]))
+    }
+
+    fn text(&mut self, s: &Surface, index: u32, n: &PlacedNode, v: &Visual, rect: Rect, cx: &Cx) {
+        let (fid, line_px) = self.face(s, index, v);
+        let font = self.assets.font(fid);
+        let raw = n.props.get("text").map(|t| match t {
+            Value::String(s) => s.clone(),
+            other => eui_core::format::display_string(other),
+        });
+        let Some(raw) = raw.filter(|t| !t.is_empty()) else { return };
+        let shown = text::prepare(font, &raw, v.text_transform.as_deref());
+        let content = Self::content(v, rect);
+        let lines_max = n.lines.or_else(|| n.props.get("lines").and_then(Value::as_u64).map(|l| l as u32));
+        let lines = text::wrap(font, &shown, Some(content.w + 1), lines_max);
+        let base = text::baseline_in(font, line_px);
+        let align = v.text_align.as_deref().unwrap_or("left");
+        let ops: Vec<Op> = lines
+            .into_iter()
+            .enumerate()
+            .filter(|(_, l)| !l.trim().is_empty())
+            .map(|(i, line)| {
+                let lw = text::width(font, &line);
+                let x = match align {
+                    "center" => content.x + (content.w - lw).div_euclid(2),
+                    "right" => content.right() - lw,
+                    _ => content.x,
+                };
+                Op::Text { x, baseline: content.y + i as i32 * line_px + base, font: fid, color: cx.ink, text: line }
+            })
+            .collect();
+        for op in ops {
+            self.push(op, cx);
+        }
+    }
+
+    /// A leaf with one label line (Button, a badge part…), centred.
+    fn label(&mut self, s: &Surface, index: u32, n: &PlacedNode, v: &Visual, rect: Rect, cx: &Cx) {
+        let raw = ["label", "text", "title"].iter().find_map(|k| n.props.get(*k).and_then(Value::as_str)).unwrap_or("");
+        if raw.is_empty() {
+            return;
+        }
+        let (fid, line_px) = self.face(s, index, v);
+        let font = self.assets.font(fid);
+        let content = Self::content(v, rect);
+        let shown = text::truncate(font, &text::prepare(font, raw, v.text_transform.as_deref()), content.w.max(rect.w));
+        let lw = text::width(font, &shown);
+        let x = rect.x + (rect.w - lw).div_euclid(2);
+        let baseline = rect.y + (rect.h - line_px).div_euclid(2) + text::baseline_in(font, line_px);
+        self.push(Op::Text { x, baseline, font: fid, color: cx.ink, text: shown }, cx);
+    }
+
+    fn icon(&mut self, n: &PlacedNode, rect: Rect, cx: &Cx) {
+        let Some(name) = n.props.get("name").and_then(Value::as_str) else { return };
+        let Some(icon) = self.assets.icon_id(name) else { return };
+        let size = self.assets.icon_size_for(rect.w.min(rect.h));
+        let color = n.props.get("color").and_then(Value::as_str).and_then(|c| self.token_color(c)).unwrap_or(cx.ink);
+        self.push(Op::Icon { x: rect.x + (rect.w - size as i32).div_euclid(2), y: rect.y + (rect.h - size as i32).div_euclid(2), icon, size, color }, cx);
+    }
+
+    /// A colour prop: a `$color.<name>` token, else a literal.
+    fn token_color(&self, value: &str) -> Option<Color> {
+        match value.strip_prefix("$color.") {
+            Some(name) => self.theme.and_then(|t| t.modes.get(self.mode).color.get(name)).and_then(|c| parse_color(c)),
+            None => parse_color(value),
+        }
+    }
+
+    fn ring(&mut self, n: &PlacedNode, rect: Rect, cx: &Cx) {
+        let track = part_props(self.theme, self.mode, "Ring", "track", &n.props);
+        let stroke = prop_px(&track, "borderWidth").unwrap_or(2.0);
+        let track_color = prop_color(&track, "color").unwrap_or_else(|| fade(cx.ink, 0.15));
+        let size = rect.w.min(rect.h) as f32 / SCALE;
+        let p = &n.props;
+        let arcs = eui_core::data_viz::ring_arcs(size as f64, stroke as f64, p.get("value"), p.get("tone"), p.get("sweep"), p.get("rings"));
+        let (ccx, ccy) = (rect.x + rect.w / 2, rect.y + rect.h / 2);
+        let width = d(stroke).max(1);
+        let start = (arcs.start * 10.0).round() as i32;
+        let sweep = (arcs.sweep * 10.0).round() as i32;
+        for ring in &arcs.rings {
+            let mut owner = p.clone();
+            owner.insert("tone".into(), Value::String(ring.tone.clone()));
+            let fill = prop_color(&part_props(self.theme, self.mode, "Ring", "fill", &owner), "color").unwrap_or(cx.ink);
+            let r = (ring.r as f32 * SCALE).round() as i32;
+            self.push(Op::Arc { cx: ccx, cy: ccy, r, width, start, sweep, color: track_color }, cx);
+            if ring.fraction > 0.0 {
+                let s = (arcs.sweep * ring.fraction * 10.0).round() as i32;
+                self.push(Op::Arc { cx: ccx, cy: ccy, r, width, start, sweep: s, color: fill }, cx);
+            }
+        }
+        let label = p.get("label").and_then(Value::as_str).unwrap_or("");
+        if !label.is_empty() {
+            let lp = part_props(self.theme, self.mode, "Ring", "label", p);
+            let fs = prop_px(&lp, "fontSize").unwrap_or(12.0);
+            let fw = lp.get("fontWeight").and_then(|w| w.as_u64().or_else(|| w.as_str().and_then(|s| s.parse().ok()))).unwrap_or(500) as u16;
+            let lh = prop_px(&lp, "lineHeight").unwrap_or(fs * 1.4);
+            let (fid, line_px) = text::face(self.assets, fs, fw, lh);
+            let font: &Font = self.assets.font(fid);
+            let inner = rect.w.min(rect.h) - 2 * (width + d(4.0));
+            let shown = text::truncate(font, &text::prepare(font, label, None), inner.max(0));
+            let lw = text::width(font, &shown);
+            let color = prop_color(&lp, "color").unwrap_or(cx.ink);
+            self.push(Op::Text { x: ccx - lw.div_euclid(2), baseline: ccy - line_px.div_euclid(2) + text::baseline_in(font, line_px), font: fid, color, text: shown }, cx);
+        }
+    }
+
+    /// The loader-circle glyph as an arc: radius 9/24, stroke 2/24 of the
+    /// box, 288° from 3 o'clock, turning once per [`SPINNER_PERIOD_MS`].
+    fn spinner(&mut self, rect: Rect, cx: &Cx) {
+        self.animates = true;
+        let size = rect.w.min(rect.h);
+        let turn = ((self.t_ms / SPINNER_PERIOD_MS).fract() * 3600.0).round() as i32;
+        let r = (size as f32 * 9.0 / 24.0).round() as i32;
+        let width = (size as f32 * 2.0 / 24.0).round().max(2.0) as i32;
+        self.push(Op::Arc { cx: rect.x + rect.w / 2, cy: rect.y + rect.h / 2, r, width, start: (900 + turn) % 3600, sweep: 2880, color: cx.ink }, cx);
+    }
+
+    fn bars(&mut self, n: &PlacedNode, f: &PlacedFrame, cx: &Cx) {
+        use eui_core::voice_wave::{voice_wave_bars, Activity, VoiceWaveBarsInput};
+        let num = |v: &Value| match v {
+            Value::Number(n) => n.as_f64(),
+            Value::String(s) => s.trim().parse().ok(),
+            _ => None,
+        };
+        let p = &n.props;
+        let activity = Activity::parse(p.get("activity").and_then(Value::as_str).unwrap_or("idle"));
+        if activity.animates() {
+            self.animates = true;
+        }
+        let input = VoiceWaveBarsInput {
+            size: p.get("size").and_then(Value::as_str).unwrap_or("md").to_string(),
+            activity,
+            level: p.get("level").and_then(num),
+            bands: p.get("bands").and_then(Value::as_array).map(|b| b.iter().map(|v| num(v).unwrap_or(0.0)).collect()),
+            elapsed: Some(self.t_ms),
+            reduced_motion: Some(false),
+        };
+        let meter = voice_wave_bars(&input);
+        let fill = prop_color(&part_props(self.theme, self.mode, "VoiceWave", "bar", p), "color").unwrap_or(cx.ink);
+        let ox = f.x + cx.dx + (f.w - meter.width as f32) / 2.0;
+        let oy = f.y + cx.dy + (f.h - meter.height as f32) / 2.0;
+        for b in &meter.bars {
+            let (x0, y0) = (d(ox + b.x as f32), d(oy + b.y as f32));
+            let (x1, y1) = (d(ox + (b.x + b.width) as f32), d(oy + (b.y + b.height) as f32));
+            let rect = Rect::new(x0, y0, x1 - x0, y1 - y0);
+            self.push(Op::Fill { rect, r: d(b.radius as f32).min(rect.w.min(rect.h) / 2), color: fill }, cx);
+        }
+    }
+}
+
+/// The surface's background (the theme's `background` for the mode).
+pub fn background(s: &Surface) -> Color {
+    s.effective_theme().and_then(|t| t.modes.get(s.mode()).color.get("background").and_then(|c| parse_color(c))).unwrap_or(color(0, 0, 0, 255))
+}
+
+/// The display list of a laid-out surface at time `t_ms` (Spinner,
+/// VoiceWave); also whether anything on it animates.
+pub fn display_list(s: &mut Surface, out: &LayoutOutput, assets: &Assets, t_ms: f64) -> (DisplayList, bool) {
+    let nodes = s.nodes();
+    let s: &Surface = s;
+    let theme = s.effective_theme().cloned();
+    let mut p = Painter {
+        assets,
+        theme: theme.as_deref(),
+        mode: s.mode(),
+        t_ms,
+        nodes: nodes.iter().map(|n| (n.index, n)).collect(),
+        frames: out.frames.iter().map(|f| (f.index, *f)).collect(),
+        scrolls: out.scrolls.iter().map(|sc| (sc.index, (sc.offset_x, sc.offset_y))).collect(),
+        items: Vec::new(),
+        animates: false,
+    };
+    let ink = theme.as_deref().and_then(|t| t.modes.get(s.mode()).color.get("foreground")).and_then(|c| parse_color(c)).unwrap_or(color(255, 255, 255, 255));
+    let roots: Vec<u32> = out.frames.iter().filter(|f| p.nodes.get(&f.index).is_some_and(|n| n.parent.is_none() && n.layer == 0)).map(|f| f.index).collect();
+    for root in roots {
+        p.node(s, root, Cx { ink, alpha: 1.0, clip: None, dx: 0.0, dy: 0.0 });
+    }
+    let animates = p.animates;
+    (DisplayList { background: background(s), items: p.items }, animates)
+}

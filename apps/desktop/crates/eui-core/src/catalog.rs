@@ -15,6 +15,11 @@ use crate::types::{CatalogSource, ComponentDef, DefSchema, ExtensionDef, MacroDe
 pub const CORE_CATALOG_ID: &str = g::CATALOG_ID;
 /// The prompt-sized subset: a lite surface is a valid core surface.
 pub const CORE_LITE_CATALOG_ID: &str = g::LITE_CATALOG_ID;
+/// #CHRM-4: the micro profile (a microcontroller screen, the ARC): a third
+/// id over the same definitions, its components listed in
+/// `CatalogSource::micro`. Not in [`SUPPORTED_CATALOG_IDS`]: only a micro
+/// host (eui-micro) offers it.
+pub const CORE_MICRO_CATALOG_ID: &str = g::MICRO_CATALOG_ID;
 /// The vendored A2UI basic catalog.
 pub const A2UI_BASIC_CATALOG_ID: &str = g::BASIC_CATALOG_ID;
 /// The A2UI wire `version` (round 9: `"1.0"`, `host.json` `a2uiVersion`).
@@ -210,6 +215,7 @@ impl CatalogView {
     pub fn knows_catalog(&self, catalog_id: &str) -> bool {
         catalog_id == CORE_CATALOG_ID
             || catalog_id == CORE_LITE_CATALOG_ID
+            || catalog_id == CORE_MICRO_CATALOG_ID
             || catalog_id == A2UI_BASIC_CATALOG_ID
             || self.extension_ids.iter().any(|id| id == catalog_id)
     }
@@ -227,7 +233,8 @@ impl CatalogView {
     }
 
     /// Round 9 §5.5: a component name looked up ONLY in its resolved
-    /// catalog: the core's components; core-lite = the `lite` subset; an
+    /// catalog: the core's components; core-lite = the `lite` subset;
+    /// core-micro = the micro profile's (#CHRM-4); an
     /// extension = its components ∪ the core's. (Basic components are
     /// mapped first.)
     pub fn catalog_component(&self, catalog_id: &str, name: &str) -> Option<&ComponentDef> {
@@ -239,6 +246,9 @@ impl CatalogView {
         }
         if catalog_id == CORE_LITE_CATALOG_ID {
             return CORE.components.get(name).filter(|d| d.lite || d.hidden == Some(true));
+        }
+        if catalog_id == CORE_MICRO_CATALOG_ID {
+            return CORE.components.get(name).filter(|d| CORE.micro.components.contains_key(name) || d.hidden == Some(true));
         }
         if !self.extension_ids.iter().any(|id| id == catalog_id) {
             return None;

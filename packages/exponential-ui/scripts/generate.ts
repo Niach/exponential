@@ -6,6 +6,7 @@
 // Outputs (all committed):
 //   catalog/core.schema.json              the catalog as an A2UI 1.0 catalog definition
 //   catalog/core-lite.schema.json         the core-lite subset, the same shape
+//   catalog/core-micro.schema.json        #CHRM-4: the core-micro profile, its props only
 //   src/catalog.generated.ts              names, enums, token names, icon names, basic map
 //   generated/ExponentialUICatalog.generated.swift   the same for the SwiftUI painter (VAPP-88)
 //   generated/ExponentialUICatalog.generated.kt      the same for the Compose painter (VAPP-89)
@@ -48,7 +49,7 @@ import { basicMap } from "../src/basic-map"
 import { mangle } from "../src/ids"
 import { catalogPrompt, componentPrompt, estimateTokens } from "../src/prompt"
 import { reduceNested, reduceSurface } from "../src/reducer"
-import { coreLiteSchema, coreSchema } from "../src/schema"
+import { coreLiteSchema, coreMicroSchema, coreSchema } from "../src/schema"
 import { STYLE_KEYS, STYLE_STATES, resolveConditions, type ConditionContext } from "../src/style"
 import { BIND_FUNCTION_NAMES, bindRowSlot, bindTree, hasRowSlots, isDataSchema, runAction } from "../src/dynamic"
 import { tokenizeCode, CODE_LANGUAGE_NAMES } from "../src/code"
@@ -335,6 +336,8 @@ import type { DataBinding, FunctionCall } from "./types"
 
 export const CATALOG_ID = ${JSON.stringify(CORE_CATALOG_ID)}
 export const LITE_CATALOG_ID = ${JSON.stringify(CORE_LITE_CATALOG_ID)}
+/** #CHRM-4: the core-micro profile (a microcontroller screen). */
+export const MICRO_CATALOG_ID = ${JSON.stringify(coreCatalog.micro.id)}
 export const BASIC_CATALOG_ID = ${JSON.stringify(A2UI_BASIC_CATALOG_ID)}
 /** VAPP-289: the A2UI wire version every core entry accepts and emits (catalog/host.json \`a2uiVersion\`). */
 export const A2UI_VERSION = ${JSON.stringify(HOST_JSON.a2uiVersion)}
@@ -348,6 +351,8 @@ export const NATIVE_COMPONENTS = ${JSON.stringify(natives)} as const
 export const MACRO_COMPONENTS = ${JSON.stringify(macros)} as const
 /** The core-lite subset (no overlays, media or Chart). */
 export const LITE_COMPONENTS = ${JSON.stringify(lite)} as const
+/** #CHRM-4: the core-micro components (catalog/core.catalog.json \`micro\`). */
+export const MICRO_COMPONENTS = ${JSON.stringify(Object.keys(coreCatalog.micro.components))} as const
 export const COMPONENT_GROUPS: Record<ComponentName, string> = ${JSON.stringify(Object.fromEntries(components.map(([n, d]) => [n, d.group])))}
 /** The specimen id each component has on ui.exponential.at (\`exponential-ui-<kebab name>\`, derived so the bundles carry no table, VAPP-289). */
 export const SPECIMEN_IDS = Object.fromEntries(COMPONENT_NAMES.map((n) => [n, \`exponential-ui-\${n.replace(/([a-z0-9])([A-Z])/g, \`$1-$2\`).toLowerCase()}\`])) as Record<ComponentName, string>
@@ -563,6 +568,9 @@ function renderRust(icons: string[]): string {
 ${scalars.map(([k, v]) => `pub const ${screaming(k)}: &str = ${JSON.stringify(v)};`).join(`\n`)}
 ${Object.entries(rows).map(([k, v]) => arr(k, v)).join(`\n`)}
 pub const COMPONENT_LITE: &[bool] = &[${liteFlags.join(`, `)}];
+/// #CHRM-4: the core-micro profile (catalog/core.catalog.json \`micro\`).
+pub const MICRO_CATALOG_ID: &str = ${JSON.stringify(coreCatalog.micro.id)};
+${arr(`microComponents`, Object.keys(coreCatalog.micro.components))}
 /// The Icon prop's vocabulary (packages/icons/icons.json at generate time).
 ${arr(`iconNames`, icons)}
 /// The catalog source files, embedded (minified, \`$comment\`s dropped); parse once at startup.
@@ -3100,6 +3108,8 @@ function renderFiles(): Record<string, string> {
     // Round 9 §11: the 1.0 catalog definitions (catalog_definition.json).
     "catalog/core.schema.json": json(coreSchema(icons)),
     "catalog/core-lite.schema.json": json(coreLiteSchema(icons)),
+    // #CHRM-4: the micro profile (a microcontroller screen, the ARC).
+    "catalog/core-micro.schema.json": json(coreMicroSchema(icons)),
     // #AXC-12: the Express compiler's catalog (prose stripped) in eui-core,
     // and the round trip every Express suite replays.
     "../../apps/desktop/crates/eui-core/src/generated/express.catalog.json": JSON.stringify(expressCatalog(coreSchema(icons))),

@@ -1,0 +1,32 @@
+[package]
+name = "eui-micro"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+description = "genUI micro target (#CHRM-4): eui-core lays a core-micro surface out at a small round screen's size (the ARC: 466 × 466, RGB565) into a flat display list, encodes it as CBOR with dirty-rect diffs chunked to the link's message size, and carries the baked bitmap fonts, pre-rasterised icons and theme palette the firmware painter draws with. `raster` = the tiny-skia reference painter the goldens come from."
+repository = "https://github.com/Niach/exponential"
+homepage = "https://exponential.at/sdk/genui/"
+publish = false
+
+[features]
+default = []
+# The tiny-skia reference painter (goldens, previews).
+raster = ["dep:tiny-skia", "dep:image"]
+# The asset baker (fonts from the Inter TTFs, icons from the lucide SVGs) and
+# the `eui-micro` generator binary.
+gen = ["raster", "dep:ttf-parser", "dep:resvg"]
+
+[dependencies]
+eui-core = { path = "../eui-core" }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+# Versions already in apps/desktop/Cargo.lock.
+tiny-skia = { version = "0.11.4", optional = true }
+image = { version = "0.25", optional = true, default-features = false, features = ["png"] }
+ttf-parser = { version = "0.25", optional = true, default-features = false, features = ["std"] }
+resvg = { version = "0.46", optional = true, default-features = false }
+
+[[bin]]
+name = "eui-micro"
+path = "src/bin/eui-micro.rs"
+required-features = ["gen"]

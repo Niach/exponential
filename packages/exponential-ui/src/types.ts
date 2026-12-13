@@ -98,6 +98,9 @@ export interface ComponentDef {
 export interface CatalogSource {
   id: string
   liteId: string
+  /** #CHRM-4: the core-micro profile (a microcontroller screen): its id and
+   *  each component with the props its painter honours. */
+  micro: { id: string; components: Record<string, readonly string[]> }
   name: string
   version: string
   /** Round 9 §11: the catalog rules (Markdown), the 1.0 catalog file's

@@ -1,0 +1,920 @@
+{
+  "$comment": "#CHRM-4: the core-micro specimens, one surface per micro component plus a demo, in the row shape of specimens.json ({id, component, title, node}). They live beside specimens.json, not in it: every specimens.json row is painted by all five renderers and captured per platform, while these are painted only by the micro target (apps/desktop/crates/eui-micro). Each lays out at the ARC's logical 233 × 233 (466 × 466 device px, scale 2, round), so content sits inside the circle: a centred column with ≥ 24 px of padding. eui-micro renders each to packages/exponential-ui/micro/goldens/<id>.png (tiny-skia, round mask) and the firmware painter is compared against those. Every node is a core-micro component (catalog/core-micro.schema.json); src/micro.test.ts and eui-micro's tests replay them.",
+  "catalogId": "https://ui.exponential.at/catalogs/core-micro/v1",
+  "width": 233,
+  "height": 233,
+  "scale": 2,
+  "specimens": [
+    {
+      "id": "micro-stack",
+      "component": "Stack",
+      "title": "Stack",
+      "node": {
+        "id": "root",
+        "component": "Stack",
+        "props": {
+          "direction": "vertical",
+          "gap": "md",
+          "align": "center",
+          "justify": "center"
+        },
+        "style": {
+          "width": "100%",
+          "height": "100%",
+          "padding": 28
+        },
+        "children": [
+          {
+            "id": "h",
+            "component": "Stack",
+            "props": {
+              "direction": "horizontal",
+              "gap": "sm",
+              "align": "center"
+            },
+            "children": [
+              {
+                "id": "h1",
+                "component": "Badge",
+                "props": {
+                  "text": "One",
+                  "variant": "secondary"
+                }
+              },
+              {
+                "id": "h2",
+                "component": "Badge",
+                "props": {
+                  "text": "Two",
+                  "variant": "secondary"
+                }
+              },
+              {
+                "id": "h3",
+                "component": "Badge",
+                "props": {
+                  "text": "Three",
+                  "variant": "secondary"
+                }
+              }
+            ]
+          },
+          {
+            "id": "v",
+            "component": "Stack",
+            "props": {
+              "direction": "vertical",
+              "gap": "xs",
+              "align": "center"
+            },
+            "children": [
+              {
+                "id": "v1",
+                "component": "Text",
+                "props": {
+                  "text": "Vertical",
+                  "variant": "body"
+                }
+              },
+              {
+                "id": "v2",
+                "component": "Text",
+                "props": {
+                  "text": "centred column",
+                  "variant": "muted"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "micro-text",
+      "component": "Text",
+      "title": "Text",
+      "node": {
+        "id": "root",
+        "component": "Stack",
+        "props": {
+          "direction": "vertical",
+          "gap": "sm",
+          "align": "center",
+          "justify": "center"
+        },
+        "style": {
+          "width": "100%",
+          "height": "100%",
+          "padding": 28
+        },
+        "children": [
+          {
+            "id": "t1",
+            "component": "Text",
+            "props": {
+              "text": "Title text",
+              "variant": "title"
+            }
+          },
+          {
+            "id": "t2",
+            "component": "Text",
+            "props": {
+              "text": "Body text that wraps onto a second line",
+              "variant": "body",
+              "align": "center"
+            }
+          },
+          {
+            "id": "t3",
+            "component": "Text",
+            "props": {
+              "text": "Muted · 2 min ago",
+              "variant": "muted"
+            }
+          },
+          {
+            "id": "t4",
+            "component": "Text",
+            "props": {
+              "text": "Caption",
+              "variant": "caption"
+            }
+          },
+          {
+            "id": "t5",
+            "component": "Text",
+            "props": {
+              "text": "Success",
+              "variant": "label",
+              "tone": "success"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "micro-heading",
+      "component": "Heading",
+      "title": "Heading",
+      "node": {
+        "id": "root",
+        "component": "Stack",
+        "props": {
+          "direction": "vertical",
+          "gap": "sm",
+          "align": "center",
+          "justify": "center"
+        },
+        "style": {
+          "width": "100%",
+          "height": "100%",
+          "padding": 28
+        },
+        "children": [
+          {
+            "id": "h1",
+            "component": "Heading",
+            "props": {
+              "text": "Heading 1",
+              "level": "h1"
+            }
+          },
+          {
+            "id": "h2",
+            "component": "Heading",
+            "props": {
+              "text": "Heading 2",
+              "level": "h2"
+            }
+          },
+          {
+            "id": "h3",
+            "component": "Heading",
+            "props": {
+              "text": "Heading 3",
+              "level": "h3"
+            }
+          },
+          {
+            "id": "h4",
+            "component": "Heading",
+            "props": {
+              "text": "Heading 4",
+              "level": "h4"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "micro-icon",
+      "component": "Icon",
+      "title": "Icon",
+      "node": {
+        "id": "root",
+        "component": "Stack",
+        "props": {
+          "direction": "vertical",
+          "gap": "lg",
+          "align": "center",
+          "justify": "center"
+        },
+        "style": {
+          "width": "100%",
+          "height": "100%",
+          "padding": 28
+        },
+        "children": [
+          {
+            "id": "sizes",
+            "component": "Stack",
+            "props": {
+              "direction": "horizontal",
+              "gap": "md",
+              "align": "center"
+            },
+            "children": [
+              {
+                "id": "i1",
+                "component": "Icon",
+                "props": {
+                  "name": "mic",
+                  "size": "sm"
+                }
+              },
+              {
+                "id": "i2",
+                "component": "Icon",
+                "props": {
+                  "name": "mic",
+                  "size": "default"
+                }
+              },
+              {
+                "id": "i3",
+                "component": "Icon",
+                "props": {
+                  "name": "mic",
+                  "size": "lg"
+                }
+              },
+              {
+                "id": "i4",
+                "component": "Icon",
+                "props": {
+                  "name": "mic",
+                  "size": "xl"
+                }
+              }
+            ]
+          },
+          {
+            "id": "tones",
+            "component": "Stack",
+            "props": {
+              "direction": "horizontal",
+              "gap": "md",
+              "align": "center"
+            },
+            "children": [
+              {
+                "id": "j1",
+                "component": "Icon",
+                "props": {
+                  "name": "circle-check",
+                  "size": "lg",
+                  "tone": "success"
+                }
+              },
+              {
+                "id": "j2",
+                "component": "Icon",
+                "props": {
+                  "name": "triangle-alert",
+                  "size": "lg",
+                  "tone": "warning"
+                }
+              },
+              {
+                "id": "j3",
+                "component": "Icon",
+                "props": {
+                  "name": "circle-x",
+                  "size": "lg",
+                  "tone": "danger"
+                }
+              },
+              {
+                "id": "j4",
+                "component": "Icon",
+                "props": {
+                  "name": "info",
+                  "size": "lg",
+                  "tone": "info"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "micro-badge",
+      "component": "Badge",
+      "title": "Badge",
+      "node": {
+        "id": "root",
+        "component": "Stack",
+        "props": {
+          "direction": "vertical",
+          "gap": "md",
+          "align": "center",
+          "justify": "center"
+        },
+        "style": {
+          "width": "100%",
+          "height": "100%",
+          "padding": 28
+        },
+        "children": [
+          {
+            "id": "row1",
+            "component": "Stack",
+            "props": {
+              "direction": "horizontal",
+              "gap": "sm",
+              "align": "center",
+              "justify": "center"
+            },
+            "children": [
+              {
+                "id": "b1",
+                "component": "Badge",
+                "props": {
+                  "text": "Needs you",
+                  "variant": "default"
+                }
+              },
+              {
+                "id": "b2",
+                "component": "Badge",
+                "props": {
+                  "text": "Running",
+                  "variant": "secondary"
+                }
+              }
+            ]
+          },
+          {
+            "id": "row2",
+            "component": "Stack",
+            "props": {
+              "direction": "horizontal",
+              "gap": "sm",
+              "align": "center",
+              "justify": "center"
+            },
+            "children": [
+              {
+                "id": "b3",
+                "component": "Badge",
+                "props": {
+                  "text": "Queued",
+                  "variant": "outline"
+                }
+              },
+              {
+                "id": "b4",
+                "component": "Badge",
+                "props": {
+                  "text": "Failed",
+                  "variant": "destructive"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "micro-progress",
+      "component": "Progress",
+      "title": "Progress",
+      "node": {
+        "id": "root",
+        "component": "Stack",
+        "props": {
+          "direction": "vertical",
+          "gap": "lg",
+          "align": "stretch",
+          "justify": "center"
+        },
+        "style": {
+          "width": "100%",
+          "height": "100%",
+          "padding": 36
+        },
+        "children": [
+          {
+            "id": "p1",
+            "component": "Progress",
+            "props": {
+              "value": 65,
+              "max": 100,
+              "label": "Upload",
+              "valueText": "65%"
+            }
+          },
+          {
+            "id": "p2",
+            "component": "Progress",
+            "props": {
+              "value": 3,
+              "max": 4,
+              "label": "Checks",
+              "valueText": "3 of 4",
+              "tone": "success"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "micro-ring",
+      "component": "Ring",
+      "title": "Ring",
+      "node": {
+        "id": "root",
+        "component": "Stack",
+        "props": {
+          "direction": "vertical",
+          "gap": "md",
+          "align": "center",
+          "justify": "center"
+        },
+        "style": {
+          "width": "100%",
+          "height": "100%",
+          "padding": 28
+        },
+        "children": [
+          {
+            "id": "r1",
+            "component": "Ring",
+            "props": {
+              "value": 0.62,
+              "size": "lg",
+              "tone": "primary",
+              "label": "62%"
+            },
+            "style": {
+              "width": 88,
+              "height": 88
+            }
+          },
+          {
+            "id": "row",
+            "component": "Stack",
+            "props": {
+              "direction": "horizontal",
+              "gap": "md",
+              "align": "center"
+            },
+            "children": [
+              {
+                "id": "r2",
+                "component": "Ring",
+                "props": {
+                  "value": 0.25,
+                  "size": "sm",
+                  "tone": "success"
+                }
+              },
+              {
+                "id": "r3",
+                "component": "Ring",
+                "props": {
+                  "value": 0.5,
+                  "size": "default",
+                  "tone": "warning"
+                }
+              },
+              {
+                "id": "r4",
+                "component": "Ring",
+                "props": {
+                  "value": 0.9,
+                  "size": "default",
+                  "tone": "danger",
+                  "sweep": 270
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "micro-row",
+      "component": "Row",
+      "title": "Row",
+      "node": {
+        "id": "root",
+        "component": "Stack",
+        "props": {
+          "direction": "vertical",
+          "gap": "xs",
+          "align": "stretch",
+          "justify": "center"
+        },
+        "style": {
+          "width": "100%",
+          "height": "100%",
+          "paddingTop": 36,
+          "paddingBottom": 36,
+          "paddingLeft": 12,
+          "paddingRight": 12
+        },
+        "children": [
+          {
+            "id": "r1",
+            "component": "Row",
+            "props": {
+              "title": "Fix the CI gate",
+              "icon": "git-pull-request",
+              "meta": "2m"
+            }
+          },
+          {
+            "id": "r2",
+            "component": "Row",
+            "props": {
+              "title": "Release notes",
+              "subtitle": "Waiting for review",
+              "icon": "file-text"
+            }
+          },
+          {
+            "id": "r3",
+            "component": "Row",
+            "props": {
+              "title": "Settings",
+              "icon": "settings",
+              "chevron": "right"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "micro-list",
+      "component": "List",
+      "title": "List",
+      "node": {
+        "id": "root",
+        "component": "Stack",
+        "props": {
+          "direction": "vertical",
+          "gap": "sm",
+          "align": "stretch",
+          "justify": "center"
+        },
+        "style": {
+          "width": "100%",
+          "height": "100%",
+          "paddingTop": 36,
+          "paddingBottom": 36,
+          "paddingLeft": 12,
+          "paddingRight": 12
+        },
+        "children": [
+          {
+            "id": "title",
+            "component": "Text",
+            "props": {
+              "text": "Sessions",
+              "variant": "label",
+              "align": "center"
+            }
+          },
+          {
+            "id": "list",
+            "component": "List",
+            "props": {
+              "direction": "vertical",
+              "divided": true
+            },
+            "children": [
+              {
+                "id": "s1",
+                "component": "Row",
+                "props": {
+                  "title": "CHRM-4 micro",
+                  "icon": "coding-running"
+                }
+              },
+              {
+                "id": "s2",
+                "component": "Row",
+                "props": {
+                  "title": "ARC-3 frames",
+                  "icon": "coding-needs-input"
+                }
+              },
+              {
+                "id": "s3",
+                "component": "Row",
+                "props": {
+                  "title": "Flake triage",
+                  "icon": "coding-ended"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "micro-button",
+      "component": "Button",
+      "title": "Button",
+      "node": {
+        "id": "root",
+        "component": "Stack",
+        "props": {
+          "direction": "vertical",
+          "gap": "sm",
+          "align": "center",
+          "justify": "center"
+        },
+        "style": {
+          "width": "100%",
+          "height": "100%",
+          "padding": 28
+        },
+        "children": [
+          {
+            "id": "b1",
+            "component": "Button",
+            "props": {
+              "label": "Approve",
+              "variant": "default"
+            }
+          },
+          {
+            "id": "b2",
+            "component": "Button",
+            "props": {
+              "label": "Later",
+              "variant": "secondary"
+            }
+          },
+          {
+            "id": "b3",
+            "component": "Button",
+            "props": {
+              "label": "Details",
+              "variant": "outline"
+            }
+          },
+          {
+            "id": "b4",
+            "component": "Button",
+            "props": {
+              "label": "Stop",
+              "variant": "destructive"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "micro-spinner",
+      "component": "Spinner",
+      "title": "Spinner",
+      "node": {
+        "id": "root",
+        "component": "Stack",
+        "props": {
+          "direction": "vertical",
+          "gap": "lg",
+          "align": "center",
+          "justify": "center"
+        },
+        "style": {
+          "width": "100%",
+          "height": "100%",
+          "padding": 28
+        },
+        "children": [
+          {
+            "id": "s1",
+            "component": "Spinner",
+            "props": {
+              "size": "lg",
+              "label": "Loading"
+            }
+          },
+          {
+            "id": "row",
+            "component": "Stack",
+            "props": {
+              "direction": "horizontal",
+              "gap": "md",
+              "align": "center"
+            },
+            "children": [
+              {
+                "id": "s2",
+                "component": "Spinner",
+                "props": {
+                  "size": "xs"
+                }
+              },
+              {
+                "id": "s3",
+                "component": "Spinner",
+                "props": {
+                  "size": "sm"
+                }
+              },
+              {
+                "id": "s4",
+                "component": "Spinner",
+                "props": {
+                  "size": "default"
+                }
+              }
+            ]
+          },
+          {
+            "id": "t",
+            "component": "Text",
+            "props": {
+              "text": "Thinking…",
+              "variant": "muted"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "micro-voice-wave",
+      "component": "VoiceWave",
+      "title": "VoiceWave",
+      "node": {
+        "id": "root",
+        "component": "Stack",
+        "props": {
+          "direction": "vertical",
+          "gap": "md",
+          "align": "center",
+          "justify": "center"
+        },
+        "style": {
+          "width": "100%",
+          "height": "100%",
+          "padding": 28
+        },
+        "children": [
+          {
+            "id": "w1",
+            "component": "VoiceWave",
+            "props": {
+              "activity": "listening",
+              "variant": "bars",
+              "level": 0.6,
+              "bands": [
+                0.9,
+                0.6,
+                1,
+                0.5
+              ],
+              "size": "lg"
+            }
+          },
+          {
+            "id": "w2",
+            "component": "VoiceWave",
+            "props": {
+              "activity": "speaking",
+              "variant": "bars",
+              "level": 0.4,
+              "size": "md"
+            }
+          },
+          {
+            "id": "t",
+            "component": "Text",
+            "props": {
+              "text": "Listening",
+              "variant": "muted"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "micro-demo",
+      "component": "Stack",
+      "title": "Session",
+      "node": {
+        "id": "root",
+        "component": "Stack",
+        "props": {
+          "direction": "vertical",
+          "gap": "sm",
+          "align": "center",
+          "justify": "center"
+        },
+        "style": {
+          "width": "100%",
+          "height": "100%",
+          "padding": 28
+        },
+        "children": [
+          {
+            "id": "ring",
+            "component": "Ring",
+            "props": {
+              "value": 0.75,
+              "size": "lg",
+              "tone": "primary",
+              "label": "75%"
+            },
+            "style": {
+              "width": 64,
+              "height": 64
+            }
+          },
+          {
+            "id": "title",
+            "component": "Heading",
+            "props": {
+              "text": "Fix the CI gate",
+              "level": "h3"
+            }
+          },
+          {
+            "id": "statusRow",
+            "component": "Stack",
+            "props": {
+              "direction": "horizontal",
+              "align": "center",
+              "justify": "center"
+            },
+            "children": [
+              {
+                "id": "status",
+                "component": "Badge",
+                "props": {
+                  "text": "Needs you",
+                  "variant": "default"
+                }
+              }
+            ]
+          },
+          {
+            "id": "ask",
+            "component": "Text",
+            "props": {
+              "text": "Merge the PR now?",
+              "variant": "muted",
+              "align": "center"
+            }
+          },
+          {
+            "id": "actions",
+            "component": "Stack",
+            "props": {
+              "direction": "horizontal",
+              "gap": "sm",
+              "align": "center"
+            },
+            "children": [
+              {
+                "id": "no",
+                "component": "Button",
+                "props": {
+                  "label": "Later",
+                  "variant": "secondary",
+                  "size": "sm"
+                }
+              },
+              {
+                "id": "yes",
+                "component": "Button",
+                "props": {
+                  "label": "Merge",
+                  "variant": "default",
+                  "size": "sm"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

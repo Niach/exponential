@@ -155,7 +155,7 @@ pub mod express;
 
 pub use catalog::{
     is_known_token, parse_token_ref, CatalogView, A2UI_BASIC_CATALOG_ID, CORE_CATALOG_ID,
-    CORE_LITE_CATALOG_ID, UNKNOWN_COMPONENT,
+    CORE_LITE_CATALOG_ID, CORE_MICRO_CATALOG_ID, UNKNOWN_COMPONENT,
 };
 pub use taffy;
 pub use types::*;

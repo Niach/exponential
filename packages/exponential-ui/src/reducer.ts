@@ -8,6 +8,7 @@ import {
   A2UI_VERSION,
   CORE_CATALOG_ID,
   CORE_LITE_CATALOG_ID,
+  CORE_MICRO_CATALOG_ID,
   UNKNOWN_COMPONENT,
   coreCatalog,
   sharedCatalogView,
@@ -343,7 +344,8 @@ const ownDef = (table: Record<string, ComponentDef> | undefined, name: string): 
   table && Object.prototype.hasOwnProperty.call(table, name) ? table[name] : undefined
 
 /** Round 9 §5.5: a component name looked up ONLY in its resolved catalog:
- *  the core's components; core-lite = the `lite` subset; an extension = its
+ *  the core's components; core-lite = the `lite` subset; core-micro = the
+ *  micro profile's components (#CHRM-4); an extension = its
  *  components ∪ the core's. (Basic components are mapped first.) */
 export function catalogComponent(catalogId: string, name: string, extensions: readonly ExtensionDef[]): ComponentDef | undefined {
   if (name === SURFACE_COMPONENT) return undefined
@@ -351,6 +353,10 @@ export function catalogComponent(catalogId: string, name: string, extensions: re
   if (catalogId === CORE_LITE_CATALOG_ID) {
     const def = ownDef(coreCatalog.components, name)
     return def && (def.lite || def.hidden) ? def : undefined
+  }
+  if (catalogId === CORE_MICRO_CATALOG_ID) {
+    const def = ownDef(coreCatalog.components, name)
+    return def && (Object.prototype.hasOwnProperty.call(coreCatalog.micro.components, name) || def.hidden) ? def : undefined
   }
   const ext = extensions.find((e) => e.id === catalogId)
   return ext ? (ownDef(ext.components, name) ?? ownDef(coreCatalog.components, name)) : undefined

@@ -1,0 +1,338 @@
+//! The display wire (`docs/micro-display.md` § Messages): a frame becomes
+//! one or more DISPLAY messages, each a CBOR array of at most
+//! [`MAX_MESSAGE`] bytes:
+//!
+//! ```text
+//! [1, flags, frame, part, parts, assets, patch…]
+//! patch = [x, y, w, h, background, op…]
+//! ```
+//!
+//! A patch is a rectangle the painter repaints from scratch: fill it with
+//! `background`, then replay its ops clipped to it. A keyframe's patches
+//! tile the whole screen; a diff's cover only what changed since the
+//! previous frame ([`dirty`]). Every message is paintable on its own, so the
+//! painter draws each as it arrives and presents after part `parts − 1`.
+
+use crate::cbor;
+use crate::display::{DisplayList, Op, Rect, CLIP};
+
+/// The wire version (message element 0).
+pub const VERSION: i64 = 1;
+/// A reassembled link message's ceiling (#ARC-3: ≤ 4096 B).
+pub const MAX_MESSAGE: usize = 4096;
+/// flags bit 0: a keyframe (the patches cover the whole screen).
+pub const FLAG_KEY: i64 = 1;
+
+/// One op as it travels: a drawing op or a clip change.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum WireOp {
+    Draw(Op),
+    /// `None` = back to the patch rectangle.
+    Clip(Option<Rect>),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Patch {
+    pub rect: Rect,
+    pub background: u32,
+    pub ops: Vec<WireOp>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Message {
+    pub key: bool,
+    pub frame: u16,
+    pub part: u16,
+    pub parts: u16,
+    pub assets: u32,
+    pub patches: Vec<Patch>,
+}
+
+/// The patch for `rect`: every item touching it, in order, with the clip
+/// changes between them.
+pub fn patch(list: &DisplayList, rect: Rect) -> Patch {
+    let mut ops = Vec::new();
+    let mut clip: Option<Rect> = None;
+    for item in list.items.iter().filter(|i| i.bounds.intersects(&rect)) {
+        if item.clip != clip {
+            clip = item.clip;
+            ops.push(WireOp::Clip(clip));
+        }
+        ops.push(WireOp::Draw(item.op.clone()));
+    }
+    Patch { rect, background: list.background, ops }
+}
+
+fn encode_op(op: &WireOp, out: &mut Vec<u8>) {
+    let ints = |out: &mut Vec<u8>, v: &[i64]| {
+        cbor::array(out, v.len());
+        for x in v {
+            cbor::int(out, *x);
+        }
+    };
+    match op {
+        WireOp::Clip(None) => ints(out, &[CLIP as i64]),
+        WireOp::Clip(Some(r)) => ints(out, &[CLIP as i64, r.x as i64, r.y as i64, r.w as i64, r.h as i64]),
+        WireOp::Draw(Op::Fill { rect, r, color }) => ints(out, &[1, rect.x as i64, rect.y as i64, rect.w as i64, rect.h as i64, *r as i64, *color as i64]),
+        WireOp::Draw(Op::Stroke { rect, r, width, color }) => ints(out, &[2, rect.x as i64, rect.y as i64, rect.w as i64, rect.h as i64, *r as i64, *width as i64, *color as i64]),
+        WireOp::Draw(Op::Arc { cx, cy, r, width, start, sweep, color }) => ints(out, &[3, *cx as i64, *cy as i64, *r as i64, *width as i64, *start as i64, *sweep as i64, *color as i64]),
+        WireOp::Draw(Op::Text { x, baseline, font, color, text }) => {
+            cbor::array(out, 6);
+            for v in [4, *x as i64, *baseline as i64, *font as i64, *color as i64] {
+                cbor::int(out, v);
+            }
+            cbor::text(out, text);
+        }
+        WireOp::Draw(Op::Icon { x, y, icon, size, color }) => ints(out, &[5, *x as i64, *y as i64, *icon as i64, *size as i64, *color as i64]),
+    }
+}
+
+fn encode_patch(p: &Patch, out: &mut Vec<u8>) {
+    cbor::array(out, 5 + p.ops.len());
+    for v in [p.rect.x, p.rect.y, p.rect.w, p.rect.h] {
+        cbor::int(out, v as i64);
+    }
+    cbor::int(out, p.background as i64);
+    for op in &p.ops {
+        encode_op(op, out);
+    }
+}
+
+pub fn encode(m: &Message) -> Vec<u8> {
+    let mut out = Vec::new();
+    cbor::array(&mut out, 6 + m.patches.len());
+    for v in [VERSION, if m.key { FLAG_KEY } else { 0 }, m.frame as i64, m.part as i64, m.parts as i64, m.assets as i64] {
+        cbor::int(&mut out, v);
+    }
+    for p in &m.patches {
+        encode_patch(p, &mut out);
+    }
+    out
+}
+
+/// The worst case of a message's array head and fixed fields (version,
+/// flags, frame, part, parts, assets).
+const HEADER_MAX: usize = 3 + 1 + 1 + 3 + 3 + 3 + 5;
+
+fn patch_len(p: &Patch) -> usize {
+    let mut out = Vec::new();
+    encode_patch(p, &mut out);
+    out.len()
+}
+
+/// Split `rect`'s patch until every piece fits one message: halves across
+/// the longer edge.
+fn fitting(list: &DisplayList, rect: Rect, limit: usize, out: &mut Vec<Patch>) {
+    let p = patch(list, rect);
+    if HEADER_MAX + patch_len(&p) <= limit || (rect.w <= 1 && rect.h <= 1) {
+        out.push(p);
+        return;
+    }
+    let (a, b) = if rect.h >= rect.w {
+        let h = rect.h / 2;
+        (Rect::new(rect.x, rect.y, rect.w, h), Rect::new(rect.x, rect.y + h, rect.w, rect.h - h))
+    } else {
+        let w = rect.w / 2;
+        (Rect::new(rect.x, rect.y, w, rect.h), Rect::new(rect.x + w, rect.y, rect.w - w, rect.h))
+    };
+    fitting(list, a, limit, out);
+    fitting(list, b, limit, out);
+}
+
+/// The messages that paint `rects` of `list` (a keyframe: `[Rect::SCREEN]`),
+/// patches packed greedily, none over `limit` bytes ([`MAX_MESSAGE`]; a
+/// patch too big alone splits in halves until it fits).
+pub fn messages(list: &DisplayList, rects: &[Rect], key: bool, frame: u16, assets: u32, limit: usize) -> Vec<Message> {
+    let mut patches = Vec::new();
+    for r in rects {
+        let r = r.intersect(&Rect::SCREEN);
+        if !r.is_empty() {
+            fitting(list, r, limit, &mut patches);
+        }
+    }
+    let mut groups: Vec<Vec<Patch>> = Vec::new();
+    let mut size = HEADER_MAX;
+    for p in patches {
+        let len = patch_len(&p);
+        match groups.last_mut() {
+            Some(g) if size + len <= limit => {
+                g.push(p);
+                size += len;
+            }
+            _ => {
+                groups.push(vec![p]);
+                size = HEADER_MAX + len;
+            }
+        }
+    }
+    if groups.is_empty() {
+        // Nothing changed: no message at all (the caller sends none).
+        return Vec::new();
+    }
+    let parts = groups.len() as u16;
+    groups.into_iter().enumerate().map(|(i, patches)| Message { key, frame, part: i as u16, parts, assets, patches }).collect()
+}
+
+/// What changed between two frames: the bounds of every item only one of
+/// them has, plus those whose paint order changed, merged into a few
+/// rectangles. A new background = the whole screen.
+pub fn dirty(prev: &DisplayList, next: &DisplayList) -> Vec<Rect> {
+    if prev.background != next.background {
+        return vec![Rect::SCREEN];
+    }
+    let mut rects: Vec<Rect> = Vec::new();
+    // Multiset match, in order: an item of `next` takes the first unmatched
+    // equal item of `prev`.
+    let mut taken = vec![false; prev.items.len()];
+    let mut pairs: Vec<(usize, usize)> = Vec::new();
+    for (j, item) in next.items.iter().enumerate() {
+        match prev.items.iter().enumerate().position(|(i, p)| !taken[i] && p == item) {
+            Some(i) => {
+                taken[i] = true;
+                pairs.push((i, j));
+            }
+            None => rects.push(item.bounds),
+        }
+    }
+    for (i, item) in prev.items.iter().enumerate() {
+        if !taken[i] {
+            rects.push(item.bounds);
+        }
+    }
+    // Paint order: the matched items not on the longest run kept in order
+    // (an LIS over their `prev` positions) moved relative to the others.
+    for &k in &out_of_order(&pairs) {
+        rects.push(next.items[pairs[k].1].bounds);
+    }
+    merge(rects)
+}
+
+/// Indices into `pairs` (sorted by the `next` position) whose `prev`
+/// position is not on a longest increasing subsequence.
+fn out_of_order(pairs: &[(usize, usize)]) -> Vec<usize> {
+    let n = pairs.len();
+    if n == 0 {
+        return Vec::new();
+    }
+    let mut len = vec![1usize; n];
+    let mut from = vec![usize::MAX; n];
+    for k in 0..n {
+        for m in 0..k {
+            if pairs[m].0 < pairs[k].0 && len[m] + 1 > len[k] {
+                len[k] = len[m] + 1;
+                from[k] = m;
+            }
+        }
+    }
+    let mut keep = vec![false; n];
+    let mut k = (0..n).max_by_key(|&k| (len[k], usize::MAX - k)).unwrap_or(0);
+    loop {
+        keep[k] = true;
+        if from[k] == usize::MAX {
+            break;
+        }
+        k = from[k];
+    }
+    (0..n).filter(|&k| !keep[k]).collect()
+}
+
+/// Merge rectangles that touch (within 4 px) or whose union is barely
+/// bigger than the two, until none do; then at most [`MAX_RECTS`] (the rest
+/// fold into one).
+pub fn merge(mut rects: Vec<Rect>) -> Vec<Rect> {
+    rects.retain(|r| !r.is_empty());
+    rects = rects.into_iter().map(|r| r.intersect(&Rect::SCREEN)).filter(|r| !r.is_empty()).collect();
+    loop {
+        let mut merged = false;
+        'outer: for i in 0..rects.len() {
+            for j in i + 1..rects.len() {
+                let (a, b) = (rects[i], rects[j]);
+                let u = a.union(&b);
+                if a.inflate(4).intersects(&b) || u.area() * 4 <= (a.area() + b.area()) * 5 {
+                    rects[i] = u;
+                    rects.remove(j);
+                    merged = true;
+                    break 'outer;
+                }
+            }
+        }
+        if !merged {
+            break;
+        }
+    }
+    if rects.len() > MAX_RECTS {
+        let rest = rects.split_off(MAX_RECTS - 1);
+        let folded = rest.iter().fold(Rect::default(), |a, r| a.union(r));
+        rects.push(folded);
+        return merge(rects);
+    }
+    rects.sort_by_key(|r| (r.y, r.x));
+    rects
+}
+
+/// The most patches one diff carries before they fold together.
+pub const MAX_RECTS: usize = 8;
+
+// ---------------------------------------------------------------------------
+// Decoding (the reference painter, the tests, a firmware author's oracle)
+// ---------------------------------------------------------------------------
+
+fn as_int(v: &cbor::Value) -> Result<i64, String> {
+    match v {
+        cbor::Value::Int(i) => Ok(*i),
+        _ => Err("expected an integer".into()),
+    }
+}
+
+fn ints(items: &[cbor::Value]) -> Result<Vec<i64>, String> {
+    items.iter().map(as_int).collect()
+}
+
+fn decode_op(v: &cbor::Value) -> Result<WireOp, String> {
+    let cbor::Value::Array(items) = v else { return Err("an op is not an array".into()) };
+    let code = items.first().map(as_int).transpose()?.ok_or("empty op")?;
+    let n = |k: usize| -> Result<i32, String> { items.get(k).map(as_int).transpose()?.map(|v| v as i32).ok_or_else(|| format!("op {code}: missing field {k}")) };
+    let c = |k: usize| -> Result<u32, String> { n(k).map(|v| v as u32) };
+    Ok(match code {
+        6 if items.len() == 1 => WireOp::Clip(None),
+        6 => WireOp::Clip(Some(Rect::new(n(1)?, n(2)?, n(3)?, n(4)?))),
+        1 => WireOp::Draw(Op::Fill { rect: Rect::new(n(1)?, n(2)?, n(3)?, n(4)?), r: n(5)?, color: c(6)? }),
+        2 => WireOp::Draw(Op::Stroke { rect: Rect::new(n(1)?, n(2)?, n(3)?, n(4)?), r: n(5)?, width: n(6)?, color: c(7)? }),
+        3 => WireOp::Draw(Op::Arc { cx: n(1)?, cy: n(2)?, r: n(3)?, width: n(4)?, start: n(5)?, sweep: n(6)?, color: c(7)? }),
+        4 => {
+            let text = match items.get(5) {
+                Some(cbor::Value::Text(s)) => s.clone(),
+                _ => return Err("text op without its string".into()),
+            };
+            WireOp::Draw(Op::Text { x: n(1)?, baseline: n(2)?, font: n(3)? as u8, color: c(4)?, text })
+        }
+        5 => WireOp::Draw(Op::Icon { x: n(1)?, y: n(2)?, icon: n(3)? as u16, size: n(4)? as u8, color: c(5)? }),
+        other => return Err(format!("unknown op {other}")),
+    })
+}
+
+pub fn decode(bytes: &[u8]) -> Result<Message, String> {
+    let (v, used) = cbor::decode(bytes)?;
+    if used != bytes.len() {
+        return Err("trailing bytes".into());
+    }
+    let cbor::Value::Array(items) = v else { return Err("a message is not an array".into()) };
+    if items.len() < 6 {
+        return Err("a message has fewer than 6 elements".into());
+    }
+    let head = ints(&items[..6])?;
+    if head[0] != VERSION {
+        return Err(format!("wire version {} (this reads {VERSION})", head[0]));
+    }
+    let mut patches = Vec::new();
+    for p in &items[6..] {
+        let cbor::Value::Array(p) = p else { return Err("a patch is not an array".into()) };
+        if p.len() < 5 {
+            return Err("a patch has fewer than 5 elements".into());
+        }
+        let h = ints(&p[..5])?;
+        let ops = p[5..].iter().map(decode_op).collect::<Result<Vec<_>, _>>()?;
+        patches.push(Patch { rect: Rect::new(h[0] as i32, h[1] as i32, h[2] as i32, h[3] as i32), background: h[4] as u32, ops });
+    }
+    Ok(Message { key: head[1] & FLAG_KEY != 0, frame: head[2] as u16, part: head[3] as u16, parts: head[4] as u16, assets: head[5] as u32, patches })
+}

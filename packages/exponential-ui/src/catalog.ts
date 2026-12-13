@@ -29,6 +29,10 @@ export const CORE_CATALOG_ID: string = coreCatalog.id
  *  Chart, data tables or the rarer controls). A lite surface is a valid core
  *  surface, so it is a second id over the same definitions. */
 export const CORE_LITE_CATALOG_ID: string = coreCatalog.liteId
+/** #CHRM-4: the micro profile (a microcontroller screen, the ARC), a third id
+ *  over the same definitions: `coreCatalog.micro.components`. Not in
+ *  `SUPPORTED_CATALOG_IDS`: only a micro host offers it. */
+export const CORE_MICRO_CATALOG_ID: string = coreCatalog.micro.id
 /** The vendored A2UI basic catalog (vendor/a2ui/v1_0). */
 export const A2UI_BASIC_CATALOG_ID: string = basicMapJson.from
 /** The A2UI wire `version` (round 9: `"1.0"`, generated from catalog/host.json `a2uiVersion`). */
@@ -144,6 +148,11 @@ export function componentNames(options: { lite?: boolean } = {}): string[] {
   return Object.entries(coreCatalog.components)
     .filter(([, def]) => isOffered(def) && (!options.lite || def.lite))
     .map(([name]) => name)
+}
+
+/** #CHRM-4: the core-micro names, in the profile's order. */
+export function coreMicro(): string[] {
+  return Object.keys(coreCatalog.micro.components)
 }
 
 /** The lite subset's names. */

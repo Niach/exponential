@@ -1,0 +1,184 @@
+//! The display list: what one frame of a micro screen paints, as flat ops in
+//! device pixels. `docs/micro-display.md` (packages/exponential-ui) is the
+//! spec; this module is its reference.
+//!
+//! Every op is self-contained (absolute coordinates, its own colour), so a
+//! painter replays any subset of the list against a rectangle (a patch) and
+//! gets the same pixels as a full repaint there.
+
+/// The ARC's screen: 466 × 466 device px, round.
+pub const SCREEN: i32 = 466;
+/// Device px per logical px: eui-core lays out at 233 × 233.
+pub const SCALE: f32 = 2.0;
+/// The logical edge eui-core lays out at.
+pub const LOGICAL: f32 = SCREEN as f32 / SCALE;
+
+/// A colour on the wire: RGB565 in the low 16 bits, `255 − alpha` in bits
+/// 16..24 (an opaque colour is a plain RGB565 value, the common case).
+pub type Color = u32;
+
+/// RGBA8 → wire colour (RGB quantised to 565).
+pub fn color(r: u8, g: u8, b: u8, a: u8) -> Color {
+    let rgb = ((r as u32 >> 3) << 11) | ((g as u32 >> 2) << 5) | (b as u32 >> 3);
+    ((255 - a as u32) << 16) | rgb
+}
+
+/// Wire colour → RGBA8 (565 expanded by bit replication, the panel's colour).
+pub fn rgba(c: Color) -> [u8; 4] {
+    let rgb = c & 0xffff;
+    let (r5, g6, b5) = ((rgb >> 11) & 0x1f, (rgb >> 5) & 0x3f, rgb & 0x1f);
+    [((r5 << 3) | (r5 >> 2)) as u8, ((g6 << 2) | (g6 >> 4)) as u8, ((b5 << 3) | (b5 >> 2)) as u8, 255 - ((c >> 16) & 0xff) as u8]
+}
+
+/// The alpha of a wire colour.
+pub fn alpha(c: Color) -> u8 {
+    255 - ((c >> 16) & 0xff) as u8
+}
+
+/// `c` with its alpha multiplied by `k` (0..1): a subtree's opacity.
+pub fn fade(c: Color, k: f32) -> Color {
+    let a = (alpha(c) as f32 * k.clamp(0.0, 1.0)).round() as u32;
+    ((255 - a) << 16) | (c & 0xffff)
+}
+
+/// A theme colour (`#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa`) → wire colour.
+pub fn parse_color(spec: &str) -> Option<Color> {
+    let hex = spec.trim().strip_prefix('#')?;
+    if !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    let nib = |i: usize| u8::from_str_radix(&hex[i..i + 1], 16).ok().map(|v| v * 17);
+    let byte = |i: usize| u8::from_str_radix(&hex[i..i + 2], 16).ok();
+    let (r, g, b, a) = match hex.len() {
+        3 => (nib(0)?, nib(1)?, nib(2)?, 255),
+        4 => (nib(0)?, nib(1)?, nib(2)?, nib(3)?),
+        6 => (byte(0)?, byte(2)?, byte(4)?, 255),
+        8 => (byte(0)?, byte(2)?, byte(4)?, byte(6)?),
+        _ => return None,
+    };
+    Some(color(r, g, b, a))
+}
+
+/// An integer rectangle in device px.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct Rect {
+    pub x: i32,
+    pub y: i32,
+    pub w: i32,
+    pub h: i32,
+}
+
+impl Rect {
+    pub const fn new(x: i32, y: i32, w: i32, h: i32) -> Rect {
+        Rect { x, y, w, h }
+    }
+
+    /// The whole screen.
+    pub const SCREEN: Rect = Rect::new(0, 0, SCREEN, SCREEN);
+
+    pub fn is_empty(&self) -> bool {
+        self.w <= 0 || self.h <= 0
+    }
+
+    pub fn right(&self) -> i32 {
+        self.x + self.w
+    }
+
+    pub fn bottom(&self) -> i32 {
+        self.y + self.h
+    }
+
+    pub fn area(&self) -> i64 {
+        if self.is_empty() {
+            0
+        } else {
+            self.w as i64 * self.h as i64
+        }
+    }
+
+    pub fn intersect(&self, o: &Rect) -> Rect {
+        let x = self.x.max(o.x);
+        let y = self.y.max(o.y);
+        let r = self.right().min(o.right());
+        let b = self.bottom().min(o.bottom());
+        if r <= x || b <= y {
+            Rect::default()
+        } else {
+            Rect::new(x, y, r - x, b - y)
+        }
+    }
+
+    pub fn intersects(&self, o: &Rect) -> bool {
+        !self.intersect(o).is_empty()
+    }
+
+    pub fn union(&self, o: &Rect) -> Rect {
+        if self.is_empty() {
+            return *o;
+        }
+        if o.is_empty() {
+            return *self;
+        }
+        let x = self.x.min(o.x);
+        let y = self.y.min(o.y);
+        Rect::new(x, y, self.right().max(o.right()) - x, self.bottom().max(o.bottom()) - y)
+    }
+
+    pub fn inflate(&self, d: i32) -> Rect {
+        Rect::new(self.x - d, self.y - d, self.w + 2 * d, self.h + 2 * d)
+    }
+}
+
+/// One drawing operation (`docs/micro-display.md` § Ops). Coordinates and
+/// sizes are device px, angles tenths of a degree clockwise from 12 o'clock.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum Op {
+    /// `1`: a filled rounded rectangle (`r` clamped to half the shorter edge).
+    Fill { rect: Rect, r: i32, color: Color },
+    /// `2`: a border INSIDE the rounded rectangle: the outer shape minus the
+    /// same shape inset by `width` (radius `max(r − width, 0)`).
+    Stroke { rect: Rect, r: i32, width: i32, color: Color },
+    /// `3`: an arc stroked `width` wide centred on radius `r`, from `start`
+    /// over `sweep` (negative = counter-clockwise), round caps; |sweep| ≥
+    /// 3600 = a full circle without caps.
+    Arc { cx: i32, cy: i32, r: i32, width: i32, start: i32, sweep: i32, color: Color },
+    /// `4`: one line of text: the pen starts at `x` on the `baseline`, each
+    /// glyph advances it by its baked advance (no kerning).
+    Text { x: i32, baseline: i32, font: u8, color: Color, text: String },
+    /// `5`: an icon's baked `size` px alpha mask at (`x`, `y`), tinted.
+    Icon { x: i32, y: i32, icon: u16, size: u8, color: Color },
+}
+
+impl Op {
+    pub fn code(&self) -> u8 {
+        match self {
+            Op::Fill { .. } => 1,
+            Op::Stroke { .. } => 2,
+            Op::Arc { .. } => 3,
+            Op::Text { .. } => 4,
+            Op::Icon { .. } => 5,
+        }
+    }
+}
+
+/// The clip op's code: `[6, x, y, w, h]` sets the clip (∩ the patch),
+/// `[6]` resets it to the patch.
+pub const CLIP: u8 = 6;
+
+/// One op with the clip it paints under and its (conservative) device
+/// bounds, already clipped: everything it can touch.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Item {
+    pub op: Op,
+    /// `None` = the whole screen.
+    pub clip: Option<Rect>,
+    pub bounds: Rect,
+}
+
+/// A frame: the background every patch starts from and the items in paint
+/// order.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct DisplayList {
+    pub background: Color,
+    pub items: Vec<Item>,
+}

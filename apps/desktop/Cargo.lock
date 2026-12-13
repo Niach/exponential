@@ -3845,6 +3845,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "eui-micro"
+version = "0.1.0"
+dependencies = [
+ "eui-core",
+ "image",
+ "resvg 0.46.0",
+ "serde",
+ "serde_json",
+ "tiny-skia",
+ "ttf-parser",
+]
+
+[[package]]
 name = "eui-motion"
 version = "0.1.0"
 dependencies = [

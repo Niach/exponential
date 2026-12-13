@@ -366,6 +366,9 @@ pub struct CatalogSource {
     pub id: String,
     #[serde(rename = "liteId")]
     pub lite_id: String,
+    /// #CHRM-4: the core-micro profile (a microcontroller screen).
+    #[serde(default)]
+    pub micro: MicroProfile,
     pub name: String,
     pub version: String,
     #[serde(rename = "unknownComponent")]
@@ -378,6 +381,16 @@ pub struct CatalogSource {
     #[serde(default, rename = "builtinIcons")]
     pub builtin_icons: IndexMap<String, Value>,
     pub components: IndexMap<String, ComponentDef>,
+}
+
+/// #CHRM-4: `catalog/core.catalog.json` `micro`: the profile's id and each
+/// component with the props its painter honours.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct MicroProfile {
+    #[serde(default)]
+    pub id: String,
+    #[serde(default)]
+    pub components: IndexMap<String, Vec<String>>,
 }
 
 // ---------------------------------------------------------------------------
