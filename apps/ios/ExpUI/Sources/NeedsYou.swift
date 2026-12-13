@@ -8,7 +8,7 @@ import SwiftUI
 //   NeedsYouEntryRow  the first row of Chats (the Archived row's box)
 //   NeedsYouList      one reading column of THE inbox page's row look, else
 //                     THE EmptyState; a row's Button sm row under its meta
-//                     (a stuck PR's, a plan's or question's Dismiss)
+//                     (a plan's or question's Dismiss)
 
 /// THE ENTRY on phones: as tall as the Archived row, the glyph in the
 /// needs-you tone centred in the lead disc's column (no disc), the title
@@ -32,14 +32,12 @@ public struct NeedsYouEntryRow: View {
 /// THE LIST: the leading glyph in the needs-you tone (waiting-cards.json
 /// `icons`, a PR's `pr-open`), line 1 the title then the age muted trailing,
 /// line 2 the chat then ` · meta`, muted. No row = THE EmptyState.
-/// #EXP-1710: a stuck PR's row carries THE Button sm row under its text
-/// (Retry, Merge now, Close PR); `onAction` runs a press. #FEED-298
-/// (needs-you.json DISMISS): a plan's or question's row carries ONE Dismiss
-/// in the same row when the host hands `onDismiss`.
+/// #FEED-298 (needs-you.json DISMISS): a plan's or question's row carries
+/// ONE Dismiss in THE Button sm row under its text when the host hands
+/// `onDismiss`. #EXP-2765: a PR row has none (a held PR is its question card).
 public struct NeedsYouList: View {
     let rows: [NeedsYou.Row]
     let onOpen: (NeedsYou.Row) -> Void
-    var onAction: ((NeedsYou.Row, MergeTrain.StuckRow.Action) -> Void)?
     var onDismiss: ((NeedsYou.Row) -> Void)?
     /// The row's team on the cross-team list (its mark on the glyph).
     var teamOf: (NeedsYou.Row) -> ChatRowTeam?
@@ -47,23 +45,16 @@ public struct NeedsYouList: View {
     public init(
         rows: [NeedsYou.Row],
         onOpen: @escaping (NeedsYou.Row) -> Void,
-        onAction: ((NeedsYou.Row, MergeTrain.StuckRow.Action) -> Void)? = nil,
         onDismiss: ((NeedsYou.Row) -> Void)? = nil,
         teamOf: @escaping (NeedsYou.Row) -> ChatRowTeam? = { _ in nil }
     ) {
         self.rows = rows
         self.onOpen = onOpen
-        self.onAction = onAction
         self.onDismiss = onDismiss
         self.teamOf = teamOf
     }
 
     private func buttons(_ row: NeedsYou.Row) -> [NeedsYouButtons.Item] {
-        if !row.actions.isEmpty {
-            return row.actions.map { action in
-                .init(id: action.rawValue, label: NeedsYouButtons.label(action)) { onAction?(row, action) }
-            }
-        }
         guard row.kind != .pr, let onDismiss else { return [] }
         return [.init(id: "dismiss", label: WaitingCards.Copy.dismiss) { onDismiss(row) }]
     }
@@ -144,28 +135,18 @@ struct NeedsYouRowView: View {
     }
 }
 
-/// #EXP-1710 (merge-train.json NEEDS YOU): THE Button sm row of a stuck PR,
-/// OUTLINE for all three (web `variant="outline" size="sm"`), ONE wrapping
-/// row under the meta line (web `flex flex-wrap gap-2`); #FEED-298: a plan's
-/// or question's Dismiss in the same row. A press never opens the row.
+/// #EXP-1710 THE Button sm row, OUTLINE (web `variant="outline" size="sm"`),
+/// ONE wrapping row under the meta line (web `flex flex-wrap gap-2`);
+/// #FEED-298: a plan's or question's Dismiss. A press never opens the row.
 struct NeedsYouButtons: View {
     struct Item: Identifiable {
-        /// The action's id (`data-action`): `retry`, `merge-now`, `close-pr`, `dismiss`.
+        /// The action's id (`data-action`): `dismiss`.
         let id: String
         let label: String
         let press: () -> Void
     }
 
     let items: [Item]
-
-    static func label(_ action: MergeTrain.StuckRow.Action) -> String {
-        switch action {
-        case .retry: MergeTrain.Copy.NeedsYou.retry
-        case .resume: MergeTrain.Copy.NeedsYou.resume
-        case .mergeNow: MergeTrain.Copy.NeedsYou.mergeNow
-        case .closePr: MergeTrain.Copy.NeedsYou.close
-        }
-    }
 
     var body: some View {
         FlowLayout(spacing: 8) {
