@@ -128,6 +128,15 @@ export function createShapeRouteHandler({
       originUrl.searchParams.set(`where`, where)
     }
 
+    // #EXP-2744: a shape's log keeps every change since the shape was made,
+    // and a cold client replays all of it (a busy team: hundreds of
+    // thousands of updates to sessions and pull requests). Compaction folds
+    // the older updates of one row into one (Electric 1.8, every ~10 min).
+    // Not part of the shape's identity: an existing shape keeps the setting it
+    // was made with. An on-demand reader (`log=changes_only`) reads subsets,
+    // never the log; the same endpoint's full readers (the natives) do.
+    if (originUrl.searchParams.get(`log`) !== `changes_only`) originUrl.searchParams.set(`experimental_compaction`, `true`)
+
     // Pass the caller's Accept-Encoding along: the proxy gzips the (already
     // buffered) body for clients that advertise it, which is a ~10x cut on the
     // snapshot bodies mobile clients pay for on a cold cache.
