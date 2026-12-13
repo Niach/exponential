@@ -21,6 +21,7 @@ on:
     paths:
       - apps/desktop/Cargo.lock
       - .github/workflows/seed-rust-caches-windows-macos.yml
+      - .github/actions/rust-toolchain/**  # #EXP-2690: its env is in rust-cache's key
   workflow_dispatch: {}
 
 permissions:
@@ -39,7 +40,7 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: ./.github/actions/rust-toolchain
       - uses: Swatinem/rust-cache@v2
         id: cache
         with:
@@ -71,7 +72,7 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: ./.github/actions/rust-toolchain
       - uses: Swatinem/rust-cache@v2
         id: cache
         with:

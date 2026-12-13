@@ -48,6 +48,12 @@ jobs:
           distribution: temurin
           java-version: '21'
       - uses: ./.github/actions/gradle-dist
+      # #EXP-2688: a release resolves cold by design (#EXP-2151, no shared
+      # cache), so only the cold-fill belt: build-android 256's unit tests
+      # failed on Robolectric's android-all jar, Maven Central's 429.
+      - uses: ./.github/actions/gradle-home
+        with:
+          restore: 'false'
 
       - name: Set up Android SDK + NDK
         uses: android-actions/setup-android@v3
@@ -58,7 +64,7 @@ jobs:
       # (genUI's painter core, the Engine and the eNet node linked together),
       # built for every shipped ABI by the app's `buildMobileFfi` gradle task
       # (cargo-ndk before merge*JniLibs, needs ANDROID_NDK_HOME).
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: ./.github/actions/rust-toolchain
         with:
           targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
       - uses: ./.github/actions/cargo-fetch

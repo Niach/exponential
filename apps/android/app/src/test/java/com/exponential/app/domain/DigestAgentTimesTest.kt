@@ -111,28 +111,19 @@ class DigestAgentTimesTest {
         assertEquals(needs(full), needs(none))
     }
 
-    /** What [block]'s result keeps live (a full GC before and after; a JVM model of ART). */
-    private fun <T : Any> retainedBytes(block: () -> T): Pair<Long, T> {
-        val rt = Runtime.getRuntime()
-        fun used(): Long {
-            repeat(3) { System.gc(); Thread.sleep(50) }
-            return rt.totalMemory() - rt.freeMemory()
-        }
-        val before = used()
-        val result = block()
-        val after = used()
-        return (after - before) to result
-    }
-
     @Test
     fun theErr35AccountKeepsAFifthOfTheMessages() {
         // The account's shape on 2026-12-04: 4,756 sessions, 819 roots (83 %
         // children); a coding session's digest carries the full 100 times.
         val account = account(roots = 820, perRoot = 6, agentTimes = 100)
         Chats.DigestMessagesCache().read(account.digests.take(50)) // warm up
-        val (fullBytes, full) = retainedBytes { Chats.DigestMessagesCache().read(account.digests) }
-        val (foldedBytes, folded) = retainedBytes { Chats.DigestMessagesCache().read(account.digests, children = account.children) }
-        val (noneBytes, none) = retainedBytes { Chats.DigestMessagesCache(Chats.AgentTimes.None).read(account.digests) }
+        // #EXP-2689: what each cache's read holds beyond the account itself.
+        val full = Chats.DigestMessagesCache().read(account.digests)
+        val folded = Chats.DigestMessagesCache().read(account.digests, children = account.children)
+        val none = Chats.DigestMessagesCache(Chats.AgentTimes.None).read(account.digests)
+        val fullBytes = retainedSize(full, account)
+        val foldedBytes = retainedSize(folded, account)
+        val noneBytes = retainedSize(none, account)
         val fullCount = full.values.sumOf { it.size }
         val foldedCount = folded.values.sumOf { it.size }
         val noneCount = none.values.sumOf { it.size }

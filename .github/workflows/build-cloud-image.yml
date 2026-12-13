@@ -61,7 +61,7 @@ jobs:
           bash "$GITHUB_WORKSPACE/.github/actions/apt-mirror/apt-install.sh" -y --no-install-recommends \
             pkg-config libssl-dev build-essential bc bison flex libelf-dev dwarves zstd
 
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: ./.github/actions/rust-toolchain
 
       # The CLI and the guest helper from THIS commit (the image is the
       # unit that ships to cloud devices; the daemon inside never

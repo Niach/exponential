@@ -284,7 +284,7 @@ jobs:
             libssl-dev libfontconfig1-dev pkg-config \
             libx11-dev libxi-dev libxtst-dev libpipewire-0.3-dev clang \
             fontconfig fonts-noto-color-emoji
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: ./.github/actions/rust-toolchain
       - uses: Swatinem/rust-cache@v2
         if: runner.environment == 'github-hosted'
         with:
@@ -419,7 +419,7 @@ jobs:
         run: bash "$GITHUB_WORKSPACE/.github/scripts/disk-guard.sh"
       - name: Select Xcode 27
         run: bash .github/scripts/select-xcode.sh
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: ./.github/actions/rust-toolchain
         with:
           targets: aarch64-apple-ios,aarch64-apple-ios-sim,x86_64-apple-ios,aarch64-apple-darwin,x86_64-apple-darwin
       - uses: Swatinem/rust-cache@v2
@@ -564,7 +564,7 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: ./.github/actions/rust-toolchain
         with:
           targets: x86_64-linux-android
       - uses: Swatinem/rust-cache@v2
@@ -595,13 +595,9 @@ jobs:
         run: bun packages/exponential-ui/release/size.ts android --check
       # Restore only (review P6): seed-gradle-caches.yml saves the entry on
       # master; a tag or PR ref's entry no other ref can read.
+      # #EXP-2688: the seed + the cold-fill belt when it is missing.
       - name: Restore the Gradle caches
-        if: runner.environment == 'github-hosted'
-        uses: actions/cache/restore@v4
-        with:
-          path: ~/.gradle/caches
-          key: gradle-android-
-          restore-keys: gradle-android-
+        uses: ./.github/actions/gradle-home
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -656,7 +652,7 @@ jobs:
       ENET_SKIP_NATIVE: "1"
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: ./.github/actions/rust-toolchain
       - uses: Swatinem/rust-cache@v2
         if: runner.environment == 'github-hosted'
         with:
@@ -678,13 +674,9 @@ jobs:
           packages: 'platforms;android-36 build-tools;35.0.0'
       # Restore only (review P6): seed-gradle-caches.yml saves the entry on
       # master; a tag or PR ref's entry no other ref can read.
+      # #EXP-2688: the seed + the cold-fill belt when it is missing.
       - name: Restore the Gradle caches
-        if: runner.environment == 'github-hosted'
-        uses: actions/cache/restore@v4
-        with:
-          path: ~/.gradle/caches
-          key: gradle-android-
-          restore-keys: gradle-android-
+        uses: ./.github/actions/gradle-home
       - name: Kotlin binding suite (the committed binding vs the host .so, VAPP-151)
         if: ${{ !inputs.conformance_only }}
         # Before Gradle, to fail fast: the script pins kotlin + JNA to the Compose

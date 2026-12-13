@@ -1,0 +1,47 @@
+name: gradle-home
+description: >-
+  #EXP-2688: restores the Gradle home seed-gradle-caches.yml saves on master
+  (`gradle-android-`: every dependency, plugin marker and Robolectric
+  android-all jar the CI's Gradle builds resolve, so a restored job resolves
+  nothing from the network), on GitHub-hosted runners only: the Mint keeps its
+  own warm home. Every sighting of the plugin and android-all failures was a
+  job that found NO entry ("Cache not found"): the seed evicted under the
+  10 GB limit, or deleted by a reseed before its replacement was saved. When
+  the entry is missing (or a release build, `restore: false`, resolves cold
+  by design, #EXP-2151) the cold fill is unavoidable, so the belt: Gradle
+  already retries 408, 429, 5xx and socket errors (9.6.1's
+  NetworkingIssueVerifier), but in 3 attempts 1 s and 2 s apart, which a
+  rate-limiting Maven Central outlasts; here 5 attempts, 4, 8, 16 and 32 s
+  apart. A restored job never
+  reaches the network, so the belt costs it nothing.
+inputs:
+  restore:
+    description: "'false' = only the cold-fill belt (a release build never reads a shared cache, #EXP-2151)."
+    default: 'true'
+runs:
+  using: composite
+  steps:
+    - name: Restore the seeded Gradle home
+      id: seed
+      if: inputs.restore == 'true' && runner.environment == 'github-hosted'
+      uses: actions/cache/restore@v4
+      with:
+        path: ~/.gradle/caches
+        key: gradle-android-
+        restore-keys: gradle-android-
+    - name: The cold-fill belt
+      if: runner.environment == 'github-hosted'
+      shell: bash
+      env:
+        RESTORE: ${{ inputs.restore }}
+        MATCHED: ${{ steps.seed.outputs.cache-matched-key }}
+      run: |
+        set -euo pipefail
+        if [ "$RESTORE" = true ] && [ -z "$MATCHED" ]; then
+          echo "::warning title=Gradle seed::no gradle-android- entry on master (evicted, or a reseed in flight): this job resolves cold from the network"
+        fi
+        mkdir -p ~/.gradle
+        grep -q 'org.gradle.internal.network.retry.max.attempts' ~/.gradle/gradle.properties 2>/dev/null || cat >> ~/.gradle/gradle.properties <<'EOF'
+        systemProp.org.gradle.internal.network.retry.max.attempts=5
+        systemProp.org.gradle.internal.network.retry.initial.backOff=4000
+        EOF

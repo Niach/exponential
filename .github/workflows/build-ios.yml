@@ -91,7 +91,7 @@ jobs:
       # inline surface) only when its Rust core xcframework exists
       # (packages/exponential-ui-swift/Binaries, gitignored; Project.swift checks
       # for it): build it first, the same script exponential-ui.yml runs.
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: ./.github/actions/rust-toolchain
         with:
           targets: aarch64-apple-ios,aarch64-apple-ios-sim,x86_64-apple-ios,aarch64-apple-darwin,x86_64-apple-darwin
       - uses: ./.github/actions/cargo-fetch

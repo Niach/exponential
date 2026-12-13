@@ -161,7 +161,7 @@ jobs:
           cp -R "$store/ExponentialNetPush.xcframework" apps/desktop/crates/exponential-net-ffi/out/push/
           cp -R "$store/ExponentialEngineFFI.xcframework" apps/desktop/crates/eengine-ffi/out/
           echo "hit=true" >> "$GITHUB_OUTPUT"
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: ./.github/actions/rust-toolchain
         if: steps.xcf.outputs.hit != 'true'
         with:
           targets: aarch64-apple-ios,aarch64-apple-ios-sim,x86_64-apple-ios,aarch64-apple-darwin,x86_64-apple-darwin
