@@ -199,3 +199,11 @@ describe(`#PERF-13 the every-team sidebar's work per synced row`, () => {
     expect(oneWrite(5).sections).toBe(0)
   })
 })
+
+// #EXP-2744: the children's on-demand loads are no-ops here; the union collection is mocked above.
+vi.mock(`@/lib/session-children`, () => ({
+  childIdsToLoad: () => [],
+  preloadSessionTree: () => {},
+  useSessionTreeLoad: () => true,
+  useSessionRowsLoad: () => true,
+}))

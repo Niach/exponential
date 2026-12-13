@@ -1,3 +1,4 @@
+import { useSessionRowsLoad } from "@/lib/session-children"
 import { useCallback, useMemo, type ComponentProps, type ReactElement } from "react"
 import { Link, useParams } from "@tanstack/react-router"
 import { inArray, useLiveQuery } from "@tanstack/react-db"
@@ -84,6 +85,8 @@ export function useEntityRefTargets(
     idsOf(refs, `notification`)
   )
   const teams = useRowsByIds<Team>(teamCollection, idsOf(refs, `team`))
+  // #EXP-2744: a linked child that ended loads on demand.
+  useSessionRowsLoad(idsOf(refs, `session`))
   const sessions = useRowsByIds<SessionRow>(sessionCollection, idsOf(refs, `session`))
 
   const ctx = useMemo<EntityRefRouteContext>(

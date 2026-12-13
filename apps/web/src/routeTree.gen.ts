@@ -112,6 +112,7 @@ import { Route as ApiShapesPullRequestsRouteImport } from './routes/api/shapes/p
 import { Route as ApiShapesRepositoriesRouteImport } from './routes/api/shapes/repositories'
 import { Route as ApiShapesSessionIssuesRouteImport } from './routes/api/shapes/session-issues'
 import { Route as ApiShapesSessionReadsRouteImport } from './routes/api/shapes/session-reads'
+import { Route as ApiShapesSessionRootsRouteImport } from './routes/api/shapes/session-roots'
 import { Route as ApiShapesSessionsRouteImport } from './routes/api/shapes/sessions'
 import { Route as ApiShapesSidebarLayoutRouteImport } from './routes/api/shapes/sidebar-layout'
 import { Route as ApiShapesSkillsRouteImport } from './routes/api/shapes/skills'
@@ -747,6 +748,11 @@ const ApiShapesSessionIssuesRoute = ApiShapesSessionIssuesRouteImport.update({
 const ApiShapesSessionReadsRoute = ApiShapesSessionReadsRouteImport.update({
   id: '/api/shapes/session-reads',
   path: '/api/shapes/session-reads',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiShapesSessionRootsRoute = ApiShapesSessionRootsRouteImport.update({
+  id: '/api/shapes/session-roots',
+  path: '/api/shapes/session-roots',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiShapesSessionsRoute = ApiShapesSessionsRouteImport.update({
@@ -1416,6 +1422,7 @@ export interface FileRoutesByFullPath {
   '/api/shapes/repositories': typeof ApiShapesRepositoriesRoute
   '/api/shapes/session-issues': typeof ApiShapesSessionIssuesRoute
   '/api/shapes/session-reads': typeof ApiShapesSessionReadsRoute
+  '/api/shapes/session-roots': typeof ApiShapesSessionRootsRoute
   '/api/shapes/sessions': typeof ApiShapesSessionsRoute
   '/api/shapes/sidebar-layout': typeof ApiShapesSidebarLayoutRoute
   '/api/shapes/skills': typeof ApiShapesSkillsRoute
@@ -1618,6 +1625,7 @@ export interface FileRoutesByTo {
   '/api/shapes/repositories': typeof ApiShapesRepositoriesRoute
   '/api/shapes/session-issues': typeof ApiShapesSessionIssuesRoute
   '/api/shapes/session-reads': typeof ApiShapesSessionReadsRoute
+  '/api/shapes/session-roots': typeof ApiShapesSessionRootsRoute
   '/api/shapes/sessions': typeof ApiShapesSessionsRoute
   '/api/shapes/sidebar-layout': typeof ApiShapesSidebarLayoutRoute
   '/api/shapes/skills': typeof ApiShapesSkillsRoute
@@ -1827,6 +1835,7 @@ export interface FileRoutesById {
   '/api/shapes/repositories': typeof ApiShapesRepositoriesRoute
   '/api/shapes/session-issues': typeof ApiShapesSessionIssuesRoute
   '/api/shapes/session-reads': typeof ApiShapesSessionReadsRoute
+  '/api/shapes/session-roots': typeof ApiShapesSessionRootsRoute
   '/api/shapes/sessions': typeof ApiShapesSessionsRoute
   '/api/shapes/sidebar-layout': typeof ApiShapesSidebarLayoutRoute
   '/api/shapes/skills': typeof ApiShapesSkillsRoute
@@ -2035,6 +2044,7 @@ export interface FileRouteTypes {
     | '/api/shapes/repositories'
     | '/api/shapes/session-issues'
     | '/api/shapes/session-reads'
+    | '/api/shapes/session-roots'
     | '/api/shapes/sessions'
     | '/api/shapes/sidebar-layout'
     | '/api/shapes/skills'
@@ -2237,6 +2247,7 @@ export interface FileRouteTypes {
     | '/api/shapes/repositories'
     | '/api/shapes/session-issues'
     | '/api/shapes/session-reads'
+    | '/api/shapes/session-roots'
     | '/api/shapes/sessions'
     | '/api/shapes/sidebar-layout'
     | '/api/shapes/skills'
@@ -2445,6 +2456,7 @@ export interface FileRouteTypes {
     | '/api/shapes/repositories'
     | '/api/shapes/session-issues'
     | '/api/shapes/session-reads'
+    | '/api/shapes/session-roots'
     | '/api/shapes/sessions'
     | '/api/shapes/sidebar-layout'
     | '/api/shapes/skills'
@@ -2630,6 +2642,7 @@ export interface RootRouteChildren {
   ApiShapesRepositoriesRoute: typeof ApiShapesRepositoriesRoute
   ApiShapesSessionIssuesRoute: typeof ApiShapesSessionIssuesRoute
   ApiShapesSessionReadsRoute: typeof ApiShapesSessionReadsRoute
+  ApiShapesSessionRootsRoute: typeof ApiShapesSessionRootsRoute
   ApiShapesSessionsRoute: typeof ApiShapesSessionsRoute
   ApiShapesSidebarLayoutRoute: typeof ApiShapesSidebarLayoutRoute
   ApiShapesSkillsRoute: typeof ApiShapesSkillsRoute
@@ -3387,6 +3400,13 @@ declare module '@tanstack/react-router' {
       path: '/api/shapes/session-reads'
       fullPath: '/api/shapes/session-reads'
       preLoaderRoute: typeof ApiShapesSessionReadsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/shapes/session-roots': {
+      id: '/api/shapes/session-roots'
+      path: '/api/shapes/session-roots'
+      fullPath: '/api/shapes/session-roots'
+      preLoaderRoute: typeof ApiShapesSessionRootsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/shapes/sessions': {
@@ -4463,6 +4483,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiShapesRepositoriesRoute: ApiShapesRepositoriesRoute,
   ApiShapesSessionIssuesRoute: ApiShapesSessionIssuesRoute,
   ApiShapesSessionReadsRoute: ApiShapesSessionReadsRoute,
+  ApiShapesSessionRootsRoute: ApiShapesSessionRootsRoute,
   ApiShapesSessionsRoute: ApiShapesSessionsRoute,
   ApiShapesSidebarLayoutRoute: ApiShapesSidebarLayoutRoute,
   ApiShapesSkillsRoute: ApiShapesSkillsRoute,

@@ -1,4 +1,4 @@
-import { createCollection } from "@tanstack/react-db"
+import { and, createCollection, createLiveQueryCollection, isNull, not } from "@tanstack/react-db"
 import { electricCollectionOptions } from "@tanstack/electric-db-collection"
 import { snakeCamelMapper } from "@electric-sql/client"
 import { shapeParser } from "@/lib/shape-parser"
@@ -9,6 +9,7 @@ import {
 import { createBrowserWASQLitePersistence } from "@tanstack/browser-db-sqlite-persistence"
 import { onDiskOptions } from "@/lib/sync-store/on-disk"
 import { withSubsetCoverage } from "@/lib/message-subsets"
+import { unionSync } from "@/lib/session-union"
 import { holdQuietLongPolls } from "@/lib/quiet-long-poll"
 import {
   mark,
@@ -579,17 +580,73 @@ export const deviceWorktreeCollection = createCollection(
 // ── EXP-1291: the session tree ──────────────────────────────────
 // Visibility = `shared OR mine` inside member teams (the shapes filter; the
 // server-only columns never stream).
-export const sessionCollection = createCollection(
+// #EXP-2744: the ROOTS are synced whole and kept on disk; the CHILDREN (most
+// rows: ~4,850 of ~5,750 on prod) load on demand: the live ones at start, a
+// tree when its chat opens, a row a link names (`lib/session-children.ts`).
+// The app reads one view over both, `sessionCollection` (`lib/session-union.ts`).
+export const sessionRootCollection = createCollection(
   onDisk(
     electricCollectionOptions({
-      id: `sessions`,
+      id: `session_roots`,
       gcTime: KEEP_SYNCED,
-      shapeOptions: shapeOptions(`/api/shapes/sessions`),
+      shapeOptions: shapeOptions(`/api/shapes/session-roots`),
       schema: selectSyncedSessionSchema,
       getKey: (item) => item.id,
     })
   )
 )
+
+// Every query on it narrows (the live children, a `rootId`, `id`s): an
+// unscoped one would snapshot every visible session.
+export const sessionChildCollection = createCollection(
+  electricCollectionOptions({
+    id: `session_children`,
+    syncMode: `on-demand`,
+    shapeOptions: shapeOptions(`/api/shapes/sessions`, false),
+    schema: selectSyncedSessionSchema,
+    getKey: (item) => item.id,
+  })
+)
+
+type SyncedSessionRow = NonNullable<ReturnType<typeof sessionRootCollection.get>>
+
+/** A write's rows have arrived (whichever source carries them). */
+function awaitSessionTxId(txid: number, timeout?: number): Promise<boolean> {
+  return Promise.any([
+    sessionRootCollection.utils.awaitTxId(txid, timeout),
+    sessionChildCollection.utils.awaitTxId(txid, timeout),
+  ])
+}
+
+// The live children (`ended_at IS NULL`: the sidebar's running rows, waits,
+// steering), loaded when the view starts and kept: a child that ends stays
+// here as an update (the stream carries every change of a row it holds).
+const liveSessionChildren = createLiveQueryCollection({
+  query: (query) =>
+    query
+      .from({ children: sessionChildCollection })
+      .where(({ children }) => and(not(isNull(children.parentId)), isNull(children.endedAt))),
+  gcTime: KEEP_SYNCED,
+  startSync: false,
+})
+
+export const sessionCollection = createCollection<SyncedSessionRow, string, { awaitTxId: typeof awaitSessionTxId }>({
+  id: `sessions`,
+  gcTime: KEEP_SYNCED,
+  getKey: (item) => item.id,
+  utils: { awaitTxId: awaitSessionTxId },
+  sync: {
+    sync: unionSync<SyncedSessionRow>(
+      sessionRootCollection as never,
+      sessionChildCollection as never,
+      (row) => row.id,
+      () => {
+        void liveSessionChildren.preload().catch(() => undefined)
+        return sessionRootCollection.toArrayWhenReady()
+      }
+    ) as never,
+  },
+})
 
 export const sessionIssueCollection = createCollection(
   onDisk(
@@ -805,6 +862,8 @@ const SYNCED_COLLECTIONS = [
   issueSubscriberCollection,
   deviceCollection,
   deviceWorktreeCollection,
+  sessionRootCollection,
+  sessionChildCollection,
   sessionCollection,
   sessionIssueCollection,
   messageCollection,
@@ -884,7 +943,7 @@ const CHROME_COLLECTIONS = [
   userCollection,
   boardCollection,
   sidebarLayoutCollection,
-  sessionCollection,
+  sessionRootCollection,
   // A chat's transcript waits for its session's device (few rows).
   deviceCollection,
   // #EXP-2363: a cloud device's state badge rides the device rows.
@@ -912,7 +971,7 @@ if (persistence) {
     if (isBoardPath(path)) {
       startFirstFill(
         CHROME_COLLECTIONS,
-        [sessionCollection, sessionIssueCollection, pullRequestCollection, notificationCollection],
+        [sessionRootCollection, sessionIssueCollection, pullRequestCollection, notificationCollection],
         [boardCollection, issueCollection, issueStatusCollection],
         FIRST_FILL_HOLD_MS
       )
@@ -920,7 +979,7 @@ if (persistence) {
       startFirstFill(
         CHROME_COLLECTIONS,
         [issueCollection, pullRequestCollection, notificationCollection],
-        [sessionCollection, deviceCollection],
+        [sessionRootCollection, deviceCollection],
         FIRST_FILL_HOLD_MS
       )
     } else startFirstFill(CHROME_COLLECTIONS, [], [], FIRST_FILL_HOLD_MS)

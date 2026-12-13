@@ -3,6 +3,7 @@
 // sheet body + footer are ONE genUI surface (`waitsSurface`) painted by the
 // core catalog like ×4, and its events land here.
 
+import { useSessionRowsLoad } from "@/lib/session-children"
 import { useCallback, useMemo, useRef, useState, type ReactNode } from "react"
 import { useLiveQuery, inArray } from "@tanstack/react-db"
 import { useNavigate } from "@tanstack/react-router"
@@ -70,6 +71,8 @@ export function useWaits(
   const sessionIds = ids((k) => k === `session`)
   const prIds = ids((k) => k === `pr_checks` || k === `pr_closed`)
   const issueIds = ids((k) => k === `issue_status`)
+  // #EXP-2744: a watched child that ended loads on demand.
+  useSessionRowsLoad(sessionIds)
   const { data: sessionRows } = useLiveQuery(
     (q) => (sessionIds.length > 0 ? q.from({ s: sessionCollection }).where(({ s }) => inArray(s.id, sessionIds)) : undefined)
   )

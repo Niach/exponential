@@ -20,6 +20,7 @@ import { CHATS_TRANSCRIPT, digestMessages, type ConversationDigest } from "@exp/
 import { useNow } from "@/hooks/use-now"
 import { teamScopeIds } from "@/lib/team-scope"
 import { peekSharedLiveQuery, sharedLiveQuery } from "@/lib/shared-live-query"
+import { preloadSessionTree, useSessionRowsLoad, useSessionTreeLoad } from "@/lib/session-children"
 import {
   buildSessionChat,
   keyMessageRows,
@@ -219,6 +220,8 @@ export function useDigestMessages(scope: {
   const source = useCoveringSource(scope.teamIds ?? NO_TEAM_IDS)
   const teamIds = source ? null : (scope.teamIds ?? null)
   const sessionIds = source ? null : (scope.sessionIds ?? null)
+  // #EXP-2744: an ended child's digest loads on demand.
+  useSessionRowsLoad(sessionIds ?? NO_TEAM_IDS)
   const { data, isReady } = useLiveQuery(
     (query) =>
       teamIds && teamIds.length > 0
@@ -550,6 +553,8 @@ export function useSessionRow(sessionId: string | null | undefined): {
   row: SessionRow | null
   isReady: boolean
 } {
+  // #EXP-2744: an ended child loads on demand.
+  const loaded = useSessionRowsLoad([sessionId])
   const { data, isReady } = useLiveQuery(
     (query) =>
       sessionId
@@ -559,11 +564,13 @@ export function useSessionRow(sessionId: string | null | undefined): {
         : undefined
   )
   const row = ((data ?? []) as SessionRow[])[0] ?? null
-  return { row, isReady: Boolean(sessionId) && isReady }
+  return { row, isReady: Boolean(sessionId) && isReady && (loaded || row !== null) }
 }
 
 /** Every session of one tree (root + descendants), creation order. */
 export function useTreeSessions(rootId: string | null | undefined) {
+  // #EXP-2744: the tree's ended children load when it opens.
+  const treeLoaded = useSessionTreeLoad(rootId)
   const { data, isReady } = useLiveQuery(
     (query) =>
       rootId
@@ -586,8 +593,8 @@ export function useTreeSessions(rootId: string | null | undefined) {
     for (const row of [...((self ?? []) as SessionRow[]), ...((data ?? []) as SessionRow[])])
       byId.set(row.id, row)
     const rows = [...byId.values()]
-    return { rows, tree: treeOrder(rows.map(toTreeSession)), isReady: Boolean(rootId) && isReady }
-  }, [data, self, isReady, rootId, keyVersion])
+    return { rows, tree: treeOrder(rows.map(toTreeSession)), isReady: Boolean(rootId) && isReady && treeLoaded }
+  }, [data, self, isReady, treeLoaded, rootId, keyVersion])
 }
 
 /** The PRs a chat opened (`root_session_id`). */
@@ -761,6 +768,8 @@ function loadedTreePage(sessionIds: readonly string[]) {
 export function preloadChatMessages(sessionId: string): void {
   if (typeof window === `undefined`) return
   const limit = chatLimits.get(sessionId) ?? CHAT_MESSAGE_LIMIT
+  // #EXP-2744: and its tree's children (the id is a root's, mostly).
+  preloadSessionTree(sessionId)
   for (const query of [newestRootMessages(sessionId, limit), newestSessionMessages([sessionId], limit)]) {
     void query.preload().catch(() => undefined)
   }
@@ -779,6 +788,8 @@ function useNewestMessages(input: {
   const limit = useChatMessageLimit(input.key)
   const rootId = input.rootId ?? null
   const sessionIds = input.sessionIds
+  // #EXP-2744: the digests of ended children load on demand.
+  useSessionRowsLoad(sessionIds)
   // #PERF-7: shared per (scope, limit): the chat, its composer and its
   // quick replies ask the SAME subset once, and a reopened chat reuses it.
   const { data, isReady } = useLiveQuery(() =>
@@ -1005,6 +1016,8 @@ export function useLinkedSessions(
         .filter((id): id is string => Boolean(id) && !inTree.has(id as string))
     ),
   ].sort()
+  // #EXP-2744: an author from another tree may be an ended child.
+  useSessionRowsLoad(authorIds)
   const { data: authors } = useLiveQuery(
     (query) =>
       authorIds.length > 0

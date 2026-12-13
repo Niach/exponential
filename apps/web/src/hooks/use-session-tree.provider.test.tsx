@@ -181,3 +181,11 @@ describe(`#PERF-26 the layout's one read of the team sessions`, () => {
     expect(after.find((session) => session.id === `t0-s5`)).toBe(before.find((session) => session.id === `t0-s5`))
   })
 })
+
+// #EXP-2744: the children's on-demand loads are no-ops here; the union collection is mocked above.
+vi.mock(`@/lib/session-children`, () => ({
+  childIdsToLoad: () => [],
+  preloadSessionTree: () => {},
+  useSessionTreeLoad: () => true,
+  useSessionRowsLoad: () => true,
+}))

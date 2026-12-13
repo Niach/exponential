@@ -42,7 +42,7 @@ describe(`shape column registry`, () => {
       const source = readFileSync(join(shapesDir, file), `utf8`)
       return source.match(/table: `(\w+)`/)?.[1]
     })
-    expect([...tables].sort()).toEqual(Object.keys(SHAPE_COLUMNS).sort())
+    expect([...new Set(tables)].sort()).toEqual(Object.keys(SHAPE_COLUMNS).sort())
   })
 
   it.each(proxyFiles)(`%s sends the registry's list for its table`, (file) => {

@@ -847,3 +847,11 @@ describe(`IssueContextMenuProvider`, () => {
     })
   })
 })
+
+// #EXP-2744: the children's on-demand loads are no-ops here; the union collection is mocked above.
+vi.mock(`@/lib/session-children`, () => ({
+  childIdsToLoad: () => [],
+  preloadSessionTree: () => {},
+  useSessionTreeLoad: () => true,
+  useSessionRowsLoad: () => true,
+}))

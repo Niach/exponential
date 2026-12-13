@@ -1,3 +1,4 @@
+import { useSessionRowsLoad } from "@/lib/session-children"
 import { useMemo, useState } from "react"
 import { isGroupChatRoot } from "@/lib/group-chat"
 import { Link, useNavigate, useParams } from "@tanstack/react-router"
@@ -151,6 +152,13 @@ export function InboxView({
     }
     return [...ids].sort()
   }, [notifications])
+  // #EXP-2744: a notification about a child names a row the page may not
+  // hold (its thread, its title): those load on demand.
+  const notifiedSessionIds = useMemo(
+    () => [...new Set(((notifications ?? []) as Notification[]).map((n) => n.sessionId).filter((id): id is string => Boolean(id)))].sort(),
+    [notifications]
+  )
+  useSessionRowsLoad(notifiedSessionIds)
   const { data: issues } = useLiveQuery(
     (query) =>
       notifiedIssueIds.length > 0

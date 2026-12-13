@@ -23,6 +23,7 @@ import { Route as labelsRoute } from "@/routes/api/shapes/labels"
 import { Route as teamMembersRoute } from "@/routes/api/shapes/team-members"
 import { Route as teamsRoute } from "@/routes/api/shapes/teams"
 import { Route as sessionsRoute } from "@/routes/api/shapes/sessions"
+import { Route as sessionRootsRoute } from "@/routes/api/shapes/session-roots"
 import { Route as sessionIssuesRoute } from "@/routes/api/shapes/session-issues"
 import { Route as messagesRoute } from "@/routes/api/shapes/messages"
 import { Route as pullRequestsRoute } from "@/routes/api/shapes/pull-requests"
@@ -751,6 +752,44 @@ describe(`team-stable trash-aware child shapes (REV2-5)`, () => {
     )
   })
 
+  // #EXP-2744: the roots synced whole (no row ever moves out: `parent_id`
+  // never changes), the children as subsets of `sessions`.
+  it(`session-roots holds the roots of the visible trees, with the sessions columns`, async () => {
+    const originUrl = new URL(`https://electric.example/v1/shape`)
+    resolveSession.mockResolvedValue({ user: { id: `user-1` } })
+    prepareElectricUrl.mockReturnValue(originUrl)
+    membership.getUserTeamIds.mockResolvedValue([`w-2`, `w-1`])
+
+    await shapeHandler(sessionRootsRoute)({
+      request: new Request(`https://example.com/api/shapes/session-roots`, { headers: { authorization: `Bearer t` } }),
+    })
+    expect(originUrl.searchParams.get(`table`)).toBe(`sessions`)
+    expect(originUrl.searchParams.get(`where`)).toBe(
+      `(("team_id" IN ('w-1','w-2')) AND (("shared" = true) OR ("user_id" = 'user-1'))) AND ("parent_id" IS NULL)`
+    )
+    const sessionsUrl = new URL(`https://electric.example/v1/shape`)
+    prepareElectricUrl.mockReturnValue(sessionsUrl)
+    await shapeHandler(sessionsRoute)({
+      request: new Request(`https://example.com/api/shapes/sessions`, { headers: { authorization: `Bearer t` } }),
+    })
+    expect(originUrl.searchParams.get(`columns`)).toBe(sessionsUrl.searchParams.get(`columns`))
+  })
+
+  it(`sessions serves the children as subsets (and a full read as before)`, async () => {
+    resolveSession.mockResolvedValue({ user: { id: `user-1` } })
+    membership.getUserTeamIds.mockResolvedValue([`w-1`])
+    const subset = new URL(`https://electric.example/v1/shape`)
+    prepareElectricUrl.mockReturnValue(subset)
+    await shapeHandler(sessionsRoute)({
+      request: new Request(
+        `https://example.com/api/shapes/sessions?log=changes_only&offset=-1&subset__where=${encodeURIComponent(`"root_id" = $1`)}&subset__params=${encodeURIComponent(`{"1":"r-1"}`)}`,
+        { headers: { authorization: `Bearer t` } }
+      ),
+    })
+    expect(subset.searchParams.get(`subset__where`)).toBe(`"root_id" = $1`)
+    expect(subset.searchParams.get(`where`)).toBe(`("team_id" IN ('w-1')) AND (("shared" = true) OR ("user_id" = 'user-1'))`)
+  })
+
   it(`messages and session-issues filter on the owner mirror`, async () => {
     for (const [route, extra] of [
       [messagesRoute, ``],
@@ -1120,6 +1159,7 @@ describe(`every shape proxy pins a columns allowlist (REV-49)`, () => {
     [`messages`, messagesRoute],
     [`session-issues`, sessionIssuesRoute],
     [`sessions`, sessionsRoute],
+    [`session-roots`, sessionRootsRoute],
     [`skills`, skillsRoute],
     [`design-systems`, designSystemsRoute],
     [`design-system-versions`, designSystemVersionsRoute],
