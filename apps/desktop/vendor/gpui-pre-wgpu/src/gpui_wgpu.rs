@@ -17,3 +17,5 @@ pub use wgpu_renderer::WgpuHeadlessRenderer;
 // Exponential patch (#EXP-2629).
 pub use damage::{damage_rects_for_tests, last_redrawn_fraction, partial_redraw_enabled, set_partial_redraw};
 pub use wgpu_renderer::{GpuContext, WgpuRenderer, WgpuSurfaceConfig};
+#[cfg(not(target_family = "wasm"))]
+pub use wgpu_renderer::set_surface_acquire_timeout; // Exponential patch (DESKTOP-2)

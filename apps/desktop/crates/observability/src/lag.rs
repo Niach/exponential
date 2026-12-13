@@ -491,6 +491,7 @@ fn report_hang(hang: Hang) {
                 event.tags.insert("hang_leaf".into(), native.leaf.chars().take(64).collect());
                 event.extra.insert("native_sites".into(), native.sites.clone().into());
                 event.extra.insert("native_stack".into(), native.stack.clone().into());
+                event.extra.insert("native_modules".into(), native.modules.clone().into());
             }
             event.extra.insert("system".into(), probe.system_line().into());
         }
@@ -508,6 +509,8 @@ struct NativeReport {
     sites: String,
     /// The most sampled stack, leaf first, one frame a line.
     stack: String,
+    /// #EXP-2731: the objects that stack lies in, with build ids.
+    modules: String,
 }
 
 /// Native stacks named per report.
@@ -530,6 +533,7 @@ fn native_report(probe: &crate::probe::HangProbe) -> Option<NativeReport> {
         leaf: top.leaf().unwrap_or("?").to_string(),
         sites,
         stack: top.frames.iter().take(NATIVE_FRAMES).cloned().collect::<Vec<_>>().join("\n"),
+        modules: top.modules.join("\n"),
     })
 }
 

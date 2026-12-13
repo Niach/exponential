@@ -19,6 +19,9 @@ mod uri_list;
 // Exponential patch (DESKTOP-2): the present mode both windows ask for.
 #[cfg(any(feature = "wayland", feature = "x11"))]
 mod present_mode;
+// Exponential patch (DESKTOP-2): a draw never waits for a surface image.
+#[cfg(feature = "x11")]
+mod acquire_backoff;
 #[cfg(feature = "wayland")]
 mod wayland;
 #[cfg(feature = "x11")]

@@ -6,7 +6,7 @@
 members = ["crates/*"]
 # #EXP-1484 / #EXP-1620: the vendored, patched iroh and gpui-component (see
 # the [patch] sections below) are third-party crates, not ours.
-exclude = ["vendor/iroh", "vendor/gpui-component", "vendor/gpui-pre-wgpu", "vendor/gpui-pre-linux", "vendor/gpui-pre-windows", "vendor/gpui-pre-apple", "vendor/xim-ctext"]
+exclude = ["vendor/iroh", "vendor/gpui-component", "vendor/gpui-pre-wgpu", "vendor/gpui-pre-linux", "vendor/gpui-pre-windows", "vendor/gpui-pre-apple", "vendor/xim-ctext", "vendor/wgpu-core"]
 resolver = "2"
 
 [workspace.package]
@@ -178,6 +178,12 @@ gpui-pre-apple = { path = "vendor/gpui-pre-apple" }
 # `expect`s the result, so an input method committing "ü" (0xFC) panicked the
 # IDE (vendor/xim-ctext/PATCHES.md).
 xim-ctext = { path = "vendor/xim-ctext" }
+# DESKTOP-2 (#EXP-2731): wgpu-core 30.0.1 whose surface acquire timeout is
+# settable (`present::set_frame_timeout`); upstream waits up to 1 s for the
+# previous frame's fence and 1 s more for the next image, so an X11 window
+# on the X server's fake 1 Hz vblank (display asleep, on no CRTC) blocked
+# the main thread 2.0 s per frame (vendor/wgpu-core/PATCHES.md).
+wgpu-core = { path = "vendor/wgpu-core" }
 # #EXP-2490: taffy 0.12.2 (the version gpui pins) whose flex container no
 # longer floors an item's intrinsic contribution by the CONTAINER's padding
 # + border (vendor/taffy/PATCHES.md; taffy 0.15 dropped it too): a 46 px

@@ -30,7 +30,7 @@ use x11rb::{
 };
 
 use std::{
-    cell::{Cell, RefCell}, ffi::c_void, fmt::Display, num::NonZeroU32, ptr::NonNull, rc::Rc, sync::Arc,
+    cell::{Cell, RefCell}, ffi::c_void, fmt::Display, num::NonZeroU32, ptr::NonNull, rc::Rc, sync::Arc, time::Instant,
 };
 
 use super::{X11Display, XINPUT_ALL_DEVICE_GROUPS, XINPUT_ALL_DEVICES};
@@ -285,6 +285,10 @@ pub struct X11WindowState {
     visibility: WindowVisibility,
     hovered: bool,
     force_render_after_recovery: bool,
+    // Exponential patch (DESKTOP-2): the last frame found no surface image
+    // in time; present it again, when `acquire_backoff` lets a frame draw.
+    present_again: bool,
+    acquire_backoff: crate::linux::acquire_backoff::AcquireBackoff,
     fullscreen: bool,
     client_side_decorations_supported: bool,
     decorations: WindowDecorations,
@@ -833,6 +837,11 @@ impl X11WindowState {
                     // wait for a (fake, 1 Hz) vblank on the main thread.
                     preferred_present_mode: Some(crate::linux::present_mode::SURFACE_PRESENT_MODE),
                 };
+                // Exponential patch (DESKTOP-2): an acquire waits at most
+                // this long on the main thread; `draw` skips the frame then.
+                gpui_wgpu::set_surface_acquire_timeout(
+                    crate::linux::acquire_backoff::ACQUIRE_TIMEOUT,
+                );
                 WgpuRenderer::new(gpu_context, &raw_window, config, compositor_gpu)?
             };
 
@@ -901,6 +910,8 @@ impl X11WindowState {
                 visibility: WindowVisibility::Hidden,
                 hovered: false,
                 force_render_after_recovery: false,
+                present_again: false,
+                acquire_backoff: Default::default(),
                 fullscreen: false,
                 maximized_vertical: false,
                 maximized_horizontal: false,
@@ -1245,6 +1256,17 @@ impl X11WindowStatePtr {
     }
 
     pub fn refresh(&self, mut request_frame_options: RequestFrameOptions) {
+        // Exponential patch (DESKTOP-2): while the surface hands out no
+        // images, frames wait for the backoff (the timer keeps ticking).
+        {
+            let mut state = self.state.borrow_mut();
+            if !state.acquire_backoff.may_draw(Instant::now()) {
+                drop(state);
+                self.frames.wake();
+                return;
+            }
+            request_frame_options.require_presentation |= std::mem::take(&mut state.present_again);
+        }
         let callback = self.callbacks.borrow_mut().request_frame.take();
         if let Some(mut fun) = callback {
             // Expose events can present a frame before the refresh timer runs,
@@ -1854,6 +1876,15 @@ impl PlatformWindow for X11Window {
         }
 
         renderer.draw(scene);
+
+        // Exponential patch (DESKTOP-2): no image within the acquire
+        // timeout: the frame was skipped, present it again later.
+        if renderer.take_acquire_timed_out() {
+            inner.acquire_backoff.timed_out(Instant::now());
+            inner.present_again = true;
+        } else {
+            inner.acquire_backoff.acquired();
+        }
 
         if renderer.needs_redraw() {
             inner.force_render_after_recovery = true;

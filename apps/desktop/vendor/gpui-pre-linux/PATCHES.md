@@ -288,10 +288,40 @@ acquire never waits for the display); the renderer falls back to FIFO where
 a surface lacks it (`WgpuRenderer::new` checks the surface's modes).
 Test: `present_mode::tests`.
 
+## A draw never waits for a surface image (DESKTOP-2, #EXP-2731)
+
+Marked `Exponential patch (DESKTOP-2)` in `src/linux/acquire_backoff.rs`
+(new), `src/linux.rs` and `src/linux/x11/window.rs`. Mailbox was not enough:
+0.14.206 (with it) still sent 26 "Main thread hung for 2.0 s" in two hours
+from the same machine, all 2000-2018 ms in `hrtimer_nanosleep`, the stack
+(symbolized by hand) gpui's X11 draw → wgpu → wgpu-hal's `acquire_texture`.
+Every one fired while the window had focus, so a window on another
+workspace or minimized (focus moves away) is ruled out; the screen asleep
+or locked with the IDE focused fits (Cinnamon turns the display off after
+30 min: no live CRTC, the fake 1 Hz vblank). An acquire waits for the
+image's previous fence and then for the image, up to wgpu's 1 s timeout
+each, on the main thread, whatever the present mode.
+
+- **`src/linux/x11/window.rs`:** the X11 window sets the process's acquire
+  timeout to `ACQUIRE_TIMEOUT` (16 ms per wait, vendor/wgpu-core
+  `set_frame_timeout` through gpui-pre-wgpu's `set_surface_acquire_timeout`)
+  before it creates its renderer. A `draw` whose acquire timed out
+  (`WgpuRenderer::take_acquire_timed_out`) drew nothing: `refresh` asks gpui
+  to present the last scene again (`require_presentation`, no re-render) on
+  a later tick.
+- **`src/linux/acquire_backoff.rs`:** `AcquireBackoff`: three timed-out
+  frames in a row retry on the next tick (a GPU briefly behind); after that
+  `refresh` lets a frame draw only after 100 ms, doubling up to 1 s, and
+  keeps the timer ticking meanwhile (`FrameDemand::wake`). A frame that gets
+  its image resets it. A window the display does not take blocks the main
+  thread at most 32 ms about once a second instead of 2 s per frame.
+- **Test:** `acquire_backoff::tests`, in the gate's vendored patch test
+  step.
+
 ## Packaging
 
 `Cargo.toml` stays the crates.io-normalised manifest. Dropped from the
 published crate: `Cargo.lock`, `Cargo.toml.orig`, `.cargo_vcs_info.json`,
-`.cargo-ok`. Tests: `cargo test -p gpui-pre-linux --lib -- uri_list input_shape pointer_left clipboard handed_activation frame_demand x11_connection background_priority input_frame`
+`.cargo-ok`. Tests: `cargo test -p gpui-pre-linux --lib -- uri_list input_shape pointer_left clipboard handed_activation frame_demand x11_connection background_priority input_frame present_mode acquire_backoff`
 from `apps/desktop` (the input shape and clipboard round-trip tests start a
 private Xvfb and are skipped without one).

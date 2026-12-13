@@ -10,6 +10,9 @@
 //! (GlitchTip DESKTOP-2, Linux Mint X11 on an RTX 4090). Mailbox replaces
 //! the queued image instead of waiting behind it, so an acquire never waits
 //! for the display; where a surface lacks it the renderer falls back to FIFO.
+//! Not enough on its own (#EXP-2731: 0.14.206 still hung 2.0 s): the acquire
+//! also waits for an image the presentation engine still holds, so
+//! `acquire_backoff` caps every wait and skips the frame instead.
 
 use gpui_wgpu::wgpu::PresentMode;
 

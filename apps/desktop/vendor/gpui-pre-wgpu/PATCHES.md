@@ -184,3 +184,19 @@ full redraw: `apps/desktop/crates/ui/src/lag_bench.rs`
 `animation_frames_redraw_only_the_animation` compares the kept frame with a
 full redraw pixel for pixel, and asserts that a hover's frames redraw ≤ 3 %
 of the window.
+
+## DESKTOP-2 (#EXP-2731): a frame without an image is skipped, not waited for
+
+Marked `Exponential patch (DESKTOP-2)` in `src/wgpu_renderer.rs` and
+`src/gpui_wgpu.rs`.
+
+- **`set_surface_acquire_timeout`:** sets how long every surface's
+  `get_current_texture` waits (process-wide, the vendored wgpu-core's
+  `present::set_frame_timeout`; wgpu's own is 1 s for the image's previous
+  fence plus 1 s for the image, on the drawing thread). gpui-pre-linux's
+  X11 window sets it short.
+- **`WgpuRenderer::take_acquire_timed_out`:** `draw` records a `Timeout`
+  (no image in time; nothing drawn, the kept frame untouched) apart from
+  `Occluded`, so the window can present the scene again later
+  (vendor/gpui-pre-linux/PATCHES.md, "A draw never waits for a surface
+  image").

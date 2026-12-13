@@ -113,6 +113,16 @@ struct PathRasterizationVertex {
     bounds: Bounds<ScaledPixels>,
 }
 
+/// Exponential patch (DESKTOP-2): how long every surface's
+/// `get_current_texture` waits for an image before it returns `Timeout`
+/// (`draw` then skips the frame, [`WgpuRenderer::take_acquire_timed_out`]),
+/// process-wide; wgpu's default is 1 s for the previous frame's fence and
+/// 1 s more for the image, on the drawing (main) thread.
+#[cfg(not(target_family = "wasm"))]
+pub fn set_surface_acquire_timeout(timeout: std::time::Duration) {
+    wgpu::wgc::present::set_frame_timeout(timeout);
+}
+
 pub struct WgpuSurfaceConfig {
     pub size: Size<DevicePixels>,
     pub transparent: bool,
@@ -319,6 +329,9 @@ pub struct WgpuRenderer {
     observed_error_generation: u64,
     last_surface_error: Option<String>,
     needs_redraw: bool,
+    /// Exponential patch (DESKTOP-2): the last `draw` found no image within
+    /// the acquire timeout and drew nothing.
+    acquire_timed_out: bool,
     /// Exponential patch (#EXP-2629): the last frame, kept in a texture of
     /// the surface's size and format (see `damage`), and what it shows.
     kept_texture: Option<wgpu::Texture>,
@@ -595,6 +608,7 @@ impl WgpuRenderer {
             observed_error_generation: 0,
             last_surface_error: None,
             needs_redraw: false,
+            acquire_timed_out: false,
             kept_texture: None,
             kept: KeptFrame::default(),
         })
@@ -1288,7 +1302,11 @@ impl WgpuRenderer {
                 surface.configure(&core.resources.device, &self.surface_config);
                 return false;
             }
-            wgpu::CurrentSurfaceTexture::Timeout | wgpu::CurrentSurfaceTexture::Occluded => {
+            wgpu::CurrentSurfaceTexture::Timeout => {
+                self.acquire_timed_out = true; // Exponential patch (DESKTOP-2)
+                return false;
+            }
+            wgpu::CurrentSurfaceTexture::Occluded => {
                 return false;
             }
             wgpu::CurrentSurfaceTexture::Validation => {
@@ -2448,6 +2466,13 @@ impl WgpuRenderer {
     /// Calling this method clears the flag.
     pub fn needs_redraw(&mut self) -> bool {
         std::mem::take(&mut self.needs_redraw)
+    }
+
+    /// Exponential patch (DESKTOP-2): whether the last `draw` skipped its
+    /// frame because no surface image came within the acquire timeout
+    /// ([`set_surface_acquire_timeout`]). Calling this clears the flag.
+    pub fn take_acquire_timed_out(&mut self) -> bool {
+        std::mem::take(&mut self.acquire_timed_out)
     }
 
     /// Recovers from a lost GPU device by recreating the renderer with a new context.

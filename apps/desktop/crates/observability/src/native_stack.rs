@@ -18,13 +18,22 @@
 //! the kernel says where: `/proc/self/task/<tid>/syscall` ends in its stack
 //! pointer and pc. The watchdog copies that thread's stack from the stack
 //! pointer up (`process_vm_readv` on its own process: a page that went away
-//! is an error, never a fault) and unwinds the copy by the binary's own CFI
-//! (`.eh_frame`, kept for panics in every build) through the binary and
-//! libc (x86_64, the `cfi` module). Where that finds nothing, the words that
-//! point into the text right after a call instruction are kept instead:
-//! the return addresses, plus the odd stale one a frame left in a local. A second read of the `syscall` file must find the same
-//! stack pointer, else the thread moved while it was copied and the sample
-//! is dropped.
+//! is an error, never a fault) and unwinds the copy by the CFI (`.eh_frame`)
+//! of every loaded object it can pin (x86_64, the `cfi` module): the binary,
+//! libc and the libraries in between, a GPU driver's too (#EXP-2731: its
+//! frames were missing between libc's sleep and wgpu). Where that finds
+//! nothing, the words that point into some object's text right after a call
+//! instruction are kept instead: the return addresses, plus the odd stale one
+//! a frame left in a local. A second read of the `syscall` file must find the
+//! same stack pointer, else the thread moved while it was copied and the
+//! sample is dropped.
+//!
+//! A release binary is stripped, so [`name`] also writes every frame as
+//! `object+0xoffset` (the address in the object's own ELF address space) and
+//! lists each object with its GNU build id ([`Named::modules`]): the frame
+//! symbolizes against the debug file uploaded for that build id
+//! (`addr2line -e <debug file> <offset>`; a non-leaf frame is a return
+//! address, one past its call).
 //!
 //! Elsewhere [`Target`] is never set and every call is a no-op.
 
@@ -206,8 +215,14 @@ pub fn sample(target: Target) -> Option<Frames> {
     // A walk starts in the binary only: a stale libc word right below the
     // first real frame would walk one frame longer than the real start.
     #[cfg(target_arch = "x86_64")]
-    if let Some(frames) = cfi::unwind(pc, &stack, |at| returns_into(text, at), candidates().filter(|(_, word)| in_exe(text, *word))) {
-        return Some(frames);
+    if let Some((frames, start)) = cfi::unwind(pc, &stack, |at| returns_into(text, at), candidates().filter(|(_, word)| in_exe(text, *word))) {
+        // #EXP-2731: a walk that started on a return address into the binary
+        // skipped the frames below it (a driver's, libc's): keep the words
+        // there that return into another object, leaf first.
+        return Some(match start {
+            Some(slot) => with_gap(&frames, candidates().take_while(|(at, _)| *at < slot).filter(|(_, word)| !in_exe(text, *word)).map(|(_, word)| word)),
+            None => frames,
+        });
     }
     let mut frames = Frames { pcs: [0; MAX_FRAMES], len: 1 };
     frames.pcs[0] = pc;
@@ -221,6 +236,19 @@ pub fn sample(target: Target) -> Option<Frames> {
 #[cfg(not(any(target_os = "macos", target_os = "linux")))]
 pub fn sample(_: Target) -> Option<Frames> {
     None
+}
+
+/// Pure: `frames` (leaf, then a walk) with `gap` between the leaf and the
+/// walk, up to [`MAX_FRAMES`].
+#[cfg_attr(not(all(target_os = "linux", target_arch = "x86_64")), allow(dead_code))]
+fn with_gap(frames: &Frames, gap: impl Iterator<Item = u64>) -> Frames {
+    let mut out = Frames { pcs: [0; MAX_FRAMES], len: 0 };
+    let walk = frames.as_slice();
+    for pc in walk.iter().take(1).copied().chain(gap).chain(walk.iter().skip(1).copied()).take(MAX_FRAMES) {
+        out.pcs[out.len] = pc;
+        out.len += 1;
+    }
+    out
 }
 
 /// Linux: a copy of a thread's stack from its stack pointer up.
@@ -257,7 +285,8 @@ fn returns_into(text: &[TextRange], at: u64) -> bool {
         return false;
     }
     // SAFETY: `start .. at` lies inside a mapped, read-only text segment of
-    // the binary or libc, both mapped for the process's life.
+    // the binary or of an object `text_ranges` pinned: mapped for the
+    // process's life.
     follows_call(unsafe { std::slice::from_raw_parts(start as *const u8, CALL_WINDOW as usize) })
 }
 
@@ -288,23 +317,24 @@ mod cfi {
     type Walker = (UnwinderX86_64<&'static [u8]>, CacheX86_64);
 
     /// Walks from (`pc`, `stack.sp`) and from each of the first candidate
-    /// starts; the longest walk wins.
-    pub(super) fn unwind(pc: u64, stack: &Stack<'_>, returns: impl Fn(u64) -> bool, candidates: impl Iterator<Item = (u64, u64)>) -> Option<Frames> {
+    /// starts; the longest walk wins, with the stack slot it started from
+    /// (`None`: the pc).
+    pub(super) fn unwind(pc: u64, stack: &Stack<'_>, returns: impl Fn(u64) -> bool, candidates: impl Iterator<Item = (u64, u64)>) -> Option<(Frames, Option<u64>)> {
         static WALKER: OnceLock<Option<Mutex<Walker>>> = OnceLock::new();
         let walker = WALKER.get_or_init(|| modules().map(|unwinder| Mutex::new((unwinder, CacheX86_64::new())))).as_ref()?;
         let mut walker = walker.lock().unwrap_or_else(|poison| poison.into_inner());
         let (unwinder, cache) = &mut *walker;
-        let mut best: Option<(usize, Frames)> = None;
-        let mut consider = |depth: usize, frames: Frames| {
-            if depth >= MIN_WALK && best.as_ref().is_none_or(|(most, _)| depth > *most) {
-                best = Some((depth, frames));
+        let mut best: Option<(usize, Frames, Option<u64>)> = None;
+        let mut consider = |depth: usize, frames: Frames, start: Option<u64>| {
+            if depth >= MIN_WALK && best.as_ref().is_none_or(|(most, _, _)| depth > *most) {
+                best = Some((depth, frames, start));
             }
         };
         let mut frames = Frames { pcs: [0; MAX_FRAMES], len: 1 };
         frames.pcs[0] = pc;
         let mut regs = UnwindRegsX86_64::new(pc, stack.sp, 0);
         let depth = walk(unwinder, cache, stack, &returns, FrameAddress::from_instruction_pointer(pc), &mut regs, &mut frames);
-        consider(depth, frames);
+        consider(depth, frames, None);
         for (slot, ret) in candidates.take(STARTS) {
             let Some(start) = FrameAddress::from_return_address(ret) else { continue };
             let mut frames = Frames { pcs: [0; MAX_FRAMES], len: 2 };
@@ -313,9 +343,9 @@ mod cfi {
             let bp = slot.checked_sub(8).and_then(|below| stack.read(below).ok()).unwrap_or(0);
             let mut regs = UnwindRegsX86_64::new(ret, slot + 8, bp);
             let depth = walk(unwinder, cache, stack, &returns, start, &mut regs, &mut frames);
-            consider(depth + 1, frames);
+            consider(depth + 1, frames, Some(slot));
         }
-        best.map(|(_, frames)| frames)
+        best.map(|(_, frames, start)| (frames, start))
     }
 
     /// Unwinds from `address` while each next frame returns right after a
@@ -339,8 +369,8 @@ mod cfi {
         walked
     }
 
-    /// The binary and libc as framehop modules: both stay mapped for the
-    /// process's life (a `dlopen`ed library may not, so none is taken).
+    /// The binary and every object [`super::text_ranges`] pinned as framehop
+    /// modules: all stay mapped for the process's life.
     fn modules() -> Option<UnwinderX86_64<&'static [u8]>> {
         let mut found: Vec<Module<&'static [u8]>> = Vec::new();
         unsafe extern "C" fn each(info: *mut libc::dl_phdr_info, _: libc::size_t, data: *mut libc::c_void) -> libc::c_int {
@@ -350,10 +380,13 @@ mod cfi {
             // SAFETY: as above, a NUL-terminated name or null.
             let name = if info.dlpi_name.is_null() { String::new() } else { unsafe { std::ffi::CStr::from_ptr(info.dlpi_name) }.to_string_lossy().into_owned() };
             let is_exe = name.is_empty();
-            if is_exe || super::is_libc(&name) {
+            // SAFETY: as above, `dlpi_phnum` headers.
+            let headers = unsafe { std::slice::from_raw_parts(info.dlpi_phdr, info.dlpi_phnum as usize) };
+            let pinned = headers.iter().any(|h| h.p_type == libc::PT_LOAD && h.p_flags & libc::PF_X != 0 && super::in_text(super::text_ranges(), info.dlpi_addr + h.p_vaddr));
+            if is_exe || pinned {
                 // SAFETY: `dlpi_phdr` points at `dlpi_phnum` headers of an
                 // object that stays mapped (the binary, libc).
-                let module = unsafe { module(if is_exe { "exe".into() } else { name }, info.dlpi_addr, std::slice::from_raw_parts(info.dlpi_phdr, info.dlpi_phnum as usize)) };
+                let module = unsafe { module(if is_exe { "exe".into() } else { name }, info.dlpi_addr, headers) };
                 found.extend(module);
             }
             0
@@ -410,12 +443,6 @@ mod cfi {
     }
 }
 
-/// Pure: a loaded object's path names libc.
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
-fn is_libc(path: &str) -> bool {
-    path.rsplit('/').next().is_some_and(|file| file.starts_with("libc.so"))
-}
-
 /// Linux: the most stack (from the stack pointer up) one sample copies.
 #[cfg(target_os = "linux")]
 const MAX_SCAN: usize = 512 * 1024;
@@ -424,37 +451,63 @@ const MAX_SCAN: usize = 512 * 1024;
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 const CALL_WINDOW: u64 = if cfg!(target_arch = "aarch64") { 4 } else { 7 };
 
-/// Linux: the executable mappings of the binary and libc, read once.
+/// Linux: the executable mappings of the binary and of every shared object
+/// loaded when first asked (the first hang's first sample: after the GPU
+/// driver loaded), each pinned so it can never be unmapped while the
+/// watchdog reads its text and CFI. An object that cannot be pinned (not
+/// one the loader knows) is left out.
 #[cfg(target_os = "linux")]
 fn text_ranges() -> &'static [TextRange] {
     static RANGES: std::sync::OnceLock<Vec<TextRange>> = std::sync::OnceLock::new();
     RANGES.get_or_init(|| {
-        let exe = std::fs::read_link("/proc/self/exe").ok();
+        let Some(exe) = std::fs::read_link("/proc/self/exe").ok() else { return Vec::new() };
         let maps = std::fs::read_to_string("/proc/self/maps").unwrap_or_default();
-        exe.map(|exe| text_mappings(&maps, &exe.to_string_lossy())).unwrap_or_default()
+        let mut pinned: std::collections::HashMap<String, bool> = std::collections::HashMap::new();
+        text_mappings(&maps, &exe.to_string_lossy())
+            .into_iter()
+            .filter(|(range, path)| range.exe || *pinned.entry(path.clone()).or_insert_with(|| pin(path)))
+            .map(|(range, _)| range)
+            .collect()
     })
 }
 
-/// Pure: `/proc/<pid>/maps` → the executable ranges mapped from `exe` or
-/// libc.
+/// Linux: keeps the loaded object at `path` mapped for the process's life
+/// (`RTLD_NOLOAD`: never loads one; `RTLD_NODELETE`: never unloads it).
+#[cfg(target_os = "linux")]
+fn pin(path: &str) -> bool {
+    let Ok(path) = std::ffi::CString::new(path) else { return false };
+    // SAFETY: a NUL-terminated path; NOLOAD only finds an object already
+    // loaded (no constructor runs), and the handle is deliberately kept.
+    !unsafe { libc::dlopen(path.as_ptr(), libc::RTLD_LAZY | libc::RTLD_NOLOAD | libc::RTLD_NODELETE) }.is_null()
+}
+
+/// Pure: `/proc/<pid>/maps` → the executable ranges mapped from a file,
+/// with the file (`exe`'s marked).
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
-fn text_mappings(maps: &str, exe: &str) -> Vec<TextRange> {
+fn text_mappings(maps: &str, exe: &str) -> Vec<(TextRange, String)> {
     maps.lines()
         .filter_map(|line| {
             let mut fields = line.split_whitespace();
             let range = fields.next()?;
             let perms = fields.next()?;
             let path = fields.nth(3)?;
-            if !perms.contains('x') || (path != exe && !is_libc(path)) {
+            if !perms.contains('x') || !path.starts_with('/') {
                 return None;
             }
             let (low, high) = range.split_once('-')?;
-            Some(TextRange { low: u64::from_str_radix(low, 16).ok()?, high: u64::from_str_radix(high, 16).ok()?, exe: path == exe })
+            Some((TextRange { low: u64::from_str_radix(low, 16).ok()?, high: u64::from_str_radix(high, 16).ok()?, exe: path == exe }, path.to_string()))
         })
         .collect()
 }
 
-/// One executable mapping: `low .. high`, of the binary itself or of libc.
+/// Pure: `at` lies in one of `text`'s ranges.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn in_text(text: &[TextRange], at: u64) -> bool {
+    text.iter().any(|range| at >= range.low && at < range.high)
+}
+
+/// One executable mapping: `low .. high`, of the binary itself or of a
+/// shared object.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 struct TextRange {
@@ -533,30 +586,57 @@ fn strip_pac(pc: u64) -> u64 {
 /// A sampled stack, named.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Named {
-    /// Leaf first: `function (file:line)` where known.
+    /// Leaf first: `function (file:line) @ object+0xoffset`, or only
+    /// `object+0xoffset` where no symbol names it (Linux; elsewhere the
+    /// name alone, or the raw address).
     pub frames: Vec<String>,
+    /// Each object a frame lies in, once, in order of first use:
+    /// `object build-id <hex>` (Linux).
+    pub modules: Vec<String>,
 }
 
 impl Named {
-    /// The innermost frame of our own code (`ui::…`, `sync::…`): who did it.
+    /// The innermost frame of our own code (`ui::…`, `sync::…`): who did
+    /// it, without its object offset.
     pub fn site(&self, ours: &[&str]) -> Option<&str> {
-        self.frames.iter().map(String::as_str).find(|frame| is_ours(frame, ours))
+        self.frames.iter().map(String::as_str).find(|frame| is_ours(frame, ours)).map(bare)
     }
 
     /// The innermost named frame (the syscall it sits in: `__open`,
-    /// `fsync`); a libc without symbols for its syscall wrappers (Ubuntu
-    /// 26.04's `clock_nanosleep`, #EXP-2756) leaves a bare address first, so
-    /// the first frame only when none has a name.
+    /// `fsync`), without its object offset; a libc without symbols for its
+    /// syscall wrappers (Ubuntu 26.04's `clock_nanosleep`, #EXP-2756) leaves
+    /// an unnamed frame (`0x…`, `object+0x…`) first, so the first frame only
+    /// when none has a name.
     pub fn leaf(&self) -> Option<&str> {
-        self.frames.iter().map(String::as_str).find(|frame| !frame.starts_with("0x")).or_else(|| self.frames.first().map(String::as_str))
+        self.frames.iter().map(String::as_str).find(|frame| !is_unnamed(frame)).or_else(|| self.frames.first().map(String::as_str)).map(bare)
     }
+}
+
+/// Pure: a frame no symbol names: a raw address or a lone
+/// `object+0xoffset`.
+fn is_unnamed(frame: &str) -> bool {
+    frame.starts_with("0x") || (!frame.contains(" @ ") && !frame.contains(' ') && frame.rsplit_once("+0x").is_some_and(|(_, hex)| !hex.is_empty() && hex.bytes().all(|b| b.is_ascii_hexdigit())))
+}
+
+/// Pure: a named frame without its ` @ object+0xoffset`.
+fn bare(frame: &str) -> &str {
+    frame.split(" @ ").next().unwrap_or(frame)
 }
 
 /// Names `pcs` from the binary's symbols. Slow the first time (it reads the
 /// symbol table): off the main thread only.
 pub fn name(pcs: &[u64]) -> Named {
+    let objects = loaded_objects();
+    let mut used: Vec<usize> = Vec::new();
     let mut frames = Vec::with_capacity(pcs.len());
     for (i, pc) in pcs.iter().enumerate() {
+        let place = objects.iter().position(|object| object.contains(*pc)).map(|index| {
+            if !used.contains(&index) {
+                used.push(index);
+            }
+            let object = &objects[index];
+            format!("{}+{:#x}", object.file, pc - object.base)
+        });
         // A return address points past the call: look up the call itself.
         let at = if i == 0 { *pc } else { pc.saturating_sub(1) };
         let mut names = Vec::new();
@@ -575,12 +655,95 @@ pub fn name(pcs: &[u64]) -> Named {
             }
             names.push(text);
         });
-        if names.is_empty() {
-            names.push(format!("{pc:#x}"));
+        match (names.first_mut(), place) {
+            (Some(first), Some(place)) => first.push_str(&format!(" @ {place}")),
+            (None, Some(place)) => names.push(place),
+            (None, None) => names.push(format!("{pc:#x}")),
+            (Some(_), None) => {}
         }
         frames.extend(names);
     }
-    Named { frames }
+    let modules = used.into_iter().map(|index| {
+        let object = &objects[index];
+        format!("{} build-id {}", object.file, object.build_id.as_deref().unwrap_or("none"))
+    });
+    Named { frames, modules: modules.collect() }
+}
+
+/// A loaded object: its file name, load bias (`dlpi_addr`: runtime address
+/// minus the ELF's own), executable ranges and GNU build id.
+#[derive(Clone, Debug, PartialEq)]
+struct Object {
+    file: String,
+    base: u64,
+    text: Vec<(u64, u64)>,
+    build_id: Option<String>,
+}
+
+impl Object {
+    fn contains(&self, at: u64) -> bool {
+        self.text.iter().any(|(low, high)| at >= *low && at < *high)
+    }
+}
+
+/// Linux: every object loaded now (the binary's file name from
+/// `/proc/self/exe`).
+#[cfg(target_os = "linux")]
+fn loaded_objects() -> Vec<Object> {
+    unsafe extern "C" fn each(info: *mut libc::dl_phdr_info, _: libc::size_t, data: *mut libc::c_void) -> libc::c_int {
+        // SAFETY: the loader hands a valid info, whose headers and segments
+        // stay mapped for the call; `data` is the `Vec` below.
+        let (info, found) = unsafe { (&*info, &mut *(data as *mut Vec<Object>)) };
+        // SAFETY: as above.
+        let headers = unsafe { std::slice::from_raw_parts(info.dlpi_phdr, info.dlpi_phnum as usize) };
+        // SAFETY: as above, a NUL-terminated name or null.
+        let path = if info.dlpi_name.is_null() { String::new() } else { unsafe { std::ffi::CStr::from_ptr(info.dlpi_name) }.to_string_lossy().into_owned() };
+        let text: Vec<(u64, u64)> = headers.iter().filter(|h| h.p_type == libc::PT_LOAD && h.p_flags & libc::PF_X != 0).map(|h| (info.dlpi_addr + h.p_vaddr, info.dlpi_addr + h.p_vaddr + h.p_memsz)).collect();
+        if text.is_empty() {
+            return 0;
+        }
+        let build_id = headers.iter().filter(|h| h.p_type == libc::PT_NOTE).find_map(|h| {
+            // SAFETY: a note segment of the object, mapped for the call.
+            gnu_build_id(unsafe { std::slice::from_raw_parts((info.dlpi_addr + h.p_vaddr) as *const u8, h.p_memsz as usize) })
+        });
+        found.push(Object { file: path.rsplit('/').next().unwrap_or_default().to_string(), base: info.dlpi_addr, text, build_id });
+        0
+    }
+    let mut found: Vec<Object> = Vec::new();
+    // SAFETY: `each` matches the callback's signature and only touches
+    // `found` through `data`.
+    unsafe { libc::dl_iterate_phdr(Some(each), (&mut found as *mut Vec<Object>).cast()) };
+    let exe = std::fs::read_link("/proc/self/exe").ok().and_then(|exe| exe.file_name().map(|file| file.to_string_lossy().into_owned()));
+    for object in found.iter_mut().filter(|object| object.file.is_empty()) {
+        object.file = exe.clone().unwrap_or_else(|| "exe".into());
+    }
+    found
+}
+
+#[cfg(not(target_os = "linux"))]
+fn loaded_objects() -> Vec<Object> {
+    Vec::new()
+}
+
+/// Pure: the GNU build id (`NT_GNU_BUILD_ID`) in an ELF note segment, as
+/// lowercase hex.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn gnu_build_id(mut notes: &[u8]) -> Option<String> {
+    let align = |n: usize| n.checked_add(3).map(|n| n & !3);
+    while notes.len() >= 12 {
+        let word = |at: usize| u32::from_ne_bytes(notes[at..at + 4].try_into().unwrap()) as usize;
+        let (name_len, desc_len, kind) = (word(0), word(4), word(8));
+        let name_end = align(name_len)?.checked_add(12)?;
+        let desc_end = name_end.checked_add(align(desc_len)?)?;
+        if desc_end > notes.len() {
+            return None;
+        }
+        if kind == 3 && name_len == 4 && &notes[12..16] == b"GNU\0" {
+            return Some(notes[name_end..name_end + desc_len].iter().map(|byte| format!("{byte:02x}")).collect());
+        }
+        notes = &notes[desc_end..];
+    }
+    None
 }
 
 /// Pure: whether a demangled frame name is in one of `ours` (module-path
@@ -618,12 +781,17 @@ mod tests {
                 "<ui::shell::Shell as gpui::Render>::render (shell.rs:12)".into(),
                 "gpui::window::Window::draw".into(),
             ],
+            modules: Vec::new(),
         };
         assert_eq!(named.leaf(), Some("__open"));
         // #EXP-2756: a libc syscall wrapper without a symbol is skipped.
-        let unnamed = Named { frames: vec!["0x76796e0b4712".into(), "std::sys::thread::unix::sleep::nanosleep (thread/unix.rs:566)".into()] };
+        let unnamed = Named { frames: vec!["0x76796e0b4712".into(), "std::sys::thread::unix::sleep::nanosleep (thread/unix.rs:566)".into()], modules: Vec::new() };
         assert_eq!(unnamed.leaf(), Some("std::sys::thread::unix::sleep::nanosleep (thread/unix.rs:566)"));
-        assert_eq!(Named { frames: vec!["0x1".into()] }.leaf(), Some("0x1"));
+        assert_eq!(Named { frames: vec!["0x1".into()], modules: Vec::new() }.leaf(), Some("0x1"));
+        // #EXP-2731: the same with object offsets.
+        let placed = Named { frames: vec!["libc.so.6+0xe8712".into(), "std::sys::thread::unix::sleep::nanosleep (thread/unix.rs:566) @ exp-desktop+0x1234".into()], modules: Vec::new() };
+        assert_eq!(placed.leaf(), Some("std::sys::thread::unix::sleep::nanosleep (thread/unix.rs:566)"));
+        assert_eq!(Named { frames: vec!["libc.so.6+0xe8712".into()], modules: Vec::new() }.leaf(), Some("libc.so.6+0xe8712"));
         assert_eq!(named.site(&["ui", "sync"]), Some("<ui::shell::Shell as gpui::Render>::render (shell.rs:12)"));
         assert_eq!(named.site(&["sync"]), None);
         // A crate name that is only a prefix of another is not ours.
@@ -653,10 +821,107 @@ mod tests {
 7ffd00000000-7ffd00021000 rw-p 00000000 00:00 0 [stack]
 7ffd00100000-7ffd00102000 r-xp 00000000 00:00 0 [vdso]
 ";
+        let lib = "/usr/lib/x86_64-linux-gnu/libnvidia-glcore.so.580.95.05";
+        let maps = format!("{maps}7f1000000000-7f1002000000 r-xp 00000000 103:02 91 {lib}\n");
         assert_eq!(
-            text_mappings(maps, "/opt/exp/exp-desktop"),
-            vec![TextRange { low: 0x5555_0010_0000, high: 0x5555_0200_0000, exe: true }, TextRange { low: 0x7f00_0000_0000, high: 0x7f00_0010_0000, exe: false }]
+            text_mappings(&maps, "/opt/exp/exp-desktop"),
+            vec![
+                (TextRange { low: 0x5555_0010_0000, high: 0x5555_0200_0000, exe: true }, "/opt/exp/exp-desktop".to_string()),
+                (TextRange { low: 0x7f00_0000_0000, high: 0x7f00_0010_0000, exe: false }, "/usr/lib/x86_64-linux-gnu/libc.so.6".to_string()),
+                (TextRange { low: 0x7f10_0000_0000, high: 0x7f10_0200_0000, exe: false }, lib.to_string()),
+            ]
         );
+        let text: Vec<TextRange> = text_mappings(&maps, "/opt/exp/exp-desktop").into_iter().map(|(range, _)| range).collect();
+        assert!(in_text(&text, 0x7f10_0000_1234));
+        assert!(!in_text(&text, 0x7f10_0200_0000));
+    }
+
+    #[test]
+    fn a_note_segment_names_its_gnu_build_id() {
+        let note = |kind: u32, name: &[u8], desc: &[u8]| {
+            let mut out = Vec::new();
+            out.extend((name.len() as u32).to_ne_bytes());
+            out.extend((desc.len() as u32).to_ne_bytes());
+            out.extend(kind.to_ne_bytes());
+            out.extend(name);
+            out.resize(out.len().next_multiple_of(4), 0);
+            out.extend(desc);
+            out.resize(out.len().next_multiple_of(4), 0);
+            out
+        };
+        // An ABI tag first, then the build id.
+        let mut notes = note(1, b"GNU\0", &[0, 0, 0, 0, 3, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0]);
+        notes.extend(note(3, b"GNU\0", &[0xde, 0xad, 0xbe, 0xef, 0x01]));
+        assert_eq!(gnu_build_id(&notes).as_deref(), Some("deadbeef01"));
+        assert_eq!(gnu_build_id(&note(1, b"GNU\0", &[0; 16])), None);
+        assert_eq!(gnu_build_id(&notes[..20]), None, "a cut note is no build id");
+    }
+
+    #[test]
+    fn the_gap_below_a_walk_goes_between_the_leaf_and_the_walk() {
+        let mut frames = Frames { pcs: [0; MAX_FRAMES], len: 3 };
+        frames.pcs[..3].copy_from_slice(&[1, 10, 11]);
+        assert_eq!(with_gap(&frames, [5, 6].into_iter()).as_slice(), [1, 5, 6, 10, 11]);
+        assert_eq!(with_gap(&frames, std::iter::empty()).as_slice(), [1, 10, 11]);
+        let full = with_gap(&frames, std::iter::repeat(7).take(MAX_FRAMES));
+        assert_eq!(full.len, MAX_FRAMES);
+        assert_eq!(full.pcs[0], 1);
+    }
+
+    /// #EXP-2731: every frame says which object it lies in and where, and
+    /// each object comes with its build id, so a stripped release stack
+    /// symbolizes against the uploaded debug file.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn frames_name_their_object_offset_and_build_id() {
+        #[inline(never)]
+        fn exp_2731_here() -> u64 {
+            exp_2731_here as fn() -> u64 as usize as u64
+        }
+        let pc = std::hint::black_box(exp_2731_here()) + 1;
+        let named = name(&[pc, libc::getpid as unsafe extern "C" fn() -> libc::pid_t as usize as u64 + 1]);
+        let exe = std::fs::read_link("/proc/self/exe").unwrap().file_name().unwrap().to_string_lossy().into_owned();
+        let objects = loaded_objects();
+        let own = objects.iter().find(|object| object.contains(pc)).expect("the test binary");
+        assert_eq!(own.file, exe);
+        assert!(named.frames[0].ends_with(&format!(" @ {exe}+{:#x}", pc - own.base)), "{:#?}", named.frames);
+        assert!(named.frames.iter().any(|frame| frame.contains("libc.so.6+0x")), "{:#?}", named.frames);
+        assert_eq!(named.modules.len(), 2, "{:#?}", named.modules);
+        assert!(named.modules[0].starts_with(&format!("{exe} build-id ")), "{:#?}", named.modules);
+        assert!(named.modules[1].starts_with("libc.so.6 build-id ") && !named.modules[1].ends_with(" none"), "{:#?}", named.modules);
+        assert_eq!(named.leaf(), named.frames[0].split(" @ ").next());
+    }
+
+    /// #EXP-2731: a stack that runs through another shared object (here
+    /// libgcc_s's unwinder calling back into the binary, as a GPU driver
+    /// sits between wgpu and libc's sleep) keeps that object's frames.
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[test]
+    fn a_stack_through_another_object_keeps_its_frames() {
+        use std::sync::mpsc;
+        #[inline(never)]
+        fn exp_2731_asleep_under_libgcc(target: mpsc::Sender<Target>) {
+            let mut once = Some(target);
+            backtrace::trace(|_| {
+                if let Some(target) = once.take() {
+                    target.send(Target::current().unwrap()).unwrap();
+                    std::thread::sleep(std::time::Duration::from_millis(600));
+                }
+                false
+            });
+            std::hint::black_box(());
+        }
+        let (target_tx, target_rx) = mpsc::channel();
+        let thread = std::thread::spawn(move || exp_2731_asleep_under_libgcc(target_tx));
+        let target = target_rx.recv().unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        let frames = sample(target).expect("sampled");
+        thread.join().unwrap();
+        let named = name(frames.as_slice());
+        assert!(named.leaf().is_some_and(|leaf| leaf.contains("nanosleep")), "{:#?}", named.frames);
+        assert!(named.frames.iter().any(|frame| frame.contains("libgcc_s.so.1+0x")), "{:#?}", named.frames);
+        assert!(named.modules.iter().any(|module| module.starts_with("libgcc_s.so.1 build-id ")), "{:#?}", named.modules);
+        assert!(named.frames.iter().any(|frame| frame.contains("exp_2731_asleep_under_libgcc")), "{:#?}", named.frames);
     }
 
     #[test]
