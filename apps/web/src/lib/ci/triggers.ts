@@ -6,9 +6,9 @@
 // gets its own run. Fire and forget: a webhook answers before the forge
 // read of `.exponential/ci.json`.
 
-import { and, eq, inArray } from "drizzle-orm"
+import { and, desc, eq, inArray } from "drizzle-orm"
 import { db } from "@/db/connection"
-import { pullRequests, repositories } from "@/db/schema"
+import { ciRuns, pullRequests, repositories } from "@/db/schema"
 import { LIVE_PR_STATES } from "@/lib/pr-merge-guard"
 import { isTrainBranch } from "@/lib/merge-train/commit-checks"
 import { startRun } from "@/lib/ci/runs"
@@ -144,6 +144,44 @@ export function onEcodePullRequestOpened(args: { repositoryId: string; number: n
         base: args.base,
         pullRequestId: pr?.id ?? null,
         fork: false,
+      })
+    })()
+  )
+}
+
+/** #FEED-307 follow-up (merge-train sweep 2026-12-13): a retarget voids the
+ *  required runs that started before it (`baseChecks`), but nothing re-ran
+ *  them: a green PR whose stack parent landed (EXP-324's retarget) or one
+ *  retargeted by hand waited `checks` for ever. So a live PR whose base
+ *  changed gets its `pull_request` run again at its newest planned head, on
+ *  the new base (`rerunOf` passes the one-run-per-commit rule). A run already
+ *  planned since the change is enough. */
+export function onPullRequestRetargeted(args: { pullRequestId: string }): void {
+  fire(
+    (async () => {
+      const [pr] = await db
+        .select({ repositoryId: pullRequests.repositoryId, base: pullRequests.base, state: pullRequests.state, changedAt: pullRequests.mergeBaseChangedAt })
+        .from(pullRequests)
+        .where(eq(pullRequests.id, args.pullRequestId))
+        .limit(1)
+      if (!pr || !pr.changedAt || !(LIVE_PR_STATES as readonly string[]).includes(pr.state)) return
+      const [last] = await db
+        .select({ id: ciRuns.id, sha: ciRuns.sha, ref: ciRuns.ref, title: ciRuns.title, createdAt: ciRuns.createdAt })
+        .from(ciRuns)
+        .where(and(eq(ciRuns.pullRequestId, args.pullRequestId), eq(ciRuns.trigger, `pull_request`)))
+        .orderBy(desc(ciRuns.createdAt))
+        .limit(1)
+      if (!last || last.createdAt >= pr.changedAt) return
+      await startRun({
+        repositoryId: pr.repositoryId,
+        sha: last.sha,
+        trigger: `pull_request`,
+        ref: last.ref,
+        base: pr.base,
+        pullRequestId: args.pullRequestId,
+        fork: false,
+        rerunOf: last.id,
+        title: last.title,
       })
     })()
   )

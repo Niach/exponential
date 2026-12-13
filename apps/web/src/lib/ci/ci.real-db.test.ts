@@ -187,6 +187,54 @@ describe.skipIf(!ready.ok)(`eCode CI`, { timeout: 30_000 }, () => {
     expect(oldCommitRows).toEqual([])
   })
 
+  // #FEED-307 follow-up: a retarget voids the green runs before it; the PR
+  // gets its run again on the new base instead of waiting `checks` for ever.
+  it(`a retargeted PR plans its pull_request run again, once`, async () => {
+    const f = await fixture()
+    const [pr] = await db
+      .insert(pullRequests)
+      .values({ teamId: f.teamId, repositoryId: f.repositoryId, number: 8, url: `https://github.com/org/${f.slug}/pull/8`, title: `t`, head: `feat`, base: `parent` })
+      .returning({ id: pullRequests.id })
+    const sha = `f`.repeat(40)
+    const first = (await runs.startRun({ repositoryId: f.repositoryId, sha, trigger: `pull_request`, ref: `feat`, base: `parent`, pullRequestId: pr!.id, fork: false, file: PIPELINE })) as { runId: string }
+    setForgeForTests(() =>
+      partialForgeForTests({
+        kind: `github`,
+        requiredChecks: async () => [],
+        reportStatus: async () => {},
+        readFile: async () => JSON.stringify(PIPELINE),
+        listFiles: async () => null,
+      })
+    )
+    try {
+      const { applyPullRequestBase } = await import(`@/lib/integrations/pr-sync`)
+      const { drainCiTriggers } = await import(`@/lib/ci/triggers`)
+      await applyPullRequestBase({ pullRequestId: pr!.id, base: `main` })
+      await drainCiTriggers()
+      const prRuns = async () =>
+        db.select({ id: ciRuns.id, sha: ciRuns.sha, rerunOf: ciRuns.rerunOf }).from(ciRuns).where(eq(ciRuns.pullRequestId, pr!.id)).orderBy(asc(ciRuns.createdAt))
+      const after = await prRuns()
+      expect(after).toHaveLength(2)
+      expect(after[1]).toMatchObject({ sha, rerunOf: first.runId })
+      // A second write of the same base changes nothing; a run since the change is enough.
+      await applyPullRequestBase({ pullRequestId: pr!.id, base: `main` })
+      const { onPullRequestRetargeted } = await import(`@/lib/ci/triggers`)
+      onPullRequestRetargeted({ pullRequestId: pr!.id })
+      await drainCiTriggers()
+      expect(await prRuns()).toHaveLength(2)
+    } finally {
+      setForgeForTests(() =>
+        partialForgeForTests({
+          kind: `github`,
+          requiredChecks: async () => [],
+          reportStatus: async () => {},
+          readFile: async () => null,
+          listFiles: async () => null,
+        })
+      )
+    }
+  })
+
   // #EXP-2192: a landed train's fast-forward pushes the very commit its
   // `merge_train` run tested: one run per landing, not two.
   it(`a push of a sha the train's run tested (green or running) plans no second run`, async () => {

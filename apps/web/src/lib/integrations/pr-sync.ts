@@ -1448,20 +1448,26 @@ export async function applyPullRequestBase(opts: {
   pullRequestId: string
   base: string
 }): Promise<{ txid: number }> {
-  return db.transaction(async (tx) => {
+  const result = await db.transaction(async (tx) => {
     const txid = await generateTxId(tx)
     const [row] = await tx
       .select()
       .from(pullRequests)
       .where(eq(pullRequests.id, opts.pullRequestId))
       .limit(1)
-    if (!row || row.base === opts.base) return { txid }
+    if (!row || row.base === opts.base) return { txid, changed: false }
     const basePullRequestId = await writeBaseInTx(tx, row, opts.base)
     if (row.state === `merged` && (await prLandedInTx(tx, { ...row, base: opts.base, basePullRequestId }))) {
       await applyLandedInTx(tx, row, null)
     }
-    return { txid }
+    return { txid, changed: true }
   })
+  // #FEED-307: the runs before the retarget no longer count; plan them again.
+  if (result.changed) {
+    const { onPullRequestRetargeted } = await import(`@/lib/ci/triggers`)
+    onPullRequestRetargeted({ pullRequestId: opts.pullRequestId })
+  }
+  return { txid: result.txid }
 }
 
 /**
