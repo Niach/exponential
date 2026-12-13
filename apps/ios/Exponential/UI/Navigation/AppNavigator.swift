@@ -778,9 +778,12 @@ struct MainNavigator: View {
         .onChange(of: appIconBadgeCount, initial: true) { _, count in
             UNUserNotificationCenter.current().setBadgeCount(count)
         }
-        // #EXP-1830: the Needs you widget's rows (every team), newest first.
-        .onChange(of: widgetNeedsYou, initial: true) { _, rows in
-            HomeWidgetsPublisher.shared.setNeedsYou(rows, accountId: deps.auth.activeAccountId)
+        // #EXP-1830: the Needs you widget's rows (every team), newest first;
+        // #EXP-2761: off the lists' own read, so every sync redraws it.
+        .task(id: "\(deps.auth.activeAccountId ?? "")/\(deps.auth.userId ?? "")") {
+            await HomeWidgetsPublisher.shared.follow(
+                sessionLists, me: deps.auth.userId, accountId: deps.auth.activeAccountId
+            )
         }
         .onAppear {
             if markdownLinks == nil {
@@ -1110,12 +1113,6 @@ struct MainNavigator: View {
                 installs: deps.installTrust.snapshot(deps.auth.activeAccountId ?? "").waitingRows
             ).total,
         ])
-    }
-
-    /// #EXP-1830 (home-widgets.json `needs-you`): THE Needs you rows over
-    /// every team of the active account, newest first.
-    private var widgetNeedsYou: [NeedsYou.Row] {
-        sessionLists.needsYou(me: deps.auth.userId, now: badgeNow)
     }
 
     /// EXP-1210: the root a bar entry (or a link to its destination) lands

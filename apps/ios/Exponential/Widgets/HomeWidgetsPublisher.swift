@@ -12,9 +12,12 @@ private let logger = Logger(subsystem: "at.exponential", category: "HomeWidgets"
 /// #EXP-1830 (home-widgets.json DATA): keeps the home screen widgets'
 /// snapshot current. One observation of the ACTIVE account's teams, boards,
 /// statuses and open issues (throttled: an issue row moves often), plus the
-/// Needs you rows the navigator folds (`setNeedsYou`); every change writes
+/// Needs you rows the session lists fold (`follow`); every change writes
 /// `HomeWidgets.Snapshot` into the app group and reloads the timelines.
-/// Signed out = the signed-out snapshot.
+/// Signed out = the signed-out snapshot. #EXP-2761 (Danny 2026-12-13): the
+/// rows carry their OPENED titles; only a card this install could not open
+/// reads `copy.sealedRow`. The file is readable after the first unlock only,
+/// and no title is ever logged.
 @MainActor
 final class HomeWidgetsPublisher {
     static let shared = HomeWidgetsPublisher()
@@ -28,6 +31,8 @@ final class HomeWidgetsPublisher {
     /// The rows the navigator last pushed, and its account: an account switch
     /// keeps rows the new navigator pushed before `refresh` rebinds.
     private var needsYou: [HomeWidgets.Snapshot.NeedsYouItem] = []
+    /// The roots of the rows whose card this install could not open.
+    private var lockedRootIds: [String] = []
     private var needsYouAccountId: String?
 
     /// Reconcile with the auth state (call when the accounts may have changed).
@@ -58,8 +63,43 @@ final class HomeWidgetsPublisher {
         }
     }
 
-    /// THE Needs you rows of the active account (every team), newest first.
-    func setNeedsYou(_ rows: [NeedsYou.Row], accountId: String?) {
+    /// #EXP-2761: keeps the Needs you rows current off the session lists'
+    /// own read (every sync landing, and the minute: a stuck PR row follows
+    /// the clock), never the navigator's redraws, until cancelled.
+    func follow(_ lists: SessionListsModel, me: String?, accountId: String?) async {
+        while !Task.isCancelled {
+            let (changed, signal) = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
+            let (rows, locked) = withObservationTracking {
+                (lists.needsYou(me: me, now: Date()), lists.lockedWaitIds)
+            } onChange: {
+                signal.yield()
+            }
+            setNeedsYou(rows, lockedWaitIds: locked, accountId: accountId)
+            let minute = Task {
+                try? await Task.sleep(for: .seconds(60))
+                signal.yield()
+            }
+            for await _ in changed { break }
+            minute.cancel()
+        }
+    }
+
+    /// THE Needs you rows of the active account (every team), newest first;
+    /// a row whose card is in `lockedWaitIds` is withheld.
+    func setNeedsYou(_ rows: [NeedsYou.Row], lockedWaitIds: Set<String>, accountId: String?) {
+        let (items, locked) = Self.needsYouItems(rows, lockedWaitIds: lockedWaitIds)
+        guard items != needsYou || locked != lockedRootIds || accountId != needsYouAccountId else { return }
+        needsYou = items
+        lockedRootIds = locked
+        needsYouAccountId = accountId
+        write()
+    }
+
+    /// The snapshot's Needs you items (their OPENED titles) and the roots of
+    /// the rows whose card is in `lockedWaitIds`.
+    nonisolated static func needsYouItems(
+        _ rows: [NeedsYou.Row], lockedWaitIds: Set<String>
+    ) -> (items: [HomeWidgets.Snapshot.NeedsYouItem], lockedRootIds: [String]) {
         let items = rows.map { row in
             HomeWidgets.Snapshot.NeedsYouItem(
                 row: HomeWidgets.NeedsYouInput(
@@ -70,10 +110,8 @@ final class HomeWidgetsPublisher {
                 createdAtMs: SessionTree.ms(row.createdAt) ?? 0
             )
         }
-        guard items != needsYou || accountId != needsYouAccountId else { return }
-        needsYou = items
-        needsYouAccountId = accountId
-        write()
+        let locked = Set(rows.filter { lockedWaitIds.contains($0.messageId) }.map(\.rootId)).sorted()
+        return (items, locked)
     }
 
     private func stop() {
@@ -95,8 +133,8 @@ final class HomeWidgetsPublisher {
                 issues: lists.issues,
                 statusGlyphs: lists.statusGlyphs,
                 needsYou: needsYouAccountId == boundAccountId
-                    ? HomeWidgets.sealed(needsYou, sealedRootIds: lists.sealedRootIds) : [],
-                sealedRootIds: lists.sealedRootIds,
+                    ? HomeWidgets.sealed(needsYou, sealedRootIds: lockedRootIds) : [],
+                sealedRootIds: needsYouAccountId == boundAccountId ? lockedRootIds : [],
                 glyphs: Self.glyphs
             )
         } else if boundAccountId != nil {
@@ -130,10 +168,9 @@ final class HomeWidgetsPublisher {
         let statuses: [HomeWidgets.Status]
         let issues: [HomeWidgets.Issue]
         let statusGlyphs: [String: String]
-        let sealedRootIds: [String]
     }
 
-    nonisolated private static let tables = ["teams", "boards", "issue_statuses", "issues", "sessions"]
+    nonisolated private static let tables = ["teams", "boards", "issue_statuses", "issues"]
 
     nonisolated private static func read(_ db: Database) throws -> Lists {
         let teams = try TeamEntity.fetchAll(db)
@@ -141,10 +178,6 @@ final class HomeWidgetsPublisher {
         let statusRows = try IssueStatusEntity.fetchAll(db)
         // #ERR-26: a widget row never draws the description.
         let issues = try IssueEntity.withoutDescription(db).fetchAll(db)
-        let sealedRootIds = try String.fetchAll(db, sql: """
-            SELECT "id" FROM "sessions"
-            WHERE "parent_id" IS NULL AND ("seal_public_key" IS NOT NULL OR "sealed_title" IS NOT NULL)
-            """)
         let boardTeam = Dictionary(boards.map { ($0.id, $0.teamId) }, uniquingKeysWith: { first, _ in first })
         let rowsByTeam = Dictionary(grouping: statusRows, by: \.teamId)
         let sortOrders = Dictionary(statusRows.map { ($0.id, $0.sortOrder ?? 0) }, uniquingKeysWith: { first, _ in first })
@@ -200,8 +233,7 @@ final class HomeWidgetsPublisher {
             },
             statuses: statuses.values.sorted { $0.id < $1.id },
             issues: open,
-            statusGlyphs: glyphs,
-            sealedRootIds: sealedRootIds
+            statusGlyphs: glyphs
         )
     }
 

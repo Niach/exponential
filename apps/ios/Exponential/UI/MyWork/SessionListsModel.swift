@@ -63,6 +63,9 @@ final class SessionListsModel {
     /// #FEED-191: `NeedsYou.rows`' input off the same rows, by team (its ages
     /// follow the clock, so the fold runs in the view).
     private(set) var needsYouInputs: [String: NeedsYouInput] = [:]
+    /// #EXP-2761: the waiting cards this install could not open (no tree
+    /// key): the Needs you widget withholds only their rows.
+    private(set) var lockedWaitIds: Set<String> = []
     /// #EXP-1714: the synced teams' ids and the viewer: their own rows of an
     /// unsynced (personal) team count in Needs you, in no team.
     private(set) var syncedTeamIds: Set<String> = []
@@ -296,6 +299,7 @@ final class SessionListsModel {
         rootStatus = [:]
         rootStarter = [:]
         needsYouInputs = [:]
+        lockedWaitIds = []
         syncedTeamIds = []
         viewerId = nil
         chatRoots = [:]
@@ -345,6 +349,7 @@ final class SessionListsModel {
         var rootStatus: [String: String]
         var rootStarter: [String: String]
         var needsYouInputs: [String: NeedsYouInput]
+        var lockedWaitIds: Set<String>
         var syncedTeamIds: Set<String>
         var viewerId: String?
         var chatRoots: [String: ChatRootEntry]
@@ -379,6 +384,7 @@ final class SessionListsModel {
         rootStatus = derived.rootStatus
         rootStarter = derived.rootStarter
         needsYouInputs = derived.needsYouInputs
+        lockedWaitIds = derived.lockedWaitIds
         syncedTeamIds = derived.syncedTeamIds
         viewerId = derived.viewerId
         chatRoots = derived.chatRoots
@@ -567,6 +573,7 @@ final class SessionListsModel {
                 uniquingKeysWith: { a, _ in a }
             ),
             needsYouInputs: needsYouInputs(rows),
+            lockedWaitIds: Set(rows.messages.filter(\.isLocked).map(\.id)),
             // #EXP-1714: `mergeModes` is keyed by every synced `teams` row.
             syncedTeamIds: Set(rows.mergeModes.keys),
             viewerId: userId,

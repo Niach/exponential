@@ -379,9 +379,10 @@ public enum HomeWidgets {
         }
     }
 
-    /// PRIVACY: the snapshot's needs-you items with every encrypted chat's
-    /// text already `copy.sealedRow`, so no card text of a sealed root ever
-    /// lands in the app group (the widget's own sealing stays as a second line).
+    /// PRIVACY: the snapshot's needs-you items with each withheld root's text
+    /// already `copy.sealedRow` (#EXP-2761: the roots whose card the app could
+    /// not open), so no such row's text lands in the app group (the widget's
+    /// own sealing stays as a second line).
     public static func sealed(
         _ items: [Snapshot.NeedsYouItem], sealedRootIds: [String]
     ) -> [Snapshot.NeedsYouItem] {
@@ -413,7 +414,9 @@ public enum HomeWidgets {
         return try? JSONDecoder().decode(Snapshot.self, from: data)
     }
 
-    /// Writes the snapshot; false = unchanged (nothing to reload).
+    /// Writes the snapshot; false = unchanged (nothing to reload). #EXP-2761:
+    /// it holds opened chat titles, so the file is readable only after the
+    /// first unlock since boot (the widget reads it from then on).
     @discardableResult
     public static func writeSnapshot(_ snapshot: Snapshot) -> Bool {
         guard let url = snapshotURL else { return false }
@@ -421,7 +424,7 @@ public enum HomeWidgets {
         encoder.outputFormatting = .sortedKeys
         guard let data = try? encoder.encode(snapshot) else { return false }
         if let old = try? Data(contentsOf: url), old == data { return false }
-        return (try? data.write(to: url, options: .atomic)) != nil
+        return (try? data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])) != nil
     }
 
     // MARK: - Taps (app-shortcuts.json OPENING: the back stack rule)
