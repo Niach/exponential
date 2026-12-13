@@ -128,6 +128,42 @@ class LiveActivityNotifier @Inject constructor(
         }
     }
 
+    /**
+     * #EXP-2760: a Live Update ends only on an `end` push, so a lost one left
+     * a chip (`PR #165`) up for days. Run once the foreground sync caught up:
+     * an ongoing one whose session the local store saw reach `done` after it
+     * was posted is removed; one no signed-in store knows, posted more than
+     * [UNKNOWN_STALE_MS] ago, too.
+     */
+    suspend fun reconcile(nowMs: Long = System.currentTimeMillis()) {
+        val manager = context.getSystemService(NotificationManager::class.java) ?: return
+        val live = runCatching { manager.activeNotifications.toList() }.getOrDefault(emptyList())
+            .filter { it.notification.channelId == CHANNEL_ID && it.isOngoing }
+        if (live.isEmpty()) return
+        val wanted = live.mapTo(HashSet()) { it.id }
+        val sessions = HashMap<Int, com.exponential.app.data.db.SessionEntity>()
+        for (account in auth.accounts.value.filter { it.token != null }) {
+            runCatching {
+                val dao = dbs.database(account.id).sessionDao()
+                val ids = dao.allIds().filter { notificationId(it) in wanted }
+                if (ids.isNotEmpty()) dao.pageByIds(ids).forEach { sessions[notificationId(it.id)] = it }
+            }.onFailure { Log.w(TAG, "reconcile read failed: ${it.javaClass.simpleName}") }
+        }
+        for (posted in live) {
+            val session = sessions[posted.id]
+            val stale = if (session != null) {
+                val updatedAt = com.exponential.app.domain.WireTimestamps.parseEpochMs(session.updatedAt) ?: 0L
+                LiveActivity.phase(session.status, session.needsInput, false) == "done" && updatedAt >= posted.postTime
+            } else {
+                nowMs - posted.postTime > UNKNOWN_STALE_MS
+            }
+            if (stale) {
+                Log.i(TAG, "removing a stale Live Update (${if (session != null) "session done" else "unknown session"})")
+                manager.cancel(posted.tag, posted.id)
+            }
+        }
+    }
+
     /** The session's title opened locally (the push's account, its tree key held), else null. */
     private fun localTitle(sessionId: String, userId: String?): String? = runCatching {
         val accountId = when (val account = PushDeepLinks.resolveAccount(auth.accounts.value, auth.activeAccountId.value, userId)) {
@@ -169,6 +205,8 @@ class LiveActivityNotifier @Inject constructor(
         private const val PROGRESS_MAX = 100
         private const val LOOKUP_MS = 2_000L
         private val DISMISS_MS = LiveActivity.DISMISS_MINUTES * 60_000L
+        /** #EXP-2760: an ongoing Live Update of a session no local store knows. */
+        private const val UNKNOWN_STALE_MS = 24 * 60 * 60_000L
 
         /** One notification per session, apart from that session's pushes. */
         fun notificationId(sessionId: String): Int = "live-activity:$sessionId".hashCode()

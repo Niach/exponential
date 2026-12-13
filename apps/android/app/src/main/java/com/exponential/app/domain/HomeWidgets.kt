@@ -130,7 +130,9 @@ object HomeWidgets {
 
     private val KIND_ICON = mapOf("plan" to ICON_PLAN, "question" to ICON_QUESTION, "pr" to ICON_PR)
 
-    /** THE Needs you rows (needs-you.json order), an encrypted chat's text withheld. */
+    /** THE Needs you rows (needs-you.json order); a row of [sealedRootIds] reads
+     *  `copy.sealedRow` (#EXP-2760: Android passes only the roots this install
+     *  could not open, iOS every encrypted root). */
     fun needsYouWidget(rows: List<NeedsYouInput>, sealedRootIds: Collection<String>, max: Int): WidgetList<NeedsYouRow> {
         val sealed = sealedRootIds.toSet()
         return WidgetList(

@@ -73,7 +73,7 @@ class SessionTreeSplitDeviceTest {
         compose.onNode(hasTestTag(SessionTree.ListCopy.TEST_ID_LIST)).performScrollToNode(row)
         compose.waitForIdle()
         compose.onAllNodes(row).onFirst().performClick()
-        val tab = hasTestTag(SessionScreen.TestIds.tab(SessionScreen.Tab.Sessions))
+        val tab = genUiTab(SessionScreen.TestIds.TABS, SessionScreen.Tab.Sessions.label)
         compose.waitUntil(SYNC_MS) { compose.onAllNodes(tab).fetchSemanticsNodes().isNotEmpty() }
         compose.onAllNodes(tab).onFirst().performClick()
         val endedRow = hasTestTag("${SessionScreen.TestIds.SESSIONS}-row") and hasText(ENDED_TITLE, substring = true)

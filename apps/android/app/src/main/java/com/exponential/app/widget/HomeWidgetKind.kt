@@ -39,8 +39,11 @@ internal fun homeWidgetsRefresher(context: Context): HomeWidgetsRefresher =
 
 /** The shared provider: every system callback = draw these ids again. */
 abstract class HomeWidgetProvider(private val kind: HomeWidgetKind) : AppWidgetProvider() {
+    // #EXP-2760: the periodic update waits for the first read, the process
+    // kept alive meanwhile (goAsync), instead of drawing stale or no data.
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
-        homeWidgetsRefresher(context).draw(kind, ids)
+        val pending = goAsync()
+        homeWidgetsRefresher(context).update(kind, ids) { pending.finish() }
     }
 
     override fun onAppWidgetOptionsChanged(context: Context, manager: AppWidgetManager, id: Int, options: Bundle) {

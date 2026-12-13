@@ -20,6 +20,7 @@ import com.exponential.app.data.steer.SteerConnectionStore
 import dagger.hilt.android.HiltAndroidApp
 import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import io.ktor.client.HttpClient
@@ -51,6 +52,7 @@ class ExponentialApp : Application(), SingletonImageLoader.Factory {
     // #EXP-1830: the home screen widgets' data + drawing.
     @Inject lateinit var homeWidgetsRefresher: com.exponential.app.widget.HomeWidgetsRefresher
     @Inject lateinit var systemSearchIndexer: com.exponential.app.data.search.SystemSearchIndexer
+    @Inject lateinit var liveActivityNotifier: com.exponential.app.data.push.LiveActivityNotifier
 
     override fun onCreate() {
         // #LOGS-2: before Hilt injects, so a crash building the graph is reported.
@@ -134,6 +136,13 @@ class ExponentialApp : Application(), SingletonImageLoader.Factory {
                 // grace window and coming back revives them.
                 steerConnectionStore.setForeground(true)
                 chatStores.setForeground(true)
+                // #EXP-2760: once the catch-up polls landed, drop a Live
+                // Update whose `end` push never arrived.
+                liveActivityReconcile?.cancel()
+                liveActivityReconcile = owner.lifecycleScope.launch(Dispatchers.IO) {
+                    delay(LIVE_ACTIVITY_RECONCILE_MS)
+                    runCatching { liveActivityNotifier.reconcile() }
+                }
             }
 
             override fun onStop(owner: LifecycleOwner) {
@@ -145,9 +154,12 @@ class ExponentialApp : Application(), SingletonImageLoader.Factory {
                 appIconBadge.refresh()
                 steerConnectionStore.setForeground(false)
                 chatStores.setForeground(false)
+                liveActivityReconcile?.cancel()
             }
         })
     }
+
+    private var liveActivityReconcile: kotlinx.coroutines.Job? = null
 
     override fun newImageLoader(context: coil3.PlatformContext): ImageLoader = imageLoader
 
@@ -165,5 +177,7 @@ class ExponentialApp : Application(), SingletonImageLoader.Factory {
 
     companion object {
         const val ISSUE_CHANNEL_ID = "issues_default"
+        /** #EXP-2760: how long after a foreground the Live Update reconcile runs. */
+        private const val LIVE_ACTIVITY_RECONCILE_MS = 20_000L
     }
 }

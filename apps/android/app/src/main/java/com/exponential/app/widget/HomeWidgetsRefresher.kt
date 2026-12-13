@@ -43,29 +43,30 @@ import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * #EXP-1830 (home-widgets.json): the three home widgets' data and drawing.
- * Reads the ACTIVE account's database in-process, debounced behind the sync's
- * bursts (like DirectShareShortcuts), and redraws every placed widget; a
+ * Reads the ACTIVE account's database in-process, throttled behind the sync's
+ * bursts (#EXP-2760: at most one redraw per 1.5 s, always the latest), and redraws every placed widget; a
  * provider callback ([draw]) redraws from the last data. The look is iOS
  * HomeWidgetViews': the card container, a header (glyph, title, muted count),
  * one-line rows `look.rowHeight` high, or one muted centred line.
  */
-@OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
+@OptIn(ExperimentalCoroutinesApi::class)
 @Singleton
 class HomeWidgetsRefresher @Inject constructor(
     @ApplicationContext private val context: Context,
@@ -86,7 +87,8 @@ class HomeWidgetsRefresher @Inject constructor(
         val statuses: Map<String, StatusLook>,
         val issues: List<HomeWidgets.Issue>,
         val needsYou: List<HomeWidgets.NeedsYouInput>,
-        val sealedRoots: Set<String>,
+        /** #EXP-2760: the roots whose row this install could not open (no tree key). */
+        val lockedRoots: Set<String>,
     )
 
     private val data = MutableStateFlow<Data?>(null)
@@ -118,10 +120,19 @@ class HomeWidgetsRefresher @Inject constructor(
     fun start() {
         refreshPlaced()
         scope.launch {
-            placed.flatMapLatest { on -> if (on) widgetData() else flowOf(null) }.collect {
-                data.value = it
-                if (it != null) drawAll()
-            }
+            // #EXP-2760: throttle-latest, never a debounce: the shared
+            // sessions read re-emits about once a second while agents run,
+            // so a 1.5 s debounce never fired while the app was open and the
+            // widget kept rows answered days ago.
+            placed.flatMapLatest { on -> if (on) widgetData() else flowOf(null) }
+                .conflate()
+                .collect {
+                    data.value = it
+                    if (it != null) {
+                        drawAll()
+                        delay(THROTTLE_MS)
+                    }
+                }
         }
     }
 
@@ -154,7 +165,6 @@ class HomeWidgetsRefresher @Inject constructor(
             combine(auth.userId, auth.token.map { it != null }.distinctUntilChanged()) { me, signedIn -> me.takeIf { signedIn } },
             minuteClock,
         ) { issues, chats, me, now -> build(issues, chats, me, now, sessionCache, digestCache) }
-            .debounce(DEBOUNCE_MS)
             .distinctUntilChanged()
     }
 
@@ -242,8 +252,13 @@ class HomeWidgetsRefresher @Inject constructor(
         val needsYou = rows.map {
             HomeWidgets.NeedsYouInput(it.messageId, it.sessionId, it.rootId, it.kind.wire, it.opens.wire, it.title, it.age)
         }
-        val sealedRoots = chats.sessions.filter { it.sealPublicKey != null || it.sealedTitle != null }.mapTo(HashSet()) { it.id }
-        return Data(me, issueInputs.teams, boards, statuses, issues, needsYou, sealedRoots)
+        // #EXP-2760 (home-widgets.json PRIVACY): the sessions arrive OPENED
+        // with this install's tree keys and RemoteViews never leave memory,
+        // so a row shows its real text; only a waiting card this install
+        // could not open (its digest slot `locked`) reads `copy.sealedRow`.
+        val locked = messages.filter { it.locked != null }.mapTo(HashSet()) { it.id }
+        val lockedRoots = rows.filter { it.messageId in locked }.mapTo(HashSet()) { it.rootId }
+        return Data(me, issueInputs.teams, boards, statuses, issues, needsYou, lockedRoots)
     }
 
     /** Redraw every placed widget of every kind. */
@@ -255,11 +270,31 @@ class HomeWidgetsRefresher @Inject constructor(
         }
     }
 
+    /**
+     * #EXP-2760: a provider update (every 30 min, often in a process the OS
+     * just started): waits for the first read (at most [FIRST_READ_MS]) so it
+     * draws current rows instead of nothing, then [done] (the broadcast's
+     * goAsync, which keeps the process alive meanwhile).
+     */
+    fun update(kind: HomeWidgetKind, ids: IntArray, done: () -> Unit) {
+        refreshPlaced()
+        scope.launch {
+            try {
+                withTimeoutOrNull(FIRST_READ_MS) { data.first { it != null } }
+                draw(kind, ids)
+            } finally {
+                done()
+            }
+        }
+    }
+
     /** Draw [ids] of [kind] from the last data (a provider callback, a pick). */
     fun draw(kind: HomeWidgetKind, ids: IntArray) {
         refreshPlaced()
         val manager = AppWidgetManager.getInstance(context)
-        val current = data.value
+        // #EXP-2760: no read yet (a fresh process): keep what the widget shows;
+        // the first read draws every placed widget.
+        val current = data.value ?: return
         ids.forEach { id ->
             val views = runCatching { views(kind, id, current, manager) }.getOrNull() ?: return@forEach
             manager.updateAppWidget(id, views)
@@ -325,7 +360,7 @@ class HomeWidgetsRefresher @Inject constructor(
                 )
             }
             HomeWidgetKind.NeedsYou -> {
-                val list = HomeWidgets.needsYouWidget(data.needsYou, data.sealedRoots, max)
+                val list = HomeWidgets.needsYouWidget(data.needsYou, data.lockedRoots, max)
                 Content(
                     ExpIcons.byConcept(HomeWidgets.ICON_NEEDS_YOU),
                     DesignTokens.Semantic.Yellow,
@@ -371,6 +406,17 @@ class HomeWidgetsRefresher @Inject constructor(
         val options = manager.getAppWidgetOptions(id)
         val maxHeight = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 0)
         val max = if (maxHeight >= LARGE_MIN_HEIGHT_DP) HomeWidgets.CAPACITY_LARGE else HomeWidgets.CAPACITY_MEDIUM
+        return views(kind, id, data, max)
+    }
+
+    /**
+     * The Needs you widget drawn from [needsYou] exactly as a placed one is
+     * (the picture test `HomeWidgetPictureTest`), nothing read or stored.
+     */
+    internal fun needsYouPreview(me: String, needsYou: List<HomeWidgets.NeedsYouInput>, lockedRoots: Set<String>, max: Int): RemoteViews =
+        views(HomeWidgetKind.NeedsYou, 0, Data(me, emptyList(), emptyList(), emptyMap(), emptyList(), needsYou, lockedRoots), max)
+
+    private fun views(kind: HomeWidgetKind, id: Int, data: Data?, max: Int): RemoteViews {
         val content = content(kind, id, data, max)
         val root = RemoteViews(context.packageName, R.layout.home_widget)
         root.setOnClickPendingIntent(R.id.home_widget_root, pending(id, -1, content.url))
@@ -424,7 +470,10 @@ class HomeWidgetsRefresher @Inject constructor(
     private fun hex(color: Color): String = String.format("#%06X", color.toArgb() and 0xFFFFFF)
 
     private companion object {
-        const val DEBOUNCE_MS = 1_500L
+        /** At most one redraw per this, always with the latest data. */
+        const val THROTTLE_MS = 1_500L
+        /** How long a provider update waits for the first read. */
+        const val FIRST_READ_MS = 8_000L
         /** A 4x4 widget (home-widgets.json `capacity.large`). */
         const val LARGE_MIN_HEIGHT_DP = 250
     }
