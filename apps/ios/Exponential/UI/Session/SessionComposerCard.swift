@@ -321,10 +321,6 @@ struct SessionComposerCard<Draft: SessionComposerDraft>: View {
         .composerFileDrop { urls in await draft.ingestFiles(urls) }
     }
 
-    private func showsScope(_ controls: SessionComposerFooter.Controls) -> Bool {
-        (controls.teams?.teams.count ?? 0) > 1
-    }
-
     private func showsDevice(_ controls: SessionComposerFooter.Controls) -> Bool {
         controls.device.map { !$0.devices.isEmpty } ?? false
     }
@@ -335,20 +331,17 @@ struct SessionComposerCard<Draft: SessionComposerDraft>: View {
     }
 
     private func hasSelects(_ controls: SessionComposerFooter.Controls) -> Bool {
-        showsScope(controls) || showsDevice(controls) || showsAccount(controls)
+        showsDevice(controls) || showsAccount(controls)
     }
 
-    /// The quiet row under the box: #EXP-2263 THE scope pill (#EXP-2321 the
-    /// one place the pick shows), the device (an app editor's pick) and the
+    /// The quiet row under the box (#EXP-2763: no team pick in an existing
+    /// chat): the device (an app editor's pick) and the
     /// login (#EXP-1535: THE session account switch, its refused rows
     /// disabled), each THE genUI Select with the subtle trigger, ellipsized;
     /// the row scrolls behind a fade.
     private func selectsRow(_ controls: SessionComposerFooter.Controls) -> some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 2) {
-                if let teams = controls.teams, showsScope(controls) {
-                    ComposerScopePill(binding: teams, disabled: draft.steerSending)
-                }
                 inlineSelects(controls)
             }
             .padding(.horizontal, 6)

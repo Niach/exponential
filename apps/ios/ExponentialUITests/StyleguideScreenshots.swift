@@ -46,7 +46,8 @@ import XCTest
 ///   sg_os-live-activity · sg_os-live-activity-island · sg_os-notification-actions ·
 ///   sg_install-approval · sg_install-waiting (#EXP-1950) ·
 ///   sg_new-composer-issue · sg_new-composer-assistant · sg_new-composer-agent ·
-///   sg_new-composer-device · sg_new-composer-teams · sg_new-composer-context (#EXP-2696)
+///   sg_new-composer-device · sg_new-composer-teams · sg_new-composer-context (#EXP-2696) ·
+///   sg_new-composer-plus (#EXP-2763)
 ///
 /// EXP-1295 (Chats v2) repointed the shots whose screens left (Reviews,
 /// the work faces, the Recent sheet, the builtin actions, the action page)
@@ -1431,7 +1432,7 @@ final class StyleguideScreenshots: XCTestCase {
         "os-live-activity", "os-live-activity-island", "os-notification-actions", "ask-dock",
         // #EXP-2696: THE New composer (new-composer.json), its specimen pages.
         "new-composer-issue", "new-composer-assistant", "new-composer-agent", "new-composer-device",
-        "new-composer-teams", "new-composer-context",
+        "new-composer-teams", "new-composer-context", "new-composer-plus",
     ]
 
     /// EXP-1635: the entries whose capture-only screen has another name.
@@ -1592,6 +1593,10 @@ final class StyleguideScreenshots: XCTestCase {
         case "new-composer-teams":
             // The genUI Select's sheet lifts over the window on mount.
             snapshot("sg_new-composer-teams", settle: 3)
+        case "new-composer-plus":
+            // #EXP-2763: the + sheet at its root, the Team row first.
+            expect(anyElement(app, identified: "composer-menu-team"), within: Wait.nav, "The + menu drew no Team row")
+            snapshot("sg_new-composer-plus", settle: 2)
         default:
             expect(anyElement(app, identified: "new-composer-context-picker"), within: Wait.nav, "The Context page never opened")
             snapshot("sg_new-composer-context", settle: 2)
