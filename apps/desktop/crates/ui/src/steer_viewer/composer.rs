@@ -164,6 +164,69 @@ impl SteerSessionView {
         }
     }
 
+    /// #EXP-2741 (transcript-grouping.json ASK INPUTS): the window's relay
+    /// rows that forward a child's plan / question, each as THE origin card
+    /// ([`crate::chat_tab_transcript::relay_ask_card`]) over this session's
+    /// synced messages (its chat's page for a root), the origin read by id
+    /// from the messages collection. Derived when the rows or the messages
+    /// moved, never per frame; the main tab only.
+    pub(super) fn refresh_relay_asks(&mut self, main: bool, cx: &App) {
+        use std::hash::{Hash as _, Hasher as _};
+        let Some(store) = sync::Store::try_global(cx).filter(|_| main) else {
+            self.relay_asks.clear();
+            self.relay_asks_key = None;
+            return;
+        };
+        let messages = crate::session_data::messages_of_session(&self.session_id, cx);
+        let all = store.collections().messages.read(cx);
+        let key = {
+            let mut hasher = std::hash::DefaultHasher::new();
+            (self.feed_epoch, self.feed.generation(), self.window_start(), Rc::as_ptr(&messages) as usize, all.revision()).hash(&mut hasher);
+            hasher.finish()
+        };
+        if self.relay_asks_key == Some(key) {
+            return;
+        }
+        self.relay_asks_key = Some(key);
+        self.relay_asks.clear();
+        let items = self.feed.items();
+        for spec in &self.rows {
+            let FeedRowSpec::Single { item, .. } = spec else { continue };
+            let Some(item) = items.get(*item) else { continue };
+            let FeedKind::UserMessage { text, subagent_id: None, .. } = &item.kind else { continue };
+            if let Some(row) = crate::chat_tab_transcript::relay_ask_card(text, &messages, |id| all.get(id)) {
+                let print = conversation_card_fingerprint(Some(&row));
+                self.relay_asks.insert(item.id, (row, print));
+            }
+        }
+    }
+
+    /// #EXP-2741: relay `item`'s origin card: its relay name line (the
+    /// press opens the child) over THE card. A WAITING one = THE decision
+    /// card (the band's: pages, pictures, questions, Approve / Changes
+    /// needed; its fold glyph folds it to the chat row); an answered one =
+    /// the Conversation's chat row. Either answers the origin message
+    /// (`sessions.answer`).
+    pub(super) fn render_relay_ask(&self, item: FeedItemId, window: &Window, cx: &mut gpui::Context<Self>) -> Option<AnyElement> {
+        let (row, _) = self.relay_asks.get(&item)?;
+        let sender = self.item_layout(item).and_then(|layout| layout.sender.as_ref().map(|sender| (layout.name, sender)));
+        let team_id = self.ref_team_id(cx);
+        let text = crate::session_chat::ChatText::team(team_id.as_deref()).answering(self.may_message);
+        crate::session_chat::relay_ask_row(
+            crate::session_chat::RelayAsk {
+                id: SharedString::from(format!("steer-relay-ask-{item}")),
+                name: sender.map(|(_, sender)| sender.display_name()),
+                link: sender.filter(|(name, _)| *name).and_then(|(_, sender)| sender.link.clone()),
+                answer: self.may_message,
+            },
+            row,
+            &text,
+            &self.images,
+            window,
+            cx,
+        )
+    }
+
     /// The unanchored conversation cards painted above the first row (web's
     /// `head`): all of them while the projection has a row to sit on.
     pub(super) fn conv_head(&self) -> &[usize] {
@@ -378,6 +441,12 @@ impl SteerSessionView {
             // #NEW-146: the posted elicitation card a frame draws as.
             if let Some((_, print)) = item.question().and_then(|card| self.elicitation_row(card)) {
                 print.hash(&mut hasher);
+            }
+            // #EXP-2741: a relay's origin card (its state, its fold, its step).
+            if let Some((row, print)) = self.relay_asks.get(&item.id) {
+                print.hash(&mut hasher);
+                crate::decision_card::is_folded(row.id(), cx).hash(&mut hasher);
+                crate::plan_card::current_step(row.id(), cx).hash(&mut hasher);
             }
             // Session 58cb32df: the conversation cards after this call.
             if let Some(cards) = self.conv_anchors.get(&item.id) {

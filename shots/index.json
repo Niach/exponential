@@ -7030,6 +7030,43 @@
         "sha256": "f43b6ff953e77f1ad818acb0cf5e61f64c8a9dee7edc1706008aece19685df48"
       }
     },
+    "relay-ask": {
+      "android": {
+        "file": "shots/relay-ask/android.webp",
+        "width": 876,
+        "height": 1800,
+        "bytes": 54098,
+        "sha256": "65beb2a14e889e7c1af5aa83dbfeeca4edec8c55c42b9f533a34f96f3a702de9"
+      },
+      "desktop": {
+        "file": "shots/relay-ask/desktop.webp",
+        "width": 1440,
+        "height": 900,
+        "bytes": 34826,
+        "sha256": "89801905e73213208614a5313337c3d329ad6993d2025dd5f5732141fda13a3d"
+      },
+      "ios": {
+        "file": "shots/relay-ask/ios.webp",
+        "width": 828,
+        "height": 1800,
+        "bytes": 41180,
+        "sha256": "7c087d1c1fc5ce577579ea4cd47176d61593d759a5b1884d6acf7fbbce7b84a6"
+      },
+      "web": {
+        "file": "shots/relay-ask/web.webp",
+        "width": 1800,
+        "height": 1800,
+        "bytes": 41204,
+        "sha256": "d432fc861d8891958f7d2238316639123e61a5e7f785fc776f995f1e0e4b1133"
+      },
+      "web-mobile": {
+        "file": "shots/relay-ask/web-mobile.webp",
+        "width": 780,
+        "height": 1800,
+        "bytes": 33810,
+        "sha256": "1bd3baf1191ddd5d4228daa5cd0c88855c6dee2a0f88859c66dbece1bbaa3b84"
+      }
+    },
     "repo": {
       "android": {
         "file": "shots/repo/android.webp",

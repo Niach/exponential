@@ -110,6 +110,10 @@ impl SteerSessionView {
             // above the bubble as the press; #FEED-238: it folds like every
             // bubble.
             FeedKind::UserMessage { text, at, .. } => {
+                // #EXP-2741: a child's forwarded plan / question = THE origin card.
+                if let Some(card) = self.render_relay_ask(item.id, window, cx) {
+                    return card;
+                }
                 let layout = self.item_layout(item.id);
                 let own = layout.map_or(true, |layout| layout.side == domain::transcript_grouping::TranscriptSide::Own);
                 // #EXP-2071 (chat-express.json `inputCases`): a press the
@@ -123,7 +127,10 @@ impl SteerSessionView {
                 }
                 let relay = !own && layout.and_then(|layout| layout.sender.as_ref()).is_some_and(|sender| sender.link.is_some());
                 let parsed = match domain::transcript_grouping::feed_input(text) {
-                    Some(domain::transcript_grouping::FeedInput::Relay { body, .. }) if !own => Some(body),
+                    // #EXP-2741: a forwarded ask without its agent-only lines.
+                    Some(domain::transcript_grouping::FeedInput::Relay { body, .. }) if !own => {
+                        Some(crate::chat_tab_transcript::relay_text(body))
+                    }
                     // #EXP-1990: a member's line = its body alone, on
                     // either side.
                     Some(domain::transcript_grouping::FeedInput::Member { body, .. }) => Some(body),

@@ -972,6 +972,13 @@ pub(crate) struct SteerSessionView {
     /// #LOGS-7: the memoised cards and suggestions `conv_cards` /
     /// `tree_suggestions` were last taken from.
     conv_memo: Option<ConvMemo>,
+    /// #EXP-2741 (transcript-grouping.json ASK INPUTS): the window's relay
+    /// rows that forward a child's plan / question whose origin message is
+    /// synced: THE origin card (and its measure) draws in place of the
+    /// bubble ([`Self::refresh_relay_asks`]).
+    relay_asks: HashMap<FeedItemId, (domain::session_tree::SessionChatRow, u64)>,
+    /// What `relay_asks` was last derived from.
+    relay_asks_key: Option<u64>,
     /// #EXP-1545: the Live child whose Queue THE Dock shows (its view, its
     /// name), set by the chat ([`Self::set_queue_from`]).
     queue_from: Option<(Entity<SteerSessionView>, String)>,

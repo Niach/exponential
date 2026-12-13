@@ -215,6 +215,64 @@ export function feedInput(text: string): FeedInput | null {
   return { kind: `relay`, name: cross.name, sessionId: cross.sessionId, body: cross.body, report: cross.kind === `report` }
 }
 
+/** #EXP-2741 (`askInputCases`): a relay body that is a child's forwarded
+ *  ask: its kind, private or not, and the text a person reads (the
+ *  agent-only `Decide with …` / `Answer with …` / `Read it with …` lines
+ *  dropped). */
+export interface AskInput {
+  kind: `plan` | `question`
+  private: boolean
+  text: string
+}
+
+const ASK_LEADS: readonly [string, AskInput[`kind`], boolean][] = [
+  [fixture.ask.leads.privatePlan, `plan`, true],
+  [fixture.ask.leads.privateQuestion, `question`, true],
+  [fixture.ask.leads.plan, `plan`, false],
+  [fixture.ask.leads.question, `question`, false],
+]
+
+export function askInput(body: string): AskInput | null {
+  const lead = ASK_LEADS.find(([text]) => body.startsWith(text))
+  if (!lead) return null
+  const text = body
+    .split(`\n`)
+    .filter((line) => !fixture.ask.agentLines.some((start) => line.startsWith(start)))
+    .join(`\n`)
+    .trimEnd()
+  return { kind: lead[1], private: lead[2], text }
+}
+
+/** A synced message as `askOrigin` reads it. */
+export interface AskMirrorLike {
+  id: string
+  body: string
+  card: unknown
+  createdAt: string
+}
+
+/** #EXP-2741 (`askOriginCases`): the origin message id of the relay's `ask`
+ *  mirror among the viewed session's synced messages (same child, same
+ *  body trimmed; the newest by createdAt, then id), else null. */
+export function askOrigin(
+  relay: { sessionId: string; body: string },
+  messages: readonly AskMirrorLike[]
+): string | null {
+  const body = relay.body.trim()
+  let best: { message: AskMirrorLike; origin: string } | null = null
+  for (const message of messages) {
+    const card = message.card as { kind?: unknown; sessionId?: unknown; messageId?: unknown } | null | undefined
+    if (card?.kind !== `ask` || card.sessionId !== relay.sessionId || typeof card.messageId !== `string`) continue
+    if (message.body.trim() !== body) continue
+    const newer =
+      !best ||
+      message.createdAt > best.message.createdAt ||
+      (message.createdAt === best.message.createdAt && message.id > best.message.id)
+    if (newer) best = { message, origin: card.messageId }
+  }
+  return best?.origin ?? null
+}
+
 export type FeedRowKind = `marker` | `input` | `reply` | `other`
 
 /** Per row: is it drawn? A marker only when a reply follows it before the

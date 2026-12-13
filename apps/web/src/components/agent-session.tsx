@@ -125,6 +125,8 @@ import {
   SessionCard,
   TranscriptRow,
   transcriptSenderName,
+  DecisionCard,
+  RelayName,
   UserAvatar,
   type UserAvatarUser,
   type WorkCardLaneTarget,
@@ -134,6 +136,8 @@ import {
 } from "@exp/ui"
 import {
   TRANSCRIPT_LAYOUT,
+  askInput,
+  askOrigin,
   checkInLabel,
   crossSessionInput,
   feedInput,
@@ -147,6 +151,7 @@ import { useXrefAgent } from "@/hooks/use-session-nav"
 import {
   callCard,
   callRunning,
+  chatAskRow,
   feedCallSession,
   type SessionCard as SessionCardModel,
   type SessionXref as SessionXrefModel,
@@ -215,7 +220,7 @@ import {
 } from "@/lib/agent-feed"
 import { anchorSessionCards, sessionCards } from "@exp/domain-contract/ask-dock"
 import { elicitationFeedCard } from "@exp/domain-contract/elicitation-card"
-import { loadEarlierMessages, useSessionCard, useSessionMessagePage } from "@/hooks/use-session-tree"
+import { loadEarlierMessages, useMirrorOrigins, useSessionCard, useSessionMessagePage } from "@/hooks/use-session-tree"
 import { unqueueMessage, useAnswerMessage, useUnqueueMessage } from "@/hooks/use-answer-message"
 import {
   deleteOutboxEntry,
@@ -269,6 +274,7 @@ import { EntityRefChips } from "@/components/entity-preview/entity-ref-chips"
 import { parseSteerMessage } from "@/lib/steer-image-message"
 import {
   buildSessionChat,
+  keyMessageRows,
   sessionBanner,
   toTreeMessage,
   toTreeSession,
@@ -544,6 +550,23 @@ export function AgentSessionView({
   const [findWiden, setFindWiden] = useState<{ sessionId: string; id: string } | null>(null)
   const widenFrom = findWiden?.sessionId === session.id ? findWiden.id : null
   const toolCards = useMemo(() => toolCardRows(session, sessionMessages), [session, sessionMessages])
+  // #EXP-2741 (transcript-grouping.json ASK INPUTS): a child's forwarded ask
+  // draws THE origin card (loaded by id like an escalated one), answered
+  // through `sessions.answer` on the origin.
+  const askOriginRows = useMirrorOrigins(sessionMessages)
+  const askMirrors = useMemo(
+    () =>
+      sessionMessages
+        .filter((message) => (message.card as { kind?: unknown } | null)?.kind === `ask`)
+        .map(toTreeMessage),
+    [sessionMessages]
+  )
+  const askOrigins = useMemo(() => new Map(keyMessageRows(askOriginRows).map((row) => [row.id, toTreeMessage(row)])), [askOriginRows])
+  const askCardRow = (relay: { sessionId: string; body: string }) => {
+    const id = askOrigin(relay, askMirrors)
+    const origin = id === null ? undefined : askOrigins.get(id)
+    return origin && origin.sessionId === relay.sessionId ? chatAskRow(origin) : null
+  }
   // #EXP-2293: a WAITING card is THE band's (the decision card), never the
   // transcript's; answered, it comes back in place.
   const askRows = useMemo(
@@ -1264,9 +1287,48 @@ export function AgentSessionView({
         // #EXP-1772: a relay's name sits above it, the one link; #FEED-238:
         // it folds like every bubble.
         const link = layout?.side === `other` ? (sender?.link ?? null) : null
+        // #EXP-2741: a child's forwarded ask = THE origin card under the
+        // relay's name, else its bubble without the agent-only lines.
+        const ask = input?.kind === `relay` && !input.report ? askInput(input.body) : null
+        const askCard = ask && input?.kind === `relay` ? askCardRow(input) : null
+        if (askCard) {
+          return wrap(
+            <div className="flex min-w-0 flex-col gap-1" data-testid="session-ask-relay" data-card-id={askCard.id}>
+              {link && layout?.name && sender ? (
+                <RelayName name={sender.name} onPress={openSessionRef.current ? () => openSessionRef.current?.(link) : undefined} />
+              ) : null}
+              {!bandIds.has(askCard.id) &&
+              ((askCard.type === `plan` && askCard.decision === null) ||
+                (askCard.type === `question` && !askCard.answered && !askCard.dismissed)) ? (
+                // Waiting: THE decision card (pages, pictures, questions,
+                // Approve / Changes needed), answered on the origin; one the
+                // band already holds (an escalated card) = the compact row.
+                <DecisionCard
+                  row={askCard}
+                  renderText={renderChatText}
+                  attachmentSrc={attachmentUrl}
+                  busy={cardsPending.has(askCard.id)}
+                  onDecide={(answer) => void answerCard(askCard.id, answer)}
+                  onAnswer={(answer) => void answerCard(askCard.id, answer)}
+                  onDismiss={() => void answerCard(askCard.id, { dismissed: true })}
+                  onOpenFull={() => openPlan(askCard.sessionId, askCard.id)}
+                />
+              ) : (
+                <ChatConversation
+                  rows={[askCard]}
+                  renderText={renderChatText}
+                  attachmentSrc={attachmentUrl}
+                  onOpenPlan={(plan) => openPlan(plan.sessionId, plan.id)}
+                  pending={cardsPending}
+                />
+              )}
+            </div>,
+            findKeys.get(item.id) ?? null
+          )
+        }
         return wrap(
           <UserMessageBubble
-            text={action ? action.body : input?.kind === `relay` || input?.kind === `member` ? input.body : item.text}
+            text={action ? action.body : ask ? ask.text : input?.kind === `relay` || input?.kind === `member` ? input.body : item.text}
             side={layout?.side === `other` ? `in` : `out`}
             author={link ? null : bubbleName}
             tail={layout?.tail ?? false}
@@ -2351,7 +2413,8 @@ export function transcriptFindRows(
       const input = feedInput(item.text)
       if (input?.kind === `marker`) continue
       const action = parseActionInput(item.text)
-      const shown = action ? action.body : userBubbleText(input?.kind === `relay` || input?.kind === `member` ? input.body : item.text)
+      const ask = input?.kind === `relay` && !input.report ? askInput(input.body) : null
+      const shown = action ? action.body : userBubbleText(ask ? ask.text : input?.kind === `relay` || input?.kind === `member` ? input.body : item.text)
       out.push({ key, count: shown ? markdownHighlightCount(shown, query) : 0, itemId: item.id, outputCount: 0 })
     } else if (item.kind === `tool` && !item.workflowId && !traceNotice(item.name) && (!item.diff || isScriptCall(item))) {
       out.push(findToolRow(item, key, query, null, item.id))

@@ -30,6 +30,7 @@ import {
   PrRowSpecimen,
   SealedLockedSpecimen,
   NeedsYouSpecimen,
+  RelayAskSpecimen,
 } from "@exp/ui/specimens"
 import { CiPageSpecimen } from "@/components/ci/ci-page"
 import { CiRunQueueSpecimen, CiRunSpecimen } from "@/components/ci/ci-run-page"
@@ -52,6 +53,8 @@ export function HomeDevView({ dev }: { dev: DevView }) {
         <TraceSpecimen />
       ) : dev === `ask-dock` ? (
         <AskDockSpecimen />
+      ) : dev === `relay-ask` ? (
+        <RelayAskSpecimen />
       ) : dev === `dock-card` ? (
         <DockCardSpecimen />
       ) : dev === `device-readiness` ? (

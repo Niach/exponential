@@ -167,5 +167,18 @@
     "name": "Assistant",
     "icon": "bot",
     "color": "#6366f1"
+  },
+  "ask": {
+    "leads": {
+      "privatePlan": "Proposes a plan in a private chat.",
+      "privateQuestion": "Asks a question in a private chat.",
+      "plan": "Proposes a plan:",
+      "question": "Asks: "
+    },
+    "agentLines": [
+      "Decide with exponential_sessions_send(",
+      "Answer with exponential_sessions_send(",
+      "Read it with exponential_sessions("
+    ]
   }
 }

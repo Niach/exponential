@@ -1287,6 +1287,80 @@ fn delivery_mark(
     out
 }
 
+/// #EXP-1772: a relay's name line above its bubble (#EXP-2741: or above
+/// THE origin card it forwards), its press opens the session.
+pub(crate) fn relay_line(id: SharedString, name: String, session_id: String, cx: &App) -> AnyElement {
+    let theme = cx.theme();
+    let (foreground, muted) = (theme.foreground, theme.muted_foreground);
+    let sizes = transcript_sizes();
+    let label = SharedString::from(name);
+    div()
+        .id(SharedString::from(format!("{id}-relay")))
+        .role(gpui::Role::Button)
+        .aria_label(label.clone())
+        .max_w_full()
+        .min_w_0()
+        .truncate()
+        .text_size(px(sizes.name_size))
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(muted)
+        .cursor_pointer()
+        .hover(move |style| style.text_color(foreground))
+        .active(|style| style.opacity(0.85))
+        .child(label)
+        .on_click(move |_, window, cx| crate::navigation::open_session_link(&session_id, window, cx))
+        .into_any_element()
+}
+
+/// #EXP-2741: who forwarded THE origin card [`relay_ask_row`] draws.
+pub(crate) struct RelayAsk {
+    /// The row's element id (its name line's id derives from it).
+    pub id: SharedString,
+    /// The child's name (the decision card's caption, the name line).
+    pub name: Option<String>,
+    /// The child to open from the name line; `None` = no name line (a later
+    /// row of the child's group).
+    pub link: Option<String>,
+    /// The reader may answer.
+    pub answer: bool,
+}
+
+/// #EXP-2741 (transcript-grouping.json ASK INPUTS): a relay that forwards
+/// a child's plan / question, as THE origin card under the relay's name
+/// line (its press opens the child). A WAITING card = THE decision card
+/// (the band's: pages, pictures, questions, Approve / Changes needed; its
+/// fold glyph folds it to the chat row); an answered one = the
+/// Conversation's chat row. Both answer the origin message
+/// (`sessions.answer`), so the first answer wins across this card, Needs
+/// you and the child's own view.
+pub(crate) fn relay_ask_row(
+    relay: RelayAsk,
+    row: &SessionChatRow,
+    text: &ChatText,
+    images: &Entity<ImageCache>,
+    window: &Window,
+    cx: &mut App,
+) -> Option<AnyElement> {
+    let RelayAsk { id, name, link, answer } = relay;
+    let card = if crate::decision_card::is_band_ask(row) && !crate::decision_card::is_folded(row.id(), cx) {
+        crate::dock::sheet_host(|| crate::decision_card::decision_card(row, name.as_deref(), text, answer, images, window, cx))
+    } else {
+        ask_row_card(row, text, images, window, cx)?
+    };
+    let line = link.zip(name).map(|(session_id, name)| relay_line(id.clone(), name, session_id, cx));
+    let selector = id.to_string();
+    Some(
+        v_flex()
+            .w_full()
+            .min_w_0()
+            .gap_1()
+            .debug_selector(move || selector.clone())
+            .children(line)
+            .child(card)
+            .into_any_element(),
+    )
+}
+
 /// THE bubble ([`MessageBubble`]).
 pub(crate) fn message_bubble(bubble: MessageBubble, cx: &App) -> AnyElement {
     let theme = cx.theme();
@@ -1301,25 +1375,7 @@ pub(crate) fn message_bubble(bubble: MessageBubble, cx: &App) -> AnyElement {
     // #EXP-1772: a relay's name line goes above the bubble as its press.
     let relay = link.and_then(|session_id| name.clone().map(|name| (session_id, name)));
     let inner_name = if relay.is_some() { None } else { name };
-    let relay_line = relay.map(|(session_id, name)| {
-        let foreground = theme.foreground;
-        let label = SharedString::from(name);
-        div()
-            .id(SharedString::from(format!("{id}-relay")))
-            .role(gpui::Role::Button)
-            .aria_label(label.clone())
-            .max_w_full()
-            .min_w_0()
-            .truncate()
-            .text_size(px(sizes.name_size))
-            .font_weight(FontWeight::MEDIUM)
-            .text_color(muted)
-            .cursor_pointer()
-            .hover(move |style| style.text_color(foreground))
-            .active(|style| style.opacity(0.85))
-            .child(label)
-            .on_click(move |_, window, cx| crate::navigation::open_session_link(&session_id, window, cx))
-    });
+    let relay_line = relay.map(|(session_id, name)| relay_line(id.clone(), name, session_id, cx));
     let card = body_text(div())
         .id(id)
         .min_w_0()

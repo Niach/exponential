@@ -264,6 +264,12 @@ internal fun ActivityFeed(
     onOwnAction: (com.exponential.app.domain.MessageDelivery.Bubble, com.exponential.app.domain.MessageDelivery.Action) -> Unit = { _, _ -> },
     /** #EXP-1943: the tree's call sessions (their reports draw as their cards). */
     calls: FeedCalls = FeedCalls.None,
+    /** #EXP-2741 (transcript-grouping.json ASK INPUTS): a relayed child's
+     *  ask draws THE origin card ([renderCard]) in place of its bubble. */
+    askOrigins: FeedAskOrigins = FeedAskOrigins.None,
+    /** #EXP-2741: a WAITING origin = THE decision card answered through
+     *  these (`sessions.answer` on the origin id); null = [renderCard]. */
+    askActions: com.exponential.app.ui.components.DecisionActions? = null,
 ) {
     // A card with a wire id stays answerable until it resolves; an id-less one
     // (a pre-EXP-249 desktop) is read-only (EXP-672).
@@ -911,12 +917,37 @@ internal fun ActivityFeed(
                                         val open = senders?.onOpen
                                         val relay = (input as? TranscriptGrouping.FeedInput.Relay)
                                             ?.takeIf { it.sessionId == link }
-                                        RelayBubble(
+                                        // #EXP-2741 (ASK INPUTS): a child's forwarded
+                                        // ask = THE origin card under the relay's
+                                        // name, else its bubble without the agent lines.
+                                        val ask = relay?.takeIf { !it.report }?.let { TranscriptGrouping.askInput(it.body) }
+                                        val askRelay = relay?.takeIf { ask != null }
+                                        val origin = askRelay?.let { r -> remember(r, askOrigins) { askOrigins.cardFor(r) } }
+                                        val onOpenRelay = if (link != null && open != null) ({ open(link) }) else null
+                                        if (origin != null) {
+                                            com.exponential.app.ui.chat.RelayCard(
+                                                author = layout.authorLine(),
+                                                onOpen = onOpenRelay,
+                                            ) {
+                                                // Waiting = THE decision card (web DecisionCard);
+                                                // answered = the Conversation's compact row.
+                                                val waiting = askActions?.let {
+                                                    com.exponential.app.ui.components.waitingDecisionAsks(listOf(origin)) { askRelay?.name }.firstOrNull()
+                                                }
+                                                if (waiting != null && askActions != null) {
+                                                    androidx.compose.runtime.key(waiting.id) {
+                                                        com.exponential.app.ui.components.DecisionCardView(waiting, askActions)
+                                                    }
+                                                } else {
+                                                    renderCard(origin)
+                                                }
+                                            }
+                                        } else RelayBubble(
                                             author = layout.authorLine(),
                                             time = time,
-                                            onOpen = if (link != null && open != null) ({ open(link) }) else null,
+                                            onOpen = onOpenRelay,
                                             tail = layout.hasTail(),
-                                        ) { UserMessageBody(relay?.body ?: item.text, LocalFindPaint.current?.highlightOf(item.id)) }
+                                        ) { UserMessageBody(ask?.text ?: relay?.body ?: item.text, LocalFindPaint.current?.highlightOf(item.id)) }
                                     }
                                     // #FEED-237: the live echo of the person's
                                     // turn = processed into the session (two checks).

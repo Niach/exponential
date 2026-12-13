@@ -1206,3 +1206,156 @@ struct ElicitationCardSpecimens: View {
         }
     }
 }
+
+/// #EXP-2741 (`sg_relay-ask`, transcript-grouping.json ASK INPUTS): the
+/// Assistant's chat after its children forwarded their asks, each relay line
+/// read through the REAL path (`crossSessionInput`, `askInput`, `askOrigin`
+/// over the chat's `ask` mirrors, `RelayAskCard`): a waiting plan = THE
+/// decision card under the child's name line, an answered question = the
+/// chat row, a private plan with no synced origin = its bubble without the
+/// agent-only lines.
+struct RelayAskSpecimens: View {
+    @Environment(AppDependencies.self) private var deps
+
+    private static let decide = #"Decide with exponential_sessions_send({sessionId: "c1", answer: {…}}) where answer = {decision: "approved" | "rejected", answers: {"<question id>": ["<option>"]}, feedback: "<text>"} if it is yours to decide; otherwise end your turn, a person decides in the card."#
+    private static let planBody = "Proposes a plan:\n\n## Billing schema\n1. Add `invoices` and `invoice_lines`\n2. Backfill from Stripe\n\nQuestions:\n- db: Where do the invoices live? (Postgres | SQLite)\n\n" + decide
+    private static let questionBody = "Asks: Which currency first?\nOptions: EUR | USD (free text allowed)\nAnswer with exponential_sessions_send({sessionId: \"c2\", answer: {…}}) where answer = {answers: [\"<option>\"]} or {answer: \"<text>\"} if you know it; otherwise end your turn, a person answers in the card."
+    private static let privateBody = "Proposes a plan in a private chat.\nRead it with exponential_sessions({op: \"get\", id: \"c3\"}) and answer with exponential_sessions_send({sessionId: \"c3\", answer: {…}}) if you may see it; otherwise end your turn, a person answers in the card."
+
+    private static let plan = #"""
+    {"kind":"plan","title":"Billing schema",
+     "pages":[{"title":null,"text":"## Billing schema\n\n1. Add `invoices` and `invoice_lines`\n2. Backfill the last 12 months from Stripe\n3. Read totals through one view","pictures":[],"question":null},
+              {"title":null,"text":null,"pictures":[],
+               "question":{"id":"db","prompt":"Where do the invoices live?","multi":false,"custom":true,
+                           "options":[{"label":"Postgres","description":"Next to the issues","picture":null},
+                                      {"label":"SQLite","description":"Per device","picture":null}]}}],
+     "pictures":[],"decision":null,"fresh":null,"feedback":null,"answers":null,"surfaceData":null}
+    """#
+
+    private static let question = #"""
+    {"kind":"question","question":"Which currency first?","options":["EUR","USD"],"multi":false,"custom":true,
+     "answer":"EUR","answers":["EUR"]}
+    """#
+
+    private static func message(
+        _ id: String, session: String, body: String = "", card: String?, answered: Bool = false, author: String? = nil
+    ) -> TreeMessage {
+        TreeMessage(
+            id: id, sessionId: session, authorKind: "agent", authorId: nil, body: body,
+            card: TreeMessageCard.parse(card), answeredAt: answered ? "2026-12-12T17:50:00.000Z" : nil,
+            consumedAt: nil, createdAt: "2026-12-12T17:44:00.000Z", authorSessionId: author
+        )
+    }
+
+    /// The chat's `ask` mirrors and, by id, the children's origin cards.
+    private static let asks: RelayAsks = {
+        let origins = [
+            message("p1", session: "c1", card: plan),
+            message("q2", session: "c2", card: question, answered: true),
+        ]
+        let mirrors = [
+            message("a1", session: "a", body: planBody, card: #"{"kind":"ask","sessionId":"c1","messageId":"p1"}"#, author: "c1"),
+            message("a2", session: "a", body: questionBody, card: #"{"kind":"ask","sessionId":"c2","messageId":"q2"}"#, author: "c2"),
+        ]
+        return RelayAsks.read(mirrors: mirrors) { id in origins.first { $0.id == id } }
+    }()
+
+    private struct Row {
+        let id: String
+        let item: TranscriptGrouping.Item
+        let text: String
+        let time: String
+    }
+
+    private static let rows: [Row] = [
+        Row(id: "m1", item: .init(id: "m1", kind: .message, authorKind: "user", authorId: "u1"),
+            text: "Split the billing work out and plan it before anyone writes code.", time: "17:40"),
+        Row(id: "m2", item: .init(id: "m2", kind: .message, authorKind: "agent"),
+            text: "Started three sessions for it; their plans and questions land here.", time: "17:41"),
+        Row(id: "r1", item: .init(id: "r1", kind: .message, authorKind: "agent", authorSessionId: "c1"),
+            text: "Message from Billing schema (session c1): " + planBody, time: "17:44"),
+        Row(id: "r2", item: .init(id: "r2", kind: .message, authorKind: "agent", authorSessionId: "c2"),
+            text: "Message from Currency rules (session c2): " + questionBody, time: "17:45"),
+        Row(id: "r3", item: .init(id: "r3", kind: .message, authorKind: "agent", authorSessionId: "c3"),
+            text: "Message from Payroll export (session c3): " + privateBody, time: "17:46"),
+    ]
+
+    private static let layouts: [String: TranscriptGrouping.RowLayout] = {
+        let input = TranscriptGrouping.Input(
+            viewerId: "u1",
+            chat: TranscriptGrouping.Chat(sessionId: "a", title: "Assistant", agentId: "ag1", originSessionId: nil),
+            members: [TranscriptGrouping.Named(id: "u1", name: "Alex")],
+            agents: [TranscriptGrouping.Named(id: "ag1", name: "Assistant")],
+            sessions: [
+                TranscriptGrouping.KnownSession(id: "c1", title: "Billing schema", agentId: nil),
+                TranscriptGrouping.KnownSession(id: "c2", title: "Currency rules", agentId: nil),
+                TranscriptGrouping.KnownSession(id: "c3", title: "Payroll export", agentId: nil),
+            ],
+            items: rows.map(\.item)
+        )
+        return Dictionary(uniqueKeysWithValues: TranscriptGrouping.transcriptLayout(input).map { ($0.id, $0) })
+    }()
+
+    private var context: AgentMarkdownContext {
+        AgentMarkdownContext(baseURL: nil, accountId: "", httpClient: deps.httpClient)
+    }
+
+    private static func avatar(_ sender: TranscriptGrouping.Sender) -> SenderAvatarModel {
+        switch sender.kind {
+        case .member: .member(user: nil, id: sender.id)
+        case .agent: .agent(UserAvatarAgent(icon: "bot", color: "#6366f1"))
+        case .session: .session
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(Self.rows, id: \.id) { row in
+                let layout = Self.layouts[row.id]
+                TranscriptRow(layout: layout, avatar: Self.avatar, ownAvatar: .member(user: nil, id: "u1")) {
+                    content(row, layout: layout)
+                }
+            }
+        }
+        .padding(.bottom, 12)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("relay-ask-specimen")
+    }
+
+    @ViewBuilder
+    private func content(_ row: Row, layout: TranscriptGrouping.RowLayout?) -> some View {
+        if let input = TranscriptGrouping.crossSessionInput(row.text) {
+            if let card = Self.asks.card(input) {
+                RelayAskCard(
+                    row: card,
+                    name: layout?.name == true ? layout?.sender?.displayName : nil,
+                    onOpenSender: {},
+                    canAnswer: true,
+                    markdownContext: context,
+                    onSubmit: { _ in }
+                )
+            } else {
+                MessageBubble(
+                    side: .other,
+                    author: layout?.name == true ? layout?.sender?.displayName : nil,
+                    time: row.time,
+                    onPress: {},
+                    tail: layout?.tail == true
+                ) {
+                    AgentMarkdownText(text: RelayAsks.bubbleText(input), context: context, hugsWidth: true)
+                }
+            }
+        } else if layout?.side == .own {
+            UserMessageBubble(text: row.text, context: context, caption: row.time, status: .read, tail: layout?.tail == true)
+        } else {
+            MessageBubble(
+                side: .other,
+                author: layout?.name == true ? layout?.sender?.displayName : nil,
+                time: row.time,
+                tail: layout?.tail == true
+            ) {
+                AgentMarkdownText(text: row.text, context: context, hugsWidth: true)
+            }
+        }
+    }
+}

@@ -286,6 +286,8 @@ struct AgentSessionView: View {
     /// that started it; nil = a person did).
     @State var transcriptRows: ChatRows?
     @State var originSessionId: String?
+    /// #EXP-2741: the forwarded asks' mirrors + origins (`RelayAsks`).
+    @State var relayAsks = RelayAsks()
     /// #VAPP-229 (via-app.json): the synced, live app this session's
     /// `viaAppId` resolves to; nil = no "via <app>" line.
     @State var viaAppName: String?

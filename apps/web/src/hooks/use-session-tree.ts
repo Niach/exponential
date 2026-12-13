@@ -1131,7 +1131,7 @@ export function useTreeMessages(rootId: string | null | undefined): MessageRow[]
  *  origin message); a mirror whose origin is already loaded adds nothing.
  *  The shape's visibility rule decides: an origin the viewer cannot see
  *  never syncs, and its mirror draws no card. */
-function useMirrorOrigins(rows: readonly SyncedMessageRow[]): SyncedMessageRow[] {
+export function useMirrorOrigins(rows: readonly SyncedMessageRow[]): SyncedMessageRow[] {
   const missing = useMemo(() => {
     const loaded = new Set(rows.map((row) => row.id))
     const ids = new Set<string>()

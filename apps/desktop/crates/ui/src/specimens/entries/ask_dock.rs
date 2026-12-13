@@ -45,7 +45,7 @@ fn questions() -> Vec<PlanQuestion> {
     ]
 }
 
-fn plan(id: &str) -> SessionChatRow {
+pub(crate) fn plan(id: &str) -> SessionChatRow {
     SessionChatRow::Plan {
         id: id.to_string(),
         session_id: "a".into(),
@@ -73,7 +73,7 @@ fn plan(id: &str) -> SessionChatRow {
     }
 }
 
-fn question() -> SessionChatRow {
+pub(crate) fn question() -> SessionChatRow {
     SessionChatRow::Question {
         id: "specimen-question".into(),
         session_id: "a".into(),

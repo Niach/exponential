@@ -76,6 +76,7 @@ let messagePage: { rows: unknown[]; more: boolean } | undefined
 // #EXP-2443: the waits view reads its own live queries (covered by waits.json + dock tests).
 vi.mock(`@/components/session-waits`, () => ({ useWaits: () => ({ view: null, renderSheet: () => null }) }))
 
+const NO_ORIGINS: unknown[] = []
 vi.mock(`@/hooks/use-session-tree`, () => ({
   useSessionMessages: () => messages,
   useSessionMessagePage: () => {
@@ -84,6 +85,8 @@ vi.mock(`@/hooks/use-session-tree`, () => ({
   },
   useSessionCard: () => null,
   loadEarlierMessages: () => {},
+  // #EXP-2741: no ask mirrors here; stable like the real hook's empty answer.
+  useMirrorOrigins: () => NO_ORIGINS,
 }))
 // Stable like the real hook (memoized over the agent rows).
 vi.mock(`@/hooks/use-session-nav`, () => {

@@ -362,4 +362,70 @@ final class TranscriptGroupingTests: XCTestCase {
             XCTAssertEqual(TranscriptGrouping.traceNotice(toolName), string(testCase["expected"]), name)
         }
     }
+
+    /// #EXP-2741 fixture `ask`: the leads (private first) and agent lines.
+    func testAskLeadsMatchFixture() throws {
+        let ask = try XCTUnwrap(try fixture()["ask"] as? [String: Any])
+        let leads = try XCTUnwrap(ask["leads"] as? [String: String])
+        let want: [(String, TranscriptGrouping.AskInput.Kind, Bool)] = [
+            (try XCTUnwrap(leads["privatePlan"]), .plan, true),
+            (try XCTUnwrap(leads["privateQuestion"]), .question, true),
+            (try XCTUnwrap(leads["plan"]), .plan, false),
+            (try XCTUnwrap(leads["question"]), .question, false),
+        ]
+        XCTAssertEqual(TranscriptGrouping.Ask.leads.map(\.text), want.map(\.0))
+        XCTAssertEqual(TranscriptGrouping.Ask.leads.map(\.kind), want.map(\.1))
+        XCTAssertEqual(TranscriptGrouping.Ask.leads.map(\.private), want.map(\.2))
+        XCTAssertEqual(TranscriptGrouping.Ask.agentLines, ask["agentLines"] as? [String])
+    }
+
+    /// #EXP-2741 `askInputCases`.
+    func testReplaysEveryAskInputCase() throws {
+        let cases = try XCTUnwrap(try fixture()["askInputCases"] as? [[String: Any]])
+        XCTAssertFalse(cases.isEmpty)
+        for testCase in cases {
+            let name = testCase["name"] as? String ?? ""
+            let body = try XCTUnwrap(string(testCase["body"]), name)
+            let want: TranscriptGrouping.AskInput? = try (testCase["expected"] as? [String: Any]).map { row in
+                XCTAssertEqual(Set(row.keys), ["kind", "private", "text"], name)
+                return TranscriptGrouping.AskInput(
+                    kind: try XCTUnwrap(TranscriptGrouping.AskInput.Kind(rawValue: string(row["kind"]) ?? ""), name),
+                    private: try XCTUnwrap(row["private"] as? Bool, name),
+                    text: try XCTUnwrap(string(row["text"]), name)
+                )
+            }
+            XCTAssertEqual(TranscriptGrouping.askInput(body), want, name)
+        }
+    }
+
+    /// #EXP-2741 `askOriginCases`.
+    func testReplaysEveryAskOriginCase() throws {
+        let cases = try XCTUnwrap(try fixture()["askOriginCases"] as? [[String: Any]])
+        XCTAssertFalse(cases.isEmpty)
+        for testCase in cases {
+            let name = testCase["name"] as? String ?? ""
+            let relay = try XCTUnwrap(testCase["relay"] as? [String: Any], name)
+            let rows = try XCTUnwrap(testCase["messages"] as? [[String: Any]], name)
+            let messages = try rows.map { row in
+                let card = try (row["card"] as? [String: Any]).map { card -> String in
+                    String(decoding: try JSONSerialization.data(withJSONObject: card), as: UTF8.self)
+                }
+                return TranscriptGrouping.AskMirror(
+                    id: try XCTUnwrap(string(row["id"]), name),
+                    body: try XCTUnwrap(string(row["body"]), name),
+                    card: TreeMessageCard.parse(card),
+                    createdAt: try XCTUnwrap(string(row["createdAt"]), name)
+                )
+            }
+            XCTAssertEqual(
+                TranscriptGrouping.askOrigin(
+                    sessionId: try XCTUnwrap(string(relay["sessionId"]), name),
+                    body: try XCTUnwrap(string(relay["body"]), name),
+                    messages: messages
+                ),
+                string(testCase["expected"]),
+                name
+            )
+        }
+    }
 }

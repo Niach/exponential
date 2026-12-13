@@ -470,6 +470,57 @@ data class ElicitationFeedCards(
     }
 }
 
+/** #EXP-2741 (transcript-grouping.json ASK INPUTS): the viewed session's
+ *  `ask` mirrors of the relayed children and the question / plan rows of the
+ *  origins they name (synced ones only), by origin message id. */
+data class FeedAskOrigins(
+    val mirrors: List<TranscriptGrouping.AskMirror>,
+    val rows: Map<String, SessionTree.SessionChatRow>,
+    /** Origin message id → the session it lives in. */
+    val sessions: Map<String, String>,
+) {
+    /** THE origin card a relay of a forwarded ask draws in place of its
+     *  bubble: synced, the relay's child's own, a question or plan; else null. */
+    fun cardFor(relay: TranscriptGrouping.FeedInput.Relay): SessionTree.SessionChatRow? {
+        if (rows.isEmpty()) return null
+        val origin = TranscriptGrouping.askOrigin(relay.sessionId, relay.body, mirrors) ?: return null
+        if (sessions[origin] != relay.sessionId) return null
+        return rows[origin]
+    }
+
+    companion object {
+        val None = FeedAskOrigins(emptyList(), emptyMap(), emptyMap())
+
+        fun of(mirrors: List<TranscriptGrouping.AskMirror>, origins: List<SessionTree.Message>): FeedAskOrigins {
+            val asks = origins.filter {
+                val kind = (it.card?.get("kind") as? kotlinx.serialization.json.JsonPrimitive)?.content
+                it.locked == null &&
+                    (kind == com.exponential.app.domain.DomainContract.messageCardKindQuestion ||
+                        kind == com.exponential.app.domain.DomainContract.messageCardKindPlan)
+            }
+            return FeedAskOrigins(
+                mirrors,
+                asks.mapNotNull { m -> SessionTree.askRow(m)?.let { m.id to it } }.toMap(),
+                asks.associate { it.id to it.sessionId },
+            )
+        }
+    }
+
+}
+
+/** #EXP-2741: the sessions whose forwarded asks [feed] relays (not reports,
+ *  a body `askInput` reads), sorted. */
+internal fun relayAskSessions(feed: List<AgentFeedItem>): List<String> {
+    val out = sortedSetOf<String>()
+    for (item in feed) {
+        val text = (item as? AgentFeedItem.UserMessage)?.text ?: continue
+        if (!text.startsWith("Message from ")) continue
+        val relay = TranscriptGrouping.feedInput(text) as? TranscriptGrouping.FeedInput.Relay ?: continue
+        if (!relay.report && TranscriptGrouping.askInput(relay.body) != null) out.add(relay.sessionId)
+    }
+    return out.toList()
+}
+
 /** Visually-at-the-bottom, with slack: the last item's bottom edge sits within
  *  [slackPx] of the viewport end (an empty list counts as bottom). A last item
  *  taller than the slack correctly reads as NOT near while its tail is off
