@@ -142,6 +142,8 @@ fun ChatScreen(
     val leave: () -> Unit = onBack ?: {}
     val view by viewModel.view.collectAsStateWithLifecycle()
     val root by viewModel.root.collectAsStateWithLifecycle()
+    // #EXP-2744: the tree's ended children load when the chat opens.
+    val treeLoading by viewModel.treeLoading.collectAsStateWithLifecycle()
     if (com.exponential.app.ui.session.rememberSessionMissing(viewModel.rootId, root != null || view != null)) {
         com.exponential.app.ui.session.SessionNotFound(onBack = leave, onOpenAgentHome = onOpenAgentHome)
         return
@@ -690,6 +692,7 @@ fun ChatScreen(
             ChatContent(
                 view = view,
                 rootLoaded = rootRow != null,
+                treeLoading = treeLoading,
                 rootTitle = rootRow?.title?.trim()?.takeIf { it.isNotEmpty() },
                 // #EDE-98: the root's marks after the header's title.
                 marks = rootRow?.let { com.exponential.app.domain.Chats.chatMarks(it.shared, it.sealEpoch) }.orEmpty(),
@@ -1009,6 +1012,9 @@ fun ChatContent(
      *  session view) needs nothing else, so it paints on the root row alone
      *  while [view] still builds; the other tabs wait for [view]. */
     rootLoaded: Boolean = false,
+    /** #EXP-2744: the tree's ended children are still loading (the
+     *  Sessions tab says so once that takes visibly long). */
+    treeLoading: Boolean = false,
     /** The root's own NAMED title (session-title.json's first rung, what
      *  [view]'s title is when it is set): the header's title until [view]
      *  lands. Null = unnamed (the title derives, so it waits for [view]). */
@@ -1285,6 +1291,7 @@ fun ChatContent(
                     sessions = items.sessions,
                     onOpen = { id -> onOpen(SessionScreen.Open.Session, id) },
                     contentPadding = listPadding,
+                    loading = treeLoading,
                 )
                 SessionScreen.Tab.Results -> resultsPage?.invoke(padding)
                 else -> Unit

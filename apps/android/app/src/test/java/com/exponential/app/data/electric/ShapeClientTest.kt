@@ -95,6 +95,8 @@ class ShapeClientTest {
         // #EXP-2358: a test on virtual time runs the engine on its test
         // dispatcher, so every wait (backoff, timeouts) is the scheduler's.
         engineDispatcher: kotlinx.coroutines.CoroutineDispatcher? = null,
+        extraParams: Map<String, String> = emptyMap(),
+        initialOffset: String = INITIAL_OFFSET,
         handler: suspend MockRequestHandleScope.(HttpRequestData) -> io.ktor.client.request.HttpResponseData,
     ): ShapeClient<Row> {
         val engine = MockEngine(
@@ -120,7 +122,35 @@ class ShapeClientTest {
             onUnauthorized = onUnauthorized,
             nowMs = nowMs,
             active = active,
+            extraParams = extraParams,
+            initialOffset = initialOffset,
         )
+    }
+
+    /** #EXP-2744: the session children's stream reads `log=changes_only` on
+     *  EVERY request, and its fresh cursor starts at `now` (from `-1`
+     *  Electric replays the shape's whole change log). */
+    @Test
+    fun extraParamsRideEveryRequest() = runBlocking {
+        val dao = FakeOffsetDao()
+        val seen = CopyOnWriteArrayList<io.ktor.http.Url>()
+        val shapeClient = client(
+            dao = dao,
+            onMessages = {},
+            extraParams = SessionShapes.CHILDREN_PARAMS,
+            initialOffset = SessionShapes.CHILDREN_START,
+            handler = { request ->
+                seen.add(request.url)
+                respond("[{\"headers\":{\"control\":\"up-to-date\"}}]", HttpStatusCode.OK, shapeHeaders(offset = "1_0"))
+            },
+        )
+        val job = launch { shapeClient.run() }
+        withTimeout(10_000) { while (seen.size < 2) kotlinx.coroutines.delay(20) }
+        job.cancel()
+        job.join()
+        assertEquals("now", seen[0].parameters["offset"])
+        assertEquals("1_0", seen[1].parameters["offset"])
+        assertTrue(seen.all { it.parameters["log"] == "changes_only" })
     }
 
     /**

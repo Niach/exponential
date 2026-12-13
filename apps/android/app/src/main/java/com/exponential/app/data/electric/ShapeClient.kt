@@ -165,6 +165,14 @@ class ShapeClient<T : Any>(
     // account alive for data nobody can see. Reopening it wakes the loop
     // wherever it is waiting; see [run].
     private val active: StateFlow<Boolean> = alwaysActive,
+    // #EXP-2744: query params every request of this loop carries (the
+    // session children's stream reads `log=changes_only`: no snapshot, only
+    // the changes from its cursor on; rows load as subsets, [SessionRows]).
+    private val extraParams: Map<String, String> = emptyMap(),
+    // #EXP-2744: where a fresh cursor starts. `-1` = the shape's snapshot;
+    // the children's changes-only stream starts at `now` (from `-1` Electric
+    // replays the shape's whole change log: 10.4 MB on a busy stack).
+    private val initialOffset: String = INITIAL_OFFSET,
 ) {
 
     // Wake-ups from [kick]. CONFLATED: several kicks arriving while the loop is
@@ -550,8 +558,9 @@ class ShapeClient<T : Any>(
                         // anonymously and only public rows synced — the root cause of
                         // missing teams/boards and the 401 on team_invites.
                         header("Authorization", "Bearer $token")
+                        for ((name, value) in extraParams) parameter(name, value)
                         if (isSnapshot) {
-                            parameter("offset", INITIAL_OFFSET)
+                            parameter("offset", initialOffset)
                             // Electric wants the rotated handle back on a
                             // must-refetch snapshot; a fresh shape has none.
                             if (refetching && saved!!.handle.isNotEmpty()) {

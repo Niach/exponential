@@ -88,7 +88,9 @@ internal class SyncedInlineRefWorld(
     override fun member(email: String) = mentions?.resolve(email)?.name
 
     override fun session(id: String): String? = memo("session/$id") { db ->
-        db.sessionDao().getById(id)?.takeIf { it.teamId in teamIds || it.teamId == teamId }?.let { it.title.orEmpty() }
+        // #EXP-2744: an ended child is not synced up front: load it by id.
+        (db.sessionDao().getById(id) ?: com.exponential.app.data.electric.SessionRows.shared?.ensure(accountId, id))
+            ?.takeIf { it.teamId in teamIds || it.teamId == teamId }?.let { it.title.orEmpty() }
     }
 
     override fun board(slug: String): String? = teamId?.let { team ->

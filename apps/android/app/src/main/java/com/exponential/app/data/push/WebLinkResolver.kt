@@ -91,6 +91,8 @@ data class LinkResolution(
 class WebLinkResolver @Inject constructor(
     private val auth: AuthRepository,
     private val dbHolder: DatabaseHolder,
+    // #EXP-2744: a link to a child session not synced yet loads it by id.
+    private val sessionRows: com.exponential.app.data.electric.SessionRows,
 ) {
     /**
      * Teams and team-scoped rows are member-only shapes, so "not a member" =
@@ -250,11 +252,17 @@ class WebLinkResolver @Inject constructor(
         is AppLink.Issue -> db.issueDao().findIdByTeamRef(teamId, link.identifier)?.let { LinkDestination.Issue(it) }
         is AppLink.IssueRef -> db.issueDao().findIdByTeamRef(teamId, link.identifier)?.let { LinkDestination.Issue(it) }
         is AppLink.Board -> db.boardDao().observeBySlug(teamId, link.boardSlug).first()?.let { LinkDestination.Board(it.id) }
-        is AppLink.Session -> conversation(db, teamId, link.sessionId, sessionPath = true)
+        is AppLink.Session -> {
+            loadSession(accountId, link.sessionId)
+            conversation(db, teamId, link.sessionId, sessionPath = true)
+        }
         // #EXP-1662: a plan is a tab of its session's root.
-        is AppLink.Plan -> (db.sessionDao().findIdByTeamRef(teamId, link.sessionId) ?: unsyncedTeamSession(db, link.sessionId))?.let { id ->
-            val root = db.sessionDao().getById(id)?.rootId?.takeIf { it.isNotEmpty() } ?: id
-            LinkDestination.Plan(root, link.messageId)
+        is AppLink.Plan -> {
+            loadSession(accountId, link.sessionId)
+            (db.sessionDao().findIdByTeamRef(teamId, link.sessionId) ?: unsyncedTeamSession(db, link.sessionId))?.let { id ->
+                val root = db.sessionDao().getById(id)?.rootId?.takeIf { it.isNotEmpty() } ?: id
+                LinkDestination.Plan(root, link.messageId)
+            }
         }
         is AppLink.Chats -> LinkDestination.Chats
         is AppLink.Agent -> db.agentDefinitionDao().observeById(link.agentId).first()
@@ -376,6 +384,7 @@ class WebLinkResolver @Inject constructor(
      * (yet): the caller opens the session route's not-found state.
      */
     suspend fun sessionTarget(sessionId: String): InboxRoute.SessionTarget? = activeDb(null) { db ->
+        loadSession(null, sessionId)
         val session = db.sessionDao().getById(sessionId) ?: return@activeDb null
         val rootId = session.rootId.takeIf { it.isNotEmpty() } ?: session.id
         val root = if (rootId == session.id) session else db.sessionDao().getById(rootId)
@@ -394,6 +403,7 @@ class WebLinkResolver @Inject constructor(
     /** #EXP-1662 (plan-page.json WAYS IN): the chat whose plan tab holds
      *  the plans of [sessionId] (its root); null = not synced (yet). */
     suspend fun planChat(sessionId: String): String? = activeDb(null) { db ->
+        loadSession(null, sessionId)
         db.sessionDao().getById(sessionId)?.let { session -> session.rootId.takeIf { it.isNotEmpty() } ?: session.id }
     }
 
@@ -423,6 +433,13 @@ class WebLinkResolver @Inject constructor(
         val messages = db.messageDao().observeCardsBySession(sessionId).first().map { SessionTree.message(it, sessionId) }
         val digest = db.sessionDao().getById(sessionId)?.digest
         ChatRowAction.sessionWaitingCard(sessionId, messages + Chats.digestMessages(sessionId, Chats.parseDigest(digest)))
+    }
+
+    /** #EXP-2744: [sessionId]'s row, loaded by id when it is not synced
+     *  (only the roots and the live children sync up front). */
+    private suspend fun loadSession(accountId: String?, sessionId: String) {
+        val account = accountId ?: auth.activeAccountId.value ?: return
+        runCatching { sessionRows.ensure(account, sessionId) }
     }
 
     private suspend fun <T> activeDb(

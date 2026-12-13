@@ -188,6 +188,8 @@ class AgentSessionViewModel @AssistedInject constructor(
     private val outbox: com.exponential.app.data.outbox.SessionOutbox,
     // #EDE-130: find in chat's older hits off the account's chat store.
     private val chatStores: com.exponential.app.data.chatstore.ChatStoreManager,
+    // #EXP-2744: a child's row (a link, a push) and its tree load on open.
+    private val sessionRows: com.exponential.app.data.electric.SessionRows,
 ) : ViewModel() {
 
     @AssistedFactory
@@ -208,6 +210,15 @@ class AgentSessionViewModel @AssistedInject constructor(
     /** The synced `sessions` row — flips to ended via Electric. Shared from
      *  the connection, which needs it eagerly for its redial loop. */
     val session: StateFlow<SessionEntity?> = connection.session
+
+    init {
+        // #EXP-2744: only the roots and the live children sync up front; an
+        // ended child (a deep link, a push) and its tree load here.
+        viewModelScope.launch {
+            val row = sessionRows.ensure(codingSessionId) ?: return@launch
+            sessionRows.tree(row.rootId.ifEmpty { row.id })
+        }
+    }
 
     /** #EXP-2079 (agent-settings.json `assistant.chatTeams`): the teams the
      *  composer's `/` prompts, `#` issues, `@` members and MCP servers read:
@@ -1956,6 +1967,8 @@ class AgentSessionViewModel @AssistedInject constructor(
             if (w.sessions.isEmpty() && w.pullRequests.isEmpty() && w.issues.isEmpty()) {
                 flowOf(WaitsSubjects())
             } else {
+                // #EXP-2744: a watched session may be an ended child: load it by id.
+                if (w.sessions.isNotEmpty()) viewModelScope.launch { sessionRows.rows(w.sessions) }
                 val sessionsFlow: Flow<List<SessionEntity>> = if (w.sessions.isEmpty()) flowOf(emptyList()) else
                     dbFlow.scopedQuery(emptyList<SessionEntity>()) { it.sessionDao().observeByIds(w.sessions) }
                 val linksFlow: Flow<List<SessionIssueEntity>> = if (w.sessions.isEmpty()) flowOf(emptyList()) else

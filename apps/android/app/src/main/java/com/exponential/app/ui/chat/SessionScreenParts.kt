@@ -26,6 +26,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -439,8 +443,21 @@ fun SessionSessionsBody(
     onOpen: (sessionId: String) -> Unit,
     contentPadding: PaddingValues,
     modifier: Modifier = Modifier,
+    /** #EXP-2744: more of the tree is still loading (only the live children
+     *  sync up front): skeleton rows under the list, once that takes longer
+     *  than [TREE_LOADING_SHOW_MS] (a quick load never flashes them). */
+    loading: Boolean = false,
 ) {
     val guides = remember(sessions) { TreeGuides.compute(sessions.map { it.depth }) }
+    var showLoading by remember { mutableStateOf(false) }
+    LaunchedEffect(loading) {
+        if (!loading) {
+            showLoading = false
+            return@LaunchedEffect
+        }
+        kotlinx.coroutines.delay(TREE_LOADING_SHOW_MS)
+        showLoading = true
+    }
     LazyColumn(
         modifier = modifier.fillMaxSize().testTag(SessionScreen.TestIds.SESSIONS),
         contentPadding = contentPadding,
@@ -456,5 +473,16 @@ fun SessionSessionsBody(
                 AgentRunMark(agent = DEFAULT_AGENT, state = session.markState, size = 14.dp, badgeSize = 6.dp)
             }
         }
+        if (showLoading) {
+            item(key = "tree-loading") {
+                com.exponential.app.ui.components.SkeletonRows(
+                    modifier = Modifier.padding(horizontal = 16.dp).testTag("${SessionScreen.TestIds.SESSIONS}-loading"),
+                    rows = 2,
+                )
+            }
+        }
     }
 }
+
+/** #EXP-2744: how long a tree's load runs before the Sessions tab shows it. */
+internal const val TREE_LOADING_SHOW_MS = 300L

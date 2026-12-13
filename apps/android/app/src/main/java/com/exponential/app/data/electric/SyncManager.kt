@@ -98,6 +98,8 @@ class SyncManager @Inject constructor(
     // the foreground so the resumed polls can't ride a socket the radio killed
     // while we were away. See [setForeground].
     private val connectionPool: ConnectionPool,
+    // #EXP-2744: the child sessions' subset reads (SessionRows.kt).
+    private val sessionRows: SessionRows,
     @ApplicationContext private val context: Context,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -718,14 +720,32 @@ class SyncManager @Inject constructor(
             ),
             // EXP-1291: the session tree (chats, agents and their
             // sub-sessions) — `shared OR user_id = me` inside the member teams.
+            // #EXP-2744: the ROOTS sync whole; a re-snapshot replaces only them.
             launchShape(
-                shape = "sessions", path = "/api/shapes/sessions", tableName = "sessions",
+                shape = SessionShapes.ROOTS, path = SessionShapes.ROOTS_PATH, tableName = "sessions",
                 serializer = SessionEntity.serializer(),
                 offsetDao = offsetDao, db = db, baseUrl = baseUrl, token = token,
-                reporter = reporter("sessions"),
+                reporter = reporter(SessionShapes.ROOTS),
                 onInsert = { sessionDao.upsert(it) },
                 onDelete = { sessionDao.deleteById(it.id) },
-                onRefetch = { sessionDao.clear() },
+                onRefetch = { db.openHelper.writableDatabase.execSQL(SessionShapes.ROOTS_REFETCH_SQL) },
+            ),
+            // #EXP-2744: the CHILDREN's changes only (`log=changes_only`); their
+            // rows load as subsets (SessionRows: the live ones once the stream
+            // holds a cursor, a tree when its chat opens, a row by id). A
+            // re-snapshot carries no rows, so it wipes nothing: it reloads.
+            launchShape(
+                shape = SessionShapes.CHILDREN, path = SessionShapes.CHILDREN_PATH, tableName = "sessions",
+                serializer = SessionEntity.serializer(),
+                offsetDao = offsetDao, db = db, baseUrl = baseUrl, token = token,
+                reporter = reporter(SessionShapes.CHILDREN),
+                extraParams = SessionShapes.CHILDREN_PARAMS,
+                initialOffset = SessionShapes.CHILDREN_START,
+                onLaunch = { sessionRows.streamLaunched(accountId) },
+                onPolled = { sessionRows.streamPolled(accountId) },
+                onInsert = { sessionDao.upsert(it) },
+                onDelete = { sessionDao.deleteById(it.id) },
+                onRefetch = { sessionRows.streamResnapshot(accountId) },
             ),
             // A chat's issues (on the ROOT), hidden with the issue's board.
             launchShape(
@@ -946,6 +966,10 @@ class SyncManager @Inject constructor(
         baseUrl: () -> String?,
         token: () -> String?,
         reporter: ShapeReporter = ShapeReporter(),
+        extraParams: Map<String, String> = emptyMap(),
+        initialOffset: String = INITIAL_OFFSET,
+        onLaunch: () -> Unit = {},
+        onPolled: () -> Unit = {},
         onInsert: suspend (T) -> Unit,
         onDelete: suspend (T) -> Unit,
         onRefetch: suspend () -> Unit,
@@ -962,7 +986,10 @@ class SyncManager @Inject constructor(
             onPhase = reporter.onPhase,
             onApplied = reporter.onApplied,
             onError = reporter.onError,
-            onSuccess = reporter.onSuccess,
+            onSuccess = {
+                reporter.onSuccess()
+                onPolled()
+            },
             onPollTiming = reporter.onPollTiming,
             onDecodeDrop = { reporter.onDecodeDrop() },
             onRecovering = reporter.onRecovering,
@@ -985,6 +1012,8 @@ class SyncManager @Inject constructor(
             },
             // Every loop of every account rides the one app-lifecycle gate.
             active = syncActive,
+            extraParams = extraParams,
+            initialOffset = initialOffset,
             onMessages = { messages ->
                 // Apply each long-poll batch in one transaction (parity with iOS
                 // applyBatch) so a batch is an atomic write and the concurrent
@@ -1012,6 +1041,7 @@ class SyncManager @Inject constructor(
                 }
             },
         )
+        onLaunch()
         return scope.launch {
             // One-time local repairs (ShapeRepairs.kt; the list is empty
             // until the next one) mark the shape for an atomic refetch BEFORE

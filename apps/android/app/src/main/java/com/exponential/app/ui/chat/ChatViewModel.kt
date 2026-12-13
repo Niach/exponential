@@ -136,6 +136,8 @@ class ChatViewModel @Inject constructor(
     private val pullRequestsApi: PullRequestsApi,
     private val steerStore: SteerConnectionStore,
     private val scopes: ScopeStore,
+    // #EXP-2744: the tree's ended children load when the chat opens.
+    private val sessionRows: com.exponential.app.data.electric.SessionRows,
 ) : ViewModel() {
 
     /** The ROOT session id (`chat/{sessionId}`). */
@@ -157,6 +159,18 @@ class ChatViewModel @Inject constructor(
     val root: StateFlow<SessionEntity?> =
         dbFlow.scopedQuery<SessionEntity?>(null) { it.sessionDao().observeById(rootId) }
             .flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    /** #EXP-2744: the tree's children are still loading (only the live
+     *  ones sync up front). */
+    private val _treeLoading = MutableStateFlow(true)
+    val treeLoading: StateFlow<Boolean> = _treeLoading
+
+    init {
+        viewModelScope.launch {
+            sessionRows.tree(rootId)
+            _treeLoading.value = false
+        }
+    }
 
     /** Every session of the tree (the root + its children), creation order. */
     val tree: StateFlow<List<SessionEntity>> =
@@ -363,7 +377,13 @@ class ChatViewModel @Inject constructor(
 
     private val linkedSessions: Flow<List<SessionEntity>> = combine(
         referencedIds.flatMapLatest { ids ->
-            if (ids.isEmpty()) flowOf(emptyList()) else dbFlow.scopedQuery(emptyList<SessionEntity>()) { it.sessionDao().observeByIds(ids) }
+            if (ids.isEmpty()) {
+                flowOf(emptyList())
+            } else {
+                // #EXP-2744: a card's or an author's session outside the tree loads by id.
+                viewModelScope.launch { sessionRows.rows(ids) }
+                dbFlow.scopedQuery(emptyList<SessionEntity>()) { it.sessionDao().observeByIds(ids) }
+            }
         },
         starterSessions,
     ) { refs, starters -> (refs + starters).distinctBy { it.id } }

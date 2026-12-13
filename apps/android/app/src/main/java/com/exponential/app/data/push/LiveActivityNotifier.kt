@@ -136,7 +136,11 @@ class LiveActivityNotifier @Inject constructor(
             PushDeepLinks.Account.Unknown -> null
         } ?: return null
         val row = runBlocking {
-            withTimeoutOrNull(LOOKUP_MS) { dbs.database(accountId).sessionDao().getById(sessionId) }
+            // #EXP-2744: a child this install has not loaded yet loads by id.
+            withTimeoutOrNull(LOOKUP_MS) {
+                dbs.database(accountId).sessionDao().getById(sessionId)
+                    ?: com.exponential.app.data.electric.SessionRows.shared?.ensure(accountId, sessionId)
+            }
         } ?: return null
         if (row.sealedTitle == null) return null
         val rootId = row.rootId.ifEmpty { row.id }
