@@ -1,5 +1,5 @@
 {
-  "$comment": "#EXP-2668 (owner 2026-12-09, approved plan; AMENDS composer-menu.json S-3 'no options line under the card'): the composer's CONTEXT ROW, ×4 the same (web components/composer-context-row.tsx, desktop domain::composer_context_row + chat_screen, iOS ExpCore ComposerContextRow.swift + AgentComposerCard, Android domain/ComposerContextRow.kt + AgentComposer). A quiet row UNDER the composer card (the Claude app's): WHERE the message goes on the LEFT (`start`: the team scope), WHERE it runs on the RIGHT (`device` then `account`; the Model stays a '+' row). No border, no fill: every value is THE genUI Select with `triggerVariant: subtle` (muted text, a small chevron, a ghost hover; a single pick leads with its option's icon), its popup THE Select popup (search past `searchFrom` options, md+ a popover aligned `end` for the right half, phones THE Select sheet titled `copy.<id>Title`). A value the composer cannot change is the SAME Select `readOnly` (select-picker.json (13): the same text and glyph, no chevron, no hover, never opens, named `<label>: <text>`). The '+' loses its `teams`, `device` and `account` rows (composer-menu.json): they live here; THE scope pill (composer-menu.json `teamsPick.scopePill`, #EXP-2249) moves out of the controls row into `start`, the same ScopePicker with the subtle trigger. The issue comment composer keeps its own buttons and has no row. Rules (`contextRow(input)`, every case below): LAUNCH (the New-chat composer, `recipient` = composer-home.json `agentRow`'s pick): `temporary` (Temporary session, a plain chat) = start `teams` when the viewer is in several teams (THE teams pick, composer-menu.json `teamsPick`: its own team primary), device `pick` (THE device picker over the candidate devices; none online = the disabled placeholder `copy.noDevice`), account `pick` (THE account picker over that device's logins); `assistant` (the viewer's Assistant) = start `teams` when several teams (composer-menu.json `teamsPick`, the multi pick), device and account `read` (the Assistant's own device and login); `agent` (a team agent) = start `team-read` (the agent's team, read-only), device and account `read` (its definition's). A `read` value with nothing to show (an agent with no device yet) reads the placeholder (`copy.noDevice`, the CLI's name for a login). SESSION (a chat's composer; `editor` = an app editor's, apps.json EDITOR DEVICE): start `teams` while composer-menu.json's `assistant` condition holds (`teamsPick`: the Assistant's or a plain chat of the viewer's, #EXP-2122) and the viewer is in several teams; device `move` (THE device move: the session resumes on the picked device) and account `switch` (THE session account switch, composer-menu.json #EXP-1535 rules: refused logins are DISABLED rows) while the session is `live`, the viewer `canSteer` and its device is `online`; otherwise both `read`. An app editor: device `pick` (no live root) else `read`; account `pick` (no live root) else `switch`. AGENT (an agent chat): start `teams` for the viewer's Assistant chat (`teamsPick`) with several teams; device `read` (the agent's definition picks it); account `switch` while `canSteer` and the device is `online`, else `read`. LAYOUT: one line, `gap` between the halves, the right half end-aligned; on a phone the team keeps its label and the right values ELLIPSIZE (a subtle Select's value truncates; the row never wraps); touch targets 44 pt on the phones (the trigger's hit box, not its look).",
+  "$comment": "#EXP-2668 (owner 2026-12-09, approved plan; AMENDS composer-menu.json S-3 'no options line under the card'): the composer's CONTEXT ROW, ×4 the same (web components/composer-context-row.tsx, desktop domain::composer_context_row + chat_screen, iOS ExpCore ComposerContextRow.swift + AgentComposerCard, Android domain/ComposerContextRow.kt + AgentComposer). A quiet row UNDER the composer card (the Claude app's): WHERE the message goes on the LEFT (`start`: the team scope), WHERE it runs on the RIGHT (`device` then `account`; the Model stays a '+' row). No border, no fill: every value is THE genUI Select with `triggerVariant: subtle` (muted text, a small chevron, a ghost hover; a single pick leads with its option's icon), its popup THE Select popup (search past `searchFrom` options, md+ a popover aligned `end` for the right half, phones THE Select sheet titled `copy.<id>Title`). A value the composer cannot change is the SAME Select `readOnly` (select-picker.json (13): the same text and glyph, no chevron, no hover, never opens, named `<label>: <text>`). The '+' loses its `teams`, `device` and `account` rows (composer-menu.json): they live here; THE scope pill (composer-menu.json `teamsPick.scopePill`, #EXP-2249) moves out of the controls row into `start`, the same ScopePicker with the subtle trigger. The issue comment composer keeps its own buttons and has no row. Rules (`contextRow(input)`, every case below): LAUNCH (the New-chat composer, `recipient` = composer-home.json `agentRow`'s pick): `temporary` (Temporary session, a plain chat) = start `teams` when the viewer is in several teams (THE teams pick, composer-menu.json `teamsPick`: its own team primary), device `pick` (THE device picker over the candidate devices; none online = the disabled placeholder `copy.noDevice`), account `pick` (THE account picker over that device's logins); `assistant` (the viewer's Assistant) = start `teams` when several teams (composer-menu.json `teamsPick`, the multi pick), device and account `read` (the Assistant's own device and login); `agent` (a team agent) = start `team-read` (the agent's team, read-only), device and account `read` (its definition's). A `read` value with nothing to show (an agent with no device yet) reads the placeholder (`copy.noDevice`, the CLI's name for a login). SESSION (a chat's composer; `editor` = an app editor's, apps.json EDITOR DEVICE): start `teams` while composer-menu.json's `assistant` condition holds (`teamsPick`: the Assistant's or a plain chat of the viewer's, #EXP-2122) and the viewer is in several teams; device `move` (THE device move: the session resumes on the picked device) and account `switch` (THE session account switch, composer-menu.json #EXP-1535 rules: refused logins are DISABLED rows) while the session is `live`, the viewer `canSteer` and its device is `online`; otherwise both `read`. An app editor: device `pick` (no live root) else `read`; account `pick` (no live root) else `switch`. AGENT (an agent chat): start `teams` for the viewer's Assistant chat (`teamsPick`) with several teams; device `read` (the agent's definition picks it); account `switch` while `canSteer` and the device is `online`, else `read`. LAYOUT: one line, `gap` between the halves, the right half end-aligned; on a phone the team keeps its label and the right values ELLIPSIZE (a subtle Select's value truncates; the row never wraps); touch targets 44 pt on the phones (the trigger's hit box, not its look). #EXP-2763 (owner 2026-12-14) AMENDS SESSION and AGENT: an EXISTING chat's composer (a session's, an agent chat's, the Assistant's, a plain chat's) has NO team pick ×4: `start` is null there whatever `teamsPick` says (no pill, no + row); the teams a chat was started with (its stored `scope_team_ids`) ride on unchanged. Teams are picked only for a NEW chat (launch: THE New composer, new-composer.json TEAM FILTER).",
   "copy": {
     "teamTitle": "Team",
     "deviceTitle": "Device",
@@ -155,7 +155,7 @@
       }
     },
     {
-      "name": "session, an Assistant session in several teams: the teams pick leads",
+      "name": "#EXP-2763: an Assistant session in several teams: an existing chat has no team pick",
       "input": {
         "surface": "session",
         "multiTeam": true,
@@ -165,7 +165,7 @@
         "teamsPick": true
       },
       "expected": {
-        "start": "teams",
+        "start": null,
         "device": "move",
         "account": "switch"
       }
@@ -225,7 +225,7 @@
       }
     },
     {
-      "name": "agent chat, the Assistant in several teams: the teams pick leads",
+      "name": "#EXP-2763: the Assistant chat in several teams: no team pick",
       "input": {
         "surface": "agent",
         "multiTeam": true,
@@ -234,13 +234,13 @@
         "teamsPick": true
       },
       "expected": {
-        "start": "teams",
+        "start": null,
         "device": "read",
         "account": "switch"
       }
     },
     {
-      "name": "#EXP-2122: a plain chat's session in several teams: the teams pick leads",
+      "name": "#EXP-2763: a plain chat's session in several teams: no team pick",
       "input": {
         "surface": "session",
         "teamsPick": true,
@@ -248,7 +248,7 @@
         "live": false
       },
       "expected": {
-        "start": "teams",
+        "start": null,
         "device": "read",
         "account": "read"
       }

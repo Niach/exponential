@@ -135,7 +135,8 @@ pub fn context_row(input: &ContextRowInput) -> ContextRow {
             ContextRecipient::Agent => ContextRow { start: Some(ContextStart::TeamRead), device: D::Read, account: A::Read },
         };
     }
-    let start = (input.teams_pick && multi).then_some(ContextStart::Teams);
+    // #EXP-2763: an existing chat never picks teams (only a NEW chat does).
+    let start = None;
     if input.surface == ContextSurface::Agent {
         return ContextRow { start, device: D::Read, account: if steer { A::Switch } else { A::Read } };
     }
