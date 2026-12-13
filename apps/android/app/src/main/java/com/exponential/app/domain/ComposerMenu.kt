@@ -280,6 +280,11 @@ object TeamsPick {
     const val ALL = "All teams"
     const val MANY = "{n} teams"
 
+    /** #EXP-2763 (`teamsPick.phoneRow`): a phone's New composer picks its
+     *  teams from the + menu's FIRST row (`Team` · its label ›). */
+    const val PHONE_ROW_LABEL = "Team"
+    const val PHONE_ROW_TEST_ID = "composer-menu-team"
+
     data class Team(val id: String, val name: String)
 
     /** The Teams row's value: every team = [ALL], one = its name, else

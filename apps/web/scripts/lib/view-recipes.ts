@@ -697,6 +697,38 @@ async function recipeOpenComposerMenuTemporary(page: Page): Promise<void> {
   })
 }
 
+/**
+ * #EXP-2763: THE New composer's + open at its root. Phones: the sheet's first
+ * row is Team · All teams ›; wide: the dropdown, the team filter in the top
+ * row (no Team row in the +).
+ */
+async function recipeOpenNewComposerPlus(page: Page): Promise<void> {
+  const plus = page.getByTestId(`new-composer-plus`).locator(`[data-testid="agent-composer-plus-button"]`).filter({ visible: true }).first()
+  await plus.waitFor({ timeout: 30_000 })
+  await plus.click()
+  await page.getByTestId(`agent-composer-menu`).filter({ visible: true }).first().waitFor({ timeout: 15_000 })
+  await page.mouse.move(0, 0)
+  await page.evaluate(() => {
+    const active = document.activeElement
+    if (active instanceof HTMLElement && active.getAttribute(`role`) === `menuitem`) active.blur()
+  })
+}
+
+/** #EXP-2763: an existing chat's composer with a draft typed (phones tap the
+ *  floating capsule open first): no team pick anywhere. */
+async function recipeTypeSessionComposerDraft(page: Page): Promise<void> {
+  const capsule = page.getByTestId(`floating-composer-capsule`).first()
+  const phone = await capsule.waitFor({ timeout: 5_000 }).then(() => true, () => false)
+  if (phone) await capsule.click()
+  const field = page
+    .getByTestId(/^(chat|session)-composer$/)
+    .locator(`textarea`)
+    .first()
+  await field.waitFor({ timeout: 30_000 })
+  await field.focus()
+  await page.keyboard.type(`Is the Android release ready to go out today?`)
+}
+
 /** #EXP-1659: the same + menu with its Skills submenu open (the team's
  *  skills, the two enabled-by-default ones picked). */
 async function recipeOpenComposerSkillsMenu(page: Page): Promise<void> {
@@ -1169,6 +1201,8 @@ export const RECIPES: Record<string, Recipe> = {
   openGettingStartedPhone: recipeOpenGettingStartedPhone,
   typeIssueRef: recipeTypeIssueRef,
   openComposerMenuTemporary: recipeOpenComposerMenuTemporary,
+  openNewComposerPlus: recipeOpenNewComposerPlus,
+  typeSessionComposerDraft: recipeTypeSessionComposerDraft,
   openComposerSkillsMenu: recipeOpenComposerSkillsMenu,
   openComposerTeamsMenu: recipeOpenComposerTeamsMenu,
   openIssueDraftBoardChip: recipeOpenIssueDraftBoardChip,

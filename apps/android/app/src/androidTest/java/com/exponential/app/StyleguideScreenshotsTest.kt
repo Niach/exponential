@@ -290,6 +290,9 @@ class StyleguideScreenshotsTest {
             // #EXP-2696: THE New composer, per tab + the team filter + + › Issue.
             "sg_new-composer-issue", "sg_new-composer-assistant", "sg_new-composer-agent",
             "sg_new-composer-device", "sg_new-composer-teams", "sg_new-composer-context",
+            // #EXP-2763: the + sheet's first row, Team · All teams ›; an
+            // existing chat's composer with no team pick.
+            "sg_new-composer-plus", "sg_session-composer",
             // EXP-1553: THE PR row (a tree, a stack, an unlinked PR).
             "sg_pr-row",
             // Session 20b7fdc2: THE session row (web's `session-row` island).
@@ -2096,6 +2099,11 @@ class StyleguideScreenshotsTest {
         flow.screenshot("sg_new-composer-teams")
         showNewComposer(NewComposerSpecimenKind.Context)
         flow.screenshot("sg_new-composer-context")
+        showNewComposer(NewComposerSpecimenKind.Plus)
+        flow.screenshot("sg_new-composer-plus")
+        show(com.exponential.app.ui.styleguide.SessionComposerSpecimenTestId) { com.exponential.app.ui.styleguide.SessionComposerSpecimenScreen() }
+        flow.settle(longer = true)
+        flow.screenshot("sg_session-composer")
 
         // --- sg_feedback-states: the six feedback kinds (EXP-1275). A
         // capture-only screen, every kind drawn by its real primitive and the

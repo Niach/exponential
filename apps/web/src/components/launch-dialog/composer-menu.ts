@@ -54,6 +54,9 @@ const ROWS = fixture.rows as readonly FixtureRow[]
 
 export const COMPOSER_MENU_TEST_IDS = fixture.testIds
 export const COMPOSER_PLUS_LABEL = fixture.plusLabel
+/** #EXP-2763 (`teamsPick.phoneRow`): a phone's New composer picks its
+ *  teams from the + menu's FIRST row, never a pill. */
+export const COMPOSER_TEAM_ROW = fixture.teamsPick.phoneRow
 /** The capability a device advertises once it reads the per-run flag. */
 export const COMPUTER_USE_RUN_CAP = fixture.computerUse.cap
 
