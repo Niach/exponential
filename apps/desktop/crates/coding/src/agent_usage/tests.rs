@@ -830,10 +830,12 @@ fn a_token_only_login_reads_its_windows_through_the_rationed_cli_probe() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// #FEED-211 — a pass probes its logins in PARALLEL: three logins whose
-/// probe takes a second each cost one second, not three (in series, three
-/// slow logins held the heartbeat for minutes), and every login still
-/// lands its own numbers in its own row and its own cache entry.
+/// #FEED-211 — a pass probes its logins in PARALLEL (in series, three slow
+/// logins held the heartbeat for minutes): each login's probe answers only
+/// once all three probes have started, so in series the first one waits
+/// alone and answers nothing (#EXP-2672: proven by that rendezvous, never
+/// by a wall-clock sum), and every login still lands its own numbers in its
+/// own row and its own cache entry.
 #[cfg(unix)]
 #[test]
 fn a_pass_probes_its_logins_in_parallel() {
@@ -845,7 +847,10 @@ fn a_pass_probes_its_logins_in_parallel() {
     let cli = dir.join("slow-claude");
     std::fs::write(
         &cli,
-        "#!/bin/sh\nsleep 1\n\
+        "#!/bin/sh\ntouch \"$0.started.$$\"\nwaited=0\n\
+             while [ \"$(ls \"$0\".started.* | wc -l)\" -lt 3 ]; do\n\
+             waited=$((waited + 1)); [ \"$waited\" -gt 400 ] && exit 1\n\
+             sleep 0.05\ndone\n\
              echo '{\"type\":\"rate_limit_event\",\"rate_limit_info\":{\"status\":\"allowed\",\"unifiedWindows\":{\"seven_day\":{\"utilization\":0.31,\"resetsAt\":4092066000}}}}'\n",
     )
     .unwrap();
@@ -874,18 +879,13 @@ fn a_pass_probes_its_logins_in_parallel() {
         .map(|id| crate::doctor::ProfileProbe { usage_eligible: false, ..probe(id) })
         .collect();
 
-    let started = std::time::Instant::now();
     let payload = collect_if_due(&dir, &settings, &report, crate::run_registry::now_secs());
-    let took = started.elapsed();
-    assert!(
-        took < Duration::from_millis(2500),
-        "three one-second probes ran side by side, took {took:?}"
-    );
     let rows = &payload.accounts["claude"].profiles;
     let cache = usage_cache::load(&dir);
     for id in &ids {
         let row = rows.iter().find(|row| &row.id == id).expect("a row per login");
-        assert_eq!(row.usage.as_ref().expect("its numbers").windows[0].percent, 31, "{id}");
+        let usage = row.usage.as_ref().unwrap_or_else(|| panic!("{id}: no numbers: its probe never saw the other two run beside it"));
+        assert_eq!(usage.windows[0].percent, 31, "{id}");
         let entry = cache.get(&usage_cache::entry_key("claude", id)).expect("its cache entry");
         assert!(entry.fetched_at_secs > 0, "{id}: persisted");
     }

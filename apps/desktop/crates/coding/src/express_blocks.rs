@@ -263,7 +263,7 @@ pub fn failure_note<S: AsRef<str>>(turn_texts: &[S]) -> Option<String> {
             } else if raw.len() > limits.block_max_bytes {
                 Some(("Limit".to_string(), format!("More than {} bytes in one block.", limits.block_max_bytes), 1))
             } else {
-                block_error(&raw, closed, &format!("note#{n}"))
+                block_error(&raw, closed)
             };
             let Some((category, message, line)) = err else { continue };
             let mut line_text = raw.split('\n').nth(line - 1).unwrap_or_default().trim().to_string();
@@ -276,10 +276,15 @@ pub fn failure_note<S: AsRef<str>>(turn_texts: &[S]) -> Option<String> {
     (!notes.is_empty()).then(|| notes.join("\n"))
 }
 
-fn block_error(raw: &str, closed: bool, key: &str) -> Option<(String, String, usize)> {
+/// #EXP-2675: every block is checked on its own, against ONE default
+/// surface id: eui-core keeps a parser (two copies of the catalog) per
+/// surface id it ever saw, so a key per block index built one per index.
+const NOTE_SURFACE: &str = "note";
+
+fn block_error(raw: &str, closed: bool) -> Option<(String, String, usize)> {
     let limits = &CHAT_EXPRESS.limits;
     let lines: Vec<&str> = raw.split('\n').collect();
-    let mut decoder = ExpressDecoder::new(false, key);
+    let mut decoder = ExpressDecoder::new(false, NOTE_SURFACE);
     let mut messages: Vec<Value> = Vec::new();
     let check = |d: Decoded, line: usize, messages: &mut Vec<Value>| -> Option<(String, String, usize)> {
         for m in d.messages {

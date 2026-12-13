@@ -476,10 +476,13 @@ mod tests {
     use super::*;
 
     /// A fake upstream MCP server (an emcp server) with two tools; `slow`
-    /// sleeps. Records `tools/list` and every call with the run its token
-    /// named, so a call proves the run's headers rode along.
+    /// waits for a second `slow` to be in flight beside it (#EXP-2674: an
+    /// event, never a wall-clock sum) and records whether one came. Records
+    /// `tools/list` and every call with the run its token named, so a call
+    /// proves the run's headers rode along.
     struct FakeUpstream {
         seen: Arc<Mutex<Vec<String>>>,
+        slow_in_flight: Arc<(Mutex<usize>, std::sync::Condvar)>,
     }
 
     impl crate::ToolProvider for FakeUpstream {
@@ -494,7 +497,16 @@ mod tests {
         fn call(&self, caller: &crate::Caller, name: &str, _arguments: Value) -> Value {
             self.seen.lock().unwrap().push(format!("{} {name}", caller.label));
             if name == "slow" {
-                std::thread::sleep(Duration::from_millis(300));
+                // Two calls run side by side only if each sees the other in
+                // flight; in series the first waits out the bound alone.
+                let (count, arrived) = &*self.slow_in_flight;
+                let mut inside = count.lock().unwrap();
+                *inside += 1;
+                arrived.notify_all();
+                let (inside, wait) = arrived.wait_timeout_while(inside, Duration::from_secs(10), |inside| *inside < 2).unwrap();
+                drop(inside);
+                let side_by_side = if wait.timed_out() { "alone" } else { "beside another" };
+                self.seen.lock().unwrap().push(format!("{} slow ran {side_by_side}", caller.label));
             }
             json!({ "content": [{ "type": "text", "text": "[{\"title\":\"A\"},{\"title\":\"B\"}]" }] })
         }
@@ -503,7 +515,7 @@ mod tests {
     fn upstream(name: &str) -> (Upstream, Arc<Mutex<Vec<String>>>) {
         let seen = Arc::new(Mutex::new(Vec::new()));
         let info = crate::ServerInfo { name: name.into(), version: "1".into(), instructions: None };
-        let server = crate::Server::serve(info, Arc::new(FakeUpstream { seen: seen.clone() })).unwrap();
+        let server = crate::Server::serve(info, Arc::new(FakeUpstream { seen: seen.clone(), slow_in_flight: Default::default() })).unwrap();
         let token = server.grant(&id("upstream-run"), &format!("{name}-secret"));
         let url = server.url().to_string();
         // The fake lives for the test process.
@@ -560,7 +572,6 @@ mod tests {
         let hub = Hub::new();
         hub.admit("s1", "EXP-1", vec![computer], vec!["playwright".into()]);
         let token = "s1";
-        let started = std::time::Instant::now();
         let script = "const [a, b, w] = await Promise.all([tools.computer.slow({}), tools.computer.slow({}), tools.computer.list_windows({})]); console.log('n', w.length); return w.map((x) => x.title);";
         let reply = call(&hub, &token, "exec", json!({ "script": script }));
         let result = &reply["result"];
@@ -583,8 +594,10 @@ mod tests {
         let report = crate::codemode::take_report("s1", script).expect("the exec filed its log");
         assert_eq!((report.count, report.calls.len()), (3, 3));
         assert_eq!(crate::codemode::take_report("s1", script), None);
-        assert!(started.elapsed() < Duration::from_millis(1000), "two 300 ms calls overlapped: {:?}", started.elapsed());
         let seen = seen.lock().unwrap();
+        // #EXP-2674: in parallel = each `slow` saw the other in flight.
+        let side_by_side = seen.iter().filter(|line| *line == "computer-secret slow ran beside another").count();
+        assert_eq!(side_by_side, 2, "the two slow calls overlapped: {seen:?}");
         assert!(seen.iter().filter(|line| *line != "tools/list").all(|line| line.starts_with("computer-secret ")), "{seen:?}");
 
         let described = call(&hub, &token, "describe", json!({ "names": ["computer.slow", "ghost"] }));

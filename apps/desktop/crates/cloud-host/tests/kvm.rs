@@ -34,17 +34,17 @@ fn enabled() -> bool {
     true
 }
 
-/// Wait for a console line containing `needle` after byte `from`; returns it.
+#[path = "kvm/console.rs"]
+mod console;
+
+/// Wait for a WHOLE console line containing `needle` after byte `from`
+/// (#EXP-2651: never one the serial console is still writing); returns it.
 fn wait_line(log: &Path, from: usize, needle: &str, timeout: Duration) -> (String, usize) {
     let deadline = Instant::now() + timeout;
     loop {
         let text = std::fs::read_to_string(log).unwrap_or_default();
-        if let Some(tail) = text.get(from..) {
-            if let Some(pos) = tail.find(needle) {
-                let line_end = tail[pos..].find('\n').map(|e| pos + e).unwrap_or(tail.len());
-                let start = tail[..pos].rfind('\n').map(|s| s + 1).unwrap_or(0);
-                return (tail[start..line_end].trim_end().to_string(), from + line_end);
-            }
+        if let Some(found) = console::complete_line(&text, from, needle) {
+            return found;
         }
         if Instant::now() > deadline {
             panic!("no {needle:?} on the console after {timeout:?}; console:\n{}", text.get(from..).unwrap_or(""));

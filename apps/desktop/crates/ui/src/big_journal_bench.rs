@@ -387,8 +387,11 @@ fn a_large_journal_opens_on_a_window(cx: &mut gpui::TestAppContext) {
     assert!(open.rows <= crate::steer_viewer::FEED_WINDOW_FOR_TEST, "{open:#?}");
     // The viewport's rows (and the list's overdraw), never the window's.
     assert!(open.first_paints < open.rows && open.max_paints_in_a_frame <= 60, "{open:#?}");
-    // A debug build on a CI runner, generously (release: ~80 ms).
-    assert!(open.open_ms < 5_000., "{open:#?}");
+    // #EXP-2676: the open's cost, counted, never timed (a wall-clock
+    // budget failed whenever the runner was loaded): the first frame
+    // measures and prepares the bodies of the window's rows at most, never
+    // the feed's items or the journal's lines (today 79 and 86 of 150 rows).
+    assert!(open.first_measures <= open.rows && open.first_bodies <= open.rows, "{open:#?}");
     // Every page of the run comes in on the way to the top.
     assert!(open.items_after_top > open.feed_items, "{open:#?}");
     drop(dir);

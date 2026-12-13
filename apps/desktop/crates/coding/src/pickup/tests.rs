@@ -3139,6 +3139,12 @@ fn only_a_persons_exact_new_is_the_command() {
 /// what came after it goes to the NEW engine.
 #[test]
 fn an_agents_new_restarts_its_idle_engine_fresh() {
+    // #EXP-2673: a launch's once-per-process setup (the login shell's PATH,
+    // the Express prompt layer: seconds of CPU on a loaded runner) is not
+    // what this test waits for; done first, the waits below see only the
+    // restart.
+    let _ = eagent::spawn::login_path();
+    let _ = crate::skill::express_layer();
     let dir = temp_dir("pickup-new-restart");
     let (base, requests) = canned_server_recording(vec![
         (200, BRIEF_OK.to_string()),

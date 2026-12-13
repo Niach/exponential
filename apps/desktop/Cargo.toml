@@ -289,3 +289,9 @@ sum_tree = { opt-level = 3, debug = false }
 lsp-types = { opt-level = 3, debug = false }
 markdown = { opt-level = 3, debug = false }
 xml5ever = { opt-level = 3, debug = false }
+# #EXP-2673 / #EXP-2675: the Express SDK's prompt generation and compiler
+# clones (a2ui-express over serde_json values) cost ~3.5 s of CPU per test
+# process at opt-level 0, inside the launch and turn-end paths the coding and
+# engine tests wait on; an overloaded runner multiplied that past their waits.
+a2ui-express = { opt-level = 3, debug = false }
+serde_json = { opt-level = 3, debug = false }
