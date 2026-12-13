@@ -670,6 +670,9 @@ impl SurfaceView {
         } else {
             surface.set_mode(options.mode);
         }
+        // #EXP-2706: a host that did not fix the width lets a content-sized
+        // root keep its content width; the element follows it ([`Self::hugs`]).
+        surface.set_fit_content_root(options.width.is_none());
         let clock_read = Arc::new(AtomicBool::new(false));
         let base = options.formatter.clone().unwrap_or_else(|| surface.formatter().clone());
         surface.set_formatter(Arc::new(ClockWatch { inner: base, read: clock_read.clone() }));
@@ -1254,6 +1257,9 @@ impl SurfaceView {
     /// Fix the surface width (gpui's layout no longer moves it).
     pub fn set_width(&mut self, width: f32, cx: &mut Context<Self>) {
         self.width_fixed = true;
+        if self.surface.set_fit_content_root(false) {
+            self.changed = true;
+        }
         if width > 0.0 && (width - self.width).abs() > 0.5 {
             self.changed = true;
             self.width = width;
@@ -1935,6 +1941,26 @@ impl SurfaceView {
         self.fonts.font(None, 400, false)
     }
 
+    /// #EXP-2706: the element sizes to its content: the root is content-sized
+    /// (a `subtle` Select trigger, a Tabs row) and the host neither fixed the
+    /// width nor gave the root one (the web host's `.xui-container` lift).
+    pub fn hugs(&self) -> bool {
+        !self.width_fixed && self.surface.root_fits_content()
+    }
+
+    /// The element's width: the root's frame when it [`Self::hugs`] (laid out
+    /// at the available width, so never wider), else the surface's.
+    fn element_width(&self) -> f32 {
+        if !self.hugs() {
+            return self.width;
+        }
+        self.order.first().and_then(|&i| self.frames.get(i as usize)).map_or(self.width, |f| (f.x + f.w).ceil().min(self.width))
+    }
+
+    fn answer(&self) -> Size<Pixels> {
+        Size { width: px(self.element_width()), height: px(self.surface_height) }
+    }
+
     /// The layout gpui asks for: a pass at `width` (the available width),
     /// answering the surface's size.
     pub(crate) fn measure_at(&mut self, width: Option<f32>, window: &mut Window, cx: &mut Context<Self>) -> Size<Pixels> {
@@ -1955,25 +1981,25 @@ impl SurfaceView {
             }
             // A content-size probe from the host's layout: answer the last
             // pass (no layout at a width the element will not get).
-            None if self.stats.passes > 0 => return Size { width: px(self.width), height: px(self.surface_height) },
+            None if self.stats.passes > 0 => return self.answer(),
             None => {}
         }
         // #VAPP-258 ([`Self::set_measure_memo`]): not notified since the last
         // pass, at the same width: the last pass answers.
         if self.measure_memo.is_some() && !self.changed && self.stats.passes > 0 && self.md_remeasure.borrow().is_empty() && !self.nodes_dirty && (self.width - self.passed_width).abs() <= 0.25 {
-            return Size { width: px(self.width), height: px(self.surface_height) };
+            return self.answer();
         }
         // A second probe of this frame's layout at the same width: nothing
         // could change the surface in between (layout runs after every
         // render and event), so the last pass answers.
         if self.measured_at.is_some_and(|w| (w - self.width).abs() <= 0.25) && !self.nodes_dirty {
-            return Size { width: px(self.width), height: px(self.surface_height) };
+            return self.answer();
         }
         self.pass(window, cx);
         self.changed = false;
         self.passed_width = self.width;
         self.measured_at = Some(self.width);
-        Size { width: px(self.width), height: px(self.surface_height) }
+        self.answer()
     }
 
     /// Prepaint: the element's bounds and clip are known. Move the visible
@@ -2002,8 +2028,12 @@ impl SurfaceView {
                 again = true;
             }
         }
-        if !self.width_fixed && (f32::from(bounds.size.width) - self.width).abs() > 0.5 {
-            self.width = f32::from(bounds.size.width);
+        // #EXP-2706: a hugging element's bounds are its content, laid out at
+        // the available width: only a squeeze below it (a host's `min_w_0`
+        // row) lays out again, narrower, so the trigger truncates.
+        let bounds_w = f32::from(bounds.size.width);
+        if !self.width_fixed && (bounds_w - self.width).abs() > 0.5 && !(self.hugs() && bounds_w >= self.element_width() - 0.5) {
+            self.width = bounds_w;
             again = true;
         }
         let viewport = window.viewport_size();
@@ -2048,7 +2078,7 @@ impl SurfaceView {
         let mut root = div()
             .id("exponential-ui-surface")
             .relative()
-            .w(px(self.width))
+            .w(px(self.element_width()))
             .h(px(self.surface_height))
             .track_focus(&self.root_focus)
             .key_context(if self.layers_lifted() { "ExponentialUiSurface ExponentialUiModal" } else { "ExponentialUiSurface" })
@@ -2197,7 +2227,13 @@ impl Element for SurfaceElement {
 
     fn request_layout(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, window: &mut Window, _cx: &mut App) -> (LayoutId, ()) {
         let mut style = Style::default();
-        style.size.width = gpui::relative(1.0).into();
+        // #EXP-2706: a hugging surface is as wide as its content (the measure
+        // answers the root's frame), never wider than its parent.
+        if self.view.read(_cx).hugs() {
+            style.max_size.width = gpui::relative(1.0).into();
+        } else {
+            style.size.width = gpui::relative(1.0).into();
+        }
         let view = self.view.clone();
         let id = window.request_measured_layout(style, move |known, available, window, cx| {
             if crate::trace_on() {

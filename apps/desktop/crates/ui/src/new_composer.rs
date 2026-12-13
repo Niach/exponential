@@ -402,7 +402,7 @@ pub(crate) fn team_filter_select(key: &str, filter: &TeamFilter, teams: &[Filter
         }
     });
     let id = SharedString::from(format!("{key}-{}", NEW_COMPOSER.test_ids.team_filter));
-    crate::select_host::SelectHost { key: id.clone(), element_id: id, props, mount: Some(crate::select_host::Hosted::Hug), style: None, open: false, open_on_mount: dev_open, on_change }.render()
+    crate::select_host::SelectHost { key: id.clone(), element_id: id, props, mount: None, style: None, open: false, open_on_mount: dev_open, on_change }.render()
 }
 
 /// The `···` menu's Select props: the tabs that did not fit, then Discard

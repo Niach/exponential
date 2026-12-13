@@ -14,7 +14,7 @@ use std::collections::HashSet;
 use std::rc::Rc;
 
 use gpui::prelude::*;
-use gpui::{div, px, AnyElement, App, SharedString, Window};
+use gpui::{div, AnyElement, App, SharedString, Window};
 use serde_json::{json, Value};
 
 /// Which genUI look (`tabsVariant`).
@@ -173,7 +173,7 @@ fn tabs_event(name: &str, payload: Option<&Value>) -> Option<TabsEvent> {
 /// How the host's box sizes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub(crate) enum TabsSizing {
-    /// As wide as the headers (laid out wide, the box clipped to them).
+    /// As wide as the headers (#EXP-2706: eui-gpui hugs a Tabs root).
     #[default]
     Hug,
     /// The slot's whole width.
@@ -243,7 +243,6 @@ impl GenuiTabs {
                     theme: eui_core::themes::builtin_theme(crate::exponential_ui_host::THEME_ID),
                     mode: eui_core::theme::Mode::Dark,
                     host: plugin,
-                    width: hug.then_some(crate::select_host::HUG_LAYOUT_WIDTH),
                     ..Default::default()
                 };
                 eui_gpui::view::SurfaceView::new(options, window, cx)
@@ -254,9 +253,12 @@ impl GenuiTabs {
             *slot.calls.borrow_mut() = Some(TabsCalls { on_event: self.on_event.clone(), disabled, selected: self.value.clone(), view: slot.view.downgrade(), window: window.window_handle() });
             if slot.shown != tree {
                 slot.shown = tree.clone();
-                // Hugging: a row around the Tabs so they keep their own
-                // width (a root node fills the surface's).
-                let root = if hug { json!({"id": format!("{}-row", self.id), "component": "Box", "style": {"display": "flex", "flexDirection": "row"}, "children": [tree.clone()]}) } else { tree.clone() };
+                // #EXP-2706: a Tabs root hugs its headers (eui-gpui sizes a
+                // content-sized root to its content); filling = told to stretch.
+                let mut root = tree.clone();
+                if !hug {
+                    root["style"]["width"] = json!("100%");
+                }
                 if let Ok(nested) = serde_json::from_value::<eui_core::types::NestedNode>(root) {
                     slot.view.update(cx, |view, cx| {
                         view.set_nested(nested, cx);
@@ -275,10 +277,7 @@ impl GenuiTabs {
         let id = self.id.clone();
         let element = div().id(SharedString::from(self.id.clone())).debug_selector(move || id.clone()).min_w_0();
         match self.sizing {
-            TabsSizing::Hug => {
-                let width = crate::select_host::hug_width(&view, &self.id, &key, window, cx);
-                element.flex_shrink(1.).w(px(width)).overflow_hidden().child(view).into_any_element()
-            }
+            TabsSizing::Hug => element.flex_shrink(1.).child(view).into_any_element(),
             TabsSizing::Fill => element.w_full().child(view).into_any_element(),
         }
     }

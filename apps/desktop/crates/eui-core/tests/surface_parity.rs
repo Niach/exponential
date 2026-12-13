@@ -75,3 +75,35 @@ fn a_reactive_failure_is_null_and_reported_once() {
     s.layout(&mut FixedMeasure { sizes: HashMap::new(), wrap: true });
     assert!(s.take_failures().is_empty());
 }
+
+/// #EXP-2706: a content-sized root (a `subtle` Select trigger, a Tabs row)
+/// keeps its content width once the host fits it (eui-gpui's inline
+/// mounts); a `fill` Tabs or a root with its own `width` still stretches,
+/// and off (the default) every root fills the surface as before.
+#[test]
+fn a_content_sized_root_fits_its_content_when_the_host_asks() {
+    fn root_width(component: serde_json::Value, fit: bool) -> (f32, bool) {
+        let mut s = Surface::new("s", SurfaceOptions::default());
+        s.apply(&json!({"version": "1.0", "createSurface": {"surfaceId": "s", "catalogId": "https://ui.exponential.at/catalogs/core/v1"}})).unwrap();
+        s.apply(&json!({"version": "1.0", "updateComponents": {"surfaceId": "s", "components": [component]}})).unwrap();
+        s.set_fit_content_root(fit);
+        s.set_viewport(600.0, 0.0, None);
+        let out = s.layout(&mut FixedMeasure { sizes: HashMap::new(), wrap: true });
+        (out.frames[0].w, s.root_fits_content())
+    }
+    let select = json!({"id": "root", "component": "Select", "triggerVariant": "subtle", "value": "a", "options": [{"label": "Alpha", "value": "a"}]});
+    let tabs = json!({"id": "root", "component": "Tabs", "tabs": [{"label": "One", "value": "1"}, {"label": "Two", "value": "2"}], "value": "1"});
+    for node in [&select, &tabs] {
+        let (w, fits) = root_width(node.clone(), true);
+        assert!(fits && w > 0.0 && w < 300.0, "{} hugs: {w}", node["component"]);
+        assert_eq!(root_width(node.clone(), false), (600.0, false), "{} off", node["component"]);
+    }
+    let mut fill = tabs.clone();
+    fill["fill"] = json!(true);
+    let mut wide = select.clone();
+    wide["style"] = json!({"width": "100%"});
+    let field = json!({"id": "root", "component": "Select", "value": "a", "options": [{"label": "Alpha", "value": "a"}]});
+    for node in [fill, wide, field] {
+        assert_eq!(root_width(node.clone(), true), (600.0, false), "{node} stretches");
+    }
+}

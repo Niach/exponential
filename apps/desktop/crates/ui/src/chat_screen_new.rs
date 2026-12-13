@@ -733,11 +733,11 @@ impl ChatScreenView {
         let mut values = Vec::new();
         for field in &row.fields {
             match field.id.as_str() {
-                "device" => values.push(device.clone().render_hug()),
-                "account" => values.push(account.clone().render_hug()),
+                "device" => values.push(device.clone().render()),
+                "account" => values.push(account.clone().render()),
                 "model" => match agent.as_ref() {
-                    Some(agent) => values.push(self.agent_model_select(key, agent, field.mode, cx).render_hug()),
-                    None => values.push(self.launch_model_select(key, cx).render_hug()),
+                    Some(agent) => values.push(self.agent_model_select(key, agent, field.mode, cx).render()),
+                    None => values.push(self.launch_model_select(key, cx).render()),
                 },
                 "repository" if !runner.repos.is_empty() => {
                     let repos = runner.repos.clone();
@@ -762,7 +762,7 @@ impl ChatScreenView {
                                 }
                             })),
                         }
-                        .render_hug(),
+                        .render(),
                     );
                 }
                 _ => {}
@@ -803,7 +803,7 @@ impl ChatScreenView {
                 }
             }),
         };
-        let mut values = vec![pill.hosted(crate::select_host::Hosted::Hug)];
+        let mut values = vec![pill.render(cx)];
         if let Some(props) = self.issue_props.clone() {
             let creating = self.creating;
             values.extend(props.update(cx, |props, cx| props.property_selects("new-composer", creating, cx)));

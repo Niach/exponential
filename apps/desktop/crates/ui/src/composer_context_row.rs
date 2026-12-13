@@ -141,12 +141,6 @@ impl ContextSelect {
         self.render_mounted(None)
     }
 
-    /// #EXP-2696: the value hugging its content (the New composer's bottom
-    /// row, where the values stand side by side).
-    pub(crate) fn render_hug(self) -> AnyElement {
-        self.render_mounted(Some(crate::select_host::Hosted::Hug))
-    }
-
     fn render_mounted(self, mount: Option<crate::select_host::Hosted>) -> AnyElement {
         let props = self.props();
         let on_pick = self.on_pick.clone();

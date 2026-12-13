@@ -478,7 +478,7 @@ impl ScopePill {
         let (shortcut_open, flashing) = state.update(cx, |state, cx| {
             state.host = self.host.clone();
             // A hosted Select is the host's: the chord never opens it.
-            state.enabled = !self.disabled && hosted.as_ref().is_none_or(|hosted| matches!(hosted, Hosted::Hug));
+            state.enabled = !self.disabled && hosted.is_none();
             // #EXP-2273: a cue moved the pill: it wears the accent.
             state.sync_flash(flash, cx);
             (std::mem::take(&mut state.open), state.flashing)
@@ -516,7 +516,7 @@ impl ScopePill {
             }
         });
         // DEV-ONLY captures: the popup starts open (`dev_scope_picker`).
-        let dev = hosted.as_ref().is_none_or(|hosted| matches!(hosted, Hosted::Hug)) && self.surface != Surface::Move && crate::screens::dev_scope_picker(self.surface == Surface::Chat);
+        let dev = hosted.is_none() && self.surface != Surface::Move && crate::screens::dev_scope_picker(self.surface == Surface::Chat);
         // #EXP-2668: the chip wears the cue flash itself (the pill's fill stays off).
         let (hosted, style) = match chip {
             Some(trigger) => (Some(Hosted::Trigger(trigger(flashing, window, cx))), None),

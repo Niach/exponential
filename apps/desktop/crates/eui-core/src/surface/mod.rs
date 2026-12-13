@@ -608,6 +608,8 @@ pub struct Surface {
     pub(crate) dialog_holds: HashMap<String, f32>,
     pub(crate) dialog_holds_next: HashMap<String, f32>,
     max_height: Option<f32>,
+    /// #EXP-2706 ([`Self::set_fit_content_root`]).
+    fit_content_root: bool,
     direction: Direction,
     rounding: bool,
     structure_version: u64,
@@ -768,6 +770,7 @@ impl Surface {
             dialog_holds: HashMap::new(),
             dialog_holds_next: HashMap::new(),
             max_height: None,
+            fit_content_root: false,
             direction: Direction::Ltr,
             rounding: options.rounding,
             structure_version: 0,
@@ -1147,6 +1150,33 @@ impl Surface {
 
     pub fn layer_viewport(&self) -> Option<(f32, f32)> {
         self.layer_viewport
+    }
+
+    /// #EXP-2706: a CONTENT-SIZED root ([`content_sized_root`]: a `pill`,
+    /// `inline`, `subtle` or `button` Select trigger, a Tabs that does not
+    /// `fill`) without a `width` of its own keeps its content width
+    /// (fit-content) instead of filling the surface: what a host lifting
+    /// the web's `.xui-container` (`w-max`) gets. Off (default) = CSS
+    /// parity's block-level root, as wide as the surface. A host whose
+    /// element follows its content (eui-gpui's inline mounts) turns it on.
+    pub fn set_fit_content_root(&mut self, on: bool) -> bool {
+        if self.fit_content_root == on {
+            return false;
+        }
+        self.fit_content_root = on;
+        self.needs_build = true;
+        true
+    }
+
+    /// #EXP-2706: the root keeps its content width this pass
+    /// ([`Self::set_fit_content_root`] on and a content-sized root without a
+    /// `width`), so the host sizes its element to the root's frame. Read
+    /// from the current tree: known before the first layout.
+    pub fn root_fits_content(&self) -> bool {
+        self.fit_content_root
+            && self.root.as_ref().is_some_and(|root| {
+                content_sized_root(&root.component, &root.props) && root.style.as_ref().is_none_or(|style| style.get("width").is_none_or(Value::is_null))
+            })
     }
 
     /// #EXP-1629: where anchored popups (Popover, Menu, the pickers) may
@@ -2286,5 +2316,16 @@ impl Surface {
             }
         }
         states
+    }
+}
+
+/// #EXP-2706: a root sized by its content, not the surface (the web's
+/// `width:auto; align-self:flex-start` triggers: `pill`, `inline`,
+/// `subtle`, `button`; a Tabs header row unless it `fill`s).
+pub fn content_sized_root(component: &str, props: &Map<String, Value>) -> bool {
+    match component {
+        "Select" => matches!(props.get("triggerVariant").and_then(Value::as_str), Some("pill" | "inline" | "subtle" | "button")),
+        "Tabs" => props.get("fill").is_none_or(|fill| fill == &Value::Bool(false)),
+        _ => false,
     }
 }
