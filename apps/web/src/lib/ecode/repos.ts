@@ -4,15 +4,19 @@
 // get a credential. A repo is born empty: its first `git push exp://…`
 // creates its branches.
 import { TRPCError } from "@trpc/server"
-import { eq } from "drizzle-orm"
+import { and, eq, ne, sql } from "drizzle-orm"
 import { parseRemote } from "@exp/ecode"
 import { db } from "@/db/connection"
-import { repositories, teams } from "@/db/schema"
+import { pullRequests, repositories, teams } from "@/db/schema"
 import { resolveTeamAccess } from "@/lib/auth/access"
 import { HEADS, collectRepoStorageKeys, listBundles, listRefs, repositoryByRemote } from "@/lib/ecode/git-store"
 import { queueMaintenance } from "@/lib/ecode/jobs"
 import { setRepositorySync, syncView, validSyncUrl } from "@/lib/ecode/sync"
 import { mintRepoToken } from "@/lib/ecode/repo-token"
+import { formerNamesOf, nextFormerNames, repositorySlugFor } from "@/lib/ecode/repo-names"
+import { emitEventInTx } from "@/lib/events"
+
+export const REPOSITORY_RENAMED_EVENT = `repository.renamed`
 
 function fail(code: TRPCError[`code`], message: string): never {
   throw new TRPCError({ code, message })
@@ -34,6 +38,7 @@ async function loadEcodeRepo(repositoryId: string) {
       teamId: repositories.teamId,
       provider: repositories.provider,
       fullName: repositories.fullName,
+      slug: repositories.slug,
       remoteUrl: repositories.remoteUrl,
       defaultBranch: repositories.defaultBranch,
       defaultBranchOverride: repositories.defaultBranchOverride,
@@ -91,6 +96,61 @@ export async function removeEcodeRepository(userId: string, repositoryId: string
   await db.delete(repositories).where(eq(repositories.id, repo.id))
   const { deleteObject } = await import(`@/lib/storage`)
   for (const key of keys) await deleteObject(key).catch((err: unknown) => console.warn(`[ecode] deleting ${key} failed`, err))
+}
+
+/** #EXP-2745: owner: a new name (and slug) for a hosted repository. The row
+ *  keeps its id, so its PRs, issue links, CI config, sessions and backups
+ *  stay; its PR urls (`ecodePullUrl`, the full name's last segment) follow
+ *  the name; the old name and slug go to `provider_config.formerNames`, so
+ *  `exp://<team>/<old>` remotes and `/repos/<old slug>/…` links keep
+ *  resolving while no repository of the team takes them. */
+export async function renameEcodeRepository(userId: string, input: { repositoryId: string; name: string }) {
+  const repo = await loadEcodeRepo(input.repositoryId)
+  await assertOwner(userId, repo.teamId)
+  if (repo.archivedAt) fail(`PRECONDITION_FAILED`, `${repo.fullName} is archived for this team`)
+  const [owner, current] = repo.fullName.split(`/`)
+  if (input.name === current) {
+    const [row] = await db.select().from(repositories).where(eq(repositories.id, repo.id)).limit(1)
+    return row!
+  }
+  const [team] = await db.select({ slug: teams.slug }).from(teams).where(eq(teams.id, repo.teamId)).limit(1)
+  if (!team) fail(`NOT_FOUND`, `Team not found`)
+  const fullName = `${owner}/${input.name}`
+  return db.transaction(async (tx) => {
+    // One rename of the team's repositories at a time: the slug and the
+    // name are picked against the others.
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`repository-rename:${repo.teamId}`}))`)
+    const others = await tx
+      .select({ fullName: repositories.fullName, slug: repositories.slug })
+      .from(repositories)
+      .where(and(eq(repositories.teamId, repo.teamId), ne(repositories.id, repo.id)))
+    if (others.some((other) => other.fullName === fullName)) fail(`CONFLICT`, `This team already has a repository named ${input.name}`)
+    const slug = repositorySlugFor(fullName, repo.id, new Set(others.map((other) => other.slug)))
+    const formerNames = nextFormerNames(formerNamesOf(repo.providerConfig), { name: current!, slug: repo.slug }, input.name)
+    const [row] = await tx
+      .update(repositories)
+      .set({
+        fullName,
+        slug,
+        remoteUrl: ecodeRemoteUrl(team.slug, input.name),
+        providerConfig: { ...repo.providerConfig, formerNames },
+      })
+      .where(eq(repositories.id, repo.id))
+      .returning()
+    // The PR urls name the repository (`/t/<team>/repos/<name>/pulls/<n>`,
+    // read back by `repoFromPrUrl`): they follow it.
+    await tx
+      .update(pullRequests)
+      .set({ url: sql`regexp_replace(${pullRequests.url}, '/repos/[^/]+/pulls/([0-9]+)$', ${`/repos/${input.name}/pulls/\\1`})` })
+      .where(eq(pullRequests.repositoryId, repo.id))
+    await emitEventInTx(tx, {
+      teamId: repo.teamId,
+      name: REPOSITORY_RENAMED_EVENT,
+      payload: { repositoryId: repo.id, from: repo.fullName, to: fullName, slug },
+      emittedBy: { userId },
+    })
+    return row!
+  })
 }
 
 /** Member: the credential git-remote-exp uses (`repositories.credentials`). */

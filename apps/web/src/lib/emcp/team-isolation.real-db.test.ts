@@ -468,6 +468,7 @@ const CASES: Record<string, Case> = {
   [`repositories.run_log jobId`]: r(`repositories.run_log`, (w) => ({ op: `run_log`, jobId: w.b.ciJobId })),
   [`repositories.rerun`]: wr(`repositories.rerun`, (w) => ({ op: `rerun`, runId: w.b.ciRunId })),
   [`repositories.configure_ci`]: wr(`repositories.configure_ci`, (w) => ({ op: `configure_ci`, repositoryId: w.b.repositoryId, enabled: true })),
+  [`repositories.rename`]: wr(`repositories.rename`, (w) => ({ op: `rename`, repositoryId: w.b.repositoryId, name: `leak` })),
   [`repositories.restore`]: wr(`repositories.restore`, (w) => ({ op: `restore`, repositoryId: w.b.repositoryId })),
   [`repositories.sync`]: wr(`repositories.sync`, (w) => ({ op: `sync`, repositoryId: w.b.repositoryId, mode: `none` })),
   // apps

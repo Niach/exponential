@@ -339,6 +339,32 @@ export function registerTeamTools(scope: ToolScope) {
     }
   )
 
+  // #EXP-2745: a hosted repository's new name, the same owner-only
+  // `repositories.rename` (id, PRs, CI and sessions stay; the old name keeps
+  // resolving). A team-registry write: a full team grant.
+  server.registerTool(
+    `exponential_repositories_rename`,
+    {
+      description: `Rename a hosted (Exponential) repository (name = [A-Za-z0-9._-]): its id, PRs, issue links, CI and sessions stay; its slug and PR urls follow; exp://<team>/<old> and /repos/<old>/… keep resolving while no repository takes the old name. Owners. → {repository}.`,
+      inputSchema: strictInput({ repositoryId: uuidString, name: z.string().min(1).max(100) }),
+    },
+    async ({ repositoryId, name }) => {
+      try {
+        const [repo] = await db
+          .select({ teamId: repositories.teamId })
+          .from(repositories)
+          .where(eq(repositories.id, repositoryId))
+          .limit(1)
+        if (!repo) throw new Error(`Repository not found`)
+        assertTeamFullyGranted(access, repo.teamId)
+        const { repository } = await caller(user, request).repositories.rename({ repositoryId, name })
+        return ok({ repository: { id: repository.id, fullName: repository.fullName, slug: repository.slug, remoteUrl: repository.remoteUrl } })
+      } catch (e) {
+        return err(e)
+      }
+    }
+  )
+
   // #EXP-2170 (Phase 0's restore drill): a hosted repository back to one of
   // its bundle backups, the same owner-only `repositories.restore` as the
   // repository's Settings tab (a device job replaces every pack and ref).

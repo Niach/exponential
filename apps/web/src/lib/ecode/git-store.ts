@@ -327,7 +327,8 @@ export async function teamRepoBytes(teamId: string, database: Pick<Db, `select`>
 
 /** The `ecode` repo a `exp://<team>/<name>` remote names, null = none. The
  *  team by its CURRENT slug; the name = the full name's last segment (a
- *  renamed team keeps its repos reachable). */
+ *  renamed team keeps its repos reachable), then a former name of a renamed
+ *  repo (#EXP-2745; two such: the one updated last). */
 export async function repositoryByRemote(teamSlug: string, name: string) {
   const [row] = await db
     .select({ id: repositories.id, teamId: repositories.teamId })
@@ -337,9 +338,18 @@ export async function repositoryByRemote(teamSlug: string, name: string) {
       and(
         eq(teams.slug, teamSlug),
         eq(repositories.provider, `ecode`),
-        sql`split_part(${repositories.fullName}, '/', 2) = ${name}`,
+        // #EXP-2745: a renamed repo answers to its former names too, the
+        // repo holding the name NOW first.
+        or(
+          sql`split_part(${repositories.fullName}, '/', 2) = ${name}`,
+          sql`${repositories.providerConfig}->'formerNames' @> ${JSON.stringify([{ name }])}::jsonb`
+        ),
         isNull(repositories.archivedAt)
       )
+    )
+    .orderBy(
+      sql`(split_part(${repositories.fullName}, '/', 2) = ${name}) DESC`,
+      desc(repositories.updatedAt)
     )
     .limit(1)
   return row ?? null

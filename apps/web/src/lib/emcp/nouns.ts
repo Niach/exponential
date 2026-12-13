@@ -257,7 +257,7 @@ export const NOUN_TOOLS: readonly NounSpec[] = [
     name: `repositories`,
     label: `repositories`,
     group: `team`,
-    blurb: `A team's repositories and their CI (ours + GitHub Actions); restore = a hosted repository from its backup.`,
+    blurb: `A team's repositories and their CI (ours + GitHub Actions); restore = a hosted repository from its backup; rename = a hosted one's new name.`,
     ops: {
       list: `repositories_list`,
       create: `repositories_add`,
@@ -268,6 +268,7 @@ export const NOUN_TOOLS: readonly NounSpec[] = [
       rerun: `repositories_rerun`,
       restore: `repositories_restore`,
       sync: `repositories_sync`,
+      rename: `repositories_rename`,
     },
   },
   {

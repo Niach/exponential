@@ -1378,6 +1378,17 @@
         "result": "none"
       },
       {
+        "name": "repositories_rename",
+        "title": "Rename repository",
+        "blurb": "Renames a hosted repository; its old name keeps resolving.",
+        "progressive": "Renaming repository",
+        "done": "Renamed repository",
+        "progressiveMany": "Renaming repositories {n} times",
+        "doneMany": "Renamed repositories {n} times",
+        "subjectKey": "repositoryId",
+        "result": "none"
+      },
+      {
         "name": "repositories_restore",
         "title": "Restore repository",
         "blurb": "Restores a hosted repository from one of its backups.",
@@ -2630,6 +2641,7 @@
       { "name": "repositories_rerun", "refs": "" },
       { "name": "repositories_restore", "refs": "" },
       { "name": "repositories_sync", "refs": "" },
+      { "name": "repositories_rename", "refs": "" },
       { "name": "devices_list", "refs": "list:device@" },
       { "name": "devices_account_login", "refs": "" },
       { "name": "devices_share", "refs": "" },

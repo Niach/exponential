@@ -3407,6 +3407,32 @@
       }
     },
     {
+      "name": "exponential_repositories_rename",
+      "title": null,
+      "description": "Rename a hosted (Exponential) repository (name = [A-Za-z0-9._-]): its id, PRs, issue links, CI and sessions stay; its slug and PR urls follow; exp://<team>/<old> and /repos/<old>/… keep resolving while no repository takes the old name. Owners. → {repository}.",
+      "annotations": null,
+      "_meta": null,
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "properties": {
+          "repositoryId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          }
+        },
+        "required": [
+          "repositoryId",
+          "name"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
       "name": "exponential_repositories_restore",
       "title": null,
       "description": "Restore a hosted (Exponential) repository from a bundle backup: every pack and ref is replaced by the backup's, on a team runner, after a fresh backup of the current state. backupId omitted = the newest. Refused when it would change refs (named) unless force. Owners. → {commandId, backup, backups, changes}.",
@@ -6509,6 +6535,7 @@
         "exponential_repositories_run_log",
         "exponential_repositories_rerun",
         "exponential_repositories_sync",
+        "exponential_repositories_rename",
         "exponential_repositories_restore",
         "exponential_repositories_configure_ci",
         "exponential_prompts_list",
@@ -6842,6 +6869,7 @@
         "exponential_repositories_run_log",
         "exponential_repositories_rerun",
         "exponential_repositories_sync",
+        "exponential_repositories_rename",
         "exponential_repositories_restore",
         "exponential_repositories_configure_ci",
         "exponential_prompts_list",
@@ -7202,7 +7230,8 @@
         "run_log": "repositories_run_log",
         "rerun": "repositories_rerun",
         "restore": "repositories_restore",
-        "sync": "repositories_sync"
+        "sync": "repositories_sync",
+        "rename": "repositories_rename"
       }
     },
     {
@@ -8257,7 +8286,7 @@
     {
       "name": "exponential_repositories",
       "title": "Read repositories",
-      "description": "A team's repositories and their CI (ours + GitHub Actions); restore = a hosted repository from its backup. Writes: exponential_repositories_write. op = list{teamId, limit?, offset?} | runs{repositoryId?, teamId?, state?, flakes?, limit?, offset?} | run_log{runId?, jobId?, offset?}",
+      "description": "A team's repositories and their CI (ours + GitHub Actions); restore = a hosted repository from its backup; rename = a hosted one's new name. Writes: exponential_repositories_write. op = list{teamId, limit?, offset?} | runs{repositoryId?, teamId?, state?, flakes?, limit?, offset?} | run_log{runId?, jobId?, offset?}",
       "annotations": {
         "title": "Read repositories",
         "readOnlyHint": true
@@ -8278,7 +8307,8 @@
               "run_log",
               "rerun",
               "restore",
-              "sync"
+              "sync",
+              "rename"
             ]
           }
         },
@@ -8291,7 +8321,7 @@
     {
       "name": "exponential_repositories_write",
       "title": "Change repositories",
-      "description": "A team's repositories and their CI (ours + GitHub Actions); restore = a hosted repository from its backup. Reads: exponential_repositories. op = create{teamId, fullName, provider?, defaultBranch?, private?, installationId?, sync?} | credentials{repositoryId, boardId?} | configure_ci{repositoryId, enabled, actionsRunners?, requiredChecks?} | rerun{runId, failedOnly?} | restore{repositoryId, backupId?, force?} | sync{repositoryId, mode, url?, prune?}",
+      "description": "A team's repositories and their CI (ours + GitHub Actions); restore = a hosted repository from its backup; rename = a hosted one's new name. Reads: exponential_repositories. op = create{teamId, fullName, provider?, defaultBranch?, private?, installationId?, sync?} | credentials{repositoryId, boardId?} | configure_ci{repositoryId, enabled, actionsRunners?, requiredChecks?} | rerun{runId, failedOnly?} | restore{repositoryId, backupId?, force?} | sync{repositoryId, mode, url?, prune?} | rename{repositoryId, name}",
       "annotations": {
         "title": "Change repositories",
         "readOnlyHint": false,
@@ -8310,7 +8340,8 @@
               "configure_ci",
               "rerun",
               "restore",
-              "sync"
+              "sync",
+              "rename"
             ]
           }
         },

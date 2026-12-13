@@ -33,7 +33,7 @@ import {
   resolveRepoInstallationTokenInfo,
 } from "@/lib/integrations/github-app"
 import { forgeFor, type ForgeRepo } from "@/lib/ecode/forge"
-import { branchName, ecodeRepoName } from "@/lib/ecode/repo-names"
+import { branchName, ecodeRepoName, formerNamesOf } from "@/lib/ecode/repo-names"
 
 /** The open-PR list's row (desktop 0.14.65 reads exactly this shape). */
 export interface OpenPull {
@@ -630,12 +630,17 @@ async function mintRepoCredentials(
 /** #EXP-1614: a row as clients see it: `provider_config` is server-only. */
 function clientRepository<T extends { providerConfig?: unknown; syncTokenCiphertext?: unknown }>(
   row: T
-): Omit<T, `providerConfig` | `syncTokenCiphertext`> & { installationId: number | null } {
+): Omit<T, `providerConfig` | `syncTokenCiphertext`> & { installationId: number | null; formerSlugs: string[] } {
   // #EXP-2176: the sealed deploy token never leaves the server.
   const { providerConfig, syncTokenCiphertext: _sealed, ...rest } = row
   // The installation stays on the wire (the settings rows name it) though
-  // the column moved into provider_config.
-  return { ...rest, installationId: installationIdOf(providerConfig) }
+  // the column moved into provider_config. #EXP-2745: the slugs a renamed
+  // hosted repo had (the repo page sends `/repos/<old slug>/…` on to it).
+  return {
+    ...rest,
+    installationId: installationIdOf(providerConfig),
+    formerSlugs: formerNamesOf(providerConfig).map((entry) => entry.slug),
+  }
 }
 
 /** #EXP-2176: a sync's mode, the other side and its deploy token. */
@@ -1059,6 +1064,15 @@ export const repositoriesRouter = router({
         await setRepositorySync(ctx.session.user.id, { repositoryId: row.id, ...sync })
       }
       return { repository: clientRepository(row) }
+    }),
+
+  // #EXP-2745: owner: a hosted repository's new name (its id, PRs, CI and
+  // sessions stay; the old name keeps resolving, `renameEcodeRepository`).
+  rename: authedProcedure
+    .input(z.object({ repositoryId: z.string().uuid(), name: ecodeRepoName }))
+    .mutation(async ({ ctx, input }) => {
+      const { renameEcodeRepository } = await import(`@/lib/ecode/repos`)
+      return { repository: clientRepository(await renameEcodeRepository(ctx.session.user.id, input)) }
     }),
 
   // ── #EXP-2225 / #EXP-2226: the Code tab (member-readable, both forges;

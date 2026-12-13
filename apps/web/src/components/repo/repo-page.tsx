@@ -40,6 +40,7 @@ import { pullRequestCollection, repositoryCollection } from "@/lib/collections"
 import { cachedQuery } from "@/lib/cached-query"
 import type { SyncedRepository } from "@/db/schema"
 import { trpc } from "@/lib/trpc-client"
+import { renamedRepoSlug } from "@/lib/ecode/repo-names"
 import { promptActions, removeRepositoryPrompt } from "@/lib/prompts"
 import { failedAction, SKIP_ERROR_TOAST } from "@/lib/action-error"
 import { PullRequestStatusPill } from "@/components/session-merge-button"
@@ -88,7 +89,7 @@ const listedRepos = cachedQuery<RepoList>(0)
  * GitHub check writes through to the row; it carries `remoteUrl`) and
  * stands in while the row has not synced. `loading` = neither answered.
  */
-export function useRepo(teamId: string, name: string): { repo: Repo | null; loading: boolean } {
+export function useRepo(teamId: string, name: string): { repo: Repo | null; loading: boolean; renamedTo: string | null } {
   const { data: rows } = useLiveQuery(
     (q) => q.from({ r: repositoryCollection }).where(({ r }) => eq(r.teamId, teamId))
   )
@@ -137,7 +138,8 @@ export function useRepo(teamId: string, name: string): { repo: Repo | null; load
         : fromList,
     [synced, fromList]
   )
-  return { repo, loading: !repo && answer.repos === null && !answer.failed }
+  const renamedTo = !repo && answer.repos ? renamedRepoSlug(answer.repos, name) : null
+  return { repo, loading: !repo && ((answer.repos === null && !answer.failed) || renamedTo !== null), renamedTo }
 }
 
 /** `Badge` naming the provider (repo-page.json `copy.provider`). */
@@ -177,7 +179,15 @@ export function RepoPage({
   code?: RepoCodeUrl | null
 }) {
   const navigate = useNavigate()
-  const { repo, loading } = useRepo(teamId, name)
+  const { repo, loading, renamedTo } = useRepo(teamId, name)
+  const location = useLocation()
+  // #EXP-2745: a renamed repo's old link: the same place under its new slug.
+  useEffect(() => {
+    if (!renamedTo) return
+    const prefix = `/t/${teamSlug}/repos/${encodeURIComponent(name)}`
+    if (!location.pathname.startsWith(prefix)) return
+    void navigate({ href: `/t/${teamSlug}/repos/${encodeURIComponent(renamedTo)}${location.pathname.slice(prefix.length)}${location.searchStr ?? ``}${location.hash ? `#${location.hash}` : ``}`, replace: true })
+  }, [renamedTo, teamSlug, name, location.pathname, location.searchStr, location.hash, navigate])
 
   const { data: prRows = [] } = useLiveQuery(
     (q) => (repo ? q.from({ prs: pullRequestCollection }).where(({ prs }) => eq(prs.repositoryId, repo.id)) : undefined)
@@ -189,7 +199,6 @@ export function RepoPage({
   const shown: RepoTab = code ? (code.kind === `commits` ? `commits` : `code`) : repoTab(tab, hasCommits)
   const setTab = (next: RepoTab) =>
     void navigate({ to: `/t/$teamSlug/repos/$name`, params: { teamSlug, name }, search: { tab: next }, replace: !code })
-  const location = useLocation()
   const hash = (location.hash ?? ``).replace(/^#/, ``)
   const [chrome, setChrome] = useState<{ title: string; tabs: boolean; back: (() => void) | null }>({ title: ``, tabs: true, back: null })
   const codeKind: CodeRouteKind = code && code.kind !== `commits` ? code.kind : `tree`
