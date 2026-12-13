@@ -1156,6 +1156,59 @@ class ShapeClientTest {
         assertEquals("5_1", dao.map["rows"]?.offset)
     }
 
+    /**
+     * #ERR-54 follow-up (ANDROID-43): an OutOfMemoryError is never a
+     * retryable poll error. Re-polling re-downloaded the chunk that ran the
+     * heap out, 3× in 9 s. run() rethrows it (the process crashes and is
+     * reported), the error callback stays silent, and the cursor is the last
+     * committed one, so the next launch resumes instead of re-snapshotting.
+     */
+    @Test
+    fun anOutOfMemoryErrorDuringTheApplyIsRethrownNotRetried() = runBlocking {
+        val dao = FakeOffsetDao()
+        dao.map["rows"] = ElectricOffsetEntity(shape = "rows", handle = "h0", offset = "5_1", isLive = false)
+        val errors = CopyOnWriteArrayList<String?>()
+        val calls = java.util.concurrent.atomic.AtomicInteger(0)
+        val shapeClient = client(
+            dao = dao,
+            onMessages = { throw OutOfMemoryError("Failed to allocate a 10486414 byte allocation") },
+            onError = { _, message, _ -> errors.add(message) },
+            handler = {
+                calls.incrementAndGet()
+                respond(insertAndUpToDateBody, HttpStatusCode.OK, shapeHeaders(handle = "h0", offset = "9_9"))
+            },
+        )
+        val thrown = withTimeout(10_000) { runCatching { shapeClient.run() }.exceptionOrNull() }
+
+        assertTrue("run() must rethrow the OOM, got $thrown", thrown is OutOfMemoryError)
+        assertEquals(1, calls.get())
+        assertTrue(errors.isEmpty())
+        assertEquals("5_1", dao.map["rows"]?.offset)
+    }
+
+    /** #ERR-54 follow-up: an OOM the HTTP engine wraps (here in its cancellation) is still not retried. */
+    @Test
+    fun anOutOfMemoryErrorWrappedByTheEngineIsRethrownNotRetried() = runBlocking {
+        val dao = FakeOffsetDao()
+        val calls = java.util.concurrent.atomic.AtomicInteger(0)
+        val errors = CopyOnWriteArrayList<String?>()
+        val shapeClient = client(
+            dao = dao,
+            onMessages = {},
+            onError = { _, message, _ -> errors.add(message) },
+            handler = {
+                calls.incrementAndGet()
+                throw CancellationException("reader died", OutOfMemoryError("okio Segment"))
+            },
+        )
+        val thrown = withTimeout(10_000) { runCatching { shapeClient.run() }.exceptionOrNull() }
+
+        assertTrue("run() must rethrow the OOM, got $thrown", thrown?.fatalCause() is OutOfMemoryError)
+        assertEquals(1, calls.get())
+        assertTrue(errors.isEmpty())
+        assertNull(dao.map["rows"])
+    }
+
     /** #ERR-54: a small body stays in memory, a chunk-sized one is spooled to a file that close deletes. */
     @Test
     fun spooledBodiesKeepSmallOnesInMemoryAndDeleteTheirFile() {

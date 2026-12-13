@@ -164,7 +164,7 @@ class SyncManager @Inject constructor(
     fun start() {
         // #ERR-54: a process killed mid-poll leaves its spooled response behind.
         val startedAt = System.currentTimeMillis()
-        scope.launch(Dispatchers.IO) { runCatching { SpooledBody.deleteLeftovers(before = startedAt) } }
+        scope.launch(Dispatchers.IO) { runNonFatal { SpooledBody.deleteLeftovers(before = startedAt) } }
         scope.launch {
             // Reconcile on every change to the signed-in-account set. Map to
             // just the set of "signed in" accountIds so unrelated mutations
@@ -1053,7 +1053,7 @@ class SyncManager @Inject constructor(
             // until the next one) mark the shape for an atomic refetch BEFORE
             // its first poll. Best-effort: a failed marker write retries on
             // the next launch and must never stop the sync.
-            runCatching { applyShapeRepairs(offsetDao, shape) }
+            runNonFatal { applyShapeRepairs(offsetDao, shape) }
                 .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
             shapeClient.run()
         }.let { Triple(it, shapeClient, tableName) }

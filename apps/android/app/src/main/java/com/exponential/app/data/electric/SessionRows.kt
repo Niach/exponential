@@ -96,7 +96,7 @@ object SessionShapes {
 
     /** The inserts of a subset snapshot body (`{metadata, data: [...]}`, or a bare array). */
     fun rows(json: Json, body: String): List<SessionEntity> {
-        val parsed = runCatching { json.parseToJsonElement(body) }.getOrNull()
+        val parsed = runNonFatal { json.parseToJsonElement(body) }.getOrNull()
             ?: throw IOException("session snapshot body")
         val data = when (parsed) {
             is JsonObject -> parsed["data"] as? JsonArray
@@ -108,7 +108,7 @@ object SessionShapes {
             val operation = (msg["headers"] as? JsonObject)?.get("operation")?.jsonPrimitive?.contentOrNull
             if (operation != null && operation != "insert") return@mapNotNull null
             val value = msg["value"] as? JsonObject ?: return@mapNotNull null
-            runCatching { json.decodeFromJsonElement(SessionEntity.serializer(), value) }.getOrNull()
+            runNonFatal { json.decodeFromJsonElement(SessionEntity.serializer(), value) }.getOrNull()
         }
     }
 
@@ -235,7 +235,7 @@ class SessionRows @Inject constructor(
 
     /** Fire-and-forget [rows] (a painter asks on the main thread). */
     fun request(accountId: String, ids: Collection<String>) {
-        scope.launch { runCatching { rows(accountId, ids) } }
+        scope.launch { runNonFatal { rows(accountId, ids) } }
     }
 
     private suspend fun loadIds(accountId: String, ids: List<String>): Boolean =
@@ -267,6 +267,7 @@ class SessionRows @Inject constructor(
         }
         true
     }.getOrElse { error ->
+        error.rethrowIfFatal()
         if (error is kotlinx.coroutines.CancellationException) throw error
         android.util.Log.w("SessionRows", "session snapshot failed: ${error.message}")
         false

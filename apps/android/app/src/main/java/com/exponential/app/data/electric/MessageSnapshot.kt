@@ -56,7 +56,7 @@ class MessageSnapshot @Inject constructor(
 
         /** The inserts of a subset snapshot body (`{metadata, data: [...]}`, or a bare message array). */
         fun rows(json: Json, body: String): List<MessageEntity> {
-            val parsed = runCatching { json.parseToJsonElement(body) }.getOrNull()
+            val parsed = runNonFatal { json.parseToJsonElement(body) }.getOrNull()
                 ?: throw IOException("message snapshot body")
             val data = when (parsed) {
                 is JsonObject -> parsed["data"] as? JsonArray
@@ -68,7 +68,7 @@ class MessageSnapshot @Inject constructor(
                 val operation = (msg["headers"] as? JsonObject)?.get("operation")?.jsonPrimitive?.contentOrNull
                 if (operation != null && operation != "insert") return@mapNotNull null
                 val value = msg["value"] as? JsonObject ?: return@mapNotNull null
-                runCatching { json.decodeFromJsonElement(MessageEntity.serializer(), value) }.getOrNull()
+                runNonFatal { json.decodeFromJsonElement(MessageEntity.serializer(), value) }.getOrNull()
             }
         }
     }

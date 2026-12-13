@@ -366,6 +366,8 @@ class ShapeClient<T : Any>(
                 // that arrives while our job is still active as a transient
                 // transport error: report, back off, keep polling.
                 coroutineContext.ensureActive()
+                // An engine may wrap an OOM in the cancellation: never a retry.
+                cancel.rethrowIfFatal()
                 android.util.Log.w("ShapeClient", "[$shapeName] request cancelled: ${cancel.message}", cancel)
                 onError(false, describe(cancel.cause ?: cancel), false)
                 consecutiveSchemaErrors = 0
@@ -400,6 +402,11 @@ class ShapeClient<T : Any>(
                 // requireAuth shape won't fix itself by retrying immediately.
                 backoffMs = if (delayOrKick(backoffMs)) 500L else min(backoffMs * 2, 30_000L)
             } catch (error: Throwable) {
+                // #ERR-54: an OOM (any VM error) is not retryable: re-polling
+                // re-downloads the chunk that ran the heap out (ANDROID-43).
+                // It crashes instead; the cursor of every committed response
+                // survives, so the next launch resumes, not re-snapshots.
+                error.rethrowIfFatal()
                 val schema = isSchemaError(error)
                 android.util.Log.w("ShapeClient", "[$shapeName] error: ${describe(error)}", error)
                 onError(false, describe(error), schema)
@@ -412,7 +419,7 @@ class ShapeClient<T : Any>(
                         didAutoReset = true
                         onRecovering()
                         android.util.Log.w("ShapeClient", "[$shapeName] auto-resetting after repeated schema errors")
-                        runCatching { onReset() }
+                        runNonFatal { onReset() }
                         consecutiveSchemaErrors = 0
                     }
                 } else {
