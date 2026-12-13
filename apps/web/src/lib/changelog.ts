@@ -25,6 +25,18 @@ export interface ChangelogEntry {
 // Newest first.
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: `2026-12-13-astra-inline-chips`,
+    date: `2026-12-13`,
+    title: `GPT-6.3 Astra for Codex, inline chips for repos, PRs and commits, and real cards for forwarded plans`,
+    summary: `Desktop and CLI 0.14.206 and Android 0.14.177: Codex sessions default to GPT-6.3 Astra, messages show repositories, pull requests, branches, commits and CI runs as chips, a child session's plan or question appears as the real card in its parent chat, and a held pull request waits in Needs you.`,
+    body: `- **Codex**: GPT-6.3 Astra is the default Codex model; the desktop manages Codex 0.177.3.
+- **Inline chips**: repositories, pull requests, branches, commits and CI runs show as chips in messages, on every platform.
+- **Forwarded plans and questions**: a child session's plan or question shows as the real card in the parent chat.
+- **Holds**: a pull request you hold waits in Needs you, and hosted pull request links open the right repository.
+- **Old CI runs** keep their status, jobs and suggestions.
+- **Desktop on X11**: windows no longer stall for two seconds while presenting.`,
+  },
+  {
     id: `2026-12-12-board-chip-webhooks`,
     date: `2026-12-12`,
     title: `New issues start from their board, App webhooks on the desktop, and a lighter CI badge`,

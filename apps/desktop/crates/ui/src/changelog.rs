@@ -50,15 +50,16 @@ pub(crate) struct ChangelogEntry {
 /// The head entry of the web `CHANGELOG` — see the module docs: this is a
 /// verbatim mirror, gated by a web-side test.
 pub(crate) const LATEST: ChangelogEntry = ChangelogEntry {
-    id: "2026-12-12-board-chip-webhooks",
-    date: "2026-12-12",
-    title: "New issues start from their board, App webhooks on the desktop, and a lighter CI badge",
-    summary: "Desktop and CLI 0.14.205, Android 0.14.176 and iOS 0.14.157 (after App Store review): a new issue's board is its first property chip, App Express webhooks reach the desktop, scripts show their local edits, and the CI views read only the jobs they need.",
-    body: r##"- **New issue**: the board is the first property chip, on every platform.
-- **App webhooks**: App Express webhook triggers reach the desktop through a local listener or the public relay, set up in a Webhooks sheet.
-- **Scripts**: a script's local edits show their patch on the Script card.
-- **Lighter CI views**: the CI badge counts only running jobs, and the run page reads only the jobs it shows, so big CI histories no longer slow the apps down.
-- **Faster board switch**: switching boards on the desktop updates only the rows that change."##,
+    id: "2026-12-13-astra-inline-chips",
+    date: "2026-12-13",
+    title: "GPT-6.3 Astra for Codex, inline chips for repos, PRs and commits, and real cards for forwarded plans",
+    summary: "Desktop and CLI 0.14.206 and Android 0.14.177: Codex sessions default to GPT-6.3 Astra, messages show repositories, pull requests, branches, commits and CI runs as chips, a child session's plan or question appears as the real card in its parent chat, and a held pull request waits in Needs you.",
+    body: r##"- **Codex**: GPT-6.3 Astra is the default Codex model; the desktop manages Codex 0.177.3.
+- **Inline chips**: repositories, pull requests, branches, commits and CI runs show as chips in messages, on every platform.
+- **Forwarded plans and questions**: a child session's plan or question shows as the real card in the parent chat.
+- **Holds**: a pull request you hold waits in Needs you, and hosted pull request links open the right repository.
+- **Old CI runs** keep their status, jobs and suggestions.
+- **Desktop on X11**: windows no longer stall for two seconds while presenting."##,
 };
 
 /// Whether the rail's "What's new" card renders, given the stored

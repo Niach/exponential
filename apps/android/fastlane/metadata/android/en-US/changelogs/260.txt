@@ -1,0 +1,3 @@
+- Repositories, pull requests, commits and CI runs show as chips
+- A child session's plan or question shows as the real card
+- A pull request you hold waits in Needs you
