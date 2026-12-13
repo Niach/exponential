@@ -4,12 +4,10 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -21,7 +19,9 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.dp
+import kotlin.math.ceil
 import at.exponential.ui.model.press
 import com.exponential.app.ui.ci.CiSurface
 import com.exponential.app.ui.ci.CiSurfaceHandle
@@ -102,23 +102,6 @@ fun GenUiSelect(
     val latest = rememberUpdatedState(onChange)
     val opened = rememberUpdatedState(onOpenChange)
     val handle = remember { CiSurfaceHandle() }
-    // The trigger hugs its value: the surface takes the trigger's width once laid out.
-    // New props (a value resolved after the first layout) measure afresh:
-    // a pinned narrow hug would never let a longer value grow back.
-    var hug by remember(props) { mutableFloatStateOf(0f) }
-    var measured by remember { mutableStateOf(false) }
-    LaunchedEffect(handle, props) {
-        val model = handle.model ?: return@LaunchedEffect
-        val width = {
-            val index = model.indexOf(trigger)
-            if (index == null) 0f else model.frame(index).width
-        }
-        // After a props change, the frame laid out for the OLD props is no
-        // answer for the new ones: let the unpinned surface lay out first.
-        if (measured) repeat(2) { androidx.compose.runtime.withFrameNanos { } }
-        measured = true
-        snapshotFlow { width() }.distinctUntilChanged().collect { if (it > 0f) hug = it }
-    }
     LaunchedEffect(handle) {
         val model = handle.model ?: return@LaunchedEffect
         snapshotFlow { model.layers.any { it.owner == node } }
@@ -167,8 +150,26 @@ fun GenUiSelect(
     }
     surface(
         modifier
-            .then(if (hug > 0f) Modifier.width(hug.dp) else Modifier)
+            .hugTrigger(handle, trigger)
             .border(1.dp, DesignTokens.Palette.PrimaryForeground.copy(alpha = accent), RoundedCornerShape(8.dp))
             .then(if (description == null) Modifier else Modifier.semantics { contentDescription = description }),
     )
+}
+
+/**
+ * #EXP-2702: the trigger hugs its value. The surface is always laid out at
+ * the slot's full width (so the core sizes the trigger to its content, up
+ * to the slot) and only the TRIGGER's laid-out width is taken. Pinning the
+ * surface itself to the trigger's width fed back: a `subtle` trigger is at
+ * most as wide as its surface, so one narrow frame (an entering row, a
+ * first pass) pinned it narrow for good and its value ellipsized while the
+ * row had room. The frame is read while laying out, so a new value or
+ * width re-hugs on the next layout.
+ */
+private fun Modifier.hugTrigger(handle: CiSurfaceHandle, trigger: String): Modifier = layout { measurable, constraints ->
+    val slot = if (constraints.hasBoundedWidth) constraints.copy(minWidth = constraints.maxWidth) else constraints
+    val placeable = measurable.measure(slot)
+    val hug = handle.model?.let { m -> m.indexOf(trigger)?.let { m.frame(it).width } } ?: 0f
+    val width = if (hug > 0f) ceil(hug * density).toInt().coerceIn(constraints.minWidth, placeable.width) else placeable.width
+    layout(width, placeable.height) { placeable.placeRelative(0, 0) }
 }
