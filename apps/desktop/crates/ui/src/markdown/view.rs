@@ -598,7 +598,7 @@ fn inline_chip(text: &str, href: Option<&str>, chip: &domain::inline_refs::Inlin
         }
         InlineChipKind::Mention => {
             let email = text.trim_start_matches('@');
-            let label = chip.label.trim_start_matches('@').to_string();
+            let label = chip.label.clone();
             Some(TextLink { text: text.to_string(), href: Some(format!("{MENTION_SCHEME}:{email}")), chip: Some(TextLinkChip { kind: "mention".into(), label, icon: None, ident: None }) })
         }
         _ => {
