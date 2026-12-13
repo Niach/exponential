@@ -5075,6 +5075,43 @@
       ]
     }
   ],
+  "heldCard": {
+    "copy": {
+      "question": "Merge #{number}: {title}?",
+      "why": {
+        "person": "On hold until someone resumes it.",
+        "personNote": "On hold: {note}",
+        "bounces": "Auto-merge stopped after {count} bounces.",
+        "timeout": "Auto-merge stopped: not merged within {hours} hours.",
+        "conflict": "It conflicts with its base, and its session's device has been offline for {hours} hours.",
+        "failing": "Its checks fail, and its session's device has been offline for {hours} hours."
+      },
+      "options": {
+        "resume": "Resume auto-merge",
+        "mergeNow": "Merge now",
+        "keep": "Keep holding",
+        "close": "Close PR"
+      },
+      "descriptions": {
+        "resume": "Merges once its checks pass",
+        "mergeNow": "Lands next, without the train's tests (owners)",
+        "keep": "Asks again in {days} days",
+        "close": "Closes it without merging"
+      },
+      "refusals": {
+        "ownerOnly": "Only a team owner can merge it now",
+        "personOnly": "This card is a person's to answer: end your turn, a person answers it"
+      },
+      "withdrawn": {
+        "merged": "#{number} merged",
+        "closed": "#{number} closed",
+        "resumed": "#{number} is back in the merge train",
+        "gone": "#{number} no longer waits for a person"
+      }
+    },
+    "reaskDays": 7,
+    "settleMinutes": 10
+  },
   "stuckRow": [
     {
       "name": "held after 3 bounces, owner",

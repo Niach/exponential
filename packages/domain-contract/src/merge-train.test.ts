@@ -4,6 +4,12 @@ import fixture from "../fixtures/merge-train.json" with { type: "json" }
 import icons from "../../icons/icons.json" with { type: "json" }
 import repoConfig from "../../../.exponential/merge-train.json" with { type: "json" }
 import {
+  heldCard,
+  heldCardAction,
+  heldCardDue,
+  heldCardReason,
+  heldCardTarget,
+  heldCardVerdict,
   assistantBatchLines,
   bridgeRequired,
   mirrorBridge,
@@ -159,6 +165,24 @@ describe(`merge-train fixture`, () => {
   })
   it.each(fixture.stuckRow)(`needs you: $name`, ({ input, expected }) => {
     expect(stuckRow(input as never)).toEqual(expected as never)
+  })
+  it.each(fixture.heldCard.cardCases)(`held card: $name`, ({ input, expected }) => {
+    expect(heldCard(input as never)).toEqual(expected as never)
+  })
+  it.each(fixture.heldCard.reasonCases)(`held card reason: $name`, ({ input, expected }) => {
+    expect(heldCardReason(input as never)).toEqual(expected as never)
+  })
+  it.each(fixture.heldCard.actionCases)(`held card action: $name`, ({ input, expected }) => {
+    expect(heldCardAction(input as never)).toEqual(expected as never)
+  })
+  it.each(fixture.heldCard.verdictCases)(`held card verdict: $name`, ({ input, expected }) => {
+    expect(heldCardVerdict(input as never)).toEqual(expected as never)
+  })
+  it.each(fixture.heldCard.dueCases)(`held card due: $name`, ({ input, expected }) => {
+    expect(heldCardDue(input as never)).toEqual(expected as never)
+  })
+  it.each(fixture.heldCard.targetCases)(`held card target: $name`, ({ input, expected }) => {
+    expect(heldCardTarget(input as never)).toEqual(expected as never)
   })
   it.each(fixture.offlineSince)(`offline since: $name`, ({ input, expected }) => {
     expect(offlineSince(input as never)).toEqual(expected)
