@@ -8,7 +8,9 @@
 // 1.3 reads it while bundling the package itself and then drops re-exported
 // modules from an entry (the bundle exports names it never declares). The
 // published manifest (`prepare-npm.ts`) declares `sideEffects: false` for
-// the consumers' bundlers, which is where it belongs.
+// the consumers' bundlers, which is where it belongs. EXP-2755: the web
+// app's tree shaking of the SDK sources lives in its Vite config
+// (`apps/web/scripts/lib/sdk-side-effects.ts`, tested against the manifests).
 //
 //   bun packages/exponential-ui/release/build-npm.ts packages/exponential-ui
 //   bun packages/exponential-ui/release/build-npm.ts packages/exponential-ui-react
