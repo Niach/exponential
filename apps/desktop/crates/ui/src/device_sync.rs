@@ -1,5 +1,7 @@
 //! EXP-481: the desktop's device-state sync loop — the headless daemon's
-//! twin, per signed-in account.
+//! twin, per signed-in account. #EXP-2749: its bodies are the daemon's own
+//! ([`runner`]: the caps, the shared device commands, the launch defaults'
+//! convergence, the worktree report); this module schedules them on gpui.
 //!
 //! Since EXP-481 the SERVER is the source of truth for device state: the
 //! devices row's `launch_defaults` is canonical (settings.json converges),
@@ -37,6 +39,8 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use gpui::{App, AppContext as _, Global};
+
+use runner::device_commands::{self as shared, claim, Answer};
 
 use crate::coding_flow::{CodingHub, LocalSessions};
 use crate::queries;
@@ -170,16 +174,6 @@ pub(crate) fn release_login(command_id: &str, cx: &mut App) {
     }
 }
 
-/// Claim `id` for execution; `false` = this process is already running it
-/// (a heartbeat redelivery), so the caller does NOTHING — neither a second
-/// tab nor a completion.
-fn claim_login(inflight: &Mutex<HashSet<String>>, id: &str) -> bool {
-    match inflight.lock() {
-        Ok(mut inflight) => inflight.insert(id.to_string()),
-        // A poisoned lock must not spawn tabs in a loop — refuse.
-        Err(_) => false,
-    }
-}
 
 /// Start the loop for `account` (from `session::connect_account`, beside
 /// `start_control_channel`). Restarting for the same account replaces the
@@ -597,7 +591,7 @@ struct BeatSnapshot {
     /// the beat then simply reports no agent status.
     settings: coding::Settings,
     doctor: Option<coding::DoctorReport>,
-    /// EXP-484 (D): the shared `agent_login` claim set (see [`claim_login`]);
+    /// EXP-484 (D): the shared `agent_login` claim set (see [`claim`]);
     /// an `agent_update` claims it too (its thread reports itself).
     inflight_logins: Arc<Mutex<HashSet<String>>>,
     /// See [`DeviceSyncState::answered_once`].
@@ -661,16 +655,11 @@ impl BeatSnapshot {
     /// session registry), capped; on a background thread.
     fn add_sibling_live_ids(&mut self) {
         let Some(ids) = self.heartbeat_live_ids.take() else { return };
-        self.heartbeat_live_ids = cap_live_ids(ids, crate::session_registry::live_ids(&self.data_dir));
+        self.heartbeat_live_ids =
+            runner::pickup_steps::live_session_ids([ids, crate::session_registry::live_ids(&self.data_dir)]);
     }
 }
 
-/// The heartbeat's `liveSessionIds`: both sets, sorted and deduped; `None`
-/// past the cap. Pure.
-fn cap_live_ids(here: Vec<String>, siblings: Vec<String>) -> Option<Vec<String>> {
-    let ids: std::collections::BTreeSet<String> = here.into_iter().chain(siblings).collect();
-    (ids.len() <= api::devices::LIVE_SESSION_IDS_CAP).then(|| ids.into_iter().collect())
-}
 
 fn snapshot_for(account_id: &str, cx: &mut App) -> Result<BeatSnapshot, SnapshotSkip> {
     let account = queries::active_account(cx).ok_or(SnapshotSkip::NotActive)?;
@@ -975,16 +964,17 @@ fn beat(
             if !file_current {
                 log::debug!("[device-sync] a settings save is queued; the defaults reconcile waits a beat");
             } else if result.launch_defaults.is_some() || result.launch_defaults_updated_at.is_some() {
-                defaults_changed = reconcile_server_defaults(
-                    snapshot,
+                defaults_changed = runner::launch_defaults::reconcile(
+                    &defaults_at(snapshot),
                     result.launch_defaults.as_ref(),
                     result.launch_defaults_updated_at.as_deref(),
+                    result.launch_defaults.is_some(),
                 );
             } else if result.ok {
                 // No payload = the server judged the stamps EQUAL. Queued
                 // dirty pushes, hand-edit drift and the first-ever seed must
                 // still act (EXP-490 — the retry the module doc promises).
-                defaults_changed = reconcile_local_defaults(snapshot);
+                defaults_changed = runner::launch_defaults::reconcile_local(&defaults_at(snapshot));
             }
             if !result.commands.is_empty() {
                 // One batch at a time — a long prune must not pile up.
@@ -1092,127 +1082,13 @@ fn agent_status_changed(
         || previous.usage != next.usage
 }
 
-/// Apply/push against an OBSERVED server defaults copy. Returns whether
-/// settings.json changed (the caller reloads the hub).
-fn reconcile_server_defaults(
-    snapshot: &BeatSnapshot,
-    server_defaults: Option<&serde_json::Value>,
-    server_stamp: Option<&str>,
-) -> bool {
-    let settings = coding::Settings::load(&snapshot.settings_path);
-    let fingerprint = coding::defaults_fingerprint(&settings);
-    let marker = coding::read_marker(&snapshot.settings_path, &snapshot.device_id);
-    match coding::reconcile(
-        &marker,
-        &fingerprint,
-        server_stamp,
-        server_defaults.is_some(),
-    ) {
-        coding::ReconcileAction::Noop => false,
-        coding::ReconcileAction::ApplyServer => match server_defaults {
-            Some(value) => apply_server_defaults(snapshot, value, server_stamp),
-            None => push_defaults(snapshot, &settings, &marker),
-        },
-        coding::ReconcileAction::PushLocal => push_defaults(snapshot, &settings, &marker),
-    }
-}
-
-/// No fresh server copy this beat — the stamps matched, so reconcile purely
-/// against local state (dirty retry, hand-edit drift, first-ever seed).
-/// `ApplyServer` is unreachable: the observed stamp IS the marker's.
-fn reconcile_local_defaults(snapshot: &BeatSnapshot) -> bool {
-    let settings = coding::Settings::load(&snapshot.settings_path);
-    let fingerprint = coding::defaults_fingerprint(&settings);
-    let marker = coding::read_marker(&snapshot.settings_path, &snapshot.device_id);
-    match coding::reconcile(
-        &marker,
-        &fingerprint,
-        marker.synced_at.as_deref(),
-        marker.synced_at.is_some(),
-    ) {
-        coding::ReconcileAction::PushLocal => push_defaults(snapshot, &settings, &marker),
-        _ => false,
-    }
-}
-
-fn apply_server_defaults(
-    snapshot: &BeatSnapshot,
-    value: &serde_json::Value,
-    stamp: Option<&str>,
-) -> bool {
-    let patch: coding::DefaultsPatch = match serde_json::from_value(value.clone()) {
-        Ok(patch) => patch,
-        Err(err) => {
-            log::warn!("[device-sync] unparsable server defaults ignored: {err}");
-            return false;
-        }
-    };
-    let mut settings = coding::Settings::load(&snapshot.settings_path);
-    let changed = coding::apply_defaults_patch(&mut settings, &patch);
-    if changed {
-        if let Err(err) = settings.save(&snapshot.settings_path) {
-            log::warn!("[device-sync] defaults save failed: {err}");
-            return false;
-        }
-        log::info!("[device-sync] applied server launch defaults");
-    }
-    // Clamped fields are NOT pushed back (ping-pong); the stamp still
-    // records so the apply never loops. #FEED-161 UPGRADE: a Work screen
-    // pick the row has never carried queues a push for the next beat.
-    let marker = coding::SyncMarker {
-        synced_at: stamp.map(str::to_string),
-        dirty: coding::display_push_pending(&settings),
-        hash: Some(coding::defaults_fingerprint(&settings)),
-    };
-    let _ = coding::write_marker(&snapshot.settings_path, &snapshot.device_id, &marker);
-    changed
-}
-
-/// Returns whether settings.json changed (only the conflict arm can — an
-/// adopted server copy must reload the hub like any other apply).
-fn push_defaults(
-    snapshot: &BeatSnapshot,
-    settings: &coding::Settings,
-    marker: &coding::SyncMarker,
-) -> bool {
-    let wire = serde_json::to_value(coding::defaults_wire(settings))
-        .expect("defaults serialize cannot fail");
-    let expected = api::devices::ExpectedStamp::Expect(marker.synced_at.as_deref());
-    match api::devices::set_launch_defaults(&snapshot.trpc, &snapshot.device_id, &wire, expected) {
-        Ok(result) if result.conflict => {
-            log::info!("[device-sync] defaults push conflicted — adopting the server copy");
-            match result.launch_defaults.as_ref() {
-                Some(value) => apply_server_defaults(
-                    snapshot,
-                    value,
-                    result.launch_defaults_updated_at.as_deref(),
-                ),
-                None => false,
-            }
-        }
-        Ok(result) => {
-            let marker = coding::SyncMarker {
-                synced_at: result.launch_defaults_updated_at,
-                dirty: false,
-                hash: Some(coding::defaults_fingerprint(settings)),
-            };
-            let _ = coding::write_marker(&snapshot.settings_path, &snapshot.device_id, &marker);
-            // #FEED-161: the row carries this device's Work screen now.
-            if let Err(err) = coding::mark_display_pushed(&snapshot.settings_path) {
-                log::debug!("[device-sync] pushed-flag save failed: {err}");
-            }
-            false
-        }
-        Err(err) => {
-            log::debug!("[device-sync] defaults push failed ({err}) — queued");
-            let queued = coding::SyncMarker {
-                dirty: true,
-                synced_at: marker.synced_at.clone(),
-                hash: marker.hash.clone(),
-            };
-            let _ = coding::write_marker(&snapshot.settings_path, &snapshot.device_id, &queued);
-            false
-        }
+/// EXP-481: the launch defaults' convergence ([`runner::launch_defaults`],
+/// the daemon's own) at this beat's device row.
+fn defaults_at(snapshot: &BeatSnapshot) -> runner::launch_defaults::Defaults<'_> {
+    runner::launch_defaults::Defaults {
+        trpc: &snapshot.trpc,
+        device_id: &snapshot.device_id,
+        settings_path: &snapshot.settings_path,
     }
 }
 
@@ -1222,7 +1098,6 @@ fn push_defaults(
 pub(crate) fn push_local_defaults_if_changed(
     trpc: api::TrpcClient,
     settings_path: PathBuf,
-    data_dir: PathBuf,
     device_id: String,
     settings: coding::Settings,
 ) {
@@ -1231,30 +1106,8 @@ pub(crate) fn push_local_defaults_if_changed(
     if !marker.dirty && marker.hash.as_deref() == Some(fingerprint.as_str()) {
         return; // paths/prefs-only save — nothing launch-default changed
     }
-    let snapshot = BeatSnapshot {
-        trpc: Arc::new(trpc),
-        device_id,
-        data_dir: data_dir.clone(),
-        settings_path,
-        repos_root: settings.repos_root_path(),
-        held_branches: HashSet::new(),
-        active_sessions: 0,
-        live_session_ids: Vec::new(),
-        heartbeat_live_ids: None,
-        session_activity: Vec::new(),
-        report_requested: false,
-        // Defaults-push only — this snapshot never beats, collects or runs
-        // a command.
-        settings: settings.clone(),
-        doctor: None,
-        inflight_logins: Arc::new(Mutex::new(HashSet::new())),
-        answered_once: Arc::new(Mutex::new(HashSet::new())),
-        doctor_soon: Arc::new(AtomicBool::new(false)),
-        usage: Default::default(),
-        check_in: Arc::new(AtomicBool::new(false)),
-        voice: Default::default(),
-    };
-    push_defaults(&snapshot, &settings, &marker);
+    let at = runner::launch_defaults::Defaults { trpc: &trpc, device_id: &device_id, settings_path: &settings_path };
+    runner::launch_defaults::push(&at, &settings, &marker);
 }
 
 // ---------------------------------------------------------------------------
@@ -1278,7 +1131,7 @@ fn run_device_command(
             complete(snapshot, &command.id, false, &refusal);
             return CommandDisposition::Completed;
         }
-        if !claim_login(&snapshot.inflight_logins, &command.id) {
+        if !claim(&snapshot.inflight_logins, &command.id) {
             return CommandDisposition::AlreadyRunning;
         }
         return CommandDisposition::Deferred(command.clone());
@@ -1286,7 +1139,7 @@ fn run_device_command(
     // #EXP-2248: a model command (device-models.json `commands`): run on
     // this device against its report now, completed with its sentence.
     if let Some(action) = etalk::device_models::action_of(&command.kind) {
-        let (ok, message) = run_model_command(&snapshot.data_dir, action, &command.payload);
+        let (ok, message) = shared::model_command(&snapshot.data_dir, action, &command.payload);
         complete(snapshot, &command.id, ok, &message);
         return CommandDisposition::Completed;
     }
@@ -1329,7 +1182,7 @@ fn run_device_command(
             complete(snapshot, &command.id, false, "Malformed command payload.");
             return CommandDisposition::Completed;
         }
-        if !claim_login(claims_for(snapshot, &command.kind), &command.id) {
+        if !claim(claims_for(snapshot, &command.kind), &command.id) {
             return CommandDisposition::AlreadyRunning;
         }
         return CommandDisposition::Deferred(command.clone());
@@ -1342,304 +1195,70 @@ fn run_device_command(
             complete(snapshot, &command.id, false, &refusal);
             return CommandDisposition::Completed;
         }
-        if !claim_login(claims_for(snapshot, &command.kind), &command.id) {
+        if !claim(claims_for(snapshot, &command.kind), &command.id) {
             return CommandDisposition::AlreadyRunning;
         }
         return CommandDisposition::Deferred(command.clone());
     }
-    // The agent CLI's own self-updater (`claude update` / `codex update`),
-    // requested from the device settings dialog — the daemon's arm twin.
-    // Minutes of download, so it runs on its own thread and completes
-    // itself; the claim set keeps a redelivered id from starting a second
-    // updater. Live sessions keep running (their binary stays mapped); the
-    // finished thread raises `doctor_soon` so the hub re-probes and the next
-    // beat carries the new version.
-    if command.kind == coding::AGENT_UPDATE_COMMAND {
-        let agent = command.payload["agent"].as_str().unwrap_or_default();
-        let Some(agent) = coding::CodingAgent::parse(agent) else {
-            complete(snapshot, &command.id, false, "Malformed command payload.");
-            return CommandDisposition::Completed;
-        };
-        if !claim_login(&snapshot.inflight_logins, &command.id) {
-            return CommandDisposition::AlreadyRunning;
-        }
-        let trpc = Arc::clone(&snapshot.trpc);
-        let settings = snapshot.settings.clone();
-        let command_id = command.id.clone();
-        let claimed = Arc::clone(&snapshot.inflight_logins);
-        let doctor_soon = Arc::clone(&snapshot.doctor_soon);
-        let data_dir = snapshot.data_dir.clone();
-        let spawned = std::thread::Builder::new()
-            .name("exp-agent-update".to_string())
-            .spawn(move || {
-                log::info!("[device-sync] agent update: running {} update", agent.id());
-                let (ok, message) = match coding::update_agent(&settings, &data_dir, agent) {
-                    Ok(outcome) => (true, outcome.message()),
-                    Err(error) => (false, error),
-                };
-                log::info!("[device-sync] agent update ({}): {message}", agent.id());
-                match api::devices::complete_command(&trpc, &command_id, ok, Some(&message)) {
-                    Ok(true) => {}
-                    Ok(false) => log::warn!(
-                        "[device-sync] completeCommand {command_id}: the row was no longer pending"
-                    ),
-                    Err(err) => log::warn!(
-                        "[device-sync] completeCommand {command_id} failed (redelivery retries): {err}"
-                    ),
-                }
-                if let Ok(mut guard) = claimed.lock() {
-                    guard.remove(&command_id);
-                }
-                doctor_soon.store(true, Ordering::SeqCst);
-            });
-        if spawned.is_err() {
-            if let Ok(mut guard) = snapshot.inflight_logins.lock() {
-                guard.remove(&command.id);
-            }
-            complete(snapshot, &command.id, false, "This machine could not start the updater.");
-            return CommandDisposition::Completed;
-        }
-        return CommandDisposition::Spawned;
-    }
-    // #EXP-1960: a writer that may not key a keyless tree of this device
-    // asked it to (`sessionKeys.requestKey`): keyed like at a claim, on its
-    // OWN thread (network), completing itself.
-    if command.kind == "tree_key" {
-        let Some(root_id) = command.payload["rootId"].as_str().map(str::to_string) else {
-            complete(snapshot, &command.id, false, "Malformed command payload.");
-            return CommandDisposition::Completed;
-        };
-        if !claim_login(&snapshot.inflight_logins, &command.id) {
-            return CommandDisposition::AlreadyRunning;
-        }
-        let trpc = Arc::clone(&snapshot.trpc);
-        let claimed = Arc::clone(&snapshot.inflight_logins);
-        let command_id = command.id.clone();
-        let spawned = std::thread::Builder::new().name("exp-tree-key".to_string()).spawn(move || {
-            coding::sealing::ensure_tree_key(&root_id);
-            let keyed = coding::sealing::tree_keyed(&root_id);
-            complete_with(&trpc, &command_id, keyed, if keyed { "Keyed." } else { "This machine could not key the chat." });
-            if let Ok(mut guard) = claimed.lock() {
-                guard.remove(&command_id);
-            }
-        });
-        if spawned.is_err() {
-            if let Ok(mut guard) = snapshot.inflight_logins.lock() {
-                guard.remove(&command.id);
-            }
-            complete(snapshot, &command.id, false, "This machine could not key the chat.");
-            return CommandDisposition::Completed;
-        }
-        return CommandDisposition::Spawned;
-    }
-    // #FEED-295: one side of a device-to-device transfer, on this account's
-    // eNet node; the task completes the command (a redelivery is a no-op).
-    if command.kind == steer::file_transfer::SEND_KIND || command.kind == steer::file_transfer::RECEIVE_KIND {
-        return match steer::file_transfer::dispatch(command) {
-            None => CommandDisposition::Spawned,
-            Some((ok, message)) => {
-                complete(snapshot, &command.id, ok, &message);
-                CommandDisposition::Completed
-            }
-        };
-    }
-    // #FEED-244: one app screen painted headless and uploaded, on its OWN
-    // thread (the first one fetches the renderer), completing itself; the
-    // claim set keeps a redelivered id from painting twice.
-    if command.kind == updater::app_shot::COMMAND_KIND {
-        if !claim_login(&snapshot.inflight_logins, &command.id) {
-            return CommandDisposition::AlreadyRunning;
-        }
-        let trpc = Arc::clone(&snapshot.trpc);
-        let claimed = Arc::clone(&snapshot.inflight_logins);
-        let (command_id, payload) = (command.id.clone(), command.payload.clone());
-        let spawned = std::thread::Builder::new().name("exp-app-shot".to_string()).spawn(move || {
-            let (ok, message) = match updater::app_shot::run_command(&payload) {
-                Ok(result) => (true, result),
-                Err(err) => (false, format!("{err:#}")),
-            };
-            complete_with(&trpc, &command_id, ok, &message);
-            if let Ok(mut guard) = claimed.lock() {
-                guard.remove(&command_id);
-            }
-        });
-        if spawned.is_err() {
-            if let Ok(mut guard) = snapshot.inflight_logins.lock() {
-                guard.remove(&command.id);
-            }
-            complete(snapshot, &command.id, false, "This machine could not start the screenshot.");
-            return CommandDisposition::Completed;
-        }
-        return CommandDisposition::Spawned;
-    }
-    let (ok, message) = match command.kind.as_str() {
-        // EXP-792: force one agent's usage re-read past the shared TTL
-        // (never past the 429 floor — a hot refusal names when).
-        // #FEED-211: the forced read runs on its OWN thread and completes
-        // the command itself — a refresh that waits out a refresh lock or a
-        // timeout must hold neither this beat nor the commands behind it.
-        // The claim set keeps a redelivered id from starting a second one.
-        "agent_usage_refresh" => {
-            let agent = command.payload["agent"].as_str().unwrap_or_default();
-            let profile = command.payload["profileId"].as_str().unwrap_or_default().to_string();
-            match coding::CodingAgent::parse(agent) {
-                None => (false, "Malformed command payload.".to_string()),
-                Some(agent) => {
-                    if !claim_login(&snapshot.inflight_logins, &command.id) {
-                        return CommandDisposition::AlreadyRunning;
-                    }
-                    let trpc = Arc::clone(&snapshot.trpc);
-                    let settings = snapshot.settings.clone();
-                    let data_dir = snapshot.data_dir.clone();
-                    let doctor = snapshot.doctor.clone();
-                    let usage = snapshot.usage.clone();
-                    let check_in = Arc::clone(&snapshot.check_in);
-                    let claimed = Arc::clone(&snapshot.inflight_logins);
-                    let command_id = command.id.clone();
-                    let spawned = std::thread::Builder::new()
-                        .name("exp-usage-refresh".to_string())
-                        .spawn(move || {
-                            let report = doctor.unwrap_or_else(|| coding::run_doctor(&settings, &data_dir));
-                            // EXP-808: every account PROFILE refreshes, not
-                            // just the device's default one.
-                            let (ok, message) = match coding::force_collect(
-                                &data_dir,
-                                &settings,
-                                &report,
-                                agent,
-                                &profile,
-                                now_unix_secs(),
-                            ) {
-                                Ok(payload) => {
-                                    usage.publish(payload);
-                                    // The numbers ride the next beat, now.
-                                    check_in.store(true, Ordering::SeqCst);
-                                    (true, format!("Refreshed {} usage.", agent.id()))
-                                }
-                                Err(until) => (
-                                    false,
-                                    format!(
-                                        "{} is rate-limited; try again after {}.",
-                                        agent.id(),
-                                        coding::agent_accounts::iso_from_unix_secs(until as i64)
-                                            .unwrap_or_else(|| until.to_string())
-                                    ),
-                                ),
-                            };
-                            complete_with(&trpc, &command_id, ok, &message);
-                            if let Ok(mut guard) = claimed.lock() {
-                                guard.remove(&command_id);
-                            }
-                        });
-                    if spawned.is_err() {
-                        if let Ok(mut guard) = snapshot.inflight_logins.lock() {
-                            guard.remove(&command.id);
-                        }
-                        (false, "This machine could not start the usage refresh.".to_string())
-                    } else {
-                        return CommandDisposition::Spawned;
-                    }
-                }
-            }
-        }
-        // EXP-862 — "remove account": delete THIS machine's copy of a login
-        // (its profile dir, credentials included, and its index row). The
-        // account itself is untouched: no `codex logout` (it would revoke the
-        // account server-wide) and no request leaves the machine. Refused for
-        // an account a live run here is using.
-        //
-        // EXP-1137 — "sign out": the same guard; the credential goes the
-        // agent's own way and the row stays.
-        //
-        // Both raise `doctor_soon`: the cached report's row for that login is
-        // stale the moment it signs out, and the hub's doctor (runnable
-        // agents, the advertisement) must follow the fresh check.
+    // The daemon's arms, shared ([`runner::device_commands`]): each long one
+    // runs on its own thread and completes itself; the claim set keeps a
+    // redelivered id from starting it twice.
+    let answer = match command.kind.as_str() {
+        // The agent CLI's own self-updater (`claude update` / `codex
+        // update`), requested from the device settings dialog; the finished
+        // thread raises `doctor_soon` so the hub re-probes.
+        coding::AGENT_UPDATE_COMMAND => shared::agent_update(
+            &snapshot.trpc,
+            &snapshot.inflight_logins,
+            command,
+            snapshot.settings.clone(),
+            snapshot.data_dir.clone(),
+            &snapshot.doctor_soon,
+        ),
+        "tree_key" => shared::tree_key(&snapshot.trpc, &snapshot.inflight_logins, command),
+        steer::file_transfer::SEND_KIND | steer::file_transfer::RECEIVE_KIND => shared::file_transfer(command),
+        updater::app_shot::COMMAND_KIND => shared::app_shot(&snapshot.trpc, &snapshot.inflight_logins, command),
+        "agent_usage_refresh" => shared::usage_refresh(
+            &snapshot.trpc,
+            &snapshot.inflight_logins,
+            command,
+            shared::UsageRefresh {
+                settings: snapshot.settings.clone(),
+                data_dir: snapshot.data_dir.clone(),
+                doctor: snapshot.doctor.clone(),
+                usage: snapshot.usage.clone(),
+                check_in: Arc::clone(&snapshot.check_in),
+            },
+        ),
+        // EXP-862 / EXP-1137: remove or sign out this machine's copy of a
+        // login. Both raise `doctor_soon`: the cached report's row for that
+        // login is stale the moment it signs out, and the hub's doctor
+        // (runnable agents, the advertisement) must follow the fresh check.
         kind @ ("agent_profile_remove" | "agent_profile_sign_out") => {
-            let agent = command.payload["agent"].as_str().unwrap_or_default();
-            let profile = command.payload["profileId"].as_str().unwrap_or_default();
-            match coding::CodingAgent::parse(agent) {
-                None => (false, "Malformed command payload.".to_string()),
-                Some(agent) => {
-                    let remove = kind == "agent_profile_remove";
-                    match change_agent_profile(snapshot, agent, profile, remove) {
-                        Ok(payload) => {
-                            snapshot.doctor_soon.store(true, Ordering::SeqCst);
-                            let done = if remove {
-                                format!("The {} account was removed from this machine.", agent.id())
-                            } else {
-                                format!("The {} account was signed out on this machine.", agent.id())
-                            };
-                            complete(snapshot, &command.id, true, &done);
-                            return CommandDisposition::Refreshed(payload);
-                        }
-                        Err(error) => (false, error),
-                    }
+            let report = || snapshot.doctor.clone().unwrap_or_else(|| coding::run_doctor(&snapshot.settings, &snapshot.data_dir));
+            let live_accounts = || shared::live_run_accounts(&snapshot.data_dir, &snapshot.live_session_ids);
+            match shared::change_profile(kind, &command.payload, &snapshot.data_dir, &snapshot.settings, report, live_accounts) {
+                Ok((payload, done)) => {
+                    snapshot.doctor_soon.store(true, Ordering::SeqCst);
+                    complete(snapshot, &command.id, true, &done);
+                    return CommandDisposition::Refreshed(payload);
                 }
+                Err(error) => Answer::Now(false, error),
             }
         }
         other => {
             log::info!("[device-sync] command {other:?} unsupported — reported back");
-            (
-                false,
-                "This machine's app doesn't support that command yet.".to_string(),
-            )
+            Answer::Now(false, "This machine's app doesn't support that command yet.".to_string())
         }
     };
-    complete(snapshot, &command.id, ok, &message);
-    CommandDisposition::Completed
-}
-
-/// EXP-862 — the device side of `agent_profile_remove` (`remove`) and, EXP-1137,
-/// `agent_profile_sign_out`, over the ONE shared body each
-/// ([`coding::agent_usage::remove_profile`] /
-/// [`coding::agent_usage::sign_out_profile`]): change this machine's copy of
-/// `profile`'s login for `agent`, then re-report so every client's account
-/// list moves on this beat.
-fn change_agent_profile(
-    snapshot: &BeatSnapshot,
-    agent: coding::CodingAgent,
-    profile: &str,
-    remove: bool,
-) -> Result<coding::agent_usage::AgentStatusPayload, String> {
-    let report = match &snapshot.doctor {
-        Some(report) => report.clone(),
-        None => coding::run_doctor(&snapshot.settings, &snapshot.data_dir),
-    };
-    let live = live_run_accounts(&snapshot.data_dir, &snapshot.live_session_ids);
-    let body = if remove {
-        coding::agent_usage::remove_profile
-    } else {
-        coding::agent_usage::sign_out_profile
-    };
-    body(
-        &snapshot.data_dir,
-        &snapshot.settings,
-        &report,
-        agent,
-        profile,
-        &live,
-        now_unix_secs(),
-    )
-    .map(|(payload, _)| payload)
-}
-
-/// EXP-862 — the accounts the runs this app hosts are using right now. The
-/// in-process session row does not carry the account, the run RECORD does
-/// (`runs.json`), so the live ids are resolved through the registry — ONE
-/// load for the whole pass (`run_registry::all`), never one parse per live
-/// session. Order follows `session_ids`, and a duplicated id resolves to its
-/// first record, exactly as a per-id `run_registry::get` would.
-fn live_run_accounts(
-    data_dir: &std::path::Path,
-    session_ids: &[String],
-) -> Vec<(coding::CodingAgent, String, String)> {
-    let records = coding::run_registry::all(data_dir);
-    session_ids
-        .iter()
-        .filter_map(|id| records.iter().find(|record| record.session_id == *id))
-        // A legacy run on the retired ambient login holds no profile.
-        .filter_map(|record| Some((record.agent, record.account()?, record.session_id.clone())))
-        .collect()
+    match answer {
+        Answer::Now(ok, message) => {
+            complete(snapshot, &command.id, ok, &message);
+            CommandDisposition::Completed
+        }
+        Answer::Spawned => CommandDisposition::Spawned,
+        Answer::AlreadyRunning => CommandDisposition::AlreadyRunning,
+    }
 }
 
 /// EXP-909 — the usage overlay OPENED on a run this machine hosts: read that
@@ -1774,7 +1393,7 @@ fn change_agent_profile_body(
     live_session_ids: &[String],
 ) -> Result<coding::agent_usage::AgentStatusPayload, String> {
     let report = report.unwrap_or_else(|| coding::run_doctor(settings, data_dir));
-    let live_accounts = live_run_accounts(data_dir, live_session_ids);
+    let live_accounts = shared::live_run_accounts(data_dir, live_session_ids);
     let body = if remove {
         coding::agent_usage::remove_profile
     } else {
@@ -1782,19 +1401,6 @@ fn change_agent_profile_body(
     };
     let (status, _) = body(data_dir, settings, &report, agent, profile, &live_accounts, now_unix_secs())?;
     Ok(status)
-}
-
-/// #EXP-2248: one `model_*` command (`action` = its action) on this
-/// device: `(ok, sentence)` for the completion.
-pub(crate) fn run_model_command(data_dir: &std::path::Path, action: &str, payload: &serde_json::Value) -> (bool, String) {
-    let Some(model_id) = payload["modelId"].as_str().filter(|id| !id.is_empty()) else {
-        return (false, "Malformed command payload.".into());
-    };
-    let report = etalk_engine::device_models::report(data_dir);
-    match etalk_engine::device_models::run(data_dir, action, model_id, &report) {
-        Ok(done) => (true, done),
-        Err(refused) => (false, refused),
-    }
 }
 
 /// #EXP-2248: what the Models report reads of this app's speech worker
@@ -1823,20 +1429,7 @@ pub(crate) fn publish_models_live(cx: &App) {
 }
 
 fn complete(snapshot: &BeatSnapshot, command_id: &str, ok: bool, message: &str) {
-    complete_with(&snapshot.trpc, command_id, ok, message);
-}
-
-/// [`complete`] from a thread that holds only the client.
-fn complete_with(trpc: &api::TrpcClient, command_id: &str, ok: bool, message: &str) {
-    match api::devices::complete_command(trpc, command_id, ok, Some(message)) {
-        Ok(true) => {}
-        Ok(false) => {
-            log::warn!("[device-sync] completeCommand {command_id}: the row was no longer pending")
-        }
-        Err(err) => {
-            log::warn!("[device-sync] completeCommand {command_id} failed (redelivery retries): {err}")
-        }
-    }
+    shared::complete(&snapshot.trpc, command_id, ok, message);
 }
 
 /// #EXP-2590: the worktree inventory scan, on its own thread. One git status
@@ -1920,40 +1513,13 @@ impl InventoryScan {
 /// Scan + report when the fingerprint moved; returns the fingerprint to
 /// remember (`None` = report failed, retry next time).
 fn report_worktrees(snapshot: &BeatSnapshot, last_fp: Option<u64>) -> Option<u64> {
-    let inventory = coding::scan_inventory(&snapshot.repos_root);
-    let fp = coding::inventory_fingerprint(&inventory, &snapshot.held_branches);
-    if last_fp == Some(fp) {
-        return last_fp;
-    }
-    let agent_ids: Vec<Vec<String>> = inventory
-        .iter()
-        .map(|entry| {
-            entry
-                .agents
-                .as_ref()
-                .map(|agents| agents.iter().map(|agent| agent.id().to_string()).collect())
-                .unwrap_or_default()
-        })
-        .collect();
-    let rows: Vec<api::devices::WorktreeReportEntry> = inventory
-        .iter()
-        .zip(agent_ids.iter())
-        .map(|(entry, ids)| api::devices::WorktreeReportEntry {
-            repo_full_name: &entry.repo,
-            branch: &entry.branch,
-            issue_identifier: entry.issue_identifier(),
-            agents: entry.agents.as_ref().map(|_| ids.as_slice()),
-            dirty: entry.dirty_wire(),
-            busy: snapshot.held_branches.contains(&entry.branch),
-        })
-        .collect();
-    match api::devices::report_worktrees(&snapshot.trpc, &snapshot.device_id, &rows) {
-        Ok(()) => Some(fp),
-        Err(err) => {
-            log::debug!("[device-sync] reportWorktrees failed: {err}");
-            last_fp
-        }
-    }
+    runner::inventory::report_worktrees(
+        &snapshot.trpc,
+        &snapshot.device_id,
+        &snapshot.repos_root,
+        &snapshot.held_branches,
+        last_fp,
+    )
 }
 
 /// EXP-1158 — the LIGHT reload: adopt settings.json into the hub when another
@@ -2034,10 +1600,10 @@ mod tests {
     /// thread, deduped and sorted; past the cap they are left out.
     #[test]
     fn live_ids_join_the_siblings_and_cap() {
-        let ids = cap_live_ids(vec!["b".into(), "a".into()], vec!["c".into(), "a".into()]);
+        let ids = runner::pickup_steps::live_session_ids([vec!["b".to_string(), "a".into()], vec!["c".into(), "a".into()]]);
         assert_eq!(ids, Some(vec!["a".to_string(), "b".to_string(), "c".to_string()]));
         let many: Vec<String> = (0..=api::devices::LIVE_SESSION_IDS_CAP).map(|n| format!("s{n}")).collect();
-        assert_eq!(cap_live_ids(many, Vec::new()), None);
+        assert_eq!(runner::pickup_steps::live_session_ids([many, Vec::new()]), None);
     }
 
     /// #FEED-356 (MacBook, 0.14.197): one sign-in code typed in the evening
@@ -2052,10 +1618,10 @@ mod tests {
             assert!(!answered_at_once(kind), "{kind} runs on after its claim");
         }
         let (busy, inflight, answered) = (AtomicBool::new(false), Mutex::new(HashSet::new()), Mutex::new(HashSet::new()));
-        assert!(claim_login(&answered, "code-1"));
-        assert!(!claim_login(&answered, "code-1"), "a redelivered code is never typed twice");
+        assert!(claim(&answered, "code-1"));
+        assert!(!claim(&answered, "code-1"), "a redelivered code is never typed twice");
         assert!(!holds_restart(&busy, &inflight));
-        assert!(claim_login(&inflight, "login-1"));
+        assert!(claim(&inflight, "login-1"));
         assert!(holds_restart(&busy, &inflight), "a sign-in still running holds it");
     }
 
@@ -2182,14 +1748,14 @@ mod tests {
     #[test]
     fn inflight_login_dedupes_redelivered_ids() {
         let inflight = Mutex::new(HashSet::new());
-        assert!(claim_login(&inflight, "cmd-1"), "first delivery runs");
-        assert!(!claim_login(&inflight, "cmd-1"), "redelivery is a no-op");
+        assert!(claim(&inflight, "cmd-1"), "first delivery runs");
+        assert!(!claim(&inflight, "cmd-1"), "redelivery is a no-op");
         // A different command is unaffected.
-        assert!(claim_login(&inflight, "cmd-2"));
+        assert!(claim(&inflight, "cmd-2"));
         // Released (the tab exited) — a later redelivery may run again,
         // which only happens when completeCommand never landed.
         inflight.lock().unwrap().remove("cmd-1");
-        assert!(claim_login(&inflight, "cmd-1"));
+        assert!(claim(&inflight, "cmd-1"));
     }
 
     fn run_record(dir: &std::path::Path, session_id: &str, account: Option<&str>) -> coding::run_registry::RunRecord {
@@ -2248,11 +1814,11 @@ mod tests {
         let pair = |account: &str, session: &str| (coding::CodingAgent::Claude, account.to_string(), session.to_string());
         // A legacy ambient run holds no profile: skipped.
         assert_eq!(
-            live_run_accounts(&dir, &ids(&["sess-c", "sess-b", "sess-a", "sess-missing"])),
+            shared::live_run_accounts(&dir, &ids(&["sess-c", "sess-b", "sess-a", "sess-missing"])),
             vec![pair("personal", "sess-c"), pair("shadow", "sess-a")]
         );
-        assert!(live_run_accounts(&dir, &[]).is_empty());
-        assert!(live_run_accounts(&dir, &ids(&["sess-b"])).is_empty());
+        assert!(shared::live_run_accounts(&dir, &[]).is_empty());
+        assert!(shared::live_run_accounts(&dir, &ids(&["sess-b"])).is_empty());
 
         let _ = std::fs::remove_dir_all(&dir);
     }

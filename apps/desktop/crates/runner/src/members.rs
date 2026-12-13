@@ -285,7 +285,7 @@ fn bounded_lines(pipe: impl std::io::Read, mut each: impl FnMut(&str)) {
 
 impl Running {
     fn launch(spec: &member_space::Spec, report: Arc<Mutex<Report>>, id: &str) -> anyhow::Result<Running> {
-        let exe = crate::commands::update::running_exe()?;
+        let exe = crate::self_update::running_exe()?;
         let mut child = launcher(&exe).spawn()?;
         let mut stdin = child.stdin.take().ok_or_else(|| anyhow::anyhow!("no stdin"))?;
         stdin.write_all(member_space::spec_line(spec).as_bytes())?;
@@ -496,7 +496,7 @@ impl Supervisor {
     }
 
     fn probe(&mut self) {
-        let exe = crate::commands::update::running_exe().and_then(|exe| Ok(exe.canonicalize()?));
+        let exe = crate::self_update::running_exe().and_then(|exe| Ok(exe.canonicalize()?));
         let answer = match &exe {
             Ok(exe) => member_space::probe(exe),
             Err(err) => Err(err.to_string()),
@@ -799,7 +799,7 @@ pub fn instance_url_inside(url: &str) -> String {
 
 fn spec(data_dir: &Path, instance_url: &str, dir: &Path, args: &[&str]) -> anyhow::Result<member_space::Spec> {
     let settings = coding::Settings::load(&coding::Settings::default_path(data_dir));
-    let mut tools = vec![("exponential".to_string(), crate::commands::update::running_exe()?.canonicalize()?)];
+    let mut tools = vec![("exponential".to_string(), crate::self_update::running_exe()?.canonicalize()?)];
     for agent in coding::CodingAgent::ALL {
         if let Some(path) = tool(&settings.resolved_path_for(agent)) {
             tools.push((agent.id().to_string(), path));
@@ -925,7 +925,7 @@ pub fn teardown(data_dir: &Path, account: Option<&str>) {
         return;
     }
     let flag = root(data_dir).join(TEARDOWN_FILE);
-    if crate::commands::daemon::daemon_pid(data_dir).is_some() && std::fs::write(&flag, b"").is_ok() {
+    if crate::daemon::daemon_pid(data_dir).is_some() && std::fs::write(&flag, b"").is_ok() {
         let deadline = Instant::now() + GRACE + SAVE_BUDGET;
         while Instant::now() < deadline && ids.iter().any(|id| root(data_dir).join(id).exists()) {
             std::thread::sleep(Duration::from_millis(500));
@@ -948,7 +948,7 @@ pub fn teardown(data_dir: &Path, account: Option<&str>) {
 
 /// What the daemon wrote, and spaces on disk it does not run.
 pub fn status(data_dir: &Path) -> Vec<MemberStatus> {
-    let daemon = crate::commands::daemon::daemon_pid(data_dir).is_some();
+    let daemon = crate::daemon::daemon_pid(data_dir).is_some();
     let mut rows: Vec<MemberStatus> = std::fs::read_to_string(root(data_dir).join(STATUS_FILE))
         .ok()
         .and_then(|text| serde_json::from_str(&text).ok())

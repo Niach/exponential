@@ -9,28 +9,16 @@
 //! (`devices.register`, kind `server`) and runs the sessions queued for it
 //! (EXP-1292: picked up off its `sessions` / `messages` shapes).
 
-mod actions_runner;
-mod agent_login_host;
-mod cloud_guest;
 mod commands;
-mod context;
-mod launch;
-mod members;
-mod prefs;
-mod registry;
-mod session_env;
-mod session_host;
-mod space;
 mod term;
-mod voice_host;
+
+// #EXP-2749: the host loop and what it runs live in the runner library;
+// the commands reach them under their old paths.
+use runner::{context, launch, members, prefs, registry, session_host, space};
+pub use runner::cli_version;
 
 use std::process::ExitCode;
 
-/// The CLI's own version: release CI injects the `cli-v*` tag version via
-/// `EXP_CLI_VERSION`; dev builds fall back to the workspace version.
-pub fn cli_version() -> &'static str {
-    option_env!("EXP_CLI_VERSION").unwrap_or(env!("CARGO_PKG_VERSION"))
-}
 
 /// The CLI's stderr line (`[info] message`), the terminal half of the
 /// logger.

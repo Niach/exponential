@@ -3,7 +3,8 @@
 //! picks queued rows and new person messages up from the synced shapes.
 //!
 //! The decisions and their execution are `coding::pickup`'s, exactly as the
-//! CLI daemon drives them (`daemon::pickup_pass`): this host snapshots the
+//! CLI daemon drives them (`runner::daemon`, whose pickup steps and NEW-5
+//! re-claim this host shares from [`runner::pickup_steps`]): this host snapshots the
 //! `sessions` and `messages` collections, asks [`coding::pickup::plan`] (plus
 //! the registry's [`pickup::LiveRegistry::retry_launches`]) what to do, and
 //! runs each step:
@@ -28,6 +29,8 @@ use gpui::{App, Global};
 use coding::pickup::{self, LaunchQueued, LiveEngine, PickupAction, PickupDeps, PickupInput};
 use domain::rows::{MessageRow, SessionRow};
 use sync::Store;
+
+use runner::pickup_steps::{fingerprint, switch_kind, Reclaim};
 
 use crate::coding_flow::{self, LocalSessions};
 use crate::queries;
@@ -1122,26 +1125,17 @@ fn reclaim_left_behind(
         // process that left the row behind may be the one on its way out
         // (the app before a self-update), its claim stale a few seconds
         // later — the next pass within the grace re-claims it then.
-        if !matches!(pickup::ClaimLock::try_acquire(data_dir, &row.id), Ok(Some(_))) {
-            log::info!("[pickup] reclaim: session {} runs in another process here — skipped", row.id);
+        let step = runner::pickup_steps::reclaim_row(data_dir, row, pending.contains(row.id.as_str()));
+        if step == Reclaim::Contended {
             found.contended = true;
             continue;
         }
         crate::session_registry::settle_left_behind(&row.id);
-        let recorded = coding::pickup::reclaim_recorded(data_dir, &row.id);
-        match pickup::reclaim_step(row, pending.contains(row.id.as_str()), recorded) {
-            pickup::ReclaimStep::Replay => {
-                log::info!("[pickup] reclaim: session {} re-claimed — its pending messages replay", row.id);
-            }
-            pickup::ReclaimStep::Continue => found.mid_turn.push(row.clone()),
-            pickup::ReclaimStep::Idle => {
-                log::info!("[pickup] reclaim: session {} re-claimed between turns — idle", row.id);
-                found.idle.push(row.id.clone());
-            }
-            pickup::ReclaimStep::Waiting => {
-                log::info!("[pickup] reclaim: session {} re-claimed — idle, waiting for its next message", row.id);
-            }
-            pickup::ReclaimStep::Unstarted => found.unstarted.push(row.id.clone()),
+        match step {
+            Reclaim::Continue => found.mid_turn.push(row.clone()),
+            Reclaim::Idle => found.idle.push(row.id.clone()),
+            Reclaim::Unstarted => found.unstarted.push(row.id.clone()),
+            Reclaim::Contended | Reclaim::Replay | Reclaim::Waiting => {}
         }
     }
     found
@@ -1163,20 +1157,7 @@ fn finish_reclaim(
     let Some(trpc) = queries::trpc_client(cx).map(Arc::new) else {
         return;
     };
-    if !idle.is_empty() || !unstarted.is_empty() {
-        let trpc = Arc::clone(&trpc);
-        let device_id = device_id.to_string();
-        std::thread::spawn(move || {
-            for session_id in unstarted {
-                pickup::settle_unstarted_on(&trpc, &session_id, Some(&device_id));
-            }
-            for session_id in idle {
-                if let Err(err) = api::session_device::report(&trpc, &session_id, &idle_report(&device_id)) {
-                    log::warn!("[pickup] reclaim: session {session_id} not reported idle: {err}");
-                }
-            }
-        });
-    }
+    runner::pickup_steps::report_reclaimed(Arc::clone(&trpc), device_id.to_string(), unstarted, idle);
     if mid_turn.is_empty() {
         return;
     }
@@ -1193,25 +1174,9 @@ fn finish_reclaim(
         let trpc = Arc::clone(&trpc);
         let device_id = device_id.to_string();
         spawn_step(row.id.clone(), at, cx, move || {
-            let id = row.id.as_str();
-            match pickup::continue_after_restart(&row, &deps) {
-                Ok(true) => {
-                    log::info!("[pickup] reclaim: session {id} was mid-turn — resumed with a continuation turn");
-                    StepOutcome::Progressed
-                }
-                Ok(false) => {
-                    match api::session_device::report(&trpc, id, &idle_report(&device_id)) {
-                        Ok(()) => log::info!(
-                            "[pickup] reclaim: session {id} was mid-turn with no run record here — now idle"
-                        ),
-                        Err(err) => log::warn!("[pickup] reclaim: session {id} not reported idle: {err}"),
-                    }
-                    StepOutcome::Progressed
-                }
-                Err(err) => {
-                    log::warn!("[pickup] reclaim: session {id} not continued: {err}");
-                    StepOutcome::Failed
-                }
+            match runner::pickup_steps::continue_mid_turn(&trpc, &device_id, &row, &deps) {
+                Ok(()) => StepOutcome::Progressed,
+                Err(_) => StepOutcome::Failed,
             }
         });
     }
@@ -1254,18 +1219,6 @@ fn retry_reclaim(cx: &mut App) {
 /// #EXP-1492: how soon a skipped re-claim tries again (the app before a
 /// self-update exits within seconds).
 const RECLAIM_RETRY: Duration = Duration::from_secs(5);
-
-/// NEW-5: a re-claimed session between turns — idle and not working.
-/// Stamped with this host's device id so the server's stale-host guard
-/// ignores a copy of a session that has since moved (#EXP-1389).
-fn idle_report(device_id: &str) -> api::session_device::SessionReport {
-    api::session_device::SessionReport {
-        status: Some(api::session_device::ReportStatus::Idle),
-        busy: Some(false),
-        device_id: Some(device_id.to_string()),
-        ..api::session_device::SessionReport::default()
-    }
-}
 
 /// EXP-1005 — the account ROTATION's switch of a session hosted here: THE
 /// switch ([`pickup::switch_session`], the one a person's `sessions.send
@@ -1345,7 +1298,7 @@ fn switched(
     account: &str,
     result: Result<pickup::Switched, pickup::SwitchError>,
 ) -> StepOutcome {
-    let kind = if account.is_empty() { "reconfigure" } else { "account switch" };
+    let kind = switch_kind(account);
     match result {
         Ok(outcome) => {
             log::info!("[pickup] {kind} of {session_id}: {outcome:?}");
@@ -1374,25 +1327,6 @@ enum StepOutcome {
 
 /// How long a FAILED step waits before the same step is planned again.
 const STEP_RETRY: Duration = Duration::from_secs(30);
-
-/// What a stall waits on: the row (its `updated_at` and status) plus the ids
-/// of its pending inputs (a person's queued messages AND another session's,
-/// EXP-1329: both plan a Resume) — any change re-opens the session to the
-/// plan.
-fn fingerprint<'a>(row: &SessionRow, messages: impl IntoIterator<Item = &'a MessageRow>) -> String {
-    let mut at = format!(
-        "{}|{}",
-        row.updated_at.as_deref().unwrap_or_default(),
-        row.status.as_deref().unwrap_or_default()
-    );
-    for message in messages {
-        if message.session_id == row.id && pickup::is_pending_input(message) {
-            at.push('|');
-            at.push_str(&message.id);
-        }
-    }
-    at
-}
 
 /// Run one blocking pickup step on the background executor with
 /// `session_id` marked in flight, then plan again. A step that changed

@@ -3906,6 +3906,7 @@ dependencies = [
  "member-space",
  "observability",
  "open",
+ "runner",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -11269,6 +11270,40 @@ dependencies = [
 ]
 
 [[package]]
+name = "runner"
+version = "0.14.205"
+dependencies = [
+ "anyhow",
+ "api",
+ "chat-store",
+ "chrono",
+ "ci-runner",
+ "coding",
+ "dirs 6.0.0",
+ "domain",
+ "ecode",
+ "enet-core",
+ "engine",
+ "etalk",
+ "etalk-engine",
+ "flume 0.11.1",
+ "history-index",
+ "libc",
+ "log",
+ "member-space",
+ "observability",
+ "open",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "steer",
+ "sync",
+ "terminal",
+ "updater",
+ "uuid",
+]
+
+[[package]]
 name = "rusqlite"
 version = "0.41.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -14323,6 +14358,7 @@ dependencies = [
  "resvg 0.46.0",
  "ring",
  "ropey",
+ "runner",
  "serde",
  "serde_json",
  "sha2 0.10.9",

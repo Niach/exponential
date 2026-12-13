@@ -1,0 +1,58 @@
+# #EXP-2749 (phase 1 of the generic runner, #EXP-2748): the host loop of a
+# registered device, as a library: presence and the heartbeat, the session
+# pickup off the synced `sessions` / `messages` shapes, device commands, the
+# agent sign-in host and the session host. The CLI daemon (`exponential
+# daemon`) runs it whole; the desktop app links its shared pieces (caps,
+# device commands, pickup steps) under its own gpui scheduling. Headless: no
+# gpui, `sync` and `terminal` without theirs, etalk without `pipewire`
+# (#EXP-1442: the daemon never links libpipewire).
+[package]
+name = "runner"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+api = { path = "../api" }
+domain = { path = "../domain" }
+coding = { path = "../coding" }
+steer = { path = "../steer" }
+chat-store = { path = "../chat-store" }
+# #EXP-2340: the device history index (both hosts run its tailer).
+history-index = { path = "../history-index" }
+# EXP-746: the ACP session engine — the daemon runs an Acp-transport session
+# through it, sharing one lifecycle with the IDE.
+engine = { path = "../engine" }
+# EXP-530: the daemon's own Electric pipeline (a subset of the shapes into
+# `sync-cli.sqlite`) — engine only, the gpui collections seam stays off.
+sync = { path = "../sync", default-features = false }
+terminal = { path = "../terminal", default-features = false }
+# #EXP-2161: members' Assistants on a server shared with their team.
+member-space = { path = "../member-space" }
+updater = { path = "../updater" }
+observability = { path = "../observability" }
+# #EXP-1616 / #EXP-1617: eCode's device jobs and the CI runner.
+ecode = { path = "../ecode", default-features = false, features = ["repo", "exponential", "runner", "compose"] }
+ci-runner = { path = "../ci-runner" }
+# #EXP-1858: speech on a server, headless (no microphone, no speakers).
+etalk = { path = "../etalk", default-features = false }
+etalk-engine = { path = "../etalk-engine" }
+# #EXP-1858: a call's utterance is sealed with its conversation's key.
+enet-core = { path = "../enet-core", default-features = false }
+
+anyhow = { workspace = true }
+chrono = { version = "0.4.38", default-features = false, features = ["std", "clock"] }
+dirs = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+flume = { workspace = true }
+open = { workspace = true }
+uuid = { workspace = true }
+libc = { workspace = true }
+sha2 = { workspace = true }
+log = "0.4"
+
+[dev-dependencies]
+# #ERR-29: etalk's log capture, for the voice host's tests of its dead ends.
+etalk = { path = "../etalk", default-features = false, features = ["test-support"] }

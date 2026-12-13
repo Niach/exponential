@@ -15,7 +15,7 @@ apps/site         exponential.at (Astro + Starlight; /sdk/genui = catalogue)
 apps/ios   SwiftUI (Tuist + GRDB; ExpCore/ExpUI)   apps/android  Jetpack Compose
 apps/runner/{web,ios,android}  exported-app runners
 apps/ede          Exponential Desktop (eDE internally, #NEW-10; package + binaries exponential-*): own Cargo workspace; crates/ede-compositor = smithay compositor (winit nested for dev, headless pixman tests)
-apps/desktop      gpui IDE; crates/cli = the `exponential` daemon; crates/eagent = Agents, the server-free agent core (never an app-crate dep); crates/eagent-hub-core = the pure orchestration reducer replaying packages/eagent's fixtures (+ `-wasm`, EXP-1509); crates/coding = the launcher (src/runbook.md); crates/engine = ACP engine; crates/elocal = Local desktops (EDE-55); crates/eui-* + exponential-ui-ffi = the eUI SDK
+apps/desktop      gpui IDE; crates/cli+runner = the `exponential` daemon; crates/eagent = Agents, the server-free agent core (never an app-crate dep); crates/eagent-hub-core = the pure orchestration reducer replaying packages/eagent's fixtures (+ `-wasm`, EXP-1509); crates/coding = the launcher (src/runbook.md); crates/engine = ACP engine; crates/elocal = Local desktops (EDE-55); crates/eui-* + exponential-ui-ffi = the eUI SDK
 packages/db-schema   Drizzle schema + zod/domain types (authoritative; never mirrored here)
 packages/domain-contract  contract.json → per-language enums + the fixtures (×4 replay) + pure TS references
 packages/etalk            @exp/etalk: eTalk's contract (voice, voice-call, talk-listen, meeting fixtures ×4 + TS references); Rust = crates/etalk*

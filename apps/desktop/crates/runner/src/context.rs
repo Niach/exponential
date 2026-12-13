@@ -86,3 +86,15 @@ pub fn ensure_personal_key(ctx: &Ctx) -> anyhow::Result<String> {
     api::users::ensure_personal_key(&ctx.trpc, &ctx.token_store, &ctx.account.id)
         .context("mint the personal API key")
 }
+
+/// An MCP tool's refusal reads as its own sentence ("Session is not live"),
+/// never `HTTP 400: …`; the 426/401 variants stay typed so `main` still
+/// recognises the upgrade gate.
+pub fn tool_error(err: api::ApiError) -> anyhow::Error {
+    match err {
+        api::ApiError::Http { .. } | api::ApiError::Transport { .. } => {
+            anyhow::anyhow!(err.user_message())
+        }
+        other => other.into(),
+    }
+}

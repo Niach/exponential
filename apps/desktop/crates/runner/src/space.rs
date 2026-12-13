@@ -12,7 +12,6 @@ use std::time::{Duration, SystemTime};
 
 use anyhow::Context as _;
 
-use crate::commands::CommandResult;
 use crate::members::{ReportLine, SpaceFile, EXIT_UNAUTHORIZED, SPACE_FILE};
 
 /// Where the host's files are in a space.
@@ -132,17 +131,17 @@ pub fn report(node: &steer::enet::InstallNode, last: &mut Option<ReportLine>) {
     }
 }
 
-pub fn daemon() -> CommandResult {
+pub fn daemon() -> anyhow::Result<ExitCode> {
     let file = space_file()?;
     let data_dir = crate::context::data_dir();
     sign_in(&data_dir, &file)?;
     follow_logins(data_dir)?;
-    crate::commands::daemon::run(&["--foreground".to_string(), format!("--label={}", file.label)])
+    crate::daemon::run(Some(file.label))
 }
 
 /// The last save before the space's directory is deleted: every session
 /// worktree's commits and uncommitted work to its hidden ref.
-pub fn save() -> CommandResult {
+pub fn save() -> anyhow::Result<ExitCode> {
     let data_dir = crate::context::data_dir();
     for (target, _) in coding::auto_push::registry_targets(&data_dir) {
         coding::auto_push::sync(&target, true);

@@ -16,6 +16,9 @@ name = "exponential"
 path = "src/main.rs"
 
 [dependencies]
+# #EXP-2749: the daemon's host loop and what it runs (launch, session host,
+# registry, sign-ins, voice, spaces, self-update) as a library.
+runner = { path = "../runner" }
 api = { path = "../api" }
 domain = { path = "../domain" }
 coding = { path = "../coding" }

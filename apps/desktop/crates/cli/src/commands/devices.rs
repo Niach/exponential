@@ -46,17 +46,7 @@ pub fn run(args: &[String]) -> CommandResult {
     Ok(ExitCode::SUCCESS)
 }
 
-/// An MCP tool's refusal reads as its own sentence ("Session is not live"),
-/// never `HTTP 400: …`; the 426/401 variants stay typed so `main` still
-/// recognises the upgrade gate.
-pub fn tool_error(err: api::ApiError) -> anyhow::Error {
-    match err {
-        api::ApiError::Http { .. } | api::ApiError::Transport { .. } => {
-            anyhow::anyhow!(err.user_message())
-        }
-        other => other.into(),
-    }
-}
+pub use runner::context::tool_error;
 
 /// Every running chat the caller can see (own + shared), newest first.
 /// The list tool reads ROOTS only (`exponential_sessions_list`), so a

@@ -405,10 +405,8 @@ pub fn refresh_device_advertisement(cx: &mut App) {
     }
 }
 
-/// EXP-746 (D9): the caps this device advertises — ONE list, owned by
-/// [`coding::doctor::DEVICE_CAPS`] + [`coding::doctor::ACTION_CAPS`] and
-/// shared with the CLI daemon. They used to be hand-synced copies, and a
-/// one-sided edit silently made one host un-targetable for the new feature.
+/// EXP-746 (D9): the caps this device advertises — ONE list, shared with
+/// the CLI daemon ([`runner::caps`]).
 fn device_caps(advertisement: &coding::AgentAdvertisement) -> Vec<String> {
     device_caps_with(advertisement, coding::sealing::service().is_some())
 }
@@ -425,25 +423,11 @@ fn refresh_due(current: Option<&coding::AgentAdvertisement>, desired: &coding::A
 /// `call-seal` is advertised only while it has one (the node of another
 /// account stops, a first sign-in's holder starts beside the control
 /// channel): a host without one would end every sealing call `no_key`.
+/// #EXP-2174 / #EXP-2304: CI and eCode's git jobs where this app can hide
+/// its data from them.
 fn device_caps_with(advertisement: &coding::AgentAdvertisement, key_holder: bool) -> Vec<String> {
-    let mut caps = coding::device_caps(advertisement);
-    if key_holder {
-        caps.push(etalk::call::VOICE_CALL.seal.cap.clone());
-    }
-    // #FEED-244: it paints app screens (`app_screenshot`), like the daemon.
-    if updater::app_shot::capable() {
-        caps.push(updater::app_shot::CAP.to_string());
-    }
-    // #FEED-295: it sends and receives files between its owner's machines.
-    caps.push(steer::file_transfer::CAP.to_string());
-    // #EXP-2174: it runs CI jobs where it can hide its data from them;
-    // #EXP-2304: and eCode's git jobs (CI planning, the merge train's
-    // compose, squash and rebase) for the team's hosted repositories.
-    if crate::ci_runner_host::available() {
-        caps.push(ci_runner::CI_RUNNER_CAP.to_string());
-        caps.push(ci_runner::ECODE_JOBS_CAP.to_string());
-    }
-    caps
+    let host = runner::caps::Host { ci_runner: crate::ci_runner_host::available(), ..runner::caps::Host::default() };
+    runner::caps::device_caps_with(advertisement, key_holder, host)
 }
 
 /// Best-effort `devices.register` on the background executor (EXP-403) — the

@@ -332,7 +332,6 @@ impl CodingHub {
                         crate::device_sync::push_local_defaults_if_changed(
                             trpc,
                             settings_path,
-                            data_dir,
                             device_id,
                             settings,
                         );

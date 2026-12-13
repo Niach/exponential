@@ -198,10 +198,10 @@ pub fn start_foreground(
     fill_foreground_input(&mut input, &ctx.device_id(), &options);
     let gate = wait_for_foreground_gate(&ctx.data_dir)?;
     let sent = mcp_tools::sessions_send(&ctx.trpc, &input)
-        .map_err(crate::commands::devices::tool_error)
+        .map_err(crate::context::tool_error)
         .context("start the session")?;
     let tree = mcp_tools::sessions_get(&ctx.trpc, &sent.session_id)
-        .map_err(crate::commands::devices::tool_error)
+        .map_err(crate::context::tool_error)
         .context("load the session")?;
     let remote = tree.session(&sent.session_id).unwrap_or(&tree.root);
     let row = session_row_from_remote(remote, &input);
@@ -400,18 +400,18 @@ fn foreground_pass(
     refused_switch: &mut Option<String>,
 ) {
     use coding::pickup::PickupAction;
-    let rows: Vec<SessionRow> = crate::commands::daemon::read_shape_rows(store, "sessions");
+    let rows: Vec<SessionRow> = crate::daemon::read_shape_rows(store, "sessions");
     // #EXP-1730: keyed by their own `session_id`.
     // #EXP-1821: this process acts on its one session only.
     let messages: Vec<domain::rows::MessageRow> =
-        crate::commands::daemon::read_keyed_messages(store, &[session_id.to_string()]);
+        crate::daemon::read_keyed_messages(store, &[session_id.to_string()]);
     deps.live.settle_handed(&messages);
     let views = deps.live.live_views();
     let in_flight = std::collections::HashSet::new();
     let revive_held = deps.live.revive_held();
     let wall_due = deps.live.wall_due(&deps.coding.data_dir);
     // EXP-1542: the move records, once that shape synced (else empty).
-    let moves = crate::commands::daemon::read_move_records(store);
+    let moves = crate::daemon::read_move_records(store);
     let actions = coding::pickup::plan(coding::pickup::PickupInput {
         device_id: &deps.device_id,
         sessions: &rows,
@@ -425,7 +425,7 @@ fn foreground_pass(
         // (this store syncs no `agents`).
         member_inputs: &coding::pickup::MemberInputs::default(),
         // #FEED-359: a row missing mid-refetch is not gone.
-        sessions_complete: crate::commands::daemon::sessions_complete(store),
+        sessions_complete: crate::daemon::sessions_complete(store),
     });
     for action in actions {
         let ours = match &action {

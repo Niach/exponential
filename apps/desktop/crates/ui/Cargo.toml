@@ -48,6 +48,9 @@ tracing = "0.1"
 emcp = { path = "../emcp" }
 terminal = { path = "../terminal" }
 coding = { path = "../coding" }
+# #EXP-2749: the host loop's shared pieces (caps, device commands, launch
+# defaults, pickup steps), one library with the CLI daemon.
+runner = { path = "../runner" }
 # NEW-58: the IDE turns on the Linux ScreenCast portal + PipeWire capturer
 # (the CLI daemon, which links `screen` through `coding`, never does).
 epilot-screen = { path = "../epilot-screen", features = ["portal"] }
