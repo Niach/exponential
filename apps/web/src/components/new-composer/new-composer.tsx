@@ -1,4 +1,4 @@
-import { useRef, type ReactNode } from "react"
+import { useRef, useState, type ReactNode } from "react"
 import { SESSIONS_SEND_TEXT_MAX } from "@exp/db-schema/domain"
 import { NEW_COMPOSER, teamFilterLabel, type ComposerPresentation, type ComposerTab } from "@exp/domain-contract/new-composer"
 import {
@@ -102,9 +102,10 @@ export function NewComposer({
   const { launch, tabs, target, issue } = model
   const fieldRef = useRef<MentionTextareaHandle>(null)
   const toolsRef = useRef<ComposerInlineToolsHandle>(null)
-  // Phones (sheet or full screen): the team filter lives in `···`, the
-  // page's Back / the scrim closes, Create reads short.
+  // Phones (sheet or full screen): the team filter is the + menu's first
+  // row (#EXP-2763), the page's Back / the scrim closes, Create reads short.
   const phone = presentation === `fullscreen` || presentation === `sheet`
+  const [teamsOpen, setTeamsOpen] = useState(false)
   const issueTab = target.kind === `issue`
   const busy = model.busy
   const pendingShown = useDelayedFlag(busy)
@@ -146,7 +147,8 @@ export function NewComposer({
     separatorBefore: tab.separatorBefore,
   }))
 
-  // ── `···`: the overflow tabs, phones' team filter, Discard draft ─────────
+  // ── `···`: the overflow tabs, Discard draft (#EXP-2763: a phone's team
+  // filter is the + menu's first row) ─────────
   const moreEntries: MenuEntry[] = [
     ...overflowTabs.flatMap((tab, index): MenuEntry[] => [
       // The row's divider, in the menu: the devices after the agents.
@@ -161,35 +163,6 @@ export function NewComposer({
         onSelect: () => model.selectTab(tab.value),
       },
     ]),
-    ...(phone && model.teams.length > 1
-      ? [
-          { kind: `separator` } as MenuEntry,
-          {
-            kind: `submenu`,
-            id: `teams`,
-            label: NEW_COMPOSER_COPY.teams,
-            value: teamFilterLabel(model.teamFilter, model.teams),
-            entries: [
-              {
-                kind: `toggle`,
-                id: NEW_COMPOSER.teamFilter.allValue,
-                label: NEW_COMPOSER_COPY.allTeams,
-                checked: model.teamFilter === `all`,
-                onChange: () => model.pickTeam(NEW_COMPOSER.teamFilter.allValue),
-              },
-              ...model.teams.map(
-                (team): MenuEntry => ({
-                  kind: `toggle`,
-                  id: team.id,
-                  label: team.name,
-                  checked: model.teamFilter !== `all` && model.teamFilter.includes(team.id),
-                  onChange: () => model.pickTeam(team.id),
-                })
-              ),
-            ],
-          } as MenuEntry,
-        ]
-      : []),
     { kind: `separator` },
     {
       kind: `item`,
@@ -401,8 +374,14 @@ export function NewComposer({
                 },
               }}
               onAttach={(choice) => toolsRef.current?.attach(choice)}
+              team={
+                phone && model.teams.length > 1
+                  ? { value: teamFilterLabel(model.teamFilter, model.teams), onOpen: () => setTeamsOpen(true) }
+                  : undefined
+              }
             />
           </span>
+          {phone && model.teams.length > 1 && <TeamFilter model={model} sheet={{ open: teamsOpen, onOpenChange: setTeamsOpen }} />}
           <ComposerInlineTools ref={toolsRef} onFiles={addFiles} />
           {action}
         </div>
@@ -433,15 +412,17 @@ export function NewComposer({
 /** md+: the team filter (`teamFilterPick`): THE Select, multiple, the
  *  subtle trigger reading `teamFilterLabel`. All teams is the default and
  *  the only checked row; a team picked from All checks just it. */
-function TeamFilter({ model }: { model: NewComposerModel }) {
+function TeamFilter({ model, sheet }: { model: NewComposerModel; sheet?: { open: boolean; onOpenChange: (open: boolean) => void } }) {
   const { teamFilter, teams } = model
   const value = teamFilter === `all` ? [NEW_COMPOSER.teamFilter.allValue] : teamFilter
   return (
-    <span data-testid={NEW_COMPOSER_TEST_IDS.teamFilter} className="inline-flex">
+    <span data-testid={sheet ? `${NEW_COMPOSER_TEST_IDS.teamFilter}-sheet` : NEW_COMPOSER_TEST_IDS.teamFilter} className="inline-flex">
       <GenuiSelect
         surfaceId="new-composer-teams"
+        // #EXP-2763: a phone opens it from the + menu's Team row (its sheet).
+        {...(sheet ? { hideTrigger: true, open: sheet.open, onOpenChange: sheet.onOpenChange } : {})}
         trigger={
-          <button
+          sheet ? undefined : <button
             type="button"
             className="inline-flex h-7 max-w-48 items-center gap-1 rounded-md px-2 text-sm text-muted-foreground hover:text-foreground"
           >

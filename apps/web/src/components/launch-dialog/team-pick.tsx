@@ -3,9 +3,10 @@
 // THE scope pill of the composer's controls row (`TeamScopePill`). Nothing
 // picked = every team (null). #EXP-2321 (scope-picker.json `multiPick`): the
 // pill is the ONE place the pick shows (no chip row); its picker stays open
-// while toggling.
+// while toggling. #EXP-2763: only a NEW chat picks teams (THE New composer's
+// team filter); an existing chat's composer has no pill and keeps its stored
+// pick.
 import type { ScopeDefault, ScopeEntry, ScopeReason } from "@exp/domain-contract/scope-picker"
-import { ScopePicker } from "@/components/scope-picker"
 
 export interface PickTeam {
   id: string
@@ -54,36 +55,4 @@ export interface ComposerTeamsBinding {
     /** Counts the cues that moved it (#EXP-2273). */
     flash: number
   }
-}
-
-/** THE scope pill, right of the "+": one team in Home's new chat, checkboxes
- *  in an existing plain chat (its own team stays checked) and the Assistant's. */
-export function TeamScopePill({ pick, disabled, subtle, readOnly }: { pick: ComposerTeamsBinding; disabled?: boolean; subtle?: boolean; readOnly?: boolean }) {
-  const { teams, picked, onChange, single, owner } = pick
-  if (teams.length < 2) return null
-  const shared = { mode: `team` as const, teams, disabled, subtle, readOnly, className: subtle ? `max-w-48 md:max-w-64` : `max-w-28 md:max-w-56` }
-  if (single) {
-    return (
-      <ScopePicker
-        {...shared}
-        value={{ teamId: picked?.[0] ?? null, boardId: null, teamIds: null }}
-        resolved={single.resolved}
-        recents={single.recents}
-        reason={single.reason}
-        flash={single.flash}
-        onPick={(option) => onChange([option.team])}
-      />
-    )
-  }
-  return (
-    <ScopePicker
-      {...shared}
-      multi
-      value={{ teamId: null, boardId: null, teamIds: picked === null ? null : [...picked] }}
-      // The last checked team (and a plain root's own) stays: scopeMultiToggle.
-      onToggle={onChange}
-      current={owner.kind === `root` ? owner.own : (pick.current ?? null)}
-      locked={owner.kind === `root` ? owner.own : null}
-    />
-  )
 }

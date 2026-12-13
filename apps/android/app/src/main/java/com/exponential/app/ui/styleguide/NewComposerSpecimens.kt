@@ -54,6 +54,8 @@ enum class NewComposerSpecimenKind(val testId: String) {
     Device("new-composer-specimen-device"),
     Teams("new-composer-specimen-teams"),
     Context("new-composer-specimen-context"),
+    /** #EXP-2763: the + sheet at its root, the Team row first. */
+    Plus("new-composer-specimen-plus"),
 }
 
 private const val ME = "u1"
@@ -207,6 +209,24 @@ fun NewComposerSpecimenScreen(kind: NewComposerSpecimenKind) {
                     open = true,
                     hidden = true,
                     node = "teams",
+                )
+                NewComposerSpecimenKind.Plus -> NewComposerPlusMenu(
+                    surface = ComposerMenuSurface.Agent,
+                    conditions = ComposerMenuConditions(),
+                    codex = false,
+                    effortValue = null,
+                    mcpValue = null,
+                    computerUse = false,
+                    canAttach = true,
+                    onRow = {},
+                    onComputerUseChange = {},
+                    onDismiss = {},
+                    issues = specimenIssues,
+                    text = field.text,
+                    onToggleIssue = { _, _ -> },
+                    prompts = emptyList(),
+                    onPickPrompt = {},
+                    teamRow = NewComposer.teamFilterLabel(null, specimenTeams) to {},
                 )
                 NewComposerSpecimenKind.Context -> NewComposerPlusMenu(
                     surface = ComposerMenuSurface.Agent,

@@ -42,6 +42,7 @@ import {
   COMPOSER_MENU_TEST_IDS,
   COMPOSER_FILE_CHOICES,
   COMPOSER_PLUS_LABEL,
+  COMPOSER_TEAM_ROW,
   composerFileChoiceTestId,
   composerMenuLayout,
   composerMenuRowTestId,
@@ -184,6 +185,15 @@ export interface ComposerMcpBinding {
   connectHref: (serverId: string) => string | null
 }
 
+/** #EXP-2763: the + menu's Team row (a phone's New composer). */
+export interface ComposerTeamRowBinding {
+  /** `teamFilterLabel`: All teams, a name, {n} teams. */
+  value: string
+  onOpen: () => void
+}
+
+const TeamRowChevron = conceptIcon(`ui-chevron-right`)
+
 /** THE "+" of every composer ×4. */
 export function ComposerOptionsMenu({
   surface,
@@ -199,6 +209,7 @@ export function ComposerOptionsMenu({
   disabled,
   rowsDisabled,
   highlighted,
+  team,
 }: {
   surface: ComposerMenuSurface
   /** The agent CLI the picks are for (`codexLabel`). */
@@ -224,6 +235,9 @@ export function ComposerOptionsMenu({
   rowsDisabled?: boolean
   /** The "+" reads as active (a subject or a pending file is up). */
   highlighted?: boolean
+  /** #EXP-2763 (`teamsPick.phoneRow`): a phone's New composer's team
+   *  filter, the FIRST row; a press closes the + and opens its Select. */
+  team?: ComposerTeamRowBinding
 }) {
   const [open, setOpen] = useState(false)
   const isPhone = useIsMobile()
@@ -500,7 +514,26 @@ export function ComposerOptionsMenu({
     }
   }
 
-  const entries: MenuEntry[] = []
+  const entries: MenuEntry[] = team
+    ? [
+        {
+          kind: `item`,
+          id: `team`,
+          label: COMPOSER_TEAM_ROW.label,
+          icon: conceptIcon(COMPOSER_TEAM_ROW.icon as IconConcept),
+          value: (
+            <span className="inline-flex min-w-0 items-center gap-1">
+              <span className="truncate">{team.value}</span>
+              <TeamRowChevron className="size-3.5 shrink-0" />
+            </span>
+          ),
+          "data-testid": COMPOSER_TEAM_ROW.testId,
+          // The + closes first; the Select opens once it is gone.
+          onSelect: () => setTimeout(team.onOpen, 0),
+        },
+        { kind: `separator` },
+      ]
+    : []
   for (const entry of layout) {
     if (entry.kind === `separator`) {
       // A row that bound to nothing must not strand a separator.
@@ -684,6 +717,7 @@ export function ComposerPlusMenu({
   issues: issuesOverride,
   runner: runnerOverride,
   temporary: temporaryOverride,
+  team,
 }: {
   model: LaunchComposerModel
   /** Opens a file chooser (the composer owns the hidden inputs). */
@@ -695,6 +729,8 @@ export function ComposerPlusMenu({
   runner?: ComposerRunnerBinding
   /** #EXP-2696: the work rows only on a device tab. */
   temporary?: boolean
+  /** #EXP-2763: a phone's team filter row. */
+  team?: ComposerTeamRowBinding
 }) {
   const { launch, subject, candidateDevices } = model
   const temporary = temporaryOverride ?? model.recipient === null
@@ -765,6 +801,7 @@ export function ComposerPlusMenu({
       onAttach={onAttach}
       disabled={disabled}
       highlighted={subject !== null || model.images.length > 0}
+      team={team}
     />
   )
 }

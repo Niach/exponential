@@ -10913,6 +10913,70 @@
         "web-mobile": "#EXP-2696: the web and desktop halves of the New composer land in their own PRs; this view starts on the phones.",
         "desktop": "#EXP-2696: `EXP_DEV_COMPOSER_MENU=context` opens Home's + with its Issue (Context) multi-pick page open, once the + holds still."
       }
+    },
+    {
+      "id": "new-composer-plus",
+      "group": "coding",
+      "title": "New composer · + menu",
+      "blurb": "#EXP-2763: THE New composer on the Assistant tab with its + open. Phones: the + sheet's FIRST row is Team · All teams › (it opens the team filter's Select); wide: the team filter stays in the top row and the + has no Team row.",
+      "order": 120,
+      "web": {
+        "route": "/home",
+        "anchor": {
+          "testId": "agent-composer-menu",
+          "timeoutMs": 30000
+        },
+        "recipe": "openNewComposerPlus",
+        "settleMs": 600
+      },
+      "webMobile": {
+        "route": "/home",
+        "anchor": {
+          "testId": "composer-menu-team",
+          "timeoutMs": 30000
+        },
+        "recipe": "openNewComposerPlus",
+        "settleMs": 600
+      },
+      "ios": {
+        "shot": "sg_new-composer-plus",
+        "lane": "styleguide"
+      },
+      "android": {
+        "shot": "sg_new-composer-plus",
+        "lane": "styleguide"
+      },
+      "notes": {
+        "desktop": "#EXP-2763: the IDE keeps the team filter in the New composer's top row (as web md+); its + has no Team row."
+      }
+    },
+    {
+      "id": "session-composer",
+      "group": "coding",
+      "title": "Session composer (an existing chat)",
+      "blurb": "#EXP-2763: an existing chat's composer (here the viewer's Assistant, in several teams) with a draft: the text, + and send in the box, the login under it, and NO team pick (teams are picked only for a new chat).",
+      "order": 121,
+      "webMobile": {
+        "route": "/assistant",
+        "anchor": {
+          "testId": "chat-page",
+          "timeoutMs": 30000
+        },
+        "recipe": "typeSessionComposerDraft",
+        "settleMs": 800
+      },
+      "ios": {
+        "shot": "sg_session-composer",
+        "lane": "styleguide"
+      },
+      "android": {
+        "shot": "sg_session-composer",
+        "lane": "styleguide"
+      },
+      "notes": {
+        "web": "Wide web shows existing chats in `chat-screen`; this view is the phones' Assistant tab.",
+        "desktop": "The IDE's existing chats are `chat-screen`."
+      }
     }
   ]
 }

@@ -566,18 +566,6 @@ fun NewComposerScreen(
                     modifier = Modifier.testTag("${NewComposer.TestIds.MORE}-${tab.value}"),
                 )
             }
-            if (namedTeams.size > 1) {
-                NewComposerMoreRow(
-                    label = NewComposer.Copy.TEAMS,
-                    icon = ExpIcons.uiTeam,
-                    value = NewComposer.teamFilterLabel(teamFilter, namedTeams),
-                    onClick = {
-                        close()
-                        teamsOpen = true
-                    },
-                    modifier = Modifier.testTag(NewComposer.TestIds.TEAM_FILTER),
-                )
-            }
             NewComposerMoreRow(
                 label = NewComposer.Copy.DISCARD,
                 icon = ExpIcons.uiClose,
@@ -837,7 +825,7 @@ fun NewComposerScreen(
         }
     }
 
-    // ── The team filter (`···` › Teams): THE genUI Select, multiple ─────────
+    // ── The team filter (#EXP-2763: + › Team): THE genUI Select, multiple ───
     if (teamsOpen) {
         GenUiSelect(
             surfaceId = "new-composer-teams",
@@ -893,6 +881,14 @@ fun NewComposerScreen(
             prompts = teamPrompts,
             onPickPrompt = viewModel::pickPrompt,
             values = mapOf(ComposerMenuRowId.Skills to skillsMenuValue(skillIds.size)),
+            teamRow = if (namedTeams.size > 1) {
+                NewComposer.teamFilterLabel(teamFilter, namedTeams) to {
+                    plusMenuOpen = false
+                    teamsOpen = true
+                }
+            } else {
+                null
+            },
         )
     }
     if (mcpPickerOpen) {
@@ -940,6 +936,8 @@ internal fun NewComposerPlusMenu(
     values: Map<ComposerMenuRowId, String?> = emptyMap(),
     /** The styleguide opens a submenu at once. */
     initialPage: ComposerMenuRowId? = null,
+    /** #EXP-2763: the team filter's + row (label, press). */
+    teamRow: Pair<String, () -> Unit>? = null,
 ) {
     ComposerPlusMenuSheet(
         // Effort stands beside the model in the bottom row, never twice.
@@ -968,6 +966,7 @@ internal fun NewComposerPlusMenu(
         ),
         values = values,
         initialPage = initialPage,
+        teamRow = teamRow,
     )
 }
 

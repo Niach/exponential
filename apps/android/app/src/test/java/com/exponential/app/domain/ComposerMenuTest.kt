@@ -213,6 +213,11 @@ class ComposerMenuTest {
         val copy = block.getValue("copy").jsonObject
         assertEquals(copy.string("all"), TeamsPick.ALL)
         assertEquals(copy.string("many"), TeamsPick.MANY)
+        // #EXP-2763: the phone's + row.
+        val row = block.getValue("phoneRow").jsonObject
+        assertEquals(row.string("label"), TeamsPick.PHONE_ROW_LABEL)
+        assertEquals(row.string("testId"), TeamsPick.PHONE_ROW_TEST_ID)
+        assertEquals("first", row.string("position"))
         val cases = block.getValue("valueCases").jsonArray.map { it.jsonObject }
         assertTrue(cases.isNotEmpty())
         for (case in cases) {

@@ -83,6 +83,10 @@ internal fun ComposerPlusMenuSheet(
     values: Map<ComposerMenuRowId, String?> = emptyMap(),
     /** #EXP-2696: a submenu pushed at once (the styleguide's + › Issue). */
     initialPage: ComposerMenuRowId? = null,
+    /** #EXP-2763 (composer-menu.json `teamsPick.phoneRow`): the New
+     *  composer's team filter, the FIRST row: its label and the press
+     *  (closes the + and opens THE Select's sheet). */
+    teamRow: Pair<String, () -> Unit>? = null,
 ) {
     var page by remember { mutableStateOf(initialPage) }
     val refusalToaster = com.exponential.app.ui.components.LocalToaster.current
@@ -106,6 +110,23 @@ internal fun ComposerPlusMenuSheet(
             return@GlassSheet
         }
         Column(modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+            if (teamRow != null) {
+                Box(modifier = Modifier.testTag(com.exponential.app.domain.TeamsPick.PHONE_ROW_TEST_ID)) {
+                    GlassSheetRow(
+                        label = com.exponential.app.domain.TeamsPick.PHONE_ROW_LABEL,
+                        onClick = teamRow.second,
+                        leading = { RowGlyph(ExpIcons.uiTeam) },
+                        trailing = { SubmenuTrailing(teamRow.first) },
+                    )
+                }
+                if (layout.isNotEmpty()) {
+                    HorizontalDivider(
+                        thickness = GlassTokens.Hairline,
+                        color = GlassTokens.StrokeRow,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                    )
+                }
+            }
             layout.forEach { entry ->
                 when (entry) {
                     ComposerMenuEntry.Separator -> HorizontalDivider(
