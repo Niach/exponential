@@ -135,6 +135,8 @@ jobs:
           distribution: temurin
           java-version: '21'
       - uses: ./.github/actions/gradle-dist
+      # #EXP-2688: the seeded Gradle home (+ the cold-fill belt when it is missing).
+      - uses: ./.github/actions/gradle-home
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
         with:

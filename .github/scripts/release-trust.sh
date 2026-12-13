@@ -33,5 +33,18 @@ for f in *.yml; do
   # `inherit` hands a called workflow every secret: build-desktop's legs only.
   if [ "$f" != build-desktop.yml ] && grep -qE '^ +secrets: inherit' "$f"; then fail "$f: pass RUNNER_STATUS_TOKEN, never secrets: inherit"; fi
 done
+# #EXP-2688: every job that runs Gradle sets up its home through gradle-home
+# (the seed, or for a release build only the cold-fill belt): a job without
+# it resolved every plugin live and failed on a Maven Central hiccup.
+for f in *.yml; do
+  awk -v f="$f" '
+    function check() { if (dist && !home) { print f ": job " job " runs Gradle without ./.github/actions/gradle-home"; e = 1 } }
+    /^jobs:/ { jobs = 1; next }
+    !jobs { next }
+    /^  [A-Za-z0-9_-]+:$/ { check(); job = $1; dist = 0; home = 0 }
+    /uses: \.\/\.github\/actions\/gradle-dist/ { dist = 1 }
+    /uses: \.\/\.github\/actions\/gradle-home/ { home = 1 }
+    END { check(); exit e }' "$f" || fail "$f: a Gradle job without the seeded home"
+done
 [ "$bad" = 0 ] && echo "release trust boundary: ok"
 exit "$bad"

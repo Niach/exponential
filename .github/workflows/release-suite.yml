@@ -842,6 +842,8 @@ jobs:
           distribution: temurin
           java-version: '21'
       - uses: ./.github/actions/gradle-dist
+      # #EXP-2688: the seeded Gradle home (+ the cold-fill belt when it is missing).
+      - uses: ./.github/actions/gradle-home
       - name: Kotlin binding suite (the committed binding vs the host .so)
         env:
           CARGO_TARGET_DIR: ${{ github.workspace }}/apps/desktop/target

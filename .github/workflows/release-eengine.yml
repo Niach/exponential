@@ -81,6 +81,10 @@ jobs:
           distribution: temurin
           java-version: '21'
       - uses: ./.github/actions/gradle-dist
+      # #EXP-2688: a release build reads no shared cache (#EXP-2151): only the cold-fill belt.
+      - uses: ./.github/actions/gradle-home
+        with:
+          restore: 'false'
       - name: Kotlin binding suite (the committed binding vs the host .so)
         env:
           CARGO_TARGET_DIR: ${{ github.workspace }}/apps/desktop/target
@@ -137,6 +141,10 @@ jobs:
           distribution: temurin
           java-version: '21'
       - uses: ./.github/actions/gradle-dist
+      # #EXP-2688: a release build reads no shared cache (#EXP-2151): only the cold-fill belt.
+      - uses: ./.github/actions/gradle-home
+        with:
+          restore: 'false'
       - name: Set up Android SDK + NDK
         uses: android-actions/setup-android@v3
         with:
