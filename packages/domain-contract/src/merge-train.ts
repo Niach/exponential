@@ -1027,15 +1027,21 @@ export function offlineSince(input: OfflineSinceInput): string | null {
 export interface StuckRow {
   title: string
   meta: string
-  actions: Array<`retry` | `merge-now` | `close-pr`>
+  actions: Array<`retry` | `resume` | `merge-now` | `close-pr`>
 }
 
 /** The Needs you row of a stuck PR, or null: `held` by the limits, or a
- *  `conflict`/`failing` whose opener's device is offline 2 h+. A person's
- *  Hold is a decision already made: never a row. Actions: Retry (= Resume),
- *  Merge now (owners), Close PR. */
+ *  `conflict`/`failing` whose opener's device is offline 2 h+. Actions:
+ *  Retry (= Resume), Merge now (owners), Close PR. #EXP-2739: a person's
+ *  Hold waits for a person: `Waiting for you on #N`, Resume first. */
 export function stuckRow(input: StuckInput): StuckRow | null {
   const copy = MERGE_TRAIN_COPY.needsYou
+  if (input.state === `held` && input.holdReason === `person`)
+    return {
+      title: copy.heldTitle.replace(`{number}`, String(input.number)),
+      meta: copy.held,
+      actions: input.owner ? [`resume`, `merge-now`, `close-pr`] : [`resume`, `close-pr`],
+    }
   let meta: string | null = null
   if (input.state === `held` && input.holdReason === `bounces`)
     meta = copy.bounces.replace(`{count}`, String(MERGE_TRAIN_LIMITS.bounces))

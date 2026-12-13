@@ -168,7 +168,7 @@ struct NeedsYouPage: View {
     /// A stuck row's buttons.
     private func run(_ action: MergeTrain.StuckRow.Action, on row: NeedsYou.Row) {
         switch action {
-        case .retry:
+        case .retry, .resume:
             actions.hold(pullRequestId: row.messageId, hold: false)
         case .mergeNow:
             load(row) { found in mergeNowTarget = found.mergeNow }

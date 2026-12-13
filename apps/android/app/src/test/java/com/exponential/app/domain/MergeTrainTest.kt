@@ -77,6 +77,9 @@ class MergeTrainTest {
                 "retry" to MergeTrain.Copy.NeedsYou.RETRY,
                 "mergeNow" to MergeTrain.Copy.NeedsYou.MERGE_NOW,
                 "close" to MergeTrain.Copy.NeedsYou.CLOSE,
+                "heldTitle" to MergeTrain.Copy.NeedsYou.HELD_TITLE,
+                "held" to MergeTrain.Copy.NeedsYou.HELD,
+                "resume" to MergeTrain.Copy.NeedsYou.RESUME,
             ),
         )
         assertEquals(

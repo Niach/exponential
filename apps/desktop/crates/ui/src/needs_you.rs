@@ -654,7 +654,7 @@ pub(crate) fn stuck_actions(stuck: &StuckPr) -> AnyElement {
                 .on_click(move |_, window, cx| {
                     cx.stop_propagation();
                     match action {
-                        StuckAction::Retry => {
+                        StuckAction::Retry | StuckAction::Resume => {
                             crate::pr_merge::run_train_op(id.clone(), crate::pr_merge::TrainOp::Hold(false), cx)
                         }
                         StuckAction::MergeNow => crate::pr_merge::ask_merge_now(&id, window, cx),

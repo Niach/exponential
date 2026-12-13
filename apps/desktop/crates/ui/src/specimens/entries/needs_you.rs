@@ -29,24 +29,22 @@ fn specimen_rows() -> Vec<domain::needs_you::NeedsYouRow> {
     needs_you(&input)
 }
 
-/// merge-train `stuckRow` cases[0] (`Auto-merge stuck on #12`, `3 bounces`,
-/// Retry · Merge now · Close PR) as ONE `pr` row of `cases[1]`'s `Palette`
-/// chat (web `NeedsYouSpecimen`'s `pr12`), folded under the decisions.
-fn specimen_with_stuck() -> crate::needs_you::NeedsYouRows {
-    let fixture: serde_json::Value = serde_json::from_str(MERGE_TRAIN_JSON).expect("merge-train.json parses");
-    let input = &fixture["stuckRow"][0]["input"];
+/// One merge-train `stuckRow` case as a `pr` row of `cases[1]`'s `Palette`
+/// chat (`number` overrides the case's), with its Button row.
+fn stuck_case(case: &serde_json::Value, number: i64, id: &str, age: &str, created_at: &str) -> (domain::needs_you::NeedsYouRow, crate::needs_you::StuckPr) {
+    let input = &case["input"];
     let ms = |value: &serde_json::Value| value.as_str().and_then(domain::session_tree::iso_ms);
     let view = domain::merge_train::stuck_row(
-        input["number"].as_i64().expect("number"),
+        number,
         input["state"].as_str().expect("state"),
         input["holdReason"].as_str(),
         ms(&input["deviceOfflineSince"]),
         ms(&input["now"]).expect("now"),
         input["owner"].as_bool().expect("owner"),
     )
-    .expect("stuckRow cases[0] is a row");
+    .expect("the stuckRow case is a row");
     let row = domain::needs_you::NeedsYouRow {
-        message_id: "pr12".into(),
+        message_id: id.into(),
         session_id: "r2".into(),
         root_id: "r2".into(),
         kind: domain::needs_you::NeedsYouKind::Pr,
@@ -54,11 +52,28 @@ fn specimen_with_stuck() -> crate::needs_you::NeedsYouRows {
         title: view.title,
         chat: "Palette".into(),
         meta: view.meta,
-        age: "3h".into(),
-        created_at: "2027-01-15T05:00:00.000Z".into(),
+        age: age.into(),
+        created_at: created_at.into(),
     };
-    let stuck = crate::needs_you::StuckPr { pull_request_id: "pr12".into(), actions: view.actions };
-    crate::needs_you::with_stuck_rows(specimen_rows(), vec![(row, stuck)])
+    (row, crate::needs_you::StuckPr { pull_request_id: id.into(), actions: view.actions })
+}
+
+/// merge-train `stuckRow` cases[0] (`Auto-merge stuck on #12`, `3 bounces`,
+/// Retry · Merge now · Close PR) and, #EXP-2739, a person's Hold
+/// (`Waiting for you on #14`, `On hold`, Resume auto-merge · Merge now ·
+/// Close PR) as `pr` rows of `cases[1]`'s `Palette` chat (web
+/// `NeedsYouSpecimen`'s `pr12` + `pr14`), folded under the decisions.
+fn specimen_with_stuck() -> crate::needs_you::NeedsYouRows {
+    let fixture: serde_json::Value = serde_json::from_str(MERGE_TRAIN_JSON).expect("merge-train.json parses");
+    let cases = fixture["stuckRow"].as_array().expect("stuckRow");
+    let held = cases.iter().find(|case| case["input"]["holdReason"] == "person").expect("a person's Hold case");
+    crate::needs_you::with_stuck_rows(
+        specimen_rows(),
+        vec![
+            stuck_case(held, 14, "pr14", "2h", "2027-01-15T06:00:00.000Z"),
+            stuck_case(&cases[0], 12, "pr12", "3h", "2027-01-15T05:00:00.000Z"),
+        ],
+    )
 }
 
 /// The phones' entry: the glyph in the needs-you tone centred in the lead
@@ -140,12 +155,17 @@ mod tests {
         assert!(rows.iter().any(|row| row.kind == domain::needs_you::NeedsYouKind::Question));
     }
 
-    /// #EXP-1710: ONE stuck row (merge-train `stuckRow` cases[0]) under
-    /// `cases[1]`'s rows, with its Button row.
+    /// #EXP-1710: ONE stuck row (merge-train `stuckRow` cases[0]) last
+    /// under `cases[1]`'s rows; #EXP-2739: a person's Hold above it.
     #[test]
-    fn the_specimen_adds_one_stuck_row_last() {
+    fn the_specimen_adds_the_held_and_the_stuck_row_last() {
         let folded = specimen_with_stuck();
-        assert_eq!(folded.rows.len(), specimen_rows().len() + 1);
+        assert_eq!(folded.rows.len(), specimen_rows().len() + 2);
+        let held = &folded.rows[folded.rows.len() - 2];
+        assert_eq!(held.title, "Waiting for you on #14");
+        assert_eq!(held.meta, "On hold");
+        let ids: Vec<&str> = folded.stuck["pr14"].actions.iter().map(|action| action.id()).collect();
+        assert_eq!(ids, ["resume", "merge-now", "close-pr"]);
         let last = folded.rows.last().unwrap();
         assert_eq!(last.title, "Auto-merge stuck on #12");
         assert_eq!(last.meta, "3 bounces");

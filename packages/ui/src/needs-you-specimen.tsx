@@ -17,11 +17,30 @@ import {
 type SpecimenRow = NeedsYouRow & { actions?: readonly StuckAction[] }
 
 const SPECIMEN_STUCK = stuckRow(mergeTrain.stuckRow[0]!.input as StuckInput)!
+// #EXP-2739: a person's Hold (the first `holdReason: person` case, owner).
+const SPECIMEN_HELD = stuckRow({
+  ...(mergeTrain.stuckRow.find((c) => c.input.holdReason === `person`)!.input as StuckInput),
+  number: 14,
+})!
 
-// `cases[1]`'s rows, then ONE stuck PR row (merge-train `stuckRow` cases[0])
-// under them: PR rows sit under every decision.
+// `cases[1]`'s rows, then a person's Hold (#EXP-2739) and ONE stuck PR row
+// (merge-train `stuckRow` cases[0]) under them: PR rows sit under every
+// decision, newest first.
 const SPECIMEN_ROWS: SpecimenRow[] = [
   ...(fixture.cases[1]!.expected as unknown as NeedsYouRow[]),
+  {
+    messageId: `pr14`,
+    sessionId: `r2`,
+    rootId: `r2`,
+    kind: `pr`,
+    opens: `results`,
+    title: SPECIMEN_HELD.title,
+    chat: `Palette`,
+    meta: SPECIMEN_HELD.meta,
+    age: `2h`,
+    createdAt: `2027-01-15T06:00:00.000Z`,
+    actions: SPECIMEN_HELD.actions,
+  },
   {
     messageId: `pr12`,
     sessionId: `r2`,

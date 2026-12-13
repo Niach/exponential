@@ -39,6 +39,9 @@ public enum MergeTrain {
             public static let retry = "Retry"
             public static let mergeNow = "Merge now"
             public static let close = "Close PR"
+            public static let heldTitle = "Waiting for you on #{number}"
+            public static let held = "On hold"
+            public static let resume = "Resume auto-merge"
         }
 
         public enum Settings {
@@ -302,7 +305,7 @@ public enum MergeTrain {
     // MARK: - Needs you
 
     public struct StuckRow: Equatable, Sendable {
-        public enum Action: String, Sendable { case retry, mergeNow = "merge-now", closePr = "close-pr" }
+        public enum Action: String, Sendable { case retry, resume, mergeNow = "merge-now", closePr = "close-pr" }
         public let title: String
         public let meta: String
         public let actions: [Action]
@@ -330,12 +333,19 @@ public enum MergeTrain {
     }
 
     /// The Needs you row of a stuck PR, or nil: `held` by the limits, or a
-    /// `conflict`/`failing` whose opener's device is offline 2 h+. A person's
-    /// Hold is never a row.
+    /// `conflict`/`failing` whose opener's device is offline 2 h+. #EXP-2739:
+    /// a person's Hold waits for a person (`Waiting for you on #N`, Resume first).
     public static func stuckRow(
         number: Int, state: String?, holdReason: String?, deviceOfflineSince: Date?, now: Date, owner: Bool
     ) -> StuckRow? {
         let ms = normalizedState(state)
+        if ms == DomainContract.prMergeStateHeld && holdReason == "person" {
+            return StuckRow(
+                title: Copy.NeedsYou.heldTitle.replacingOccurrences(of: "{number}", with: "\(number)"),
+                meta: Copy.NeedsYou.held,
+                actions: owner ? [.resume, .mergeNow, .closePr] : [.resume, .closePr]
+            )
+        }
         var meta: String?
         if ms == DomainContract.prMergeStateHeld && holdReason == "bounces" {
             meta = Copy.NeedsYou.bounces.replacingOccurrences(of: "{count}", with: "\(Limits.bounces)")

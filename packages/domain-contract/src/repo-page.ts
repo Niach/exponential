@@ -126,6 +126,26 @@ export function repoTab(param: string | null | undefined, hasCommits: boolean | 
   return hasCommits === false ? `pulls` : `code`
 }
 
+export interface PullLinkRepo {
+  slug: string
+  fullName: string
+  provider: string
+}
+
+/** #EXP-2738: the repository a hosted PR's url (`/t/<team>/repos/<name>/pulls/<n>`,
+ *  built from the FULL NAME, the PR's stored key) names: the team's hosted
+ *  repo whose full name is `<team>/<name>`, else its ONE hosted repo whose
+ *  full name ends in `/<name>` (a renamed team), else the repo whose slug is
+ *  `<name>`; null = none. The route key stays the slug. */
+export function pullLinkRepo<T extends PullLinkRepo>(repos: readonly T[], teamSlug: string, name: string): T | null {
+  const hosted = repos.filter((repo) => repo.provider === `ecode`)
+  const exact = hosted.find((repo) => repo.fullName === `${teamSlug}/${name}`)
+  if (exact) return exact
+  const tail = hosted.filter((repo) => repo.fullName.split(`/`).pop() === name)
+  if (tail.length === 1) return tail[0]!
+  return repos.find((repo) => repo.slug === name) ?? null
+}
+
 export type RepoSyncMode = `none` | `mirror` | `import`
 
 /** #EXP-2176: the sync modes the Settings tab offers: Off and Mirror to

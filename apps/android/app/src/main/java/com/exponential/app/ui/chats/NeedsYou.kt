@@ -212,6 +212,7 @@ internal val NeedsYou.Row.needsApproval: Boolean
 
 private fun stuckActionLabel(action: MergeTrain.StuckAction): String = when (action) {
     MergeTrain.StuckAction.Retry -> MergeTrain.Copy.NeedsYou.RETRY
+    MergeTrain.StuckAction.Resume -> MergeTrain.Copy.NeedsYou.RESUME
     MergeTrain.StuckAction.MergeNow -> MergeTrain.Copy.NeedsYou.MERGE_NOW
     MergeTrain.StuckAction.ClosePr -> MergeTrain.Copy.NeedsYou.CLOSE
 }
@@ -334,7 +335,7 @@ fun NeedsYouPage(
             modifier = Modifier.padding(top = padding.calculateTopPadding()),
             onAction = { row, action ->
                 when (action) {
-                    MergeTrain.StuckAction.Retry -> viewModel.retryPullRequest(row.messageId)
+                    MergeTrain.StuckAction.Retry, MergeTrain.StuckAction.Resume -> viewModel.retryPullRequest(row.messageId)
                     MergeTrain.StuckAction.MergeNow -> mergeNowFor = row
                     MergeTrain.StuckAction.ClosePr -> closeFor = row
                 }

@@ -98,10 +98,14 @@ describe(`withStuckRows`, () => {
     expect(row?.stuck?.actions).toEqual([`retry`, `close-pr`])
   })
 
-  it(`a person's Hold is no row`, () => {
-    expect(
-      withStuckRows([], { pullRequests: [pr({ mergeHold: `person` })], sessions, chats, devices: [], now, owner: true })
-    ).toEqual([])
+  // #EXP-2739: a person's Hold waits for a person (PR #106 sat unseen).
+  it(`a person's Hold is a row: Waiting for you, Resume first`, () => {
+    const rows = withStuckRows([decision], { pullRequests: [pr({ mergeHold: `person` })], sessions, chats, devices: [], now, owner: true })
+    expect(rows.map((row) => [row.kind, row.title, row.meta, row.opens])).toEqual([
+      [`question`, `Which?`, ``, `card`],
+      [`pr`, `Waiting for you on #12`, `On hold`, `results`],
+    ])
+    expect(rows[1]?.stuck?.actions).toEqual([`resume`, `merge-now`, `close-pr`])
   })
 
   it(`an unknown last-seen (no devices row, or none synced yet) = offline since the PR's updatedAt`, () => {

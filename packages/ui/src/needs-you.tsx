@@ -125,6 +125,7 @@ export type NeedsYouAction = StuckAction | `dismiss`
 
 const STUCK_LABELS: Record<NeedsYouAction, string> = {
   retry: MERGE_TRAIN_COPY.needsYou.retry,
+  resume: MERGE_TRAIN_COPY.needsYou.resume,
   "merge-now": MERGE_TRAIN_COPY.needsYou.mergeNow,
   "close-pr": MERGE_TRAIN_COPY.needsYou.close,
   dismiss: WAITING_CARDS_COPY.dismiss,

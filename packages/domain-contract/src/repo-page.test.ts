@@ -2,7 +2,7 @@
 import { describe, expect, test } from "bun:test"
 
 import fixture from "../fixtures/repo-page.json" with { type: "json" }
-import { repoBranches, repoChecksRollup, repoPrTree, repoSyncModes, repoSyncNeedsToken, repoTab, type RepoPr, type RepoSyncMode } from "./repo-page"
+import { pullLinkRepo, repoBranches, repoChecksRollup, repoPrTree, repoSyncModes, repoSyncNeedsToken, repoTab, type PullLinkRepo, type RepoPr, type RepoSyncMode } from "./repo-page"
 
 describe(`repoPrTree`, () => {
   for (const entry of fixture.treeCases) {
@@ -32,6 +32,14 @@ describe(`repoSyncModes + repoSyncNeedsToken (#EXP-2176)`, () => {
   for (const entry of fixture.syncCases) {
     test(entry.name, () =>
       expect({ modes: repoSyncModes({ mode: entry.mode as RepoSyncMode, empty: entry.empty }), token: repoSyncNeedsToken(entry.url) }).toEqual(entry.expected as never)
+    )
+  }
+})
+
+describe(`pullLinkRepo (#EXP-2738)`, () => {
+  for (const entry of fixture.pullLinkCases) {
+    test(entry.name, () =>
+      expect(pullLinkRepo(entry.repos as PullLinkRepo[], entry.teamSlug, entry.linkName)?.slug ?? null).toBe(entry.expected)
     )
   }
 })

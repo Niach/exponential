@@ -14,7 +14,8 @@ import type { PullRequestRow } from "@/lib/session-tree"
 // Retry (= Resume auto-merge), Merge now (owners: THE shared alert card
 // `merge-now-pr`, through the `…` menu's own `usePullRequestTrainRows`, so a
 // PR in an open stack asks `titleStack` exactly as the menu does), Close PR
-// (close-pr.json).
+// (close-pr.json). #EXP-2739: a person's Hold leads with Resume auto-merge
+// (the same resume).
 
 export function NeedsYouStuckActions({ row }: { row: NeedsYouListRow }) {
   const stuck = row.stuck
@@ -41,7 +42,7 @@ function StuckActions({ stuck }: { stuck: NonNullable<NeedsYouListRow[`stuck`]> 
   const pr = stuck.pullRequest
   const train = usePullRequestTrainRows(pr)
   const close = usePullRequestClose(pr, stuck.actions.includes(`close-pr`))
-  const run = { retry: train.resume, "merge-now": train.mergeNow, "close-pr": close.entry } as const
+  const run = { retry: train.resume, resume: train.resume, "merge-now": train.mergeNow, "close-pr": close.entry } as const
   const actions = stuck.actions.filter((id): id is StuckAction => run[id]?.kind === `item`)
   return (
     <NeedsYouStuckButtons

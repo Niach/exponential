@@ -56,6 +56,9 @@ final class MergeTrainTests: XCTestCase {
             "retry": MergeTrain.Copy.NeedsYou.retry,
             "mergeNow": MergeTrain.Copy.NeedsYou.mergeNow,
             "close": MergeTrain.Copy.NeedsYou.close,
+            "heldTitle": MergeTrain.Copy.NeedsYou.heldTitle,
+            "held": MergeTrain.Copy.NeedsYou.held,
+            "resume": MergeTrain.Copy.NeedsYou.resume,
         ])
         XCTAssertEqual(copy["settings"], [
             "label": MergeTrain.Copy.Settings.label,
