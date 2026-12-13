@@ -53,6 +53,12 @@ services:
       # stale shapes (old column lists, old membership sets) no longer pile up.
       ELECTRIC_STORAGE_DIR: /app/persistent
       ELECTRIC_MAX_SHAPES: ${ELECTRIC_MAX_SHAPES:-2000}
+      # #ERR-54: an Electric response is one chunk of at most this many bytes.
+      # The 10 MB default let a client hold ~10 MB per shape when every shape
+      # re-snapshots at once (a handle rotation): older Android builds ran out
+      # of heap. 2 MB bounds that for every client at ~28% more requests on a
+      # full resync; live polls are unchanged.
+      ELECTRIC_SHAPE_CHUNK_BYTES_THRESHOLD: ${ELECTRIC_SHAPE_CHUNK_BYTES_THRESHOLD:-2097152}
     volumes:
       - electric_data:/app/persistent
     ports:
