@@ -1203,7 +1203,7 @@ export interface HeldCardInput {
   number: number
   title: string
   reason: HeldCardReason
-  /** The holder's own words (`pr update {hold: true, holdNote}`); a person's hold only. */
+  /** The holder's own words (`pr update {hold: true, note}`); a person's hold only. */
   note: string | null
 }
 

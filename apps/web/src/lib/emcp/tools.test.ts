@@ -3570,7 +3570,7 @@ describe(`pull request tools (EXP-1291)`, () => {
   it(`pr_update hold holds and resumes`, async () => {
     const held = parseOk(await tool(`exponential_pr_update`)({ pullRequestId: PR_ID, hold: true }))
     expect(held).toMatchObject({ mergeQueue: { state: `queued` } })
-    expect(train.holdPullRequest).toHaveBeenCalledWith(PR_ID)
+    expect(train.holdPullRequest).toHaveBeenCalledWith(PR_ID, null)
     await tool(`exponential_pr_update`)({ pullRequestId: PR_ID, hold: false })
     expect(train.resumePullRequest).toHaveBeenCalledWith(PR_ID)
   })

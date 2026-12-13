@@ -2,11 +2,7 @@ import { type ComponentProps, type ReactNode } from "react"
 import { CHATS_SHELL } from "@exp/domain-contract/chats"
 import { NEEDS_YOU_COPY, NEEDS_YOU_TEST_IDS, type NeedsYouRow } from "@exp/domain-contract/needs-you"
 import { WAITING_CARDS_COPY, WAITING_CARDS_ICONS } from "@exp/domain-contract/waiting-cards"
-import {
-  MERGE_TRAIN_COPY,
-  MERGE_TRAIN_TEST_IDS,
-  type StuckRow,
-} from "@exp/domain-contract/merge-train"
+import { MERGE_TRAIN_TEST_IDS } from "@exp/domain-contract/merge-train"
 import { Badge } from "./badge"
 import { TeamLead, type RowTeam } from "./team-avatar"
 import { Button } from "./button"
@@ -20,10 +16,10 @@ import { conceptIcon } from "./icons.generated"
 // contract's `needsYou()`; these only paint it.
 //
 //   NeedsYouList      one reading column of THE inbox page's ListRow, else
-//                     THE EmptyState; a stuck PR's actions under its meta
+//                     THE EmptyState; a row's actions under its meta
 //   NeedsYouEntryRow  the phones' first row of Chats (the Archived row's box)
-//   NeedsYouStuckButtons  a row's THE Button sm row: a stuck PR's (merge-train
-//                     `stuckRow`), a plan's or question's Dismiss (#FEED-298)
+//   NeedsYouStuckButtons  a row's THE Button sm row: a plan's or question's
+//                     Dismiss (#FEED-298; #EXP-2765: no stuck PR row any more)
 //   NeedsYouSpecimen  (./needs-you-specimen) the styleguide's `needs-you`
 
 const NEEDS_YOU_TONE = `text-yellow-400`
@@ -119,24 +115,18 @@ export function NeedsYouEntryRow({
   )
 }
 
-export type StuckAction = StuckRow[`actions`][number]
 /** #FEED-298 (needs-you.json DISMISS): a plan's or question's one action. */
-export type NeedsYouAction = StuckAction | `dismiss`
+export type NeedsYouAction = `dismiss`
 
-const STUCK_LABELS: Record<NeedsYouAction, string> = {
-  retry: MERGE_TRAIN_COPY.needsYou.retry,
-  resume: MERGE_TRAIN_COPY.needsYou.resume,
-  "merge-now": MERGE_TRAIN_COPY.needsYou.mergeNow,
-  "close-pr": MERGE_TRAIN_COPY.needsYou.close,
+const ACTION_LABELS: Record<NeedsYouAction, string> = {
   dismiss: WAITING_CARDS_COPY.dismiss,
 }
 
 /** #FEED-298: the actions of a plan / question row (a PR row's are its own). */
 export const NEEDS_YOU_CARD_ACTIONS: readonly NeedsYouAction[] = [`dismiss`]
 
-/** #EXP-1710 (merge-train.json `stuckRow`): a stuck PR's actions as THE
- *  Button sm row under its meta: Retry · Merge now (owners) · Close PR;
- *  #FEED-298: a plan's or question's Dismiss in the same row. A press never
+/** #FEED-298: a plan's or question's Dismiss as THE Button sm row under its
+ *  meta (#EXP-2765: the stuck PR row's buttons are gone). A press never
  *  opens the row. `children` = the caller's dialogs. */
 export function NeedsYouStuckButtons<A extends NeedsYouAction>({
   actions,
@@ -157,7 +147,7 @@ export function NeedsYouStuckButtons<A extends NeedsYouAction>({
     >
       {actions.map((id) => (
         <Button key={id} type="button" size="sm" variant="outline" data-action={id} disabled={disabled} onClick={() => onAction?.(id)}>
-          {STUCK_LABELS[id]}
+          {ACTION_LABELS[id]}
         </Button>
       ))}
       {children}
