@@ -1,5 +1,6 @@
 import { fireEvent, render, screen } from "@testing-library/react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
+import { SELECT_PILL_HUG } from "@/components/genui-select"
 import { ScopePicker } from "@/components/scope-picker"
 
 vi.mock(`@/lib/collections`, () => ({ issueCollection: {}, sessionCollection: {} }))
@@ -41,6 +42,16 @@ describe(`ScopePicker`, () => {
     expect(rows()).toEqual([`WebWEB`, `iOSIOS`])
     fireEvent.click(screen.getAllByRole(`option`)[0]!)
     expect(onPick).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ board: `b1`, team: `t1` }))
+  })
+
+  it(`#EXP-2663: the pill hugs its trigger (the surface's inline-size containment is lifted)`, () => {
+    render(<ScopePicker mode="team" multi teams={teams} value={{ teamId: null, boardId: null, teamIds: null }} current="t1" className="max-w-28" />)
+    const pill = screen.getByTestId(`scope-pill`)
+    for (const cls of SELECT_PILL_HUG.split(` `)) expect(pill.classList.contains(cls)).toBe(true)
+    expect(SELECT_PILL_HUG).toContain(`[&_.xui-container]:[container-type:normal]!`)
+    expect(SELECT_PILL_HUG).toContain(`[&_.xui-container]:w-max!`)
+    expect(pill.classList.contains(`max-w-28`)).toBe(true)
+    expect(pill.querySelector(`.xui-container`)).not.toBeNull()
   })
 
   it(`multi: All teams names the pill; unticking a team narrows it`, () => {

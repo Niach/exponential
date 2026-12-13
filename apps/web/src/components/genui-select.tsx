@@ -62,8 +62,16 @@ export function GenuiSelect({ trigger, hideTrigger, anchor, open: controlledOpen
   }
   // Portaled: a blurred header would trap the popup's fixed layer in its box.
   if (hideTrigger) return <HiddenSelect anchor={anchor}>{select}</HiddenSelect>
-  return <span className={cn(`inline-flex min-w-0 shrink`, className)}>{select}</span>
+  return <span className={cn(SELECT_PILL_HUG, className)}>{select}</span>
 }
+
+/** #EXP-2663: a surface is an inline-size container with no intrinsic
+ *  width, so in a content-sized row (the composer's tools, the draft page's
+ *  scope line) a bare pill collapsed to 0 and its trigger painted as an
+ *  empty square over its neighbours. Lifted here so the pill hugs its
+ *  trigger, capped by the host's max width (`!`: the surface's own
+ *  unlayered sheet outranks the utilities layer). */
+export const SELECT_PILL_HUG = `inline-flex min-w-0 shrink [&_.xui-surface]:max-w-full [&_.xui-container]:w-max! [&_.xui-container]:max-w-full! [&_.xui-container]:[container-type:normal]!`
 
 /** A Select with no trigger of its own, fixed at `anchor` (else at the spot
  *  it is mounted) on the document's top layer. */
