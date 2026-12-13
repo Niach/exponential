@@ -3885,6 +3885,38 @@ public object ExpIcons {
         }.build()
     }
 
+    public val `git-commit-horizontal`: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "git-commit-horizontal",
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = 24f,
+            viewportHeight = 24f,
+        ).apply {
+            addPath(
+                addPathNodes("M9 12A3 3 0 1 0 15 12A3 3 0 1 0 9 12Z"),
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            )
+            addPath(
+                addPathNodes("M3 12L9 12"),
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            )
+            addPath(
+                addPathNodes("M15 12L21 12"),
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            )
+        }.build()
+    }
+
     public val `git-compare-arrows`: ImageVector by lazy {
         ImageVector.Builder(
             name = "git-compare-arrows",
@@ -9955,6 +9987,7 @@ public object ExpIcons {
         "gem" -> `gem`
         "gift" -> `gift`
         "git-branch" -> `git-branch`
+        "git-commit-horizontal" -> `git-commit-horizontal`
         "git-compare-arrows" -> `git-compare-arrows`
         "git-merge" -> `git-merge`
         "git-pull-request" -> `git-pull-request`
@@ -10391,6 +10424,7 @@ public object ExpIcons {
         "ui-clock" -> `clock`
         "ui-close" -> `x`
         "ui-cloud" -> `cloud`
+        "ui-commit" -> `git-commit-horizontal`
         "ui-copy" -> `copy`
         "ui-delete" -> `trash-2`
         "ui-delete-account" -> `user-x`
@@ -10999,6 +11033,8 @@ public object ExpIcons {
     public val uiClose: ImageVector get() = `x`
     /** Concept `ui-cloud`. */
     public val uiCloud: ImageVector get() = `cloud`
+    /** Concept `ui-commit`. */
+    public val uiCommit: ImageVector get() = `git-commit-horizontal`
     /** Concept `ui-copy`. */
     public val uiCopy: ImageVector get() = `copy`
     /** Concept `ui-delete`. */

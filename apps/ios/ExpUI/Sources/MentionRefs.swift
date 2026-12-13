@@ -1,3 +1,4 @@
+import ExpCore
 import Foundation
 import UIKit
 
@@ -31,11 +32,14 @@ public func expMentionAttributes(base: [NSAttributedString.Key: Any]) -> [NSAttr
 
 public enum MentionRefs {
 
-    /// Mirrors the web `MENTION_SOURCE` and the Android `Mentions.REGEX`.
-    public static let pattern = "@([A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,})"
-
-    // NSRegularExpression is Sendable + documented thread-safe for matching.
-    private static let regex = try! NSRegularExpression(pattern: pattern)
+    /// #EXP-2742: the mention tokens of `text`, ExpCore `InlineRefs`'
+    /// (inline-refs.json, THE tokenizer ×4).
+    static func mentionHits(_ text: String) -> [(range: NSRange, email: String)] {
+        InlineRefs.hits(text, origin: "", team: nil).compactMap { hit in
+            guard case let .mention(_, email) = hit.token else { return nil }
+            return (hit.range, email)
+        }
+    }
 
     public struct Match: Sendable {
         /// Full token range (includes the leading `@`) in NSString UTF-16 units.
@@ -55,9 +59,7 @@ public enum MentionRefs {
         // UTF-16-width preserving, decorate nothing rather than risk an
         // uncatchable NSRangeException.
         guard maskedNS.length == ns.length else { return [] }
-        return regex.matches(in: masked, range: NSRange(location: 0, length: maskedNS.length)).map {
-            Match(range: $0.range, email: maskedNS.substring(with: $0.range(at: 1)))
-        }
+        return mentionHits(masked).map { Match(range: $0.range, email: $0.email) }
     }
 
     /// Decorate resolved `@email` tokens in an already-rendered attributed
@@ -70,7 +72,7 @@ public enum MentionRefs {
     ) -> NSAttributedString {
         guard attributed.length > 0 else { return attributed }
         let ns = attributed.string as NSString
-        let found = regex.matches(in: attributed.string, range: NSRange(location: 0, length: ns.length))
+        let found = mentionHits(attributed.string)
         guard !found.isEmpty else { return attributed }
 
         var mutable: NSMutableAttributedString?
@@ -89,7 +91,7 @@ public enum MentionRefs {
                 || attrs[.markdownStrikethrough] as? Bool == true {
                 continue
             }
-            let email = ns.substring(with: match.range(at: 1))
+            let email = match.email
             guard let name = resolver(email) else { continue }
             let target = mutable ?? NSMutableAttributedString(attributedString: attributed)
             target.addAttributes(

@@ -192,4 +192,46 @@ class RepoPageTest {
             RepoPage.Copy.CHECKS,
         )
     }
+
+    private fun linkRepos(c: JsonObject) = c.getValue("repos").jsonArray.map {
+        val o = it.jsonObject
+        RepoPage.LinkRepo(o.getValue("slug").jsonPrimitive.content, o.getValue("fullName").jsonPrimitive.content, o.getValue("provider").jsonPrimitive.content)
+    }
+
+    /** #EXP-2738: the repository a PR link names, `pullLinkCases`. */
+    @Test
+    fun `pull link cases`() {
+        val all = cases("pullLinkCases")
+        assertTrue(all.isNotEmpty())
+        for (c in all) {
+            val repo = RepoPage.pullLinkRepo(linkRepos(c), c.getValue("teamSlug").jsonPrimitive.content, c.getValue("linkName").jsonPrimitive.content)
+            assertEquals(c.getValue("name").jsonPrimitive.content, c.getValue("expected").strOrNull(), repo?.slug)
+        }
+    }
+
+    /** #EXP-2742: the repository a repo, branch or commit link names, `repoLinkCases`. */
+    @Test
+    fun `repo link cases`() {
+        val all = cases("repoLinkCases")
+        assertTrue(all.isNotEmpty())
+        for (c in all) {
+            val repo = RepoPage.repoLinkRepo(linkRepos(c), c.getValue("teamSlug").jsonPrimitive.content, c.getValue("linkName").jsonPrimitive.content)
+            assertEquals(c.getValue("name").jsonPrimitive.content, c.getValue("expected").strOrNull(), repo?.slug)
+        }
+    }
+
+    /** #EXP-2742: a PR link's focus on the Pull requests tab, `focusCases`. */
+    @Test
+    fun `focus cases`() {
+        val all = cases("focusCases")
+        assertTrue(all.isNotEmpty())
+        for (c in all) {
+            val name = c.getValue("name").jsonPrimitive.content
+            val focus = c["focus"]?.strOrNull()?.toInt()
+            val got = RepoPage.repoPrFocus(prs(c), focus)
+            val expected = c.getValue("expected").jsonObject
+            assertEquals(name, expected.getValue("rows").jsonArray.map { it.jsonPrimitive.content }, got.rows.map { it.identifier })
+            assertEquals(name, expected["focus"]?.strOrNull()?.toInt(), got.focus)
+        }
+    }
 }

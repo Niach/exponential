@@ -249,7 +249,15 @@ export function registerTeamTools(scope: ToolScope) {
                 .from(ciJobs)
                 .where(inArray(ciJobs.runId, runs.map((run) => run.id)))
                 .orderBy(asc(ciJobs.position))
-        return ok(runs.map((run) => ({ ...run, jobs: jobs.filter((job) => job.runId === run.id).map(({ runId: _r, ...job }) => job) })))
+        // #EXP-2742 (inline-refs.json): `link` = the in-app link to write in
+        // chat (`~/ci/<run>`, `?job=<job>`), next to `url` (GitHub's run).
+        return ok(
+          runs.map((run) => ({
+            ...run,
+            link: `~/ci/${run.id}`,
+            jobs: jobs.filter((job) => job.runId === run.id).map(({ runId: _r, ...job }) => ({ ...job, link: `~/ci/${run.id}?job=${job.id}` })),
+          }))
+        )
       } catch (e) {
         return err(e)
       }

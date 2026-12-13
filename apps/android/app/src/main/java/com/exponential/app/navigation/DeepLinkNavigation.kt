@@ -235,7 +235,8 @@ fun NavHostController.openLinkDestination(destination: LinkDestination, uri: Uri
         }
         is LinkDestination.AppRun -> navigate(Routes.appRun(destination.appId))
         is LinkDestination.AppScreen -> navigate(Routes.appScreen(destination.appId, destination.screen, destination.params))
-        is LinkDestination.CiRun -> navigate(Routes.ciRun(destination.runId, query("job")))
+        is LinkDestination.CiRun -> navigate(Routes.ciRun(destination.runId, destination.job ?: query("job")))
+        is LinkDestination.Repo -> navigate(Routes.repo(destination.teamId, destination.repositoryId, destination.tab, destination.focus))
         LinkDestination.CiPage -> navigateDeepLink(Routes.CI)
     }
 }

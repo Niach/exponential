@@ -592,5 +592,5 @@ fun isCiPagePath(path: String): Boolean =
  *  `/t/<team>/ci/<runId>` (a check's `details_url`), so it opens in the app. */
 fun isCiRunLink(href: String, origin: String): Boolean {
     val link = classifyAppLink(href, origin)
-    return link is AppLink.App && CiRun.parsePath(link.path) != null
+    return link is AppLink.CiRun || (link is AppLink.App && CiRun.parsePath(link.path) != null)
 }

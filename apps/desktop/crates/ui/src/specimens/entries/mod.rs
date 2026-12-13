@@ -21,6 +21,7 @@ pub(crate) mod device_sandbox;
 pub(crate) mod dock_card;
 pub(crate) mod elicitation_card;
 pub(crate) mod feedback_states;
+pub(crate) mod inline_refs;
 pub(crate) mod mention_pill;
 pub(crate) mod needs_you;
 pub(crate) mod phone_page_header;
@@ -80,6 +81,7 @@ pub(crate) const ENTRIES: &[Entry] = &[
     Entry { id: dock_card::ID, owner: dock_card::OWNER, render: dock_card::render },
     Entry { id: elicitation_card::ID, owner: elicitation_card::OWNER, render: elicitation_card::render },
     Entry { id: feedback_states::ID, owner: feedback_states::OWNER, render: feedback_states::render },
+    Entry { id: inline_refs::ID, owner: inline_refs::OWNER, render: inline_refs::render },
     Entry { id: mention_pill::ID, owner: mention_pill::OWNER, render: mention_pill::render },
     Entry { id: needs_you::ID, owner: needs_you::OWNER, render: needs_you::render },
     Entry { id: phone_page_header::ID, owner: phone_page_header::OWNER, render: phone_page_header::render },

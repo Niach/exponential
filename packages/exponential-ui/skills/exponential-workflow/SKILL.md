@@ -37,7 +37,7 @@ Work out of scope, or a bug you will not fix now, is a new issue (`exponential_i
 
 - Your final text of a turn is your message. Speak when a person needs to know or decide; otherwise stay quiet (`exponential_session_self {op: "quiet"}`).
 - Show, don't tell: results, questions (`ask`) and plans (`plan`) go in ONE `exponential_show` card per turn; `replace: true` updates it. After an ask or a plan, end your turn: the answer arrives as the next message.
-- Ping a person with `@<email>`; name an issue as `#EXP-12`; link inside the app with `~/` (`~/issues/EXP-12`, `~/sessions/<id>`).
+- Ping a person with `@<email>`; name an issue as `#EXP-12`; link inside the app with `~/`, never a full URL: `~/issues/EXP-12`, `~/sessions/<id>`, `~/repos/<slug>/pulls/<n>`, `~/ci/<runId>` (the `link` a tool answers); they chip on every platform.
 
 ## One UI on every platform
 

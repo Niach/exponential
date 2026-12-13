@@ -276,6 +276,26 @@ public enum RepoPage {
         return rows
     }
 
+    /// #EXP-2742 (`focusCases`): the Pull requests tab with a PR link's
+    /// focus: the live tree, plus the focused PR's row last when it is
+    /// merged or closed; `focus` = its row's index (nil = none).
+    public static func prFocus(_ prs: [Pr], focus: Int?) -> (rows: [PrRow], focus: Int?) {
+        var rows = prTree(prs)
+        if let focus, let target = prs.first(where: { $0.number == focus }), !live(target) {
+            rows.append(PrRow(
+                id: target.id,
+                number: target.number,
+                identifier: "#\(target.number)",
+                title: target.title ?? "",
+                depth: 0,
+                subtitle: "\(target.head) → \(target.base)",
+                draft: false,
+                checks: target.checksState == "none" ? nil : target.checksState
+            ))
+        }
+        return (rows, focus.flatMap { focus in rows.firstIndex { $0.number == focus } })
+    }
+
     /// The default branch first, then by name (code points).
     public static func branches(_ branches: [(name: String, sha: String)], defaultBranch: String, prs: [Pr]) -> [BranchRow] {
         let sorted = branches.enumerated().sorted { a, b in
@@ -314,6 +334,60 @@ public enum RepoPage {
     public static func tab(_ param: String?, hasCommits: Bool? = nil) -> Tab {
         if let tab = param.flatMap(Tab.init(rawValue:)) { return tab }
         return hasCommits == false ? .pulls : .code
+    }
+
+    // MARK: - Links (#EXP-2738, #EXP-2742)
+
+    /// #EXP-2742 (app-link.json): what a link opens the repo page on: a PR
+    /// on Pull requests (scrolled into view, highlighted), the Code tab on a
+    /// branch, the Commits tab from a commit.
+    public enum Focus: Hashable, Sendable {
+        case pull(Int)
+        case branch(String)
+        case commit(String)
+
+        /// The tab it opens.
+        public var tab: Tab {
+            switch self {
+            case .pull: .pulls
+            case .branch: .code
+            case .commit: .commits
+            }
+        }
+    }
+
+    /// A synced repository as a link names it.
+    public struct LinkRepo: Equatable, Sendable {
+        public let id: String?
+        public let slug: String
+        public let fullName: String
+        public let provider: String
+
+        public init(id: String? = nil, slug: String, fullName: String, provider: String) {
+            self.id = id
+            self.slug = slug
+            self.fullName = fullName
+            self.provider = provider
+        }
+    }
+
+    /// #EXP-2738 (`pullLinkCases`): the repository a PR link
+    /// (`/t/<team>/repos/<name>/pulls/<n>`, built from the hosted FULL NAME)
+    /// names: the team's hosted repo whose full name is `<team>/<name>`, else
+    /// its ONE hosted repo whose full name ends in `/<name>` (a renamed
+    /// team), else the repo whose slug is `<name>`; nil = none.
+    public static func pullLinkRepo(_ repos: [LinkRepo], teamSlug: String, name: String) -> LinkRepo? {
+        let hosted = repos.filter { $0.provider == "ecode" }
+        if let exact = hosted.first(where: { $0.fullName == "\(teamSlug)/\(name)" }) { return exact }
+        let tail = hosted.filter { $0.fullName.split(separator: "/", omittingEmptySubsequences: false).last.map(String.init) == name }
+        if tail.count == 1 { return tail[0] }
+        return repos.first { $0.slug == name }
+    }
+
+    /// #EXP-2742 (inline-refs.json): the repository a repo, branch or commit
+    /// link names: the slug first (the route key), else `pullLinkRepo`.
+    public static func repoLinkRepo(_ repos: [LinkRepo], teamSlug: String, name: String) -> LinkRepo? {
+        repos.first { $0.slug == name } ?? pullLinkRepo(repos, teamSlug: teamSlug, name: name)
     }
 
     // MARK: - Sync (#EXP-2176)

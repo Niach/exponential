@@ -1,8 +1,7 @@
 //! EXP-261: host side of the vendored editor's reference pills — a Send+Sync
-//! snapshot of the team's member emails and issue identifiers, scanned with
-//! the same token contract the block editor uses (`mentions.ts` /
-//! `issue-refs.ts` parity). Only RESOLVED tokens decorate; unknown
-//! identifiers stay plain text (cross-client contract).
+//! snapshot of the team's member emails and issue identifiers, scanned by
+//! THE tokenizer (#EXP-2742, `domain::inline_refs`). Only RESOLVED tokens
+//! decorate; unknown identifiers stay plain text (cross-client contract).
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
@@ -11,7 +10,7 @@ use gpui::{App, Hsla, SharedString};
 use gpui_markdown_editor::{ChipIcon, ReferenceDecorator, ReferenceKind, ReferenceSpan};
 use sync::Store;
 
-use crate::markdown::{scan_issue_refs, scan_mentions, truncate_chip_title};
+use crate::markdown::{issue_ref_ranges, mention_ranges, truncate_chip_title};
 
 /// EXP-423: everything a resolved `#IDENT` chip renders — the truncated
 /// title plus the pre-resolved status icon (SVG asset path + tint).
@@ -42,7 +41,7 @@ impl ReferenceDecorator for WysiwygReferenceDecorator {
     fn scan(&self, text: &str) -> Vec<ReferenceSpan> {
         let mut spans = Vec::new();
         if let Ok(members) = self.state.member_emails.lock() {
-            for range in scan_mentions(text) {
+            for range in mention_ranges(text) {
                 let email = text[range.start + 1..range.end].to_lowercase();
                 if members.contains(&email) {
                     spans.push(ReferenceSpan {
@@ -58,7 +57,7 @@ impl ReferenceDecorator for WysiwygReferenceDecorator {
             }
         }
         if let Ok(issues) = self.state.issues.lock() {
-            for range in scan_issue_refs(text) {
+            for range in issue_ref_ranges(text) {
                 let identifier = text[range.start + 1..range.end].to_uppercase();
                 if let Some(snapshot) = issues.get(&identifier) {
                     spans.push(ReferenceSpan {

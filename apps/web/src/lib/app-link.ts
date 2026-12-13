@@ -9,7 +9,6 @@
 
 import { screenPath } from "@exp/domain-contract/apps"
 import { crossAppTarget } from "@exponential_app/eui/host"
-import { splitIssueRefs } from "@/lib/issue-refs"
 
 export type AppLink =
   | { kind: `issue`; teamSlug: string; boardSlug: string; identifier: string }
@@ -25,6 +24,11 @@ export type AppLink =
   | { kind: `settings`; teamSlug: string; section: string }
   | { kind: `appHome`; teamSlug: string; appSlug: string }
   | { kind: `appScreen`; teamSlug: string; appSlug: string; screen: string; params: Record<string, string> }
+  | { kind: `repo`; teamSlug: string; repo: string; tab: string | null }
+  | { kind: `pull`; teamSlug: string; repo: string; number: number }
+  | { kind: `branch`; teamSlug: string; repo: string; ref: string }
+  | { kind: `commit`; teamSlug: string; repo: string; sha: string }
+  | { kind: `ciRun`; teamSlug: string; runId: string; jobId: string | null }
   | { kind: `app`; path: string }
   | { kind: `external`; url: string }
   | { kind: `ignore` }
@@ -61,6 +65,22 @@ function screenQueryParams(path: string): Record<string, string> {
   return Object.fromEntries(Object.keys(found).sort().map((k) => [k, found[k]!]))
 }
 
+/** #EXP-2742: one query value (`tab`, `job`), null when absent or empty. */
+function queryValue(path: string, key: string): string | null {
+  const q = path.indexOf(`?`)
+  if (q === -1) return null
+  const h = path.indexOf(`#`, q)
+  let found: string | null = null
+  for (const pair of path.slice(q + 1, h === -1 ? undefined : h).split(`&`)) {
+    const eq = pair.indexOf(`=`)
+    if (decodeSegment(eq === -1 ? pair : pair.slice(0, eq)) === key) found = eq === -1 ? `` : decodeSegment(pair.slice(eq + 1))
+  }
+  return found ? found : null
+}
+
+const PR_NUMBER = /^[1-9][0-9]*$/
+const SHA = /^[0-9A-Fa-f]{7,64}$/
+
 /** An in-app path (query + hash kept for `app`, dropped for the routes). */
 function classifyPath(path: string): AppLink {
   const end = path.search(/[?#]/)
@@ -91,6 +111,15 @@ function classifyPath(path: string): AppLink {
     if (kind === `apps` && a && b && n === 5)
       return { kind: `appScreen`, teamSlug, appSlug: a, screen: b, params: screenQueryParams(path) }
     if (kind === `apps` && a && n === 4) return { kind: `appHome`, teamSlug, appSlug: a }
+    // #EXP-2742 (inline-refs.json): the repo page, its PRs, branches and
+    // commits, and the CI run page.
+    if (kind === `repos` && a) {
+      if (n === 4) return { kind: `repo`, teamSlug, repo: a, tab: queryValue(path, `tab`) }
+      if (b === `pulls` && c && n === 6 && PR_NUMBER.test(c)) return { kind: `pull`, teamSlug, repo: a, number: Number(c) }
+      if (b === `tree` && n >= 6) return { kind: `branch`, teamSlug, repo: a, ref: segments.slice(5).join(`/`) }
+      if (b === `commits` && c && n === 6 && SHA.test(c)) return { kind: `commit`, teamSlug, repo: a, sha: c }
+    }
+    if (kind === `ci` && a && n === 4) return { kind: `ciRun`, teamSlug, runId: a, jobId: queryValue(path, `job`) }
   }
   return { kind: `app`, path }
 }
@@ -158,26 +187,6 @@ export function crossAppLink(
   const decided = crossAppTarget(target.package ?? {}, link.kind === `appScreen` ? link.screen : null, link.kind === `appScreen` ? link.params : null)
   if (`error` in decided) return null
   return { kind: `appScreen`, teamSlug: link.teamSlug, appSlug: link.appSlug, screen: decided.screen, params: decided.params }
-}
-
-/** #EXP-1674: a Row subtitle's `#IDENT` refs that resolve, as a host's
- *  `textLinks` segments on the short issue route; null = no link.
- *  #EXP-2664: `teamOf` = the slug of the team a ref's issue lives in (null =
- *  unresolved): a ref links through the ISSUE's team, never the surface's (an
- *  Assistant chat reads several teams). */
-export function issueTextLinks(
-  text: string,
-  teamOf: (identifier: string) => string | null | undefined
-): { text: string; href?: string }[] | null {
-  if (!text.includes(`#`)) return null
-  let linked = false
-  const segments = splitIssueRefs(text).map((segment) => {
-    const href = segment.identifier ? expandTeamLink(`~/issues/${segment.identifier}`, teamOf(segment.identifier)) : null
-    if (!href) return { text: segment.text }
-    linked = true
-    return { text: segment.text, href }
-  })
-  return linked ? segments : null
 }
 
 export { LINK_NO_ACCESS } from "@/lib/link-no-access"
@@ -274,6 +283,16 @@ export function appLinkPath(link: AppLink): string | null {
       return `${t}/apps/${e(link.appSlug)}`
     case `appScreen`:
       return screenPath(link.teamSlug, link.appSlug, link.screen, link.params)
+    case `repo`:
+      return `${t}/repos/${e(link.repo)}${link.tab ? `?tab=${e(link.tab)}` : ``}`
+    case `pull`:
+      return `${t}/repos/${e(link.repo)}/pulls/${link.number}`
+    case `branch`:
+      return `${t}/repos/${e(link.repo)}/tree/${link.ref.split(`/`).map(e).join(`/`)}`
+    case `commit`:
+      return `${t}/repos/${e(link.repo)}/commits/${e(link.sha)}`
+    case `ciRun`:
+      return `${t}/ci/${e(link.runId)}${link.jobId ? `?job=${e(link.jobId)}` : ``}`
     case `app`:
       return link.path
     case `external`:

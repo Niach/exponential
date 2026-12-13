@@ -169,6 +169,7 @@ import {
   DEMO_START_FAILED_SESSION_ID,
   DEMO_CHAT_ID,
   DEMO_CHAT_IDS,
+  DEMO_CI_RUN_ID,
   DEMO_TIMEZONE,
   DEMO_USER_ID,
   DEMO_BLOCKS,
@@ -1463,7 +1464,7 @@ async function seedSessionTree(ctx: {
       {
         sessionId: ids.coldStart,
         author: `agent`,
-        body: `### Board snapshot cache\n\nThe last rendered board is written to disk on every sync and painted on launch, then replaced in place once the shape catches up.\n\nDeferred the shape subscribe until after the first frame and added a board snapshot cache that paints the last board before sync finishes: 740 ms on the CI device, under the 800 ms target. Filed #${fb3} for the editor's highlighting bundle.`,
+        body: `### Board snapshot cache\n\nThe last rendered board is written to disk on every sync and painted on launch, then replaced in place once the shape catches up.\n\nDeferred the shape subscribe until after the first frame and added a board snapshot cache that paints the last board before sync finishes: 740 ms on the CI device, under the 800 ms target. Filed #${fb3} for the editor's highlighting bundle.\n\nThe cache reads packs through ~/repos/engine/pulls/1 (~/repos/engine/tree/exp/APP-31 at ~/repos/engine/commits/4f2c9e1a7b3d5e60), green on ~/ci/${DEMO_CI_RUN_ID}.`,
         at: minutesAgo(11),
       },
       // #FEED-256: a turn that ended on a lone zero-width space (stored by a
@@ -3642,6 +3643,8 @@ async function seedEcodeRepository(teamId: string, demoId: string): Promise<void
 // their jobs, and two sealed secrets (names only ever reach a client).
 type SeedCiJob = { check: string; status: `queued` | `in_progress` | `completed`; conclusion?: `success` | `failure` | `cancelled` | `skipped` }
 type SeedCiRun = {
+  /** A fixed id a seeded message links (`~/ci/<id>`); absent = random. */
+  id?: string
   number: number
   name: string
   sha: string
@@ -3662,7 +3665,7 @@ async function seedEcodeCi(ctx: { teamId: string; repositoryId: string; demoId: 
     { number: 1, name: `ci`, sha: `1f9e0c4b7a2d`, ref: `main`, trigger: `push`, state: `success`, started: 26 * 60, took: 6.5, jobs: [{ check: `build`, status: `completed`, conclusion: `success` }, { check: `test (linux)`, status: `completed`, conclusion: `success` }] },
     { number: 2, name: `ci`, sha: `7c3d5e9a1b20`, ref: `v0.4.0`, trigger: `tag`, state: `failure`, started: 22 * 60, took: 0.4, jobs: [{ check: `build`, status: `completed`, conclusion: `cancelled` }] },
     { number: 3, name: `nightly`, sha: heads.main!, ref: `main`, trigger: `manual`, state: `failure`, started: 9 * 60, took: 14.2, jobs: [{ check: `bench`, status: `completed`, conclusion: `success` }, { check: `fuzz`, status: `completed`, conclusion: `failure` }] },
-    { number: 4, name: `ci`, sha: heads[`exp/APP-31`]!, ref: `exp/APP-31`, trigger: `pull_request`, pr: 1, state: `success`, started: 3 * 60, took: 7.1, jobs: [{ check: `build`, status: `completed`, conclusion: `success` }, { check: `test (linux)`, status: `completed`, conclusion: `success` }, { check: `lint`, status: `completed`, conclusion: `success` }] },
+    { id: DEMO_CI_RUN_ID, number: 4, name: `ci`, sha: heads[`exp/APP-31`]!, ref: `exp/APP-31`, trigger: `pull_request`, pr: 1, state: `success`, started: 3 * 60, took: 7.1, jobs: [{ check: `build`, status: `completed`, conclusion: `success` }, { check: `test (linux)`, status: `completed`, conclusion: `success` }, { check: `lint`, status: `completed`, conclusion: `success` }] },
     { number: 5, name: `ci`, sha: heads[`exp/APP-33`]!, ref: `exp/APP-33`, trigger: `pull_request`, pr: 3, state: `failure`, started: 95, took: 4.8, jobs: [{ check: `build`, status: `completed`, conclusion: `success` }, { check: `test (linux)`, status: `completed`, conclusion: `failure` }] },
     { number: 6, name: `ci`, sha: heads[`exp/APP-32`]!, ref: `exp/APP-32`, trigger: `pull_request`, pr: 2, state: `pending`, started: 4, took: null, jobs: [{ check: `build`, status: `completed`, conclusion: `success` }, { check: `test (linux)`, status: `in_progress` }, { check: `lint`, status: `queued` }] },
     { number: 7, name: `ci`, sha: heads.main!, ref: `main`, trigger: `merge_train`, state: `pending`, started: null, took: null, jobs: [{ check: `build`, status: `queued` }, { check: `test (linux)`, status: `queued` }] },
@@ -3696,6 +3699,7 @@ async function insertCiRuns(ctx: { teamId: string; repositoryId: string; demoId:
     const [row] = await db
       .insert(ciRuns)
       .values({
+        ...(run.id ? { id: run.id } : {}),
         teamId,
         repositoryId,
         number: run.number,

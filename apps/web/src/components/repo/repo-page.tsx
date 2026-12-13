@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useLocation, useNavigate, useRouter } from "@tanstack/react-router"
 import { eq, useLiveQuery } from "@tanstack/react-db"
 import {
@@ -6,7 +6,8 @@ import {
   REPO_TABS,
   repoTab,
   repoBranches,
-  repoPrTree,
+  repoLinkRepo,
+  repoPrFocus,
   repoSyncModes,
   repoSyncNeedsToken,
   type RepoPr,
@@ -72,9 +73,10 @@ interface Repo {
 type Settings = Awaited<ReturnType<typeof trpc.repositories.settings.query>>
 
 /** The repo a `$name` route param names: #EXP-2171 its `slug` (repo-page
- *  .json THE ROUTE KEY; never the name's last segment). */
-export function repoByName<T extends { slug: string }>(repos: readonly T[], name: string): T | null {
-  return repos.find((repo) => repo.slug === name) ?? null
+ *  .json THE ROUTE KEY), else #EXP-2742 a hosted repo's full-name segment
+ *  (`repoLinkRepo`; a list row without a provider is never one). */
+export function repoByName<T extends { slug: string; fullName?: string; provider?: string | null }>(repos: readonly T[], teamSlug: string, name: string): T | null {
+  return repoLinkRepo(repos.map((repo) => ({ ...repo, fullName: repo.fullName ?? ``, provider: repo.provider ?? `` })), teamSlug, name) as T | null
 }
 
 /** The teams' last `repositories.list` answers of this page life (asked
@@ -89,7 +91,7 @@ const listedRepos = cachedQuery<RepoList>(0)
  * GitHub check writes through to the row; it carries `remoteUrl`) and
  * stands in while the row has not synced. `loading` = neither answered.
  */
-export function useRepo(teamId: string, name: string): { repo: Repo | null; loading: boolean; renamedTo: string | null } {
+export function useRepo(teamId: string, teamSlug: string, name: string): { repo: Repo | null; loading: boolean; renamedTo: string | null } {
   const { data: rows } = useLiveQuery(
     (q) => q.from({ r: repositoryCollection }).where(({ r }) => eq(r.teamId, teamId))
   )
@@ -120,8 +122,8 @@ export function useRepo(teamId: string, name: string): { repo: Repo | null; load
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [teamId])
   const answer = listed.teamId === teamId ? listed : { repos: listedRepos.peek(teamId) ?? null, failed: false }
-  const synced = repoByName((rows ?? []) as unknown as SyncedRepository[], name)
-  const fromList = answer.repos ? repoByName(answer.repos, name) : null
+  const synced = repoByName((rows ?? []) as unknown as SyncedRepository[], teamSlug, name)
+  const fromList = answer.repos ? repoByName(answer.repos, teamSlug, name) : null
   const repo = useMemo<Repo | null>(
     () =>
       synced
@@ -168,6 +170,7 @@ export function RepoPage({
   isOwner,
   isMember,
   code = null,
+  focusPr = null,
 }: {
   teamId: string
   teamSlug: string
@@ -177,9 +180,11 @@ export function RepoPage({
   isOwner: boolean
   isMember: boolean
   code?: RepoCodeUrl | null
+  /** #EXP-2742: `?pr=<n>`, the PR a link focuses on Pull requests. */
+  focusPr?: number | null
 }) {
   const navigate = useNavigate()
-  const { repo, loading, renamedTo } = useRepo(teamId, name)
+  const { repo, loading, renamedTo } = useRepo(teamId, teamSlug, name)
   const location = useLocation()
   // #EXP-2745: a renamed repo's old link: the same place under its new slug.
   useEffect(() => {
@@ -250,7 +255,7 @@ export function RepoPage({
         ) : shown === `commits` && commitsAt ? (
           <RepoCommitsTab repo={repo} teamSlug={teamSlug} name={name} refs={refs} ref={commitsAt.ref} path={commitsAt.path} phone={phone} />
         ) : shown === `pulls` ? (
-          <PullsTab prs={prRows} member={isMember} />
+          <PullsTab prs={prRows} member={isMember} focus={focusPr} />
         ) : shown === `runs` ? (
           <RepoRunsTab repository={repo} teamSlug={teamSlug} />
         ) : shown === `branches` ? (
@@ -269,15 +274,27 @@ export function RepoPage({
 
 type PrRow = (typeof pullRequestCollection)[`toArray`][number]
 
-function PullsTab({ prs, member }: { prs: PrRow[]; member: boolean }) {
+function PullsTab({ prs, member, focus }: { prs: PrRow[]; member: boolean; focus: number | null }) {
   const byId = useMemo(() => new Map(prs.map((pr) => [pr.id, pr])), [prs])
-  const rows = repoPrTree(prs as unknown as RepoPr[])
+  // #EXP-2742 (repo-page.json `repoPrFocus`): a PR link's row, merged or
+  // closed ones included, wears the active wash and scrolls into view once.
+  const { rows, focus: focused } = repoPrFocus(prs as unknown as RepoPr[], focus)
+  const listRef = useRef<HTMLDivElement>(null)
+  const scrolledTo = useRef<number | null>(null)
+  useEffect(() => {
+    if (focused === null || scrolledTo.current === focus) return
+    const row = listRef.current?.querySelector(`[data-slot="pr-list"]`)?.children[focused]
+    if (!row) return
+    scrolledTo.current = focus
+    row.scrollIntoView({ block: `center` })
+  }, [focus, focused])
   if (rows.length === 0) return <EmptyState size="list" title={COPY.pulls.empty} />
   return (
     // Section{tree}: the rows nest with tree guides by depth, on the
     // grouped surface ×4.
+    <div ref={listRef} data-testid="repo-pulls">
     <PrList
-      rows={rows.map((row) => {
+      rows={rows.map((row, index) => {
         const pr = byId.get(row.id)!
         return {
           key: row.id,
@@ -285,6 +302,7 @@ function PullsTab({ prs, member }: { prs: PrRow[]; member: boolean }) {
           title: row.title,
           depth: row.depth,
           subtitle: row.subtitle,
+          active: index === focused,
           trailing: (
             <span className="flex shrink-0 items-center gap-1.5">
               {row.checks && (
@@ -299,6 +317,7 @@ function PullsTab({ prs, member }: { prs: PrRow[]; member: boolean }) {
         }
       })}
     />
+    </div>
   )
 }
 

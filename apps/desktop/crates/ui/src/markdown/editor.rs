@@ -98,7 +98,7 @@ pub struct RefResolver {
     /// `ChatMarkdown`) set it because agents narrate identifiers that way;
     /// descriptions and comments keep the `#IDENT` contract, which
     /// is what auto-relations and the stored text are matched against. The
-    /// pattern is the web `BARE_REF_SOURCE` (`lib/issue-refs.ts`), mirrored
+    /// rule is THE tokenizer's `bare` (`domain::inline_refs`, inline-refs.json), replayed
     /// byte for byte here and on both natives.
     pub bare: bool,
 }
@@ -2566,160 +2566,46 @@ pub(crate) fn truncate_chip_title(title: &str) -> String {
     format!("{}…", cut.trim_end())
 }
 
-// -- Token scanners (mirror web `mentions.ts` / `issue-refs.ts`) ------------
+// -- Token ranges: THE tokenizer (#EXP-2742, `domain::inline_refs`) --------
 
-/// `@<email>` occurrences (byte ranges incl. the `@`). The email is
-/// `local@domain.tld` with the web `MENTION_RE` charset.
-pub(crate) fn scan_mentions(line: &str) -> Vec<Range<usize>> {
-    let bytes = line.as_bytes();
-    let mut out = Vec::new();
-    let mut i = 0usize;
-    let is_local = |c: u8| c.is_ascii_alphanumeric() || b"._%+-".contains(&c);
-    let is_domain = |c: u8| c.is_ascii_alphanumeric() || c == b'.' || c == b'-';
-    while i < bytes.len() {
-        if bytes[i] != b'@' {
-            i += 1;
-            continue;
-        }
-        // local part
-        let local_start = i + 1;
-        let mut j = local_start;
-        while j < bytes.len() && is_local(bytes[j]) {
-            j += 1;
-        }
-        if j == local_start || j >= bytes.len() || bytes[j] != b'@' {
-            i += 1;
-            continue;
-        }
-        // domain
-        let domain_start = j + 1;
-        let mut k = domain_start;
-        while k < bytes.len() && is_domain(bytes[k]) {
-            k += 1;
-        }
-        // Web `MENTION_RE` parity: the greedy domain run backtracks to the
-        // LAST '.' with at least one domain char before it that is followed
-        // by ≥2 ASCII alpha chars, and the match ends right after that
-        // maximal alpha run (`@a@example.com2` → `@a@example.com`,
-        // `@j@a.co-op` → `@j@a.co`). No qualifying dot — including a dot at
-        // `domain_start`, where the regex's `[A-Za-z0-9.-]+` would be empty
-        // — means no match at all.
-        let mut end = None;
-        let mut d = k;
-        while d > domain_start + 1 {
-            d -= 1;
-            if bytes[d] != b'.' {
-                continue;
-            }
-            let mut m = d + 1;
-            while m < k && bytes[m].is_ascii_alphabetic() {
-                m += 1;
-            }
-            if m - (d + 1) >= 2 {
-                end = Some(m);
-                break;
-            }
-        }
-        if let Some(end) = end {
-            out.push(i..end);
-            i = end;
-        } else {
-            i += 1;
-        }
+/// The byte ranges of `line`'s issue and mention tokens by THE tokenizer
+/// (`fixtures/inline-refs.json`; no origin, no team: a URL is one link token,
+/// so a `#IDENT` or `@email` inside it is not a reference). `bare` = bare
+/// `EXP-12` identifiers too (agent narration only).
+fn ref_ranges(line: &str, bare: bool, mentions: bool) -> Vec<Range<usize>> {
+    if !line.contains(['#', '@']) && !bare {
+        return Vec::new();
     }
-    out
+    domain::inline_refs::inline_ref_hits(line, "", None, bare)
+        .into_iter()
+        .filter(|hit| match hit.token {
+            domain::inline_refs::InlineToken::Issue { .. } => !mentions,
+            domain::inline_refs::InlineToken::Mention { .. } => mentions,
+            _ => false,
+        })
+        .map(|hit| hit.start..hit.end)
+        .collect()
 }
 
-/// `#IDENTIFIER` occurrences (byte ranges incl. the `#`) — the web
-/// `ISSUE_REF_SOURCE` contract: `(?<![\w#])#([A-Za-z][A-Za-z0-9]*-\d+)(?![\w-])`.
-pub(crate) fn scan_issue_refs(line: &str) -> Vec<Range<usize>> {
-    scan_issue_refs_with(line, false)
+/// `@<email>` tokens (byte ranges incl. the `@`).
+pub(crate) fn mention_ranges(line: &str) -> Vec<Range<usize>> {
+    if !line.contains('@') {
+        return Vec::new();
+    }
+    ref_ranges(line, false, true)
 }
 
-/// EXP-760: the same scan, optionally ALSO matching the BARE form agents
-/// narrate (`EXP-758`, no `#`) — the web `ISSUE_REF_BARE_SOURCE` alternation
-/// (`lib/issue-refs.ts`), left to right, first alternative wins:
-///
-/// - hash: `(?<![\w#])#([A-Za-z][A-Za-z0-9]*-\d+)(?![\w-])`
-/// - bare: `(?<![\w#-])([A-Z][A-Z0-9]*-\d+)(?![\w-])`
-///
-/// The bare prefix must be UPPERCASE (`utf-8` is not a reference) and may
-/// follow `/` (so `exp/EXP-758` chips) but never a word char, `#` or `-` (so
-/// `foo-EXP-1` and the tail of `#EXP-115-2` stay text). Returned ranges cover
-/// the token AS WRITTEN — the `#` included when it is there — so a caller
-/// strips a leading `#` to get the identifier.
-///
-/// Only the caller's resolver decides what actually chips: an unresolved
-/// token stays plain text either way.
-pub(crate) fn scan_issue_refs_with(line: &str, bare: bool) -> Vec<Range<usize>> {
-    let bytes = line.as_bytes();
-    let word = |b: u8| b.is_ascii_alphanumeric() || b == b'_';
-    // `{PREFIX}-{number}` starting at `start`; `upper` demands an uppercase
-    // prefix (the bare arm). Returns the end offset, tail check included.
-    let identifier_end = |start: usize, upper: bool| -> Option<usize> {
-        let first = *bytes.get(start)?;
-        if upper {
-            if !first.is_ascii_uppercase() {
-                return None;
-            }
-        } else if !first.is_ascii_alphabetic() {
-            return None;
-        }
-        let mut j = start + 1;
-        while j < bytes.len()
-            && (if upper {
-                bytes[j].is_ascii_uppercase() || bytes[j].is_ascii_digit()
-            } else {
-                bytes[j].is_ascii_alphanumeric()
-            })
-        {
-            j += 1;
-        }
-        if bytes.get(j) != Some(&b'-') {
-            return None;
-        }
-        let digits = j + 1;
-        let mut k = digits;
-        while k < bytes.len() && bytes[k].is_ascii_digit() {
-            k += 1;
-        }
-        if k == digits {
-            return None;
-        }
-        // Tail: `(?![\w-])`.
-        match bytes.get(k) {
-            Some(b) if word(*b) || *b == b'-' => None,
-            _ => Some(k),
-        }
-    };
-    let mut out = Vec::new();
-    let mut i = 0usize;
-    while i < bytes.len() {
-        let prev = i.checked_sub(1).map(|p| bytes[p]);
-        if bytes[i] == b'#' {
-            // Lookbehind `(?<![\w#])`.
-            let glued = prev.is_some_and(|b| word(b) || b == b'#');
-            if !glued {
-                if let Some(end) = identifier_end(i + 1, false) {
-                    out.push(i..end);
-                    i = end;
-                    continue;
-                }
-            }
-        } else if bare {
-            // Lookbehind `(?<![\w#-])`.
-            let glued = prev.is_some_and(|b| word(b) || b == b'#' || b == b'-');
-            if !glued {
-                if let Some(end) = identifier_end(i, true) {
-                    out.push(i..end);
-                    i = end;
-                    continue;
-                }
-            }
-        }
-        i += 1;
-    }
-    out
+/// `#IDENTIFIER` tokens (byte ranges incl. the `#`).
+pub(crate) fn issue_ref_ranges(line: &str) -> Vec<Range<usize>> {
+    issue_ref_ranges_with(line, false)
+}
+
+/// EXP-760: the same, with `bare` ALSO the bare form agents narrate
+/// (`EXP-758`, no `#`; display only). Ranges cover the token AS WRITTEN (the
+/// `#` included when it is there). Only the caller's resolver decides what
+/// chips: an unresolved token stays plain text.
+pub(crate) fn issue_ref_ranges_with(line: &str, bare: bool) -> Vec<Range<usize>> {
+    ref_ranges(line, bare, false)
 }
 
 #[cfg(test)]
@@ -2837,20 +2723,20 @@ mod tests {
     }
 
     #[test]
-    fn scans_issue_refs_with_boundaries() {
-        assert_eq!(scan_issue_refs("see #EXP-12 now"), vec![4..11]);
-        assert_eq!(scan_issue_refs("foo#EXP-1"), Vec::<Range<usize>>::new());
-        assert_eq!(scan_issue_refs("##EXP-1"), Vec::<Range<usize>>::new());
-        assert_eq!(scan_issue_refs("#EXP-1-2"), Vec::<Range<usize>>::new());
-        assert_eq!(scan_issue_refs("#EXP-115abc"), Vec::<Range<usize>>::new());
-        assert_eq!(scan_issue_refs("(#a1-2)"), vec![1..6]);
+    fn issue_ref_ranges_by_the_tokenizer() {
+        assert_eq!(issue_ref_ranges("see #EXP-12 now"), vec![4..11]);
+        assert_eq!(issue_ref_ranges("foo#EXP-1"), Vec::<Range<usize>>::new());
+        assert_eq!(issue_ref_ranges("##EXP-1"), Vec::<Range<usize>>::new());
+        assert_eq!(issue_ref_ranges("#EXP-1-2"), Vec::<Range<usize>>::new());
+        assert_eq!(issue_ref_ranges("#EXP-115abc"), Vec::<Range<usize>>::new());
+        assert_eq!(issue_ref_ranges("(#a1-2)"), vec![1..6]);
         // Bare tokens are NOT references without the opt-in.
-        assert_eq!(scan_issue_refs("see EXP-12 now"), Vec::<Range<usize>>::new());
+        assert_eq!(issue_ref_ranges("see EXP-12 now"), Vec::<Range<usize>>::new());
     }
 
     #[test]
     fn bare_mode_scans_hash_and_bare_tokens() {
-        let bare = |line: &str| scan_issue_refs_with(line, true);
+        let bare = |line: &str| issue_ref_ranges_with(line, true);
         // Both forms, in one line, left to right.
         assert_eq!(bare("see EXP-12 and #EXP-13"), vec![4..10, 15..22]);
         // A branch name chips its identifier (the `/` is not a word char).
@@ -2872,33 +2758,6 @@ mod tests {
         assert_eq!(bare("exp-12"), Vec::<Range<usize>>::new());
     }
 
-    /// #EXP-1674: THE scan, replayed ×4 (`fixtures/issue-refs.json`; web
-    /// `issue-refs.test.ts`, iOS `IssueRefsTests`, Android `IssueRefsTest`).
-    #[test]
-    fn the_issue_ref_scan_replays_its_fixture() {
-        let fixture: serde_json::Value = serde_json::from_str(include_str!(
-            "../../../../../../packages/domain-contract/fixtures/issue-refs.json"
-        ))
-        .expect("issue-refs.json parses");
-        let strings = |value: &serde_json::Value| -> Vec<String> {
-            value
-                .as_array()
-                .expect("a token list")
-                .iter()
-                .map(|token| token.as_str().expect("a token").to_string())
-                .collect()
-        };
-        for case in fixture["cases"].as_array().expect("cases") {
-            let name = case["name"].as_str().expect("name");
-            let text = case["text"].as_str().expect("text");
-            let tokens = |bare: bool| -> Vec<String> {
-                scan_issue_refs_with(text, bare).into_iter().map(|range| text[range].to_string()).collect()
-            };
-            assert_eq!(tokens(false), strings(&case["hash"]), "{name} (hash)");
-            assert_eq!(tokens(true), strings(&case["bare"]), "{name} (bare)");
-        }
-    }
-
     /// EXP-760: only the STEERING resolver chips bare tokens; prose keeps the
     /// `#IDENT` contract (auto-relations are matched against that form).
     #[test]
@@ -2908,20 +2767,20 @@ mod tests {
     }
 
     #[test]
-    fn scans_mentions() {
-        assert_eq!(scan_mentions("cc @jane@example.com!"), vec![3..20]);
-        assert_eq!(scan_mentions("no mention here"), Vec::<Range<usize>>::new());
-        assert_eq!(scan_mentions("@bad@nodot"), Vec::<Range<usize>>::new());
+    fn mention_ranges_by_the_tokenizer() {
+        assert_eq!(mention_ranges("cc @jane@example.com!"), vec![3..20]);
+        assert_eq!(mention_ranges("no mention here"), Vec::<Range<usize>>::new());
+        assert_eq!(mention_ranges("@bad@nodot"), Vec::<Range<usize>>::new());
         // Trailing period is punctuation, not part of the domain.
-        assert_eq!(scan_mentions("ping @a.b@c.io."), vec![5..14]);
+        assert_eq!(mention_ranges("ping @a.b@c.io."), vec![5..14]);
         // The regex backtracks instead of rejecting the whole token.
-        assert_eq!(scan_mentions("@a@example.com2"), vec![0..14]);
-        assert_eq!(scan_mentions("@j@a.co-op"), vec![0..7]);
-        assert_eq!(scan_mentions("@a@b.co.uk2"), vec![0..10]);
-        assert_eq!(scan_mentions("@x@y.com-"), vec![0..8]);
+        assert_eq!(mention_ranges("@a@example.com2"), vec![0..14]);
+        assert_eq!(mention_ranges("@j@a.co-op"), vec![0..7]);
+        assert_eq!(mention_ranges("@a@b.co.uk2"), vec![0..10]);
+        assert_eq!(mention_ranges("@x@y.com-"), vec![0..8]);
         // A dot at the domain start leaves `[A-Za-z0-9.-]+` empty.
-        assert_eq!(scan_mentions("@a@.com"), Vec::<Range<usize>>::new());
-        assert_eq!(scan_mentions("@a@b.c"), Vec::<Range<usize>>::new());
+        assert_eq!(mention_ranges("@a@.com"), Vec::<Range<usize>>::new());
+        assert_eq!(mention_ranges("@a@b.c"), Vec::<Range<usize>>::new());
     }
 
     #[test]

@@ -2,6 +2,7 @@ package com.exponential.app.ui.markdown
 
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.compositionLocalOf
+import com.exponential.app.domain.InlineRefs
 
 // Inline `@email` mentions (REV2-42) — the Android counterpart of
 // apps/web/src/lib/mention-refs.ts (+ the TipTap decoration in
@@ -36,17 +37,12 @@ object Mentions {
     /** A token occurrence in [findAll]; `[start, end)` spans `@` + the email. */
     data class Match(val start: Int, val end: Int, val email: String)
 
-    // Byte-identical to MENTION_SOURCE in apps/web/src/lib/mention-refs.ts —
-    // the same rule the server uses to resolve mentions and fire
-    // issue_mention notifications, so a pill appears exactly where a
-    // notification was sent.
-    private val REGEX = Regex("@([A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,})")
-
-    /** All `@email` tokens in [text], emails as written (not normalized). */
+    /** All `@email` tokens in [text], emails as written (not normalized).
+     *  #EXP-2742: THE tokenizer's mention tokens ([InlineRefs], inline-refs.json). */
     fun findAll(text: String): List<Match> {
         if (!text.contains('@')) return emptyList()
-        return REGEX.findAll(text)
-            .map { m -> Match(m.range.first, m.range.last + 1, m.groupValues[1]) }
-            .toList()
+        return InlineRefs.spans(text, origin = "", team = null).mapNotNull { (start, token) ->
+            (token as? InlineRefs.Token.Mention)?.let { Match(start, start + it.text.length, it.email) }
+        }
     }
 }

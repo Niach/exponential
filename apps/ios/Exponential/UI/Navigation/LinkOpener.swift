@@ -123,38 +123,26 @@ enum LinkOpener {
 
     #if canImport(ExponentialUI)
     /// #EXP-1674: a host's `textLinks` for a `hostLinks` Text (the Row subtitle):
-    /// the `#IDENT` refs that resolve in the team, on its short issue route; an
-    /// unresolved ref stays text. nil = no link. #PERF-5: memory only (a
-    /// render asks); an unknown slug or ref loads off main and re-renders.
-    /// #EXP-2079 (agent-settings.json `assistant.chatTeams`): `teamIds` = the
-    /// chat's teams (more than one in the Assistant's chat alone): a ref
-    /// resolves in them in order and links under its OWN team.
+    /// #EXP-2742 THE tokenizer's tokens as plain links (`InlineRefs.textLinks`),
+    /// a `#IDENT` that resolves on its short issue route under its OWN team
+    /// (#EXP-2664), an unresolved one text. nil = no link. #PERF-5: memory
+    /// only (a render asks); an unknown slug or ref loads off main and
+    /// re-renders. #EXP-2079 (agent-settings.json `assistant.chatTeams`):
+    /// `teamIds` = the chat's teams (more than one in the Assistant's chat
+    /// alone): a ref resolves in them in order.
     static func issueTextLinks(
         _ text: String, accountId: String, teamId: String?, teamIds: [String] = [], deps: AppDependencies
     ) -> [TextLinkSegment]? {
-        let matches = IssueRefs.matches(in: text)
-        guard !matches.isEmpty, let team = teamSlug(teamId: teamId, accountId: accountId, deps: deps),
-              let id = teamId ?? teamIds.first
-        else { return nil }
-        let scope: IssueRefLookup.Scope = teamIds.count > 1 ? .teams(ids: teamIds) : .team(id: id)
-        let ns = text as NSString
-        var segments: [TextLinkSegment] = []
-        var at = 0
-        for match in matches {
-            let identifier = match.identifier.uppercased()
-            guard let chip = IssueRefChipCache.chip(identifier, scope: scope, db: deps.db, accountId: accountId),
-                  let own = chip.teamId == id ? team : teamSlug(teamId: chip.teamId, accountId: accountId, deps: deps),
-                  let href = AppLink.expandTeamLink("~/issues/\(match.identifier)", team: own)
-            else { continue }
-            if match.range.location > at {
-                segments.append(TextLinkSegment(text: ns.substring(with: NSRange(location: at, length: match.range.location - at))))
-            }
-            segments.append(TextLinkSegment(text: ns.substring(with: match.range), href: href))
-            at = match.range.location + match.range.length
+        let team = teamSlug(teamId: teamId, accountId: accountId, deps: deps)
+        let id = teamId ?? teamIds.first
+        let origin = deps.auth.instanceBaseURL(forAccountId: accountId).flatMap { WebLinks.normalizedBase($0.absoluteString) } ?? ""
+        let links = InlineRefs.textLinks(text, origin: origin, team: team) { identifier in
+            guard let id else { return nil }
+            let scope: IssueRefLookup.Scope = teamIds.count > 1 ? .teams(ids: teamIds) : .team(id: id)
+            guard let chip = IssueRefChipCache.chip(identifier.uppercased(), scope: scope, db: deps.db, accountId: accountId) else { return nil }
+            return chip.teamId == id ? team : teamSlug(teamId: chip.teamId, accountId: accountId, deps: deps)
         }
-        if segments.isEmpty { return nil }
-        if at < ns.length { segments.append(TextLinkSegment(text: ns.substring(from: at))) }
-        return segments
+        return links?.map { TextLinkSegment(text: $0.text, href: $0.href) }
     }
     #endif
 
@@ -438,6 +426,33 @@ enum LinkOpener {
                 appSlug, screen: Apps.ScreenRequest(screen: screen, params: params),
                 teamId: teamId, accountId: accountId, pool: pool
             )
+        case let .repo(_, name, tab):
+            return await repoTarget(
+                name, byFullName: false, tab: tab.flatMap(RepoPage.Tab.init(rawValue:)), focus: nil,
+                teamId: teamId, teamSlug: teamSlug, accountId: accountId, pool: pool, deps: deps
+            )
+        case let .pull(_, name, number):
+            return await repoTarget(
+                name, byFullName: true, tab: nil, focus: .pull(number),
+                teamId: teamId, teamSlug: teamSlug, accountId: accountId, pool: pool, deps: deps
+            )
+        case let .branch(_, name, ref):
+            return await repoTarget(
+                name, byFullName: false, tab: nil, focus: .branch(ref),
+                teamId: teamId, teamSlug: teamSlug, accountId: accountId, pool: pool, deps: deps
+            )
+        case let .commit(_, name, sha):
+            return await repoTarget(
+                name, byFullName: false, tab: nil, focus: .commit(sha),
+                teamId: teamId, teamSlug: teamSlug, accountId: accountId, pool: pool, deps: deps
+            )
+        case let .ciRun(_, runId, jobId):
+            // #EXP-1804 (ci-run.json): THE run page, the job selected.
+            let id = await rowId(
+                #"SELECT "id" FROM "ci_runs" WHERE "team_id" = ? AND "id" = ? LIMIT 1"#, teamId, runId, pool: pool
+            )
+            guard let id else { return Target(found: false, teamId: teamId) }
+            return Target(teamId: teamId, destination: .push(.ciRun(accountId: accountId, runId: id, job: jobId), over: nil))
         case let .app(path):
             // #EXP-1804 (ci-run.json): a run of our own CI synced for this
             // team opens THE run page; every other `app` path is web-only.
@@ -452,6 +467,31 @@ enum LinkOpener {
         case .external, .ignore:
             return Target(found: false, teamId: teamId)
         }
+    }
+
+    /// #EXP-2742 (app-link.json): THE repo page of a synced repository of
+    /// the team, on the link's tab or focus. A PR link names its repository
+    /// by `pullLinkRepo` (#EXP-2738), a repo, branch or commit link by
+    /// `repoLinkRepo` (the slug first). Unresolved = not found.
+    private static func repoTarget(
+        _ name: String, byFullName: Bool, tab: RepoPage.Tab?, focus: RepoPage.Focus?,
+        teamId: String, teamSlug: String, accountId: String, pool: DatabasePool, deps: AppDependencies
+    ) async -> Target {
+        let userId = deps.auth.accounts.first(where: { $0.id == accountId })?.userId
+        let found = (try? await pool.read { db -> (id: String, owner: Bool)? in
+            let repos = try RepositoryEntity.filter(Column("team_id") == teamId).fetchAll(db).map {
+                RepoPage.LinkRepo(id: $0.id, slug: $0.slug, fullName: $0.fullName, provider: $0.provider)
+            }
+            let repo = byFullName
+                ? RepoPage.pullLinkRepo(repos, teamSlug: teamSlug, name: name)
+                : RepoPage.repoLinkRepo(repos, teamSlug: teamSlug, name: name)
+            guard let id = repo?.id else { return nil }
+            return (id, try TeamPageQueries.isOwner(db, teamId: teamId, userId: userId))
+        }) ?? nil
+        guard let found else { return Target(found: false, teamId: teamId) }
+        return Target(teamId: teamId, destination: .push(
+            .repo(accountId: accountId, teamId: teamId, repositoryId: found.id, isOwner: found.owner, tab: tab, focus: focus), over: nil
+        ))
     }
 
     // MARK: - Settings (#EXP-2549)

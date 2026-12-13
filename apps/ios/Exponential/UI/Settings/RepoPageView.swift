@@ -30,11 +30,26 @@ struct RepoPageView: View {
     @State private var commitsRef: String?
     @State private var commitsPath = ""
 
-    init(teamId: String, repositoryId: String, isOwner: Bool, initialTab: RepoPage.Tab? = nil) {
+    /// #EXP-2742: the PR a link focuses (highlighted, scrolled into view).
+    private let focusedPr: Int?
+
+    init(teamId: String, repositoryId: String, isOwner: Bool, initialTab: RepoPage.Tab? = nil, focus: RepoPage.Focus? = nil) {
         self.teamId = teamId
         self.repositoryId = repositoryId
         self.isOwner = isOwner
-        _picked = State(initialValue: initialTab)
+        _picked = State(initialValue: focus?.tab ?? initialTab)
+        switch focus {
+        case let .pull(number):
+            focusedPr = number
+        case let .branch(ref):
+            focusedPr = nil
+            _codeRoute = State(initialValue: CodeView.Route(kind: .tree, ref: ref))
+        case let .commit(sha):
+            focusedPr = nil
+            _commitsRef = State(initialValue: sha)
+        case nil:
+            focusedPr = nil
+        }
     }
 
     private var tab: RepoPage.Tab { picked ?? RepoPage.tab(nil, hasCommits: CodeView.hasCommits(refs)) }
@@ -51,11 +66,17 @@ struct RepoPageView: View {
             AppBackground()
             VStack(spacing: 0) {
                 tabs
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 24) {
-                        content
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 24) {
+                            content
+                        }
+                        .padding(16)
                     }
-                    .padding(16)
+                    .onChange(of: loaded && prs.contains { $0.number == focusedPr }) { _, ready in
+                        guard ready, let focusedPr else { return }
+                        withAnimation { proxy.scrollTo(RepoPullsTab.rowId(focusedPr), anchor: .center) }
+                    }
                 }
                 // Add secret and the switches clear the floating tab bar.
             }
@@ -121,7 +142,7 @@ struct RepoPageView: View {
                     }
                 )
             case .pulls:
-                RepoPullsTab(prs: prs)
+                RepoPullsTab(prs: prs, focused: focusedPr)
             case .runs:
                 // #EXP-2214: the CI page's Merge queue, Pull requests and
                 // Releases of this repository; a row opens THE run page.
@@ -263,9 +284,16 @@ struct RepoChecksDot: View {
 /// then the merge-train status pill.
 private struct RepoPullsTab: View {
     let prs: [PullRequestEntity]
+    /// #EXP-2742: a link's PR, highlighted (merged and closed too).
+    var focused: Int?
+
+    static func rowId(_ number: Int) -> String { "repo-pr-\(number)" }
 
     var body: some View {
-        let rows = RepoPage.prTree(prs.map(RepoPage.Pr.init))
+        // #EXP-2742 (repo-page.json `focusCases`): a link's PR active, a
+        // merged or closed one shown last.
+        let shown = RepoPage.prFocus(prs.map(RepoPage.Pr.init), focus: focused)
+        let rows = shown.rows
         if rows.isEmpty {
             EmptyState(title: RepoPage.Copy.Pulls.empty, size: .list)
         } else {
@@ -273,7 +301,10 @@ private struct RepoPullsTab: View {
             let guides = TreeGuides.compute(depths: rows.map(\.depth))
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
-                    PrRow(identifier: row.identifier, title: row.title, subtitle: row.subtitle, guide: guides[index]) {
+                    PrRow(
+                        identifier: row.identifier, title: row.title, subtitle: row.subtitle, guide: guides[index],
+                        active: index == shown.focus
+                    ) {
                         HStack(spacing: 6) {
                             if let checks = row.checks {
                                 RepoChecksDot(state: checks)
@@ -287,6 +318,7 @@ private struct RepoPullsTab: View {
                             }
                         }
                     }
+                    .id(Self.rowId(row.number))
                     .accessibilityIdentifier("repo-pr-row")
                 }
             }

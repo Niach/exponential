@@ -1,5 +1,5 @@
 {
-  "$comment": "#EXP-1616 (eCode E3, #NEW-36) THE REPO PAGE ×4 + the Settings › Repositories additions; genUI catalogue components only, mockups approved. SETTINGS › REPOSITORIES (settings-repositories ×4): every row's SECOND line (the `Used by` line) starts with a `Badge` naming its provider (`copy.provider.github` | `copy.provider.ecode`) then, when `repoChecksRollup` over its PRs is non-null, a `Chip{dot}` for that state: `copy.checks[state]` gives its label and its dot tone (green | amber | red, the theme's semantic colours). Tapping a row opens its repo page. `Add repository` (owners) opens a `Dialog` (web, desktop) or a `Drawer` (phones): `ChoiceTiles` (`copy.add.github` | `copy.add.ecode`); for Exponential an `Input` (`copy.add.name`, a name of [A-Za-z0-9._-]), a `Select` (`copy.add.defaultBranch`, `main` default, `master`, `develop`), a `SettingsRow` + `Switch` (`copy.add.mirror`, revealing an `Input` for the mirror URL) and `FormActions` (`copy.add.cancel` / `copy.add.create`); GitHub keeps the existing connect flow. THE REPO PAGE (view `repo`, route `/t/$teamSlug/repos/$name?tab=`, `repoTab(tab)` picks the tab, unknown = pulls): `Page` + `AppBar` (back + the repo's full name, NOTHING else: the provider `Badge` lives in the Settings tab and on the list row) + `Tabs{pill}` over `tabs` in order. PULL REQUESTS = `Section{tree:true}` of `repoPrTree(prs)` rows: `Row{depth, identifier, title, subtitle, meta}`; a PR row is TWO lines ×4: the title, then the plain genUI `Row` subtitle under it (muted, small, NOT mono); `#n` before them; meta = the `Chip{dot}` of `checks` (`copy.checks`, none when null; on PHONES, web-mobile included, the dot alone, its label the accessibility label, so the title keeps the width) then the merge-train `Badge` (merge-train.json `statusPill`, from the row's merge fields); a draft row reads the draft pill. Only live PRs (open | draft). A PR's parent = the live PR whose head is its base (lowest number when two share a head); roots newest first, children oldest first, depth-first; a loop of live PRs (no root) starts at its newest member, depth 0, the others nested under it. BRANCHES = `Section` of `repoBranches` rows: `Row{title: name, subtitle: sha, meta}` with a `Badge` `copy.branches.default` on the default branch and the PR identifier `#n` of a live PR on it; the default first, then code-point order. RUNS = an `EmptyState` (`copy.runs.empty`) until eCode CI (#EXP-1617, E4) fills the tab; the tab and its route stay. SETTINGS = `SettingsRow`s: provider (`Badge`), default branch (`Select` over the branches, owners), the clone URL (`exp://<team>/<name>`, copyable), backups (`Row` per backup, newest first, + `copy.settings.restore` → `AlertDialog` `copy.settings.restoreTitle` / `copy.settings.restoreConfirm`, owners), then SYNC (#EXP-2176, plan §10.3: Mirror to GitHub = Exponential is the source, pushed on every ref change; Import once = a one-time copy into an EMPTY repository; no two-way sync), a `Section` titled `copy.settings.sync` of `SettingsRow`s, written by owners, read by members: `copy.settings.syncMode` + `Select` over `repoSyncModes({mode, empty})` (labels `copy.sync[mode]`; a mode other than `none` needs a URL), `copy.settings.syncUrl` + `Input` (an https git URL, saved on blur or enter), when `repoSyncNeedsToken(url)` `copy.settings.syncToken` + `Input{type: password}` (written, never read back: its placeholder is `copy.sync.tokenSaved` when one is stored; saved on blur, empty keeps it), and while the mode is not `none` `copy.settings.lastSynced` whose value is the list caption's compact relative time of `sync.lastSyncedAt` (`just now · 5m · 2h · 3d`, the device page's Last seen) or `copy.sync.never`; a `sync.lastError` adds an `Alert{type: error}` titled `copy.sync.failed` with the error as its message (the same failure is a `repository.sync_failed` event in the team stream). `repoSyncModes` = `none`, `mirror`, plus `import` while the repository has no branch (or already imports); `repoSyncNeedsToken` = a URL whose host is not github.com (GitHub gets the team's GitHub App token per job); `syncCases` replay both ×4. Desktop also lists the PR tree in the IDE sidebar with the same Section/Row tree. FEEDBACK (feedback-states.json): skeleton rows on first load, an empty tab = its `EmptyState` (`copy.pulls.empty`, `copy.branches.empty`), a failed action = a toast. Replayed by packages/domain-contract (bun test), desktop domain::repo_page, iOS ExpCore RepoPage, Android domain RepoPage: every mirror replays `treeCases`, `branchCases`, `rollupCases` and `tabCases`, comparing the WHOLE result. #EXP-2171: THE ROUTE KEY is `repositories.slug` (route `/t/$teamSlug/repos/$slug`; synced in the repositories shape, the 34th), unique per team, set by the server (the `populate_repository_slug` trigger): the full name's last segment lowercased, every run of characters outside [a-z0-9._-] one `-`, trimmed of `-`, at most 100, `repo` when empty; when the team already holds that slug, the WHOLE `owner/name` slugged the same way; still taken, that plus `-` and the id's first 8. A client resolves a slug ONLY against the synced rows' `slug` (never the name's last segment). The repository's sidebar row, its menu and New › Repository: sidebar-tree.json, sidebar-menus.json. NEW › REPOSITORY (#EXP-2171, owners; sidebar-tree.json THE NEW LIST): ONE page titled `copy.new.title`, the Settings › Repositories Add dialog's choice as a page: `ChoiceTiles` `copy.new.hosted` (+ `hostedHint`, FIRST and preselected) | `copy.new.github` (+ `githubHint`). Hosted: `Input` `copy.add.name`, `Input` `copy.new.description` (optional), `Select` `copy.add.defaultBranch`, `SettingsRow` + `Switch` `copy.new.runCi` (on by default: our CI, repositories configure_ci), `SettingsRow` `copy.new.sync` + `Select` over `repoSyncModes({mode: none, empty: true})` (#EXP-2176: Off, Mirror to GitHub, Import once) revealing the Settings tab's `copy.settings.syncUrl` and, when `repoSyncNeedsToken`, `copy.settings.syncToken` (created with `sync {mode, url, token}`: a mirror pushes on every change from then on, an import fills the new repository), `FormActions` (`copy.add.cancel` / `copy.new.create`). GitHub: today's connect list (the repository picker) with `copy.new.link`; with no GitHub connection the `copy.new.connectGithub` step in its place. A created repository opens its page; a failure is a toast, an invalid name inline. The Settings › Repositories Add stays. SETTINGS gains, for its managers (owners, the sharer), a last row `copy.settings.remove` whose action pill (the prompt's destructive label) opens prompts.json `remove-repository`; done = back to Settings › Repositories. #EXP-2227 (code-view.json): the tabs are Code, Pull requests, Commits, Runs, Branches, Settings; `repoTab(param, hasCommits)`: a known tab = itself, else Code, except Pull requests when the repository is known to have no commit (`hasCommits` false: refs loaded and empty; null = not known yet = Code). On phones the switcher scrolls sideways. Code and Commits are code-view.json's trees; the routes `/t/$teamSlug/repos/$slug/{tree,blob,blame,find,commits}/…` open them. #EXP-2738 (Danny 2026-12-12: `/t/exponential/repos/exponential/pulls/106` opened the GitHub repo `Niach/exponential`, which took the slug `exponential`, so the hosted PR 'did not exist'): A HOSTED PR'S URL (`ecodePullUrl`, the PR's stored key, rewritten only by a repository rename, #EXP-2745) names the repo by its FULL NAME, not its slug. `pullLinkRepo(repos, teamSlug, name)` (`pullLinkCases`, expected = the slug or null) resolves `/t/<team>/repos/<name>/pulls/<n>`: the team's hosted (`ecode`) repo whose full name is `<team>/<name>`, else its ONE hosted repo whose full name's last segment is `<name>` (a renamed team), else the repo whose slug is `<name>`; the route then redirects to the canonical `/t/<team>/repos/<slug>?tab=pulls`. Web route today; app-link.json's repo routes reuse it ×4.",
+  "$comment": "#EXP-1616 (eCode E3, #NEW-36) THE REPO PAGE ×4 + the Settings › Repositories additions; genUI catalogue components only, mockups approved. SETTINGS › REPOSITORIES (settings-repositories ×4): every row's SECOND line (the `Used by` line) starts with a `Badge` naming its provider (`copy.provider.github` | `copy.provider.ecode`) then, when `repoChecksRollup` over its PRs is non-null, a `Chip{dot}` for that state: `copy.checks[state]` gives its label and its dot tone (green | amber | red, the theme's semantic colours). Tapping a row opens its repo page. `Add repository` (owners) opens a `Dialog` (web, desktop) or a `Drawer` (phones): `ChoiceTiles` (`copy.add.github` | `copy.add.ecode`); for Exponential an `Input` (`copy.add.name`, a name of [A-Za-z0-9._-]), a `Select` (`copy.add.defaultBranch`, `main` default, `master`, `develop`), a `SettingsRow` + `Switch` (`copy.add.mirror`, revealing an `Input` for the mirror URL) and `FormActions` (`copy.add.cancel` / `copy.add.create`); GitHub keeps the existing connect flow. THE REPO PAGE (view `repo`, route `/t/$teamSlug/repos/$name?tab=`, `repoTab(tab)` picks the tab, unknown = pulls): `Page` + `AppBar` (back + the repo's full name, NOTHING else: the provider `Badge` lives in the Settings tab and on the list row) + `Tabs{pill}` over `tabs` in order. PULL REQUESTS = `Section{tree:true}` of `repoPrTree(prs)` rows: `Row{depth, identifier, title, subtitle, meta}`; a PR row is TWO lines ×4: the title, then the plain genUI `Row` subtitle under it (muted, small, NOT mono); `#n` before them; meta = the `Chip{dot}` of `checks` (`copy.checks`, none when null; on PHONES, web-mobile included, the dot alone, its label the accessibility label, so the title keeps the width) then the merge-train `Badge` (merge-train.json `statusPill`, from the row's merge fields); a draft row reads the draft pill. Only live PRs (open | draft). A PR's parent = the live PR whose head is its base (lowest number when two share a head); roots newest first, children oldest first, depth-first; a loop of live PRs (no root) starts at its newest member, depth 0, the others nested under it. BRANCHES = `Section` of `repoBranches` rows: `Row{title: name, subtitle: sha, meta}` with a `Badge` `copy.branches.default` on the default branch and the PR identifier `#n` of a live PR on it; the default first, then code-point order. RUNS = an `EmptyState` (`copy.runs.empty`) until eCode CI (#EXP-1617, E4) fills the tab; the tab and its route stay. SETTINGS = `SettingsRow`s: provider (`Badge`), default branch (`Select` over the branches, owners), the clone URL (`exp://<team>/<name>`, copyable), backups (`Row` per backup, newest first, + `copy.settings.restore` → `AlertDialog` `copy.settings.restoreTitle` / `copy.settings.restoreConfirm`, owners), then SYNC (#EXP-2176, plan §10.3: Mirror to GitHub = Exponential is the source, pushed on every ref change; Import once = a one-time copy into an EMPTY repository; no two-way sync), a `Section` titled `copy.settings.sync` of `SettingsRow`s, written by owners, read by members: `copy.settings.syncMode` + `Select` over `repoSyncModes({mode, empty})` (labels `copy.sync[mode]`; a mode other than `none` needs a URL), `copy.settings.syncUrl` + `Input` (an https git URL, saved on blur or enter), when `repoSyncNeedsToken(url)` `copy.settings.syncToken` + `Input{type: password}` (written, never read back: its placeholder is `copy.sync.tokenSaved` when one is stored; saved on blur, empty keeps it), and while the mode is not `none` `copy.settings.lastSynced` whose value is the list caption's compact relative time of `sync.lastSyncedAt` (`just now · 5m · 2h · 3d`, the device page's Last seen) or `copy.sync.never`; a `sync.lastError` adds an `Alert{type: error}` titled `copy.sync.failed` with the error as its message (the same failure is a `repository.sync_failed` event in the team stream). `repoSyncModes` = `none`, `mirror`, plus `import` while the repository has no branch (or already imports); `repoSyncNeedsToken` = a URL whose host is not github.com (GitHub gets the team's GitHub App token per job); `syncCases` replay both ×4. Desktop also lists the PR tree in the IDE sidebar with the same Section/Row tree. FEEDBACK (feedback-states.json): skeleton rows on first load, an empty tab = its `EmptyState` (`copy.pulls.empty`, `copy.branches.empty`), a failed action = a toast. Replayed by packages/domain-contract (bun test), desktop domain::repo_page, iOS ExpCore RepoPage, Android domain RepoPage: every mirror replays `treeCases`, `branchCases`, `rollupCases` and `tabCases`, comparing the WHOLE result. #EXP-2171: THE ROUTE KEY is `repositories.slug` (route `/t/$teamSlug/repos/$slug`; synced in the repositories shape, the 34th), unique per team, set by the server (the `populate_repository_slug` trigger): the full name's last segment lowercased, every run of characters outside [a-z0-9._-] one `-`, trimmed of `-`, at most 100, `repo` when empty; when the team already holds that slug, the WHOLE `owner/name` slugged the same way; still taken, that plus `-` and the id's first 8. A client resolves a slug ONLY against the synced rows' `slug` (never the name's last segment). The repository's sidebar row, its menu and New › Repository: sidebar-tree.json, sidebar-menus.json. NEW › REPOSITORY (#EXP-2171, owners; sidebar-tree.json THE NEW LIST): ONE page titled `copy.new.title`, the Settings › Repositories Add dialog's choice as a page: `ChoiceTiles` `copy.new.hosted` (+ `hostedHint`, FIRST and preselected) | `copy.new.github` (+ `githubHint`). Hosted: `Input` `copy.add.name`, `Input` `copy.new.description` (optional), `Select` `copy.add.defaultBranch`, `SettingsRow` + `Switch` `copy.new.runCi` (on by default: our CI, repositories configure_ci), `SettingsRow` `copy.new.sync` + `Select` over `repoSyncModes({mode: none, empty: true})` (#EXP-2176: Off, Mirror to GitHub, Import once) revealing the Settings tab's `copy.settings.syncUrl` and, when `repoSyncNeedsToken`, `copy.settings.syncToken` (created with `sync {mode, url, token}`: a mirror pushes on every change from then on, an import fills the new repository), `FormActions` (`copy.add.cancel` / `copy.new.create`). GitHub: today's connect list (the repository picker) with `copy.new.link`; with no GitHub connection the `copy.new.connectGithub` step in its place. A created repository opens its page; a failure is a toast, an invalid name inline. The Settings › Repositories Add stays. SETTINGS gains, for its managers (owners, the sharer), a last row `copy.settings.remove` whose action pill (the prompt's destructive label) opens prompts.json `remove-repository`; done = back to Settings › Repositories. #EXP-2227 (code-view.json): the tabs are Code, Pull requests, Commits, Runs, Branches, Settings; `repoTab(param, hasCommits)`: a known tab = itself, else Code, except Pull requests when the repository is known to have no commit (`hasCommits` false: refs loaded and empty; null = not known yet = Code). On phones the switcher scrolls sideways. Code and Commits are code-view.json's trees; the routes `/t/$teamSlug/repos/$slug/{tree,blob,blame,find,commits}/…` open them. #EXP-2738 (Danny 2026-12-12: `/t/exponential/repos/exponential/pulls/106` opened the GitHub repo `Niach/exponential`, which took the slug `exponential`, so the hosted PR 'did not exist'): A HOSTED PR'S URL (`ecodePullUrl`, the PR's stored key, rewritten only by a repository rename, #EXP-2745) names the repo by its FULL NAME, not its slug. `pullLinkRepo(repos, teamSlug, name)` (`pullLinkCases`, expected = the slug or null) resolves `/t/<team>/repos/<name>/pulls/<n>`: the team's hosted (`ecode`) repo whose full name is `<team>/<name>`, else its ONE hosted repo whose full name's last segment is `<name>` (a renamed team), else the repo whose slug is `<name>`; the route then redirects to the canonical `/t/<team>/repos/<slug>?tab=pulls`. Web route today; app-link.json's repo routes reuse it ×4. #EXP-2742 (inline-refs.json, app-link.json `pull`): A PR LINK FOCUSES ITS ROW. `/t/<team>/repos/<name>/pulls/<n>` (and a `~/repos/<name>/pulls/<n>` chip) opens the repo page on Pull requests with `?pr=<n>`: `repoPrFocus(prs, focus)` (`focusCases`, expected = {rows: the rows' identifiers in order, focus: the focused row's index or null}) = `repoPrTree(prs)`, plus, when `focus` names a PR of the repository that is not live (merged or closed), that PR's row (built as a live row is, depth 0) LAST; `focus` = the index of the row whose number is `focus`, null when none (no such PR, or `focus` null). The focused row wears the PR list's `active` wash and scrolls into view (centred) once on open; a press elsewhere keeps it. `repoLinkRepo(repos, teamSlug, name)` (repo-page.ts; inline-refs.json) = the synced repository whose slug is `name`, else `pullLinkRepo`: every repo route (`/t/<team>/repos/<name>…`) resolves its repository this way, the PR route by `pullLinkRepo`.",
   "tabs": [
     {
       "id": "code",
@@ -755,6 +755,322 @@
       "teamSlug": "z",
       "linkName": "app",
       "expected": "app"
+    },
+    {
+      "name": "nothing matches",
+      "repos": [
+        {
+          "slug": "tools",
+          "fullName": "acme/tools",
+          "provider": "ecode"
+        }
+      ],
+      "teamSlug": "acme",
+      "linkName": "missing",
+      "expected": null
+    }
+  ],
+  "focusCases": [
+    {
+      "name": "a live PR focuses its row in the tree",
+      "prs": [
+        {
+          "id": "a",
+          "number": 10,
+          "title": "PR 10",
+          "head": "exp/a",
+          "base": "main",
+          "state": "open",
+          "checksState": "none"
+        },
+        {
+          "id": "b",
+          "number": 11,
+          "title": "PR 11",
+          "head": "exp/b",
+          "base": "exp/a",
+          "state": "open",
+          "checksState": "none"
+        },
+        {
+          "id": "m",
+          "number": 7,
+          "title": "PR 7",
+          "head": "exp/m",
+          "base": "main",
+          "state": "merged",
+          "checksState": "none"
+        },
+        {
+          "id": "c",
+          "number": 8,
+          "title": "PR 8",
+          "head": "exp/c",
+          "base": "main",
+          "state": "closed",
+          "checksState": "none"
+        }
+      ],
+      "focus": 11,
+      "expected": {
+        "rows": [
+          "#10",
+          "#11"
+        ],
+        "focus": 1
+      }
+    },
+    {
+      "name": "a merged PR shows last and focused",
+      "prs": [
+        {
+          "id": "a",
+          "number": 10,
+          "title": "PR 10",
+          "head": "exp/a",
+          "base": "main",
+          "state": "open",
+          "checksState": "none"
+        },
+        {
+          "id": "b",
+          "number": 11,
+          "title": "PR 11",
+          "head": "exp/b",
+          "base": "exp/a",
+          "state": "open",
+          "checksState": "none"
+        },
+        {
+          "id": "m",
+          "number": 7,
+          "title": "PR 7",
+          "head": "exp/m",
+          "base": "main",
+          "state": "merged",
+          "checksState": "none"
+        },
+        {
+          "id": "c",
+          "number": 8,
+          "title": "PR 8",
+          "head": "exp/c",
+          "base": "main",
+          "state": "closed",
+          "checksState": "none"
+        }
+      ],
+      "focus": 7,
+      "expected": {
+        "rows": [
+          "#10",
+          "#11",
+          "#7"
+        ],
+        "focus": 2
+      }
+    },
+    {
+      "name": "a closed PR too",
+      "prs": [
+        {
+          "id": "a",
+          "number": 10,
+          "title": "PR 10",
+          "head": "exp/a",
+          "base": "main",
+          "state": "open",
+          "checksState": "none"
+        },
+        {
+          "id": "b",
+          "number": 11,
+          "title": "PR 11",
+          "head": "exp/b",
+          "base": "exp/a",
+          "state": "open",
+          "checksState": "none"
+        },
+        {
+          "id": "m",
+          "number": 7,
+          "title": "PR 7",
+          "head": "exp/m",
+          "base": "main",
+          "state": "merged",
+          "checksState": "none"
+        },
+        {
+          "id": "c",
+          "number": 8,
+          "title": "PR 8",
+          "head": "exp/c",
+          "base": "main",
+          "state": "closed",
+          "checksState": "none"
+        }
+      ],
+      "focus": 8,
+      "expected": {
+        "rows": [
+          "#10",
+          "#11",
+          "#8"
+        ],
+        "focus": 2
+      }
+    },
+    {
+      "name": "an unknown number focuses nothing",
+      "prs": [
+        {
+          "id": "a",
+          "number": 10,
+          "title": "PR 10",
+          "head": "exp/a",
+          "base": "main",
+          "state": "open",
+          "checksState": "none"
+        },
+        {
+          "id": "b",
+          "number": 11,
+          "title": "PR 11",
+          "head": "exp/b",
+          "base": "exp/a",
+          "state": "open",
+          "checksState": "none"
+        },
+        {
+          "id": "m",
+          "number": 7,
+          "title": "PR 7",
+          "head": "exp/m",
+          "base": "main",
+          "state": "merged",
+          "checksState": "none"
+        },
+        {
+          "id": "c",
+          "number": 8,
+          "title": "PR 8",
+          "head": "exp/c",
+          "base": "main",
+          "state": "closed",
+          "checksState": "none"
+        }
+      ],
+      "focus": 99,
+      "expected": {
+        "rows": [
+          "#10",
+          "#11"
+        ],
+        "focus": null
+      }
+    },
+    {
+      "name": "no focus",
+      "prs": [
+        {
+          "id": "a",
+          "number": 10,
+          "title": "PR 10",
+          "head": "exp/a",
+          "base": "main",
+          "state": "open",
+          "checksState": "none"
+        },
+        {
+          "id": "b",
+          "number": 11,
+          "title": "PR 11",
+          "head": "exp/b",
+          "base": "exp/a",
+          "state": "open",
+          "checksState": "none"
+        },
+        {
+          "id": "m",
+          "number": 7,
+          "title": "PR 7",
+          "head": "exp/m",
+          "base": "main",
+          "state": "merged",
+          "checksState": "none"
+        },
+        {
+          "id": "c",
+          "number": 8,
+          "title": "PR 8",
+          "head": "exp/c",
+          "base": "main",
+          "state": "closed",
+          "checksState": "none"
+        }
+      ],
+      "focus": null,
+      "expected": {
+        "rows": [
+          "#10",
+          "#11"
+        ],
+        "focus": null
+      }
+    },
+    {
+      "name": "only a merged PR",
+      "prs": [
+        {
+          "id": "m",
+          "number": 7,
+          "title": "PR 7",
+          "head": "exp/m",
+          "base": "main",
+          "state": "merged",
+          "checksState": "none"
+        }
+      ],
+      "focus": 7,
+      "expected": {
+        "rows": [
+          "#7"
+        ],
+        "focus": 0
+      }
+    }
+  ],
+  "repoLinkCases": [
+    {
+      "name": "the slug wins over a hosted full name",
+      "repos": [
+        {
+          "slug": "exponential",
+          "fullName": "Niach/exponential",
+          "provider": "github"
+        },
+        {
+          "slug": "exponential-exponential",
+          "fullName": "exponential/exponential",
+          "provider": "ecode"
+        }
+      ],
+      "teamSlug": "exponential",
+      "linkName": "exponential",
+      "expected": "exponential"
+    },
+    {
+      "name": "a hosted full name no slug holds",
+      "repos": [
+        {
+          "slug": "engine-1",
+          "fullName": "acme/engine",
+          "provider": "ecode"
+        }
+      ],
+      "teamSlug": "acme",
+      "linkName": "engine",
+      "expected": "engine-1"
     },
     {
       "name": "nothing matches",

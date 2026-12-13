@@ -4,6 +4,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -139,8 +140,11 @@ class AppLinkTest {
         assertTrue(!isAppsListPath("/t/acme/apps/crm/deals/more"))
     }
 
-    private fun expected(link: JsonObject): AppLink {
+    companion object {
+    /** A fixture's `link` object as the [AppLink] it names (inline-refs.json reuses it). */
+    fun expected(link: JsonObject): AppLink {
         fun s(key: String) = link.getValue(key).jsonPrimitive.content
+        fun o(key: String) = link[key]?.jsonPrimitive?.contentOrNull
         return when (val kind = s("kind")) {
             "issue" -> AppLink.Issue(s("teamSlug"), s("boardSlug"), s("identifier"))
             "issueRef" -> AppLink.IssueRef(s("teamSlug"), s("identifier"))
@@ -160,10 +164,16 @@ class AppLinkTest {
                 s("screen"),
                 link.getValue("params").jsonObject.mapValues { it.value.jsonPrimitive.content },
             )
+            "repo" -> AppLink.Repo(s("teamSlug"), s("repo"), o("tab"))
+            "pull" -> AppLink.Pull(s("teamSlug"), s("repo"), link.getValue("number").jsonPrimitive.int)
+            "branch" -> AppLink.Branch(s("teamSlug"), s("repo"), s("ref"))
+            "commit" -> AppLink.Commit(s("teamSlug"), s("repo"), s("sha"))
+            "ciRun" -> AppLink.CiRun(s("teamSlug"), s("runId"), o("jobId"))
             "app" -> AppLink.App(s("path"))
             "external" -> AppLink.External(s("url"))
             "ignore" -> AppLink.Ignore
             else -> error("unknown kind $kind")
         }
     }
+}
 }

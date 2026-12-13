@@ -50,8 +50,18 @@ sealed interface LinkDestination {
     data class AppRun(val appId: String) : LinkDestination
     data class AppScreen(val appId: String, val screen: String, val params: Map<String, String>) : LinkDestination
 
-    /** #EXP-1804 (ci-run.json): THE run page of our own CI (`?job=` rides the uri). */
-    data class CiRun(val runId: String) : LinkDestination
+    /** #EXP-1804 (ci-run.json): THE run page of our own CI (`?job=` rides the
+     *  uri; #EXP-2742 [job] = a `~/ci/<run>?job=` link's own). */
+    data class CiRun(val runId: String, val job: String? = null) : LinkDestination
+
+    /** #EXP-2742 (app-link.json): THE repo page of a synced repository, on
+     *  [tab] or a link's [focus] (a PR, a branch, a commit). */
+    data class Repo(
+        val teamId: String,
+        val repositoryId: String,
+        val tab: String? = null,
+        val focus: com.exponential.app.domain.RepoPage.Focus? = null,
+    ) : LinkDestination
 
     /** #EXP-2172 (ci-page.json): THE CI page (`/ci`, no team). */
     data object CiPage : LinkDestination
@@ -263,6 +273,14 @@ class WebLinkResolver @Inject constructor(
         }
         is AppLink.AppHome -> appIdBySlug(db, teamId, link.appSlug)?.let { LinkDestination.AppRun(it) }
         is AppLink.AppScreen -> appIdBySlug(db, teamId, link.appSlug)?.let { LinkDestination.AppScreen(it, link.screen, link.params) }
+        // #EXP-2742: the in-app repo page, never GitHub. A PR link names its
+        // repository by pullLinkRepo (#EXP-2738), the rest by repoLinkRepo.
+        is AppLink.Repo -> repoDestination(db, teamId, link.teamSlug, link.repo, byFullName = false, tab = link.tab, focus = null)
+        is AppLink.Pull -> repoDestination(db, teamId, link.teamSlug, link.repo, byFullName = true, tab = null, focus = com.exponential.app.domain.RepoPage.Focus.Pull(link.number))
+        is AppLink.Branch -> repoDestination(db, teamId, link.teamSlug, link.repo, byFullName = false, tab = null, focus = com.exponential.app.domain.RepoPage.Focus.Branch(link.ref))
+        is AppLink.Commit -> repoDestination(db, teamId, link.teamSlug, link.repo, byFullName = false, tab = null, focus = com.exponential.app.domain.RepoPage.Focus.Commit(link.sha))
+        // #EXP-1804 (ci-run.json): THE run page, the job selected.
+        is AppLink.CiRun -> db.ciRunDao().getById(link.runId)?.takeIf { it.teamId == teamId }?.let { LinkDestination.CiRun(it.id, link.jobId) }
         // #EXP-2549: a settings sub-page path (`/t/<team>/settings/<id>/<sub>`).
         is AppLink.App -> if (settingsTarget(link.path, db, teamId, userId) != null) {
             settingsDestination(db, teamId, appLinkTeam(link), link.path, userId, accountId)
@@ -272,6 +290,27 @@ class WebLinkResolver @Inject constructor(
             else -> db.ciRunDao().getById(ci.second)?.takeIf { it.teamId == teamId }?.let { LinkDestination.CiRun(it.id) }
         }
         is AppLink.External, AppLink.Ignore -> null
+    }
+
+    /** #EXP-2742: the repo page of the team's synced repository [name] names. */
+    private suspend fun repoDestination(
+        db: com.exponential.app.data.db.ExponentialDatabase,
+        teamId: String,
+        teamSlug: String,
+        name: String,
+        byFullName: Boolean,
+        tab: String?,
+        focus: com.exponential.app.domain.RepoPage.Focus?,
+    ): LinkDestination? {
+        val repos = db.repositoryDao().observeByTeam(teamId).first().map {
+            com.exponential.app.domain.RepoPage.LinkRepo(it.slug, it.fullName, it.provider, it.id)
+        }
+        val repo = if (byFullName) {
+            com.exponential.app.domain.RepoPage.pullLinkRepo(repos, teamSlug, name)
+        } else {
+            com.exponential.app.domain.RepoPage.repoLinkRepo(repos, teamSlug, name)
+        }
+        return repo?.id?.let { LinkDestination.Repo(teamId, it, tab, focus) }
     }
 
     /** #EXP-2282 (app-link.json `sessionTeamCases`): a session or plan link's

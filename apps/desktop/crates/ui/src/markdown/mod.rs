@@ -49,11 +49,11 @@ pub use autocomplete::{
 pub use blocks::{ContentBlock, RichText};
 pub(crate) use editor::{
     attachment_natural_size, byte_offset_to_position, download_image, placeholder_box,
-    scan_issue_refs, scan_issue_refs_with, scan_mentions, sniff_format, truncate_chip_title, ImageSlot,
+    issue_ref_ranges, issue_ref_ranges_with, mention_ranges, sniff_format, truncate_chip_title, ImageSlot,
     RETRY_AFTER as IMAGE_RETRY_AFTER, CachedImage};
 pub use editor::{ImageCache, IssueChipCache, IssueChipData, MarkdownEditor, RefResolver};
 pub use view::MarkdownView;
-pub(crate) use view::{store_revision, AppMarkdownHost, Callback, DocumentProse};
+pub(crate) use view::{store_revision, AppMarkdownHost, Callback, DocumentProse, InlineWorld};
 pub(crate) use view::open_link_href;
 pub use image_paste::{
     read_any_file, AttachmentFetchStatus, AttachmentTransport, HttpAttachmentTransport, StagedImage, UploadedImage,

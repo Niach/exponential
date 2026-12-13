@@ -49,6 +49,23 @@ sealed interface AppLink {
      *  THE RUN VIEW showing that screen. */
     data class AppScreen(val teamSlug: String, val appSlug: String, val screen: String, val params: Map<String, String>) : AppLink
 
+    /** #EXP-2742: THE repo page, `/t/{team}/repos/{repo}`; [tab] = the query's
+     *  `tab` (null = absent or empty). [repo] = the segment as written (a slug
+     *  or a hosted full-name segment, [repoLinkRepo]). */
+    data class Repo(val teamSlug: String, val repo: String, val tab: String?) : AppLink
+
+    /** #EXP-2742: a PR on the repo page's Pull requests tab. */
+    data class Pull(val teamSlug: String, val repo: String, val number: Int) : AppLink
+
+    /** #EXP-2742: the Code tab on a branch (`tree/<ref…>`). */
+    data class Branch(val teamSlug: String, val repo: String, val ref: String) : AppLink
+
+    /** #EXP-2742: the Commits tab from a commit (7 to 64 hex characters). */
+    data class Commit(val teamSlug: String, val repo: String, val sha: String) : AppLink
+
+    /** #EXP-2742: THE CI run page, [jobId] = the query's `job`. */
+    data class CiRun(val teamSlug: String, val runId: String, val jobId: String?) : AppLink
+
     /** Any other page on this instance, the path as written (query + hash kept). */
     data class App(val path: String) : AppLink
 
@@ -138,6 +155,11 @@ fun appLinkTeam(link: AppLink): String? = when (link) {
     is AppLink.Settings -> link.teamSlug
     is AppLink.AppHome -> link.teamSlug
     is AppLink.AppScreen -> link.teamSlug
+    is AppLink.Repo -> link.teamSlug
+    is AppLink.Pull -> link.teamSlug
+    is AppLink.Branch -> link.teamSlug
+    is AppLink.Commit -> link.teamSlug
+    is AppLink.CiRun -> link.teamSlug
     is AppLink.App -> pathSegments(link.path).takeIf { it.size >= 2 && it[0] == "t" }?.get(1)
     is AppLink.External, AppLink.Ignore -> null
 }
@@ -234,8 +256,39 @@ private fun inAppLink(path: String): AppLink {
             return AppLink.AppScreen(teamSlug = teamSlug, appSlug = a, screen = b, params = screenQueryParams(path))
         }
         if (kind == "apps" && a != null && n == 4) return AppLink.AppHome(teamSlug, a)
+        // #EXP-2742 (inline-refs.json): the repo page, its PRs, branches and
+        // commits, and the CI run page.
+        if (kind == "repos" && a != null) {
+            if (n == 4) return AppLink.Repo(teamSlug, a, queryValue(path, "tab"))
+            if (b == "pulls" && c != null && n == 6 && PR_NUMBER.matches(c)) {
+                c.toIntOrNull()?.let { return AppLink.Pull(teamSlug, a, it) }
+            }
+            if (b == "tree" && n >= 6) return AppLink.Branch(teamSlug, a, segments.subList(5, n).joinToString("/"))
+            if (b == "commits" && c != null && n == 6 && SHA.matches(c)) return AppLink.Commit(teamSlug, a, c)
+        }
+        if (kind == "ci" && a != null && n == 4) return AppLink.CiRun(teamSlug, a, queryValue(path, "job"))
     }
     return AppLink.App(path)
+}
+
+private val PR_NUMBER = Regex("^[1-9][0-9]*$")
+private val SHA = Regex("^[0-9A-Fa-f]{7,64}$")
+
+/** #EXP-2742: one query value (`tab`, `job`), the last repeat winning; null
+ *  when absent or empty. */
+private fun queryValue(path: String, key: String): String? {
+    val q = path.indexOf('?')
+    if (q < 0) return null
+    val h = path.indexOf('#', q)
+    val query = if (h < 0) path.substring(q + 1) else path.substring(q + 1, h)
+    var found: String? = null
+    for (pair in query.split('&')) {
+        val eq = pair.indexOf('=')
+        if (strictDecode(if (eq < 0) pair else pair.substring(0, eq)) == key) {
+            found = if (eq < 0) "" else strictDecode(pair.substring(eq + 1))
+        }
+    }
+    return found?.takeIf { it.isNotEmpty() }
 }
 
 /** `encodeURIComponent`: UTF-8, everything but `A-Za-z0-9-_.!~*'()` percent-encoded. */

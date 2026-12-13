@@ -20,6 +20,7 @@ use serde_json::Value;
 use sync::Store;
 
 use crate::navigation::{self, Screen};
+use crate::settings::repo_page::RepoFocus;
 use crate::settings::SettingsSection;
 
 /// Where an in-app link lands.
@@ -36,6 +37,8 @@ enum Landing {
     },
     /// `None` = the Settings root.
     Settings(Option<SettingsSection>),
+    /// #EXP-2742: THE repo page, on a tab or a link's PR, branch or commit.
+    Repo { repository_id: String, focus: crate::settings::repo_page::RepoFocus },
 }
 
 /// What a link's target is on this client.
@@ -179,10 +182,12 @@ pub(crate) fn markdown_attachment(href: &str, cx: &App) -> Option<eui_gpui::host
     Some(eui_gpui::host::MarkdownAttachment { kind: kind.into(), name: row.filename.filter(|n| !n.is_empty()).unwrap_or_else(|| "Attachment".into()) })
 }
 
-/// #EXP-1674: the `#IDENT` refs of `text` that resolve in `team_id` (`None` =
-/// the active team) as the host's `text_links`; `None` = no link.
+/// #EXP-1674 / #EXP-2742: a `hostLinks` Text's links (a Row subtitle, a
+/// card) by THE tokenizer ([`domain::inline_refs::inline_text_links`]): every
+/// token a plain link, a `#IDENT` that resolves in `team_id` (`None` = the
+/// active team) through its OWN team (#EXP-2079); `None` = no link.
 pub(crate) fn issue_text_links(text: &str, team_id: Option<&str>, cx: &App) -> Option<Vec<TextLink>> {
-    if !text.contains('#') {
+    if !text.contains(['#', '~', ':']) {
         return None;
     }
     let team_id = match team_id {
@@ -193,32 +198,15 @@ pub(crate) fn issue_text_links(text: &str, team_id: Option<&str>, cx: &App) -> O
         }
     };
     let team = team_slug_by_id(&team_id, cx)?;
-    let mut segments = Vec::new();
-    let mut at = 0;
-    for token in crate::markdown::scan_issue_refs(text) {
-        let identifier = &text[token.start + 1..token.end];
-        let Some((_, board_id)) = issue_by_identifier(&team_id, identifier, cx) else {
-            continue;
-        };
-        // #EXP-2079 (`assistant.chatTeams` (6)): an issue links through its
-        // OWN team (a chat teams key reads several).
+    let team_of = |identifier: &str| -> Option<String> {
+        let (_, board_id) = issue_by_identifier(&team_id, identifier, cx)?;
         let own = Store::try_global(cx)
             .and_then(|store| store.collections().boards.read(cx).get(&board_id).map(|board| board.team_id.clone()))
             .and_then(|team_id| team_slug_by_id(&team_id, cx));
-        let Some(href) = expand_team_link(&format!("~/issues/{identifier}"), Some(own.as_deref().unwrap_or(&team))) else { continue };
-        if token.start > at {
-            segments.push(TextLink { text: text[at..token.start].to_string(), href: None, chip: None });
-        }
-        segments.push(TextLink { text: text[token.clone()].to_string(), href: Some(href), chip: None });
-        at = token.end;
-    }
-    if segments.is_empty() {
-        return None;
-    }
-    if at < text.len() {
-        segments.push(TextLink { text: text[at..].to_string(), href: None, chip: None });
-    }
-    Some(segments)
+        Some(own.unwrap_or_else(|| team.clone()))
+    };
+    let links = domain::inline_refs::inline_text_links(text, &link_origin(cx), Some(&team), team_of)?;
+    Some(links.into_iter().map(|(text, href)| TextLink { text, href, chip: None }).collect())
 }
 
 /// THE opener. `team_slug` = the surface's team; `None` = the active team's.
@@ -356,7 +344,12 @@ fn link_team(link: &AppLink) -> Option<String> {
         | AppLink::Devices { team_slug }
         | AppLink::Settings { team_slug, .. }
         | AppLink::AppHome { team_slug, .. }
-        | AppLink::AppScreen { team_slug, .. } => Some(team_slug.clone()),
+        | AppLink::AppScreen { team_slug, .. }
+        | AppLink::Repo { team_slug, .. }
+        | AppLink::Pull { team_slug, .. }
+        | AppLink::Branch { team_slug, .. }
+        | AppLink::Commit { team_slug, .. }
+        | AppLink::CiRun { team_slug, .. } => Some(team_slug.clone()),
         AppLink::App { path } => app_path_team(path),
         AppLink::External { .. } | AppLink::Ignore => None,
     }
@@ -368,20 +361,6 @@ fn found(screen: Screen) -> Target {
 
 /// The link's target in `team_id` (`None` = no team of the viewer's).
 fn resolve(link: &AppLink, team_id: Option<&str>, cx: &App) -> Target {
-    // #EXP-1804: a CI run (every check's `details_url` our CI writes) opens
-    // its page here when the run is the team's synced one.
-    if let AppLink::App { path } = link {
-        if let Some(ci) = domain::ci_run::ci_run_link(path) {
-            let synced = team_id.is_some_and(|team_id| {
-                Store::try_global(cx).is_some_and(|store| {
-                    store.collections().ci_runs.read(cx).get(&ci.run_id).is_some_and(|run| run.team_id.as_deref().is_none_or(|team| team == team_id))
-                })
-            });
-            if synced {
-                return found(Screen::CiRun { run_id: ci.run_id, job: ci.job_id });
-            }
-        }
-    }
     // Every other page of this instance: this client has no screen for it.
     if matches!(link, AppLink::App { .. }) {
         return Target::WebOnly;
@@ -468,7 +447,45 @@ fn resolve(link: &AppLink, team_id: Option<&str>, cx: &App) -> Target {
             },
             cx,
         ),
+        // #EXP-1804 + #EXP-2742: THE CI run page, the job selected, when
+        // the run is the team's synced one.
+        AppLink::CiRun { run_id, job_id, .. } => {
+            let synced = Store::try_global(cx).is_some_and(|store| {
+                store.collections().ci_runs.read(cx).get(run_id).is_some_and(|run| run.team_id.as_deref().is_none_or(|team| team == team_id))
+            });
+            if synced {
+                found(Screen::CiRun { run_id: run_id.clone(), job: job_id.clone() })
+            } else {
+                Target::NotFound(None)
+            }
+        }
+        // #EXP-2742 (app-link.json OPENING): THE repo page of a synced
+        // repository of the team, never GitHub. A PR link names its
+        // repository by `pullLinkRepo` (#EXP-2738), the others by
+        // `repoLinkRepo` (the slug first).
+        AppLink::Repo { repo, tab, .. } => repo_target(repo, false, team_id, RepoFocus::Tab(tab.clone()), cx),
+        AppLink::Pull { repo, number, .. } => repo_target(repo, true, team_id, RepoFocus::Pull(*number as i64), cx),
+        AppLink::Branch { repo, git_ref, .. } => repo_target(repo, false, team_id, RepoFocus::Branch(git_ref.clone()), cx),
+        AppLink::Commit { repo, sha, .. } => repo_target(repo, false, team_id, RepoFocus::Commit(sha.clone()), cx),
         AppLink::App { .. } | AppLink::External { .. } | AppLink::Ignore => Target::NotFound(None),
+    }
+}
+
+/// #EXP-2742: the repository of `team_id` a link names (`by_pull` = by
+/// [`domain::repo_page::pull_link_repo`], else `repo_link_repo`).
+fn repo_target(name: &str, by_pull: bool, team_id: &str, focus: RepoFocus, cx: &App) -> Target {
+    let Some(store) = Store::try_global(cx) else { return Target::NotFound(None) };
+    let rows: Vec<domain::rows::RepositoryRow> = store.collections().repositories.read(cx).iter().filter(|repo| repo.team_id == team_id).cloned().collect();
+    let repos: Vec<domain::repo_page::PullLinkRepo> = rows.iter().map(link_repo).collect();
+    let team_slug = team_slug_by_id(team_id, cx).unwrap_or_default();
+    let found = if by_pull {
+        domain::repo_page::pull_link_repo(&repos, &team_slug, name, domain::repo_page::pull_link_key)
+    } else {
+        domain::repo_page::repo_link_repo(&repos, &team_slug, name, domain::repo_page::pull_link_key)
+    };
+    match found.and_then(|repo| repos.iter().position(|r| std::ptr::eq(r, repo))) {
+        Some(index) => Target::Found(Landing::Repo { repository_id: rows[index].id.clone(), focus }),
+        None => Target::NotFound(None),
     }
 }
 
@@ -536,6 +553,10 @@ fn land(landing: Landing, window: &mut Window, cx: &mut App) {
         }
         // #EXP-2549: Settings is the window's dialog (eDE too: over the
         // page the link was followed from).
+        Landing::Repo { repository_id, focus } => {
+            crate::settings::repo_page::request_focus(&repository_id, focus, cx);
+            navigation::navigate(window, cx, Screen::Repository { repository_id });
+        }
         Landing::Settings(section) => {
             if let Some(section) = section {
                 crate::sidebar::select_settings_section(window, cx, section);
@@ -545,51 +566,144 @@ fn land(landing: Landing, window: &mut Window, cx: &mut App) {
     }
 }
 
-/// #EXP-1674 (prose-links.json): agent prose with its bare in-app URLs
-/// rewritten to their chips, in `team_id`'s scope. Display text only.
-pub(crate) fn chip_prose_links(text: &str, team_id: Option<&str>, cx: &App) -> String {
-    use domain::prose_links::{chip_bare_app_links, ProseChipKind};
-    if !text.contains("://") {
-        return text.to_string();
+/// #EXP-2742 (inline-refs.json `world`): what the viewer has SYNCED in
+/// `team_id`'s scope (a chat teams key reads several, #EXP-2079), for THE
+/// tokenizer's chips. `issue` answers through `resolver` (the view's memo).
+pub(crate) struct StoreWorld<'a> {
+    pub team_id: String,
+    pub resolver: Option<crate::markdown::RefResolver>,
+    /// Without a `resolver`, issues resolve against the store (else they
+    /// stay text: a view that resolves nothing).
+    pub fallback: bool,
+    pub cx: &'a App,
+}
+
+impl StoreWorld<'_> {
+    /// #EXP-2079: the rows of the chat teams, plus the viewer's own rows of
+    /// a team they do not sync (the Assistant and its conversation).
+    fn in_scope(&self, row_team: &str) -> bool {
+        domain::agent_settings::chat_teams_has(&self.team_id, row_team)
+            || (self.team_id.contains(domain::agent_settings::CHAT_TEAMS_SEPARATOR) && team_slug_by_id(row_team, self.cx).is_none())
     }
-    let Some(team_id) = team_id else {
+
+    fn repository_rows(&self) -> Vec<domain::rows::RepositoryRow> {
+        let Some(store) = Store::try_global(self.cx) else { return Vec::new() };
+        let repos = store.collections().repositories.read(self.cx);
+        repos.iter().filter(|repo| domain::agent_settings::chat_teams_has(&self.team_id, &repo.team_id)).cloned().collect()
+    }
+}
+
+/// A repository row as the link resolvers read it (a missing slug = none).
+pub(crate) fn link_repo(repo: &domain::rows::RepositoryRow) -> domain::repo_page::PullLinkRepo {
+    domain::repo_page::PullLinkRepo {
+        slug: repo.slug.clone().unwrap_or_default(),
+        full_name: repo.full_name.clone(),
+        provider: repo.provider.clone().unwrap_or_else(|| "github".to_string()),
+    }
+}
+
+impl domain::inline_refs::InlineRefWorld for StoreWorld<'_> {
+    fn issue(&self, identifier: &str) -> Option<(String, String)> {
+        let resolver = match &self.resolver {
+            Some(resolver) => resolver.clone(),
+            None if self.fallback && Store::try_global(self.cx).is_some() => crate::markdown::RefResolver::from_store(self.team_id.clone()),
+            None => return None,
+        };
+        (resolver.issue_chip)(identifier, self.cx).map(|chip| (identifier.to_string(), chip.title))
+    }
+
+    fn member(&self, email: &str) -> Option<String> {
+        let resolver = self.resolver.as_ref()?;
+        (resolver.member_name)(email, self.cx)
+    }
+
+    fn session(&self, id: &str) -> Option<Option<String>> {
+        crate::session_data::session(id, self.cx).filter(|row| row.team_id.as_deref().is_some_and(|team| self.in_scope(team))).map(|row| row.title)
+    }
+
+    fn board(&self, slug: &str) -> Option<String> {
+        let store = Store::try_global(self.cx)?;
+        let boards = store.collections().boards.read(self.cx);
+        boards
+            .iter()
+            .find(|board| domain::agent_settings::chat_teams_has(&self.team_id, &board.team_id) && board.slug.as_deref().is_some_and(|s| s.eq_ignore_ascii_case(slug)))
+            .map(|board| board.name.clone())
+    }
+
+    fn agent(&self, id: &str) -> Option<String> {
+        crate::session_data::agent_def(id, self.cx).filter(|row| row.team_id.as_deref().is_some_and(|team| self.in_scope(team))).and_then(|row| row.name)
+    }
+
+    fn repos(&self) -> Vec<domain::repo_page::PullLinkRepo> {
+        self.repository_rows().iter().map(link_repo).collect()
+    }
+
+    fn pull(&self, repo: &domain::repo_page::PullLinkRepo, number: u64) -> Option<domain::inline_refs::InlinePull> {
+        let id = self.repository_rows().into_iter().find(|row| link_repo(row) == *repo)?.id;
+        let store = Store::try_global(self.cx)?;
+        let pulls = store.collections().pull_requests.read(self.cx);
+        let pull = pulls.iter().find(|pull| pull.repository_id.as_deref() == Some(id.as_str()) && pull.number == Some(number as i64))?;
+        Some(domain::inline_refs::InlinePull { title: pull.title.clone(), state: pull.state.clone().unwrap_or_default() })
+    }
+
+    fn ci_run(&self, id: &str) -> Option<domain::inline_refs::InlineCiRun> {
+        let store = Store::try_global(self.cx)?;
+        let collections = store.collections();
+        let runs = collections.ci_runs.read(self.cx);
+        let run = runs.get(id).filter(|run| run.team_id.as_deref().is_none_or(|team| self.in_scope(team)))?;
+        let jobs = collections.ci_jobs.read(self.cx);
+        let jobs: Vec<domain::rows::CiJobRow> = jobs.in_group(&run.id).cloned().collect();
+        Some(domain::inline_refs::InlineCiRun {
+            name: run.name.clone(),
+            number: run.number.unwrap_or(0),
+            status: domain::ci_run::ci_run_status(&run.state, run.conclusion.as_deref(), &jobs),
+        })
+    }
+
+    fn ci_job(&self, id: &str) -> Option<domain::inline_refs::InlineCiJob> {
+        let store = Store::try_global(self.cx)?;
+        let jobs = store.collections().ci_jobs.read(self.cx);
+        let job = jobs.get(id).filter(|job| job.team_id.as_deref().is_none_or(|team| self.in_scope(team)))?;
+        Some(domain::inline_refs::InlineCiJob {
+            run_id: job.run_id.clone(),
+            name: job.check.clone(),
+            status: domain::ci_run::ci_job_status(&job.status, job.conclusion.as_deref()),
+        })
+    }
+}
+
+/// #EXP-2742 (inline-refs.json `proseCases`): read-only markdown with every
+/// bare app URL that chips rewritten to its `~/` shorthand, in `team_id`'s
+/// scope. Display text only.
+pub(crate) fn inline_app_urls(text: &str, team_id: Option<&str>, cx: &App) -> String {
+    let Some(team_id) = team_id.filter(|_| text.contains("://")) else {
         return text.to_string();
     };
     if Store::try_global(cx).is_none() {
         return text.to_string();
     }
     let team = team_slug_by_id(team_id, cx);
-    let chips = crate::markdown::RefResolver::from_store(team_id.to_string()).issue_chip;
-    // #EXP-2079: the rows of the chat teams, plus the viewer's own rows of a
-    // team they do not sync (the Assistant and its conversation).
-    let in_scope = |row_team: &str| {
-        domain::agent_settings::chat_teams_has(team_id, row_team)
-            || (team_id.contains(domain::agent_settings::CHAT_TEAMS_SEPARATOR) && team_slug_by_id(row_team, cx).is_none())
-    };
-    let resolve = |kind: ProseChipKind, id: &str| -> Option<String> {
-        match kind {
-            ProseChipKind::Issue => (chips)(&id.to_uppercase(), cx).map(|chip| chip.title),
-            ProseChipKind::Board => {
-                let store = Store::try_global(cx)?;
-                let boards = store.collections().boards.read(cx);
-                boards
-                    .iter()
-                    .find(|board| domain::agent_settings::chat_teams_has(team_id, &board.team_id) && board.slug.as_deref().is_some_and(|slug| slug.eq_ignore_ascii_case(id)))
-                    .map(|board| board.name.clone())
-            }
-            ProseChipKind::Session => crate::session_data::session(id, cx)
-                .filter(|row| row.team_id.as_deref().is_some_and(in_scope))
-                .map(|row| row.title.filter(|title| !title.trim().is_empty()).unwrap_or_else(|| "Session".to_string())),
-            ProseChipKind::Agent => crate::session_data::agent_def(id, cx)
-                .filter(|row| row.team_id.as_deref().is_some_and(in_scope))
-                .and_then(|row| row.name),
-        }
-    };
-    chip_bare_app_links(text, &link_origin(cx), team.as_deref(), &resolve)
+    let world = StoreWorld { team_id: team_id.to_string(), resolver: None, fallback: true, cx };
+    domain::inline_refs::inline_app_urls(text, &link_origin(cx), team.as_deref(), &world)
+}
+
+/// #EXP-2742: a surface's team id: `team_id`, else the active window's team.
+pub(crate) fn surface_team_id(team_id: Option<&str>, cx: &App) -> Option<String> {
+    if let Some(team_id) = team_id {
+        return Some(team_id.to_string());
+    }
+    Store::try_global(cx)?;
+    let window = cx.active_window()?;
+    navigation::screen_team_id(&navigation::nav_for_window_id(window.window_id(), cx)?, cx)
+}
+
+/// The slug of the surface team `team_id` (a chat teams key: its first).
+pub(crate) fn chip_team_slug(team_id: &str, cx: &App) -> Option<String> {
+    team_slug_by_id(team_id, cx)
 }
 
 /// The instance origin, no trailing slash; empty when signed out.
-fn link_origin(cx: &App) -> String {
+pub(crate) fn link_origin(cx: &App) -> String {
     let origin = crate::queries::instance_origin(cx);
     origin.as_deref().unwrap_or("").trim_end_matches('/').to_string()
 }

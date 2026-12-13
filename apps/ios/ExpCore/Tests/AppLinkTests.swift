@@ -21,7 +21,7 @@ final class AppLinkTests: XCTestCase {
         return try XCTUnwrap(try JSONSerialization.jsonObject(with: data) as? [String: Any])
     }
 
-    private func expected(_ raw: [String: Any]) throws -> AppLink {
+    static func expected(_ raw: [String: Any]) throws -> AppLink {
         switch try XCTUnwrap(raw["kind"] as? String) {
         case "issue":
             return .issue(
@@ -80,6 +80,36 @@ final class AppLinkTests: XCTestCase {
                 screen: try XCTUnwrap(raw["screen"] as? String),
                 params: try XCTUnwrap(raw["params"] as? [String: String])
             )
+        case "repo":
+            return .repo(
+                teamSlug: try XCTUnwrap(raw["teamSlug"] as? String),
+                repo: try XCTUnwrap(raw["repo"] as? String),
+                tab: raw["tab"] as? String
+            )
+        case "pull":
+            return .pull(
+                teamSlug: try XCTUnwrap(raw["teamSlug"] as? String),
+                repo: try XCTUnwrap(raw["repo"] as? String),
+                number: try XCTUnwrap(raw["number"] as? Int)
+            )
+        case "branch":
+            return .branch(
+                teamSlug: try XCTUnwrap(raw["teamSlug"] as? String),
+                repo: try XCTUnwrap(raw["repo"] as? String),
+                ref: try XCTUnwrap(raw["ref"] as? String)
+            )
+        case "commit":
+            return .commit(
+                teamSlug: try XCTUnwrap(raw["teamSlug"] as? String),
+                repo: try XCTUnwrap(raw["repo"] as? String),
+                sha: try XCTUnwrap(raw["sha"] as? String)
+            )
+        case "ciRun":
+            return .ciRun(
+                teamSlug: try XCTUnwrap(raw["teamSlug"] as? String),
+                runId: try XCTUnwrap(raw["runId"] as? String),
+                jobId: raw["jobId"] as? String
+            )
         case "app":
             return .app(path: try XCTUnwrap(raw["path"] as? String))
         case "external":
@@ -101,7 +131,7 @@ final class AppLinkTests: XCTestCase {
         for object in cases {
             let name = try XCTUnwrap(object["name"] as? String)
             let href = try XCTUnwrap(object["href"] as? String)
-            let link = try expected(try XCTUnwrap(object["link"] as? [String: Any]))
+            let link = try Self.expected(try XCTUnwrap(object["link"] as? [String: Any]))
             // A case's own `team` wins (null = no team); absent = the fixture's.
             let team = object.keys.contains("team") ? object["team"] as? String : defaultTeam
             XCTAssertEqual(AppLink.classify(href, origin: origin, team: team), link, name)
