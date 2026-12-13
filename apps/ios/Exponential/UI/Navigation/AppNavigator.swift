@@ -198,6 +198,8 @@ extension AppRoute {
     @MainActor static func openingInbox(
         _ sessionId: String, card: NotificationRouting.Card? = nil, accountId: String, deps: AppDependencies
     ) async -> AppRoute {
+        // #EXP-2744: a child this install does not hold loads first.
+        await SessionChildren.shared.ensure(accountId: accountId, ids: [sessionId])
         if card == nil, let messageId = await planPageTarget(sessionId, accountId: accountId, deps: deps) {
             return await openingPlan(sessionId, messageId: messageId, accountId: accountId, deps: deps)
         }
@@ -236,6 +238,7 @@ extension AppRoute {
     @MainActor static func openingPlan(
         _ sessionId: String, messageId: String, accountId: String, deps: AppDependencies
     ) async -> AppRoute {
+        await SessionChildren.shared.ensure(accountId: accountId, ids: [sessionId])
         let session = try? await deps.db.pool(forAccountId: accountId).read { db in
             try SessionEntity.fetchOne(db, key: sessionId)
         }
@@ -289,6 +292,7 @@ extension AppRoute {
 
     /// `opening(_:)` for a session id read from the account's store.
     @MainActor static func openingSession(_ sessionId: String, accountId: String, deps: AppDependencies) async -> AppRoute {
+        await SessionChildren.shared.ensure(accountId: accountId, ids: [sessionId])
         let viewerId = deps.auth.accounts.first { $0.id == accountId }?.userId
         let target = (try? await deps.db.pool(forAccountId: accountId).read { db in
             try InboxRoute.sessionTarget(db: db, sessionId: sessionId, viewerId: viewerId)

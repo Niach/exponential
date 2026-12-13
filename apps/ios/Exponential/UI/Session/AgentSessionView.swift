@@ -77,6 +77,8 @@ struct AgentSessionScreen: View {
         // is kept — the session view observes it from there on.
         .task(id: sessionId) {
             guard row == nil, let pool = try? deps.db.pool(forAccountId: accountId) else { return }
+            // #EXP-2744: a child this install does not hold loads first.
+            await SessionChildren.shared.ensure(accountId: accountId, ids: [sessionId])
             let id = sessionId
             let observation = ValueObservation.tracking { db in
                 try SessionQueries.session(db: db, id: id)

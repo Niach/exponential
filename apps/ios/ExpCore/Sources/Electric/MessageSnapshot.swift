@@ -54,22 +54,6 @@ public struct MessageSnapshot: Sendable {
     /// The inserts of a subset snapshot body (`{metadata, data: [...]}`, or a
     /// bare message array).
     static func rows(_ body: Data) throws -> [MessageEntity] {
-        let parsed = try JSONSerialization.jsonObject(with: body)
-        let items: [Any]
-        if let object = parsed as? [String: Any], let data = object["data"] as? [Any] {
-            items = data
-        } else if let array = parsed as? [Any] {
-            items = array
-        } else {
-            throw URLError(.cannotParseResponse)
-        }
-        return items.compactMap { item in
-            guard let message = item as? [String: Any] else { return nil }
-            let operation = (message["headers"] as? [String: Any])?["operation"] as? String
-            if let operation, operation != "insert" { return nil }
-            guard let value = message["value"] as? [String: Any],
-                  let json = try? JSONSerialization.data(withJSONObject: value) else { return nil }
-            return try? JSONDecoder().decode(MessageEntity.self, from: json)
-        }
+        try SubsetSnapshot.rows(body, as: MessageEntity.self)
     }
 }

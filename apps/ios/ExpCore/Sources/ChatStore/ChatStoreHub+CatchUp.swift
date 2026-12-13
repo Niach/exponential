@@ -216,12 +216,16 @@ extension ChatStoreHub {
         guard let node = lock.withLock({ self.node }) else { return }
         let (db, open) = lock.withLock { (self.db, Array(stores)) }
         var target: (store: ChatStoreBackend, access: ChatStorePageAccess)?
-        for (accountId, store) in open.sorted(by: { $0.key < $1.key }) {
-            guard let pool = db?.poolIfOpen(forAccountId: accountId),
-                  let row = (try? await pool.read({ try SessionEntity.fetchOne($0, key: sessionId) })) ?? nil else { continue }
-            let registry = await node.registry(accountId: accountId)
-            target = (store, Self.access(row: row, peer: peer, registry: registry))
-            break
+        // #EXP-2744: a child no account holds yet loads, then the lookup runs again.
+        for attempt in 0..<2 where target == nil {
+            for (accountId, store) in open.sorted(by: { $0.key < $1.key }) {
+                guard let pool = db?.poolIfOpen(forAccountId: accountId) else { continue }
+                if attempt == 1 { await SessionChildren.shared.ensure(accountId: accountId, ids: [sessionId]) }
+                guard let row = (try? await pool.read({ try SessionEntity.fetchOne($0, key: sessionId) })) ?? nil else { continue }
+                let registry = await node.registry(accountId: accountId)
+                target = (store, Self.access(row: row, peer: peer, registry: registry))
+                break
+            }
         }
         guard let found = target ?? open.first.map({ ($0.value, ChatStorePageAccess.noSuchSession) }) else { return }
         let (store, access) = found

@@ -66,6 +66,11 @@ public final class ShapeClient<T: Codable & Sendable>: Sendable {
     /// Applies one batch and, in the SAME transaction, the offset row the
     /// response advanced to (nil = nothing to persist, EXP-1358).
     private let onMessages: @Sendable ([ShapeMessage<T>], ElectricOffset?) async throws -> Void
+    /// #EXP-2744: the shape is read `log=changes_only`: no snapshot ever
+    /// streams (the rows come from subset snapshots, `SessionChildren`), so
+    /// a fresh stream replaces nothing and calls `onFreshStream` instead.
+    private let changesOnly: Bool
+    private let onFreshStream: (@Sendable () async -> Void)?
 
     private let session: URLSession
 
@@ -77,6 +82,8 @@ public final class ShapeClient<T: Codable & Sendable>: Sendable {
         tokenProvider: @escaping @Sendable () -> String?,
         pool: DatabasePool,
         session: URLSession,
+        changesOnly: Bool = false,
+        onFreshStream: (@Sendable () async -> Void)? = nil,
         onMessages: @escaping @Sendable ([ShapeMessage<T>], ElectricOffset?) async throws -> Void
     ) {
         self.shapeName = shapeName
@@ -87,6 +94,8 @@ public final class ShapeClient<T: Codable & Sendable>: Sendable {
         self.pool = pool
         self.session = session
         self.onMessages = onMessages
+        self.changesOnly = changesOnly
+        self.onFreshStream = onFreshStream
     }
 
     public func run() async throws {
@@ -326,33 +335,9 @@ public final class ShapeClient<T: Codable & Sendable>: Sendable {
         let goLive = wasLive && !confirmFreshness
 
         var components = URLComponents(string: "\(baseUrl)\(urlPath)")!
-        if saved == nil || refetching {
-            // Initial snapshot / post-409 refetch: offset=-1, plus the
-            // replacement handle Electric sent on the 409 (when we have one).
-            var query = [URLQueryItem(name: "offset", value: initialOffset)]
-            if let handle = saved?.handle, !handle.isEmpty {
-                query.append(URLQueryItem(name: "handle", value: handle))
-            }
-            components.queryItems = query
-        } else {
-            var query = [
-                URLQueryItem(name: "offset", value: saved!.offset),
-                URLQueryItem(name: "handle", value: saved!.handle),
-            ]
-            // Only long-poll live once the snapshot completed (up-to-date
-            // seen); catch-up polls stay non-live per the Electric protocol.
-            if goLive {
-                query.append(URLQueryItem(name: "live", value: "true"))
-                // EXP-656: echo back the cursor the previous response handed
-                // us, so a live request is never answered from an
-                // intermediary's cache (desktop parity). No functional effect
-                // behind our own `no-store` shape proxy.
-                if let cursor, !cursor.isEmpty {
-                    query.append(URLQueryItem(name: "cursor", value: cursor))
-                }
-            }
-            components.queryItems = query
-        }
+        components.queryItems = Self.queryItems(
+            saved: saved, goLive: goLive, cursor: cursor, changesOnly: changesOnly
+        )
 
         var request = URLRequest(url: components.url!)
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
@@ -496,8 +481,14 @@ public final class ShapeClient<T: Codable & Sendable>: Sendable {
         // data. Prepend .mustRefetch so applyBatch does DELETE + INSERTs in
         // one transaction — ValueObservation never sees an empty table.
         // A first snapshot (no cursor) replaces the table too.
+        // #EXP-2744: a changes-only stream holds no snapshot to replace
+        // with; its reader reloads its subsets instead.
         if shapeSnapshotReplacesTable(saved) {
-            messages.insert(.mustRefetch, at: 0)
+            if changesOnly {
+                if let onFreshStream { Task { await onFreshStream() } }
+            } else {
+                messages.insert(.mustRefetch, at: 0)
+            }
         }
 
         let inserts = messages.filter { if case .insert = $0 { true } else { false } }.count
@@ -535,6 +526,45 @@ public final class ShapeClient<T: Codable & Sendable>: Sendable {
             shouldPause: !goLive && !sawUpToDate && messages.isEmpty,
             cursor: httpResponse.value(forHTTPHeaderField: "electric-cursor")
         )
+    }
+
+    /// One poll's query: an initial snapshot / post-409 refetch from
+    /// `offset=-1` (with the replacement handle Electric sent on the 409,
+    /// when there is one), else a resume from the saved cursor, live once
+    /// the snapshot completed. #EXP-2744: a changes-only reader says so on
+    /// every request, and starts at the head of the log.
+    static func queryItems(
+        saved: ElectricOffset?, goLive: Bool, cursor: String?, changesOnly: Bool
+    ) -> [URLQueryItem] {
+        var query: [URLQueryItem]
+        if let saved, !saved.needsRefetch {
+            query = [
+                URLQueryItem(name: "offset", value: saved.offset),
+                URLQueryItem(name: "handle", value: saved.handle),
+            ]
+            // Only long-poll live once the snapshot completed (up-to-date
+            // seen); catch-up polls stay non-live per the Electric protocol.
+            if goLive {
+                query.append(URLQueryItem(name: "live", value: "true"))
+                // EXP-656: echo back the cursor the previous response handed
+                // us, so a live request is never answered from an
+                // intermediary's cache (desktop parity). No functional effect
+                // behind our own `no-store` shape proxy.
+                if let cursor, !cursor.isEmpty {
+                    query.append(URLQueryItem(name: "cursor", value: cursor))
+                }
+            }
+        } else {
+            // #EXP-2744: a changes-only stream starts at the log's head
+            // (`now`): from `-1` it would replay every change the shape's log
+            // ever kept (10 MB on a seeded stack of 6k sessions).
+            query = [URLQueryItem(name: "offset", value: changesOnly ? "now" : initialOffset)]
+            if let handle = saved?.handle, !handle.isEmpty {
+                query.append(URLQueryItem(name: "handle", value: handle))
+            }
+        }
+        if changesOnly { query.append(URLQueryItem(name: "log", value: "changes_only")) }
+        return query
     }
 
     /// Whether the persisted offset row already says exactly what the

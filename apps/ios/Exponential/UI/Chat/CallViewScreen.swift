@@ -93,6 +93,7 @@ struct CallViewScreen: View {
 
     private func observe() async {
         guard let pool = try? deps.db.pool(forAccountId: accountId) else { return }
+        await SessionChildren.shared.ensure(accountId: accountId, ids: [sessionId])
         let id = sessionId
         let observation = ValueObservation.tracking { db -> CallViewData? in
             guard let row = try SessionQueries.session(db: db, id: id) else { return nil }

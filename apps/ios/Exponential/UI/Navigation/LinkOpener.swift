@@ -374,7 +374,7 @@ enum LinkOpener {
         case let .session(_, sessionId):
             // EXP-1291: a root (or an id not synced here: the chat screen
             // resolves or says not found) opens its chat, a child its session.
-            let row = await session(sessionId, pool: pool)
+            let row = await session(sessionId, accountId: accountId, pool: pool)
             let landing = await sessionLanding(row, linkTeam: teamId, accountId: accountId, pool: pool, deps: deps)
             let route: AppRoute = if let card {
                 // `?card=`: its chat at that card (THE pending deep link).
@@ -389,7 +389,7 @@ enum LinkOpener {
                 destination: .push(route, over: nil)
             )
         case let .plan(_, sessionId, messageId):
-            let row = await session(sessionId, pool: pool)
+            let row = await session(sessionId, accountId: accountId, pool: pool)
             let landing = await sessionLanding(row, linkTeam: teamId, accountId: accountId, pool: pool, deps: deps)
             return Target(
                 found: landing != nil, teamId: landing ?? teamId,
@@ -641,8 +641,10 @@ enum LinkOpener {
         }) ?? nil
     }
 
-    private static func session(_ id: String, pool: DatabasePool) async -> SessionEntity? {
-        (try? await pool.read { db in
+    /// #EXP-2744: a child this install does not hold loads first.
+    private static func session(_ id: String, accountId: String, pool: DatabasePool) async -> SessionEntity? {
+        await SessionChildren.shared.ensure(accountId: accountId, ids: [id])
+        return (try? await pool.read { db in
             try SessionQueries.session(db: db, id: id)
         }) ?? nil
     }

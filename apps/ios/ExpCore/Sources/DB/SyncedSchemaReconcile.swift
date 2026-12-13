@@ -138,7 +138,15 @@ extension SyncedSchema {
     /// refetches the shape from scratch with an atomic DELETE + reinsert.
     static func markForResync(shape: String, _ db: Database) throws {
         guard try db.tableExists(ElectricOffset.databaseTableName) else { return }
-        try ElectricOffset.refetch(shape: shape).save(db)
+        for reader in readers(of: shape) {
+            try ElectricOffset.refetch(shape: reader).save(db)
+        }
+    }
+
+    /// The shape loops that write a table's rows: #EXP-2744 `sessions` is
+    /// written by its roots' shape and its children's stream.
+    static func readers(of shape: String) -> [String] {
+        shape == "sessions" ? ["session-roots", "session-children"] : [shape]
     }
 
     /// SQLite's column affinity of a declared type (datatype3 §3.1).

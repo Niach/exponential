@@ -289,6 +289,10 @@ enum EntityRefResolver {
         if ref.kind == "list" {
             return await listModel(group, pool: pool, teamIds: teamIds) ?? slim
         }
+        // #EXP-2744: a session preview of a child this install does not hold.
+        if ref.kind == "session" {
+            await SessionChildren.shared.ensure(accountId: accountId, ids: [ref.id])
+        }
         let resolved: EntityPreviewModel? = try? await pool.read { db in
             switch ref.kind {
             case "issue": try issueModel(ref, db: db, teamIds: teamIds)

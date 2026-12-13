@@ -54,6 +54,7 @@ final class ViewingThread {
     private static func storedThread(_ route: AppRoute, deps: AppDependencies) async -> String? {
         switch route {
         case let .agentSession(accountId, sessionId):
+            await SessionChildren.shared.ensure(accountId: accountId, ids: [sessionId])
             let rootId = try? await deps.db.pool(forAccountId: accountId).read { db in
                 try SessionEntity.fetchOne(db, key: sessionId).map { $0.rootId.isEmpty ? $0.id : $0.rootId }
             }

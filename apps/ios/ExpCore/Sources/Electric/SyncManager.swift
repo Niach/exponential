@@ -42,6 +42,7 @@ public final class SyncManager: @unchecked Sendable {
     public init(auth: AuthRepository, db: DatabaseManager) {
         self.auth = auth
         self.db = db
+        SessionChildren.shared.configure(auth: auth, db: db)
     }
 
     public func start() {
@@ -386,11 +387,11 @@ public final class SyncManager: @unchecked Sendable {
     // MARK: - Per-account shape launch
 
     private func launchPipeline(accountId: String, pool: DatabasePool) {
-        logger.info("Launching live shape sync (38 shapes) for account \(accountId, privacy: .public)")
+        logger.info("Launching live shape sync (39 shapes) for account \(accountId, privacy: .public)")
         // A visible "we got past pool open + migrations and started polling"
         // marker in the diagnostics log — the positive counterpart to the
         // fatal path above (§9.1: pipeline launched must never be ambiguous).
-        SyncDebug.shared.log("[pipeline] launched 38 shapes")
+        SyncDebug.shared.log("[pipeline] launched 39 shapes")
         SyncDebug.shared.clearFatal()
 
         let auth = self.auth
@@ -528,10 +529,18 @@ public final class SyncManager: @unchecked Sendable {
         // EXP-1291: the session tree — chats, agents and their
         // sub-sessions (`shared OR user_id = me` within the member's teams),
         // their issues, the Conversation, and the PRs that left `issues`.
+        // #EXP-2744: the ROOTS sync whole (they own only the roots of the
+        // table); the CHILDREN load on demand (`SessionChildren`) and the
+        // `sessions` stream, changes only, keeps the held ones current.
         tasks.append(makeShapeTask(
-            name: "sessions", path: "/api/shapes/sessions", table: "sessions",
+            name: "session-roots", path: "/api/shapes/session-roots", table: "sessions",
             type: SessionEntity.self, accountId: accountId, pool: pool, baseUrl: baseUrl, token: token,
-            session: session
+            session: session, scope: #""parent_id" IS NULL"#
+        ))
+        tasks.append(makeShapeTask(
+            name: "session-children", path: "/api/shapes/sessions", table: "sessions",
+            type: SessionEntity.self, accountId: accountId, pool: pool, baseUrl: baseUrl, token: token,
+            session: session, changesOnly: true
         ))
         tasks.append(makeShapeTask(
             name: "session-issues", path: "/api/shapes/session-issues", table: "session_issues",
@@ -707,9 +716,26 @@ public final class SyncManager: @unchecked Sendable {
         pool: DatabasePool,
         baseUrl: @escaping @Sendable () -> String?,
         token: @escaping @Sendable () -> String?,
-        session: URLSession
+        session: URLSession,
+        scope: String? = nil,
+        changesOnly: Bool = false
     ) -> Task<Void, Never> {
         assert(Self.shapeTables.contains(table), "\(table) missing from SyncManager.shapeTables (#FEED-328)")
+        var onFreshStream: (@Sendable () async -> Void)?
+        if changesOnly {
+            onFreshStream = { await SessionChildren.shared.streamStarted(accountId: accountId) }
+        }
+        let onMessages: @Sendable ([ShapeMessage<T>], ElectricOffset?) async throws -> Void = { messages, offset in
+            // #EXP-2744: a subset snapshot in flight may be older than what
+            // this batch writes into `sessions`.
+            if table == "sessions" {
+                let ids: [String] = messages.compactMap { $0.key.flatMap(electricKeyId) }
+                SessionChildren.shared.streamTouched(accountId: accountId, ids: ids)
+            }
+            try await applyBatch(
+                messages: messages, name: name, table: table, pool: pool, offset: offset, scope: scope
+            )
+        }
         let client = ShapeClient<T>(
             shapeName: name,
             urlPath: path,
@@ -718,9 +744,9 @@ public final class SyncManager: @unchecked Sendable {
             tokenProvider: token,
             pool: pool,
             session: session,
-            onMessages: { messages, offset in
-                try await applyBatch(messages: messages, name: name, table: table, pool: pool, offset: offset)
-            }
+            changesOnly: changesOnly,
+            onFreshStream: onFreshStream,
+            onMessages: onMessages
         )
         return Task {
             do {
@@ -739,9 +765,12 @@ public final class SyncManager: @unchecked Sendable {
 // writer and forced live sync off in the first place. Keep batched.
 // Internal (not private) so the tolerant-apply tests can drive it against a
 // real in-memory pool.
+// #EXP-2744: `scope` = the rows of `table` this shape owns (a SQL predicate,
+// nil = all of them): a refetch replaces only those (`session-roots` owns the
+// roots of `sessions`, the children are `SessionChildren`'s).
 func applyBatch<T: PersistableRecord & Sendable>(
     messages: [ShapeMessage<T>], name: String, table: String, pool: DatabasePool,
-    offset: ElectricOffset? = nil
+    offset: ElectricOffset? = nil, scope: String? = nil
 ) async throws {
     guard !messages.isEmpty || offset != nil else { return }
     try await pool.write { gdb in
@@ -766,7 +795,7 @@ func applyBatch<T: PersistableRecord & Sendable>(
             case .upToDate:
                 break
             case .mustRefetch:
-                try gdb.execute(sql: "DELETE FROM \(table)")
+                try gdb.execute(sql: "DELETE FROM \(table)" + (scope.map { " WHERE \($0)" } ?? ""))
             }
         }
     }

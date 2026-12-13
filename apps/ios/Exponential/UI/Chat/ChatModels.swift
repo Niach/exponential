@@ -21,6 +21,9 @@ final class ChatScreenModel {
     /// Issue ids already on screen when the screen first drew them — an
     /// issue linked AFTER that fades into the strip with a ring once.
     private(set) var seenIssueIds: Set<String>?
+    /// #EXP-2744: the tree's children are still loading (`SessionChildren`):
+    /// the Sessions tab shows its placeholder rows under the ones here.
+    private(set) var treeLoading = false
 
     let rootId: String
     private let accountId: String
@@ -34,6 +37,8 @@ final class ChatScreenModel {
     @ObservationIgnored private var digestSeen = false
     /// #EXP-1380: the chat's message limit widened (Load earlier): reload.
     @ObservationIgnored private var limitObserver: NSObjectProtocol?
+    @ObservationIgnored private var treeTask: Task<Void, Never>?
+    @ObservationIgnored private var treeLoaded = false
 
     init(rootId: String, accountId: String, db: DatabaseManager) {
         self.rootId = rootId
@@ -45,6 +50,7 @@ final class ChatScreenModel {
         // #PERF-9: the root's stored feed tail is read beside the snapshot.
         StoredTailReads.start(accountId: accountId, sessionId: rootId, db: db)
         startObserving()
+        loadTree()
         if limitObserver == nil {
             let rootId = rootId
             limitObserver = NotificationCenter.default.addObserver(
@@ -81,6 +87,25 @@ final class ChatScreenModel {
         clockTask = nil
         missingTask?.cancel()
         missingTask = nil
+        treeTask?.cancel()
+        treeTask = nil
+        treeLoading = false
+    }
+
+    /// #EXP-2744: the tree's children (ended ones included) load when the
+    /// chat opens; the stream keeps them current from there.
+    private func loadTree() {
+        guard !treeLoaded, treeTask == nil else { return }
+        treeLoading = true
+        let accountId = accountId
+        let rootId = rootId
+        treeTask = Task { [weak self] in
+            let done = await SessionChildren.shared.openTree(accountId: accountId, sessionId: rootId)
+            guard !Task.isCancelled, let self else { return }
+            self.treeLoaded = done
+            self.treeLoading = false
+            self.treeTask = nil
+        }
     }
 
     /// A widened message limit is a new snapshot: the observation's first

@@ -382,6 +382,8 @@ struct SessionDetailsBody: View {
 /// opens that session in place.
 struct ChatSessionsTab: View {
     let sessions: [ChatTreeItems.Session]
+    /// #EXP-2744: the tree's children are still loading.
+    var loading = false
     let onOpen: (String) -> Void
 
     var body: some View {
@@ -398,6 +400,9 @@ struct ChatSessionsTab: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("session-sessions-row-\(row.sessionId)")
+                }
+                if loading {
+                    SkeletonRows(rows: 2, dividers: false)
                 }
             }
             .padding(.vertical, 8)

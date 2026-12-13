@@ -40,6 +40,12 @@ final class SessionWaitsModel {
         let values = ValueObservation.tracking { db in try SessionWaitsModel.fetch(db, sessionId: sessionId) }
         do {
             for try await (input, urls) in values.values(in: pool) {
+                // #EXP-2744: a watched session this install does not hold
+                // (an ended child) loads; its row then re-reads here.
+                let watched = input?.watches.filter { $0.kind == .session }.compactMap(\.subjectId) ?? []
+                if !watched.isEmpty {
+                    Task { await SessionChildren.shared.ensure(accountId: accountId, ids: watched) }
+                }
                 self.input = input
                 pullRequestUrls = urls
             }

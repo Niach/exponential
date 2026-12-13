@@ -706,7 +706,7 @@ struct ChatScreen: View {
                 onMenu: canEdit ? { issueId in openMenu(issueId: issueId) } : nil
             )
         case .sessions:
-            ChatSessionsTab(sessions: items(view).sessions) { sessionId in
+            ChatSessionsTab(sessions: items(view).sessions, loading: model?.treeLoading == true) { sessionId in
                 openItem(.session(sessionId))
             }
         case .results:
