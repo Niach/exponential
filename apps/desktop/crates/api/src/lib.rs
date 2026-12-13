@@ -112,6 +112,8 @@ pub mod skills;
 pub mod statuses;
 pub mod steer;
 pub mod token_store;
+// #EXP-2751: the server's tools as the runner core's `Tools` facet.
+pub mod tools;
 pub mod trpc;
 pub mod users;
 /// NEW-67: the member's voice settings (Settings → Voice).

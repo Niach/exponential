@@ -690,7 +690,9 @@ pub(crate) fn register_room(
 ) -> RoomGuard {
     let generation = GENERATION.fetch_add(1, Ordering::Relaxed);
     let live = cmd_tx.upgrade();
-    lock(rooms()).insert(session_id.to_string(), Room { generation, audience, cmd_tx });
+    // #EXP-2751: rooms are keyed `<backend>:<id>` (bare for the primary).
+    let key = room_key(session_id);
+    lock(rooms()).insert(key.clone(), Room { generation, audience, cmd_tx });
     // VAPP-43: the run came back — its stored viewers become live joins.
     let stored = lock(stored_viewers()).remove(session_id);
     if let (Some(viewers), Some(tx)) = (stored, live) {
@@ -698,12 +700,18 @@ pub(crate) fn register_room(
             let _ = tx.send(PublisherCmd::Join(peer));
         }
     }
-    RoomGuard { session_id: session_id.to_string(), generation }
+    RoomGuard { session_id: key, generation }
+}
+
+/// #EXP-2751: a session's publisher room key on this machine
+/// ([`runner_core::backends::local_key`]).
+fn room_key(session_id: &str) -> String {
+    runner_core::backends::local_key(session_id).into_owned()
 }
 
 /// Is a live publisher of `session_id` serving eNet viewers here?
 pub fn has_room(session_id: &str) -> bool {
-    lock(rooms()).contains_key(session_id)
+    lock(rooms()).contains_key(&room_key(session_id))
 }
 
 /// One chat message from `from`, received on `node`. Returns whether it was
@@ -741,7 +749,7 @@ pub fn receive_tunnel(peer: &crate::tunnel::TunnelPeer, user_id: &str, envelope:
 /// leaves the session's feed.
 pub fn close_tunnel(session_id: &str, tunnel_id: &str) {
     let id = PeerId::Tunnel(tunnel_id.to_string());
-    let cmd_tx = lock(rooms()).get(session_id).and_then(|room| room.cmd_tx.upgrade());
+    let cmd_tx = lock(rooms()).get(&room_key(session_id)).and_then(|room| room.cmd_tx.upgrade());
     if let Some(cmd_tx) = cmd_tx {
         let _ = cmd_tx.send(PublisherCmd::Leave(id.clone()));
     }
@@ -773,7 +781,7 @@ fn serve_envelope(
     let mut envelope = envelope;
     let session_id = envelope.session_id.clone();
     let room = lock(rooms())
-        .get(&session_id)
+        .get(&room_key(&session_id))
         .and_then(|room| Some((room.audience.clone(), room.cmd_tx.upgrade()?)));
     // #EDE-108 CATCH-UP: a page that names a device needs no join; it is
     // answered to the asker alone (journal or chat store), never queued to a

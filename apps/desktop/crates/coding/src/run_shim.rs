@@ -126,8 +126,16 @@ mod tests {
         std::fs::write(real.join("systemd-run"), "#!/bin/sh\nfor a in \"$@\"; do printf '%s\\n' \"$a\"; done\n").unwrap();
         std::fs::set_permissions(real.join("systemd-run"), std::fs::Permissions::from_mode(0o755)).unwrap();
         std::fs::write(dir.join("cgroup"), cgroup).unwrap();
+        // Another data dir's shim (a second backend's) bounced back here forever.
+        install(&dir.join("other")).unwrap();
         // The shim's own dir twice (a PATH that names it again) is skipped.
-        let path = format!("{}:{}:{}:/usr/bin:/bin", dir.join("shim").display(), dir.join("shim").display(), real.display());
+        let path = format!(
+            "{}:{}:{}:{}:/usr/bin:/bin",
+            dir.join("shim").display(),
+            dir.join("other").display(),
+            dir.join("shim").display(),
+            real.display()
+        );
         let mut command = std::process::Command::new(&shim);
         command.env_clear().env("PATH", &path).env(CGROUP_FILE_ENV, dir.join("cgroup")).args(args);
         for (key, value) in env {

@@ -935,6 +935,8 @@ impl RotationTracker {
     ) -> Decision {
         // #EXP-2593: only the team's rotation accounts (and the run's own).
         let allowed = rotation_candidates(profiles.to_vec(), &run.allowed, Some(run.account.as_str()));
+        // #EXP-2751: and only the logins this backend may use.
+        let allowed = backend_candidates(allowed, Some(run.account.as_str()));
         let profiles = allowed.as_slice();
         let guard = self.guard(&run.chain_key, now_ms);
         let state = self.chains.entry(run.chain_key.clone()).or_default();
@@ -1146,6 +1148,31 @@ pub fn rotation_candidates(profiles: Vec<ProfileUsage>, allowed: &[String], own:
         .collect()
 }
 
+/// #EXP-2751: the profiles this process's backend may run on (its
+/// [`runner_core::backends::AgentPolicy`], by profile id or the login's
+/// name); the run's `own` login stays, so staying put is always possible.
+/// Every profile outside a restricted worker.
+pub fn backend_candidates(profiles: Vec<ProfileUsage>, own: Option<&str>) -> Vec<ProfileUsage> {
+    backend_candidates_under(&runner_core::backends::agent_policy(), profiles, own)
+}
+
+fn backend_candidates_under(
+    policy: &runner_core::backends::AgentPolicy,
+    profiles: Vec<ProfileUsage>,
+    own: Option<&str>,
+) -> Vec<ProfileUsage> {
+    if policy.is_open() {
+        return profiles;
+    }
+    profiles
+        .into_iter()
+        .filter(|profile| {
+            Some(profile.profile_id.as_str()) == own
+                || policy.allows(profile.agent.id(), &profile.profile_id, Some(profile.name.as_str()))
+        })
+        .collect()
+}
+
 /// EXP-1281: what the switch line calls a login it cannot name.
 const UNNAMED_ACCOUNT: &str = "another account";
 
@@ -1154,6 +1181,24 @@ mod tests {
     use super::*;
 
     const NOW: i64 = 1_000_000;
+
+    /// #EXP-2751: a restricted backend's rotation lands only on its own
+    /// logins (by profile id or name), and the run's own login stays.
+    #[test]
+    fn backend_candidates_keep_only_the_backends_logins() {
+        let profile = |id: &str, name: &str| ProfileUsage { name: name.to_string(), ..profile(id, 0, 0) };
+        let profiles = vec![profile("p1", "work@x.at"), profile("p2", "me@home.at"), profile("p3", "other@x.at")];
+        let ids = |kept: Vec<ProfileUsage>| kept.into_iter().map(|p| p.profile_id).collect::<Vec<_>>();
+        let open = runner_core::backends::AgentPolicy::default();
+        assert_eq!(ids(backend_candidates_under(&open, profiles.clone(), None)), ["p1", "p2", "p3"]);
+        let mut policy = runner_core::backends::AgentPolicy::default();
+        policy.parse_spec("claude=work@x.at,p3").unwrap();
+        assert_eq!(ids(backend_candidates_under(&policy, profiles.clone(), None)), ["p1", "p3"]);
+        assert_eq!(ids(backend_candidates_under(&policy, profiles.clone(), Some("p2"))), ["p1", "p2", "p3"]);
+        let mut codex_only = runner_core::backends::AgentPolicy::default();
+        codex_only.parse_spec("codex=c1").unwrap();
+        assert_eq!(ids(backend_candidates_under(&codex_only, profiles, None)), ["p1", "p2", "p3"]);
+    }
 
     /// #EXP-2593: a walled run of a team moves only onto its team's
     /// rotation accounts, however much room another login has; with none

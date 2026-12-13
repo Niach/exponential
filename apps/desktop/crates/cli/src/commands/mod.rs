@@ -1,5 +1,6 @@
 pub mod account;
 pub mod agents;
+pub mod backends;
 pub mod bundle;
 pub mod code;
 pub mod daemon;

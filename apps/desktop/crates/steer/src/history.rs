@@ -92,7 +92,8 @@ pub fn journal_dir(data_dir: &Path) -> PathBuf {
     data_dir.join("journal")
 }
 
-/// `{data_dir}/journal/{session_id}.jsonl`, or `None` when the id could
+/// `{data_dir}/journal/{key}.jsonl` (#EXP-2751: `key` =
+/// [`runner_core::backends::local_file_key`]), or `None` when the id could
 /// escape that directory. Session ids are server-minted UUIDs, but this path
 /// is built from a RELAY frame (`history_request`), so the id is untrusted
 /// input and is treated as one.
@@ -107,7 +108,10 @@ pub fn journal_path(data_dir: &Path, session_id: &str) -> Option<PathBuf> {
     {
         return None;
     }
-    Some(journal_dir(data_dir).join(format!("{session_id}.jsonl")))
+    // #EXP-2751: the key is this process's (`<backend>~<id>` for every
+    // backend but the primary); an existing journal under the other form
+    // is still this session's.
+    Some(runner_core::backends::session_file(&journal_dir(data_dir), session_id, ".jsonl"))
 }
 
 /// EXP-906: `{data_dir}/journal/{session_id}.diff.json` — the latest worktree
@@ -115,7 +119,7 @@ pub fn journal_path(data_dir: &Path, session_id: &str) -> Option<PathBuf> {
 /// overwritten whole on every snapshot. Same id hygiene as [`journal_path`].
 pub fn diff_sidecar_path(data_dir: &Path, session_id: &str) -> Option<PathBuf> {
     journal_path(data_dir, session_id)?;
-    Some(journal_dir(data_dir).join(format!("{session_id}.diff.json")))
+    Some(runner_core::backends::session_file(&journal_dir(data_dir), session_id, ".diff.json"))
 }
 
 /// The one on-disk shape of the sidecar.

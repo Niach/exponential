@@ -13,6 +13,10 @@ IFS=:
 for dir in $PATH; do
   [ -n "$dir" ] || continue
   [ "$(CDPATH= cd -- "$dir" 2>/dev/null && pwd -P)" = "$here" ] && continue
+  # Another data dir's shim (a second backend's, or a daemon started from
+  # inside a run) does what this one does: handing over to it would bounce
+  # between the two forever.
+  grep -q '^# Exponential #EXP-2351' "$dir/systemd-run" 2>/dev/null && continue
   if [ -f "$dir/systemd-run" ] && [ -x "$dir/systemd-run" ]; then
     real=$dir/systemd-run
     break

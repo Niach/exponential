@@ -327,6 +327,36 @@ impl AuthStore {
         }
     }
 
+    /// #EXP-2751: this store's copy of `account` (a backend's own store,
+    /// mirroring the machine's): the account as given, with `token` (`None`
+    /// = signed out here). Emits the sign-in / sign-out a watcher of this
+    /// store hears. Returns whether anything changed.
+    pub fn mirror(&self, account: &Account, token: Option<&str>) -> Result<bool, ApiError> {
+        let (changed_account, had_token) = {
+            let mut state = self.state.write().unwrap();
+            self.adopt_disk_locked(&mut state);
+            let changed_account = state.accounts.iter().find(|a| a.id == account.id) != Some(account);
+            if changed_account {
+                state.accounts.retain(|a| a.id != account.id);
+                state.accounts.push(account.clone());
+                self.persist_locked(&state);
+            }
+            (changed_account, state.tokens.get(&account.id).cloned())
+        };
+        if had_token.as_deref() == token {
+            return Ok(changed_account);
+        }
+        match token {
+            Some(token) => {
+                self.token_store.set(&account.id, SecretKind::SessionToken, token)?;
+                self.state.write().unwrap().tokens.insert(account.id.clone(), token.to_string());
+                let _ = self.events_tx.send(AuthEvent::SignedIn { account_id: account.id.clone() });
+            }
+            None => self.sign_out(&account.id),
+        }
+        Ok(true)
+    }
+
     /// User-initiated sign-out (§5.10): drop the session token (memory +
     /// secret store), keep the account metadata AND its on-disk sync DB for
     /// offline resume, emit [`AuthEvent::SignedOut`]. Server-side revocation
@@ -554,6 +584,27 @@ mod tests {
             is_admin: Some(false),
             onboarding_completed_at: Some("2026-01-01T00:00:00.000Z".to_string()),
         }
+    }
+
+    /// #EXP-2751: a backend's own store mirrors the machine's sign-in and
+    /// sign-out of its account; an unchanged mirror changes nothing.
+    #[test]
+    fn a_backend_store_mirrors_the_machines_sign_in_and_sign_out() {
+        let (machine_dir, backend_dir) = (TempDir::new("mirror-machine"), TempDir::new("mirror-backend"));
+        let machine = test_store(&machine_dir);
+        let account = machine.sign_in("app.exponential.at", "tok-A", &user()).unwrap();
+        let backend = test_store(&backend_dir);
+        let events = backend.events();
+        assert!(backend.mirror(&account, machine.token(&account.id).as_deref()).unwrap());
+        assert_eq!(events.try_recv().ok(), Some(AuthEvent::SignedIn { account_id: account.id.clone() }));
+        assert_eq!(backend.token(&account.id).as_deref(), Some("tok-A"));
+        assert!(!backend.mirror(&account, Some("tok-A")).unwrap(), "unchanged");
+        // What another process of the backend loads.
+        let reloaded = test_store(&backend_dir);
+        assert_eq!(reloaded.signed_in_accounts(), vec![account.clone()]);
+        assert!(backend.mirror(&account, None).unwrap());
+        assert!(backend.signed_in_accounts().is_empty());
+        assert_eq!(test_store(&backend_dir).accounts(), vec![account]);
     }
 
     /// #EDE-223: a sign-in and a sign-out in another process (its own

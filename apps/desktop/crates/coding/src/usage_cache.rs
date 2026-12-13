@@ -784,7 +784,9 @@ fn refresh_claim_path(data_dir: &Path, agent: &str, profile: &str) -> PathBuf {
             })
             .collect::<String>()
     };
-    data_dir.join(format!("{}-{}.refresh.claim", slug(agent), slug(profile)))
+    // #EXP-2751: the logins are the machine's, so is their refresh claim (a
+    // backend's worker runs on its own data dir).
+    runner_core::backends::machine_dir(data_dir).join(format!("{}-{}.refresh.claim", slug(agent), slug(profile)))
 }
 
 /// Whether an EXISTING claim's contents may be taken over: it is older than

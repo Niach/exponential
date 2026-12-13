@@ -1040,11 +1040,46 @@ pub fn coding_data_dir(cx: &App) -> PathBuf {
         .unwrap_or_else(api::default_data_dir)
 }
 
+/// #EXP-2751: the desktop's backend: the active account as an Exponential
+/// backend, the same value the CLI daemon builds (its work sink and its
+/// tools: the run's MCP key, the team servers, the team skills). Rebuilt
+/// when the account (or its server) changes.
+struct DesktopBackend(Option<(String, String, Arc<backend_exponential::ExponentialBackend>)>);
+
+impl gpui::Global for DesktopBackend {}
+
+/// The active account's [`backend_exponential::ExponentialBackend`]; `None`
+/// when signed out.
+pub fn desktop_backend(cx: &mut App) -> Option<Arc<backend_exponential::ExponentialBackend>> {
+    let account = queries::active_account(cx)?;
+    let trpc = queries::trpc_client(cx)?;
+    let base = trpc.base_url().to_string();
+    if let Some((id, url, backend)) = cx.try_global::<DesktopBackend>().and_then(|cached| cached.0.as_ref()) {
+        if *id == account.id && *url == base {
+            return Some(Arc::clone(backend));
+        }
+    }
+    let auth = Arc::clone(&cx.try_global::<AuthContext>()?.auth);
+    let data_dir = coding_data_dir(cx);
+    let account_id = account.id.clone();
+    let backend = backend_exponential::ExponentialBackend::new(
+        account,
+        auth,
+        Arc::new(trpc),
+        Arc::new(api::token_store::TokenStore::new(data_dir)),
+    );
+    backend.set_device_id(&queries::own_device_id(cx));
+    cx.set_global(DesktopBackend(Some((account_id, base, Arc::clone(&backend)))));
+    Some(backend)
+}
+
 /// Everything `coding::pickup` needs to prepare a session on this machine,
 /// assembled from the signed-in app state. `None` when signed out.
 pub fn build_coding_deps(cx: &mut App) -> Option<CodingDeps> {
     let account = queries::active_account(cx)?;
-    let trpc = Arc::new(queries::trpc_client(cx)?);
+    // #EXP-2751: the account's backend: its client, sink and tools.
+    let backend = desktop_backend(cx)?;
+    let trpc = Arc::clone(backend.trpc());
     let data_dir = coding_data_dir(cx);
     // #EXP-1618: the device's background pusher (once per process).
     coding::auto_push::ensure_started(&data_dir);
@@ -1052,7 +1087,8 @@ pub fn build_coding_deps(cx: &mut App) -> Option<CodingDeps> {
     let settings = hub.read(cx).settings.clone();
     Some(CodingDeps {
         // #EXP-2750: the pickup's and the launch's sink (the account's client).
-        work: Arc::clone(&trpc) as Arc<dyn runner_core::WorkSink>,
+        work: backend.work(),
+        tools: backend as Arc<dyn runner_core::backend::Tools>,
         trpc,
         token_store: Arc::new(api::token_store::TokenStore::new(data_dir.clone())),
         account_id: account.id,

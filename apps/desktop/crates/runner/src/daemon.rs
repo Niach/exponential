@@ -32,6 +32,7 @@ use coding::LaunchOptions;
 use steer::{ControlApi, DeviceIdentity};
 
 use crate::context::{self, Ctx};
+use runner_core::backends::{Worker, WorkerMode};
 use crate::launch;
 use crate::registry;
 use crate::device_commands::live_run_accounts;
@@ -321,23 +322,70 @@ fn trim_allocator() {}
 /// How often the worker returns freed memory ([`trim_allocator`]).
 const TRIM_EVERY: Duration = Duration::from_secs(30);
 
-/// `exponential daemon` (and a member's space's host): the loop, until a
-/// signal. `label_flag` = its `--label`.
+/// `exponential daemon` on a machine with no backend registry (and a
+/// member's space's host): the loop, until a signal. `label_flag` = its
+/// `--label`.
 pub fn run(label_flag: Option<String>) -> anyhow::Result<ExitCode> {
     tune_allocator();
     let ctx = Arc::new(context::load()?);
+    let exit = run_host(ctx, label_flag, None)?;
+    if exit.restart {
+        // #EXP-2751: the machine's backends changed: the new process hosts
+        // them ([`crate::machine::host`]).
+        crate::self_update::exec_self();
+    }
+    Ok(exit.code)
+}
+
+/// #EXP-2751: the loop as the worker of one registered backend
+/// ([`crate::exponential_kind`]): its status for the host
+/// ([`runner_core::backends::EXIT_OK`] / `EXIT_RESTART`).
+pub fn run_backend(ctx: Ctx, worker: &Worker) -> anyhow::Result<u8> {
+    tune_allocator();
+    let exit = run_host(Arc::new(ctx), worker.label.clone(), Some(worker))?;
+    Ok(match (exit.restart, worker.mode) {
+        (false, _) => runner_core::backends::EXIT_OK,
+        (true, WorkerMode::Managed) => runner_core::backends::EXIT_RESTART,
+        (true, WorkerMode::Sole) => {
+            crate::self_update::exec_self();
+            runner_core::backends::EXIT_OK
+        }
+    })
+}
+
+/// How [`run_host`] ended.
+struct HostExit {
+    code: ExitCode,
+    /// The machine's backends changed under this process: start again.
+    restart: bool,
+}
+
+fn run_host(ctx: Arc<Ctx>, label_flag: Option<String>, worker: Option<&Worker>) -> anyhow::Result<HostExit> {
+    // #EXP-2751: a backend's worker under a host keeps its own pidfile; the
+    // machine's is the host's.
+    let pid_path = worker.map_or_else(|| pidfile(&ctx.data_dir), Worker::pidfile);
+    let running = runner_core::host::live_pid(&pid_path);
     // EXP-1417: an auto-update re-exec is the same daemon, not a LAUNCH, so
     // it never brings back a machine its owner removed.
-    let reexec = daemon_pid(&ctx.data_dir) == Some(std::process::id());
-    if let Some(pid) = daemon_pid(&ctx.data_dir) {
+    let reexec = running == Some(std::process::id());
+    if let Some(pid) = running {
         // Same pid = US, after an auto-update re-exec (exec keeps the pid
         // and the pidfile) — that's a restart, not a second daemon.
         if pid != std::process::id() {
             bail!("A daemon is already running (pid {pid}).");
         }
     }
-    std::fs::write(pidfile(&ctx.data_dir), std::process::id().to_string())
-        .context("write the daemon pidfile")?;
+    if let Some(parent) = pid_path.parent() {
+        std::fs::create_dir_all(parent).context("create the pidfile's dir")?;
+    }
+    std::fs::write(&pid_path, std::process::id().to_string()).context("write the daemon pidfile")?;
+    // #EXP-2751: one of several backends' workers: the machine's chores
+    // (updates on a replaced binary, the shared cargo targets) are shared.
+    let managed = worker.is_some_and(|worker| worker.mode == WorkerMode::Managed);
+    let machine_chores = worker.is_none_or(crate::machine::runs_machine_chores);
+    let binary = crate::self_update::BinaryStamp::now();
+    let mut layout = crate::machine::LayoutWatch::new(worker.map_or_else(|| ctx.data_dir.clone(), |worker| worker.data_dir.clone()), worker);
+    let mut restart = false;
     install_signal_handler();
     // #EXP-2750: this host's stop (a signal, or its backend refusing it).
     let shutdown = runner_core::backend::Shutdown::new();
@@ -790,10 +838,18 @@ pub fn run(label_flag: Option<String>) -> anyhow::Result<ExitCode> {
     // trunk sync, so it offers its clones here. `None` = the first beat.
     let mut last_cargo_gc: Option<Instant> = None;
     let cargo_gc_running = Arc::new(AtomicBool::new(false));
-    while !shutdown_requested() && !shutdown.requested() {
+    while !shutdown_requested() && !shutdown.requested() && !worker.is_some_and(Worker::stop_requested) {
         // The 1 Hz loop: starts and messages arrive on the worker (shape
         // deltas), never here.
         std::thread::sleep(Duration::from_secs(1));
+        // #EXP-2751: the machine's backends changed in a way this process
+        // does not host as it is: stop, and start again as they are.
+        if !space && layout.changed() {
+            log::info!("the machine's backends changed: restarting the daemon");
+            restart = true;
+            shutdown.request();
+            continue;
+        }
 
         if let Some(enet) = enet.as_ref().filter(|_| space) {
             crate::space::report(enet, &mut space_report);
@@ -1025,10 +1081,15 @@ pub fn run(label_flag: Option<String>) -> anyhow::Result<ExitCode> {
                 coding::scope_escapes::sweep(&data_dir, &|session, text| {
                     coding::pickup::device_notice(&*trpc, session, text)
                 });
-                sweep_cargo_targets(&repos_root, &data_dir);
+                // #EXP-2751: the clones are the machine's: one worker sweeps.
+                if machine_chores {
+                    sweep_cargo_targets(&repos_root, &data_dir);
+                }
                 // #EXP-2518: then unused triples, stale DerivedData and ended
                 // sessions' temp dirs while the disk is under the floor.
-                keep_disk(&repos_root, &data_dir);
+                if machine_chores {
+                    keep_disk(&repos_root, &data_dir);
+                }
                 if let Some(open) = open {
                     sweep_stale_worktrees(&repos_root, &data_dir, live, open, &trpc);
                 }
@@ -1309,6 +1370,12 @@ pub fn run(label_flag: Option<String>) -> anyhow::Result<ExitCode> {
             log::info!("update now (web) — applying at once");
             pending_update = Some(PendingUpdate::new(UpdateTrigger::Now));
         }
+        // #EXP-2751: another backend's worker of this machine installed a
+        // new build: this one restarts onto it like after its own install.
+        if managed && pending_update.is_none() && last_update_poll.elapsed() >= Duration::from_secs(60) && binary.replaced() {
+            log::info!("another worker installed a new build: restarting onto it");
+            pending_update = Some(PendingUpdate::new(UpdateTrigger::Scheduled));
+        }
         // Scheduled auto-update check (settings-gated + persisted throttle).
         if !space && pending_update.is_none() && last_update_poll.elapsed() >= Duration::from_secs(60) {
             last_update_poll = Instant::now();
@@ -1418,7 +1485,14 @@ pub fn run(label_flag: Option<String>) -> anyhow::Result<ExitCode> {
             }
             if gate == updater::restart::RestartGate::Now {
                 pending_update = None;
-                match crate::self_update::check_and_install() {
+                let installed = if managed {
+                    // #EXP-2751: one install per machine, whichever worker
+                    // gets there first.
+                    crate::self_update::check_and_install_shared(&layout.machine_dir(), &binary)
+                } else {
+                    crate::self_update::check_and_install()
+                };
+                match installed {
                     Ok(crate::self_update::UpdateOutcome::Updated { version }) => {
                         log::info!("updated to {version} — restarting the daemon");
                         // Nothing starts beside the suspends.
@@ -1670,8 +1744,8 @@ pub fn run(label_flag: Option<String>) -> anyhow::Result<ExitCode> {
     if let Some(down) = members_down {
         let _ = down.join();
     }
-    let _ = std::fs::remove_file(pidfile(&ctx.data_dir));
-    Ok(if space { crate::space::exit_code() } else { ExitCode::SUCCESS })
+    let _ = std::fs::remove_file(&pid_path);
+    Ok(HostExit { code: if space { crate::space::exit_code() } else { ExitCode::SUCCESS }, restart })
 }
 
 /// One doctor pass → what the relay/registry hears, plus the report itself.

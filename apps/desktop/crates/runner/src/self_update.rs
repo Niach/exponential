@@ -97,6 +97,64 @@ pub fn check_and_install() -> anyhow::Result<UpdateOutcome> {
     Ok(UpdateOutcome::Updated { version })
 }
 
+/// #EXP-2751: the binary file this process started from (its size and
+/// modification time, and its inode on Unix), so one backend's worker sees
+/// that another of the machine installed a new build over it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BinaryStamp(Option<(u64, std::time::SystemTime, u64)>);
+
+impl BinaryStamp {
+    pub fn now() -> Self {
+        Self(running_exe().ok().and_then(|exe| stamp_of(&exe)))
+    }
+
+    /// Whether the file at the running binary's path is another one now
+    /// (an unreadable stamp never reads as replaced).
+    pub fn replaced(&self) -> bool {
+        let Some(started) = &self.0 else { return false };
+        running_exe().ok().and_then(|exe| stamp_of(&exe)).is_some_and(|now| &now != started)
+    }
+}
+
+fn stamp_of(path: &std::path::Path) -> Option<(u64, std::time::SystemTime, u64)> {
+    let meta = std::fs::metadata(path).ok()?;
+    #[cfg(unix)]
+    let inode = std::os::unix::fs::MetadataExt::ino(&meta);
+    #[cfg(not(unix))]
+    let inode = 0;
+    Some((meta.len(), meta.modified().ok()?, inode))
+}
+
+/// #EXP-2751: [`check_and_install`] for one of several backends' workers:
+/// one at a time per machine (a lock in `machine_dir`), and a build another
+/// worker already installed over `started` is taken as this one's update.
+pub fn check_and_install_shared(machine_dir: &std::path::Path, started: &BinaryStamp) -> anyhow::Result<UpdateOutcome> {
+    let _lock = InstallLock::take(&machine_dir.join("cli-update.lock"));
+    if started.replaced() {
+        return Ok(UpdateOutcome::Updated { version: "the build another backend installed".to_string() });
+    }
+    check_and_install()
+}
+
+/// An exclusive advisory lock on a file, held until dropped (none where
+/// the platform has no `flock`: the install's atomic rename still holds).
+struct InstallLock(#[allow(dead_code)] Option<std::fs::File>);
+
+impl InstallLock {
+    fn take(path: &std::path::Path) -> Self {
+        let Ok(file) = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(path) else {
+            return Self(None);
+        };
+        #[cfg(unix)]
+        {
+            use std::os::unix::io::AsRawFd as _;
+            // Blocks while another worker installs (a download: minutes).
+            unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX) };
+        }
+        Self(Some(file))
+    }
+}
+
 /// A newer release this machine can install, and its files.
 #[derive(Debug, PartialEq, Eq)]
 struct Target {

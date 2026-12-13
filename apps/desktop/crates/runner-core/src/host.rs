@@ -17,9 +17,20 @@ pub fn pidfile(data_dir: &Path) -> PathBuf {
 /// signal an innocent process), so a live pid only counts when it still
 /// looks like our binary.
 pub fn daemon_pid(data_dir: &Path) -> Option<u32> {
-    let raw = std::fs::read_to_string(pidfile(data_dir)).ok()?;
+    live_pid(&pidfile(data_dir))
+}
+
+/// #EXP-2751: the live pid `path` records, checked like [`daemon_pid`]'s
+/// (a backend worker's `worker.pid`).
+pub fn live_pid(path: &Path) -> Option<u32> {
+    let raw = std::fs::read_to_string(path).ok()?;
     let pid: u32 = raw.trim().parse().ok()?;
-    (pid_alive(pid) && pid_is_exponential(pid)).then_some(pid)
+    is_live(pid).then_some(pid)
+}
+
+/// Whether `pid` is a live process of this binary.
+pub fn is_live(pid: u32) -> bool {
+    pid_alive(pid) && pid_is_exponential(pid)
 }
 
 #[cfg(unix)]

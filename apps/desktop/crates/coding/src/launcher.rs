@@ -152,6 +152,8 @@ pub(crate) fn pick_verified_account(
             &crate::run_registry::live_runs_per_account(data_dir, agent),
             now_ms,
         );
+        // #EXP-2751: only the logins this process's backend may use.
+        let profiles = crate::account_rotation::backend_candidates(profiles, None);
         let profiles = if profiles.len() > 1 {
             let allowed = team_allowed.get_or_insert_with(allowed);
             crate::account_rotation::rotation_candidates(profiles, allowed, Some(own.as_str()).filter(|own| !own.is_empty()))
@@ -826,6 +828,11 @@ pub struct CodingDeps {
     pub token_store: Arc<TokenStore>,
     /// The account the key/session belong to ([`api::accounts`] id form).
     pub account_id: String,
+    /// #EXP-2751: the backend's tools: its MCP endpoint and the run's key
+    /// (the gateway's upstream), the team MCP servers (the hub's) and the
+    /// team skills. The Exponential backend's are
+    /// [`api::tools::TrpcTools`] over [`Self::trpc`].
+    pub tools: Arc<dyn runner_core::backend::Tools>,
     /// Resolved coding settings (claude path, repos root, branch prefix).
     pub settings: Settings,
     /// Git ops ([`GitWorktrees`] in production).
@@ -1742,7 +1749,7 @@ fn set_codemode_client_timeout(session_id: &str, agent: CodingAgent) {
 /// ([`crate::team_skills`]). Like the MCP pick it NEVER blocks a launch: a
 /// failed resolve is a logged warning and the run starts without skills.
 fn resolve_team_skills(deps: &CodingDeps, session_id: &str) -> crate::team_skills::ResolvedSkills {
-    let resolved = crate::team_skills::resolve(&deps.trpc, &deps.data_dir, session_id);
+    let resolved = crate::team_skills::resolve(&*deps.tools, &deps.data_dir, session_id);
     for warning in &resolved.warnings {
         log::warn!("{warning}");
     }
@@ -1763,7 +1770,7 @@ fn route_team_mcp(
 ) {
     let warned = team_mcp.warnings.len();
     let skills_warned = team_skills.warnings.len();
-    let mounted = crate::team_hub::route(team_mcp, &deps.data_dir, deps.trpc.clone(), session_id, label);
+    let mounted = crate::team_hub::route(team_mcp, &deps.data_dir, Arc::clone(&deps.tools), session_id, label);
     crate::team_hub::write_mcp_skills(&deps.data_dir, session_id, &mounted, team_skills);
     for warning in team_mcp.warnings[warned..].iter().chain(&team_skills.warnings[skills_warned..]) {
         log::warn!("{warning}");
@@ -1771,7 +1778,7 @@ fn route_team_mcp(
 }
 
 fn resolve_mcp_servers(deps: &CodingDeps, session_id: &str) -> ResolvedMcp {
-    let resolved = crate::mcp_servers::resolve(&deps.trpc, None, session_id);
+    let resolved = crate::mcp_servers::resolve(&*deps.tools, None, session_id);
     for warning in &resolved.warnings {
         log::warn!("{warning}");
     }
@@ -2079,22 +2086,15 @@ pub fn prepare(req: &PrepareRequest, deps: &CodingDeps) -> Result<Prepared, Codi
     Ok(prepared)
 }
 
-/// #EXP-1383 — which MCP credential a session's agent is handed.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum SessionKeyScope {
-    /// The device's hidden agent key (`users::ensure_personal_key`): the
-    /// agent shell's, and a chat's on a server older than #EXP-2028.
-    Device,
-    /// #EXP-2028: a key bound to this ONE session (`users::session_key`,
-    /// MCP only): every session of a plain chat's tree, on every wiring.
-    /// The server treats each request on it as speaking for the session,
-    /// header or not, so the agent cannot leave its tree's teams even on
-    /// the direct wiring ([`mcp_route`]).
-    Session(String),
-    /// The agent key confined to this team (`users::ensure_agent_team_key`,
-    /// MCP only): every session of an agent's conversation tree.
-    AgentTeam(String),
-}
+/// #EXP-1383 — which MCP credential a session's agent is handed: the
+/// device's key, a key bound to the ONE session (#EXP-2028: every session
+/// of a plain chat's tree; the server treats each request on it as speaking
+/// for the session, header or not, so the agent cannot leave its tree's
+/// teams even on the direct wiring, [`mcp_route`]), or the agent key
+/// confined to one team (every session of an agent's conversation tree).
+/// #EXP-2751: the runner core's [`runner_core::backend::KeyScope`]; the
+/// backend's tools mint it.
+pub use runner_core::backend::KeyScope as SessionKeyScope;
 
 // The launcher tests' canned servers answer the device key's store hit: a
 // test mints session keys only when it opts in on its own thread.
@@ -2162,22 +2162,20 @@ pub fn agent_key_refusal(reason: &str) -> String {
 
 /// §7.2 — the session's MCP credential ([`SessionKeyScope`]): read, or
 /// minted on first use, on a side thread so it races the git prep.
+///
+/// #EXP-2751: minted by the backend's tools
+/// ([`runner_core::backend::Tools::mcp_endpoint`]).
 fn spawn_session_key(
     deps: &CodingDeps,
+    row: &WorkItem,
     scope: &SessionKeyScope,
 ) -> std::thread::JoinHandle<Result<String, ApiError>> {
-    let trpc = Arc::clone(&deps.trpc);
-    let store = Arc::clone(&deps.token_store);
-    let account_id = deps.account_id.clone();
-    let scope = scope.clone();
-    std::thread::spawn(move || match scope {
-        SessionKeyScope::Device => users::ensure_personal_key(&trpc, &store, &account_id),
-        SessionKeyScope::Session(session_id) => {
-            users::session_key(&trpc, &store, &account_id, &session_id)
-        }
-        SessionKeyScope::AgentTeam(team_id) => {
-            users::ensure_agent_team_key(&trpc, &store, &account_id, &team_id)
-        }
+    let tools = Arc::clone(&deps.tools);
+    let (row, scope) = (row.clone(), scope.clone());
+    std::thread::spawn(move || match tools.mcp_endpoint(&row, &scope) {
+        Ok(Some(endpoint)) => Ok(endpoint.bearer),
+        Ok(None) => Err(ApiError::Decode("this backend has no MCP endpoint for the session".to_string())),
+        Err(err) => Err(err.into()),
     })
 }
 
@@ -2387,7 +2385,7 @@ fn prepare_session(
             };
             // §7.2 — the personal-key read/mint races the git prep on a side
             // thread; only the MCP wiring needs the result.
-            key_handle = Some(spawn_session_key(deps, &key_scope));
+            key_handle = Some(spawn_session_key(deps, row, &key_scope));
             let url = minted.url.clone();
             // #EXP-2231: a sandboxed session's worktree hangs off its team's
             // own clone, never the owner's.
@@ -2543,7 +2541,7 @@ fn prepare_session(
     };
 
     let personal_key = match join_session_key(
-        key_handle.unwrap_or_else(|| spawn_session_key(deps, &key_scope)),
+        key_handle.unwrap_or_else(|| spawn_session_key(deps, row, &key_scope)),
         &key_scope,
     )? {
         Ok(key) => key,
@@ -3145,7 +3143,7 @@ fn prepare_resume(
         };
         // §7.2 — the personal key, raced against the git work like a fresh
         // launch's.
-        key_handle = Some(spawn_session_key(deps, &key_scope));
+        key_handle = Some(spawn_session_key(deps, row, &key_scope));
         let url = minted.url.clone();
         if default_branch.is_empty() {
             default_branch = minted.default_branch.clone();
@@ -3403,7 +3401,7 @@ fn prepare_resume(
         (_, body) => body,
     };
     let personal_key = match join_session_key(
-        key_handle.unwrap_or_else(|| spawn_session_key(deps, &key_scope)),
+        key_handle.unwrap_or_else(|| spawn_session_key(deps, row, &key_scope)),
         &key_scope,
     )? {
         Ok(key) => key,

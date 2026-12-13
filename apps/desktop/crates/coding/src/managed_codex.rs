@@ -216,8 +216,9 @@ fn asset_url_at(base: &str, asset: &PinnedAsset) -> String {
 
 /// Everything managed lives under here: `<version>/` dirs, the download
 /// staging dir, the lock and the last failure.
+/// #EXP-2751: the machine's (one install for every backend's worker).
 pub fn install_root(data_dir: &Path) -> PathBuf {
-    data_dir.join("codex")
+    runner_core::backends::machine_dir(data_dir).join("codex")
 }
 
 /// The executable's name inside its version dir.

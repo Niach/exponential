@@ -31,6 +31,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
+#[cfg(test)]
 use api::trpc::TrpcClient;
 use emcp::contract::hub_client;
 use emcp::hub::{AuditRow, AuditSink, Elicited, FetchedSkill, Hub, HubGrant, HubHost, Mount, TaskTrace};
@@ -178,7 +179,13 @@ pub struct Mounted {
 /// with a warning; a hub that cannot serve leaves the launch as resolved
 /// (the servers stay direct entries, with a warning). `trpc` re-resolves a
 /// server's credentials on a 401.
-pub fn route(resolved: &mut ResolvedMcp, data_dir: &Path, trpc: Arc<TrpcClient>, session_id: &str, label: &str) -> Mounted {
+pub fn route(
+    resolved: &mut ResolvedMcp,
+    data_dir: &Path,
+    tools: Arc<dyn runner_core::backend::Tools>,
+    session_id: &str,
+    label: &str,
+) -> Mounted {
     let mut mounted = Mounted::default();
     if resolved.servers.is_empty() {
         return mounted;
@@ -207,7 +214,7 @@ pub fn route(resolved: &mut ResolvedMcp, data_dir: &Path, trpc: Arc<TrpcClient>,
             resolved.warnings.push(format!("MCP server {}: {err}; starting without it.", wire.name));
             continue;
         }
-        let refresh = refresher(trpc.clone(), session_id.to_string(), wire.id.clone(), wire.name.clone());
+        let refresh = refresher(Arc::clone(&tools), session_id.to_string(), wire.id.clone(), wire.name.clone());
         if let Ok(mut refreshers) = hub.host.refreshers.lock() {
             refreshers.insert((session_id.to_string(), name.clone()), refresh);
         }
@@ -246,9 +253,14 @@ pub fn route(resolved: &mut ResolvedMcp, data_dir: &Path, trpc: Arc<TrpcClient>,
 
 /// EXP-808 (reopened by #NEW-148): ask the server for the run's credentials
 /// again (it refreshes an expiring OAuth token) and rebuild the one mount.
-fn refresher(trpc: Arc<TrpcClient>, session_id: String, server_id: String, config_key: String) -> Refresh {
+fn refresher(
+    tools: Arc<dyn runner_core::backend::Tools>,
+    session_id: String,
+    server_id: String,
+    config_key: String,
+) -> Refresh {
     Arc::new(move || {
-        let resolved = crate::mcp_servers::resolve(&trpc, None, &session_id);
+        let resolved = crate::mcp_servers::resolve(&*tools, None, &session_id);
         let wire = resolved.servers.iter().find(|wire| wire.id == server_id && wire.name == config_key)?;
         Some(mount_of(wire, &resolved.env))
     })
@@ -411,7 +423,8 @@ mod tests {
             ..ResolvedMcp::default()
         };
         let trpc = Arc::new(TrpcClient::new("http://127.0.0.1:9", Arc::new(api::StaticToken("t".into()))));
-        let mounted = route(&mut resolved, dir.0.as_path(), trpc, "sess-route-1", "EXP-1");
+        let tools: Arc<dyn runner_core::backend::Tools> = Arc::new(api::tools::TrpcTools::server_only(trpc));
+        let mounted = route(&mut resolved, dir.0.as_path(), tools, "sess-route-1", "EXP-1");
         assert_eq!(mounted.servers.keys().collect::<Vec<_>>(), vec!["linear-app"]);
         assert_eq!(resolved.servers.len(), 1);
         assert_eq!(resolved.servers[0].name, ENTRY_NAME);

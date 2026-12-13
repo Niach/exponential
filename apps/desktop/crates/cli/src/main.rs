@@ -42,7 +42,12 @@ fn install_logger(command: &str, rest: &[String]) {
             rest.first().map(String::as_str),
             Some("install" | "uninstall" | "status")
         );
-    let file_name = if is_daemon {
+    // #EXP-2751: a backend's worker under the host logs apart from it (the
+    // root backend's worker shares the host's data dir; one writer a file).
+    let is_worker = is_daemon && rest.iter().any(|arg| arg == "--backend" || arg.starts_with("--backend="));
+    let file_name = if is_worker {
+        "exponential-worker.log"
+    } else if is_daemon {
         "exponential-daemon.log"
     } else {
         "exponential-cli.log"
@@ -119,6 +124,7 @@ Commands:
                                           Export an app to native binaries (macOS, Windows, Linux, Android, iOS, web)
   daemon [--foreground] [--label <name>]  Run the device daemon (runs the sessions queued here)
   daemon install|uninstall|status         Manage the systemd/launchd service
+  backends list|add|remove                The backends this machine's daemon runs (several accounts at once)
   update [--auto on|off]                  Self-update now, or switch auto-update
   lane ask|state|release|status           The device job queue (lane.sh asks through it)
   sweep-target [--if-low] [--dry-run] [<dir>]
@@ -273,6 +279,7 @@ fn main() -> ExitCode {
         "run" => commands::run::run(rest),
         "devices" => commands::devices::run(rest),
         "agents" => commands::agents::run(rest),
+        "backends" => commands::backends::run(rest),
         "sessions" => commands::sessions::run(rest),
         "mcp" => commands::mcp::run(rest),
         "members" => commands::members::run(rest),

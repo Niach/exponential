@@ -69,9 +69,10 @@ regex = "1"
 # answers off it; the catch-up loop fills it). chat-store's own tests
 # dev-depend on steer: a dev-dependency cycle, which Cargo allows.
 chat-store = { path = "../chat-store" }
+# #EXP-2751: the session keys of this process's backend (publisher rooms,
+# journals); the pickup's messages in the tests (#EXP-2750).
+runner-core = { path = "../runner-core" }
 
 [dev-dependencies]
-# #EXP-2750: the pickup reads the runner core's messages.
-runner-core = { path = "../runner-core" }
 # EXP-1457: verifies the install-register signature independently of enet-core.
 ring = "0.17"

@@ -31,10 +31,18 @@ pub fn run(args: &[String]) -> CommandResult {
 fn run_daemon(args: &[String]) -> CommandResult {
     let mut args = args.to_vec();
     let label_flag = take_value(&mut args, "--label");
+    // #EXP-2751: one backend's worker, as the machine's host started it.
+    let backend = take_value(&mut args, "--backend");
     // Always runs in the foreground — systemd/launchd own daemonization.
     let _ = take_flag(&mut args, "--foreground");
     reject_unknown_flags(&args)?;
-    runner::daemon::run(label_flag)
+    let kinds = super::backends::kinds();
+    match backend {
+        Some(id) => runner::machine::worker(&kinds, &id, label_flag),
+        // #EXP-2751: the machine's backends as `backends.json` lists them;
+        // without one, the daemon as ever.
+        None => runner::machine::host(&kinds, label_flag, runner::daemon::run),
+    }
 }
 
 // ---------------------------------------------------------------------------

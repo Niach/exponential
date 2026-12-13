@@ -42,7 +42,8 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
-use api::skills::{resolve_for_launch, LaunchSkill, SkillLaunchResolution};
+use api::skills::{LaunchSkill, SkillLaunchResolution};
+#[cfg(test)]
 use api::trpc::TrpcClient;
 
 /// Dirs younger than this are never swept (the prepare → register window).
@@ -108,9 +109,18 @@ pub fn skill_md(skill: &LaunchSkill) -> String {
 
 /// Resolve the session's pick and write it ([`write`]). Every failure is a
 /// warning; the stale folder of an earlier run of the session goes first.
-pub fn resolve(trpc: &TrpcClient, data_dir: &Path, session_id: &str) -> ResolvedSkills {
+///
+/// #EXP-2751: asked of the backend's tools
+/// ([`runner_core::backend::Tools::team_skills`]).
+pub fn resolve(tools: &dyn runner_core::backend::Tools, data_dir: &Path, session_id: &str) -> ResolvedSkills {
     purge(data_dir, session_id);
-    match resolve_for_launch(trpc, session_id) {
+    let resolution = tools
+        .team_skills(session_id)
+        .map_err(api::ApiError::from)
+        .and_then(|value| {
+            serde_json::from_value::<SkillLaunchResolution>(value).map_err(|err| api::ApiError::Decode(err.to_string()))
+        });
+    match resolution {
         Ok(resolution) => write(data_dir, session_id, &resolution),
         Err(error) => ResolvedSkills {
             warnings: vec![format!(
@@ -373,7 +383,7 @@ mod tests {
         write(data.0.as_path(), "sess-1", &SkillLaunchResolution { skills: vec![skill("k1", "a")], skipped: vec![] });
         assert!(data.0.as_path().join("skills/sess-1").is_dir());
         let trpc = TrpcClient::new("http://127.0.0.1:9", std::sync::Arc::new(|| None));
-        let resolved = resolve(&trpc, data.0.as_path(), "sess-1");
+        let resolved = resolve(&api::tools::TrpcTools::server_only(std::sync::Arc::new(trpc)), data.0.as_path(), "sess-1");
         assert_eq!(resolved.dir, None);
         assert_eq!(resolved.pick, None, "unknown, never compared");
         assert_eq!(resolved.warnings.len(), 1);

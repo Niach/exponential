@@ -67,6 +67,8 @@ pub fn coding_deps(ctx: &Ctx, runtime: Option<&Arc<steer::SteerRuntime>>) -> Cod
     CodingDeps {
         trpc: Arc::clone(&ctx.trpc),
         work: ctx.work(),
+        // #EXP-2751: the backend's tools (key, team servers, skills).
+        tools: Arc::clone(&ctx.backend) as Arc<dyn runner_core::backend::Tools>,
         token_store: Arc::clone(&ctx.token_store),
         account_id: ctx.account.id.clone(),
         settings: ctx.settings.clone(),

@@ -22,7 +22,8 @@
 //! the same `resolveForLaunch` (refreshing an expiring OAuth token) and
 //! retries once. A resume re-resolves too.
 
-use api::mcp_servers::{resolve_for_launch, McpLaunchResolution, McpLaunchServer, McpMember};
+use api::mcp_servers::{McpLaunchResolution, McpLaunchServer, McpMember};
+#[cfg(test)]
 use api::trpc::TrpcClient;
 
 use crate::argv::{McpServerWire, McpWireTransport};
@@ -300,11 +301,20 @@ pub fn env_suffix(name: &str) -> String {
 /// action run's pick is the action's own list, set server-side, plus the
 /// members' shared connections). A failed call degrades to a warning and no
 /// servers.
-pub fn resolve(trpc: &TrpcClient, ids: Option<&[String]>, session_id: &str) -> ResolvedMcp {
+///
+/// #EXP-2751: asked of the backend's tools ([`runner_core::backend::Tools::team_servers`],
+/// eMCP's launch resolution), never of a backend's wire.
+pub fn resolve(tools: &dyn runner_core::backend::Tools, ids: Option<&[String]>, session_id: &str) -> ResolvedMcp {
     if ids.is_some_and(<[String]>::is_empty) {
         return ResolvedMcp::default();
     }
-    match resolve_for_launch(trpc, ids, session_id) {
+    let resolution = tools
+        .team_servers(session_id, ids)
+        .map_err(api::ApiError::from)
+        .and_then(|value| {
+            serde_json::from_value::<McpLaunchResolution>(value).map_err(|err| api::ApiError::Decode(err.to_string()))
+        });
+    match resolution {
         Ok(resolution) => resolve_with(&resolution, ids),
         Err(error) => ResolvedMcp {
             warnings: vec![format!(
@@ -551,6 +561,11 @@ pub fn delegation_note(members: &[McpMember], servers: &[McpServerWire]) -> Opti
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #EXP-2751: the server's tools over `trpc` (the launch asks the facet).
+    fn tools(trpc: TrpcClient) -> api::tools::TrpcTools {
+        api::tools::TrpcTools::server_only(Arc::new(trpc))
+    }
     use crate::test_support::canned_server_recording;
     use api::mcp_servers::{McpActor, McpNamedValue, McpSkippedServer};
     use api::StaticToken;
@@ -821,7 +836,7 @@ mod tests {
     fn empty_pick_resolves_to_nothing_without_a_fetch() {
         // An unreachable base proves nothing is fetched (a fetch would warn).
         let trpc = TrpcClient::new("http://127.0.0.1:1", Arc::new(StaticToken("t".into())));
-        assert_eq!(resolve(&trpc, Some(&[]), "sess-1"), ResolvedMcp::default());
+        assert_eq!(resolve(&tools(trpc), Some(&[]), "sess-1"), ResolvedMcp::default());
     }
 
     #[test]
@@ -947,7 +962,7 @@ mod tests {
         .to_string();
         let (base, captured) = canned_server_recording(vec![(200, body)]);
         let trpc = TrpcClient::new(&base, Arc::new(StaticToken("t".into())));
-        let resolved = resolve(&trpc, Some(&["s".to_string()]), "sess-1");
+        let resolved = resolve(&tools(trpc), Some(&["s".to_string()]), "sess-1");
         assert_eq!(resolved.servers[0].name, "docs");
         assert!(resolved.env.is_empty() && resolved.warnings.is_empty());
         let requests = captured.lock().unwrap();
@@ -961,7 +976,7 @@ mod tests {
         );
 
         let dead = TrpcClient::new("http://127.0.0.1:1", Arc::new(StaticToken("t".into())));
-        let degraded = resolve(&dead, Some(&["s".to_string()]), "sess-1");
+        let degraded = resolve(&tools(dead), Some(&["s".to_string()]), "sess-1");
         assert!(degraded.servers.is_empty() && degraded.env.is_empty());
         assert_eq!(degraded.warnings.len(), 1);
         assert!(degraded.warnings[0].starts_with("Could not load your MCP server credentials"));
@@ -1152,7 +1167,7 @@ mod tests {
         .to_string();
         let (base, captured) = canned_server_recording(vec![(200, body)]);
         let trpc = TrpcClient::new(&base, Arc::new(StaticToken("t".into())));
-        let resolved = resolve(&trpc, None, "sess-7");
+        let resolved = resolve(&tools(trpc), None, "sess-7");
         assert_eq!(resolved.servers.len(), 2);
         assert_eq!(resolved.servers[1].name, "linear_as_chris");
         assert_eq!(resolved.members.len(), 1);

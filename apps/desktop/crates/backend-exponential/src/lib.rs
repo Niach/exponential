@@ -26,7 +26,7 @@ use std::sync::{Arc, OnceLock, RwLock};
 use api::accounts::{Account, AuthStore};
 use api::trpc::TrpcClient;
 use runner_core::backend::{
-    Backend, Beat, BeatAnswer, Commands, DeviceAdvert, GitCredential, GitCredentials, Identity, McpEndpoint, Peers,
+    Backend, Beat, BeatAnswer, Commands, DeviceAdvert, GitCredential, GitCredentials, Identity, KeyScope, McpEndpoint, Peers,
     Presence, Registered, Tools, WorkSnapshot, WorkSource,
 };
 use runner_core::run::RunSink;
@@ -40,8 +40,8 @@ pub struct ExponentialBackend {
     account: Account,
     auth: Arc<AuthStore>,
     trpc: Arc<TrpcClient>,
-    /// The account's file secrets (its personal key).
-    token_store: Arc<api::token_store::TokenStore>,
+    /// The account's tools on its server (its keys in its token store).
+    tools: api::tools::TrpcTools,
     device_id: RwLock<Option<String>>,
     /// The work source: the host's synced store, once its shapes run.
     store: RwLock<Option<Arc<sync::store::ShapeStore>>>,
@@ -61,11 +61,12 @@ impl ExponentialBackend {
         trpc: Arc<TrpcClient>,
         token_store: Arc<api::token_store::TokenStore>,
     ) -> Arc<Self> {
+        let tools = api::tools::TrpcTools::new(Arc::clone(&trpc), token_store, account.id.clone());
         Arc::new(Self {
             account,
             auth,
+            tools,
             trpc,
-            token_store,
             device_id: RwLock::new(None),
             store: RwLock::new(None),
             enet: RwLock::new(None),
@@ -194,12 +195,21 @@ impl Commands for ExponentialBackend {
     }
 }
 
+/// #EXP-2751: the server's tools ([`api::tools::TrpcTools`]): the MCP
+/// endpoint with the key of the run's scope (a launch routes its agent
+/// through the device gateway on top of it), the team MCP servers the
+/// device hub mounts, the team skills.
 impl Tools for ExponentialBackend {
-    /// The instance's MCP server with the account's personal key (a launch
-    /// routes its agent through the device gateway on top of it).
-    fn mcp_endpoint(&self, _item: &WorkItem) -> Result<Option<McpEndpoint>, WorkError> {
-        let bearer = api::users::ensure_personal_key(&self.trpc, &self.token_store, &self.account.id)?;
-        Ok(Some(McpEndpoint { url: format!("{}/api/mcp", self.trpc.base_url().trim_end_matches('/')), bearer }))
+    fn mcp_endpoint(&self, item: &WorkItem, scope: &KeyScope) -> Result<Option<McpEndpoint>, WorkError> {
+        self.tools.mcp_endpoint(item, scope)
+    }
+
+    fn team_servers(&self, session_id: &str, ids: Option<&[String]>) -> Result<serde_json::Value, WorkError> {
+        self.tools.team_servers(session_id, ids)
+    }
+
+    fn team_skills(&self, session_id: &str) -> Result<serde_json::Value, WorkError> {
+        self.tools.team_skills(session_id)
     }
 }
 

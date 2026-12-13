@@ -169,16 +169,57 @@ pub trait Commands: Send + Sync {
 }
 
 /// An MCP server a run's agent reaches the backend's tools through.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct McpEndpoint {
     pub url: String,
     pub bearer: String,
 }
 
-/// The backend's tools.
+impl std::fmt::Debug for McpEndpoint {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("McpEndpoint").field("url", &self.url).finish_non_exhaustive()
+    }
+}
+
+/// #EXP-1383 / #EXP-2751: which credential a session's agent reaches the
+/// backend's tools with.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum KeyScope {
+    /// The device's own (an agent shell's; a backend without session keys).
+    Device,
+    /// A key bound to this one session: it speaks for the session only.
+    Session(String),
+    /// A key confined to one team (an agent's conversation tree).
+    AgentTeam(String),
+}
+
+/// The backend's tools, as a launch wires them into a run (#EXP-2751: the
+/// launcher's MCP gateway upstream, its team hub and the team skills come
+/// from here, never from a backend's wire):
+///
+/// - [`Self::mcp_endpoint`]: the backend's own MCP server and the key for
+///   the run's [`KeyScope`]; the device gateway fronts it.
+/// - [`Self::team_servers`]: the team MCP servers the session picked, the
+///   device hub mounts them. The answer is eMCP's launch resolution
+///   (`{servers, skipped, warnings, members}`; `@exp/emcp`'s
+///   `mcpServers.resolveForLaunch` shape): every value in it is a secret.
+/// - [`Self::team_skills`]: the skills the session picked
+///   (`{skills: [{id, name, description, body}], skipped}`).
+///
+/// A backend without one of them keeps the default (none).
 pub trait Tools: Send + Sync {
-    /// The endpoint for `item`'s agent; `None` = the backend has no tools.
-    fn mcp_endpoint(&self, item: &WorkItem) -> Result<Option<McpEndpoint>, WorkError>;
+    /// The endpoint for `item`'s agent under `scope`; `None` = the backend
+    /// has no tools.
+    fn mcp_endpoint(&self, item: &WorkItem, scope: &KeyScope) -> Result<Option<McpEndpoint>, WorkError>;
+    /// The team servers of `session_id`: `ids` = those of the pick (a
+    /// credential refresh), `None` = the session's whole pick.
+    fn team_servers(&self, _session_id: &str, _ids: Option<&[String]>) -> Result<serde_json::Value, WorkError> {
+        Ok(serde_json::json!({}))
+    }
+    /// The team skills of `session_id`.
+    fn team_skills(&self, _session_id: &str) -> Result<serde_json::Value, WorkError> {
+        Ok(serde_json::json!({}))
+    }
 }
 
 /// A credential for a git remote.

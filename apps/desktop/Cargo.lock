@@ -3935,6 +3935,7 @@ dependencies = [
  "observability",
  "open",
  "runner",
+ "runner-core",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -11340,6 +11341,7 @@ dependencies = [
  "domain",
  "eagent",
  "libc",
+ "log",
  "serde",
  "serde_json",
 ]

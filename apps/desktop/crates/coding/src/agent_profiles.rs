@@ -102,8 +102,10 @@ pub fn config_env_var(agent: CodingAgent) -> Option<&'static str> {
     }
 }
 
+/// #EXP-2751: the logins are the machine's: a backend's worker (its own data
+/// dir) reads and signs in the same ones.
 fn agent_root(data_dir: &Path, agent: CodingAgent) -> PathBuf {
-    data_dir.join("agents").join(agent.id())
+    runner_core::backends::machine_dir(data_dir).join("agents").join(agent.id())
 }
 
 fn index_path(data_dir: &Path, agent: CodingAgent) -> PathBuf {
@@ -561,27 +563,42 @@ pub fn resolve_launch_account(
     account: Option<String>,
     signed_out: impl Fn(&str) -> bool,
 ) -> LaunchAccount {
-    if let Some(named) = account
-        .as_deref()
-        .filter(|account| account_dir(data_dir, Some(agent), Some(account)).is_some())
-    {
+    // #EXP-2751: only the logins this process's backend may use.
+    let allowed = |id: &str| backend_allows(data_dir, agent, id);
+    if let Some(named) = account.as_deref().filter(|account| account_dir(data_dir, Some(agent), Some(account)).is_some()) {
+        if !allowed(named) {
+            log::warn!("coding: the {} login {} is not this backend's to use: picking one that is", agent.id(), named.trim());
+            return resolve_launch_account(data_dir, agent, None, signed_out);
+        }
         return LaunchAccount {
             account: Some(named.trim().to_string()),
             named: true,
         };
     }
-    let active = active_profile(data_dir, agent);
+    let active = active_profile(data_dir, agent).filter(|id| allowed(id));
     let mut candidates: Vec<String> = active.clone().into_iter().collect();
     candidates.extend(
         list(data_dir, agent)
             .into_iter()
             .map(|profile| profile.id)
-            .filter(|id| Some(id) != active.as_ref()),
+            .filter(|id| Some(id) != active.as_ref() && allowed(id)),
     );
     LaunchAccount {
         account: candidates.into_iter().find(|id| !signed_out(id)),
         named: false,
     }
+}
+
+/// #EXP-2751: whether this process's backend may run `agent` on the login
+/// `id` (its [`runner_core::backends::AgentPolicy`], by profile id or the
+/// email the login last signed in as). Always outside a restricted worker.
+pub fn backend_allows(data_dir: &Path, agent: CodingAgent, id: &str) -> bool {
+    let policy = runner_core::backends::agent_policy();
+    if policy.restricted(agent.id()).is_none() {
+        return true;
+    }
+    let email = known_email(data_dir, agent, id);
+    policy.allows(agent.id(), id.trim(), email.as_deref())
 }
 
 /// What [`resolve_launch_account`] settled on.

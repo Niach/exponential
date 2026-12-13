@@ -11,6 +11,9 @@
 //! - [`backend`]: the adapter a backend implements ([`Backend`]: identity,
 //!   presence, work source, run sink, commands, tools, git credentials,
 //!   peers) and the per-backend state it owns ([`backend::Shutdown`]).
+//! - [`backends`] (#EXP-2751): several backends on one machine: the
+//!   registry, the per-backend data dirs and session keys, the agent-login
+//!   policy, and the [`backends::Kind`] contract a backend kind implements.
 //! - [`host`]: the host process's own files (the daemon's pidfile, the
 //!   running binary).
 //!
@@ -18,6 +21,7 @@
 //! (`engine::lifecycle`) work reads these, never a backend's wire.
 
 pub mod backend;
+pub mod backends;
 pub mod host;
 pub mod run;
 pub mod work;

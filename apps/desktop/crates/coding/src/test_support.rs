@@ -279,10 +279,12 @@ pub(crate) fn make_deps(
         .set("acct", SecretKind::PersonalApiKeyPurpose, api::users::AGENT_KEY_PURPOSE)
         .unwrap();
     let trpc = Arc::new(TrpcClient::new(base, Arc::new(StaticToken("tok".into()))));
+    let token_store = Arc::new(store);
     CodingDeps {
         work: Arc::clone(&trpc) as _,
+        tools: Arc::new(api::tools::TrpcTools::new(Arc::clone(&trpc), Arc::clone(&token_store), "acct")),
         trpc,
-        token_store: Arc::new(store),
+        token_store,
         account_id: "acct".to_string(),
         settings: Settings {
             // EXP-773: ACP-ready stubs — the engine is the only transport, so

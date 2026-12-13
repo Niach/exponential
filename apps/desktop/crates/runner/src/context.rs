@@ -44,9 +44,15 @@ pub fn data_dir() -> PathBuf {
 }
 
 /// Load the signed-in context or fail with a "run `exponential login`" hint.
-/// Several accounts may exist (shared data dir with the desktop app);
-/// `EXP_ACCOUNT` (account id or email) picks one, else a single signed-in
-/// account is used, else the ambiguity is an error listing the candidates.
+/// Several accounts may exist (shared data dir with the desktop app); the
+/// account is, in order:
+/// 1. `EXP_ACCOUNT` (account id or email);
+/// 2. #EXP-2751: in a backend's worker, that backend's account;
+/// 3. the only signed-in account;
+/// 4. #EXP-2751: the machine's root backend's (`exponential backends`), so
+///    several signed-in accounts are no longer an error once the machine
+///    runs them as backends;
+/// 5. else the ambiguity is an error listing the candidates.
 pub fn load() -> anyhow::Result<Ctx> {
     let data_dir = data_dir();
     let auth = AuthStore::load(data_dir.clone());
@@ -54,22 +60,52 @@ pub fn load() -> anyhow::Result<Ctx> {
     if signed_in.is_empty() {
         bail!("Not signed in. Run `exponential login` first.");
     }
-    let account = match std::env::var("EXP_ACCOUNT").ok().filter(|value| !value.is_empty()) {
-        Some(selector) => signed_in
-            .iter()
-            .find(|account| account.id == selector || account.email == selector)
-            .cloned()
-            .ok_or_else(|| anyhow!("EXP_ACCOUNT `{selector}` does not match a signed-in account"))?,
-        None if signed_in.len() == 1 => signed_in[0].clone(),
-        None => {
-            let list = signed_in
-                .iter()
-                .map(|account| format!("  {} ({})", account.email, account.instance_url))
-                .collect::<Vec<_>>()
-                .join("\n");
-            bail!("Several accounts are signed in — set EXP_ACCOUNT=<email> to pick one:\n{list}");
-        }
+    let account = pick_account(&signed_in, &data_dir)?;
+    build(data_dir, auth, account)
+}
+
+/// [`load`]'s pick among the `signed_in` accounts.
+fn pick_account(signed_in: &[Account], data_dir: &std::path::Path) -> anyhow::Result<Account> {
+    let find = |selector: &str| {
+        signed_in.iter().find(|account| account.id == selector || account.email == selector).cloned()
     };
+    if let Some(selector) = std::env::var("EXP_ACCOUNT").ok().filter(|value| !value.is_empty()) {
+        return find(&selector).ok_or_else(|| anyhow!("EXP_ACCOUNT `{selector}` does not match a signed-in account"));
+    }
+    if let Some(scope) = runner_core::backends::current() {
+        let registry = runner_core::backends::Registry::load(&scope.machine_dir).map_err(|err| anyhow!(err))?;
+        let account_id = registry
+            .as_ref()
+            .and_then(|registry| registry.get(&scope.id))
+            .and_then(|entry| entry.config_str(crate::exponential_kind::ACCOUNT_ID).map(str::to_string));
+        if let Some(account_id) = account_id {
+            return find(&account_id)
+                .ok_or_else(|| anyhow!("backend `{}`: its account is not signed in (`exponential login`)", scope.id));
+        }
+    }
+    if signed_in.len() == 1 {
+        return Ok(signed_in[0].clone());
+    }
+    let root = runner_core::backends::Registry::load(data_dir)
+        .ok()
+        .flatten()
+        .and_then(|registry| registry.primary().cloned())
+        .filter(|entry| entry.kind == crate::exponential_kind::KIND);
+    if let Some(account) = root.and_then(|entry| find(entry.config_str(crate::exponential_kind::ACCOUNT_ID)?)) {
+        return Ok(account);
+    }
+    let list = signed_in
+        .iter()
+        .map(|account| format!("  {} ({})", account.email, account.instance_url))
+        .collect::<Vec<_>>()
+        .join("\n");
+    bail!(
+        "Several accounts are signed in — set EXP_ACCOUNT=<email> to pick one, or run them all with `exponential backends add exponential --account <email>`:\n{list}"
+    );
+}
+
+/// The context of `account` (signed in on `auth`, the store under `data_dir`).
+pub fn build(data_dir: PathBuf, auth: Arc<AuthStore>, account: Account) -> anyhow::Result<Ctx> {
     let trpc = Arc::new(TrpcClient::new(
         &account.instance_url,
         auth.token_provider(&account.id),

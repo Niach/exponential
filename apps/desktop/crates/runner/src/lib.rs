@@ -10,6 +10,11 @@
 //!   gpui loop (`ui::device_sync`, `ui::session_pickup`,
 //!   `ui::steer_wiring`) runs from here instead of its own copies.
 //!
+//! - [`machine`] (#EXP-2751): the machine host: no registry = the daemon
+//!   as ever; one root backend = its worker in-process; several = one worker
+//!   process each, supervised; [`exponential_kind`] = the Exponential
+//!   backend kind those workers run.
+//!
 //! The Exponential calls (tRPC, the synced rows, `session_device.*`) stay
 //! where they were; phase 2 (#EXP-2750) moves them behind a `Backend`.
 
@@ -20,9 +25,11 @@ pub mod cloud_guest;
 pub mod context;
 pub mod daemon;
 pub mod device_commands;
+pub mod exponential_kind;
 pub mod inventory;
 pub mod launch;
 pub mod launch_defaults;
+pub mod machine;
 // #EXP-2750: the Exponential backend's (members' spaces, the voice host).
 pub use backend_exponential::members;
 pub mod pickup_steps;

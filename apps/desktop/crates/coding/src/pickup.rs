@@ -1928,13 +1928,15 @@ const CLAIM_LOCK_OPTIONS: crate::lockfile::LockOptions = crate::lockfile::LockOp
 };
 
 impl ClaimLock {
-    /// `{data_dir}/session-claims/<id>.lock`; `None` for an id that is not
+    /// `{data_dir}/session-claims/<key>.lock`; `None` for an id that is not
     /// a plain path segment (server ids are untrusted here; real ones are
     /// UUIDs).
     pub fn path(data_dir: &std::path::Path, session_id: &str) -> Option<std::path::PathBuf> {
         let plain = !session_id.is_empty()
             && session_id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
-        plain.then(|| data_dir.join(CLAIMS_DIR).join(format!("{session_id}.lock")))
+        // #EXP-2751: the claim is this process's backend's
+        // (`<backend>~<id>`; bare for the primary).
+        plain.then(|| data_dir.join(CLAIMS_DIR).join(format!("{}.lock", runner_core::backends::local_file_key(session_id))))
     }
 
     /// Take the claim without waiting: `Ok(None)` = another process holds
