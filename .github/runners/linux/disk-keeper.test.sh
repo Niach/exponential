@@ -92,4 +92,32 @@ keeper
 [ ! -e "$cache/exp-ffffffff" ] && ok "a dir nobody works in any more goes" || no "a dir nobody works in any more goes"
 [ -e "$cache/exp-bbbbbbbb-rig" ] && [ -e "$cache/exp-eeeeeeee" ] && ok "manifest and worktree still keep theirs" || no "manifest and worktree still keep theirs"
 
+# 0. The CI caps run on every pass, whatever the free space.
+ci="$cache/exponential-ci"
+mkdir -p "$ci/mirrors/stale.git/objects" "$ci/mirrors/fresh.git/objects" "$ci/ecode/busy.git" \
+  "$cache/arc-ci/target/debug" "$cache/web-ci/target/debug"
+echo x > "$ci/mirrors/stale.git/objects/pack"; touch -d '5 days ago' "$ci/mirrors/stale.git/objects/pack" "$ci/mirrors/stale.git/objects" "$ci/mirrors/stale.git"
+echo x > "$ci/mirrors/fresh.git/objects/pack"
+touch -d '5 days ago' "$ci/ecode/busy.git"
+for t in arc-ci web-ci; do
+  printf 'Signature: 8a477f597d28d172789f06886806bc55\n# This file is a cache directory tag created by cargo.\n' > "$cache/$t/target/CACHEDIR.TAG"
+  head -c 2048 /dev/zero > "$cache/$t/target/debug/blob"
+done
+(cd "$ci/ecode/busy.git" && exec sleep 300) & pids+=($!)
+(cd "$cache/web-ci/target/debug" && exec sleep 300) & pids+=($!)
+sleep 0.3
+capped() {
+  env -u CARGO_TARGET_DIR PATH="$root/bin:$PATH" HOME="$root/home" XDG_STATE_HOME="$root/state" \
+    DISK_KEEPER_REPOS="$root/repos" DISK_KEEPER_RUNNERS="" DISK_KEEPER_TMP="$root/tmp" \
+    DISK_KEEPER_TARGET_GB=0 DISK_KEEPER_CI_TARGET_GB=0 EXP_SESSION_MANIFEST_DIR="$root/manifests" \
+    bash "$here/disk-keeper.sh" "$@"
+}
+capped
+[ ! -e "$ci/mirrors/stale.git" ] && ok "a CI git cache nobody fetched into for 3 days goes, with plenty free" || no "a CI git cache nobody fetched into for 3 days goes"
+[ -e "$ci/mirrors/fresh.git" ] && ok "a CI git cache fetched into today stays" || no "a CI git cache fetched into today stays"
+[ -e "$ci/ecode/busy.git" ] && ok "a CI git cache a process works in stays" || no "a CI git cache a process works in stays"
+[ ! -e "$cache/arc-ci/target" ] && ok "a CI cargo target over its cap goes" || no "a CI cargo target over its cap goes"
+[ -e "$cache/web-ci/target" ] && ok "a CI cargo target a job works in stays" || no "a CI cargo target a job works in stays"
+kill "${pids[@]}" 2>/dev/null; wait 2>/dev/null; pids=()
+
 [ "$fails" -eq 0 ] && echo "all disk keeper checks passed" || { echo "$fails disk keeper check(s) failed"; exit 1; }

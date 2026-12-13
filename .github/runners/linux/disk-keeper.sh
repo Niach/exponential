@@ -12,6 +12,14 @@
 #   disk-keeper.sh            below DISK_KEEPER_TARGET_GB clean stale build output until above it
 #   disk-keeper.sh --dry-run  list what a cleanup would delete, delete nothing
 #
+# Every run, whatever the free space (the CI caps, 2026-12-13: mint fell under
+# the 30 GB lane floor with 74 GB in the runner's git caches, 27 GB of them the
+# pre-cutover GitHub mirror nobody fetched since 12-09, and 57 GB in one day of
+# ARC's CI target):
+#   0. the CI runner's git caches (~/.cache/exponential-ci/{mirrors,ecode}/*.git)
+#      nothing fetched into for DISK_KEEPER_CI_CACHE_DAYS (3); a CI job's cargo
+#      target (a CACHEDIR-tagged ~/.cache/*-ci/target) over DISK_KEEPER_CI_TARGET_GB
+#      (25), whole, while no process works in it (the next job rebuilds it).
 # Deletes ONLY regenerable build output, each step only while free space is still low:
 #   1. Docker build cache above 20 GB, dangling images, then ANONYMOUS volumes
 #      (64-hex names) no container uses, created over an hour ago (#EXP-2570: 702
@@ -48,7 +56,8 @@
 # (60: warn below it after cleaning), DISK_KEEPER_REPOS (~/Exponential/repos),
 # DISK_KEEPER_RUNNERS (exp-runners-runner-1-1 exp-runners-runner-2-1), CARGO_TARGET_DIR
 # (default: <repos>/Niach/exponential.cargo-target when it exists), DISK_KEEPER_TMP
-# (/tmp), DISK_KEEPER_SESSION_DAYS (7), EXP_SESSION_MANIFEST_DIR (the manifests).
+# (/tmp), DISK_KEEPER_SESSION_DAYS (7), EXP_SESSION_MANIFEST_DIR (the manifests),
+# DISK_KEEPER_CI_CACHE_DAYS (3), DISK_KEEPER_CI_TARGET_GB (25).
 set -uo pipefail
 
 TARGET_GB="${DISK_KEEPER_TARGET_GB:-80}"
@@ -58,6 +67,8 @@ RUNNERS="${DISK_KEEPER_RUNNERS:-exp-runners-runner-1-1 exp-runners-runner-2-1}"
 SHARED_TARGET="${CARGO_TARGET_DIR:-$REPOS/Niach/exponential.cargo-target}"
 TMP_ROOT="${DISK_KEEPER_TMP:-/tmp}"
 SESSION_DAYS="${DISK_KEEPER_SESSION_DAYS:-7}"
+CI_CACHE_DAYS="${DISK_KEEPER_CI_CACHE_DAYS:-3}"
+CI_TARGET_GB="${DISK_KEEPER_CI_TARGET_GB:-25}"
 LOG_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/exponential"
 LOG="$LOG_DIR/disk-keeper.log"
 ME="$(id -un)"
@@ -148,6 +159,36 @@ clean_cargo_target() {
     low || return 0
   done < <(find "$t" -mindepth 2 -maxdepth 3 -type d -name deps -printf '%h\0' 2>/dev/null)
 }
+
+# 0. The CI caps, every run (see the header): nothing else bounds what CI jobs
+# leave behind, and a cache that grows by a job a day never goes stale.
+# Anything under $1 is some process's cwd or open file (checked per path, before
+# the full OPEN scan below exists).
+busy_now() {
+  local p
+  for p in /proc/[0-9]*; do
+    case "$(readlink "$p/cwd" 2>/dev/null)/" in "$1"/*) return 0 ;; esac
+    ls -l "$p/fd" 2>/dev/null | grep -qF -- " -> $1/" && return 0
+  done
+  return 1
+}
+ci_caps() {
+  local d kb
+  while IFS= read -r -d '' d; do
+    find "$d" -mtime -"$CI_CACHE_DAYS" -print -quit 2>/dev/null | grep -q . && continue
+    busy_now "$d" && continue
+    remove "$d"
+  done < <(find "$HOME/.cache/exponential-ci/mirrors" "$HOME/.cache/exponential-ci/ecode" -mindepth 1 -maxdepth 1 -type d -name '*.git' -user "$ME" -print0 2>/dev/null)
+  while IFS= read -r -d '' d; do
+    d="${d%/CACHEDIR.TAG}"
+    grep -qs 'created by cargo' "$d/CACHEDIR.TAG" || continue
+    kb="$(kb_of "$d")"
+    [ "$kb" -gt $((CI_TARGET_GB * 1048576)) ] || continue
+    if busy_now "$d"; then log "skipped CI target $d ($(human "$kb")): a job works in it"; continue; fi
+    remove "$d"
+  done < <(find "$HOME/.cache" -mindepth 3 -maxdepth 3 -path "$HOME/.cache/*-ci/target/CACHEDIR.TAG" -user "$ME" -print0 2>/dev/null)
+}
+ci_caps
 
 start="$(free_gb)"
 if [ "$MODE" != "dry-run" ] && [ "$start" -ge "$TARGET_GB" ]; then
