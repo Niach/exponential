@@ -957,6 +957,104 @@ fn a_flat_composer_measures_its_field_at_the_width_the_slots_leave() {
     }
 }
 
+/// #EXP-2696: a NARROW flat Composer (360 px, the app editor's chat column)
+/// whose `trailing` slot (300 px) does not fit beside the field's 160 px
+/// WRAPS like the web's (`flex-wrap`, packages/ui composer.tsx): `leading`
+/// and the field on the first line (the field spans it, the measure wraps
+/// its text at that width), `trailing` (at its own width), the attach
+/// control and send on a second line, right-aligned inside the card, which
+/// grows by that line. A wide one stays one row (`trailing` at its own
+/// width, the field measured at what the slots leave).
+#[test]
+fn a_narrow_flat_composer_wraps_trailing_under_its_field() {
+    use eui_core::measure::{DirectMeasure, COMPOSER_ATTACH_W, COMPOSER_FLAT_FIELD_MIN};
+    const ROW: f32 = 60.0;
+    for (width, attachments) in [(360.0, false), (360.0, true), (900.0, false), (900.0, true)] {
+        let what = format!("{width} px, attachments {attachments}");
+        let composer = json!({
+            "id": "c", "component": "Composer",
+            "props": {"layout": "flat", "placeholder": "Reply", "attachments": attachments},
+            "slots": {
+                "leading": {"id": "plus", "component": "Button", "props": {"icon": "ui-add", "label": "Options", "variant": "ghost", "size": "icon"}},
+                "trailing": {"id": "values", "component": "Box", "style": {"display": "flex", "flexDirection": "row", "flexShrink": 1, "minWidth": 0}, "children": [
+                    {"id": "value", "component": "Box", "style": {"width": 300, "height": 20, "flexShrink": 1, "minWidth": 0}},
+                ]},
+            },
+        });
+        let mut s = surface(json!({"id": "root", "component": "Box", "style": {"display": "flex", "flexDirection": "column", "width": "100%"}, "children": [composer]}));
+        s.set_viewport(width, 0.0, None);
+        let wraps = std::cell::RefCell::new(Vec::new());
+        let mut m = DirectMeasure(
+            |leaf: &eui_core::measure::LeafRequest, wrap: Option<f32>| match leaf.component {
+                "Composer" => {
+                    if let Some(w) = wrap.filter(|w| *w > 0.0) {
+                        wraps.borrow_mut().push(w);
+                    }
+                    // The field's row (a border box past the send disc + the
+                    // card's padding).
+                    (match wrap { None => 10_000.0, Some(w) if w <= 0.0 => 120.0, Some(w) => w }, ROW)
+                }
+                _ => (36.0, 36.0),
+            },
+            7,
+        );
+        let out = s.layout(&mut m);
+        let nodes = s.nodes();
+        let frame = |id: &str| out.frames.iter().find(|f| nodes[f.index as usize].id == id).map(|f| (f.x, f.y, f.w, f.h)).unwrap_or_else(|| panic!("{what}: no frame for {id}"));
+        let xs = eui_core::theme::resolve_token(s.theme().unwrap(), &json!("$spacing.xs"), s.mode()).and_then(|v| v.as_f64()).unwrap() as f32;
+        let ci = s.index_of("c").unwrap();
+        let v = s.visual(ci).cloned().unwrap();
+        let pad = v.padding.unwrap_or([0.0; 4]);
+        let b = v.border_width.unwrap_or(0.0);
+        let (cx, cy, cw, ch) = frame("c");
+        assert!((cw - width).abs() < 0.01, "{what}: the composer keeps its width");
+        let (content_start, content_end) = (cx + pad[3] + b, cx + cw - pad[1] - b);
+        let content_bottom = cy + ch - pad[2] - b;
+        let (lead, trail, send, spacer) = (frame("c.leading"), frame("c.trailing"), frame("c.sendSpace"), frame("c.spacer"));
+        let att = if attachments { COMPOSER_ATTACH_W + xs } else { 0.0 };
+        assert!(lead.2 >= 35.99 && send.2 >= 35.99, "{what}: leading and send never shrink: {lead:?} {send:?}");
+        if width < 800.0 && attachments {
+            // 300 + the attach control + send overflow even a line of their
+            // own: `trailing` gives way (shrinks, clipped), send never.
+            assert!(trail.2 < 300.0 && (trail.0 - att - content_start).abs() < 0.01, "{what}: trailing gives way on its own line: {trail:?}");
+        } else {
+            assert!((trail.2 - 300.0).abs() < 0.01, "{what}: trailing keeps its own width, got {}", trail.2);
+        }
+        assert!(send.0 + send.2 <= content_end + 0.01 && trail.0 + trail.2 <= send.0 - xs + 0.01, "{what}: nothing past the card's content edge");
+        assert!(trail.0 - att >= content_start - 0.01, "{what}: the attach control's room stays inside the card");
+        assert!((send.1 + send.3 - content_bottom).abs() < 0.01, "{what}: send sits on the card's last line");
+        let ti = s.index_of("c.trailing").unwrap();
+        assert!(s.visual(ti).is_some_and(|v| v.overflow_hidden), "{what}: trailing clips what it cannot show");
+        let last = *wraps.borrow().last().unwrap_or_else(|| panic!("{what}: measured at a width"));
+        if width > 800.0 {
+            // One row: what every painter gives the field (paint.rs /
+            // ControlLeaves / TextFields): the row less the slots, the
+            // attach control and send.
+            let field = (cw - pad[1] - pad[3] - 2.0 * b) - (lead.2 + xs) - (trail.2 + xs) - att - send.2 - xs;
+            assert!(field >= COMPOSER_FLAT_FIELD_MIN - 0.01, "{what}: the field keeps 160 px, got {field}");
+            assert!((send.1 - lead.1).abs() < 0.01 && (send.1 - spacer.1).abs() > 0.01, "{what}: one row: {lead:?} {send:?} {spacer:?}");
+            assert!((ch - ROW).abs() < 0.01, "{what}: one row tall (the measure's border box), got {ch}");
+            let want = cw - (lead.2 + xs) - (trail.2 + xs);
+            assert!((last - want).abs() < 0.01, "{what}: the field measures at {last}, want {want}");
+        } else {
+            // Wrapped: send (and trailing) one line below the spacer; the
+            // field spans the first line (what every painter gives it:
+            // the row less `leading`).
+            assert!(send.1 > spacer.1 + 0.5 && trail.1 > lead.1 + 0.5, "{what}: trailing and send wrap: {lead:?} {trail:?} {send:?}");
+            assert!((send.1 - (lead.1 + lead.3 + xs)).abs() < 0.01, "{what}: the second line sits one gap below the first");
+            assert!(lead.1 >= cy + pad[0] + b - 0.01, "{what}: the first line stays inside the card: {lead:?}");
+            let field = (cw - pad[1] - pad[3] - 2.0 * b) - (lead.2 + xs);
+            assert!(field >= 300.0, "{what}: the field spans the first line, got {field}");
+            assert!((spacer.0 + spacer.2 - content_end).abs() < 0.01, "{what}: the spacer spans the first line: {spacer:?}");
+            assert!((ch - (ROW + xs + 36.0)).abs() < 0.01, "{what}: the card grows by the second line (the measure's border box + a gap + send), got {ch}");
+            // The host measure keeps send, its gap and the attach control
+            // off `wrap` itself: the core hands them back.
+            let want = cw - (lead.2 + xs) + (send.2 + xs + att);
+            assert!((last - want).abs() < 0.01, "{what}: the field measures at {last}, want {want}");
+        }
+    }
+}
+
 /// #EXP-1762 composerSlots `field` at the core: every built-in theme gives a
 /// flat Composer's field a `paddingTop` (where its text starts below the
 /// row's top), and the fixture's row grows past the send disc exactly when

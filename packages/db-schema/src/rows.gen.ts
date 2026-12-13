@@ -290,6 +290,7 @@ export const composerDraftsColumns = {
   teamId: z.string().uuid(),
   key: z.string().max(80),
   text: z.string(),
+  state: json.nullable() as unknown as z.ZodType<Row<typeof S.composerDrafts>["state"]>,
   createdAt: z.date(),
   updatedAt: z.date(),
 }

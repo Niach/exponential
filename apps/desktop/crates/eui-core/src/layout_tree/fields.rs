@@ -1500,7 +1500,9 @@ impl Builder<'_, '_> {
     /// (`sendSpace`, never painted). A painter draws the attach control
     /// before `trailing` (its frame's width + the bar's gap further from
     /// send). A leaf with children lays them out at its measured size
-    /// (`engine.rs`).
+    /// (`engine.rs`). #EXP-2696: a FLAT one's `trailing` and `sendSpace` sit
+    /// in an `end` group that wraps under the field when the row is too
+    /// narrow (below).
     ///
     /// #EXP-1762: `above` = ONE child over the field, inside the card: an
     /// `above` column FIRST (the content box's full width, at its top), the
@@ -1518,6 +1520,36 @@ impl Builder<'_, '_> {
         if let Some(slot) = above {
             let wrap = self.part(&owner, "above", "Box", NodeKind::Container, json!({"display": "flex", "flexDirection": "column", "alignItems": "stretch", "alignSelf": "stretch", "flexShrink": 0, "minWidth": 0}), json!({}));
             self.add(slot, Some(wrap), layer, scope, false);
+        }
+        // #EXP-2696: a FLAT row WRAPS (web's `flex-wrap`, packages/ui
+        // composer.tsx): `leading` + the field (the spacer, at least
+        // [`crate::measure::COMPOSER_FLAT_FIELD_MIN`]) on the first line;
+        // when the `end` group (`trailing` at its own width, the attach
+        // control and send: ONE item, it never splits) does not fit beside
+        // them it wraps onto a second line, right-aligned, where `trailing`
+        // still gives way (shrinks, clipped) before send. The attach
+        // control's room is `end`'s start margin (it paints there:
+        // `$spacing.xs` here, the restyle adds
+        // [`crate::measure::COMPOSER_ATTACH_W`]); `leading` and send never
+        // shrink.
+        if str_prop(&node.props, "layout") == Some("flat") {
+            let bar = self.part(&owner, "bar", "Box", NodeKind::Container, json!({"display": "flex", "flexDirection": "row", "flexWrap": "wrap", "justifyContent": "flex-end", "alignItems": "center", "gap": "$spacing.xs", "minHeight": "$control.buttonIcon", "flexShrink": 0, "alignSelf": "stretch"}), json!({}));
+            if let Some(slot) = slots.get("leading") {
+                let wrap = self.part_in(bar, &owner, "leading", "Box", NodeKind::Container, json!({"display": "flex", "flexDirection": "row", "alignItems": "center", "flexShrink": 0}), json!({}), "");
+                self.add(slot, Some(wrap), layer, scope, false);
+            }
+            self.part_in(bar, &owner, "spacer", "Box", NodeKind::Container, json!({"flexGrow": 1, "flexShrink": 1, "minWidth": crate::measure::COMPOSER_FLAT_FIELD_MIN}), json!({}), "");
+            let mut end = json!({"display": "flex", "flexDirection": "row", "alignItems": "center", "gap": "$spacing.xs", "flexShrink": 1, "minWidth": 0});
+            if bool_prop(&node.props, "attachments") {
+                end["marginInlineStart"] = json!("$spacing.xs");
+            }
+            let end = self.part_in(bar, &owner, "end", "Box", NodeKind::Container, end, json!({}), "");
+            if let Some(slot) = slots.get("trailing") {
+                let wrap = self.part_in(end, &owner, "trailing", "Box", NodeKind::Container, json!({"display": "flex", "flexDirection": "row", "alignItems": "center", "flexShrink": 1, "minWidth": 0, "overflow": "hidden"}), json!({}), "");
+                self.add(slot, Some(wrap), layer, scope, false);
+            }
+            self.part_in(end, &owner, "sendSpace", "Box", NodeKind::Container, json!({"width": "$control.buttonIcon", "height": "$control.buttonIcon", "flexShrink": 0}), json!({}), "");
+            return;
         }
         let bar = self.part(&owner, "bar", "Box", NodeKind::Container, json!({"display": "flex", "flexDirection": "row", "alignItems": "center", "gap": "$spacing.xs", "height": "$control.buttonIcon", "flexShrink": 0, "alignSelf": "stretch"}), json!({}));
         for (name, grow) in [("leading", false), ("trailing", true)] {

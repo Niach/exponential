@@ -103,13 +103,21 @@ fun GenUiSelect(
     val opened = rememberUpdatedState(onOpenChange)
     val handle = remember { CiSurfaceHandle() }
     // The trigger hugs its value: the surface takes the trigger's width once laid out.
-    var hug by remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(handle) {
+    // New props (a value resolved after the first layout) measure afresh:
+    // a pinned narrow hug would never let a longer value grow back.
+    var hug by remember(props) { mutableFloatStateOf(0f) }
+    var measured by remember { mutableStateOf(false) }
+    LaunchedEffect(handle, props) {
         val model = handle.model ?: return@LaunchedEffect
-        snapshotFlow {
+        val width = {
             val index = model.indexOf(trigger)
             if (index == null) 0f else model.frame(index).width
-        }.distinctUntilChanged().collect { if (it > 0f) hug = it }
+        }
+        // After a props change, the frame laid out for the OLD props is no
+        // answer for the new ones: let the unpinned surface lay out first.
+        if (measured) repeat(2) { androidx.compose.runtime.withFrameNanos { } }
+        measured = true
+        snapshotFlow { width() }.distinctUntilChanged().collect { if (it > 0f) hug = it }
     }
     LaunchedEffect(handle) {
         val model = handle.model ?: return@LaunchedEffect

@@ -928,6 +928,7 @@ describe(`team-stable trash-aware child shapes (REV2-5)`, () => {
       `team_id`,
       `key`,
       `text`,
+      `state`,
       `created_at`,
       `updated_at`,
     ])

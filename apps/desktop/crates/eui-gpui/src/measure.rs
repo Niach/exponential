@@ -1220,8 +1220,11 @@ impl<'a> GpuiMeasure<'a> {
         let th = if value.is_empty() {
             let text = str_prop(props, "placeholder").to_string();
             // An empty field (no placeholder either) is one line tall.
+            // #EXP-2696: the field draws its placeholder UNWRAPPED (one
+            // line per hard line, clipped at the field's edge), so a long
+            // one never grows the box: a narrow reply stays one line.
             let text = if text.is_empty() { " ".to_string() } else { text };
-            self.para(&text, &field_ts, Some(fw), None).1
+            self.para(&text, &field_ts, None, None).1
         } else {
             // The typed text: the field's own rows (a long URL or hash
             // wraps by character, as the Textarea draws it), at the width

@@ -15,8 +15,7 @@ import { useMemberTeams } from "@/components/home/use-member-teams"
 import { useSession } from "@/hooks/use-session"
 import { useBoardsForTeams } from "@/hooks/use-team-data"
 import { sidebarLayoutCollection } from "@/lib/collections"
-import { draftOriginFrom } from "@/lib/issue-draft-page"
-import { newIssueNavigation } from "@/lib/scope-world"
+import { openNewComposer } from "@/lib/launch-dialog-store"
 import { phonePagePlace } from "@/lib/phone-page"
 import { useChromeHeightVar } from "@/hooks/use-chrome-height-var"
 import { useMobileChrome } from "@/hooks/use-mobile-chrome"
@@ -152,17 +151,12 @@ export function MobileTabBar() {
 
   const pick = (item: PhoneNewItem) => {
     if (item === `chat`) void navigate({ to: `/home` })
-    // EXP-1170: a fresh draft id at TAP time, then the New issue page.
-    // #EXP-2249: the board on screen, else the resolver's.
+    // #EXP-2696 (new-composer.json): THE New composer on its Issue tab, full
+    // screen (the board on screen seeds the pick).
     else {
-      const target = newIssueNavigation({
-        me,
-        teams,
-        boards,
-        onScreen: { teamSlug, boardSlug },
-        from: draftOriginFrom(pathname, null),
-      })
-      if (target) void navigate(target)
+      const team = teams.find((row) => row.slug === teamSlug)
+      const board = boards.find((row) => row.teamId === team?.id && row.slug === boardSlug)
+      openNewComposer({ tab: `issue`, ...(board ? { boardId: board.id } : {}) })
     }
   }
 

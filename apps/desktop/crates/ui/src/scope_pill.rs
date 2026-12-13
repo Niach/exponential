@@ -366,6 +366,9 @@ pub(crate) struct ScopePill {
     pub(crate) host: Option<FocusHandle>,
     /// #EXP-2321 (`multiPick`): the multi arm's shortcuts and its lock.
     pub(crate) multi_pick: Option<MultiPick>,
+    /// #EXP-2668 (composer-context-row.json `start`): the composer's
+    /// context row draws it with THE Select's quiet `subtle` trigger.
+    pub(crate) subtle: bool,
     pub(crate) on_pick: OnScopePick,
 }
 
@@ -393,6 +396,7 @@ impl ScopePill {
 
     /// What the pill reads: #EXP-2625 the genUI Select's trigger (a picked
     /// option's name, a checked preset, `{count} teams`, else the placeholder).
+    #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn label(&self, cx: &App) -> String {
         let props = self.select_props(None, cx);
         select_trigger_text(&props)
@@ -466,12 +470,15 @@ impl ScopePill {
         if self.disabled {
             props["disabled"] = serde_json::json!(true);
         }
+        if self.subtle {
+            props["triggerVariant"] = serde_json::json!("subtle");
+        }
         let flash = self.flash;
         let state = window.use_keyed_state(SharedString::from(format!("{}-scope-state", self.id)), cx, |_, _| PillState { flashed: flash, flashing: false, open: false, return_focus: None, host: None, enabled: true, _flash: None });
         let (shortcut_open, flashing) = state.update(cx, |state, cx| {
             state.host = self.host.clone();
             // A hosted Select is the host's: the chord never opens it.
-            state.enabled = !self.disabled && hosted.is_none();
+            state.enabled = !self.disabled && hosted.as_ref().is_none_or(|hosted| matches!(hosted, Hosted::Hug));
             // #EXP-2273: a cue moved the pill: it wears the accent.
             state.sync_flash(flash, cx);
             (std::mem::take(&mut state.open), state.flashing)
@@ -509,7 +516,7 @@ impl ScopePill {
             }
         });
         // DEV-ONLY captures: the popup starts open (`dev_scope_picker`).
-        let dev = hosted.is_none() && self.surface != Surface::Move && crate::screens::dev_scope_picker(self.surface == Surface::Chat);
+        let dev = hosted.as_ref().is_none_or(|hosted| matches!(hosted, Hosted::Hug)) && self.surface != Surface::Move && crate::screens::dev_scope_picker(self.surface == Surface::Chat);
         // #EXP-2668: the chip wears the cue flash itself (the pill's fill stays off).
         let (hosted, style) = match chip {
             Some(trigger) => (Some(Hosted::Trigger(trigger(flashing, window, cx))), None),

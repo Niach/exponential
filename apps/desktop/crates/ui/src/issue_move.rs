@@ -74,6 +74,7 @@ fn pill(id: SharedString, board_id: &str, on_pick: OnScopePick, cx: &App) -> Sco
         disabled: false,
         flash: 0,
         host: None,
+        subtle: false,
         multi_pick: None,
         on_pick: Rc::new(move |board_id, window, cx| {
             if board_id != current {

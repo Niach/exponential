@@ -28,6 +28,8 @@ struct ChatIssueSearchList: View {
     var excluded: Set<String> = []
     /// In its own sheet (the search list's sheet chrome); false = a page.
     var sheet = false
+    /// #EXP-2696: a multi-pick's checked rows (the list stays open).
+    var picked: Set<String>? = nil
     let onPick: (IssueEntity) -> Void
 
     @Environment(AppDependencies.self) private var deps
@@ -47,6 +49,8 @@ struct ChatIssueSearchList: View {
             items: ranked.map(Self.item),
             query: $query,
             placeholder: IssueSearchCopy.placeholder,
+            mode: picked == nil ? .single : .multi,
+            value: picked ?? [],
             autofocus: true,
             emptyText: IssueSearchCopy.noMatches,
             onPick: { id in

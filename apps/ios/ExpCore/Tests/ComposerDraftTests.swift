@@ -76,4 +76,36 @@ final class ComposerDraftTests: XCTestCase {
             )
         }
     }
+
+    // #EXP-2696: the `new` row's state.
+
+    func testEmptyState() throws {
+        let expected = try XCTUnwrap(try fixture()["emptyState"] as? [String: Any])
+        XCTAssertTrue(NSDictionary(dictionary: ComposerDraft.emptyState.json).isEqual(to: expected))
+    }
+
+    func testRestoreCases() throws {
+        let cases = try XCTUnwrap(try fixture()["restoreCases"] as? [[String: Any]])
+        XCTAssertFalse(cases.isEmpty)
+        for entry in cases {
+            let name = entry["name"] as? String ?? "?"
+            let input = try XCTUnwrap(entry["input"] as? [String: Any], name)
+            let available = try XCTUnwrap(input["available"] as? [String: [String]], name)
+            let got = ComposerDraft.restore(
+                raw: input["state"],
+                available: ComposerDraft.Available(
+                    tabs: available["tabs"] ?? [], teamIds: available["teamIds"] ?? [],
+                    deviceIds: available["deviceIds"] ?? [], repositoryIds: available["repositoryIds"] ?? []
+                )
+            )
+            let expected = try XCTUnwrap(entry["expected"] as? [String: Any], name)
+            XCTAssertTrue(NSDictionary(dictionary: got.json).isEqual(to: expected), "\(name): \(got.json)")
+            // The JSON text round-trips to the same state.
+            let all = ComposerDraft.Available(
+                tabs: available["tabs"] ?? [], teamIds: available["teamIds"] ?? [],
+                deviceIds: available["deviceIds"] ?? [], repositoryIds: available["repositoryIds"] ?? []
+            )
+            XCTAssertEqual(ComposerDraft.restore(json: got.jsonText, available: all), got, name)
+        }
+    }
 }

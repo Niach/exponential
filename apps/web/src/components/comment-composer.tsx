@@ -452,6 +452,11 @@ export function CommentComposer({
 
   return (
     <Composer
+      // #EXP-2696 (new-composer.json): the issue comment composer stays ONE
+      // line, its own buttons on the field's row, growing only while the
+      // text wraps.
+      inline
+      className="rounded-3xl"
       // The leading row is the slot the helpdesk's Reply/Note pills used —
       // one select pill now, in the same chrome.
       leading={
@@ -517,7 +522,7 @@ export function CommentComposer({
         users={users}
         // The card IS the field chrome — the textarea drops its own fill,
         // hairline and focus stroke (`resize-none` is stock since EXP-698).
-        className="min-h-16 border-none bg-transparent text-sm shadow-none focus-visible:border-transparent dark:bg-transparent"
+        className="max-h-60 min-h-0 border-none bg-transparent px-4 py-2.5 text-sm shadow-none focus-visible:border-transparent dark:bg-transparent"
         onKeyDown={(event) => {
           if (
             event.key === `Enter` &&

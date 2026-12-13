@@ -14,7 +14,7 @@ import com.exponential.app.domain.freshScheduleDraft
 import com.exponential.app.domain.scheduleDraftCron
 import com.exponential.app.domain.scheduleDraftFromCron
 import com.exponential.app.domain.validateScheduleDraft
-import com.exponential.app.ui.components.GlassSegmentedControl
+import com.exponential.app.ui.components.GenUiTabsBar
 import com.exponential.app.ui.components.GroupDivider
 import com.exponential.app.ui.components.OptionGroup
 import com.exponential.app.ui.components.PickerRow
@@ -113,13 +113,14 @@ internal fun TriggerWhenFields(
     // [LaunchOptionsSection] — the kind strip is the card's FIRST ROW and the
     // picked kind's rows follow it under a hairline.
     OptionGroup {
-        GlassSegmentedControl(
+        GenUiTabsBar(
             options = listOf(TRIGGER_KIND_SCHEDULE, TRIGGER_KIND_EVENT),
             selected = draft.kind,
             label = { if (it == TRIGGER_KIND_EVENT) "On event" else "Schedule" },
             onSelect = { onChange(draft.copy(kind = it)) },
-            modifier = Modifier.padding(8.dp),
-            embedded = true,
+            modifier = Modifier.padding(8.dp).testTag("trigger-kind-tabs"),
+            fill = true,
+            surfaceId = "trigger-kind-tabs",
         )
 
         if (draft.kind == TRIGGER_KIND_SCHEDULE) {

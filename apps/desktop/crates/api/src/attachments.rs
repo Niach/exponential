@@ -219,6 +219,22 @@ pub fn download_attachment(
 
 /// The `filename="…"` of a `Content-Disposition` header (the server's ASCII
 /// fallback, `buildContentDispositionHeader`).
+/// #EXP-2696 (composer-draft.json `state.attachmentIds`): a kept draft's
+/// upload back by id, in memory: `(filename, content type, bytes)` (the
+/// server's `Content-Disposition` name, else the id). Blocking.
+pub fn fetch_attachment(trpc: &TrpcClient, attachment_id: &str) -> Result<(String, String, Vec<u8>), ApiError> {
+    if attachment_id.is_empty() || !attachment_id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
+        return Err(ApiError::InvalidUrl(format!("not an attachment id: {attachment_id:?}")));
+    }
+    let blob = trpc.get_blob(&format!("/api/attachments/{attachment_id}"))?;
+    let name = blob
+        .content_disposition
+        .as_deref()
+        .and_then(disposition_file_name)
+        .unwrap_or_else(|| attachment_id.to_string());
+    Ok((name, blob.content_type.unwrap_or_else(|| "application/octet-stream".to_string()), blob.bytes))
+}
+
 fn disposition_file_name(header: &str) -> Option<String> {
     let at = header.find("filename=\"")? + "filename=\"".len();
     let rest = &header[at..];

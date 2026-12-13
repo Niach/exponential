@@ -12,7 +12,7 @@ import {
   boards,
   teams,
 } from "@/db/schema"
-import { and, eq, inArray } from "drizzle-orm"
+import { and, eq, inArray, isNull } from "drizzle-orm"
 import {
   resolveTeamAccess,
   assertAssigneeInTeam,
@@ -426,6 +426,11 @@ export const issuesRouter = router({
           // (its root: the chat page's "new issue", MCP issues_create),
           // linked in the create transaction. Must be the board's team's.
           sessionId: z.string().uuid().optional(),
+          // #EXP-2696 (new-composer.json): the New composer's EARLY uploads
+          // (owner-less rows of the board's team the caller uploaded, the
+          // `sessions.send` kind) are claimed as the issue's Files in the
+          // create transaction; any other id refuses the create.
+          attachmentIds: z.array(z.string().uuid()).max(20).optional(),
         })
         // A brand-new issue has nothing to dedupe, and create has no canonical
         // issue to pair with — status='duplicate' + duplicateOfId=null breaks
@@ -662,6 +667,17 @@ export const issuesRouter = router({
                 eq(issueDrafts.userId, ctx.session.user.id)
               )
             )
+        }
+
+        // #EXP-2696: the composer's early uploads become the issue's Files.
+        if (input.attachmentIds && input.attachmentIds.length > 0) {
+          await claimUploadsAsIssueFilesInTx(tx, {
+            ids: input.attachmentIds,
+            issueId: issue.id,
+            boardId: issue.boardId,
+            teamId: board.teamId,
+            uploaderId: ctx.session.user.id,
+          })
         }
 
         if (input.labelIds && input.labelIds.length > 0) {
@@ -1796,3 +1812,36 @@ export const issuesRouter = router({
       return { txId: result.txId, id: result.id }
     }),
 })
+
+export const UPLOADS_NOT_CLAIMABLE = `Attach files you uploaded to this team and have not sent yet`
+
+/** #EXP-2696: claims the caller's owner-less uploads of the issue's team
+ *  (no issue, draft, message or app yet) as the issue's Files (`as_file`:
+ *  listed in Files, never swept as an unreferenced image). Every id must
+ *  claim, else the create rolls back. */
+export async function claimUploadsAsIssueFilesInTx(
+  tx: Pick<Tx, `update`>,
+  args: { ids: readonly string[]; issueId: string; boardId: string; teamId: string; uploaderId: string }
+): Promise<string[]> {
+  const ids = [...new Set(args.ids)]
+  if (ids.length === 0) return []
+  const claimed = await tx
+    .update(attachments)
+    .set({ issueId: args.issueId, boardId: args.boardId, teamId: args.teamId, asFile: true })
+    .where(
+      and(
+        inArray(attachments.id, ids),
+        eq(attachments.teamId, args.teamId),
+        eq(attachments.uploaderId, args.uploaderId),
+        isNull(attachments.issueId),
+        isNull(attachments.draftId),
+        isNull(attachments.messageId),
+        isNull(attachments.appId)
+      )
+    )
+    .returning({ id: attachments.id })
+  if (claimed.length !== ids.length) {
+    throw new TRPCError({ code: `BAD_REQUEST`, message: UPLOADS_NOT_CLAIMABLE })
+  }
+  return claimed.map((row) => row.id)
+}

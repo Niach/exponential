@@ -648,6 +648,9 @@
         },
         "separatorBefore": {
           "type": "boolean"
+        },
+        "disabled": {
+          "type": "boolean"
         }
       }
     },

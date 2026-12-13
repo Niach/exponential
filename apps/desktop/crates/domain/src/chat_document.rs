@@ -555,12 +555,11 @@ pub fn highlight(menu: &mut serde_json::Value, previous: usize, keep: bool) -> u
 
 /// #EDE-65 lane O: composer-menu.json's row ids the chat document's "+"
 /// Menu picks (`ede_chat plus {value}`, `uicore_model::chat::plus_pick`).
+/// #EXP-2668: Teams, Device and Account left the "+" for the composer's
+/// context row (composer-context-row.json).
 pub const PLUS_ADD_FILE: &str = "add-file";
 pub const PLUS_PROMPTS: &str = "prompts";
 pub const PLUS_ISSUE: &str = "implement-issue";
-pub const PLUS_TEAMS: &str = "teams";
-pub const PLUS_DEVICE: &str = "device";
-pub const PLUS_ACCOUNT: &str = "account";
 pub const PLUS_MODEL: &str = "model";
 /// #EXP-1793: an agent chat's MCP servers (multi, checkbox entries).
 pub const PLUS_MCP_SERVERS: &str = "mcp-servers";
@@ -573,9 +572,6 @@ pub fn plus_row(id: &str) -> uicore_model::chat::ChatPlusRow {
         PLUS_ADD_FILE => ("Photo or file", "ui-attach"),
         PLUS_ISSUE => ("Issue", "editor-issue-ref"),
         PLUS_PROMPTS => ("Prompts", "coding-command"),
-        PLUS_TEAMS => ("Teams", "ui-team"),
-        PLUS_DEVICE => ("Device", "nav-devices"),
-        PLUS_ACCOUNT => ("Account", "settings-account"),
         PLUS_MODEL => ("Model", "coding-assistant"),
         PLUS_MCP_SERVERS => ("MCP servers", "ui-mcp"),
         PLUS_COMPUTER_USE => ("Computer use", "nav-computer"),
@@ -623,7 +619,7 @@ mod tests {
     #[test]
     fn the_plus_rows_are_the_composer_menus() {
         let fixture: serde_json::Value = serde_json::from_str(include_str!("../../../../../packages/domain-contract/fixtures/composer-menu.json")).unwrap();
-        for id in [PLUS_ADD_FILE, PLUS_ISSUE, PLUS_PROMPTS, PLUS_TEAMS, PLUS_DEVICE, PLUS_ACCOUNT, PLUS_MODEL, PLUS_MCP_SERVERS, PLUS_COMPUTER_USE] {
+        for id in [PLUS_ADD_FILE, PLUS_ISSUE, PLUS_PROMPTS, PLUS_MODEL, PLUS_MCP_SERVERS, PLUS_COMPUTER_USE] {
             let spec = fixture["rows"].as_array().unwrap().iter().find(|r| r["id"] == id).unwrap_or_else(|| panic!("{id}"));
             let row = plus_row(id);
             assert_eq!(row.label, spec["label"].as_str().unwrap(), "{id}");

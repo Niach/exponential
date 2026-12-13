@@ -3729,6 +3729,26 @@ public final class DatabaseManager: @unchecked Sendable {
             }
         }
 
+        // v131 (#EXP-2696, composer-draft.json `new` kind): `composer_drafts.state`
+        // (the New composer's restorable state, a jsonb stored as JSON text);
+        // the composer-drafts cursor resets only when the column was added, so
+        // synced rows re-arrive carrying it.
+        migrator.registerMigration("v131_composer_draft_state") { db in
+            guard try db.tableExists("composer_drafts") else { return }
+            let existing = Set(try db.columns(in: "composer_drafts").map(\.name))
+            guard !existing.contains("state") else { return }
+            try db.alter(table: "composer_drafts") { t in
+                t.add(column: "state", .text)
+            }
+            if try db.tableExists("electric_offsets") {
+                try db.execute(sql: """
+                    UPDATE "electric_offsets"
+                    SET "handle" = '', "offset" = '-1', "needs_refetch" = 1, "is_live" = 0
+                    WHERE "shape" = 'composer-drafts'
+                    """)
+            }
+        }
+
         return migrator
     }
 

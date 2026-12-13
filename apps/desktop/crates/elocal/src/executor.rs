@@ -603,7 +603,7 @@ impl LocalExecutor {
         if draft.encode_utf16().count() > COMPOSER_DRAFT_TEXT_MAX {
             return Err(bad("The draft is too long"));
         }
-        if draft.trim().is_empty() {
+        if !parity::composer_draft_has_content(&input) {
             return Err(bad(parity::composer_draft_empty_refusal()));
         }
         let existing = self.composer_draft(key)?;

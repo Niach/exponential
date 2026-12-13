@@ -51,9 +51,8 @@ object PopRects {
      * pop-out.
      *
      * The tags live on the product composables (`issue-description`,
-     * `agent-composer-headline` (EXP-1038: the run's subject moved out of the
-     * card, so the pop-out has to take it in) + `composer-agent-row` (S-3:
-     * the agent row over the card; no options line) + `agent-composer`, `feed-question` (S-3: the relay's waiting question, inline),
+     * #EXP-2696: THE New composer's tabs, text and bottom row
+     * (`new-composer-tabs`, `new-composer-field`, `new-composer-row`), `feed-question` (S-3: the relay's waiting question, inline),
      * `work-merge-pr-section` (EXP-1154/1251: the Guide section page's white Merge capsule; EXP-1307: the chat Guide's own carries the fixture's `chat-guide-merge`, so the first match is the on-screen one), `notification-row`, plus the pre-existing `action-row`,
      * `support-conversation-row` and the EXP-642 `issue-row-<identifier>`) and are
      * mirrored 1:1 as iOS accessibility identifiers.
@@ -61,7 +60,7 @@ object PopRects {
     val IDENTIFIERS: Map<String, List<String>> = mapOf(
         "1_board" to listOf("issue-row-APP-5"),
         "2_issue-detail" to listOf("issue-description"),
-        "3_start-coding" to listOf("agent-composer-headline", "composer-agent-row", "agent-composer"),
+        "3_start-coding" to listOf("new-composer-tabs", "new-composer-field", "new-composer-row"),
         "4_steering" to listOf("feed-question"),
         "6_actions" to listOf("action-row"),
         "7_inbox" to listOf("notification-row"),

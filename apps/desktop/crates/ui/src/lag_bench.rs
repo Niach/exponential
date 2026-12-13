@@ -1879,6 +1879,7 @@ pub(crate) fn slow_probe(label: &'static str) -> SlowProbe {
     let on = *WATCH.get_or_init(|| {
         let Some(dir) = std::env::var_os("EXP_BENCH_GDB").map(std::path::PathBuf::from) else { return false };
         std::fs::create_dir_all(&dir).expect("the gdb dir");
+        #[cfg(target_os = "linux")]
         unsafe { libc::prctl(libc::PR_SET_PTRACER, -1i64 as libc::c_ulong, 0, 0, 0) };
         let threshold: u64 = std::env::var("EXP_BENCH_GDB_MS").ok().and_then(|ms| ms.parse().ok()).unwrap_or(250);
         std::thread::spawn(move || {

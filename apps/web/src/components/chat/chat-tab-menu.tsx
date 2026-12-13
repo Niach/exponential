@@ -1,12 +1,11 @@
 import { useCallback, useMemo, useRef, useState } from "react"
-import { useNavigate } from "@tanstack/react-router"
 import { conceptIcon, useIsMobile, type MenuEntry } from "@exp/ui"
 import { SESSION_SCREEN_COPY } from "@exp/domain-contract/session-screen"
 import { IssuePickerBody } from "@/components/issue-picker-host"
 import { useIssueRefs, type ResolvedIssueRef } from "@/components/issue-ref-provider"
 import { sessionIssueCollection } from "@/lib/collections"
 import { failedAction, SKIP_ERROR_TOAST } from "@/lib/action-error"
-import { newDraftNavigation } from "@/lib/issue-draft-page"
+import { openNewComposer } from "@/lib/launch-dialog-store"
 import { trpc } from "@/lib/trpc-client"
 import { usePullRequestClose, usePullRequestTrainRows } from "@/components/session-merge-button"
 import { usePullRequestGuideEntries } from "@/hooks/use-pull-request-checks"
@@ -93,14 +92,14 @@ function LinkIssueList({
 
 export function useChatTabMenu({
   rootId,
-  teamSlug,
   issueIds,
   newIssueBoardId,
   canEdit,
 }: {
   /** The chat's root session. */
   rootId: string
-  teamSlug: string
+  /** Unused since #EXP-2696 (New issue opens the composer); kept for callers. */
+  teamSlug?: string
   /** The linked issues (the search list checks them). */
   issueIds: readonly string[]
   /** New issue files onto this board (the chat's first issue's). */
@@ -114,8 +113,6 @@ export function useChatTabMenu({
   linkRows: MenuEntry[]
   closeRef: { current: () => void }
 } {
-  const navigate = useNavigate()
-
   const link = useCallback(
     async (issueId: string) => {
       try {
@@ -171,10 +168,9 @@ export function useChatTabMenu({
         label: CHAT_TAB_MENU_COPY.newIssue,
         icon: NewIcon,
         "data-testid": `chat-menu-new-issue`,
+        // #EXP-2696: THE New composer's Issue tab, filing into this chat.
         onSelect: () =>
-          void navigate(
-            newDraftNavigation({ teamSlug, boardId: newIssueBoardId, chatId: rootId })
-          ),
+          openNewComposer({ tab: `issue`, ...(newIssueBoardId ? { boardId: newIssueBoardId } : {}), chatId: rootId }),
       },
     ]
     if (issue) {

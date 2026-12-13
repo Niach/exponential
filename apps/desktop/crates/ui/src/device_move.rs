@@ -446,31 +446,6 @@ impl EditorDevice {
         let device_id = self.device_id.clone().filter(|_| self.moves)?;
         Some((self.team_id.clone(), self.app_id.clone(), device_id))
     }
-
-    /// The "+" Device row: THE launch submenu.
-    pub(crate) fn menu_row(
-        &self,
-        menu: gpui_component::menu::PopupMenu,
-        row: crate::chat_screen::ComposerMenuRow,
-        window: &mut Window,
-        cx: &mut gpui::Context<gpui_component::menu::PopupMenu>,
-    ) -> gpui_component::menu::PopupMenu {
-        let value = self.value();
-        let rows = self.rows.clone();
-        let picked = self.device_id.clone();
-        let on_pick = self.on_pick.clone();
-        menu.submenu_with_value(Some(row.menu_icon()), row.label(), value, window, cx, move |mut sub, _, _| {
-            for (id, label) in &rows {
-                let checked = picked.as_deref() == Some(id.as_str());
-                let on_pick = on_pick.clone();
-                let id = id.clone();
-                sub = sub.item(crate::controls::pointer_check_item(label.clone(), checked, move |window, cx| {
-                    on_pick(id.clone(), window, cx);
-                }));
-            }
-            sub
-        })
-    }
 }
 
 // ---------------------------------------------------------------------------

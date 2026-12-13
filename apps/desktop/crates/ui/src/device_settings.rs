@@ -1806,8 +1806,6 @@ impl DeviceSettingsView {
             .map(|agent| AgentPill {
                 label: SharedString::from(agent.label()),
                 icon: Some(agent_icon(*agent)),
-                dimmed: false,
-                note: None,
             })
             .collect();
         let (model, effort) = match agent_tab {

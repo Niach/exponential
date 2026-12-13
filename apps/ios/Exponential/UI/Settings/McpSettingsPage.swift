@@ -499,9 +499,11 @@ struct McpSettingsPage: View {
         VStack(alignment: .leading, spacing: 0) {
             GlassSectionBand(McpSettings.Section.clients.label ?? "")
             if isOwner {
-                GlassSegmentedControl(
+                GenUITabsBar(
+                    surfaceId: "settings-mcp-scope",
                     options: McpSettings.Scope.allCases,
                     selection: scope,
+                    fill: true,
                     label: \.label,
                     identifier: { "settings-mcp-scope-\($0.rawValue)" }
                 ) { next in

@@ -794,6 +794,11 @@ async function captureOne(options: CaptureOneOptions): Promise<string> {
       return out
     } finally {
       killChild(child)
+      // #EXP-2696: the app quits gracefully on SIGTERM and flushes its
+      // composer drafts as it goes; wait for it, so that write lands BEFORE
+      // the next view's `clearComposerDrafts` instead of after it (the lane
+      // photographed every earlier view's text in the New composer).
+      await Promise.race([child.exited, sleep(10_000)])
       rmSync(dirname(readyFile), { recursive: true, force: true })
     }
   }

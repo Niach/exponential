@@ -754,7 +754,7 @@ mod tests {
         assert_eq!(spec.path, "/api/shapes/composer-drafts");
         assert_eq!(
             spec.columns,
-            &["id", "user_id", "team_id", "key", "text", "created_at", "updated_at"]
+            &["id", "user_id", "team_id", "key", "text", "state", "created_at", "updated_at"]
         );
         assert!(spec.may_be_absent());
         assert!(!shape_by_name("issue_drafts").unwrap().may_be_absent());

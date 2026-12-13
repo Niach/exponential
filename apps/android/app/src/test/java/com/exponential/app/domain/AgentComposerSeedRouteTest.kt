@@ -42,11 +42,11 @@ class AgentComposerSeedRouteTest {
     fun `the pattern declares every arg as a query placeholder`() {
         assertEquals(
             "agent?issues={issues}&action={action}&device={device}&pr={pr}&text={text}" +
-                "&icon={icon}&chat={chat}&team={team}&repo={repo}",
+                "&icon={icon}&chat={chat}&team={team}&repo={repo}&tab={tab}&board={board}",
             AGENT_ROUTE_PATTERN,
         )
         assertEquals(
-            listOf("issues", "action", "device", "pr", "text", "icon", "chat", "team", "repo"),
+            listOf("issues", "action", "device", "pr", "text", "icon", "chat", "team", "repo", "tab", "board"),
             AGENT_ROUTE_ARGS,
         )
     }
@@ -135,5 +135,16 @@ class AgentComposerSeedRouteTest {
     fun `route values keep unreserved characters verbatim`() {
         assertEquals("abc-DEF_1.2~", encodeRouteValue("abc-DEF_1.2~"))
         assertEquals("a%20b%2Fc%3Fd%23e%C3%A9", encodeRouteValue("a b/c?d#eé"))
+    }
+
+    @Test
+    fun `the New composer's tab and board ride (#EXP-2696)`() {
+        val route = agentRoute(AgentComposerSeed(tab = "issue", boardId = issueA))
+        assertEquals("agent?tab=issue&board=$issueA", route)
+        val seed = AgentComposerSeed.fromArgs(argsOf(route))
+        assertEquals("issue", seed.tab)
+        assertEquals(issueA, seed.boardId)
+        assertEquals("agent:a1", AgentComposerSeed.fromArgs { if (it == ARG_TAB) "agent:a1" else null }.tab)
+        assertNull(AgentComposerSeed.fromArgs { if (it == ARG_TAB) "thread:x" else null }.tab)
     }
 }

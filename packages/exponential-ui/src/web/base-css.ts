@@ -453,11 +453,13 @@ ${REVEAL_CSS}
 .xui-Composer-send{display:inline-flex;align-items:center;justify-content:center;cursor:pointer;padding:0}
 .xui-Composer-send>svg,.xui-Composer-attachment>svg{width:16px;height:16px}
 .xui-Composer-send:disabled{opacity:.5;pointer-events:none}
-[data-xui-c="Composer"][data-r-layout="flat"].xui-el{flex-direction:row;align-items:flex-end}
-[data-r-layout="flat"]>.xui-Composer-field{flex:1 1 0;width:auto;align-self:stretch}
+[data-xui-c="Composer"][data-r-layout="flat"].xui-el{flex-direction:row;flex-wrap:wrap;align-items:flex-end}
+[data-r-layout="flat"]>.xui-Composer-field{flex:1 1 0;width:auto;min-width:160px;align-self:stretch}
 [data-r-layout="flat"]>.xui-composer-bar{flex-shrink:0;min-height:var(--xui-control-buttonIcon)}
+[data-r-layout="flat"]>.xui-Composer-field~.xui-composer-bar{flex-shrink:1;min-width:0;margin-inline-start:auto}
+[data-r-layout="flat"]>.xui-composer-bar>.xui-composer-trailing{flex-shrink:1;min-width:0;overflow:hidden}
+[data-r-layout="flat"]>.xui-composer-bar>.xui-Composer-attachment,[data-r-layout="flat"]>.xui-composer-bar>.xui-Composer-send{flex-shrink:0}
 .xui-composer-above{display:flex;flex-direction:column;align-self:stretch;flex-shrink:0;min-width:0}
-[data-xui-c="Composer"][data-r-layout="flat"][data-above].xui-el{flex-wrap:wrap}
 [data-r-layout="flat"]>.xui-composer-above{flex:0 0 100%}
 [data-xui-c="Ring"].xui-el,[data-xui-c="Spinner"].xui-el{display:inline-flex;align-items:center;justify-content:center;flex-shrink:0}
 [data-xui-c="Ring"].xui-el>svg,[data-xui-c="Spinner"].xui-el>svg{width:100%;height:100%;display:block}

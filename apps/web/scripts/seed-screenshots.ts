@@ -706,6 +706,10 @@ async function seedSessionTree(ctx: {
       color: `#22c55e`,
       instructions: `Draft release notes from the pull requests merged since the last tag and post them for review.`,
       sortOrder: 3,
+      // #EXP-2696: the one agent whose definition PINS its model, so the
+      // New composer's agent tab shows device, account and model read-only
+      // (the `new-composer-agent` capture).
+      model: `sonnet`,
       triggers: [] satisfies AgentTrigger[],
     },
   ]
@@ -719,7 +723,7 @@ async function seedSessionTree(ctx: {
       instructions: spec.instructions,
       triggers: spec.triggers,
       // Agents run on the team's shared build server, hosted by its owner.
-      defaults: { deviceId: DEMO_SERVER_DEVICE_ID, cli: `claude`, account: `system`, model: null },
+      defaults: { deviceId: DEMO_SERVER_DEVICE_ID, cli: `claude`, account: `system`, model: `model` in spec ? (spec.model ?? null) : null },
       ownerId: demoId,
       sortOrder: spec.sortOrder,
       createdAt: daysAgo(20),

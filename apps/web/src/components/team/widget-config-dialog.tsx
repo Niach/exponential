@@ -33,16 +33,13 @@ import {
   Input,
   Label,
   Switch,
-  Tabs,
-  TabsContent,
-  TabsList,
-  TabsTrigger,
   Textarea,
   Picker,
   conceptIcon,
 } from "@exp/ui"
 import type { BoardIcon } from "@exp/db-schema/domain"
 import { LabelPicker } from "@/components/issue-properties/label-picker"
+import { GenuiTabs } from "@/components/genui-tabs"
 import type { Label as TeamLabel } from "@/db/schema"
 
 const Trash2 = conceptIcon(`ui-delete`)
@@ -188,6 +185,14 @@ function readFormConfig(raw: Record<string, unknown> | null): {
   }
 }
 
+/** The dialog's sections (THE genUI Tabs over the app's own panels). */
+type WidgetSection = `general` | `form` | `appearance`
+const WIDGET_SECTIONS = [
+  { value: `general`, label: `General` },
+  { value: `form`, label: `Form` },
+  { value: `appearance`, label: `Appearance` },
+]
+
 export function WidgetConfigDialog({
   open,
   onOpenChange,
@@ -221,6 +226,7 @@ export function WidgetConfigDialog({
   const [formIcon, setFormIcon] = useState<PickableIcon | ``>(``)
   // Which device the launcher controls + preview show (UI-only).
   const [launcherDevice, setLauncherDevice] = useState<WidgetDevice>(`desktop`)
+  const [section, setSection] = useState<WidgetSection>(`general`)
   const [formEmailRequired, setFormEmailRequired] = useState(false)
   const [formCollectEmail, setFormCollectEmail] = useState(true)
   const [formCollectName, setFormCollectName] = useState(false)
@@ -249,6 +255,7 @@ export function WidgetConfigDialog({
     setFormLauncher(config.launcher)
     setFormIcon(config.icon)
     setLauncherDevice(`desktop`)
+    setSection(`general`)
     setFormEmailRequired(config.emailRequired)
     setFormCollectEmail(config.collectEmail)
     setFormCollectName(config.collectName)
@@ -463,14 +470,16 @@ export function WidgetConfigDialog({
             Form keep scrolling the body (their content overflows the
             bounded tabs box); the mobile sheet stacks and scrolls as before. */}
         <DialogBody className="sm:flex sm:flex-col">
-          <Tabs defaultValue="general" className="sm:min-h-0 sm:flex-1">
-            <TabsList className="w-full sm:w-auto">
-              <TabsTrigger value="general">General</TabsTrigger>
-              <TabsTrigger value="form">Form</TabsTrigger>
-              <TabsTrigger value="appearance">Appearance</TabsTrigger>
-            </TabsList>
+          <div className="flex flex-col gap-2 sm:min-h-0 sm:flex-1">
+            <GenuiTabs
+              surfaceId="widget-config-sections"
+              value={section}
+              onChange={(next) => setSection(next as WidgetSection)}
+              tabs={WIDGET_SECTIONS}
+            />
 
-            <TabsContent value="general" className="mt-2 space-y-4">
+            {section === `general` && (
+            <div className="mt-2 space-y-4">
               <div className="space-y-2">
                 <Label htmlFor="widget-name">Name</Label>
                 <Input
@@ -540,9 +549,11 @@ export function WidgetConfigDialog({
                   </div>
                 </div>
               </div>
-            </TabsContent>
+            </div>
+            )}
 
-            <TabsContent value="form" className="mt-2 space-y-4">
+            {section === `form` && (
+            <div className="mt-2 space-y-4">
               {/* EXP-244 replaced EXP-267's single "Require email" cell with
                   per-field Show/Required switches. SLOP-4: the group is the
                   reporter's CONTACT — the email is what the conversation
@@ -716,12 +727,11 @@ export function WidgetConfigDialog({
                   setCustomData keys.
                 </p>
               </div>
-            </TabsContent>
+            </div>
+            )}
 
-            <TabsContent
-              value="appearance"
-              className="mt-2 sm:flex sm:min-h-0 sm:flex-col"
-            >
+            {section === `appearance` && (
+            <div className="mt-2 sm:flex sm:min-h-0 sm:flex-col">
               <div className="grid gap-4 sm:min-h-0 sm:flex-1 sm:grid-cols-2 sm:grid-rows-[minmax(0,1fr)] sm:gap-x-6">
                 {/* The knobs column scrolls on its own; the 4px inset keeps
                     focus rings inside the scroll box. */}
@@ -772,21 +782,16 @@ export function WidgetConfigDialog({
                   </div>
                   <div className="space-y-2">
                     <Label>Launcher</Label>
-                    <Tabs
+                    <GenuiTabs
+                      surfaceId="widget-launcher-device"
+                      fill
                       value={launcherDevice}
-                      onValueChange={(value) =>
-                        setLauncherDevice(value as WidgetDevice)
-                      }
-                    >
-                      <TabsList className="w-full">
-                        <TabsTrigger value="desktop" className="flex-1">
-                          Desktop
-                        </TabsTrigger>
-                        <TabsTrigger value="mobile" className="flex-1">
-                          Mobile
-                        </TabsTrigger>
-                      </TabsList>
-                    </Tabs>
+                      onChange={(value) => setLauncherDevice(value as WidgetDevice)}
+                      tabs={[
+                        { value: `desktop`, label: `Desktop` },
+                        { value: `mobile`, label: `Mobile` },
+                      ]}
+                    />
                     <div className="flex items-center justify-between gap-3 pt-1">
                       <div className="flex flex-col gap-1">
                         {(
@@ -880,8 +885,9 @@ export function WidgetConfigDialog({
                   />
                 </div>
               </div>
-            </TabsContent>
-          </Tabs>
+            </div>
+            )}
+          </div>
           <FieldError className="mt-3">{formError}</FieldError>
         </DialogBody>
         <DialogFooter>

@@ -109,6 +109,26 @@ export function shareIssuePrefill(share: PendingShare): { title: string; descrip
   return { title, description }
 }
 
+/** #EXP-2696: the Share to page's New issue pick (`/home?share=issue`). */
+export const SHARE_ISSUE_PICK = `issue`
+
+/** #EXP-2696: a share's New issue = THE New composer's Issue tab: the
+ *  title and description of `shareIssuePrefill`, the files as its pending
+ *  files. */
+export function shareIssueSeed(
+  share: PendingShare
+): LaunchSeed & { tab: string; title?: string; share: true } {
+  const { title, description } = shareIssuePrefill(share)
+  return {
+    issueIds: [],
+    tab: `issue`,
+    ...(title ? { title } : {}),
+    ...(description ? { text: description } : {}),
+    files: share.files,
+    share: true,
+  }
+}
+
 /** The images the Share to page previews. */
 export function shareImages(share: PendingShare): File[] {
   return share.files.filter((file) => isAcceptedImageContentType(file.type))

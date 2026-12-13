@@ -200,6 +200,53 @@ struct SessionComposerCard<Draft: SessionComposerDraft>: View {
     @State private var plusPick: ComposerMenu.RowId?
 
     var body: some View {
+        // #EXP-2696 plan v4 (new-composer.json): the box is ONE line (`+` |
+        // field | ring + Send); its scope, device and account Selects sit in
+        // the quiet row UNDER it, outside its border.
+        VStack(alignment: .leading, spacing: 4) {
+            box
+            if let controls, hasSelects(controls) {
+                selectsRow(controls)
+            }
+        }
+        .photosPicker(
+            isPresented: $attach.photoPicker,
+            selection: $attach.photoItems,
+            maxSelectionCount: SteerImageMessage.maxImages,
+            matching: .images
+        )
+        .onChange(of: attach.photoItems) { _, items in
+            guard !items.isEmpty else { return }
+            Task {
+                await draft.ingestPhotos(items)
+                attach.photoItems = []
+            }
+        }
+        .background {
+            Color.clear
+                .sheet(isPresented: $attach.plusMenu, onDismiss: promotePlusPick) {
+                    if let controls { plusMenu(controls) }
+                }
+        }
+        .background {
+            // EXP-1635: a shot lands as a paste does.
+            Color.clear
+                .systemCamera(isPresented: $attach.camera) { image in draft.ingestPastedImage(image) }
+        }
+        .background {
+            Color.clear
+                .fileImporter(
+                    isPresented: $attach.fileImporter,
+                    allowedContentTypes: [.item],
+                    allowsMultipleSelection: true
+                ) { result in
+                    guard case let .success(urls) = result else { return }
+                    Task { await draft.ingestFiles(urls) }
+                }
+        }
+    }
+
+    private var box: some View {
         // #EXP-1762: THE flat one-line card: `+` | field | ring + Send.
         GlassComposer(isOpaque: true, isFlat: true) {
             // EXP-802: a caret-bearing field, so `@` members, `#` issues and
@@ -224,16 +271,6 @@ struct SessionComposerCard<Draft: SessionComposerDraft>: View {
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier(fieldIdentifier ?? "session-composer-field")
         } strip: {
-            // #EXP-2263: THE scope pill (the flat card's one row is the
-            // field's, so the pill leads the strip); #EXP-2321 the one place
-            // the pick shows (no chip row).
-            if let teams = controls?.teams, teams.teams.count > 1 {
-                ComposerScopePill(binding: teams, disabled: draft.steerSending)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 12)
-                    .padding(.top, 8)
-                    .padding(.bottom, 4)
-            }
             if draft.hasPendingAttachments {
                 PendingAttachmentStrip(
                     items: PendingStripItem.steer(images: draft.pendingImages, files: draft.pendingFiles)
@@ -280,44 +317,88 @@ struct SessionComposerCard<Draft: SessionComposerDraft>: View {
                 if showsStop { onStop() } else { (onSend ?? send)() }
             }
         }
-        .photosPicker(
-            isPresented: $attach.photoPicker,
-            selection: $attach.photoItems,
-            maxSelectionCount: SteerImageMessage.maxImages,
-            matching: .images
-        )
-        .onChange(of: attach.photoItems) { _, items in
-            guard !items.isEmpty else { return }
-            Task {
-                await draft.ingestPhotos(items)
-                attach.photoItems = []
-            }
-        }
-        .background {
-            Color.clear
-                .sheet(isPresented: $attach.plusMenu, onDismiss: promotePlusPick) {
-                    if let controls { plusMenu(controls) }
-                }
-        }
-        .background {
-            // EXP-1635: a shot lands as a paste does.
-            Color.clear
-                .systemCamera(isPresented: $attach.camera) { image in draft.ingestPastedImage(image) }
-        }
-        .background {
-            Color.clear
-                .fileImporter(
-                    isPresented: $attach.fileImporter,
-                    allowedContentTypes: [.item],
-                    allowsMultipleSelection: true
-                ) { result in
-                    guard case let .success(urls) = result else { return }
-                    Task { await draft.ingestFiles(urls) }
-                }
-        }
         // #EXP-2253: files dropped on the card attach like a Files pick.
         .composerFileDrop { urls in await draft.ingestFiles(urls) }
     }
+
+    private func showsScope(_ controls: SessionComposerFooter.Controls) -> Bool {
+        (controls.teams?.teams.count ?? 0) > 1
+    }
+
+    private func showsDevice(_ controls: SessionComposerFooter.Controls) -> Bool {
+        controls.device.map { !$0.devices.isEmpty } ?? false
+    }
+
+    private func showsAccount(_ controls: SessionComposerFooter.Controls) -> Bool {
+        guard let account = controls.account else { return false }
+        return (controls.editor || !controls.ended) && !account.options.isEmpty
+    }
+
+    private func hasSelects(_ controls: SessionComposerFooter.Controls) -> Bool {
+        showsScope(controls) || showsDevice(controls) || showsAccount(controls)
+    }
+
+    /// The quiet row under the box: #EXP-2263 THE scope pill (#EXP-2321 the
+    /// one place the pick shows), the device (an app editor's pick) and the
+    /// login (#EXP-1535: THE session account switch, its refused rows
+    /// disabled), each THE genUI Select with the subtle trigger, ellipsized;
+    /// the row scrolls behind a fade.
+    private func selectsRow(_ controls: SessionComposerFooter.Controls) -> some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 2) {
+                if let teams = controls.teams, showsScope(controls) {
+                    ComposerScopePill(binding: teams, disabled: draft.steerSending)
+                }
+                inlineSelects(controls)
+            }
+            .padding(.horizontal, 6)
+            .padding(.trailing, 16)
+        }
+        .frame(minHeight: 32)
+        .mask {
+            HStack(spacing: 0) {
+                Color.black
+                LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing)
+                    .frame(width: 16)
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("session-composer-row")
+    }
+
+    @ViewBuilder
+    private func inlineSelects(_ controls: SessionComposerFooter.Controls) -> some View {
+        if let device = controls.device, showsDevice(controls) {
+            ComposerFieldSelect(
+                surfaceId: "reply-device",
+                title: NewComposerFieldCopy.device,
+                options: device.devices.map {
+                    ComposerFieldSelect.Option(label: $0.name, value: $0.id, icon: $0.icon, disabled: $0.disabled)
+                },
+                value: device.current ?? "",
+                placeholder: NewComposerFieldCopy.device,
+                maxWidth: Self.inlineSelectWidth
+            ) { picked in if !picked.isEmpty, picked != device.current { device.onPick(picked) } }
+            .accessibilityIdentifier("session-composer-device")
+        }
+        if let account = controls.account, showsAccount(controls) {
+            ComposerFieldSelect(
+                surfaceId: "reply-account",
+                title: NewComposerFieldCopy.account,
+                options: account.options.map {
+                    ComposerFieldSelect.Option(
+                        label: $0.email, value: $0.key, icon: "agent-\($0.agent)", disabled: account.disabledKeys.contains($0.key)
+                    )
+                },
+                value: account.current?.key ?? "",
+                placeholder: NewComposerFieldCopy.account,
+                maxWidth: Self.inlineSelectWidth
+            ) { key in if !key.isEmpty, key != account.current?.key { account.onPick(key) } }
+            .accessibilityIdentifier("session-composer-account")
+        }
+    }
+
+    private static var inlineSelectWidth: CGFloat { 160 }
 
     /// THE "+" sheet (composer-menu.json, surface session | agent).
     private func plusMenu(_ controls: SessionComposerFooter.Controls) -> ChatComposerPlusMenu {

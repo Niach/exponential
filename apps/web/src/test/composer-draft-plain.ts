@@ -18,7 +18,7 @@ export function useComposerDraft(): ComposerDraftField {
     textRef.current = value
     setState(value)
   }, [])
-  return { text, textRef, setText }
+  return { text, textRef, setText, state: null, setState: () => {} }
 }
 
 export function useComposerDraftKeys(): ReadonlySet<string> {

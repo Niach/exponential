@@ -331,6 +331,68 @@ describe(`interaction parity with React (the same script, the same __xuiLog)`, (
       async (page) => ({ value: await page.locator(`textarea`).inputValue(), disabled: await page.getAttribute(`.xui-Composer-send`, `disabled`) })
     )
   })
+
+  // #EXP-2696: a NARROW flat Composer (360 px, the app editor's chat column)
+  // whose `trailing` slot (300 px) does not fit beside the field's 160 px
+  // WRAPS (packages/ui composer.tsx's `flex-wrap`): `leading` and the field
+  // on the first line (the field spans it), the attach control, `trailing`
+  // and send on a second line, right-aligned inside the card; `trailing`
+  // gives way there (shrinks, clipped) before send. A wider one (600 px, a
+  // 200 px `trailing`) stays one row, `trailing` at its own width
+  // (eui-core's a_narrow_flat_composer_wraps_trailing_under_its_field).
+  for (const [width, values] of [
+    [360, 300],
+    [600, 200],
+  ]) {
+    const wraps = width < 400
+    it(`Composer (flat, ${width} px): ${wraps ? `trailing and send wrap under the field` : `one row`}`, async () => {
+      const node = {
+        id: `root`,
+        component: `Box`,
+        style: { width, display: `flex`, flexDirection: `column` },
+        children: [
+          {
+            id: `co`,
+            component: `Composer`,
+            props: { layout: `flat`, placeholder: `Describe the look you want…`, attachments: true },
+            slots: {
+              leading: { id: `plus`, component: `Button`, props: { icon: `ui-add`, label: `Options`, variant: `ghost`, size: `icon` } },
+              trailing: { id: `values`, component: `Box`, style: { width: values, height: 20, flexShrink: 1, minWidth: 0 } },
+            },
+          },
+        ],
+      }
+      const out = await bothAgree(
+        tree(node),
+        async () => {},
+        (page) =>
+          page.evaluate(() => {
+            const box = (s: string) => document.querySelector(s)!.getBoundingClientRect()
+            const card = box(`[data-xui-id="co"]`)
+            const field = box(`.xui-Composer-field`)
+            const trailing = box(`.xui-composer-trailing`)
+            const send = box(`.xui-Composer-send`)
+            const attach = box(`.xui-Composer-attachment`)
+            const lead = box(`.xui-composer-leading`)
+            return {
+              wrapped: send.top >= field.bottom - 0.5 && trailing.top >= field.bottom - 0.5,
+              oneLine: field.height < 40,
+              field: Math.round(field.width),
+              trailing: Math.round(trailing.width),
+              clipped: getComputedStyle(document.querySelector(`.xui-composer-trailing`)!).overflow !== `visible`,
+              inside: Math.max(trailing.right, send.right) <= card.right + 0.5 && attach.left >= card.left - 0.5,
+              rightAligned: Math.abs(card.right - send.right) < 24,
+              controls: [Math.round(lead.width), Math.round(send.width)],
+            }
+          })
+      )
+      expect(out.state).toMatchObject({ wrapped: wraps, oneLine: true, clipped: true, inside: true, rightAligned: true })
+      const state = out.state as { field: number; trailing: number }
+      if (wraps) expect(state.field).toBeGreaterThanOrEqual(280)
+      else expect(state.trailing).toBe(values)
+      expect(state.field).toBeGreaterThanOrEqual(160)
+    })
+  }
 })
 
 interface SelectCase {

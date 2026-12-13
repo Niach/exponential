@@ -1,5 +1,5 @@
 // #EXP-1732 (session-screen.json): THE session screen's frame: the header
-// tabs (THE SegmentedControl, the muted counts; #FEED-239: no gear), the
+// tabs (THE genUI Tabs, the muted counts; #FEED-239: no gear), the
 // layout `sessionScreen()` decides (#EXP-2295: one pane at every width,
 // an opened item a pushed page; only an app's Preview keeps the chat beside).
 import type { ReactNode } from "react"
@@ -73,23 +73,23 @@ describe(`the header`, () => {
   it(`draws THE tabs of the kind, each count muted after its label (0 = none)`, () => {
     renderFrame({ kind: `session` })
     const tabs = screen.getByTestId(`session-tabs`)
-    const labels = [...tabs.querySelectorAll(`[data-tab]`)]
-    expect(labels.map((node) => node.getAttribute(`data-tab`))).toEqual([`chat`, `issues`, `sessions`, `results`])
+    const labels = [...tabs.querySelectorAll(`[role="tab"]`)]
+    expect(labels.map((node) => node.getAttribute(`data-value`))).toEqual([`chat`, `issues`, `sessions`, `results`])
     expect(labels.map((node) => node.textContent)).toEqual([`Chat`, `Issues2`, `Sessions3`, `Results`])
-    expect(tabs.querySelectorAll(`[data-slot="session-tab-count"]`)).toHaveLength(2)
+    expect(tabs.querySelectorAll(`[data-count]`)).toHaveLength(2)
     expect(screen.getByTestId(`chat-title`).textContent).toBe(`Fix the login`)
     expect(screen.getByTestId(`chat-header-subtitle`).textContent).toBe(`idle · Alex's MacBook`)
   })
 
   it(`an app: Chat · Preview · Data · Events · Versions on phones; wide drops Chat (the chat is the left pane)`, () => {
     renderFrame({ kind: `app` })
-    const wide = [...screen.getByTestId(`session-tabs`).querySelectorAll(`[data-tab]`)]
-    expect(wide.map((node) => node.getAttribute(`data-tab`))).toEqual([`preview`, `data`, `events`, `versions`])
+    const wide = [...screen.getByTestId(`session-tabs`).querySelectorAll(`[role="tab"]`)]
+    expect(wide.map((node) => node.getAttribute(`data-value`))).toEqual([`preview`, `data`, `events`, `versions`])
     cleanup()
     mocks.isMobile.current = true
     renderFrame({ kind: `app` })
-    const phone = [...screen.getByTestId(`session-tabs`).querySelectorAll(`[data-tab]`)]
-    expect(phone.map((node) => node.getAttribute(`data-tab`))).toEqual([`chat`, `preview`, `data`, `events`, `versions`])
+    const phone = [...screen.getByTestId(`session-tabs`).querySelectorAll(`[role="tab"]`)]
+    expect(phone.map((node) => node.getAttribute(`data-value`))).toEqual([`chat`, `preview`, `data`, `events`, `versions`])
   })
 
   it(`a wide app collapsed to its chat selects no segment`, () => {
@@ -119,7 +119,7 @@ describe(`the header`, () => {
   it(`a pick reports the tab`, () => {
     const onTab = vi.fn()
     renderFrame({ kind: `session` }, { onTab })
-    const issues = screen.getByTestId(`session-tabs`).querySelector(`[data-tab="issues"]`)!.closest(`button`)!
+    const issues = screen.getByTestId(`session-tabs`).querySelector<HTMLElement>(`[role="tab"][data-value="issues"]`)!
     fireEvent.mouseDown(issues, { button: 0 })
     fireEvent.click(issues)
     expect(onTab).toHaveBeenCalledWith(`issues`)

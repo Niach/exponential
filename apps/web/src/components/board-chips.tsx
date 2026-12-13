@@ -1,10 +1,10 @@
 import { CHATS_COPY, CHATS_SHELL, CHATS_TEST_IDS } from "@exp/domain-contract/chats"
-import { SegmentedControl } from "@exp/ui"
+import { GenuiTabs } from "@/components/genui-tabs"
 import { cn } from "@/lib/utils"
 
 // Chat 58cb32df + #EXP-1836 (chats.json `shell.boardChips`, ×4): the board's
 // tabs under its header — All issues · My issues N · Drafts N as THE
-// session screen's SegmentedControl (`SessionScreenTabs`), left-aligned,
+// session screen's genUI Tabs (`SessionScreenTabs`), left-aligned,
 // each count after its label in muted text; Drafts only while the viewer has
 // drafts (phones). My issues = mine on THIS board (`boardMineIssues`).
 
@@ -40,24 +40,17 @@ export function BoardChips({
       aria-label="Board filter"
       className={cn(`overflow-x-auto px-4 pb-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden`, className)}
     >
-      <SegmentedControl
+      <GenuiTabs
+        surfaceId="board-chips"
         value={value}
-        onValueChange={onChange}
-        className="w-max"
-        options={boardChips(counts.drafts).map((chip) => {
+        onChange={(chip) => onChange(chip as BoardChip)}
+        tabs={boardChips(counts.drafts).map((chip) => {
           const count = boardChipCount(chip, counts)
           return {
             value: chip,
-            label: (
-              <span
-                className="flex items-center gap-1.5 whitespace-nowrap"
-                data-testid={CHATS_TEST_IDS.boardChip}
-                data-chip={chip}
-              >
-                {CHATS_COPY.boardChips[chip]}
-                {count !== null && <span className="text-muted-foreground tabular-nums">{count}</span>}
-              </span>
-            ),
+            label: CHATS_COPY.boardChips[chip],
+            testId: CHATS_TEST_IDS.boardChip,
+            ...(count !== null ? { count } : {}),
           }
         })}
       />

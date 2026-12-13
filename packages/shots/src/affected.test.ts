@@ -142,7 +142,8 @@ describe(`desktop attribution`, () => {
     // `composer-teams-menu` (its Teams submenu). EXP-1733: the chat screen's
     // views (`chat-screen`, `chat-replies`, `chat-results`) share the stem too,
     // and `session-slash-menu` drives `chat:$chat` (#EXP-2075 `session-synced-tail`
-    // `chat:$awaySession`), the same harmless over-capture.
+    // `chat:$awaySession`), the same harmless over-capture. #EXP-2696: the
+    // New composer IS this page, so its six `new-composer-*` views drive it.
     const result = scope(`apps/desktop/crates/ui/src/chat_screen.rs`)
     expect(views(result, `desktop`).sort()).toEqual([
       `agent-home`,
@@ -160,6 +161,12 @@ describe(`desktop attribution`, () => {
       `composer-skills-menu`,
       `composer-slash-menu`,
       `composer-teams-menu`,
+      `new-composer-agent`,
+      `new-composer-assistant`,
+      `new-composer-context`,
+      `new-composer-device`,
+      `new-composer-issue`,
+      `new-composer-teams`,
       `search-list`,
       `session-details`,
       `session-slash-menu`,

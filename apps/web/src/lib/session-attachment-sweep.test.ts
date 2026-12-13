@@ -88,3 +88,18 @@ describe(`runSessionAttachmentSweep`, () => {
     expect(mocks.deleteStorageObjectsViaBun).toHaveBeenCalledWith([`orphan`, `orphan`])
   })
 })
+
+// #EXP-2696 (composer-draft.json `state.attachmentIds`): the New composer
+// uploads a file when it is picked; a draft kept for longer than the grace
+// window keeps its files: the reclaim skips every upload its uploader's
+// draft state names.
+describe(`the orphan reclaim keeps a kept draft's files`, () => {
+  it(`skips uploads named by the uploader's composer_drafts.state`, async () => {
+    mocks.statements.length = 0
+    await runSessionAttachmentSweep(now)
+    const orphanDelete = mocks.statements[0]!
+    expect(orphanDelete).toContain(`FROM composer_drafts d`)
+    expect(orphanDelete).toContain(`d.user_id = a.uploader_id`)
+    expect(orphanDelete).toContain(`d.state->'attachmentIds' @> jsonb_build_array(a.id::text)`)
+  })
+})

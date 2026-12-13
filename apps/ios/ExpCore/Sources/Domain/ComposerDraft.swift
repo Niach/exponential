@@ -12,6 +12,8 @@ public enum ComposerDraft {
         case agent
         case app
         case newChat
+        /// #EXP-2696: THE New composer, one row per person (`new:<userId>`).
+        case new
     }
 
     /// The target a composer writes to.
@@ -30,6 +32,8 @@ public enum ComposerDraft {
         public static func agent(_ agentId: String) -> Target { Target(kind: .agent, id: agentId) }
         public static func app(_ appId: String) -> Target { Target(kind: .app, id: appId) }
         public static func newChat(_ teamId: String) -> Target { Target(kind: .newChat, id: teamId) }
+        /// #EXP-2696: THE New composer's row, keyed by the viewer's user id.
+        public static func new(_ userId: String) -> Target { Target(kind: .new, id: userId) }
 
         public var key: String { "\(kind.rawValue):\(id)" }
     }
@@ -80,5 +84,177 @@ public enum ComposerDraft {
     public static func field(_ input: FieldInput) -> String {
         if input.edited { return input.field }
         return input.local ?? input.synced ?? ""
+    }
+
+    // MARK: - #EXP-2696 the New composer's state
+
+    /// What a `new` row restores besides its text (`state`, jsonb).
+    public struct State: Equatable, Sendable {
+        public struct Issue: Equatable, Sendable {
+            public var title: String
+            public var teamId: String?
+            public var boardId: String?
+            public var status: String?
+            public var priority: Int?
+            public var assigneeId: String?
+            public var labelIds: [String]
+
+            public init(
+                title: String = "", teamId: String? = nil, boardId: String? = nil, status: String? = nil,
+                priority: Int? = nil, assigneeId: String? = nil, labelIds: [String] = []
+            ) {
+                self.title = title
+                self.teamId = teamId
+                self.boardId = boardId
+                self.status = status
+                self.priority = priority
+                self.assigneeId = assigneeId
+                self.labelIds = labelIds
+            }
+        }
+
+        public struct Picks: Equatable, Sendable {
+            public var deviceId: String?
+            public var account: String?
+            public var model: String?
+            public var effort: String?
+            public var repositoryId: String?
+
+            public init(
+                deviceId: String? = nil, account: String? = nil, model: String? = nil, effort: String? = nil,
+                repositoryId: String? = nil
+            ) {
+                self.deviceId = deviceId
+                self.account = account
+                self.model = model
+                self.effort = effort
+                self.repositoryId = repositoryId
+            }
+        }
+
+        /// A `new-composer.json` tab value (nil = the composer's default).
+        public var tab: String?
+        /// nil = every team (`all`).
+        public var teams: [String]?
+        public var issue: Issue?
+        public var picks: Picks
+        public var attachmentIds: [String]
+        public var expanded: Bool
+
+        public init(
+            tab: String? = nil, teams: [String]? = nil, issue: Issue? = nil, picks: Picks = Picks(),
+            attachmentIds: [String] = [], expanded: Bool = false
+        ) {
+            self.tab = tab
+            self.teams = teams
+            self.issue = issue
+            self.picks = picks
+            self.attachmentIds = attachmentIds
+            self.expanded = expanded
+        }
+
+        /// The row's jsonb, as the wire and the fixture spell it.
+        public var json: [String: Any] {
+            var picks: [String: Any] = [:]
+            if let value = self.picks.deviceId { picks["deviceId"] = value }
+            if let value = self.picks.account { picks["account"] = value }
+            if let value = self.picks.model { picks["model"] = value }
+            if let value = self.picks.effort { picks["effort"] = value }
+            if let value = self.picks.repositoryId { picks["repositoryId"] = value }
+            let issue: Any = self.issue.map { issue -> [String: Any] in
+                [
+                    "title": issue.title,
+                    "teamId": issue.teamId ?? NSNull(),
+                    "boardId": issue.boardId ?? NSNull(),
+                    "status": issue.status ?? NSNull(),
+                    "priority": issue.priority ?? NSNull(),
+                    "assigneeId": issue.assigneeId ?? NSNull(),
+                    "labelIds": issue.labelIds,
+                ]
+            } ?? NSNull()
+            return [
+                "tab": tab ?? NSNull(),
+                "teams": teams ?? "all",
+                "issue": issue,
+                "picks": picks,
+                "attachmentIds": attachmentIds,
+                "expanded": expanded,
+            ]
+        }
+
+        /// The jsonb as JSON text (sorted keys: equal states write equal text).
+        public var jsonText: String {
+            guard let data = try? JSONSerialization.data(withJSONObject: json, options: [.sortedKeys]) else { return "{}" }
+            return String(decoding: data, as: UTF8.self)
+        }
+    }
+
+    /// What the viewer has right now (a restore clamps to it).
+    public struct Available: Equatable, Sendable {
+        public var tabs: [String]
+        public var teamIds: [String]
+        public var deviceIds: [String]
+        public var repositoryIds: [String]
+
+        public init(tabs: [String], teamIds: [String], deviceIds: [String], repositoryIds: [String]) {
+            self.tabs = tabs
+            self.teamIds = teamIds
+            self.deviceIds = deviceIds
+            self.repositoryIds = repositoryIds
+        }
+    }
+
+    /// Fixture `emptyState`.
+    public static let emptyState = State()
+
+    /// A synced state (the row's parsed jsonb, any shape) clamped to what the
+    /// viewer has now (`restoreCases`): an unknown or vanished tab = nil,
+    /// lost teams drop (none left = all), a vanished device or repository
+    /// drops from the picks, anything malformed = the empty state.
+    public static func restore(raw: Any?, available: Available) -> State {
+        guard let raw = raw as? [String: Any] else { return emptyState }
+        func str(_ value: Any?) -> String? {
+            guard let value = value as? String, !value.isEmpty else { return nil }
+            return value
+        }
+        let tab = str(raw["tab"]).flatMap { available.tabs.contains($0) ? $0 : nil }
+        let teams = ((raw["teams"] as? [Any]) ?? []).compactMap { $0 as? String }.filter { available.teamIds.contains($0) }
+        let p = raw["picks"] as? [String: Any] ?? [:]
+        var picks = State.Picks()
+        if let deviceId = str(p["deviceId"]), available.deviceIds.contains(deviceId) { picks.deviceId = deviceId }
+        picks.account = str(p["account"])
+        picks.model = str(p["model"])
+        picks.effort = str(p["effort"])
+        if let repositoryId = str(p["repositoryId"]), available.repositoryIds.contains(repositoryId) {
+            picks.repositoryId = repositoryId
+        }
+        var issue: State.Issue?
+        if let i = raw["issue"] as? [String: Any] {
+            // JSON numbers only (a bool bridges to NSNumber too).
+            let priority = (i["priority"] as? NSNumber).flatMap { CFGetTypeID($0) == CFBooleanGetTypeID() ? nil : $0.intValue }
+            issue = State.Issue(
+                title: i["title"] as? String ?? "",
+                teamId: str(i["teamId"]),
+                boardId: str(i["boardId"]),
+                status: str(i["status"]),
+                priority: priority,
+                assigneeId: str(i["assigneeId"]),
+                labelIds: ((i["labelIds"] as? [Any]) ?? []).compactMap { $0 as? String }
+            )
+        }
+        return State(
+            tab: tab,
+            teams: teams.isEmpty ? nil : teams,
+            issue: issue,
+            picks: picks,
+            attachmentIds: ((raw["attachmentIds"] as? [Any]) ?? []).compactMap { $0 as? String },
+            expanded: raw["expanded"] as? Bool == true
+        )
+    }
+
+    /// `restore` over the row's JSON text (nil / garbage = the empty state).
+    public static func restore(json: String?, available: Available) -> State {
+        guard let json, let data = json.data(using: .utf8) else { return emptyState }
+        return restore(raw: try? JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed]), available: available)
     }
 }

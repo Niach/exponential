@@ -1055,7 +1055,9 @@ fn dev_trigger_steady(trigger: gpui::Bounds<gpui::Pixels>, view: gpui::EntityId,
 fn dev_composer_menu_wanted(value: Option<&str>, dialog: bool) -> bool {
     match value {
         Some("dialog-implement-issue") => dialog,
-        Some("implement-issue" | "temporary") => !dialog,
+        // #EXP-2696: `context` = the New composer's + › Issue (its Context
+        // multi-pick page), the `new-composer-context` capture.
+        Some("implement-issue" | "temporary" | "context") => !dialog,
         _ => false,
     }
 }
@@ -1070,9 +1072,17 @@ pub(crate) fn dev_composer_menu_temporary() -> bool {
     })
 }
 
+/// #EXP-2696 — `EXP_DEV_COMPOSER_MENU=context`: the dev-opened "+" lights
+/// its Issue row (the Context multi-pick page). Read once.
+pub(crate) fn dev_composer_menu_context() -> bool {
+    static CONTEXT: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *CONTEXT.get_or_init(|| std::env::var("EXP_DEV_COMPOSER_MENU").ok().as_deref() == Some("context"))
+}
+
 /// #EXP-2249 — DEV-ONLY: the scope pill's popup starts open: on a composer
-/// `EXP_DEV_COMPOSER_MENU=teams` (the `composer-teams-menu` capture), on the
-/// New issue page `EXP_DEV_SCOPE_PICKER=issue` or #EXP-2668
+/// `EXP_DEV_COMPOSER_MENU=teams` (the `composer-teams-menu` and
+/// `new-composer-teams` captures: #EXP-2696 the New composer's team filter
+/// on Home), on the New issue page `EXP_DEV_SCOPE_PICKER=issue` or #EXP-2668
 /// `EXP_DEV_DRAFT_MENU=board` (the `issue-create-board` capture: the board
 /// chip's Select, once painted).
 pub(crate) fn dev_scope_picker(chat: bool) -> bool {
@@ -1082,6 +1092,21 @@ pub(crate) fn dev_scope_picker(chat: bool) -> bool {
         (is("EXP_DEV_COMPOSER_MENU", "teams"), is("EXP_DEV_SCOPE_PICKER", "issue") || is("EXP_DEV_DRAFT_MENU", "board"))
     });
     if chat { *chats } else { *issue }
+}
+
+/// #EXP-2696 — DEV-ONLY `EXP_DEV_NEW_COMPOSER_TAB=issue|assistant|agent|device`:
+/// Home's New composer starts on that tab once (`resolve` maps the kind to
+/// a tab value of the row now; None = not there yet, asked again next
+/// frame): the `new-composer-*` captures.
+pub(crate) fn take_dev_new_composer_tab(resolve: impl FnOnce(&str) -> Option<String>) -> Option<String> {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    static TAKEN: AtomicBool = AtomicBool::new(false);
+    if TAKEN.load(Ordering::SeqCst) {
+        return None;
+    }
+    let kind = std::env::var("EXP_DEV_NEW_COMPOSER_TAB").ok().filter(|kind| !kind.is_empty())?;
+    let value = resolve(&kind)?;
+    (!TAKEN.swap(true, Ordering::SeqCst)).then_some(value)
 }
 
 /// #EXP-1660 — `EXP_DEV_COMPOSER_MENU=skills`: Home starts on Temporary
@@ -1130,16 +1155,6 @@ pub(crate) fn take_dev_typeahead_query() -> Option<String> {
     static TAKEN: AtomicBool = AtomicBool::new(false);
     let query = std::env::var("EXP_DEV_TYPEAHEAD_QUERY").ok().filter(|query| !query.is_empty())?;
     (!TAKEN.swap(true, Ordering::SeqCst)).then_some(query)
-}
-
-/// #EXP-1535 — `EXP_DEV_COMPOSER_MENU=session-account` opens a session
-/// composer's "+" menu with its Account submenu open, once (the first
-/// session view whose menu has the Account row).
-pub(crate) fn take_dev_session_account_menu() -> bool {
-    use std::sync::atomic::{AtomicBool, Ordering};
-    static TAKEN: AtomicBool = AtomicBool::new(false);
-    std::env::var("EXP_DEV_COMPOSER_MENU").ok().as_deref() == Some("session-account")
-        && !TAKEN.swap(true, Ordering::SeqCst)
 }
 
 /// EXP-1259 — `EXP_DEV_SCROLL_TO=script-card` parks a session's transcript
@@ -3202,6 +3217,8 @@ mod tests {
         assert!(!dev_composer_menu_wanted(Some("implement-issue"), true));
         assert!(dev_composer_menu_wanted(Some("dialog-implement-issue"), true));
         assert!(!dev_composer_menu_wanted(Some("dialog-implement-issue"), false));
+        assert!(dev_composer_menu_wanted(Some("context"), false));
+        assert!(!dev_composer_menu_wanted(Some("context"), true));
         assert!(!dev_composer_menu_wanted(Some("session-account"), false));
         assert!(!dev_composer_menu_wanted(None, false));
     }

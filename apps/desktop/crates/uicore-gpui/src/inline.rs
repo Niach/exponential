@@ -144,6 +144,29 @@ pub fn wrap_slot(doc: &mut Document, id: &str, slot: &str, wrap: impl FnOnce(ser
     }
 }
 
+/// #EXP-2696: `node` (JSON) goes in right after the node `id`, as its next
+/// sibling (a host's row under a document's node: the reply composer's
+/// values under its box). `false` = no such node, or `node` does not parse.
+pub fn insert_after(doc: &mut Document, id: &str, node: serde_json::Value) -> bool {
+    fn walk(parent: &mut eui_core::types::NestedNode, id: &str, node: &mut Option<eui_core::types::NestedNode>) -> bool {
+        if let Some(children) = &mut parent.children {
+            if let Some(at) = children.iter().position(|c| c.id == id) {
+                if let Some(node) = node.take() {
+                    children.insert(at + 1, node);
+                }
+                return true;
+            }
+            if children.iter_mut().any(|c| walk(c, id, node)) {
+                return true;
+            }
+        }
+        parent.slots.iter_mut().flat_map(|slots| slots.values_mut()).any(|c| walk(c, id, node))
+    }
+    let Body::Nested(tree) = &mut doc.body else { return false };
+    let Ok(parsed) = serde_json::from_value(node) else { return false };
+    walk(tree, id, &mut Some(parsed))
+}
+
 /// The theme a host window draws its regions in: the regions sit on the
 /// host's one ground, so the Sidebar paints no fill of its own.
 pub fn theme(base: &ResolvedTheme) -> Arc<ResolvedTheme> {

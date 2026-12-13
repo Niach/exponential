@@ -100,6 +100,9 @@ import { trpc } from "@/lib/trpc-client"
 import { CHATS_COPY } from "@exp/domain-contract/chats"
 import { onStopRetraction, stopSessionTurn } from "@/lib/session-stop"
 import { cn } from "@/lib/utils"
+import { accountPickOf, CONTEXT_COPY, ComposerContextRow, devicePickOf, type ContextPick } from "@/components/composer-context-row"
+import { contextRow } from "@exp/domain-contract/composer-context-row"
+import { useSessionDevicePick } from "@/components/session-device-move"
 
 // EXP-1293: THE reply box ×4 = the home's composer box (the
 // Composer primitive), never a new box. It posts ONE message to a session
@@ -500,6 +503,8 @@ export function SessionComposer({
 
   const { store, row, config, usage, contextLayout, fallback } = useComposerSession(sessionId)
   const accountSwitch = useSessionAccountSwitch(row)
+  // #EXP-2668 (composer-context-row.json): team · device · account under the card.
+  const devicePick = useSessionDevicePick(row && !deviceMenu ? row : null)
   // #EXP-2370 (weekly-usage.json): the Exponential AI account's week; the
   // overlay opening refetches it.
   const weekly = useWeeklyUsage(sessionId, usageOpen)
@@ -554,6 +559,45 @@ export function SessionComposer({
   // #EXP-1715 (composer-menu.json `teamsPick`): the viewer's Assistant's
   // Teams pick, seeded from its conversation root (null = every team).
   const { pick: teamsPick, scope: teamsScope } = useTeamsPick(row, agentId, teamId)
+  // #EXP-2668 (composer-context-row.json): which values the row can change.
+  const context = contextRow({
+    surface,
+    editor: deviceMenu !== undefined,
+    live: !ended,
+    canSteer: accountSwitch.canSteer,
+    deviceOnline: accountSwitch.deviceOnline,
+    teamsPick: teamsPick !== null && teamsPick !== undefined,
+    multiTeam: true,
+  })
+  const contextPicks: ContextPick[] = [
+    ...(deviceMenu
+      ? [{ ...devicePickOf(deviceMenu), readOnly: context.device === `read` }]
+      : devicePick
+        ? [{ ...devicePick, readOnly: devicePick.readOnly || context.device === `read` }]
+        : []),
+    ...(ended && heldRunner?.account
+      ? [accountPickOf(heldRunner.account, row?.cli ?? null)]
+      : row && accountSwitch.options.length > 0
+        ? [
+            {
+              id: `account`,
+              title: CONTEXT_COPY.accountTitle,
+              placeholder: row.cli === `codex` ? `Codex` : `Claude`,
+              value: accountSwitch.value ?? null,
+              readOnly: context.account === `read`,
+              options: accountSwitch.options.map((option) => ({
+                value: option.key,
+                label: option.email,
+                icon: `settings-account`,
+                hint: option.agent === `codex` ? `Codex` : `Claude`,
+                ...(option.disabled ? { disabled: true } : {}),
+                ...(option.hint ? { description: option.hint } : {}),
+              })),
+              onChange: (key: string) => void accountSwitch.switchTo(key),
+            } satisfies ContextPick,
+          ]
+        : []),
+  ]
   // #EXP-2082: the lists follow the pick being edited at once (removing the
   // Teams chip widens them before the next send), not the stored one.
   const chatTeams = useSessionChatTeams(row, teamId, teamsPick ? teamsPick.picked : undefined)
@@ -783,9 +827,12 @@ export function SessionComposer({
       <InlinePickerRow slotClassName="pt-1.5 text-sm text-foreground">
       <Composer
         opaque={opaque}
-        // #EXP-1762: the session screen's reply box is THE flat one-line
-        // card: `+` left, the context ring + send right, growing upward.
+        // #EXP-1762 / #EXP-2696 (new-composer.json, plan v4): a session's
+        // reply box stays ONE rounded line at every width: the text, `+` and
+        // send, growing only while the text wraps. The scope and the
+        // device · account Selects sit in the quiet row UNDER the box.
         flat
+        className="rounded-3xl"
         strip={
           files.length > 0 ? (
             <div className="flex flex-wrap items-center gap-2 px-3 pt-3">
@@ -793,34 +840,15 @@ export function SessionComposer({
             </div>
           ) : undefined
         }
-        tools={
+        submit={
           <>
             <ComposerOptionsMenu
               surface={surface}
               agent={agent}
               runner={{
-                ...(deviceMenu ? { device: deviceMenu } : {}),
-                // #EXP-1729: an app editor's root not running yet = the held picks.
-                ...(ended && heldRunner
-                  ? {
-                      ...(heldRunner.account ? { account: heldRunner.account } : {}),
-                      ...(heldRunner.model ? { model: heldRunner.model } : {}),
-                    }
-                  : {}),
-                ...(row &&
-                !ended &&
-                // #EXP-1729: an app editor's composer always carries it (the
-                // switch's own rules disable the rows it refuses).
-                (appId !== undefined || (accountSwitch.canSteer && accountSwitch.deviceOnline)) &&
-                accountSwitch.options.length > 0
-                  ? {
-                      account: {
-                        value: accountSwitch.value,
-                        options: accountSwitch.options,
-                        onChange: (key: string) => void accountSwitch.switchTo(key),
-                      },
-                    }
-                  : {}),
+                // #EXP-1729: an app editor's root not running yet = the held
+                // model (#EXP-2668: Device and Account sit in the context row).
+                ...(ended && heldRunner?.model ? { model: heldRunner.model } : {}),
                 ...(row && !(ended && heldRunner) && MODEL_SWITCHING_AGENTS.has(agent)
                   ? {
                       model: {
@@ -846,12 +874,7 @@ export function SessionComposer({
               rowsDisabled={row !== null && ended && appId === undefined}
               highlighted={files.length > 0}
             />
-            {teamsPick && <TeamScopePill pick={teamsPick} disabled={sending || (row !== null && ended && appId === undefined)} />}
             <ComposerInlineTools ref={toolsRef} onFiles={addFiles} />
-          </>
-        }
-        submit={
-          <>
             {(percent !== null || weekly !== null) && (
               <MobilePopover open={usageOpen} onOpenChange={setUsageOpen}>
                 <MobilePopoverTrigger asChild>
@@ -917,7 +940,7 @@ export function SessionComposer({
             }}
             placeholder={placeholder}
             autoFocus={autoFocus}
-            className="max-h-60 min-h-0 resize-none border-0 bg-transparent px-1.5 py-2.5 shadow-none focus-visible:ring-0"
+            className="max-h-60 min-h-0 resize-none border-0 bg-transparent px-2 py-2.5 shadow-none focus-visible:ring-0"
             maxLength={SESSIONS_SEND_TEXT_MAX}
           />
           {menu.open && (
@@ -930,6 +953,15 @@ export function SessionComposer({
           )}
         </div>
       </Composer>
+      {/* plan v4: the scope + device · account Selects, UNDER the box. */}
+      {(teamsPick || contextPicks.length > 0) && (
+        <div data-testid="session-composer-context" className="min-w-0 pt-1">
+          <ComposerContextRow
+            start={teamsPick ? <TeamScopePill pick={teamsPick} subtle disabled={sending || (row !== null && ended && appId === undefined)} /> : null}
+            picks={contextPicks}
+          />
+        </div>
+      )}
       </InlinePickerRow>
       <Prompt
         open={confirming !== null}

@@ -35,6 +35,10 @@ export interface PendingAttachment {
   uploadedId?: string
   /** The server's sanitized filename — a FILE's link text on the wire. */
   uploadedName?: string
+  /** #EXP-2696: the team the upload landed in (`sessions.send` claims an
+   *  owner-less upload only in its own team). Unset = the send's team (the
+   *  upload happened at send time); `` = unknown (restored elsewhere). */
+  uploadTeamId?: string
 }
 
 /** The rejection toasts ×4 (composer-attachments.json). */
@@ -124,7 +128,8 @@ export function markPendingImageUploaded(
   images: PendingAttachment[],
   url: string,
   uploadedId: string,
-  uploadedName?: string
+  uploadedName?: string,
+  uploadTeamId?: string
 ): PendingAttachment[] {
   return images.map((image) =>
     image.url === url
@@ -132,9 +137,17 @@ export function markPendingImageUploaded(
           ...image,
           uploadedId,
           ...(uploadedName !== undefined ? { uploadedName } : {}),
+          ...(uploadTeamId !== undefined ? { uploadTeamId } : {}),
         }
       : image
   )
+}
+
+/** #EXP-2696: whether a landed upload can ride a send into `teamId` as is
+ *  (else it uploads again into that team). */
+export function uploadFitsTeam(image: Pick<PendingAttachment, `uploadedId` | `uploadTeamId`>, teamId: string): boolean {
+  if (!image.uploadedId) return false
+  return image.uploadTeamId === undefined || image.uploadTeamId === teamId
 }
 
 /** The uploaded strip split into the wire's two blocks, in strip order. */

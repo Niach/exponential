@@ -63,6 +63,8 @@ pub(crate) struct GlassComposer {
     flat: bool,
     /// #EXP-2253: the card is an OS file drop target ([`GlassComposer::on_files`]).
     on_files: Option<FilesHandler>,
+    /// #EXP-2696: `+` and the action pinned bottom right ([`GlassComposer::cluster_end`]).
+    cluster_end: bool,
 }
 
 /// #EXP-2253: what a composer card does with the files dropped on it
@@ -132,7 +134,17 @@ impl GlassComposer {
             row_host: None,
             flat: false,
             on_files: None,
+            cluster_end: false,
         }
+    }
+
+    /// #EXP-2696 (new-composer.json, plan v4): THE BOX holds only the text,
+    /// then `+` and the primary action pinned bottom RIGHT, side by side and
+    /// never shrinking; the values stand in a row UNDER the box
+    /// ([`crate::new_composer::bottom_row`]), never inside it.
+    pub(crate) fn cluster_end(mut self) -> Self {
+        self.cluster_end = true;
+        self
     }
 
     /// #EXP-2253: the card takes OS file drops ([`file_drop_target`]): the
@@ -202,11 +214,12 @@ pub(crate) fn glass_composer(composer: GlassComposer) -> Div {
         row_host,
         flat,
         on_files,
+        cluster_end,
     } = composer;
     let card = if flat {
         glass_composer_flat(leading, strip, field, tools, submit, row_host)
     } else {
-        glass_composer_card(leading, strip, field, tools, submit, row_host)
+        glass_composer_card(leading, strip, field, tools, submit, row_host, cluster_end)
     };
     match on_files {
         Some(on_files) => file_drop_target(card, move |paths, window, cx| on_files(paths, window, cx)),
@@ -222,6 +235,7 @@ fn glass_composer_card(
     tools: Vec<AnyElement>,
     submit: Option<AnyElement>,
     row_host: Option<ElementId>,
+    cluster_end: bool,
 ) -> Div {
     let card = v_flex()
         .w_full()
@@ -240,15 +254,28 @@ fn glass_composer_card(
     // some window sizes; a column stretches its child to the definite
     // slot width instead.
     let field = v_flex().flex_1().w_full().min_w_0().child(field);
-    let row = h_flex()
-        .w_full()
-        .gap_1()
-        .px_1()
-        .pb_1()
-        .items_center()
-        .children(tools)
-        .child(div().flex_1())
-        .children(submit);
+    let row = if cluster_end {
+        // #EXP-2696: `+` · the primary action, pinned right; never shrinks.
+        h_flex()
+            .w_full()
+            .min_w_0()
+            .gap_1()
+            .px_1()
+            .pb_1()
+            .items_center()
+            .justify_end()
+            .child(h_flex().flex_shrink_0().gap_1().items_center().children(tools).children(submit))
+    } else {
+        h_flex()
+            .w_full()
+            .gap_1()
+            .px_1()
+            .pb_1()
+            .items_center()
+            .children(tools)
+            .child(div().flex_1())
+            .children(submit)
+    };
     // NEW-50: the field ABOVE the tool row, always (N-12's row host had
     // dropped it: the session composer drew its tools with no field).
     let card = card.child(field);
@@ -1104,6 +1131,39 @@ mod tests {
             assert!(f32::from(field.size.height) >= 40., "the field keeps its height (row host: {hosted})");
             assert!(field.origin.y < tool.origin.y, "the field sits above the tool row (row host: {hosted})");
         }
+    }
+
+    /// #EXP-2696 (new-composer.json plan v4): THE BOX holds the text, then
+    /// `+` and the primary action pinned bottom RIGHT, side by side.
+    #[gpui::test]
+    #[cfg_attr(not(debug_assertions), ignore = "debug_bounds reads gpui debug selectors (debug_assertions only)")]
+    fn the_new_composer_box_pins_its_cluster_right(cx: &mut gpui::TestAppContext) {
+        struct Probe;
+        impl gpui::Render for Probe {
+            fn render(&mut self, _: &mut gpui::Window, _: &mut gpui::Context<Self>) -> impl gpui::IntoElement {
+                let composer = GlassComposer::new(
+                    div().debug_selector(|| "box-field".into()).h(px(40.)).into_any_element(),
+                )
+                .cluster_end()
+                .row_host(ElementId::Name("box-row".into()))
+                .tool(div().debug_selector(|| "box-plus".into()).size(px(24.)).into_any_element())
+                .submit(div().debug_selector(|| "box-send".into()).size(px(32.)).into_any_element());
+                div().size_full().child(div().w(px(600.)).child(glass_composer(composer)))
+            }
+        }
+        let cx = cx.add_empty_window();
+        cx.update(|_, cx| gpui_component::init(cx));
+        let probe = cx.update(|_, cx| cx.new(|_| Probe));
+        for _ in 0..2 {
+            cx.draw(point(px(0.), px(0.)), size(px(800.), px(300.)), |_, _| div().size_full().child(probe.clone()));
+        }
+        let field = cx.debug_bounds("box-field").expect("the field is drawn");
+        let plus = cx.debug_bounds("box-plus").expect("`+` is drawn");
+        let send = cx.debug_bounds("box-send").expect("send is drawn");
+        assert!(plus.top() >= field.bottom(), "the cluster sits under the text");
+        assert!(plus.left() > px(400.), "`+` is pinned right, not left");
+        assert!(send.left() >= plus.right(), "send follows `+`");
+        assert!(send.right() > px(560.), "send ends at the box's right edge");
     }
 
     /// #EXP-1762: the FLAT card is ONE row — the tool LEFT of the field, the

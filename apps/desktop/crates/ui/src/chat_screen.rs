@@ -81,6 +81,11 @@ use crate::queries;
 use crate::home_greeting;
 use crate::surface::{glass_pill, PillMode, PillSize};
 
+// #EXP-2696: THE New composer's half of this view (tabs, team filter, the
+// Issue tab, the `new:` draft's state).
+#[path = "chat_screen_new.rs"]
+mod new_host;
+
 /// The page's one field: wide, rounded, Enter sends and Shift+Enter breaks a
 /// line — the steer composer's rhythm, on a page with nothing else on it.
 const PROMPT_MAX_W: f32 = 640.;
@@ -121,8 +126,6 @@ pub(crate) const MENU_IMPLEMENT_ISSUE: &str = "Issue";
 pub(crate) const MENU_PROMPTS: &str = "Prompts";
 /// #EXP-1715: the Assistant's Teams pick.
 pub(crate) const MENU_ADD_FILE: &str = "Photo or file";
-pub(crate) const MENU_DEVICE: &str = "Device";
-pub(crate) const MENU_ACCOUNT: &str = "Account";
 pub(crate) const MENU_MODEL: &str = "Model";
 pub(crate) const MENU_REPOSITORY: &str = "Repository";
 pub(crate) const MENU_MCP_SERVERS: &str = "MCP servers";
@@ -491,6 +494,36 @@ pub(crate) struct ChatScreenView {
     /// The draft the menu was dismissed (or picked) on; it stays shut until
     /// the draft changes.
     slash_dismissed_for: Option<String>,
+    /// #EXP-2696 (new-composer.json): the tab picked (`None` = the default:
+    /// the Assistant, else the first agent, else Issue).
+    tab_pick: Option<String>,
+    /// #EXP-2696: THE team filter (All teams by default).
+    team_filter: domain::new_composer::TeamFilter,
+    /// #EXP-2696: the Issue tab's title (kept while another tab shows).
+    title: Entity<TextareaState>,
+    /// #EXP-2696: the Issue tab's status, priority, assignee and labels.
+    issue_props: Option<Entity<crate::issue_draft::IssueDraft>>,
+    /// A restored issue half waiting for its picks' entity.
+    pending_issue_seed: Option<domain::composer_draft::DraftIssue>,
+    /// #EXP-2696: the Issue tab's board (team > board).
+    issue_board: Option<String>,
+    /// #EXP-2696: each agent's model picked in the bottom row (agent id →
+    /// model); it rides that agent's message (`sessions.send({agentId,
+    /// model})`).
+    agent_models: std::collections::HashMap<String, String>,
+    /// #EXP-2696: the team each early upload landed in (attachment id →
+    /// team): a send / Create in another team uploads it again.
+    upload_teams: std::collections::HashMap<String, String>,
+    /// #EXP-2696: an early upload is in flight.
+    uploading_early: bool,
+    /// #EXP-2696: the floating composer is expanded.
+    expanded: bool,
+    /// #EXP-2696: an issue create is in flight.
+    creating: bool,
+    /// #EXP-2696: the `new:` draft's state was restored (writes wait for it).
+    restored: bool,
+    /// #EXP-2696: a send / Create closed the composer: no "Draft saved".
+    sent_away: bool,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -525,7 +558,26 @@ impl ChatScreenView {
             mention.set_appearance(false);
             mention
         });
+        // #EXP-2696: the Issue tab's title, one logical line (Enter moves on
+        // to the text).
+        let title = cx.new(|cx| {
+            TextareaState::new(window, cx)
+                .placeholder(domain::new_composer::NEW_COMPOSER.copy.title_placeholder.clone())
+                .auto_grow(1, 3)
+                .submit_on_enter(true)
+        });
         let mut subscriptions = vec![
+            cx.subscribe_in(&title, window, |this, _, event: &InputEvent, window, cx| match event {
+                InputEvent::PressEnter { .. } => {
+                    let field = this.input.read(cx).focus_handle(cx);
+                    window.focus(&field, cx);
+                }
+                InputEvent::Change => {
+                    this.save_state(cx);
+                    cx.notify();
+                }
+                _ => {}
+            }),
             cx.subscribe_in(
                 &input,
                 window,
@@ -534,8 +586,13 @@ impl ChatScreenView {
                     // The blocker is a function of the draft, the `/`
                     // menu too.
                     InputEvent::Change => {
-                        // #FEED-219: the person's edit, written synced.
+                        // #FEED-219: the person's edit, written synced
+                        // (#EXP-2696: with the New composer's state).
                         let text = this.input.read(cx).value().to_string();
+                        if this.restored {
+                            let state = this.draft_state(cx);
+                            this.draft.set_state(&text, state, cx);
+                        }
                         this.draft.edited(&text, cx);
                         this.refresh_slash(cx);
                         cx.notify();
@@ -545,7 +602,19 @@ impl ChatScreenView {
             ),
             cx.observe(&nav, |_, _, cx| cx.notify()),
             // #FEED-219: the view going away writes what is pending.
-            cx.on_release(|this, cx| this.draft.leave(cx)),
+            // #EXP-2696 (`composerDismiss`): a floating composer closed with
+            // content keeps it as the draft and says so.
+            cx.on_release(|this, cx| {
+                this.draft.leave(cx);
+                // Escape, close, a click outside: only a composer with
+                // content (text, a title, a file) says "Draft saved"; an
+                // empty one closes silently.
+                let content = this.has_content(cx);
+                let how = if this.sent_away { domain::new_composer::ComposerDismiss::Sent } else { domain::new_composer::ComposerDismiss::Close };
+                if this.in_dialog() && domain::new_composer::composer_dismiss(how, content).toast {
+                    cx.defer(crate::new_composer::draft_saved_toast);
+                }
+            }),
         ];
         let collections = Store::global(cx).collections();
         let synced_devices = collections.devices.clone();
@@ -652,6 +721,19 @@ impl ChatScreenView {
             slash: None,
             slash_scroll: gpui::ScrollHandle::new(),
             slash_dismissed_for: None,
+            tab_pick: None,
+            team_filter: domain::new_composer::TeamFilter::All,
+            title,
+            issue_props: None,
+            pending_issue_seed: None,
+            issue_board: None,
+            agent_models: std::collections::HashMap::new(),
+            upload_teams: std::collections::HashMap::new(),
+            uploading_early: false,
+            expanded: false,
+            creating: false,
+            restored: false,
+            sent_away: false,
             _subscriptions: subscriptions,
         };
         this.ensure_launch(window, cx);
@@ -873,10 +955,9 @@ impl ChatScreenView {
         let device = self.device.device_id.clone();
         let agent_pick = self.agent_pick.clone();
         self.team_id = team_id.clone();
-        // #FEED-219: each team keeps its own New chat draft.
-        let target = team_id
-            .clone()
-            .map(|id| domain::composer_draft::Target::new(domain::composer_draft::Kind::NewChat, id));
+        // #FEED-219: the New composer's draft. #EXP-2696: ONE per person
+        // (`new:<userId>`), its team the team it scopes now.
+        let target = team_id.as_ref().and(crate::new_composer::draft_target(cx));
         if self.draft.retarget(target, team_id.clone(), cx) {
             if carry && !written.trim().is_empty() {
                 if let (Some(key), Some(team)) = (before.key(), before.team_id()) {
@@ -964,6 +1045,14 @@ impl ChatScreenView {
             // Temporary session.
             self.agent_pick = Some("temporary".to_string());
         }
+        // #EXP-2696: a New issue opener's board and status.
+        if let Some(board) = seed.board_id.clone() {
+            self.issue_board = Some(board);
+        }
+        if let Some(status) = seed.status_id.clone() {
+            self.pending_issue_seed = Some(domain::composer_draft::DraftIssue { status: Some(status), ..Default::default() });
+        }
+        let seeded_tab = seed.tab.clone();
         // S-3 (`agentRow.seedCases`): a seeded launch starts the agent row on
         // Temporary session, so the send is a launch with the subject, never
         // a message to the Assistant.
@@ -999,6 +1088,14 @@ impl ChatScreenView {
                 self.mention
                     .update(cx, |mention, cx| mention.insert_text(&text, window, cx));
             }
+        }
+        // #EXP-2696: the opener seeds the tab (New issue = Issue, a launch =
+        // its device).
+        self.seed_tab(seeded_tab);
+        self.settle_tab(window, cx);
+        if self.tab_pick.as_deref() == Some(domain::new_composer::ISSUE_TAB) {
+            let title = self.title.read(cx).focus_handle(cx);
+            window.focus(&title, cx);
         }
         cx.notify();
     }
@@ -1473,7 +1570,7 @@ impl ChatScreenView {
                 }
             });
             let pill = crate::teams_pick::multi_pill("chat", self.teams_picked.clone(), None, None, self.sending, on_change, cx)?;
-            let pill = crate::scope_pill::ScopePill { host: Some(self.focus_handle.clone()), ..pill };
+            let pill = crate::scope_pill::ScopePill { host: Some(self.focus_handle.clone()), subtle: true, ..pill };
             return Some(pill.render(cx));
         }
         if self.to_agent(cx) || !crate::teams_pick::several_teams(cx) {
@@ -1492,6 +1589,7 @@ impl ChatScreenView {
             disabled: self.sending,
             flash: self.scope_flash,
             host: Some(self.focus_handle.clone()),
+            subtle: true,
             multi_pick: None,
             on_pick: Rc::new(move |team, window, cx| {
                 if let Some(view) = view.upgrade() {
@@ -1849,7 +1947,8 @@ impl ChatScreenView {
     /// hint) changed — set only on a change so the input is not notified on
     /// every paint.
     fn sync_placeholder(&mut self, window: &mut Window, cx: &mut gpui::Context<Self>) {
-        let next = self.composer_placeholder();
+        // #EXP-2696: the hint follows the selected tab.
+        let next = self.tab_placeholder(cx);
         if self.placeholder != next {
             self.placeholder = next.clone();
             self.input
@@ -1871,7 +1970,7 @@ impl ChatScreenView {
     /// is the deleted dialog's: the machine, then the tooling, then the
     /// picked MCP servers, then the subject's own rules.
     fn launch_blocker(&self, cx: &mut App) -> Option<SharedString> {
-        if self.sending {
+        if self.sending || self.uploading_early {
             return Some("Uploading images…".into());
         }
         if self.team_id.is_none() {
@@ -1970,6 +2069,11 @@ impl ChatScreenView {
     /// The submit: upload the staged images to the TEAM route (sequential,
     /// idempotent), then start.
     fn send(&mut self, window: &mut Window, cx: &mut gpui::Context<Self>) {
+        // #EXP-2696: the Issue tab's primary action is Create.
+        if self.on_issue_tab(cx) {
+            self.create_issue(window, cx);
+            return;
+        }
         // EXP-1271: pending = inert (an Enter mid-start sends nothing).
         if self.launch_blocker(cx).is_some() || self.sending || self.starting.is_some() {
             return;
@@ -1984,13 +2088,12 @@ impl ChatScreenView {
         }
         // #EXP-1714: a message to an agent uploads into ITS team (the global
         // Assistant's personal team, where its chat claims them).
-        let Some(team_id) = self
-            .selected_agent(cx)
-            .and_then(|agent| agent.team_id)
-            .or_else(|| self.team_id.clone())
-        else {
+        let Some(team_id) = self.send_team(cx) else {
             return;
         };
+        // #EXP-2696: an early upload of another team goes up again here.
+        let teams = self.upload_teams.clone();
+        self.images.forget_uploads(|id| teams.get(id).is_some_and(|team| *team == team_id));
         let Some(transport) = queries::attachment_transport(cx) else {
             crate::action_error::failed_action("upload", "the attachment", None, cx);
             return;
@@ -2122,6 +2225,11 @@ impl ChatScreenView {
             input.computer_use = self.agent_computer_use(cx).and_then(|(on, seed)| {
                 launch_options::computer_use_send_key(launch_options::ComputerUseTarget::Agent, true, on, Some(seed))
             });
+            // #EXP-2696 (new-composer.json `bottomRow.agent`): a model picked
+            // for an agent that pins none.
+            if agent.model.is_none() {
+                input.model = self.agent_models.get(&agent.id).cloned();
+            }
             return Ok((input, StartRoute::Agent(agent.id)));
         }
         let Some(device_id) = self.selected_device().map(|device| device.device_id.clone()) else {
@@ -2327,8 +2435,15 @@ impl ChatScreenView {
     fn after_started(&mut self, sent: &ComposerContent, window: &mut Window, cx: &mut gpui::Context<Self>) {
         composer_images::settle_sent(&self.input, &mut self.images, sent, window, cx);
         // #FEED-219: the field the send leaves is written at once.
+        // #EXP-2696: a send deletes the New composer's draft (what was typed
+        // while it was out stays).
         let left = self.input.read(cx).value().to_string();
-        self.draft.write_now(&left, cx);
+        if left.trim().is_empty() {
+            self.discard_draft(window, cx);
+        } else {
+            self.draft.write_now(&left, cx);
+        }
+        self.sent_away = self.in_dialog();
         self.send_epoch += 1;
         self.notice = None;
         self.clear_subject(cx);
@@ -2350,11 +2465,14 @@ impl ChatScreenView {
         cx: &mut gpui::Context<Self>,
     ) {
         self.notice = self.images.stage(images, &self.input, window, cx);
+        // #EXP-2696: a pick uploads AT ONCE so the draft keeps it by id.
+        self.upload_early(window, cx);
         cx.notify();
     }
 
     fn remove_image(&mut self, key: u64, window: &mut Window, cx: &mut gpui::Context<Self>) {
         self.images.remove(key, &self.input, window, cx);
+        self.save_state(cx);
         cx.notify();
     }
 
@@ -2388,8 +2506,9 @@ impl ChatScreenView {
             return None;
         }
         let chips = self.render_chips(cx)?;
-        // NEW-3: an agent's chip IS the headline (no verb).
-        let verb = chat_launch::headline(&kind);
+        // #EXP-2696 (new-composer.json): no 'Implement …' line: the chips
+        // alone, inside the card.
+        let verb = "";
         // EXP-1551 (web launch-headline.tsx): the verb and the chips are ONE
         // wrapping row (`flex-wrap gap-x-2 gap-y-1.5`), so chips wrap onto
         // new lines under the verb. EXP-1155: 30 issue chips wrap into many
@@ -2746,8 +2865,10 @@ impl ChatScreenView {
         .live(content_key)
         .dev_open(dev_open)
         // EXP-1551: `temporary` opens at the root, no row lit.
+        // #EXP-2696: `context` lights the Issue row (second, after Photo or
+        // file), its multi-pick page open beside it.
         .dev_steps(
-            usize::from(!crate::screens::dev_composer_menu_temporary()),
+            if crate::screens::dev_composer_menu_context() { 2 } else { usize::from(!crate::screens::dev_composer_menu_temporary()) },
         );
 
         // The picker's anchor: as tall as the + (the fit measures the room
@@ -2782,27 +2903,6 @@ impl ChatScreenView {
                     }),
             )
             .into_any_element()
-    }
-
-    /// S-3 — THE agent row (composer-home.json `agentRow`): the label line,
-    /// then the single-select circles (the chats agent bubble at the row's
-    /// size), the dotted Temporary-session circle last.
-    fn render_agent_row(&self, cx: &mut gpui::Context<Self>) -> AnyElement {
-        let defs = self.team_agent_defs(cx);
-        let me = crate::queries::active_account(cx).map(|account| account.user_id);
-        let state = domain::composer_agent_row::composer_agent_row(&defs, me.as_deref(), self.agent_pick.as_deref());
-        let view = cx.entity().downgrade();
-        let marks = crate::chats_view::team_marks(cx);
-        crate::chat_list::composer_agent_row(
-            &state,
-            &marks,
-            std::rc::Rc::new(move |pick: String, _: &mut Window, cx: &mut App| {
-                if let Some(view) = view.upgrade() {
-                    view.update(cx, |this, cx| this.pick_agent(pick, cx));
-                }
-            }),
-            cx,
-        )
     }
 
     /// S-3: the Device / Account / Model / Repository submenus' state (the
@@ -2861,15 +2961,25 @@ impl Render for ChatScreenView {
             if let Some(seed) = seed {
                 self.apply_seed(seed, window, cx);
             }
+            // #EXP-2696: the New composer's team, its restored draft, its tab.
+            self.settle_filter_team(window, cx);
+            self.restore_draft(window, cx);
+            self.dev_tab(cx);
+            self.settle_tab(window, cx);
             // EXP-1557 (DEV-ONLY, `EXP_DEV_COMPOSER_TEXT`): the page types
             // the capture's text once its mention source (the team) is set.
-            if matches!(self.presentation, Presentation::Page) {
+            // #EXP-2696: once the drafts caught up (a restored draft first,
+            // then the capture's text).
+            if matches!(self.presentation, Presentation::Page) && crate::composer_drafts::ready(cx) {
                 // EXP-1649 (DEV-ONLY, `EXP_DEV_COMPOSER_ISSUES`): web's
                 // `/agent?issues=` — the issues chipped on the page itself.
                 if let Some(issue_ids) = crate::screens::take_dev_composer_issues() {
                     self.apply_seed(ChatSeed::issues(issue_ids), window, cx);
                 }
                 if let Some(text) = crate::screens::take_dev_composer_text() {
+                    // #EXP-2696: the capture's text alone: a draft the cache
+                    // showed at boot (deleted since) never prefixes it.
+                    self.input.update(cx, |input, cx| input.set_value("", window, cx));
                     self.input.read(cx).focus_handle(cx).focus(window, cx);
                     self.mention.update(cx, |mention, cx| mention.dev_type(&text, window, cx));
                     // EXP-1558: `/` opens the prompts menu (the
@@ -2948,17 +3058,35 @@ impl ChatScreenView {
         // card is the page's only control, so a word beside the arrow only
         // repeated what the chips above it already say.
         let label = chat_launch::submit_label(&self.subject_kind());
-        // EXP-1271: the PENDING face — inert from the first moment, the
-        // spinner in the icon slot only after `feedback::PENDING_DELAY`.
-        let submit = crate::composer::composer_submit(
-            "chat-send",
-            registry::UI_SUBMIT,
-            blocker.is_some() || self.start_pending.active(),
-            cx,
-        )
-        .tooltip(SharedString::from(label))
-        .loading(self.sending || self.start_pending.shown())
-        .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.send(window, cx)));
+        // #EXP-2696: the Issue tab's primary action is Create issue (a
+        // labelled button); every other tab sends.
+        let issue_tab = self.on_issue_tab(cx);
+        let submit: AnyElement = if issue_tab {
+            let title_empty = self.title.read(cx).value().trim().is_empty();
+            Button::new(SharedString::from(domain::new_composer::NEW_COMPOSER.test_ids.action.clone()))
+                .primary()
+                .small()
+                .label(crate::new_composer::create_label())
+                .disabled(title_empty || self.creating || self.issue_board.is_none())
+                .loading(self.creating)
+                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.create_issue(window, cx)))
+                .into_any_element()
+        } else {
+            // EXP-1271: the PENDING face — inert from the first moment, the
+            // spinner in the icon slot only after `feedback::PENDING_DELAY`.
+            crate::composer::composer_submit(
+                "chat-send",
+                registry::UI_SUBMIT,
+                blocker.is_some() || self.start_pending.active(),
+                cx,
+            )
+            .tooltip(SharedString::from(label))
+            .loading(self.sending || self.start_pending.shown())
+            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.send(window, cx)))
+            .into_any_element()
+        };
+        // #EXP-2696: an issue's blockers are its own (a title, a board).
+        let blocker = blocker.filter(|_| !issue_tab);
         // EXP-1019: the subject CHIPS moved out of the card into the
         // headline (NEW-2: a prompt has no typed inputs). EXP-1649: the `/`
         // menu is the web's popover ABOVE the card, left-aligned with it.
@@ -2977,36 +3105,54 @@ impl ChatScreenView {
                 v_flex().w_full().min_w_0().gap_1().children(strip).child(picker).into_any_element(),
             ),
         };
+        // #EXP-2696: the Issue tab adds its TITLE above the ONE text field.
+        let title = issue_tab.then(|| self.render_title());
+        // #EXP-2696 (plan v4): the Selects stand in a row UNDER the box.
+        let values = self.render_bottom_values(cx);
+        let tab_value = self.selected_tab(cx).map(|tab| tab.value).unwrap_or_default();
+        let bottom = crate::new_composer::bottom_row("chat", &tab_value, values);
         let composer = crate::composer::GlassComposer::new(
-            div()
+            v_flex()
+                .id(SharedString::from(domain::new_composer::NEW_COMPOSER.test_ids.field.clone()))
                 .w_full()
                 .min_w_0()
-                // The captures run before the field's own handlers: with the
-                // `/` menu open the keys drive it, never the send.
-                .capture_action(cx.listener(Self::on_slash_up))
-                .capture_action(cx.listener(Self::on_slash_down))
-                .capture_action(cx.listener(Self::on_slash_escape))
-                .capture_action(cx.listener(Self::on_slash_enter))
-                .capture_action(cx.listener(Self::on_slash_tab))
-                .child(self.mention.clone())
+                .gap_1()
+                .px_1()
+                .children(title)
+                .child(
+                    div()
+                        .w_full()
+                        .min_w_0()
+                        // The captures run before the field's own handlers: with the
+                        // `/` menu open the keys drive it, never the send.
+                        .capture_action(cx.listener(Self::on_slash_up))
+                        .capture_action(cx.listener(Self::on_slash_down))
+                        .capture_action(cx.listener(Self::on_slash_escape))
+                        .capture_action(cx.listener(Self::on_slash_enter))
+                        .capture_action(cx.listener(Self::on_slash_tab))
+                        .child(self.mention.clone()),
+                )
                 .into_any_element(),
         )
         .strip(strip)
+        // #EXP-2696: THE BOX: the text, then `+` and the action bottom right.
+        .cluster_end()
         // EXP-1249: the ONE tool — the "+" menu (the `ui-add` plus ×4).
         .tool(self.plus_tool(window, cx))
-        .row_host("chat-controls");
-        // #EXP-2249: THE scope pill, right of the +.
-        let composer = match self.scope_pill(cx) {
-            Some(pill) => composer.tool(pill),
-            None => composer,
-        }
+        .row_host("chat-controls")
         .submit(submit)
         // #EXP-1841: a drop stages like a pick or a paste; #EXP-2253: the
         // card paints the drop look while files hover it.
         .on_files(cx.listener(|this, paths: &gpui::ExternalPaths, window, cx| {
             this.stage_images(composer_images::dropped_files(paths), window, cx)
         }));
+        // #EXP-2696: no headline ('Implement …'): a subject's chips lead
+        // the card instead.
         let headline = self.render_headline(cx);
+        let composer = match headline {
+            Some(chips) => composer.leading(chips),
+            None => composer,
+        };
         // EXP-1271: while a start is on its way the options line is the
         // STARTING row: the mark, "Starting on <device>", the elapsed time.
         // NEW-3: an agent subject HIDES the options line (Device · Account ·
@@ -3066,18 +3212,15 @@ impl ChatScreenView {
         if let Some(note) = no_session_note {
             notes = notes.child(div().text_color(muted).child(note));
         }
+        // #EXP-2696 (new-composer.json): THE TOP ROW over the card; no
+        // 'Start a session' title, no agent row, no context row under it.
+        let top = self.render_top_row(window, cx);
         v_flex()
+            .id(SharedString::from(domain::new_composer::NEW_COMPOSER.test_ids.root.clone()))
             .w_full()
             .min_w_0()
             .gap_2()
-            // EXP-1019: the headline is the launcher's MAIN element — the
-            // verb plus the subject's chips, with the card (and its muted
-            // placeholder) reading as the secondary one under it.
-            .children(headline)
-            // S-3: the agent row stands directly above the card, under the
-            // headline. EXP-1451: in the start-coding dialog too (the SAME
-            // composer; a play button's seed starts it on Temporary session).
-            .child(self.render_agent_row(cx))
+            .child(top)
             .child(
                 div().relative().w_full().min_w_0().child(
                     crate::composer::glass_composer(composer)
@@ -3085,6 +3228,7 @@ impl ChatScreenView {
                 )
                 .children(slash),
             )
+            .child(bottom)
             .children(options)
             .child(notes)
             .into_any_element()
@@ -3198,6 +3342,10 @@ impl ChatScreenView {
     /// never touches a maximized or fullscreen window. The resize is deferred
     /// and top-anchored, so the dialog grows downward.
     fn fit_dialog(&mut self, window: &mut Window, cx: &mut gpui::Context<Self>) {
+        // #EXP-2696: an expanded composer holds its size.
+        if self.expanded {
+            return;
+        }
         let Some(fit) = self.dialog_fit.as_mut() else {
             return;
         };
@@ -3278,16 +3426,15 @@ impl gpui::Global for OpenComposerDialog {}
 
 /// EXP-1249 — one row of the "+" menu, in `fixtures/composer-menu.json`
 /// `rows` order ([`composer_menu_rows`] decides which render). S-3: the
-/// runner submenus (Device, Account, Model, Repository) are rows now; the
-/// `message-agent` row is gone (the agent row above the card picks).
+/// runner submenus (Model, Repository) are rows; the `message-agent` row
+/// is gone (the agent row above the card picks). #EXP-2668: Device and
+/// Account left for the context row ([`crate::composer_context_row`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ComposerMenuRow {
     AddFile,
     ImplementIssue,
     Prompts,
     Separator,
-    Device,
-    Account,
     Model,
     Repository,
     Effort,
@@ -3305,8 +3452,6 @@ impl ComposerMenuRow {
             Self::ImplementIssue => registry::EDITOR_ISSUE_REF,
             Self::Prompts => registry::CODING_COMMAND,
             Self::Separator => return None,
-            Self::Device => registry::NAV_DEVICES,
-            Self::Account => registry::SETTINGS_ACCOUNT,
             Self::Model => registry::CODING_ASSISTANT,
             Self::Repository => registry::SETTINGS_REPOSITORIES,
             Self::Effort => registry::UI_ESTIMATE,
@@ -3328,8 +3473,6 @@ impl ComposerMenuRow {
             Self::ImplementIssue => MENU_IMPLEMENT_ISSUE,
             Self::Prompts => MENU_PROMPTS,
             Self::Separator => "",
-            Self::Device => MENU_DEVICE,
-            Self::Account => MENU_ACCOUNT,
             Self::Model => MENU_MODEL,
             Self::Repository => MENU_REPOSITORY,
             Self::Effort => "Effort",
@@ -3347,8 +3490,6 @@ impl ComposerMenuRow {
             | Self::ImplementIssue
             | Self::Prompts
             | Self::Separator
-            | Self::Device
-            | Self::Account
             | Self::Model => {
                 &[Launch, Session, Agent]
             }
@@ -3364,8 +3505,6 @@ impl ComposerMenuRow {
         match self {
             Self::AddFile | Self::ImplementIssue | Self::Separator => true,
             Self::Prompts => c.prompts,
-            Self::Device => c.device,
-            Self::Account => c.account,
             Self::Model => c.model,
             Self::Repository => c.temporary && c.repositories,
             Self::Effort => c.temporary,
@@ -3389,8 +3528,6 @@ pub(crate) enum ComposerSurface {
 pub(crate) struct ComposerMenuConditions {
     /// Launch: the agent row picks Temporary session.
     pub(crate) temporary: bool,
-    pub(crate) device: bool,
-    pub(crate) account: bool,
     pub(crate) model: bool,
     /// The team has more than one repository.
     pub(crate) repositories: bool,
@@ -3422,8 +3559,6 @@ impl ComposerMenuConditions {
     ) -> Self {
         Self {
             temporary,
-            device: temporary,
-            account: temporary,
             model: temporary,
             repositories: repositories > 1,
             mcp: !options.mcp_servers.is_empty(),
@@ -3442,13 +3577,11 @@ impl ComposerMenuConditions {
 /// the separators TIDIED (never leading, trailing or doubled). Pure.
 pub(crate) fn composer_menu_rows(surface: ComposerSurface, conditions: ComposerMenuConditions) -> Vec<ComposerMenuRow> {
     use ComposerMenuRow::*;
-    const ALL: [ComposerMenuRow; 15] = [
+    const ALL: [ComposerMenuRow; 13] = [
         AddFile,
         ImplementIssue,
         Prompts,
         Separator,
-        Device,
-        Account,
         Model,
         Repository,
         Separator,
@@ -3517,60 +3650,11 @@ impl RunnerMenu {
         hasher.finish()
     }
 
-    fn device_value(&self) -> Option<String> {
-        let picked = self.device_picked.as_deref()?;
-        self.devices.iter().find(|(id, _, _, _)| id == picked).map(|(_, label, _, _)| label.clone())
-    }
-
-    pub(crate) fn account_value(&self) -> Option<String> {
-        self.accounts
-            .iter()
-            .find(|option| option.account_option_key() == self.account_picked)
-            .or_else(|| self.accounts.first())
-            .map(|option| option.email.clone())
-    }
-
     fn model_value(&self) -> Option<String> {
         self.models
             .iter()
             .find(|(_, value)| *value == self.model_picked)
             .map(|(label, _)| (*label).to_string())
-    }
-
-    /// S-3: THE account picker's rows as the "+" Account › submenu (every
-    /// login the target machine reports, across agents; the EXP-992 usage
-    /// preview on hover), the pick checked. #EXP-1729: an app editor's
-    /// composer draws the same rows.
-    pub(crate) fn account_row(
-        &self,
-        menu: gpui_component::menu::PopupMenu,
-        test_id: &'static str,
-        on_pick: Rc<dyn Fn(coding::AccountOption, &mut Window, &mut App)>,
-        window: &mut Window,
-        cx: &mut gpui::Context<gpui_component::menu::PopupMenu>,
-    ) -> gpui_component::menu::PopupMenu {
-        let row = ComposerMenuRow::Account;
-        let accounts = self.accounts.clone();
-        let picked = self.account_picked.clone();
-        menu.submenu_with_value(Some(row.menu_icon()), row.label(), self.account_value(), window, cx, move |mut sub, _, _| {
-            for option in &accounts {
-                let checked = option.account_option_key() == picked;
-                let agent = option.agent;
-                let label = SharedString::from(option.email.clone());
-                let picked_option = option.clone();
-                let on_pick = on_pick.clone();
-                sub = sub.item(crate::controls::pointer_account_item(
-                    format!("{test_id}-{}", option.account_option_key()),
-                    move || crate::coding_selects::agent_mark(agent),
-                    label,
-                    option.health.badge_label(),
-                    checked,
-                    option.limits.clone(),
-                    move |window, cx| on_pick(picked_option.clone(), window, cx),
-                ));
-            }
-            sub
-        })
     }
 
     /// S-3: THE model list of the picked agent as the "+" Model › submenu.
@@ -3705,80 +3789,6 @@ pub(crate) fn plus_menu(
                 })
                 .icon(row.menu_icon())
             }),
-            // S-3: THE device picker's rows as a submenu (the options
-            // line's Device pin moved here).
-            (ComposerMenuRow::Device, _) => {
-                let devices = runner.devices.clone();
-                let picked = runner.device_picked.clone();
-                let view = view.clone();
-                menu.submenu_with_value(
-                    Some(row.menu_icon()),
-                    row.label(),
-                    runner.device_value(),
-                    window,
-                    cx,
-                    move |mut sub, _, _| {
-                        for (id, label, badge, line) in &devices {
-                            let view = view.clone();
-                            let id = id.clone();
-                            let checked = picked.as_deref() == Some(id.as_str());
-                            let on_pick = move |window: &mut Window, cx: &mut App| {
-                                if let Some(view) = view.upgrade() {
-                                    view.update(cx, |this, cx| {
-                                        this.set_device(id.clone(), window, cx);
-                                        cx.notify();
-                                    });
-                                }
-                            };
-                            // #EXP-2231: THE sandbox badge, then the check.
-                            // #EXP-2473: a cloud device's state line first.
-                            let badge = *badge;
-                            let line = line.clone();
-                            sub = sub.item(crate::controls::pointer_check_item_hinted(
-                                label.clone(),
-                                checked,
-                                move |cx| {
-                                    let sandbox = badge.map(|badge| crate::device_sandbox::sandbox_tag(badge, cx).into_any_element());
-                                    match line.clone() {
-                                        Some(line) => Some(
-                                            gpui_component::h_flex()
-                                                .gap_1()
-                                                .child(gpui::div().text_xs().text_color(cx.theme().muted_foreground).child(SharedString::from(line)))
-                                                .children(sandbox)
-                                                .into_any_element(),
-                                        ),
-                                        None => sandbox,
-                                    }
-                                },
-                                on_pick,
-                            ));
-                        }
-                        sub
-                    },
-                )
-            }
-            // S-3: THE account picker's rows (every login the target machine
-            // reports, across agents: picking a login picks its agent).
-            (ComposerMenuRow::Account, _) => {
-                if runner.accounts.is_empty() {
-                    continue;
-                }
-                let view = view.clone();
-                runner.account_row(
-                    menu,
-                    "chat-menu-account",
-                    Rc::new(move |option, window, cx| {
-                        if let Some(view) = view.upgrade() {
-                            view.update(cx, |this, cx| {
-                                ChatScreenView::launch_access(this).set_account(&option, window, cx);
-                                cx.notify();
-                            });
-                        }
-                    }),
-                    window,
-                    cx,
-                )
-            }
             // S-3: THE model list of the picked agent.
             (ComposerMenuRow::Model, _) => {
                 let view = view.clone();
@@ -4143,8 +4153,6 @@ mod tests {
             "add-file" => R::AddFile,
             "implement-issue" => R::ImplementIssue,
             "prompts" => R::Prompts,
-            "device" => R::Device,
-            "account" => R::Account,
             "model" => R::Model,
             "repository" => R::Repository,
             "effort" => R::Effort,
@@ -4167,11 +4175,6 @@ mod tests {
                 continue;
             }
             let id = row["id"].as_str().unwrap();
-            // #EXP-2262: the scope pill replaced it here (`scopePill`); the
-            // row goes ×4 once no client draws it.
-            if id == "teams" {
-                continue;
-            }
             let menu_row = row_of(id);
             assert_eq!(row["label"], menu_row.label(), "{id} label");
             use gpui_component::IconNamed as _;
@@ -4196,8 +4199,6 @@ mod tests {
         }
         let all = ComposerMenuConditions {
             temporary: true,
-            device: true,
-            account: true,
             model: true,
             repositories: true,
             mcp: true,
@@ -4214,8 +4215,6 @@ mod tests {
             let flag = |key: &str| when[key].as_bool().unwrap_or(false);
             let conditions = ComposerMenuConditions {
                 temporary: flag("temporary"),
-                device: flag("device"),
-                account: flag("account"),
                 model: flag("model"),
                 repositories: flag("repositories"),
                 mcp: flag("mcp"),
@@ -4229,7 +4228,6 @@ mod tests {
                 .as_array()
                 .unwrap()
                 .iter()
-                .filter(|id| **id != "teams")
                 .map(|id| row_of(id.as_str().unwrap()))
                 .collect();
             let surface = surface_of(case["surface"].as_str().unwrap());

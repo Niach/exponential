@@ -68,11 +68,11 @@ struct SessionComposerFooter: View {
         /// The "+" conditions of this composer.
         var menuConditions: ComposerMenu.Conditions {
             ComposerMenu.Conditions(
-                device: device != nil, account: (editor || !ended) && account != nil, model: canPickModel,
+                // #EXP-2696: Device and Account are the card's inline Selects.
+                model: canPickModel,
                 mcp: !(mcp?.servers.isEmpty ?? true), mcpPick: mcp != nil,
                 computerUse: computerUse?.offered ?? false, computerUsePick: computerUse != nil,
-                prompts: !prompts.isEmpty,
-                assistant: teams != nil, teams: false
+                prompts: !prompts.isEmpty
             )
         }
     }

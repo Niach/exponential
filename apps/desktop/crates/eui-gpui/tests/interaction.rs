@@ -2350,3 +2350,30 @@ fn a_flat_composer_grows_a_row_per_line_to_its_cap(cx: &mut TestAppContext) {
     assert!(twelve > five, "12 lines grow past 5 ({five} → {twelve})");
     assert_eq!(twelve, thirteen, "past the cap the composer stays (the field scrolls)");
 }
+
+/// #EXP-2696: a flat Composer too narrow for its `trailing` slot beside the
+/// field's 160 px (the design-system editor's chat column) WRAPS: the field
+/// spans the first line (its placeholder ONE line, as without the slot),
+/// `trailing` and send take a second line under it, inside the card, which
+/// grows by exactly that line (`$spacing.xs` + the send disc).
+#[gpui::test]
+fn a_narrow_flat_composer_wraps_trailing_under_its_field(cx: &mut TestAppContext) {
+    let mut shown = |trailing: bool| {
+        let mut composer = json!({"id": "c", "component": "Composer", "props": {"layout": "flat", "placeholder": "Describe the look you want…"}});
+        if trailing {
+            composer["slots"] = json!({"trailing": {"id": "values", "component": "Box", "style": {"width": 300, "height": 24, "flexShrink": 1, "minWidth": 0}}});
+        }
+        let (view, _, vcx) = surface(cx, json!({"id": "root", "component": "Box", "style": {"display": "flex", "flexDirection": "column", "width": 360}, "children": [composer]}), false);
+        view.update(vcx, |v, _| v.record_bounds(true));
+        draw(vcx);
+        view.read_with(vcx, |v, _| (v.painted_bounds("c").unwrap(), v.painted_bounds("values")))
+    };
+    let (alone, _) = shown(false);
+    let (card, trailing) = shown(true);
+    let trailing = trailing.expect("the trailing slot");
+    let (h0, h) = (f32::from(alone.size.height), f32::from(card.size.height));
+    assert!((h - h0 - 4.0 - 36.0).abs() < 1.01, "the card grows by one line ({h0} → {h})");
+    assert!(f32::from(trailing.origin.y) > f32::from(card.origin.y) + h0 - 30.0, "trailing sits on the second line: {trailing:?} in {card:?}");
+    assert!((f32::from(trailing.size.width) - 300.0).abs() < 0.5, "trailing keeps its width on its own line");
+    assert!(f32::from(trailing.right()) + 4.0 + 36.0 <= f32::from(card.right()) + 0.5 && trailing.left() >= card.left(), "nothing past the card: {trailing:?} in {card:?}");
+}

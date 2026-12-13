@@ -8,8 +8,10 @@
 // against the team's storage budget with no delete UI.
 //
 // This sweep deletes owner-less rows once they age past the grace window
-// AND no `sessions.guide`, no `teams.icon_url` (#EXP-1645) and no agent's
-// `voice.clipId` (#EXP-1847) names them, then
+// AND no `sessions.guide`, no `teams.icon_url` (#EXP-1645), no agent's
+// `voice.clipId` (#EXP-1847) and no uploader's New composer draft
+// (#EXP-2696, `composer_drafts.state->'attachmentIds'`: a kept draft keeps
+// its files, however old) names them, then
 // reclaims their blobs. Mirrors
 // board-trash.ts: storage keys come from DELETE ... RETURNING in the
 // deleting transaction (the atomic multi-instance claim), the S3 objects go
@@ -45,7 +47,8 @@ export function isOrphanSessionAttachmentPurgeDue(
     appId?: string | null
     createdAt: Date
   },
-  /** A Guide names it, or (#EXP-1645) a team's `icon_url` does. */
+  /** A Guide names it, or (#EXP-1645) a team's `icon_url` does, or
+   *  (#EXP-2696) its uploader's New composer draft does. */
   referencedByGuide: boolean,
   now: Date = new Date()
 ): boolean {
@@ -73,6 +76,12 @@ function orphanCondition(cutoff: Date) {
       WHERE s.team_id = a.team_id
         AND s.guide IS NOT NULL
         AND s.guide @> jsonb_build_array(jsonb_build_object('attachmentId', a.id::text))
+    )
+    AND NOT EXISTS (
+      SELECT 1 FROM composer_drafts d
+      WHERE d.user_id = a.uploader_id
+        AND d.state IS NOT NULL
+        AND d.state->'attachmentIds' @> jsonb_build_array(a.id::text)
     )`
 }
 

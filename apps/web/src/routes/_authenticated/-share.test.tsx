@@ -7,7 +7,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import fixture from "@exp/domain-contract/fixtures/share-targets.json"
 import { TEMPORARY_PICK } from "@exp/domain-contract/composer-agent-row"
 import type { Team } from "@/db/schema"
-import type { PendingShare } from "@/lib/share/pending-share"
+import { SHARE_ISSUE_PICK, type PendingShare } from "@/lib/share/pending-share"
 
 const mocks = vi.hoisted(() => ({
   navigate: vi.fn(),
@@ -109,16 +109,14 @@ describe(`ShareTargetsPage`, () => {
   })
 
   describe(`the picks only navigate`, () => {
-    it(`New issue opens a draft on the share`, () => {
+    it(`New issue opens THE New composer's Issue tab on the share`, () => {
       draw()
       fireEvent.click(screen.getByTestId(`share-target-new-issue`))
-      expect(mocks.navigate).toHaveBeenCalledExactlyOnceWith(
-        expect.objectContaining({
-          to: `/t/$teamSlug/drafts/$draftId`,
-          params: expect.objectContaining({ teamSlug: `acme` }),
-          search: { share: `1` },
-        })
-      )
+      expect(mocks.navigate).toHaveBeenCalledExactlyOnceWith({
+        to: `/t/$teamSlug/agent`,
+        params: { teamSlug: `acme` },
+        search: { share: SHARE_ISSUE_PICK },
+      })
     })
 
     it(`New chat opens the composer on Temporary session`, () => {

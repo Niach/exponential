@@ -9,6 +9,7 @@ export const COMPOSER_DRAFT_KINDS = [
   `agent`,
   `app`,
   `newChat`,
+  `new`,
 ] as const
 
 export type ComposerDraftKind = (typeof COMPOSER_DRAFT_KINDS)[number]
@@ -61,4 +62,76 @@ export interface ComposerDraftFieldInput {
 export function composerDraftField(input: ComposerDraftFieldInput): string {
   if (input.edited) return input.field
   return input.local ?? input.synced ?? ``
+}
+
+/** #EXP-2696: what a `new` row restores besides its text. */
+export interface ComposerDraftState {
+  tab: string | null
+  teams: `all` | string[]
+  issue: {
+    title: string
+    teamId: string | null
+    boardId: string | null
+    status: string | null
+    priority: number | null
+    assigneeId: string | null
+    labelIds: string[]
+  } | null
+  picks: { deviceId?: string; account?: string; model?: string; effort?: string; repositoryId?: string }
+  attachmentIds: string[]
+  expanded: boolean
+}
+
+export interface ComposerDraftAvailable {
+  tabs: readonly string[]
+  teamIds: readonly string[]
+  deviceIds: readonly string[]
+  repositoryIds: readonly string[]
+}
+
+export function emptyComposerDraftState(): ComposerDraftState {
+  return { tab: null, teams: `all`, issue: null, picks: {}, attachmentIds: [], expanded: false }
+}
+
+const isRecord = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === `object` && !Array.isArray(v)
+const str = (v: unknown): string | undefined => (typeof v === `string` && v.length > 0 ? v : undefined)
+
+/** A synced state clamped to what the viewer has now (`restoreCases`). */
+export function restoreComposerState(raw: unknown, available: ComposerDraftAvailable): ComposerDraftState {
+  if (!isRecord(raw)) return emptyComposerDraftState()
+  const tab = str(raw.tab)
+  const teams = Array.isArray(raw.teams) ? raw.teams.filter((id): id is string => available.teamIds.includes(id as string)) : []
+  const picks: ComposerDraftState[`picks`] = {}
+  const p = isRecord(raw.picks) ? raw.picks : {}
+  const deviceId = str(p.deviceId)
+  if (deviceId && available.deviceIds.includes(deviceId)) picks.deviceId = deviceId
+  for (const key of [`account`, `model`, `effort`] as const) {
+    const value = str(p[key])
+    if (value) picks[key] = value
+  }
+  const repositoryId = str(p.repositoryId)
+  if (repositoryId && available.repositoryIds.includes(repositoryId)) picks.repositoryId = repositoryId
+  let issue: ComposerDraftState[`issue`] = null
+  if (isRecord(raw.issue)) {
+    const i = raw.issue
+    issue = {
+      title: typeof i.title === `string` ? i.title : ``,
+      teamId: str(i.teamId) ?? null,
+      boardId: str(i.boardId) ?? null,
+      status: str(i.status) ?? null,
+      priority: typeof i.priority === `number` ? i.priority : null,
+      assigneeId: str(i.assigneeId) ?? null,
+      labelIds: Array.isArray(i.labelIds) ? i.labelIds.filter((id): id is string => typeof id === `string`) : [],
+    }
+  }
+  return {
+    tab: tab && available.tabs.includes(tab) ? tab : null,
+    teams: teams.length === 0 ? `all` : teams,
+    issue,
+    picks,
+    attachmentIds: Array.isArray(raw.attachmentIds)
+      ? raw.attachmentIds.filter((id): id is string => typeof id === `string`)
+      : [],
+    expanded: raw.expanded === true,
+  }
 }

@@ -1,16 +1,20 @@
 import type { CSSProperties } from "react"
-import { ExponentialLogo } from "@exp/ui"
+import { ExponentialLogo, cn, useIsMobile, useKeyboardInset } from "@exp/ui"
+import { composerPresentation } from "@exp/domain-contract/new-composer"
 import { HOME_GEOMETRY } from "@exp/domain-contract/home-greeting"
 import { HOME_TEST_IDS } from "@exp/domain-contract/home-greeting"
 import { GettingStartedSection } from "@/components/getting-started/getting-started-section"
-import { LaunchComposer } from "@/components/launch-composer"
-import { useLaunchComposer, type LaunchComposerHome } from "@/hooks/use-launch-composer"
+import type { LaunchComposerHome } from "@/hooks/use-launch-composer"
+import { NewComposer } from "@/components/new-composer/new-composer"
+import { PhoneComposerStage } from "@/components/new-composer/phone-composer-stage"
+import { formFactorOf } from "@/components/new-composer/new-composer-model"
+import { useNewComposer } from "@/components/new-composer/use-new-composer"
 import { useEnsureAssistant } from "@/hooks/use-ensure-assistant"
 import { useSession } from "@/hooks/use-session"
 import { useTeamBoardsWithReady, useTeamUsers } from "@/hooks/use-team-data"
-import type { Team, User } from "@/db/schema"
+import type { Team } from "@/db/schema"
 import type { SteerDevice } from "@/lib/steer-devices"
-import type { LaunchSeed } from "@/lib/launch-seed"
+import type { HomeSeed } from "@/components/home/use-home-seed"
 
 // EXP-1253 / #EXP-2027: THE home column (composer-home.json), shared by the
 // team-less `/home` (web md+) and the phones' `/t/$teamSlug/agent`: the
@@ -24,7 +28,6 @@ export function HomeColumn({
   isMember,
   steerEnabled,
   devices,
-  users,
   seed,
   onSeedConsumed,
   home = null,
@@ -34,30 +37,31 @@ export function HomeColumn({
   isMember: boolean
   steerEnabled: boolean
   devices: SteerDevice[] | null
-  /** The team roster for `@` (Home reads the effective team's itself). */
-  users: User[]
-  seed: LaunchSeed | null
+  /** @deprecated the composer reads the effective team's roster itself. */
+  users?: unknown[]
+  seed: HomeSeed | null
   onSeedConsumed: () => void
   /** #EXP-2027: the team-less Home (every member team). */
   home?: LaunchComposerHome | null
 }) {
   const { boards, boardsReady } = useTeamBoardsWithReady(team.id)
+  const isMobile = useIsMobile()
   const gettingStarted =
     isMember && boardsReady && boards.length === 0 ? (
       <GettingStartedSection team={team} teamSlug={team.slug} />
     ) : null
   return (
-    <div className="flex flex-col">
-      <HomeDawn />
+    <div className={isMobile ? `flex min-h-0 flex-1 flex-col` : `flex flex-col`}>
+      {/* #EXP-2696: phones host the composer's sheet / full-screen page (no dawn). */}
+      {!isMobile && <HomeDawn />}
       {steerEnabled ? (
         // Keyed by team: the composer's repo pick and seed latches are
         // one-shot per mount, so a /t/a/agent → /t/b/agent navigation
         // remounts it instead of carrying team A's repo into team B.
         <ComposerPane
           key={team.id}
-          teamId={team.id}
+          team={team}
           devices={devices}
-          users={users}
           seed={seed}
           onSeedConsumed={onSeedConsumed}
           home={home}
@@ -106,39 +110,60 @@ export function HomeDawn() {
   )
 }
 
-/** Mounted only with steering on: the hook wires the synced collections and
- *  the options cluster. */
+/** Mounted only with steering on. #EXP-2696 (new-composer.json): md+ hosts
+ *  THE New composer INLINE in place of the agent row + card (no close, no
+ *  expand); phones (plan v4) dock it as a sheet on the page's bottom for a
+ *  chat tab and grow it over the page for the Issue tab. */
 export function ComposerPane({
-  teamId,
+  team,
   devices,
-  users,
   seed,
   onSeedConsumed,
   home = null,
 }: {
-  teamId: string
+  team: Team
   devices: SteerDevice[] | null
-  users: User[]
-  seed: LaunchSeed | null
+  seed: HomeSeed | null
   onSeedConsumed: () => void
   home?: LaunchComposerHome | null
 }) {
   const { data: authSession } = useSession()
-  // S-3: the viewer's Assistant exists before the agent row lists it.
+  const me = authSession?.user?.id ?? null
+  const isMobile = useIsMobile()
+  const { inset: keyboard } = useKeyboardInset()
+  // S-3: the viewer's Assistant exists before the tabs list it.
   // #EXP-2027: Home has no current team (an account-level ask).
-  useEnsureAssistant(home ? null : teamId)
-  const model = useLaunchComposer({
-    teamId,
+  useEnsureAssistant(home ? null : team.id)
+  const model = useNewComposer({
+    team,
+    me,
     devices,
     seed,
     onSeedConsumed,
-    // S-3 (composer-home.json `agentRow`): the New-chat composer picks its
-    // recipient, the viewer's Assistant preselected.
-    agentRow: true,
-    me: authSession?.user?.id ?? null,
-    home,
+    seedTeam: home?.seedTeam ?? null,
+    formFactor: formFactorOf(isMobile),
   })
   // #EXP-2027: `@` lists the roster of the team the send lands in.
-  const { users: effectiveUsers } = useTeamUsers(home ? model.teamId : undefined)
-  return <LaunchComposer model={model} users={home ? effectiveUsers : users} variant="home" />
+  const { users } = useTeamUsers(model.launch.teamId)
+  const presentation = composerPresentation(formFactorOf(isMobile), false, `home`, model.target.kind)
+  const composer = <NewComposer model={model} users={users} me={me} presentation={presentation} autoFocus={false} />
+  if (presentation !== `sheet` && presentation !== `fullscreen`) return composer
+  // The page's column pads its sides and (keyboard closed) its bottom: the
+  // sheet docks edge to edge on the page's bottom instead.
+  return (
+    <PhoneComposerStage
+      full={presentation === `fullscreen`}
+      className={cn(`-mx-4`, keyboard === 0 && `-mb-[max(1.5rem,env(safe-area-inset-bottom))]`)}
+    >
+      <div
+        className={cn(
+          `flex min-h-0 flex-col px-3`,
+          keyboard === 0 ? `pb-[max(0.75rem,env(safe-area-inset-bottom))]` : `pb-3`,
+          presentation === `fullscreen` && `flex-1`
+        )}
+      >
+        {composer}
+      </div>
+    </PhoneComposerStage>
+  )
 }

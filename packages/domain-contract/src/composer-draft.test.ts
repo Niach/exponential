@@ -42,3 +42,19 @@ describe(`composer drafts`, () => {
     })
   }
 })
+
+import { restoreComposerState, emptyComposerDraftState } from "./composer-draft"
+import draftFixture from "../fixtures/composer-draft.json" with { type: "json" }
+
+describe(`composer-draft.json restoreCases (#EXP-2696)`, () => {
+  test(`emptyState`, () => {
+    expect(emptyComposerDraftState()).toEqual(draftFixture.emptyState as ReturnType<typeof emptyComposerDraftState>)
+  })
+  for (const c of draftFixture.restoreCases) {
+    test(c.name, () => {
+      expect(restoreComposerState(c.input.state, c.input.available)).toEqual(
+        c.expected as ReturnType<typeof restoreComposerState>
+      )
+    })
+  }
+})

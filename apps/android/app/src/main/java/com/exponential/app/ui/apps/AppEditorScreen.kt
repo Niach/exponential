@@ -109,7 +109,6 @@ import com.exponential.app.ui.components.FloatingComposer
 import com.exponential.app.ui.components.GlassComposer
 import com.exponential.app.ui.components.GlassPill
 import com.exponential.app.ui.components.GlassPillDefaults
-import com.exponential.app.ui.components.GlassSegmentedControl
 import com.exponential.app.ui.components.GlassTextField
 import com.exponential.app.ui.components.LocalDetailHaze
 import com.exponential.app.ui.components.LocalToaster
@@ -121,7 +120,6 @@ import com.exponential.app.ui.components.userDisplayName
 import com.exponential.app.ui.icons.ExpIcons
 import com.exponential.app.ui.session.AgentSessionViewModel
 import com.exponential.app.ui.agent.ComposerPlusMenuSheet
-import com.exponential.app.ui.components.picker.DevicePicker
 import com.exponential.app.ui.session.SessionComposer
 import com.exponential.app.ui.session.SessionComposerDevice
 import com.exponential.app.ui.theme.GlassTokens
@@ -141,7 +139,6 @@ import com.exponential.app.ui.theme.DesignTokens
 import com.exponential.app.domain.Chats
 import com.exponential.app.ui.components.toPickerAccount
 import com.exponential.app.ui.components.modelLabel
-import com.exponential.app.ui.components.picker.AccountPicker
 import com.exponential.app.ui.components.picker.ModelPicker
 import com.exponential.app.ui.components.picker.ModelPickerOption
 import com.exponential.app.ui.session.SessionComposerAccount
@@ -1154,58 +1151,70 @@ private fun AppChatPane(
                         }
                     }
                 }
-                GlassComposer(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                    // #NEW-137 / #EXP-1762: the app editor's composer IS the
-                    // session composer (apps.json): the flat one-line card.
-                    flat = true,
-                    tools = {
-                        ComposerToolButton(
-                            ExpIcons.uiAdd,
-                            contentDescription = ComposerMenu.PLUS_LABEL,
-                            onClick = { plusOpen = true },
-                            enabled = deviceId != null,
-                            modifier = Modifier.testTag(ComposerMenu.PLUS_TEST_ID),
-                        )
-                    },
-                    submit = {
-                        ComposerSubmitButton(
-                            ExpIcons.uiSubmit,
-                            contentDescription = ChatUiCopy.SEND,
-                            onClick = { viewModel.send(text) {} },
-                            enabled = text.isNotBlank() && deviceId != null,
-                            sending = sending,
-                            modifier = Modifier.testTag("app-composer-submit"),
-                        )
-                    },
-                ) {
-                    GlassTextField(
-                        value = text,
-                        onValueChange = {
-                            text = it
-                            viewModel.setComposerText(it)
+                Column {
+                    GlassComposer(
+                        modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 4.dp),
+                        // #NEW-137 / #EXP-1762: the app editor's composer IS the
+                        // session composer (apps.json): the flat one-line card.
+                        flat = true,
+                        tools = {
+                            ComposerToolButton(
+                                ExpIcons.uiAdd,
+                                contentDescription = ComposerMenu.PLUS_LABEL,
+                                onClick = { plusOpen = true },
+                                enabled = deviceId != null,
+                                modifier = Modifier.testTag(ComposerMenu.PLUS_TEST_ID),
+                            )
                         },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("app-composer-field")
-                            .focusRequester(focus)
-                            .onFocusChanged { focused = it.isFocused }
-                            .then(fieldModifier),
-                        placeholder = placeholder,
-                        enabled = deviceId != null,
-                        maxLines = 8,
-                        bordered = false,
-                    )
+                        submit = {
+                            ComposerSubmitButton(
+                                ExpIcons.uiSubmit,
+                                contentDescription = ChatUiCopy.SEND,
+                                onClick = { viewModel.send(text) {} },
+                                enabled = text.isNotBlank() && deviceId != null,
+                                sending = sending,
+                                modifier = Modifier.testTag("app-composer-submit"),
+                            )
+                        },
+                    ) {
+                        GlassTextField(
+                            value = text,
+                            onValueChange = {
+                                text = it
+                                viewModel.setComposerText(it)
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("app-composer-field")
+                                .focusRequester(focus)
+                                .onFocusChanged { focused = it.isFocused }
+                                .then(fieldModifier),
+                            placeholder = placeholder,
+                            enabled = deviceId != null,
+                            maxLines = 8,
+                            bordered = false,
+                        )
+                    }
+                    // #EXP-2696 plan v4: the device and login in the quiet row
+                    // UNDER the box, never + rows.
+                    val composerDevice = editorDevice.composerDevice(viewModel::pickDevice)
+                    val composerAccount = runner.composerAccount(viewModel::pickAccount)
+                    if (composerDevice.devices.isNotEmpty() || composerAccount.options.isNotEmpty()) {
+                        com.exponential.app.ui.agent.ComposerSelectsRow(
+                            modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = 8.dp),
+                            testTag = "app-composer-selects-row",
+                        ) {
+                            com.exponential.app.ui.session.SessionInlineSelects(composerDevice, composerAccount)
+                        }
+                    }
                 }
             }
         }
     }
     if (plusOpen) {
-        val menu = editorDevice.composerDevice(viewModel::pickDevice)
-        val account = runner.composerAccount(viewModel::pickAccount)
-        val editorRows = setOf(ComposerMenuRowId.Device, ComposerMenuRowId.Account, ComposerMenuRowId.Model)
+        val editorRows = setOf(ComposerMenuRowId.Model)
         ComposerPlusMenuSheet(
-            layout = ComposerMenu.composerMenuLayout(ComposerMenuSurface.Session, ComposerMenuConditions(device = true, account = true, model = true))
+            layout = ComposerMenu.composerMenuLayout(ComposerMenuSurface.Session, ComposerMenuConditions(model = true))
                 .filter { it is ComposerMenuEntry.Row && it.id in editorRows },
             codex = runner.agent == "codex",
             effortValue = null,
@@ -1217,30 +1226,9 @@ private fun AppChatPane(
             onDismiss = { plusOpen = false },
             issuePage = {},
             values = mapOf(
-                ComposerMenuRowId.Device to menu.label,
-                ComposerMenuRowId.Account to runner.account?.email,
                 ComposerMenuRowId.Model to runner.model.takeIf { it.isNotEmpty() }?.let(::modelLabel),
             ),
             pages = mapOf(
-                ComposerMenuRowId.Device to { close ->
-                    DevicePicker(
-                        devices = menu.devices,
-                        value = menu.value,
-                        onChange = menu.onPick,
-                        open = true,
-                        onOpenChange = { open -> if (!open) close() },
-                    )
-                },
-                // #EXP-1729: THE launch composer's account and model pickers.
-                ComposerMenuRowId.Account to { close ->
-                    AccountPicker(
-                        options = account.options,
-                        value = account.value,
-                        onChange = account.onPick,
-                        open = true,
-                        onOpenChange = { open -> if (!open) close() },
-                    )
-                },
                 ComposerMenuRowId.Model to { close ->
                     ModelPicker(
                         options = runner.modelOptions.map { ModelPickerOption(it, modelLabel(it)) },

@@ -24,7 +24,6 @@ import {
   GlassSectionHeader,
   Input,
   Pill,
-  SegmentedControl,
   Textarea,
   conceptIcon,
   toast,
@@ -49,6 +48,7 @@ import { DesignSystemIcon, DesignSystemMenu, publishDesignSystem } from "./desig
 import { takePendingScreenshot } from "./pending-screenshot"
 import { DesignSystemProvenance, DesignSystemSpecimens, ModeSwitch } from "./specimen"
 import { TokenEditor } from "./token-editor"
+import { GenuiTabs } from "@/components/genui-tabs"
 
 // #EXP-2329 (fixtures/design-system-pages.json THE EDITOR): the app editor's
 // layout for a design system: the viewer's EDITOR CHAT beside the tab pane
@@ -280,10 +280,11 @@ export function DesignSystemEditor({
   const tabIds = (isMobile ? DESIGN_SYSTEM_EDITOR_TABS.phone : DESIGN_SYSTEM_EDITOR_TABS.wide) as DesignSystemEditorTab[]
   const tabs = (
     <div data-testid={TEST_IDS.tabs}>
-      <SegmentedControl
+      <GenuiTabs
+        surfaceId="design-system-editor-tabs"
         value={shownTab}
-        onValueChange={(next) => setTab(next)}
-        options={tabIds.map((id) => ({ value: id, label: COPY.tabs[id] }))}
+        onChange={(next) => setTab(next as DesignSystemEditorTab)}
+        tabs={tabIds.map((id) => ({ value: id, label: COPY.tabs[id] }))}
       />
     </div>
   )

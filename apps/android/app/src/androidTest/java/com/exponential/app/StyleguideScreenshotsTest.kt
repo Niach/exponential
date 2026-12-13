@@ -39,13 +39,14 @@ import com.exponential.app.data.steer.STEER_NO_FEED_IDLE_TITLE
 import com.exponential.app.domain.DecisionCard
 import com.exponential.app.domain.DevicesList
 import com.exponential.app.domain.ScopePicker
-import com.exponential.app.domain.AgentHome
 import com.exponential.app.domain.AppExport
 import com.exponential.app.domain.AppRecords
 import com.exponential.app.domain.Apps
 import com.exponential.app.domain.AgentComposerPrompt
 import com.exponential.app.domain.AgentSettings
-import com.exponential.app.domain.ComposerAgentRow
+import com.exponential.app.domain.NewComposer
+import com.exponential.app.ui.styleguide.NewComposerSpecimenKind
+import com.exponential.app.ui.styleguide.NewComposerSpecimenScreen
 import com.exponential.app.domain.ComposerMenu
 import com.exponential.app.domain.ComposerMenuRowId
 import com.exponential.app.domain.SessionScreen
@@ -183,6 +184,8 @@ import tools.fastlane.screengrab.locale.LocaleTestRule
  *   sg_board-bulk-edit · sg_issue-comments · sg_issue-reporter-comments · sg_issue-properties ·
  *   sg_issue-create · sg_issue-create-board (#EXP-2668) · sg_search · sg_my-issues · sg_agents ·
  *   sg_chat · sg_composer-menu · sg_chat-issues ·
+ *   sg_new-composer-issue · sg_new-composer-assistant · sg_new-composer-agent ·
+ *   sg_new-composer-device · sg_new-composer-teams · sg_new-composer-context (#EXP-2696) ·
  *   sg_machine-settings · sg_chats ·
  *   sg_session-row · sg_pr-row · sg_pr-checks · sg_ci-run · sg_ci · sg_runner-settings · sg_device-sandbox · sg_cloud-device · sg_cloud-device-page ·
  *   sg_settings-root · sg_settings-team ·
@@ -284,6 +287,9 @@ class StyleguideScreenshotsTest {
             "sg_record-form-field-states",
             // EXP-1635: the share flow's two steps + the + menu's sub-choice.
             "sg_share-targets", "sg_share-composer", "sg_composer-add-file",
+            // #EXP-2696: THE New composer, per tab + the team filter + + › Issue.
+            "sg_new-composer-issue", "sg_new-composer-assistant", "sg_new-composer-agent",
+            "sg_new-composer-device", "sg_new-composer-teams", "sg_new-composer-context",
             // EXP-1553: THE PR row (a tree, a stack, an unlinked PR).
             "sg_pr-row",
             // Session 20b7fdc2: THE session row (web's `session-row` island).
@@ -336,7 +342,7 @@ class StyleguideScreenshotsTest {
         )
 
         /** #EXP-1384: the Board tab's root is up (its All issues tab, #EXP-1836). */
-        private val BOARD_ROOT_TAG = "${Chats.TestIds.BOARD_CHIP}-all"
+        private val BOARD_ROOT = genUiTab(Chats.TestIds.BOARD_CHIP, Chats.Copy.BOARD_CHIP_ALL)
 
         /** VAPP-122: the seeded Working hours app, with records (web `DEMO_APP_SLUG`). */
         private const val DEMO_APP_SLUG = "working-hours"
@@ -552,12 +558,10 @@ class StyleguideScreenshotsTest {
         // Running band). Gated on the device pool having resolved (the
         // options pills are its).
         openNewChat()
-        // S-3: THE agent row over the composer, the viewer's Assistant (the
-        // brand mark, first) preselected: its label reads `To <name>`, never
-        // `Temporary session`. The device lives inside the + menu now.
-        flow.waitFor(hasTestTag(ComposerAgentRow.TEST_ID_ROW), SYNC_TIMEOUT)
-        flow.waitFor(hasTestTag(ComposerAgentRow.TEST_ID_LABEL) and hasText("To ", substring = true), SYNC_TIMEOUT)
-        flow.waitForGone(hasText("No desktop online", substring = true), NETWORK_TIMEOUT)
+        // #EXP-2696: THE New composer on its default tab, the viewer's
+        // Assistant: the send glyph is named for an agent ("Send").
+        flow.waitFor(hasTestTag(NewComposer.TestIds.TABS), SYNC_TIMEOUT)
+        flow.waitFor(hasContentDescription(AgentComposerPrompt.AGENT_SUBMIT), SYNC_TIMEOUT)
         flow.settle()
         flow.screenshot("sg_agent-home")
         backToTabs()
@@ -579,7 +583,7 @@ class StyleguideScreenshotsTest {
         // visibly progresses and fails fast once it settled without APP-5.
         step("board") {
             openTeamItem(TEAM_BOARD_NAME)
-            flow.waitFor(hasTestTag(BOARD_ROOT_TAG), NAV_TIMEOUT)
+            flow.waitFor(BOARD_ROOT, NAV_TIMEOUT)
             waitForFirstBoardSync()
             flow.waitForGone(hasText("Syncing", substring = true), FIRST_SYNC_TIMEOUT)
             flow.settle()
@@ -729,7 +733,7 @@ class StyleguideScreenshotsTest {
             flow.screenshot("sg_issue-comments")
 
             composeRule.onNode(hasContentDescription("Back")).performClick()
-            flow.waitFor(hasTestTag(BOARD_ROOT_TAG), NAV_TIMEOUT)
+            flow.waitFor(BOARD_ROOT, NAV_TIMEOUT)
             flow.settle()
         }
 
@@ -751,7 +755,7 @@ class StyleguideScreenshotsTest {
             flow.screenshot("sg_issue-reporter-comments")
 
             composeRule.onNode(hasContentDescription("Back")).performClick()
-            flow.waitFor(hasTestTag(BOARD_ROOT_TAG), NAV_TIMEOUT)
+            flow.waitFor(BOARD_ROOT, NAV_TIMEOUT)
             flow.settle()
         }
 
@@ -761,8 +765,9 @@ class StyleguideScreenshotsTest {
         step("issue-create") {
             openBoardRoot()
             composeRule.onNode(hasContentDescription("New issue")).performClick()
-            flow.waitFor(hasTestTag("create-issue-title-field"), NAV_TIMEOUT)
-            flow.waitFor(hasText(IssueDraftPage.HEADER), NAV_TIMEOUT)
+            // #EXP-2696: THE New composer on its Issue tab (the title over the text).
+            flow.waitFor(hasTestTag(NewComposer.TestIds.TITLE), NAV_TIMEOUT)
+            flow.waitFor(hasTestTag("${NewComposer.TestIds.BOTTOM_ROW}-teamBoard"), NAV_TIMEOUT)
             flow.settle()
             // EXP-1676: the keyboard down, the state the other clients photograph.
             Espresso.closeSoftKeyboard()
@@ -785,8 +790,9 @@ class StyleguideScreenshotsTest {
                 Espresso.pressBack()
                 flow.settle()
             }
-            composeRule.onNode(hasContentDescription("Back")).performClick()
-            flow.waitFor(hasTestTag(BOARD_ROOT_TAG), NAV_TIMEOUT)
+            // The full-screen Issue page's own Back (not the board's behind it).
+            composeRule.onNode(hasContentDescription("Back") and hasAnyAncestor(hasTestTag(NewComposer.TestIds.ROOT))).performClick()
+            flow.waitFor(BOARD_ROOT, NAV_TIMEOUT)
             flow.settle()
         }
 
@@ -795,13 +801,13 @@ class StyleguideScreenshotsTest {
         step("drafts") {
             openBoardRoot()
             if (ScreenshotFlow.anyRequested("sg_drafts")) {
-                val draftsChip = hasTestTag("${Chats.TestIds.BOARD_CHIP}-drafts")
+                val draftsChip = genUiTab(Chats.TestIds.BOARD_CHIP, Chats.Copy.BOARD_CHIP_DRAFTS)
                 flow.waitFor(draftsChip, SYNC_TIMEOUT)
                 composeRule.onNode(draftsChip).performClick()
                 flow.waitFor(hasText(IssueDraftPage.UNTITLED), SYNC_TIMEOUT)
                 flow.settle()
                 flow.screenshot("sg_drafts")
-                composeRule.onNode(hasTestTag(BOARD_ROOT_TAG)).performClick()
+                composeRule.onNode(BOARD_ROOT).performClick()
                 flow.waitFor(hasText(SHOWCASE_ISSUE_TITLE), NAV_TIMEOUT)
                 flow.settle()
             }
@@ -855,7 +861,7 @@ class StyleguideScreenshotsTest {
                 composeRule.onAllNodes(hasTestTag("issue-chat-chip")).onFirst().performScrollTo()
                 composeRule.onAllNodes(hasTestTag("issue-chat-chip")).onFirst().performClick()
                 // #EXP-1732: THE session screen's Results tab.
-                val resultsTab = hasTestTag(SessionScreen.TestIds.tab(SessionScreen.Tab.Results))
+                val resultsTab = genUiTab(SessionScreen.TestIds.TABS, SessionScreen.Tab.Results.label)
                 flow.waitFor(resultsTab, NAV_TIMEOUT)
                 if (ScreenshotFlow.isShotWanted("sg_chat-results")) {
                     composeRule.onNode(resultsTab).performClick()
@@ -890,7 +896,7 @@ class StyleguideScreenshotsTest {
 
             // Issue → board.
             composeRule.onNode(hasContentDescription("Back")).performClick()
-            flow.waitFor(hasTestTag(BOARD_ROOT_TAG), NAV_TIMEOUT)
+            flow.waitFor(BOARD_ROOT, NAV_TIMEOUT)
             flow.settle()
         }
 
@@ -940,7 +946,7 @@ class StyleguideScreenshotsTest {
                 }
                 flow.waitForGone(hasTestTag(SessionScreen.TestIds.TABS), NAV_TIMEOUT)
                 composeRule.onNode(hasContentDescription("Back")).performClick()
-                flow.waitFor(hasTestTag(BOARD_ROOT_TAG), NAV_TIMEOUT)
+                flow.waitFor(BOARD_ROOT, NAV_TIMEOUT)
                 flow.settle()
             }
         }
@@ -954,13 +960,13 @@ class StyleguideScreenshotsTest {
         step("my-issues") {
             openBoardRoot()
             if (ScreenshotFlow.anyRequested("sg_my-issues")) {
-                val mineChip = hasTestTag("${Chats.TestIds.BOARD_CHIP}-mine")
+                val mineChip = genUiTab(Chats.TestIds.BOARD_CHIP, Chats.Copy.BOARD_CHIP_MINE)
                 flow.waitFor(mineChip, NAV_TIMEOUT)
                 composeRule.onNode(mineChip).performClick()
                 flow.waitFor(hasText(MY_ISSUE_TITLE, substring = true), SYNC_TIMEOUT)
                 flow.settle()
                 flow.screenshot("sg_my-issues")
-                composeRule.onNode(hasTestTag("${Chats.TestIds.BOARD_CHIP}-all")).performClick()
+                composeRule.onNode(BOARD_ROOT).performClick()
                 flow.settle()
             }
         }
@@ -1015,29 +1021,17 @@ class StyleguideScreenshotsTest {
         // duplicating a shot.
         step("chat") {
             openNewChat()
-            flow.waitFor(hasTestTag("agent-composer"), NAV_TIMEOUT)
-            // S-3 (composer-home.json `agentRow`, iOS parity): the agent row
-            // stands over the card with the viewer's Assistant preselected:
-            // that is sg_chat. EXP-827: the submit is the round send glyph, so
-            // its contract label (an agent's "Send") is its NAME, the proof
-            // the composer resolved its recipient ("Start chat" is the
-            // Temporary session's, checked below).
-            flow.waitFor(
-                hasTestTag(ComposerAgentRow.TEST_ID_LABEL) and
-                    hasText(ComposerAgentRow.COPY_TO.replace("{name}", AgentSettings.Assistant.NAME)),
-                SYNC_TIMEOUT,
-            )
+            flow.waitFor(hasTestTag(NewComposer.TestIds.ROOT), NAV_TIMEOUT)
+            // #EXP-2696: the New composer on the Assistant (its default tab):
+            // the send glyph's NAME is an agent's "Send".
             flow.waitFor(hasContentDescription(AgentComposerPrompt.AGENT_SUBMIT), NAV_TIMEOUT)
-            // The machine pool resolves after the page; the options pills are
-            // the demo machine's, so the shot must not precede them.
-            flow.waitForGone(hasText("No desktop online", substring = true), NETWORK_TIMEOUT)
             flow.settle()
             flow.screenshot("sg_chat")
 
             // --- sg_search-list: the `#` typeahead's sheet (SLOP-28). Typing `#`
             // in the composer opens THE search list as a bottom sheet, its input
             // focused and prefilled with the token after the `#`.
-            composeRule.onNode(hasTestTag("agent-composer-field")).performTextInput("Explain #")
+            composeRule.onNode(hasTestTag(NewComposer.TestIds.FIELD)).performTextInput("Explain #")
             flow.waitFor(hasTestTag("issue-ref-search-sheet"), NAV_TIMEOUT)
             // EXP-1558: web's token (`APP`), so the sheet lists every seeded issue.
             composeRule.onNode(hasTestTag(SearchList.INPUT_TEST_ID)).performTextInput(ISSUE_REF_TOKEN)
@@ -1058,7 +1052,7 @@ class StyleguideScreenshotsTest {
             flow.settle()
             if (flow.exists(hasTestTag("issue-ref-search-sheet"))) Espresso.pressBack()
             flow.waitForGone(hasTestTag("issue-ref-search-sheet"), NAV_TIMEOUT)
-            composeRule.onNode(hasTestTag("agent-composer-field")).performTextReplacement("")
+            composeRule.onNode(hasTestTag(NewComposer.TestIds.FIELD)).performTextReplacement("")
             Espresso.closeSoftKeyboard()
             flow.settle()
 
@@ -1066,7 +1060,7 @@ class StyleguideScreenshotsTest {
             // `/` in the home composer = the team's prompts under the card. The
             // keyboard is put away like web's frame (the menu follows the text).
             if (ScreenshotFlow.anyRequested("sg_composer-slash-menu")) {
-                composeRule.onNode(hasTestTag("agent-composer-field")).performTextInput("/")
+                composeRule.onNode(hasTestTag(NewComposer.TestIds.FIELD)).performTextInput("/")
                 flow.waitFor(hasTestTag("agent-composer-slash-menu"), NAV_TIMEOUT)
                 flow.waitFor(
                     hasText(SLASH_PROMPT_NAME) and hasAnyAncestor(hasTestTag("agent-composer-slash-menu")),
@@ -1076,7 +1070,7 @@ class StyleguideScreenshotsTest {
                 flow.waitFor(hasTestTag("agent-composer-slash-menu"), NAV_TIMEOUT)
                 flow.settle()
                 flow.screenshot("sg_composer-slash-menu")
-                composeRule.onNode(hasTestTag("agent-composer-field")).performTextReplacement("")
+                composeRule.onNode(hasTestTag(NewComposer.TestIds.FIELD)).performTextReplacement("")
                 Espresso.closeSoftKeyboard()
                 flow.waitForGone(hasTestTag("agent-composer-slash-menu"), NAV_TIMEOUT)
                 flow.settle()
@@ -1088,75 +1082,44 @@ class StyleguideScreenshotsTest {
             // issue › PUSHES THE search list inside the same sheet, whose
             // `Implement N issues` button closes the menu with the picks as the
             // subject: two issue chips. Nothing is submitted.
-            // S-3: Temporary session first (the web recipe's step): the full
-            // menu, its Device / Account / Model rows carrying the picks, the
-            // demo device's name as the Device row's value.
-            val temporaryCircle = ComposerAgentRow.optionTestId(ComposerAgentRow.TEMPORARY_PICK)
-            flow.waitFor(hasTestTag(temporaryCircle), SYNC_TIMEOUT)
-            // #EXP-2155: the circle stands LAST in the row, past the seeded
-            // team agents: off screen until the row scrolls (a tap at its
-            // centre otherwise lands nowhere).
-            composeRule.onNode(hasTestTag(temporaryCircle)).performScrollTo()
-            flow.settle()
-            composeRule.onNode(hasTestTag(temporaryCircle)).performClick()
-            flow.waitFor(
-                hasTestTag(ComposerAgentRow.TEST_ID_LABEL) and hasText(ComposerAgentRow.COPY_TEMPORARY),
-                NAV_TIMEOUT,
-            )
-            // The submit label proves the composer resolved its subject (a chat).
+            // #EXP-2696: the demo device's tab (a Temporary session there; on a
+            // phone it may sit in `···`) carries the launch's full menu.
+            val deviceTab = hasText(DEMO_DEVICE_NAME, substring = true)
+            if (!flow.exists(deviceTab and hasAnyAncestor(hasTestTag(NewComposer.TestIds.TABS)))) {
+                composeRule.onNode(hasTestTag(NewComposer.TestIds.MORE)).performClick()
+                flow.waitFor(deviceTab, NETWORK_TIMEOUT)
+            }
+            composeRule.onAllNodes(deviceTab).onFirst().performClick()
             flow.waitFor(hasContentDescription(AgentComposerPrompt.submitTitle(AgentComposerPrompt.Subject.None)), NAV_TIMEOUT)
-            flow.waitForGone(hasText("No desktop online", substring = true), NETWORK_TIMEOUT)
-            composeRule.onNode(hasTestTag(ComposerMenu.PLUS_TEST_ID)).performClick()
+            composeRule.onNode(hasTestTag(NewComposer.TestIds.PLUS)).performClick()
             flow.waitFor(hasTestTag(ComposerMenu.MENU_TEST_ID), NAV_TIMEOUT)
             val implementRow = ComposerMenu.rowTestId(ComposerMenuRowId.ImplementIssue)
             flow.waitFor(hasTestTag(implementRow), NAV_TIMEOUT)
-            flow.waitFor(
-                hasText(DEMO_DEVICE_NAME, substring = true) and
-                    hasAnyAncestor(hasTestTag(ComposerMenu.rowTestId(ComposerMenuRowId.Device))),
-                NETWORK_TIMEOUT,
-            )
             flow.settle()
             flow.screenshot("sg_composer-menu")
+            // + › Issue: the Context multi-pick splices each pick's chip into the text.
             composeRule.onNode(hasTestTag(implementRow)).performClick()
-            flow.waitFor(hasTestTag("agent-composer-issues-picker"), NAV_TIMEOUT)
-            listOf(CHAT_FIRST_ISSUE_TITLE, CHAT_SECOND_ISSUE_TITLE).forEachIndexed { index, title ->
-                // A prefix query: the field's own text never matches the row's
-                // full title, so the match below is the row.
+            flow.waitFor(hasTestTag("new-composer-context"), NAV_TIMEOUT)
+            listOf(CHAT_FIRST_ISSUE_TITLE, CHAT_SECOND_ISSUE_TITLE).forEach { title ->
                 composeRule.onNode(hasTestTag(SearchList.INPUT_TEST_ID))
                     .performTextReplacement(title.split(' ').take(2).joinToString(" "))
-                val row = hasText(title, substring = true) and hasAnyAncestor(hasTestTag("agent-composer-issues-picker"))
+                val row = hasText(title, substring = true) and hasAnyAncestor(hasTestTag("new-composer-context"))
                 flow.waitFor(row, SYNC_TIMEOUT)
                 composeRule.onAllNodes(row).onFirst().performClick()
-                // EXP-1551: the pick landed before the next query replaces the
-                // list (the footer counts the picks: "Implement 2 issues").
-                val picked = index + 1
-                val submit = hasTestTag(ComposerMenu.IMPLEMENT_SUBMIT_TEST_ID)
-                flow.waitFor(
-                    hasText(ComposerMenu.implementButtonLabel(picked)) and (submit or hasAnyAncestor(submit)),
-                    NAV_TIMEOUT,
-                )
             }
             Espresso.closeSoftKeyboard()
-            flow.waitFor(hasTestTag(ComposerMenu.IMPLEMENT_SUBMIT_TEST_ID), NAV_TIMEOUT)
-            composeRule.onNode(hasTestTag(ComposerMenu.IMPLEMENT_SUBMIT_TEST_ID)).performClick()
+            Espresso.pressBack()
+            Espresso.pressBack()
             flow.waitForGone(hasTestTag(ComposerMenu.MENU_TEST_ID), NAV_TIMEOUT)
-            flow.waitFor(hasIssueChip(), NAV_TIMEOUT)
-            // Both chips, APP-3 then APP-6 (the headline wraps, so neither is
-            // scrolled off the edge).
             CHAT_ISSUE_IDENTS.forEach { ident ->
-                flow.waitFor(hasTestTag("agent-composer-chip-issue-$ident"), NAV_TIMEOUT)
+                flow.waitFor(hasTestTag(NewComposer.TestIds.FIELD) and hasText("#$ident", substring = true), NAV_TIMEOUT)
             }
-            val chipLefts = CHAT_ISSUE_IDENTS.map { ident ->
-                composeRule.onNode(hasTestTag("agent-composer-chip-issue-$ident"))
-                    .fetchSemanticsNode().boundsInRoot.let { it.top * 100_000f + it.left }
-            }
-            check(chipLefts == chipLefts.sorted()) { "chips out of pick order: $CHAT_ISSUE_IDENTS" }
             flow.settle()
             flow.screenshot("sg_chat-issues")
             // New › Chat PUSHED the page over the tab, which shows no bar:
             // Back returns to the tab (nothing was sent).
             backToTabs()
-            flow.waitForGone(hasTestTag("agent-page"), NAV_TIMEOUT)
+            flow.waitForGone(hasTestTag(NewComposer.TestIds.ROOT), NAV_TIMEOUT)
             flow.waitFor(hasTestTag(Chats.TestIds.TAB_MORE), NAV_TIMEOUT)
             flow.settle(longer = true)
         }
@@ -1235,7 +1198,7 @@ class StyleguideScreenshotsTest {
             flow.waitFor(hasTestTag("app-run-edit"), NAV_TIMEOUT)
             composeRule.onNode(hasTestTag("app-run-edit")).performClick()
             flow.waitFor(hasTestTag(SessionScreen.TestIds.TABS), NAV_TIMEOUT)
-            composeRule.onNode(hasTestTag(SessionScreen.TestIds.tab(SessionScreen.Tab.Preview))).performClick()
+            composeRule.onNode(genUiTab(SessionScreen.TestIds.TABS, SessionScreen.Tab.Preview.label)).performClick()
             flow.waitFor(hasTestTag(Apps.TestIds.PREVIEW), SYNC_TIMEOUT)
             flow.settle(longer = true)
             flow.screenshot("sg_app")
@@ -1243,7 +1206,7 @@ class StyleguideScreenshotsTest {
             // Data segment: the kind select + Add record over the picked kind's
             // rows (Working hours' seeded records, newest first).
             if (ScreenshotFlow.anyRequested("sg_app-data")) {
-                composeRule.onNode(hasTestTag(SessionScreen.TestIds.tab(SessionScreen.Tab.Data))).performClick()
+                composeRule.onNode(genUiTab(SessionScreen.TestIds.TABS, SessionScreen.Tab.Data.label)).performClick()
                 flow.waitFor(hasTestTag(Apps.TestIds.DATA), NAV_TIMEOUT)
                 flow.waitFor(hasTestTag(AppRecords.DataTestIds.ROW), SYNC_TIMEOUT)
                 flow.settle()
@@ -1252,7 +1215,7 @@ class StyleguideScreenshotsTest {
             // #EXP-1650: web-mobile opens the `…` menu's sheets and Export over
             // the editor's Chat segment.
             if (ScreenshotFlow.anyRequested("sg_app-versions", "sg_app-settings", "sg_app-export")) {
-                composeRule.onNode(hasTestTag(SessionScreen.TestIds.tab(SessionScreen.Tab.Chat))).performClick()
+                composeRule.onNode(genUiTab(SessionScreen.TestIds.TABS, SessionScreen.Tab.Chat.label)).performClick()
                 flow.waitFor(hasTestTag(Apps.TestIds.CHAT), NAV_TIMEOUT)
                 flow.settle()
             }
@@ -1263,12 +1226,12 @@ class StyleguideScreenshotsTest {
             // Tools; #FEED-239: Export + Delete app are `…` entries), the
             // pushed item over the editor.
             if (ScreenshotFlow.anyRequested("sg_app-versions")) {
-                composeRule.onNode(hasTestTag(SessionScreen.TestIds.tab(SessionScreen.Tab.Versions))).performClick()
+                composeRule.onNode(genUiTab(SessionScreen.TestIds.TABS, SessionScreen.Tab.Versions.label)).performClick()
                 flow.waitFor(hasTestTag(Apps.TestIds.VERSIONS), NAV_TIMEOUT)
                 flow.waitFor(hasTestTag("${Apps.TestIds.VERSION_ROW}-1"), SYNC_TIMEOUT)
                 flow.settle()
                 flow.screenshot("sg_app-versions")
-                composeRule.onNode(hasTestTag(SessionScreen.TestIds.tab(SessionScreen.Tab.Chat))).performClick()
+                composeRule.onNode(genUiTab(SessionScreen.TestIds.TABS, SessionScreen.Tab.Chat.label)).performClick()
                 flow.waitForGone(hasTestTag(Apps.TestIds.VERSIONS), NAV_TIMEOUT)
                 flow.settle()
             }
@@ -1397,7 +1360,7 @@ class StyleguideScreenshotsTest {
                 openEditorFromRun()
                 // #EXP-1850: the Events tab = the agent's triggers (webhook,
                 // schedule, record), Webhooks and Recent runs.
-                composeRule.onNode(hasTestTag(SessionScreen.TestIds.tab(SessionScreen.Tab.Events))).performClick()
+                composeRule.onNode(genUiTab(SessionScreen.TestIds.TABS, SessionScreen.Tab.Events.label)).performClick()
                 flow.waitFor(hasTestTag(Apps.TestIds.EVENTS_TAB), SYNC_TIMEOUT)
                 flow.waitFor(hasTestTag(Apps.TestIds.RUN_ROW), SYNC_TIMEOUT)
                 flow.waitFor(hasTestTag(Apps.TestIds.WEBHOOKS), SYNC_TIMEOUT)
@@ -1439,7 +1402,7 @@ class StyleguideScreenshotsTest {
                 // #EXP-1732: Versions is a tab now: put the menu away first.
                 Espresso.pressBack()
                 flow.waitForGone(hasTestTag("app-menu-sheet"), NAV_TIMEOUT)
-                composeRule.onNode(hasTestTag(SessionScreen.TestIds.tab(SessionScreen.Tab.Versions))).performClick()
+                composeRule.onNode(genUiTab(SessionScreen.TestIds.TABS, SessionScreen.Tab.Versions.label)).performClick()
                 flow.waitFor(hasTestTag(Apps.TestIds.VERSIONS), NAV_TIMEOUT)
                 // #EXP-2222: the seeded sweep is pinned (`migration_pinned`):
                 // the watchdog never supersedes it, so the line is always there.
@@ -1456,7 +1419,7 @@ class StyleguideScreenshotsTest {
 
                 openAppRun("crm")
                 openEditorFromRun()
-                composeRule.onNode(hasTestTag(SessionScreen.TestIds.tab(SessionScreen.Tab.Data))).performClick()
+                composeRule.onNode(genUiTab(SessionScreen.TestIds.TABS, SessionScreen.Tab.Data.label)).performClick()
                 flow.waitFor(hasTestTag(AppRecords.DataTestIds.ROW), SYNC_TIMEOUT)
                 flow.settle()
                 composeRule.onNode(hasTestTag(AppRecords.CsvTestIds.BUTTON)).performClick()
@@ -1582,7 +1545,7 @@ class StyleguideScreenshotsTest {
             // session. Its pending question takes the composer's place
             // (EXP-1306), so the question card is the gate.
             // #EXP-1732: the child = a row of the Sessions tab; it pushes its view.
-            composeRule.onNode(hasTestTag(SessionScreen.TestIds.tab(SessionScreen.Tab.Sessions))).performClick()
+            composeRule.onNode(genUiTab(SessionScreen.TestIds.TABS, SessionScreen.Tab.Sessions.label)).performClick()
             val childRow = hasTestTag("${SessionScreen.TestIds.SESSIONS}-row") and
                 hasText(CHILD_SESSION_TITLE, substring = true)
             flow.waitFor(childRow, SYNC_TIMEOUT)
@@ -1882,8 +1845,8 @@ class StyleguideScreenshotsTest {
                 flow.screenshot("sg_settings-design-system")
                 composeRule.onNode(hasTestTag(DesignSystemPages.TestIds.EDIT)).performClick()
                 flow.waitFor(hasTestTag(DesignSystemPages.TestIds.EDITOR), NAV_TIMEOUT)
-                flow.waitFor(hasTestTag("${DesignSystemPages.TestIds.TABS}-preview"), NAV_TIMEOUT)
-                composeRule.onNode(hasTestTag("${DesignSystemPages.TestIds.TABS}-preview")).performClick()
+                flow.waitFor(genUiTab(DesignSystemPages.TestIds.TABS, DesignSystemPages.Copy.TABS.getValue("preview")), NAV_TIMEOUT)
+                composeRule.onNode(genUiTab(DesignSystemPages.TestIds.TABS, DesignSystemPages.Copy.TABS.getValue("preview"))).performClick()
                 flow.waitFor(hasTestTag(DesignSystemPages.TestIds.SPECIMEN), NAV_TIMEOUT)
                 flow.settle(longer = true)
                 flow.screenshot("sg_design-system-editor")
@@ -2113,6 +2076,27 @@ class StyleguideScreenshotsTest {
         show(ComposerAddFileSpecimenTestId) { ComposerAddFileSpecimenScreen() }
         flow.screenshot("sg_composer-add-file")
 
+        // --- #EXP-2696: THE New composer (new-composer.json), the real page
+        // over the fixture's tabs: Issue, the Assistant (its device and
+        // account read-only), a team agent pinning its model (all read-only),
+        // the device tab, the team filter open, + › Issue (Context).
+        fun showNewComposer(kind: NewComposerSpecimenKind) {
+            show(kind.testId) { NewComposerSpecimenScreen(kind) }
+            flow.settle(longer = true)
+        }
+        showNewComposer(NewComposerSpecimenKind.Issue)
+        flow.screenshot("sg_new-composer-issue")
+        showNewComposer(NewComposerSpecimenKind.Assistant)
+        flow.screenshot("sg_new-composer-assistant")
+        showNewComposer(NewComposerSpecimenKind.Agent)
+        flow.screenshot("sg_new-composer-agent")
+        showNewComposer(NewComposerSpecimenKind.Device)
+        flow.screenshot("sg_new-composer-device")
+        showNewComposer(NewComposerSpecimenKind.Teams)
+        flow.screenshot("sg_new-composer-teams")
+        showNewComposer(NewComposerSpecimenKind.Context)
+        flow.screenshot("sg_new-composer-context")
+
         // --- sg_feedback-states: the six feedback kinds (EXP-1275). A
         // capture-only screen, every kind drawn by its real primitive and the
         // error toast raised on appear.
@@ -2336,13 +2320,6 @@ class StyleguideScreenshotsTest {
                 .any { it.text.replace("\u200B", "").contains(fragment) }
         }
 
-    /** Any composer issue chip: the tag carries the IDENTIFIER, so a prefix match. */
-    private fun hasIssueChip(): SemanticsMatcher =
-        SemanticsMatcher("has an agent-composer issue chip") { node ->
-            node.config.getOrNull(SemanticsProperties.TestTag)
-                ?.startsWith("agent-composer-chip-issue-") == true
-        }
-
     /** The Teams tab's root, from wherever the walk stands. */
     private fun openTeamsRoot() {
         composeRule.onNode(hasTestTag(Chats.TestIds.TAB_TEAMS)).performClick()
@@ -2404,7 +2381,17 @@ class StyleguideScreenshotsTest {
         composeRule.onNode(hasTestTag(Chats.TestIds.TAB_NEW)).performClick()
         flow.waitFor(hasTestTag("${Chats.TestIds.NEW_MENU_ROW}-chat"), NAV_TIMEOUT)
         composeRule.onNode(hasTestTag("${Chats.TestIds.NEW_MENU_ROW}-chat")).performClick()
-        flow.waitFor(hasTestTag(AgentHome.HOME_TEST_ID), NAV_TIMEOUT)
+        flow.waitFor(hasTestTag(NewComposer.TestIds.ROOT), NAV_TIMEOUT)
+        // #EXP-2696: a kept draft reopens on its own tab and text: start
+        // every walk from the default (the Assistant), with no draft.
+        flow.settle()
+        composeRule.onNode(hasTestTag(NewComposer.TestIds.MORE)).performClick()
+        flow.waitFor(hasTestTag("${NewComposer.TestIds.MORE}-discard"), NAV_TIMEOUT)
+        composeRule.onNode(hasTestTag("${NewComposer.TestIds.MORE}-discard")).performClick()
+        flow.settle()
+        val assistantTab = hasText(AgentSettings.Assistant.NAME) and hasAnyAncestor(hasTestTag(NewComposer.TestIds.TABS))
+        if (flow.exists(assistantTab)) composeRule.onAllNodes(assistantTab).onFirst().performClick()
+        flow.settle()
     }
 
     /** #EXP-2171: More (the last tab) › Settings. */
@@ -2578,9 +2565,9 @@ class StyleguideScreenshotsTest {
     /** EXP-1558: the demo board, whatever a failed step left the walk on. */
     private fun openBoardRoot() {
         openTeamItem(TEAM_BOARD_NAME)
-        flow.waitFor(hasTestTag(BOARD_ROOT_TAG), NAV_TIMEOUT)
+        flow.waitFor(BOARD_ROOT, NAV_TIMEOUT)
         if (!flow.exists(hasTestTag("issue-list"))) {
-            composeRule.onNode(hasTestTag(BOARD_ROOT_TAG)).performClick()
+            composeRule.onNode(BOARD_ROOT).performClick()
         }
         flow.waitFor(hasTestTag("issue-list"), SYNC_TIMEOUT)
         composeRule.onNode(hasTestTag("issue-list")).performScrollToIndex(0)

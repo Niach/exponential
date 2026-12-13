@@ -175,6 +175,53 @@ struct ENode {
     reserve: bool,
 }
 
+/// #EXP-1762 / #EXP-2696: what a flat Composer's slots take from its field's
+/// width ([`View::slot_reserve`]): `fixed` = `leading` + the gaps beside the
+/// slots, `trail` = `trailing`'s max-content width, `others` = the whole row
+/// but `trailing` (the spacer at its floor, every margin and gap included),
+/// `inset` = the Composer's horizontal padding + border (the measure gets
+/// its border box). #EXP-2696: when the one row does not fit (`others` +
+/// `trail` past the content width) the bar WRAPS (web's `flex-wrap`): the
+/// field takes the first line but `lead` (the parts before the spacer, each
+/// + its gap), `trailing` and send move to a second line `row` tall (+ the
+/// row gap); `own` = what the host measure keeps off the field itself (send
+/// + its gap + the attach control, the margin of the part after the spacer).
+#[derive(Clone, Copy, Default)]
+struct SlotReserve {
+    flat: bool,
+    fixed: f32,
+    trail: Option<f32>,
+    others: f32,
+    inset: f32,
+    lead: f32,
+    own: f32,
+    row: f32,
+}
+
+impl SlotReserve {
+    /// Does the bar wrap at border-box width `w` (`None` = max-content)?
+    fn wraps(&self, w: Option<f32>) -> bool {
+        self.flat && w.is_some_and(|w| w - self.inset + 0.01 < self.others + self.trail.unwrap_or(0.0))
+    }
+
+    /// The reserve at border-box width `w` and the height a wrapped second
+    /// line adds: one row = `trailing` at its own width (it fits); wrapped =
+    /// only the parts before the spacer, the host measure's own share given
+    /// back (the field spans the line).
+    /// A min-content request (`w` = 0) never wraps: the Composer keeps the
+    /// one row's floor as its min-content width.
+    fn at(&self, w: Option<f32>, min_content: bool) -> (f32, f32) {
+        if !min_content && self.wraps(w) {
+            return (self.lead - self.own, self.row);
+        }
+        let trail = self.trail.map_or(0.0, |t| match w {
+            Some(w) => t.min((w - self.inset - self.others).max(0.0)),
+            None => t,
+        });
+        (self.fixed + trail, 0.0)
+    }
+}
+
 impl Default for ENode {
     fn default() -> Self {
         ENode {
@@ -382,37 +429,77 @@ impl View<'_, '_> {
         LayoutInput { known_dimensions: Size { width, height }, ..inputs }
     }
 
-    /// A leaf's layout: its measure (or zero when not measured).
     /// #EXP-1762: the width a flat Composer's slots take from its field:
-    /// every bar child but the spacer (where the field sits) and the send
-    /// square (the measure keeps that itself), each plus the bar's gap.
-    fn slot_reserve(&mut self, node: NodeId) -> f32 {
+    /// the bar's children before the spacer (where the field sits), the
+    /// gaps, and `trailing` (inside the `end` group after the spacer, before
+    /// the send square: the measure keeps send, its gap and the attach
+    /// control, `end`'s margin, itself). #EXP-2696: the row wraps `end` onto
+    /// a second line once it does not fit beside the spacer's floor (its
+    /// `minWidth`, the field's 160 px): [`SlotReserve::at`].
+    fn slot_reserve(&mut self, node: NodeId) -> SlotReserve {
         use taffy::util::MaybeResolve as _;
         let n = &self.engine.nodes[slot(node)];
         // The bar is the LAST child (an `above` column comes first, #EXP-1762).
-        let Some(&bar) = n.children.last().filter(|_| n.reserve) else { return 0.0 };
-        let b = &self.engine.nodes[bar as usize];
+        let Some(&bar) = n.children.last().filter(|_| n.reserve) else { return SlotReserve::default() };
+        let [_, r, _, l] = n.inset.unwrap_or_default();
         let calc = |_: *const (), _: f32| 0.0;
-        let gap: Option<f32> = b.laid_style().gap.width.maybe_resolve(None, calc);
-        let gap = gap.unwrap_or(0.0);
+        let gaps = |s: &Style| -> (f32, f32) {
+            let (w, h): (Option<f32>, Option<f32>) = (s.gap.width.maybe_resolve(None, calc), s.gap.height.maybe_resolve(None, calc));
+            (w.unwrap_or(0.0), h.unwrap_or(0.0))
+        };
+        let margins = |s: &Style| -> (f32, f32) {
+            let m = |v: taffy::LengthPercentageAuto| -> f32 { v.maybe_resolve(None, calc).unwrap_or(0.0) };
+            (m(s.margin.left) + m(s.margin.right), m(s.margin.top) + m(s.margin.bottom))
+        };
+        let b = &self.engine.nodes[bar as usize];
+        let (gap, row_gap) = gaps(b.laid_style());
         let kids = b.children.clone();
-        let mut reserve = 0.0;
+        let Some(spacer) = kids.iter().position(|c| self.engine.nodes[*c as usize].laid_style().flex_grow > 0.0) else { return SlotReserve::default() };
+        let max_content = |axis| LayoutInput {
+            run_mode: RunMode::ComputeSize,
+            sizing_mode: taffy::SizingMode::InherentSize,
+            axis,
+            known_dimensions: Size::NONE,
+            parent_size: Size::NONE,
+            available_space: Size::MAX_CONTENT,
+            vertical_margins_are_collapsible: Line::FALSE,
+        };
+        let mut out = SlotReserve { flat: true, inset: l + r, others: gap * kids.len().saturating_sub(1) as f32, ..SlotReserve::default() };
         for (k, c) in kids.iter().enumerate() {
-            if k + 1 == kids.len() || self.engine.nodes[*c as usize].laid_style().flex_grow > 0.0 {
+            let style = self.engine.nodes[*c as usize].laid_style().clone();
+            let (mx, my) = margins(&style);
+            out.others += mx;
+            if k == spacer {
+                // The field's floor: the spacer's min width + its margins.
+                let min: Option<f32> = style.min_size.width.maybe_resolve(None, calc);
+                out.others += min.unwrap_or(0.0);
                 continue;
             }
-            let input = LayoutInput {
-                run_mode: RunMode::ComputeSize,
-                sizing_mode: taffy::SizingMode::InherentSize,
-                axis: taffy::RequestedAxis::Horizontal,
-                known_dimensions: Size::NONE,
-                parent_size: Size::NONE,
-                available_space: Size::MAX_CONTENT,
-                vertical_margins_are_collapsible: Line::FALSE,
-            };
-            reserve += self.compute_child(NodeId::from(*c as usize), input).size.width + gap;
+            if k < spacer {
+                let w = self.compute_child(NodeId::from(*c as usize), max_content(taffy::RequestedAxis::Horizontal)).size.width;
+                out.others += w;
+                out.lead += w + mx + gap;
+                out.fixed += w + gap;
+                continue;
+            }
+            // `end`: [`trailing`,] send. Its margin = the attach control.
+            let size = self.compute_child(NodeId::from(*c as usize), max_content(taffy::RequestedAxis::Both)).size;
+            out.row = row_gap + size.height + my;
+            out.own += mx;
+            let inner = self.engine.nodes[*c as usize].children.clone();
+            let (in_gap, _) = gaps(&style);
+            let Some((&send, rest)) = inner.split_last() else { continue };
+            let send_w = self.compute_child(NodeId::from(send as usize), max_content(taffy::RequestedAxis::Horizontal)).size.width;
+            out.others += send_w;
+            out.own += send_w + if rest.is_empty() { gap } else { in_gap };
+            if let Some(&t) = rest.first() {
+                let w = self.compute_child(NodeId::from(t as usize), max_content(taffy::RequestedAxis::Horizontal)).size.width;
+                out.trail = Some(w);
+                out.others += in_gap;
+                out.fixed += gap;
+            }
         }
-        reserve
+        out
     }
 
     /// #EXP-1762: a slotted Composer's `above` column (its FIRST of two
@@ -440,6 +527,7 @@ impl View<'_, '_> {
         self.compute_child(NodeId::from(above as usize), input).size.height + gap
     }
 
+    /// A leaf's layout: its measure (or zero when not measured).
     fn measured_leaf(&mut self, node: NodeId, inputs: LayoutInput) -> LayoutOutput {
         let index = slot(node) as u32;
         let reserve = self.slot_reserve(node);
@@ -461,12 +549,24 @@ impl View<'_, '_> {
             }
             // #EXP-1762: a flat Composer measures its field at the width its
             // slots leave; the slots' width is added back.
+            // #EXP-2696: a row too narrow for `trailing` wraps it (and
+            // send) onto a second line: the field spans the first one, the
+            // second line's height is added.
+            let min_content = known.width.is_none() && available.width == AvailableSpace::MinContent;
+            let (reserve, extra) = reserve.at(
+                match (known.width, available.width) {
+                    (Some(w), _) | (None, AvailableSpace::Definite(w)) => Some(w),
+                    (None, AvailableSpace::MinContent) => Some(0.0),
+                    (None, AvailableSpace::MaxContent) => None,
+                },
+                min_content,
+            );
             let less = |w: f32| (w - reserve).max(0.0);
-            let known = Size { width: known.width.map(less), ..known };
+            let known = Size { width: known.width.map(less), height: known.height.map(|h| (h - extra).max(0.0)) };
             let available = Size { width: available.width.map_definite_value(less), ..available };
             let answer = measure(index, known, available);
             baseline = answer.baseline;
-            let size = Size { width: answer.size.width + reserve, ..answer.size };
+            let size = Size { width: answer.size.width + reserve, height: answer.size.height + extra };
             // gpui rounds a measured size UP to whole device pixels.
             match snap {
                 Some(s) => size.map(|d| (d.max(0.0) * s).ceil() / s),

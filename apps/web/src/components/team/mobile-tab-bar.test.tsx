@@ -9,6 +9,7 @@ const h = vi.hoisted(() => ({
   pathname: `/chats`,
   params: {} as Record<string, string>,
   navigate: vi.fn(),
+  openNewComposer: vi.fn(),
   scope: undefined as readonly string[] | undefined,
   chats: { count: 0, tone: `muted` } as { count: number; tone: `attention` | `muted` },
   assistant: { count: 0, tone: `muted` } as { count: number; tone: `attention` | `muted` },
@@ -29,6 +30,7 @@ vi.mock(`@tanstack/react-router`, () => ({
   useRouterState: ({ select }: { select: (s: unknown) => unknown }) => select({ location: { pathname: h.pathname } }),
 }))
 vi.mock(`@/lib/collections`, () => ({ sidebarLayoutCollection: { preload: () => Promise.resolve() }, issueCollection: {}, sessionCollection: {} }))
+vi.mock(`@/lib/launch-dialog-store`, () => ({ openNewComposer: h.openNewComposer }))
 vi.mock(`@/lib/last-visited`, () => ({ readLastVisited: () => h.last }))
 vi.mock(`@/hooks/use-chrome-height-var`, () => ({ useChromeHeightVar: () => () => {} }))
 vi.mock(`@/hooks/use-mobile-chrome`, () => ({ useMobileChrome: () => ({ bulkBarPresent: h.bulk }) }))
@@ -60,6 +62,7 @@ const IDS = fixture.testIds
 beforeEach(() => {
   Object.assign(h, { pathname: `/chats`, params: {}, scope: undefined, chats: { count: 0, tone: `muted` }, boards: [web, ios], last: null, bulk: false })
   h.navigate.mockReset()
+  h.openNewComposer.mockReset()
 })
 
 describe(`MobileTabBar`, () => {
@@ -118,8 +121,9 @@ describe(`MobileTabBar`, () => {
     expect(screen.getByTestId(IDS.tabTeams).textContent).not.toMatch(/\d/)
   })
 
-  it(`New opens the popup: Chat opens the composer, Issue a draft on the target board`, () => {
+  it(`New opens the popup: Chat opens the composer, Issue THE New composer on its Issue tab (#EXP-2696)`, () => {
     h.last = { teamSlug: `globex`, boardSlug: `ios` }
+    h.boards = [web, ios]
     render(<MobileTabBar />)
     expect(screen.queryByTestId(IDS.newMenu)).toBeNull()
     fireEvent.click(screen.getByTestId(IDS.tabNew))
@@ -127,11 +131,19 @@ describe(`MobileTabBar`, () => {
     expect(h.navigate).toHaveBeenLastCalledWith({ to: `/home` })
     fireEvent.click(screen.getByTestId(IDS.tabNew))
     fireEvent.click(screen.getAllByTestId(IDS.newMenuRow)[0]!)
-    const call = h.navigate.mock.lastCall![0] as { params: { teamSlug: string }; search: { board?: string } }
-    expect(call.params.teamSlug).toBe(`globex`)
-    // The last-visited board seeds the recents: no context, the page resolves.
-    expect(call.search).toEqual({ from: `chats`, resolve: `1` })
+    // No board on screen: no board seed, the composer resolves.
+    expect(h.openNewComposer).toHaveBeenLastCalledWith({ tab: `issue` })
+  })
 
+  it(`Issue from a board page seeds that board`, () => {
+    h.params = { teamSlug: `globex`, boardSlug: `ios` }
+    h.pathname = `/t/globex/boards/ios`
+    h.boards = [web, ios]
+    render(<MobileTabBar />)
+    fireEvent.click(screen.getByTestId(IDS.tabNew))
+    fireEvent.click(screen.getAllByTestId(IDS.newMenuRow)[0]!)
+    expect(h.openNewComposer).toHaveBeenLastCalledWith({ tab: `issue`, boardId: `b2` })
+    expect(h.navigate).not.toHaveBeenCalled()
   })
 
   it(`dims Issue while the viewer has no board`, () => {

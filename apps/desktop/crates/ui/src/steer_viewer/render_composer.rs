@@ -46,7 +46,7 @@ impl SteerSessionView {
             .update(cx, |input, cx| input.set_placeholder(placeholder, window, cx));
     }
 
-    /// #EXP-1535 — the "+" menu's Account › (composer-menu.json
+    /// #EXP-1535 / #EXP-2668 — the context row's Account (composer-menu.json
     /// `conditions.account`): the session is live, its device online (or
     /// hosted here) and the viewer steers it; then THE switch decision the
     /// usage wall's "Switch account" offers ([`Self::switch_account_control`]'s
@@ -74,6 +74,20 @@ impl SteerSessionView {
         };
         let targets = context.resolve(cx)?;
         Some((context, targets))
+    }
+
+    /// #EXP-2668: the login the run is on, read-only (the context row's
+    /// `read` account): THE switch's current target, whatever the gate.
+    pub(crate) fn composer_account_caption(&self, cx: &App) -> Option<String> {
+        let row = self.row.as_ref()?;
+        let context = crate::account_switch::SwitchContext {
+            session_id: self.session_id.to_string(),
+            device_id: row.device_id.clone(),
+            local: self.is_local(),
+            agent: self.builtin_agent()?,
+            working: self.working_now(),
+        };
+        crate::account_switch::current_caption(&context.resolve(cx)?)
     }
 
     /// EXP-1334: whether this viewer may change the run's options mid-session

@@ -519,6 +519,12 @@ struct AppNavigator: View {
         )) {
             PlanPageSpecimenScreen()
         }
+        // #EXP-2696: THE New composer's styleguide pages (capture only).
+        .fullScreenCover(isPresented: .constant(
+            UITestingStyleguide.requested.map(NewComposerSpecimens.kinds.contains) == true
+        )) {
+            NewComposerSpecimens(kind: UITestingStyleguide.requested ?? "new-composer-assistant")
+        }
         // EXP-1635: the share extension's pages + the attach menu (capture only).
         .fullScreenCover(isPresented: .constant(
             UITestingStyleguide.requested.map(ShareSpecimens.kinds.contains) == true
@@ -660,6 +666,20 @@ struct MainNavigator: View {
     @State private var moreMenuOpen = false
     /// #EXP-2665: the More menu's CI row = the jobs running now (muted).
     @State private var ciBadge = NavBadges.Value.none
+    /// #EXP-2696: the New composer holds a saved draft (the New cell's dot).
+    @State private var newComposerDraft = false
+    /// #EXP-2696 plan v4: the phone's New composer, laid OVER the page it was
+    /// opened on (a chat tab = a docked sheet, the Issue tab = full screen).
+    @State private var composer: PhoneComposer?
+
+    /// One opening of the phone's New composer: its seed and the page under it
+    /// (another page or tab taking over closes it).
+    struct PhoneComposer: Identifiable {
+        let id = UUID()
+        let seed: AgentComposerSeed
+        let over: [AppRoute]
+        let tab: MainTab
+    }
 
     /// #EXP-2171 (`shell.moreMenu`): the More rows this app has a page for
     /// (#EXP-2665: CI pushes its page over the current tab).
@@ -695,21 +715,7 @@ struct MainNavigator: View {
             if isSplit {
                 tabletShell
             } else {
-                NavigationStack(path: $path) {
-                    tabRoot
-                        .phoneDockInset(dockInset(for: tab.page))
-                        // Every root states its bar visible explicitly — the
-                        // roots swap inside ONE stack (EXP-1358: Chats wears the
-                        // same inline bar as the others again).
-                        .toolbar(tab == .assistant ? .hidden : .visible, for: .navigationBar)
-                        // EXP-1554: every pushed page's back = the bare arrow;
-                        // the draft page draws its own (the discard guard).
-                        .navigationDestination(for: AppRoute.self) { route in
-                            destination(for: route)
-                                .phoneDockInset(dockInset(for: route.phonePage))
-                                .bareBackButton(enabled: !route.isIssueDraft)
-                        }
-                }
+                phoneLayers
             }
         }
         .background { if isSplit { tabletShortcuts } }
@@ -718,11 +724,13 @@ struct MainNavigator: View {
             // #NEW-12: a landing on a phone root lights its sidebar entry.
             newMenuOpen = false
             moreMenuOpen = false
+            closeComposerIfLeft()
             if phoneTab(sidebar) != target { sidebar = SidebarItem(target, assistantId: sessionLists.assistant?.agentId) }
         }
         .onChange(of: path) { _, next in
             newMenuOpen = false
             moreMenuOpen = false
+            closeComposerIfLeft()
             if tab == .settings, let page = next.last, page.isSettingsPage { lastSettingsPage = page }
         }
         // #EXP-1815: the screen's thread (`willPresent` stays quiet on it).
@@ -752,6 +760,14 @@ struct MainNavigator: View {
                 try? await Task.sleep(for: .seconds(60))
                 badgeNow = Date()
             }
+        }
+        // #EXP-2696: the New composer's draft row (`new:<userId>`).
+        .task(id: "\(deps.auth.activeAccountId ?? "")/\(deps.auth.userId ?? "")") {
+            newComposerDraft = false
+            guard let accountId = deps.auth.activeAccountId, let me = deps.auth.userId,
+                  let values = deps.composerDrafts.exists(accountId: accountId, key: ComposerDraft.Target.new(me).key)
+            else { return }
+            do { for try await exists in values { newComposerDraft = exists } } catch {}
         }
         // #EXP-2665: the More menu's CI badge (nav-badges.json `ci`).
         .task(id: deps.auth.activeAccountId) {
@@ -936,6 +952,7 @@ struct MainNavigator: View {
                     chatsBadge: sessionLists.chatsBadge,
                     assistantBadge: sessionLists.assistantBadge,
                     issueEnabled: composeTarget != nil,
+                    newDraft: newComposerDraft,
                     newOpen: $newMenuOpen,
                     moreOpen: $moreMenuOpen,
                     moreItems: Chats.Shell.MoreMenu.items(available: Self.morePages),
@@ -988,19 +1005,75 @@ struct MainNavigator: View {
     /// Only the listed pages wear the bar; it hides while the keyboard is up
     /// (the Assistant's composer, a settings field).
     private var showsDock: Bool {
-        !isSplit && topPage?.bar == true && !keyboardVisible
+        !isSplit && topPage?.bar == true && !keyboardVisible && composer == nil
     }
 
     private func dockInset(for page: Chats.Shell.Page?) -> Bool {
         page?.bar == true && !isSplit && !keyboardVisible && !tabBarChrome.suppressed
     }
 
-    /// The New popup's Chat: the composer page, pushed (once).
+    /// The New popup's Chat: THE New composer over the page on screen.
     private func openNewChat() {
-        guard let accountId = deps.auth.activeAccountId else { return }
-        let route = AppRoute.agent(accountId: accountId, seed: .empty)
-        guard path.last != route else { return }
-        navigate { path.append(route) }
+        guard deps.auth.activeAccountId != nil else { return }
+        presentComposer(.empty)
+    }
+
+    /// The phone's stack and, over it, the New composer (#EXP-2696 plan v4).
+    @ViewBuilder
+    private var phoneLayers: some View {
+        NavigationStack(path: $path) {
+            tabRoot
+                .phoneDockInset(dockInset(for: tab.page))
+                // Every root states its bar visible explicitly — the
+                // roots swap inside ONE stack (EXP-1358: Chats wears the
+                // same inline bar as the others again).
+                .toolbar(tab == .assistant ? .hidden : .visible, for: .navigationBar)
+                // EXP-1554: every pushed page's back = the bare arrow;
+                // the draft page draws its own (the discard guard).
+                .navigationDestination(for: AppRoute.self) { route in
+                    destination(for: route)
+                        .phoneDockInset(dockInset(for: route.phonePage))
+                        .bareBackButton(enabled: !route.isIssueDraft)
+                }
+        }
+        if let composer {
+            phoneComposer(composer)
+                .zIndex(1)
+                .transition(.opacity)
+        }
+    }
+
+    /// #EXP-2696 plan v4: THE New composer over the page on screen (once).
+    private func presentComposer(_ seed: AgentComposerSeed) {
+        if composer?.seed == seed { return }
+        navigate {
+            withAnimation(composerAnimation) { composer = PhoneComposer(seed: seed, over: path, tab: tab) }
+        }
+    }
+
+    /// Another page or tab took over: the composer goes (its draft stays).
+    private func closeComposerIfLeft() {
+        guard let composer, composer.over != path || composer.tab != tab else { return }
+        withAnimation(composerAnimation) { self.composer = nil }
+    }
+
+    /// `motion.presentMs`: one spring (reduced motion = instant).
+    private var composerAnimation: Animation? {
+        motion.reduceMotion ? nil : .spring(duration: Double(NewComposer.presentMs) / 1000, bounce: 0)
+    }
+
+    /// The phone's New composer: closing keeps a draft with content (the view
+    /// toasts on its way out); Create lands on the new issue.
+    private func phoneComposer(_ opening: PhoneComposer) -> some View {
+        let accountId = deps.auth.activeAccountId ?? ""
+        return NewComposerView(seed: opening.seed, onClose: {
+            withAnimation(composerAnimation) { composer = nil }
+        }, onIssueCreated: { issueId in
+            composer = nil
+            navigate { path.append(.issue(accountId: accountId, id: issueId)) }
+        })
+        .id(opening.id)
+        .environment(\.accountId, accountId)
     }
 
     /// #EXP-1815: the screen on top (a tab root that is a chat, the split
@@ -1126,6 +1199,8 @@ struct MainNavigator: View {
     /// Assistant's conversation switch to their tab, a chat already on the
     /// stack is popped back to (EXP-1284 T-N9), anything else pushes.
     private func openRoute(_ route: AppRoute) {
+        // #EXP-2696 plan v4: the phone lays the New composer over the page.
+        if !splitActive, case let .agent(_, seed) = route { return presentComposer(seed) }
         // #NEW-12: the split layout's entries are sidebar picks.
         if splitActive, let item = sidebarItem(for: route) {
             selectSidebar(item)
@@ -1235,7 +1310,7 @@ struct MainNavigator: View {
         // notification tap or a link can push something else on top meanwhile;
         // that must not be clobbered.
         switch path.last {
-        case .issueDraft?, .newRepository?:
+        case .issueDraft?, .newRepository?, .agent?:
             path[path.count - 1] = route
         default:
             path.append(route)
@@ -1425,19 +1500,25 @@ extension MainNavigator {
         .accessibilityHidden(true)
     }
 
-    /// The New issue page (`composeTarget`).
+    /// #EXP-2696: New issue = THE New composer on its Issue tab, on
+    /// `composeTarget`'s board.
     private var newIssueAction: (() -> Void)? {
         guard let target = composeTarget else { return nil }
         return {
-            navigate {
-                path.append(.issueDraft(
-                    accountId: target.accountId,
-                    draftId: UUID().uuidString.lowercased(),
-                    boardId: target.boardId,
-                    resolved: target.resolved
-                ))
-            }
+            let route = Self.newIssueRoute(target)
+            if !isSplit, case let .agent(_, seed) = route { return presentComposer(seed) }
+            guard path.last != route else { return }
+            navigate { path.append(route) }
         }
+    }
+
+    /// #EXP-2696: THE New composer seeded on its Issue tab.
+    private static func newIssueRoute(_ target: (accountId: String, boardId: String?, resolved: Bool)) -> AppRoute {
+        .agent(
+            accountId: target.accountId,
+            // The resolver's default board too: the Issue tab opens on it.
+            seed: AgentComposerSeed(tab: NewComposer.issueValue, boardId: target.boardId)
+        )
     }
 
     private func openSearch() {
@@ -1509,7 +1590,7 @@ extension MainNavigator {
         let accountId = deps.auth.activeAccountId ?? ""
         switch sidebar {
         case .agent:
-            return AnyView(AgentPageView(seed: .empty).environment(\.accountId, accountId))
+            return AnyView(NewComposerView(seed: .empty).environment(\.accountId, accountId))
         case .devices:
             return AnyView(AgentsView().environment(\.accountId, accountId))
         case .ci:
@@ -1647,8 +1728,11 @@ extension MainNavigator {
                 .id(chatId)
                 .environment(\.accountId, accountId)
         case let .agent(accountId, seed):
-            AgentPageView(seed: seed)
-                .environment(\.accountId, accountId)
+            // #EXP-2696: THE New composer (the phone's full-screen page).
+            NewComposerView(seed: seed, onIssueCreated: { issueId in
+                replaceTopRoute(with: .issue(accountId: accountId, id: issueId))
+            })
+            .environment(\.accountId, accountId)
         case .settings:
             SettingsTabView()
                 .environment(\.accountId, deps.auth.activeAccountId ?? "")
@@ -1873,12 +1957,7 @@ extension MainNavigator {
             landOnRoot(of: .chats)
         case .shortcut(.newIssue):
             guard let board = composeTarget else { return }
-            launch(.issueDraft(
-                accountId: board.accountId,
-                draftId: UUID().uuidString.lowercased(),
-                boardId: board.boardId,
-                resolved: board.resolved
-            ))
+            launch(Self.newIssueRoute(board))
         case .shortcut(.newChat):
             bus.pendingComposerFocus = true
             launch(.agent(accountId: accountId, seed: .empty))
@@ -1928,6 +2007,7 @@ extension MainNavigator {
     /// is the Teams root; the Assistant's conversation is its tab); `route`
     /// already on top of it is left alone.
     private func launch(_ route: AppRoute) {
+        if !splitActive, case let .agent(_, seed) = route { return presentComposer(seed) }
         if splitActive, let item = sidebarItem(for: route) {
             selectSidebar(item)
             return

@@ -70,7 +70,7 @@ import com.exponential.app.ui.components.ExponentialMark
 import com.exponential.app.ui.components.FailedActionToast
 import com.exponential.app.ui.components.GlassPill
 import com.exponential.app.ui.components.GlassSubmitButton
-import com.exponential.app.ui.components.GlassSegmentedControl
+import com.exponential.app.ui.components.GenUiTabsBar
 import com.exponential.app.ui.components.GroupDivider
 import com.exponential.app.ui.components.SubmitSize
 import com.exponential.app.ui.components.LocalToaster
@@ -775,12 +775,14 @@ private fun ClientsSection(
     SettingsBand(Modifier.testTag(McpSettings.TestIds.CLIENTS)) {
         SectionHeader(McpSettings.LABELS.getValue("clients"))
         if (isOwner) SettingsFilterRow(McpSettings.LABELS.getValue("clients"), McpSettings.SCOPES.joinToString(" · ") { it.label }) {
-            GlassSegmentedControl(
+            GenUiTabsBar(
                 options = McpSettings.SCOPES.map { it.value },
                 selected = scope,
                 label = { v -> McpSettings.SCOPES.first { it.value == v }.label },
                 onSelect = onScope,
-                testTag = { "mcp-clients-scope-$it" },
+                modifier = Modifier.testTag("mcp-clients-scope"),
+                fill = true,
+                surfaceId = "mcp-clients-scope",
             )
             Spacer(Modifier.height(8.dp))
         }

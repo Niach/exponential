@@ -319,7 +319,6 @@ fn nothing_pins_to_a_foot_without_the_fab_foot() {
         ("app_data_tab.rs", 2, "the table's scrollbar; the record form's modal dialog"),
         ("app_import_dialog.rs", 1, "a modal dialog over the FAB"),
         ("assistant_fab.rs", 2, "the FAB itself, its speech bubble above it"),
-        ("chat_list.rs", 1, "a row's selection ring"),
         ("comments.rs", 1, "a clamped comment's fade, inside the scroll"),
         ("controls.rs", 3, "jump-to-bottom (centred above the Dock), a full overlay, a typeahead above its host"),
         ("create_board_dialog.rs", 1, "a modal dialog over the FAB"),
@@ -329,6 +328,7 @@ fn nothing_pins_to_a_foot_without_the_fab_foot() {
         ("issue_rail.rs", 1, "a rail guide line"),
         ("join_team.rs", 1, "a modal dialog over the FAB"),
         ("media_tile.rs", 1, "a video tile's duration chip, inside the tile"),
+        ("new_composer.rs", 1, "the bottom row's end fade, inside the row"),
         ("outline.rs", 1, "the active row's bar"),
         ("picker/mod.rs", 1, "a picker popover's fade"),
         ("picker/search_list.rs", 1, "a popover's fade"),
@@ -361,8 +361,9 @@ fn nothing_pins_to_a_foot_without_the_fab_foot() {
                 let pinned = line.find(".bottom").is_some_and(|at| {
                     let rest = &line[at + ".bottom".len()..];
                     // `.bottom(x)` / `.bottom_0()`…, never the `bottom()`
-                    // getter or a `bottom_left` / `bottom_right` corner.
-                    let corner = rest.starts_with("_left") || rest.starts_with("_right");
+                    // getter, a `bottom_left` / `bottom_right` corner or the
+                    // New composer's `test_ids.bottom_row` field.
+                    let corner = rest.starts_with("_left") || rest.starts_with("_right") || rest.starts_with("_row");
                     !rest.starts_with("()") && !corner && (rest.starts_with('(') || rest.starts_with('_'))
                 });
                 if pinned {

@@ -32,12 +32,21 @@ pub(crate) const COMPOSER: &str = "chat_composer";
 pub(crate) const PLUS: &str = "chat_plus";
 /// The context ring's Embed in its `trailing` slot.
 pub(crate) const RING: &str = "chat_ring";
-/// #EXP-2249: THE scope pill's Embed, right of the "+".
+/// #EXP-2249: THE scope pill's Embed (#EXP-2696 plan v4: first in the row
+/// under the box, [`BELOW`]).
 pub(crate) const SCOPE: &str = "chat_scope";
+/// #EXP-2696 (new-composer.json plan v4): the device · account values'
+/// Embed, in the row UNDER the box ([`BELOW`]).
+pub(crate) const CONTEXT: &str = "chat_context";
+/// #EXP-2696 (plan v4): the reply's row UNDER its box (the scope pill, the
+/// device · account values).
+pub(crate) const BELOW: &str = "chat_below";
 /// The pill's height (THE small glass pill).
 const SCOPE_HEIGHT: f32 = 24.;
 /// The ring's box (THE ring button, `web_icon_xs`).
 const RING_SIZE: f32 = 24.;
+/// #EXP-2696: the inline values' height (THE Select's subtle trigger).
+const CONTEXT_HEIGHT: f32 = 24.;
 /// A chip's picture is the image itself up to this size (a `data:` url).
 const CHIP_PICTURE_MAX: usize = 2 * 1024 * 1024;
 
@@ -125,16 +134,10 @@ fn tone_token(tone: &str) -> &'static str {
     }
 }
 
-/// An agent's brand mark as the icon concept the Menu draws.
-fn agent_mark(agent: coding::CodingAgent) -> &'static str {
-    match agent {
-        coding::CodingAgent::Claude => "brand-claude",
-        coding::CodingAgent::Codex => "brand-codex",
-    }
-}
 
 /// #EDE-65 lane T: an Account row's usage card (`menuItem.preview`, the IDE's
 /// `usage_bar::render_account_limits`): one labelled bar per window.
+#[allow(dead_code)]
 fn limits_preview(limits: &coding::AccountLimits) -> Value {
     use crate::usage_bar::{account_limit_bars, limit_severity, Severity};
     let rows: Vec<Value> = account_limit_bars(limits)
@@ -214,10 +217,6 @@ pub(crate) enum PlusAction {
     Issue(String),
     /// The prompt's body at the caret.
     Prompt(String),
-    /// An app editor's device.
-    Device(String),
-    /// A login (a session's switch, or an editor's next send).
-    Account(String),
     Model(String),
     /// #EXP-1793: an agent chat's MCP server toggled.
     McpServer(String),
@@ -233,8 +232,6 @@ pub(crate) fn plus_action(value: &str) -> Option<PlusAction> {
         (d::PLUS_ADD_FILE, None) => PlusAction::AddFile,
         (d::PLUS_ISSUE, Some(id)) => PlusAction::Issue(id.to_string()),
         (d::PLUS_PROMPTS, Some(id)) => PlusAction::Prompt(id.to_string()),
-        (d::PLUS_DEVICE, Some(id)) => PlusAction::Device(id.to_string()),
-        (d::PLUS_ACCOUNT, Some(id)) => PlusAction::Account(id.to_string()),
         (d::PLUS_MODEL, Some(id)) => PlusAction::Model(id.to_string()),
         (d::PLUS_MCP_SERVERS, Some(id)) => PlusAction::McpServer(id.to_string()),
         (d::PLUS_MCP_SERVERS, None) => PlusAction::McpServers,
@@ -281,10 +278,58 @@ pub(crate) fn document() -> uicore_gpui::inline::Document {
 /// [`document`] with #EXP-2249's scope pill right of the "+": an Embed this
 /// host claims, `width` = the pill's own (its label's).
 fn scoped_document(width: Option<f32>) -> uicore_gpui::inline::Document {
+    context_document(width, None)
+}
+
+/// [`scoped_document`] plus #EXP-2696's ONE-LINE reply (plan v4): the box
+/// holds the text, then `+` (moved out of the `leading` slot) and send, on
+/// one line; the scope pill and the device · account values (Embeds this
+/// host claims, `context` wide) stand in a quiet row UNDER the box
+/// ([`BELOW`]), outside its border, left-aligned, clipping when too long.
+fn context_document(width: Option<f32>, context: Option<f32>) -> uicore_gpui::inline::Document {
     let mut doc = uicore_gpui::inline::document(uicore_docs::doc("chat").expect("the factory chat"));
     uicore_gpui::inline::only(&mut doc, "chat_footer");
     for (key, value) in [("maxWidth", Value::Null), ("alignSelf", Value::Null), ("paddingLeft", json!(0)), ("paddingRight", json!(0)), ("paddingBottom", json!(0))] {
         uicore_gpui::inline::set_style(&mut doc, "chat_footer", key, value);
+    }
+    if let Some(context) = context {
+        let mut plus = Value::Null;
+        uicore_gpui::inline::wrap_slot(&mut doc, COMPOSER, "leading", |leading| {
+            plus = leading;
+            json!({"id": "chat_lead", "component": "Box", "style": {"width": 0, "flexShrink": 0}})
+        });
+        uicore_gpui::inline::set_style(&mut doc, "chat_plus_button", "marginTop", json!(0));
+        // The box: the text, then `+` and send; they never shrink.
+        uicore_gpui::inline::wrap_slot(&mut doc, COMPOSER, "trailing", |ring| {
+            json!({
+                "id": "chat_actions", "component": "Box",
+                "style": {"display": "flex", "flexDirection": "row", "alignItems": "center", "gap": 4, "flexShrink": 0, "marginBottom": 4},
+                "children": [plus, ring],
+            })
+        });
+        // Under the box: the scope pill (while the teams pick holds), then
+        // the values; they ellipsize and clip, never the box.
+        let mut children: Vec<Value> = width
+            .map(|width| {
+                json!({
+                    "id": SCOPE, "component": "Embed",
+                    "props": {"surface": {"@path": "/chatScope"}},
+                    "style": {"width": width, "height": SCOPE_HEIGHT, "flexShrink": 1, "minWidth": 0},
+                })
+            })
+            .into_iter()
+            .collect();
+        children.push(json!({
+            "id": CONTEXT, "component": "Embed",
+            "props": {"surface": {"@path": "/chatContext"}},
+            "style": {"width": context, "height": CONTEXT_HEIGHT, "flexShrink": 1, "minWidth": 0},
+        }));
+        uicore_gpui::inline::insert_after(&mut doc, COMPOSER, json!({
+            "id": BELOW, "component": "Box",
+            "style": {"display": "flex", "flexDirection": "row", "alignItems": "center", "gap": 4, "minWidth": 0, "overflow": "hidden", "paddingLeft": 4, "paddingRight": 4, "marginTop": 4},
+            "children": children,
+        }));
+        return doc;
     }
     if let Some(width) = width {
         // The row centres the "+" on the pill.
@@ -329,6 +374,8 @@ pub(crate) struct ComposerDoc {
     chatting: Value,
     /// #EXP-2249: the scope pill's width the document was built with.
     shown_scope: Option<f32>,
+    /// #EXP-2696: the inline values' width the document was built with.
+    shown_context: Option<f32>,
     /// #PERF-4: the input (and placeholder) `props` + `chatting` were
     /// derived from.
     shown_input: Option<(uicore_model::chat::ChatInput, String)>,
@@ -473,6 +520,8 @@ pub(crate) struct ComposerFrame {
     pub send_blocked: bool,
     /// What THE scope pill reads (`None` = this composer has none).
     pub scope: Option<String>,
+    /// #EXP-2696: the inline device · account values' width (`None` = none).
+    pub context: Option<f32>,
 }
 
 impl ComposerDoc {
@@ -490,18 +539,19 @@ impl ComposerDoc {
         // view model and its JSON (the "+" rows carry every open issue).
         let shown = (&frame.input, &frame.placeholder);
         let scope_width = frame.scope.as_ref().map(|label| crate::scope_pill::ScopePill::width(label, window));
-        if self.shown_input.as_ref().map(|(input, placeholder)| (input, placeholder)) != Some(shown) || self.shown_scope != scope_width {
+        if self.shown_input.as_ref().map(|(input, placeholder)| (input, placeholder)) != Some(shown) || self.shown_scope != scope_width || self.shown_context != frame.context {
             self.shown_scope = scope_width;
+            self.shown_context = frame.context;
             let _span = tracing::trace_span!("composer.view").entered();
             #[cfg(test)]
             COMPOSER_VIEWS.with(|n| n.set(n.get() + 1));
             self.shown_input = Some((frame.input.clone(), frame.placeholder.clone()));
             let mut composer = uicore_model::chat::chat_view(&frame.input).composer;
             composer.placeholder = frame.placeholder.clone();
-            let props = json!({"placeholder": composer.placeholder, "busy": composer.busy, "items": composer.menu, "scope": scope_width});
+            let props = json!({"placeholder": composer.placeholder, "busy": composer.busy, "items": composer.menu, "scope": scope_width, "context": frame.context});
             if props != self.props {
                 self.props = props;
-                let mut doc = scoped_document(scope_width);
+                let mut doc = context_document(scope_width, frame.context);
                 uicore_gpui::inline::set_prop(&mut doc, COMPOSER, "placeholder", json!(composer.placeholder));
                 uicore_gpui::inline::set_prop(&mut doc, COMPOSER, "busy", json!(composer.busy));
                 uicore_gpui::inline::set_prop(&mut doc, PLUS, "items", Value::Array(composer.menu.clone()));
@@ -533,6 +583,9 @@ impl ComposerDoc {
         }
         if frame.scope.is_some() {
             view.update(cx, |view, cx| view.host_leaf_resized(SCOPE, cx));
+        }
+        if frame.context.is_some() {
+            view.update(cx, |view, cx| view.host_leaf_resized(CONTEXT, cx));
         }
         Some(gpui::div().w_full().min_w_0().child(view).into_any_element())
     }
@@ -599,17 +652,24 @@ impl HostPlugin for FooterHost {
         match component_id {
             RING => Some(RING_SIZE),
             SCOPE => Some(SCOPE_HEIGHT),
+            CONTEXT => Some(CONTEXT_HEIGHT),
             _ => None,
         }
     }
 
     fn host_leaf(&self, component_id: &str, _window: &mut Window, cx: &mut App) -> Option<AnyElement> {
-        if component_id != RING && component_id != SCOPE {
+        if component_id != RING && component_id != SCOPE && component_id != CONTEXT {
             return None;
         }
         let steer = self.state.borrow().steer.clone()?.upgrade()?;
         if component_id == SCOPE {
-            return steer.update(cx, |this, cx| Some(this.scope_pill(cx)?.render(cx)));
+            return steer.update(cx, |this, cx| Some(crate::scope_pill::ScopePill { subtle: true, ..this.scope_pill(cx)? }.render(cx)));
+        }
+        if component_id == CONTEXT {
+            return steer.update(cx, |this, cx| {
+                let (_, device, account) = this.context_values(cx);
+                Some(crate::composer_context_row::inline_values(vec![device, account]))
+            });
         }
         steer.update(cx, |this, cx| this.render_context_ring(cx))
     }
@@ -670,26 +730,17 @@ impl SteerSessionView {
         self.sync_composer_draft(window, cx);
         let frame = {
             let _span = tracing::trace_span!("composer.frame").entered();
-            self.composer_frame(cx)
+            self.composer_frame(window, cx)
         };
         // #EXP-2079: the composer's text reads the chat teams (links).
         let team_id = self.ref_team_id(cx);
         let steer = cx.entity().downgrade();
-        // #EXP-1535 (DEV-ONLY, `EXP_DEV_COMPOSER_MENU=session-account`):
-        // the menu opens once with Account › open.
-        let account_step = frame.input.plus.iter().position(|row| row.id == domain::chat_document::PLUS_ACCOUNT);
         let mut doc = std::mem::take(&mut self.composer_doc);
         let element = {
             let _span = tracing::trace_span!("composer.element").entered();
             doc.element(steer, team_id, frame, window, cx)
         };
         self.composer_doc = doc;
-        if account_step.is_some() && crate::navigation::shapes_ready(cx) && crate::screens::take_dev_session_account_menu() {
-            let view = cx.entity().downgrade();
-            window.on_next_frame(move |window, cx| {
-                let _ = view.update(cx, |this, cx| this.composer_doc.open_plus(account_step, window, cx));
-            });
-        }
         let element = element.unwrap_or_else(|| gpui::div().into_any_element());
         // #EXP-1841: a drop stages like a pick or a paste (the launch
         // composer's). #EXP-2253: the document's Composer (`attachments`
@@ -721,10 +772,142 @@ impl SteerSessionView {
                 }
             }))
             .into_any_element();
+        // #EXP-2696 (new-composer.json plan v4): the reply's box stays ONE
+        // LINE (the text, `+`, send); the scope pill and the device ·
+        // account values sit in the document's row under it (`BELOW`).
         match self.mcp_picker(window, cx) {
             Some(picker) => gpui::div().w_full().min_w_0().child(element).child(picker).into_any_element(),
             None => element,
         }
+    }
+
+    /// #EXP-2668 (composer-context-row.json, SESSION / AGENT): THE scope pill
+    /// on the left while the teams pick holds; the device (THE session
+    /// device move while live and steerable, an app editor's pick with no
+    /// live root, else read-only) and the login (THE session account switch,
+    /// an editor's held pick, else read-only) on the right.
+    pub(super) fn context_values(&self, cx: &mut gpui::Context<Self>) -> (bool, crate::composer_context_row::ContextSelect, crate::composer_context_row::ContextSelect) {
+        use crate::composer_context_row::{self as row, ContextOption, ContextSelect, ContextSlot};
+        use domain::composer_context_row::{context_row, ContextAccount, ContextDevice, ContextRowInput, ContextStart, ContextSurface, COMPOSER_CONTEXT_ROW};
+        let copy = &COMPOSER_CONTEXT_ROW.copy;
+        let session_row = self.row.clone();
+        let device_id = session_row.as_ref().and_then(|row| row.device_id.clone()).filter(|id| !id.is_empty());
+        let presentation = self.device(cx);
+        let device_online = device_id.is_some() && (self.is_local() || self.editor_device.is_some() || !presentation.offline);
+        let pill = self.scope_pill(cx);
+        let values = context_row(&ContextRowInput {
+            surface: if self.agent_chat() { ContextSurface::Agent } else { ContextSurface::Session },
+            multi_team: crate::teams_pick::several_teams(cx),
+            teams_pick: pill.is_some(),
+            editor: self.editor_device.is_some(),
+            live: self.run_open(),
+            can_steer: self.may_message,
+            device_online,
+            ..Default::default()
+        });
+        let start = matches!(values.start, Some(ContextStart::Teams)) && pill.is_some();
+        let key = format!("steer-{}", self.session_id);
+        let read_device = || {
+            let label = self.editor_device.as_ref().and_then(|device| device.value()).or_else(|| presentation.label.clone());
+            let icon = device_id.as_deref().filter(|_| label.is_some()).map(|id| crate::launch_options::device_glyph_name(id, cx).to_string());
+            ContextSelect::read(key.clone(), ContextSlot::Device, label, icon, copy.no_device.clone())
+        };
+        let device = match (values.device, &session_row, &self.editor_device) {
+            (ContextDevice::Move, Some(session), _) if device_id.is_some() => {
+                let current = device_id.clone().unwrap_or_default();
+                let candidates = crate::device_move::candidates(session, cx);
+                let rows = crate::device_move::move_rows(&candidates, Some(current.as_str()), &crate::device_move::move_session(session, cx));
+                let session_id = session.id.clone();
+                ContextSelect {
+                    key: key.clone().into(),
+                    slot: ContextSlot::Device,
+                    options: rows
+                        .iter()
+                        .map(|row| ContextOption {
+                            value: row.device_id.clone(),
+                            label: row.label.clone(),
+                            icon: Some(crate::launch_options::device_glyph_name(&row.device_id, cx).to_string()),
+                            description: row.reason.map(str::to_string).or_else(|| row.line.clone()),
+                            hint: crate::device_sandbox::device_id_badge(&row.device_id, cx).map(|badge| badge.label().to_string()),
+                            disabled: row.reason.is_some(),
+                        })
+                        .collect(),
+                    value: Some(current.clone()),
+                    placeholder: copy.no_device.clone(),
+                    disabled: self.sending,
+                    on_pick: Some(Rc::new(move |picked, _window, cx| {
+                        if let Some(device_id) = crate::device_move::pick_outcome(&picked, Some(current.as_str())) {
+                            crate::device_move::request_move(session_id.clone(), device_id, cx);
+                        }
+                    })),
+                }
+            }
+            (ContextDevice::Pick, _, Some(device)) => ContextSelect {
+                key: key.clone().into(),
+                slot: ContextSlot::Device,
+                options: device
+                    .rows
+                    .iter()
+                    .map(|(id, label)| ContextOption { value: id.clone(), label: label.clone(), icon: Some(crate::launch_options::device_glyph_name(id, cx).to_string()), ..Default::default() })
+                    .collect(),
+                value: device.device_id.clone(),
+                placeholder: if device.rows.is_empty() { copy.no_device.clone() } else { copy.choose_device.clone() },
+                disabled: device.rows.is_empty() || self.sending,
+                on_pick: Some(device.on_pick.clone()),
+            },
+            _ => read_device(),
+        };
+        let agent = self.builtin_agent();
+        let login_placeholder = row::login_placeholder(agent.map(coding::CodingAgent::id));
+        let editor_runner = self.editor_runner.as_ref().filter(|_| !self.configurable());
+        let account = match (values.account, self.composer_account_switch(cx), editor_runner) {
+            (ContextAccount::Switch, Some((context, targets)), _) => {
+                let (session_id, local) = (context.session_id.clone(), context.local);
+                let pickable: Vec<String> = targets.iter().filter(|target| target.pickable()).map(|target| target.profile_id.clone()).collect();
+                ContextSelect {
+                    key: key.clone().into(),
+                    slot: ContextSlot::Account,
+                    options: targets
+                        .iter()
+                        .map(|target| ContextOption {
+                            value: target.profile_id.clone(),
+                            label: target.caption.clone(),
+                            icon: Some(row::agent_mark(context.agent).to_string()),
+                            description: target.blocked.clone().filter(|_| !target.current),
+                            hint: target.health.badge_label().map(str::to_string),
+                            disabled: !target.current && !target.pickable(),
+                        })
+                        .collect(),
+                    value: targets.iter().find(|target| target.current).map(|target| target.profile_id.clone()),
+                    placeholder: login_placeholder.clone(),
+                    disabled: self.sending,
+                    on_pick: Some(Rc::new(move |profile_id, window, cx| {
+                        if pickable.contains(&profile_id) {
+                            crate::account_switch::switch_to(session_id.clone(), local, profile_id, window, cx);
+                        }
+                    })),
+                }
+            }
+            (ContextAccount::Pick | ContextAccount::Switch, _, Some(runner)) => {
+                let accounts = runner.menu.accounts.clone();
+                let on_account = runner.on_account.clone();
+                ContextSelect {
+                    key: key.clone().into(),
+                    slot: ContextSlot::Account,
+                    options: row::account_options(&accounts),
+                    value: row::account_value(&accounts, &runner.menu.account_picked),
+                    placeholder: copy.choose_account.clone(),
+                    disabled: accounts.is_empty() || self.sending,
+                    on_pick: Some(Rc::new(move |key, window, cx| {
+                        if let Some(option) = accounts.iter().find(|option| option.account_option_key() == key).cloned() {
+                            on_account(option, window, cx);
+                        }
+                    })),
+                }
+            }
+            _ => ContextSelect::read(key.clone(), ContextSlot::Account, self.composer_account_caption(cx), agent.map(|agent| row::agent_mark(agent).to_string()), login_placeholder),
+        };
+        (start, device, account)
     }
 
     /// #FEED-219: the field's text against its synced draft, once per
@@ -745,7 +928,7 @@ impl SteerSessionView {
         }
     }
 
-    fn composer_frame(&mut self, cx: &mut gpui::Context<Self>) -> ComposerFrame {
+    fn composer_frame(&mut self, window: &Window, cx: &mut gpui::Context<Self>) -> ComposerFrame {
         let draft = self.input.read(cx).value().to_string();
         let menu = self.composer_menu(&draft, cx);
         let files: Vec<StripFile> = self
@@ -776,8 +959,12 @@ impl SteerSessionView {
             ring,
             ..Default::default()
         };
-        let scope = self.scope_pill(cx).map(|pill| pill.label(cx));
-        ComposerFrame { input, scope, placeholder: self.composer_placeholder.to_string(), menu, files, draft, submits_empty: !self.pending_images.is_empty() && !self.sending && self.may_message, send_blocked: self.send_walled(cx) }
+        // #EXP-2696 (plan v4): under the box: the scope pill (while the
+        // teams pick holds), then the device · account values.
+        let (start, device, account) = self.context_values(cx);
+        let scope = start.then(|| self.scope_pill(cx)).flatten().map(|pill| pill.label(cx));
+        let context = Some(crate::composer_context_row::inline_width(&[&device, &account], window));
+        ComposerFrame { input, scope, context, placeholder: self.composer_placeholder.to_string(), menu, files, draft, submits_empty: !self.pending_images.is_empty() && !self.sending && self.may_message, send_blocked: self.send_walled(cx) }
     }
 
     /// #EXP-2249 (composer-menu.json `scopePill`): the Assistant's and a plain
@@ -885,7 +1072,6 @@ impl SteerSessionView {
             .as_deref()
             .map(|team_id| crate::queries::team_prompts(cx, team_id).0.iter().map(slash_commands::SlashPrompt::from).collect())
             .unwrap_or_default();
-        let account_switch = self.composer_account_switch(cx);
         let editor_runner = self.editor_runner.as_ref().filter(|_| !self.configurable());
         // #EXP-1793: an agent chat's MCP servers (the conversation's pick).
         let mcp_servers = self.mcp.as_ref().map(|mcp| mcp.servers.as_slice()).unwrap_or_default();
@@ -898,8 +1084,6 @@ impl SteerSessionView {
                 mcp_pick: surface == ComposerSurface::Agent,
                 computer_use_pick: surface == ComposerSurface::Agent,
                 computer_use: computer_use.is_some(),
-                device: self.editor_device.is_some(),
-                account: account_switch.is_some() || editor_runner.is_some(),
                 model: self.configurable() || editor_runner.is_some(),
                 prompts: !prompts.is_empty(),
                 ..ComposerMenuConditions::default()
@@ -928,57 +1112,6 @@ impl SteerSessionView {
                         .collect(),
                     true,
                 ),
-                Row::Device => {
-                    let Some(device) = self.editor_device.as_ref() else { continue };
-                    let items = device
-                        .rows
-                        .iter()
-                        .map(|(id, label)| ChatPlusItem { label: label.clone(), value: id.clone(), checked: Some(device.device_id.as_deref() == Some(id.as_str())), ..Default::default() })
-                        .collect();
-                    ChatPlusRow { detail: device.value().unwrap_or_default(), ..submenu(d::PLUS_DEVICE, items, false) }
-                }
-                Row::Account => match (&account_switch, editor_runner) {
-                    (Some((context, targets)), _) => ChatPlusRow {
-                        detail: crate::account_switch::current_caption(targets).unwrap_or_default(),
-                        ..submenu(
-                            d::PLUS_ACCOUNT,
-                            targets
-                                .iter()
-                                .map(|target| ChatPlusItem {
-                                    label: target.caption.clone(),
-                                    value: target.profile_id.clone(),
-                                    icon: Some(agent_mark(context.agent).into()),
-                                    checked: Some(target.current),
-                                    disabled: !target.pickable(),
-                                    detail: target.health.badge_label().map(str::to_string),
-                                    preview: target.usage.as_ref().and_then(coding::account_option::account_limits).map(|limits| limits_preview(&limits)),
-                                    ..Default::default()
-                                })
-                                .collect(),
-                            false,
-                        )
-                    },
-                    (None, Some(runner)) if !runner.menu.accounts.is_empty() => ChatPlusRow {
-                        detail: runner.menu.account_value().unwrap_or_default(),
-                        ..submenu(
-                            d::PLUS_ACCOUNT,
-                            runner
-                                .menu
-                                .accounts
-                                .iter()
-                                .map(|option| ChatPlusItem {
-                                    label: option.email.clone(),
-                                    value: option.account_option_key(),
-                                    icon: Some(agent_mark(option.agent).into()),
-                                    checked: Some(option.account_option_key() == runner.menu.account_picked),
-                                    ..Default::default()
-                                })
-                                .collect(),
-                            false,
-                        )
-                    },
-                    _ => continue,
-                },
                 Row::Model => {
                     let (models, picked) = match editor_runner {
                         Some(runner) if !self.configurable() => (runner.menu.models, runner.menu.model_picked.clone()),
@@ -1216,24 +1349,6 @@ impl SteerSessionView {
                 });
                 crate::picker::search_list::insert_prompt_body(prompt, at_caret, window, cx);
             }
-            PlusAction::Device(id) => {
-                if let Some(device) = self.editor_device.as_ref() {
-                    let on_pick = device.on_pick.clone();
-                    on_pick(id, window, cx);
-                }
-            }
-            PlusAction::Account(profile_id) => {
-                if let Some((context, targets)) = self.composer_account_switch(cx) {
-                    if targets.iter().any(|target| target.profile_id == profile_id && target.pickable()) {
-                        crate::account_switch::switch_to(context.session_id, context.local, profile_id, window, cx);
-                    }
-                } else if let Some(runner) = self.editor_runner.as_ref() {
-                    if let Some(option) = runner.menu.accounts.iter().find(|option| option.account_option_key() == profile_id).cloned() {
-                        let on_account = runner.on_account.clone();
-                        on_account(option, window, cx);
-                    }
-                }
-            }
             PlusAction::McpServer(id) => {
                 self.pick_mcp_server(&id, window, cx);
             }
@@ -1347,8 +1462,9 @@ mod tests {
         assert_eq!(plus_action("implement-issue:EXP-12"), Some(PlusAction::Issue("EXP-12".into())));
         assert_eq!(plus_action("prompts:p1"), Some(PlusAction::Prompt("p1".into())));
         assert_eq!(plus_action("teams:t1"), None, "the scope pill picks the teams (#EXP-2249)");
-        assert_eq!(plus_action("device:d1"), Some(PlusAction::Device("d1".into())));
-        assert_eq!(plus_action("account:claude:work"), Some(PlusAction::Account("claude:work".into())), "only the first : splits");
+        // #EXP-2668: Device and Account left the "+" (the context row).
+        assert_eq!(plus_action("device:d1"), None);
+        assert_eq!(plus_action("account:claude:work"), None);
         assert_eq!(plus_action("model:opus"), Some(PlusAction::Model("opus".into())));
         assert_eq!(plus_action("model"), None, "a submenu row itself picks nothing");
         // #EXP-1793: the MCP servers row opens THE composer MCP picker.
@@ -1391,6 +1507,32 @@ mod tests {
         }
     }
 
+    /// #EXP-2696 (new-composer.json plan v4): the reply's box is ONE line
+    /// (the text, then `+` and send in its trailing slot, nothing leading);
+    /// the scope pill and the device · account values stand in a row UNDER
+    /// the box, the Composer's next sibling, left to right.
+    #[test]
+    fn the_reply_values_sit_under_the_box() {
+        let doc = context_document(Some(80.), Some(160.));
+        let tree = uicore_gpui::inline::root_json(&doc).unwrap();
+        let siblings = tree["children"].as_array().expect("the footer's column");
+        let at = siblings.iter().position(|c| c["id"] == COMPOSER).expect("the composer");
+        let below = &siblings[at + 1];
+        assert_eq!(below["id"], BELOW);
+        let ids: Vec<&str> = below["children"].as_array().unwrap().iter().map(|c| c["id"].as_str().unwrap()).collect();
+        assert_eq!(ids, [SCOPE, CONTEXT]);
+        assert_eq!(below["style"]["overflow"], "hidden");
+        let composer = &siblings[at];
+        let trailing = composer["slots"]["trailing"].to_string();
+        assert!(trailing.contains(&format!("\"id\":\"{PLUS}\"")) && trailing.contains(&format!("\"id\":\"{RING}\"")), "`+` and send's ring in the box");
+        assert!(!trailing.contains(SCOPE) && !trailing.contains(CONTEXT), "no values in the box");
+        assert!(!composer["slots"]["leading"].to_string().contains(PLUS));
+        // Without the pill the row holds the values alone.
+        let tree = uicore_gpui::inline::root_json(&context_document(None, Some(160.))).unwrap();
+        let text = tree.to_string();
+        assert!(text.contains(BELOW) && text.contains(CONTEXT) && !text.contains(&format!("\"id\":\"{SCOPE}\"")));
+    }
+
     /// #EDE-65 lane T: the "+" rows carry the IDE's captions and marks.
     #[test]
     fn an_account_row_carries_its_mark_badge_and_usage_card() {
@@ -1399,7 +1541,7 @@ mod tests {
         assert_eq!(rows.len(), 2);
         assert_eq!(rows[0]["children"][1]["props"]["value"], 40.0);
         assert_eq!(rows[1]["children"][1]["props"]["tone"], "danger");
-        assert_eq!(agent_mark(coding::CodingAgent::Claude), "brand-claude");
+        assert_eq!(crate::composer_context_row::agent_mark(coding::CodingAgent::Claude), "brand-claude");
         assert_eq!(status_glyph(domain::IssueStatus::InReview), ("status-in-review", "success"));
         assert_eq!(tone_token("neutral"), "mutedForeground");
         assert!(status_rank(domain::IssueStatus::InProgress) < status_rank(domain::IssueStatus::Backlog));

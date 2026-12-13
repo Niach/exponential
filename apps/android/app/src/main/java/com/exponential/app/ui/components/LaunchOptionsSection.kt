@@ -40,9 +40,8 @@ import com.exponential.app.ui.theme.TextEmphasis
 enum class LaunchOptionsVariant { Launch, Trigger, Device }
 
 /**
- * The agent strip (brand icon + label per agent) — web/iOS/desktop parity.
- * [embedded] renders it as a grouped card's first row instead of a
- * free-floating capsule (EXP-694).
+ * The agent strip (brand icon + label per agent) — web/iOS/desktop parity,
+ * the grouped card's first row (EXP-694).
  */
 @Composable
 internal fun AgentSegmentedTabs(
@@ -50,28 +49,34 @@ internal fun AgentSegmentedTabs(
     selected: String,
     onSelect: (String) -> Unit,
     modifier: Modifier = Modifier,
-    embedded: Boolean = false,
 ) {
     if (agents.isEmpty()) return
-    GlassSegmentedControl(
+    // #EXP-2696: THE genUI Tabs (`pill`, equal segments); each agent's brand
+    // mark is its tab icon, claude's in its own orange (agentIconTint's rule).
+    GenUiTabsBar(
         options = agents,
         selected = selected,
         label = ::agentLabel,
         onSelect = onSelect,
+        icon = ::agentTabIcon,
+        iconColor = { if (it == "claude") CLAUDE_BRAND_COLOR else null },
         // EXP-627: the store slide's pop-out rect is measured off the agent
         // strip (`PopRects`), iOS parity.
         modifier = modifier.testTag("start-coding-agent-picker"),
-        leadingIcon = { value ->
-            Icon(
-                agentIconPainter(value),
-                contentDescription = null,
-                modifier = Modifier.size(14.dp),
-                tint = agentIconTint(value),
-            )
-        },
-        embedded = embedded,
+        fill = true,
+        surfaceId = "agent-tabs",
     )
 }
+
+/** An agent's brand mark as a genUI icon name ([agentIconPainter]'s twin). */
+internal fun agentTabIcon(value: String): String = when (value) {
+    "claude" -> "brand-claude"
+    "codex" -> "brand-codex"
+    else -> "settings-agents"
+}
+
+/** claude's brand orange (`ic_agent_claude`'s fill). */
+private const val CLAUDE_BRAND_COLOR = "#d97757"
 
 /**
  * How a machine reads in a picker. EXP-432: a teammate's shared server carries
@@ -198,7 +203,6 @@ internal fun LaunchOptionsSection(
                 selected = agent,
                 onSelect = onAgentChange,
                 modifier = Modifier.padding(8.dp),
-                embedded = true,
             )
             GroupDivider()
         }

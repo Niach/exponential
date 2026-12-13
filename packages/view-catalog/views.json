@@ -10728,6 +10728,191 @@
         "ios": "The LIVE walk.",
         "android": "The LIVE walk."
       }
+    },
+    {
+      "id": "new-composer-issue",
+      "group": "coding",
+      "title": "New composer · Issue",
+      "blurb": "THE New composer (new-composer.json) on the Issue tab: the quiet tabs, the title above the one text field, the bottom row (team > board, status, priority, assignee, labels) and + and Create pinned right; phones = a full-screen page.",
+      "order": 117,
+      "ios": {
+        "shot": "sg_new-composer-issue",
+        "lane": "styleguide"
+      },
+      "android": {
+        "shot": "sg_new-composer-issue",
+        "lane": "styleguide"
+      },
+      "desktop": {
+        "drive": {
+          "kind": "screen",
+          "value": "chat"
+        },
+        "anchorDelayMs": 2500,
+        "env": {
+          "EXP_DEV_NEW_COMPOSER_TAB": "issue",
+          "EXP_DEV_COMPOSER_TEXT": "Profiled on a mid-range device, most of the time goes to the font load before the first frame."
+        }
+      },
+      "notes": {
+        "web": "#EXP-2696: the web and desktop halves of the New composer land in their own PRs; this view starts on the phones.",
+        "web-mobile": "#EXP-2696: the web and desktop halves of the New composer land in their own PRs; this view starts on the phones.",
+        "desktop": "#EXP-2696: Home's New composer (`EXP_DEV_SCREEN=chat`) with `EXP_DEV_NEW_COMPOSER_TAB=issue`: the Issue tab picked once the row is in, the description typed (`EXP_DEV_COMPOSER_TEXT`)."
+      }
+    },
+    {
+      "id": "new-composer-assistant",
+      "group": "coding",
+      "title": "New composer · Assistant",
+      "blurb": "THE New composer on the Assistant tab (the default): its device and account read-only as muted text, the model a pick, + and send pinned right.",
+      "order": 112,
+      "ios": {
+        "shot": "sg_new-composer-assistant",
+        "lane": "styleguide"
+      },
+      "android": {
+        "shot": "sg_new-composer-assistant",
+        "lane": "styleguide"
+      },
+      "desktop": {
+        "drive": {
+          "kind": "screen",
+          "value": "chat"
+        },
+        "anchorDelayMs": 2500,
+        "env": {
+          "EXP_DEV_NEW_COMPOSER_TAB": "assistant",
+          "EXP_DEV_COMPOSER_TEXT": "What blocks the iOS release this week?"
+        }
+      },
+      "notes": {
+        "web": "#EXP-2696: the web and desktop halves of the New composer land in their own PRs; this view starts on the phones.",
+        "web-mobile": "#EXP-2696: the web and desktop halves of the New composer land in their own PRs; this view starts on the phones.",
+        "desktop": "#EXP-2696: Home's New composer with `EXP_DEV_NEW_COMPOSER_TAB=assistant` (the default tab, named so a restored draft cannot move it) and a typed question."
+      }
+    },
+    {
+      "id": "new-composer-agent",
+      "group": "coding",
+      "title": "New composer · agent",
+      "blurb": "THE New composer on a team agent that pins its model: device, account and model all read-only (muted text, no chevron, no lock).",
+      "order": 113,
+      "ios": {
+        "shot": "sg_new-composer-agent",
+        "lane": "styleguide"
+      },
+      "android": {
+        "shot": "sg_new-composer-agent",
+        "lane": "styleguide"
+      },
+      "desktop": {
+        "drive": {
+          "kind": "screen",
+          "value": "chat"
+        },
+        "anchorDelayMs": 2500,
+        "env": {
+          "EXP_DEV_NEW_COMPOSER_TAB": "agent",
+          "EXP_DEV_COMPOSER_TEXT": "What blocks the iOS release this week?"
+        }
+      },
+      "notes": {
+        "web": "#EXP-2696: the web and desktop halves of the New composer land in their own PRs; this view starts on the phones.",
+        "web-mobile": "#EXP-2696: the web and desktop halves of the New composer land in their own PRs; this view starts on the phones.",
+        "desktop": "#EXP-2696: `EXP_DEV_NEW_COMPOSER_TAB=agent` picks the first team agent whose definition pins a model (the seed's Release pins Sonnet), so device, account and model read as muted text."
+      }
+    },
+    {
+      "id": "new-composer-device",
+      "group": "coding",
+      "title": "New composer · device",
+      "blurb": "THE New composer on an online coding device (a Temporary session): repository, model + effort and account, all picks.",
+      "order": 114,
+      "ios": {
+        "shot": "sg_new-composer-device",
+        "lane": "styleguide"
+      },
+      "android": {
+        "shot": "sg_new-composer-device",
+        "lane": "styleguide"
+      },
+      "desktop": {
+        "drive": {
+          "kind": "screen",
+          "value": "chat"
+        },
+        "anchorDelayMs": 2500,
+        "env": {
+          "EXP_DEV_NEW_COMPOSER_TAB": "device",
+          "EXP_DEV_COMPOSER_TEXT": "Profile the launch path and move the font load off the main thread."
+        }
+      },
+      "notes": {
+        "web": "#EXP-2696: the web and desktop halves of the New composer land in their own PRs; this view starts on the phones.",
+        "web-mobile": "#EXP-2696: the web and desktop halves of the New composer land in their own PRs; this view starts on the phones.",
+        "desktop": "#EXP-2696: `EXP_DEV_NEW_COMPOSER_TAB=device` picks the first online coding device (the stub's Alex's MacBook Pro): repository, model + effort and account as picks."
+      }
+    },
+    {
+      "id": "new-composer-teams",
+      "group": "coding",
+      "title": "New composer · team filter",
+      "blurb": "THE New composer's team filter open: All teams checked (the default), the single teams below it unchecked.",
+      "order": 115,
+      "ios": {
+        "shot": "sg_new-composer-teams",
+        "lane": "styleguide"
+      },
+      "android": {
+        "shot": "sg_new-composer-teams",
+        "lane": "styleguide"
+      },
+      "desktop": {
+        "drive": {
+          "kind": "screen",
+          "value": "chat"
+        },
+        "anchorDelayMs": 2500,
+        "env": {
+          "EXP_DEV_COMPOSER_MENU": "teams"
+        }
+      },
+      "notes": {
+        "web": "#EXP-2696: the web and desktop halves of the New composer land in their own PRs; this view starts on the phones.",
+        "web-mobile": "#EXP-2696: the web and desktop halves of the New composer land in their own PRs; this view starts on the phones.",
+        "desktop": "#EXP-2696: `EXP_DEV_COMPOSER_MENU=teams` opens Home's team filter (THE genUI Select, multiple) as it mounts (the viewer in more than one team)."
+      }
+    },
+    {
+      "id": "new-composer-context",
+      "group": "coding",
+      "title": "New composer · + › Context",
+      "blurb": "THE New composer's + menu on its Context page: issues, PRs, files, sessions and people as a multi-pick that stays open; picks land as inline chips in the text.",
+      "order": 116,
+      "ios": {
+        "shot": "sg_new-composer-context",
+        "lane": "styleguide"
+      },
+      "android": {
+        "shot": "sg_new-composer-context",
+        "lane": "styleguide"
+      },
+      "desktop": {
+        "drive": {
+          "kind": "screen",
+          "value": "chat"
+        },
+        "anchorDelayMs": 2500,
+        "env": {
+          "EXP_DEV_COMPOSER_MENU": "context",
+          "EXP_DEV_COMPOSER_TEXT": "Look at these two together "
+        }
+      },
+      "notes": {
+        "web": "#EXP-2696: the web and desktop halves of the New composer land in their own PRs; this view starts on the phones.",
+        "web-mobile": "#EXP-2696: the web and desktop halves of the New composer land in their own PRs; this view starts on the phones.",
+        "desktop": "#EXP-2696: `EXP_DEV_COMPOSER_MENU=context` opens Home's + with its Issue (Context) multi-pick page open, once the + holds still."
+      }
     }
   ]
 }

@@ -70,9 +70,11 @@ struct DesignSystemEditorScreen: View {
             } trailing: {
                 trailing
             }
-            GlassSegmentedControl(
+            GenUITabsBar(
+                surfaceId: DesignSystems.TestIds.tabs,
                 options: DesignSystems.phoneTabs,
                 selection: tab,
+                fill: true,
                 label: { DesignSystems.Copy.tabs[$0] ?? $0.rawValue },
                 identifier: { "design-system-tab-\($0.rawValue)" },
                 onSelect: { next in

@@ -522,9 +522,21 @@ pub(crate) struct ChatSeed {
     /// #EXP-2171: a repository row's New chat in this repository: the
     /// composer's repository pick (coding-readiness.json `chatRepo`).
     pub(crate) repository_id: Option<String>,
+    /// #EXP-2696 (new-composer.json): the tab the opener seeds (`issue`,
+    /// `agent:<id>`, `device:<id>`); `None` = the composer's own pick.
+    pub(crate) tab: Option<String>,
+    /// #EXP-2696: a New issue opener's board (the Issue tab's team > board).
+    pub(crate) board_id: Option<String>,
+    /// #EXP-2696: a board column's New issue: its status row.
+    pub(crate) status_id: Option<String>,
 }
 
 impl ChatSeed {
+    /// #EXP-2696: a New issue opener: the Issue tab on `board_id`.
+    pub(crate) fn new_issue(board_id: Option<String>) -> Self {
+        Self { tab: Some(domain::new_composer::ISSUE_TAB.to_string()), board_id, ..Default::default() }
+    }
+
     /// A seed naming only `issue_ids`.
     pub(crate) fn issues(issue_ids: Vec<String>) -> Self {
         Self {
@@ -539,7 +551,7 @@ impl ChatSeed {
     /// confirm away; a subject-less seed (the rail's Home entry) opens the
     /// Home SCREEN, where the composer is the page.
     pub(crate) fn has_subject(&self) -> bool {
-        !self.issue_ids.is_empty()
+        !self.issue_ids.is_empty() || self.tab.is_some()
     }
 }
 
@@ -1523,13 +1535,14 @@ pub(crate) fn retarget_draft_board(nav: &Entity<Navigation>, draft_id: &str, boa
 /// #EXP-2027 (sidebar-tree.json): a team menu's New › Session = Home's
 /// composer with that team as its Teams pick.
 pub fn open_home_in_team(window: &mut Window, cx: &mut App, team_id: String) {
-    navigate_to_chat(window, cx, ChatSeed { team_id: Some(team_id), ..Default::default() });
+    // #EXP-2696: THE New composer, floating, in that team.
+    crate::composer_dialog::open_new(window, cx, ChatSeed { team_id: Some(team_id), ..Default::default() });
 }
 
 /// #EXP-2171: New chat in this repository: Home's composer in the
 /// repository's team with it picked.
 pub(crate) fn open_home_with_repository(window: &mut Window, cx: &mut App, team_id: String, repository_id: String) {
-    navigate_to_chat(window, cx, ChatSeed { team_id: Some(team_id), repository_id: Some(repository_id), ..Default::default() });
+    crate::composer_dialog::open_new(window, cx, ChatSeed { team_id: Some(team_id), repository_id: Some(repository_id), ..Default::default() });
 }
 
 pub(crate) fn navigate_to_chat(window: &mut Window, cx: &mut App, seed: ChatSeed) {
@@ -2070,15 +2083,13 @@ pub fn init(cx: &mut App) {
         on_active_window(cx, crate::inbox_popover::open);
     });
     cx.on_action(|_: &OpenSettings, cx| on_active_window(cx, |window, cx| open_settings(window, cx, None)));
-    // EXP-1170: "New issue" (the §3.6 unit action) opens the New issue PAGE
-    // on the window's active board — the create dialog is gone.
+    // EXP-1170: "New issue" (the §3.6 unit action). #EXP-2696: THE New
+    // composer, floating, on its Issue tab and the window's active board.
     cx.on_action(|_: &NewIssue, cx| {
         on_active_window(cx, |window, cx| {
             let nav = nav_for_window(window, cx);
-            let Some(board_id) = new_issue_board(&nav, cx) else {
-                return; // no board at all — nothing to create into
-            };
-            crate::issue_draft_screen::open_new(window, cx, board_id, None);
+            let board_id = new_issue_board(&nav, cx);
+            crate::composer_dialog::open_new(window, cx, ChatSeed::new_issue(board_id));
         });
     });
     cx.on_action(|_: &OpenSourceControl, cx| navigate_active(cx, Screen::SourceControl));

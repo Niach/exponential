@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
+import { useMemo, useState } from "react"
 import type * as React from "react"
 import { useNavigate, useRouterState } from "@tanstack/react-router"
 import { inArray, useLiveQuery } from "@tanstack/react-db"
@@ -14,13 +14,11 @@ import {
   AgentRunMark,
   conceptIcon,
   getBoardIcon,
-  Button,
   LiveDot,
   Menu,
   MenuGestureHost,
   menuProps,
-  StripChip,
-  StripOverflowButton,
+  type MenuAnchor,
   type MenuEntry,
   type MenuSessionProps,
 } from "@exp/ui"
@@ -35,14 +33,15 @@ import {
   closeTabs,
   isNewRunPath,
   NEW_RUN_TAB_KEY,
-  partitionTabs,
   routePathFromLocation,
   tabHref,
   tabKey,
   tabTeam,
   type WorkTab,
   type WorkTabPage,
+  type WorkTabsState,
 } from "@/lib/work-tabs"
+import { GenuiTabs } from "@/components/genui-tabs"
 import {
   updateWorkTabs,
   useWorkTabs,
@@ -83,21 +82,18 @@ import type { WorkTabsTeam } from "@/components/team/work-tabs-sync"
 //   * the ACTIVE chip is derived from the URL — never stored;
 //   * every chip closes — its ×, a middle click, and Close / Close others /
 //     Close all all reach it;
-//   * chips that do not fit collapse into a trailing "+N" menu
-//     (`partitionTabs`, the contract's, measured against the real chips);
-//   * EXP-1334: every chip is THE strip chip (`StripChip`), the chat
-//     header's chip box — one tab component for both strips;
+//   * #EXP-2696: the strip IS THE genUI Tabs `strip` (`GenuiTabs`): each
+//     chip's lead a host glyph, the mono identifier leading its label; tabs
+//     that do not fit fold into its "+N" (THE menu of the folded tabs);
+//     a drag (or Ctrl/Cmd+Shift+arrow) reorders the stored tabs;
 //   * EXP-1255: a chip's × shows only while the tab is hovered (or the × has
-//     keyboard focus); #EXP-2124: a ghost "+" after the last tab opens THE
-//     new-tab menu (the Assistant, then New › per team); Alt/Option+T opens
-//     Home's tab directly (`openNewRunPage`).
-//     Switching tabs never animates.
+//     keyboard focus, `closable: hover`); #EXP-2124: the "+" after the last
+//     tab opens THE new-tab menu (the Assistant, then New › per team);
+//     Alt/Option+T opens Home's tab directly (`openNewRunPage`).
 
 /** The work-tab chips' context-menu kind (`menuProps`). */
 const TAB_MENU_KIND = `work-tab`
 
-const UiCloseIcon = conceptIcon(`ui-close`)
-const UiAddIcon = conceptIcon(`ui-add`)
 // #EXP-2124: the New session tab IS Home's: the Home nav concept (the
 // sidebar's).
 const NewRunIcon = conceptIcon(`nav-home`)
@@ -493,84 +489,6 @@ export function WorkTabsStrip({
 
   const chips = tabs.map(chipOf)
 
-  // ── Overflow: measure every chip in a hidden row, pack the visible ones.
-  const containerRef = useRef<HTMLDivElement>(null)
-  const measureRef = useRef<HTMLDivElement>(null)
-  const overflowMeasureRef = useRef<HTMLButtonElement>(null)
-  const plusRef = useRef<HTMLButtonElement>(null)
-  const [available, setAvailable] = useState(0)
-  const [widths, setWidths] = useState<number[]>([])
-  const [overflowW, setOverflowW] = useState(40)
-  // `gap-1` is rem-based and the md+ root font is 1.15625rem, so the gap is
-  // measured too rather than assumed.
-  const [gap, setGap] = useState(4)
-  const chipSignature = chips
-    .map((chip) => `${chip.key}|${chip.title}`)
-    .join(`\n`)
-
-  const hasChips = chips.length > 0
-  const measureChips = () => {
-    const node = measureRef.current
-    if (!node) return
-    const next = Array.from(node.children).map(
-      (child) => (child as HTMLElement).getBoundingClientRect().width
-    )
-    setWidths((prev) =>
-      prev.length === next.length && prev.every((width, i) => width === next[i])
-        ? prev
-        : next
-    )
-    if (overflowMeasureRef.current) {
-      setOverflowW(overflowMeasureRef.current.getBoundingClientRect().width)
-    }
-  }
-
-  // Re-measure when the chip set changes (before paint, so a new tab never
-  // flashes past the edge)…
-  useLayoutEffect(measureChips, [chipSignature])
-
-  // …and whenever the strip or a chip resizes: a window resize, the sidebar
-  // width change.
-  useEffect(() => {
-    const container = containerRef.current
-    const measure = measureRef.current
-    if (!container || !measure) return
-    const update = () => {
-      const columnGap = Number.parseFloat(getComputedStyle(container).columnGap)
-      const gapPx = Number.isFinite(columnGap) ? columnGap : 0
-      if (Number.isFinite(columnGap)) setGap(columnGap)
-      // EXP-1255: the "+" always shows, so its slot never goes to a chip.
-      const plus = plusRef.current?.getBoundingClientRect().width ?? 0
-      setAvailable(container.getBoundingClientRect().width - (plus > 0 ? plus + gapPx : 0))
-      measureChips()
-    }
-    update()
-    if (typeof ResizeObserver === `undefined`) return
-    const observer = new ResizeObserver(update)
-    observer.observe(container)
-    observer.observe(measure)
-    return () => observer.disconnect()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [hasChips])
-
-  const activeIndex = chips.findIndex((chip) => chip.key === activeKey)
-  const visible = useMemo(() => {
-    if (widths.length !== chips.length || available === 0) {
-      return chips.map((_, index) => index)
-    }
-    return partitionTabs(
-      widths,
-      available,
-      gap,
-      overflowW,
-      activeIndex < 0 ? null : activeIndex
-    )
-    // chips are rebuilt every render; their identity is `chipSignature`.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [widths, available, gap, overflowW, activeIndex, chipSignature])
-  const visibleSet = new Set(visible)
-  const hidden = chips.filter((_, index) => !visibleSet.has(index))
-
   const close = (keys: string[]) =>
     updateWorkTabs((current) => closeTabs(current, keys))
 
@@ -611,61 +529,29 @@ export function WorkTabsStrip({
   }, [assistant, myTeams, memberships, navigate])
 
   const allKeys = chips.map((chip) => chip.key)
-  const renderChip = (chip: ChipModel, interactive: boolean) => {
-    const active = chip.key === activeKey
-    // EXP-907: the browser gesture — a MIDDLE click anywhere on a tab closes
-    // it, exactly like its ×. The mousedown is swallowed too, or Chrome opens
-    // its autoscroll cursor (and a middle click on the label's anchor role
-    // would try a new tab) before the auxclick ever lands.
-    // EXP-1334: THE strip chip (`@exp/ui` `StripChip`), the chat header's
-    // chip box: lead · mono identifier · title, the × as its trailing part.
-    const body = (
-      <StripChip
-        key={chip.key}
-        active={active}
-        lead={chip.lead}
-        identifier={chip.identifier}
-        label={<ChipTitle title={chip.title} />}
-        tabIndex={interactive ? undefined : -1}
-        aria-current={active ? `page` : undefined}
-        onClick={interactive ? () => open(chip.tab) : undefined}
-        boxClassName="group/tab shrink-0"
-        boxProps={{
-          "data-testid": interactive ? `work-tab-${chip.key}` : undefined,
-          // A right-click (or long-press) opens the tab menu through the
-          // strip's gesture host, the way issue rows open theirs.
-          ...(interactive ? menuProps(TAB_MENU_KIND, chip.key) : {}),
-          onMouseDown: interactive
-            ? (event) => {
-                if (event.button === 1) event.preventDefault()
-              }
-            : undefined,
-          onAuxClick: interactive
-            ? (event) => {
-                if (event.button !== 1) return
-                event.preventDefault()
-                event.stopPropagation()
-                close([chip.key])
-              }
-            : undefined,
-        }}
-        trailing={
-          <Button
-            variant="ghost"
-            size="icon-xs"
-            tabIndex={interactive ? undefined : -1}
-            // EXP-1255: hover-only, every tab; keyboard focus shows it too.
-            className="mr-1 shrink-0 opacity-0 group-hover/tab:opacity-100 focus-visible:opacity-100"
-            aria-label="Close tab"
-            onClick={interactive ? () => close([chip.key]) : undefined}
-          >
-            <UiCloseIcon />
-          </Button>
-        }
-      />
-    )
-    return body
-  }
+  const chipsByKey = new Map(chips.map((chip) => [chip.key, chip]))
+  // The menus the strip's + and +N open, at the button's box.
+  const [newMenu, setNewMenu] = useState<MenuAnchor | null>(null)
+  const [moreMenu, setMoreMenu] = useState<{ keys: string[]; anchor: MenuAnchor } | null>(null)
+  const anchorOf = (box: DOMRect | null): MenuAnchor =>
+    box ? { x: box.left, y: box.top, width: box.width, height: box.height } : { x: 0, y: 0, width: 0, height: 0 }
+
+  // #EXP-2696: THE genUI Tabs `strip`: each chip's lead is a host glyph
+  // (the live status / run mark), the mono identifier leads the label.
+  const glyphs = Object.fromEntries(chips.map((chip) => [`work-tab:${chip.key}`, chip.lead]))
+  const genuiTabs = chips.map((chip) => ({
+    value: chip.key,
+    label: [chip.identifier, chip.title].filter(Boolean).join(` `),
+    icon: `work-tab:${chip.key}`,
+    testId: `work-tab-${chip.key}`,
+    // A right-click (or long-press) opens the tab menu through the strip's
+    // gesture host, the way issue rows open theirs.
+    attrs: menuProps(TAB_MENU_KIND, chip.key) as unknown as Record<`data-${string}`, string>,
+  }))
+
+  /** The work tab under a pointer event (its header's `data-value`). */
+  const keyAt = (target: EventTarget) =>
+    (target as HTMLElement).closest?.(`[role="tab"][data-value]`)?.getAttribute(`data-value`) ?? null
 
   const tabMenu = ({ target, open: menuOpen, onOpenChange }: MenuSessionProps) => {
     const others = allKeys.filter((key) => key !== target.id)
@@ -698,87 +584,117 @@ export function WorkTabsStrip({
       <div
         className="relative flex h-full min-w-0 flex-1 items-center"
         data-testid="work-tabs-strip"
+        // EXP-907: the browser gesture — a MIDDLE click anywhere on a tab
+        // closes it, exactly like its ×. The mousedown is swallowed too, or
+        // Chrome opens its autoscroll cursor before the auxclick lands.
+        onMouseDown={(event) => {
+          if (event.button === 1 && keyAt(event.target)) event.preventDefault()
+        }}
+        onAuxClick={(event) => {
+          if (event.button !== 1) return
+          const key = keyAt(event.target)
+          if (!key) return
+          event.preventDefault()
+          event.stopPropagation()
+          close([key])
+        }}
       >
-        {/* The measurement row: every chip at its natural width, invisible and
-            out of the tab order and the accessibility tree. */}
-        <div
-          ref={measureRef}
-          aria-hidden
-          inert
-          className="pointer-events-none invisible absolute top-0 left-0 flex w-max gap-1"
-        >
-          {chips.map((chip) => renderChip(chip, false))}
-        </div>
-        <StripOverflowButton
-          ref={overflowMeasureRef}
-          aria-hidden
-          tabIndex={-1}
-          count={Math.max(chips.length, 1)}
-          className="pointer-events-none invisible absolute top-0 left-0"
+        <GenuiTabs
+          surfaceId="work-tabs"
+          variant="strip"
+          className="min-w-0 flex-1"
+          // No tab of the strip = none selected (never the first).
+          value={activeKey ?? NO_ACTIVE_TAB}
+          tabs={genuiTabs}
+          glyphs={glyphs}
+          onChange={(key) => {
+            const chip = chipsByKey.get(key)
+            if (chip) open(chip.tab)
+          }}
+          // The active tab opens again (an app's root from one of its screens).
+          onReselect={(key) => {
+            const chip = chipsByKey.get(key)
+            if (chip) open(chip.tab)
+          }}
+          // EXP-1255: a tab's × shows only while it is hovered (or focused).
+          closable="hover"
+          onClose={(key) => close([key])}
+          onReorder={(order) =>
+            updateWorkTabs((current) => reorderTabs(current, order))
+          }
+          onMore={(keys, box) => setMoreMenu({ keys, anchor: anchorOf(box) })}
+          onNew={(box) => setNewMenu(anchorOf(box))}
+          newTestId="work-tabs-new-run"
         />
-
-        <div ref={containerRef} className="flex min-w-0 flex-1 items-center gap-1">
-          {chips.map((chip, index) =>
-            visibleSet.has(index) ? renderChip(chip, true) : null
-          )}
-          {hidden.length > 0 && (
-            <Menu
-              align="end"
-              aria-label="More tabs"
-              title="Tabs"
-              contentClassName="w-72"
-              entries={hidden.map((chip) => ({
-                kind: `item` as const,
-                id: chip.key,
-                icon: (
-                  <span className="flex size-3.5 shrink-0 items-center justify-center">
-                    {chip.lead}
-                  </span>
-                ),
-                label: (
-                  <>
-                    {chip.identifier && (
-                      <span className="mr-1.5 font-mono text-xs text-muted-foreground">
-                        {chip.identifier}
-                      </span>
-                    )}
-                    <ChipTitle title={chip.title} />
-                  </>
-                ),
-                onSelect: () => open(chip.tab),
-              }))}
-              trigger={
-                <StripOverflowButton
-                  count={hidden.length}
-                  aria-label={`${hidden.length} more tabs`}
-                />
-              }
-            />
-          )}
+        {newMenu && (
           <Menu
-            align="start"
+            mode="pointer"
+            anchor={newMenu}
+            open
+            onOpenChange={(next) => {
+              if (!next) setNewMenu(null)
+            }}
             aria-label={NEW_TAB_MENU_TITLE}
             title={NEW_TAB_MENU_TITLE}
             data-testid="work-tabs-new-menu"
             entries={newTabEntries}
-            trigger={
-              <Button
-                ref={plusRef}
-                variant="ghost"
-                size="icon-xs"
-                className="shrink-0 text-muted-foreground hover:text-foreground"
-                aria-label={NEW_TAB_MENU_TITLE}
-                title={NEW_TAB_MENU_TITLE}
-                data-testid="work-tabs-new-run"
-              >
-                <UiAddIcon />
-              </Button>
-            }
           />
-        </div>
+        )}
+        {moreMenu && (
+          <Menu
+            mode="pointer"
+            anchor={moreMenu.anchor}
+            open
+            onOpenChange={(next) => {
+              if (!next) setMoreMenu(null)
+            }}
+            aria-label="More tabs"
+            title="Tabs"
+            contentClassName="w-72"
+            entries={moreMenu.keys.flatMap((key) => {
+              const chip = chipsByKey.get(key)
+              if (!chip) return []
+              return [
+                {
+                  kind: `item` as const,
+                  id: chip.key,
+                  icon: (
+                    <span className="flex size-3.5 shrink-0 items-center justify-center">
+                      {chip.lead}
+                    </span>
+                  ),
+                  label: (
+                    <>
+                      {chip.identifier && (
+                        <span className="mr-1.5 font-mono text-xs text-muted-foreground">
+                          {chip.identifier}
+                        </span>
+                      )}
+                      <ChipTitle title={chip.title} />
+                    </>
+                  ),
+                  onSelect: () => open(chip.tab),
+                },
+              ]
+            })}
+          />
+        )}
       </div>
     </MenuGestureHost>
   )
+}
+
+/** The value no work tab has: the strip shows none selected. */
+const NO_ACTIVE_TAB = `:none`
+
+/** #EXP-2696: a strip drag / keyboard move: the tabs in the strip's new
+ *  order (the keys it reports; a key it does not name keeps its place at
+ *  the end). */
+function reorderTabs(state: WorkTabsState, order: readonly string[]): WorkTabsState {
+  const byKey = new Map(state.tabs.map((tab) => [tabKey(tab), tab]))
+  const moved = order.flatMap((key) => byKey.get(key) ?? [])
+  const rest = state.tabs.filter((tab) => !order.includes(tabKey(tab)))
+  return { ...state, tabs: [...moved, ...rest] }
 }
 
 /** A raw session's mark: the working spark, amber while it needs you, the

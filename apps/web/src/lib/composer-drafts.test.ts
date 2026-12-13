@@ -3,6 +3,7 @@ import { COMPOSER_DRAFT_DEBOUNCE_MS } from "@exp/domain-contract/composer-draft"
 import {
   flushAllComposerDrafts,
   localComposerDraft,
+  localComposerDraftState,
   resetComposerDrafts,
   setComposerDraftTransport,
   writeComposerDraft,
@@ -95,5 +96,37 @@ describe(`composer draft writer`, () => {
     flushAllComposerDrafts()
     await vi.advanceTimersByTimeAsync(0)
     expect(upsert).toHaveBeenCalledWith({ teamId: `t`, key: `newChat:t`, text: `plan` })
+  })
+  describe(`#EXP-2696: the New composer's state (composer-draft.json \`state\`)`, () => {
+    const state = { tab: `issue`, teams: `all`, issue: { title: `Fix the dot` }, attachmentIds: [] }
+
+    it(`rides beside the text on a \`new:\` key`, async () => {
+      writeComposerDraft(`new:u1`, `t`, `body`, { now: true, state })
+      await vi.advanceTimersByTimeAsync(0)
+      expect(upsert).toHaveBeenCalledWith({ teamId: `t`, key: `new:u1`, text: `body`, state })
+      expect(localComposerDraftState(`new:u1`)).toEqual(state)
+    })
+
+    it(`a title alone keeps the row (composerHasContent)`, async () => {
+      writeComposerDraft(`new:u1`, `t`, ``, { now: true, state })
+      await vi.advanceTimersByTimeAsync(0)
+      expect(upsert).toHaveBeenCalledWith({ teamId: `t`, key: `new:u1`, text: ``, state })
+      expect(remove).not.toHaveBeenCalled()
+    })
+
+    it(`picks alone never keep a row`, async () => {
+      writeComposerDraft(`new:u1`, `t`, ` `, { now: true, state: { ...state, issue: { title: `` } } })
+      await vi.advanceTimersByTimeAsync(0)
+      expect(remove).toHaveBeenCalledWith({ key: `new:u1` })
+      expect(upsert).not.toHaveBeenCalled()
+    })
+
+    it(`a text write keeps the last state`, async () => {
+      writeComposerDraft(`new:u1`, `t`, `a`, { state })
+      writeComposerDraft(`new:u1`, `t`, `ab`)
+      await vi.advanceTimersByTimeAsync(COMPOSER_DRAFT_DEBOUNCE_MS)
+      expect(upsert).toHaveBeenCalledTimes(1)
+      expect(upsert).toHaveBeenCalledWith({ teamId: `t`, key: `new:u1`, text: `ab`, state })
+    })
   })
 })

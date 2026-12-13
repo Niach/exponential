@@ -4,7 +4,7 @@
 //! ([`crate::session_chat::screen_header`]: the app's glyph + the version
 //! pill, the name over the subtitle, Publish, THE `…` = #FEED-239's
 //! `sessionScreenMenu`: Compact / New conversation into the editor root,
-//! App settings in the pane, Export and Delete), THE Segmented on the row
+//! App settings in the pane, Export and Delete), THE Tabs on the row
 //! (Preview · Data · Events · Versions: on the wide IDE the chat is the pinned left
 //! pane, so no Chat segment; opening on Preview); body
 //! = the beside rule (`5fr : 7fr`, a hairline between): the CHAT (the
@@ -103,13 +103,12 @@ use domain::session_screen::{
 use crate::apps_view::{find_app, version_pill, AppEntry};
 use crate::controls::{PointerMenuButtonExt as _, WebControl as _};
 use crate::exponential_ui_host::{IdeHost, THEME_ID};
+use crate::genui_tabs::{GenuiTabs, TabHeader};
 use crate::icons::registry;
 use crate::navigation::{screen_team_id, nav_for_window, resolved_screen, Navigation, Screen};
 
 /// The header glyph in its lead disc (the chat header's `disc`, `size-4`).
 const HEADER_GLYPH_PX: f32 = 16.;
-/// VAPP-179: one frame segment's width in the preview toolbar.
-const FRAME_SEGMENT_PX: f32 = 88.;
 
 /// VAPP-177: the tab the next editor of `app` opens on (the settings nav's
 /// request), consumed by the editor that shows that app.
@@ -1064,7 +1063,7 @@ impl AppScreenView {
     /// #EXP-1732 THE header (session-screen.json, kind `app`): the app's
     /// glyph, the name + the version pill (web's order; VAPP-235: the outbox
     /// glyph while record writes wait) over the subtitle, Publish, THE `…`
-    /// (#FEED-239 `sessionScreenMenu`, no gear); THE Segmented on the row.
+    /// (#FEED-239 `sessionScreenMenu`, no gear); THE Tabs on the row.
     fn render_header(&self, app: &AppEntry, screen: &SessionScreen, cx: &mut gpui::Context<Self>) -> AnyElement {
         use crate::session_chat::{screen_header, screen_tabs, OnTabPick, ScreenHeader};
         let show_publish = self.can_write(cx) && domain::apps::can_publish(app.versions());
@@ -1116,7 +1115,7 @@ impl AppScreenView {
         let on_tab: OnTabPick = Rc::new(move |tab, _window, cx| {
             let _ = this.update(cx, |this, cx| this.set_tab(tab, cx));
         });
-        let tabs = screen_tabs(&screen.tabs, screen.active, on_tab, cx);
+        let tabs = screen_tabs(cx.entity_id(), &screen.tabs, screen.active, on_tab);
         // #EXP-1732 (session-screen.json STATUS WORD): THE tree's word
         // (never dropped) · apps.json `editorHeader`'s DEVICE part (the
         // name, else `no device online`), in the word's TONE (amber while no
@@ -1245,19 +1244,17 @@ impl AppScreenView {
     }
 
     /// VAPP-179: the preview toolbar (testId `previewToolbar`): the frame's
-    /// segmented control at the start; at the end, only when the shown
+    /// genUI Tabs at the start; at the end, only when the shown
     /// package has more than one template, the template picker.
     fn render_preview_toolbar(&self, cx: &mut gpui::Context<Self>) -> AnyElement {
-        let frames = PreviewFrame::all();
-        let segments: Vec<_> = frames
-            .iter()
-            .map(|&frame| {
-                crate::controls::segmented_item(self.frame == frame, cx)
-                    .id(SharedString::from(format!("{}-{}", APPS.test_ids.preview_frame, frame.as_str())))
-                    .child(frame.label())
-                    .on_click(cx.listener(move |this, _: &gpui::ClickEvent, _, cx| this.set_frame(frame, cx)))
-            })
-            .collect();
+        let headers = PreviewFrame::all().iter().map(|frame| TabHeader::new(frame.as_str(), frame.label())).collect();
+        let this = cx.entity().downgrade();
+        let on_event = GenuiTabs::on_change(move |value, _, cx| {
+            if let Some(frame) = PreviewFrame::parse(&value) {
+                let _ = this.update(cx, |this, cx| this.set_frame(frame, cx));
+            }
+        });
+        let frame_tabs = GenuiTabs::new(format!("preview-frame-{}", cx.entity_id()), APPS.test_ids.preview_frame.clone(), headers, self.frame.as_str(), on_event).render();
         let pkg = self.shown_package(cx);
         let templates = preview_templates(pkg.as_ref());
         // VAPP-218: with screens the screens ARE the picker.
@@ -1324,14 +1321,7 @@ impl AppScreenView {
             .w_full()
             .items_center()
             .gap_2()
-            .child(
-                crate::controls::segmented(cx)
-                    .id(SharedString::from(APPS.test_ids.preview_frame.clone()))
-                    .flex_shrink_0()
-                    .w(px(FRAME_SEGMENT_PX * frames.len() as f32))
-                    .h(px(32.))
-                    .children(segments),
-            )
+            .child(div().flex_shrink_0().child(frame_tabs))
             .children(run_as_picker)
             .child(div().flex_1())
             .children(picker)

@@ -60,7 +60,7 @@ import com.exponential.app.ui.components.GlassAlertAction
 import com.exponential.app.ui.components.GlassDropdownMenu
 import com.exponential.app.ui.components.GlassMenuItem
 import com.exponential.app.ui.components.GlassPill
-import com.exponential.app.ui.components.GlassSegmentedControl
+import com.exponential.app.ui.components.GenUiTabsBar
 import com.exponential.app.ui.components.GroupDivider
 import com.exponential.app.ui.components.LocalToaster
 import com.exponential.app.ui.components.PageHeader
@@ -462,16 +462,17 @@ internal fun VersionSelect(options: List<DesignSystemPages.VersionOption>, value
     }
 }
 
-/** THE mode Segmented (`modes`, labels `copy.modes`). */
+/** THE mode switch (`modes`, labels `copy.modes`) as THE genUI Tabs (#EXP-2696). */
 @Composable
 internal fun ModeSegmented(mode: String, onPick: (String) -> Unit, modifier: Modifier = Modifier) {
-    GlassSegmentedControl(
+    GenUiTabsBar(
         options = DesignSystemPages.MODES,
         selected = mode,
         label = { DesignSystemPages.Copy.MODES.getValue(it) },
         onSelect = onPick,
         modifier = modifier.testTag(DesignSystemPages.TestIds.MODE),
-        testTag = { "${DesignSystemPages.TestIds.MODE}-$it" },
+        fill = true,
+        surfaceId = "design-system-mode",
     )
 }
 

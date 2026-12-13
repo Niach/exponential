@@ -553,11 +553,18 @@ internal fun ComposerLeaf(cx: LeafContext) {
     // #EXP-1762: the core lays an `above` slot out at the content top; the
     // field (and a flat row) start one gap below it.
     val top = model.indexOf("${cx.node.id}.above")?.let { model.frame(it).height + gap } ?: 0f
-    val rh = maxOf(h - top, 0f)
+    val part = { slot: String -> model.indexOf("${cx.node.id}.$slot")?.let { model.frame(it) } }
+    val slotW = { slot: String -> part(slot)?.let { it.width + gap } ?: 0f }
+    // #EXP-2696: a row too narrow for `trailing` wraps it, the attach control
+    // and send onto a second line (send below the spacer the field sits on):
+    // the field spans the first line.
+    val spacerFrame = part("spacer")
+    val sendFrame = part("sendSpace")
+    val wrapped = flat && spacerFrame != null && sendFrame != null && sendFrame.top > spacerFrame.top + 0.5f
+    val rh = maxOf(h - top - (if (wrapped) (part("end")?.height ?: sendSize) + gap else 0f), 0f)
     val flatBox = flatComposerField(rh, field.px("paddingTop") ?: 0f)
-    val slotW = { slot: String -> model.indexOf("${cx.node.id}.$slot")?.let { model.frame(it).width + gap } ?: 0f }
     val lead = if (flat) slotW("leading") else 0f
-    val fieldW = if (flat) maxOf(w - lead - slotW("trailing") - (if (cx.props.flag("attachments")) COMPOSER_ATTACH_W + gap else 0f) - sendSize - gap, 0f) else w
+    val fieldW = if (!flat) w else if (wrapped) maxOf(w - lead, 0f) else maxOf(w - lead - slotW("trailing") - (if (cx.props.flag("attachments")) COMPOSER_ATTACH_W + gap else 0f) - sendSize - gap, 0f)
     val fieldH = if (!flat) maxOf(rh - sendSize - gap, 0f) else flatBox.second
     val fieldX = if (!flat) 0f else if (cx.rtl) w - lead - fieldW else lead
     val fieldY = top + if (flat) flatBox.first else 0f

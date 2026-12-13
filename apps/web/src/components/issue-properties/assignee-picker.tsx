@@ -13,6 +13,7 @@ import type { SyncedAgent } from "@/components/team/agents-section"
 import type { IssueAssignee } from "@/lib/issue-assignee"
 import { visibleAgent } from "@exp/domain-contract/agent-settings"
 import { useSession } from "@/hooks/use-session"
+import { SubtleTrigger } from "@/components/issue-properties/subtle-trigger"
 
 const UnassignedGlyph = conceptIcon(`ui-unassigned`)
 
@@ -38,6 +39,8 @@ interface AssigneePickerProps {
   // The list row's avatar sits at the right edge of the row, so its popover
   // hangs from the trailing edge (EXP-941).
   align?: `start` | `end`
+  /** #EXP-2696: the New composer's row: THE Select's `subtle` look. */
+  subtle?: boolean
 }
 
 // EXP-1021: the shared `AssigneePicker` (@exp/ui `picker/assignee-picker.tsx`)
@@ -55,6 +58,7 @@ export function AssigneePicker({
   trigger,
   triggerClassName,
   align = `start`,
+  subtle = false,
 }: AssigneePickerProps) {
   const { data: authSession } = useSession()
   const me = authSession?.user?.id ?? null
@@ -86,7 +90,26 @@ export function AssigneePicker({
       width="sm"
       align={align}
       trigger={
-        trigger ?? (
+        trigger ?? (subtle ? (
+          <SubtleTrigger disabled={disabled} data-testid="assignee-subtle-trigger">
+            {selectedAgent ? (
+              <>
+                <UserAvatar size={16} user={null} agent={selectedAgent} />
+                <span className="truncate">{selectedAgent.name}</span>
+              </>
+            ) : selectedUser ? (
+              <>
+                <UserAvatar size={16} user={selectedUser} />
+                <span className="truncate">{selectedUser.name}</span>
+              </>
+            ) : (
+              <>
+                <UnassignedGlyph className="size-3.5" />
+                <span className="truncate">Unassigned</span>
+              </>
+            )}
+          </SubtleTrigger>
+        ) : (
           <Pill
             mode="action"
             className={cn(`max-w-full`, triggerClassName)}
@@ -109,7 +132,7 @@ export function AssigneePicker({
               </>
             )}
           </Pill>
-        )
+        ))
       }
     />
   )

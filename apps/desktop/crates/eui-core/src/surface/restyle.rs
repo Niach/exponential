@@ -179,6 +179,15 @@ impl Surface {
                 }
             }
         }
+        // #EXP-2696: a flat Composer's attach control sits in its `end`
+        // group's start margin (`composer_slots`: `$spacing.xs`, the gap
+        // after the control, plus the control itself).
+        if n.owner_component.as_deref() == Some("Composer") && n.part.as_deref() == Some("end") {
+            let key = if direction == Direction::Rtl { "marginRight" } else { "marginLeft" };
+            if let Some(m) = flat.get(key).and_then(style::px) {
+                flat.insert(key.to_string(), json!(m + crate::measure::COMPOSER_ATTACH_W));
+            }
+        }
         // Round 2: a CodeBlock line number sits in the `CodeBlock/gutter`
         // padding (its margins: the dumped number is the text alone).
         if n.owner_component.as_deref() == Some("CodeBlock") && n.part.as_deref() == Some("lineNumber") {

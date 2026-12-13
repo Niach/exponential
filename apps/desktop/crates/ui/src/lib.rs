@@ -74,10 +74,14 @@ mod composer;
 mod computer_indicator;
 mod composer_dialog;
 mod composer_drafts;
+// #EXP-2696: THE New composer's pieces (new-composer.json).
+mod new_composer;
 mod composer_images;
 mod commit_graph;
 mod context_layout;
 mod controls;
+// #EXP-2696 follow-up: THE genUI Tabs every app tab bar hosts.
+mod genui_tabs;
 mod create_board_dialog;
 mod create_team_dialog;
 mod debug_board;
@@ -164,6 +168,7 @@ mod member_spaces;
 mod media_tile;
 mod tall_image;
 mod scope_pill;
+mod composer_context_row;
 // #EXP-2625 / #EXP-2628: THE genUI Select's desktop host (own trigger, under a chip, at the pointer).
 mod select_host;
 // #EXP-2628: an issue's Status / Priority / Estimate through THE genUI Select.

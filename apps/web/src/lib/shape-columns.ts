@@ -254,6 +254,7 @@ export const COMPOSER_DRAFT_COLUMNS = [
   `team_id`,
   `key`,
   `text`,
+  `state`,
   `created_at`,
   `updated_at`,
 ] as const

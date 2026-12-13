@@ -1,5 +1,5 @@
 // #EXP-1836 (chats.json `shell.boardChips`): the board's tabs = THE session
-// screen's SegmentedControl, a muted count after My issues and Drafts,
+// screen's genUI Tabs, a muted count after My issues and Drafts,
 // Drafts only while the viewer has drafts.
 import { fireEvent, render, screen } from "@testing-library/react"
 import { describe, expect, it, vi } from "vitest"

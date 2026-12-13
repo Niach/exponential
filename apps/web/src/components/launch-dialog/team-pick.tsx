@@ -58,10 +58,10 @@ export interface ComposerTeamsBinding {
 
 /** THE scope pill, right of the "+": one team in Home's new chat, checkboxes
  *  in an existing plain chat (its own team stays checked) and the Assistant's. */
-export function TeamScopePill({ pick, disabled }: { pick: ComposerTeamsBinding; disabled?: boolean }) {
+export function TeamScopePill({ pick, disabled, subtle, readOnly }: { pick: ComposerTeamsBinding; disabled?: boolean; subtle?: boolean; readOnly?: boolean }) {
   const { teams, picked, onChange, single, owner } = pick
   if (teams.length < 2) return null
-  const shared = { mode: `team` as const, teams, disabled, className: `max-w-28 md:max-w-56` }
+  const shared = { mode: `team` as const, teams, disabled, subtle, readOnly, className: subtle ? `max-w-48 md:max-w-64` : `max-w-28 md:max-w-56` }
   if (single) {
     return (
       <ScopePicker

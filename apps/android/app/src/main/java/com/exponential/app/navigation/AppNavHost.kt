@@ -65,6 +65,7 @@ import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.dialog
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.exponential.app.AppConstants
@@ -89,13 +90,13 @@ import com.exponential.app.domain.WidgetLinks
 import com.exponential.app.data.push.WebLinkResolver
 import com.exponential.app.domain.AGENT_ROUTE
 import com.exponential.app.domain.AGENT_ROUTE_ARGS
+import com.exponential.app.domain.NewComposer
 import com.exponential.app.domain.AGENT_ROUTE_PATTERN
 import com.exponential.app.domain.AgentComposerSeed
 import com.exponential.app.domain.LINK_NO_ACCESS
 import com.exponential.app.domain.LinkOpenOutcome
 import com.exponential.app.domain.agentRoute
 import com.exponential.app.domain.linkOpenOutcome
-import com.exponential.app.ui.agent.AgentScreen
 import com.exponential.app.ui.auth.LoginScreen
 import com.exponential.app.ui.components.BottomBarInset
 import com.exponential.app.ui.components.BottomBarSuppression
@@ -332,7 +333,7 @@ fun AppNavHost() {
                     if (scope.boardId != null || viewModel.newIssueBoardId.value != null) {
                         guarded {
                             navController.selectTab(MainTabs.CHATS, tabSwitch, restore = false)
-                            navController.openIssueDraft(scope.boardId, reason = scope.reason)
+                            navController.openNewComposer(NewComposer.ISSUE_TAB, scope.boardId)
                         }
                     }
                 }
@@ -650,7 +651,10 @@ private fun AuthenticatedNav(
     DisposableEffect(Unit) { onDispose { inAppNotifications.setViewing(null) } }
     // #EXP-2109 (`shell.pages`): the tab the page lights and whether the bar
     // shows; a page not listed is a detail: no bar.
-    val page = Chats.Shell.page(MainTabs.page(currentRoute))
+    // #EXP-2696: the composer floats over the page it was opened on (a
+    // dialog destination): the shell keeps reading that page.
+    val pageEntry = if (backStackEntry?.destination is androidx.navigation.FloatingWindow) navController.previousBackStackEntry else backStackEntry
+    val page = Chats.Shell.page(MainTabs.page(pageEntry?.destination?.route))
     val barVisible = !needsOnboarding && page.bar
     // EXP-698 r5 (Mechanism A): a screen may claim the tab bar's slot for a
     // bar of its own — today the issue list's multi-select bar. The switch is
@@ -831,7 +835,7 @@ private fun AuthenticatedNav(
                 onOpenChat = { id -> navController.open(Routes.chat(id), tabSwitch) },
                 onNewChat = { teamId -> navController.navigateDeepLink(agentRoute(AgentComposerSeed(teamId = teamId))) },
                 onNewAgent = { teamId -> navController.navigate(Routes.agentNew(teamId)) },
-                onNewIssue = { boardId -> navController.openIssueDraft(boardId) },
+                onNewIssue = { boardId -> navController.openNewComposer(NewComposer.ISSUE_TAB, boardId) },
                 onOpenTeamSettings = { teamId, section ->
                     navController.navigate(section?.let { Routes.teamSettings(teamId, it) } ?: Routes.teamSettingsRoot(teamId))
                 },
@@ -907,12 +911,15 @@ private fun AuthenticatedNav(
                 },
             )
         }
-        composable(
-            // EXP-825: THE composer page — a pushed detail (New › Chat, every play
-            // button) whose nullable query args carry the preselection seed
+        dialog(
+            // EXP-825: THE composer (New › Chat, every play button) whose
+            // nullable query args carry the preselection seed
             // (`AgentComposerSeed.fromArgs` reads them off the ViewModel's
             // SavedStateHandle). The pattern is generated with the args so a
             // navigate() with fewer of them still matches.
+            // #EXP-2696 plan v4: a DIALOG destination, so the page it was
+            // opened on stays behind it (dimmed): the composer draws its own
+            // docked sheet / full-screen page over it ([NewComposerPage]).
             AGENT_ROUTE_PATTERN,
             arguments = AGENT_ROUTE_ARGS.map { name ->
                 navArgument(name) {
@@ -920,17 +927,37 @@ private fun AuthenticatedNav(
                     nullable = true
                     defaultValue = null
                 }
+            } + navArgument(com.exponential.app.ui.issue.COMPOSER_ARG) {
+                // #EXP-2696: the Issue tab's create model runs in composer mode.
+                type = NavType.StringType
+                defaultValue = "1"
             },
+            dialogProperties = androidx.compose.ui.window.DialogProperties(
+                usePlatformDefaultWidth = false,
+                decorFitsSystemWindows = false,
+                // Back is the composer's (it slides away first, never discards).
+                dismissOnBackPress = false,
+                dismissOnClickOutside = false,
+            ),
         ) {
             val composerFocusBus = applicationDeepLinkBus()
-            AgentScreen(
+            // The window draws nothing of its own: no dim, no enter animation
+            // (the composer dims the page and slides itself in).
+            val composerWindow = (androidx.compose.ui.platform.LocalView.current.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window
+            androidx.compose.runtime.SideEffect {
+                composerWindow?.setDimAmount(0f)
+                composerWindow?.setWindowAnimations(0)
+                composerWindow?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+            }
+            // #EXP-2696: THE New composer (new-composer.json): a docked sheet
+            // for a chat tab, full screen for the Issue tab.
+            com.exponential.app.ui.agent.NewComposerScreen(
                 onBack = { navController.popBackStack() },
+                onReopen = { navController.navigateDeepLink(AGENT_ROUTE) },
                 // The New chat shortcut: the composer focused.
                 pendingComposerFocus = composerFocusBus.pendingComposerFocus.collectAsStateWithLifecycle().value,
                 onComposerFocused = composerFocusBus::consumeComposerFocus,
-                onOpenSession = { sessionId -> navController.navigate(Routes.session(sessionId)) },
                 onOpenIssue = { id -> navController.navigate("issue/$id") },
-                onOpenChat = { id -> navController.open(Routes.chat(id), tabSwitch) },
                 // The composer gives way to the chat it started (the Assistant's = its tab).
                 onLandInChat = { id ->
                     if (AssistantTab.landingOf(Routes.chat(id), assistant.value) != null) {
@@ -940,6 +967,7 @@ private fun AuthenticatedNav(
                         navController.landOnChat(id, replaceCurrent = true)
                     }
                 },
+                onCreatedIssue = { issueId -> navController.openCreatedIssue(issueId) },
             )
         }
         composable(MainTabs.INBOX) {
@@ -1235,7 +1263,7 @@ private fun AuthenticatedNav(
                 onBack = { navController.popBackStack() },
                 onOpenAgent = openAgent,
                 onOpenComposer = { navController.navigateDeepLink(AGENT_ROUTE) },
-                onNewIssue = { navController.openIssueDraft(boardId) },
+                onNewIssue = { navController.openNewComposer(NewComposer.ISSUE_TAB, boardId) },
                 onOpenTeamSettings = openReadinessTeamSettings,
                 onOpenFlow = { id -> navController.navigate(Routes.boardFlow(id)) },
                 // Session 58cb32df: the board's Drafts chip reopens a draft.
@@ -1657,12 +1685,9 @@ private fun AuthenticatedNav(
             onPick = { item ->
                 newOpen = false
                 when (item) {
-                    "issue" -> if (routeBoardId != null) {
-                        navController.openIssueDraft(routeBoardId)
-                    } else {
-                        navController.openIssueDraft(newIssueScope.boardId, reason = newIssueScope.reason)
-                    }
-                    else -> navController.navigateDeepLink(AGENT_ROUTE)
+                    // #EXP-2696: THE New composer, seeded on Issue (the board in view, else the last used).
+                    "issue" -> navController.openNewComposer(NewComposer.ISSUE_TAB, routeBoardId ?: newIssueScope.boardId)
+                    else -> navController.openNewComposer(null, routeBoardId ?: newIssueScope.boardId)
                 }
             },
             onDismiss = { newOpen = false },
@@ -1680,9 +1705,11 @@ private fun AuthenticatedNav(
         // The lit tab keeps through the bar's exit (a detail lights none).
         val lit = remember { mutableStateOf(page.tab) }
         if (page.tab != null) lit.value = page.tab
+        val newDraft by chatsVm.newDraft.collectAsStateWithLifecycle()
         PhoneDock(
             selected = lit.value,
             newOpen = newOpen,
+            newDraft = newDraft,
             moreOpen = moreOpen,
             badges = dockBadges(chatsVm, assistant, chatsBadge, ciBadge),
             onSelect = { tab ->
@@ -1833,6 +1860,12 @@ private const val BOARD_WAIT_MS = 3_000L
 
 /** How long a deep link waits for the Assistant's local rows. */
 private const val ASSISTANT_WAIT_MS = 1_000L
+
+/** #EXP-2696: THE New composer, seeded on [tab] (null = its default) with
+ *  the Issue tab's board. */
+private fun NavHostController.openNewComposer(tab: String?, boardId: String?) {
+    navigateDeepLink(agentRoute(AgentComposerSeed(tab = tab, boardId = boardId)))
+}
 
 private fun NavHostController.openIssueDraft(
     boardId: String?,

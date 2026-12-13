@@ -85,9 +85,6 @@ object SessionScreen {
         const val SESSIONS = "session-sessions"
         const val MENU = "session-menu"
         const val DETAILS = "session-details"
-
-        /** One segment of [TABS] (the Android capture walks address them). */
-        fun tab(tab: Tab): String = "session-tab-${tab.wire}"
     }
 
     /** `beside`: an app's Preview split on wide (never on a phone; replayed for parity). */

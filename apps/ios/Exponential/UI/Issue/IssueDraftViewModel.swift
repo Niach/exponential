@@ -238,10 +238,16 @@ final class IssueDraftViewModel {
     /// published when it is back, so its exit never pops the wrong screen.
     @ObservationIgnored private var deferredConsumed: Consumed?
 
+    /// #EXP-2696: the New composer's Issue tab: the composer owns the draft
+    /// (its `new:` row), so this model writes no `issue_drafts` row and holds
+    /// its files until the create, like a sub-issue draft.
+    let composer: Bool
+
     init(
         draftId: String, boardId: String?, statusId: String?, parentId: String?, chatId: String? = nil,
-        resolved: Bool = false
+        resolved: Bool = false, composer: Bool = false
     ) {
+        self.composer = composer
         self.draftId = draftId
         self.boardId = boardId
         self.resolvedBoard = resolved
@@ -300,9 +306,27 @@ final class IssueDraftViewModel {
 
     /// EXP-1130: a sub-issue draft holds its uploads in memory until the
     /// create — it has no row to hang them off.
-    var defersUploads: Bool { parentId != nil }
+    var defersUploads: Bool { parentId != nil || composer }
 
-    private var writesDraft: Bool { parentId == nil }
+    private var writesDraft: Bool { parentId == nil && !composer }
+
+    /// #EXP-2696: the composer's files, held until the create (it uploads
+    /// them onto the new issue).
+    func holdFiles(_ files: [IssueDraftFile]) {
+        attachments = files
+    }
+
+    /// #EXP-2696: the New composer's default board, once resolved, for an
+    /// Issue tab that opened before it (no hand pick yet).
+    func adoptDefaultBoard(_ id: String) {
+        guard boardId == nil, !handPicked, boards.contains(where: { $0.id == id }) else { return }
+        placeBoard(id)
+    }
+
+    /// #EXP-2696: the composer's text IS the description.
+    func setDescription(_ markdown: String) {
+        editor.load(markdown: markdown, baseURL: baseURL)
+    }
 
     /// A create is in flight: no save may start (its upsert could land after
     /// the create's transaction deleted the row, resurrecting the draft) —

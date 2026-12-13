@@ -228,6 +228,26 @@ pub(crate) fn team_agent_defs(team_id: &str, cx: &App) -> Vec<domain::rows::Agen
         .collect()
 }
 
+/// #EXP-2159 (web `useTeamAgentRows(homeTeamIds)`): the agents of EVERY
+/// synced team the viewer is in (each as `agents_in_team` lists it, deduped
+/// by id, team order), so the New composer's tabs match web and phones.
+pub(crate) fn member_agent_defs(cx: &App) -> Vec<domain::rows::AgentDefRow> {
+    let Some(store) = Store::try_global(cx) else {
+        return Vec::new();
+    };
+    let me = crate::queries::active_account(cx).map(|account| account.user_id);
+    let team_ids = synced_team_ids(cx);
+    let team_refs: Vec<&str> = team_ids.iter().map(String::as_str).collect();
+    let agents = store.collections().agents.read(cx);
+    let mut seen = std::collections::HashSet::new();
+    team_refs
+        .iter()
+        .flat_map(|team_id| domain::agent_settings::agents_in_team(agents.iter(), team_id, &team_refs, me.as_deref()))
+        .filter(|agent| seen.insert(agent.id.clone()))
+        .cloned()
+        .collect()
+}
+
 /// S-3: the viewer's own Assistant as `team_id` lists it (#EXP-1714: the
 /// team's own row, else the global one), if synced.
 pub(crate) fn my_assistant(team_id: &str, cx: &App) -> Option<domain::rows::AgentDefRow> {

@@ -126,11 +126,19 @@ struct ComposerLeaf: View {
         // (it paints over this leaf); the field (and a flat row) start one
         // gap below it.
         let top = cx.model.index(of: "\(cx.node.id).above").map { cx.model.frame($0).height + gap } ?? 0
-        let rh = max(h - top, 0)
+        let part = { (name: String) -> CGRect? in cx.model.index(of: "\(cx.node.id).\(name)").map { cx.model.frame($0) } }
+        let slotW = { (name: String) -> CGFloat in part(name).map { $0.width + gap } ?? 0 }
+        // #EXP-2696: a row too narrow for `trailing` wraps it, the attach
+        // control and send onto a second line (send below the spacer the
+        // field sits on): the field spans the first line.
+        let wrapped = flat && {
+            guard let sp = part("spacer"), let se = part("sendSpace") else { return false }
+            return se.minY > sp.minY + 0.5
+        }()
+        let rh = max(h - top - (wrapped ? (part("end")?.height ?? sendSize) + gap : 0), 0)
         let flatBox = Self.flatField(row: rh, padTop: field.px("paddingTop") ?? 0)
-        let slotW = { (name: String) -> CGFloat in cx.model.index(of: "\(cx.node.id).\(name)").map { cx.model.frame($0).width + gap } ?? 0 }
         let lead = flat ? slotW("leading") : 0
-        let fieldW = flat ? max(w - lead - slotW("trailing") - (attachments ? SurfaceMeasurer.composerAttachWidth + gap : 0) - sendSize - gap, 0) : w
+        let fieldW = !flat ? w : wrapped ? max(w - lead, 0) : max(w - lead - slotW("trailing") - (attachments ? SurfaceMeasurer.composerAttachWidth + gap : 0) - sendSize - gap, 0)
         let fieldH = flat ? flatBox.height : max(rh - sendSize - gap, 0)
         ZStack(alignment: .topLeading) {
             OwnedTextField(

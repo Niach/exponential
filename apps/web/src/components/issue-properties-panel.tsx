@@ -25,6 +25,7 @@ import { useAgentRows } from "@/hooks/use-agent-row"
 import type { IssueAssignee } from "@/lib/issue-assignee"
 import { LabelPicker } from "@/components/issue-properties/label-picker"
 import { BoardPicker } from "@/components/issue-properties/board-picker"
+import { SubtleTrigger } from "@/components/issue-properties/subtle-trigger"
 
 const Megaphone = conceptIcon(`ui-widget`)
 
@@ -79,14 +80,26 @@ export interface IssuePropertiesPanelProps {
   /** EXP-1170 (the New issue page): only creatable statuses (no duplicate
    *  category — a new issue has nothing to duplicate). */
   creatableOnly?: boolean
+  /** #EXP-2696 (new-composer.json `bottomRow.issue`): the New composer's
+   *  row has no due date. */
+  hideDueDate?: boolean
   /** EXP-1170: no board chip at all (New issue: #EXP-2249 the scope pill is its first line). */
   hideBoard?: boolean
   /** #EXP-2668: chips before Status (New issue's board chip). */
   leading?: ReactNode
+  /** #EXP-2696: `subtle` = the New composer's row under the box: every
+   *  value is THE genUI Select's `subtle` trigger (icon + text + chevron, no
+   *  border or fill, muted), like the composer's agent/device values.
+   *  Default `chips` (the issue page, the New issue page). */
+  variant?: `chips` | `subtle`
   /** Extra classes for the chip row's own container, so hosts can drop it
    *  into their own card without fighting a baked-in border. */
   className?: string
 }
+
+/** The Select's `.xui-container` has no intrinsic width (#EXP-2663): lift
+ *  it so the subtle trigger hugs its text (the composer's `HUG`). */
+const SUBTLE_HUG = `shrink-0 [&_.xui-container]:w-max! [&_.xui-container]:[container-type:normal]!`
 
 const DueDateGlyph = conceptIcon(`ui-due-date`)
 const EstimateGlyph = conceptIcon(`ui-estimate`)
@@ -221,6 +234,7 @@ export function IssuePropertiesPanel(props: IssuePropertiesPanelProps) {
   // EXP-958: both chips draw the RESOLVED property the panel was handed,
   // never the picker's matched option — the resolvers already fall back for a
   // value the table does not carry (REV2-85), where a match would be empty.
+  const subtle = props.variant === `subtle`
   const statusTrigger = toStatusMenuOption(status)
   const StatusTriggerIcon = statusTrigger.icon
   const priorityTrigger = getPriorityConfig(priority)
@@ -235,7 +249,9 @@ export function IssuePropertiesPanel(props: IssuePropertiesPanelProps) {
       value={status.id}
       disabled={disabled}
       onPick={(picked) => void onStatusChange(picked)}
-      trigger={
+      subtle={subtle}
+      className={subtle ? SUBTLE_HUG : undefined}
+      trigger={subtle ? undefined : 
         <Pill mode="action" disabled={disabled}>
           <StatusTriggerIcon
             className={`!h-3 !w-3 ${statusTrigger.color}`}
@@ -256,7 +272,9 @@ export function IssuePropertiesPanel(props: IssuePropertiesPanelProps) {
       value={priority}
       disabled={disabled}
       onPick={(next) => void onPriorityChange(next)}
-      trigger={
+      subtle={subtle}
+      className={subtle ? SUBTLE_HUG : undefined}
+      trigger={subtle ? undefined : 
         <Pill mode="action" disabled={disabled}>
           <PriorityIcon priority={priorityTrigger.value} className="!h-3 !w-3" />
           {priorityTrigger.label}
@@ -273,6 +291,7 @@ export function IssuePropertiesPanel(props: IssuePropertiesPanelProps) {
       selectedUserId={assigneeId}
       selectedAgentId={assigneeAgentId}
       onSelect={(next) => void onAssigneeChange(next)}
+      subtle={subtle}
     />
   )
 
@@ -282,6 +301,30 @@ export function IssuePropertiesPanel(props: IssuePropertiesPanelProps) {
       teamId={teamId}
       selectedLabelIds={selectedLabelIds}
       onToggle={onToggleLabel}
+      renderTrigger={
+        subtle
+          ? (selected) => (
+              <SubtleTrigger disabled={disabled} data-testid="labels-subtle-trigger">
+                {selected.length > 0 && (
+                  <span className="flex items-center -space-x-0.5">
+                    {selected.slice(0, 3).map((label) => (
+                      <span
+                        key={label.id}
+                        className="h-2 w-2 shrink-0 rounded-full ring-1 ring-background"
+                        style={{ backgroundColor: label.color }}
+                      />
+                    ))}
+                  </span>
+                )}
+                <span className="truncate">
+                  {selected.length > 0
+                    ? selected.map((label) => label.name).join(`, `)
+                    : `Labels`}
+                </span>
+              </SubtleTrigger>
+            )
+          : undefined
+      }
     />
   )
 
@@ -337,7 +380,8 @@ export function IssuePropertiesPanel(props: IssuePropertiesPanelProps) {
   return (
     <div
       className={cn(
-        `flex flex-wrap items-center gap-1.5 px-3 py-2`,
+        `flex flex-wrap items-center px-3 py-2`,
+        subtle ? `gap-1` : `gap-1.5`,
         props.className
       )}
     >
@@ -346,7 +390,7 @@ export function IssuePropertiesPanel(props: IssuePropertiesPanelProps) {
       {priorityControl}
       {!isSolo && assigneeControl}
       {labelControl}
-      {dueDateControl}
+      {!props.hideDueDate && dueDateControl}
       {estimateControl}
       {boardChip}
       {sourceChip}

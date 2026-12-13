@@ -1600,7 +1600,11 @@ impl SurfaceView {
         let shown = text::transform(raw, lcx.style.text_transform.as_deref()).into_owned();
         // The lines break with the measurer's `letterSpacing`.
         shaper.tracking = ts.letter_spacing.unwrap_or(0.0);
-        if lead == 0.0 && trail == 0.0 {
+        // #EXP-2696: a Tabs header always takes the row below, so a bare
+        // label centres in its (taller, maybe filled) box like one with an
+        // icon or a count.
+        let tab = owner == "Tabs" && part == Some("tab");
+        if lead == 0.0 && trail == 0.0 && !tab {
             let clamp = n.lines.filter(|l| *l > 0).map(|l| l as usize);
             let lines = if clamp == Some(1) { Rc::new(vec![shown.replace('\n', " ")]) } else { shaper.lines(&shown, &lcx.font, ts.font_size, Some(w.max(1.0))) };
             // A Table cell centres its line in the row (the web's
@@ -1632,7 +1636,10 @@ impl SurfaceView {
             // whole title), so a text within a pixel of its box never truncates.
             let need = shaper.line_width(&shown, &lcx.font, ts.font_size);
             let room = w - lead - trail;
-            let text_box = if need <= room + 1.0 { div().min_w_0().flex_1().overflow_hidden() } else { div().min_w_0().flex_1().truncate() };
+            // A tab's label hugs its text so the row centres icon + label +
+            // count together (a filled tab no longer pins its icon to the edge).
+            let text_box = if tab { div().min_w_0() } else { div().min_w_0().flex_1() };
+            let text_box = if need <= room + 1.0 { text_box.overflow_hidden() } else { text_box.truncate() };
             row = row.child(aligned(text_box, align).child(SharedString::from(text::with_paragraph_direction(&shown, lcx.rtl).into_owned())));
         }
         match (owner, part) {
@@ -2061,10 +2068,20 @@ impl SurfaceView {
         let top = self.cache.index_of(&format!("{}.above", n.id)).and_then(|i| self.frames.get(i as usize)).map_or(0.0, |f| f.h + gap);
         let rh = (h - top).max(0.0);
         let (field_x, field_y, field_w, field_h) = if lcx.str("layout") == "flat" {
-            let slot = |name: &str| self.cache.index_of(&format!("{}.{name}", n.id)).and_then(|i| self.frames.get(i as usize)).map_or(0.0, |f| f.w + gap);
+            let part = |name: &str| self.cache.index_of(&format!("{}.{name}", n.id)).and_then(|i| self.frames.get(i as usize));
+            let slot = |name: &str| part(name).map_or(0.0, |f| f.w + gap);
             let lead = slot("leading");
-            let att = if lcx.bool("attachments") { eui_core::measure::COMPOSER_ATTACH_W + gap } else { 0.0 };
-            let fw = (w - lead - slot("trailing") - att - send - gap).max(0.0);
+            // #EXP-2696: a row too narrow for `trailing` wraps it, the
+            // attach control and send onto a second line (send below the
+            // spacer the field sits on): the field spans the first line.
+            let wrapped = matches!((part("spacer"), part("sendSpace")), (Some(sp), Some(se)) if se.y > sp.y + 0.5);
+            let (fw, rh) = if wrapped {
+                let second = part("end").map_or(send, |e| e.h);
+                ((w - lead).max(0.0), (rh - second - gap).max(0.0))
+            } else {
+                let att = if lcx.bool("attachments") { eui_core::measure::COMPOSER_ATTACH_W + gap } else { 0.0 };
+                ((w - lead - slot("trailing") - att - send - gap).max(0.0), rh)
+            };
             let x = if lcx.rtl { w - lead - fw } else { lead };
             // The TEXT starts the field recipe's `paddingTop` below the row's
             // top, one line or grown (the IDE's bottom-aligned row):

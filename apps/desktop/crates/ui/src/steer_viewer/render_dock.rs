@@ -40,47 +40,23 @@ impl SteerSessionView {
         if tabs.is_empty() {
             return None;
         }
-        let mut strip = h_flex()
-            .w_full()
-            .min_w_0()
-            .flex_wrap()
-            .gap_1()
-            .items_center()
-            .py_1()
-            .child(
-                crate::surface::glass_pill(
-                    "steer-subagent-tab-main",
-                    crate::surface::PillSize::Sm,
-                    crate::surface::PillMode::Select {
-                        selected: active.is_none(),
-                    },
-                    cx,
-                )
-                .child("Main")
-                .on_click(cx.listener(|this, _: &ClickEvent, _window, cx| {
-                    this.focus_subagent(None, cx);
-                })),
-            );
-        for agent in &tabs {
-            let selected = active.as_deref() == Some(agent.subagent_id.as_str());
-            let subagent_id = agent.subagent_id.clone();
-            strip = strip.child(
-                crate::surface::glass_pill(
-                    SharedString::from(format!("steer-subagent-tab-{}", agent.subagent_id)),
-                    crate::surface::PillSize::Sm,
-                    crate::surface::PillMode::Select { selected },
-                    cx,
-                )
-                .when(!agent.done, |this| this.child(Spinner::new().icon(crate::icons::registry::UI_LOADING).xsmall()))
-                .child(SharedString::from(subagent_label(
-                    agent.title.as_deref(),
-                    &agent.agent_type,
-                )))
-                .on_click(cx.listener(move |this, _: &ClickEvent, _window, cx| {
-                    this.focus_subagent(Some(subagent_id.clone()), cx);
-                })),
-            );
-        }
+        // THE genUI Tabs: Main, then each subagent (a running one's
+        // loading glyph before its label).
+        let main = "main";
+        let headers = std::iter::once(crate::genui_tabs::TabHeader::new(main, "Main"))
+            .chain(tabs.iter().map(|agent| {
+                let header = crate::genui_tabs::TabHeader::new(agent.subagent_id.clone(), subagent_label(agent.title.as_deref(), &agent.agent_type));
+                if agent.done { header } else { header.icon("ui-loading") }
+            }))
+            .collect();
+        let this = cx.entity().downgrade();
+        let on_event = crate::genui_tabs::GenuiTabs::on_change(move |value, _, cx| {
+            let subagent_id = (value != main).then_some(value);
+            let _ = this.update(cx, |this, cx| this.focus_subagent(subagent_id, cx));
+        });
+        let strip = div().w_full().min_w_0().py_1().child(
+            crate::genui_tabs::GenuiTabs::new(format!("steer-subagent-tabs-{}", cx.entity_id()), "steer-subagent-tabs", headers, active.clone().unwrap_or_else(|| main.to_string()), on_event).render(),
+        );
         let summary = active
             .as_deref()
             .and_then(|id| self.subagents.iter().find(|agent| agent.subagent_id == id));

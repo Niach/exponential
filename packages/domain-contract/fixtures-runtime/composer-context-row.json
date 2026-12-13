@@ -1,0 +1,34 @@
+{
+  "copy": {
+    "teamTitle": "Team",
+    "deviceTitle": "Device",
+    "accountTitle": "Account",
+    "noDevice": "No device",
+    "chooseDevice": "Choose device",
+    "chooseAccount": "Choose account"
+  },
+  "searchFrom": 8,
+  "testIds": {
+    "row": "composer-context-row",
+    "start": "composer-context-start",
+    "device": "composer-context-device",
+    "account": "composer-context-account"
+  },
+  "values": {
+    "start": [
+      null,
+      "teams",
+      "team-read"
+    ],
+    "device": [
+      "pick",
+      "move",
+      "read"
+    ],
+    "account": [
+      "pick",
+      "switch",
+      "read"
+    ]
+  }
+}

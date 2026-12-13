@@ -859,6 +859,8 @@ mod tests {
             (first, desktops.create("Work").unwrap().id)
         };
         cx.update(|cx| {
+            // The new-issue page is THE New composer (#EXP-2696): it reads the theme.
+            gpui_component::init(cx);
             let store = sync::Store::open(cx, None, None);
             cx.set_global(store);
             crate::local_desktops::install(path, cx);

@@ -253,8 +253,13 @@ impl Surface {
                 let mut out = vec![];
                 if to != index {
                     let value = values[to].clone();
-                    self.local.tabs.insert(owner_id.to_string(), value.clone());
-                    out.extend(self.write_through(owner_id, "value", Value::String(value.clone())));
+                    let written = self.write_through(owner_id, "value", Value::String(value.clone()));
+                    if written.is_empty() {
+                        self.local.tabs.insert(owner_id.to_string(), value.clone());
+                    } else {
+                        self.local.tabs.remove(owner_id);
+                    }
+                    out.extend(written);
                     out.extend(self.fire(owner_id, "change", Some(json!({"value": value}))));
                 }
                 out.push(OutEvent::Relayout);

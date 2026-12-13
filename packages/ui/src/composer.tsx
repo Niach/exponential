@@ -40,9 +40,9 @@ interface ComposerProps extends React.ComponentProps<`div`> {
    *  of a tool row under it. Mirrors the IDE's `GlassComposer::inline_tools`. */
   inline?: boolean
   /** #EXP-1762: the FLAT one-line card (the session screen's reply box):
-   *  `tools` sit LEFT of the field, `submit` RIGHT, all bottom-aligned on
-   *  the field's row, so the card starts as one line and grows upward with
-   *  the input. */
+   *  `tools` sit LEFT of the field, `submit` RIGHT (never shrinking), all
+   *  bottom-aligned on the field's row, so the card starts as one line and
+   *  grows upward with the input. */
   flat?: boolean
   /** #EXP-2253 (composer-attachments.json DROP STATE): files dropped on the
    *  card, in drop order. Set = the card is a drop target: while a drag
@@ -147,8 +147,11 @@ function Composer({
       )}
       {strip}
       {flat ? (
-        <div data-layout="flat" className="flex items-end gap-1 px-1.5">
-          <div className="flex shrink-0 items-center gap-0.5 pb-1.5">{tools}</div>
+        // #EXP-2696 plan v4: ONE line at every width: the text, then `+`
+        // and send (the values sit UNDER the box, the host's row), so the
+        // text keeps the rest of the line and the actions never wrap.
+        <div data-layout="flat" className="flex items-end gap-x-1 px-1.5">
+          {tools && <div className="flex shrink-0 items-center gap-0.5 pb-1.5">{tools}</div>}
           <div className="min-w-0 flex-1">{children}</div>
           <div className="flex shrink-0 items-center gap-1 pb-1">{submit}</div>
         </div>

@@ -1,5 +1,16 @@
 package com.exponential.app.domain
 
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.put
+
 /**
  * #FEED-219: every composer's synced DRAFT. Pure and locked by
  * `fixtures/composer-draft.json` (`keys`, `unparsable`, `writes`, `fields`,
@@ -16,6 +27,8 @@ object ComposerDraft {
         Agent("agent"),
         App("app"),
         NewChat("newChat"),
+        /** #EXP-2696: THE New composer, one row per person (`new:<userId>`). */
+        New("new"),
         ;
 
         companion object {
@@ -57,4 +70,118 @@ object ComposerDraft {
      */
     fun field(field: String, edited: Boolean, local: String?, synced: String?): String =
         if (edited) field else local ?: synced ?: ""
+
+    // ── #EXP-2696: what a `new` row restores besides its text ───────────────
+
+    data class IssueState(
+        val title: String = "",
+        val teamId: String? = null,
+        val boardId: String? = null,
+        val status: String? = null,
+        val priority: Int? = null,
+        val assigneeId: String? = null,
+        val labelIds: List<String> = emptyList(),
+    )
+
+    data class Picks(
+        val deviceId: String? = null,
+        val account: String? = null,
+        val model: String? = null,
+        val effort: String? = null,
+        val repositoryId: String? = null,
+    )
+
+    /** The `state` jsonb of a `new` row; [teams] null = every team (`all`). */
+    data class State(
+        val tab: String? = null,
+        val teams: List<String>? = null,
+        val issue: IssueState? = null,
+        val picks: Picks = Picks(),
+        val attachmentIds: List<String> = emptyList(),
+        val expanded: Boolean = false,
+    ) {
+        fun toJson(): JsonObject = buildJsonObject {
+            put("tab", tab?.let(::JsonPrimitive) ?: JsonNull)
+            put("teams", teams?.let { ids -> JsonArray(ids.map(::JsonPrimitive)) } ?: JsonPrimitive("all"))
+            put(
+                "issue",
+                issue?.let { i ->
+                    buildJsonObject {
+                        put("title", i.title)
+                        put("teamId", i.teamId?.let(::JsonPrimitive) ?: JsonNull)
+                        put("boardId", i.boardId?.let(::JsonPrimitive) ?: JsonNull)
+                        put("status", i.status?.let(::JsonPrimitive) ?: JsonNull)
+                        put("priority", i.priority?.let(::JsonPrimitive) ?: JsonNull)
+                        put("assigneeId", i.assigneeId?.let(::JsonPrimitive) ?: JsonNull)
+                        put("labelIds", JsonArray(i.labelIds.map(::JsonPrimitive)))
+                    }
+                } ?: JsonNull,
+            )
+            put(
+                "picks",
+                buildJsonObject {
+                    picks.deviceId?.let { put("deviceId", it) }
+                    picks.account?.let { put("account", it) }
+                    picks.model?.let { put("model", it) }
+                    picks.effort?.let { put("effort", it) }
+                    picks.repositoryId?.let { put("repositoryId", it) }
+                },
+            )
+            put("attachmentIds", JsonArray(attachmentIds.map(::JsonPrimitive)))
+            put("expanded", expanded)
+        }
+    }
+
+    /** What the viewer has now, the clamp [restore] applies. */
+    data class Available(
+        val tabs: List<String>,
+        val teamIds: List<String>,
+        val deviceIds: List<String>,
+        val repositoryIds: List<String>,
+    )
+
+    fun emptyState(): State = State()
+
+    private fun JsonElement?.str(): String? = (this as? JsonPrimitive)?.takeIf { it.isString }?.content?.takeIf { it.isNotEmpty() }
+    private fun JsonElement?.strings(): List<String> =
+        (this as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content }.orEmpty()
+
+    /** A synced state clamped to what the viewer has now (`restoreCases`);
+     *  anything malformed = [emptyState]. */
+    fun restore(raw: JsonElement?, available: Available): State {
+        val obj = raw as? JsonObject ?: return emptyState()
+        val tab = obj["tab"].str()
+        val teams = obj["teams"].strings().filter { it in available.teamIds }
+        val p = obj["picks"] as? JsonObject ?: JsonObject(emptyMap())
+        val picks = Picks(
+            deviceId = p["deviceId"].str()?.takeIf { it in available.deviceIds },
+            account = p["account"].str(),
+            model = p["model"].str(),
+            effort = p["effort"].str(),
+            repositoryId = p["repositoryId"].str()?.takeIf { it in available.repositoryIds },
+        )
+        val issue = (obj["issue"] as? JsonObject)?.let { i ->
+            IssueState(
+                title = (i["title"] as? JsonPrimitive)?.takeIf { it.isString }?.content.orEmpty(),
+                teamId = i["teamId"].str(),
+                boardId = i["boardId"].str(),
+                status = i["status"].str(),
+                priority = (i["priority"] as? JsonPrimitive)?.takeIf { !it.isString }?.intOrNull,
+                assigneeId = i["assigneeId"].str(),
+                labelIds = i["labelIds"].strings(),
+            )
+        }
+        return State(
+            tab = tab?.takeIf { it in available.tabs },
+            teams = teams.ifEmpty { null },
+            issue = issue,
+            picks = picks,
+            attachmentIds = obj["attachmentIds"].strings(),
+            expanded = (obj["expanded"] as? JsonPrimitive)?.booleanOrNull == true,
+        )
+    }
+
+    /** A raw `state` column (jsonb as text) parsed; unparsable = null. */
+    fun parseState(raw: String?): JsonElement? =
+        raw?.let { runCatching { Json.parseToJsonElement(it) }.getOrNull() }
 }

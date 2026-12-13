@@ -60,24 +60,6 @@ final class PrimitivesConvergenceTests: XCTestCase {
         XCTAssertEqual(toned.stroke, Color.red.opacity(0.4))
     }
 
-    // MARK: - Segmented control
-
-    func testSegmentedStyleCarriesTheStripTokens() {
-        let capsule = GlassSegmentedControl<Int>.segmentedStyle(.capsule)
-        XCTAssertEqual(capsule.height, GlassSegmentedControlTokens.height)
-        XCTAssertEqual(capsule.inset, GlassSegmentedControlTokens.capsulePadding)
-        XCTAssertEqual(capsule.segmentVerticalPadding, GlassSegmentedControlTokens.segmentVerticalPadding)
-        XCTAssertEqual(capsule.trackFill, GlassSegmentedControlTokens.containerFill)
-        XCTAssertEqual(capsule.trackStroke, GlassSegmentedControlTokens.stroke)
-        XCTAssertEqual(capsule.segmentFill, GlassSegmentedControlTokens.activeFill)
-        XCTAssertEqual(capsule.horizontalPadding, 0)
-        XCTAssertTrue(capsule.capsule)
-        XCTAssertTrue(capsule.minimumHeight)
-        XCTAssertTrue(capsule.showsTrack)
-
-        XCTAssertFalse(GlassSegmentedControl<Int>.segmentedStyle(.embedded).showsTrack)
-    }
-
     // MARK: - Switch
 
     func testSwitchKeepsTheUISwitchGeometry() {

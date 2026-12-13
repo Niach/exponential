@@ -141,6 +141,21 @@ describe(`Tabs quiet (round 10 §1)`, () => {
     fireEvent.mouseDown(container.querySelectorAll<HTMLElement>(`[role="tab"]`)[1]!, { button: 0 })
     expect(events.map((e) => e.context.value)).toEqual([`b`])
   })
+
+  it(`a disabled tab is muted and refuses presses (pill and strip)`, () => {
+    for (const variant of [`pill`, `strip`]) {
+      const events: SurfaceActionEvent[] = []
+      const node = { ...tabs(variant), props: { ...tabs(variant).props, tabs: [{ label: `A`, value: `a` }, { label: `B`, value: `b`, disabled: true }] }, children: [], on: { change: { event: { name: `change` } } } } as unknown as NestedNode
+      const { container, unmount } = render(() => <ExponentialSurface root={tree(node)} theme="neutral" id={`d${variant}`} host={{ onAction: (e: SurfaceActionEvent) => void events.push(e) }} />)
+      const b = container.querySelectorAll<HTMLElement>(`[role="tab"]`)[1]!
+      expect(b.hasAttribute(`disabled`), variant).toBe(true)
+      expect(b.getAttribute(`data-xs`) ?? ``, variant).toContain(`disabled`)
+      fireEvent.mouseDown(b, { button: 0 })
+      fireEvent.click(b)
+      expect(events, variant).toEqual([])
+      unmount()
+    }
+  })
 })
 
 const content = () => document.querySelector<HTMLElement>(`[data-xui-overlay="Menu"]`)

@@ -35,6 +35,17 @@ class ComposerDrafts @Inject constructor(
                 holder.database(forAccountId = accountId).composerDraftDao().upsert(row)
             }
 
+            override suspend fun upsertState(
+                accountId: String,
+                teamId: String,
+                key: String,
+                text: String,
+                state: kotlinx.serialization.json.JsonObject,
+            ) {
+                val row = api.upsert(accountId, UpsertComposerDraftInput(teamId = teamId, key = key, text = text, state = state))
+                holder.database(forAccountId = accountId).composerDraftDao().upsert(row)
+            }
+
             override suspend fun delete(accountId: String, key: String) {
                 api.delete(accountId, key)
                 holder.database(forAccountId = accountId).composerDraftDao().deleteByKey(key)
