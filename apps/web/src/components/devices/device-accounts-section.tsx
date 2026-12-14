@@ -9,7 +9,7 @@ import {
   Pill,
   SETTINGS_LIST_CLASS,
 } from "@exp/ui"
-import { deviceIsMine, deviceIsOnline, deviceUpdateAvailable, type SteerDevice } from "@/lib/steer-devices"
+import { deviceLatestVersion, deviceIsMine, deviceIsOnline, deviceUpdateAvailable, type SteerDevice } from "@/lib/steer-devices"
 import { loginLabel, usageAge, usageState, type AgentProfileUsageRow } from "@/lib/agent-usage"
 import { addableAgents } from "@/lib/agent-account-add"
 import { loginReachable } from "@exp/domain-contract/cloud-device"
@@ -61,7 +61,7 @@ export function DeviceAccountsSection({
 
   const online = deviceIsOnline(device)
   const mine = deviceIsMine(device)
-  const latest = (device.kind === `server` ? latestVersions?.cli : latestVersions?.desktop) ?? null
+  const latest = deviceLatestVersion(device.kind, latestVersions)
   const { attention } = deviceListRow({
     online,
     mine,

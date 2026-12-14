@@ -812,6 +812,9 @@ fn device_icon(row: &domain::rows::DeviceRow, cx: &App) -> &'static str {
     if crate::cloud_device::CloudDeviceSource::view(row, cx).is_some() {
         return crate::cloud_device::kind_glyph_name();
     }
+    if row.is_phone() && row.icon.is_none() {
+        return domain::cloud_device::kind_icon("phone");
+    }
     crate::icons::device_icon_name(row.icon.as_deref(), row.is_server())
 }
 

@@ -591,6 +591,10 @@ jobs:
       - name: Build the domain core facade for the JVM unit tests
         working-directory: apps/desktop
         run: cargo build -p domain-ffi --release --locked
+      # #EXP-2746: the phone runner's facade, loaded by PhoneRunnerTest.
+      - name: Build the phone runner facade for the JVM unit tests
+        working-directory: apps/desktop
+        run: cargo build -p phone-runner-ffi --release --locked
       # #EXP-2073: the eui facade, loaded by ChatExpressTest (chat-express.json).
       - name: Build the eui facade for the JVM unit tests
         working-directory: apps/desktop

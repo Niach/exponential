@@ -20,8 +20,10 @@ import {
   deviceAgentLaunchDefaults,
   deviceAgentNotReady,
   deviceDefaultAgent,
+  isLocalAgent,
   type SteerDevice,
 } from "@/lib/steer-devices"
+import { activeLocalModel } from "@exp/domain-contract/phone-runner"
 import { CLI_DEFAULT_EFFORT } from "@/components/launch-dialog/launch-options-pane"
 import {
   accountOptionKey,
@@ -215,7 +217,7 @@ export function useLaunchOptions({
   const switchAgent = (next: string) => {
     if (next === agent) return
     setAgent(next)
-    const seed = agentSeed(next, deviceAgentLaunchDefaults(device, next))
+    const seed = deviceSeed(device, next)
     setModel(seed.model)
     setEffortValue(seed.effort === `` ? CLI_DEFAULT_EFFORT : seed.effort)
   }
@@ -245,7 +247,7 @@ export function useLaunchOptions({
       (available.includes(agent)
         ? agent
         : (available[0] ?? DEFAULT_LAUNCH_AGENT))
-    const seed = agentSeed(next, deviceAgentLaunchDefaults(device, next))
+    const seed = deviceSeed(device, next)
     setAgent(next)
     setAccountKeyState(lastUsed ? accountOptionKey(lastUsed) : undefined)
     setModel(seed.model)
@@ -381,7 +383,11 @@ export function useLaunchOptions({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, availableAgentsKey, agent])
 
-  const buildOptions = () => ({
+  // #EXP-2746 (phone-runner.json): a phone's local agent carries its model
+  // only: no account, effort, MCP servers, skills or computer use.
+  const buildOptions = (): CodingLaunchPrefs => {
+    if (isLocalAgent(agent)) return { agent, model, effort: `` }
+    return {
     agent,
     model,
     effort: effortValue === CLI_DEFAULT_EFFORT ? `` : effortValue,
@@ -400,7 +406,8 @@ export function useLaunchOptions({
     ...(pickedOption && pickedOption.agent === agent && pickedOption.id
       ? { account: pickedOption.id }
       : {}),
-  })
+    }
+  }
 
   return {
     device,
@@ -431,6 +438,14 @@ export function useLaunchOptions({
   }
 }
 
+/** EXP-437: the option seed for `agent` on `device`; #EXP-2746 a phone's
+ *  local agent starts on the model the phone has active (none = the first). */
+export function deviceSeed(device: SteerDevice | undefined, agent: string): Omit<CodingLaunchPrefs, `agent`> {
+  const seed = agentSeed(agent, deviceAgentLaunchDefaults(device, agent))
+  if (!isLocalAgent(agent)) return seed
+  return { model: activeLocalModel(device?.models) ?? seed.model, effort: `` }
+}
+
 /** EXP-872: the device's flattened logins, or — for a machine that reports
  * no profile at all (a build before profiles, a heartbeat not landed yet) —
  * one UNPINNED option (id ``, no `account` sent) per runnable agent,
@@ -440,6 +455,8 @@ export function accountOptionsOf(
   device: SteerDevice | undefined
 ): AccountOption[] {
   if (!device) return []
+  // #EXP-2746: a phone's local agent has no login.
+  if (deviceAgentIds(device).every(isLocalAgent)) return []
   const flat = flattenAccounts(device)
   if (flat.length > 0) return flat
   const agents = deviceAgentIds(device)

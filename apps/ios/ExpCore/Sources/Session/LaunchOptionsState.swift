@@ -56,9 +56,10 @@ public final class LaunchOptionsState {
     /// one means the machine can run nothing (EXP-409) — such devices never
     /// reach the candidate pool, so the claude fallback only covers the
     /// no-device case.
+    /// #EXP-2746: a phone's = its `local` agent.
     public func availableAgents(for device: SteerDevice?) -> [String] {
         let supported = device?.agentIds ?? ["claude"]
-        let ordered = DomainContract.codingAgentValues.filter { supported.contains($0) }
+        let ordered = LaunchVocabulary.launchAgentValues.filter { supported.contains($0) }
         return ordered.isEmpty ? ["claude"] : ordered
     }
 
@@ -135,9 +136,12 @@ public final class LaunchOptionsState {
 
     /// The per-agent half: reset to [value]'s static defaults, then overlay
     /// what the machine advertises FOR THAT AGENT.
+    /// #EXP-2746: a phone's local agent starts on the model the phone has
+    /// active (none = the first), web `deviceSeed`.
     private func applyAgentDefaults(for value: String, device: SteerDevice?) {
         let advertised = device?.agentDefaults(for: value)
-        model = Self.seedModel(advertised?.model, for: value)
+        let active = LaunchVocabulary.isLocalAgent(value) ? PhoneRunnerSpec.activeModel(device?.models) : nil
+        model = Self.seedModel(active ?? advertised?.model, for: value)
         effort = Self.seedEffort(advertised?.effort, for: value)
         account = ""
     }
@@ -170,6 +174,10 @@ public final class LaunchOptionsState {
     /// composer with no picker at all would hide which agent starts. Its id is
     /// blank: the start names no account.
     public func accountOptions(on device: SteerDevice?) -> [AccountOption] {
+        // #EXP-2746: a phone's local agent has no login.
+        if let device, !device.agentIds.isEmpty, device.agentIds.allSatisfy(LaunchVocabulary.isLocalAgent) {
+            return []
+        }
         let options = AccountOptions.flatten(
             accounts: device?.agentAccounts,
             usage: device?.agentUsage,
@@ -212,7 +220,10 @@ public final class LaunchOptionsState {
     /// The chosen options in `sessions.send` form — shared by every new
     /// session (chat, agent, child).
     public func buildOptions() -> SessionLaunchOptions {
-        SessionLaunchOptions(
+        // #EXP-2746 (phone-runner.json): a phone's local agent carries its
+        // model only: no account, effort, MCP servers, skills or computer use.
+        if isLocal { return SessionLaunchOptions(cli: agent, model: wireModel) }
+        return SessionLaunchOptions(
             cli: agent,
             // EXP-1158: the picked id VERBATIM; blank (or a legacy `system`)
             // = unnamed = the machine's last used login.
@@ -233,6 +244,9 @@ public final class LaunchOptionsState {
             skillIds: skillIds.isEmpty ? nil : skillIds
         )
     }
+
+    /// #EXP-2746: the picked agent is a phone's on-device one.
+    public var isLocal: Bool { LaunchVocabulary.isLocalAgent(agent) }
 
     /// The model as the wire carries it: always a contract value for the
     /// agent (no blank, ever).

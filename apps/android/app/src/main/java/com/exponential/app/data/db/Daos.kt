@@ -422,6 +422,10 @@ abstract class SessionDao(private val db: RoomDatabase) {
     @Query("SELECT * FROM sessions WHERE id = :id LIMIT 1")
     abstract suspend fun getById(id: String): SessionEntity?
 
+    // #EXP-2746: the live sessions a phone runner runs (its pickup's input).
+    @Query("SELECT * FROM sessions WHERE device_id = :deviceId AND cli = :cli AND status != 'ended' ORDER BY created_at, id")
+    abstract fun observeOnDevice(deviceId: String, cli: String): Flow<List<SessionEntity>>
+
     // #EDE-114 (chat-store.json `catchUp`): the chats the catch-up walks, every
     // session on a device, without its title or digest.
     @Query("SELECT id, root_id, device_id, updated_at, busy FROM sessions WHERE device_id != ''")
@@ -594,6 +598,10 @@ abstract class MessageDao {
     @Query("SELECT * FROM messages ORDER BY created_at, id")
     abstract fun rawObserveAll(): Flow<List<MessageEntity>>
     fun observeAll(): Flow<List<MessageEntity>> = rawObserveAll().openedMessages()
+
+    // #EXP-2746: a phone runner's read of its sessions' lines (raw: it opens them itself).
+    @Query("SELECT * FROM messages WHERE session_id IN (:sessionIds) ORDER BY created_at, id")
+    abstract suspend fun bySessions(sessionIds: List<String>): List<MessageEntity>
 
     // #EXP-1730: a session's chat = the messages keyed to it
     // (`messages.session_id`).

@@ -21,6 +21,8 @@ public enum DeviceIconDisplay {
         switch kind {
         case "server": return AppIcons.uiServer
         case "cloud": return AppIcons.uiCloud
+        // #EXP-2746: a phone wears `smartphone`.
+        case "phone": return CloudDevice.kindIcon("phone")
         default: return AppIcons.uiDevice
         }
     }

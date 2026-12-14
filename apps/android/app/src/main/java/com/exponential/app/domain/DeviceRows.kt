@@ -111,7 +111,9 @@ private fun parseStringList(raw: String?): List<String>? =
  * empty one "nothing runnable", and collapsing the two would relax the gate.
  */
 private fun parseAgentList(raw: String?): List<String>? =
-    parseStringList(raw)?.filter(AgentUsagePresentation::isContractAgent)
+    // #EXP-2746: a phone's `local` agent is one this build runs too
+    // (SteerDevice.runnableAgents keeps it to phones).
+    parseStringList(raw)?.filter { AgentUsagePresentation.isContractAgent(it) || it in DomainContract.localAgentValues }
 
 /** The stored `launch_defaults` jsonb object → the shared DTO; null/bad = null.
  *  EXP-849: a retired agent's defaults (and a `defaultAgent` naming one) drop

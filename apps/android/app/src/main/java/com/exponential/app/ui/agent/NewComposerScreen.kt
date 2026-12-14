@@ -35,6 +35,8 @@ import com.exponential.app.domain.AgentComposerPrompt
 import com.exponential.app.domain.ComposerDraft
 import com.exponential.app.domain.ComposerMenu
 import com.exponential.app.domain.ComposerMenuConditions
+import com.exponential.app.domain.ComposerContextRow
+import com.exponential.app.domain.LocalLaunch
 import com.exponential.app.domain.ComposerMenuRowId
 import com.exponential.app.domain.ComposerMenuSurface
 import com.exponential.app.domain.FeedbackStates
@@ -198,11 +200,12 @@ fun NewComposerScreen(
     val allTabs = tabs.visible + tabs.overflow
     val selected = allTabs.firstOrNull { it.value == tabs.selected } ?: allTabs.first()
     val selectedAgent = selected.id?.takeIf { selected.kind == NewComposer.TabKind.Agent }?.let { id -> agents.firstOrNull { it.agentId == id } }
-    val tabIcons = remember(allTabs, agents) {
+    val tabIcons = remember(allTabs, agents, candidateDevices) {
         allTabs.associate { tab ->
             tab.value to when (tab.kind) {
                 NewComposer.TabKind.Issue -> NewComposerGlyphs.ISSUE
-                NewComposer.TabKind.Device -> NewComposerGlyphs.DEVICE
+                // #EXP-2746: a phone's tab wears `smartphone`.
+                NewComposer.TabKind.Device -> if (candidateDevices.orEmpty().any { it.deviceId == tab.id && it.isPhone }) NewComposerGlyphs.PHONE else NewComposerGlyphs.DEVICE
                 NewComposer.TabKind.Agent -> agents.firstOrNull { it.agentId == tab.id }
                     ?.let { if (it.assistant) NewComposerGlyphs.ASSISTANT else it.icon.ifEmpty { NewComposerGlyphs.AGENT } }
                     ?: NewComposerGlyphs.AGENT
@@ -789,7 +792,9 @@ fun NewComposerScreen(
             }
             NewComposer.TabKind.Device -> {
                 val accountOptions = accountOptionsFor(device, availableAgentsFor(device))
-                row.fields.forEach { field ->
+                // #EXP-2746 (phone-runner.json): a phone's local agent runs
+                // on its model alone: no repository, no account value.
+                deviceTabFields(row.fields, launch.agent).forEach { field ->
                     when (field.id) {
                         "repository" -> NewComposerField(
                             id = "repository",
@@ -799,10 +804,14 @@ fun NewComposerScreen(
                             onChange = { raw -> if (raw.isNotEmpty()) viewModel.setChatRepo(raw) },
                         )
                         "model" -> {
-                            val options = modelOptionsFor(launch.agent)
+                            // #EXP-2746: a phone's local models, each disabled
+                            // until the phone holds it.
+                            val choices = if (LocalLaunch.isLocalAgent(launch.agent)) LocalLaunch.modelChoices(device?.models) else null
+                            val options = choices?.map { it.value } ?: modelOptionsFor(launch.agent)
+                            val disabled = choices.orEmpty().filter { it.disabled }.map { it.value }.toSet()
                             NewComposerField(
                                 id = "model",
-                                props = remember(options, launch.model, launch.effort, launch.agent) { modelEffortProps(launch.agent, options, launch.model, launch.effort) },
+                                props = remember(options, disabled, launch.model, launch.effort, launch.agent) { modelEffortProps(launch.agent, options, launch.model, launch.effort, disabled) },
                                 onChange = { raw ->
                                     val (model, effort) = modelEffortChange(raw)
                                     if (model.isNotEmpty()) {
@@ -844,7 +853,9 @@ fun NewComposerScreen(
         val agentTab = selected.kind == NewComposer.TabKind.Agent
         NewComposerPlusMenu(
             surface = if (temporary) ComposerMenuSurface.Launch else ComposerMenuSurface.Agent,
-            conditions = ComposerMenuConditions(
+            // #EXP-2746: a phone's local agent has no MCP servers, skills,
+            // computer use or repository (its Effort is gone already).
+            conditions = LocalLaunch.conditions(ComposerMenuConditions(
                 temporary = temporary,
                 mcp = chatTab && mcpServers.isNotEmpty(),
                 mcpPick = chatTab,
@@ -856,7 +867,7 @@ fun NewComposerScreen(
                 },
                 computerUsePick = chatTab,
                 prompts = chatTab && teamPrompts.isNotEmpty(),
-            ),
+            ), if (temporary) launch.agent else ""),
             codex = launch.agent == "codex",
             effortValue = effortLabel(launch.effort),
             mcpValue = mcpPickValue(mcpServerIds.size),
@@ -999,10 +1010,10 @@ private fun tidySeparators(rows: List<com.exponential.app.domain.ComposerMenuEnt
  * model, a row per effort (the CLI default first); the trigger reads
  * `Opus · High`. Value = `model|effort`; an agent with no efforts = models only.
  */
-internal fun modelEffortProps(cli: String, models: List<String>, model: String, effort: String) =
+internal fun modelEffortProps(cli: String, models: List<String>, model: String, effort: String, disabled: Set<String> = emptySet()) =
     effortValuesFor(cli).let { efforts ->
         if (efforts.isEmpty()) {
-            fieldSelectProps("model", MODEL_LABEL, model, models.map { FieldOption(modelLabel(it), it) })
+            fieldSelectProps("model", MODEL_LABEL, model, models.map { FieldOption(modelLabel(it), it, disabled = it in disabled) })
         } else {
             fieldSelectProps(
                 name = "model",
@@ -1016,12 +1027,27 @@ internal fun modelEffortProps(cli: String, models: List<String>, model: String, 
                             value = "$m|$e",
                             section = modelLabel(m),
                             selectedLabel = if (e.isEmpty()) modelLabel(m) else "${modelLabel(m)} · ${effortLabel(e)}",
+                            disabled = m in disabled,
                         )
                     }
                 },
             )
         }
     }
+
+/**
+ * #EXP-2746 (phone-runner.json): a device tab's bottom-row fields for
+ * [agent]. A phone's local agent runs on no repository (composer-menu.json
+ * `repositories`) and has no login (composer-context-row.json `local`: no
+ * account value): its row is the model alone (web `deviceTabFields`).
+ */
+internal fun deviceTabFields(fields: List<NewComposer.Field>, agent: String): List<NewComposer.Field> {
+    if (!LocalLaunch.isLocalAgent(agent)) return fields
+    val row = ComposerContextRow.contextRow(
+        ComposerContextRow.Input(ComposerContextRow.Surface.Launch, ComposerContextRow.Recipient.Temporary, local = true),
+    )
+    return fields.filter { it.id != "repository" && !(it.id == "account" && row.account == null) }
+}
 
 /** A model + effort Select's change: (model, effort); a bare model = no effort. */
 internal fun modelEffortChange(raw: String): Pair<String, String> =

@@ -51,6 +51,39 @@ class MessageSnapshot @Inject constructor(
         return row
     }
 
+    /**
+     * #EXP-2746: the messages of the sessions [sessionIds] (a phone runner's
+     * turn input and its earlier lines), [pendingOnly] = only the person's
+     * lines not consumed yet. Stored like [fetch]; throws on a failed read.
+     */
+    suspend fun sessions(accountId: String, sessionIds: Collection<String>, pendingOnly: Boolean): List<MessageEntity> {
+        val ids = sessionIds.distinct().sorted()
+        if (ids.isEmpty()) return emptyList()
+        val account = auth.accounts.value.firstOrNull { it.id == accountId } ?: return emptyList()
+        val token = account.token ?: return emptyList()
+        val out = mutableListOf<MessageEntity>()
+        for (chunk in ids.chunked(50)) {
+            val list = chunk.indices.joinToString(", ") { "\$${it + 1}" }
+            val where = "\"session_id\" IN ($list)" +
+                if (pendingOnly) " AND \"consumed_at\" IS NULL AND \"author_kind\" = 'user'" else ""
+            val params = kotlinx.serialization.json.JsonObject(chunk.withIndex().associate { (i, id) -> "${i + 1}" to kotlinx.serialization.json.JsonPrimitive(id) })
+            val response = client.get("${account.instanceUrl.trimEnd('/')}$PATH") {
+                header("Authorization", "Bearer $token")
+                parameter("offset", INITIAL_OFFSET)
+                parameter("log", "changes_only")
+                parameter("subset__where", where)
+                parameter("subset__params", params.toString())
+            }
+            if (!response.status.isSuccess()) throw IOException("message snapshot ${response.status.value}")
+            out += rows(json, response.bodyAsText())
+        }
+        if (out.isNotEmpty()) {
+            val dao = dbs.database(accountId).messageDao()
+            for (row in out) dao.upsert(row)
+        }
+        return out
+    }
+
     internal companion object {
         const val PATH = "/api/shapes/messages"
 

@@ -435,7 +435,8 @@ extension AgentSessionView {
         let devices = await DeviceQueries.onlineStartTargets(
             db: deps.db, accountId: accountId, teamId: teamId, userId: deps.auth.userId
         )
-        return devices.filter(\.hasRunnableAgent).map {
+        // #EXP-2746: a phone runs only the launch composer's `local` agent.
+        return devices.filter { $0.hasRunnableAgent && !$0.isPhone }.map {
             SuggestionOptionsSheet.Device(
                 id: $0.deviceId, name: $0.deviceLabel, icon: DeviceIconDisplay.iconName(for: $0)
             )

@@ -497,6 +497,9 @@ class AgentSessionViewModel @AssistedInject constructor(
         auth.userId,
     ) { row, device, steerDevice, userId ->
         if (row == null) return@combine SessionAccountSwitchState()
+        // #EXP-2746: a phone's local agent has no login: nothing to switch
+        // (no composer row, no usage-wall switch, no usage-sheet rows).
+        if (com.exponential.app.domain.LocalLaunch.isLocalAgent(row.cli)) return@combine SessionAccountSwitchState(agent = row.cli)
         SessionAccountSwitchState(
             options = SessionAccountSwitch.options(
                 AgentUsagePresentation.parseAccounts(device?.agentAccounts),

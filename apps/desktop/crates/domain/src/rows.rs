@@ -553,6 +553,11 @@ impl DeviceRow {
         self.kind.as_deref() == Some("server")
     }
 
+    /// #EXP-2746: a phone running sessions with its on-device model.
+    pub fn is_phone(&self) -> bool {
+        self.kind.as_deref() == Some("phone")
+    }
+
     /// FEED-33: shared with at least one team.
     pub fn is_shared(&self) -> bool {
         !self.shared_team_ids.is_empty()

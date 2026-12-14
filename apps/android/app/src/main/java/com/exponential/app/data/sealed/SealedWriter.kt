@@ -385,6 +385,20 @@ class SealedWriter @Inject constructor(
             )
         }
 
+    /**
+     * #EXP-2746 (phone-runner.json): a phone runner's `sessions.reply` body
+     * into the tree [rootId], sealed with that tree's key (the root row's,
+     * else the server's) as [prepareSealedSend] seals; a `clear_tree` root
+     * takes it in clear (#EDE-97). No key = refused: nothing leaves.
+     */
+    suspend fun sealReply(accountId: String, rootId: String, text: String): String = withContext(Dispatchers.IO) {
+        val root = dbs.database(accountId).sessionDao().getById(rootId)
+        if (root?.clearTree == true) return@withContext text
+        val key = root?.sealPublicKey?.let { k -> root.sealEpoch?.let { PublicTreeKey(k, it) } } ?: publicKey(accountId, rootId)
+        val allowedKey = key?.let { allowed(accountId, rootId, it) } ?: throw TrpcException(LOCKED_SEND)
+        crypto.sealBody(allowedKey.publicKey, allowedKey.epoch, text)
+    }
+
     private suspend fun mentionIds(db: ExponentialDatabase, text: String): List<String> {
         val emails = SealedWrite.mentionEmails(text)
         if (emails.isEmpty()) return emptyList()

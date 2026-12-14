@@ -224,13 +224,24 @@ public enum NewComposer {
 
     /// The bottom row under the text for the selected tab. `assistant` =
     /// the Assistant (its device and account are its own); `pinsModel` = an
-    /// agent whose definition pins a model.
-    public static func composerBottomRow(kind: TabKind, assistant: Bool = false, pinsModel: Bool = false) -> BottomRow {
+    /// agent whose definition pins a model. #EXP-2746 (phone-runner.json,
+    /// composer-context-row.json `local`): `local` = the device tab is a
+    /// phone running its on-device agent: no login and no repository, so
+    /// its row is the Model alone (the models it holds; no effort).
+    public static func composerBottomRow(
+        kind: TabKind, assistant: Bool = false, pinsModel: Bool = false, local: Bool = false
+    ) -> BottomRow {
         switch kind {
         case .issue:
             return BottomRow(fields: issueFields.map { Field(id: $0, mode: .pick) }, action: .create)
         case .device:
-            return BottomRow(fields: deviceFields.map { Field(id: $0, mode: .pick) }, action: .send)
+            // The account follows the context row's rule (a null = no value);
+            // a local agent runs on no repository (composer-menu.json).
+            let account = ComposerContextRow.contextRow(.init(surface: .launch, recipient: .temporary, local: local)).account
+            let ids = deviceFields.filter { id in
+                !(local && id == .repository) && !(id == .account && account == nil)
+            }
+            return BottomRow(fields: ids.map { Field(id: $0, mode: .pick) }, action: .send)
         case .agent:
             return BottomRow(
                 fields: agentFields.map { Field(id: $0, mode: $0 == .model && !pinsModel ? .pick : .read) },

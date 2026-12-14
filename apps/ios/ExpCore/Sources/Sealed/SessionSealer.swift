@@ -250,6 +250,29 @@ public final class SessionSealer: @unchecked Sendable {
         )
     }
 
+    /// #EXP-2746 (phone-runner.json): the body of the phone runner's
+    /// `sessions.reply` into `sessionId`: sealed to its tree's key, in clear
+    /// only in a clear tree (no silent plaintext); nil = not sealable now.
+    public func replyBody(accountId: String, sessionId: String, text: String) async -> String? {
+        let root = read(accountId) { db -> SealRoot? in
+            guard let session = try SessionEntity.fetchOne(db, key: sessionId),
+                  let root = try SessionEntity.fetchOne(db, key: session.rootId) else { return nil }
+            return SealRoot(
+                id: root.id, teamId: root.teamId, deviceId: root.deviceId, shared: root.shared, key: root.sealKey,
+                clearTree: root.clearTree, scopeTeamIds: root.scopeTeamIds
+            )
+        }
+        guard let root else { return nil }
+        if root.clearTree { return text }
+        guard crypto.isAvailable, let key = await holder.sealKey(
+            accountId: accountId, rootId: root.id, known: root.key, teamId: root.teamId,
+            deviceIds: deviceIds(accountId: accountId, steerDeviceId: root.deviceId), shared: root.shared
+        ), await holder.sealAllowed(accountId: accountId, rootId: root.id, key: key),
+              let sealed = try? crypto.sealBody(treePublicKey: key.publicKey, epoch: key.epoch, text: text),
+              SealedEnvelope.isSealedBody(sealed) else { return nil }
+        return sealed
+    }
+
     /// The server answered a send: a root started with our key holds it now.
     public func completed(_ prepared: PreparedSend, result: SessionsSendResult) async {
         await sending.completed(prepared, result: result)

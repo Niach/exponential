@@ -127,11 +127,16 @@ final class NewComposerModel {
         return chat.candidateDevices.first { $0.deviceId == id }
     }
 
+    /// #EXP-2746 (phone-runner.json): the device tab is a phone running its
+    /// on-device `local` agent: no account, repository or effort.
+    var isLocal: Bool { kind == .device && (selectedDevice?.isPhone == true || chat.launch.isLocal) }
+
     var bottomRow: NewComposer.BottomRow {
         NewComposer.composerBottomRow(
             kind: kind,
             assistant: selectedAgent?.isAssistant == true,
-            pinsModel: selectedAgent.map { !$0.isAssistant && $0.defaults.model != nil } ?? false
+            pinsModel: selectedAgent.map { !$0.isAssistant && $0.defaults.model != nil } ?? false,
+            local: isLocal
         )
     }
 
@@ -308,11 +313,12 @@ final class NewComposerModel {
             issue: issueState,
             picks: ComposerDraft.State.Picks(
                 deviceId: kind == .device ? NewComposer.targetId(selected) : nil,
-                account: launch.account.isEmpty ? nil : launch.account,
+                // #EXP-2746: a phone's local agent has no login, effort or repository.
+                account: launch.account.isEmpty || isLocal ? nil : launch.account,
                 model: kind == .agent ? agentModelPick : launch.model,
                 effort: kind == .agent ? agentEffortPick
-                    : launch.effort == LaunchVocabulary.cliDefault ? nil : launch.effort,
-                repositoryId: chat.repoPick
+                    : launch.effort == LaunchVocabulary.cliDefault || isLocal ? nil : launch.effort,
+                repositoryId: isLocal ? nil : chat.repoPick
             ),
             // Picked files stay only while the composer is open (they upload
             // at the send).

@@ -31,7 +31,11 @@ struct AppAgentSlotGroup: View {
             allDevices.map { (deviceId: $0.deviceId, sharedTeamIds: $0.sharedTeamIds) },
             teamId: agent.teamId
         ))
-        return allDevices.filter { ids.contains($0.deviceId) || $0.deviceId == draft.deviceId }
+        // #EXP-2746: never a phone (it runs only the launch composer's
+        // `local`), unless it is the bound slot.
+        return allDevices.filter {
+            (ids.contains($0.deviceId) && !$0.isPhone) || $0.deviceId == draft.deviceId
+        }
     }
 
     private var device: SteerDevice? {

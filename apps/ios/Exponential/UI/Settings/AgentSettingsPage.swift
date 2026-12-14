@@ -245,7 +245,9 @@ final class AgentSettingsDraft {
             boundId: boundId,
             assistant: assistant
         ))
-        return all.filter { ids.contains($0.deviceId) }
+        // #EXP-2746: a phone runs only the launch composer's `local` agent,
+        // never an agent definition (a bound one stays, naming itself).
+        return all.filter { ids.contains($0.deviceId) && (!$0.isPhone || $0.deviceId == boundId) }
     }
 }
 
@@ -378,7 +380,8 @@ struct AgentSettingsPage: View {
             draft.seedNew()
             // EXP-622: the caller's default machine, else the first one.
             // #EXP-2466: a pickable cloud device (a send wakes it) counts.
-            let pool = devices.filter { cloudSource.presence($0).pickable && $0.hasRunnableAgent }
+            // #EXP-2746: never a phone (it runs only the launch composer's `local`).
+            let pool = devices.filter { cloudSource.presence($0).pickable && $0.hasRunnableAgent && !$0.isPhone }
             draft.deviceId = (pool.first(where: \.isDefaultDevice) ?? pool.first)?.deviceId
             draft.snapshotBaseline()
             return

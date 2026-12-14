@@ -58,7 +58,9 @@ private fun AppAgentSlotBody(editable: Boolean, viewModel: AgentSettingsViewMode
     var accountKey by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(row.deviceId) { slot = row.deviceId.takeIf { it.isNotEmpty() } }
 
-    val all = teamDevices.orEmpty()
+    // #EXP-2746: never a phone (it runs only the launch composer's
+    // `local`), unless it is the bound slot.
+    val all = com.exponential.app.domain.LocalLaunch.withoutPhones(teamDevices.orEmpty(), row.deviceId.takeIf { it.isNotEmpty() })
     val rows = Apps.AgentSlot.rows(
         all.map { Apps.AgentSlot.Device(it.deviceId, it.pickable, row.teamId in it.sharedTeamIds) },
     )

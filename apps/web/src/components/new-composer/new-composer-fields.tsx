@@ -5,7 +5,15 @@ import { GenuiSelect } from "@/components/genui-select"
 import { CONTEXT_COPY } from "@/components/composer-context-row"
 import { ScopePicker } from "@/components/scope-picker"
 import { IssuePropertiesPanel } from "@/components/issue-properties-panel"
-import { CLI_DEFAULT_EFFORT, effortLabel, modelChoices, modelLabel } from "@/components/launch-dialog/launch-options-pane"
+import { contextRow } from "@exp/domain-contract/composer-context-row"
+import {
+  CLI_DEFAULT_EFFORT,
+  deviceModelChoices,
+  effortLabel,
+  modelChoices,
+  modelLabel,
+} from "@/components/launch-dialog/launch-options-pane"
+import { isLocalAgent, type SteerDevice } from "@/lib/steer-devices"
 import { TeamStatusesProvider } from "@/hooks/use-team-statuses"
 import { useTeamUsers } from "@/hooks/use-team-data"
 import { useMyAgentConversation } from "@/hooks/use-agent-row"
@@ -236,7 +244,7 @@ function DeviceFields({ model, fields, disabled }: { model: NewComposerModel; fi
         placeholder: modelEffortLabel(current, effort),
         value: `${current}|${effort}`,
         disabled,
-        options: modelEffortOptions(launch.agent),
+        options: modelEffortOptions(launch.agent, launch.device),
         onChange: (value) => {
           const [model, picked] = value.split(`|`)
           if (model) launch.setModel(model)
@@ -262,7 +270,23 @@ function DeviceFields({ model, fields, disabled }: { model: NewComposerModel; fi
       },
     ],
   }
-  return <>{fields.flatMap((field) => (picks[field.id] ?? []).map((pick) => <FieldSelect key={pick.id} pick={pick} />))}</>
+  return (
+    <>
+      {deviceTabFields(fields, launch.agent).flatMap((field) =>
+        (picks[field.id] ?? []).map((pick) => <FieldSelect key={pick.id} pick={pick} />)
+      )}
+    </>
+  )
+}
+
+/** #EXP-2746 (phone-runner.json): a device tab's fields for `agent`. A
+ *  phone's local agent has no login (composer-context-row.json `local`:
+ *  no account value) and runs on no repository (composer-menu.json
+ *  `repositories`): its row is the model alone. */
+export function deviceTabFields<T extends { id: string }>(fields: readonly T[], agent: string): T[] {
+  if (!isLocalAgent(agent)) return [...fields]
+  const row = contextRow({ surface: `launch`, recipient: `temporary`, local: true })
+  return fields.filter((field) => field.id !== `repository` && !(field.id === `account` && row.account === null))
 }
 
 /** A device's model + effort row label: `Opus · High`; the CLI default
@@ -272,10 +296,17 @@ export function modelEffortLabel(model: string, effort: string): string {
   return effort === CLI_DEFAULT_EFFORT ? label : `${label} · ${effortLabel(effort)}`
 }
 
-/** Every model × effort of `agent` as one Select's rows (`model|effort`). */
-export function modelEffortOptions(agent: string): FieldOption[] {
+/** Every model × effort of `agent` as one Select's rows (`model|effort`).
+ *  #EXP-2746: on a phone (`device`), a local model it does not hold is a
+ *  disabled row (`deviceModelChoices`); the local agent has no effort, so
+ *  one row per model. */
+export function modelEffortOptions(agent: string, device?: Pick<SteerDevice, `models`>): FieldOption[] {
   const efforts = [CLI_DEFAULT_EFFORT, ...agentEffortValues(agent)]
-  return modelChoices(agent).flatMap((choice) =>
-    efforts.map((effort) => ({ value: `${choice.value}|${effort}`, label: modelEffortLabel(choice.value, effort) })),
+  return deviceModelChoices(agent, device).flatMap((choice) =>
+    efforts.map((effort) => ({
+      value: `${choice.value}|${effort}`,
+      label: modelEffortLabel(choice.value, effort),
+      ...(choice.disabled ? { disabled: true } : {}),
+    })),
   )
 }

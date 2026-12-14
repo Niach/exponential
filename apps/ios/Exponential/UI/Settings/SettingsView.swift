@@ -132,6 +132,8 @@ struct SettingsListView: View {
                     if SettingsDialog.searchWords(query).isEmpty {
                         ForEach(SettingsDialog.groups(viewer)) { group($0) }
                         serversSection
+                        // #EXP-2746 (phone-runner.json UI): This phone.
+                        ThisPhoneSection()
                         deviceSection
                     } else {
                         results

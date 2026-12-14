@@ -257,14 +257,19 @@ public enum ComposerMenu {
 
     /// The rows the "+" of `surface` shows under `conditions`, separators
     /// tidied (never leading, trailing or doubled).
-    public static func composerMenuLayout(_ conditions: Conditions, surface: Surface) -> [Entry] {
+    /// `hidden` = rows whose picker binds to nothing (#EXP-2746: Effort for
+    /// an agent without efforts, a phone's `local`), dropped before the tidy.
+    public static func composerMenuLayout(
+        _ conditions: Conditions, surface: Surface, hidden: Set<RowId> = []
+    ) -> [Entry] {
         var out: [Entry] = []
         for row in rows {
             guard let row else {
                 if let last = out.last, last != .separator { out.append(.separator) }
                 continue
             }
-            guard row.surfaces.contains(surface), row.when.allSatisfy(conditions.holds) else { continue }
+            guard row.surfaces.contains(surface), row.when.allSatisfy(conditions.holds),
+                  !hidden.contains(row.id) else { continue }
             out.append(.row(row))
         }
         while out.last == .separator { out.removeLast() }

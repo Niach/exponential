@@ -207,8 +207,8 @@
     ]
   },
   "deviceKind": {
-    "$comment": "devices.kind (a varchar, register writes it): desktop = the desktop app, server = the headless `exponential` daemon, cloud = the daemon inside a cloud device's VM (#EXP-2362, fixtures/cloud-device.json; its default icon is `cloud`, never pickable).",
-    "values": ["desktop", "server", "cloud"]
+    "$comment": "devices.kind (a varchar, register writes it): desktop = the desktop app, server = the headless `exponential` daemon, cloud = the daemon inside a cloud device's VM (#EXP-2362, fixtures/cloud-device.json; its default icon is `cloud`, never pickable), phone = the iOS or Android app running sessions with its on-device model (#EXP-2746: agent `localAgent`, cap `local-model`; default icon `smartphone`).",
+    "values": ["desktop", "server", "cloud", "phone"]
   },
   "commentKind": {
     "values": ["regular"]
@@ -472,6 +472,14 @@
   "codexModel": {
     "$comment": "#EXP-2312: what codex offers a ChatGPT account (model/list); gpt-5.6-sol is refused there (model_not_in_accessible_catalog). Session ceece8e3 (2026-12-12): codex 0.177.3's model/list, newest first, plus gpt-5.6-terra (hidden from that list now but still served, kept for those who picked it); an older codex lacks gpt-6.3-astra, hence MIN_CODEX_ACP_VERSION 0.177.1. The device still checks every pick against its codex's live list and keeps codex's own default for one it does not offer.",
     "values": ["gpt-6.3-astra", "gpt-6.2-sol", "gpt-6.2-astra", "gpt-6.1-terra", "gpt-6.1-sol", "gpt-6-astra", "gpt-6-sol", "gpt-6-luna", "gpt-5.6-terra", "gpt-5.6-luna"]
+  },
+  "localAgent": {
+    "$comment": "#EXP-2746: the agent of a phone's sessions (`sessions.cli`, a phone's `devices.agents`): the on-device model through apps/desktop/crates/phone-runner. Never a coding agent: no login, usage, effort, MCP or skills.",
+    "values": ["local"]
+  },
+  "localModel": {
+    "$comment": "#EXP-2746: the local agent's models, phone-runner's pinned catalog ids (crates/phone-runner/src/catalog.rs, the same order). A phone reports what it holds as `llm.<id>` items of `devices.models`.",
+    "values": ["qwen3.5-2b", "qwen3.5-0.8b"]
   },
   "codexEffort": {
     "$comment": "#EXP-2312: codex's supportedReasoningEfforts (no model offers minimal); an effort the picked model lacks becomes its default on the device. Session ceece8e3: codex 0.177.3 adds ultra (every 6.x but gpt-6-luna). Its persistent effort (gpt-6.3-astra only, 24h turns) is NOT offered yet (#EXP-2736).",

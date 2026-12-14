@@ -62,7 +62,10 @@ import {
   deviceIsOnline,
   deviceUpdateAvailable,
   type SteerDevice,
+  deviceLatestVersion,
+  deviceIsPhone,
 } from "@/lib/steer-devices"
+import { PHONE_RUNNER } from "@exp/domain-contract/phone-runner"
 import { useNow } from "@/hooks/use-now"
 import { AddDeviceDialog } from "@/components/add-device-dialog"
 import {
@@ -432,8 +435,7 @@ function DeviceCard({
   // EXP-409: a device with nothing runnable greys out; EXP-1196: the doctor
   // report decides when the device sends one.
   const runnable = deviceReadyForRuns(device)
-  const latest =
-    (device.kind === `server` ? latestVersions?.cli : latestVersions?.desktop) ?? null
+  const latest = deviceLatestVersion(device.kind, latestVersions)
   const outdated = deviceUpdateAvailable(device.version, latest)
   const logins = useDeviceLogins(device)
   const row = deviceListRow({
@@ -610,15 +612,23 @@ function DeviceCard({
           <span aria-hidden className="size-7 shrink-0" />
         )}
       </div>
-      <div data-slot="device-logins" className="empty:hidden">
-        <DeviceAccountIcons
-          device={device}
-          rows={logins}
-          attention={row.attention}
-          now={now}
-          readOnly={readOnly}
-        />
-      </div>
+      {deviceIsPhone(device) ? (
+        // #EXP-2746 (phone-runner.json): a phone has no logins; its doctor
+        // item's status line (`statusCopy`) stands in.
+        <div data-slot="device-phone-status" className="empty:hidden text-xs text-muted-foreground">
+          {device.doctor?.items.find((item) => item.key === PHONE_RUNNER.doctor.key)?.detail ?? null}
+        </div>
+      ) : (
+        <div data-slot="device-logins" className="empty:hidden">
+          <DeviceAccountIcons
+            device={device}
+            rows={logins}
+            attention={row.attention}
+            now={now}
+            readOnly={readOnly}
+          />
+        </div>
+      )}
     </GlassCard>
   )
 }

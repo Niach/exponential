@@ -140,7 +140,9 @@ final class ShareTargetsPublisher {
         // #EXP-2466: a pickable cloud device (a send wakes it) counts as online.
         let cloudStates = try CloudDeviceRows.fetchStates(db)
         let devices = DeviceQueries.compose(rows: deviceRows, users: users, teamIds: teamIds, userId: userId)
-            .filter(\.hasRunnableAgent)
+            // #EXP-2746: a phone runs only the launch composer's `local` agent
+            // (the share's start names no agent or model).
+            .filter { $0.hasRunnableAgent && !$0.isPhone }
             .map { device in
                 MirroredDevice(
                     deviceId: device.deviceId,

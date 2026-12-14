@@ -204,15 +204,18 @@ pub enum DoctorGroup {
     Voice,
     /// EXP-1375: free disk + the worktrees the cleanup kept.
     Storage,
+    /// #EXP-2746 (phone-runner.json `doctor`): a phone's own item.
+    Phone,
 }
 
 impl DoctorGroup {
-    pub const ALL: [DoctorGroup; 5] = [
+    pub const ALL: [DoctorGroup; 6] = [
         DoctorGroup::Required,
         DoctorGroup::Agents,
         DoctorGroup::ComputerUse,
         DoctorGroup::Voice,
         DoctorGroup::Storage,
+        DoctorGroup::Phone,
     ];
 
     /// The fixture's `groups[].label`.
@@ -223,13 +226,14 @@ impl DoctorGroup {
             DoctorGroup::ComputerUse => "Computer use",
             DoctorGroup::Voice => "Voice",
             DoctorGroup::Storage => "Storage",
+            DoctorGroup::Phone => "This phone",
         }
     }
 
     /// The fixture's `groups[].tag`.
     pub fn tag(self) -> Option<&'static str> {
         match self {
-            DoctorGroup::Required | DoctorGroup::Storage => None,
+            DoctorGroup::Required | DoctorGroup::Storage | DoctorGroup::Phone => None,
             DoctorGroup::Agents | DoctorGroup::ComputerUse | DoctorGroup::Voice => {
                 Some("optional")
             }
@@ -289,6 +293,7 @@ pub fn label(key: &str) -> &str {
         KEY_MEMBER_SPACE => MEMBER_SPACE_LABEL,
         KEY_SANDBOX => &domain::device_sandbox::DEVICE_SANDBOX.copy.doctor_label,
         KEY_DESKTOP_AUDIO => &etalk::meeting::MEETING.copy.doctor_label,
+        "local" => "On-device model",
         other => other,
     }
 }

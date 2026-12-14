@@ -106,7 +106,8 @@ impl ChatScreenView {
                 name: device.label.split(" — ").next().unwrap_or_default().to_string(),
                 // The launch candidates ARE the online coding devices.
                 online: device.description.is_none() || device.is_own,
-                coding: !device.agents.is_empty() || device.is_own,
+                // #EXP-2746: a phone running its `local` agent is a runner.
+                coding: !device.agents.is_empty() || device.local.is_some() || device.is_own,
             })
             .collect();
         composer_tabs(&agents, me.as_deref(), &devices, self.tab_pick.as_deref(), ComposerFormFactor::Wide)
@@ -730,16 +731,20 @@ impl ChatScreenView {
         let runner = self.runner_menu(cx);
         let view = cx.entity().downgrade();
         let (device, account) = self.context_values(cx);
+        // #EXP-2746 (phone-runner.json): a phone picked runs its `local`
+        // agent: its models, no account and no repository.
+        let local = agent.is_none() && self.launch.as_ref().is_some_and(|launch| launch.local().is_some());
         let mut values = Vec::new();
         for field in &row.fields {
             match field.id.as_str() {
                 "device" => values.push(device.clone().render()),
-                "account" => values.push(account.clone().render()),
+                "account" => values.extend(account.clone().map(ContextSelect::render)),
                 "model" => match agent.as_ref() {
                     Some(agent) => values.push(self.agent_model_select(key, agent, field.mode, cx).render()),
+                    None if local => values.extend(self.local_model_select(key, cx).map(ContextSelect::render)),
                     None => values.push(self.launch_model_select(key, cx).render()),
                 },
-                "repository" if !runner.repos.is_empty() => {
+                "repository" if !local && !runner.repos.is_empty() => {
                     let repos = runner.repos.clone();
                     let view = view.clone();
                     values.push(
@@ -849,6 +854,34 @@ impl ChatScreenView {
                 }
             })),
         }
+    }
+
+    /// #EXP-2746 (phone-runner.json): a phone's Model value: every
+    /// `localModel` by its label, the ones the phone does not hold
+    /// disabled, the pick = the phone's active model; no effort (the
+    /// `local` agent has none). `None` = no phone picked.
+    pub(super) fn local_model_select(&self, key: &str, cx: &gpui::Context<Self>) -> Option<ContextSelect> {
+        let local = self.launch.as_ref()?.local()?;
+        let options = crate::composer_context_row::local_model_options(&local.runner.models);
+        let placeholder = options.iter().find(|option| option.value == local.model).map_or_else(|| MENU_MODEL.to_string(), |option| option.label.clone());
+        let weak = cx.entity().downgrade();
+        Some(ContextSelect {
+            key: key.to_string().into(),
+            slot: ContextSlot::Model,
+            options,
+            value: Some(local.model.clone()).filter(|model| !model.is_empty()),
+            placeholder,
+            disabled: self.sending,
+            on_pick: Some(Rc::new(move |value, window, cx| {
+                if let Some(view) = weak.upgrade() {
+                    view.update(cx, |this, cx| {
+                        ChatScreenView::launch_access(this).pick_model(&value, window, cx);
+                        this.save_state(cx);
+                        cx.notify();
+                    });
+                }
+            })),
+        })
     }
 
     /// A device tab's model + effort value (new-composer.json `bottomRow.device`,
@@ -988,8 +1021,9 @@ impl ChatScreenView {
 
     /// The device and account values (composer-context-row.json, launch):
     /// a Temporary session picks them (THE launch picks), the Assistant and
-    /// a team agent read their definition's.
-    fn context_values(&self, cx: &mut gpui::Context<Self>) -> (ContextSelect, ContextSelect) {
+    /// a team agent read their definition's. #EXP-2746: a phone picked =
+    /// no account value (`None`).
+    pub(super) fn context_values(&self, cx: &mut gpui::Context<Self>) -> (ContextSelect, Option<ContextSelect>) {
         use crate::composer_context_row as row;
         use domain::composer_context_row::{context_row, ContextAccount, ContextDevice, ContextRecipient, ContextRowInput, COMPOSER_CONTEXT_ROW};
         let copy = &COMPOSER_CONTEXT_ROW.copy;
@@ -999,7 +1033,8 @@ impl ChatScreenView {
             Some(agent) if crate::teams_pick::is_my_assistant(agent, cx) => ContextRecipient::Assistant,
             Some(_) => ContextRecipient::Agent,
         };
-        let values = context_row(&ContextRowInput { recipient, multi_team: crate::teams_pick::several_teams(cx), ..Default::default() });
+        let local = recipient == ContextRecipient::Temporary && self.launch.as_ref().is_some_and(|launch| launch.local().is_some());
+        let values = context_row(&ContextRowInput { recipient, multi_team: crate::teams_pick::several_teams(cx), local, ..Default::default() });
         let (agent_device, agent_icon, agent_login) = agent.as_ref().map(|agent| row::agent_runner(agent, cx)).unwrap_or_default();
         let login_placeholder = row::login_placeholder(agent.as_ref().and_then(|agent| agent.cli.as_deref()));
         let runner = self.runner_menu(cx);
@@ -1034,7 +1069,8 @@ impl ChatScreenView {
             }
             ContextDevice::Read => ContextSelect::read(key, ContextSlot::Device, agent_device, agent_icon, copy.no_device.clone()),
         };
-        let account = match values.account {
+        let Some(account) = values.account else { return (device, None) };
+        let account = match account {
             ContextAccount::Pick | ContextAccount::Switch => {
                 let accounts = runner.accounts.clone();
                 ContextSelect {
@@ -1061,7 +1097,7 @@ impl ChatScreenView {
                 ContextSelect::read(key, ContextSlot::Account, agent_login, mark, login_placeholder)
             }
         };
-        (device, account)
+        (device, Some(account))
     }
 
     /// The seed's tab: an opener names it, else a launch subject (issues,

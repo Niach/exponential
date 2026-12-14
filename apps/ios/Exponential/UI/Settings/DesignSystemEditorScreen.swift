@@ -760,7 +760,8 @@ final class DesignSystemEditorModel {
         )
         // #EXP-2466: a cloud device counts by `devicePresence(...).pickable`.
         let states = cloudStates
-        let candidates = devices.filter { CloudDeviceRows.presence($0, states: states).pickable }
+        // #EXP-2746: a phone runs only the launch composer's `local` agent.
+        let candidates = devices.filter { CloudDeviceRows.presence($0, states: states).pickable && !$0.isPhone }
         let choice = Apps.editorDevice(
             rootStatus: nil,
             rootDeviceId: nil,

@@ -668,7 +668,7 @@ impl HostPlugin for FooterHost {
         if component_id == CONTEXT {
             return steer.update(cx, |this, cx| {
                 let (_, device, account) = this.context_values(cx);
-                Some(crate::composer_context_row::inline_values(vec![device, account]))
+                Some(crate::composer_context_row::inline_values(std::iter::once(device).chain(account).collect()))
             });
         }
         steer.update(cx, |this, cx| this.render_context_ring(cx))
@@ -785,8 +785,9 @@ impl SteerSessionView {
     /// on the left while the teams pick holds; the device (THE session
     /// device move while live and steerable, an app editor's pick with no
     /// live root, else read-only) and the login (THE session account switch,
-    /// an editor's held pick, else read-only) on the right.
-    pub(super) fn context_values(&self, cx: &mut gpui::Context<Self>) -> (bool, crate::composer_context_row::ContextSelect, crate::composer_context_row::ContextSelect) {
+    /// an editor's held pick, else read-only) on the right. #EXP-2746: a
+    /// session on a phone (its `local` agent) has no login: no account.
+    pub(super) fn context_values(&self, cx: &mut gpui::Context<Self>) -> (bool, crate::composer_context_row::ContextSelect, Option<crate::composer_context_row::ContextSelect>) {
         use crate::composer_context_row::{self as row, ContextOption, ContextSelect, ContextSlot};
         use domain::composer_context_row::{context_row, ContextAccount, ContextDevice, ContextRowInput, ContextStart, ContextSurface, COMPOSER_CONTEXT_ROW};
         let copy = &COMPOSER_CONTEXT_ROW.copy;
@@ -803,6 +804,7 @@ impl SteerSessionView {
             live: self.run_open(),
             can_steer: self.may_message,
             device_online,
+            local: session_row.as_ref().is_some_and(|row| domain::phone_runner::is_local_agent(row.cli.as_deref())),
             ..Default::default()
         });
         let start = matches!(values.start, Some(ContextStart::Teams)) && pill.is_some();
@@ -860,7 +862,8 @@ impl SteerSessionView {
         let agent = self.builtin_agent();
         let login_placeholder = row::login_placeholder(agent.map(coding::CodingAgent::id));
         let editor_runner = self.editor_runner.as_ref().filter(|_| !self.configurable());
-        let account = match (values.account, self.composer_account_switch(cx), editor_runner) {
+        let Some(account) = values.account else { return (start, device, None) };
+        let account = match (account, self.composer_account_switch(cx), editor_runner) {
             (ContextAccount::Switch, Some((context, targets)), _) => {
                 let (session_id, local) = (context.session_id.clone(), context.local);
                 let pickable: Vec<String> = targets.iter().filter(|target| target.pickable()).map(|target| target.profile_id.clone()).collect();
@@ -907,7 +910,7 @@ impl SteerSessionView {
             }
             _ => ContextSelect::read(key.clone(), ContextSlot::Account, self.composer_account_caption(cx), agent.map(|agent| row::agent_mark(agent).to_string()), login_placeholder),
         };
-        (start, device, account)
+        (start, device, Some(account))
     }
 
     /// #FEED-219: the field's text against its synced draft, once per
@@ -963,7 +966,7 @@ impl SteerSessionView {
         // teams pick holds), then the device · account values.
         let (start, device, account) = self.context_values(cx);
         let scope = start.then(|| self.scope_pill(cx)).flatten().map(|pill| pill.label(cx));
-        let context = Some(crate::composer_context_row::inline_width(&[&device, &account], window));
+        let context = Some(crate::composer_context_row::inline_width(&std::iter::once(&device).chain(account.as_ref()).collect::<Vec<_>>(), window));
         ComposerFrame { input, scope, context, placeholder: self.composer_placeholder.to_string(), menu, files, draft, submits_empty: !self.pending_images.is_empty() && !self.sending && self.may_message, send_blocked: self.send_walled(cx) }
     }
 

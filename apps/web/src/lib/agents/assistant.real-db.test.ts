@@ -163,8 +163,11 @@ describe.skipIf(!ready.ok)(`ensureAssistant (S-3)`, () => {
     const w = await world()
     expect(await ensureAssistant(w.mate, w.teamId)).toBeNull()
     expect(await assistantsOf(w.teamId, w.mate)).toHaveLength(0)
-    const phone = await w.device(w.mate, `phone`, 1)
-    expect(agentRunner(await ensureAssistant(w.mate, w.teamId)).deviceId).toBe(phone)
+    // #EXP-2746: a phone runs only its on-device model, never an Assistant.
+    await w.device(w.mate, `phone`, 2)
+    expect(await ensureAssistant(w.mate, w.teamId)).toBeNull()
+    const server = await w.device(w.mate, `server`, 1)
+    expect(agentRunner(await ensureAssistant(w.mate, w.teamId)).deviceId).toBe(server)
   })
 
   it(`refuses a non-member`, async () => {

@@ -15,6 +15,10 @@ data class RegisterInstallInput(
     val x25519Public: String,
     val signedAt: String,
     val signature: String,
+    /** #EXP-2746: the phone's `devices.device_id` while it runs sessions (binds
+     *  this install to that row); absent UNBINDS it, so a bound install keeps
+     *  sending it (PhoneRunnerSettings.installDeviceId). */
+    val deviceId: String? = null,
 )
 
 @Serializable

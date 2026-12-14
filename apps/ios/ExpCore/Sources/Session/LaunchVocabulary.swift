@@ -33,24 +33,62 @@ public enum LaunchVocabulary {
     /// `codingModel`, codex = `codexModel`. No default row.
     /// Parameterized because a seed validates an advertised value against the
     /// agent it belongs to, which isn't always the selected one yet (EXP-437).
+    /// #EXP-2746: `local` (a phone's on-device agent) = contract
+    /// `localModel`.
     public static func modelValues(for agent: String) -> [String] {
         switch agent {
         case "codex": DomainContract.codexModelValues
+        case PhoneRunnerSpec.agent: DomainContract.localModelValues
         default: DomainContract.codingModelValues
         }
     }
 
+    /// #EXP-2746: the local agent has no effort (the Effort row drops).
     public static func effortValues(for agent: String) -> [String] {
         switch agent {
         case "codex": DomainContract.codexEffortValues
+        case PhoneRunnerSpec.agent: []
         default: DomainContract.codingEffortValues
+        }
+    }
+
+    /// #EXP-2746 (phone-runner.json, web `isLocalAgent`): `agent` is a
+    /// phone's on-device agent: no login, effort, MCP servers, skills,
+    /// computer use or repository.
+    public static func isLocalAgent(_ agent: String?) -> Bool {
+        agent == PhoneRunnerSpec.agent
+    }
+
+    /// One Model › row: the value, its label, and whether it can be picked.
+    public struct ModelChoice: Equatable, Sendable {
+        public let value: String
+        public let label: String
+        public let disabled: Bool
+
+        public init(value: String, label: String, disabled: Bool = false) {
+            self.value = value
+            self.label = label
+            self.disabled = disabled
+        }
+    }
+
+    /// #EXP-2746 (web `deviceModelChoices`): the Model › rows of `agent` on
+    /// `device`: a phone's local models are each disabled until its models
+    /// report holds `llm.<id>` installed; every other agent = its models.
+    public static func modelChoices(agent: String, device: SteerDevice?) -> [ModelChoice] {
+        let installed = isLocalAgent(agent) ? Set(PhoneRunnerSpec.installedModels(device?.models)) : nil
+        return modelValues(for: agent).map { value in
+            ModelChoice(value: value, label: modelLabel(value), disabled: installed.map { !$0.contains(value) } ?? false)
         }
     }
 
     /// The session model a machine that never set one runs (contract
     /// `deviceAgentDefaults`).
+    /// #EXP-2746: the local agent's first model (the launch composer seeds
+    /// the phone's active one, `PhoneRunnerSpec.activeModel`).
     public static func defaultModel(for agent: String) -> String {
-        agent == "codex"
+        if isLocalAgent(agent) { return DomainContract.localModelValues[0] }
+        return agent == "codex"
             ? DomainContract.deviceAgentDefaultsCodexModel
             : DomainContract.deviceAgentDefaultsModel
     }
@@ -102,10 +140,17 @@ public enum LaunchVocabulary {
         agent == "claude"
     }
 
-    /// The agents [device] can actually RUN, in contract order.
+    /// The agents [device] can actually RUN, in contract order
+    /// (#EXP-2746: a phone's = `local`).
     public static func agents(of device: SteerDevice?) -> [String] {
         let supported = device?.agentIds ?? []
-        return DomainContract.codingAgentValues.filter { supported.contains($0) }
+        return launchAgentValues.filter { supported.contains($0) }
+    }
+
+    /// #EXP-2746: every agent a launch can name, in contract order: the
+    /// coding agents, then the phones' `localAgent`.
+    public static var launchAgentValues: [String] {
+        DomainContract.codingAgentValues + DomainContract.localAgentValues
     }
 
     /// The agent a machine starts on (EXP-437): its LAST USED agent
@@ -128,12 +173,15 @@ public enum LaunchVocabulary {
         switch value {
         case "claude": "Claude Code"
         case "codex": "Codex"
+        case PhoneRunnerSpec.agent: PhoneRunnerSpec.agentLabel
         default: value
         }
     }
 
     public static func modelLabel(_ value: String) -> String {
-        switch value {
+        // #EXP-2746: a phone's on-device model by phone-runner.json `modelLabels`.
+        if let label = PhoneRunnerSpec.modelLabels[value] { return label }
+        return switch value {
         case "gpt-6.3-astra": "GPT-6.3 Astra"
         case "gpt-6.2-sol": "GPT-6.2 Sol"
         case "gpt-6.2-astra": "GPT-6.2 Astra"

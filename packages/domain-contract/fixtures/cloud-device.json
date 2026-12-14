@@ -62,7 +62,7 @@
     "resetting": { "label": "Resetting", "tone": "info" },
     "failed": { "label": "Failed", "tone": "danger" }
   },
-  "kindIcons": { "desktop": "monitor", "server": "server", "cloud": "cloud" },
+  "kindIcons": { "desktop": "monitor", "server": "server", "cloud": "cloud", "phone": "smartphone" },
   "copy": {
     "title": "Cloud device",
     "usage": "Usage",
@@ -346,6 +346,7 @@
     { "name": "desktop", "kind": "desktop", "expected": "monitor" },
     { "name": "server", "kind": "server", "expected": "server" },
     { "name": "cloud", "kind": "cloud", "expected": "cloud" },
+    { "name": "phone (#EXP-2746)", "kind": "phone", "expected": "smartphone" },
     { "name": "unknown", "kind": "toaster", "expected": "monitor" }
   ],
   "tierRowCases": [

@@ -1263,7 +1263,9 @@ impl AgentScreenView {
             _ => ContextSelect::read("agent", ContextSlot::Device, agent_device, agent_icon, copy.no_device.clone()),
         };
         let runner = self.editor_runner.as_ref().filter(|_| editor);
-        let account = match (values.account, runner) {
+        // #EXP-2746: no account value = none shown (never here: an agent
+        // or an app editor never runs on a phone's `local`).
+        let account = values.account.map(|account| match (account, runner) {
             (ContextAccount::Pick | ContextAccount::Switch, Some(runner)) => {
                 let accounts = runner.menu.accounts.clone();
                 let on_account = runner.on_account.clone();
@@ -1282,8 +1284,8 @@ impl AgentScreenView {
                 }
             }
             _ => ContextSelect::read("agent", ContextSlot::Account, agent_login, cli.as_deref().and_then(coding::CodingAgent::parse).map(|a| row::agent_mark(a).to_string()), row::login_placeholder(cli.as_deref())),
-        };
-        row::context_row("agent", start, Some(device.render()), Some(account.render()))
+        });
+        row::context_row("agent", start, Some(device.render()), account.map(ContextSelect::render))
     }
 
     /// S-3: the first composer's "+" (the `agent` surface before the

@@ -241,6 +241,10 @@ export interface DomainContract {
   codexModel: { values: readonly string[] }
   /** Codex reasoning-effort levels (`model_reasoning_effort`); blank is per-client. */
   codexEffort: { values: readonly string[] }
+  /** #EXP-2746: a phone's agent (`local`). */
+  localAgent: { values: readonly string[] }
+  /** #EXP-2746: the local agent's models (phone-runner's catalog ids). */
+  localModel: { values: readonly string[] }
   /** Typed action-input kinds (EXP-257/EXP-259/EXP-273): repo | board | pr | issue — every one a PICK. EXP-825 retired the free-text kinds: a run's free text is the start's `prompt`. */
   /** EXP-792: how a team MCP server is reached — a remote `http` endpoint or a local `stdio` command. */
   mcpTransport: { values: readonly string[] }

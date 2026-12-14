@@ -275,6 +275,21 @@ describe(`devices.register`, () => {
     expect(h.state.upserts).toHaveLength(1)
   })
 
+  it(`#EXP-2746: registers a phone and keeps its local agent`, async () => {
+    const result = await caller.register({
+      doctor: { checkedAt: DOCTOR.checkedAt, items: [{ key: `local`, group: `phone`, state: `ok`, detail: `Ready` }] },
+      deviceId: `phone-1`,
+      label: `Danny's iPhone`,
+      kind: `phone`,
+      platform: `ios`,
+      agents: [`local`],
+      caps: [`local-model`],
+    })
+    expect(result).toMatchObject({ ok: true })
+    expect(h.state.inserted[0]).toMatchObject({ deviceId: `phone-1`, kind: `phone`, agents: [`local`], caps: [`local-model`] })
+    expect(h.state.upserts[0]).toMatchObject({ set: { kind: `phone`, agents: [`local`] } })
+  })
+
   it(`never overwrites an existing row's label — renames must survive re-register`, async () => {
     await caller.register({
       doctor: DOCTOR,

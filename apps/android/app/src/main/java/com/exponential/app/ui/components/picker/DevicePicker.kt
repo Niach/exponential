@@ -2,6 +2,8 @@ package com.exponential.app.ui.components.picker
 
 import androidx.compose.runtime.Composable
 import com.exponential.app.ui.components.deviceIcon
+import com.exponential.app.ui.components.deviceIconPick
+import com.exponential.app.ui.icons.ExpIcons
 
 /**
  * EXP-1029 contract, EXP-1021 implementation — the device picker: the machines a run may start on,
@@ -20,6 +22,9 @@ data class DevicePickerDevice(
      * rack.
      */
     val isServer: Boolean = false,
+    /** #EXP-2746: a phone; with no pick it wears `smartphone`
+     *  (cloud-device.json `kindIcons`). */
+    val phone: Boolean = false,
     /** A muted reason under the name (`Offline`, `Update to run workflows`). */
     val description: String? = null,
     val disabled: Boolean = false,
@@ -40,7 +45,13 @@ fun devicePickerItems(devices: List<DevicePickerDevice>): List<PickerItem<String
             disabled = device.disabled,
             // `deviceIcon` always resolves — a machine that never picked one
             // still draws its kind's default.
-            icon = deviceIcon(device.icon, isServer = device.isServer),
+            icon = if (device.phone) {
+                deviceIconPick(device.icon)?.let { ExpIcons.byName(it) }
+                    ?: ExpIcons.byName(com.exponential.app.domain.CloudDevice.kindIcon("phone"))
+                    ?: deviceIcon(device.icon, isServer = false)
+            } else {
+                deviceIcon(device.icon, isServer = device.isServer)
+            },
             section = device.section,
             checked = if (device.checked) PickerChecked.All else null,
             tag = device.sandbox?.let { badge ->

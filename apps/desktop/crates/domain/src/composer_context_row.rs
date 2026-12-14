@@ -111,6 +111,9 @@ pub struct ContextRowInput {
     pub live: bool,
     pub can_steer: bool,
     pub device_online: bool,
+    /// #EXP-2746: the picked (launch) or session device is a phone running
+    /// its `local` agent: no login, so no account value.
+    pub local: bool,
 }
 
 /// TS `ContextRow`.
@@ -118,11 +121,17 @@ pub struct ContextRowInput {
 pub struct ContextRow {
     pub start: Option<ContextStart>,
     pub device: ContextDevice,
-    pub account: ContextAccount,
+    /// `None` = no account value at all (#EXP-2746: a phone's `local`).
+    pub account: Option<ContextAccount>,
 }
 
 /// TS `contextRow`: the row's three values on `input`.
 pub fn context_row(input: &ContextRowInput) -> ContextRow {
+    let (start, device, account) = base_context_row(input);
+    ContextRow { start, device, account: (!input.local).then_some(account) }
+}
+
+fn base_context_row(input: &ContextRowInput) -> (Option<ContextStart>, ContextDevice, ContextAccount) {
     use ContextAccount as A;
     use ContextDevice as D;
     let multi = input.multi_team;
@@ -130,29 +139,25 @@ pub fn context_row(input: &ContextRowInput) -> ContextRow {
     if input.surface == ContextSurface::Launch {
         let teams = multi.then_some(ContextStart::Teams);
         return match input.recipient {
-            ContextRecipient::Temporary => ContextRow { start: teams, device: D::Pick, account: A::Pick },
-            ContextRecipient::Assistant => ContextRow { start: teams, device: D::Read, account: A::Read },
-            ContextRecipient::Agent => ContextRow { start: Some(ContextStart::TeamRead), device: D::Read, account: A::Read },
+            ContextRecipient::Temporary => (teams, D::Pick, A::Pick),
+            ContextRecipient::Assistant => (teams, D::Read, A::Read),
+            ContextRecipient::Agent => (Some(ContextStart::TeamRead), D::Read, A::Read),
         };
     }
     // #EXP-2763: an existing chat never picks teams (only a NEW chat does).
     let start = None;
     if input.surface == ContextSurface::Agent {
-        return ContextRow { start, device: D::Read, account: if steer { A::Switch } else { A::Read } };
+        return (start, D::Read, if steer { A::Switch } else { A::Read });
     }
     if input.editor {
         return if input.live {
-            ContextRow { start, device: D::Read, account: A::Switch }
+            (start, D::Read, A::Switch)
         } else {
-            ContextRow { start, device: D::Pick, account: A::Pick }
+            (start, D::Pick, A::Pick)
         };
     }
     let live = input.live && steer;
-    ContextRow {
-        start,
-        device: if live { D::Move } else { D::Read },
-        account: if live { A::Switch } else { A::Read },
-    }
+    (start, if live { D::Move } else { D::Read }, if live { A::Switch } else { A::Read })
 }
 
 /// A case's `input` off the fixture's JSON.
@@ -175,6 +180,7 @@ pub fn input_from_json(input: &Value) -> ContextRowInput {
         live: flag("live"),
         can_steer: flag("canSteer"),
         device_online: flag("deviceOnline"),
+        local: flag("local"),
     }
 }
 
@@ -198,11 +204,12 @@ mod tests {
         }
     }
 
-    fn account_id(account: ContextAccount) -> &'static str {
+    fn account_id(account: Option<ContextAccount>) -> Value {
         match account {
-            ContextAccount::Pick => "pick",
-            ContextAccount::Switch => "switch",
-            ContextAccount::Read => "read",
+            None => Value::Null,
+            Some(ContextAccount::Pick) => "pick".into(),
+            Some(ContextAccount::Switch) => "switch".into(),
+            Some(ContextAccount::Read) => "read".into(),
         }
     }
 
@@ -231,6 +238,6 @@ mod tests {
         let values = |key: &str| -> Vec<Value> { fixture["values"][key].as_array().unwrap().clone() };
         assert_eq!(values("start"), [None, Some(ContextStart::Teams), Some(ContextStart::TeamRead)].map(start_id));
         assert_eq!(values("device"), [ContextDevice::Pick, ContextDevice::Move, ContextDevice::Read].map(|d| Value::from(device_id(d))));
-        assert_eq!(values("account"), [ContextAccount::Pick, ContextAccount::Switch, ContextAccount::Read].map(|a| Value::from(account_id(a))));
+        assert_eq!(values("account"), [Some(ContextAccount::Pick), Some(ContextAccount::Switch), Some(ContextAccount::Read), None].map(account_id));
     }
 }

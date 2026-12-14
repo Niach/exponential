@@ -582,11 +582,15 @@ internal const val DEFAULT_AGENT = "claude"
 
 internal fun modelValuesFor(agent: String): List<String> = when (agent) {
     "codex" -> DomainContract.codexModelValues
+    // #EXP-2746: a phone's on-device models (phone-runner.json).
+    "local" -> DomainContract.localModelValues
     else -> DomainContract.codingModelValues
 }
 
 internal fun effortValuesFor(agent: String): List<String> = when (agent) {
     "codex" -> DomainContract.codexEffortValues
+    // #EXP-2746: the local agent has no effort.
+    "local" -> emptyList()
     else -> DomainContract.codingEffortValues
 }
 
@@ -599,6 +603,9 @@ internal fun modelOptionsFor(agent: String): List<String> = modelValuesFor(agent
 /** The contract work-model default (`deviceAgentDefaults.model` / `codexModel`). */
 internal fun defaultModelFor(agent: String): String = when (agent) {
     "codex" -> DomainContract.deviceAgentDefaultsCodexModel
+    // #EXP-2746: the first local model (the launch composer seeds the
+    // phone's active one, `LocalLaunch.seedModel`).
+    "local" -> DomainContract.localModelValues.first()
     else -> DomainContract.deviceAgentDefaultsModel
 }
 
@@ -729,6 +736,8 @@ internal fun WorkScreenPickerRow(
 internal fun agentLabel(value: String): String = when (value) {
     "claude" -> "Claude Code"
     "codex" -> "Codex"
+    // #EXP-2746: a phone's on-device agent (phone-runner.json `agentLabel`).
+    "local" -> com.exponential.app.domain.LocalLaunch.AGENT_LABEL
     else -> value
 }
 
@@ -772,7 +781,8 @@ internal fun modelLabel(value: String): String = when (value) {
     "gpt-5.6-terra" -> "GPT-5.6 Terra"
     "gpt-5.6-luna" -> "GPT-5.6 Luna"
     "grok-4.5" -> "Grok 4.5"
-    else -> value.replaceFirstChar { it.uppercaseChar() }
+    // #EXP-2746: a phone's on-device model by phone-runner.json `modelLabels`.
+    else -> com.exponential.app.domain.LocalLaunch.modelLabel(value) ?: value.replaceFirstChar { it.uppercaseChar() }
 }
 
 internal fun effortLabel(value: String): String = when (value) {

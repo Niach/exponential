@@ -14,8 +14,15 @@ public struct RegisterInstallInput: Encodable, Equatable, Sendable {
     public let x25519Public: String
     public let signedAt: String
     public let signature: String
+    /// #EXP-2746: the phone's `devices.device_id` while it runs sessions
+    /// (the install then reads the trees that run on it). Absent UNBINDS
+    /// the install, so every register carries it while the runner is on.
+    public let deviceId: String?
 
-    public init(kind: String, label: String?, platform: String?, endpointId: String, x25519Public: String, signedAt: String, signature: String) {
+    public init(
+        kind: String, label: String?, platform: String?, endpointId: String, x25519Public: String, signedAt: String,
+        signature: String, deviceId: String? = nil
+    ) {
         self.kind = kind
         self.label = label
         self.platform = platform
@@ -23,6 +30,7 @@ public struct RegisterInstallInput: Encodable, Equatable, Sendable {
         self.x25519Public = x25519Public
         self.signedAt = signedAt
         self.signature = signature
+        self.deviceId = deviceId
     }
 }
 

@@ -83,6 +83,7 @@ public enum InstallRegistration {
         crypto: InstallCrypto,
         label: String?,
         platform: String?,
+        deviceId: String? = nil,
         now: Date
     ) throws -> RegisterInstallInput {
         let endpointId = try crypto.endpointId(identity: identity)
@@ -97,7 +98,8 @@ public enum InstallRegistration {
             endpointId: endpointId,
             x25519Public: x25519,
             signedAt: signedAt,
-            signature: base64Url(signature)
+            signature: base64Url(signature),
+            deviceId: deviceId
         )
     }
 
@@ -176,6 +178,9 @@ public actor InstallNodeService {
     private let now: @Sendable () -> Date
     /// Called after the identity rotated (the derived push key changed).
     private let onIdentityRotated: @Sendable () -> Void
+    /// #EXP-2746: the `devices` row this install registers bound to on an
+    /// account (the phone runner's, while it is on); nil = unbound.
+    private var deviceBinding: @Sendable (String) -> String? = { _ in nil }
 
     private var node: InstallNodeDriver?
     /// VAPP-33: the ONE task draining `node.nextEvent()`.
@@ -222,6 +227,17 @@ public actor InstallNodeService {
     public var endpointId: String? { node?.endpointId }
 
     public func installId(accountId: String) -> String? { installIds[accountId] }
+
+    /// #EXP-2746: where `installs.register` reads the bound device from.
+    public func setDeviceBinding(_ binding: @escaping @Sendable (String) -> String?) {
+        deviceBinding = binding
+    }
+
+    /// #EXP-2746: the binding of `accountId` changed: registers again on the
+    /// next pass (with the device, or without it = unbound).
+    public func rebind(accountId: String) {
+        installIds[accountId] = nil
+    }
 
     /// The signed-in accounts and their teams changed (or the periodic
     /// refresh): starts the node if needed, registers every account not yet
@@ -396,7 +412,7 @@ public actor InstallNodeService {
             do {
                 let input = try InstallRegistration.input(
                     identity: seed, userId: account.userId, crypto: crypto,
-                    label: label, platform: platform, now: now()
+                    label: label, platform: platform, deviceId: deviceBinding(account.accountId), now: now()
                 )
                 let result = try await registry.register(accountId: account.accountId, input: input)
                 installIds[account.accountId] = result.installId

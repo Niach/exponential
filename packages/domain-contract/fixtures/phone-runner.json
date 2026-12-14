@@ -1,0 +1,51 @@
+{
+  "$comment": "#EXP-2746 (plan approved by Danny 2026-12-13, background included): PHONES AS DEVICES AND RUNNERS, one spec for the iOS and Android apps, the web and the server. The logic is ONE Rust core (apps/desktop/crates/phone-runner-ffi, linked into exponential-mobile-ffi: `hold_reason`, `plan_pickup`, `models_report`, `LocalRunner`), so the phones never re-implement it; this file holds the copy, the defaults and the cases the core replays. REGISTER: a phone whose owner turned on `copy.run` registers ONE devices row: `devices.register {deviceId: <the install's stable id>, label: <the phone's name>, kind: 'phone', platform: 'ios'|'android', agents: ['local'] once a model is downloaded (else []), caps: ['local-model'], version, launch, doctor (one item: `doctor`), models: models_report(...)}`, then binds its EXISTING eNet install to that row (`installs.register` with `deviceId`, the normal install trust: the install becomes a reader of every tree that runs on the phone) and heartbeats every `heartbeatSeconds` while it runs (`devices.heartbeat {deviceId, activeSessions, defaultsSyncedAt: null, liveSessionIds, doctor, models}`). Turning `copy.run` off stops the heartbeat (the row goes offline; nothing is deleted). PICKUP: the phone plans over the session rows it syncs (`plan_pickup`: ITS device id, the `local` agent, not ended; one turn at a time; a conversation in progress before a new one): `start` = `sessions.claim {sessionId, deviceId}`, then the queued person's lines (opened with the tree key like the chat does) are the turn's input; `continue` = `sessions.consume` those lines first. Every turn: `sessions.report {sessionId, deviceId, status: 'running', busy: true}`, `LocalRunner.send(sessionId, phone_system(), earlier, text)`, on `Ended` the reply goes out SEALED through the app's own sealed writer as `sessions.reply {sessionId, body}`, then `sessions.report {status: 'idle', busy: false}`; an `Error` event is replied as `copy.failed` + the message (sealed). The session's `model` picks the model (`localModel` ids); none or one not downloaded = the active one; no model at all = no pickup (the row advertises no agent). HOLD: `hold_reason(limits, conditions)` (cases `holdCases`) decides; a held phone takes no new turn (a running one finishes), heartbeats on, and its doctor item reads the hold. BACKGROUND (Danny: also in the background): Android runs the host in a foreground service (`copy.notification`, type dataSync) while `copy.run` is on; iOS keeps it while the app is open and schedules a BGProcessingTask (`backgroundTaskId`, requires external power off, network on) that runs the pickup until the system ends it. UI (genUI catalogue, the same look on both phones): Settings > This phone = Section `copy.section`: Switch `copy.run`; Row `copy.status` with value = the status line (`statusCopy`); the existing DeviceModelsSection (device-models.json) over `models_report` with the owner's actions, where Download first opens the CONSENT dialog (`copy.consent*`: title, body with the size, licence and source, confirm, cancel) and calls `LocalRunner.accept` before `download`; Section `copy.limits`: Switch `copy.onlyWhileCharging`, Switch `copy.pauseWhenHot`, Row `copy.stopBelow` picking one of `stopBelowOptions` (0 = `copy.never`). WEB + other devices: the phone is an ordinary device row (cloud-device.json kindIcons: `smartphone`), its Models block read-only, its doctor item says the status; the launch composer offers it with the agent `agentLabel` and the model picker over `localModel` (each model by `modelLabels`), no account, effort, MCP or skills rows.",
+  "agentLabel": "On-device",
+  "modelLabels": { "qwen3.5-2b": "Qwen 3.5 2B", "qwen3.5-0.8b": "Qwen 3.5 0.8B" },
+  "heartbeatSeconds": 30,
+  "backgroundTaskId": "at.exponential.phone-runner",
+  "defaults": { "enabled": false, "onlyWhileCharging": false, "minBatteryPercent": 20, "pauseWhenHot": true },
+  "stopBelowOptions": [0, 10, 20, 30],
+  "doctor": { "group": "phone", "groupLabel": "This phone", "key": "local", "label": "On-device model" },
+  "copy": {
+    "section": "This phone",
+    "run": "Run sessions on this phone",
+    "status": "Status",
+    "limits": "Limits",
+    "onlyWhileCharging": "Only while charging",
+    "pauseWhenHot": "Pause when hot",
+    "stopBelow": "Stop below",
+    "never": "Never",
+    "percent": "{percent} %",
+    "consentTitle": "Download {name}?",
+    "consentBody": "{size} from Hugging Face, licence {licence}. It runs only on this phone.",
+    "consentConfirm": "Download",
+    "consentCancel": "Cancel",
+    "failed": "The on-device model failed: ",
+    "notification": "Running sessions on this phone"
+  },
+  "statusCopy": {
+    "off": "Off",
+    "noModel": "No model",
+    "ready": "Ready",
+    "running": "Running",
+    "holds": {
+      "off": "Off",
+      "notCharging": "Paused: not charging",
+      "lowBattery": "Paused: battery low",
+      "lowPower": "Paused: Low Power Mode",
+      "tooHot": "Paused: too hot"
+    }
+  },
+  "holdCases": [
+    { "name": "off until turned on", "limits": { "enabled": false, "onlyWhileCharging": false, "minBatteryPercent": 20, "pauseWhenHot": true }, "conditions": { "charging": true, "batteryPercent": 100, "lowPower": false, "thermal": "nominal" }, "expected": "off" },
+    { "name": "on and fine", "limits": { "enabled": true, "onlyWhileCharging": false, "minBatteryPercent": 20, "pauseWhenHot": true }, "conditions": { "charging": false, "batteryPercent": 60, "lowPower": false, "thermal": "fair" }, "expected": null },
+    { "name": "hot holds even while charging", "limits": { "enabled": true, "onlyWhileCharging": false, "minBatteryPercent": 20, "pauseWhenHot": true }, "conditions": { "charging": true, "batteryPercent": 90, "lowPower": false, "thermal": "serious" }, "expected": "tooHot" },
+    { "name": "critical holds without the switch", "limits": { "enabled": true, "onlyWhileCharging": false, "minBatteryPercent": 20, "pauseWhenHot": false }, "conditions": { "charging": true, "batteryPercent": 90, "lowPower": false, "thermal": "critical" }, "expected": "tooHot" },
+    { "name": "only while charging", "limits": { "enabled": true, "onlyWhileCharging": true, "minBatteryPercent": 20, "pauseWhenHot": true }, "conditions": { "charging": false, "batteryPercent": 90, "lowPower": false, "thermal": "nominal" }, "expected": "notCharging" },
+    { "name": "charging lifts the battery floor", "limits": { "enabled": true, "onlyWhileCharging": false, "minBatteryPercent": 20, "pauseWhenHot": true }, "conditions": { "charging": true, "batteryPercent": 5, "lowPower": false, "thermal": "nominal" }, "expected": null },
+    { "name": "below the floor", "limits": { "enabled": true, "onlyWhileCharging": false, "minBatteryPercent": 20, "pauseWhenHot": true }, "conditions": { "charging": false, "batteryPercent": 19, "lowPower": false, "thermal": "nominal" }, "expected": "lowBattery" },
+    { "name": "floor never", "limits": { "enabled": true, "onlyWhileCharging": false, "minBatteryPercent": 0, "pauseWhenHot": true }, "conditions": { "charging": false, "batteryPercent": 1, "lowPower": false, "thermal": "nominal" }, "expected": null },
+    { "name": "low power mode", "limits": { "enabled": true, "onlyWhileCharging": false, "minBatteryPercent": 20, "pauseWhenHot": true }, "conditions": { "charging": false, "batteryPercent": 80, "lowPower": true, "thermal": "nominal" }, "expected": "lowPower" }
+  ]
+}

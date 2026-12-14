@@ -104,7 +104,7 @@ object CloudDevice {
         "resetting" to Badge("Resetting", "info"),
         "failed" to Badge("Failed", "danger"),
     )
-    val KIND_ICONS = mapOf("desktop" to "monitor", "server" to "server", "cloud" to "cloud")
+    val KIND_ICONS = mapOf("desktop" to "monitor", "server" to "server", "cloud" to "cloud", "phone" to "smartphone")
 
     /** The fixture's `copy`, byte-identical ×4. */
     object Copy {

@@ -12,7 +12,9 @@ import {
   agentSupportsAccountRotation,
 } from "@/lib/coding-launch-prefs"
 
-import { deviceAgentNotReady, type SteerDevice } from "@/lib/steer-devices"
+import { contract } from "@exp/domain-contract"
+import { installedLocalModels, localModelLabel } from "@exp/domain-contract/phone-runner"
+import { deviceAgentNotReady, isLocalAgent, type SteerDevice } from "@/lib/steer-devices"
 import { DeviceReadinessNotice } from "@/components/device-readiness-notice"
 
 // The agent options cluster (EXP-257; the launch dialog's right half until
@@ -60,6 +62,8 @@ const MODEL_LABELS: Record<string, string> = {
 }
 
 export function modelLabel(value: string): string {
+  // #EXP-2746: a phone's on-device model by phone-runner.json `modelLabels`.
+  if ((contract.localModel.values as readonly string[]).includes(value)) return localModelLabel(value)
   return MODEL_LABELS[value] ?? value.charAt(0).toUpperCase() + value.slice(1)
 }
 
@@ -71,6 +75,19 @@ export function modelChoices(agent: string): ValueChoice[] {
     value,
     label: modelLabel(value),
   }))
+}
+
+/** #EXP-2746 (phone-runner.json): the model choices of `agent` on `device`:
+ *  a phone's local models are each disabled until its models report holds
+ *  `llm.<id>` installed; every other agent = `modelChoices`. */
+export function deviceModelChoices(
+  agent: string,
+  device: Pick<SteerDevice, `models`> | undefined
+): ValueChoice[] {
+  const choices = modelChoices(agent)
+  if (!isLocalAgent(agent)) return choices
+  const installed = installedLocalModels(device?.models)
+  return choices.map((choice) => (installed.includes(choice.value) ? choice : { ...choice, disabled: true }))
 }
 
 export function effortLabel(value: string): string {

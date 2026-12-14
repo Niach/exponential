@@ -910,6 +910,10 @@ jobs:
       - name: Build the domain core facade for the JVM unit tests
         working-directory: apps/desktop
         run: cargo build -p domain-ffi --release
+      # #EXP-2746: the phone runner's facade, loaded by PhoneRunnerTest.
+      - name: Build the phone runner facade for the JVM unit tests
+        working-directory: apps/desktop
+        run: cargo build -p phone-runner-ffi --release
       - name: Build the eui facade for the JVM unit tests
         working-directory: apps/desktop
         run: cargo build -p exponential-ui-ffi --release

@@ -205,17 +205,29 @@ describe(`installs.register`, () => {
     expect(db.rows(`installs`)[0]!.lastSeenAt).not.toBe(seen)
   })
 
-  it(`resolves deviceId to the caller's own devices row only, desktop/daemon only`, async () => {
+  it(`resolves deviceId to the caller's own devices row only, desktop/daemon/phone only`, async () => {
     await expect(
       caller(`u1`).register(registration(`u1`, identity(), { kind: `daemon`, deviceId: `mac-2` }))
     ).rejects.toMatchObject({ code: `BAD_REQUEST` })
     await expect(
-      caller(`u1`).register(registration(`u1`, identity(), { kind: `ios`, deviceId: `mac-1` }))
+      caller(`u1`).register(registration(`u1`, identity(), { kind: `web`, deviceId: `mac-1` }))
     ).rejects.toMatchObject({ code: `BAD_REQUEST` })
     await caller(`u1`).register(registration(`u1`, identity(), { kind: `daemon`, deviceId: `mac-1` }))
     expect(db.rows(`installs`)).toMatchObject([
       { kind: `daemon`, deviceId: `11111111-1111-4111-8111-111111111111` },
     ])
+  })
+
+  it(`#EXP-2746: binds an ios or android install to the caller's own phone row`, async () => {
+    await caller(`u1`).register(registration(`u1`, identity(), { kind: `ios`, deviceId: `mac-1` }))
+    await caller(`u1`).register(registration(`u1`, identity(), { kind: `android`, deviceId: `mac-1` }))
+    expect(db.rows(`installs`)).toMatchObject([
+      { kind: `ios`, deviceId: `11111111-1111-4111-8111-111111111111` },
+      { kind: `android`, deviceId: `11111111-1111-4111-8111-111111111111` },
+    ])
+    await expect(
+      caller(`u1`).register(registration(`u1`, identity(), { kind: `android`, deviceId: `mac-2` }))
+    ).rejects.toMatchObject({ code: `BAD_REQUEST` })
   })
 
   it(`refuses an endpoint another account registered (CONFLICT)`, async () => {

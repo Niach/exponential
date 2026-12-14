@@ -63,6 +63,8 @@ val engineFfiCrate = File(repoRoot, "apps/desktop/crates/eengine-ffi")
 val chatStoreFfiCrate = File(repoRoot, "apps/desktop/crates/chat-store-ffi")
 /** #EXP-2444: the domain core's facade (P4a: the CI page group); its host build loads in the JVM smoke test (`cargo build -p domain-ffi --release`). */
 val domainFfiCrate = File(repoRoot, "apps/desktop/crates/domain-ffi")
+/** #EXP-2746: the phone runner's facade (the on-device model, the pickup); its host build loads in the JVM tests (`cargo build -p phone-runner-ffi --release`). */
+val phoneRunnerFfiCrate = File(repoRoot, "apps/desktop/crates/phone-runner-ffi")
 
 // #PERF-11: the app's ONE native library. eNet (above), the Engine (#VAPP-272:
 // the apps' record outbox, `SyncedRecordStore`) and genUI's painter core ship
@@ -78,7 +80,7 @@ val mobileFfiCrate = File(repoRoot, "apps/desktop/crates/exponential-mobile-ffi"
 val buildMobileFfi = tasks.register<Exec>("buildMobileFfi") {
     description = "Builds the app's one Rust .so per ABI (apps/desktop/crates/exponential-mobile-ffi/build-android.sh)."
     val desktop = File(repoRoot, "apps/desktop")
-    val crates = listOf("exponential-mobile-ffi", "exponential-net-ffi", "enet-core", "eengine-ffi", "eengine", "exponential-ui-ffi", "eui-core", "eui-motion", "chat-store-ffi", "chat-store", "domain-ffi", "domain")
+    val crates = listOf("exponential-mobile-ffi", "exponential-net-ffi", "enet-core", "eengine-ffi", "eengine", "exponential-ui-ffi", "eui-core", "eui-motion", "chat-store-ffi", "chat-store", "domain-ffi", "domain", "phone-runner-ffi", "phone-runner", "runner-core")
     crates.forEach { inputs.dir(File(desktop, "crates/$it/src")) }
     inputs.files(crates.map { File(desktop, "crates/$it/Cargo.toml") } + File(mobileFfiCrate, "build-android.sh") + File(desktop, "Cargo.lock"))
     inputs.property("abis", System.getenv("ABIS") ?: "")
@@ -148,6 +150,7 @@ val hostLibs = listOf(
     HostLib("chat_store_ffi", "cargo build -p chat-store-ffi --release", listOf("chat-store", "chat-store-ffi")),
     HostLib("domain_ffi", "cargo build -p domain-ffi --release", listOf("domain", "domain-ffi", "eengine", "eengine-core", "eui-core", "uicore-model")),
     HostLib("exponential_ui_ffi", "cargo build -p exponential-ui-ffi --release", listOf("eui-core", "eui-motion", "exponential-ui-ffi")),
+    HostLib("phone_runner_ffi", "cargo build -p phone-runner-ffi --release", listOf("phone-runner-ffi", "phone-runner", "runner-core")),
 )
 val hostLibDir = File(cargoTarget, "release")
 fun hostLibFile(lib: String): File {
@@ -246,6 +249,8 @@ android {
             it.systemProperty("exponential.apps.expressHost", File(repoRoot, "packages/eengine/fixtures/express-host.json").absolutePath)
             // #EXP-2444: the domain core's export list (DomainFfiSmokeTest).
             it.systemProperty("exponential.domain.exports", File(domainFfiCrate, "exports.json").absolutePath)
+            // #EXP-2746: the phone runner's copy, defaults and hold cases (PhoneRunnerTest).
+            it.systemProperty("exponential.phoneRunner.fixture", File(repoRoot, "packages/domain-contract/fixtures/phone-runner.json").absolutePath)
         }
     }
 
@@ -255,6 +260,7 @@ android {
             kotlin.srcDir(File(engineFfiCrate, "bindings/kotlin"))
             kotlin.srcDir(File(chatStoreFfiCrate, "bindings/kotlin"))
             kotlin.srcDir(File(domainFfiCrate, "bindings/kotlin"))
+            kotlin.srcDir(File(phoneRunnerFfiCrate, "bindings/kotlin"))
             jniLibs.srcDir(File(mobileFfiCrate, "out/jniLibs"))
         }
     }

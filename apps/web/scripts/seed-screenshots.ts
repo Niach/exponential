@@ -151,6 +151,7 @@ import {
   DEMO_DEVICE_MODELS,
   DEMO_DEVICE_MODELS_PRIVATE,
   DEMO_PEER_DEVICES,
+  DEMO_PHONE_DEVICE,
   DEMO_EMAIL,
   DEMO_INVITE_TOKEN,
   DEMO_PENDING_INVITE_EXPIRY,
@@ -3190,6 +3191,25 @@ async function main() {
     await db
       .insert(devices)
       .values({ userId: demoId, deviceId: peer.deviceId, ...row })
+      .onConflictDoUpdate({ target: [devices.userId, devices.deviceId], set: row })
+  }
+  // #EXP-2746 (phone-runner.json): the demo user's phone that runs sessions
+  // on its on-device model (the launch composer's device, its device page).
+  {
+    const { deviceId, ...phone } = DEMO_PHONE_DEVICE
+    const row = {
+      ...phone,
+      kind: `phone` as const,
+      agents: [...phone.agents],
+      caps: [...phone.caps],
+      doctor: { checkedAt: hoursAgo(0).toISOString(), items: [...phone.doctor.items] },
+      models: { ...phone.models, items: [...phone.models.items] },
+      lastSeenAt: new Date(),
+      createdAt: daysAgo(3),
+    }
+    await db
+      .insert(devices)
+      .values({ userId: demoId, deviceId, ...row })
       .onConflictDoUpdate({ target: [devices.userId, devices.deviceId], set: row })
   }
   // #EXP-1534: a login the demo desktop held healthy signed out (team-less,

@@ -1,0 +1,57 @@
+{
+  "agentLabel": "On-device",
+  "modelLabels": {
+    "qwen3.5-2b": "Qwen 3.5 2B",
+    "qwen3.5-0.8b": "Qwen 3.5 0.8B"
+  },
+  "heartbeatSeconds": 30,
+  "backgroundTaskId": "at.exponential.phone-runner",
+  "defaults": {
+    "enabled": false,
+    "onlyWhileCharging": false,
+    "minBatteryPercent": 20,
+    "pauseWhenHot": true
+  },
+  "stopBelowOptions": [
+    0,
+    10,
+    20,
+    30
+  ],
+  "doctor": {
+    "group": "phone",
+    "groupLabel": "This phone",
+    "key": "local",
+    "label": "On-device model"
+  },
+  "copy": {
+    "section": "This phone",
+    "run": "Run sessions on this phone",
+    "status": "Status",
+    "limits": "Limits",
+    "onlyWhileCharging": "Only while charging",
+    "pauseWhenHot": "Pause when hot",
+    "stopBelow": "Stop below",
+    "never": "Never",
+    "percent": "{percent} %",
+    "consentTitle": "Download {name}?",
+    "consentBody": "{size} from Hugging Face, licence {licence}. It runs only on this phone.",
+    "consentConfirm": "Download",
+    "consentCancel": "Cancel",
+    "failed": "The on-device model failed: ",
+    "notification": "Running sessions on this phone"
+  },
+  "statusCopy": {
+    "off": "Off",
+    "noModel": "No model",
+    "ready": "Ready",
+    "running": "Running",
+    "holds": {
+      "off": "Off",
+      "notCharging": "Paused: not charging",
+      "lowBattery": "Paused: battery low",
+      "lowPower": "Paused: Low Power Mode",
+      "tooHot": "Paused: too hot"
+    }
+  }
+}

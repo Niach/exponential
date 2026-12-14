@@ -89,6 +89,10 @@ jobs:
       - name: Build the domain core facade for the JVM unit tests
         working-directory: apps/desktop
         run: cargo build -p domain-ffi --release
+      # #EXP-2746: the phone runner's facade, loaded by PhoneRunnerTest.
+      - name: Build the phone runner facade for the JVM unit tests
+        working-directory: apps/desktop
+        run: cargo build -p phone-runner-ffi --release
       # #EXP-2073: ChatExpressTest and AppSurfaceReopenTest load the eUI
       # facade's host build too (test.yml and release-suite.yml build it;
       # here it only ever came out of the Rust cache, until it did not).

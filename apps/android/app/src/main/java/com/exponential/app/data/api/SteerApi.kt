@@ -366,12 +366,22 @@ data class SteerDevice(
      * ABSENT advertisement is a pre-EXP-201 sender that runs exactly claude;
      * an explicitly EMPTY one is a machine with nothing runnable (EXP-409 —
      * every installed agent is signed out), and stays empty. Mirrors web's
-     * `deviceAgentIds`.
+     * `deviceAgentIds`. #EXP-2746 (phone-runner.json): a phone runs only the
+     * contract `localAgent` (never a coding agent, never the claude
+     * fallback); a desktop or server never runs it.
      */
     val runnableAgents: List<String>
-        get() = agents?.let { advertised ->
-            DomainContract.codingAgentValues.filter { it in advertised }
-        } ?: listOf(FALLBACK_AGENT)
+        get() = if (isPhone) {
+            agents.orEmpty().let { advertised -> DomainContract.localAgentValues.filter { it in advertised } }
+        } else {
+            agents?.let { advertised ->
+                DomainContract.codingAgentValues.filter { it in advertised }
+            } ?: listOf(FALLBACK_AGENT)
+        }
+
+    /** #EXP-2746: a phone (devices.kind `phone`) that runs sessions on its
+     *  on-device model; only the launch composer offers it. */
+    val isPhone: Boolean get() = kind == KIND_PHONE
 
     /**
      * The agents this machine runs through the ACP engine, in contract order
@@ -385,12 +395,16 @@ data class SteerDevice(
      * ACP set, and there is no PTY path left. Nothing is FILTERED on it: the
      * agent stays pickable, the caption says why the start is blocked.
      */
-    fun agentNotReady(agent: String): Boolean =
+    fun agentNotReady(agent: String): Boolean = when {
+        // #EXP-2746: the local agent is ready once the phone advertises it
+        // (it holds a model); its doctor item only says the status.
+        com.exponential.app.domain.LocalLaunch.isLocalAgent(agent) -> agent !in runnableAgents
         // EXP-1196: a device that reports its readiness is judged by it (Git
         // ok and the agent's own row ok), like the web composer; an older
         // build keeps the ACP rule.
-        doctor?.let { agent !in com.exponential.app.domain.DeviceReadiness.runnableAgents(it) }
+        else -> doctor?.let { agent !in com.exponential.app.domain.DeviceReadiness.runnableAgents(it) }
             ?: (agent !in acpAgentIds)
+    }
 
     /** EXP-409: agents installed but signed out — displayed, never offered. */
     val unauthedAgentIds: List<String>
@@ -435,6 +449,8 @@ data class SteerDevice(
     companion object {
         const val KIND_DESKTOP = "desktop"
         const val KIND_SERVER = "server"
+        /** #EXP-2746: contract `deviceKind` `phone`. */
+        const val KIND_PHONE = "phone"
 
         /** What a sender that advertises no agents at all can run. */
         private const val FALLBACK_AGENT = "claude"

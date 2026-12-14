@@ -139,11 +139,20 @@ let enetNodeSources: [SourceFileGlob] = [
     "../desktop/crates/exponential-net-ffi/bindings/swift/ExponentialNetFFI.swift",
     "../desktop/crates/chat-store-ffi/bindings/swift/ExponentialChatStoreFFI.swift",
 ]
+// #EXP-2746: the phone runner's binding (`phone-runner-ffi`, module
+// `ExponentialPhoneRunnerFFI`) compiles into ExpCore from
+// ExpCore/Sources/PhoneRunner (a symlink, as the domain core's); its llama.cpp
+// is in the same library, so ExpCore links Metal, MetalKit, Accelerate and
+// libc++ (as exponential/arc's app did for the same crate).
 // iroh's netwatch reads the network paths (Network, SystemConfiguration).
 let enetNodeBinding: [TargetDependency] = [
     .xcframework(path: "../desktop/crates/exponential-mobile-ffi/out/ExponentialMobileFFI.xcframework"),
     .sdk(name: "Network", type: .framework),
     .sdk(name: "SystemConfiguration", type: .framework),
+    .sdk(name: "Metal", type: .framework),
+    .sdk(name: "MetalKit", type: .framework),
+    .sdk(name: "Accelerate", type: .framework),
+    .sdk(name: "c++", type: .library),
 ]
 let enetNodeSettings: SettingsDictionary = ["SWIFT_ACTIVE_COMPILATION_CONDITIONS": "$(inherited) ENET_NODE"]
 
@@ -401,9 +410,13 @@ let sharedInfoPlist: [String: Plist.Value] = [
     // an iOS call ends when the app leaves the foreground (voice-call.json
     // BACKGROUND, ios-info-plist.test.ts).
     // #EDE-114: `processing` = the chat store's catch-up window
-    // (`BGProcessingTask`, network + external power only).
+    // (`BGProcessingTask`, network + external power only); #EXP-2746: and
+    // the phone runner's (phone-runner.json `backgroundTaskId`).
     "UIBackgroundModes": .array([.string("remote-notification"), .string("processing")]),
-    "BGTaskSchedulerPermittedIdentifiers": .array([.string("at.exponential.chat-store.catch-up")]),
+    "BGTaskSchedulerPermittedIdentifiers": .array([
+        .string("at.exponential.chat-store.catch-up"),
+        .string("at.exponential.phone-runner"),
+    ]),
     // #EXP-1639: a running session on the Lock Screen (push-to-start).
     "NSSupportsLiveActivities": .boolean(true),
     "ITSAppUsesNonExemptEncryption": .boolean(false),

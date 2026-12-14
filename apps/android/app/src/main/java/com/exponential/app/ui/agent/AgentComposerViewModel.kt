@@ -214,6 +214,46 @@ data class LaunchDraft(
     fun withAccount(option: AccountOption?): LaunchDraft = copy(account = option?.id.orEmpty())
 }
 
+/**
+ * EXP-1291: the launch composer's ONE `sessions.send` NEW ROOT input off the
+ * [draft]'s runner picks. #EXP-2746 (phone-runner.json, composer-menu.json
+ * `repositories`): a phone's local agent carries its model only: no
+ * repository, account, effort, computer use, MCP servers or skills (web
+ * `buildSendInput` + `useLaunchOptions.buildOptions`).
+ */
+internal fun launchSendInput(
+    draft: LaunchDraft,
+    teamId: String,
+    deviceId: String,
+    text: String?,
+    attachmentIds: List<String>,
+    subject: ComposerSubject?,
+    repositoryId: String?,
+    computerUse: Boolean?,
+    mcpServerIds: List<String>,
+    skillIds: List<String>,
+    scopeTeamIds: List<String>,
+): SessionsSendInput {
+    val local = com.exponential.app.domain.LocalLaunch.isLocalAgent(draft.agent)
+    return SessionsSendInput.root(
+        teamId = teamId,
+        deviceId = deviceId,
+        text = text,
+        attachmentIds = attachmentIds,
+        issueIds = (subject as? ComposerSubject.Issues)?.ids,
+        promptId = (subject as? ComposerSubject.Prompt)?.id,
+        repositoryId = repositoryId.takeUnless { local },
+        cli = draft.agent,
+        account = draft.wireAccount.takeUnless { local },
+        model = draft.model.takeIf { it.isNotEmpty() },
+        effort = draft.effort.takeIf { it.isNotEmpty() && !local },
+        computerUse = computerUse.takeUnless { local },
+        mcpServerIds = mcpServerIds.takeUnless { local },
+        skillIds = skillIds.takeUnless { local },
+        scopeTeamIds = scopeTeamIds,
+    )
+}
+
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class AgentComposerViewModel @Inject constructor(
@@ -1290,24 +1330,19 @@ class AgentComposerViewModel @Inject constructor(
         subject: ComposerSubject? = _subject.value,
     ): SessionsSendInput {
         val draft = _launch.value
-        val agent = draft.agent
-        return SessionsSendInput.root(
+        return launchSendInput(
+            draft = draft,
             teamId = teamId,
             deviceId = deviceId,
             text = text,
             attachmentIds = attachmentIds,
-            issueIds = (subject as? ComposerSubject.Issues)?.ids,
-            promptId = (subject as? ComposerSubject.Prompt)?.id,
+            subject = subject,
             // EXP-993: a chat (no subject) runs in the picked repo, never a
             // scratch dir by accident; a subject resolves its own repo
             // (#EXP-2171: issues defaulting to different ones ride the pick).
             repositoryId = _chatRepoId.value.takeIf {
                 it.isNotEmpty() && (subject == null || (subject is ComposerSubject.Issues && issuesSpanRepos(subject.ids)))
             },
-            cli = agent,
-            account = draft.wireAccount,
-            model = draft.model.takeIf { it.isNotEmpty() },
-            effort = draft.effort.takeIf { it.isNotEmpty() },
             // #EXP-1899: only an opt-out rides; untouched = the server stores
             // "follows the device's switch".
             computerUse = ComposerMenu.computerUseWire(

@@ -698,7 +698,9 @@ fn hosted_sessions(device_id: &str, live_ids: &HashSet<String>, cx: &mut App) ->
     let entity = store.collections().sessions.clone();
     let mut cache = std::mem::take(&mut cx.global_mut::<PickupHost>().hosted);
     let sessions = entity.read(cx);
-    let on_device = |row: &SessionRow| row.device_id.as_deref() == Some(device_id);
+    // #EXP-2746: a `local` row is a phone's (its on-device model): this
+    // machine's engine never hosts one, whatever device it names.
+    let on_device = |row: &SessionRow| row.device_id.as_deref() == Some(device_id) && hostable(row);
     let same = cache.sessions_store == Some(entity.entity_id()) && cache.device_id == device_id;
     let changed = same.then(|| sessions.changed_since(cache.sessions_at)).flatten();
     let incremental = changed.is_some_and(|keys| {
@@ -734,6 +736,12 @@ fn hosted_sessions(device_id: &str, live_ids: &HashSet<String>, cx: &mut App) ->
     );
     cx.global_mut::<PickupHost>().hosted = cache;
     rows
+}
+
+/// #EXP-2746 (phone-runner.json): whether this machine's engine may host
+/// `row`: never a phone's `local` agent session.
+fn hostable(row: &SessionRow) -> bool {
+    !domain::phone_runner::is_local_agent(row.cli.as_deref())
 }
 
 /// #EXP-1730: keyed by their own `session_id`.
@@ -1481,6 +1489,17 @@ mod tests {
         let live: HashSet<String> = HashSet::from(["live".to_string()]);
         let in_flight: HashSet<String> = HashSet::from(["starting".to_string()]);
         assert_eq!(stranded_rows("dev", &rows, &live, &in_flight), vec!["claimed".to_string(), "cut".to_string()]);
+    }
+
+    /// #EXP-2746: a phone's `local` session is never this engine's.
+    #[test]
+    fn a_local_session_is_never_hosted_here() {
+        let row = |cli: Option<&str>| {
+            serde_json::from_value::<SessionRow>(serde_json::json!({"id": "s-1", "device_id": "dev", "cli": cli})).unwrap()
+        };
+        assert!(hostable(&row(Some("claude"))));
+        assert!(hostable(&row(None)));
+        assert!(!hostable(&row(Some("local"))));
     }
 
     #[test]

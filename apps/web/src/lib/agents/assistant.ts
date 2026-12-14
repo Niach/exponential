@@ -70,7 +70,7 @@ export async function findAssistant(exec: Exec, ownerId: string): Promise<Agent 
 }
 
 /** Where a new Assistant runs: the member's own newest desktop, else their
- *  newest device; null = none yet (the page reads `copy.noDevice`). */
+ *  newest device that is no phone; null = none yet (the page reads `copy.noDevice`). */
 async function assistantDevice(exec: Exec, userId: string): Promise<string | null> {
   const own = await exec
     .select({ deviceId: devices.deviceId, kind: devices.kind })
@@ -78,7 +78,9 @@ async function assistantDevice(exec: Exec, userId: string): Promise<string | nul
     // #EXP-2161: never a member space.
     .where(and(eq(devices.userId, userId), isNull(devices.spaceHostId)))
     .orderBy(desc(devices.lastSeenAt))
-  return (own.find((row) => row.kind === `desktop`) ?? own[0])?.deviceId ?? null
+  // #EXP-2746: a phone runs only its on-device model, never an Assistant.
+  const runners = own.filter((row) => row.kind !== `phone`)
+  return (runners.find((row) => row.kind === `desktop`) ?? runners[0])?.deviceId ?? null
 }
 
 /** The member's Assistant, created on first use. Null while they have no

@@ -724,14 +724,21 @@ function effectiveStarter(userId: string, caller: Session | null): string {
 // and a model/effort from THAT agent's lists. Models are always explicit
 // (contract `codingModel`, no blank); a stale client's `""` (its old "CLI
 // default") is tolerated and stored as NULL, never as a value.
+// #EXP-2746: a phone's `local` agent runs its on-device models, no effort.
 const MODELS: Record<string, readonly string[]> = {
   claude: contract.codingModel.values,
   codex: contract.codexModel.values,
+  local: contract.localModel.values,
 }
 const EFFORTS: Record<string, readonly string[]> = {
   claude: contract.codingEffort.values,
   codex: contract.codexEffort.values,
+  local: [],
 }
+
+/** #EXP-2746: every agent a session may run: the coding agents and a
+ *  phone's `local` one. */
+export const RUNNER_AGENTS: readonly string[] = [...contract.codingAgent.values, ...contract.localAgent.values]
 
 /** EXP-1334: whether `model` is one of `cli`'s models (NULL = claude). */
 export function isRunnerModel(cli: string | null | undefined, model: string): boolean {
@@ -804,7 +811,7 @@ export function assertRunnerVocabulary(
 ) {
   const cli = input.cli ?? `claude`
   const bad = (message: string) => new TRPCError({ code: `BAD_REQUEST`, message })
-  if (!(contract.codingAgent.values as readonly string[]).includes(cli)) {
+  if (!RUNNER_AGENTS.includes(cli)) {
     throw bad(`Unknown agent "${cli}"`)
   }
   if (input.model && !MODELS[cli]!.includes(input.model)) {

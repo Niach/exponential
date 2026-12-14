@@ -13,6 +13,10 @@
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <!-- #EXP-2746 (phone-runner.json): the phone runs the sessions targeted
+         at it with the on-device model under a dataSync foreground service
+         while "Run sessions on this phone" is on. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
 
     <application
         android:name=".ExponentialApp"
@@ -241,6 +245,11 @@
             android:name=".data.call.VoiceCallService"
             android:exported="false"
             android:foregroundServiceType="microphone" />
+
+        <service
+            android:name=".data.phonerunner.PhoneRunnerService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
 
         <!-- #EXP-1641: a push's notification actions (answer, approve, reply),
              run without opening the app. Only this app's PendingIntents reach it. -->

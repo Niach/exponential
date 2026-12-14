@@ -370,7 +370,7 @@ public struct SteerDevice: Sendable, Identifiable {
     /// on this, unlike the lenient agents fallback.
     public let caps: [String]?
     /// EXP-403 registry fields (registry rows only).
-    /// `desktop` | `server`.
+    /// `desktop` | `server` | `cloud` | #EXP-2746 `phone`.
     public let kind: String?
     /// EXP-924: the owner-picked display icon (contract `deviceIcon`); nil
     /// until somebody picks one. Never drawn raw — the
@@ -521,10 +521,19 @@ public struct SteerDevice: Sendable, Identifiable {
     /// explicitly EMPTY one means nothing is runnable (EXP-409: every
     /// installed agent is signed out) — the absent/empty distinction is the
     /// whole point, so never collapse it with `agents ?? []`.
+    ///
+    /// #EXP-2746 (phone-runner.json): a phone runs only `localAgent`, never
+    /// a coding agent (and an absent list is no claude there); a desktop or
+    /// server never runs `local`.
     public var agentIds: [String] {
+        if isPhone { return (agents ?? []).filter { DomainContract.localAgentValues.contains($0) } }
         guard let agents else { return ["claude"] }
         return agents.filter { DomainContract.codingAgentValues.contains($0) }
     }
+
+    /// #EXP-2746: a phone (`devices.kind` `phone`) that runs sessions on its
+    /// on-device model. Only the launch composer offers it.
+    public var isPhone: Bool { kind == PhoneRunnerSpec.kind }
 
     /// EXP-409: agents installed on the machine but signed out.
     public var unauthedAgentIds: [String] {
@@ -564,6 +573,10 @@ public struct SteerDevice: Sendable, Identifiable {
     /// and the agent's own row ok), like the web composer; a row without a
     /// report keeps the ACP rule.
     public func agentNotReady(_ agent: String) -> Bool {
+        // #EXP-2746: a phone runs `local` once it advertises it (it holds a
+        // model); its doctor item only says the status (web
+        // `deviceAgentNotReady`).
+        if LaunchVocabulary.isLocalAgent(agent) { return !agentIds.contains(agent) }
         if let doctor {
             return !DeviceReadiness.runnableAgents(doctor).contains(agent)
         }

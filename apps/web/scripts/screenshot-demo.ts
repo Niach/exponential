@@ -105,6 +105,32 @@ export const DEMO_DEVICE_MODELS_PRIVATE = {
  *  re-stamps it with the rest of its launch defaults. */
 export const DEMO_DEVICE_GENUI_MODEL = `local:r6-4b`
 
+/** #EXP-2746 (phone-runner.json): the demo user's phone running sessions
+ *  on its on-device model: one model downloaded and active, the other not
+ *  (the launch composer's Model › disables it), its doctor item Ready.
+ *  Kept ONLINE by screenshots:desktop. */
+export const DEMO_PHONE_DEVICE = {
+  deviceId: `screenshot-demo-phone`,
+  label: `Alex's iPhone`,
+  platform: `ios`,
+  version: `1.42.0`,
+  agents: [`local`],
+  caps: [`local-model`],
+  doctor: {
+    checkedAt: new Date(0).toISOString(),
+    items: [{ key: `local`, group: `phone`, state: `ok`, detail: `Ready` }],
+  },
+  models: {
+    dir: `Application Support/models`,
+    freeBytes: 41_000_000_000,
+    hardware: { ramMb: 8192 },
+    items: [
+      { id: `llm.qwen3.5-2b`, kind: `llm`, role: `llm`, name: `Qwen 3.5 2B`, version: `Q4_K_M`, quant: `Q4_K_M`, bytes: 1_280_000_000, state: `absent` },
+      { id: `llm.qwen3.5-0.8b`, kind: `llm`, role: `llm`, name: `Qwen 3.5 0.8B`, version: `Q4_K_M`, quant: `Q4_K_M`, bytes: 530_000_000, state: `installed`, active: true },
+    ],
+  },
+} as const
+
 /** #EXP-2302: the demo user's OTHER own devices, so the owner's Models and
  *  genUI sections show peer rows: a Linux desktop kept ONLINE by
  *  screenshots:desktop (Download from it) and an old laptop left offline

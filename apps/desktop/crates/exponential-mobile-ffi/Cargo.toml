@@ -23,3 +23,11 @@ exponential-net-ffi = { path = "../exponential-net-ffi" }
 chat-store-ffi = { path = "../chat-store-ffi" }
 # #EXP-2444: the shared domain core (crates/domain), CI page group first.
 domain-ffi = { path = "../domain-ffi" }
+# #EXP-2746: the phone runner (the on-device model, the pickup of sessions
+# targeted at the phone).
+phone-runner-ffi = { path = "../phone-runner-ffi" }
+
+[features]
+# llama.cpp on the device: build-ios.sh / build-android.sh turn it on; the
+# workspace's `cargo check` and `cargo test` never build llama.cpp.
+local-model = ["phone-runner-ffi/llama"]

@@ -201,6 +201,8 @@ object DeviceReadiness {
         Triple(GROUP_COMPUTER_USE, "Computer use", "optional"),
         Triple(GROUP_VOICE, "Voice", "optional"),
         Triple(GROUP_STORAGE, "Storage", null),
+        // #EXP-2746 (phone-runner.json `doctor`): a phone's own item.
+        Triple("phone", "This phone", null),
     )
 
     /** Fixture `labels`. */
@@ -217,6 +219,7 @@ object DeviceReadiness {
         "disk" to "Disk",
         "member_space" to "Members' Assistants",
         "sandbox" to DeviceSandbox.Copy.DOCTOR_LABEL,
+        "local" to "On-device model",
     )
 
     /** Fixture `actions`: label + whether ANOTHER device may run it. */

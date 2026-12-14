@@ -141,6 +141,8 @@ internal object NewComposerGlyphs {
     const val ISSUE = "square-pen"
     const val ASSISTANT = "sparkles"
     const val DEVICE = "monitor"
+    /** #EXP-2746: a phone's tab (cloud-device.json `kindIcons.phone`). */
+    val PHONE: String get() = com.exponential.app.domain.CloudDevice.kindIcon("phone")
     const val AGENT = "bot"
     /** A repository Select's options (concept settings-repositories). */
     const val REPOSITORY = "github"
@@ -196,6 +198,9 @@ internal data class FieldOption(
     val image: String? = null,
     /** The trigger's text once chosen (`Opus · High`). */
     val selectedLabel: String? = null,
+    /** #EXP-2746: a row shown but not pickable (a local model the phone
+     *  does not hold). */
+    val disabled: Boolean = false,
 )
 
 /**
@@ -233,6 +238,7 @@ internal fun fieldSelectProps(
                     o.section?.let { put("section", it) }
                     o.image?.let { put("image", it) }
                     o.selectedLabel?.let { put("selectedLabel", it) }
+                    if (o.disabled) put("disabled", true)
                 }
             },
         ),

@@ -363,7 +363,7 @@ pub(crate) fn inline_pin_trigger_with(
 /// names a device icon, else its kind's default) — resolved off the synced
 /// `devices` row, so a picker row and the Devices list wear the same mark.
 pub(crate) fn device_glyph_name(device_id: &str, cx: &App) -> &'static str {
-    let (icon, is_server) = sync::Store::try_global(cx)
+    let (icon, is_server, is_phone) = sync::Store::try_global(cx)
         .and_then(|store| {
             store
                 .collections()
@@ -371,9 +371,14 @@ pub(crate) fn device_glyph_name(device_id: &str, cx: &App) -> &'static str {
                 .read(cx)
                 .iter()
                 .find(|row| row.device_id.as_deref() == Some(device_id))
-                .map(|row| (row.icon.clone(), row.is_server()))
+                .map(|row| (row.icon.clone(), row.is_server(), row.is_phone()))
         })
-        .unwrap_or((None, false));
+        .unwrap_or((None, false, false));
+    // #EXP-2746 (cloud-device.json `kindIcons`): a phone without a picked
+    // icon reads as one.
+    if is_phone && icon.as_deref().is_none_or(|icon| !crate::icons::registry::DEVICE_ICONS.contains(&icon)) {
+        return domain::cloud_device::kind_icon(domain::phone_runner::PHONE_KIND);
+    }
     crate::icons::device_icon_name(icon.as_deref(), is_server)
 }
 
@@ -583,6 +588,55 @@ pub(crate) fn settled_agent(
     available.first().copied().unwrap_or(current)
 }
 
+/// #EXP-2746 (phone-runner.json): a phone's `local` agent as the launch
+/// composer runs it: the Model rows (every contract `localModel` by its
+/// label, each disabled until the phone holds it) and the model a launch
+/// starts on (the phone's active one).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct LocalRunner {
+    pub(crate) models: Vec<domain::phone_runner::LocalModelChoice>,
+    pub(crate) seed: String,
+}
+
+impl LocalRunner {
+    /// Off the phone's synced `devices.models` report.
+    pub(crate) fn of(models: Option<&domain::device_models::DeviceModels>) -> Self {
+        Self {
+            models: domain::phone_runner::local_model_choices(models),
+            seed: domain::phone_runner::seed_local_model(models),
+        }
+    }
+}
+
+/// #EXP-2746: the launch cluster's pick while it targets a phone.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct LocalPick {
+    pub(crate) runner: LocalRunner,
+    /// The picked `localModel` id.
+    pub(crate) model: String,
+}
+
+impl LocalPick {
+    pub(crate) fn new(runner: LocalRunner) -> Self {
+        Self { model: runner.seed.clone(), runner }
+    }
+
+    /// The phone's report moved (a model landed or left): new rows, the
+    /// person's pick kept.
+    pub(crate) fn refresh(&mut self, runner: LocalRunner) {
+        self.runner = runner;
+    }
+
+    /// A Model row pick; a model the phone does not hold is not pickable.
+    pub(crate) fn pick(&mut self, value: &str) -> bool {
+        let pickable = self.runner.models.iter().any(|model| model.id == value && !model.disabled);
+        if pickable {
+            self.model = value.to_string();
+        }
+        pickable
+    }
+}
+
 /// EXP-696: what a REMOTE target machine advertises — the agent CLIs it can
 /// run and the launch defaults it published. A cluster carrying one of these
 /// stops consulting the LOCAL doctor and the LOCAL `CodingHub`: neither says
@@ -608,6 +662,9 @@ pub(crate) struct RemoteDefaults {
     /// the machine takes the per-run pick, its switch is on and it can drive;
     /// otherwise the "+" menu has no Computer use row.
     pub(crate) computer_use_offered: bool,
+    /// #EXP-2746: `Some` = the machine is a phone running `local`
+    /// ([`crate::queries::LaunchDevice::local`]).
+    pub(crate) local: Option<LocalRunner>,
 }
 
 /// The launch cluster's own state: which agent runs, its
@@ -652,6 +709,11 @@ pub(crate) struct LaunchOptionsSection {
     /// `None` = untouched, the run follows the target machine's switch
     /// (#EXP-1899: only an opt-out rides out). Cleared on a device switch.
     computer_use: Option<bool>,
+    /// #EXP-2746 (phone-runner.json): `Some` while the run targets a phone:
+    /// the agent is `local` ([`domain::phone_runner::AGENT_LABEL`]) and
+    /// [`Self::agent`] is moot; no account, effort, MCP servers, skills,
+    /// computer use or repository.
+    local: Option<LocalPick>,
 }
 
 impl LaunchOptionsSection {
@@ -680,6 +742,7 @@ impl LaunchOptionsSection {
             // Settled just below against what the machine reports.
             account: None,
             computer_use: None,
+            local: None,
         };
         // …then settle it against what this machine actually reports, so the
         // pin can never SHOW one login while the launch spends another.
@@ -759,6 +822,10 @@ impl LaunchOptionsSection {
     /// agents — its own for a remote run, this install's for a local one.
     /// The last used login leads ([`machine_account_options`]).
     pub(crate) fn account_options(&self, cx: &mut App) -> Vec<coding::AccountOption> {
+        // #EXP-2746: a phone's local agent has no login.
+        if self.local.is_some() {
+            return Vec::new();
+        }
         let available = self.pickable(cx);
         let settings = self.seed_settings(cx);
         match &self.remote {
@@ -862,8 +929,17 @@ impl LaunchOptionsSection {
             .account_options(cx)
             .into_iter()
             .find(|option| option.account_option_key() == current);
-        self.remote = remote;
         self.computer_use = None;
+        // #EXP-2746: a phone runs its `local` agent on its active model,
+        // nothing else to settle.
+        if let Some(runner) = remote.as_ref().and_then(|remote| remote.local.clone()) {
+            self.remote = remote;
+            self.account = None;
+            self.local = Some(LocalPick::new(runner));
+            return;
+        }
+        self.local = None;
+        self.remote = remote;
         // Profile ids are per MACHINE, so the login is matched by agent +
         // email; the agent is unchanged, so model, effort and the toggles stay
         // as the person left them.
@@ -914,6 +990,9 @@ impl LaunchOptionsSection {
     pub(crate) fn reconcile_agent(&mut self, window: &mut Window, cx: &mut App) {
         // EXP-696: a remote target's list is authoritative — the local
         // doctor knows nothing about that machine's CLIs.
+        if self.local.is_some() {
+            return;
+        }
         if let Some(remote) = self.remote.clone() {
             if !remote.agents.contains(&self.agent) {
                 if let Some(&first) = remote.agents.first() {
@@ -983,6 +1062,19 @@ impl LaunchOptionsSection {
         }
     }
 
+    /// #EXP-2746: the phone pick while the run targets a phone.
+    pub(crate) fn local(&self) -> Option<&LocalPick> {
+        self.local.as_ref()
+    }
+
+    /// #EXP-2746: the targeted phone's models report moved: new Model rows,
+    /// the pick kept.
+    pub(crate) fn refresh_local(&mut self, runner: LocalRunner) {
+        if let Some(local) = self.local.as_mut() {
+            local.refresh(runner);
+        }
+    }
+
     /// EXP-1249: the "+" menu's toggle flipped to `on`.
     pub(crate) fn set_computer_use(&mut self, on: bool) {
         self.computer_use = Some(on);
@@ -1018,6 +1110,11 @@ impl LaunchOptionsSection {
     /// S-3: the "+" menu's Model pick (any agent: codex too), into the
     /// same select the grouped cluster edits.
     pub(crate) fn pick_model(&mut self, value: &str, window: &mut Window, cx: &mut App) {
+        // #EXP-2746: a phone's model is the local pick.
+        if let Some(local) = self.local.as_mut() {
+            local.pick(value);
+            return;
+        }
         set_choice(&self.model, value, window, cx);
     }
 
@@ -1036,8 +1133,14 @@ impl LaunchOptionsSection {
     /// section in ONE pass — the menu builder runs in the MENU's context, so
     /// it cannot reach back into the host view for a second look.
     pub(crate) fn composer_menu(&self, cx: &App) -> ComposerMenu {
+        // #EXP-2746 (composer-menu.json): a phone's local agent has no
+        // effort, MCP servers, skills or computer use, so no rows bind.
+        if self.local.is_some() {
+            return ComposerMenu::local();
+        }
         let (mcp_servers, mcp_selected) = self.mcp_menu();
         ComposerMenu {
+            local: false,
             effort_label: self.agent.effort_label(),
             effort_choices: effort_choices_for(self.agent),
             effort_picked: selected(&self.effort, cx),
@@ -1058,6 +1161,9 @@ impl LaunchOptionsSection {
 /// moved into the menu).
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct ComposerMenu {
+    /// #EXP-2746: the run targets a phone's `local` agent (no account,
+    /// repository, MCP or skills pick; no efforts).
+    pub(crate) local: bool,
     pub(crate) effort_label: &'static str,
     pub(crate) effort_choices: &'static [(&'static str, &'static str)],
     pub(crate) effort_picked: String,
@@ -1073,6 +1179,21 @@ pub(crate) struct ComposerMenu {
 }
 
 impl ComposerMenu {
+    /// #EXP-2746: a phone's `local` agent: nothing binds.
+    pub(crate) fn local() -> Self {
+        Self {
+            local: true,
+            effort_label: "Effort",
+            effort_choices: &[],
+            effort_picked: String::new(),
+            mcp_servers: Vec::new(),
+            mcp_selected: Vec::new(),
+            skills_count: 0,
+            skills_picked: 0,
+            computer_use: None,
+        }
+    }
+
     /// The Effort row's trailing value.
     pub(crate) fn effort_value(&self) -> String {
         pin_label(
@@ -1405,9 +1526,36 @@ mod tests {
         }
     }
 
+    /// #EXP-2746: a phone's pick starts on its active model, refuses one
+    /// it does not hold and survives a report refresh.
+    #[test]
+    fn a_phone_pick_starts_on_the_active_model_and_skips_missing_ones() {
+        let report = |items: serde_json::Value| domain::device_models::DeviceModels::parse(Some(&serde_json::json!({ "items": items })));
+        let runner = LocalRunner::of(report(serde_json::json!([
+            { "id": "llm.qwen3.5-0.8b", "state": "installed", "active": true },
+        ])).as_ref());
+        let mut pick = LocalPick::new(runner);
+        assert_eq!(pick.model, "qwen3.5-0.8b");
+        assert!(!pick.pick("qwen3.5-2b"), "not on the phone");
+        assert_eq!(pick.model, "qwen3.5-0.8b");
+        pick.refresh(LocalRunner::of(report(serde_json::json!([
+            { "id": "llm.qwen3.5-0.8b", "state": "installed", "active": true },
+            { "id": "llm.qwen3.5-2b", "state": "installed" },
+        ])).as_ref()));
+        assert_eq!(pick.model, "qwen3.5-0.8b", "a refresh keeps the pick");
+        assert!(pick.pick("qwen3.5-2b"));
+        assert_eq!(pick.model, "qwen3.5-2b");
+        // Nothing binds for the local agent.
+        let menu = ComposerMenu::local();
+        assert!(menu.local && menu.effort_choices.is_empty() && menu.computer_use.is_none());
+        assert_eq!(menu.skills_count, 0);
+        assert!(menu.mcp_servers.is_empty());
+    }
+
     #[test]
     fn composer_menu_values_read_like_the_old_overlay() {
         let menu = ComposerMenu {
+            local: false,
             effort_label: "Effort",
             effort_choices: &[("Low", "low"), ("High", "high")],
             effort_picked: "high".into(),

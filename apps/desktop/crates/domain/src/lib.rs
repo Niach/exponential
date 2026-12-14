@@ -263,6 +263,8 @@ pub mod code_view;
 pub mod ci_run;
 /// #EXP-2248: a device's Models block (device-models.json).
 pub mod device_models;
+/// #EXP-2746: a phone as a runner (phone-runner.json): its agent, models.
+pub mod phone_runner;
 /// #EXP-2524: a device's genUI model (genui-model.json).
 pub mod genui_model;
 pub mod pr_graph;

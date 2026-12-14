@@ -217,7 +217,8 @@
   "kindIcons": {
     "desktop": "monitor",
     "server": "server",
-    "cloud": "cloud"
+    "cloud": "cloud",
+    "phone": "smartphone"
   },
   "copy": {
     "title": "Cloud device",

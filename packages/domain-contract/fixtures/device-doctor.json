@@ -5,7 +5,8 @@
     { "key": "agents", "label": "Coding agents", "tag": "optional" },
     { "key": "computer_use", "label": "Computer use", "tag": "optional" },
     { "key": "voice", "label": "Voice", "tag": "optional" },
-    { "key": "storage", "label": "Storage", "tag": null }
+    { "key": "storage", "label": "Storage", "tag": null },
+    { "key": "phone", "label": "This phone", "tag": null }
   ],
   "labels": {
     "git": "Git",
@@ -18,7 +19,8 @@
     "speech": "Speech",
     "wake": "Wake word",
     "disk": "Disk",
-    "member_space": "Members' Assistants", "sandbox": "Sandbox support"
+    "member_space": "Members' Assistants", "sandbox": "Sandbox support",
+    "local": "On-device model"
   },
   "states": {
     "ok": { "glyph": "check", "tone": "success" },

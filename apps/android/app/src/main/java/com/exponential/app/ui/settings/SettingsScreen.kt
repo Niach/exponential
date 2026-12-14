@@ -307,6 +307,8 @@ fun SettingsScreen(
                         }
                     }
                 }
+                // #EXP-2746 (phone-runner.json UI): Settings > This phone.
+                ThisPhoneSection()
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     SectionHeader("Servers")
                     Column(Modifier.fillMaxWidth().glassGroup().padding(vertical = 4.dp)) {

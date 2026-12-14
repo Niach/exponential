@@ -222,6 +222,8 @@ public enum DeviceReadiness {
         ("computer_use", "Computer use", "optional"),
         ("voice", "Voice", "optional"),
         ("storage", "Storage", nil),
+        // #EXP-2746 (phone-runner.json `doctor`): a phone's own item.
+        ("phone", "This phone", nil),
     ]
 
     /// Fixture `labels`; an unknown key renders verbatim.
@@ -238,6 +240,7 @@ public enum DeviceReadiness {
         "disk": "Disk",
         "member_space": "Members' Assistants",
         "sandbox": DeviceSandbox.Copy.doctorLabel,
+        "local": "On-device model",
     ]
 
     /// Fixture `states`; an unknown state is a muted dash.

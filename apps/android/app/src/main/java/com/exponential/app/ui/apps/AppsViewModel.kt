@@ -546,8 +546,9 @@ class AppEditorViewModel @Inject constructor(
         slotAgent.map { it?.deviceId?.takeIf(String::isNotEmpty) }.distinctUntilChanged(),
     ) { devices, session, remembered, me, slot ->
         val all = devices.orEmpty()
+        // #EXP-2746: a phone runs only its local agent, never an app's editor.
         val candidates = all.filter { device ->
-            device.pickable && (
+            device.pickable && !device.isPhone && (
                 session == null || device.deviceId == session.deviceId || SessionDeviceMove.targetReason(
                     device,
                     teamId = session.teamId,

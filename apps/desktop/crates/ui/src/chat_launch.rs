@@ -140,6 +140,33 @@ pub(crate) fn send_input(
     }
 }
 
+/// #EXP-2746 (phone-runner.json, composer-menu.json `repositories`): THE
+/// start on a PHONE: its `local` agent on `model`, the subject's issues or
+/// prompt, the text and the uploads. No account, effort, MCP servers,
+/// skills or computer use (the agent has none) and no `repositoryId` (it
+/// runs on no repository). Web `buildSendInput` + `buildOptions`' local arm.
+pub(crate) fn local_send_input(
+    team_id: &str,
+    device_id: &str,
+    model: &str,
+    subject: StartSubject,
+    text: &str,
+    attachment_ids: Vec<String>,
+) -> api::sessions::SendInput {
+    let text = text.trim();
+    api::sessions::SendInput {
+        team_id: Some(team_id.to_string()),
+        device_id: Some(device_id.to_string()),
+        cli: Some(domain::phone_runner::LOCAL_AGENT.to_string()),
+        model: Some(model.to_string()).filter(|model| !model.is_empty()),
+        text: (!text.is_empty()).then(|| text.to_string()),
+        attachment_ids: Some(attachment_ids).filter(|ids| !ids.is_empty()),
+        issue_ids: Some(subject.issue_ids).filter(|ids| !ids.is_empty()),
+        prompt_id: subject.prompt_id,
+        ..Default::default()
+    }
+}
+
 /// NEW-3 — a message to a team AGENT: one `sessions.send` naming the agent,
 /// which lands in the caller's own conversation with it (created on first
 /// use). The DM runs on the agent's device and login, so no runner pick
@@ -480,5 +507,38 @@ mod tests {
         assert_eq!(action.issue_ids, None);
         assert_eq!(action.account.as_deref(), Some("0a1b2c3d"));
         assert_eq!(action.computer_use, Some(false));
+    }
+
+    /// #EXP-2746 (phone-runner.json): a start on a phone = {deviceId, cli
+    /// `local`, model}, the subject and the text; no repositoryId (even off
+    /// an issue's repository), effort, account, MCP, skills or computer use.
+    #[test]
+    fn a_phone_start_carries_the_local_agent_and_its_model_only() {
+        let input = local_send_input(
+            "team-1",
+            "phone-1",
+            "qwen3.5-0.8b",
+            StartSubject {
+                issue_ids: vec!["i-1".into()],
+                repository_id: Some("repo-1".into()),
+                ..Default::default()
+            },
+            " summarise it ",
+            vec!["att-1".into()],
+        );
+        assert_eq!(input.team_id.as_deref(), Some("team-1"));
+        assert_eq!(input.device_id.as_deref(), Some("phone-1"));
+        assert_eq!(input.cli.as_deref(), Some("local"));
+        assert_eq!(input.model.as_deref(), Some("qwen3.5-0.8b"));
+        assert_eq!(input.text.as_deref(), Some("summarise it"));
+        assert_eq!(input.issue_ids, Some(vec!["i-1".to_string()]));
+        assert_eq!(input.attachment_ids, Some(vec!["att-1".to_string()]));
+        assert_eq!(input.repository_id, None);
+        assert_eq!(input.effort, None);
+        assert_eq!(input.account, None);
+        assert_eq!(input.mcp_server_ids, None);
+        assert_eq!(input.skill_ids, None);
+        assert_eq!(input.computer_use, None);
+        assert_eq!(input.plan_mode, None);
     }
 }

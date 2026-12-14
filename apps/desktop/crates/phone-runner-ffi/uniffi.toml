@@ -1,0 +1,10 @@
+[bindings.swift]
+module_name = "ExponentialPhoneRunnerFFI"
+
+[bindings.kotlin]
+package_name = "at.exponential.phonerunner.ffi"
+cdylib_name = "phone_runner_ffi"
+# Binding and .so ship together (exponential-mobile-ffi), as the other facades.
+omit_checksums = true
+android = true
+android_cleaner = true

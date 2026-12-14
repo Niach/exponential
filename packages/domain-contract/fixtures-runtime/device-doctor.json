@@ -25,6 +25,11 @@
       "key": "storage",
       "label": "Storage",
       "tag": null
+    },
+    {
+      "key": "phone",
+      "label": "This phone",
+      "tag": null
     }
   ],
   "labels": {
@@ -39,7 +44,8 @@
     "wake": "Wake word",
     "disk": "Disk",
     "member_space": "Members' Assistants",
-    "sandbox": "Sandbox support"
+    "sandbox": "Sandbox support",
+    "local": "On-device model"
   },
   "states": {
     "ok": {

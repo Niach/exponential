@@ -93,7 +93,7 @@ public enum CloudDevice {
         "resetting": Badge(label: "Resetting", tone: "info"),
         "failed": Badge(label: "Failed", tone: "danger"),
     ]
-    public static let kindIcons = ["desktop": "monitor", "server": "server", "cloud": "cloud"]
+    public static let kindIcons = ["desktop": "monitor", "server": "server", "cloud": "cloud", "phone": "smartphone"]
 
     /// Fixture `copy`.
     public enum Copy {

@@ -53,6 +53,7 @@
     "./device-sandbox": "./src/device-sandbox.ts",
     "./team-setup": "./src/team-setup.ts",
     "./device-models": "./src/device-models.ts",
+    "./phone-runner": "./src/phone-runner.ts",
     "./genui-model": "./src/genui-model.ts",
     "./devices-list": "./src/devices-list.ts",
     "./work-screen": "./src/work-screen.ts",

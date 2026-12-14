@@ -28,9 +28,10 @@ import { IssuePickerBody } from "@/components/issue-picker-host"
 import { useIssueRefs, type ResolvedIssueRef } from "@/components/issue-ref-provider"
 import {
   CLI_DEFAULT_EFFORT,
+  deviceModelChoices,
   effortLabel,
-  modelChoices,
 } from "@/components/launch-dialog/launch-options-pane"
+import { isLocalAgent } from "@/lib/steer-devices"
 import { McpServerMenuRows } from "@/components/launch-dialog/mcp-server-picker"
 import { SkillSearchList, type SkillPickerRow } from "@/components/launch-dialog/skill-picker"
 import { skillsMenuValue } from "@exp/domain-contract/skills"
@@ -243,6 +244,10 @@ export function ComposerOptionsMenu({
   const isPhone = useIsMobile()
   const checkedCount = issues?.kind === `implement` ? issues.checkedCount : 0
   const work = surface === `launch` && temporary && options !== undefined
+  // #EXP-2746 (phone-runner.json): a phone's local agent has no effort, MCP
+  // servers, skills or repository (its Account and Computer use rows are absent: no
+  // login, no cap).
+  const local = isLocalAgent(agent)
   // #EXP-1793: the MCP servers pick, a temporary launch's or an agent chat's.
   const mcpBinding: ComposerMcpBinding | undefined =
     surface === `agent`
@@ -280,10 +285,11 @@ export function ComposerOptionsMenu({
     device: runner.device !== undefined,
     account: runner.account !== undefined,
     model: runner.model !== undefined,
-    repositories: (runner.repository?.repositories.length ?? 0) > 1,
+    // #EXP-2746: a phone's local agent runs on no repository.
+    repositories: (runner.repository?.repositories.length ?? 0) > 1 && !local,
     mcp: (mcpBinding?.servers.length ?? 0) > 0,
-    mcpPick: surface === `launch` ? temporary : surface === `agent`,
-    skills: work && options.skills.length > 0,
+    mcpPick: surface === `launch` ? temporary && !local : surface === `agent`,
+    skills: work && !local && options.skills.length > 0,
     computerUse: computerUseBinding?.available ?? false,
     computerUsePick: computerUseBinding !== undefined,
     prompts: (prompts?.prompts.length ?? 0) > 0,
@@ -451,7 +457,8 @@ export function ComposerOptionsMenu({
         }
       }
       case `effort`:
-        if (!options) return null
+        // #EXP-2746: an agent without efforts (a phone's local) has no row.
+        if (!options || agentEffortValues(agent).length === 0) return null
         return {
           ...base,
           kind: `submenu`,
@@ -740,9 +747,10 @@ export function ComposerPlusMenu({
       // #EXP-2668: Device and Account moved to the context row
       // under the card.
       // Every model is explicit (owner 2026-10-15): THE contract list.
+      // #EXP-2746: a phone's models, each disabled until it holds it.
       model: {
         value: launch.model || null,
-        models: modelChoices(launch.agent),
+        models: deviceModelChoices(launch.agent, launch.device),
         onChange: launch.setModel,
       },
       // EXP-993: a choice only when there IS one; a picked issue anchors

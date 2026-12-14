@@ -290,7 +290,8 @@ struct NewComposerView: View {
                 : BoardTypeDisplay.iconName(for: agent.icon) ?? SessionTree.ListCopy.agentDefaultIcon
         }
         for device in model.chat.candidateDevices {
-            icons[NewComposer.deviceValue(device.deviceId)] = "ui-device"
+            // #EXP-2746: a phone wears `smartphone` (the device icon rule).
+            icons[NewComposer.deviceValue(device.deviceId)] = device.kind == "phone" ? CloudDevice.kindIcon("phone") : "ui-device"
         }
         return icons
     }
@@ -609,7 +610,11 @@ private struct NewComposerField: View {
             }
         } else {
             let launch = chat.launch
-            modelEffortSelect(cli: launch.agent, model: launch.model, effort: launch.effort) { picked, effort in
+            // #EXP-2746: a phone's local models, each disabled until the
+            // phone holds it (no effort: `effortValues` is empty).
+            modelEffortSelect(
+                cli: launch.agent, model: launch.model, effort: launch.effort, device: chat.device
+            ) { picked, effort in
                 launch.model = picked
                 launch.effort = effort
             }
@@ -619,15 +624,17 @@ private struct NewComposerField: View {
     /// Model + effort as ONE Select: a row per model and effort
     /// ("Opus · High"; the CLI default effort = the model alone).
     private func modelEffortSelect(
-        cli: String, model current: String, effort: String, onPick: @escaping (String, String) -> Void
+        cli: String, model current: String, effort: String, device: SteerDevice? = nil,
+        onPick: @escaping (String, String) -> Void
     ) -> some View {
         let efforts = [LaunchVocabulary.cliDefault] + LaunchVocabulary.effortValues(for: cli)
-        let options = LaunchVocabulary.modelValues(for: cli).flatMap { model in
+        let options = LaunchVocabulary.modelChoices(agent: cli, device: device).flatMap { choice in
             efforts.map { effort in
                 ComposerFieldSelect.Option(
-                    label: Self.modelEffortLabel(model: model, effort: effort),
-                    value: "\(model)|\(effort)",
-                    section: LaunchVocabulary.modelLabel(model)
+                    label: Self.modelEffortLabel(model: choice.value, effort: effort),
+                    value: "\(choice.value)|\(effort)",
+                    section: choice.label,
+                    disabled: choice.disabled
                 )
             }
         }

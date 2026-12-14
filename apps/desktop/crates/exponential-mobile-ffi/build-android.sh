@@ -21,6 +21,11 @@ export CARGO_TARGET_DIR="$TARGET"
 SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Library/Android/sdk}}"
 NDK_DIR="${ANDROID_NDK_HOME:-$(ls -d "$SDK_DIR"/ndk/* 2>/dev/null | sort | tail -1)}"
 export ANDROID_NDK_HOME="$NDK_DIR"
+# #EXP-2746: llama.cpp (phone-runner) builds through cmake and asks for the
+# NDK by this name; it needs API >= 23 (posix_madvise), cargo-ndk's default
+# is 21: the app's minSdk.
+export ANDROID_NDK="${ANDROID_NDK:-$ANDROID_NDK_HOME}"
+export ANDROID_API_LEVEL="${ANDROID_API_LEVEL:-26}"
 echo "NDK: $ANDROID_NDK_HOME"
 ABIS="${ABIS:-arm64-v8a armeabi-v7a x86_64}"
 NDK_TARGETS=()
@@ -38,7 +43,7 @@ rustup target add "${RUST_TARGETS[@]}" >/dev/null
 command -v cargo-ndk >/dev/null || cargo install cargo-ndk
 
 echo "== android .so (profile mobile: LTO, stripped)"
-cargo ndk "${NDK_TARGETS[@]}" -o "$HERE/out/jniLibs" rustc -p exponential-mobile-ffi --profile mobile --crate-type cdylib
+cargo ndk --platform "$ANDROID_API_LEVEL" "${NDK_TARGETS[@]}" -o "$HERE/out/jniLibs" rustc -p exponential-mobile-ffi --features local-model --profile mobile --crate-type cdylib
 # cargo-ndk copies EVERY .so in the (possibly shared) target profile dir: keep
 # only this library, or stray dylibs (and an older run's facades) ship in the APK.
 for abi in ${ABIS//,/ }; do

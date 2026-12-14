@@ -1,4 +1,5 @@
 import { contract } from "@exp/domain-contract"
+import { LOCAL_AGENT, PHONE_KIND } from "@exp/domain-contract/phone-runner"
 
 import type {
   Device,
@@ -45,8 +46,9 @@ export interface SteerDevice {
   /** EXP-253: launch capabilities beyond issue coding (e.g. `actions`);
    * absent = none. */
   caps?: string[]
-  /** EXP-403 registry fields. */
-  kind?: `desktop` | `server`
+  /** EXP-403 registry fields. #EXP-2746: `phone` = a phone that runs
+   *  sessions on its on-device model (agent `local`). */
+  kind?: `desktop` | `server` | `phone`
   /** EXP-924: the owner-picked icon; null = the kind default. */
   icon?: string | null
   /** The machine's OS as of its last register; null for old builds. */
@@ -98,6 +100,14 @@ export interface SteerDevice {
   /** EXP-1196: the device's readiness report (`device-doctor.json`); null /
    * absent = not reported yet, render no readiness block. */
   doctor?: DeviceDoctor | null
+  /** #EXP-2746: the device's models report (device-models.json); a phone's
+   *  `llm.<id>` items say which local models it holds. */
+  models?: DeviceModelsReport | null
+}
+
+/** The slice of `devices.models` the launch composer reads. */
+export interface DeviceModelsReport {
+  items?: readonly { id: string; state?: string | null; active?: boolean | null }[] | null
 }
 
 /** EXP-437: a device's launch-defaults advertisement — `agents` keyed by
@@ -163,10 +173,28 @@ function contractAgents(list: readonly string[] | null | undefined): string[] {
   return (list ?? []).filter((a) => contract.codingAgent.values.includes(a))
 }
 
+/** #EXP-2746: a phone runs only `localAgent` (phone-runner.json), never a
+ *  coding agent; a desktop or server never runs it. */
+function kindAgents(kind: string | null | undefined, list: readonly string[] | null | undefined): string[] {
+  if (kind === PHONE_KIND) return (list ?? []).filter((a) => contract.localAgent.values.includes(a))
+  return contractAgents(list)
+}
+
+/** #EXP-2746: a phone (devices.kind `phone`, phone-runner.json). */
+export function deviceIsPhone(device: { kind?: string | null } | undefined | null): boolean {
+  return device?.kind === PHONE_KIND
+}
+
+/** #EXP-2746: `agent` is a phone's on-device agent (no login, effort, MCP,
+ *  skills or computer use). */
+export function isLocalAgent(agent: string | null | undefined): boolean {
+  return agent === LOCAL_AGENT
+}
+
 /** Agents the device can run — empty means the machine can run nothing right
  * now (EXP-409: every installed agent is installed but signed out). */
 export function deviceAgentIds(device: SteerDevice | undefined): string[] {
-  return contractAgents(device?.agents)
+  return kindAgents(device?.kind, device?.agents)
 }
 
 /** EXP-749: the agents the device drives over ACP, contract-filtered like
@@ -191,6 +219,9 @@ export function deviceAgentNotReady(
   agent: string
 ): boolean {
   if (!agent) return false
+  // #EXP-2746: a phone runs `local` once it advertises it (it holds a
+  // model); its doctor item only says the status.
+  if (isLocalAgent(agent)) return !deviceAgentIds(device).includes(agent)
   const doctor = device?.doctor
   if (doctor) return !doctorAgentRunnable(doctor, agent)
   const acp = deviceAcpAgentIds(device)
@@ -222,6 +253,12 @@ export function deviceHasRunnableAgent(device: SteerDevice): boolean {
  * without one (not reported yet), EXP-409's runnable-agent rule. Drives the
  * device rows' "not ready" dimming. */
 export function deviceReadyForRuns(device: SteerDevice): boolean {
+  // #EXP-2746: a phone is ready while it advertises `local` and its doctor
+  // item (phone-runner.json `doctor`) is not held.
+  if (deviceIsPhone(device)) {
+    const item = device.doctor?.items.find((entry) => entry.key === `local`)
+    return deviceHasRunnableAgent(device) && (!item || item.state === `ok`)
+  }
   const doctor = device.doctor
   if (!doctor) return deviceHasRunnableAgent(device)
   return contract.codingAgent.values.some((agent) =>
@@ -384,13 +421,14 @@ export function steerDeviceFromRow(
     deviceId: row.deviceId,
     deviceLabel: row.label,
     // #EXP-2362: a cloud device is headless like a server (its own badge is #EXP-2369's).
-    kind: row.kind === `desktop` ? `desktop` : `server`,
+    // #EXP-2746: a phone keeps its own kind (icon, no coding agents).
+    kind: row.kind === `desktop` ? `desktop` : row.kind === PHONE_KIND ? `phone` : `server`,
     icon: row.icon,
     platform: row.platform,
     // EXP-849: contract-filtered HERE, not just in the picker helpers — the
     // composed shape is also what `exponential_devices_list` serialises, so a
     // stale row must not hand a retired agent id to an MCP client either.
-    agents: contractAgents(row.agents),
+    agents: kindAgents(row.kind, row.agents),
     unauthedAgents: contractAgents(row.unauthedAgents),
     acpAgents: row.acpAgents === null ? null : contractAgents(row.acpAgents),
     caps: row.caps,
@@ -401,6 +439,7 @@ export function steerDeviceFromRow(
       ? new Date(row.agentUsageAt).toISOString()
       : null,
     doctor: row.doctor ?? null,
+    ...(row.kind === PHONE_KIND ? { models: (row.models ?? null) as DeviceModelsReport | null } : {}),
     online: deviceRowIsOnline(row.lastSeenAt, opts.now),
     lastSeenAt: new Date(row.lastSeenAt).toISOString(),
     registered: true,
@@ -511,6 +550,17 @@ export function resumeWorktree(
           worktree.agents.includes(agent))
     ) ?? null
   )
+}
+
+/** The latest version a device of `kind` updates to: the CLI's for a
+ *  server, the desktop app's for a desktop; #EXP-2746 a phone updates
+ *  through its store, so none (no update line). */
+export function deviceLatestVersion(
+  kind: string | null | undefined,
+  latestVersions: { desktop: string | null; cli: string | null } | null | undefined
+): string | null {
+  if (kind === PHONE_KIND) return null
+  return (kind === `server` ? latestVersions?.cli : latestVersions?.desktop) ?? null
 }
 
 /** The device's reported version compares below the platform's

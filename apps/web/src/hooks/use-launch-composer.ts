@@ -51,6 +51,7 @@ import {
   deviceHasRunnableAgent,
   deviceIsMine,
   deviceIsOnline,
+  isLocalAgent,
   type SteerDevice,
 } from "@/lib/steer-devices"
 import { uploadTeamSessionImageFile } from "@/lib/storage/issue-image-upload"
@@ -218,11 +219,13 @@ export function buildSendInput(args: {
     // #EXP-2027 (composer-menu.json `teamsPick`): a plain chat's OTHER picked
     // teams (its own = `teamId`); none = its own team only, nothing sent.
     ...(args.scopeTeamIds && args.scopeTeamIds.length > 0 ? { scopeTeamIds: [...args.scopeTeamIds] } : {}),
+    // #EXP-2746 (composer-menu.json `repositories`): a phone's local agent
+    // runs on no repository.
     ...(subject?.kind === `issues`
-      ? { issueIds: [...subject.ids], ...(args.issuesRepoId ? { repositoryId: args.issuesRepoId } : {}) }
+      ? { issueIds: [...subject.ids], ...(args.issuesRepoId && !isLocalAgent(options.agent) ? { repositoryId: args.issuesRepoId } : {}) }
       : {
           ...(subject?.kind === `prompt` ? { promptId: subject.id } : {}),
-          ...(args.repoId ? { repositoryId: args.repoId } : {}),
+          ...(args.repoId && !isLocalAgent(options.agent) ? { repositoryId: args.repoId } : {}),
         }),
   }
 }
@@ -238,7 +241,9 @@ function startFailureToast(
 ): void {
   const canSignIn =
     trpcErrorCode(error) === `PRECONDITION_FAILED` &&
-    deviceIsMine(device)
+    deviceIsMine(device) &&
+    // #EXP-2746: a phone's local agent has no login to sign in to.
+    !isLocalAgent(agent)
   if (!canSignIn) {
     failedAction(`start`, `the session`, error, { retry })
     return
@@ -916,7 +921,8 @@ export function useLaunchComposer({
       ? // A subjectless session needs SOMETHING to say: text or a file.
         !hasText && images.length === 0
       : subject.kind === `issues`
-        ? overCap || spansBranches || (spansRepos && !repoId)
+        ? // #EXP-2746: a phone's local agent runs on no repository (no pick to ask for).
+          overCap || (!isLocalAgent(launch.agent) && (spansBranches || (spansRepos && !repoId)))
         : !selectedPrompt
   // S-3: a message to the picked agent runs on the agent's device: the
   // composer's machine and its readiness never gate it.

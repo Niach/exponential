@@ -101,6 +101,7 @@ import { onStopRetraction, stopSessionTurn } from "@/lib/session-stop"
 import { cn } from "@/lib/utils"
 import { accountPickOf, CONTEXT_COPY, ComposerContextRow, devicePickOf, type ContextPick } from "@/components/composer-context-row"
 import { contextRow } from "@exp/domain-contract/composer-context-row"
+import { isLocalAgent } from "@/lib/steer-devices"
 import { useSessionDevicePick } from "@/components/session-device-move"
 
 // EXP-1293: THE reply box ×4 = the home's composer box (the
@@ -567,6 +568,8 @@ export function SessionComposer({
     deviceOnline: accountSwitch.deviceOnline,
     teamsPick: teamsPick !== null && teamsPick !== undefined,
     multiTeam: true,
+    // #EXP-2746: a chat running on a phone's local agent has no login.
+    local: isLocalAgent(row?.cli),
   })
   const contextPicks: ContextPick[] = [
     ...(deviceMenu
@@ -574,7 +577,9 @@ export function SessionComposer({
       : devicePick
         ? [{ ...devicePick, readOnly: devicePick.readOnly || context.device === `read` }]
         : []),
-    ...(ended && heldRunner?.account
+    ...(context.account === null
+      ? []
+      : ended && heldRunner?.account
       ? [accountPickOf(heldRunner.account, row?.cli ?? null)]
       : row && accountSwitch.options.length > 0
         ? [

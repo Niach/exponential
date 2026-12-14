@@ -81,7 +81,8 @@ class DesignSystemChatSender @Inject constructor(
     suspend fun device(teamId: String): String? {
         val devices = withTimeoutOrNull(5_000) {
             steerDeviceFlow(dbFlow, flowOf(teamId), auth.userId).filterNotNull().first()
-        }.orEmpty().filter { it.pickable }
+        // #EXP-2746: never a phone (it runs only the launch composer's `local`).
+        }.orEmpty().filter { it.pickable && !it.isPhone }
         return (devices.firstOrNull { it.isDefault } ?: devices.firstOrNull())?.deviceId
     }
 

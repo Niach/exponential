@@ -1,0 +1,43 @@
+# #EXP-2746: moved here from exponential/arc `crates/phone-runner` (#ARC-9,
+# arc PR #5, commit b840593, 2026-12-13) so the shared crate lives with the
+# other shared crates and is consumed by tag (arc takes it from the
+# Niach/exponential mirror, as enet-core and eagent). Changes since the move:
+# `llama` is opt-in (the workspace's `cargo check`/`cargo test` never build
+# llama.cpp; exponential-mobile-ffi's `local-model` feature turns it on for
+# the phone builds) and the example needs it.
+[package]
+name = "phone-runner"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "The product-neutral phone runner (#ARC-9): eagent's LocalModel provider on a small on-device tool-calling model (llama.cpp), local tools behind the run's hub grant, pinned model downloads. The no-spawn subset of the generic runner (#EXP-2748); ARC and Exponential's phones link the same crate (#EXP-2746)."
+
+[features]
+default = []
+# The on-device runtime: llama.cpp (CPU) through llama-cpp-2. Off = the crate
+# still runs any `ChatModel` a host plugs in (a platform model, a test double).
+llama = ["dep:llama-cpp-2"]
+
+[[example]]
+name = "turn"
+required-features = ["llama"]
+
+[dependencies]
+# The agent core's `AgentProvider` and its in-process `LocalModel` (feature
+# `local-model`: eagent itself never links llama.cpp; this crate fills its
+# `Generate` trait).
+eagent = { path = "../eagent", features = ["local-model"] }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = "0.10"
+# The clock tool's local offset (localtime_r).
+libc = { workspace = true }
+# Model downloads: one blocking client with its own roots (webpki), so the
+# phones need no platform verifier set up from Java/Swift.
+ureq = "3"
+llama-cpp-2 = { version = "0.1.161", default-features = false, optional = true }
+
+[target.'cfg(target_os = "android")'.dependencies]
+# libc++ statically, so the .so carries no libc++_shared.so beside it.
+llama-cpp-2 = { version = "0.1.161", default-features = false, features = ["android-static-stdcxx"], optional = true }

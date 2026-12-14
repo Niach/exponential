@@ -68,6 +68,9 @@ export function teamlessStarterEndpoints<T extends { appVersion: string | null }
 
 // #EXP-2161: `space` = a member space's daemon, through its space key only.
 export const INSTALL_KINDS = [`desktop`, `daemon`, `ios`, `android`, `web`, `space`] as const
+/** The installs bound to a devices row (`installs.device_id`): the machines,
+ *  and #EXP-2746 a phone that runs sessions (its `phone` row). */
+export const DEVICE_INSTALL_KINDS: ReadonlySet<string> = new Set([`desktop`, `daemon`, `ios`, `android`])
 /** At most this many non-revoked installs per user. */
 export const MAX_INSTALLS_PER_USER = 50
 /** How old (or how far ahead) a registration's `signedAt` may be. */
@@ -161,7 +164,8 @@ export const installsRouter = router({
         kind: z.enum(INSTALL_KINDS),
         label: z.string().trim().max(64).optional(),
         platform: z.string().trim().max(32).optional(),
-        // The `devices.device_id` string desktop/daemon register with.
+        // The `devices.device_id` string desktop/daemon register with
+        // (#EXP-2746: and a phone that runs sessions, its `phone` row).
         deviceId: z.string().min(1).max(128).optional(),
         endpointId: z.string().regex(ENDPOINT_ID_RE, `lowercase hex of 32 bytes`),
         x25519Public: z.string().regex(X25519_PUBLIC_RE, `base64url of 32 bytes`),
@@ -194,8 +198,8 @@ export const installsRouter = router({
 
       let deviceRowId: string | null = null
       if (input.deviceId !== undefined) {
-        if (input.kind !== `desktop` && input.kind !== `daemon` && !space) {
-          throw bad(`deviceId is only for desktop and daemon installs`)
+        if (!DEVICE_INSTALL_KINDS.has(input.kind) && !space) {
+          throw bad(`deviceId is only for desktop, daemon and phone installs`)
         }
         const [device] = await ctx.db
           .select({ id: devices.id })

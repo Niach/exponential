@@ -564,7 +564,10 @@ fun AgentSettingsBody(
     val pickerDevices = remember(deviceList, deviceId, assistant) {
         val byId = deviceList.associateBy { it.deviceId }
         AgentSettings.runsOnRows(
-            deviceList.map { AgentSettings.RunsOnDevice(it.deviceId, it.kind) },
+            // #EXP-2746: a phone runs only the launch composer's `local`
+            // agent, never an agent definition (a bound one stays).
+            com.exponential.app.domain.LocalLaunch.withoutPhones(deviceList, deviceId)
+                .map { AgentSettings.RunsOnDevice(it.deviceId, it.kind) },
             // #EXP-2466: a cloud device a send wakes is not Offline (`pickable`).
             { byId[it]?.pickable == true },
             deviceId,

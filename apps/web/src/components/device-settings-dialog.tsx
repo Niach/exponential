@@ -41,6 +41,7 @@ import {
   DialogTitle,
   BARE_FIELD_CLASS,
   DEVICE_ICON_OPTIONS,
+  getDeviceIcon,
   getDeviceIconName,
   GlassGroup,
   GlassRow,
@@ -70,6 +71,7 @@ import {
   deviceUpdateAvailable,
   showDeviceUpdateButton,
   type SteerDevice,
+  deviceLatestVersion,
 } from "@/lib/steer-devices"
 import {
   AgentOptionsFields,
@@ -101,6 +103,7 @@ import { workScreenPickerItems } from "@/lib/work-screen-picker"
 import { useCloudDeviceSource } from "@/components/devices/cloud-device"
 
 const CloudGlyph = conceptIcon(`ui-cloud`)
+const PhoneGlyph = getDeviceIcon({ kind: `phone` })
 
 const RemoveIcon = conceptIcon(`ui-delete`)
 const OfflineIcon = conceptIcon(`ui-device-offline`)
@@ -265,6 +268,10 @@ export function DeviceSettingsBody({
   const now = useNow(30_000)
   const online = row ? deviceRowIsOnline(row.lastSeenAt, now) : false
   const kind = row?.kind ?? device?.kind
+  // #EXP-2746 (phone-runner.json): a phone runs its on-device model: no
+  // coding agents, logins, computer use, genUI, lanes, CI runner or member
+  // spaces here; its Models block is read-only (the phone downloads).
+  const phone = kind === `phone`
   const label = row?.label ?? device?.deviceLabel ?? ``
 
   // ── Drafts, seeded from the live row (EXP-437's seededDeviceRef pattern) ─
@@ -728,8 +735,7 @@ export function DeviceSettingsBody({
   const [removeOpen, setRemoveOpen] = useState(false)
   const [deviceBusy, setDeviceBusy] = useState(false)
 
-  const latestVersion =
-    (kind === `server` ? latestVersions?.cli : latestVersions?.desktop) ?? null
+  const latestVersion = deviceLatestVersion(kind, latestVersions)
   const version = row?.version ?? device?.version ?? null
   const outdated = deviceUpdateAvailable(version, latestVersion)
   // FEED-36: a queued update parked behind live sessions says so, and a
@@ -781,7 +787,7 @@ export function DeviceSettingsBody({
   const modelsOwner = !!row && !device?.owner && (!viewerId || row.userId === viewerId)
   // #EXP-2524: the genUI block (the web is never the device; this dialog
   // only opens on the viewer's own devices).
-  const genuiView = row
+  const genuiView = row && !phone
     ? genuiModelView({
         settings: { genuiModel, genuiFallback },
         models: ownerModels.models,
@@ -866,15 +872,22 @@ export function DeviceSettingsBody({
                 the icon picker, then the bare name field. */}
             <GlassGroup>
               <div className="flex items-center gap-2 px-4 py-3">
-                {cloud ? (
+                {cloud || phone ? (
                   <Button
                     asChild
                     variant="outline"
                     className="pointer-events-none h-9 w-9 shrink-0 rounded-md p-0"
                   >
-                    <span id="device-settings-icon" aria-label="Icon: cloud" data-testid="device-settings-cloud-icon">
-                      <CloudGlyph className="h-4 w-4" />
-                    </span>
+                    {cloud ? (
+                      <span id="device-settings-icon" aria-label="Icon: cloud" data-testid="device-settings-cloud-icon">
+                        <CloudGlyph className="h-4 w-4" />
+                      </span>
+                    ) : (
+                      // #EXP-2746: a phone wears `smartphone`, never a pick.
+                      <span id="device-settings-icon" aria-label="Icon: phone" data-testid="device-settings-phone-icon">
+                        <PhoneGlyph className="h-4 w-4" />
+                      </span>
+                    )}
                   </Button>
                 ) : (
                   <IconPicker
@@ -950,7 +963,7 @@ export function DeviceSettingsBody({
                           disabled={busySection !== null}
                         />
                         {/* #EXP-2161: members' Assistants, per shared team. */}
-                        {deviceId && row?.sharedTeamIds?.includes(team.id) && (
+                        {deviceId && !phone && row?.sharedTeamIds?.includes(team.id) && (
                           <MemberSpaceOptInRow
                             deviceId={deviceId}
                             teamId={team.id}
@@ -972,14 +985,14 @@ export function DeviceSettingsBody({
                   device.
                 </p>
                 {/* #EXP-2231: the Sandbox group, right under Sharing. */}
-                {deviceId && row && (
+                {deviceId && row && !phone && (
                   <DeviceSandboxSection
                     deviceId={deviceId}
                     device={row}
                     owner={!device?.owner}
                   />
                 )}
-                {open && (
+                {open && !phone && (
                   <MemberSpaceMembers
                     rowId={row?.id}
                     version={(row?.assistantTeamIds ?? []).join(`,`)}
@@ -989,7 +1002,7 @@ export function DeviceSettingsBody({
             )}
 
             {/* ── Agent defaults (server-authoritative, EXP-481) ────────── */}
-            {(!online || savingDefaults) && (
+            {!phone && (!online || savingDefaults) && (
               <div className="flex items-center justify-between px-1">
                 {!online ? (
                   <span className="flex items-center gap-1 text-xs text-muted-foreground">
@@ -1024,7 +1037,7 @@ export function DeviceSettingsBody({
                   }
                 }}
               />
-            ) : (
+            ) : phone ? null : (
               <GlassGroup>
                 <GlassToggleRow
                   id="device-settings-computer-use"
@@ -1037,7 +1050,7 @@ export function DeviceSettingsBody({
             {/* EXP-1236: the model the run's screen-driving subagents run on,
                 directly under the readiness block and only while computer use
                 is on (off = the setting has nothing to drive). */}
-            {computerUse && (
+            {computerUse && !phone && (
               <GlassGroup>
                 <ModelPicker
                   triggerVariant="row"
@@ -1069,7 +1082,7 @@ export function DeviceSettingsBody({
               />
             )}
             {/* #EXP-2582 (devices-list.json `lanes`): the job queue. */}
-            <DeviceLanesSection doctor={row?.doctor} />
+            {!phone && <DeviceLanesSection doctor={row?.doctor} />}
             {agentUpdateRows.map(({ agent }) => {
               const key = agentUpdateKey(agent)
               const text = sectionNotes[key]
@@ -1079,6 +1092,7 @@ export function DeviceSettingsBody({
                 </p>
               ) : null
             })}
+            {!phone && (
             <AgentOptionsFields
               idPrefix="device-settings"
               agent={agentTab}
@@ -1099,10 +1113,11 @@ export function DeviceSettingsBody({
                 patchDraft({ autoRotateAccounts: value })
               }
             />
+            )}
             {/* ── CI runner (#EXP-1617, runner-settings.json): the switch,
                 labels, parallel jobs, timeout, memory and pause; this
                 dialog only opens on the viewer's own devices. */}
-            {row && (
+            {row && !phone && (
               <RunnerSection
                 device={{ id: row.id, deviceId: row.deviceId, kind: row.kind ?? null, platform: row.platform ?? null, caps: row.caps ?? null, runner: row.runner ?? null }}
                 owner
@@ -1114,9 +1129,11 @@ export function DeviceSettingsBody({
             {row && (
               <DeviceModelsSection
                 device={{ deviceId: row.deviceId, label, caps: row.caps ?? null, models: ownerModels.models }}
-                owner={modelsOwner}
+                // #EXP-2746: a phone's block is read-only here (download
+                // and consent happen on the phone).
+                owner={modelsOwner && !phone}
                 online={online}
-                peers={modelsOwner ? ownerModels.peers : undefined}
+                peers={modelsOwner && !phone ? ownerModels.peers : undefined}
               />
             )}
             {/* ── Update: the daemon row (server devices only — desktop apps

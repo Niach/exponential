@@ -1,10 +1,12 @@
 import { useState } from "react"
 import { useNavigate } from "@tanstack/react-router"
 import { AddAccountDialog } from "@/components/add-account-dialog"
-import { conceptIcon, getDeviceIcon, HeaderAction, HeaderBack, Separator, SkeletonRows } from "@exp/ui"
+import { conceptIcon, DeviceReadiness, getDeviceIcon, HeaderAction, HeaderBack, Separator, SkeletonRows } from "@exp/ui"
+import type { DeviceModels } from "@exp/domain-contract/device-models"
+import { DeviceModelsSection } from "@/components/devices/device-models-section"
 import { SIDEBAR_TREE_COPY } from "@exp/domain-contract/sidebar-tree"
 import { DEVICES_LIST_COPY } from "@exp/domain-contract/devices-list"
-import { deviceIsMine, deviceIsOnline, deviceUpdateAvailable, type SteerDevice } from "@/lib/steer-devices"
+import { deviceIsPhone, deviceLatestVersion, deviceIsMine, deviceIsOnline, deviceUpdateAvailable, type SteerDevice } from "@/lib/steer-devices"
 import { useNow } from "@/hooks/use-now"
 import { usePageTitle, pageTitle } from "@/lib/page-title"
 import { DeviceStatusLine } from "@/components/device-setup"
@@ -57,7 +59,7 @@ function DeviceHeading({
   badges?: React.ReactNode
 }) {
   const DeviceIcon = getDeviceIcon({ icon: device.icon, kind: cloud ? `cloud` : device.kind })
-  const latest = (device.kind === `server` ? latestVersions?.cli : latestVersions?.desktop) ?? null
+  const latest = deviceLatestVersion(device.kind, latestVersions)
   const outdated = deviceIsMine(device) && deviceUpdateAvailable(device.version, latest)
   return (
     <PageHeading
@@ -134,8 +136,21 @@ export function DeviceDetailPage({ deviceId, userId }: { deviceId: string; userI
       {cloud && <CloudLimitAlert view={cloud} onOwnAccount={page.mine ? () => setAddingAccount(true) : undefined} />}
       {cloud && <CloudDeviceUsage view={cloud} />}
       {/* A teammate's shared server shows its logins read-only, as the old
-          Team devices card did. */}
-      <DeviceAccountsSection device={device} now={now} latestVersions={page.latestVersions} />
+          Team devices card did. #EXP-2746 (phone-runner.json): a phone has
+          no logins; its doctor item (This phone) and its Models block,
+          read-only (the phone downloads), stand in. */}
+      {deviceIsPhone(device) ? (
+        <>
+          <DeviceReadiness doctor={device.doctor ?? null} remote onAction={() => {}} />
+          <DeviceModelsSection
+            device={{ deviceId: device.deviceId, label: deviceName(device), caps: device.caps ?? null, models: (device.models ?? null) as DeviceModels | null }}
+            owner={false}
+            online={deviceIsOnline(device)}
+          />
+        </>
+      ) : (
+        <DeviceAccountsSection device={device} now={now} latestVersions={page.latestVersions} />
+      )}
       {/* #EXP-2161: a team owner's off switch on a device they do not own. */}
       {!page.mine && <TeamOwnerSpaces device={device} ownedTeams={page.teams.filter((team) => owned.has(team.id))} />}
       {/* #EXP-2231 (device-sandbox.json toggleCases): an owner of a team the

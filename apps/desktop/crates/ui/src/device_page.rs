@@ -511,7 +511,14 @@ pub(crate) fn render_header(row: Option<&DeviceRow>, title: SharedString, online
     let muted = theme.muted_foreground;
     let server = row.is_some_and(|row| row.is_server());
     let picked = row.and_then(|row| row.icon.as_deref());
-    let glyph = if cloud.is_some() && picked.is_none() { crate::cloud_device::kind_glyph() } else { crate::icons::device_icon(picked, server) };
+    let phone = row.is_some_and(|row| row.is_phone()) && picked.is_none();
+    let glyph = if cloud.is_some() && picked.is_none() {
+        crate::cloud_device::kind_glyph()
+    } else if phone {
+        crate::icons::registry::icon_by_name(domain::cloud_device::kind_icon("phone")).unwrap_or(crate::icons::registry::UI_DEVICE)
+    } else {
+        crate::icons::device_icon(picked, server)
+    };
     let status = h_flex()
         .flex_shrink_0()
         .items_center()

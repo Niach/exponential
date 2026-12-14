@@ -45,8 +45,13 @@ let package = Package(
             path: "Sources",
             swiftSettings: [.enableUpcomingFeature("MemberImportVisibility")],
             // iroh's netwatch (the P2P node in the same library) reads the
-            // network paths, as in Project.swift.
-            linkerSettings: [.linkedFramework("Network"), .linkedFramework("SystemConfiguration")]
+            // network paths, as in Project.swift; #EXP-2746: the phone
+            // runner's llama.cpp needs Metal, Accelerate and libc++.
+            linkerSettings: [
+                .linkedFramework("Network"), .linkedFramework("SystemConfiguration"),
+                .linkedFramework("Metal"), .linkedFramework("MetalKit"), .linkedFramework("Accelerate"),
+                .linkedLibrary("c++"),
+            ]
         ),
         .testTarget(
             name: "ExpCoreTests",

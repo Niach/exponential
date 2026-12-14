@@ -1127,6 +1127,11 @@ pub(crate) struct LaunchDevice {
     /// a cloud device's state badge label (`Suspended`) while a send wakes
     /// it; `None` = none.
     pub(crate) description: Option<String>,
+    /// #EXP-2746 (phone-runner.json): `Some` = a PHONE that runs the `local`
+    /// agent on its on-device models ([`Self::agents`] is then empty: a phone
+    /// never runs a coding agent). Only the launch composer offers one
+    /// ([`launch_devices_with_phones`]).
+    pub(crate) local: Option<crate::launch_options::LocalRunner>,
 }
 
 /// The picker line for a candidate machine — web `launch-options-pane`
@@ -1216,11 +1221,15 @@ pub(crate) fn remote_launch_devices<'a>(
             if !presence.pickable {
                 return None;
             }
+            // #EXP-2746: a phone runs only `local` (its models), never a
+            // coding agent; a desktop or server never runs `local`.
+            let local = domain::phone_runner::runnable_phone(row)
+                .map(|models| crate::launch_options::LocalRunner::of(models.as_ref()));
             let agents: Vec<coding::CodingAgent> = coding::CodingAgent::ALL
                 .into_iter()
-                .filter(|agent| row.agent_ids().iter().any(|id| id == agent.id()))
+                .filter(|agent| !row.is_phone() && row.agent_ids().iter().any(|id| id == agent.id()))
                 .collect();
-            if agents.is_empty() {
+            if agents.is_empty() && local.is_none() {
                 return None;
             }
             // EXP-749: never a filter — the picker offers the agent either
@@ -1251,7 +1260,7 @@ pub(crate) fn remote_launch_devices<'a>(
                 is_own: false,
                 // EXP-622: a teammate's flag is THEIR preference, never ours.
                 is_default: owned && row.is_default.unwrap_or(false),
-                computer_use_offered: crate::launch_options::computer_use_offered(
+                computer_use_offered: local.is_none() && crate::launch_options::computer_use_offered(
                     row.has_cap(coding::doctor::COMPUTER_USE_RUN_CAP),
                     crate::device_readiness::parse(row.doctor.as_ref()).as_ref(),
                     defaults.computer_use,
@@ -1259,6 +1268,7 @@ pub(crate) fn remote_launch_devices<'a>(
                 defaults,
                 device_id,
                 description: presence.badge.map(|badge| badge.label),
+                local,
             })
         })
         .collect();
@@ -1494,6 +1504,18 @@ pub(crate) fn remote_start_enabled(cx: &mut App) -> bool {
 /// #EXP-1440: scoped to `team_id`, a machine of the caller's shared only
 /// with OTHER teams (this one included) is theirs and never listed.
 pub(crate) fn launch_devices(team_id: Option<&str>, cx: &mut App) -> Vec<LaunchDevice> {
+    let mut devices = launch_devices_with_phones(team_id, cx);
+    // #EXP-2746: a phone runs only its `local` agent, which only the launch
+    // composer starts; every other picker (a move, an agent's or a design
+    // system's device) offers machines that run coding agents.
+    devices.retain(|device| device.local.is_none());
+    devices
+}
+
+/// #EXP-2746 (composer-menu.json, phone-runner.json): [`launch_devices`]
+/// plus the online phones that run the `local` agent, the launch composer's
+/// candidates (web `deviceAgentIds` over `kindAgents`).
+pub(crate) fn launch_devices_with_phones(team_id: Option<&str>, cx: &mut App) -> Vec<LaunchDevice> {
     let own_device_id = own_device_id(cx);
     let hub = crate::coding_flow::CodingHub::global(cx);
     let (settings, report, own_doctor) = {
@@ -1549,6 +1571,7 @@ pub(crate) fn launch_devices(team_id: Option<&str>, cx: &mut App) -> Vec<LaunchD
         acp_agents: own_acp_agents,
         is_own: true,
         description: None,
+        local: None,
         is_default: own_row
             .as_ref()
             .and_then(|row| row.is_default)
@@ -2037,6 +2060,43 @@ mod tests {
         assert!(devices.iter().all(|device| !device.is_own));
     }
 
+    /// #EXP-2746 (phone-runner.json): an online phone advertising `local`
+    /// is a candidate that runs only `local` (no coding agent, no computer
+    /// use); a phone without a model, or a desktop advertising `local`, is
+    /// not a new candidate.
+    #[test]
+    fn a_phone_is_a_candidate_running_only_its_local_agent() {
+        let phone = |id: &str, device_id: &str, agents: &[&str]| {
+            let mut row = launch_device_row(id, device_id, device_id, "me", agents, -30);
+            row.kind = Some("phone".into());
+            row.models = Some(json!({"items": [
+                {"id": "llm.qwen3.5-2b", "state": "absent"},
+                {"id": "llm.qwen3.5-0.8b", "state": "installed", "active": true},
+            ]}));
+            row
+        };
+        let rows = vec![
+            phone("r-1", "dev-phone", &["local"]),
+            // No model downloaded: the phone advertises no agent.
+            phone("r-2", "dev-phone-empty", &[]),
+            // Stale or hostile: a phone never runs a coding agent.
+            phone("r-3", "dev-phone-claude", &["claude"]),
+            // A desktop never runs `local`.
+            launch_device_row("r-4", "dev-desk", "Desk", "me", &["local"], -30),
+        ];
+        let owner = |_: &str| None;
+        let devices = remote_launch_devices(rows.iter(), Some(NOW_MS), None, "me", "dev-own", &owner, &no_cloud);
+        let ids: Vec<&str> = devices.iter().map(|device| device.device_id.as_str()).collect();
+        assert_eq!(ids, ["dev-phone"]);
+        let device = &devices[0];
+        assert!(device.agents.is_empty() && device.acp_agents.is_empty());
+        assert!(!device.computer_use_offered);
+        let local = device.local.as_ref().expect("the phone runs local");
+        assert_eq!(local.seed, "qwen3.5-0.8b");
+        let pickable: Vec<(&str, bool)> = local.models.iter().map(|m| (m.id.as_str(), m.disabled)).collect();
+        assert_eq!(pickable, [("qwen3.5-2b", true), ("qwen3.5-0.8b", false)]);
+    }
+
     /// #EXP-1440: scoped to a team, an own machine shared only with OTHER
     /// teams is never listed; personal and team-shared ones are.
     #[test]
@@ -2150,6 +2210,7 @@ mod tests {
             is_default,
             computer_use_offered: true,
             description: None,
+            local: None,
         }
     }
 

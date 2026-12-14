@@ -72,6 +72,7 @@ import {
   DEMO_DEVICE_VERSION,
   DEMO_EMAIL,
   DEMO_PEER_DEVICES,
+  DEMO_PHONE_DEVICE,
   DEMO_FEED_QUESTION,
   DEMO_STEERED_SESSION_ID,
   DEMO_CHAT_ID,
@@ -987,7 +988,11 @@ async function main() {
               eq(devices.userId, userId),
               inArray(
                 devices.deviceId,
-                DEMO_PEER_DEVICES.filter((peer) => peer.online).map((peer) => peer.deviceId)
+                [
+                  ...DEMO_PEER_DEVICES.filter((peer) => peer.online).map((peer) => peer.deviceId),
+                  // #EXP-2746: the demo phone beats with it too.
+                  DEMO_PHONE_DEVICE.deviceId,
+                ]
               )
             )
           )

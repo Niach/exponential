@@ -69,7 +69,8 @@ public extension SteerDevice {
             // NULL stays nil: an absent advertisement means "an older sender
             // that runs claude", an empty one "nothing runnable", and
             // collapsing the two would relax the start gate.
-            agents: Self.decodeAgentArray(entity.agents),
+            // #EXP-2746: a phone's list keeps its `local` agent (and only it).
+            agents: Self.decodeAgentArray(entity.agents, kind: entity.kind),
             unauthedAgents: Self.decodeAgentArray(entity.unauthedAgents) ?? [],
             // EXP-749: every build above the floor reports its ACP set, so a
             // NULL column is a stale row that can start nothing.
@@ -118,6 +119,13 @@ public extension SteerDevice {
     /// An advertised agent list with the retired ids dropped (EXP-849).
     private static func decodeAgentArray(_ json: String?) -> [String]? {
         decodeStringArray(json)?.filter(AgentUsagePresentation.isContractAgent)
+    }
+
+    /// #EXP-2746 (web `kindAgents`): a phone advertises only `localAgent`;
+    /// every other kind only contract coding agents.
+    private static func decodeAgentArray(_ json: String?, kind: String?) -> [String]? {
+        guard kind == PhoneRunnerSpec.kind else { return decodeAgentArray(json) }
+        return decodeStringArray(json)?.filter { DomainContract.localAgentValues.contains($0) }
     }
 
     /// EXP-849: a retired agent's stored defaults (and a `defaultAgent`

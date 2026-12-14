@@ -1,3 +1,4 @@
+import { LOCAL_AGENT_LABEL } from "@exp/domain-contract/phone-runner"
 import { contract } from "@exp/domain-contract"
 
 import { ClaudeIcon, CodexIcon } from "./brand-icons"
@@ -30,6 +31,8 @@ import { cn } from "./cn"
 export const AGENT_LABELS: Record<string, string> = {
   claude: `Claude Code`,
   codex: `Codex`,
+  // #EXP-2746: a phone's on-device agent (phone-runner.json `agentLabel`).
+  local: LOCAL_AGENT_LABEL,
 }
 
 /** The label for an agent id — its display name, or the id itself for an id

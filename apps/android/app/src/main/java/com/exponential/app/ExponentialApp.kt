@@ -52,6 +52,7 @@ class ExponentialApp : Application(), SingletonImageLoader.Factory {
     // #EXP-1830: the home screen widgets' data + drawing.
     @Inject lateinit var homeWidgetsRefresher: com.exponential.app.widget.HomeWidgetsRefresher
     @Inject lateinit var systemSearchIndexer: com.exponential.app.data.search.SystemSearchIndexer
+    @Inject lateinit var phoneRunnerSettings: com.exponential.app.data.phonerunner.PhoneRunnerSettings
     @Inject lateinit var liveActivityNotifier: com.exponential.app.data.push.LiveActivityNotifier
 
     override fun onCreate() {
@@ -136,6 +137,9 @@ class ExponentialApp : Application(), SingletonImageLoader.Factory {
                 // grace window and coming back revives them.
                 steerConnectionStore.setForeground(true)
                 chatStores.setForeground(true)
+                // #EXP-2746: the phone runner's service while its switch is on
+                // (started with the app in front: Android allows it then).
+                com.exponential.app.data.phonerunner.PhoneRunnerService.sync(this@ExponentialApp, phoneRunnerSettings.limits.value.enabled)
                 // #EXP-2760: once the catch-up polls landed, drop a Live
                 // Update whose `end` push never arrived.
                 liveActivityReconcile?.cancel()

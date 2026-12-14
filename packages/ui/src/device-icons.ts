@@ -1,6 +1,7 @@
 import type { LucideIcon } from "lucide-react"
 import type { DeviceIcon } from "@exp/db-schema/domain"
 import { DEVICE_ICONS, SEMANTIC_ICONS, isDeviceIcon } from "@exp/icons"
+import { kindIcon } from "@exp/domain-contract/cloud-device"
 import { ICON_COMPONENTS } from "./icons.generated"
 
 // EXP-924: the device icon set — device types plus OS marks, a SECOND curated
@@ -30,5 +31,8 @@ export function getDeviceIcon(device: {
   kind?: string | null
 }): LucideIcon {
   if (device.kind === `cloud` && !(device.icon && isDeviceIcon(device.icon))) return ICON_COMPONENTS[SEMANTIC_ICONS[`ui-cloud`]]
+  // #EXP-2746 (cloud-device.json `kindCases`): a phone with no pick wears
+  // the `smartphone` glyph.
+  if (device.kind === `phone` && !(device.icon && isDeviceIcon(device.icon))) return ICON_COMPONENTS[kindIcon(`phone`) as keyof typeof ICON_COMPONENTS]
   return ICON_COMPONENTS[getDeviceIconName(device)]
 }

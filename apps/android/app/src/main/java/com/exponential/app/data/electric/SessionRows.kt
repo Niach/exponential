@@ -69,6 +69,12 @@ object SessionShapes {
     /** Every session of [rootId]'s tree (the root comes along). */
     fun tree(rootId: String) = Subset("\"root_id\" = \$1", mapOf("1" to rootId))
 
+    /** #EXP-2746: the live sessions a phone runner runs ([deviceId], agent [cli]). */
+    fun onDevice(deviceId: String, cli: String) = Subset(
+        "\"device_id\" = \$1 AND \"cli\" = \$2 AND \"ended_at\" IS NULL",
+        mapOf("1" to deviceId, "2" to cli),
+    )
+
     /** A session id (`id` is a uuid column: anything else fails the whole read). */
     private val UUID = Regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
 
@@ -232,6 +238,11 @@ class SessionRows @Inject constructor(
 
     /** [ensure] on the active account. */
     suspend fun ensure(id: String): SessionEntity? = auth.activeAccountId.value?.let { ensure(it, id) }
+
+    /** #EXP-2746: loads the live sessions targeted at the phone [deviceId]
+     *  (its runner's pickup reads them; in the background no shape runs). */
+    suspend fun onDevice(accountId: String, deviceId: String, cli: String): Boolean =
+        load(accountId, "device:$deviceId:$cli", SessionShapes.onDevice(deviceId, cli))
 
     /** Fire-and-forget [rows] (a painter asks on the main thread). */
     fun request(accountId: String, ids: Collection<String>) {

@@ -110,6 +110,8 @@ internal fun accountOptionsFor(
     fallbackAgents: List<String>,
 ): List<AccountOption> {
     if (device == null) return emptyList()
+    // #EXP-2746 (web `accountOptionsOf`): a phone's local agent has no login.
+    if (device.isPhone) return emptyList()
     val flat = AccountOptions.flatten(device)
     if (flat.isNotEmpty()) return flat
     return unpinnedAccountOptions(

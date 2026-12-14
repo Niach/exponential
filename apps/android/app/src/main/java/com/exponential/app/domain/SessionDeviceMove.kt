@@ -133,6 +133,9 @@ object SessionDeviceMove {
     ): String? {
         // #EXP-2473: a cloud device's `online` = `devicePresence(...).pickable`.
         if (!device.pickable) return REASON_OFFLINE
+        // #EXP-2746: a phone runs only what the launch composer starts on it
+        // (its local agent); nothing moves onto one.
+        if (device.isPhone) return REASON_NO_LOGIN
         val ownerId = device.owner?.id ?: viewerId
         val visibility = visibilityMove(
             sessionShared = shared,
@@ -165,7 +168,9 @@ object SessionDeviceMove {
         starterId: String? = null,
         viewerId: String? = null,
     ): List<SessionDeviceMoveRow> {
-        val rows = devices.map { device ->
+        // #EXP-2746: a phone is never a move target, so it is not listed
+        // (unless the session runs on it).
+        val rows = devices.filter { !it.isPhone || it.deviceId == deviceId }.map { device ->
             val current = device.deviceId == deviceId
             SessionDeviceMoveRow(
                 id = device.deviceId,

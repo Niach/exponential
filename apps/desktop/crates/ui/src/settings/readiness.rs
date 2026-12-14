@@ -113,6 +113,7 @@ fn group_key(group: DoctorGroup) -> &'static str {
         DoctorGroup::ComputerUse => "computer_use",
         DoctorGroup::Voice => "voice",
         DoctorGroup::Storage => "storage",
+        DoctorGroup::Phone => "phone",
     }
 }
 

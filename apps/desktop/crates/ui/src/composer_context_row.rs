@@ -267,6 +267,12 @@ pub(crate) fn launch_device_options(
         .collect()
 }
 
+/// #EXP-2746 (phone-runner.json): a phone's Model options: every
+/// `localModel` by its label, the ones the phone does not hold disabled.
+pub(crate) fn local_model_options(models: &[domain::phone_runner::LocalModelChoice]) -> Vec<ContextOption> {
+    models.iter().map(|model| ContextOption { value: model.id.clone(), label: model.label.clone(), disabled: model.disabled, ..Default::default() }).collect()
+}
+
 /// An agent's brand mark (the account rows' glyph).
 pub(crate) fn agent_mark(agent: coding::CodingAgent) -> &'static str {
     match agent {
@@ -368,6 +374,18 @@ mod tests {
         assert_eq!(props["options"][0]["disabled"], true);
         assert_eq!(props["options"][0]["description"], "This device is offline.");
         assert_eq!(props["name"], "composer-context-start");
+    }
+
+    /// #EXP-2746: a phone's Model options keep every `localModel`, the
+    /// one the phone does not hold disabled.
+    #[test]
+    fn a_phone_model_not_on_the_phone_is_disabled() {
+        let report = domain::device_models::DeviceModels::parse(Some(&json!({ "items": [
+            { "id": "llm.qwen3.5-0.8b", "state": "installed", "active": true },
+        ] })));
+        let options = local_model_options(&domain::phone_runner::local_model_choices(report.as_ref()));
+        let rows: Vec<(&str, &str, bool)> = options.iter().map(|o| (o.value.as_str(), o.label.as_str(), o.disabled)).collect();
+        assert_eq!(rows, [("qwen3.5-2b", "Qwen 3.5 2B", true), ("qwen3.5-0.8b", "Qwen 3.5 0.8B", false)]);
     }
 
     #[test]

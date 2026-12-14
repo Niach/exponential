@@ -123,6 +123,8 @@ interface Contract {
   codingEffort: Section
   codexModel: Section
   codexEffort: Section
+  localAgent: Section
+  localModel: Section
   deviceComputerUseDefaults: { model: string }
   mcpTransport: Section
   mcpAuth: Section
@@ -577,6 +579,8 @@ ${swiftStringArray("codingModelValues", contract.codingModel.values)}
 ${swiftStringArray("codingEffortValues", contract.codingEffort.values)}
 ${swiftStringArray("codexModelValues", contract.codexModel.values)}
 ${swiftStringArray("codexEffortValues", contract.codexEffort.values)}
+${swiftStringArray("localAgentValues", contract.localAgent.values)}
+${swiftStringArray("localModelValues", contract.localModel.values)}
 ${swiftStringArray("mcpTransportValues", contract.mcpTransport.values)}
 ${swiftStringArray("mcpAuthValues", contract.mcpAuth.values)}
 ${swiftStringArray("agentTriggerKindValues", contract.agentTrigger.kindValues)}
@@ -762,6 +766,8 @@ ${kotlinStringArray("codingModelValues", contract.codingModel.values)}
 ${kotlinStringArray("codingEffortValues", contract.codingEffort.values)}
 ${kotlinStringArray("codexModelValues", contract.codexModel.values)}
 ${kotlinStringArray("codexEffortValues", contract.codexEffort.values)}
+${kotlinStringArray("localAgentValues", contract.localAgent.values)}
+${kotlinStringArray("localModelValues", contract.localModel.values)}
 ${kotlinStringArray("mcpTransportValues", contract.mcpTransport.values)}
 ${kotlinStringArray("mcpAuthValues", contract.mcpAuth.values)}
 ${kotlinStringArray("agentTriggerKindValues", contract.agentTrigger.kindValues)}
@@ -949,6 +955,8 @@ ${rustStrSlice("codingModelValues", contract.codingModel.values)}
 ${rustStrSlice("codingEffortValues", contract.codingEffort.values)}
 ${rustStrSlice("codexModelValues", contract.codexModel.values)}
 ${rustStrSlice("codexEffortValues", contract.codexEffort.values)}
+${rustStrSlice("localAgentValues", contract.localAgent.values)}
+${rustStrSlice("localModelValues", contract.localModel.values)}
 ${rustStrSlice("mcpTransportValues", contract.mcpTransport.values)}
 ${rustStrSlice("mcpAuthValues", contract.mcpAuth.values)}
 ${rustStrSlice("agentTriggerKindValues", contract.agentTrigger.kindValues)}

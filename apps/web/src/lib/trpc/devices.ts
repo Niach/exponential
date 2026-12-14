@@ -224,7 +224,8 @@ function clampLaunchDefaults(
 // contract-clean; the stored jsonb never carries a name a client has no
 // vocabulary for.
 function clampAgentIds(input: readonly string[] | undefined): string[] {
-  const agentIds = contract.codingAgent.values as readonly string[]
+  // #EXP-2746: a phone advertises the `local` agent.
+  const agentIds = [...contract.codingAgent.values, ...contract.localAgent.values] as readonly string[]
   return (input ?? []).filter((agent) => agentIds.includes(agent))
 }
 

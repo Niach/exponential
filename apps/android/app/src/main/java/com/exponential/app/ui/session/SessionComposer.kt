@@ -262,6 +262,19 @@ internal fun SessionComposer(
         // login reported = the row drawn disabled with the switch's refusal.
         val editor = deviceMenu != null
         if (row.isEnded) return@let null
+        // #EXP-2746 (composer-context-row.json `local`): a chat on a phone's
+        // local agent has no login, so no account value at all.
+        val context = com.exponential.app.domain.ComposerContextRow.contextRow(
+            com.exponential.app.domain.ComposerContextRow.Input(
+                surface = com.exponential.app.domain.ComposerContextRow.Surface.Session,
+                editor = editor,
+                live = true,
+                canSteer = canSteer,
+                deviceOnline = accountSwitch.deviceOnline,
+                local = com.exponential.app.domain.LocalLaunch.isLocalAgent(row.cli),
+            ),
+        )
+        if (context.account == null) return@let null
         val runRefusal = when {
             accountSwitch.agent != null && accountSwitch.agent != com.exponential.app.domain.SessionAccountSwitch.SWITCHABLE_AGENT ->
                 com.exponential.app.domain.SessionAccountSwitch.REASON_AGENT

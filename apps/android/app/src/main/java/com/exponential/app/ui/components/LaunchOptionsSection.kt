@@ -306,6 +306,11 @@ internal fun defaultAgentFor(device: SteerDevice?): String {
  * would reject.
  */
 internal fun agentSeed(device: SteerDevice?, agent: String): AgentSeed {
+    // #EXP-2746 (web `deviceSeed`): a phone's local agent starts on the model
+    // the phone has active (none = the first) and has no effort.
+    if (com.exponential.app.domain.LocalLaunch.isLocalAgent(agent)) {
+        return AgentSeed(com.exponential.app.domain.LocalLaunch.seedModel(device?.models), CLI_DEFAULT_EFFORT)
+    }
     val defaults = device?.launchDefaults?.agents?.get(agent)
         ?: return AgentSeed(
             defaultModelFor(agent),

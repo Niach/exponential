@@ -54,10 +54,28 @@ public final class InstallNodeCoordinator: @unchecked Sendable {
         await service.installId(accountId: accountId)
     }
 
+    /// #EXP-2746: the phone runner's `devices` row per account (nil =
+    /// unbound), read on every `installs.register`. Set before `start()`:
+    /// the first pass registers with it.
+    public func setDeviceBinding(_ binding: @escaping @Sendable (String) -> String?) {
+        lock.withLock { deviceBinding = binding }
+    }
+
+    private var deviceBinding: (@Sendable (String) -> String?)?
+
+    /// #EXP-2746: `accountId`'s binding changed: the install registers again
+    /// on the next tick.
+    public func rebind(accountId: String) async {
+        await service.rebind(accountId: accountId)
+        wake()
+    }
+
     public func start() {
         lock.withLock {
             guard task == nil else { return }
+            let binding = deviceBinding
             task = Task.detached(priority: .utility) { [weak self] in
+                if let binding { await self?.service.setDeviceBinding(binding) }
                 var last: [InstallAccount]?
                 var refreshedAt = ContinuousClock.now
                 // #EXP-1623 (Android #EXP-1590): passes in a row that did not

@@ -48,6 +48,15 @@ public struct ModelPicker<Trigger: View>: View {
         }
     }
 
+    /// #EXP-2746 (composer-menu.json, phone-runner.json): the launch
+    /// composer's rows for `agent` on `device`: a phone's local models are
+    /// each disabled until the phone holds it (`LaunchVocabulary.modelChoices`).
+    nonisolated public static func items(agent: String, device: SteerDevice?) -> [PickerItem<String>] {
+        LaunchVocabulary.modelChoices(agent: agent, device: device).map { choice in
+            PickerItem(value: choice.value, label: choice.label, disabled: choice.disabled)
+        }
+    }
+
     public var body: some View {
         GlassPicker(
             items: Self.items(agent: agent),

@@ -948,3 +948,64 @@ describe(`unpinned accounts`, () => {
     expect(isUnpinnedAccount(`a1b2c3d4`)).toBe(false)
   })
 })
+
+// #EXP-2746 (phone-runner.json): a phone is a device that runs `local` only.
+import { deviceIsPhone, deviceLatestVersion, deviceReadyForRuns } from "./steer-devices"
+import { deviceModelChoices } from "@/components/launch-dialog/launch-options-pane"
+import { deviceSeed, accountOptionsOf } from "@/components/launch-dialog/use-launch-options"
+
+describe(`a phone device (#EXP-2746)`, () => {
+  const models = {
+    dir: `/models`,
+    freeBytes: 1,
+    hardware: {},
+    items: [{ id: `llm.qwen3.5-0.8b`, kind: `llm`, role: `llm`, name: `Qwen`, state: `installed`, active: true }],
+  }
+  const phoneRow = (overrides: Partial<Device> = {}) =>
+    deviceRow({
+      kind: `phone`,
+      platform: `ios`,
+      agents: [`local`, `claude`],
+      caps: [`local-model`],
+      doctor: { checkedAt: NOW.toISOString(), items: [{ key: `local`, group: `phone`, state: `ok`, detail: `Ready` }] },
+      models,
+      ...overrides,
+    } as Partial<Device>)
+
+  it(`keeps its kind, only the local agent and its models report`, () => {
+    const mapped = steerDeviceFromRow(phoneRow(), { now: NOW, currentUserId: `me` })
+    expect(mapped.kind).toBe(`phone`)
+    expect(deviceIsPhone(mapped)).toBe(true)
+    expect(deviceAgentIds(mapped)).toEqual([`local`])
+    expect(deviceHasRunnableAgent(mapped)).toBe(true)
+    expect(deviceAgentNotReady(mapped, `local`)).toBe(false)
+    expect(deviceReadyForRuns(mapped)).toBe(true)
+    expect(mapped.models).toEqual(models)
+  })
+
+  it(`a phone without a model runs nothing; a held one reads not ready`, () => {
+    expect(deviceHasRunnableAgent(steerDeviceFromRow(phoneRow({ agents: [] }), { now: NOW, currentUserId: `me` }))).toBe(false)
+    const held = steerDeviceFromRow(
+      phoneRow({ doctor: { checkedAt: NOW.toISOString(), items: [{ key: `local`, group: `phone`, state: `off`, detail: `Paused: too hot` }] } } as Partial<Device>),
+      { now: NOW, currentUserId: `me` }
+    )
+    expect(deviceReadyForRuns(held)).toBe(false)
+  })
+
+  it(`a desktop or server never runs local`, () => {
+    const mapped = steerDeviceFromRow(deviceRow({ agents: [`claude`, `local`] }), { now: NOW, currentUserId: `me` })
+    expect(deviceAgentIds(mapped)).toEqual([`claude`])
+  })
+
+  it(`no update line, no logins, seeds the active model, disables what it lacks`, () => {
+    const mapped = steerDeviceFromRow(phoneRow(), { now: NOW, currentUserId: `me` })
+    expect(deviceLatestVersion(`phone`, { desktop: `9.9.9`, cli: `9.9.9` })).toBeNull()
+    expect(deviceLatestVersion(`server`, { desktop: `1`, cli: `2` })).toBe(`2`)
+    expect(accountOptionsOf(mapped)).toEqual([])
+    expect(deviceSeed(mapped, `local`)).toEqual({ model: `qwen3.5-0.8b`, effort: `` })
+    expect(deviceModelChoices(`local`, mapped)).toEqual([
+      { value: `qwen3.5-2b`, label: `Qwen 3.5 2B`, disabled: true },
+      { value: `qwen3.5-0.8b`, label: `Qwen 3.5 0.8B` },
+    ])
+  })
+})

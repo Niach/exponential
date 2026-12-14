@@ -38,6 +38,9 @@ export CARGO_TARGET_DIR="$TARGET"
 APPLE_TARGETS=(aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios aarch64-apple-darwin)
 if [ -n "${MOBILE_APPLE_TARGETS:-}" ]; then read -r -a APPLE_TARGETS <<<"$MOBILE_APPLE_TARGETS"; fi
 rustup target add "${APPLE_TARGETS[@]}" >/dev/null
+# #EXP-2746: llama.cpp (phone-runner) builds through cmake for these minimums
+# (the app's deployment target; ExpCore's macOS slice).
+export IPHONEOS_DEPLOYMENT_TARGET="${IPHONEOS_DEPLOYMENT_TARGET:-17.4}" MACOSX_DEPLOYMENT_TARGET="${MACOSX_DEPLOYMENT_TARGET:-14.4}"
 # One run per target dir at a time (as exponential-ui-ffi's VAPP-165 lock):
 # another worktree's build can rewrite $TARGET/<t>/mobile/*.a between our
 # cargo and our cp.
@@ -56,7 +59,7 @@ trap 'rm -rf "$WORK" "$LOCK"' EXIT
 echo "== apple targets (profile mobile: LTO, stripped)"
 THIN="$WORK/thin"
 for t in "${APPLE_TARGETS[@]}"; do
-  cargo rustc -p exponential-mobile-ffi --profile mobile --target "$t" --crate-type staticlib
+  cargo rustc -p exponential-mobile-ffi --features local-model --profile mobile --target "$t" --crate-type staticlib
   # Strip a COPY (debug info + local symbols cargo cannot strip from an archive).
   mkdir -p "$THIN/$t"
   cp "$TARGET/$t/mobile/libexponential_mobile_ffi.a" "$THIN/$t/libexponential_mobile_ffi.a"
@@ -153,6 +156,25 @@ H
 cat >"$WORK/headers/mobile/ExponentialDomainFFIFFI/module.modulemap" <<'M'
 module ExponentialDomainFFIFFI {
     header "ExponentialDomainFFIFFI-umbrella.h"
+    export *
+    use "Darwin"
+    use "_Builtin_stdbool"
+    use "_Builtin_stdint"
+    use "ExponentialNetFFIFFI"
+}
+M
+# #EXP-2746: the phone runner's C module (`ExponentialPhoneRunnerFFIFFI`),
+# the same way as the domain core's.
+PHONE="$CRATES/phone-runner-ffi/bindings/swift"
+mkdir -p "$WORK/headers/mobile/ExponentialPhoneRunnerFFIFFI"
+cp "$PHONE/ExponentialPhoneRunnerFFIFFI.h" "$WORK/headers/mobile/ExponentialPhoneRunnerFFIFFI/"
+cat >"$WORK/headers/mobile/ExponentialPhoneRunnerFFIFFI/ExponentialPhoneRunnerFFIFFI-umbrella.h" <<'H'
+#include <ExponentialNetFFIFFI/ExponentialNetFFIFFI.h>
+#include "ExponentialPhoneRunnerFFIFFI.h"
+H
+cat >"$WORK/headers/mobile/ExponentialPhoneRunnerFFIFFI/module.modulemap" <<'M'
+module ExponentialPhoneRunnerFFIFFI {
+    header "ExponentialPhoneRunnerFFIFFI-umbrella.h"
     export *
     use "Darwin"
     use "_Builtin_stdbool"

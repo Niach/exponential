@@ -115,6 +115,9 @@ export function agentModelValues(agent: string): readonly string[] {
   switch (agent) {
     case `codex`:
       return contract.codexModel.values
+    // #EXP-2746: a phone's on-device models (phone-runner.json).
+    case `local`:
+      return contract.localModel.values
     default:
       return contract.codingModel.values
   }
@@ -125,6 +128,9 @@ export function agentEffortValues(agent: string): readonly string[] {
   switch (agent) {
     case `codex`:
       return contract.codexEffort.values
+    // #EXP-2746: the local agent has no effort.
+    case `local`:
+      return []
     default:
       return contract.codingEffort.values
   }
@@ -140,6 +146,9 @@ export function agentSupportsAccountRotation(agent: string): boolean {
  * `opus`, codex `gpt-6.3-astra`; #EXP-1734: one default, no thread or
  * subagent model). */
 export function defaultModelFor(agent: string): string {
+  // #EXP-2746: the local agent's first model (the launch composer seeds the
+  // phone's active one, `activeLocalModel`).
+  if (agent === `local`) return contract.localModel.values[0]!
   return agent === `codex`
     ? contract.deviceAgentDefaults.codexModel
     : contract.deviceAgentDefaults.model

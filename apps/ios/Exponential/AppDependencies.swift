@@ -105,6 +105,9 @@ final class AppDependencies: @unchecked Sendable {
 
     // EXP-452: best-effort per-account timezone claim (digest send hour).
     let timezoneClaimer: TimezoneClaimer
+    /// #EXP-2746: this phone as a device that runs sessions (Settings ›
+    /// This phone; phone-runner.json).
+    let phoneRunner: PhoneRunnerHost
 
     init() {
         let keychain = KeychainStore()
@@ -328,6 +331,23 @@ final class AppDependencies: @unchecked Sendable {
 
         self.timezoneClaimer = TimezoneClaimer(usersApi: usersApi, auth: auth)
 
+        // #EXP-2746: built before the install node starts, so its first
+        // `installs.register` already carries the phone's devices row.
+        let sealing = sessionsApi.sealing
+        let phoneRunner = MainActor.assumeIsolated {
+            PhoneRunnerHost(
+                server: PhoneRunnerApi(trpc: trpc),
+                db: db,
+                installNode: installNode,
+                activeAccountId: { auth.activeAccountId },
+                sealer: { sealing.sealer },
+                label: deviceLabel,
+                version: AppConstants.appVersion,
+                dataDir: URL.applicationSupportDirectory.appendingPathComponent("phone-runner", isDirectory: true)
+            )
+        }
+        self.phoneRunner = phoneRunner
+
         // Start services — SyncManager observes auth state and swaps the DB pool to
         // the active account's file before relaunching shapes, so writes never land
         // on the previous account's database.
@@ -357,6 +377,7 @@ final class AppDependencies: @unchecked Sendable {
         // Lazy and off the main thread: the node starts on the coordinator's
         // own task once an account is signed in.
         installNode?.start()
+        MainActor.assumeIsolated { phoneRunner.start() }
         // #EDE-114 (chat-store.json S3): every signed-in account's chat
         // store, fed by what the phone receives; the walk rides the node.
         ChatStoreHub.shared.configure(db: db, opener: opener)

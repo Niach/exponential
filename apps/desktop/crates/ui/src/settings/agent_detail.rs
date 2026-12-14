@@ -126,6 +126,9 @@ pub(crate) fn agent_devices(team_id: Option<&str>, cx: &App) -> Vec<AgentDevice>
         // device to pick; the Assistant's bound one resolves through
         // [`space_rows`].
         .filter(|row| !row.is_space())
+        // #EXP-2746: a phone runs only its on-device `local` agent, never an
+        // agent's coding CLI: not a machine an agent runs on.
+        .filter(|row| !row.is_phone())
         .filter(|row| {
             // #EXP-1440: an own machine shared only with OTHER teams is theirs.
             let mine = me.as_deref().is_some_and(|me| row.user_id.as_deref() == Some(me));

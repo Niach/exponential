@@ -282,4 +282,15 @@ class DeviceRowsTest {
         val nothing = entity { copy(agents = """["pi"]""") }
         assertEquals(emptyList<String>(), nothing.toSteerDevice(nowMs, "me").runnableAgents)
     }
+
+    @Test
+    fun `a synced phone row runs its local agent, a desktop row never`() {
+        // #EXP-2746: the row's `local` survives the agent filter.
+        val phone = entity { copy(kind = "phone", agents = """["local"]""", caps = """["local-model"]""") }.toSteerDevice(nowMs, "me")
+        assertEquals(listOf("local"), phone.agents)
+        assertEquals(listOf("local"), phone.runnableAgents)
+        assertTrue(phone.hasRunnableAgent)
+        val desktop = entity { copy(agents = """["claude", "local"]""") }.toSteerDevice(nowMs, "me")
+        assertEquals(listOf("claude"), desktop.runnableAgents)
+    }
 }

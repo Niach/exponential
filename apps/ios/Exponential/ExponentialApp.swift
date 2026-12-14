@@ -23,6 +23,8 @@ struct ExponentialApp: App {
         ChatCatchUpBackground.register()
         let dependencies = AppDependencies()
         _dependencies = State(initialValue: dependencies)
+        // #EXP-2746: the phone runner's background window, before launch ends.
+        PhoneRunnerBackground.register(host: dependencies.phoneRunner)
         AppIntentsHost.deps = dependencies
         MonitoringState.shared.setOrigins(dependencies.auth.accounts.map(\.instanceUrl))
         FirebaseApp.configure()
@@ -90,6 +92,7 @@ struct ExponentialApp: App {
                         // (network + power) carries it on.
                         ChatStoreHub.shared.setForeground(active: false)
                         ChatCatchUpBackground.schedule()
+                        PhoneRunnerBackground.schedule(host: dependencies.phoneRunner)
                     case .active:
                         dependencies.syncManager.sceneDidBecomeActive()
                         // The steer sockets rarely survive a suspension either

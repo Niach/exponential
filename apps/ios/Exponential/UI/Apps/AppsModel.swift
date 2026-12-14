@@ -392,7 +392,9 @@ final class AppEditorModel {
         // #EXP-2466: a cloud device counts by `devicePresence(...).pickable`
         // (a suspended one is a target, the send wakes it).
         let presence = { (device: SteerDevice) in CloudDeviceRows.presence(device, states: snapshot.cloudStates) }
-        var candidates = devices.filter { presence($0).pickable }
+        // #EXP-2746: a phone runs only the launch composer's `local` agent,
+        // never an app editor.
+        var candidates = devices.filter { presence($0).pickable && !$0.isPhone }
         if let root {
             let agent = SessionAccountSwitch.agent(
                 cli: root.cli,

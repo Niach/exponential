@@ -95,6 +95,7 @@ fun SteerDevice.toPickerDevice(
         name = deviceOptionLabel(this),
         icon = icon,
         isServer = isServer,
+        phone = isPhone,
         description = when {
             !startGate -> null
             p.badge != null -> p.badge.label

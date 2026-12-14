@@ -276,7 +276,7 @@ export const deviceIconValues = [
 
 // #EXP-2362: devices.kind (contract.json deviceKind): the desktop app, the
 // headless daemon, and the daemon inside a cloud device's VM.
-export const deviceKindValues = [`desktop`, `server`, `cloud`] as const
+export const deviceKindValues = [`desktop`, `server`, `cloud`, `phone`] as const
 
 // #EXP-2363: where a cloud_entitlements row comes from (an admin grant, a
 // trial, a Creem subscription) and the cloud device tiers (cloud-device.json

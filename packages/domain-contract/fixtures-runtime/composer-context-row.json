@@ -28,7 +28,8 @@
     "account": [
       "pick",
       "switch",
-      "read"
+      "read",
+      null
     ]
   }
 }

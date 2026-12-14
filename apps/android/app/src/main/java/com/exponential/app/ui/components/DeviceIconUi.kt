@@ -41,6 +41,8 @@ fun deviceIconName(icon: String?, isServer: Boolean): String =
 fun deviceIconName(device: SteerDevice, cloud: Boolean): String =
     // #EXP-2362 `kindCases`: a cloud device's default is `cloud` (never pickable).
     if (cloud) deviceIconPick(device.icon) ?: CloudDevice.kindIcon("cloud")
+    // #EXP-2746: a phone wears `smartphone`.
+    else if (device.kind == "phone") deviceIconPick(device.icon) ?: CloudDevice.kindIcon("phone")
     else deviceIconName(device.icon, device.isServer)
 
 /** The glyph [deviceIconName] names — the concept glyph on the default path. */
@@ -50,6 +52,7 @@ fun deviceIcon(icon: String?, isServer: Boolean): ImageVector =
 
 fun deviceIcon(device: SteerDevice, cloud: Boolean): ImageVector =
     if (cloud) deviceIconPick(device.icon)?.let { ExpIcons.byName(it) } ?: ExpIcons.uiCloud
+    else if (device.kind == "phone") ExpIcons.byName(deviceIconName(device, cloud = false)) ?: ExpIcons.uiDevice
     else deviceIcon(device.icon, device.isServer)
 
 /**

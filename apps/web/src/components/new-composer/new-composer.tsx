@@ -1,3 +1,4 @@
+import { kindIcon } from "@exp/domain-contract/cloud-device"
 import { useRef, useState, type ReactNode } from "react"
 import { SESSIONS_SEND_TEXT_MAX } from "@exp/db-schema/domain"
 import { NEW_COMPOSER, teamFilterLabel, type ComposerPresentation, type ComposerTab } from "@exp/domain-contract/new-composer"
@@ -62,7 +63,11 @@ function tabIconColor(tab: ComposerTab, model: NewComposerModel): string | undef
 
 function tabIcon(tab: ComposerTab, model: NewComposerModel): string {
   if (tab.kind === `issue`) return `nav-create-issue`
-  if (tab.kind === `device`) return `ui-device`
+  // #EXP-2746: a phone wears `smartphone` (cloud-device.json `kindIcons`).
+  if (tab.kind === `device`) {
+    const id = tab.value.slice(`device:`.length)
+    return (model.launch.candidateDevices ?? []).find((device) => device.deviceId === id)?.kind === `phone` ? kindIcon(`phone`) : `ui-device`
+  }
   const id = tab.value.slice(`agent:`.length)
   const agent = model.launch.agentRow?.agents.find((row) => row.id === id)
   if (agent?.role === `assistant`) return ASSISTANT_MARK_ICON

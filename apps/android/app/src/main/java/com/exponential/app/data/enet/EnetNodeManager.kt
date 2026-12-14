@@ -7,6 +7,7 @@ import android.os.Build
 import android.util.Log
 import com.exponential.app.data.api.CreateSessionKeyInput
 import com.exponential.app.data.api.InstallsApi
+import com.exponential.app.data.api.RegisterInstallInput
 import com.exponential.app.data.api.TrpcException
 import com.exponential.app.data.auth.AuthRepository
 import com.exponential.app.data.api.PendingWrap
@@ -78,6 +79,7 @@ class EnetNodeManager @Inject constructor(
     private val treeKeys: TreeKeyStore,
     private val sessionKeys: SessionKeysApi,
     private val dbs: DatabaseHolder,
+    private val phoneRunner: com.exponential.app.data.phonerunner.PhoneRunnerSettings,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val lock = Mutex()
@@ -427,7 +429,7 @@ class EnetNodeManager @Inject constructor(
             crypto = EnetFfi,
             label = Build.MODEL,
             platform = "Android ${Build.VERSION.RELEASE}",
-            register = { input -> withTimeoutOrNull(START_CALL_TIMEOUT_MS) { api.register(accountId, input) } ?: error("register timed out") },
+            register = { input -> withTimeoutOrNull(START_CALL_TIMEOUT_MS) { registerInstall(accountId, input) } ?: error("register timed out") },
             listTeam = { teamId ->
                 val list = withTimeoutOrNull(START_CALL_TIMEOUT_MS) { api.list(accountId, teamId) } ?: error("list timed out")
                 registries.compute(accountId) { _, teams -> teams.orEmpty() + (teamId to list) }
@@ -435,6 +437,23 @@ class EnetNodeManager @Inject constructor(
             },
             startNode = { id -> FfiPeerNode.start(id) },
         )
+    }
+
+    /**
+     * #EXP-2746: `installs.register`, bound to the phone's device row while
+     * this phone runs sessions (a register without the deviceId would unbind
+     * it). A row the server no longer knows (removed on the web) registers
+     * unbound and is forgotten, never a failed node start.
+     */
+    private suspend fun registerInstall(accountId: String, input: RegisterInstallInput): String {
+        val deviceId = phoneRunner.installDeviceId(accountId) ?: return api.register(accountId, input)
+        return try {
+            api.register(accountId, input.copy(deviceId = deviceId))
+        } catch (err: TrpcException) {
+            if (err.message != UNKNOWN_DEVICE) throw err
+            phoneRunner.setBound(accountId, false)
+            api.register(accountId, input)
+        }
     }
 
     private suspend fun startAndRegister(accountId: String, node: InstallNode) {
@@ -510,6 +529,8 @@ class EnetNodeManager @Inject constructor(
 
     companion object {
         private const val TAG = "EnetNodes"
+        /** #EXP-2746: `installs.register`'s refusal of a deviceId whose row is gone. */
+        private const val UNKNOWN_DEVICE = "Unknown device"
         /** The allowlist refresh cadence (#VAPP-37: on start + every 10 minutes). */
         const val REFRESH_MS = 10 * 60 * 1000L
         /** The tree-key holder cadence (sealed-content.json: on start + every minute while online). */

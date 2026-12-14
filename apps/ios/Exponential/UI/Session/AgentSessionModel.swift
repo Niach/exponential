@@ -531,7 +531,7 @@ final class AgentSessionModel {
     /// The host machine's signed-in logins for this session's agent, each
     /// with its refusal (`SessionAccountSwitch.options`).
     var accountSwitchOptions: [SessionAccountSwitch.Option] {
-        guard let session else { return [] }
+        guard let session, !runsLocal else { return [] }
         return SessionAccountSwitch.options(
             accounts: hostSteerDevice?.agentAccounts,
             usage: hostSteerDevice?.agentUsage,
@@ -539,6 +539,14 @@ final class AgentSessionModel {
             cli: session.cli,
             account: session.account
         )
+    }
+
+    /// #EXP-2746 (composer-context-row.json `local`): the session runs on a
+    /// phone's on-device `local` agent, which has no login: no account value
+    /// and no account switch anywhere.
+    var runsLocal: Bool {
+        let local = LaunchVocabulary.isLocalAgent(session?.cli) || hostSteerDevice?.isPhone == true
+        return ComposerContextRow.contextRow(.init(surface: .session, local: local)).account == nil
     }
 
     /// The run-level refusal (agent → machine → turn), or nil.
@@ -582,7 +590,7 @@ final class AgentSessionModel {
     /// viewer steers it; nil = no row. A run-level refusal disables every
     /// row, a login's own refusal its row; the page is never hidden for them.
     var composerAccountMenu: SessionComposerFooter.AccountMenu? {
-        guard let session, session.isLive, hostDevice.online == true,
+        guard let session, session.isLive, hostDevice.online == true, !runsLocal,
               SessionAccountSwitch.canSteer(
                   shared: session.shared, userId: session.userId, currentUserId: currentUserId
               )
@@ -620,13 +628,15 @@ final class AgentSessionModel {
             sessionTeamSynced: sessionTeamSynced,
             starterIsViewer: currentUserId != nil && session.userId == currentUserId
         )
+        // #EXP-2746: a session never moves onto a phone: it runs
+        // only the launch composer's `local` agent (its own row stays).
         return DeviceQueries.compose(
             rows: deviceRows,
             users: mentionUserRows,
             teamId: own ? nil : session.teamId,
             userId: currentUserId,
             now: Date()
-        )
+        ).filter { !$0.isPhone || $0.deviceId == session.deviceId }
     }
 
     /// The composer's Device pin (before Model), or nil = hidden (agents, no

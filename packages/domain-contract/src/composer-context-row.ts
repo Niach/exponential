@@ -9,7 +9,8 @@ export const COMPOSER_CONTEXT_ROW = fixture
 
 export type ContextRowStart = `teams` | `team-read` | null
 export type ContextRowDevice = `pick` | `move` | `read`
-export type ContextRowAccount = `pick` | `switch` | `read`
+/** #EXP-2746: null = no account value (a phone's `local` agent has no login). */
+export type ContextRowAccount = `pick` | `switch` | `read` | null
 
 export interface ContextRowInput {
   surface: `launch` | `session` | `agent`
@@ -26,6 +27,9 @@ export interface ContextRowInput {
   live?: boolean
   canSteer?: boolean
   deviceOnline?: boolean
+  /** #EXP-2746: the picked (launch) or session device is a phone running
+   *  its `local` agent: no login, so no account value. */
+  local?: boolean
 }
 
 export interface ContextRow {
@@ -35,6 +39,11 @@ export interface ContextRow {
 }
 
 export function contextRow(input: ContextRowInput): ContextRow {
+  const row = baseContextRow(input)
+  return input.local === true ? { ...row, account: null } : row
+}
+
+function baseContextRow(input: ContextRowInput): ContextRow {
   const multi = input.multiTeam === true
   const steer = input.canSteer === true && input.deviceOnline === true
   if (input.surface === `launch`) {

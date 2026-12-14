@@ -47,18 +47,23 @@ struct ComposerPlusMenu: View {
 
     private var conditions: ComposerMenu.Conditions {
         let temporary = model.agentId == nil
+        // #EXP-2746 (phone-runner.json): a phone's local agent has no login,
+        // repository, MCP servers, skills or computer use.
+        let local = temporary && launch.isLocal
         return ComposerMenu.Conditions(
             temporary: temporary,
             device: temporary && !model.candidateDevices.isEmpty,
-            account: temporary && model.device != nil,
+            account: temporary && model.device != nil && !local,
             model: temporary,
-            repositories: model.repos.count > 1,
+            repositories: model.repos.count > 1 && !local,
             mcp: !mcpServers.isEmpty,
-            mcpPick: temporary,
-            skills: !skills.isEmpty,
+            mcpPick: temporary && !local,
+            skills: !skills.isEmpty && !local,
             // #FEED-316: a message to an agent picks its turn's Computer
             // use, offered off the agent's own device.
-            computerUse: temporary ? model.device?.canToggleComputerUse == true : model.agentComputerUseOffered,
+            computerUse: temporary
+                ? model.device?.canToggleComputerUse == true && !local
+                : model.agentComputerUseOffered,
             computerUsePick: temporary || model.agentComputerUse != nil,
             prompts: !model.prompts.isEmpty,
             // #EXP-1715: the agent row picks the viewer's own Assistant.
@@ -92,7 +97,7 @@ struct ComposerPlusMenu: View {
     /// The rows to draw: the New composer's leave out what its bottom row
     /// holds, then the separators are tidied again.
     private var layout: [ComposerMenu.Entry] {
-        let entries = ComposerMenu.composerMenuLayout(conditions, surface: .launch)
+        let entries = ComposerMenu.composerMenuLayout(conditions, surface: .launch, hidden: hiddenRows)
         return newComposer ? Self.newComposerLayout(entries) : entries
     }
 
@@ -114,6 +119,12 @@ struct ComposerPlusMenu: View {
 
     private var rows: some View {
         ComposerPlusMenuRows(layout: layout, teamRow: teamRow) { row in menuRow(row) }
+    }
+
+    /// #EXP-2746: Effort binds to nothing for an agent without efforts (a
+    /// phone's `local`), so its row drops with its separators.
+    private var hiddenRows: Set<ComposerMenu.RowId> {
+        LaunchVocabulary.effortValues(for: launch.agent).isEmpty ? [.effort] : []
     }
 
     @ViewBuilder
@@ -184,7 +195,8 @@ struct ComposerPlusMenu: View {
             .accessibilityIdentifier("start-coding-agent-picker")
         case .model:
             GlassPickerContent(
-                items: ModelPicker<EmptyView>.items(agent: launch.agent),
+                // #EXP-2746: a phone's models, each disabled until it holds it.
+                items: ModelPicker<EmptyView>.items(agent: launch.agent, device: model.device),
                 mode: .single,
                 value: [launch.model],
                 onChange: { picked in picked.first.map { launch.model = $0 } }

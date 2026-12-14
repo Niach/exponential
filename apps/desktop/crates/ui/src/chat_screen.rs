@@ -203,6 +203,7 @@ pub(crate) fn remote_defaults(device: &queries::LaunchDevice, cx: &App) -> Optio
         accounts,
         usage,
         computer_use_offered: device.computer_use_offered,
+        local: device.local.clone(),
     })
 }
 
@@ -1759,8 +1760,9 @@ impl ChatScreenView {
         if self.launch.is_none() {
             return;
         }
+        // #EXP-2746: the launch composer also offers an online phone.
         self.device.devices = if let Some(team_id) = self.team_id.clone() {
-            queries::launch_devices(Some(&team_id), cx)
+            queries::launch_devices_with_phones(Some(&team_id), cx)
         } else {
             Vec::new()
         };
@@ -1786,6 +1788,11 @@ impl ChatScreenView {
         self.device.resolved = resolved;
         if reseed {
             self.apply_device_defaults(window, cx);
+        } else if let Some(runner) = self.remote_device().and_then(|device| device.local.clone()) {
+            // #EXP-2746: the phone's models report moved under the pick.
+            if let Some(launch) = self.launch.as_mut() {
+                launch.refresh_local(runner);
+            }
         }
     }
 
@@ -1865,6 +1872,10 @@ impl ChatScreenView {
     /// it — a muted line beside the blocker, never a blocker on its own.
     fn no_session_note(&self) -> Option<SharedString> {
         let device = self.remote_device()?;
+        // #EXP-2746: a phone runs its `local` agent, never over ACP.
+        if device.local.is_some() {
+            return None;
+        }
         let agent = self.launch_ref().agent;
         launch_options::cannot_run_session(&device.acp_agents, agent).then(|| {
             format!("{} can't run {} sessions.", device.label, agent.label()).into()
@@ -1881,6 +1892,11 @@ impl ChatScreenView {
         cx: &App,
     ) -> Option<(device_readiness::ReadinessRow, Option<(String, SharedString)>)> {
         let launch = self.launch.as_ref()?;
+        // #EXP-2746: a phone that advertises `local` is ready (web
+        // `deviceAgentNotReady`); its doctor item only says the status.
+        if launch.local().is_some() {
+            return None;
+        }
         match self.remote_device() {
             Some(device) => {
                 let store = Store::try_global(cx)?;
@@ -2001,6 +2017,9 @@ impl ChatScreenView {
         }
         // EXP-696: the LOCAL tooling gate applies to a local run only.
         match self.remote_device() {
+            // #EXP-2746: a phone runs its `local` agent (a candidate only
+            // while it advertises it).
+            Some(device) if device.local.is_some() && launch.local().is_some() => {}
             Some(device) => {
                 if !device.agents.contains(&launch.agent) {
                     // EXP-1196: the machine's own row says why, when it
@@ -2261,6 +2280,12 @@ impl ChatScreenView {
                 }
             }
         };
+        // #EXP-2746 (phone-runner.json): a phone runs `local` on its model
+        // and nothing else rides.
+        if let Some(local) = self.launch_ref().local() {
+            let input = chat_launch::local_send_input(&team_id, &device_id, &local.model, subject, text, attachment_ids);
+            return Ok((input, StartRoute::Root));
+        }
         let mut input = chat_launch::send_input(
             &team_id,
             &device_id,
@@ -2925,9 +2950,18 @@ impl ChatScreenView {
         if let Some(launch) = self.launch.as_ref() {
             runner.accounts = launch.account_options(cx);
             runner.account_picked = launch.account_key();
-            let (models, picked) = launch.model_menu(cx);
-            runner.models = models;
-            runner.model_picked = picked;
+            match launch.local() {
+                // #EXP-2746: a phone's models, each disabled until it holds it.
+                Some(local) => {
+                    runner.local_models = local.runner.models.clone();
+                    runner.model_picked = local.model.clone();
+                }
+                None => {
+                    let (models, picked) = launch.model_menu(cx);
+                    runner.models = models;
+                    runner.model_picked = picked;
+                }
+            }
         }
         runner
     }
@@ -3557,12 +3591,15 @@ impl ComposerMenuConditions {
         repositories: usize,
         prompts: bool,
     ) -> Self {
+        // #EXP-2746 (composer-menu.json `repositories`, phone-runner.json): a
+        // phone's `local` agent has no login, repository, MCP or skills pick.
+        let local = options.local;
         Self {
             temporary,
             model: temporary,
-            repositories: repositories > 1,
+            repositories: repositories > 1 && !local,
             mcp: !options.mcp_servers.is_empty(),
-            mcp_pick: temporary,
+            mcp_pick: temporary && !local,
             skills: options.skills_count > 0,
             computer_use: if temporary { options.computer_use.is_some() } else { agent_computer_use.is_some() },
             // The launch is either a Temporary session or a message to an agent.
@@ -3592,18 +3629,35 @@ pub(crate) fn composer_menu_rows(surface: ComposerSurface, conditions: ComposerM
         ComputerUse,
         Separator,
     ];
-    let mut rows: Vec<ComposerMenuRow> = Vec::new();
-    for row in ALL {
-        if !row.surfaces().contains(&surface) || !row.when(&conditions) {
+    tidy_separators(ALL.into_iter().filter(|row| row.surfaces().contains(&surface) && row.when(&conditions)))
+}
+
+/// The fixture's separator rule: never leading, trailing or doubled.
+fn tidy_separators(rows: impl IntoIterator<Item = ComposerMenuRow>) -> Vec<ComposerMenuRow> {
+    use ComposerMenuRow::Separator;
+    let mut tidy: Vec<ComposerMenuRow> = Vec::new();
+    for row in rows {
+        if row == Separator && tidy.last().is_none_or(|last| *last == Separator) {
             continue;
         }
-        if row == Separator && rows.last().is_none_or(|last| *last == Separator) {
-            continue;
-        }
-        rows.push(row);
+        tidy.push(row);
     }
-    if rows.last() == Some(&Separator) {
-        rows.pop();
+    if tidy.last() == Some(&Separator) {
+        tidy.pop();
+    }
+    tidy
+}
+
+/// The LAUNCH "+" menu's rows off the cluster's state: [`composer_menu_rows`]
+/// minus a row that binds to nothing (#EXP-2746: Effort for an agent
+/// without efforts, a phone's `local`), its separators dropped with it.
+pub(crate) fn launch_menu_rows(
+    conditions: ComposerMenuConditions,
+    options: Option<&launch_options::ComposerMenu>,
+) -> Vec<ComposerMenuRow> {
+    let rows = composer_menu_rows(ComposerSurface::Launch, conditions);
+    if options.is_some_and(|options| options.effort_choices.is_empty()) {
+        return tidy_separators(rows.into_iter().filter(|row| *row != ComposerMenuRow::Effort));
     }
     rows
 }
@@ -3619,6 +3673,10 @@ pub(crate) struct RunnerMenu {
     pub(crate) accounts: Vec<coding::AccountOption>,
     pub(crate) account_picked: String,
     pub(crate) models: &'static [(&'static str, &'static str)],
+    /// #EXP-2746: a phone's Model rows (non-empty = they replace
+    /// [`Self::models`]): every `localModel` by its label, the ones the
+    /// phone does not hold disabled.
+    pub(crate) local_models: Vec<domain::phone_runner::LocalModelChoice>,
     pub(crate) model_picked: String,
     pub(crate) repos: Vec<ActionRepoRow>,
     pub(crate) repo_picked: Option<String>,
@@ -3642,6 +3700,7 @@ impl RunnerMenu {
         }
         self.account_picked.hash(&mut hasher);
         self.models.hash(&mut hasher);
+        self.local_models.hash(&mut hasher);
         self.model_picked.hash(&mut hasher);
         for repo in &self.repos {
             repo.id.hash(&mut hasher);
@@ -3651,6 +3710,9 @@ impl RunnerMenu {
     }
 
     fn model_value(&self) -> Option<String> {
+        if !self.local_models.is_empty() {
+            return self.local_models.iter().find(|model| model.id == self.model_picked).map(|model| model.label.clone());
+        }
         self.models
             .iter()
             .find(|(_, value)| *value == self.model_picked)
@@ -3666,18 +3728,42 @@ impl RunnerMenu {
         cx: &mut gpui::Context<gpui_component::menu::PopupMenu>,
     ) -> gpui_component::menu::PopupMenu {
         let row = ComposerMenuRow::Model;
-        let models = self.models;
-        let picked = self.model_picked.clone();
-        menu.submenu_with_value(Some(row.menu_icon()), row.label(), self.model_value(), window, cx, move |mut sub, _, _| {
-            for (label, value) in models {
-                let value = (*value).to_string();
-                let on_pick = on_pick.clone();
-                sub = sub.item(crate::controls::pointer_check_item(*label, picked == value, move |window, cx| {
-                    on_pick(value.clone(), window, cx)
-                }));
-            }
-            sub
+        let runner = self.clone();
+        menu.submenu_with_value(Some(row.menu_icon()), row.label(), self.model_value(), window, cx, move |sub, _, _| {
+            runner.model_items(sub, on_pick.clone())
         })
+    }
+
+    /// The Model submenu's rows: the picked agent's models, the pick
+    /// checked. #EXP-2746: a phone's models instead, one it does not hold
+    /// disabled.
+    pub(crate) fn model_items(
+        &self,
+        mut sub: gpui_component::menu::PopupMenu,
+        on_pick: Rc<dyn Fn(String, &mut Window, &mut App)>,
+    ) -> gpui_component::menu::PopupMenu {
+        let picked = self.model_picked.clone();
+        if !self.local_models.is_empty() {
+            for model in &self.local_models {
+                let value = model.id.clone();
+                let on_pick = on_pick.clone();
+                sub = sub.item(
+                    crate::controls::pointer_check_item(model.label.clone(), picked == value, move |window, cx| {
+                        on_pick(value.clone(), window, cx)
+                    })
+                    .disabled(model.disabled),
+                );
+            }
+            return sub;
+        }
+        for (label, value) in self.models {
+            let value = (*value).to_string();
+            let on_pick = on_pick.clone();
+            sub = sub.item(crate::controls::pointer_check_item(*label, picked == value, move |window, cx| {
+                on_pick(value.clone(), window, cx)
+            }));
+        }
+        sub
     }
 
     fn repo_value(&self) -> Option<String> {
@@ -3726,7 +3812,7 @@ pub(crate) fn plus_menu(
         }
         None => ComposerMenuConditions { prompts: !runner.prompts.is_empty(), ..ComposerMenuConditions::default() },
     };
-    let rows = composer_menu_rows(ComposerSurface::Launch, conditions);
+    let rows = launch_menu_rows(conditions, options);
     for row in rows {
         menu = match (row, options) {
             (ComposerMenuRow::Separator, _) => menu.separator(),
@@ -4237,6 +4323,7 @@ mod tests {
             }
             // The same launch case off a REAL launch-menu state.
             let menu = launch_options::ComposerMenu {
+                local: false,
                 effort_label: "Effort",
                 effort_choices: &[("High", "high")],
                 effort_picked: "high".into(),
@@ -4293,6 +4380,41 @@ mod tests {
             let count = case["count"].as_u64().unwrap() as usize;
             assert_eq!(case["expected"], implement_button_label(count));
         }
+    }
+
+    /// #EXP-2746 (composer-menu.json, phone-runner.json): a phone picked =
+    /// Model only among the runner rows (Device and Account live in the
+    /// context row, #EXP-2668); no Repository, Effort, MCP servers, Skills
+    /// or Computer use, and no stray separator.
+    #[test]
+    fn a_phone_launch_menu_keeps_the_model_only() {
+        use ComposerMenuRow as R;
+        let local = launch_options::ComposerMenu::local();
+        let conditions = ComposerMenuConditions::launch(&local, true, None, 3, true);
+        assert_eq!(
+            launch_menu_rows(conditions, Some(&local)),
+            vec![R::AddFile, R::ImplementIssue, R::Prompts, R::Separator, R::Model]
+        );
+        // A desktop keeps every row it had.
+        let desktop = launch_options::ComposerMenu { local: false, effort_choices: &[("High", "high")], ..local.clone() };
+        let conditions = ComposerMenuConditions::launch(&desktop, true, None, 3, true);
+        assert_eq!(launch_menu_rows(conditions, Some(&desktop)), composer_menu_rows(ComposerSurface::Launch, conditions));
+        assert!(launch_menu_rows(conditions, Some(&desktop)).contains(&R::Effort));
+        assert!(launch_menu_rows(conditions, Some(&desktop)).contains(&R::Repository));
+    }
+
+    /// #EXP-2746: a phone's Model row = its models by label, the pick's
+    /// label as the value.
+    #[test]
+    fn a_phone_model_row_reads_the_local_pick() {
+        let runner = RunnerMenu {
+            local_models: domain::phone_runner::local_model_choices(None),
+            model_picked: "qwen3.5-0.8b".into(),
+            ..RunnerMenu::default()
+        };
+        assert_eq!(runner.model_value().as_deref(), Some("Qwen 3.5 0.8B"));
+        let other = RunnerMenu { model_picked: "qwen3.5-2b".into(), ..runner.clone() };
+        assert_ne!(runner.content_key(), other.content_key());
     }
 
     /// EXP-993: the Repository pin seeds itself with the FIRST connected

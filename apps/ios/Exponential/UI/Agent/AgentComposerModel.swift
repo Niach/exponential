@@ -834,7 +834,9 @@ final class AgentComposerModel {
     /// #EXP-2171: the checked issues default to different repositories:
     /// the + menu's pick decides (a start asks for one until then).
     var spansRepos: Bool { checkedRepoIds.count > 1 }
-    var multiRepo: Bool { spansRepos && repoPick == nil }
+    /// #EXP-2746: a phone's local agent runs on no repository, so it never
+    /// asks for one.
+    var multiRepo: Bool { spansRepos && repoPick == nil && !launch.isLocal }
     static let spansReposNote = "These issues default to different repositories. Pick one in +."
     var overCap: Bool { effectiveChecked.count > Self.maxIssues }
 
@@ -1044,6 +1046,10 @@ final class AgentComposerModel {
         teamId: String, deviceId: String, text: String?, attachmentIds: [String]
     ) -> SessionsSendInput {
         let attachments = attachmentIds.isEmpty ? nil : attachmentIds
+        // #EXP-2746 (composer-menu.json `repositories`): a phone's local
+        // agent runs on no repository.
+        let local = launch.isLocal
+        let chatRepo: String? = chatRepoId.isEmpty || local ? nil : chatRepoId
         // #EXP-2109: the OTHER picked teams; none = its own team only.
         let scope = crossTeam ? plainPicked.filter { $0 != teamId } : []
         let scopeTeamIds = scope.isEmpty ? nil : scope
@@ -1055,7 +1061,7 @@ final class AgentComposerModel {
                 options: launch.buildOptions(),
                 text: text,
                 attachmentIds: attachments,
-                repositoryId: chatRepoId.isEmpty ? nil : chatRepoId,
+                repositoryId: chatRepo,
                 scopeTeamIds: scopeTeamIds
             )
         case .issues:
@@ -1068,7 +1074,7 @@ final class AgentComposerModel {
                 issueIds: effectiveChecked,
                 // #EXP-2171: only a spanning selection names its pick; else the
                 // server resolves it from the first issue (`chatRepo`).
-                repositoryId: spansRepos ? repoPick : nil,
+                repositoryId: spansRepos && !local ? repoPick : nil,
                 scopeTeamIds: scopeTeamIds
             )
         case .prompt, .agent:
@@ -1082,7 +1088,7 @@ final class AgentComposerModel {
                 text: text,
                 attachmentIds: attachments,
                 promptId: promptId,
-                repositoryId: chatRepoId.isEmpty ? nil : chatRepoId,
+                repositoryId: chatRepo,
                 scopeTeamIds: scopeTeamIds
             )
         }
