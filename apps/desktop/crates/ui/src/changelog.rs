@@ -50,16 +50,18 @@ pub(crate) struct ChangelogEntry {
 /// The head entry of the web `CHANGELOG` — see the module docs: this is a
 /// verbatim mirror, gated by a web-side test.
 pub(crate) const LATEST: ChangelogEntry = ChangelogEntry {
-    id: "2026-12-13-astra-inline-chips",
-    date: "2026-12-13",
-    title: "GPT-6.3 Astra for Codex, inline chips for repos, PRs and commits, and real cards for forwarded plans",
-    summary: "Desktop and CLI 0.14.206 and Android 0.14.177: Codex sessions default to GPT-6.3 Astra, messages show repositories, pull requests, branches, commits and CI runs as chips, a child session's plan or question appears as the real card in its parent chat, and a held pull request waits in Needs you.",
-    body: r##"- **Codex**: GPT-6.3 Astra is the default Codex model; the desktop manages Codex 0.177.3.
-- **Inline chips**: repositories, pull requests, branches, commits and CI runs show as chips in messages, on every platform.
-- **Forwarded plans and questions**: a child session's plan or question shows as the real card in the parent chat.
-- **Holds**: a pull request you hold waits in Needs you, and hosted pull request links open the right repository.
-- **Old CI runs** keep their status, jobs and suggestions.
-- **Desktop on X11**: windows no longer stall for two seconds while presenting."##,
+    id: "2026-12-14-held-pr-cards-new-composer",
+    date: "2026-12-14",
+    title: "Held pull requests ask as a card, picture annotations, and the new composer",
+    summary: "Desktop and CLI 0.14.207, Android 0.14.180 and iOS 0.14.158 (after App Store review): a held pull request asks you as a question card, you can draw on pictures in cards you answer, New has a quieter composer with drafts, and phones' Needs you widgets show real titles.",
+    body: r##"- **Held pull requests**: a pull request waiting for you asks as a question card in Needs you.
+- **Annotate pictures**: draw on a picture in a plan or question before you answer, on every platform.
+- **New composer**: quiet tabs, a team filter and drafts; the team picker appears only for new chats.
+- **Mark all read** on the Chats page.
+- **New team**: a bigger, clearer repository step on the phones.
+- **Widgets**: the Needs you widgets on Android and iOS show the titles you opened and follow every sync.
+- **Lighter sync**: the desktop and iOS stream large sync responses instead of holding them in memory.
+- **Desktop on X11**: drawing never waits for a window image."##,
 };
 
 /// Whether the rail's "What's new" card renders, given the stored

@@ -1,0 +1,4 @@
+- A pull request waiting for you asks as a question card
+- Draw on pictures in a plan or question before you answer
+- The new composer: quiet tabs, a team filter and drafts
+- The Needs you widget shows the titles you opened
