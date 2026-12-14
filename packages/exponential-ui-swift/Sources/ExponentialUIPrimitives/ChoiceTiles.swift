@@ -37,6 +37,9 @@ public struct ChoiceTilesStyle: Equatable, Sendable {
     public var placeholderOpacity: Double
     /// An inert (unpicked, disabled) tile.
     public var inertOpacity: Double
+    /// The label's line box at least this tall (Compose's
+    /// `labelLineHeight`; 0 = the font's own line).
+    public var labelLineHeight: CGFloat
 
     public init(
         columns: Int = 2,
@@ -61,7 +64,8 @@ public struct ChoiceTilesStyle: Equatable, Sendable {
         descriptionGap: CGFloat = 4,
         placeholderGlyph: CGFloat = 20,
         placeholderOpacity: Double = 0.6,
-        inertOpacity: Double = 0.5
+        inertOpacity: Double = 0.5,
+        labelLineHeight: CGFloat = 0
     ) {
         self.columns = columns
         self.gap = gap
@@ -86,6 +90,7 @@ public struct ChoiceTilesStyle: Equatable, Sendable {
         self.placeholderGlyph = placeholderGlyph
         self.placeholderOpacity = placeholderOpacity
         self.inertOpacity = inertOpacity
+        self.labelLineHeight = labelLineHeight
     }
 
     /// The control on `tokens` (the recipe's colours: card tiles, secondary
@@ -260,6 +265,7 @@ private struct ChoiceTileCell<Picture: View, Placeholder: View>: View {
                     .foregroundStyle(style.label)
                     .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
+                    .frame(minHeight: style.labelLineHeight)
                 if let description = tile.description, !description.isEmpty {
                     Text(description)
                         .font(style.descriptionFont)

@@ -19,6 +19,14 @@ public struct GlassChoiceTile: Equatable, Sendable {
     }
 }
 
+/// The tiles' scale: `card` = the plan / question card's (`plan-card.json`
+/// `tiles`), `row` = #EXP-2766's phone choice list (team-setup.json BOARD,
+/// PHONES): padding 14, label 16 on a 22 line, description 13, so a row is a
+/// ≥ 48 pt target.
+public enum GlassChoiceTilesSize: Sendable {
+    case card, row
+}
+
 /// EXP-1280: THE picture choice of the plan / question card (fixtures
 /// `plan-card.json` `tiles` ×4) — the Exponential UI SDK's `ChoiceTiles`
 /// primitive at its own recipe look (type, stroke, placeholder, gaps, the
@@ -32,6 +40,7 @@ public struct GlassChoiceTiles<Picture: View>: View {
     let multiple: Bool
     let enabled: Bool
     let columns: Int
+    let size: GlassChoiceTilesSize
     let onToggle: (Int) -> Void
     let picture: (Int) -> Picture
 
@@ -41,6 +50,7 @@ public struct GlassChoiceTiles<Picture: View>: View {
         multiple: Bool,
         enabled: Bool = true,
         columns: Int = PlanCard.Tiles.columns,
+        size: GlassChoiceTilesSize = .card,
         onToggle: @escaping (Int) -> Void,
         @ViewBuilder picture: @escaping (Int) -> Picture
     ) {
@@ -49,12 +59,13 @@ public struct GlassChoiceTiles<Picture: View>: View {
         self.multiple = multiple
         self.enabled = enabled
         self.columns = columns
+        self.size = size
         self.onToggle = onToggle
         self.picture = picture
     }
 
     public var body: some View {
-        let style = Self.style(columns: columns)
+        let style = Self.style(columns: columns, size: size)
         ChoiceTiles(
             tiles.map {
                 ChoiceTile(label: $0.label, description: $0.description, hasPicture: $0.hasPicture, identifier: $0.identifier)
@@ -85,7 +96,7 @@ public struct GlassChoiceTiles<Picture: View>: View {
     ) }
 
     /// The SDK's recipe style on the glass tokens at the fixture geometry.
-    static func style(columns: Int) -> ChoiceTilesStyle {
+    static func style(columns: Int, size: GlassChoiceTilesSize = .card) -> ChoiceTilesStyle {
         var style = ChoiceTilesStyle.default(tokens)
         style.columns = columns
         style.gap = PlanCard.Tiles.gap
@@ -99,6 +110,13 @@ public struct GlassChoiceTiles<Picture: View>: View {
         style.descriptionGap = PlanCard.Tiles.labelGap
         style.placeholderGlyph = PlanCard.Tiles.placeholderGlyph
         style.inertOpacity = PlanCard.Tiles.inertOpacity
+        if size == .row {
+            style.padding = 14
+            style.labelFont = tokens.sans(16, weight: tokens.type.medium)
+            style.labelLineHeight = 22
+            style.descriptionFont = tokens.sans(13, weight: tokens.type.regular)
+            style.descriptionGap = 2
+        }
         return style
     }
 }

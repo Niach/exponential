@@ -21,6 +21,9 @@ struct TeamSetupFlow: View {
     var body: some View {
         ZStack {
             AppBackground()
+            // #EXP-2766: the step scrolls, its buttons stay pinned at the
+            // bottom (above the keyboard; one full-width primary in thumb reach).
+            VStack(spacing: 0) {
             GeometryReader { proxy in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 16) {
@@ -50,7 +53,6 @@ struct TeamSetupFlow: View {
                             insertion: .move(edge: .trailing).combined(with: .opacity),
                             removal: .move(edge: .leading).combined(with: .opacity)
                         ))
-                        if model.step != .welcome && model.step != .done { navRow }
                         OnboardingSignedInFooter(email: deps.auth.userEmail) { signOut() }
                             .padding(.top, 8)
                     }
@@ -60,6 +62,14 @@ struct TeamSetupFlow: View {
                     .animation(motion.standard, value: model.step)
                 }
                 .scrollDismissesKeyboard(.interactively)
+            }
+            if model.step != .welcome && model.step != .done {
+                navRow
+                    .padding(.horizontal, CGFloat(TeamSetup.phonePadding))
+                    .padding(.bottom, CGFloat(TeamSetup.phonePadding))
+                    .frame(maxWidth: CGFloat(TeamSetup.maxWidth))
+                    .frame(maxWidth: .infinity)
+            }
             }
         }
         .accessibilityElement(children: .contain)
@@ -91,49 +101,23 @@ struct TeamSetupFlow: View {
 
     /// Back (ghost, leading), Skip for now (ghost), the primary.
     private var navRow: some View {
-        HStack(spacing: 4) {
-            if model.canGoBack {
-                Button { withAnimation(motion.standard) { model.back() } } label: {
-                    HStack(spacing: 6) {
-                        AppIcon(AppIcons.uiBack, size: AppIcon.Size.small)
-                        Text(TeamSetup.Copy.back)
-                    }
-                    .font(.expSubheadline.weight(.medium))
-                    .foregroundStyle(.white)
-                    .padding(.vertical, 10)
-                    .padding(.trailing, 8)
-                    .contentShape(Rectangle())
+        TeamSetupNavRow(
+            canGoBack: model.canGoBack,
+            skippable: TeamSetup.isSkippable(model.step),
+            showPrimary: model.step != .join || !(model.inviteExpired || model.inviteUsed),
+            primaryLabel: model.primaryLabel,
+            primaryEnabled: model.primaryEnabled,
+            busy: model.busy,
+            onBack: { withAnimation(motion.standard) { model.back() } },
+            onSkip: { withAnimation(motion.standard) { model.skip() } },
+            onPrimary: {
+                Task {
+                    let before = model.step
+                    await model.primary()
+                    if model.step != before { await onStepEntered() }
                 }
-                .buttonStyle(.plain)
-                .disabled(model.busy)
-                .accessibilityIdentifier(TeamSetup.TestId.back)
             }
-            Spacer(minLength: 0)
-            if TeamSetup.isSkippable(model.step) {
-                Button { withAnimation(motion.standard) { model.skip() } } label: {
-                    Text(TeamSetup.Copy.skip)
-                        .font(.expSubheadline.weight(.medium))
-                        .foregroundStyle(.white)
-                        .padding(.vertical, 10)
-                        .padding(.horizontal, 12)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .disabled(model.busy)
-                .accessibilityIdentifier(TeamSetup.TestId.skip)
-            }
-            if model.step != .join || !(model.inviteExpired || model.inviteUsed) {
-                GlassSubmitButton(model.primaryLabel, enabled: model.primaryEnabled, loading: model.busy, compact: true) {
-                    Task {
-                        let before = model.step
-                        await model.primary()
-                        if model.step != before { await onStepEntered() }
-                    }
-                }
-                .fixedSize()
-                .accessibilityIdentifier(TeamSetup.TestId.advance)
-            }
-        }
+        )
     }
 
     private func onStepEntered() async {
@@ -153,6 +137,70 @@ struct TeamSetupFlow: View {
 }
 
 // MARK: - Shared pieces
+
+/// #EXP-2766 (phones): the pinned buttons: Back (leading) and Skip for now
+/// (trailing) as ghost buttons in a row over ONE full-width primary; every
+/// target at least `minTarget` tall.
+struct TeamSetupNavRow: View {
+    static let minTarget: CGFloat = 48
+
+    let canGoBack: Bool
+    let skippable: Bool
+    let showPrimary: Bool
+    let primaryLabel: String
+    let primaryEnabled: Bool
+    let busy: Bool
+    let onBack: () -> Void
+    let onSkip: () -> Void
+    let onPrimary: () -> Void
+
+    var body: some View {
+        VStack(spacing: 8) {
+            if canGoBack || skippable {
+                HStack(spacing: 4) {
+                    if canGoBack {
+                        Button(action: onBack) {
+                            HStack(spacing: 6) {
+                                AppIcon(AppIcons.uiBack, size: AppIcon.Size.small)
+                                Text(TeamSetup.Copy.back)
+                            }
+                            .modifier(GhostLabel())
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(busy)
+                        .accessibilityIdentifier(TeamSetup.TestId.back)
+                    }
+                    Spacer(minLength: 0)
+                    if skippable {
+                        Button(action: onSkip) {
+                            Text(TeamSetup.Copy.skip).modifier(GhostLabel())
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(busy)
+                        .accessibilityIdentifier(TeamSetup.TestId.skip)
+                    }
+                }
+            }
+            if showPrimary {
+                GlassSubmitButton(primaryLabel, enabled: primaryEnabled, loading: busy, action: onPrimary)
+                    .frame(minHeight: Self.minTarget)
+                    .accessibilityIdentifier(TeamSetup.TestId.advance)
+            }
+        }
+    }
+
+    /// A ghost button's label: body text, a ≥ 48 pt whole target.
+    private struct GhostLabel: ViewModifier {
+        func body(content: Content) -> some View {
+            content
+                .font(.expBody.weight(.medium))
+                .foregroundStyle(.white)
+                .padding(.horizontal, 12)
+                .frame(minHeight: TeamSetupNavRow.minTarget)
+                .contentShape(Rectangle())
+        }
+    }
+}
 
 /// A step's card: the title (left, semibold) over its content.
 struct TeamSetupCard<Content: View>: View {
@@ -375,14 +423,11 @@ struct TeamSetupBoardStep: View {
                     .foregroundStyle(DesignTokens.Semantic.red)
             }
             FieldLabel(TeamSetup.Copy.Board.repo)
-            VStack(alignment: .leading, spacing: 2) {
-                ForEach(model.linkedRepositories, id: \.id) { repo in
-                    radio(Prompts.fill(TeamSetup.Copy.Board.repoUse, ["repository": repo.fullName]), .use(repo.id))
-                }
-                radio(TeamSetup.Copy.Board.repoHosted, .hosted)
-                radio(TeamSetup.Copy.Board.repoGithub, .github)
-                radio(TeamSetup.Copy.Board.repoNone, .noCode)
-            }
+            RepoChoiceTiles(
+                linked: model.linkedRepositories.map { ($0.id, $0.fullName) },
+                choice: model.repoChoice,
+                hostedName: TeamSetup.slugPreview(model.board.name)
+            ) { model.repoChoice = $0 }
             if model.repoChoice == .github, let teamId = model.teamId {
                 BoardRepoField(
                     accountId: model.accountId,
@@ -398,27 +443,43 @@ struct TeamSetupBoardStep: View {
         }
         .task { await model.loadLinkedRepositories() }
     }
+}
 
-    /// The catalog Radio's option: the ring (filled when picked), the label.
-    private func radio(_ label: String, _ value: TeamSetupModel.RepoChoice) -> some View {
-        let selected = model.repoChoice == value
-        return Button { model.repoChoice = value } label: {
-            HStack(spacing: 10) {
-                Circle()
-                    .strokeBorder(selected ? Color.white : GlassTokens.strokeStrong, lineWidth: 1)
-                    .background(Circle().fill(selected ? Color.white : GlassTokens.fillRow))
-                    .overlay { if selected { Circle().fill(Color.black).frame(width: 6, height: 6) } }
-                    .frame(width: 16, height: 16)
-                Text(label)
-                    .font(.expSubheadline)
-                    .foregroundStyle(.white)
-                Spacer(minLength: 0)
-            }
-            .padding(.vertical, 6)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(selected ? .isSelected : [])
+/// #EXP-2766 (team-setup.json BOARD, phones): the repository choice as ONE
+/// column of the catalog's ChoiceTiles (the New › Repository page's
+/// control): a whole-row target per option, the picked one ringed. The new
+/// hosted repository shows the name it will get.
+struct RepoChoiceTiles: View {
+    /// The team's linked repositories (id, full name).
+    let linked: [(id: String, fullName: String)]
+    let choice: TeamSetupModel.RepoChoice
+    let hostedName: String
+    let onChoose: (TeamSetupModel.RepoChoice) -> Void
+
+    var body: some View {
+        let options = Self.options(linked: linked, hostedName: hostedName)
+        GlassChoiceTiles(
+            options.map(\.tile),
+            selected: Set(options.firstIndex { $0.choice == choice }.map { [$0] } ?? []),
+            multiple: false,
+            columns: 1,
+            size: .row,
+            onToggle: { onChoose(options[$0].choice) }
+        ) { _ in EmptyView() }
+        .accessibilityIdentifier("team-setup-repo")
+    }
+
+    static func options(linked: [(id: String, fullName: String)], hostedName: String) -> [(choice: TeamSetupModel.RepoChoice, tile: GlassChoiceTile)] {
+        linked.map { repo in
+            (.use(repo.id), GlassChoiceTile(
+                label: Prompts.fill(TeamSetup.Copy.Board.repoUse, ["repository": repo.fullName]),
+                hasPicture: false, identifier: "team-setup-repo-use-\(repo.id)"
+            ))
+        } + [
+            (.hosted, GlassChoiceTile(label: TeamSetup.Copy.Board.repoHosted, description: hostedName, hasPicture: false, identifier: "team-setup-repo-hosted")),
+            (.github, GlassChoiceTile(label: TeamSetup.Copy.Board.repoGithub, hasPicture: false, identifier: "team-setup-repo-github")),
+            (.noCode, GlassChoiceTile(label: TeamSetup.Copy.Board.repoNone, hasPicture: false, identifier: "team-setup-repo-none")),
+        ]
     }
 }
 

@@ -258,6 +258,9 @@ final class TeamSetupModel {
         }
     }
 
+    /// The hosted repository (name, id) a board try created.
+    @ObservationIgnored private var hostedRepo: (name: String, id: String)?
+
     private func createBoard() async {
         guard let teamId else { return }
         var repository: String?
@@ -269,9 +272,18 @@ final class TeamSetupModel {
         case .hosted:
             let name = TeamSetup.slugPreview(board.name)
             do {
-                let id = try await deps.repositoriesApi.create(
-                    accountId: accountId, teamId: teamId, name: name, defaultBranch: "main", mirrorUrl: nil
-                )
+                // #EXP-2766 (web parity): a repository a try created whose
+                // board then failed is reused; creating it again only failed
+                // on its own name and left the step stuck.
+                let id: String?
+                if let hostedRepo, hostedRepo.name == name {
+                    id = hostedRepo.id
+                } else {
+                    id = try await deps.repositoriesApi.create(
+                        accountId: accountId, teamId: teamId, name: name, defaultBranch: "main", mirrorUrl: nil
+                    )
+                    hostedRepo = id.map { (name, $0) }
+                }
                 board.selectRepository(nil)
                 board.repositoryId = id
                 repository = name
