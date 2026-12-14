@@ -61,20 +61,6 @@ export interface IdeSidebarInput {
   closed?: string[]
   /** #EXP-1832: the folder whose name is being edited in place. */
   editingFolder?: string | null
-  /** #EXP-1616: the Exponential repositories, each with its live PR tree (`repoPrTree`, placed by the host). */
-  repos?: { id: string; name: string; prs: { id: string; identifier: string; title: string; subtitle: string; depth: number; session?: string | null }[] }[]
-}
-
-/** #EXP-1616: a Pull requests tree row: a repository at depth 0, its PRs under it. */
-export interface IdePrRow {
-  id: string
-  repo: string
-  title: string
-  identifier: string | null
-  subtitle: string | null
-  icon: string | null
-  depth: number
-  selected: boolean
 }
 
 export interface IdeNavRow {
@@ -193,7 +179,6 @@ export interface IdeSidebar {
   ci: IdeNavRow[]
   teams: { id: string; rows: IdeRow[] }[]
   active: { id: string; title: string; icon: string; selected: boolean; teamMark: string | null }[]
-  prs: IdePrRow[]
 }
 
 export interface IdeTabInput {
@@ -311,10 +296,6 @@ export function ideSidebar(input: IdeSidebarInput): IdeSidebar {
       selected: on(`chat`, a.id) || a.sessionIds.some((id) => on(`session`, id)),
       teamMark: a.teamMark ?? null,
     })),
-    prs: (input.repos ?? []).filter((r) => r.prs.length > 0).flatMap((r): IdePrRow[] => [
-      { id: r.id, repo: r.id, title: r.name, identifier: null, subtitle: null, icon: `ui-repository`, depth: 0, selected: on(`repo`, r.id) },
-      ...r.prs.map((p) => ({ id: p.id, repo: r.id, title: p.title, identifier: p.identifier, subtitle: p.subtitle, icon: null, depth: p.depth + 1, selected: p.session != null && (on(`chat`, p.session) || on(`session`, p.session)) })),
-    ]),
   }
 }
 
