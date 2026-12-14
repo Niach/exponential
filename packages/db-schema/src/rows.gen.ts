@@ -807,6 +807,7 @@ export const sessionsColumns = {
   skillIds: json.nullable() as unknown as z.ZodType<Row<typeof S.sessions>["skillIds"]>,
   designSystemVersionId: z.string().uuid().nullable(),
   designSystemPinnedAt: z.date().nullable(),
+  designSystemPicked: z.boolean(),
   designSystemId: z.string().uuid().nullable(),
   repositoryId: z.string().uuid().nullable(),
   branch: z.string().max(255).nullable(),

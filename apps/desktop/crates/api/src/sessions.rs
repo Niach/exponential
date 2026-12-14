@@ -94,6 +94,11 @@ pub struct SendInput {
     /// on `device_id`, else the default device; an ended one continues).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub design_system_id: Option<String>,
+    /// #EXP-2772 (design-systems.json `composerPick`): a new Temporary
+    /// session's Design pick (a system id or `none`), pinned at creation;
+    /// omitted while it is the default.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub design_system_pick: Option<String>,
     /// NEW-57: a meeting turn (`meeting.json` RESIDENCY): the server stamps
     /// the message's `expires_at` (`contract.meeting.retentionDays`).
     #[serde(skip_serializing_if = "Option::is_none")]

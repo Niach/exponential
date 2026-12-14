@@ -1,0 +1,1 @@
+ALTER TABLE "sessions" ADD COLUMN "design_system_picked" boolean DEFAULT false NOT NULL;

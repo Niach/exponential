@@ -835,6 +835,95 @@ pub fn without_source(document: &Value, reference: &str) -> Value {
     copy
 }
 
+// ---------------------------------------------------------------------------
+// #EXP-2772: the composer's Design pick of a new session (`composerPick`)
+// ---------------------------------------------------------------------------
+
+/// A repository's design system override (design-systems.json defaults).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum RepositoryOverride {
+    Inherit,
+    None,
+    Pinned { design_system_id: String, version: i64 },
+}
+
+/// One team system as the pick reads it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PickSystem {
+    pub id: String,
+    pub name: String,
+    pub published_version: i64,
+}
+
+/// One Design row option (`value` = a system id or [`pick_none_value`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PickOption {
+    pub value: String,
+    pub label: String,
+}
+
+/// The + menu's Design row (`composerPick`): visible, its options, the
+/// default, the shown value and what a start sends (`None` = left out).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ComposerPick {
+    pub visible: bool,
+    pub options: Vec<PickOption>,
+    pub default: String,
+    pub value: String,
+    pub label: String,
+    pub send: Option<String>,
+}
+
+/// `composerPick.noneValue` (`none`).
+pub fn pick_none_value() -> &'static str {
+    MODEL.pointer("/composerPick/noneValue").and_then(Value::as_str).unwrap_or("none")
+}
+
+/// `composerPick.copy.<key>` (`title`, `none`).
+pub fn pick_copy(key: &str) -> &'static str {
+    MODEL.pointer(&format!("/composerPick/copy/{key}")).and_then(Value::as_str).unwrap_or_default()
+}
+
+/// The resolved default (TS `resolveDesignSystem`): the repository's
+/// override, else the team default while published; `None` = none.
+fn resolved_default(systems: &[PickSystem], team_default: Option<&str>, repository: Option<&RepositoryOverride>) -> Option<String> {
+    let published = |id: &str| systems.iter().find(|system| system.id == id).map(|system| system.published_version);
+    match repository {
+        Some(RepositoryOverride::None) => return None,
+        Some(RepositoryOverride::Pinned { design_system_id, version }) => {
+            let latest = published(design_system_id)?;
+            return (*version >= 1 && *version <= latest).then(|| design_system_id.clone());
+        }
+        _ => {}
+    }
+    let team_default = team_default.filter(|id| !id.is_empty())?;
+    (published(team_default)? >= 1).then(|| team_default.to_string())
+}
+
+/// `pickCases` (TS `composerPick`): the team's PUBLISHED systems by name
+/// then `None`; the default per the `pickup` precedence; a pick no longer
+/// offered falls back to it; only a pick off the default is sent.
+pub fn composer_pick(
+    systems: &[PickSystem],
+    team_default: Option<&str>,
+    repository: Option<&RepositoryOverride>,
+    picked: Option<&str>,
+) -> ComposerPick {
+    let none = pick_none_value();
+    let mut published: Vec<&PickSystem> = systems.iter().filter(|system| system.published_version >= 1).collect();
+    published.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()).then_with(|| a.id.cmp(&b.id)));
+    let mut options: Vec<PickOption> =
+        published.iter().map(|system| PickOption { value: system.id.clone(), label: system.name.clone() }).collect();
+    options.push(PickOption { value: none.to_string(), label: pick_copy("none").to_string() });
+    let offered = |value: &str| options.iter().any(|option| option.value == value);
+    let fallback = resolved_default(systems, team_default, repository).unwrap_or_else(|| none.to_string());
+    let default = if offered(&fallback) { fallback } else { none.to_string() };
+    let value = picked.filter(|picked| offered(picked)).map(str::to_string).unwrap_or_else(|| default.clone());
+    let label = options.iter().find(|option| option.value == value).map(|option| option.label.clone()).unwrap_or_default();
+    let send = (value != default).then(|| value.clone());
+    ComposerPick { visible: !published.is_empty(), options, default, value, label, send }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1028,5 +1117,44 @@ mod tests {
     #[test]
     fn fill_keeps_unknown_keys() {
         assert_eq!(fill("a {n} {x} {", &[("n", "1".into())]), "a 1 {x} {");
+    }
+
+    /// #EXP-2772: design-systems.json `composerPick.pickCases`.
+    #[test]
+    fn composer_pick_cases() {
+        assert_eq!(pick_copy("title"), "Design system");
+        let cases = MODEL.pointer("/composerPick/pickCases").and_then(Value::as_array).expect("pickCases");
+        assert!(!cases.is_empty());
+        for case in cases {
+            let systems: Vec<PickSystem> = case["systems"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|s| PickSystem {
+                    id: s["id"].as_str().unwrap().into(),
+                    name: s["name"].as_str().unwrap().into(),
+                    published_version: s["publishedVersion"].as_i64().unwrap(),
+                })
+                .collect();
+            let repository = match case["repository"]["state"].as_str() {
+                None => None,
+                Some("none") => Some(RepositoryOverride::None),
+                Some("pinned") => Some(RepositoryOverride::Pinned {
+                    design_system_id: case["repository"]["designSystemId"].as_str().unwrap().into(),
+                    version: case["repository"]["version"].as_i64().unwrap(),
+                }),
+                Some(_) => Some(RepositoryOverride::Inherit),
+            };
+            let pick = composer_pick(&systems, case["teamDefault"].as_str(), repository.as_ref(), case["picked"].as_str());
+            let got = json!({
+                "visible": pick.visible,
+                "options": pick.options.iter().map(|o| json!({"value": o.value, "label": o.label})).collect::<Vec<_>>(),
+                "default": pick.default,
+                "value": pick.value,
+                "label": pick.label,
+                "send": pick.send,
+            });
+            assert_eq!(got, case["expected"], "{}", case["name"]);
+        }
     }
 }

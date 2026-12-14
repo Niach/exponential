@@ -53,6 +53,10 @@ vi.mock(`@/lib/collections`, () => ({
   deviceWorktreeCollection: {},
   issueCollection: {},
   sessionCollection: { utils: { awaitTxId: mockState.awaitTxId } },
+  // #EXP-2772: the Design pick's shapes (none synced here).
+  designSystemCollection: {},
+  designSystemVersionCollection: {},
+  designSystemDefaultCollection: {},
 }))
 vi.mock(`@/hooks/use-team-data`, () => ({
   useTeamBoards: () => mockState.boards,
@@ -232,6 +236,16 @@ describe(`buildSendInput`, () => {
       mcpServerIds: [`m1`],
       issueIds: [`i1`, `i2`],
     })
+  })
+
+  // #EXP-2772 (design-systems.json `composerPick`): a Temporary session's
+  // Design pick rides as `designSystemPick`; the default (null) stays out.
+  it(`carries the Design pick only when it differs from the default`, () => {
+    const base = { teamId: `t1`, deviceId: `dev-1`, options, text: `Hi`, attachmentIds: [], subject: null, repoId: `` }
+    expect(buildSendInput({ ...base, designSystemPick: `ds-1` })).toMatchObject({ designSystemPick: `ds-1` })
+    expect(buildSendInput({ ...base, designSystemPick: `none` })).toMatchObject({ designSystemPick: `none` })
+    expect(buildSendInput({ ...base, designSystemPick: null })).not.toHaveProperty(`designSystemPick`)
+    expect(buildSendInput({ ...base, agentId: `a1`, designSystemPick: `ds-1` })).not.toHaveProperty(`designSystemPick`)
   })
 
   it(`sends a prompt beside its repository, a chat with its repository`, () => {

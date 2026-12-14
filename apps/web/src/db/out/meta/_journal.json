@@ -2444,6 +2444,13 @@
       "when": 1797098319576,
       "tag": "0349_exp2696_composer_draft_state",
       "breakpoints": true
+    },
+    {
+      "idx": 349,
+      "version": "7",
+      "when": 1797263846899,
+      "tag": "0350_exp2772_design_system_picked",
+      "breakpoints": true
     }
   ]
 }

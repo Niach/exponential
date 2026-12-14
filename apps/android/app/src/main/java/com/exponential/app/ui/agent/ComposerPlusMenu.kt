@@ -213,6 +213,7 @@ internal fun composerMenuGlyph(id: ComposerMenuRowId): ImageVector = when (id) {
     ComposerMenuRowId.Account -> ExpIcons.settingsAccount
     ComposerMenuRowId.Model -> ExpIcons.codingAssistant
     ComposerMenuRowId.Repository -> ExpIcons.settingsRepositories
+    ComposerMenuRowId.DesignSystem -> ExpIcons.settingsDesignSystems
     ComposerMenuRowId.Effort -> ExpIcons.uiEstimate
     ComposerMenuRowId.McpServers -> ExpIcons.uiMcp
     ComposerMenuRowId.Skills -> ExpIcons.uiDocs

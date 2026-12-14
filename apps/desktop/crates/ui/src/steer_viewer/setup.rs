@@ -146,6 +146,8 @@ impl SteerSessionView {
             mention,
             mcp: None,
             mcp_requested: false,
+            design_system: None,
+            design_requested: false,
             mcp_attempts: 0,
             mcp_draft: None,
             computer_use_draft: Default::default(),

@@ -24,6 +24,10 @@ public struct SessionLaunchOptions: Sendable, Equatable {
     /// #EXP-1661: the team skills the session runs with; nil or empty = none
     /// (never sent).
     public var skillIds: [String]?
+    /// #EXP-2772 (design-systems.json `composerPick`): a new chat's Design
+    /// pick (a system id or `none`), only when it differs from the default
+    /// (`DesignSystemPick.Pick.send`); nil = left out. A new chat only.
+    public var designSystemPick: String?
 
     public init(
         cli: String? = nil,
@@ -32,7 +36,8 @@ public struct SessionLaunchOptions: Sendable, Equatable {
         effort: String? = nil,
         computerUse: Bool? = nil,
         mcpServerIds: [String]? = nil,
-        skillIds: [String]? = nil
+        skillIds: [String]? = nil,
+        designSystemPick: String? = nil
     ) {
         self.cli = cli
         self.account = account
@@ -41,6 +46,7 @@ public struct SessionLaunchOptions: Sendable, Equatable {
         self.computerUse = computerUse
         self.mcpServerIds = mcpServerIds
         self.skillIds = skillIds
+        self.designSystemPick = designSystemPick
     }
 }
 
@@ -152,6 +158,7 @@ extension SessionsSendInput: Encodable {
         case teamId, sessionId, parentId, deviceId
         case cli, account, model, effort, computerUse, mcpServerIds, skillIds
         case text, attachmentIds, issueIds, promptId, repositoryId, agentId, appId, designSystemId, scopeTeamIds, name
+        case designSystemPick
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -185,6 +192,7 @@ extension SessionsSendInput: Encodable {
             try c.encodeIfPresent(issueIds, forKey: .issueIds)
             try c.encodeIfPresent(promptId, forKey: .promptId)
             try c.encodeIfPresent(repositoryId, forKey: .repositoryId)
+            try c.encodeIfPresent(options.designSystemPick, forKey: .designSystemPick)
             if let scopeTeamIds, !scopeTeamIds.isEmpty { try c.encode(scopeTeamIds, forKey: .scopeTeamIds) }
         case let .agent(agentId, text, attachmentIds, issueIds, scope, mcpServerIds, computerUse, model, effort):
             try c.encode(agentId, forKey: .agentId)

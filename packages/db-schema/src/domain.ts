@@ -1955,6 +1955,11 @@ export const sessionsSendInputSchema = z
     // on `deviceId`, else the caller's default device; an ended one
     // continues); its brief carries the editor section. tRPC only.
     designSystemId: sendUuid.optional(),
+    // #EXP-2772 (design-systems.json `composerPick`, `pickup.picked`): a NEW
+    // root's or child's design system, pinned at creation: a team system id
+    // (its newest published version) or `none`; omitted = the default the
+    // first brief resolves (a child: its parent's pin). MCP: `designSystemId`.
+    designSystemPick: z.union([sendUuid, z.literal(`none`)]).optional(),
     // NEW-1: answer the target session's open question/plan card (first
     // answer wins: a parent answering what it knows, a person the rest).
     answer: sessionAnswerSchema.optional(),

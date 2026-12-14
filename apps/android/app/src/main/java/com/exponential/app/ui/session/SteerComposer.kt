@@ -240,6 +240,9 @@ internal data class SessionComposerMenu(
      *  (the next send's pick, [computerUse] its value, shown while
      *  [canComputerUse]); null = no row. */
     val onComputerUse: ((Boolean) -> Unit)? = null,
+    /** #EXP-2772 (composer-context-row.json `design`): a session's design
+     *  system, the read-only Select leading the row; null = none. */
+    val designSystem: com.exponential.app.data.api.SessionDesignSystem? = null,
 )
 
 /**
@@ -439,11 +442,12 @@ private fun ExpandedSteerComposer(
     // rows. #EXP-2763: an existing chat has no team pick (no scope pill).
     val devices = menu.device?.devices?.isNotEmpty() == true
     val accounts = menu.account?.options?.isNotEmpty() == true
-    if (devices || accounts) {
+    if (devices || accounts || menu.designSystem != null) {
         com.exponential.app.ui.agent.ComposerSelectsRow(
             modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = 2.dp),
             testTag = "steer-selects-row",
         ) {
+            menu.designSystem?.let { SessionDesignSelect(it) }
             SessionInlineSelects(menu.device, menu.account, enabled = !sending)
         }
     }
@@ -580,6 +584,28 @@ internal fun SessionInlineSelects(
             testTag = "steer-account-select",
         )
     }
+}
+
+/** #EXP-2772 (composer-context-row.json `design`): THE same Select,
+ *  read-only, leading with the palette concept; text = the system's name. */
+@Composable
+internal fun SessionDesignSelect(designSystem: com.exponential.app.data.api.SessionDesignSystem) {
+    com.exponential.app.ui.agent.NewComposerField(
+        id = "session-design",
+        props = remember(designSystem) {
+            com.exponential.app.ui.agent.fieldSelectProps(
+                "design",
+                "${com.exponential.app.domain.ComposerContextRow.COPY_DESIGN_TITLE}: ${designSystem.name} v${designSystem.version}",
+                designSystem.id,
+                listOf(com.exponential.app.ui.agent.FieldOption(designSystem.name, designSystem.id, icon = "settings-design-systems")),
+                readOnly = true,
+                placeholder = designSystem.name,
+            )
+        },
+        onChange = {},
+        maxWidth = INLINE_SELECT_MAX,
+        testTag = com.exponential.app.domain.ComposerContextRow.TEST_ID_DESIGN,
+    )
 }
 
 private val INLINE_SELECT_MAX = 180.dp

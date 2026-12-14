@@ -62,6 +62,10 @@ data class SessionsSendInput(
     // #EXP-2329: a message to a DESIGN SYSTEM = into the caller's editor
     // chat for it (a new root titled `editorTitle` on first use).
     val designSystemId: String? = null,
+    /** #EXP-2772 (design-systems.json `composerPick`): a NEW session's
+     *  design system (a system id or `none`), only when it differs from
+     *  the default; omitted = the brief resolves the default itself. */
+    val designSystemPick: String? = null,
     // EXP-1459 (contract addendum 2, #EXP-1458), set by [SessionsApi.send]
     // alone: the `@email` mentions as user ids (the server cannot read a
     // sealed text), and the tree key of a root that has none yet.
@@ -118,8 +122,11 @@ data class SessionsSendInput(
             skillIds: List<String>? = null,
             /** A plain chat's OTHER picked teams; empty = omitted. */
             scopeTeamIds: List<String> = emptyList(),
+            /** #EXP-2772: the + menu's Design pick (`composerPick.send`). */
+            designSystemPick: String? = null,
         ): SessionsSendInput = SessionsSendInput(
             teamId = teamId,
+            designSystemPick = designSystemPick,
             scopeTeamIds = scopeTeamIds.takeIf { it.isNotEmpty() }?.let(::scope),
             deviceId = deviceId,
             cli = cli,
@@ -405,6 +412,14 @@ data class SessionConfigureInput(
     val mcpServerIds: List<String>? = null,
 )
 
+/** #EXP-2772 `sessions.designSystem`: a session's design system (its pin,
+ *  else what its first brief will pin); null = none. */
+@Serializable
+data class SessionDesignSystem(val id: String, val name: String, val version: Int)
+
+@Serializable
+data class SessionDesignSystemResult(val designSystem: SessionDesignSystem? = null)
+
 /** EXP-1334 `sessions.mcpPicks`: the session's server-only MCP picks. */
 @Serializable
 data class SessionMcpPicks(val mcpServerIds: List<String> = emptyList())
@@ -537,6 +552,16 @@ class SessionsApi @Inject constructor(
             inputSerializer = SessionIdInput.serializer(),
             outputSerializer = SessionMcpPicks.serializer(),
         )
+
+    /** #EXP-2772 (composer-context-row.json `design`): the session's design system. */
+    suspend fun designSystem(accountId: String, sessionId: String): SessionDesignSystem? =
+        trpc.query(
+            accountId,
+            path = "sessions.designSystem",
+            input = SessionIdInput(sessionId),
+            inputSerializer = SessionIdInput.serializer(),
+            outputSerializer = SessionDesignSystemResult.serializer(),
+        ).designSystem
 
     /** EXP-1334: change a running session's Plan / Effort /
      *  Computer use / MCP servers. */

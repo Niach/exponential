@@ -185,6 +185,16 @@ impl ChatScreenView {
                     let own = |tab: &&&ComposerTab| self.device.devices.iter().any(|device| device.is_own && Some(device.device_id.as_str()) == tab.target_id());
                     all.iter().filter(|tab| tab.kind == ComposerTabKind::Device).find(|tab| !own(tab))
                 }
+                // #EXP-2772 (`new-composer-design`): the same, never a phone
+                // (its `local` agent picks no design system).
+                "coding-device" if devices_known => {
+                    let own = |tab: &&&ComposerTab| self.device.devices.iter().any(|device| device.is_own && Some(device.device_id.as_str()) == tab.target_id());
+                    let rows = Store::global(cx).collections().devices.read(cx);
+                    let phone = |tab: &&&ComposerTab| {
+                        tab.target_id().is_some_and(|id| rows.iter().any(|row| row.device_id.as_deref() == Some(id) && row.is_phone()))
+                    };
+                    all.iter().filter(|tab| tab.kind == ComposerTabKind::Device).find(|tab| !own(tab) && !phone(tab))
+                }
                 _ => None,
             };
             tab.map(|tab| tab.value.clone())

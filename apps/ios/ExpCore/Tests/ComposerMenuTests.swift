@@ -57,7 +57,8 @@ final class ComposerMenuTests: XCTestCase {
                 computerUsePick: c["computerUsePick"] ?? false,
                 prompts: c["prompts"] ?? false,
                 assistant: c["assistant"] ?? false,
-                teams: c["teams"] ?? false
+                teams: c["teams"] ?? false,
+                designSystems: c["designSystems"] ?? false
             ), surface: surface)
             XCTAssertEqual(wire(layout), testCase["expected"] as? [String], name)
         }
@@ -74,7 +75,7 @@ final class ComposerMenuTests: XCTestCase {
         let layout = ComposerMenu.composerMenuLayout(ComposerMenu.Conditions(
             temporary: true, device: true, account: true, model: true, repositories: true,
             mcp: true, mcpPick: true, skills: true, computerUse: true, computerUsePick: true, prompts: true,
-            assistant: true, teams: true
+            assistant: true, teams: true, designSystems: true
         ), surface: .launch)
         XCTAssertEqual(wire(layout), all.map { ($0["id"] as? String) ?? "-" })
         let rows = all.filter { $0["kind"] as? String != "separator" }

@@ -56,6 +56,8 @@ enum class NewComposerSpecimenKind(val testId: String) {
     Context("new-composer-specimen-context"),
     /** #EXP-2763: the + sheet at its root, the Team row first. */
     Plus("new-composer-specimen-plus"),
+    /** #EXP-2772: a device tab's + sheet, Design · Acme › after Issue. */
+    Design("new-composer-specimen-design"),
 }
 
 private const val ME = "u1"
@@ -116,7 +118,7 @@ fun NewComposerSpecimenScreen(kind: NewComposerSpecimenKind) {
     val picked = when (kind) {
         NewComposerSpecimenKind.Issue -> NewComposer.ISSUE_TAB
         NewComposerSpecimenKind.Agent -> "agent:a3"
-        NewComposerSpecimenKind.Device -> "device:d1"
+        NewComposerSpecimenKind.Device, NewComposerSpecimenKind.Design -> "device:d1"
         else -> null
     }
     val tabs = NewComposer.tabs(specimenAgents, ME, specimenDevices, picked, NewComposer.FormFactor.Phone)
@@ -124,7 +126,7 @@ fun NewComposerSpecimenScreen(kind: NewComposerSpecimenKind) {
     val text = when (kind) {
         NewComposerSpecimenKind.Issue -> "The dot stays on New after Discard draft. Seen on #APP-3 too."
         NewComposerSpecimenKind.Agent -> "Cut the 0.14 release notes from what merged this week."
-        NewComposerSpecimenKind.Device -> "Profile the cold start and trim the splash work."
+        NewComposerSpecimenKind.Device, NewComposerSpecimenKind.Design -> "Profile the cold start and trim the splash work."
         NewComposerSpecimenKind.Context -> "Compare #APP-3 and #APP-6 before the release "
         else -> "What blocks the mobile release?"
     }
@@ -228,6 +230,38 @@ fun NewComposerSpecimenScreen(kind: NewComposerSpecimenKind) {
                     onPickPrompt = {},
                     teamRow = NewComposer.teamFilterLabel(null, specimenTeams) to {},
                 )
+                NewComposerSpecimenKind.Design -> {
+                    // design-systems.json `composerPick`: two published
+                    // systems, the team default (Acme) picked untouched.
+                    val pick = com.exponential.app.domain.DesignSystemPick.composerPick(
+                        systems = listOf(
+                            com.exponential.app.domain.DesignSystemPick.System("ds1", "Acme", 3),
+                            com.exponential.app.domain.DesignSystemPick.System("ds2", "Marketing site", 1),
+                        ),
+                        teamDefault = "ds1",
+                        repository = null,
+                        picked = null,
+                    )
+                    NewComposerPlusMenu(
+                        surface = ComposerMenuSurface.Launch,
+                        conditions = ComposerMenuConditions(temporary = true, designSystems = pick.visible),
+                        codex = false,
+                        effortValue = null,
+                        mcpValue = null,
+                        computerUse = false,
+                        canAttach = true,
+                        onRow = {},
+                        onComputerUseChange = {},
+                        onDismiss = {},
+                        issues = specimenIssues,
+                        text = field.text,
+                        onToggleIssue = { _, _ -> },
+                        prompts = emptyList(),
+                        onPickPrompt = {},
+                        values = mapOf(ComposerMenuRowId.DesignSystem to pick.label),
+                        teamRow = NewComposer.teamFilterLabel(null, specimenTeams) to {},
+                    )
+                }
                 NewComposerSpecimenKind.Context -> NewComposerPlusMenu(
                     surface = ComposerMenuSurface.Agent,
                     conditions = ComposerMenuConditions(),

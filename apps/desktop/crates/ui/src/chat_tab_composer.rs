@@ -668,7 +668,8 @@ impl HostPlugin for FooterHost {
         if component_id == CONTEXT {
             return steer.update(cx, |this, cx| {
                 let (_, device, account) = this.context_values(cx);
-                Some(crate::composer_context_row::inline_values(std::iter::once(device).chain(account).collect()))
+                // #EXP-2772: the session's design system leads (read-only).
+                Some(crate::composer_context_row::inline_values(this.design_value().into_iter().chain(std::iter::once(device)).chain(account).collect()))
             });
         }
         steer.update(cx, |this, cx| this.render_context_ring(cx))
@@ -966,7 +967,8 @@ impl SteerSessionView {
         // teams pick holds), then the device · account values.
         let (start, device, account) = self.context_values(cx);
         let scope = start.then(|| self.scope_pill(cx)).flatten().map(|pill| pill.label(cx));
-        let context = Some(crate::composer_context_row::inline_width(&std::iter::once(&device).chain(account.as_ref()).collect::<Vec<_>>(), window));
+        let design = self.design_value();
+        let context = Some(crate::composer_context_row::inline_width(&design.iter().chain(std::iter::once(&device)).chain(account.as_ref()).collect::<Vec<_>>(), window));
         ComposerFrame { input, scope, context, placeholder: self.composer_placeholder.to_string(), menu, files, draft, submits_empty: !self.pending_images.is_empty() && !self.sending && self.may_message, send_blocked: self.send_walled(cx) }
     }
 

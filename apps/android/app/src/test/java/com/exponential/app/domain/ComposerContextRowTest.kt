@@ -31,12 +31,14 @@ class ComposerContextRowTest {
         assertEquals(copy.str("noDevice"), ComposerContextRow.COPY_NO_DEVICE)
         assertEquals(copy.str("chooseDevice"), ComposerContextRow.COPY_CHOOSE_DEVICE)
         assertEquals(copy.str("chooseAccount"), ComposerContextRow.COPY_CHOOSE_ACCOUNT)
+        assertEquals(copy.str("designTitle"), ComposerContextRow.COPY_DESIGN_TITLE)
         assertEquals(fixture.getValue("searchFrom").jsonPrimitive.int, ComposerContextRow.SEARCH_FROM)
         val ids = fixture.getValue("testIds").jsonObject
         assertEquals(ids.str("row"), ComposerContextRow.TEST_ID_ROW)
         assertEquals(ids.str("start"), ComposerContextRow.TEST_ID_START)
         assertEquals(ids.str("device"), ComposerContextRow.TEST_ID_DEVICE)
         assertEquals(ids.str("account"), ComposerContextRow.TEST_ID_ACCOUNT)
+        assertEquals(ids.str("design"), ComposerContextRow.TEST_ID_DESIGN)
         val values = fixture.getValue("values").jsonObject
         assertEquals(
             values.getValue("start").jsonArray.mapNotNull { it.takeUnless { v -> v is JsonNull }?.jsonPrimitive?.content },

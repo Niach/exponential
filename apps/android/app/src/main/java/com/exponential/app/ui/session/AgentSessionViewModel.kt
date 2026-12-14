@@ -1585,6 +1585,32 @@ class AgentSessionViewModel @AssistedInject constructor(
         }
     }
 
+    // ── #EXP-2772 (composer-context-row.json `design`): the session's design system
+
+    private val _designSystem = MutableStateFlow<com.exponential.app.data.api.SessionDesignSystem?>(null)
+
+    /** `sessions.designSystem` (the pin, else what its first brief will
+     *  pin); null = none, not loaded or not readable. */
+    val designSystem: StateFlow<com.exponential.app.data.api.SessionDesignSystem?> = _designSystem
+
+    private var designLoaded = false
+
+    /** Fetch it once; a failure releases the latch (the next call retries). */
+    fun loadDesignSystem() {
+        if (designLoaded) return
+        designLoaded = true
+        viewModelScope.launch {
+            val accountId = auth.activeAccountId.value ?: run {
+                designLoaded = false
+                return@launch
+            }
+            runCatching { sessionsApi.designSystem(accountId, codingSessionId) }
+                .onFailure { if (it is CancellationException) throw it }
+                .onSuccess { _designSystem.value = it }
+                .onFailure { designLoaded = false }
+        }
+    }
+
     // ── #EXP-1793 (composer-menu.json `mcpPick`): an agent chat's MCP servers ›
 
     /** The session is an agent chat (a root with an agent): its "+" is the

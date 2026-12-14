@@ -6,6 +6,7 @@ impl SteerSessionView {
     /// THE composer card (the notice above it) for THE Dock's band.
     pub(crate) fn render_composer_card(&mut self, window: &mut Window, cx: &mut gpui::Context<Self>) -> Option<AnyElement> {
         self.ensure_mcp_loaded(cx);
+        self.ensure_design_loaded(cx);
         // #EXP-2370: the weekly limit stays fresh while the composer shows.
         crate::weekly_usage::watch(&self.session_id, cx.entity_id(), cx);
         Some(self.render_doc_composer(window, cx))
@@ -188,6 +189,44 @@ impl SteerSessionView {
             });
         })
         .detach();
+    }
+
+    /// #EXP-2772 (composer-context-row.json `design`): a chat's (not an
+    /// agent chat's, not an app editor's) design system for its context
+    /// row, `sessions.designSystem` once per view; a failed read shows none.
+    fn ensure_design_loaded(&mut self, cx: &mut gpui::Context<Self>) {
+        if self.design_requested || self.row.is_none() || self.agent_chat() || self.editor_device.is_some() {
+            return;
+        }
+        let Some(trpc) = crate::queries::trpc_client(cx) else {
+            return;
+        };
+        self.design_requested = true;
+        let session_id = self.session_id.to_string();
+        cx.spawn(async move |this, cx| {
+            let loaded = cx
+                .background_executor()
+                .spawn(async move {
+                    api::session_device::design_system(&trpc, &session_id)
+                        .inspect_err(|err| log::debug!("[steer] sessions.designSystem: {err}"))
+                        .ok()
+                        .flatten()
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                if loaded.is_some() {
+                    this.design_system = loaded;
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// #EXP-2772: the context row's read-only design value (leads the row).
+    pub(crate) fn design_value(&self) -> Option<crate::composer_context_row::ContextSelect> {
+        let design = self.design_system.as_ref().filter(|_| !self.agent_chat() && self.editor_device.is_none())?;
+        Some(crate::composer_context_row::design_select(format!("steer-{}", self.session_id), design))
     }
 
     /// #EXP-1793: an agent's conversation (the composer's `agent` surface).

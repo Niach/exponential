@@ -10,6 +10,7 @@ import {
 import coreCatalog from "@exponential_app/eui/catalog/core.catalog.json"
 import {
   DESIGN_SYSTEM_ERRORS,
+  DESIGN_PICK_NONE,
   applyDesignSystemOp,
   checkDefault,
   createDesignSystemState,
@@ -343,7 +344,7 @@ export interface SessionDesignSystem {
   id: string
   name: string
   version: number
-  source: `repository` | `team`
+  source: `repository` | `team` | `picked`
   document: DesignSystemDocument
 }
 
@@ -357,54 +358,84 @@ async function pinnedVersion(database: Db | Tx, versionId: string) {
   return row ?? null
 }
 
+/** #EXP-2772 (`pickup.picked`, `composerPick`): the pin a start's
+ *  `designSystemPick` writes at creation: a team system = its newest
+ *  published version, `none` = pinned to none; undefined = no pin (the first
+ *  brief resolves the default). */
+export async function designSystemPickPin(
+  database: Db | Tx,
+  teamId: string,
+  pick: string | undefined
+): Promise<{ designSystemVersionId: string | null; designSystemPinnedAt: Date; designSystemPicked: true } | Record<string, never>> {
+  if (pick === undefined) return {}
+  if (pick === DESIGN_PICK_NONE) return { designSystemVersionId: null, designSystemPinnedAt: new Date(), designSystemPicked: true }
+  const [system] = await database
+    .select({ id: designSystems.id, publishedVersion: designSystems.publishedVersion })
+    .from(designSystems)
+    .where(and(eq(designSystems.id, pick), eq(designSystems.teamId, teamId)))
+    .limit(1)
+  if (!system) throw new TRPCError({ code: `BAD_REQUEST`, message: `designSystemPick: not a design system of this team` })
+  const version = system.publishedVersion > 0 ? await versionDocument(database, system.id, system.publishedVersion) : null
+  if (!version) throw new TRPCError({ code: `BAD_REQUEST`, message: `designSystemPick: that design system has no published version` })
+  return { designSystemVersionId: version.id, designSystemPinnedAt: new Date(), designSystemPicked: true }
+}
+
+interface PinRow {
+  id: string
+  teamId: string
+  parentId: string | null
+  repositoryId: string | null
+  versionId: string | null
+  pinnedAt: Date | null
+  picked: boolean
+}
+
+const pinColumns = {
+  id: sessions.id,
+  teamId: sessions.teamId,
+  parentId: sessions.parentId,
+  repositoryId: sessions.repositoryId,
+  versionId: sessions.designSystemVersionId,
+  pinnedAt: sessions.designSystemPinnedAt,
+  picked: sessions.designSystemPicked,
+}
+
+/** The pin a session has, or would take at its first brief (its parent's
+ *  pin, else the fixture's precedence). Reads only. */
+async function pinOf(session: PinRow): Promise<{ versionId: string | null; picked: boolean }> {
+  if (session.pinnedAt) return { versionId: session.versionId, picked: session.picked }
+  const [parent] = session.parentId
+    ? await db.select(pinColumns).from(sessions).where(eq(sessions.id, session.parentId)).limit(1)
+    : []
+  if (parent?.pinnedAt) return { versionId: parent.versionId, picked: parent.picked }
+  const resolved = await resolveTeamDesignSystem(db, session.teamId, session.repositoryId)
+  if (resolved.source === `none`) return { versionId: null, picked: false }
+  const row = await versionDocument(db, resolved.designSystemId, resolved.version)
+  return { versionId: row?.id ?? null, picked: false }
+}
+
 /** Pickup (fixture `pickup`): the session's design system, resolved ONCE at
  *  its first brief (repository = the session's), a child taking its
  *  parent's pin, every later call reusing the pin. Null = none. The pin is
- *  bookkeeping, not an edit: `updated_at` stays (preserve_timestamps). */
+ *  bookkeeping, not an edit: `updated_at` stays (preserve_timestamps).
+ *  #EXP-2772: a start's pick pinned it at creation (`picked`). */
 export async function sessionDesignSystem(sessionId: string): Promise<SessionDesignSystem | null> {
-  const [session] = await db
-    .select({
-      id: sessions.id,
-      teamId: sessions.teamId,
-      parentId: sessions.parentId,
-      repositoryId: sessions.repositoryId,
-      versionId: sessions.designSystemVersionId,
-      pinnedAt: sessions.designSystemPinnedAt,
-    })
-    .from(sessions)
-    .where(eq(sessions.id, sessionId))
-    .limit(1)
+  const [session] = await db.select(pinColumns).from(sessions).where(eq(sessions.id, sessionId)).limit(1)
   if (!session) return null
-  let versionId = session.versionId
+  const { versionId, picked } = await pinOf(session)
   if (!session.pinnedAt) {
-    const [parent] = session.parentId
-      ? await db
-          .select({ versionId: sessions.designSystemVersionId, pinnedAt: sessions.designSystemPinnedAt })
-          .from(sessions)
-          .where(eq(sessions.id, session.parentId))
-          .limit(1)
-      : []
-    if (parent?.pinnedAt) versionId = parent.versionId
-    else {
-      const resolved = await resolveTeamDesignSystem(db, session.teamId, session.repositoryId)
-      versionId = null
-      if (resolved.source !== `none`) {
-        const row = await versionDocument(db, resolved.designSystemId, resolved.version)
-        versionId = row?.id ?? null
-      }
-    }
     await db.transaction(async (tx) => {
       await tx.execute(sql`SELECT set_config('exponential.preserve_timestamps', 'on', true)`)
       await tx
         .update(sessions)
-        .set({ designSystemVersionId: versionId, designSystemPinnedAt: new Date() })
+        .set({ designSystemVersionId: versionId, designSystemPinnedAt: new Date(), designSystemPicked: picked })
         .where(and(eq(sessions.id, session.id), isNull(sessions.designSystemPinnedAt)))
     })
   }
   if (!versionId) return null
   const pinned = await pinnedVersion(db, versionId)
   if (!pinned) return null
-  const source = await pinSource(session.teamId, session.repositoryId, pinned.version.designSystemId)
+  const source = picked ? `picked` : await pinSource(session.teamId, session.repositoryId, pinned.version.designSystemId)
   return {
     id: pinned.version.designSystemId,
     name: pinned.name,
@@ -412,6 +443,18 @@ export async function sessionDesignSystem(sessionId: string): Promise<SessionDes
     source,
     document: pinned.version.document as unknown as DesignSystemDocument,
   }
+}
+
+/** #EXP-2772 (composer-context-row.json `design`): what the session's
+ *  context row shows: its pin, else what its first brief will pin. Reads
+ *  only (never pins). Null = none. */
+export async function sessionDesignSystemLabel(sessionId: string): Promise<{ id: string; name: string; version: number } | null> {
+  const [session] = await db.select(pinColumns).from(sessions).where(eq(sessions.id, sessionId)).limit(1)
+  if (!session) return null
+  const { versionId } = await pinOf(session)
+  if (!versionId) return null
+  const pinned = await pinnedVersion(db, versionId)
+  return pinned ? { id: pinned.version.designSystemId, name: pinned.name, version: pinned.version.number } : null
 }
 
 /** Which default a pin came from, for the prompt's wording only. */

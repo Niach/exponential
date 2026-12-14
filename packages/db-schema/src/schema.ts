@@ -2586,6 +2586,10 @@ export const sessions = pgTable(
       onDelete: `set null`,
     }),
     designSystemPinnedAt: timestamp(`design_system_pinned_at`, { withTimezone: true }),
+    // SERVER-ONLY (#EXP-2772, design-systems.json `pickup.picked`): the pin
+    // came from the start's `designSystemPick` (or a picked parent's), so the
+    // brief names its source `picked`.
+    designSystemPicked: boolean(`design_system_picked`).notNull().default(false),
     // SERVER-ONLY (#EXP-2329, design-system-pages.json EDITOR CHAT): the
     // design system this root is the viewer's EDITOR CHAT for (`sessions.send
     // {designSystemId}`); its brief carries the editor section. Deleting the

@@ -13,7 +13,7 @@ const TEST_IDS = COMPOSER_CONTEXT_ROW.testIds
 
 /** One right-hand value: THE Select's props (options, value, …). */
 export interface ContextPick {
-  id: `device` | `account`
+  id: `device` | `account` | `design`
   options: readonly ContextOption[]
   value: string | null
   placeholder: string
@@ -32,6 +32,19 @@ export interface ContextOption {
   description?: string
   section?: string
   disabled?: boolean
+}
+
+/** #EXP-2772 (composer-context-row.json `design`): a session's design
+ *  system, THE Select read-only at the row's start. */
+export function designPickOf(designSystem: { id: string; name: string; version: number }): ContextPick {
+  return {
+    id: `design`,
+    title: `${CONTEXT_COPY.designTitle}: ${designSystem.name} v${designSystem.version}`,
+    placeholder: designSystem.name,
+    value: designSystem.id,
+    readOnly: true,
+    options: [{ value: designSystem.id, label: designSystem.name, icon: `settings-design-systems` }],
+  }
 }
 
 /** THE device picker's rows as a context pick. */

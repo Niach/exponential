@@ -1407,7 +1407,7 @@
     {
       "name": "exponential_sessions_send",
       "title": null,
-      "description": "sessionId = message it (idle or an ended root resumes; to an ended child a note unless resume: true; answer = its open question/plan {answer|answers|decision|dismissed|attachmentIds}, first wins; issueIds = forward; account/model/effort = set; deviceId = move; stop = interrupt its turn). agentId = a team agent; appId = an app's editor. parentId = start a child. Neither = a new root (needs deviceId; text, issueIds, promptId, repositoryId; no wakeOn); it and wakeOn (sessions, pr:N CI[:closed], issue:X[:status], at:<ISO>, lane:<class> = your lane.sh job granted) wake you. attachmentIds = upload/file ids (Image/File lines); forwardAttachments = your message's. Never resend or wait.",
+      "description": "sessionId = message it (an idle/ended root resumes; an ended child: a note unless resume: true; answer = its open question/plan {answer|answers|decision|dismissed|attachmentIds}, first wins; issueIds = forward; account/model/effort = set; deviceId = move; stop = interrupt). agentId = a team agent; appId = an app's editor. parentId = a child; neither = a new root (needs deviceId; text, issueIds, promptId, repositoryId, designSystemId; no wakeOn); it and wakeOn (sessions, pr:N CI[:closed], issue:X[:status], at:<ISO>, lane:<class> = lane.sh job granted) wake you. attachmentIds = upload/file ids; forwardAttachments = your message's. Never resend or wait.",
       "annotations": null,
       "_meta": {
         "anthropic/alwaysLoad": true
@@ -1483,6 +1483,9 @@
             "type": "string"
           },
           "repositoryId": {
+            "type": "string"
+          },
+          "designSystemId": {
             "type": "string"
           },
           "answer": {
@@ -7635,7 +7638,7 @@
     {
       "name": "exponential_sessions_send",
       "title": "Message or start a session",
-      "description": "sessionId = message it (idle or an ended root resumes; to an ended child a note unless resume: true; answer = its open question/plan {answer|answers|decision|dismissed|attachmentIds}, first wins; issueIds = forward; account/model/effort = set; deviceId = move; stop = interrupt its turn). agentId = a team agent; appId = an app's editor. parentId = start a child. Neither = a new root (needs deviceId; text, issueIds, promptId, repositoryId; no wakeOn); it and wakeOn (sessions, pr:N CI[:closed], issue:X[:status], at:<ISO>, lane:<class> = your lane.sh job granted) wake you. attachmentIds = upload/file ids (Image/File lines); forwardAttachments = your message's. Never resend or wait.",
+      "description": "sessionId = message it (an idle/ended root resumes; an ended child: a note unless resume: true; answer = its open question/plan {answer|answers|decision|dismissed|attachmentIds}, first wins; issueIds = forward; account/model/effort = set; deviceId = move; stop = interrupt). agentId = a team agent; appId = an app's editor. parentId = a child; neither = a new root (needs deviceId; text, issueIds, promptId, repositoryId, designSystemId; no wakeOn); it and wakeOn (sessions, pr:N CI[:closed], issue:X[:status], at:<ISO>, lane:<class> = lane.sh job granted) wake you. attachmentIds = upload/file ids; forwardAttachments = your message's. Never resend or wait.",
       "annotations": {
         "title": "Message or start a session",
         "readOnlyHint": false,
@@ -7715,6 +7718,9 @@
             "type": "string"
           },
           "repositoryId": {
+            "type": "string"
+          },
+          "designSystemId": {
             "type": "string"
           },
           "answer": {

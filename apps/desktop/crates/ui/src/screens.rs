@@ -1057,7 +1057,9 @@ fn dev_composer_menu_wanted(value: Option<&str>, dialog: bool) -> bool {
         Some("dialog-implement-issue") => dialog,
         // #EXP-2696: `context` = the New composer's + › Issue (its Context
         // multi-pick page), the `new-composer-context` capture.
-        Some("implement-issue" | "temporary" | "context") => !dialog,
+        // #EXP-2772: `design` = a Temporary session's + › Design submenu
+        // (`new-composer-design`).
+        Some("implement-issue" | "temporary" | "context" | "design") => !dialog,
         _ => false,
     }
 }
@@ -1068,7 +1070,7 @@ fn dev_composer_menu_wanted(value: Option<&str>, dialog: bool) -> bool {
 pub(crate) fn dev_composer_menu_temporary() -> bool {
     static TEMPORARY: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *TEMPORARY.get_or_init(|| {
-        matches!(std::env::var("EXP_DEV_COMPOSER_MENU").ok().as_deref(), Some("temporary" | "skills"))
+        matches!(std::env::var("EXP_DEV_COMPOSER_MENU").ok().as_deref(), Some("temporary" | "skills" | "design"))
     })
 }
 
@@ -1077,6 +1079,13 @@ pub(crate) fn dev_composer_menu_temporary() -> bool {
 pub(crate) fn dev_composer_menu_context() -> bool {
     static CONTEXT: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *CONTEXT.get_or_init(|| std::env::var("EXP_DEV_COMPOSER_MENU").ok().as_deref() == Some("context"))
+}
+
+/// #EXP-2772 — `EXP_DEV_COMPOSER_MENU=design`: the dev-opened "+" lights
+/// its Design row (its submenu open beside it). Read once.
+pub(crate) fn dev_composer_menu_design() -> bool {
+    static DESIGN: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *DESIGN.get_or_init(|| std::env::var("EXP_DEV_COMPOSER_MENU").ok().as_deref() == Some("design"))
 }
 
 /// #EXP-2249 — DEV-ONLY: the scope pill's popup starts open: on a composer

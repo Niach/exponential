@@ -1565,6 +1565,10 @@ interface DesignSystemDao {
 
 @Dao
 interface DesignSystemVersionDao {
+    /** #EXP-2772: a repository's pinned version number (the + menu's Design default). */
+    @Query("SELECT * FROM design_system_versions WHERE team_id = :teamId")
+    fun observeByTeam(teamId: String): Flow<List<DesignSystemVersionEntity>>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(item: DesignSystemVersionEntity)
 

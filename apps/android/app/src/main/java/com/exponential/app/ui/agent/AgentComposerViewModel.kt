@@ -233,6 +233,8 @@ internal fun launchSendInput(
     mcpServerIds: List<String>,
     skillIds: List<String>,
     scopeTeamIds: List<String>,
+    /** #EXP-2772: the + menu's Design pick (`composerPick.send`). */
+    designSystemPick: String? = null,
 ): SessionsSendInput {
     val local = com.exponential.app.domain.LocalLaunch.isLocalAgent(draft.agent)
     return SessionsSendInput.root(
@@ -251,6 +253,7 @@ internal fun launchSendInput(
         mcpServerIds = mcpServerIds.takeUnless { local },
         skillIds = skillIds.takeUnless { local },
         scopeTeamIds = scopeTeamIds,
+        designSystemPick = designSystemPick.takeUnless { local },
     )
 }
 
@@ -1211,6 +1214,63 @@ class AgentComposerViewModel @Inject constructor(
         _skillPick.value = if (id in current) current - id else current + id
     }
 
+    // ── #EXP-2772 (composer-menu.json `design-system`): the + menu's Design ──
+
+    /** The person's pick (a system id or `none`) and the team it was made
+     *  in; null = untouched (the repository's or team's default). */
+    private val _designPicked = MutableStateFlow<Pair<String, String>?>(null)
+
+    /** THE pick (design-systems.json `composerPick`) over the team's synced
+     *  systems, its default and the chat repository's override. */
+    val designPick: StateFlow<com.exponential.app.domain.DesignSystemPick.Pick> = combine(
+        combine(dbFlow, teamId, ::Pair).flatMapLatest { (db, team) ->
+            if (db == null || team == null) {
+                flowOf(
+                    Triple(
+                        emptyList<com.exponential.app.data.db.DesignSystemEntity>(),
+                        emptyList<com.exponential.app.data.db.DesignSystemDefaultEntity>(),
+                        emptyList<com.exponential.app.data.db.DesignSystemVersionEntity>(),
+                    ),
+                )
+            } else {
+                combine(
+                    db.designSystemDao().observeByTeam(team),
+                    db.designSystemDefaultDao().observeByTeam(team),
+                    db.designSystemVersionDao().observeByTeam(team),
+                ) { systems, defaults, versions -> Triple(systems, defaults, versions) }
+            }
+        },
+        teamId,
+        _chatRepoId,
+        _designPicked,
+    ) { (systems, defaults, versions), team, repoId, picked ->
+        val override = repoId.takeIf { it.isNotEmpty() }?.let { id -> defaults.firstOrNull { it.repositoryId == id } }
+        val repository = when (override?.state) {
+            null -> null
+            "none" -> com.exponential.app.domain.DesignSystemPick.RepositoryOverride.None
+            "pinned" -> com.exponential.app.domain.DesignSystemPick.RepositoryOverride.Pinned(
+                override.designSystemId.orEmpty(),
+                versions.firstOrNull { it.id == override.versionId }?.number ?: 0,
+            )
+            else -> com.exponential.app.domain.DesignSystemPick.RepositoryOverride.Inherit
+        }
+        com.exponential.app.domain.DesignSystemPick.composerPick(
+            systems = systems.map { com.exponential.app.domain.DesignSystemPick.System(it.id, it.name, it.publishedVersion ?: 0) },
+            teamDefault = com.exponential.app.ui.designsystems.teamDefaultId(defaults),
+            repository = repository,
+            picked = picked?.takeIf { it.first == team }?.second,
+        )
+    }.flowOn(Dispatchers.Default).stateIn(
+        viewModelScope,
+        SharingStarted.Eagerly,
+        com.exponential.app.domain.DesignSystemPick.composerPick(emptyList(), null, null, null),
+    )
+
+    fun setDesignPick(value: String) {
+        val team = teamId.value ?: return
+        _designPicked.value = team to value
+    }
+
     /** #EXP-1899: the person's pick; null = untouched (on, the run follows
      *  the device's switch, nothing rides the wire). Cleared per device. */
     private val _computerUsePick = MutableStateFlow<Boolean?>(null)
@@ -1353,6 +1413,8 @@ class AgentComposerViewModel @Inject constructor(
             skillIds = skillIds.value,
             // #EXP-2109: a plain chat's other picked teams ride along.
             scopeTeamIds = plainTeamIds.value.filter { it != teamId },
+            // #EXP-2772: only a pick that differs from the default rides.
+            designSystemPick = designPick.value.send,
         )
     }
 
