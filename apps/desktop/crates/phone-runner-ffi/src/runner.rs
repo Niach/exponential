@@ -213,9 +213,10 @@ impl LocalRunner {
 
     /// Download (or resume) and verify. Blocks. Refuses without consent.
     pub fn download(&self, model_id: String, observer: Arc<dyn DownloadObserver>) -> Result<(), RunnerError> {
-        Ok(self
-            .store
-            .download(Self::spec(&model_id)?, &mut |done, total| observer.on_progress(done, total))?)
+        // An interrupted download keeps its part for the next try (#ARC-13).
+        self.store
+            .download(Self::spec(&model_id)?, &mut |done, total| observer.on_progress(done, total))
+            .map_err(|err| RunnerError::from(String::from(err)))
     }
 
     /// Delete the model and its consent (unloads it when loaded).

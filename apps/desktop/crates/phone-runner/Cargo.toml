@@ -4,7 +4,9 @@
 # Niach/exponential mirror, as enet-core and eagent). Changes since the move:
 # `llama` is opt-in (the workspace's `cargo check`/`cargo test` never build
 # llama.cpp; exponential-mobile-ffi's `local-model` feature turns it on for
-# the phone builds) and the example needs it.
+# the phone builds) and the example needs it. #ARC-13 (arc d8aa109): the
+# background download (`ModelStore::install`, `DownloadError`) moved in too;
+# phone-runner changes land HERE and arc bumps its tag.
 [package]
 name = "phone-runner"
 version.workspace = true

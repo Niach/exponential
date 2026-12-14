@@ -43,5 +43,5 @@ pub mod turn;
 pub use catalog::ModelSpec;
 pub use chat::{Chat, ChatModel, Message, ModelReply, Role, ToolCall};
 pub use runner::{ModelInfo, PhoneRunner, RunnerConfig, RunnerEvent, TurnListener};
-pub use store::{ModelState, ModelStore};
+pub use store::{DownloadError, ModelState, ModelStore};
 pub use tools::{LocalHub, LocalTool, ToolHub, ToolSpec};

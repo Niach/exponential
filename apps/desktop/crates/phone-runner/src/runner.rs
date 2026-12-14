@@ -14,7 +14,7 @@ use sha2::{Digest, Sha256};
 
 use crate::catalog::{self, ModelSpec};
 use crate::chat::{ChatModel, Message, Role};
-use crate::store::{ModelState, ModelStore};
+use crate::store::{DownloadError, ModelState, ModelStore};
 use crate::tools::{Clock, LocalHub, LocalTool};
 use crate::turn::{ToolLoop, TurnScope};
 
@@ -136,8 +136,16 @@ impl PhoneRunner {
         self.store.accept(Self::spec(model_id)?, at_unix)
     }
 
-    pub fn download(&self, model_id: &str, progress: &mut dyn FnMut(u64, u64) -> bool) -> Result<(), String> {
-        self.store.download(Self::spec(model_id)?, progress)
+    pub fn download(&self, model_id: &str, progress: &mut dyn FnMut(u64, u64) -> bool) -> Result<(), DownloadError> {
+        let spec = Self::spec(model_id).map_err(DownloadError::Failed)?;
+        self.store.download(spec, progress)
+    }
+
+    /// The host downloaded the model itself (iOS's background session):
+    /// verify the file at `path` and make it the model.
+    pub fn install(&self, model_id: &str, path: &std::path::Path) -> Result<(), DownloadError> {
+        let spec = Self::spec(model_id).map_err(DownloadError::Failed)?;
+        self.store.install(spec, path)
     }
 
     /// Delete a model (and its consent); unloads it when loaded.
