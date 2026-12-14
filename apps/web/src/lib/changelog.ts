@@ -25,6 +25,20 @@ export interface ChangelogEntry {
 // Newest first.
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: `2026-12-14-held-pr-cards-new-composer`,
+    date: `2026-12-14`,
+    title: `Held pull requests ask as a card, picture annotations, and the new composer`,
+    summary: `Desktop and CLI 0.14.207, Android 0.14.180 and iOS 0.14.158 (after App Store review): a held pull request asks you as a question card, you can draw on pictures in cards you answer, New has a quieter composer with drafts, and phones' Needs you widgets show real titles.`,
+    body: `- **Held pull requests**: a pull request waiting for you asks as a question card in Needs you.
+- **Annotate pictures**: draw on a picture in a plan or question before you answer, on every platform.
+- **New composer**: quiet tabs, a team filter and drafts; the team picker appears only for new chats.
+- **Mark all read** on the Chats page.
+- **New team**: a bigger, clearer repository step on the phones.
+- **Widgets**: the Needs you widgets on Android and iOS show the titles you opened and follow every sync.
+- **Lighter sync**: the desktop and iOS stream large sync responses instead of holding them in memory.
+- **Desktop on X11**: drawing never waits for a window image.`,
+  },
+  {
     id: `2026-12-13-astra-inline-chips`,
     date: `2026-12-13`,
     title: `GPT-6.3 Astra for Codex, inline chips for repos, PRs and commits, and real cards for forwarded plans`,

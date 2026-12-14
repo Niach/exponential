@@ -1,3 +1,7 @@
+- A pull request waiting for you asks as a question card
+- Draw on pictures in a plan or question before you answer
+- The new composer: quiet tabs, a team filter and drafts
+- The Needs you widget shows the titles you opened
 - New issues start with their board as the first chip
 - The CI badge counts only running jobs
 - Scripts show their local edits
