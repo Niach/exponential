@@ -25,6 +25,16 @@ export interface ChangelogEntry {
 // Newest first.
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: `2026-12-14-renames-plan-pages`,
+    date: `2026-12-14`,
+    title: `Rename teams, boards and issue prefixes, and wider plan pages`,
+    summary: `Desktop and CLI 0.14.208: owners can rename a team's address, a board's address and its issue prefix while old links and issue IDs keep working, plan pages are as wide as the chat, and pull requests on hold no longer ask you.`,
+    body: `- **Renames**: owners can change a team's address, a board's address and a board's issue prefix. Old links, issue IDs and git remotes keep working.
+- **Plan pages**: a wide plan page matches the chat column, and its pictures are never cropped.
+- **Held pull requests**: a pull request on hold goes back to its agent instead of asking you.
+- **Cards**: an agent can withdraw or replace one of its earlier cards from any device.`,
+  },
+  {
     id: `2026-12-14-held-pr-cards-new-composer`,
     date: `2026-12-14`,
     title: `Held pull requests ask as a card, picture annotations, and the new composer`,

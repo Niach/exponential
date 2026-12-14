@@ -50,18 +50,14 @@ pub(crate) struct ChangelogEntry {
 /// The head entry of the web `CHANGELOG` — see the module docs: this is a
 /// verbatim mirror, gated by a web-side test.
 pub(crate) const LATEST: ChangelogEntry = ChangelogEntry {
-    id: "2026-12-14-held-pr-cards-new-composer",
+    id: "2026-12-14-renames-plan-pages",
     date: "2026-12-14",
-    title: "Held pull requests ask as a card, picture annotations, and the new composer",
-    summary: "Desktop and CLI 0.14.207, Android 0.14.180 and iOS 0.14.158 (after App Store review): a held pull request asks you as a question card, you can draw on pictures in cards you answer, New has a quieter composer with drafts, and phones' Needs you widgets show real titles.",
-    body: r##"- **Held pull requests**: a pull request waiting for you asks as a question card in Needs you.
-- **Annotate pictures**: draw on a picture in a plan or question before you answer, on every platform.
-- **New composer**: quiet tabs, a team filter and drafts; the team picker appears only for new chats.
-- **Mark all read** on the Chats page.
-- **New team**: a bigger, clearer repository step on the phones.
-- **Widgets**: the Needs you widgets on Android and iOS show the titles you opened and follow every sync.
-- **Lighter sync**: the desktop and iOS stream large sync responses instead of holding them in memory.
-- **Desktop on X11**: drawing never waits for a window image."##,
+    title: "Rename teams, boards and issue prefixes, and wider plan pages",
+    summary: "Desktop and CLI 0.14.208: owners can rename a team's address, a board's address and its issue prefix while old links and issue IDs keep working, plan pages are as wide as the chat, and pull requests on hold no longer ask you.",
+    body: r##"- **Renames**: owners can change a team's address, a board's address and a board's issue prefix. Old links, issue IDs and git remotes keep working.
+- **Plan pages**: a wide plan page matches the chat column, and its pictures are never cropped.
+- **Held pull requests**: a pull request on hold goes back to its agent instead of asking you.
+- **Cards**: an agent can withdraw or replace one of its earlier cards from any device."##,
 };
 
 /// Whether the rail's "What's new" card renders, given the stored
