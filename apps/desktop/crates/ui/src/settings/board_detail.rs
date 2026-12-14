@@ -48,6 +48,13 @@ pub struct BoardDetailPane {
     /// The Name field's live text while it differs from the board's (its
     /// edits); `None` = untouched since the board was loaded.
     name_draft: Option<String>,
+    /// #EXP-2767 (renames.json FORM): the URL row's text once typed into
+    /// (`None` = it follows the name's suggestion), the Prefix row's text
+    /// while edited, the inline error under the group, and a rename out.
+    slug_text: Option<String>,
+    prefix_text: Option<String>,
+    rename_error: Option<String>,
+    renaming: bool,
     binding: Entity<Binding<Value>>,
     view: Entity<SurfaceView>,
     /// The board the name input was last seeded from — a selection switch
@@ -143,6 +150,10 @@ impl BoardDetailPane {
             nav,
             shared,
             name_draft: None,
+            slug_text: None,
+            prefix_text: None,
+            rename_error: None,
+            renaming: false,
             binding,
             view,
             loaded_board: None,
@@ -237,6 +248,9 @@ impl BoardDetailPane {
         }
         self.loaded_board = Some(board.id.clone());
         self.name_draft = None;
+        self.slug_text = None;
+        self.prefix_text = None;
+        self.rename_error = None;
     }
 
     /// `boards.update({id, name})` when the drafted name is non-empty and
@@ -260,20 +274,141 @@ impl BoardDetailPane {
         if synced_name.as_deref() == Some(drafted.as_str()) {
             return;
         }
-        spawn_trpc(cx, "boards.update(name)", move |trpc| {
-            let mut input = api::boards::BoardsUpdateInput::new(board_id);
-            input.name = Some(drafted);
-            api::boards::boards_update(trpc, &input)
-        });
+        // #EXP-2767: the URL row's draft rides along when it follows the name.
+        let board = Store::global(cx).collections().boards.read(cx).get(&board_id).cloned();
+        let saved_slug = board.as_ref().and_then(|board| board.slug.clone()).unwrap_or_default();
+        let next_slug = self.slug_draft(board.as_ref().map(|board| board.name.as_str()).unwrap_or_default(), &saved_slug);
+        let follow = self.slug_text.is_none() && next_slug != saved_slug;
+        let pane = cx.entity().downgrade();
+        let Some(trpc) = crate::queries::trpc_client(cx) else { return };
+        cx.spawn(async move |_, cx| {
+            let result = cx
+                .background_executor()
+                .spawn(async move {
+                    let mut input = api::boards::BoardsUpdateInput::new(board_id);
+                    input.name = Some(drafted);
+                    api::boards::boards_update(&trpc, &input)
+                })
+                .await;
+            match result {
+                Ok(_) if follow => {
+                    let _ = pane.update(cx, |pane, cx| pane.rename(RenameField::Slug, next_slug, cx));
+                }
+                Ok(_) => {}
+                Err(err) => log::warn!("[ui] boards.update(name) failed: {err}"),
+            }
+        })
+        .detach();
+    }
+
+    /// The URL row's draft (renames.json `slugDraft`).
+    fn slug_draft(&self, saved_name: &str, saved_slug: &str) -> String {
+        let name = self.name_draft.as_deref().unwrap_or(saved_name);
+        domain::renames::slug_draft(saved_name, saved_slug, name, self.slug_text.as_deref().unwrap_or(saved_slug), self.slug_text.is_some())
+    }
+
+    /// #EXP-2767: `boards.update({slug | prefix})`; an invalid value or a
+    /// CONFLICT is the inline error, any other failure toasts.
+    fn rename(&mut self, field: RenameField, raw: String, cx: &mut gpui::Context<Self>) {
+        let Some(board) = self.board(cx) else { return };
+        let copy = domain::renames::copy();
+        let (value, saved) = match field {
+            RenameField::Slug => (Some(raw.clone()).filter(|slug| domain::renames::valid_slug(slug)), board.slug.clone().unwrap_or_default()),
+            RenameField::Prefix => (domain::renames::normalize_prefix(&raw), board.prefix.clone().unwrap_or_default()),
+        };
+        if raw == saved || value.as_deref() == Some(saved.as_str()) {
+            self.rename_error = None;
+            if field == RenameField::Prefix {
+                self.prefix_text = None;
+            }
+            cx.notify();
+            return;
+        }
+        let Some(value) = value else {
+            self.rename_error = Some(match field {
+                RenameField::Slug => copy.slug_invalid.clone(),
+                RenameField::Prefix => copy.prefix_invalid.clone(),
+            });
+            cx.notify();
+            return;
+        };
+        let Some(trpc) = crate::queries::trpc_client(cx) else {
+            crate::action_error::failed_action("save", "the board", None, cx);
+            return;
+        };
+        self.renaming = true;
+        cx.notify();
+        let board_id = board.id.clone();
+        cx.spawn(async move |this, cx| {
+            let sent = value.clone();
+            let result = cx
+                .background_executor()
+                .spawn(async move {
+                    let mut input = api::boards::BoardsUpdateInput::new(board_id);
+                    match field {
+                        RenameField::Slug => input.slug = Some(sent),
+                        RenameField::Prefix => input.prefix = Some(sent),
+                    }
+                    api::boards::boards_update(&trpc, &input)
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                this.renaming = false;
+                match result {
+                    Ok(_) => {
+                        this.rename_error = None;
+                        match field {
+                            RenameField::Slug => this.slug_text = None,
+                            RenameField::Prefix => this.prefix_text = None,
+                        }
+                    }
+                    Err(api::ApiError::Http { status: 409, .. }) => {
+                        let copy = domain::renames::copy();
+                        this.rename_error = Some(match field {
+                            RenameField::Slug => copy.slug_taken.clone(),
+                            RenameField::Prefix => copy.prefix_taken.clone(),
+                        });
+                        if field == RenameField::Slug {
+                            this.slug_text = Some(value);
+                        }
+                    }
+                    Err(err) => {
+                        let what = if field == RenameField::Slug { "the board URL" } else { "the prefix" };
+                        crate::action_error::failed_action_err("save", what, &err, cx);
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     /// The Name field's edit (the plugin's): the live text, and on commit
     /// (blur / Enter: web parity, the dialog saves on blur) the rename.
-    fn edited(&mut self, value: String, commit: bool, cx: &mut gpui::Context<Self>) {
-        self.name_draft = Some(value);
-        if commit {
-            self.commit_rename(cx);
+    fn edited(&mut self, name: &str, value: String, commit: bool, cx: &mut gpui::Context<Self>) {
+        match name {
+            "slug" => {
+                self.slug_text = Some(value.to_lowercase());
+                self.rename_error = None;
+                if commit {
+                    self.rename(RenameField::Slug, value.to_lowercase(), cx);
+                }
+            }
+            "prefix" => {
+                self.prefix_text = Some(value.to_uppercase());
+                self.rename_error = None;
+                if commit {
+                    self.rename(RenameField::Prefix, value, cx);
+                }
+            }
+            _ => {
+                self.name_draft = Some(value);
+                if commit {
+                    self.commit_rename(cx);
+                }
+            }
         }
+        cx.notify();
     }
 
     /// Kick the `repositories.list` fetch backing the picker when the pane is
@@ -649,7 +784,10 @@ impl BoardDetailPane {
             "color": board.color.clone().unwrap_or_default(),
             // No colour yet: the swatch shows the board fallback (#EXP-2426).
             "swatch": board.color.clone().filter(|color| super::parse_hex_color(color).is_some()).unwrap_or_else(|| theme::tokens::swatch::BOARD_FALLBACK.to_string()),
-            "prefix": board.prefix.clone().unwrap_or_default(),
+            "prefix": self.prefix_text.clone().unwrap_or_else(|| board.prefix.clone().unwrap_or_default()),
+            "slug": self.slug_draft(&board.name, board.slug.as_deref().unwrap_or_default()),
+            "renameError": self.rename_error.clone().unwrap_or_default(),
+            "hasRenameError": self.rename_error.is_some(),
             "repo": {"ready": label.is_some(), "loading": label.is_none(), "value": board.repository_id.clone().unwrap_or_else(|| REPO_NONE.to_string()), "options": options},
             "hasBranch": branch.is_some(),
             "branch": branch.unwrap_or_else(|| json!({"value": "", "options": []})),
@@ -748,9 +886,10 @@ impl HostPlugin for PanePlugin {
     fn on_input(&self, event: &eui_gpui::host::InputEvent, cx: &mut gpui::App) {
         let commit = event.kind == eui_gpui::host::InputKind::Commit;
         let value = event.value.as_str().unwrap_or_default().to_string();
+        let name = event.name.clone();
         let pane = self.pane.clone();
         cx.defer(move |cx| {
-            let _ = pane.update(cx, |pane, cx| pane.edited(value, commit, cx));
+            let _ = pane.update(cx, |pane, cx| pane.edited(&name, value, commit, cx));
         });
     }
 }
@@ -789,18 +928,36 @@ impl Chrome {
 /// picker, name — on the 32px control rung (`gap_2`); the name types
 /// straight into the row (saved on blur / Enter). Then the read-only Prefix
 /// row (its value the mono readonly pill).
-fn identity(ink: &Ink) -> Value {
+fn identity(ink: &Ink, chrome: &Chrome) -> Value {
     let icon = json!({"id": "icon_picker", "component": "IconPicker", "props": {"value": path("/pane/icon"), "color": path("/pane/color")}, "style": {"flexShrink": 0}, "on": {"change": {"event": {"name": "icon"}}}});
     let color = json!({"id": "color_picker", "component": "ColorPicker", "props": {"value": path("/pane/swatch")}, "style": {"flexShrink": 0}, "on": {"change": {"event": {"name": "color"}}}});
     let name = json!({"id": "name", "component": "Input", "props": {"variant": "bare", "label": "Name", "name": "name", "placeholder": "Board name", "value": path("/pane/name")},
         "style": {"flexGrow": 1, "minWidth": 0}});
     let mut row = ink.shell("identity", false, json!(true), vec![icon, color, name]);
     row["style"]["gap"] = json!(ink.r(0.5));
-    let mut label = ink.text("prefix_label", json!("Prefix"), SM, &ink.foreground);
-    label["style"]["flexGrow"] = json!(1);
-    label["style"]["minWidth"] = json!(0);
-    let prefix = ink.shell("prefix", false, json!(true), vec![label, ink.pill("prefix_pill", path("/pane/prefix"), true, None)]);
-    ink.group("identity_group", vec![row, ink.divider("prefix_divider", json!(true)), prefix])
+    // #EXP-2767 (renames.json): the URL and Prefix rows, label left, value
+    // right, saved on blur / Enter (web `GlassInputRow`).
+    let copy = domain::renames::copy();
+    let field = |id: &str, label: &str, max: usize| {
+        json!({"id": id, "component": "Input", "props": {"variant": "row", "label": label, "name": id, "value": path(&format!("/pane/{id}")), "maxLength": max},
+            "style": {"flexGrow": 1, "minWidth": 0}})
+    };
+    let group = ink.group("identity_group", vec![
+        row,
+        ink.divider("slug_divider", json!(true)),
+        field("slug", &copy.slug_label, domain::renames::slug_max()),
+        ink.divider("prefix_divider", json!(true)),
+        field("prefix", &copy.prefix_label, 4),
+    ]);
+    let error = json!({"id": "rename_error", "component": "Text", "visible": path("/pane/hasRenameError"), "props": {"text": path("/pane/renameError")},
+        "style": {"fontSize": crate::action_error::FIELD_ERROR_PX, "lineHeight": 20, "color": chrome.danger}});
+    json!({"id": "identity_column", "component": "Box", "style": {"display": "flex", "flexDirection": "column", "gap": ink.r(0.5), "width": "100%", "minWidth": 0}, "children": [group, error]})
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum RenameField {
+    Slug,
+    Prefix,
 }
 
 /// The Repository + Branch group (`row` Selects) with the note under it;
@@ -860,7 +1017,7 @@ fn document(ink: &Ink, chrome: &Chrome) -> Value {
             button(ink, "trash", "ui-delete", "Move to trash", &chrome.danger, None, &chrome.danger_fg, Some(&chrome.danger_hover), "trash", chrome.radius),
         ]});
     json!({"id": "root", "component": "Box", "style": {"display": "flex", "flexDirection": "column", "gap": ink.r(1.), "width": "100%", "minWidth": 0},
-        "children": [identity(ink), repository(ink, chrome), actions]})
+        "children": [identity(ink, chrome), repository(ink, chrome), actions]})
 }
 
 /// FEED-32 (web `board-repo-field.tsx` `triggerLabel`): the Repository

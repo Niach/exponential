@@ -127,6 +127,12 @@ pub struct BoardsUpdateInput {
     /// that clears the pin (follow the repo's default again).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub default_branch: Option<Option<String>>,
+    /// #EXP-2767 (renames.json), owners: the URL slug and the identifier
+    /// prefix; the old ones stay aliases.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub slug: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub prefix: Option<String>,
 }
 
 impl BoardsUpdateInput {
@@ -137,6 +143,8 @@ impl BoardsUpdateInput {
             color: None,
             icon: None,
             default_branch: None,
+            slug: None,
+            prefix: None,
         }
     }
 }
