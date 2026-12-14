@@ -4,7 +4,8 @@
 // holds NOW always wins: it never redirects.
 
 import { arrayContains, eq, or } from "drizzle-orm"
-import { teams } from "@/db/schema"
+import { boardForSlug, currentIdentifier } from "@exp/domain-contract/renames"
+import { boards, teams } from "@/db/schema"
 
 type Db = typeof import("@/db/connection").db
 
@@ -55,15 +56,81 @@ export async function teamSlugRedirect(request: Request, db: Db): Promise<Respon
   if (!parsed) return null
   const now = Date.now()
   const missedAt = misses.get(parsed.slug)
-  if (missedAt !== undefined && now - missedAt < MISS_TTL_MS) return null
-  const current = await currentSlugFor(db, parsed.slug)
-  if (!current) {
+  const fresh = missedAt !== undefined && now - missedAt < MISS_TTL_MS
+  const current = fresh ? null : await currentSlugFor(db, parsed.slug)
+  if (!current && !fresh) {
     if (misses.size >= MISS_MAX) misses.clear()
     misses.set(parsed.slug, now)
-    return null
   }
+  // #EXP-2767: a board's previous slug and an identifier under a previous
+  // prefix redirect too (renames.json), in the same 301.
+  const rest = (await boardRestRedirect(db, current ?? parsed.slug, parsed.rest)) ?? parsed.rest
+  if (!current && rest === parsed.rest) return null
   return new Response(null, {
     status: 301,
-    headers: { location: `/t/${encodeURIComponent(current)}${parsed.rest}${url.search}` },
+    headers: { location: `/t/${encodeURIComponent(current ?? parsed.slug)}${rest}${url.search}` },
   })
+}
+
+const BOARD_REST = /^\/boards\/([^/]+)(\/issues\/([^/]+))?(\/.*)?$/
+const ISSUE_REST = /^\/issues\/([^/]+)(\/.*)?$/
+
+type BoardNames = { slug: string; previousSlugs: string[]; prefix: string; previousPrefixes: string[] }
+
+// A team's boards' names, only when one of them was renamed (the common
+// team has none: one query a minute).
+const BOARDS_TTL_MS = 60_000
+const renamedBoards = new Map<string, { at: number; boards: BoardNames[] | null }>()
+
+export function forgetRenamedBoards() {
+  renamedBoards.clear()
+}
+
+async function boardsOfTeam(db: Db, teamSlug: string): Promise<BoardNames[] | null> {
+  const now = Date.now()
+  const cached = renamedBoards.get(teamSlug)
+  if (cached && now - cached.at < BOARDS_TTL_MS) return cached.boards
+  const rows = await db
+    .select({ slug: boards.slug, previousSlugs: boards.previousSlugs, prefix: boards.prefix, previousPrefixes: boards.previousPrefixes })
+    .from(boards)
+    .innerJoin(teams, eq(teams.id, boards.teamId))
+    .where(eq(teams.slug, teamSlug))
+  const renamed = rows.some((row) => row.previousSlugs.length > 0 || row.previousPrefixes.length > 0) ? rows : null
+  if (renamedBoards.size >= MISS_MAX) renamedBoards.clear()
+  renamedBoards.set(teamSlug, { at: now, boards: renamed })
+  return renamed
+}
+
+function decoded(segment: string): string | null {
+  try {
+    return decodeURIComponent(segment)
+  } catch {
+    return null
+  }
+}
+
+/** `rest` with a previous board slug and an aliased identifier made
+ *  current, null when nothing changes. */
+export async function boardRestRedirect(db: Db, teamSlug: string, rest: string): Promise<string | null> {
+  const board = BOARD_REST.exec(rest)
+  const issue = board ? null : ISSUE_REST.exec(rest)
+  if (!board && !issue) return null
+  const named = await boardsOfTeam(db, teamSlug)
+  if (!named) return null
+  const fix = (identifier: string | undefined) => {
+    const raw = identifier === undefined ? null : decoded(identifier)
+    if (raw === null) return identifier
+    const current = currentIdentifier(raw, named)
+    return current === raw.toUpperCase() ? identifier : encodeURIComponent(current)
+  }
+  if (issue) {
+    const identifier = fix(issue[1])
+    return identifier === issue[1] ? null : `/issues/${identifier}${issue[2] ?? ``}`
+  }
+  const slug = decoded(board![1])
+  const holder = slug === null ? null : boardForSlug(slug, named.map((row, index) => ({ ...row, id: String(index) })))
+  const boardSlug = holder && holder.slug !== slug ? encodeURIComponent(holder.slug) : board![1]
+  const identifier = board![3] === undefined ? undefined : fix(board![3])
+  if (boardSlug === board![1] && identifier === board![3]) return null
+  return `/boards/${boardSlug}${identifier === undefined ? `` : `/issues/${identifier}`}${board![4] ?? ``}`
 }

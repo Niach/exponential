@@ -1,3 +1,4 @@
+import { boardForSlug } from "@exp/domain-contract/renames"
 import { useCallback, useEffect, useMemo, useState, type ComponentType, type MouseEvent, type SVGProps } from "react"
 import { AppMarkdown, ICON_COMPONENTS, ImagePreviewDialog, useAnnotateTarget, useIsMobile } from "@exp/ui"
 import type { HostPlugin, IconComponent } from "@exponential_app/eui-react"
@@ -46,7 +47,8 @@ export function inlineRefWorld(
       const session = sessionCollection.get(id)
       return session && inScope(session.teamId) ? { title: session.title } : null
     },
-    board: (slug) => boardCollection.toArray.find((board) => teamIds.includes(board.teamId) && board.slug === slug),
+    // #EXP-2767: a board's previous slug names it too (renames.json).
+    board: (slug) => boardForSlug(slug, boardCollection.toArray.filter((board) => teamIds.includes(board.teamId))),
     agent: (id) => {
       const agent = agentCollection.get(id)
       return agent && inScope(agent.teamId) ? agent : null
