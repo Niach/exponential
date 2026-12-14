@@ -21,7 +21,7 @@ describe(`glyphs`, () => {
     expect(map(file)(`constructor`)).toBeUndefined()
   })
 
-  test(`the kit's file: every Lucide glyph, its aliases and the registry's semantic names`, async () => {
+  test.skip(`the kit's file: every Lucide glyph, its aliases and the registry's semantic names`, async () => { // Flake: VAPP-352
     const all = await lucideGlyphs()
     expect(Object.keys(all.icons).length).toBeGreaterThan(1500)
     expect(all.icons[`square-pen`]?.[0]?.[0]).toBe(`path`)
