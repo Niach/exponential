@@ -104,8 +104,8 @@ class DigestAgentTimesTest {
         fun needs(messages: List<SessionTree.Message>) = com.exponential.app.ui.chats.needsYouRead(
             sessions = account.sessions, links = emptyList(), issues = emptyList(), messages = messages,
             definitions = emptyList(), pullRequests = emptyList(),
-            teams = List(3) { com.exponential.app.data.db.TeamEntity(id = "team-$it", name = "Team $it", slug = "team-$it", createdAt = now, updatedAt = now) }, owned = emptySet(),
-            devices = emptyList(), me = "me", now = WireTimestamps.parseEpochMs(now)!!,
+            teams = List(3) { com.exponential.app.data.db.TeamEntity(id = "team-$it", name = "Team $it", slug = "team-$it", createdAt = now, updatedAt = now) },
+            me = "me", now = WireTimestamps.parseEpochMs(now)!!,
         )
         assertTrue(needs(full).rows.isNotEmpty())
         assertEquals(needs(full), needs(none))
