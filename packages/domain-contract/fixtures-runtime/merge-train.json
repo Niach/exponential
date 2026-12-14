@@ -4586,7 +4586,7 @@
         "number": 12,
         "reason": "bounces"
       },
-      "expected": "Auto-merge of #12 stopped after 3 bounces. It waits for a person (Needs you); do not retry."
+      "expected": "Auto-merge of #12 stopped after 3 bounces. Yours to resolve: fix what stopped it, then resume it (pr update {hold: false}). Ask a person with an ask or plan card only for a real decision."
     },
     {
       "kind": "held",
@@ -4594,7 +4594,7 @@
         "number": 12,
         "reason": "timeout"
       },
-      "expected": "Auto-merge of #12 stopped: not merged within 24 hours. It waits for a person (Needs you); do not retry."
+      "expected": "Auto-merge of #12 stopped: not merged within 24 hours. Yours to resolve: fix what stopped it, then resume it (pr update {hold: false}). Ask a person with an ask or plan card only for a real decision."
     },
     {
       "kind": "held",
@@ -4602,7 +4602,16 @@
         "number": 12,
         "reason": "person"
       },
-      "expected": "A person put #12 on hold. It does not merge until they resume it."
+      "expected": "#12 is on hold. It does not merge while held. Yours to resolve: resume it (pr update {hold: false}) once the reason is gone. A hold a person set is theirs to lift: ask them with an ask or plan card in your own words."
+    },
+    {
+      "kind": "held",
+      "input": {
+        "number": 19,
+        "reason": "person",
+        "note": "waits for the trial week's numbers (Dec 16)"
+      },
+      "expected": "#19 is on hold: waits for the trial week's numbers (Dec 16). It does not merge while held. Yours to resolve: resume it (pr update {hold: false}) once the reason is gone. A hold a person set is theirs to lift: ask them with an ask or plan card in your own words."
     },
     {
       "kind": "pictures",
@@ -4854,7 +4863,7 @@
       ]
     },
     {
-      "name": "an ended root keeps the line unwoken",
+      "name": "an ended root keeps the line unwoken: the starter's Assistant takes the PR over",
       "input": {
         "outcome": "conflict",
         "holdReason": null,
@@ -4873,6 +4882,11 @@
           "sessionId": "r1",
           "line": "pr",
           "wakes": false
+        },
+        {
+          "sessionId": "a1",
+          "line": "assistant",
+          "wakes": true
         }
       ]
     },
@@ -5007,7 +5021,7 @@
       ]
     },
     {
-      "name": "a person's Hold never reaches the Assistant",
+      "name": "a Hold goes to the live opener only",
       "input": {
         "outcome": "held",
         "holdReason": "person",
@@ -5026,6 +5040,57 @@
           "sessionId": "o1",
           "line": "pr",
           "wakes": true
+        }
+      ]
+    },
+    {
+      "name": "a Hold in an ended chat wakes the starter's Assistant",
+      "input": {
+        "outcome": "held",
+        "holdReason": "person",
+        "opener": {
+          "id": "o1",
+          "live": false
+        },
+        "root": {
+          "id": "r1",
+          "ended": true
+        },
+        "assistant": "a1"
+      },
+      "expected": [
+        {
+          "sessionId": "r1",
+          "line": "pr",
+          "wakes": false
+        },
+        {
+          "sessionId": "a1",
+          "line": "assistant",
+          "wakes": true
+        }
+      ]
+    },
+    {
+      "name": "an ended chat without an Assistant: nobody to wake",
+      "input": {
+        "outcome": "failing",
+        "holdReason": null,
+        "opener": {
+          "id": "o1",
+          "live": false
+        },
+        "root": {
+          "id": "r1",
+          "ended": true
+        },
+        "assistant": null
+      },
+      "expected": [
+        {
+          "sessionId": "r1",
+          "line": "pr",
+          "wakes": false
         }
       ]
     }
@@ -5075,42 +5140,10 @@
       ]
     }
   ],
-  "heldCard": {
-    "copy": {
-      "question": "Merge #{number}: {title}?",
-      "why": {
-        "person": "On hold until someone resumes it.",
-        "personNote": "On hold: {note}",
-        "bounces": "Auto-merge stopped after {count} bounces.",
-        "timeout": "Auto-merge stopped: not merged within {hours} hours.",
-        "conflict": "It conflicts with its base, and its session's device has been offline for {hours} hours.",
-        "failing": "Its checks fail, and its session's device has been offline for {hours} hours."
-      },
-      "options": {
-        "resume": "Resume auto-merge",
-        "mergeNow": "Merge now",
-        "keep": "Keep holding",
-        "close": "Close PR"
-      },
-      "descriptions": {
-        "resume": "Merges once its checks pass",
-        "mergeNow": "Lands next, without the train's tests (owners)",
-        "keep": "Asks again in {days} days",
-        "close": "Closes it without merging"
-      },
-      "refusals": {
-        "ownerOnly": "Only a team owner can merge it now",
-        "personOnly": "This card is a person's to answer: end your turn, a person answers it"
-      },
-      "withdrawn": {
-        "merged": "#{number} merged",
-        "closed": "#{number} closed",
-        "resumed": "#{number} is back in the merge train",
-        "gone": "#{number} no longer waits for a person"
-      }
-    },
-    "reaskDays": 7,
-    "settleMinutes": 10
+  "heldWake": {
+    "rewakeDays": 7,
+    "orphan": "No session of it is live: take it over.",
+    "withdrawn": "Its agent handles #{number}"
   },
   "stuckRow": [
     {

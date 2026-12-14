@@ -874,15 +874,20 @@ export function driftText(number: number, base: string, drift: readonly string[]
   return `Auto-merge of #${number} failed in the merge train on ${what} only: ${by}. Merge ${base}, re-record them with \`${command}\` and push: it re-queues by itself (bounce ${attempts} of ${MERGE_TRAIN_LIMITS.bounces}).`
 }
 
-export function heldText(number: number, reason: HoldReason): string {
-  if (reason === `person`) return `A person put #${number} on hold. It does not merge until they resume it.`
+/** The waking line of a held PR: an agent's to resolve, never a person's
+ *  (`heldWake`). `note` = the holder's words. */
+export function heldText(number: number, reason: HoldReason, note: string | null = null): string {
+  if (reason === `person`) {
+    const why = note?.trim() ? `: ${note.trim()}` : ``
+    return `#${number} is on hold${why}. It does not merge while held. Yours to resolve: resume it (pr update {hold: false}) once the reason is gone. A hold a person set is theirs to lift: ask them with an ask or plan card in your own words.`
+  }
   if (reason === `no_checks`) return `Auto-merge of #${number} is held: no CI ran on its head. Push a commit to trigger it: it re-queues by itself.`
   if (reason === `conflict`) return `Auto-merge of #${number} is held: it conflicts with its base, so no CI ran. Rebase, resolve and push: it re-queues by itself.`
   const why =
     reason === `bounces`
       ? ` after ${MERGE_TRAIN_LIMITS.bounces} bounces`
       : `: not merged within ${MERGE_TRAIN_LIMITS.hours} hours`
-  return `Auto-merge of #${number} stopped${why}. It waits for a person (Needs you); do not retry.`
+  return `Auto-merge of #${number} stopped${why}. Yours to resolve: fix what stopped it, then resume it (pr update {hold: false}). Ask a person with an ask or plan card only for a real decision.`
 }
 
 /** #EXP-2631 (`texts` pictures): the waking line of a PR entering the
@@ -929,7 +934,7 @@ export function mergeNowFollowUp(input: {
   return input.mergeNowQueued && !input.runIsMergeNow ? `merge_now` : `follow_up`
 }
 
-/** The Assistant's held line (person holds never reach it). */
+/** The Assistant's held line while the PR's own session has it too. */
 export function stuckText(number: number, reason: Exclude<HoldReason, `person`>): string {
   const why = {
     bounces: `${MERGE_TRAIN_LIMITS.bounces} bounces`,
@@ -960,15 +965,15 @@ export interface RouteTarget {
 }
 
 /** Where one PR's `pr_merge` goes: the opener while live, else the root (an
- *  ended root keeps it for display only, never woken); `merged` and a
- *  non-person `held` ALSO reach the root starter's Assistant, unless that
- *  conversation already is the target. */
+ *  ended root keeps it for display only, never woken); `merged`, a held by
+ *  the limits and ANY line that wakes nobody ALSO reach the root starter's
+ *  Assistant, unless that conversation already is the target. */
 export function prMergeRoute(input: RouteInput): RouteTarget[] {
   const own: RouteTarget = input.opener.live
     ? { sessionId: input.opener.id, line: `pr`, wakes: true }
     : { sessionId: input.root.id, line: `pr`, wakes: !input.root.ended }
   const tellsAssistant =
-    input.outcome === `merged` || (input.outcome === `held` && input.holdReason !== `person`)
+    !own.wakes || input.outcome === `merged` || (input.outcome === `held` && input.holdReason !== `person`)
   if (!tellsAssistant || input.assistant === null || input.assistant === own.sessionId) return [own]
   return [own, { sessionId: input.assistant, line: `assistant`, wakes: true }]
 }
@@ -1181,132 +1186,56 @@ export function mergeMenuEntries(input: MenuInput): MenuEntryId[] {
   return entries
 }
 
-// ── HELD CARD (#EXP-2765) ──────────────────────────────────────────────────
-// A PR waiting for a person is a server-posted question card in its owning
-// session, never a Needs you PR row. Server-only (TS only, no mirror).
+// ── HELD WAKE ──────────────────────────────────────────────────────────────
+// A PR that waits wakes an agent, never a person (the fixture's HELD WAKE).
+// Server-only (TS only, no mirror).
 
-export const HELD_CARD = fixture.heldCard
-export const HELD_CARD_COPY = fixture.heldCard.copy
+export const HELD_WAKE = fixture.heldWake
 
-/** Why a PR waits for a person (`stuckRow` non-null): `person`, the limits'
- *  `bounces`/`timeout`, or `conflict`/`failing` with its device offline. */
-export type HeldCardReason = `person` | `bounces` | `timeout` | `conflict` | `failing`
+export type PrWaitReason = `person` | `bounces` | `timeout` | `conflict` | `failing`
 
-export function heldCardReason(input: Omit<StuckInput, `owner`>): HeldCardReason | null {
+/** Why a PR waits for someone to act, or null. */
+export function prWaitReason(input: Omit<StuckInput, `owner`>): PrWaitReason | null {
   if (!stuckRow({ ...input, owner: true })) return null
   if (input.state === `held`) return input.holdReason === `person` || input.holdReason === `bounces` || input.holdReason === `timeout` ? input.holdReason : null
   return input.state === `conflict` || input.state === `failing` ? input.state : null
 }
 
-export interface HeldCardInput {
-  pullRequestId: string
-  number: number
-  title: string
-  reason: HeldCardReason
-  /** The holder's own words (`pr update {hold: true, note}`); a person's hold only. */
-  note: string | null
+/** One of the PR's `pr_merge` lines; `live` = its session has not ended. */
+export interface PrMergeLine {
+  outcome: string | null
+  at: string
+  live: boolean
 }
 
-export interface HeldCard {
-  kind: `question`
-  question: string
-  text: string
-  options: string[]
-  optionDescriptions: string[]
-  custom: true
-  pullRequestId: string
-  holdNote: string | null
+/** The watchdog's reconcile of one PR over its lines, newest first. */
+export function heldWakeDue(input: { needs: boolean; now: string; lines: readonly PrMergeLine[] }): `none` | `wake` {
+  if (!input.needs) return `none`
+  const other = input.lines.findIndex((line) => line.outcome !== `held`)
+  const held = (other === -1 ? input.lines : input.lines.slice(0, other)).find((line) => line.live)
+  if (!held) return `wake`
+  return Date.parse(input.now) - Date.parse(held.at) < HELD_WAKE.rewakeDays * 24 * HOUR ? `none` : `wake`
 }
 
-const fill = (text: string, values: Record<string, string | number>): string =>
-  text.replace(/\{(\w+)\}/g, (all, key: string) => (key in values ? String(values[key]) : all))
-
-export function heldCard(input: HeldCardInput): HeldCard {
-  const copy = HELD_CARD_COPY
-  const note = input.reason === `person` ? input.note?.trim() || null : null
-  const why =
-    input.reason === `person`
-      ? note
-        ? fill(copy.why.personNote, { note })
-        : copy.why.person
-      : fill(copy.why[input.reason], {
-          count: MERGE_TRAIN_LIMITS.bounces,
-          hours: input.reason === `timeout` ? MERGE_TRAIN_LIMITS.hours : MERGE_TRAIN_LIMITS.offlineHours,
-        })
-  return {
-    kind: `question`,
-    question: fill(copy.question, { number: input.number, title: input.title.trim() }),
-    text: why,
-    options: [copy.options.resume, copy.options.mergeNow, copy.options.keep, copy.options.close],
-    optionDescriptions: [
-      copy.descriptions.resume,
-      copy.descriptions.mergeNow,
-      fill(copy.descriptions.keep, { days: HELD_CARD.reaskDays }),
-      copy.descriptions.close,
-    ],
-    custom: true,
-    pullRequestId: input.pullRequestId,
-    holdNote: note,
-  }
+export interface HeldWakeSession {
+  id: string
+  ended: boolean
+  /** Its device is online (or it has none). */
+  reachable: boolean
 }
 
-export type HeldCardAction = `resume` | `merge-now` | `keep` | `close-pr` | `text` | `dismissed`
-
-/** What an answer to a held card does to its PR. */
-export function heldCardAction(input: { answers?: readonly string[] | null; answer?: string | null; dismissed?: boolean | null }): HeldCardAction {
-  if (input.dismissed) return `dismissed`
-  const options = HELD_CARD_COPY.options
-  const byLabel: Record<string, HeldCardAction> = {
-    [options.resume]: `resume`,
-    [options.mergeNow]: `merge-now`,
-    [options.keep]: `keep`,
-    [options.close]: `close-pr`,
-  }
-  const picked = (input.answers ?? []).map((label) => byLabel[label]).find(Boolean)
-  if (picked) return picked
-  const text = input.answer?.trim() ?? ``
-  if (!text) return `keep`
-  return byLabel[text] ?? `text`
-}
-
-/** null = allowed; else the `copy.refusals` key. */
-export function heldCardVerdict(input: { action: HeldCardAction; owner: boolean; bySession: boolean }): `ownerOnly` | `personOnly` | null {
-  if (input.bySession) return `personOnly`
-  if (input.action === `merge-now` && !input.owner) return `ownerOnly`
-  return null
-}
-
-export interface HeldCardLatest {
-  waiting: boolean
-  /** The session the card sits in ended. */
-  sessionEnded: boolean
-  answeredAt: string | null
-  /** A person answered or dismissed it (the card's `answeredBy`). */
-  byPerson: boolean
-  action: HeldCardAction | null
-}
-
-/** The watchdog's reconcile of one PR over its newest held card. */
-export function heldCardDue(input: { needs: boolean; now: string; latest: HeldCardLatest | null }): `none` | `post` | `replace` | `withdraw` {
-  const latest = input.latest
-  if (!input.needs) return latest?.waiting ? `withdraw` : `none`
-  if (!latest) return `post`
-  if (latest.waiting) return latest.sessionEnded ? `replace` : `none`
-  if (!latest.byPerson || !latest.answeredAt) return `post`
-  const age = Date.parse(input.now) - Date.parse(latest.answeredAt)
-  const holds = latest.action === `keep` || latest.action === `text` || latest.action === `dismissed`
-  const window = holds ? HELD_CARD.reaskDays * 24 * HOUR : HELD_CARD.settleMinutes * 60_000
-  return age < window ? `none` : `post`
-}
-
-/** The session a held card goes to: the opener while live, else the root
- *  while live, else the root starter's Assistant conversation. */
-export function heldCardTarget(input: {
-  opener: { id: string; ended: boolean } | null
-  root: { id: string; ended: boolean } | null
-  assistant: string | null
+/** The agent that takes a waiting PR: the opener, its root, the root
+ *  starter's Assistant: the first one live on a reachable device. */
+export function heldWakeTarget(input: {
+  opener: HeldWakeSession | null
+  root: HeldWakeSession | null
+  assistant: HeldWakeSession | null
 }): string | null {
-  if (input.opener && !input.opener.ended) return input.opener.id
-  if (input.root && !input.root.ended) return input.root.id
-  return input.assistant
+  return [input.opener, input.root, input.assistant].find((s) => s && !s.ended && s.reachable)?.id ?? null
+}
+
+export function heldWakeText(number: number, reason: PrWaitReason): string {
+  if (reason !== `conflict` && reason !== `failing`) return heldText(number, reason)
+  const what = reason === `conflict` ? `conflicts with its base` : `has failing checks`
+  return `#${number} ${what}, and its session's device has been offline for ${MERGE_TRAIN_LIMITS.offlineHours} hours. Yours to resolve: take it over, or start a session for it on a device that is online. Ask a person with an ask or plan card only for a real decision.`
 }

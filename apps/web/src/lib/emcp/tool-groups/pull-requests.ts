@@ -272,7 +272,7 @@ export function registerPullRequestTools(scope: ToolScope) {
   server.registerTool(
     `exponential_pr_update`,
     {
-      description: `Rewrite an open PR's title or body, flip draft, or hold auto-merge (hold: true, note: why and until when, for the person's card; false resumes it, only when a person asks). Name it by pullRequestId, issueId or repositoryId + prNumber; default = your session's newest open PR.`,
+      description: `Rewrite an open PR's title or body, flip draft, or hold auto-merge (hold: true, note: why and until when; false resumes it once the reason is gone, a person's own hold only when they say so). Name it by pullRequestId, issueId or repositoryId + prNumber; default = your session's newest open PR.`,
       inputSchema: strictInput({
         ...prSelector,
         title: z.string().min(1).max(255).optional(),
@@ -295,9 +295,7 @@ export function registerPullRequestTools(scope: ToolScope) {
         const train = hold !== undefined ? await import(`@/lib/merge-train/worker`) : null
         if (train) {
           if (hold) {
-            const held = await train.holdPullRequest(pr.id, note?.trim() || null)
-            // #EXP-2765: a new note on an already-held PR re-asks with it.
-            if (note?.trim() && held?.post !== `held`) await (await import(`@/lib/merge-train/held-card`)).heldCardForNote(pr.id, note.trim())
+            await train.holdPullRequest(pr.id, note?.trim() || null)
           } else await train.resumePullRequest(pr.id)
           if (title === undefined && body === undefined && draft === undefined) {
             return ok({ ...prRef(pr), mergeQueue: await train.queueReport(pr.id), checks: await prChecks(pr.id) })
