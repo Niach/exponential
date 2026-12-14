@@ -21,6 +21,8 @@ import {
   type ValueChoice,
 } from "@exp/ui"
 import type { LaunchComposerModel } from "@/hooks/use-launch-composer"
+import { GenuiSelect } from "@/components/genui-select"
+import { DESIGN_PICK_COPY } from "@exp/domain-contract/design-systems"
 import type { McpServerList } from "@/lib/mcp-servers"
 import { agentEffortValues } from "@/lib/coding-launch-prefs"
 import { ComposerIssuePicker } from "@/components/launch-dialog/issue-picker"
@@ -195,6 +197,41 @@ export interface ComposerTeamRowBinding {
 
 const TeamRowChevron = conceptIcon(`ui-chevron-right`)
 
+/** #EXP-2772 (composer-menu.json `design-system`, design-systems.json
+ *  `composerPick`): a new session's Design pick. */
+export interface ComposerDesignBinding {
+  options: readonly { value: string; label: string }[]
+  value: string
+  label: string
+  onChange: (value: string) => void
+}
+
+/** A phone's Design row opens THE genUI Select as its sheet (the + closes
+ *  first), the Team row's way (#EXP-2763). */
+function DesignSheet({ design, open, onOpenChange }: { design: ComposerDesignBinding; open: boolean; onOpenChange: (open: boolean) => void }) {
+  return (
+    <span data-testid={`${composerMenuRowTestId(`design-system`)}-sheet`} className="inline-flex">
+      <GenuiSelect
+        surfaceId="composer-design-system"
+        hideTrigger
+        open={open}
+        onOpenChange={onOpenChange}
+        props={{
+          name: `designSystem`,
+          label: DESIGN_PICK_COPY.title,
+          title: DESIGN_PICK_COPY.title,
+          value: design.value,
+          options: design.options.map((option) => ({ ...option })),
+        }}
+        onChange={(next) => {
+          const value = Array.isArray(next) ? next[0] : next
+          if (typeof value === `string`) design.onChange(value)
+        }}
+      />
+    </span>
+  )
+}
+
 /** THE "+" of every composer ×4. */
 export function ComposerOptionsMenu({
   surface,
@@ -211,6 +248,7 @@ export function ComposerOptionsMenu({
   rowsDisabled,
   highlighted,
   team,
+  design,
 }: {
   surface: ComposerMenuSurface
   /** The agent CLI the picks are for (`codexLabel`). */
@@ -239,8 +277,11 @@ export function ComposerOptionsMenu({
   /** #EXP-2763 (`teamsPick.phoneRow`): a phone's New composer's team
    *  filter, the FIRST row; a press closes the + and opens its Select. */
   team?: ComposerTeamRowBinding
+  /** #EXP-2772: a Temporary launch's Design pick (no binding = no row). */
+  design?: ComposerDesignBinding
 }) {
   const [open, setOpen] = useState(false)
+  const [designOpen, setDesignOpen] = useState(false)
   const isPhone = useIsMobile()
   const checkedCount = issues?.kind === `implement` ? issues.checkedCount : 0
   const work = surface === `launch` && temporary && options !== undefined
@@ -293,6 +334,8 @@ export function ComposerOptionsMenu({
     computerUse: computerUseBinding?.available ?? false,
     computerUsePick: computerUseBinding !== undefined,
     prompts: (prompts?.prompts.length ?? 0) > 0,
+    // #EXP-2772: the binding exists only while a system is published.
+    designSystems: design !== undefined && !local,
     // #EXP-2249: the Teams pick is the scope pill of the controls row.
     assistant: false,
     teams: false,
@@ -456,6 +499,31 @@ export function ComposerOptionsMenu({
           ),
         }
       }
+      case `design-system`: {
+        if (!design) return null
+        // A phone: the row reads its value + chevron and opens the Select's sheet.
+        if (isPhone) {
+          return {
+            ...base,
+            kind: `item`,
+            value: (
+              <span className="inline-flex min-w-0 items-center gap-1">
+                <span className="truncate">{design.label}</span>
+                <TeamRowChevron className="size-3.5 shrink-0" />
+              </span>
+            ),
+            disabled: rowsDisabled,
+            onSelect: () => setTimeout(() => setDesignOpen(true), 0),
+          }
+        }
+        return {
+          ...base,
+          kind: `submenu`,
+          value: design.label,
+          disabled: rowsDisabled,
+          body: <PickerMenuRows mode="single" items={[...design.options]} value={design.value} onChange={pick(design.onChange)} />,
+        }
+      }
       case `effort`:
         // #EXP-2746: an agent without efforts (a phone's local) has no row.
         if (!options || agentEffortValues(agent).length === 0) return null
@@ -555,6 +623,7 @@ export function ComposerOptionsMenu({
   while (entries[entries.length - 1]?.kind === `separator`) entries.pop()
 
   return (
+    <>
     <Menu
       open={disabled ? false : open}
       onOpenChange={(next) => setOpen(disabled ? false : next)}
@@ -575,6 +644,8 @@ export function ComposerOptionsMenu({
         </ComposerTool>
       }
     />
+    {isPhone && design && <DesignSheet design={design} open={designOpen} onOpenChange={setDesignOpen} />}
+    </>
   )
 }
 
@@ -810,6 +881,16 @@ export function ComposerPlusMenu({
       disabled={disabled}
       highlighted={subject !== null || model.images.length > 0}
       team={team}
+      design={
+        temporary && model.design?.pick.visible
+          ? {
+              options: model.design.pick.options,
+              value: model.design.pick.value,
+              label: model.design.pick.label,
+              onChange: model.design.setPicked,
+            }
+          : undefined
+      }
     />
   )
 }

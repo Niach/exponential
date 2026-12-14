@@ -131,7 +131,7 @@ import { fireAndForgetSessionMessageNotify } from "@/lib/integrations/notificati
 import { copyChatIntoCall } from "@/lib/sessions/call-chat"
 import { pickOfTeam } from "@/lib/agents/team-picks"
 import { impliedRootTeam } from "@/lib/sessions/root-team"
-import { findDesignSystemEditorSession, loadDesignSystem } from "@/lib/design-systems"
+import { designSystemPickPin, findDesignSystemEditorSession, loadDesignSystem } from "@/lib/design-systems"
 import { DESIGN_SYSTEM_PAGES_COPY, editorTitle as designSystemEditorTitle } from "@exp/domain-contract/design-system-pages"
 import { allOn } from "@/db/all-on"
 
@@ -1140,6 +1140,11 @@ async function sendSessionAs(
   // #EXP-2161: through a space no other agent or app is spoken to.
   if (deviceRestrictedUser() && (args.input.agentId || args.input.appId || args.input.designSystemId)) {
     throw new TRPCError({ code: `FORBIDDEN`, message: SPACE_KEY_MESSAGE })
+  }
+  // #EXP-2772: a design system is picked only by a NEW root or child (a
+  // pin lasts the session's whole life).
+  if (args.input.designSystemPick !== undefined && (args.input.sessionId || args.input.agentId || args.input.appId)) {
+    throw new TRPCError({ code: `BAD_REQUEST`, message: `designSystemPick only starts a new session (no sessionId, agentId or appId)` })
   }
   const starter = effectiveStarter(args.userId, caller)
   const uploaderIds = [...new Set([args.userId, starter])]
@@ -2302,6 +2307,10 @@ async function continueSession(
         ? await assertSkillsInTeam(tx, root.teamId, input.skillIds)
         : ended.skillIds,
     repositoryId: ended.repositoryId ?? root.repositoryId,
+    // #EXP-2772: the continuation keeps the ended session's design-system pin.
+    designSystemVersionId: ended.designSystemVersionId,
+    designSystemPinnedAt: ended.designSystemPinnedAt,
+    designSystemPicked: ended.designSystemPicked,
     status: `queued`,
     shared: root.shared,
     sandboxed,
@@ -2441,6 +2450,8 @@ async function startChild(
       ...(input.sealedName ? { sealedTitle: input.sealedName } : {}),
       mcpServerIds,
       skillIds,
+      // #EXP-2772: its own pick pins now; none = its parent's pin at its first brief.
+      ...(await designSystemPickPin(tx, teamId, input.designSystemPick)),
       repositoryId: sameTeam ? (parent.repositoryId ?? root.repositoryId) : null,
       status: `queued`,
       // One visibility per tree: a child inherits its root's.
@@ -2624,6 +2635,8 @@ async function startRoot(
       mcpServerIds,
       skillIds,
       repositoryId,
+      // #EXP-2772 (design-systems.json `pickup.picked`): the composer's pick, pinned now.
+      ...(await designSystemPickPin(tx, teamId, input.designSystemPick)),
       status: `queued`,
       shared: device.shared,
       sandboxed,

@@ -1,4 +1,5 @@
 import { isPersistent, linksIssues } from "@exp/domain-contract/session-kind"
+import { sessionDesignSystemLabel } from "@/lib/design-systems"
 import { HELD_GONE_BATCH } from "@exp/domain-contract/held-gone"
 import { isGroupChat } from "@/lib/agents/group-chat"
 import { titleLine } from "@exp/domain-contract/session-title"
@@ -733,6 +734,16 @@ export const sessionsRouter = router({
       // #VAPP-213: + the built-ins an app editor session always runs with.
       // #EXP-1988: the launch pick `skills.resolveForLaunch` answers.
       return { skillIds: skillPicks({ skillIds: await sessionLaunchSkillIds(ctx.db, session) }) }
+    }),
+
+  /** #EXP-2772 (composer-context-row.json `design`): the session's design
+   *  system for its context row (its pin, else what its first brief will
+   *  pin; null = none), for whoever can read the session. */
+  designSystem: authedProcedure
+    .input(z.object({ sessionId: uuid }))
+    .query(async ({ ctx, input }): Promise<{ designSystem: { id: string; name: string; version: number } | null }> => {
+      await loadSessionForUser(ctx.session.user.id, input.sessionId)
+      return { designSystem: await sessionDesignSystemLabel(input.sessionId) }
     }),
 
   /** queued → running: the device took it (idempotent for its own device). */

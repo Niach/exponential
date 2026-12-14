@@ -163,6 +163,7 @@
     "theme": "Theme issue"
   },
   "pickup": {
+    "picked": "#EXP-2772: a start's `designSystemPick` (composer-menu.json `design-system`; MCP sessions_send `designSystemId`) pins at CREATION: a system id = its newest published version, `none` = pinned to none; the brief names the source `picked`; children inherit it like any pin.",
     "when": "firstBrief",
     "children": "inheritParentPin",
     "layer": "teamPrompt",
@@ -174,10 +175,11 @@
   },
   "promptBlock": {
     "heading": "## Design system",
-    "lead": "This session's design system is **{name}** v{version} (id {id}, the {source} default). Use it for genUI drafts, plan pictures and UI work. exponential_design_systems {op: \"get\", id, version} reads all of it; {op: \"render_draft\"} previews a surface with it.",
+    "lead": "This session's design system is **{name}** v{version} (id {id}, {source}). Use it for genUI drafts, plan pictures and UI work. exponential_design_systems {op: \"get\", id, version} reads all of it; {op: \"render_draft\"} previews a surface with it.",
     "sourceLabels": {
-      "repository": "repository",
-      "team": "team"
+      "repository": "the repository default",
+      "team": "the team default",
+      "picked": "picked for this session"
     },
     "tokens": "Theme: extends {extends}, density {density}, icons {iconSet} {iconStyle} {iconStroke}.",
     "colors": "Colours (light/dark): {list}.",
@@ -186,5 +188,12 @@
     "extensions": "Extensions: {list}.",
     "guidance": "Guidance:",
     "ellipsis": "…"
+  },
+  "composerPick": {
+    "noneValue": "none",
+    "copy": {
+      "title": "Design system",
+      "none": "None"
+    }
   }
 }

@@ -71,6 +71,19 @@
       ]
     },
     {
+      "id": "design-system",
+      "kind": "submenu",
+      "label": "Design",
+      "icon": "settings-design-systems",
+      "surfaces": [
+        "launch"
+      ],
+      "when": [
+        "temporary",
+        "designSystems"
+      ]
+    },
+    {
       "kind": "separator"
     },
     {
@@ -142,7 +155,8 @@
     "computerUsePick": "the computer use pick can change here (#FEED-316): launch while temporary (the run's) or while the agent row picks an agent (that message's turn); an agent chat, always (each send's turn); never a session's composer",
     "prompts": "the team has at least one prompt (the `/` menu lists it)",
     "assistant": "the composer has the Teams pick (`teamsPick`): the message goes to the viewer's Assistant (launch: the agent row picks it; agent: its chat) or a plain chat of theirs (#EXP-2122: launch, session)",
-    "teams": "the viewer belongs to more than one team"
+    "teams": "the viewer belongs to more than one team",
+    "designSystems": "#EXP-2772: the team has at least one PUBLISHED design system (design-systems.json `composerPick`) and the picked agent runs coding work (never a phone's `local` agent)"
   },
   "addFile": {
     "phoneChoices": [

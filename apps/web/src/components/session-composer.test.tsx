@@ -40,6 +40,8 @@ const mocks = vi.hoisted(() => ({
   // #EXP-1793: the team's MCP servers + the conversation's pick.
   mcpServers: [] as unknown[],
   mcpPicks: vi.fn(),
+  // #EXP-2772: the session's design system (the context row).
+  designSystem: vi.fn(),
 }))
 
 // #FEED-219: the composer field as a plain field (no drafts shape here).
@@ -51,6 +53,7 @@ vi.mock(`@/lib/trpc-client`, () => ({
       send: { mutate: mocks.send },
       configure: { mutate: mocks.configure },
       mcpPicks: { query: mocks.mcpPicks },
+      designSystem: { query: mocks.designSystem },
       stop: { mutate: mocks.stop },
       sendReply: { mutate: mocks.sendReply },
       dismissReplies: { mutate: mocks.dismissReplies },
@@ -208,6 +211,8 @@ function pressEnter(field: HTMLTextAreaElement) {
 }
 
 beforeEach(() => {
+  mocks.designSystem.mockReset()
+  mocks.designSystem.mockResolvedValue({ designSystem: null })
   mocks.send.mockReset()
   mocks.configure.mockReset()
   mocks.awaitTxId.mockReset()
@@ -552,6 +557,17 @@ describe(`SessionComposer, the one composer (EXP-1334)`, () => {
     } finally {
       mocks.accountSwitch = null
     }
+  })
+
+  // #EXP-2772 (composer-context-row.json `design`): a chat's design system
+  // leads the row, read-only.
+  it(`the context row shows the session's design system, read-only (#EXP-2772)`, async () => {
+    mocks.designSystem.mockResolvedValue({ designSystem: { id: `ds1`, name: `ARC`, version: 2 } })
+    renderComposer()
+    const design = await screen.findByTestId(`composer-context-design`)
+    expect(mocks.designSystem).toHaveBeenCalledWith({ sessionId: `s1` }, expect.anything())
+    expect(design.textContent).toContain(`ARC`)
+    expect(design.querySelector(`[data-readonly]`)).not.toBeNull()
   })
 
   // #EXP-1434: Prompts › while the team has one; a pick inserts the body

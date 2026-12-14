@@ -16,6 +16,7 @@ export type ComposerMenuRowId =
   | `account`
   | `model`
   | `repository`
+  | `design-system`
   | `effort`
   | `mcp-servers`
   | `skills`

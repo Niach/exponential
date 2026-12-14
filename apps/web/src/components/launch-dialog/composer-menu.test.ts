@@ -62,6 +62,7 @@ describe(`composerMenuLayout`, () => {
       prompts: true,
       assistant: true,
       teams: true,
+      designSystems: true,
     })
     expect(all.filter((e) => e.kind !== `separator`)).toHaveLength(
       fixture.rows.filter((r) => r.kind !== `separator`).length

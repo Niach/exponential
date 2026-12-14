@@ -118,7 +118,7 @@ export function registerSessionTools(scope: ToolScope) {
   server.registerTool(
     `exponential_sessions_send`,
     {
-      description: `sessionId = message it (idle or an ended root resumes; to an ended child a note unless resume: true; answer = its open question/plan {answer|answers|decision|dismissed|attachmentIds}, first wins; issueIds = forward; account/model/effort = set; deviceId = move; stop = interrupt its turn). agentId = a team agent; appId = an app's editor. parentId = start a child. Neither = a new root (needs deviceId; text, issueIds, promptId, repositoryId; no wakeOn); it and wakeOn (sessions, pr:N CI[:closed], issue:X[:status], at:<ISO>, lane:<class> = your lane.sh job granted) wake you. attachmentIds = upload/file ids (Image/File lines); forwardAttachments = your message's. Never resend or wait.`,
+      description: `sessionId = message it (an idle/ended root resumes; an ended child: a note unless resume: true; answer = its open question/plan {answer|answers|decision|dismissed|attachmentIds}, first wins; issueIds = forward; account/model/effort = set; deviceId = move; stop = interrupt). agentId = a team agent; appId = an app's editor. parentId = a child; neither = a new root (needs deviceId; text, issueIds, promptId, repositoryId, designSystemId; no wakeOn); it and wakeOn (sessions, pr:N CI[:closed], issue:X[:status], at:<ISO>, lane:<class> = your lane.sh job granted) wake you. attachmentIds = upload/file ids; forwardAttachments = your message's. Never resend or wait.`,
       _meta: ALWAYS_LOAD_META,
       inputSchema: strictInput({
         teamId: uuidString.optional(),
@@ -143,6 +143,9 @@ export function registerSessionTools(scope: ToolScope) {
         issueIds: z.array(z.string().min(1)).min(1).max(30).optional(),
         promptId: idRef.optional(),
         repositoryId: idRef.optional(),
+        // #EXP-2772: a new root's or child's design system, an id or `none`
+        // (loose for the budget; sessionsSendInputSchema's `designSystemPick` validates).
+        designSystemId: z.string().optional(),
         // Loose for the context budget; sessionsSendInputSchema validates all.
         answer: z.record(z.string(), z.unknown()).optional(),
         // #NEW-49: a session id, an event watch or `-<id>` (sessionWatchSpecSchema validates each).
@@ -162,7 +165,7 @@ export function registerSessionTools(scope: ToolScope) {
         stop: z.boolean().optional(),
       }),
     },
-    async ({ issueIds: issueRefs, stop, forwardAttachments, ...rest }, extra?: unknown) => {
+    async ({ issueIds: issueRefs, stop, forwardAttachments, designSystemId: designSystemPick, ...rest }, extra?: unknown) => {
       try {
         // #NEW-147 (emcp tasks.json): an external host that declared tasks
         // gets the call's work as a TASK (a session watch, or event watches).
@@ -241,6 +244,7 @@ export function registerSessionTools(scope: ToolScope) {
         const input = sessionsSendInputSchema.parse({
           ...rest,
           ...(issueIds ? { issueIds } : {}),
+          ...(designSystemPick !== undefined ? { designSystemPick } : {}),
         })
         const { txid: _txid, ...result } = await sendSession({
           userId: user.id,

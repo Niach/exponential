@@ -5,14 +5,16 @@
     "accountTitle": "Account",
     "noDevice": "No device",
     "chooseDevice": "Choose device",
-    "chooseAccount": "Choose account"
+    "chooseAccount": "Choose account",
+    "designTitle": "Design system"
   },
   "searchFrom": 8,
   "testIds": {
     "row": "composer-context-row",
     "start": "composer-context-start",
     "device": "composer-context-device",
-    "account": "composer-context-account"
+    "account": "composer-context-account",
+    "design": "composer-context-design"
   },
   "values": {
     "start": [

@@ -191,6 +191,7 @@ describe(`sessions allowlist`, () => {
     expect(DESIGN_SYSTEM_COLUMNS).toContain(`draft`)
     expect(SESSION_COLUMNS).not.toContain(`design_system_version_id`)
     expect(SESSION_COLUMNS).not.toContain(`design_system_pinned_at`)
+    expect(SESSION_COLUMNS).not.toContain(`design_system_picked`)
     expect(SESSION_COLUMNS).not.toContain(`design_system_id`)
     // #FEED-348: the train reads it, no client does.
     expect(SESSION_COLUMNS).not.toContain(`base_branch`)

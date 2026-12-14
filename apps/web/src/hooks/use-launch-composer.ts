@@ -1,4 +1,5 @@
 import { agentForwardText } from "@exp/domain-contract/session-brief"
+import { useComposerDesignPick } from "@/hooks/use-design-systems"
 import { useWakeableDevices } from "@/components/devices/cloud-device"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useComposerDraft, type ComposerDraftField } from "@/hooks/use-composer-draft"
@@ -171,6 +172,9 @@ export function buildSendInput(args: {
   scopeTeamIds?: readonly string[] | null
   /** #FEED-316: a to-agent send's Computer use key (`computerUseSendKey`). */
   agentComputerUse?: boolean
+  /** #EXP-2772 (design-systems.json `composerPick`): a Temporary session's
+   *  Design pick (`send`; null = left out, the default). */
+  designSystemPick?: string | null
   /** #EXP-2696: a to-agent send's model pick (the conversation's from this
    *  turn on; unset = as it is). */
   agentModel?: string | null
@@ -216,6 +220,8 @@ export function buildSendInput(args: {
       : {}),
     ...(text ? { text: args.text } : {}),
     ...(args.attachmentIds.length > 0 ? { attachmentIds: [...args.attachmentIds] } : {}),
+    // #EXP-2772: only a pick that differs from the default rides out.
+    ...(args.designSystemPick && !isLocalAgent(options.agent) ? { designSystemPick: args.designSystemPick } : {}),
     // #EXP-2027 (composer-menu.json `teamsPick`): a plain chat's OTHER picked
     // teams (its own = `teamId`); none = its own team only, nothing sent.
     ...(args.scopeTeamIds && args.scopeTeamIds.length > 0 ? { scopeTeamIds: [...args.scopeTeamIds] } : {}),
@@ -304,6 +310,9 @@ export function homeEffectiveTeamId(input: {
   return input.recipient.teamId ?? input.teamId
 }
 
+/** #EXP-2772: the + menu's Design row (`useComposerDesignPick`). */
+export type ComposerDesignPick = ReturnType<typeof useComposerDesignPick>
+
 export interface LaunchComposerModel {
   /** The team everything team-scoped follows (Home: the EFFECTIVE team). */
   teamId: string
@@ -363,6 +372,9 @@ export interface LaunchComposerModel {
   mcpConnectHref: (serverId: string) => string | null
   /** #EXP-1659: the team's skills (name order), the + menu › Skills rows. */
   skills: SyncedSkill[]
+  /** #EXP-2772 (composer-menu.json `design-system`): a Temporary session's
+   *  Design pick (null = a message to an agent). */
+  design: ComposerDesignPick | null
 
   submitLabel: string
   /** Something stops the submit; the notes say what. */
@@ -542,6 +554,7 @@ export function useLaunchComposer({
     ? homeEffectiveTeamId({ teamId, recipient, toAssistant, plainTeamIds })
     : teamId
   const effectiveTeamRef = useRef(effectiveTeamId)
+  const designPick = useComposerDesignPick(effectiveTeamId, repoId || null)
   effectiveTeamRef.current = effectiveTeamId
   // #EXP-2696: where an eager upload lands (the send's own team).
   uploadTeamRef.current = recipient?.teamId ?? effectiveTeamId
@@ -988,6 +1001,7 @@ export function useLaunchComposer({
         agentId: recipient?.id ?? null,
         agentComputerUse: computerUseSendKey(`agent`, agentComputerUseAvailable, agentComputerUse, agentComputerUseSeed),
         agentModel,
+        designSystemPick: recipient === null ? designPick.pick.send : null,
         issueIdentifiers: checkedIssues.map((issue) => issue.identifier),
         ...(toAssistant && teams
           ? { scopeTeamIds: teams.picked }
@@ -1066,6 +1080,7 @@ export function useLaunchComposer({
     agentComputerUse: recipient
       ? { on: agentComputerUse, available: agentComputerUseAvailable, onChange: setAgentComputerUse }
       : null,
+    design: recipient === null ? designPick : null,
     candidateDevices,
     recipientDevice: recipientDevice ?? null,
     deviceRequestNote,
