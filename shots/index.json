@@ -8139,6 +8139,13 @@
       }
     },
     "settings-boards": {
+      "android": {
+        "file": "shots/settings-boards/android.webp",
+        "width": 810,
+        "height": 1800,
+        "bytes": 13142,
+        "sha256": "33b97335446dc5affaf61b914c9732291ddc45864e6347091de05cf3db377068"
+      },
       "desktop": {
         "file": "shots/settings-boards/desktop.webp",
         "width": 1800,
@@ -8263,8 +8270,8 @@
         "file": "shots/settings-general/android.webp",
         "width": 810,
         "height": 1800,
-        "bytes": 33858,
-        "sha256": "df3f5c66c6dcfa0c7d30708e5e3cf6863164a8a40f46c492757587ca6ac9d985"
+        "bytes": 32594,
+        "sha256": "dbb0b9f0ed81481e379668c6547789c37dc784fab084154fc52692ae8d38a329"
       },
       "desktop": {
         "file": "shots/settings-general/desktop.webp",
