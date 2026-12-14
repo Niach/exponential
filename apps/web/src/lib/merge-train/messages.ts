@@ -1,13 +1,12 @@
 // EXP-1709 (merge-train.json `texts`, `routing`, `assistantBatch`): the ONE
 // waking `pr_merge` line per PR outcome (opener while live, else the root;
 // an ended root keeps it pre-consumed for display), plus the starter's
-// Assistant: ONE merged line per landed batch, and the stuck line of a PR
-// held by the limits. Agents never poll: this is how they hear the train.
+// Assistant: ONE merged line per landed batch, the stuck line of a PR held
+// by the limits, and every line no live session takes. Agents never poll: this is how they hear the train.
 import { and, eq, isNull, sql } from "drizzle-orm"
 import {
   assistantBatchLines,
   prMergeRoute,
-  stuckText,
   type HoldReason,
   type MergeOutcome,
 } from "@exp/domain-contract/merge-train"
@@ -60,6 +59,8 @@ interface Routed {
   own: string | null
   /** The starter's Assistant conversation, when the route reaches it. */
   assistant: string | null
+  /** The own line woke a live session. */
+  woke: boolean
 }
 
 /** Post ONE PR's `pr_merge` line (`text`) and resolve the Assistant the
@@ -74,7 +75,7 @@ export async function postPrMerge(
   const opener = await sessionRow(tx, pr.sessionId)
   const root = await sessionRow(tx, pr.rootSessionId)
   const ownTarget = opener && opener.status !== `ended` ? opener : root
-  if (!ownTarget) return { own: null, assistant: null }
+  if (!ownTarget) return { own: null, assistant: null, woke: false }
   const assistant = root ? await assistantConversation(tx, pr.teamId, root.userId) : null
   const route = prMergeRoute({
     outcome,
@@ -103,7 +104,7 @@ export async function postPrMerge(
       consumedAt: target.wakes ? null : new Date(),
     })
   }
-  return { own: ownTarget.id, assistant: routedAssistant }
+  return { own: ownTarget.id, assistant: routedAssistant, woke: route[0]!.wakes }
 }
 
 /** #FEED-225 (merge-train.json `routing`): a PR's newer `pr_merge` line
@@ -129,21 +130,23 @@ export async function supersedePrMerge(tx: Tx, sessionId: string, pullRequestId:
   await clearDrainedInTx(tx, [sessionId])
 }
 
-/** The Assistant's stuck line for a PR held by the limits. */
-export async function postAssistantStuck(
+/** The Assistant's line of a PR that did not land (stuck by the limits, or
+ *  no live session of it to wake). */
+export async function postAssistantLine(
   tx: Tx,
   assistantId: string,
-  pr: { id: string; number: number },
-  reason: Exclude<HoldReason, `person`>
+  pr: { id: string },
+  outcome: MergeOutcome,
+  body: string
 ): Promise<void> {
   const row = await sessionRow(tx, assistantId)
   if (!row) return
   await insertMessage(tx, row, {
     authorKind: `user`,
     authorId: row.userId,
-    body: stuckText(pr.number, reason),
+    body,
     consumedAt: row.status === `ended` ? new Date() : null,
-    card: { kind: `event`, event: `pr_merge`, pullRequestId: pr.id, mergeOutcome: `held` },
+    card: { kind: `event`, event: `pr_merge`, pullRequestId: pr.id, mergeOutcome: outcome },
   })
 }
 

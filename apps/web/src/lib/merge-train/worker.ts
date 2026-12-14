@@ -30,6 +30,7 @@ import {
   driftText,
   failingText,
   heldText,
+  stuckText,
   mergeStep,
   mergeWait,
   mergedText,
@@ -61,7 +62,7 @@ import {
   type TrainVerdict,
   type TrainPipelineUnit,
   type TrainUnit,
-  HELD_CARD_COPY,
+  HELD_WAKE,
 } from "@exp/domain-contract/merge-train"
 import { db, pool } from "@/db/connection"
 import { ciJobs, ciRuns, mergeTrainEvents, mergeTrains, pullRequestChecks, pullRequests, repositories, sessions, sessionWatches, teams, users } from "@/db/schema"
@@ -72,11 +73,10 @@ import { recordFlakes, retryFailedAt } from "@/lib/merge-train/retry"
 import {
   closedIssueIdentifiers,
   postAssistantBatch,
-  postAssistantStuck,
+  postAssistantLine,
   postPrMerge,
 } from "@/lib/merge-train/messages"
 import { missingPrPictures, postedMissingPictures, postPicturesWait } from "@/lib/merge-train/pictures"
-import { notifyHeldCard, postHeldCardInTx, withdrawHeldCardsInTx } from "@/lib/merge-train/held-card"
 import { buildUnits, decideRun, queuePositions, subtreeIdle, subtreeWorking, type PlanRun } from "@/lib/merge-train/plan"
 import { isRepoDefaultBranch, LIVE_PR_STATES, loadRepoDefaultBranches } from "@/lib/pr-merge-guard"
 import type { Tx } from "@/lib/sessions/tx"
@@ -140,8 +140,7 @@ export interface StepContext {
   landedSha?: string | null
   /** Extra columns written with the step (merge_wait, the run id, …). */
   extra?: Partial<Pick<PrRow, `mergeWait` | `mergeTrainId` | `mergeHeadSha` | `mergePosition` | `mergeNowBy` | `mergeNowRed`>>
-  /** #EXP-2765: the holder's words (`pr update {hold: true, note}`) for
-   *  the held card. */
+  /** The holder's words (`pr update {hold: true, note}`) for the held line. */
   holdNote?: string | null
 }
 
@@ -201,21 +200,15 @@ export async function stepPullRequestInTx(
             ? ctx.drift
               ? driftText(pr.number, ctx.base, ctx.drift.labels, ctx.drift.command, ctx.drift.culprits, after.attempts)
               : failingText(pr.number, ctx.failing ?? [], after.attempts)
-            : heldText(pr.number, after.holdReason ?? `person`)
+            : heldText(pr.number, after.holdReason ?? `person`, ctx.holdNote ?? null)
     const routed = await postPrMerge(tx, pr, post, text, after.holdReason)
     assistant = routed.assistant
-    if (post === `held` && assistant && after.holdReason && after.holdReason !== `person`) {
-      await postAssistantStuck(tx, assistant, pr, after.holdReason)
+    // merge-train.json HELD WAKE: what no live session takes is the Assistant's.
+    if (post !== `merged` && assistant) {
+      const limits = after.holdReason === `person` ? null : after.holdReason
+      const line = !routed.woke ? `${text} ${HELD_WAKE.orphan}` : limits ? stuckText(pr.number, limits) : null
+      if (line) await postAssistantLine(tx, assistant, pr, post, line)
     }
-  }
-  // #EXP-2765 (merge-train.json HELD CARD): a hold that waits for a person
-  // is its question card; leaving the hold withdraws it.
-  const heldReason = after.state === `held` ? after.holdReason : null
-  if (post === `held` && (heldReason === `person` || heldReason === `bounces` || heldReason === `timeout`)) {
-    notifyHeldCard(await postHeldCardInTx(tx, pr, heldReason, ctx.holdNote ?? null))
-  } else if (before.state === `held` && after.state !== `held`) {
-    const why = after.state === `merged` ? HELD_CARD_COPY.withdrawn.merged : HELD_CARD_COPY.withdrawn.resumed
-    await withdrawHeldCardsInTx(tx, pr.id, why.replace(`{number}`, String(pr.number)))
   }
   return { post, assistant, state: after.state }
 }
@@ -1660,7 +1653,7 @@ async function personEvent(pullRequestId: string, event: MergeEvent, holdNote: s
 export function onPullRequestPush(pullRequestId: string): Promise<StepOutcome | null> {
   return personEvent(pullRequestId, { type: `push` })
 }
-/** A person's Hold (never a Needs you row). */
+/** A Hold: it wakes its agent, never a person (HELD WAKE). */
 export function holdPullRequest(pullRequestId: string, holdNote: string | null = null): Promise<StepOutcome | null> {
   return personEvent(pullRequestId, { type: `hold` }, holdNote)
 }

@@ -63,8 +63,6 @@ import {
   cardAnswerInput,
   dismissAskMirror,
   loadCardForAnswer,
-  verifyHeldCard,
-  performHeldCard,
   stampAnsweredCard,
 } from "@/lib/sessions/answer"
 import { emitEventInTx } from "@/lib/events"
@@ -571,16 +569,12 @@ export const sessionsRouter = router({
       if (message.answeredAt) {
         throw new TRPCError({ code: `CONFLICT`, message: `Already answered` })
       }
-      // #EXP-2765: a held PR's card: refusals first (the card stays), its
-      // pick done to the PR once stamped.
-      const held = await verifyHeldCard(message.card, input, ctx.session.user.id)
       // The answer lives IN the card (answered_at flips): the device feeds it
       // to the agent off the messages shape, so no person message is posted.
       const result = await stampAnsweredCard(ctx.db, message.id, session.id, card, ctx.session.user.id, answerFiles(input, session, ctx.session.user.id))
       if (!result.claimed) {
         throw new TRPCError({ code: `CONFLICT`, message: `Already answered` })
       }
-      await performHeldCard(held, ctx.session.user.id)
       return { txid: result.txid }
     }),
 
@@ -618,9 +612,7 @@ export const sessionsRouter = router({
         })
         return { ok: true, txid }
       }
-      const held = await verifyHeldCard(message.card, input, ctx.session.user.id)
       const result = await stampAnsweredCard(ctx.db, message.id, session.id, card, null, answerFiles(input, session, ctx.session.user.id))
-      if (result.claimed) await performHeldCard(held, ctx.session.user.id)
       return result.claimed ? { ok: true, txid: result.txid } : { ok: true }
     }),
 

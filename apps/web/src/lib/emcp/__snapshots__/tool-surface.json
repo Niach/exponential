@@ -2404,7 +2404,7 @@
     {
       "name": "exponential_pr_update",
       "title": null,
-      "description": "Rewrite an open PR's title or body, flip draft, or hold auto-merge (hold: true, note: why and until when, for the person's card; false resumes it, only when a person asks). Name it by pullRequestId, issueId or repositoryId + prNumber; default = your session's newest open PR.",
+      "description": "Rewrite an open PR's title or body, flip draft, or hold auto-merge (hold: true, note: why and until when; false resumes it once the reason is gone, a person's own hold only when they say so). Name it by pullRequestId, issueId or repositoryId + prNumber; default = your session's newest open PR.",
       "annotations": null,
       "_meta": null,
       "inputSchema": {

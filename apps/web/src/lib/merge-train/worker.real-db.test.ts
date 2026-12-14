@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { and, asc, eq, inArray, sql } from "drizzle-orm"
+import { heldText } from "@exp/domain-contract/merge-train"
 import type { TrainCheck, TrainPipelineInputs, TrainPipelineOutcome, TrainPipelineUnit } from "@exp/domain-contract/merge-train"
 import { db } from "@/db/connection"
 import { agents, boards, ciFlakes, ciJobs, ciRuns, commitChecks, devices, mergeTrainEvents, mergeTrains, messages, pullRequestChecks, pullRequests, repositories, sessions, teamMembers, teams } from "@/db/schema"
@@ -306,6 +307,13 @@ const lines = (sessionId: string) =>
     .where(and(inSession(sessionId), sql`${messages.card}->>'event' = 'pr_merge'`))
     .orderBy(asc(messages.createdAt), asc(messages.id))
 const outcomeOf = (l: { card: unknown }) => (l.card as { mergeOutcome?: string } | null)?.mergeOutcome
+/** The question cards naming a PR in a chat's tree. */
+const heldQuestions = (rootId: string, prId: string) =>
+  db
+    .select({ ...messageCols })
+    .from(messages)
+    .where(and(eq(messages.rootId, rootId), sql`${messages.card}->>'pullRequestId' = ${prId}`, sql`${messages.card}->>'kind' = 'question'`))
+    .orderBy(asc(messages.createdAt), asc(messages.id))
 const pass = async (repoId: string, n = 1) => {
   for (let i = 0; i < n; i++) await worker.runRepository(repoId)
 }
@@ -381,76 +389,62 @@ describe.skipIf(!ready.ok)(`EXP-1709: the merge train worker`, () => {
     expect(fake.dispatches).toEqual([])
   })
 
-  it(`#EXP-2765: a hold is a question card in the opener; a person's pick acts on the PR; leaving the hold withdraws it`, async () => {
-    const held = await import(`@/lib/merge-train/held-card`)
-    const { performHeldCard, verifyHeldCard } = await import(`@/lib/sessions/answer`)
+  // merge-train.json HELD WAKE (Danny: PRs never need a person): a Hold is a
+  // waking line for its agent; no card, nothing under Needs you.
+  it(`a hold wakes its opener with the note and never posts a card`, async () => {
+    const { reconcileHeldWakes } = await import(`@/lib/merge-train/held-wake`)
     const w = await world()
     const a = await w.pr(231)
     await w.idle()
-    const cards = () =>
-      db
-        .select({ id: messages.id, card: messages.card, answeredAt: messages.answeredAt, authorKind: messages.authorKind })
-        .from(messages)
-        .where(and(eq(messages.rootId, w.chat), sql`${messages.card}->>'pullRequestId' = ${a}`, sql`${messages.card}->>'kind' = 'question'`))
-        .orderBy(asc(messages.createdAt), asc(messages.id))
+    const reconcile = (at = new Date()) => reconcileHeldWakes(at, { teamIds: [w.teamId] })
+    const child = w.children[231]!
     await worker.holdPullRequest(a, `waits for the eval`)
     await worker.drainMergeTrainEdges()
-    let all = await cards()
-    expect(all).toHaveLength(1)
-    expect(all[0]!.authorKind).toBe(`agent`)
-    expect(all[0]!.card).toMatchObject({ kind: `question`, question: `Merge #231: Part 231?`, text: `On hold: waits for the eval`, pullRequestId: a, holdNote: `waits for the eval` })
-    const [inOpener] = await db.select({ id: messages.id }).from(messages).where(and(inSession(w.children[231]!), eq(messages.id, all[0]!.id)))
-    expect(inOpener).toBeDefined()
-    // The watchdog's minute: it has its card, nothing more.
-    expect(await held.reconcileHeldCards(new Date(), { teamIds: [w.teamId] })).toBe(0)
-    // A session never answers it.
-    await expect(verifyHeldCard(all[0]!.card, { answers: [`Keep holding`] }, null)).rejects.toThrow(/person's to answer/)
-    // A person's Resume, as sessions.answer does: verified, stamped, done.
-    const verdict = await verifyHeldCard(all[0]!.card, { answers: [`Resume auto-merge`] }, w.owner)
-    await db.update(messages).set({ answeredAt: new Date(), card: { ...(all[0]!.card as object), answers: [`Resume auto-merge`], answeredBy: w.owner } as never }).where(eq(messages.id, all[0]!.id))
-    await performHeldCard(verdict, w.owner)
-    await worker.drainMergeTrainEdges()
-    expect((await prRow(a)).mergeState).not.toBe(`held`)
-    expect(await held.reconcileHeldCards(new Date(), { teamIds: [w.teamId] })).toBe(0)
-    // Held again by a person: a new card; the PR leaving the hold withdraws it.
-    await worker.holdPullRequest(a)
-    await worker.drainMergeTrainEdges()
-    all = await cards()
-    expect(all).toHaveLength(2)
-    expect(all[1]!.card).toMatchObject({ text: `On hold until someone resumes it.`, holdNote: null })
-    await worker.resumePullRequest(a)
-    await worker.drainMergeTrainEdges()
-    all = await cards()
-    expect(all[1]!.answeredAt).not.toBeNull()
-    expect(all[1]!.card).toMatchObject({ withdrawn: true, withdrawnReason: `#231 is back in the merge train` })
+    expect(await heldQuestions(w.chat, a)).toEqual([])
+    const told = await lines(child)
+    expect(told.map(outcomeOf)).toEqual([`held`])
+    expect(told[0]!.body).toMatch(/^#231 is on hold: waits for the eval\./)
+    expect(told[0]!.consumedAt).toBeNull()
+    const [row] = await db.select({ digest: sessions.digest, needsInput: sessions.needsInput }).from(sessions).where(eq(sessions.id, child))
+    expect((row!.digest as { waits?: unknown[] } | null)?.waits ?? []).toEqual([])
+    expect(row!.needsInput).toBe(false)
+    // It is with a live agent: the minute adds nothing for a week.
+    expect(await reconcile()).toBe(0)
+    expect(await lines(child)).toHaveLength(1)
+    // The opener ends: the root takes it, once.
+    await db.update(sessions).set({ status: `ended`, endedAt: new Date() }).where(eq(sessions.id, child))
+    expect(await reconcile()).toBe(1)
+    expect((await lines(w.chat)).at(-1)!.body).toMatch(/^#231 is on hold\. /)
+    expect(await reconcile()).toBe(0)
+    expect(await heldQuestions(w.chat, a)).toEqual([])
   })
 
-  it(`#EXP-2765: an ended opener's card is replaced in the chat; Keep holding holds a week`, async () => {
-    const held = await import(`@/lib/merge-train/held-card`)
+  it(`an #EXP-2765 card still waiting is withdrawn: its agent is woken, a merged PR's just goes`, async () => {
+    const { reconcileHeldWakes } = await import(`@/lib/merge-train/held-wake`)
     const w = await world()
     const a = await w.pr(232)
+    const b = await w.pr(233)
     await w.idle()
     await worker.holdPullRequest(a)
     await worker.drainMergeTrainEdges()
-    const cards = () =>
-      db
-        .select({ ...messageCols, sessionId: sql<string>`(SELECT session_id FROM conversations WHERE id = ${messages.conversationId})` })
-        .from(messages)
-        .where(and(eq(messages.rootId, w.chat), sql`${messages.card}->>'pullRequestId' = ${a}`, sql`${messages.card}->>'kind' = 'question'`))
-        .orderBy(asc(messages.createdAt), asc(messages.id))
-    expect((await cards())[0]!.sessionId).toBe(w.children[232])
-    // The opener ends (a person's End): its card expires with it.
-    await db.update(sessions).set({ status: `ended`, endedAt: new Date() }).where(eq(sessions.id, w.children[232]!))
-    expect(await held.reconcileHeldCards(new Date(), { teamIds: [w.teamId] })).toBe(1)
-    let all = await cards()
-    expect(all.at(-1)!.sessionId).toBe(w.chat)
-    expect(all.at(-1)!.answeredAt).toBeNull()
-    // A person's Keep holding: nothing for a week.
-    await db.update(messages).set({ answeredAt: new Date(), card: { ...(all.at(-1)!.card as object), answers: [`Keep holding`], answeredBy: w.owner } as never }).where(eq(messages.id, all.at(-1)!.id))
-    expect(await held.reconcileHeldCards(new Date(), { teamIds: [w.teamId] })).toBe(0)
-    expect(await held.reconcileHeldCards(new Date(Date.now() + 8 * 24 * 3_600_000), { teamIds: [w.teamId] })).toBe(1)
-    all = await cards()
-    expect(all.at(-1)!.answeredAt).toBeNull()
+    const post = async (pr: string, number: number) => {
+      const child = w.children[number]!
+      const [row] = await db.select({ id: sessions.id, rootId: sessions.rootId, teamId: sessions.teamId, shared: sessions.shared, userId: sessions.userId }).from(sessions).where(eq(sessions.id, child))
+      await db.transaction((tx) =>
+        insertMessage(tx, row!, { authorKind: `agent`, body: ``, card: { kind: `question`, question: `Merge #${number}: Part?`, options: [`Resume auto-merge`], custom: true, pullRequestId: pr } as never })
+      )
+    }
+    await post(a, 232)
+    await post(b, 233)
+    await db.update(pullRequests).set({ state: `merged`, mergeState: `merged`, updatedAt: new Date() }).where(eq(pullRequests.id, b))
+    expect(await reconcileHeldWakes(new Date(), { teamIds: [w.teamId] })).toBe(1)
+    for (const pr of [a, b]) {
+      const [card] = await heldQuestions(w.chat, pr)
+      expect(card, pr === a ? `held` : `merged`).toMatchObject({ card: { withdrawn: true }, answeredAt: expect.any(Date) })
+    }
+    expect((await lines(w.children[232]!)).map(outcomeOf)).toEqual([`held`, `held`])
+    expect(await lines(w.children[233]!)).toEqual([])
+    expect(await reconcileHeldWakes(new Date(), { teamIds: [w.teamId] })).toBe(0)
   })
 
   it(`an informational leg never holds a PR: only the required checks do (#EXP-1711)`, async () => {
@@ -1799,7 +1793,7 @@ describe.skipIf(!ready.ok)(`EXP-1709: the merge train worker`, () => {
     await worker.drainMergeTrainEdges()
     expect((await prRow(a)).mergeHold).toBe(`person`)
     expect((await lines(w.children[701]!)).map((l) => l.body)).toEqual([
-      `A person put #701 on hold. It does not merge until they resume it.`,
+      heldText(701, `person`),
     ])
     await worker.resumePullRequest(a)
     await worker.drainMergeTrainEdges()
