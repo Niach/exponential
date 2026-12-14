@@ -6621,6 +6621,29 @@
         "sha256": "60de23bcfffec97332f976844843f2984bd194938aac6deb065918e5ebbdd397"
       }
     },
+    "new-composer-plus": {
+      "android": {
+        "file": "shots/new-composer-plus/android.webp",
+        "width": 876,
+        "height": 1800,
+        "bytes": 10772,
+        "sha256": "01a30ed4ff1e7972cc9b43384a4a82fe07885145acd69228f84b808c46d0557a"
+      },
+      "web": {
+        "file": "shots/new-composer-plus/web.webp",
+        "width": 1800,
+        "height": 1200,
+        "bytes": 39772,
+        "sha256": "a29c74ee8a752a2ef1dfaabf7c50b8b47d94e1b4b0ff4d2ffce725e0f447cf51"
+      },
+      "web-mobile": {
+        "file": "shots/new-composer-plus/web-mobile.webp",
+        "width": 828,
+        "height": 1800,
+        "bytes": 7820,
+        "sha256": "b0e4d05b5a509bedec1f5923b61d3e5fdae88772df4c0eecb2319b86db9aa766"
+      }
+    },
     "new-composer-teams": {
       "android": {
         "file": "shots/new-composer-teams/android.webp",
@@ -7741,6 +7764,22 @@
         "height": 1800,
         "bytes": 68498,
         "sha256": "fcfba852550f5634f3c31e2721375ec7b2a66212cf2182aff1560e399f9e94ef"
+      }
+    },
+    "session-composer": {
+      "android": {
+        "file": "shots/session-composer/android.webp",
+        "width": 876,
+        "height": 1800,
+        "bytes": 15470,
+        "sha256": "0c20923472ef47a8e020677fd62c7814cc055acf183ba00c740f24927d35a416"
+      },
+      "web-mobile": {
+        "file": "shots/session-composer/web-mobile.webp",
+        "width": 828,
+        "height": 1800,
+        "bytes": 37126,
+        "sha256": "2f53a621457bf271964a529150f6930a1cd285c8a992388ce3486f71e079d2a9"
       }
     },
     "session-details": {
