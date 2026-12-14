@@ -439,6 +439,14 @@ export const boards = pgTable(
     // identifiers stay team-unique — reviews/mentions/branches resolve
     // issues by bare identifier.
     prefix: varchar({ length: 4 }).notNull(),
+    // #EXP-2767 (renames.json): the slugs and prefixes this board went by
+    // before, oldest first. A rename appends the old one (the
+    // `boards_previous_names` trigger, so a SQL edit counts too; a prefix
+    // change also rewrites the board's issue identifiers). `/boards/<old>`
+    // links and `<OLD>-<n>` identifiers keep resolving to this board; no
+    // other board of the team may take them. Synced (boards shape).
+    previousSlugs: text(`previous_slugs`).array().notNull().default(sql`'{}'::text[]`),
+    previousPrefixes: text(`previous_prefixes`).array().notNull().default(sql`'{}'::text[]`),
     color: varchar({ length: 7 }).notNull().default(`#6366f1`),
     // Curated display icon (boardIconValues in domain.ts / the domain
     // contract). NULL = clients derive a fallback from repo presence.

@@ -133,6 +133,10 @@ export const BOARD_COLUMNS = [
   `name`,
   `slug`,
   `prefix`,
+  // #EXP-2767 (renames.json) — the slugs and prefixes the board went by
+  // before: old `/boards/<slug>` links and `<PREFIX>-<n>` refs resolve.
+  `previous_slugs`,
+  `previous_prefixes`,
   `color`,
   `icon`,
   `repository_id`,
