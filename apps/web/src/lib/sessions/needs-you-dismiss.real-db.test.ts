@@ -99,7 +99,7 @@ async function rows(me: string, sessionId: string) {
     now: Date.now(),
     me,
     sessions: [
-      { id: session.id, rootId: session.rootId, name: `Assistant`, status: session.status, agentId: session.agentId, userId: session.userId, busy: session.busy },
+      { id: session.id, rootId: session.rootId, name: `Assistant`, status: session.status, agentId: session.agentId, userId: session.userId },
     ],
     messages: digestMessages(session.id, session.digest as ConversationDigest) as unknown as NeedsYouMessageInput[],
     pullRequests: [],

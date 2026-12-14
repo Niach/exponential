@@ -341,6 +341,7 @@ export interface DecisionHandlers {
 
 const FoldIcon = conceptIcon(`ui-chevron-down`)
 const OpenFullIcon = conceptIcon(`ui-fullscreen`)
+const OpenChatIcon = conceptIcon(`action-chat`)
 const AnsweredIcon = conceptIcon(`ui-check`)
 const UnansweredIcon = conceptIcon(`ui-minus`)
 const ChevronDownIcon = conceptIcon(`ui-chevron-down`)
@@ -782,11 +783,14 @@ export function DecisionFooterBar({
   row,
   busy,
   onDismiss,
+  list = false,
 }: {
   decision: ReturnType<typeof useDecision>
   row: DecisionRow
   busy: boolean
   onDismiss?: () => void
+  /** #EXP-2779: a plan in THE Needs you list dismisses from its first step. */
+  list?: boolean
 }) {
   const { steps, step, setStep, interactive, approveIssue, decide, answer, decided } = decision
   const footer = decisionFooter(row.type, step, steps.length)
@@ -857,7 +861,7 @@ export function DecisionFooterBar({
             {DECISION_CARD_COPY.requestChanges}
           </Button>
         )}
-        {!decided && footer.secondary === `dismiss` && onDismiss && (
+        {!decided && (footer.secondary === `dismiss` || (list && row.type === `plan` && !footer.back)) && onDismiss && (
           <Button type="button" size="sm" variant="ghost" data-testid={DECISION_CARD_TEST_IDS.dismiss} disabled={busy} onClick={onDismiss}>
             {DECISION_CARD_COPY.dismiss}
           </Button>
@@ -918,6 +922,7 @@ export function DecisionCard({
   onDismiss,
   onOpenFull,
   onFold,
+  list,
   initialDraft,
   className,
 }: {
@@ -926,6 +931,9 @@ export function DecisionCard({
   initialDraft?: Partial<DecisionDraft>
   /** A child session's ask names its session. */
   sessionName?: string | null
+  /** #EXP-2779: the card as one entry of THE Needs you list: its age, its
+   *  team's mark, and a question's way to the chat that asked. */
+  list?: { age: string; lead?: ReactNode; onOpenChat?: () => void }
   renderText: (text: string) => ReactNode
   attachmentSrc: (attachmentId: string) => string
   busy?: boolean
@@ -943,7 +951,7 @@ export function DecisionCard({
   const counter = decisionCounter(decision.step, decision.steps.length)
   const keys = useStepKeys(true, decision)
   const swipe = useSwipe(decision)
-  const caption = [DECISION_CARD_COPY.needsYou, row.type === `plan` ? DECISION_CARD_COPY.plan : DECISION_CARD_COPY.question, sessionName]
+  const caption = [list ? null : DECISION_CARD_COPY.needsYou, row.type === `plan` ? DECISION_CARD_COPY.plan : DECISION_CARD_COPY.question, sessionName]
     .filter(Boolean)
     .join(DECISION_CARD_COPY.separator)
   const { radius, padding, gap, headerGap, maxBodyFraction } = DECISION_CARD_LAYOUT
@@ -968,12 +976,20 @@ export function DecisionCard({
     >
       <header className="flex flex-col" style={{ gap: 2 }}>
         <div className="flex items-center" style={{ gap: headerGap }}>
-          <DecisionDot />
-          <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{caption}</span>
+          {list?.lead ?? <DecisionDot />}
+          <span className="flex min-w-0 flex-1 text-xs text-muted-foreground">
+            <span className="truncate">{caption}</span>
+            {list && <span className="shrink-0 whitespace-pre">{`${DECISION_CARD_COPY.separator}${list.age}`}</span>}
+          </span>
           {counter && (
             <span data-testid={DECISION_CARD_TEST_IDS.counter} className="shrink-0 text-xs text-muted-foreground tabular-nums">
               {counter}
             </span>
+          )}
+          {row.type === `question` && list?.onOpenChat && (
+            <Button type="button" variant="ghost" size="icon-xs" aria-label="Open chat" data-testid="decision-card-open-chat" onClick={list.onOpenChat}>
+              <OpenChatIcon className="size-3.5 text-muted-foreground" />
+            </Button>
           )}
           {row.type === `plan` && onOpenFull && (
             <Button type="button" variant="ghost" size="icon-xs" aria-label={DECISION_CARD_COPY.openFull} data-testid={DECISION_CARD_TEST_IDS.openFull} onClick={onOpenFull}>
@@ -1002,7 +1018,7 @@ export function DecisionCard({
         </DecisionAnnotateHost>
       </div>
       <DecisionStrip decision={decision} busy={busy} />
-      <DecisionFooterBar decision={decision} row={row} busy={busy} onDismiss={onDismiss} />
+      <DecisionFooterBar decision={decision} row={row} busy={busy} onDismiss={onDismiss} list={list !== undefined} />
     </section>
   )
 }
