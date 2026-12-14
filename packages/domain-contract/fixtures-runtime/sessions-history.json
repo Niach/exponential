@@ -230,5 +230,16 @@
       10000,
       30000
     ]
+  },
+  "fanout": {
+    "fanoutDevicesMax": 8,
+    "fanoutTimeoutMs": 4000,
+    "unreachedError": "history: the device {device} did not answer (offline, or its build has no cross-device history).",
+    "refusedError": "history: only the owner's own devices may ask this device.",
+    "tooLargeError": "history: the answer is too large to send across devices; narrow the query or lower limit.",
+    "peers": {},
+    "reach": {},
+    "merge": {},
+    "holder": {}
   }
 }
