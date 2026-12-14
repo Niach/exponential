@@ -5,7 +5,8 @@ import { REPO_FULL_NAME_RE } from "@/lib/repo-full-name"
 import { TRPCError } from "@trpc/server"
 import { router, authedProcedure, generateTxId } from "@/lib/trpc"
 import { boards, repositories } from "@/db/schema"
-import { and, eq, isNotNull, isNull, or } from "drizzle-orm"
+import { and, eq, isNotNull, isNull, ne, or, sql } from "drizzle-orm"
+import { normalizePrefix, RENAMES_COPY, validSlug } from "@exp/domain-contract/renames"
 import {
   boardIconSchema,
   BOARD_TRASH_RETENTION_MS,
@@ -82,6 +83,28 @@ function slugify(name: string): string {
     .replace(/^-|-$/g, ``)
 }
 
+/** #EXP-2767 (renames.json TAKEN): another board of the team (trashed and
+ *  archived ones too) holding the slug or prefix now or before = CONFLICT;
+ *  the board's own may be taken back. */
+async function assertBoardNamesFree(
+  database: Pick<typeof db, `select`>,
+  teamId: string,
+  boardId: string,
+  names: { slug?: string; prefix?: string }
+) {
+  const others = await database
+    .select({ slug: boards.slug, prefix: boards.prefix, previousSlugs: boards.previousSlugs, previousPrefixes: boards.previousPrefixes })
+    .from(boards)
+    .where(and(eq(boards.teamId, teamId), ne(boards.id, boardId)))
+  const { slug, prefix } = names
+  if (slug !== undefined && others.some((other) => other.slug === slug || other.previousSlugs.includes(slug))) {
+    throw new TRPCError({ code: `CONFLICT`, message: RENAMES_COPY.slugTaken })
+  }
+  if (prefix !== undefined && others.some((other) => other.prefix === prefix || other.previousPrefixes.includes(prefix))) {
+    throw new TRPCError({ code: `CONFLICT`, message: RENAMES_COPY.prefixTaken })
+  }
+}
+
 export const boardsRouter = router({
   /** #EXP-2583 (fixtures/board-flow.json): the Flow page's weekly rows. */
   flow: authedProcedure
@@ -142,6 +165,15 @@ export const boardsRouter = router({
       try {
         result = await ctx.db.transaction(async (tx) => {
           const txId = await generateTxId(tx)
+          // #EXP-2767: a prefix another board went by keeps naming that
+          // board's old identifiers; a new board never takes it.
+          const prefix = input.prefix.toUpperCase()
+          const [formerHolder] = await tx
+            .select({ id: boards.id })
+            .from(boards)
+            .where(and(eq(boards.teamId, input.teamId), sql`${prefix} = ANY(${boards.previousPrefixes})`))
+            .limit(1)
+          if (formerHolder) throw new TRPCError({ code: `CONFLICT`, message: RENAMES_COPY.prefixTaken })
 
           const repositoryId = !repositoryInput
             ? null
@@ -274,12 +306,25 @@ export const boardsRouter = router({
         icon: boardIconSchema.nullable().optional(),
         // EXP-712: null = follow the repo's default branch again.
         defaultBranch: boardBranchSchema.nullable().optional(),
+        // #EXP-2767 (renames.json), owners: the URL slug and the identifier
+        // prefix; the old ones stay aliases (`previous_slugs`,
+        // `previous_prefixes`) and a prefix change re-identifies the issues.
+        slug: z.string().refine(validSlug, RENAMES_COPY.slugInvalid).optional(),
+        prefix: z
+          .string()
+          .refine((value) => normalizePrefix(value) !== null, RENAMES_COPY.prefixInvalid)
+          .transform((value) => normalizePrefix(value)!)
+          .optional(),
       })
     )
     .mutation(async ({ ctx, input }) => {
       const { boardId, ...updates } = input
 
-      await assertBoardMember(ctx.session.user.id, boardId)
+      const member = await assertBoardMember(ctx.session.user.id, boardId)
+      if (updates.slug !== undefined || updates.prefix !== undefined) {
+        await assertTeamOwner(ctx.session.user.id, member.teamId)
+        await assertBoardNamesFree(ctx.db, member.teamId, boardId, updates)
+      }
 
       // Every field is optional, so a patch can be effectively empty (a client
       // re-saving an untouched form). Drizzle throws "No values to set" on an

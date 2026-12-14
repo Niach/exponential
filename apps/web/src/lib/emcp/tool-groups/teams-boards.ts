@@ -271,13 +271,16 @@ export function registerTeamBoardTools(scope: ToolScope) {
   server.registerTool(
     `exponential_boards_update`,
     {
-      description: `Update a board's name, color, icon, or defaultBranch (the branch its coding sessions branch from and its PRs target; null = follow the repo's default).`,
+      description: `Update a board's name, color, icon, defaultBranch (the branch its coding sessions branch from and its PRs target; null = follow the repo's default), or (owners) its URL slug and identifier prefix: old slugs and <OLD>-n identifiers keep resolving; a prefix change re-identifies every issue.`,
       inputSchema: strictInput({
         id: uuidString,
         icon: boardIconEnumSchema.nullable().optional(),
         name: z.string().min(1).max(255).optional(),
         color: hexColorSchema.optional(),
         defaultBranch: z.string().min(1).max(255).nullable().optional(),
+        // #EXP-2767 (renames.json; validated by boards.update).
+        slug: z.string().max(48).optional(),
+        prefix: z.string().max(8).optional(),
       }),
     },
     async ({ id, ...rest }) => {

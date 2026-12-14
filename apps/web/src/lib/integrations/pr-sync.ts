@@ -1,3 +1,4 @@
+import { identifierMatch } from "@/lib/identifier-aliases"
 import { and, desc, eq, gt, inArray, isNull, lt, lte, ne, or, sql } from "drizzle-orm"
 import { db } from "@/db/connection"
 import {
@@ -96,11 +97,15 @@ export async function findIssueIdByIdentifier(
     .where(eq(repositories.fullName, repoFullName))
   const teamIds = [...new Set(repoRows.map((row) => row.teamId))]
   if (teamIds.length === 0) return null
-  const issueRows = await db
-    .select({ id: issues.id })
+  // #EXP-2767: a board's previous prefix names its issue too (exact first:
+  // a team holding the identifier now beats another's alias).
+  const matched = await db
+    .select({ id: issues.id, identifier: issues.identifier })
     .from(issues)
-    .where(and(inArray(issues.teamId, teamIds), eq(issues.identifier, identifier), isNull(issues.deletedAt)))
-    .limit(2)
+    .where(and(inArray(issues.teamId, teamIds), identifierMatch(identifier), isNull(issues.deletedAt)))
+    .limit(4)
+  const exact = matched.filter((row) => row.identifier === identifier.toUpperCase())
+  const issueRows = (exact.length > 0 ? exact : matched).slice(0, 2)
   if (issueRows.length === 1) return issueRows[0]!.id
   if (issueRows.length > 1) {
     console.warn(
