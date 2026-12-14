@@ -8146,6 +8146,13 @@
         "bytes": 23102,
         "sha256": "efd4ca9420fa1fb6ab2e883ec2e3bdc06229cef3eb4da4eb3b2acdcd49d5121e"
       },
+      "ios": {
+        "file": "shots/settings-boards/ios.webp",
+        "width": 828,
+        "height": 1800,
+        "bytes": 16060,
+        "sha256": "1018914a4b143a7ac07f6598c42fa6c5b877973b31df26ebbe40307cc96beddc"
+      },
       "web": {
         "file": "shots/settings-boards/web.webp",
         "width": 1800,
@@ -8277,8 +8284,8 @@
         "file": "shots/settings-general/ios.webp",
         "width": 828,
         "height": 1800,
-        "bytes": 32114,
-        "sha256": "d359824a46acf54719a961cad7a338d010021ecf2d0844d89e21068be13712f7"
+        "bytes": 32828,
+        "sha256": "fcd10678be73d86afb0a6828a18d6542c36431475028cd4744c7f2647a2744ea"
       },
       "web": {
         "file": "shots/settings-general/web.webp",
