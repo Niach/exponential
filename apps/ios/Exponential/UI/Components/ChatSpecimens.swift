@@ -948,41 +948,77 @@ struct PlanPageSpecimenScreen: View {
     }
 }
 
-/// #FEED-191 `needs-you` (needs-you.json `cases[1]`, hardcoded ×4): the phone
-/// entry row, then THE list. #EXP-2765: `cases[1]`'s rows, then
-/// `specimen.heldCard` (a held PR's server-posted question card: a plain
-/// question row with its Dismiss; newest first puts it last); no PR row.
+/// #FEED-191 `needs-you` (#EXP-2779, needs-you.json `specimenCases`,
+/// hardcoded ×4): the phone entry row, then THE list of full decision cards
+/// (each `draft` = its step and picks), answered in place.
 struct NeedsYouSpecimens: View {
-    private static let rows = decisions + [
-        NeedsYou.Row(
-            messageId: "h14", sessionId: "r2", rootId: "r2", kind: .question, opens: .card,
-            title: "Merge #14: Palette tokens for the chat list?", chat: "Palette", meta: "", age: "2h",
-            createdAt: "2027-01-15T06:00:00.000Z"
+    private struct Specimen {
+        let messageId: String
+        let chat: String
+        let age: String
+        let step: Int
+        /// The picks by question id (a question card's own = "").
+        let picks: [String: [String]]
+        let card: String
+    }
+
+    private static let specimens = [
+        Specimen(
+            messageId: "ny-plan", chat: "Cold start", age: "24m", step: 0,
+            picks: [:],
+            card: ###"{"kind": "plan", "title": "Lazy-load the markdown editor", "pages": [{"title": "Where we are", "text": "Cold start is down to **740 ms** on the Pixel 6a, under the 800 ms target.\n\nThe editor still loads eagerly with the first screen. Loading it on first focus saves another ~90 ms, but it touches the editor entry point.", "pictures": [], "question": null}, {"title": "The markdown editor", "text": null, "pictures": [], "question": {"id": "q-lazy", "prompt": "Lazy-load the markdown editor in this PR?", "multi": false, "custom": true, "options": [{"label": "Yes, in this PR", "description": null}, {"label": "Separate PR", "description": null}]}}, {"title": "Devices", "text": null, "pictures": [], "question": {"id": "q-devices", "prompt": "Which devices must pass before merge?", "multi": true, "custom": false, "options": [{"label": "Pixel 6a", "description": "CI device"}, {"label": "Galaxy A54", "description": "Slowest we support"}]}}]}"###
+        ),
+        Specimen(
+            messageId: "ny-question", chat: "Release page", age: "1h", step: 0,
+            picks: ["": ["Keep zinc"]],
+            card: ###"{"kind": "question", "question": "Which palette should the release page use?", "multi": false, "custom": true, "options": ["Keep zinc", "Warm gray"], "optionDescriptions": ["Matches the app today", "Closer to the new website"]}"###
+        ),
+        Specimen(
+            messageId: "ny-review", chat: "Galaxy A54", age: "2h", step: 3,
+            picks: ["q-lazy": ["Yes, in this PR"], "q-devices": ["Pixel 6a", "Galaxy A54"]],
+            card: ###"{"kind": "plan", "title": "Ship the editor change", "pages": [{"title": "Where we are", "text": "Cold start is down to **740 ms** on the Pixel 6a, under the 800 ms target.\n\nThe editor still loads eagerly with the first screen. Loading it on first focus saves another ~90 ms, but it touches the editor entry point.", "pictures": [], "question": null}, {"title": "The markdown editor", "text": null, "pictures": [], "question": {"id": "q-lazy", "prompt": "Lazy-load the markdown editor in this PR?", "multi": false, "custom": true, "options": [{"label": "Yes, in this PR", "description": null}, {"label": "Separate PR", "description": null}]}}, {"title": "Devices", "text": null, "pictures": [], "question": {"id": "q-devices", "prompt": "Which devices must pass before merge?", "multi": true, "custom": false, "options": [{"label": "Pixel 6a", "description": "CI device"}, {"label": "Galaxy A54", "description": "Slowest we support"}]}}]}"###
         ),
     ]
 
-    private static let decisions = [
-        NeedsYou.Row(
-            messageId: "p1", sessionId: "r1", rootId: "r1", kind: .plan, opens: .plan,
-            title: "Plan: Group by assignee", chat: "Assignee groups", meta: "", age: "24m",
-            createdAt: "2027-01-15T07:36:00.000Z"
-        ),
-        NeedsYou.Row(
-            messageId: "q1", sessionId: "r2", rootId: "r2", kind: .question, opens: .card,
-            title: "Which palette?", chat: "Palette", meta: "", age: "1h",
-            createdAt: "2027-01-15T07:00:00.000Z"
-        ),
-    ]
+    private static let entries: [NeedsYou.Entry] = specimens.map { specimen in
+        let card = TreeMessageCard.parse(specimen.card)
+        let plan = card?.kind == "plan"
+        let message = TreeMessage(
+            id: specimen.messageId, sessionId: specimen.messageId, authorKind: "agent", authorId: nil, body: "",
+            card: card, answeredAt: nil, consumedAt: nil, createdAt: ""
+        )
+        return NeedsYou.Entry(
+            row: NeedsYou.Row(
+                messageId: specimen.messageId, sessionId: specimen.messageId, rootId: specimen.messageId,
+                kind: plan ? .plan : .question, opens: plan ? .plan : .card, title: "", chat: specimen.chat,
+                meta: "", age: specimen.age, createdAt: ""
+            ),
+            card: SessionChatRow.askCard(message)
+        )
+    }
 
     var body: some View {
         ZStack {
             AppBackground()
-            VStack(alignment: .leading, spacing: 16) {
-                NeedsYouEntryRow(count: Self.rows.count)
-                NeedsYouList(rows: Self.rows, onOpen: { _ in }, onDismiss: { _ in })
+            NeedsYouPageContent(
+                entries: Self.entries,
+                lead: AnyView(NeedsYouEntryRow(count: Self.entries.count)),
+                onOpen: { _ in },
+                onSubmit: { _ in }
+            ) {
+                EmptyView()
             }
-            .padding(16)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        }
+        .onAppear {
+            // web `initialDraft`: each card's step and picks.
+            let drafts = DecisionDrafts.shared
+            for specimen in Self.specimens where drafts.steps[specimen.messageId] == nil {
+                drafts.steps[specimen.messageId] = specimen.step
+                let draft = drafts.draft(specimen.messageId)
+                for (questionId, labels) in specimen.picks {
+                    draft.picks[questionId] = labels
+                }
+            }
         }
     }
 }

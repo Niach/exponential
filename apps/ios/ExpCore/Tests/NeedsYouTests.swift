@@ -43,15 +43,17 @@ final class NeedsYouTests: XCTestCase {
         XCTAssertEqual(f["testIds"] as? [String: String], [
             "entry": NeedsYou.TestIds.entry, "row": NeedsYou.TestIds.row, "list": NeedsYou.TestIds.list,
         ])
+        XCTAssertEqual(f["layout"] as? [String: Double], ["gap": NeedsYou.Layout.gap, "teamMark": NeedsYou.Layout.teamMark])
+        XCTAssertEqual(f["deepLink"] as? String, NeedsYou.deepLink)
+        // #EXP-2776: no PR rows, in any merge mode.
+        XCTAssertNil(f["prCases"])
     }
 
     func testCases() throws {
         let f = try fixture()
         let cases = try XCTUnwrap(f["cases"] as? [[String: Any]])
-        let prCases = try XCTUnwrap(f["prCases"] as? [[String: Any]])
         XCTAssertFalse(cases.isEmpty)
-        XCTAssertFalse(prCases.isEmpty)
-        for entry in cases + prCases {
+        for entry in cases {
             let name = entry["name"] as? String ?? "?"
             let input = try XCTUnwrap(entry["input"] as? [String: Any], name)
             let sessions = try XCTUnwrap(input["sessions"] as? [[String: Any]], name).map { raw in
@@ -61,8 +63,7 @@ final class NeedsYouTests: XCTestCase {
                     name: raw["name"] as? String ?? "",
                     status: raw["status"] as? String ?? "",
                     agentId: raw["agentId"] as? String,
-                    userId: raw["userId"] as? String,
-                    busy: raw["busy"] as? Bool ?? false
+                    userId: raw["userId"] as? String
                 )
             }
             let messages = try XCTUnwrap(input["messages"] as? [[String: Any]], name).map { raw in
@@ -76,25 +77,11 @@ final class NeedsYouTests: XCTestCase {
                     card: (raw["card"] as? [String: Any]).map(TreeMessageCard.init(object:))
                 )
             }
-            let pullRequests = (input["pullRequests"] as? [[String: Any]] ?? []).map { raw in
-                NeedsYou.PullRequestInput(
-                    id: raw["id"] as? String ?? "",
-                    rootSessionId: raw["rootSessionId"] as? String,
-                    number: raw["number"] as? Int ?? -1,
-                    title: raw["title"] as? String ?? "",
-                    state: raw["state"] as? String ?? "",
-                    checksState: raw["checksState"] as? String,
-                    basePullRequestId: raw["basePullRequestId"] as? String,
-                    createdAt: raw["createdAt"] as? String ?? ""
-                )
-            }
             let actual = NeedsYou.rows(
                 now: try XCTUnwrap((input["now"] as? NSNumber)?.doubleValue, name),
                 me: input["me"] as? String,
                 sessions: sessions,
                 messages: messages,
-                pullRequests: pullRequests,
-                mergeMode: input["mergeMode"] as? String,
                 groupChatIds: input["groupChatIds"] as? [String] ?? []
             ).map(json)
             let expected = try XCTUnwrap(entry["expected"] as? [Any], name)
@@ -132,58 +119,50 @@ final class NeedsYouTests: XCTestCase {
                     id: mirror.id, sessionId: mirror.sessionId, authorSessionId: mirror.authorSessionId,
                     body: mirror.body, createdAt: mirror.createdAt, answeredAt: mirror.answeredAt, card: mirror.card
                 ),
-            ],
-            mergeMode: nil
+            ]
         )
         XCTAssertEqual(rows.map(\.messageId), ["q2"])
         XCTAssertEqual(rows.map(\.sessionId), ["c1"])
     }
 
-    /// #EXP-1710 (merge-train.json NEEDS YOU): `auto` mode drops the ready
-    /// rows, `approval` keeps them. #EXP-2765: a held PR (bounces, a
-    /// person's Hold, a conflict on an offline device) is NO row in either
-    /// mode: it waits as its server-posted question card.
-    func testMergeTrainRows() throws {
-        let now = try XCTUnwrap(WireTimestamps.parse("2027-01-15T10:00:00.000Z")).timeIntervalSince1970 * 1000
-        let sessions = [
-            NeedsYou.SessionInput(id: "r1", rootId: "r1", name: "Palette", status: "idle", agentId: nil, userId: "me"),
+    /// #EXP-2779 + #EXP-2776 B: THE list's entries read each row's own
+    /// message; a card already answered while its digest still says it waits
+    /// (the stale digest that kept an answered plan in the list) is no entry.
+    func testEntriesDropACardTheDigestStillListsAsWaiting() throws {
+        let session = NeedsYou.SessionInput(id: "r1", rootId: "r1", name: "Palette", status: "idle", agentId: nil, userId: "me")
+        let plan = TreeMessageCard(object: ["kind": "plan", "title": "Ship it", "pages": [["title": "Ship it", "text": "Go."]]])
+        let question = TreeMessageCard(object: ["kind": "question", "question": "Which palette?", "options": ["A", "B"]])
+        // The digests: both cards still wait.
+        let digest = [
+            NeedsYou.MessageInput(
+                id: "p1", sessionId: "r1", authorSessionId: "r1", body: "", createdAt: "2027-01-15T07:00:00.000Z",
+                answeredAt: nil, card: plan
+            ),
+            NeedsYou.MessageInput(
+                id: "q1", sessionId: "r1", authorSessionId: "r1", body: "", createdAt: "2027-01-15T06:00:00.000Z",
+                answeredAt: nil, card: question
+            ),
         ]
-        func pr(_ id: String, _ number: Int, mergeState: String?) -> NeedsYou.PullRequestInput {
-            NeedsYou.PullRequestInput(
-                id: id, rootSessionId: "r1", number: number, title: "PR \(number)", state: "open",
-                checksState: "success", basePullRequestId: nil, createdAt: "2027-01-15T07:00:00.000Z",
-                mergeState: mergeState, mergeWait: mergeState == "checks" ? "approval" : nil
+        let rows = NeedsYou.rows(now: 1_800_000_000_000, me: "me", sessions: [session], messages: digest)
+        XCTAssertEqual(rows.map(\.messageId), ["p1", "q1"])
+        func full(_ id: String, _ card: TreeMessageCard, answeredAt: String?) -> TreeMessage {
+            TreeMessage(
+                id: id, sessionId: "r1", authorKind: "agent", authorId: nil, body: "", card: card,
+                answeredAt: answeredAt, consumedAt: nil, createdAt: "2027-01-15T07:00:00.000Z"
             )
         }
-        let prs = [
-            pr("ready", 10, mergeState: "checks"),
-            pr("stuck", 12, mergeState: "held"),
-            pr("person", 13, mergeState: "held"),
-            pr("offline", 14, mergeState: "conflict"),
-            pr("queued", 15, mergeState: "queued"),
+        // The full messages: the plan was approved already.
+        let messages = [
+            full("p1", plan, answeredAt: "2027-01-15T07:30:00.000Z"),
+            full("q1", question, answeredAt: nil),
         ]
-        let auto = NeedsYou.rows(now: now, me: "me", sessions: sessions, messages: [], pullRequests: prs, mergeMode: "auto")
-        XCTAssertEqual(auto, [])
-        let approval = NeedsYou.rows(
-            now: now, me: "me", sessions: sessions, messages: [], pullRequests: prs, mergeMode: "approval"
-        )
-        XCTAssertEqual(approval.map(\.messageId), ["ready"])
-        XCTAssertTrue(try XCTUnwrap(approval.first).needsApproval)
+        let entries = NeedsYou.entries(rows, messages: messages, ready: true)
+        XCTAssertEqual(entries.map(\.id), ["q1"])
+        guard case .question = try XCTUnwrap(entries.first?.card) else { return XCTFail("a question card") }
+        // Not read yet: the shell, loading until the read lands.
+        XCTAssertEqual(NeedsYou.entries(rows, messages: [], ready: false).map(\.loading), [true, true])
+        let unread = NeedsYou.entries(rows, messages: [], ready: true)
+        XCTAssertEqual(unread.map(\.loading), [false, false])
+        XCTAssertTrue(unread.allSatisfy { $0.card == nil })
     }
-
-    /// #EXP-2765: the styleguide's held row is the fixture's `specimen.heldCard`,
-    /// a question row titled by merge-train `heldCard`'s question, older than
-    /// every `cases[1]` row (newest first puts it last).
-    func testSpecimenHeldCard() throws {
-        let f = try fixture()
-        let held = try XCTUnwrap((f["specimen"] as? [String: Any])?["heldCard"] as? [String: Any])
-        XCTAssertEqual(held["kind"] as? String, NeedsYou.Kind.question.rawValue)
-        XCTAssertEqual(held["opens"] as? String, NeedsYou.Opens.card.rawValue)
-        XCTAssertEqual(held["title"] as? String, "Merge #14: Palette tokens for the chat list?")
-        let cases = try XCTUnwrap(f["cases"] as? [[String: Any]])
-        let rows = try XCTUnwrap(cases[1]["expected"] as? [[String: Any]])
-        let createdAt = try XCTUnwrap(held["createdAt"] as? String)
-        XCTAssertTrue(rows.allSatisfy { ($0["createdAt"] as? String ?? "") > createdAt })
-    }
-
 }

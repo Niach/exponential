@@ -152,8 +152,7 @@ final class HomeWidgetsPublisher {
         myIssues: asset(HomeWidgets.Icons.myIssues),
         needsYou: asset(HomeWidgets.Icons.needsYou),
         plan: asset(HomeWidgets.Icons.plan),
-        question: asset(HomeWidgets.Icons.question),
-        pr: asset(HomeWidgets.Icons.pr)
+        question: asset(HomeWidgets.Icons.question)
     )
 
     nonisolated private static func asset(_ concept: String) -> String {
