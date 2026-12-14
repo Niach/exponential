@@ -211,7 +211,7 @@ import tools.fastlane.screengrab.locale.LocaleTestRule
  *   sg_session-synced-tail · sg_chat-results · sg_session-details (#EXP-2295) · sg_plan-page · sg_annotate (#EXP-2740) · sg_needs-you · sg_results-tab ·
  *   sg_install-approval · sg_install-waiting (#EXP-1950) · sg_elicitation-card (#NEW-146) ·
  *   sg_add-server · sg_drafts · sg_composer-slash-menu · sg_session-slash-menu ·
- *   sg_settings-assistant-meeting · sg_settings-general · sg_settings-members ·
+ *   sg_settings-assistant-meeting · sg_settings-general · sg_settings-boards · sg_settings-members ·
  *   sg_settings-labels · sg_settings-repositories · sg_onboarding-join (EXP-1558) ·
  *   sg_repo (#EXP-1616; #EXP-2227 its Code tab) · sg_repo-runs · sg_repo-ci (#EXP-1617)
  *
@@ -1675,6 +1675,23 @@ class StyleguideScreenshotsTest {
             Espresso.pressBack()
             flow.waitFor(hasTestTag(SettingsNav.ROW_TEST_ID), NAV_TIMEOUT)
             flow.settle()
+        }
+
+        // --- sg_settings-boards (#EXP-2767): Team › Boards › the seeded board:
+        // its General band (Name, URL, Prefix), iOS parity.
+        step("settings-boards") {
+            if (ScreenshotFlow.anyRequested("sg_settings-boards")) {
+                openTeamSettingsPage("Boards", hasText(TEAM_BOARD_NAME, substring = true))
+                tapClearOfBar(hasTestTag("board-settings-row") and hasAnyDescendant(hasText(TEAM_BOARD_NAME, substring = true)))
+                flow.waitFor(hasTestTag("board-settings"), NAV_TIMEOUT)
+                flow.waitFor(hasTestTag("board-settings-prefix"), SYNC_TIMEOUT)
+                Espresso.closeSoftKeyboard()
+                flow.settle()
+                flow.screenshot("sg_settings-boards")
+                Espresso.pressBack()
+                flow.waitFor(hasTestTag(SettingsNav.PAGE_TEST_ID), NAV_TIMEOUT)
+                leaveTeamSettingsPage()
+            }
         }
 
         // --- sg_settings-general · -members · -labels · -repositories

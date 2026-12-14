@@ -88,6 +88,15 @@ internal fun updateBoardBranchInput(
     put("defaultBranch", defaultBranch?.let(::JsonPrimitive) ?: JsonNull)
 }
 
+/** #EXP-2767: `boards.update`'s name, slug and prefix (only the fields set are written). */
+@Serializable
+data class UpdateBoardInput(
+    val boardId: String,
+    val name: String? = null,
+    val slug: String? = null,
+    val prefix: String? = null,
+)
+
 /**
  * `boards.create` result: the new board's id (always present) plus the
  * full row when the server response decodes into a [BoardEntity] (the server
@@ -196,6 +205,18 @@ class BoardsApi @Inject constructor(
             path = "boards.update",
             input = updateBoardBranchInput(boardId, defaultBranch),
             inputSerializer = JsonElement.serializer(),
+        )
+
+    /**
+     * #EXP-2767 (renames.json): `boards.update {boardId, name?, slug?, prefix?}`
+     * (owner-only for slug and prefix); a taken slug or prefix = CONFLICT.
+     */
+    suspend fun update(accountId: String, input: UpdateBoardInput) =
+        trpc.mutationUnit(
+            accountId,
+            path = "boards.update",
+            input = input,
+            inputSerializer = UpdateBoardInput.serializer(),
         )
 
     /** `boards.listArchived` (owner-only). */
