@@ -6,13 +6,12 @@ import SwiftUI
 /// #FEED-191 NEEDS YOU, the phone's page (needs-you.json THE LIST): pushed from
 /// the Chats list's first row, the page header with the back control (the
 /// Archived page's), one reading column of THE inbox page's rows, over
-/// every team. A press opens the chat by the row's `opens`. #EXP-1710: a stuck
-/// PR's Button sm row runs Retry (= Resume), Merge now (owners, THE
-/// `merge-now-pr` alert, `titleStack` in an open stack) and Close PR
-/// (close-pr.json's confirm); an `approval` ready PR's press is Needs
-/// approval (THE pill's plain or stack confirm; Merge queues it, Cancel
-/// leaves the row), never the chat. #FEED-298 (needs-you.json DISMISS): a
-/// plan's or question's Dismiss runs THE answer path (`dismissed: true`).
+/// every team. A press opens the chat by the row's `opens`. #EXP-1710: an
+/// `approval` ready PR's press is Needs approval (THE pill's plain or stack
+/// confirm; Merge queues it, Cancel leaves the row), never the chat.
+/// #EXP-2765: a held PR is no row of its own but its question card.
+/// #FEED-298 (needs-you.json DISMISS): a plan's or question's Dismiss runs
+/// THE answer path (`dismissed: true`).
 struct NeedsYouPage: View {
     @Environment(AppDependencies.self) private var deps
     @Environment(SessionListsModel.self) private var lists
@@ -23,15 +22,7 @@ struct NeedsYouPage: View {
 
     /// The clock the ages read.
     @State private var now = Date()
-    @State private var mergeNowTarget: MergeNowTarget?
     @State private var approveTarget: NeedsApprovalTarget?
-    @State private var closeTarget: CloseTarget?
-
-    private struct CloseTarget: Identifiable {
-        let pullRequestId: String
-        let linkedIssues: Int
-        var id: String { pullRequestId }
-    }
 
     private var actions: MergeTrainActions {
         MergeTrainActions(deps: deps, accountId: accountId, toaster: toaster)
@@ -55,7 +46,6 @@ struct NeedsYouPage: View {
                             Task { pushRoute(await AppRoute.openingNeedsYou(row, accountId: accountId, deps: deps)) }
                         }
                     },
-                    onAction: { row, action in run(action, on: row) },
                     onDismiss: dismiss,
                     teamOf: { row in
                         teamState.team(lists.chatRoots[row.rootId]?.teamId)
@@ -72,31 +62,11 @@ struct NeedsYouPage: View {
             }
         }
         .pageHeader(NeedsYou.Copy.entry, pushed: true)
-        .mergeNowConfirm(target: $mergeNowTarget) { target in
-            actions.mergeNow(pullRequestId: target.pullRequestId)
-        }
         .needsApprovalConfirm(target: $approveTarget) { target in
             actions.approve(
                 pullRequestId: target.stackConfirm?.throughId ?? target.pullRequestId,
                 stack: target.stackConfirm != nil
             )
-        }
-        .background {
-            Color.clear
-                .frame(width: 0, height: 0)
-                .allowsHitTesting(false)
-                .glassAlert(item: $closeTarget) { target in
-                    GlassAlert(
-                        title: ClosePrCopy.title,
-                        message: ClosePrCopy.message(otherLinkedIssues: max(target.linkedIssues - 1, 0)),
-                        actions: [
-                            GlassAlertAction(PullRequestStack.cancelLabel, role: .outline, isCancel: true, id: "cancel") {},
-                            GlassAlertAction(ClosePrCopy.confirm, role: .destructive, id: "close-pr") {
-                                actions.close(pullRequestId: target.pullRequestId)
-                            },
-                        ]
-                    )
-                }
         }
         .task {
             while !Task.isCancelled {
@@ -111,7 +81,6 @@ struct NeedsYouPage: View {
     private struct Found {
         let pullRequest: PullRequestEntity
         let stackConfirm: PullRequestStack.Confirm?
-        let mergeNow: MergeNowTarget
         let linkedIssues: Int
     }
 
@@ -126,7 +95,6 @@ struct NeedsYouPage: View {
                 return Found(
                     pullRequest: pr,
                     stackConfirm: pr.isOpen ? PullRequestStack.stackConfirm(pr, in: team) : nil,
-                    mergeNow: MergeNowTarget(pr, pool: team),
                     linkedIssues: links
                 )
             }
@@ -164,20 +132,6 @@ struct NeedsYouPage: View {
             }
         }
     }
-
-    /// A stuck row's buttons.
-    private func run(_ action: MergeTrain.StuckRow.Action, on row: NeedsYou.Row) {
-        switch action {
-        case .retry, .resume:
-            actions.hold(pullRequestId: row.messageId, hold: false)
-        case .mergeNow:
-            load(row) { found in mergeNowTarget = found.mergeNow }
-        case .closePr:
-            load(row) { found in
-                closeTarget = CloseTarget(pullRequestId: found.pullRequest.id, linkedIssues: found.linkedIssues)
-            }
-        }
-    }
 }
 
 /// THE list in its scroll; a pure painter (the `needs-you`,
@@ -189,7 +143,6 @@ struct NeedsYouPageContent<Band: View>: View {
     var waitingCode: String?
     var pendingInstalls = 0
     let onOpen: (NeedsYou.Row) -> Void
-    var onAction: ((NeedsYou.Row, MergeTrain.StuckRow.Action) -> Void)?
     var onDismiss: ((NeedsYou.Row) -> Void)?
     var teamOf: (NeedsYou.Row) -> ChatRowTeam? = { _ in nil }
     @ViewBuilder var band: () -> Band
@@ -207,7 +160,7 @@ struct NeedsYouPageContent<Band: View>: View {
                         band()
                     }
                     if !rows.isEmpty {
-                        NeedsYouList(rows: rows, onOpen: onOpen, onAction: onAction, onDismiss: onDismiss, teamOf: teamOf)
+                        NeedsYouList(rows: rows, onOpen: onOpen, onDismiss: onDismiss, teamOf: teamOf)
                     }
                 }
                 .padding(.horizontal, 16)
@@ -220,7 +173,7 @@ struct NeedsYouPageContent<Band: View>: View {
 }
 
 extension NeedsYouPageContent where Band == EmptyView {
-    init(rows: [NeedsYou.Row], onOpen: @escaping (NeedsYou.Row) -> Void, onAction: ((NeedsYou.Row, MergeTrain.StuckRow.Action) -> Void)? = nil) {
-        self.init(rows: rows, onOpen: onOpen, onAction: onAction) { EmptyView() }
+    init(rows: [NeedsYou.Row], onOpen: @escaping (NeedsYou.Row) -> Void) {
+        self.init(rows: rows, onOpen: onOpen) { EmptyView() }
     }
 }

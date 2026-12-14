@@ -949,35 +949,17 @@ struct PlanPageSpecimenScreen: View {
 }
 
 /// #FEED-191 `needs-you` (needs-you.json `cases[1]`, hardcoded ×4): the phone
-/// entry row, then THE list. #EXP-1710: ONE stuck PR row (merge-train
-/// `stuckRow` cases[0]: `Auto-merge stuck on #12`, `3 bounces`, Retry ·
-/// Merge now · Close PR) under `cases[1]`'s rows, drawn by the real row.
+/// entry row, then THE list. #EXP-2765: `cases[1]`'s rows, then
+/// `specimen.heldCard` (a held PR's server-posted question card: a plain
+/// question row with its Dismiss; newest first puts it last); no PR row.
 struct NeedsYouSpecimens: View {
-    private static let stuck = MergeTrain.stuckRow(
-        number: 12, state: "held", holdReason: "bounces", deviceOfflineSince: nil,
-        now: WireTimestamps.parse("2027-01-15T10:00:00.000Z") ?? Date(), owner: true
-    )
-
-    /// #EXP-2739: a person's Hold (`Waiting for you on #14`, `On hold`,
-    /// Resume auto-merge · Merge now · Close PR), above the stuck row.
-    private static let held = MergeTrain.stuckRow(
-        number: 14, state: "held", holdReason: "person", deviceOfflineSince: nil,
-        now: WireTimestamps.parse("2027-01-15T10:00:00.000Z") ?? Date(), owner: true
-    )
-
-    private static let rows = decisions + (held.map { held in
-        [NeedsYou.Row(
-            messageId: "pr14", sessionId: "r2", rootId: "r2", kind: .pr, opens: .results,
-            title: held.title, chat: "Palette", meta: held.meta, age: "2h",
-            createdAt: "2027-01-15T06:00:00.000Z", actions: held.actions, number: 14
-        )]
-    } ?? []) + (stuck.map { stuck in
-        [NeedsYou.Row(
-            messageId: "pr12", sessionId: "r2", rootId: "r2", kind: .pr, opens: .results,
-            title: stuck.title, chat: "Palette", meta: stuck.meta, age: "3h",
-            createdAt: "2027-01-15T05:00:00.000Z", actions: stuck.actions, number: 12
-        )]
-    } ?? [])
+    private static let rows = decisions + [
+        NeedsYou.Row(
+            messageId: "h14", sessionId: "r2", rootId: "r2", kind: .question, opens: .card,
+            title: "Merge #14: Palette tokens for the chat list?", chat: "Palette", meta: "", age: "2h",
+            createdAt: "2027-01-15T06:00:00.000Z"
+        ),
+    ]
 
     private static let decisions = [
         NeedsYou.Row(
@@ -997,7 +979,7 @@ struct NeedsYouSpecimens: View {
             AppBackground()
             VStack(alignment: .leading, spacing: 16) {
                 NeedsYouEntryRow(count: Self.rows.count)
-                NeedsYouList(rows: Self.rows, onOpen: { _ in }, onAction: { _, _ in }, onDismiss: { _ in })
+                NeedsYouList(rows: Self.rows, onOpen: { _ in }, onDismiss: { _ in })
             }
             .padding(16)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
