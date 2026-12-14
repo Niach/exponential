@@ -407,7 +407,7 @@ describe.skipIf(!ready.ok)(`EXP-1709: the merge train worker`, () => {
     await expect(verifyHeldCard(all[0]!.card, { answers: [`Keep holding`] }, null)).rejects.toThrow(/person's to answer/)
     // A person's Resume, as sessions.answer does: verified, stamped, done.
     const verdict = await verifyHeldCard(all[0]!.card, { answers: [`Resume auto-merge`] }, w.owner)
-    await db.update(messages).set({ answeredAt: new Date(), card: { ...(all[0]!.card as object), answers: [`Resume auto-merge`], answeredBy: w.owner } }).where(eq(messages.id, all[0]!.id))
+    await db.update(messages).set({ answeredAt: new Date(), card: { ...(all[0]!.card as object), answers: [`Resume auto-merge`], answeredBy: w.owner } as never }).where(eq(messages.id, all[0]!.id))
     await performHeldCard(verdict, w.owner)
     await worker.drainMergeTrainEdges()
     expect((await prRow(a)).mergeState).not.toBe(`held`)
@@ -446,7 +446,7 @@ describe.skipIf(!ready.ok)(`EXP-1709: the merge train worker`, () => {
     expect(all.at(-1)!.sessionId).toBe(w.chat)
     expect(all.at(-1)!.answeredAt).toBeNull()
     // A person's Keep holding: nothing for a week.
-    await db.update(messages).set({ answeredAt: new Date(), card: { ...(all.at(-1)!.card as object), answers: [`Keep holding`], answeredBy: w.owner } }).where(eq(messages.id, all.at(-1)!.id))
+    await db.update(messages).set({ answeredAt: new Date(), card: { ...(all.at(-1)!.card as object), answers: [`Keep holding`], answeredBy: w.owner } as never }).where(eq(messages.id, all.at(-1)!.id))
     expect(await held.reconcileHeldCards(new Date(), { teamIds: [w.teamId] })).toBe(0)
     expect(await held.reconcileHeldCards(new Date(Date.now() + 8 * 24 * 3_600_000), { teamIds: [w.teamId] })).toBe(1)
     all = await cards()
