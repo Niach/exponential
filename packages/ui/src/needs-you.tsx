@@ -18,16 +18,14 @@ import { conceptIcon } from "./icons.generated"
 //   NeedsYouList      one reading column of THE inbox page's ListRow, else
 //                     THE EmptyState; a row's actions under its meta
 //   NeedsYouEntryRow  the phones' first row of Chats (the Archived row's box)
-//   NeedsYouStuckButtons  a row's THE Button sm row: a plan's or question's
-//                     Dismiss (#FEED-298; #EXP-2765: no stuck PR row any more)
+//   NeedsYouActions   a row's THE Button sm row: Dismiss (#FEED-298)
 //   NeedsYouSpecimen  (./needs-you-specimen) the styleguide's `needs-you`
 
 const NEEDS_YOU_TONE = `text-yellow-400`
 const EntryIcon = conceptIcon(`nav-needs-you`)
 const PlanIcon = conceptIcon(WAITING_CARDS_ICONS.plan as Parameters<typeof conceptIcon>[0])
 const QuestionIcon = conceptIcon(WAITING_CARDS_ICONS.question as Parameters<typeof conceptIcon>[0])
-const PrIcon = conceptIcon(`pr-open`)
-const GLYPHS = { plan: PlanIcon, question: QuestionIcon, pr: PrIcon } as const
+const GLYPHS = { plan: PlanIcon, question: QuestionIcon } as const
 
 export function NeedsYouList<Row extends NeedsYouRow>({
   rows,
@@ -40,8 +38,7 @@ export function NeedsYouList<Row extends NeedsYouRow>({
   onOpen?: (row: Row) => void
   /** #EXP-2027: a row's team mark on the cross-team list, else null. */
   teamOf?: (row: Row) => RowTeam | null
-  /** #EXP-1710: a row's THE Button sm row under its meta (a stuck PR's
-   *  Retry / Merge now / Close PR); null = none. */
+  /** A row's THE Button sm row under its meta; null = none. */
   actions?: (row: Row) => ReactNode
   className?: string
 }) {
@@ -122,13 +119,12 @@ const ACTION_LABELS: Record<NeedsYouAction, string> = {
   dismiss: WAITING_CARDS_COPY.dismiss,
 }
 
-/** #FEED-298: the actions of a plan / question row (a PR row's are its own). */
+/** #FEED-298: the actions of a row. */
 export const NEEDS_YOU_CARD_ACTIONS: readonly NeedsYouAction[] = [`dismiss`]
 
 /** #FEED-298: a plan's or question's Dismiss as THE Button sm row under its
- *  meta (#EXP-2765: the stuck PR row's buttons are gone). A press never
- *  opens the row. `children` = the caller's dialogs. */
-export function NeedsYouStuckButtons<A extends NeedsYouAction>({
+ *  meta. A press never opens the row. `children` = the caller's dialogs. */
+export function NeedsYouActions<A extends NeedsYouAction>({
   actions,
   onAction,
   disabled,

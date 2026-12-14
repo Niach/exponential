@@ -11,7 +11,6 @@ import { planPreviewText } from "./plan-card"
 import { resultAge } from "./results-tab"
 import type { TreeMessage } from "./session-tree"
 import { cardState } from "./waiting-cards"
-import type { TeamMergeMode } from "./merge-train"
 
 export const NEEDS_YOU_COPY = fixture.copy
 export const NEEDS_YOU_TEST_IDS = fixture.testIds
@@ -24,8 +23,6 @@ export interface NeedsYouSessionInput {
   status: string
   agentId: string | null
   userId: string | null
-  /** #EXP-1699: the session works now (a PR row waits on a person only when none does). */
-  busy?: boolean
 }
 
 export interface NeedsYouMessageInput {
@@ -39,27 +36,14 @@ export interface NeedsYouMessageInput {
   card: Record<string, unknown> | null
 }
 
-/** #EXP-1699: the pull requests shape's row, as far as the fold reads it. */
-export interface NeedsYouPullRequestInput {
-  id: string
-  rootSessionId: string | null
-  number: number
-  title: string
-  state: string
-  checksState: string | null
-  basePullRequestId: string | null
-  createdAt: string
-}
-
 export interface NeedsYouRow {
-  /** The waiting card's message (the origin's for a mirror it may read), or the PR's id. */
+  /** The waiting card's message (the origin's for a mirror it may read). */
   messageId: string
   sessionId: string
   rootId: string
-  kind: `plan` | `question` | `pr`
-  /** `plan` = the chat's Plan tab; `card` = its card in the Conversation;
-   *  `results` = its Results tab; `chat` = an agent conversation. */
-  opens: `plan` | `card` | `results` | `chat`
+  kind: `plan` | `question`
+  /** `plan` = the chat's Plan tab; `card` = its card in the Conversation. */
+  opens: `plan` | `card`
   title: string
   chat: string
   meta: string
@@ -132,50 +116,12 @@ function rowOf(
   }
 }
 
-/** #EXP-1699: the PRs ready to merge (`prCases`). */
-function pullRequestRows(input: {
-  now: number
-  me: string | null
-  sessions: readonly NeedsYouSessionInput[]
-  pullRequests: readonly NeedsYouPullRequestInput[]
-  groupChatIds?: readonly string[]
-}): NeedsYouRow[] {
-  const sessions = new Map(input.sessions.map((session) => [session.id, session]))
-  const live = new Set(input.pullRequests.filter((pr) => pr.state === `open` || pr.state === `draft`).map((pr) => pr.id))
-  const working = new Set(input.sessions.filter((session) => session.busy === true).map((session) => session.rootId))
-  return input.pullRequests.flatMap((pr): NeedsYouRow[] => {
-    const root = pr.rootSessionId ? sessions.get(pr.rootSessionId) : undefined
-    if (!root || pr.state !== `open` || pr.checksState !== `success`) return []
-    if (root.agentId !== null && root.userId !== input.me && !input.groupChatIds?.includes(root.id)) return []
-    if (working.has(root.id) || (pr.basePullRequestId !== null && live.has(pr.basePullRequestId))) return []
-    return [
-      {
-        messageId: pr.id,
-        sessionId: root.id,
-        rootId: root.id,
-        kind: `pr`,
-        opens: root.agentId === null ? `results` : `chat`,
-        title: pr.title,
-        chat: root.name,
-        meta: `#${pr.number}`,
-        age: resultAge(ms(pr.createdAt), input.now),
-        createdAt: pr.createdAt,
-      },
-    ]
-  })
-}
-
-/** THE fold: one row per waiting card, once, plus (#EXP-1699) the PRs ready to
- *  merge under them, each newest first. */
+/** THE fold: one row per waiting card, once, newest first (#EXP-2776: never a PR). */
 export function needsYou(input: {
   now: number
   me: string | null
   sessions: readonly NeedsYouSessionInput[]
   messages: readonly NeedsYouMessageInput[]
-  pullRequests?: readonly NeedsYouPullRequestInput[]
-  /** #EXP-1710: the team's contract teamMergeMode; `auto` = no PR waits for
-   *  a person (merge-train.json NEEDS YOU), so no ready rows. */
-  mergeMode?: TeamMergeMode | null
   /** #EXP-1990 (agent-settings.json `groupChat`): the roots that are a team
    *  agent's group chat (`agents.groupChatId`): they count for every member. */
   groupChatIds?: readonly string[]
@@ -208,19 +154,7 @@ export function needsYou(input: {
     waitingIn.add(row.sessionId)
     rows.set(row.messageId, row)
   }
-  return [
-    ...rows.values(),
-    ...(input.mergeMode === `auto`
-      ? []
-      : pullRequestRows({
-          now: input.now,
-          me: input.me,
-          sessions: input.sessions,
-          pullRequests: input.pullRequests ?? [],
-        })),
-  ].sort(
-    (a, b) =>
-      Number(a.kind === `pr`) - Number(b.kind === `pr`) ||
-      ms(b.createdAt) - ms(a.createdAt) || (a.messageId < b.messageId ? 1 : a.messageId > b.messageId ? -1 : 0)
+  return [...rows.values()].sort(
+    (a, b) => ms(b.createdAt) - ms(a.createdAt) || (a.messageId < b.messageId ? 1 : a.messageId > b.messageId ? -1 : 0)
   )
 }

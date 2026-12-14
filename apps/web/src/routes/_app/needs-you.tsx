@@ -3,7 +3,7 @@ import { createFileRoute, useNavigate, useRouter } from "@tanstack/react-router"
 import type { NeedsYouRow } from "@exp/domain-contract/needs-you"
 import { NEEDS_YOU_TITLE } from "@/lib/route-copy"
 import { FAB_CLEARANCE_CLASS, MobileDetailHeader, NeedsYouList, SkeletonRows, useIsMobile } from "@exp/ui"
-import { NeedsYouRowActions, useNeedsYouPress } from "@/components/needs-you-row-actions"
+import { NeedsYouRowActions } from "@/components/needs-you-row-actions"
 import { PushedTitle } from "@/components/team/mobile-page-header"
 import { useMemberTeams } from "@/components/home/use-member-teams"
 import { useCrossTeamNeedsYou, useOpenNeedsYouIn, type CrossTeamNeedsYouRow } from "@/hooks/use-needs-you"
@@ -14,7 +14,7 @@ import { useInstallTrust } from "@/lib/enet/use-install-trust"
 // #EXP-2027 (sidebar-tree.json ROOT `needs-you`): the TEAM-LESS Needs you page
 // (#FEED-191 needs-you.json; wide: the content card, no header; phones: pushed
 // from Chats under the detail header, #EXP-2109): every
-// member team's plans, questions and ready PRs, each row opening in its own
+// member team's plans and questions, each row opening in its own
 // team (the viewer's Assistant's in the default team).
 
 export const Route = createFileRoute(`/_app/needs-you`)({
@@ -38,8 +38,6 @@ function NeedsYouRoute() {
     },
     [openIn, memberTeams.byId, defaultTeamSlug]
   )
-  // #EXP-1710: an `approval` ready PR row's press = Needs approval.
-  const press = useNeedsYouPress(open)
   // #EXP-1950: the installs waiting for this install's approval sit on top;
   // this install waiting itself shows its code.
   const installTrust = useInstallTrust()
@@ -60,7 +58,7 @@ function NeedsYouRoute() {
         ) : rows.length === 0 && (installTrust.rows.length > 0 || installTrust.status === `waiting`) ? null : (
           <NeedsYouList
             rows={rows}
-            onOpen={press.press}
+            onOpen={open}
             actions={(row) => <NeedsYouRowActions row={row} />}
             teamOf={(row) => {
               const team = memberTeams.byId.get((row as CrossTeamNeedsYouRow).teamId ?? ``)
@@ -68,7 +66,6 @@ function NeedsYouRoute() {
             }}
           />
         )}
-        {press.dialog}
       </div>
     </div>
   )

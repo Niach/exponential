@@ -4,31 +4,19 @@ import { useNavigate } from "@tanstack/react-router"
 import { needsYou, type NeedsYouMessageInput, type NeedsYouRow, type NeedsYouSessionInput } from "@exp/domain-contract/needs-you"
 import { needsYouCounts } from "@exp/domain-contract/nav-badges"
 import { DECISION_CARD_COPY, decisionCountsLine } from "@exp/domain-contract/decision-card"
-import type { TeamMergeMode } from "@exp/domain-contract/merge-train"
-import { useLiveQuery } from "@tanstack/react-db"
-import { pullRequestCollection, sessionCollection, teamCollection } from "@/lib/collections"
+import { sessionCollection } from "@/lib/collections"
 import { useNow } from "@/hooks/use-now"
 import { useAgents, useDigestMessages, useSessionTitles, useTeamSessions } from "@/hooks/use-session-tree"
 import { useGroupChatIds, useTeamAgentRows } from "@/hooks/use-agent-row"
 import { sessionTarget } from "@/lib/session-back"
 import { useInstallTrust } from "@/lib/enet/use-install-trust"
-import { type PullRequestRow, type SessionRow, type TreeMessage } from "@/lib/session-tree"
+import { type SessionRow, type TreeMessage } from "@/lib/session-tree"
 
 // #FEED-191 NEEDS YOU (fixtures/needs-you.json): every plan and question
-// waiting on the viewer and (#EXP-1699) every PR ready to merge, the contract's
-// `needsYou()` over the team's conversation DIGESTS (never a transcript:
-// EXP-1380), sessions and pull requests. A session
-// is named by THE session title (the chat list's), an agent conversation by its
+// waiting on the viewer (#EXP-2776: never a PR), the contract's `needsYou()`
+// over the team's conversation DIGESTS (never a transcript: EXP-1380) and
+// sessions. A session is named by THE session title (the chat list's), an agent conversation by its
 // agent.
-// #EXP-2765 (needs-you.json): a PR waiting for a person (merge-train
-// `stuckRow`) is no row of its own any more: the server posts its question
-// card, a plain `question` row. An `approval`-mode ready row carries its PR:
-// its press is Needs approval (THE pill's confirm), never the chat.
-
-/** A Needs you row; an `approval` ready PR's carries its PR to approve. */
-export type NeedsYouListRow = NeedsYouRow & {
-  approve?: PullRequestRow
-}
 
 const iso = (value: unknown): string => {
   const at = value instanceof Date ? value : new Date(value as string)
@@ -40,7 +28,7 @@ const isWaitingKind = (card: { kind?: unknown } | null | undefined) =>
 
 /** #EXP-2027: a Needs you row of the team-less page, with its team (null =
  *  the viewer's Assistant's, whose home is their personal team). */
-export type CrossTeamNeedsYouRow = NeedsYouListRow & { teamId: string | null }
+export type CrossTeamNeedsYouRow = NeedsYouRow & { teamId: string | null }
 
 /** #EXP-2027 (sidebar-tree.json ROOT `needs-you`): EVERY member team's Needs
  *  you rows and the
@@ -60,16 +48,9 @@ export function useCrossTeamNeedsYou(
   const { rows: sessions, isReady: sessionsReady } = useTeamSessions(scope)
   const { agents } = useAgents(teamIds, me)
   const { messages, isReady: digestsReady } = useDigestMessages({ teamIds: scope })
-  const { data: prRows } = useLiveQuery((query) => query.from({ prs: pullRequestCollection }))
-  const { data: teamRows } = useLiveQuery((query) => query.from({ teams: teamCollection }))
   const now = useNow(60_000).getTime()
   const inputs = useMemo(() => waitingInputs(messages), [messages])
   const groupChatIds = useGroupChatIds()
-  const pullRequests = useMemo(
-    () => ((prRows ?? []) as PullRequestRow[]).filter((pr) => teamIds.includes(pr.teamId)),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [prRows, key]
-  )
 
   const byId = useMemo(() => new Map(sessions.map((row) => [row.id, row])), [sessions])
   const titled = useMemo(() => {
@@ -84,39 +65,28 @@ export function useCrossTeamNeedsYou(
       add(message.sessionId)
       add(message.card?.sessionId)
     }
-    for (const pr of pullRequests) add(pr.rootSessionId)
     return [...ids]
       .sort()
       .map((id) => byId.get(id))
       .filter((row): row is SessionRow => row !== undefined)
-  }, [inputs, pullRequests, byId])
+  }, [inputs, byId])
   const { titles } = useSessionTitles(titled)
 
   const rows = useMemo(() => {
     const agentNames = new Map(agents.map((agent) => [agent.agentId, agent.name]))
     const nameOf = (row: SessionRow) =>
       (row.agentId ? agentNames.get(row.agentId) : undefined) ?? titles.get(row.id) ?? row.title ?? ``
-    const modes = new Map(((teamRows ?? []) as { id: string; mergeMode?: string | null }[]).map((t) => [t.id, t.mergeMode]))
-    const all = crossTeamRows({
+    return crossTeamRows({
       teamIds,
       sessions,
       nameOf,
       messages: inputs,
-      pullRequests,
-      modes,
       now,
       me: me ?? null,
       groupChatIds,
     })
-    // needs-you.json across the teams: plans and questions on top, then the
-    // PR rows, each group newest first.
-    return all.sort(
-      (left, right) =>
-        Number(left.kind === `pr`) - Number(right.kind === `pr`) ||
-        Date.parse(right.createdAt) - Date.parse(left.createdAt)
-    )
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sessions, agents, titles, inputs, pullRequests, teamRows, now, me, key, groupChatIds])
+  }, [sessions, agents, titles, inputs, now, me, key, groupChatIds])
 
   return { rows, isReady: sessionsReady && digestsReady }
 }
@@ -150,20 +120,18 @@ function waitingInputs(messages: readonly TreeMessage[]): NeedsYouMessageInput[]
     }))
 }
 
-/** ONE team's Needs you rows, pure: `needsYou()` + the
- *  approval PRs over its sessions, waiting messages and PRs. */
+/** The Needs you rows, pure: `needsYou()` over the sessions and their
+ *  waiting messages. */
 export function needsYouListRows(input: {
   sessions: readonly SessionRow[]
   nameOf: (row: SessionRow) => string
   messages: readonly NeedsYouMessageInput[]
-  pullRequests: readonly PullRequestRow[]
   now: number
   me: string | null
-  mergeMode: TeamMergeMode
   /** #EXP-1990: the team agents' group chats (they count for every member). */
   groupChatIds?: readonly string[]
-}): NeedsYouListRow[] {
-  const { sessions, pullRequests, now, me, mergeMode } = input
+}): NeedsYouRow[] {
+  const { sessions, now, me } = input
   const sessionInputs: NeedsYouSessionInput[] = sessions.map((row) => ({
     id: row.id,
     rootId: row.rootId ?? row.id,
@@ -171,65 +139,35 @@ export function needsYouListRows(input: {
     status: row.status,
     agentId: row.agentId ?? null,
     userId: row.userId ?? null,
-    busy: row.busy === true,
   }))
-  const base = needsYou({
+  return needsYou({
     now,
     me,
     sessions: sessionInputs,
     messages: [...input.messages],
-    pullRequests: pullRequests.map((pr) => ({
-      id: pr.id,
-      rootSessionId: pr.rootSessionId ?? null,
-      number: pr.number,
-      title: pr.title ?? ``,
-      state: pr.state,
-      checksState: (pr.checksState as string | null) ?? null,
-      basePullRequestId: pr.basePullRequestId ?? null,
-      createdAt: iso(pr.createdAt),
-    })),
-    mergeMode,
     groupChatIds: input.groupChatIds,
   }).map((row) => (row.kind === `plan` ? { ...row, meta: planCountsMeta(input.messages, row.messageId) } : row))
-  return withApprovals(base, pullRequests, mergeMode)
 }
 
 /** nav-badges.json NEEDS YOU: THE rows over every member team and the
  *  Assistant's home in ONE read (an ask mirrored into the Assistant's chat is
- *  its origin's row), each with its session's team (null = the Assistant's).
- *  The PR rows fold per team: the merge mode is the team's. */
+ *  its origin's row), each with its session's team (null = the Assistant's). */
 export function crossTeamRows(input: {
   teamIds: readonly string[]
   /** Every member team's sessions and the Assistant's home's. */
   sessions: readonly SessionRow[]
   nameOf: (row: SessionRow) => string
   messages: readonly NeedsYouMessageInput[]
-  pullRequests: readonly PullRequestRow[]
-  modes: ReadonlyMap<string, string | null | undefined>
   now: number
   me: string | null
   groupChatIds: readonly string[]
 }): CrossTeamNeedsYouRow[] {
-  const { teamIds, sessions, pullRequests, modes, ...shared } = input
+  const { teamIds, sessions, ...shared } = input
   const teamOf = new Map(sessions.map((row) => [row.id, row.teamId]))
-  const decisions = needsYouListRows({ ...shared, sessions, pullRequests: [], mergeMode: `auto` }).map(
-    (row): CrossTeamNeedsYouRow => {
-      const teamId = teamOf.get(row.sessionId)
-      return { ...row, teamId: teamId && teamIds.includes(teamId) ? teamId : null }
-    }
-  )
-  const prs = teamIds.flatMap((teamId): CrossTeamNeedsYouRow[] => {
-    const own = pullRequests.filter((pr) => pr.teamId === teamId)
-    if (own.length === 0) return []
-    return needsYouListRows({
-      ...shared,
-      sessions: sessions.filter((row) => row.teamId === teamId),
-      messages: [],
-      pullRequests: own,
-      mergeMode: (modes.get(teamId) ?? `auto`) as TeamMergeMode,
-    }).map((row) => ({ ...row, teamId }))
+  return needsYouListRows({ ...shared, sessions }).map((row): CrossTeamNeedsYouRow => {
+    const teamId = teamOf.get(row.sessionId)
+    return { ...row, teamId: teamId && teamIds.includes(teamId) ? teamId : null }
   })
-  return [...decisions, ...prs]
 }
 
 /** #FEED-232 (nav-badges.json `needsYouCases`): the Needs you total (the
@@ -249,8 +187,6 @@ export function useNeedsYouCounts(
   )
   const { rows: sessions } = useTeamSessions(scope)
   const { messages } = useDigestMessages({ teamIds: scope })
-  const { data: prRows } = useLiveQuery((query) => query.from({ prs: pullRequestCollection }))
-  const { data: teamRows } = useLiveQuery((query) => query.from({ teams: teamCollection }))
   const now = useNow(60_000).getTime()
   const inputs = useMemo(() => waitingInputs(messages), [messages])
   const groupChatIds = useGroupChatIds()
@@ -264,8 +200,6 @@ export function useNeedsYouCounts(
       sessions,
       nameOf: () => ``,
       messages: inputs,
-      pullRequests: (prRows ?? []) as PullRequestRow[],
-      modes: new Map(((teamRows ?? []) as { id: string; mergeMode?: string | null }[]).map((t) => [t.id, t.mergeMode])),
       now,
       me: me ?? null,
       groupChatIds,
@@ -273,35 +207,19 @@ export function useNeedsYouCounts(
     const counts = needsYouCounts({ rows, teams: teamIds, installs })
     return { total: counts.total }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sessions, inputs, prRows, teamRows, now, me, teamIds.join(`,`), groupChatIds, installs])
-}
-
-/** #EXP-1710: in `approval` mode a ready PR row (kind `pr`) carries
- *  its PR, whose press asks THE pill's Needs approval confirm. */
-export function withApprovals(
-  rows: readonly NeedsYouListRow[],
-  pullRequests: readonly PullRequestRow[],
-  mergeMode: TeamMergeMode
-): NeedsYouListRow[] {
-  if (mergeMode !== `approval`) return rows as NeedsYouListRow[]
-  const byId = new Map(pullRequests.map((pr) => [pr.id, pr]))
-  return rows.map((row) => {
-    const pr = row.kind === `pr` ? byId.get(row.messageId) : undefined
-    return pr ? { ...row, approve: pr } : row
-  })
+  }, [sessions, inputs, now, me, teamIds.join(`,`), groupChatIds, installs])
 }
 
 /** Where a row opens, pure (fixture `opens`): a plan = plan-page.json's deep
  *  link, which lands on the Plan tab of its chat; a card = its CHAT's
  *  Conversation (a child's card surfaces there too) with `?card=`, which
- *  scrolls to it the way THE waiting chip does; a PR = the Results tab, which
- *  holds the PR block; `chat` = an agent conversation, which has no such tab. */
+ *  scrolls to it the way THE waiting chip does. */
 export function needsYouDestination(
   row: Pick<NeedsYouRow, `messageId` | `sessionId` | `rootId` | `opens`>,
   teamSlug: string,
   lookup: Parameters<typeof sessionTarget>[1],
   me: string | null
-): { to: string; params: Record<string, string>; search?: { card: string } | { tab: `results` } } {
+): { to: string; params: Record<string, string>; search?: { card: string } } {
   if (row.opens === `plan`) {
     return {
       to: `/t/$teamSlug/sessions/$sessionId/plan/$messageId`,
@@ -309,12 +227,7 @@ export function needsYouDestination(
     }
   }
   const target = sessionTarget(row.rootId, lookup, me, isGroupChatRoot)
-  const search =
-    row.opens === `card`
-      ? { search: { card: row.messageId } }
-      : row.opens === `results`
-        ? { search: { tab: `results` as const } }
-        : {}
+  const search = { search: { card: row.messageId } }
   if (target.to === `agent`) {
     return { to: `/t/$teamSlug/agents/$agentId`, params: { teamSlug, agentId: target.agentId }, ...search }
   }
