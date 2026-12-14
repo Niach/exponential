@@ -293,6 +293,27 @@ final class StyleguideScreenshots: XCTestCase {
             snapshot("sg_new-repository", settle: 2)
             goBack(app)
         }
+        // ── sg_teams-design-system · sg_team-new-menu (#EXP-2773): a design
+        // system's row in its team's tree, then the team row's + (THE New
+        // list, Design system last).
+        if ScreenshotShots.isWanted("sg_teams-design-system") {
+            showTeam(app)
+            _ = treeRow(app, "design-system", "Invoice")
+            snapshot("sg_teams-design-system", settle: 2)
+        }
+        if ScreenshotShots.isWanted("sg_team-new-menu") {
+            showTeam(app)
+            for _ in 0..<4 { app.swipeDown() }
+            let add = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "team-new-")).firstMatch
+            expect(add, within: Wait.sync, "The tree drew no team row +")
+            add.tap()
+            expect(
+                app.buttons.matching(identifier: "sidebar-new-design-system").firstMatch, within: Wait.nav,
+                "The New list has no Design system"
+            )
+            snapshot("sg_team-new-menu", settle: 1)
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.1)).tap()
+        }
 
         // ── sg_app: the tree's app rows, then
         // the Team dashboard editor (VAPP-110, DEMO_APP_SLUG) on its Chat tab.

@@ -16,6 +16,7 @@ public enum SidebarTree {
         public static let newTeam = "New team"
         public static let joinTeam = "Join team"
         public static let repository = "Repository"
+        public static let designSystem = "Design system"
     }
 
     /// The Teams header's + menu (`teamsMenu`).
@@ -26,7 +27,10 @@ public enum SidebarTree {
 
     public static let teamsMenu: [TeamsMenuItem] = TeamsMenuItem.allCases
 
-    public enum ItemKind: String, Sendable { case board, repository, agent, app, session }
+    public enum ItemKind: String, Sendable { case board, repository, agent, app
+        case designSystem = "design-system"
+        case session
+    }
 
     public struct TeamItem: Equatable, Sendable {
         public let id: String
@@ -76,13 +80,15 @@ public enum SidebarTree {
 
     /// `teamItems` (TS `sidebarTeamItems`): boards by sortOrder, repositories
     /// (#EXP-2171) by sortOrder then full name, agents (role agent) by
-    /// sortOrder, apps by name, then the placed root sessions in entry order.
+    /// sortOrder, apps by name, design systems (#EXP-2773) by name, then the
+    /// placed root sessions in entry order.
     public static func teamItems(
         teamId: String,
         boards: [(id: String, sortOrder: Double)],
         repositories: [(id: String, sortOrder: Double, fullName: String)] = [],
         agents: [Agent],
         apps: [(id: String, name: String)],
+        designSystems: [(id: String, name: String)] = [],
         sessions: [Session],
         entries: [SidebarFolders.Entry]
     ) -> [TeamItem] {
@@ -106,6 +112,7 @@ public enum SidebarTree {
             .sorted { $0.sortOrder != $1.sortOrder ? $0.sortOrder < $1.sortOrder : $0.id < $1.id }
             .map { TeamItem(id: $0.id, kind: .agent) }
             + apps.sorted(by: byName).map { TeamItem(id: $0.id, kind: .app) }
+            + designSystems.sorted(by: byName).map { TeamItem(id: $0.id, kind: .designSystem) }
             + placed.map { TeamItem(id: $0.id, kind: .session) }
     }
 
@@ -202,6 +209,11 @@ public enum SidebarTree {
     public static func phoneTeamsEmpty(_ teams: [(id: String, count: Int)]) -> String? {
         teams.count == 1 && teams[0].count == 0 ? teams[0].id : nil
     }
+
+    // MARK: - `designSystemRow` (#EXP-2773)
+
+    /// A design system row's glyph (the palette); the name, no trailing, no badge.
+    public static let designSystemGlyph = "settings-design-systems"
 
     // MARK: - `repositoryRow` (#EXP-2171)
 
