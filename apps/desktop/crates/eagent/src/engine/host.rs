@@ -2798,12 +2798,15 @@ fn handle_command(
                 .lock()
                 .ok()
                 .and_then(|mut policy| policy.take_step());
+            // #EXP-2342: the hand-off to history search, behind the
+            // index's own switch.
+            let history = || super::compaction::history_on(&ctx.data_dir);
             let text = match step {
                 Some(super::compaction::CompactionStep::Compact { keep }) => {
-                    super::compaction::compact_command(keep.as_deref())
+                    super::compaction::compact_command(keep.as_deref(), history())
                 }
                 Some(super::compaction::CompactionStep::Continue) => {
-                    super::compaction::COMPACT_CONTINUE_PROMPT.to_string()
+                    super::compaction::continue_prompt(&ctx.session_id, history())
                 }
                 None => return true,
             };

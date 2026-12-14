@@ -19,7 +19,9 @@
 //    agent is not one of the contract's (`codingAgent`) is
 //    `unsupported_agent` (both contract agents have a `/compact`);
 //  - the device: `too_early` below 50 % context use, `cooldown` within 20
-//    turns of the last compaction or while one is already open or pending —
+//    turns AND 10 minutes of the last compaction (either lifts it) or while
+//    one is already open or pending (#EXP-2342 kept both: they guard cost
+//    and loops, not loss) —
 //    it holds the context meter and the turn count, the server only carries
 //    the verdict back;
 //  - `keep` is carried verbatim into the compaction prompt (what the summary
