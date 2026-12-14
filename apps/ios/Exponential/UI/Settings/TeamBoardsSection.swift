@@ -77,10 +77,17 @@ struct TeamBoardsSection: View {
                             // sits under it — side by side, an `owner/repo` chip
                             // ellipsized the board it belongs to.
                             VStack(alignment: .leading, spacing: 4) {
-                                Text(board.name)
-                                    .font(.expSubheadline)
-                                    .foregroundStyle(.white)
-                                    .lineLimit(1)
+                                // #EXP-2767: the name opens the board's page.
+                                Button { onOpen(board) } label: {
+                                    Text(board.name)
+                                        .font(.expSubheadline)
+                                        .foregroundStyle(.white)
+                                        .lineLimit(1)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                        .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityIdentifier("settings-board-row")
                                 if let repositoryId = board.repositoryId, !repositoryId.isEmpty {
                                     BoardRepoLine(
                                         accountId: accountId,
@@ -117,10 +124,6 @@ struct TeamBoardsSection: View {
                         }
                         .padding(.horizontal, 12)
                         .padding(.vertical, 10)
-                        .contentShape(Rectangle())
-                        .onTapGesture { onOpen(board) }
-                        .accessibilityAddTraits(.isButton)
-                        .accessibilityIdentifier("settings-board-row-\(board.slug)")
                         .flatRow()
                         .settingsRow(board.name)
                     }

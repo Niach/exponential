@@ -945,20 +945,28 @@ final class StyleguideScreenshots: XCTestCase {
         scrollUntilVisible(app, teamRow, attempts: 6)
         expect(anyElement(app, identified: "settings-team-switcher"), within: Wait.nav, "The Team band has no switcher")
         snapshot("sg_settings-team", settle: 2)
+        // The row can sit under the floating tab bar (a tap there lands on a
+        // tab): lift it above the bar first.
+        let tabBarTop = app.buttons["tab-chats"].firstMatch.frame.minY
+        for _ in 0..<3 where teamRow.frame.maxY > tabBarTop - 8 {
+            app.swipeUp()
+            settle(1)
+        }
         teamRow.tap()
         expect(
-            app.staticTexts[Self.seededBoardName],
+            anyElement(app, containing: Self.seededBoardName),
             within: Wait.sync,
             "Team settings never listed the seeded boards"
         )
         // ── sg_settings-boards (#EXP-2767, renames.json): the seeded board's
         // own page (Name, URL, Prefix), opened from its Boards row.
         if ScreenshotShots.isWanted("sg_settings-boards") {
-            app.staticTexts[Self.seededBoardName].firstMatch.tap()
+            app.buttons.matching(identifier: "settings-board-row")
+                .matching(NSPredicate(format: "label == %@", Self.seededBoardName)).firstMatch.tap()
             expect(anyElement(app, identified: "board-settings-general"), within: Wait.nav, "The board row opened no board page")
             snapshot("sg_settings-boards", settle: 2)
             goBack(app)
-            expect(app.staticTexts[Self.seededBoardName], within: Wait.nav, "Did not return to the Boards page")
+            expect(anyElement(app, containing: Self.seededBoardName), within: Wait.nav, "Did not return to the Boards page")
         }
         goBack(app)
 
