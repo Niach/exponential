@@ -3268,6 +3268,93 @@
         "error": null
       }
     },
+    "mergeMethods": [
+      {
+        "name": "no rule = squash",
+        "config": {},
+        "base": "main",
+        "expected": "squash"
+      },
+      {
+        "name": "the release base takes a merge commit",
+        "config": {
+          "merge": [
+            {
+              "base": "main",
+              "method": "merge"
+            }
+          ]
+        },
+        "base": "main",
+        "expected": "merge"
+      },
+      {
+        "name": "another base of the same repo still squashes",
+        "config": {
+          "merge": [
+            {
+              "base": "main",
+              "method": "merge"
+            }
+          ]
+        },
+        "base": "develop",
+        "expected": "squash"
+      },
+      {
+        "name": "a glob base",
+        "config": {
+          "merge": [
+            {
+              "base": "release/*",
+              "method": "merge"
+            }
+          ]
+        },
+        "base": "release/2.1",
+        "expected": "merge"
+      },
+      {
+        "name": "the first matching rule wins",
+        "config": {
+          "merge": [
+            {
+              "base": "main",
+              "method": "squash"
+            },
+            {
+              "base": "*",
+              "method": "merge"
+            }
+          ]
+        },
+        "base": "main",
+        "expected": "squash"
+      },
+      {
+        "name": "an unknown method is an error, never a squash",
+        "config": {
+          "merge": [
+            {
+              "base": "main",
+              "method": "rebase"
+            }
+          ]
+        },
+        "base": "main",
+        "expected": "error"
+      },
+      {
+        "name": "a malformed rule list is an error",
+        "config": {
+          "merge": {
+            "main": "merge"
+          }
+        },
+        "base": "main",
+        "expected": "error"
+      }
+    ],
     "verdicts": [
       {
         "name": "no result yet",

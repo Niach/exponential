@@ -4,7 +4,7 @@ run-name: exp-train ${{ inputs.train_id }}
 # EXP-1708: THE MERGE TRAIN'S PIPELINE (packages/domain-contract/fixtures/
 # merge-train.json `pipeline` is the spec; the server's worker, #EXP-1709,
 # dispatches it). It composes `exp-train/<train_id>` = base_sha + each unit's
-# squash in queue order (scripts/merge-train, run from THIS checkout = the
+# squash (or merge commit, `units[].method`) in queue order (scripts/merge-train, run from THIS checkout = the
 # base branch, never a unit's code), resolves generated files by the repo's
 # `.exponential/merge-train.json`, starts the repo's CI on the composed ref
 # with `base_sha` (each workflow picks its jobs by the batch diff) and reports
@@ -37,7 +37,7 @@ on:
         type: string
         default: test
       units:
-        description: 'JSON: [{prs: [{number, head_sha, title, author?}], tested_sha?}] in queue order'
+        description: 'JSON: [{prs: [{number, head_sha, title, author?}], tested_sha?, method?}] in queue order'
         required: true
         type: string
 

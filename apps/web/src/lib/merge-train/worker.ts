@@ -11,7 +11,7 @@
 //      conflicts bounce; 3 bounces / 24 h = held;
 //   3. no live run: compose the next batch and dispatch the pipeline (a
 //      repo without it lands directly, serialized: lone PRs and stack
-//      bottoms through the forge's own squash merge);
+//      bottoms through the forge's own merge, by the repo's method);
 //   4. the queue positions (`Queued · 2nd`).
 // Every outcome posts ONE waking `pr_merge` line (messages.ts). The train is
 // the only merge, for every team and every repository (#EXP-1711).
@@ -45,6 +45,7 @@ import {
   bridgeRequired,
   passedOnRetry,
   trainDriftRed,
+  trainMergeMethod,
   trainRetry,
   TRAIN_PIPELINE_CHECK,
   landRefusal,
@@ -59,6 +60,8 @@ import {
   type TrainChecksMode,
   type TrainDriftCheck,
   type TrainDriftPolicy,
+  type TrainMergeMethod,
+  type TrainRepoConfig,
   type TrainVerdict,
   type TrainPipelineUnit,
   type TrainUnit,
@@ -658,23 +661,40 @@ function redNames(checks: TrainCheck[]): string[] {
   return [...latest.values()].filter((c) => c.status === `completed` && !PASSING.has(c.conclusion ?? ``)).map((c) => c.name)
 }
 
-/** #EXP-2580: the base's `.exponential/merge-train.json` `drift`, by repo + base sha. */
-const driftPolicies = new Map<string, TrainDriftPolicy | null>()
+/** The base's `.exponential/merge-train.json` (null = none), by repo + base
+ *  sha. Throws when the forge cannot read it or it is no JSON. */
+const trainConfigs = new Map<string, Partial<TrainRepoConfig> | null>()
 
-async function driftPolicy(forge: Forge, fr: ForgeRepo, baseSha: string): Promise<TrainDriftPolicy | null> {
+async function trainConfigAt(forge: Forge, fr: ForgeRepo, baseSha: string): Promise<Partial<TrainRepoConfig> | null> {
   const key = `${fr.id}:${baseSha}`
-  if (driftPolicies.has(key)) return driftPolicies.get(key)!
-  let policy: TrainDriftPolicy | null = null
+  if (trainConfigs.has(key)) return trainConfigs.get(key)!
+  const text = await forge.readFile(fr, `.exponential/merge-train.json`, baseSha)
+  const config = text ? (JSON.parse(text) as Partial<TrainRepoConfig> | null) : null
+  if (trainConfigs.size > 200) trainConfigs.clear()
+  trainConfigs.set(key, config)
+  return config
+}
+
+/** #FEED-318 (`pipeline.mergeMethods`): how PRs land on `base`, as the file
+ *  at `baseSha` says. Never throws: an unreadable rule is an error the
+ *  caller lands nothing on (a squash in its place cannot be undone). */
+async function mergeMethodAt(
+  forge: Forge,
+  fr: ForgeRepo,
+  baseSha: string,
+  base: string
+): Promise<{ method: TrainMergeMethod } | { error: string }> {
   try {
-    const text = await forge.readFile(fr, `.exponential/merge-train.json`, baseSha)
-    policy = text ? ((JSON.parse(text) as { drift?: TrainDriftPolicy }).drift ?? null) : null
-  } catch {
-    // Unreadable = no drift policy: every red is a real red, as before.
-    policy = null
+    return { method: trainMergeMethod(await trainConfigAt(forge, fr, baseSha), base) }
+  } catch (err) {
+    return { error: `.exponential/merge-train.json at ${base}: ${err instanceof Error ? err.message : String(err)}` }
   }
-  if (driftPolicies.size > 200) driftPolicies.clear()
-  driftPolicies.set(key, policy)
-  return policy
+}
+
+/** #EXP-2580: the base's `drift` policy. */
+async function driftPolicy(forge: Forge, fr: ForgeRepo, baseSha: string): Promise<TrainDriftPolicy | null> {
+  // Unreadable = no drift policy: every red is a real red, as before.
+  return (await trainConfigAt(forge, fr, baseSha).catch(() => null))?.drift ?? null
 }
 
 /** #EXP-2580 (`pipeline.drift.culprits`): the PRs that landed on `base` in
@@ -760,7 +780,17 @@ async function pollRun(repo: RepoRow, run: RunRow, forge: Forge, now: Date): Pro
     }
     return true
   }
-  const outcome = report.outcome
+  let outcome = report.outcome
+  // #FEED-318: a merge commit was asked and the engine squashed (a device
+  // from before the method): the tree is right, the history is not.
+  const riding = outcome.error ? [] : outcome.units.filter((unit) => unit.outcome === `composed`)
+  if (riding.length > 0) {
+    const asked = await mergeMethodAt(forge, fr, outcome.base_sha, run.base)
+    if (`error` in asked) outcome = { ...outcome, error: asked.error }
+    else if (riding.some((unit) => (unit.method ?? `squash`) !== asked.method)) {
+      outcome = { ...outcome, error: `${run.base} takes a ${asked.method} commit but the composing engine made another: update the device that runs the team's repository jobs` }
+    }
+  }
   if (outcome.head && run.testedSha !== outcome.head) {
     await db.update(mergeTrains).set({ testedSha: outcome.head, state: `testing` }).where(eq(mergeTrains.id, run.id))
   }
@@ -1204,6 +1234,16 @@ async function startRun(
     return
   }
   const untested = opts.mergeNow === true
+  const rule = await mergeMethodAt(forge, fr, baseSha, base)
+  if (`method` in rule && rule.method === `merge`) {
+    // #FEED-318: a merge commit carries a whole history: it lands alone.
+    for (const id of units.splice(1).flat()) {
+      delete heads[id]
+      await requeue([id], base, now)
+    }
+    pipelineUnits.splice(1)
+    pipelineUnits[0]!.method = `merge`
+  }
   const [run] = await db
     .insert(mergeTrains)
     .values({
@@ -1222,13 +1262,15 @@ async function startRun(
   for (const id of units.flat()) {
     await stepPullRequest(id, { type: `train_start` }, { base, now, extra: { mergeTrainId: run!.id, mergeHeadSha: heads[id], mergeWait: null } })
   }
-  const dispatch = await forge.dispatchPipeline(fr, {
-    train_id: run!.id,
-    base,
-    base_sha: baseSha,
-    mode: untested ? `untested` : `test`,
-    units: JSON.stringify(pipelineUnits),
-  })
+  const dispatch = `error` in rule
+    ? { ok: false as const, missing: false, message: rule.error }
+    : await forge.dispatchPipeline(fr, {
+        train_id: run!.id,
+        base,
+        base_sha: baseSha,
+        mode: untested ? `untested` : `test`,
+        units: JSON.stringify(pipelineUnits),
+      })
   if (dispatch.ok) {
     await db.update(mergeTrains).set({ state: `testing`, runRef: dispatch.runRef }).where(eq(mergeTrains.id, run!.id))
     return
@@ -1261,6 +1303,13 @@ async function landDirect(
   if (await baseLandedUnder(repo, base, units.flat())) {
     await requeue(units.flat(), base, now)
     await finishRun(run, `cancelled`, { untested: true, error: `${base} already landed: nothing lands onto it` })
+    return
+  }
+  const rule = await mergeMethodAt(forge, fr, run.baseSha ?? base, base)
+  if (`error` in rule) {
+    backoff.set(repo.id, now.getTime() + PIPELINE_ERROR_BACKOFF_MS)
+    await requeue(units.flat(), base, now, `forge`)
+    await finishRun(run, `error`, { untested: true, error: rule.error.slice(0, 2000) })
     return
   }
   const prs = await loadPrs(units.flat())
@@ -1298,10 +1347,11 @@ async function landDirect(
       await requeue([bottom!], base, now)
       continue
     }
-    const merged = await forge.squashMerge(fr, {
+    const merged = await forge.mergeDirect(fr, {
       number: pr.number,
       title: read.title || pr.title || `#${pr.number}`,
       expectedHead: run.heads[bottom!] ?? null,
+      method: rule.method,
     })
     if (merged.ok && (await confirmLanding(forge, fr, { base, from: run.baseSha, landed: merged.sha }))) {
       await landPullRequests(repo, [bottom!], base, merged.sha, forge, now, false)
@@ -1851,6 +1901,7 @@ export function resetMergeTrainForTests(): void {
   holdsCache.clear()
   inFlight.clear()
   finished.clear()
+  trainConfigs.clear()
 }
 
 /** Tests: the direct landing of one run (its base landing meanwhile is a

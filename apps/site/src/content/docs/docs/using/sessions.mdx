@@ -56,6 +56,8 @@ The composer's stop button interrupts the turn; **Stop** in the header ends the 
 
 PRs land through the merge train: once a PR's checks pass and its session is idle, it queues, is tested with the PRs ahead of it and lands on its own. The chat header's pill shows where it stands (**Queued**, **Testing**, **Merged**, **Checks failing**); a failing PR goes back to its session to fix. The header **…** holds **Hold auto-merge** and, for owners, **Merge now**. The team's **Merge** setting is **Automatic** by default or **After approval**, where a ready PR waits for a person's approval.
 
+Each PR lands as one squash commit. A branch that needs merge commits, such as a `main` that takes releases from `develop`, says so in `.exponential/merge-train.json` on that branch: `{"merge": [{"base": "main", "method": "merge"}]}`. The file has to be on the branch before the first release PR.
+
 ## Agents and triggers
 
 <PlatformShots view="settings-team-agent" platforms={["web"]} />

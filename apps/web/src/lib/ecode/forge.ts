@@ -8,6 +8,7 @@
 // (`forge-github.ts`) and eCode's own (`forge-ecode.ts`, #EXP-1616).
 import type {
   TrainCheck,
+  TrainMergeMethod,
   TrainPipelineInputs,
   TrainPipelineOutcome,
 } from "@exp/domain-contract/merge-train"
@@ -304,11 +305,12 @@ export interface Forge {
   /** A file's blame at `commit`, null = no such file. */
   blame(repo: ForgeRepo, args: { commit: ObjectSha; path: string }): Promise<CodeBlame | null>
 
-  /** A repo without the pipeline: the forge's own squash merge, one PR at a
-   *  time (serialized, untested, unresolved). `expectedHead` guards a push. */
-  squashMerge(
+  /** A repo without the pipeline: the forge's own merge, one PR at a time
+   *  (serialized, untested, unresolved), by `method` (absent = squash,
+   *  #FEED-318). `expectedHead` guards a push. */
+  mergeDirect(
     repo: ForgeRepo,
-    args: { number: number; title: string; expectedHead: string | null }
+    args: { number: number; title: string; expectedHead: string | null; method?: TrainMergeMethod }
   ): Promise<DirectMergeResult>
 }
 

@@ -97,6 +97,10 @@ class FakeForge {
   dispatches: Array<{ inputs: TrainPipelineInputs; units: TrainPipelineUnit[] }> = []
   closed: Array<{ number: number; sha: string }> = []
   squashed: number[] = []
+  /** #FEED-318: the direct merges asked with `method: merge`. */
+  merged: number[] = []
+  /** #FEED-318: an engine from before `units[].method` squashes and echoes nothing. */
+  oldEngine = false
   missingPipeline = false
   /** #FEED-314: the forge refuses a direct merge (no conflict). */
   squashRefusal: { message: string; transient: boolean } | null = null
@@ -184,7 +188,7 @@ class FakeForge {
             const prs = u.prs.map((p) => p.number)
             const conflict = prs.some((n) => conflicts.has(n))
             const against = prs.some((n) => siblings.has(n)) ? { against: `batch` as const } : {}
-            return { prs, outcome: conflict ? `conflict` : `composed`, files: conflict ? [`src/a.ts`] : [], resolved: [], ...against }
+            return { prs, outcome: conflict ? `conflict` : `composed`, files: conflict ? [`src/a.ts`] : [], resolved: [], ...against, ...(u.method && !conflict && !this.oldEngine ? { method: u.method } : {}) }
           }),
           error: null,
         })
@@ -226,9 +230,10 @@ class FakeForge {
         const pr = this.prs.get(number)
         if (pr) pr.state = `closed`
       },
-      squashMerge: async (_repo, { number }) => {
+      mergeDirect: async (_repo, { number, method }) => {
         if (this.squashRefusal) return { ok: false, conflict: false, ...this.squashRefusal }
-        this.squashed.push(number)
+        if (method === `merge`) this.merged.push(number)
+        else this.squashed.push(number)
         this.branch.set(`main`, `sq-${number}`)
         this.history.add(`sq-${number}`)
         return { ok: true, sha: `sq-${number}` }
@@ -1194,6 +1199,63 @@ describe.skipIf(!ready.ok)(`EXP-1709: the merge train worker`, () => {
     await pass(v.repoId)
     expect(fake.squashed).toEqual([602])
     expect((await prRow(b)).mergeState).toBe(`merged`)
+  })
+
+  // #FEED-318 (siteviewer #594: release/s-224 → main landed as a squash).
+  const MERGE_MAIN = JSON.stringify({ merge: [{ base: `main`, method: `merge` }] })
+
+  it(`#FEED-318: without the pipeline a release PR into a merge-commit base lands as a merge commit`, async () => {
+    const w = await world()
+    fake.trainConfig = MERGE_MAIN
+    fake.missingPipeline = true
+    const a = await w.pr(594)
+    await w.idle()
+    await pass(w.repoId)
+    expect([fake.merged, fake.squashed]).toEqual([[594], []])
+    expect((await prRow(a)).mergeState).toBe(`merged`)
+  })
+
+  it(`#FEED-318: through the pipeline it is asked as a merge commit, alone, and lands`, async () => {
+    const w = await world()
+    fake.trainConfig = MERGE_MAIN
+    const a = await w.pr(594)
+    const b = await w.pr(595)
+    await w.idle()
+    await pass(w.repoId)
+    expect(fake.dispatches.map((d) => d.units.map((u) => [u.method, u.prs.map((p) => p.number)]))).toEqual([[[`merge`, [594]]]])
+    expect((await prRow(b)).mergeState).toBe(`queued`)
+    await pass(w.repoId, 3)
+    expect([(await prRow(a)).mergeState, (await prRow(b)).mergeState]).toEqual([`merged`, `merged`])
+    expect(fake.dispatches.map((d) => d.units.length)).toEqual([1, 1])
+  })
+
+  it(`#FEED-318: an engine that squashed anyway never lands`, async () => {
+    const w = await world()
+    fake.trainConfig = MERGE_MAIN
+    fake.oldEngine = true
+    const a = await w.pr(594)
+    await w.idle()
+    await pass(w.repoId, 2)
+    expect(fake.branch.get(`main`)).toBe(`base0`)
+    expect((await prRow(a)).mergeState).toBe(`queued`)
+    const [run] = await db.select().from(mergeTrains).where(eq(mergeTrains.repositoryId, w.repoId))
+    expect(run).toMatchObject({ state: `error`, error: expect.stringContaining(`main takes a merge commit`) })
+  })
+
+  it.each([
+    [`through the pipeline`, false],
+    [`directly`, true],
+  ])(`#FEED-318: a rule the worker does not know lands nothing, never a squash (%s)`, async (_name, missingPipeline) => {
+    const w = await world()
+    fake.trainConfig = JSON.stringify({ merge: [{ base: `main`, method: `rebase` }] })
+    fake.missingPipeline = missingPipeline
+    const a = await w.pr(594)
+    await w.idle()
+    await pass(w.repoId, 2)
+    expect([fake.dispatches.length, fake.squashed, fake.merged]).toEqual([0, [], []])
+    expect(await prRow(a)).toMatchObject({ mergeState: `queued`, mergeWait: `forge`, state: `open` })
+    const [run] = await db.select().from(mergeTrains).where(eq(mergeTrains.repositoryId, w.repoId))
+    expect(run).toMatchObject({ state: `error`, error: expect.stringContaining(`merge: {base, method: squash | merge}`) })
   })
 
   it(`a landed batch is ONE line in the starter's Assistant`, async () => {

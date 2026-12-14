@@ -2,7 +2,7 @@
 //! server queues a `device_commands` row of kind `ecode_job`, the daemon
 //! hands its `args` here with a cache directory, and completes the row with
 //! the JSON this returns (`{ok: true, result}` or `{ok: false, reason,
-//! message}`). A job only WRITES OBJECTS (a squash or rebase commit goes up
+//! message}`). A job only WRITES OBJECTS (a squash, merge or rebase commit goes up
 //! as a pack, a backup as a bundle); every ref move stays the server's CAS.
 //!
 //! The cache is a bare repository per repo, filled from the bucket by
@@ -90,11 +90,16 @@ pub fn run_job(git: &ExpGit, cache: &Path, args: &Value) -> Result<Value> {
             let (check, _) = repo.mergeability(arg(args, "base")?, arg(args, "head")?)?;
             Ok(serde_json::to_value(check).unwrap_or(Value::Null))
         }
-        "squash" => {
+        "squash" | "merge" => {
             // #EXP-1617: the PR's author (`Name <email>`, merge-train.json
             // `units[].prs[].author`); the job's identity when unknown.
             let author = args.get("author").and_then(Value::as_str).and_then(parse_author);
-            let sha = repo.squash_commit_by(arg(args, "base")?, arg(args, "head")?, arg(args, "message")?, author.as_ref())?;
+            let (base, head, message) = (arg(args, "base")?, arg(args, "head")?, arg(args, "message")?);
+            // #FEED-318: `merge` = a merge commit (the repo's rule for this base).
+            let sha = match op {
+                "merge" => repo.merge_commit_by(base, head, message, author.as_ref())?,
+                _ => repo.squash_commit_by(base, head, message, author.as_ref())?,
+            };
             git.send_objects(cache, std::slice::from_ref(&sha))?;
             Ok(json!({ "sha": sha }))
         }

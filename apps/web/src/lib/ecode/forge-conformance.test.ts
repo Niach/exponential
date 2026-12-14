@@ -206,7 +206,7 @@ async function viaGithub(fake: FakeGithub, step: Step): Promise<{ result?: Json;
       }
       case `pr.squash_merge`: {
         const title = fake.state.prs.find((p) => p.number === n)?.title ?? ``
-        const merged = await githubForge.squashMerge(REPO, {
+        const merged = await githubForge.mergeDirect(REPO, {
           number: n,
           title,
           expectedHead: (a.expectedHead as string | undefined) ?? null,
@@ -307,7 +307,7 @@ describe(`githubForge conforms to forge.json (#EXP-1614)`, () => {
     await githubForge.listOpenByBase(REPO, `main`)
     await githubForge.retarget(REPO, { number: 1, base: `main` })
     await githubForge.files(REPO, 1)
-    await githubForge.squashMerge(REPO, { number: 1, title: `T`, expectedHead: `c2` }) // a draft: refused
+    await githubForge.mergeDirect(REPO, { number: 1, title: `T`, expectedHead: `c2` }) // a draft: refused
     await githubForge.close(REPO, { number: 1 })
     expect(fake.requests).toEqual([
       `POST /pulls`,

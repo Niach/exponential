@@ -576,6 +576,26 @@ export interface TrainRepoConfig {
   /** #EXP-2580 (`pipeline.drift`): the checks comparing a committed output
    *  the compose cannot regenerate (rendered goldens); server-only. */
   drift?: TrainDriftPolicy
+  /** #FEED-318 (`pipeline.mergeMethods`): how a PR lands on a base (a glob;
+   *  the first match wins, none = squash); the worker reads it. */
+  merge?: Array<{ base: string; method: TrainMergeMethod }>
+}
+
+/** `merge` = a merge commit that keeps the head's own commits on the base. */
+export type TrainMergeMethod = `squash` | `merge`
+
+/** #FEED-318: the method `config.merge` names for `base`. Throws on a rule
+ *  it does not know: a wrong squash cannot be undone, so nothing lands. */
+export function trainMergeMethod(config: { merge?: unknown } | null, base: string): TrainMergeMethod {
+  const rules = config?.merge ?? []
+  if (!Array.isArray(rules)) throw new Error(`merge: a list of {base, method}`)
+  for (const rule of rules as Array<{ base?: unknown; method?: unknown } | null>) {
+    if (typeof rule?.base !== `string` || (rule.method !== `squash` && rule.method !== `merge`)) {
+      throw new Error(`merge: {base, method: squash | merge}, not ${JSON.stringify(rule)}`)
+    }
+    if (globMatch(rule.base, base)) return rule.method
+  }
+  return `squash`
 }
 
 /** #EXP-2580 (`pipeline.drift`): one drift check: its check name, how a
@@ -600,7 +620,7 @@ export const trainRef = (trainId: string): string => fixture.pipeline.ref.replac
 export interface TrainPipelinePr {
   number: number
   head_sha: string
-  /** The final squash title; committed once as `{title} (#{number})`. */
+  /** The final commit title; committed once as `{title} (#{number})`. */
   title: string
   /** `Name <email>`. */
   author?: string
@@ -610,6 +630,8 @@ export interface TrainPipelineUnit {
   prs: TrainPipelinePr[]
   /** A commit whose REQUIRED checks were seen green (a lone unit only). */
   tested_sha?: string
+  /** #FEED-318: absent = squash. */
+  method?: TrainMergeMethod
 }
 
 /** The dispatch inputs; `units` travels JSON-encoded (`JSON.stringify`). */
@@ -636,6 +658,9 @@ export interface TrainUnitOutcome {
   /** #LOGS-2, composed only: the lockfiles that drifted from the unit's
    *  head (`repoPolicy.lockfiles`). Absent = none. */
   drifted?: string[]
+  /** #FEED-318, composed only: the unit's `method` as applied (absent =
+   *  squash, also from an engine that does not know the field). */
+  method?: TrainMergeMethod
 }
 
 /** The `exp-train` result's JSON. */

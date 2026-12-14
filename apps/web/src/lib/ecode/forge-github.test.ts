@@ -189,11 +189,24 @@ describe(`githubForge`, () => {
 
   it(`squash-merges directly with the final title and the expected head`, async () => {
     on(`PUT`, `/pulls/7/merge`, 200, { sha: `m1` })
-    expect(await githubForge.squashMerge(repo, { number: 7, title: `Add x`, expectedHead: `h1` })).toEqual({
+    expect(await githubForge.mergeDirect(repo, { number: 7, title: `Add x`, expectedHead: `h1` })).toEqual({
       ok: true,
       sha: `m1`,
     })
     expect(calls[0]!.body).toEqual({ merge_method: `squash`, commit_title: `Add x (#7)`, sha: `h1` })
+  })
+
+  it(`#FEED-318: a base that takes merge commits merges with merge_method merge; a repo that forbids them is a refusal, no conflict`, async () => {
+    on(`PUT`, `/pulls/594/merge`, 200, { sha: `m1` })
+    await githubForge.mergeDirect(repo, { number: 594, title: `Release`, expectedHead: `h1`, method: `merge` })
+    expect(calls[0]!.body).toEqual({ merge_method: `merge`, commit_title: `Release (#594)`, sha: `h1` })
+    on(`PUT`, `/pulls/595/merge`, 405, { message: `Merge commits are not allowed on this repository.` })
+    expect(await githubForge.mergeDirect(repo, { number: 595, title: `Release`, expectedHead: `h1`, method: `merge` })).toMatchObject({
+      ok: false,
+      conflict: false,
+      transient: false,
+      message: `GitHub returned 405: Merge commits are not allowed on this repository.`,
+    })
   })
 
   it(`reads check runs and commit statuses at a sha`, async () => {

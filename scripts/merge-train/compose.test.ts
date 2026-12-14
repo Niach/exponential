@@ -174,6 +174,52 @@ describe(`compose: a Merge now whose lockfile drifted runs CI (#LOGS-2)`, () => 
   })
 })
 
+describe(`compose: a unit that lands as a merge commit (#FEED-318)`, () => {
+  it(`siteviewer #594: the release PR is ONE merge commit, main holds develop's own commits, the next release is clean`, () => {
+    const r = repo({ "a.txt": `a\n`, "b.txt": `b\n` }, POLICY)
+    const main = r.branch({ "b.txt": `hotfix\n` })
+    const dev1 = r.branch({ "a.txt": `a1\n` })
+    const dev2 = r.branch({ "a.txt": `a2\n` }, dev1)
+    const { outcome } = compose({ dir: r.dir, trainId: `t`, baseSha: main, mode: `test`, units: [{ prs: [pr(594, dev2)], method: `merge` }] })
+    expect(outcome.units).toEqual([{ prs: [594], outcome: `composed`, files: [], resolved: [], method: `merge` }])
+    expect(r.git.must(`log`, `-1`, `--format=%P|%s`, outcome.head!)).toBe(`${main} ${dev2}|EXP-594: change (#594)`)
+    expect(r.git.lines(`log`, `--format=%H`, `${outcome.head}..${dev2}`)).toEqual([])
+    expect([r.read(`a.txt`), r.read(`b.txt`)]).toEqual([`a2\n`, `hotfix\n`])
+    // The same line edited again on develop: no conflict with its own past.
+    const dev3 = r.branch({ "a.txt": `a3\n` }, dev2)
+    const next = compose({ dir: r.dir, trainId: `t`, baseSha: outcome.head!, mode: `test`, units: [{ prs: [pr(600, dev3)], method: `merge` }] })
+    expect(next.outcome.units[0]!.outcome).toBe(`composed`)
+    expect(r.read(`a.txt`)).toBe(`a3\n`)
+    // A head the base contains adds nothing: the head stays the base.
+    const again = compose({ dir: r.dir, trainId: `t`, baseSha: outcome.head!, mode: `test`, units: [{ prs: [pr(594, dev2)], method: `merge` }] })
+    expect(again.outcome.head).toBe(outcome.head)
+  })
+
+  it(`an unmerged head whose tree is already on the base still joins the histories`, () => {
+    const r = repo({ "a.txt": `a\n` }, POLICY)
+    const dev = r.branch({ "a.txt": `a1\n` })
+    const squashed = compose({ dir: r.dir, trainId: `t`, baseSha: r.base, mode: `test`, units: [{ prs: [pr(588, dev)] }] }).outcome.head!
+    const { outcome } = compose({ dir: r.dir, trainId: `t`, baseSha: squashed, mode: `test`, units: [{ prs: [pr(594, dev)], method: `merge` }] })
+    expect(r.git.must(`log`, `-1`, `--format=%P`, outcome.head!)).toBe(`${squashed} ${dev}`)
+  })
+
+  it(`the resolver rules run inside the merge commit; an unmatched conflict bounces and leaves no merge behind`, () => {
+    const r = repo({ "a.txt": `a\n`, "src/enum.txt": `x\n`, "gen/enum.txt": `x\n` }, POLICY)
+    const main = r.branch({ "gen/enum.txt": `main\n` })
+    const dev = r.branch({ "src/enum.txt": `y\n`, "gen/enum.txt": `y\n` })
+    const ok = compose({ dir: r.dir, trainId: `t`, baseSha: main, mode: `test`, units: [{ prs: [pr(1, dev)], method: `merge` }] }).outcome
+    expect(ok.units[0]).toMatchObject({ outcome: `composed`, resolved: [`bindings`], method: `merge` })
+    expect(r.git.must(`log`, `-1`, `--format=%P`, ok.head!)).toBe(`${main} ${dev}`)
+    expect(r.read(`gen/enum.txt`)).toBe(`y\n`)
+
+    const other = r.branch({ "a.txt": `main\n` })
+    const clash = r.branch({ "a.txt": `dev\n` })
+    const bad = compose({ dir: r.dir, trainId: `t`, baseSha: other, mode: `test`, units: [{ prs: [pr(2, clash)], method: `merge` }] }).outcome
+    expect(bad.units[0]).toEqual({ prs: [2], outcome: `conflict`, files: [`a.txt`], resolved: [] })
+    expect(r.git.must(`log`, `-1`, `--format=%P`, bad.head!)).toBe(other)
+  })
+})
+
 describe(`compose`, () => {
   it(`squashes every PR in order with its title, a stack bottom first`, () => {
     const r = repo({ "a.txt": `a\n`, "b.txt": `b\n` }, POLICY)

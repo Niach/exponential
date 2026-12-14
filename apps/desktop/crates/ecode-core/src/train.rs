@@ -77,6 +77,10 @@ pub struct TrainRepoConfig {
     /// compose cannot regenerate; only the server's worker reads them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub drift: Option<Value>,
+    /// #FEED-318 (`pipeline.mergeMethods`): how a PR lands on a base; only
+    /// the server's worker reads it (it names each unit's `method`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub merge: Option<Value>,
 }
 
 fn null_as_empty<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<ResolveRule>, D::Error> {
@@ -96,12 +100,24 @@ pub struct TrainPipelinePr {
     pub author: Option<String>,
 }
 
+/// #FEED-318: `Merge` = a merge commit that keeps the head's own commits.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TrainMergeMethod {
+    #[default]
+    Squash,
+    Merge,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TrainPipelineUnit {
     pub prs: Vec<TrainPipelinePr>,
     /// A commit whose required checks were seen green (a lone unit only).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tested_sha: Option<String>,
+    /// #FEED-318: `None` = squash.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub method: Option<TrainMergeMethod>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -147,6 +163,9 @@ pub struct TrainUnitOutcome {
     /// #LOGS-2, composed only: the lockfiles that drifted from the unit's head.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub drifted: Option<Vec<String>>,
+    /// #FEED-318, composed only: the unit's `method` as applied (`None` = squash).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub method: Option<TrainMergeMethod>,
 }
 
 /// The `exp-train` result's JSON.
