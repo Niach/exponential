@@ -1633,6 +1633,11 @@
               "name": "hold",
               "type": "Bool?",
               "default": null
+            },
+            {
+              "name": "note",
+              "type": "Text?",
+              "default": null
             }
           ],
           "result": null

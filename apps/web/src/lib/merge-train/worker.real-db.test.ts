@@ -297,6 +297,7 @@ async function world() {
 
 const gateRunning = (id: string) =>
   db.update(pullRequestChecks).set({ status: `in_progress`, conclusion: null }).where(and(eq(pullRequestChecks.pullRequestId, id), eq(pullRequestChecks.name, `gate`)))
+const messageCols = { id: messages.id, card: messages.card, answeredAt: messages.answeredAt }
 const prRow = async (id: string) => (await db.select().from(pullRequests).where(eq(pullRequests.id, id)))[0]!
 const lines = (sessionId: string) =>
   db
@@ -378,6 +379,78 @@ describe.skipIf(!ready.ok)(`EXP-1709: the merge train worker`, () => {
     await pass(w.repoId)
     expect(await prRow(a)).toMatchObject({ mergeState: `checks`, mergeWait: `approval`, mergeHold: null })
     expect(fake.dispatches).toEqual([])
+  })
+
+  it(`#EXP-2765: a hold is a question card in the opener; a person's pick acts on the PR; leaving the hold withdraws it`, async () => {
+    const held = await import(`@/lib/merge-train/held-card`)
+    const { performHeldCard, verifyHeldCard } = await import(`@/lib/sessions/answer`)
+    const w = await world()
+    const a = await w.pr(231)
+    await w.idle()
+    const cards = () =>
+      db
+        .select({ id: messages.id, card: messages.card, answeredAt: messages.answeredAt, authorKind: messages.authorKind })
+        .from(messages)
+        .where(and(eq(messages.rootId, w.chat), sql`${messages.card}->>'pullRequestId' = ${a}`, sql`${messages.card}->>'kind' = 'question'`))
+        .orderBy(asc(messages.createdAt), asc(messages.id))
+    await worker.holdPullRequest(a, `waits for the eval`)
+    await worker.drainMergeTrainEdges()
+    let all = await cards()
+    expect(all).toHaveLength(1)
+    expect(all[0]!.authorKind).toBe(`agent`)
+    expect(all[0]!.card).toMatchObject({ kind: `question`, question: `Merge #231: Part 231?`, text: `On hold: waits for the eval`, pullRequestId: a, holdNote: `waits for the eval` })
+    const [inOpener] = await db.select({ id: messages.id }).from(messages).where(and(inSession(w.children[231]!), eq(messages.id, all[0]!.id)))
+    expect(inOpener).toBeDefined()
+    // The watchdog's minute: it has its card, nothing more.
+    expect(await held.reconcileHeldCards(new Date(), { teamIds: [w.teamId] })).toBe(0)
+    // A session never answers it.
+    await expect(verifyHeldCard(all[0]!.card, { answers: [`Keep holding`] }, null)).rejects.toThrow(/person's to answer/)
+    // A person's Resume, as sessions.answer does: verified, stamped, done.
+    const verdict = await verifyHeldCard(all[0]!.card, { answers: [`Resume auto-merge`] }, w.owner)
+    await db.update(messages).set({ answeredAt: new Date(), card: { ...(all[0]!.card as object), answers: [`Resume auto-merge`], answeredBy: w.owner } as never }).where(eq(messages.id, all[0]!.id))
+    await performHeldCard(verdict, w.owner)
+    await worker.drainMergeTrainEdges()
+    expect((await prRow(a)).mergeState).not.toBe(`held`)
+    expect(await held.reconcileHeldCards(new Date(), { teamIds: [w.teamId] })).toBe(0)
+    // Held again by a person: a new card; the PR leaving the hold withdraws it.
+    await worker.holdPullRequest(a)
+    await worker.drainMergeTrainEdges()
+    all = await cards()
+    expect(all).toHaveLength(2)
+    expect(all[1]!.card).toMatchObject({ text: `On hold until someone resumes it.`, holdNote: null })
+    await worker.resumePullRequest(a)
+    await worker.drainMergeTrainEdges()
+    all = await cards()
+    expect(all[1]!.answeredAt).not.toBeNull()
+    expect(all[1]!.card).toMatchObject({ withdrawn: true, withdrawnReason: `#231 is back in the merge train` })
+  })
+
+  it(`#EXP-2765: an ended opener's card is replaced in the chat; Keep holding holds a week`, async () => {
+    const held = await import(`@/lib/merge-train/held-card`)
+    const w = await world()
+    const a = await w.pr(232)
+    await w.idle()
+    await worker.holdPullRequest(a)
+    await worker.drainMergeTrainEdges()
+    const cards = () =>
+      db
+        .select({ ...messageCols, sessionId: sql<string>`(SELECT session_id FROM conversations WHERE id = ${messages.conversationId})` })
+        .from(messages)
+        .where(and(eq(messages.rootId, w.chat), sql`${messages.card}->>'pullRequestId' = ${a}`, sql`${messages.card}->>'kind' = 'question'`))
+        .orderBy(asc(messages.createdAt), asc(messages.id))
+    expect((await cards())[0]!.sessionId).toBe(w.children[232])
+    // The opener ends (a person's End): its card expires with it.
+    await db.update(sessions).set({ status: `ended`, endedAt: new Date() }).where(eq(sessions.id, w.children[232]!))
+    expect(await held.reconcileHeldCards(new Date(), { teamIds: [w.teamId] })).toBe(1)
+    let all = await cards()
+    expect(all.at(-1)!.sessionId).toBe(w.chat)
+    expect(all.at(-1)!.answeredAt).toBeNull()
+    // A person's Keep holding: nothing for a week.
+    await db.update(messages).set({ answeredAt: new Date(), card: { ...(all.at(-1)!.card as object), answers: [`Keep holding`], answeredBy: w.owner } as never }).where(eq(messages.id, all.at(-1)!.id))
+    expect(await held.reconcileHeldCards(new Date(), { teamIds: [w.teamId] })).toBe(0)
+    expect(await held.reconcileHeldCards(new Date(Date.now() + 8 * 24 * 3_600_000), { teamIds: [w.teamId] })).toBe(1)
+    all = await cards()
+    expect(all.at(-1)!.answeredAt).toBeNull()
   })
 
   it(`an informational leg never holds a PR: only the required checks do (#EXP-1711)`, async () => {

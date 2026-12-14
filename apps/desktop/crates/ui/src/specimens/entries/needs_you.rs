@@ -1,8 +1,8 @@
 //! #FEED-191: `needs-you` (`fixtures/needs-you.json`; web entry `needs-you`,
 //! iOS + Android twins): `cases[1]`'s rows in THE inbox page's reading row and
 //! the phones' entry row (the Archived row's box, drawn here for parity: the IDE
-//! itself takes the rail's entry). #EXP-1710: ONE stuck PR row (merge-train
-//! `stuckRow` cases[0]) under `cases[1]`'s rows, drawn by the real stuck row.
+//! itself takes the rail's entry). #EXP-2765: then `specimen.heldCard` (a held
+//! PR's question card row, newest first puts it last); no PR row.
 
 use gpui::{div, px, AnyElement, App, Div, FontWeight, InteractiveElement as _, IntoElement as _, ParentElement as _, SharedString, Styled as _, Window};
 use gpui_component::{h_flex, v_flex, ActiveTheme as _, Icon, Sizable as _};
@@ -20,60 +20,38 @@ const WIDTH: f32 = 560.;
 
 const NEEDS_YOU_JSON: &str = include_str!("../../../../../../../packages/domain-contract/fixtures/needs-you.json");
 
-const MERGE_TRAIN_JSON: &str = include_str!("../../../../../../../packages/domain-contract/fixtures/merge-train.json");
+fn fixture() -> serde_json::Value {
+    serde_json::from_str(NEEDS_YOU_JSON).expect("needs-you.json parses")
+}
 
 /// `cases[1]`: the fold of its input.
 fn specimen_rows() -> Vec<domain::needs_you::NeedsYouRow> {
-    let fixture: serde_json::Value = serde_json::from_str(NEEDS_YOU_JSON).expect("needs-you.json parses");
-    let input: NeedsYouInput = serde_json::from_value(fixture["cases"][1]["input"].clone()).expect("cases[1] input");
+    let input: NeedsYouInput = serde_json::from_value(fixture()["cases"][1]["input"].clone()).expect("cases[1] input");
     needs_you(&input)
 }
 
-/// One merge-train `stuckRow` case as a `pr` row of `cases[1]`'s `Palette`
-/// chat (`number` overrides the case's), with its Button row.
-fn stuck_case(case: &serde_json::Value, number: i64, id: &str, age: &str, created_at: &str) -> (domain::needs_you::NeedsYouRow, crate::needs_you::StuckPr) {
-    let input = &case["input"];
-    let ms = |value: &serde_json::Value| value.as_str().and_then(domain::session_tree::iso_ms);
-    let view = domain::merge_train::stuck_row(
-        number,
-        input["state"].as_str().expect("state"),
-        input["holdReason"].as_str(),
-        ms(&input["deviceOfflineSince"]),
-        ms(&input["now"]).expect("now"),
-        input["owner"].as_bool().expect("owner"),
-    )
-    .expect("the stuckRow case is a row");
-    let row = domain::needs_you::NeedsYouRow {
-        message_id: id.into(),
-        session_id: "r2".into(),
-        root_id: "r2".into(),
-        kind: domain::needs_you::NeedsYouKind::Pr,
-        opens: domain::needs_you::NeedsYouOpens::Results,
-        title: view.title,
-        chat: "Palette".into(),
-        meta: view.meta,
-        age: age.into(),
-        created_at: created_at.into(),
+/// #EXP-2765: `cases[1]`'s rows, then `specimen.heldCard` (a held PR's
+/// server-posted question card: a plain `question` row with its Dismiss).
+fn specimen_with_held() -> Vec<domain::needs_you::NeedsYouRow> {
+    let fixture = fixture();
+    let card = &fixture["specimen"]["heldCard"];
+    let text = |key: &str| card[key].as_str().unwrap_or_else(|| panic!("specimen.heldCard.{key}")).to_string();
+    assert_eq!((text("kind").as_str(), text("opens").as_str()), ("question", "card"));
+    let held = domain::needs_you::NeedsYouRow {
+        message_id: text("messageId"),
+        session_id: text("sessionId"),
+        root_id: text("rootId"),
+        kind: domain::needs_you::NeedsYouKind::Question,
+        opens: domain::needs_you::NeedsYouOpens::Card,
+        title: text("title"),
+        chat: text("chat"),
+        meta: text("meta"),
+        age: text("age"),
+        created_at: text("createdAt"),
     };
-    (row, crate::needs_you::StuckPr { pull_request_id: id.into(), actions: view.actions })
-}
-
-/// merge-train `stuckRow` cases[0] (`Auto-merge stuck on #12`, `3 bounces`,
-/// Retry · Merge now · Close PR) and, #EXP-2739, a person's Hold
-/// (`Waiting for you on #14`, `On hold`, Resume auto-merge · Merge now ·
-/// Close PR) as `pr` rows of `cases[1]`'s `Palette` chat (web
-/// `NeedsYouSpecimen`'s `pr12` + `pr14`), folded under the decisions.
-fn specimen_with_stuck() -> crate::needs_you::NeedsYouRows {
-    let fixture: serde_json::Value = serde_json::from_str(MERGE_TRAIN_JSON).expect("merge-train.json parses");
-    let cases = fixture["stuckRow"].as_array().expect("stuckRow");
-    let held = cases.iter().find(|case| case["input"]["holdReason"] == "person").expect("a person's Hold case");
-    crate::needs_you::with_stuck_rows(
-        specimen_rows(),
-        vec![
-            stuck_case(held, 14, "pr14", "2h", "2027-01-15T06:00:00.000Z"),
-            stuck_case(&cases[0], 12, "pr12", "3h", "2027-01-15T05:00:00.000Z"),
-        ],
-    )
+    let mut rows = specimen_rows();
+    rows.push(held);
+    rows
 }
 
 /// The phones' entry: the glyph in the needs-you tone centred in the lead
@@ -125,7 +103,7 @@ fn entry_row(count: usize, cx: &App) -> AnyElement {
 }
 
 pub(crate) fn render(_window: &mut Window, cx: &mut App) -> Div {
-    let rows = specimen_with_stuck();
+    let rows = specimen_with_held();
     let background = cx.theme().background;
     v_flex().items_start().child(
         v_flex()
@@ -137,8 +115,8 @@ pub(crate) fn render(_window: &mut Window, cx: &mut App) -> Div {
             .border_1()
             .border_color(theme::tokens::glass::STROKE_CARD.to_hsla())
             .bg(background)
-            .child(entry_row(rows.rows.len(), cx))
-            .child(crate::needs_you::needs_you_list(&rows.rows, &rows.stuck, &|_| None, cx)),
+            .child(entry_row(rows.len(), cx))
+            .child(crate::needs_you::needs_you_list(&rows, &|_| None, cx)),
     )
 }
 
@@ -155,21 +133,15 @@ mod tests {
         assert!(rows.iter().any(|row| row.kind == domain::needs_you::NeedsYouKind::Question));
     }
 
-    /// #EXP-1710: ONE stuck row (merge-train `stuckRow` cases[0]) last
-    /// under `cases[1]`'s rows; #EXP-2739: a person's Hold above it.
+    /// #EXP-2765: `specimen.heldCard` last under `cases[1]`'s rows, a plain
+    /// question row; no PR row.
     #[test]
-    fn the_specimen_adds_the_held_and_the_stuck_row_last() {
-        let folded = specimen_with_stuck();
-        assert_eq!(folded.rows.len(), specimen_rows().len() + 2);
-        let held = &folded.rows[folded.rows.len() - 2];
-        assert_eq!(held.title, "Waiting for you on #14");
-        assert_eq!(held.meta, "On hold");
-        let ids: Vec<&str> = folded.stuck["pr14"].actions.iter().map(|action| action.id()).collect();
-        assert_eq!(ids, ["resume", "merge-now", "close-pr"]);
-        let last = folded.rows.last().unwrap();
-        assert_eq!(last.title, "Auto-merge stuck on #12");
-        assert_eq!(last.meta, "3 bounces");
-        let ids: Vec<&str> = folded.stuck["pr12"].actions.iter().map(|action| action.id()).collect();
-        assert_eq!(ids, ["retry", "merge-now", "close-pr"]);
+    fn the_specimen_adds_the_held_card_last() {
+        let rows = specimen_with_held();
+        assert_eq!(rows.len(), specimen_rows().len() + 1);
+        let last = rows.last().unwrap();
+        assert_eq!(last.kind, domain::needs_you::NeedsYouKind::Question);
+        assert_eq!(last.title, "Merge #14: Palette tokens for the chat list?");
+        assert!(rows.iter().all(|row| row.kind != domain::needs_you::NeedsYouKind::Pr));
     }
 }

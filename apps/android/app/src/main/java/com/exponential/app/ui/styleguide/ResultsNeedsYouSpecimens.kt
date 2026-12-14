@@ -17,9 +17,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
-import com.exponential.app.domain.MergeTrain
 import com.exponential.app.domain.NeedsYou
-import com.exponential.app.domain.WireTimestamps
 import com.exponential.app.domain.ResultsTab
 import com.exponential.app.ui.chats.NeedsYouEntryRow
 import com.exponential.app.ui.chats.NeedsYouRowItem
@@ -55,49 +53,20 @@ internal val NEEDS_YOU_SPECIMEN_ROWS = listOf(
 )
 
 /**
- * #EXP-1710: ONE stuck PR row under `cases[1]`'s rows: merge-train.json
- * `stuckRow` cases[0] (`Auto-merge stuck on #12`, `3 bounces`, Retry · Merge
- * now · Close PR) as a `pr` row of the `Palette` chat (web `pr12`).
+ * #EXP-2765: a held PR's row is its server-posted QUESTION CARD
+ * (needs-you.json `specimen.heldCard`, merge-train.json HELD CARD): a plain
+ * `question` row with Dismiss, last (newest first); no PR row.
  */
-internal val NEEDS_YOU_SPECIMEN_STUCK: NeedsYou.Row = MergeTrain.stuckRow(
-    number = 12,
-    state = "held",
-    holdReason = "bounces",
-    deviceOfflineSince = null,
-    nowMs = WireTimestamps.parseEpochMs("2027-01-15T10:00:00.000Z")!!,
-    owner = true,
-)!!.let { stuck ->
-    NeedsYou.Row(
-        messageId = "pr12", sessionId = "r2", rootId = "r2", kind = NeedsYou.Kind.Pr, opens = NeedsYou.Opens.Results,
-        title = stuck.title, chat = "Palette", meta = stuck.meta, age = "3h",
-        createdAt = "2027-01-15T05:00:00.000Z", actions = stuck.actions, pullRequestNumber = 12,
-    )
-}
-
-/**
- * #EXP-2739: a person's Hold above the stuck row: merge-train.json
- * `stuckRow`'s `holdReason: person` case as `#14` (`Waiting for you on #14`,
- * `On hold`, Resume auto-merge · Merge now · Close PR; web `pr14`).
- */
-internal val NEEDS_YOU_SPECIMEN_HELD: NeedsYou.Row = MergeTrain.stuckRow(
-    number = 14,
-    state = "held",
-    holdReason = "person",
-    deviceOfflineSince = null,
-    nowMs = WireTimestamps.parseEpochMs("2027-01-15T10:00:00.000Z")!!,
-    owner = true,
-)!!.let { held ->
-    NeedsYou.Row(
-        messageId = "pr14", sessionId = "r2", rootId = "r2", kind = NeedsYou.Kind.Pr, opens = NeedsYou.Opens.Results,
-        title = held.title, chat = "Palette", meta = held.meta, age = "2h",
-        createdAt = "2027-01-15T06:00:00.000Z", actions = held.actions, pullRequestNumber = 14,
-    )
-}
+internal val NEEDS_YOU_SPECIMEN_HELD_CARD = NeedsYou.Row(
+    messageId = "h14", sessionId = "r2", rootId = "r2", kind = NeedsYou.Kind.Question, opens = NeedsYou.Opens.Card,
+    title = "Merge #14: Palette tokens for the chat list?", chat = "Palette", meta = "", age = "2h",
+    createdAt = "2027-01-15T06:00:00.000Z",
+)
 
 /** `needs-you`: the phone entry row, then THE list (shot `sg_needs-you`). */
 @Composable
 fun NeedsYouSpecimenScreen() {
-    val rows = NEEDS_YOU_SPECIMEN_ROWS + NEEDS_YOU_SPECIMEN_HELD + NEEDS_YOU_SPECIMEN_STUCK
+    val rows = NEEDS_YOU_SPECIMEN_ROWS + NEEDS_YOU_SPECIMEN_HELD_CARD
     AppBackground(Modifier.testTag(NeedsYouSpecimenTestId)) {
         Column(Modifier.fillMaxSize().statusBarsPadding().padding(vertical = 16.dp)) {
             NeedsYouEntryRow(count = rows.size, onClick = {})

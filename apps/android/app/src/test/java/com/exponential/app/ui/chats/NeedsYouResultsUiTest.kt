@@ -9,13 +9,12 @@ import com.exponential.app.domain.SessionTree
 import com.exponential.app.domain.contractFixtureJson
 import com.exponential.app.navigation.Routes
 import com.exponential.app.ui.styleguide.NEEDS_YOU_SPECIMEN_ROWS
-import com.exponential.app.ui.styleguide.NEEDS_YOU_SPECIMEN_STUCK
+import com.exponential.app.ui.styleguide.NEEDS_YOU_SPECIMEN_HELD_CARD
 import com.exponential.app.ui.styleguide.RESULTS_SPECIMEN
 import com.exponential.app.ui.chat.resultPictureSet
 import com.exponential.app.ui.chat.resultThumbWidth
 import com.exponential.app.ui.chats.chatDisplayedRows
 import com.exponential.app.ui.chats.needsYouRead
-import com.exponential.app.ui.chats.openerOfflineSince
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -25,7 +24,6 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.long
 import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
@@ -101,18 +99,27 @@ class NeedsYouResultsUiTest {
         assertEquals(expected, actual)
     }
 
-    // #EXP-1710: the specimen's ONE stuck row = merge-train.json `stuckRow`
-    // cases[0] (drawn under cases[1]'s rows).
+    // #EXP-2765: the specimen's held PR is its question card's row
+    // (needs-you.json `specimen.heldCard`), drawn last under cases[1]'s rows.
     @Test
-    fun `the needs-you specimen's stuck row is merge-train stuckRow cases 0`() {
-        val fixture = Json.parseToJsonElement(contractFixtureJson("merge-train.json")).jsonObject
-        val expected = fixture.getValue("stuckRow").jsonArray[0].jsonObject.getValue("expected").jsonObject
-        val row = NEEDS_YOU_SPECIMEN_STUCK
-        assertEquals(expected.getValue("title").jsonPrimitive.content, row.title)
-        assertEquals(expected.getValue("meta").jsonPrimitive.content, row.meta)
-        assertEquals(expected.getValue("actions").jsonArray.map { it.jsonPrimitive.content }, row.actions.map { it.wire })
-        assertEquals(NeedsYou.Kind.Pr, row.kind)
-        assertEquals(NeedsYou.Opens.Results, row.opens)
+    fun `the needs-you specimen's held row is specimen heldCard`() {
+        val fixture = Json.parseToJsonElement(contractFixtureJson("needs-you.json")).jsonObject
+        val expected = fixture.getValue("specimen").jsonObject.getValue("heldCard")
+        val row = NEEDS_YOU_SPECIMEN_HELD_CARD
+        val actual = buildJsonObject {
+            put("messageId", row.messageId)
+            put("sessionId", row.sessionId)
+            put("rootId", row.rootId)
+            put("kind", row.kind.wire)
+            put("opens", row.opens.wire)
+            put("title", row.title)
+            put("chat", row.chat)
+            put("meta", row.meta)
+            put("age", row.age)
+            put("createdAt", row.createdAt)
+        }
+        assertEquals(expected, actual)
+        assertEquals(NeedsYou.Kind.Question, row.kind)
     }
 
     @Test
@@ -212,8 +219,6 @@ class NeedsYouResultsUiTest {
             ),
             // #EXP-1710: ready PR rows hold only in `approval` mode.
             teams = listOf(team("t1", "approval"), team("t2", "auto")),
-            owned = emptySet(),
-            devices = emptyList(),
             me = "me",
             now = 1_800_000_000_000L,
         )
@@ -248,7 +253,7 @@ class NeedsYouResultsUiTest {
             links = emptyList(), issues = emptyList(),
             messages = listOf(waiting("q1", "s1", "question"), mirror, waiting("own", "assistant", "question")),
             definitions = listOf(SessionTree.AgentDefinition("a1", "home", "Assistant", null, null, 0.0)),
-            pullRequests = emptyList(), teams = listOf(team("t1"), team("t2")), owned = emptySet(), devices = emptyList(),
+            pullRequests = emptyList(), teams = listOf(team("t1"), team("t2")),
             me = "me", now = 1_800_000_000_000L,
         )
         assertEquals(setOf("q1", "own"), read.rows.map { it.messageId }.toSet())
@@ -259,10 +264,10 @@ class NeedsYouResultsUiTest {
     }
 
     // #EXP-1710 (merge-train.json NEEDS YOU): `auto` mode drops the ready
-    // rows; a PR held by the limits, or a conflict whose opener's device has
-    // been offline 2 h+, is the stuck row with its actions (owners: Merge now).
+    // rows. #EXP-2765: a held or stuck PR is never a PR row (its server-posted
+    // question card is the row); `approval` keeps the green ready rows.
     @Test
-    fun `auto mode keeps only the stuck PRs, off the opener's device presence`() {
+    fun `auto mode lists no PR, held or stuck ones included`() {
         val now = com.exponential.app.domain.WireTimestamps.parseEpochMs("2027-01-15T10:00:00.000Z")!!
         val opener = session("s1").copy(deviceId = "dev-1")
         val child = session("c1").copy(rootId = "s1", parentId = "s1", deviceId = "dev-1")
@@ -272,75 +277,16 @@ class NeedsYouResultsUiTest {
         )
         val held = ready.copy(id = "held", number = 7, mergeState = "held", mergeHold = "bounces")
         val conflict = ready.copy(id = "conflict", number = 8, mergeState = "conflict", checksState = "failure")
-        val devices = listOf(
-            com.exponential.app.data.db.DeviceEntity(
-                id = "d1", userId = "me", deviceId = "dev-1", lastSeenAt = "2027-01-15T07:59:00.000Z",
-            ),
-        )
-        fun fold(mode: String, owner: Boolean, devs: List<com.exponential.app.data.db.DeviceEntity>) = needsYouRead(
+        fun fold(mode: String) = needsYouRead(
             sessions = listOf(opener, child), links = emptyList(), issues = emptyList(), messages = emptyList(),
             definitions = emptyList(), pullRequests = listOf(ready, held, conflict), me = "me", now = now,
-            teams = listOf(team("t1", mode)), owned = if (owner) setOf("t1") else emptySet(), devices = devs,
+            teams = listOf(team("t1", mode)),
         ).rows
-        val auto = fold("auto", owner = true, devs = devices)
-        assertEquals(setOf("held", "conflict"), auto.map { it.messageId }.toSet())
-        val stuck = auto.first { it.messageId == "held" }
-        assertEquals("Auto-merge stuck on #7", stuck.title)
-        assertEquals("3 bounces", stuck.meta)
-        assertEquals(listOf("retry", "merge-now", "close-pr"), stuck.actions.map { it.wire })
-        assertEquals("Device offline", auto.first { it.messageId == "conflict" }.meta)
-        // merge-train.json `offlineSince`: no device row synced = never
-        // online, offline since the PR's updatedAt (08:30: 1.5 h, waits); a
-        // member gets no Merge now.
-        val noDevice = fold("auto", owner = false, devs = emptyList())
-        assertEquals(listOf("held"), noDevice.map { it.messageId })
-        assertEquals(listOf("retry", "close-pr"), noDevice.single().actions.map { it.wire })
-        // An online opener device: the agent fixes it.
-        val online = listOf(devices.single().copy(lastSeenAt = "2027-01-15T09:59:30.000Z"))
-        assertEquals(listOf("held"), fold("auto", owner = true, devs = online).map { it.messageId })
-        // `approval` keeps the ready row beside the stuck ones.
-        assertEquals(setOf("ready", "held", "conflict"), fold("approval", owner = true, devs = devices).map { it.messageId }.toSet())
-        // #EXP-1710: only the `approval` ready row's press asks Needs
-        // approval; stuck rows keep opening results.
-        assertEquals(
-            setOf("ready"),
-            fold("approval", owner = true, devs = devices).filter { it.needsApproval }.map { it.messageId }.toSet(),
-        )
-    }
-
-    // #EXP-1710 (merge-train.json `offlineSince`): the opener = the PR's
-    // `sessionId` session, else its root; its device's presence decides; an
-    // unknown last-seen = the PR's updatedAt, never online.
-    @Test
-    fun `openerOfflineSince routes through the domain offlineSince`() {
-        val now = com.exponential.app.domain.WireTimestamps.parseEpochMs("2027-01-15T10:00:00.000Z")!!
-        val root = session("s1").copy(deviceId = "dev-root")
-        val child = session("c1").copy(rootId = "s1", parentId = "s1", deviceId = "dev-1")
-        val sessions = listOf(root, child).associateBy { it.id }
-        val pr = PullRequestEntity(
-            id = "pr", teamId = "t1", rootSessionId = "s1", sessionId = "c1", number = 8,
-            createdAt = "2027-01-15T07:00:00.000Z", updatedAt = "2027-01-15T08:00:00.000Z",
-        )
-        fun device(id: String, seen: String?) = com.exponential.app.data.db.DeviceEntity(
-            id = "row-$id", userId = "me", deviceId = id, lastSeenAt = seen,
-        )
-        fun since(p: PullRequestEntity, vararg devs: com.exponential.app.data.db.DeviceEntity) =
-            openerOfflineSince(p, sessions, devs.associateBy { it.deviceId }, now)
-        // Online (THE presence window): none.
-        assertEquals(null, since(pr, device("dev-1", "2027-01-15T09:59:30.000Z")))
-        // Offline, last seen known: since the last heartbeat.
-        assertEquals("2027-01-15T07:30:00.000Z", since(pr, device("dev-1", "2027-01-15T07:30:00.000Z")))
-        // Offline, no heartbeat: since the PR went conflict/failing.
-        assertEquals("2027-01-15T08:00:00.000Z", since(pr, device("dev-1", null)))
-        // No device row synced: never online.
-        assertEquals("2027-01-15T08:00:00.000Z", since(pr))
-        // No `sessionId`: the root opened it (its own device).
-        assertEquals(
-            "2027-01-15T06:00:00.000Z",
-            since(pr.copy(sessionId = null), device("dev-root", "2027-01-15T06:00:00.000Z"), device("dev-1", "2027-01-15T09:59:30.000Z")),
-        )
-        // No opener synced, or an opener without a device: none.
-        assertEquals(null, since(pr.copy(sessionId = "gone", rootSessionId = "gone")))
-        assertEquals(null, openerOfflineSince(pr, mapOf("c1" to child.copy(deviceId = null)), emptyMap(), now))
+        assertEquals(emptyList<String>(), fold("auto").map { it.messageId })
+        val approval = fold("approval")
+        assertEquals(setOf("ready", "held"), approval.map { it.messageId }.toSet())
+        assertEquals(listOf("#6", "#7"), approval.map { it.meta })
+        // #EXP-1710: an `approval` ready row's press asks Needs approval.
+        assertEquals(setOf("ready", "held"), approval.filter { it.needsApproval }.map { it.messageId }.toSet())
     }
 }

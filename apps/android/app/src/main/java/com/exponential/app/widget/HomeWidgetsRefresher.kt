@@ -15,8 +15,6 @@ import com.exponential.app.data.auth.AuthRepository
 import com.exponential.app.data.db.AgentDefinitionEntity
 import com.exponential.app.data.db.BoardEntity
 import com.exponential.app.data.db.DatabaseHolder
-import com.exponential.app.data.db.DeviceEntity
-import com.exponential.app.data.ownedTeamIdsFlow
 import com.exponential.app.data.db.IssueEntity
 import com.exponential.app.data.db.IssueStatusEntity
 import com.exponential.app.data.db.MappedRows
@@ -156,9 +154,7 @@ class HomeWidgetsRefresher @Inject constructor(
             sessions,
             dbFlow.scopedQuery(emptyList<AgentDefinitionEntity>()) { it.agentDefinitionDao().observeAll() },
             dbFlow.scopedQuery(emptyList<PullRequestEntity>()) { it.pullRequestDao().observeAll() },
-            ownedTeamIdsFlow(dbFlow, auth.userId),
-            dbFlow.scopedQuery(emptyList<DeviceEntity>()) { it.deviceDao().observeAll() },
-        ) { s, agents, prs, owned, devices -> ChatInputs(s, agents, prs, owned, devices) }
+        ) { s, agents, prs -> ChatInputs(s, agents, prs) }
         return combine(
             issueInputs,
             chatInputs,
@@ -179,8 +175,6 @@ class HomeWidgetsRefresher @Inject constructor(
         val sessions: List<SessionEntity>,
         val agents: List<AgentDefinitionEntity>,
         val prs: List<PullRequestEntity>,
-        val owned: Set<String>,
-        val devices: List<DeviceEntity>,
     )
 
     private fun build(
@@ -244,8 +238,6 @@ class HomeWidgetsRefresher @Inject constructor(
             definitions = chats.agents.map(SessionTree::agentDefinition),
             pullRequests = chats.prs,
             teams = issueInputs.teams,
-            owned = chats.owned,
-            devices = chats.devices,
             me = me,
             now = now,
         ).rows

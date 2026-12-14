@@ -108,6 +108,8 @@ export interface WatchdogRun {
   issuesPurged: number
   /** EXP-1709: repositories the merge train passed. */
   mergeTrainRepos: number
+  /** #EXP-2765: held cards posted (merge-train.json HELD CARD). */
+  heldCards: number
   commitChecksPruned: number
   /** #EXP-1616: eCode uploads never committed, swept from the bucket. */
   ecodeUploadsSwept: number
@@ -1148,6 +1150,14 @@ export async function runWatchdog(now: Date = new Date()): Promise<WatchdogRun> 
       .then((m) => m.runMergeTrainTick(now))
       .catch((err) => {
         console.error(`[watchdog] merge train failed`, err)
+        return 0
+      }),
+    // #EXP-2765 (merge-train.json HELD CARD): every PR that waits for a
+    // person has its question card; a PR that no longer waits loses it.
+    heldCards: await import(`@/lib/merge-train/held-card`)
+      .then((m) => m.reconcileHeldCards(now))
+      .catch((err) => {
+        console.error(`[watchdog] held cards failed`, err)
         return 0
       }),
     commitChecksPruned: await import(`@/lib/merge-train/commit-checks`)

@@ -160,7 +160,7 @@ export const NOUN_TOOLS: readonly NounSpec[] = [
     label: `pull requests`,
     group: `work`,
     // #EXP-2631: both halves are always loaded: the shared rules say it once.
-    blurb: `Pull requests (name one by pullRequestId, issueId or repositoryId + prNumber; default = your session's newest open PR).`,
+    blurb: `PRs (name one by pullRequestId, issueId or repositoryId + prNumber; default = your session's newest open PR).`,
     readNote: `get = CI + job logs. Replies carry checks; CI finishing wakes the PR's session: never poll, use gh or rebase.`,
     alwaysLoad: true,
     ops: {

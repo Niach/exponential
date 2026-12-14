@@ -15,5 +15,19 @@
   "private": {
     "plan": "Plan in a private chat",
     "question": "Question in a private chat"
+  },
+  "specimen": {
+    "heldCard": {
+      "messageId": "h14",
+      "sessionId": "r2",
+      "rootId": "r2",
+      "kind": "question",
+      "opens": "card",
+      "title": "Merge #14: Palette tokens for the chat list?",
+      "chat": "Palette",
+      "meta": "",
+      "age": "2h",
+      "createdAt": "2027-01-15T06:00:00.000Z"
+    }
   }
 }

@@ -183,8 +183,7 @@ final class SessionListsModel {
     /// nav-badges.json NEEDS YOU: THE rows over every member team and the
     /// Assistant's home (#EXP-1714: the viewer's own of an unsynced team) in
     /// ONE read (an ask mirrored into the Assistant's chat is its origin's
-    /// row), newest first; the PR rows fold per team (its merge mode, its
-    /// owners).
+    /// row), newest first; the PR rows fold per team (its merge mode).
     func needsYou(me: String?, now: Date) -> [NeedsYou.Row] {
         // Read either way, so the caller observes them.
         let inputs = needsYouInputs, synced = syncedTeamIds, starters = rootStarter, groups = groupChatIds
@@ -198,7 +197,6 @@ final class SessionListsModel {
                 messages: input.messages,
                 pullRequests: input.pullRequests,
                 mergeMode: input.mergeMode,
-                owner: me.map { input.owners.contains($0) } ?? false,
                 groupChatIds: groups
             )
         }
@@ -232,7 +230,7 @@ final class SessionListsModel {
             return NeedsYou.Row(
                 messageId: row.messageId, sessionId: row.sessionId, rootId: row.rootId, kind: row.kind,
                 opens: row.opens, title: row.title, chat: row.chat, meta: meta, age: row.age,
-                createdAt: row.createdAt, actions: row.actions, number: row.number
+                createdAt: row.createdAt, number: row.number
             )
         }
         needsYouMemo = (key, out)
@@ -321,10 +319,9 @@ final class SessionListsModel {
         var deviceRows: [DeviceEntity]
         var agents: [AgentLike]
         var apps: [AppEntity]
-        /// #EXP-1710: each team's merge mode and its owners (Needs you's
-        /// stuck rows and the approval-only ready rows).
+        /// #EXP-1710: each team's merge mode (Needs you's approval-only
+        /// ready rows).
         var mergeModes: [String: String] = [:]
-        var owners: [String: Set<String>] = [:]
         var memberNames: [String: String] = [:]
         /// Every session's digest cell, sealed entries opened (`ChatsIndex.digestText`).
         var digests: [ChatsIndex.Digest] = []
@@ -441,9 +438,6 @@ final class SessionListsModel {
             mergeModes: Dictionary(
                 try TeamEntity.fetchAll(db).map { ($0.id, $0.mergeMode) }, uniquingKeysWith: { a, _ in a }
             ),
-            owners: Dictionary(
-                grouping: try TeamMemberEntity.filter(Column("role") == "owner").fetchAll(db), by: \.teamId
-            ).mapValues { Set($0.map(\.userId)) },
             memberNames: Dictionary(
                 try UserEntity.fetchAll(db).compactMap { user in
                     user.name.flatMap { $0.isEmpty ? nil : (user.id, $0) }
@@ -633,37 +627,8 @@ final class SessionListsModel {
                 card: message.card
             ))
         }
-        // #EXP-1710 (merge-train.json OFFLINE SINCE): the opener = the PR's
-        // `sessionId` session, else its root; ExpCore's `offlineSince` reads
-        // its device row (THE presence + `last_seen_at`). An opener without a
-        // device = nil; an UNKNOWN last-seen (no device row synced, or none
-        // recorded) = the PR's `updatedAt`, never online.
-        let sessionDevice = Dictionary(
-            rows.sessions.compactMap { s in s.deviceId.map { (s.id, (device: $0, user: s.userId)) } },
-            uniquingKeysWith: { a, _ in a }
-        )
-        let devicesById = Dictionary(grouping: rows.deviceRows, by: \.deviceId)
-        let clock = Date()
-        func offlineSince(_ pr: PullRequestEntity) -> String? {
-            let link = (pr.sessionId ?? pr.rootSessionId).flatMap { sessionDevice[$0] }
-            let candidates = link.flatMap { devicesById[$0.device] } ?? []
-            let device = candidates.first(where: { $0.userId == link?.user }) ?? candidates.first
-            return MergeTrain.offlineSince(
-                opener: link != nil,
-                device: device.map {
-                    MergeTrain.OpenerDevice(
-                        online: DeviceLiveness.isOnline(lastSeenAt: $0.lastSeenAt, now: clock),
-                        lastSeenAt: $0.lastSeenAt
-                    )
-                },
-                updatedAt: pr.updatedAt
-            )
-        }
         for (teamId, mode) in rows.mergeModes {
             inputs[teamId, default: NeedsYouInput()].mergeMode = mode
-        }
-        for (teamId, owners) in rows.owners {
-            inputs[teamId, default: NeedsYouInput()].owners = owners
         }
         for pr in rows.pullRequests {
             inputs[pr.teamId, default: NeedsYouInput()].pullRequests.append(NeedsYou.PullRequestInput(
@@ -676,9 +641,7 @@ final class SessionListsModel {
                 basePullRequestId: pr.basePullRequestId,
                 createdAt: pr.createdAt,
                 mergeState: pr.mergeState,
-                mergeWait: pr.mergeWait,
-                mergeHold: pr.mergeHold,
-                deviceOfflineSince: offlineSince(pr)
+                mergeWait: pr.mergeWait
             ))
         }
         return inputs
@@ -690,9 +653,8 @@ struct NeedsYouInput: Equatable, Sendable {
     var sessions: [NeedsYou.SessionInput] = []
     var messages: [NeedsYou.MessageInput] = []
     var pullRequests: [NeedsYou.PullRequestInput] = []
-    /// #EXP-1710: the team's merge mode (nil = not synced yet) and owners.
+    /// #EXP-1710: the team's merge mode (nil = not synced yet).
     var mergeMode: String?
-    var owners: Set<String> = []
 }
 
 /// EXP-1316: a chat row's trailing device glyph (`DeviceIconDisplay`) and

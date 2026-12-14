@@ -335,10 +335,10 @@ pub fn space_sessions(rows: &AccountRows, wanted: &HashSet<String>, opener: &syn
 
 /// One account's Needs you, ONE read over every member team and the personal
 /// home (the Assistant's conversation), as the IDE's `rows_in_all_teams`: an
-/// ask mirrored into the Assistant's chat is one row with its origin. Of the
-/// stuck PRs only the held ones (the offline ones need the devices, which the
-/// shell does not sync); the installs waiting for approval are the app's
-/// keeper's, not here.
+/// ask mirrored into the Assistant's chat is one row with its origin.
+/// #EXP-2765: no held/stuck PR row (a PR waiting for a person is its
+/// server-posted question card, a plain `question` row); the installs
+/// waiting for approval are the app's keeper's, not here.
 pub fn needs_you_items(rows: &AccountRows, now_ms: i64) -> Vec<NeedsYouItem> {
     let agents: HashMap<&str, &AgentDefRow> = rows.agents.iter().map(|a| (a.id.as_str(), a)).collect();
     let issues: HashMap<&str, &Issue> = rows.issues.iter().map(|i| (i.id.as_str(), i)).collect();
@@ -422,10 +422,7 @@ pub fn needs_you_items(rows: &AccountRows, now_ms: i64) -> Vec<NeedsYouItem> {
         // #EXP-1990: the team agents' group chats count for every member.
         group_chat_ids: rows.agents.iter().filter_map(|a| a.group_chat_id.clone()).collect(),
     };
-    let held = held_rows(rows, &teams, &input);
-    let ids: HashSet<&str> = held.iter().map(|row| row.message_id.as_str()).collect();
-    let mut out: Vec<NeedsYouRow> = needs_you(&input).into_iter().filter(|row| !ids.contains(row.message_id.as_str())).collect();
-    out.extend(held.iter().cloned());
+    let mut out: Vec<NeedsYouRow> = needs_you(&input);
     // #EXP-2293 (needs-you.json): a plan row's meta = its counts line.
     domain::decision_card::with_plan_counts(&mut out, &input.messages);
     // needs-you.json: plans and questions on top, each group newest first.
@@ -434,34 +431,6 @@ pub fn needs_you_items(rows: &AccountRows, now_ms: i64) -> Vec<NeedsYouItem> {
     out.into_iter()
         // The Assistant's rows name no team.
         .map(|row| NeedsYouItem { account_id: rows.account_id.clone(), team: team_of.get(row.session_id.as_str()).copied().unwrap_or_default().to_string(), row })
-        .collect()
-}
-
-/// The PRs whose auto-merge is held (merge-train.json `stuckRow`), as their
-/// one row (its actions live in the app).
-fn held_rows(rows: &AccountRows, teams: &HashMap<&str, &Team>, input: &NeedsYouInput) -> Vec<NeedsYouRow> {
-    let names: HashMap<&str, &str> = input.sessions.iter().map(|s| (s.id.as_str(), s.name.as_str())).collect();
-    rows.pull_requests
-        .iter()
-        .filter(|p| p.team_id.as_deref().is_some_and(|team| teams.contains_key(team)))
-        .filter(|p| p.is_open() || p.state.as_deref() == Some(domain::contract::PR_STATE_DRAFT))
-        .filter_map(|p| {
-            let root = p.root_session_id.as_deref()?;
-            let view = domain::merge_train::stuck_row(p.number.unwrap_or_default(), domain::merge_train::pr_merge_state(p), p.merge_hold.as_deref(), None, input.now, false)?;
-            let created_at = p.created_at.clone().unwrap_or_default();
-            Some(NeedsYouRow {
-                message_id: p.id.clone(),
-                session_id: root.to_string(),
-                root_id: root.to_string(),
-                kind: domain::needs_you::NeedsYouKind::Pr,
-                opens: NeedsYouOpens::Results,
-                title: view.title,
-                chat: names.get(root).map(|name| name.to_string()).unwrap_or_default(),
-                meta: view.meta,
-                age: domain::results_tab::result_age(ms(Some(&created_at)), input.now),
-                created_at,
-            })
-        })
         .collect()
 }
 

@@ -25,6 +25,7 @@ import { inSession, messageWithSession } from "@/lib/sessions/messages"
 import { claimFilesOnto } from "@/lib/sessions/forward-attachments"
 import { isAcceptedImageContentType } from "@/lib/storage/issue-attachments"
 import { ANSWER_ATTACHMENT_CAPS, PLAN_CARD_COPY, type AnswerAttachment } from "@exp/domain-contract/plan-card"
+import type { HeldCardAction } from "@exp/domain-contract/merge-train"
 import { annotationIssue, type Annotation } from "@exp/domain-contract/annotation"
 
 // EXP-1280/NEW-1: answering a question/plan card. ONE write path for the
@@ -84,8 +85,9 @@ export async function loadCardForAnswer(
   if (!message) throw new TRPCError({ code: `NOT_FOUND`, message: `Message not found` })
   const session = await loadSessionForUser(userId, message.sessionId)
   await assertCanSteer(userId, session)
-  // #EXP-2161: a dismiss only closes the card.
-  if (!input.dismissed) await assertTreeHasDevice(database, session.id)
+  // #EXP-2161: a dismiss only closes the card. #EXP-2765: so does a held
+  // PR's card: the server acts on its answer, no device needs to.
+  if (!input.dismissed && !isHeldCard(message.card)) await assertTreeHasDevice(database, session.id)
   // #NEW-79: a voice conversation's proposal cards approve calls made in
   // its member's name: only that member answers them.
   if (session.userId !== userId && (await isVoiceConversation(session, database))) {
@@ -94,6 +96,33 @@ export async function loadCardForAnswer(
   const answered = answeredCard(message.card as MessageCard | null, input)
   if (!answered.ok) throw new TRPCError({ code: answered.code, message: answered.message })
   return { message, session, card: answered.card }
+}
+
+/** #EXP-2765 (merge-train.json HELD CARD): a held PR's question card. */
+export function isHeldCard(card: unknown): boolean {
+  const c = card as { kind?: unknown; pullRequestId?: unknown } | null
+  return !!c && c.kind === `question` && typeof c.pullRequestId === `string`
+}
+
+/** #EXP-2765: a held card's answer, checked BEFORE it is stamped (a
+ *  session's answer or a member's Merge now throws: the card stays); pass
+ *  the result to `performHeldCard` once stamped. `userId` null = a session. */
+export async function verifyHeldCard(
+  card: unknown,
+  input: { answers?: unknown; answer?: string | null; dismissed?: boolean | null },
+  userId: string | null
+): Promise<HeldVerdict> {
+  if (!isHeldCard(card)) return null
+  const { verifyHeldCardAnswer } = await import(`@/lib/merge-train/held-card`)
+  return verifyHeldCardAnswer({ card, input, userId })
+}
+export type HeldVerdict = { pullRequestId: string; action: HeldCardAction } | null
+
+/** #EXP-2765: the stamped held card's pick, done to its PR. */
+export async function performHeldCard(verdict: HeldVerdict, userId: string | null): Promise<void> {
+  if (!verdict || !userId) return
+  const { performHeldCardAnswer } = await import(`@/lib/merge-train/held-card`)
+  await performHeldCardAnswer(verdict, userId)
 }
 
 /**
@@ -271,11 +300,14 @@ export async function answerSessionCardInTx(
   if (message.answeredAt) throw new TRPCError({ code: `CONFLICT`, message: `Already answered` })
   const answered = answeredCard(message.card as MessageCard | null, input)
   if (!answered.ok) throw new TRPCError({ code: answered.code, message: answered.message })
+  // #EXP-2765: a held PR's card is a person's (a session is refused).
+  const held = await verifyHeldCard(message.card, input, callerId ? null : personId)
   const files = input.attachmentIds?.length
     ? withAnnotations({ ids: input.attachmentIds, teamId: target.teamId, uploaderIds }, input.annotations)
     : withAnnotations(null, input.annotations)
   const claimed = await stampAnsweredCardInTx(tx, message.id, target.id, answered.card, callerId ? null : personId, files)
   if (!claimed) throw new TRPCError({ code: `CONFLICT`, message: `Already answered` })
+  await performHeldCard(held, callerId ? null : personId)
   return { messageId: message.id }
 }
 

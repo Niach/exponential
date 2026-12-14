@@ -1,13 +1,12 @@
-import { useCallback, useMemo } from "react"
+import { useCallback } from "react"
 import { createFileRoute, useNavigate, useRouter } from "@tanstack/react-router"
 import type { NeedsYouRow } from "@exp/domain-contract/needs-you"
 import { NEEDS_YOU_TITLE } from "@/lib/route-copy"
 import { FAB_CLEARANCE_CLASS, MobileDetailHeader, NeedsYouList, SkeletonRows, useIsMobile } from "@exp/ui"
-import { NeedsYouStuckActions, useNeedsYouPress } from "@/components/needs-you-stuck-actions"
+import { NeedsYouRowActions, useNeedsYouPress } from "@/components/needs-you-row-actions"
 import { PushedTitle } from "@/components/team/mobile-page-header"
 import { useMemberTeams } from "@/components/home/use-member-teams"
 import { useCrossTeamNeedsYou, useOpenNeedsYouIn, type CrossTeamNeedsYouRow } from "@/hooks/use-needs-you"
-import { useTeamMemberships } from "@/hooks/use-team-data"
 import { pageTitle } from "@/lib/page-title"
 import { InstallWaiting, PendingInstalls } from "@/components/devices/install-approval"
 import { useInstallTrust } from "@/lib/enet/use-install-trust"
@@ -30,13 +29,7 @@ function NeedsYouRoute() {
   const navigate = useNavigate()
   const router = useRouter()
   const memberTeams = useMemberTeams(me)
-  const { memberships } = useTeamMemberships(me)
-  const owned = useMemo(
-    () => new Set(memberships.filter((row) => row.role === `owner`).map((row) => row.teamId)),
-    [memberships]
-  )
-  const ownerOf = useCallback((teamId: string) => owned.has(teamId), [owned])
-  const { rows, isReady } = useCrossTeamNeedsYou(memberTeams.teamIds, me, ownerOf)
+  const { rows, isReady } = useCrossTeamNeedsYou(memberTeams.teamIds, me)
   const openIn = useOpenNeedsYouIn(me)
   const open = useCallback(
     (row: NeedsYouRow) => {
@@ -68,7 +61,7 @@ function NeedsYouRoute() {
           <NeedsYouList
             rows={rows}
             onOpen={press.press}
-            actions={(row) => <NeedsYouStuckActions row={row} />}
+            actions={(row) => <NeedsYouRowActions row={row} />}
             teamOf={(row) => {
               const team = memberTeams.byId.get((row as CrossTeamNeedsYouRow).teamId ?? ``)
               return team ? { iconUrl: team.iconUrl, name: team.name } : null

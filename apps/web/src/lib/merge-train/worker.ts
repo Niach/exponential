@@ -61,6 +61,7 @@ import {
   type TrainVerdict,
   type TrainPipelineUnit,
   type TrainUnit,
+  HELD_CARD_COPY,
 } from "@exp/domain-contract/merge-train"
 import { db, pool } from "@/db/connection"
 import { ciJobs, ciRuns, mergeTrainEvents, mergeTrains, pullRequestChecks, pullRequests, repositories, sessions, sessionWatches, teams, users } from "@/db/schema"
@@ -75,6 +76,7 @@ import {
   postPrMerge,
 } from "@/lib/merge-train/messages"
 import { missingPrPictures, postedMissingPictures, postPicturesWait } from "@/lib/merge-train/pictures"
+import { notifyHeldCard, postHeldCardInTx, withdrawHeldCardsInTx } from "@/lib/merge-train/held-card"
 import { buildUnits, decideRun, queuePositions, subtreeIdle, subtreeWorking, type PlanRun } from "@/lib/merge-train/plan"
 import { isRepoDefaultBranch, LIVE_PR_STATES, loadRepoDefaultBranches } from "@/lib/pr-merge-guard"
 import type { Tx } from "@/lib/sessions/tx"
@@ -138,6 +140,9 @@ export interface StepContext {
   landedSha?: string | null
   /** Extra columns written with the step (merge_wait, the run id, …). */
   extra?: Partial<Pick<PrRow, `mergeWait` | `mergeTrainId` | `mergeHeadSha` | `mergePosition` | `mergeNowBy` | `mergeNowRed`>>
+  /** #EXP-2765: the holder's words (`pr update {hold: true, note}`) for
+   *  the held card. */
+  holdNote?: string | null
 }
 
 export interface StepOutcome {
@@ -202,6 +207,15 @@ export async function stepPullRequestInTx(
     if (post === `held` && assistant && after.holdReason && after.holdReason !== `person`) {
       await postAssistantStuck(tx, assistant, pr, after.holdReason)
     }
+  }
+  // #EXP-2765 (merge-train.json HELD CARD): a hold that waits for a person
+  // is its question card; leaving the hold withdraws it.
+  const heldReason = after.state === `held` ? after.holdReason : null
+  if (post === `held` && (heldReason === `person` || heldReason === `bounces` || heldReason === `timeout`)) {
+    notifyHeldCard(await postHeldCardInTx(tx, pr, heldReason, ctx.holdNote ?? null))
+  } else if (before.state === `held` && after.state !== `held`) {
+    const why = after.state === `merged` ? HELD_CARD_COPY.withdrawn.merged : HELD_CARD_COPY.withdrawn.resumed
+    await withdrawHeldCardsInTx(tx, pr.id, why.replace(`{number}`, String(pr.number)))
   }
   return { post, assistant, state: after.state }
 }
@@ -1634,10 +1648,10 @@ export async function runMergeTrainTick(now: Date = new Date()): Promise<number>
 
 // ── a person's and an agent's controls ───────────────────────────────────
 
-async function personEvent(pullRequestId: string, event: MergeEvent): Promise<StepOutcome | null> {
+async function personEvent(pullRequestId: string, event: MergeEvent, holdNote: string | null = null): Promise<StepOutcome | null> {
   const [pr] = await db.select({ base: pullRequests.base }).from(pullRequests).where(eq(pullRequests.id, pullRequestId)).limit(1)
   if (!pr) return null
-  const outcome = await stepPullRequest(pullRequestId, event, { base: pr.base, now: new Date() })
+  const outcome = await stepPullRequest(pullRequestId, event, { base: pr.base, now: new Date(), holdNote })
   mergeTrainEdge({ pullRequestId })
   return outcome
 }
@@ -1647,8 +1661,8 @@ export function onPullRequestPush(pullRequestId: string): Promise<StepOutcome | 
   return personEvent(pullRequestId, { type: `push` })
 }
 /** A person's Hold (never a Needs you row). */
-export function holdPullRequest(pullRequestId: string): Promise<StepOutcome | null> {
-  return personEvent(pullRequestId, { type: `hold` })
+export function holdPullRequest(pullRequestId: string, holdNote: string | null = null): Promise<StepOutcome | null> {
+  return personEvent(pullRequestId, { type: `hold` }, holdNote)
 }
 /** Resume auto-merge / Needs you Retry: checks again, bounces and clock reset. */
 export function resumePullRequest(pullRequestId: string): Promise<StepOutcome | null> {

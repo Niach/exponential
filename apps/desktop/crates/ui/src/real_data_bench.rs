@@ -525,7 +525,7 @@ fn rail_derive_bench() {
         cx.update(|cx| {
             let started = Instant::now();
             let _span = tracing::trace_span!("rail.bench").entered();
-            let needs = tracing::trace_span!("b.needs_you").in_scope(|| crate::needs_you::rows_in_all_teams(cx).rows.len());
+            let needs = tracing::trace_span!("b.needs_you").in_scope(|| crate::needs_you::rows_in_all_teams(cx).len());
             // As the rail reads them since #FEED-232 (#EXP-2666: no agent
             // unread counts): the Chats count and every team's Needs you
             // count (the team picker, the app icon).

@@ -1180,3 +1180,133 @@ export function mergeMenuEntries(input: MenuInput): MenuEntryId[] {
   entries.push(`close-pr`)
   return entries
 }
+
+// ── HELD CARD (#EXP-2765) ──────────────────────────────────────────────────
+// A PR waiting for a person is a server-posted question card in its owning
+// session, never a Needs you PR row. Server-only (TS only, no mirror).
+
+export const HELD_CARD = fixture.heldCard
+export const HELD_CARD_COPY = fixture.heldCard.copy
+
+/** Why a PR waits for a person (`stuckRow` non-null): `person`, the limits'
+ *  `bounces`/`timeout`, or `conflict`/`failing` with its device offline. */
+export type HeldCardReason = `person` | `bounces` | `timeout` | `conflict` | `failing`
+
+export function heldCardReason(input: Omit<StuckInput, `owner`>): HeldCardReason | null {
+  if (!stuckRow({ ...input, owner: true })) return null
+  if (input.state === `held`) return input.holdReason === `person` || input.holdReason === `bounces` || input.holdReason === `timeout` ? input.holdReason : null
+  return input.state === `conflict` || input.state === `failing` ? input.state : null
+}
+
+export interface HeldCardInput {
+  pullRequestId: string
+  number: number
+  title: string
+  reason: HeldCardReason
+  /** The holder's own words (`pr update {hold: true, note}`); a person's hold only. */
+  note: string | null
+}
+
+export interface HeldCard {
+  kind: `question`
+  question: string
+  text: string
+  options: string[]
+  optionDescriptions: string[]
+  custom: true
+  pullRequestId: string
+  holdNote: string | null
+}
+
+const fill = (text: string, values: Record<string, string | number>): string =>
+  text.replace(/\{(\w+)\}/g, (all, key: string) => (key in values ? String(values[key]) : all))
+
+export function heldCard(input: HeldCardInput): HeldCard {
+  const copy = HELD_CARD_COPY
+  const note = input.reason === `person` ? input.note?.trim() || null : null
+  const why =
+    input.reason === `person`
+      ? note
+        ? fill(copy.why.personNote, { note })
+        : copy.why.person
+      : fill(copy.why[input.reason], {
+          count: MERGE_TRAIN_LIMITS.bounces,
+          hours: input.reason === `timeout` ? MERGE_TRAIN_LIMITS.hours : MERGE_TRAIN_LIMITS.offlineHours,
+        })
+  return {
+    kind: `question`,
+    question: fill(copy.question, { number: input.number, title: input.title.trim() }),
+    text: why,
+    options: [copy.options.resume, copy.options.mergeNow, copy.options.keep, copy.options.close],
+    optionDescriptions: [
+      copy.descriptions.resume,
+      copy.descriptions.mergeNow,
+      fill(copy.descriptions.keep, { days: HELD_CARD.reaskDays }),
+      copy.descriptions.close,
+    ],
+    custom: true,
+    pullRequestId: input.pullRequestId,
+    holdNote: note,
+  }
+}
+
+export type HeldCardAction = `resume` | `merge-now` | `keep` | `close-pr` | `text` | `dismissed`
+
+/** What an answer to a held card does to its PR. */
+export function heldCardAction(input: { answers?: readonly string[] | null; answer?: string | null; dismissed?: boolean | null }): HeldCardAction {
+  if (input.dismissed) return `dismissed`
+  const options = HELD_CARD_COPY.options
+  const byLabel: Record<string, HeldCardAction> = {
+    [options.resume]: `resume`,
+    [options.mergeNow]: `merge-now`,
+    [options.keep]: `keep`,
+    [options.close]: `close-pr`,
+  }
+  const picked = (input.answers ?? []).map((label) => byLabel[label]).find(Boolean)
+  if (picked) return picked
+  const text = input.answer?.trim() ?? ``
+  if (!text) return `keep`
+  return byLabel[text] ?? `text`
+}
+
+/** null = allowed; else the `copy.refusals` key. */
+export function heldCardVerdict(input: { action: HeldCardAction; owner: boolean; bySession: boolean }): `ownerOnly` | `personOnly` | null {
+  if (input.bySession) return `personOnly`
+  if (input.action === `merge-now` && !input.owner) return `ownerOnly`
+  return null
+}
+
+export interface HeldCardLatest {
+  waiting: boolean
+  /** The session the card sits in ended. */
+  sessionEnded: boolean
+  answeredAt: string | null
+  /** A person answered or dismissed it (the card's `answeredBy`). */
+  byPerson: boolean
+  action: HeldCardAction | null
+}
+
+/** The watchdog's reconcile of one PR over its newest held card. */
+export function heldCardDue(input: { needs: boolean; now: string; latest: HeldCardLatest | null }): `none` | `post` | `replace` | `withdraw` {
+  const latest = input.latest
+  if (!input.needs) return latest?.waiting ? `withdraw` : `none`
+  if (!latest) return `post`
+  if (latest.waiting) return latest.sessionEnded ? `replace` : `none`
+  if (!latest.byPerson || !latest.answeredAt) return `post`
+  const age = Date.parse(input.now) - Date.parse(latest.answeredAt)
+  const holds = latest.action === `keep` || latest.action === `text` || latest.action === `dismissed`
+  const window = holds ? HELD_CARD.reaskDays * 24 * HOUR : HELD_CARD.settleMinutes * 60_000
+  return age < window ? `none` : `post`
+}
+
+/** The session a held card goes to: the opener while live, else the root
+ *  while live, else the root starter's Assistant conversation. */
+export function heldCardTarget(input: {
+  opener: { id: string; ended: boolean } | null
+  root: { id: string; ended: boolean } | null
+  assistant: string | null
+}): string | null {
+  if (input.opener && !input.opener.ended) return input.opener.id
+  if (input.root && !input.root.ended) return input.root.id
+  return input.assistant
+}

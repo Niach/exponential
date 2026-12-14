@@ -41,20 +41,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.exponential.app.domain.ClosePr
 import com.exponential.app.domain.MergeTrain
 import com.exponential.app.domain.NavBadges
 import com.exponential.app.domain.InstallApprovalView
 import com.exponential.app.domain.NeedsYou
-import com.exponential.app.domain.Prompts
 import com.exponential.app.domain.WaitingCards
-import com.exponential.app.ui.components.GlassAlert
-import com.exponential.app.ui.components.GlassAlertAction
 import com.exponential.app.ui.components.GlassSubmitButton
 import com.exponential.app.ui.components.SubmitSize
-import com.exponential.app.ui.components.PromptAlert
-import com.exponential.app.ui.work.STACK_CONFIRM_CANCEL_LABEL
-import com.exponential.app.ui.work.MergeNowConfirm
 import com.exponential.app.ui.work.NeedsApprovalConfirm
 import com.exponential.app.ui.components.ChatEntryRow
 import com.exponential.app.ui.components.CountBadge
@@ -117,8 +110,6 @@ fun NeedsYouRowItem(
     row: NeedsYou.Row,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    /** #EXP-1710: a stuck PR row's action (Retry, Merge now, Close PR). */
-    onAction: (NeedsYou.Row, MergeTrain.StuckAction) -> Unit = { _, _ -> },
     /** #FEED-298 (needs-you.json DISMISS): a plan's or question's Dismiss. */
     onDismiss: (NeedsYou.Row) -> Unit = {},
     /** The row's team: its mark on the glyph; null = none (the Assistant's). */
@@ -131,7 +122,6 @@ fun NeedsYouRowItem(
             .flatRow()
             .clickable(onClick = onClick)
             .testTag(NeedsYou.TestIds.ROW)
-            .then(if (row.actions.isNotEmpty()) Modifier.testTag(MergeTrain.TestIds.STUCK_ROW) else Modifier)
             .padding(horizontal = GlassTokens.RowPaddingH, vertical = GlassTokens.RowPaddingV),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -164,28 +154,9 @@ fun NeedsYouRowItem(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            // #EXP-1710 (merge-train.json NEEDS YOU, web
-            // `needs-you-stuck-actions.tsx`): a stuck PR's actions, THE
-            // Button sm outline, one wrapping row under the meta line.
-            if (row.actions.isNotEmpty()) {
-                FlowRow(
-                    modifier = Modifier.padding(top = 6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    row.actions.forEach { action ->
-                        GlassSubmitButton(
-                            label = stuckActionLabel(action),
-                            onClick = { onAction(row, action) },
-                            size = SubmitSize.Small,
-                            outline = true,
-                            modifier = Modifier.testTag("${MergeTrain.TestIds.STUCK_ROW}-${action.wire}"),
-                        )
-                    }
-                }
-            } else if (row.kind != NeedsYou.Kind.Pr) {
+            if (row.kind != NeedsYou.Kind.Pr) {
                 // #FEED-298 (needs-you.json DISMISS): a plan's or question's
-                // ONE action in the same Button sm row: Dismiss, at once
+                // ONE action in THE Button sm row: Dismiss, at once
                 // through THE answer path (`dismissed: true`).
                 FlowRow(
                     modifier = Modifier.padding(top = 6.dp),
@@ -205,23 +176,16 @@ fun NeedsYouRowItem(
     }
 }
 
-/** #EXP-1710: an `approval`-mode ready PR row (a PR row with no stuck
- *  actions: `auto` mode lists none): its press is THE pill's Needs approval. */
+/** #EXP-1710: an `approval`-mode ready PR row (`auto` mode lists none; #EXP-2765:
+ *  a PR waiting for a person is its question card, never a PR row): its press
+ *  is THE pill's Needs approval. */
 internal val NeedsYou.Row.needsApproval: Boolean
-    get() = kind == NeedsYou.Kind.Pr && actions.isEmpty()
-
-private fun stuckActionLabel(action: MergeTrain.StuckAction): String = when (action) {
-    MergeTrain.StuckAction.Retry -> MergeTrain.Copy.NeedsYou.RETRY
-    MergeTrain.StuckAction.Resume -> MergeTrain.Copy.NeedsYou.RESUME
-    MergeTrain.StuckAction.MergeNow -> MergeTrain.Copy.NeedsYou.MERGE_NOW
-    MergeTrain.StuckAction.ClosePr -> MergeTrain.Copy.NeedsYou.CLOSE
-}
+    get() = kind == NeedsYou.Kind.Pr
 
 /** THE list's items: one reading column; no row = THE EmptyState. */
 fun LazyListScope.needsYouList(
     rows: List<NeedsYou.Row>,
     onOpen: (NeedsYou.Row) -> Unit,
-    onAction: (NeedsYou.Row, MergeTrain.StuckAction) -> Unit = { _, _ -> },
     onDismiss: (NeedsYou.Row) -> Unit = {},
     teamOf: (NeedsYou.Row) -> TeamEntity? = { null },
 ) {
@@ -237,7 +201,6 @@ fun LazyListScope.needsYouList(
                 row,
                 onClick = { onOpen(row) },
                 modifier = Modifier.padding(horizontal = 8.dp),
-                onAction = onAction,
                 onDismiss = onDismiss,
                 team = teamOf(row),
             )
@@ -258,7 +221,6 @@ fun NeedsYouPageContent(
     onOpenInbox: () -> Unit,
     inboxUnread: Int,
     modifier: Modifier = Modifier,
-    onAction: (NeedsYou.Row, MergeTrain.StuckAction) -> Unit = { _, _ -> },
     waitingCode: String? = null,
     pendingInstalls: Int = 0,
     onDismiss: (NeedsYou.Row) -> Unit = {},
@@ -274,7 +236,7 @@ fun NeedsYouPageContent(
         contentPadding = PaddingValues(bottom = 16.dp),
     ) {
         when {
-            rows.isEmpty() && waitingCode == null && pendingInstalls == 0 -> needsYouList(rows, onOpen, onAction, onDismiss, teamOf)
+            rows.isEmpty() && waitingCode == null && pendingInstalls == 0 -> needsYouList(rows, onOpen, onDismiss, teamOf)
             else -> {
                 if (waitingCode != null) {
                     item(key = "__install_waiting__") { InstallWaiting(waitingCode, Modifier.padding(horizontal = 16.dp)) }
@@ -284,7 +246,7 @@ fun NeedsYouPageContent(
                 if (rows.isNotEmpty() && (waitingCode != null || pendingInstalls > 0)) {
                     item(key = "__install_gap__") { Spacer(Modifier.height(InstallApprovalView.Waiting.LIST_GAP.dp)) }
                 }
-                if (rows.isNotEmpty()) needsYouList(rows, onOpen, onAction, onDismiss, teamOf)
+                if (rows.isNotEmpty()) needsYouList(rows, onOpen, onDismiss, teamOf)
             }
         }
     }
@@ -308,10 +270,6 @@ fun NeedsYouPage(
     // this install waiting itself shows its code.
     val trust by trustViewModel.snapshot.collectAsStateWithLifecycle()
     val pullRequests by viewModel.needsYouPullRequests.collectAsStateWithLifecycle()
-    // #EXP-1710: a stuck row's Merge now asks `merge-now-pr`, Close PR asks
-    // close-pr.json's confirm (the chat's); Retry resumes at once.
-    var mergeNowFor by remember { mutableStateOf<NeedsYou.Row?>(null) }
-    var closeFor by remember { mutableStateOf<NeedsYou.Row?>(null) }
     // #EXP-1710 (needs-you.json): an `approval` ready PR row's press = THE
     // pill's Needs approval confirm (Merge queues it, Cancel leaves the row).
     // [approveFor] stays set after the confirm closes so a refused merge
@@ -333,13 +291,6 @@ fun NeedsYouPage(
             onOpenInbox = onOpenInbox,
             inboxUnread = inboxUnread,
             modifier = Modifier.padding(top = padding.calculateTopPadding()),
-            onAction = { row, action ->
-                when (action) {
-                    MergeTrain.StuckAction.Retry, MergeTrain.StuckAction.Resume -> viewModel.retryPullRequest(row.messageId)
-                    MergeTrain.StuckAction.MergeNow -> mergeNowFor = row
-                    MergeTrain.StuckAction.ClosePr -> closeFor = row
-                }
-            },
             onDismiss = { row -> viewModel.dismissNeedsYou(row.messageId) },
             waitingCode = trust.code?.takeIf { trust.waiting },
             pendingInstalls = trust.installs,
@@ -353,49 +304,6 @@ fun NeedsYouPage(
             stackPool = pullRequests.filter { it.teamId == pr.teamId },
             confirmOpen = approveOpen,
             onDismiss = { approveOpen = false },
-        )
-    }
-    mergeNowFor?.let { row ->
-        val pr = pullRequests.firstOrNull { it.id == row.messageId }
-        if (pr != null) {
-            MergeNowConfirm(
-                pr = pr,
-                stackPool = pullRequests.filter { it.teamId == pr.teamId },
-                onDismiss = { mergeNowFor = null },
-                onMerge = { viewModel.mergePullRequestNow(row.messageId) },
-            )
-        } else {
-            PromptAlert(
-                prompt = Prompts.MergeNowPr.prompt(row.pullRequestNumber?.toInt()),
-                onDismiss = { mergeNowFor = null },
-                handlers = mapOf(
-                    "merge" to {
-                        mergeNowFor = null
-                        viewModel.mergePullRequestNow(row.messageId)
-                    },
-                ),
-            )
-        }
-    }
-    closeFor?.let { row ->
-        val linked by remember(row.messageId) { viewModel.linkedIssueCount(row.messageId) }.collectAsStateWithLifecycle(0)
-        GlassAlert(
-            title = ClosePr.TITLE,
-            body = ClosePr.body((linked - 1).coerceAtLeast(0)),
-            onDismiss = { closeFor = null },
-            trailing = listOf(
-                GlassAlertAction(STACK_CONFIRM_CANCEL_LABEL, onClick = { closeFor = null }),
-                GlassAlertAction(
-                    ClosePr.CONFIRM,
-                    destructive = true,
-                    testTag = "close-pr-confirm",
-                    onClick = {
-                        closeFor = null
-                        viewModel.closePullRequest(row.messageId)
-                    },
-                ),
-            ),
-            defaultAction = 0,
         )
     }
 }
