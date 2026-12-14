@@ -120,6 +120,10 @@ public struct UpdateBoardInput: Encodable, Sendable {
     public let name: String?
     public let color: String?
     public let icon: String?
+    /// #EXP-2767 (renames.json): the board's URL slug and identifier prefix;
+    /// the old ones stay aliases.
+    public let slug: String?
+    public let prefix: String?
     private let branchPatch: Bool
     private let defaultBranch: String?
 
@@ -127,12 +131,16 @@ public struct UpdateBoardInput: Encodable, Sendable {
         boardId: String,
         name: String? = nil,
         color: String? = nil,
-        icon: String? = nil
+        icon: String? = nil,
+        slug: String? = nil,
+        prefix: String? = nil
     ) {
         self.boardId = boardId
         self.name = name
         self.color = color
         self.icon = icon
+        self.slug = slug
+        self.prefix = prefix
         branchPatch = false
         defaultBranch = nil
     }
@@ -143,12 +151,14 @@ public struct UpdateBoardInput: Encodable, Sendable {
         name = nil
         color = nil
         icon = nil
+        slug = nil
+        prefix = nil
         branchPatch = true
         self.defaultBranch = defaultBranch
     }
 
     enum CodingKeys: String, CodingKey {
-        case boardId, name, color, icon, defaultBranch
+        case boardId, name, color, icon, slug, prefix, defaultBranch
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -157,6 +167,8 @@ public struct UpdateBoardInput: Encodable, Sendable {
         try c.encodeIfPresent(name, forKey: .name)
         try c.encodeIfPresent(color, forKey: .color)
         try c.encodeIfPresent(icon, forKey: .icon)
+        try c.encodeIfPresent(slug, forKey: .slug)
+        try c.encodeIfPresent(prefix, forKey: .prefix)
         if branchPatch { try c.encode(defaultBranch, forKey: .defaultBranch) }
     }
 }
@@ -210,6 +222,11 @@ public final class BoardsApi: Sendable {
                 defaultBranch: defaultBranch
             )
         )
+    }
+
+    /// Patch a board (`boards.update`): name, slug, prefix… (#EXP-2767).
+    public func update(accountId: String, _ input: UpdateBoardInput) async throws {
+        try await trpc.mutationVoid(accountId: accountId, path: "boards.update", input: input)
     }
 
     /// Patch a board (`boards.update`). EXP-712: `defaultBranch` nil means

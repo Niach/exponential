@@ -35,7 +35,7 @@ import XCTest
 ///   sg_plan-page · sg_annotate (#EXP-2740) · sg_team-avatar ·
 ///   sg_share-targets · sg_share-composer · sg_composer-add-file ·
 ///   sg_add-server · sg_drafts · sg_composer-slash-menu · sg_session-slash-menu ·
-///   sg_settings-assistant-meeting · sg_settings-general · sg_settings-members ·
+///   sg_settings-assistant-meeting · sg_settings-boards · sg_settings-general · sg_settings-members ·
 ///   sg_settings-labels · sg_settings-repositories · sg_repo (EXP-1616) · sg_new-repository (EXP-2171) · sg_onboarding-join (EXP-1558) ·
 ///   sg_app-run (VAPP-242) ·
 ///   sg_app-record-table · sg_app-record-form · sg_app-calendar · sg_app-timeline · sg_app-catalog · sg_app-connect ·
@@ -951,6 +951,15 @@ final class StyleguideScreenshots: XCTestCase {
             within: Wait.sync,
             "Team settings never listed the seeded boards"
         )
+        // ── sg_settings-boards (#EXP-2767, renames.json): the seeded board's
+        // own page (Name, URL, Prefix), opened from its Boards row.
+        if ScreenshotShots.isWanted("sg_settings-boards") {
+            app.staticTexts[Self.seededBoardName].firstMatch.tap()
+            expect(anyElement(app, identified: "board-settings-general"), within: Wait.nav, "The board row opened no board page")
+            snapshot("sg_settings-boards", settle: 2)
+            goBack(app)
+            expect(app.staticTexts[Self.seededBoardName], within: Wait.nav, "Did not return to the Boards page")
+        }
         goBack(app)
 
         // ── sg_settings-general · -members · -labels · -repositories: the

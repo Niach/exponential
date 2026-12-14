@@ -73,6 +73,12 @@ final class InlineRefsTests: XCTestCase {
                 )
             }
         }
+        let prefixes = (raw["boardPrefixes"] as? [[String: Any]] ?? []).map {
+            Renames.PrefixHolder(
+                prefix: $0["prefix"] as? String ?? "", previousPrefixes: $0["previousPrefixes"] as? [String] ?? []
+            )
+        }
+        world.boardPrefixes = { prefixes }
         world.ciJob = { id in
             jobs[id].map {
                 InlineRefs.CiJobRef(

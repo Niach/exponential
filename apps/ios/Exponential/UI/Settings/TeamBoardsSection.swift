@@ -11,6 +11,8 @@ struct TeamBoardsSection: View {
     let issuesApi: IssuesApi
     let repositoriesApi: RepositoriesApi
     let onDelete: (BoardEntity) -> Void
+    /// #EXP-2767: a row opens the board's settings page (Name, URL, Prefix).
+    var onOpen: (BoardEntity) -> Void = { _ in }
 
     @State private var repoTarget: BoardEntity?
     @State private var showCreate = false
@@ -115,6 +117,10 @@ struct TeamBoardsSection: View {
                         }
                         .padding(.horizontal, 12)
                         .padding(.vertical, 10)
+                        .contentShape(Rectangle())
+                        .onTapGesture { onOpen(board) }
+                        .accessibilityAddTraits(.isButton)
+                        .accessibilityIdentifier("settings-board-row-\(board.slug)")
                         .flatRow()
                         .settingsRow(board.name)
                     }

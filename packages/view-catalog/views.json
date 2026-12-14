@@ -1838,9 +1838,17 @@
         "settleMs": 600
       },
       "webMobile": "inherit",
+      "ios": {
+        "shot": "sg_settings-boards",
+        "lane": "styleguide"
+      },
+      "android": {
+        "shot": "sg_settings-boards",
+        "lane": "styleguide"
+      },
       "notes": {
         "desktop": "EXP-1558: the same pane (SettingsSection::Board(id), EXP-288) on the seeded Mobile App board, the row web's `openFirstBoardSettings` opens (`EXP_DEV_SETTINGS=board:$board`).",
-        "ios": "Folded into the one native Team settings screen: see settings-team.",
+        "ios": "#EXP-2767: the seeded board's own page (Name, URL, Prefix), opened from its row on the Team › Boards page by the live walk.",
         "android": "Folded into the one native Team settings screen: see settings-team."
       },
       "desktop": {
