@@ -221,6 +221,40 @@ impl Surface {
                 style.size.width = Dimension::percent(1.0);
                 self.engine.set_style(root, style);
             }
+            // #EXP-2764: a round screen's safe area ([`Surface::set_root_safe_inset`]):
+            // the padding floor, and a Stack or Box root that leaves its
+            // cross-axis alignment unset centres its children.
+            if let Some(inset) = self.root_safe_inset.filter(|_| !inline_root && !fits) {
+                // The root is the EXPANDED tree: a Stack is a Box whose
+                // `alignItems` the macro filled (`stretch` = a column that
+                // left `align` unset); a key written on the node wins.
+                let centre = self.root.as_ref().is_some_and(|r| {
+                    let align = r.style.as_ref().and_then(|st| st.get("alignItems")).and_then(serde_json::Value::as_str);
+                    match r.recipe.as_ref() {
+                        Some(rc) => rc.macro_ == "Stack" && rc.part == "root" && !rc.authored.iter().any(|k| k == "alignItems") && matches!(align, None | Some("stretch")),
+                        None => r.component == "Box" && align.is_none(),
+                    }
+                });
+                let before = self.engine.style(root).clone();
+                let mut style = before.clone();
+                let floor = |v: LengthPercentage| {
+                    let raw = v.into_raw();
+                    let px = match raw.tag() {
+                        taffy::CompactLength::LENGTH_TAG => raw.value(),
+                        taffy::CompactLength::PERCENT_TAG => raw.value() * vw,
+                        _ => return v,
+                    };
+                    if px < inset { LengthPercentage::length(inset) } else { v }
+                };
+                let p = style.padding;
+                style.padding = Rect { left: floor(p.left), right: floor(p.right), top: floor(p.top), bottom: floor(p.bottom) };
+                if centre {
+                    style.align_items = Some(AlignItems::CENTER);
+                }
+                if style != before {
+                    self.engine.set_style(root, style);
+                }
+            }
             let available = Size { width: AvailableSpace::Definite(vw.max(0.0)), height: if vh > 0.0 { AvailableSpace::Definite(vh) } else { AvailableSpace::MaxContent } };
             self.compute(root, available, &guesses);
             self.walk_frames(root, 0.0, 0.0, &mut frames);

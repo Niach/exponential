@@ -25,8 +25,14 @@ Everything here is product-neutral. The ARC is the first device to use it.
 The first target is round: **466 × 466 device px** with RGB565 colour.
 eui-core lays out at **233 × 233 logical px** (scale 2) with the phone's
 density. All wire coordinates are integer device px, origin top-left, y down.
-Content outside the inscribed circle is invisible, so micro surfaces centre
-their content and pad the root by at least 24 logical px.
+Content outside the inscribed circle is invisible, so the micro target lays
+every surface out inside a **circular safe area** (#EXP-2764): a block-level
+root gets at least **34.5 logical px** of padding per side (its content box is
+the square inscribed in the circle), a Stack or Box root centres its children
+unless it sets `align` itself, and a root smaller than the screen (content
+height, an inline Icon, Ring or Spinner) sits in the centre of the screen. A surface sent
+bare (no padding, no alignment) therefore lands fully visible, centred, and
+every op of every specimen lies inside the circle (eui-micro's tests).
 
 ## Colours
 

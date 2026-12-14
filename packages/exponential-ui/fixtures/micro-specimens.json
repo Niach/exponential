@@ -1,5 +1,5 @@
 {
-  "$comment": "#CHRM-4: the core-micro specimens, one surface per micro component plus a demo, in the row shape of specimens.json ({id, component, title, node}). They live beside specimens.json, not in it: every specimens.json row is painted by all five renderers and captured per platform, while these are painted only by the micro target (apps/desktop/crates/eui-micro). Each lays out at the ARC's logical 233 × 233 (466 × 466 device px, scale 2, round), so content sits inside the circle: a centred column with ≥ 24 px of padding. eui-micro renders each to packages/exponential-ui/micro/goldens/<id>.png (tiny-skia, round mask) and the firmware painter is compared against those. Every node is a core-micro component (catalog/core-micro.schema.json); src/micro.test.ts and eui-micro's tests replay them.",
+  "$comment": "#CHRM-4: the core-micro specimens, one surface per micro component plus a demo, in the row shape of specimens.json ({id, component, title, node}). They live beside specimens.json, not in it: every specimens.json row is painted by all five renderers and captured per platform, while these are painted only by the micro target (apps/desktop/crates/eui-micro). Each lays out at the ARC's logical 233 × 233 (466 × 466 device px, scale 2, round), and the micro target keeps content inside the circle (#EXP-2764): the root's padding is at least the safe inset (34.5, the inscribed square), a Stack or Box root centres its children unless it sets align, and a root smaller than the screen (content height, an inline Icon or Ring) sits in its centre. micro-tasks is a bare agent surface (arcd's `show`, no padding or alignment) that must land inside it too. eui-micro renders each to packages/exponential-ui/micro/goldens/<id>.png (tiny-skia, round mask) and the firmware painter is compared against those. Every node is a core-micro component (catalog/core-micro.schema.json); src/micro.test.ts and eui-micro's tests replay them.",
   "catalogId": "https://ui.exponential.at/catalogs/core-micro/v1",
   "width": 233,
   "height": 233,
@@ -824,7 +824,7 @@
         "component": "Stack",
         "props": {
           "direction": "vertical",
-          "gap": "sm",
+          "gap": "xs",
           "align": "center",
           "justify": "center"
         },
@@ -844,8 +844,8 @@
               "label": "75%"
             },
             "style": {
-              "width": 64,
-              "height": 64
+              "width": 56,
+              "height": 56
             }
           },
           {
@@ -912,6 +912,38 @@
                 }
               }
             ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "micro-tasks",
+      "component": "Stack",
+      "title": "Agent surface (bare)",
+      "node": {
+        "id": "s",
+        "component": "Stack",
+        "children": [
+          {
+            "id": "h",
+            "component": "Heading",
+            "props": {
+              "text": "Tasks"
+            }
+          },
+          {
+            "id": "i",
+            "component": "Icon",
+            "props": {
+              "name": "check"
+            }
+          },
+          {
+            "id": "t",
+            "component": "Text",
+            "props": {
+              "text": "All clear, no tasks"
+            }
           }
         ]
       }

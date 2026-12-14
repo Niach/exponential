@@ -12,6 +12,18 @@ pub const SCREEN: i32 = 466;
 pub const SCALE: f32 = 2.0;
 /// The logical edge eui-core lays out at.
 pub const LOGICAL: f32 = SCREEN as f32 / SCALE;
+/// #EXP-2764: the round screen's safe area, in logical px: the root's
+/// minimum padding per side, so its content box is the square inscribed in
+/// the circle (233 × (1 − 1/√2) / 2 ≈ 34.1, on the device-pixel grid).
+pub const SAFE_INSET: f32 = 34.5;
+
+/// Whether `rect` (device px) is fully visible on the round screen: every
+/// pixel centre it covers lies inside the circle.
+pub fn inside_circle(rect: &Rect) -> bool {
+    let c = SCREEN as f32 / 2.0;
+    let (x0, y0, x1, y1) = (rect.x as f32 + 0.5, rect.y as f32 + 0.5, (rect.x + rect.w) as f32 - 0.5, (rect.y + rect.h) as f32 - 0.5);
+    [(x0, y0), (x1, y0), (x0, y1), (x1, y1)].iter().all(|(x, y)| (x - c).powi(2) + (y - c).powi(2) <= c * c)
+}
 
 /// A colour on the wire: RGB565 in the low 16 bits, `255 − alpha` in bits
 /// 16..24 (an opaque colour is a plain RGB565 value, the common case).

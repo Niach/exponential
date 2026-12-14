@@ -13,7 +13,7 @@ use eui_core::theme::{self, Mode, RecipeQuery, ResolvedTheme};
 use serde_json::{Map, Value};
 
 use crate::assets::{Assets, Font};
-use crate::display::{color, fade, parse_color, Color, DisplayList, Item, Op, Rect, SCALE};
+use crate::display::{color, fade, parse_color, Color, DisplayList, Item, Op, Rect, LOGICAL, SCALE};
 use crate::text;
 
 /// The spinner's turn (ms), gpui's.
@@ -360,7 +360,12 @@ pub fn display_list(s: &mut Surface, out: &LayoutOutput, assets: &Assets, t_ms: 
     let ink = theme.as_deref().and_then(|t| t.modes.get(s.mode()).color.get("foreground")).and_then(|c| parse_color(c)).unwrap_or(color(255, 255, 255, 255));
     let roots: Vec<u32> = out.frames.iter().filter(|f| p.nodes.get(&f.index).is_some_and(|n| n.parent.is_none() && n.layer == 0)).map(|f| f.index).collect();
     for root in roots {
-        p.node(s, root, Cx { ink, alpha: 1.0, clip: None, dx: 0.0, dy: 0.0 });
+        // #EXP-2764: a root smaller than the screen (an inline Icon, Ring…)
+        // sits in its centre; a block root fills it (the safe area insets
+        // and centres its content, `Surface::set_root_safe_inset`).
+        let f = p.frames[&root];
+        let centre = |at: f32, len: f32| if len < LOGICAL { (LOGICAL - len) / 2.0 - at } else { 0.0 };
+        p.node(s, root, Cx { ink, alpha: 1.0, clip: None, dx: centre(f.x, f.w), dy: centre(f.y, f.h) });
     }
     let animates = p.animates;
     (DisplayList { background: background(s), items: p.items }, animates)

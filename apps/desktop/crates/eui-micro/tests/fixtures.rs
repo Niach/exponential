@@ -53,6 +53,47 @@ fn every_micro_specimen_reduces_on_core_micro() {
     }
 }
 
+/// #EXP-2764: the ARC's screen is round: every op of every specimen (and
+/// of a bare agent surface, `micro-tasks`) is fully inside the circle.
+#[test]
+fn every_op_lands_inside_the_round_screen() {
+    let root = fixtures::repo_root();
+    let specimens = fixtures::specimens(&root);
+    assert!(specimens.iter().any(|s| s["id"] == "micro-tasks"));
+    for spec in specimens {
+        let id = spec["id"].as_str().unwrap();
+        let mut s = fixtures::screen(Assets::embedded(), &spec["node"]);
+        let list = s.display_list(0.0);
+        for item in &list.items {
+            assert!(eui_micro::display::inside_circle(&item.bounds), "{id}: {:?} ({:?}) is outside the circle", item.op, item.bounds);
+        }
+    }
+}
+
+/// #EXP-2764: a bare Stack (no padding, no alignment) of a Heading, an
+/// Icon and a Text: each lands, horizontally centred.
+#[test]
+fn a_bare_stack_is_inset_and_centred_with_its_icon() {
+    use eui_micro::display::{Op, SCREEN};
+    let node = serde_json::json!({"id": "s", "component": "Stack", "children": [
+        {"id": "h", "component": "Heading", "props": {"text": "Tasks"}},
+        {"id": "i", "component": "Icon", "props": {"name": "check"}},
+        {"id": "t", "component": "Text", "props": {"text": "All clear, no tasks"}}]});
+    let mut s = fixtures::screen(Assets::embedded(), &node);
+    let list = s.display_list(0.0);
+    let ops: Vec<&Op> = list.items.iter().map(|i| &i.op).collect();
+    assert_eq!(ops.len(), 3, "{ops:?}");
+    assert!(matches!(ops[1], Op::Icon { .. }), "{ops:?}");
+    for item in &list.items {
+        let mid = item.bounds.x + item.bounds.w / 2;
+        assert!((mid - SCREEN / 2).abs() <= 3, "{:?} is not centred", item.op);
+        assert!(eui_micro::display::inside_circle(&item.bounds));
+    }
+    let top = list.items[0].bounds.y;
+    let bottom = list.items[2].bounds.bottom();
+    assert!(((top + bottom) / 2 - SCREEN / 2).abs() <= 12, "the column is not vertically centred: {top}..{bottom}");
+}
+
 #[test]
 fn a_component_outside_the_profile_is_refused() {
     let node = serde_json::json!({"id": "root", "component": "Stack", "children": [{"id": "t", "component": "Table", "props": {}}]});

@@ -610,6 +610,8 @@ pub struct Surface {
     max_height: Option<f32>,
     /// #EXP-2706 ([`Self::set_fit_content_root`]).
     fit_content_root: bool,
+    /// #EXP-2764 ([`Self::set_root_safe_inset`]).
+    root_safe_inset: Option<f32>,
     direction: Direction,
     rounding: bool,
     structure_version: u64,
@@ -771,6 +773,7 @@ impl Surface {
             dialog_holds_next: HashMap::new(),
             max_height: None,
             fit_content_root: false,
+            root_safe_inset: None,
             direction: Direction::Ltr,
             rounding: options.rounding,
             structure_version: 0,
@@ -1164,6 +1167,22 @@ impl Surface {
             return false;
         }
         self.fit_content_root = on;
+        self.needs_build = true;
+        true
+    }
+
+    /// #EXP-2764: a round screen's safe area (eui-micro, the ARC watch): a
+    /// block-level root gets at least `inset` px of padding on each side,
+    /// and a Stack or Box root without its own `align` (`alignItems`)
+    /// centres its children; so whatever an agent sends lands inside the
+    /// circle. The host centres the root's frame on the screen (a
+    /// content-sized root, an inline Icon or Ring). `None` (default) = off.
+    pub fn set_root_safe_inset(&mut self, inset: Option<f32>) -> bool {
+        let next = inset.filter(|i| i.is_finite() && *i > 0.0);
+        if self.root_safe_inset == next {
+            return false;
+        }
+        self.root_safe_inset = next;
         self.needs_build = true;
         true
     }

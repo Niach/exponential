@@ -73,6 +73,8 @@ impl MicroSurface {
         surface.set_pixel_snap(Some(SCALE));
         surface.set_viewport(LOGICAL, LOGICAL, None);
         surface.set_pointer(false, false);
+        // #EXP-2764: content inset into the circle, centred.
+        surface.set_root_safe_inset(Some(display::SAFE_INSET));
         MicroSurface { surface, assets, sent: None, frame: 0, animates: false, limit: wire::MAX_MESSAGE }
     }
 
