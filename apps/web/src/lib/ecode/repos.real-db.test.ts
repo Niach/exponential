@@ -54,7 +54,7 @@ describe.skipIf(!ready.ok)(`renameEcodeRepository`, () => {
     const { repositoryByRemote } = await import(`@/lib/ecode/git-store`)
     const { ecodePullUrl } = await import(`@/lib/ecode/ecode-host`)
     const { slug, teamId, userId } = await ownerTeam()
-    const repo = await createEcodeRepository(userId, { teamId, name: `charm-os` })
+    const repo = await createEcodeRepository(userId, { teamId, name: `legacy-os` })
     const [pr] = await db
       .insert(pullRequests)
       .values({ teamId, repositoryId: repo.id, number: 3, url: ecodePullUrl(repo.fullName, 3), head: `exp/A-1`, base: `main` })
@@ -62,23 +62,23 @@ describe.skipIf(!ready.ok)(`renameEcodeRepository`, () => {
 
     const renamed = await renameEcodeRepository(userId, { repositoryId: repo.id, name: `arc-os` })
     expect(renamed).toMatchObject({ id: repo.id, fullName: `${slug}/arc-os`, slug: `arc-os`, remoteUrl: `exp://${slug}/arc-os` })
-    expect(renamed.providerConfig).toMatchObject({ formerNames: [{ name: `charm-os`, slug: `charm-os` }] })
+    expect(renamed.providerConfig).toMatchObject({ formerNames: [{ name: `legacy-os`, slug: `legacy-os` }] })
     const [moved] = await db.select().from(pullRequests).where(eq(pullRequests.id, pr!.id))
     expect(moved!.url).toBe(ecodePullUrl(`${slug}/arc-os`, 3))
     expect(await repositoryByRemote(slug, `arc-os`)).toMatchObject({ id: repo.id })
-    expect(await repositoryByRemote(slug, `charm-os`)).toMatchObject({ id: repo.id })
+    expect(await repositoryByRemote(slug, `legacy-os`)).toMatchObject({ id: repo.id })
 
     // A new repo taking the old name wins it.
-    const reused = await createEcodeRepository(userId, { teamId, name: `charm-os` })
-    expect(await repositoryByRemote(slug, `charm-os`)).toMatchObject({ id: reused.id })
+    const reused = await createEcodeRepository(userId, { teamId, name: `legacy-os` })
+    expect(await repositoryByRemote(slug, `legacy-os`)).toMatchObject({ id: reused.id })
     // Its PR #3 cannot clash with the renamed repo's (that url moved).
     await db.insert(pullRequests).values({ teamId, repositoryId: reused.id, number: 3, url: ecodePullUrl(reused.fullName, 3), head: `exp/A-2`, base: `main` })
 
-    await expect(renameEcodeRepository(userId, { repositoryId: repo.id, name: `charm-os` })).rejects.toMatchObject({ code: `CONFLICT` })
+    await expect(renameEcodeRepository(userId, { repositoryId: repo.id, name: `legacy-os` })).rejects.toMatchObject({ code: `CONFLICT` })
     // A rename back to a free former name takes it again.
     const back = await renameEcodeRepository(userId, { repositoryId: reused.id, name: `other` })
-    const restored = await renameEcodeRepository(userId, { repositoryId: repo.id, name: `charm-os` })
-    expect(restored).toMatchObject({ fullName: `${slug}/charm-os`, providerConfig: { formerNames: [{ name: `arc-os`, slug: `arc-os` }] } })
+    const restored = await renameEcodeRepository(userId, { repositoryId: repo.id, name: `legacy-os` })
+    expect(restored).toMatchObject({ fullName: `${slug}/legacy-os`, providerConfig: { formerNames: [{ name: `arc-os`, slug: `arc-os` }] } })
     expect(back.slug).toBe(`other`)
   })
 

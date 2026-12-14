@@ -6,7 +6,7 @@ import { FORMER_NAMES_MAX, formerNamesOf, nextFormerNames, renamedRepoSlug, repo
 describe(`repositorySlugPart (the trigger's repository_slug_part)`, () => {
   it(`lowercases, folds runs outside [a-z0-9._-] to one dash, trims dashes`, () => {
     expect(repositorySlugPart(`Arc-OS`)).toBe(`arc-os`)
-    expect(repositorySlugPart(`exponential/charm-os`)).toBe(`exponential-charm-os`)
+    expect(repositorySlugPart(`exponential/legacy-os`)).toBe(`exponential-legacy-os`)
     expect(repositorySlugPart(`--a  b--`)).toBe(`a-b`)
     expect(repositorySlugPart(`///`)).toBe(`repo`)
     expect(repositorySlugPart(`x`.repeat(150))).toHaveLength(100)
@@ -31,9 +31,9 @@ describe(`former names`, () => {
     expect(formerNamesOf({ formerNames: [{ name: `a`, slug: `a` }, { name: 1 }, null] })).toEqual([{ name: `a`, slug: `a` }])
   })
   it(`appends the old name once and drops the new one (a rename back)`, () => {
-    const once = nextFormerNames([], { name: `charm-os`, slug: `charm-os` }, `arc-os`)
-    expect(once).toEqual([{ name: `charm-os`, slug: `charm-os` }])
-    const back = nextFormerNames(once, { name: `arc-os`, slug: `arc-os` }, `charm-os`)
+    const once = nextFormerNames([], { name: `legacy-os`, slug: `legacy-os` }, `arc-os`)
+    expect(once).toEqual([{ name: `legacy-os`, slug: `legacy-os` }])
+    const back = nextFormerNames(once, { name: `arc-os`, slug: `arc-os` }, `legacy-os`)
     expect(back).toEqual([{ name: `arc-os`, slug: `arc-os` }])
     const again = nextFormerNames([{ name: `x`, slug: `x` }, { name: `y`, slug: `y` }], { name: `x`, slug: `x2` }, `z`)
     expect(again).toEqual([{ name: `y`, slug: `y` }, { name: `x`, slug: `x2` }])
@@ -49,13 +49,13 @@ describe(`former names`, () => {
 describe(`renamedRepoSlug (the repo page's old links)`, () => {
   const repos = [
     { slug: `exponential`, formerSlugs: [] },
-    { slug: `arc-os`, formerSlugs: [`charm-os`] },
+    { slug: `arc-os`, formerSlugs: [`legacy-os`] },
   ]
   it(`sends a former slug on to the repo's slug today`, () => {
-    expect(renamedRepoSlug(repos, `charm-os`)).toBe(`arc-os`)
+    expect(renamedRepoSlug(repos, `legacy-os`)).toBe(`arc-os`)
   })
   it(`never when a repo holds the slug now, or nobody had it`, () => {
-    expect(renamedRepoSlug([...repos, { slug: `charm-os`, formerSlugs: [] }], `charm-os`)).toBeNull()
+    expect(renamedRepoSlug([...repos, { slug: `legacy-os`, formerSlugs: [] }], `legacy-os`)).toBeNull()
     expect(renamedRepoSlug(repos, `nope`)).toBeNull()
   })
 })
