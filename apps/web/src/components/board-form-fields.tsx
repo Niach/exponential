@@ -3,7 +3,6 @@ import type { BoardIcon } from "@exp/db-schema/domain"
 import {
   BARE_FIELD_CLASS,
   Input,
-  Pill,
   ColorPicker,
   IconPicker,
   GlassInputRow,
@@ -124,18 +123,5 @@ export function BoardPrefixField({
       maxLength={4}
       inputClassName="font-mono uppercase"
     />
-  )
-}
-
-// The minted prefix, read-only: identifiers are derived from it, so it can't
-// change after creation.
-export function BoardPrefixRow({ prefix }: { prefix: string }) {
-  return (
-    <div className="flex items-center gap-3 px-4 py-3">
-      <span className="shrink-0 text-sm text-foreground">Prefix</span>
-      <span className="ml-auto">
-        <Pill className="font-mono">{prefix}</Pill>
-      </span>
-    </div>
   )
 }

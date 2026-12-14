@@ -4,7 +4,7 @@
 // bucket (`repo_packs`, every pack a device ever pushed, until a repack or a
 // restore supersedes them). A fetch = every live pack in `seq` order; a push
 // = one new pack + a CAS over its ref updates, in one transaction.
-import { and, asc, desc, eq, inArray, isNull, lt, or, sql } from "drizzle-orm"
+import { and, arrayContains, asc, desc, eq, inArray, isNull, lt, or, sql } from "drizzle-orm"
 import { db } from "@/db/connection"
 import { repoPacks, repoRefs, repositories, teams } from "@/db/schema"
 
@@ -326,7 +326,7 @@ export async function teamRepoBytes(teamId: string, database: Pick<Db, `select`>
 }
 
 /** The `ecode` repo a `exp://<team>/<name>` remote names, null = none. The
- *  team by its CURRENT slug; the name = the full name's last segment (a
+ *  team by its CURRENT slug, else one it went by (#EXP-2767); the name = the full name's last segment (a
  *  renamed team keeps its repos reachable), then a former name of a renamed
  *  repo (#EXP-2745; two such: the one updated last). */
 export async function repositoryByRemote(teamSlug: string, name: string) {
@@ -336,7 +336,9 @@ export async function repositoryByRemote(teamSlug: string, name: string) {
     .innerJoin(teams, eq(teams.id, repositories.teamId))
     .where(
       and(
-        eq(teams.slug, teamSlug),
+        // #EXP-2767: a team's previous slug answers too (`exp://<old>/<name>`
+        // remotes keep fetching and pushing after a slug rename).
+        or(eq(teams.slug, teamSlug), arrayContains(teams.previousSlugs, [teamSlug])),
         eq(repositories.provider, `ecode`),
         // #EXP-2745: a renamed repo answers to its former names too, the
         // repo holding the name NOW first.
@@ -348,6 +350,7 @@ export async function repositoryByRemote(teamSlug: string, name: string) {
       )
     )
     .orderBy(
+      sql`(${teams.slug} = ${teamSlug}) DESC`,
       sql`(split_part(${repositories.fullName}, '/', 2) = ${name}) DESC`,
       desc(repositories.updatedAt)
     )

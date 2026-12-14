@@ -1,3 +1,4 @@
+import { identifierMatch } from "@/lib/identifier-aliases"
 import { and, desc, eq, isNull, sql, type SQL } from "drizzle-orm"
 import { UUID_RE } from "@exp/db-schema/domain"
 import { db } from "@/db/connection"
@@ -69,7 +70,7 @@ export async function findIssueForReporter(
   if (!user.emailVerified || !email) return null
   const match = UUID_RE.test(ref)
     ? eq(issues.id, ref)
-    : eq(issues.identifier, ref.trim().toUpperCase())
+    : identifierMatch(ref.trim())
   return loadReporterIssue(
     and(
       match,

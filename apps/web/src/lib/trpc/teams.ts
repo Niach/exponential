@@ -11,7 +11,8 @@ import {
   generateTxId,
 } from "@/lib/trpc"
 import { agents, repositories, teamInvites, teams, teamMembers, users } from "@/db/schema"
-import { and, arrayContains, asc, eq, gt, inArray, isNull, ne, or } from "drizzle-orm"
+import { and, arrayContains, asc, eq, gt, inArray, isNull, ne, or, sql } from "drizzle-orm"
+import { RENAMES_COPY, validSlug } from "@exp/domain-contract/renames"
 import { rankSetupPeople, type SetupPerson } from "@/lib/team-setup-people"
 import { connectRepositoryInTx } from "@/lib/trpc/repositories"
 import { teamColumns } from "@/lib/team-columns"
@@ -94,6 +95,39 @@ export async function uniqueSlug(tx: DbOrTx, base: string): Promise<string> {
     candidate = `${root}-${suffix}`
   }
   return `${root}-${randomBytes(3).toString(`hex`)}`
+}
+
+type Tx = Parameters<Parameters<typeof import("@/db/connection").db.transaction>[0]>[0]
+
+/** #EXP-2767 (renames.json): the write that moves a team to `slug`, `{}`
+ *  when it holds it already. Another team holding it now or before =
+ *  CONFLICT; the team's own previous slug may be taken back (the trigger
+ *  drops it from the list and appends the old one). The hosted repos named
+ *  `<old>/<name>` become `<slug>/<name>` in the same transaction; their old
+ *  remotes keep answering (`repositoryByRemote`). */
+export async function renameTeamSlugInTx(tx: Tx, teamId: string, slug: string): Promise<{ slug?: string }> {
+  const [current] = await tx.select({ slug: teams.slug }).from(teams).where(eq(teams.id, teamId)).limit(1)
+  if (!current) throw new TRPCError({ code: `NOT_FOUND`, message: `Team not found` })
+  if (current.slug === slug) return {}
+  const [other] = await tx
+    .select({ id: teams.id })
+    .from(teams)
+    .where(and(ne(teams.id, teamId), slugTaken(slug)))
+    .limit(1)
+  if (other) throw new TRPCError({ code: `CONFLICT`, message: RENAMES_COPY.slugTaken })
+  await tx
+    .update(repositories)
+    .set({
+      fullName: sql`${slug} || '/' || split_part(${repositories.fullName}, '/', 2)`,
+      remoteUrl: sql`CASE WHEN ${repositories.remoteUrl} LIKE 'exp://%' THEN 'exp://' || ${slug} || '/' || split_part(${repositories.fullName}, '/', 2) ELSE ${repositories.remoteUrl} END`,
+    })
+    .where(
+      and(
+        eq(repositories.provider, `ecode`),
+        sql`split_part(${repositories.fullName}, '/', 1) = ${current.slug}`
+      )
+    )
+  return { slug }
 }
 
 export const teamsRouter = router({
@@ -203,6 +237,9 @@ export const teamsRouter = router({
       z.object({
         teamId: z.string().uuid(),
         name: z.string().min(1).max(255).optional(),
+        // #EXP-2767 (renames.json): the URL slug; the old one stays an alias
+        // (`previous_slugs`) and the team's hosted repos' owner follows.
+        slug: z.string().refine(validSlug, RENAMES_COPY.slugInvalid).optional(),
         iconUrl: z.string().url().max(2048).nullable().optional(),
         // EXP-1709 (merge-train.json MODE): auto | approval.
         mergeMode: z.enum(teamMergeModeValues).optional(),
@@ -226,7 +263,7 @@ export const teamsRouter = router({
       })
     )
     .mutation(async ({ ctx, input }) => {
-      const { teamId: id, agentPrompt, rotationAccounts, ...rest } = input
+      const { teamId: id, agentPrompt, rotationAccounts, slug, ...rest } = input
       const updates = {
         ...rest,
         ...(rotationAccounts !== undefined ? { rotationAccounts: normalizeRotationAccounts(rotationAccounts) } : {}),
@@ -266,9 +303,10 @@ export const teamsRouter = router({
             promptWrite = { agentPrompt: next, agentPromptUpdatedAt: new Date() }
           }
         }
+        const slugWrite = slug !== undefined ? await renameTeamSlugInTx(tx, id, slug) : {}
         const [team] = await tx
           .update(teams)
-          .set({ ...updates, ...promptWrite, updatedAt: new Date() })
+          .set({ ...updates, ...promptWrite, ...slugWrite, updatedAt: new Date() })
           .where(eq(teams.id, id))
           .returning(teamColumns)
         return { team, txId }

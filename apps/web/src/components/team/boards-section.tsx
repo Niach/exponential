@@ -26,12 +26,14 @@ import {
   BoardGlyph,
   Spinner,
   conceptIcon,
+  FieldError,
+  GlassInputRow,
+  InlineStatus,
 } from "@exp/ui"
 import { CreateBoardDialog } from "@/components/create-board-dialog"
-import {
-  BoardIdentityRow,
-  BoardPrefixRow,
-} from "@/components/board-form-fields"
+import { BoardIdentityRow } from "@/components/board-form-fields"
+import { TRPCClientError } from "@trpc/client"
+import { normalizePrefix, RENAMES_COPY, SLUG_MAX, slugDraft, validSlug } from "@exp/domain-contract/renames"
 import { type PickerRepo } from "@/components/github-repo-picker"
 import { BoardRepoField } from "@/components/board-repo-field"
 import { Empty } from "@/components/empty"
@@ -48,6 +50,13 @@ const Trash2 = conceptIcon(`ui-delete`)
 // colour, the read-only prefix, the repository, and the archive/trash
 // actions the list used to carry. Archived + trashed boards are bands of
 // the Boards page (`BoardsListBand`, #NEW-37).
+function blurOnEnter(e: React.KeyboardEvent<HTMLInputElement>) {
+  if (e.key === `Enter`) {
+    e.preventDefault()
+    e.currentTarget.blur()
+  }
+}
+
 export function BoardSettingsPage({
   board,
   team,
@@ -110,12 +119,68 @@ export function BoardSettingsPage({
     draftRef.current = { boardId: board.id, name: next }
   }
 
+  // #EXP-2767 (renames.json FORM): the URL row follows the name until
+  // typed into; saving the name saves the draft slug with it.
+  const [slugText, setSlugText] = useState(board.slug)
+  const [slugEdited, setSlugEdited] = useState(false)
+  const [prefixText, setPrefixText] = useState(board.prefix)
+  const [nameError, setNameError] = useState<{ field: `slug` | `prefix`; message: string } | null>(null)
+  const [renaming, setRenaming] = useState<`slug` | `prefix` | null>(null)
+  useEffect(() => {
+    setSlugText(board.slug)
+    setSlugEdited(false)
+    setNameError(null)
+  }, [board.id, board.slug])
+  useEffect(() => {
+    setPrefixText(board.prefix)
+  }, [board.id, board.prefix])
+  const slug = slugDraft({ savedName: board.name, savedSlug: board.slug, name, slug: slugText, edited: slugEdited })
+
+  const rename = async (field: `slug` | `prefix`, raw: string) => {
+    const value = field === `slug` ? raw : normalizePrefix(raw)
+    const saved = field === `slug` ? board.slug : board.prefix
+    if (value === saved) {
+      setNameError(null)
+      if (field === `prefix`) setPrefixText(saved)
+      return
+    }
+    if (value === null || (field === `slug` && !validSlug(value))) {
+      if (field === `slug`) {
+        setSlugText(raw)
+        setSlugEdited(true)
+      }
+      setNameError({ field, message: field === `slug` ? RENAMES_COPY.slugInvalid : RENAMES_COPY.prefixInvalid })
+      return
+    }
+    setRenaming(field)
+    try {
+      await trpc.boards.update.mutate({ boardId: board.id, [field]: value }, SKIP_ERROR_TOAST)
+      setNameError(null)
+      if (field === `slug`) setSlugEdited(false)
+    } catch (err) {
+      if (field === `slug`) {
+        setSlugText(value)
+        setSlugEdited(true)
+      }
+      if (err instanceof TRPCClientError && err.data?.code === `CONFLICT`) {
+        setNameError({ field, message: field === `slug` ? RENAMES_COPY.slugTaken : RENAMES_COPY.prefixTaken })
+      } else {
+        failedAction(`save`, field === `slug` ? `the board URL` : `the prefix`, err, { retry: () => void rename(field, raw) })
+      }
+    } finally {
+      setRenaming(null)
+    }
+  }
+
   const saveName = () => {
     // Committed one way or another: nothing is left for the unmount flush.
     draftRef.current = null
     const trimmed = name.trim()
     if (!trimmed || trimmed === board.name) return
-    void trpc.boards.update.mutate({ boardId: board.id, name: trimmed })
+    const nextSlug = slug
+    void trpc.boards.update.mutate({ boardId: board.id, name: trimmed }).then(() => {
+      if (nextSlug !== board.slug) void rename(`slug`, nextSlug)
+    })
   }
 
   // Retargeting resets the board's branch pin server-side (EXP-712) — a
@@ -216,8 +281,46 @@ export function BoardSettingsPage({
             void trpc.boards.update.mutate({ boardId: board.id, color })
           }
         />
-        <BoardPrefixRow prefix={board.prefix} />
+        <GlassInputRow
+          id="board-slug"
+          data-testid="board-slug"
+          label={RENAMES_COPY.slugLabel}
+          value={slug}
+          maxLength={SLUG_MAX}
+          spellCheck={false}
+          autoCapitalize="off"
+          aria-invalid={nameError?.field === `slug` ? true : undefined}
+          onChange={(e) => {
+            setSlugText(e.target.value.toLowerCase())
+            setSlugEdited(true)
+            setNameError(null)
+          }}
+          onBlur={() => {
+            if (slugEdited) void rename(`slug`, slug)
+          }}
+          onKeyDown={blurOnEnter}
+          trailing={renaming === `slug` ? <InlineStatus state="saving" className="shrink-0" /> : undefined}
+        />
+        <GlassInputRow
+          id="board-prefix"
+          data-testid="board-prefix"
+          label={RENAMES_COPY.prefixLabel}
+          value={prefixText}
+          maxLength={4}
+          spellCheck={false}
+          autoCapitalize="characters"
+          inputClassName="font-mono"
+          aria-invalid={nameError?.field === `prefix` ? true : undefined}
+          onChange={(e) => {
+            setPrefixText(e.target.value.toUpperCase())
+            setNameError(null)
+          }}
+          onBlur={() => void rename(`prefix`, prefixText)}
+          onKeyDown={blurOnEnter}
+          trailing={renaming === `prefix` ? <InlineStatus state="saving" className="shrink-0" /> : undefined}
+        />
       </GlassGroup>
+      {nameError && <FieldError className="-mt-2">{nameError.message}</FieldError>}
 
       {/* Member-level since EXP-557: retargeting uses the shared registry,
           and connect-new operates on YOUR OWN repos. */}

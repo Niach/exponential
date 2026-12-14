@@ -1,3 +1,4 @@
+import { identifierCandidates } from "@/lib/identifier-aliases"
 // #VAPP-193: the ONE app-records service. Every server-side read and write of
 // `app_records` runs through here: tRPC `apps.records.*` (and with it the MCP
 // apps noun's `records_*` ops), the apps broker (`/api/mcp/apps`) and the
@@ -1021,11 +1022,18 @@ export async function readRefLookups(app: { id: string; teamId: string }, kind: 
   const ids = (field: string) => [...new Set(rows.map((r) => r.data[field]).filter((v): v is string => typeof v === `string` && v !== ``))]
   const identifiers = [...new Set(followed.flatMap((f) => (f.target === `issue` ? ids(f.field) : [])))].slice(0, RECORDS_SERVER_READ_MAX)
   if (identifiers.length) {
+    // #EXP-2767: a record naming `CHRM-4` finds ARCP-4, keyed as written.
+    const candidates = await identifierCandidates(executor, [app.teamId], identifiers)
+    const all = [...new Set([...candidates.values()].flat())]
     const found = await executor
       .select({ id: issues.id, identifier: issues.identifier, title: issues.title, status: issues.status })
       .from(issues)
-      .where(and(eq(issues.teamId, app.teamId), inArray(issues.identifier, identifiers), isNull(issues.boardDeletedAt), isNull(issues.deletedAt)))
-    for (const i of found) out.issues[i.identifier] = { id: i.id, identifier: i.identifier, title: i.title, status: i.status }
+      .where(and(eq(issues.teamId, app.teamId), inArray(issues.identifier, all), isNull(issues.boardDeletedAt), isNull(issues.deletedAt)))
+    for (const written of identifiers) {
+      const names = candidates.get(written.toUpperCase()) ?? [written]
+      const i = names.map((name) => found.find((row) => row.identifier === name)).find(Boolean)
+      if (i) out.issues[written] = { id: i.id, identifier: i.identifier, title: i.title, status: i.status }
+    }
   }
   const targetIds = [...new Set(followed.flatMap((f) => (typeof f.target === `object` && f.target.kind !== kind ? ids(f.field) : [])))].filter((id) => UUID_TEXT.test(id)).slice(0, RECORDS_SERVER_READ_MAX)
   const kinds = [...new Set(followed.flatMap((f) => (typeof f.target === `object` && f.target.kind !== kind ? [f.target.kind] : [])))]

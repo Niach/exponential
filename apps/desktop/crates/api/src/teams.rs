@@ -154,6 +154,10 @@ pub struct TeamsUpdateInput {
     /// team's runs onto; `Some(vec![])` = any.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub rotation_accounts: Option<Vec<String>>,
+    /// #EXP-2767 (renames.json): the URL slug (owners); the old one stays
+    /// an alias and the hosted repos' owner follows.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub slug: Option<String>,
 }
 
 impl TeamsUpdateInput {
@@ -168,6 +172,7 @@ impl TeamsUpdateInput {
             merge_mode: None,
             time_zone: Patch::Omit,
             rotation_accounts: None,
+            slug: None,
         }
     }
 }
