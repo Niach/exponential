@@ -337,8 +337,8 @@ fn gather(cx: &mut App) -> (Value, Vec<crate::ede_sessions::TraceRead>) {
     let sidebar = uicore_model::ide::ide_sidebar(&input);
     let recents: Vec<Value> = crate::session_data::chats_model_all(cx).list.rows.iter().take(RECENTS_MAX).map(recent_item).collect();
     let needs_rows = crate::needs_you::rows_in_all_teams(cx);
-    let needs_you = needs_you_items(&needs_rows.rows);
-    let (sessions, reads) = crate::ede_sessions::gather(&input, &needs_rows.rows, cx);
+    let needs_you = needs_you_items(&needs_rows);
+    let (sessions, reads) = crate::ede_sessions::gather(&input, &needs_rows, cx);
     let team_images: HashMap<String, String> = collections
         .teams
         .read(cx)

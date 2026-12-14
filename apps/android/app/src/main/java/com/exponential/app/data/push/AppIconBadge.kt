@@ -7,7 +7,6 @@ import com.exponential.app.data.auth.ServerAccount
 import com.exponential.app.data.db.DatabaseHolder
 import com.exponential.app.data.enet.EnetNodeManager
 import com.exponential.app.domain.Chats
-import com.exponential.app.domain.DomainContract
 import com.exponential.app.domain.NavBadges
 import com.exponential.app.domain.SessionTree
 import com.exponential.app.ui.chats.needsYouRead
@@ -60,8 +59,6 @@ class AppIconBadge @Inject constructor(
         val db = holder.database(forAccountId = account.id)
         suspend fun <T> read(flow: Flow<T>): T = flow.first()
         val sessions = read(db.sessionDao().observeAll())
-        val owned = account.userId?.let { read(db.teamMemberDao().observeByUser(it)) }.orEmpty()
-            .filter { it.role == DomainContract.teamRoleOwner }.mapTo(HashSet()) { it.teamId }
         return needsYouRead(
             sessions = sessions.map(SessionTree::session),
             links = emptyList(),
@@ -70,8 +67,6 @@ class AppIconBadge @Inject constructor(
             definitions = read(db.agentDefinitionDao().observeAll()).map(SessionTree::agentDefinition),
             pullRequests = read(db.pullRequestDao().observeAll()),
             teams = read(db.teamDao().observeAll()),
-            owned = owned,
-            devices = read(db.deviceDao().observeAll()),
             me = account.userId,
             now = System.currentTimeMillis(),
         ).counts(nodes.trust.snapshot(account.id).installs).total

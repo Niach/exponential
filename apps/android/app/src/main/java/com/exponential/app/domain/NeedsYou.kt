@@ -72,15 +72,9 @@ object NeedsYou {
         val createdAt: String,
         /** #EXP-1710: contract prMergeState (null = a row from before the train). */
         val mergeState: String? = null,
-        /** #EXP-1710: `person` | `bounces` | `timeout`. */
-        val holdReason: String? = null,
-        /** #EXP-1710: when the opener session's device went offline (wire
-         *  timestamp), null while online or unknown. */
-        val deviceOfflineSince: String? = null,
-        /** Its team's merge mode and whether the viewer owns that team, when
-         *  the read spans teams (null = the fold's own arguments). */
+        /** Its team's merge mode, when the read spans teams (null = the
+         *  fold's own argument). */
         val mergeMode: String? = null,
-        val owner: Boolean? = null,
     )
 
     // ── output ─────────────────────────────────────────────────────────────
@@ -103,9 +97,7 @@ object NeedsYou {
         val meta: String,
         val age: String,
         val createdAt: String,
-        /** #EXP-1710: a stuck PR's actions (THE Button sm row); empty otherwise. */
-        val actions: List<MergeTrain.StuckAction> = emptyList(),
-        /** #EXP-1710: the PR a [Kind.Pr] row is about (its actions' target). */
+        /** #EXP-1710: the PR a [Kind.Pr] row is about (Needs approval's target). */
         val pullRequestNumber: Long? = null,
     )
 
@@ -180,47 +172,6 @@ object NeedsYou {
         )
     }
 
-    /** #EXP-1710 (merge-train.json NEEDS YOU, `stuckRow`): a live PR the
-     *  train gave up on, one row titled `Auto-merge stuck on #N` with its
-     *  actions (Retry, Merge now for owners, Close PR); opens Results. */
-    private fun stuckRows(
-        now: Long,
-        me: String?,
-        owner: Boolean,
-        sessions: List<SessionInput>,
-        pullRequests: List<PullRequestInput>,
-        group: Set<String>,
-    ): List<Row> {
-        val byId = sessions.associateBy { it.id }
-        return pullRequests.mapNotNull { pr ->
-            val root = pr.rootSessionId?.let { byId[it] } ?: return@mapNotNull null
-            if (pr.state != "open" && pr.state != "draft") return@mapNotNull null
-            if (root.agentId != null && root.userId != me && root.id !in group) return@mapNotNull null
-            val stuck = MergeTrain.stuckRow(
-                number = pr.number,
-                state = pr.mergeState ?: return@mapNotNull null,
-                holdReason = pr.holdReason,
-                deviceOfflineSince = pr.deviceOfflineSince,
-                nowMs = now,
-                owner = pr.owner ?: owner,
-            ) ?: return@mapNotNull null
-            Row(
-                messageId = pr.id,
-                sessionId = root.id,
-                rootId = root.id,
-                kind = Kind.Pr,
-                opens = if (root.agentId == null) Opens.Results else Opens.Chat,
-                title = stuck.title,
-                chat = root.name,
-                meta = stuck.meta,
-                age = ResultsTab.age(ms(pr.createdAt), now),
-                createdAt = pr.createdAt,
-                actions = stuck.actions,
-                pullRequestNumber = pr.number,
-            )
-        }
-    }
-
     /** #EXP-1699: the PRs ready to merge (`prCases`). #EXP-1710: with the
      *  merge train they hold only in `approval` mode, never for a PR the
      *  train already took (queued, testing, merged). */
@@ -271,8 +222,6 @@ object NeedsYou {
          * for a person (the EXP-1699 ready rows go), `approval` = they stay.
          */
         mergeMode: String?,
-        /** #EXP-1710: the viewer owns the team (a stuck row's Merge now). */
-        owner: Boolean = false,
         /** #EXP-1990 (agent-settings.json `groupChat`): the roots that are a
          *  team agent's group chat (`agents.groupChatId`): they count for
          *  every member. */
@@ -301,12 +250,12 @@ object NeedsYou {
         for (row in unnamed) {
             if (waitingIn.add(row.sessionId)) rows[row.messageId] = row
         }
-        val stuck = stuckRows(now, me, owner, sessions, pullRequests, group)
-        val stuckIds = stuck.mapTo(HashSet()) { it.messageId }
+        // #EXP-2765: a PR waiting for a person (merge-train `stuckRow`) is its
+        // server-posted question card, a plain row above; never a PR row here.
         val auto = pullRequests.filter { (it.mergeMode ?: mergeMode) == MergeTrain.MODE_AUTO }.mapTo(HashSet()) { it.id }
         val ready = pullRequestRows(now, me, sessions, pullRequests, group)
-            .filter { it.messageId !in stuckIds && it.messageId !in auto }
-        return (rows.values + stuck + ready)
+            .filter { it.messageId !in auto }
+        return (rows.values + ready)
             .sortedWith(compareBy<Row> { it.kind == Kind.Pr }.thenByDescending { ms(it.createdAt) }.thenByDescending { it.messageId })
     }
 }

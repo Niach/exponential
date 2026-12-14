@@ -6,10 +6,7 @@ import com.exponential.app.data.auth.AuthRepository
 import com.exponential.app.data.db.DatabaseHolder
 import com.exponential.app.data.db.SessionEntity
 import com.exponential.app.data.db.TeamEntity
-import com.exponential.app.data.db.DeviceEntity
-import com.exponential.app.domain.DeviceLiveness
 import com.exponential.app.domain.MergeTrain
-import com.exponential.app.domain.WireTimestamps
 import com.exponential.app.data.db.accountDatabaseFlow
 import com.exponential.app.data.db.scopedQuery
 import com.exponential.app.domain.SessionTree
@@ -80,8 +77,6 @@ class ChatsViewModel @Inject constructor(
     private val sessionsApi: SessionsApi,
     private val sender: SessionSender,
     private val agentsApi: com.exponential.app.data.api.AgentsApi,
-    /** #EXP-1710: the Needs you stuck row's Retry / Merge now / Close PR. */
-    private val pullRequestsApi: com.exponential.app.data.api.PullRequestsApi,
 ) : ViewModel() {
 
     /** S-3: the chats list makes sure the viewer has an Assistant (once
@@ -282,14 +277,9 @@ class ChatsViewModel @Inject constructor(
         inputs,
         agentDefinitions,
         pullRequestRows,
-        combine(
-            dbFlow.scopedQuery(emptyList()) { it.teamDao().observeAll() },
-            ownedTeams,
-            dbFlow.scopedQuery(emptyList()) { it.deviceDao().observeAll() },
-            ::Triple,
-        ),
+        dbFlow.scopedQuery(emptyList()) { it.teamDao().observeAll() },
         combine(auth.userId, minuteClock, ::Pair),
-    ) { input, definitions, prs, (teamRows, owned, devices), (me, now) ->
+    ) { input, definitions, prs, teamRows, (me, now) ->
         com.exponential.app.domain.perfTrace("ChatsViewModel.needsYou") {
             needsYouRead(
                 sessions = input.sessions,
@@ -299,8 +289,6 @@ class ChatsViewModel @Inject constructor(
                 definitions = definitions,
                 pullRequests = prs,
                 teams = teamRows,
-                owned = owned,
-                devices = devices,
                 me = me,
                 now = now,
             )
@@ -313,31 +301,14 @@ class ChatsViewModel @Inject constructor(
         .distinctUntilChanged().stateIn(viewModelScope, LIST_SHARING, emptyMap())
 
     /** #EXP-1710: the synced pull requests a Needs you PR row acts on (the
-     *  row's PR + its team's stack pool for THE pill's confirm and Merge now). */
+     *  row's PR + its team's stack pool for THE pill's confirm). */
     val needsYouPullRequests: StateFlow<List<PullRequestEntity>> =
         pullRequestRows.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
-
-    /** #EXP-1710: the Needs you stuck row's Retry (= Resume auto-merge). */
-    fun retryPullRequest(pullRequestId: String) =
-        call("resume", thing = "auto-merge") { pullRequestsApi.hold(it, pullRequestId, false) }
-
-    /** #EXP-1710: the stuck row's Merge now (owners, after `merge-now-pr`). */
-    fun mergePullRequestNow(pullRequestId: String) =
-        call("merge", thing = "the PR") { pullRequestsApi.mergeNow(it, pullRequestId) }
-
-    /** #EXP-1710: how many issues each PR links (close-pr.json's batchLine
-     *  counts the OTHER ones). */
-    fun linkedIssueCount(pullRequestId: String): Flow<Int> =
-        dbFlow.scopedQuery(emptyList()) { it.pullRequestIssueDao().observeByPullRequest(pullRequestId) }.map { it.size }
 
     /** #FEED-298 (needs-you.json DISMISS): a plan's or question's Dismiss
      *  through THE answer path (`dismissed: true` alone). */
     fun dismissNeedsYou(messageId: String) =
         call("dismiss", thing = "the card") { sessionsApi.answer(it, com.exponential.app.data.api.AnswerInput.dismiss(messageId)) }
-
-    /** #EXP-1710: the stuck row's Close PR (after close-pr.json's confirm). */
-    fun closePullRequest(pullRequestId: String) =
-        call("close", thing = "the PR") { pullRequestsApi.close(it, pullRequestId) }
 
     /** chats.json `chatList`: the phone list (roots by activity, the preview,
      *  the time, the unread count); #FEED-191: no chips, the screen groups it
@@ -552,7 +523,7 @@ data class NeedsYouRead(
 /** [NeedsYou.needsYou] over the synced rows of every member team and the
  *  Assistant's home TOGETHER (the viewer's own sessions in no synced team): an
  *  ask mirrored into the Assistant's chat is one row with its origin. Each PR
- *  reads its own team's merge mode and owner flag. */
+ *  reads its own team's merge mode. */
 internal fun needsYouRead(
     sessions: List<SessionTree.Session>,
     links: List<SessionTree.SessionIssue>,
@@ -562,10 +533,6 @@ internal fun needsYouRead(
     pullRequests: List<PullRequestEntity>,
     /** The member teams. */
     teams: List<TeamEntity>,
-    /** The ones the viewer owns. */
-    owned: Set<String>,
-    /** #EXP-1710: the synced devices (a stuck row's `Device offline`). */
-    devices: List<DeviceEntity>,
     me: String?,
     now: Long,
 ): NeedsYouRead {
@@ -575,7 +542,6 @@ internal fun needsYouRead(
     val titleOf = SessionTree.titler(links, issues, messages)
     val agentNames = definitions.associate { it.id to it.name }
     val sessionsById = sessions.associateBy { it.id }
-    val devicesById = devices.associateBy { it.deviceId }
     val rows = NeedsYou.needsYou(
         now = now,
         me = me,
@@ -615,10 +581,7 @@ internal fun needsYouRead(
                 basePullRequestId = pr.basePullRequestId,
                 createdAt = pr.createdAt,
                 mergeState = MergeTrain.prMergeState(pr.state, pr.mergeState),
-                holdReason = pr.mergeHold,
-                deviceOfflineSince = openerOfflineSince(pr, sessionsById, devicesById, now),
                 mergeMode = team.mergeMode,
-                owner = team.id in owned,
             )
         },
         mergeMode = null,
@@ -639,31 +602,6 @@ internal fun needsYouRead(
         rows = counted,
         teamOf = rows.mapNotNull { row -> sessionsById[row.sessionId]?.let { row.messageId to it.teamId } }.toMap(),
         teams = teams.map { it.id },
-    )
-}
-
-/**
- * #EXP-1710 (merge-train.json `offlineSince`, [MergeTrain.offlineSince]): the
- * opener = [pr]'s `sessionId` session, else (none, or not synced) its root; no opener (or one not
- * synced, or without a device) = null; its device online by THE presence
- * ([DeviceLiveness]) = null; else the row's `last_seen_at`, and an UNKNOWN
- * last-seen (no device row synced, or no heartbeat) = the PR's `updatedAt`
- * (offline since the PR went conflict/failing), never online.
- */
-internal fun openerOfflineSince(
-    pr: PullRequestEntity,
-    sessions: Map<String, SessionTree.Session>,
-    devices: Map<String, DeviceEntity>,
-    now: Long,
-): String? {
-    val opener = pr.sessionId?.let { sessions[it] } ?: pr.rootSessionId?.let { sessions[it] }
-    val deviceId = opener?.deviceId?.takeIf { it.isNotEmpty() }
-    val row = deviceId?.let { devices[it] }
-    val seen = row?.lastSeenAt?.takeIf { it.isNotBlank() && WireTimestamps.parseEpochMs(it) != null }
-    return MergeTrain.offlineSince(
-        opener = deviceId != null,
-        device = row?.let { MergeTrain.OpenerDevice(online = DeviceLiveness.isOnline(seen, now), lastSeenAt = seen) },
-        updatedAt = pr.updatedAt.ifBlank { pr.createdAt },
     )
 }
 
