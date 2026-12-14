@@ -53,7 +53,7 @@ fn picture_url(picture: &ResultPicture) -> String {
 /// THE lightbox over `result`'s pictures at `index`.
 fn open_lightbox(result: &TabResult, index: usize, images: Entity<ImageCache>, window: &mut Window, cx: &mut App) {
     let pictures = result.pictures.iter().map(|picture| GalleryPicture { url: picture_url(picture), alt: picture_text(picture) }).collect();
-    crate::image_preview::open_picture_gallery(pictures, index, images, window, cx);
+    crate::image_preview::open_picture_gallery(pictures, index, images, None, window, cx);
 }
 
 /// A result's inline surface, `None` = none.

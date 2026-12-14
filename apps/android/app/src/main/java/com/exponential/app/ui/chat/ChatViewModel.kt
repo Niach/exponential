@@ -599,6 +599,7 @@ class ChatViewModel @Inject constructor(
                 answers = answer.answers?.let(AnswerInput::questionAnswers),
                 surfaceData = answer.surfaceData,
                 attachmentIds = answer.attachmentIds,
+                annotations = answer.annotations,
             ),
         )
     }
@@ -860,6 +861,8 @@ class ChatViewModel @Inject constructor(
         surfaceData: JsonObject? = null,
         /** #EXP-2324: the answer's uploaded pictures and files. */
         attachmentIds: List<String>? = null,
+        /** #EXP-2740: the annotated pictures among them. */
+        annotations: kotlinx.serialization.json.JsonArray? = null,
     ) =
         run("answer", "the plan", settled = settled) { accountId ->
             sessionsApi.answer(
@@ -874,6 +877,7 @@ class ChatViewModel @Inject constructor(
                     answers = answers?.filterValues { it.isNotEmpty() }?.takeIf { it.isNotEmpty() }?.let(AnswerInput::planAnswers),
                     surfaceData = surfaceData,
                     attachmentIds = attachmentIds?.takeIf { it.isNotEmpty() },
+                    annotations = annotations?.takeIf { it.isNotEmpty() },
                 ),
             )
         }

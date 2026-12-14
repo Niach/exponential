@@ -323,6 +323,7 @@ pub fn icon_by_name(name: &str) -> Option<ExpIcon> {
         "message-square" => ExpIcon::MessageSquare,
         "message-square-plus" => ExpIcon::MessageSquarePlus,
         "message-square-reply" => ExpIcon::MessageSquareReply,
+        "message-square-text" => ExpIcon::MessageSquareText,
         "mic" => ExpIcon::Mic,
         "mic-off" => ExpIcon::MicOff,
         "microscope" => ExpIcon::Microscope,
@@ -334,6 +335,7 @@ pub fn icon_by_name(name: &str) -> Option<ExpIcon> {
         "moon" => ExpIcon::Moon,
         "mountain" => ExpIcon::Mountain,
         "move" => ExpIcon::Move,
+        "move-up-right" => ExpIcon::MoveUpRight,
         "music" => ExpIcon::Music,
         "newspaper" => ExpIcon::Newspaper,
         "os-apple" => ExpIcon::OsApple,
@@ -347,8 +349,10 @@ pub fn icon_by_name(name: &str) -> Option<ExpIcon> {
         "panel-right-close" => ExpIcon::PanelRightClose,
         "paperclip" => ExpIcon::Paperclip,
         "pause" => ExpIcon::Pause,
+        "pen-line" => ExpIcon::PenLine,
         "pen-tool" => ExpIcon::PenTool,
         "pencil" => ExpIcon::Pencil,
+        "pencil-line" => ExpIcon::PencilLine,
         "phone" => ExpIcon::Phone,
         "phone-incoming" => ExpIcon::PhoneIncoming,
         "phone-off" => ExpIcon::PhoneOff,
@@ -371,6 +375,7 @@ pub fn icon_by_name(name: &str) -> Option<ExpIcon> {
         "qr-code" => ExpIcon::QrCode,
         "quote" => ExpIcon::Quote,
         "radio" => ExpIcon::Radio,
+        "redo-2" => ExpIcon::Redo2,
         "refresh-cw" => ExpIcon::RefreshCw,
         "remove-formatting" => ExpIcon::RemoveFormatting,
         "repeat" => ExpIcon::Repeat,
@@ -474,6 +479,16 @@ pub const ADMIN_PERFORMANCE: ExpIcon = ExpIcon::Activity;
 pub const ADMIN_SUPPRESS: ExpIcon = ExpIcon::ShieldBan;
 /// Registry concept `admin-suppressed` -> Lucide `shield-check`.
 pub const ADMIN_SUPPRESSED: ExpIcon = ExpIcon::ShieldCheck;
+/// Registry concept `annotate` -> Lucide `pencil-line`.
+pub const ANNOTATE: ExpIcon = ExpIcon::PencilLine;
+/// Registry concept `annotate-arrow` -> Lucide `move-up-right`.
+pub const ANNOTATE_ARROW: ExpIcon = ExpIcon::MoveUpRight;
+/// Registry concept `annotate-box` -> Lucide `square`.
+pub const ANNOTATE_BOX: ExpIcon = ExpIcon::Square;
+/// Registry concept `annotate-note` -> Lucide `message-square-text`.
+pub const ANNOTATE_NOTE: ExpIcon = ExpIcon::MessageSquareText;
+/// Registry concept `annotate-pen` -> Lucide `pen-line`.
+pub const ANNOTATE_PEN: ExpIcon = ExpIcon::PenLine;
 /// Registry concept `app-editor-chat` -> Lucide `message-square`.
 pub const APP_EDITOR_CHAT: ExpIcon = ExpIcon::MessageSquare;
 /// Registry concept `attachment-archive` -> Lucide `file-archive`.
@@ -1078,6 +1093,8 @@ pub const UI_QR_CODE: ExpIcon = ExpIcon::QrCode;
 pub const UI_QUEUED: ExpIcon = ExpIcon::ListEnd;
 /// Registry concept `ui-read` -> Lucide `check-check`.
 pub const UI_READ: ExpIcon = ExpIcon::CheckCheck;
+/// Registry concept `ui-redo` -> Lucide `redo-2`.
+pub const UI_REDO: ExpIcon = ExpIcon::Redo2;
 /// Registry concept `ui-redock` -> Lucide `arrow-down-left`.
 pub const UI_REDOCK: ExpIcon = ExpIcon::ArrowDownLeft;
 /// Registry concept `ui-refresh` -> Lucide `refresh-cw`.
@@ -1179,6 +1196,11 @@ pub fn concept_by_name(name: &str) -> Option<ExpIcon> {
         "admin-performance" => ADMIN_PERFORMANCE,
         "admin-suppress" => ADMIN_SUPPRESS,
         "admin-suppressed" => ADMIN_SUPPRESSED,
+        "annotate" => ANNOTATE,
+        "annotate-arrow" => ANNOTATE_ARROW,
+        "annotate-box" => ANNOTATE_BOX,
+        "annotate-note" => ANNOTATE_NOTE,
+        "annotate-pen" => ANNOTATE_PEN,
         "app-editor-chat" => APP_EDITOR_CHAT,
         "attachment-archive" => ATTACHMENT_ARCHIVE,
         "attachment-audio" => ATTACHMENT_AUDIO,
@@ -1481,6 +1503,7 @@ pub fn concept_by_name(name: &str) -> Option<ExpIcon> {
         "ui-qr-code" => UI_QR_CODE,
         "ui-queued" => UI_QUEUED,
         "ui-read" => UI_READ,
+        "ui-redo" => UI_REDO,
         "ui-redock" => UI_REDOCK,
         "ui-refresh" => UI_REFRESH,
         "ui-remove-member" => UI_REMOVE_MEMBER,

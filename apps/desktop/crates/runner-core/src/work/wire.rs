@@ -392,4 +392,10 @@ pub struct AnswerInput {
     /// pictures and files, strip order; clear beside a sealed card too.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub attachment_ids: Option<Vec<String>>,
+    /// #EXP-2740 (annotation.json WIRE): the answer's drawings, one per
+    /// annotated picture (`{attachmentId, source, width, height, marks}`,
+    /// `attachmentId` = one of `attachment_ids`); inside the envelope on a
+    /// sealed card (`answerAnnotations`), never clear beside it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub annotations: Option<Vec<serde_json::Value>>,
 }

@@ -27,6 +27,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.padding
 import com.exponential.app.data.api.IssueImagesApi
 import com.exponential.app.data.api.trpcErrorMessage
 import com.exponential.app.data.auth.AuthRepository
@@ -96,6 +99,7 @@ internal fun DecisionDraft.removeAttachment(index: Int) {
         val before = fields[key]
         if (before == null || before.text != field.text) fields[key] = TextFieldValue(field.text, TextRange(field.caret))
     }
+    annotated.remove(attachments[index].key)
     attachments.removeAt(index)
 }
 
@@ -142,11 +146,16 @@ internal fun rememberDecisionAttach(draft: DecisionDraft, enabled: Boolean, drop
 @Composable
 internal fun DecisionAttachmentStrip(draft: DecisionDraft, enabled: Boolean) {
     if (draft.attachments.isEmpty()) return
+    // #EXP-2740: a drawing wears the badge; a press reopens it (a plain picture: the viewer).
+    val open = LocalDecisionViewer.current
+    val toaster = LocalOverlayToaster.current
     PendingAttachmentStrip(
         items = draft.attachments.toList(),
         enabled = enabled,
         onRemove = { draft.removeAttachment(it) },
         modifier = Modifier.testTag(DecisionCard.TestIds.ATTACHMENTS),
+        badged = { draft.annotated.containsKey(draft.attachments.getOrNull(it)?.key) },
+        onOpen = open?.let { show -> { index -> draft.stripViewer(index, { null }) { toaster?.error(it) }?.let(show) } },
     )
 }
 
@@ -155,8 +164,24 @@ internal fun DecisionAttachmentStrip(draft: DecisionDraft, enabled: Boolean) {
  *  opens the lightbox, a long press the image menu), then the files as a
  *  message's file tiles (a press opens the file). */
 @Composable
-internal fun AnswerAttachmentsView(attachments: List<PlanCard.AnswerAttachment>, modifier: Modifier = Modifier) {
+internal fun AnswerAttachmentsView(
+    attachments: List<PlanCard.AnswerAttachment>,
+    modifier: Modifier = Modifier,
+    /** #EXP-2740: the answer's drawings: their pictures lead, badged, their notes beside. */
+    annotations: List<com.exponential.app.domain.Annotation.Item> = emptyList(),
+) {
     if (attachments.isEmpty()) return
+    val drawn = attachments.filter { a -> a.image && annotations.any { it.attachmentId == a.id } }
+    if (drawn.isNotEmpty()) {
+        androidx.compose.foundation.layout.Column(
+            modifier.testTag(com.exponential.app.domain.Annotation.TestIds.CLOSED),
+            verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp),
+        ) {
+            drawn.forEach { image -> AnnotatedAnswerRow(image, annotations.first { it.attachmentId == image.id }) }
+            AnswerAttachmentsView(attachments - drawn.toSet())
+        }
+        return
+    }
     val images = attachments.filter { it.image }
     val files = attachments.filter { !it.image }
     val context = LocalContext.current
@@ -222,5 +247,78 @@ internal suspend fun DecisionDraft.uploadAttachments(context: Context, sessionId
         throw cancel
     } catch (t: Throwable) {
         Result.failure(IllegalStateException(trpcErrorMessage(t, fallback)))
+    }
+}
+
+/** #EXP-2740 CLOSED CARD: an annotated answer picture (THE answer thumbnail,
+ *  its badge) beside its notes (`n` in its swatch colour + the text, 2xs). */
+@Composable
+private fun AnnotatedAnswerRow(image: PlanCard.AnswerAttachment, drawing: com.exponential.app.domain.Annotation.Item) {
+    val context = LocalContext.current
+    val onImage = LocalMarkdownImageClick.current
+    val src = "/api/attachments/${image.id}"
+    var loaded by remember(image.id) { mutableStateOf(false) }
+    val bytes = remember(image.id) { attachmentImageBytes(context, image.id) }
+    androidx.compose.foundation.layout.Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
+        Box {
+            ImageActionsBox(
+                bytes = if (loaded) bytes else null,
+                modifier = Modifier.size(AttachmentTileSize).clip(AttachmentTileShape),
+                name = image.name,
+                onClick = onImage?.let { press -> { press(src) } },
+            ) {
+                AsyncImage(
+                    model = LocalSpecimenPicture.current?.invoke(src) ?: src,
+                    contentDescription = image.name,
+                    contentScale = ContentScale.Crop,
+                    onState = { loaded = it is AsyncImagePainter.State.Success },
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+            AnnotatedBadge(Modifier.align(Alignment.BottomStart))
+        }
+        AnnotationNotes(drawing.marks, Modifier.weight(1f, fill = false))
+    }
+}
+
+/** The ANNOTATED badge: a `layout.badge` px dark chip with the annotate glyph, bottom-left of a thumbnail. */
+@Composable
+internal fun AnnotatedBadge(modifier: Modifier = Modifier) {
+    Box(
+        modifier
+            .padding(4.dp)
+            .size(com.exponential.app.domain.Annotation.Layout.BADGE.dp)
+            .clip(RoundedCornerShape(6.dp))
+            .background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.7f))
+            .testTag(com.exponential.app.domain.Annotation.TestIds.BADGE),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(ExpIcons.annotate, contentDescription = null, tint = androidx.compose.ui.graphics.Color.White, modifier = Modifier.size(12.dp))
+    }
+}
+
+/** A drawing's notes: `n` in its swatch colour + the text (2xs). */
+@Composable
+internal fun AnnotationNotes(marks: List<com.exponential.app.domain.Annotation.Mark>, modifier: Modifier = Modifier) {
+    val notes = marks.filterIsInstance<com.exponential.app.domain.Annotation.Mark.Note>()
+    if (notes.isEmpty()) return
+    androidx.compose.foundation.layout.Column(modifier, verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(4.dp)) {
+        notes.forEach { note ->
+            androidx.compose.foundation.layout.Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp)) {
+                androidx.compose.material3.Text(
+                    note.n.toString(),
+                    style = androidx.compose.material3.MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 11.sp,
+                        fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                    ),
+                    color = androidx.compose.ui.graphics.Color(com.exponential.app.domain.Annotation.swatch(note.color).argb),
+                )
+                androidx.compose.material3.Text(
+                    note.text,
+                    style = androidx.compose.material3.MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                    color = androidx.compose.material3.MaterialTheme.colorScheme.onSurface,
+                )
+            }
+        }
     }
 }

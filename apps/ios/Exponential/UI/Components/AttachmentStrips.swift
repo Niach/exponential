@@ -328,6 +328,10 @@ struct SteerFileLinkRow: View {
 /// queue attachments through one look.
 struct PendingAttachmentStrip<Item: PendingAttachmentItem>: View {
     let items: [Item]
+    /// #EXP-2740: the tiles wearing THE annotated badge.
+    var badged: Set<UUID> = []
+    /// #EXP-2740: a press on an image tile (nil = inert).
+    var onOpen: ((UUID) -> Void)? = nil
     let onRemove: (UUID) -> Void
 
     var body: some View {
@@ -336,6 +340,10 @@ struct PendingAttachmentStrip<Item: PendingAttachmentItem>: View {
                 ForEach(items) { item in
                     ZStack(alignment: .topTrailing) {
                         tile(item)
+                            .overlay(alignment: .bottomLeading) {
+                                if badged.contains(item.id) { AnnotationBadge().padding(4) }
+                            }
+                            .onTapGesture { if item.isImage { onOpen?(item.id) } }
                         Button {
                             onRemove(item.id)
                         } label: {

@@ -908,6 +908,11 @@ fn seal_answer(writer: &dyn Writer, input: &AnswerInput, plan: &AnswerPlan) -> O
             surface_data: input.surface_data.clone(),
         },
     )?;
+    // #EXP-2740: the drawings ride INSIDE the envelope, never clear.
+    let mut answered = answered;
+    if let (Some(annotations), Some(object)) = (input.annotations.as_ref(), answered.as_object_mut()) {
+        object.insert("answerAnnotations".into(), Value::Array(annotations.clone()));
+    }
     let sealed = writer.seal_card(root_id, &answered).map_err(|err| log::warn!("[sealing] can't seal the answer: {err}")).ok()?;
     Some(AnswerInput {
         message_id: input.message_id.clone(),

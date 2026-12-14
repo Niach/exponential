@@ -90,6 +90,38 @@ struct DecisionModel {
 
     var countsLine: String { DecisionCard.countsLine(pages) }
 
+    /// THE viewer over every picture of the card (its pages in order, a
+    /// question's prompt), starting at `src`; #EXP-2740: `annotate` = the
+    /// card waits on this viewer, so its pictures take the Annotate target
+    /// (the drawing's marker lands in `step`'s field).
+    @MainActor
+    func pictureSet(src: String, annotate: Bool, step: Int) -> PictureViewerSet {
+        func attachmentId(_ src: String) -> String {
+            String(src.split(separator: "?").first?.split(separator: "/").last ?? "")
+        }
+        let texts = pages.compactMap(\.text) + (kind == .question ? [title] : [])
+        let all = PlanPage.pictures(texts.joined(separator: "\n\n"))
+        var items = all.map { entry in
+            let id = attachmentId(entry.src)
+            return PictureViewerItem(id: id.isEmpty ? entry.src : id, src: entry.src, label: entry.alt)
+        }
+        let srcId = attachmentId(src)
+        var start = all.firstIndex { $0.src == src } ?? all.firstIndex { attachmentId($0.src) == srcId }
+        if start == nil {
+            items = [PictureViewerItem(id: srcId.isEmpty ? src : srcId, src: src, label: "")]
+            start = 0
+        }
+        var labels: [String: String] = [:]
+        for picture in plan?.pages.flatMap(\.pictures) ?? [] {
+            if let attachment = picture.attachmentId { labels[attachment] = picture.label }
+        }
+        return PictureViewerSet(
+            items: items,
+            start: start ?? 0,
+            annotate: annotate ? PictureAnnotateTarget(cardId: self.id, sessionId: sessionId, field: fieldKey(step), labels: labels) : nil
+        )
+    }
+
     var sessionId: String? { plan?.sessionId ?? question?.sessionId }
 
     /// #EXP-2324: the answer field of a step (a drop's marker lands there):
@@ -370,7 +402,7 @@ struct DecisionStepBody: View {
                         .foregroundStyle(DesignTokens.Palette.mutedForeground)
                 }
                 // #EXP-2324: the decision's pictures and files, read-only.
-                AnswerAttachmentsView(attachments: plan.answerAttachments, markdownContext: markdownContext)
+                AnswerAttachmentsView(attachments: plan.answerAttachments, annotations: plan.answerAnnotations, markdownContext: markdownContext)
                     .padding(.top, 4)
             }
         }
@@ -545,6 +577,8 @@ struct DecisionCardView: View {
     let onSubmit: (ChatCardAnswer) -> Void
 
     @Environment(\.motion) private var motion
+    /// #EXP-2740: THE viewer over the card's pictures (Annotate while it waits).
+    @State private var lightbox: PictureViewerSet?
     private var drafts: DecisionDrafts { .shared }
 
     var body: some View {
@@ -552,6 +586,10 @@ struct DecisionCardView: View {
         let step = drafts.step(model.id, steps: model.steps.count)
         card
             .decisionFileDrop(attachments, field: model.fieldKey(step), enabled: canAnswer && !busy)
+            .environment(\.markdownImageTapHandler) { src in
+                lightbox = model.pictureSet(src: src, annotate: canAnswer && !busy, step: step)
+            }
+            .pictureViewer($lightbox)
     }
 
     private func header(step: Int) -> DecisionCardHeader {

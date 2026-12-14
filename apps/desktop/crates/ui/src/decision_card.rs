@@ -996,6 +996,28 @@ pub(crate) fn decision_card(
 
     // ── body: the current step ──
     let current = steps.get(step);
+    let drop_field = interactive
+        .then(|| {
+            let current = current.map(|step| step.kind);
+            let question = match (row, current) {
+                (SessionChatRow::Question { .. }, _) => Some(card::QUESTION_KEY.to_string()),
+                (_, Some(DecisionStepKind::Page)) => pages.get(step).and_then(|page| page_question(&questions, page)).map(|q| q.id.clone()),
+                _ => None,
+            };
+            crate::answer_attachments::step_field(&message_id, question.as_deref(), current == Some(DecisionStepKind::Review), cx)
+        });
+    // #EXP-2740: while the card waits, a picture opens THE viewer with
+    // Annotate (a drawing stages into the step's field).
+    let open_image = {
+        let (id, field, images) = (message_id.clone(), drop_field.clone().flatten(), images.clone());
+        move |src: &str, window: &mut Window, cx: &mut App| {
+            let url = crate::markdown::image_url::strip_query(src).to_string();
+            let size = crate::markdown::attachment_natural_size(&url, cx);
+            let target = crate::answer_attachments::annotate_target(&id, field.clone(), &url, interactive, cx);
+            crate::image_preview::open_image_preview_with(url, String::new(), size, Some(images.clone()), target, window, cx);
+        }
+    };
+    let open_image = std::rc::Rc::new(open_image);
     let mut body = v_flex().w_full().min_w_0().gap(px(layout.gap));
     match current.map(|step| step.kind) {
         Some(DecisionStepKind::Review) => {
@@ -1012,12 +1034,14 @@ pub(crate) fn decision_card(
             match row {
                 SessionChatRow::Plan { surface, .. } => {
                     if let Some(page_text) = page.text.as_deref() {
+                        let open = open_image.clone();
                         let view = crate::session_chat::message_markdown(
                             SharedString::from(format!("decision-{message_id}-{step}")),
                             &card::strip_pending_uploads(page_text),
                             text,
                             images,
-                        );
+                        )
+                        .on_open_image(move |src, window, cx| open(src, window, cx));
                         body = body.child(crate::steer_viewer::ask_body_text(cx).text_color(muted).child(view));
                     }
                     if step == 0 {
@@ -1049,12 +1073,14 @@ pub(crate) fn decision_card(
                     // The headline IS the whole question (#EXP-2326): never
                     // repeated here.
                     if let Some(page_text) = page.text.as_deref() {
+                        let open = open_image.clone();
                         let view = crate::session_chat::message_markdown(
                             SharedString::from(format!("decision-{message_id}-text")),
                             &card::strip_pending_uploads(page_text),
                             text,
                             images,
-                        );
+                        )
+                        .on_open_image(move |src, window, cx| open(src, window, cx));
                         body = body.child(crate::steer_viewer::ask_body_text(cx).text_color(muted).child(view));
                     }
                     if let Some(surface) = surface {
@@ -1080,16 +1106,6 @@ pub(crate) fn decision_card(
     // #EXP-2324 ATTACH: THE strip between the body and the footer; a drop
     // on the card stages into the current step's field.
     let strip = crate::answer_attachments::strip(&message_id, cx);
-    let drop_field = interactive
-        .then(|| {
-            let current = current.map(|step| step.kind);
-            let question = match (row, current) {
-                (SessionChatRow::Question { .. }, _) => Some(card::QUESTION_KEY.to_string()),
-                (_, Some(DecisionStepKind::Page)) => pages.get(step).and_then(|page| page_question(&questions, page)).map(|q| q.id.clone()),
-                _ => None,
-            };
-            crate::answer_attachments::step_field(&message_id, question.as_deref(), current == Some(DecisionStepKind::Review), cx)
-        });
     let fill = crate::dock::card_fill();
     let card = v_flex()
         .id(SharedString::from(format!("{}-{message_id}", ids.card)))

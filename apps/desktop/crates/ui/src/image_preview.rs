@@ -69,6 +69,21 @@ pub(crate) fn open_image_preview(
     window: &mut Window,
     cx: &mut App,
 ) {
+    open_image_preview_with(url, label, natural_size, images, None, window, cx);
+}
+
+/// #EXP-2740: [`open_image_preview`] over a waiting card's picture: the
+/// header's Annotate (annotation.json) swaps the lightbox for annotate
+/// mode over the same picture.
+pub(crate) fn open_image_preview_with(
+    url: String,
+    label: String,
+    natural_size: Option<(f32, f32)>,
+    images: Option<Entity<ImageCache>>,
+    annotate: Option<crate::annotator::AnnotateTarget>,
+    window: &mut Window,
+    cx: &mut App,
+) {
     let images = match images {
         Some(images) => images,
         None => {
@@ -91,13 +106,32 @@ pub(crate) fn open_image_preview(
         spec = spec.resizable(size(px(420.), px(280.)));
     }
     native_dialog::open_dialog_window(window, cx, spec, move |window, cx| {
+        let images_for_annotate = images.clone();
         let preview = cx.new(|cx| ImagePreview::new(url, &label, images, natural, window, cx));
         // The header's ✕ is the only mouse dismissal a lightbox has (there is
         // no Cancel footer) — without it the modal window is a dead end.
         let mut content = DialogContent::new(preview).chromeless_header("").padless();
-        if let Some(open_url) = open_url {
+        if open_url.is_some() || annotate.is_some() {
+            let images = images_for_annotate;
             content = content.chromeless_header_actions(move |_, cx| {
-                open_in_browser_button("image-preview-open-browser", open_url.clone(), cx)
+                let annotate = annotate.clone().map(|target| {
+                    let images = images.clone();
+                    crate::annotator::annotate_button(
+                        "image-preview-annotate",
+                        move |window, cx| {
+                            let (target, images) = (target.clone(), images.clone());
+                            native_dialog::close_then(window, cx, move |window, cx| {
+                                crate::annotator::open(target, Some(images), window, cx);
+                            });
+                        },
+                        cx,
+                    )
+                });
+                gpui_component::h_flex()
+                    .gap_1()
+                    .children(annotate)
+                    .children(open_url.clone().map(|open_url| open_in_browser_button("image-preview-open-browser", open_url, cx)))
+                    .into_any_element()
             });
         }
         content
@@ -761,10 +795,14 @@ pub(crate) struct GalleryPicture {
 /// a press on ANY picture of the plan opens it over EVERY picture): the
 /// picture fitted, the guide viewer's `‹ i / n ›` under it, ←/→ step (no
 /// wrap), Esc closes. One picture = the plain lightbox.
+/// #EXP-2740: a picture's annotate target (`None` = no Annotate for it).
+pub(crate) type AnnotateHook = Rc<dyn Fn(&str, &App) -> Option<crate::annotator::AnnotateTarget>>;
+
 pub(crate) fn open_picture_gallery(
     pictures: Vec<GalleryPicture>,
     index: usize,
     images: Entity<ImageCache>,
+    annotate: Option<AnnotateHook>,
     window: &mut Window,
     cx: &mut App,
 ) {
@@ -772,13 +810,14 @@ pub(crate) fn open_picture_gallery(
         return;
     };
     if pictures.len() < 2 {
-        open_image_preview(first.url, first.alt, None, Some(images), window, cx);
+        let target = annotate.and_then(|hook| hook(&first.url, cx));
+        open_image_preview_with(first.url, first.alt, None, Some(images), target, window, cx);
         return;
     }
     let spec = DialogSpec::new(preview_label(&first.alt, &first.url), guide_viewer_window_size(window.viewport_size()))
         .resizable(size(px(GUIDE_VIEWER_MIN_W), px(GUIDE_VIEWER_MIN_H)));
     native_dialog::open_dialog_window(window, cx, spec, move |window, cx| {
-        let view = cx.new(|cx| PictureGallery::new(pictures, index, images, window, cx));
+        let view = cx.new(|cx| PictureGallery::new(pictures, index, images, annotate, window, cx));
         DialogContent::new(view).padless()
     });
 }
@@ -787,6 +826,7 @@ struct PictureGallery {
     pictures: Vec<GalleryPicture>,
     index: usize,
     images: Entity<ImageCache>,
+    annotate: Option<AnnotateHook>,
     picture: LightboxPicture,
     focus_handle: gpui::FocusHandle,
     _images_changed: Subscription,
@@ -798,6 +838,7 @@ impl PictureGallery {
         pictures: Vec<GalleryPicture>,
         index: usize,
         images: Entity<ImageCache>,
+        annotate: Option<AnnotateHook>,
         window: &mut Window,
         cx: &mut gpui::Context<Self>,
     ) -> Self {
@@ -807,7 +848,7 @@ impl PictureGallery {
         // once the dialog window becomes key.
         let activation = refocus_on_activation(&focus_handle, window, cx);
         let picture = LightboxPicture::new("", cx);
-        Self { pictures, index, images, picture, focus_handle, _images_changed: images_changed, _activation: activation }
+        Self { pictures, index, images, annotate, picture, focus_handle, _images_changed: images_changed, _activation: activation }
     }
 
     /// Step by `delta`; an end does nothing.
@@ -877,7 +918,21 @@ impl Render for PictureGallery {
                             .text_color(muted)
                             .child(SharedString::from(guide_viewer_position(self.index + 1, count))),
                     )
-                    .child(forward),
+                    .child(forward)
+                    // #EXP-2740: a waiting card's picture takes Annotate.
+                    .children(self.annotate.as_ref().and_then(|hook| hook(&picture.url, cx)).map(|target| {
+                        let images = self.images.clone();
+                        crate::annotator::annotate_button(
+                            "picture-gallery-annotate",
+                            move |window, cx| {
+                                let (target, images) = (target.clone(), images.clone());
+                                native_dialog::close_then(window, cx, move |window, cx| {
+                                    crate::annotator::open(target, Some(images), window, cx);
+                                });
+                            },
+                            cx,
+                        )
+                    })),
             )
             .into_any_element()
     }
@@ -971,7 +1026,7 @@ mod tests {
             .map(|id| GalleryPicture { url: attachment_url(id), alt: id.to_string() })
             .to_vec();
         let (gallery, cx) =
-            cx.add_window_view(|window, cx| PictureGallery::new(pictures, 0, images, window, cx));
+            cx.add_window_view(|window, cx| PictureGallery::new(pictures, 0, images, None, window, cx));
         cx.run_until_parked();
         cx.update(|window, cx| window.refresh());
         cx.run_until_parked();

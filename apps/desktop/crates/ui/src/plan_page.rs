@@ -361,11 +361,25 @@ pub(crate) fn plan_page(props: PlanPageProps, window: &Window, cx: &mut App) -> 
     let wide = width >= layout.outline_width + layout.document_min_width;
 
     // ── the lightbox over every picture ──
+    // #EXP-2740: while the plan waits, its pictures take Annotate; a
+    // drawing stages into the current step's field.
+    let drop_field = interactive
+        .then(|| {
+            let current = steps.get(step).map(|step| step.kind);
+            let question = (current == Some(DecisionStepKind::Page))
+                .then(|| pages.get(step).and_then(|page| crate::decision_card::page_question(&questions, page)).map(|q| q.id.clone()))
+                .flatten();
+            crate::answer_attachments::step_field(message_id, question.as_deref(), current == Some(DecisionStepKind::Review), cx)
+        });
+    let annotate: crate::image_preview::AnnotateHook = {
+        let (id, field) = (message_id.to_string(), drop_field.clone().flatten());
+        Rc::new(move |src: &str, cx: &App| crate::answer_attachments::annotate_target(&id, field.clone(), src, interactive, cx))
+    };
     let open_picture: Rc<dyn Fn(&str, &mut Window, &mut App)> = {
         let (pictures, images) = (pictures.clone(), props.images.clone());
         Rc::new(move |src: &str, window: &mut Window, cx: &mut App| {
             let index = picture_index(&pictures, src);
-            crate::image_preview::open_picture_gallery((*pictures).clone(), index, images.clone(), window, cx);
+            crate::image_preview::open_picture_gallery((*pictures).clone(), index, images.clone(), Some(annotate.clone()), window, cx);
         })
     };
     let open_picture = Some(open_picture);
@@ -604,13 +618,6 @@ pub(crate) fn plan_page(props: PlanPageProps, window: &Window, cx: &mut App) -> 
         );
     // #EXP-2324 ATTACH: a drop on the page stages into the current step's
     // field (THE composer card's drop look on the document).
-    let drop_field = interactive.then(|| {
-        let current = steps.get(step).map(|step| step.kind);
-        let question = (current == Some(DecisionStepKind::Page))
-            .then(|| pages.get(step).and_then(|page| crate::decision_card::page_question(&questions, page)).map(|q| q.id.clone()))
-            .flatten();
-        crate::answer_attachments::step_field(message_id, question.as_deref(), current == Some(DecisionStepKind::Review), cx)
-    });
     let document = v_flex()
         .id(SharedString::from(format!("{}-{message_id}-drop", ids.page)))
         .flex_1()

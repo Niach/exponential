@@ -17,6 +17,7 @@ import { pictureFor, planMarkdown, planPages, planQuestions as cardPlanQuestions
 import { chatTimeLabel, commandDivider } from "./chats"
 import type { LockedReason } from "./sealed-content"
 import type { ElicitationSidecar } from "./elicitation-card"
+import { readAnnotations, type Annotation } from "./annotation"
 import { crossSessionInput, isBlankText } from "./transcript-grouping"
 import { agentChatOf } from "./agent-settings"
 
@@ -848,6 +849,8 @@ export type SessionChatRow =
       /** #EXP-2324 (plan-card.json ANSWER ATTACHMENTS): the answer's
        *  pictures and files; present only when it carried some. */
       answerAttachments?: ChatAnswerAttachment[]
+      /** #EXP-2740 (annotation.json): the answer's annotated pictures; present only when some. */
+      answerAnnotations?: Annotation[]
     }
   | {
       type: `plan`
@@ -872,6 +875,8 @@ export type SessionChatRow =
       title: string | null
       /** #EXP-2324: the answer's pictures and files (present only when some). */
       answerAttachments?: ChatAnswerAttachment[]
+      /** #EXP-2740: the answer's annotated pictures (present only when some). */
+      answerAnnotations?: Annotation[]
       /** #FEED-344: withdrawn by its session (+ the reason); present only when set. */
       withdrawn?: true
       withdrawnReason?: string
@@ -927,6 +932,7 @@ function askRow(
       ...withdrawnFields(card),
       ...elicitationField(card.elicitation),
       ...answerAttachmentsField(card.answerAttachments),
+      ...answerAnnotationsField(card.answerAnnotations),
     }
   }
   return {
@@ -943,6 +949,7 @@ function askRow(
     surfaceData: dataRecord(card.surfaceData),
     ...pagedFields(card),
     ...answerAttachmentsField(card.answerAttachments),
+      ...answerAnnotationsField(card.answerAnnotations),
     ...withdrawnFields(card),
   }
 }
@@ -971,6 +978,12 @@ function answerAttachmentsField(value: unknown): { answerAttachments?: ChatAnswe
     return typeof id === `string` && id !== `` ? [{ id, name: typeof name === `string` ? name : ``, image: image === true }] : []
   })
   return list.length > 0 ? { answerAttachments: list } : {}
+}
+
+/** #EXP-2740: the card's `answerAnnotations` (read tolerantly), present only when some. */
+function answerAnnotationsField(value: unknown): { answerAnnotations?: Annotation[] } {
+  const list = readAnnotations(value).filter((annotation) => annotation.marks.length > 0)
+  return list.length > 0 ? { answerAnnotations: list } : {}
 }
 
 /** #EXP-2293: one page of a paged plan in the row form. */

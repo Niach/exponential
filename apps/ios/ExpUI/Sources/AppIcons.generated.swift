@@ -318,6 +318,7 @@ public enum AppIcons {
         "message-square",
         "message-square-plus",
         "message-square-reply",
+        "message-square-text",
         "mic",
         "mic-off",
         "microscope",
@@ -329,6 +330,7 @@ public enum AppIcons {
         "moon",
         "mountain",
         "move",
+        "move-up-right",
         "music",
         "newspaper",
         "os-apple",
@@ -342,8 +344,10 @@ public enum AppIcons {
         "panel-right-close",
         "paperclip",
         "pause",
+        "pen-line",
         "pen-tool",
         "pencil",
+        "pencil-line",
         "phone",
         "phone-incoming",
         "phone-off",
@@ -366,6 +370,7 @@ public enum AppIcons {
         "qr-code",
         "quote",
         "radio",
+        "redo-2",
         "refresh-cw",
         "remove-formatting",
         "repeat",
@@ -462,6 +467,11 @@ public enum AppIcons {
         "admin-performance": "activity",
         "admin-suppress": "shield-ban",
         "admin-suppressed": "shield-check",
+        "annotate": "pencil-line",
+        "annotate-arrow": "move-up-right",
+        "annotate-box": "square",
+        "annotate-note": "message-square-text",
+        "annotate-pen": "pen-line",
         "app-editor-chat": "message-square",
         "attachment-archive": "file-archive",
         "attachment-audio": "file-audio",
@@ -764,6 +774,7 @@ public enum AppIcons {
         "ui-qr-code": "qr-code",
         "ui-queued": "list-end",
         "ui-read": "check-check",
+        "ui-redo": "redo-2",
         "ui-redock": "arrow-down-left",
         "ui-refresh": "refresh-cw",
         "ui-remove-member": "user-minus",
@@ -867,6 +878,16 @@ public enum AppIcons {
     public static let adminSuppress: String = "shield-ban"
     /// Concept `admin-suppressed`.
     public static let adminSuppressed: String = "shield-check"
+    /// Concept `annotate`.
+    public static let annotate: String = "pencil-line"
+    /// Concept `annotate-arrow`.
+    public static let annotateArrow: String = "move-up-right"
+    /// Concept `annotate-box`.
+    public static let annotateBox: String = "square"
+    /// Concept `annotate-note`.
+    public static let annotateNote: String = "message-square-text"
+    /// Concept `annotate-pen`.
+    public static let annotatePen: String = "pen-line"
     /// Concept `app-editor-chat`.
     public static let appEditorChat: String = "message-square"
     /// Concept `attachment-archive`.
@@ -1471,6 +1492,8 @@ public enum AppIcons {
     public static let uiQueued: String = "list-end"
     /// Concept `ui-read`.
     public static let uiRead: String = "check-check"
+    /// Concept `ui-redo`.
+    public static let uiRedo: String = "redo-2"
     /// Concept `ui-redock`.
     public static let uiRedock: String = "arrow-down-left"
     /// Concept `ui-refresh`.

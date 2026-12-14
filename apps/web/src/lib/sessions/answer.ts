@@ -25,6 +25,7 @@ import { inSession, messageWithSession } from "@/lib/sessions/messages"
 import { claimFilesOnto } from "@/lib/sessions/forward-attachments"
 import { isAcceptedImageContentType } from "@/lib/storage/issue-attachments"
 import { ANSWER_ATTACHMENT_CAPS, PLAN_CARD_COPY, type AnswerAttachment } from "@exp/domain-contract/plan-card"
+import { annotationIssue, type Annotation } from "@exp/domain-contract/annotation"
 
 // EXP-1280/NEW-1: answering a question/plan card. ONE write path for the
 // chat card (`sessions.answer`, a person), the device's write-back
@@ -64,6 +65,8 @@ export const cardAnswerInput = z.object({
   // #EXP-2324 (plan-card.json ANSWER ATTACHMENTS): the answer's pictures
   // and files, claimed onto the card's message and stamped in the card.
   attachmentIds: z.array(uuid).max(ANSWER_ATTACHMENTS_MAX).optional(),
+  // #EXP-2740 (annotation.json): the annotated pictures among them.
+  annotations: sessionAnswerSchema.shape.annotations,
 })
 export type CardAnswerInput = z.infer<typeof cardAnswerInput>
 
@@ -167,7 +170,11 @@ export async function stampAnsweredCardInTx(
   const now = new Date()
   // #EXP-2324: the answer's files go onto the card's message, named in it.
   const answerAttachments = files && files.ids.length > 0 ? await claimAnswerAttachments(tx, messageId, files) : null
-  const withFiles = answerAttachments ? ({ ...answered, answerAttachments } as MessageCard) : answered
+  // #EXP-2740: the annotated pictures, each naming one of those files.
+  const answerAnnotations = files?.annotations?.length ? files.annotations : null
+  const withFiles = answerAttachments
+    ? ({ ...answered, answerAttachments, ...(answerAnnotations ? { answerAnnotations } : {}) } as MessageCard)
+    : answered
   const card = answeredBy ? { ...withFiles, answeredBy } : withFiles
   const claimed = await tx
     .update(messages)
@@ -264,7 +271,9 @@ export async function answerSessionCardInTx(
   if (message.answeredAt) throw new TRPCError({ code: `CONFLICT`, message: `Already answered` })
   const answered = answeredCard(message.card as MessageCard | null, input)
   if (!answered.ok) throw new TRPCError({ code: answered.code, message: answered.message })
-  const files = input.attachmentIds?.length ? { ids: input.attachmentIds, teamId: target.teamId, uploaderIds } : null
+  const files = input.attachmentIds?.length
+    ? withAnnotations({ ids: input.attachmentIds, teamId: target.teamId, uploaderIds }, input.annotations)
+    : withAnnotations(null, input.annotations)
   const claimed = await stampAnsweredCardInTx(tx, message.id, target.id, answered.card, callerId ? null : personId, files)
   if (!claimed) throw new TRPCError({ code: `CONFLICT`, message: `Already answered` })
   return { messageId: message.id }
@@ -276,6 +285,17 @@ export interface AnswerFiles {
   ids: string[]
   teamId: string
   uploaderIds: string[]
+  /** #EXP-2740: the annotated pictures among `ids` (annotation.json). */
+  annotations?: Annotation[]
+}
+
+/** #EXP-2740 (annotation.json WIRE): an answer's annotations ride with its
+ *  files; `annotationIssue` refuses them (BAD_REQUEST naming the issue). */
+export function withAnnotations(files: AnswerFiles | null, annotations: Annotation[] | undefined): AnswerFiles | null {
+  if (!annotations?.length) return files
+  const issue = annotationIssue(annotations, files?.ids ?? [])
+  if (issue) throw new TRPCError({ code: `BAD_REQUEST`, message: `annotations: ${issue}` })
+  return files ? { ...files, annotations } : null
 }
 
 /** #EXP-2324 (plan-card.json ANSWER ATTACHMENTS): claims an answer's files
@@ -305,11 +325,12 @@ export async function claimAnswerAttachments(tx: Tx, messageId: string, files: A
 
 /** #EXP-2324: a person's answer input's files (null = none). */
 export function answerFiles(
-  input: Pick<CardAnswerInput, `attachmentIds`>,
+  input: Pick<CardAnswerInput, `attachmentIds` | `annotations`>,
   session: Pick<Session, `teamId`>,
   userId: string
 ): AnswerFiles | null {
-  return input.attachmentIds?.length ? { ids: input.attachmentIds, teamId: session.teamId, uploaderIds: [userId] } : null
+  const files = input.attachmentIds?.length ? { ids: input.attachmentIds, teamId: session.teamId, uploaderIds: [userId] } : null
+  return withAnnotations(files, input.annotations)
 }
 
 /**

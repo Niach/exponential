@@ -221,6 +221,8 @@ pub(crate) struct CardDraft {
     /// #EXP-2324 (decision-card.json ATTACH): THE card's ONE strip, staged
     /// from any of its text fields ([`crate::answer_attachments`]).
     pub(crate) attachments: crate::composer_images::PendingImages,
+    /// #EXP-2740 (annotation.json): the strip's drawings, by strip key.
+    pub(crate) annotations: Vec<crate::annotator::StagedAnnotation>,
     /// #EXP-2550 INLINE ANSWER FIELD: each answer field's state (key →
     /// expanded, since when), local, never synced.
     open: HashMap<String, FieldOpen>,

@@ -581,7 +581,9 @@ export function sealAnswerInput(
       ? { epoch: root.sealEpoch, publicKey: root.sealPublicKey }
       : (holder?.current(message.rootId) ?? standIn?.key)
   if (!key) throw locked
-  const sealedCard = sealCard(key.publicKey, key.epoch, answered.card as Card)
+  // #EXP-2740: the annotations are content: sealed inside the card, never clear.
+  const inner = input.annotations?.length ? { ...(answered.card as Card), answerAnnotations: input.annotations } : answered.card
+  const sealedCard = sealCard(key.publicKey, key.epoch, inner as Card)
   return {
     ...(input.decision ? { decision: input.decision } : {}),
     ...(input.fresh !== undefined ? { fresh: input.fresh } : {}),

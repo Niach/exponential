@@ -1053,6 +1053,8 @@ object SessionTree {
             val elicitation: ElicitationCard.Sidecar? = null,
             /** #EXP-2324: the answer's pictures and files (server-stamped). */
             val answerAttachments: List<PlanCard.AnswerAttachment> = emptyList(),
+            /** #EXP-2740 (annotation.json): the answer's annotated pictures (server-stamped). */
+            val answerAnnotations: List<Annotation.Item> = emptyList(),
             /** #FEED-344 (waiting-cards.json WITHDRAW): its session withdrew it
              *  (+ the reason); null = not withdrawn / no reason. */
             val withdrawn: Boolean? = null,
@@ -1095,6 +1097,8 @@ object SessionTree {
             val surfaceData: JsonObject? = null,
             /** #EXP-2324: the answer's pictures and files (server-stamped). */
             val answerAttachments: List<PlanCard.AnswerAttachment> = emptyList(),
+            /** #EXP-2740 (annotation.json): the answer's annotated pictures (server-stamped). */
+            val answerAnnotations: List<Annotation.Item> = emptyList(),
             /** #FEED-344 (waiting-cards.json WITHDRAW): its session withdrew it
              *  (+ the reason); null = not withdrawn / no reason. */
             val withdrawn: Boolean? = null,
@@ -1233,6 +1237,7 @@ object SessionTree {
                 dismissed = if (card.isTrue("dismissed")) true else null,
                 elicitation = ElicitationCard.sidecar(card["elicitation"]),
                 answerAttachments = PlanCard.answerAttachments(card),
+                answerAnnotations = PlanCard.answerAnnotations(card),
                 withdrawn = if (card.isTrue("withdrawn")) true else null,
                 withdrawnReason = if (card.isTrue("withdrawn")) card.str("withdrawnReason")?.takeIf { it.isNotEmpty() } else null,
             ).also { it.pages = PlanCard.paintedPages(card) }
@@ -1250,6 +1255,7 @@ object SessionTree {
                 feedback = card.str("feedback")?.takeIf { it.isNotEmpty() },
                 surfaceData = card["surfaceData"] as? JsonObject,
                 answerAttachments = PlanCard.answerAttachments(card),
+                answerAnnotations = PlanCard.answerAnnotations(card),
                 withdrawn = if (card.isTrue("withdrawn")) true else null,
                 withdrawnReason = if (card.isTrue("withdrawn")) card.str("withdrawnReason")?.takeIf { it.isNotEmpty() } else null,
                 title = card.str("title")?.trim()?.takeIf { it.isNotEmpty() },

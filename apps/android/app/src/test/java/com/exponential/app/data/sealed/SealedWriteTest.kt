@@ -100,4 +100,13 @@ class SealedWriteTest {
         assertEquals(JsonPrimitive("no"), rejected["feedback"])
         assertNull(SealedWrite.answeredCard(JsonObject(mapOf("kind" to JsonPrimitive("report"))), AnswerInput("m", decision = "approved")))
     }
+
+    /** #EXP-2740: a sealed card carries the annotations INSIDE it (`answerAnnotations`), none = absent. */
+    @Test
+    fun aDrawingRidesInsideTheSealedCard() {
+        val drawings = JsonArray(listOf(JsonObject(mapOf("attachmentId" to JsonPrimitive("a1")))))
+        val answered = SealedWrite.answeredCard(plan, AnswerInput("m", decision = "rejected", annotations = drawings))!!
+        assertEquals(drawings, answered["answerAnnotations"])
+        assertNull(SealedWrite.answeredCard(plan, AnswerInput("m", decision = "rejected"))!!["answerAnnotations"])
+    }
 }

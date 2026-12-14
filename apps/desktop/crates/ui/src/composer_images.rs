@@ -33,8 +33,8 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui::{
-    div, px, AnyElement, App, ClickEvent, Entity, IntoElement, ParentElement as _, Render,
-    SharedString, Styled as _, StyledImage as _, Window,
+    div, prelude::FluentBuilder as _, px, AnyElement, App, ClickEvent, Entity, InteractiveElement as _, IntoElement,
+    ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _, StyledImage as _, Window,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::TextareaState;
@@ -304,6 +304,25 @@ impl PendingImages {
         out
     }
 
+    /// #EXP-2740: a staged picture's bytes swapped IN PLACE (a drawing
+    /// redone): same key, same place, same marker; the old upload is void.
+    pub(crate) fn replace(&mut self, key: u64, (filename, content_type, bytes): StagedFile) -> bool {
+        let Some(item) = self.pending.iter_mut().find(|item| item.key == key) else {
+            return false;
+        };
+        item.preview = pending_preview(&content_type, bytes);
+        item.filename = filename;
+        item.content_type = content_type;
+        item.uploaded_id = None;
+        item.uploaded_name = None;
+        true
+    }
+
+    /// The key of the newest staged entry.
+    pub(crate) fn last_key(&self) -> Option<u64> {
+        self.pending.last().map(|item| item.key)
+    }
+
     /// Record the ids that landed — a retry after a mid-batch failure only
     /// uploads the rest (web parity).
     pub(crate) fn note_uploaded(&mut self, resolved: &[Uploaded]) {
@@ -387,6 +406,21 @@ impl PendingImages {
     /// The strip itself, view-free: `on_remove` = the X's handler (#EXP-2324:
     /// a decision card's strip lives in no view of its own).
     pub(crate) fn strip(&self, prefix: &'static str, sending: bool, on_remove: RemoveHandler, cx: &App) -> AnyElement {
+        self.strip_annotated(prefix, sending, on_remove, &[], None, cx)
+    }
+
+    /// #EXP-2740: [`Self::strip`] where the `annotated` keys (a drawing
+    /// staged from a card picture) wear THE annotate badge and a press on
+    /// one reopens it (`on_open`).
+    pub(crate) fn strip_annotated(
+        &self,
+        prefix: &'static str,
+        sending: bool,
+        on_remove: RemoveHandler,
+        annotated: &[u64],
+        on_open: Option<RemoveHandler>,
+        cx: &App,
+    ) -> AnyElement {
         let muted = cx.theme().muted_foreground;
         let mut strip = h_flex().w_full().flex_wrap().gap_1p5();
         for image in &self.pending {
@@ -446,6 +480,9 @@ impl PendingImages {
             let filename = SharedString::from(image.filename.clone());
             strip = strip.child(
                 div()
+                    .id(SharedString::from(format!("{prefix}-tile-{key}")))
+                    .role(gpui::Role::Button)
+                    .aria_label(filename.clone())
                     .relative()
                     .flex_shrink_0()
                     .size(px(PENDING_THUMB))
@@ -472,6 +509,13 @@ impl PendingImages {
                                     .into_any_element()
                             }),
                     )
+                    .when(annotated.contains(&key), |tile| tile.child(crate::annotator::badge(cx)))
+                    .when_some(on_open.clone().filter(|_| annotated.contains(&key)), |tile, on_open| {
+                        tile.cursor_pointer().on_click(move |_, window, cx| {
+                            cx.stop_propagation();
+                            on_open(key, window, cx);
+                        })
+                    })
                     // The ✕ rides the tile's top-right corner (web/iOS).
                     .child(div().absolute().top_0().right_0().child(remove_button)),
             );

@@ -499,6 +499,12 @@ pub fn answer_text(card: &Value) -> String {
             parts.push(t.feedback.replace("{feedback}", feedback));
         }
     }
+    // #EXP-2740: the annotated pictures' marks, before the files they name.
+    let annotations = crate::annotation::read_annotations(card.get("answerAnnotations"));
+    let paragraph = crate::annotation::annotations_paragraph(&annotations, array_field(card, "answerAttachments"));
+    if !paragraph.is_empty() {
+        parts.push(paragraph);
+    }
     // #EXP-2324: the answer's pictures and files, localized by the device.
     let block = answer_attachment_block(card);
     if !block.is_empty() {

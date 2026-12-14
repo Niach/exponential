@@ -142,6 +142,43 @@
         "sha256": "3c624aebdb75090bffeaa5b504b4b1df5c9222c2951c8510df4cc1b172b0cce7"
       }
     },
+    "annotate": {
+      "android": {
+        "file": "shots/annotate/android.webp",
+        "width": 810,
+        "height": 1800,
+        "bytes": 21034,
+        "sha256": "00647562a5fd69a2d8373d7d923e42d22a02207a5788f52ac903a43f68caae62"
+      },
+      "desktop": {
+        "file": "shots/annotate/desktop.webp",
+        "width": 1440,
+        "height": 900,
+        "bytes": 34300,
+        "sha256": "c52c98cb43a3a5850c81fae9a5154daa34db243c23514c2141fd581cdb6b0a06"
+      },
+      "ios": {
+        "file": "shots/annotate/ios.webp",
+        "width": 828,
+        "height": 1800,
+        "bytes": 21634,
+        "sha256": "34a0d807082c2aa7693af37a1ccc9e1fe871cb4818bcf6d0810fabb8be02e0c7"
+      },
+      "web": {
+        "file": "shots/annotate/web.webp",
+        "width": 1800,
+        "height": 1200,
+        "bytes": 47924,
+        "sha256": "720288ee914c764e988c92d977b53062950fabf9167cf0b3cb192f349fa5fa82"
+      },
+      "web-mobile": {
+        "file": "shots/annotate/web-mobile.webp",
+        "width": 828,
+        "height": 1800,
+        "bytes": 19896,
+        "sha256": "1dfd7c8b1ec49afc94237c5aebb1c9e0260fbec52700d5ba36ffc437c2e9bc5c"
+      }
+    },
     "app": {
       "android": {
         "file": "shots/app/android.webp",

@@ -81,6 +81,10 @@ fun PendingAttachmentStrip(
     enabled: Boolean,
     onRemove: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    /** #EXP-2740: an entry wearing the ANNOTATED badge. */
+    badged: (Int) -> Boolean = { false },
+    /** #EXP-2740: a picture pressed (null = inert). */
+    onOpen: ((Int) -> Unit)? = null,
 ) {
     if (items.isEmpty()) return
     Row(
@@ -118,7 +122,11 @@ fun PendingAttachmentStrip(
                         BitmapFactory.decodeByteArray(item.bytes, 0, item.bytes.size)
                             ?.asImageBitmap()
                     }
-                    Box(modifier = Modifier.size(TileSize)) {
+                    Box(
+                        modifier = Modifier
+                            .size(TileSize)
+                            .then(if (onOpen != null) Modifier.clip(TileShape).clickable { onOpen(index) } else Modifier),
+                    ) {
                         if (bitmap != null) {
                             Image(
                                 bitmap = bitmap,
@@ -129,6 +137,7 @@ fun PendingAttachmentStrip(
                         } else {
                             PlaceholderTile()
                         }
+                        if (badged(index)) AnnotatedBadge(Modifier.align(Alignment.BottomStart))
                     }
                 } else {
                     FileTile(filename = item.filename, subtitle = null)

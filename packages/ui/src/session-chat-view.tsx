@@ -7,6 +7,7 @@ import {
   type ComponentType,
   type ReactNode,
 } from "react"
+import type { Annotation } from "@exp/domain-contract/annotation"
 import {
   SESSION_CARD_COPY,
   SUGGESTIONS_COPY,
@@ -1209,6 +1210,8 @@ export type ChatQuestionAnswer = {
   surfaceData?: Record<string, unknown>
   /** #EXP-2324: the answer's strip (the host uploads it). */
   files?: File[]
+  /** #EXP-2740: the strip's drawings (`attachmentId` = `file:<index in files>`). */
+  annotations?: Annotation[]
 }
 
 /** A closed card's free answers (not an option) as THE answered line. */
@@ -1387,6 +1390,8 @@ export type ChatPlanDecision = {
   surfaceData?: Record<string, unknown>
   /** #EXP-2324: the answer's strip (the host uploads it). */
   files?: File[]
+  /** #EXP-2740: the strip's drawings (`attachmentId` = `file:<index in files>`). */
+  annotations?: Annotation[]
 }
 
 /** N-12: THE question sheet (a DockCard opened): the question, the inline

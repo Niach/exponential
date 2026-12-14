@@ -3,6 +3,7 @@
 
 use gpui::{App, Div, Window};
 
+pub(crate) mod annotate;
 pub(crate) mod ask_dock;
 pub(crate) mod call_controls;
 pub(crate) mod call_pill;
@@ -63,6 +64,7 @@ pub(crate) fn find(id: &str) -> Option<&'static Entry> {
 
 /// Every entry, by id.
 pub(crate) const ENTRIES: &[Entry] = &[
+    Entry { id: annotate::ID, owner: annotate::OWNER, render: annotate::render },
     Entry { id: ask_dock::ID, owner: ask_dock::OWNER, render: ask_dock::render },
     Entry { id: call_controls::ID, owner: call_controls::OWNER, render: call_controls::render },
     Entry { id: call_pill::ID, owner: call_pill::OWNER, render: call_pill::render },

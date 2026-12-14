@@ -173,6 +173,7 @@
     { "id": "plan-card", "class": "expressible", "with": "Card + Markdown + Image + ChoiceTiles + Radio + Button; the Preview frame is a Box" },
     { "id": "elicitation-card", "class": "expressible", "with": "Card + Heading + Text + Alert + Input + DatePicker + NumberField + Switch + Select + Button" },
     { "id": "plan-page", "class": "expressible", "with": "SplitView + Outline + Section + Markdown + Mosaic + Carousel (counter, thumbnails) + Button" },
+    { "id": "annotate", "class": "native", "with": "a drawing canvas (pen, arrow, box, numbered notes over a picture, flattened to a PNG); the header, toolbar Buttons, swatches and the notes List are Row + Button + Text" },
     { "id": "code-block", "class": "expressible", "with": "CodeBlock (the catalog's own)" },
     { "id": "feedback-states", "class": "expressible", "with": "Spinner + Button loading + Skeleton + Toast; the mark's stroke sweep is IconDisc (app extension)" },
     { "id": "chats", "class": "expressible", "with": "Section ×3 + Row (identifier, title, meta word, trailing device Icon) + LiveDot" },

@@ -29,6 +29,7 @@ export const DEV_VIEWS = [
   `plan-card`,
   `elicitation-card`,
   `plan-page`,
+  `annotate`,
   `chat-list`,
   `chat-menus`,
   `chat-selection`,

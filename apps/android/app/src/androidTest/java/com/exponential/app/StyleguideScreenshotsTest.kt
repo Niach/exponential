@@ -145,6 +145,8 @@ import com.exponential.app.ui.styleguide.InstallApprovalSpecimenTestId
 import com.exponential.app.ui.styleguide.InstallTrustSpecimenScreen
 import com.exponential.app.ui.styleguide.InstallWaitingSpecimenTestId
 import com.exponential.app.ui.styleguide.PlanPageSpecimenScreen
+import com.exponential.app.ui.styleguide.AnnotateSpecimenScreen
+import com.exponential.app.ui.styleguide.AnnotateSpecimenTestId
 import com.exponential.app.ui.styleguide.PlanPageSpecimenTestId
 import com.exponential.app.ui.styleguide.TraceSpecimenKind
 import com.exponential.app.ui.styleguide.TraceSpecimenScreen
@@ -206,7 +208,7 @@ import tools.fastlane.screengrab.locale.LocaleTestRule
  *   sg_teams · sg_teams-menu · sg_new-repository (#EXP-2171) · sg_assistant-tab · sg_app-run (VAPP-242) · sg_app · sg_chat-list · sg_phone-tab-bar · sg_chat-transcript ·
  *   sg_chat-menus · sg_chat-selection · sg_sealed-locked · sg_schedule-picker · sg_mention-pill · sg_app-consent ·
  *   sg_app-export · sg_app-import · sg_app-draft · sg_app-versions · sg_app-settings · sg_app-data · sg_voice-call · sg_call-controls · sg_call-pill · sg_settings-assistant · sg_device-readiness ·
- *   sg_session-synced-tail · sg_chat-results · sg_session-details (#EXP-2295) · sg_plan-page · sg_needs-you · sg_results-tab ·
+ *   sg_session-synced-tail · sg_chat-results · sg_session-details (#EXP-2295) · sg_plan-page · sg_annotate (#EXP-2740) · sg_needs-you · sg_results-tab ·
  *   sg_install-approval · sg_install-waiting (#EXP-1950) · sg_elicitation-card (#NEW-146) ·
  *   sg_add-server · sg_drafts · sg_composer-slash-menu · sg_session-slash-menu ·
  *   sg_settings-assistant-meeting · sg_settings-general · sg_settings-members ·
@@ -334,6 +336,8 @@ class StyleguideScreenshotsTest {
             "sg_device-readiness",
             // #EXP-1493: THE plan page (plan-page.json `specimen`, phone).
             "sg_plan-page",
+            // #EXP-2740: THE viewer in annotate mode (annotation.json `specimen`).
+            "sg_annotate",
             // #EXP-1639 / #EXP-1641: the OS-drawn surfaces, mocked over the real models.
             "sg_os-live-activity", "sg_os-live-activity-island", "sg_os-notification-actions",
             // #FEED-191: THE Needs you entry + list, THE Results tab body.
@@ -2284,6 +2288,10 @@ class StyleguideScreenshotsTest {
         // page, phone: the document from its top, the DockCard at the foot.
         show(PlanPageSpecimenTestId) { PlanPageSpecimenScreen() }
         flow.screenshot("sg_plan-page")
+        // --- sg_annotate (#EXP-2740, annotation.json `specimen`): THE viewer
+        // in annotate mode, the marks drawn, the note row of note 2.
+        show(AnnotateSpecimenTestId) { AnnotateSpecimenScreen() }
+        flow.screenshot("sg_annotate")
         // --- sg_needs-you · sg_results-tab (#FEED-191, needs-you.json `cases[1]`,
         // results-tab.json `tab.specimen`): the phone entry row + THE list, and
         // THE tab body over the committed sample pictures, no PR block.

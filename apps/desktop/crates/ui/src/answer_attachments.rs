@@ -18,7 +18,7 @@
 use std::rc::Rc;
 
 use gpui::{
-    div, px, AnyElement, App, Entity, Focusable as _, InteractiveElement as _, IntoElement, ParentElement as _,
+    px, AnyElement, App, Entity, Focusable as _, InteractiveElement as _, IntoElement, ParentElement as _,
     SharedString, Stateful, Styled as _, Window,
 };
 use gpui_component::input::TextareaState;
@@ -26,6 +26,9 @@ use gpui_component::{Icon, Sizable as _};
 
 use domain::decision_card::DECISION_CARD;
 
+use domain::annotation::ANNOTATION;
+
+use crate::annotator::{AnnotateResult, AnnotateTarget, StagedAnnotation};
 use crate::composer_images::{self, PendingImages, StagedFile};
 use crate::icons::registry;
 use crate::markdown::ImageCache;
@@ -88,7 +91,9 @@ pub(crate) fn stage(message_id: &str, key: Option<&str>, files: Vec<StagedFile>,
 pub(crate) fn remove(message_id: &str, key: u64, window: &mut Window, cx: &mut App) {
     let fields = card::draft(message_id, cx).map(card::CardDraft::fields).unwrap_or_default();
     let texts: Vec<(String, usize)> = fields.iter().map(|(_, field)| field_draft(field, cx)).collect();
-    let results = card::draft_mut(message_id, cx).attachments.drop_texts(key, &texts);
+    let draft = card::draft_mut(message_id, cx);
+    draft.annotations.retain(|annotation| annotation.key != key);
+    let results = draft.attachments.drop_texts(key, &texts);
     for ((_, field), result) in fields.into_iter().zip(results) {
         if let Some((next, caret)) = result {
             assign(&field, next, caret, window, cx);
@@ -167,12 +172,23 @@ pub(crate) fn strip(message_id: &str, cx: &App) -> Option<AnyElement> {
     let sending = crate::session_chat::answering(message_id, cx);
     let id = message_id.to_string();
     let on_remove: composer_images::RemoveHandler = Rc::new(move |key, window, cx| remove(&id, key, window, cx));
+    // #EXP-2740: a drawing wears the badge; a press reopens it.
+    let annotated: Vec<u64> = draft.annotations.iter().map(|annotation| annotation.key).collect();
+    let id = message_id.to_string();
+    let on_open: composer_images::RemoveHandler = Rc::new(move |key, window, cx| reopen(&id, key, window, cx));
+    let notes: Vec<AnyElement> = draft
+        .annotations
+        .iter()
+        .filter_map(|annotation| crate::annotator::notes_list(format!("decision-annotation-notes-{}", annotation.key), &annotation.marks, cx))
+        .collect();
     Some(
-        div()
+        gpui_component::v_flex()
             .id(SharedString::from(format!("{}-{message_id}", DECISION_CARD.test_ids.attachments)))
             .w_full()
             .min_w_0()
-            .child(draft.attachments.strip("decision-attachment", sending, on_remove, cx))
+            .gap_2()
+            .child(draft.attachments.strip_annotated("decision-attachment", sending, on_remove, &annotated, (!sending).then_some(on_open), cx))
+            .children(notes)
             .into_any_element(),
     )
 }
@@ -215,7 +231,25 @@ pub(crate) fn answer(mut input: api::sessions::AnswerInput, cx: &mut App) {
             crate::session_chat::release_answering(&message_id, cx);
             match uploaded {
                 Ok(resolved) => {
-                    card::draft_mut(&message_id, cx).attachments.note_uploaded(&resolved);
+                    let draft = card::draft_mut(&message_id, cx);
+                    draft.attachments.note_uploaded(&resolved);
+                    // #EXP-2740: the strip's drawings, by their uploaded ids.
+                    let annotations: Vec<serde_json::Value> = draft
+                        .annotations
+                        .iter()
+                        .filter_map(|staged| {
+                            let (_, id, _) = resolved.iter().find(|(key, _, _)| *key == staged.key)?;
+                            serde_json::to_value(domain::annotation::Annotation {
+                                attachment_id: id.clone(),
+                                source: staged.source.clone(),
+                                width: staged.width,
+                                height: staged.height,
+                                marks: staged.marks.clone(),
+                            })
+                            .ok()
+                        })
+                        .collect();
+                    input.annotations = (!annotations.is_empty()).then_some(annotations);
                     input.attachment_ids = Some(resolved.into_iter().map(|(_, id, _)| id).collect());
                     crate::session_chat::answer_card(input, cx);
                 }
@@ -254,8 +288,105 @@ pub(crate) fn answered_files(message_id: &str, text: &ChatText, images: &Entity<
     let block = answered_block(message_id, cx);
     (!block.is_empty()).then(|| {
         let view = crate::session_chat::message_markdown(SharedString::from(format!("answer-files-{message_id}")), &block, text, images);
-        div().mt_2().w_full().min_w_0().child(view).into_any_element()
+        // #EXP-2740 (annotation.json CLOSED CARD): each drawing's notes
+        // under the answer's pictures.
+        let notes: Vec<AnyElement> = answered_annotations(message_id, cx)
+            .iter()
+            .filter_map(|annotation| {
+                crate::annotator::notes_list(format!("{}-{}", ANNOTATION.test_ids.closed, annotation.attachment_id), &annotation.marks, cx)
+            })
+            .collect();
+        gpui_component::v_flex().mt_2().gap_2().w_full().min_w_0().child(view).children(notes).into_any_element()
     })
+}
+
+/// The synced card's `answerAnnotations` (none = none or unreadable).
+fn answered_annotations(message_id: &str, cx: &App) -> Vec<domain::annotation::Annotation> {
+    sync::Store::try_global(cx)
+        .and_then(|store| store.collections().messages.read(cx).get(message_id).and_then(|message| message.card.clone()))
+        .map(|card| domain::annotation::read_annotations(card.get("answerAnnotations")))
+        .unwrap_or_default()
+}
+
+// ---------------------------------------------------------------------------
+// #EXP-2740 ANNOTATE (annotation.json)
+// ---------------------------------------------------------------------------
+
+/// The annotate target of a card picture at `src` while the card waits
+/// (`interactive`); `None` = no Annotate (not an attachment, not
+/// answerable now). A drawing already staged for the picture continues.
+pub(crate) fn annotate_target(message_id: &str, field: Option<String>, src: &str, interactive: bool, cx: &App) -> Option<AnnotateTarget> {
+    if !interactive {
+        return None;
+    }
+    let id = crate::annotator::source_id(src)?;
+    let label = picture_label(message_id, &id, cx);
+    let staged = card::draft(message_id, cx).and_then(|draft| draft.annotations.iter().find(|a| a.source.attachment_id == id).cloned());
+    let url = format!("/api/attachments/{id}");
+    let (message, source) = (message_id.to_string(), domain::annotation::Source { attachment_id: id, label: label.clone() });
+    let staged_url = url.clone();
+    Some(AnnotateTarget {
+        url,
+        label,
+        marks: staged.map(|staged| staged.marks).unwrap_or_default(),
+        on_done: Rc::new(move |result: AnnotateResult, window: &mut Window, cx: &mut App| stage_annotation(&message, field.as_deref(), source.clone(), staged_url.clone(), result, window, cx)),
+    })
+}
+
+/// The plan picture's label (card `pictures`), else none.
+fn picture_label(message_id: &str, attachment_id: &str, cx: &App) -> Option<String> {
+    let card = sync::Store::try_global(cx)?.collections().messages.read(cx).get(message_id)?.card.clone()?;
+    card.get("pictures")?
+        .as_array()?
+        .iter()
+        .find(|picture| picture.get("attachmentId").and_then(serde_json::Value::as_str) == Some(attachment_id))
+        .and_then(|picture| picture.get("label").and_then(serde_json::Value::as_str))
+        .map(str::to_owned)
+}
+
+/// Add to answer: the PNG into the card's strip (its `[Image #N]` at the
+/// step field's caret), or IN PLACE of the picture's earlier drawing.
+pub(crate) fn stage_annotation(
+    message_id: &str,
+    field: Option<&str>,
+    source: domain::annotation::Source,
+    url: String,
+    result: AnnotateResult,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let file: StagedFile = (result.name.clone(), "image/png".to_string(), result.png);
+    let draft = card::draft_mut(message_id, cx);
+    if let Some(at) = draft.annotations.iter().position(|a| a.source.attachment_id == source.attachment_id) {
+        let key = draft.annotations[at].key;
+        if draft.attachments.replace(key, file.clone()) {
+            let staged = &mut draft.annotations[at];
+            (staged.marks, staged.width, staged.height) = (result.marks, result.width, result.height);
+            cx.refresh_windows();
+            return;
+        }
+        // The entry left the strip meanwhile: stage it afresh.
+        draft.annotations.remove(at);
+    }
+    let before = draft.attachments.last_key();
+    stage(message_id, field, vec![file], window, cx);
+    let draft = card::draft_mut(message_id, cx);
+    let Some(key) = draft.attachments.last_key().filter(|key| Some(*key) != before) else {
+        return;
+    };
+    draft.annotations.push(StagedAnnotation { key, source, url, width: result.width, height: result.height, marks: result.marks });
+    cx.refresh_windows();
+}
+
+/// A press on a staged drawing: annotate mode again over its source.
+fn reopen(message_id: &str, key: u64, window: &mut Window, cx: &mut App) {
+    let Some(staged) = card::draft(message_id, cx).and_then(|draft| draft.annotations.iter().find(|a| a.key == key).cloned()) else {
+        return;
+    };
+    let Some(target) = annotate_target(message_id, None, &staged.url, true, cx) else {
+        return;
+    };
+    crate::annotator::open(target, None, window, cx);
 }
 
 #[cfg(test)]

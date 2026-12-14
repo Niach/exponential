@@ -65,6 +65,8 @@ object SealedWrite {
         val kind = (card["kind"] as? JsonPrimitive)?.content
         val out = card.toMutableMap()
         input.surfaceData?.let { out["surfaceData"] = it }
+        // #EXP-2740: the annotations are content: inside the sealed card, never clear.
+        input.annotations?.takeIf { it.isNotEmpty() }?.let { out["answerAnnotations"] = it }
         when (kind) {
             "question" -> {
                 val labels = (input.answers as? JsonArray).orEmpty()

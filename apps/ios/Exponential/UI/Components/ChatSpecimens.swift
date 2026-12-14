@@ -1257,6 +1257,36 @@ struct ElicitationCardSpecimens: View {
     }
 }
 
+/// #EXP-2740 `annotate` (annotation.json `specimen`, hardcoded ×4): THE
+/// viewer in annotate mode over the committed sample picture `sg-1`, the
+/// specimen's marks drawn, the note tool and red picked, note 2's row open
+/// over the toolbar.
+struct AnnotateSpecimen: View {
+    private static let marks: [AnnotationMark] = [
+        .pen(color: "red", points: [
+            [0.24, 0.08], [0.3, 0.03], [0.5, 0.02], [0.7, 0.04], [0.74, 0.12], [0.72, 0.33],
+            [0.6, 0.37], [0.35, 0.37], [0.25, 0.33], [0.23, 0.2], [0.25, 0.07],
+        ].map { AnnotationPoint($0[0], $0[1]) }),
+        .arrow(color: "yellow", from: AnnotationPoint(0.54, 0.88), to: AnnotationPoint(0.68, 0.88)),
+        .box(color: "blue", from: AnnotationPoint(0.8, 0.18), to: AnnotationPoint(0.97, 0.29)),
+        .note(color: "red", n: 1, at: AnnotationPoint(0.74, 0.04), text: "Hero half as tall"),
+        .note(color: "yellow", n: 2, at: AnnotationPoint(0.53, 0.88), text: "Primary button here"),
+    ]
+
+    var body: some View {
+        PictureViewer(
+            pictures: PictureViewerSet(
+                items: [PictureViewerItem(id: "sg-1", src: "/api/attachments/sg-1", label: "Part A · editor mockup")],
+                annotate: PictureAnnotateTarget(
+                    cardId: "annotate-specimen", sessionId: nil, field: nil, start: Self.marks,
+                    tool: .note, color: "red", editing: 2
+                )
+            ),
+            onClose: {}
+        )
+    }
+}
+
 /// #EXP-2741 (`sg_relay-ask`, transcript-grouping.json ASK INPUTS): the
 /// Assistant's chat after its children forwarded their asks, each relay line
 /// read through the REAL path (`crossSessionInput`, `askInput`, `askOrigin`

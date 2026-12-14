@@ -379,6 +379,10 @@ data class AnswerInput(
     /** #EXP-2324 (plan-card.json ANSWER ATTACHMENTS): the answer's uploaded
      *  pictures and files, strip order; null = none (a dismiss never). */
     val attachmentIds: List<String>? = null,
+    /** #EXP-2740 (annotation.json): the annotated pictures among them
+     *  (`Annotation.itemsJson`); a sealed card carries them INSIDE its
+     *  envelope instead (`answerAnnotations`), never here. */
+    val annotations: JsonArray? = null,
 ) {
     companion object {
         /** #EXP-1561: THE dismiss (`sessions.answer({messageId, dismissed: true})`). */

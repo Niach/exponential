@@ -1430,6 +1430,38 @@ export const questionCardSchema = z
 export const answerAttachmentRefSchema = z.object({ id: z.string(), name: z.string(), image: z.boolean() })
 export type AnswerAttachmentRef = z.infer<typeof answerAttachmentRefSchema>
 
+/** #EXP-2740 (annotation.json): an answer's annotated picture: the
+ *  flattened PNG (`attachmentId`, one of the answer's `attachmentIds`), its
+ *  source picture and the normalised marks. The behaviour checks
+ *  (`annotationIssue`) run server-side on top of this shape. */
+const annotationPoint = z.tuple([z.number(), z.number()])
+const annotationColor = z.string().max(16)
+export const ANNOTATION_MAX = 4
+export const answerAnnotationSchema = z.object({
+  attachmentId: z.string().uuid(),
+  source: z.object({ attachmentId: z.string().max(64), label: z.string().max(PLAN_CARD_LABEL_MAX).nullable() }),
+  width: z.number().int().positive().max(100000),
+  height: z.number().int().positive().max(100000),
+  marks: z
+    .array(
+      z.discriminatedUnion(`kind`, [
+        z.object({ kind: z.literal(`pen`), color: annotationColor, points: z.array(annotationPoint).min(1).max(256) }),
+        z.object({ kind: z.literal(`arrow`), color: annotationColor, from: annotationPoint, to: annotationPoint }),
+        z.object({ kind: z.literal(`box`), color: annotationColor, from: annotationPoint, to: annotationPoint }),
+        z.object({
+          kind: z.literal(`note`),
+          color: annotationColor,
+          n: z.number().int().positive().max(1000),
+          at: annotationPoint,
+          text: z.string().max(500),
+        }),
+      ])
+    )
+    .min(1)
+    .max(64),
+})
+export type AnswerAnnotation = z.infer<typeof answerAnnotationSchema>
+
 /** messages.card: what a non-text conversation row shows. `session` = ONE
  *  child session's card (the Work card header row, EXP-1240; opens that
  *  session), `thread_started` = an agent channel's "started ▸ Chat" card,
@@ -1468,6 +1500,8 @@ export type MessageCard =
       elicitation?: ElicitationCardSidecar | null
       /** #EXP-2324: the answer's pictures and files (server-stamped). */
       answerAttachments?: AnswerAttachmentRef[] | null
+      /** #EXP-2740: the answer's annotated pictures (server-stamped). */
+      answerAnnotations?: AnswerAnnotation[] | null
     }
   | {
       kind: `plan`
@@ -1497,6 +1531,8 @@ export type MessageCard =
       dismissed?: boolean | null
       /** #EXP-2324: the answer's pictures and files (server-stamped). */
       answerAttachments?: AnswerAttachmentRef[] | null
+      /** #EXP-2740: the answer's annotated pictures (server-stamped). */
+      answerAnnotations?: AnswerAnnotation[] | null
     }
   | { kind: `subagent`; title: string; status: string; summary?: string | null }
   | { kind: `session`; sessionId: string }
@@ -1801,6 +1837,8 @@ export const sessionAnswerSchema = z.object({
   // and files (uploaded ids, or files of messages the caller can read);
   // the agent reads them like a message's attachments.
   attachmentIds: z.array(sendUuid).max(ANSWER_ATTACHMENTS_MAX).optional(),
+  // #EXP-2740 (annotation.json): the annotated pictures among them.
+  annotations: z.array(answerAnnotationSchema).max(ANNOTATION_MAX).optional(),
 })
 export type SessionAnswerInput = z.infer<typeof sessionAnswerSchema>
 

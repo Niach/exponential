@@ -5,6 +5,7 @@
 
 import fixture from "../fixtures-runtime/plan-card.json" with { type: "json" }
 import contractJson from "../contract.json" with { type: "json" }
+import { annotationsParagraph, readAnnotations } from "./annotation"
 
 export const PLAN_CARD_COPY = fixture.copy
 export const PLAN_CARD_TEST_IDS = fixture.testIds
@@ -135,7 +136,11 @@ export interface AnswerAttachment {
   image: boolean
 }
 
-export type AskCardLike = (PlanCardLike | QuestionCardLike) & { answerAttachments?: AnswerAttachment[] | null }
+export type AskCardLike = (PlanCardLike | QuestionCardLike) & {
+  answerAttachments?: AnswerAttachment[] | null
+  /** #EXP-2740 (annotation.json): the answer's annotated pictures. */
+  answerAnnotations?: unknown
+}
 
 /** #EXP-2324: the answer strip's caps (composer-attachments.json's). */
 export const ANSWER_ATTACHMENT_CAPS = { images: fixture.answerAttachmentsCaps.images, files: fixture.answerAttachmentsCaps.files }
@@ -242,6 +247,9 @@ export function answerText(card: AskCardLike): string {
   if (card.kind === `plan` && card.feedback?.trim()) {
     parts.push(t.feedback.replace(`{feedback}`, card.feedback.trim()))
   }
+  // #EXP-2740: the annotated pictures' marks, before the files they name.
+  const annotations = annotationsParagraph(readAnnotations(card.answerAnnotations), card.answerAttachments)
+  if (annotations) parts.push(annotations)
   // #EXP-2324: the answer's pictures and files, localized by the device.
   const block = answerAttachmentBlock(card.answerAttachments)
   if (block) parts.push(block)

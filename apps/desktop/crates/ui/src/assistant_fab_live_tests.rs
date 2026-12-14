@@ -315,6 +315,7 @@ fn the_phone_frame_centres_beside_the_fab(cx: &mut gpui::TestAppContext) {
 #[test]
 fn nothing_pins_to_a_foot_without_the_fab_foot() {
     const ALLOWED: &[(&str, usize, &str)] = &[
+        ("annotator.rs", 3, "#EXP-2740: inside its own dialog: a strip badge, the toolbar, the note row over it"),
         ("app_csv_import_dialog.rs", 1, "a modal dialog over the FAB"),
         ("app_data_tab.rs", 2, "the table's scrollbar; the record form's modal dialog"),
         ("app_import_dialog.rs", 1, "a modal dialog over the FAB"),

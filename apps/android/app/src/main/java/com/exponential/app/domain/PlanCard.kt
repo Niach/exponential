@@ -147,6 +147,10 @@ object PlanCard {
     const val ATTACHMENT_IMAGE_LINE = "![image](/api/attachments/{id})"
     const val ATTACHMENT_FILE_LINE = "[{name}](/api/attachments/{id})"
 
+    /** #EXP-2740 (annotation.json): a card's `answerAnnotations` with marks (tolerant). */
+    fun answerAnnotations(card: JsonObject?): List<Annotation.Item> =
+        Annotation.readAnnotations(card?.get("answerAnnotations")).filter { it.marks.isNotEmpty() }
+
     /** #EXP-2324: a card's `answerAttachments` in a tolerant read, stored
      *  order (an entry without a string id is skipped). */
     fun answerAttachments(card: JsonObject?): List<AnswerAttachment> =
@@ -234,6 +238,12 @@ object PlanCard {
             val feedback = str("feedback").trim()
             if (feedback.isNotEmpty()) parts += t.FEEDBACK.replace("{feedback}", feedback)
         }
+        // #EXP-2740: the annotated pictures' marks, before the files they name.
+        val annotations = Annotation.annotationsParagraph(
+            Annotation.readAnnotations(card["answerAnnotations"]),
+            answerAttachments(card).map { Annotation.AttachmentRef(it.id, it.image) },
+        )
+        if (annotations.isNotEmpty()) parts += annotations
         val block = answerAttachmentBlock(answerAttachments(card))
         if (block.isNotEmpty()) parts += block
         return parts.joinToString("\n\n")
