@@ -5,7 +5,7 @@
 // acts on the PR (Resume, Merge now, Close; Keep holding and free text keep
 // the hold, the text reaching the session like any answer).
 import { TRPCError } from "@trpc/server"
-import { and, desc, eq, gt, inArray, max, or, sql } from "drizzle-orm"
+import { and, desc, eq, gt, inArray, lte, max, or, sql } from "drizzle-orm"
 import type { MessageCard } from "@exp/db-schema/domain"
 import {
   HELD_CARD_COPY,
@@ -198,7 +198,7 @@ export async function reconcileHeldCards(now: Date = new Date(), opts: { teamIds
       and(
         or(
           and(eq(pullRequests.state, `open`), inArray(pullRequests.mergeState, [`held`, `conflict`, `failing`])),
-          gt(pullRequests.updatedAt, recent)
+          and(gt(pullRequests.updatedAt, recent), lte(pullRequests.updatedAt, now))
         ),
         opts.teamIds ? inArray(pullRequests.teamId, [...opts.teamIds]) : undefined
       )
