@@ -7,7 +7,7 @@ import SwiftUI
 /// `BoardSettingsPage`), opened from a Boards row: its Name, its URL (the
 /// slug draft following the name until typed into) and its Prefix, each
 /// saving itself on blur and Enter; read-only for members. Invalid and taken
-/// read inline under the row.
+/// read inline under the group.
 struct BoardSettingsPage: View {
     let teamId: String
     let boardId: String
@@ -50,7 +50,6 @@ struct BoardSettingsPage: View {
                                     slugError = nil
                                 }
                             ),
-                            error: slugError,
                             saving: false,
                             enabled: data.isOwner,
                             accessibilityIdentifier: "board-slug",
@@ -69,7 +68,6 @@ struct BoardSettingsPage: View {
                                     prefixError = nil
                                 }
                             ),
-                            error: prefixError,
                             saving: false,
                             enabled: data.isOwner,
                             accessibilityIdentifier: "board-prefix",
@@ -81,6 +79,8 @@ struct BoardSettingsPage: View {
                         .settingsRow(Renames.Copy.prefixLabel)
                     }
                     .glassSection()
+                    RenameErrorLine(text: slugError, accessibilityIdentifier: "board-slug-error")
+                    RenameErrorLine(text: prefixError, accessibilityIdentifier: "board-prefix-error")
                 }
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("board-settings-general")

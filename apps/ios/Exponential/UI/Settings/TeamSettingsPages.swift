@@ -319,6 +319,7 @@ private struct TeamGeneralPage: View {
                         }
                     }
                     .glassSection()
+                    RenameErrorLine(text: slugError, accessibilityIdentifier: "team-slug-error")
                 }
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("team-settings-identity")
@@ -435,7 +436,6 @@ private struct TeamGeneralPage: View {
                     slugError = nil
                 }
             ),
-            error: slugError,
             saving: false,
             enabled: data.isOwner,
             accessibilityIdentifier: "team-slug",
