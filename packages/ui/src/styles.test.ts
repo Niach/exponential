@@ -134,10 +134,12 @@ describe(`@exp/ui styles.css`, () => {
     // desktop twin is `assistant_fab_live_tests`.)
     const allowed: Record<string, { count: number; why: string }> = {
       "apps/web/src/components/bulk-action-bar.tsx": { count: 1, why: `max-md only: the phone slot (the md+ host wears the foot)` },
+      "apps/web/src/components/new-composer/phone-composer-stage.tsx": { count: 1, why: `phones only: the composer sheet (no FAB)` },
       "apps/web/src/components/team/mobile-tab-bar.tsx": { count: 1, why: `phones: no FAB` },
       "apps/web/src/components/team/sidebar.tsx": { count: 1, why: `the sidebar, outside <main>` },
       "apps/web/src/components/support/support-conversation.tsx": { count: 1, why: `the support page, outside the team <main>` },
       "packages/ui/src/chat-list.tsx": { count: 1, why: `a row's trailing fade, not a pane foot` },
+      "packages/ui/src/decision-attach.tsx": { count: 1, why: `a thumbnail's annotated badge inside the tile` },
       "packages/ui/src/detail-chrome.tsx": { count: 3, why: `glass edge fades, no control` },
       "packages/ui/src/dock.tsx": { count: 2, why: `THE Dock's band (its column wears FAB_LANE_CLASS) + its modal sheet over a scrim` },
       "packages/ui/src/mobile-work-bar.tsx": { count: 1, why: `phones: no FAB` },
