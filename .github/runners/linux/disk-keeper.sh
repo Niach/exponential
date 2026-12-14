@@ -34,9 +34,17 @@
 #      daemon's teardown removes an ended session's cargo targets there; the rest
 #      (rig scripts, logs, captures) was never cleaned: 323 dirs on 2026-12-07.
 #      Any other name under ~/.cache (exp-2069, exp-GEN-6…) is left alone.
-#   3. cargo `deps` files (every profile) and `incremental/` dirs older than a day:
-#      the remaining scratch targets, idle worktrees' `target*` dirs, then the shared
-#      CARGO_TARGET_DIR (a profile only while no build holds its `.cargo-lock`)
+#   3. cargo `deps` files (every profile) and `incremental/` dirs older than a day,
+#      and (cargo's per-unit build-dir layout, `build/<crate>/<hash>/`, where a
+#      newer toolchain keeps what `deps` held) every hash dir of a crate past its
+#      newest DISK_KEEPER_BUILD_KEEP (2) that nothing touched for
+#      DISK_KEEPER_BUILD_HASH_MIN (120) minutes: the remaining scratch targets,
+#      idle worktrees' `target*` dirs, then the shared targets, CARGO_TARGET_DIR and
+#      every `<repos>/<org>/<repo>.cargo-target` (a profile only while no build
+#      holds its `.cargo-lock`). 2026-12-14: arc's and erechner's shared targets
+#      grew by 74 + 59 GB in a day, all of it in `build/<crate>/<hash>/` (one
+#      hash per worktree and feature set; arc-mobile-ffi alone 17 GB), which the
+#      deps-only clean never saw, and only Niach/exponential's target was known.
 #   4. the CI runners' work dirs (`/tmp/runner-N/work/**/target`): deps files older
 #      than a day and `incremental/`, only while the runner runs no job (their
 #      job hooks, job-cleanup.sh, empty both between jobs)
@@ -69,6 +77,8 @@ TMP_ROOT="${DISK_KEEPER_TMP:-/tmp}"
 SESSION_DAYS="${DISK_KEEPER_SESSION_DAYS:-7}"
 CI_CACHE_DAYS="${DISK_KEEPER_CI_CACHE_DAYS:-3}"
 CI_TARGET_GB="${DISK_KEEPER_CI_TARGET_GB:-25}"
+BUILD_KEEP="${DISK_KEEPER_BUILD_KEEP:-2}"
+BUILD_HASH_MIN="${DISK_KEEPER_BUILD_HASH_MIN:-120}"
 LOG_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/exponential"
 LOG="$LOG_DIR/disk-keeper.log"
 ME="$(id -un)"
@@ -143,21 +153,46 @@ remove_old_files() {
   fi
 }
 # A build holds this profile: any process has its .cargo-lock open.
-building() { [ -e "$1/.cargo-lock" ] && fuser -s "$1/.cargo-lock" 2>/dev/null; }
+# (newer cargo also takes .cargo-build-lock / .cargo-artifact-lock).
+building() {
+  local l
+  for l in "$1/.cargo-lock" "$1/.cargo-build-lock" "$1/.cargo-artifact-lock"; do
+    [ -e "$l" ] && fuser -s "$l" 2>/dev/null && return 0
+  done
+  return 1
+}
+# cargo's per-unit layout (`build/<crate>/<16 hex>/`): per crate, the hash dirs
+# past the newest BUILD_KEEP that nothing touched for BUILD_HASH_MIN minutes.
+clean_build_hashes() {
+  local b="$1" c h kb n
+  [ -d "$b" ] || return 0
+  while IFS= read -r -d '' c; do
+    n=0
+    while IFS= read -r h; do
+      n=$((n + 1))
+      [ "$n" -le "$BUILD_KEEP" ] && continue
+      [ -n "$(find "$h" -mmin -"$BUILD_HASH_MIN" -print -quit 2>/dev/null)" ] && continue
+      remove "$h"
+    done < <(find "$c" -mindepth 1 -maxdepth 1 -type d -regextype posix-extended -regex '.*/[0-9a-f]{16}' -printf '%T@ %p\n' 2>/dev/null | sort -rn | cut -d' ' -f2-)
+  done < <(find "$b" -mindepth 1 -maxdepth 1 -type d -print0 2>/dev/null)
+}
 # The stale part of one cargo target dir: every profile's (debug, release,
 # <triple>/<profile>) deps files and incremental dirs older than a day,
 # skipping a profile while a build holds its .cargo-lock.
 clean_cargo_target() {
   local t="$1" p sub
   [ -d "$t" ] || return 0
+  # A profile: a dir holding `deps` (the classic layout) or `.cargo-lock` (the
+  # per-unit layout has no `deps` at the profile level).
   while IFS= read -r -d '' p; do
     if building "$p"; then log "skipped $p: a build holds its .cargo-lock"; continue; fi
     remove_old_files "$p/deps"
+    clean_build_hashes "$p/build"
     [ -d "$p/incremental" ] || continue
     while IFS= read -r -d '' sub; do remove "$sub"; done \
       < <(find "$p/incremental" -mindepth 1 -maxdepth 1 -mtime +0 -print0 2>/dev/null)
     low || return 0
-  done < <(find "$t" -mindepth 2 -maxdepth 3 -type d -name deps -printf '%h\0' 2>/dev/null)
+  done < <(find "$t" -mindepth 2 -maxdepth 3 \( -type d -name deps -o -type f -name .cargo-lock \) -printf '%h\0' 2>/dev/null | sort -zu)
 }
 
 # 0. The CI caps, every run (see the header): nothing else bounds what CI jobs
@@ -322,9 +357,10 @@ if low; then
     low || break
   done
 fi
-if low && [ -d "$SHARED_TARGET" ]; then
-  clean_cargo_target "$SHARED_TARGET"
-fi
+for t in "$SHARED_TARGET" "$REPOS"/*/*.cargo-target; do
+  low || break
+  [ -d "$t" ] && clean_cargo_target "$t"
+done
 
 # 4. The CI runners' work dirs, only between jobs (no Runner.Worker in the container).
 if low && command -v docker >/dev/null && docker info >/dev/null 2>&1; then

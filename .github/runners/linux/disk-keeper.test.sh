@@ -120,4 +120,23 @@ capped
 [ -e "$cache/web-ci/target" ] && ok "a CI cargo target a job works in stays" || no "a CI cargo target a job works in stays"
 kill "${pids[@]}" 2>/dev/null; wait 2>/dev/null; pids=()
 
+# 3. A repo's shared target in cargo's per-unit layout (build/<crate>/<hash>/):
+# per crate the newest two hash dirs stay, older ones untouched for 2 h go.
+st="$root/repos/Org/app.cargo-target/debug"
+mkdir -p "$st/build/ffi" "$st/build/tiny"
+: > "$st/.cargo-lock"
+i=0
+for h in aaaaaaaaaaaaaaa1 aaaaaaaaaaaaaaa2 aaaaaaaaaaaaaaa3 aaaaaaaaaaaaaaa4; do
+  i=$((i + 1))
+  mkdir -p "$st/build/ffi/$h"; echo x > "$st/build/ffi/$h/out"
+  touch -d "$((10 - i)) hours ago" "$st/build/ffi/$h/out" "$st/build/ffi/$h"
+done
+mkdir -p "$st/build/ffi/bbbbbbbbbbbbbbb5"; echo x > "$st/build/ffi/bbbbbbbbbbbbbbb5/out"
+touch -d '30 minutes ago' "$st/build/ffi/bbbbbbbbbbbbbbb5/out" "$st/build/ffi/bbbbbbbbbbbbbbb5"
+mkdir -p "$st/build/tiny/ccccccccccccccc1"; touch -d '2 days ago' "$st/build/tiny/ccccccccccccccc1"
+keeper
+left="$(ls "$st/build/ffi" | tr '\n' ' ')"
+[ "$left" = "aaaaaaaaaaaaaaa4 bbbbbbbbbbbbbbb5 " ] && ok "a crate keeps its two newest hash dirs, older ones go" || no "a crate keeps its two newest hash dirs, older ones go (left: $left)"
+[ -e "$st/build/tiny/ccccccccccccccc1" ] && ok "a crate's only hash dir stays, however old" || no "a crate's only hash dir stays"
+
 [ "$fails" -eq 0 ] && echo "all disk keeper checks passed" || { echo "$fails disk keeper check(s) failed"; exit 1; }
