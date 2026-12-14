@@ -30,6 +30,7 @@ import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeUp
 import androidx.test.espresso.Espresso
@@ -1682,7 +1683,10 @@ class StyleguideScreenshotsTest {
         step("settings-boards") {
             if (ScreenshotFlow.anyRequested("sg_settings-boards")) {
                 openTeamSettingsPage("Boards", hasText(TEAM_BOARD_NAME, substring = true))
-                tapClearOfBar(hasTestTag("board-settings-row") and hasText(TEAM_BOARD_NAME, substring = true))
+                // The row's centre is its repo chip (Open on GitHub): tap its name line.
+                composeRule.onAllNodes(hasTestTag("board-settings-row") and hasText(TEAM_BOARD_NAME, substring = true))
+                    .onFirst()
+                    .performTouchInput { click(Offset(centerX, height * 0.2f)) }
                 flow.waitFor(hasTestTag("board-settings"), NAV_TIMEOUT)
                 flow.waitFor(hasTestTag("board-settings-prefix"), SYNC_TIMEOUT)
                 Espresso.closeSoftKeyboard()
