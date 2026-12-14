@@ -27,7 +27,7 @@ export const SIDEBAR_TEAMS_MENU = fixture.teamsMenu as readonly SidebarTeamsMenu
 
 export type SidebarTeamsMenuItem = `new-team` | `join-team`
 export type SidebarRootRow = `assistant` | `home` | `needs-you` | `chats` | `drafts` | `devices` | `ci`
-export type SidebarItemKind = `board` | `repository` | `agent` | `app` | `session`
+export type SidebarItemKind = `board` | `repository` | `agent` | `app` | `design-system` | `session`
 export type { SidebarNewKind }
 
 /** The fixed rows above the teams; Needs you and Drafts only while they count. */
@@ -121,7 +121,7 @@ export interface SidebarSessionInput {
 
 /** A team's targets in DEFAULT order: boards by sortOrder, repositories
  *  (#EXP-2171) by sortOrder then full name, agents (never an Assistant) by
- *  sortOrder, apps by name, then the team's root sessions the member placed
+ *  sortOrder, apps by name, design systems (#EXP-2773) by name, then the team's root sessions the member placed
  *  (an item entry), in entry order. Feeds `sidebarTree`. */
 export function sidebarTeamItems(input: {
   teamId: string
@@ -130,6 +130,8 @@ export function sidebarTeamItems(input: {
   repositories?: readonly { id: string; sortOrder: number; fullName: string }[]
   agents: readonly { id: string; sortOrder: number; role: string }[]
   apps: readonly { id: string; name: string }[]
+  /** #EXP-2773: the team's design systems; absent = none (older callers). */
+  designSystems?: readonly { id: string; name: string }[]
   sessions: readonly SidebarSessionInput[]
   entries: readonly SidebarEntry[]
 }): SidebarTeamItem[] {
@@ -153,6 +155,7 @@ export function sidebarTeamItems(input: {
       .sort(bySort)
       .map((agent) => ({ id: agent.id, kind: `agent` as const })),
     ...[...input.apps].sort(byName).map((app) => ({ id: app.id, kind: `app` as const })),
+    ...[...(input.designSystems ?? [])].sort(byName).map((system) => ({ id: system.id, kind: `design-system` as const })),
     ...[...new Set(placed)].map((session) => ({ id: session.id, kind: `session` as const })),
   ]
 }
@@ -257,6 +260,9 @@ export function sidebarRepositoryTrailing(input: { provider: string; checks: Rep
   if (input.checks) return { kind: `checks`, state: input.checks }
   return input.provider === `github` ? { kind: `github`, state: null } : null
 }
+
+/** #EXP-2773: a design system row's glyph (the palette). */
+export const SIDEBAR_DESIGN_SYSTEM_GLYPH = fixture.designSystemRow.glyph
 
 /** The repository row's glyph and a GitHub repository's mark. */
 export const SIDEBAR_REPOSITORY_GLYPH = fixture.repositoryRow.glyph

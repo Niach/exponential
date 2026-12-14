@@ -66,6 +66,8 @@ import {
 import { SidebarFolderRows, SidebarNameInput, useSidebarTreeDensity, type SidebarRowItemProps } from "@/components/team/sidebar-folders"
 import { SidebarAgentRow } from "@/components/team/sidebar-agents"
 import { SidebarAppRow } from "@/components/team/sidebar-apps"
+import { SidebarDesignSystemRow, sidebarDesignSystemsOf, useSidebarDesignSystemsByTeam, type SidebarDesignSystem } from "@/components/team/sidebar-design-systems"
+import { designSystemEditorPath, designSystemPagePath } from "@/components/design-systems/create-design-system"
 import {
   sidebarRepositoriesOf,
   SidebarRepositoryRow,
@@ -138,6 +140,8 @@ export type { SidebarAssistant }
 export function sidebarActive(pathname: string) {
   const team = /^\/t\/([^/]+)\/(boards|agents|apps|app-editor|sessions|repos)\/([^/]+)/.exec(pathname)
   const device = /^\/devices\/([^/]+)/.exec(pathname)
+  // #EXP-2773: a design system's specimen page and its editor.
+  const designSystem = /^\/t\/([^/]+)\/(?:settings\/design-systems|design-system-editor)\/([^/]+)/.exec(pathname)
   return {
     pathname,
     teamSlug: team?.[1] ?? null,
@@ -146,6 +150,7 @@ export function sidebarActive(pathname: string) {
     app: team?.[2] === `apps` || team?.[2] === `app-editor` ? team[3] : null,
     session: team?.[2] === `sessions` ? team[3] : null,
     repository: team?.[2] === `repos` ? team[3] : null,
+    designSystem: designSystem ? decodeURIComponent(designSystem[2]) : null,
     device: device ? decodeURIComponent(device[1]) : null,
   }
 }
@@ -569,11 +574,13 @@ export function SidebarTeamSections({
   const teamIds = useMemo(() => teams.map((team) => team.id), [teams])
   const data = useSidebarTeamsData(teamIds, me, chatRows)
   const repositories = useSidebarRepositoriesByTeam(teamIds)
+  const designSystems = useSidebarDesignSystemsByTeam(teamIds)
   return teams.map((team) => (
     <SidebarTeamSection
       key={team.id}
       team={team}
       repositories={sidebarRepositoriesOf(repositories, team.id)}
+      designSystems={sidebarDesignSystemsOf(designSystems, team.id)}
       owner={owners.has(team.id)}
       data={sidebarTeamSlice(data, team.id)}
       active={active}
@@ -629,6 +636,7 @@ export function moveEntries(folders: Pick<SidebarFolders, `rows` | `move` | `mov
 const SidebarTeamSection = memo(function SidebarTeamSection({
   team,
   repositories,
+  designSystems,
   owner,
   data,
   active,
@@ -637,6 +645,8 @@ const SidebarTeamSection = memo(function SidebarTeamSection({
   team: Team
   /** #EXP-2171: the team's repositories (read once for every team). */
   repositories: SidebarRepository[]
+  /** #EXP-2773: the team's design systems (read once for every team). */
+  designSystems: SidebarDesignSystem[]
   owner: boolean
   data: SidebarTeamSlice
   active: SidebarActive
@@ -679,10 +689,11 @@ const SidebarTeamSection = memo(function SidebarTeamSection({
           role: agent.assistant ? `assistant` : `agent`,
         })),
         apps,
+        designSystems,
         sessions: sessionInputs,
         entries,
       }).map((item) => item.id),
-    [team.id, boards, repositoryInputs, agentRows, apps, sessionInputs]
+    [team.id, boards, repositoryInputs, agentRows, apps, designSystems, sessionInputs]
   )
   const folders = useSidebarFolders(team.id, `team`, itemsOf)
 
@@ -698,6 +709,7 @@ const SidebarTeamSection = memo(function SidebarTeamSection({
   const boardsById = useMemo(() => new Map(boards.map((board) => [board.id, board])), [boards])
   const agentsById = useMemo(() => new Map(agentRows.map((agent) => [agent.agentId, agent])), [agentRows])
   const appsById = useMemo(() => new Map(apps.map((app) => [app.id, app])), [apps])
+  const designSystemsById = useMemo(() => new Map(designSystems.map((system) => [system.id, system])), [designSystems])
   const repositoriesById = useMemo(() => new Map(repositories.map((entry) => [entry.repo.id, entry])), [repositories])
   // An item's kind is never stored (sidebar-tree.json): its id resolves
   // against the team's boards, repositories, agents and apps, else it is a
@@ -711,7 +723,9 @@ const SidebarTeamSection = memo(function SidebarTeamSection({
           ? `agent`
           : appsById.has(id)
             ? `app`
-            : `session`
+            : designSystemsById.has(id)
+              ? `design-system`
+              : `session`
   const base = `/t/${encodeURIComponent(team.slug)}`
   const tabTeam = { teamId: team.id, teamSlug: team.slug }
 
@@ -791,6 +805,22 @@ const SidebarTeamSection = memo(function SidebarTeamSection({
               edit: () => go(editor),
               move,
               settings: () => go(`${editor}?tab=settings`),
+            })}
+          />
+        )
+      }
+      case `design-system`: {
+        const system = designSystemsById.get(id)
+        if (!system) return null
+        const href = designSystemPagePath(team.slug, system.id)
+        return (
+          <SidebarPointerMenu
+            session={session}
+            title={system.name}
+            entries={sidebarMenuEntries(`design-system`, { owner }, {
+              ...openHandlers(href, () => go(href), null),
+              edit: () => go(designSystemEditorPath(team.slug, system.id)),
+              move,
             })}
           />
         )
@@ -939,6 +969,20 @@ const SidebarTeamSection = memo(function SidebarTeamSection({
             teamSlug={team.slug}
             menu={itemMenuProps(app.id)}
             active={here && active.app === app.slug}
+            itemProps={itemProps}
+            guides={guides}
+          />
+        ) : null
+      }
+      case `design-system`: {
+        const system = designSystemsById.get(id)
+        return system ? (
+          <SidebarDesignSystemRow
+            key={id}
+            system={system}
+            teamSlug={team.slug}
+            menu={itemMenuProps(id)}
+            active={active.designSystem === system.id}
             itemProps={itemProps}
             guides={guides}
           />

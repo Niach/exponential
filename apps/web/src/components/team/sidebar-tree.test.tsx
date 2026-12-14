@@ -94,6 +94,17 @@ const h = vi.hoisted(() => ({
   send: vi.fn(),
   clipboard: vi.fn(),
   repositories: [] as unknown[],
+  designSystems: [] as { id: string; name: string }[],
+  createDesignSystem: vi.fn(async () => `y-new` as string | null),
+}))
+// #EXP-2773: the team's design systems.
+vi.mock(`@/components/team/sidebar-design-systems`, async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/components/team/sidebar-design-systems")>()),
+  useSidebarDesignSystemsByTeam: () => new Map([[`t-acme`, h.designSystems]]),
+}))
+vi.mock(`@/components/design-systems/create-design-system`, async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/components/design-systems/create-design-system")>()),
+  createDesignSystem: h.createDesignSystem,
 }))
 // #EXP-2171: the team's repositories (read once for the tree).
 vi.mock(`@/components/team/sidebar-repositories`, async (importOriginal) => ({
@@ -413,7 +424,7 @@ describe(`#EXP-2124 a team's menus`, () => {
     expect(openMenu(row)).toEqual([`New`, `New folder`, `—`, `Settings`])
     fireEvent.click(within(screen.getByRole(`menu`)).getByText(`New`))
     const subs = document.querySelectorAll<HTMLElement>(`[data-slot="dropdown-menu-sub-content"]`)
-    expect(menuLabels(subs[subs.length - 1]!)).toEqual([`Chat`, `Agent`, `App`, `Board`, `Repository`])
+    expect(menuLabels(subs[subs.length - 1]!)).toEqual([`Chat`, `Agent`, `App`, `Board`, `Repository`, `Design system`])
   })
 
   it(`#EXP-2171 a repository: after the boards, its checks chip, its menu off THE table`, () => {
@@ -450,6 +461,34 @@ describe(`#EXP-2124 a team's menus`, () => {
     pick(`Runs`)
     expect(h.navigate).toHaveBeenCalledWith({ href: `/t/acme/repos/engine?tab=runs` })
     h.repositories = []
+  })
+
+  it(`#EXP-2773 a design system: after the apps, the palette row to its page, its menu off THE table`, async () => {
+    h.designSystems = [
+      { id: `y-2`, name: `zinc` },
+      { id: `y-1`, name: `ARC` },
+    ]
+    renderTeams()
+    const list = screen.getByTestId(`sidebar-team-items`)
+    const keys = [...list.querySelectorAll(`[data-reorder-key]`)].map((el) => el.getAttribute(`data-reorder-key`))
+    expect(keys).toEqual([`t-acme`, `b-1`, `a-1`, `p-1`, `y-1`, `y-2`])
+    const row = screen.getAllByTestId(`sidebar-design-system-row`)[0]!
+    expect(row.getAttribute(`href`)).toBe(`/t/acme/settings/design-systems/y-1`)
+    expect(row.textContent).toBe(`ARC`)
+    expect(openMenu(row)).toEqual([`Open`, `—`, `Edit`, `—`, `Copy link`, `Move to folder`])
+    pick(`Edit`)
+    expect(h.navigate).toHaveBeenCalledWith({ href: `/t/acme/design-system-editor/y-1` })
+    h.designSystems = []
+  })
+
+  it(`#EXP-2773 New › Design system creates one and opens its editor`, async () => {
+    renderTeams()
+    openMenu(within(screen.getByTestId(`sidebar-team-row`)).getByText(`Acme`))
+    fireEvent.click(within(screen.getByRole(`menu`)).getByText(`New`))
+    const subs = document.querySelectorAll<HTMLElement>(`[data-slot="dropdown-menu-sub-content"]`)
+    fireEvent.click(within(subs[subs.length - 1]!).getByText(`Design system`))
+    await vi.waitFor(() => expect(h.navigate).toHaveBeenCalledWith({ href: `/t/acme/design-system-editor/y-new` }))
+    expect(h.createDesignSystem).toHaveBeenCalledWith(`t-acme`)
   })
 
   it(`a board (owner): New issue on it, Move to folder, its settings and Archive behind the confirm`, async () => {
