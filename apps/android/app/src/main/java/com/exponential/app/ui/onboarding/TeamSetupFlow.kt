@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -74,6 +75,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.exponential.app.data.ARG_TEAM
 import com.exponential.app.data.api.SetupPerson
 import com.exponential.app.data.api.SteerDevice
+import com.exponential.app.data.api.TeamRepo
+import at.exponential.ui.primitives.ChoiceTile
+import at.exponential.ui.primitives.ChoiceTiles
+import at.exponential.ui.primitives.ChoiceTilesStyle
+import at.exponential.ui.primitives.LocalPrimitiveTokens
 import com.exponential.app.domain.DeviceSandbox
 import com.exponential.app.domain.CloudDevice
 import com.exponential.app.ui.gettingstarted.GettingStarted
@@ -155,10 +161,13 @@ fun TeamSetupFlow(
             .testTag(TeamSetup.TestIds.FRAME),
         contentAlignment = Alignment.TopCenter,
     ) {
+        // #EXP-2766: the step scrolls, its buttons stay pinned at the bottom
+        // (one full-width primary within thumb reach on a phone).
+        Column(Modifier.widthIn(max = TeamSetup.MAX_WIDTH.dp).fillMaxWidth().fillMaxHeight()) {
         Column(
             modifier = Modifier
-                .widthIn(max = TeamSetup.MAX_WIDTH.dp)
                 .fillMaxWidth()
+                .weight(1f)
                 .verticalScroll(rememberScrollState())
                 .padding(TeamSetup.PHONE_PADDING.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -202,8 +211,13 @@ fun TeamSetupFlow(
                     TeamSetup.Step.Join -> JoinStep(model)
                 }
             }
-            if (model.step != TeamSetup.Step.Welcome && model.step != TeamSetup.Step.Done) NavRow(model)
             SignedInFooter(email = userEmail, onSignOut = model::signOut)
+        }
+        if (model.step != TeamSetup.Step.Welcome && model.step != TeamSetup.Step.Done) {
+            Box(Modifier.padding(start = TeamSetup.PHONE_PADDING.dp, end = TeamSetup.PHONE_PADDING.dp, bottom = TeamSetup.PHONE_PADDING.dp)) {
+                NavRow(model)
+            }
+        }
         }
     }
 }
@@ -211,8 +225,11 @@ fun TeamSetupFlow(
 // ── Chrome ──
 
 @Composable
-private fun TopRow(model: TeamSetupViewModel, onClose: (() -> Unit)?) {
-    val progress = model.progress
+private fun TopRow(model: TeamSetupViewModel, onClose: (() -> Unit)?) = TeamSetupTopRow(model.progress, onClose)
+
+/** The progress line (leading) and newTeam's Close (trailing). */
+@Composable
+internal fun TeamSetupTopRow(progress: String?, onClose: (() -> Unit)?) {
     if (progress == null && onClose == null) return
     Row(
         modifier = Modifier.fillMaxWidth().heightIn(min = 32.dp),
@@ -233,46 +250,76 @@ private fun TopRow(model: TeamSetupViewModel, onClose: (() -> Unit)?) {
     }
 }
 
+@Composable
+private fun NavRow(model: TeamSetupViewModel) = TeamSetupNavRow(
+    canGoBack = model.canGoBack,
+    skippable = TeamSetup.isSkippable(model.step),
+    showPrimary = model.step != TeamSetup.Step.Join || !(model.inviteExpired || model.inviteUsed),
+    primaryLabel = model.primaryLabel,
+    primaryEnabled = model.primaryEnabled,
+    busy = model.busy,
+    onBack = model::back,
+    onSkip = model::skip,
+    onPrimary = model::primary,
+)
+
 /** Back (ghost, leading), Skip for now (ghost), the primary. */
 @Composable
-private fun NavRow(model: TeamSetupViewModel) {
+internal fun TeamSetupNavRow(
+    canGoBack: Boolean,
+    skippable: Boolean,
+    showPrimary: Boolean,
+    primaryLabel: String,
+    primaryEnabled: Boolean,
+    busy: Boolean,
+    onBack: () -> Unit,
+    onSkip: () -> Unit,
+    onPrimary: () -> Unit,
+) {
     val ink = MaterialTheme.colorScheme.onSurface
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-        if (model.canGoBack) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .clip(GlassTokens.ButtonShape)
-                    .clickable(enabled = !model.busy, onClick = model::back)
-                    .padding(vertical = 10.dp, horizontal = 4.dp)
-                    .testTag(TeamSetup.TestIds.BACK),
-            ) {
-                Icon(ExpIcons.uiBack, contentDescription = null, tint = ink, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(6.dp))
-                Text(Copy.BACK, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium), color = ink)
+    // #EXP-2766 (phones): ONE full-width primary, Back and Skip for now as
+    // ghost buttons in the row above it; every target at least 48 dp.
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (canGoBack || skippable) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                if (canGoBack) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .testTag(TeamSetup.TestIds.BACK)
+                            .heightIn(min = 48.dp)
+                            .clip(GlassTokens.ButtonShape)
+                            .clickable(enabled = !busy, onClick = onBack)
+                            .padding(horizontal = 12.dp),
+                    ) {
+                        Icon(ExpIcons.uiBack, contentDescription = null, tint = ink, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(Copy.BACK, style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium), color = ink)
+                    }
+                }
+                Spacer(Modifier.weight(1f))
+                if (skippable) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .testTag(TeamSetup.TestIds.SKIP)
+                            .heightIn(min = 48.dp)
+                            .clip(GlassTokens.ButtonShape)
+                            .clickable(enabled = !busy, onClick = onSkip)
+                            .padding(horizontal = 12.dp),
+                    ) {
+                        Text(Copy.SKIP, style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium), color = ink)
+                    }
+                }
             }
         }
-        Spacer(Modifier.weight(1f))
-        if (TeamSetup.isSkippable(model.step)) {
-            Text(
-                Copy.SKIP,
-                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-                color = ink,
-                modifier = Modifier
-                    .clip(GlassTokens.ButtonShape)
-                    .clickable(enabled = !model.busy, onClick = model::skip)
-                    .padding(vertical = 10.dp, horizontal = 12.dp)
-                    .testTag(TeamSetup.TestIds.SKIP),
-            )
-        }
-        if (model.step != TeamSetup.Step.Join || !(model.inviteExpired || model.inviteUsed)) {
+        if (showPrimary) {
             GlassSubmitButton(
-                label = model.primaryLabel,
-                onClick = model::primary,
-                enabled = model.primaryEnabled,
-                loading = model.busy,
-                size = SubmitSize.Compact,
-                modifier = Modifier.testTag(TeamSetup.TestIds.ADVANCE),
+                label = primaryLabel,
+                onClick = onPrimary,
+                enabled = primaryEnabled,
+                loading = busy,
+                modifier = Modifier.fillMaxWidth().testTag(TeamSetup.TestIds.ADVANCE),
             )
         }
     }
@@ -280,7 +327,7 @@ private fun NavRow(model: TeamSetupViewModel) {
 
 /** A step's card: the title (left, semibold) over its content. */
 @Composable
-private fun SetupCard(title: String, testTag: String = "", content: @Composable () -> Unit) {
+internal fun SetupCard(title: String, testTag: String = "", content: @Composable () -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -507,6 +554,42 @@ private fun BoardStep(model: TeamSetupViewModel) {
     val accountId = model.accountId
     val teamId = model.teamId
     val board = model.board
+    BoardStepCard(
+        board = board,
+        boardError = model.boardError,
+        onNameChange = model::onBoardNameChange,
+        onPrefixChange = model::onBoardPrefixChange,
+        linked = model.linkedRepositories,
+        choice = model.repoChoice,
+        onChoose = { model.repoChoice = it },
+    ) {
+        if (accountId != null && teamId != null) {
+            BoardRepoField(
+                accountId = accountId,
+                teamId = teamId,
+                repos = model.repos,
+                loading = model.reposLoading,
+                selection = board.repository,
+                onSelect = { board.selectRepository(it) },
+                branch = board.branch,
+                onBranchChange = { board.branch = it },
+            )
+        }
+    }
+}
+
+/** The board step's card, state hoisted ([github] = the GitHub picker, shown while that choice is picked). */
+@Composable
+internal fun BoardStepCard(
+    board: CreateBoardFormState,
+    boardError: String?,
+    onNameChange: (String) -> Unit,
+    onPrefixChange: (String) -> Unit,
+    linked: List<TeamRepo>,
+    choice: TeamSetupViewModel.RepoChoice,
+    onChoose: (TeamSetupViewModel.RepoChoice) -> Unit,
+    github: @Composable () -> Unit,
+) {
     SetupCard(title = Copy.Board.TITLE, testTag = "onboarding-board-step") {
         // EXP-862 (#EXP-2349: ONE group ×4, web `BoardIdentityRow` +
         // `BoardPrefixField`): the identity row (glyph, colour, the
@@ -522,7 +605,7 @@ private fun BoardStep(model: TeamSetupViewModel) {
                 ColorPicker(selected = board.color, onSelect = { board.color = it })
                 GlassTextField(
                     value = board.name,
-                    onValueChange = model::onBoardNameChange,
+                    onValueChange = onNameChange,
                     placeholder = "Name",
                     singleLine = true,
                     bordered = false,
@@ -534,64 +617,56 @@ private fun BoardStep(model: TeamSetupViewModel) {
             TextFieldRow(
                 label = "Prefix",
                 value = board.prefix,
-                onValueChange = model::onBoardPrefixChange,
+                onValueChange = onPrefixChange,
                 placeholder = "API",
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
                 textStyle = TextStyle(fontFamily = ExpMono),
             )
         }
-        FieldError(model.boardError)
+        FieldError(boardError)
         FieldLabel(Copy.Board.REPO)
-        Column {
-            model.linkedRepositories.forEach { repo ->
-                RadioRow(Copy.fill(Copy.Board.REPO_USE, "repository" to repo.fullName), model.repoChoice == TeamSetupViewModel.RepoChoice.Use(repo.id)) {
-                    model.repoChoice = TeamSetupViewModel.RepoChoice.Use(repo.id)
-                }
-            }
-            RadioRow(Copy.Board.REPO_HOSTED, model.repoChoice == TeamSetupViewModel.RepoChoice.Hosted) {
-                model.repoChoice = TeamSetupViewModel.RepoChoice.Hosted
-            }
-            RadioRow(Copy.Board.REPO_GITHUB, model.repoChoice == TeamSetupViewModel.RepoChoice.Github) {
-                model.repoChoice = TeamSetupViewModel.RepoChoice.Github
-            }
-            RadioRow(Copy.Board.REPO_NONE, model.repoChoice == TeamSetupViewModel.RepoChoice.NoCode) {
-                model.repoChoice = TeamSetupViewModel.RepoChoice.NoCode
-            }
-        }
-        if (model.repoChoice == TeamSetupViewModel.RepoChoice.Github && accountId != null && teamId != null) {
-            BoardRepoField(
-                accountId = accountId,
-                teamId = teamId,
-                repos = model.repos,
-                loading = model.reposLoading,
-                selection = board.repository,
-                onSelect = { board.selectRepository(it) },
-                branch = board.branch,
-                onBranchChange = { board.branch = it },
-            )
-        }
+        RepoChoiceTiles(linked = linked, choice = choice, hostedName = TeamSetup.slugPreview(board.name), onChoose = onChoose)
+        if (choice == TeamSetupViewModel.RepoChoice.Github) github()
     }
 }
 
-/** The catalog Radio's option: the ring (filled when picked), the label. */
+/**
+ * #EXP-2766 (team-setup.json BOARD, phones): the repository choice as ONE
+ * column of the catalog's `ChoiceTiles` (the New › Repository page's
+ * control): a whole-row target per option, the picked one ringed. The new
+ * hosted repository shows the name it will get.
+ */
 @Composable
-private fun RadioRow(label: String, selected: Boolean, onClick: () -> Unit) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 6.dp),
-    ) {
-        Box(
-            Modifier
-                .size(16.dp)
-                .background(if (selected) Color.White else GlassTokens.RowFill, CircleShape)
-                .border(1.dp, if (selected) Color.White else GlassTokens.StrokeStrong, CircleShape),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (selected) Box(Modifier.size(6.dp).background(Color.Black, CircleShape))
-        }
-        Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
-    }
+internal fun RepoChoiceTiles(
+    linked: List<TeamRepo>,
+    choice: TeamSetupViewModel.RepoChoice,
+    hostedName: String,
+    onChoose: (TeamSetupViewModel.RepoChoice) -> Unit,
+) {
+    val options: List<Pair<TeamSetupViewModel.RepoChoice, ChoiceTile>> =
+        linked.map { repo ->
+            TeamSetupViewModel.RepoChoice.Use(repo.id) to
+                ChoiceTile(Copy.fill(Copy.Board.REPO_USE, "repository" to repo.fullName), hasPicture = false, testTag = "team-setup-repo-use-${repo.id}")
+        } + listOf(
+            TeamSetupViewModel.RepoChoice.Hosted to ChoiceTile(Copy.Board.REPO_HOSTED, hostedName, hasPicture = false, testTag = "team-setup-repo-hosted"),
+            TeamSetupViewModel.RepoChoice.Github to ChoiceTile(Copy.Board.REPO_GITHUB, hasPicture = false, testTag = "team-setup-repo-github"),
+            TeamSetupViewModel.RepoChoice.NoCode to ChoiceTile(Copy.Board.REPO_NONE, hasPicture = false, testTag = "team-setup-repo-none"),
+        )
+    ChoiceTiles(
+        tiles = options.map { it.second },
+        selected = setOf(options.indexOfFirst { it.first == choice }).filter { it >= 0 }.toSet(),
+        onToggle = { index -> onChoose(options[index].first) },
+        style = ChoiceTilesStyle.default(LocalPrimitiveTokens.current).copy(
+            columns = 1,
+            padding = 14.dp,
+            labelSize = 16.sp,
+            labelLineHeight = 22.sp,
+            descriptionSize = 13.sp,
+            descriptionLineHeight = 18.sp,
+            descriptionGap = 2.dp,
+        ),
+        modifier = Modifier.testTag("team-setup-repo"),
+    )
 }
 
 // ── People ──

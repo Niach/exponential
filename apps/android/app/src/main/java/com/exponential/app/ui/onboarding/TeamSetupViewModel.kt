@@ -414,6 +414,9 @@ class TeamSetupViewModel @Inject constructor(
         }
     }
 
+    /** The hosted repository (name to id) a board try created. */
+    private var hostedRepo: Pair<String, String>? = null
+
     private suspend fun createBoard() {
         val accountId = accountId ?: return
         val teamId = teamId ?: return
@@ -426,12 +429,16 @@ class TeamSetupViewModel @Inject constructor(
             }
             RepoChoice.Hosted -> {
                 val name = TeamSetup.slugPreview(board.name)
-                val id = runCatching {
+                // #EXP-2766 (web parity): a repository a try created whose
+                // board then failed is reused; creating it again only failed
+                // on its own name and left the step stuck.
+                val id = hostedRepo?.takeIf { it.first == name }?.second ?: runCatching {
                     repositoriesApi.createHosted(accountId, teamId, name, null, "main", null)
                 }.getOrElse {
+                    if (it is kotlinx.coroutines.CancellationException) throw it
                     failure = FailedAction("create", "the repository", trpcErrorMessage(it, ""))
                     return
-                }
+                }.also { hostedRepo = name to it }
                 repository = name
                 BoardRepositoryChoice.Registry(id)
             }
