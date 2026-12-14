@@ -97,6 +97,8 @@ const PINNED_RECIPES = [
   `openGettingStartedPhone`,
   `typeIssueRef`,
   `openComposerMenuTemporary`,
+  `openNewComposerPlus`,
+  `typeSessionComposerDraft`,
   `openComposerSkillsMenu`,
   `openComposerTeamsMenu`,
   `openIssueDraftBoardChip`,

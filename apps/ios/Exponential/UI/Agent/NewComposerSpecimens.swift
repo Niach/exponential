@@ -9,13 +9,14 @@ import SwiftUI
 /// fixture's viewer (the Assistant, three team agents, one online coding
 /// device), every value THE genUI Select. `agent` = a team agent pinning its
 /// model (all read-only), `teams` = the team filter open, `context` = the +
-/// menu's Context page (a multi-pick that stays open).
+/// menu's Context page (a multi-pick that stays open), `plus` = the + menu
+/// at its root, #EXP-2763 the Team row first (the viewer in three teams).
 struct NewComposerSpecimens: View {
     let kind: String
 
     static let kinds: Set<String> = [
         "new-composer-issue", "new-composer-assistant", "new-composer-agent",
-        "new-composer-device", "new-composer-teams", "new-composer-context",
+        "new-composer-device", "new-composer-teams", "new-composer-context", "new-composer-plus",
     ]
 
     private struct Agent: AgentRoleOrdered {
@@ -59,6 +60,9 @@ struct NewComposerSpecimens: View {
     @State private var title = "Reduce cold start below 800 ms"
     @State private var teamsOpen = true
     @State private var contextOpen = true
+
+    /// The specimens whose + sheet stands open over the composer.
+    private static let sheetKinds: Set<String> = ["new-composer-context", "new-composer-plus"]
 
     private var picked: String {
         switch kind {
@@ -121,7 +125,7 @@ struct NewComposerSpecimens: View {
                 chrome: .overlay(onClose: {}),
                 headerTitle: IssueDraftPage.header,
                 onPickTab: { _ in },
-                onTeams: {},
+                onTeams: nil,
                 onDiscard: {},
                 onAction: {}
             ) { minHeight, maxHeight in
@@ -142,9 +146,24 @@ struct NewComposerSpecimens: View {
         }
         .preferredColorScheme(.dark)
         .onAppear { if editor.plainText.isEmpty { editor.setPlainText(sampleText) } }
-        .sheet(isPresented: Binding(get: { kind == "new-composer-context" && contextOpen }, set: { contextOpen = $0 })) {
-            ComposerMenuPage(id: .implementIssue, onBack: {}) {
-                SpecimenContextList()
+        .sheet(isPresented: Binding(get: { Self.sheetKinds.contains(kind) && contextOpen }, set: { contextOpen = $0 })) {
+            if kind == "new-composer-plus" {
+                ComposerPlusMenuRows(
+                    layout: ComposerPlusMenu.newComposerLayout(
+                        ComposerMenu.composerMenuLayout(
+                            ComposerMenu.Conditions(mcp: true, skills: true, prompts: true, assistant: true, teams: true),
+                            surface: .launch
+                        )
+                    ),
+                    teamRow: ComposerPlusMenu.TeamRow(value: NewComposer.Copy.allTeams) {}
+                ) { row in
+                    ComposerMenuRowLabel(row: row, label: row.label, value: nil)
+                        .accessibilityIdentifier(ComposerMenu.rowTestId(row.id))
+                }
+            } else {
+                ComposerMenuPage(id: .implementIssue, onBack: {}) {
+                    SpecimenContextList()
+                }
             }
         }
         .accessibilityElement(children: .contain)

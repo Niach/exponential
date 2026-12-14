@@ -47,7 +47,8 @@ export function contextRow(input: ContextRowInput): ContextRow {
         return { start: `team-read`, device: `read`, account: `read` }
     }
   }
-  const start: ContextRowStart = input.teamsPick === true && multi ? `teams` : null
+  // #EXP-2763: an existing chat never picks teams (only a NEW chat does).
+  const start: ContextRowStart = null
   if (input.surface === `agent`) return { start, device: `read`, account: steer ? `switch` : `read` }
   if (input.editor === true) {
     return input.live === true ? { start, device: `read`, account: `switch` } : { start, device: `pick`, account: `pick` }

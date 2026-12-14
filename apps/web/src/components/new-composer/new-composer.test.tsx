@@ -53,7 +53,17 @@ vi.mock(`@/components/new-composer/new-composer-fields`, () => ({
   ),
 }))
 vi.mock(`@/components/launch-dialog/composer-plus-menu`, () => ({
-  ComposerPlusMenu: () => <button type="button" data-testid="agent-composer-plus-button" />,
+  // #EXP-2763: the phone's Team row, as the + would draw it first.
+  ComposerPlusMenu: ({ team }: { team?: { value: string; onOpen: () => void } }) => (
+    <>
+      <button type="button" data-testid="agent-composer-plus-button" />
+      {team && (
+        <button type="button" data-testid="composer-menu-team" onClick={team.onOpen}>
+          {team.value}
+        </button>
+      )}
+    </>
+  ),
 }))
 vi.mock(`@/components/launch-dialog/launch-notes`, () => ({ LaunchNotes: () => null }))
 
@@ -270,23 +280,27 @@ describe(`NewComposer (new-composer.json)`, () => {
     expect(model.discard).not.toHaveBeenCalled()
   })
 
-  it(`inline (the home page): no close, no expand`, () => {
+  it(`inline (the home page): no close, no expand; the team filter inline, no + Team row`, () => {
     renderComposer(fakeModel(null), `inline`)
+    expect(screen.queryByTestId(`composer-menu-team`)).toBeNull()
     expect(screen.queryByTestId(fixture.testIds.close)).toBeNull()
     expect(screen.queryByTestId(fixture.testIds.expand)).toBeNull()
     expect(screen.getByTestId(fixture.testIds.teamFilter)).toBeTruthy()
   })
 
-  it(`full screen (phones): the team filter lives in ···, Create reads short`, () => {
+  it(`full screen (phones): the team filter is the + menu's Team row (#EXP-2763), Create reads short`, () => {
     renderComposer(fakeModel(`issue`), `fullscreen`)
     expect(screen.queryByTestId(fixture.testIds.teamFilter)).toBeNull()
+    expect(screen.getByTestId(`composer-menu-team`).textContent).toBe(fixture.copy.allTeams)
+    expect(screen.getByTestId(`${fixture.testIds.teamFilter}-sheet`)).toBeTruthy()
     expect(screen.queryByTestId(fixture.testIds.close)).toBeNull()
     expect(screen.getByTestId(fixture.testIds.action).textContent).toBe(fixture.copy.create)
   })
 
-  it(`sheet (a phone chat tab): no team filter, no close; the box does not fill the page`, () => {
+  it(`sheet (a phone chat tab): no inline team filter, no close; the box does not fill the page`, () => {
     renderComposer(fakeModel(`agent:a1`), `sheet`)
     expect(screen.queryByTestId(fixture.testIds.teamFilter)).toBeNull()
+    expect(screen.getByTestId(`composer-menu-team`)).toBeTruthy()
     expect(screen.queryByTestId(fixture.testIds.close)).toBeNull()
     expect(screen.queryByTestId(fixture.testIds.expand)).toBeNull()
     const root = screen.getByTestId(fixture.testIds.root)

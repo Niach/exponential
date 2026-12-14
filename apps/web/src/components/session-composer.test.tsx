@@ -423,9 +423,11 @@ describe(`SessionComposer Teams pick (#EXP-1715)`, () => {
     mocks.agent = { id: `a1`, role: `assistant`, ownerId: `u1` }
     mocks.row = sessionRow({ agentId: `a1`, scopeTeamIds: [`t2`] } as never)
     const field = renderComposer()
-    // #EXP-2249: the scope pill names the one team, so no chip does.
-    expect(screen.getByRole(`combobox`).textContent).toContain(`Feedback`)
-    expect(screen.queryByTestId(`agent-composer-chip-team-t2`)).toBeNull()
+    // #EXP-2763: an existing chat has no team pick (no pill, no chip); the
+    // stored pick rides on unchanged.
+    expect(screen.queryByTestId(`scope-pill`)).toBeNull()
+    expect(screen.queryByTestId(`composer-context-start`)).toBeNull()
+    expect(screen.queryByText(`Feedback`)).toBeNull()
     type(field, `Only Feedback`)
     pressEnter(field)
     await waitFor(() => expect(mocks.send).toHaveBeenCalledTimes(1))

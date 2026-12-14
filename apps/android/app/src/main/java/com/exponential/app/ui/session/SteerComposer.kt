@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
@@ -202,7 +201,6 @@ internal fun SteerComposer(
 /** EXP-931: the expanded composer's own menus, as the keys of its open set. */
 private const val COMPOSER_MENU_PLUS = "plus"
 private const val COMPOSER_MENU_ATTACH = "attach"
-private const val COMPOSER_MENU_SCOPE = "scope"
 
 /**
  * EXP-1334: what THE session composer's "+" offers in a running session —
@@ -436,23 +434,16 @@ private fun ExpandedSteerComposer(
         )
     }
     // #EXP-2696 plan v4 (new-composer.json, one rule): the box holds the
-    // text, "+" and send on one line; the scope pill and the device and
-    // login Selects stand in the quiet row UNDER it (a refused switch reads
-    // as muted text), never + rows.
-    val scoped = menu.teams != null && menu.teams.teams.size >= 2
+    // text, "+" and send on one line; the device and login Selects stand in
+    // the quiet row UNDER it (a refused switch reads as muted text), never +
+    // rows. #EXP-2763: an existing chat has no team pick (no scope pill).
     val devices = menu.device?.devices?.isNotEmpty() == true
     val accounts = menu.account?.options?.isNotEmpty() == true
-    if (scoped || devices || accounts) {
+    if (devices || accounts) {
         com.exponential.app.ui.agent.ComposerSelectsRow(
             modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = 2.dp),
             testTag = "steer-selects-row",
         ) {
-            com.exponential.app.ui.agent.ComposerScopePill(
-                menu.teams,
-                enabled = !sending,
-                modifier = Modifier.widthIn(max = 160.dp),
-                onOpenChange = { onMenuOpenChange(COMPOSER_MENU_SCOPE, it) },
-            )
             SessionInlineSelects(menu.device, menu.account, enabled = !sending)
         }
     }

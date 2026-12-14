@@ -286,6 +286,15 @@ public enum ComposerMenu {
         }
     }
 
+    /// #EXP-2763 (`teamsPick.phoneRow`): on a phone the New composer's team
+    /// filter is the FIRST row of its "+" (then a separator), `Team` · the
+    /// filter's label ›; a press closes the "+" and opens the filter's Select.
+    /// Only while the viewer is in several teams; no other composer has it.
+    public static let teamsPhoneRow = Row(
+        id: .teams, kind: .submenu, label: "Team", codexLabel: nil, icon: "ui-team", surfaces: [.launch], when: [.teams]
+    )
+    public static let teamsPhoneRowTestId = "composer-menu-team"
+
     public enum TeamsPickCopy {
         public static let all = "All teams"
         public static let many = "{n} teams"

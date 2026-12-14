@@ -273,6 +273,15 @@
       "mode": "team",
       "surface": "chat"
     },
+    "phoneRow": {
+      "surface": "launch",
+      "formFactor": "phone",
+      "position": "first",
+      "label": "Team",
+      "icon": "ui-team",
+      "testId": "composer-menu-team",
+      "when": "teams"
+    },
     "copy": {
       "all": "All teams",
       "many": "{n} teams"

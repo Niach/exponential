@@ -44,7 +44,6 @@ import {
 import { useMcpServersForTeams } from "@/hooks/use-mcp-servers"
 import {
   plainTeamsPick,
-  TeamScopePill,
   type ComposerTeamsBinding,
 } from "@/components/launch-dialog/team-pick"
 import { useSession } from "@/hooks/use-session"
@@ -953,13 +952,11 @@ export function SessionComposer({
           )}
         </div>
       </Composer>
-      {/* plan v4: the scope + device · account Selects, UNDER the box. */}
-      {(teamsPick || contextPicks.length > 0) && (
+      {/* plan v4: the device · account Selects, UNDER the box. #EXP-2763:
+          an existing chat has no team pick (`context.start` is null). */}
+      {contextPicks.length > 0 && (
         <div data-testid="session-composer-context" className="min-w-0 pt-1">
-          <ComposerContextRow
-            start={teamsPick ? <TeamScopePill pick={teamsPick} subtle disabled={sending || (row !== null && ended && appId === undefined)} /> : null}
-            picks={contextPicks}
-          />
+          <ComposerContextRow picks={contextPicks} />
         </div>
       )}
       </InlinePickerRow>

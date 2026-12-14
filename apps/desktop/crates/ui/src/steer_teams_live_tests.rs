@@ -1,8 +1,7 @@
-//! #EXP-2122 (composer-menu.json `teams`, `teamsPick.plainCases`): the live
-//! session composer of a PLAIN own root (no agent, no app) shows the scope
-//! pill, a toggle rides the next send, an untouched send leaves
-//! `scopeTeamIds` out. #EXP-2321: no team chips; the shortcuts set a whole
-//! pick, its own team is locked.
+//! #EXP-2763 (composer-context-row.json, composer-menu.json `teamsPick`):
+//! an EXISTING chat's composer has no team pick: no scope pill under the
+//! box, no team chips, and a send never carries `scopeTeamIds` (the teams
+//! the chat was started with ride on unchanged).
 
 use gpui::{Entity, VisualTestContext};
 use serde_json::json;
@@ -74,38 +73,10 @@ impl Harness<'_> {
         files["items"].as_array().unwrap().iter().map(|item| item["key"].as_str().unwrap().to_string()).collect()
     }
 
-    /// A shortcut chip pressed (`None` = All teams).
-    fn shortcut(&mut self, team_ids: Option<Vec<String>>) {
-        let pill = self.steer.update(self.cx, |steer, cx| steer.scope_pill(cx)).expect("the pill");
-        let pick = pill.multi_pick.expect("the multi arm");
-        self.cx.update(|window, cx| (pick.on_set)(team_ids, window, cx));
-        self.cx.run_until_parked();
-    }
-
-    /// The scope pill's checked teams (`None` = no pill).
-    fn row(&mut self) -> Option<Vec<String>> {
-        self.steer.update(self.cx, |steer, cx| steer.scope_pill(cx)).map(|pill| pill.value.team_ids.unwrap_or_default())
-    }
-
-    /// What the pill reads (#EXP-2696: the one-line reply puts it left of
-    /// the text, the frame's leading scope).
-    fn label(&mut self) -> Option<String> {
+    /// The row's team value and the frame's scope pill (#EXP-2763: neither).
+    fn scope(&mut self) -> (bool, Option<String>) {
         let steer = self.steer.clone();
-        self.cx.update(|window, cx| {
-            steer.update(cx, |steer, cx| {
-                let label = steer.scope_pill(cx).map(|pill| pill.label(cx));
-                let start = steer.context_values(cx).0;
-                assert_eq!(steer.composer_frame(window, cx).scope, if start { label.clone() } else { None }, "the pill sits left of the text");
-                label
-            })
-        })
-    }
-
-    /// A row of the pill's popup, pressed.
-    fn toggle(&mut self, team: &str) {
-        let pill = self.steer.update(self.cx, |steer, cx| steer.scope_pill(cx)).expect("the pill");
-        self.cx.update(|window, cx| (pill.on_pick)(team.into(), window, cx));
-        self.cx.run_until_parked();
+        self.cx.update(|window, cx| steer.update(cx, |steer, cx| (steer.context_values(cx).0, steer.composer_frame(window, cx).scope)))
     }
 
     fn event(&mut self, event: ComposerEvent) {
@@ -124,51 +95,14 @@ impl Harness<'_> {
 }
 
 #[gpui::test]
-fn a_plain_roots_composer_carries_its_teams_pick(cx: &mut gpui::TestAppContext) {
-    let mut h = harness(json!({}), cx);
-    // Untouched: the pill names its own team (#EXP-2625: the checked
-    // `Only <team>` preset), and no key on a send.
-    assert_eq!(h.chips(), Vec::<String>::new());
-    assert_eq!(h.label().as_deref(), Some("Only One"));
-    assert_eq!(h.row(), Some(vec!["t1".to_string()]));
-    assert_eq!(h.send("untouched"), None);
-
-    // A toggle: the pill names both (no chips), and the next send names the OTHER team.
-    h.toggle("t2");
-    assert_eq!(h.label().as_deref(), Some("2 teams"));
-    assert_eq!(h.chips(), Vec::<String>::new(), "#EXP-2321: no team chips");
-    assert_eq!(h.send("toggled"), Some(json!(["t2"])));
-
-    // Toggled back: what is stored again, so the key goes out no more.
-    h.toggle("t2");
-    assert_eq!(h.row(), Some(vec!["t1".to_string()]));
-    assert_eq!(h.send("back"), None);
-
-    // Its own team is locked, whatever is taken off.
-    h.toggle("t3");
-    h.toggle("t1");
-    assert!(h.row().unwrap().contains(&"t1".to_string()));
-
-    // The shortcuts: All teams, then Only this team (its own).
-    h.shortcut(None);
-    assert_eq!(h.label().as_deref(), Some("All teams"));
-    h.shortcut(Some(vec!["t1".to_string()]));
-    assert_eq!(h.row(), Some(vec!["t1".to_string()]));
-    let pill = h.steer.update(h.cx, |steer, cx| steer.scope_pill(cx)).expect("the pill");
-    let pick = pill.multi_pick.expect("the multi arm");
-    assert_eq!((pick.current.as_deref(), pick.locked.as_deref()), (Some("t1"), Some("t1")));
-}
-
-#[gpui::test]
-fn a_plain_roots_stored_pick_shows_and_clears(cx: &mut gpui::TestAppContext) {
-    let mut h = harness(json!({"scope_team_ids": ["t2"]}), cx);
-    let mut row = h.row().unwrap();
-    row.sort();
-    assert_eq!(row, ["t1", "t2"]);
-    assert_eq!(h.send("stored"), None, "the stored pick is never sent again");
-    h.toggle("t2");
-    assert_eq!(h.row(), Some(vec!["t1".to_string()]));
-    assert_eq!(h.send("cleared"), Some(serde_json::Value::Null), "its own team only");
+fn a_plain_roots_composer_has_no_team_pick(cx: &mut gpui::TestAppContext) {
+    for row in [json!({}), json!({"scope_team_ids": ["t2"]})] {
+        let mut cx = cx.clone();
+        let mut h = harness(row.clone(), &mut cx);
+        assert_eq!(h.chips(), Vec::<String>::new(), "{row}");
+        assert_eq!(h.scope(), (false, None), "{row}: no team value, no scope pill");
+        assert_eq!(h.send("hello"), None, "{row}: the stored pick is never sent again");
+    }
 }
 
 /// Another member's plain root, a team agent's and an app's editor carry no pick.
@@ -182,7 +116,7 @@ fn no_teams_pick_off_a_plain_own_root(cx: &mut gpui::TestAppContext) {
         let mut cx = cx.clone();
         let mut h = harness(row.clone(), &mut cx);
         assert_eq!(h.chips(), Vec::<String>::new(), "{row}");
-        assert_eq!(h.row(), None, "{row}");
+        assert_eq!(h.scope(), (false, None), "{row}");
         assert_eq!(h.send("hello"), None, "{row}");
     }
 }
