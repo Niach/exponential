@@ -1645,8 +1645,8 @@
         "file": "shots/chat-screen/desktop.webp",
         "width": 1800,
         "height": 1125,
-        "bytes": 90502,
-        "sha256": "ca3d07f2b4dbc44260275260bcc7c02808bc7ab6a6a74c70518524ec62e82dee"
+        "bytes": 88506,
+        "sha256": "84a0fe0cbb307f5712d6cc2b244d38fcc008548fc83b1b0c7d1cd137b0d66d10"
       },
       "ios": {
         "file": "shots/chat-screen/ios.webp",
@@ -8233,8 +8233,8 @@
         "file": "shots/settings-general/desktop.webp",
         "width": 1800,
         "height": 1125,
-        "bytes": 39046,
-        "sha256": "c2484d188150b852d601b2d13eb95e936351d89c7f9e7a39af06fa0a2ccf3913"
+        "bytes": 43256,
+        "sha256": "783aab5b09e521eeedc552a7f612a1fb9da4d69805c7dbd5d0e210187ebce1df"
       },
       "ios": {
         "file": "shots/settings-general/ios.webp",
