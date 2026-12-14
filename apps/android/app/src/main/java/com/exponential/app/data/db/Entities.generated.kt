@@ -62,9 +62,9 @@ data class BoardEntity(
     val name: String,
     val slug: String,
     val prefix: String,
-    @ColumnInfo(name = "previous_slugs") @SerialName("previous_slugs") @JsonNames("previousSlugs") @Serializable(with = PgUuidArraySerializer::class)
+    @ColumnInfo(name = "previous_slugs", defaultValue = "'[]'") @SerialName("previous_slugs") @JsonNames("previousSlugs") @Serializable(with = PgUuidArraySerializer::class)
     val previousSlugs: List<String> = emptyList(),
-    @ColumnInfo(name = "previous_prefixes") @SerialName("previous_prefixes") @JsonNames("previousPrefixes") @Serializable(with = PgUuidArraySerializer::class)
+    @ColumnInfo(name = "previous_prefixes", defaultValue = "'[]'") @SerialName("previous_prefixes") @JsonNames("previousPrefixes") @Serializable(with = PgUuidArraySerializer::class)
     val previousPrefixes: List<String> = emptyList(),
     val color: String,
     // Curated display icon (one of contract boardIconValues) or null for pre-collapse rows — the

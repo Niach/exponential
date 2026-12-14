@@ -60,6 +60,10 @@ class InlineRefsTest {
         val pulls = raw.getValue("pulls").jsonArray.map { it.jsonObject }
         val runs = raw.getValue("ciRuns").jsonObject
         val jobs = raw.getValue("ciJobs").jsonObject
+        val prefixes = raw["boardPrefixes"]?.jsonArray?.map { b ->
+            val o = b.jsonObject
+            Renames.PrefixHolder(o.getValue("prefix").jsonPrimitive.content, o.getValue("previousPrefixes").jsonArray.map { it.jsonPrimitive.content })
+        } ?: emptyList()
         object : InlineRefs.World() {
             override fun issue(identifier: String) = issues[identifier]?.let { InlineRefs.IssueRow(identifier, it) }
             override fun member(email: String) = members[email]
@@ -73,6 +77,7 @@ class InlineRefsTest {
             override fun ciRun(id: String) = runs[id]?.jsonObject?.let {
                 InlineRefs.CiRunRow(it.getValue("name").jsonPrimitive.content, it.getValue("number").jsonPrimitive.int, it.getValue("status").jsonPrimitive.content)
             }
+            override fun boardPrefixes() = prefixes
             override fun ciJob(id: String) = jobs[id]?.jsonObject?.let {
                 InlineRefs.CiJobRow(it.getValue("runId").jsonPrimitive.content, it.getValue("name").jsonPrimitive.content, it.getValue("status").jsonPrimitive.content)
             }

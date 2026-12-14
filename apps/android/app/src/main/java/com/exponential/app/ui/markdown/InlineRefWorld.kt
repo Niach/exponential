@@ -11,6 +11,7 @@ import com.exponential.app.data.db.ExponentialDatabase
 import com.exponential.app.domain.CiRun
 import com.exponential.app.domain.InlineRefs
 import com.exponential.app.domain.RepoPage
+import com.exponential.app.domain.Renames
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -93,9 +94,19 @@ internal class SyncedInlineRefWorld(
             ?.takeIf { it.teamId in teamIds || it.teamId == teamId }?.let { it.title.orEmpty() }
     }
 
-    override fun board(slug: String): String? = teamId?.let { team ->
-        memo("board/$slug") { db -> db.boardDao().observeBySlug(team, slug).first()?.name }
+    /** The team's boards (#EXP-2767: their previous slugs and prefixes are aliases). */
+    private fun boards(): List<com.exponential.app.data.db.BoardEntity> = teamId?.let { team ->
+        memo("boards") { db -> db.boardDao().observeByTeam(team).first() }
+    }.orEmpty()
+
+    override fun board(slug: String): String? {
+        val boards = boards()
+        val id = Renames.boardForSlug(slug, boards.map { Renames.SlugHolder(it.id, it.slug, it.previousSlugs) })
+        return boards.firstOrNull { it.id == id }?.name
     }
+
+    override fun boardPrefixes(): List<Renames.PrefixHolder> =
+        boards().map { Renames.PrefixHolder(it.prefix, it.previousPrefixes) }
 
     override fun agent(id: String): String? = memo("agent/$id") { db ->
         db.agentDefinitionDao().getById(id)?.takeIf { it.teamId in teamIds || it.teamId == teamId }?.name
