@@ -6621,6 +6621,15 @@
         "sha256": "60de23bcfffec97332f976844843f2984bd194938aac6deb065918e5ebbdd397"
       }
     },
+    "new-composer-plus": {
+      "ios": {
+        "file": "shots/new-composer-plus/ios.webp",
+        "width": 828,
+        "height": 1800,
+        "bytes": 9470,
+        "sha256": "d6a6418f4ffe2140e3a5748b09f92411420cb1d8961ff12bb5c6afb2a1aa64a7"
+      }
+    },
     "new-composer-teams": {
       "android": {
         "file": "shots/new-composer-teams/android.webp",
@@ -7741,6 +7750,15 @@
         "height": 1800,
         "bytes": 68498,
         "sha256": "fcfba852550f5634f3c31e2721375ec7b2a66212cf2182aff1560e399f9e94ef"
+      }
+    },
+    "session-composer": {
+      "ios": {
+        "file": "shots/session-composer/ios.webp",
+        "width": 828,
+        "height": 1800,
+        "bytes": 14424,
+        "sha256": "b5b9c690c95c025cf97c8451e3b49185ac25d641e0863041455e9ab13453f9f6"
       }
     },
     "session-details": {
