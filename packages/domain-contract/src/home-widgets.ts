@@ -118,7 +118,6 @@ export interface WidgetNeedsYouRow {
 const KIND_ICON: Record<string, string> = {
   plan: fixture.icons.plan,
   question: fixture.icons.question,
-  pr: fixture.icons.pr,
 }
 
 /** THE Needs you rows (needs-you.json order), an encrypted chat's text withheld. */

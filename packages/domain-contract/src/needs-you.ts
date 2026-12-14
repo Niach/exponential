@@ -14,6 +14,9 @@ import { cardState } from "./waiting-cards"
 
 export const NEEDS_YOU_COPY = fixture.copy
 export const NEEDS_YOU_TEST_IDS = fixture.testIds
+/** #EXP-2779: THE list's column, and the page's `card=<messageId>` deep link. */
+export const NEEDS_YOU_LAYOUT = fixture.layout
+export const NEEDS_YOU_DEEP_LINK = fixture.deepLink
 
 export interface NeedsYouSessionInput {
   id: string

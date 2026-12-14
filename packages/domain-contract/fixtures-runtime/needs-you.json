@@ -12,6 +12,11 @@
     "row": "needs-you-row",
     "list": "needs-you"
   },
+  "layout": {
+    "gap": 12,
+    "teamMark": 14
+  },
+  "deepLink": "card",
   "private": {
     "plan": "Plan in a private chat",
     "question": "Question in a private chat"

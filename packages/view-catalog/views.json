@@ -1056,7 +1056,7 @@
       "id": "needs-you",
       "group": "my-work",
       "title": "Needs you",
-      "blurb": "Every plan and question waiting on me and every PR ready to merge across the team (needs-you.json): one reading column, newest first; a press opens the chat on the right tab.",
+      "blurb": "Every plan and question waiting on me (needs-you.json): THE decision cards in one reading column, newest first, answered right in the list; a plan's corner button opens its full page, a question's its chat.",
       "order": 4,
       "web": {
         "route": "/home?dev=needs-you",

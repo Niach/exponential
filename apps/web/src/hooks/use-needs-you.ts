@@ -1,16 +1,19 @@
-import { useCallback, useMemo } from "react"
+import { useCallback, useMemo, useRef } from "react"
 import { isGroupChatRoot } from "@/lib/group-chat"
 import { useNavigate } from "@tanstack/react-router"
 import { needsYou, type NeedsYouMessageInput, type NeedsYouRow, type NeedsYouSessionInput } from "@exp/domain-contract/needs-you"
 import { needsYouCounts } from "@exp/domain-contract/nav-badges"
-import { DECISION_CARD_COPY, decisionCountsLine } from "@exp/domain-contract/decision-card"
-import { sessionCollection } from "@/lib/collections"
+import { chatAskRow } from "@exp/domain-contract/session-tree"
+import type { NeedsYouEntry } from "@exp/ui"
+import { inArray, useLiveQuery } from "@tanstack/react-db"
+import { messageCollection, sessionCollection } from "@/lib/collections"
+import { useKeyVersion } from "@/lib/enet/use-key-holder"
 import { useNow } from "@/hooks/use-now"
 import { useAgents, useDigestMessages, useSessionTitles, useTeamSessions } from "@/hooks/use-session-tree"
 import { useGroupChatIds, useTeamAgentRows } from "@/hooks/use-agent-row"
 import { sessionTarget } from "@/lib/session-back"
 import { useInstallTrust } from "@/lib/enet/use-install-trust"
-import { type SessionRow, type TreeMessage } from "@/lib/session-tree"
+import { keyMessageRows, toTreeMessages, type SessionRow, type SyncedMessageRow, type TreeMessage } from "@/lib/session-tree"
 
 // #FEED-191 NEEDS YOU (fixtures/needs-you.json): every plan and question
 // waiting on the viewer (#EXP-2776: never a PR), the contract's `needsYou()`
@@ -92,20 +95,6 @@ export function useCrossTeamNeedsYou(
 }
 
 /** The digest messages that can wait on the viewer (plans, questions). */
-/** #EXP-2293 (needs-you.json, decision-card.json): a plan row's meta =
- *  THE `N pages · M questions` line from its digest's counts. */
-function planCountsMeta(messages: readonly NeedsYouMessageInput[], id: string): string {
-  const card = messages.find((message) => message.id === id)?.card
-  const pages = typeof card?.pageCount === `number` ? card.pageCount : 0
-  const questions = typeof card?.questionCount === `number` ? card.questionCount : 0
-  // A legacy card has no page count: the questions part alone.
-  const shaped = Array.from({ length: pages > 0 ? Math.max(pages, questions) : Math.min(questions, 1) }, (_, i) => ({
-    question: i < questions ? { id: `${i}`, prompt: `` } : null,
-  }))
-  const line = decisionCountsLine(shaped)
-  return pages > 0 || questions <= 1 ? line : `${questions} ${DECISION_CARD_COPY.counts.questions[1]}`
-}
-
 function waitingInputs(messages: readonly TreeMessage[]): NeedsYouMessageInput[] {
   return messages
     .filter((message) => isWaitingKind(message.card as { kind?: unknown } | null))
@@ -146,7 +135,7 @@ export function needsYouListRows(input: {
     sessions: sessionInputs,
     messages: [...input.messages],
     groupChatIds: input.groupChatIds,
-  }).map((row) => (row.kind === `plan` ? { ...row, meta: planCountsMeta(input.messages, row.messageId) } : row))
+  })
 }
 
 /** nav-badges.json NEEDS YOU: THE rows over every member team and the
@@ -168,6 +157,42 @@ export function crossTeamRows(input: {
     const teamId = teamOf.get(row.sessionId)
     return { ...row, teamId: teamId && teamIds.includes(teamId) ? teamId : null }
   })
+}
+
+/** #EXP-2779 (needs-you.json LIST): the rows with their full cards. A card
+ *  already answered (its digest lags) is no entry. */
+export function needsYouEntries<Row extends NeedsYouRow>(
+  rows: readonly Row[],
+  messages: readonly TreeMessage[],
+  isReady: boolean
+): NeedsYouEntry<Row>[] {
+  const byId = new Map(messages.map((message) => [message.id, message]))
+  return rows.flatMap((row) => {
+    const message = byId.get(row.messageId)
+    if (!message) return [{ row, card: null, loading: !isReady }]
+    if (message.answeredAt !== null) return []
+    return [{ row, card: chatAskRow(message) }]
+  })
+}
+
+/** THE list's entries: each row's ONE message, never a transcript. */
+export function useNeedsYouEntries<Row extends NeedsYouRow>(rows: readonly Row[]): NeedsYouEntry<Row>[] {
+  const key = rows.map((row) => row.messageId).sort().join(`,`)
+  const { data, isReady } = useLiveQuery(
+    (query) =>
+      key === `` ? undefined : query.from({ messages: messageCollection }).where(({ messages }) => inArray(messages.id, key.split(`,`)))
+  )
+  const keyVersion = useKeyVersion()
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const messages = useMemo(() => toTreeMessages(keyMessageRows((data ?? []) as SyncedMessageRow[])), [data, keyVersion])
+  // A changed id set re-reads every card: the ones already drawn stay (an
+  // open answer field keeps its focus) until the new set is in.
+  const held = useRef<readonly TreeMessage[]>([])
+  return useMemo(() => {
+    const read = isReady ? messages : [...held.current, ...messages]
+    held.current = read
+    return needsYouEntries(rows, read, isReady)
+  }, [rows, messages, isReady])
 }
 
 /** #FEED-232 (nav-badges.json `needsYouCases`): the Needs you total (the

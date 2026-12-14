@@ -1,12 +1,12 @@
 import { describe, expect, it, vi } from "vitest"
 
-vi.mock(`@/lib/collections`, () => ({ sessionCollection: { get: () => undefined }, deviceCollection: {} }))
+vi.mock(`@/lib/collections`, () => ({ messageCollection: {}, sessionCollection: { get: () => undefined }, deviceCollection: {} }))
 vi.mock(`@/hooks/use-session-tree`, () => ({}))
 vi.mock(`@/hooks/use-team-data`, () => ({}))
 vi.mock(`@/components/chat/chats-list`, () => ({}))
 vi.mock(`@tanstack/react-router`, () => ({ useNavigate: () => vi.fn() }))
 
-const { needsYouDestination, needsYouListRows } = await import(`./use-needs-you`)
+const { needsYouDestination, needsYouEntries, needsYouListRows } = await import(`./use-needs-you`)
 
 const sessions = new Map<string, { id: string; rootId: string; agentId: string | null; userId: string | null }>([
   [`r`, { id: `r`, rootId: `r`, agentId: null, userId: `me` }],
@@ -46,7 +46,7 @@ describe(`needsYouDestination`, () => {
 })
 
 describe(`needsYouListRows`, () => {
-  it(`lists the waiting plans and questions, a plan with its counts line`, () => {
+  it(`lists the waiting plans and questions`, () => {
     const rows = needsYouListRows({
       sessions: [{ id: `r1`, rootId: `r1`, status: `idle`, userId: `me`, agentId: null } as never],
       nameOf: () => `Palette`,
@@ -59,8 +59,31 @@ describe(`needsYouListRows`, () => {
       me: `me`,
     })
     expect(rows.map((row) => [row.kind, row.messageId, row.meta])).toEqual([
-      [`plan`, `p1`, `2 pages · 1 question`],
+      [`plan`, `p1`, ``],
       [`question`, `q1`, ``],
+    ])
+  })
+})
+
+describe(`needsYouEntries`, () => {
+  const row = (messageId: string) => ({ messageId, sessionId: `r`, rootId: `r`, kind: `question` as const, opens: `card` as const, title: messageId, chat: ``, meta: ``, age: ``, createdAt: `` })
+  const message = (id: string, answeredAt: string | null, card: Record<string, unknown>) =>
+    ({ id, sessionId: `r`, answeredAt, card, body: ``, createdAt: `` }) as never
+
+  it(`draws each row's full card; an answered one the digest still names is gone (#EXP-2776)`, () => {
+    const entries = needsYouEntries(
+      [row(`q`), row(`stale`), row(`mirror`), row(`later`)],
+      [
+        message(`q`, null, { kind: `question`, question: `Ship it?`, options: [{ label: `Yes` }] }),
+        message(`stale`, `2027-01-15T07:30:00.000Z`, { kind: `question`, question: `Old?` }),
+        message(`mirror`, null, { kind: `ask` }),
+      ],
+      false
+    )
+    expect(entries.map((entry) => [entry.row.messageId, entry.card?.type ?? null, entry.loading ?? false])).toEqual([
+      [`q`, `question`, false],
+      [`mirror`, null, false],
+      [`later`, null, true],
     ])
   })
 })
