@@ -18,6 +18,9 @@ struct AgentComposerPlusButton: View {
     let model: AgentComposerModel
     var newComposer = false
     var identifier = ComposerMenu.plusTestId
+    /// #EXP-2763: the phone New composer's Team row; `onOpen` runs once the
+    /// "+" sheet finished closing.
+    var teamRow: ComposerPlusMenu.TeamRow? = nil
 
     @Environment(AppDependencies.self) private var deps
     @Environment(\.accountId) private var accountId
@@ -33,6 +36,7 @@ struct AgentComposerPlusButton: View {
     /// picker once the sheet finished dismissing.
     @State private var showMenu = false
     @State private var menuPick: ComposerMenu.RowId?
+    @State private var teamsPicked = false
     @State private var showEffortPicker = false
     @State private var showMcpPicker = false
     /// The team's MCP servers (`mcpServers.list`), read once per team.
@@ -55,6 +59,12 @@ struct AgentComposerPlusButton: View {
                 mcpServers: mcpServers,
                 skills: skills,
                 newComposer: newComposer,
+                teamRow: teamRow.map { row in
+                    ComposerPlusMenu.TeamRow(value: row.value) {
+                        teamsPicked = true
+                        showMenu = false
+                    }
+                },
                 onPick: { id in
                     menuPick = id
                     showMenu = false
@@ -121,6 +131,11 @@ struct AgentComposerPlusButton: View {
 
     /// The row the menu closed on opens its picker now the sheet is gone.
     private func promoteMenuPick() {
+        if teamsPicked {
+            teamsPicked = false
+            teamRow?.onOpen()
+            return
+        }
         guard let pick = menuPick else { return }
         menuPick = nil
         switch pick {

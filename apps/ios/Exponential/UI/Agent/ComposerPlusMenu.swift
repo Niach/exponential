@@ -27,6 +27,9 @@ struct ComposerPlusMenu: View {
     /// #EXP-2696: the New composer's + (its bottom row holds Device,
     /// Account, Model, Effort and Repository; Issue = the Context pick).
     var newComposer = false
+    /// #EXP-2763 (`teamsPick.phoneRow`): the phone New composer's Team row
+    /// (its value = the team filter's label), nil = no row.
+    var teamRow: TeamRow? = nil
     /// A hand-off row was picked: the host closes the sheet and opens what
     /// the row names.
     let onPick: (ComposerMenu.RowId) -> Void
@@ -65,6 +68,12 @@ struct ComposerPlusMenu: View {
         )
     }
 
+    struct TeamRow {
+        let value: String
+        /// The host closes the sheet and opens the team filter's Select.
+        let onOpen: () -> Void
+    }
+
     var body: some View {
         Group {
             if let page {
@@ -84,7 +93,10 @@ struct ComposerPlusMenu: View {
     /// holds, then the separators are tidied again.
     private var layout: [ComposerMenu.Entry] {
         let entries = ComposerMenu.composerMenuLayout(conditions, surface: .launch)
-        guard newComposer else { return entries }
+        return newComposer ? Self.newComposerLayout(entries) : entries
+    }
+
+    static func newComposerLayout(_ entries: [ComposerMenu.Entry]) -> [ComposerMenu.Entry] {
         let bottomRow: Set<ComposerMenu.RowId> = [.teams, .device, .account, .model, .repository, .effort]
         var tidy: [ComposerMenu.Entry] = []
         for entry in entries {
@@ -101,35 +113,8 @@ struct ComposerPlusMenu: View {
     }
 
     private var rows: some View {
-        GlassSheetChrome(title: nil) {
-            VStack(spacing: 0) {
-                ForEach(Array(layout.enumerated()), id: \.offset) { _, entry in
-                    switch entry {
-                    case .separator:
-                        // A WHOLE-point slot (4 + hairline + rest = 9pt):
-                        // 4 + 0.5 + 4 left every second divider on a half
-                        // point, where the 0.5pt line rasterised away.
-                        GlassDivider()
-                            .padding(.top, Self.separatorInset)
-                            .frame(height: Self.separatorSlot, alignment: .top)
-                    case let .row(row):
-                        menuRow(row)
-                    }
-                }
-            }
-            .padding(.horizontal, GlassSheetTokens.headerHPadding)
-            // No title: the rows clear the system drag indicator the way a
-            // titled sheet's header does (Android's gap under its handle).
-            .padding(.top, GlassSheetTokens.headerTopPadding)
-            .padding(.bottom, 16)
-        }
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier(ComposerMenu.menuTestId)
+        ComposerPlusMenuRows(layout: layout, teamRow: teamRow) { row in menuRow(row) }
     }
-
-    /// A separator's space above its hairline, and its whole-point slot.
-    private static let separatorInset: CGFloat = 4
-    private static let separatorSlot: CGFloat = 9
 
     @ViewBuilder
     private func menuRow(_ row: ComposerMenu.Row) -> some View {
@@ -358,6 +343,57 @@ struct ComposerMenuRowIcon: View {
 
 /// One "+" item / submenu row: glyph · label · the value column (the picked
 /// label) · a chevron on a submenu.
+/// The "+" sheet's root page: #EXP-2763 the phone New composer's Team row
+/// first (then a separator), then `layout`'s rows and separators.
+struct ComposerPlusMenuRows<Row: View>: View {
+    let layout: [ComposerMenu.Entry]
+    var teamRow: ComposerPlusMenu.TeamRow?
+    @ViewBuilder let row: (ComposerMenu.Row) -> Row
+
+    /// A separator's space above its hairline, and its whole-point slot.
+    private static var separatorInset: CGFloat { 4 }
+    private static var separatorSlot: CGFloat { 9 }
+
+    var body: some View {
+        GlassSheetChrome(title: nil) {
+            VStack(spacing: 0) {
+                if let teamRow {
+                    Button(action: teamRow.onOpen) {
+                        ComposerMenuRowLabel(
+                            row: ComposerMenu.teamsPhoneRow, label: ComposerMenu.teamsPhoneRow.label, value: teamRow.value
+                        )
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier(ComposerMenu.teamsPhoneRowTestId)
+                    if !layout.isEmpty { separator }
+                }
+                ForEach(Array(layout.enumerated()), id: \.offset) { _, entry in
+                    switch entry {
+                    case .separator: separator
+                    case let .row(menuRow): row(menuRow)
+                    }
+                }
+            }
+            .padding(.horizontal, GlassSheetTokens.headerHPadding)
+            // No title: the rows clear the system drag indicator the way a
+            // titled sheet's header does (Android's gap under its handle).
+            .padding(.top, GlassSheetTokens.headerTopPadding)
+            .padding(.bottom, 16)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier(ComposerMenu.menuTestId)
+    }
+
+    /// A WHOLE-point slot (4 + hairline + rest = 9pt): 4 + 0.5 + 4 left
+    /// every second divider on a half point, where the 0.5pt line rasterised
+    /// away.
+    private var separator: some View {
+        GlassDivider()
+            .padding(.top, Self.separatorInset)
+            .frame(height: Self.separatorSlot, alignment: .top)
+    }
+}
+
 struct ComposerMenuRowLabel: View {
     let row: ComposerMenu.Row
     let label: String

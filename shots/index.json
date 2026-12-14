@@ -6629,6 +6629,13 @@
         "bytes": 10772,
         "sha256": "01a30ed4ff1e7972cc9b43384a4a82fe07885145acd69228f84b808c46d0557a"
       },
+      "ios": {
+        "file": "shots/new-composer-plus/ios.webp",
+        "width": 828,
+        "height": 1800,
+        "bytes": 9470,
+        "sha256": "d6a6418f4ffe2140e3a5748b09f92411420cb1d8961ff12bb5c6afb2a1aa64a7"
+      },
       "web": {
         "file": "shots/new-composer-plus/web.webp",
         "width": 1800,
@@ -7773,6 +7780,13 @@
         "height": 1800,
         "bytes": 15470,
         "sha256": "0c20923472ef47a8e020677fd62c7814cc055acf183ba00c740f24927d35a416"
+      },
+      "ios": {
+        "file": "shots/session-composer/ios.webp",
+        "width": 828,
+        "height": 1800,
+        "bytes": 14424,
+        "sha256": "b5b9c690c95c025cf97c8451e3b49185ac25d641e0863041455e9ab13453f9f6"
       },
       "web-mobile": {
         "file": "shots/session-composer/web-mobile.webp",

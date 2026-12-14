@@ -168,7 +168,7 @@ struct NewComposerView: View {
             chrome: onClose.map { NewComposerChrome.overlay(onClose: $0) } ?? .page,
             headerTitle: headerTitle,
             onPickTab: { model.pick($0) },
-            onTeams: {
+            onTeams: formFactor == .phone ? nil : {
                 // The `···` menu's cover goes first: two presentations at once drop one.
                 Task { @MainActor in
                     try? await Task.sleep(for: .milliseconds(350))
@@ -204,7 +204,12 @@ struct NewComposerView: View {
         } fields: {
             fields(model)
         } plus: {
-            AgentComposerPlusButton(model: chat, newComposer: true, identifier: NewComposer.TestIds.plus)
+            AgentComposerPlusButton(
+                model: chat, newComposer: true, identifier: NewComposer.TestIds.plus,
+                // #EXP-2763: a phone picks the team filter from the + menu's first row.
+                teamRow: formFactor == .phone && model.teams.count > 1
+                    ? ComposerPlusMenu.TeamRow(value: model.teamFilterLabel) { teamsOpen = true } : nil
+            )
         }
         .composerFileDrop { urls in await chat.ingestFiles(urls) }
         .background {
@@ -733,7 +738,8 @@ struct NewComposerLayout<Field: View, Above: View, Fields: View, Plus: View>: Vi
     /// The full-screen page's header title.
     let headerTitle: String
     let onPickTab: (String) -> Void
-    let onTeams: () -> Void
+    /// The `···` team filter row; nil on a phone (#EXP-2763: its + menu's first row).
+    let onTeams: (() -> Void)?
     let onDiscard: () -> Void
     let onAction: () -> Void
     /// A tap on the box's blank space under the text: the caret to its end.
@@ -791,7 +797,7 @@ struct NewComposerLayout<Field: View, Above: View, Fields: View, Plus: View>: Vi
         chrome: NewComposerChrome = .page,
         headerTitle: String = "",
         onPickTab: @escaping (String) -> Void,
-        onTeams: @escaping () -> Void,
+        onTeams: (() -> Void)?,
         onDiscard: @escaping () -> Void,
         onAction: @escaping () -> Void,
         onTapBlank: @escaping () -> Void = {},
@@ -964,7 +970,10 @@ struct NewComposerLayout<Field: View, Above: View, Fields: View, Plus: View>: Vi
             ForEach(tabs.overflow, id: \.value) { tab in
                 GlassMenuItem(tab.label, icon: icons[tab.value].flatMap(AppIcons.conceptOrName)) { onPickTab(tab.value) }
             }
-            GlassMenuItem(NewComposer.Copy.teams, icon: AppIcons.conceptOrName("ui-team"), value: teamFilterLabel) { onTeams() }
+            // #EXP-2763: a phone's team filter is the + menu's first row.
+            if let onTeams {
+                GlassMenuItem(NewComposer.Copy.teams, icon: AppIcons.conceptOrName("ui-team"), value: teamFilterLabel) { onTeams() }
+            }
             GlassMenuItem(NewComposer.Copy.discard, icon: AppIcons.conceptOrName("ui-delete"), destructive: true) { onDiscard() }
         } label: {
             AppIcon(AppIcons.uiMore, size: AppIcon.Size.medium, weight: .medium)

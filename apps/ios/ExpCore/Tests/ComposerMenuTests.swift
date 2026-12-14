@@ -205,6 +205,19 @@ final class ComposerMenuTests: XCTestCase {
         }
     }
 
+    /// #EXP-2763: `teamsPick.phoneRow`, the phone New composer's Team row.
+    func testTeamsPhoneRowMatchesTheFixture() throws {
+        let block = try XCTUnwrap(try fixture()["teamsPick"] as? [String: Any])
+        let row = try XCTUnwrap(block["phoneRow"] as? [String: Any])
+        XCTAssertEqual(ComposerMenu.teamsPhoneRow.label, row["label"] as? String)
+        XCTAssertEqual(ComposerMenu.teamsPhoneRow.icon, row["icon"] as? String)
+        XCTAssertEqual(ComposerMenu.teamsPhoneRowTestId, row["testId"] as? String)
+        XCTAssertEqual(ComposerMenu.teamsPhoneRow.surfaces.map(\.rawValue), [row["surface"] as? String])
+        XCTAssertEqual(ComposerMenu.teamsPhoneRow.when.map(\.rawValue), [row["when"] as? String])
+        XCTAssertEqual(row["position"] as? String, "first")
+        XCTAssertEqual(ComposerMenu.teamsPhoneRow.kind, .submenu)
+    }
+
     /// #EXP-2122: `teamsPick.plainCases`, a plain chat's pick.
     func testPlainTeamsPickReplaysEveryCase() throws {
         let block = try XCTUnwrap(try fixture()["teamsPick"] as? [String: Any])
