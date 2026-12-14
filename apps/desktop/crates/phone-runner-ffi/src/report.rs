@@ -81,7 +81,7 @@ mod tests {
             id: id.into(),
             name: spec.name.into(),
             licence: spec.licence.into(),
-            bytes: spec.bytes,
+            bytes: spec.total_bytes(),
             status,
             consented: true,
             recommended: false,

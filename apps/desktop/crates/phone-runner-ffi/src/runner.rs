@@ -194,7 +194,7 @@ impl LocalRunner {
                 id: spec.id.to_string(),
                 name: spec.name.to_string(),
                 licence: spec.licence.to_string(),
-                bytes: spec.bytes,
+                bytes: spec.total_bytes(),
                 status: match self.store.state(spec) {
                     ModelState::Absent => ModelStatus::Absent,
                     ModelState::Partial(bytes) => ModelStatus::Partial { bytes },

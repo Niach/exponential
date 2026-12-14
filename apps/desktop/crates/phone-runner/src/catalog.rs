@@ -2,6 +2,10 @@
 //! SHA-256, never shipped in the app or the repo. Every entry's licence
 //! allows commercial use.
 //!
+//! #ARC-27: an entry is a BUNDLE, one download unit: the base model plus
+//! its LoRA adapters ([`AdapterSpec`]), each file pinned on its own, one
+//! consent for the whole bundle (the consent screen is unchanged).
+//!
 //! Qwen 3.5 (Apache-2.0) because its small sizes call tools reliably in its
 //! own template (`prompt::Dialect::Qwen35`) and llama.cpp runs its hybrid
 //! architecture on the CPU. Gemma 4 E2B (Apache-2.0) is the next candidate
@@ -30,6 +34,61 @@ pub struct ModelSpec {
     pub context: u32,
     /// The least RAM (bytes) a phone should have to run it.
     pub min_ram: u64,
+    /// LoRA adapters that come with it (#ARC-27): downloaded, verified and
+    /// removed together with the base.
+    pub adapters: &'static [AdapterSpec],
+}
+
+/// A LoRA adapter (GGUF) for one base model, pinned like the base.
+#[derive(Clone, Debug, PartialEq)]
+pub struct AdapterSpec {
+    /// Stable id within its bundle (`a2ui`).
+    pub id: &'static str,
+    /// The file under the store's `models/` dir.
+    pub file: &'static str,
+    pub url: &'static str,
+    pub sha256: &'static str,
+    pub bytes: u64,
+    /// SPDX id.
+    pub licence: &'static str,
+}
+
+/// One pinned file of a bundle.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FilePin {
+    pub file: &'static str,
+    pub url: &'static str,
+    pub sha256: &'static str,
+    pub bytes: u64,
+}
+
+impl ModelSpec {
+    /// Every file of the bundle: the base first, then its adapters.
+    pub fn files(&self) -> Vec<FilePin> {
+        let base = FilePin {
+            file: self.file,
+            url: self.url,
+            sha256: self.sha256,
+            bytes: self.bytes,
+        };
+        std::iter::once(base)
+            .chain(self.adapters.iter().map(|a| FilePin {
+                file: a.file,
+                url: a.url,
+                sha256: a.sha256,
+                bytes: a.bytes,
+            }))
+            .collect()
+    }
+
+    /// The whole bundle's download size.
+    pub fn total_bytes(&self) -> u64 {
+        self.files().iter().map(|f| f.bytes).sum()
+    }
+
+    pub fn adapter(&self, id: &str) -> Option<&'static AdapterSpec> {
+        self.adapters.iter().find(|a| a.id == id)
+    }
 }
 
 const GIB: u64 = 1 << 30;
@@ -46,6 +105,7 @@ pub const MODELS: &[ModelSpec] = &[
         dialect: Dialect::Qwen35,
         context: 4096,
         min_ram: 6 * GIB,
+        adapters: &[],
     },
     ModelSpec {
         id: "qwen3.5-0.8b",
@@ -58,6 +118,7 @@ pub const MODELS: &[ModelSpec] = &[
         dialect: Dialect::Qwen35,
         context: 4096,
         min_ram: 3 * GIB,
+        adapters: &[],
     },
 ];
 
@@ -71,11 +132,11 @@ pub fn recommended(ram: u64) -> &'static ModelSpec {
     MODELS
         .iter()
         .filter(|spec| spec.min_ram <= ram)
-        .max_by_key(|spec| spec.bytes)
+        .max_by_key(|spec| spec.total_bytes())
         .unwrap_or_else(|| {
             MODELS
                 .iter()
-                .min_by_key(|spec| spec.bytes)
+                .min_by_key(|spec| spec.total_bytes())
                 .expect("the catalog is not empty")
         })
 }
@@ -101,6 +162,22 @@ mod tests {
             assert!(!spec.url.contains("/resolve/main/"), "{}", spec.id);
             assert!(["Apache-2.0", "MIT"].contains(&spec.licence), "{}", spec.id);
             assert_eq!(find(spec.id), Some(spec));
+            // #ARC-27: every adapter of a bundle is pinned the same way;
+            // a public catalog carries only weights we may distribute.
+            for adapter in spec.adapters {
+                assert_eq!(adapter.sha256.len(), 64, "{}/{}", spec.id, adapter.id);
+                assert!(adapter.url.starts_with("https://"), "{}/{}", spec.id, adapter.id);
+                assert!(adapter.url.ends_with(adapter.file), "{}/{}", spec.id, adapter.id);
+                assert!(!adapter.url.contains("/resolve/main/"), "{}/{}", spec.id, adapter.id);
+                assert!(
+                    ["Apache-2.0", "MIT"].contains(&adapter.licence),
+                    "{}/{}",
+                    spec.id,
+                    adapter.id
+                );
+            }
+            let names: std::collections::BTreeSet<_> = spec.files().iter().map(|f| f.file).collect();
+            assert_eq!(names.len(), spec.files().len(), "{}: one file name per file", spec.id);
         }
     }
 

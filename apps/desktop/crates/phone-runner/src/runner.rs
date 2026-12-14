@@ -148,6 +148,13 @@ impl PhoneRunner {
         self.store.install(spec, path)
     }
 
+    /// #ARC-27: one file of the model's bundle (the base or an adapter),
+    /// downloaded by the host: verify it against its pin and keep it.
+    pub fn install_file(&self, model_id: &str, file: &str, path: &std::path::Path) -> Result<(), DownloadError> {
+        let spec = Self::spec(model_id).map_err(DownloadError::Failed)?;
+        self.store.install_file(spec, file, path)
+    }
+
     /// Delete a model (and its consent); unloads it when loaded.
     pub fn remove(&self, model_id: &str) -> Result<(), String> {
         if self.loaded_model().as_deref() == Some(model_id) {

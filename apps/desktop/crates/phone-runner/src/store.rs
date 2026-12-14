@@ -1,13 +1,15 @@
 //! The phone's model files: a person's consent first, then a resumable
 //! download that only becomes a model once its SHA-256 matches the catalog
-//! pin. Layout under the store's dir:
+//! pin. A catalog entry is a bundle (#ARC-27): the base model plus its LoRA
+//! adapters, one consent and one download unit, every file pinned on its
+//! own; the bundle is ready once every file is. Layout under the store's dir:
 //!
 //! - `models/<file>.part`: a download in progress (resumed by Range).
-//! - `models/<file>` + `models/<file>.verified` (its hash): a ready model.
+//! - `models/<file>` + `models/<file>.verified` (its hash): a ready file.
 //!
 //! A host that downloads by itself (iOS's background `URLSession`, which
-//! keeps going after the app is closed) hands the finished file to
-//! [`ModelStore::install`]: the same pin check, the same layout.
+//! keeps going after the app is closed) hands each finished file to
+//! [`ModelStore::install_file`]: the same pin check, the same layout.
 //! - `consent.json`: which models a person agreed to download, and when.
 
 use std::collections::BTreeMap;
@@ -17,14 +19,15 @@ use std::path::{Path, PathBuf};
 
 use sha2::{Digest, Sha256};
 
-use crate::catalog::ModelSpec;
+use crate::catalog::{FilePin, ModelSpec};
 
 /// Where a model stands on this phone.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ModelState {
     Absent,
-    /// A download stopped part-way (bytes so far).
+    /// A download stopped part-way (bytes of the whole bundle so far).
     Partial(u64),
+    /// Every file of the bundle is here and verified.
     Ready,
 }
 
@@ -109,28 +112,52 @@ impl ModelStore {
         &self.dir
     }
 
-    /// The model file (exists once [`ModelState::Ready`]).
+    /// The base model file (exists once [`ModelState::Ready`]).
     pub fn path(&self, spec: &ModelSpec) -> PathBuf {
-        self.dir.join("models").join(spec.file)
+        self.file_path(spec.file)
     }
 
-    fn part(&self, spec: &ModelSpec) -> PathBuf {
-        self.dir.join("models").join(format!("{}.part", spec.file))
+    /// An adapter's file in `spec`'s bundle (exists once the bundle is ready).
+    pub fn adapter_path(&self, spec: &ModelSpec, adapter_id: &str) -> Option<PathBuf> {
+        spec.adapter(adapter_id).map(|a| self.file_path(a.file))
     }
 
-    fn marker(&self, spec: &ModelSpec) -> PathBuf {
-        self.dir.join("models").join(format!("{}.verified", spec.file))
+    fn file_path(&self, file: &str) -> PathBuf {
+        self.dir.join("models").join(file)
+    }
+
+    fn part(&self, pin: &FilePin) -> PathBuf {
+        self.dir.join("models").join(format!("{}.part", pin.file))
+    }
+
+    fn marker(&self, pin: &FilePin) -> PathBuf {
+        self.dir.join("models").join(format!("{}.verified", pin.file))
+    }
+
+    /// One file of a bundle is here and matches its pin.
+    pub fn file_ready(&self, pin: &FilePin) -> bool {
+        fs::metadata(self.file_path(pin.file)).is_ok_and(|meta| meta.len() == pin.bytes)
+            && fs::read_to_string(self.marker(pin)).is_ok_and(|hash| hash.trim() == pin.sha256)
+    }
+
+    /// Bytes of `pin` already here (the whole file, or its `.part`).
+    fn file_done(&self, pin: &FilePin) -> u64 {
+        if self.file_ready(pin) {
+            return pin.bytes;
+        }
+        fs::metadata(self.part(pin)).map_or(0, |meta| meta.len().min(pin.bytes))
     }
 
     pub fn state(&self, spec: &ModelSpec) -> ModelState {
-        let ready = fs::metadata(self.path(spec)).is_ok_and(|meta| meta.len() == spec.bytes)
-            && fs::read_to_string(self.marker(spec)).is_ok_and(|hash| hash.trim() == spec.sha256);
-        if ready {
+        let files = spec.files();
+        if files.iter().all(|pin| self.file_ready(pin)) {
             return ModelState::Ready;
         }
-        match fs::metadata(self.part(spec)) {
-            Ok(meta) => ModelState::Partial(meta.len()),
-            Err(_) => ModelState::Absent,
+        let started = files.iter().any(|pin| self.file_ready(pin) || self.part(pin).exists());
+        if started {
+            ModelState::Partial(files.iter().map(|pin| self.file_done(pin)).sum())
+        } else {
+            ModelState::Absent
         }
     }
 
@@ -161,9 +188,14 @@ impl ModelStore {
         self.consents().contains_key(spec.id)
     }
 
-    /// Take the consent back and delete the model's files.
+    /// Take the consent back and delete the bundle's files.
     pub fn remove(&self, spec: &ModelSpec) -> Result<(), String> {
-        for path in [self.path(spec), self.part(spec), self.marker(spec)] {
+        let paths = spec
+            .files()
+            .iter()
+            .flat_map(|pin| [self.file_path(pin.file), self.part(pin), self.marker(pin)])
+            .collect::<Vec<_>>();
+        for path in paths {
             match fs::remove_file(&path) {
                 Ok(()) => {}
                 Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
@@ -177,23 +209,42 @@ impl ModelStore {
 
     // --- download ----------------------------------------------------------
 
-    /// Download `spec` (resuming a `.part`), verify its pin, then make it the
-    /// model. `progress(done, total)` after each chunk; `false` = cancel (the
-    /// `.part` stays for a resume). Needs the person's [`Self::accept`].
+    /// Download `spec`'s bundle (each file resuming its `.part`), verify
+    /// every pin, then make each file ready. `progress(done, total)` after
+    /// each chunk, over the whole bundle; `false` = cancel (the `.part`
+    /// stays for a resume). Needs the person's [`Self::accept`].
     pub fn download(&self, spec: &ModelSpec, progress: &mut dyn FnMut(u64, u64) -> bool) -> Result<(), DownloadError> {
-        use DownloadError::Interrupted;
         if !self.consented(spec) {
             return Err(DownloadError::Failed(format!("no consent to download {}", spec.name)));
         }
-        if self.state(spec) == ModelState::Ready {
-            progress(spec.bytes, spec.bytes);
-            return Ok(());
+        let total = spec.total_bytes();
+        let files = spec.files();
+        let mut before = 0;
+        for (i, pin) in files.iter().enumerate() {
+            if !self.file_ready(pin) {
+                // The files after this one count what they already hold.
+                let after: u64 = files[i + 1..].iter().map(|p| self.file_done(p)).sum();
+                self.download_file(spec, pin, &mut |done| progress(before + done + after, total))?;
+            }
+            before += pin.bytes;
         }
+        progress(total, total);
+        Ok(())
+    }
+
+    /// One pinned file: resume its `.part`, check the hash, make it ready.
+    fn download_file(
+        &self,
+        spec: &ModelSpec,
+        pin: &FilePin,
+        progress: &mut dyn FnMut(u64) -> bool,
+    ) -> Result<(), DownloadError> {
+        use DownloadError::Interrupted;
         fs::create_dir_all(self.dir.join("models")).map_err(|err| Interrupted(err.to_string()))?;
-        let part = self.part(spec);
+        let part = self.part(pin);
         let mut hasher = Sha256::new();
         let mut done = match fs::metadata(&part) {
-            Ok(meta) if meta.len() <= spec.bytes => meta.len(),
+            Ok(meta) if meta.len() <= pin.bytes => meta.len(),
             _ => 0,
         };
         if done > 0 {
@@ -201,7 +252,7 @@ impl ModelStore {
             let mut file = File::open(&part).map_err(|err| Interrupted(err.to_string()))?;
             copy_hashing(&mut file, &mut hasher, None, &mut |_| true).map_err(Interrupted)?;
         }
-        let body = self.fetch.get(spec.url, done).map_err(Interrupted)?;
+        let body = self.fetch.get(pin.url, done).map_err(Interrupted)?;
         if done > 0 && !body.resumed {
             hasher = Sha256::new();
             done = 0;
@@ -213,11 +264,11 @@ impl ModelStore {
             .truncate(done == 0)
             .open(&part)
             .map_err(|err| Interrupted(err.to_string()))?;
-        let mut reader = body.reader.take(spec.bytes - done);
+        let mut reader = body.reader.take(pin.bytes - done);
         let mut cancelled = false;
         let copied = copy_hashing(&mut reader, &mut hasher, Some(&mut out), &mut |chunk| {
             done += chunk;
-            let go_on = progress(done, spec.bytes);
+            let go_on = progress(done);
             cancelled = !go_on;
             go_on
         });
@@ -228,50 +279,62 @@ impl ModelStore {
         if cancelled {
             return Err(Interrupted("download cancelled".to_string()));
         }
-        if done != spec.bytes {
+        if done != pin.bytes {
             return Err(Interrupted(format!(
                 "download ended early ({done} of {} bytes)",
-                spec.bytes
+                pin.bytes
             )));
         }
         let hash = hex(&hasher.finalize());
-        if hash != spec.sha256 {
+        if hash != pin.sha256 {
             let _ = fs::remove_file(&part);
             return Err(mismatch(spec));
         }
-        self.make_ready(spec, &part, &hash)
+        self.make_ready(pin, &part, &hash)
     }
 
-    /// Make the whole file at `from` (downloaded by the host) the model once
-    /// its size and SHA-256 match the pin; `from` is moved (it should be on
-    /// the store's volume) or, when it does not match, deleted.
+    /// Make the whole file at `from` (downloaded by the host) the bundle's
+    /// base model once its size and SHA-256 match the pin
+    /// ([`Self::install_file`] for the base).
     pub fn install(&self, spec: &ModelSpec, from: &Path) -> Result<(), DownloadError> {
+        self.install_file(spec, spec.file, from)
+    }
+
+    /// Make the whole file at `from` (downloaded by the host) the bundle's
+    /// `file` once its size and SHA-256 match that file's pin; `from` is
+    /// moved (it should be on the store's volume) or, when it does not
+    /// match, deleted. The bundle is ready once every file is installed.
+    pub fn install_file(&self, spec: &ModelSpec, file: &str, from: &Path) -> Result<(), DownloadError> {
         use DownloadError::Interrupted;
         if !self.consented(spec) {
             let _ = fs::remove_file(from);
             return Err(DownloadError::Failed(format!("no consent to download {}", spec.name)));
         }
-        let mut file = File::open(from).map_err(|err| Interrupted(err.to_string()))?;
-        let bytes = file.metadata().map_err(|err| Interrupted(err.to_string()))?.len();
+        let Some(pin) = spec.files().into_iter().find(|pin| pin.file == file) else {
+            let _ = fs::remove_file(from);
+            return Err(DownloadError::Failed(format!("{} has no file {file}", spec.name)));
+        };
+        let mut handle = File::open(from).map_err(|err| Interrupted(err.to_string()))?;
+        let bytes = handle.metadata().map_err(|err| Interrupted(err.to_string()))?.len();
         let mut hasher = Sha256::new();
-        if bytes == spec.bytes {
-            copy_hashing(&mut file, &mut hasher, None, &mut |_| true).map_err(Interrupted)?;
+        if bytes == pin.bytes {
+            copy_hashing(&mut handle, &mut hasher, None, &mut |_| true).map_err(Interrupted)?;
         }
-        drop(file);
-        if bytes != spec.bytes || hex(&hasher.finalize()) != spec.sha256 {
+        drop(handle);
+        if bytes != pin.bytes || hex(&hasher.finalize()) != pin.sha256 {
             let _ = fs::remove_file(from);
             return Err(mismatch(spec));
         }
         fs::create_dir_all(self.dir.join("models")).map_err(|err| Interrupted(err.to_string()))?;
         // A `.part` of an earlier in-process download is stale now.
-        let _ = fs::remove_file(self.part(spec));
-        self.make_ready(spec, from, spec.sha256)
+        let _ = fs::remove_file(self.part(&pin));
+        self.make_ready(&pin, from, pin.sha256)
     }
 
-    fn make_ready(&self, spec: &ModelSpec, from: &Path, hash: &str) -> Result<(), DownloadError> {
+    fn make_ready(&self, pin: &FilePin, from: &Path, hash: &str) -> Result<(), DownloadError> {
         let io = |err: std::io::Error| DownloadError::Interrupted(format!("could not keep the model: {err}"));
-        fs::rename(from, self.path(spec)).map_err(io)?;
-        fs::write(self.marker(spec), hash).map_err(io)?;
+        fs::rename(from, self.file_path(pin.file)).map_err(io)?;
+        fs::write(self.marker(pin), hash).map_err(io)?;
         Ok(())
     }
 }
@@ -332,6 +395,7 @@ mod tests {
             dialect: Dialect::Qwen35,
             context: 512,
             min_ram: 0,
+            adapters: &[],
         }
     }
 
@@ -562,6 +626,168 @@ mod tests {
             assert!(!file.exists());
             assert_eq!(store.state(&spec), ModelState::Absent);
         }
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    // --- bundles (#ARC-27) ---------------------------------------------------
+
+    const ADAPTER: &[u8] = b"a tiny adapter";
+
+    /// Serves each URL's bytes with Range; records (url, from).
+    struct Files {
+        seen: Arc<Mutex<Vec<(String, u64)>>>,
+    }
+
+    impl Fetch for Files {
+        fn get(&self, url: &str, from: u64) -> Result<Body, String> {
+            self.seen.lock().unwrap().push((url.to_string(), from));
+            let data = if url.ends_with("tiny-a2ui.gguf") { ADAPTER } else { DATA };
+            Ok(Body {
+                reader: Box::new(std::io::Cursor::new(data[from as usize..].to_vec())),
+                resumed: from > 0,
+            })
+        }
+    }
+
+    fn bundle(adapter_sha: &'static str) -> ModelSpec {
+        let adapters: &'static [crate::catalog::AdapterSpec] = Box::leak(Box::new([crate::catalog::AdapterSpec {
+            id: "a2ui",
+            file: "tiny-a2ui.gguf",
+            url: "https://example.invalid/tiny-a2ui.gguf",
+            sha256: adapter_sha,
+            bytes: ADAPTER.len() as u64,
+            licence: "MIT",
+        }]));
+        ModelSpec {
+            adapters,
+            ..spec(data_sha())
+        }
+    }
+
+    fn adapter_sha() -> &'static str {
+        Box::leak(hex(&Sha256::digest(ADAPTER)).into_boxed_str())
+    }
+
+    fn files_store(dir: &Path) -> (ModelStore, Arc<Mutex<Vec<(String, u64)>>>) {
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        (
+            ModelStore::with_fetch(dir, Box::new(Files { seen: seen.clone() })),
+            seen,
+        )
+    }
+
+    #[test]
+    fn a_bundle_is_one_download_under_one_consent() {
+        let dir = tempdir("bundle");
+        let (store, seen) = files_store(&dir);
+        let spec = bundle(adapter_sha());
+        let total = (DATA.len() + ADAPTER.len()) as u64;
+        assert_eq!(spec.total_bytes(), total);
+        assert!(matches!(
+            store.download(&spec, &mut |_, _| true),
+            Err(DownloadError::Failed(_))
+        ));
+        assert!(seen.lock().unwrap().is_empty(), "no consent, nothing fetched");
+        store.accept(&spec, 1).unwrap();
+        let mut steps = Vec::new();
+        store
+            .download(&spec, &mut |done, all| {
+                steps.push((done, all));
+                true
+            })
+            .unwrap();
+        assert!(steps.iter().all(|&(_, all)| all == total), "{steps:?}");
+        assert!(
+            steps.windows(2).all(|w| w[0].0 <= w[1].0),
+            "progress only grows: {steps:?}"
+        );
+        assert_eq!(steps.last(), Some(&(total, total)));
+        assert_eq!(store.state(&spec), ModelState::Ready);
+        assert_eq!(fs::read(store.path(&spec)).unwrap(), DATA);
+        assert_eq!(fs::read(store.adapter_path(&spec, "a2ui").unwrap()).unwrap(), ADAPTER);
+        assert_eq!(store.adapter_path(&spec, "nope"), None);
+        // Ready: a second download fetches nothing.
+        let fetched = seen.lock().unwrap().len();
+        store.download(&spec, &mut |_, _| true).unwrap();
+        assert_eq!(seen.lock().unwrap().len(), fetched);
+        // Remove takes the whole bundle and the consent.
+        store.remove(&spec).unwrap();
+        assert_eq!(store.state(&spec), ModelState::Absent);
+        assert!(!store.adapter_path(&spec, "a2ui").unwrap().exists());
+        assert!(!store.consented(&spec));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_bundle_resumes_the_file_it_stopped_in() {
+        let dir = tempdir("bundle-resume");
+        let (store, seen) = files_store(&dir);
+        let spec = bundle(adapter_sha());
+        store.accept(&spec, 1).unwrap();
+        // The base is in, the adapter stopped after 4 bytes.
+        let base = ModelSpec {
+            adapters: &[],
+            ..spec.clone()
+        };
+        store.download(&base, &mut |_, _| true).unwrap();
+        fs::write(dir.join("models/tiny-a2ui.gguf.part"), &ADAPTER[..4]).unwrap();
+        assert_eq!(store.state(&spec), ModelState::Partial(DATA.len() as u64 + 4));
+        seen.lock().unwrap().clear();
+        let mut first = None;
+        store
+            .download(&spec, &mut |done, _| {
+                first.get_or_insert(done);
+                true
+            })
+            .unwrap();
+        assert_eq!(
+            *seen.lock().unwrap(),
+            [("https://example.invalid/tiny-a2ui.gguf".to_string(), 4)]
+        );
+        assert!(first.unwrap() > DATA.len() as u64 + 4, "progress counts what is here");
+        assert_eq!(store.state(&spec), ModelState::Ready);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_bundle_with_a_bad_adapter_is_never_ready() {
+        let dir = tempdir("bundle-bad");
+        let (store, _) = files_store(&dir);
+        let spec = bundle("0000000000000000000000000000000000000000000000000000000000000000");
+        store.accept(&spec, 1).unwrap();
+        let err = store.download(&spec, &mut |_, _| true).unwrap_err();
+        assert!(
+            matches!(&err, DownloadError::Failed(m) if m.contains("pinned hash")),
+            "{err:?}"
+        );
+        // The verified base stays for the next try; the bundle is not ready.
+        assert_eq!(store.state(&spec), ModelState::Partial(DATA.len() as u64));
+        assert!(!dir.join("models/tiny-a2ui.gguf").exists());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_host_installs_a_bundle_file_by_file() {
+        let dir = tempdir("bundle-install");
+        let (store, seen) = files_store(&dir);
+        let spec = bundle(adapter_sha());
+        store.accept(&spec, 1).unwrap();
+        fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("finished.download");
+        fs::write(&file, ADAPTER).unwrap();
+        // The wrong file name for these bytes: not kept.
+        assert!(matches!(
+            store.install_file(&spec, "other.gguf", &file),
+            Err(DownloadError::Failed(_))
+        ));
+        assert!(!file.exists());
+        fs::write(&file, ADAPTER).unwrap();
+        store.install_file(&spec, "tiny-a2ui.gguf", &file).unwrap();
+        assert_eq!(store.state(&spec), ModelState::Partial(ADAPTER.len() as u64));
+        fs::write(&file, DATA).unwrap();
+        store.install(&spec, &file).unwrap();
+        assert_eq!(store.state(&spec), ModelState::Ready);
+        assert!(seen.lock().unwrap().is_empty(), "nothing fetched");
         let _ = fs::remove_dir_all(&dir);
     }
 }
