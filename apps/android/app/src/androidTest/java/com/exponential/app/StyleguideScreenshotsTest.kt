@@ -1682,7 +1682,7 @@ class StyleguideScreenshotsTest {
         step("settings-boards") {
             if (ScreenshotFlow.anyRequested("sg_settings-boards")) {
                 openTeamSettingsPage("Boards", hasText(TEAM_BOARD_NAME, substring = true))
-                tapClearOfBar(hasTestTag("board-settings-row") and hasAnyDescendant(hasText(TEAM_BOARD_NAME, substring = true)))
+                tapClearOfBar(hasTestTag("board-settings-row") and hasText(TEAM_BOARD_NAME, substring = true))
                 flow.waitFor(hasTestTag("board-settings"), NAV_TIMEOUT)
                 flow.waitFor(hasTestTag("board-settings-prefix"), SYNC_TIMEOUT)
                 Espresso.closeSoftKeyboard()

@@ -126,7 +126,6 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.KeyboardCapitalization
-import androidx.compose.ui.text.TextStyle
 import com.exponential.app.domain.Renames
 import androidx.compose.ui.text.style.TextAlign
 import com.exponential.app.ui.components.FieldError
@@ -328,20 +327,18 @@ fun TeamSettingsBody(
         ) {
             com.exponential.app.ui.components.SettingsPageLead()
             val boardId = viewModel.boardId
-            if (boardId != null) {
-                // #EXP-2767: one board's page (Team › Boards › <board>).
-                state.boards.firstOrNull { it.id == boardId }?.let { BoardSettingsGeneral(it, isOwner, viewModel) }
-                return@Column
-            }
-            val all = section == null
-            if (all || section == SettingsNav.GENERAL) TeamGeneral(state, viewModel)
-            if (all || section == SettingsNav.BOARDS) {
+            // #EXP-2767: one board's page (Team › Boards › <board>).
+            if (boardId != null) state.boards.firstOrNull { it.id == boardId }?.let { BoardSettingsGeneral(it, isOwner, viewModel) }
+            val all = section == null && boardId == null
+            val shown = section.takeIf { boardId == null }
+            if (all || shown == SettingsNav.GENERAL) TeamGeneral(state, viewModel)
+            if (all || shown == SettingsNav.BOARDS) {
                 BoardsSection(state, viewModel, isOwner, onConfirm = { confirm = it }, onOpenBoard = onOpenBoard)
                 if (isOwner) PutAwayBoardsBands(viewModel)
                 DeletedIssuesBand(state, viewModel, isOwner, onConfirm = { confirm = it })
             }
-            if (all || section == SettingsNav.REPOSITORIES) RepositoriesSection(state, viewModel, isOwner, onConfirm = { confirm = it }, onOpenRepo = onOpenRepo)
-            if (all || section == SettingsNav.MEMBERS) {
+            if (all || shown == SettingsNav.REPOSITORIES) RepositoriesSection(state, viewModel, isOwner, onConfirm = { confirm = it }, onOpenRepo = onOpenRepo)
+            if (all || shown == SettingsNav.MEMBERS) {
                 MembersSection(
                     state,
                     viewModel,
@@ -350,8 +347,8 @@ fun TeamSettingsBody(
                     onRevokeInvite = viewModel::revokeInvite,
                 )
             }
-            if (all || section == SettingsNav.LABELS) LabelsSection(state, viewModel, onConfirm = { confirm = it })
-            if (all || section == SettingsNav.GENERAL) DangerZone(state, viewModel, isOwner)
+            if (all || shown == SettingsNav.LABELS) LabelsSection(state, viewModel, onConfirm = { confirm = it })
+            if (all || shown == SettingsNav.GENERAL) DangerZone(state, viewModel, isOwner)
         }
     }
 
@@ -747,7 +744,6 @@ private fun BoardSettingsGeneral(board: BoardEntity, isOwner: Boolean, viewModel
                 ),
                 keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
                 onFocusLost = { viewModel.setBoardPrefix(board.id, prefix) },
-                textStyle = TextStyle(fontFamily = ExpMono),
                 enabled = isOwner,
                 modifier = Modifier.testTag("board-settings-prefix"),
             )
@@ -756,7 +752,7 @@ private fun BoardSettingsGeneral(board: BoardEntity, isOwner: Boolean, viewModel
     }
 }
 
-/** #EXP-2767 (renames.json): THE URL row (`copy.slugLabel`), mono, saving on blur and Done. */
+/** #EXP-2767 (renames.json): THE URL row (`copy.slugLabel`), saving on blur and Done. */
 @Composable
 private fun SlugRow(
     value: String,
@@ -779,7 +775,6 @@ private fun SlugRow(
         ),
         keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
         onFocusLost = onSave,
-        textStyle = TextStyle(fontFamily = ExpMono),
         trailing = if (saving) ({ InlineStatus(InlineStatusState.Saving) }) else null,
         enabled = enabled,
         modifier = modifier,
