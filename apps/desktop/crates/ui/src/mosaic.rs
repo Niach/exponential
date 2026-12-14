@@ -5,7 +5,8 @@
 //! the left (both rows, `largeFraction` of the width), the next two small
 //! stacked on the right, the last carrying "+N" over a black 0.55 scrim;
 //! `gap` between tiles, the whole group `aspect` w/h, each tile `radius` +
-//! the glass-stroke hairline over the muted fill, pictures cover. A press
+//! the glass-stroke hairline over the muted fill, pictures CONTAINED and
+//! the group at most `wide.pictureMaxHeight` tall (#EXP-2771). A press
 //! on a tile = `on_open(index)`.
 
 use std::rc::Rc;
@@ -48,6 +49,7 @@ pub(crate) fn mosaic(
     let group = h_flex()
         .id(SharedString::from(format!("{}-{id}", PLAN_PAGE.test_ids.mosaic)))
         .w_full()
+        .max_w(px(PLAN_PAGE.wide.picture_max_height * spec.aspect))
         .aspect_ratio(spec.aspect)
         .gap(px(spec.gap));
     match tiles.len() {
@@ -118,7 +120,9 @@ fn mosaic_tile(
     let mut failed = false;
     let picture = match (picture, images) {
         (Some(picture), Some(images)) if crate::image_actions::source_allowed(&picture.src, cx) => match images.update(cx, |cache, cx| cache.slot(&picture.src, cx)) {
-            ImageSlot::Ready(image) => Some(img(image).size_full().object_fit(ObjectFit::Cover).into_any_element()),
+            // Absolute over the tile: the tile's flex height is no definite
+            // percent base, so the img's own aspect would overflow it (a crop).
+            ImageSlot::Ready(image) => Some(img(image).absolute().inset_0().size_full().object_fit(ObjectFit::Contain).into_any_element()),
             // #EXP-2374: a load that failed = THE pending tile, failed words.
             ImageSlot::Failed(_) | ImageSlot::Unrenderable => {
                 failed = true;

@@ -1,5 +1,6 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode } from "react"
-import { PLAN_PAGE_COPY, PLAN_PAGE_LAYOUT, PLAN_PAGE_PANEL, PLAN_PAGE_TEST_IDS, planBlocks, type PlanPicture } from "@exp/domain-contract/plan-page"
+import { PLAN_PAGE_COPY, PLAN_PAGE_LAYOUT, PLAN_PAGE_PANEL, PLAN_PAGE_TEST_IDS, PLAN_PAGE_WIDE, planBlocks, type PlanPicture } from "@exp/domain-contract/plan-page"
+import { designTokens } from "@exp/design-tokens"
 import { decisionCountsLine } from "@exp/domain-contract/decision-card"
 import type { SessionChatRow } from "@exp/domain-contract/session-tree"
 import { cn } from "./cn"
@@ -146,10 +147,13 @@ export function PlanPage({
     return () => observer.disconnect()
   }, [])
   const wide = !mobile && (width === null || width >= PLAN_PAGE_LAYOUT.outlineWidth + PLAN_PAGE_LAYOUT.documentMinWidth)
-  const padding = mobile ? PLAN_PAGE_LAYOUT.columnPadding.phone : PLAN_PAGE_LAYOUT.columnPadding.wide
+  // #EXP-2771: wide = THE chat column inset by the work gutter, as the chat;
+  // phones keep their own column and padding.
+  const padding = mobile ? PLAN_PAGE_LAYOUT.columnPadding.phone : PLAN_PAGE_WIDE.gutter
+  const columnWidth = mobile ? PLAN_PAGE_LAYOUT.columnMaxWidth : Number(designTokens.chat.columnWidth)
   // The footer's gap to the pane's right edge (the FAB clears what is left).
   const pane = (width ?? 0) - (wide ? PLAN_PAGE_LAYOUT.outlineWidth : 0)
-  const footInset = padding + Math.max(0, (pane - 2 * padding - PLAN_PAGE_LAYOUT.columnMaxWidth) / 2)
+  const footInset = padding + Math.max(0, (pane - 2 * padding - columnWidth) / 2)
   const hasQuestion = Boolean(page?.question)
 
   return (
@@ -195,7 +199,7 @@ export function PlanPage({
           <div
             data-testid={PLAN_PAGE_TEST_IDS.document}
             className="mx-auto flex w-full min-w-0 flex-col"
-            style={{ maxWidth: PLAN_PAGE_LAYOUT.columnMaxWidth + 2 * padding, padding, gap: PLAN_PAGE_LAYOUT.blockGap + 6 }}
+            style={{ maxWidth: columnWidth + 2 * padding, padding, gap: PLAN_PAGE_LAYOUT.blockGap + 6 }}
           >
             <header className="flex flex-col gap-1">
               <h1 data-slot="plan-title" className="font-semibold leading-tight" style={{ fontSize: mobile ? 22 : PLAN_PAGE_LAYOUT.titleSize }}>
@@ -226,7 +230,7 @@ export function PlanPage({
           <div
             data-slot="plan-footer"
             className="mx-auto flex w-full min-w-0 flex-col gap-3"
-            style={{ maxWidth: PLAN_PAGE_LAYOUT.columnMaxWidth, [FAB_FOOT_INSET_VAR]: `${footInset}px` } as CSSProperties}
+            style={{ maxWidth: columnWidth, [FAB_FOOT_INSET_VAR]: `${footInset}px` } as CSSProperties}
           >
             {hasQuestion && (
               <div

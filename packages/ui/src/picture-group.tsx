@@ -1,5 +1,5 @@
 import { useRef, useState, type CSSProperties, type TouchEvent } from "react"
-import { mosaicTiles, PLAN_PAGE_COPY, PLAN_PAGE_MOSAIC, PLAN_PAGE_TEST_IDS } from "@exp/domain-contract/plan-page"
+import { mosaicTiles, PLAN_PAGE_COPY, PLAN_PAGE_MOSAIC, PLAN_PAGE_TEST_IDS, PLAN_PAGE_WIDE } from "@exp/domain-contract/plan-page"
 import { cn } from "./cn"
 import { imageMenuProps } from "@exponential_app/eui/web"
 import { conceptIcon } from "./icons.generated"
@@ -40,7 +40,8 @@ function GroupImage({ src, alt, className, style, menu }: { src: string; alt: st
 // #EXP-1493: a group of pictures. WIDE = THE Mosaic (eUI `Mosaic`,
 // plan-page.json `mosaicTiles` + `mosaic`): two = halves, three or more = the
 // first large on the left, two small stacked on the right, "+N" over the
-// last. PHONES = THE Carousel (eUI `Carousel`): one slide at a time with the
+// last; #EXP-2771: tiles CONTAIN (never crop), the group at most
+// `wide.pictureMaxHeight` tall. PHONES = THE Carousel (eUI `Carousel`): one slide at a time with the
 // "i / n" counter and dots, a swipe steps. A press on a picture = `onOpen(index)`.
 
 export interface GroupPicture {
@@ -78,7 +79,7 @@ export function Mosaic({
         className="relative min-h-0 min-w-0 overflow-hidden border border-glass-stroke bg-muted outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
         style={{ borderRadius: radius }}
       >
-        <GroupImage src={picture.src} alt={picture.alt} className="size-full object-cover" />
+        <GroupImage src={picture.src} alt={picture.alt} className="size-full object-contain" />
         {entry.more > 0 && (
           <span className="absolute inset-0 flex items-center justify-center bg-black/55 text-lg font-semibold text-white">
             +{entry.more}
@@ -94,6 +95,7 @@ export function Mosaic({
       style={{
         gap,
         aspectRatio: `${aspect}`,
+        maxWidth: PLAN_PAGE_WIDE.pictureMaxHeight * aspect,
         gridTemplateColumns:
           tiles.length === 2 ? `1fr 1fr` : tiles.length >= 3 ? `${largeFraction}fr ${1 - largeFraction}fr` : `1fr`,
         gridTemplateRows: tiles.length >= 3 ? `1fr 1fr` : `1fr`,

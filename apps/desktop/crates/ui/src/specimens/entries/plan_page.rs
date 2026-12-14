@@ -170,6 +170,106 @@ mod tests {
         std::mem::forget(cx);
     }
 
+    /// #EXP-2771 WIDE pictures: THE plan page in a wide pane (2560 × 1400)
+    /// on a page of two portrait phone pictures side by side (THE Mosaic's
+    /// halves) and a page of four landscape ones over a lone portrait: the
+    /// column as wide as the chat's, every picture whole. Run with
+    /// `EXP_PLAN_SHOTS=/tmp/plan cargo test -p ui -- --ignored
+    /// plan_page_wide_pictures --nocapture`.
+    #[test]
+    #[ignore]
+    fn plan_page_wide_pictures() {
+        use gpui::{AppContext as _, Entity, IntoElement, Render};
+
+        const ID: &str = "plan-wide";
+        let dir = std::env::var("EXP_PLAN_SHOTS").expect("EXP_PLAN_SHOTS = the output folder");
+        fn card() -> SessionChatRow {
+            let message = MessageRow {
+                id: ID.to_string(),
+                conversation_id: "plan-wide-conversation".to_string(),
+                session_id: SESSION_ID.to_string(),
+                author_kind: Some("agent".to_string()),
+                author_session_id: Some(SESSION_ID.to_string()),
+                card: Some(serde_json::json!({
+                    "kind": "plan",
+                    "title": "Phone setup flow",
+                    "pages": [
+                        { "title": "Setting things up", "text": "The phone walks through pairing, then the first sync.\n\n![ios pairing](/api/attachments/00000000-0000-4000-8000-000000000001)\n![ios first sync](/api/attachments/00000000-0000-4000-8000-000000000001)", "pictures": [], "question": null },
+                        { "title": "The editor", "text": "The editor opens on an empty canvas with the chat docked.\n\n![web editor new](/api/attachments/00000000-0000-4000-8000-000000000002)\n![web editor preview](/api/attachments/00000000-0000-4000-8000-000000000003)\n![web editor data](/api/attachments/00000000-0000-4000-8000-000000000004)\n![web editor versions](/api/attachments/00000000-0000-4000-8000-000000000005)\n\nOn the phone it reads:\n\n![ios editor](/api/attachments/00000000-0000-4000-8000-000000000001)", "pictures": [], "question": null },
+                    ],
+                    "decision": null,
+                })),
+                ..Default::default()
+            };
+            domain::session_tree::ask_card_row(&message).expect("a plan card")
+        }
+        struct Host {
+            images: Entity<ImageCache>,
+            state: PlanPageState,
+        }
+        impl Render for Host {
+            fn render(&mut self, window: &mut Window, cx: &mut gpui::Context<Self>) -> impl IntoElement {
+                let row = card();
+                let header = crate::session_chat::item_header(&PLAN_PAGE.copy.title, None, std::rc::Rc::new(|_, _| {}), cx);
+                let page = crate::plan_page::plan_page(
+                    crate::plan_page::PlanPageProps { row: &row, text: &ChatText::default(), images: &self.images, state: &self.state, answer: true },
+                    window,
+                    cx,
+                );
+                v_flex()
+                    .size_full()
+                    .bg(crate::dock::card_fill())
+                    .child(header)
+                    .child(div().flex_1().min_h_0().w_full().child(page))
+            }
+        }
+        let mut cx = gpui::HeadlessAppContext::with_platform(crate::test_text_system(), std::sync::Arc::new(crate::shell_bench::Assets), gpui_platform::current_headless_renderer);
+        cx.update(|cx| {
+            gpui_component::init(cx);
+            theme::init(cx);
+        });
+        let window = cx
+            .open_window(gpui::size(px(2560.), px(1400.)), |_, cx| {
+                cx.new(|cx| Host {
+                    images: cx.new(|_| {
+                        // A portrait phone (`…01`) and four landscape screens.
+                        let mut cache = ImageCache::new(None);
+                        let pictures: [(&str, [u8; 3], [u8; 3], u32, u32); 5] = [
+                            ("00000000-0000-4000-8000-000000000001", [99, 102, 241], [236, 72, 153], 590, 1278),
+                            ("00000000-0000-4000-8000-000000000002", [16, 185, 129], [59, 130, 246], 960, 600),
+                            ("00000000-0000-4000-8000-000000000003", [245, 158, 11], [239, 68, 68], 960, 600),
+                            ("00000000-0000-4000-8000-000000000004", [59, 130, 246], [139, 92, 246], 960, 600),
+                            ("00000000-0000-4000-8000-000000000005", [20, 184, 166], [132, 204, 22], 960, 600),
+                        ];
+                        for (id, from, to, w, h) in pictures {
+                            cache.insert_bytes(format!("/api/attachments/{id}"), "image/png", crate::specimen_pictures::picture_png(from, to, w, h));
+                        }
+                        cache
+                    }),
+                    state: PlanPageState::default(),
+                })
+            })
+            .expect("a headless window");
+        let frames = |cx: &mut gpui::HeadlessAppContext| {
+            // The pictures decode off the main thread: frames until they paint.
+            for _ in 0..12 {
+                cx.update_window(window.into(), |_, window, cx| {
+                    window.refresh();
+                    window.draw(cx).clear(cx);
+                })
+                .expect("a frame draws");
+                cx.run_until_parked();
+                std::thread::sleep(std::time::Duration::from_millis(150));
+            }
+        };
+        for step in 0..2 {
+            cx.update(|cx| crate::plan_card::set_step(ID, step, cx));
+            frames(&mut cx);
+            cx.capture_screenshot(window.into()).expect("a capture").save(format!("{dir}/desktop-plan-page-wide-{step}.png")).expect("saved");
+        }
+        std::mem::forget(cx);
+    }
+
     /// #EXP-2550 INLINE ANSWER FIELD pictures: THE plan page on its question
     /// step with the free text typed IN the page (the field expanded,
     /// focused, its ring). Run with `EXP_PLAN_SHOTS=/tmp/plan cargo test -p

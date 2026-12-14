@@ -543,10 +543,13 @@ pub(crate) fn plan_page(props: PlanPageProps, window: &Window, cx: &mut App) -> 
     );
 
     // ── the page column ──
-    let pad = if wide { layout.column_padding.wide } else { layout.column_padding.phone };
+    // #EXP-2771: wide = THE chat column inset by the work gutter, as the
+    // chat's transcript; narrow keeps the phone column and padding.
+    let pad = if wide { PLAN_PAGE.wide.gutter } else { layout.column_padding.phone };
+    let column_width = if wide { crate::work_header::CHAT_COLUMN_W } else { layout.column_max_width };
     let column = v_flex()
         .w_full()
-        .max_w(px(layout.column_max_width))
+        .max_w(px(column_width))
         .min_w_0()
         .gap(px(layout.block_gap + 6.))
         .child(header)
@@ -604,7 +607,7 @@ pub(crate) fn plan_page(props: PlanPageProps, window: &Window, cx: &mut App) -> 
         .child(
             v_flex()
                 .w_full()
-                .max_w(px(layout.column_max_width))
+                .max_w(px(column_width))
                 .min_w_0()
                 .gap_3()
                 .children(footer_question)
@@ -715,8 +718,9 @@ fn page_block(
     }
 }
 
-/// A lone picture of the prose: full column width at its own aspect (the
-/// synced size, else the decoded one, else the Mosaic's), the Mosaic's
+/// A lone picture of the prose: the column's width at its own aspect (the
+/// synced size, else the decoded one, else the Mosaic's), at most
+/// `wide.pictureMaxHeight` tall and contained (#EXP-2771), the Mosaic's
 /// radius + hairline over the muted fill; a press opens THE lightbox.
 fn lone_picture(
     id: &str,
@@ -737,7 +741,8 @@ fn lone_picture(
     // #EXP-2374: a load that failed = THE pending tile, failed words.
     let failed = matches!(slot, ImageSlot::Failed(_) | ImageSlot::Unrenderable);
     let picture = match slot {
-        ImageSlot::Ready(image) => Some(img(image).size_full().object_fit(ObjectFit::Cover).into_any_element()),
+        // #EXP-2771: never cropped.
+        ImageSlot::Ready(image) => Some(img(image).absolute().inset_0().size_full().object_fit(ObjectFit::Contain).into_any_element()),
         _ => None,
     };
     let src = src.to_string();
@@ -747,6 +752,9 @@ fn lone_picture(
         .role(gpui::Role::Button)
         .aria_label(alt.to_string())
         .w_full()
+        // #EXP-2771: never taller than `wide.pictureMaxHeight` (the box
+        // narrows at the picture's own aspect).
+        .max_w(px(PLAN_PAGE.wide.picture_max_height * aspect))
         .aspect_ratio(aspect)
         .overflow_hidden()
         .rounded(px(spec.radius))

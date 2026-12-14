@@ -47,6 +47,15 @@ pub struct PlanPagePadding {
     pub phone: f32,
 }
 
+/// #EXP-2771 (`wide`): the WIDE page column = THE chat column inset by
+/// `gutter`; pictures at most `picture_max_height` tall.
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlanPageWide {
+    pub gutter: f32,
+    pub picture_max_height: f32,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PlanPageLayout {
@@ -117,6 +126,7 @@ pub struct PlanPageSpec {
     pub route: String,
     pub copy: PlanPageCopy,
     pub layout: PlanPageLayout,
+    pub wide: PlanPageWide,
     pub mosaic: MosaicSpec,
     pub test_ids: PlanPageTestIds,
     pub specimen: PlanPageSpecimen,

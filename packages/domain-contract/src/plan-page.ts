@@ -13,6 +13,8 @@ export const PLAN_PAGE_COPY = fixture.copy
 export const PLAN_PAGE_LAYOUT = fixture.layout
 export const PLAN_PAGE_PANEL = fixture.panel
 export const PLAN_PAGE_MOSAIC = fixture.mosaic
+/** #EXP-2771: the wide page column's gutter and picture height cap. */
+export const PLAN_PAGE_WIDE = fixture.wide
 export const PLAN_PAGE_TEST_IDS = fixture.testIds
 export const PLAN_PAGE_ROUTE = fixture.route
 export const PLAN_PAGE_SPECIMEN = fixture.specimen

@@ -42,6 +42,10 @@
     "railWidth": 360,
     "documentMinWidth": 360
   },
+  "wide": {
+    "gutter": 20,
+    "pictureMaxHeight": 720
+  },
   "mosaic": {
     "gap": 10,
     "largeFraction": 0.6,
