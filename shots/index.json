@@ -6612,6 +6612,15 @@
         "sha256": "bcd14fe7dae4d692ad07d72fc1cc004ddeb5e60e3e453e9c42e5ae31e92967c1"
       }
     },
+    "new-composer-design": {
+      "ios": {
+        "file": "shots/new-composer-design/ios.webp",
+        "width": 828,
+        "height": 1800,
+        "bytes": 12006,
+        "sha256": "94e5dda12effd0189a622154843d2512eab259acd3df336a13240d22f3163dcb"
+      }
+    },
     "new-composer-device": {
       "android": {
         "file": "shots/new-composer-device/android.webp",
