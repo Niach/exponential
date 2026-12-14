@@ -52,6 +52,17 @@ final class SessionsApiWireTests: XCTestCase {
             teamId: "t-1", deviceId: "dev-1", options: SessionLaunchOptions(skillIds: []), text: "Go"
         ))
         XCTAssertEqual(noSkills.keys.sorted(), ["deviceId", "teamId", "text"])
+
+        // #EXP-2772: a Design pick rides as `designSystemPick` (nil = left out).
+        let design = try json(SessionsSendInput.newChat(
+            teamId: "t-1", deviceId: "dev-1", options: SessionLaunchOptions(designSystemPick: "none"), text: "Go"
+        ))
+        XCTAssertEqual(design.keys.sorted(), ["designSystemPick", "deviceId", "teamId", "text"])
+        XCTAssertEqual(design["designSystemPick"] as? String, "none")
+        let child = try json(SessionsSendInput.child(
+            parentId: "p-1", deviceId: nil, options: SessionLaunchOptions(designSystemPick: "ds-a"), text: "Go"
+        ))
+        XCTAssertNil(child["designSystemPick"])
     }
 
     /// #EXP-1715 (composer-menu.json `teamsPick`): the Assistant's Teams

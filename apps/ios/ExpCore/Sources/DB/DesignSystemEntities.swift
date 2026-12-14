@@ -48,4 +48,33 @@ public enum DesignSystemQueries {
     public static func system(_ db: Database, id: String) throws -> DesignSystemEntity? {
         try DesignSystemEntity.fetchOne(db, key: id)
     }
+
+    /// #EXP-2772 (design-systems.json `composerPick`): the New composer's
+    /// Design pick inputs: the team's systems, its default and each
+    /// repository's override (a pin carries its version's number).
+    public static func pickInputs(_ db: Database, teamId: String) throws -> DesignSystemPick.Inputs {
+        let systems = try DesignSystemEntity.filter(Column("team_id") == teamId).fetchAll(db).map {
+            DesignSystemPick.System(id: $0.id, name: $0.name, publishedVersion: $0.publishedVersion)
+        }
+        let rows = try DesignSystemDefaultEntity
+            .filter(Column("team_id") == teamId && Column("repository_id") != nil)
+            .fetchAll(db)
+        let versionIds = rows.compactMap(\.versionId)
+        let numbers = Dictionary(
+            try DesignSystemVersionEntity.filter(keys: versionIds).fetchAll(db).map { ($0.id, $0.number) },
+            uniquingKeysWith: { a, _ in a }
+        )
+        var repositories: [String: DesignSystemPick.RepositoryOverride] = [:]
+        for row in rows {
+            guard let repositoryId = row.repositoryId else { continue }
+            repositories[repositoryId] = switch row.state {
+            case "none": .noSystem
+            case "pinned": .pinned(designSystemId: row.designSystemId ?? "", version: row.versionId.flatMap { numbers[$0] } ?? 0)
+            default: .inherit
+            }
+        }
+        return DesignSystemPick.Inputs(
+            systems: systems, teamDefault: try teamDefaultId(db, teamId: teamId), repositories: repositories
+        )
+    }
 }

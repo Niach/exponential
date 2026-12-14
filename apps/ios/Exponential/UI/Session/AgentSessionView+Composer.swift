@@ -442,7 +442,11 @@ extension AgentSessionView {
                 },
                 mcp: mcpMenu(model),
                 computerUse: computerUseMenu(model),
-                editor: editorPicks != nil
+                editor: editorPicks != nil,
+                // #EXP-2772: a session's (not an agent chat's, not an app
+                // editor's) design system leads the context row.
+                designSystem: session.parentId == nil && !(session.agentId ?? "").isEmpty || editorPicks != nil
+                    ? nil : model.designSystem
             ),
             attach: $attach,
             // EXP-1295: a message is a `messages` row, so sending never waits

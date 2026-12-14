@@ -41,6 +41,9 @@ public enum ComposerMenu {
         /// #EXP-1661: the team's skills as a multi picker (skills.json `menuRow`).
         case skills
         case computerUse = "computer-use"
+        /// #EXP-2772: the new session's design system (design-systems.json
+        /// `composerPick`); phones = `Design` · the pick ›, THE Select sheet.
+        case designSystem = "design-system"
     }
 
     public enum Kind: String, Equatable, Sendable {
@@ -54,6 +57,7 @@ public enum ComposerMenu {
         case temporary, device, account, model, repositories, mcp, mcpPick, skills, computerUse, prompts
         case computerUsePick
         case assistant, teams
+        case designSystems
     }
 
     /// When a conditional row shows (fixture `conditions`).
@@ -93,6 +97,9 @@ public enum ComposerMenu {
         public var assistant: Bool
         /// #EXP-1715: the viewer belongs to more than one team.
         public var teams: Bool
+        /// #EXP-2772: the team has a PUBLISHED design system and the picked
+        /// agent runs coding work (never a phone's `local`).
+        public var designSystems: Bool
 
         public init(
             temporary: Bool = false,
@@ -107,7 +114,8 @@ public enum ComposerMenu {
             computerUsePick: Bool = false,
             prompts: Bool = false,
             assistant: Bool = false,
-            teams: Bool = false
+            teams: Bool = false,
+            designSystems: Bool = false
         ) {
             self.temporary = temporary
             self.device = device
@@ -122,6 +130,7 @@ public enum ComposerMenu {
             self.prompts = prompts
             self.assistant = assistant
             self.teams = teams
+            self.designSystems = designSystems
         }
 
         public func holds(_ condition: Condition) -> Bool {
@@ -139,6 +148,7 @@ public enum ComposerMenu {
             case .prompts: prompts
             case .assistant: assistant
             case .teams: teams
+            case .designSystems: designSystems
             }
         }
     }
@@ -174,6 +184,7 @@ public enum ComposerMenu {
         nil,
         Row(id: .model, kind: .submenu, label: "Model", codexLabel: nil, icon: "coding-assistant", surfaces: everywhere, when: [.model]),
         Row(id: .repository, kind: .submenu, label: "Repository", codexLabel: nil, icon: "settings-repositories", surfaces: [.launch], when: [.temporary, .repositories]),
+        Row(id: .designSystem, kind: .submenu, label: "Design", codexLabel: nil, icon: "settings-design-systems", surfaces: [.launch], when: [.temporary, .designSystems]),
         nil,
         Row(id: .effort, kind: .submenu, label: "Effort", codexLabel: "Reasoning", icon: "ui-estimate", surfaces: [.launch], when: [.temporary]),
         nil,

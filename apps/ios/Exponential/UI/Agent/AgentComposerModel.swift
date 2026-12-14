@@ -165,6 +165,17 @@ final class AgentComposerModel {
     @ObservationIgnored private var poolTask: Task<Void, Never>?
     @ObservationIgnored private var issuesTask: Task<Void, Never>?
     @ObservationIgnored private var computerUseTask: Task<Void, Never>?
+    @ObservationIgnored private var designTask: Task<Void, Never>?
+
+    /// #EXP-2772 (design-systems.json `composerPick`): the team's design
+    /// systems, default and repository overrides (synced), and the
+    /// person's Design pick (nil = untouched: the default).
+    private var designInputs = DesignSystemPick.Inputs()
+    var designPicked: String?
+    /// The + menu's Design row for a start on the chat's repository.
+    var designPick: DesignSystemPick.Pick {
+        designInputs.pick(repositoryId: chatRepoId.isEmpty ? nil : chatRepoId, picked: designPicked)
+    }
 
     /// #FEED-316 (composer-menu.json `conditions.computerUsePick`): the
     /// Computer use toggle of a message to the picked agent, seeded from
@@ -308,6 +319,8 @@ final class AgentComposerModel {
         issuesTask = nil
         computerUseTask?.cancel()
         computerUseTask = nil
+        designTask?.cancel()
+        designTask = nil
         dismissErrorToast()
     }
 
@@ -346,6 +359,7 @@ final class AgentComposerModel {
 
     func load() async {
         observePools()
+        observeDesignSystems()
         if agentComputerUse?.agentId != agentId || computerUseTask == nil { observeAgentComputerUse() }
         guard let teamId else { return }
         repos = (try? await deps.repositoriesApi.list(accountId: accountId, teamId: teamId)) ?? []
@@ -396,6 +410,22 @@ final class AgentComposerModel {
                 self.rebuildIssueOptions()
                 self.rebuildPullRequestRows()
             }
+        }
+    }
+
+    /// #EXP-2772: the team's Design pick inputs, live.
+    private func observeDesignSystems() {
+        guard designTask == nil, let teamId, let pool = try? deps.db.pool(forAccountId: accountId) else { return }
+        let observation = ValueObservation.tracking { db in
+            try DesignSystemQueries.pickInputs(db, teamId: teamId)
+        }.removeDuplicates()
+        designTask = Task { [weak self] in
+            do {
+                for try await inputs in observation.values(in: pool) {
+                    guard let self else { return }
+                    self.designInputs = inputs
+                }
+            } catch {}
         }
     }
 
@@ -1053,12 +1083,16 @@ final class AgentComposerModel {
         // #EXP-2109: the OTHER picked teams; none = its own team only.
         let scope = crossTeam ? plainPicked.filter { $0 != teamId } : []
         let scopeTeamIds = scope.isEmpty ? nil : scope
+        var options = launch.buildOptions()
+        // #EXP-2772: only a Design pick that differs from the default rides
+        // out (never a phone's local agent).
+        options.designSystemPick = local ? nil : designPick.send
         switch subject {
         case .none:
             return .newChat(
                 teamId: teamId,
                 deviceId: deviceId,
-                options: launch.buildOptions(),
+                options: options,
                 text: text,
                 attachmentIds: attachments,
                 repositoryId: chatRepo,
@@ -1068,7 +1102,7 @@ final class AgentComposerModel {
             return .newChat(
                 teamId: teamId,
                 deviceId: deviceId,
-                options: launch.buildOptions(),
+                options: options,
                 text: text,
                 attachmentIds: attachments,
                 issueIds: effectiveChecked,
@@ -1084,7 +1118,7 @@ final class AgentComposerModel {
             return .newChat(
                 teamId: teamId,
                 deviceId: deviceId,
-                options: launch.buildOptions(),
+                options: options,
                 text: text,
                 attachmentIds: attachments,
                 promptId: promptId,
