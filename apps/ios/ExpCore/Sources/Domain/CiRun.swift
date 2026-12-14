@@ -485,8 +485,11 @@ public enum CiRun {
     /// `href` is a run page of OUR CI on this instance (`origin`): a check's
     /// `details_url`, so it opens in the app.
     public static func isRunLink(_ href: String, origin: String) -> Bool {
-        if case let .app(path) = AppLink.classify(href, origin: origin) { return parsePath(path) != nil }
-        return false
+        switch AppLink.classify(href, origin: origin) {
+        case .ciRun: return true
+        case let .app(path): return parsePath(path) != nil
+        default: return false
+        }
     }
 
     /// The `ci.log` tail state (web `CiLogState`).
