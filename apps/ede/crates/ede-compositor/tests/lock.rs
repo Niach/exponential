@@ -507,7 +507,12 @@ fn an_exclusive_overlay_takes_the_keyboard_as_it_maps_and_gives_it_back() {
 
     let mut prompt = Session::connect(h.connect());
     prompt.keyboard();
+    // #EDE-322 (PR C): a client the compositor made (only such a layer
+    // takes the keyboard Exclusive).
+    let pid = std::process::id();
+    h.with(move |ede| ede.made_stand_in = Some(pid));
     let l = prompt.keyboard_layer("polkit", Layer::Overlay, (200, 100), KeyboardInteractivity::Exclusive);
+    h.with(|ede| ede.made_stand_in = None);
     // Not before it drew: a surface without a buffer shows nothing to type into.
     app.roundtrip();
     assert_eq!(app.state.keyboard_focus.as_ref(), Some(&t.surface));
@@ -588,7 +593,12 @@ fn a_prompt_over_a_focused_layer_gives_the_keyboard_back_to_that_layer() {
 
     let mut prompt = Session::connect(h.connect());
     prompt.keyboard();
+    // #EDE-322 (PR C): a client the compositor made (only such a layer
+    // takes the keyboard Exclusive).
+    let pid = std::process::id();
+    h.with(move |ede| ede.made_stand_in = Some(pid));
     let l = prompt.keyboard_layer("polkit", Layer::Overlay, (100, 50), KeyboardInteractivity::Exclusive);
+    h.with(|ede| ede.made_stand_in = None);
     prompt.draw_layer(&l, BLACK);
     wait_for(&mut prompt, |c| c.state.keyboard_focus.as_ref() == Some(&l.surface));
     l.layer.destroy();
@@ -624,7 +634,12 @@ fn a_prompt_behind_the_lock_gets_the_keyboard_at_unlock(sealed: bool) {
 
     let mut prompt = Session::connect(h.connect());
     prompt.keyboard();
+    // #EDE-322 (PR C): a client the compositor made (only such a layer
+    // takes the keyboard Exclusive).
+    let pid = std::process::id();
+    h.with(move |ede| ede.made_stand_in = Some(pid));
     let l = prompt.keyboard_layer("polkit", Layer::Overlay, (200, 100), KeyboardInteractivity::Exclusive);
+    h.with(|ede| ede.made_stand_in = None);
     prompt.draw_layer(&l, BLUE);
     assert!(prompt.state.keyboard_focus.is_none(), "a prompt took the keyboard from the lock");
 

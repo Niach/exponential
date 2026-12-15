@@ -58,6 +58,10 @@ pub enum Kind {
     /// `exponential-sealed` (the polkit agent, the lock): its surfaces are
     /// protected.
     Sealed,
+    /// #EDE-322 (PR C): a root-owned desktop entry the person started from
+    /// the shell's menu (`launch_entry`): its top or overlay layer may take
+    /// the keyboard Exclusive (a launcher, a screenshot tool); nothing else.
+    Launched,
 }
 
 /// The control channel a helper starts with at fd 3.

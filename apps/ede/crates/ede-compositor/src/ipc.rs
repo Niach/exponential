@@ -79,6 +79,9 @@ pub struct Ipc {
     /// withdraw ends what the app did not make.
     cu_makers: std::collections::HashMap<Token, (u32, u64)>,
     cu_sessions: std::collections::HashSet<SessionId>,
+    /// #EDE-316: the connections the shell opened on its own channel's
+    /// grant ([`Ede::ipc_is_shell`]).
+    shell_conns: std::collections::HashSet<u64>,
     /// The gate's channel on the loop, made on first use.
     consent_tx: Option<smithay::reexports::calloop::channel::Sender<ConsentEvent>>,
     clients: Vec<Conn>,
@@ -391,6 +394,11 @@ impl Ede {
     pub fn ipc_insert(&mut self, stream: UnixStream) {
         let peer = crate::peer::Peer::of_socket(std::os::fd::AsFd::as_fd(&stream));
         if let Some(id) = self.ipc_insert_holding(stream, None) {
+            // A headless test's connection from its `shell_stand_in`
+            // process while it is set: the shell's ([`Ede::ipc_is_shell`]).
+            if self.shell_stand_in.is_some() && peer.as_ref().map(|p| p.pid) == self.shell_stand_in {
+                self.ipc.shell_conns.insert(id);
+            }
             if let Some(c) = self.ipc.clients.iter_mut().find(|c| c.id == id) {
                 c.peer = peer;
             }
@@ -406,10 +414,38 @@ impl Ede {
     /// start (a channel): its hello names no token. `false` = no such grant,
     /// or the connection could not be served.
     pub fn ipc_insert_channel(&mut self, stream: UnixStream, token: &Token) -> bool {
-        if self.ipc.grant(token).is_none() {
-            return false;
+        self.ipc_insert_channel_id(stream, token).is_some()
+    }
+
+    /// [`Ede::ipc_insert_channel`], with the new connection's id.
+    fn ipc_insert_channel_id(&mut self, stream: UnixStream, token: &Token) -> Option<u64> {
+        self.ipc.grant(token)?;
+        self.ipc_insert_holding(stream, Some(token.clone()))
+    }
+
+    /// #EDE-316: connection `id` is the shell the compositor started
+    /// itself: the channel of its `exponential-shell` helper (the
+    /// supervisor), or one opened on that channel's own grant (the shell
+    /// the supervisor runs). Known by connection, never by a session name:
+    /// a consented `exponential-ctl` or a `control.toml` binary holds the
+    /// root grant too, and is not the person's shell. (A headless test's
+    /// connection made while its `shell_stand_in` is set counts too.)
+    pub(crate) fn ipc_is_shell(&self, id: u64) -> bool {
+        self.ipc.shell_conns.contains(&id) || self.helpers.running.iter().any(|r| r.spec.name == crate::peer::SHELL && r.spec.channel == Some(crate::helpers::Channel::Root) && r.child.is_some() && r.conn == Some(id))
+    }
+
+    /// #EDE-322 (PR C, review): `kind` with `data` to the shell's own
+    /// subscribed connections alone ([`Ede::ipc_is_shell`]).
+    pub fn emit_to_shell(&mut self, kind: &str, data: serde_json::Value) {
+        let ids: Vec<u64> = self.ipc.clients.iter().filter(|c| c.subscribed && !c.dead).map(|c| c.id).filter(|id| self.ipc_is_shell(*id)).collect();
+        if ids.is_empty() {
+            return;
         }
-        self.ipc_insert_holding(stream, Some(token.clone())).is_some()
+        let envelope = Envelope::new(&format!("ev-{}", self.ipc.next_event_id()), kind, now_ms(), EVENT_SOURCE, None, data);
+        let message = Message::Event { event: envelope };
+        for id in ids {
+            self.ipc_send(id, &message, None);
+        }
     }
 
     /// #EDE-172 (`--control-fd`, a test's channel): a connection holding
@@ -459,6 +495,7 @@ impl Ede {
         let scope = self.ipc.clients.iter().find(|c| c.id == id).and_then(|c| c.scope.clone()).unwrap_or(Scope::Person);
         let held = self.ipc.clients.iter().find(|c| c.id == id && c.channel).and_then(|c| c.token.clone());
         self.ipc.clients.retain(|c| c.id != id);
+        self.ipc.shell_conns.remove(&id);
         // #EDE-172: a bound grant lives on its connections; with the last
         // one it ends, and what was opened on it with it.
         if let Some(token) = held.filter(|t| self.ipc.is_bound(t)) {
@@ -1080,11 +1117,15 @@ impl Ede {
                     self.ipc.cu_makers.insert(opened.token.clone(), maker);
                 }
                 let (ours, theirs) = UnixStream::pair().map_err(|e| fail(ErrorCode::Internal, &e.to_string()))?;
-                if !self.ipc_insert_channel(ours, &opened.token) {
+                let Some(opened_conn) = self.ipc_insert_channel_id(ours, &opened.token) else {
                     if opened.token != grant.token {
                         self.ipc.end_grants(std::slice::from_ref(&opened.token));
                     }
                     return Err(fail(ErrorCode::Internal, "the channel could not be served"));
+                };
+                // #EDE-316: the shell's channel on its own (root) grant is the shell's too.
+                if opened.token == grant.token && self.ipc_is_shell(id) {
+                    self.ipc.shell_conns.insert(opened_conn);
                 }
                 if let Some(c) = self.ipc.clients.iter_mut().find(|c| c.id == id) {
                     c.pending_fd = Some(OwnedFd::from(theirs));
@@ -1145,6 +1186,18 @@ impl Ede {
                 json(serde_json::json!({ "prompt": prompt, "controllable": self.virtual_input.controllable() }))
             }
             Request::SecretFillTarget { space } => json(self.secret_fill_target(id, space)?),
+            // #EDE-322 (PR C): a sealed prompt asks, on its own channel,
+            // whether the person's Ctrl+Alt+Delete armed it.
+            Request::SealedArmed => json(serde_json::json!({ "armed": self.sealed_armed(id)? })),
+            // #EDE-322 (PR C): the shell's menu starts a root-owned desktop
+            // entry on a connection the compositor makes.
+            Request::LaunchEntry { entry, token } => {
+                // Review C3: the shell the compositor started, by connection.
+                if principal != Principal::Root || !self.ipc_is_shell(id) {
+                    return Err(fail(ErrorCode::Forbidden, "only the shell the compositor started starts a desktop entry"));
+                }
+                json(serde_json::json!({ "pid": self.launch_entry(&entry, token.as_deref())? }))
+            }
             // #EDE-172 (P4): the shell's supervisor, for each shell it starts.
             // #EDE-316: a helper proves the compositor started it. #EDE-322
             // (review K3): the lock client too, on its channel or (its grant
@@ -1310,7 +1363,7 @@ impl Ede {
             // #EDE-316: the secrets service's and its prompt's alone.
             Request::OpenSecretPrompt { .. } | Request::TakeSecretRequest | Request::SecretFillTarget { .. } => true,
             // #EDE-322: the shell's and the portal's.
-            Request::OpenSealedPrompt { .. } | Request::TakeSealedRequest => true,
+            Request::OpenSealedPrompt { .. } | Request::TakeSealedRequest | Request::SealedArmed | Request::LaunchEntry { .. } => true,
             // #EDE-266: who drives a space is the person's say, in the shell's tray.
             Request::ControlSpace { .. } => true,
             // #EDE-272: the park is the person's say too; reading it is not.
@@ -1682,7 +1735,9 @@ impl Ede {
         let before = (!bindings).then(|| self.desk(desk).seat.get_keyboard().unwrap().pressed_keys());
         let refused = match (event, bindings) {
             (InputEvent::Key { key, pressed }, true) => {
+                self.arm.driven = true;
                 self.keyboard_key((key + 8).into(), if pressed { KeyState::Pressed } else { KeyState::Released }, now as u32);
+                self.arm.driven = false;
                 Ok(())
             }
             (InputEvent::PointerMotion { x, y }, true) => {

@@ -144,7 +144,7 @@ pub struct OpenPrompt {
     grant: Option<Token>,
     /// The prompt's end of the socket pair, until it takes it.
     request: Option<OwnedFd>,
-    client: Option<Client>,
+    pub(crate) client: Option<Client>,
 }
 
 impl Drop for OpenPrompt {

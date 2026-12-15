@@ -153,10 +153,11 @@ pub fn note_move(at: (f32, f32), inside: bool) {
 
 /// #EDE-322: is this prompt armed, for `hand`? The pointer: [`ARMED_AFTER`]
 /// has passed since it showed. The keyboard: it was quiet for
-/// [`keys::QUIET`] once the prompt showed ([`keys::Gate::armed`]). The one
-/// place a reserved "arm" key would be required too, if that is decided.
+/// [`keys::QUIET`] once the prompt showed ([`keys::Gate::armed`]). Both
+/// only once the person's Ctrl+Alt+Delete armed it (#EDE-322, PR C:
+/// [`super::arm`]).
 pub fn armed_for(hand: Hand) -> bool {
-    let shown = SHOWN.with(Cell::get).is_some_and(|shown| shown.elapsed() >= ARMED_AFTER);
+    let shown = SHOWN.with(Cell::get).is_some_and(|shown| shown.elapsed() >= ARMED_AFTER) && super::arm::armed();
     match hand {
         Hand::Pointer => shown,
         Hand::Keyboard => shown && GATE.with(|g| g.borrow_mut().armed(Instant::now())),
@@ -271,6 +272,8 @@ pub fn guard_keys(cx: &mut App, acts: mpsc::Sender<Act>, escape: fn() -> Act, pr
                     cx.stop_propagation();
                 }
                 "enter" | "tab" => cx.stop_propagation(),
+                // #EDE-322 (PR C): no text before the person's Ctrl+Alt+Delete.
+                _ if !super::arm::armed() => cx.stop_propagation(),
                 _ => {}
             }
             return;
@@ -280,8 +283,9 @@ pub fn guard_keys(cx: &mut App, acts: mpsc::Sender<Act>, escape: fn() -> Act, pr
         let view = VIEW.with(|v| v.borrow().clone());
         let focused = view.as_ref().and_then(|v| v.read(cx).focused_id());
         let focus = keys::Focus::of(focused.as_deref());
-        // The pointer's arming counts too: no key before it.
-        let verdict = if SHOWN.with(Cell::get).is_some() || key == "escape" { GATE.with(|g| g.borrow_mut().down(key, mods, focus, Instant::now())) } else {
+        // The pointer's arming counts too: no key before it, nor before the
+        // person's Ctrl+Alt+Delete (#EDE-322, PR C).
+        let verdict = if (SHOWN.with(Cell::get).is_some() && super::arm::armed()) || key == "escape" { GATE.with(|g| g.borrow_mut().down(key, mods, focus, Instant::now())) } else {
             GATE.with(|g| g.borrow_mut().event(Instant::now()));
             keys::Verdict::Stop
         };
@@ -888,7 +892,8 @@ mod tests {
             let parsed: Value = serde_json::from_str(SECRET).unwrap();
             let tree: NestedNode = serde_json::from_value(parsed["root"].clone()).unwrap();
             let mut s = Surface::new("secret", SurfaceOptions::default());
-            assert!(s.set_nested(tree).issues.is_empty());
+            let issues = s.set_nested(tree).issues;
+            assert!(issues.is_empty(), "{issues:?}");
             for (k, v) in data.as_object().unwrap() {
                 s.set_data(&format!("/{k}"), Some(v.clone())).unwrap();
             }
@@ -922,7 +927,8 @@ mod tests {
             let parsed: Value = serde_json::from_str(doc).expect("the prompt");
             let tree: NestedNode = serde_json::from_value(parsed["root"].clone()).expect("its tree");
             let mut s = Surface::new("secret", SurfaceOptions::default());
-            assert!(s.set_nested(tree).issues.is_empty());
+            let issues = s.set_nested(tree).issues;
+            assert!(issues.is_empty(), "{issues:?}");
             for (k, v) in data.as_object().unwrap() {
                 s.set_data(&format!("/{k}"), Some(v.clone())).unwrap();
             }
