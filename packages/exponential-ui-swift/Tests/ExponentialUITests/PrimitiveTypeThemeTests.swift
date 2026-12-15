@@ -4,8 +4,7 @@ import SwiftUI
 import ExponentialUIPrimitives
 
 /// #EXP-2421: the painter hands the primitives the theme's sans and type
-/// scale, and draws the web's keyboard focus ring (3 pt, `ring` at 50 %; a
-/// destructive Button in `destructive` at 20 % light / 40 % dark).
+/// scale; #EDE-301: it draws the keyboard focus recipe (`FocusRecipe`).
 final class PrimitiveTypeThemeTests: XCTestCase {
     func testThemeFillsTheTypeScale() throws {
         let theme = try XCTUnwrap(ThemeHandle.builtin("exponential"))
@@ -19,12 +18,17 @@ final class PrimitiveTypeThemeTests: XCTestCase {
         XCTAssertEqual(t.type.semibold, theme.fontWeight("semibold"))
     }
 
-    func testFocusRingIsTheWebs() {
-        XCTAssertEqual(FocusRing.width, 3)
-        XCTAssertEqual(FocusRing.ringOpacity, 0.5)
-        XCTAssertEqual(FocusRing.color(ring: .blue, destructive: .red, ink: .white, destructiveButton: false, mode: .dark), Color.blue.opacity(0.5))
-        XCTAssertEqual(FocusRing.color(ring: nil, destructive: .red, ink: .white, destructiveButton: false, mode: .light), Color.white.opacity(0.5))
-        XCTAssertEqual(FocusRing.color(ring: .blue, destructive: .red, ink: .white, destructiveButton: true, mode: .light), Color.red.opacity(0.2))
-        XCTAssertEqual(FocusRing.color(ring: .blue, destructive: .red, ink: .white, destructiveButton: true, mode: .dark), Color.red.opacity(0.4))
+    /// #EDE-301: the recipe (fixtures/focus-ring.json): 1 pt of `ring` at
+    /// 1 pt outside, no opacity; 2 pt of `foreground` under high contrast.
+    func testFocusRingIsTheRecipe() {
+        let frame = CGRect(x: 20, y: 20, width: 120, height: 36)
+        XCTAssertEqual(FocusRecipe.outline(target: .button, origin: .keyboard, highContrast: false, frame: frame, radius: 8), .init(frame: CGRect(x: 18, y: 18, width: 124, height: 40), radius: 10, strokeWidth: 1, token: "ring"))
+        XCTAssertEqual(FocusRecipe.outline(target: .buttonDestructive, origin: .keyboard, highContrast: false, frame: frame, radius: 8)?.token, "destructive")
+        XCTAssertEqual(FocusRecipe.outline(target: .buttonDestructive, origin: .keyboard, highContrast: true, frame: frame, radius: 8), .init(frame: CGRect(x: 17, y: 17, width: 126, height: 42), radius: 11, strokeWidth: 2, token: "foreground"))
+        XCTAssertEqual(FocusRecipe.outline(target: .box, origin: .keyboard, highContrast: false, frame: frame, radius: 0)?.radius, 0)
+        XCTAssertNil(FocusRecipe.outline(target: .field, origin: .autofocus, highContrast: false, frame: frame, radius: 8))
+        XCTAssertNil(FocusRecipe.outline(target: .field, origin: .pointer, highContrast: false, frame: frame, radius: 8))
+        XCTAssertEqual(FocusRecipe.marker(target: .row, selected: true, rtl: true, frame: frame), .init(frame: CGRect(x: 137, y: 20, width: 3, height: 36), token: "primary"))
+        XCTAssertNil(FocusRecipe.marker(target: .box, selected: true, rtl: false, frame: frame))
     }
 }

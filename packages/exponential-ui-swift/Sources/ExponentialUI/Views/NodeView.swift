@@ -230,8 +230,13 @@ private struct NodeBody: View {
                 .modifier(ClipModifier(style: style, size: size))
         }
         .overlay {
-            if model.focusVisible(node.id), style.shadows.isEmpty {
-                FocusRing(style: style, size: size, color: FocusRing.color(ring: model.color("ring"), destructive: model.color("destructive"), ink: model.ink(index), destructiveButton: node.component == "Button" && node.part == nil && node.props.str("variant") == "destructive", mode: model.mode))
+            if let marker = FocusRecipe.marker(target: model.isRowRoot(node) ? .row : .box, selected: model.rowSelected(node), rtl: model.isRTL, frame: CGRect(origin: .zero, size: size)) {
+                RowMarker(marker: marker, shape: style.shape(size), color: model.color(marker.token) ?? model.ink(index))
+            }
+        }
+        .overlay {
+            if style.shadows.isEmpty, let outline = FocusRing.outline(node, model: model, style: style, size: size) {
+                FocusRing(style: style, size: size, outline: outline, color: model.color(outline.token) ?? model.ink(index), highContrast: model.highContrast)
             }
         }
     }
