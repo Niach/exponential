@@ -489,7 +489,7 @@ class AgentComposerViewModel @Inject constructor(
      * neither may be scoped to the picked issues.
      */
     val allIssues: StateFlow<List<IssueEntity>> =
-        dbFlow.scopedQuery(emptyList<IssueEntity>()) { it.issueDao().observeAll() }
+        dbFlow.scopedQuery(emptyList<IssueEntity>()) { it.issueDao().observeAllBrief() }
             .flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     private val allRelations: StateFlow<List<IssueRelationEntity>> =

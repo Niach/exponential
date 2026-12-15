@@ -180,7 +180,7 @@ class ChatViewModel @Inject constructor(
     /** The chat's linked issues, in the chat's order (the header chips). */
     val issues: StateFlow<List<IssueEntity>> = combine(
         dbFlow.scopedQuery(emptyList()) { it.sessionIssueDao().observeByRoot(rootId) },
-        dbFlow.scopedQuery(emptyList()) { it.issueDao().observeAll() },
+        dbFlow.scopedQuery(emptyList()) { it.issueDao().observeAllBrief() },
     ) { links, all ->
         val byId = all.associateBy { it.id }
         links.mapNotNull { byId[it.issueId] }
@@ -495,7 +495,8 @@ class ChatViewModel @Inject constructor(
         )
     }
 
-    private val allIssues = dbFlow.scopedQuery(emptyList()) { it.issueDao().observeAll() }
+    // #EXP-2793: descriptions cut (titles, chips, the `#` ranking only).
+    private val allIssues = dbFlow.scopedQuery(emptyList()) { it.issueDao().observeAllBrief() }
 
     /** EXP-1334: the `parent` relations a linked sub-issue folds by. */
     private val issueParents = dbFlow.scopedQuery(emptyList()) { it.issueRelationDao().observeAll() }

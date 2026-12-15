@@ -141,7 +141,13 @@ class ChatsViewModel @Inject constructor(
     private val digestMessagesById = sessionRows.map { rows ->
         // #ERR-35: a child's agent times fold to its newest (only a root's
         // are ever counted): the list's live messages drop ~5x.
-        digestCache.read(rows.map { it.id to it.digest }, children = rows.filter { it.parentId != null }.mapTo(HashSet()) { it.id })
+        // #EXP-2793: only the agent and app chats' rows read a whole digest;
+        // every other session keeps its waiting cards and title lines.
+        digestCache.read(
+            rows.map { it.id to it.digest },
+            children = rows.filter { it.parentId != null }.mapTo(HashSet()) { it.id },
+            whole = rows.filter { it.parentId == null && (it.agentId != null || it.appId != null) }.mapTo(HashSet()) { it.id },
+        )
     }
         .flowOn(Dispatchers.Default)
         .shareIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), replay = 1)
@@ -154,7 +160,7 @@ class ChatsViewModel @Inject constructor(
     private val inputs = combine(
         sessions,
         dbFlow.scopedQuery(emptyList()) { it.sessionIssueDao().observeAll() }.map { it.map(SessionTree::sessionIssue) },
-        dbFlow.scopedQuery(emptyList()) { it.issueDao().observeAll() }.map { issueCache.read(it) },
+        dbFlow.scopedQuery(emptyList()) { it.issueDao().observeAllBrief() }.map { issueCache.read(it) },
         // #EXP-1380 / session e4a04d22: the session DIGESTS (#EXP-1730:
         // `sessions.digest`), never the messages — every list row, preview,
         // unread count and bubble ring reads the server-kept digest turned
@@ -641,7 +647,7 @@ internal fun needsYouEntries(
 }
 
 /** The digests' card kinds a person acts on. */
-private val WAITING_KINDS = setOf("plan", "question", "ask")
+private val WAITING_KINDS = Chats.WAITING_CARD_KINDS
 
 /** The thing every chat menu call names (`Couldn't stop the chat`). */
 internal const val CHAT_THING = "the chat"

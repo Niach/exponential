@@ -188,7 +188,7 @@ class AppViewModel @Inject constructor(
         if (db == null || userId == null) flowOf(0)
         else combine(
             db.notificationDao().observeByUser(userId),
-            db.issueDao().observeAll(),
+            db.issueDao().observeAllBrief(),
         ) { notifications, issues -> inboxUnread(notifications, issues) }
     }.distinctUntilChanged()
         .flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, 0)

@@ -213,7 +213,7 @@ class InboxViewModel @Inject constructor(
             if (db == null || userId == null) flowOf(emptyList())
             else db.notificationDao().observeByUser(userId)
         }
-    private val issuesFlow = dbFlow.scopedQuery(emptyList()) { it.issueDao().observeAll() }
+    private val issuesFlow = dbFlow.scopedQuery(emptyList()) { it.issueDao().observeAllBrief() }
     // Teams resolve the issue-less rows' team names.
     private val teamsFlow = dbFlow.scopedQuery(emptyList()) { it.teamDao().observeAll() }
 

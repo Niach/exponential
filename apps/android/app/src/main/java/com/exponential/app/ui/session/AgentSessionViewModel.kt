@@ -449,7 +449,7 @@ class AgentSessionViewModel @AssistedInject constructor(
             } else {
                 combine(
                     dbFlow.scopedQuery(emptyList<SessionIssueEntity>()) { it.sessionIssueDao().observeByRoot(rootId) },
-                    dbFlow.scopedQuery(emptyList<IssueEntity>()) { it.issueDao().observeAll() },
+                    dbFlow.scopedQuery(emptyList<IssueEntity>()) { it.issueDao().observeAllBrief() },
                 ) { links, all ->
                     val byId = all.associateBy { it.id }
                     links.mapNotNull { byId[it.issueId] }
@@ -2007,7 +2007,7 @@ class AgentSessionViewModel @AssistedInject constructor(
                     dbFlow.scopedQuery(emptyList<SessionTree.Message>()) { db -> db.keyedMessages(db.messageDao().observeFirstTitleRowsByRoot(w.root)) }
                 val prsFlow: Flow<List<com.exponential.app.data.db.PullRequestEntity>> = if (w.pullRequests.isEmpty()) flowOf(emptyList()) else
                     dbFlow.scopedQuery(emptyList<com.exponential.app.data.db.PullRequestEntity>()) { it.pullRequestDao().observeByIds(w.pullRequests) }
-                val issuesFlow: Flow<List<IssueEntity>> = dbFlow.scopedQuery(emptyList<IssueEntity>()) { it.issueDao().observeAll() }
+                val issuesFlow: Flow<List<IssueEntity>> = dbFlow.scopedQuery(emptyList<IssueEntity>()) { it.issueDao().observeAllBrief() }
                 // #EXP-2462: every team's statuses: a watched issue resolves against ITS OWN team.
                 val statusesFlow: Flow<List<com.exponential.app.data.db.IssueStatusEntity>> = if (w.issues.isEmpty()) flowOf(emptyList()) else
                     dbFlow.scopedQuery(emptyList<com.exponential.app.data.db.IssueStatusEntity>()) { it.issueStatusDao().observeAll() }

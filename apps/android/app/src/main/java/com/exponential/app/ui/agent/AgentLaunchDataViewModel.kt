@@ -226,7 +226,7 @@ class AgentLaunchDataViewModel @Inject constructor(
     val pullRequestOptions: StateFlow<List<StartPullRequestOption>> = combine(
         dbFlow.scopedQuery(emptyList()) { it.pullRequestDao().observeAll() },
         dbFlow.scopedQuery(emptyList()) { it.pullRequestIssueDao().observeAll() },
-        dbFlow.scopedQuery(emptyList()) { it.issueDao().observeAll() },
+        dbFlow.scopedQuery(emptyList()) { it.issueDao().observeAllBrief() },
         teamId,
     ) { prs, links, issues, teamId ->
         if (teamId == null) emptyList() else buildPullRequestOptions(prs, links, issues, teamId)
