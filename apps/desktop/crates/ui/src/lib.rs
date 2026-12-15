@@ -350,6 +350,9 @@ mod work_header;
 mod agent_account_actions;
 mod undocked_terminal;
 mod update;
+// #EDE-293: eDE's component from the package restarts onto the package's upgrades.
+#[cfg(target_os = "linux")]
+mod package_update;
 mod user_avatar;
 mod window_frame;
 mod window_hooks;

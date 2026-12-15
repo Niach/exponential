@@ -5,7 +5,10 @@
 # Installs through setup.sh, then: every binary finds its libraries, the
 # factory documents validate, the theme bridge writes its files, the doctor
 # runs. On apt it first installs a stand-in for the 0.1.x `ede` package and
-# checks the upgrade (ede replaced, the remembered session renamed).
+# checks the upgrade (ede replaced, the remembered session renamed), and a
+# stand-in for an exponential-desktop from before #EDE-293 that still ships
+# /usr/bin/exponential-app: the file moves to the exponential-app package in
+# the same upgrade. Then the app's upgrade unit runs against the copy.
 set -eu
 . /etc/os-release
 echo "== $PRETTY_NAME"
@@ -18,6 +21,11 @@ case " ${ID:-} ${ID_LIKE:-} " in
     echo /etc/pam.d/ede > "$old/DEBIAN/conffiles"; : > "$old/etc/pam.d/ede"; : > "$old/usr/bin/ede-compositor"
     dpkg-deb --build "$old" /tmp/ede.deb >/dev/null && dpkg -i /tmp/ede.deb >/dev/null
     mkdir -p /var/lib/AccountsService/users && printf '[User]\nSession=ede\n' > /var/lib/AccountsService/users/person
+    # #EDE-293: an exponential-desktop of before the split, its app inside.
+    split="$(mktemp -d)"; mkdir -p "$split/DEBIAN" "$split/usr/bin"
+    printf 'Package: exponential-desktop\nVersion: 0.0.1-1\nArchitecture: amd64\nMaintainer: x <x@x>\nDescription: stand-in\n stand-in\n' > "$split/DEBIAN/control"
+    printf '#!/bin/sh\necho old\n' > "$split/usr/bin/exponential-app"; chmod 755 "$split/usr/bin/exponential-app"
+    dpkg-deb --build "$split" /tmp/exponential-desktop-old.deb >/dev/null && dpkg -i /tmp/exponential-desktop-old.deb >/dev/null
     ;;
   *" fedora "*) dnf install -y -q curl gnupg2 >/dev/null ;;
   *" arch "*) pacman-key --init >/dev/null 2>&1; pacman -Syu --noconfirm --needed curl gnupg >/dev/null ;;
@@ -39,6 +47,27 @@ test -f /etc/pam.d/exponential-desktop
 test -f /usr/lib/systemd/system/exponential-space-guard.service
 test -L /usr/lib/systemd/system/sockets.target.wants/exponential-space-guard.socket
 exponential-compositor doctor || true
+# #EDE-293: the app is its own package, with its upgrade (no arguments).
+test -s /usr/share/exponential-app/version
+test -x /usr/libexec/exponential-app-upgrade
+test -f /usr/lib/systemd/system/exponential-app-upgrade.service
+test -f /usr/share/polkit-1/rules.d/50-exponential-app-upgrade.rules
+if /usr/libexec/exponential-app-upgrade now 2>/dev/null; then echo "the upgrade took an argument" >&2; exit 1; fi
+if command -v dpkg >/dev/null 2>&1; then
+  test "$(dpkg -S /usr/bin/exponential-app | cut -d: -f1)" = exponential-app
+  test -L /usr/lib/systemd/system/timers.target.wants/exponential-app-upgrade.timer
+  if grep -q 'echo old' /usr/bin/exponential-app; then echo "the old exponential-desktop's app is still there" >&2; exit 1; fi
+  # The unit's run against this copy (exponential-repo pointed the source at the host).
+  sed -i "s|^URIs: .*|URIs: $EXPONENTIAL_PKG_URL/apt|" /etc/apt/sources.list.d/exponential.sources
+  /usr/libexec/exponential-app-upgrade | tee /tmp/app-upgrade.txt
+  grep -q '^exponential-app-upgrade: up to date' /tmp/app-upgrade.txt
+elif command -v rpm >/dev/null 2>&1 && ! command -v pacman >/dev/null 2>&1; then
+  test "$(rpm -qf --qf '%{NAME}' /usr/bin/exponential-app)" = exponential-app
+  test -L /usr/lib/systemd/system/timers.target.wants/exponential-app-upgrade.timer
+else
+  test "$(pacman -Qoq /usr/bin/exponential-app)" = exponential-app
+  test ! -e /usr/lib/systemd/system/timers.target.wants/exponential-app-upgrade.timer
+fi
 if command -v dpkg >/dev/null 2>&1; then
   if dpkg-query -W -f '${Status}' ede 2>/dev/null | grep -q 'ok installed'; then echo "ede is still installed" >&2; exit 1; fi
   grep -q '^Session=exponential$' /var/lib/AccountsService/users/person
