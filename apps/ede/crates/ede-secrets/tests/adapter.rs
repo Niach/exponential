@@ -5,7 +5,7 @@ use std::{collections::BTreeMap, sync::Mutex};
 
 use ede_secrets::{
     adapter::*,
-    policy::{testing, ClearedAction, Consumer, Destination, ItemRef, Redeemed},
+    policy::{testing, ClearedAction, Consumer, Destination, ItemRef},
 };
 
 /// An in-memory backend: items with a value each, a fixed channel and
@@ -83,21 +83,22 @@ impl Adapter for Memory {
     }
 }
 
-fn redeemed(backend: &str, id: &str, action: ClearedAction) -> Redeemed {
-    testing::redeemed(ItemRef { backend: BackendId(backend.into()), id: ItemId(id.into()) }, action, Destination::Pipe)
+fn item(backend: &str, id: &str) -> ItemRef {
+    ItemRef { backend: BackendId(backend.into()), id: ItemId(id.into()) }
 }
 
 /// A handover for calling an adapter directly (its own tests).
 fn cleared(backend: &str, id: &str, action: ClearedAction) -> Handover {
-    testing::handover(redeemed(backend, id, action))
+    testing::handover(testing::person(), item(backend, id), action, Destination::Pipe)
 }
 
 fn use_(id: &str, op: UseOp) -> Handover {
     cleared("vault", id, ClearedAction::Use(op))
 }
 
-fn red(id: &str, op: UseOp) -> Redeemed {
-    redeemed("vault", id, ClearedAction::Use(op))
+/// The registry's use, as the policy's handover calls it.
+fn via(registry: &Registry, consumer: Consumer, backend: &str, id: &str, action: ClearedAction, destination: Destination, sink: &mut dyn Sink) -> Result<(), AdapterError> {
+    testing::registry_use(registry, consumer, item(backend, id), action, destination, sink)
 }
 
 struct Collect(Vec<(Field, Secret)>);
@@ -199,10 +200,11 @@ fn the_registry_picks_the_safest_adapter_with_the_capability() {
     assert_eq!(registry.for_backend(&vault).count(), 3);
 
     let mut sink = Collect(Vec::new());
-    registry.use_item(red("e1", UseOp::Login), &mut sink).unwrap();
+    let person = testing::person;
+    via(&registry, person(), "vault", "e1", ClearedAction::Use(UseOp::Login), Destination::Pipe, &mut sink).unwrap();
     assert_eq!(sink.0.len(), 1);
-    assert_eq!(registry.use_item(redeemed("gpg", "k1", ClearedAction::Use(UseOp::Login)), &mut sink), Err(AdapterError::Unsupported(Capability::UseLogin)));
-    assert_eq!(registry.sign(red("k1", UseOp::Login)), Err(AdapterError::Unsupported(Capability::Sign)));
+    assert_eq!(via(&registry, person(), "gpg", "k1", ClearedAction::Use(UseOp::Login), Destination::Pipe, &mut sink), Err(AdapterError::Unsupported(Capability::UseLogin)));
+    assert_eq!(testing::registry_sign(&registry, person(), item("vault", "k1"), ClearedAction::Use(UseOp::Login)), Err(AdapterError::Unsupported(Capability::Sign)));
     // What the registry shows cannot use or sign: an AdapterView has no such call.
     assert_eq!(registry.adapters().map(|a| a.info().name).count(), 4);
 }
@@ -213,16 +215,14 @@ fn the_registry_hands_over_to_the_named_sink_and_sealed_to_agents() {
     registry.add(Box::new(Memory::new("vault", "wrapper", ValueChannel::Clipboard, &[Capability::UseLogin, Capability::Sign])));
     let mut sink = Collect(Vec::new());
     // A sink for another destination.
-    let fill = testing::redeemed(ItemRef { backend: BackendId("vault".into()), id: ItemId("e1".into()) }, ClearedAction::Use(UseOp::Login), Destination::Fill { space: 2, field: "login.password".into() });
-    assert_eq!(registry.use_item(fill, &mut sink), Err(AdapterError::WrongSink));
+    let fill = Destination::Fill { space: 2, field: "login.password".into() };
+    assert_eq!(via(&registry, testing::person(), "vault", "e1", ClearedAction::Use(UseOp::Login), fill, &mut sink), Err(AdapterError::WrongSink));
     assert!(sink.0.is_empty());
     // The person may be served through the clipboard wrapper; an agent not.
-    registry.use_item(red("e1", UseOp::Login), &mut sink).unwrap();
+    via(&registry, testing::person(), "vault", "e1", ClearedAction::Use(UseOp::Login), Destination::Pipe, &mut sink).unwrap();
     let agent = Consumer::from_channel("session", Some("s1"), None).unwrap();
-    let for_agent = testing::redeemed_for(agent.clone(), ItemRef { backend: BackendId("vault".into()), id: ItemId("e1".into()) }, ClearedAction::Use(UseOp::Login), Destination::Pipe);
-    assert_eq!(registry.use_item(for_agent, &mut sink), Err(AdapterError::Unsupported(Capability::UseLogin)));
-    let sign = testing::redeemed_for(agent, ItemRef { backend: BackendId("vault".into()), id: ItemId("k1".into()) }, ClearedAction::Sign(b"x".to_vec()), Destination::Pipe);
-    assert_eq!(registry.sign(sign), Err(AdapterError::Unsupported(Capability::Sign)));
+    assert_eq!(via(&registry, agent.clone(), "vault", "e1", ClearedAction::Use(UseOp::Login), Destination::Pipe, &mut sink), Err(AdapterError::Unsupported(Capability::UseLogin)));
+    assert_eq!(testing::registry_sign(&registry, agent, item("vault", "k1"), ClearedAction::Sign(b"x".to_vec())), Err(AdapterError::Unsupported(Capability::Sign)));
     assert_eq!(sink.0.len(), 1);
 }
 

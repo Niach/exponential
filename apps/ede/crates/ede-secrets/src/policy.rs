@@ -29,20 +29,36 @@
 //!    [`crate::adapter::Registry::sign`] (and the [`crate::adapter::Adapter`]
 //!    calls under them) require.
 //!
-//! 5. [`Policy::redeem`] turns the [`Cleared`] into a [`Redeemed`] at the
-//!    moment of the handover (its deadline checked on the policy's clock);
-//!    only [`crate::adapter::Registry::use_item`] and
-//!    [`crate::adapter::Registry::sign`] take it, check the adapter's value
-//!    channel and the sink's destination, and pass it on to the adapter.
+//! 5. [`Policy::hand_over`] (or [`Policy::hand_over_sign`]) takes the
+//!    [`Cleared`] with the registry and the sink and, in one step under the
+//!    policy's lock, checks it once more (its deadline, the clock, the
+//!    session, the setting, the grant), lets the registry check the
+//!    adapter's value channel and the sink's destination, and hands the use
+//!    to the adapter. Nothing redeemed ever leaves the policy.
 //!
 //! **Time.** No clock is read here: every call takes a [`Now`]. Its `tick`
 //! (milliseconds of a monotonic clock that counts suspend and cannot be
 //! set, the boot-time clock) is what every lifetime, a prompt's expiry and
-//! a cleared use's deadline count on; a tick lower than the highest seen is
-//! read as the highest. Its `wall` only goes into log lines and the log's
-//! month files: a wall clock set ahead or back moves no limit. `once` and
-//! `session` grants and prompts live in memory only, so a restart (a new
-//! tick base) ends them.
+//! a cleared use's deadline count on. Its `wall` only goes into log lines
+//! and the log's month files: a wall clock set ahead or back moves no
+//! limit. A tick DISCONTINUITY (more than [`CLOCK_STEP`] ahead of the last
+//! tick, or behind it at all) ends every `once` and `session` grant, every
+//! open prompt and every cleared use not yet handed over, logs one
+//! `clock_jump` line, and the clock follows the new tick from there: a
+//! suspend costs a re-approval (the screen was locked anyway), a bogus
+//! value the same, once. The service sweeps every minute, well inside the
+//! step. Standing grants do not count on the tick at all (it restarts at
+//! boot). A FROZEN tick (one value repeated) is the caller's word and keeps
+//! everything alive: the tick's honesty is the caller's.
+//!
+//! **What stays the caller's** (the reviews confirmed these cannot be
+//! closed in this crate):
+//! - whoever hands the policy a store holds its [`StoreKey`] in effect: the
+//!   service must construct the stores itself and give them to nobody else;
+//! - an adapter's `value_channel` and a sink's `destination` are their own
+//!   claims;
+//! - `Consumer::from_channel("person", ..)`, the `spaces` passed with each
+//!   call, and the tick come from the service and are believed.
 //!
 //! **What a caller holding `person` can do without the [`SealedSeat`].**
 //! [`Consumer::from_channel`]`("person", ..)` is callable by any code in
@@ -55,7 +71,9 @@
 //! **What the prompt must still do itself.** Names are checked for hidden,
 //! blank and stacking characters ([`display_safe`]); look-alike letters from
 //! other scripts and right-to-left text cannot be judged here, so the
-//! prompt shows names in a font and direction that make them plain.
+//! prompt shows names in a font and direction that make them plain. Emoji
+//! and other symbols outside the Basic Multilingual Plane are refused or
+//! shown escaped: acceptable for names on a security prompt.
 //!
 //! The only I/O is the stores and the log sink behind their traits, and the
 //! OS random source for ids, nonces and the seat's key.
@@ -65,9 +83,10 @@ use std::{collections::BTreeSet, fmt};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest as _, Sha256};
+use unicode_general_category::{get_general_category, GeneralCategory};
 
 use crate::{
-    adapter::{BackendId, ItemId, ItemKind, UseOp},
+    adapter::{AdapterError, BackendId, ItemId, ItemKind, Registry, Signature, Sink, UseOp},
     audit::{Audit, Entry, LogFolder, LogItem, Outcome},
     grants::{Grant, GrantId, GrantStore, Holder, Lifetime, SettingsStore},
 };
@@ -80,6 +99,9 @@ pub const ONCE_TTL: u64 = 5 * 60;
 pub const SESSION_TTL: u64 = 8 * 60 * 60;
 /// How long a [`Cleared`] may wait for its handover.
 pub const CLEARED_TTL: u64 = 5;
+/// The largest step the tick may take between two calls (seconds); a larger
+/// one, or any step back, is a clock jump.
+pub const CLOCK_STEP: u64 = 10 * 60;
 /// Prompts one consumer may have open at once; more are denied.
 pub const MAX_PENDING: usize = 8;
 /// The longest id, field or name shown or accepted, in characters.
@@ -189,28 +211,48 @@ impl Consumer {
 
 /// True when `s` may be shown on the prompt and written to the log as is:
 /// not empty, at most [`MAX_TEXT`] characters, spaces only as single
-/// U+0020 between other characters, at most [`MAX_MARKS`] combining marks
-/// in a row, and none of: controls (Cc), format characters (Cf), line and
-/// paragraph separators (Zl, Zp), default-ignorable characters, private use
-/// (Co), noncharacters, any space but U+0020 (Zs), the braille blank, the
-/// combining overlays. Unassigned code points (Cn) other than the
-/// noncharacters are not judged: that needs the Unicode tables.
+/// U+0020 between other characters, no backslash (an escaped name and a
+/// typed one must never look alike), and none of: controls (Cc), format
+/// characters (Cf), unassigned code points (Cn), private use (Co),
+/// surrogates, line and paragraph separators (Zl, Zp), any space but U+0020
+/// (Zs), enclosing marks (Me), the combining overlays, the
+/// default-ignorable characters that are letters (Hangul fillers), the
+/// braille blank, U+FFFC, anything in planes 3–13, and anything outside the
+/// Basic Multilingual Plane that is not a letter or digit (emoji too) or is
+/// a mark. After each letter, digit, ASCII punctuation or space at most
+/// [`MAX_MARKS`] marks or other characters (non-ASCII punctuation and
+/// symbols) may follow. Categories come from the Unicode tables
+/// (`unicode-general-category`).
 pub fn display_safe(s: &str) -> bool {
     !s.is_empty() && s.chars().count() <= MAX_TEXT && unsafe_at(s).is_empty()
 }
 
-/// Combining marks allowed in a row.
+/// Marks or other characters allowed after a base.
 pub const MAX_MARKS: usize = 2;
+
+fn category(c: char) -> GeneralCategory {
+    get_general_category(c)
+}
+
+fn mark(c: char) -> bool {
+    matches!(category(c), GeneralCategory::NonspacingMark | GeneralCategory::SpacingMark | GeneralCategory::EnclosingMark)
+}
+
+/// A base: resets the count of what follows it.
+fn base(c: char) -> bool {
+    (c.is_alphanumeric() && !mark(c) && !jamo_tail(c)) || c.is_ascii_punctuation() || c == ' '
+}
 
 /// The positions (char indices) of the characters that make `s` unsafe.
 fn unsafe_at(s: &str) -> Vec<usize> {
     let chars: Vec<char> = s.chars().collect();
     let mut out = Vec::new();
-    let mut marks = 0;
+    let mut run = 0;
     for (i, &c) in chars.iter().enumerate() {
-        marks = if combining(c) { marks + 1 } else { 0 };
+        run = if base(c) { 0 } else { run + 1 };
         let space_wrong = c == ' ' && (i == 0 || i + 1 == chars.len() || chars[i - 1] == ' ');
-        if refused_char(c) || marks > MAX_MARKS || space_wrong {
+        let lone_jamo = jamo_tail(c) && !(i > 0 && jamo(chars[i - 1]));
+        if refused_char(c) || run > MAX_MARKS || space_wrong || lone_jamo {
             out.push(i);
         }
     }
@@ -222,89 +264,56 @@ fn in_ranges(c: char, ranges: &[(u32, u32)]) -> bool {
     ranges.iter().any(|(a, b)| (*a..=*b).contains(&u))
 }
 
+/// Hangul vowel and final jamo: invisible without a jamo before them.
+fn jamo_tail(c: char) -> bool {
+    in_ranges(c, &[(0x1160, 0x11FF), (0xD7B0, 0xD7FF)])
+}
+
+fn jamo(c: char) -> bool {
+    in_ranges(c, &[(0x1100, 0x11FF), (0xA960, 0xA97F), (0xD7B0, 0xD7FF)])
+}
+
 /// A character never shown as is.
 fn refused_char(c: char) -> bool {
-    // Cf, Zl, Zp and Default_Ignorable_Code_Point (Unicode 15).
-    const IGNORABLE_OR_FORMAT: &[(u32, u32)] = &[
-        (0x00AD, 0x00AD),
-        (0x034F, 0x034F),
-        (0x0600, 0x0605),
-        (0x061C, 0x061C),
-        (0x06DD, 0x06DD),
-        (0x070F, 0x070F),
-        (0x0890, 0x0891),
-        (0x08E2, 0x08E2),
-        (0x115F, 0x1160),
-        (0x17B4, 0x17B5),
-        (0x180B, 0x180F),
-        (0x200B, 0x200F),
-        (0x2028, 0x202E),
-        (0x2060, 0x206F),
-        (0x3164, 0x3164),
-        (0xFE00, 0xFE0F),
-        (0xFEFF, 0xFEFF),
-        (0xFFA0, 0xFFA0),
-        (0xFFF0, 0xFFFB),
-        (0x110BD, 0x110BD),
-        (0x110CD, 0x110CD),
-        (0x13430, 0x1343F),
-        (0x1BCA0, 0x1BCA3),
-        (0x1D173, 0x1D17A),
-        (0xE0000, 0xE0FFF),
-    ];
-    // Co.
-    const PRIVATE: &[(u32, u32)] = &[(0xE000, 0xF8FF), (0xF0000, 0xFFFFD), (0x100000, 0x10FFFD)];
-    // Zs but U+0020, and the braille blank.
-    const BLANK: &[(u32, u32)] = &[(0x00A0, 0x00A0), (0x1680, 0x1680), (0x2000, 0x200A), (0x202F, 0x202F), (0x205F, 0x205F), (0x2800, 0x2800), (0x3000, 0x3000)];
+    use GeneralCategory as G;
+    // Default-ignorable code points outside Cf/Mn (Hangul fillers and the
+    // like) and the variation selectors.
+    const IGNORABLE: &[(u32, u32)] = &[(0x034F, 0x034F), (0x115F, 0x115F), (0x17B4, 0x17B5), (0x180B, 0x180F), (0x3164, 0x3164), (0xFE00, 0xFE0F), (0xFFA0, 0xFFA0), (0xE0100, 0xE01EF)];
     // Combining overlays (strike-through and the like).
     const OVERLAY: &[(u32, u32)] = &[(0x0334, 0x0338), (0x20D2, 0x20D3), (0x20D8, 0x20DA), (0x20E5, 0x20E6), (0x20EA, 0x20EB)];
     let u = c as u32;
+    let refused_category = match category(c) {
+        G::Control | G::Format | G::Unassigned | G::PrivateUse | G::Surrogate | G::LineSeparator | G::ParagraphSeparator | G::EnclosingMark => true,
+        G::SpaceSeparator => c != ' ',
+        _ => false,
+    };
+    let far = (0x30000..=0xDFFFF).contains(&u) || (u > 0xFFFF && (!c.is_alphanumeric() || mark(c)));
     let nonchar = (0xFDD0..=0xFDEF).contains(&u) || (u & 0xFFFE) == 0xFFFE;
-    c.is_control() || nonchar || in_ranges(c, IGNORABLE_OR_FORMAT) || in_ranges(c, PRIVATE) || in_ranges(c, BLANK) || in_ranges(c, OVERLAY)
+    c == '\\' || c == '\u{2800}' || c == '\u{FFFC}' || refused_category || far || nonchar || in_ranges(c, IGNORABLE) || in_ranges(c, OVERLAY)
 }
 
-/// A combining mark of the blocks text is stacked with.
-fn combining(c: char) -> bool {
-    const MARKS: &[(u32, u32)] = &[
-        (0x0300, 0x036F),
-        (0x0483, 0x0489),
-        (0x0591, 0x05BD),
-        (0x05BF, 0x05C7),
-        (0x0610, 0x061A),
-        (0x064B, 0x065F),
-        (0x0670, 0x0670),
-        (0x06D6, 0x06ED),
-        (0x0E31, 0x0E3A),
-        (0x0E47, 0x0E4E),
-        (0x1AB0, 0x1AFF),
-        (0x1DC0, 0x1DFF),
-        (0x20D0, 0x20FF),
-        (0xFE20, 0xFE2F),
-    ];
-    in_ranges(c, MARKS)
-}
-
-/// `s` as the prompt and the log may show it: every unsafe character as
-/// `\u{…}`, cut at [`MAX_TEXT`] characters, an empty name as `(no name)`;
-/// and whether it had to be changed (the prompt marks it).
+/// `s` as the prompt and the log may show it: every unsafe character (a
+/// backslash too, as `\\`) as `\u{…}`, cut at [`MAX_TEXT`] characters, an
+/// empty name as `(no name)`; and whether it had to be changed (the prompt
+/// marks it).
 pub fn shown_text(s: &str) -> (String, bool) {
     if display_safe(s) {
         return (s.to_owned(), false);
     }
     let bad = unsafe_at(s);
     let mut out = String::new();
-    let mut n = 0;
-    for (i, c) in s.chars().enumerate() {
+    for (n, (i, c)) in s.chars().enumerate().enumerate() {
         if n >= MAX_TEXT {
             out.push('…');
             break;
         }
-        if bad.binary_search(&i).is_ok() {
+        if c == '\\' {
+            out.push_str("\\\\");
+        } else if bad.binary_search(&i).is_ok() {
             out.push_str(&format!("\\u{{{:x}}}", c as u32));
         } else {
             out.push(c);
         }
-        n += 1;
     }
     if out.is_empty() {
         out = "(no name)".into();
@@ -595,6 +604,8 @@ pub enum DenyReason {
     ScreenLocked,
     /// A grant's time ran out.
     Time,
+    /// The tick jumped: everything temporary ended.
+    ClockJump,
 }
 
 impl DenyReason {
@@ -633,6 +644,7 @@ impl DenyReason {
             Self::SessionEnded => "session_ended",
             Self::ScreenLocked => "screen_locked",
             Self::Time => "time",
+            Self::ClockJump => "clock_jump",
         }
     }
 }
@@ -857,18 +869,29 @@ compile_error!("ede-secrets: the `test-seam` feature is for this crate's tests o
 pub mod testing {
     use super::*;
 
-    /// The person's redeemed use.
-    pub fn redeemed(item: ItemRef, action: ClearedAction, destination: Destination) -> Redeemed {
-        redeemed_for(Consumer::person(), item, action, destination)
+    /// A redeemed use, for an adapter's own tests.
+    pub fn handover(consumer: Consumer, item: ItemRef, action: ClearedAction, destination: Destination) -> crate::adapter::Handover {
+        crate::adapter::Handover::new(Redeemed { consumer, item, action, destination })
     }
 
-    pub fn redeemed_for(consumer: Consumer, item: ItemRef, action: ClearedAction, destination: Destination) -> Redeemed {
-        Redeemed { consumer, item, action, destination }
+    /// The registry's use, as [`Policy::hand_over`] calls it.
+    pub fn registry_use(registry: &Registry, consumer: Consumer, item: ItemRef, action: ClearedAction, destination: Destination, sink: &mut dyn Sink) -> Result<(), AdapterError> {
+        registry.use_item(Redeemed { consumer, item, action, destination }, sink)
     }
 
-    /// A handover as the registry makes it, for an adapter's own tests.
-    pub fn handover(redeemed: Redeemed) -> crate::adapter::Handover {
-        crate::adapter::Handover::new(redeemed)
+    /// The registry's signature, as [`Policy::hand_over_sign`] calls it.
+    pub fn registry_sign(registry: &Registry, consumer: Consumer, item: ItemRef, action: ClearedAction) -> Result<Signature, AdapterError> {
+        registry.sign(Redeemed { consumer, item, action, destination: Destination::Pipe })
+    }
+
+    /// The person, without a channel (adapter tests).
+    pub fn person() -> Consumer {
+        Consumer::person()
+    }
+
+    /// The generic log open, any sink and head (tests).
+    pub fn audit_open(sink: Box<dyn crate::audit::AuditSink>, head: Box<dyn crate::audit::HeadStore>, wall: UnixTime) -> std::io::Result<Audit> {
+        Audit::open(sink, head, wall)
     }
 
     /// A planted standing grant, as a same-user process editing the file
@@ -931,9 +954,11 @@ pub enum ClearedAction {
 }
 
 /// A use that passed [`Policy::confirm_use`]: checked again and logged.
-/// Only `confirm_use` makes one; it cannot be cloned; [`Policy::redeem`]
-/// turns it into the [`Redeemed`] the registry takes, until `not_after`
-/// (the policy's tick, [`CLEARED_TTL`] after the check).
+/// Only `confirm_use` makes one; it cannot be cloned; only
+/// [`Policy::hand_over`] / [`Policy::hand_over_sign`] use it, until
+/// `not_after` (the policy's tick, [`CLEARED_TTL`] after the check) and
+/// before any clock jump or screen lock. The service builds the sink from
+/// [`Cleared::destination`].
 #[derive(Debug)]
 pub struct Cleared {
     consumer: Consumer,
@@ -941,14 +966,35 @@ pub struct Cleared {
     action: ClearedAction,
     destination: Destination,
     not_after: u64,
+    /// The policy's epoch: a clock jump or a screen lock moves it.
+    epoch: u64,
+    grant: GrantId,
+    lifetime: Lifetime,
 }
 
-/// A [`Cleared`] redeemed in time. Only [`Policy::redeem`] makes one; only
-/// [`crate::adapter::Registry::use_item`] and
-/// [`crate::adapter::Registry::sign`] take it, and they alone can hand it
-/// to an adapter. The service builds the sink from [`Redeemed::destination`].
+/// Why a handover did not happen.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum HandoverError {
+    /// The policy refused it (logged).
+    Denied(DenyReason),
+    /// The registry or the adapter could not.
+    Adapter(AdapterError),
+}
+
+impl fmt::Display for HandoverError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Denied(r) => write!(f, "denied: {r}"),
+            Self::Adapter(e) => e.fmt(f),
+        }
+    }
+}
+
+impl std::error::Error for HandoverError {}
+
+/// A [`Cleared`] redeemed in time, inside the policy's handover only.
 #[derive(Debug)]
-pub struct Redeemed {
+pub(crate) struct Redeemed {
     consumer: Consumer,
     item: ItemRef,
     action: ClearedAction,
@@ -956,19 +1002,19 @@ pub struct Redeemed {
 }
 
 impl Redeemed {
-    pub fn consumer(&self) -> &Consumer {
+    pub(crate) fn consumer(&self) -> &Consumer {
         &self.consumer
     }
-    pub fn backend(&self) -> &BackendId {
+    pub(crate) fn backend(&self) -> &BackendId {
         &self.item.backend
     }
-    pub fn item(&self) -> &ItemId {
+    pub(crate) fn item(&self) -> &ItemId {
         &self.item.id
     }
-    pub fn action(&self) -> &ClearedAction {
+    pub(crate) fn action(&self) -> &ClearedAction {
         &self.action
     }
-    pub fn destination(&self) -> &Destination {
+    pub(crate) fn destination(&self) -> &Destination {
         &self.destination
     }
 }
@@ -1060,8 +1106,13 @@ pub struct Policy {
     tickets: Vec<Ticket>,
     /// Session trees reported ended: denied from then on.
     ended: BTreeSet<SessionId>,
-    /// The largest tick seen.
+    /// The last tick seen (after the first call).
     high: u64,
+    started: bool,
+    /// Moved by a clock jump and a screen lock: an older [`Cleared`] is void.
+    epoch: u64,
+    /// Why the epoch last moved.
+    epoch_reason: DenyReason,
     store_key: StoreKey,
 }
 
@@ -1074,7 +1125,7 @@ impl Policy {
         settings.claim(&store_key).map_err(|_| DenyReason::StoreUnavailable)?;
         standing.claim(&store_key).map_err(|_| DenyReason::StoreUnavailable)?;
         let key = random()?;
-        let policy = Self { catalog, settings, standing, audit, key, grants: Vec::new(), once: Vec::new(), tickets: Vec::new(), ended: BTreeSet::new(), high: 0, store_key };
+        let policy = Self { catalog, settings, standing, audit, key, grants: Vec::new(), once: Vec::new(), tickets: Vec::new(), ended: BTreeSet::new(), high: 0, started: false, epoch: 0, epoch_reason: DenyReason::ClockJump, store_key };
         Ok((policy, SealedSeat { key }))
     }
 
@@ -1082,10 +1133,24 @@ impl Policy {
         &self.audit
     }
 
-    /// `now` with its tick raised to the largest seen, remembered.
+    /// Follows the tick; a jump (more than [`CLOCK_STEP`] ahead, or back)
+    /// ends everything temporary first, with one `clock_jump` line.
     fn clock(&mut self, now: Now) -> Now {
-        self.high = self.high.max(now.tick);
-        Now { wall: now.wall, tick: self.high }
+        if self.started && (now.tick < self.high || now.tick - self.high > ticks(CLOCK_STEP)) {
+            let from = self.high;
+            self.grants.clear();
+            self.once.clear();
+            self.tickets.clear();
+            self.epoch += 1;
+            self.epoch_reason = DenyReason::ClockJump;
+            let mut entry = Entry::new(Outcome::ClockJump).reason(DenyReason::ClockJump);
+            entry.from_tick = Some(from);
+            entry.to_tick = Some(now.tick);
+            let _ = self.audit.record(entry, now);
+        }
+        self.started = true;
+        self.high = now.tick;
+        now
     }
 
     /// The `once` and `session` grants alive now, and the standing ones.
@@ -1188,7 +1253,9 @@ impl Policy {
             Destination::Fill { field, .. } => Some(field.clone()),
             _ => None,
         };
-        let grant = Grant { id, holder: Holder::of(&consumer), item: request.item.clone(), operations: BTreeSet::from([request.operation]), destination: request.destination.kind(), field, lifetime, created: now.wall, created_tick: now.tick };
+        // A standing grant does not count on the tick (it restarts at boot).
+        let created_tick = if lifetime == Lifetime::Standing { 0 } else { now.tick };
+        let grant = Grant { id, holder: Holder::of(&consumer), item: request.item.clone(), operations: BTreeSet::from([request.operation]), destination: request.destination.kind(), field, lifetime, created: now.wall, created_tick };
         // Logged first: a grant that is not logged is not made.
         self.audit.record(entry(Outcome::Approved).lifetime(lifetime).grant(id), now).map_err(|_| DenyReason::LogFailed)?;
         match lifetime {
@@ -1267,20 +1334,59 @@ impl Policy {
             Operation::Reveal => ClearedAction::Use(if item.kind == ItemKind::Totp { UseOp::Totp } else { UseOp::Login }),
             Operation::GrantCreate | Operation::GrantRevoke | Operation::SettingChange => unreachable!("decide never allows a managing operation"),
         };
-        Ok(Cleared { consumer, item: request.item, action, destination: request.destination, not_after: now.tick.saturating_add(ticks(CLEARED_TTL)) })
+        Ok(Cleared { consumer, item: request.item, action, destination: request.destination, not_after: now.tick.saturating_add(ticks(CLEARED_TTL)), epoch: self.epoch, grant: grant_id, lifetime })
     }
 
-    /// The handover's last check: a [`Cleared`] past its deadline on the
-    /// policy's tick is refused (and logged); in time, it becomes the
-    /// [`Redeemed`] the registry takes.
-    pub fn redeem(&mut self, cleared: Cleared, now: Now) -> Result<Redeemed, DenyReason> {
+    /// Hands a cleared use over: checked once more (no clock jump or screen
+    /// lock since, within [`CLEARED_TTL`], the session not ended, the item
+    /// there and not `never`, the grant not revoked), then the registry
+    /// checks the adapter's channel and the sink's destination and the
+    /// adapter delivers. All under the policy's `&mut self`.
+    pub fn hand_over(&mut self, cleared: Cleared, now: Now, registry: &Registry, sink: &mut dyn Sink) -> Result<(), HandoverError> {
+        let redeemed = self.redeem(cleared, now).map_err(HandoverError::Denied)?;
+        registry.use_item(redeemed, sink).map_err(HandoverError::Adapter)
+    }
+
+    /// [`Policy::hand_over`] for a signature.
+    pub fn hand_over_sign(&mut self, cleared: Cleared, now: Now, registry: &Registry) -> Result<Signature, HandoverError> {
+        let redeemed = self.redeem(cleared, now).map_err(HandoverError::Denied)?;
+        registry.sign(redeemed).map_err(HandoverError::Adapter)
+    }
+
+    /// The handover's last check (logged when refused).
+    pub(crate) fn redeem(&mut self, cleared: Cleared, now: Now) -> Result<Redeemed, DenyReason> {
         let now = self.clock(now);
-        let Cleared { consumer, item, action, destination, not_after } = cleared;
-        if now.tick > not_after {
-            let mut entry = Entry::new(Outcome::Denied).consumer(&consumer).destination(&destination).reason(DenyReason::GrantExpired);
+        let Cleared { consumer, item, action, destination, not_after, epoch, grant, lifetime } = cleared;
+        let check = || {
+            if epoch != self.epoch {
+                return Err(self.epoch_reason);
+            }
+            if now.tick > not_after {
+                return Err(DenyReason::GrantExpired);
+            }
+            if consumer.session().is_some_and(|s| self.ended.contains(s)) {
+                return Err(DenyReason::SessionEnded);
+            }
+            let current = self.catalog.item(&item).filter(|i| i.item == item).ok_or(DenyReason::ItemChanged)?;
+            if self.effective_setting(&current)? == Setting::Never {
+                return Err(DenyReason::SettingNever);
+            }
+            let present = match lifetime {
+                // Spent by confirm_use; nothing to look up.
+                Lifetime::Once => true,
+                Lifetime::Session => self.grants.iter().any(|g| g.id == grant),
+                Lifetime::Standing => self.standing.list().map_err(|_| DenyReason::StoreUnavailable)?.iter().any(|g| g.id == grant),
+            };
+            if !present {
+                return Err(DenyReason::Revoked);
+            }
+            Ok(())
+        };
+        if let Err(reason) = check() {
+            let mut entry = Entry::new(Outcome::Denied).consumer(&consumer).destination(&destination).reason(reason).lifetime(lifetime).grant(grant);
             entry.item = Some(LogItem { backend: item.backend.clone(), id: item.id.clone(), name: String::new() });
             let _ = self.audit.record(entry, now);
-            return Err(DenyReason::GrantExpired);
+            return Err(reason);
         }
         Ok(Redeemed { consumer, item, action, destination })
     }
@@ -1347,7 +1453,7 @@ impl Policy {
             }
             Change::CreateStanding { holder, item, operations, destination, field } => {
                 let id = GrantId(random()?);
-                let grant = Grant { id, holder: holder.clone(), item: item.clone(), operations: operations.clone(), destination: *destination, field: field.clone(), lifetime: Lifetime::Standing, created: now.wall, created_tick: now.tick };
+                let grant = Grant { id, holder: holder.clone(), item: item.clone(), operations: operations.clone(), destination: *destination, field: field.clone(), lifetime: Lifetime::Standing, created: now.wall, created_tick: 0 };
                 self.audit.record(entry(Outcome::Approved).lifetime(Lifetime::Standing).grant(id), now).map_err(|_| DenyReason::LogFailed)?;
                 self.standing.put(&self.store_key, grant).map_err(|_| DenyReason::StoreUnavailable)
             }
@@ -1409,7 +1515,12 @@ impl Policy {
                 let id = id.clone();
                 (Box::new(move |g: &Grant| g.holder == held), Box::new(move |t: &Ticket| t.consumer().session() == Some(&id)), DenyReason::SessionEnded)
             }
-            Event::ScreenLocked => (Box::new(|g: &Grant| g.lifetime != Lifetime::Standing), Box::new(|_: &Ticket| true), DenyReason::ScreenLocked),
+            Event::ScreenLocked => {
+                // Cleared uses not yet handed over end too.
+                self.epoch += 1;
+                self.epoch_reason = DenyReason::ScreenLocked;
+                (Box::new(|g: &Grant| g.lifetime != Lifetime::Standing), Box::new(|_: &Ticket| true), DenyReason::ScreenLocked)
+            }
         };
         let mut ended = Vec::new();
         for list in [&mut self.grants, &mut self.once] {

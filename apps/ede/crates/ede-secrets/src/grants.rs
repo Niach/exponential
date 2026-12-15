@@ -128,8 +128,10 @@ pub struct Grant {
     pub lifetime: Lifetime,
     /// Wall time it was made (shown and logged).
     pub created: UnixTime,
-    /// The policy's tick it was made at: its lifetime counts from here.
-    #[serde(default)]
+    /// The policy's tick it was made at: a `once` or `session` grant's
+    /// lifetime counts from here. Not kept for a standing grant (0): the tick
+    /// restarts at boot and a standing grant does not count on it.
+    #[serde(default, skip_serializing_if = "is_zero")]
     pub created_tick: u64,
 }
 
@@ -143,9 +145,13 @@ impl Grant {
         }
     }
 
-    /// Alive at `tick`; a tick before it was made is not.
+    /// Alive at `tick` (a standing grant always is); a tick before it was
+    /// made is not.
     pub fn live(&self, tick: u64) -> bool {
-        tick >= self.created_tick && self.expires_tick().is_none_or(|end| tick < end)
+        match self.expires_tick() {
+            None => true,
+            Some(end) => tick >= self.created_tick && tick < end,
+        }
     }
 
     /// It covers this use (ignoring time and settings).
@@ -174,6 +180,10 @@ impl Grant {
             _ => self.field.is_none(),
         }
     }
+}
+
+fn is_zero(n: &u64) -> bool {
+    *n == 0
 }
 
 /// Where the standing grants are kept. Anyone may read; only the holder of

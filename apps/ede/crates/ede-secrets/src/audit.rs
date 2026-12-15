@@ -18,7 +18,7 @@
 //! bytes (the first line ever: 64 zeros), and `seq`, one more than the
 //! previous line's. [`verify`] and [`verify_dir`] find a changed, removed or
 //! reordered line. A crash in the middle of a write leaves a partial last
-//! line (and a crash while recovering, another): [`Audit::open`] ends it
+//! line (and a crash while recovering, another): [`Audit::open_files`] ends it
 //! and writes ONE `recovered` line that says how many damaged lines precede
 //! it (`damaged`) and continues the chain from the last whole line; `verify`
 //! accepts exactly that pattern and nothing else.
@@ -27,7 +27,7 @@
 //! the newest month's file deleted, or the whole log emptied. The [`Head`]
 //! (last `seq` and hash) is kept somewhere else by a [`HeadStore`]; a file
 //! log needs one ([`Audit::open_files`] with a [`FileHead`] outside the log
-//! folder); [`Audit::open`] refuses a log that does not reach its head, and
+//! folder); [`Audit::open_files`] refuses a log that does not reach its head, and
 //! [`verify_dir`] with the head finds a cut or an emptied log.
 //!
 //! **What it cannot stop (design v4 §9).** A process of the person's user
@@ -67,6 +67,9 @@ pub enum Outcome {
     Expired,
     /// The log was opened after a crash left damaged lines (`damaged` = how many).
     Recovered,
+    /// The tick jumped (`from_tick`, `to_tick`): every temporary grant,
+    /// prompt and cleared use ended.
+    ClockJump,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -106,11 +109,14 @@ pub struct Entry {
     pub setting: Option<String>,
     /// A `fill` grant's field (grant lines).
     pub field: Option<String>,
+    /// A clock jump's ticks.
+    pub from_tick: Option<u64>,
+    pub to_tick: Option<u64>,
 }
 
 impl Entry {
     pub fn new(outcome: Outcome) -> Self {
-        Self { consumer: None, item: None, folder: None, operation: None, destination: None, readable: None, destination_kind: None, holder: None, outcome, reason: None, lifetime: None, ticket: None, grant: None, setting: None, field: None }
+        Self { consumer: None, item: None, folder: None, operation: None, destination: None, readable: None, destination_kind: None, holder: None, outcome, reason: None, lifetime: None, ticket: None, grant: None, setting: None, field: None, from_tick: None, to_tick: None }
     }
     pub fn consumer(mut self, c: &Consumer) -> Self {
         self.consumer = Some(c.clone());
@@ -171,6 +177,10 @@ pub struct LogLine {
     pub setting: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub field: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from_tick: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub to_tick: Option<u64>,
     /// A `recovered` line: how many damaged lines precede it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub damaged: Option<u64>,
@@ -332,6 +342,9 @@ pub struct Audit {
     head: Box<dyn HeadStore>,
     prev: String,
     seq: u64,
+    /// A head that could not be stored: every append is refused until the
+    /// log is opened again, so the head is never more than one line behind.
+    broken: bool,
 }
 
 #[derive(Debug)]
@@ -350,11 +363,17 @@ fn invalid(what: &str) -> io::Error {
 }
 
 impl Audit {
-    /// The file log with its file head (outside the log folder).
+    /// The file log with its file head (outside the log folder, checked
+    /// again here: a folder swapped for a symlink since `FileHead::open`
+    /// counts). A log with lines but no head is refused: only an empty log
+    /// folder is a first start.
     pub fn open_files(sink: FileSink, head: FileHead, wall: UnixTime) -> io::Result<Self> {
         let (d, l) = (fs::canonicalize(head.path().parent().unwrap_or(Path::new(".")))?, fs::canonicalize(sink.dir())?);
         if d.starts_with(&l) {
             return Err(io::Error::other("the head is inside the log folder"));
+        }
+        if head.load()?.is_none() && !sink.tail()?.lines.is_empty() {
+            return Err(invalid("the log has lines but its head is missing"));
         }
         Self::open(Box::new(sink), Box::new(head), wall)
     }
@@ -369,7 +388,7 @@ impl Audit {
     /// ONE `recovered` line at `wall`; a whole last line is never changed.
     /// The log must reach the head: its last whole line is the head, or the
     /// head is the whole line before it (a crash between line and head).
-    pub fn open(mut sink: Box<dyn AuditSink>, head: Box<dyn HeadStore>, wall: UnixTime) -> io::Result<Self> {
+    pub(crate) fn open(mut sink: Box<dyn AuditSink>, head: Box<dyn HeadStore>, wall: UnixTime) -> io::Result<Self> {
         let tail = sink.tail()?;
         let parsed: Vec<Option<LogLine>> = tail.lines.iter().map(|l| serde_json::from_str(l).ok()).collect();
         let damaged = parsed.iter().rev().take_while(|p| p.is_none()).count();
@@ -390,7 +409,7 @@ impl Audit {
         if !tail.complete && !tail.lines.is_empty() {
             sink.terminate()?;
         }
-        let mut audit = Self { sink, head, prev, seq };
+        let mut audit = Self { sink, head, prev, seq, broken: false };
         if damaged > 0 {
             audit.write(Entry::new(Outcome::Recovered), wall, Some(damaged as u64)).map_err(|e| e.0)?;
         }
@@ -422,9 +441,14 @@ impl Audit {
             destination_kind: entry.destination_kind,
             setting: entry.setting,
             field: entry.field,
+            from_tick: entry.from_tick,
+            to_tick: entry.to_tick,
             damaged,
             prev: self.prev.clone(),
         };
+        if self.broken {
+            return Err(AuditError(io::Error::other("the head could not be stored; reopen the log")));
+        }
         let text = serde_json::to_string(&line).map_err(|e| AuditError(io::Error::other(e)))?;
         if text.contains('\n') {
             return Err(AuditError(io::Error::other("a log line with a newline")));
@@ -432,7 +456,10 @@ impl Audit {
         self.sink.append(now, &text).map_err(AuditError)?;
         self.prev = line_hash(&text);
         self.seq += 1;
-        self.head.store(&Head { seq: line.seq, hash: self.prev.clone() }).map_err(AuditError)
+        self.head.store(&Head { seq: line.seq, hash: self.prev.clone() }).map_err(|e| {
+            self.broken = true;
+            AuditError(e)
+        })
     }
 }
 
@@ -469,7 +496,7 @@ pub fn verify<I: IntoIterator<Item = S>, S: AsRef<str>>(lines: I) -> Result<usiz
     chain(lines).map(|(n, _)| n)
 }
 
-/// [`verify`], and the log must reach `head` (see [`Audit::open`]): an
+/// [`verify`], and the log must reach `head` (see [`Audit::open_files`]): an
 /// emptied log, or one cut before its head, fails.
 pub fn verify_with_head<I: IntoIterator<Item = S>, S: AsRef<str>>(lines: I, head: &Head) -> Result<usize, VerifyError> {
     let (n, whole) = chain(lines)?;
@@ -572,7 +599,7 @@ pub const LOCK_FILE: &str = ".secrets-audit.lock";
 /// files in name order are the chain. One writer per folder: `open` takes
 /// an exclusive `flock` on [`LOCK_FILE`] for the sink's life; a second
 /// opener fails. After a failed write the sink refuses every append until
-/// it is opened again (and [`Audit::open`] recovers the tail).
+/// it is opened again (and [`Audit::open_files`] recovers the tail).
 pub struct FileSink {
     dir: PathBuf,
     broken: bool,

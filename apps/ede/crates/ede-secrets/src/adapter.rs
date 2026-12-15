@@ -12,10 +12,11 @@
 //! on drop and prints nothing.
 //!
 //! Neither [`Adapter::use_item`] nor [`Adapter::sign`] can be called without
-//! a [`Handover`], and only the [`Registry`] makes one: from the [`Redeemed`]
-//! that [`crate::policy::Policy::redeem`] returns (a [`Cleared`] from
-//! [`crate::policy::Policy::confirm_use`], in time), after checking the
-//! adapter's value channel and the sink's destination. It names the item
+//! a [`Handover`], and only the [`Registry`] makes one, inside
+//! [`crate::policy::Policy::hand_over`]: from a [`Cleared`] that
+//! [`crate::policy::Policy::confirm_use`] returned, checked once more by the
+//! policy, after the registry checked the adapter's value channel and the
+//! sink's destination. It names the item
 //! and the operation, so an adapter serves what was cleared and nothing
 //! else. Outside the registry an adapter is seen only through an
 //! [`AdapterView`], which cannot use or sign.
@@ -254,8 +255,8 @@ impl fmt::Debug for Secret {
 /// use before the adapter is called (no log line, no use).
 pub trait Sink {
     /// Where this sink delivers: the sink's OWN claim, which the registry
-    /// compares with the redeemed use's destination. The service builds each
-    /// sink from [`Redeemed::destination`]; a sink that claims one place and
+    /// compares with the cleared use's destination. The service builds each
+    /// sink from [`Cleared::destination`]; a sink that claims one place and
     /// delivers to another is the service's bug, not a check this crate can
     /// make.
     fn destination(&self) -> Destination;
@@ -469,8 +470,8 @@ impl Registry {
     /// backend and capability, to a sink that claims the redeemed
     /// destination. For anyone but the person only a `Sealed` adapter
     /// serves: a value that crosses a screen or the clipboard never goes to
-    /// an agent or a wrapper.
-    pub fn use_item(&self, redeemed: Redeemed, sink: &mut dyn Sink) -> Result<(), AdapterError> {
+    /// an agent or a wrapper. Called only by `Policy::hand_over`.
+    pub(crate) fn use_item(&self, redeemed: Redeemed, sink: &mut dyn Sink) -> Result<(), AdapterError> {
         let ClearedAction::Use(op) = redeemed.action() else {
             return Err(AdapterError::Unsupported(Capability::Sign));
         };
@@ -483,8 +484,8 @@ impl Registry {
     }
 
     /// Hands a redeemed signature to the adapter [`Registry::pick`] chooses,
-    /// on the same terms as [`Registry::use_item`].
-    pub fn sign(&self, redeemed: Redeemed) -> Result<Signature, AdapterError> {
+    /// on the same terms as `use_item`. Called only by `Policy::hand_over_sign`.
+    pub(crate) fn sign(&self, redeemed: Redeemed) -> Result<Signature, AdapterError> {
         if !matches!(redeemed.action(), ClearedAction::Sign(_)) {
             return Err(AdapterError::Unsupported(Capability::Sign));
         }

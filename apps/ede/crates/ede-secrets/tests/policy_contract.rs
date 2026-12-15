@@ -96,8 +96,19 @@ fn at(t: Now, seconds: i64) -> Now {
     Now::new(UnixTime((t.wall.0 as i64 + seconds) as u64), (t.tick as i64 + seconds * 1000) as u64)
 }
 
-fn grant_from(rig: &mut Rig, g: &Value, t: Now) {
+/// Moves the replay's clock to `to` the way the service does: a sweep at
+/// least every five minutes (the fixture's times only go forward).
+fn go(rig: &mut Rig, last: &mut Option<Now>, to: Now) {
+    if let Some(from) = *last {
+        assert!(to.tick >= from.tick, "the fixture's times go forward");
+        rig.walk(from, to);
+    }
+    *last = Some(to);
+}
+
+fn grant_from(rig: &mut Rig, g: &Value, t: Now, last: &mut Option<Now>) {
     let at = at(t, g["at"].as_i64().unwrap());
+    go(rig, last, at);
     let item = g["item"].as_str().unwrap();
     let operation = Operation::parse(g["operation"].as_str().unwrap()).unwrap();
     let destination: Destination = serde_json::from_value(g["destination"].clone()).unwrap();
@@ -167,14 +178,16 @@ fn decision_table() {
     for case in f["cases"].as_array().unwrap() {
         let name = case["name"].as_str().unwrap();
         let mut rig = Rig::new();
+        let mut last = None;
         for g in case["grants"].as_array().into_iter().flatten() {
-            grant_from(&mut rig, g, t);
+            grant_from(&mut rig, g, t, &mut last);
         }
         for s in case["settings"].as_array().into_iter().flatten() {
             testing::set_setting(&mut rig.settings, &serde_json::from_value(s["scope"].clone()).unwrap(), Some(serde_json::from_value(s["setting"].clone()).unwrap())).unwrap();
         }
         for e in case["events"].as_array().into_iter().flatten() {
             let at = at(t, e["at"].as_i64().unwrap());
+            go(&mut rig, &mut last, at);
             let event = match e["event"].as_str().unwrap() {
                 "screen_locked" => Event::ScreenLocked,
                 "session_ended" => Event::SessionEnded(SessionId(e["session"].as_str().unwrap().into())),
@@ -182,6 +195,7 @@ fn decision_table() {
             };
             rig.policy.on_event(event, at).unwrap();
         }
+        go(&mut rig, &mut last, t);
         let consumer = consumer_of(&case["consumer"]);
         let request = Request::parse(&case["request"]);
         let decision = match (&consumer, request) {

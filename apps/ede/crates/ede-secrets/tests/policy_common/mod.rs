@@ -9,7 +9,7 @@ use std::{
 
 use ede_secrets::{
     adapter::{BackendId, ItemId, ItemKind},
-    audit::{Audit, MemoryHead, MemorySink},
+    audit::{MemoryHead, MemorySink},
     grants::{MemoryGrants, MemorySettings},
     policy::*,
 };
@@ -75,7 +75,7 @@ impl Rig {
         let standing = MemoryGrants::default();
         let catalog = MemCatalog::from_fixture();
         let head = MemoryHead::default();
-        let audit = Audit::open(Box::new(log.clone()), Box::new(head.clone()), UnixTime(0)).unwrap();
+        let audit = testing::audit_open(Box::new(log.clone()), Box::new(head.clone()), UnixTime(0)).unwrap();
         let (policy, seat) = Policy::new(Box::new(catalog.clone()), Box::new(settings.clone()), Box::new(standing.clone()), audit).unwrap();
         Self { policy, seat, head, log, settings, standing, catalog }
     }
@@ -109,6 +109,17 @@ impl Rig {
         let prompt = self.policy.request_change(&person(), change, now).unwrap();
         let proof = self.seat.answered(&prompt, Answer::Change(true));
         self.policy.confirm_change(prompt.ticket, prompt.digest, true, proof, now).unwrap();
+    }
+
+    /// Time passing as the service sees it: a sweep at least every five
+    /// minutes (a larger step is a clock jump).
+    pub fn walk(&mut self, from: Now, to: Now) {
+        let mut at = from;
+        while at.tick + 300_000 < to.tick {
+            at = at.plus(300);
+            self.policy.sweep(at).unwrap();
+        }
+        self.policy.sweep(to).unwrap();
     }
 
     pub fn lines(&self) -> Vec<Value> {

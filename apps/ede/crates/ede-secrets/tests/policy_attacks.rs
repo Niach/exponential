@@ -158,6 +158,7 @@ fn a_session_grant_does_not_survive_lock_end_or_8_hours_even_mid_use() {
         let mut rig = Rig::new();
         let t = t0();
         rig.grant(&session("s1"), login("e1"), Choice::Session, t);
+        rig.walk(t, t.plus(SESSION_TTL - 1));
         let allowance = allowed(rig.policy.decide(&session("s1"), &own(), login("e1"), t.plus(SESSION_TTL - 1)));
         let at = t.plus(SESSION_TTL - 1);
         let confirm_at = match end {
@@ -371,19 +372,60 @@ fn a_stale_now_cannot_keep_a_grant_alive() {
     let mut rig = Rig::new();
     let t = t0();
     rig.grant(&session("s1"), login("e1"), Choice::Session, t);
+    rig.walk(t, t.plus(SESSION_TTL - 1));
     let allowance = allowed(rig.policy.decide(&session("s1"), &own(), login("e1"), t.plus(SESSION_TTL - 1)));
-    rig.policy.sweep(t.plus(SESSION_TTL)).unwrap();
-    // The caller passes an old now: the policy keeps the newest it saw.
-    assert!(rig.policy.confirm_use(allowance, &own(), t).is_err());
+    // The caller passes an old tick: a clock jump, which ends the grant.
+    assert_eq!(rig.policy.confirm_use(allowance, &own(), t).unwrap_err(), DenyReason::Revoked);
+    assert!(rig.lines().iter().any(|l| l["outcome"] == "clock_jump"));
     assert!(matches!(rig.policy.decide(&session("s1"), &own(), login("e1"), t), Decision::Ask { .. }));
-    // A confirm_use earlier than its decide reads the decide's time.
     let mut rig = Rig::new();
     rig.grant(&session("s1"), login("e1"), Choice::Session, t);
-    let allowance = allowed(rig.policy.decide(&session("s1"), &own(), login("e1"), t.plus(SESSION_TTL - 1)));
-    let cleared = rig.policy.confirm_use(allowance, &own(), t).unwrap();
-    // The limit counted on the decide's tick; the line has the wall time given.
-    assert_eq!(rig.last()["time"], audit::utc(t.wall));
-    assert_eq!(cleared.not_after(), t.plus(SESSION_TTL - 1 + CLEARED_TTL).tick);
+    let allowance = allowed(rig.policy.decide(&session("s1"), &own(), login("e1"), t.plus(60)));
+    let cleared = rig.policy.confirm_use(allowance, &own(), t.plus(61)).unwrap();
+    assert_eq!(cleared.not_after(), t.plus(61 + CLEARED_TTL).tick);
+}
+
+// R1: a tick discontinuity ends everything temporary, and the clock follows the tick after.
+#[test]
+fn a_tick_jump_ends_temporaries_and_the_clock_follows_again() {
+    let mut registry = Registry::new();
+    registry.add(Box::new(Fake));
+    for jump in [CLOCK_STEP + 1, 365 * 86_400] {
+        let mut rig = Rig::new();
+        let t = t0();
+        rig.grant(&session("s1"), login("e1"), Choice::Session, t);
+        rig.always_allow("k1", Operation::Sign, DestinationKind::Pipe, t);
+        let p = rig.ask(&session("s2"), login("e1"), t);
+        let once = rig.grant(&session("s3"), login("e1"), Choice::Once, t);
+        let cleared = rig.policy.confirm_use(once, &own(), t).unwrap();
+        // One far tick.
+        let far = Now::new(t.wall, t.plus(jump).tick);
+        rig.policy.sweep(far).unwrap();
+        let jumped = rig.lines().into_iter().filter(|l| l["outcome"] == "clock_jump").collect::<Vec<_>>();
+        assert_eq!(jumped.len(), 1);
+        assert_eq!(jumped[0]["from_tick"], t.tick);
+        assert_eq!(jumped[0]["to_tick"], far.tick);
+        assert!(rig.policy.grants(far).unwrap().iter().all(|g| g.lifetime == Lifetime::Standing));
+        assert!(rig.policy.pending().is_empty());
+        assert_eq!(rig.answer(&p, Choice::Once, far).unwrap_err(), DenyReason::UnknownTicket);
+        let mut sink = Keep(Vec::new());
+        assert_eq!(rig.policy.hand_over(cleared, far, &registry, &mut sink).unwrap_err(), HandoverError::Denied(DenyReason::ClockJump));
+        assert!(sink.0.is_empty());
+        // The standing grant stands.
+        allowed(rig.policy.decide(&session("s1"), &own(), sign("k1"), far));
+        // After the jump the clock follows the tick: a grant made now ends 8 h later.
+        rig.grant(&session("s1"), login("e1"), Choice::Session, far);
+        rig.walk(far, far.plus(SESSION_TTL - 1));
+        allowed(rig.policy.decide(&session("s1"), &own(), login("e1"), far.plus(SESSION_TTL - 1)));
+        rig.policy.sweep(far.plus(SESSION_TTL)).unwrap();
+        assert!(matches!(rig.policy.decide(&session("s1"), &own(), login("e1"), far.plus(SESSION_TTL)), Decision::Ask { .. }));
+    }
+    // A step within the bound is no jump.
+    let mut rig = Rig::new();
+    let t = t0();
+    rig.grant(&session("s1"), login("e1"), Choice::Session, t);
+    allowed(rig.policy.decide(&session("s1"), &own(), login("e1"), t.plus(CLOCK_STEP)));
+    assert!(rig.lines().iter().all(|l| l["outcome"] != "clock_jump"));
 }
 
 #[test]
@@ -483,9 +525,7 @@ fn no_public_type_prints_the_value_after_a_run() {
     let cleared = rig.policy.confirm_use(allowance, &own(), t).unwrap();
     printed.push(format!("{cleared:?} {:?} {:?}", cleared.action(), cleared.destination()));
     let mut sink = Keep(Vec::new());
-    let redeemed = rig.policy.redeem(cleared, t).unwrap();
-    printed.push(format!("{redeemed:?}"));
-    registry.use_item(redeemed, &mut sink).unwrap();
+    rig.policy.hand_over(cleared, t, &registry, &mut sink).unwrap();
     assert_eq!(sink.0[0].expose(), FAKE_VALUE, "the value did go through");
     printed.push(format!("{:?}", sink.0));
 
@@ -493,7 +533,7 @@ fn no_public_type_prints_the_value_after_a_run() {
     printed.push(format!("{decision:?}"));
     if let Decision::Allow { grant } = decision {
         let cleared = rig.policy.confirm_use(grant, &own(), t).unwrap();
-        let result = registry.use_item(rig.policy.redeem(cleared, t).unwrap(), &mut sink);
+        let result = rig.policy.hand_over(cleared, t, &registry, &mut sink);
         printed.push(format!("{result:?}"));
     }
     printed.push(format!("{:?} {}", DenyReason::LogFailed, DenyReason::RevealPersonOnly));
@@ -966,9 +1006,9 @@ fn a_head_three_lines_back_is_refused() {
     }
     let head = ede_secrets::audit::MemoryHead::default();
     *head.0.lock().unwrap() = Some(head_at(1));
-    assert!(Audit::open(Box::new(sink.clone()), Box::new(head.clone()), t.wall).is_err());
+    assert!(testing::audit_open(Box::new(sink.clone()), Box::new(head.clone()), t.wall).is_err());
     *head.0.lock().unwrap() = Some(head_at(2));
-    assert!(Audit::open(Box::new(sink), Box::new(head), t.wall).is_ok());
+    assert!(testing::audit_open(Box::new(sink), Box::new(head), t.wall).is_ok());
 }
 
 #[test]
@@ -1122,6 +1162,7 @@ fn a_wall_clock_set_ahead_or_back_moves_no_limit() {
     // The wall jumps a year ahead before the grant is made.
     rig.policy.sweep(ahead(t, 1)).unwrap();
     rig.grant(&session("s1"), login("e1"), Choice::Session, t);
+    rig.walk(t, t.plus(SESSION_TTL - 1));
     allowed(rig.policy.decide(&session("s1"), &own(), login("e1"), t.plus(SESSION_TTL - 1)));
     assert!(matches!(rig.policy.decide(&session("s1"), &own(), login("e1"), t.plus(SESSION_TTL)), Decision::Ask { .. }));
     // A prompt is not answerable 3 days later, whatever the wall says.
@@ -1139,34 +1180,64 @@ fn a_wall_clock_set_ahead_or_back_moves_no_limit() {
 }
 
 #[test]
-fn a_tick_gone_back_reads_as_the_highest_seen() {
+fn a_tick_gone_back_is_a_jump() {
     let mut rig = Rig::new();
     let t = t0();
-    rig.grant(&session("s1"), login("e1"), Choice::Session, t);
-    rig.policy.sweep(t.plus(SESSION_TTL)).unwrap();
+    rig.grant(&session("s1"), login("e1"), Choice::Session, t.plus(60));
     assert!(matches!(rig.policy.decide(&session("s1"), &own(), login("e1"), t), Decision::Ask { .. }));
+    assert_eq!(rig.lines().iter().filter(|l| l["outcome"] == "clock_jump").count(), 1);
 }
 
-// N4 and K28: a cleared use is redeemed in time, once, by the policy.
+// N4, K28, R3: a cleared use is handed over in time, by the policy, or not at all.
 #[test]
-fn a_cleared_use_is_redeemed_within_its_seconds_only() {
-    for (wait, ok) in [(0, true), (5, true), (6, false), (3600, false)] {
+fn a_cleared_use_is_handed_over_within_its_seconds_only() {
+    let mut registry = Registry::new();
+    registry.add(Box::new(Fake));
+    for (wait, ok) in [(0, true), (5, true), (6, false), (60, false)] {
         let mut rig = Rig::new();
         let t = t0();
         let allowance = rig.grant(&session("s1"), sign("k1"), Choice::Once, t);
         let cleared = rig.policy.confirm_use(allowance, &own(), t).unwrap();
-        assert_eq!(rig.policy.redeem(cleared, t.plus(wait)).is_ok(), ok, "after {wait} s");
+        assert_eq!(rig.policy.hand_over_sign(cleared, t.plus(wait), &registry).is_ok(), ok, "after {wait} s");
         if !ok {
             assert_eq!(rig.last()["reason"], "grant_expired");
         }
     }
-    // The deadline is the policy's tick: a stale tick after a later call does not help.
-    let mut rig = Rig::new();
-    let t = t0();
-    let allowance = rig.grant(&session("s1"), sign("k1"), Choice::Once, t);
-    let cleared = rig.policy.confirm_use(allowance, &own(), t).unwrap();
-    rig.policy.sweep(t.plus(60)).unwrap();
-    assert_eq!(rig.policy.redeem(cleared, t).unwrap_err(), DenyReason::GrantExpired);
+}
+
+#[test]
+fn a_cleared_use_does_not_outlive_a_lock_a_never_a_session_end_or_a_revoke() {
+    let mut registry = Registry::new();
+    registry.add(Box::new(Fake));
+    for case in 0..4 {
+        let mut rig = Rig::new();
+        let t = t0();
+        rig.grant(&session("s1"), login("e1"), Choice::Session, t);
+        let allowance = allowed(rig.policy.decide(&session("s1"), &own(), login("e1"), t));
+        let cleared = rig.policy.confirm_use(allowance, &own(), t).unwrap();
+        let expect = match case {
+            0 => {
+                rig.policy.on_event(Event::ScreenLocked, t).unwrap();
+                DenyReason::ScreenLocked
+            }
+            1 => {
+                rig.policy.set_never(&person(), Scope::Item { backend: BackendId("vault".into()), id: ItemId("e1".into()) }, t).unwrap();
+                DenyReason::SettingNever
+            }
+            2 => {
+                rig.policy.on_event(Event::SessionEnded(SessionId("s1".into())), t).unwrap();
+                DenyReason::SessionEnded
+            }
+            _ => {
+                let id = rig.policy.grants(t).unwrap()[0].id;
+                rig.policy.revoke(&person(), id, t).unwrap();
+                DenyReason::Revoked
+            }
+        };
+        let mut sink = Keep(Vec::new());
+        assert_eq!(rig.policy.hand_over(cleared, t, &registry, &mut sink).unwrap_err(), HandoverError::Denied(expect), "case {case}");
+        assert!(sink.0.is_empty());
+    }
 }
 
 // N5: what may be shown.
@@ -1293,4 +1364,168 @@ fn a_second_policy_over_the_same_stores_cannot_open() {
     let settings = FileSettings::open(tmp.path().join("settings.json")).unwrap();
     assert!(FileSettings::open(tmp.path().join("settings.json")).is_err());
     drop((grants, settings));
+}
+
+// R2: a standing grant does not count on the tick, which restarts at boot.
+#[test]
+fn a_standing_grant_survives_a_reboot() {
+    let mut rig = Rig::new();
+    let t = t0();
+    let fill = request("e1", Operation::UseLogin, Destination::Fill { space: 2, field: "login.password".into() });
+    rig.grant(&package("aaaa1111"), fill.clone(), Choice::Standing, t);
+    let stored = rig.standing.list().unwrap()[0].clone();
+    assert!(serde_json::to_value(&stored).unwrap().get("created_tick").is_none(), "no tick kept for a standing grant");
+    // A fresh boot: the tick starts small, far below the one it was made at.
+    let rebooted = Now::new(t.wall.plus(3600), 5_000);
+    allowed(rig.policy.decide(&package("aaaa1111"), &own(), fill, rebooted));
+}
+
+// R4: what may be shown, by exclusion.
+#[test]
+fn display_safe_refuses_stacking_enclosing_invisible_and_far_characters() {
+    let stack = |m: char| format!("a{}", m.to_string().repeat(40));
+    for m in ['\u{0F72}', '\u{08EA}', '\u{0EC8}', '\u{0951}', '\u{1CD0}', '\u{2DE0}', '\u{3099}', '\u{1D165}'] {
+        assert!(!display_safe(&stack(m)), "{m:?}");
+    }
+    let refused = ["a\u{A670}", "a\u{A672}", "a\u{1D167}", "a\u{20E0}\u{20E0}", "a\u{20DD}", "a\u{16FE4}", "a\u{1D159}", "a\u{13440}", "a\u{1DAA1}", "\u{11FF}", "a\u{11FF}", "a\u{FFFC}", "a\u{3FFFD}", "a\u{E1000}", "a\u{30000}", "a\u{1F600}", "Forge\\u{202e}", "a\\b"];
+    for r in refused {
+        assert!(!display_safe(r), "{r:?}");
+    }
+    // Two other characters after a base are fine; three are not.
+    assert!(display_safe("a\u{0F72}\u{0F72}") && !display_safe("a\u{0F72}\u{0F72}\u{0F72}"));
+    // Letters of other planes stay (CJK extension B), as do jamo after a jamo.
+    for ok in ["\u{20000}", "Forge – Work", "\u{1100}\u{1161}\u{11A8}", "e\u{0301}", "C++"] {
+        assert!(display_safe(ok), "{ok:?}");
+    }
+}
+
+#[test]
+fn a_typed_escape_never_looks_like_a_real_one() {
+    let (typed, m1) = shown_text("Forge\\u{202e}");
+    let (real, m2) = shown_text("Forge\u{202E}");
+    assert!(m1 && m2);
+    assert_eq!(real, "Forge\\u{202e}");
+    assert_eq!(typed, "Forge\\\\u{202e}");
+    assert_ne!(typed, real);
+    let mut rig = Rig::new();
+    rig.catalog.0.lock().unwrap().0.iter_mut().find(|i| i.item.id.0 == "e1").unwrap().name = "Forge\\u{202e}".into();
+    let p = rig.ask(&session("s1"), login("e1"), t0());
+    let PromptSubject::Use { item, .. } = &p.subject else { panic!() };
+    assert!(item.marked);
+    assert_eq!(item.name, "Forge\\\\u{202e}");
+}
+
+/// A head store that can be made to fail.
+#[derive(Clone, Default)]
+struct FlakyHead(std::sync::Arc<std::sync::Mutex<(Option<audit::Head>, bool)>>);
+
+impl audit::HeadStore for FlakyHead {
+    fn load(&self) -> std::io::Result<Option<audit::Head>> {
+        Ok(self.0.lock().unwrap().0.clone())
+    }
+    fn store(&mut self, head: &audit::Head) -> std::io::Result<()> {
+        let mut s = self.0.lock().unwrap();
+        if s.1 {
+            return Err(std::io::Error::other("the head's disk is gone"));
+        }
+        s.0 = Some(head.clone());
+        Ok(())
+    }
+}
+
+// R5: a failed head store stops the log until it is opened again.
+#[test]
+fn a_failing_head_store_stops_the_log_one_line_ahead_at_most() {
+    let t = t0();
+    let sink = MemorySink::default();
+    let head = FlakyHead::default();
+    let audit = testing::audit_open(Box::new(sink.clone()), Box::new(head.clone()), t.wall).unwrap();
+    let (mut policy, _) = Policy::new(Box::new(MemCatalog::from_fixture()), Box::new(MemorySettings::default()), Box::new(MemoryGrants::default()), audit).unwrap();
+    assert!(matches!(policy.decide(&session("s1"), &own(), login("e1"), t), Decision::Ask { .. }));
+    head.0.lock().unwrap().1 = true;
+    assert_eq!(denied(policy.decide(&session("s2"), &own(), login("e1"), t)), DenyReason::LogFailed);
+    head.0.lock().unwrap().1 = false;
+    assert_eq!(denied(policy.decide(&session("s3"), &own(), login("e1"), t)), DenyReason::LogFailed);
+    assert_eq!(policy.pending().len(), 1, "no prompt behind a line the head missed");
+    assert_eq!(sink.lines().len(), 2, "one line past the head, no more");
+    drop(policy);
+    // It opens again: the head is one line behind, which is allowed.
+    testing::audit_open(Box::new(sink), Box::new(head), t.wall).unwrap();
+}
+
+// R6: a log with lines and no head is not a first start.
+#[test]
+fn a_log_without_its_head_is_refused() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("log");
+    let head_dir = tmp.path().join("head");
+    let t = t0();
+    let open = || Audit::open_files(FileSink::open(&dir).unwrap(), FileHead::open(&head_dir, &dir).unwrap(), t.wall);
+    {
+        let (mut policy, _) = Policy::new(Box::new(MemCatalog::from_fixture()), Box::new(MemorySettings::default()), Box::new(MemoryGrants::default()), open().unwrap()).unwrap();
+        for s in ["s1", "s2", "s3", "s4"] {
+            policy.decide(&session(s), &own(), login("e1"), t);
+        }
+    }
+    fs::remove_file(head_dir.join(audit::HEAD_FILE)).unwrap();
+    let file = audit::log_files(&dir).unwrap().pop().unwrap();
+    let text = fs::read_to_string(&file).unwrap();
+    fs::write(&file, text.lines().take(1).map(|l| format!("{l}\n")).collect::<String>()).unwrap();
+    assert!(open().is_err());
+    // An empty log folder is a first start.
+    fs::write(&file, "").unwrap();
+    fs::remove_file(&file).unwrap();
+    open().unwrap();
+}
+
+// T08: the head folder swapped for a link into the log folder after FileHead::open.
+#[test]
+fn a_head_folder_swapped_for_a_link_into_the_log_is_refused() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("log");
+    let sink = FileSink::open(&dir).unwrap();
+    let head_dir = tmp.path().join("head");
+    let head = FileHead::open(&head_dir, &dir).unwrap();
+    fs::remove_dir(&head_dir).unwrap();
+    std::os::unix::fs::symlink(&dir, &head_dir).unwrap();
+    assert!(Audit::open_files(sink, head, t0().wall).is_err());
+}
+
+/// A sink that holds a fixed tail.
+struct TailOnly(audit::Tail);
+
+impl audit::AuditSink for TailOnly {
+    fn append(&mut self, _: UnixTime, _: &str) -> std::io::Result<()> {
+        Ok(())
+    }
+    fn tail(&self) -> std::io::Result<audit::Tail> {
+        Ok(self.0.clone())
+    }
+    fn terminate(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+// T16: only damaged lines in a tail that is not the whole log.
+#[test]
+fn a_tail_of_only_damaged_lines_is_refused_unless_it_is_the_whole_log() {
+    let head = || Box::new(FlakyHead::default());
+    let part = audit::Tail { lines: vec!["garbage".into(), "more".into()], complete: true, from_start: false };
+    assert!(testing::audit_open(Box::new(TailOnly(part)), head(), t0().wall).is_err());
+    let whole = audit::Tail { lines: vec!["garbage".into()], complete: true, from_start: true };
+    assert!(testing::audit_open(Box::new(TailOnly(whole)), head(), t0().wall).is_ok());
+}
+
+// T31: a change prompt expires like a use prompt.
+#[test]
+fn a_change_prompt_expires_after_its_minutes() {
+    let t = t0();
+    for (wait, ok) in [(TICKET_TTL - 1, true), (TICKET_TTL, false)] {
+        let mut rig = Rig::new();
+        let rule = Change::CreateStanding { holder: Holder::AnySession, item: item_ref("k1"), operations: [Operation::Sign].into(), destination: DestinationKind::Pipe, field: None };
+        let p = rig.policy.request_change(&person(), rule, t).unwrap();
+        assert_eq!(p.expires, t.plus(TICKET_TTL).wall);
+        let proof = rig.seat.answered(&p, Answer::Change(true));
+        assert_eq!(rig.policy.confirm_change(p.ticket, p.digest, true, proof, t.plus(wait)).is_ok(), ok, "after {wait} s");
+    }
 }

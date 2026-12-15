@@ -13,6 +13,8 @@ serde_json = "1"
 getrandom = "0.2"
 # `O_NOFOLLOW` for the log and the stores (already in this graph).
 libc = "0.2"
+# Unicode general categories for what the prompt may show (already in this graph).
+unicode-general-category = "1"
 # The backup's verification (already in this graph through smithay's deps).
 sha2 = "0.10"
 # A value's bytes are zeroed when it drops (already in this graph).
