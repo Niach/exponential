@@ -1,7 +1,6 @@
 import { useCallback } from "react"
 import { createFileRoute, useNavigate, useRouter } from "@tanstack/react-router"
-import { NEEDS_YOU_DEEP_LINK } from "@exp/domain-contract/needs-you"
-import { NEEDS_YOU_TITLE } from "@/lib/route-copy"
+import { NEEDS_YOU_DEEP_LINK, NEEDS_YOU_TITLE } from "@/lib/route-copy"
 import { FAB_CLEARANCE_CLASS, MobileDetailHeader, NeedsYouList, SkeletonRows, useIsMobile } from "@exp/ui"
 import { renderChatText } from "@/components/chat/chat-markdown"
 import { ChatTeamsScope } from "@/components/chat/chat-teams-scope"

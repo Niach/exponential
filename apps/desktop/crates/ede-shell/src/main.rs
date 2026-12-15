@@ -36,7 +36,9 @@
 //! `ede_alt_tab_select {window}` (#EDE-65: a hovered Alt-Tab tile),
 //! `ede_notify_open {id}`, `ede_notify_close {id, toast?}`, `ede_notify_action
 //! {id, key}`, `ede_notify_clear` (an inbox entry's id is `inbox:<id>`),
-//! `ede_needs_you_open {id}` (#EDE-65: both hand off to the Exponential app),
+//! `ede_needs_you_open {id}` (#EDE-65: both hand off to the Exponential app;
+//! #EXP-2779: the factory tray button opens the app's Needs you window, this
+//! and `ede_install` stay for a person's own document),
 //! `ede_tray {service, refresh?}`, `ede_tray_menu {service, id}`, `ede_panel_menu {value}`
 //! (#EDE-252: the start button's and the clock's context menus), `ede_open_document
 //! {name, page?}` (#EDE-214: Settings on `page`, #EDE-273 `~/settings/<page>`; open popups close),

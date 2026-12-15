@@ -1,6 +1,6 @@
 //! #EDE-65 the tray's Exponential half: every signed-in account's inbox
 //! merges into the bell next to the desktop's notifications, and Needs you
-//! (the plans, questions and PRs waiting on the person) shows as a tray
+//! (the plans and questions waiting on the person) shows as a tray
 //! button while anything waits. Both read the shell's OWN per-account
 //! stores ([`crate::accounts::Workspaces`]), across all of the account's
 //! teams, with the IDE's rules: the inbox's grouping and renderability
@@ -17,13 +17,13 @@
 use std::collections::{HashMap, HashSet};
 
 use domain::inbox_route::{inbox_row_target, InboxRowTarget};
-use domain::needs_you::{needs_you, NeedsYouInput, NeedsYouMessageInput, NeedsYouOpens, NeedsYouPullRequestInput, NeedsYouRow, NeedsYouSessionInput};
-use domain::rows::{AgentDefRow, Board, Issue, MessageRow, Notification, PullRequestRow, SessionIssueRow, SessionRow, Team};
+use domain::needs_you::{needs_you, NeedsYouInput, NeedsYouMessageInput, NeedsYouOpens, NeedsYouRow, NeedsYouSessionInput};
+use domain::rows::{AgentDefRow, Board, Issue, MessageRow, Notification, SessionIssueRow, SessionRow, Team};
 use serde::de::DeserializeOwned;
 use serde_json::{json, Value};
 
 /// The shapes the tray reads besides the switcher's (`accounts::SHAPES`).
-pub const SHAPES: &[&str] = &["notifications", "issues", "boards", "sessions", "session_issues", "agents", "pull_requests"];
+pub const SHAPES: &[&str] = &["notifications", "issues", "boards", "sessions", "session_issues", "agents"];
 
 /// Whether a delta on `shape` reads the tray again (at most once a second):
 /// its inbox, Needs you and the agent spaces' titles (#EDE-194: a rename,
@@ -67,7 +67,6 @@ pub struct AccountRows {
     pub sessions: Vec<SessionRow>,
     pub session_issues: Vec<SessionIssueRow>,
     pub agents: Vec<AgentDefRow>,
-    pub pull_requests: Vec<PullRequestRow>,
 }
 
 fn rows<T: DeserializeOwned>(store: &sync::store::ShapeStore, shape: &str) -> Vec<T> {
@@ -88,7 +87,6 @@ impl AccountRows {
             sessions: rows(store, "sessions"),
             session_issues: rows(store, "session_issues"),
             agents: rows(store, "agents"),
-            pull_requests: rows(store, "pull_requests"),
         }
     }
 }
@@ -117,8 +115,6 @@ pub fn session_link(session_id: &str, card: Option<(&str, NeedsYouOpens)>) -> St
             let opens = match opens {
                 NeedsYouOpens::Plan => "plan",
                 NeedsYouOpens::Card => "card",
-                NeedsYouOpens::Results => "results",
-                NeedsYouOpens::Chat => "chat",
             };
             format!("{base}?opens={opens}&message={message_id}")
         }
@@ -282,10 +278,9 @@ impl NeedsYouItem {
         let icon = match self.row.kind {
             domain::needs_you::NeedsYouKind::Plan => domain::waiting_cards::WAITING_CARDS.icons.plan.clone(),
             domain::needs_you::NeedsYouKind::Question => domain::waiting_cards::WAITING_CARDS.icons.question.clone(),
-            domain::needs_you::NeedsYouKind::Pr => "pr-open".to_string(),
         };
         // #EXP-2293: a plan row's meta = its counts line (`4 pages · 2
-        // questions`), else (nothing to count, a question, a PR) its age.
+        // questions`), else (nothing to count, a question) its age.
         let meta = if self.row.meta.is_empty() || self.row.kind != domain::needs_you::NeedsYouKind::Plan { &self.row.age } else { &self.row.meta };
         json!({"id": self.key(), "title": self.row.title, "subtitle": chat, "meta": meta, "icon": icon})
     }
@@ -336,8 +331,7 @@ pub fn space_sessions(rows: &AccountRows, wanted: &HashSet<String>, opener: &syn
 /// One account's Needs you, ONE read over every member team and the personal
 /// home (the Assistant's conversation), as the IDE's `rows_in_all_teams`: an
 /// ask mirrored into the Assistant's chat is one row with its origin.
-/// #EXP-2765: no held/stuck PR row (a PR waiting for a person is its
-/// server-posted question card, a plain `question` row); the installs
+/// #EXP-2776: never a PR; the installs
 /// waiting for approval are the app's keeper's, not here.
 pub fn needs_you_items(rows: &AccountRows, now_ms: i64) -> Vec<NeedsYouItem> {
     let agents: HashMap<&str, &AgentDefRow> = rows.agents.iter().map(|a| (a.id.as_str(), a)).collect();
@@ -378,7 +372,6 @@ pub fn needs_you_items(rows: &AccountRows, now_ms: i64) -> Vec<NeedsYouItem> {
             status: s.status.clone().unwrap_or_default(),
             agent_id: s.agent_id.clone(),
             user_id: s.user_id.clone(),
-            busy: s.busy,
         })
         .collect();
     let messages: Vec<NeedsYouMessageInput> = sessions
@@ -396,37 +389,17 @@ pub fn needs_you_items(rows: &AccountRows, now_ms: i64) -> Vec<NeedsYouItem> {
             card: m.card.clone(),
         })
         .collect();
-    // #EXP-1710: an `auto` team's PRs wait for nobody.
-    let pull_requests: Vec<NeedsYouPullRequestInput> = rows
-        .pull_requests
-        .iter()
-        .filter(|p| p.team_id.as_deref().and_then(|team| teams.get(team)).is_some_and(|team| team.merge_mode() != domain::contract::TEAM_MERGE_MODE_AUTO))
-        .map(|p| NeedsYouPullRequestInput {
-            id: p.id.clone(),
-            root_session_id: p.root_session_id.clone(),
-            number: p.number.unwrap_or_default(),
-            title: p.title.clone().unwrap_or_default(),
-            state: p.state.clone().unwrap_or_default(),
-            checks_state: p.checks_state.clone(),
-            base_pull_request_id: p.base_pull_request_id.clone(),
-            created_at: p.created_at.clone().unwrap_or_default(),
-        })
-        .collect();
     let input = NeedsYouInput {
         now: now_ms,
         me: me.map(str::to_string),
         sessions,
         messages,
-        pull_requests,
-        merge_mode: None,
         // #EXP-1990: the team agents' group chats count for every member.
         group_chat_ids: rows.agents.iter().filter_map(|a| a.group_chat_id.clone()).collect(),
     };
     let mut out: Vec<NeedsYouRow> = needs_you(&input);
     // #EXP-2293 (needs-you.json): a plan row's meta = its counts line.
     domain::decision_card::with_plan_counts(&mut out, &input.messages);
-    // needs-you.json: plans and questions on top, each group newest first.
-    out.sort_by_key(|row| (row.kind == domain::needs_you::NeedsYouKind::Pr, std::cmp::Reverse(ms(Some(&row.created_at)))));
     let team_of: HashMap<&str, &str> = rows.sessions.iter().filter_map(|s| Some((s.id.as_str(), teams.get(s.team_id.as_deref()?)?.name.as_str()))).collect();
     out.into_iter()
         // The Assistant's rows name no team.

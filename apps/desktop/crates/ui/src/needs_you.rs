@@ -1,53 +1,40 @@
 //! #FEED-191 NEEDS YOU (`fixtures/needs-you.json`, its `$comment` is the spec;
 //! web `packages/ui/src/needs-you.tsx` + `hooks/use-needs-you.ts`, iOS ExpCore
 //! NeedsYou.swift, Android domain/NeedsYou.kt): every plan and question waiting
-//! on the viewer and (#EXP-1699) every PR ready to merge. The model is
+//! on the viewer (#EXP-2776: never a PR). The model is
 //! `domain::needs_you::needs_you`, read ONCE over every member team's and the
-//! Assistant home's conversation DIGESTS (never a transcript: EXP-1380),
-//! sessions and pull requests; the rail shows the entry
-//! while a row exists, [`NeedsYouView`] the one reading column in the content
-//! card. A press opens the chat by the row's `opens`; an `approval`-mode ready
-//! PR row's press is THE status pill's Needs approval confirm (#EXP-1710).
-//!
-//! #EXP-2765: no stuck/held PR row any more (merge-train `stuckRow` no longer
-//! folds in here): a PR waiting for a person is its server-posted question
-//! card (merge-train.json HELD CARD), so it arrives as a plain `question` row.
+//! Assistant home's conversation DIGESTS (never a transcript: EXP-1380) and
+//! sessions; the rail shows the entry while a row exists, [`NeedsYouView`] the
+//! one reading column in the content card. #EXP-2779: every entry IS THE
+//! decision card, answered right there; its corner button opens the plan page
+//! or the chat that asked.
 
 use std::collections::HashMap;
 use std::rc::Rc;
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    div, px, AnyElement, App, ClickEvent, Entity, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
-    Render, ScrollHandle, SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, Window,
+    px, AnyElement, App, Entity, InteractiveElement as _, IntoElement, ParentElement as _,
+    Render, ScrollHandle, SharedString, Styled as _, Subscription, Window,
 };
-use gpui_component::{button::Button, h_flex, v_flex, ActiveTheme as _, Icon, Sizable as _};
+use gpui_component::{v_flex, Icon};
 use sync::Store;
 
 use domain::needs_you::{
-    needs_you, NeedsYouInput, NeedsYouKind, NeedsYouMessageInput, NeedsYouOpens, NeedsYouPullRequestInput, NeedsYouRow,
-    NeedsYouSessionInput, NEEDS_YOU,
+    needs_you, NeedsYouInput, NeedsYouKind, NeedsYouMessageInput, NeedsYouOpens, NeedsYouRow, NeedsYouSessionInput,
+    NEEDS_YOU,
 };
-use domain::merge_train::MERGE_TRAIN;
-use domain::waiting_cards::WAITING_CARDS;
+use domain::decision_card::DecisionKind;
+use domain::session_tree::SessionChatRow;
 
-use crate::controls::WebControl as _;
-use crate::icons::{registry, ExpIcon};
+use crate::decision_card::ListEntry;
+use crate::icons::registry;
+use crate::markdown::ImageCache;
 use crate::navigation::{nav_for_window, Navigation};
-use crate::user_avatar::{card_ground, with_team_mark, RowTeam};
+use crate::user_avatar::RowTeam;
 
 /// The page's reading column (the Chats page's, web `max-w-3xl`).
 const COLUMN_W: f32 = 768.;
-
-/// A row's leading glyph.
-const GLYPH_PX: f32 = 18.5;
-
-/// #EXP-2108: web md+ in px (its root is 18.5 px: `text-sm` 16.19, `text-xs`
-/// 13.88, `gap-3` / `px-3` 13.88, `py-2` 9.25); the IDE's rem is 14.
-const TITLE_PX: f32 = 16.1875;
-const TITLE_LINE_PX: f32 = 23.125;
-const LINE_PX: f32 = 13.875;
-const LINE_LINE_PX: f32 = 18.5;
 
 fn is_waiting_kind(card: Option<&serde_json::Value>) -> bool {
     matches!(card.and_then(|card| card.get("kind")).and_then(|kind| kind.as_str()), Some("plan" | "question" | "ask"))
@@ -82,7 +69,6 @@ fn session_share(session: &domain::rows::SessionRow, team_ids: &[String], me: Op
         status: session.status.clone().unwrap_or_default(),
         agent_id: session.agent_id.clone(),
         user_id: session.user_id.clone(),
-        busy: session.busy,
     };
     let _span = tracing::trace_span!("needs_you.waiting").entered();
     let waiting = crate::session_data::digest_messages_of(&[session], cx)
@@ -257,12 +243,10 @@ fn session_inputs(cx: &App) -> (Vec<NeedsYouSessionInput>, Vec<NeedsYouMessageIn
 }
 
 /// THE fold's input off the store, lent to `f`: the session list is the
-/// kept one (#PERF-3), the waiting cards read off the shares. The PRs are
-/// the `approval` teams' (#EXP-1710: an `auto` team's wait for nobody).
+/// kept one (#PERF-3), the waiting cards read off the shares.
 fn with_input<R>(now: i64, cx: &App, f: impl FnOnce(&NeedsYouInput) -> R) -> R {
     let me = crate::queries::active_account(cx).map(|account| account.user_id);
     shares_generation(me.as_deref(), cx);
-    let pull_requests = ready_pulls(cx);
     let group_chat_ids = crate::session_data::group_chat_ids(cx);
     let input = SHARES.with(|cache| {
         let cache = &mut *cache.borrow_mut();
@@ -273,50 +257,18 @@ fn with_input<R>(now: i64, cx: &App, f: impl FnOnce(&NeedsYouInput) -> R) -> R {
             .filter_map(|share| share.as_ref())
             .flat_map(|(_, waiting)| waiting.iter().cloned())
             .collect();
-        NeedsYouInput { now, me, sessions: std::mem::take(&mut cache.listed), messages, pull_requests, merge_mode: None, group_chat_ids }
+        NeedsYouInput { now, me, sessions: std::mem::take(&mut cache.listed), messages, group_chat_ids }
     });
     let answer = f(&input);
     SHARES.with(|cache| cache.borrow_mut().listed = input.sessions);
     answer
 }
 
-/// The PRs of the member teams whose merge mode is not `auto`.
-fn ready_pulls(cx: &App) -> Vec<NeedsYouPullRequestInput> {
-    merge_modes(cx)
-        .into_iter()
-        .filter(|(_, mode)| mode != domain::contract::TEAM_MERGE_MODE_AUTO)
-        .flat_map(|(team, _)| {
-            crate::session_data::team_pulls(&team, cx)
-                .iter()
-                .map(|pull| NeedsYouPullRequestInput {
-                    id: pull.id.clone(),
-                    root_session_id: pull.root_session_id.clone(),
-                    number: pull.number.unwrap_or_default(),
-                    title: pull.title.clone().unwrap_or_default(),
-                    state: pull.state.clone().unwrap_or_default(),
-                    checks_state: pull.checks_state.clone(),
-                    base_pull_request_id: pull.base_pull_request_id.clone(),
-                    created_at: pull.created_at.clone().unwrap_or_default(),
-                })
-                .collect::<Vec<_>>()
-        })
-        .collect()
-}
-
-/// Each member team and its merge mode.
-fn merge_modes(cx: &App) -> Vec<(String, String)> {
-    let Some(store) = Store::try_global(cx) else { return Vec::new() };
-    store.collections().teams_sorted(cx).into_iter().map(|team| (team.id.clone(), team.merge_mode().to_string())).collect()
-}
-
 #[derive(Clone, PartialEq, Eq)]
 struct RowsKey {
     /// The shares' generation (the sessions, the agents that name them, the
-    /// links and issues that title them), the PRs.
-    revisions: [u64; 2],
-    /// #PERF-10: each member team's merge mode (a rename of a team folds
-    /// nothing).
-    teams: Vec<(String, String)>,
+    /// links and issues that title them, the synced teams).
+    shares: u64,
     /// #EXP-1990: the team agents' group chats (an agent row naming one
     /// moves no share).
     group_chat_ids: Vec<String>,
@@ -334,25 +286,23 @@ impl gpui::Global for RowsMemo {}
 /// the Assistant's chat is one row with its origin), memoised per store
 /// change and minute: the rail asks every frame.
 pub(crate) fn rows_in_all_teams(cx: &mut App) -> Rc<Vec<NeedsYouRow>> {
-    let Some(store) = Store::try_global(cx) else {
+    if Store::try_global(cx).is_none() {
         return Rc::new(Vec::new());
-    };
-    let teams = merge_modes(cx);
-    let collections = store.collections();
+    }
     let now = crate::session_data::now_ms();
     // #PERF-3: a sessions write folds again only when it moved a share of
     // the input (a session's row as the fold reads it, its waiting cards).
     let me = crate::queries::active_account(cx).map(|account| account.user_id);
     let shares = tracing::trace_span!("needs_you.shares").in_scope(|| shares_generation(me.as_deref(), cx));
     let key = RowsKey {
-        revisions: [shares, collections.pull_requests.read(cx).revision()],
-        teams,
+        shares,
         group_chat_ids: crate::session_data::group_chat_ids(cx),
         minute: now / 60_000,
     };
     if let Some((cached, rows)) = &cx.default_global::<RowsMemo>().0 {
         if *cached == key {
-            return rows.clone();
+            let rows = rows.clone();
+            return still_waiting(rows, cx);
         }
     }
     let _span = tracing::trace_span!("needs_you.fold").entered();
@@ -363,7 +313,18 @@ pub(crate) fn rows_in_all_teams(cx: &mut App) -> Rc<Vec<NeedsYouRow>> {
         rows
     }));
     cx.global_mut::<RowsMemo>().0 = Some((key, rows.clone()));
-    rows
+    still_waiting(rows, cx)
+}
+
+/// needs-you.json LIST: a card whose full message is already answered is no
+/// row, whatever its digest still says (#EXP-2776: the digest can lag).
+fn still_waiting(rows: Rc<Vec<NeedsYouRow>>, cx: &App) -> Rc<Vec<NeedsYouRow>> {
+    let messages = Store::global(cx).collections().messages.read(cx);
+    let answered = |row: &NeedsYouRow| messages.get(&row.message_id).is_some_and(|message| message.answered_at.is_some());
+    if !rows.iter().any(answered) {
+        return rows;
+    }
+    Rc::new(rows.iter().filter(|row| !answered(row)).cloned().collect())
 }
 
 /// THE counts (`nav_badges::needs_you_counts`): the total (the rail's Needs
@@ -381,35 +342,8 @@ pub(crate) fn counts(cx: &mut App) -> domain::nav_badges::NeedsYouCounts {
     )
 }
 
-/// What a row's press does (#EXP-1710): an `approval`-mode ready PR row
-/// (`needs_you()` lists ready PRs only outside `auto` mode) asks THE status
-/// pill's Needs approval confirm; every other row opens by `opens`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum RowPress {
-    Open,
-    Approve,
-}
-
-pub(crate) fn row_press(row: &NeedsYouRow) -> RowPress {
-    if row.kind == NeedsYouKind::Pr {
-        RowPress::Approve
-    } else {
-        RowPress::Open
-    }
-}
-
-/// Press a row: Needs approval = THE pill's confirm (the plain or the stack
-/// confirm; Merge queues it, Cancel leaves the row), else [`open_row`].
-pub(crate) fn press_row(row: &NeedsYouRow, press: RowPress, window: &mut Window, cx: &mut App) {
-    match press {
-        RowPress::Approve => crate::pr_merge::ask_approve(&row.message_id, window, cx),
-        RowPress::Open => open_row(row, window, cx),
-    }
-}
-
 /// A press opens the chat by `opens` (needs-you.json): a plan = its Plan tab on
-/// that plan, a card = the Conversation scrolled to it (THE waiting chip's way),
-/// results = the Results tab (a PR's block), chat = the agent's chat.
+/// that plan, a card = the Conversation scrolled to it (THE waiting chip's way).
 pub(crate) fn open_row(row: &NeedsYouRow, window: &mut Window, cx: &mut App) {
     match row.opens {
         NeedsYouOpens::Plan => {
@@ -417,141 +351,73 @@ pub(crate) fn open_row(row: &NeedsYouRow, window: &mut Window, cx: &mut App) {
             return;
         }
         NeedsYouOpens::Card => crate::session_chat::request_chat_card(&row.root_id, &row.message_id, cx),
-        NeedsYouOpens::Results => crate::session_chat::request_chat_results(&row.root_id, cx),
-        NeedsYouOpens::Chat => {}
     }
     let screen = crate::navigation::session_screen_for(&row.root_id, cx);
     crate::navigation::navigate(window, cx, screen);
 }
 
-/// The leading glyph (waiting-cards.json `icons`; a PR's `pr-open`).
-pub(crate) fn row_glyph(kind: NeedsYouKind) -> ExpIcon {
-    let concept = match kind {
-        NeedsYouKind::Plan => WAITING_CARDS.icons.plan.as_str(),
-        NeedsYouKind::Question => WAITING_CARDS.icons.question.as_str(),
-        NeedsYouKind::Pr => "pr-open",
-    };
-    registry::concept_by_name(concept).unwrap_or(registry::NAV_NEEDS_YOU)
+/// One entry: its row and its whole card (`None` = not here: not synced yet,
+/// a private mirror, a locked one).
+pub(crate) struct Entry {
+    pub row: NeedsYouRow,
+    pub card: Option<SessionChatRow>,
+    pub team_id: Option<String>,
+    pub team: Option<RowTeam>,
 }
 
-/// Line 2: `chat`, then ` · meta` when set.
-pub(crate) fn second_line(row: &NeedsYouRow) -> String {
-    if row.meta.is_empty() {
-        row.chat.clone()
-    } else {
-        format!("{} · {}", row.chat, row.meta)
-    }
+/// The rows with their cards, each read by its own message.
+fn entries(rows: &[NeedsYouRow], cx: &mut App) -> Vec<Entry> {
+    let marks = crate::chats_view::team_marks(cx);
+    let messages = Store::global(cx).collections().messages.read(cx);
+    rows.iter()
+        .map(|row| {
+            let team_id = crate::session_data::session(&row.session_id, cx).and_then(|session| session.team_id);
+            Entry {
+                row: row.clone(),
+                card: messages.get(&row.message_id).and_then(domain::session_tree::ask_card_row),
+                team: crate::chats_view::row_team(&marks, team_id.as_deref()).cloned(),
+                team_id,
+            }
+        })
+        .collect()
 }
 
-/// THE row: THE inbox page's reading row (`list` density): the glyph in the
-/// needs-you tone hanging from the top, line 1 the title (medium, truncated) +
-/// the age muted trailing, line 2 the chat, muted, truncated. The caller hangs
-/// the press. `actions` = a plan's or question's Dismiss row, under line 2. `team` =
-/// its team's mark on the glyph (the list spans every team; the Assistant's
-/// rows wear none).
-pub(crate) fn needs_you_row(row: &NeedsYouRow, team: Option<&RowTeam>, actions: Option<AnyElement>, cx: &App) -> gpui::Stateful<gpui::Div> {
-    let theme = cx.theme();
-    crate::surface::flat_row()
-        .id(SharedString::from(format!("{}-{}", NEEDS_YOU.test_ids.row, row.message_id)))
-        .flex()
-        .w_full()
-        .min_w_0()
-        .items_start()
-        .gap(px(13.875))
-        .px(px(13.875))
-        .py(px(9.25))
-        .child(div().flex_shrink_0().mt(px(2.3125)).child(with_team_mark(
-            &row.message_id,
-            Icon::new(row_glyph(row.kind)).with_size(px(GLYPH_PX)).text_color(theme::tokens::YELLOW.to_hsla()),
-            GLYPH_PX,
-            team,
-            card_ground(),
-            cx,
-        )))
-        .child(
-            v_flex()
-                .flex_1()
-                .min_w_0()
-                .child(
-                    h_flex()
-                        .w_full()
-                        .min_w_0()
-                        .gap(px(9.25))
-                        .items_center()
-                        .child(
-                            div()
-                                .min_w_0()
-                                .truncate()
-                                .text_size(px(TITLE_PX))
-                                .line_height(px(TITLE_LINE_PX))
-                                .font_weight(FontWeight::MEDIUM)
-                                .text_color(theme.foreground)
-                                .child(SharedString::from(row.title.clone())),
-                        )
-                        .child(div().flex_1())
-                        .child(div().flex_shrink_0().pl(px(9.25)).text_size(px(LINE_PX)).line_height(px(LINE_LINE_PX)).text_color(theme.muted_foreground).child(SharedString::from(row.age.clone()))),
-                )
-                .child(div().mt(px(2.3125)).truncate().text_size(px(LINE_PX)).line_height(px(LINE_LINE_PX)).text_color(theme.muted_foreground).child(SharedString::from(second_line(row))))
-                .children(actions),
-        )
-}
-
-/// #FEED-298 (needs-you.json DISMISS): a plan's or question's ONE action in
-/// THE Button sm row (its test ids keep merge-train's `stuckRow` prefix for
-/// web parity): Dismiss (waiting-cards.json
-/// `copy.dismiss`), at once through THE answer path
-/// (`sessions.answer({messageId, dismissed: true})`). A press never opens
-/// the row.
-pub(crate) fn dismiss_action(message_id: &str) -> AnyElement {
-    let id = message_id.to_string();
-    h_flex()
-        .id(SharedString::from(format!("{}-{id}", MERGE_TRAIN.test_ids.stuck_row)))
-        .mt_2()
-        .flex_wrap()
-        .gap_2()
-        .child(
-            Button::new(SharedString::from(format!("{}-dismiss-{id}", MERGE_TRAIN.test_ids.stuck_row)))
-                .outline()
-                .web_sm()
-                .label(WAITING_CARDS.copy.dismiss.clone())
-                .on_click(move |_, _, cx| {
-                    cx.stop_propagation();
-                    crate::session_chat::dismiss_card(id.clone(), cx);
-                }),
-        )
-        .into_any_element()
-}
-
-/// A row's actions under its meta: a plan's or question's Dismiss; none
-/// for a ready PR row.
-pub(crate) fn row_actions(row: &NeedsYouRow) -> Option<AnyElement> {
-    (row.kind != NeedsYouKind::Pr).then(|| dismiss_action(&row.message_id))
-}
-
-/// THE list: one reading column of rows, else THE EmptyState.
-pub(crate) fn needs_you_list(
-    rows: &[NeedsYouRow],
-    team_of: &dyn Fn(&NeedsYouRow) -> Option<RowTeam>,
-    cx: &App,
-) -> AnyElement {
-    if rows.is_empty() {
+/// THE list (needs-you.json LIST): one reading column of THE decision cards,
+/// else THE EmptyState.
+pub(crate) fn needs_you_list(entries: Vec<Entry>, images: &Entity<ImageCache>, window: &Window, cx: &mut App) -> AnyElement {
+    if entries.is_empty() {
         return crate::controls::empty_state(Icon::new(registry::NAV_NEEDS_YOU), NEEDS_YOU.copy.empty.clone(), None, cx).into_any_element();
     }
-    let hover = cx.theme().list_hover;
-    v_flex()
-        .id(SharedString::from(NEEDS_YOU.test_ids.list.clone()))
-        .w_full()
-        .min_w_0()
-        .children(rows.iter().map(|row| {
-            let open = row.clone();
-            let press = row_press(row);
-            needs_you_row(row, team_of(row).as_ref(), row_actions(row), cx)
-                .cursor_pointer()
-                .hover(move |style| style.bg(hover))
-                .on_click(move |_: &ClickEvent, window: &mut Window, cx: &mut App| press_row(&open, press, window, cx))
+    let cards: Vec<AnyElement> = entries
+        .into_iter()
+        .map(|Entry { row, card, team_id, team }| {
+            let entry = ListEntry {
+                age: row.age.clone(),
+                lead: team.map(|team| crate::user_avatar::team_avatar_of(team.image, NEEDS_YOU.layout.team_mark)),
+                open: Rc::new({
+                    let row = row.clone();
+                    move |window: &mut Window, cx: &mut App| open_row(&row, window, cx)
+                }),
+            };
+            let card = match card {
+                Some(card) => {
+                    let text = crate::session_chat::ChatText::team(team_id.as_deref()).answering(true);
+                    crate::dock::sheet_host(|| crate::decision_card::list_card(&card, &row.chat, entry, &text, images, window, cx))
+                }
+                None => {
+                    let kind = if row.kind == NeedsYouKind::Plan { DecisionKind::Plan } else { DecisionKind::Question };
+                    crate::decision_card::list_shell(&row.message_id, kind, &row.title, &row.chat, entry, cx)
+                }
+            };
+            v_flex()
+                .id(SharedString::from(format!("{}-{}", NEEDS_YOU.test_ids.row, row.message_id)))
+                .w_full()
+                .min_w_0()
+                .child(card)
                 .into_any_element()
-        }))
-        .into_any_element()
+        })
+        .collect();
+    v_flex().id(SharedString::from(NEEDS_YOU.test_ids.list.clone())).w_full().min_w_0().gap(px(NEEDS_YOU.layout.gap)).children(cards).into_any_element()
 }
 
 /// THE page in the content card (no header, wide).
@@ -560,6 +426,8 @@ pub struct NeedsYouView {
     scroll: ScrollHandle,
     /// #EXP-1950: the installs waiting for approval, or this install waiting.
     install_trust: Entity<crate::install_approval::InstallTrustSurface>,
+    /// The cards' pictures.
+    images: Entity<ImageCache>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -570,7 +438,10 @@ impl NeedsYouView {
         subscriptions.extend(crate::session_data::observe_session_collections(cx));
         subscriptions.push(cx.observe_global::<crate::install_approval::InstallTrustTick>(|_, cx| cx.notify()));
         let install_trust = gpui::AppContext::new(cx, |cx| crate::install_approval::InstallTrustSurface::new(window, cx));
-        Self { nav, scroll: ScrollHandle::new(), install_trust, _subscriptions: subscriptions }
+        let transport = crate::queries::attachment_transport(cx);
+        let images = gpui::AppContext::new(cx, |_| ImageCache::new(transport));
+        subscriptions.push(cx.observe(&images, |_, _, cx| cx.notify()));
+        Self { nav, scroll: ScrollHandle::new(), install_trust, images, _subscriptions: subscriptions }
     }
 }
 
@@ -587,12 +458,10 @@ impl Render for NeedsYouView {
             crate::tab_probe::content("needs-you", window);
             // #EXP-2027: every member team's rows.
             let rows = rows_in_all_teams(cx);
-            let marks = crate::chats_view::team_marks(cx);
-            let team_of = |row: &NeedsYouRow| {
-                let team = crate::session_data::session(&row.session_id, cx).and_then(|session| session.team_id);
-                crate::chats_view::row_team(&marks, team.as_deref()).cloned()
-            };
-            (!(rows.is_empty() && trust_shown)).then(|| needs_you_list(&rows, &team_of, cx))
+            (!(rows.is_empty() && trust_shown)).then(|| {
+                let entries = entries(&rows, cx);
+                needs_you_list(entries, &self.images, window, cx)
+            })
         } else {
             // Skeletons, never "Loading…" (feedback-states.json).
             Some(crate::feedback::skeleton_rows("needs-you-skeleton", crate::feedback::SKELETON_ROWS, crate::settings::SETTINGS_ROW_H, cx).into_any_element())
@@ -607,62 +476,6 @@ impl Render for NeedsYouView {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// #EXP-2108: the rows' text is web md+'s `text-sm` / `text-xs`: the type
-    /// tokens on web's root size.
-    #[test]
-    fn the_rows_text_is_webs_size() {
-        let css = include_str!("../../../../../packages/ui/src/styles.css");
-        let root: f32 = css.split("font-size: ").nth(1).unwrap().split("rem").next().unwrap().parse().unwrap();
-        use theme::tokens::typography::{line_height, size};
-        assert_eq!([TITLE_PX, TITLE_LINE_PX, LINE_PX, LINE_LINE_PX], [size::SM * root, line_height::SM * root, size::XS * root, line_height::XS * root]);
-        assert_eq!(GLYPH_PX, 16. * root);
-    }
-
-
-    fn row(kind: NeedsYouKind, meta: &str) -> NeedsYouRow {
-        NeedsYouRow {
-            message_id: "m".into(),
-            session_id: "s".into(),
-            root_id: "r".into(),
-            kind,
-            opens: NeedsYouOpens::Card,
-            title: "t".into(),
-            chat: "Chat".into(),
-            meta: meta.into(),
-            age: "1m".into(),
-            created_at: "2026-11-05T00:00:00.000Z".into(),
-        }
-    }
-
-    /// Line 2 = the chat, then ` · meta` when set (a PR's number).
-    #[test]
-    fn the_second_line_adds_the_meta() {
-        assert_eq!(second_line(&row(NeedsYouKind::Question, "")), "Chat");
-        assert_eq!(second_line(&row(NeedsYouKind::Pr, "#12")), "Chat · #12");
-    }
-
-    /// waiting-cards.json `icons`, a PR's `pr-open`.
-    #[test]
-    fn each_kind_wears_its_glyph() {
-        assert!(matches!(row_glyph(NeedsYouKind::Plan), ExpIcon::ClipboardList));
-        assert!(matches!(row_glyph(NeedsYouKind::Question), ExpIcon::CircleQuestionMark));
-        assert!(matches!(row_glyph(NeedsYouKind::Pr), ExpIcon::GitPullRequest));
-    }
-
-    fn dated(id: &str, kind: NeedsYouKind, created_at: &str) -> NeedsYouRow {
-        NeedsYouRow { message_id: id.into(), created_at: created_at.into(), ..row(kind, "") }
-    }
-
-    /// #EXP-1710: an `approval` ready PR row's press = Needs approval;
-    /// every decision (#EXP-2765: a held PR's question card's too) opens
-    /// by `opens`.
-    #[test]
-    fn a_ready_pr_row_presses_needs_approval() {
-        assert_eq!(row_press(&dated("pr-r", NeedsYouKind::Pr, "2026-11-01T00:00:00.000Z")), RowPress::Approve);
-        assert_eq!(row_press(&dated("plan", NeedsYouKind::Plan, "2026-11-01T00:00:00.000Z")), RowPress::Open);
-        assert_eq!(row_press(&dated("q", NeedsYouKind::Question, "2026-11-01T00:00:00.000Z")), RowPress::Open);
-    }
 
     #[test]
     fn only_waiting_kinds_feed_the_fold() {
@@ -799,6 +612,29 @@ mod incremental_tests {
             let (a, b) = both(cx);
             assert_eq!(a, b, "after {what}");
         }
+    }
+
+    /// needs-you.json LIST (#EXP-2776): the digest can lag behind its
+    /// message; a card whose own message is answered is no row and counts
+    /// nowhere, with the digest unmoved.
+    #[gpui::test]
+    fn a_card_answered_on_its_message_is_no_row(cx: &mut gpui::TestAppContext) {
+        cx.update(|cx| {
+            let store = Store::open(cx, None, None);
+            cx.set_global(store);
+            let c = Store::global(cx).collections().clone();
+            seed(&c.teams, json!([{"id": "t1", "name": "One", "slug": "one"}]), cx);
+        });
+        let wait = |id: &str, at: &str| json!({"id": id, "authorKind": "agent", "body": "", "card": {"kind": "plan", "title": id}, "createdAt": at, "answeredAt": null});
+        write(json!([session("a", None, "t1", json!({"digest": {"waits": [wait("p2", "2026-11-08T11:00:00Z"), wait("p1", "2026-11-08T10:00:00Z")]}}))]), cx);
+        let shown = |cx: &mut gpui::TestAppContext| cx.update(|cx| super::rows_in_all_teams(cx).iter().map(|row| row.message_id.clone()).collect::<Vec<_>>());
+        assert_eq!(shown(cx), ["p2", "p1"]);
+        cx.update(|cx| {
+            let c = Store::global(cx).collections().clone();
+            seed(&c.messages, json!([{"id": "p2", "session_id": "a", "author_kind": "agent", "body": "", "card": {"kind": "plan", "title": "p2"}, "created_at": "2026-11-08T11:00:00Z", "answered_at": "2026-11-08T11:05:00Z"}]), cx);
+        });
+        assert_eq!(shown(cx), ["p1"]);
+        assert_eq!(cx.update(|cx| super::counts(cx).total), 1);
     }
 
     /// nav-badges.json NEEDS YOU: ONE read: an ask mirrored into the

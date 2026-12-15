@@ -198,7 +198,7 @@ pub(crate) fn gather(input: &IdeSidebarInput, needs: &[domain::needs_you::NeedsY
         let agent = lead.and_then(|session| crate::run_rows::run_agent(session.cli.as_deref())).map(|agent| agent.id());
         let device = row.and_then(|row| row.device_id.clone()).filter(|device| !device.is_empty());
         let device_name = device.as_deref().map(|device| crate::device_page::device_title(device, cx).to_string());
-        let ask = needs.iter().find(|wait| wait.root_id == active.id && wait.kind != domain::needs_you::NeedsYouKind::Pr).map(|wait| {
+        let ask = needs.iter().find(|wait| wait.root_id == active.id).map(|wait| {
             let kind = if wait.kind == domain::needs_you::NeedsYouKind::Plan { "plan" } else { "question" };
             let session_id = wait.session_id.clone();
             // The chat's own rows carry the whole card (a digest's is cut:
