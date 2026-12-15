@@ -195,8 +195,10 @@ describe.skipIf(!ready.ok)(`#EXP-2107 a chat reaches its member's own Assistant`
 
   it(`#EXP-2586 an agent outside the Assistant's scope, or another member's agent, hears where to answer`, async () => {
     const w = await world()
-    // The Assistant's Teams pick leaves team A out.
-    await db.update(sessions).set({ scopeTeamIds: [] }).where(eq(sessions.id, w.conv))
+    // The Assistant's Teams pick leaves team A out (#FEED-397: an empty one = every team).
+    const b = await team(w.me.id)
+    invalidateMembershipCaches()
+    await db.update(sessions).set({ scopeTeamIds: [b] }).where(eq(sessions.id, w.conv))
     const agentConv = (await sendSession({ userId: w.me.id, input: { agentId: w.teamAgent.id, text: `Hi.` } })).sessionId
     const out = await (await tools(w.me, agentConv))(`sessions_send`, { sessionId: w.conv, text: `Out of scope.` })
     expect(out.isError).toBe(true)

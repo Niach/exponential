@@ -624,10 +624,18 @@ impl domain::inline_refs::InlineRefWorld for StoreWorld<'_> {
     fn board(&self, slug: &str) -> Option<String> {
         let store = Store::try_global(self.cx)?;
         let boards = store.collections().boards.read(self.cx);
+        let in_scope = |board: &&domain::rows::Board| domain::agent_settings::chat_teams_has(&self.team_id, &board.team_id);
         boards
             .iter()
-            .find(|board| domain::agent_settings::chat_teams_has(&self.team_id, &board.team_id) && board.slug.as_deref().is_some_and(|s| s.eq_ignore_ascii_case(slug)))
+            .filter(in_scope)
+            .find(|board| board.slug.as_deref().is_some_and(|s| s.eq_ignore_ascii_case(slug)))
+            // #EXP-2767: a slug the board went by names it too.
+            .or_else(|| boards.iter().filter(in_scope).find(|board| board.previous_slugs.iter().any(|old| old == slug)))
             .map(|board| board.name.clone())
+    }
+
+    fn board_prefixes(&self) -> Vec<(String, Vec<String>)> {
+        board_prefixes_in(&self.team_id, self.cx)
     }
 
     fn agent(&self, id: &str) -> Option<String> {
@@ -732,8 +740,14 @@ fn team_id_by_slug(team_slug: &str, cx: &App) -> Option<String> {
     link_team_id(team_slug, &teams)
 }
 
-/// `(issue id, board id)` of a synced issue of `team_id`.
+/// `(issue id, board id)` of a synced issue of `team_id`; #EXP-2767: an
+/// identifier under a board's previous prefix names it too.
 fn issue_by_identifier(team_id: &str, identifier: &str, cx: &App) -> Option<(String, String)> {
+    issue_by_exact_identifier(team_id, identifier, cx)
+        .or_else(|| aliased_identifier(team_id, identifier, cx).and_then(|current| issue_by_exact_identifier(team_id, &current, cx)))
+}
+
+fn issue_by_exact_identifier(team_id: &str, identifier: &str, cx: &App) -> Option<(String, String)> {
     let store = Store::try_global(cx)?;
     // #EXP-2079 (`assistant.chatTeams` (1)): over a chat teams key, the
     // first team's issue wins a clash.
@@ -773,13 +787,44 @@ fn moved_issue(link: &AppLink, team_id: Option<&str>, cx: &App) -> Option<(Strin
 fn board_by_slug(team_id: &str, board_slug: &str, cx: &App) -> Option<String> {
     let store = Store::try_global(cx)?;
     let boards = store.collections().boards.read(cx);
-    boards
+    let found = boards
         .iter()
         .find(|board| {
             board.team_id == team_id
                 && board.slug.as_deref().is_some_and(|slug| slug.eq_ignore_ascii_case(board_slug))
         })
-        .map(|board| board.id.clone())
+        .map(|board| board.id.clone());
+    // #EXP-2767 (renames.json `boardSlugCases`): a slug the board went by.
+    found.or_else(|| {
+        boards
+            .iter()
+            .find(|board| board.team_id == team_id && board.previous_slugs.iter().any(|old| old == board_slug))
+            .map(|board| board.id.clone())
+    })
+}
+
+/// #EXP-2767: `(prefix, previous prefixes)` of the boards of `team_id`'s
+/// scope (renames.json `current_identifier`).
+fn board_prefixes_in(team_id: &str, cx: &App) -> Vec<(String, Vec<String>)> {
+    let Some(store) = Store::try_global(cx) else { return Vec::new() };
+    let boards = store.collections().boards.read(cx);
+    boards
+        .iter()
+        .filter(|board| domain::agent_settings::chat_teams_has(team_id, &board.team_id))
+        .filter_map(|board| Some((board.prefix.clone()?, board.previous_prefixes.clone())))
+        .collect()
+}
+
+/// An identifier under a previous board prefix as it reads today, `None`
+/// when it is no alias.
+fn aliased_identifier(team_id: &str, identifier: &str, cx: &App) -> Option<String> {
+    let prefixes = board_prefixes_in(team_id, cx);
+    if prefixes.iter().all(|(_, previous)| previous.is_empty()) {
+        return None;
+    }
+    let boards: Vec<(&str, &[String])> = prefixes.iter().map(|(prefix, previous)| (prefix.as_str(), previous.as_slice())).collect();
+    let current = domain::renames::current_identifier(identifier, &boards);
+    (current != identifier.to_uppercase()).then_some(current)
 }
 
 /// An in-app href as an absolute URL, for the browser: the shorthand

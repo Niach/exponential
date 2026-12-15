@@ -43,6 +43,7 @@ import { failedAction, SKIP_ERROR_TOAST } from "@/lib/action-error"
 import { designSystemCollection, designSystemDefaultCollection } from "@/lib/collections"
 import { trpc } from "@/lib/trpc-client"
 import { setPendingScreenshot } from "./pending-screenshot"
+import { createDesignSystem } from "./create-design-system"
 
 // #EXP-2329 (fixtures/design-system-pages.json THE LIST): Settings › Design
 // systems: the band (New = THE Menu of new + the imports) over one row per
@@ -74,15 +75,9 @@ export function DesignSystemsListBand({ teamId, teamSlug }: { teamId: string; te
   const createNew = async () => {
     if (creating) return
     setCreating(true)
-    try {
-      const { designSystem, txId } = await trpc.designSystems.create.mutate({ teamId }, SKIP_ERROR_TOAST)
-      await designSystemCollection.utils.awaitTxId(txId, 3000).catch(() => undefined)
-      openEditor(designSystem.id)
-    } catch (error) {
-      failedAction(`create`, `the design system`, error)
-    } finally {
-      setCreating(false)
-    }
+    const id = await createDesignSystem(teamId)
+    setCreating(false)
+    if (id) openEditor(id)
   }
   const importScreenshot = async (file: File) => {
     try {

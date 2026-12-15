@@ -50,6 +50,8 @@ pub struct SidebarTreeCopy {
     pub app: String,
     pub session: String,
     pub repository: String,
+    /// #EXP-2773.
+    pub design_system: String,
     pub new_team: String,
     pub join_team: String,
     pub remove_from_sidebar: String,
@@ -194,6 +196,9 @@ pub enum SidebarNewKind {
     App,
     Board,
     Repository,
+    /// #EXP-2773: every member (design-systems.json: no owner rule).
+    #[serde(rename = "design-system")]
+    DesignSystem,
 }
 
 impl SidebarNewKind {
@@ -204,6 +209,7 @@ impl SidebarNewKind {
             SidebarNewKind::App => "app",
             SidebarNewKind::Session => "session",
             SidebarNewKind::Repository => "repository",
+            SidebarNewKind::DesignSystem => "design-system",
         }
     }
 
@@ -214,6 +220,7 @@ impl SidebarNewKind {
             "app" => Some(SidebarNewKind::App),
             "session" => Some(SidebarNewKind::Session),
             "repository" => Some(SidebarNewKind::Repository),
+            "design-system" => Some(SidebarNewKind::DesignSystem),
             _ => None,
         }
     }
@@ -262,6 +269,9 @@ pub enum SidebarItemKind {
     Repository,
     Agent,
     App,
+    /// #EXP-2773: a design system of the team.
+    #[serde(rename = "design-system")]
+    DesignSystem,
     Session,
 }
 
@@ -311,6 +321,14 @@ pub struct SidebarAppInput {
     pub name: String,
 }
 
+/// #EXP-2773: a design system of the team (the design_systems shape).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SidebarDesignSystemInput {
+    pub id: String,
+    pub name: String,
+}
+
 fn is_team_root(session: &SidebarSessionInput, team_id: &str) -> bool {
     session.team_id == team_id && session.parent_id.is_none()
 }
@@ -324,7 +342,8 @@ fn by_sort(a_sort: f64, a_id: &str, b_sort: f64, b_id: &str) -> Ordering {
 
 /// A team's targets in DEFAULT order: boards by sortOrder, repositories
 /// (#EXP-2171) by sortOrder then full name (case-insensitive) then id, agents (never an
-/// Assistant) by sortOrder, apps by name, then the team's root sessions the
+/// Assistant) by sortOrder, apps by name, design systems (#EXP-2773) by
+/// name, then the team's root sessions the
 /// member placed (an item entry), in entry order. Feeds `sidebar_tree`.
 pub fn sidebar_team_items(
     team_id: &str,
@@ -332,6 +351,7 @@ pub fn sidebar_team_items(
     repositories: &[SidebarRepositoryInput],
     agents: &[SidebarAgentInput],
     apps: &[SidebarAppInput],
+    design_systems: &[SidebarDesignSystemInput],
     sessions: &[SidebarSessionInput],
     entries: &[SidebarEntry],
 ) -> Vec<SidebarTeamItem> {
@@ -347,6 +367,8 @@ pub fn sidebar_team_items(
     agents.sort_by(|a, b| by_sort(a.sort_order, &a.id, b.sort_order, &b.id));
     let mut apps: Vec<&SidebarAppInput> = apps.iter().collect();
     apps.sort_by(|a, b| by_name(&a.name, &a.id, &b.name, &b.id));
+    let mut design_systems: Vec<&SidebarDesignSystemInput> = design_systems.iter().collect();
+    design_systems.sort_by(|a, b| by_name(&a.name, &a.id, &b.name, &b.id));
     // A JS `Map` keeps the LAST session of a duplicated id.
     let by_id: HashMap<&str, &SidebarSessionInput> = sessions.iter().map(|session| (session.id.as_str(), session)).collect();
     let mut placed: Vec<&SidebarEntry> =
@@ -364,6 +386,7 @@ pub fn sidebar_team_items(
         .chain(repositories.into_iter().map(|repo| item(&repo.id, SidebarItemKind::Repository)))
         .chain(agents.into_iter().map(|agent| item(&agent.id, SidebarItemKind::Agent)))
         .chain(apps.into_iter().map(|app| item(&app.id, SidebarItemKind::App)))
+        .chain(design_systems.into_iter().map(|system| item(&system.id, SidebarItemKind::DesignSystem)))
         .chain(placed_sessions.map(|session| item(&session.id, SidebarItemKind::Session)))
         .collect()
 }
@@ -445,6 +468,9 @@ pub fn sidebar_drop_session(
 }
 
 // ── #EXP-2171: a repository row (`repositoryRow`) ──────────────────────
+
+/// #EXP-2773: a design system row's glyph (the palette, `designSystemRow`).
+pub const SIDEBAR_DESIGN_SYSTEM_GLYPH: &str = "settings-design-systems";
 
 /// The repository row's glyph.
 pub const SIDEBAR_REPOSITORY_GLYPH: &str = "action-repository";

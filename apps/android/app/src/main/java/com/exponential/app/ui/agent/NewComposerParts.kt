@@ -271,6 +271,48 @@ internal fun NewComposerField(
     )
 }
 
+/**
+ * #EXP-2782: a composer's Account pick (the New composer's device tab, a
+ * session's quiet row) = THE AccountPicker (EXP-1021), never a Select of
+ * emails: its own pill trigger in the row, its sheet's rows with each
+ * login's usage (5h / week / model). A lone login opens nothing; [enabled]
+ * false = the pill dimmed, [description] saying why. [initiallyOpen] = a
+ * styleguide specimen showing the sheet.
+ */
+@Composable
+internal fun ComposerAccountPicker(
+    options: List<com.exponential.app.ui.components.picker.AccountPickerOption>,
+    value: String?,
+    onChange: (String) -> Unit,
+    testTag: String,
+    enabled: Boolean = true,
+    description: String? = null,
+    maxWidth: androidx.compose.ui.unit.Dp = FIELD_MAX,
+    initiallyOpen: Boolean = false,
+) {
+    if (options.isEmpty()) return
+    var open by remember(initiallyOpen) { mutableStateOf(initiallyOpen) }
+    // No current login reported = the label, the agent's mark.
+    val current = options.firstOrNull { it.key == value }
+        ?: com.exponential.app.ui.components.picker.AccountPickerOption(key = "", agent = options.first().agent, email = ACCOUNT_LABEL)
+    com.exponential.app.ui.components.picker.AccountPicker(
+        options = options,
+        value = value,
+        onChange = onChange,
+        open = open,
+        onOpenChange = { open = it },
+        trigger = { show ->
+            com.exponential.app.ui.components.picker.AccountPickerPillTrigger(
+                option = current,
+                onOpen = if (options.size > 1 || value == null) show else null,
+                enabled = enabled,
+                modifier = Modifier.widthIn(max = maxWidth).testTag(testTag),
+                contentDescription = description ?: "$ACCOUNT_LABEL: ${current.email}",
+            )
+        },
+    )
+}
+
 /** The team filter (genUI Select multiple): All teams first, the teams under `Teams`. */
 internal fun teamFilterProps(teams: List<NewComposer.NamedTeam>, filter: List<String>?, images: Map<String, String?> = emptyMap()): JsonObject =
     fieldSelectProps(

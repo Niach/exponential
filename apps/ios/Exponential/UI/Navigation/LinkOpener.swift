@@ -366,9 +366,15 @@ enum LinkOpener {
             guard let id else { return Target(found: false, teamId: teamId) }
             return Target(teamId: teamId, destination: .push(.issue(accountId: accountId, id: id), over: nil))
         case let .board(_, boardSlug):
-            let id = await rowId(
-                #"SELECT "id" FROM "boards" WHERE "team_id" = ? AND "slug" = ? LIMIT 1"#, teamId, boardSlug, pool: pool
-            )
+            // #EXP-2767 (renames.json `boardSlugCases`): a renamed board's
+            // old slug still names it; the board holding the slug now wins.
+            let id = (try? await pool.read { db -> String? in
+                let boards = try BoardEntity.filter(Column("team_id") == teamId).fetchAll(db)
+                return Renames.boardForSlug(
+                    boardSlug,
+                    boards: boards.map { Renames.SlugHolder(id: $0.id, slug: $0.slug, previousSlugs: $0.previousSlugs) }
+                )
+            }) ?? nil
             guard let id else { return Target(found: false, teamId: teamId) }
             return Target(teamId: teamId, destination: .push(.board(accountId: accountId, id: id), over: .teams))
         case let .session(_, sessionId):

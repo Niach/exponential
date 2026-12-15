@@ -49,13 +49,14 @@ arrays, every head in its shortest form.
 
 ```text
 [1, flags, frame, part, parts, assets, patch, patch, …]
+[1, flags, frame, part, parts, assets, patch, …, table]      with flag INPUT
 patch = [x, y, w, h, background, op, op, …]
 ```
 
 | field | meaning |
 |---|---|
 | `1` | wire version |
-| `flags` | bit 0 `KEY`: a keyframe, whose patches tile the whole screen |
+| `flags` | bit 0 `KEY`: a keyframe, whose patches tile the whole screen; bit 1 `INPUT`: the last element is the input table, not a patch (see Input) |
 | `frame` | u16 frame counter (wraps); every part of one frame shares it |
 | `part`, `parts` | this message's index within the frame, and the frame's message count |
 | `assets` | the `asset_id` of the pack the phone measured with (see Asset pack) |
@@ -91,7 +92,8 @@ Unknown op codes are an error; drop the message.
 - **Later frames:** only the dirty rectangles are sent. These are the bounds
   of every op that appeared, disappeared or changed paint order since the
   previous frame. Nearby rectangles are merged, and a frame has at most 8.
-  A frame with no change sends nothing.
+  A frame with no change sends nothing. A frame whose only change is the
+  input table sends one message with no patches.
 - **Splitting:** packing is greedy. A patch too big for one message is split
   in halves across its longer edge until each half fits. A typical keyframe
   is 0.2–0.6 KB, so splitting is rare.
@@ -116,6 +118,68 @@ Unknown op codes are an error; drop the message.
   `8d3f0006-5b1e-4c6a-9b7e-2c0a6f3c1a00` (write without response; ARC wire v1, #ARC-3).
 - One DISPLAY message is one reassembled link message (≤ 4096 B).
 - It is plaintext: the phone renders the screen, so it reads it anyway.
+
+## Input
+
+A painted screen can also say what a tap on it hits. This is **off by
+default**: a device from before it rejects a message with a table, so the
+phone turns it on (`MicroSurface::set_input`) only for a device that said it
+takes input tables. Without it the messages are the same bytes as before.
+
+```text
+table   = [surface, element, element, …]
+element = [el, x, y, w, h, flags]
+```
+
+| field | meaning |
+|---|---|
+| `surface` | u32, not 0: the surface a tap names. The host picks a new one for every surface it shows; every frame of that surface keeps it |
+| `el` | u16, the element's number in this table |
+| `x, y, w, h` | the hit rectangle in device px, clipped to the screen and to every scroll or `overflow: hidden` container around it |
+| `flags` | bit 0 `PRIMARY`: the device's action key taps this element. The other bits are 0 |
+
+- **Elements:** every visible, enabled node with an `on.press`, in paint
+  order, so a child comes after its parent. **The last one under the finger
+  wins.** Disabled and loading controls are not in it. A table has at most 32
+  elements; a surface with more keeps the first 32.
+- **`PRIMARY`** is on the surface's only Button of the `default` variant.
+  With two or more there is none. A disabled one counts too, so the key never
+  moves to another action when a Button is disabled.
+- **When:** every keyframe carries a table, also an empty one (`[surface]`). A
+  diff carries one only when the table changed. A table always replaces the
+  whole previous one, when the frame is presented.
+- **Where:** only a frame's last part carries a table. When it doesn't fit
+  behind that part's patches, it gets a last part of its own without any
+  patch, so **a keyframe's last part can also be without patches**. No
+  message is over the limit, and a table is never split (a full one is at
+  most 0.6 KB).
+- **An unseen change:** when an action or one of its resolved arguments
+  changes, the frame carries a table even though no pixel and no rectangle
+  changed. It can be byte for byte the previous one: it says that an
+  element's number now stands for another action. The current time
+  (`now()`, `today()`) as an argument is not a change.
+- **Room to grow:** a reader ignores flag bits it doesn't know, extra fields at the
+  end of an element, and items of the table that aren't arrays.
+
+### Taps
+
+The device answers with `(surface, frame, el)`; `frame` is the last frame it
+presented. `MicroSurface::tap` either runs the node's `press` and returns what
+the host has to do, or calls the tap **stale**. It is stale when
+
+- `surface` is not the current one, or
+- `frame` is older (u16, wrapping) than the last frame in which the table, or
+  any element's painted content or action (with its resolved arguments),
+  changed, or
+- such a change already happened but wasn't sent yet.
+
+So a tap never acts on something the person didn't see. A frame that only
+animates makes no tap stale, also when the Spinner or the moving VoiceWave is
+inside an element. An element's content is what the node and everything in it
+paints. `MicroSurface::reset()` keeps the frame counter running, and the
+keyframe after it makes no tap stale when its content is the same.
+
+How a tap travels from the device to the host is not part of this wire.
 
 ## Asset pack
 
@@ -197,7 +261,7 @@ where each op comes from.
   **±8 per channel**. Its shape antialiasing may differ; text and icons are
   the same masks.
 - `fixtures/micro-display.json` locks the exact bytes of keyframes, diffs,
-  animation frames, resets and splitting.
+  animation frames, resets, splitting and input tables (a case with `input`).
 - `cargo test -p eui-micro --features raster` replays both.
 - To regenerate: `cargo run -p eui-micro --features gen -- all` (from
   apps/desktop).

@@ -173,7 +173,35 @@ describe(`getTeamUsage`, () => {
     selectResults.push([{ totalBytes: `${5 * 1024 * 1024}` }]) // 5 MB
     selectResults.push([{ count: 2 }]) // widget configs
     const usage = await getTeamUsage(WS)
-    expect(usage).toEqual({ members: 1, storageMb: 5, widgetConfigs: 2 })
+    expect(usage).toEqual({
+      members: 1,
+      storageMb: 5,
+      widgetConfigs: 2,
+      storage: { attachmentsBytes: 5 * 1024 * 1024, ciLogsBytes: 0, repos: [] },
+    })
+  })
+
+  // #EXP-2785: the parts by kind, repos with their bundles apart.
+  it(`breaks the use down: attachments, CI logs, each repo's packs and bundles`, async () => {
+    const MB = 1024 * 1024
+    selectResults.push([{ count: 1 }]) // members
+    selectResults.push([{ totalBytes: `${3 * MB}` }]) // attachments
+    selectResults.push([{ count: 0 }]) // widget configs
+    selectResults.push([{ totalBytes: `${MB}` }]) // CI logs
+    selectResults.push([
+      { repositoryId: `r2`, fullName: `t/small`, packBytes: `${MB}`, bundleBytes: `0`, bundles: 0 },
+      { repositoryId: `r1`, fullName: `t/big`, packBytes: `${MB}`, bundleBytes: `${4 * MB}`, bundles: 2 },
+    ]) // repo packs by repository
+    const usage = await getTeamUsage(WS)
+    expect(usage.storageMb).toBe(10)
+    expect(usage.storage).toEqual({
+      attachmentsBytes: 3 * MB,
+      ciLogsBytes: MB,
+      repos: [
+        { repositoryId: `r1`, fullName: `t/big`, packBytes: MB, bundleBytes: 4 * MB, bundles: 2 },
+        { repositoryId: `r2`, fullName: `t/small`, packBytes: MB, bundleBytes: 0, bundles: 0 },
+      ],
+    })
   })
 })
 
@@ -236,9 +264,22 @@ describe(`assertWithinStorageLimit — 500 MB per team plus an admin's extra GB`
     const error = await assertWithinStorageLimit(WS, 2 * 1024 * 1024).catch((caught) => caught)
     expect(error).toBeInstanceOf(TRPCError)
     expect(error.message).toBe(
-      `${PLAN_LIMIT_MESSAGE_PREFIX} up to 500 MB of storage (attachments, session results, repositories and CI logs). The team uses 499.5 MB and this upload adds 2 MB. An owner sees the use and deletes files in Settings → Storage.`
+      `${PLAN_LIMIT_MESSAGE_PREFIX} up to 500 MB of storage (attachments, session results, repositories and CI logs). The team uses 499.5 MB and this upload adds 2 MB. Biggest parts: attachments 499.5 MB. An owner sees the use and deletes files in Settings → Storage.`
     )
     expect(error.message).not.toMatch(/upgrade/i)
+  })
+
+  // #EXP-2785: the wall names the biggest parts (a git push's 412 included).
+  it(`the refusal names the biggest parts, repos split into bundles and packs`, () => {
+    const MB = 1024 * 1024
+    const message = storageLimitMessage(500, 500, MB, {
+      attachmentsBytes: 100 * MB,
+      ciLogsBytes: 50 * MB,
+      repos: [{ repositoryId: `r`, fullName: `t/app`, packBytes: 50 * MB, bundleBytes: 300 * MB, bundles: 5 }],
+    })
+    expect(message).toContain(
+      `The team uses 500 MB and this upload adds 1 MB. Biggest parts: repositories 350 MB (backup bundles 300 MB, packs 50 MB; biggest t/app 350 MB), attachments 100 MB, CI logs 50 MB. An owner sees`
+    )
   })
 
   it(`a small upload and a zero-byte probe read honestly`, () => {

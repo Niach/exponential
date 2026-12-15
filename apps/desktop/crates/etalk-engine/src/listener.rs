@@ -1756,6 +1756,10 @@ fn handle<H: Hearing>(
             if matches!(active, Some(Active::Listen(held)) if held.utterance.id() == id) {
                 let Some(Active::Listen(held)) = active.take() else { unreachable!("checked") };
                 finish(held, hearing.engines(), links);
+            } else if active.as_ref().is_none_or(|running| running.id() != id) {
+                // #EDE-69: a Listen this worker does not hold (it restarted
+                // while the key was down): every EndListen is answered.
+                (links.emit)(&Event::Empty { id: id.clone() });
             }
             links.listening.end(&id);
         }
@@ -2205,6 +2209,16 @@ mod tests {
         harness.send(Job::End { id: "u1".into() });
         let events = harness.close();
         assert!(woke(&events).is_empty(), "{:?}", without_levels(&events));
+    }
+
+    /// #EDE-69: the key goes up for a worker that never heard it go down (it
+    /// restarted meanwhile): the capsule gets its answer.
+    #[test]
+    fn an_end_for_an_unknown_listen_is_answered() {
+        let harness = Harness::new();
+        harness.send(Job::End { id: "gone".into() });
+        harness.until(|events| events.iter().any(|event| matches!(event, Event::Empty { id } if id == "gone")));
+        harness.close();
     }
 
     #[test]

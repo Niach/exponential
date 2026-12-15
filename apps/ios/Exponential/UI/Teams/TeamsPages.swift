@@ -196,6 +196,7 @@ struct TeamsView: View {
         case .item(.app): pushRoute(.appRun(accountId: accountId, appId: row.id))
         case .item(.repository):
             pushRoute(.repo(accountId: accountId, teamId: row.teamId, repositoryId: row.id, isOwner: tree.isOwner(row.teamId)))
+        case .item(.designSystem): pushRoute(.designSystem(accountId: accountId, teamId: row.teamId, id: row.id))
         case .item(.session): pushRoute(.chat(accountId: accountId, chatId: row.id))
         }
     }

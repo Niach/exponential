@@ -45,9 +45,11 @@
         "color": {"preset": "optStr", "sql": "TEXT NOT NULL DEFAULT '#6366f1'"},
         "sort_order": {"preset": "optDouble", "sql": "DOUBLE NOT NULL DEFAULT 0"},
         "icon": {"init": "nil"},
-        "default_branch": {"init": "nil"}
+        "default_branch": {"init": "nil"},
+        "previous_slugs": {"init": "[]", "sql": "TEXT"},
+        "previous_prefixes": {"init": "[]", "sql": "TEXT"}
       },
-      "order": ["id", "teamId", "name", "slug", "prefix", "color", "sortOrder", "repositoryId", "icon", "defaultBranch", "createdAt", "updatedAt"],
+      "order": ["id", "teamId", "name", "slug", "prefix", "color", "sortOrder", "repositoryId", "icon", "defaultBranch", "previousSlugs", "previousPrefixes", "createdAt", "updatedAt"],
       "store": {"drop": ["deleted_at"]}
     },
     "issues": {

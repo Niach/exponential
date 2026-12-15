@@ -15,7 +15,7 @@
 # ede_service {domain, action, args}, ede_output {name, mode?, scale?} or {action: keep|revert}
 # (#EDE-250), ede_config {theme, display, diagnostics}, ede_settings {page, key, value}. A setting
 # the machine cannot apply yet is a read-only value row, never a dead control.
-surface("settings", extensions={ede: {window: {title: "System Settings", appId: "at.exponential.settings", size: {width: 1040, height: 700}}, functions: ["set", "ede_account", "ede_service", "ede_output", "ede_config", "ede_settings", "ede_settings_nav", "ede_launch", "ede_switcher", "ede_workspace", "ede_notify_clear", "ede_share"]}})
+surface("settings", extensions={ede: {window: {title: "System Settings", appId: "at.exponential.settings", size: {width: 1040, height: 700}}, functions: ["set", "ede_account", "ede_service", "ede_output", "ede_display", "ede_config", "ede_settings", "ede_settings_nav", "ede_launch", "ede_switcher", "ede_workspace", "ede_notify_clear", "ede_share"]}})
 $/accounts = []
 $/account/signingOut = false
 $/config/diagnostics/send = true
@@ -30,6 +30,7 @@ $/installs/code = ""
 $/installs/waiting = false
 $/notifications/count = 0
 $/outputs = []
+$/display/layout = {size: [720, 300], shapes: [], screens: [], selected: "", dirty: false, multiple: false}
 $/pages/datetime/clock = "24-hour"
 $/pages/datetime/ntp = false
 $/pages/datetime/timeZone = ""
@@ -343,9 +344,18 @@ display_confirm_caption = Text(text=$/display/confirm/caption, variant="muted")
 display_confirm_actions = Toolbar(children=[display_revert, display_keep])
 display_revert = Button(label="Revert", variant="outline", on={press: ede_output(action="revert")})
 display_keep = Button(label="Keep changes", on={press: ede_output(action="keep")})
+display_arrange = Box(style={display: "flex", flexDirection: "column", gap: "$spacing.sm"}, children=[display_arrange_t, display_canvas_f, display_arrange_actions], visible=$/display/layout/multiple)
+display_arrange_t = Text(text="Arrangement", variant="title")
+display_canvas_f = Box(style={display: "flex", borderWidth: 1, borderColor: "$color.border", borderRadius: "$radius.lg", backgroundColor: "$color.background", overflow: "hidden"}, children=[display_canvas])
+display_canvas = Canvas(size=[720, 300], shapes=$/display/layout/shapes, pointer=true, label="Screen arrangement: press a screen to select it, drag it to move it", style={width: "100%", height: 260, cursor: "pointer"}, on={press: ede_display(event="press", x=$x, y=$y), move: ede_display(event="move", x=$x, y=$y), release: ede_display(event="release", x=$x, y=$y), leave: ede_display(event="leave")})
+display_arrange_actions = Box(style={display: "flex", flexDirection: "row", alignItems: "center", gap: "$spacing.sm"}, children=[display_arrange_hint, display_arrange_fill, display_reset, display_apply])
+display_arrange_hint = Text(text=cond(if=$/display/layout/dirty, then="Apply to use the new arrangement", else="Drag a screen to arrange"), variant="muted")
+display_arrange_fill = Box(style={flexGrow: 1})
+display_reset = Button(label="Reset", variant="outline", disabled=not(value=$/display/layout/dirty), on={press: ede_display(action="reset")})
+display_apply = Button(label="Apply", disabled=not(value=$/display/layout/dirty), on={press: ede_display(action="apply")})
 outputs = Stack(direction="vertical", gap="xl", children=_template($/outputs, output, key="name"))
-output = Box(style={display: "flex", flexDirection: "column", gap: "$spacing.sm"}, children=[output_t, output_f])
-output_t = Text(text=$name, variant="title")
+output = Box(style={display: "flex", flexDirection: "column", gap: "$spacing.sm"}, children=[output_t, output_f], visible=eq(a=$name, b=$/display/layout/selected))
+output_t = Text(text=$title, variant="title")
 output_f = Box(style={display: "flex", flexDirection: "column", borderWidth: 1, borderColor: "$color.border", borderRadius: "$radius.lg", backgroundColor: "$color.background", overflow: "hidden"}, children=[output_summary, output_s1, mode_row, output_s2, scale_row])
 output_summary = Row(title=$summary, style={paddingLeft: "$spacing.md", paddingRight: "$spacing.md", minHeight: 52})
 output_s1 = Separator()
@@ -360,7 +370,7 @@ display_options_t = Text(text="Settings", variant="title")
 display_options_f = Box(style={display: "flex", flexDirection: "column", borderWidth: 1, borderColor: "$color.border", borderRadius: "$radius.lg", backgroundColor: "$color.background", overflow: "hidden"}, children=[display_fractional])
 display_fractional = SettingsRow(label="Fractional scaling", stackBelow="never", style={paddingLeft: "$spacing.md", paddingRight: "$spacing.md", minHeight: 52}, children=[display_fractional_c])
 display_fractional_c = Switch(label="", name="fractional", checked=$/config/display/fractional_scaling, on={change: ede_config(display={fractional_scaling: $/config/display/fractional_scaling})})
-mod_display = Stack(direction="vertical", gap="xl", children=[display_confirm, outputs, no_outputs, display_options], visible=eq(a=$/settings/module, b="display"))
+mod_display = Stack(direction="vertical", gap="xl", children=[display_confirm, display_arrange, outputs, no_outputs, display_options], visible=eq(a=$/settings/module, b="display"))
 keyboard_repeat = Box(style={display: "flex", flexDirection: "column", gap: "$spacing.sm"}, children=[keyboard_repeat_t, keyboard_repeat_f], visible=eq(a=$/settings/tab, b="typing"))
 keyboard_repeat_t = Text(text="Typing", variant="title")
 keyboard_repeat_f = Box(style={display: "flex", flexDirection: "column", borderWidth: 1, borderColor: "$color.border", borderRadius: "$radius.lg", backgroundColor: "$color.background", overflow: "hidden"}, children=[repeat, keyboard_repeat_s1, delay])

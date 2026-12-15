@@ -35,16 +35,45 @@ impl HolderFeeds {
 
 /// What the shell keeps of the feeds: on a Local desktop the holder's store
 /// is that desktop's, so the menu keeps the account's last tree (Local is
-/// its own node, from the machine's desktops).
+/// its own node, from the machine's desktops) and, #EDE-306, the member's
+/// Assistant (a Local desktop's agent is never it).
 pub fn keep(kept: &mut HolderFeeds, now: HolderFeeds) {
-    if now.on_local() && !kept.tree().is_empty() {
+    if now.on_local() {
         let tree = kept.feeds["tree"].clone();
+        let assistant = kept.feeds["assistant"].clone();
         *kept = now;
-        kept.feeds["tree"] = tree;
+        if tree.as_array().is_some_and(|tree| !tree.is_empty()) {
+            kept.feeds["tree"] = tree;
+        }
+        if assistant.is_object() {
+            kept.feeds["assistant"] = assistant;
+        }
     } else {
         *kept = now;
     }
 }
+
+/// #EDE-306: the member's Assistant, resolved by the holder (`assistant`
+/// key: back to the login from a Local desktop, then its Assistant); an
+/// older holder refuses that key, so then `fallback`, the feeds' own key.
+pub fn open_assistant(fallback: String, token: Option<String>) {
+    std::thread::spawn(move || {
+        let path = path();
+        match api::bus::call(&path, &Request::Page { key: ASSISTANT_KEY.into(), activation_token: token.clone() }) {
+            Ok(Reply::Done) => {}
+            Ok(_) if fallback != ASSISTANT_KEY => {
+                if let Err(e) = api::bus::call(&path, &Request::Page { key: fallback.clone(), activation_token: token }) {
+                    tracing::warn!(key = %fallback, "holder page: {e}");
+                }
+            }
+            Ok(reply) => tracing::warn!(?reply, "holder Assistant"),
+            Err(e) => tracing::warn!("holder Assistant: {e}"),
+        }
+    });
+}
+
+/// The holder's page key for the member's Assistant (#EDE-306).
+pub const ASSISTANT_KEY: &str = "assistant";
 
 const RETRY: Duration = Duration::from_secs(2);
 const RETRY_UNSUPPORTED: Duration = Duration::from_secs(60);
@@ -208,6 +237,17 @@ mod tests {
         assert!(kept.on_local());
         keep(&mut kept, feeds(json!({"tree": [{"id": "team:t2"}], "onLocal": false})));
         assert_eq!(kept.tree()[0]["id"], "team:t2");
+    }
+
+    /// #EDE-306: on a Local desktop the member's Assistant stays the login's.
+    #[test]
+    fn a_local_desktop_keeps_the_logins_assistant() {
+        let mut kept = HolderFeeds::default();
+        keep(&mut kept, feeds(json!({"tree": [{"id": "team:t1"}], "assistant": {"id": "ccf6ba51", "key": "assistant"}, "onLocal": false})));
+        keep(&mut kept, feeds(json!({"tree": [], "assistant": null, "onLocal": true})));
+        assert_eq!(kept.feeds["assistant"]["id"], "ccf6ba51");
+        keep(&mut kept, feeds(json!({"tree": [{"id": "team:t1"}], "assistant": {"id": "ccf6ba51", "key": "assistant", "messages": [{"id": "m1"}]}, "onLocal": false})));
+        assert_eq!(kept.feeds["assistant"]["messages"][0]["id"], "m1", "back on the login: live again");
     }
 
     #[test]

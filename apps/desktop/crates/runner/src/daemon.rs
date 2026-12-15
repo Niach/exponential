@@ -700,7 +700,7 @@ fn run_host(ctx: Arc<Ctx>, label_flag: Option<String>, worker: Option<&Worker>) 
     // #EXP-1858: speech on a server: the call host of the agents that run
     // here (headless; the worker only while one does, see `voice_host`).
     let voice = runtime.as_ref().filter(|_| !space).and_then(|runtime| {
-        let (teams, rows) = (Arc::clone(&pickup), Arc::clone(&pickup));
+        let (teams, rows, sessions) = (Arc::clone(&pickup), Arc::clone(&pickup), Arc::clone(&pickup));
         crate::voice_host::spawn(crate::voice_host::Deps {
             trpc: Arc::clone(&ctx.trpc),
             runtime: Arc::clone(runtime),
@@ -720,6 +720,10 @@ fn run_host(ctx: Arc<Ctx>, label_flag: Option<String>, worker: Option<&Worker>) 
                     None => read_shape_rows_where::<domain::rows::MessageRow>(&store, "messages", "session_id", &[session_id]),
                 };
                 coding::sealing::open_messages(&messages)
+            }),
+            working: Arc::new(move |session_id| {
+                let store = sessions.store()?;
+                Some(read_shape_rows_where::<SessionRow>(&store, "sessions", "id", &[session_id]).first()?.busy)
             }),
             node: enet.clone(),
             beat_soon: Arc::clone(&check_in),

@@ -16,7 +16,7 @@ export function chatTeamsScopeKey(teamIds: readonly string[]): string {
   return teamIds.join(`,`)
 }
 
-export function ChatTeamsScope({ chatTeams, children }: { chatTeams: ChatTeams; children: ReactNode }) {
+export function ChatTeamsScope({ chatTeams, children }: { chatTeams: Pick<ChatTeams, `teamIds` | `teams`>; children: ReactNode }) {
   const parent = useIssueRefs()
   const key = chatTeamsScopeKey(chatTeams.teamIds)
   const { teams } = chatTeams

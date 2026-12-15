@@ -1,5 +1,6 @@
 package com.exponential.app.domain
 
+import com.exponential.app.navigation.Routes
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -14,7 +15,7 @@ class WidgetLinksTest {
     fun `hosts without an id`() {
         assertEquals(WidgetLinks.Target.Home, parse("home"))
         assertEquals(WidgetLinks.Target.MyIssues, parse("my-issues"))
-        assertEquals(WidgetLinks.Target.NeedsYou, parse("needs-you"))
+        assertEquals(WidgetLinks.Target.NeedsYou(), parse("needs-you"))
     }
 
     @Test
@@ -25,26 +26,22 @@ class WidgetLinksTest {
         assertNull(parse("issue", listOf("")))
     }
 
+    // #EXP-2779 (home-widgets.json TAPS): a row = THE Needs you page at ITS card.
     @Test
-    fun `a needs-you row opens its root by opens on its message`() {
-        assertEquals(
-            WidgetLinks.Target.NeedsYouRow("r1", "m1", NeedsYou.Opens.Plan),
-            parse("session", listOf("r1"), mapOf("opens" to "plan", "message" to "m1")),
-        )
-        assertEquals(
-            WidgetLinks.Target.NeedsYouRow("r1", "m1", NeedsYou.Opens.Results),
-            parse("session", listOf("r1"), mapOf("opens" to "results", "message" to "m1")),
-        )
-        // A push's session link (no `opens`) is not a widget link.
-        assertNull(parse("session", listOf("r1")))
-        assertNull(parse("session", listOf("r1"), mapOf("opens" to "nope", "message" to "m1")))
-        assertNull(parse("session", listOf("r1"), mapOf("opens" to "card")))
+    fun `a needs-you row opens the page at its card`() {
+        assertEquals(WidgetLinks.Target.NeedsYou("m1"), parse("needs-you", query = mapOf("card" to "m1")))
+        assertEquals(WidgetLinks.Target.NeedsYou(null), parse("needs-you", query = mapOf("card" to "")))
+        assertEquals("chats-needs-you?card=m1", Routes.chatsNeedsYou("m1"))
+        assertEquals("chats-needs-you", Routes.chatsNeedsYou())
+        assertEquals("chats-needs-you?card={card}", Routes.CHATS_NEEDS_YOU_PATTERN)
     }
 
     @Test
     fun `anything else is not a widget link`() {
         assertNull(parse("inbox"))
         assertNull(parse("device", listOf("d1")))
+        // A push's session link.
+        assertNull(parse("session", listOf("r1")))
         assertNull(parse(null))
     }
 
@@ -55,6 +52,6 @@ class WidgetLinksTest {
         assertEquals("exponential://needs-you", WidgetLinks.NEEDS_YOU)
         assertEquals("exponential://home", WidgetLinks.HOME)
         assertEquals("exponential://issue/i1", WidgetLinks.issue("i1"))
-        assertEquals("exponential://session/r1?opens=card&message=m1", WidgetLinks.needsYouRow("r1", "m1", NeedsYou.Opens.Card))
+        assertEquals("exponential://needs-you?card=m1", WidgetLinks.needsYou("m1"))
     }
 }

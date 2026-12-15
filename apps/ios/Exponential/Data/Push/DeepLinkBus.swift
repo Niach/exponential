@@ -186,11 +186,9 @@ enum LaunchTarget: Equatable {
     case board(String)
     /// The Board tab's My issues.
     case myIssues
-    /// THE Needs you page.
-    case needsYou
-    /// A needs-you row: its root opened by `opens` (needs-you.json) on
-    /// `messageId`.
-    case needsYouRow(rootId: String, messageId: String, opens: NeedsYou.Opens)
+    /// THE Needs you page; `card` (a needs-you row, #EXP-2779) = scrolled
+    /// to that card (needs-you.json `deepLink`).
+    case needsYou(card: String?)
     /// #EXP-2372: THE composer with this preselection (the cloud card's
     /// Write the first prompt, from a sheet or the setup wizard).
     case composer(AgentComposerSeed)
@@ -205,7 +203,7 @@ enum LaunchTarget: Equatable {
         switch host {
         case "home": self = .home
         case "my-issues": self = .myIssues
-        case "needs-you": self = .needsYou
+        case "needs-you": self = .needsYou(card: item(NeedsYou.deepLink).flatMap { $0.isEmpty ? nil : $0 })
         case "board":
             guard let first, !first.isEmpty else { return nil }
             self = .board(first)
@@ -213,9 +211,9 @@ enum LaunchTarget: Equatable {
             guard let first, !first.isEmpty else { return nil }
             self = .issue(first)
         case "session":
-            guard let first, !first.isEmpty, let opens = item("opens").flatMap(NeedsYou.Opens.init(rawValue:)),
-                  let messageId = item("message") else { return nil }
-            self = .needsYouRow(rootId: first, messageId: messageId, opens: opens)
+            // A row link from before #EXP-2779: the page at its card too.
+            guard let messageId = item("message"), !messageId.isEmpty else { return nil }
+            self = .needsYou(card: messageId)
         default: return nil
         }
     }

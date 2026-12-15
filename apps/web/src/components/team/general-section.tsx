@@ -29,6 +29,9 @@ import {
   teamPromptSaving,
 } from "@/lib/team-prompt-saves"
 import { trpc } from "@/lib/trpc-client"
+import { TRPCClientError } from "@trpc/client"
+import { useRouter } from "@tanstack/react-router"
+import { RENAMES_COPY, SLUG_MAX, slugDraft, validSlug } from "@exp/domain-contract/renames"
 
 /** EXP-1025: the team prompt's cap in UTF-8 bytes (the contract's; the
  *  server refuses more). Shown as the counter's denominator. */
@@ -107,24 +110,74 @@ function TeamImageSetting({ team }: { team: Team }) {
 export function TeamGeneralSection({ team }: { team: Team }) {
   const [name, setName] = useState(team.name)
   const [saving, setSaving] = useState(false)
+  const router = useRouter()
 
   useEffect(() => {
     setName(team.name)
   }, [team.id, team.name])
 
+  // #EXP-2767 (renames.json FORM): the URL row's draft follows the name
+  // until typed into; saving the name saves the draft slug after it.
+  const [slugText, setSlugText] = useState(team.slug)
+  const [slugEdited, setSlugEdited] = useState(false)
+  const [slugError, setSlugError] = useState<string | null>(null)
+  const [slugSaving, setSlugSaving] = useState(false)
+  useEffect(() => {
+    setSlugText(team.slug)
+    setSlugEdited(false)
+    setSlugError(null)
+  }, [team.id, team.slug])
+  const slug = slugDraft({ savedName: team.name, savedSlug: team.slug, name, slug: slugText, edited: slugEdited })
+
+  const saveSlug = async (next: string) => {
+    if (next === team.slug) {
+      setSlugError(null)
+      return
+    }
+    if (!validSlug(next)) {
+      setSlugText(next)
+      setSlugEdited(true)
+      setSlugError(RENAMES_COPY.slugInvalid)
+      return
+    }
+    setSlugSaving(true)
+    try {
+      const from = team.slug
+      await trpc.teams.update.mutate({ teamId: team.id, slug: next }, SKIP_ERROR_TOAST)
+      setSlugError(null)
+      setSlugEdited(false)
+      // The page's own URL follows (the old one would redirect anyway).
+      const path = window.location.pathname
+      if (path.startsWith(`/t/${from}/`) || path === `/t/${from}`) {
+        void router.navigate({ href: `/t/${next}${path.slice(`/t/${from}`.length)}${window.location.search}`, replace: true })
+      }
+    } catch (e) {
+      setSlugText(next)
+      setSlugEdited(true)
+      if (e instanceof TRPCClientError && e.data?.code === `CONFLICT`) setSlugError(RENAMES_COPY.slugTaken)
+      else failedAction(`save`, `the team URL`, e, { retry: () => void saveSlug(next) })
+    } finally {
+      setSlugSaving(false)
+    }
+  }
+
   // The toast's Retry fires from an older render: read the LIVE draft, so a
   // name typed after the failure is what gets saved, never the stale one.
   const nameRef = useRef(name)
   nameRef.current = name
+  const slugRef = useRef(slug)
+  slugRef.current = slug
   const handleSave = async () => {
     const draft = nameRef.current
     if (draft === team.name) return
+    const nextSlug = slugRef.current
     setSaving(true)
     try {
       await trpc.teams.update.mutate(
         { teamId: team.id, name: draft.trim() || team.name },
         SKIP_ERROR_TOAST
       )
+      if (nextSlug !== team.slug) void saveSlug(nextSlug)
     } catch (e) {
       failedAction(`save`, `the team name`, e, { retry: () => void handleSave() })
     } finally {
@@ -352,6 +405,32 @@ export function TeamGeneralSection({ team }: { team: Team }) {
             }}
             trailing={saving ? <InlineStatus state="saving" className="shrink-0" /> : undefined}
           />
+          <GlassInputRow
+            id="team-slug"
+            data-testid="team-slug"
+            label={RENAMES_COPY.slugLabel}
+            value={slug}
+            maxLength={SLUG_MAX}
+            spellCheck={false}
+            autoCapitalize="off"
+            aria-invalid={slugError ? true : undefined}
+            aria-describedby={slugError ? `team-slug-error` : undefined}
+            onChange={(e) => {
+              setSlugText(e.target.value.toLowerCase())
+              setSlugEdited(true)
+              setSlugError(null)
+            }}
+            onBlur={() => {
+              if (slugEdited) void saveSlug(slug)
+            }}
+            onKeyDown={(e) => {
+              if (e.key === `Enter`) {
+                e.preventDefault()
+                e.currentTarget.blur()
+              }
+            }}
+            trailing={slugSaving ? <InlineStatus state="saving" className="shrink-0" /> : undefined}
+          />
           <TeamImageSetting team={team} />
           <Picker
             mode="single"
@@ -374,6 +453,11 @@ export function TeamGeneralSection({ team }: { team: Team }) {
             data-testid={TEAM_ZONE_TEST_IDS.row}
           />
         </GlassGroup>
+        {slugError && (
+          <FieldError id="team-slug-error" className="mt-2">
+            {slugError}
+          </FieldError>
+        )}
       </div>
 
       <div>

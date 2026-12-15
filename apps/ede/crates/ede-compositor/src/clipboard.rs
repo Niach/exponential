@@ -82,6 +82,8 @@ pub struct Owned {
     pub serial: u64,
     pub items: Vec<ClipboardItem>,
     pub sensitive: bool,
+    /// A paste's own: it ends with this connection (#EDE-69).
+    transient: Option<u64>,
 }
 
 impl std::fmt::Debug for Owned {
@@ -137,6 +139,8 @@ pub struct Clipboard {
     kept: Option<Kept>,
     /// The source at `serial` went away while its copy was still read.
     gone: bool,
+    /// The selection was made while a protected surface had the keyboard.
+    protected: bool,
 }
 
 impl Clipboard {
@@ -147,6 +151,7 @@ impl Clipboard {
         self.owner = owner;
         self.kept = None;
         self.gone = false;
+        self.protected = false;
         self.serial
     }
 
@@ -285,6 +290,30 @@ enum Step {
 impl Ede {
     /// Owns the selection with `items` (empty = clears it): its serial.
     pub fn clipboard_set(&mut self, desk: DeskId, items: Vec<ClipboardItem>, sensitive: bool) -> Result<u64, Failure> {
+        self.clipboard_set_for(desk, items, sensitive, None)
+    }
+
+    /// The connection `conn` closed: the paste it left in flight is not the
+    /// person's clipboard (what they had was in the dead host's memory).
+    pub(crate) fn clipboard_end_transient(&mut self, desk: DeskId, conn: u64) {
+        let left = self.try_desk(desk).is_some_and(|d| matches!(&d.clipboard.owner, Owner::Ours(owned) if owned.transient == Some(conn)));
+        if left {
+            let _ = self.clipboard_set(desk, Vec::new(), false);
+        }
+    }
+
+    /// A client's copy nobody but the person reads (#EDE-69): marked secret,
+    /// or made in a protected window.
+    pub(crate) fn clipboard_secret(&self, desk: DeskId) -> bool {
+        let clipboard = &self.desk(desk).clipboard;
+        match &clipboard.owner {
+            Owner::Client(mimes) | Owner::X11(mimes) => clipboard.protected || mimes.iter().any(|mime| mime == CLIPBOARD_SECRET_HINT),
+            Owner::Empty | Owner::Ours(_) => false,
+        }
+    }
+
+    /// [`Ede::clipboard_set`]; `transient` = the connection it ends with.
+    pub(crate) fn clipboard_set_for(&mut self, desk: DeskId, items: Vec<ClipboardItem>, sensitive: bool, transient: Option<u64>) -> Result<u64, Failure> {
         let items = owned_items(items, sensitive)?;
         if items.is_empty() {
             let serial = self.desk_mut(desk).clipboard.changed(Owner::Empty);
@@ -293,7 +322,7 @@ impl Ede {
             return Ok(serial);
         }
         let mimes: Vec<String> = items.iter().map(|item| item.mime.clone()).collect();
-        let owned = Arc::new(Owned { serial: self.desk(desk).clipboard.serial + 1, items, sensitive });
+        let owned = Arc::new(Owned { serial: self.desk(desk).clipboard.serial + 1, items, sensitive, transient });
         let serial = self.desk_mut(desk).clipboard.changed(Owner::Ours(owned.clone()));
         set_data_device_selection(&self.display_handle, &self.desk(desk).seat, mimes.clone(), Selection::Ours(owned));
         self.xwm_selection(desk, Some(mimes));
@@ -395,6 +424,9 @@ impl Ede {
     /// handler before the seat holds it.
     pub(crate) fn clipboard_keep(&mut self, desk: DeskId) {
         if self.keyboard_focus_protected(desk) {
+            if let Some(desk) = self.try_desk_mut(desk) {
+                desk.clipboard.protected = true;
+            }
             return;
         }
         let Some(serial) = self.try_desk(desk).map(|desk| desk.clipboard.serial) else { return };
@@ -698,7 +730,7 @@ mod tests {
     #[test]
     fn the_serial_moves_and_taken_counts_only_the_current_selection() {
         let mut clipboard = Clipboard::default();
-        let owned = Owned { serial: 1, items: vec![item("text/plain", b"a")], sensitive: false };
+        let owned = Owned { serial: 1, items: vec![item("text/plain", b"a")], sensitive: false, transient: None };
         assert_eq!(clipboard.changed(Owner::Empty), 1);
         assert!(!clipboard.taken(1).taken);
         clipboard.served(&owned, CLIPBOARD_SECRET_HINT);

@@ -96,6 +96,14 @@
       "EXP-7": "Ship it",
       "EXP-9": "  "
     },
+    "boardPrefixes": [
+      {
+        "prefix": "EXP",
+        "previousPrefixes": [
+          "OLD"
+        ]
+      }
+    ],
     "members": {
       "ana@acme.dev": "Ana",
       "bo@acme.dev": ""

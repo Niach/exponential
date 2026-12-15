@@ -3,8 +3,10 @@
 Computer use as a library: an agent drives this machine's **real** pointer and
 keyboard through the OS input APIs (XTest on X11, eDE's `ede-protocol` on eDE,
 CGEvent on macOS, SendInput on Windows) and sees the screen as screenshots fitted to the model's frame. While it
-works the person's own input is locked; **Esc** aborts. Foreground only: no second
-pointer, no background mode, no accessibility tree, pixels only.
+works the person's own input is locked; **Esc** aborts. On the person's
+screen that is foreground only, with no second pointer; on Exponential Desktop a
+run can work in an agent space of its own instead (`grant_space`), beside the
+person. No accessibility tree, pixels only.
 
 The host process serves ONE loopback MCP endpoint (streamable HTTP, plain JSON
 answers, a per-run bearer token). Any MCP-speaking agent CLI reaches it with a
@@ -72,7 +74,7 @@ display picture.
 | `grant(session_id, label) -> Grant` | start the endpoint once, mint the run's token (an earlier one of the same run dies) |
 | `space_offer() -> SpaceOffer`, `grant_space(session_id, label)` | Exponential Desktop's agent spaces: whether one is offered now (`Offered`, `No(SpaceBlock)`, `Unknown`; from a cache, never waiting), and a run admitted into one (its first call asks the desktop again and makes no space unless it says ready) |
 | `revoke`, `turn_started`, `on_abort`, `shutdown`, `running()` | the run's lifecycle |
-| `set_presence_observer(Fn(Option<String>))` | the host's banner hook; called at once with the current state |
+| `set_presence_observer(Fn(Option<String>))` | the host's banner hook; called at once with the current state. Without one (a headless daemon) a system notification says the same words while the hold lasts |
 | `SERVER_NAME` (`"computer"`), `TOKEN_ENV` (`"EXP_COMPUTER_TOKEN"`) | the MCP config key and the env var the config names; a host may use its own env var name, the crate never reads it |
 | `displays()`, `pixel_size`, `screen_layout`, `screen_state`, `banner_display`, `set_work_display`, `picked_display_id` | the display picture (work screen) |
 | `screen_view()`, `focused_window()`, `visible::*` | the window list (focused window, top window per display, a raw screenshot), shared with `epilot-screen` |

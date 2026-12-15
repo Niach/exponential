@@ -1137,7 +1137,8 @@ pub enum DesktopAudioState {
 /// device with Desktop audio not off.
 pub fn add_desktop_audio(doctor: &mut DeviceDoctor, state: DesktopAudioState) {
     let copy = &etalk::meeting::MEETING.copy;
-    let row = |state| item(KEY_DESKTOP_AUDIO, DoctorGroup::Voice, state);
+    // Its label rides the row: no renderer's label map names the key.
+    let row = |state| DoctorItem { label: Some(copy.doctor_label.clone()), ..item(KEY_DESKTOP_AUDIO, DoctorGroup::Voice, state) };
     doctor.items.push(match state {
         DesktopAudioState::PerApp => row(DoctorState::Ok).detail(&copy.doctor_per_app),
         DesktopAudioState::System => row(DoctorState::Ok).detail(&copy.doctor_system),
@@ -1920,6 +1921,8 @@ mod tests {
             let row = &doctor.items[0];
             assert_eq!((row.key.as_str(), row.group, row.state), (KEY_DESKTOP_AUDIO, DoctorGroup::Voice, expect));
             assert_eq!((row.detail.as_deref(), row.action), (Some(detail), action));
+            // #EDE-69: a client whose fixture has no such key reads this one.
+            assert_eq!(row.label.as_deref(), Some("Desktop audio"));
         }
         assert_eq!(label(KEY_DESKTOP_AUDIO), "Desktop audio");
         let mut doctor = empty();

@@ -191,7 +191,7 @@ fn chart(pointer: bool, label: Option<&str>) -> Value {
         props["label"] = json!(l);
     }
     json!({"id": "cv", "component": "Canvas", "props": props, "on": {
-        "press": {"event": {"name": "press"}}, "move": {"event": {"name": "move"}}, "leave": {"event": {"name": "leave"}}
+        "press": {"event": {"name": "press"}}, "move": {"event": {"name": "move"}}, "release": {"event": {"name": "release"}}, "leave": {"event": {"name": "leave"}}
     }})
 }
 
@@ -296,6 +296,50 @@ fn a_pointer_canvas_fires_press_move_and_leave_in_drawing_units(cx: &mut TestApp
     cx.simulate_mouse_move(gpui::point(px(395.0), px(395.0)), None, Modifiers::default());
     let left = names(&log).into_iter().filter(|(n, _)| n == "leave").count();
     assert_eq!(left, 1);
+}
+
+#[gpui::test]
+fn a_drag_keeps_moving_outside_the_box_and_ends_with_release(cx: &mut TestAppContext) {
+    let (view, log, cx) = surface(cx, chart(true, None));
+    let b = view.read_with(cx, |v, _| v.painted_bounds("cv")).expect("painted");
+    let at = |x: f32, y: f32| gpui::point(b.origin.x + px(x), b.origin.y + px(y));
+    cx.simulate_mouse_move(at(20.0, 20.0), None, Modifiers::default());
+    cx.simulate_mouse_down(at(20.0, 20.0), MouseButton::Left, Modifiers::default());
+    cx.executor().advance_clock(Duration::from_millis(20));
+    cx.run_until_parked();
+    log.0.borrow_mut().clear();
+    // Out of the box with the button down: `move` with x/y outside 0..size, no `leave`.
+    cx.simulate_mouse_move(at(250.0, -10.0), Some(MouseButton::Left), Modifiers::default());
+    cx.executor().advance_clock(Duration::from_millis(20));
+    cx.run_until_parked();
+    // A move inside the frame step is held; the up sends it, then `release`, then `leave`.
+    cx.simulate_mouse_move(at(260.0, 120.0), Some(MouseButton::Left), Modifiers::default());
+    cx.simulate_mouse_move(at(270.0, 130.0), Some(MouseButton::Left), Modifiers::default());
+    cx.simulate_mouse_up(at(270.0, 130.0), MouseButton::Left, Modifiers::default());
+    draw(cx);
+    let got = names(&log);
+    assert_eq!(
+        got,
+        vec![
+            ("move".to_string(), Some(json!({"x": 250.0, "y": -10.0}))),
+            ("move".to_string(), Some(json!({"x": 260.0, "y": 120.0}))),
+            ("move".to_string(), Some(json!({"x": 270.0, "y": 130.0}))),
+            ("release".to_string(), Some(json!({"x": 270.0, "y": 130.0}))),
+            ("leave".to_string(), None),
+        ]
+    );
+    // After the up the pointer is free again: moves outside fire nothing.
+    log.0.borrow_mut().clear();
+    cx.simulate_mouse_move(at(300.0, 150.0), None, Modifiers::default());
+    cx.executor().advance_clock(Duration::from_millis(20));
+    cx.run_until_parked();
+    assert!(names(&log).is_empty(), "{:?}", names(&log));
+    // A button going up over the Canvas (pressed elsewhere): `release` too.
+    cx.simulate_mouse_move(at(40.0, 30.0), None, Modifiers::default());
+    cx.simulate_mouse_up(at(40.0, 30.0), MouseButton::Left, Modifiers::default());
+    draw(cx);
+    let got = names(&log);
+    assert!(got.contains(&("release".to_string(), Some(json!({"x": 40.0, "y": 30.0})))), "{got:?}");
 }
 
 #[gpui::test]

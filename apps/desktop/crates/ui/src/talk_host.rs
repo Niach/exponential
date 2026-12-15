@@ -142,7 +142,7 @@ pub fn install(cx: &mut App) {
     let Some(store) = Store::try_global(cx) else { return };
     let Some(data_dir) = cx.try_global::<crate::session::AuthContext>().map(|auth| auth.data_dir.clone()) else { return };
     let collections = store.collections();
-    let (messages, agents, devices, state) = (collections.messages.clone(), collections.agents.clone(), collections.devices.clone(), store.state());
+    let (messages, sessions, agents, devices, state) = (collections.messages.clone(), collections.sessions.clone(), collections.agents.clone(), collections.devices.clone(), store.state());
     let (landed, clips_rx) = flume::unbounded::<String>();
     let clips = Rc::new(ClipCache { dir: data_dir.join("voice-clips"), state: RefCell::default(), landed });
     // #EDE-267: in eDE the shell's status icon is the voice tray (the
@@ -161,6 +161,7 @@ pub fn install(cx: &mut App) {
     })
     .detach();
     cx.observe(&messages, |_, cx| tracing::trace_span!("talk.messages").in_scope(|| etalk_gpui::messages_changed(cx))).detach();
+    cx.observe(&sessions, |_, cx| tracing::trace_span!("talk.sessions").in_scope(|| etalk_gpui::sessions_changed(cx))).detach();
     // A sign-out or another account ends the voice (and the worker).
     cx.observe(&state, |_, cx| etalk_gpui::session_changed(cx)).detach();
     // The agents' names label the tray's Call and the wake phrase.
@@ -607,6 +608,10 @@ impl TalkHost for ExponentialHost {
     fn session_messages(&self, session_id: &str, cx: &App, visit: &mut dyn FnMut(&TalkMessage<'_>)) {
         let Some(store) = Store::try_global(cx) else { return };
         store.collections().messages.read(cx).in_group(session_id).for_each(|row| visit_talk(row, visit));
+    }
+
+    fn working(&self, session_id: &str, cx: &App) -> Option<bool> {
+        Some(Store::try_global(cx)?.collections().sessions.read(cx).get(session_id)?.busy)
     }
 
     fn send(&self, outgoing: Outgoing, cx: &App) -> Option<SendJob> {

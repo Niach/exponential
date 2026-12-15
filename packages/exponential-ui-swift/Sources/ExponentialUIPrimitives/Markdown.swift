@@ -1327,7 +1327,8 @@ public extension Markdown {
             case .quote:
                 height = text.height(b.inlines, spec, width: max(width - s.quoteBorder - s.quotePad, 1))
             case .codeBlock:
-                height = text.height(b.inlines, spec, width: nil) + 2 * (s.codePad + s.codeBorder)
+                // #EXP-2783: at least the copy button centred on the first line.
+                height = max(text.height(b.inlines, spec, width: nil), (spec.lineHeight + codeCopySize) / 2) + 2 * (s.codePad + s.codeBorder)
             case .rule:
                 height = 1
             case .image:
@@ -1375,7 +1376,7 @@ public extension Markdown {
                 }
             case .codeBlock:
                 let first = b.inlines.first ?? MarkdownInline(text: "", code: true, fenced: true)
-                return (first.text.components(separatedBy: "\n").map { text.width([MarkdownInline(text: $0, code: true, fenced: true)], spec) }.max() ?? 0) + 2 * (s.codePad + s.codeBorder)
+                return (first.text.components(separatedBy: "\n").map { text.width([MarkdownInline(text: $0, code: true, fenced: true)], spec) }.max() ?? 0) + 2 * (s.codePad + s.codeBorder) + codeCopyGap + codeCopySize
             case .rule: return 0
             case let .table(header, rows):
                 // #FEED-224: every column on one line.
@@ -1383,6 +1384,11 @@ public extension Markdown {
             }
         }.max().map { ceil($0) } ?? 0
     }
+
+    /// #EXP-2783 (fixtures/markdown-render.json): a fenced block's copy
+    /// button (CodeBlock's `copy` part) and its gap after the code.
+    public static let codeCopySize: CGFloat = 24
+    public static let codeCopyGap: CGFloat = 8
 
     /// A table's column count.
     static func tableColumnCount(header: [[MarkdownInline]], rows: [[[MarkdownInline]]]) -> Int {
@@ -1416,12 +1422,13 @@ public extension Markdown {
         cols.reduce(0) { $0 + $1 + 2 * s.cellPadH }
     }
 
-    /// Min-content width: the widest word (code blocks never wrap).
+    /// Min-content width: the widest word (a code block scrolls: its padding and copy button).
     static func minContentWidth(_ blocks: [MarkdownBlock], _ s: MarkdownStyles, text: MarkdownTextMeasure) -> CGFloat {
         blocks.map { b -> CGFloat in
             let spec = s.spec(of: b.kind)
             switch b.kind {
-            case .codeBlock: return maxContentWidth([b], s, text: text)
+            // #EXP-2783: the code scrolls, so only its padding and the copy button.
+            case .codeBlock: return 2 * (s.codePad + s.codeBorder) + codeCopyGap + codeCopySize
             case let .table(header, _): return CGFloat(max(header.count, 1)) * (2 * s.cellPadH + 16)
             case .listItem: return text.widestWord(b.inlines, spec) + s.listInset(b)
             case .image: return 1

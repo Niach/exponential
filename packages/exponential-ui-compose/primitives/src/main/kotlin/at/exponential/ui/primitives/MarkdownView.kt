@@ -27,6 +27,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.foundation.text.appendInlineContent
@@ -594,6 +601,8 @@ fun MarkdownView(
     imageSource: ((src: String, alt: String) -> ImageSource)? = null,
     /** Round 4 (fixtures/text-runs.json): ready blocks instead of [text] (a Text's runs as one paragraph); never parsed. */
     ready: List<MarkdownBlock>? = null,
+    /** #EXP-2783: a fenced block's copy button (CodeBlock's `copy` part): its look and the host's copy. */
+    codeCopy: MarkdownCodeCopy = MarkdownCodeCopy(),
 ) {
     val prepared = remember(text, ready, linkPolicy, imagePolicy, imageSource, attachments, imageSize, options.hardBreaks, options.streaming) {
         ready ?: Markdown.prepare(text, MarkdownHooks(linkPolicy = linkPolicy, imagePolicy = imagePolicy, attachment = attachments, imageSize = imageSize, options = options, imageSource = imageSource))
@@ -607,7 +616,7 @@ fun MarkdownView(
         textLinks != null -> Markdown.linkText(parsed, textLinks)
         else -> parsed
     }
-    val hooks = MarkdownPaintHooks(onLink, image, codeHighlighter, onImagePress, chipIcon, attachmentView)
+    val hooks = MarkdownPaintHooks(onLink, image, codeHighlighter, onImagePress, chipIcon, attachmentView, codeCopy)
     val marks = remember(blocks, highlight?.query, highlight?.current) {
         highlight?.let { markdownHighlightMarks(blocks, it.query, it.current) }
     }
@@ -726,7 +735,110 @@ private class MarkdownPaintHooks(
     val onImagePress: ((String) -> Unit)?,
     val chipIcon: (@Composable (name: String, size: Float, color: Color) -> Unit)?,
     val attachmentView: (@Composable (attachment: MarkdownBlockKind.Attachment, width: Float, height: Float) -> Unit)?,
+    val codeCopy: MarkdownCodeCopy,
 )
+
+/**
+ * #EXP-2783 (fixtures/markdown-render.json): a fenced block's copy button =
+ * CodeBlock's `copy` part (24 square, radius md, the muted-foreground glyph
+ * on a transparent fill, the accent on hover; `CodeBlock.copy` →
+ * `CodeBlock.copied` for [COPIED_MS], a 12 px glyph; labels `copy` /
+ * `copied`). A press copies the block's text through [copy] (null = the
+ * system clipboard) and announces [copiedLabel].
+ */
+@Immutable
+class MarkdownCodeCopy(
+    /** The glyph (Unspecified = the document's muted colour). */
+    val glyph: Color = Color.Unspecified,
+    /** The hover fill and glyph (Unspecified = none / [glyph]). */
+    val hoverFill: Color = Color.Unspecified,
+    val hoverGlyph: Color = Color.Unspecified,
+    /** The corner radius (null = the code block's, radius md). */
+    val radius: Dp? = null,
+    val copyLabel: String = "Copy",
+    val copiedLabel: String = "Copied",
+    /** The host's copy (genUI: `HostPlugin.copy`); null = the system clipboard. */
+    val copy: ((String) -> Unit)? = null,
+    /** The host's announcement; null = the button's polite live region. */
+    val announce: ((String) -> Unit)? = null,
+    /** The host's glyph for `CodeBlock.copy` / `CodeBlock.copied`; null = the built-in drawn ones (ui-copy / ui-check). */
+    val icon: (@Composable (copied: Boolean, size: Float, color: Color) -> Unit)? = null,
+) {
+    companion object {
+        /** How long a press shows `copied` (CodeBlock's). */
+        const val COPIED_MS = 1500L
+
+        /** The glyph inside the 24 box (the web's `.xui-CodeBlock-copy>svg`). */
+        const val GLYPH = 12f
+    }
+}
+
+@Composable
+private fun MarkdownCodeCopyButton(text: String, copy: MarkdownCodeCopy, radius: Dp, fallbackGlyph: Color, modifier: Modifier = Modifier) {
+    var copied by remember { mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(copied) {
+        if (copied) {
+            kotlinx.coroutines.delay(MarkdownCodeCopy.COPIED_MS)
+            copied = false
+        }
+    }
+    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+    val source = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val hovered by source.collectIsHoveredAsState()
+    val shape = RoundedCornerShape(copy.radius ?: radius)
+    val base = copy.glyph.takeOrElse { fallbackGlyph }
+    val glyph = if (hovered) copy.hoverGlyph.takeOrElse { base } else base
+    val label = if (copied) copy.copiedLabel else copy.copyLabel
+    Box(
+        modifier
+            .size(Markdown.CODE_COPY_SIZE.dp)
+            .clip(shape)
+            .then(if (hovered && copy.hoverFill.isSpecified) Modifier.background(copy.hoverFill, shape) else Modifier)
+            .hoverable(source)
+            .clickable(interactionSource = source, indication = null, role = Role.Button) {
+                val c = copy.copy
+                if (c != null) c(text) else clipboard.setText(AnnotatedString(text))
+                copied = true
+                copy.announce?.invoke(copy.copiedLabel)
+            }
+            .semantics {
+                contentDescription = label
+                if (copy.announce == null) liveRegion = LiveRegionMode.Polite
+            }
+            .testTag(MARKDOWN_CODE_COPY_TAG),
+        contentAlignment = Alignment.Center,
+    ) {
+        val icon = copy.icon
+        if (icon != null) icon(copied, MarkdownCodeCopy.GLYPH, glyph) else CopyGlyph(copied, MarkdownCodeCopy.GLYPH.dp, glyph)
+    }
+}
+
+/** #EXP-2783: a fenced block's copy button (tests). */
+const val MARKDOWN_CODE_COPY_TAG = "eui-markdown-code-copy"
+
+/** The built-in `ui-copy` / `ui-check` glyphs (Lucide, 24 viewBox, 2 stroke). */
+@Composable
+private fun CopyGlyph(copied: Boolean, size: Dp, color: Color) {
+    Canvas(Modifier.size(size)) {
+        val k = this.size.width / 24f
+        val stroke = Stroke(width = 2f * k, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        if (copied) {
+            val p = Path().apply { moveTo(20f * k, 6f * k); lineTo(9f * k, 17f * k); lineTo(4f * k, 12f * k) }
+            drawPath(p, color, style = stroke)
+        } else {
+            drawRoundRect(color, Offset(8f * k, 8f * k), Size(14f * k, 14f * k), CornerRadius(2f * k), style = stroke)
+            val p = Path().apply {
+                moveTo(4f * k, 16f * k)
+                cubicTo(2.9f * k, 16f * k, 2f * k, 15.1f * k, 2f * k, 14f * k)
+                lineTo(2f * k, 4f * k)
+                cubicTo(2f * k, 2.9f * k, 2.9f * k, 2f * k, 4f * k, 2f * k)
+                lineTo(14f * k, 2f * k)
+                cubicTo(15.1f * k, 2f * k, 16f * k, 2.9f * k, 16f * k, 4f * k)
+            }
+            drawPath(p, color, style = stroke)
+        }
+    }
+}
 
 @Composable
 private fun MarkdownBlockView(
@@ -836,6 +948,10 @@ private fun MarkdownBlockView(
                 spec = spec, styles = styles, colors = colors, shaper = shaper,
             )
         }
+        // #EXP-2783 (fixtures/markdown-render.json): the `Markdown/codeBlock`
+        // box holding ONE row: the code area (never wraps; wider text scrolls
+        // sideways inside it, clipped at the padding edge), then 8 px on,
+        // CodeBlock's copy button centred on the first code line.
         is MarkdownBlockKind.CodeBlock -> Box(
             Modifier
                 .width(width.dp)
@@ -845,7 +961,19 @@ private fun MarkdownBlockView(
                 .then(if (styles.codeBorder > 0f) Modifier.border(styles.codeBorder.dp, colors.codeBlockBorder.takeOrElse { colors.border }, RoundedCornerShape(codeBlockRadius)) else Modifier)
                 .padding((styles.codePad + styles.codeBorder).dp),
         ) {
-            BasicText(highlightedCode(shaper.annotated(block.inlines, spec, ink = colors.ink, link = colors.link, onLink = onLink), block.lang, hooks.codeHighlighter), style = shaper.style(spec, colors.ink), softWrap = false)
+            Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.Top) {
+                Box(Modifier.weight(1f).fillMaxHeight().horizontalScroll(rememberScrollState())) {
+                    BasicText(highlightedCode(shaper.annotated(block.inlines, spec, ink = colors.ink, link = colors.link, onLink = onLink), block.lang, hooks.codeHighlighter), style = shaper.style(spec, colors.ink), softWrap = false)
+                }
+                Box(Modifier.width(Markdown.CODE_COPY_GAP.dp))
+                MarkdownCodeCopyButton(
+                    text = block.inlines.joinToString("") { it.text },
+                    copy = hooks.codeCopy,
+                    radius = codeBlockRadius,
+                    fallbackGlyph = colors.muted,
+                    modifier = Modifier.offset(y = Markdown.codeCopyTop(spec.lineHeight).dp),
+                )
+            }
         }
         is MarkdownBlockKind.Rule -> Box(Modifier.fillMaxWidth().height(1.dp).background(colors.border))
         is MarkdownBlockKind.Table -> {

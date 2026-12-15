@@ -35,8 +35,23 @@ pub struct Pinned {
     pub session: String,
     pub large: bool,
     /// A capture found its space gone: the next list says whether the
-    /// session has another one (followed) or none (the view closes).
+    /// session has another one (followed) or none (Space closed).
     pub checking: bool,
+    /// #EDE-310: its session's space ended and none followed: the view
+    /// stays as "Space closed" until the person closes it (or the session
+    /// gets a space again, which it follows).
+    pub closed: bool,
+}
+
+/// #EDE-310: what the pinned view shows (`/spaceView/state`): `starting`
+/// until the space's first picture, `live` with one (or Image's fallback
+/// after 5 s of failed captures), `closed` once its space ended.
+pub fn view_state(has_space: bool, closed: bool, pictured: bool) -> &'static str {
+    match (has_space && !closed, pictured) {
+        (false, _) => "closed",
+        (true, false) => "starting",
+        (true, true) => "live",
+    }
 }
 
 /// What the shell knows of the spaces.
@@ -95,6 +110,9 @@ pub enum TrayPress {
     Unwatch,
     Control(SpaceControl),
     Stop,
+    /// #EDE-310: a list row's Close: ends the space (never its session,
+    /// nor parks its computer use).
+    Close(String),
     /// #EDE-272: Allow computer use again, for this session.
     Allow(String),
 }
@@ -110,6 +128,7 @@ pub fn tray_press(args: &Value) -> Option<(TrayPress, Option<String>)> {
         "resume" | "handBack" => TrayPress::Control(SpaceControl::Agent),
         "takeOver" => TrayPress::Control(SpaceControl::Person),
         "stop" => TrayPress::Stop,
+        "close" => TrayPress::Close(space.clone()?),
         // The popup's button names the session; the applet menu's item
         // carries it in its value.
         "allow" => TrayPress::Allow(text("session")?),
@@ -192,8 +211,10 @@ impl Spaces {
     pub fn tray_feed(&self, sessions: &[TraySession], view_open: bool) -> Value {
         let tray = self.tray(sessions);
         let mut value = serde_json::to_value(&tray).unwrap_or(Value::Null);
-        let picture = self.tray_space().and_then(|s| self.pictures.get(&(s.id.to_string(), self.tile_is_view(view_open)))).cloned().unwrap_or_default();
-        value["picture"] = json!(picture);
+        let shot = self.tray_space().and_then(|s| self.pictures.get(&(s.id.to_string(), self.tile_is_view(view_open))));
+        value["picture"] = json!(shot.cloned().unwrap_or_default());
+        // #EDE-310: Starting… until the tile's first picture.
+        value["tileState"] = json!(if shot.is_some() { "live" } else { "starting" });
         value["open"] = json!(false);
         value
     }
@@ -243,19 +264,28 @@ impl Spaces {
     }
 
     /// Whether the view's layer should be open: pinned, and its session has
-    /// a space (or the loop is checking a gone one).
+    /// a space (or the loop is checking a gone one, or it shows Space
+    /// closed).
     pub fn view_wanted(&self) -> bool {
-        self.pinned.as_ref().is_some_and(|p| p.checking || self.pinned_space().is_some())
+        self.pinned.as_ref().is_some_and(|p| p.checking || p.closed || self.pinned_space().is_some())
     }
 
     /// `/spaceView`: the pinned view's title, picture and box.
     pub fn view_feed(&self, display: Display) -> Value {
         let Some(pinned) = self.pinned.as_ref() else { return json!({"open": false}) };
-        let Some((space, view)) = self.view(display) else { return json!({"open": self.view_wanted(), "session": pinned.session, "title": "", "picture": ""}) };
+        let view = self.view(display).filter(|_| !pinned.closed);
+        let Some((space, view)) = view else {
+            // Its space ended (or a capture found it gone): Space closed,
+            // under the session's title as last known.
+            let title = self.sessions.iter().find(|s| s.id == pinned.session).and_then(|s| s.title.clone()).unwrap_or_default();
+            return json!({"open": self.view_wanted(), "session": pinned.session, "title": title, "picture": "", "state": view_state(false, true, false)});
+        };
         let row = self.rows().into_iter().find(|r| r.id == space.id.as_str());
-        let picture = self.pictures.get(&(space.id.to_string(), true)).cloned().unwrap_or_default();
+        let shot = self.pictures.get(&(space.id.to_string(), true));
+        let picture = shot.cloned().unwrap_or_default();
         json!({
             "open": true,
+            "state": view_state(true, false, shot.is_some()),
             "session": pinned.session,
             "space": space.id.as_str(),
             "title": row.as_ref().map(|r| r.title.clone()).unwrap_or_default(),
@@ -283,10 +313,12 @@ impl Spaces {
         if self.selected.as_ref().is_some_and(|s| !ids.contains(s)) {
             self.selected = None;
         }
-        if self.pinned_space().is_none() {
-            self.pinned = None;
-        } else if let Some(p) = self.pinned.as_mut() {
+        // #EDE-310: a pinned session left without a space shows Space
+        // closed; one that has a space (again) is followed.
+        let has_space = self.pinned_space().is_some();
+        if let Some(p) = self.pinned.as_mut() {
             p.checking = false;
+            p.closed = !has_space;
         }
     }
 
@@ -316,7 +348,7 @@ impl Spaces {
             None => None,
             Some(s) => match self.pinned.take() {
                 Some(p) if p.session == s => Some(Pinned { large: large.unwrap_or(p.large), ..p }),
-                _ => Some(Pinned { session: s.to_string(), large: large.unwrap_or(false), checking: false }),
+                _ => Some(Pinned { session: s.to_string(), large: large.unwrap_or(false), checking: false, closed: false }),
             },
         };
         if self.pinned.is_some() && !self.view_wanted() {
@@ -356,11 +388,13 @@ impl Spaces {
     }
 }
 
-/// `EDE_SHELL_DEMO_SPACES=list|view` (the goldens, with `EDE_SHELL_DEMO`):
-/// three sample spaces (a chat's, a child's under its chat, one no account
-/// holds) with drawn pictures; `view` pins the first.
+/// `EDE_SHELL_DEMO_SPACES=list|view|starting|closed` (the goldens, with
+/// `EDE_SHELL_DEMO`): three sample spaces (a chat's, a child's under its
+/// chat, one no account holds) with drawn pictures; `view` pins the first,
+/// `starting` pins it before its first picture, `closed` after its space
+/// ended (#EDE-310).
 pub fn demo_mode() -> Option<String> {
-    std::env::var("EDE_SHELL_DEMO_SPACES").ok().filter(|v| v == "list" || v == "view")
+    std::env::var("EDE_SHELL_DEMO_SPACES").ok().filter(|v| matches!(v.as_str(), "list" | "view" | "starting" | "closed"))
 }
 
 impl Spaces {
@@ -386,9 +420,20 @@ impl Spaces {
         // #EDE-266: the computer-use tray's live tile of the first space.
         let tile = Self::tile_pixels(&s.list[0], 1.0);
         s.pictures.insert(("space-1".to_string(), true), demo_picture(tile.0, tile.1, 0).unwrap_or_default());
-        if mode == "view" {
-            s.pin(Some("demo-chat"), None);
-            s.pictures.insert(("space-1".to_string(), true), demo_picture(640, 400, 0).unwrap_or_default());
+        match mode {
+            "view" => {
+                s.pin(Some("demo-chat"), None);
+                s.pictures.insert(("space-1".to_string(), true), demo_picture(640, 400, 0).unwrap_or_default());
+            }
+            // #EDE-310: no frame yet, then a space that ended.
+            "starting" | "closed" => {
+                s.pin(Some("demo-chat"), None);
+                s.pictures.remove(&("space-1".to_string(), true));
+                if let (true, Some(p)) = (mode == "closed", s.pinned.as_mut()) {
+                    p.closed = true;
+                }
+            }
+            _ => {}
         }
         s
     }
@@ -534,8 +579,10 @@ mod tests {
         // The pinned session's space ended (Close on its row, its session's end).
         let mut ended = open_everything();
         ended.listed(vec![space("space-2", "s2")]);
-        assert_eq!(ended.pinned, None);
+        assert!(ended.pinned.as_ref().is_some_and(|p| p.closed), "#EDE-310: Space closed until its Close");
         assert_eq!(targets(&ended, false, Pause::default()), (None, vec![]));
+        ended.pin(None, None);
+        assert!(!ended.view_wanted());
         // The last space ended: nothing to list.
         let mut none = open_everything();
         none.listed(vec![]);
@@ -576,7 +623,11 @@ mod tests {
         assert_eq!(s.pinned_space().map(|p| p.id.to_string()), Some("space-4".into()), "made anew: followed");
         s.gone("space-4");
         s.listed(vec![space("space-2", "s2")]);
-        assert_eq!(s.pinned, None, "gone for good: the view closes");
+        assert!(s.pinned.as_ref().is_some_and(|p| p.closed), "gone for good: Space closed");
+        assert!(s.view_wanted(), "the view stays until the person closes it");
+        assert_eq!(s.view_feed(DISPLAY)["state"], "closed");
+        assert_eq!(targets(&s, false, Pause::default()).0, None, "nothing to capture");
+        s.pin(None, None);
         assert!(!s.view_wanted());
     }
 
@@ -587,9 +638,9 @@ mod tests {
         let mut s = spaces();
         s.pin(Some("s1"), None);
         s.pin(Some("s1"), Some(true));
-        assert_eq!(s.pinned, Some(Pinned { session: "s1".into(), large: true, checking: false }));
+        assert_eq!(s.pinned, Some(Pinned { session: "s1".into(), large: true, checking: false, closed: false }));
         s.pin(Some("s2"), None);
-        assert_eq!(s.pinned, Some(Pinned { session: "s2".into(), large: false, checking: false }), "replaced");
+        assert_eq!(s.pinned, Some(Pinned { session: "s2".into(), large: false, checking: false, closed: false }), "replaced");
         s.pin(Some("nobody"), None);
         assert_eq!(s.pinned, None);
         let mut big = Spaces { list: vec![space("space-1", "s1")], ..Default::default() };
@@ -677,5 +728,54 @@ mod tests {
         assert_eq!(s.selected, None, "space-2 went");
         let tray = s.tray(&[]);
         assert_eq!(tray.selected.map(|t| t.control), Some(SpaceControl::Paused));
+    }
+
+    /// #EDE-310: the pinned view says Starting… until its space's first
+    /// picture, then shows it live; Image's fallback ("" after failed
+    /// captures) stays live; the space ending shows Space closed with the
+    /// session's title, and a new space of the session is followed.
+    #[test]
+    fn the_view_starts_goes_live_and_says_when_its_space_closed() {
+        let mut s = open_everything();
+        assert_eq!(s.view_feed(DISPLAY)["state"], "starting");
+        s.picture("space-1", true, "data:image/png;base64,AA".into());
+        assert_eq!(s.view_feed(DISPLAY)["state"], "live");
+        s.picture("space-1", true, String::new());
+        assert_eq!(s.view_feed(DISPLAY)["state"], "live", "the fallback is no first frame");
+        s.listed(vec![space("space-2", "s2")]);
+        let feed = s.view_feed(DISPLAY);
+        assert_eq!((feed["open"].clone(), feed["state"].clone(), feed["title"].clone()), (json!(true), json!("closed"), json!("Fix the login page")));
+        s.listed(vec![space("space-2", "s2"), space("space-5", "s1")]);
+        assert_eq!(s.view_feed(DISPLAY)["state"], "starting", "made anew: followed, before its first frame");
+        assert_eq!(view_state(true, false, true), "live");
+    }
+
+    /// #EDE-310: a list row's context menu (Menu pick: `{space, action}`)
+    /// opens, takes over and closes that row's space.
+    #[test]
+    fn a_rows_menu_names_its_space() {
+        let pick = |action: &str| tray_press(&json!({"action": action, "space": "space-2"}));
+        assert_eq!(pick("watch"), Some((TrayPress::Watch, Some("space-2".into()))));
+        assert_eq!(pick("takeOver"), Some((TrayPress::Control(SpaceControl::Person), Some("space-2".into()))));
+        assert_eq!(pick("close"), Some((TrayPress::Close("space-2".into()), Some("space-2".into()))));
+        assert_eq!(tray_press(&json!({"action": "close"})), None, "Close names its space");
+    }
+
+    /// #EDE-310: the tray's tile says Starting… until its first picture.
+    #[test]
+    fn the_trays_tile_starts_before_its_first_picture() {
+        let mut s = spaces();
+        assert_eq!(s.tray_feed(&[], false)["tileState"], "starting");
+        s.picture("space-1", true, "data:image/png;base64,AA".into());
+        assert_eq!(s.tray_feed(&[], false)["tileState"], "live");
+    }
+
+    /// #EDE-310: the demo's view before its first frame and after its space ended.
+    #[test]
+    fn the_demo_shows_starting_and_closed_views() {
+        assert_eq!(Spaces::demo("starting").view_feed(DISPLAY)["state"], "starting");
+        let closed = Spaces::demo("closed").view_feed(DISPLAY);
+        assert_eq!((closed["state"].clone(), closed["title"].clone()), (json!("closed"), json!("Fix the sign-in page")));
+        assert_eq!(Spaces::demo("view").view_feed(DISPLAY)["state"], "live");
     }
 }

@@ -234,7 +234,7 @@ impl Ctx {
     pub fn close_session(&self, path: &str) {
         let Some(session) = self.sessions.lock().unwrap().remove(path) else { return };
         for release in session.pressed.iter().rev() {
-            let _ = self.ede(|c| c.input(release.clone()));
+            let _ = self.ede(|c| c.person_input(release.clone()));
         }
         if let Some(pw) = self.pw_get() {
             for s in &session.streams {

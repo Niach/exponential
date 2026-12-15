@@ -31,6 +31,8 @@ pub const BOARDS: &[&str] = &[
     "name",
     "slug",
     "prefix",
+    "previous_slugs",
+    "previous_prefixes",
     "color",
     "icon",
     "repository_id",

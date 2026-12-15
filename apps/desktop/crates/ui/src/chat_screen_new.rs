@@ -761,6 +761,7 @@ impl ChatScreenView {
                         ContextSelect {
                             key: key.into(),
                             slot: ContextSlot::Repository,
+                            accounts: None,
                             options: repos.iter().map(|repo| ContextOption { value: repo.id.clone(), label: repo.full_name.clone(), icon: Some("code".into()), ..Default::default() }).collect(),
                             value: runner.repo_picked.clone().or_else(|| repos.first().map(|repo| repo.id.clone())),
                             placeholder: MENU_REPOSITORY.to_string(),
@@ -850,6 +851,7 @@ impl ChatScreenView {
         ContextSelect {
             key: key.to_string().into(),
             slot: ContextSlot::Model,
+            accounts: None,
             options,
             value: Some(current),
             placeholder: MENU_MODEL.to_string(),
@@ -878,6 +880,7 @@ impl ChatScreenView {
         Some(ContextSelect {
             key: key.to_string().into(),
             slot: ContextSlot::Model,
+            accounts: None,
             options,
             value: Some(local.model.clone()).filter(|model| !model.is_empty()),
             placeholder,
@@ -917,6 +920,7 @@ impl ChatScreenView {
         ContextSelect {
             key: key.to_string().into(),
             slot: ContextSlot::Model,
+            accounts: None,
             options,
             value: Some(value),
             placeholder,
@@ -1058,6 +1062,7 @@ impl ChatScreenView {
                 ContextSelect {
                     key: key.into(),
                     slot: ContextSlot::Device,
+                    accounts: None,
                     options,
                     value: runner.device_picked.clone(),
                     placeholder: if none { copy.no_device.clone() } else { copy.choose_device.clone() },
@@ -1082,15 +1087,16 @@ impl ChatScreenView {
         let Some(account) = values.account else { return (device, None) };
         let account = match account {
             ContextAccount::Pick | ContextAccount::Switch => {
+                // #EXP-2782: THE account picker (its usage rows), never a
+                // plain Select of emails.
                 let accounts = runner.accounts.clone();
-                ContextSelect {
-                    key: key.into(),
-                    slot: ContextSlot::Account,
-                    options: row::account_options(&accounts),
-                    value: row::account_value(&accounts, &runner.account_picked),
-                    placeholder: copy.choose_account.clone(),
-                    disabled: accounts.is_empty() || self.sending,
-                    on_pick: Some(Rc::new(move |key, window, cx| {
+                ContextSelect::account_pick(
+                    key,
+                    row::account_rows(&accounts),
+                    row::account_value(&accounts, &runner.account_picked),
+                    copy.choose_account.clone(),
+                    accounts.is_empty() || self.sending,
+                    Rc::new(move |key, window, cx| {
                         let Some(option) = accounts.iter().find(|option| option.account_option_key() == key).cloned() else { return };
                         if let Some(view) = view.upgrade() {
                             view.update(cx, |this, cx| {
@@ -1099,8 +1105,8 @@ impl ChatScreenView {
                                 cx.notify();
                             });
                         }
-                    })),
-                }
+                    }),
+                )
             }
             ContextAccount::Read => {
                 let mark = agent.as_ref().and_then(|agent| agent.cli.as_deref()).and_then(coding::CodingAgent::parse).map(|cli| row::agent_mark(cli).to_string());

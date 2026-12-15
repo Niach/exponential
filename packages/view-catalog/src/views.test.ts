@@ -98,7 +98,9 @@ const PINNED_RECIPES = [
   `typeIssueRef`,
   `openComposerMenuTemporary`,
   `openNewComposerPlus`,
+  `restNewComposer`,
   `openNewComposerDesign`,
+  `openNewComposerAccount`,
   `typeSessionComposerDraft`,
   `openComposerSkillsMenu`,
   `openComposerTeamsMenu`,
@@ -118,6 +120,8 @@ const PINNED_RECIPES = [
   `openNewTabMenu`,
   `openSidebarDeviceMenu`,
   `openSidebarBoardMenu`,
+  `openSidebarDesignSystemMenu`,
+  `openTeamsDesignSystemMenu`,
 ]
 
 // ---------------------------------------------------------------- 1. shape

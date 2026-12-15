@@ -155,8 +155,8 @@ describe(`uiPlatformsOfFiles: a release bump draws nothing`, () => {
   })
 
   it(`a version line next to any other change still draws`, () => {
-    const withSdk = `${gradleBump}\n-        minSdk = 26\n+        minSdk = 28`
-    expect(uiPlatformsOfFiles([{ path: `apps/android/app/build.gradle.kts`, patch: withSdk }])).toEqual([`android`])
+    const withDependency = `${gradleBump}\n+    implementation(libs.androidx.compose.material3)`
+    expect(uiPlatformsOfFiles([{ path: `apps/android/app/build.gradle.kts`, patch: withDependency }])).toEqual([`android`])
     const withTarget = `${projectBump}\n+let hasEnetPush = true`
     expect(uiPlatformsOfFiles([{ path: `apps/ios/Project.swift`, patch: withTarget }])).toEqual([`ios`])
     const withRender = `${changelogMirror}\n-                div().pt_2().text_sm()\n+                div().pt_4().text_sm()`
@@ -175,8 +175,8 @@ describe(`uiPlatformsOfFiles: a release bump draws nothing`, () => {
 // #EXP-2725: eCode's forge lists files without patches: the gate reads the
 // few files whose patch decides them at the base and the head.
 describe(`withDecidingPatches`, () => {
-  const gradle = (code: number, name: string, minSdk = 26) =>
-    [`android {`, `    defaultConfig {`, `        minSdk = ${minSdk}`, `        versionCode = ${code}`, `        versionName = "${name}"`, `    }`, `}`].join(`\n`)
+  const gradle = (code: number, name: string, dependency = ``) =>
+    [`android {`, `    defaultConfig {`, `        minSdk = 26`, `        versionCode = ${code}`, `        versionName = "${name}"`, `    }`, `}`, `dependencies {`, dependency, `}`].join(`\n`)
 
   it(`a patchless version bump is read and passes; a patchless real change still draws`, async () => {
     const texts: Record<string, string> = { base: gradle(258, `0.14.175`), head: gradle(259, `0.14.176`) }
@@ -184,7 +184,7 @@ describe(`withDecidingPatches`, () => {
     const files = [{ path: `apps/android/app/build.gradle.kts`, previousPath: null, patch: null }]
     expect(uiPlatformsOfFiles(files)).toEqual([`android`])
     expect(uiPlatformsOfFiles(await withDecidingPatches(files, read))).toEqual([])
-    texts.head = gradle(259, `0.14.176`, 28)
+    texts.head = gradle(259, `0.14.176`, `    implementation(libs.androidx.compose.material3)`)
     expect(uiPlatformsOfFiles(await withDecidingPatches(files, read))).toEqual([`android`])
   })
 
@@ -202,7 +202,108 @@ describe(`withDecidingPatches`, () => {
     expect(reads).toEqual([`apps/ios/Project.swift`, `apps/ios/Project.swift`])
   })
 
+  // #FEED-389: #210 on eCode: a new plumbing module, absent at the base.
+  it(`an added file is read whole: a new plumbing module passes, a new view in its place draws`, async () => {
+    const watchdog = [`use std::thread;`, `pub fn spawn() {`, `    thread::spawn(|| loop { tick() });`, `}`].join(`\n`)
+    const files = [{ path: `apps/desktop/crates/ui/src/connection_watchdog.rs`, patch: null }]
+    const added = (text: string) => async (_path: string, side: `base` | `head`) => (side === `base` ? null : text)
+    expect(uiPlatformsOfFiles(await withDecidingPatches(files, added(watchdog)))).toEqual([])
+    const view = `${watchdog}\nfn render() -> impl IntoElement { div().child("offline") }`
+    expect(uiPlatformsOfFiles(await withDecidingPatches(files, added(view)))).toEqual([`desktop`])
+    expect(uiPlatformsOfFiles(await withDecidingPatches(files, async () => null))).toEqual([`desktop`])
+  })
+
   it(`patchOfTexts lists only the changed lines`, () => {
     expect(patchOfTexts(`a\nb\nc`, `a\nB\nc\nd`)).toBe(`@@\n-b\n+B\n+d`)
+  })
+})
+
+// #FEED-389: #129 (Android tests + testLogging) and #210 (the desktop's
+// device sync, a connection watchdog, the steer wiring) drew nothing, yet
+// the train held both for pictures.
+describe(`uiPlatformsOfFiles: tests, build scripts and plumbing draw nothing`, () => {
+  const testLogging = [
+    `@@ -300,6 +300,14 @@ android {`,
+    `     testOptions {`,
+    `         unitTests.isIncludeAndroidResources = true`,
+    `+        unitTests.all {`,
+    `+            it.testLogging {`,
+    `+                events("failed")`,
+    `+                exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL`,
+    `+            }`,
+    `+        }`,
+    `     }`,
+  ].join(`\n`)
+
+  it(`#129: Android test sources plus a test-only build script change`, () => {
+    expect(
+      uiPlatformsOfFiles([
+        { path: `apps/android/app/src/test/java/com/exponential/app/MemoryTest.kt`, patch: `@@ -1 +1 @@\n+x` },
+        { path: `apps/android/app/src/test/java/com/exponential/app/support/TestHelper.kt`, patch: `@@ -0,0 +1 @@\n+x` },
+        { path: `apps/android/app/build.gradle.kts`, patch: testLogging },
+      ])
+    ).toEqual([])
+  })
+
+  it(`a test dependency, minSdk or a plugin line is quiet; an app dependency or a resValue draws`, () => {
+    const gradle = (lines: string[]) => [{ path: `apps/android/app/build.gradle.kts`, patch: [`@@ -1 +1 @@`, ...lines].join(`\n`) }]
+    expect(uiPlatformsOfFiles(gradle([`+    testImplementation(libs.robolectric)`, `+    androidTestImplementation(libs.junit)`, `-        minSdk = 26`, `+        minSdk = 28`]))).toEqual([])
+    expect(uiPlatformsOfFiles([{ path: `apps/android/build.gradle.kts`, patch: `@@ -1 +1 @@\n+    alias(libs.plugins.ksp) apply false` }])).toEqual([])
+    expect(uiPlatformsOfFiles(gradle([`+    implementation(libs.androidx.compose.material3)`]))).toEqual([`android`])
+    expect(uiPlatformsOfFiles(gradle([`-    debugImplementation(libs.compose.ui.tooling)`]))).toEqual([`android`])
+    expect(uiPlatformsOfFiles(gradle([`+        resValue("string", "app_name", "Exponential")`]))).toEqual([`android`])
+    expect(uiPlatformsOfFiles([{ path: `apps/android/app/build.gradle.kts`, patch: null }])).toEqual([`android`])
+  })
+
+  it(`Android build tooling draws nothing by path; the version catalog and main sources still draw`, () => {
+    expect(
+      uiPlatformsOfPaths([
+        `apps/android/gradle.properties`,
+        `apps/android/gradle/wrapper/gradle-wrapper.properties`,
+        `apps/android/gradlew`,
+        `apps/android/app/proguard-rules.pro`,
+        `apps/android/macrobenchmark/src/main/java/StartupBenchmark.kt`,
+        `apps/android/app/src/testFixtures/java/Fake.kt`,
+        `apps/android/Gemfile.lock`,
+      ])
+    ).toEqual([])
+    expect(uiPlatformsOfPaths([`apps/android/gradle/libs.versions.toml`])).toEqual([`android`])
+    expect(uiPlatformsOfPaths([`apps/android/app/src/main/res/values/strings.xml`])).toEqual([`android`])
+    expect(uiPlatformsOfPaths([`apps/android/app/src/main/java/com/exponential/app/ui/Board.kt`])).toEqual([`android`])
+  })
+
+  it(`#210: the desktop's sync, watchdog and steer plumbing passes; a render line in it draws`, () => {
+    const heartbeat = [`@@ -10,3 +10,5 @@`, `-    let interval = Duration::from_secs(30);`, `+    let interval = Duration::from_secs(10);`, `+    watchdog.beat();`].join(`\n`)
+    const plumbing = [
+      `apps/desktop/crates/ui/src/device_sync.rs`,
+      `apps/desktop/crates/ui/src/connection_watchdog.rs`,
+      `apps/desktop/crates/ui/src/steer_wiring.rs`,
+      `apps/desktop/crates/ui/src/session.rs`,
+    ].map((path) => ({ path, patch: heartbeat }))
+    expect(
+      uiPlatformsOfFiles([
+        ...plumbing,
+        { path: `apps/desktop/crates/coding/src/pickup.rs`, patch: heartbeat },
+        { path: `apps/desktop/crates/steer/src/lib.rs`, patch: heartbeat },
+      ])
+    ).toEqual([])
+    const render = `${heartbeat}\n+        div().child(Label::new("Offline")).text_sm()`
+    expect(uiPlatformsOfFiles([{ path: `apps/desktop/crates/ui/src/device_sync.rs`, patch: render }])).toEqual([`desktop`])
+    expect(uiPlatformsOfFiles([{ path: `apps/desktop/crates/ui/src/session_bus.rs`, patch: `@@ -1 +1 @@\n+fn view() -> impl IntoElement {` }])).toEqual([`desktop`])
+    expect(uiPlatformsOfFiles([{ path: `apps/desktop/crates/ui/src/device_sync.rs`, patch: null }])).toEqual([`desktop`])
+  })
+
+  it(`the same plumbing lines in a view file still draw; test and bench modules never do`, () => {
+    const heartbeat = `@@ -1 +1 @@\n+    watchdog.beat();`
+    expect(uiPlatformsOfFiles([{ path: `apps/desktop/crates/ui/src/sidebar.rs`, patch: heartbeat }])).toEqual([`desktop`])
+    expect(uiPlatformsOfFiles([{ path: `apps/desktop/crates/ui/src/device_page.rs`, patch: heartbeat }])).toEqual([`desktop`])
+    expect(
+      uiPlatformsOfPaths([
+        `apps/desktop/crates/ui/src/caret_tests.rs`,
+        `apps/desktop/crates/ui/src/rail_bench.rs`,
+        `apps/desktop/crates/ui/src/deep_link_test.rs`,
+        `apps/desktop/crates/eui-gpui/src/button_tests.rs`,
+      ])
+    ).toEqual([])
   })
 })

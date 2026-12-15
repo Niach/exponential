@@ -95,7 +95,7 @@ chips, `sessions-panel.express` on a click), the applets, the tray, the computer
 (#EDE-266: while an agent space exists; `cu-tray.express` on a click: the space's live tile, its
 session's steps, Stop, Pause, Watch and Take over / Hand back, which drive the compositor's
 `control_space`; #EDE-272: Stop also parks the session's computer use, `park_session`, so its
-agent's next call is refused "stopped by user" until Allow computer use again; its applet menu on a right click), the Voice status icon (#EDE-267: on the voice
+agent's next call is refused "stopped by user" until Allow computer use again; its applet menu on a right click; #EDE-310: a row's right click = Open, Take over, Close; the tile and the pinned view say Starting… before the first frame, the view Space closed after its space ended; a space with no window is captured as the person's ground, dimmed, with Idle, never black), the Voice status icon (#EDE-267: on the voice
 device, fed by the holder's voice board; `voice-tray.express` on a click: Call the Assistant, the call's
 wave, lines, Mute, Open chat, End; the tray's own rows on a right click), the bell and the clock),
 `start-menu.express` (the start button's popup: Mint's three columns and the
@@ -977,7 +977,8 @@ only those, puts a person's own file back from `*.before-ede` (moved
 aside once on the first apply) and restores the previous gsettings
 (`$XDG_STATE_HOME/exponential-desktop/theme-before.json`). `exponential-theme sync` applies or
 removes as `[theme] bridge` says: exponential-theme.service runs it at login
-before the shell, the Theme page's switch runs it after `ede_config`
+before the shell and `remove` at logout (the person's other desktops keep
+their own look), the Theme page's switch runs it after `ede_config`
 wrote the key, and exponential-session exports the environment file before the
 compositor starts so its cursor matches. `exponential-theme print` shows the
 choice and the files; `--files-only` skips the live environment and

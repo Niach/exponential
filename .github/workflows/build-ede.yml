@@ -10,11 +10,17 @@
 # to a GitHub Release (never latest: the desktop app owns releases/latest).
 # The host name lives in apps/ede/packaging/repo.env only. Pull requests run
 # it when they touch the packaging, outside the required `gate`.
+# #EDE-293: the app (eDE's component) is its own package, exponential-app
+# (stage-app.sh, pack-app.sh): every build packs it beside the desktop, and a
+# desktop-v* tag (the app's release) builds and publishes exponential-app
+# ALONE (APP_ONLY), so installs upgrade the app without the desktop
+# (exponential-app-upgrade.timer). An app version the host already serves
+# is never replaced.
 name: build-ede
 
 on:
   push:
-    tags: ["ede-v*"]
+    tags: ["ede-v*", "desktop-v*"]
   pull_request:
     paths:
       - apps/ede/packaging/**
@@ -32,7 +38,8 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
-  PUBLISH: ${{ startsWith(github.ref, 'refs/tags/ede-v') || (github.event_name == 'workflow_dispatch' && inputs.publish) }}
+  PUBLISH: ${{ startsWith(github.ref, 'refs/tags/ede-v') || startsWith(github.ref, 'refs/tags/desktop-v') || (github.event_name == 'workflow_dispatch' && inputs.publish) }}
+  APP_ONLY: ${{ startsWith(github.ref, 'refs/tags/desktop-v') }}
 
 jobs:
   build:
@@ -51,7 +58,7 @@ jobs:
             libxkbcommon-x11-dev libx11-dev libxi-dev libxtst-dev
       - uses: actions/cache@v4
         id: xwayland
-        if: github.event_name == 'pull_request' # #EXP-2151: a release builds its own
+        if: github.event_name == 'pull_request' && env.APP_ONLY != 'true' # #EXP-2151: a release builds its own
         with:
           path: ~/ede-xwayland
           key: xwayland-noble-${{ hashFiles('apps/ede/packaging/xwayland/build.sh') }}
@@ -59,9 +66,10 @@ jobs:
       # cargo links (build-ids), and a release must not depend on the cache
       # (glitchtip-symbols.yml rebuilds a tag and matches the build-ids).
       - name: Xwayland build deps
+        if: env.APP_ONLY != 'true'
         run: apps/ede/packaging/xwayland/build.sh --deps-only
       - name: Build Xwayland
-        if: steps.xwayland.outputs.cache-hit != 'true'
+        if: steps.xwayland.outputs.cache-hit != 'true' && env.APP_ONLY != 'true'
         run: apps/ede/packaging/xwayland/build.sh ~/ede-xwayland
       - uses: ./.github/actions/rust-toolchain
       - uses: Swatinem/rust-cache@v2
@@ -73,6 +81,7 @@ jobs:
             apps/desktop
           key: ede-deb
       - uses: ./.github/actions/cargo-fetch
+        if: env.APP_ONLY != 'true'
         with:
           dir: apps/ede
           restore: ${{ github.event_name == 'pull_request' }}
@@ -83,6 +92,7 @@ jobs:
       # (split-debug.sh), so the packages ship what they shipped before and
       # GlitchTip gets the debug files.
       - name: Stage
+        if: env.APP_ONLY != 'true'
         env:
           CARGO_PROFILE_RELEASE_DEBUG: line-tables-only
           CARGO_PROFILE_RELEASE_STRIP: none
@@ -90,8 +100,18 @@ jobs:
           # (first-party screen consent, ede-compositor's signed.rs).
           EXP_UPDATE_PUBKEY: ${{ vars.UPDATE_SIGNING_PUBKEY }}
         run: apps/ede/packaging/stage.sh "$RUNNER_TEMP/stage"
+      # #EDE-293: the app's own package (every build; alone on desktop-v*).
+      - name: Stage the app
+        env:
+          CARGO_PROFILE_RELEASE_DEBUG: line-tables-only
+          CARGO_PROFILE_RELEASE_STRIP: none
+          EXP_UPDATE_PUBKEY: ${{ vars.UPDATE_SIGNING_PUBKEY }}
+        run: apps/ede/packaging/stage-app.sh "$RUNNER_TEMP/app-stage"
       - name: Split the debug info
-        run: apps/ede/packaging/split-debug.sh "$RUNNER_TEMP/stage" "$RUNNER_TEMP/debug"
+        run: |
+          set -euo pipefail
+          [ "$APP_ONLY" = true ] || apps/ede/packaging/split-debug.sh "$RUNNER_TEMP/stage" "$RUNNER_TEMP/debug"
+          apps/ede/packaging/split-debug.sh "$RUNNER_TEMP/app-stage" "$RUNNER_TEMP/debug"
       # GlitchTip sits behind Cloudflare Access: the service token rides as
       # headers. Releases only; no secrets = skipped; a failed upload warns
       # and never fails the release. Nothing secret is echoed.
@@ -108,17 +128,30 @@ jobs:
       - name: Pack the .debs
         run: |
           set -euo pipefail
-          apps/ede/packaging/pack-deb.sh "$RUNNER_TEMP/stage" dist noble --xwayland ~/ede-xwayland
-          for suite in resolute trixie; do apps/ede/packaging/pack-deb.sh "$RUNNER_TEMP/stage" dist "$suite"; done
+          if [ "$APP_ONLY" != true ]; then
+            apps/ede/packaging/pack-deb.sh "$RUNNER_TEMP/stage" dist noble --xwayland ~/ede-xwayland
+            for suite in resolute trixie; do apps/ede/packaging/pack-deb.sh "$RUNNER_TEMP/stage" dist "$suite"; done
+            # #EDE-293: the app packed beside this desktop needs it.
+            export APP_DESKTOP_VERSION="$(cat "$RUNNER_TEMP/stage/.version")"
+          fi
+          for suite in noble resolute trixie; do apps/ede/packaging/pack-app.sh "$RUNNER_TEMP/app-stage" dist deb "$suite"; done
           ls -l dist
+      # #EDE-293: the split (the file moves to exponential-app) and the upgrade
+      # unit's script (the app alone, never the desktop), with stand-ins.
+      - name: The app's package and its upgrade
+        run: apps/ede/packaging/app/test-upgrade.sh
       # A throwaway runner: the noble Depends resolve, and the installed
       # compositor picks the bundled Xwayland.
       - name: Install and check
+        if: env.APP_ONLY != 'true'
         run: |
           set -euo pipefail
           deb="$(ls dist/exponential-desktop_*~noble1_amd64.deb)"
+          app="$(ls dist/exponential-app_*~noble1_amd64.deb)"
           dpkg-deb -f "$deb" Depends
-          bash "$GITHUB_WORKSPACE/.github/actions/apt-mirror/apt-install.sh" -y "./$deb"
+          bash "$GITHUB_WORKSPACE/.github/actions/apt-mirror/apt-install.sh" -y "./$deb" "./$app"
+          # #EDE-293: the app's upgrade unit and timer as installed.
+          systemd-analyze verify /usr/lib/systemd/system/exponential-app-upgrade.service /usr/lib/systemd/system/exponential-app-upgrade.timer
           /usr/lib/exponential-desktop/bin/Xwayland -version 2>&1 | grep 'Xwayland Version 24\.1\.'
           grep -q 'ExecStart=/usr/bin/exponential-ui supervise -- /usr/bin/exponential-shell' /usr/lib/systemd/user/exponential-shell.service
           systemd-analyze verify /usr/lib/systemd/user/exponential-shell.service || true
@@ -136,6 +169,7 @@ jobs:
       # never a grep of the log: Xwayland shares the test's stderr and its
       # "(EE)" lines can split libtest's "test … ok" line (#EXP-1806).
       - name: Headless Xwayland test against the bundled one
+        if: env.APP_ONLY != 'true'
         working-directory: apps/ede
         run: |
           set -euo pipefail
@@ -148,7 +182,10 @@ jobs:
             an_x11_window_through_xwayland_opens_centred_takes_focus_and_is_drawn -- --exact --nocapture 2>&1 | tee test.txt
           test "$(cat "$verdict" 2>/dev/null)" = passed || { echo "the Xwayland test did not record a pass" >&2; exit 1; }
       - name: Keep the stage (modes intact)
-        run: tar -C "$RUNNER_TEMP" -cf stage.tar stage
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/stage"
+          tar -C "$RUNNER_TEMP" -cf stage.tar stage app-stage
       - uses: actions/upload-artifact@v4
         with:
           name: stage
@@ -174,7 +211,11 @@ jobs:
           name: stage
       - run: |
           tar -xf stage.tar -C /tmp
-          apps/ede/packaging/pack-rpm.sh /tmp/stage dist
+          if [ "$APP_ONLY" != true ]; then
+            apps/ede/packaging/pack-rpm.sh /tmp/stage dist
+            export APP_DESKTOP_VERSION="$(cat /tmp/stage/.version)"
+          fi
+          apps/ede/packaging/pack-app.sh /tmp/app-stage dist rpm
       - uses: actions/upload-artifact@v4
         with:
           name: pkg-rpm
@@ -198,7 +239,11 @@ jobs:
           tar -xf stage.tar -C /tmp
           useradd -m builder
           mkdir -p dist && chown builder dist
-          su builder -c "apps/ede/packaging/pack-arch.sh /tmp/stage dist"
+          if [ "$APP_ONLY" != true ]; then
+            su builder -c "apps/ede/packaging/pack-arch.sh /tmp/stage dist"
+            export APP_DESKTOP_VERSION="$(cat /tmp/stage/.version)"
+          fi
+          su builder -c "APP_DESKTOP_VERSION='${APP_DESKTOP_VERSION:-}' apps/ede/packaging/pack-app.sh /tmp/app-stage dist arch"
       - uses: actions/upload-artifact@v4
         with:
           name: pkg-arch
@@ -240,6 +285,17 @@ jobs:
           printf '%s\n' "$PKG_SSH_KEY" > ~/.ssh/pkg && chmod 600 ~/.ssh/pkg
           printf '%s\n' "$PKG_SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
           rsync -rltH -e "ssh -i ~/.ssh/pkg -o IdentitiesOnly=yes" "$PKG_SSH_TARGET:/" www/
+      # #EDE-293: an app version the host serves already stays as it is (an
+      # ede-v* build packs the app of its commit, often a released one).
+      - name: Keep the served app versions
+        run: |
+          set -euo pipefail
+          for f in incoming/exponential-app[_-]*; do
+            [ -e "$f" ] || continue
+            if [ -n "$(find www -name "$(basename "$f")" -print -quit 2>/dev/null)" ]; then
+              echo "the host serves $(basename "$f") already"; rm -f "$f"
+            fi
+          done
       - run: apps/ede/packaging/repo/publish.sh incoming www
       - run: tar -cf www.tar www
       - uses: actions/upload-artifact@v4

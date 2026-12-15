@@ -18,14 +18,16 @@ import { Dynamic } from "solid-js/web"
 import { MARKDOWN_CELL_TEXT, watchMarkdownTable, glueChips, glueWidth, linkedMarkdown, linkHref, markdownChipOverlay, markdownPartAttrs, markdownProfileHost, loadedImageSize, markdownCodeLines, markdownImageCap, markdownImageSizeOf, markdownImageStyle, mediaRequestOf, rememberImageSize, parseMarkdown, partClass, propAttribute, type MarkdownBlock, type MarkdownChip, type MarkdownInline, type MarkdownList } from "@exponential_app/eui/web"
 import type { ImageSourceVerdict, MarkdownVariant } from "@exponential_app/eui/web"
 import { imageSourceOf } from "@exponential_app/eui/web"
-import type { UiNode } from "@exponential_app/eui"
+import { stringTable, type UiNode } from "@exponential_app/eui"
 import { SurfaceContext } from "./context"
 import type { HostPlugin } from "./host"
 import { IconGlyph } from "./icons"
 import { createMediaSource } from "./media"
 import { NodeView } from "./node-view"
-import { BuiltinIcon } from "./natives/shared"
+import { BuiltinIcon, builtinIconName } from "./natives/shared"
 import { css } from "./style"
+
+const BARE_STRINGS = stringTable()
 
 /** #VAPP-258: a `Markdown/<part>` element's recipe attributes (web
  *  markdown-parts.ts): the theme scope class and the painter-supplied recipe
@@ -254,6 +256,36 @@ function codeRuns(b: { lang?: string; text: string }, scope: string): JSX.Elemen
   ])
 }
 
+/** #EXP-2783 (fixtures/markdown-render.json): a fenced block's copy button,
+ *  CodeBlock's (`CodeBlock/copy`, its glyphs, labels and copied time): only
+ *  a copy that happened turns it into the check and is announced. */
+function MarkdownCodeCopy(props: { host: HostPlugin; scope: string; text: string }): JSX.Element {
+  const surface = useContext(SurfaceContext)
+  const t = (id: string) => (surface ? surface.t(id) : (BARE_STRINGS[id] ?? id))
+  const [copied, setCopied] = createSignal(false)
+  let timer: ReturnType<typeof setTimeout> | undefined
+  onCleanup(() => clearTimeout(timer))
+  const copy = async () => {
+    const clipboard = typeof navigator === `undefined` ? undefined : navigator.clipboard
+    if (!clipboard?.writeText) return
+    try {
+      await clipboard.writeText(props.text)
+    } catch {
+      return
+    }
+    setCopied(true)
+    surface?.announce(t(`copied`))
+    clearTimeout(timer)
+    timer = setTimeout(() => setCopied(false), 1500)
+  }
+  const slot = () => (copied() ? `CodeBlock.copied` : `CodeBlock.copy`)
+  return (
+    <button type="button" class={`${props.scope} ${partClass(`CodeBlock`, `copy`)} xui-md-codeCopy`.trim()} data-xui-part="CodeBlock/copy" data-xs={copied() ? `checked` : undefined} aria-label={t(copied() ? `copied` : `copy`)} onClick={() => void copy()}>
+      <IconGlyph icons={props.host.icons} name={builtinIconName(slot())} data-slot={slot()} aria-hidden="true" />
+    </button>
+  )
+}
+
 function block(b: MarkdownBlock, host: HostPlugin, scope: string, id: string, key: number): JSX.Element {
   switch (b.type) {
     case `paragraph`:
@@ -264,8 +296,10 @@ function block(b: MarkdownBlock, host: HostPlugin, scope: string, id: string, ke
       return <MarkdownAttachment host={host} b={b} scope={scope} id={`${id}.attachment.${key}`} />
     case `codeBlock`:
       return (
+        // #EXP-2783: the code scrolls sideways beside CodeBlock's copy button.
         <pre {...mdPart(host, scope, `codeBlock`)} data-lang={b.lang}>
-          <code>{codeRuns(b, scope)}</code>
+          <code class="xui-md-codeScroll" tabIndex={0}>{codeRuns(b, scope)}</code>
+          <MarkdownCodeCopy host={host} scope={scope} text={b.text} />
         </pre>
       )
     case `heading`:

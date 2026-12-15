@@ -93,10 +93,13 @@ fn team_items() {
             if case.get("repositories").is_some() { field(case, "repositories") } else { Vec::new() };
         let agents: Vec<SidebarAgentInput> = field(case, "agents");
         let apps: Vec<SidebarAppInput> = field(case, "apps");
+        // #EXP-2773: absent = none.
+        let design_systems: Vec<SidebarDesignSystemInput> =
+            if case.get("designSystems").is_some() { field(case, "designSystems") } else { Vec::new() };
         let sessions: Vec<SidebarSessionInput> = field(case, "sessions");
         let entries: Vec<SidebarEntry> = field(case, "entries");
         let team_id: String = field(case, "teamId");
-        let got = sidebar_team_items(&team_id, &boards, &repositories, &agents, &apps, &sessions, &entries);
+        let got = sidebar_team_items(&team_id, &boards, &repositories, &agents, &apps, &design_systems, &sessions, &entries);
         assert_eq!(serde_json::to_value(got).unwrap(), case["expected"], "{}", case["name"]);
     }
 }
@@ -125,6 +128,11 @@ fn drop() {
         let got = sidebar_drop_session(&team_id, &items, &entries, &session, &mv, case["newFolderId"].as_str().unwrap());
         assert_eq!(serde_json::to_value(got).unwrap(), case["expected"], "{}", case["name"]);
     }
+}
+
+#[test]
+fn design_system_row() {
+    assert_eq!(json!(SIDEBAR_DESIGN_SYSTEM_GLYPH), fixture()["designSystemRow"]["glyph"]);
 }
 
 #[test]

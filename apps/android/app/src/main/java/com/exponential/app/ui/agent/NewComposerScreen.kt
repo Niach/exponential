@@ -62,6 +62,7 @@ import com.exponential.app.ui.components.GenUiSelect
 import com.exponential.app.ui.components.LocalToaster
 import com.exponential.app.ui.components.PendingAttachmentStrip
 import com.exponential.app.ui.components.accountOptionsFor
+import com.exponential.app.ui.components.toPickerAccount
 import com.exponential.app.ui.components.agentLabel
 import com.exponential.app.ui.components.availableAgentsFor
 import com.exponential.app.ui.components.deviceOptionLabel
@@ -824,12 +825,12 @@ fun NewComposerScreen(
                                 },
                             )
                         }
-                        "account" -> NewComposerField(
-                            id = "account",
-                            props = remember(accountOptions, launch.accountKey) {
-                                fieldSelectProps("account", ACCOUNT_LABEL, launch.accountKey, accountOptions.map { FieldOption(it.email, it.key) })
-                            },
-                            onChange = { raw -> accountOptions.firstOrNull { it.key == raw }?.let(viewModel::selectAccount) },
+                        // #EXP-2782: THE AccountPicker, each login with its usage.
+                        "account" -> ComposerAccountPicker(
+                            options = remember(accountOptions) { accountOptions.map { it.toPickerAccount() } },
+                            value = (accountOptions.firstOrNull { it.key == launch.accountKey } ?: accountOptions.firstOrNull())?.key,
+                            onChange = { key -> accountOptions.firstOrNull { it.key == key }?.let(viewModel::selectAccount) },
+                            testTag = "${NewComposer.TestIds.BOTTOM_ROW}-account",
                         )
                     }
                 }

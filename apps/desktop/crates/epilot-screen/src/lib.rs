@@ -45,7 +45,14 @@ pub enum Status {
     Active,
     /// A denylisted window is focused, or the pause hotkey holds it.
     Paused,
+    /// The capture ended for good (the person stopped the sharing from the
+    /// desktop's own indicator, the portal went away): nothing is captured
+    /// until it is started again.
+    Ended,
 }
+
+/// Why the capture is [`Status::Ended`], for the host's notice.
+pub const ENDED: &str = "The screen sharing session ended.";
 
 /// The running screen memory, `None` while off.
 static RUNNING: Mutex<Option<engine::Memory>> = Mutex::new(None);
@@ -94,8 +101,9 @@ fn live() -> Result<&'static Live, String> {
 }
 
 /// Whether screen memory can ever capture here: it needs the computer
-/// crate's window list (PAUSE fails closed without one), which Wayland and
-/// a display-less session lack, so the Screen memory row hides there.
+/// crate's window list (PAUSE fails closed without one). eDE is the one
+/// Wayland session that has it; every other one and a display-less session
+/// lack it, so the Screen memory row hides there.
 pub fn available() -> bool {
     cfg!(any(target_os = "macos", target_os = "linux", target_os = "windows")) && epilot::visible::window_list_supported()
 }
@@ -148,6 +156,13 @@ pub(crate) fn start_inner(
     }
     if RUNNING.lock().unwrap().is_some() {
         return Ok(());
+    }
+    // RETENTION: the frames of an earlier run are aged out first, not only
+    // once the portal's dialog is answered (EXP-1913).
+    if leftover(&data_dir) {
+        if let Err(reason) = store::Store::open(&data_dir).and_then(|store| store.sweep(engine::now_ms())) {
+            log::warn!("[screen] {reason}");
+        }
     }
     let capturer = open()?;
     let mut running = RUNNING.lock().unwrap();

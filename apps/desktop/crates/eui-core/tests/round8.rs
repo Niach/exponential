@@ -66,7 +66,7 @@ fn an_auto_stepper_stays_full_in_a_wide_column_of_a_narrow_surface_s_width() {
 fn a_canvas_boxes_like_a_motion_and_is_inert_without_pointer() {
     let shapes = json!([{"type": "rect", "position": [50, 25], "size": [100, 50]}, {"type": "fill", "color": "$color.primary"}]);
     let tree = |pointer: bool| json!({"id": "root", "component": "Box", "style": {"width": 120}, "children": [
-        {"id": "cv", "component": "Canvas", "props": {"size": [200, 100], "shapes": shapes, "pointer": pointer}, "on": {"press": {"event": {"name": "hit"}}}}
+        {"id": "cv", "component": "Canvas", "props": {"size": [200, 100], "shapes": shapes, "pointer": pointer}, "on": {"press": {"event": {"name": "hit"}}, "release": {"event": {"name": "up"}}}}
     ]});
     let mut s = surface(tree(true), 400.0);
     // 200 px wide, shrunk to the 120 px parent, aspect 2:1 kept.
@@ -75,8 +75,13 @@ fn a_canvas_boxes_like_a_motion_and_is_inert_without_pointer() {
     let fired: Vec<Value> = s.event(i, "press", Some(json!({"x": 12.5, "y": 40.0}))).into_iter().filter_map(|e| match e { OutEvent::Action { name, context, .. } if name == "hit" => Some(context), _ => None }).collect();
     assert_eq!(fired.len(), 1);
     assert_eq!(fired[0]["x"], json!(12.5));
+    // #EDE-313: a drag ends with `release`, x/y outside 0..size kept.
+    let up: Vec<Value> = s.event(i, "release", Some(json!({"x": 250.0, "y": -10.0}))).into_iter().filter_map(|e| match e { OutEvent::Action { name, context, .. } if name == "up" => Some(context), _ => None }).collect();
+    assert_eq!(up.len(), 1);
+    assert_eq!((&up[0]["x"], &up[0]["y"]), (&json!(250.0), &json!(-10.0)));
     let mut s = surface(tree(false), 400.0);
     frame(&mut s, "cv");
     let i = s.index_of("cv").unwrap();
     assert!(s.event(i, "press", Some(json!({"x": 1, "y": 1}))).is_empty(), "pointer false: inert");
+    assert!(s.event(i, "release", Some(json!({"x": 1, "y": 1}))).is_empty(), "pointer false: inert");
 }

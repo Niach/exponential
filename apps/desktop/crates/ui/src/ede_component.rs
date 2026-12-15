@@ -8,7 +8,8 @@
 //! - no title bar or window frame of its own: its windows ask the compositor
 //!   for server-side decorations (eDE's frame, the theme's tokens);
 //! - no rail or navigation of its own: the shell links into it;
-//! - no updater: the app updates with the desktop's package.
+//! - no updater of its own: the `exponential-app` package's unit upgrades
+//!   the binary and the app restarts onto it (#EDE-293, `package_update`).
 //!
 //! The standalone app (Cinnamon, macOS, Windows, an AppImage on eDE) is
 //! untouched: none of this is set there.

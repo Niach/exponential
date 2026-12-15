@@ -199,7 +199,7 @@
     {"name": "#EXP-2631: every platform pictured: ready", "input": {"draft": false, "checksState": "success", "subtreeIdle": true, "mode": "auto", "approved": false, "missingPictures": []}, "expected": null}
   ],
   "holders": {
-    "$comment": "#FEED-348 option C (`subtreeHolders`, server-only: the worker computes readiness and `mergeQueue.waitingOn`, no client replays it): which sessions of the opener's subtree hold a PR at `session`, opener first, then by depth. A session works = queued, or not ended and busy. FEEDING branches = the PR's head, then every descendant's branch whose recorded base (`baseBranch`) feeds, to a fixed point; a descendant with no recorded base counts as feeding (unknown = today's rule). Holds = the opener while it works; a working descendant whose base is unknown, feeds, or whose own branch feeds. No head known = every working session holds. #FEED-388 (`closeWatchers`): a session with a `pr_closed` watch on THIS PR (its own End parked it on the open PR, eagent tree.json PARK #EXP-2581, or it waits on `pr:N:closed`) waits for the merge, so it never holds it, busy or queued; otherwise the train waited on the session and the session on the merge (a deadlock only Merge now freed).",
+    "$comment": "#FEED-348 option C (`subtreeHolders`, server-only: the worker computes readiness and `mergeQueue.waitingOn`, no client replays it): which sessions of the opener's subtree hold a PR at `session`, opener first, then by depth. A session works = queued, or not ended and busy. FEEDING branches = the PR's head, then every descendant's branch whose recorded base (`baseBranch`) feeds, to a fixed point; a descendant with no recorded base counts as feeding (unknown = today's rule). Holds = the opener while it works; a working descendant whose base is unknown, feeds, or whose own branch feeds. No head known = every working session holds. #FEED-388 (`closeWatchers`): a session with a `pr_closed` watch on THIS PR (its own End parked it on the open PR, eagent tree.json PARK #EXP-2581, or it waits on `pr:N:closed`) waits for the merge, so it never holds it, busy or queued; otherwise the train waited on the session and the session on the merge (a deadlock only Merge now freed). #FEED-400 (`prBases`: the repo's other live PRs, head branch → base): a descendant whose own branch heads another live PR delivers through THAT PR, so it feeds (and holds) only when that PR's base is a feeding branch, whatever it was cut from: a child cut from the head that opened its own PR into master never holds its parent's PR; one stacked on the head (or on a feeding branch) still does.",
     "cases": [
       {"name": "nobody works: nothing holds", "input": {"openerId": "root", "head": "exp/a", "sessions": [{"id": "root", "parentId": null, "status": "idle", "busy": false, "branch": "exp/a", "baseBranch": "master"}, {"id": "kid", "parentId": "root", "status": "idle", "busy": false, "branch": "exp/kid", "baseBranch": "exp/a"}]}, "expected": []},
       {"name": "the opener works: it holds", "input": {"openerId": "root", "head": "exp/a", "sessions": [{"id": "root", "parentId": null, "status": "running", "busy": true, "branch": "exp/a", "baseBranch": "master"}]}, "expected": ["root"]},
@@ -220,7 +220,11 @@
       {"name": "#FEED-388: the opener parked by its own End (busy in that turn) waits for the merge: it never holds", "input": {"openerId": "root", "head": "exp/a", "closeWatchers": ["root"], "sessions": [{"id": "root", "parentId": null, "status": "running", "busy": true, "branch": "exp/a", "baseBranch": "master"}]}, "expected": []},
       {"name": "#FEED-388: a parked opener re-queued by a wake-up still never holds", "input": {"openerId": "kid", "head": "exp/kid", "closeWatchers": ["kid"], "sessions": [{"id": "root", "parentId": null, "status": "idle", "busy": false, "branch": "exp/root", "baseBranch": "master"}, {"id": "kid", "parentId": "root", "status": "queued", "busy": false, "branch": "exp/kid", "baseBranch": "master"}]}, "expected": []},
       {"name": "#FEED-388: a parked opener does not lift the hold of a busy child feeding its head", "input": {"openerId": "root", "head": "exp/a", "closeWatchers": ["root"], "sessions": [{"id": "root", "parentId": null, "status": "running", "busy": true, "branch": "exp/a", "baseBranch": "master"}, {"id": "kid", "parentId": "root", "status": "running", "busy": true, "branch": "exp/kid", "baseBranch": "exp/a"}]}, "expected": ["kid"]},
-      {"name": "#FEED-388: no close watch on this PR: the working opener still holds", "input": {"openerId": "root", "head": "exp/a", "closeWatchers": [], "sessions": [{"id": "root", "parentId": null, "status": "running", "busy": true, "branch": "exp/a", "baseBranch": "master"}]}, "expected": ["root"]}
+      {"name": "#FEED-388: no close watch on this PR: the working opener still holds", "input": {"openerId": "root", "head": "exp/a", "closeWatchers": [], "sessions": [{"id": "root", "parentId": null, "status": "running", "busy": true, "branch": "exp/a", "baseBranch": "master"}]}, "expected": ["root"]},
+      {"name": "#FEED-400: a busy child cut from the head with its own PR into master never holds", "input": {"openerId": "root", "head": "exp/a", "prBases": {"exp/kid": "master"}, "sessions": [{"id": "root", "parentId": null, "status": "idle", "busy": false, "branch": "exp/a", "baseBranch": "master"}, {"id": "kid", "parentId": "root", "status": "running", "busy": true, "branch": "exp/kid", "baseBranch": "exp/a"}]}, "expected": []},
+      {"name": "#FEED-400: a busy child whose own PR is stacked on the head holds", "input": {"openerId": "root", "head": "exp/a", "prBases": {"exp/kid": "exp/a"}, "sessions": [{"id": "root", "parentId": null, "status": "idle", "busy": false, "branch": "exp/a", "baseBranch": "master"}, {"id": "kid", "parentId": "root", "status": "running", "busy": true, "branch": "exp/kid", "baseBranch": "exp/a"}]}, "expected": ["kid"]},
+      {"name": "#FEED-400: a busy grandchild under a child that delivers to master never holds", "input": {"openerId": "root", "head": "exp/a", "prBases": {"exp/kid": "master"}, "sessions": [{"id": "root", "parentId": null, "status": "idle", "busy": false, "branch": "exp/a", "baseBranch": "master"}, {"id": "kid", "parentId": "root", "status": "idle", "busy": false, "branch": "exp/kid", "baseBranch": "exp/a"}, {"id": "grandkid", "parentId": "kid", "status": "running", "busy": true, "branch": "exp/grandkid", "baseBranch": "exp/kid"}]}, "expected": []},
+      {"name": "#FEED-400: the PR's own head in prBases changes nothing for a child working on it", "input": {"openerId": "root", "head": "exp/a", "prBases": {"exp/a": "master"}, "sessions": [{"id": "root", "parentId": null, "status": "idle", "busy": false, "branch": "exp/a", "baseBranch": "master"}, {"id": "kid", "parentId": "root", "status": "running", "busy": true, "branch": "exp/a", "baseBranch": "master"}]}, "expected": ["kid"]}
     ]
   },
   "baseChecks": [
@@ -2557,7 +2561,7 @@
             "apps/desktop/Cargo.lock",
             "shots/ede-*/**"
           ],
-          "command": "bun run shots -- --platform ede --views ede-needs-you,ede-settings,ede-panel-menu --skip-seed"
+          "command": "bun run shots -- --platform ede --views ede-notification-center,ede-settings,ede-panel-menu --skip-seed"
         }
       ]
     }
@@ -4214,7 +4218,7 @@
               "apps/desktop/Cargo.lock",
               "shots/ede-*/**"
             ],
-            "command": "bun run shots -- --platform ede --views ede-needs-you,ede-settings,ede-panel-menu --skip-seed"
+            "command": "bun run shots -- --platform ede --views ede-notification-center,ede-settings,ede-panel-menu --skip-seed"
           }
         ]
       },
@@ -4803,13 +4807,13 @@
         "drift": [
           "the eDE goldens"
         ],
-        "command": "bun run shots -- --platform ede --views ede-needs-you,ede-settings,ede-panel-menu --skip-seed",
+        "command": "bun run shots -- --platform ede --views ede-notification-center,ede-settings,ede-panel-menu --skip-seed",
         "culprits": [
           10
         ],
         "attempts": 1
       },
-      "expected": "Auto-merge of #12 failed in the merge train on the eDE goldens only: drift with #10, which landed first and changes them. Merge master, re-record them with `bun run shots -- --platform ede --views ede-needs-you,ede-settings,ede-panel-menu --skip-seed` and push: it re-queues by itself (bounce 1 of 3)."
+      "expected": "Auto-merge of #12 failed in the merge train on the eDE goldens only: drift with #10, which landed first and changes them. Merge master, re-record them with `bun run shots -- --platform ede --views ede-notification-center,ede-settings,ede-panel-menu --skip-seed` and push: it re-queues by itself (bounce 1 of 3)."
     },
     {
       "kind": "drift",
@@ -4819,11 +4823,11 @@
         "drift": [
           "the eDE goldens"
         ],
-        "command": "bun run shots -- --platform ede --views ede-needs-you,ede-settings,ede-panel-menu --skip-seed",
+        "command": "bun run shots -- --platform ede --views ede-notification-center,ede-settings,ede-panel-menu --skip-seed",
         "culprits": [],
         "attempts": 2
       },
-      "expected": "Auto-merge of #12 failed in the merge train on the eDE goldens only: drift with what landed on master since this branch. Merge master, re-record them with `bun run shots -- --platform ede --views ede-needs-you,ede-settings,ede-panel-menu --skip-seed` and push: it re-queues by itself (bounce 2 of 3)."
+      "expected": "Auto-merge of #12 failed in the merge train on the eDE goldens only: drift with what landed on master since this branch. Merge master, re-record them with `bun run shots -- --platform ede --views ede-notification-center,ede-settings,ede-panel-menu --skip-seed` and push: it re-queues by itself (bounce 2 of 3)."
     }
   ],
   "mergeNowRules": {

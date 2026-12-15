@@ -548,6 +548,12 @@ pub(crate) fn install(cx: &mut App) {
                     }
                 }
                 TrayEvent::Hosted(hosted) => entity.update(cx, |this, cx| this.set_hosted(Some(hosted), cx)),
+                TrayEvent::Screen(epilot_screen::Status::Ended) => entity.update(cx, |this, cx| {
+                    // Still so: a switch-off queued meanwhile says the rest.
+                    if epilot_screen::status() == epilot_screen::Status::Ended {
+                        this.screen_failed("continue", epilot_screen::ENDED.to_string(), cx);
+                    }
+                }),
                 TrayEvent::Screen(status) => entity.update(cx, |this, cx| {
                     if status != this.screen.status {
                         this.screen.status = status;
@@ -700,16 +706,22 @@ impl VoiceTray {
             return;
         }
         if let Err(reason) = result {
-            self.screen.on = false;
-            self.screen.account = None;
-            self.screen.running = false;
-            // #EXP-1908: off means deleted, as when the item goes off: the
-            // frames an earlier run left on disk go too.
-            let _ = self.screen_ops.send(ScreenOp::Forget);
-            self.save();
-            host::notify(Notice::Failed { verb: "start", noun: "screen memory", reason: Some(reason) }, cx);
-            self.sync(cx);
+            self.screen_failed("start", reason, cx);
         }
+    }
+
+    /// Screen memory did not start, or its capture ended for good: the
+    /// switch goes off and the person hears why.
+    fn screen_failed(&mut self, verb: &'static str, reason: String, cx: &mut Context<Self>) {
+        self.screen.on = false;
+        self.screen.account = None;
+        self.screen.running = false;
+        // #EXP-1908: off means deleted, as when the item goes off: the
+        // frames an earlier run left on disk go too.
+        let _ = self.screen_ops.send(ScreenOp::Forget);
+        self.save();
+        host::notify(Notice::Failed { verb, noun: "screen memory", reason: Some(reason) }, cx);
+        self.sync(cx);
     }
 
     /// #NEW-97: a host's answer (Linux), or the native tray's existence.

@@ -280,6 +280,46 @@
           "e2e"
         ]
       }
+    },
+    {
+      "name": "#FEED-392: a new head reported 1 of its required checks: the missing required names are pending, never success",
+      "state": "success",
+      "checks": [
+        {
+          "name": "ecode typecheck",
+          "status": "completed",
+          "conclusion": "success",
+          "required": true
+        }
+      ],
+      "required": [
+        "ecode typecheck",
+        "ecode test (1)",
+        "ecode test (2)"
+      ],
+      "expected": {
+        "state": "pending",
+        "total": 3,
+        "failing": [],
+        "pending": [
+          "ecode test (1)",
+          "ecode test (2)"
+        ]
+      }
+    },
+    {
+      "name": "#FEED-392: no rows at the head = none; required names are not invented",
+      "state": "none",
+      "checks": [],
+      "required": [
+        "ecode typecheck"
+      ],
+      "expected": {
+        "state": "none",
+        "total": 0,
+        "failing": [],
+        "pending": []
+      }
     }
   ],
   "unknownText": {

@@ -8,8 +8,7 @@
 //! The catalog is `generated/express.catalog.json`: `catalog/core.schema.json`
 //! without its prose (packages/exponential-ui/scripts/generate.ts).
 
-use std::collections::HashMap;
-use std::sync::{Mutex, OnceLock};
+use std::sync::OnceLock;
 
 use a2ui_express::compile::Compiler;
 use a2ui_express::decompile::{decompile as decompile_with, DecompileOptions, Order};
@@ -128,12 +127,37 @@ pub fn express_prompt() -> Result<String, ExpressError> {
     generate_prompt(compiler.catalogs(), &options).map_err(|e| ExpressError { kind: "prompt".into(), message: e.to_string() })
 }
 
-/// One parser per default surface id (a parser is cheap to clone, its
-/// compiler is not to build).
-fn parser(surface_id: &str) -> ExpressParser {
-    static PARSERS: OnceLock<Mutex<HashMap<String, ExpressParser>>> = OnceLock::new();
-    let mut map = PARSERS.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner());
-    map.entry(surface_id.to_string()).or_insert_with(|| ExpressParser::new(compiler().clone(), surface_id)).clone()
+/// #EXP-2734: the default surface every stream compiles against, rewritten
+/// to the decoder's own surface id on the way out. `ExpressParser` bakes its
+/// default surface id in and deep-copies the compiler's catalogs twice per
+/// parser, so one parser per surface id (every chat block has its own) grew
+/// memory and CPU forever; ONE parser serves every decoder instead, and each
+/// decoder's fresh `RendererState` keeps its surfaces apart. A block that
+/// names this id itself in `surface("…")` lands on the decoder's default.
+const SHARED_DEFAULT_SURFACE: &str = "eui-express-default-surface-2734";
+
+/// The one parser of the process (its compiler is the only catalog copy
+/// besides [`compiler`]'s).
+fn parser() -> &'static ExpressParser {
+    static PARSER: OnceLock<ExpressParser> = OnceLock::new();
+    PARSER.get_or_init(|| ExpressParser::new(compiler().clone(), SHARED_DEFAULT_SURFACE))
+}
+
+/// Every `surfaceId` naming the shared default, at any depth, becomes `surface_id`.
+fn retarget(value: &mut Value, surface_id: &str) {
+    match value {
+        Value::Object(map) => {
+            for (key, v) in map.iter_mut() {
+                if key == "surfaceId" && v.as_str() == Some(SHARED_DEFAULT_SURFACE) {
+                    *v = Value::String(surface_id.to_string());
+                } else {
+                    retarget(v, surface_id);
+                }
+            }
+        }
+        Value::Array(items) => items.iter_mut().for_each(|v| retarget(v, surface_id)),
+        _ => {}
+    }
 }
 
 /// The Express wire decoder, beside `JsonlDecoder` and `SseDecoder`: model
@@ -150,6 +174,8 @@ fn parser(surface_id: &str) -> ExpressParser {
 ///   in, 1-based), never fatal: the stream reads on past it.
 pub struct ExpressDecoder {
     stream: ResponseStream,
+    /// The surface statements before any `surface("…")` line target.
+    surface_id: String,
     chunks: u32,
     /// The stream failed (an unclosed block at the end, a broken body): it
     /// takes no more input.
@@ -164,9 +190,9 @@ pub struct ExpressDecoder {
 
 impl ExpressDecoder {
     pub fn new(wrapped: bool, surface_id: &str) -> Self {
-        let parser = parser(surface_id);
+        let parser = parser();
         let state = parser.new_state();
-        ExpressDecoder { stream: parser.open_stream_with(wrapped, AfterRejectedBlock::Continue, state), chunks: 0, failed: false, texted: false, blocked: false, block_surfaces: Vec::new() }
+        ExpressDecoder { stream: parser.open_stream_with(wrapped, AfterRejectedBlock::Continue, state), surface_id: surface_id.to_string(), chunks: 0, failed: false, texted: false, blocked: false, block_surfaces: Vec::new() }
     }
 
     pub fn push(&mut self, chunk: &str) -> Decoded {
@@ -229,6 +255,8 @@ impl ExpressDecoder {
                 }
                 Part::A2ui(messages) => {
                     self.blocked = true;
+                    let mut messages = messages;
+                    messages.iter_mut().for_each(|m| retarget(m, &self.surface_id));
                     for m in &messages {
                         let id = m.as_object().map(crate::host::router::surface_id_of).unwrap_or_default();
                         if !id.is_empty() && !self.block_surfaces.contains(&id) {
@@ -241,10 +269,51 @@ impl ExpressDecoder {
                     // A rejected block is over.
                     self.block_surfaces.clear();
                     self.blocked = true;
-                    out.issues.push(DecodeIssue { at, message: e.to_string() })
+                    out.issues.push(DecodeIssue { at, message: e.to_string().replace(SHARED_DEFAULT_SURFACE, &self.surface_id) })
                 }
             }
         }
         out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// #EXP-2734: decoders over thousands of surface ids share ONE parser
+    /// (no per-surface cache, no catalog copy per decoder), and each one's
+    /// messages still target its own surface.
+    #[test]
+    fn decoders_share_one_parser_over_many_surface_ids() {
+        let first: *const ExpressParser = parser();
+        for n in 0..2000 {
+            let id = format!("row-{n}#{}", n % 7);
+            let mut d = ExpressDecoder::new(false, &id);
+            let mut out = d.push("root = Text(text=\"hi\")\n");
+            out.extend(d.end());
+            assert!(out.issues.is_empty(), "{:?}", out.issues);
+            assert!(!out.messages.is_empty());
+            for m in &out.messages {
+                let got = m.as_object().map(crate::host::router::surface_id_of).unwrap_or_default();
+                assert_eq!(got, id, "{m}");
+            }
+            assert!(!out.messages.iter().any(|m| m.to_string().contains(SHARED_DEFAULT_SURFACE)));
+            assert!(std::ptr::eq(first, parser()), "a decoder built its own parser");
+        }
+    }
+
+    /// An explicit `surface("…")` keeps its id; an issue names the decoder's surface.
+    #[test]
+    fn explicit_surfaces_and_issues_keep_their_ids() {
+        let mut d = ExpressDecoder::new(false, "row#1");
+        let mut out = d.push("surface(\"other\")\nroot = Text(text=\"hi\")\n");
+        out.extend(d.end());
+        assert!(out.messages.iter().all(|m| m.as_object().map(crate::host::router::surface_id_of).unwrap_or_default() == "other"));
+        let mut d = ExpressDecoder::new(false, "row#2");
+        let mut out = d.push("root = NoSuchThing(1)\n");
+        out.extend(d.end());
+        assert!(!out.issues.is_empty());
+        assert!(out.issues.iter().all(|i| !i.message.contains(SHARED_DEFAULT_SURFACE)), "{:?}", out.issues);
     }
 }

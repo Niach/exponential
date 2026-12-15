@@ -51,6 +51,8 @@ const { sendSession } = await import(`@/lib/sessions/send`)
 const { recordPullRequestOpened } = await import(`@/lib/integrations/pr-sync`)
 const { writePullRequestChecks, flagQueuedChecks, sweepUnsettledChecks, resetPrChecksForTests, recordGithubPullRequestHead, repairPullRequestChecks } = await import(`@/lib/integrations/pr-checks`)
 const { pullRequestChecks, pullRequests } = await import(`@/db/schema`)
+const { partialForgeForTests, setForgeForTests } = await import(`@/lib/ecode/forge`)
+const { pullRequestChecksBrief } = await import(`@/lib/integrations/pr-checks`)
 
 const id8 = () => crypto.randomUUID().slice(0, 8)
 const made = { teams: [] as string[], users: [] as string[] }
@@ -76,7 +78,7 @@ afterAll(async () => {
 })
 
 /** A private chat with a child; the child opens PR #7. */
-async function chatWithPr() {
+async function chatWithPr(opts: { provider?: `ecode` } = {}) {
   const owner = await user()
   const [team] = await db
     .insert(teams)
@@ -93,7 +95,7 @@ async function chatWithPr() {
   const fullName = `o/checks-${id8()}`
   const [repo] = await db
     .insert(repositories)
-    .values({ teamId, fullName, defaultBranch: `main` })
+    .values({ teamId, fullName, defaultBranch: `main`, ...(opts.provider ? { provider: opts.provider } : {}) })
     .returning({ id: repositories.id })
   const { pullRequest } = await recordPullRequestOpened({
     teamId,
@@ -177,7 +179,8 @@ describe.skipIf(!ready.ok)(`EXP-1610: CI checks`, () => {
     const w = await chatWithPr()
     const required = new Set([`gate`])
     await writePullRequestChecks({ pullRequestId: w.prId, headSha: `r1`, checks: [run(`pick`, `completed`, `success`)], required })
-    expect(await stateOf(w.prId)).toBe(`success`)
+    // #FEED-392: the required `gate` has no row yet: never success.
+    expect(await stateOf(w.prId)).toBe(`pending`)
     expect(await ciLines(w.child)).toEqual([])
     await writePullRequestChecks({ pullRequestId: w.prId, headSha: `r1`, checks: [run(`gate`, `in_progress`, null)], required })
     expect(await ciLines(w.child)).toEqual([])
@@ -288,5 +291,83 @@ describe.skipIf(!ready.ok)(`EXP-1610: CI checks`, () => {
     expect((await ciLines(w.child)).map((line) => line.body)).toEqual([
       `CI on #7: android queued for 30+ minutes; no runner picked it up. Tell a person if it stays queued.`,
     ])
+  })
+
+  // #FEED-392 (#146 23:15Z, #187 00:54Z): a hosted PR read success/1 with 10
+  // required checks right after a new head was pushed / while its run was
+  // partly done. The new head's run wrote its jobs one by one (queued rows
+  // carry no start), so a late job of the OLD head's run won the start-time
+  // compare, deleted every row and left its one green row: success/1.
+  it(`#FEED-392: a hosted PR keeps the tip's rows and never reads success with required names missing`, async () => {
+    const w = await chatWithPr({ provider: `ecode` })
+    const required = new Set([`ecode typecheck`, `ecode test (1)`, `ecode test (2)`])
+    const tip = { sha: `ab26f1d9` }
+    setForgeForTests((repo) =>
+      repo.provider === `ecode`
+        ? partialForgeForTests({ kind: `ecode`, readBranch: async () => tip.sha, requiredChecks: async () => [...required] })
+        : null
+    )
+    try {
+      const job = (name: string, status: `queued` | `in_progress` | `completed`, conclusion: string | null, started: Date | null) => ({
+        name,
+        status,
+        conclusion,
+        startedAt: started,
+        completedAt: status === `completed` ? new Date((started ?? at(0)).getTime() + 60_000) : null,
+        detailsUrl: null,
+      })
+      // Run 983 at ab26f1d9: 3/3 green.
+      await writePullRequestChecks({ pullRequestId: w.prId, headSha: `ab26f1d9`, checks: [...required].map((name) => job(name, `completed`, `success`, at(0))), required })
+      expect(await stateOf(w.prId)).toBe(`success`)
+
+      // Push e8b13686; its run reports one job (a claim) before the rest.
+      tip.sha = `e8b13686`
+      await writePullRequestChecks({ pullRequestId: w.prId, headSha: `e8b13686`, checks: [job(`ecode typecheck`, `queued`, null, null)], required })
+      // A late job report of the old head's run (a rerun leg finishing) arrives after.
+      const late = await writePullRequestChecks({ pullRequestId: w.prId, headSha: `ab26f1d9`, checks: [job(`ecode test (1)`, `completed`, `success`, at(30))], required })
+      expect(late?.applied).toBe(false)
+      let rows = await db.select().from(pullRequestChecks).where(eq(pullRequestChecks.pullRequestId, w.prId))
+      expect(rows.map((row) => [row.headSha, row.name, row.status])).toEqual([[`e8b13686`, `ecode typecheck`, `queued`]])
+      expect(await stateOf(w.prId)).toBe(`pending`)
+
+      // #187: a partial run at the tip, one job green and reported alone.
+      await writePullRequestChecks({ pullRequestId: w.prId, headSha: `e8b13686`, checks: [job(`ecode typecheck`, `completed`, `success`, at(40))], required })
+      expect(await stateOf(w.prId)).toBe(`pending`)
+      let brief = await pullRequestChecksBrief(w.prId, { repair: false })
+      expect(brief).toEqual({ state: `pending`, total: 3, failing: [], pending: [`ecode test (1)`, `ecode test (2)`] })
+
+      // The rest of the run lands: success, every required name.
+      await writePullRequestChecks({
+        pullRequestId: w.prId,
+        headSha: `e8b13686`,
+        checks: [job(`ecode test (1)`, `completed`, `success`, at(41)), job(`ecode test (2)`, `completed`, `success`, at(41))],
+        required,
+      })
+      expect(await stateOf(w.prId)).toBe(`success`)
+      brief = await pullRequestChecksBrief(w.prId, { repair: false })
+      expect(brief).toMatchObject({ state: `success`, total: 3, pending: [] })
+      rows = await db.select().from(pullRequestChecks).where(eq(pullRequestChecks.pullRequestId, w.prId))
+      expect(rows.every((row) => row.headSha === `e8b13686`)).toBe(true)
+    } finally {
+      setForgeForTests(null)
+    }
+  })
+
+  // A stored success from before the fix (rows missing) still reads pending.
+  it(`#FEED-392: a stale stored success with required rows missing reads pending`, async () => {
+    const w = await chatWithPr({ provider: `ecode` })
+    setForgeForTests((repo) =>
+      repo.provider === `ecode`
+        ? partialForgeForTests({ kind: `ecode`, readBranch: async () => `t1`, requiredChecks: async () => [`a`, `b`] })
+        : null
+    )
+    try {
+      await writePullRequestChecks({ pullRequestId: w.prId, headSha: `t1`, checks: [run(`a`, `completed`, `success`)] })
+      await db.update(pullRequests).set({ checksState: `success` }).where(eq(pullRequests.id, w.prId))
+      const brief = await pullRequestChecksBrief(w.prId, { repair: false })
+      expect(brief).toMatchObject({ state: `pending`, total: 2, pending: [`b`] })
+    } finally {
+      setForgeForTests(null)
+    }
   })
 })

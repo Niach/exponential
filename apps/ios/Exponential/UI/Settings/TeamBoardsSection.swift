@@ -11,6 +11,8 @@ struct TeamBoardsSection: View {
     let issuesApi: IssuesApi
     let repositoriesApi: RepositoriesApi
     let onDelete: (BoardEntity) -> Void
+    /// #EXP-2767: a row opens the board's settings page (Name, URL, Prefix).
+    var onOpen: (BoardEntity) -> Void = { _ in }
 
     @State private var repoTarget: BoardEntity?
     @State private var showCreate = false
@@ -75,10 +77,17 @@ struct TeamBoardsSection: View {
                             // sits under it — side by side, an `owner/repo` chip
                             // ellipsized the board it belongs to.
                             VStack(alignment: .leading, spacing: 4) {
-                                Text(board.name)
-                                    .font(.expSubheadline)
-                                    .foregroundStyle(.white)
-                                    .lineLimit(1)
+                                // #EXP-2767: the name opens the board's page.
+                                Button { onOpen(board) } label: {
+                                    Text(board.name)
+                                        .font(.expSubheadline)
+                                        .foregroundStyle(.white)
+                                        .lineLimit(1)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                        .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityIdentifier("settings-board-row")
                                 if let repositoryId = board.repositoryId, !repositoryId.isEmpty {
                                     BoardRepoLine(
                                         accountId: accountId,

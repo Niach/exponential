@@ -672,6 +672,13 @@ pub fn no_gpu_message(failures: &[String]) -> String {
     format!("no GPU could be driven: {}{hint}", failures.join("; "))
 }
 
+/// The reason the session stops when displays are connected and none could
+/// be driven (`failures`, one per display); `None` = at least one draws, or
+/// none is connected.
+pub fn all_dark_message(outputs: usize, failures: &[String]) -> Option<String> {
+    (outputs == 0 && !failures.is_empty()).then(|| format!("no display could be driven: {}", failures.join("; ")))
+}
+
 /// `Some(node)` when `primary` is not a node a renderer was registered
 /// under: the first registered one renders instead (`None` = fine as is).
 pub fn reconcile_primary<T: Copy + PartialEq>(primary: T, registered: &[T]) -> Option<T> {
@@ -827,6 +834,14 @@ mod tests {
         let busy = no_gpu_message(&["/dev/dri/card0: Permission denied (os error 13)".into()]);
         assert!(busy.contains("another display server"), "{busy}");
         assert!(no_gpu_message(&[]).contains("another display server"));
+    }
+
+    #[test]
+    fn a_session_stops_only_when_every_connected_display_failed() {
+        let failed = ["DP-1: no planes: EINVAL".to_string(), "HDMI-A-1: no free CRTC".to_string()];
+        assert_eq!(all_dark_message(0, &failed).unwrap(), "no display could be driven: DP-1: no planes: EINVAL; HDMI-A-1: no free CRTC");
+        assert_eq!(all_dark_message(1, &failed), None, "the other monitor draws");
+        assert_eq!(all_dark_message(0, &[]), None, "nothing is plugged in yet");
     }
 
     #[test]

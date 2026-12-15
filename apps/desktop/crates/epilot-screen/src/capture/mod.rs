@@ -117,6 +117,12 @@ pub(crate) trait Capturer: Send {
     /// last `grab_all` and delivered no earlier than its `since` (a display
     /// without one is left out; an empty Vec is not an error).
     fn grab_all(&mut self, wanted: &[Want]) -> Result<Vec<Frame>, String>;
+
+    /// Whether the capture ended for good: no later grab can have a frame.
+    /// A capturer that rebuilds its streams itself never says so.
+    fn ended(&self) -> bool {
+        false
+    }
     /// One display's latest frame delivered no earlier than its `since`
     /// (the focus-change capture, the retry after a skipped batch); `None` =
     /// nothing (new enough) yet.

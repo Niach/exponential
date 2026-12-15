@@ -209,7 +209,7 @@ const nav = (id: keyof typeof COPY, icon: string, selected: boolean, count: numb
   ...badge({ count, tone }),
 })
 
-/** THE New list (#EXP-2124, domain-contract sidebar-menus.json `newKinds`: a chat for every member, then agent, app, board, repository for owners). */
+/** THE New list (#EXP-2124, domain-contract sidebar-menus.json `newKinds`: a chat for every member, then agent, app, board, repository for owners, then design system for every member). */
 export const newItems = (owner: boolean): IdeMenuEntry[] => [
   { label: COPY.session, value: `session`, icon: `action-chat` },
   ...(owner
@@ -220,6 +220,8 @@ export const newItems = (owner: boolean): IdeMenuEntry[] => [
         { label: COPY.repository, value: `repository`, icon: `action-repository` },
       ]
     : []),
+  // #EXP-2773: every member.
+  { label: COPY[`design-system`], value: `design-system`, icon: `settings-design-systems` },
 ]
 
 export function ideSidebar(input: IdeSidebarInput): IdeSidebar {

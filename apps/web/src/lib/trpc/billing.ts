@@ -34,6 +34,7 @@ export const billingRouter = router({
             storageMb: 0,
             widgetConfigs: 0,
             widgetSubmissionsLastHour: 0,
+            storage: { attachmentsBytes: 0, ciLogsBytes: 0, repos: [] },
           },
           subscription: null,
         }

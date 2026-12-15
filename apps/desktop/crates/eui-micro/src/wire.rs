@@ -7,6 +7,10 @@
 //! patch = [x, y, w, h, background, op…]
 //! ```
 //!
+//! With flag [`FLAG_INPUT`] the last element is the input table instead of a
+//! patch (`[surface, [el, x, y, w, h, flags]…]`): what a tap can hit. Only a
+//! frame's last part carries one.
+//!
 //! A patch is a rectangle the painter repaints from scratch: fill it with
 //! `background`, then replay its ops clipped to it. A keyframe's patches
 //! tile the whole screen; a diff's cover only what changed since the
@@ -22,6 +26,12 @@ pub const VERSION: i64 = 1;
 pub const MAX_MESSAGE: usize = 4096;
 /// flags bit 0: a keyframe (the patches cover the whole screen).
 pub const FLAG_KEY: i64 = 1;
+/// flags bit 1: the message's last element is the input table.
+pub const FLAG_INPUT: i64 = 2;
+/// An element's flags bit 0: the device's action key taps it.
+pub const ELEMENT_PRIMARY: i64 = 1;
+/// The most elements an input table has.
+pub const MAX_ELEMENTS: usize = 32;
 
 /// One op as it travels: a drawing op or a clip change.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -38,6 +48,24 @@ pub struct Patch {
     pub ops: Vec<WireOp>,
 }
 
+/// One element of the input table.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Element {
+    /// Its number in this table, what a tap names.
+    pub el: u16,
+    /// The hit rectangle, clipped.
+    pub rect: Rect,
+    pub primary: bool,
+}
+
+/// What a tap can hit, in paint order (the last one under the finger wins).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InputTable {
+    /// The surface a tap names; never 0.
+    pub surface: u32,
+    pub elements: Vec<Element>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Message {
     pub key: bool,
@@ -46,6 +74,8 @@ pub struct Message {
     pub parts: u16,
     pub assets: u32,
     pub patches: Vec<Patch>,
+    /// Only on a frame's last part; `None` = the table didn't change.
+    pub input: Option<InputTable>,
 }
 
 /// The patch for `rect`: every item touching it, in order, with the clip
@@ -98,14 +128,29 @@ fn encode_patch(p: &Patch, out: &mut Vec<u8>) {
     }
 }
 
+fn encode_table(t: &InputTable, out: &mut Vec<u8>) {
+    cbor::array(out, 1 + t.elements.len());
+    cbor::int(out, t.surface as i64);
+    for e in &t.elements {
+        cbor::array(out, 6);
+        for v in [e.el as i64, e.rect.x as i64, e.rect.y as i64, e.rect.w as i64, e.rect.h as i64, if e.primary { ELEMENT_PRIMARY } else { 0 }] {
+            cbor::int(out, v);
+        }
+    }
+}
+
 pub fn encode(m: &Message) -> Vec<u8> {
     let mut out = Vec::new();
-    cbor::array(&mut out, 6 + m.patches.len());
-    for v in [VERSION, if m.key { FLAG_KEY } else { 0 }, m.frame as i64, m.part as i64, m.parts as i64, m.assets as i64] {
+    cbor::array(&mut out, 6 + m.patches.len() + m.input.is_some() as usize);
+    let flags = if m.key { FLAG_KEY } else { 0 } | if m.input.is_some() { FLAG_INPUT } else { 0 };
+    for v in [VERSION, flags, m.frame as i64, m.part as i64, m.parts as i64, m.assets as i64] {
         cbor::int(&mut out, v);
     }
     for p in &m.patches {
         encode_patch(p, &mut out);
+    }
+    if let Some(t) = &m.input {
+        encode_table(t, &mut out);
     }
     out
 }
@@ -118,6 +163,18 @@ fn patch_len(p: &Patch) -> usize {
     let mut out = Vec::new();
     encode_patch(p, &mut out);
     out.len()
+}
+
+fn table_len(t: &InputTable) -> usize {
+    let mut out = Vec::new();
+    encode_table(t, &mut out);
+    out.len()
+}
+
+/// Whether the table fits a message of `limit` bytes on its own (it can't be
+/// split). At the link's 4096 a full one always does.
+pub fn table_fits(t: &InputTable, limit: usize) -> bool {
+    HEADER_MAX + table_len(t) <= limit
 }
 
 /// Split `rect`'s patch until every piece fits one message: halves across
@@ -141,8 +198,10 @@ fn fitting(list: &DisplayList, rect: Rect, limit: usize, out: &mut Vec<Patch>) {
 
 /// The messages that paint `rects` of `list` (a keyframe: `[Rect::SCREEN]`),
 /// patches packed greedily, none over `limit` bytes ([`MAX_MESSAGE`]; a
-/// patch too big alone splits in halves until it fits).
-pub fn messages(list: &DisplayList, rects: &[Rect], key: bool, frame: u16, assets: u32, limit: usize) -> Vec<Message> {
+/// patch too big alone splits in halves until it fits). `input` goes at the
+/// end of the last part, or into a part of its own when it doesn't fit there;
+/// without any patch it is one message.
+pub fn messages(list: &DisplayList, rects: &[Rect], key: bool, frame: u16, assets: u32, limit: usize, input: Option<InputTable>) -> Vec<Message> {
     let mut patches = Vec::new();
     for r in rects {
         let r = r.intersect(&Rect::SCREEN);
@@ -165,12 +224,21 @@ pub fn messages(list: &DisplayList, rects: &[Rect], key: bool, frame: u16, asset
             }
         }
     }
+    if let Some(t) = &input {
+        if groups.is_empty() || size + table_len(t) > limit {
+            groups.push(Vec::new());
+        }
+    }
     if groups.is_empty() {
         // Nothing changed: no message at all (the caller sends none).
         return Vec::new();
     }
     let parts = groups.len() as u16;
-    groups.into_iter().enumerate().map(|(i, patches)| Message { key, frame, part: i as u16, parts, assets, patches }).collect()
+    let mut out: Vec<Message> = groups.into_iter().enumerate().map(|(i, patches)| Message { key, frame, part: i as u16, parts, assets, patches, input: None }).collect();
+    if let Some(last) = out.last_mut() {
+        last.input = input;
+    }
+    out
 }
 
 /// What changed between two frames: the bounds of every item only one of
@@ -311,6 +379,28 @@ fn decode_op(v: &cbor::Value) -> Result<WireOp, String> {
     })
 }
 
+/// The input table. Room to grow: unknown element flags, extra fields at an
+/// element's end and items that aren't arrays are ignored.
+fn decode_table(v: &cbor::Value) -> Result<InputTable, String> {
+    let cbor::Value::Array(items) = v else { return Err("the input table is not an array".into()) };
+    let surface = items.first().map(as_int).transpose()?.ok_or("the input table has no surface")?;
+    let surface = u32::try_from(surface).ok().filter(|s| *s != 0).ok_or_else(|| format!("input surface {surface}"))?;
+    let mut elements = Vec::new();
+    for e in &items[1..] {
+        let cbor::Value::Array(e) = e else { continue };
+        if e.len() < 6 {
+            return Err("an input element has fewer than 6 fields".into());
+        }
+        let v = ints(&e[..6])?;
+        let el = u16::try_from(v[0]).map_err(|_| format!("input element {}", v[0]))?;
+        elements.push(Element { el, rect: Rect::new(v[1] as i32, v[2] as i32, v[3] as i32, v[4] as i32), primary: v[5] & ELEMENT_PRIMARY != 0 });
+    }
+    if elements.len() > MAX_ELEMENTS {
+        return Err(format!("{} input elements (at most {MAX_ELEMENTS})", elements.len()));
+    }
+    Ok(InputTable { surface, elements })
+}
+
 pub fn decode(bytes: &[u8]) -> Result<Message, String> {
     let (v, used) = cbor::decode(bytes)?;
     if used != bytes.len() {
@@ -324,8 +414,16 @@ pub fn decode(bytes: &[u8]) -> Result<Message, String> {
     if head[0] != VERSION {
         return Err(format!("wire version {} (this reads {VERSION})", head[0]));
     }
+    let (body, input) = match items[6..].split_last() {
+        Some((table, patches)) if head[1] & FLAG_INPUT != 0 => (patches, Some(decode_table(table)?)),
+        None if head[1] & FLAG_INPUT != 0 => return Err("the input table is missing".into()),
+        _ => (&items[6..], None),
+    };
+    if input.is_some() && head[3] + 1 != head[4] {
+        return Err("an input table before the frame's last part".into());
+    }
     let mut patches = Vec::new();
-    for p in &items[6..] {
+    for p in body {
         let cbor::Value::Array(p) = p else { return Err("a patch is not an array".into()) };
         if p.len() < 5 {
             return Err("a patch has fewer than 5 elements".into());
@@ -334,5 +432,5 @@ pub fn decode(bytes: &[u8]) -> Result<Message, String> {
         let ops = p[5..].iter().map(decode_op).collect::<Result<Vec<_>, _>>()?;
         patches.push(Patch { rect: Rect::new(h[0] as i32, h[1] as i32, h[2] as i32, h[3] as i32), background: h[4] as u32, ops });
     }
-    Ok(Message { key: head[1] & FLAG_KEY != 0, frame: head[2] as u16, part: head[3] as u16, parts: head[4] as u16, assets: head[5] as u32, patches })
+    Ok(Message { key: head[1] & FLAG_KEY != 0, frame: head[2] as u16, part: head[3] as u16, parts: head[4] as u16, assets: head[5] as u32, patches, input })
 }

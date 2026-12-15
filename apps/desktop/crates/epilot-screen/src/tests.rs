@@ -1286,3 +1286,77 @@ fn a_failed_capture_stream_is_an_error() {
     crate::capture::stream_failed(2, &"the PipeWire node went away");
     assert!(epilot::log_capture::error_logged(crate::capture::STREAM_FAILED), "{:?}", epilot::log_capture::records());
 }
+
+/// A capturer whose grabs fail until the sharing is over for good.
+struct EndingCapturer {
+    over: Arc<AtomicBool>,
+    grabs: Arc<AtomicUsize>,
+}
+
+impl Capturer for EndingCapturer {
+    fn grab_all(&mut self, _: &[Want]) -> Result<Vec<Frame>, String> {
+        self.grabs.fetch_add(1, Ordering::AcqRel);
+        Err(crate::ENDED.to_string())
+    }
+
+    fn grab(&mut self, _: Want) -> Result<Option<Frame>, String> {
+        Err(crate::ENDED.to_string())
+    }
+
+    fn ended(&self) -> bool {
+        self.over.load(Ordering::Acquire)
+    }
+}
+
+/// EDE-69: a capture that ended for good no longer reads Active, and asks
+/// the dead capturer nothing more; a failing one that may come back does.
+#[test]
+fn a_capture_that_ended_says_so() {
+    let dir = TempDir::new();
+    let (over, grabs) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicUsize::new(0)));
+    let rig = start(&dir, Box::new(EndingCapturer { over: over.clone(), grabs: grabs.clone() }), view(Some(window("Zed", "main.rs")), &[1]), 20);
+    wait_until(|| grabs.load(Ordering::Acquire) >= 3);
+    assert_eq!(*rig.statuses.lock().unwrap(), [Status::Active]);
+    over.store(true, Ordering::Release);
+    wait_until(|| rig.statuses.lock().unwrap().last() == Some(&Status::Ended));
+    let asked = grabs.load(Ordering::Acquire);
+    rig.settle();
+    assert_eq!(grabs.load(Ordering::Acquire), asked);
+    assert_eq!(*rig.statuses.lock().unwrap(), [Status::Active, Status::Ended]);
+    rig.memory.stop(true);
+}
+
+/// EXP-1913: the frames of an earlier run are aged out while the start still
+/// waits on the portal's dialog, not only once it is answered.
+#[test]
+fn old_frames_go_before_the_capturer_opens() {
+    let dir = TempDir::new();
+    let old = store::Row {
+        at: 1_000,
+        display: 1,
+        app: "Zed".into(),
+        title: "main.rs".into(),
+        hash: "0".repeat(16),
+        path: store::relative_path(1_000, 1),
+        width: 1,
+        height: 1,
+        focus: None,
+    };
+    let store = store::Store::open(&dir.0).unwrap();
+    store.insert(&old, b"webp").unwrap();
+    let file = store.file(&old);
+    assert!(file.exists());
+    drop(store);
+    let declined = crate::start_inner(
+        dir.0.clone(),
+        crate::ticket(),
+        || {
+            assert!(!file.exists(), "the dialog is up and the old frame is still there");
+            Err("declined".to_string())
+        },
+        Box::new(|| None),
+        Box::new(|| 0),
+    );
+    // Another test's stop cancels a start on the same process-wide ticket.
+    assert!(declined == Err("declined".to_string()) || declined == Err(crate::CANCELLED.to_string()), "{declined:?}");
+}

@@ -8,6 +8,7 @@
 //! at, and the captures' turns after the person's frames ([`queue`]).
 
 mod damage;
+pub mod idle;
 #[cfg(feature = "gpu")]
 pub mod gpu;
 pub mod net;
@@ -202,7 +203,7 @@ impl Ede {
     pub fn capture_space(&mut self, id: DeskId) -> Result<Frame, String> {
         let size = self.spaces.get(id).and_then(|s| s.output.current_mode()).map(|m| (m.size.w, m.size.h)).ok_or("no such space")?;
         self.space_damage(id);
-        let clear = self.config.background_rgba().unwrap_or([0.04, 0.04, 0.04, 1.0]);
+        let clear = self.space_clear();
         let mut renderer = self.space_renderer().ok_or("no software renderer")?;
         // A space's output is always at scale 1 and its scene is built at 1
         // ([`Self::space_elements`]): the tracker's scale matches (#EDE-113).
@@ -219,15 +220,42 @@ impl Ede {
         frame
     }
 
+    /// What a space clears to: the person's background (the configured
+    /// colour their output clears to under the ground).
+    pub(crate) fn space_clear(&self) -> [f32; 4] {
+        self.config.background_rgba().unwrap_or([0.04, 0.04, 0.04, 1.0])
+    }
+
+    /// #EDE-310: an empty space's size, while it has no window: it shows
+    /// the dimmed ground ([`idle`]) instead of a black screen.
+    fn space_idle(&self, id: DeskId) -> Option<(i32, i32)> {
+        let desk = self.try_desk(id)?;
+        if desk.space.elements().next().is_some() {
+            return None;
+        }
+        self.spaces.get(id)?.output.current_mode().map(|m| (m.size.w, m.size.h))
+    }
+
+    /// Whether space `id` has no window and shows the idle ground.
+    pub fn space_is_idle(&self, id: DeskId) -> bool {
+        self.space_idle(id).is_some()
+    }
+
     /// Front to back, in the space's output's pixels (scale 1, at (0, 0)).
     /// Also names the first window whose buffers `renderer` could not
-    /// draw (#EDE-162): it is a grey placeholder, never blank.
+    /// draw (#EDE-162): it is a grey placeholder, never blank. An empty
+    /// space is the dimmed ground with its label (#EDE-310).
     fn space_elements<R>(&self, id: DeskId, renderer: &mut R) -> (Vec<OutputElements<R>>, Option<String>)
     where
         R: Renderer + ImportAll + ImportMem,
         R::TextureId: Clone + 'static,
     {
         let mut elements = Vec::new();
+        if let Some(size) = self.space_idle(id) {
+            elements.extend(idle::label(renderer, size).map(OutputElements::Texture));
+            elements.extend(idle::solids(size, self.space_clear()).into_iter().map(OutputElements::Solid));
+            return (elements, None);
+        }
         let mut undrawable = None;
         self.space_walk(id, |window, at, protected| {
             if protected {
@@ -251,6 +279,11 @@ impl Ede {
     /// sees it, without a renderer.
     fn space_damage_elements(&self, id: DeskId) -> Vec<damage::SpaceDamage> {
         let mut elements = Vec::new();
+        if let Some(size) = self.space_idle(id) {
+            // The label never changes: the panel stands for it.
+            elements.extend(idle::solids(size, self.space_clear()).into_iter().map(damage::SpaceDamage::Solid));
+            return elements;
+        }
         self.space_walk(id, |window, at, protected| match protected.then(|| protected_black(window, at)) {
             Some(black) => elements.push(damage::SpaceDamage::Solid(black)),
             None => damage::window_damage(window, at.to_physical(1), &mut elements),

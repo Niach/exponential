@@ -195,10 +195,16 @@ pub enum Request {
     /// `bindings` = the key goes through the compositor's bindings and
     /// hotkeys as a person's would (the root grant only: exponential-ctl in a test
     /// harness; an agent's keys never reach Alt+Tab or Super).
+    /// `person` = the person themselves, from elsewhere (the RemoteDesktop
+    /// portal, #EDE-69): while an agent holds their input it is held out
+    /// like their own devices, and its Esc ends the hold. It reaches nothing
+    /// more than a plain `Input` does.
     Input {
         event: InputEvent,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         bindings: bool,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        person: bool,
     },
     /// Where the pointer is (global logical coordinates): [`PointerInfo`].
     PointerPosition,
@@ -303,17 +309,22 @@ pub enum Request {
     /// The compositor owns the selection itself and serves `items` to the
     /// focused client (and Xwayland's): [`ClipboardSerial`] of the new
     /// selection. Empty = clear it. `sensitive` = a secret: never logged,
-    /// [`CLIPBOARD_SECRET_HINT`] offered alongside.
+    /// [`CLIPBOARD_SECRET_HINT`] offered alongside. `transient` = a paste's
+    /// own text (#EDE-69): still the selection when the connection closes,
+    /// it is cleared, so a host that died mid-paste leaves none of it.
     ClipboardSet {
         items: Vec<ClipboardItem>,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         sensitive: bool,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        transient: bool,
     },
     /// Did a client read a type of the selection set at `serial` (the
     /// password hint aside)? Never waits: [`ClipboardTaken`].
     ClipboardTaken { serial: u64 },
     /// The selection's UTF-8 text ([`CLIPBOARD_TEXT_MIMES`], the first one
-    /// offered): [`ClipboardText`].
+    /// offered): [`ClipboardText`]. `forbidden` for a client's copy marked
+    /// secret or made in a protected window.
     ClipboardText,
     /// A one-shot token for a launch the person made (the shell's menu,
     /// taskbar and hotkeys; #EDE-76): [`LaunchToken`]. The shell's root
@@ -1649,7 +1660,13 @@ impl Client {
     }
 
     pub fn input(&mut self, event: InputEvent) -> Result<(), Error> {
-        self.call(Request::Input { event, bindings: false }).map(|_| ())
+        self.call(Request::Input { event, bindings: false, person: false }).map(|_| ())
+    }
+
+    /// As [`Client::input`], for the person at another machine
+    /// ([`Request::Input`]'s `person`).
+    pub fn person_input(&mut self, event: InputEvent) -> Result<(), Error> {
+        self.call(Request::Input { event, bindings: false, person: true }).map(|_| ())
     }
 
     pub fn pointer(&mut self) -> Result<PointerInfo, Error> {
@@ -1674,7 +1691,7 @@ impl Client {
 
     /// A person's key: through the bindings and hotkeys (root grant only).
     pub fn input_as_person(&mut self, event: InputEvent) -> Result<(), Error> {
-        self.call(Request::Input { event, bindings: true }).map(|_| ())
+        self.call(Request::Input { event, bindings: true, person: false }).map(|_| ())
     }
 
     /// The grant reads with the capabilities this build knows (#EXP-1994).
@@ -1764,7 +1781,13 @@ impl Client {
 
     /// The serial of the selection it set.
     pub fn clipboard_set(&mut self, items: Vec<ClipboardItem>, sensitive: bool) -> Result<u64, Error> {
-        self.call_as::<ClipboardSerial>(Request::ClipboardSet { items, sensitive }).map(|s| s.serial)
+        self.call_as::<ClipboardSerial>(Request::ClipboardSet { items, sensitive, transient: false }).map(|s| s.serial)
+    }
+
+    /// [`Client::clipboard_set`] for a paste in flight: the selection ends
+    /// with this connection.
+    pub fn clipboard_set_transient(&mut self, items: Vec<ClipboardItem>, sensitive: bool) -> Result<u64, Error> {
+        self.call_as::<ClipboardSerial>(Request::ClipboardSet { items, sensitive, transient: true }).map(|s| s.serial)
     }
 
     pub fn clipboard_taken(&mut self, serial: u64) -> Result<ClipboardTaken, Error> {
@@ -1893,8 +1916,8 @@ mod tests {
         assert_eq!(json, serde_json::json!({"id": 3, "op": "focus_window", "window": "w1"}));
         assert_eq!(serde_json::from_value::<Call>(json).unwrap(), call);
         let input: Call = serde_json::from_str(r#"{"id":1,"op":"input","event":{"kind":"key","key":30,"pressed":true}}"#).unwrap();
-        assert_eq!(input.request, Request::Input { event: InputEvent::Key { key: 30, pressed: true }, bindings: false });
-        let sym = Call { id: 2, request: Request::Input { event: InputEvent::Keysym { keysym: 0x41, pressed: true }, bindings: false } };
+        assert_eq!(input.request, Request::Input { event: InputEvent::Key { key: 30, pressed: true }, bindings: false, person: false });
+        let sym = Call { id: 2, request: Request::Input { event: InputEvent::Keysym { keysym: 0x41, pressed: true }, bindings: false, person: false } };
         assert_eq!(serde_json::to_value(&sym).unwrap(), serde_json::json!({"id": 2, "op": "input", "event": {"kind": "keysym", "keysym": 65, "pressed": true}}));
         assert_eq!(serde_json::to_value(Call { id: 3, request: Request::PointerPosition }).unwrap(), serde_json::json!({"id": 3, "op": "pointer_position"}));
         assert_eq!(serde_json::to_value(Call { id: 4, request: Request::HoldInput }).unwrap(), serde_json::json!({"id": 4, "op": "hold_input"}));
@@ -1905,7 +1928,7 @@ mod tests {
         assert_eq!(Request::Capture { target: CaptureTarget::Output { name: "x".into() }, since: None }.capability(), Some(Capability::Capture));
         assert_eq!(Request::PickRegion { mode: PickMode::Area }.capability(), Some(Capability::Capture), "what a capture of the pick needs");
         assert_eq!(Request::BindShortcuts { owner: "p".into(), shortcuts: vec![] }.capability(), Some(Capability::Ui));
-        assert_eq!(Request::Input { event: InputEvent::PointerMotion { x: 0.0, y: 0.0 }, bindings: false }.capability(), Some(Capability::InputPerson));
+        assert_eq!(Request::Input { event: InputEvent::PointerMotion { x: 0.0, y: 0.0 }, bindings: false, person: false }.capability(), Some(Capability::InputPerson));
         assert_eq!(Request::Lock.capability(), Some(Capability::System));
         assert_eq!(Request::LaunchToken.capability(), Some(Capability::System));
         assert_eq!(serde_json::to_value(Call { id: 6, request: Request::LaunchToken }).unwrap(), serde_json::json!({"id": 6, "op": "launch_token"}));
@@ -1913,10 +1936,10 @@ mod tests {
         assert_eq!(Request::PointerPosition.capability(), None);
         assert_eq!(Request::HoldInput.capability(), Some(Capability::InputPerson));
         assert_eq!(Request::ReleaseInput.capability(), Some(Capability::InputPerson));
-        assert_eq!(Request::Input { event: InputEvent::Keysym { keysym: 0x61, pressed: true }, bindings: false }.capability(), Some(Capability::InputPerson));
+        assert_eq!(Request::Input { event: InputEvent::Keysym { keysym: 0x61, pressed: true }, bindings: false, person: false }.capability(), Some(Capability::InputPerson));
         assert_eq!(Request::MinimizeWindow { window: WindowId::new("w1").unwrap() }.capability(), Some(Capability::Ui));
         assert_eq!(Request::RestoreWindow { window: WindowId::new("w1").unwrap() }.capability(), Some(Capability::Ui));
-        for clipboard in [Request::ClipboardSerial, Request::ClipboardSnapshot, Request::ClipboardSet { items: vec![], sensitive: false }, Request::ClipboardTaken { serial: 1 }, Request::ClipboardText] {
+        for clipboard in [Request::ClipboardSerial, Request::ClipboardSnapshot, Request::ClipboardSet { items: vec![], sensitive: false, transient: false }, Request::ClipboardTaken { serial: 1 }, Request::ClipboardText] {
             assert_eq!(clipboard.capability(), Some(Capability::InputPerson));
         }
     }
@@ -1924,13 +1947,13 @@ mod tests {
     #[test]
     fn clipboard_ops_round_trip_with_base64_bytes() {
         let items = vec![ClipboardItem { mime: "text/plain".into(), data: b"hi\x00\xff".to_vec() }];
-        let set = Call { id: 5, request: Request::ClipboardSet { items: items.clone(), sensitive: true } };
+        let set = Call { id: 5, request: Request::ClipboardSet { items: items.clone(), sensitive: true, transient: false } };
         let json = serde_json::to_value(&set).unwrap();
         assert_eq!(json, serde_json::json!({"id": 5, "op": "clipboard_set", "items": [{"mime": "text/plain", "data": "aGkA/w=="}], "sensitive": true}));
         assert_eq!(serde_json::from_value::<Call>(json).unwrap(), set);
         // `sensitive` defaults off and is left out when off.
         let plain: Call = serde_json::from_str(r#"{"id":1,"op":"clipboard_set","items":[]}"#).unwrap();
-        assert_eq!(plain.request, Request::ClipboardSet { items: vec![], sensitive: false });
+        assert_eq!(plain.request, Request::ClipboardSet { items: vec![], sensitive: false, transient: false });
         assert_eq!(serde_json::to_value(&plain).unwrap(), serde_json::json!({"id": 1, "op": "clipboard_set", "items": []}));
         for (request, op) in [
             (Request::ClipboardSerial, "clipboard_serial"),
@@ -2388,8 +2411,8 @@ mod tests {
             (Request::Capture { target: CaptureTarget::Space { space: space() }, since: Some(3) }, true),
             (Request::Capture { target: CaptureTarget::Window { window: w() }, since: None }, false),
             (Request::PickRegion { mode: PickMode::Area }, false),
-            (Request::Input { event: key.clone(), bindings: false }, true),
-            (Request::Input { event: key, bindings: true }, false),
+            (Request::Input { event: key.clone(), bindings: false, person: false }, true),
+            (Request::Input { event: key, bindings: true, person: false }, false),
             (Request::PointerPosition, true),
             (Request::HoldInput, false),
             (Request::ReleaseInput, false),
@@ -2408,7 +2431,7 @@ mod tests {
             (Request::UnbindShortcuts { owner: "p".into() }, false),
             (Request::ClipboardSerial, true),
             (Request::ClipboardSnapshot, true),
-            (Request::ClipboardSet { items: vec![], sensitive: false }, true),
+            (Request::ClipboardSet { items: vec![], sensitive: false, transient: false }, true),
             (Request::ClipboardTaken { serial: 1 }, true),
             (Request::ClipboardText, true),
             (Request::LaunchToken, false),
@@ -2745,7 +2768,7 @@ mod tests {
             Request::SetKeyboardLayout { index: 0 },
             Request::Capture { target: CaptureTarget::Output { name: "o".into() }, since: None },
             Request::PickRegion { mode: PickMode::Point },
-            Request::Input { event: InputEvent::Key { key: 30, pressed: true }, bindings: false },
+            Request::Input { event: InputEvent::Key { key: 30, pressed: true }, bindings: false, person: false },
             Request::PointerPosition,
             Request::HoldInput,
             Request::ReleaseInput,
@@ -2767,7 +2790,7 @@ mod tests {
             Request::UnbindShortcuts { owner: "p".into() },
             Request::ClipboardSerial,
             Request::ClipboardSnapshot,
-            Request::ClipboardSet { items: vec![], sensitive: false },
+            Request::ClipboardSet { items: vec![], sensitive: false, transient: false },
             Request::ClipboardTaken { serial: 1 },
             Request::ClipboardText,
             Request::LaunchToken,

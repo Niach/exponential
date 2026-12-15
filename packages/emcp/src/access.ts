@@ -109,12 +109,21 @@ export interface AssistantScopeInput {
   pickedTeamIds: readonly string[] | null
 }
 
-/** #EXP-1720: the teams an Assistant tree may touch this turn: the
- *  personal team, then the picked teams ∩ the member's (null = all). */
-export function assistantScope(input: AssistantScopeInput): string[] {
+/** The personal (own) team, then the picked teams ∩ the member's (null = all). */
+function pickedScope(input: AssistantScopeInput): string[] {
   const picked = input.pickedTeamIds === null ? null : new Set(input.pickedTeamIds)
   const teams = input.memberTeamIds.filter((id) => picked === null || picked.has(id))
   return [...new Set([input.personalTeamId, ...teams])]
+}
+
+/** #EXP-1720: the teams an Assistant tree may touch this turn: the
+ *  personal team, then the picked teams ∩ the member's (null = all).
+ *  #FEED-397: a pick that leaves none of the member's teams (`[]`, the
+ *  personal team alone, teams they left) = every team, never the personal
+ *  team only. */
+export function assistantScope(input: AssistantScopeInput): string[] {
+  const teams = pickedScope(input)
+  return teams.length > 1 || input.pickedTeamIds === null ? teams : pickedScope({ ...input, pickedTeamIds: null })
 }
 
 /** #EXP-2027: what a tree's ROOT is: the Assistant's conversation, a team
@@ -132,13 +141,14 @@ export interface TreeScopeInput {
 }
 
 /** #EXP-2027 (access.json `treeScope`): the teams a tree may touch: the
- *  Assistant's = `assistantScope` (null = all); a team agent's = its own
+ *  Assistant's = `assistantScope` (null or none left = all); a team agent's = its own
  *  team; a chat's = its own team, then its pick ∩ the member's (null =
  *  none picked). */
 export function treeScope(input: TreeScopeInput): string[] {
   if (input.root === `agent`) return [input.ownTeamId]
-  const picked = input.root === `chat` ? (input.pickedTeamIds ?? []) : input.pickedTeamIds
-  return assistantScope({ personalTeamId: input.ownTeamId, memberTeamIds: input.memberTeamIds, pickedTeamIds: picked })
+  const scope = { personalTeamId: input.ownTeamId, memberTeamIds: input.memberTeamIds }
+  if (input.root === `chat`) return pickedScope({ ...scope, pickedTeamIds: input.pickedTeamIds ?? [] })
+  return assistantScope({ ...scope, pickedTeamIds: input.pickedTeamIds })
 }
 
 export interface ActingSessionInput {

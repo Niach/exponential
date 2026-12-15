@@ -787,7 +787,7 @@ describe.skipIf(!ready.ok)(`EXP-1709: the merge train worker`, () => {
       expect((await prRow(c)).state).toBe(`merged`)
       expect((await prRow(b)).mergeState).toBe(`failing`)
       expect((await lines(w.children[2602]!)).map((l) => l.body)).toEqual([
-        `Auto-merge of #2602 failed in the merge train on the eDE goldens only: drift with #2601, which landed first and changes them. Merge main, re-record them with \`bun run shots -- --platform ede --views ede-needs-you,ede-settings,ede-panel-menu --skip-seed\` and push: it re-queues by itself (bounce 1 of 3).`,
+        `Auto-merge of #2602 failed in the merge train on the eDE goldens only: drift with #2601, which landed first and changes them. Merge main, re-record them with \`bun run shots -- --platform ede --views ede-notification-center,ede-settings,ede-panel-menu --skip-seed\` and push: it re-queues by itself (bounce 1 of 3).`,
       ])
     } finally {
       retried.then = null

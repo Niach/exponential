@@ -162,7 +162,8 @@ pub(crate) fn feed_tree(input: &FeedTreeInput<'_>) -> Vec<Value> {
         let tone = tone_of(row.tone, count);
         let (key, items) = match row.id.as_str() {
             "assistant" => match input.assistant_id {
-                Some(id) => (Some(format!("agent:{id}")), Vec::new()),
+                // #EDE-306: the holder resolves the member's Assistant itself.
+                Some(_) => (Some(crate::session_bus::ASSISTANT_KEY.to_string()), Vec::new()),
                 None => continue,
             },
             "home" => (Some("home".to_string()), input.recents.to_vec()),
@@ -347,7 +348,10 @@ fn gather(cx: &mut App) -> (Value, Vec<crate::ede_sessions::TraceRead>) {
         .collect();
     let assistant_row = input.assistant.clone();
     let tree = feed_tree(&FeedTreeInput { sidebar: &sidebar, assistant_id: assistant_row.as_ref().map(|a| a.id.as_str()), team_images: &team_images, recents: &recents, needs_you: &needs_you });
-    let assistant = assistant_row.map(|assistant| {
+    // #EDE-306: a Local desktop's agent is not the member's Assistant: none
+    // while on one (the shell keeps the login's), and the page key is the
+    // holder's own resolver (`session_bus::ASSISTANT_KEY`).
+    let assistant = assistant_row.filter(|_| !on_local).map(|assistant| {
         let conversation = crate::session_data::my_conversation(&assistant.id, cx);
         let messages = conversation
             .as_ref()
@@ -356,7 +360,7 @@ fn gather(cx: &mut App) -> (Value, Vec<crate::ede_sessions::TraceRead>) {
         let busy = conversation.as_ref().is_some_and(|root| {
             crate::session_data::tree_of_root(&root.id, cx).iter().any(crate::session_data::session_is_working)
         });
-        json!({"id": assistant.id, "name": assistant.name, "key": format!("agent:{}", assistant.id), "messages": messages, "busy": busy})
+        json!({"id": assistant.id, "name": assistant.name, "key": crate::session_bus::ASSISTANT_KEY, "messages": messages, "busy": busy})
     });
     (json!({"tree": tree, "recents": recents, "assistant": assistant, "account": account, "onLocal": on_local, "sessions": sessions}), reads)
 }
@@ -458,7 +462,7 @@ mod tests {
         let tree = feed_tree(&FeedTreeInput { sidebar: &sidebar, assistant_id: Some("as1"), team_images: &images, recents: &recents, needs_you: &needs });
         let ids: Vec<&str> = tree.iter().map(|n| n["id"].as_str().unwrap()).collect();
         assert_eq!(ids, ["assistant", "home", "needs-you", "chats", "devices", "team:t1"], "drafts only while it counts");
-        assert_eq!(tree[0]["key"], "agent:as1");
+        assert_eq!(tree[0]["key"], "assistant", "the holder resolves the member's Assistant");
         assert_eq!(tree[0]["count"], 2);
         assert_eq!(tree[0]["tone"], "muted");
         assert_eq!(tree[0]["items"], json!([]));
@@ -499,7 +503,8 @@ mod tests {
         // Every key reopens a page.
         for node in &tree {
             for key in std::iter::once(&node["key"]).chain(node["items"].as_array().unwrap().iter().map(|i| &i["key"])).filter_map(Value::as_str) {
-                assert!(crate::ede_windows::screen_of_key(key).is_some(), "{key}");
+                // #EDE-306: `assistant` is the bus's own resolver (session_bus).
+                assert!(key == crate::session_bus::ASSISTANT_KEY || crate::ede_windows::screen_of_key(key).is_some(), "{key}");
             }
         }
     }

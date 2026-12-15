@@ -3,6 +3,7 @@
 //! the tests.
 
 use std::fs;
+use std::num::NonZeroU32;
 use std::path::{Path, PathBuf};
 
 use serde_json::{json, Map, Value};
@@ -50,6 +51,23 @@ pub fn with_props(node: &Value, props: &Map<String, Value>) -> Value {
     node
 }
 
+/// `node` with the `on` of the nodes named in `on` replaced (`null` = none).
+pub fn with_on(node: &Value, on: &Map<String, Value>) -> Value {
+    let mut node = node.clone();
+    if let Some(next) = node.get("id").and_then(Value::as_str).and_then(|id| on.get(id)) {
+        match next {
+            Value::Null => node.as_object_mut().and_then(|n| n.remove("on")),
+            next => node.as_object_mut().and_then(|n| n.insert("on".into(), next.clone())),
+        };
+    }
+    if let Some(Value::Array(children)) = node.get_mut("children") {
+        for c in children {
+            *c = with_on(c, on);
+        }
+    }
+    node
+}
+
 pub fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
@@ -73,10 +91,13 @@ pub fn run_case(root: &Path, assets: &'static Assets, case: &Value) -> Vec<Value
     if let Some(limit) = case.get("limit").and_then(Value::as_u64) {
         s.set_max_message(limit as usize);
     }
+    s.set_input(case.get("input").and_then(Value::as_u64).and_then(|id| NonZeroU32::new(id as u32)));
     let mut out = Vec::new();
     for step in case["steps"].as_array().into_iter().flatten() {
-        if let Some(props) = step.get("props").and_then(Value::as_object) {
-            let tree: eui_core::types::NestedNode = serde_json::from_value(with_props(&node, props)).expect("node");
+        let part = |k: &str| step.get(k).and_then(Value::as_object).cloned();
+        if part("props").is_some() || part("on").is_some() {
+            let next = with_on(&with_props(&node, &part("props").unwrap_or_default()), &part("on").unwrap_or_default());
+            let tree: eui_core::types::NestedNode = serde_json::from_value(next).expect("node");
             s.surface_mut().set_nested(tree);
         }
         if step.get("reset").and_then(Value::as_bool) == Some(true) {
@@ -85,7 +106,7 @@ pub fn run_case(root: &Path, assets: &'static Assets, case: &Value) -> Vec<Value
         let t = step.get("tMs").and_then(Value::as_f64).unwrap_or(0.0);
         let messages = s.frame(t);
         let mut entry = Map::new();
-        for k in ["tMs", "props", "reset"] {
+        for k in ["tMs", "props", "on", "reset"] {
             if let Some(v) = step.get(k) {
                 entry.insert(k.into(), v.clone());
             }

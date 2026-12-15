@@ -82,7 +82,7 @@ pub fn install(role: Role, cx: &mut App) {
             {
                 return Reply::Refused { message: "only eDE's component opens pages".into() };
             }
-            Request::Page { key, .. } if crate::ede_windows::screen_of_key(&key).is_none() => {
+            Request::Page { key, .. } if key != ASSISTANT_KEY && crate::ede_windows::screen_of_key(&key).is_none() => {
                 return Reply::Refused { message: format!("no page {key}") };
             }
             Request::Page { key, activation_token } => Event::Page { key, activation_token },
@@ -170,7 +170,13 @@ fn handle(event: Event, cx: &mut App) {
                 gpui_linux::hand_activation_token(token);
             }
             cx.activate(true);
-            crate::ede_windows::open_key(&key, cx);
+            if key == ASSISTANT_KEY {
+                with_member_assistant(cx, |assistant, cx| {
+                    crate::ede_windows::open_key(&format!("agent:{assistant}"), cx);
+                });
+            } else {
+                crate::ede_windows::open_key(&key, cx);
+            }
         }
         Event::Search { query, reply } => {
             let _ = reply.send(crate::ede_feeds::search(&query, cx));
@@ -223,17 +229,67 @@ fn ask(text: &str, activation_token: Option<String>, cx: &mut App) -> Result<(),
     if text.is_empty() {
         return Err("nothing to send".into());
     }
-    let assistant = crate::session_data::my_assistant_anywhere(None, cx).ok_or("no Assistant")?;
-    if assistant.team_id.is_none() {
-        return Err("the Assistant has no team".into());
-    }
-    crate::chat_actions::send_to_agent(&assistant.id, text, cx);
     if let Some(token) = activation_token.filter(|token| !token.is_empty()) {
         gpui_linux::hand_activation_token(token);
     }
     cx.activate(true);
-    crate::ede_windows::open_key(&format!("agent:{}", assistant.id), cx);
+    let text = text.to_string();
+    with_member_assistant(cx, move |assistant, cx| {
+        crate::chat_actions::send_to_agent(&assistant, &text, cx);
+        crate::ede_windows::open_key(&format!("agent:{assistant}"), cx);
+    });
     Ok(())
+}
+
+/// #EDE-306: the shell's page key for the member's Assistant, resolved here
+/// (never the shell's copy of an id, which a Local desktop's store fed).
+pub(crate) const ASSISTANT_KEY: &str = "assistant";
+
+/// How long the Assistant waits for the login's store after a Local desktop.
+const ASSISTANT_WAIT: Duration = Duration::from_secs(20);
+const ASSISTANT_POLL: Duration = Duration::from_millis(250);
+
+/// #EDE-306 (Danny: no active account): the Assistant is the MEMBER's,
+/// whatever eDE shows. On a Local desktop the app's store is that desktop's,
+/// whose agent is not their Assistant, so the app goes back to the login
+/// first; `then` runs with the member's Assistant id once its row syncs.
+fn with_member_assistant(cx: &mut App, then: impl FnOnce(String, &mut App) + 'static) {
+    if crate::local_desktops::open_id(cx).is_some() {
+        if crate::session::beside_local(crate::session::AuthContext::global(cx).auth.signed_in_accounts()).is_none() {
+            // No login on this machine: the Local desktop's own agent is all there is.
+            if let Some(agent) = crate::session_data::my_assistant_anywhere(None, cx) {
+                then(agent.id, cx);
+            }
+            return;
+        }
+        log::info!("[bus] the Assistant: back to the login from a Local desktop");
+        crate::local_desktops::leave(cx);
+    } else if let Some(assistant) = member_assistant_id(cx) {
+        then(assistant, cx);
+        return;
+    }
+    cx.spawn(async move |cx| {
+        let mut waited = Duration::ZERO;
+        while waited < ASSISTANT_WAIT {
+            cx.background_executor().timer(ASSISTANT_POLL).await;
+            waited += ASSISTANT_POLL;
+            if let Some(assistant) = cx.update(member_assistant_id) {
+                cx.update(|cx| then(assistant, cx));
+                return;
+            }
+        }
+        log::warn!("[bus] the Assistant: no Assistant of the login after {ASSISTANT_WAIT:?}");
+    })
+    .detach();
+}
+
+/// The member's Assistant while the store is the login's (none on a Local
+/// desktop: its agent is that desktop's).
+fn member_assistant_id(cx: &mut App) -> Option<String> {
+    if crate::local_desktops::open_id(cx).is_some() {
+        return None;
+    }
+    crate::session_data::my_assistant_anywhere(None, cx).filter(|assistant| assistant.team_id.is_some()).map(|assistant| assistant.id)
 }
 
 /// A link (or none: a window) lands in a window that comes to the front

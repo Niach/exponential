@@ -142,7 +142,7 @@ fn the_bindings_drive_the_person_desk_alone() {
         let shown = format!("{event:?}");
         let refused = h.with(move |state| {
             let grant = state.ipc.root_grant();
-            state.ipc_input(u64::MAX, desk, &grant, event, true, 0)
+            state.ipc_input(u64::MAX, desk, &grant, event, true, false, 0)
         });
         assert_eq!(refused.map_err(|f| f.code), Err(ErrorCode::Forbidden), "the shell's bindings drove a space's desk: {shown}");
     }
@@ -162,7 +162,7 @@ fn the_bindings_drive_the_person_desk_alone() {
         InputEvent::Keysym { keysym: KEYSYM_A, pressed: true },
         InputEvent::Keysym { keysym: KEYSYM_A, pressed: false },
     ] {
-        root.call(Request::Input { event, bindings: true }).expect("the person's bindings");
+        root.call(Request::Input { event, bindings: true, person: false }).expect("the person's bindings");
     }
     wait_for(&mut a, |a| a.state.keys == [KEY_A, KEY_A]);
     b.roundtrip();

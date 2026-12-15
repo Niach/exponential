@@ -9,9 +9,11 @@
 //!   change within it waits for the tick), the common 32-bit BGRX image lent
 //!   as BGRA without a conversion.
 //! - Wayland without a portal: `Err`, nothing else can read the screen.
+//!   eDE is the one Wayland session screen memory captures on: its control
+//!   socket has the window list PAUSE and MASK need, its portal the streams.
 //!
 //! Display numbers are the epilot crate's (`epilot::displays`, the RandR
-//! monitors' order). On pure Wayland the epilot crate has no displays, so
+//! monitors' order; eDE's control socket). On any other Wayland the epilot crate has no displays, so
 //! the portal's streams are numbered by position (left to right).
 //!
 //! #EXP-2064: a portal stream that names its output (eDE's stream `id`,
@@ -412,16 +414,28 @@ struct Shared<S> {
     mapped_from: Option<Vec<epilot::Display>>,
     /// Per stream: the seq `grab_all` last handed out.
     seen: Vec<u64>,
+    /// Since when every stream reads ended or the session does not answer.
+    silent: Option<Instant>,
+    /// How long that may last: [`ENDED_AFTER`].
+    ended_after: Duration,
 }
 
+/// EDE-69: how long a dead session may wait for a changed display set, which
+/// opens a new one (eDE ends the whole session with an unplugged output, and
+/// the displays are read anew every [`DISPLAYS_TTL`]). Past it the sharing
+/// ended for good: somebody stopped it from the desktop's indicator, and it
+/// is not for this process to start it again behind their back.
 #[cfg_attr(not(feature = "portal"), allow(dead_code))]
-const ENDED: &str = "The screen sharing session ended.";
+const ENDED_AFTER: Duration = Duration::from_secs(10);
+
+#[cfg_attr(not(feature = "portal"), allow(dead_code))]
+const ENDED: &str = crate::ENDED;
 
 #[cfg_attr(not(feature = "portal"), allow(dead_code))]
 impl<S: Streams + 'static> Shared<S> {
     fn new(streams: S, open: Open<S>) -> Shared<S> {
         let count = streams.rects().len();
-        Shared { session: Sharing::Live(streams), open, numbers: Vec::new(), sizes: Vec::new(), mapped_from: None, seen: vec![0; count] }
+        Shared { session: Sharing::Live(streams), open, numbers: Vec::new(), sizes: Vec::new(), mapped_from: None, seen: vec![0; count], silent: None, ended_after: ENDED_AFTER }
     }
 
     /// Before every grab, with the displays now: takes a session that
@@ -464,11 +478,26 @@ impl<S: Streams + 'static> Shared<S> {
         Ok(true)
     }
 
+    /// The sharing ended for good ([`ENDED_AFTER`]), or did not open again.
+    fn ended(&self) -> bool {
+        matches!(self.session, Sharing::Gone(_))
+    }
+
+    /// The session gave nothing and cannot on its own: closed for good once
+    /// that lasted [`Shared::ended_after`].
+    fn dead(&mut self, reason: String) -> String {
+        if self.silent.get_or_insert_with(Instant::now).elapsed() >= self.ended_after {
+            self.session = Sharing::Gone(reason.clone());
+        }
+        reason
+    }
+
     /// The old session closes first (its rects are of the old set), then
     /// a new one opens on a thread of its own.
     fn reopen(&mut self) {
         log::info!("[screen] the displays changed: reopening the ScreenCast session");
         self.session = Sharing::Gone(String::new());
+        self.silent = None;
         let (done, opened) = mpsc::channel();
         let open = self.open.clone();
         let spawned = std::thread::Builder::new().name("screen-portal-reopen".to_string()).spawn(move || {
@@ -499,10 +528,12 @@ impl<S: Streams + 'static> Shared<S> {
                 None => (index, u64::MAX, None),
             })
             .collect();
-        let answers = self.streams().ask(asks)?;
-        if answers.iter().all(|answer| answer.ended) {
-            return Err(ENDED.to_string());
-        }
+        let answers = match self.streams().ask(asks) {
+            Ok(answers) if answers.iter().all(|answer| answer.ended) => return Err(self.dead(ENDED.to_string())),
+            Ok(answers) => answers,
+            Err(reason) => return Err(self.dead(reason)),
+        };
+        self.silent = None;
         let mut frames = Vec::new();
         for (index, answer) in answers.into_iter().enumerate() {
             let Some((width, height, rgba)) = answer.image else { continue };
@@ -619,6 +650,8 @@ mod tests {
         rects: Vec<StreamRect>,
         seq: u64,
         closed: Arc<std::sync::atomic::AtomicUsize>,
+        /// Somebody stopped the sharing: every stream reads ended.
+        stopped: Arc<std::sync::atomic::AtomicBool>,
     }
 
     impl Streams for Fake {
@@ -628,6 +661,9 @@ mod tests {
 
         fn ask(&mut self, asks: Vec<Ask>) -> Result<Vec<Answer>, String> {
             self.seq += 1;
+            if self.stopped.load(std::sync::atomic::Ordering::SeqCst) {
+                return Ok(asks.iter().map(|_| Answer { ended: true, seq: 0, at: 0, image: None }).collect());
+            }
             Ok(asks
                 .into_iter()
                 .map(|(index, seen, _)| {
@@ -659,7 +695,7 @@ mod tests {
         fn open(&self) -> Result<Fake, String> {
             self.opened.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             self.chooser.lock().unwrap().recv().map_err(|_| "no answer".to_string())??;
-            Ok(Fake { rects: self.shares.lock().unwrap().clone(), seq: 0, closed: self.closed.clone() })
+            Ok(Fake { rects: self.shares.lock().unwrap().clone(), seq: 0, closed: self.closed.clone(), stopped: Default::default() })
         }
     }
 
@@ -748,7 +784,51 @@ mod tests {
             std::thread::sleep(Duration::from_millis(10));
         };
         assert_eq!(declined, "screen sharing was declined");
+        assert!(shared.ended(), "a declined reopen is the end");
         assert_eq!(shared.grab(Want { display: 1, since: None }, &displays).map(|f| f.is_some()), Err(declined));
+    }
+
+    /// EDE-69: a session that ended (Stop sharing in the desktop's own
+    /// indicator). A changed display set within the grace opens a new one;
+    /// without one the capture ended for good, and nothing opens it again.
+    #[test]
+    fn a_session_stopped_from_outside_ends_the_capture_unless_the_displays_changed() {
+        use std::sync::atomic::Ordering::SeqCst;
+        let a = named("output:A", 1, 0, 0, 1920, 1080);
+        let b = named("output:B", 2, 1920, 0, 1280, 720);
+        let closed = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let opened = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let stopped = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let share = {
+            let (closed, stopped) = (closed.clone(), stopped.clone());
+            move || Fake { rects: vec![named_stream("output:A", 0, 0, 1920, 1080)], seq: 0, closed: closed.clone(), stopped: stopped.clone() }
+        };
+        let open: Open<Fake> = {
+            let (opened, share) = (opened.clone(), share.clone());
+            Arc::new(move || {
+                opened.fetch_add(1, SeqCst);
+                Ok(share())
+            })
+        };
+        let mut shared = Shared::new(share(), open);
+        let both = [a.clone(), b];
+        assert_eq!(grabbed(&mut shared, &[1], &both), Ok(vec![(1, 1920, 1080)]));
+        // Unplugged: eDE ends the session before the displays are read anew.
+        stopped.store(true, SeqCst);
+        assert_eq!(grabbed(&mut shared, &[1], &both), Err(ENDED.to_string()));
+        assert!(!shared.ended(), "within the grace");
+        stopped.store(false, SeqCst);
+        assert_eq!(reopened(&mut shared, &[1], &[a.clone()]), Ok(vec![(1, 1920, 1080)]));
+        assert_eq!(opened.load(SeqCst), 1);
+        // Stopped by the person: the displays are the same.
+        shared.ended_after = Duration::ZERO;
+        stopped.store(true, SeqCst);
+        assert_eq!(grabbed(&mut shared, &[1], &[a.clone()]), Err(ENDED.to_string()));
+        assert!(shared.ended());
+        assert_eq!(closed.load(SeqCst), 2, "the dead session is closed");
+        stopped.store(false, SeqCst);
+        assert_eq!(grabbed(&mut shared, &[1], &[a]), Err(ENDED.to_string()));
+        assert_eq!(opened.load(SeqCst), 1, "it was started again behind the person's back");
     }
 
     /// A stop while the chooser of a reopen is up does not wait for it; the

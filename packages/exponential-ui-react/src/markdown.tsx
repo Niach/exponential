@@ -242,6 +242,35 @@ function codeRuns(b: { lang?: string; text: string }, scope: string): ReactNode 
   ])
 }
 
+/** #EXP-2783 (fixtures/markdown-render.json): a fenced block's copy button,
+ *  CodeBlock's (`CodeBlock/copy`, its glyphs, labels and copied time): only
+ *  a copy that happened turns it into the check and is announced. */
+function MarkdownCodeCopy({ host, scope, text }: { host: HostPlugin; scope: string; text: string }) {
+  const surface = useContext(SurfaceContext)
+  const t = surface ? (id: string) => surface.t(id) : bareString
+  const [copied, setCopied] = useState(false)
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const copy = async () => {
+    const clipboard = typeof navigator === `undefined` ? undefined : navigator.clipboard
+    if (!clipboard?.writeText) return
+    try {
+      await clipboard.writeText(text)
+    } catch {
+      return
+    }
+    setCopied(true)
+    surface?.announce(t(`copied`))
+    if (timer.current) clearTimeout(timer.current)
+    timer.current = setTimeout(() => setCopied(false), 1500)
+  }
+  const slot = copied ? `CodeBlock.copied` : `CodeBlock.copy`
+  return (
+    <button type="button" className={`${scope} ${partClass(`CodeBlock`, `copy`)} xui-md-codeCopy`.trim()} data-xui-part="CodeBlock/copy" data-xs={copied ? `checked` : undefined} aria-label={t(copied ? `copied` : `copy`)} onClick={() => void copy()}>
+      <IconGlyph icons={host.icons} name={builtinIconName(slot)} data-slot={slot} aria-hidden="true" />
+    </button>
+  )
+}
+
 /** #FEED-224: a table scroller's fit, kept while it is mounted. */
 const tableRef = (el: HTMLDivElement | null) => (el ? watchMarkdownTable(el) : undefined)
 
@@ -254,7 +283,13 @@ function block(b: MarkdownBlock, host: HostPlugin, key: number, scope: string, i
     case `attachment`:
       return <MarkdownAttachment key={key} host={host} b={b} scope={scope} id={`${id}.attachment.${key}`} />
     case `codeBlock`:
-      return <pre key={key} {...mdPart(host, scope, `codeBlock`)} data-lang={b.lang}><code>{codeRuns(b, scope)}</code></pre>
+      // #EXP-2783: the code scrolls sideways beside CodeBlock's copy button.
+      return (
+        <pre key={key} {...mdPart(host, scope, `codeBlock`)} data-lang={b.lang}>
+          <code className="xui-md-codeScroll" tabIndex={0}>{codeRuns(b, scope)}</code>
+          <MarkdownCodeCopy host={host} scope={scope} text={b.text} />
+        </pre>
+      )
     case `heading`:
       return createElement(`h${Math.min(b.level, 6)}`, { key, ...mdPart(host, scope, `heading`, { level: b.level }), "data-level": b.level }, ...inline(b.children, host, scope))
     case `quote`:

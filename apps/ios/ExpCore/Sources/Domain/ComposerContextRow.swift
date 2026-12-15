@@ -4,8 +4,9 @@ import Foundation
 /// locked by `packages/domain-contract/fixtures/composer-context-row.json`,
 /// a 1:1 port of the TS reference `src/composer-context-row.ts`; the
 /// fixture's `$comment` holds the rules. On iOS the New composer's bottom
-/// row (#EXP-2696, `NewComposer.composerBottomRow`) and the reply composer's
-/// Selects are the surfaces; #EXP-2746: a phone's `local` agent has no
+/// row (#EXP-2696, `NewComposer.composerBottomRow`) is the one surface
+/// (#EXP-2782, owner 2026-12-15: a running chat draws no row; its `move` /
+/// `switch` / `pick` values are the "+" Device and Account rows); #EXP-2746: a phone's `local` agent has no
 /// login, so `account` is nil (no value at all).
 public enum ComposerContextRow {
     /// Fixture `copy`.

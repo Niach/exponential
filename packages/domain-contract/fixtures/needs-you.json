@@ -1,5 +1,5 @@
 {
-  "$comment": "#EXP-2765 (Danny 2026-12-14: 'only plans and questions and stuff there. but still those open prs should not go under'; AMENDS #EXP-1707/#EXP-1710/#EXP-2739 below): THE STUCK/HELD PR ROW IS GONE ×4 (web, desktop, eDE, iOS, Android and both home widgets): merge-train `stuckRow` no longer folds into this list and its Retry / Resume / Merge now / Close PR buttons are gone. A PR waiting for a person is its server-posted QUESTION CARD (merge-train.json HELD CARD) in its owning session, so it is a plain `question` row (title = the card's question `Merge #N: <title>?`, glyph ui-help, the Dismiss button, press = its card) like every other; it never drops off: the server reconciles the card every minute. The PR pages, the session's pill and menu keep the hold. The `approval`-mode ready rows (`prCases`) stay. Styleguide `needs-you` ×4 = `cases[1]`'s rows, then `specimen.heldCard` (a held PR's card row; newest first puts it last) and the phone entry row; no PR row. #EXP-2293: the HOST draws a `plan` row's meta as decision-card.json `decisionCountsLine` over planPages(card) (#EXP-2294) (`4 pages · 2 questions`; one page = the questions part alone; none = nothing); the model's `meta` stays as the cases say (empty), a `question` row shows none. Same line on the inbox's plan rows and eDE's Needs you rows (apps/ede/ui/needs-you.express). #FEED-298 (2026-11-23: a team agent's question sat 25 days under Needs you and no path cleared it): DISMISS ON THE ROW ×4. Every `plan` and `question` row (a mirror's included) carries ONE action under its meta in THE stuck row's Button sm row (#EXP-1710, `NeedsYouStuckButtons` and its desktop/iOS/Android twins: same box, same outline sm Button), labelled waiting-cards.json `copy.dismiss`, `data-action` / test tag `dismiss`; a PR row keeps its own actions (none, or the stuck ones). A press never opens the row; it dismisses at once (no confirm, like the card's ×) through THE answer path `sessions.answer({messageId: row.messageId, dismissed: true})`: the card turns dismissed on every device (waiting-cards.json DISMISS) and the row leaves the list; a failure is THE toast (feedback-states.json). A row naming an `ask` MIRROR (an unreadable origin, an older digest) dismisses the origin's waiting card where the viewer may steer it, else closes the mirror alone. The member of a voice conversation may always dismiss its cards (waiting-cards.json MEMBER DISMISS). A card of an ended session expires on its own (waiting-cards.json EXPIRY); a persistent agent conversation never ends, so its stale card leaves the list by this dismiss. #EXP-1699 (owner 2026-11-05: 'Add PRs ready to merge'): `pullRequests` in the input adds PR ROWS to the same fold (`prCases`, every mirror compares the WHOLE array): a PR is a row while `state` is `open`, `checksState` is `success`, its root session is synced (an ended chat's PR still waits; another member's agent conversation never), no session of that root is `busy` (working = not yet on a person, chat-list `chatRowWord`), and `basePullRequestId` is null or names a PR that is neither `open` nor `draft` (a stacked PR waits on its base, not on a person). A draft PR is the synced `state: draft`, so it is never a row, and a PR stacked on a draft waits too. A PR ROW: messageId = the PR's id, sessionId = rootId = the root, kind `pr`, opens `results` (the chat's Results tab, which holds the PR block; an agent conversation has no such tab: `chat`), title = the PR's title, chat = the root's name, meta = `#<number>`, age and createdAt from the PR's createdAt; PR rows sit UNDER every plan and question (owner on #EXP-1699: 'Keep plans and questions on top'), each group newest first; the entry's count includes them. Glyph `pr-open`. #FEED-191 (owner 2026-11-04: 'decisions (plan/questions) = new ... new menu entry when there are decisions (hidden otherwise, similar to drafts): Needs you ... opens in detail page view of the chat! but on the correct tab'). NEEDS YOU ×4: every waiting plan and question the viewer can act on. FOLD `needsYou({now, me, sessions, messages})` (every mirror replays `cases`, comparing the WHOLE array): `sessions` = the viewer's synced sessions {id, rootId, name (session-title; an agent conversation = the agent's name), status, agentId, userId}, minus `ended` ones and another member's agent conversation (#EXP-1990: a team agent's group chat, a root in `groupChatIds` = the synced agents' `groupChatId`s, counts for every member, with its children); `messages` = the conversations' DIGESTS (chats.json `digestMessages`; never a transcript: EXP-1380; #FEED-191 (owner 2026-11-05): a digest carries EVERY waiting card of its conversation (`waits`), so the list is FLAT: three decisions waiting in one chat = three rows, each opening its own plan or question, never one row per chat), a repeated id once. A ROW per waiting card: a `plan` / `question` with `answeredAt` null (a digest's card is cut: it keeps no `decision`, so the timestamp is what settles it) whose waiting-cards.json `cardState` is `waiting`; an `ask` mirror with `answeredAt` null names its ORIGIN (a digest keeps the ask card's `sessionId` + `messageId`, chats.ts `digestMessage` and the SQL `conversation_digest_message`): when the viewer may read the origin session (ended included), its copy is not `private.*` and the card names a `messageId`, the row carries the origin's ids (the origin's own card, when it is also in the digests, wins: one row). An older digest without `messageId`: the row opens the origin's chat (`card`), dropped when that origin session already has its own row. An unreadable origin or a neutral body: the mirror's own ids and session, with the neutral copy (chats.json `askPreview`). A row: messageId, sessionId, rootId, kind, opens (`plan` = a plan the viewer can read and whose message is named: the chat's Plan tab on THAT plan; `card` = a question, or a private mirror: the chat's Conversation scrolled to the card, THE waiting chip's `selectWaiting`), title (a plan = plan-page `planRowLabel`; a question = ask-dock `askDockTitle`, blank = `askDockLabel`; a mirror = `askPreview`'s text less `prefix.question`), chat (the ROOT's name), meta (``; a PR's `#<number>`; a digest's plan is cut and pictureless, so no counts), age (results-tab.json `resultAge`), createdAt. Order: NEWEST first (createdAt desc, then messageId desc). THE ENTRY (`copy.entry`, the concept `nav-needs-you`, a count Badge = the rows' length; none = NO entry; as Drafts): WIDE (web md+, the IDE) = a sidebar root entry right after Agent, the nav order Agent · Needs you · Chats · Devices · Drafts; PHONES (iOS, Android, web-mobile) = the FIRST row of the Chats list above the Agents section, as tall as the Archived row (chats.json): the glyph in the needs-you tone centred in the `leadDisc`-wide column, no disc, title `copy.entry`, the count Badge in the needs-you tone trailing, testId `testIds.entry`; a press pushes THE list. THE LIST (`route`; phones: pushed, the page header `copy.entry` with the back control; wide: the content card, no header) = one reading column of THE inbox page's ListRow (`list` density): the leading glyph in the needs-you tone (waiting-cards.json `icons`: plan `coding-plan`, question `ui-help`), line 1 the title (medium, truncated) then `age` muted trailing, line 2 `chat` then ` · meta` (when set), muted, truncated; testId `testIds.row`. No row = THE EmptyState (`copy.empty`, no subtitle; the route stays reachable, e.g. after the last answer). A press opens the chat by `opens`: the chat screen (`sessionId`'s own target, inbox-route.json `sessionTarget`) WITH its normal header and strip on the right tab; a `plan` = plan-page.json `route`'s redirect. AFTER A DECISION: plan-page.json (any decision on the Plan tab returns to the Conversation). Mirrors: desktop domain::needs_you, iOS ExpCore NeedsYou.swift, Android domain/NeedsYou.kt. Styleguide `needs-you` (Exponential-specific, not eUI) draws `cases[1]`'s rows and the phone entry row. #EXP-1707 (merge-train.json NEEDS YOU): with the merge train the EXP-1699 PR rows hold only in `approval` mode (their tap = Needs approval); in `auto` mode (the default) no PR waits for a person, and a STUCK PR (merge-train `stuckRow`: held after 3 bounces or 24 h, or a fix waiting 2 h+ on an offline device) is the one PR row, titled `Auto-merge stuck on #N` with Retry, Merge now (owners) and Close PR; every `prCases` input carries `mergeMode` (the ready rows = `approval`; the `auto` case lists none). #EXP-1710: an `approval` ready row's PRESS is Needs approval, never the chat: THE pill's confirm (prompts.json merge-issue-pr / merge-run-pr, or the stack confirm when the PR has an open stack beneath it), Merge queues it, Cancel leaves the row; a stuck row's press opens `results`, its buttons act. Styleguide `needs-you` adds ONE stuck row (merge-train `stuckRow` cases[0]: `Auto-merge stuck on #12`, `3 bounces`, Retry · Merge now · Close PR) under `cases[1]`'s rows ×4, the desktop twin included. The stuck rows replay in merge-train.json `stuckRow` (web and desktop fold them beside `needsYou()`, iOS and Android inside it).",
+  "$comment": "#EXP-2779 LIST (Danny 2026-12-14: 'we wanna flatten out the plan and question cards inline directly'; plan approved the same day) ×4 (web, desktop, iOS, Android; eDE's list too), REPLACES the two-line rows, their leading glyph and the Dismiss button row described below: every entry of THE list IS THE decision card (decision-card.json IN THE NEEDS YOU LIST), answerable right there, newest first, `layout.gap` apart in the one reading column. DATA: the fold's rows name the cards (digests, as ever); each entry reads ITS card's full message by `messageId` (one message, never a transcript) and draws it once there. Until then, and for a card this install cannot read (a private mirror, a locked card): the card's shell with the caption, the row's `title` as the headline (plus the skeleton lines while loading) and the footer's Dismiss. A card whose full message is already answered (the digest lags) is NOT drawn and does not count on the page. An answer, decision or dismiss goes through `sessions.answer`; the entry leaves once it lands; a failure is THE toast and the card stays as it was. CORNER BUTTON: a plan = THE plan page; a question = its chat at the card (`opens`, unchanged). A press elsewhere on the card opens nothing. DEEP LINK: THE page takes `card=<messageId>` (`deepLink`; home-widgets.json TAPS): it scrolls that entry to the top once; an entry that is gone = just the list. On a cross-team list the status dot gives way to the team's mark (`teamMark` px), as elsewhere on team-less lists. SPECIMEN ×4 = the phone entry row, then `specimenCases` (full cards, `draft` = its step and picks) in THE list. #EXP-2776 (Danny 2026-12-14: 'PRs should never need me. The agents should handle all that on their own; on decisions they ask me via the question or plan tool.'): NO PR ROW AND NO PR STATE IN THIS LIST ×4 (web, desktop, eDE, iOS, Android, both home widgets), in any merge mode: the rows are plans and questions, full stop. A PR that waits wakes its agent (merge-train.json HELD WAKE), which asks with a plan or question card when a person must decide. An `approval` team approves on the PR's pill (the chat, the PR pages). This replaces the PR rows of #EXP-1699, #EXP-1710, #EXP-2739 and #EXP-2765. #EXP-2293: the HOST draws a `plan` row's meta as decision-card.json `decisionCountsLine` over planPages(card) (#EXP-2294) (`4 pages · 2 questions`; one page = the questions part alone; none = nothing); the model's `meta` stays as the cases say (empty), a `question` row shows none. Same line on the inbox's plan rows and eDE's Needs you rows (apps/ede/ui/needs-you.express). #FEED-298 (2026-11-23: a team agent's question sat 25 days under Needs you and no path cleared it): DISMISS ON THE ROW ×4. Every `plan` and `question` row (a mirror's included) carries ONE action under its meta in THE Button sm row (`NeedsYouActions` and its desktop/iOS/Android twins: an outline sm Button), labelled waiting-cards.json `copy.dismiss`, `data-action` / test tag `dismiss`. A press never opens the row; it dismisses at once (no confirm, like the card's ×) through THE answer path `sessions.answer({messageId: row.messageId, dismissed: true})`: the card turns dismissed on every device (waiting-cards.json DISMISS) and the row leaves the list; a failure is THE toast (feedback-states.json). A row naming an `ask` MIRROR (an unreadable origin, an older digest) dismisses the origin's waiting card where the viewer may steer it, else closes the mirror alone. The member of a voice conversation may always dismiss its cards (waiting-cards.json MEMBER DISMISS). A card of an ended session expires on its own (waiting-cards.json EXPIRY); a persistent agent conversation never ends, so its stale card leaves the list by this dismiss. #FEED-191 (owner 2026-11-04: 'decisions (plan/questions) = new ... new menu entry when there are decisions (hidden otherwise, similar to drafts): Needs you ... opens in detail page view of the chat! but on the correct tab'). NEEDS YOU ×4: every waiting plan and question the viewer can act on. FOLD `needsYou({now, me, sessions, messages})` (every mirror replays `cases`, comparing the WHOLE array): `sessions` = the viewer's synced sessions {id, rootId, name (session-title; an agent conversation = the agent's name), status, agentId, userId}, minus `ended` ones and another member's agent conversation (#EXP-1990: a team agent's group chat, a root in `groupChatIds` = the synced agents' `groupChatId`s, counts for every member, with its children); `messages` = the conversations' DIGESTS (chats.json `digestMessages`; never a transcript: EXP-1380; #FEED-191 (owner 2026-11-05): a digest carries EVERY waiting card of its conversation (`waits`), so the list is FLAT: three decisions waiting in one chat = three rows, each opening its own plan or question, never one row per chat), a repeated id once. A ROW per waiting card: a `plan` / `question` with `answeredAt` null (a digest's card is cut: it keeps no `decision`, so the timestamp is what settles it) whose waiting-cards.json `cardState` is `waiting`; an `ask` mirror with `answeredAt` null names its ORIGIN (a digest keeps the ask card's `sessionId` + `messageId`, chats.ts `digestMessage` and the SQL `conversation_digest_message`): when the viewer may read the origin session (ended included), its copy is not `private.*` and the card names a `messageId`, the row carries the origin's ids (the origin's own card, when it is also in the digests, wins: one row). An older digest without `messageId`: the row opens the origin's chat (`card`), dropped when that origin session already has its own row. An unreadable origin or a neutral body: the mirror's own ids and session, with the neutral copy (chats.json `askPreview`). A row: messageId, sessionId, rootId, kind, opens (`plan` = a plan the viewer can read and whose message is named: the chat's Plan tab on THAT plan; `card` = a question, or a private mirror: the chat's Conversation scrolled to the card, THE waiting chip's `selectWaiting`), title (a plan = plan-page `planRowLabel`; a question = ask-dock `askDockTitle`, blank = `askDockLabel`; a mirror = `askPreview`'s text less `prefix.question`), chat (the ROOT's name), meta (``; a digest's plan is cut and pictureless, so no counts), age (results-tab.json `resultAge`), createdAt. Order: NEWEST first (createdAt desc, then messageId desc). THE ENTRY (`copy.entry`, the concept `nav-needs-you`, a count Badge = the rows' length; none = NO entry; as Drafts): WIDE (web md+, the IDE) = a sidebar root entry right after Agent, the nav order Agent · Needs you · Chats · Devices · Drafts; PHONES (iOS, Android, web-mobile) = the FIRST row of the Chats list above the Agents section, as tall as the Archived row (chats.json): the glyph in the needs-you tone centred in the `leadDisc`-wide column, no disc, title `copy.entry`, the count Badge in the needs-you tone trailing, testId `testIds.entry`; a press pushes THE list. THE LIST (`route`; phones: pushed, the page header `copy.entry` with the back control; wide: the content card, no header) = one reading column of THE inbox page's ListRow (`list` density): the leading glyph in the needs-you tone (waiting-cards.json `icons`: plan `coding-plan`, question `ui-help`), line 1 the title (medium, truncated) then `age` muted trailing, line 2 `chat` then ` · meta` (when set), muted, truncated; testId `testIds.row`. No row = THE EmptyState (`copy.empty`, no subtitle; the route stays reachable, e.g. after the last answer). A press opens the chat by `opens`: the chat screen (`sessionId`'s own target, inbox-route.json `sessionTarget`) WITH its normal header and strip on the right tab; a `plan` = plan-page.json `route`'s redirect. AFTER A DECISION: plan-page.json (any decision on the Plan tab returns to the Conversation). Mirrors: desktop domain::needs_you, iOS ExpCore NeedsYou.swift, Android domain/NeedsYou.kt. Styleguide `needs-you` (Exponential-specific, not eUI) draws `cases[1]`'s rows and the phone entry row.",
   "route": "/t/$teamSlug/needs-you",
   "copy": {
     "entry": "Needs you",
@@ -13,6 +13,174 @@
     "row": "needs-you-row",
     "list": "needs-you"
   },
+  "layout": {
+    "gap": 12,
+    "teamMark": 14
+  },
+  "deepLink": "card",
+  "specimenCases": [
+    {
+      "messageId": "ny-plan",
+      "chat": "Cold start",
+      "age": "24m",
+      "card": {
+        "kind": "plan",
+        "title": "Lazy-load the markdown editor",
+        "pages": [
+          {
+            "title": "Where we are",
+            "text": "Cold start is down to **740 ms** on the Pixel 6a, under the 800 ms target.\n\nThe editor still loads eagerly with the first screen. Loading it on first focus saves another ~90 ms, but it touches the editor entry point.",
+            "pictures": [],
+            "question": null
+          },
+          {
+            "title": "The markdown editor",
+            "text": null,
+            "pictures": [],
+            "question": {
+              "id": "q-lazy",
+              "prompt": "Lazy-load the markdown editor in this PR?",
+              "multi": false,
+              "custom": true,
+              "options": [
+                {
+                  "label": "Yes, in this PR",
+                  "description": null
+                },
+                {
+                  "label": "Separate PR",
+                  "description": null
+                }
+              ]
+            }
+          },
+          {
+            "title": "Devices",
+            "text": null,
+            "pictures": [],
+            "question": {
+              "id": "q-devices",
+              "prompt": "Which devices must pass before merge?",
+              "multi": true,
+              "custom": false,
+              "options": [
+                {
+                  "label": "Pixel 6a",
+                  "description": "CI device"
+                },
+                {
+                  "label": "Galaxy A54",
+                  "description": "Slowest we support"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "draft": {
+        "step": 0,
+        "picks": {}
+      }
+    },
+    {
+      "messageId": "ny-question",
+      "chat": "Release page",
+      "age": "1h",
+      "card": {
+        "kind": "question",
+        "question": "Which palette should the release page use?",
+        "multi": false,
+        "custom": true,
+        "options": [
+          "Keep zinc",
+          "Warm gray"
+        ],
+        "optionDescriptions": [
+          "Matches the app today",
+          "Closer to the new website"
+        ]
+      },
+      "draft": {
+        "step": 0,
+        "picks": {
+          "question": [
+            "Keep zinc"
+          ]
+        }
+      }
+    },
+    {
+      "messageId": "ny-review",
+      "chat": "Galaxy A54",
+      "age": "2h",
+      "card": {
+        "kind": "plan",
+        "title": "Ship the editor change",
+        "pages": [
+          {
+            "title": "Where we are",
+            "text": "Cold start is down to **740 ms** on the Pixel 6a, under the 800 ms target.\n\nThe editor still loads eagerly with the first screen. Loading it on first focus saves another ~90 ms, but it touches the editor entry point.",
+            "pictures": [],
+            "question": null
+          },
+          {
+            "title": "The markdown editor",
+            "text": null,
+            "pictures": [],
+            "question": {
+              "id": "q-lazy",
+              "prompt": "Lazy-load the markdown editor in this PR?",
+              "multi": false,
+              "custom": true,
+              "options": [
+                {
+                  "label": "Yes, in this PR",
+                  "description": null
+                },
+                {
+                  "label": "Separate PR",
+                  "description": null
+                }
+              ]
+            }
+          },
+          {
+            "title": "Devices",
+            "text": null,
+            "pictures": [],
+            "question": {
+              "id": "q-devices",
+              "prompt": "Which devices must pass before merge?",
+              "multi": true,
+              "custom": false,
+              "options": [
+                {
+                  "label": "Pixel 6a",
+                  "description": "CI device"
+                },
+                {
+                  "label": "Galaxy A54",
+                  "description": "Slowest we support"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "draft": {
+        "step": 3,
+        "picks": {
+          "q-lazy": [
+            "Yes, in this PR"
+          ],
+          "q-devices": [
+            "Pixel 6a",
+            "Galaxy A54"
+          ]
+        }
+      }
+    }
+  ],
   "cases": [
     {
       "name": "nothing waits: no rows",
@@ -1142,509 +1310,8 @@
       ]
     }
   ],
-  "prCases": [
-    {
-      "name": "a green open PR is a row under the decisions; each group newest first",
-      "input": {
-        "now": 1800000000000,
-        "me": "me",
-        "mergeMode": "approval",
-        "sessions": [
-          {
-            "id": "r1",
-            "rootId": "r1",
-            "name": "Palette",
-            "status": "idle",
-            "agentId": null,
-            "userId": "me",
-            "busy": false
-          },
-          {
-            "id": "r2",
-            "rootId": "r2",
-            "name": "Ship it",
-            "status": "idle",
-            "agentId": null,
-            "userId": "me",
-            "busy": false
-          }
-        ],
-        "messages": [
-          {
-            "id": "q1",
-            "sessionId": "r1",
-            "authorSessionId": "r1",
-            "body": "",
-            "createdAt": "2027-01-15T06:00:00.000Z",
-            "answeredAt": null,
-            "card": {
-              "kind": "question",
-              "question": "Which palette?",
-              "options": [
-                "A",
-                "B"
-              ]
-            }
-          }
-        ],
-        "pullRequests": [
-          {
-            "id": "p1",
-            "rootSessionId": "r2",
-            "number": 12,
-            "title": "Ship the picker",
-            "state": "open",
-            "checksState": "success",
-            "basePullRequestId": null,
-            "createdAt": "2027-01-15T07:00:00.000Z"
-          },
-          {
-            "id": "p0",
-            "rootSessionId": "r1",
-            "number": 11,
-            "title": "Older PR",
-            "state": "open",
-            "checksState": "success",
-            "basePullRequestId": null,
-            "createdAt": "2027-01-15T05:00:00.000Z"
-          }
-        ]
-      },
-      "expected": [
-        {
-          "rootId": "r1",
-          "chat": "Palette",
-          "age": "2h",
-          "createdAt": "2027-01-15T06:00:00.000Z",
-          "messageId": "q1",
-          "sessionId": "r1",
-          "kind": "question",
-          "opens": "card",
-          "title": "Which palette?",
-          "meta": ""
-        },
-        {
-          "messageId": "p1",
-          "sessionId": "r2",
-          "rootId": "r2",
-          "kind": "pr",
-          "opens": "results",
-          "title": "Ship the picker",
-          "chat": "Ship it",
-          "meta": "#12",
-          "age": "1h",
-          "createdAt": "2027-01-15T07:00:00.000Z"
-        },
-        {
-          "messageId": "p0",
-          "sessionId": "r1",
-          "rootId": "r1",
-          "kind": "pr",
-          "opens": "results",
-          "title": "Older PR",
-          "chat": "Palette",
-          "meta": "#11",
-          "age": "3h",
-          "createdAt": "2027-01-15T05:00:00.000Z"
-        }
-      ]
-    },
-    {
-      "name": "never: pending or failing checks, merged, closed, no known checks",
-      "input": {
-        "now": 1800000000000,
-        "me": "me",
-        "mergeMode": "approval",
-        "sessions": [
-          {
-            "id": "r1",
-            "rootId": "r1",
-            "name": "Chat",
-            "status": "idle",
-            "agentId": null,
-            "userId": "me",
-            "busy": false
-          }
-        ],
-        "messages": [],
-        "pullRequests": [
-          {
-            "id": "a",
-            "rootSessionId": "r1",
-            "number": 1,
-            "title": "x",
-            "state": "open",
-            "checksState": "pending",
-            "basePullRequestId": null,
-            "createdAt": "2027-01-15T07:00:00.000Z"
-          },
-          {
-            "id": "b",
-            "rootSessionId": "r1",
-            "number": 2,
-            "title": "x",
-            "state": "open",
-            "checksState": "failure",
-            "basePullRequestId": null,
-            "createdAt": "2027-01-15T07:00:00.000Z"
-          },
-          {
-            "id": "c",
-            "rootSessionId": "r1",
-            "number": 3,
-            "title": "x",
-            "state": "merged",
-            "checksState": "success",
-            "basePullRequestId": null,
-            "createdAt": "2027-01-15T07:00:00.000Z"
-          },
-          {
-            "id": "d",
-            "rootSessionId": "r1",
-            "number": 4,
-            "title": "x",
-            "state": "closed",
-            "checksState": "success",
-            "basePullRequestId": null,
-            "createdAt": "2027-01-15T07:00:00.000Z"
-          },
-          {
-            "id": "e",
-            "rootSessionId": "r1",
-            "number": 5,
-            "title": "x",
-            "state": "open",
-            "checksState": null,
-            "basePullRequestId": null,
-            "createdAt": "2027-01-15T07:00:00.000Z"
-          }
-        ]
-      },
-      "expected": []
-    },
-    {
-      "name": "a working tree, an unsynced root and another member's agent conversation never; an ended chat's PR still waits",
-      "input": {
-        "now": 1800000000000,
-        "me": "me",
-        "mergeMode": "approval",
-        "sessions": [
-          {
-            "id": "r1",
-            "rootId": "r1",
-            "name": "Working",
-            "status": "idle",
-            "agentId": null,
-            "userId": "me",
-            "busy": false
-          },
-          {
-            "id": "c1",
-            "rootId": "r1",
-            "name": "Child",
-            "status": "idle",
-            "agentId": null,
-            "userId": "me",
-            "busy": true
-          },
-          {
-            "id": "e1",
-            "rootId": "e1",
-            "name": "Ended",
-            "status": "ended",
-            "agentId": null,
-            "userId": "me",
-            "busy": false
-          },
-          {
-            "id": "t1",
-            "rootId": "t1",
-            "name": "Theirs",
-            "status": "idle",
-            "agentId": "a9",
-            "userId": "them",
-            "busy": false
-          }
-        ],
-        "messages": [],
-        "pullRequests": [
-          {
-            "id": "a",
-            "rootSessionId": "r1",
-            "number": 1,
-            "title": "x",
-            "state": "open",
-            "checksState": "success",
-            "basePullRequestId": null,
-            "createdAt": "2027-01-15T07:00:00.000Z"
-          },
-          {
-            "id": "b",
-            "rootSessionId": "gone",
-            "number": 2,
-            "title": "x",
-            "state": "open",
-            "checksState": "success",
-            "basePullRequestId": null,
-            "createdAt": "2027-01-15T07:00:00.000Z"
-          },
-          {
-            "id": "c",
-            "rootSessionId": "t1",
-            "number": 3,
-            "title": "x",
-            "state": "open",
-            "checksState": "success",
-            "basePullRequestId": null,
-            "createdAt": "2027-01-15T07:00:00.000Z"
-          },
-          {
-            "id": "d",
-            "rootSessionId": "e1",
-            "number": 4,
-            "title": "Finished work",
-            "state": "open",
-            "checksState": "success",
-            "basePullRequestId": null,
-            "createdAt": "2027-01-15T07:00:00.000Z"
-          }
-        ]
-      },
-      "expected": [
-        {
-          "messageId": "d",
-          "sessionId": "e1",
-          "rootId": "e1",
-          "kind": "pr",
-          "opens": "results",
-          "title": "Finished work",
-          "chat": "Ended",
-          "meta": "#4",
-          "age": "1h",
-          "createdAt": "2027-01-15T07:00:00.000Z"
-        }
-      ]
-    },
-    {
-      "name": "a stack: only the PR whose base is not open; an agent conversation opens the chat",
-      "input": {
-        "now": 1800000000000,
-        "me": "me",
-        "mergeMode": "approval",
-        "sessions": [
-          {
-            "id": "as",
-            "rootId": "as",
-            "name": "Assistant",
-            "status": "idle",
-            "agentId": "a1",
-            "userId": "me",
-            "busy": false
-          }
-        ],
-        "messages": [],
-        "pullRequests": [
-          {
-            "id": "bottom",
-            "rootSessionId": "as",
-            "number": 1,
-            "title": "Bottom",
-            "state": "open",
-            "checksState": "success",
-            "basePullRequestId": null,
-            "createdAt": "2027-01-15T06:00:00.000Z"
-          },
-          {
-            "id": "top",
-            "rootSessionId": "as",
-            "number": 2,
-            "title": "Top",
-            "state": "open",
-            "checksState": "success",
-            "basePullRequestId": "bottom",
-            "createdAt": "2027-01-15T07:00:00.000Z"
-          },
-          {
-            "id": "free",
-            "rootSessionId": "as",
-            "number": 3,
-            "title": "Base merged",
-            "state": "open",
-            "checksState": "success",
-            "basePullRequestId": "landed",
-            "createdAt": "2027-01-15T05:00:00.000Z"
-          },
-          {
-            "id": "landed",
-            "rootSessionId": "as",
-            "number": 0,
-            "title": "Landed",
-            "state": "merged",
-            "checksState": "success",
-            "basePullRequestId": null,
-            "createdAt": "2027-01-14T23:00:00.000Z"
-          }
-        ]
-      },
-      "expected": [
-        {
-          "messageId": "bottom",
-          "sessionId": "as",
-          "rootId": "as",
-          "kind": "pr",
-          "opens": "chat",
-          "title": "Bottom",
-          "chat": "Assistant",
-          "meta": "#1",
-          "age": "2h",
-          "createdAt": "2027-01-15T06:00:00.000Z"
-        },
-        {
-          "messageId": "free",
-          "sessionId": "as",
-          "rootId": "as",
-          "kind": "pr",
-          "opens": "chat",
-          "title": "Base merged",
-          "chat": "Assistant",
-          "meta": "#3",
-          "age": "3h",
-          "createdAt": "2027-01-15T05:00:00.000Z"
-        }
-      ]
-    },
-    {
-      "name": "a draft is never a row, and a PR stacked on a draft waits",
-      "input": {
-        "now": 1800000000000,
-        "me": "me",
-        "mergeMode": "approval",
-        "sessions": [
-          {
-            "id": "t",
-            "rootId": "t",
-            "name": "Chat",
-            "status": "idle",
-            "agentId": null,
-            "userId": "me",
-            "busy": false
-          }
-        ],
-        "messages": [],
-        "pullRequests": [
-          {
-            "id": "dr",
-            "rootSessionId": "t",
-            "number": 1,
-            "title": "Draft",
-            "state": "draft",
-            "checksState": "success",
-            "basePullRequestId": null,
-            "createdAt": "2027-01-15T06:00:00.000Z"
-          },
-          {
-            "id": "on-draft",
-            "rootSessionId": "t",
-            "number": 2,
-            "title": "On the draft",
-            "state": "open",
-            "checksState": "success",
-            "basePullRequestId": "dr",
-            "createdAt": "2027-01-15T07:00:00.000Z"
-          }
-        ]
-      },
-      "expected": []
-    },
-    {
-      "name": "auto mode (the merge train): no PR waits for a person, the decisions stay",
-      "input": {
-        "now": 1800000000000,
-        "me": "me",
-        "mergeMode": "auto",
-        "sessions": [
-          {
-            "id": "r1",
-            "rootId": "r1",
-            "name": "Palette",
-            "status": "idle",
-            "agentId": null,
-            "userId": "me",
-            "busy": false
-          },
-          {
-            "id": "r2",
-            "rootId": "r2",
-            "name": "Ship it",
-            "status": "idle",
-            "agentId": null,
-            "userId": "me",
-            "busy": false
-          }
-        ],
-        "messages": [
-          {
-            "id": "q1",
-            "sessionId": "r1",
-            "authorSessionId": "r1",
-            "body": "",
-            "createdAt": "2027-01-15T06:00:00.000Z",
-            "answeredAt": null,
-            "card": {
-              "kind": "question",
-              "question": "Which palette?",
-              "options": [
-                "A",
-                "B"
-              ]
-            }
-          }
-        ],
-        "pullRequests": [
-          {
-            "id": "p1",
-            "rootSessionId": "r2",
-            "number": 12,
-            "title": "Ship the picker",
-            "state": "open",
-            "checksState": "success",
-            "basePullRequestId": null,
-            "createdAt": "2027-01-15T07:00:00.000Z"
-          }
-        ]
-      },
-      "expected": [
-        {
-          "rootId": "r1",
-          "chat": "Palette",
-          "age": "2h",
-          "createdAt": "2027-01-15T06:00:00.000Z",
-          "messageId": "q1",
-          "sessionId": "r1",
-          "kind": "question",
-          "opens": "card",
-          "title": "Which palette?",
-          "meta": ""
-        }
-      ]
-    }
-  ],
   "private": {
     "plan": "Plan in a private chat",
     "question": "Question in a private chat"
-  },
-  "specimen": {
-    "heldCard": {
-      "messageId": "h14",
-      "sessionId": "r2",
-      "rootId": "r2",
-      "kind": "question",
-      "opens": "card",
-      "title": "Merge #14: Palette tokens for the chat list?",
-      "chat": "Palette",
-      "meta": "",
-      "age": "2h",
-      "createdAt": "2027-01-15T06:00:00.000Z"
-    }
   }
 }

@@ -27,10 +27,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -39,6 +41,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -46,8 +49,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.LocalPinnableContainer
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -58,11 +61,14 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.exponential.app.data.api.AnswerInput
+import com.exponential.app.data.db.TeamEntity
 import com.exponential.app.domain.AnswerState
 import com.exponential.app.domain.AskDock
 import com.exponential.app.domain.CardSurface
 import com.exponential.app.domain.DecisionCard
 import com.exponential.app.domain.Dock
+import com.exponential.app.domain.NeedsYou
 import com.exponential.app.domain.PlanCard
 import com.exponential.app.domain.SessionTree
 import com.exponential.app.domain.locksCard
@@ -114,6 +120,56 @@ class DecisionActions(
     val onDismiss: ((messageId: String, settled: (Boolean) -> Unit) -> Unit)?,
     /** THE plan page of a plan ask (sessionId, messageId). */
     val onOpenFull: ((sessionId: String, messageId: String) -> Unit)?,
+)
+
+/** THE answer path (`sessions.answer`) of a host whose cards go out through
+ *  [send] ([thing] = what its failure toast names: question, plan, card). */
+fun decisionActions(
+    onOpenFull: ((sessionId: String, messageId: String) -> Unit)?,
+    send: (input: AnswerInput, thing: String, settled: (Boolean) -> Unit) -> Unit,
+): DecisionActions = DecisionActions(
+    onAnswer = { messageId, a, settled ->
+        send(
+            AnswerInput(
+                messageId = messageId,
+                answer = a.answer,
+                answers = a.answers?.let(AnswerInput::questionAnswers),
+                surfaceData = a.surfaceData,
+                attachmentIds = a.attachmentIds,
+                annotations = a.annotations,
+            ),
+            "question",
+            settled,
+        )
+    },
+    onDecidePlan = { messageId, d, settled ->
+        send(
+            AnswerInput(
+                messageId = messageId,
+                decision = if (d.approved) "approved" else "rejected",
+                fresh = if (d.approved && d.fresh) true else null,
+                feedback = d.feedback,
+                answers = d.answers?.let(AnswerInput::planAnswers),
+                surfaceData = d.surfaceData,
+                attachmentIds = d.attachmentIds,
+                annotations = d.annotations,
+            ),
+            "plan",
+            settled,
+        )
+    },
+    onDismiss = { messageId, settled -> send(AnswerInput.dismiss(messageId), "card", settled) },
+    onOpenFull = onOpenFull,
+)
+
+/** #EXP-2779: the card as one entry of THE Needs you list (decision-card.json
+ *  IN THE NEEDS YOU LIST): its [age], its [team]'s mark in the status dot's
+ *  place (null = the dot), [onOpenChat] = a question's way to the chat that
+ *  asked. */
+class DecisionListEntry(
+    val age: String,
+    val team: TeamEntity? = null,
+    val onOpenChat: (() -> Unit)? = null,
 )
 
 /** The answers in progress of ONE card (picks, typed text, notes): shared by
@@ -246,7 +302,8 @@ private fun GhostGlyph(icon: ImageVector, label: String, tag: String, onClick: (
 
 /**
  * THE decision card, open: the header (dot, `Needs you · Plan`, the counter,
- * the open-full and fold glyphs; the title), ONE step in the body (swipe
+ * the open-full and fold glyphs; the title; in THE Needs you [list] its own
+ * caption and corner button), ONE step in the body (swipe
  * between steps; scrolls inside past `maxBodyFraction` of the window), the
  * footer (Back · the page dots · Next / Request changes · Approve; a
  * question: Dismiss · Send answer).
@@ -258,18 +315,27 @@ fun DecisionCardView(
     modifier: Modifier = Modifier,
     onFold: (() -> Unit)? = null,
     initialStep: Int = 0,
+    /** #EXP-2779: the card as an entry of THE Needs you list. */
+    list: DecisionListEntry? = null,
 ) {
     val model = remember(ask.row) { DecisionModel(ask.row) }
     if (model.plan == null && model.question == null) return
     val draft = remember(ask.id) { DecisionDrafts.of(ask.id) }
-    var step by remember(ask.id) { mutableIntStateOf(initialStep) }
+    // Saved: a card scrolled out of a list comes back on its step.
+    var step by rememberSaveable(ask.id) { mutableIntStateOf(initialStep) }
     val surfaceHandle = remember(ask.id) { CardSurfaceHandle() }
-    val shape = RoundedCornerShape(DecisionCard.Layout.RADIUS.dp)
     val maxBody = LocalConfiguration.current.screenHeightDp.dp * DecisionCard.Layout.MAX_BODY_FRACTION.toFloat()
     // #EXP-2324 ATTACH: a file drag over the card = the composer's drop look.
     val attach = rememberDecisionAttach(draft, enabled = !model.answered) { DecisionCard.stepField(model.steps, model.pages, step) }
     val over = attach.drop?.over == true
     val decider = rememberDecisionDecider(model, draft, actions, surfaceHandle)
+    // A card in a list stays composed while its answer is on its way, however
+    // far it is scrolled (its upload runs in this composition).
+    val pinnable = LocalPinnableContainer.current
+    DisposableEffect(pinnable, decider.locked) {
+        val pin = if (decider.locked) pinnable?.pin() else null
+        onDispose { pin?.release() }
+    }
     // #EXP-2550 KEYBOARD-SAFE: while one of its answer fields has focus, the
     // card pins its header (the headline down to its first line) and its
     // footer; the body gives way and scrolls the field into view.
@@ -281,23 +347,21 @@ fun DecisionCardView(
             modifier = modifier
                 .fillMaxWidth()
                 .composerDropTarget(attach.drop)
-                .clip(shape)
-                .background(if (over) GlassComposerDefaults.DropFill else GlassTokens.OpaqueCardFill, shape)
-                .border(GlassTokens.Hairline, if (over) GlassComposerDefaults.DropStroke else GlassTokens.StrokeCard, shape)
-                .padding(DecisionCard.Layout.PADDING.dp)
-                .testTag(DecisionCard.TestIds.CARD),
+                .decisionCardFrame(over),
             verticalArrangement = Arrangement.spacedBy(DecisionCard.Layout.GAP.dp),
         ) {
             DecisionHeader(
-                model = model,
+                kind = model.kind,
+                title = model.title,
                 sessionName = ask.sessionName,
-                step = step,
+                counter = DecisionCard.counter(step, model.steps.size),
                 onOpenFull = if (model.plan != null && actions.onOpenFull != null) {
                     { actions.onOpenFull.invoke(model.plan.sessionId, model.plan.id) }
                 } else {
                     null
                 },
                 onFold = onFold,
+                list = list,
                 firstLineOnly = typing,
             )
             DecisionPager(
@@ -322,64 +386,122 @@ fun DecisionCardView(
                 onStep = { step = it },
                 surfaceHandle = surfaceHandle,
                 decider = decider,
+                list = list != null,
             )
         }
     } }
 }
 
-/** The header: row 1 = the dot, the muted caption, the counter and glyphs;
- *  row 2 = THE open headline (#EXP-2326): the whole title wrapped (a
- *  question's prompt as markdown) in its own scroll region capped at
- *  `maxTitleHeight`, so the body below keeps its room. */
+/** The header: row 1 = the dot (a listed card: its team's mark), the muted
+ *  caption, the counter and glyphs; row 2 = THE open headline (#EXP-2326):
+ *  the whole title wrapped (a question's prompt as markdown) in its own
+ *  scroll region capped at `maxTitleHeight`, so the body below keeps its
+ *  room. */
 @Composable
 private fun DecisionHeader(
-    model: DecisionModel,
+    kind: DecisionCard.Kind,
+    title: String,
     sessionName: String?,
-    step: Int,
+    counter: String?,
     onOpenFull: (() -> Unit)?,
-    onFold: (() -> Unit)?,
-    modifier: Modifier = Modifier,
+    onFold: (() -> Unit)? = null,
+    list: DecisionListEntry? = null,
     /** #EXP-2550: an answer field has focus: the headline keeps its first
      *  line (scrolling inside), so the body has the room. */
     firstLineOnly: Boolean = false,
 ) {
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        DecisionHeaderRow(model, sessionName, step, onOpenFull, onFold)
-        DecisionHeadline(model.headline(folded = false), firstLineOnly)
-    }
-}
-
-/** The header's row 1: the dot, the muted caption, the counter and glyphs. */
-@Composable
-private fun DecisionHeaderRow(
-    model: DecisionModel,
-    sessionName: String?,
-    step: Int,
-    onOpenFull: (() -> Unit)?,
-    onFold: (() -> Unit)?,
-) {
+    val caption = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp, fontWeight = FontWeight.Normal)
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DecisionCard.Layout.HEADER_GAP.dp)) {
-            DecisionStatusDot()
-            Text(
-                DecisionCard.caption(model.kind, sessionName),
-                modifier = Modifier.weight(1f),
-                style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp, fontWeight = FontWeight.Normal),
-                color = Muted,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            DecisionCard.counter(step, model.steps.size)?.let {
+            if (list?.team != null) {
+                CompositionLocalProvider(LocalContentColor provides Muted) {
+                    TeamAvatar(
+                        list.team.iconUrl,
+                        size = NeedsYou.Layout.TEAM_MARK.dp,
+                        modifier = Modifier.testTag("team-mark").semantics { contentDescription = list.team.name },
+                    )
+                }
+            } else {
+                DecisionStatusDot()
+            }
+            Row(Modifier.weight(1f)) {
                 Text(
-                    it,
+                    DecisionCard.caption(kind, sessionName, list = list != null),
+                    modifier = Modifier.weight(1f, fill = false),
+                    style = caption,
+                    color = Muted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                // The age never truncates (the name does).
+                if (list != null) Text("${DecisionCard.Copy.SEPARATOR}${list.age}", style = caption, color = Muted, maxLines = 1)
+            }
+            if (counter != null) {
+                Text(
+                    counter,
                     modifier = Modifier.testTag(DecisionCard.TestIds.COUNTER),
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp, fontWeight = FontWeight.Normal, fontFeatureSettings = "tnum"),
+                    style = caption.copy(fontFeatureSettings = "tnum"),
                     color = Muted,
                     maxLines = 1,
                 )
             }
-            if (onOpenFull != null) GhostGlyph(ExpIcons.uiFullscreen, DecisionCard.Copy.OPEN_FULL, DecisionCard.TestIds.OPEN_FULL, onOpenFull)
+            if (kind == DecisionCard.Kind.Question && list?.onOpenChat != null) {
+                GhostGlyph(ExpIcons.actionChat, DecisionCard.Copy.OPEN_CHAT, DecisionCard.TestIds.OPEN_CHAT, list.onOpenChat)
+            }
+            if (kind == DecisionCard.Kind.Plan && onOpenFull != null) {
+                GhostGlyph(ExpIcons.uiFullscreen, DecisionCard.Copy.OPEN_FULL, DecisionCard.TestIds.OPEN_FULL, onOpenFull)
+            }
             if (onFold != null) GhostGlyph(ExpIcons.uiChevronDown, DecisionCard.Copy.FOLD, DecisionCard.TestIds.FOLD, onFold)
         }
+        DecisionHeadline(DecisionCard.decisionHeadline(kind, title, folded = false), firstLineOnly)
+    }
+}
+
+/** THE card's surface (a file drag over it = the composer's drop look). */
+private fun Modifier.decisionCardFrame(over: Boolean = false): Modifier {
+    val shape = RoundedCornerShape(DecisionCard.Layout.RADIUS.dp)
+    return clip(shape)
+        .background(if (over) GlassComposerDefaults.DropFill else GlassTokens.OpaqueCardFill, shape)
+        .border(GlassTokens.Hairline, if (over) GlassComposerDefaults.DropStroke else GlassTokens.StrokeCard, shape)
+        .padding(DecisionCard.Layout.PADDING.dp)
+        .testTag(DecisionCard.TestIds.CARD)
+}
+
+/**
+ * #EXP-2779 (needs-you.json LIST): a listed card whose message is on its way
+ * ([loading]) or unreadable on this install: THE card's surface with what the
+ * digest says ([title]) and the footer's Dismiss.
+ */
+@Composable
+fun DecisionCardShell(
+    kind: DecisionCard.Kind,
+    title: String,
+    sessionName: String,
+    list: DecisionListEntry,
+    loading: Boolean,
+    onDismiss: ((settled: (Boolean) -> Unit) -> Unit)?,
+    modifier: Modifier = Modifier,
+) {
+    var sending by remember { mutableStateOf(false) }
+    Column(
+        modifier.fillMaxWidth().decisionCardFrame(),
+        verticalArrangement = Arrangement.spacedBy(DecisionCard.Layout.GAP.dp),
+    ) {
+        DecisionHeader(kind, title, sessionName, counter = null, onOpenFull = list.onOpenChat, list = list)
+        if (loading) SkeletonRows(rows = 2, rowHeight = 24.dp, dot = false)
+        if (onDismiss != null) {
+            CardButton(
+                label = DecisionCard.Copy.DISMISS,
+                enabled = !sending,
+                look = CardButtonLook.Ghost,
+                modifier = Modifier.testTag(DecisionCard.TestIds.DISMISS),
+                onClick = {
+                    sending = true
+                    onDismiss { ok -> if (!ok) sending = false }
+                },
+            )
+        }
+    }
 }
 
 /** One headline line (the transcript body's line height): the header's
@@ -1017,12 +1139,14 @@ internal fun DecisionFooterRow(
     surfaceHandle: CardSurfaceHandle? = null,
     onDecided: () -> Unit = {},
     decider: DecisionDecider = rememberDecisionDecider(model, draft, actions, surfaceHandle, onDecided),
+    /** #EXP-2779: in THE Needs you list. */
+    list: Boolean = false,
 ) {
     val locked = decider.locked
     val live = decider.live
     val steps = model.steps.size
     val at = step.coerceIn(0, (steps - 1).coerceAtLeast(0))
-    val footer = DecisionCard.footer(model.kind, at, steps)
+    val footer = DecisionCard.footer(model.kind, at, steps, list)
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,

@@ -110,3 +110,53 @@ fn a_protected_window_in_a_space_is_black_and_keeps_its_serial_still() {
     assert_eq!(settled(&h, desk), drawn, "what a capture cannot show does not move the serial");
     assert!(!capture(&h, desk).pixels.contains(&GREEN));
 }
+
+/// #EDE-310: an empty space is the person's ground, dimmed, with an Idle
+/// label, never a black screen; its first window covers it (new pixels),
+/// and the ground comes back when the last window goes. With
+/// `EDE_IDLE_SHOT=<png>` the idle capture is written there (the picture).
+#[test]
+fn an_empty_space_shows_the_dimmed_ground_and_its_label() {
+    let (h, _dir) = start_with_spaces(&[(800, 600)]);
+    let (desk, mut b) = space_with_a_client(&h);
+    assert!(h.with(move |state| state.space_is_idle(desk)));
+    let idle = capture(&h, desk);
+    if let Some(path) = std::env::var_os("EDE_IDLE_SHOT") {
+        let mut canvas = ede_compositor::text::Canvas::new(idle.width as u32, idle.height as u32);
+        for (px, out) in idle.pixels.iter().zip(canvas.data.chunks_exact_mut(4)) {
+            out.copy_from_slice(&[(px >> 16) as u8, (px >> 8) as u8, *px as u8, 255]);
+        }
+        ede_compositor::fallback::write_png(path.to_str().unwrap(), &canvas).unwrap();
+    }
+    let grey = |p: u32| (p >> 16) & 0xff;
+    let (edge, panel) = (idle.at(2, 2), idle.at(40, 40));
+    assert_eq!(edge, 0xff0a_0a0a, "outside the panel: the person's background");
+    assert!(grey(panel) > grey(edge) + 8 && grey(panel) < 38, "the dimmed panel: {panel:#x}");
+    assert!(!idle.pixels.iter().all(|p| *p & 0x00ff_ffff == 0), "never black");
+    // The label, centred: lighter ink than the panel around it.
+    let ink = (300..340).flat_map(|x| (230..250).map(move |y| (x, y))).map(|(x, y)| grey(idle.at(x, y))).max().unwrap();
+    assert!(ink > 100, "the Idle label shows ({ink})");
+    let still = settled(&h, desk);
+    assert_eq!(capture(&h, desk).pixels, idle.pixels, "the same ground every time");
+    assert_eq!(settled(&h, desk), still, "an unchanged ground is no damage");
+
+    // The first window covers it: new pixels, no ground under it.
+    let window = b.toplevel("b");
+    wait_for(&mut b, |b| b.state.toplevels[0].size.0 > 0);
+    b.draw_configured(&window, 64, 64, RED);
+    let drawn = settled(&h, desk);
+    assert!(drawn > still);
+    assert!(!h.with(move |state| state.space_is_idle(desk)));
+    let busy = capture(&h, desk);
+    assert_eq!(busy.at(320, 240), RED);
+    assert_ne!(busy.at(40, 40), panel, "the ground goes with the first window");
+
+    // The last window goes: the ground is back.
+    window.toplevel.destroy();
+    window.xdg_surface.destroy();
+    window.surface.destroy();
+    b.roundtrip();
+    wait_for(&mut b, |_| h.with(move |state| state.space_is_idle(desk)));
+    assert!(settled(&h, desk) > drawn, "the ground coming back is new pixels");
+    assert_eq!(capture(&h, desk).at(40, 40), panel);
+}

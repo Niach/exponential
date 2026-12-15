@@ -268,6 +268,39 @@ fn protected_windows_are_never_captured_or_driven() {
     assert_eq!(h.with(|ede| ede.drive_key(DeskId::PERSON, (KEY_A + 8).into(), KeyState::Pressed, 0, false)), Err(Refused::Locked));
 }
 
+/// #EDE-69: the bar eDE draws around a protected window is part of it: no
+/// agent closes, moves or resizes it there; the person does.
+#[test]
+fn an_agent_cannot_drive_a_protected_windows_frame() {
+    const BTN_LEFT: u32 = 0x110;
+    let h = harness(Config::default());
+    let mut app = Session::connect(h.connect());
+    app.keyboard();
+    let secret = app.toplevel("vault");
+    secret.toplevel.set_app_id("org.keepassxc.KeePassXC".into());
+    app.decorate(&secret, None);
+    app.draw(&secret, 300, 200, RED);
+    wait_for(&mut app, |c| c.state.keyboard_focus.is_some());
+    let (x, y) = h.with(|ede| {
+        let w = ede.desk.space.elements().last().unwrap().clone();
+        let bar = ede.framed_geometry(&w).unwrap();
+        let at = (bar.loc.x as f64 + 40.0, bar.loc.y as f64 + 5.0);
+        assert!(ede.frame_under(at.into()).is_some(), "the point is on the bar");
+        at
+    });
+    assert_eq!(h.with(move |ede| ede.drive_pointer_motion(DeskId::PERSON, (x, y).into(), 0)), Err(Refused::Protected));
+    let pressed = h.with(move |ede| {
+        ede.person_pointer_motion_to((x, y).into(), 0);
+        ede.drive_pointer_button(DeskId::PERSON, BTN_LEFT, smithay::backend::input::ButtonState::Pressed, 0)
+    });
+    assert_eq!(pressed, Err(Refused::Protected));
+    let grabbed = h.with(|ede| {
+        ede.person_pointer_button(BTN_LEFT, smithay::backend::input::ButtonState::Pressed, 0);
+        ede.desk.seat.get_pointer().unwrap().is_grabbed()
+    });
+    assert!(grabbed, "the person moves it by its bar");
+}
+
 /// #EDE-121: a sealed prompt (polkit, consent, share) on the plain desktop
 /// is the person's to see and black in everything else: a shared frame, a
 /// capture over the protocol, a `since` capture; a window's preview never
