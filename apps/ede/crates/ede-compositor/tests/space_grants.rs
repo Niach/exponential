@@ -97,8 +97,8 @@ fn requests(window: &WindowId) -> Vec<Request> {
         Request::TakeSealedRequest,
         Request::SealedArmed,
         Request::LaunchEntry { entry: "/usr/share/applications/x.desktop".into(), token: None },
-        Request::ConfirmScreenRun { session: SessionId::new("run-x").unwrap(), summary: "x".into() },
-        Request::EndScreenRun { session: SessionId::new("run-x").unwrap() },
+        Request::ConfirmScreenRun { session: SessionId::new("run-x").unwrap(), run: ede_protocol::RunId::new("r1").unwrap(), summary: "x".into(), continues: None },
+        Request::EndScreenRun { session: SessionId::new("run-x").unwrap(), run: None, keep: false },
         Request::SecretFillTarget { space: 1 },
     ];
     let ops: std::collections::HashSet<std::mem::Discriminant<Request>> = all.iter().map(every).collect();

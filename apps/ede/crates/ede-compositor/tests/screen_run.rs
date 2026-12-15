@@ -1,15 +1,17 @@
 //! #EXP-2804: `confirm_screen_run`, one run's use of the person's screen.
-//! Without the person's yes for its session, a computer-use grant neither
-//! holds `input:person` nor captures the person's outputs and windows;
-//! ePilot's screen memory (`epilot`) keeps its capture. The yes ends on
-//! `end_screen_run`, the tray's Stop, the person's Escape during a hold
-//! and the asking connection's end, with the session's `input:person`
-//! grants. The question itself: one at a time, none while locked, a
-//! timeout, busy after a no, closed with its asker.
+//! The yes is for (session, run): only computer-use grants minted for that
+//! run (and channels on them) capture or control the person's desk; the
+//! principal's own root connection sees it (screen memory) and controls
+//! nothing. The yes ends, with its grants at once, on `end_screen_run`,
+//! the tray's Stop, the person's Escape during a hold, the asking
+//! connection's end, ten idle minutes and another run's question; the
+//! person's Escape or Stop declines that run for good and the session for
+//! 30 s. The question: one at a time, none while locked, a timeout, a
+//! backoff for unanswered ones that never pauses the seat.
 //!
 //! The prompt is the compositor's own sealed prompt; here either the
 //! test's answer (`screen_run.answer_with`) or a stand-in process that
-//! never answers.
+//! never answers (the real one: `sealed_prompts.rs`).
 
 mod common;
 
@@ -19,8 +21,12 @@ use std::{
 };
 
 use common::Session;
-use ede_compositor::{backend::headless::Harness, screen_run::TIMEOUT, Config};
-use ede_protocol::{prompt::screen_run::Answer, CaptureTarget, Capability, Client, Error, ErrorCode, InputEvent, Request, SessionId};
+use ede_compositor::{
+    backend::headless::Harness,
+    screen_run::{BACKOFF, IDLE, TAKEN_BACK_SESSION, TIMEOUT},
+    Config,
+};
+use ede_protocol::{prompt::screen_run::Answer, CaptureTarget, Capability, Client, Error, ErrorCode, InputEvent, Request, RunId, SessionId, Token, WindowId};
 use smithay::backend::input::KeyState;
 
 const KEY_ESC: u32 = 1;
@@ -32,6 +38,10 @@ fn harness() -> Harness {
 
 fn s(id: &str) -> SessionId {
     SessionId::new(id).unwrap()
+}
+
+fn r(id: &str) -> RunId {
+    RunId::new(id).unwrap()
 }
 
 /// The app the person allowed: a root connection speaking as computer use.
@@ -49,21 +59,24 @@ fn code<T: std::fmt::Debug>(r: Result<T, Error>) -> Option<ErrorCode> {
     }
 }
 
-fn screen(h: &Harness, token: &ede_protocol::Token) -> Option<ErrorCode> {
-    let mut run = h.ipc_with(token.clone()).expect("the grant is alive");
-    code(run.capture(CaptureTarget::Output { name: "HEADLESS-1".into() }))
+fn capture(client: &mut Client) -> Option<ErrorCode> {
+    code(client.capture(CaptureTarget::Output { name: "HEADLESS-1".into() }))
+}
+
+fn screen(h: &Harness, token: &Token) -> Option<ErrorCode> {
+    capture(&mut h.ipc_with(token.clone()).expect("the grant is alive"))
 }
 
 fn answer_with(h: &Harness, yes: Option<bool>) {
     h.with(move |ede| ede.screen_run.answer_with = yes);
 }
 
-fn allows(h: &Harness, id: &str) -> bool {
-    let id = s(id);
-    h.with(move |ede| ede.screen_run.allows(&id))
+fn allows(h: &Harness, session: &str, run: &str) -> bool {
+    let (session, run) = (s(session), r(run));
+    h.with(move |ede| ede.screen_run.allows(&session, Some(&run)))
 }
 
-fn alive(h: &Harness, token: &ede_protocol::Token) -> bool {
+fn alive(h: &Harness, token: &Token) -> bool {
     let token = token.clone();
     h.with(move |ede| ede.ipc.grants.iter().any(|g| g.token == token))
 }
@@ -76,100 +89,206 @@ fn wait(what: &str, mut done: impl FnMut() -> bool) {
     }
 }
 
+fn mint(cu: &mut Client, session: &str, run: Option<&str>, capabilities: Vec<Capability>) -> Result<ede_protocol::Grant, Error> {
+    cu.mint_for_run(s(session), run.map(r), capabilities, None)
+}
+
+const ALL: [Capability; 3] = [Capability::Capture, Capability::InputPerson, Capability::Ui];
+
 #[test]
-fn without_a_yes_computer_use_neither_drives_nor_sees_the_persons_screen() {
+fn a_run_without_a_yes_neither_drives_nor_sees_the_persons_screen() {
     let h = harness();
     let mut cu = app(&h);
-    assert_eq!(code(cu.mint(s("run-a"), vec![Capability::Capture, Capability::InputPerson, Capability::Ui], None)), Some(ErrorCode::Forbidden), "input:person needs the person's yes");
-    let looks = cu.mint(s("run-a"), vec![Capability::Capture, Capability::Ui], None).unwrap();
-    assert_eq!(screen(&h, &looks.token), Some(ErrorCode::Forbidden), "capture of the person's output needs the yes");
-    // A channel opened on it holds no input:person either.
-    let memory = cu.mint(s("epilot"), vec![Capability::Capture, Capability::Ui], None).unwrap();
-    assert_eq!(screen(&h, &memory.token), None, "the screen memory keeps its capture");
-    // The shell's own mint and the root connection are not computer use's.
-    let shells = h.ipc().mint(s("run-a"), vec![Capability::InputPerson], None);
-    assert!(shells.is_ok());
+    assert_eq!(code(mint(&mut cu, "run-a", Some("r1"), ALL.to_vec())), Some(ErrorCode::Forbidden), "input:person needs the person's yes");
+    let looks = mint(&mut cu, "run-a", Some("r1"), vec![Capability::Capture, Capability::Ui]).unwrap();
+    assert_eq!(screen(&h, &looks.token), Some(ErrorCode::Forbidden), "a run's capture of the person's output needs the yes");
+    // Review P2: no session name is exempt; the app's own connection sees.
+    let named = mint(&mut cu, "epilot", None, vec![Capability::Capture, Capability::Ui]).unwrap();
+    assert_eq!(screen(&h, &named.token), Some(ErrorCode::Forbidden), "a grant named like the screen memory is a run like any other");
+    assert_eq!(capture(&mut cu), None, "the principal's own connection sees the screen (screen memory)");
+    // The shell's own mint is not computer use's.
+    assert!(h.ipc().mint(s("run-a"), vec![Capability::InputPerson], None).is_ok());
 
     answer_with(&h, Some(false));
-    assert_eq!(cu.confirm_screen_run(s("run-a"), "Book the train").unwrap(), Answer::no("declined"));
-    assert_eq!(code(cu.mint(s("run-a"), vec![Capability::InputPerson], None)), Some(ErrorCode::Forbidden));
+    assert_eq!(cu.confirm_screen_run(s("run-a"), r("r1"), "Book the train").unwrap(), Answer::no("declined"));
+    assert_eq!(code(mint(&mut cu, "run-a", Some("r1"), vec![Capability::InputPerson])), Some(ErrorCode::Forbidden));
 
     answer_with(&h, Some(true));
-    assert_eq!(cu.confirm_screen_run(s("run-a"), "Book the train").unwrap(), Answer::yes());
-    let hands = cu.mint(s("run-a"), vec![Capability::Capture, Capability::InputPerson, Capability::Ui], None).expect("allowed for this run");
+    assert_eq!(cu.confirm_screen_run(s("run-a"), r("r1"), "Book the train").unwrap(), Answer::yes());
+    let hands = mint(&mut cu, "run-a", Some("r1"), ALL.to_vec()).expect("allowed for this run");
     assert_eq!(screen(&h, &looks.token), None, "the run sees the screen now");
-    assert_eq!(code(cu.mint(s("run-b"), vec![Capability::InputPerson], None)), Some(ErrorCode::Forbidden), "only the run the person allowed");
-    // A channel of another session on the allowed grant: not allowed.
+    assert_eq!(code(mint(&mut cu, "run-a", Some("r2"), vec![Capability::InputPerson])), Some(ErrorCode::Forbidden), "another run of the session");
+    assert_eq!(code(mint(&mut cu, "run-a", None, vec![Capability::InputPerson])), Some(ErrorCode::Forbidden), "no run named");
+    assert_eq!(code(mint(&mut cu, "run-b", Some("r1"), vec![Capability::InputPerson])), Some(ErrorCode::Forbidden), "another session");
+    // A channel is of its grant's run: its own session, yes; another, no.
     let mut run = h.ipc_with(hands.token.clone()).unwrap();
     assert_eq!(code(run.call(Request::OpenChannel { session_id: Some(s("run-b")), capabilities: vec![Capability::InputPerson], expires_at: None })), Some(ErrorCode::Forbidden));
+    let channel: ede_protocol::Grant = serde_json::from_value(run.call(Request::OpenChannel { session_id: Some(s("run-a")), capabilities: vec![Capability::InputPerson], expires_at: None }).unwrap()).unwrap();
     drop(run);
 
     cu.end_screen_run(s("run-a")).unwrap();
-    assert!(!allows(&h, "run-a"));
-    assert!(!alive(&h, &hands.token), "its input:person grant ended with the yes");
-    assert!(alive(&h, &looks.token), "a grant without input:person stays");
-    assert_eq!(screen(&h, &looks.token), Some(ErrorCode::Forbidden), "and sees nothing again");
+    assert!(!allows(&h, "run-a", "r1"));
+    for (name, token) in [("input:person", &hands.token), ("capture", &looks.token), ("channel", &channel.token)] {
+        assert!(!alive(&h, token), "the run's {name} grant ended with the yes, at once");
+    }
 }
 
+/// Review P1, P3: on the person's desk, input, the hold, the clipboard and
+/// the window ops are a run's with a yes; the principal's own connection
+/// does none of them, nor a run's `ui` grant without the yes.
 #[test]
-fn only_a_root_grant_asks_and_a_space_never() {
+fn control_of_the_persons_desk_is_a_run_with_a_yes() {
     let h = harness();
+    let mut person_app = Session::connect(h.connect());
+    person_app.keyboard();
+    let t = person_app.toplevel("notes");
+    person_app.draw(&t, 300, 200, 0xff33_55aa);
+    let window = h.ipc().windows().unwrap()[0].id.clone();
+    let mut cu = app(&h);
     answer_with(&h, Some(true));
-    let run = h.ipc().mint(s("run-a"), vec![Capability::Ui], None).unwrap();
-    let mut run = h.ipc_with(run.token).unwrap();
-    assert_eq!(code(run.confirm_screen_run(s("run-a"), "x")), Some(ErrorCode::Forbidden));
-    assert_eq!(code(run.end_screen_run(s("run-a"))), Some(ErrorCode::Forbidden));
-    assert!(!allows(&h, "run-a"));
+    assert!(cu.confirm_screen_run(s("run-a"), r("r1"), "x").unwrap().allowed);
+    let refused = |client: &mut Client, window: &WindowId, what: &str| {
+        let calls: Vec<(&str, Result<serde_json::Value, Error>)> = vec![
+            ("input", client.call(Request::Input { event: InputEvent::Key { key: 30, pressed: true }, bindings: false, person: false })),
+            ("hold", client.call(Request::HoldInput)),
+            ("release", client.call(Request::ReleaseInput)),
+            ("clipboard text", client.call(Request::ClipboardText)),
+            ("clipboard set", client.call(Request::ClipboardSet { items: vec![], sensitive: false, transient: false })),
+            ("focus", client.call(Request::FocusWindow { window: window.clone() })),
+            ("close", client.call(Request::CloseWindow { window: window.clone() })),
+            ("move", client.call(Request::MoveWindow { window: window.clone(), x: 5, y: 5 })),
+            ("desktop", client.call(Request::ToggleDesktop)),
+            ("workspace", client.call(Request::SwitchWorkspace { index: 1 })),
+        ];
+        for (name, r) in calls {
+            assert_eq!(code(r), Some(ErrorCode::Forbidden), "{what}: {name}");
+        }
+    };
+    refused(&mut cu, &window, "the principal's own connection, though a run has a yes");
+    assert_eq!(code(cu.call(Request::OpenChannel { session_id: None, capabilities: ALL.to_vec(), expires_at: None })), Some(ErrorCode::Forbidden), "no channel of the root grant itself");
+    assert_eq!(capture(&mut cu), None, "it sees the screen (screen memory)");
+    assert!(cu.windows().is_ok());
+
+    // A run's ui grant without a yes, and one of the allowed session's other run.
+    for (session, run) in [("run-b", "r1"), ("run-a", "r2")] {
+        let grant = mint(&mut cu, session, Some(run), vec![Capability::Ui]).unwrap();
+        refused(&mut h.ipc_with(grant.token).unwrap(), &window, &format!("{session}/{run} without a yes"));
+    }
+    // The allowed run: a ui grant alone focuses; input:person types.
+    let ui = mint(&mut cu, "run-a", Some("r1"), vec![Capability::Ui]).unwrap();
+    let mut ui = h.ipc_with(ui.token).unwrap();
+    ui.focus(window.clone()).expect("the allowed run focuses");
+    let hands = mint(&mut cu, "run-a", Some("r1"), vec![Capability::InputPerson]).unwrap();
+    let mut hands = h.ipc_with(hands.token).unwrap();
+    hands.input(InputEvent::Key { key: 30, pressed: true }).expect("and types");
+    hands.input(InputEvent::Key { key: 30, pressed: false }).unwrap();
+    cu.end_screen_run(s("run-a")).unwrap();
+    assert!(ui.focus(window.clone()).is_err(), "its yes ended: at once");
+    assert!(hands.input(InputEvent::Key { key: 30, pressed: true }).is_err());
+    // The person's shell (a root connection that is not computer use) is not held to it.
+    h.ipc().focus(window).unwrap();
 }
 
+/// Review P4: the yes is one run's; another run's question ends it; a run
+/// asking again is answered at once; ten idle minutes end it.
 #[test]
-fn the_trays_stop_the_persons_escape_and_the_askers_end_each_end_the_yes() {
+fn a_yes_is_one_runs_and_ends_when_idle() {
+    let h = harness();
+    let mut cu = app(&h);
+    answer_with(&h, Some(true));
+    assert!(cu.confirm_screen_run(s("run-a"), r("r1"), "x").unwrap().allowed);
+    let first = mint(&mut cu, "run-a", Some("r1"), ALL.to_vec()).unwrap();
+    // The same run again: yes, without asking the person.
+    answer_with(&h, Some(false));
+    assert_eq!(cu.confirm_screen_run(s("run-a"), r("r1"), "x").unwrap(), Answer::yes());
+    // Another run of the session: the first run's yes ends, whatever the answer.
+    assert_eq!(cu.confirm_screen_run(s("run-a"), r("r2"), "y").unwrap(), Answer::no("declined"));
+    assert!(!allows(&h, "run-a", "r1") && !alive(&h, &first.token), "the earlier run's yes and grants ended");
+    answer_with(&h, Some(true));
+    assert!(cu.confirm_screen_run(s("run-a"), r("r2"), "y").unwrap().allowed);
+    let second = mint(&mut cu, "run-a", Some("r2"), ALL.to_vec()).unwrap();
+    // Use keeps it; ten minutes without input, hold or capture end it.
+    h.with(|ede| ede.screen_run.allowed[0].used = Instant::now() - IDLE + Duration::from_secs(5));
+    assert_eq!(screen(&h, &second.token), None);
+    h.with(|ede| ede.screen_run_tick());
+    assert!(allows(&h, "run-a", "r2"), "a capture is use");
+    h.with(|ede| {
+        ede.screen_run.allowed[0].used = Instant::now() - IDLE - Duration::from_secs(1);
+        ede.screen_run_tick();
+    });
+    assert!(!allows(&h, "run-a", "r2") && !alive(&h, &second.token), "idle: the yes and its grants ended");
+}
+
+/// Review P5, and every way the person or the asker ends a yes.
+#[test]
+fn the_persons_escape_and_stop_take_the_screen_back() {
     let h = harness();
     answer_with(&h, Some(true));
     let mut cu = app(&h);
 
     // The tray's Stop (the shell's park_session).
-    assert!(cu.confirm_screen_run(s("run-stop"), "a").unwrap().allowed);
-    let hands = cu.mint(s("run-stop"), vec![Capability::InputPerson], None).unwrap();
+    assert!(cu.confirm_screen_run(s("run-stop"), r("r1"), "a").unwrap().allowed);
+    let hands = mint(&mut cu, "run-stop", Some("r1"), vec![Capability::InputPerson]).unwrap();
     let _ = h.ipc().park_session(Some((s("run-stop"), true)));
-    assert!(!allows(&h, "run-stop") && !alive(&h, &hands.token), "Stop ends the run's use of the screen");
+    assert!(!allows(&h, "run-stop", "r1") && !alive(&h, &hands.token), "Stop ends the run's use of the screen");
+    assert_eq!(cu.confirm_screen_run(s("run-stop"), r("r1"), "a").unwrap(), Answer::no("declined"), "that run, for good");
+    assert_eq!(cu.confirm_screen_run(s("run-stop"), r("r2"), "a").unwrap(), Answer::no("declined"), "the session's next run, for 30 s");
+    h.with(|ede| {
+        for t in ede.screen_run.taken_back.iter_mut() {
+            t.2 = Instant::now() - TAKEN_BACK_SESSION - Duration::from_secs(1);
+        }
+    });
+    assert_eq!(cu.confirm_screen_run(s("run-stop"), r("r1"), "a").unwrap(), Answer::no("declined"), "that run still");
+    assert!(cu.confirm_screen_run(s("run-stop"), r("r2"), "a").unwrap().allowed, "a new run after 30 s");
 
     // The person's Escape during the run's hold.
-    assert!(cu.confirm_screen_run(s("run-esc"), "b").unwrap().allowed);
-    let hands = cu.mint(s("run-esc"), vec![Capability::InputPerson], None).unwrap();
+    assert!(cu.confirm_screen_run(s("run-esc"), r("r1"), "b").unwrap().allowed);
+    let hands = mint(&mut cu, "run-esc", Some("r1"), vec![Capability::InputPerson]).unwrap();
     let mut run = h.ipc_with(hands.token.clone()).unwrap();
     run.hold_input().unwrap();
     run.input(InputEvent::Key { key: 30, pressed: true }).unwrap();
     run.input(InputEvent::Key { key: 30, pressed: false }).unwrap();
     h.with(|ede| ede.keyboard_key((KEY_ESC + 8).into(), KeyState::Pressed, 0));
     h.with(|ede| ede.keyboard_key((KEY_ESC + 8).into(), KeyState::Released, 0));
-    assert!(!allows(&h, "run-esc"), "Escape takes the screen back");
+    assert!(!allows(&h, "run-esc", "r1"), "Escape takes the screen back");
     assert!(!alive(&h, &hands.token));
     assert!(run.input(InputEvent::Key { key: 30, pressed: true }).is_err(), "the run's hands are gone");
     drop(run);
+    assert_eq!(cu.confirm_screen_run(s("run-esc"), r("r1"), "b").unwrap(), Answer::no("declined"));
+    assert_eq!(cu.confirm_screen_run(s("run-esc"), r("r2"), "b").unwrap(), Answer::no("declined"));
 
     // The asking connection's end.
     let mut other = app(&h);
-    assert!(other.confirm_screen_run(s("run-conn"), "c").unwrap().allowed);
-    let hands = other.mint(s("run-conn"), vec![Capability::InputPerson], None).unwrap();
+    assert!(other.confirm_screen_run(s("run-conn"), r("r1"), "c").unwrap().allowed);
+    let hands = mint(&mut other, "run-conn", Some("r1"), vec![Capability::InputPerson]).unwrap();
     drop(other);
-    wait("the asker's end ends its yes", || !allows(&h, "run-conn"));
+    wait("the asker's end ends its yes", || !allows(&h, "run-conn", "r1"));
     assert!(!alive(&h, &hands.token));
-    // The other app's yes is its own.
-    assert!(cu.confirm_screen_run(s("run-d"), "d").unwrap().allowed);
-    assert!(allows(&h, "run-d"));
+    // Another app connection's yes is its own.
+    assert!(cu.confirm_screen_run(s("run-d"), r("r1"), "d").unwrap().allowed);
+    assert!(allows(&h, "run-d", "r1"));
 }
 
 #[test]
-fn none_is_asked_while_locked() {
+fn only_a_root_grant_asks_and_the_lock_ends_every_yes() {
     let h = harness();
     answer_with(&h, Some(true));
+    let run = h.ipc().mint(s("run-a"), vec![Capability::Ui], None).unwrap();
+    let mut run = h.ipc_with(run.token).unwrap();
+    assert_eq!(code(run.confirm_screen_run(s("run-a"), r("r1"), "x")), Some(ErrorCode::Forbidden));
+    assert_eq!(code(run.end_screen_run(s("run-a"))), Some(ErrorCode::Forbidden));
+    assert!(!allows(&h, "run-a", "r1"));
+
+    // The lock takes the screen back from every run at once.
+    let mut cu = app(&h);
+    assert!(cu.confirm_screen_run(s("run-l"), r("r1"), "x").unwrap().allowed);
+    let hands = mint(&mut cu, "run-l", Some("r1"), ALL.to_vec()).unwrap();
     let mut locker = Session::connect(h.connect());
     let _lock = locker.lock();
     assert!(h.with(|ede| ede.is_locked()));
-    let mut cu = app(&h);
-    assert_eq!(cu.confirm_screen_run(s("run-a"), "x").unwrap(), Answer::no("locked"));
-    assert!(!allows(&h, "run-a"));
+    assert!(!allows(&h, "run-l", "r1") && !alive(&h, &hands.token), "the lock ended the yes and its grants");
+    assert_eq!(cu.confirm_screen_run(s("run-a"), r("r1"), "x").unwrap(), Answer::no("locked"));
+    assert!(!allows(&h, "run-a", "r1"));
 }
 
 /// A prompt that shows and never answers.
@@ -194,17 +313,32 @@ fn prompts(h: &Harness) -> usize {
     })
 }
 
+/// This process's backoff step and whether it waits now.
+fn backoff(h: &Harness) -> Option<(usize, bool)> {
+    h.with(|ede| ede.screen_run.backoff.first().map(|(_, step, until)| (*step, *until > Instant::now())))
+}
+
+fn no_wait(h: &Harness) {
+    h.with(|ede| {
+        for b in ede.screen_run.backoff.iter_mut() {
+            b.2 = Instant::now();
+        }
+    });
+}
+
+/// Review P6: one question at a time; unanswered ones (a timeout, the
+/// asker gone) back the asker off step by step, never the seat; an answer
+/// resets it.
 #[test]
-fn one_question_at_a_time_a_timeout_then_busy() {
+fn unanswered_questions_back_the_asker_off_and_never_pause_the_seat() {
     let h = harness();
     let _dir = silent_prompt(&h);
     let mut first = app(&h);
-    let asked = std::thread::spawn(move || first.confirm_screen_run(s("run-a"), "the long one").unwrap());
+    let asked = std::thread::spawn(move || first.confirm_screen_run(s("run-a"), r("r1"), "the long one").unwrap());
     wait("the question opens", || open(&h));
     assert_eq!(prompts(&h), 1, "the compositor's own sealed prompt");
-
     let mut second = app(&h);
-    assert_eq!(code(second.confirm_screen_run(s("run-b"), "x")), Some(ErrorCode::Conflict), "one question at a time");
+    assert_eq!(code(second.confirm_screen_run(s("run-b"), r("r1"), "x")), Some(ErrorCode::Conflict), "one question at a time");
 
     h.with(|ede| {
         if let Some(p) = ede.screen_run.open.as_mut() {
@@ -214,23 +348,28 @@ fn one_question_at_a_time_a_timeout_then_busy() {
     });
     assert_eq!(asked.join().unwrap(), Answer::no("timeout"));
     wait("the prompt is gone", || prompts(&h) == 0);
-    assert!(!allows(&h, "run-a"));
-    // An unanswered prompt is a no: the seat waits a moment.
-    assert_eq!(second.confirm_screen_run(s("run-b"), "x").unwrap(), Answer::no("busy"));
-}
+    assert!(!allows(&h, "run-a", "r1"));
+    assert!(h.with(|ede| ede.prompts.busy_until.is_none()), "an unanswered question does not pause consent, the chooser or Approve");
+    assert_eq!(backoff(&h), Some((0, true)), "the asker waits {:?}", BACKOFF[0]);
+    assert_eq!(second.confirm_screen_run(s("run-b"), r("r1"), "x").unwrap(), Answer::no("busy"), "the same process, backing off");
 
-#[test]
-fn the_askers_end_closes_its_question() {
-    let h = harness();
-    let _dir = silent_prompt(&h);
-    let mut cu = app(&h);
-    cu.set_call_timeout(Duration::from_secs(2));
-    // The asker gives up and its connection ends with the thread.
-    let gave_up = std::thread::spawn(move || cu.call(Request::ConfirmScreenRun { session: s("run-a"), summary: "x".into() }).is_err());
+    // The asker gone: the next step.
+    no_wait(&h);
+    let mut third = app(&h);
+    third.set_call_timeout(Duration::from_secs(2));
+    let gave_up = std::thread::spawn(move || third.call(Request::ConfirmScreenRun { session: s("run-c"), run: r("r1"), summary: "x".into(), continues: None }).is_err());
     wait("the question opens", || open(&h) && prompts(&h) == 1);
     assert!(gave_up.join().unwrap(), "no answer came");
     wait("the question closes with its asker", || !open(&h) && prompts(&h) == 0);
-    assert!(!allows(&h, "run-a"));
+    assert_eq!(backoff(&h), Some((1, true)), "the asker waits {:?}", BACKOFF[1]);
+    assert!(h.with(|ede| ede.prompts.busy_until.is_none()));
+
+    // An answer resets it; the person's no pauses the seat.
+    no_wait(&h);
+    answer_with(&h, Some(false));
+    assert_eq!(second.confirm_screen_run(s("run-b"), r("r1"), "x").unwrap(), Answer::no("declined"));
+    assert_eq!(backoff(&h), None);
+    assert!(h.with(|ede| ede.prompts.busy_until.is_some_and(|u| u > Instant::now())), "the person's no pauses the seat");
 }
 
 #[test]
@@ -238,8 +377,122 @@ fn without_a_prompt_installed_it_is_unavailable() {
     let h = harness();
     h.with(|ede| ede.prompts.binary = Some("/nonexistent/exponential-sealed".into()));
     let mut cu = app(&h);
-    let answer = cu.confirm_screen_run(s("run-a"), "x").unwrap();
+    let answer = cu.confirm_screen_run(s("run-a"), r("r1"), "x").unwrap();
     assert!(!answer.allowed);
-    assert!(matches!(answer.reason.as_deref(), Some("unavailable") | Some("declined")), "{answer:?}");
-    assert!(!allows(&h, "run-a"));
+    assert!(matches!(answer.reason.as_deref(), Some("unavailable")), "{answer:?}");
+    assert!(!allows(&h, "run-a", "r1"));
+}
+
+/// What stays open to a computer-use grant without a yes (ePilot's process
+/// grant, `{capture, ui}`, for the banner, the doctor): the lists and the
+/// pointer; never a capture of the person's screen (that is the root
+/// connection's, screen memory) nor any window management.
+#[test]
+fn a_grant_without_a_yes_still_reads_the_lists() {
+    let h = harness();
+    let mut person_app = Session::connect(h.connect());
+    let t = person_app.toplevel("notes");
+    person_app.draw(&t, 300, 200, 0xff33_55aa);
+    let mut cu = app(&h);
+    let process = mint(&mut cu, "epilot", None, vec![Capability::Capture, Capability::Ui]).unwrap();
+    let mut process = h.ipc_with(process.token).unwrap();
+    assert_eq!(process.windows().unwrap().len(), 1);
+    for request in [Request::ListOutputs, Request::ListWorkspaces, Request::ListKeyboardLayouts, Request::PointerPosition] {
+        assert!(process.call(request.clone()).is_ok(), "{request:?}");
+    }
+    assert_eq!(capture(&mut process), Some(ErrorCode::Forbidden));
+    assert_eq!(code(process.call(Request::ToggleDesktop)), Some(ErrorCode::Forbidden));
+}
+
+/// The chat's next turn: a turn ended with `keep` parks its yes (its
+/// grants end at once); the next turn naming it in `continues` gets yes
+/// without a prompt only within `PARK`, on the same connection, with the
+/// person's real keyboard or pointer used within `PRESENT`.
+#[test]
+fn a_yes_carries_to_the_next_turn_only_while_the_person_is_there() {
+    use ede_compositor::screen_run::{PARK, PRESENT};
+    let h = harness();
+    let mut cu = app(&h);
+    // A prompt would say no: a yes below came without one.
+    let first_turn = |cu: &mut Client, session: &str| {
+        answer_with(&h, Some(true));
+        assert!(cu.confirm_screen_run(s(session), r("t1"), "x").unwrap().allowed);
+        let hands = mint(cu, session, Some("t1"), ALL.to_vec()).unwrap();
+        cu.end_screen_turn(s(session), r("t1")).unwrap();
+        assert!(!alive(&h, &hands.token), "the turn's grants end with it, at once");
+        assert!(!allows(&h, session, "t1"), "a parked yes allows nothing");
+        answer_with(&h, Some(false));
+    };
+    let person = |h: &Harness, ago: Duration, device: Option<bool>| {
+        h.with(move |ede| {
+            ede.arm.virtual_event = device;
+            ede.screen_run.present = None;
+            ede.note_person_input();
+            ede.arm.virtual_event = None;
+            if let Some(at) = ede.screen_run.present.as_mut() {
+                *at -= ago;
+            }
+        });
+    };
+    let next = |cu: &mut Client, session: &str| cu.continue_screen_run(s(session), r("t2"), Some(r("t1")), "x").unwrap();
+
+    // Within both windows: yes, no prompt; the new run holds it.
+    first_turn(&mut cu, "chat-a");
+    person(&h, Duration::from_secs(5), None);
+    assert_eq!(next(&mut cu, "chat-a"), Answer::yes());
+    assert!(allows(&h, "chat-a", "t2") && !allows(&h, "chat-a", "t1"));
+    assert!(mint(&mut cu, "chat-a", Some("t2"), ALL.to_vec()).is_ok());
+
+    // The person last seen longer ago than PRESENT: the prompt.
+    first_turn(&mut cu, "chat-b");
+    person(&h, PRESENT + Duration::from_secs(1), None);
+    assert_eq!(next(&mut cu, "chat-b"), Answer::no("declined"), "asked the person");
+
+    // Parked longer than PARK: the prompt (the tick forgets it).
+    first_turn(&mut cu, "chat-c");
+    person(&h, Duration::ZERO, None);
+    h.with(|ede| {
+        for y in ede.screen_run.allowed.iter_mut() {
+            y.parked = y.parked.map(|p| p - PARK - Duration::from_secs(1));
+        }
+    });
+    assert_eq!(next(&mut cu, "chat-c"), Answer::no("declined"));
+
+    // Presence only from a virtual device, trusted or not: the prompt.
+    for trusted in [false, true] {
+        first_turn(&mut cu, "chat-d");
+        person(&h, Duration::ZERO, Some(trusted));
+        assert_eq!(next(&mut cu, "chat-d"), Answer::no("declined"), "a virtual device (trusted: {trusted}) is not the person");
+    }
+
+    // Another connection: the prompt.
+    first_turn(&mut cu, "chat-e");
+    person(&h, Duration::ZERO, None);
+    let mut other = app(&h);
+    assert_eq!(next(&mut other, "chat-e"), Answer::no("declined"));
+
+    // A run never approved: the prompt.
+    person(&h, Duration::ZERO, None);
+    assert_eq!(next(&mut cu, "chat-f"), Answer::no("declined"));
+
+    // `end_screen_run` without keep: nothing parked remains.
+    first_turn(&mut cu, "chat-g");
+    cu.end_screen_run(s("chat-g")).unwrap();
+    person(&h, Duration::ZERO, None);
+    assert_eq!(next(&mut cu, "chat-g"), Answer::no("declined"));
+
+    // Stop: declined (the person took it back).
+    first_turn(&mut cu, "chat-h");
+    let _ = h.ipc().park_session(Some((s("chat-h"), true)));
+    person(&h, Duration::ZERO, None);
+    assert_eq!(next(&mut cu, "chat-h"), Answer::no("declined"));
+    assert!(!allows(&h, "chat-h", "t2"));
+
+    // The lock: nothing parked survives it.
+    first_turn(&mut cu, "chat-i");
+    let mut locker = Session::connect(h.connect());
+    let lock = locker.lock();
+    assert!(h.with(|ede| ede.screen_run.allowed.is_empty()), "the lock ended the parked yes");
+    drop(lock);
+    drop(locker);
 }

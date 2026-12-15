@@ -260,7 +260,11 @@ pub mod screen_run {
     #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
     pub struct Answer {
         pub allowed: bool,
-        /// Why not: `declined`, `busy`, `locked`, `unavailable`, `timeout`.
+        /// Why not: `declined` (the person's no, or they took the screen
+        /// back from this run, or from this session within 30 s), `busy`
+        /// (the seat's pause after a no, or this asker's backoff after
+        /// questions that ended unanswered), `locked`, `unavailable`,
+        /// `timeout`.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub reason: Option<String>,
     }
