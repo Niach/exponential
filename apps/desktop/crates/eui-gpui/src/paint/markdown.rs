@@ -2004,7 +2004,9 @@ pub fn layout(blocks: &[Block], s: &MdStyles, width: f32, text: &mut dyn MdText)
             BlockKind::Image { size, .. } => (image_box(*size, width.max(1.0), s.image_height, s.viewport_height).1, Vec::new()),
             BlockKind::Attachment { kind, .. } => (attachment_height(*kind, s, width), Vec::new()),
             BlockKind::Quote => (text.height(&b.inlines, spec, Some((width - s.quote_border - s.quote_pad).max(1.0))), Vec::new()),
-            BlockKind::CodeBlock => (text.height(&b.inlines, spec, None) + 2.0 * (s.code_pad + s.code_border), Vec::new()),
+            // #EXP-2783: the copy button centred on the first line may reach
+            // below a short block's text: (lineHeight + 24) / 2 at least.
+            BlockKind::CodeBlock => (text.height(&b.inlines, spec, None).max((s.code.line_height + CODE_COPY_SIZE) / 2.0) + 2.0 * (s.code_pad + s.code_border), Vec::new()),
             BlockKind::Rule => (1.0, Vec::new()),
             BlockKind::Table { header, rows } => {
                 // #FEED-224: the fitted columns (sized with the chips, else here).
@@ -2057,7 +2059,8 @@ pub fn max_content_width(blocks: &[Block], s: &MdStyles, text: &mut dyn MdText) 
                 }
                 BlockKind::Attachment { .. } => s.attach.media_width,
                 BlockKind::Quote => text.width(&b.inlines, spec) + s.quote_border + s.quote_pad,
-                BlockKind::CodeBlock => b.inlines[0].text.lines().map(|l| text.width(&[Inline { text: l.to_string(), ..b.inlines[0].clone() }], spec)).fold(0.0, f32::max) + 2.0 * (s.code_pad + s.code_border),
+                // #EXP-2783: + the gap and the copy button.
+                BlockKind::CodeBlock => b.inlines[0].text.lines().map(|l| text.width(&[Inline { text: l.to_string(), ..b.inlines[0].clone() }], spec)).fold(0.0, f32::max) + 2.0 * (s.code_pad + s.code_border) + CODE_COPY_ROOM,
                 BlockKind::Rule => 0.0,
                 // #FEED-224: every column on one line.
                 BlockKind::Table { header, rows } => table_width(&table_columns(header, rows, s, f32::INFINITY, text), s),
@@ -2067,7 +2070,9 @@ pub fn max_content_width(blocks: &[Block], s: &MdStyles, text: &mut dyn MdText) 
         .ceil()
 }
 
-/// Min-content width (code blocks never wrap). #EXP-1962: prose wraps
+/// Min-content width. #EXP-2783: a code block never wraps but scrolls
+/// sideways inside its box, so it asks only for its padding and the copy
+/// button (a scroll container's min-content). #EXP-1962: prose wraps
 /// ANYWHERE (web's Markdown root `overflow-wrap: anywhere`), so a word wider
 /// than the box (a base64 payload, a URL) breaks instead of widening the
 /// leaf past its container: its min-content is one em at most.
@@ -2077,7 +2082,7 @@ pub fn min_content_width(blocks: &[Block], s: &MdStyles, text: &mut dyn MdText) 
         .map(|b| {
             let spec = s.spec_of(&b.kind);
             match &b.kind {
-                BlockKind::CodeBlock => max_content_width(std::slice::from_ref(b), s, text),
+                BlockKind::CodeBlock => 2.0 * (s.code_pad + s.code_border) + CODE_COPY_ROOM,
                 BlockKind::Table { header, .. } => header.len().max(1) as f32 * (2.0 * s.cell_pad_h + 16.0),
                 BlockKind::ListItem { depth, .. } => text.widest_word(&b.inlines, spec).min(spec.size) + s.list_indent * (*depth as f32 + 1.0),
                 BlockKind::Image { .. } | BlockKind::Attachment { .. } => 1.0,
@@ -2359,6 +2364,9 @@ pub struct MdPaint {
     /// none), byte ranges into its searched text
     /// ([`super::highlight::markdown_marks`]).
     pub marks: HashMap<super::highlight::MdUnitKey, Vec<super::highlight::Mark>>,
+    /// #EXP-2783: a fenced block's copy button (`None` = none painted; its
+    /// room stays).
+    pub code_copy: Option<CodeCopy>,
 }
 
 /// #VAPP-258: one chip kind's colours over the Chip look.
@@ -2393,6 +2401,52 @@ impl ChipLook {
             }
         }
         out
+    }
+}
+
+/// #EXP-2783: a fenced block's copy button (CodeBlock's `copy` part):
+/// 24×24, [`CODE_COPY_GAP`] after the code area inside the block's
+/// padding, centred on the first code line, its 12 px glyph
+/// `CodeBlock.copy` → `CodeBlock.copied`.
+pub const CODE_COPY_SIZE: f32 = 24.0;
+pub const CODE_COPY_GAP: f32 = 8.0;
+pub const CODE_COPY_GLYPH: f32 = 12.0;
+/// The room the button takes beside the code area (gap + button).
+pub const CODE_COPY_ROOM: f32 = CODE_COPY_GAP + CODE_COPY_SIZE;
+
+/// #EXP-2783: the copy button's look (the theme's `CodeBlock/copy`) and
+/// its press: `(block id, text)` → the host copy + the `copied`
+/// announcement; `copied(block id)` = it shows `copied` now.
+#[derive(Clone)]
+pub struct CodeCopy {
+    pub radius: f32,
+    pub color: Hsla,
+    pub background: Option<Hsla>,
+    pub hover_color: Option<Hsla>,
+    pub hover_background: Option<Hsla>,
+    pub copy_label: SharedString,
+    pub copied_label: SharedString,
+    pub copied: Rc<dyn Fn(&str) -> bool>,
+    pub press: Rc<dyn Fn(&str, String, &mut Window, &mut App)>,
+}
+
+impl CodeCopy {
+    /// The theme's `CodeBlock/copy` look (rest + hover), labels and handlers.
+    pub fn themed(theme: Option<&ResolvedTheme>, mode: Mode, muted: Hsla, copy_label: SharedString, copied_label: SharedString, copied: Rc<dyn Fn(&str) -> bool>, press: Rc<dyn Fn(&str, String, &mut Window, &mut App)>) -> Self {
+        let none = Map::new();
+        let rest = part_visual(theme, mode, "CodeBlock", "copy", &none, &[]);
+        let hover = part_visual(theme, mode, "CodeBlock", "copy", &none, &["hover".to_string()]);
+        CodeCopy {
+            radius: rest.border_radius.unwrap_or(6.0),
+            color: color_of(rest.color.as_deref()).unwrap_or(muted),
+            background: color_of(rest.background_color.as_deref()),
+            hover_color: color_of(hover.color.as_deref()),
+            hover_background: color_of(hover.background_color.as_deref()),
+            copy_label,
+            copied_label,
+            copied,
+            press,
+        }
     }
 }
 
@@ -2835,22 +2889,40 @@ pub fn paint(id: &str, blocks: &[Block], lay: &MdLayout, width: f32, p: &MdPaint
                 let font = Font { family: p.mono.clone(), features: Default::default(), fallbacks: Some(crate::measure::mono_chain()), weight: FontWeight(s.code.weight as f32), style: FontStyle::Normal };
                 let runs = code_block_runs(&text, b.lang.as_deref(), &font, p.colors.ink, &*p.code_token);
                 let runs = if text.is_empty() { Vec::new() } else { p.fallback(&text, runs) };
+                // #EXP-2783: ONE row inside the padding: the code area (the
+                // text never wraps; wider, it scrolls sideways inside it and
+                // clips at the padding edge; the wheel's vertical turns stay
+                // the page's), 8 px, then the copy button.
+                let pad = s.code_pad;
+                let code_w = (width - 2.0 * (s.code_border + pad) - CODE_COPY_ROOM).max(0.0);
+                let code_h = (bx.height - 2.0 * (s.code_border + pad)).max(0.0);
+                let code = div()
+                    .id(SharedString::from(format!("{bid}.scroll")))
+                    .absolute()
+                    .left(px(pad))
+                    .top(px(pad))
+                    .w(px(code_w))
+                    .h(px(code_h))
+                    .overflow_x_scroll()
+                    .restrict_scroll_to_axis()
+                    .flex()
+                    .child(
+                        div()
+                            .flex_none()
+                            .text_size(px(s.code.size))
+                            .line_height(px(s.code.line_height))
+                            .whitespace_nowrap()
+                            .child(unit_text(bid.clone(), text.clone(), runs, Vec::new(), Vec::new(), Vec::new(), p)),
+                    );
+                let copy_top = pad + (s.code.line_height - CODE_COPY_SIZE) / 2.0;
                 placed
                     .rounded(px(6.0))
                     .when_some(p.code_block_bg, |d, bg| d.bg(bg))
                     // #VAPP-258: the `Markdown/codeBlock` border, inside the box.
                     .when(s.code_border > 0.0, |d| d.border(px(s.code_border)).border_color(p.code_block_border.unwrap_or(p.border)))
                     .overflow_hidden()
-                    .child(
-                        div()
-                            .absolute()
-                            .left(px(s.code_pad))
-                            .top(px(s.code_pad))
-                            .text_size(px(s.code.size))
-                            .line_height(px(s.code.line_height))
-                            .whitespace_nowrap()
-                            .child(unit_text(bid, text, runs, Vec::new(), Vec::new(), Vec::new(), p)),
-                    )
+                    .child(code)
+                    .when_some(p.code_copy.as_ref(), |d, c| d.child(code_copy_button(&bid, b.inlines.first().map(|i| i.text.clone()).unwrap_or_default(), copy_top, pad, c, p)))
                     .into_any_element()
             }
             BlockKind::Rule => placed.bg(p.border).into_any_element(),
@@ -2911,6 +2983,48 @@ pub fn paint(id: &str, blocks: &[Block], lay: &MdLayout, width: f32, p: &MdPaint
     }
     *p.live.borrow_mut() = None;
     root.into_any_element()
+}
+
+/// #EXP-2783: a fenced block's copy button at the end of the padded row,
+/// `top` below the border (centred on the first code line); a press copies
+/// `text` (the fence body as parsed) and announces `copied`.
+fn code_copy_button(bid: &SharedString, text: String, top: f32, right: f32, c: &CodeCopy, p: &MdPaint) -> AnyElement {
+    let copied = (c.copied)(bid);
+    let glyph = eui_core::layout_tree::builtin_icon(if copied { "CodeBlock.copied" } else { "CodeBlock.copy" }).unwrap_or(if copied { "ui-check" } else { "ui-copy" });
+    let (press, key) = (c.press.clone(), bid.to_string());
+    let hover = (c.hover_background, c.hover_color);
+    div()
+        .id(SharedString::from(format!("{bid}.copy")))
+        .absolute()
+        .top(px(top))
+        .right(px(right))
+        .size(px(CODE_COPY_SIZE))
+        .rounded(px(c.radius))
+        .flex()
+        .items_center()
+        .justify_center()
+        .text_color(c.color)
+        .when_some(c.background, |d, bg| d.bg(bg))
+        .hover(move |st| {
+            let st = match hover.0 {
+                Some(bg) => st.bg(bg),
+                None => st,
+            };
+            match hover.1 {
+                Some(fg) => st.text_color(fg),
+                None => st,
+            }
+        })
+        .cursor_pointer()
+        .role(gpui::Role::Button)
+        .aria_label(if copied { c.copied_label.clone() } else { c.copy_label.clone() })
+        .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .on_click(move |_, window, cx| {
+            cx.stop_propagation();
+            press(&key, text.clone(), window, cx)
+        })
+        .child((p.icon)(glyph, CODE_COPY_GLYPH, c.color))
+        .into_any_element()
 }
 
 /// #VAPP-258: the text units a block registers when built, for a block that
@@ -3718,6 +3832,30 @@ mod tests {
         assert!(sized[1].inlines[0].chip.is_none(), "a fence stays text");
         let narrow = size_chips(&blocks, &s, Some(10.0), &mut Fixed).expect("a code span");
         assert!(narrow[0].inlines.iter().all(|i| i.chip.is_none()), "wider than its line: it breaks");
+    }
+
+    /// #EXP-2783: a fence is ONE row inside its padding: the code area, 8 px,
+    /// CodeBlock's 24 px copy button. Max-content = text + 2P + 32 (+
+    /// borders); height = max(text, (lineHeight + 24) / 2) + 2P (+ borders);
+    /// min-content = the padding and the button (the code scrolls sideways).
+    #[test]
+    fn a_fence_makes_room_for_its_copy_button() {
+        let mut s = MdStyles::plain(body());
+        s.code_border = 1.0;
+        let (pad, border, lh) = (s.code_pad, s.code_border, s.code.line_height);
+        let one = parse("```sh\nsudo systemctl restart exponential-runner\n```");
+        let text_w = "sudo systemctl restart exponential-runner".chars().count() as f32 * 8.0;
+        assert_eq!(max_content_width(&one, &s, &mut Fixed), (text_w + 2.0 * (pad + border) + 32.0).ceil());
+        assert_eq!(min_content_width(&one, &s, &mut Fixed), (2.0 * (pad + border) + 32.0).ceil());
+        let h = layout(&one, &s, 200.0, &mut Fixed).blocks[0].height;
+        assert_eq!(h, lh.max((lh + 24.0) / 2.0) + 2.0 * (pad + border));
+        // A line shorter than the button: the button centred on it reaches below.
+        s.code.line_height = 12.0;
+        let h = layout(&one, &s, 200.0, &mut Fixed).blocks[0].height;
+        assert_eq!(h, 18.0 + 2.0 * (pad + border));
+        // Two lines: the text's height.
+        let two = parse("```\na\nb\n```");
+        assert_eq!(layout(&two, &s, 200.0, &mut Fixed).blocks[0].height, 24.0 + 2.0 * (pad + border));
     }
 
     #[test]

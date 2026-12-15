@@ -539,6 +539,9 @@ pub struct SurfaceView {
     pub(crate) scrollbars: RefCell<HashMap<String, scrollbar::CoreScroll>>,
     announcement: Option<(SharedString, String)>,
     copy_resets: HashMap<String, Task<()>>,
+    /// #EXP-2783: Markdown code blocks whose copy button shows `copied`
+    /// (by painted block id; their resets live in `copy_resets`).
+    md_copied: Rc<RefCell<HashSet<String>>>,
     /// Segmented roving item (`group id` → item index).
     group_focus: HashMap<String, usize>,
     /// #EXP-1629: each open Select's cursor (owner id → option id): the ONE
@@ -801,6 +804,7 @@ impl SurfaceView {
             scrollbars: RefCell::new(HashMap::new()),
             announcement: None,
             copy_resets: HashMap::new(),
+            md_copied: Rc::new(RefCell::new(HashSet::new())),
             group_focus: HashMap::new(),
             select_cursor: HashMap::new(),
             pending_day: None,
