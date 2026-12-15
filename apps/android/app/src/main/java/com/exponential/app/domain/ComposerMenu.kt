@@ -23,6 +23,8 @@ enum class ComposerMenuRowId(val wire: String) {
     Account("account"),
     Model("model"),
     Repository("repository"),
+    /** #EXP-2772: a new session's design system (design-systems.json `composerPick`). */
+    DesignSystem("design-system"),
     Effort("effort"),
     McpServers("mcp-servers"),
     /** #EXP-1661: the team's skills (skills.json `menuRow`), multi pick. */
@@ -57,6 +59,8 @@ enum class ComposerMenuCondition(val wire: String) {
     Assistant("assistant"),
     /** #EXP-1715: the viewer belongs to more than one team. */
     Teams("teams"),
+    /** #EXP-2772: the team has a published design system (`composerPick.visible`). */
+    DesignSystems("designSystems"),
 }
 
 data class ComposerMenuConditions(
@@ -83,6 +87,8 @@ data class ComposerMenuConditions(
     val assistant: Boolean = false,
     /** #EXP-1715: the viewer belongs to more than one team. */
     val teams: Boolean = false,
+    /** #EXP-2772: the team has a published design system. */
+    val designSystems: Boolean = false,
 ) {
     fun holds(condition: ComposerMenuCondition): Boolean = when (condition) {
         ComposerMenuCondition.Temporary -> temporary
@@ -98,6 +104,7 @@ data class ComposerMenuConditions(
         ComposerMenuCondition.Prompts -> prompts
         ComposerMenuCondition.Assistant -> assistant
         ComposerMenuCondition.Teams -> teams
+        ComposerMenuCondition.DesignSystems -> designSystems
     }
 }
 
@@ -217,6 +224,11 @@ object ComposerMenu {
             ComposerMenuRowId.Repository, ComposerMenuRowKind.Submenu, "Repository",
             icon = "settings-repositories", surfaces = LAUNCH,
             conditions = listOf(ComposerMenuCondition.Temporary, ComposerMenuCondition.Repositories),
+        ),
+        ComposerMenuEntry.Row(
+            ComposerMenuRowId.DesignSystem, ComposerMenuRowKind.Submenu, "Design",
+            icon = "settings-design-systems", surfaces = LAUNCH,
+            conditions = listOf(ComposerMenuCondition.Temporary, ComposerMenuCondition.DesignSystems),
         ),
         ComposerMenuEntry.Separator,
         ComposerMenuEntry.Row(

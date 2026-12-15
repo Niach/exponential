@@ -22,6 +22,8 @@ pub struct ContextRowCopy {
     pub no_device: String,
     pub choose_device: String,
     pub choose_account: String,
+    /// #EXP-2772: a session's design system value's title.
+    pub design_title: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -30,6 +32,8 @@ pub struct ContextRowTestIds {
     pub start: String,
     pub device: String,
     pub account: String,
+    /// #EXP-2772: a session's design system value.
+    pub design: String,
 }
 
 /// `composer-context-row.json` minus its cases.
@@ -219,6 +223,8 @@ mod tests {
         assert_eq!(spec.copy.no_device, "No device");
         assert_eq!(spec.search_from, 8);
         assert_eq!(spec.test_ids.row, "composer-context-row");
+        assert_eq!(spec.test_ids.design, "composer-context-design");
+        assert_eq!(spec.copy.design_title, "Design system");
     }
 
     /// Every `cases` entry, and every value the fixture names is one we have.

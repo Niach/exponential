@@ -9,6 +9,7 @@ import {
   linkedSourceIssues,
   renderDiagnostics,
   resolveDesignSystem,
+  composerPick,
   validateDesignSystemDocument,
   type DefaultTarget,
   type DesignSystemDocument,
@@ -77,6 +78,10 @@ describe(`design-systems.json (#EXP-2328)`, () => {
     expect(
       resolveDesignSystem({ repository: repository as RepositoryOverride | null, teamDefault, systems: systems as Record<string, number> })
     ).toEqual(expected)
+  })
+
+  it.each(fixture.composerPick.pickCases)(`composer pick (#EXP-2772): $name`, ({ systems, teamDefault, repository, picked, expected }) => {
+    expect(composerPick({ systems, teamDefault, repository: repository as RepositoryOverride | null, picked })).toEqual(expected)
   })
 
   it.each(fixture.defaultCases)(`set default: $name`, ({ target, systems, expected }) => {

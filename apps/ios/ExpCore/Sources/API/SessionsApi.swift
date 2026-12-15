@@ -334,6 +334,16 @@ public final class SessionsApi: Sendable {
         return result.mcpServerIds
     }
 
+    /// #EXP-2772 (composer-context-row.json `design`): the session's design
+    /// system for its context row (its pin, else what its first brief will
+    /// pin); nil = none.
+    public func designSystem(accountId: String, sessionId: String) async throws -> SessionDesignSystem? {
+        let result: SessionDesignSystemResult = try await trpc.query(
+            accountId: accountId, path: "sessions.designSystem", input: SessionIdInput(sessionId: sessionId)
+        )
+        return result.designSystem
+    }
+
     /// #EXP-2370 (weekly-usage.json): the Exponential AI account's weekly
     /// figures for this session's composer; nil = nothing to draw.
     public func weeklyUsage(accountId: String, sessionId: String) async throws -> WeeklyUsageFeed? {
@@ -626,4 +636,21 @@ public final class PullRequestsApi: Sendable {
         )
         return result.files
     }
+}
+
+/// #EXP-2772: `sessions.designSystem`'s answer.
+public struct SessionDesignSystem: Decodable, Equatable, Sendable {
+    public let id: String
+    public let name: String
+    public let version: Int
+
+    public init(id: String, name: String, version: Int) {
+        self.id = id
+        self.name = name
+        self.version = version
+    }
+}
+
+struct SessionDesignSystemResult: Decodable {
+    let designSystem: SessionDesignSystem?
 }

@@ -586,6 +586,22 @@ impl SealingTransform {
 
     fn seal_show(&self, args: Value) -> Result<Value, String> {
         let input = ShowInput::parse(&args)?;
+        // #FEED-395 (waiting-cards.json WITHDRAW): no card to build. A keyed
+        // tree's reason would leave in clear (the server refuses one on a
+        // sealed card), so it stays here.
+        if input.withdraw.is_some() {
+            let mut args = args;
+            let clear = || match sealing::seal_body(&self.root_id, "") {
+                Ok(_) => false,
+                Err(err) => unsealed_into(&self.root_id, "exponential_show", &err).is_ok(),
+            };
+            if input.reason.is_some() && !clear() {
+                if let Some(obj) = args.as_object_mut() {
+                    obj.remove("reason");
+                }
+            }
+            return Ok(args);
+        }
         let card = build_show_card(&input)?;
         // Pictures still to upload ride the clear part as `{label}`: the
         // result's upload curls file each on that clear entry (addendum 4).
@@ -1809,7 +1825,12 @@ fn parse_question(item: &Value, at: &str) -> Result<QuestionInput, String> {
 pub struct ShowInput {
     pub surface: Option<Value>,
     pub title: Option<String>,
-    pub replace: Option<bool>,
+    /// `true` = the latest card, a string = that card's message id (the
+    /// server checks it).
+    pub replace: Option<Value>,
+    /// #FEED-344: the message id of the own waiting card to close.
+    pub withdraw: Option<String>,
+    pub reason: Option<String>,
     pub ask: Option<AskInput>,
     pub plan: Option<PlanInput>,
     pub pictures: Option<Vec<PictureInput>>,
@@ -1906,9 +1927,18 @@ fn parse_surface(value: Option<&Value>, path: &str) -> Result<Option<Value>, Str
     Ok(Some(surface.clone()))
 }
 
+/// Every argument an agent may pass `exponential_show`: the server's schema
+/// without the sealed ones this gateway writes (drift-gated below).
+const SHOW_KEYS: &[&str] = &["surface", "title", "replace", "withdraw", "reason", "ask", "plan", "pictures", "description", "result"];
+
 impl ShowInput {
     pub fn parse(args: &Value) -> Result<ShowInput, String> {
-        let obj = strict(args, "arguments", &["surface", "title", "replace", "ask", "plan", "pictures", "description", "result"])?;
+        let obj = strict(args, "arguments", SHOW_KEYS)?;
+        let replace = match obj.get("replace") {
+            None | Some(Value::Null) => None,
+            Some(value @ (Value::Bool(_) | Value::String(_))) => Some(value.clone()),
+            Some(_) => return Err("arguments.replace: expected a boolean or a card's messageId".to_string()),
+        };
         let surface = parse_surface(obj.get("surface"), "surface")?;
         let title = trimmed(opt_str(obj, "title", "arguments")?, "title", SURFACE_CARD_TITLE_MAX)?;
         let ask = match obj.get("ask") {
@@ -1996,7 +2026,9 @@ impl ShowInput {
         Ok(ShowInput {
             surface,
             title,
-            replace: opt_bool(obj, "replace", "arguments")?,
+            replace,
+            withdraw: opt_str(obj, "withdraw", "arguments")?,
+            reason: opt_str(obj, "reason", "arguments")?,
             ask,
             plan,
             pictures,
@@ -2758,6 +2790,12 @@ mod tests {
         assert_eq!(sent["listenerCopies"][0]["rootId"], "root-9");
         let copy = enet_core::sealed::open_body(sent["listenerCopies"][0]["body"].as_str().unwrap(), &|_| Some(listener_tree.secret));
         assert_eq!(copy.text.as_deref(), Some(ask.as_str()));
+        // #FEED-395: a message id in `replace` and a withdraw reach the
+        // server; a keyed tree's reason never leaves in clear.
+        call(&grant, SHOW_TOOL, json!({ "ask": { "question": "Again?", "options": [{ "label": "Yes" }] }, "replace": attachment }));
+        assert_eq!(calls_of(&server, SHOW_TOOL).pop().unwrap()["replace"], attachment);
+        call(&grant, SHOW_TOOL, json!({ "withdraw": attachment, "reason": "the secret plan moved on" }));
+        assert_eq!(calls_of(&server, SHOW_TOOL).pop().unwrap(), json!({ "withdraw": attachment }));
         // Pictures still to upload: sealed too, their labels clear so the
         // result's upload curls file each on its clear entry.
         call(&grant, SHOW_TOOL, json!({ "pictures": [{ "label": "web-a", "caption": "the dock" }], "title": "Shots" }));
@@ -3626,6 +3664,34 @@ mod tests {
         assert_eq!(build_show_card(&both).unwrap_err(), "Pass ask or plan, not both: one card per call.");
         assert!(ShowInput::parse(&json!({ "bogus": 1 })).unwrap_err().contains("unrecognized key \"bogus\""));
         assert!(ShowInput::parse(&json!({ "pictures": [{ "label": "web chats" }] })).is_err());
+        assert!(ShowInput::parse(&json!({ "replace": 1 })).is_err());
+    }
+
+    /// #FEED-395: the gateway refused `withdraw` because only the server's
+    /// schema had learnt it.
+    #[test]
+    fn show_takes_every_argument_the_server_offers() {
+        fn schemas<'a>(value: &'a Value, out: &mut Vec<&'a Map<String, Value>>) {
+            match value {
+                Value::Object(obj) => {
+                    if obj.get("name").and_then(Value::as_str) == Some(SHOW_TOOL) {
+                        out.extend(obj.get("inputSchema").and_then(|s| s.get("properties")).and_then(Value::as_object));
+                    }
+                    obj.values().for_each(|v| schemas(v, out));
+                }
+                Value::Array(items) => items.iter().for_each(|v| schemas(v, out)),
+                _ => {}
+            }
+        }
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../web/src/lib/emcp/__snapshots__/tool-surface.json");
+        let surface: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        let mut found = Vec::new();
+        schemas(&surface, &mut found);
+        assert!(!found.is_empty(), "no {SHOW_TOOL} in the tool surface");
+        let written_here = ["sealedCard", "kind", "askText", "listenerCopies"];
+        for key in found.iter().flat_map(|properties| properties.keys()) {
+            assert!(written_here.contains(&key.as_str()) || SHOW_KEYS.contains(&key.as_str()), "the gateway refuses `{key}`");
+        }
     }
 
     #[test]

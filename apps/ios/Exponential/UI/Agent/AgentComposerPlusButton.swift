@@ -44,6 +44,8 @@ struct AgentComposerPlusButton: View {
     /// #EXP-1661: the team's skills (synced), and their picker.
     @State private var skills: [SkillEntity] = []
     @State private var showSkillsPicker = false
+    /// #EXP-2772: the Design row's Select sheet.
+    @State private var showDesignPicker = false
 
     var body: some View {
         GlassComposerToolButton(AppIcons.uiAdd, accessibilityLabel: ComposerMenu.plusLabel) {
@@ -75,6 +77,7 @@ struct AgentComposerPlusButton: View {
         .background { effortPicker }
         .background { mcpPicker }
         .background { skillsPicker }
+        .background { designPicker }
         .photosPicker(
             isPresented: $showPhotoPicker,
             selection: $photoItems,
@@ -146,6 +149,7 @@ struct AgentComposerPlusButton: View {
         case .effort: showEffortPicker = true
         case .mcpServers: showMcpPicker = true
         case .skills: showSkillsPicker = true
+        case .designSystem: showDesignPicker = true
         // Issue and the runner submenus are pages of the sheet itself.
         case .implementIssue, .prompts, .teams, .device, .account, .model, .repository, .computerUse: break
         }
@@ -182,6 +186,24 @@ struct AgentComposerPlusButton: View {
             hideTrigger: true,
             trigger: { EmptyView() }
         )
+    }
+
+    /// #EXP-2772 (composer-menu.json `design-system`): THE genUI Select of
+    /// the team's published systems + None, its phone sheet titled
+    /// `Design system`; the pick = the new session's.
+    private var designPicker: some View {
+        let pick = model.designPick
+        return ComposerFieldSelect(
+            surfaceId: "composer-design-system",
+            title: DesignSystemPick.Copy.title,
+            options: pick.options.map { ComposerFieldSelect.Option(label: $0.label, value: $0.value) },
+            value: pick.value,
+            placeholder: pick.label,
+            open: $showDesignPicker,
+            hideTrigger: true
+        ) { model.designPicked = $0 }
+        .frame(width: 0, height: 0)
+        .accessibilityIdentifier("composer-design-system-select")
     }
 
     private func loadMcpServers() async {

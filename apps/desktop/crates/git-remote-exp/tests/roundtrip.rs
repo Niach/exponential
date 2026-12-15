@@ -260,6 +260,11 @@ fn clone_fetch_push_jobs_and_a_restored_backup() {
     let merged = squash["sha"].as_str().unwrap().to_string();
     // #EXP-1617: the PR's author, the job's identity as committer.
     assert_eq!(ok(&cache, &["log", "-1", "--format=%an <%ae>|%cn", &merged], &server.url), "Ada Lovelace <ada@example.com>|Exponential");
+    // #FEED-318: the same landing as a merge commit: both histories are its parents.
+    let kept = run(json!({ "op": "merge", "base": c3, "head": t1, "message": "Topic (#1)", "author": "Ada Lovelace <ada@example.com>" }));
+    let kept = kept["sha"].as_str().unwrap();
+    assert_eq!(ok(&cache, &["log", "-1", "--format=%P|%an|%cn", kept], &server.url), format!("{c3} {t1}|Ada Lovelace|Exponential"));
+    assert_eq!(ok(&cache, &["rev-parse", &format!("{kept}^{{tree}}")], &server.url), ok(&cache, &["rev-parse", &format!("{merged}^{{tree}}")], &server.url));
     // #EXP-1617: the merge train's batch, composed like the GitHub train: one
     // clean unit on main, the head's objects in the bucket, no ref moved.
     let packs_before = server.state.lock().unwrap().packs.len();

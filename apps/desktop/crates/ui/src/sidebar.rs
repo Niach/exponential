@@ -786,7 +786,7 @@ impl RailView {
             cx.observe(&collections.notifications, |_, _, cx| cx.notify()),
             // EXP-878: the conditional Drafts entry and its count.
             cx.observe(&collections.issue_drafts, |_, _, cx| cx.notify()),
-            // #EXP-1616: the Pull requests tree.
+            // #EXP-2171: the repository rows' checks rollup.
             cx.observe(&collections.pull_requests, |_, _, cx| cx.notify()),
             // #EXP-2172: the CI row's badge.
             cx.observe(&collections.ci_runs, |_, _, cx| cx.notify()),
@@ -1443,19 +1443,13 @@ mod tests {
         let scroll = painted(&surface, "scroll", cx);
         assert!(last.top() >= scroll.top() && f32::from(last.bottom()) <= f32::from(scroll.bottom()) + 0.5, "the last row is in view: {last:?} in {scroll:?}");
 
-        // The rows change under the scrolled list (a synced board, then a
-        // pull request): the list stays where the wheel left it.
+        // The rows change under the scrolled list (a synced board): the list stays where the wheel left it.
         let mut grown = input.clone();
         grown.teams[0].items.push(IdeItemInput { kind: "board".into(), id: "b40".into(), name: "Board 40".into(), icon: "ui-file".into(), ..Default::default() });
         cx.update(|_, cx| region.update(cx, |region, cx| region.show(grown.clone(), None, cx)));
         settle(cx);
         let (after_row, _, _) = extent(cx);
-        grown.repos = vec![uicore_model::ide::IdeRepoInput { id: "repo1".into(), name: "engine".into(), prs: vec![uicore_model::ide::IdePrInput { id: "p1".into(), identifier: "#1".into(), title: "Faster sync".into(), subtitle: "sync → main".into(), depth: 0, session: None }] }];
-        cx.update(|_, cx| region.update(cx, |region, cx| region.show(grown.clone(), None, cx)));
-        settle(cx);
-        let (after_pr, _, _) = extent(cx);
         assert!(after_row >= offset - 0.5, "a synced row keeps the scroll: {after_row} (was {offset})");
-        assert!(after_pr >= offset - 0.5, "a synced pull request keeps the scroll: {after_pr} (was {offset})");
     }
 
 

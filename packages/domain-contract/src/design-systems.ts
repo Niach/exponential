@@ -356,6 +356,61 @@ export function resolveDesignSystem(input: {
   return { source: `team`, designSystemId: teamDefault, version: published }
 }
 
+// ---------------------------------------------------------------------------
+// #EXP-2772: the composer's Design pick of a new session (`composerPick`)
+// ---------------------------------------------------------------------------
+
+export const DESIGN_PICK_NONE = fixture.composerPick.noneValue
+export const DESIGN_PICK_COPY = fixture.composerPick.copy
+
+export interface ComposerPickInput {
+  systems: readonly { id: string; name: string; publishedVersion: number }[]
+  teamDefault: string | null
+  repository: RepositoryOverride | null
+  /** The person's pick (a system id or `none`); null = untouched. */
+  picked: string | null
+}
+
+export interface ComposerPick {
+  visible: boolean
+  options: { value: string; label: string }[]
+  default: string
+  value: string
+  label: string
+  /** The start's `designSystemPick`; null = left out. */
+  send: string | null
+}
+
+/** `pickCases`: the + menu's Design row (options, value, what a start sends). */
+export function composerPick(input: ComposerPickInput): ComposerPick {
+  const published = input.systems
+    .filter((system) => system.publishedVersion >= 1)
+    .sort((a, b) => {
+      const byName = byKey(a.name.toLowerCase(), b.name.toLowerCase())
+      return byName !== 0 ? byName : byKey(a.id, b.id)
+    })
+  const options = [
+    ...published.map((system) => ({ value: system.id, label: system.name })),
+    { value: DESIGN_PICK_NONE, label: DESIGN_PICK_COPY.none },
+  ]
+  const resolved = resolveDesignSystem({
+    repository: input.repository,
+    teamDefault: input.teamDefault,
+    systems: Object.fromEntries(input.systems.map((system) => [system.id, system.publishedVersion])),
+  })
+  const fallback = resolved.source === `none` ? DESIGN_PICK_NONE : resolved.designSystemId
+  const defaultValue = options.some((option) => option.value === fallback) ? fallback : DESIGN_PICK_NONE
+  const value = input.picked !== null && options.some((option) => option.value === input.picked) ? input.picked : defaultValue
+  return {
+    visible: published.length > 0,
+    options,
+    default: defaultValue,
+    value,
+    label: options.find((option) => option.value === value)!.label,
+    send: value === defaultValue ? null : value,
+  }
+}
+
 export type DefaultTarget =
   | { scope: `team`; designSystemId: string | null }
   | { scope: `repository`; state: `inherit` | `none` }
@@ -382,7 +437,7 @@ export interface PinnedDesignSystem {
   id: string
   name: string
   version: number
-  source: `repository` | `team`
+  source: `repository` | `team` | `picked`
   document: DesignSystemDocument
 }
 

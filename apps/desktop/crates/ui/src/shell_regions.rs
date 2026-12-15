@@ -21,7 +21,7 @@ use gpui_component::{ActiveTheme as _, Icon, Sizable as _};
 use serde_json::{json, Value};
 use sync::Store;
 use domain::sidebar_folders::{sidebar_entries, sidebar_folder_name, sidebar_folder_open_key, sidebar_move, sidebar_ungroup, SidebarEntry, SidebarEntryKind, SidebarMove, SidebarSection, SidebarWrites};
-use uicore_model::ide::{IdeTabInput, ide_sidebar, IdeActiveInput, IdeCount, IdeDeviceInput, IdeItemInput, IdeLayoutEntry, IdePrInput, IdeRepoInput, IdeSidebarInput, IdeTeamInput, IdeTone};
+use uicore_model::ide::{IdeTabInput, ide_sidebar, IdeActiveInput, IdeCount, IdeDeviceInput, IdeItemInput, IdeLayoutEntry, IdeSidebarInput, IdeTeamInput, IdeTone};
 
 use crate::navigation::{self, active_board_id, navigate, resolved_screen, Navigation, Screen};
 use crate::settings::SettingsSection;
@@ -105,7 +105,7 @@ fn screen_key(screen: Option<&Screen>, active_board: Option<&str>, cx: &App) -> 
         Some(Screen::BoardIssues { board_id }) if board_id.is_empty() => format!("board:{}", active_board.unwrap_or_default()),
         Some(Screen::BoardIssues { board_id }) => format!("board:{board_id}"),
         // #EXP-1616: a repo page (Settings › Repositories › one repo) lights
-        // that repo's Pull requests rows.
+        // that repo's row.
         Some(Screen::Settings) => match crate::sidebar::any_settings_section(cx) {
             Some(crate::settings::SettingsSection::Repository(id)) => format!("repo:{id}"),
             _ => String::new(),
@@ -122,43 +122,6 @@ fn count_icon(label: Option<&str>, tone: &str) -> Value {
 /// `<tone>:<label>` back to THE count badge.
 fn parse_count(rest: &str) -> Option<crate::sidebar::RailBadge> {
     uicore_gpui::glyphs::parse_count(rest).map(|(count, tone)| crate::sidebar::RailBadge::Count(count, tone))
-}
-
-/// #EXP-1616: an Exponential (`ecode`) PR's repository name, read off its
-/// url (`<app>/t/<team>/repos/<name>/pulls/<n>`, `ecode-host.ts`): the
-/// repositories list is not synced, the PRs are.
-fn ecode_repo_name(url: &str) -> Option<&str> {
-    let (_, rest) = url.split_once("/t/")?;
-    let (_, rest) = rest.split_once("/repos/")?;
-    let (name, number) = rest.split_once("/pulls/")?;
-    (!name.is_empty() && !name.contains('/') && number.parse::<u64>().is_ok()).then_some(name)
-}
-
-/// #EXP-1616: the team's Exponential repositories by name, each with its
-/// live PR tree (`repo_pr_tree`, the repo page's).
-fn ecode_repos<'a>(team_id: &str, pulls: impl IntoIterator<Item = &'a domain::rows::PullRequestRow>, names: &HashMap<String, String>) -> Vec<IdeRepoInput> {
-    use domain::repo_page::{repo_pr_tree, RepoPr};
-    let mut repos: std::collections::BTreeMap<(String, String), Vec<RepoPr>> = std::collections::BTreeMap::new();
-    let mut sessions: HashMap<String, String> = HashMap::new();
-    for pull in pulls {
-        if pull.team_id.as_deref().is_some_and(|team| team != team_id) {
-            continue;
-        }
-        let (Some(repo), Some(name)) = (pull.repository_id.as_deref(), pull.url.as_deref().and_then(ecode_repo_name)) else { continue };
-        if let Some(root) = pull.root_session_id.as_deref() {
-            sessions.insert(pull.id.clone(), root.to_string());
-        }
-        let name = names.get(repo).map(String::as_str).unwrap_or(name);
-        repos.entry((name.to_string(), repo.to_string())).or_default().push(RepoPr::from_row(pull));
-    }
-    repos
-        .into_iter()
-        .map(|((name, id), prs)| IdeRepoInput {
-            id,
-            name,
-            prs: repo_pr_tree(&prs).into_iter().map(|row| IdePrInput { session: sessions.get(&row.id).cloned(), id: row.id, identifier: row.identifier, title: row.title, subtitle: row.subtitle, depth: row.depth }).collect(),
-        })
-        .collect()
 }
 
 /// #EXP-1832 / #EXP-2027: the member's synced layout of `team_id`'s ONE
@@ -474,12 +437,6 @@ fn gather_at(screen: Option<Screen>, board: Option<String>, getting_started: boo
         });
     }
     drop(teams_span);
-    {
-        let _span = tracing::trace_span!("rail.prs").entered();
-        // #EXP-2171: a synced repository names its row (the url carries its slug).
-        let names: HashMap<String, String> = collections.repositories.read(cx).iter().map(|repo| (repo.id.clone(), domain::sidebar_tree::repository_name(&repo.full_name).to_string())).collect();
-        input.repos = all_teams.iter().flat_map(|team| ecode_repos(&team.id, all_pulls.iter().copied(), &names)).collect();
-    }
     let _span = tracing::trace_span!("rail.active").entered();
     for (team, rows) in all_teams.iter().zip(live_roots) {
         debug_assert_eq!(team.id, rows.0);
@@ -600,8 +557,7 @@ fn shaped(input: &IdeSidebarInput, glyphs: &HashMap<String, Glyph>, extras: &Row
 /// #EXP-2555: the `selected` flags of `shown` (a [`shaped`] document) that
 /// `sidebar` (the fixture's rows for a new screen) flips, as pointers into
 /// `shown`; `None` when the rows differ by more than their flags (a row
-/// came, went or moved, or a Pull requests row's flag flipped: that tree is
-/// built into the document, not bound).
+/// came, went or moved).
 fn selection_flips(shown: &Value, sidebar: &uicore_model::ide::IdeSidebar) -> Option<Vec<(String, bool)>> {
     fn list<'a>(shown: &Value, path: &str, rows: impl ExactSizeIterator<Item = (&'a str, bool)>, out: &mut Vec<(String, bool)>) -> Option<()> {
         let have = shown.pointer(path)?.as_array()?;
@@ -640,11 +596,6 @@ fn selection_flips(shown: &Value, sidebar: &uicore_model::ide::IdeSidebar) -> Op
         tree.extend(sidebar.active.iter().map(|r| (format!("{ACTIVE_KEY}{}", r.id), r.selected)));
     }
     list(shown, "/tree", tree.iter().map(|(id, selected)| (id.as_str(), *selected)), &mut out)?;
-    // The Pull requests rows are host-built nodes: any flip there rebuilds them.
-    let prs = shown["prs"].as_array()?;
-    if prs.len() != sidebar.prs.len() || prs.iter().zip(&sidebar.prs).any(|(row, pr)| row["id"].as_str() != Some(pr.id.as_str()) || row["selected"].as_bool().unwrap_or(false) != pr.selected) {
-        return None;
-    }
     Some(out)
 }
 
@@ -725,41 +676,6 @@ fn tree_rows(input: &IdeSidebarInput, value: &Value, extras: &RowExtras) -> Vec<
     rows
 }
 
-/// #EXP-1616: the Pull requests tree's rows as nodes. A Row's `depth`
-/// never binds (the tree guides are computed against its siblings), so the
-/// host writes them into the document's `List{divided: false}` itself (the
-/// other sidebar sections' list: no dividers; `depth` indents).
-fn pr_tree_rows(prs: &Value) -> Vec<Value> {
-    prs.as_array()
-        .into_iter()
-        .flatten()
-        .enumerate()
-        .map(|(ix, row)| {
-            let mut props = json!({"title": row["title"], "depth": row["depth"], "density": "compact", "pressable": true, "selected": row["selected"]});
-            for key in ["identifier", "subtitle", "icon"] {
-                if !row[key].is_null() {
-                    props[key] = row[key].clone();
-                }
-            }
-            json!({"id": format!("ide_pr_{ix}"), "component": "Row", "props": props, "on": {"press": {"event": {"name": "ide_open", "context": {"kind": "repo", "id": row["repo"]}}}}})
-        })
-        .collect()
-}
-
-/// The document with `prs` as the `ide_prs_tree` List's rows.
-fn with_pr_tree(doc: &uicore_gpui::inline::Document, prs: &Value) -> Option<eui_core::types::NestedNode> {
-    fn fill(node: &mut Value, rows: &[Value]) -> bool {
-        if node["id"] == "ide_prs_tree" {
-            node["children"] = Value::Array(rows.to_vec());
-            return true;
-        }
-        node["children"].as_array_mut().into_iter().flatten().any(|child| fill(child, rows))
-            || node["slots"].as_object_mut().into_iter().flat_map(|slots| slots.values_mut()).any(|slot| fill(slot, rows))
-    }
-    let mut root = uicore_gpui::inline::root_json(doc)?;
-    fill(&mut root, &pr_tree_rows(prs)).then(|| serde_json::from_value(root).ok()).flatten()
-}
-
 /// The ids of the document's row templates (`ide_board_row`, …): a row's
 /// instance is `<template>.<key>`.
 fn row_templates(node: &Value, out: &mut Vec<String>) {
@@ -780,10 +696,8 @@ pub(crate) struct SidebarRegion {
     me: Rc<RefCell<Option<AccountFace>>>,
     footer_shown: Option<Value>,
     team_marks: Rc<RefCell<TeamMarks>>,
-    /// The mounted document, for the Pull requests tree's rows.
+    /// The mounted document.
     doc: uicore_gpui::inline::Document,
-    /// The `prs` the document's tree holds.
-    prs_built: Value,
     /// #PERF-31: a push from the rail's render (no notify: the frame shows it).
     in_render: bool,
     glyphs: Rc<RefCell<HashMap<String, Glyph>>>,
@@ -879,7 +793,6 @@ impl SidebarRegion {
                 footer_shown: None,
                 team_marks,
                 doc,
-                prs_built: json!([]),
                 in_render: false,
                 glyphs,
                 input: IdeSidebarInput::default(),
@@ -966,8 +879,7 @@ impl SidebarRegion {
 
     /// #EXP-2555: the rows whose `selected` flag the screen just flipped, as
     /// (pointer under `/shell/ide`, flag); `None` = more than the flags
-    /// moved (a row came or went, a Pull requests row lit, Getting started,
-    /// a folder edit) and the rows need a whole [`Self::push`].
+    /// moved (a row came or went, Getting started, a folder edit) and the rows need a whole [`Self::push`].
     fn flipped_rows(&self) -> Option<Vec<(String, bool)>> {
         if self.focus_pending || *self.editing.borrow() != self.input.editing_folder {
             return None;
@@ -1215,17 +1127,6 @@ impl SidebarRegion {
         }
         self.shown = Some(value.clone());
         let _span = tracing::trace_span!("rail.push").entered();
-        if value["prs"] != self.prs_built {
-            self.prs_built = value["prs"].clone();
-            if let Some(tree) = with_pr_tree(&self.doc, &self.prs_built) {
-                self.view.update(cx, |view, cx| {
-                    let outcome = view.set_nested(tree, cx);
-                    if !outcome.issues.is_empty() {
-                        tracing::warn!("the sidebar's Pull requests tree: {:?}", outcome.issues);
-                    }
-                });
-            }
-        }
         #[cfg(test)]
         {
             self.data_writes += 1;
@@ -1448,9 +1349,7 @@ fn open_row(kind: &str, id: String, window: &mut Window, cx: &mut App) {
         // #EXP-2027: a placed session opens its chat.
         "session" => navigate(window, cx, navigation::session_screen_for(&id, cx)),
         "active" => navigation::navigate_from_live_rail(window, cx, Screen::Chat { session_id: id }),
-        // #EXP-1616: a Pull requests row opens its repository's page (in its
-        // team's settings).
-        "repo" | "repository" => open_repository(&id, None, window, cx),
+        "repository" => open_repository(&id, None, window, cx),
         "settings" => navigation::open_settings(window, cx, None),
         _ => {}
     }
@@ -2886,61 +2785,6 @@ mod tests {
         assert!(parse_count("amber:3").is_none());
     }
 
-    /// #EXP-1616: only eCode PRs (their url) of the team make the tree.
-    #[test]
-    fn the_pr_tree_reads_ecode_prs_off_their_url() {
-        assert_eq!(ecode_repo_name("https://exponential.at/t/acme/repos/engine/pulls/12"), Some("engine"));
-        assert_eq!(ecode_repo_name("https://github.com/acme/engine/pull/12"), None);
-        assert_eq!(ecode_repo_name("https://exponential.at/t/acme/repos/engine/pulls/x"), None);
-        let pull = |id: &str, team: &str, url: &str, number: i64, head: &str, base: &str| {
-            serde_json::from_value::<domain::rows::PullRequestRow>(json!({
-                "id": id, "team_id": team, "repository_id": "r1", "url": url, "number": number, "title": id, "head": head, "base": base, "state": "open",
-            }))
-            .unwrap()
-        };
-        let url = |n: i64| format!("https://exponential.at/t/acme/repos/engine/pulls/{n}");
-        let pulls = vec![
-            pull("p1", "t1", &url(1), 1, "sync", "main"),
-            pull("p2", "t1", &url(2), 2, "sync-tests", "sync"),
-            pull("gh", "t1", "https://github.com/acme/engine/pull/3", 3, "x", "main"),
-            pull("other", "t2", &url(4), 4, "y", "main"),
-        ];
-        let repos = ecode_repos("t1", &pulls, &HashMap::new());
-        assert_eq!(repos.len(), 1);
-        assert_eq!(repos[0].name, "engine");
-        let rows: Vec<(&str, usize, &str)> = repos[0].prs.iter().map(|p| (p.identifier.as_str(), p.depth, p.subtitle.as_str())).collect();
-        assert_eq!(rows, vec![("#1", 0, "sync → main"), ("#2", 1, "sync-tests → sync")]);
-    }
-
-    /// #EXP-1616: the tree's rows land in the document's Section{tree}.
-    #[test]
-    fn the_pr_tree_fills_its_section() {
-        let doc = uicore_gpui::inline::document(uicore_docs::doc("sidebar").expect("the sidebar"));
-        let input = IdeSidebarInput {
-            repos: vec![IdeRepoInput { id: "r1".into(), name: "engine".into(), prs: vec![IdePrInput { id: "p1".into(), identifier: "#1".into(), title: "Sync".into(), subtitle: "sync → main".into(), depth: 0, session: None }] }],
-            ..Default::default()
-        };
-        let value = shaped(&input, &HashMap::new(), &RowExtras::default());
-        let tree = serde_json::to_value(with_pr_tree(&doc, &value["prs"]).expect("the tree")).unwrap();
-        fn find<'a>(node: &'a Value, id: &str) -> Option<&'a Value> {
-            if node["id"] == id {
-                return Some(node);
-            }
-            node["children"].as_array().into_iter().flatten().chain(node["slots"].as_object().into_iter().flat_map(|slots| slots.values())).find_map(|c| find(c, id))
-        }
-        let section = find(&tree, "ide_prs_tree").expect("the list");
-        assert_eq!(section["component"], "List");
-        assert_eq!(section["props"]["divided"], false);
-        let rows = section["children"].as_array().unwrap();
-        assert_eq!(rows.len(), 2);
-        assert_eq!(rows[0]["props"]["title"], "engine");
-        assert_eq!(rows[0]["props"]["depth"], 0);
-        assert_eq!(rows[1]["props"]["identifier"], "#1");
-        assert_eq!(rows[1]["props"]["subtitle"], "sync → main");
-        assert_eq!(rows[1]["props"]["depth"], 1);
-        assert_eq!(rows[1]["on"]["press"]["event"]["context"], json!({"kind": "repo", "id": "r1"}));
-    }
-
     fn find_node<'a>(node: &'a Value, id: &str) -> Option<&'a Value> {
         if node["id"] == id {
             return Some(node);
@@ -3029,8 +2873,7 @@ mod tests {
 
     /// #EXP-2555: a screen change written as its flipped `selected` flags
     /// alone gives the rows a whole reshape gives; one that moves more than
-    /// the flags (a row comes or goes, a Pull requests row lights) asks for
-    /// the reshape.
+    /// the flags (a row comes or goes) asks for the reshape.
     #[test]
     fn selection_flips_equal_a_whole_reshape() {
         let item = |kind: &str, id: &str| IdeItemInput { kind: kind.into(), id: id.into(), name: id.into(), icon: String::new(), session_ids: if kind == "session" { vec![format!("{id}-child")] } else { Vec::new() }, ..Default::default() };
@@ -3045,14 +2888,13 @@ mod tests {
             teams: vec![team("t1", true), team("t2", true), team("t3", false)],
             active: vec![IdeActiveInput { id: "c1".into(), title: "Chat".into(), icon: String::new(), session_ids: vec!["c1x".into()], team_mark: None, team: Some("t1".into()) }],
             assistant: Some(uicore_model::ide::IdeAssistantInput { id: "as1".into(), name: "Bro".into(), unread: 0, needs_you: false }),
-            repos: vec![IdeRepoInput { id: "rp".into(), name: "rp".into(), prs: vec![IdePrInput { id: "pr1".into(), identifier: "#1".into(), title: "One".into(), subtitle: "a → b".into(), depth: 0, session: Some("prchat".into()) }] }],
             drafts: 0,
             needs_you: 0,
             ..Default::default()
         };
         let screens = [
             "home", "chats", "ci", "drafts", "needs-you", "board:t1b1", "board:t2b1", "board:b2", "board:t3b1", "agent:t1a1", "agent:as1", "chat:t1s1", "session:t2s1-child", "chat:c1", "session:c1x",
-            "repo:t1r1", "repo:rp", "chat:prchat", "device:d1", "device-settings:d1", "settings",
+            "repo:t1r1", "device:d1", "device-settings:d1", "settings",
         ];
         let extras = RowExtras::default();
         let mut quick = 0;
@@ -3062,7 +2904,7 @@ mod tests {
                 let next = IdeSidebarInput { screen: to.into(), ..input.clone() };
                 let whole = shaped(&next, &HashMap::new(), &extras);
                 let Some(flips) = selection_flips(&shown, &ide_sidebar(&next)) else {
-                    let moved = [from, to].iter().any(|s| matches!(*s, "drafts" | "needs-you" | "repo:rp" | "chat:prchat"));
+                    let moved = [from, to].iter().any(|s| matches!(*s, "drafts" | "needs-you"));
                     assert!(moved, "{from} → {to}: only flags moved, yet a whole reshape");
                     continue;
                 };

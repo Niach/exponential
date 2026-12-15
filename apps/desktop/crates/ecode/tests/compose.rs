@@ -11,7 +11,7 @@ use std::sync::Mutex;
 use ecode::compose::{compose, compose_with, ComposeInput, ComposeResult};
 use ecode::core::changelog_shapes::{rust_changelog, web_changelog};
 use ecode::core::{
-    Against, LockManifests, LockfilePolicy, ResolveRule, ResolveStrategy, TrainChecksMode, TrainCi, TrainMode, TrainPipelinePr,
+    Against, LockManifests, LockfilePolicy, ResolveRule, ResolveStrategy, TrainChecksMode, TrainCi, TrainMergeMethod, TrainMode, TrainPipelinePr,
     TrainPipelineUnit, TrainRepoConfig, TrainUnitOutcome, UnitOutcome,
 };
 use serde_json::{json, Value};
@@ -120,7 +120,7 @@ fn pr(number: u64, head_sha: &str) -> TrainPipelinePr {
 }
 
 fn unit(prs: Vec<TrainPipelinePr>) -> TrainPipelineUnit {
-    TrainPipelineUnit { prs, tested_sha: None }
+    TrainPipelineUnit { prs, tested_sha: None, method: None }
 }
 
 fn one(number: u64, head: &str) -> TrainPipelineUnit {
@@ -152,6 +152,7 @@ fn policy() -> TrainRepoConfig {
         ],
         lockfiles: None,
         drift: None,
+        merge: None,
     }
 }
 
@@ -355,6 +356,29 @@ fn squashes_every_pr_in_order_with_its_title_a_stack_bottom_first() {
 }
 
 #[test]
+fn feed318_a_merge_unit_is_one_merge_commit_that_keeps_the_heads_own_commits() {
+    if skip() { return }
+    let r = Repo::new(&[("a.txt", "a\n"), ("b.txt", "b\n")], Some(&policy()));
+    let main = r.branch(&[("b.txt", Some("hotfix\n"))]);
+    let dev1 = r.branch(&[("a.txt", Some("a1\n"))]);
+    let dev2 = r.branch_from(&[("a.txt", Some("a2\n"))], &dev1);
+    let release = TrainPipelineUnit { method: Some(TrainMergeMethod::Merge), ..one(594, &dev2) };
+    let outcome = r.compose(&main, TrainMode::Test, vec![release.clone()]).outcome;
+    assert_eq!(outcome.units[0].method, Some(TrainMergeMethod::Merge));
+    let head = outcome.head.unwrap();
+    assert_eq!(must(&r.dir, &["log", "-1", "--format=%P|%s", &head]), format!("{main} {dev2}|EXP-594: change (#594)"));
+    assert_eq!(must(&r.dir, &["rev-list", "--count", &format!("{head}..{dev2}")]), "0");
+    assert_eq!((r.read("a.txt"), r.read("b.txt")), ("a2\n".into(), "hotfix\n".into()));
+
+    // The head's tree already squashed onto the base: the merge commit still joins the histories.
+    let squashed = r.compose(&main, TrainMode::Test, vec![one(594, &dev2)]).outcome.head.unwrap();
+    let joined = r.compose(&squashed, TrainMode::Test, vec![release.clone()]).outcome.head.unwrap();
+    assert_eq!(must(&r.dir, &["log", "-1", "--format=%P", &joined]), format!("{squashed} {dev2}"));
+    // A head the base contains adds nothing.
+    assert_eq!(r.compose(&head, TrainMode::Test, vec![release]).outcome.head.unwrap(), head);
+}
+
+#[test]
 fn each_squash_is_authored_by_its_pr_author() {
     // Not in compose.test.ts: the `author` field compose.ts passes as --author.
     if skip() { return }
@@ -552,7 +576,7 @@ fn a_lone_unit_tested_on_this_base_is_proven_merge_now_is_untested() {
     if skip() { return }
     let r = Repo::new(&[("a.txt", "a\n")], Some(&policy()));
     let a = r.branch(&[("a.txt", Some("a1\n"))]);
-    let tested = |sha: &str| TrainPipelineUnit { prs: vec![pr(1, &a)], tested_sha: Some(sha.into()) };
+    let tested = |sha: &str| TrainPipelineUnit { prs: vec![pr(1, &a)], tested_sha: Some(sha.into()), method: None };
     let proven = r.compose(&r.base, TrainMode::Test, vec![tested(&a)]);
     assert_eq!((proven.outcome.checks, proven.dispatch), (TrainChecksMode::Proven, vec![]));
     let stale = r.branch(&[("a.txt", Some("a1\n")), ("z.txt", Some("older base\n"))]);

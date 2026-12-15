@@ -107,7 +107,7 @@ export async function composeSessionBrief(sessionId: string): Promise<{
    *  session pinned at its first brief (null = none). Its `## Design
    *  system` section already rides `teamPrompt`, so every launcher (old
    *  ones too) stacks it under the runbook; this is the reference. */
-  designSystem: { id: string; name: string; version: number; source: `repository` | `team` } | null
+  designSystem: { id: string; name: string; version: number; source: `repository` | `team` | `picked` } | null
 }> {
   const [session] = await db.select().from(sessions).where(eq(sessions.id, sessionId)).limit(1)
   if (!session) throw new TRPCError({ code: `NOT_FOUND`, message: `Session not found` })

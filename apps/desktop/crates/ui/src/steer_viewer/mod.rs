@@ -690,6 +690,11 @@ pub(crate) struct SteerSessionView {
     /// [`MCP_LOAD_ATTEMPTS`] tries).
     mcp: Option<SessionMcp>,
     mcp_requested: bool,
+    /// #EXP-2772 (composer-context-row.json `design`): the session's design
+    /// system (`sessions.designSystem`), loaded once; `None` = not (yet) or
+    /// none.
+    design_system: Option<api::session_device::SessionDesignSystem>,
+    design_requested: bool,
     mcp_attempts: u8,
     /// #EXP-1793 (composer-menu.json `mcpPick`): an agent chat's "+" ›
     /// MCP servers pick while it differs from the conversation's (the

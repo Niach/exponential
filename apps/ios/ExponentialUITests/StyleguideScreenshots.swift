@@ -47,7 +47,7 @@ import XCTest
 ///   sg_install-approval · sg_install-waiting (#EXP-1950) ·
 ///   sg_new-composer-issue · sg_new-composer-assistant · sg_new-composer-agent ·
 ///   sg_new-composer-device · sg_new-composer-teams · sg_new-composer-context (#EXP-2696) ·
-///   sg_new-composer-plus · sg_session-composer (#EXP-2763)
+///   sg_new-composer-plus · sg_session-composer (#EXP-2763) · sg_new-composer-design (#EXP-2772)
 ///
 /// EXP-1295 (Chats v2) repointed the shots whose screens left (Reviews,
 /// the work faces, the Recent sheet, the builtin actions, the action page)
@@ -1433,6 +1433,8 @@ final class StyleguideScreenshots: XCTestCase {
         // #EXP-2696: THE New composer (new-composer.json), its specimen pages.
         "new-composer-issue", "new-composer-assistant", "new-composer-agent", "new-composer-device",
         "new-composer-teams", "new-composer-context", "new-composer-plus",
+        // #EXP-2772: the device tab's + with its Design row.
+        "new-composer-design",
         // #EXP-2763: an existing chat's composer (no team pick).
         "session-composer",
     ]
@@ -1606,6 +1608,13 @@ final class StyleguideScreenshots: XCTestCase {
             // #EXP-2763: the + sheet at its root, the Team row first.
             expect(anyElement(app, identified: "composer-menu-team"), within: Wait.nav, "The + menu drew no Team row")
             snapshot("sg_new-composer-plus", settle: 2)
+        case "new-composer-design":
+            // #EXP-2772: the + on the device tab, `Design` · Acme ›.
+            expect(
+                anyElement(app, identified: "agent-composer-menu-design-system"), within: Wait.nav,
+                "The + menu drew no Design row"
+            )
+            snapshot("sg_new-composer-design", settle: 2)
         default:
             expect(anyElement(app, identified: "new-composer-context-picker"), within: Wait.nav, "The Context page never opened")
             snapshot("sg_new-composer-context", settle: 2)

@@ -98,6 +98,7 @@ const PINNED_RECIPES = [
   `typeIssueRef`,
   `openComposerMenuTemporary`,
   `openNewComposerPlus`,
+  `openNewComposerDesign`,
   `typeSessionComposerDraft`,
   `openComposerSkillsMenu`,
   `openComposerTeamsMenu`,

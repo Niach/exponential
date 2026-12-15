@@ -45,6 +45,7 @@ import {
   trainRun,
   trainRef,
   trainChecksMode,
+  trainMergeMethod,
   trainVerdict,
   type PrMergeState,
   type TeamMergeMode,
@@ -101,6 +102,10 @@ describe(`merge-train fixture`, () => {
   })
   it.each(fixture.pipeline.checksModes)(`pipeline checks: $name`, ({ input, expected }) => {
     expect(trainChecksMode(input as never)).toBe(expected as never)
+  })
+  it.each(fixture.pipeline.mergeMethods)(`merge method: $name`, ({ config, base, expected }) => {
+    if (expected === `error`) expect(() => trainMergeMethod(config, base)).toThrow(`merge:`)
+    else expect(trainMergeMethod(config, base)).toBe(expected as never)
   })
   it.each(fixture.pipeline.retry.cases)(`retry: $name`, ({ input, expected }) => {
     expect(trainRetry(input as never)).toBe(expected as never)

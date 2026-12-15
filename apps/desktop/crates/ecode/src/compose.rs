@@ -4,7 +4,8 @@
 //! like the GitHub one, generated-file resolver rules included. Generic: it
 //! knows git and the repo's `.exponential/merge-train.json`, nothing of a
 //! forge. From `base_sha`, each PR of each unit in queue order is
-//! squash-merged onto the train tip; conflicted paths go through the repo's
+//! squash-merged onto the train tip (a `method: merge` unit: as a merge commit
+//! that keeps the head's history, #FEED-318); conflicted paths go through the repo's
 //! resolver rules; a unit that cannot be resolved is dropped whole (the tip
 //! resets to before it) and composing goes on.
 //!
@@ -19,7 +20,7 @@ use std::process::Command;
 
 use ecode_core::{
     file_number, json_sum, json_union, lockfile_duplicates, prepend_union, resolve_conflicts, rule_of, same_contents, stale_rules, train_checks_mode, train_glob_match,
-    Against, ChecksModeInput, ResolveStrategy, ResolveVerdict, TrainChecksMode, TrainMode, TrainPipelineOutcome, TrainPipelineUnit,
+    Against, ChecksModeInput, ResolveStrategy, ResolveVerdict, TrainChecksMode, TrainMergeMethod, TrainMode, TrainPipelineOutcome, TrainPipelineUnit,
     TrainRepoConfig, TrainUnitOutcome, UnitOutcome,
 };
 
@@ -193,6 +194,7 @@ pub fn compose_with(dir: &Path, input: &ComposeInput, run: RunCommand<'_>) -> Re
                 resolved,
                 against: None,
                 drifted: (!drifted.is_empty()).then_some(drifted),
+                method: unit.method.filter(|m| *m == TrainMergeMethod::Merge),
             }),
             Err(Fail::Error(err)) => return Err(err),
             Err(Fail::Conflict(files)) => {
@@ -211,6 +213,7 @@ pub fn compose_with(dir: &Path, input: &ComposeInput, run: RunCommand<'_>) -> Re
                     resolved: vec![],
                     against: alone.then_some(Against::Batch),
                     drifted: None,
+                    method: None,
                 });
             }
         }
@@ -277,15 +280,15 @@ impl Engine<'_> {
         (self.run)(&setup, &self.git.dir)
     }
 
-    /// Every PR of the unit squashed and committed: → the rule names
+    /// Every PR of the unit squashed (or merged) and committed: → the rule names
     /// applied + the drifted lockfiles.
     fn compose_unit(&mut self, unit: &TrainPipelineUnit) -> Step<(Vec<String>, Vec<String>)> {
         let (mut resolved, mut drifted) = (vec![], vec![]);
         for pr in &unit.prs {
-            let (r, d) = self.squash(&pr.head_sha)?;
+            let (r, d) = self.apply(&pr.head_sha, unit.method.unwrap_or_default())?;
             resolved.extend(r);
             drifted.extend(d);
-            if self.git.run(&["diff", "--cached", "--quiet"])?.ok {
+            if !self.pending_commit()? {
                 continue; // already in the base
             }
             let message = format!("{} (#{})", pr.title, pr.number);
@@ -298,14 +301,14 @@ impl Engine<'_> {
         Ok((uniq(resolved), uniq(drifted)))
     }
 
-    /// #EXP-1711: the unit squashed onto the bare base, thrown away after.
+    /// #EXP-1711: the unit composed onto the bare base, thrown away after.
     fn composes_alone(&mut self, base: &str, unit: &TrainPipelineUnit) -> Result<bool> {
         self.git.must(&["checkout", "--quiet", "--detach", base])?;
         self.git.must(&["reset", "--quiet", "--hard", base])?;
         let attempt = (|| -> Step<bool> {
             for pr in &unit.prs {
-                self.squash(&pr.head_sha)?;
-                if self.git.run(&["diff", "--cached", "--quiet"])?.ok {
+                self.apply(&pr.head_sha, unit.method.unwrap_or_default())?;
+                if !self.pending_commit()? {
                     continue;
                 }
                 self.git.must(&["commit", "--quiet", "--no-verify", "-m", &format!("probe #{}", pr.number)])?;
@@ -331,15 +334,23 @@ impl Engine<'_> {
         Ok(t.ok && t.out.trim() == self.git.must(&["rev-parse", &format!("{head}^{{tree}}")])?)
     }
 
-    /// Squash one head onto the tip, resolving generated files.
-    fn squash(&mut self, head: &str) -> Step<(Vec<String>, Vec<String>)> {
+    /// Whether the applied head has something to commit: a change, or (a
+    /// merge, #FEED-318) history the tip lacks, even when its tree is there.
+    fn pending_commit(&self) -> Result<bool> {
+        Ok(self.git.run(&["rev-parse", "--verify", "--quiet", "MERGE_HEAD"])?.ok || !self.git.run(&["diff", "--cached", "--quiet"])?.ok)
+    }
+
+    /// Squash (or merge) one head onto the tip, uncommitted, resolving
+    /// generated files.
+    fn apply(&mut self, head: &str, method: TrainMergeMethod) -> Step<(Vec<String>, Vec<String>)> {
         let git = &self.git;
         let tip = git.must(&["rev-parse", "HEAD"])?;
-        let merge = git.command(&["merge", "--squash", "--no-commit", head]).output()?;
+        let how = if method == TrainMergeMethod::Merge { "--no-ff" } else { "--squash" };
+        let merge = git.command(&["merge", how, "--no-commit", head]).output()?;
         let conflicted = git.lines(&["diff", "--name-only", "--diff-filter=U"])?;
         if !merge.success && conflicted.is_empty() {
             let detail = if merge.stderr.trim().is_empty() { merge.stdout } else { merge.stderr };
-            return Err(Fail::Error(Error::git(format!("git merge --squash {head}"), detail.trim())));
+            return Err(Fail::Error(Error::git(format!("git merge {how} {head}"), detail.trim())));
         }
         // A regenerate/renumber rule BOTH the train and this unit touched (a
         // claimed path or one of its `inputs`, #EXP-2580) is stale even when

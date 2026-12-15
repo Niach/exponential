@@ -318,6 +318,11 @@ internal fun SessionComposer(
     // #FEED-316: an agent chat's Computer use = the next send's pick.
     val agentComputerUse by viewModel.agentComputerUse.collectAsStateWithLifecycle()
     val menuSurface = if (agentChat) com.exponential.app.domain.ComposerMenuSurface.Agent else surface
+    // #EXP-2772 (composer-context-row.json `design`): a session's (not an
+    // agent chat's, not an app editor's) design system leads its row.
+    val designShown = menuSurface == com.exponential.app.domain.ComposerMenuSurface.Session && deviceMenu == null
+    LaunchedEffect(designShown) { if (designShown) viewModel.loadDesignSystem() }
+    val sessionDesignSystem by viewModel.designSystem.collectAsStateWithLifecycle()
     // #ERR-45: one option per issue of the chat teams, built once per synced
     // read, never per recomposition (every keystroke recomposes the composer).
     val issueOptions = remember(issueRefCandidates) { issueRefCandidates.map(::issueOption) }
@@ -342,6 +347,7 @@ internal fun SessionComposer(
         prompts = promptRows,
         onPickPrompt = { prompt -> viewModel.insertPrompt(prompt.id, at = promptCaret[0] to promptCaret[1]) },
         account = composerAccount,
+        designSystem = sessionDesignSystem.takeIf { designShown },
         teams = teamsPickState?.let { state ->
             com.exponential.app.ui.agent.TeamsPickBinding(
                 state.teams,

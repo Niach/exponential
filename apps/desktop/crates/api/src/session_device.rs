@@ -151,6 +151,32 @@ pub fn skill_picks(trpc: &TrpcClient, session_id: &str) -> Result<Vec<String>, A
     Ok(ids)
 }
 
+/// #EXP-2772: a session's design system as its context row names it.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionDesignSystem {
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub version: i64,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct DesignSystemOutput {
+    #[serde(default)]
+    design_system: Option<SessionDesignSystem>,
+}
+
+/// #EXP-2772 (composer-context-row.json `design`): `sessions.designSystem`
+/// — query, the session's design system (its pin, else what its first
+/// brief pins); `None` = none.
+pub fn design_system(trpc: &TrpcClient, session_id: &str) -> Result<Option<SessionDesignSystem>, ApiError> {
+    let output: DesignSystemOutput = trpc.query_with_input("sessions.designSystem", &SessionIdInput { session_id })?;
+    Ok(output.design_system)
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct ClaimInput<'a> {

@@ -16,6 +16,8 @@ public enum ComposerContextRow {
         public static let noDevice = "No device"
         public static let chooseDevice = "Choose device"
         public static let chooseAccount = "Choose account"
+        /// #EXP-2772: the session's design system (the read-only `design` value).
+        public static let designTitle = "Design system"
     }
 
     /// Fixture `testIds`.
@@ -24,6 +26,13 @@ public enum ComposerContextRow {
         public static let start = "composer-context-start"
         public static let device = "composer-context-device"
         public static let account = "composer-context-account"
+        public static let design = "composer-context-design"
+    }
+
+    /// #EXP-2772 (`design`): the read-only design value's accessibility
+    /// name, `copy.designTitle: <name> v<version>`.
+    public static func designName(name: String, version: Int) -> String {
+        "\(Copy.designTitle): \(name) v\(version)"
     }
 
     /// Fixture `searchFrom`.

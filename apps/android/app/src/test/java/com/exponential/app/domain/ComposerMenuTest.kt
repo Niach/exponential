@@ -89,6 +89,7 @@ class ComposerMenuTest {
                     prompts = b("prompts"),
                     assistant = b("assistant"),
                     teams = b("teams"),
+                    designSystems = b("designSystems"),
                 ),
             )
             assertEquals(

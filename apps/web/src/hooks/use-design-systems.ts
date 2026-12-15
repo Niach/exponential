@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react"
 import { and, eq, isNull, useLiveQuery } from "@tanstack/react-db"
-import type { DesignSystemDocument } from "@exp/domain-contract/design-systems"
+import { composerPick, type DesignSystemDocument, type RepositoryOverride } from "@exp/domain-contract/design-systems"
 import { listRows, type DesignSystemVersionPick } from "@exp/domain-contract/design-system-pages"
 import { designSystemCollection, designSystemDefaultCollection, designSystemVersionCollection } from "@/lib/collections"
 import { trpc } from "@/lib/trpc-client"
@@ -100,4 +100,60 @@ export function useDesignSystemDocument(system: DesignSystemRow | null, version:
   if (version === `draft`) return { document: system.draft as DesignSystemDocument | null, loading: false, failed: false }
   if (!fetched || fetched.key !== key) return { document: null, loading: true, failed: false }
   return { document: fetched.document, loading: false, failed: fetched.failed }
+}
+
+/** #EXP-2772 (design-systems.json `composerPick`): the New composer's Design
+ *  pick of a new session: the team's published systems + None, opening on
+ *  the repository's or team's default; `pick.send` = the start's
+ *  `designSystemPick` (null = left out). A team change resets the pick. */
+export function useComposerDesignPick(teamId: string | null | undefined, repositoryId: string | null | undefined) {
+  const { systems } = useDesignSystems(teamId)
+  const teamDefault = useTeamDefaultDesignSystem(teamId)
+  const { data: overrideRows } = useLiveQuery((query) =>
+    repositoryId
+      ? query.from({ d: designSystemDefaultCollection }).where(({ d }) => eq(d.repositoryId, repositoryId))
+      : undefined
+  )
+  const { data: pinnedVersions } = useLiveQuery((query) => {
+    const override = overrideRows?.[0] as { versionId?: string | null } | undefined
+    return override?.versionId
+      ? query.from({ v: designSystemVersionCollection }).where(({ v }) => eq(v.id, override.versionId!))
+      : undefined
+  })
+  const [picked, setPickedState] = useState<{ teamId: string | null | undefined; value: string } | null>(null)
+  const override = overrideRows?.[0] as { state: string; designSystemId: string | null } | undefined
+  const pinned = pinnedVersions?.[0] as { number: number } | undefined
+  const repository: RepositoryOverride | null = !override
+    ? null
+    : override.state === `none`
+      ? { state: `none` }
+      : override.state === `pinned`
+        ? { state: `pinned`, designSystemId: override.designSystemId ?? ``, version: pinned?.number ?? 0 }
+        : { state: `inherit` }
+  const pick = composerPick({
+    systems,
+    teamDefault,
+    repository,
+    picked: picked && picked.teamId === teamId ? picked.value : null,
+  })
+  return { pick, setPicked: (value: string) => setPickedState({ teamId, value }) }
+}
+
+/** #EXP-2772 (composer-context-row.json `design`): a session's design
+ *  system for its context row (tRPC `sessions.designSystem`; null = none or
+ *  not readable). */
+export function useSessionDesignSystem(sessionId: string | null | undefined, enabled = true) {
+  const [state, setState] = useState<{ sessionId: string; designSystem: { id: string; name: string; version: number } | null } | null>(null)
+  useEffect(() => {
+    if (!enabled || !sessionId) return
+    let active = true
+    trpc.sessions.designSystem
+      .query({ sessionId }, SKIP_ERROR_TOAST)
+      .then((result) => active && setState({ sessionId, designSystem: result.designSystem }))
+      .catch(() => undefined)
+    return () => {
+      active = false
+    }
+  }, [enabled, sessionId])
+  return enabled && state && state.sessionId === sessionId ? state.designSystem : null
 }

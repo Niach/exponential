@@ -468,6 +468,20 @@ impl LocalRepo {
     /// merge train's squash does); `None` = this repo's identity. The
     /// committer stays this repo's identity.
     pub fn squash_commit_by(&self, base: &str, head: &str, message: &str, author: Option<&Identity>) -> Result<String> {
+        self.land_commit(base, head, message, author, false)
+    }
+
+    /// #FEED-318: [`Self::squash_commit_by`] as a merge commit: its parents
+    /// are `base` and `head`, so the base keeps the head's own commits.
+    /// Refuses a `head` that `base` already contains.
+    pub fn merge_commit_by(&self, base: &str, head: &str, message: &str, author: Option<&Identity>) -> Result<String> {
+        if self.is_ancestor(head, base)? {
+            return Err(Error::Invalid(format!("{head} is already in {base}: nothing to merge")));
+        }
+        self.land_commit(base, head, message, author, true)
+    }
+
+    fn land_commit(&self, base: &str, head: &str, message: &str, author: Option<&Identity>, keep_history: bool) -> Result<String> {
         let (base, head) = (self.commit_id(base)?.to_string(), self.commit_id(head)?.to_string());
         let mut merge = self.git().args(["merge-tree", "--write-tree", "--no-messages"]);
         merge = match self.merge_base(&base, &head)? {
@@ -483,7 +497,11 @@ impl LocalRepo {
         if let Some(author) = author {
             commit = commit.env("GIT_AUTHOR_NAME", &author.name).env("GIT_AUTHOR_EMAIL", &author.email);
         }
-        let sha = commit.args(["commit-tree", &tree, "-p", &base, "-m", message]).run()?;
+        commit = commit.args(["commit-tree", &tree, "-p", &base]);
+        if keep_history {
+            commit = commit.args(["-p", &head]);
+        }
+        let sha = commit.args(["-m", message]).run()?;
         Ok(sha.trim().to_string())
     }
 

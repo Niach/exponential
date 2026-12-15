@@ -55,7 +55,7 @@ erechnung/erechner):
   namespace sandbox that hides the app's data (#EXP-2181).
 - `ecode_job` (cap `ecode-jobs`): the git work a hosted repository needs from a
   device: `read_file` / `list_dir` to plan a push's or PR's run, the merge
-  train's `compose`, `squash` / `rebase_onto` to land, `mergeability`,
+  train's `compose`, `squash` / `merge` / `rebase_onto` to land, `mergeability`,
   `files`, and backup, repack, restore, mirror, import. The server sends them
   only to an online device with the cap AND its runner on (`pickJobDevice`).
   The daemon and the app run them through the same code (`crates/ci-runner`

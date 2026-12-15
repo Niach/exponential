@@ -1,7 +1,8 @@
 // EXP-1708 (fixtures/merge-train.json `pipeline`): THE TRAIN ENGINE. Generic:
 // it knows git and the repo's `.exponential/merge-train.json`, nothing about
 // this repo and nothing about a forge. From `base_sha`, each PR of each unit
-// in queue order is squash-merged onto the train tip; conflicted paths go
+// in queue order is squash-merged onto the train tip (a `method: merge` unit:
+// as a merge commit that keeps the head's history, #FEED-318); conflicted paths go
 // through the repo's resolver rules; a unit that cannot be resolved is dropped
 // whole (the tip resets to before it) and composing goes on.
 
@@ -14,6 +15,7 @@ import {
   trainChecksMode,
   type ResolveStrategy,
   type TrainChecksMode,
+  type TrainMergeMethod,
   type TrainPipelineOutcome,
   type TrainPipelineUnit,
   type TrainRepoConfig,
@@ -77,18 +79,18 @@ export function compose(input: ComposeInput): ComposeResult {
     const drifted = new Set<string>()
     try {
       for (const pr of unit.prs) {
-        const squashed = squash(git, pr.head_sha, config, run, () => {
+        const applied = apply(git, pr.head_sha, unit.method, config, run, () => {
           if (setupDone || !config.setup) return true
           setupDone = true
           return run(config.setup, input.dir)
         })
-        for (const name of squashed.resolved) resolved.add(name)
-        for (const path of squashed.drifted) drifted.add(path)
+        for (const name of applied.resolved) resolved.add(name)
+        for (const path of applied.drifted) drifted.add(path)
         const message = `${pr.title} (#${pr.number})`
-        if (git.run(`diff`, `--cached`, `--quiet`).ok) continue // already in the base
+        if (!pendingCommit(git)) continue // already in the base
         git.must(`commit`, `--quiet`, `--no-verify`, `-m`, message, ...(pr.author ? [`--author`, pr.author] : []))
       }
-      units.push({ prs, outcome: `composed`, files: [], resolved: [...resolved], ...(drifted.size > 0 ? { drifted: [...drifted] } : {}) })
+      units.push({ prs, outcome: `composed`, files: [], resolved: [...resolved], ...(drifted.size > 0 ? { drifted: [...drifted] } : {}), ...(unit.method === `merge` ? { method: `merge` as const } : {}) })
     } catch (e) {
       if (!(e instanceof UnitConflict)) throw e
       git.must(`reset`, `--quiet`, `--hard`, before)
@@ -137,7 +139,7 @@ export function compose(input: ComposeInput): ComposeResult {
   }
 }
 
-/** #EXP-1711: the unit squashed onto the bare base, thrown away after. */
+/** #EXP-1711: the unit composed onto the bare base, thrown away after. */
 function composesAlone(
   git: Git,
   baseSha: string,
@@ -150,8 +152,8 @@ function composesAlone(
   git.must(`reset`, `--quiet`, `--hard`, baseSha)
   try {
     for (const pr of unit.prs) {
-      squash(git, pr.head_sha, config, run, setup)
-      if (git.run(`diff`, `--cached`, `--quiet`).ok) continue
+      apply(git, pr.head_sha, unit.method, config, run, setup)
+      if (!pendingCommit(git)) continue
       git.must(`commit`, `--quiet`, `--no-verify`, `-m`, `probe #${pr.number}`)
     }
     return true
@@ -171,20 +173,28 @@ function proven(git: Git, input: TrainPipelineUnit[], units: TrainUnitOutcome[],
   return tested.ok && tested.out.trim() === git.must(`rev-parse`, `${head}^{tree}`)
 }
 
-/** Squash one head onto the tip, resolving generated files; → the rule
+/** Whether the applied head has something to commit: a change, or (a merge,
+ *  #FEED-318) history the tip lacks, even when its tree is already there. */
+function pendingCommit(git: Git): boolean {
+  return git.run(`rev-parse`, `--verify`, `--quiet`, `MERGE_HEAD`).ok || !git.run(`diff`, `--cached`, `--quiet`).ok
+}
+
+/** Squash (or merge) one head onto the tip, uncommitted, resolving generated files; → the rule
  *  names applied + the drifted lockfiles (`lockDrift`). Throws
  *  UnitConflict with the files that bounce it. */
-function squash(
+function apply(
   git: Git,
   head: string,
+  method: TrainMergeMethod = `squash`,
   config: TrainRepoConfig,
   run: (command: string, dir: string) => boolean,
   setup: () => boolean
 ): { resolved: string[]; drifted: string[] } {
   const tip = git.must(`rev-parse`, `HEAD`)
-  const merge = git.run(`merge`, `--squash`, `--no-commit`, head)
+  const how = method === `merge` ? `--no-ff` : `--squash`
+  const merge = git.run(`merge`, how, `--no-commit`, head)
   const conflicted = git.lines(`diff`, `--name-only`, `--diff-filter=U`)
-  if (!merge.ok && conflicted.length === 0) throw new Error(`git merge --squash ${head}: ${merge.err.trim() || merge.out.trim()}`)
+  if (!merge.ok && conflicted.length === 0) throw new Error(`git merge ${how} ${head}: ${merge.err.trim() || merge.out.trim()}`)
   // A regenerate/renumber rule BOTH the train and this unit touched (a
   // claimed path or one of its `inputs`, #EXP-2580) is stale even when git
   // merged it cleanly: it runs too, with or without a path of the unit's.

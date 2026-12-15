@@ -123,31 +123,6 @@ pub struct IdeActiveInput {
     pub team: Option<String>,
 }
 
-/// #EXP-1616: one open PR of an Exponential repository, already placed in
-/// its repo's tree by the host (`domain::repo_page::repo_pr_tree`).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct IdePrInput {
-    pub id: String,
-    /// `#<number>`.
-    pub identifier: String,
-    pub title: String,
-    /// `<head> → <base>`.
-    pub subtitle: String,
-    pub depth: usize,
-    /// The chat (root session) that opened it: its row lights while that
-    /// chat is open (a PR has no page of its own).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub session: Option<String>,
-}
-
-/// #EXP-1616: an Exponential (`ecode`) repository and its live PR tree.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct IdeRepoInput {
-    pub id: String,
-    pub name: String,
-    pub prs: Vec<IdePrInput>,
-}
-
 /// #EXP-2124: the viewer's Assistant, the sidebar's first row.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -185,8 +160,6 @@ pub struct IdeSidebarInput {
     #[serde(default)]
     pub teams: Vec<IdeTeamInput>,
     pub active: Vec<IdeActiveInput>,
-    #[serde(default)]
-    pub repos: Vec<IdeRepoInput>,
     /// #EXP-1832: the folders this device keeps folded (none = open).
     #[serde(default)]
     pub closed: Vec<String>,
@@ -412,20 +385,6 @@ pub struct IdeTeamList {
     pub rows: Vec<IdeRow>,
 }
 
-/// #EXP-1616: one row of the Pull requests tree: a repository at depth 0,
-/// its PRs under it (their tree depth + 1). Every row opens `repo`'s page.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct IdePrRow {
-    pub id: String,
-    pub repo: String,
-    pub title: String,
-    pub identifier: Option<String>,
-    pub subtitle: Option<String>,
-    pub icon: Option<String>,
-    pub depth: usize,
-    pub selected: bool,
-}
-
 /// What the document binds.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct IdeSidebar {
@@ -435,7 +394,6 @@ pub struct IdeSidebar {
     pub ci: Vec<IdeNavRow>,
     pub teams: Vec<IdeTeamList>,
     pub active: Vec<IdeActiveRow>,
-    pub prs: Vec<IdePrRow>,
 }
 
 fn copy(id: &str) -> String {
@@ -570,24 +528,6 @@ pub fn ide_sidebar(input: &IdeSidebarInput) -> IdeSidebar {
             .active
             .iter()
             .map(|a| IdeActiveRow { id: a.id.clone(), title: a.title.clone(), icon: a.icon.clone(), selected: on("chat", &a.id) || a.session_ids.iter().any(|id| on("session", id)), team_mark: a.team_mark.clone() })
-            .collect(),
-        prs: input
-            .repos
-            .iter()
-            .filter(|r| !r.prs.is_empty())
-            .flat_map(|r| {
-                let head = IdePrRow { id: r.id.clone(), repo: r.id.clone(), title: r.name.clone(), identifier: None, subtitle: None, icon: Some("ui-repository".into()), depth: 0, selected: on("repo", &r.id) };
-                std::iter::once(head).chain(r.prs.iter().map(|p| IdePrRow {
-                    id: p.id.clone(),
-                    repo: r.id.clone(),
-                    title: p.title.clone(),
-                    identifier: Some(p.identifier.clone()),
-                    subtitle: Some(p.subtitle.clone()),
-                    icon: None,
-                    depth: p.depth + 1,
-                    selected: p.session.as_deref().is_some_and(|id| on("chat", id) || on("session", id)),
-                }))
-            })
             .collect(),
     }
 }

@@ -150,6 +150,9 @@ class MemoryHost implements EcodeHost {
         s.commits[id] = { parent: j.base, changes: diffTrees(snapshot(s, j.base), tree) }
         return ok({ sha: id })
       }
+      // #FEED-318: a device from before the op (the model has one parent per commit).
+      case `merge`:
+        throw new ForgeError(502, `The device's eCode job failed: unknown eCode job \`merge\``)
       case `files`: {
         const j = job as Extract<EcodeJob, { op: `files` }>
         const before = snapshot(s, mergeBase(s, j.head, j.base))
@@ -257,7 +260,7 @@ async function viaEcode(forge: Forge, host: MemoryHost, step: Step): Promise<{ r
         return { result: { ...(await forge.mergeability(REPO, n)) } }
       case `pr.squash_merge`: {
         const title = host.rows.find((r) => r.number === n)?.title ?? ``
-        const merged = await forge.squashMerge(REPO, { number: n, title, expectedHead: (a.expectedHead as string | undefined) ?? null })
+        const merged = await forge.mergeDirect(REPO, { number: n, title, expectedHead: (a.expectedHead as string | undefined) ?? null })
         if (merged.ok) return { result: { sha: merged.sha } }
         return { failure: { code: reasonCode(merged.reason!), reason: merged.reason } }
       }
@@ -343,11 +346,32 @@ describe(`ecodeForge conforms to forge.json (#EXP-1616)`, () => {
     )
     const forge = createEcodeForge(host)
     await forge.openPullRequest(REPO, { head: `topic`, base: `main`, title: `T` })
-    const merged = await forge.squashMerge(REPO, { number: 1, title: `T`, expectedHead: `c2` })
+    const merged = await forge.mergeDirect(REPO, { number: 1, title: `T`, expectedHead: `c2` })
     expect(merged).toEqual({ ok: true, sha: `m1` })
     expect(host.jobs).toEqual([`mergeability`, `squash`])
     expect(host.landings).toEqual([{ base: `main`, sha: `m1` }])
     expect(host.state.branches).toEqual({ main: `m1` })
+  })
+
+  it(`#FEED-318: a base that takes merge commits asks the device for one, never a squash`, async () => {
+    const host = new MemoryHost(
+      hydrate({
+        commits: { c1: { changes: { "a.txt": `1` } }, c2: { parent: `c1`, changes: { "b.txt": `x` } } },
+        branches: { main: `c1`, release: `c2` },
+      })
+    )
+    const forge = createEcodeForge(host)
+    await forge.openPullRequest(REPO, { head: `release`, base: `main`, title: `T` })
+    const refused = await forge.mergeDirect(REPO, { number: 1, title: `T`, expectedHead: `c2`, method: `merge` })
+    expect(refused).toMatchObject({ ok: false, conflict: false })
+    expect(host.jobs).toEqual([`mergeability`, `merge`])
+    expect(host.state.branches).toEqual({ main: `c1`, release: `c2` })
+
+    const job = host.job.bind(host)
+    host.job = (async (repo: ForgeRepo, j: EcodeJob) =>
+      j.op === `merge` ? { ok: true, result: { sha: `c2` } } : job(repo, j as never)) as EcodeHost[`job`]
+    expect(await forge.mergeDirect(REPO, { number: 1, title: `T`, expectedHead: `c2`, method: `merge` })).toEqual({ ok: true, sha: `c2` })
+    expect(host.state.branches).toEqual({ main: `c2` })
   })
 
   it(`a base that moves while the device works refuses head_moved and moves nothing`, async () => {
@@ -365,7 +389,7 @@ describe(`ecodeForge conforms to forge.json (#EXP-1616)`, () => {
       if (j.op === `squash`) host.state.branches.main = `c3` // a push lands meanwhile
       return out
     }) as EcodeHost[`job`]
-    const merged = await forge.squashMerge(REPO, { number: 1, title: `T`, expectedHead: null })
+    const merged = await forge.mergeDirect(REPO, { number: 1, title: `T`, expectedHead: null })
     expect(merged).toMatchObject({ ok: false, reason: `head_moved` })
     expect(host.state.branches).toEqual({ main: `c3`, topic: `c2` })
     expect(host.rows[0]!.state).toBe(`open`)

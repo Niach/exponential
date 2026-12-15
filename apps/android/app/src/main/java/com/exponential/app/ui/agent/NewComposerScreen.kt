@@ -157,6 +157,7 @@ fun NewComposerScreen(
     val mcpServerIds by viewModel.mcpServerIds.collectAsStateWithLifecycle()
     val skills by viewModel.skills.collectAsStateWithLifecycle()
     val skillIds by viewModel.skillIds.collectAsStateWithLifecycle()
+    val designPick by viewModel.designPick.collectAsStateWithLifecycle()
     val computerUse by viewModel.computerUse.collectAsStateWithLifecycle()
     val agentComputerUse by viewModel.agentComputerUse.collectAsStateWithLifecycle()
     val agentComputerUseOffered by viewModel.agentComputerUseOffered.collectAsStateWithLifecycle()
@@ -535,6 +536,8 @@ fun NewComposerScreen(
     // ── Sheets ──────────────────────────────────────────────────────────────
     var moreOpen by remember { mutableStateOf(false) }
     var teamsOpen by remember { mutableStateOf(false) }
+    // #EXP-2772: + › Design closes the + and opens THE Select's sheet.
+    var designOpen by remember { mutableStateOf(false) }
     var plusMenuOpen by remember { mutableStateOf(false) }
     var mcpPickerOpen by remember { mutableStateOf(false) }
     var skillPickerOpen by remember { mutableStateOf(false) }
@@ -847,6 +850,19 @@ fun NewComposerScreen(
         )
     }
 
+    // ── The Design pick (#EXP-2772: + › Design): THE genUI Select ──────────
+    if (designOpen) {
+        GenUiSelect(
+            surfaceId = "composer-design-system",
+            props = designPickProps(designPick),
+            onChange = { raw -> if (raw.isNotEmpty()) viewModel.setDesignPick(raw) },
+            open = true,
+            hidden = true,
+            onOpenChange = { if (!it) designOpen = false },
+            node = "design",
+        )
+    }
+
     // ── The ONE + menu (composer-menu.json) ─────────────────────────────────
     if (plusMenuOpen) {
         val temporary = selected.kind == NewComposer.TabKind.Device
@@ -867,6 +883,7 @@ fun NewComposerScreen(
                 },
                 computerUsePick = chatTab,
                 prompts = chatTab && teamPrompts.isNotEmpty(),
+                designSystems = temporary && designPick.visible,
             ), if (temporary) launch.agent else ""),
             codex = launch.agent == "codex",
             effortValue = effortLabel(launch.effort),
@@ -879,6 +896,7 @@ fun NewComposerScreen(
                     ComposerMenuRowId.AddFile -> attach.open = true
                     ComposerMenuRowId.McpServers -> mcpPickerOpen = true
                     ComposerMenuRowId.Skills -> skillPickerOpen = true
+                    ComposerMenuRowId.DesignSystem -> designOpen = true
                     else -> Unit
                 }
             },
@@ -891,7 +909,10 @@ fun NewComposerScreen(
             },
             prompts = teamPrompts,
             onPickPrompt = viewModel::pickPrompt,
-            values = mapOf(ComposerMenuRowId.Skills to skillsMenuValue(skillIds.size)),
+            values = mapOf(
+                ComposerMenuRowId.Skills to skillsMenuValue(skillIds.size),
+                ComposerMenuRowId.DesignSystem to designPick.label,
+            ),
             teamRow = if (namedTeams.size > 1) {
                 NewComposer.teamFilterLabel(teamFilter, namedTeams) to {
                     plusMenuOpen = false

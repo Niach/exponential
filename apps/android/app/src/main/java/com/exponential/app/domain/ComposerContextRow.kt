@@ -48,6 +48,8 @@ object ComposerContextRow {
     const val COPY_NO_DEVICE = "No device"
     const val COPY_CHOOSE_DEVICE = "Choose device"
     const val COPY_CHOOSE_ACCOUNT = "Choose account"
+    /** #EXP-2772: a session's design system, read-only (`<title>: <name> v<n>`). */
+    const val COPY_DESIGN_TITLE = "Design system"
 
     /** The popup's search shows past this many options. */
     const val SEARCH_FROM = 8
@@ -56,6 +58,7 @@ object ComposerContextRow {
     const val TEST_ID_START = "composer-context-start"
     const val TEST_ID_DEVICE = "composer-context-device"
     const val TEST_ID_ACCOUNT = "composer-context-account"
+    const val TEST_ID_DESIGN = "composer-context-design"
 
     /** Phones: a value's hit box (its look stays the subtle trigger's). */
     const val TOUCH_TARGET = 44

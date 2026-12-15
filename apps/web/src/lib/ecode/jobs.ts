@@ -48,6 +48,7 @@ export type EcodeMaintenanceJob =
 const WAIT_MS: Record<EcodeJob[`op`], number> = {
   mergeability: 60_000,
   squash: 120_000,
+  merge: 120_000,
   files: 60_000,
   rebase_onto: 120_000,
   is_ancestor: 30_000,

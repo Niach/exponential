@@ -10,13 +10,15 @@ import SwiftUI
 /// device), every value THE genUI Select. `agent` = a team agent pinning its
 /// model (all read-only), `teams` = the team filter open, `context` = the +
 /// menu's Context page (a multi-pick that stays open), `plus` = the + menu
-/// at its root, #EXP-2763 the Team row first (the viewer in three teams).
+/// at its root, #EXP-2763 the Team row first (the viewer in three teams),
+/// `design` = #EXP-2772 the + on the device tab with its Design row.
 struct NewComposerSpecimens: View {
     let kind: String
 
     static let kinds: Set<String> = [
         "new-composer-issue", "new-composer-assistant", "new-composer-agent",
         "new-composer-device", "new-composer-teams", "new-composer-context", "new-composer-plus",
+        "new-composer-design",
     ]
 
     private struct Agent: AgentRoleOrdered {
@@ -62,13 +64,13 @@ struct NewComposerSpecimens: View {
     @State private var contextOpen = true
 
     /// The specimens whose + sheet stands open over the composer.
-    private static let sheetKinds: Set<String> = ["new-composer-context", "new-composer-plus"]
+    private static let sheetKinds: Set<String> = ["new-composer-context", "new-composer-plus", "new-composer-design"]
 
     private var picked: String {
         switch kind {
         case "new-composer-issue": NewComposer.issueValue
         case "new-composer-agent": "agent:a1"
-        case "new-composer-device": NewComposer.deviceValue(Self.device.id)
+        case "new-composer-device", "new-composer-design": NewComposer.deviceValue(Self.device.id)
         default: "agent:a0"
         }
     }
@@ -94,7 +96,7 @@ struct NewComposerSpecimens: View {
     private var sampleText: String {
         switch kind {
         case "new-composer-issue": "Profiled on a mid-range device: most of the time goes to the font load before the first frame."
-        case "new-composer-device": "Profile the launch path and move the font load off the main thread."
+        case "new-composer-device", "new-composer-design": "Profile the launch path and move the font load off the main thread."
         case "new-composer-context": "Look at #APP-5 and #APP-10 together "
         case "new-composer-teams": ""
         default: "What blocks the iOS release this week?"
@@ -159,6 +161,31 @@ struct NewComposerSpecimens: View {
                 ) { row in
                     ComposerMenuRowLabel(row: row, label: row.label, value: nil)
                         .accessibilityIdentifier(ComposerMenu.rowTestId(row.id))
+                }
+            } else if kind == "new-composer-design" {
+                // #EXP-2772: a Temporary session's + with the team's
+                // published systems: `Design` · the default's name ›.
+                let pick = DesignSystemPick.composerPick(
+                    systems: [.init(id: "ds-a", name: "Acme", publishedVersion: 3), .init(id: "ds-b", name: "Nova", publishedVersion: 1)],
+                    teamDefault: "ds-a", repository: nil, picked: nil
+                )
+                ComposerPlusMenuRows(
+                    layout: ComposerPlusMenu.newComposerLayout(
+                        ComposerMenu.composerMenuLayout(
+                            ComposerMenu.Conditions(
+                                temporary: true, device: true, account: true, model: true, repositories: true,
+                                mcp: true, mcpPick: true, skills: true, prompts: true, designSystems: pick.visible
+                            ),
+                            surface: .launch
+                        )
+                    ),
+                    teamRow: nil
+                ) { row in
+                    ComposerMenuRowLabel(
+                        row: row, label: row.label,
+                        value: row.id == .designSystem ? pick.label : row.id == .mcpServers ? "2" : row.id == .skills ? "1" : nil
+                    )
+                    .accessibilityIdentifier(ComposerMenu.rowTestId(row.id))
                 }
             } else {
                 ComposerMenuPage(id: .implementIssue, onBack: {}) {

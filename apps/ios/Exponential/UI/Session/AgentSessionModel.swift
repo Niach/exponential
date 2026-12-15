@@ -2452,6 +2452,17 @@ final class AgentSessionModel {
     /// (Stop still stops).
     var weeklySendDisabled: Bool { weeklyView?.sendDisabled ?? false }
 
+    /// #EXP-2772 (composer-context-row.json `design`): the session's design
+    /// system (tRPC `sessions.designSystem`), the context row's read-only
+    /// lead; nil = none or not read yet.
+    private(set) var designSystem: SessionDesignSystem?
+
+    /// Read it once per composer on screen; an error keeps nothing drawn.
+    func loadDesignSystem() async {
+        let read = try? await sessionsApi.designSystem(accountId: accountId, sessionId: sessionId)
+        if read != designSystem { designSystem = read }
+    }
+
     /// Read the feed (the composer on screen: once, then every minute, and
     /// as the usage sheet opens). An error keeps nothing drawn.
     func refreshWeeklyUsage() async {

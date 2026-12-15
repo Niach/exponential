@@ -99,7 +99,8 @@ import { trpc } from "@/lib/trpc-client"
 import { CHATS_COPY } from "@exp/domain-contract/chats"
 import { onStopRetraction, stopSessionTurn } from "@/lib/session-stop"
 import { cn } from "@/lib/utils"
-import { accountPickOf, CONTEXT_COPY, ComposerContextRow, devicePickOf, type ContextPick } from "@/components/composer-context-row"
+import { accountPickOf, CONTEXT_COPY, ComposerContextRow, designPickOf, devicePickOf, type ContextPick } from "@/components/composer-context-row"
+import { useSessionDesignSystem } from "@/hooks/use-design-systems"
 import { contextRow } from "@exp/domain-contract/composer-context-row"
 import { isLocalAgent } from "@/lib/steer-devices"
 import { useSessionDevicePick } from "@/components/session-device-move"
@@ -571,7 +572,10 @@ export function SessionComposer({
     // #EXP-2746: a chat running on a phone's local agent has no login.
     local: isLocalAgent(row?.cli),
   })
+  // #EXP-2772: a chat's design system leads the row (read-only).
+  const designSystem = useSessionDesignSystem(sessionId, surface === `session` && deviceMenu === undefined)
   const contextPicks: ContextPick[] = [
+    ...(designSystem ? [designPickOf(designSystem)] : []),
     ...(deviceMenu
       ? [{ ...devicePickOf(deviceMenu), readOnly: context.device === `read` }]
       : devicePick

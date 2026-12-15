@@ -128,6 +128,8 @@ pub(crate) const MENU_PROMPTS: &str = "Prompts";
 pub(crate) const MENU_ADD_FILE: &str = "Photo or file";
 pub(crate) const MENU_MODEL: &str = "Model";
 pub(crate) const MENU_REPOSITORY: &str = "Repository";
+/// #EXP-2772: a new session's design system (composer-menu.json `design-system`).
+pub(crate) const MENU_DESIGN_SYSTEM: &str = "Design";
 pub(crate) const MENU_MCP_SERVERS: &str = "MCP servers";
 pub(crate) const MENU_COMPUTER_USE: &str = "Computer use";
 
@@ -411,6 +413,9 @@ pub(crate) struct ChatScreenView {
     scope_carry: bool,
     /// The repository picked by hand (a preselected one is no cue).
     repo_picked: Option<String>,
+    /// #EXP-2772 (design-systems.json `composerPick`): the "+" › Design
+    /// pick `(team, value)`; another team's pick reads untouched.
+    design_picked: Option<(String, String)>,
     /// Stale-probe guard (old results must not land after a subject swap).
     probe_generation: u64,
     /// The team's saved prompts — live off the synced `prompts` shape;
@@ -690,6 +695,7 @@ impl ChatScreenView {
             scope_flash: 0,
             scope_carry: false,
             repo_picked: None,
+            design_picked: None,
             probe_generation: 0,
             actions: Vec::new(),
             actions_ready: false,
@@ -2296,6 +2302,9 @@ impl ChatScreenView {
         );
         // #EXP-1660: the "+" › Skills pick, only while non-empty.
         input.skill_ids = self.launch_ref().skill_ids();
+        // #EXP-2772 (design-systems.json `pickCases`): the Design pick rides
+        // only while it differs from the default.
+        input.design_system_pick = self.design_pick(cx).and_then(|pick| pick.send);
         Ok((input, StartRoute::Root))
     }
 
@@ -2861,6 +2870,10 @@ impl ChatScreenView {
         // N-6: `dialog-implement-issue` is the dialog's turn (its menu opens
         // in a menu window over the dialog, `composer-dialog-menu`).
         let dev_open = options.is_some()
+            // #EXP-2772: `design` waits for a Temporary session (a device
+            // tab) whose team has a published system.
+            && (!crate::screens::dev_composer_menu_design()
+                || (temporary && runner.design.as_ref().is_some_and(|design| design.visible)))
             && bounds.size.width > px(0.)
             && crate::navigation::shapes_ready(cx)
             && self.mcp.is_some()
@@ -2876,6 +2889,14 @@ impl ChatScreenView {
             ^ (agent_computer_use.map_or(0, |on| 4 | u64::from(on)) << 2)
             // #FEED-345: the open menu's switch follows its flip (it stays open).
             ^ (options.as_ref().and_then(|options| options.computer_use).map_or(0, |on| 4 | u64::from(on)) << 5);
+        let dev_steps = if crate::screens::dev_composer_menu_context() {
+            2
+        } else if crate::screens::dev_composer_menu_design() {
+            // #EXP-2772: Down to the Design row (separators skipped).
+            dev_design_steps(options.as_ref(), &runner, temporary, agent_computer_use)
+        } else {
+            usize::from(!crate::screens::dev_composer_menu_temporary())
+        };
         let view = cx.entity().downgrade();
         let trigger = crate::composer::composer_tool("chat-tool-plus", registry::UI_ADD, cx)
             .tooltip(PLUS_TOOLTIP)
@@ -2892,9 +2913,7 @@ impl ChatScreenView {
         // EXP-1551: `temporary` opens at the root, no row lit.
         // #EXP-2696: `context` lights the Issue row (second, after Photo or
         // file), its multi-pick page open beside it.
-        .dev_steps(
-            if crate::screens::dev_composer_menu_context() { 2 } else { usize::from(!crate::screens::dev_composer_menu_temporary()) },
-        );
+        .dev_steps(dev_steps);
 
         // The picker's anchor: as tall as the + (the fit measures the room
         // above from it), no width, nothing to hit. N-6: the dialog mounts
@@ -2930,6 +2949,49 @@ impl ChatScreenView {
             .into_any_element()
     }
 
+    /// #EXP-2772 (design-systems.json `composerPick`): the "+" › Design row
+    /// of a new session off the synced shapes: the team's systems, its
+    /// default and the picked repository's override; `None` = no team.
+    pub(crate) fn design_pick(&self, cx: &App) -> Option<domain::design_systems::ComposerPick> {
+        use domain::design_systems::{composer_pick, PickSystem, RepositoryOverride};
+        let team_id = self.team_id.as_deref()?;
+        let store = sync::Store::try_global(cx)?;
+        let collections = store.collections();
+        let systems: Vec<PickSystem> = collections
+            .design_systems
+            .read(cx)
+            .iter()
+            .filter(|row| row.team_id.as_deref() == Some(team_id))
+            .map(|row| PickSystem { id: row.id.clone(), name: row.name.clone(), published_version: row.published_version.unwrap_or(0) })
+            .collect();
+        let team_default = crate::settings::design_systems::team_default(cx, team_id);
+        let repository = self.chat_repo.as_ref().and_then(|repo| {
+            let defaults = collections.design_system_defaults.read(cx);
+            let row = defaults.iter().find(|row| row.repository_id.as_deref() == Some(repo.id.as_str()))?;
+            Some(match row.state.as_deref() {
+                Some("none") => RepositoryOverride::None,
+                Some("pinned") => RepositoryOverride::Pinned {
+                    design_system_id: row.design_system_id.clone().unwrap_or_default(),
+                    version: row
+                        .version_id
+                        .as_deref()
+                        .and_then(|id| collections.design_system_versions.read(cx).get(id).and_then(|version| version.number))
+                        .unwrap_or(0),
+                },
+                _ => RepositoryOverride::Inherit,
+            })
+        });
+        let picked = self.design_picked.as_ref().filter(|(team, _)| team == team_id).map(|(_, value)| value.as_str());
+        Some(composer_pick(&systems, team_default.as_deref(), repository.as_ref(), picked))
+    }
+
+    /// #EXP-2772: a "+" › Design pick (this team's).
+    pub(crate) fn pick_design_system(&mut self, value: String) {
+        if let Some(team) = self.team_id.clone() {
+            self.design_picked = Some((team, value));
+        }
+    }
+
     /// S-3: the Device / Account / Model / Repository submenus' state (the
     /// options line's pins moved into the "+").
     fn runner_menu(&self, cx: &mut gpui::Context<Self>) -> RunnerMenu {
@@ -2945,6 +3007,7 @@ impl ChatScreenView {
             repos: self.team_repos.clone(),
             repo_picked: self.chat_repo.as_ref().map(|repo| repo.id.clone()),
             prompts: self.actions.iter().map(crate::slash_commands::SlashPrompt::from).collect(),
+            design: self.design_pick(cx),
             ..RunnerMenu::default()
         };
         if let Some(launch) = self.launch.as_ref() {
@@ -3471,6 +3534,8 @@ pub(crate) enum ComposerMenuRow {
     Separator,
     Model,
     Repository,
+    /// #EXP-2772: a new session's design system, right after Repository.
+    DesignSystem,
     Effort,
     McpServers,
     /// #EXP-1660 (skills.json `menuRow`): right after MCP servers.
@@ -3488,6 +3553,7 @@ impl ComposerMenuRow {
             Self::Separator => return None,
             Self::Model => registry::CODING_ASSISTANT,
             Self::Repository => registry::SETTINGS_REPOSITORIES,
+            Self::DesignSystem => registry::SETTINGS_DESIGN_SYSTEMS,
             Self::Effort => registry::UI_ESTIMATE,
             Self::McpServers => registry::UI_MCP,
             Self::Skills => registry::UI_DOCS,
@@ -3509,6 +3575,7 @@ impl ComposerMenuRow {
             Self::Separator => "",
             Self::Model => MENU_MODEL,
             Self::Repository => MENU_REPOSITORY,
+            Self::DesignSystem => MENU_DESIGN_SYSTEM,
             Self::Effort => "Effort",
             Self::McpServers => MENU_MCP_SERVERS,
             Self::Skills => domain::skills::MENU_LABEL,
@@ -3541,6 +3608,7 @@ impl ComposerMenuRow {
             Self::Prompts => c.prompts,
             Self::Model => c.model,
             Self::Repository => c.temporary && c.repositories,
+            Self::DesignSystem => c.temporary && c.design_systems,
             Self::Effort => c.temporary,
             Self::McpServers => c.mcp_pick && c.mcp,
             Self::Skills => c.temporary && c.skills,
@@ -3578,6 +3646,9 @@ pub(crate) struct ComposerMenuConditions {
     pub(crate) computer_use_pick: bool,
     /// #EXP-1434: the team has at least one prompt.
     pub(crate) prompts: bool,
+    /// #EXP-2772: the team has a PUBLISHED design system and the agent runs
+    /// coding work (never a phone's `local`).
+    pub(crate) design_systems: bool,
 }
 
 impl ComposerMenuConditions {
@@ -3590,6 +3661,7 @@ impl ComposerMenuConditions {
         agent_computer_use: Option<bool>,
         repositories: usize,
         prompts: bool,
+        design_systems: bool,
     ) -> Self {
         // #EXP-2746 (composer-menu.json `repositories`, phone-runner.json): a
         // phone's `local` agent has no login, repository, MCP or skills pick.
@@ -3605,6 +3677,7 @@ impl ComposerMenuConditions {
             // The launch is either a Temporary session or a message to an agent.
             computer_use_pick: true,
             prompts,
+            design_systems: design_systems && !local,
         }
     }
 }
@@ -3614,13 +3687,14 @@ impl ComposerMenuConditions {
 /// the separators TIDIED (never leading, trailing or doubled). Pure.
 pub(crate) fn composer_menu_rows(surface: ComposerSurface, conditions: ComposerMenuConditions) -> Vec<ComposerMenuRow> {
     use ComposerMenuRow::*;
-    const ALL: [ComposerMenuRow; 13] = [
+    const ALL: [ComposerMenuRow; 14] = [
         AddFile,
         ImplementIssue,
         Prompts,
         Separator,
         Model,
         Repository,
+        DesignSystem,
         Separator,
         Effort,
         Separator,
@@ -3630,6 +3704,30 @@ pub(crate) fn composer_menu_rows(surface: ComposerSurface, conditions: ComposerM
         Separator,
     ];
     tidy_separators(ALL.into_iter().filter(|row| row.surfaces().contains(&surface) && row.when(&conditions)))
+}
+
+/// #EXP-2772 (DEV-ONLY, `EXP_DEV_COMPOSER_MENU=design`): how many Downs
+/// light the launch "+"'s Design row (0 = no such row: the root).
+fn dev_design_steps(
+    options: Option<&launch_options::ComposerMenu>,
+    runner: &RunnerMenu,
+    temporary: bool,
+    agent_computer_use: Option<bool>,
+) -> usize {
+    let Some(options) = options else { return 0 };
+    let conditions = ComposerMenuConditions::launch(
+        options,
+        temporary,
+        agent_computer_use,
+        runner.repos.len(),
+        !runner.prompts.is_empty(),
+        runner.design.as_ref().is_some_and(|design| design.visible),
+    );
+    launch_menu_rows(conditions, Some(options))
+        .into_iter()
+        .filter(|row| *row != ComposerMenuRow::Separator)
+        .position(|row| row == ComposerMenuRow::DesignSystem)
+        .map_or(0, |at| at + 1)
 }
 
 /// The fixture's separator rule: never leading, trailing or doubled.
@@ -3682,6 +3780,8 @@ pub(crate) struct RunnerMenu {
     pub(crate) repo_picked: Option<String>,
     /// #EXP-1434: the team's prompts (the `/` menu's, in its order).
     pub(crate) prompts: Vec<crate::slash_commands::SlashPrompt>,
+    /// #EXP-2772 (design-systems.json `composerPick`): the Design row.
+    pub(crate) design: Option<domain::design_systems::ComposerPick>,
 }
 
 impl RunnerMenu {
@@ -3706,6 +3806,13 @@ impl RunnerMenu {
             repo.id.hash(&mut hasher);
         }
         self.repo_picked.hash(&mut hasher);
+        if let Some(design) = &self.design {
+            design.value.hash(&mut hasher);
+            for option in &design.options {
+                option.value.hash(&mut hasher);
+                option.label.hash(&mut hasher);
+            }
+        }
         hasher.finish()
     }
 
@@ -3808,7 +3915,14 @@ pub(crate) fn plus_menu(
     menu = search_list::search_submenu_parent(menu.min_w(px(260.)));
     let conditions = match options {
         Some(options) => {
-            ComposerMenuConditions::launch(options, temporary, agent_computer_use, runner.repos.len(), !runner.prompts.is_empty())
+            ComposerMenuConditions::launch(
+                options,
+                temporary,
+                agent_computer_use,
+                runner.repos.len(),
+                !runner.prompts.is_empty(),
+                runner.design.as_ref().is_some_and(|design| design.visible),
+            )
         }
         None => ComposerMenuConditions { prompts: !runner.prompts.is_empty(), ..ComposerMenuConditions::default() },
     };
@@ -3914,6 +4028,37 @@ pub(crate) fn plus_menu(
                                     view.update(cx, |this, cx| {
                                         this.repo_picked = Some(repo.id.clone());
                                         this.chat_repo = Some(repo);
+                                        cx.notify();
+                                    });
+                                }
+                            }));
+                        }
+                        sub
+                    },
+                )
+            }
+            // #EXP-2772 (design-systems.json `composerPick`): THE single
+            // picker rows (published systems by name, then None), the pick
+            // checked; the row's value = the picked label.
+            (ComposerMenuRow::DesignSystem, _) => {
+                let Some(design) = runner.design.clone() else {
+                    continue;
+                };
+                let view = view.clone();
+                menu.submenu_with_value(
+                    Some(row.menu_icon()),
+                    row.label(),
+                    Some(SharedString::from(design.label.clone())),
+                    window,
+                    cx,
+                    move |mut sub, _, _| {
+                        for option in &design.options {
+                            let view = view.clone();
+                            let value = option.value.clone();
+                            sub = sub.item(pointer_check_item(option.label.clone(), design.value == option.value, move |_, cx| {
+                                if let Some(view) = view.upgrade() {
+                                    view.update(cx, |this, cx| {
+                                        this.pick_design_system(value.clone());
                                         cx.notify();
                                     });
                                 }
@@ -4241,6 +4386,7 @@ mod tests {
             "prompts" => R::Prompts,
             "model" => R::Model,
             "repository" => R::Repository,
+            "design-system" => R::DesignSystem,
             "effort" => R::Effort,
             "mcp-servers" => R::McpServers,
             "skills" => R::Skills,
@@ -4293,6 +4439,7 @@ mod tests {
             computer_use: true,
             computer_use_pick: true,
             prompts: true,
+            design_systems: true,
         };
         assert_eq!(composer_menu_rows(ComposerSurface::Launch, all), every, "rows order");
         for case in fixture["cases"].as_array().unwrap() {
@@ -4309,6 +4456,7 @@ mod tests {
                 computer_use: flag("computerUse"),
                 computer_use_pick: flag("computerUsePick"),
                 prompts: flag("prompts"),
+                design_systems: flag("designSystems"),
             };
             let expected: Vec<ComposerMenuRow> = case["expected"]
                 .as_array()
@@ -4357,7 +4505,8 @@ mod tests {
                         (!conditions.temporary && conditions.computer_use_pick && conditions.computer_use)
                             .then_some(false),
                         repos,
-                        conditions.prompts
+                        conditions.prompts,
+                        conditions.design_systems
                     )
                 ),
                 expected,
@@ -4390,17 +4539,19 @@ mod tests {
     fn a_phone_launch_menu_keeps_the_model_only() {
         use ComposerMenuRow as R;
         let local = launch_options::ComposerMenu::local();
-        let conditions = ComposerMenuConditions::launch(&local, true, None, 3, true);
+        let conditions = ComposerMenuConditions::launch(&local, true, None, 3, true, true);
         assert_eq!(
             launch_menu_rows(conditions, Some(&local)),
             vec![R::AddFile, R::ImplementIssue, R::Prompts, R::Separator, R::Model]
         );
         // A desktop keeps every row it had.
         let desktop = launch_options::ComposerMenu { local: false, effort_choices: &[("High", "high")], ..local.clone() };
-        let conditions = ComposerMenuConditions::launch(&desktop, true, None, 3, true);
+        let conditions = ComposerMenuConditions::launch(&desktop, true, None, 3, true, true);
         assert_eq!(launch_menu_rows(conditions, Some(&desktop)), composer_menu_rows(ComposerSurface::Launch, conditions));
         assert!(launch_menu_rows(conditions, Some(&desktop)).contains(&R::Effort));
         assert!(launch_menu_rows(conditions, Some(&desktop)).contains(&R::Repository));
+        // #EXP-2772: a desktop's Temporary session picks its design system.
+        assert!(launch_menu_rows(conditions, Some(&desktop)).contains(&R::DesignSystem));
     }
 
     /// #EXP-2746: a phone's Model row = its models by label, the pick's

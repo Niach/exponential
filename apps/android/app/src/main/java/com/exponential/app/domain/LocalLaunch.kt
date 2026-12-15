@@ -65,13 +65,13 @@ object LocalLaunch {
     /**
      * The `+` menu's conditions for [agent]: the local agent has no login,
      * repository, MCP servers, skills or computer use (composer-menu.json
-     * `$comment` #EXP-2746), every other agent keeps [base] as is.
+     * `$comment` #EXP-2746) and no design system (#EXP-2772, web `!local`), every other agent keeps [base] as is.
      */
     fun conditions(base: ComposerMenuConditions, agent: String): ComposerMenuConditions =
         if (!isLocalAgent(agent)) {
             base
         } else {
-            base.copy(account = false, repositories = false, mcpPick = false, skills = false, computerUse = false)
+            base.copy(account = false, repositories = false, mcpPick = false, skills = false, computerUse = false, designSystems = false)
         }
 
     /**

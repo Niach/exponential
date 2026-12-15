@@ -19,7 +19,7 @@
 // `pgEcodeHost` (`ecode-host.ts`); forge-ecode-conformance.test.ts replays
 // forge.json against an in-memory host whose device is eCode's reference
 // model.
-import type { TrainCheck, TrainPipelineOutcome, TrainPipelineUnit } from "@exp/domain-contract/merge-train"
+import type { TrainCheck, TrainMergeMethod, TrainPipelineOutcome, TrainPipelineUnit } from "@exp/domain-contract/merge-train"
 import { capabilityValues, supports, type ForgeReason, type Mergeability, type PrState } from "@exp/ecode"
 import {
   ForgeError,
@@ -47,7 +47,7 @@ export interface EcodePr {
   state: PrState
   /** The head's commit when it merged or closed. */
   headSha: string | null
-  /** The squash commit on the base. */
+  /** The squash (or merge) commit on the base. */
   mergedSha: string | null
   createdAt: Date
   mergedAt: Date | null
@@ -69,6 +69,9 @@ export type EcodeJob =
   | { op: `mergeability`; base: string; head: string }
   /** `author` = `Name <email>` (#EXP-1617: the train's PR author); absent = the job's identity. */
   | { op: `squash`; base: string; head: string; message: string; author?: string }
+  /** #FEED-318: like `squash`, but a merge commit (parents `base`, `head`).
+   *  Its own op: a device from before it refuses instead of squashing. */
+  | { op: `merge`; base: string; head: string; message: string; author?: string }
   | { op: `files`; base: string; head: string }
   | { op: `rebase_onto`; tip: string; onto: string; upstream: string }
   | { op: `is_ancestor`; ancestor: string; of: string }
@@ -89,6 +92,7 @@ export type EcodeJob =
 export interface EcodeJobAnswers {
   mergeability: { mergeability: Mergeability; conflicts: string[] }
   squash: { sha: string }
+  merge: { sha: string }
   files: { files: ForgeFile[] }
   rebase_onto: { sha: string }
   is_ancestor: { yes: boolean }
@@ -209,9 +213,10 @@ export function createEcodeForge(host: EcodeHost): Forge {
     return { head, base, branches }
   }
 
-  /** `pr.squash_merge`: ONE commit on the base (made by a device), the base
-   *  moved by CAS, then the children onto the base and the head deleted. */
-  async function squash(repo: ForgeRepo, number: number, expectedHead: string | null, title: string | null, trainLanding: boolean): Promise<string> {
+  /** `pr.squash_merge`: ONE commit on the base (made by a device; `merge` =
+   *  a merge commit, #FEED-318), the base moved by CAS, then the children
+   *  onto the base and the head deleted. */
+  async function landPr(repo: ForgeRepo, number: number, expectedHead: string | null, title: string | null, trainLanding: boolean, method: TrainMergeMethod = `squash`): Promise<string> {
     const { pr, prs } = await livePr(repo, number)
     if (pr.state === `draft`) refuse(`draft`, `Pull request #${number} is still a draft`)
     const branches = await host.branches(repo)
@@ -221,7 +226,7 @@ export function createEcodeForge(host: EcodeHost): Forge {
     const merge = unwrap(await host.job(repo, { op: `mergeability`, base, head }))
     if (merge.mergeability === `dirty`) refuse(`dirty`, `#${number} conflicts with ${pr.base}: ${merge.conflicts.join(`, `)}`)
     const message = `${title ?? pr.title} (#${number})`
-    const { sha } = unwrap(await host.job(repo, { op: `squash`, base, head, message }))
+    const { sha } = unwrap(await host.job(repo, { op: method, base, head, message }))
     const defaultBranch = (await host.defaultBranch(repo)) ?? `main`
     const children = prs.filter((child) => isLive(child) && child.base === pr.head)
     // The head goes unless it is the default branch or another live PR's head.
@@ -335,7 +340,7 @@ export function createEcodeForge(host: EcodeHost): Forge {
       const merged: ForgeMergeOrderedResult[`merged`] = []
       for (const number of numbers) {
         try {
-          merged.push({ number, sha: await squash(repo, number, expectedHeads?.[number] ?? null, null, false) })
+          merged.push({ number, sha: await landPr(repo, number, expectedHeads?.[number] ?? null, null, false) })
         } catch (err) {
           if (!(err instanceof ForgeError) || !err.reason) throw err
           return { merged, failed: { number, reason: err.reason, message: err.message } }
@@ -440,7 +445,7 @@ export function createEcodeForge(host: EcodeHost): Forge {
     requiredChecks: (repo, base) => host.requiredChecks(repo, base),
 
     // The merge train's pipeline is eCode CI's (#EXP-1617, E4): until a repo
-    // has one, the train lands directly (`squashMerge`, a device job).
+    // has one, the train lands directly (`mergeDirect`, a device job).
     // #EXP-1617: a file at a commit is a device job (the packs live in the
     // bucket, a team device reads them with LocalRepo). A branch name is
     // resolved here first: the device reads commits only.
@@ -551,9 +556,9 @@ export function createEcodeForge(host: EcodeHost): Forge {
       return code.blame(repo, args)
     },
 
-    async squashMerge(repo, { number, title, expectedHead }): Promise<DirectMergeResult> {
+    async mergeDirect(repo, { number, title, expectedHead, method }): Promise<DirectMergeResult> {
       try {
-        return { ok: true, sha: await squash(repo, number, expectedHead, title, true) }
+        return { ok: true, sha: await landPr(repo, number, expectedHead, title, true, method) }
       } catch (err) {
         if (!(err instanceof ForgeError)) throw err
         return { ok: false, conflict: err.reason === `dirty`, message: err.message, reason: err.reason }

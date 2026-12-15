@@ -284,6 +284,16 @@ internal fun teamFilterProps(teams: List<NewComposer.NamedTeam>, filter: List<St
         placeholder = NewComposer.Copy.ALL_TEAMS,
     )
 
+/** #EXP-2772 (design-systems.json `composerPick`): the Design row's sheet,
+ *  titled `copy.title`, the published systems by name, then None. */
+internal fun designPickProps(pick: com.exponential.app.domain.DesignSystemPick.Pick): JsonObject =
+    fieldSelectProps(
+        name = "designSystem",
+        label = com.exponential.app.domain.DesignSystemPick.TITLE,
+        value = pick.value,
+        options = pick.options.map { FieldOption(it.label, it.value) },
+    )
+
 /** The Select's comma list after a press, as the ONE pick it made ([NewComposer.teamFilterPick]). */
 internal fun teamFilterChange(current: List<String>?, raw: String, teamIds: List<String>): List<String>? {
     val before = current?.toSet() ?: setOf(NewComposer.ALL)

@@ -560,6 +560,8 @@ struct AgentSessionView: View {
                 if model?.clientOffline != offline { model?.clientOffline = offline }
             }
             .task(id: "\(session.id)|\(model == nil)|\(chatTeamIds)") { await loadMcpPick() }
+            // #EXP-2772: the session's design system, the context row's lead.
+            .task(id: "\(session.id)|\(model == nil)|design") { await model?.loadDesignSystem() }
             // #FEED-316: the conversation's synced Computer use seeds the "+" toggle.
             .onChange(of: "\(session.id)|\(model == nil)|\(model?.session?.computerUse ?? session.computerUse)", initial: true) {
                 seedComputerUsePick()

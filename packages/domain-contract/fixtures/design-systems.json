@@ -72,6 +72,7 @@
     "theme": "Theme issue"
   },
   "pickup": {
+    "picked": "#EXP-2772: a start's `designSystemPick` (composer-menu.json `design-system`; MCP sessions_send `designSystemId`) pins at CREATION: a system id = its newest published version, `none` = pinned to none; the brief names the source `picked`; children inherit it like any pin.",
     "when": "firstBrief",
     "children": "inheritParentPin",
     "layer": "teamPrompt",
@@ -79,8 +80,8 @@
   },
   "promptBlock": {
     "heading": "## Design system",
-    "lead": "This session's design system is **{name}** v{version} (id {id}, the {source} default). Use it for genUI drafts, plan pictures and UI work. exponential_design_systems {op: \"get\", id, version} reads all of it; {op: \"render_draft\"} previews a surface with it.",
-    "sourceLabels": { "repository": "repository", "team": "team" },
+    "lead": "This session's design system is **{name}** v{version} (id {id}, {source}). Use it for genUI drafts, plan pictures and UI work. exponential_design_systems {op: \"get\", id, version} reads all of it; {op: \"render_draft\"} previews a surface with it.",
+    "sourceLabels": { "repository": "the repository default", "team": "the team default", "picked": "picked for this session" },
     "tokens": "Theme: extends {extends}, density {density}, icons {iconSet} {iconStyle} {iconStroke}.",
     "colors": "Colours (light/dark): {list}.",
     "fonts": "Fonts: {list}.",
@@ -331,6 +332,22 @@
     { "name": "repository none", "target": { "scope": "repository", "state": "none" }, "systems": {}, "expected": null },
     { "name": "repository inherit", "target": { "scope": "repository", "state": "inherit" }, "systems": {}, "expected": null }
   ],
+  "composerPick": {
+    "$comment": "#EXP-2772 (owner 2026-12-14, via the Assistant; composer-menu.json `design-system`): THE + menu's Design pick of a NEW session ×4. `composerPick(input)` (`pickCases`): `options` = the team's systems with `publishedVersion` ≥ 1 sorted by name (case-insensitive, then id), then `noneValue` labelled `copy.none`; `visible` = at least one published system (else no row). `default` = `resolveDesignSystem` (`pickup` precedence: the repository's override → the team default → none) as an option value (`noneValue` for none). `value` = `picked` while it is an option, else the default; `label` = its option's label. `send` = the start's `designSystemPick`: the value when it differs from the default, else null (left out: the brief resolves the default itself, a repository's pinned version included).",
+    "noneValue": "none",
+    "copy": { "title": "Design system", "none": "None" },
+    "pickCases": [
+      {"name": "untouched: the team default, nothing sent", "systems": [{"id": "ds-a", "name": "Acme", "publishedVersion": 3}, {"id": "ds-b", "name": "brand", "publishedVersion": 1}, {"id": "ds-c", "name": "Draft only", "publishedVersion": 0}], "teamDefault": "ds-a", "repository": null, "picked": null, "expected": {"visible": true, "options": [{"value": "ds-a", "label": "Acme"}, {"value": "ds-b", "label": "brand"}, {"value": "none", "label": "None"}], "default": "ds-a", "value": "ds-a", "label": "Acme", "send": null}},
+      {"name": "another system picked", "systems": [{"id": "ds-a", "name": "Acme", "publishedVersion": 3}, {"id": "ds-b", "name": "brand", "publishedVersion": 1}, {"id": "ds-c", "name": "Draft only", "publishedVersion": 0}], "teamDefault": "ds-a", "repository": null, "picked": "ds-b", "expected": {"visible": true, "options": [{"value": "ds-a", "label": "Acme"}, {"value": "ds-b", "label": "brand"}, {"value": "none", "label": "None"}], "default": "ds-a", "value": "ds-b", "label": "brand", "send": "ds-b"}},
+      {"name": "None picked over a default", "systems": [{"id": "ds-a", "name": "Acme", "publishedVersion": 3}, {"id": "ds-b", "name": "brand", "publishedVersion": 1}, {"id": "ds-c", "name": "Draft only", "publishedVersion": 0}], "teamDefault": "ds-a", "repository": null, "picked": "none", "expected": {"visible": true, "options": [{"value": "ds-a", "label": "Acme"}, {"value": "ds-b", "label": "brand"}, {"value": "none", "label": "None"}], "default": "ds-a", "value": "none", "label": "None", "send": "none"}},
+      {"name": "the default picked back: nothing sent", "systems": [{"id": "ds-a", "name": "Acme", "publishedVersion": 3}, {"id": "ds-b", "name": "brand", "publishedVersion": 1}, {"id": "ds-c", "name": "Draft only", "publishedVersion": 0}], "teamDefault": "ds-a", "repository": null, "picked": "ds-a", "expected": {"visible": true, "options": [{"value": "ds-a", "label": "Acme"}, {"value": "ds-b", "label": "brand"}, {"value": "none", "label": "None"}], "default": "ds-a", "value": "ds-a", "label": "Acme", "send": null}},
+      {"name": "the repository's pin is the default", "systems": [{"id": "ds-a", "name": "Acme", "publishedVersion": 3}, {"id": "ds-b", "name": "brand", "publishedVersion": 1}, {"id": "ds-c", "name": "Draft only", "publishedVersion": 0}], "teamDefault": "ds-a", "repository": {"state": "pinned", "designSystemId": "ds-b", "version": 1}, "picked": null, "expected": {"visible": true, "options": [{"value": "ds-a", "label": "Acme"}, {"value": "ds-b", "label": "brand"}, {"value": "none", "label": "None"}], "default": "ds-b", "value": "ds-b", "label": "brand", "send": null}},
+      {"name": "a repository set to none: None is the default, a system is sent", "systems": [{"id": "ds-a", "name": "Acme", "publishedVersion": 3}, {"id": "ds-b", "name": "brand", "publishedVersion": 1}, {"id": "ds-c", "name": "Draft only", "publishedVersion": 0}], "teamDefault": "ds-a", "repository": {"state": "none"}, "picked": "ds-a", "expected": {"visible": true, "options": [{"value": "ds-a", "label": "Acme"}, {"value": "ds-b", "label": "brand"}, {"value": "none", "label": "None"}], "default": "none", "value": "ds-a", "label": "Acme", "send": "ds-a"}},
+      {"name": "no team default: None", "systems": [{"id": "ds-a", "name": "Acme", "publishedVersion": 3}, {"id": "ds-b", "name": "brand", "publishedVersion": 1}, {"id": "ds-c", "name": "Draft only", "publishedVersion": 0}], "teamDefault": null, "repository": null, "picked": null, "expected": {"visible": true, "options": [{"value": "ds-a", "label": "Acme"}, {"value": "ds-b", "label": "brand"}, {"value": "none", "label": "None"}], "default": "none", "value": "none", "label": "None", "send": null}},
+      {"name": "a pick no longer published falls back to the default", "systems": [{"id": "ds-a", "name": "Acme", "publishedVersion": 3}, {"id": "ds-b", "name": "brand", "publishedVersion": 1}, {"id": "ds-c", "name": "Draft only", "publishedVersion": 0}], "teamDefault": "ds-a", "repository": null, "picked": "ds-c", "expected": {"visible": true, "options": [{"value": "ds-a", "label": "Acme"}, {"value": "ds-b", "label": "brand"}, {"value": "none", "label": "None"}], "default": "ds-a", "value": "ds-a", "label": "Acme", "send": null}},
+      {"name": "no published system: no row", "systems": [{"id": "ds-c", "name": "Draft only", "publishedVersion": 0}], "teamDefault": null, "repository": null, "picked": null, "expected": {"visible": false, "options": [{"value": "none", "label": "None"}], "default": "none", "value": "none", "label": "None", "send": null}}
+    ]
+  },
   "promptCases": [
     { "name": "none = no block", "resolved": null, "expected": null },
     {

@@ -59,6 +59,10 @@ struct SessionComposerFooter: View {
         /// #EXP-1729: an app editor's composer: Account and Model always
         /// (an ended root's picks ride the next send).
         var editor = false
+        /// #EXP-2772 (composer-context-row.json `design`): a session's
+        /// design system, the row's read-only lead; nil = none (an agent
+        /// chat's, an app editor's).
+        var designSystem: SessionDesignSystem?
 
         /// composer-menu.json `model`: a session or an agent chat whose
         /// agent switches models (always for claude and codex), never ended;

@@ -10972,6 +10972,53 @@
       }
     },
     {
+      "id": "new-composer-design",
+      "group": "coding",
+      "title": "New composer · Design pick",
+      "blurb": "#EXP-2772: THE New composer on a device tab (a Temporary session) with its + open on the Design row: the new session's design system (the team's published systems, then None; the repository's or team's default picked). Wide: the Design submenu beside the +; phones: Design · <name> › opening THE genUI Select sheet.",
+      "order": 122,
+      "web": {
+        "route": "/home?device=screenshot-demo-desktop",
+        "anchor": {
+          "testId": "agent-composer-menu-design-system",
+          "timeoutMs": 30000
+        },
+        "recipe": "openNewComposerDesign",
+        "settleMs": 600
+      },
+      "webMobile": {
+        "route": "/home?device=screenshot-demo-desktop",
+        "anchor": {
+          "testId": "agent-composer-menu-design-system",
+          "timeoutMs": 30000
+        },
+        "recipe": "openNewComposerDesign",
+        "settleMs": 600
+      },
+      "ios": {
+        "shot": "sg_new-composer-design",
+        "lane": "styleguide"
+      },
+      "android": {
+        "shot": "sg_new-composer-design",
+        "lane": "styleguide"
+      },
+      "desktop": {
+        "drive": {
+          "kind": "screen",
+          "value": "chat"
+        },
+        "anchorDelayMs": 2500,
+        "env": {
+          "EXP_DEV_COMPOSER_MENU": "design",
+          "EXP_DEV_NEW_COMPOSER_TAB": "coding-device"
+        }
+      },
+      "notes": {
+        "desktop": "#EXP-2772: `EXP_DEV_COMPOSER_MENU=design` + `EXP_DEV_NEW_COMPOSER_TAB=coding-device` start Home on a coding device's tab (a Temporary session; never a phone, whose local agent has no Design row) and open its + with the Design row lit, its submenu open beside it, once the + holds still."
+      }
+    },
+    {
       "id": "session-composer",
       "group": "coding",
       "title": "Session composer (an existing chat)",

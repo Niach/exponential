@@ -69,7 +69,9 @@ struct ComposerPlusMenu: View {
             // #EXP-1715: the agent row picks the viewer's own Assistant.
             assistant: model.teamsPick != nil,
             // #EXP-2263: the Teams pick left the "+" for the scope pill.
-            teams: false
+            teams: false,
+            // #EXP-2772: a published design system, never a phone's local.
+            designSystems: model.designPick.visible && !local
         )
     }
 
@@ -279,6 +281,8 @@ struct ComposerPlusMenu: View {
             McpServers.pickedValue(launch.mcpServerIds)
         case .skills:
             Skills.skillMenuValue(launch.skillIds.count)
+        case .designSystem:
+            model.designPick.label
         default:
             nil
         }

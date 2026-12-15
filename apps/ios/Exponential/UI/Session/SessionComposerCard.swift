@@ -331,7 +331,7 @@ struct SessionComposerCard<Draft: SessionComposerDraft>: View {
     }
 
     private func hasSelects(_ controls: SessionComposerFooter.Controls) -> Bool {
-        showsDevice(controls) || showsAccount(controls)
+        controls.designSystem != nil || showsDevice(controls) || showsAccount(controls)
     }
 
     /// The quiet row under the box (#EXP-2763: no team pick in an existing
@@ -361,6 +361,20 @@ struct SessionComposerCard<Draft: SessionComposerDraft>: View {
 
     @ViewBuilder
     private func inlineSelects(_ controls: SessionComposerFooter.Controls) -> some View {
+        // #EXP-2772: the session's design system leads, THE Select read-only.
+        if let design = controls.designSystem {
+            ComposerFieldSelect(
+                surfaceId: "reply-design",
+                title: ComposerContextRow.Copy.designTitle,
+                options: [ComposerFieldSelect.Option(label: design.name, value: design.id, icon: "settings-design-systems")],
+                value: design.id,
+                placeholder: design.name,
+                readOnly: true,
+                maxWidth: Self.inlineSelectWidth
+            )
+            .accessibilityLabel(ComposerContextRow.designName(name: design.name, version: design.version))
+            .accessibilityIdentifier(ComposerContextRow.TestIds.design)
+        }
         if let device = controls.device, showsDevice(controls) {
             ComposerFieldSelect(
                 surfaceId: "reply-device",

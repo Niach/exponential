@@ -311,7 +311,7 @@ export const githubForge: Forge & {
     }
     const result: ForgeMergeOrderedResult = { merged: [], failed: null }
     for (const number of numbers) {
-      const merge = await githubForge.squashMerge(repo, {
+      const merge = await githubForge.mergeDirect(repo, {
         number,
         title: pulls.get(number)!.title,
         expectedHead: expectedHeads?.[number] ?? null,
@@ -629,11 +629,11 @@ export const githubForge: Forge & {
     if (!res.ok) throw new Error(`GitHub returned ${res.status} closing ${repo.fullName}#${number}: ${await githubErrorMessage(res)}`)
   },
 
-  async squashMerge(repo, { number, title, expectedHead }) {
+  async mergeDirect(repo, { number, title, expectedHead, method }) {
     const { res } = await call(repo, `/repos/${repo.fullName}/pulls/${number}/merge`, {
       method: `PUT`,
       body: {
-        merge_method: `squash`,
+        merge_method: method ?? `squash`,
         commit_title: `${title} (#${number})`,
         ...(expectedHead ? { sha: expectedHead } : {}),
       },

@@ -6603,6 +6603,43 @@
         "sha256": "bcd14fe7dae4d692ad07d72fc1cc004ddeb5e60e3e453e9c42e5ae31e92967c1"
       }
     },
+    "new-composer-design": {
+      "android": {
+        "file": "shots/new-composer-design/android.webp",
+        "width": 810,
+        "height": 1800,
+        "bytes": 9916,
+        "sha256": "6e56d9259e5d7858c1fd2dbb14e392b51b4a0b604d2e15bda3be45caaab27fb1"
+      },
+      "desktop": {
+        "file": "shots/new-composer-design/desktop.webp",
+        "width": 1440,
+        "height": 900,
+        "bytes": 32866,
+        "sha256": "8a1c1cbedfa7a1c1d0354a3fa81f2e17cb7c10505ff2ef16a0760612a711df03"
+      },
+      "ios": {
+        "file": "shots/new-composer-design/ios.webp",
+        "width": 828,
+        "height": 1800,
+        "bytes": 12006,
+        "sha256": "94e5dda12effd0189a622154843d2512eab259acd3df336a13240d22f3163dcb"
+      },
+      "web": {
+        "file": "shots/new-composer-design/web.webp",
+        "width": 1800,
+        "height": 1200,
+        "bytes": 46018,
+        "sha256": "2a8f4d4ddb8e07a4f2b4631c2e15ae3d3d1c9a505f0f8a97dfd9ad894440b982"
+      },
+      "web-mobile": {
+        "file": "shots/new-composer-design/web-mobile.webp",
+        "width": 828,
+        "height": 1800,
+        "bytes": 14348,
+        "sha256": "e6da6f6557adff87ac81e35582cd14c75331df1854396ebd4ee19e579e58c521"
+      }
+    },
     "new-composer-device": {
       "android": {
         "file": "shots/new-composer-device/android.webp",

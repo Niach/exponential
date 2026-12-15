@@ -29,12 +29,14 @@ final class ComposerContextRowTests: XCTestCase {
             "noDevice": ComposerContextRow.Copy.noDevice,
             "chooseDevice": ComposerContextRow.Copy.chooseDevice,
             "chooseAccount": ComposerContextRow.Copy.chooseAccount,
+            "designTitle": ComposerContextRow.Copy.designTitle,
         ])
         XCTAssertEqual(fixture["testIds"] as? [String: String], [
             "row": ComposerContextRow.TestIds.row,
             "start": ComposerContextRow.TestIds.start,
             "device": ComposerContextRow.TestIds.device,
             "account": ComposerContextRow.TestIds.account,
+            "design": ComposerContextRow.TestIds.design,
         ])
         XCTAssertEqual(fixture["searchFrom"] as? Int, ComposerContextRow.searchFrom)
         let values = try XCTUnwrap(fixture["values"] as? [String: [Any]])

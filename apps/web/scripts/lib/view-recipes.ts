@@ -714,6 +714,24 @@ async function recipeOpenNewComposerPlus(page: Page): Promise<void> {
   })
 }
 
+/**
+ * #EXP-2772: THE New composer on a device tab (a Temporary session) with its
+ * + open at its root: the Design row reads the default system (wide: a
+ * submenu row; phones: Design · <name> ›).
+ */
+async function recipeOpenNewComposerDesign(page: Page): Promise<void> {
+  const plus = page.getByTestId(`new-composer-plus`).locator(`[data-testid="agent-composer-plus-button"]`).filter({ visible: true }).first()
+  await plus.waitFor({ timeout: 30_000 })
+  await plus.click()
+  const row = page.getByTestId(`agent-composer-menu-design-system`).filter({ visible: true }).first()
+  await row.waitFor({ timeout: 20_000 })
+  await page.mouse.move(0, 0)
+  await page.evaluate(() => {
+    const active = document.activeElement
+    if (active instanceof HTMLElement && active.getAttribute(`role`) === `menuitem`) active.blur()
+  })
+}
+
 /** #EXP-2763: an existing chat's composer with a draft typed (phones tap the
  *  floating capsule open first): no team pick anywhere. */
 async function recipeTypeSessionComposerDraft(page: Page): Promise<void> {
@@ -1202,6 +1220,7 @@ export const RECIPES: Record<string, Recipe> = {
   typeIssueRef: recipeTypeIssueRef,
   openComposerMenuTemporary: recipeOpenComposerMenuTemporary,
   openNewComposerPlus: recipeOpenNewComposerPlus,
+  openNewComposerDesign: recipeOpenNewComposerDesign,
   typeSessionComposerDraft: recipeTypeSessionComposerDraft,
   openComposerSkillsMenu: recipeOpenComposerSkillsMenu,
   openComposerTeamsMenu: recipeOpenComposerTeamsMenu,

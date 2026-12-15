@@ -41,6 +41,8 @@ pub(crate) enum ContextSlot {
     Model,
     /// #EXP-2696: a device tab's repository value.
     Repository,
+    /// #EXP-2772: a session's design system (read-only, leads the row).
+    Design,
 }
 
 impl ContextSlot {
@@ -52,6 +54,7 @@ impl ContextSlot {
             Self::Account => &ids.account,
             Self::Model => "new-composer-model",
             Self::Repository => "new-composer-repository",
+            Self::Design => &ids.design,
         }
     }
 
@@ -63,6 +66,7 @@ impl ContextSlot {
             Self::Account => &copy.account_title,
             Self::Model => crate::chat_screen::MENU_MODEL,
             Self::Repository => crate::chat_screen::MENU_REPOSITORY,
+            Self::Design => &copy.design_title,
         }
     }
 }
@@ -162,6 +166,27 @@ impl ContextSelect {
             on_change,
         }
         .render()
+    }
+}
+
+/// #EXP-2772 (composer-context-row.json `design`): a session's design
+/// system as THE Select read-only: its name led by the concept
+/// `settings-design-systems`, named `<designTitle>: <name> v<version>`.
+pub(crate) fn design_select(key: impl Into<SharedString>, design: &api::session_device::SessionDesignSystem) -> ContextSelect {
+    let option = ContextOption {
+        value: design.id.clone(),
+        label: design.name.clone(),
+        icon: Some("settings-design-systems".to_string()),
+        ..Default::default()
+    };
+    ContextSelect {
+        key: key.into(),
+        slot: ContextSlot::Design,
+        options: vec![option],
+        value: Some(design.id.clone()),
+        placeholder: design.name.clone(),
+        disabled: false,
+        on_pick: None,
     }
 }
 
