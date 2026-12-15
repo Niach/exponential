@@ -3060,6 +3060,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "ede-clipboard"
+version = "0.14.208"
+dependencies = [
+ "ede-protocol",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "ede-observability"
 version = "0.2.32"
 dependencies = [
