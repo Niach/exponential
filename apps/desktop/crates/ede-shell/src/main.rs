@@ -89,7 +89,7 @@
 //! keyboard applet, `open` with its menu open); the demo's window menu
 //! (`--open window-menu`) is the Terminal's.
 //! `EDE_SHELL_DEMO_TASKBAR_MENU=<app>` that taskbar group's menu open (#EDE-254).
-//! `EDE_SHELL_DEMO_SPACES=list|view` three sample agent spaces, their list
+//! `EDE_SHELL_DEMO_SPACES=list|view|starting|closed` three sample agent spaces, their list
 //! open or the first one's view pinned (#EXP-2024).
 
 mod accounts;
@@ -3656,6 +3656,13 @@ fn cu_press(shell: &SharedShell, press: spaces::TrayPress, space: Option<String>
                 let s = shell.borrow();
                 s.captures.ask(captures::Ask::Park { session, parked: true });
                 s.captures.ask(captures::Ask::Close(id));
+            }
+        }
+        // #EDE-310: a list row's Close ends that space alone (the old list's
+        // DestroySpace): its session's computer use is not parked.
+        spaces::TrayPress::Close(_) => {
+            if let Some((id, _)) = target {
+                shell.borrow().captures.ask(captures::Ask::Close(id));
             }
         }
         spaces::TrayPress::Allow(session) => {
