@@ -6571,43 +6571,6 @@
         "sha256": "24dc7f2a933bfe72f7d8c2ad9473e153eaa3dafc185b76b67ef96f90a01d2e22"
       }
     },
-    "new-composer-account": {
-      "android": {
-        "file": "shots/new-composer-account/android.webp",
-        "width": 810,
-        "height": 1800,
-        "bytes": 11738,
-        "sha256": "375ffca0e13fe6c147fc3e73c43b678c0e7bd6ffd1f5ab5e3d06a850a62ccbcc"
-      },
-      "desktop": {
-        "file": "shots/new-composer-account/desktop.webp",
-        "width": 1440,
-        "height": 900,
-        "bytes": 31044,
-        "sha256": "70eb368cff4d5bf0c18d22a60c05b172a4238ad79c87f9bb9184a73a78e202f6"
-      },
-      "ios": {
-        "file": "shots/new-composer-account/ios.webp",
-        "width": 828,
-        "height": 1800,
-        "bytes": 14188,
-        "sha256": "6fd8b3694e15e97a7abe19da1430a4694e7cfbb05e2f609a781b72fa32d3aba2"
-      },
-      "web": {
-        "file": "shots/new-composer-account/web.webp",
-        "width": 1800,
-        "height": 1200,
-        "bytes": 45418,
-        "sha256": "7e82e975090e428cffd4a0b4cbabb69c902922cfa75048741745f34663225ec7"
-      },
-      "web-mobile": {
-        "file": "shots/new-composer-account/web-mobile.webp",
-        "width": 828,
-        "height": 1800,
-        "bytes": 13900,
-        "sha256": "24dc7f2a933bfe72f7d8c2ad9473e153eaa3dafc185b76b67ef96f90a01d2e22"
-      }
-    },
     "new-composer-agent": {
       "android": {
         "file": "shots/new-composer-agent/android.webp",
@@ -6636,8 +6599,8 @@
         "file": "shots/new-composer-assistant/android.webp",
         "width": 810,
         "height": 1800,
-        "bytes": 23614,
-        "sha256": "3a93b04a10eedfb6ce32b2380a1ce77baa5341a730363b78695dfffb6bd31bfc"
+        "bytes": 24192,
+        "sha256": "c15a13553de09b122d4fd47c2e3828a2b1714562c0b81eefa7af94b88536178e"
       },
       "desktop": {
         "file": "shots/new-composer-assistant/desktop.webp",
@@ -6763,10 +6726,10 @@
     "new-composer-plus": {
       "android": {
         "file": "shots/new-composer-plus/android.webp",
-        "width": 876,
+        "width": 810,
         "height": 1800,
-        "bytes": 10772,
-        "sha256": "01a30ed4ff1e7972cc9b43384a4a82fe07885145acd69228f84b808c46d0557a"
+        "bytes": 8860,
+        "sha256": "30fc2ba07a90853a635b496ee17433b8f1a91c2a3af21e48a878fc32fb52d710"
       },
       "ios": {
         "file": "shots/new-composer-plus/ios.webp",
@@ -6779,15 +6742,15 @@
         "file": "shots/new-composer-plus/web.webp",
         "width": 1800,
         "height": 1200,
-        "bytes": 39772,
-        "sha256": "a29c74ee8a752a2ef1dfaabf7c50b8b47d94e1b4b0ff4d2ffce725e0f447cf51"
+        "bytes": 46718,
+        "sha256": "be2651bb6fa3fe0370b0241b137a3d9ac35a2ba9d6df5636012ae649667c9458"
       },
       "web-mobile": {
         "file": "shots/new-composer-plus/web-mobile.webp",
         "width": 828,
         "height": 1800,
-        "bytes": 9326,
-        "sha256": "19d05427110b2204c76e612ad9a2ee4c544a9193b30ecc8426033faa069abaaf"
+        "bytes": 14348,
+        "sha256": "e6da6f6557adff87ac81e35582cd14c75331df1854396ebd4ee19e579e58c521"
       }
     },
     "new-composer-teams": {
@@ -6795,8 +6758,8 @@
         "file": "shots/new-composer-teams/android.webp",
         "width": 810,
         "height": 1800,
-        "bytes": 14614,
-        "sha256": "ce686cadb58def718a274f9cd352e2c9b5978afbe7c2fe8c3cdc557c5717eb5a"
+        "bytes": 14666,
+        "sha256": "7c269394ec9e4ca3370280d9dd234abde2cc401a78bd4dbd987a0844a343e3b8"
       },
       "desktop": {
         "file": "shots/new-composer-teams/desktop.webp",
@@ -7931,8 +7894,8 @@
         "file": "shots/session-composer/web-mobile.webp",
         "width": 828,
         "height": 1800,
-        "bytes": 35806,
-        "sha256": "69dafdc72ba7a98dd01bbe93ecdf7eee460e6a9eb0e96aa4a95ab7c8077bd2bb"
+        "bytes": 36112,
+        "sha256": "d8b4e8a4d380e496c6f41733cb1fb35955e862c1b1b701a6112f0905b358202e"
       }
     },
     "session-details": {
@@ -9196,8 +9159,8 @@
         "file": "shots/teams/android.webp",
         "width": 810,
         "height": 1800,
-        "bytes": 37300,
-        "sha256": "0b051279215538092e9c474236feb1eafee045dd52a454db026c740fa1b89405"
+        "bytes": 37332,
+        "sha256": "065849659a9dfa4b3a1eb11073cfca8c9fc7d6525e5b043879c4c063014c7032"
       },
       "ios": {
         "file": "shots/teams/ios.webp",
