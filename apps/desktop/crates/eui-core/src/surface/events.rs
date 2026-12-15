@@ -760,9 +760,10 @@ impl Surface {
             }
             ("Resizable", Some("handle"), "drag" | "key") => out.extend(self.resize_event(&n, &owner_id, event, payload.as_ref())),
             // Round 8: a Canvas without `pointer: true` is inert (an image);
-            // with it, `press` / `move` / `leave` fire with the painter's
-            // `{x, y}` (drawing units, eui-motion `canvas::to_drawing`).
-            ("Canvas", _, "press" | "move" | "leave") if n.props.get("pointer").and_then(Value::as_bool) != Some(true) => {}
+            // with it, `press` / `move` / `release` / `leave` fire with the
+            // painter's `{x, y}` (drawing units, eui-motion
+            // `canvas::to_drawing`).
+            ("Canvas", _, "press" | "move" | "release" | "leave") if n.props.get("pointer").and_then(Value::as_bool) != Some(true) => {}
             ("Checkbox" | "Switch", _, "press" | "change") => {
                 let current = self.current_prop(&owner_id, "checked").and_then(|v| v.as_bool()).unwrap_or(false);
                 // Round 8 (fixtures/interactions-round1.json `checkbox`): a

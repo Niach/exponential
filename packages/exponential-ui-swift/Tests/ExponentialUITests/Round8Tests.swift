@@ -103,6 +103,23 @@ final class Round8Tests: XCTestCase {
 
     /// `upright`: text takes the translation and √|det| of fit × transform
     /// only, whatever rotation or skew its groups carry.
+    /// #EDE-313: a drag's end sends the held move, `release` wherever it
+    /// went up, `press` only inside, then `leave` unless a mouse hovers.
+    func testCanvasDragEndsWithRelease() {
+        var sent: [String] = []
+        let send: @MainActor (String, CGPoint?) -> Void = { name, p in sent.append(p.map { "\(name) \(Int($0.x)),\(Int($0.y))" } ?? name) }
+        let state = CanvasPointerState()
+        state.dragging = true
+        state.pending = CGPoint(x: 250, y: -10)
+        state.end(CGPoint(x: 260, y: -12), inside: false, send: send)
+        XCTAssertEqual(sent, ["move 250,-10", "release 260,-12", "leave"])
+        XCTAssertFalse(state.dragging)
+        sent = []
+        state.hovering = true
+        state.end(CGPoint(x: 20, y: 30), inside: true, send: send)
+        XCTAssertEqual(sent, ["release 20,30", "press 20,30"])
+    }
+
     func testCanvasUprightCasesPlaceTextByTranslationAndScaleOnly() throws {
         let f = try Fixtures.json("canvas.json")
         let cases = f["upright"]?.array ?? []

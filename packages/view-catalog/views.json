@@ -5539,7 +5539,7 @@
       "id": "exponential-ui-canvas",
       "group": "exponential-ui-catalog",
       "title": "genUI · Canvas",
-      "blurb": "A static vector drawing (charts, plots, diagrams) on Motion's engine, its text set natively in the theme's fonts; `pointer` reports press, move and leave in drawing units. The core catalog specimen (its example and variants, captioned) of ui.exponential.at/components/canvas/.",
+      "blurb": "A static vector drawing (charts, plots, diagrams) on Motion's engine, its text set natively in the theme's fonts; `pointer` reports press, move, release and leave in drawing units. The core catalog specimen (its example and variants, captioned) of ui.exponential.at/components/canvas/.",
       "order": 113,
       "web": {
         "route": "/exponential-ui-kitchen-sink?specimen=exponential-ui-canvas",

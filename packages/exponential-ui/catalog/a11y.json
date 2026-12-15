@@ -234,9 +234,9 @@
     },
     "Canvas": {
       "role": "img",
-      "notes": "img named by label; decorative (hidden) without one. `pointer` adds no focus stop or role: press/move/leave carry drawing coordinates for pointer users, so put what it shows in the label (or a Table beside it)",
+      "notes": "img named by label; decorative (hidden) without one. `pointer` adds no focus stop or role: press/move/release/leave carry drawing coordinates for pointer users, so put what it shows in the label (or a Table beside it)",
       "keys": [
-        "None: press/move/leave are pointer-only (keyboard users read the label)"
+        "None: press/move/release/leave are pointer-only (keyboard users read the label)"
       ]
     },
     "Embed": {
