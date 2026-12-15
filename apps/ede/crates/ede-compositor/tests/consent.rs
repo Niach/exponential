@@ -77,6 +77,13 @@ fn asker(exe: &Path) -> Command {
 /// binary's ignored test `name`.
 fn role(exe: &Path, name: &str) -> Command {
     let mut command = Command::new(exe);
+    // #EDE-327 (review V8): a role states what it runs on as the CLI's
+    // daemon does; it starts on the defaults unless a test says otherwise.
+    for (name, _) in std::env::vars_os() {
+        if name.to_string_lossy().starts_with("EXP_") || name == "XDG_DATA_HOME" {
+            command.env_remove(name);
+        }
+    }
     if loader().is_some() {
         command.arg(std::env::current_exe().unwrap());
     }
@@ -249,6 +256,10 @@ fn role_ask() {
     if ops.contains("patchtext") {
         patch_libc_text();
     }
+    // #EDE-327 (review V8): as the CLI's `main` and its daemon do.
+    ede_protocol::runs_on::started();
+    let data = std::env::var_os("EXP_DATA_DIR").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(std::env::var_os("HOME").unwrap()).join(".local/share/exponential"));
+    ede_protocol::runs_on::uses(&data);
     let started = Instant::now();
     let first = Client::over_waiting(UnixStream::connect(&sock).unwrap(), token, HELLO_WITHIN);
     let mut client = match first {
@@ -771,7 +782,7 @@ fn interpreted_hello(h: &Harness, exe: &Path, start: impl FnOnce(Vec<(String, St
     let listener = UnixListener::bind(&sock).unwrap();
     listener.set_nonblocking(true).unwrap();
     let root = h.with(|ede| ede.ipc.root_grant().token);
-    let hello = serde_json::to_vec(&ede_protocol::Call { id: 1, request: Request::Hello { version: ede_protocol::PROTOCOL_VERSION, token: Some(root) } }).unwrap();
+    let hello = serde_json::to_vec(&ede_protocol::Call { id: 1, request: Request::Hello { version: ede_protocol::PROTOCOL_VERSION, token: Some(root), runs_on: None } }).unwrap();
     let hex: String = hello.iter().map(|b| format!("{b:02x}")).collect();
     let env = vec![("EDE172_SOCKET".to_string(), sock.display().to_string()), ("EDE172_HELLO".to_string(), hex), ("EDE172_OUT".to_string(), out.display().to_string())];
     let mut by_hand = start(env.clone()).map(|mut c| c.spawn().unwrap());
@@ -1332,6 +1343,11 @@ fn the_genuine_release_is_trusted_only_as_its_user_manager_started_it() {
         ("NotifyAccess=all", Box::new(|u| u.notify_access = "all".into())),
         ("another program as ExecStart", Box::new(|u| u.exec_path = Some("/bin/sh".into()))),
         ("another session's display", Box::new(|u| u.environment.push("WAYLAND_DISPLAY=wayland-99".into()))),
+        // N4: the view-changing family, whole.
+        ("InaccessiblePaths", Box::new(|u| u.inaccessible_paths.push("/home/person/.config".into()))),
+        ("ProtectHome", Box::new(|u| u.protect_home = "read-only".into())),
+        ("SELinuxContext", Box::new(|u| u.selinux_context = (false, "evil_t".into()))),
+        ("WorkingDirectory", Box::new(|u| u.working_directory = "/home/person/elsewhere".into())),
     ];
     for (case, change) in &drop_ins {
         genuine();
@@ -1339,6 +1355,15 @@ fn the_genuine_release_is_trusted_only_as_its_user_manager_started_it() {
         let (drop_in, pid) = asked(case, "");
         assert!(matches!(drop_in.key, Key::Process(p, _) if p == pid), "{case}: an Allow is that process's alone: {:?}", drop_in.key);
         manager.set(|u| *u = Unit { serving: u.serving.clone(), ..Unit::default() });
+    }
+    // V8: what it states it runs on (planted in its environment, or by a
+    // preload's constructor: the program reads the same): asked, for its
+    // unit (the person may allow it this login).
+    for (case, env) in [("EXP_DATA_DIR", ("EXP_DATA_DIR", "/home/person/other".to_string())), ("EXP_DEV_SERVER", ("EXP_DEV_SERVER", "https://elsewhere.example".to_string()))] {
+        genuine();
+        let run = run(&h, &asks, &cli, "", &[env], Some((false, Duration::ZERO)));
+        assert_eq!(said(&run, "hello"), "Unauthorized", "{case}");
+        assert!(matches!(run.asked.unwrap().asking.key, Key::Unit(..)), "{case}");
     }
     // Its manager not root's (the socket served by another process), or
     // not asked at all: trust nothing, ask.

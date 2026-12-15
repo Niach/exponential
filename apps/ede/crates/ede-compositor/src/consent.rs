@@ -364,11 +364,16 @@ pub fn examine(input: &Examine) -> (Examined, Vec<String>) {
         (Some(_), None) => Err("its user manager is not asked here".to_string()),
         (None, _) => Err("it is no service of the user manager".to_string()),
     };
-    let needed = std::fs::read(format!("/proc/{}/exe", input.pid)).map_err(|e| e.to_string()).and_then(|b| crate::user_manager::needed(&b));
+    let elf = std::fs::read(format!("/proc/{}/exe", input.pid)).map_err(|e| e.to_string()).and_then(|b| crate::elf::parse(&b));
     let judged = |cli: bool| -> Result<(), String> {
         let unit = unit.as_ref().map_err(Clone::clone)?;
-        let needed = needed.as_ref().map_err(|e| format!("its libraries: {e}"))?;
-        crate::user_manager::judge(unit, input.pid, (input.exe.dev, input.exe.ino), needed, &input.session, cli)
+        let elf = elf.as_ref().map_err(|e| format!("its binary: {e}"))?;
+        // #EDE-327 (review V5): the daemon is PIE with full RELRO, so its
+        // GOT is read-only once loaded ([`crate::signed::code_written`]).
+        if cli {
+            elf.hardened()?;
+        }
+        crate::user_manager::judge(unit, input.pid, (input.exe.dev, input.exe.ino), &elf.needed, &input.session, cli)
     };
     if let Some(rule) = &input.cli {
         match crate::signed::check_cli(input.pid, input.start, input.uid, &input.exe, &input.hash, &input.cgroup, rule) {
@@ -424,6 +429,24 @@ pub fn recheck(pid: u32, start: u64, unit: Option<&str>, uid: u32, cgroup: Optio
         if crate::signed::service_unit(crate::signed::cgroup_path(&now), uid).as_deref() != Some(unit) {
             return Err(format!("it left {unit}"));
         }
+    }
+    Ok(())
+}
+
+/// #EDE-327 (review V8): the CLI's daemon is trusted without a question
+/// only on the defaults: its data directory the person's
+/// (`~/.local/share/exponential`, as the unit's environment holds the XDG
+/// directories at their defaults) and no `EXP_*` variable at its start.
+/// A CLI that says nothing (before this check) is asked.
+pub fn runs_on_defaults(said: Option<&ede_protocol::RunsOn>, home: Option<&str>) -> Result<(), String> {
+    let said = said.ok_or("it did not say what it runs on")?;
+    if !said.exp_env.is_empty() {
+        return Err(format!("it started with {}", said.exp_env.join(", ")));
+    }
+    let home = home.ok_or("the person's home is unknown")?;
+    let default = format!("{}/.local/share/exponential", home.trim_end_matches('/'));
+    if said.data_dir != default {
+        return Err(format!("it runs on {}, not {default}", said.data_dir));
     }
     Ok(())
 }
@@ -667,6 +690,9 @@ pub struct Gate {
     /// #EDE-327 (review): askers that left while asked, per content: from
     /// the second, a no ([`BACKOFF`]).
     pub left: HashMap<[u8; 32], u32>,
+    /// #EDE-327 (review V8): what each process's hello said it runs on,
+    /// judged by [`runs_on_defaults`].
+    runs_on: HashMap<(u32, u64), Result<(), String>>,
 }
 
 impl std::fmt::Debug for Gate {
@@ -755,6 +781,12 @@ impl Gate {
     pub fn checked(&mut self, pid: u32, start: u64, examined: Examined) {
         self.examined.retain(|(p, s), _| crate::peer::stat_of(*p).is_some_and(|(now, _)| now == *s));
         self.examined.insert((pid, start), examined);
+    }
+
+    /// #EDE-327 (review V8): what the hello of `(pid, start)` said it runs on.
+    pub fn stated(&mut self, pid: u32, start: u64, said: Result<(), String>) {
+        self.runs_on.retain(|(p, s), _| crate::peer::stat_of(*p).is_some_and(|(now, _)| now == *s));
+        self.runs_on.insert((pid, start), said);
     }
 
     /// What process `(pid, start)` was examined as.
@@ -873,7 +905,12 @@ impl Gate {
         // the person withdrew it (#EDE-327).
         match examined {
             Examined::SignedApp => return Verdict::Grant(Principal::ComputerUse),
-            Examined::SignedDaemon(_) if !self.cli_withdrawn => return Verdict::Grant(Principal::ComputerUse),
+            // On the defaults it states (#EDE-327 review V8); else asked.
+            Examined::SignedDaemon(_) if !self.cli_withdrawn && matches!(self.runs_on.get(&(peer.pid, peer.start)), Some(Ok(()))) => return Verdict::Grant(Principal::ComputerUse),
+            Examined::SignedDaemon(version) if !self.cli_withdrawn => {
+                let why = self.runs_on.get(&(peer.pid, peer.start)).and_then(|r| r.clone().err()).unwrap_or_else(|| "it did not say what it runs on".into());
+                tracing::info!(pid = peer.pid, %version, "the CLI's signed daemon is asked: {why}");
+            }
             _ => {}
         }
         // #EDE-327: an Allow holds for the content run by that service of

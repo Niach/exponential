@@ -210,12 +210,12 @@ fn a_second_hello_cannot_change_the_scope() {
     let h = harness();
     let root_token = h.with(|ede| ede.ipc.root_grant().token);
     let (space_token, mut agent) = space_grant(&h, "run-1");
-    assert_eq!(code(agent.call(Request::Hello { version: PROTOCOL_VERSION, token: Some(root_token.clone()) })), ErrorCode::Forbidden);
+    assert_eq!(code(agent.call(Request::Hello { version: PROTOCOL_VERSION, token: Some(root_token.clone()), runs_on: None })), ErrorCode::Forbidden);
     assert_eq!(code(agent.windows()), ErrorCode::NotFound, "still a space connection");
     let mut root = h.ipc();
-    assert_eq!(code(root.call(Request::Hello { version: PROTOCOL_VERSION, token: Some(space_token) })), ErrorCode::Forbidden);
+    assert_eq!(code(root.call(Request::Hello { version: PROTOCOL_VERSION, token: Some(space_token), runs_on: None })), ErrorCode::Forbidden);
     assert!(root.windows().is_ok(), "still the root's connection");
-    assert!(root.call(Request::Hello { version: PROTOCOL_VERSION, token: Some(root_token) }).is_ok(), "the same scope again is today's hello");
+    assert!(root.call(Request::Hello { version: PROTOCOL_VERSION, token: Some(root_token), runs_on: None }).is_ok(), "the same scope again is today's hello");
 }
 
 /// A pin, green before and after: a foreground run revokes its grant before

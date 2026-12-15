@@ -56,6 +56,8 @@ use serde::{Deserialize, Deserializer, Serialize};
 #[cfg(target_os = "linux")]
 pub mod intake;
 pub mod process;
+pub mod runs_on;
+pub use runs_on::RunsOn;
 pub mod prompt;
 pub mod secret;
 pub mod shot;
@@ -149,6 +151,10 @@ pub enum Request {
         version: u32,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         token: Option<Token>,
+        /// #EDE-327 (review V8): what the CLI's daemon runs on, stated by
+        /// the program itself ([`runs_on`]); none from anything else.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        runs_on: Option<RunsOn>,
     },
     ListWindows,
     ListOutputs,
@@ -1481,7 +1487,7 @@ impl Client {
     fn handshake(stream: UnixStream, token: Option<Token>, call_timeout: std::time::Duration, deadline: Option<std::time::Instant>) -> Result<Self, Error> {
         stream.set_write_timeout(Some(call_timeout))?;
         let mut client = Self { stream, next_id: 1, events: VecDeque::new(), fds: VecDeque::new(), token: token.clone(), hello: Hello { version: 0, capabilities: vec![], session_id: SessionId::new("pending").unwrap(), features: vec![], unknown_capabilities: vec![] }, call_timeout, deadline };
-        let hello = client.call(Request::Hello { version: PROTOCOL_VERSION, token: token.clone() })?;
+        let hello = client.call(Request::Hello { version: PROTOCOL_VERSION, token: token.clone(), runs_on: runs_on::stated() })?;
         // A channel's reply names its grant; an anonymous one's names none.
         if token.is_none() {
             if let Some(grant) = hello.get("grant").and_then(serde_json::Value::as_str) {
@@ -2607,8 +2613,8 @@ mod tests {
         let space = || SpaceId::new("space-1").unwrap();
         let key = InputEvent::Key { key: 30, pressed: true };
         let table = [
-            (Request::Hello { version: 1, token: Some(Token::new("0".repeat(64)).unwrap()) }, true),
-            (Request::Hello { version: 1, token: None }, true),
+            (Request::Hello { version: 1, token: Some(Token::new("0".repeat(64)).unwrap()), runs_on: None }, true),
+            (Request::Hello { version: 1, token: None, runs_on: None }, true),
             (Request::ListWindows, true),
             (Request::ListOutputs, true),
             (Request::FocusWindow { window: w() }, true),
@@ -2881,8 +2887,8 @@ mod tests {
     fn channel_ops_are_flat_json_and_round_trip() {
         let token = || Token::new("ab".repeat(32)).unwrap();
         for (request, json) in [
-            (Request::Hello { version: 1, token: None }, serde_json::json!({"id": 1, "op": "hello", "version": 1})),
-            (Request::Hello { version: 1, token: Some(token()) }, serde_json::json!({"id": 1, "op": "hello", "version": 1, "token": "ab".repeat(32)})),
+            (Request::Hello { version: 1, token: None, runs_on: None }, serde_json::json!({"id": 1, "op": "hello", "version": 1})),
+            (Request::Hello { version: 1, token: Some(token()), runs_on: None }, serde_json::json!({"id": 1, "op": "hello", "version": 1, "token": "ab".repeat(32)})),
             (Request::OpenChannel { session_id: None, capabilities: vec![Capability::Ui], expires_at: None }, serde_json::json!({"id": 1, "op": "open_channel", "capabilities": ["ui"]})),
             (
                 Request::OpenChannel { session_id: Some(SessionId::new("run-1").unwrap()), capabilities: vec![Capability::Capture, Capability::InputPerson], expires_at: Some(9) },
@@ -2988,7 +2994,7 @@ mod tests {
         let w = || WindowId::new("w1").unwrap();
         let space = || SpaceId::new("space-1").unwrap();
         let token = || Token::new("0".repeat(64)).unwrap();
-        let allowed = [Request::Hello { version: 1, token: None }, Request::ListOutputs, Request::SpaceReadiness];
+        let allowed = [Request::Hello { version: 1, token: None, runs_on: None }, Request::ListOutputs, Request::SpaceReadiness];
         let refused = [
             Request::ListWindows,
             Request::FocusWindow { window: w() },

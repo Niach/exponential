@@ -172,10 +172,10 @@ fn anonymous_is_for_the_whole_connection() {
     let h = harness();
     let root = h.with(|ede| ede.ipc.root_grant().token);
     let mut anonymous = anonymous(&h);
-    assert_eq!(code(anonymous.call(Request::Hello { version: PROTOCOL_VERSION, token: Some(root) })), ErrorCode::Forbidden);
+    assert_eq!(code(anonymous.call(Request::Hello { version: PROTOCOL_VERSION, token: Some(root), runs_on: None })), ErrorCode::Forbidden);
     assert_eq!(code(anonymous.windows()), ErrorCode::Forbidden, "still anonymous");
     let mut shell = h.ipc();
-    assert_eq!(code(shell.call(Request::Hello { version: PROTOCOL_VERSION, token: None })), ErrorCode::Forbidden);
+    assert_eq!(code(shell.call(Request::Hello { version: PROTOCOL_VERSION, token: None, runs_on: None })), ErrorCode::Forbidden);
     assert!(shell.windows().is_ok(), "still the root's connection");
 }
 

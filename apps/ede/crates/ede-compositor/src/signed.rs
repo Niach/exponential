@@ -394,13 +394,108 @@ pub fn preloads(environ: &[u8]) -> Option<&'static str> {
 /// then on; a genuine library's text is never written, and a debugger's
 /// breakpoint or a uprobe is refused alike). Not `Private_Dirty`: a file
 /// written a moment ago (an update) counts as dirty until it is on disk.
-/// Why, if so.
+/// #EDE-327 (review V5): and no object's read-only-after-relocation
+/// range (`PT_GNU_RELRO`: its GOT, with full RELRO all of it) is writable
+/// again, where a preload would redirect a call to code it parked as data.
+/// That range's pages are all the process's own copies once relocated, so
+/// what is in them cannot be told from here: only that they stayed
+/// read-only (an attacker who writes them and protects them again is not
+/// seen). Why, if so.
 pub fn code_written(pid: u32) -> Option<String> {
     let Ok(smaps) = std::fs::read_to_string(format!("/proc/{pid}/smaps")) else { return Some("its mappings cannot be read".into()) };
-    written_code(&smaps)
+    written_code(&smaps).or_else(|| relro_writable(&smaps, cached_relro))
 }
 
-/// [`code_written`] of an `smaps` text.
+/// One mapping of an `smaps` header line.
+#[derive(Debug)]
+struct Region<'a> {
+    start: u64,
+    end: u64,
+    writable: bool,
+    exec: bool,
+    offset: u64,
+    dev: &'a str,
+    inode: u64,
+    path: &'a str,
+}
+
+fn regions(smaps: &str) -> Vec<Region<'_>> {
+    smaps
+        .lines()
+        .filter_map(|line| {
+            let mut fields = line.splitn(6, ' ');
+            let range = fields.next()?;
+            let (start, end) = range.split_once('-')?;
+            let (start, end) = (u64::from_str_radix(start, 16).ok()?, u64::from_str_radix(end, 16).ok()?);
+            let perms = fields.next()?;
+            let offset = u64::from_str_radix(fields.next()?, 16).ok()?;
+            let dev = fields.next()?;
+            let inode = fields.next()?.parse().ok()?;
+            let path = fields.next().unwrap_or("").trim_start();
+            Some(Region { start, end, writable: perms.as_bytes().get(1) == Some(&b'w'), exec: perms.as_bytes().get(2) == Some(&b'x'), offset, dev, inode, path })
+        })
+        .collect()
+}
+
+/// What an object's file says of its RELRO range: `None` = not to be
+/// checked (the file at its path is no longer the one mapped and root
+/// keeps it: a system update; nobody but root can arrange that).
+type RelroOf = fn(dev: &str, inode: u64, path: &str) -> Option<Result<(Option<(u64, u64)>, u64), String>>;
+
+/// [`code_written`]'s RELRO half over an `smaps` text, `relro` reading an
+/// object's file.
+fn relro_writable(smaps: &str, relro: RelroOf) -> Option<String> {
+    let regions = regions(smaps);
+    // The objects that run code: a GOT matters only to them.
+    let code: std::collections::HashSet<(&str, u64)> = regions.iter().filter(|r| r.exec && r.inode != 0).map(|r| (r.dev, r.inode)).collect();
+    let mut seen = std::collections::HashSet::new();
+    for object in regions.iter().filter(|r| r.offset == 0 && code.contains(&(r.dev, r.inode))) {
+        if !seen.insert((object.dev, object.inode)) {
+            continue;
+        }
+        let (range, first_load) = match relro(object.dev, object.inode, object.path) {
+            None => continue,
+            Some(Err(e)) if e.contains("ELF") => continue,
+            Some(Err(e)) => return Some(format!("its mapping of {} cannot be checked: {e}", object.path)),
+            Some(Ok(read)) => read,
+        };
+        let Some((vaddr, size)) = range else { continue };
+        // As the loader protects it: whole pages, the last partial one not.
+        let bias = object.start.wrapping_sub(first_load);
+        let (lo, hi) = (bias.wrapping_add(vaddr) & !0xfff, bias.wrapping_add(vaddr).wrapping_add(size) & !0xfff);
+        if lo >= hi {
+            continue;
+        }
+        if let Some(open) = regions.iter().find(|r| r.writable && r.start < hi && r.end > lo) {
+            return Some(format!("the relocated read-only data of {} is writable again ({:x}-{:x})", object.path, open.start, open.end));
+        }
+    }
+    None
+}
+
+/// The RELRO range of the object `(dev, inode)` at `path`, read once.
+fn cached_relro(dev: &str, inode: u64, path: &str) -> Option<Result<(Option<(u64, u64)>, u64), String>> {
+    use std::os::unix::fs::MetadataExt;
+    type Cache = std::sync::Mutex<std::collections::HashMap<(String, u64), Result<(Option<(u64, u64)>, u64), String>>>;
+    static CACHE: std::sync::OnceLock<Cache> = std::sync::OnceLock::new();
+    let key = (dev.to_string(), inode);
+    if let Some(known) = CACHE.get_or_init(Default::default).lock().unwrap_or_else(|p| p.into_inner()).get(&key) {
+        return Some(known.clone());
+    }
+    let meta = match std::fs::metadata(path) {
+        Ok(meta) => meta,
+        Err(e) => return Some(Err(format!("{path}: {e}"))),
+    };
+    let (major, minor) = dev.split_once(':').and_then(|(a, b)| Some((u32::from_str_radix(a, 16).ok()?, u32::from_str_radix(b, 16).ok()?)))?;
+    if meta.ino() != inode || meta.dev() != libc::makedev(major, minor) {
+        return if meta.uid() == 0 { None } else { Some(Err(format!("{path} is no longer the file it mapped"))) };
+    }
+    let read = crate::elf::relro_of(std::path::Path::new(path));
+    CACHE.get_or_init(Default::default).lock().unwrap_or_else(|p| p.into_inner()).insert(key, read.clone());
+    Some(read)
+}
+
+/// [`code_written`]'s first half, of an `smaps` text.
 pub fn written_code(smaps: &str) -> Option<String> {
     let mut current: Option<(bool, String)> = None;
     for line in smaps.lines() {
@@ -494,6 +589,34 @@ fn hash_file(path: &Path, inode: u64) -> Result<[u8; 32], String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #EDE-327 (review V5): this process (PIE, full RELRO, glibc) passes,
+    /// and once per pid costs about one `smaps` read.
+    #[test]
+    fn a_clean_process_passes_and_a_writable_got_does_not() {
+        assert_eq!(code_written(std::process::id()), None);
+        let started = std::time::Instant::now();
+        for _ in 0..200 {
+            assert_eq!(crate::consent::recheck(std::process::id(), crate::peer::stat_of(std::process::id()).unwrap().0, None, 0, None), Ok(()));
+        }
+        eprintln!("recheck: {:?} each", started.elapsed() / 200);
+        let smaps = "\
+555555554000-555555556000 r--p 00000000 fd:01 42 /usr/bin/x
+555555556000-555555558000 r-xp 00002000 fd:01 42 /usr/bin/x
+555555558000-55555555a000 r--p 00004000 fd:01 42 /usr/bin/x
+55555555a000-55555555b000 rw-p 00006000 fd:01 42 /usr/bin/x
+7f0000000000-7f0000001000 rw-p 00000000 fd:01 43 /var/data.db
+";
+        // RELRO at 0x4000..0x6000 (two pages from the load at 0).
+        let relro: RelroOf = |_, inode, _| (inode == 42).then_some(Ok((Some((0x4000, 0x2000)), 0)));
+        assert_eq!(relro_writable(smaps, relro), None, "read-only, and a data file is no object");
+        let opened = smaps.replace("555555558000-55555555a000 r--p", "555555558000-55555555a000 rw-p");
+        assert!(relro_writable(&opened, relro).unwrap().contains("writable again"));
+        let unreadable: RelroOf = |_, _, _| Some(Err("gone".into()));
+        assert!(relro_writable(smaps, unreadable).unwrap().contains("cannot be checked"));
+        let updated: RelroOf = |_, _, _| None;
+        assert_eq!(relro_writable(&opened, updated), None, "a file root replaced is not read");
+    }
 
     #[test]
     fn executable_file_mappings_only() {
