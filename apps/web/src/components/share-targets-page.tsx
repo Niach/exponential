@@ -18,7 +18,6 @@ import type { Team } from "@/db/schema"
 import { useEnsureAssistant } from "@/hooks/use-ensure-assistant"
 import { useTeamMemberships } from "@/hooks/use-team-data"
 import { agentCollection, teamCollection } from "@/lib/collections"
-import { readLastVisited } from "@/lib/last-visited"
 import { SHARE_ISSUE_PICK, type PendingShare } from "@/lib/share/pending-share"
 import { SharePreview } from "@/components/share-preview"
 
@@ -50,17 +49,10 @@ function shareRowTestId(id: string): string {
   return testIds.row.replace(`{id}`, id)
 }
 
-/** The team a share starts on: this device's last one, else the default. */
-export function shareTeam(
-  teams: readonly Team[],
-  lastSlug: string | undefined,
-  defaultSlug: string
-): Team | undefined {
-  return (
-    teams.find((team) => team.slug === lastSlug) ??
-    teams.find((team) => team.slug === defaultSlug) ??
-    teams[0]
-  )
+/** The team a share starts on: the default (the oldest membership), never
+ *  the last one visited (#EXP-2782: no active team). */
+export function shareTeam(teams: readonly Team[], defaultSlug: string): Team | undefined {
+  return teams.find((team) => team.slug === defaultSlug) ?? teams[0]
 }
 
 export function ShareTargetsPage({
@@ -75,7 +67,7 @@ export function ShareTargetsPage({
   const { myTeams } = useTeamMemberships(me)
   // #EXP-2249: the page asks for no team. A chat opens on this one (its
   // composer has the scope pill), the New issue page resolves its own board.
-  const team = shareTeam(myTeams, readLastVisited()?.teamSlug, defaultTeamSlug)
+  const team = shareTeam(myTeams, defaultTeamSlug)
 
   return (
     <div className="h-full overflow-y-auto">

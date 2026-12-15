@@ -191,15 +191,16 @@ export function crossAppLink(
 
 export { LINK_NO_ACCESS } from "@/lib/link-no-access"
 
-export type LinkOpenOutcome = `open` | `switchTeam` | `noAccess` | `browser` | `notFound`
+export type LinkOpenOutcome = `open` | `noAccess` | `browser` | `notFound`
 
 /** #EXP-1674: what opening a resolved in-app link does, the ONE rule ×4
- *  (app-link.json `openCases`). Unreadable looks exactly like missing. */
-export function linkOpenOutcome(input: { member: boolean; activeTeam: boolean; found: boolean; webOnly: boolean }): LinkOpenOutcome {
+ *  (app-link.json `openCases`). Unreadable looks exactly like missing.
+ *  #EXP-2782: no active team: a readable link opens wherever it lives. */
+export function linkOpenOutcome(input: { member: boolean; found: boolean; webOnly: boolean }): LinkOpenOutcome {
   if (!input.member) return `noAccess`
   if (input.webOnly) return `browser`
   if (!input.found) return `notFound`
-  return input.activeTeam ? `open` : `switchTeam`
+  return `open`
 }
 
 /** #EXP-2282 (app-link.json `sessionTeamCases`): the team a `session` or
