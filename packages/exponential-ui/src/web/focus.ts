@@ -28,6 +28,34 @@ function watchModality(doc: Document): void {
   doc.addEventListener(`pointerdown`, () => (keyboard = false), true)
 }
 
+/** #EDE-301: a text field shows the focus OUTLINE only when the keyboard
+ *  moved the focus there (Tab, Shift+Tab, an arrow in a group): browsers
+ *  match every focused text field with `:focus-visible`, so a click or an
+ *  autofocus would ring too. The field carries `data-xui-key-focus` while
+ *  such a focus lasts (base-css FOCUS_OUTLINE_CSS); its `strokeActive` edge
+ *  shows for any focus. Each surface calls this once per document. */
+export const KEY_FOCUS_ATTR = `data-xui-key-focus`
+const keyWatched = new WeakSet<Document>()
+let navKey = false
+const TEXT_ENTRY = `input:not([type=checkbox],[type=radio],[type=range],[type=button],[type=submit],[type=reset],[type=color],[type=file]),textarea,[contenteditable=""],[contenteditable=true]`
+
+export function watchFocusModality(doc: Document): void {
+  if (keyWatched.has(doc)) return
+  keyWatched.add(doc)
+  doc.addEventListener(`keydown`, (e) => (navKey = e.key === `Tab` || e.key.startsWith(`Arrow`)), true)
+  doc.addEventListener(`pointerdown`, () => (navKey = false), true)
+  doc.addEventListener(
+    `focusin`,
+    (e) => {
+      const el = e.target as HTMLElement | null
+      if (!el?.matches?.(TEXT_ENTRY)) return
+      if (navKey && !el.hasAttribute(QUIET_FOCUS_ATTR)) el.setAttribute(KEY_FOCUS_ATTR, ``)
+    },
+    true
+  )
+  doc.addEventListener(`focusout`, (e) => (e.target as HTMLElement | null)?.removeAttribute?.(KEY_FOCUS_ATTR), true)
+}
+
 /** Where an opening overlay's focus goes: the marked part, else the
  *  AlertDialog's cancel, else the first tabbable (links excluded, as Radix). */
 export function openFocusTarget(content: HTMLElement): HTMLElement | null {
