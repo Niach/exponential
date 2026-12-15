@@ -240,8 +240,24 @@ pub fn run(config: Config, config_path: Option<std::path::PathBuf>, autostart: V
         libinput.suspend();
     }
     event_loop.handle().insert_source(LibinputInputBackend::new(libinput.clone()), move |event, _, state| {
-        if !matches!(event, InputEvent::DeviceAdded { .. } | InputEvent::DeviceRemoved { .. }) {
-            state.process_input_event(event);
+        match &event {
+            // #EDE-316: which devices are virtual (uinput: any process of
+            // the person's that may open /dev/uinput makes one).
+            InputEvent::DeviceAdded { device } => {
+                if crate::secret::virtual_sysname(device.sysname()) {
+                    tracing::info!(device = device.name(), sysname = device.sysname(), "a virtual input device");
+                    state.secret.virtual_devices.insert(device.sysname().to_string());
+                }
+            }
+            InputEvent::DeviceRemoved { device } => {
+                state.secret.virtual_devices.remove(device.sysname());
+            }
+            // #EDE-316: while a secret prompt is up, a virtual device's
+            // events reach nothing: only the person's own hardware answers it.
+            _ if event_sysname(&event).is_some_and(|sysname| state.refuse_virtual_input(&sysname)) => {
+                tracing::debug!("an event of a virtual input device was dropped: a secret prompt is up");
+            }
+            _ => state.process_input_event(event),
         }
     })?;
 
@@ -1151,4 +1167,25 @@ mod tests {
         }
         assert!(failures.is_empty(), "stale pixels in scanout buffers:\n{}", failures.join("\n"));
     }
+}
+
+/// #EDE-316: the libinput device an input event came from, by sysname.
+fn event_sysname(event: &InputEvent<LibinputInputBackend>) -> Option<String> {
+    use smithay::backend::input::Event;
+    let device = match event {
+        InputEvent::Keyboard { event } => event.device(),
+        InputEvent::PointerMotion { event } => event.device(),
+        InputEvent::PointerMotionAbsolute { event } => event.device(),
+        InputEvent::PointerButton { event } => event.device(),
+        InputEvent::PointerAxis { event } => event.device(),
+        InputEvent::TouchDown { event } => event.device(),
+        InputEvent::TouchMotion { event } => event.device(),
+        InputEvent::TouchUp { event } => event.device(),
+        InputEvent::TabletToolAxis { event } => event.device(),
+        InputEvent::TabletToolTip { event } => event.device(),
+        InputEvent::TabletToolButton { event } => event.device(),
+        InputEvent::TabletToolProximity { event } => event.device(),
+        _ => return None,
+    };
+    Some(device.sysname().to_string())
 }

@@ -56,6 +56,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 #[cfg(target_os = "linux")]
 pub mod intake;
 pub mod process;
+pub mod secret;
 pub mod shot;
 
 /// The hello's version, which both sides must speak. An additive change (an
@@ -287,6 +288,20 @@ pub enum Request {
     /// principal or a space. [`ErrorCode::Unavailable`] = the compositor
     /// runs no services daemon (its units do: `services.sock`).
     OpenServices { capabilities: Vec<Capability> },
+    /// #EDE-316: the compositor starts `exponential-sealed secret` as a
+    /// sealed prompt of `kind` and answers with the asker's end of the
+    /// prompt's socket pair, a descriptor (`SCM_RIGHTS`) that comes with
+    /// the reply frame (`null`); the frames on it: [`secret`]. Only on the
+    /// channel the compositor started the helper [`secret::ASKER`] with,
+    /// one prompt at a time ([`ErrorCode::Conflict`]), never while the
+    /// session is locked ([`ErrorCode::Unavailable`]).
+    OpenSecretPrompt { kind: secret::PromptKind },
+    /// #EDE-316: the prompt's end of that socket pair, a descriptor that
+    /// comes with the reply frame (`{"kind": …}`). Only on the channel the
+    /// compositor started that prompt with, once; on any other connection
+    /// [`ErrorCode::Forbidden`]: `exponential-sealed secret` started by
+    /// anything else shows nothing.
+    TakeSecretRequest,
     /// Global shortcuts for `owner` (the portal's session), replacing what
     /// it held (#EDE-15). Triggers follow the XDG shortcuts spec
     /// (`CTRL+SHIFT+a`, `LOGO+F5`); one that does not parse, takes a plain
@@ -747,6 +762,8 @@ impl Request {
             Request::OpenWayland => None,
             // #EDE-172 (P13): what the connection holds, the arm checks.
             Request::OpenServices { .. } => None,
+            // #EDE-316: by the connection, never by a capability (the arms check).
+            Request::OpenSecretPrompt { .. } | Request::TakeSecretRequest => None,
             Request::FocusWindow { .. } | Request::CloseWindow { .. } | Request::MoveWindow { .. } | Request::MinimizeWindow { .. } | Request::RestoreWindow { .. } | Request::ToggleDesktop | Request::WindowAction { .. } | Request::SetKeyboardLayout { .. } | Request::SwitchWorkspace { .. } | Request::MoveToWorkspace { .. } | Request::BindShortcuts { .. } | Request::UnbindShortcuts { .. } => Some(Capability::Ui),
             Request::SetOutput { .. } => Some(Capability::System),
             Request::Capture { .. } | Request::PickRegion { .. } => Some(Capability::Capture),
@@ -777,6 +794,7 @@ impl Request {
             Request::Capture { .. } | Request::PickRegion { .. } | Request::Input { .. } | Request::PointerPosition | Request::HoldInput | Request::ReleaseInput => false,
             Request::ReloadConfig | Request::Lock | Request::Logout | Request::Unlock | Request::ListWorkspaces | Request::SwitchWorkspace { .. } | Request::MoveToWorkspace { .. } | Request::SetOutput { .. } => false,
             Request::Subscribe | Request::MintGrant { .. } | Request::RevokeGrant { .. } | Request::OpenChannel { .. } | Request::OpenWayland | Request::OpenServices { .. } | Request::BindShortcuts { .. } | Request::UnbindShortcuts { .. } => false,
+            Request::OpenSecretPrompt { .. } | Request::TakeSecretRequest => false,
             Request::ClipboardSerial | Request::ClipboardSnapshot | Request::ClipboardSet { .. } | Request::ClipboardTaken { .. } | Request::ClipboardText | Request::LaunchToken => false,
             Request::CreateSpace { .. } | Request::DestroySpace { .. } | Request::ControlSpace { .. } | Request::ParkSession { .. } | Request::ListSpaces | Request::Launch { .. } | Request::SpaceOfProcess { .. } | Request::SpaceBusy => false,
         }
@@ -801,6 +819,7 @@ impl Request {
             Request::PickRegion { .. } => false,
             Request::ReloadConfig | Request::Lock | Request::Logout | Request::Unlock | Request::MintGrant { .. } | Request::RevokeGrant { .. } | Request::LaunchToken => false,
             Request::SpaceOfProcess { .. } | Request::SpaceReadiness | Request::OpenChannel { .. } | Request::OpenWayland | Request::OpenServices { .. } => false,
+            Request::OpenSecretPrompt { .. } | Request::TakeSecretRequest => false,
             // #EDE-266: the person's hand on a space, never the space's own.
             Request::ControlSpace { .. } | Request::ParkSession { .. } => false,
         }
@@ -1553,6 +1572,24 @@ impl Client {
         self.fds.clear();
         self.call(Request::OpenServices { capabilities })?;
         self.fds.pop_front().ok_or_else(|| Error::Protocol("open_services answered without a descriptor".into()))
+    }
+
+    /// #EDE-316 ([`Request::OpenSecretPrompt`]): the asker's end of a
+    /// sealed secret prompt the compositor started; the frames: [`secret`].
+    pub fn open_secret_prompt(&mut self, kind: secret::PromptKind) -> Result<OwnedFd, Error> {
+        self.fds.clear();
+        self.call(Request::OpenSecretPrompt { kind })?;
+        self.fds.pop_front().ok_or_else(|| Error::Protocol("open_secret_prompt answered without a descriptor".into()))
+    }
+
+    /// #EDE-316 ([`Request::TakeSecretRequest`]): on the prompt's own
+    /// channel, which prompt it is and its end of the socket pair.
+    pub fn take_secret_request(&mut self) -> Result<(secret::PromptKind, OwnedFd), Error> {
+        self.fds.clear();
+        let reply = self.call(Request::TakeSecretRequest)?;
+        let kind = serde_json::from_value(reply["kind"].clone()).map_err(|e| Error::Protocol(e.to_string()))?;
+        let fd = self.fds.pop_front().ok_or_else(|| Error::Protocol("take_secret_request answered without a descriptor".into()))?;
+        Ok((kind, fd))
     }
 
     /// [`Request::RevokeGrant`]: `grant` = a token, or a bound grant's id.
@@ -2447,13 +2484,15 @@ mod tests {
             (Request::OpenChannel { session_id: None, capabilities: vec![Capability::Space], expires_at: None }, false),
             (Request::OpenWayland, false),
             (Request::OpenServices { capabilities: vec![Capability::System] }, false),
+            (Request::OpenSecretPrompt { kind: secret::PromptKind::Approve }, false),
+            (Request::TakeSecretRequest, false),
         ];
         let mut seen = std::collections::BTreeSet::new();
         for (request, allowed) in &table {
             assert_eq!(request.in_space(), *allowed, "{request:?}");
             seen.insert(listed(request));
         }
-        assert_eq!(seen.len(), 49, "one row per variant at least");
+        assert_eq!(seen.len(), 51, "one row per variant at least");
         // The new ops name `space`, or `system` where the person's side may ask.
         assert_eq!(Request::CreateSpace { width: 1, height: 1 }.capability(), Some(Capability::Space));
         assert_eq!(Request::Launch { argv: vec![], env: Default::default(), cwd: None }.capability(), Some(Capability::Space));
@@ -2521,6 +2560,8 @@ mod tests {
             Request::OpenChannel { .. } => "open_channel",
             Request::OpenWayland => "open_wayland",
             Request::OpenServices { .. } => "open_services",
+            Request::OpenSecretPrompt { .. } => "open_secret_prompt",
+            Request::TakeSecretRequest => "take_secret_request",
         }
     }
 
@@ -2786,6 +2827,8 @@ mod tests {
             Request::OpenChannel { session_id: None, capabilities: vec![], expires_at: None },
             Request::OpenWayland,
             Request::OpenServices { capabilities: vec![Capability::System] },
+            Request::OpenSecretPrompt { kind: secret::PromptKind::Password },
+            Request::TakeSecretRequest,
             Request::BindShortcuts { owner: "p".into(), shortcuts: vec![] },
             Request::UnbindShortcuts { owner: "p".into() },
             Request::ClipboardSerial,

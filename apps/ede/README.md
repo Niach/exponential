@@ -468,6 +468,39 @@ driven, no input method), and trusts the lock client by the pid it spawned:
 - **Consent** (`exponential-sealed consent --title … --body … [--allow …] [--deny
   …]`): a question to the person for an agent's privileged action; prints
   `allow` or `deny`, exits 0 or 1 (eMCP/ede-tools call it in M2).
+- **Secret prompts** (`exponential-sealed secret`, #EDE-316; `sealed/secret.json`,
+  `sealed/secret-password.json`): the secret manager's approval (who asks,
+  the operation, the item and its backend, where the value goes, "The agent
+  will be able to read this value"; Deny · Allow once · Allow for this
+  session, or Deny · Allow always for a standing grant) and the sync
+  keeper's password prompt (Cancel · Merge). Nothing starts them yet.
+  - **Who makes one appear**: only the compositor, on `open_secret_prompt`
+    from the channel it started the helper `exponential-secrets` with (by
+    the connection, never a grant's name or an executable; a channel opened
+    on that channel is refused), one at a time, never while locked. It
+    starts `exponential-sealed secret` itself with a channel of its own
+    (fd 3) and a Wayland connection it made (fd 4): its surfaces are sealed
+    by construction.
+  - **Who reads the answer**: the asker alone. The compositor makes a
+    socket pair; the asker's end comes with the `open_secret_prompt` reply,
+    the prompt's end only with `take_secret_request` on the prompt's own
+    channel, once. The binary started by anything else (no channel, or a
+    channel of its starter's) gets `forbidden` there, shows nothing and
+    exits 3. Request and answer are frames on that socket
+    (`ede_protocol::secret`): an `Approve` (ticket, digest, consumer,
+    operation, item or a standing list, destination, `readable`, position)
+    answered `{ticket, digest, choice}` with the digest of what was shown (a
+    request whose digest is not its content's is shown to nobody, exit 4);
+    a `Password` (ticket, file) answered by one frame of the password's
+    bytes, or a close for Cancel. Never argv, the environment, stdout or a file.
+  - **Not drivable, not capturable**: black in every capture, driven input
+    refused, no input method or virtual keyboard (as every sealed surface);
+    while one is up the bindings path of `input` is refused and every event
+    of a virtual (uinput) input device is dropped (udev backend); the
+    prompt is `PR_SET_DUMPABLE 0` before it reads anything, runs no crash
+    monitor, has no AccessKit adapter (nothing on the accessibility bus
+    reads it or presses its buttons), drops Enter, Space and Tab, and takes
+    an allowing press only right after the person's click into it.
 - Not done: a keyring prompt of our own (gnome-keyring unlocks at login
   through PAM and keeps its own prompter), the accent-only theming.
 
@@ -793,6 +826,7 @@ first; each op needs the Core capability it names:
 | `space_of_process {pid}` (#EDE-127: the agent space a process belongs to, `{space: {space, by, pid} or null, session, unscoped_launches, no_space}` with `by` = `cgroup` (#EDE-138, looked at first), `launch`, `group`, `client` or `environment`; #EDE-143: `session` = it runs in the compositor's own cgroup, `unscoped_launches` = a space has launches outside systemd scopes, `no_space` = no agent space exists (none open, none stopping, no launch alive); the polkit agent asks it) | `system` |
 | `space_busy` (#EXP-1514, D 10: the caller's space does not give way to a new one for 90 s; ePilot's keeper says it each round while the session's turn runs) | a space grant, its own space |
 | `space_readiness` (#EXP-1514, #EXP-2011: `{ready, block?, max?, signals?}`, whether a person's runs get an agent space now (`signals: "open"`, #EDE-157: a space's programs can signal the person's here; never a block); every compositor that makes spaces says `space-readiness` and answers from what holds now: `no_user_manager` (its tools, its private socket, memory and pids delegated to it), `guard` (the space guard installed and answering, polkit refusing a space's process), `session` (a space's session failed to start, until one starts); see "Agent spaces: readiness"; never a space grant's) | any person-scope grant |
+| `open_secret_prompt {kind: "approve" \| "password"}` (#EDE-316: the compositor starts the sealed secret prompt; the reply's descriptor is the asker's end of its socket, `ede_protocol::secret`), `take_secret_request` (the prompt's end, once) | none: only the channel the compositor started `exponential-secrets` with, and only the prompt's own channel |
 | `launch_token` (#EDE-76: a one-shot token, good for 120 s, for the `XDG_ACTIVATION_TOKEN` and `DESKTOP_STARTUP_ID` of a launch the person made; that app's window takes the keyboard, by its process or over xdg-activation; any other new window opens behind the focused one) | the shell's root grant only |
 
 The compositor writes the root token (every capability) to

@@ -179,6 +179,9 @@ pub struct Ede {
     /// #EDE-172 (P13): the services daemon the compositor runs, by its
     /// intake ([`crate::services`]).
     pub services: crate::services::Services,
+    /// #EDE-316: the secret prompt the compositor runs for the secrets
+    /// service ([`crate::secret`]).
+    pub secret: crate::secret::SecretPrompts,
     /// ext-image-copy-capture + wlr-screencopy for the person's own
     /// unsandboxed tools ([`crate::screencopy`]).
     pub screencopy: crate::screencopy::Screencopy,
@@ -362,6 +365,7 @@ impl Ede {
             config_path: None,
             helpers,
             services: Default::default(),
+            secret: Default::default(),
             screencopy: crate::screencopy::Screencopy::new(&dh),
             screen_pick: None,
         }

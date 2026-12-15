@@ -1073,6 +1073,22 @@ impl Ede {
                 }
                 json(serde_json::Value::Null)
             }
+            // #EDE-316: the secrets service raises a sealed prompt; the
+            // prompt takes its request. Both by the connection alone.
+            Request::OpenSecretPrompt { kind } => {
+                let fd = self.open_secret_prompt(id, kind)?;
+                if let Some(c) = self.ipc.clients.iter_mut().find(|c| c.id == id) {
+                    c.pending_fd = Some(fd);
+                }
+                json(serde_json::Value::Null)
+            }
+            Request::TakeSecretRequest => {
+                let (kind, fd) = self.take_secret_request(id)?;
+                if let Some(c) = self.ipc.clients.iter_mut().find(|c| c.id == id) {
+                    c.pending_fd = Some(fd);
+                }
+                json(serde_json::json!({ "kind": kind }))
+            }
             // #EDE-172 (P4): the shell's supervisor, for each shell it starts.
             Request::OpenWayland => {
                 let fd = self.helper_wayland_for(id).ok_or_else(|| fail(ErrorCode::Forbidden, "only the channel the compositor started a helper with asks for a Wayland connection"))?;
@@ -1163,6 +1179,8 @@ impl Ede {
             Request::PickRegion { .. } => true,
             // #EDE-172 (P13): the services are the shell's buttons.
             Request::OpenServices { .. } => true,
+            // #EDE-316: the secrets service's and its prompt's alone.
+            Request::OpenSecretPrompt { .. } | Request::TakeSecretRequest => true,
             // #EDE-266: who drives a space is the person's say, in the shell's tray.
             Request::ControlSpace { .. } => true,
             // #EDE-272: the park is the person's say too; reading it is not.
@@ -1495,6 +1513,11 @@ impl Ede {
         // a space's desk mixed with them would type into the person's focus.
         if bindings && desk != DeskId::PERSON {
             return Err(fail(ErrorCode::Forbidden, "the bindings drive the person's desk alone"));
+        }
+        // #EDE-316: while a secret prompt is up only the person's own hands
+        // reach the desk; the bindings path reaches protected surfaces.
+        if bindings && self.secret_prompt_up() {
+            return Err(fail(ErrorCode::Forbidden, "a secret prompt is up: only the person's own input"));
         }
         // `bindings` = the person's own input (the harness): it
         // reaches the lock screen and protected surfaces like a
