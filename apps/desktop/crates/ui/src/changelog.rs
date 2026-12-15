@@ -50,16 +50,15 @@ pub(crate) struct ChangelogEntry {
 /// The head entry of the web `CHANGELOG` — see the module docs: this is a
 /// verbatim mirror, gated by a web-side test.
 pub(crate) const LATEST: ChangelogEntry = ChangelogEntry {
-    id: "2026-12-15-renames-reconnect",
+    id: "2026-12-15-decision-cards-code-blocks",
     date: "2026-12-15",
-    title: "Rename teams and boards, and devices that stay connected",
-    summary: "Desktop and CLI 0.14.209: owners can rename a team's address, a board's address and its issue prefix while old links keep working, a device that loses its server connection reconnects on its own, and a new install next to a trusted one is approved without asking.",
-    body: r##"- **Renames**: owners can change a team's address, a board's address and a board's issue prefix. Old links, issue IDs and git remotes keep working.
-- **Staying online**: a device whose server connection drops reconnects by itself, and restarts its link if it stays offline. Under Exponential Desktop the device keeps its heartbeat beside Home.
-- **New installs**: a new desktop or CLI install of your account next to an already trusted one is approved by it, so encrypted chats open right away.
-- **CI on the CLI**: hosted CI jobs run again on devices that use the CLI daemon.
-- **Account picker**: the account picker with weekly limits is back, and a running chat picks its account in the + menu.
-- **Exponential Desktop**: the Assistant opens your own conversation."##,
+    title: "Needs you as decision cards, code blocks that scroll, and design systems in the sidebar",
+    summary: "Android 0.14.181 and iOS 0.14.159 (after App Store review): Needs you is a column of decision cards you answer in place, code blocks in chat scroll sideways with a copy button, design systems sit in the sidebar, and Android uses much less memory on large accounts.",
+    body: r##"- **Needs you**: a column of decision cards you answer in place, also in the phone widgets.
+- **Code in chat**: a long command in a code block scrolls sideways instead of being cut off, and every code block has a copy button, on every platform.
+- **Design systems**: design systems sit in the sidebar's team tree and in the New list.
+- **Android memory**: Android keeps one copy of a large account's chats in memory, so it no longer runs out.
+- **Renames on phones**: owners can rename a team's address, a board's address and its issue prefix; old links keep working."##,
 };
 
 /// Whether the rail's "What's new" card renders, given the stored
