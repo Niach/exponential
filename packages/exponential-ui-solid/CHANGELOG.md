@@ -5,6 +5,7 @@ release together from a `eui-v<version>` tag (`packages/exponential-ui/release/R
 
 ## Unreleased
 
+- Canvas `release {x, y}` and pointer capture while dragging (#EDE-313), through the shared `CanvasView` (parity with React).
 - #EXP-2202: a Row's `meta` keeps its natural width (`flexShrink: 0`); a long title or subtitle takes the ellipsis; row-meta.json replayed in Chromium.
 - A Form submit that calls a host function closes its Dialog or Drawer once the host's FunctionOutcome came back without failing (#VAPP-330), parity with React.
 - A Row's `revealTrailing` (#EXP-2685), parity with React: `REVEAL_CSS` and `attachRowRevealTab`.

@@ -118,7 +118,9 @@ impl Ede {
                 for axis in [Axis::Horizontal, Axis::Vertical] {
                     let value = amount(axis);
                     if value != 0.0 {
-                        frame = frame.value(axis, value);
+                        // #EDE-311: as smithay's anvil; natural scrolling (a
+                        // touchpad's) is told to clients that ask (wl_pointer v9).
+                        frame = frame.relative_direction(axis, event.relative_direction(axis)).value(axis, value);
                         if let Some(discrete) = event.amount_v120(axis) {
                             frame = frame.v120(axis, discrete as i32);
                         }

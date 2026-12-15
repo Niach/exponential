@@ -45,8 +45,11 @@ export async function missingPrPictures(forge: Forge, at: ForgeRepo, pr: PrRow):
     const tips = new Map<string, Promise<string | null>>()
     const tip = (branch: string) => tips.get(branch) ?? tips.set(branch, forge.readBranch(at, branch)).get(branch)!
     files = await withDecidingPatches(listed, async (path, side) => {
-      const sha = await tip(side === `base` ? pr.base : pr.head)
-      return sha ? readFileAt(forge, at, pr.repositoryId, sha, path) : null
+      const branch = side === `base` ? pr.base : pr.head
+      const sha = await tip(branch)
+      // #FEED-389: null = the file is absent there; an unread tip is no answer.
+      if (!sha) throw new Error(`${branch} has no readable tip`)
+      return readFileAt(forge, at, pr.repositoryId, sha, path)
     })
   } catch (err) {
     console.warn(`[merge-train] picture check of #${pr.number} skipped`, err)

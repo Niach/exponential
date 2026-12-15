@@ -38,6 +38,7 @@ import at.exponential.ui.paint.MarkdownPainter
 import at.exponential.ui.primitives.MarkdownAttachment
 import at.exponential.ui.primitives.MarkdownBlockKind
 import at.exponential.ui.primitives.MarkdownChip
+import at.exponential.ui.primitives.MarkdownCodeCopy
 import at.exponential.ui.primitives.MarkdownCodeHighlighter
 import at.exponential.ui.primitives.MarkdownColors
 import at.exponential.ui.primitives.MarkdownImageSizes
@@ -156,6 +157,7 @@ fun MarkdownView(
         attachments = attachments,
         onImagePress = onImageClick,
         codeHighlighter = look.highlighter,
+        codeCopy = look.codeCopy,
         chipIcon = { name, size, color -> ChipIcon(name, size, color) },
         attachmentView = { a, w, h -> AttachmentBlock(a, w, h, dims, look, onLink) },
         // #EXP-1948: another website's picture is a link (never fetched), a refused one its alt text.
@@ -282,6 +284,8 @@ object AppMarkdown {
         val colors: MarkdownColors,
         val codeRadius: Float,
         val highlighter: MarkdownCodeHighlighter?,
+        /** #EXP-2783: a fenced block's copy button = the theme's CodeBlock `copy` part. */
+        val codeCopy: MarkdownCodeCopy = MarkdownCodeCopy(),
     )
 
     private val MODE = Mode.Dark
@@ -341,7 +345,15 @@ object AppMarkdown {
             imageBorderWidth = part("Markdown", "image").style.borderWidth,
         )
         val highlighter = MarkdownPainter.codeHighlighter(t, MODE)
-        return Look(styles, colors, t.radius("md").takeIf { it > 0f } ?: 6f, highlighter)
+        val copyRest = part("CodeBlock", "copy", emptyMap())
+        val copyHover = part("CodeBlock", "copy", emptyMap(), listOf("hover"))
+        val codeCopy = MarkdownCodeCopy(
+            glyph = copyRest.color ?: muted,
+            hoverFill = copyHover.style.background?.takeIf { it.alpha > 0f } ?: t.color("accent", MODE) ?: Color.Unspecified,
+            hoverGlyph = copyHover.color ?: Color.Unspecified,
+            radius = copyRest.style.radius.takeIf { it > 0f }?.dp,
+        )
+        return Look(styles, colors, t.radius("md").takeIf { it > 0f } ?: 6f, highlighter, codeCopy)
     }
 
     /**

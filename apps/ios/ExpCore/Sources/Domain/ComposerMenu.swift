@@ -65,7 +65,8 @@ public enum ComposerMenu {
         /// Launch: the agent row (`ComposerAgentRow`) picks Temporary
         /// session (no agent).
         public var temporary: Bool
-        /// The device can change here (launch while temporary).
+        /// The device can change here (#EXP-2782: an app editor's pick, a
+        /// running session's move).
         public var device: Bool
         /// The login can change here (launch while temporary; #EXP-1535 a
         /// session or an agent chat while its device is online and the
@@ -182,6 +183,10 @@ public enum ComposerMenu {
         Row(id: .implementIssue, kind: .submenu, label: "Issue", codexLabel: nil, icon: "editor-issue-ref", surfaces: everywhere, when: []),
         Row(id: .prompts, kind: .submenu, label: "Prompts", codexLabel: nil, icon: "coding-command", surfaces: everywhere, when: [.prompts]),
         nil,
+        // Owner 2026-12-15 (#EXP-2782): a RUNNING chat's device move and
+        // account switch are + rows again (no row under its box).
+        Row(id: .device, kind: .submenu, label: "Device", codexLabel: nil, icon: "nav-devices", surfaces: [.session, .agent], when: [.device]),
+        Row(id: .account, kind: .submenu, label: "Account", codexLabel: nil, icon: "settings-account", surfaces: [.session, .agent], when: [.account]),
         Row(id: .model, kind: .submenu, label: "Model", codexLabel: nil, icon: "coding-assistant", surfaces: everywhere, when: [.model]),
         Row(id: .repository, kind: .submenu, label: "Repository", codexLabel: nil, icon: "settings-repositories", surfaces: [.launch], when: [.temporary, .repositories]),
         Row(id: .designSystem, kind: .submenu, label: "Design", codexLabel: nil, icon: "settings-design-systems", surfaces: [.launch], when: [.temporary, .designSystems]),
@@ -254,14 +259,10 @@ public enum ComposerMenu {
     /// the glyph and copy tests read).
     public static var allRows: [Row] { rows.compactMap { $0 } }
 
-    /// #EXP-2668 / #EXP-2696: Teams, Device and Account left the "+" (the
-    /// New composer's bottom row, the reply composer's inline Selects); their
-    /// copy and glyphs stay for the screens that still name them (the share
-    /// extension's device page).
+    /// #EXP-2668 / #EXP-2696: Teams left the "+" (the New composer's team
+    /// filter); its copy and glyph stay for the screens that still name it.
     private static let retiredRows: [Row] = [
         Row(id: .teams, kind: .submenu, label: "Teams", codexLabel: nil, icon: "ui-team", surfaces: [], when: [.assistant, .teams]),
-        Row(id: .device, kind: .submenu, label: "Device", codexLabel: nil, icon: "nav-devices", surfaces: [], when: [.device]),
-        Row(id: .account, kind: .submenu, label: "Account", codexLabel: nil, icon: "settings-account", surfaces: [], when: [.account]),
     ]
 
     public static func row(_ id: RowId) -> Row { (allRows + retiredRows).first { $0.id == id }! }

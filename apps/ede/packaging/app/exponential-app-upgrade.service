@@ -1,0 +1,20 @@
+# #EDE-293: upgrades exponential-app alone from the Exponential repository
+# (/usr/libexec/exponential-app-upgrade, no arguments). Started hourly by its
+# timer, and by the app when it sees a newer release (polkit:
+# 50-exponential-app-upgrade.rules lets the active local session start this
+# unit and nothing else). The only thing of the app's that runs as root.
+[Unit]
+Description=Upgrade the Exponential app from the Exponential repository
+Documentation=https://exponential.at/desktop/
+Wants=network-online.target
+After=network-online.target
+ConditionPathExists=/usr/bin/exponential-app
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/exponential-app-upgrade
+ProtectHome=yes
+PrivateTmp=yes
+Nice=10
+IOSchedulingClass=idle
+TimeoutStartSec=20min

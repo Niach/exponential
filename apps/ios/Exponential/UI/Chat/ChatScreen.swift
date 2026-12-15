@@ -1878,8 +1878,6 @@ struct ChatComposer: View {
         }
         .onAppear { claimRootModel() }
         .onChange(of: root?.id) { _, _ in claimRootModel() }
-        // #EXP-2772: the root's design system, the context row's lead.
-        .task(id: "\(root?.id ?? "")|\(steerModel == nil)") { await steerModel?.loadDesignSystem() }
         .onDisappear { releaseRootModel() }
         .sheet(isPresented: $showUsageSheet) {
             if let model = steerModel {
@@ -1962,11 +1960,11 @@ struct ChatComposer: View {
             account: steerModel?.composerAccountMenu,
             // #EXP-1715: the viewer's Assistant chat's Teams pick.
             teams: teamsPick,
+            // #EXP-2782: the "+" Device row = the root's device move while
+            // `contextRow` says `move` (never an agent chat's).
+            device: steerModel?.composerDeviceMenu,
             mcp: mcpMenu,
-            computerUse: computerUseMenu,
-            // #EXP-2772: a session's design system leads the context row
-            // (never an agent chat's).
-            designSystem: (root?.agentId ?? agentId).map { !$0.isEmpty } == true ? nil : steerModel?.designSystem
+            computerUse: computerUseMenu
         )
     }
 

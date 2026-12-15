@@ -185,7 +185,10 @@ pub fn start_device_sync(account: &api::Account, cx: &mut App) {
     }
     let state_entity = state(cx);
     let account_id = account.id.clone();
+    let account = account.clone();
     let stop = Arc::new(AtomicBool::new(false));
+    // #EDE-293: offline = reconnect, wedged = restart (one thread a process).
+    crate::connection_watchdog::install(cx);
     let (check_in, report_soon, worker_busy, doctor_soon) = state_entity.update(cx, |state, _| {
         if let Some(previous) = state.by_account.insert(account_id.clone(), stop.clone()) {
             previous.store(true, Ordering::SeqCst);
@@ -216,7 +219,7 @@ pub fn start_device_sync(account: &api::Account, cx: &mut App) {
     // #FEED-210: when the last heartbeat left (either loop's): the presence
     // keeper beats only while the regular beat is late.
     let last_sent = Arc::new(Mutex::new(Instant::now()));
-    spawn_presence_keeper(account_id.clone(), stop.clone(), last_sent.clone(), cx);
+    spawn_presence_keeper(account.clone(), stop.clone(), last_sent.clone(), cx);
 
     cx.spawn(async move |cx| {
         // #FEED-245: wall time, not a tick count: on a congested main thread
@@ -258,8 +261,18 @@ pub fn start_device_sync(account: &api::Account, cx: &mut App) {
             // cadence. It never retires the loop — that left a machine
             // silently offline until the next sign-in. Only the stop flag
             // above ends it (sign-out, or a newer loop for this account).
-            let snapshot = match cx.update(|cx| snapshot_for(&account_id, cx)) {
+            let snapshot = match cx.update(|cx| snapshot_for(&account, cx)) {
                 Ok(snapshot) => {
+                    // #EDE-293: the watchdog beats with this if the loop stops.
+                    crate::connection_watchdog::note_beat_probe(
+                        crate::connection_watchdog::BeatProbe {
+                            trpc: snapshot.trpc.clone(),
+                            device_id: snapshot.device_id.clone(),
+                            active_sessions: snapshot.active_sessions,
+                            live_session_ids: snapshot.heartbeat_live_ids.clone(),
+                        },
+                        check_in.clone(),
+                    );
                     if last_skip.take().is_some() {
                         log::info!("[device-sync] heartbeat resumed for account {account_id}");
                     }
@@ -269,10 +282,7 @@ pub fn start_device_sync(account: &api::Account, cx: &mut App) {
                     if last_skip != Some(skip) {
                         match skip {
                             SnapshotSkip::NoClient => log::warn!(
-                                "[device-sync] no tRPC client for the active account {account_id} — heartbeat skipped, retrying"
-                            ),
-                            SnapshotSkip::NotActive => log::info!(
-                                "[device-sync] account {account_id} is not the active account — heartbeat paused"
+                                "[device-sync] no tRPC client for account {account_id} — heartbeat skipped, retrying"
                             ),
                         }
                     }
@@ -381,16 +391,13 @@ pub fn start_device_sync(account: &api::Account, cx: &mut App) {
             }
             if let Some(voice) = outcome.voice {
                 // NEW-67: the member's voice settings (Settings → Voice) —
-                // speak replies follows them on the foreground. #1278
-                // review: only while this loop's account is still the
-                // active one (a switch mid-beat never hands A's settings to B).
+                // speak replies follows them on the foreground. #EDE-293:
+                // the login's, whatever the app shows.
                 let _ = cx.update(|cx| {
-                    if crate::queries::active_account(cx).is_some_and(|active| active.id == account_id) {
-                        // #EXP-2653: a claims file fsync and the speech
-                        // worker's lock (a voice-data delete).
-                        let _wait = main_wait::wait("voice.settings");
-                        crate::talk_host::set_voice_settings(voice, cx);
-                    }
+                    // #EXP-2653: a claims file fsync and the speech
+                    // worker's lock (a voice-data delete).
+                    let _wait = main_wait::wait("voice.settings");
+                    crate::talk_host::set_voice_settings(voice, cx);
                 });
             }
             if outcome.defaults_changed {
@@ -441,7 +448,7 @@ fn presence_input<'a>(
 /// or app-server probe) used to stop `last_seen_at` with it, and the server
 /// parked this machine's busy runs `device_offline` while they kept running.
 fn spawn_presence_keeper(
-    account_id: String,
+    account: api::Account,
     stop: Arc<AtomicBool>,
     last_sent: Arc<Mutex<Instant>>,
     cx: &mut App,
@@ -459,7 +466,7 @@ fn spawn_presence_keeper(
             // account active, no client) or a failed beat waits a full
             // PRESENCE_AFTER, never retries at the tick.
             *lock_recover(&last_sent) = Instant::now();
-            let Ok(mut snapshot) = cx.update(|cx| snapshot_for(&account_id, cx)) else {
+            let Ok(mut snapshot) = cx.update(|cx| snapshot_for(&account, cx)) else {
                 continue;
             };
             cx.background_executor()
@@ -475,10 +482,13 @@ fn spawn_presence_keeper(
                         &snapshot.session_activity,
                     );
                     match api::devices::heartbeat(&snapshot.trpc, &input) {
-                        Ok(_) => log::info!(
-                            "[device-sync] the beat is late — presence sent for {} live session(s)",
-                            snapshot.active_sessions
-                        ),
+                        Ok(_) => {
+                            coding::offline_watchdog::record_online();
+                            log::info!(
+                                "[device-sync] the beat is late — presence sent for {} live session(s)",
+                                snapshot.active_sessions
+                            )
+                        }
                         Err(err) => log::debug!("[device-sync] presence beat failed: {err}"),
                     }
                 })
@@ -495,6 +505,10 @@ pub fn stop_device_sync(account_id: &str, cx: &mut App) {
     state.update(cx, |state, _| {
         if let Some(stop) = state.by_account.remove(account_id) {
             stop.store(true, Ordering::SeqCst);
+        }
+        // #EDE-293: no loop left = offline on purpose.
+        if state.by_account.is_empty() {
+            crate::connection_watchdog::disarm();
         }
         // Dropping the subscription detaches the shape watch; the stop flag
         // covers a same-tick notification already in flight.
@@ -646,9 +660,7 @@ struct StatusWrites {
 /// reason to retire the loop.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum SnapshotSkip {
-    /// No active account, or a different one (an account switch).
-    NotActive,
-    /// The active account has no tRPC client right now.
+    /// The account has no tRPC client right now.
     NoClient,
 }
 
@@ -663,12 +675,15 @@ impl BeatSnapshot {
 }
 
 
-fn snapshot_for(account_id: &str, cx: &mut App) -> Result<BeatSnapshot, SnapshotSkip> {
-    let account = queries::active_account(cx).ok_or(SnapshotSkip::NotActive)?;
-    if account.id != account_id {
-        return Err(SnapshotSkip::NotActive);
-    }
-    let trpc = Arc::new(queries::trpc_client(cx).ok_or(SnapshotSkip::NoClient)?);
+/// #EDE-293: the loop beats for ITS account, always: which account or
+/// desktop the app shows is never a gate (Danny: no active account). It
+/// used to pause unless its account was the active one, so on eDE, whose
+/// Home is a Local desktop, the device registered once at start and never
+/// beat again: offline 90 s later, after every restart. The client is the
+/// account's own (never a Local desktop's executor).
+fn snapshot_for(account: &api::Account, cx: &mut App) -> Result<BeatSnapshot, SnapshotSkip> {
+    let client = queries::client_for(account, cx);
+    let trpc = Arc::new(client.ok_or(SnapshotSkip::NoClient)?);
     let data_dir = crate::session::AuthContext::global(cx).data_dir.clone();
     let device_id = steer::persistent_device_id(&data_dir);
     let settings_path = coding::Settings::default_path(&data_dir);
@@ -934,6 +949,8 @@ fn beat(
     *lock_recover(last_sent) = Instant::now();
     match sent {
         Ok(result) => {
+            // #EDE-293: online (the offline watchdog's clock).
+            coding::offline_watchdog::record_online();
             voice = result.voice.clone();
             lock_recover(health).on_ok("[device-sync]", carried_optional);
             // Accepted — remember what the row now carries, so the next

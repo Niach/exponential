@@ -409,7 +409,7 @@ fn nav(id: &str, icon: &str, selected: bool, count: usize, tone: IdeTone) -> Ide
 
 /// THE New list (#EXP-2124, domain-contract sidebar-menus.json `newKinds`:
 /// a chat for every member, then agent, app, board and repository for
-/// owners), the team
+/// owners, then design system for every member), the team
 /// menu's New submenu and the new-tab menu's team submenus.
 pub fn new_items(owner: bool) -> Vec<IdeMenuEntry> {
     let entry = |value: &str, icon: &str| IdeMenuEntry { label: copy(value), value: value.into(), icon: icon.into() };
@@ -420,6 +420,8 @@ pub fn new_items(owner: bool) -> Vec<IdeMenuEntry> {
         out.push(entry("board", "nav-boards"));
         out.push(entry("repository", "action-repository"));
     }
+    // #EXP-2773: every member.
+    out.push(entry("design-system", "settings-design-systems"));
     out
 }
 

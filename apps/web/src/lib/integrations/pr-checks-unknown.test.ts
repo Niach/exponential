@@ -50,6 +50,7 @@ vi.mock(`@/lib/integrations/github-app`, () => ({
 }))
 
 import { pullRequestChecks } from "@/db/schema"
+import * as dbModule from "@/db/connection"
 import { resetGithubClientForTests } from "@/lib/integrations/github-client"
 import { partialForgeForTests, setForgeForTests } from "@/lib/ecode/forge"
 import { pullRequestChecksBrief, repairPullRequestChecks, resetPrChecksForTests } from "@/lib/integrations/pr-checks"
@@ -133,5 +134,35 @@ describe(`#FEED-198: a PR with no checks says why`, () => {
     expect(own.calls).toEqual([`sha1`])
     expect(reply).not.toHaveBeenCalled()
     setForgeForTests(null)
+  })
+
+  // #FEED-392: #187 read success/1 with 10 required checks while its run was
+  // partly done: a stored success with required names missing is repaired,
+  // and the brief lists every missing required name as pending.
+  it(`a hosted PR's brief names every missing required check as pending`, async () => {
+    store.pr.provider = `ecode`
+    store.pr.checksState = `success`
+    const green = { name: `ecode typecheck`, status: `completed`, conclusion: `success`, required: true, detailsUrl: null }
+    const rows = (table: unknown) => table === pullRequestChecks
+    setForgeForTests(() =>
+      partialForgeForTests({ kind: `ecode`, readBranch: async () => `sha1`, requiredChecks: async () => [`ecode typecheck`, `ecode test`] })
+    )
+    const select = vi.spyOn(dbModule.db, `select`)
+    select.mockImplementation((() => ({
+      from: (table: unknown) => {
+        const link: Record<string, unknown> = { then: (resolve: (value: unknown[]) => void) => resolve(rows(table) ? [green] : [store.pr]) }
+        for (const method of [`innerJoin`, `where`, `limit`, `for`, `orderBy`]) link[method] = () => link
+        return link
+      },
+    })) as never)
+    try {
+      const brief = await pullRequestChecksBrief(`p1`)
+      expect(own.calls).toEqual([`sha1`])
+      expect(brief).toEqual({ state: `pending`, total: 2, failing: [], pending: [`ecode test`] })
+    } finally {
+      select.mockRestore()
+      store.pr.checksState = `none`
+      setForgeForTests(null)
+    }
   })
 })

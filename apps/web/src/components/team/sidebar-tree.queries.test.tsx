@@ -73,6 +73,7 @@ vi.mock(`@/lib/collections`, () => {
     repositoryCollection: named(`repositoryCollection`),
     messageCollection: named(`messageCollection`),
     appCollection: named(`appCollection`),
+    designSystemCollection: named(`designSystemCollection`),
     deviceCollection: named(`deviceCollection`),
   }
 })

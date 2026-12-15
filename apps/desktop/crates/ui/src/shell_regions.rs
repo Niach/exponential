@@ -108,6 +108,8 @@ fn screen_key(screen: Option<&Screen>, active_board: Option<&str>, cx: &App) -> 
         // that repo's row.
         Some(Screen::Settings) => match crate::sidebar::any_settings_section(cx) {
             Some(crate::settings::SettingsSection::Repository(id)) => format!("repo:{id}"),
+            // #EXP-2773: a design system's page and its editor light its row.
+            Some(crate::settings::SettingsSection::DesignSystem(id) | crate::settings::SettingsSection::DesignSystemEditor(id)) => format!("design-system:{id}"),
             _ => String::new(),
         },
         _ => String::new(),
@@ -402,12 +404,18 @@ fn gather_at(screen: Option<Screen>, board: Option<String>, getting_started: boo
             items.push(IdeItemInput { kind: "app".into(), id: app.id.clone(), slug: Some(app.slug.clone()), name: app.name.clone(), icon: icon.clone(), ..Default::default() });
             glyphs.insert(icon, Glyph::App(app));
         }
+        // #EXP-2773: the team's design systems (by name, then id), after its
+        // apps: the palette glyph, no trailing side.
+        for system in crate::settings::design_systems::team_systems(cx, team_id).0 {
+            items.push(IdeItemInput { kind: "design-system".into(), id: system.id.clone(), name: system.name.clone(), icon: domain::sidebar_tree::SIDEBAR_DESIGN_SYSTEM_GLYPH.into(), ..Default::default() });
+        }
         let _placed_span = tracing::trace_span!("rail.placed").entered();
         let entries = layout_entries(team_id, cx);
         // #EXP-2027: the team's root sessions the member placed, in entry
         // order (sidebarTeamItems), ended ones too until removed.
         let placed = domain::sidebar_tree::sidebar_team_items(
             team_id,
+            &[],
             &[],
             &[],
             &[],
@@ -617,6 +625,7 @@ fn item_menu_variant(item: &str, owner: bool) -> &'static str {
         ("agent", false) => "agent",
         ("app", _) => "app",
         ("repository", _) => "repository",
+        ("design-system", _) => "design-system",
         _ => "session",
     }
 }
@@ -1081,6 +1090,7 @@ impl SidebarRegion {
             "agent" => &["ide_agent_owner_row.", "ide_agent_row."],
             "app" => &["ide_app_row."],
             "repository" => &["ide_repository_row.", "ide_repository_child_row."],
+            "design-system" => &["ide_design_system_row.", "ide_design_system_child_row."],
             _ => &["ide_team_row."],
         };
         let rows: Vec<String> = rows.iter().map(|r| r.to_string()).collect();
@@ -1350,9 +1360,18 @@ fn open_row(kind: &str, id: String, window: &mut Window, cx: &mut App) {
         "session" => navigate(window, cx, navigation::session_screen_for(&id, cx)),
         "active" => navigation::navigate_from_live_rail(window, cx, Screen::Chat { session_id: id }),
         "repository" => open_repository(&id, None, window, cx),
+        // #EXP-2773: THE SPECIMEN PAGE.
+        "design-system" => open_design_system(id, false, window, cx),
         "settings" => navigation::open_settings(window, cx, None),
         _ => {}
     }
+}
+
+/// #EXP-2773: a design system's SPECIMEN PAGE, or (`edit`) its EDITOR.
+fn open_design_system(id: String, edit: bool, window: &mut Window, cx: &mut App) {
+    use crate::settings::SettingsSection;
+    let section = if edit { SettingsSection::DesignSystemEditor(id) } else { SettingsSection::DesignSystem(id) };
+    crate::settings::design_systems::open_section(window, cx, section);
 }
 
 /// #EXP-2171: a repository's page, its own work tab (`Screen::Repository`,
@@ -1391,7 +1410,7 @@ fn open_gear(kind: &str, id: String, window: &mut Window, cx: &mut App) {
 /// appends a folder and names it in place, Settings the team's settings.
 fn team_menu(team_id: String, value: &str, region: gpui::WeakEntity<SidebarRegion>, window: &mut Window, cx: &mut App) {
     match value {
-        "board" | "agent" | "app" | "session" | "repository" => new_in_team(team_id, value, window, cx),
+        "board" | "agent" | "app" | "session" | "repository" | "design-system" => new_in_team(team_id, value, window, cx),
         "settings" => navigation::open_settings(window, cx, Some(team_id)),
         "new-folder" => {
             let entries = layout_entries(&team_id, cx);
@@ -1435,7 +1454,7 @@ fn menu_nodes() -> Vec<(String, &'static str, domain::sidebar_menus::SidebarMenu
         ("ide_getting_started".into(), "getting-started", I::default()),
     ];
     for sfx in ["", "_child"] {
-        for (node, kind, input) in [("board_owner", "board", owner), ("board", "board", I::default()), ("app", "app", I::default()), ("agent_owner", "agent", owner), ("agent", "agent", I::default()), ("session", "session", I::default()), ("repository", "repository", I::default())] {
+        for (node, kind, input) in [("board_owner", "board", owner), ("board", "board", I::default()), ("app", "app", I::default()), ("agent_owner", "agent", owner), ("agent", "agent", I::default()), ("session", "session", I::default()), ("repository", "repository", I::default()), ("design_system", "design-system", I::default())] {
             nodes.push((format!("ide_{node}{sfx}_menu"), kind, input));
         }
     }
@@ -1506,6 +1525,11 @@ fn row_link(kind: &str, id: &str, cx: &App) -> Option<String> {
             let app = collections.apps.read(cx).get(id).cloned()?;
             format!("/t/{}/apps/{}", team_slug(app.team_id.as_deref()?)?, app.slug)
         }
+        // #EXP-2773: THE SPECIMEN PAGE.
+        "design-system" => {
+            let system = crate::settings::design_systems::system_row(cx, id)?;
+            format!("/t/{}/settings/design-systems/{id}", team_slug(system.team_id.as_deref()?)?)
+        }
         "session" | "active-session" => {
             let session = crate::session_data::session(id, cx)?;
             format!("/t/{}/sessions/{id}", team_slug(session.team_id.as_deref()?)?)
@@ -1522,6 +1546,7 @@ fn row_menu(kind: &str, id: String, team: String, value: &str, region: gpui::Wea
         "open" => match (kind, row_screen(kind, &id, cx)) {
             ("getting-started", _) => crate::getting_started::open_dialog(window, cx),
             ("repository", _) => open_repository(&id, None, window, cx),
+            ("design-system", _) => open_design_system(id, false, window, cx),
             ("board", _) => open_row("board", id, window, cx),
             ("active-session", _) => open_row("active", id, window, cx),
             (_, Some(screen)) => navigate(window, cx, screen),
@@ -1564,6 +1589,7 @@ fn row_menu(kind: &str, id: String, team: String, value: &str, region: gpui::Wea
         "new-issue" => crate::issue_draft_screen::open_new_from_rail(window, cx, id),
         // #EXP-2583: the board's Flow page.
         "flow" => navigate(window, cx, Screen::BoardFlow { board_id: id }),
+        "edit" if kind == "design-system" => open_design_system(id, true, window, cx),
         "edit" => crate::app_screen::open_app_tab(window, cx, id, domain::apps::EditorTab::Chat, false),
         "settings" => match kind {
             "assistant" => {
@@ -1762,6 +1788,8 @@ fn new_in_team(team_id: String, kind: &str, window: &mut Window, cx: &mut App) {
         "app" => navigate(window, cx, Screen::NewItem { team_id, kind: navigation::NewItemKind::App }),
         "repository" => navigate(window, cx, Screen::NewItem { team_id, kind: navigation::NewItemKind::Repository }),
         "session" => navigation::open_home_in_team(window, cx, team_id),
+        // #EXP-2773: no creation page: NEW, then its editor.
+        "design-system" => crate::settings::design_systems::create_in_team(team_id, window, cx),
         _ => {}
     }
 }
@@ -2980,8 +3008,11 @@ mod tests {
         assert_eq!(items[2]["label"], "Acme");
         assert_eq!(items[2]["icon"], "ide:team:t1");
         let values: Vec<&str> = items[2]["items"].as_array().unwrap().iter().map(|i| i["value"].as_str().unwrap()).collect();
-        assert_eq!(values, ["session:t1", "agent:t1", "app:t1", "board:t1", "repository:t1"]);
-        assert_eq!(items[3]["items"], json!([{"label": "Chat", "value": "session:t2", "icon": "action-chat"}]));
+        assert_eq!(values, ["session:t1", "agent:t1", "app:t1", "board:t1", "repository:t1", "design-system:t1"]);
+        assert_eq!(
+            items[3]["items"],
+            json!([{"label": "Chat", "value": "session:t2", "icon": "action-chat"}, {"label": "Design system", "value": "design-system:t2", "icon": "settings-design-systems"}])
+        );
         assert_eq!(new_tab_menu_items(None, &teams)[0]["label"], "Acme");
         assert_eq!(new_tab_menu_items(Some("Bro"), &[]).len(), 1);
     }

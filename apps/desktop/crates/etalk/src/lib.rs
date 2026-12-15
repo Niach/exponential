@@ -806,12 +806,18 @@ pub const PANIC_EXIT: i32 = 101;
 /// Windows the same stop is an exit status (#ERR-42): `DBG_TERMINATE_PROCESS`
 /// (0x40010004, a console child ended at logoff or shutdown) or
 /// `STATUS_CONTROL_C_EXIT` (0xC000013A, Ctrl-C or the console closed).
+/// #ERR-55: and on every platform the exit codes 128 + those signals (129,
+/// 130, 143): the shell convention for "ended by SIGTERM" that whoever
+/// ends a process without signals (Windows) reports with; the worker
+/// itself never exits with them.
 fn stopped_from_outside(code: Option<i32>, signal: Option<i32>) -> bool {
     stopped_from_outside_on(cfg!(windows), code, signal)
 }
 
 fn stopped_from_outside_on(windows: bool, code: Option<i32>, signal: Option<i32>) -> bool {
-    matches!(signal, Some(1 | 2 | 15)) || (windows && signal.is_none() && matches!(code.map(|code| code as u32), Some(0x4001_0004 | 0xC000_013A)))
+    matches!(signal, Some(1 | 2 | 15))
+        || (signal.is_none() && matches!(code, Some(129 | 130 | 143)))
+        || (windows && signal.is_none() && matches!(code.map(|code| code as u32), Some(0x4001_0004 | 0xC000_013A)))
 }
 
 /// #ERR-29: whether an [`Event::Exited`] is a worker that crashed while it
@@ -1268,8 +1274,17 @@ impl Worker {
     }
 
     /// Kill and reap it (the status stays readable for its reader).
+    /// #ERR-55: a worker still running here is one the host ends (a failed
+    /// write, a let-go): its end is asked for, never a crash; only one
+    /// that had already exited is its reader's to report.
     fn reap(&self) {
         if let Ok(mut child) = self.child.lock() {
+            if matches!(child.try_wait(), Ok(None)) {
+                if self.gone {
+                    log::info!("talk: ending a speech worker that stopped taking requests");
+                }
+                self.ended.store(true, Ordering::SeqCst);
+            }
             let _ = child.kill();
             let _ = child.wait();
         }
@@ -1569,6 +1584,19 @@ mod tests {
         assert_eq!(crash_cause_on(false, logoff, None), "exit code 1073807364");
     }
 
+    /// #ERR-55: a worker ended with 143 (128 + SIGTERM, DESKTOP-4U on
+    /// Windows after a failed voice warm-up) was stopped, not crashed.
+    #[test]
+    fn an_exit_code_of_a_stop_signal_is_no_crash() {
+        for windows in [true, false] {
+            for code in [129, 130, 143] {
+                assert!(stopped_from_outside_on(windows, Some(code), None), "{code}");
+            }
+            assert!(!stopped_from_outside_on(windows, Some(PANIC_EXIT), None) && !stopped_from_outside_on(windows, Some(137), None));
+        }
+        assert!(!crashed(Some(143), None) && crashed(Some(137), None));
+    }
+
     #[test]
     fn protocol_5_calls() {
         let requests = [
@@ -1858,6 +1886,17 @@ mod tests {
         drop(client);
         reader.join().unwrap();
         assert!(exited.try_recv().is_err(), "a dropped client's worker sends no Exited");
+
+        // #ERR-55: nor is the host ending a live worker it gave up on (a
+        // failed write: `gone`): the kill is the host's own stop.
+        let (client, exited) = exits(script("stuck", "exec sleep 30"));
+        spawn_worker(&client);
+        let mut worker = client.worker.lock().unwrap().take().expect("a worker runs");
+        worker.gone = true;
+        let reader = worker.reader.take().unwrap();
+        drop(worker);
+        reader.join().unwrap();
+        assert!(exited.try_recv().is_err(), "the host's own kill sends no Exited");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

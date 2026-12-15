@@ -126,6 +126,8 @@ pub(crate) const MENU_IMPLEMENT_ISSUE: &str = "Issue";
 pub(crate) const MENU_PROMPTS: &str = "Prompts";
 /// #EXP-1715: the Assistant's Teams pick.
 pub(crate) const MENU_ADD_FILE: &str = "Photo or file";
+pub(crate) const MENU_DEVICE: &str = "Device";
+pub(crate) const MENU_ACCOUNT: &str = "Account";
 pub(crate) const MENU_MODEL: &str = "Model";
 pub(crate) const MENU_REPOSITORY: &str = "Repository";
 /// #EXP-2772: a new session's design system (composer-menu.json `design-system`).
@@ -3524,14 +3526,18 @@ impl gpui::Global for OpenComposerDialog {}
 /// EXP-1249 — one row of the "+" menu, in `fixtures/composer-menu.json`
 /// `rows` order ([`composer_menu_rows`] decides which render). S-3: the
 /// runner submenus (Model, Repository) are rows; the `message-agent` row
-/// is gone (the agent row above the card picks). #EXP-2668: Device and
-/// Account left for the context row ([`crate::composer_context_row`]).
+/// is gone (the agent row above the card picks). #EXP-2668: a NEW chat's
+/// Device and Account live in the context row
+/// ([`crate::composer_context_row`]); owner 2026-12-15 (#EXP-2782): a
+/// RUNNING chat's are these rows again (`session` / `agent` only).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ComposerMenuRow {
     AddFile,
     ImplementIssue,
     Prompts,
     Separator,
+    Device,
+    Account,
     Model,
     Repository,
     /// #EXP-2772: a new session's design system, right after Repository.
@@ -3551,6 +3557,8 @@ impl ComposerMenuRow {
             Self::ImplementIssue => registry::EDITOR_ISSUE_REF,
             Self::Prompts => registry::CODING_COMMAND,
             Self::Separator => return None,
+            Self::Device => registry::NAV_DEVICES,
+            Self::Account => registry::SETTINGS_ACCOUNT,
             Self::Model => registry::CODING_ASSISTANT,
             Self::Repository => registry::SETTINGS_REPOSITORIES,
             Self::DesignSystem => registry::SETTINGS_DESIGN_SYSTEMS,
@@ -3573,6 +3581,8 @@ impl ComposerMenuRow {
             Self::ImplementIssue => MENU_IMPLEMENT_ISSUE,
             Self::Prompts => MENU_PROMPTS,
             Self::Separator => "",
+            Self::Device => MENU_DEVICE,
+            Self::Account => MENU_ACCOUNT,
             Self::Model => MENU_MODEL,
             Self::Repository => MENU_REPOSITORY,
             Self::DesignSystem => MENU_DESIGN_SYSTEM,
@@ -3594,6 +3604,8 @@ impl ComposerMenuRow {
             | Self::Model => {
                 &[Launch, Session, Agent]
             }
+            // #EXP-2782: a running chat's (a new chat's sit under the box).
+            Self::Device | Self::Account => &[Session, Agent],
             // #EXP-1793: an agent chat picks its conversation's servers too.
             // #FEED-316: and its turn's Computer use.
             Self::McpServers | Self::ComputerUse => &[Launch, Agent],
@@ -3606,6 +3618,8 @@ impl ComposerMenuRow {
         match self {
             Self::AddFile | Self::ImplementIssue | Self::Separator => true,
             Self::Prompts => c.prompts,
+            Self::Device => c.device,
+            Self::Account => c.account,
             Self::Model => c.model,
             Self::Repository => c.temporary && c.repositories,
             Self::DesignSystem => c.temporary && c.design_systems,
@@ -3630,6 +3644,12 @@ pub(crate) enum ComposerSurface {
 pub(crate) struct ComposerMenuConditions {
     /// Launch: the agent row picks Temporary session.
     pub(crate) temporary: bool,
+    /// #EXP-2782: a running chat's device can change here (the session
+    /// device move, an app editor's pick).
+    pub(crate) device: bool,
+    /// #EXP-2782: a running chat's login can change here (the session
+    /// account switch, an app editor's pick).
+    pub(crate) account: bool,
     pub(crate) model: bool,
     /// The team has more than one repository.
     pub(crate) repositories: bool,
@@ -3668,6 +3688,9 @@ impl ComposerMenuConditions {
         let local = options.local;
         Self {
             temporary,
+            // #EXP-2782: a new chat picks them under the box.
+            device: false,
+            account: false,
             model: temporary,
             repositories: repositories > 1 && !local,
             mcp: !options.mcp_servers.is_empty(),
@@ -3687,11 +3710,13 @@ impl ComposerMenuConditions {
 /// the separators TIDIED (never leading, trailing or doubled). Pure.
 pub(crate) fn composer_menu_rows(surface: ComposerSurface, conditions: ComposerMenuConditions) -> Vec<ComposerMenuRow> {
     use ComposerMenuRow::*;
-    const ALL: [ComposerMenuRow; 14] = [
+    const ALL: [ComposerMenuRow; 16] = [
         AddFile,
         ImplementIssue,
         Prompts,
         Separator,
+        Device,
+        Account,
         Model,
         Repository,
         DesignSystem,
@@ -3824,6 +3849,51 @@ impl RunnerMenu {
             .iter()
             .find(|(_, value)| *value == self.model_picked)
             .map(|(label, _)| (*label).to_string())
+    }
+
+    /// #EXP-2782: the picked login's email (the Account › row's value).
+    pub(crate) fn account_value(&self) -> Option<String> {
+        self.accounts
+            .iter()
+            .find(|option| option.account_option_key() == self.account_picked)
+            .or_else(|| self.accounts.first())
+            .map(|option| option.email.clone())
+    }
+
+    /// S-3: THE account picker's rows as the "+" Account › submenu (every
+    /// login the target machine reports, across agents; the EXP-992 usage
+    /// preview on hover), the pick checked. #EXP-1729: an app editor's
+    /// composer draws the same rows. #EXP-2782: restored as before #106.
+    pub(crate) fn account_row(
+        &self,
+        menu: gpui_component::menu::PopupMenu,
+        test_id: &'static str,
+        on_pick: Rc<dyn Fn(coding::AccountOption, &mut Window, &mut App)>,
+        window: &mut Window,
+        cx: &mut gpui::Context<gpui_component::menu::PopupMenu>,
+    ) -> gpui_component::menu::PopupMenu {
+        let row = ComposerMenuRow::Account;
+        let accounts = self.accounts.clone();
+        let picked = self.account_picked.clone();
+        menu.submenu_with_value(Some(row.menu_icon()), row.label(), self.account_value(), window, cx, move |mut sub, _, _| {
+            for option in &accounts {
+                let checked = option.account_option_key() == picked;
+                let agent = option.agent;
+                let label = SharedString::from(option.email.clone());
+                let picked_option = option.clone();
+                let on_pick = on_pick.clone();
+                sub = sub.item(crate::controls::pointer_account_item(
+                    format!("{test_id}-{}", option.account_option_key()),
+                    move || crate::coding_selects::agent_mark(agent),
+                    label,
+                    option.health.badge_label(),
+                    checked,
+                    option.limits.clone(),
+                    move |window, cx| on_pick(picked_option.clone(), window, cx),
+                ));
+            }
+            sub
+        })
     }
 
     /// S-3: THE model list of the picked agent as the "+" Model › submenu.
@@ -4088,6 +4158,8 @@ pub(crate) fn plus_menu(
                     .keep_open(true),
                 )
             }
+            // #EXP-2782: never on launch (the context row picks them).
+            (ComposerMenuRow::Device | ComposerMenuRow::Account, _) => menu,
             (_, None) => menu,
             (ComposerMenuRow::Effort, Some(options)) => {
                 let effort_label = SharedString::from(options.effort_label);
@@ -4384,6 +4456,8 @@ mod tests {
             "add-file" => R::AddFile,
             "implement-issue" => R::ImplementIssue,
             "prompts" => R::Prompts,
+            "device" => R::Device,
+            "account" => R::Account,
             "model" => R::Model,
             "repository" => R::Repository,
             "design-system" => R::DesignSystem,
@@ -4431,6 +4505,8 @@ mod tests {
         }
         let all = ComposerMenuConditions {
             temporary: true,
+            device: true,
+            account: true,
             model: true,
             repositories: true,
             mcp: true,
@@ -4441,13 +4517,19 @@ mod tests {
             prompts: true,
             design_systems: true,
         };
-        assert_eq!(composer_menu_rows(ComposerSurface::Launch, all), every, "rows order");
+        // #EXP-2782: Device and Account are a running chat's only.
+        let launch: Vec<ComposerMenuRow> = every.iter().copied().filter(|row| !matches!(row, R::Device | R::Account)).collect();
+        assert_eq!(composer_menu_rows(ComposerSurface::Launch, all), tidy_separators(launch.into_iter()), "rows order");
+        let session: Vec<ComposerMenuRow> = every.iter().copied().filter(|row| row.surfaces().contains(&ComposerSurface::Session)).collect();
+        assert_eq!(composer_menu_rows(ComposerSurface::Session, all), tidy_separators(session.into_iter()), "session rows order");
         for case in fixture["cases"].as_array().unwrap() {
             let when = &case["conditions"];
             // #EXP-1715: a case names only the conditions it holds.
             let flag = |key: &str| when[key].as_bool().unwrap_or(false);
             let conditions = ComposerMenuConditions {
                 temporary: flag("temporary"),
+                device: flag("device"),
+                account: flag("account"),
                 model: flag("model"),
                 repositories: flag("repositories"),
                 mcp: flag("mcp"),

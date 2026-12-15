@@ -259,7 +259,7 @@ impl Ede {
     /// software now. The thread time it took goes into the stats.
     pub(super) fn space_gpu_capture(&mut self, desk: DeskId, jobs: Vec<Waiting>) -> Result<Duration, Vec<Waiting>> {
         let Some(size) = self.spaces.get(desk).and_then(|s| s.output.current_mode()).map(|m| (m.size.w, m.size.h)) else { return Err(jobs) };
-        let clear = self.config.background_rgba().unwrap_or([0.04, 0.04, 0.04, 1.0]);
+        let clear = self.space_clear();
         let cpu = thread_cpu();
         let mut gpu = match std::mem::take(&mut self.spaces.frames.gpu) {
             Gpu::Ready(gpu) => gpu,

@@ -486,11 +486,17 @@ pub fn bootstrap(cx: &mut App) {
     // (it starts after the shell, so it never hears the shell's start link;
     // a link that arrives later still wins).
     match on_exponential_desktop().then(|| ede_pick(elocal::ede_legacy_root().as_deref())) {
-        // #EDE-238: with nothing saved the signed-in account comes first:
-        // the shell reads this app's store (one store per login) and no
-        // longer picks the team for it, so Local only when it was picked.
-        Some(EdePick::Local) if !ede_picked(elocal::ede_legacy_root().as_deref()) && !AuthContext::global(cx).auth.signed_in_accounts().is_empty() => {
+        // #EDE-293: the login holds the store, whatever eDE shows (Danny:
+        // no active account): a Local desktop as the app's account stopped
+        // the device's beat and the session pickup, and mint went offline
+        // with every session and CI job on it. Local only without a login.
+        Some(EdePick::Local) if beside_local(AuthContext::global(cx).auth.signed_in_accounts()).is_some() => {
             crate::ui_prefs::set_on_local_desktop(false);
+            let auth = AuthContext::global(cx).clone();
+            if let Some(account) = beside_local(auth.auth.signed_in_accounts()) {
+                connect_account(&account, cx);
+            }
+            return;
         }
         Some(EdePick::Local) => {
             if crate::local_desktops::enter_current(cx) {

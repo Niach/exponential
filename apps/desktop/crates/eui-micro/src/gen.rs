@@ -258,6 +258,9 @@ fn c_header(id: u32, manifest: &Value) -> String {
     s.push_str(&format!("#define EUI_MICRO_MAX_MESSAGE {}\n", wire::MAX_MESSAGE));
     s.push_str(&format!("#define EUI_MICRO_SCREEN {SCREEN}\n"));
     s.push_str(&format!("#define EUI_MICRO_FLAG_KEY {}\n", wire::FLAG_KEY));
+    s.push_str(&format!("#define EUI_MICRO_FLAG_INPUT {}\n", wire::FLAG_INPUT));
+    s.push_str(&format!("#define EUI_MICRO_ELEMENT_PRIMARY {}\n", wire::ELEMENT_PRIMARY));
+    s.push_str(&format!("#define EUI_MICRO_MAX_ELEMENTS {}\n", wire::MAX_ELEMENTS));
     s.push_str(&format!("#define EUI_MICRO_ASSET_ID 0x{id:08x}u\n"));
     s.push_str(&format!("#define EUI_MICRO_ASSET_VERSION {VERSION}\n\n"));
     s.push_str("enum eui_micro_op {\n    EUI_OP_FILL = 1,   /* [1, x, y, w, h, r, color] */\n    EUI_OP_STROKE = 2, /* [2, x, y, w, h, r, width, color] */\n    EUI_OP_ARC = 3,    /* [3, cx, cy, r, width, start, sweep, color] (tenths of a degree, clockwise from 12) */\n    EUI_OP_TEXT = 4,   /* [4, x, baseline, font, color, text] */\n    EUI_OP_ICON = 5,   /* [5, x, y, icon, size, color] */\n    EUI_OP_CLIP = 6,   /* [6, x, y, w, h] | [6] */\n};\n\n");

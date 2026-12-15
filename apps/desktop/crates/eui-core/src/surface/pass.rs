@@ -583,6 +583,12 @@ impl Surface {
         // VAPP-281: an anchored Popover / Menu (and its submenus) the host
         // hosts outside the surface.
         let hosted = self.settings.hosted_popups && matches!(spec.kind.as_str(), "Popover" | "Menu") && matches!(spec.placement, LayerPlacement::Anchored { .. } | LayerPlacement::AtPoint { .. });
+        // A hosted Menu taller than its host's room (`set_hosted_max_height`)
+        // stops there; its root is its scroll body, so its rows scroll.
+        let hosted_cap = self.hosted_max_height.filter(|_| hosted && spec.kind == "Menu" && spec.scroll_body == Some(root));
+        if hosted_cap.is_some() {
+            self.node_state[root as usize].flat.insert("overflowY".into(), serde_json::json!("auto"));
+        }
         let mut aligned = None;
         let (placement, position, anchor_frame, x, y) = match spec.placement {
             LayerPlacement::Centered if spec.panel == Some(true) => {
@@ -683,7 +689,7 @@ impl Surface {
                 let size = if spec.exact_anchor_width {
                     self.exact_width(root, a.w, guesses)
                 } else {
-                    self.shrink_to_content(root, if hosted { unbounded(view) } else { view }, pad, spec.match_anchor_width.then_some(a.w), guesses)
+                    self.shrink_to_content(root, if hosted { unbounded(view) } else { view }, pad, spec.match_anchor_width.then_some(a.w), hosted_cap, guesses)
                 };
                 let physical = physical_align(align, rtl);
                 aligned = Some(physical);
@@ -697,7 +703,7 @@ impl Surface {
             }
             LayerPlacement::AtPoint { x, y } => {
                 let a = Frame { x, y, w: 0.0, h: 0.0 };
-                let size = self.shrink_to_content(root, if hosted { unbounded(view) } else { view }, pad, None, guesses);
+                let size = self.shrink_to_content(root, if hosted { unbounded(view) } else { view }, pad, None, hosted_cap, guesses);
                 let physical = physical_align(OverlayAlign::Start, rtl);
                 aligned = Some(physical);
                 let p = if hosted { hosted_place(a, size, OverlaySide::Bottom, physical) } else { self.anchor_place(a, size, view, OverlaySide::Bottom, OverlayAlign::Start, rtl) };
@@ -816,10 +822,13 @@ impl Surface {
 
     /// Lay a popup out at its natural width, clamped to the view (and at
     /// least `min_width`).
-    fn shrink_to_content(&mut self, root: u32, view: View, pad: f32, min_width: Option<f32>, guesses: &RefCell<Vec<HeightRequest>>) -> OSize {
+    fn shrink_to_content(&mut self, root: u32, view: View, pad: f32, min_width: Option<f32>, max_height: Option<f32>, guesses: &RefCell<Vec<HeightRequest>>) -> OSize {
         self.layer_root_style(root, [0.0; 4], |s| {
             if let Some(w) = min_width {
                 s.min_size.width = length(w);
+            }
+            if let Some(h) = max_height {
+                s.max_size.height = length(h);
             }
         });
         let max = (view.w - 2.0 * pad).max(0.0);

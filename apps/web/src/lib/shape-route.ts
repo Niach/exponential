@@ -128,14 +128,12 @@ export function createShapeRouteHandler({
       originUrl.searchParams.set(`where`, where)
     }
 
-    // #EXP-2744: a shape's log keeps every change since the shape was made,
-    // and a cold client replays all of it (a busy team: hundreds of
-    // thousands of updates to sessions and pull requests). Compaction folds
-    // the older updates of one row into one (Electric 1.8, every ~10 min).
-    // Not part of the shape's identity: an existing shape keeps the setting it
-    // was made with. An on-demand reader (`log=changes_only`) reads subsets,
-    // never the log; the same endpoint's full readers (the natives) do.
-    if (originUrl.searchParams.get(`log`) !== `changes_only`) originUrl.searchParams.set(`experimental_compaction`, `true`)
+    // Never `experimental_compaction` (#EXP-2744, withdrawn by #EXP-2776):
+    // Electric 1.8.1 keeps its in-memory chunk positions after a compaction
+    // moved the log file, so reads of the newest chunks end in a cut 200
+    // (`unexpected end of file`) until a restart: a client that resumes there
+    // retries for ever on frozen rows, and a cold one never gets past it.
+    // 1.8.2 has no fix.
 
     // Pass the caller's Accept-Encoding along: the proxy gzips the (already
     // buffered) body for clients that advertise it, which is a ~10x cut on the

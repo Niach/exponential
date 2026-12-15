@@ -57,23 +57,27 @@ export function subtreeIdle(
   openerId: string | null,
   head: string | null,
   sessions: readonly PlanSession[],
-  closeWatchers: readonly string[] = []
+  closeWatchers: readonly string[] = [],
+  prBases: Readonly<Record<string, string>> = {}
 ): boolean {
-  return subtreeWorking(openerId, head, sessions, closeWatchers).length === 0
+  return subtreeWorking(openerId, head, sessions, closeWatchers, prBases).length === 0
 }
 
 /** #FEED-348: the sessions of the opener's subtree that hold its PR (the
  *  opener while it works, a working descendant feeding `head`; option C:
  *  `holders`), opener first, then by depth: what `session` waits on.
  *  #FEED-388: `closeWatchers` (waiting on this PR's close, e.g. parked by
- *  their own End) never hold it. */
+ *  their own End) never hold it. #FEED-400: `prBases` (the repo's other
+ *  live PRs, head → base): a descendant delivering through its own PR into
+ *  a base that does not feed `head` never holds it. */
 export function subtreeWorking<T extends PlanSession>(
   openerId: string | null,
   head: string | null,
   sessions: readonly T[],
-  closeWatchers: readonly string[] = []
+  closeWatchers: readonly string[] = [],
+  prBases: Readonly<Record<string, string>> = {}
 ): T[] {
-  return subtreeHolders({ openerId, head, sessions, closeWatchers })
+  return subtreeHolders({ openerId, head, sessions, closeWatchers, prBases })
 }
 
 /** One run as the worker keeps it: units of PR keys (ids in the worker,

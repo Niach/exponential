@@ -23,11 +23,15 @@
 //!     // write `message` as one DISPLAY (0x06) link message
 //! }
 //! ```
+//!
+//! With [`MicroSurface::set_input`] the messages also say what a tap can
+//! hit, and [`MicroSurface::tap`] runs one.
 
 pub mod assets;
 pub mod cbor;
 pub mod display;
 pub mod fixtures;
+pub mod input;
 pub mod measure;
 pub mod render;
 pub mod text;
@@ -39,6 +43,7 @@ pub mod raster;
 #[cfg(feature = "gen")]
 pub mod gen;
 
+use std::num::NonZeroU32;
 use std::sync::Arc;
 
 use eui_core::conditions::FormFactor;
@@ -47,6 +52,8 @@ use eui_core::theme::{Mode, ResolvedTheme};
 
 use crate::assets::Assets;
 use crate::display::{DisplayList, Rect, LOGICAL, SCALE};
+use crate::input::Target;
+pub use crate::input::Tap;
 
 /// `https://ui.exponential.at/catalogs/core-micro/v1`
 pub use eui_core::catalog::CORE_MICRO_CATALOG_ID;
@@ -56,9 +63,23 @@ pub struct MicroSurface {
     surface: Surface,
     assets: &'static Assets,
     sent: Option<DisplayList>,
-    frame: u16,
+    /// Frames sent so far; the wire carries its low 16 bits.
+    frames: u64,
+    /// The time of the last paint.
+    t_ms: f64,
     animates: bool,
     limit: usize,
+    /// The surface id of the input table (`None` = input is off).
+    input: Option<NonZeroU32>,
+    shown: Option<Shown>,
+}
+
+/// What the last frame sent lets a tap hit. It outlives [`MicroSurface::reset`]:
+/// a keyframe of the same content makes no tap stale.
+struct Shown {
+    targets: Vec<Target>,
+    /// The frame (of `frames`) these targets came from.
+    since: u64,
 }
 
 impl MicroSurface {
@@ -75,7 +96,7 @@ impl MicroSurface {
         surface.set_pointer(false, false);
         // #EXP-2764: content inset into the circle, centred.
         surface.set_root_safe_inset(Some(display::SAFE_INSET));
-        MicroSurface { surface, assets, sent: None, frame: 0, animates: false, limit: wire::MAX_MESSAGE }
+        MicroSurface { surface, assets, sent: None, frames: 0, t_ms: 0.0, animates: false, limit: wire::MAX_MESSAGE, input: None, shown: None }
     }
 
     /// The eui-core surface: apply A2UI messages, write data, send events.
@@ -94,10 +115,21 @@ impl MicroSurface {
     /// Lay out and paint the current state at `t_ms` (a Spinner's turn, a
     /// VoiceWave's phase).
     pub fn display_list(&mut self, t_ms: f64) -> DisplayList {
+        self.paint(t_ms).0
+    }
+
+    fn paint(&mut self, t_ms: f64) -> (DisplayList, Vec<Target>) {
         let out = self.surface.layout(&mut measure::measurer(self.assets));
-        let (list, animates) = render::display_list(&mut self.surface, &out, self.assets, t_ms);
+        let (list, animates, mut targets) = render::display_list(&mut self.surface, &out, self.assets, t_ms, self.input.is_some());
         self.animates = animates;
-        list
+        self.t_ms = t_ms;
+        if let Some(id) = self.input {
+            // A table can't be split: a tiny limit drops the last elements.
+            while !targets.is_empty() && !wire::table_fits(&input::table(id.get(), &targets), self.limit) {
+                targets.pop();
+            }
+        }
+        (list, targets)
     }
 
     /// Whether the last frame had something moving: keep calling
@@ -108,20 +140,71 @@ impl MicroSurface {
 
     /// The DISPLAY messages for the frame at `t_ms`: a keyframe after
     /// [`Self::reset`] (or the first time), else the diff against the last
-    /// frame sent; empty when nothing changed.
+    /// frame sent; empty when nothing changed. With input on, a keyframe
+    /// carries the input table, and a diff does when the table changed.
     pub fn frame(&mut self, t_ms: f64) -> Vec<Vec<u8>> {
-        let list = self.display_list(t_ms);
+        let (list, targets) = self.paint(t_ms);
         let (rects, key) = match &self.sent {
             None => (vec![Rect::SCREEN], true),
             Some(prev) => (wire::dirty(prev, &list), false),
         };
-        if rects.is_empty() {
+        let shown = self.shown.as_ref().map(|s| s.targets.as_slice());
+        let table = self.input.filter(|_| key || !shown.is_some_and(|s| input::same_table(s, &targets))).map(|id| input::table(id.get(), &targets));
+        if rects.is_empty() && table.is_none() {
             return Vec::new();
         }
-        self.frame = self.frame.wrapping_add(1);
-        let out = wire::messages(&list, &rects, key, self.frame, self.assets.id, self.limit).iter().map(wire::encode).collect();
+        self.frames += 1;
+        if self.input.is_some() {
+            let since = match &self.shown {
+                Some(s) if input::same_content(&s.targets, &targets) => s.since,
+                _ => self.frames,
+            };
+            self.shown = Some(Shown { targets, since });
+        }
+        let out = wire::messages(&list, &rects, key, self.frames as u16, self.assets.id, self.limit, table).iter().map(wire::encode).collect();
         self.sent = Some(list);
         out
+    }
+
+    /// Send input tables, as this surface id; `None` (what
+    /// `NonZeroU32::new(0)` gives) = none, the default. Only for a screen
+    /// that said it takes them: an older one rejects the message. A change
+    /// makes the next frame a keyframe; the same id again changes nothing.
+    /// Take a new id for every surface shown.
+    pub fn set_input(&mut self, surface: Option<NonZeroU32>) {
+        if surface != self.input {
+            self.input = surface;
+            self.shown = None;
+            self.reset();
+        }
+    }
+
+    /// A tap on element `el`, made while the screen showed `frame` of
+    /// `surface`. [`Tap::Stale`] when that is another surface, or when the
+    /// table or any element's painted content or action changed since `frame`,
+    /// also when that change is not sent yet. Otherwise the node's `press`
+    /// runs; send the next [`Self::frame`] after it.
+    pub fn tap(&mut self, surface: u32, frame: u16, el: u16) -> Tap {
+        let Some(since) = self.shown.as_ref().map(|s| s.since) else { return Tap::Stale };
+        if self.input.map(NonZeroU32::get) != Some(surface) {
+            return Tap::Stale;
+        }
+        // Counted back from the last frame, so a long animation that wraps
+        // the u16 doesn't matter. Half the range and more = not yet sent.
+        let age = (self.frames as u16).wrapping_sub(frame);
+        if age >= 0x8000 || self.frames.checked_sub(age as u64).is_none_or(|f| f < since) {
+            return Tap::Stale;
+        }
+        let animates = self.animates;
+        let (_, now) = self.paint(self.t_ms);
+        self.animates = animates;
+        if !self.shown.as_ref().is_some_and(|s| input::same_content(&s.targets, &now)) {
+            return Tap::Stale;
+        }
+        match now.get(el as usize) {
+            Some(t) => Tap::Fired(self.surface.event(t.index, "press", None)),
+            None => Tap::Stale,
+        }
     }
 
     /// A message ceiling below [`wire::MAX_MESSAGE`] (a smaller link).
@@ -130,7 +213,8 @@ impl MicroSurface {
     }
 
     /// Forget what the screen shows: the next frame is a keyframe (a
-    /// reconnect, the ARC asking for one after a lost part).
+    /// reconnect, the ARC asking for one after a lost part). The frame
+    /// counter runs on, and a tap on what is still shown stays good.
     pub fn reset(&mut self) {
         self.sent = None;
     }

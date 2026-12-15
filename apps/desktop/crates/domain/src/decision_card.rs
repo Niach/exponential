@@ -41,6 +41,8 @@ pub struct DecisionCopy {
     pub dismiss: String,
     pub fold: String,
     pub open_full: String,
+    /// #EXP-2779: a question's corner button in THE Needs you list.
+    pub open_chat: String,
     pub counts: DecisionCounts,
     /// #EXP-2324 ATTACH: the answer fields' attach button.
     pub attach: String,
@@ -51,6 +53,8 @@ pub struct DecisionCopy {
 pub struct DecisionIcons {
     pub fold: String,
     pub open_full: String,
+    /// #EXP-2779: a question's corner button in THE Needs you list.
+    pub open_chat: String,
     pub answered: String,
     pub unanswered: String,
     pub approve_menu: String,
@@ -96,6 +100,8 @@ pub struct DecisionTestIds {
     pub dots: String,
     pub fold: String,
     pub open_full: String,
+    /// #EXP-2779: a question's corner button in THE Needs you list.
+    pub open_chat: String,
     pub back: String,
     pub next: String,
     pub approve: String,
@@ -298,7 +304,9 @@ pub fn decision_counter(step: i64, steps: usize) -> Option<String> {
     Some(fill(&DECISION_CARD.copy.counter, &[("n", (clamp(step, steps) + 1).to_string()), ("m", steps.to_string())]))
 }
 
-pub fn decision_footer(kind: DecisionKind, step: i64, steps: usize) -> DecisionFooter {
+/// `list` (#EXP-2779): the card as THE Needs you list's entry, where a
+/// plan's first step dismisses too.
+pub fn decision_footer(kind: DecisionKind, step: i64, steps: usize, list: bool) -> DecisionFooter {
     let at = clamp(step, steps);
     let last = at + 1 >= steps;
     let (secondary, primary) = match kind {
@@ -307,7 +315,11 @@ pub fn decision_footer(kind: DecisionKind, step: i64, steps: usize) -> DecisionF
     };
     DecisionFooter {
         back: at > 0,
-        secondary: last.then_some(secondary),
+        secondary: if last {
+            Some(secondary)
+        } else {
+            (list && at == 0 && kind == DecisionKind::Plan).then_some(DecisionSecondary::Dismiss)
+        },
         primary: if last { primary } else { DecisionPrimary::Next },
     }
 }
@@ -355,7 +367,7 @@ pub fn plan_card_title(title: Option<&str>, pages: &[DecisionPage]) -> String {
 /// #EXP-2333: the page dots (`dotsCases`): more than one step, and on a
 /// phone never beside a secondary (the counter says where).
 pub fn footer_dots(kind: DecisionKind, step: i64, steps: usize, phone: bool) -> bool {
-    steps > 1 && !(phone && decision_footer(kind, step, steps).secondary.is_some())
+    steps > 1 && !(phone && decision_footer(kind, step, steps, false).secondary.is_some())
 }
 
 /// #EXP-2326 THE HEADLINE of a card (decision-card.json `headlineCases`).
@@ -459,7 +471,7 @@ pub fn card_counts_line(card: &serde_json::Value) -> String {
 }
 
 /// #EXP-2293 (needs-you.json): a `plan` row's meta = the counts line of its
-/// card (`messages` = the fold's input); question and PR rows keep theirs.
+/// card (`messages` = the fold's input); question rows keep theirs.
 pub fn with_plan_counts(rows: &mut [crate::needs_you::NeedsYouRow], messages: &[crate::needs_you::NeedsYouMessageInput]) {
     for row in rows.iter_mut().filter(|row| row.kind == crate::needs_you::NeedsYouKind::Plan) {
         if let Some(card) = messages.iter().find(|message| message.id == row.message_id).and_then(|message| message.card.as_ref()) {
@@ -526,7 +538,11 @@ mod tests {
     #[test]
     fn footer_matches_the_fixture() {
         for case in fixture()["footerCases"].as_array().unwrap() {
-            let actual = decision_footer(kind(&case["kind"]), case["step"].as_i64().unwrap(), case["steps"].as_u64().unwrap() as usize);
+            let actual = decision_footer(kind(&case["kind"]), case["step"].as_i64().unwrap(), case["steps"].as_u64().unwrap() as usize, false);
+            assert_eq!(serde_json::to_value(actual).unwrap(), case["expected"], "{}", case["name"]);
+        }
+        for case in fixture()["listFooterCases"].as_array().unwrap() {
+            let actual = decision_footer(kind(&case["kind"]), case["step"].as_i64().unwrap(), case["steps"].as_u64().unwrap() as usize, true);
             assert_eq!(serde_json::to_value(actual).unwrap(), case["expected"], "{}", case["name"]);
         }
     }

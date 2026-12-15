@@ -276,6 +276,25 @@ describe(`Menu — keyboard into a body submenu`, () => {
 })
 
 describe(`Menu — sheet (phones)`, () => {
+  it(`onClosed runs after the focus is back on the trigger (#EXP-2425)`, async () => {
+    setViewport(400)
+    const onClosed = vi.fn(() => document.activeElement?.textContent)
+    render(
+      <Menu
+        entries={[{ kind: `item`, label: `Team`, onSelect: () => {} }]}
+        onClosed={onClosed}
+        trigger={<button type="button">open</button>}
+      />
+    )
+    const trigger = screen.getByRole(`button`, { name: `open` })
+    trigger.focus()
+    fireEvent.click(trigger)
+    expect(onClosed).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByText(`Team`))
+    await vi.waitFor(() => expect(onClosed).toHaveBeenCalledTimes(1))
+    expect(onClosed).toHaveReturnedWith(`open`)
+  })
+
   it(`becomes a bottom sheet below md, submenus as pages with a back row`, () => {
     setViewport(390)
     const onEffort = vi.fn()

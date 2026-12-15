@@ -325,8 +325,9 @@ fun TeamSettingsBody(
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = settingsBodyArrangement(24.dp),
         ) {
-            com.exponential.app.ui.components.SettingsPageLead()
             val boardId = viewModel.boardId
+            // #EXP-2767: the lead belongs to the Boards list, not one board's page (iOS parity).
+            if (boardId == null) com.exponential.app.ui.components.SettingsPageLead()
             // #EXP-2767: one board's page (Team › Boards › <board>).
             if (boardId != null) state.boards.firstOrNull { it.id == boardId }?.let { BoardSettingsGeneral(it, isOwner, viewModel) }
             val all = section == null && boardId == null

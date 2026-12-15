@@ -1,12 +1,12 @@
 import { describe, expect, it, vi } from "vitest"
 
-vi.mock(`@/lib/collections`, () => ({ sessionCollection: { get: () => undefined }, deviceCollection: {} }))
+vi.mock(`@/lib/collections`, () => ({ messageCollection: {}, sessionCollection: { get: () => undefined }, deviceCollection: {} }))
 vi.mock(`@/hooks/use-session-tree`, () => ({}))
 vi.mock(`@/hooks/use-team-data`, () => ({}))
 vi.mock(`@/components/chat/chats-list`, () => ({}))
 vi.mock(`@tanstack/react-router`, () => ({ useNavigate: () => vi.fn() }))
 
-const { needsYouDestination, needsYouListRows, withApprovals } = await import(`./use-needs-you`)
+const { needsYouDestination, needsYouEntries, needsYouListRows } = await import(`./use-needs-you`)
 
 const sessions = new Map<string, { id: string; rootId: string; agentId: string | null; userId: string | null }>([
   [`r`, { id: `r`, rootId: `r`, agentId: null, userId: `me` }],
@@ -15,7 +15,7 @@ const sessions = new Map<string, { id: string; rootId: string; agentId: string |
   [`ac`, { id: `ac`, rootId: `a`, agentId: null, userId: `me` }],
 ])
 const lookup = (id: string) => sessions.get(id)
-const go = (row: { sessionId: string; rootId: string; opens: `plan` | `card` | `results` | `chat` }) =>
+const go = (row: { sessionId: string; rootId: string; opens: `plan` | `card` }) =>
   needsYouDestination({ messageId: `m`, ...row }, `acme`, lookup, `me`)
 
 describe(`needsYouDestination`, () => {
@@ -43,57 +43,47 @@ describe(`needsYouDestination`, () => {
     expect(go({ sessionId: `a`, rootId: `a`, opens: `card` })).toEqual(agent)
     expect(go({ sessionId: `ac`, rootId: `a`, opens: `card` })).toEqual(agent)
   })
-
-  it(`a PR = the Results tab; an agent conversation's = its chat`, () => {
-    expect(go({ sessionId: `r`, rootId: `r`, opens: `results` })).toEqual({
-      to: `/t/$teamSlug/sessions/$sessionId`,
-      params: { teamSlug: `acme`, sessionId: `r` },
-      search: { tab: `results` },
-    })
-    expect(go({ sessionId: `a`, rootId: `a`, opens: `chat` })).toEqual({
-      to: `/t/$teamSlug/agents/$agentId`,
-      params: { teamSlug: `acme`, agentId: `agent` },
-    })
-  })
 })
 
-// #EXP-1710: an `approval` ready PR row's press = Needs approval.
-describe(`withApprovals`, () => {
-  const ready = {
-    messageId: `p1`, sessionId: `r1`, rootId: `r1`, kind: `pr` as const, opens: `results` as const,
-    title: `Ship`, chat: `Palette`, meta: `#12`, age: `3h`, createdAt: `2027-01-15T07:00:00.000Z`,
-  }
-  const pr = { id: `p1`, number: 12 } as never
-
-  it(`approval mode: the ready row carries its PR`, () => {
-    expect(withApprovals([ready], [pr], `approval`)[0]?.approve).toBe(pr)
-  })
-
-  it(`auto mode: untouched`, () => {
-    expect(withApprovals([ready], [pr], `auto`)[0]?.approve).toBeUndefined()
-  })
-})
-
-// #EXP-2765 (needs-you.json): a PR waiting for a person is no row of its
-// own: its server-posted question card is (a plain question row).
 describe(`needsYouListRows`, () => {
-  it(`a held PR draws no PR row; its held card is a question row`, () => {
+  it(`lists the waiting plans and questions`, () => {
     const rows = needsYouListRows({
-      sessions: [{ id: `r1`, rootId: `r1`, status: `idle`, userId: `me`, agentId: null, busy: false } as never],
+      sessions: [{ id: `r1`, rootId: `r1`, status: `idle`, userId: `me`, agentId: null } as never],
       nameOf: () => `Palette`,
       messages: [
-        {
-          id: `h1`, sessionId: `r1`, authorSessionId: null, body: ``, createdAt: `2027-01-15T09:00:00.000Z`, answeredAt: null,
-          card: { kind: `question`, question: `Merge #12: Fix login?`, pullRequestId: `p1` },
-        },
-      ],
-      pullRequests: [
-        { id: `p1`, number: 12, title: `Fix login`, state: `open`, rootSessionId: `r1`, sessionId: `r1`, mergeState: `held`, mergeHold: `person`, checksState: `success`, basePullRequestId: null, createdAt: `2027-01-15T07:00:00.000Z`, updatedAt: `2027-01-15T07:30:00.000Z` } as never,
+        { id: `q1`, sessionId: `r1`, authorSessionId: null, body: ``, createdAt: `2027-01-15T08:00:00.000Z`, answeredAt: null, card: { kind: `question`, question: `Ship it?` } },
+        { id: `p1`, sessionId: `r1`, authorSessionId: null, body: ``, createdAt: `2027-01-15T09:00:00.000Z`, answeredAt: null, card: { kind: `plan`, plan: `# Palette`, pageCount: 2, questionCount: 1 } },
+        { id: `p0`, sessionId: `r1`, authorSessionId: null, body: ``, createdAt: `2027-01-15T07:00:00.000Z`, answeredAt: `2027-01-15T07:30:00.000Z`, card: { kind: `plan`, plan: `# Old` } },
       ],
       now: Date.parse(`2027-01-15T10:00:00.000Z`),
       me: `me`,
-      mergeMode: `auto`,
     })
-    expect(rows.map((row) => [row.kind, row.title, row.messageId])).toEqual([[`question`, `Merge #12: Fix login?`, `h1`]])
+    expect(rows.map((row) => [row.kind, row.messageId, row.meta])).toEqual([
+      [`plan`, `p1`, ``],
+      [`question`, `q1`, ``],
+    ])
+  })
+})
+
+describe(`needsYouEntries`, () => {
+  const row = (messageId: string) => ({ messageId, sessionId: `r`, rootId: `r`, kind: `question` as const, opens: `card` as const, title: messageId, chat: ``, meta: ``, age: ``, createdAt: `` })
+  const message = (id: string, answeredAt: string | null, card: Record<string, unknown>) =>
+    ({ id, sessionId: `r`, answeredAt, card, body: ``, createdAt: `` }) as never
+
+  it(`draws each row's full card; an answered one the digest still names is gone (#EXP-2776)`, () => {
+    const entries = needsYouEntries(
+      [row(`q`), row(`stale`), row(`mirror`), row(`later`)],
+      [
+        message(`q`, null, { kind: `question`, question: `Ship it?`, options: [{ label: `Yes` }] }),
+        message(`stale`, `2027-01-15T07:30:00.000Z`, { kind: `question`, question: `Old?` }),
+        message(`mirror`, null, { kind: `ask` }),
+      ],
+      false
+    )
+    expect(entries.map((entry) => [entry.row.messageId, entry.card?.type ?? null, entry.loading ?? false])).toEqual([
+      [`q`, `question`, false],
+      [`mirror`, null, false],
+      [`later`, null, true],
+    ])
   })
 })

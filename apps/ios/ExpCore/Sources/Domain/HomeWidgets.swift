@@ -38,7 +38,6 @@ public enum HomeWidgets {
         public static let needsYou = "nav-needs-you"
         public static let plan = "coding-plan"
         public static let question = "ui-help"
-        public static let pr = "pr-open"
     }
 
     public static let openCategories = ["started", "unstarted", "backlog"]
@@ -187,9 +186,9 @@ public enum HomeWidgets {
         public let messageId: String
         public let sessionId: String
         public let rootId: String
-        /// `plan` | `question` | `pr`.
+        /// `plan` | `question` (#EXP-2776: never a PR).
         public let kind: String
-        /// `plan` | `card` | `results` | `chat`.
+        /// `plan` | `card`.
         public let opens: String
         public let title: String
         public let age: String
@@ -232,7 +231,7 @@ public enum HomeWidgets {
         }
     }
 
-    private static let kindIcon = ["plan": Icons.plan, "question": Icons.question, "pr": Icons.pr]
+    private static let kindIcon = ["plan": Icons.plan, "question": Icons.question]
 
     /// THE Needs you rows (needs-you.json order), an encrypted chat's text
     /// withheld.
@@ -312,20 +311,17 @@ public enum HomeWidgets {
             public let needsYou: String
             public let plan: String
             public let question: String
-            public let pr: String
 
-            public init(myIssues: String, needsYou: String, plan: String, question: String, pr: String) {
+            public init(myIssues: String, needsYou: String, plan: String, question: String) {
                 self.myIssues = myIssues
                 self.needsYou = needsYou
                 self.plan = plan
                 self.question = question
-                self.pr = pr
             }
 
             public func glyph(concept: String) -> String {
                 switch concept {
                 case Icons.plan: plan
-                case Icons.pr: pr
                 case Icons.myIssues: myIssues
                 case Icons.needsYou: needsYou
                 default: question
@@ -432,21 +428,21 @@ public enum HomeWidgets {
     /// The `exponential://` links the widgets open; `AppNavigator` routes them.
     public enum Links {
         public static let scheme = "exponential"
+        /// needs-you.json `deepLink` (`NeedsYou.deepLink`, restated: the widget
+        /// extension compiles this file alone).
+        public static let card = "card"
 
         public static func board(_ id: String) -> URL { url("board/\(id)") }
         public static var myIssues: URL { url("my-issues") }
         public static var needsYou: URL { url("needs-you") }
         public static func issue(_ id: String) -> URL { url("issue/\(id)") }
-        /// A needs-you row: its root opened by `opens` on `message`.
+        /// A needs-you row (#EXP-2779): THE Needs you page at ITS card
+        /// (needs-you.json `deepLink`), answered there.
         public static func needsYouRow(_ row: NeedsYouRow) -> URL {
             var components = URLComponents()
             components.scheme = scheme
-            components.host = "session"
-            components.path = "/\(row.rootId)"
-            components.queryItems = [
-                URLQueryItem(name: "opens", value: row.opens),
-                URLQueryItem(name: "message", value: row.messageId),
-            ]
+            components.host = "needs-you"
+            components.queryItems = [URLQueryItem(name: card, value: row.messageId)]
             return components.url ?? url("needs-you")
         }
         /// A signed-out widget: the app on its start screen.

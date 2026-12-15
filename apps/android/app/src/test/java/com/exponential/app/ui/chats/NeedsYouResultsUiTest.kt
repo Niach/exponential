@@ -1,6 +1,5 @@
 package com.exponential.app.ui.chats
 
-import com.exponential.app.data.db.PullRequestEntity
 import com.exponential.app.domain.Chats
 import com.exponential.app.domain.NeedsYou
 import com.exponential.app.domain.ResultsTab
@@ -8,9 +7,9 @@ import com.exponential.app.domain.SessionScreen
 import com.exponential.app.domain.SessionTree
 import com.exponential.app.domain.contractFixtureJson
 import com.exponential.app.navigation.Routes
-import com.exponential.app.ui.styleguide.NEEDS_YOU_SPECIMEN_ROWS
-import com.exponential.app.ui.styleguide.NEEDS_YOU_SPECIMEN_HELD_CARD
+import com.exponential.app.ui.styleguide.NEEDS_YOU_SPECIMEN_CASES
 import com.exponential.app.ui.styleguide.RESULTS_SPECIMEN
+import com.exponential.app.ui.styleguide.needsYouSpecimenEntries
 import com.exponential.app.ui.chat.resultPictureSet
 import com.exponential.app.ui.chat.resultThumbWidth
 import com.exponential.app.ui.chats.chatDisplayedRows
@@ -42,8 +41,6 @@ class NeedsYouResultsUiTest {
     fun `a row opens by opens`() {
         assertEquals("chat/r1?tab=plan&plan=m1", Routes.needsYou(row(NeedsYou.Opens.Plan)))
         assertEquals("chat/r1?card=m1", Routes.needsYou(row(NeedsYou.Opens.Card)))
-        assertEquals("chat/r1?tab=results", Routes.needsYou(row(NeedsYou.Opens.Results)))
-        assertEquals("chat/r1", Routes.needsYou(row(NeedsYou.Opens.Chat)))
     }
 
     @Test
@@ -77,49 +74,10 @@ class NeedsYouResultsUiTest {
     private fun nullable(value: String?): JsonElement = value?.let(::JsonPrimitive) ?: JsonNull
 
     @Test
-    fun `the needs-you specimen is cases 1 expected`() {
+    fun `the needs-you specimen is specimenCases`() {
         val fixture = Json.parseToJsonElement(contractFixtureJson("needs-you.json")).jsonObject
-        val expected = fixture.getValue("cases").jsonArray[1].jsonObject.getValue("expected")
-        val actual = JsonArray(
-            NEEDS_YOU_SPECIMEN_ROWS.map { row ->
-                buildJsonObject {
-                    put("messageId", row.messageId)
-                    put("sessionId", row.sessionId)
-                    put("rootId", row.rootId)
-                    put("kind", row.kind.wire)
-                    put("opens", row.opens.wire)
-                    put("title", row.title)
-                    put("chat", row.chat)
-                    put("meta", row.meta)
-                    put("age", row.age)
-                    put("createdAt", row.createdAt)
-                }
-            },
-        )
-        assertEquals(expected, actual)
-    }
-
-    // #EXP-2765: the specimen's held PR is its question card's row
-    // (needs-you.json `specimen.heldCard`), drawn last under cases[1]'s rows.
-    @Test
-    fun `the needs-you specimen's held row is specimen heldCard`() {
-        val fixture = Json.parseToJsonElement(contractFixtureJson("needs-you.json")).jsonObject
-        val expected = fixture.getValue("specimen").jsonObject.getValue("heldCard")
-        val row = NEEDS_YOU_SPECIMEN_HELD_CARD
-        val actual = buildJsonObject {
-            put("messageId", row.messageId)
-            put("sessionId", row.sessionId)
-            put("rootId", row.rootId)
-            put("kind", row.kind.wire)
-            put("opens", row.opens.wire)
-            put("title", row.title)
-            put("chat", row.chat)
-            put("meta", row.meta)
-            put("age", row.age)
-            put("createdAt", row.createdAt)
-        }
-        assertEquals(expected, actual)
-        assertEquals(NeedsYou.Kind.Question, row.kind)
+        assertEquals(fixture.getValue("specimenCases"), Json.parseToJsonElement(NEEDS_YOU_SPECIMEN_CASES))
+        assertEquals(listOf(0, 0, 3), needsYouSpecimenEntries().map { it.initialStep })
     }
 
     @Test
@@ -194,7 +152,7 @@ class NeedsYouResultsUiTest {
     )
 
     @Test
-    fun `one read spans the teams, names an agent conversation by its agent, counts ready PRs by their team's mode`() {
+    fun `one read spans the teams, names an agent conversation by its agent`() {
         val read = needsYouRead(
             sessions = listOf(session("s1"), session("elsewhere", team = "t2"), session("agent", agentId = "a1"), session("gone", team = "left").copy(userId = "other")),
             links = emptyList(),
@@ -207,34 +165,21 @@ class NeedsYouResultsUiTest {
                 waiting("q4", "gone", "question"),
             ),
             definitions = listOf(SessionTree.AgentDefinition("a1", "t1", "Triage", null, null, 0.0)),
-            pullRequests = listOf(
-                PullRequestEntity(
-                    id = "pr1", teamId = "t1", rootSessionId = "s1", number = 7, title = "Ready",
-                    checksState = "success", createdAt = "2027-01-15T07:30:00.000Z",
-                ),
-                PullRequestEntity(
-                    id = "pr2", teamId = "t2", rootSessionId = "elsewhere", number = 8, title = "Other team",
-                    checksState = "success", createdAt = "2027-01-15T07:30:00.000Z",
-                ),
-            ),
-            // #EXP-1710: ready PR rows hold only in `approval` mode.
-            teams = listOf(team("t1", "approval"), team("t2", "auto")),
+            teams = listOf(team("t1"), team("t2")),
             me = "me",
             now = 1_800_000_000_000L,
         )
         val rows = read.rows
-        assertEquals(listOf("q3", "q2", "q1", "pr1"), rows.map { it.messageId })
-        assertEquals(NeedsYou.Kind.Pr, rows[3].kind)
-        assertEquals("#7", rows[3].meta)
+        assertEquals(listOf("q3", "q2", "q1"), rows.map { it.messageId })
         assertEquals("Triage", rows[0].chat)
         assertEquals(
-            com.exponential.app.domain.NavBadges.NeedsYouCounts(5, mapOf("t1" to 3, "t2" to 1)),
+            com.exponential.app.domain.NavBadges.NeedsYouCounts(4, mapOf("t1" to 2, "t2" to 1)),
             read.counts(installs = 1),
         )
     }
 
-    private fun team(id: String, mode: String = "auto") = com.exponential.app.data.db.TeamEntity(
-        id = id, name = id, slug = id, mergeMode = mode, createdAt = "", updatedAt = "",
+    private fun team(id: String) = com.exponential.app.data.db.TeamEntity(
+        id = id, name = id, slug = id, createdAt = "", updatedAt = "",
     )
 
     // A team chat's question mirrored into the Assistant's chat (its home is
@@ -253,7 +198,7 @@ class NeedsYouResultsUiTest {
             links = emptyList(), issues = emptyList(),
             messages = listOf(waiting("q1", "s1", "question"), mirror, waiting("own", "assistant", "question")),
             definitions = listOf(SessionTree.AgentDefinition("a1", "home", "Assistant", null, null, 0.0)),
-            pullRequests = emptyList(), teams = listOf(team("t1"), team("t2")),
+            teams = listOf(team("t1"), team("t2")),
             me = "me", now = 1_800_000_000_000L,
         )
         assertEquals(setOf("q1", "own"), read.rows.map { it.messageId }.toSet())
@@ -263,30 +208,42 @@ class NeedsYouResultsUiTest {
         )
     }
 
-    // #EXP-1710 (merge-train.json NEEDS YOU): `auto` mode drops the ready
-    // rows. #EXP-2765: a held or stuck PR is never a PR row (its server-posted
-    // question card is the row); `approval` keeps the green ready rows.
+    private fun full(id: String, answeredAt: String? = null, card: String = """{"kind":"question","question":"Which?","options":["A"]}""") =
+        waiting(id, "s1", "question").copy(card = Json.parseToJsonElement(card).jsonObject, answeredAt = answeredAt)
+
+    // #EXP-2779 (needs-you.json LIST): the digest lags behind the answer, the
+    // full message does not.
     @Test
-    fun `auto mode lists no PR, held or stuck ones included`() {
-        val now = com.exponential.app.domain.WireTimestamps.parseEpochMs("2027-01-15T10:00:00.000Z")!!
-        val opener = session("s1").copy(deviceId = "dev-1")
-        val child = session("c1").copy(rootId = "s1", parentId = "s1", deviceId = "dev-1")
-        val ready = PullRequestEntity(
-            id = "ready", teamId = "t1", rootSessionId = "s1", sessionId = "c1", number = 6, title = "Ready",
-            checksState = "success", createdAt = "2027-01-15T07:30:00.000Z", updatedAt = "2027-01-15T08:30:00.000Z",
-        )
-        val held = ready.copy(id = "held", number = 7, mergeState = "held", mergeHold = "bounces")
-        val conflict = ready.copy(id = "conflict", number = 8, mergeState = "conflict", checksState = "failure")
-        fun fold(mode: String) = needsYouRead(
-            sessions = listOf(opener, child), links = emptyList(), issues = emptyList(), messages = emptyList(),
-            definitions = emptyList(), pullRequests = listOf(ready, held, conflict), me = "me", now = now,
-            teams = listOf(team("t1", mode)),
+    fun `an already answered card named by a stale digest is not listed`() {
+        val digest = listOf(waiting("open", "s1", "question"), waiting("done", "s1", "plan"))
+        val rows = needsYouRead(
+            sessions = listOf(session("s1")), links = emptyList(), issues = emptyList(), messages = digest,
+            definitions = emptyList(), teams = listOf(team("t1")), me = "me", now = 1_800_000_000_000L,
         ).rows
-        assertEquals(emptyList<String>(), fold("auto").map { it.messageId })
-        val approval = fold("approval")
-        assertEquals(setOf("ready", "held"), approval.map { it.messageId }.toSet())
-        assertEquals(listOf("#6", "#7"), approval.map { it.meta })
-        // #EXP-1710: an `approval` ready row's press asks Needs approval.
-        assertEquals(setOf("ready", "held"), approval.filter { it.needsApproval }.map { it.messageId }.toSet())
+        assertEquals("the digest still names both", setOf("open", "done"), rows.map { it.messageId }.toSet())
+        val entries = needsYouEntries(
+            rows,
+            listOf(full("open"), full("done", answeredAt = "2027-01-15T07:05:00.000Z", card = """{"kind":"plan","pages":[],"decision":"approved"}""")),
+            read = setOf("open", "done"),
+        )
+        assertEquals(listOf("open"), entries.map { it.row.messageId })
+        assertEquals("open", entries.single().ask?.id)
+    }
+
+    @Test
+    fun `a card on its way loads, an unreadable one is its shell`() {
+        val rows = listOf("new", "gone", "mirror", "locked", "shown").map { row(NeedsYou.Opens.Card).copy(messageId = it) }
+        val entries = needsYouEntries(
+            rows,
+            listOf(
+                full("mirror", card = """{"kind":"ask","sessionId":"x","messageId":"y"}"""),
+                full("locked").copy(locked = "no-key"),
+                full("shown"),
+            ),
+            read = setOf("gone", "mirror", "locked", "shown"),
+        )
+        assertEquals(rows.map { it.messageId }, entries.map { it.row.messageId })
+        assertEquals(listOf("new"), entries.filter { it.loading }.map { it.row.messageId })
+        assertEquals(listOf("shown"), entries.filter { it.ask != null }.map { it.row.messageId })
     }
 }

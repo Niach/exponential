@@ -10,32 +10,40 @@ use serde_json::{json, Value};
 /// Seconds until an unconfirmed change goes back (Cinnamon's 15).
 pub const REVERT_AFTER: u32 = 15;
 
-/// One output's settings: `mode` as `WxH@R`, `scale`.
-#[derive(Debug, Clone, PartialEq)]
+/// One output's settings: `mode` as `WxH@R`, `scale`, `position` (logical
+/// px, #EDE-313).
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct OutputSetting {
     pub mode: Option<String>,
     pub scale: Option<f64>,
+    pub position: Option<(i32, i32)>,
 }
 
-/// A change waiting for Keep.
+/// A change waiting for Keep: one output's, or a whole arrangement's
+/// (#EDE-313: Apply moves several outputs at once and Revert moves them all
+/// back).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Pending {
-    pub name: String,
-    /// What it was before the first unconfirmed change.
-    pub before: OutputSetting,
-    /// What it is now (what Keep writes).
-    pub after: OutputSetting,
+    /// Each output: what it was before the first unconfirmed change, what
+    /// it is now (what Keep writes).
+    pub outputs: Vec<(String, OutputSetting, OutputSetting)>,
     pub seconds_left: u32,
     /// Bumped by every change: a countdown of an older one stops.
     pub generation: u64,
 }
 
+impl Pending {
+    fn names(&self) -> Vec<&str> {
+        self.outputs.iter().map(|(n, _, _)| n.as_str()).collect()
+    }
+}
+
 /// What the page asked.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Step {
-    /// Apply `after` on `name` now; `persist` = a different output's
-    /// unconfirmed change to write first (it counts as kept).
-    Apply { name: String, after: OutputSetting, persist: Option<(String, OutputSetting)> },
+    /// Apply each `(name, after)` now; `persist` = an unrelated unconfirmed
+    /// change to write first (it counts as kept).
+    Apply { apply: Vec<(String, OutputSetting)>, persist: Vec<(String, OutputSetting)> },
 }
 
 #[derive(Debug, Default)]
@@ -44,52 +52,77 @@ pub struct Confirm {
     generation: u64,
 }
 
+fn merge(after: &mut OutputSetting, wanted: OutputSetting) {
+    if wanted.mode.is_some() {
+        after.mode = wanted.mode;
+    }
+    if wanted.scale.is_some() {
+        after.scale = wanted.scale;
+    }
+    if wanted.position.is_some() {
+        after.position = wanted.position;
+    }
+}
+
 impl Confirm {
     /// The page changed `name` from `current` to `wanted` (each field
     /// `None` = unchanged). A second change of the same output keeps its
     /// first `before` (Revert goes back to where the person started); a
     /// change of another output keeps the first output's.
     pub fn change(&mut self, name: &str, current: OutputSetting, wanted: OutputSetting) -> Step {
+        self.change_many(vec![(name.to_string(), current, wanted)])
+    }
+
+    /// Several outputs at once (an arrangement): one question, one
+    /// countdown. A pending change of the same outputs keeps its `before`;
+    /// any other pending change is kept first.
+    pub fn change_many(&mut self, changes: Vec<(String, OutputSetting, OutputSetting)>) -> Step {
         self.generation += 1;
-        let mut persist = None;
-        let (before, mut after) = match self.pending.take() {
-            Some(p) if p.name == name => (p.before, p.after),
-            Some(p) => {
-                persist = Some((p.name, p.after));
-                (current.clone(), current)
+        let mut persist = Vec::new();
+        let mut outputs: Vec<(String, OutputSetting, OutputSetting)> = Vec::new();
+        let names: Vec<&str> = changes.iter().map(|(n, _, _)| n.as_str()).collect();
+        if let Some(p) = self.pending.take() {
+            if p.names().iter().all(|n| names.contains(n)) {
+                outputs = p.outputs;
+            } else {
+                persist = p.outputs.into_iter().map(|(n, _, after)| (n, after)).collect();
             }
-            None => (current.clone(), current),
-        };
-        if wanted.mode.is_some() {
-            after.mode = wanted.mode;
         }
-        if wanted.scale.is_some() {
-            after.scale = wanted.scale;
+        for (name, current, wanted) in changes {
+            match outputs.iter_mut().find(|(n, _, _)| *n == name) {
+                Some((_, _, after)) => merge(after, wanted),
+                None => {
+                    let mut after = current.clone();
+                    merge(&mut after, wanted);
+                    outputs.push((name, current, after));
+                }
+            }
         }
-        self.pending = Some(Pending { name: name.to_string(), before, after: after.clone(), seconds_left: REVERT_AFTER, generation: self.generation });
-        Step::Apply { name: name.to_string(), after, persist }
+        let apply = outputs.iter().map(|(n, _, a)| (n.clone(), a.clone())).collect();
+        self.pending = Some(Pending { outputs, seconds_left: REVERT_AFTER, generation: self.generation });
+        Step::Apply { apply, persist }
     }
 
     /// One second of `generation`'s countdown went by: `Some(revert)` when
-    /// it ran out (the output and what it goes back to), `None` while it
+    /// it ran out (the outputs and what they go back to), `None` while it
     /// runs or when it is no longer the pending one.
-    pub fn tick(&mut self, generation: u64) -> Option<(String, OutputSetting)> {
+    pub fn tick(&mut self, generation: u64) -> Option<Vec<(String, OutputSetting)>> {
         let p = self.pending.as_mut().filter(|p| p.generation == generation)?;
         p.seconds_left = p.seconds_left.saturating_sub(1);
         if p.seconds_left > 0 {
             return None;
         }
-        self.revert()
+        Some(self.revert())
     }
 
     /// Keep: what to write, and the question goes.
-    pub fn keep(&mut self) -> Option<(String, OutputSetting)> {
-        self.pending.take().map(|p| (p.name, p.after))
+    pub fn keep(&mut self) -> Vec<(String, OutputSetting)> {
+        self.pending.take().map(|p| p.outputs.into_iter().map(|(n, _, a)| (n, a)).collect()).unwrap_or_default()
     }
 
-    /// Revert (pressed, or the countdown ran out): where it goes back to.
-    pub fn revert(&mut self) -> Option<(String, OutputSetting)> {
-        self.pending.take().map(|p| (p.name, p.before))
+    /// Revert (pressed, or the countdown ran out): where they go back to.
+    pub fn revert(&mut self) -> Vec<(String, OutputSetting)> {
+        self.pending.take().map(|p| p.outputs.into_iter().map(|(n, b, _)| (n, b)).collect()).unwrap_or_default()
     }
 
     pub fn generation(&self) -> u64 {
@@ -99,7 +132,7 @@ impl Confirm {
     /// `/display/confirm` for the page.
     pub fn json(&self) -> Value {
         match &self.pending {
-            Some(p) => json!({"open": true, "name": p.name, "seconds": p.seconds_left, "caption": format!("Reverting in {} s", p.seconds_left)}),
+            Some(p) => json!({"open": true, "name": p.names().join(", "), "seconds": p.seconds_left, "caption": format!("Reverting in {} s", p.seconds_left)}),
             None => json!({"open": false, "name": "", "seconds": 0, "caption": ""}),
         }
     }
@@ -110,23 +143,23 @@ mod tests {
     use super::*;
 
     fn at(scale: f64) -> OutputSetting {
-        OutputSetting { mode: Some("2560x1440@144".into()), scale: Some(scale) }
+        OutputSetting { mode: Some("2560x1440@144".into()), scale: Some(scale), position: None }
     }
     fn scale(s: f64) -> OutputSetting {
-        OutputSetting { mode: None, scale: Some(s) }
+        OutputSetting { mode: None, scale: Some(s), position: None }
     }
 
     #[test]
     fn an_unkept_scale_goes_back_after_the_countdown() {
         let mut c = Confirm::default();
-        let Step::Apply { after, persist, .. } = c.change("DP-2", at(1.0), scale(2.0));
-        assert_eq!((after, persist), (at(2.0), None));
+        let Step::Apply { apply, persist } = c.change("DP-2", at(1.0), scale(2.0));
+        assert_eq!((apply, persist), (vec![("DP-2".to_string(), at(2.0))], vec![]));
         let g = c.generation();
         for _ in 1..REVERT_AFTER {
             assert_eq!(c.tick(g), None);
         }
         assert_eq!(c.json()["seconds"], 1);
-        assert_eq!(c.tick(g), Some(("DP-2".into(), at(1.0))));
+        assert_eq!(c.tick(g), Some(vec![("DP-2".into(), at(1.0))]));
         assert_eq!(c.json()["open"], false);
     }
 
@@ -135,7 +168,7 @@ mod tests {
         let mut c = Confirm::default();
         c.change("DP-2", at(1.0), scale(1.5));
         let g = c.generation();
-        assert_eq!(c.keep(), Some(("DP-2".into(), at(1.5))));
+        assert_eq!(c.keep(), vec![("DP-2".into(), at(1.5))]);
         assert_eq!(c.tick(g), None, "a kept change never reverts");
     }
 
@@ -150,16 +183,28 @@ mod tests {
         c.change("DP-2", at(1.5), scale(2.0));
         assert_eq!(c.tick(first), None, "the old countdown stopped");
         assert_eq!(c.json()["seconds"], REVERT_AFTER, "a fresh countdown");
-        assert_eq!(c.revert(), Some(("DP-2".into(), at(1.0))));
+        assert_eq!(c.revert(), vec![("DP-2".into(), at(1.0))]);
     }
 
     #[test]
     fn changing_another_output_keeps_the_first() {
         let mut c = Confirm::default();
         c.change("DP-2", at(1.0), scale(1.5));
-        let other = OutputSetting { mode: Some("3840x2160@60".into()), scale: Some(1.0) };
+        let other = OutputSetting { mode: Some("3840x2160@60".into()), scale: Some(1.0), position: None };
         let Step::Apply { persist, .. } = c.change("HDMI-A-3", other, scale(1.5));
-        assert_eq!(persist, Some(("DP-2".into(), at(1.5))));
-        assert_eq!(c.revert().map(|r| r.0), Some("HDMI-A-3".into()));
+        assert_eq!(persist, vec![("DP-2".into(), at(1.5))]);
+        assert_eq!(c.revert().into_iter().map(|r| r.0).collect::<Vec<_>>(), vec!["HDMI-A-3".to_string()]);
+    }
+
+    #[test]
+    fn an_arrangement_applies_and_reverts_as_one() {
+        let mut c = Confirm::default();
+        let moved = |x: i32| OutputSetting { position: Some((x, 0)), ..Default::default() };
+        let Step::Apply { apply, .. } = c.change_many(vec![("DP-1".into(), moved(2560), moved(0)), ("HDMI-A-1".into(), moved(0), moved(2560))]);
+        assert_eq!(apply.len(), 2);
+        assert_eq!(c.json()["name"], "DP-1, HDMI-A-1");
+        let back = c.revert();
+        assert_eq!(back, vec![("DP-1".into(), moved(2560)), ("HDMI-A-1".into(), moved(0))]);
+        assert_eq!(c.json()["open"], false, "the question goes with Revert");
     }
 }

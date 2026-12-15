@@ -27,6 +27,8 @@ rm -rf "$stage/usr/share/licenses"
 # The lock screen's PAM service (#EDE-17); a conffile, so a local edit survives upgrades.
 install -Dm644 "$here/pam/exponential-desktop" "$stage/etc/pam.d/exponential-desktop"
 
+# #EDE-293: the app (the session's component) is exponential-app, its own
+# package (pack-app.sh), released with the app and upgraded without this one.
 # The compositor's, then the shell's (gpui on Wayland: Vulkan through the
 # loader, fontconfig/freetype) and exponential-ui's history (git). The
 # Vulkan driver is a Recommends: Mesa's for AMD and Intel, NVIDIA's comes
@@ -91,7 +93,7 @@ Maintainer: Exponential <hello@exponential.at>
 Section: x11
 Priority: optional
 Homepage: https://exponential.at/desktop/
-Depends: $depends, dbus-user-session | dbus-x11, dbus-daemon, systemd, libglib2.0-bin, xdg-desktop-portal (>= 1.18), xdg-desktop-portal-gtk, pipewire
+Depends: $depends, exponential-app, dbus-user-session | dbus-x11, dbus-daemon, systemd, libglib2.0-bin, xdg-desktop-portal (>= 1.18), xdg-desktop-portal-gtk, pipewire
 Recommends: exponential-repo, mesa-vulkan-drivers, vulkan-tools, gnome-keyring, fonts-inter
 Replaces: ede
 Conflicts: ede

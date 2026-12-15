@@ -248,12 +248,20 @@ pub fn job_path(host: Option<&std::ffi::OsStr>, home: Option<&Path>) -> std::ffi
     std::env::join_paths(dirs).unwrap_or_else(|_| host.map(ToOwned::to_owned).unwrap_or_default())
 }
 
-/// This executable, for the child (`/proc/self/exe` on Linux: it still
-/// starts after an update replaced the file, and inside the sandbox where
-/// the install directory may be hidden).
-fn self_exe() -> PathBuf {
+/// This executable, for the child. Linux names the running image through
+/// `/proc` (it still starts after an update replaced the file, and inside
+/// the sandbox where the install directory may be hidden): `/proc/self/exe`
+/// when the sandbox helper (this executable re-entered) execs it, else
+/// `/proc/<pid>/exe`. #FEED-398: behind a bare systemd scope it is
+/// `systemd-run` that execs the job, and its `/proc/self/exe` is itself:
+/// it ran `__ecode-job` as a command and every job failed.
+fn self_exe(behind_helper: bool) -> PathBuf {
     if cfg!(target_os = "linux") {
-        PathBuf::from("/proc/self/exe")
+        if behind_helper {
+            PathBuf::from("/proc/self/exe")
+        } else {
+            PathBuf::from(format!("/proc/{}/exe", std::process::id()))
+        }
     } else {
         std::env::current_exe().unwrap_or_else(|_| PathBuf::from("exponential"))
     }
@@ -263,8 +271,10 @@ fn self_exe() -> PathBuf {
 /// sandbox where the host hides its data, then this executable as a job.
 pub fn child_argv(runner: &Runner, memory_max_mb: Option<u64>) -> Vec<std::ffi::OsString> {
     let mut argv = scope_args(scope_mode(), memory_max_mb);
-    argv.extend(helper_argv(&runner.containment));
-    argv.push(runner.ecode_exe.clone().unwrap_or_else(self_exe).into_os_string());
+    let helper = helper_argv(&runner.containment);
+    let behind_helper = !helper.is_empty();
+    argv.extend(helper);
+    argv.push(runner.ecode_exe.clone().unwrap_or_else(|| self_exe(behind_helper)).into_os_string());
     argv.push(ECODE_JOB_ARG.into());
     argv
 }
@@ -494,6 +504,13 @@ mod tests {
         let argv: Vec<String> = child_argv(&daemon, None).iter().map(|a| a.to_string_lossy().into_owned()).collect();
         assert!(!argv.iter().any(|a| a == crate::SANDBOX_ARG));
         assert_eq!(argv.last().map(String::as_str), Some(ECODE_JOB_ARG));
+        // #FEED-398: systemd-run execs the daemon's job, so it names this
+        // process, never `/proc/self/exe` (that is systemd-run itself).
+        if cfg!(target_os = "linux") {
+            assert_eq!(argv[argv.len() - 2], format!("/proc/{}/exe", std::process::id()));
+            let desktop: Vec<String> = child_argv(&runner, None).iter().map(|a| a.to_string_lossy().into_owned()).collect();
+            assert_eq!(desktop[desktop.len() - 2], "/proc/self/exe");
+        }
     }
 
     #[test]

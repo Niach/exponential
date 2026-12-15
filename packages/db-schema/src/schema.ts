@@ -213,6 +213,10 @@ export const teams = pgTable(`teams`, {
   // 500 MB, in whole GB (the admin team page's slider). SERVER-ONLY like
   // comp_tier. Future paid storage adds to the same budget in getTeamPlan.
   storageBonusGb: integer(`storage_bonus_gb`).notNull().default(0),
+  // #EXP-2785: the highest storage warning level (80, 95, 100 = % of the
+  // budget) its owners were told about; it drops with the use, so the next
+  // crossing warns again. SERVER-ONLY like comp_tier (`warnStorageLevel`).
+  storageWarnedPct: smallint(`storage_warned_pct`).notNull().default(0),
   // EXP-319 — per-team PR automation targets. NULL status_id = the builtin
   // default (In Review on open, Done on merge) — deliberately NOT "do
   // nothing", so the FK's SET NULL (target status deleted) falls back to the

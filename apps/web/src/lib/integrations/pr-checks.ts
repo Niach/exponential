@@ -1,13 +1,13 @@
 import { repoInstallationId } from "@/lib/ecode/provider-config"
 import { and, desc, eq, gt, inArray, isNotNull, isNull, lt, ne, notInArray, or, sql } from "drizzle-orm"
 import {
-  aggregateChecksState,
   checkConclusionFromGithub,
   checkStatusFromGithub,
   checksBrief,
   checksQueuedText,
   checksWakeState,
   checksWakeText,
+  headChecksState,
   isFailingCheck,
   PR_CHECKS_QUEUED_FLAG_MINUTES,
   prHeld,
@@ -98,6 +98,9 @@ export function checkFromGithubRun(run: {
  *  on a GitHub PR whose head is known (`pull_requests.head_sha`), a write
  *  for another commit is dropped; `prHeadSha` = GitHub names the PR's head
  *  (a delivery's `pull_requests[]`, the head branch's tip) and becomes it.
+ *  #FEED-392: a hosted (eCode) PR's head = its branch's tip, read here: a
+ *  write for another commit (an older head's late job) is dropped, one at
+ *  the tip replaces the older head's rows.
  *  Unknown head: a delivery for an older head (its newest start older than
  *  the current head's) is dropped; a newer head replaces the older rows. */
 export async function writePullRequestChecks(args: {
@@ -114,6 +117,7 @@ export async function writePullRequestChecks(args: {
 }): Promise<ChecksWrite | null> {
   const now = args.now ?? new Date()
   if (args.prHeadSha && args.prHeadSha !== args.headSha) return null
+  const hosted = await hostedHead(args.pullRequestId)
   const result = await db.transaction(async (tx) => {
     const [pr] = await tx
       .select({
@@ -130,6 +134,11 @@ export async function writePullRequestChecks(args: {
     if (!pr) return null
     const before = pr.checksState as PrChecksState
     const github = pr.provider !== `ecode`
+    if (hosted && hosted !== args.headSha) {
+      // #FEED-392: an older head's job (a late claim or finish after a push)
+      // never stands for the branch tip, nor deletes its rows.
+      return { before, after: before, headSha: args.headSha, applied: false }
+    }
     if (github && args.prHeadSha && pr.headSha !== args.prHeadSha) {
       await tx.update(pullRequests).set({ headSha: args.prHeadSha }).where(eq(pullRequests.id, pr.id))
     } else if (github && !args.prHeadSha && pr.headSha && pr.headSha !== args.headSha) {
@@ -142,7 +151,7 @@ export async function writePullRequestChecks(args: {
       .from(pullRequestChecks)
       .where(eq(pullRequestChecks.pullRequestId, pr.id))
     const older = existing.filter((row) => row.headSha !== args.headSha)
-    const headKnown = github && Boolean(args.prHeadSha || pr.headSha)
+    const headKnown = (github && Boolean(args.prHeadSha || pr.headSha)) || Boolean(hosted)
     if (older.length > 0 && headKnown) {
       await tx
         .delete(pullRequestChecks)
@@ -196,7 +205,10 @@ export async function writePullRequestChecks(args: {
         )
     }
     const rows = await tx.select().from(pullRequestChecks).where(eq(pullRequestChecks.pullRequestId, pr.id))
-    const after = aggregateChecksState(rows)
+    // #FEED-392: a required name without a row yet (a partial write of a new
+    // head's run) is not reported: never `success`, so the next read repairs.
+    const requiredNames = args.required ?? rows.filter((row) => row.required).map((row) => row.name)
+    const after = headChecksState(rows, requiredNames)
     if (after !== before) {
       await generateTxId(tx)
       await tx.update(pullRequests).set({ checksState: after, updatedAt: now }).where(eq(pullRequests.id, pr.id))
@@ -218,6 +230,60 @@ export async function writePullRequestChecks(args: {
     })
   }
   return result
+}
+
+/** #FEED-392: a live hosted PR's head = its branch's tip (its
+ *  `head_sha` is stamped only on close/merge); null = not hosted, or no tip
+ *  readable (the branch is gone: the start-time rule decides). */
+async function hostedHead(pullRequestId: string): Promise<string | null> {
+  const [row] = await db
+    .select({
+      head: pullRequests.head,
+      state: pullRequests.state,
+      repositoryId: repositories.id,
+      fullName: repositories.fullName,
+      provider: repositories.provider,
+    })
+    .from(pullRequests)
+    .innerJoin(repositories, eq(repositories.id, pullRequests.repositoryId))
+    .where(eq(pullRequests.id, pullRequestId))
+    .limit(1)
+  if (!row || row.provider !== `ecode` || !(LIVE_PR_STATES as readonly string[]).includes(row.state)) return null
+  try {
+    const { forgeFor } = await import(`@/lib/ecode/forge`)
+    const repo: ForgeRepo = { id: row.repositoryId, fullName: row.fullName, provider: `ecode` }
+    return (await (await forgeFor(repo)).readBranch(repo, row.head)) || null
+  } catch (err) {
+    console.error(`[pr-checks] head of ${pullRequestId} unreadable`, err)
+    return null
+  }
+}
+
+/** #FEED-392: a hosted PR's required check names (the forge's + the
+ *  repo's own); empty for a GitHub PR (its rows' flags say) or on a failed read. */
+async function hostedRequired(pullRequestId: string): Promise<string[]> {
+  const [row] = await db
+    .select({
+      base: pullRequests.base,
+      repositoryId: repositories.id,
+      fullName: repositories.fullName,
+      provider: repositories.provider,
+      ciConfig: repositories.ciConfig,
+    })
+    .from(pullRequests)
+    .innerJoin(repositories, eq(repositories.id, pullRequests.repositoryId))
+    .where(eq(pullRequests.id, pullRequestId))
+    .limit(1)
+  if (!row || row.provider !== `ecode`) return []
+  try {
+    const { forgeFor } = await import(`@/lib/ecode/forge`)
+    const repo: ForgeRepo = { id: row.repositoryId, fullName: row.fullName, provider: `ecode` }
+    const forgeRequired = await (await forgeFor(repo)).requiredChecks(repo, row.base)
+    const { withRepoRequired } = await import(`@/lib/ci/required`)
+    return withRepoRequired(row.ciConfig, forgeRequired)
+  } catch {
+    return []
+  }
 }
 
 // ── wake ─────────────────────────────────────────────────────────────────
@@ -825,8 +891,9 @@ export async function sweepUnsettledChecks(now: Date = new Date()): Promise<numb
 }
 
 /** What `exponential_pr` returns as `checks`. A live PR whose state is not
- *  settled (none/pending) is repaired first (throttled), so a lost delivery
- *  heals on the agent's next read. */
+ *  settled (none/pending, or #FEED-392 success with a required name missing)
+ *  is repaired first (throttled), so a lost delivery heals on the agent's
+ *  next read. */
 export async function pullRequestChecksBrief(
   pullRequestId: string,
   opts: { repair?: boolean } = {}
@@ -841,16 +908,20 @@ export async function pullRequestChecksBrief(
     return { pr, rows }
   }
   let { pr, rows } = await load()
-  if (
-    opts.repair !== false &&
-    pr &&
-    (LIVE_PR_STATES as readonly string[]).includes(pr.state) &&
-    (pr.checksState === `none` || pr.checksState === `pending`)
-  ) {
+  // #FEED-392: every required name shows; a missing one is pending, and a
+  // stored success with one missing is repaired like none/pending.
+  const hosted = await hostedRequired(pullRequestId)
+  const requiredOf = (list: typeof rows) => [...list.filter((row) => row.required).map((row) => row.name), ...hosted]
+  const unsettled =
+    pr?.checksState === `none` ||
+    pr?.checksState === `pending` ||
+    (pr?.checksState === `success` && headChecksState(rows, requiredOf(rows)) === `pending`)
+  if (opts.repair !== false && pr && (LIVE_PR_STATES as readonly string[]).includes(pr.state) && unsettled) {
     await repairPullRequestChecks(pullRequestId)
     ;({ pr, rows } = await load())
   }
-  return checksBrief((pr?.checksState ?? `none`) as PrChecksState, rows, lastUnknown.get(pullRequestId))
+  const required = rows.length > 0 ? requiredOf(rows) : []
+  return checksBrief((pr?.checksState ?? `none`) as PrChecksState, rows, lastUnknown.get(pullRequestId), required)
 }
 
 /** The rows the merge gate reads. */

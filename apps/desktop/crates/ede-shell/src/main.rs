@@ -36,7 +36,9 @@
 //! `ede_alt_tab_select {window}` (#EDE-65: a hovered Alt-Tab tile),
 //! `ede_notify_open {id}`, `ede_notify_close {id, toast?}`, `ede_notify_action
 //! {id, key}`, `ede_notify_clear` (an inbox entry's id is `inbox:<id>`),
-//! `ede_needs_you_open {id}` (#EDE-65: both hand off to the Exponential app),
+//! `ede_needs_you_open {id}` (#EDE-65: both hand off to the Exponential app;
+//! #EXP-2779: the factory tray button opens the app's Needs you window, this
+//! and `ede_install` stay for a person's own document),
 //! `ede_tray {service, refresh?}`, `ede_tray_menu {service, id}`, `ede_panel_menu {value}`
 //! (#EDE-252: the start button's and the clock's context menus), `ede_open_document
 //! {name, page?}` (#EDE-214: Settings on `page`, #EDE-273 `~/settings/<page>`; open popups close),
@@ -87,7 +89,7 @@
 //! keyboard applet, `open` with its menu open); the demo's window menu
 //! (`--open window-menu`) is the Terminal's.
 //! `EDE_SHELL_DEMO_TASKBAR_MENU=<app>` that taskbar group's menu open (#EDE-254).
-//! `EDE_SHELL_DEMO_SPACES=list|view` three sample agent spaces, their list
+//! `EDE_SHELL_DEMO_SPACES=list|view|starting|closed` three sample agent spaces, their list
 //! open or the first one's view pinned (#EXP-2024).
 
 mod accounts;
@@ -103,6 +105,7 @@ mod session_account;
 mod control;
 mod dbus;
 mod display_confirm;
+mod display_layout;
 mod inbox;
 mod off_loop;
 mod settings;
@@ -395,6 +398,8 @@ struct Shell {
     first_output: Option<(i32, i32, i32, i32)>,
     /// #EDE-250: a Display page change waiting for Keep.
     display_confirm: display_confirm::Confirm,
+    /// #EDE-313: the Display page's arrangement canvas.
+    display_layout: display_layout::Layout,
     /// #EDE-255: since when each urgent button (by its key) asks for
     /// attention (it flashes, shell.json's urgentLit), and a flash tick runs.
     urgent_since: HashMap<String, Instant>,
@@ -872,15 +877,13 @@ impl HostPlugin for Host {
                 match args.get("action").and_then(Value::as_str) {
                     Some("keep") => {
                         let kept = self.shell.borrow_mut().display_confirm.keep();
-                        if let Some((name, setting)) = kept {
+                        for (name, setting) in kept {
                             persist_display(&shell, &name, &setting, cx);
                         }
                     }
                     Some("revert") => {
                         let back = self.shell.borrow_mut().display_confirm.revert();
-                        if let Some((name, setting)) = back {
-                            with_ede(&self.shell, |ede| ede.set_output(&name, setting.mode.as_deref(), setting.scale, None));
-                        }
+                        apply_display(&self.shell, &back);
                     }
                     _ => {
                         if let Some(output) = args.get("name").and_then(Value::as_str).map(String::from) {
@@ -892,22 +895,77 @@ impl HostPlugin for Host {
                             let same_mode = mode.is_none() || mode == current.mode;
                             let same_scale = scale.is_none_or(|s| current.scale.is_some_and(|c| (c - s).abs() < 0.001));
                             if !(same_mode && same_scale) {
-                                let step = self.shell.borrow_mut().display_confirm.change(&output, current, display_confirm::OutputSetting { mode, scale });
-                                let display_confirm::Step::Apply { name, after, persist } = step;
-                                if let Some((other, setting)) = persist {
-                                    persist_display(&shell, &other, &setting, cx);
-                                }
-                                with_ede(&self.shell, |ede| ede.set_output(&name, after.mode.as_deref(), after.scale, None));
-                                let generation = self.shell.borrow().display_confirm.generation();
-                                display_countdown(&shell, generation, cx);
+                                let step = self.shell.borrow_mut().display_confirm.change(&output, current, display_confirm::OutputSetting { mode, scale, position: None });
+                                display_step(&shell, step, cx);
                             }
                         }
                     }
+                }
+                // #EDE-305: Keep and Revert close the question at once (the
+                // countdown stopped with them and never wrote it).
+                {
+                    let mut s = self.shell.borrow_mut();
+                    let confirm = s.display_confirm.json();
+                    s.feed.set("/display/confirm", confirm);
                 }
                 cx.defer(move |cx| {
                     outputs_refresh_relayout(&shell, cx);
                     refresh(&shell, cx);
                 });
+            }
+            // #EDE-313: the arrangement canvas (press / move / release /
+            // leave) and its Apply / Reset.
+            "ede_display" => {
+                let point = || Some([args.get("x")?.as_f64()?, args.get("y")?.as_f64()?]);
+                let outcome = {
+                    let mut s = self.shell.borrow_mut();
+                    let l = &mut s.display_layout;
+                    match (args.get("event").and_then(Value::as_str), args.get("action").and_then(Value::as_str)) {
+                        (Some("press"), _) => point().map_or(display_layout::Outcome::None, |p| l.press(p)),
+                        (Some("move"), _) => point().map_or(display_layout::Outcome::None, |p| l.move_to(p)),
+                        (Some("release"), _) => l.release(),
+                        (Some("leave"), _) => l.leave(),
+                        (_, Some("reset")) => {
+                            l.reset();
+                            display_layout::Outcome::Redraw
+                        }
+                        (_, Some("select")) => args.get("name").and_then(Value::as_str).map_or(display_layout::Outcome::None, |n| l.select(n)),
+                        (_, Some("nudge")) => {
+                            let d = |k: &str| args.get(k).and_then(Value::as_i64).unwrap_or(0) as i32;
+                            let edge = args.get("edge").and_then(Value::as_bool).unwrap_or(false);
+                            l.nudge(d("dx") * if edge { 1 } else { 10 }, d("dy") * if edge { 1 } else { 10 }, edge)
+                        }
+                        (_, Some("apply")) => {
+                            let changes = l.changes();
+                            drop(s);
+                            if !changes.is_empty() {
+                                let current: Vec<_> = {
+                                    let s = self.shell.borrow();
+                                    changes.iter().map(|(n, p)| (n.clone(), current_output_setting(&s, n), display_confirm::OutputSetting { position: Some(*p), ..Default::default() })).collect()
+                                };
+                                let step = self.shell.borrow_mut().display_confirm.change_many(current);
+                                display_step(&shell, step, cx);
+                            }
+                            let shell = shell.clone();
+                            cx.defer(move |cx| {
+                                outputs_refresh_relayout(&shell, cx);
+                                refresh(&shell, cx);
+                            });
+                            display_layout::Outcome::Redraw
+                        }
+                        _ => display_layout::Outcome::None,
+                    }
+                };
+                if outcome == display_layout::Outcome::Redraw {
+                    let mut s = self.shell.borrow_mut();
+                    let v = s.display_layout.json();
+                    s.feed.set("/display/layout", v);
+                    drop(s);
+                    // Deferred: this runs inside the Settings view's own
+                    // update, where feeding it again is refused (and the
+                    // change would count as pushed).
+                    cx.defer(move |cx| refresh(&shell, cx));
+                }
             }
             "ede_config" => {
                 match settings::persist_config(args) {
@@ -2281,7 +2339,19 @@ fn woken_flume<T: Send + 'static>(rx: flume::Receiver<T>, wake: &flume::Sender<(
     out
 }
 
+/// The room a hosted Menu has (a tray item's dbusmenu, an app's context
+/// menu, each standing on the panel's edge): the output's height less the
+/// taskbar and the panel's margin, as a taskbar popup's ([`taskbar_popup_room`]).
+/// A taller one stops there and its rows scroll (Diodon's clipboard history
+/// with many entries stood off the top of the screen).
+fn hosted_menu_room((_, out_h): (u32, u32)) -> f32 {
+    let layout = shell_layout();
+    out_h.saturating_sub(layout.taskbar_height + layout.panel_margin).max(1) as f32
+}
+
 fn fit_popups(shell: &SharedShell, cx: &mut App) {
+    let room = hosted_menu_room(popup_output_size(&shell.borrow()));
+    shell.borrow_mut().surfaces.set_hosted_room(Some(room), cx);
     let open: Vec<Document> = {
         let s = shell.borrow();
         let ui = s.ui.lock().unwrap_or_else(|p| p.into_inner());
@@ -2828,9 +2898,11 @@ fn previews_feed(model: &ShellState, holder: &holder_windows::HolderWindows, ico
 /// the page key its feeds carry (`agent:<id>`, else `home`), coming forward
 /// with an xdg-activation token of the press like a start menu page.
 fn assistant_open(shell: &SharedShell, _cx: &mut App) {
+    // #EDE-306: the holder resolves the member's Assistant (never a Local
+    // desktop's agent); the feeds' key only for a holder that predates it.
     let key = assistant_key(&shell.borrow().holder_feeds);
     let token = start_menu_token(shell);
-    holder_feeds::open_page(key, token);
+    holder_feeds::open_assistant(key, token);
 }
 
 /// The Assistant's page key in the holder's feeds (`home` without one).
@@ -3642,6 +3714,13 @@ fn cu_press(shell: &SharedShell, press: spaces::TrayPress, space: Option<String>
                 s.captures.ask(captures::Ask::Close(id));
             }
         }
+        // #EDE-310: a list row's Close ends that space alone (the old list's
+        // DestroySpace): its session's computer use is not parked.
+        spaces::TrayPress::Close(_) => {
+            if let Some((id, _)) = target {
+                shell.borrow().captures.ask(captures::Ask::Close(id));
+            }
+        }
         spaces::TrayPress::Allow(session) => {
             shell.borrow().captures.ask(captures::Ask::Park { session, parked: false });
         }
@@ -4039,12 +4118,54 @@ fn current_output_setting(s: &Shell, name: &str) -> display_confirm::OutputSetti
     display_confirm::OutputSetting {
         mode: o.and_then(|o| o["current"].as_str()).filter(|m| !m.is_empty()).map(String::from),
         scale: o.and_then(|o| o["scale"].as_f64()),
+        position: o.and_then(|o| Some((o["x"].as_i64()? as i32, o["y"].as_i64()? as i32))),
     }
+}
+
+/// Apply each output's setting (a change, or a revert) over ede-protocol.
+fn apply_display(shell: &SharedShell, settings: &[(String, display_confirm::OutputSetting)]) {
+    for (name, setting) in settings {
+        with_ede(shell, |ede| ede.set_output(name, setting.mode.as_deref(), setting.scale, setting.position));
+    }
+}
+
+/// A Display change the page asked for: write an unrelated pending one,
+/// apply the new one, start its countdown.
+fn display_step(shell: &SharedShell, step: display_confirm::Step, cx: &mut App) {
+    let display_confirm::Step::Apply { apply, persist } = step;
+    for (other, setting) in &persist {
+        persist_display(shell, other, setting, cx);
+    }
+    apply_display(shell, &apply);
+    let generation = shell.borrow().display_confirm.generation();
+    display_countdown(shell, generation, cx);
+}
+
+/// `/display/layout` from `/outputs` (#EDE-313): the arrangement follows the
+/// compositor unless the person is arranging.
+fn sync_display_layout(s: &mut Shell) {
+    let outputs = s.feed.get("/outputs").and_then(Value::as_array).cloned().unwrap_or_default();
+    let screens = outputs
+        .iter()
+        .filter_map(|o| {
+            Some(display_layout::Screen {
+                name: o["name"].as_str()?.to_string(),
+                label: o["label"].as_str().unwrap_or_default().to_string(),
+                x: o["x"].as_i64().unwrap_or(0) as i32,
+                y: o["y"].as_i64().unwrap_or(0) as i32,
+                width: o["width"].as_i64()? as i32,
+                height: o["height"].as_i64()? as i32,
+            })
+        })
+        .collect();
+    s.display_layout.set_outputs(screens);
+    let v = s.display_layout.json();
+    s.feed.set("/display/layout", v);
 }
 
 /// A kept Display change into `compositor.toml`.
 fn persist_display(shell: &SharedShell, name: &str, setting: &display_confirm::OutputSetting, cx: &mut App) {
-    if let Err(e) = settings::persist_output(name, setting.mode.as_deref(), setting.scale) {
+    if let Err(e) = settings::persist_output(name, setting.mode.as_deref(), setting.scale, setting.position) {
         let shell = shell.clone();
         cx.defer(move |cx| failed_action(&shell, "save", "the display setting", &e, cx));
     }
@@ -4072,9 +4193,9 @@ fn display_countdown(shell: &SharedShell, generation: u64, cx: &mut App) {
             ran_out
         };
         let done = ran_out.is_some();
-        if let Some((name, setting)) = ran_out {
-            tracing::info!("display change on {name} not kept: back to {:?} at {:?}", setting.mode, setting.scale);
-            with_ede(&shell, |ede| ede.set_output(&name, setting.mode.as_deref(), setting.scale, None));
+        if let Some(back) = ran_out {
+            tracing::info!("display change not kept: back to {back:?}");
+            apply_display(&shell, &back);
             let _ = cx.update(|cx| outputs_refresh_relayout(&shell, cx));
         }
         let _ = cx.update(|cx| refresh(&shell, cx));
@@ -4104,6 +4225,7 @@ fn outputs_refresh(shell: &SharedShell) {
     s.first_output = outputs.iter().find(|o| o.is_persons()).map(|o| (o.x, o.y, o.width, o.height));
     s.person_outputs = person_outputs(&outputs);
     s.feed.set("/outputs", Value::Array(settings::outputs_json(&outputs)));
+    sync_display_layout(&mut s);
     // #EDE-247: the tray's icons are drawn at the taskbar's output scale
     // (the taskbar stands on the person's first output).
     if let (Some(d), Some(o)) = (s.dbus.as_ref(), outputs.iter().find(|o| o.is_persons())) {
@@ -4660,6 +4782,7 @@ fn main() {
             locked: false,
             first_output: None,
             display_confirm: Default::default(),
+            display_layout: Default::default(),
             urgent_since: HashMap::new(),
             flash_ticking: false,
             person_outputs: Vec::new(),
@@ -4761,6 +4884,7 @@ fn main() {
             // layers fill a headless output of any size.
             let size = s.first_output.map(|o| (o.2, o.3));
             s.feed.set("/outputs", Value::Array(settings::demo_outputs(size)));
+            sync_display_layout(&mut s);
         }
         // #EXP-2024: the spaces' feeds at the first display's size.
         spaces_feed(&shell);
@@ -5596,6 +5720,17 @@ mod layer_sizes {
     /// screen. Every taskbar popup stands on its button within the room
     /// above the taskbar (less the panel's margin), its root no taller; one
     /// that fits keeps its size, and the start menu (620) is held too.
+    /// A hosted Menu (Diodon's tray dbusmenu with its whole clipboard
+    /// history) opens above the panel: its room is the output less the
+    /// taskbar and the panel's margin, the same as a taskbar popup's.
+    #[test]
+    fn a_hosted_menu_room_is_the_work_area_above_the_panel() {
+        let layout = shell_layout();
+        assert_eq!(hosted_menu_room((1920, 1080)), (1080 - layout.taskbar_height - layout.panel_margin) as f32);
+        assert_eq!(hosted_menu_room((854, 534)), (534 - layout.taskbar_height - layout.panel_margin) as f32);
+        assert_eq!(hosted_menu_room((10, 10)), 1.0, "never zero");
+    }
+
     #[test]
     fn a_taskbar_popup_never_leaves_the_work_area() {
         let room = 534 - 48 - shell_layout().panel_margin;

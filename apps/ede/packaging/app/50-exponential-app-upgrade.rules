@@ -1,0 +1,16 @@
+// Exponential Desktop (#EDE-293): the active local session may start the
+// Exponential app's upgrade unit, and only that unit, without a password
+// (the app starts it when it sees a newer release). The unit takes no
+// arguments: it upgrades exponential-app from the Exponential repository
+// and nothing else. Stopping, restarting or editing it, or any other unit,
+// stays the admin's. An agent space's processes never get here
+// (00-00-exponential-agent-spaces.rules answers NO first).
+polkit.addRule(function(action, subject) {
+    if (action.id == "org.freedesktop.systemd1.manage-units" &&
+        action.lookup("unit") == "exponential-app-upgrade.service" &&
+        action.lookup("verb") == "start" &&
+        subject.local && subject.active) {
+        return polkit.Result.YES;
+    }
+    return undefined;
+});

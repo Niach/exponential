@@ -10,6 +10,7 @@ use coding::sealing::{Keyring, SealService as _};
 use enet_core::install_trust::{ServedApproval, TargetRefusal};
 use serde_json::{json, Value};
 use std::sync::atomic::AtomicUsize;
+use enet_core::PushKeypair;
 
 fn fixture() -> Value {
     serde_json::from_str(include_str!("../../../../../packages/domain-contract/fixtures/install-trust.json")).unwrap()
@@ -1070,4 +1071,121 @@ fn a_stalled_pin_store_write_never_blocks_the_snapshot() {
     // The write landed in full, and the record is what the store keeps.
     assert!(!drained.is_empty());
     assert_eq!(a.record_of("root-perf19", 1), KeyRecord::Verified);
+}
+
+// ── #FEED-399: a new install beside a trusted one of the same account ────
+
+/// The new install N (a daemon) starting on the machine of B (the desktop
+/// app, approved by A), over `liar`; `colocated` = the identity file it finds.
+fn new_install_beside(liar: &Arc<Liar>, colocated: Option<Identity>) -> (KeyHolder, Arc<TrustKeeper>) {
+    let fx = fixture();
+    let path = store_file();
+    let n = identity(&fx, "N");
+    mark_new(&path, &n, "user-me").unwrap();
+    let keeper = Arc::new(TrustKeeper::open(path, &n, "user-me", "install-N".into(), liar.clone(), TRUST_MODE));
+    if let Some(colocated) = colocated {
+        keeper.set_colocated(colocated);
+    }
+    let holder = KeyHolder::signing("install-N".into(), &n, liar.clone(), Keyring::in_memory());
+    holder.set_trust(keeper.clone());
+    (holder, keeper)
+}
+
+#[test]
+fn feed399_a_new_install_beside_a_trusted_one_reads_its_moved_and_new_trees() {
+    let fx = fixture();
+    // A = the MacBook (holds the trees), B = the desktop app on mint, on A's chain.
+    let v = victim(TRUST_MODE);
+    lock(&v.liar.installs).push(served(&fx, "N", None, false));
+    let (n_x25519, n_endpoint) = (text(&key(&fx, "N")["x25519Public"]).to_string(), endpoint(&fx, "N"));
+    let n_secret = PushKeypair::derive(&identity(&fx, "N")).secret();
+    let root = "01234567-89ab-4def-8123-456789abcdef";
+
+    // Before: N is a New install, A wraps nothing for it (the bug as seen).
+    v.keeper.sync();
+    assert_eq!(v.keeper.target(Some(root), "install-N", &n_x25519, Some(&n_endpoint), None), TargetVerdict::Refuse(TargetRefusal::Unapproved));
+    let before = v.holder.new_root_seal(vec![("install-N".into(), n_x25519.clone())]).unwrap();
+    assert!(before.wraps.iter().all(|w| w.install_id != "install-N"));
+
+    // N starts beside B: B's identity approves it, over N's own key; N joins.
+    let (n_holder, n_keeper) = new_install_beside(&v.liar, Some(identity(&fx, "B")));
+    n_keeper.sync();
+    assert_eq!(*lock(&v.liar.approves), vec![("install-B".to_string(), "install-N".to_string(), ApprovalKind::Approve)]);
+    assert_eq!(n_keeper.snapshot().state, TrustState::Trusted);
+    assert!(n_holder.joined());
+    assert!(lock(&v.liar.requests).is_empty(), "never asked a person");
+    // A follows: B's approval pins N.
+    v.keeper.sync();
+    assert_eq!(v.keeper.target(Some(root), "install-N", &n_x25519, Some(&n_endpoint), None), TargetVerdict::Wrap(KeyRecord::Verified));
+    assert!(v.keeper.snapshot().rows.is_empty(), "nothing left for Needs you");
+
+    // A MOVED tree: A answers `pending` for N, N opens the history.
+    let tree = enet_core::sealed::generate_tree_key();
+    v.holder.keyring().insert_secret(root, 1, tree.secret);
+    *lock(&v.liar.pending) = vec![PendingWrap {
+        root_id: root.into(),
+        epoch: 1,
+        public_key: tree.public_key(),
+        target_install_id: "install-N".into(),
+        target_x25519_public: n_x25519.clone(),
+        target_endpoint_id: Some(n_endpoint.clone()),
+    }];
+    v.holder.pass();
+    let wrap = lock(&v.liar.wrapped).iter().find(|w| w.target_install_id == "install-N").cloned().expect("a wrap for N");
+    assert!(wrap.signature.is_some());
+    let secret = enet_core::sealed::unwrap_tree_key(&n_secret, &wrap.wrapped).unwrap();
+    let history = enet_core::sealed::seal_body(&tree.public, 1, "the history before the move").unwrap();
+    assert_eq!(enet_core::sealed::open_body(&history, &|e| (e == 1).then_some(secret)).text.as_deref(), Some("the history before the move"));
+
+    // A NEW tree started on N's device: its first key is wrapped for N.
+    let seal = v.holder.new_root_seal(vec![("install-N".into(), n_x25519)]).unwrap();
+    let wrapped = seal.wraps.iter().find(|w| w.install_id == "install-N").expect("the new root's wrap for N");
+    let secret = enet_core::sealed::unwrap_tree_key(&n_secret, &wrapped.wrapped).unwrap();
+    let public = PushKeypair::from_secret(seal.secret).public();
+    let first = enet_core::sealed::seal_body(&public, seal.epoch, "the first message").unwrap();
+    assert_eq!(enet_core::sealed::open_body(&first, &|e| (e == seal.epoch).then_some(secret)).text.as_deref(), Some("the first message"));
+}
+
+#[test]
+fn feed399_no_colocated_approval_without_a_trusted_install_or_of_another_key() {
+    let fx = fixture();
+    let base = || {
+        let liar = Arc::new(Liar::default());
+        *lock(&liar.installs) = vec![served(&fx, "A", None, false), served(&fx, "B", None, false), served(&fx, "L", None, false), served(&fx, "N", None, false)];
+        *lock(&liar.approvals) = vec![approval(&fx, ApprovalKind::Root, "A", "A"), approval(&fx, ApprovalKind::Approve, "B", "A")];
+        liar
+    };
+    let cases: Vec<(&str, Arc<Liar>, Option<Identity>)> = vec![
+        // A new machine: no identity file beside it.
+        ("no file", base(), None),
+        // The file is an install on no chain (never approved).
+        ("unchained", base(), Some(identity(&fx, "L"))),
+        // Another account's install (a team-mate's).
+        ("another account", base(), Some(identity(&fx, "T1"))),
+        // An identity the server does not serve (revoked, or never registered).
+        ("not served", base(), Some(identity(&fx, "Z"))),
+        // The server serves N with ITS key: no approval of that key.
+        ("swapped key", {
+            let liar = base();
+            let z = text(&key(&fx, "Z")["x25519Public"]).to_string();
+            lock(&liar.installs).iter_mut().find(|i| i.install_id == "install-N").unwrap().x25519_public = z;
+            liar
+        }, Some(identity(&fx, "B"))),
+    ];
+    for (name, liar, colocated) in cases {
+        let (holder, keeper) = new_install_beside(&liar, colocated);
+        keeper.sync();
+        keeper.sync();
+        assert!(lock(&liar.approves).is_empty(), "{name}: approved");
+        assert_eq!(keeper.snapshot().state, TrustState::Waiting, "{name}");
+        assert!(!holder.joined(), "{name}");
+        if name != "swapped key" {
+            assert_eq!(*lock(&liar.requests), vec!["install-N".to_string()], "{name}: asks a person once");
+        }
+    }
+    // Its own identity is never its approver.
+    let liar = base();
+    let (_holder, keeper) = new_install_beside(&liar, Some(identity(&fx, "N")));
+    keeper.sync();
+    assert!(lock(&liar.approves).is_empty());
 }

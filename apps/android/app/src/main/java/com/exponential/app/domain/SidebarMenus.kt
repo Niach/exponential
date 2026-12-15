@@ -145,6 +145,11 @@ object SidebarMenus {
             "arrange" to listOf(Entry("copy-clone-url"), Entry("move")),
             "settings" to listOf(Entry("settings")),
         ),
+        "design-system" to kind(
+            "open" to listOf(Entry("open")),
+            "kind" to listOf(Entry("edit")),
+            "arrange" to listOf(Entry("copy-link"), Entry("move")),
+        ),
         "app" to kind(
             "open" to listOf(Entry("open"), Entry("open-new-tab")),
             "kind" to listOf(Entry("edit")),
@@ -171,7 +176,7 @@ object SidebarMenus {
         ),
     )
 
-    val NEW_KINDS: List<String> = listOf("session", "agent", "app", "board", "repository")
+    val NEW_KINDS: List<String> = listOf("session", "agent", "app", "board", "repository", "design-system")
     val NEW_OWNER_ONLY: List<String> = listOf("agent", "app", "board", "repository")
     val NEW_COPY: Map<String, String> = linkedMapOf(
         "session" to "Chat",
@@ -179,6 +184,7 @@ object SidebarMenus {
         "app" to "App",
         "board" to "Board",
         "repository" to "Repository",
+        "design-system" to "Design system",
     )
     val NEW_ICONS: Map<String, String> = linkedMapOf(
         "session" to "action-chat",
@@ -186,6 +192,7 @@ object SidebarMenus {
         "app" to "nav-apps",
         "board" to "nav-boards",
         "repository" to "action-repository",
+        "design-system" to "settings-design-systems",
     )
     val PHONE_DROPS: List<String> = listOf("open-new-tab")
 
@@ -204,7 +211,7 @@ object SidebarMenus {
         }
     }
 
-    /** THE New list: a chat for every member, the rest owners'. */
+    /** THE New list: a chat and a design system (#EXP-2773) for every member, the rest owners'. */
     fun newKinds(owner: Boolean): List<String> = NEW_KINDS.filter { owner || it !in NEW_OWNER_ONLY }
 
     /** A row's long-press menu on a phone, in groups (no empty one). */

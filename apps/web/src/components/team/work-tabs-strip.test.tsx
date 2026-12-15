@@ -358,14 +358,14 @@ describe(`WorkTabsStrip new-tab menu (#EXP-2124)`, () => {
     expect(navigate).toHaveBeenCalledWith({ href: `/t/acme/agents/as1` })
   })
 
-  it(`holds THE New list: Chat for a member`, () => {
+  it(`holds THE New list: Chat, Design system for a member`, () => {
     openPlus()
-    expect(submenuRows(`t1`)).toEqual([`Chat`])
+    expect(submenuRows(`t1`)).toEqual([`Chat`, `Design system`])
   })
 
-  it(`holds THE New list: Chat, Agent, App, Board, Repository for an owner`, () => {
+  it(`holds THE New list: Chat, Agent, App, Board, Repository, Design system for an owner`, () => {
     openPlus()
-    expect(submenuRows(`t2`)).toEqual([`Chat`, `Agent`, `App`, `Board`, `Repository`])
+    expect(submenuRows(`t2`)).toEqual([`Chat`, `Agent`, `App`, `Board`, `Repository`, `Design system`])
   })
 
   it(`has no Assistant row while the viewer has none`, () => {

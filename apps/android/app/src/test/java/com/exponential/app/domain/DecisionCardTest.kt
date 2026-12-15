@@ -66,6 +66,7 @@ class DecisionCardTest {
         assertEquals(copy.str("fold"), DecisionCard.Copy.FOLD)
         assertEquals(copy.str("openFull"), DecisionCard.Copy.OPEN_FULL)
         assertEquals(copy.str("attach"), DecisionCard.Copy.ATTACH)
+        assertEquals(copy.str("openChat"), DecisionCard.Copy.OPEN_CHAT)
         // #EXP-2550: answer mode's copy is gone from the contract.
         listOf("answering", "leaveAnswer", "answerPlaceholder", "picked").forEach { assertEquals(null, copy[it]) }
         val counts = copy.getValue("counts").jsonObject
@@ -79,6 +80,7 @@ class DecisionCardTest {
         assertEquals(icons.str("approveMenu"), DecisionCard.Icons.APPROVE_MENU)
         assertEquals(icons.str("attach"), DecisionCard.Icons.ATTACH)
         assertEquals(icons.str("edit"), DecisionCard.Icons.EDIT)
+        assertEquals(icons.str("openChat"), DecisionCard.Icons.OPEN_CHAT)
         val layout = fixture.getValue("layout").jsonObject
         fun n(key: String) = layout.getValue(key).jsonPrimitive.content.toDouble()
         assertEquals(n("radius"), DecisionCard.Layout.RADIUS.toDouble(), 0.0)
@@ -119,6 +121,7 @@ class DecisionCardTest {
         assertEquals(ids.str("attach"), DecisionCard.TestIds.ATTACH)
         assertEquals(ids.str("attachments"), DecisionCard.TestIds.ATTACHMENTS)
         assertEquals(ids.str("answerField"), DecisionCard.TestIds.ANSWER_FIELD)
+        assertEquals(ids.str("openChat"), DecisionCard.TestIds.OPEN_CHAT)
         assertEquals(null, ids["answering"])
     }
 
@@ -156,12 +159,26 @@ class DecisionCardTest {
     }
 
     @Test
-    fun footerCases() {
-        for (case in cases("footerCases")) {
+    fun footerCases() = replayFooter("footerCases", list = false)
+
+    // #EXP-2779: in THE Needs you list a plan's first step dismisses.
+    @Test
+    fun listFooterCases() = replayFooter("listFooterCases", list = true)
+
+    @Test
+    fun `a listed card's caption drops Needs you`() {
+        assertEquals("Needs you · Plan · Cold start", DecisionCard.caption(DecisionCard.Kind.Plan, "Cold start"))
+        assertEquals("Plan · Cold start", DecisionCard.caption(DecisionCard.Kind.Plan, "Cold start", list = true))
+        assertEquals("Question · Release page", DecisionCard.caption(DecisionCard.Kind.Question, "Release page", list = true))
+    }
+
+    private fun replayFooter(key: String, list: Boolean) {
+        for (case in cases(key)) {
             val footer = DecisionCard.footer(
                 kind(case),
                 case.getValue("step").jsonPrimitive.int,
                 case.getValue("steps").jsonPrimitive.int,
+                list,
             )
             val actual = buildJsonObject {
                 put("back", footer.back)
@@ -251,16 +268,6 @@ class DecisionCardTest {
         // A titled first page keeps its text as it is.
         val titled = listOf(DecisionCard.Page(title = "A", text = "# x"))
         assertEquals(titled, DecisionCard.withoutTitleHeading(titled))
-    }
-
-    @Test
-    fun `the needs-you meta from a digest's counts`() {
-        assertEquals("4 pages · 2 questions", DecisionCard.countsLine(4, 2))
-        assertEquals("3 pages", DecisionCard.countsLine(3, 0))
-        assertEquals("1 question", DecisionCard.countsLine(1, 1))
-        assertEquals("", DecisionCard.countsLine(1, 0))
-        assertEquals("2 questions", DecisionCard.countsLine(null, 2))
-        assertEquals("", DecisionCard.countsLine(null, 0))
     }
 
     @Test

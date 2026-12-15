@@ -77,7 +77,9 @@ final class ComposerMenuTests: XCTestCase {
             mcp: true, mcpPick: true, skills: true, computerUse: true, computerUsePick: true, prompts: true,
             assistant: true, teams: true, designSystems: true
         ), surface: .launch)
-        XCTAssertEqual(wire(layout), all.map { ($0["id"] as? String) ?? "-" })
+        // A running chat's Device and Account rows (owner 2026-12-15) are
+        // not on the launch +: a new chat picks them under the box.
+        XCTAssertEqual(wire(layout), all.map { ($0["id"] as? String) ?? "-" }.filter { $0 != "device" && $0 != "account" })
         let rows = all.filter { $0["kind"] as? String != "separator" }
         XCTAssertEqual(ComposerMenu.allRows.count, rows.count)
         for (row, want) in zip(ComposerMenu.allRows, rows) {
