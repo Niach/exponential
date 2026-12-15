@@ -409,7 +409,7 @@ fn a_tick_jump_ends_temporaries_and_the_clock_follows_again() {
         assert!(rig.policy.pending().is_empty());
         assert_eq!(rig.answer(&p, Choice::Once, far).unwrap_err(), DenyReason::UnknownTicket);
         let mut sink = Keep(Vec::new());
-        assert_eq!(rig.policy.hand_over(cleared, far, &registry, &mut sink).unwrap_err(), HandoverError::Denied(DenyReason::ClockJump));
+        assert_eq!(rig.policy.hand_over(cleared, &own(), far, &registry, &mut sink).unwrap_err(), HandoverError::Denied(DenyReason::ClockJump));
         assert!(sink.0.is_empty());
         // The standing grant stands.
         allowed(rig.policy.decide(&session("s1"), &own(), sign("k1"), far));
@@ -525,7 +525,7 @@ fn no_public_type_prints_the_value_after_a_run() {
     let cleared = rig.policy.confirm_use(allowance, &own(), t).unwrap();
     printed.push(format!("{cleared:?} {:?} {:?}", cleared.action(), cleared.destination()));
     let mut sink = Keep(Vec::new());
-    rig.policy.hand_over(cleared, t, &registry, &mut sink).unwrap();
+    rig.policy.hand_over(cleared, &own(), t, &registry, &mut sink).unwrap();
     assert_eq!(sink.0[0].expose(), FAKE_VALUE, "the value did go through");
     printed.push(format!("{:?}", sink.0));
 
@@ -533,7 +533,7 @@ fn no_public_type_prints_the_value_after_a_run() {
     printed.push(format!("{decision:?}"));
     if let Decision::Allow { grant } = decision {
         let cleared = rig.policy.confirm_use(grant, &own(), t).unwrap();
-        let result = rig.policy.hand_over(cleared, t, &registry, &mut sink);
+        let result = rig.policy.hand_over(cleared, &own(), t, &registry, &mut sink);
         printed.push(format!("{result:?}"));
     }
     printed.push(format!("{:?} {}", DenyReason::LogFailed, DenyReason::RevealPersonOnly));
@@ -1235,7 +1235,7 @@ fn a_cleared_use_does_not_outlive_a_lock_a_never_a_session_end_or_a_revoke() {
             }
         };
         let mut sink = Keep(Vec::new());
-        assert_eq!(rig.policy.hand_over(cleared, t, &registry, &mut sink).unwrap_err(), HandoverError::Denied(expect), "case {case}");
+        assert_eq!(rig.policy.hand_over(cleared, &own(), t, &registry, &mut sink).unwrap_err(), HandoverError::Denied(expect), "case {case}");
         assert!(sink.0.is_empty());
     }
 }
@@ -1528,4 +1528,126 @@ fn a_change_prompt_expires_after_its_minutes() {
         let proof = rig.seat.answered(&p, Answer::Change(true));
         assert_eq!(rig.policy.confirm_change(p.ticket, p.digest, true, proof, t.plus(wait)).is_ok(), ok, "after {wait} s");
     }
+}
+
+fn fake_registry() -> Registry {
+    let mut registry = Registry::new();
+    registry.add(Box::new(Fake));
+    registry
+}
+
+// Round 4: hand_over re-checks what confirm_use checks.
+#[test]
+fn hand_over_rechecks_kind_spaces_and_the_grants_life() {
+    let registry = fake_registry();
+    let t = t0();
+    // The item's kind changed.
+    let mut rig = Rig::new();
+    rig.grant(&session("s1"), login("e1"), Choice::Session, t);
+    let allowance = allowed(rig.policy.decide(&session("s1"), &own(), login("e1"), t));
+    let cleared = rig.policy.confirm_use(allowance, &own(), t).unwrap();
+    rig.catalog.0.lock().unwrap().0.iter_mut().find(|i| i.item.id.0 == "e1").unwrap().kind = ItemKind::Note;
+    let mut sink = Keep(Vec::new());
+    assert_eq!(rig.policy.hand_over(cleared, &own(), t, &registry, &mut sink).unwrap_err(), HandoverError::Denied(DenyReason::ItemChanged));
+    // The fill's space changed hands.
+    let mut rig = Rig::new();
+    let fill = request("e1", Operation::UseLogin, Destination::Fill { space: 2, field: "login.password".into() });
+    rig.grant(&session("s1"), fill.clone(), Choice::Session, t);
+    let allowance = allowed(rig.policy.decide(&session("s1"), &own(), fill, t));
+    let cleared = rig.policy.confirm_use(allowance, &own(), t).unwrap();
+    let not_mine: std::collections::BTreeSet<SpaceId> = [3].into();
+    let mut sink = FillSink(Vec::new());
+    assert_eq!(rig.policy.hand_over(cleared, &not_mine, t, &registry, &mut sink).unwrap_err(), HandoverError::Denied(DenyReason::NotOwnSpace));
+    assert!(sink.0.is_empty());
+    // A session grant that ends between confirm and handover.
+    let mut rig = Rig::new();
+    rig.grant(&session("s1"), login("e1"), Choice::Session, t);
+    let last_ms = Now::new(t.plus(SESSION_TTL).wall, t.plus(SESSION_TTL).tick - 1);
+    rig.walk(t, last_ms);
+    let allowance = allowed(rig.policy.decide(&session("s1"), &own(), login("e1"), last_ms));
+    let cleared = rig.policy.confirm_use(allowance, &own(), last_ms).unwrap();
+    let mut sink = Keep(Vec::new());
+    let after = Now::new(last_ms.wall, last_ms.tick + 4_000);
+    assert_eq!(rig.policy.hand_over(cleared, &own(), after, &registry, &mut sink).unwrap_err(), HandoverError::Denied(DenyReason::GrantExpired));
+    assert!(sink.0.is_empty());
+}
+
+struct FillSink(Vec<Secret>);
+
+impl Sink for FillSink {
+    fn destination(&self) -> Destination {
+        Destination::Fill { space: 2, field: "login.password".into() }
+    }
+    fn accept(&mut self, _: Field, value: Secret) -> Result<(), SinkError> {
+        self.0.push(value);
+        Ok(())
+    }
+}
+
+#[test]
+fn a_cleared_use_is_handed_over_only_by_the_policy_that_cleared_it() {
+    let registry = fake_registry();
+    let t = t0();
+    let mut a = Rig::new();
+    let mut b = Rig::new();
+    let once = a.grant(&session("s1"), login("e1"), Choice::Once, t);
+    let cleared = a.policy.confirm_use(once, &own(), t).unwrap();
+    b.policy.sweep(t).unwrap();
+    let mut sink = Keep(Vec::new());
+    assert_eq!(b.policy.hand_over(cleared, &own(), t, &registry, &mut sink).unwrap_err(), HandoverError::Denied(DenyReason::OtherPolicy));
+    assert!(sink.0.is_empty());
+}
+
+// U15: a standing grant revoked between confirm and handover.
+#[test]
+fn a_standing_grant_revoked_before_the_handover_stops_it() {
+    let registry = fake_registry();
+    let mut rig = Rig::new();
+    let t = t0();
+    rig.always_allow("k1", Operation::Sign, DestinationKind::Pipe, t);
+    let allowance = allowed(rig.policy.decide(&session("s1"), &own(), sign("k1"), t));
+    let cleared = rig.policy.confirm_use(allowance, &own(), t).unwrap();
+    let id = rig.standing.list().unwrap()[0].id;
+    rig.policy.revoke(&person(), id, t).unwrap();
+    assert_eq!(rig.policy.hand_over_sign(cleared, t, &registry).unwrap_err(), HandoverError::Denied(DenyReason::Revoked));
+}
+
+// U25: a standing grant never counts on the tick, whatever tick it carries.
+#[test]
+fn a_standing_grant_ignores_any_tick_it_carries() {
+    let t = t0();
+    let mut rig = Rig::new();
+    // As an old file could hold it: made at a large tick.
+    let g = Grant { id: GrantId([5; 32]), holder: Holder::AnySession, item: item_ref("k1"), operations: [Operation::Sign].into(), destination: DestinationKind::Pipe, field: None, lifetime: Lifetime::Standing, created: t.wall, created_tick: u64::MAX / 2 };
+    assert!(g.live(0) && g.live(1) && g.live(u64::MAX));
+    testing::plant(&mut rig.standing, g).unwrap();
+    allowed(rig.policy.decide(&session("s1"), &own(), sign("k1"), Now::new(t.wall, 1_000)));
+    // And one the policy makes carries none.
+    let mut rig = Rig::new();
+    rig.always_allow("k1", Operation::Sign, DestinationKind::Pipe, t);
+    rig.grant(&package("aaaa1111"), request("e1", Operation::UseLogin, Destination::Fill { space: 2, field: "login.password".into() }), Choice::Standing, t);
+    assert!(rig.standing.list().unwrap().iter().all(|g| g.created_tick == 0));
+}
+
+// U03: the step is ten minutes, not more.
+#[test]
+fn ten_minutes_and_one_second_is_a_jump() {
+    let t = t0();
+    let mut rig = Rig::new();
+    rig.grant(&session("s1"), login("e1"), Choice::Session, t);
+    allowed(rig.policy.decide(&session("s1"), &own(), login("e1"), t.plus(600)));
+    let mut rig = Rig::new();
+    rig.grant(&session("s1"), login("e1"), Choice::Session, t);
+    assert!(matches!(rig.policy.decide(&session("s1"), &own(), login("e1"), t.plus(601)), Decision::Ask { .. }));
+    assert!(rig.lines().iter().any(|l| l["outcome"] == "clock_jump"));
+}
+
+// Round 4: fillers and width.
+#[test]
+fn display_safe_refuses_fillers_and_wide_characters() {
+    for r in ["\u{1100}\u{1160}", "a\u{303F}", "\u{FDFD}", "a\u{2E3A}", "a\u{2E3B}", "\u{0628}\u{0640}\u{0640}\u{0640}\u{0640}"] {
+        assert!(!display_safe(r), "{r:?}");
+    }
+    assert!(display_safe("\u{0628}\u{0640}\u{0640}\u{0640}\u{0628}"));
+    assert!(display_safe("\u{1100}\u{1161}"));
 }

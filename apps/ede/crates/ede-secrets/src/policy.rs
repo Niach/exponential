@@ -49,7 +49,10 @@
 //! value the same, once. The service sweeps every minute, well inside the
 //! step. Standing grants do not count on the tick at all (it restarts at
 //! boot). A FROZEN tick (one value repeated) is the caller's word and keeps
-//! everything alive: the tick's honesty is the caller's.
+//! everything alive: the tick's honesty is the caller's. "Behind it at all"
+//! means the caller reads the tick while holding the policy's lock: two
+//! callers arriving a millisecond out of order would end every session
+//! grant.
 //!
 //! **What stays the caller's** (the reviews confirmed these cannot be
 //! closed in this crate):
@@ -213,7 +216,9 @@ impl Consumer {
 /// not empty, at most [`MAX_TEXT`] characters, spaces only as single
 /// U+0020 between other characters, no backslash (an escaped name and a
 /// typed one must never look alike), and none of: controls (Cc), format
-/// characters (Cf), unassigned code points (Cn), private use (Co),
+/// characters (Cf), unassigned code points (Cn), private use (Co), the
+/// widest characters (U+FDFD, U+2E3A, U+2E3B) and more than
+/// [`MAX_TATWEEL`] tatweels in a row,
 /// surrogates, line and paragraph separators (Zl, Zp), any space but U+0020
 /// (Zs), enclosing marks (Me), the combining overlays, the
 /// default-ignorable characters that are letters (Hangul fillers), the
@@ -229,6 +234,8 @@ pub fn display_safe(s: &str) -> bool {
 
 /// Marks or other characters allowed after a base.
 pub const MAX_MARKS: usize = 2;
+/// Arabic tatweels (U+0640, a stretch) allowed in a row.
+pub const MAX_TATWEEL: usize = 3;
 
 fn category(c: char) -> GeneralCategory {
     get_general_category(c)
@@ -248,11 +255,13 @@ fn unsafe_at(s: &str) -> Vec<usize> {
     let chars: Vec<char> = s.chars().collect();
     let mut out = Vec::new();
     let mut run = 0;
+    let mut tatweel = 0;
     for (i, &c) in chars.iter().enumerate() {
         run = if base(c) { 0 } else { run + 1 };
+        tatweel = if c == '\u{0640}' { tatweel + 1 } else { 0 };
         let space_wrong = c == ' ' && (i == 0 || i + 1 == chars.len() || chars[i - 1] == ' ');
         let lone_jamo = jamo_tail(c) && !(i > 0 && jamo(chars[i - 1]));
-        if refused_char(c) || run > MAX_MARKS || space_wrong || lone_jamo {
+        if refused_char(c) || run > MAX_MARKS || tatweel > MAX_TATWEEL || space_wrong || lone_jamo {
             out.push(i);
         }
     }
@@ -278,7 +287,9 @@ fn refused_char(c: char) -> bool {
     use GeneralCategory as G;
     // Default-ignorable code points outside Cf/Mn (Hangul fillers and the
     // like) and the variation selectors.
-    const IGNORABLE: &[(u32, u32)] = &[(0x034F, 0x034F), (0x115F, 0x115F), (0x17B4, 0x17B5), (0x180B, 0x180F), (0x3164, 0x3164), (0xFE00, 0xFE0F), (0xFFA0, 0xFFA0), (0xE0100, 0xE01EF)];
+    const IGNORABLE: &[(u32, u32)] = &[(0x034F, 0x034F), (0x115F, 0x1160), (0x17B4, 0x17B5), (0x180B, 0x180F), (0x303F, 0x303F), (0x3164, 0x3164), (0xFE00, 0xFE0F), (0xFFA0, 0xFFA0), (0xE0100, 0xE01EF)];
+    // Characters far wider than a letter: one fills the prompt's line.
+    const WIDE: &[(u32, u32)] = &[(0x2E3A, 0x2E3B), (0xFDFD, 0xFDFD)];
     // Combining overlays (strike-through and the like).
     const OVERLAY: &[(u32, u32)] = &[(0x0334, 0x0338), (0x20D2, 0x20D3), (0x20D8, 0x20DA), (0x20E5, 0x20E6), (0x20EA, 0x20EB)];
     let u = c as u32;
@@ -289,7 +300,7 @@ fn refused_char(c: char) -> bool {
     };
     let far = (0x30000..=0xDFFFF).contains(&u) || (u > 0xFFFF && (!c.is_alphanumeric() || mark(c)));
     let nonchar = (0xFDD0..=0xFDEF).contains(&u) || (u & 0xFFFE) == 0xFFFE;
-    c == '\\' || c == '\u{2800}' || c == '\u{FFFC}' || refused_category || far || nonchar || in_ranges(c, IGNORABLE) || in_ranges(c, OVERLAY)
+    c == '\\' || c == '\u{2800}' || c == '\u{FFFC}' || refused_category || far || nonchar || in_ranges(c, IGNORABLE) || in_ranges(c, OVERLAY) || in_ranges(c, WIDE)
 }
 
 /// `s` as the prompt and the log may show it: every unsafe character (a
@@ -606,6 +617,8 @@ pub enum DenyReason {
     Time,
     /// The tick jumped: everything temporary ended.
     ClockJump,
+    /// A cleared use made by another policy.
+    OtherPolicy,
 }
 
 impl DenyReason {
@@ -645,6 +658,7 @@ impl DenyReason {
             Self::ScreenLocked => "screen_locked",
             Self::Time => "time",
             Self::ClockJump => "clock_jump",
+            Self::OtherPolicy => "other_policy",
         }
     }
 }
@@ -970,6 +984,10 @@ pub struct Cleared {
     epoch: u64,
     grant: GrantId,
     lifetime: Lifetime,
+    /// The policy that cleared it: no other one hands it over.
+    policy: [u8; 32],
+    /// The item's kind when it was cleared.
+    kind: ItemKind,
 }
 
 /// Why a handover did not happen.
@@ -1099,6 +1117,8 @@ pub struct Policy {
     audit: Audit,
     /// The seat's key: proofs are checked against it.
     key: [u8; 32],
+    /// This policy's id: a [`Cleared`] names it.
+    id: [u8; 32],
     /// `session` grants: memory only, gone with the process. Lookup candidates.
     grants: Vec<Grant>,
     /// `once` approvals waiting for their one use: never lookup candidates.
@@ -1125,7 +1145,8 @@ impl Policy {
         settings.claim(&store_key).map_err(|_| DenyReason::StoreUnavailable)?;
         standing.claim(&store_key).map_err(|_| DenyReason::StoreUnavailable)?;
         let key = random()?;
-        let policy = Self { catalog, settings, standing, audit, key, grants: Vec::new(), once: Vec::new(), tickets: Vec::new(), ended: BTreeSet::new(), high: 0, started: false, epoch: 0, epoch_reason: DenyReason::ClockJump, store_key };
+        let id = random()?;
+        let policy = Self { catalog, settings, standing, audit, key, id, grants: Vec::new(), once: Vec::new(), tickets: Vec::new(), ended: BTreeSet::new(), high: 0, started: false, epoch: 0, epoch_reason: DenyReason::ClockJump, store_key };
         Ok((policy, SealedSeat { key }))
     }
 
@@ -1334,32 +1355,40 @@ impl Policy {
             Operation::Reveal => ClearedAction::Use(if item.kind == ItemKind::Totp { UseOp::Totp } else { UseOp::Login }),
             Operation::GrantCreate | Operation::GrantRevoke | Operation::SettingChange => unreachable!("decide never allows a managing operation"),
         };
-        Ok(Cleared { consumer, item: request.item, action, destination: request.destination, not_after: now.tick.saturating_add(ticks(CLEARED_TTL)), epoch: self.epoch, grant: grant_id, lifetime })
+        Ok(Cleared { consumer, item: request.item, action, destination: request.destination, not_after: now.tick.saturating_add(ticks(CLEARED_TTL)), epoch: self.epoch, grant: grant_id, lifetime, policy: self.id, kind: item.kind })
     }
 
-    /// Hands a cleared use over: checked once more (no clock jump or screen
-    /// lock since, within [`CLEARED_TTL`], the session not ended, the item
-    /// there and not `never`, the grant not revoked), then the registry
-    /// checks the adapter's channel and the sink's destination and the
-    /// adapter delivers. All under the policy's `&mut self`.
-    pub fn hand_over(&mut self, cleared: Cleared, now: Now, registry: &Registry, sink: &mut dyn Sink) -> Result<(), HandoverError> {
-        let redeemed = self.redeem(cleared, now).map_err(HandoverError::Denied)?;
+    /// Hands a cleared use over: checked once more as `confirm_use` checks
+    /// (made by this policy, no clock jump or screen lock since, within
+    /// [`CLEARED_TTL`], the session not ended, the fill's space still the
+    /// consumer's (`spaces` = its spaces NOW), the item there, of its kind
+    /// and not `never`, the grant there and live), then the registry checks
+    /// the adapter's channel and the sink's destination and the adapter
+    /// delivers. All under the policy's `&mut self`.
+    pub fn hand_over(&mut self, cleared: Cleared, spaces: &BTreeSet<SpaceId>, now: Now, registry: &Registry, sink: &mut dyn Sink) -> Result<(), HandoverError> {
+        let redeemed = self.redeem(cleared, spaces, now).map_err(HandoverError::Denied)?;
         registry.use_item(redeemed, sink).map_err(HandoverError::Adapter)
     }
 
     /// [`Policy::hand_over`] for a signature.
     pub fn hand_over_sign(&mut self, cleared: Cleared, now: Now, registry: &Registry) -> Result<Signature, HandoverError> {
-        let redeemed = self.redeem(cleared, now).map_err(HandoverError::Denied)?;
+        let redeemed = self.redeem(cleared, &BTreeSet::new(), now).map_err(HandoverError::Denied)?;
         registry.sign(redeemed).map_err(HandoverError::Adapter)
     }
 
     /// The handover's last check (logged when refused).
-    pub(crate) fn redeem(&mut self, cleared: Cleared, now: Now) -> Result<Redeemed, DenyReason> {
+    pub(crate) fn redeem(&mut self, cleared: Cleared, spaces: &BTreeSet<SpaceId>, now: Now) -> Result<Redeemed, DenyReason> {
         let now = self.clock(now);
-        let Cleared { consumer, item, action, destination, not_after, epoch, grant, lifetime } = cleared;
+        let Cleared { consumer, item, action, destination, not_after, epoch, grant, lifetime, policy, kind } = cleared;
         let check = || {
+            if !ct_eq(&policy, &self.id) {
+                return Err(DenyReason::OtherPolicy);
+            }
             if epoch != self.epoch {
                 return Err(self.epoch_reason);
+            }
+            if !owns_destination(spaces, &destination) {
+                return Err(DenyReason::NotOwnSpace);
             }
             if now.tick > not_after {
                 return Err(DenyReason::GrantExpired);
@@ -1367,18 +1396,19 @@ impl Policy {
             if consumer.session().is_some_and(|s| self.ended.contains(s)) {
                 return Err(DenyReason::SessionEnded);
             }
-            let current = self.catalog.item(&item).filter(|i| i.item == item).ok_or(DenyReason::ItemChanged)?;
+            let current = self.catalog.item(&item).filter(|i| i.item == item && i.kind == kind).ok_or(DenyReason::ItemChanged)?;
             if self.effective_setting(&current)? == Setting::Never {
                 return Err(DenyReason::SettingNever);
             }
-            let present = match lifetime {
+            let found = match lifetime {
                 // Spent by confirm_use; nothing to look up.
-                Lifetime::Once => true,
-                Lifetime::Session => self.grants.iter().any(|g| g.id == grant),
-                Lifetime::Standing => self.standing.list().map_err(|_| DenyReason::StoreUnavailable)?.iter().any(|g| g.id == grant),
+                Lifetime::Once => return Ok(()),
+                Lifetime::Session => self.grants.iter().find(|g| g.id == grant).cloned(),
+                Lifetime::Standing => self.standing.list().map_err(|_| DenyReason::StoreUnavailable)?.into_iter().find(|g| g.id == grant),
             };
-            if !present {
-                return Err(DenyReason::Revoked);
+            let g = found.ok_or(DenyReason::Revoked)?;
+            if !g.live(now.tick) {
+                return Err(DenyReason::GrantExpired);
             }
             Ok(())
         };
