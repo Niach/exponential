@@ -62,6 +62,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use ede_protocol::{Capability, CaptureTarget, ClipboardItem, Client, ErrorCode, InputEvent, Request, SessionId, SpaceInfo, Token, WindowId, CLIPBOARD_SECRET_HINT, CLIPBOARD_TEXT_MIMES};
 
 use crate::{SpaceBlock, SpaceOffer};
+use crate::screen_run::Answer;
 
 use crate::backend::{finish_displays, Backend, Button, Clipboard, DisplayInfo, Image, LockGuard, Pasted, SavedClipboard, Target, WindowInfo};
 use crate::keys::Key;
@@ -212,6 +213,15 @@ fn now_ms() -> i64 {
 /// What a tool call needs: the screen, the person's seat, and `ui` for
 /// `focus_window` (`activate_window`, #EXP-1897).
 const CAPABILITIES: [Capability; 3] = [Capability::Capture, Capability::InputPerson, Capability::Ui];
+
+/// #EXP-2804: what this process's own grant holds (the doctor, the screen
+/// state, the banner, screen memory): it sees, never drives. The person's
+/// seat is driven only by a run's grant, which eDE mints only for a run the
+/// person allowed (`confirm_screen_run`).
+const PROCESS_CAPABILITIES: [Capability; 2] = [Capability::Capture, Capability::Ui];
+/// The session this process's own grant is minted for: eDE lets it capture
+/// without a run's yes (its screen memory).
+const SCREEN_MEMORY: &str = "epilot";
 
 /// #EDE-126: what a space run's grant holds: its space and nothing else.
 const SPACE_CAPABILITIES: [Capability; 1] = [Capability::Space];
@@ -424,24 +434,112 @@ pub(crate) fn revoke_grant() {
 /// #EXP-2804: what an eDE that cannot raise the per-run screen prompt says.
 pub(crate) const NO_SCREEN_PROMPT: &str = "this Exponential Desktop cannot ask for it yet (the person can update eDE)";
 
+/// #EXP-2804: per run the person allowed onto their screen, the
+/// connection that asked: the compositor's yes lives as long as it does.
+static YES_CONNECTIONS: LazyLock<Mutex<HashMap<String, (PathBuf, Client)>>> = LazyLock::new(Default::default);
+
 /// #EXP-2804: ask the person, on the sealed prompt the compositor raises
 /// and answers itself (`confirm_screen_run`, #EXP-2805), whether `run` may
-/// see and control their screen. Until the compositor offers the op, no
-/// prompt can be raised: the answer is [`Answer::Unavailable`], never a
-/// yes, so no run reaches the person's screen on eDE without one.
-///
-/// [`Answer::Unavailable`]: crate::screen_run::Answer::Unavailable
-pub(crate) fn confirm_screen_run(session: &Session, run: &str, summary: &str, cancelled: &dyn Fn() -> bool) -> crate::screen_run::Answer {
-    let _ = (session, run, summary, cancelled);
-    crate::screen_run::Answer::Unavailable(NO_SCREEN_PROMPT.to_string())
+/// see and control their screen; the compositor holds the yes and refuses
+/// the run's `input:person` mints and person captures without one. Asked
+/// on a root connection of its own, on a thread: `cancelled` (the run's
+/// end, its turn stopped) shuts that connection, which closes the prompt.
+/// An eDE without the op is [`Answer::Unavailable`], never a yes.
+pub(crate) fn confirm_screen_run(session: &Session, run: &str, question: &str, summary: &str, continues: Option<&str>, cancelled: &dyn Fn() -> bool) -> Answer {
+    // The turn's id and the parked one go with the op once eDE's takes them (#288).
+    let _ = (question, continues);
+    let id = match SessionId::new(run) {
+        Ok(id) => id,
+        Err(err) => return Answer::Unavailable(err.to_string()),
+    };
+    // A turn continuing a parked yes asks on the connection that holds it.
+    let kept = continues.and_then(|_| lock(&YES_CONNECTIONS).remove(run)).filter(|(socket, _)| *socket == session.socket).map(|(_, client)| client);
+    let connected = match kept {
+        Some(client) => Ok(client),
+        None => session.root_token().and_then(|token| session.connect_token(token)),
+    };
+    let mut root = match connected {
+        Ok(root) => root,
+        Err(reason) => return Answer::Unavailable(reason),
+    };
+    let stream = match root.try_clone_stream() {
+        Ok(stream) => stream,
+        Err(err) => return Answer::Unavailable(format!("eDE: {err}")),
+    };
+    let summary = summary.to_string();
+    let (tx, rx) = std::sync::mpsc::channel();
+    let asking = std::thread::Builder::new().name("computer-use-screen-run".into()).spawn(move || {
+        let said = root.confirm_screen_run(id, &summary);
+        let _ = tx.send((said, root));
+    });
+    if let Err(err) = asking {
+        return Answer::Unavailable(format!("eDE: {err}"));
+    }
+    loop {
+        match rx.recv_timeout(Duration::from_millis(100)) {
+            Ok((said, root)) => {
+                let answer = answer_of(said, &session.socket);
+                // The compositor ties the yes to the asking connection: it
+                // stays open for the run ([`end_screen_run`] closes it).
+                if answer == Answer::Allowed {
+                    lock(&YES_CONNECTIONS).insert(run.to_string(), (session.socket.clone(), root));
+                }
+                return answer;
+            }
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return Answer::Unavailable("eDE did not answer".to_string()),
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) if cancelled() => {
+                let _ = stream.shutdown(std::net::Shutdown::Both);
+                return Answer::Cancelled;
+            }
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+        }
+    }
+}
+
+/// The compositor's reply to `confirm_screen_run`, as ePilot reads it.
+fn answer_of(said: Result<ede_protocol::prompt::screen_run::Answer, ede_protocol::Error>, socket: &Path) -> Answer {
+    match said {
+        Ok(answer) if answer.allowed => Answer::Allowed,
+        Ok(answer) => match answer.reason.as_deref() {
+            Some("busy") => Answer::Busy,
+            Some("locked") => Answer::Locked,
+            Some("timeout") => Answer::Timeout,
+            Some("unavailable") => Answer::Unavailable("Exponential Desktop could not show its prompt".to_string()),
+            // `declined`, and a reason this build does not know: a no.
+            _ => Answer::Declined,
+        },
+        Err(ede_protocol::Error::Unsupported(_)) => Answer::Unavailable(NO_SCREEN_PROMPT.to_string()),
+        Err(err) if err.has_code(ErrorCode::Conflict) => Answer::Busy,
+        Err(err) => Answer::Unavailable(format!("eDE ({}): {err}", socket.display())),
+    }
 }
 
 /// #EXP-2804: `run`'s yes ended (its end, Esc, the tray's Stop): the
-/// compositor drops it (`end_screen_run`) and the run's grants on the
-/// person's seat end with it.
-pub(crate) fn end_screen_run(session: &Session, run: &str) {
-    let _ = session;
+/// compositor drops it (`end_screen_run`, its `input:person` grants with
+/// it) and ePilot's own grants of the run on the person's seat end.
+pub(crate) fn end_screen_run(session: &Session, run: &str, question: &str, keep: bool) {
+    let _ = (question, keep);
     end_run(run);
+    let Ok(id) = SessionId::new(run) else { return };
+    // A parked yes keeps its connection (the yes lives as long as it does).
+    let kept = lock(&YES_CONNECTIONS).remove(run).filter(|(socket, _)| *socket == session.socket).map(|(_, client)| client);
+    let root = match kept {
+        Some(client) => Ok(client),
+        None => session.root_token().and_then(|token| session.connect_token(token)),
+    };
+    let ended = root.and_then(|mut root| {
+        let said = match root.end_screen_run(id) {
+            Ok(()) | Err(ede_protocol::Error::Unsupported(_)) => Ok(()),
+            Err(err) => Err(err.to_string()),
+        };
+        if keep {
+            lock(&YES_CONNECTIONS).insert(run.to_string(), (session.socket.clone(), root));
+        }
+        said
+    });
+    if let Err(err) = ended {
+        log::warn!("computer use: eDE was not told a run's screen yes ended: {err}");
+    }
 }
 
 /// #EXP-1925: the person run `run` ended: the grants minted for it end.
@@ -954,8 +1052,8 @@ impl Session {
         }
         let mut root = self.connect_token(self.root_token()?)?;
         let token = if root.hello.capabilities.contains(&Capability::System) {
-            let session = SessionId::new("epilot").map_err(|err| err.to_string())?;
-            root.mint(session, CAPABILITIES.to_vec(), None).map_err(e("eDE grant"))?.token
+            let session = SessionId::new(SCREEN_MEMORY).map_err(|err| err.to_string())?;
+            root.mint(session, PROCESS_CAPABILITIES.to_vec(), None).map_err(e("eDE grant"))?.token
         } else {
             root.token().clone()
         };

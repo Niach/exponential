@@ -2033,8 +2033,9 @@ fn headless_ede_says_why_it_makes_no_space() {
 /// seat, no GPU): `EDE_COMPOSITOR=<path to the binary> cargo test -p
 /// epilot headless_ede`. Skipped without it (the gate's `ede` job builds
 /// the compositor and sets it, #EDE-140; its desktop job builds no
-/// eDE). Checks the grant too: the connection holds `capture`,
-/// `input:person` and `ui` only, never the root's `system`. #EDE-140:
+/// eDE). Checks the grants too: a run's holds `capture`, `input:person`
+/// and `ui`, this process's own `capture` and `ui` (#EXP-2804), never the
+/// root's `system`. #EDE-140:
 /// with windows of its own (listed, activated, typed into, a protected
 /// one refused), the person's Esc during a hold, and a compositor that
 /// restarted.
@@ -2042,9 +2043,12 @@ fn headless_ede_says_why_it_makes_no_space() {
 fn headless_ede_drives_and_captures() {
     let Some((mut compositor, session)) = headless_compositor() else { return };
     assert_eq!(unsupported(&Ok(session.clone())), None);
-    let ede = open(&session).unwrap();
+    // #EXP-2804: the person's seat is driven by a run's own grant; this
+    // process's grant sees and never drives.
+    let ede = open_as(&session, Some("epilot-test-person"), Target::Person).unwrap();
     let held = session.connect().unwrap().hello.capabilities;
-    assert_eq!(held, CAPABILITIES.to_vec(), "a grant of its own, not the root token");
+    assert_eq!(held, PROCESS_CAPABILITIES.to_vec(), "a grant of its own, not the root token, and no input");
+    assert!(open(&session).unwrap().mouse_move(1, 1).is_err(), "the process's own grant never drives");
     // #EXP-1897: focusing is admitted (there is no such window here).
     let refused = ede.activate_window(999).unwrap_err();
     assert!(refused.contains("no such window"), "{refused}");
@@ -2185,7 +2189,7 @@ fn headless_ede_drives_and_captures() {
     session.revoke();
     let gone = session.connect_token(token).err().expect("a revoked grant connects no more");
     assert!(gone.contains("unknown or expired token"), "{gone}");
-    assert_eq!(session.connect().unwrap().hello.capabilities, CAPABILITIES.to_vec());
+    assert_eq!(session.connect().unwrap().hello.capabilities, PROCESS_CAPABILITIES.to_vec());
 
     // #EDE-140: the compositor crashes and comes back on the same
     // runtime directory. It knows nothing of the grant this process
@@ -2197,10 +2201,28 @@ fn headless_ede_drives_and_captures() {
     assert!(gone.contains("unknown or expired token"), "{gone}");
     let ede = open(&session).expect("the grant is minted again after a restart");
     assert!(GRANT.lock().unwrap().clone().unwrap().1 != stale, "the stale grant is not kept");
-    assert_eq!(session.connect().unwrap().hello.capabilities, CAPABILITIES.to_vec());
+    assert_eq!(session.connect().unwrap().hello.capabilities, PROCESS_CAPABILITIES.to_vec());
     let displays = ede.displays().unwrap();
     assert_eq!((displays[0].width, displays[0].height), (640, 480), "the new compositor's own output, at its own scale");
     assert_eq!(ede.screenshot(&displays[0]).unwrap().rgba[..4], [0x10, 0x20, 0x30, 255]);
-    ede.mouse_move(20, 30).unwrap();
-    assert_eq!(ede.cursor_position().unwrap(), (20, 30));
+    let run = open_as(&session, Some("epilot-test-person-2"), Target::Person).unwrap();
+    run.mouse_move(20, 30).unwrap();
+    assert_eq!(run.cursor_position().unwrap(), (20, 30));
+}
+
+/// #EXP-2804 against a real headless compositor: `confirm_screen_run`
+/// reaches it and a desktop that cannot show its prompt (no sealed binary
+/// here) is never a yes; a run that stops waiting closes its question, and
+/// `end_screen_run` for a run without a yes is harmless.
+#[test]
+fn headless_ede_never_takes_an_unshown_prompt_for_a_yes() {
+    let Some((_compositor, session)) = headless_compositor() else { return };
+    let answer = confirm_screen_run(&session, "epilot-test-screen-run", "q1", "EXP-2804", None, &|| false);
+    assert!(matches!(answer, Answer::Unavailable(_) | Answer::Busy | Answer::Timeout), "{answer:?}");
+    let started = std::time::Instant::now();
+    let cancelled = confirm_screen_run(&session, "epilot-test-screen-run-2", "q2", "EXP-2804", None, &|| true);
+    assert!(cancelled != Answer::Allowed, "{cancelled:?}");
+    assert!(started.elapsed() < Duration::from_secs(5), "a stopped run does not wait for the person");
+    end_screen_run(&session, "epilot-test-screen-run", "q1", false);
+    assert!(lock(&YES_CONNECTIONS).is_empty(), "no yes, no kept connection");
 }

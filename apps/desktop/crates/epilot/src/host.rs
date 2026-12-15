@@ -645,24 +645,43 @@ pub(crate) struct Hosts {
     escaped: Arc<Mutex<HashSet<String>>>,
     /// Who asks the person; `None` = this machine's desktop.
     confirm: Mutex<Option<Arc<dyn Confirm>>>,
+    /// #EXP-2804: per session, no question before this, and the wait the
+    /// next no adds (it grows).
+    backoff: Mutex<HashMap<String, (Instant, Duration)>>,
+    /// #EXP-2804: the last question on this host, any session's.
+    last_ask: Mutex<Option<Instant>>,
+    /// #EXP-2804: per session, the id of the last turn whose yes the
+    /// desktop keeps parked for the chat's next turn
+    /// ([`screen_run::carries_over`]).
+    parked: Mutex<HashMap<String, String>>,
     /// A test's Work screen pick (`Some(None)` = Auto), instead of the
     /// process's.
     #[cfg(test)]
     pick: Mutex<Option<Option<String>>>,
 }
 
-/// #EXP-2804: one run and the person's screen.
+/// #EXP-2804: one run's turn and the person's screen.
 #[derive(Default)]
 struct ScreenRun {
-    /// The person allowed it, for this run.
+    /// The person allowed it, for this turn.
     allowed: bool,
-    /// The person said no: never asked again in this run.
-    declined: bool,
+    /// The id the turn's question was asked (and its yes given) for.
+    run: Option<String>,
+    /// Why this turn asks no more ([`Answer::Declined`], or
+    /// [`Answer::Closed`] after Esc, Stop or no answer).
+    closed: Option<Answer>,
     /// A space run's calls go to the person's screen now.
     on_person: bool,
     /// The open prompt's stop (the run's end, its turn stopped).
     asking: Option<Arc<std::sync::atomic::AtomicBool>>,
 }
+
+/// #EXP-2804: the least time between two questions on this host.
+const ASK_GAP: Duration = Duration::from_secs(5);
+/// The first wait a no (a decline, no answer, Esc, Stop) puts on the
+/// session's next question; each further no doubles it, up to [`BACKOFF_MAX`].
+const BACKOFF_FIRST: Duration = Duration::from_secs(30);
+const BACKOFF_MAX: Duration = Duration::from_secs(600);
 
 /// #EXP-2804: what a run reads when it has no agent space to go back to.
 const NO_SPACE_OF_ITS_OWN: &str = "This run has no agent space: it works on the person's screen, where this device's Work screen setting placed it.";
@@ -781,8 +800,39 @@ impl Hosts {
     }
 
     pub(crate) fn turn_started(&self, session_id: &str) {
+        // #EXP-2804: a yes is one turn's: a new turn asks again (or
+        // continues a parked one, [`screen_run::carries_over`]).
+        self.end_turn(session_id);
         for host in self.all_of(session_id) {
             host.turn_started(session_id);
+        }
+    }
+
+    /// #EXP-2804: the run's turn ended: its yes for the person's screen ends.
+    pub(crate) fn turn_ended(&self, session_id: &str) {
+        self.end_turn(session_id);
+    }
+
+    /// The turn's yes ends: at once, or parked for the chat's next turn
+    /// when the policy lets it carry over. An open prompt closes.
+    fn end_turn(&self, session_id: &str) {
+        let Some(run) = self.screens.lock().unwrap().remove(session_id) else { return };
+        if let Some(asking) = run.asking {
+            asking.store(true, std::sync::atomic::Ordering::Release);
+        }
+        let (true, Some(id)) = (run.allowed, run.run) else { return };
+        let keep = screen_run::carries_over(session_id);
+        self.confirm().end(session_id, &id, keep);
+        if keep {
+            self.parked.lock().unwrap().insert(session_id.to_string(), id);
+        }
+    }
+
+    /// A yes the desktop keeps parked for the session ends for good.
+    fn end_parked(&self, session_id: &str) {
+        let parked = self.parked.lock().unwrap().remove(session_id);
+        if let Some(id) = parked {
+            self.confirm().end(session_id, &id, false);
         }
     }
 
@@ -821,31 +871,45 @@ impl Hosts {
         self.home(session_id).is_some_and(|target| target != Target::Person)
     }
 
-    /// #EXP-2804: the run's yes for the person's screen ends (Esc, the
-    /// tray's Stop): its calls go back to its own target, and the next one
-    /// on the person's screen asks again. A no stays.
+    /// #EXP-2804: the person took their screen back (Esc, the tray's
+    /// Stop): the run's calls go back to its own target, nothing is asked
+    /// again in this turn, and the session's next question waits.
     fn drop_screen(&self, session_id: &str) {
-        let had = self.screens.lock().unwrap().get_mut(session_id).is_some_and(|run| {
-            let had = run.allowed;
+        let ended = {
+            let mut screens = self.screens.lock().unwrap();
+            let run = screens.entry(session_id.to_string()).or_default();
+            let ended = run.allowed.then(|| run.run.take()).flatten();
             run.allowed = false;
             run.on_person = false;
-            had
-        });
-        if had {
+            run.closed.get_or_insert(Answer::Closed);
+            ended
+        };
+        self.back_off(session_id);
+        self.end_parked(session_id);
+        if let Some(run) = ended {
             log::info!("[computer] the person's screen is no longer allowed for session {session_id}");
-            self.confirm().end(session_id);
+            self.confirm().end(session_id, &run, false);
         }
     }
 
-    /// The run's whole screen state goes (its end, a new grant): an open
-    /// prompt closes, a yes ends at the desktop too.
+    /// A no: the session's next question waits, longer each time.
+    fn back_off(&self, session_id: &str) {
+        let mut backoff = self.backoff.lock().unwrap();
+        let wait = backoff.get(session_id).map_or(BACKOFF_FIRST, |(_, wait)| (*wait * 2).min(BACKOFF_MAX));
+        backoff.insert(session_id.to_string(), (Instant::now() + wait, wait));
+    }
+
+    /// The run's whole screen state goes (its end, a new grant, the switch
+    /// off): an open prompt closes, a yes (a parked one too) ends at the
+    /// desktop for good.
     fn forget_screen(&self, session_id: &str) {
+        self.end_parked(session_id);
         let Some(run) = self.screens.lock().unwrap().remove(session_id) else { return };
         if let Some(asking) = run.asking {
             asking.store(true, std::sync::atomic::Ordering::Release);
         }
-        if run.allowed {
-            self.confirm().end(session_id);
+        if let (true, Some(id)) = (run.allowed, run.run) {
+            self.confirm().end(session_id, &id, false);
         }
     }
 
@@ -863,34 +927,54 @@ impl Hosts {
     /// time). A run that ended, or whose turn stopped, while the prompt
     /// waited keeps no yes.
     fn ask(&self, session_id: &str, label: &str) -> Answer {
-        let asking = {
+        let (asking, id, continues) = {
             let mut screens = self.screens.lock().unwrap();
             let run = screens.entry(session_id.to_string()).or_default();
             if run.allowed {
                 return Answer::Allowed;
             }
-            if run.declined {
-                return Answer::Declined;
+            if let Some(closed) = &run.closed {
+                return closed.clone();
             }
             if run.asking.is_some() {
                 return Answer::Busy;
             }
+            // Asking is never free: a session that got a no waits, and
+            // nothing on this host asks twice within [`ASK_GAP`] (a turn
+            // continuing a parked yes is not a new question).
+            let continues = if screen_run::carries_over(session_id) { self.parked.lock().unwrap().remove(session_id) } else { None };
+            let now = Instant::now();
+            if let Some((until, _)) = self.backoff.lock().unwrap().get(session_id).filter(|(until, _)| *until > now) {
+                return Answer::Later(until.saturating_duration_since(now).as_secs().max(1));
+            }
+            let mut last = self.last_ask.lock().unwrap();
+            if continues.is_none() {
+                if let Some(next) = last.map(|at| at + ASK_GAP).filter(|next| *next > now) {
+                    return Answer::Later(next.saturating_duration_since(now).as_secs().max(1));
+                }
+            }
+            *last = Some(now);
             let asking = Arc::new(std::sync::atomic::AtomicBool::new(false));
             run.asking = Some(asking.clone());
-            asking
+            (asking, screen_run::run_id(), continues)
         };
         let confirm = self.confirm();
         let stopped = || asking.load(std::sync::atomic::Ordering::Acquire);
         log::info!("[computer] asking the person for their screen for session {session_id}");
-        let answer = confirm.ask(session_id, label, &stopped);
+        let answer = confirm.ask(session_id, &id, &screen_run::summary(session_id, label), continues.as_deref(), &stopped);
+        let refused = matches!(answer, Answer::Declined | Answer::Timeout);
         let kept = {
             let mut screens = self.screens.lock().unwrap();
             match screens.get_mut(session_id).filter(|run| run.asking.as_ref().is_some_and(|mine| Arc::ptr_eq(mine, &asking))) {
                 Some(run) if !stopped() => {
                     run.asking = None;
                     match answer {
-                        Answer::Allowed => run.allowed = true,
-                        Answer::Declined => run.declined = true,
+                        Answer::Allowed => {
+                            run.allowed = true;
+                            run.run = Some(id.clone());
+                        }
+                        Answer::Declined => run.closed = Some(Answer::Declined),
+                        Answer::Timeout => run.closed = Some(Answer::Closed),
                         _ => {}
                     }
                     true
@@ -902,12 +986,15 @@ impl Hosts {
                 None => false,
             }
         };
+        if refused {
+            self.back_off(session_id);
+        }
         if kept {
             return answer;
         }
-        // The yes came too late for this run: the desktop forgets it too.
+        // The yes came too late for this turn: the desktop forgets it too.
         if answer == Answer::Allowed {
-            confirm.end(session_id);
+            confirm.end(session_id, &id, false);
         }
         Answer::Cancelled
     }
@@ -1743,12 +1830,21 @@ mod tests {
         (hosts, fake)
     }
 
+    /// The host's own pause between two questions has passed.
+    fn rested(hosts: &Hosts) {
+        *hosts.last_ask.lock().unwrap() = None;
+    }
+
     fn text(reply: &Value) -> &str {
         reply["content"][0]["text"].as_str().unwrap_or_default()
     }
 
     fn to_person() -> Value {
         json!({ "screen": "person" })
+    }
+
+    fn asked(fake: &crate::screen_run::tests::FakeConfirm) -> usize {
+        fake.asked.lock().unwrap().len()
     }
 
     /// #EXP-2804: "Agent space only" is a hard no: `use_screen` is refused
@@ -1765,24 +1861,32 @@ mod tests {
         assert_eq!(refused["structuredContent"]["kind"], "spaceOnly");
         hosts.admit("p1", Target::Person);
         assert!(hosts.person_gate("p1", "EXP-2").is_none(), "the host's gate answers spaceOnly");
-        assert!(fake.asked.lock().unwrap().is_empty(), "nothing is asked");
+        assert_eq!(asked(&fake), 0, "nothing is asked");
         assert_eq!(hosts.of("s1").unwrap().target, space, "the run stays in its space");
     }
 
     /// #EXP-2804: a space run reaches the person's screen only after the
-    /// person's yes, asked once for the run; it switches back and forth
-    /// without a second prompt. A no holds for the run: never asked again.
+    /// person's yes, asked once per turn with a fresh id and who started
+    /// the run; it switches back and forth without a second prompt. A no
+    /// holds for the turn and makes the session's next question wait; a
+    /// new turn asks again.
     #[test]
     fn a_space_run_works_on_the_persons_screen_only_after_the_persons_yes() {
-        let (hosts, fake) = asked_by(crate::screen_run::tests::FakeConfirm::answering(vec![Answer::Declined, Answer::Allowed]));
+        let (hosts, fake) = asked_by(crate::screen_run::tests::FakeConfirm::answering(vec![Answer::Declined, Answer::Allowed, Answer::Allowed]));
         let declined = hosts.admit_space("no");
         assert_eq!(text(&hosts.call("no", "EXP-1", "use_screen", to_person())), screen_run::DECLINED);
+        rested(&hosts);
         assert_eq!(text(&hosts.call("no", "EXP-1", "use_screen", to_person())), screen_run::DECLINED);
-        assert_eq!(fake.asked.lock().unwrap().len(), 1, "a no is not asked again");
+        assert_eq!(asked(&fake), 1, "a no is not asked again in the turn");
         assert_eq!(hosts.of("no").unwrap().target, declined);
         assert!(!hosts.host(Target::Person).admitted("no"), "no grant on the person's screen");
+        hosts.turn_started("no");
+        assert!(text(&hosts.call("no", "EXP-1", "use_screen", to_person())).contains("too recently"), "the next turn waits after a no");
+        assert_eq!(asked(&fake), 1);
 
+        rested(&hosts);
         let space = hosts.admit_space("yes");
+        crate::set_run_origin("yes", "queued by a team agent", false);
         let hook = Arc::new(Mutex::new(0));
         hosts.set_hook("yes", {
             let hook = hook.clone();
@@ -1790,22 +1894,33 @@ mod tests {
         });
         let allowed = hosts.call("yes", "EXP-2804", "use_screen", to_person());
         assert_eq!(text(&allowed), screen_run::ON_PERSON, "{allowed}");
-        assert_eq!(fake.asked.lock().unwrap().last().unwrap(), &("yes".to_string(), "EXP-2804".to_string()), "asked for this run, by its label");
+        let (session, first, summary) = fake.asked.lock().unwrap().last().cloned().unwrap();
+        assert_eq!((session.as_str(), summary.as_str()), ("yes", "EXP-2804 · queued by a team agent"), "asked for this run, saying who started it");
         assert_eq!(hosts.of("yes").unwrap().target, Target::Person);
         assert!(hosts.host(Target::Person).hook_of("yes").is_some(), "Esc on the person's screen stops its turn too");
         assert_eq!(text(&hosts.call("yes", "EXP-2804", "use_screen", json!({ "screen": "space" }))), screen_run::IN_SPACE);
         assert_eq!(hosts.of("yes").unwrap().target, space, "back in its own space, which it kept");
         assert_eq!(text(&hosts.call("yes", "EXP-2804", "use_screen", to_person())), screen_run::ON_PERSON);
-        assert_eq!(fake.asked.lock().unwrap().len(), 2, "the yes holds for the run");
+        assert_eq!(asked(&fake), 2, "the yes holds for the turn");
         assert_eq!(hosts.call("yes", "EXP-2804", "use_screen", json!({ "screen": "theirs" }))["isError"], true);
+
+        // The turn ends: so does the yes, at the desktop too; the next turn asks with a new id.
+        hosts.turn_ended("yes");
+        assert_eq!(fake.ended.lock().unwrap().as_slice(), [("yes".to_string(), first.clone())]);
+        assert_eq!(hosts.of("yes").unwrap().target, space);
+        hosts.turn_started("yes");
+        rested(&hosts);
+        assert_eq!(text(&hosts.call("yes", "EXP-2804", "use_screen", to_person())), screen_run::ON_PERSON);
+        let (_, second, _) = fake.asked.lock().unwrap().last().cloned().unwrap();
+        assert!(second != first && second.len() == 32, "a fresh id per turn");
     }
 
-    /// #EXP-2804: the person's Esc on their screen ends the run's yes: its
-    /// calls go back to its space, the desktop forgets the yes, and the next
-    /// switch asks again. The tray's Stop (a parked session's refusal)
-    /// does the same.
+    /// #EXP-2804: the person's Esc on their screen ends the turn's yes: its
+    /// calls go back to its space, the desktop forgets the yes, and nothing
+    /// is asked again in that turn; the tray's Stop (a parked session's
+    /// refusal) does the same.
     #[test]
-    fn esc_and_the_trays_stop_end_the_yes() {
+    fn esc_and_the_trays_stop_end_the_yes_for_the_turn() {
         let (hosts, fake) = asked_by(crate::screen_run::tests::FakeConfirm::answering(vec![Answer::Allowed, Answer::Allowed]));
         let space = hosts.admit_space("s1");
         hosts.call("s1", "EXP-1", "use_screen", to_person());
@@ -1814,16 +1929,23 @@ mod tests {
         person.abort();
         hosts.settle_escapes();
         assert_eq!(hosts.of("s1").unwrap().target, space);
-        assert_eq!(fake.ended.lock().unwrap().as_slice(), ["s1"]);
+        assert_eq!(fake.ended.lock().unwrap().len(), 1);
+        rested(&hosts);
+        assert_eq!(text(&hosts.call("s1", "EXP-1", "use_screen", to_person())), screen_run::ENDED_THIS_TURN);
+        assert_eq!(asked(&fake), 1, "not asked again in the turn");
         hosts.turn_started("s1");
-        assert_eq!(text(&hosts.call("s1", "EXP-1", "use_screen", to_person())), screen_run::ON_PERSON);
-        assert_eq!(fake.asked.lock().unwrap().len(), 2, "asked again after the Esc");
+        assert!(text(&hosts.call("s1", "EXP-1", "use_screen", to_person())).contains("too recently"), "the session waits after an Esc");
 
         assert!(stopped_by_tray(&tools::error("eDE (/run/x.sock): conflict: stopped by user: the person pressed Stop")));
         assert!(!stopped_by_tray(&tools::error("The person's screen is locked.")));
+        hosts.backoff.lock().unwrap().clear();
+        rested(&hosts);
+        hosts.call("s1", "EXP-1", "use_screen", to_person());
+        assert_eq!(hosts.of("s1").unwrap().target, Target::Person);
         hosts.drop_screen("s1");
         assert_eq!(hosts.of("s1").unwrap().target, space);
         assert_eq!(fake.ended.lock().unwrap().len(), 2);
+        assert_eq!(text(&hosts.call("s1", "EXP-1", "use_screen", to_person())), screen_run::ENDED_THIS_TURN);
     }
 
     /// #EXP-2804: the run's end closes a prompt still waiting (no yes is
@@ -1842,7 +1964,7 @@ mod tests {
             std::thread::spawn(move || hosts.call("s1", "EXP-1", "use_screen", json!({ "screen": "person" })))
         };
         let wait_asked = |count: usize| {
-            while fake.asked.lock().unwrap().len() < count {
+            while asked(&fake) < count {
                 std::thread::sleep(Duration::from_millis(5));
             }
         };
@@ -1852,6 +1974,7 @@ mod tests {
         assert!(text(&second).contains("another Exponential Desktop prompt is open"), "{second}");
         hosts.turn_cancelled("s1");
         assert_eq!(text(&first.join().unwrap()), CANCELLED);
+        rested(&hosts);
         let again = asking(&hosts);
         wait_asked(2);
         ToolHost::end(&*hosts, "s1");
@@ -1864,15 +1987,23 @@ mod tests {
         assert!(hosts.host(Target::Person).admitted("s2"));
         ToolHost::end(&hosts, "s2");
         assert!(!hosts.host(Target::Person).admitted("s2"), "its grant on the person's screen ends with it");
-        assert_eq!(fake.ended.lock().unwrap().as_slice(), ["s2"]);
+        assert_eq!(fake.ended.lock().unwrap().len(), 1);
         assert_eq!(hosts.call("s2", "EXP-2", "use_screen", to_person())["content"][0]["text"], ENDED);
+
+        // The switch going off ends every yes.
+        let (hosts, fake) = asked_by(crate::screen_run::tests::FakeConfirm::answering(vec![Answer::Allowed]));
+        hosts.admit_space("s3");
+        hosts.call("s3", "EXP-3", "use_screen", to_person());
+        hosts.shutdown();
+        assert_eq!(fake.ended.lock().unwrap().len(), 1);
     }
 
     /// #EXP-2804 (#EXP-2805 route B): a run the launch placed on the
     /// person's screen is asked for too, before its first call reaches it,
     /// however it was started; a no answers before any backend opens. A new
-    /// grant of the session is a new run: an earlier yes is gone. Where no
-    /// desktop asks (X11, macOS, Windows) nothing changes.
+    /// grant of the session is a new run: an earlier yes is gone. Nothing on
+    /// this host asks twice within a few seconds. Where no desktop asks
+    /// (X11, macOS, Windows) nothing changes.
     #[test]
     fn a_run_placed_on_the_persons_screen_is_asked_before_its_first_call() {
         let (hosts, fake) = asked_by(crate::screen_run::tests::FakeConfirm::answering(vec![Answer::Declined, Answer::Allowed]));
@@ -1881,18 +2012,20 @@ mod tests {
         assert_eq!(text(&refused), screen_run::DECLINED);
         assert_eq!(text(&hosts.call("p1", "EXP-1", "use_screen", json!({ "screen": "space" }))), NO_SPACE_OF_ITS_OWN);
         hosts.admit("p2", Target::Person);
+        assert!(text(&hosts.person_gate("p2", "EXP-2").unwrap()).contains("too recently"), "the host's pause between questions");
+        rested(&hosts);
         assert!(hosts.person_gate("p2", "EXP-2").is_none(), "allowed");
         assert!(hosts.person_gate("p2", "EXP-2").is_none());
-        assert_eq!(fake.asked.lock().unwrap().len(), 2, "asked once per run");
+        assert_eq!(asked(&fake), 2, "asked once per turn");
         hosts.admit("p2", Target::Person);
-        assert_eq!(fake.ended.lock().unwrap().as_slice(), ["p2"], "a new grant ends the earlier run's yes");
+        assert_eq!(fake.ended.lock().unwrap().len(), 1, "a new grant ends the earlier run's yes");
         assert!(hosts.screens.lock().unwrap().get("p2").is_none());
 
         let elsewhere = crate::screen_run::tests::FakeConfirm::default();
         let (hosts, fake) = asked_by(elsewhere);
         hosts.admit("p3", Target::Person);
         assert!(hosts.person_gate("p3", "EXP-3").is_none());
-        assert!(fake.asked.lock().unwrap().is_empty());
+        assert_eq!(asked(&fake), 0);
         hosts.admit_space("s3");
         assert!(text(&hosts.call("s3", "EXP-3", "use_screen", to_person())).contains("could not be asked"), "never the screen without a prompt");
     }

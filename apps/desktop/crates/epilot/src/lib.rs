@@ -498,6 +498,16 @@ pub fn grant_space(session_id: &str, label: &str, had_space: bool) -> Result<Gra
     Ok(Grant { url: live.server.url().to_string(), token: live.server.grant(&id, label).into() })
 }
 
+/// #EXP-2804: who started `session_id`'s run, from its row (an app, a team
+/// agent, another session, the person's account): the per-run prompt for
+/// the person's screen says it, so a queued run never reads as theirs.
+/// `persons_own` = the person's own account started it (no app, team
+/// agent, other session or trigger): only such a run's yes may carry over
+/// to the chat's next turn.
+pub fn set_run_origin(session_id: &str, origin: &str, persons_own: bool) {
+    screen_run::set_origin(session_id, origin, persons_own);
+}
+
 /// The run ended: its token is dead, its call in flight stopped (this waits
 /// for it to return, [`host::Host::end`]), its abort state gone, the lock
 /// released when it was the last user. A person run's desktop grant is
@@ -533,6 +543,10 @@ pub fn turn_cancelled(session_id: &str) {
 /// the session's busy flag, which a background task keeps on for hours):
 /// its kept space may give way from now on.
 pub fn turn_ended(session_id: &str) {
+    // #EXP-2804: the turn's yes for the person's screen ends with it.
+    if let Some(Ok(live)) = LIVE.get() {
+        live.host.turn_ended(session_id);
+    }
     backend::turn(session_id, false);
 }
 

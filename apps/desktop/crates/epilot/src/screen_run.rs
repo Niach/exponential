@@ -34,6 +34,10 @@ pub(crate) enum Answer {
     Cancelled,
     /// No prompt could be raised (an older eDE, no connection): why.
     Unavailable(String),
+    /// Not asked: the person was asked too recently (seconds to wait).
+    Later(u64),
+    /// Not asked: this turn's access ended (Esc, Stop, no answer).
+    Closed,
 }
 
 /// Who asks the person ([`Desktop`]; a stand-in in tests).
@@ -41,12 +45,18 @@ pub(crate) trait Confirm: Send + Sync {
     /// Whether a run needs the person's yes before it reaches their screen
     /// here (Exponential Desktop).
     fn needed(&self) -> bool;
-    /// Ask the person whether `session` (`summary` = what the banner calls
+    /// Ask the person whether `session`'s run `run` (a fresh, unguessable
+    /// id per turn; `summary` = what the banner calls it and who started
     /// it) may see and control their screen; blocks until they answer or
     /// `cancelled` says so.
-    fn ask(&self, session: &str, summary: &str, cancelled: &dyn Fn() -> bool) -> Answer;
-    /// The run's yes ends (its end, Esc, Stop): the desktop drops it too.
-    fn end(&self, session: &str);
+    /// `continues` = the previous turn's id whose yes the desktop parked
+    /// ([`carries_over`]): it may answer yes without a prompt.
+    fn ask(&self, session: &str, run: &str, summary: &str, continues: Option<&str>, cancelled: &dyn Fn() -> bool) -> Answer;
+    /// The run's yes ends (its turn's or its own end, Esc, Stop, the
+    /// switch going off): the desktop drops it too. `keep` = only the
+    /// turn ended and the chat may go on: the desktop ends the turn's
+    /// grants and parks the yes for a while ([`carries_over`]).
+    fn end(&self, session: &str, run: &str, keep: bool);
 }
 
 /// This machine's desktop.
@@ -57,13 +67,56 @@ impl Confirm for Desktop {
         crate::backend::confirms_screen_runs()
     }
 
-    fn ask(&self, session: &str, summary: &str, cancelled: &dyn Fn() -> bool) -> Answer {
-        crate::backend::confirm_screen_run(session, summary, cancelled)
+    fn ask(&self, session: &str, run: &str, summary: &str, continues: Option<&str>, cancelled: &dyn Fn() -> bool) -> Answer {
+        crate::backend::confirm_screen_run(session, run, summary, continues, cancelled)
     }
 
-    fn end(&self, session: &str) {
-        crate::backend::end_screen_run(session);
+    fn end(&self, session: &str, run: &str, keep: bool) {
+        crate::backend::end_screen_run(session, run, keep);
     }
+}
+
+/// Who started each session's run, as the launcher knows it from the
+/// session's own row (never from its text): the prompt says it, so a run
+/// someone else queued never reads as the person's own.
+/// The flag: the person's own account started it (no app, agent, other
+/// session or trigger).
+static ORIGINS: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<String, (String, bool)>>> = std::sync::LazyLock::new(Default::default);
+
+/// [`crate::set_run_origin`].
+pub(crate) fn set_origin(session: &str, origin: &str, persons_own: bool) {
+    ORIGINS.lock().unwrap_or_else(|p| p.into_inner()).insert(session.to_string(), (origin.to_string(), persons_own));
+}
+
+/// What the prompt names the run: its label and who started it.
+pub(crate) fn summary(session: &str, label: &str) -> String {
+    let origin = ORIGINS.lock().unwrap_or_else(|p| p.into_inner()).get(session).map(|(origin, _)| origin.clone());
+    match origin {
+        Some(origin) if !origin.trim().is_empty() => format!("{label} · {origin}"),
+        _ => format!("{label} · {UNKNOWN_ORIGIN}"),
+    }
+}
+
+/// A run whose start this host does not know.
+pub(crate) const UNKNOWN_ORIGIN: &str = "started by someone this computer cannot name";
+
+/// #EXP-2804: whether the yes carries over to the chat's next turn (the
+/// desktop keeps it parked a short while and answers the next turn's
+/// question without a prompt only while it saw the person's own input:
+/// both windows are eDE's). On until eDE's carry-over ships: every turn
+/// asks.
+pub(crate) const CARRY_OVER: bool = false;
+
+/// #EXP-2804: the scope of a yes, the one policy: a turn's yes may carry
+/// over only for a run the person's own account started; an app's, a team
+/// agent's, another session's or a trigger's turn always asks.
+pub(crate) fn carries_over(session: &str) -> bool {
+    CARRY_OVER && ORIGINS.lock().unwrap_or_else(|p| p.into_inner()).get(session).is_some_and(|(_, own)| *own)
+}
+
+/// A fresh, unguessable id for one turn's question.
+pub(crate) fn run_id() -> String {
+    uuid::Uuid::new_v4().simple().to_string()
 }
 
 /// What a person-screen call or `use_screen` answers for `answer` (not
@@ -77,17 +130,22 @@ pub(crate) fn refusal(answer: &Answer) -> String {
         Answer::Timeout => "The person did not answer the prompt for their screen. Nothing was done; tell them in the chat to look for it, then try again.".to_string(),
         Answer::Cancelled => crate::host::CANCELLED.to_string(),
         Answer::Unavailable(why) => format!("The person could not be asked for their screen: {why}. Nothing was done."),
+        Answer::Closed => ENDED_THIS_TURN.to_string(),
+        Answer::Later(seconds) => format!("The person was asked for their screen too recently. Nothing was done; ask them in the chat, or try again in {seconds} s."),
     }
 }
 
 /// A no, now or earlier in this run.
-pub(crate) const DECLINED: &str = "The person did not allow this run on their screen. Nothing was done, and they will not be asked again in this run: keep to your agent space, or tell them what you need.";
+pub(crate) const DECLINED: &str = "The person did not allow this run on their screen. Nothing was done, and they will not be asked again in this turn: keep to your agent space, or tell them what you need.";
+
+/// After the person's Esc or the tray's Stop, or a prompt nobody answered.
+pub(crate) const ENDED_THIS_TURN: &str = "The person's screen is closed to this run for the rest of this turn (they pressed Esc or Stop, or did not answer). Nothing was done; tell them what you need.";
 
 /// "Agent space only": refused before anything is asked.
 pub(crate) const SPACE_ONLY: &str = "This device's Work screen is set to Agent space only: no run works on the person's screen here, and nothing was asked. Keep working in your agent space; only the person can change that setting.";
 
 /// What a space run reads once allowed.
-pub(crate) const ON_PERSON: &str = "You now work on the person's own screen, for this run only. Every coordinate is in your next screenshot's pixels, so take one first. Their keyboard and pointer are held only while you act; Esc gives them back and ends your access to their screen. Call use_screen with screen \"space\" to go back to your agent space; launch_app works only there.";
+pub(crate) const ON_PERSON: &str = "You now work on the person's own screen, for this turn only. Every coordinate is in your next screenshot's pixels, so take one first. Their keyboard and pointer are held only while you act; Esc gives them back and ends your access to their screen. Call use_screen with screen \"space\" to go back to your agent space; launch_app works only there.";
 
 /// What a space run reads back in its space.
 pub(crate) const IN_SPACE: &str = "You work in your agent space again. Take a screenshot before you act.";
@@ -113,8 +171,10 @@ pub(crate) mod tests {
     pub(crate) struct FakeConfirm {
         pub needed: bool,
         pub answers: Mutex<Vec<Answer>>,
-        pub asked: Mutex<Vec<(String, String)>>,
-        pub ended: Mutex<Vec<String>>,
+        pub asked: Mutex<Vec<(String, String, String)>>,
+        pub ended: Mutex<Vec<(String, String)>>,
+        pub continued: Mutex<Vec<Option<String>>>,
+        pub kept: Mutex<Vec<bool>>,
         /// Ask waits until `cancelled` says so (a prompt nobody answers).
         pub hang: bool,
     }
@@ -130,8 +190,9 @@ pub(crate) mod tests {
             self.needed
         }
 
-        fn ask(&self, session: &str, summary: &str, cancelled: &dyn Fn() -> bool) -> Answer {
-            self.asked.lock().unwrap().push((session.to_string(), summary.to_string()));
+        fn ask(&self, session: &str, run: &str, summary: &str, continues: Option<&str>, cancelled: &dyn Fn() -> bool) -> Answer {
+            self.asked.lock().unwrap().push((session.to_string(), run.to_string(), summary.to_string()));
+            self.continued.lock().unwrap().push(continues.map(str::to_string));
             if self.hang {
                 while !cancelled() {
                     std::thread::sleep(std::time::Duration::from_millis(5));
@@ -142,16 +203,29 @@ pub(crate) mod tests {
             if answers.is_empty() { Answer::Declined } else { answers.remove(0) }
         }
 
-        fn end(&self, session: &str) {
-            self.ended.lock().unwrap().push(session.to_string());
+        fn end(&self, session: &str, run: &str, keep: bool) {
+            self.ended.lock().unwrap().push((session.to_string(), run.to_string()));
+            self.kept.lock().unwrap().push(keep);
         }
     }
 
     #[test]
     fn every_refusal_says_nothing_was_done() {
-        for answer in [Answer::Declined, Answer::Busy, Answer::Locked, Answer::Timeout, Answer::Unavailable("update eDE".into())] {
+        for answer in [Answer::Declined, Answer::Busy, Answer::Locked, Answer::Timeout, Answer::Unavailable("update eDE".into()), Answer::Later(9)] {
             assert!(refusal(&answer).contains("Nothing was done"), "{answer:?}");
         }
         assert!(SPACE_ONLY.contains("nothing was asked"));
+    }
+
+    /// #EXP-2804 (review 5): the prompt names who started the run, from
+    /// the row's facts; an unknown start says so, never nothing.
+    #[test]
+    fn the_summary_says_who_started_the_run() {
+        assert_eq!(summary("origin-unknown", "EXP-1"), format!("EXP-1 · {UNKNOWN_ORIGIN}"));
+        set_origin("origin-agent", "queued by a team agent", false);
+        assert!(!carries_over("origin-agent") && !carries_over("origin-unknown"), "never for a run the person did not start");
+        assert_eq!(summary("origin-agent", "Book a table"), "Book a table · queued by a team agent");
+        let (a, b) = (run_id(), run_id());
+        assert!(a != b && a.len() == 32, "{a}");
     }
 }
