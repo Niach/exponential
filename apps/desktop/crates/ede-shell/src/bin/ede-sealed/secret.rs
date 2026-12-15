@@ -7,24 +7,41 @@
 //! this process with (fd 3). Without that channel, or with one the
 //! compositor did not make for a secret prompt, nothing shows and the
 //! process exits 3. The request and the answer never pass argv, the
-//! environment, stdout or a file (`ede_protocol::secret`).
+//! environment, stdout or a file.
+//!
+//! **What it shows is the policy's prompt and nothing else** (review S4):
+//! the frame, its checks, its digest and the answer are
+//! `ede_secrets::sealed`'s. The sentences are composed here from the
+//! prompt's enums; every name is the policy's own escaped text, refused
+//! (exit 4, nothing shown) when it fails the display rule or its cap,
+//! never cut or stripped (S2), and stands in a paragraph of its own,
+//! isolated left to right ([`iso`]): right-to-left letters reorder nothing
+//! around them. A fill names the field from the prompt and the space and
+//! window as the COMPOSITOR knows them (`secret_fill_target`, S5).
 //!
 //! What no other process of the person reaches here:
 //!
 //! - its memory, descriptors and `/proc` files: `PR_SET_DUMPABLE 0` is the
-//!   first thing `main` does in this mode, and no crash monitor runs;
-//! - its widgets: no AccessKit adapter (`Application::new_inaccessible`),
-//!   so nothing on the accessibility bus reads its text or presses a
-//!   button by `DoAction`;
-//! - an allowing press by anything but the person's hands: an app-wide
-//!   keystroke interceptor ([`guard_keys`], ahead of every binding) lets
-//!   Tab, Shift+Tab and Enter through only once the prompt is armed
-//!   ([`armed`]) and Enter only after the person's own Tab moved the focus
-//!   (nothing is focused when it appears); Space never; Escape denies or
-//!   cancels. An allowing press counts only within [`CLICK_COUNTS`] of the
-//!   person's click or such an Enter ([`answered_by_person`]). The
+//!   first thing `main` does in this mode; the installed binary is mode
+//!   0711, so the kernel never makes it dumpable at exec (S9); no crash
+//!   monitor, no Sentry (S8); a log filter fixed in code (S1);
+//! - its widgets: a screen reader reads them (#EDE-322: who asks, the
+//!   operation, the item's name, the destination; the password field as a
+//!   "password text" with no text, never a value), but nothing on the
+//!   accessibility bus acts on them (`gpui_linux::refuse_accessibility_actions`,
+//!   every mode);
+//! - a press it did not mean (S6) or nobody's hands made (#EDE-322): no
+//!   allowing press counts before the prompt is [`armed`] ([`ARMED_AFTER`]
+//!   after it showed). Then it counts as the person's
+//!   ([`answered_by_person`]) after their click into the card (the
+//!   pointer moved inside it since it showed, the click within
+//!   [`CLICK_COUNTS`]), or, on the approval (as on consent and the share
+//!   chooser), after their Enter on a focus they moved with their own Tab:
+//!   an app-wide keystroke interceptor ([`guard_keys`], ahead of every
+//!   binding) lets Tab, Shift+Tab and Enter through only then, nothing is
+//!   focused when it appears, Space never; Escape declines or cancels. The
 //!   compositor refuses driven input on it and drops virtual devices'
-//!   events while it is up, so both come from real hardware (#EDE-322).
+//!   events while it is up, so both come from the person's hardware.
 //!
 //! One request per prompt: the asker starts one for each (its `position`
 //! says "1 of 3"); once shown, nothing the asker sends changes it (more
@@ -43,55 +60,45 @@ use std::{
     time::{Duration, Instant},
 };
 
-use ede_protocol::secret::{self, Answer, Approve, Choice, ConsumerKind, Destination, Password, PromptKind};
+use ede_protocol::secret::PromptKind;
+use ede_secrets::{
+    grants::Holder,
+    policy::{shown_text, Change, Destination, DestinationKind, Operation, Readable, Scope, Setting, ShownItem},
+    sealed::{self, AnswerChoice, PasswordFrame, Position, PromptAnswer, ShownConsumer, ShownPrompt, ShownSubject},
+};
 use gpui::App;
 use serde_json::{json, Value};
 
 use super::{control, open, run_on, Act, SECRET, SECRET_PASSWORD};
 
 thread_local! {
+    static SHOWN: Cell<Option<Instant>> = const { Cell::new(None) };
+    static ASKED: Cell<bool> = const { Cell::new(false) };
     static CLICKED: Cell<Option<Instant>> = const { Cell::new(None) };
-    /// When the prompt drew its first frame ([`note_drawn`]).
-    static OPENED: Cell<Option<Instant>> = const { Cell::new(None) };
-    /// The person's own Tab moved the focus, once armed.
+    static FIRST_AT: Cell<Option<(f32, f32)>> = const { Cell::new(None) };
+    static MOVED: Cell<bool> = const { Cell::new(false) };
+    /// #EDE-322: the person's own Tab moved the focus, once armed.
     static TABBED: Cell<bool> = const { Cell::new(false) };
-    /// The person's Enter on the focus they moved, once armed.
+    /// #EDE-322: the person's Enter on the focus they moved, once armed.
     static KEYED: Cell<Option<Instant>> = const { Cell::new(None) };
-}
-
-/// #EDE-322: how long after it opens a press-kind prompt takes no Tab or
-/// Enter (someone typing when it appears must not Tab+Enter into Allow).
-/// The click's arming delay (#253) is to be this same constant.
-pub const ARMING: Duration = Duration::from_millis(700);
-
-/// The prompt drew its first frame: the arming delay starts. (#253's
-/// rework has its own `note_drawn`; one of the two goes at the merge.)
-pub fn note_drawn() {
-    OPENED.with(|o| {
-        if o.get().is_none() {
-            o.set(Some(Instant::now()));
-        }
-    });
-}
-
-pub fn drawn() -> bool {
-    OPENED.with(|o| o.get().is_some())
-}
-
-/// Is this prompt armed? Today: [`ARMING`] has passed since it opened. The
-/// one place a reserved "arm" key would be required too, if decided.
-pub fn armed() -> bool {
-    OPENED.with(|o| o.get().is_some_and(|at| at.elapsed() >= ARMING))
-}
-
-/// An allowing press is the person's: right after their click, or after
-/// their Enter on a focus they moved with their own Tab.
-pub fn answered_by_person() -> bool {
-    clicked_lately() || KEYED.with(|k| k.get().is_some_and(|at| at.elapsed() < CLICK_COUNTS))
 }
 
 /// An allowing press counts only this soon after the person's click.
 pub const CLICK_COUNTS: Duration = Duration::from_millis(1500);
+
+/// Review S6: no allowing press counts this soon after the prompt showed
+/// (an agent picks the moment a request appears, under a click the person
+/// was about to make).
+pub const ARMED_AFTER: Duration = Duration::from_millis(700);
+
+/// The prompt's surface is being drawn: the clock starts at the frame
+/// after its first, once that one is on the screen (the compositor's
+/// frame callback), not when it is laid out.
+pub fn note_drawn(window: &mut gpui::Window) {
+    if !ASKED.with(|a| a.replace(true)) {
+        window.on_next_frame(|_, _| SHOWN.with(|s| s.set(Some(Instant::now()))));
+    }
+}
 
 /// A mouse button went down in a sealed surface (the person's: the
 /// compositor refuses agents' pointers on it).
@@ -99,17 +106,64 @@ pub fn note_click() {
     CLICKED.with(|c| c.set(Some(Instant::now())));
 }
 
-pub fn clicked_lately() -> bool {
-    CLICKED.with(|c| c.get().is_some_and(|at| at.elapsed() < CLICK_COUNTS))
+/// The pointer is at `at`, `inside` the card or not. The first position
+/// is where it already was when the prompt came up (an enter, no move).
+pub fn note_move(at: (f32, f32), inside: bool) {
+    let first = FIRST_AT.with(|f| {
+        let first = f.get();
+        if first.is_none() {
+            f.set(Some(at));
+        }
+        first
+    });
+    if first.is_some_and(|first| first != at) && inside {
+        MOVED.with(|m| m.set(true));
+    }
 }
 
-/// Ends the prompt at once: what is queued for GlitchTip goes first, then
-/// `_exit` (no exit handlers or thread-local destructors run under gpui's
-/// borrowed state; a plain `exit` from inside it aborted on one).
+/// #EDE-322: is this prompt armed? Today: [`ARMED_AFTER`] has passed since
+/// it showed. The one place a reserved "arm" key would be required too, if
+/// that is decided; clicks and keys both wait for it.
+pub fn armed() -> bool {
+    SHOWN.with(Cell::get).is_some_and(|shown| shown.elapsed() >= ARMED_AFTER)
+}
+
+/// Whether a click now is the person's: armed, moved, clicked after it.
+fn clicked_by_person() -> bool {
+    let shown = SHOWN.with(Cell::get);
+    let ready = armed();
+    let moved = MOVED.with(Cell::get);
+    let clicked = shown.is_some_and(|shown| CLICKED.with(Cell::get).is_some_and(|at| at.elapsed() < CLICK_COUNTS && at >= shown + ARMED_AFTER));
+    if !(ready && moved && clicked) {
+        tracing::warn!(shown = shown.is_some(), ready, moved, clicked, "the prompt is not armed for an allowing click");
+    }
+    ready && moved && clicked
+}
+
+/// #EDE-322: whether an allowing press now is the person's: their click
+/// ([`clicked_by_person`]) or their Enter on a focus they moved with their
+/// own Tab, both once armed ([`guard_keys`]).
+pub fn answered_by_person() -> bool {
+    KEYED.with(Cell::get).is_some_and(|at| at.elapsed() < CLICK_COUNTS) || clicked_by_person()
+}
+
+/// Ends the prompt at once: `_exit` (no exit handlers or thread-local
+/// destructors run under gpui's borrowed state; a plain `exit` from inside
+/// it aborted on one). Nothing is reported anywhere.
 pub fn leave(code: i32) -> ! {
-    ede_observability::flush();
     // Safety: ends this process; nothing after it runs.
     unsafe { libc::_exit(code) }
+}
+
+/// Review S1: the log, its filter fixed here and never from the
+/// environment: this program's own lines from INFO, every dependency's
+/// from WARN, to stderr (the helpers' journal stream). No trace or debug
+/// of any dependency, ever: a text shaper's trace line held the password.
+pub fn init_log() {
+    use tracing_subscriber::{filter::Targets, layer::SubscriberExt, util::SubscriberInitExt, Layer};
+    let filter = Targets::new().with_default(tracing::Level::WARN).with_target("exponential_sealed", tracing::Level::INFO);
+    let fmt = tracing_subscriber::fmt::layer().with_writer(std::io::stderr).with_ansi(false).with_filter(filter);
+    let _ = tracing_subscriber::registry().with(fmt).try_init();
 }
 
 pub fn run() {
@@ -133,7 +187,8 @@ pub fn run() {
     };
     tracing::info!(?kind, "the compositor's secret prompt took its request");
     let stream = UnixStream::from(fd);
-    let app = gpui::Application::new_inaccessible(gpui_platform::current_platform(false));
+    // #EDE-322: read by a screen reader, acted on by nothing on the bus.
+    let app = gpui_platform::application();
     match kind {
         PromptKind::Approve => approve(stream, app),
         PromptKind::Password => password(stream, app),
@@ -143,8 +198,8 @@ pub fn run() {
 /// The prompt's keys. Escape sends `escape()`. A press-kind prompt
 /// (`press`: consent, the share chooser, the approval; #EDE-322): once
 /// [`armed`], the person's Tab and Shift+Tab move the focus (Deny before
-/// Allow) and their Enter presses the focused button; Space and anything
-/// before that reach nothing. A password prompt (`press` = false): Space
+/// Allow) and their Enter presses the focused button; Space, and anything
+/// before that, reach nothing. A password prompt (`press` = false): Space
 /// is typed; Enter and Tab reach nothing.
 pub fn guard_keys(cx: &mut App, acts: mpsc::Sender<Act>, escape: fn() -> Act, press: bool) {
     cx.intercept_keystrokes(move |event, _, cx| match event.keystroke.key.as_str() {
@@ -161,8 +216,9 @@ pub fn guard_keys(cx: &mut App, acts: mpsc::Sender<Act>, escape: fn() -> Act, pr
     .detach();
 }
 
-fn deny() -> Act {
-    Act::Call { name: "sealed_answer".into(), args: json!({"choice": "deny"}) }
+/// Escape on an approval: its Deny, or a change's Refuse.
+fn decline() -> Act {
+    Act::Call { name: "sealed_answer".into(), args: json!({"choice": "decline"}) }
 }
 
 fn cancel() -> Act {
@@ -180,27 +236,42 @@ fn watch_gone(mut stream: UnixStream, gone: Arc<AtomicBool>) {
 }
 
 /// The one request this prompt shows, read before anything is drawn.
-fn request<T: serde::de::DeserializeOwned>(stream: &mut UnixStream) -> T {
-    match secret::read_frame(stream) {
-        Ok(Some(bytes)) => match serde_json::from_slice::<T>(&bytes) {
-            Ok(request) => request,
-            Err(_) => {
-                eprintln!("exponential-sealed secret: a request it cannot read; nothing is shown");
-                leave(4);
-            }
-        },
-        // The asker went before it asked.
-        _ => leave(0),
+fn request(stream: &mut UnixStream) -> Vec<u8> {
+    match sealed::read_frame(stream) {
+        Ok(Some(bytes)) => bytes,
+        Ok(None) => leave(0),
+        Err(_) => {
+            eprintln!("exponential-sealed secret: a request it cannot read; nothing is shown");
+            leave(4);
+        }
     }
 }
 
+fn refused(why: sealed::Refusal) -> ! {
+    tracing::error!(%why, "a secret request was refused before anything showed");
+    eprintln!("exponential-sealed secret: a request it must not show: {why}");
+    leave(4);
+}
+
+/// What the compositor knows of the space a fill types into (raw).
+pub struct FillTarget {
+    pub space: String,
+    pub session: String,
+    pub window: Option<String>,
+}
+
 fn approve(mut stream: UnixStream, app: gpui::Application) {
-    let request: Approve = request(&mut stream);
-    if let Some(why) = request.refused() {
-        tracing::error!("a secret request was refused before anything showed");
-        eprintln!("exponential-sealed secret: a request it must not show: {why}");
-        leave(4);
-    }
+    let (prompt, position) = ShownPrompt::from_frame(&request(&mut stream)).unwrap_or_else(|why| refused(why));
+    let target = match &prompt.subject {
+        ShownSubject::Use { destination: Destination::Fill { space, .. }, .. } => match control::with(|c| c.secret_fill_target(*space), || Err(ede_protocol::Error::Protocol("no channel".into()))) {
+            Ok((space, session, window)) => Some(FillTarget { space, session, window }),
+            // A fill into a space the compositor does not have.
+            Err(_) => refused(sealed::Refusal::Inconsistent),
+        },
+        _ => None,
+    };
+    let offered = prompt.offered();
+    let data = approve_data(&prompt, position, target.as_ref());
     let gone = Arc::new(AtomicBool::new(false));
     match stream.try_clone() {
         Ok(reader) => watch_gone(reader, gone.clone()),
@@ -209,8 +280,8 @@ fn approve(mut stream: UnixStream, app: gpui::Application) {
     let mut writer = stream;
     run_on(app, move |cx| {
         let (acts_tx, acts) = mpsc::channel::<Act>();
-        guard_keys(cx, acts_tx.clone(), deny, true);
-        let Some(_open) = open(SECRET, approve_data(&request), acts_tx, None, cx) else { leave(1) };
+        guard_keys(cx, acts_tx.clone(), decline, true);
+        let Some(_open) = open(SECRET, data, acts_tx, None, cx) else { leave(1) };
         tracing::info!("a secret request shows");
         cx.spawn(async move |cx| loop {
             if gone.load(Ordering::SeqCst) {
@@ -222,16 +293,22 @@ fn approve(mut stream: UnixStream, app: gpui::Application) {
                 if name != "sealed_answer" {
                     continue;
                 }
-                let choice = serde_json::from_value::<Choice>(args["choice"].clone()).unwrap_or(Choice::Deny);
-                if !choice.offered(&request) {
+                let choice = match args["choice"].as_str() {
+                    Some("decline") => offered[0],
+                    _ => match serde_json::from_value::<AnswerChoice>(args["choice"].clone()) {
+                        Ok(choice) => choice,
+                        Err(_) => continue,
+                    },
+                };
+                if !offered.contains(&choice) {
                     continue;
                 }
-                if choice != Choice::Deny && !answered_by_person() {
-                    tracing::warn!("an allowing press without the person's click or keys was ignored");
+                if !choice.declines() && !answered_by_person() {
+                    tracing::warn!("an allowing press before the prompt was armed, or without the person's click, was ignored");
                     continue;
                 }
-                let answer = Answer { ticket: request.ticket.clone(), digest: secret::digest(&request), choice };
-                let written = secret::write_json(&mut writer, &answer);
+                let answer = PromptAnswer { ticket: prompt.ticket, digest: prompt.compute_digest(), choice };
+                let written = serde_json::to_vec(&answer).map_err(std::io::Error::other).and_then(|bytes| sealed::write_frame(&mut writer, &bytes));
                 leave(if written.is_ok() { 0 } else { 1 });
             }
             cx.background_executor().timer(Duration::from_millis(50)).await;
@@ -241,11 +318,7 @@ fn approve(mut stream: UnixStream, app: gpui::Application) {
 }
 
 fn password(mut stream: UnixStream, app: gpui::Application) {
-    let request: Password = request(&mut stream);
-    if request.ticket.is_empty() {
-        eprintln!("exponential-sealed secret: a request it cannot read; nothing is shown");
-        leave(4);
-    }
+    let (request, _) = PasswordFrame::from_frame(&request(&mut stream)).unwrap_or_else(|why| refused(why));
     let gone = Arc::new(AtomicBool::new(false));
     match stream.try_clone() {
         Ok(reader) => watch_gone(reader, gone.clone()),
@@ -255,7 +328,7 @@ fn password(mut stream: UnixStream, app: gpui::Application) {
     run_on(app, move |cx| {
         let (acts_tx, acts) = mpsc::channel::<Act>();
         guard_keys(cx, acts_tx.clone(), cancel, false);
-        let Some(open) = open(SECRET_PASSWORD, json!({"file": shown(&request.file, 80)}), acts_tx, None, cx) else { leave(1) };
+        let Some(open) = open(SECRET_PASSWORD, password_data(&request), acts_tx, None, cx) else { leave(1) };
         cx.spawn(async move |cx| loop {
             if gone.load(Ordering::SeqCst) {
                 leave(0);
@@ -268,14 +341,14 @@ fn password(mut stream: UnixStream, app: gpui::Application) {
                     Act::Call { name, mut args } if name == "sealed_merge" => {
                         let typed = args["password"].take();
                         wipe(args);
-                        if !clicked_lately() {
+                        if !clicked_by_person() {
                             wipe(typed);
-                            tracing::warn!("a merge press without the person's click was ignored");
+                            tracing::warn!("a merge press before the prompt was armed, or without the person's click, was ignored");
                             continue;
                         }
                         let Value::String(typed) = typed else { continue };
                         let mut bytes = typed.into_bytes();
-                        let written = secret::write_frame(&mut writer, &bytes);
+                        let written = sealed::write_frame(&mut writer, &bytes);
                         bytes.fill(0);
                         drop(bytes);
                         cx.update(|cx| super::assign(&open, "/password", json!(""), cx));
@@ -290,7 +363,10 @@ fn password(mut stream: UnixStream, app: gpui::Application) {
     });
 }
 
-/// Zeroes every string in `value` before it is freed.
+/// Zeroes every string in `value` before it is freed. What it cannot
+/// reach (review S11): the copies gpui's text input and eUI's data model
+/// made while the person typed, freed unzeroed; the process is not
+/// dumpable and ends right after the answer.
 fn wipe(value: Value) {
     match value {
         Value::String(s) => s.into_bytes().fill(0),
@@ -300,116 +376,275 @@ fn wipe(value: Value) {
     }
 }
 
-/// `text` as one line the prompt may show: no control characters, no
-/// bidirectional or invisible formatting, at most `max` characters.
-pub fn shown(text: &str, max: usize) -> String {
-    let hidden = |c: char| c.is_control() || matches!(c, '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{2069}' | '\u{feff}' | '\u{061c}' | '\u{180e}');
-    let clean: Vec<char> = text.chars().map(|c| if c == '\n' || c == '\t' { ' ' } else { c }).filter(|c| !hidden(*c)).collect();
-    if clean.len() <= max {
-        return clean.into_iter().collect();
+/// `text` (already through the display rule) as a paragraph of its own,
+/// isolated left to right: its base direction is fixed, and right-to-left
+/// letters in it cannot move what stands around it (review S2).
+/// A run of more than [`BREAK_EVERY`] characters without a space (a hash,
+/// a long id) gets a zero-width break opportunity after each such stretch:
+/// it wraps inside the card instead of running past its edge, and nothing
+/// visible is added.
+pub fn iso(text: &str) -> String {
+    let mut out = String::from('\u{2066}');
+    let mut run = 0;
+    for c in text.chars() {
+        if run == BREAK_EVERY {
+            out.push('\u{200b}');
+            run = 0;
+        }
+        out.push(c);
+        run = if c == ' ' { 0 } else { run + 1 };
     }
-    clean[..max.saturating_sub(1)].iter().chain(['…'].iter()).collect()
+    out.push('\u{2069}');
+    out
 }
 
-/// The approval document's data for `request`.
-pub fn approve_data(request: &Approve) -> Value {
-    let kind = match request.consumer.kind {
-        ConsumerKind::Session => "Agent session",
-        ConsumerKind::Package => "App",
-        ConsumerKind::Person => "You",
+/// See [`iso`].
+const BREAK_EVERY: usize = 16;
+
+/// Who asks: the agent, the app, or nobody (the person).
+fn actor(consumer: &ShownConsumer) -> Option<&'static str> {
+    match consumer {
+        ShownConsumer::Session { .. } => Some("agent"),
+        ShownConsumer::Package { .. } => Some("app"),
+        ShownConsumer::Person => None,
+    }
+}
+
+fn holder_actor(holder: &Holder) -> Option<&'static str> {
+    match holder {
+        Holder::Session { .. } | Holder::AnySession => Some("agent"),
+        Holder::Package { .. } => Some("app"),
+        Holder::Person => None,
+    }
+}
+
+/// Review S11: worded by who will read it.
+fn readable_line(readable: Readable, actor: Option<&str>) -> String {
+    match (readable, actor) {
+        (Readable::Value, Some(a)) => format!("The {a} will be able to read this value"),
+        (Readable::Code, Some(a)) => format!("The {a} will be able to read one current code"),
+        _ => String::new(),
+    }
+}
+
+fn wants(operation: Operation) -> &'static str {
+    match operation {
+        Operation::UseLogin => "wants to use this login",
+        Operation::UseTotp => "wants a one-time code of this item",
+        Operation::UsePasskey => "wants to sign in with this passkey",
+        Operation::Sign => "wants to sign with this key",
+        Operation::Reveal => "wants to see this item's value",
+        Operation::GrantCreate | Operation::GrantRevoke | Operation::SettingChange => "wants to change the policy",
+    }
+}
+
+fn operation_word(operation: Operation) -> &'static str {
+    match operation {
+        Operation::UseLogin => "Login",
+        Operation::UseTotp => "One-time code",
+        Operation::UsePasskey => "Passkey",
+        Operation::Sign => "Signature",
+        Operation::Reveal => "Value",
+        Operation::GrantCreate | Operation::GrantRevoke | Operation::SettingChange => "Policy",
+    }
+}
+
+fn goes(destination: &Destination, actor: Option<&str>) -> &'static str {
+    match (destination, actor) {
+        (Destination::Pipe, Some("agent")) => "Handed to the agent",
+        (Destination::Pipe, Some(_)) => "Handed to the app",
+        (Destination::Pipe, None) => "Handed to you",
+        (Destination::Fill { .. }, _) => "Typed into a window",
+        (Destination::Clipboard, _) => "Copied to the clipboard",
+        (Destination::View, _) => "Shown to you",
+    }
+}
+
+fn goes_kind(kind: DestinationKind) -> &'static str {
+    match kind {
+        DestinationKind::Pipe => "Handed over",
+        DestinationKind::Fill => "Typed into a window",
+        DestinationKind::Clipboard => "Copied to the clipboard",
+        DestinationKind::View => "Shown to you",
+    }
+}
+
+/// The approval document's data for `prompt`.
+pub fn approve_data(prompt: &ShownPrompt, position: Option<Position>, target: Option<&FillTarget>) -> Value {
+    let mut lines: Vec<Value> = Vec::new();
+    let mut line = |label: &str, value: &str| {
+        let id = lines.len().to_string();
+        lines.push(json!({"id": id, "label": label, "value": iso(value)}));
     };
-    let destination = match (&request.destination, request.consumer.kind) {
-        (Destination::Agent, ConsumerKind::Session) => "To the agent".to_string(),
-        (Destination::Agent, ConsumerKind::Package) => "To the app".to_string(),
-        (Destination::Agent, ConsumerKind::Person) => "To you".to_string(),
-        (Destination::Space { space }, _) => format!("Typed into a window in space {space}"),
-        (Destination::Clipboard, _) => "To the clipboard".to_string(),
-    };
-    let position = request.position.filter(|p| p.of > 1).map(|p| format!("{} of {}", p.index, p.of)).unwrap_or_default();
-    let covers: Vec<Value> = request
-        .standing
-        .iter()
-        .flatten()
-        .enumerate()
-        .map(|(i, c)| {
-            let name = shown(&c.item.name, 60);
-            let label = match &c.slot {
-                Some(slot) => format!("{name} ({})", shown(slot, 30)),
-                None => name,
+    let (who, detail, ask, item, goes_text, readable) = match &prompt.subject {
+        ShownSubject::Use { consumer, item, operation, destination, readable, payload_sha256 } => {
+            let actor = actor(consumer);
+            let (who, detail) = match consumer {
+                ShownConsumer::Session { id } => ("Agent session".to_string(), iso(id)),
+                ShownConsumer::Package { id, hash } => (iso(id), iso(hash)),
+                ShownConsumer::Person => ("You".to_string(), String::new()),
             };
-            json!({"id": i.to_string(), "label": label, "backend": shown(&c.item.backend, 40)})
-        })
-        .collect();
+            if let Destination::Fill { field, .. } = destination {
+                line("Field", field);
+                if let Some(target) = target {
+                    // The compositor's texts, through the policy's display rule.
+                    line("Space", &shown_text(&target.space).0);
+                    line("Its session", &shown_text(&target.session).0);
+                    match &target.window {
+                        Some(window) => line("Window", &shown_text(window).0),
+                        None => line("Window", "No window has its keyboard"),
+                    }
+                }
+            }
+            if let Some(hash) = payload_sha256 {
+                line(if *operation == Operation::Sign { "Data to sign (SHA-256)" } else { "Request (SHA-256)" }, hash);
+            }
+            (who, detail, wants(*operation).to_string(), Some(item), goes(destination, actor).to_string(), readable_line(*readable, actor))
+        }
+        ShownSubject::Change { change, item, readable } => match change {
+            Change::SetSetting { scope, setting } => {
+                if let Scope::Folder { backend, path } = scope {
+                    line("Backend", &backend.0);
+                    for folder in path {
+                        line("Folder", folder);
+                    }
+                }
+                let setting = match setting {
+                    Some(Setting::Ask) => "Ask every time",
+                    Some(Setting::Never) => "Never",
+                    None => "As its folder says",
+                };
+                line("Setting", setting);
+                ("Keys".to_string(), String::new(), "asks to change a setting".to_string(), item.as_ref(), String::new(), String::new())
+            }
+            Change::CreateStanding { holder, operations, destination, field, .. } => {
+                match holder {
+                    Holder::AnySession => line("For", "Every agent session"),
+                    Holder::Session { id } => line("For the agent session", &id.0),
+                    Holder::Package { id, hash } => {
+                        line("For the app", id);
+                        line("At", hash);
+                    }
+                    Holder::Person => line("For", "You"),
+                }
+                let ops: Vec<&str> = operations.iter().map(|o| operation_word(*o)).collect();
+                line("Uses", &ops.join(", "));
+                if let Some(field) = field {
+                    line("Field", field);
+                }
+                let readable = readable.map(|r| readable_line(r, holder_actor(holder))).unwrap_or_default();
+                ("Keys".to_string(), String::new(), "asks to always allow".to_string(), item.as_ref(), goes_kind(*destination).to_string(), readable)
+            }
+        },
+    };
+    let offered = prompt.offered();
+    let offer = |c: AnswerChoice| offered.contains(&c);
+    let position = position.filter(|p| p.of > 1).map(|p| format!("{} of {}", p.index, p.of)).unwrap_or_default();
+    let shown_item = |i: Option<&ShownItem>| match i {
+        Some(i) => json!({"visible": true, "name": iso(&i.name), "backend": iso(&i.backend_name), "marked": i.marked}),
+        None => json!({"visible": false, "name": "", "backend": "", "marked": false}),
+    };
     json!({
-        "consumer": shown(&request.consumer.name, 60),
-        "consumerKind": kind,
+        "who": who,
+        "whoDetail": detail,
         "position": position,
-        "operation": shown(&request.operation, 240),
-        "itemName": request.item.as_ref().map(|i| shown(&i.name, 60)).unwrap_or_default(),
-        "itemBackend": request.item.as_ref().map(|i| shown(&i.backend, 40)).unwrap_or_default(),
-        "standing": request.is_standing(),
-        "covers": covers,
-        "destination": destination,
-        "readable": request.readable,
+        "ask": ask,
+        "item": shown_item(item),
+        "lines": lines,
+        "goes": goes_text,
+        "readable": readable,
+        "offer": {
+            "deny": offer(AnswerChoice::Deny),
+            "once": offer(AnswerChoice::Once),
+            "session": offer(AnswerChoice::Session),
+            "standing": offer(AnswerChoice::Standing),
+            "refuse": offer(AnswerChoice::Refuse),
+            "accept": offer(AnswerChoice::Accept),
+        },
     })
+}
+
+/// The password document's data: who asks (Keys, the sync keeper) and
+/// what for (review S11).
+pub fn password_data(request: &PasswordFrame) -> Value {
+    let purpose = match request.copies {
+        1 => "to merge 1 conflict copy".to_string(),
+        n => format!("to merge {n} conflict copies"),
+    };
+    json!({"who": "Keys", "file": iso(&request.file), "purpose": purpose, "password": ""})
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ede_protocol::secret::{Consumer, Covered, Item, Position};
+    use ede_secrets::policy::{Consumer, Digest, Nonce, Prompt, PromptSubject, TicketId, UnixTime};
 
-    pub fn request() -> Approve {
-        Approve {
-            ticket: "t-1".into(),
-            digest: String::new(),
-            consumer: Consumer { kind: ConsumerKind::Session, name: "Fix the login flow".into() },
-            operation: "Read the password \"Hetzner\"".into(),
-            item: Some(Item { name: "Hetzner".into(), backend: "Passwords.kdbx".into() }),
-            destination: Destination::Space { space: 2 },
-            readable: true,
-            standing: None,
-            position: Some(Position { index: 1, of: 3 }),
-        }
-        .sealed()
+    pub fn prompt(consumer: Consumer, destination: Destination) -> ShownPrompt {
+        let subject = PromptSubject::Use {
+            consumer,
+            item: ShownItem { backend: "vault".into(), backend_name: "Passwords.kdbx".into(), id: "e1".into(), name: "Hetzner".into(), marked: false },
+            operation: Operation::UseLogin,
+            destination,
+            readable: Readable::Value,
+            payload_sha256: None,
+        };
+        let mut p = Prompt { ticket: TicketId([1; 32]), subject, nonce: Nonce([2; 32]), expires: UnixTime(1), digest: Digest([0; 32]) };
+        p.digest = p.compute_digest();
+        ShownPrompt::from_frame(&sealed::approve_frame(&p, Some(Position { index: 1, of: 3 }))).unwrap().0
     }
 
-    #[test]
-    fn a_name_cannot_write_its_own_lines_into_the_prompt() {
-        assert_eq!(shown("Fix\nthe\u{202e}nigol\u{2066} flow\u{200b}", 60), "Fix thenigol flow");
-        assert_eq!(shown(&"a".repeat(70), 60).chars().count(), 60);
-        assert!(shown(&"a".repeat(70), 60).ends_with('…'));
+    fn session() -> Consumer {
+        Consumer::from_channel("session", Some("413560c9"), None).unwrap()
     }
 
     #[test]
     fn the_prompt_says_who_what_which_and_where() {
-        let data = approve_data(&request());
-        assert_eq!(data["consumer"], "Fix the login flow");
-        assert_eq!(data["consumerKind"], "Agent session");
+        let target = FillTarget { space: "space-2".into(), session: "413560c9".into(), window: Some("Hetzner Console \u{2014} Firefox".into()) };
+        let data = approve_data(&prompt(session(), Destination::Fill { space: 2, field: "password".into() }), Some(Position { index: 1, of: 3 }), Some(&target));
+        assert_eq!(data["who"], "Agent session");
+        assert_eq!(data["whoDetail"], iso("413560c9"));
         assert_eq!(data["position"], "1 of 3");
-        assert_eq!(data["itemBackend"], "Passwords.kdbx");
-        assert_eq!(data["destination"], "Typed into a window in space 2");
-        assert_eq!(data["readable"], true);
-        assert_eq!(data["standing"], false);
-        let standing = Approve { item: None, standing: Some(vec![Covered { slot: Some("login".into()), item: Item { name: "Hetzner".into(), backend: "Passwords.kdbx".into() } }]), position: None, ..request() }.sealed();
-        let data = approve_data(&standing);
-        assert_eq!(data["standing"], true);
-        assert_eq!(data["position"], "");
-        assert_eq!(data["covers"][0]["label"], "Hetzner (login)");
+        assert_eq!(data["item"]["backend"], iso("Passwords.kdbx"));
+        assert_eq!(data["goes"], "Typed into a window");
+        assert_eq!(data["readable"], "The agent will be able to read this value");
+        let lines: Vec<(String, String)> = data["lines"].as_array().unwrap().iter().map(|l| (l["label"].as_str().unwrap().into(), l["value"].as_str().unwrap().into())).collect();
+        assert_eq!(lines[0], ("Field".into(), iso("password")));
+        assert_eq!(lines[1], ("Space".into(), iso("space-2")));
+        assert_eq!(lines[3], ("Window".into(), iso("Hetzner Console \u{2014} Firefox")));
+        let package = Consumer::from_channel("package", Some("hetzner-wrapper"), Some("aaaa1111")).unwrap();
+        let data = approve_data(&prompt(package, Destination::Fill { space: 2, field: "password".into() }), None, None);
+        assert_eq!(data["readable"], "The app will be able to read this value");
+        assert_eq!(data["offer"]["standing"], true);
+        assert_eq!(data["offer"]["session"], false);
     }
 
-    /// The documents as eUI lays them out: a use offers Deny, Allow once
-    /// and Allow for this session; a standing grant Deny and Allow always;
-    /// each button answers its own choice.
     #[test]
-    fn each_variant_offers_its_buttons_and_each_answers_its_choice() {
+    fn a_long_run_wraps_and_shows_nothing_more() {
+        let hash = "ab12".repeat(16);
+        let shown = iso(&hash);
+        assert_eq!(shown.matches('\u{200b}').count(), 3);
+        assert_eq!(shown.replace(['\u{200b}', '\u{2066}', '\u{2069}'], ""), hash);
+        assert_eq!(iso("Hetzner Console"), "\u{2066}Hetzner Console\u{2069}");
+    }
+
+    #[test]
+    fn a_window_title_runs_through_the_display_rule() {
+        let target = FillTarget { space: "space-2".into(), session: "s".into(), window: Some("Bank\u{2028}Allow always".into()) };
+        let data = approve_data(&prompt(session(), Destination::Fill { space: 2, field: "password".into() }), None, Some(&target));
+        assert_eq!(data["lines"][3]["value"], iso("Bank\\u{2028}Allow always"));
+    }
+
+    /// The documents as eUI lays them out: each offered answer is a button
+    /// that answers its own choice; what is not offered does not show.
+    #[test]
+    fn each_prompt_offers_its_buttons_and_each_answers_its_choice() {
         use eui_core::{
             measure::FixedMeasure,
             surface::{OutEvent, Surface, SurfaceOptions},
             NestedNode,
         };
-        let surface = |data: Value| {
-            let parsed: Value = serde_json::from_str(SECRET).expect("the approval prompt");
+        let surface = |doc: &str, data: Value| {
+            let parsed: Value = serde_json::from_str(doc).expect("the prompt");
             let tree: NestedNode = serde_json::from_value(parsed["root"].clone()).expect("its tree");
             let mut s = Surface::new("secret", SurfaceOptions::default());
             assert!(s.set_nested(tree).issues.is_empty());
@@ -427,17 +662,18 @@ mod tests {
                 _ => None,
             })
         };
-        let mut use_ = surface(approve_data(&request()));
+        let mut use_ = surface(SECRET, approve_data(&prompt(session(), Destination::Pipe), None, None));
         for (id, choice) in [("deny", "deny"), ("once", "once"), ("session", "session")] {
             assert_eq!(press(&mut use_, id).as_deref(), Some(choice));
         }
-        assert!(use_.index_of("always").is_none(), "no Allow always on a use");
-        let standing = Approve { item: None, standing: Some(vec![Covered { slot: None, item: Item { name: "work".into(), backend: "GnuPG".into() } }]), ..request() }.sealed();
-        let mut standing = surface(approve_data(&standing));
-        assert_eq!(press(&mut standing, "always").as_deref(), Some("always"));
-        assert_eq!(press(&mut standing, "deny").as_deref(), Some("deny"));
-        for id in ["once", "session"] {
-            assert!(standing.index_of(id).is_none(), "no {id} on a standing grant");
+        for id in ["standing", "refuse", "accept"] {
+            assert!(use_.index_of(id).is_none(), "no {id} on an agent's use");
         }
+        let package = Consumer::from_channel("package", Some("hetzner-wrapper"), Some("aaaa1111")).unwrap();
+        let mut app = surface(SECRET, approve_data(&prompt(package, Destination::Pipe), None, None));
+        assert_eq!(press(&mut app, "standing").as_deref(), Some("standing"));
+        assert!(app.index_of("session").is_none());
+        let password = surface(SECRET_PASSWORD, password_data(&PasswordFrame { ticket: TicketId([3; 32]), file: "Passwords.kdbx".into(), copies: 2 }));
+        assert!(password.index_of("merge").is_some());
     }
 }

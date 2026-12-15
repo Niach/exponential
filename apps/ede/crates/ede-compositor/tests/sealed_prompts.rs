@@ -28,7 +28,10 @@ use std::{
     time::{Duration, Instant},
 };
 
-use common::{prompt as fake, Session};
+use common::{
+    a11y::{focused, nodes, A11y},
+    prompt as fake, Session,
+};
 use ede_compositor::virtual_input::Prompt as VirtualPrompt;
 use ede_compositor::{
     backend::headless::{Frame, Harness},
@@ -267,64 +270,6 @@ impl Drop for Kill {
 
 // ---- the real prompt -------------------------------------------------
 
-/// A session bus and an accessibility bus of the test's own, the
-/// accessibility tree switched on (`org.a11y.Status.IsEnabled`): what a
-/// screen reader turns on. Never the person's buses or settings
-/// (`GSETTINGS_BACKEND=memory`).
-struct A11y {
-    bus: Kill,
-    launcher: Kill,
-    address: String,
-}
-
-impl A11y {
-    fn start(dir: &Path) -> Option<A11y> {
-        let launcher = ["/usr/libexec/at-spi-bus-launcher", "/usr/lib/at-spi2-core/at-spi-bus-launcher"].into_iter().find(|p| Path::new(p).exists())?;
-        if Command::new("python3").args(["-I", "-c", "import gi; gi.require_version('Atspi', '2.0')"]).status().ok()?.code() != Some(0) {
-            return None;
-        }
-        let config = dir.join("session.conf");
-        std::fs::write(&config, format!("<!DOCTYPE busconfig PUBLIC \"-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN\" \"http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd\">\n<busconfig><type>session</type><listen>unix:dir={}</listen><policy context=\"default\"><allow send_destination=\"*\" eavesdrop=\"true\"/><allow eavesdrop=\"true\"/><allow own=\"*\"/></policy></busconfig>\n", dir.display())).unwrap();
-        let mut bus = Command::new("dbus-daemon").arg(format!("--config-file={}", config.display())).args(["--nofork", "--print-address"]).stdout(Stdio::piped()).spawn().ok()?;
-        let mut address = String::new();
-        std::io::BufRead::read_line(&mut std::io::BufReader::new(bus.stdout.take().unwrap()), &mut address).ok()?;
-        let address = address.trim().to_string();
-        let bus = Kill(bus);
-        let launcher = Kill(Command::new(launcher).arg("--launch-immediately").env("DBUS_SESSION_BUS_ADDRESS", &address).env("GSETTINGS_BACKEND", "memory").stdout(Stdio::null()).stderr(Stdio::null()).spawn().ok()?);
-        let set = || Command::new("dbus-send").args([&format!("--bus={address}"), "--print-reply", "--dest=org.a11y.Bus", "/org/a11y/bus", "org.freedesktop.DBus.Properties.Set", "string:org.a11y.Status", "string:IsEnabled", "variant:boolean:true"]).stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|s| s.success());
-        let deadline = Instant::now() + Duration::from_secs(10);
-        while !set() {
-            if Instant::now() > deadline {
-                return None;
-            }
-            std::thread::sleep(Duration::from_millis(100));
-        }
-        Some(A11y { bus, launcher, address })
-    }
-
-    /// `tests/atspi_probe.py` against the app `exponential-sealed`.
-    fn probe(&self, args: &[&str]) -> serde_json::Value {
-        let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/atspi_probe.py");
-        let out = Command::new("python3").arg("-I").arg(&script).arg("exponential-sealed").args(args).env("DBUS_SESSION_BUS_ADDRESS", &self.address).env("GSETTINGS_BACKEND", "memory").output().unwrap();
-        serde_json::from_slice(&out.stdout).unwrap_or_else(|e| panic!("the probe: {e}: {} {}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr)))
-    }
-}
-
-impl Drop for A11y {
-    fn drop(&mut self) {
-        let _ = (&self.bus, &self.launcher);
-    }
-}
-
-/// The nodes named `name` in a probe's answer.
-fn nodes<'a>(probe: &'a serde_json::Value, name: &str) -> Vec<&'a serde_json::Value> {
-    probe["nodes"].as_array().map(|n| n.iter().filter(|n| n["name"] == name).collect()).unwrap_or_default()
-}
-
-fn focused(node: &serde_json::Value) -> bool {
-    node["states"].as_array().is_some_and(|s| s.iter().any(|s| s == "focused"))
-}
-
 struct Rig {
     h: Harness,
     app: Session,
@@ -430,12 +375,25 @@ fn last_button(now: &Frame, (_, _, right, bottom): (i32, i32, i32, i32)) -> (i32
     (x, y - 12)
 }
 
-fn click(h: &Harness, (x, y): (i32, i32)) {
+/// The person's hand: into the card at `from`, across to `(x, y)`, a
+/// click (a click where the pointer already was counts for nothing).
+fn click(h: &Harness, from: (i32, i32), (x, y): (i32, i32)) {
+    h.with(move |ede| ede.person_pointer_motion_to((f64::from(from.0), f64::from(from.1)).into(), 0));
+    std::thread::sleep(Duration::from_millis(100));
+    for step in 1..=4 {
+        let (px, py) = (from.0 + (x - from.0) * step / 4, from.1 + (y - from.1) * step / 4);
+        h.with(move |ede| ede.person_pointer_motion_to((f64::from(px), f64::from(py)).into(), step as u32));
+        std::thread::sleep(Duration::from_millis(30));
+    }
     h.with(move |ede| {
-        ede.person_pointer_motion_to((f64::from(x), f64::from(y)).into(), 0);
-        ede.person_pointer_button(BTN_LEFT, ButtonState::Pressed, 0);
-        ede.person_pointer_button(BTN_LEFT, ButtonState::Released, 0);
+        ede.person_pointer_button(BTN_LEFT, ButtonState::Pressed, 10);
+        ede.person_pointer_button(BTN_LEFT, ButtonState::Released, 11);
     });
+}
+
+/// Inside the card, clear of every button: its top middle.
+fn inside((left, top, right, _): (i32, i32, i32, i32)) -> (i32, i32) {
+    ((left + right) / 2, top + 12)
 }
 
 /// The person's key (evdev `key`).
@@ -588,7 +546,7 @@ fn the_consent_prompt_answers_only_the_persons_own_hand() {
     let answer = ask_consent(&r.h);
     let now = settled(&r.h);
     let bounds = card(&r.before, &now);
-    click(&r.h, last_button(&now, bounds));
+    click(&r.h, inside(bounds), last_button(&now, bounds));
     assert_eq!(answer.recv_timeout(Duration::from_secs(10)).expect("the person's click never answered"), true);
     wait("the prompt stayed after its answer", || layers(&r.h) == 0);
 

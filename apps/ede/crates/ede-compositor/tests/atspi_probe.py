@@ -5,10 +5,14 @@ the test's own session bus and accessibility bus (never the person's).
     atspi_probe.py <app name> dump
     atspi_probe.py <app name> grab <accessible name>
     atspi_probe.py <app name> press <accessible name>
+    atspi_probe.py <app name> settext <role name> <text>
+    atspi_probe.py <app name> listen <seconds>
 
 Prints one JSON object: `nodes` (role, name, states, interfaces of every
-node of the app's tree) and, for grab / press, `result` (what the call
-returned, or the error).
+node of the app's tree) and, for grab / press / settext, `result` (what
+the call returned, or the error). `listen` says `listening` on stderr once
+it listens, then prints `events`: every event of the app's tree for that
+long (its type, its source's role and name, its detail and its data).
 """
 
 import json
@@ -55,24 +59,68 @@ def walk(node, out, depth=0):
         walk(node.get_child_at_index(i), out, depth + 1)
 
 
+def listen(app, seconds):
+    from gi.repository import GLib  # noqa: E402
+
+    events = []
+    pid = app.get_process_id()
+
+    def heard(event):
+        try:
+            source = event.source
+            if source is None or source.get_process_id() != pid:
+                return
+            data = event.any_data
+            events.append(
+                {
+                    "type": event.type,
+                    "role": source.get_role_name(),
+                    "name": source.get_name() or "",
+                    "detail1": event.detail1,
+                    "detail2": event.detail2,
+                    "data": data if isinstance(data, (str, int, float, bool)) else repr(data),
+                }
+            )
+        except Exception as e:  # noqa: BLE001
+            events.append({"type": "error", "data": str(e)})
+
+    listener = Atspi.EventListener.new(heard)
+    for kind in ("object:", "window:", "focus:"):
+        listener.register(kind)
+    print("listening", file=sys.stderr, flush=True)
+    loop = GLib.MainLoop()
+    GLib.timeout_add(int(seconds * 1000), loop.quit)
+    loop.run()
+    print(json.dumps({"events": events}))
+
+
 def main():
     name, verb = sys.argv[1], sys.argv[2]
     app = app_named(name)
     if app is None:
+        if verb == "listen":
+            print("no application", file=sys.stderr, flush=True)
         print(json.dumps({"error": f"no application {name} on the accessibility bus"}))
+        return
+    if verb == "listen":
+        listen(app, float(sys.argv[3]))
         return
     nodes = []
     walk(app, nodes)
     result = None
-    if verb in ("grab", "press"):
+    if verb in ("grab", "press", "settext"):
         target = sys.argv[3]
-        found = [n for n in nodes if n["name"] == target]
+        key = "role" if verb == "settext" else "name"
+        found = [n for n in nodes if n[key] == target]
         if not found:
             result = f"no node named {target}"
         else:
             node = found[0]["node"]
             try:
-                if verb == "grab":
+                if verb == "settext":
+                    editable = node.get_editable_text_iface()
+                    result = "no EditableText" if editable is None else bool(editable.set_text_contents(sys.argv[4]))
+                elif verb == "grab":
                     component = node.get_component_iface()
                     result = "no Component" if component is None else bool(component.grab_focus())
                 else:

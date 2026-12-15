@@ -73,6 +73,8 @@ tempfile = "3"
 libc = "0.2"
 # #EDE-316: XTEST through Xwayland never reaches a secret prompt (`tests/secret.rs`).
 x11rb = { version = "0.13", features = ["xtest"] }
+# #EDE-316 (review S4): the reference asker writes the policy's own prompts.
+ede-secrets = { path = "../ede-secrets" }
 # #EDE-127: polkitd's side of the real polkit agent in `tests/sealed_client.rs`
 # (the version ede-services already resolves).
 zbus = { version = "5", default-features = false, features = ["async-io", "blocking-api"] }

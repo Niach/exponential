@@ -23,15 +23,23 @@ use std::{
     time::{Duration, Instant},
 };
 
-use common::Session;
+use common::{
+    a11y::{focused, nodes, with_role, A11y},
+    Session,
+};
 use ede_compositor::{
     backend::headless::{Frame, Harness},
     helpers::{Channel, Spec},
     Config,
 };
 use ede_protocol::{
-    secret::{self, Answer, Approve, Consumer, ConsumerKind, Covered, Destination, Item, Password, Position, PromptKind, ASKER},
+    secret::{self, PromptKind, ASKER},
     Capability, Error, ErrorCode, InputEvent, SessionId,
+};
+use ede_secrets::{
+    adapter::BackendId,
+    policy::{shown_text, Change, Consumer, Destination, Digest, Nonce, Operation, Prompt, PromptSubject, Readable, Scope, Setting, ShownItem, TicketId, UnixTime},
+    sealed::{self, Position, PromptAnswer},
 };
 use smithay::backend::input::{ButtonState, KeyState};
 
@@ -67,14 +75,13 @@ fn wait(what: &str, mut ok: impl FnMut() -> bool) {
     }
 }
 
-/// What the asker does, as `EDE_SECRET_ASKER` says it.
+/// What the asker does, as `EDE_SECRET_ASKER` says it. `requests` = the
+/// frames it writes as they are (an approve frame, or a password frame).
 #[derive(serde::Serialize, serde::Deserialize)]
 struct Plan {
     mode: String,
     #[serde(default)]
-    requests: Vec<Approve>,
-    #[serde(default)]
-    file: String,
+    requests: Vec<serde_json::Value>,
     out: PathBuf,
 }
 
@@ -96,6 +103,12 @@ fn asker() {
         Ok(_) => "ok".to_string(),
         Err(e) => format!("{:?}", code(e)).to_lowercase(),
     };
+    let open = |channel: &mut ede_protocol::Client, kind: PromptKind| loop {
+        match channel.open_secret_prompt(kind) {
+            Err(Error::Failed(f)) if f.code == ErrorCode::Conflict => std::thread::sleep(Duration::from_millis(100)),
+            other => break other.unwrap(),
+        }
+    };
     match plan.mode.as_str() {
         // Who may ask, from the asker's side.
         "probe" => {
@@ -104,38 +117,38 @@ fn asker() {
             say(format!("open {}", outcome(first)));
             say(format!("again {}", outcome(channel.open_secret_prompt(PromptKind::Password))));
             say(format!("take {}", outcome(channel.take_secret_request().map(|(_, fd)| fd))));
+            say(format!("fill {}", match channel.secret_fill_target(1) {
+                Ok(_) => "ok".to_string(),
+                Err(e) => format!("{:?}", code(e)).to_lowercase(),
+            }));
             let (mut child, _) = channel.open_channel(Some(SessionId::new(ASKER).unwrap()), vec![], None).unwrap();
             say(format!("child {}", outcome(child.open_secret_prompt(PromptKind::Approve))));
             drop(kept);
         }
-        // One prompt per request, as the service asks them.
-        "approve" | "approve-unsealed" => {
+        // One prompt per request, as the service asks them; each answer
+        // checked against the digest the policy made.
+        "approve" => {
             for request in plan.requests {
-                let request = if plan.mode == "approve" { request.sealed() } else { request };
-                let fd = loop {
-                    match channel.open_secret_prompt(PromptKind::Approve) {
-                        Err(Error::Failed(f)) if f.code == ErrorCode::Conflict => std::thread::sleep(Duration::from_millis(100)),
-                        other => break other.unwrap(),
-                    }
-                };
-                let mut socket = UnixStream::from(fd);
-                secret::write_json(&mut socket, &request).unwrap();
-                match secret::read_frame(&mut socket) {
+                let mut socket = UnixStream::from(open(&mut channel, PromptKind::Approve));
+                sealed::write_frame(&mut socket, &serde_json::to_vec(&request).unwrap()).unwrap();
+                match sealed::read_frame(&mut socket) {
                     Ok(Some(bytes)) => {
-                        let answer: Answer = serde_json::from_slice(&bytes).unwrap();
-                        say(serde_json::json!({"ticket": answer.ticket, "choice": answer.choice, "valid": answer.answers(&request)}).to_string());
+                        let answer: PromptAnswer = serde_json::from_slice(&bytes).unwrap();
+                        let valid = answer.ticket.to_string() == request["prompt"]["ticket"].as_str().unwrap() && answer.digest.to_string() == request["prompt"]["digest"].as_str().unwrap();
+                        say(serde_json::json!({"n": request["position"]["index"], "choice": answer.choice, "valid": valid}).to_string());
                     }
                     _ => say("closed".into()),
                 }
             }
         }
         "password" => {
-            let fd = channel.open_secret_prompt(PromptKind::Password).unwrap();
-            let mut socket = UnixStream::from(fd);
-            secret::write_json(&mut socket, &Password { ticket: "merge-1".into(), file: plan.file.clone() }).unwrap();
-            match secret::read_frame(&mut socket) {
-                Ok(Some(bytes)) => say(format!("merge:{}", String::from_utf8_lossy(&bytes))),
-                _ => say("cancel".into()),
+            for request in plan.requests {
+                let mut socket = UnixStream::from(open(&mut channel, PromptKind::Password));
+                sealed::write_frame(&mut socket, &serde_json::to_vec(&request).unwrap()).unwrap();
+                match sealed::read_frame(&mut socket) {
+                    Ok(Some(bytes)) => say(format!("merge:{}", String::from_utf8_lossy(&bytes))),
+                    _ => say("cancel".into()),
+                }
             }
         }
         other => panic!("{other}"),
@@ -189,8 +202,9 @@ fn only_the_secrets_service_raises_a_secret_prompt() {
     h.with(|ede| ede.secret.argv = Some(vec!["sleep".into(), "60".into()]));
     let dir = tempfile::tempdir().unwrap();
     let out = dir.path().join("probe");
-    start_asker(&h, &Plan { mode: "probe".into(), requests: vec![], file: String::new(), out: out.clone() });
-    assert_eq!(wait_lines(&out, 5), ["open ok", "again conflict", "take forbidden", "child forbidden", "done"]);
+    start_asker(&h, &Plan { mode: "probe".into(), requests: vec![], out: out.clone() });
+    assert_eq!(wait_lines(&out, 6), ["open ok", "again conflict", "take forbidden", "fill forbidden", "child forbidden", "done"]);
+    assert_eq!(code(root.secret_fill_target(1).unwrap_err()), ErrorCode::Forbidden, "root asks what a fill types into");
     assert!(h.with(|ede| ede.secret_prompt_up()));
     assert_eq!(code(root.input_as_person(InputEvent::Key { key: KEY_A, pressed: true }).unwrap_err()), ErrorCode::Forbidden, "the bindings path while a secret prompt is up");
 
@@ -207,20 +221,55 @@ fn only_the_secrets_service_raises_a_secret_prompt() {
     root.input_as_person(InputEvent::Key { key: KEY_A, pressed: false }).unwrap();
 }
 
+
 // ---- the real prompt -------------------------------------------------
 
+/// The agent session that owns the rig's space.
+const OWNER: &str = "413560c9";
+
 /// A headless compositor at 1280×800 with the person's window (busy, with
-/// the keyboard), `exponential-sealed secret` as its prompt.
+/// the keyboard), an agent space `space-1` of [`OWNER`] whose window
+/// "Hetzner Console — Firefox" holds that space's keyboard, and
+/// `exponential-sealed secret` as its prompt, started through a shell that
+/// first writes the environment it got to `env` and then runs it with
+/// `RUST_LOG=trace` and its stderr in `log` (review S1, S8).
 struct Rig {
     h: Harness,
     app: Session,
     window: common::Toplevel,
+    _space: Session,
     before: Frame,
     dir: tempfile::TempDir,
     bin: String,
 }
 
+/// A failed prompt test shows what the prompt wrote to its stderr (its
+/// journal stream: warnings and its own lines, never a value).
+impl Drop for Rig {
+    fn drop(&mut self) {
+        if std::thread::panicking() {
+            eprintln!("the prompt's stderr:\n{}", self.log());
+        }
+    }
+}
+
+impl Rig {
+    fn log(&self) -> String {
+        std::fs::read_to_string(self.dir.path().join("log")).unwrap_or_default()
+    }
+
+    fn env(&self) -> Vec<String> {
+        std::fs::read_to_string(self.dir.path().join("env")).unwrap_or_default().lines().filter_map(|l| l.split_once('=')).map(|(k, _)| k.to_string()).collect()
+    }
+}
+
 fn rig() -> Rig {
+    rig_on(None)
+}
+
+/// [`rig`], the compositor's environment naming the session bus at
+/// `a11y_address` (#EDE-322: the prompt's read-only tree is announced there).
+fn rig_on(a11y_address: Option<&str>) -> Rig {
     let _ = tracing_subscriber::fmt().with_test_writer().with_env_filter("warn").try_init();
     let bin = std::env::var("EDE_SEALED_BIN").expect("EDE_SEALED_BIN");
     let dir = tempfile::tempdir().unwrap();
@@ -232,8 +281,42 @@ fn rig() -> Rig {
     // A session's compositor listens: gpui picks Wayland by WAYLAND_DISPLAY
     // (and then draws on the connection at WAYLAND_SOCKET).
     h.with(|ede| ede.listen().map(|_| ())).unwrap();
-    let b = bin.clone();
-    h.with(move |ede| ede.secret.argv = Some(vec![b, "secret".into()]));
+    // What the compositor's own environment holds that no secret prompt
+    // may get (fakes).
+    let base: Vec<(std::ffi::OsString, std::ffi::OsString)> = [
+        ("XDG_RUNTIME_DIR", runtime.to_str().unwrap()),
+        ("LANG", "C.UTF-8"),
+        ("RUST_LOG", "trace"),
+        ("EXP_SENTRY_DSN", "https://fake@sentry.invalid/1"),
+        ("LD_PRELOAD", "/nonexistent/fake-preload.so"),
+        ("PATH", "/usr/bin:/bin"),
+        ("XKB_DEFAULT_LAYOUT", "us"),
+        ("XCOMPOSEFILE", "/nonexistent/fake-compose"),
+        ("GTK_MODULES", "fake"),
+        ("FONTCONFIG_FILE", "/nonexistent/fake-fonts.conf"),
+    ]
+    .into_iter()
+    .chain(a11y_address.map(|a| ("DBUS_SESSION_BUS_ADDRESS", a)))
+    .map(|(k, v)| (k.into(), v.into()))
+    .collect();
+    let (b, log, env) = (bin.clone(), dir.path().join("log"), dir.path().join("env"));
+    let spaces = (dir.path().join("wayland-test.spaces"), dir.path().join("homes"));
+    let desk = h.with(move |ede| {
+        ede.helpers.base_env = Some(base);
+        ede.secret.argv = Some(vec!["/bin/sh".into(), "-c".into(), r#"env > "$2"; RUST_LOG=trace exec "$0" secret 2>>"$1""#.into(), b, log.to_string_lossy().into_owned(), env.to_string_lossy().into_owned()]);
+        ede.spaces.open(spaces.0);
+        ede.spaces.open_homes(spaces.1);
+        ede.create_space(SessionId::new(OWNER).unwrap(), 640, 480).expect("a space")
+    });
+    let socket = h.with(move |ede| ede.spaces.get(desk).unwrap().socket());
+    let mut space = Session::connect(UnixStream::connect(socket).unwrap());
+    space.keyboard();
+    let target = space.toplevel("Hetzner Console \u{2014} Firefox");
+    space.draw_configured(&target, 320, 240, 0xffff_ffff);
+    wait("the space's window never got its keyboard", || {
+        space.roundtrip();
+        space.state.keyboard_focus.is_some()
+    });
     let mut app = Session::connect(h.connect());
     app.keyboard();
     let window = app.toplevel("notes");
@@ -243,14 +326,19 @@ fn rig() -> Rig {
         app.state.keyboard_focus.as_ref() == Some(&window.surface)
     });
     let before = h.capture(0);
-    Rig { h, app, window, before, dir, bin }
+    Rig { h, app, window, _space: space, before, dir, bin }
+}
+
+/// A sealed layer surface has its first buffer.
+fn drawn(r: &Rig) {
+    wait("the prompt never drew", || {
+        r.h.with(|ede| ede.desk.space.outputs().any(|o| smithay::desktop::layer_map_for_output(o).layers().any(|l| smithay::backend::renderer::utils::with_renderer_surface_state(l.wl_surface(), |s| s.buffer().is_some()).unwrap_or(false))))
+    });
 }
 
 /// A sealed layer surface has drawn and its frames settled.
 fn settled(r: &Rig) -> Frame {
-    wait("the prompt never drew", || {
-        r.h.with(|ede| ede.desk.space.outputs().any(|o| smithay::desktop::layer_map_for_output(o).layers().any(|l| smithay::backend::renderer::utils::with_renderer_surface_state(l.wl_surface(), |s| s.buffer().is_some()).unwrap_or(false))))
-    });
+    drawn(r);
     let mut last = r.h.capture(0).pixels;
     wait("the prompt never settled", || {
         std::thread::sleep(Duration::from_millis(400));
@@ -301,13 +389,38 @@ fn card(before: &Frame, now: &Frame) -> (i32, i32, i32, i32) {
     (left, top, right, bottom)
 }
 
-/// The person's click at `(x, y)`.
-fn click(h: &Harness, (x, y): (i32, i32)) {
+/// The person's click at `(x, y)` with the pointer already there: no move
+/// the prompt sees (review S6: the click they were making as it came up).
+fn click_in_place(h: &Harness, (x, y): (i32, i32)) {
     h.with(move |ede| {
         ede.person_pointer_motion_to((f64::from(x), f64::from(y)).into(), 0);
         ede.person_pointer_button(BTN_LEFT, ButtonState::Pressed, 0);
         ede.person_pointer_button(BTN_LEFT, ButtonState::Released, 0);
     });
+}
+
+/// The person's hand: into the card at `from`, across to `(x, y)`, a click.
+fn click(h: &Harness, from: (i32, i32), (x, y): (i32, i32)) {
+    h.with(move |ede| {
+        ede.person_pointer_motion_to((f64::from(from.0), f64::from(from.1)).into(), 0);
+    });
+    std::thread::sleep(Duration::from_millis(100));
+    for step in 1..=4 {
+        let (px, py) = (from.0 + (x - from.0) * step / 4, from.1 + (y - from.1) * step / 4);
+        h.with(move |ede| {
+            ede.person_pointer_motion_to((f64::from(px), f64::from(py)).into(), step as u32);
+        });
+        std::thread::sleep(Duration::from_millis(30));
+    }
+    h.with(move |ede| {
+        ede.person_pointer_button(BTN_LEFT, ButtonState::Pressed, 10);
+        ede.person_pointer_button(BTN_LEFT, ButtonState::Released, 11);
+    });
+}
+
+/// Inside the card, clear of every button: its top middle.
+fn inside((left, top, right, _): (i32, i32, i32, i32)) -> (i32, i32) {
+    ((left + right) / 2, top + 12)
 }
 
 /// The person's key (evdev `key`).
@@ -356,7 +469,8 @@ fn nothing_else_reaches(r: &mut Rig, bounds: (i32, i32, i32, i32), out: &Path, a
     assert_eq!(code(agent.person_input(InputEvent::Key { key: KEY_ENTER, pressed: true }).unwrap_err()), ErrorCode::Forbidden, "the remote person's key (the portal)");
     assert_eq!(code(root.input_as_person(InputEvent::Key { key: KEY_ENTER, pressed: true }).unwrap_err()), ErrorCode::Forbidden, "the bindings path");
     assert_eq!(code(root.input_as_person(InputEvent::PointerButton { button: BTN_LEFT, pressed: true }).unwrap_err()), ErrorCode::Forbidden, "the bindings path's click");
-    let window = r.h.ipc().windows().unwrap()[0].id.clone();
+    assert_eq!(code(root.secret_fill_target(1).unwrap_err()), ErrorCode::Forbidden, "root asks the prompt's fill target");
+    let window = r.h.ipc().windows().unwrap().into_iter().find(|w| w.space.is_none()).unwrap().id;
     assert!(agent.capture(ede_protocol::CaptureTarget::Window { window }).is_ok(), "the window under it still captures");
 
     let mut typist = Session::connect(r.h.connect_input_method());
@@ -382,82 +496,115 @@ fn nothing_else_reaches(r: &mut Rig, bounds: (i32, i32, i32, i32), out: &Path, a
     assert!(r.h.with(|ede| ede.secret_prompt_up()));
 }
 
-fn request(ticket: &str) -> Approve {
-    Approve {
-        ticket: ticket.into(),
-        digest: String::new(),
-        consumer: Consumer { kind: ConsumerKind::Session, name: "Fix the login flow".into() },
-        operation: "Read the password \"Hetzner\" and type it into the sign-in form".into(),
-        item: Some(Item { name: "Hetzner".into(), backend: "Passwords.kdbx".into() }),
-        destination: Destination::Space { space: 2 },
-        readable: true,
-        standing: None,
-        position: Some(Position { index: 1, of: 3 }),
-    }
+fn shown_item(name: &str, backend: &str) -> ShownItem {
+    let (name, marked) = shown_text(name);
+    ShownItem { backend: "vault".into(), backend_name: backend.into(), id: "e1".into(), name, marked }
 }
 
-/// The approval prompt through the real path: three requests on one
-/// prompt; each shows, nothing but the person reaches it; a click on
-/// Allow for this session, a click on Allow always (a standing grant),
-/// Escape for the third; every answer names what was shown.
+/// The policy's prompt about `subject`, as the broker writes its frame.
+fn frame(subject: PromptSubject, n: u32, of: u32) -> serde_json::Value {
+    let mut prompt = Prompt { ticket: TicketId([n as u8; 32]), subject, nonce: Nonce([100 + n as u8; 32]), expires: UnixTime(1_900_000_000), digest: Digest([0; 32]) };
+    prompt.digest = prompt.compute_digest();
+    serde_json::from_slice(&sealed::approve_frame(&prompt, Some(Position { index: n, of }))).unwrap()
+}
+
+fn use_(consumer: Consumer, item: ShownItem, operation: Operation, destination: Destination, payload: Option<&str>) -> PromptSubject {
+    PromptSubject::Use { consumer, item, operation, destination, readable: operation.readable(), payload_sha256: payload.map(String::from) }
+}
+
+fn agent_fill() -> PromptSubject {
+    use_(Consumer::from_channel("session", Some(OWNER), None).unwrap(), shown_item("Hetzner", "Passwords.kdbx"), Operation::UseLogin, Destination::Fill { space: 1, field: "password".into() }, None)
+}
+
+/// The approval prompt through the real path, one prompt per request:
+/// an agent's fill (the space and window as the compositor knows them),
+/// first a click where Allow is with no move, then the same request again
+/// with a move and a click before it was armed, then the person's click;
+/// an app's one-time code (a name the policy had to escape) → Allow
+/// always; a signature with a right-to-left name → Escape; a change with
+/// more lines than the screen holds → its header and Accept stay on it.
+/// Every answer names the digest the policy made; nothing but the person
+/// reaches the prompt; nothing of it reaches the journal.
 #[test]
 #[ignore = "needs EDE_SEALED_BIN, the built exponential-sealed"]
 fn the_approval_prompt_takes_only_the_persons_click() {
     let _env = ENV.lock().unwrap_or_else(|e| e.into_inner());
     let mut r = rig();
     let out = r.dir.path().join("answers");
-    let standing = Approve {
-        ticket: "t-2".into(),
-        consumer: Consumer { kind: ConsumerKind::Package, name: "Hetzner Console".into() },
-        operation: "Fill its sign-in form with your login whenever it asks".into(),
-        item: None,
-        readable: false,
-        standing: Some(vec![Covered { slot: Some("login".into()), item: Item { name: "Hetzner".into(), backend: "Passwords.kdbx".into() } }, Covered { slot: Some("2FA".into()), item: Item { name: "Hetzner TOTP".into(), backend: "Passwords.kdbx".into() } }]),
-        position: Some(Position { index: 2, of: 3 }),
-        ..request("t-2")
+    let package = Consumer::from_channel("package", Some("hetzner-console"), Some("sha256-9f2c4e1a7b3d")).unwrap();
+    let code = use_(package, shown_item("Hetzner\u{2028}TOTP", "Passwords.kdbx"), Operation::UseTotp, Destination::Fill { space: 1, field: "otp".into() }, None);
+    let sign = use_(Consumer::from_channel("session", Some(OWNER), None).unwrap(), shown_item("\u{5de}\u{5e4}\u{5ea}\u{5d7} work", "gpg-agent"), Operation::Sign, Destination::Pipe, Some(&"ab12".repeat(16)));
+    let folders: Vec<String> = (1..=40).map(|i| format!("Folder {i}")).collect();
+    let change = PromptSubject::Change { change: Change::SetSetting { scope: Scope::Folder { backend: BackendId("vault".into()), path: folders }, setting: Some(Setting::Ask) }, item: None, readable: None };
+    let requests = vec![frame(agent_fill(), 1, 6), frame(agent_fill(), 2, 6), frame(agent_fill(), 3, 6), frame(code, 4, 6), frame(sign, 5, 6), frame(change, 6, 6)];
+    start_asker(&r.h, &Plan { mode: "approve".into(), requests, out: out.clone() });
+    let next = |r: &Rig| {
+        wait("the answered prompt stayed", || layers(&r.h) == 0);
+        wait("the next request never showed", || layers(&r.h) == 1);
     };
-    let sign = Approve {
-        ticket: "t-3".into(),
-        operation: "Sign in to github.com with the SSH key \"work\"".into(),
-        item: Some(Item { name: "work".into(), backend: "GnuPG".into() }),
-        destination: Destination::Agent,
-        readable: false,
-        position: Some(Position { index: 3, of: 3 }),
-        ..request("t-3")
-    };
-    start_asker(&r.h, &Plan { mode: "approve".into(), requests: vec![request("t-1"), standing, sign], file: String::new(), out: out.clone() });
 
+    // 1: an agent's fill: where it types, as the compositor knows it.
     let now = settled(&r);
-    picture(&r.h, "secret-approve-readable");
+    picture(&r.h, "secret-approve-fill");
     let bounds = card(&r.before, &now);
+    let allow = last_button(&now, bounds);
     nothing_else_reaches(&mut r, bounds, &out, 0);
-    // A click on the card but no button answers nothing either.
-    click(&r.h, ((bounds.0 + bounds.2) / 2, bounds.1 + 12));
+    // A click on the card but no button answers nothing.
+    click(&r.h, inside(bounds), (bounds.0 + 30, bounds.1 + 12));
     std::thread::sleep(Duration::from_millis(500));
     assert!(lines(&out).is_empty(), "a click beside the buttons answered");
-    click(&r.h, last_button(&now, bounds));
-    let first = wait_lines(&out, 1);
-    assert_eq!(first[0], r#"{"choice":"session","ticket":"t-1","valid":true}"#);
+    click(&r.h, inside(bounds), allow);
+    assert_eq!(wait_lines(&out, 1)[0], r#"{"choice":"session","n":1,"valid":true}"#);
 
-    // The standing grant: Allow always.
-    wait("the standing grant never showed", || layers(&r.h) == 1 && r.h.capture(0).pixels != now.pixels && r.h.capture(0).pixels != r.before.pixels);
+    // 2: the same request comes up under the pointer, still where Allow
+    // is: a click there, without a move into the card, answers nothing.
+    next(&r);
+    assert_eq!(card(&r.before, &settled(&r)), bounds, "the same request, another layout");
+    std::thread::sleep(Duration::from_millis(800));
+    click_in_place(&r.h, allow);
+    std::thread::sleep(Duration::from_millis(1000));
+    assert_eq!(lines(&out).len(), 1, "a click without a move into the card answered: {:?}", lines(&out));
+    click(&r.h, inside(bounds), allow);
+    assert_eq!(wait_lines(&out, 2)[1], r#"{"choice":"session","n":2,"valid":true}"#);
+
+    // 3: the same again; the person's move and click as it comes up
+    // count for nothing until it is armed.
+    next(&r);
+    drawn(&r);
+    click(&r.h, inside(bounds), allow);
+    std::thread::sleep(Duration::from_millis(1000));
+    assert_eq!(lines(&out).len(), 2, "a click before the prompt was armed answered: {:?}", lines(&out));
+    settled(&r);
+    click(&r.h, inside(bounds), allow);
+    assert_eq!(wait_lines(&out, 3)[2], r#"{"choice":"session","n":3,"valid":true}"#);
+
+    // 4: an app's one-time code, a name the policy escaped: Allow always.
+    next(&r);
     let now = settled(&r);
     picture(&r.h, "secret-approve-standing");
     let bounds = card(&r.before, &now);
-    nothing_else_reaches(&mut r, bounds, &out, 1);
-    click(&r.h, last_button(&now, bounds));
-    assert_eq!(wait_lines(&out, 2)[1], r#"{"choice":"always","ticket":"t-2","valid":true}"#);
+    nothing_else_reaches(&mut r, bounds, &out, 3);
+    click(&r.h, inside(bounds), last_button(&now, bounds));
+    assert_eq!(wait_lines(&out, 4)[3], r#"{"choice":"standing","n":4,"valid":true}"#);
 
-    // An SSH signature, not readable: Escape denies.
-    let standing_frame = now;
-    wait("the third request never showed", || layers(&r.h) == 1 && r.h.capture(0).pixels != standing_frame.pixels && r.h.capture(0).pixels != r.before.pixels);
+    // 5: a signature, a right-to-left name, not readable: Escape denies.
+    next(&r);
     let now = settled(&r);
     picture(&r.h, "secret-approve-sign");
     let bounds = card(&r.before, &now);
-    nothing_else_reaches(&mut r, bounds, &out, 2);
-    xtest_reaches_nothing(&mut r, bounds, &out, 2);
+    nothing_else_reaches(&mut r, bounds, &out, 4);
+    xtest_reaches_nothing(&mut r, bounds, &out, 4);
     tap(&r.h, KEY_ESC);
-    assert_eq!(wait_lines(&out, 4)[2..], [r#"{"choice":"deny","ticket":"t-3","valid":true}"#, "done"]);
+    assert_eq!(wait_lines(&out, 5)[4], r#"{"choice":"deny","n":5,"valid":true}"#);
+
+    // 6: a change taller than the screen: its header and actions stay.
+    next(&r);
+    let now = settled(&r);
+    picture(&r.h, "secret-change-long");
+    let bounds = card(&r.before, &now);
+    assert!(bounds.1 > 8 && bounds.3 < 800 - 8, "the card runs off the screen: {bounds:?}");
+    click(&r.h, inside(bounds), last_button(&now, bounds));
+    assert_eq!(wait_lines(&out, 7)[5..], [r#"{"choice":"accept","n":6,"valid":true}"#, "done"]);
     wait("the prompt stayed after the last answer", || layers(&r.h) == 0);
     wait("the person's window never got the keyboard back", || {
         r.app.roundtrip();
@@ -469,6 +616,121 @@ fn the_approval_prompt_takes_only_the_persons_click() {
             !ede.secret_prompt_up()
         })
     });
+    environment_and_journal(&r, &[]);
+}
+
+/// #EDE-322: the approval for a person with a screen reader and a
+/// keyboard. Its tree reads (who asks, the item, where it goes; never a
+/// value); nothing is focused when it appears, an AT-SPI client's
+/// `GrabFocus` and `DoAction` on Allow do nothing, the person's Enter on
+/// a focus nobody moved answers nothing; their own Tab reaches Deny first,
+/// then Allow once (the tree says which), and their Enter answers it.
+#[test]
+#[ignore = "needs EDE_SEALED_BIN, the built exponential-sealed, dbus-daemon, at-spi2 and python3-gi"]
+fn the_approval_reads_to_a_screen_reader_and_answers_the_persons_tab_and_enter() {
+    let _env = ENV.lock().unwrap_or_else(|e| e.into_inner());
+    let bus_dir = tempfile::tempdir().unwrap();
+    let Some(a11y) = A11y::start(bus_dir.path()) else {
+        eprintln!("skipped: no accessibility bus here (at-spi-bus-launcher, python3-gi)");
+        return;
+    };
+    let r = rig_on(Some(&a11y.address));
+    let out = r.dir.path().join("answers");
+    start_asker(&r.h, &Plan { mode: "approve".into(), requests: vec![frame(agent_fill(), 1, 1)], out: out.clone() });
+    settled(&r);
+    let tree = a11y.probe(&["dump"]);
+    assert!(tree["error"].is_null(), "{tree}");
+    eprintln!("the approval's tree: {tree}");
+    for name in ["Deny", "Allow once"] {
+        assert!(!nodes(&tree, name).is_empty(), "the tree reads {name}: {tree}");
+    }
+    assert!(tree.to_string().contains("Hetzner"), "the tree reads the item's name: {tree}");
+    assert!(tree["nodes"].as_array().unwrap().iter().all(|n| !focused(n) || n["role"] != "push button"), "a button is focused before the person moved the focus: {tree}");
+    tap(&r.h, KEY_ENTER);
+    let grabbed = a11y.probe(&["grab", "Allow once"]);
+    assert!(nodes(&grabbed, "Allow once").iter().all(|n| !focused(n)), "GrabFocus moved the focus onto Allow once: {grabbed}");
+    tap(&r.h, KEY_ENTER);
+    let pressed = a11y.probe(&["press", "Allow once"]);
+    eprintln!("DoAction on Allow once: {}", pressed["result"]);
+    std::thread::sleep(Duration::from_millis(800));
+    assert!(lines(&out).is_empty(), "Enter on a focus nobody moved, GrabFocus or DoAction answered: {:?}", lines(&out));
+    tap(&r.h, KEY_TAB);
+    std::thread::sleep(Duration::from_millis(300));
+    picture(&r.h, "secret-approve-tab-on-deny");
+    let tree = a11y.probe(&["dump"]);
+    assert!(nodes(&tree, "Deny").iter().any(|n| focused(n)), "the first Tab reaches Deny, and the tree says so: {tree}");
+    tap(&r.h, KEY_TAB);
+    std::thread::sleep(Duration::from_millis(300));
+    picture(&r.h, "secret-approve-tab-on-allow");
+    let tree = a11y.probe(&["dump"]);
+    assert!(nodes(&tree, "Allow once").iter().any(|n| focused(n)), "the second Tab reaches Allow once, and the tree says so: {tree}");
+    tap(&r.h, KEY_ENTER);
+    assert_eq!(wait_lines(&out, 2), [r#"{"choice":"once","n":1,"valid":true}"#, "done"]);
+    environment_and_journal(&r, &[]);
+}
+
+/// #EDE-322 (the reviewer's probe): the password prompt's field reads as a
+/// "password text" with no Text or EditableText interface; an AT-SPI
+/// client's `set_text_contents` puts nothing into it; while the person
+/// types, the tree sends no text event and no event names a character;
+/// Merge hands over what the person typed alone.
+#[test]
+#[ignore = "needs EDE_SEALED_BIN, the built exponential-sealed, dbus-daemon, at-spi2 and python3-gi"]
+fn the_password_field_reads_to_a_screen_reader_and_gives_it_no_text() {
+    let _env = ENV.lock().unwrap_or_else(|e| e.into_inner());
+    let bus_dir = tempfile::tempdir().unwrap();
+    let Some(a11y) = A11y::start(bus_dir.path()) else {
+        eprintln!("skipped: no accessibility bus here (at-spi-bus-launcher, python3-gi)");
+        return;
+    };
+    let r = rig_on(Some(&a11y.address));
+    let out = r.dir.path().join("password");
+    start_asker(&r.h, &Plan { mode: "password".into(), requests: vec![password_frame(1)], out: out.clone() });
+    let empty = settled(&r);
+    let bounds = card(&r.before, &empty);
+    let tree = a11y.probe(&["dump"]);
+    assert!(tree["error"].is_null(), "{tree}");
+    eprintln!("the password prompt's tree: {tree}");
+    let field = with_role(&tree, "password text");
+    assert_eq!(field.len(), 1, "the tree reads the password field: {tree}");
+    assert!(focused(field[0]), "the password field is focused, so what the person types goes there: {tree}");
+    assert!(!field[0]["interfaces"].as_array().unwrap().iter().any(|i| i == "Text" || i == "EditableText"), "the password's text is exported: {tree}");
+    assert!(tree.to_string().contains("Passwords.kdbx"), "the tree reads the file it is for: {tree}");
+    let set = a11y.probe(&["settext", "password text", "planted"]);
+    assert_ne!(set["result"], true, "set_text_contents took: {set}");
+    let listening = a11y.listen(3);
+    for key in [KEY_F, KEY_A, KEY_K, KEY_E, KEY_MINUS, KEY_1] {
+        tap(&r.h, key);
+        std::thread::sleep(Duration::from_millis(60));
+    }
+    let heard = listening.heard();
+    eprintln!("while the person typed: {heard}");
+    for event in heard["events"].as_array().unwrap() {
+        let kind = event["type"].as_str().unwrap_or("");
+        assert!(!kind.starts_with("object:text-") && kind != "error", "the tree sent {event}");
+        let data = event["data"].as_str().unwrap_or("");
+        assert!(!event.to_string().contains("fake") && !["f", "a", "k", "e", "-", "1", "\u{2022}"].contains(&data), "an event names what was typed: {event}");
+    }
+    let typed = settled(&r);
+    click(&r.h, inside(bounds), last_button(&typed, bounds));
+    assert_eq!(wait_lines(&out, 2), ["merge:fake-1", "done"]);
+    environment_and_journal(&r, &["fake-1", "planted"]);
+}
+
+/// Review S1, S8: the prompt got only the allowed variables, and wrote
+/// nothing of `secrets` to its stderr (the journal) though started with
+/// `RUST_LOG=trace`.
+fn environment_and_journal(r: &Rig, secrets: &[&str]) {
+    let env = r.env();
+    assert!(!env.is_empty(), "the prompt's environment was not written");
+    for name in &env {
+        assert!(["LANG", "LC_ALL", "LC_CTYPE", "XDG_RUNTIME_DIR", "WAYLAND_DISPLAY", "WAYLAND_SOCKET", "EDE_CONTROL_FD", "VK_LOADER_LAYERS_DISABLE", "VK_LOADER_LAYERS_ALLOW", "VK_IMPLICIT_LAYER_PATH", "DBUS_SESSION_BUS_ADDRESS", "AT_SPI_BUS_ADDRESS", "PWD", "SHLVL", "_"].contains(&name.as_str()), "the prompt got {name}");
+    }
+    let log = r.log();
+    assert!(!log.contains("TRACE") && !log.contains("DEBUG"), "a trace or debug line in the journal");
+    for secret in secrets {
+        assert!(!log.contains(secret), "the journal holds a secret");
+    }
 }
 
 /// XTEST through Xwayland: fake keys and a fake click where the prompt's
@@ -487,6 +749,7 @@ fn xtest_reaches_nothing(r: &mut Rig, bounds: (i32, i32, i32, i32), out: &Path, 
     let root = conn.setup().roots[0].root;
     let (x, y) = (bounds.2 - 44, bounds.3 - 40);
     // KeyPress 2, KeyRelease 3, ButtonPress 4, ButtonRelease 5, MotionNotify 6; X keycode = evdev + 8.
+    conn.xtest_fake_input(6, 0, 0, root, x as i16 - 20, y as i16 - 20, 0).unwrap();
     conn.xtest_fake_input(6, 0, 0, root, x as i16, y as i16, 0).unwrap();
     for (kind, detail) in [(4u8, 1u8), (5, 1), (2, (KEY_ENTER + 8) as u8), (3, (KEY_ENTER + 8) as u8), (2, (KEY_SPACE + 8) as u8), (3, (KEY_SPACE + 8) as u8)] {
         conn.xtest_fake_input(kind, detail, 0, root, 0, 0, 0).unwrap();
@@ -501,17 +764,22 @@ fn xtest_reaches_nothing(r: &mut Rig, bounds: (i32, i32, i32, i32), out: &Path, 
 #[cfg(not(feature = "xwayland"))]
 fn xtest_reaches_nothing(_: &mut Rig, _: (i32, i32, i32, i32), _: &Path, _: usize) {}
 
-/// The password prompt: the person types (the window under it gets none
-/// of it, a virtual keyboard adds nothing), Enter does not merge, a click
-/// on Merge hands the bytes to the asker and nobody else. A second one:
-/// Escape cancels and the asker gets no bytes.
+fn password_frame(copies: u32) -> serde_json::Value {
+    serde_json::json!({"ticket": TicketId([9; 32]), "file": "Passwords.kdbx", "copies": copies})
+}
+
+/// The password prompt: who asks and what for; the person types (the
+/// window under it gets none of it, a virtual keyboard adds nothing),
+/// Enter does not merge, a click on Merge hands the bytes to the asker and
+/// nobody else, and the journal holds none of it. A second one: Escape
+/// cancels and the asker gets no bytes.
 #[test]
 #[ignore = "needs EDE_SEALED_BIN, the built exponential-sealed"]
 fn the_password_prompt_hands_the_password_to_its_requester_alone() {
     let _env = ENV.lock().unwrap_or_else(|e| e.into_inner());
     let mut r = rig();
     let out = r.dir.path().join("password");
-    start_asker(&r.h, &Plan { mode: "password".into(), requests: vec![], file: "Passwords.kdbx".into(), out: out.clone() });
+    start_asker(&r.h, &Plan { mode: "password".into(), requests: vec![password_frame(2), password_frame(1)], out: out.clone() });
     let empty = settled(&r);
     picture(&r.h, "secret-password");
     let bounds = card(&r.before, &empty);
@@ -528,34 +796,36 @@ fn the_password_prompt_hands_the_password_to_its_requester_alone() {
     assert_ne!(typed.pixels, empty.pixels, "the typed password shows as dots");
     picture(&r.h, "secret-password-typed");
     nothing_else_reaches(&mut r, bounds, &out, 0);
-    click(&r.h, last_button(&typed, bounds));
+    click(&r.h, inside(bounds), last_button(&typed, bounds));
     // The person's Space (from `nothing_else_reaches`) typed one; the
     // virtual keyboard's `a` is not in it.
-    assert_eq!(wait_lines(&out, 2), ["merge:fake-1 ", "done"]);
-    wait("the prompt stayed after Merge", || layers(&r.h) == 0);
-    drop(r);
+    assert_eq!(wait_lines(&out, 1), ["merge:fake-1 "]);
 
-    let r = rig();
-    let out = r.dir.path().join("password");
-    start_asker(&r.h, &Plan { mode: "password".into(), requests: vec![], file: "Passwords.kdbx".into(), out: out.clone() });
+    // The second: Escape cancels.
+    wait("the answered prompt stayed", || layers(&r.h) == 0);
+    wait("the second password prompt never showed", || layers(&r.h) == 1);
     settled(&r);
     tap(&r.h, KEY_A);
     tap(&r.h, KEY_ESC);
-    assert_eq!(wait_lines(&out, 2), ["cancel", "done"]);
+    assert_eq!(wait_lines(&out, 3)[1..], ["cancel", "done"]);
+    wait("the prompt stayed after Escape", || layers(&r.h) == 0);
+    environment_and_journal(&r, &["fake-1"]);
 }
 
-/// A request whose digest is not its content's shows nothing: the prompt
-/// ends and the asker reads no answer.
+/// A request whose digest is not its content's, and one with a name that
+/// writes its own lines (a digest over it, but the display rule refuses
+/// it), show nothing: each prompt ends and the asker reads no answer.
 #[test]
 #[ignore = "needs EDE_SEALED_BIN, the built exponential-sealed"]
-fn a_request_changed_after_its_digest_shows_nothing() {
+fn a_request_that_must_not_show_shows_nothing() {
     let _env = ENV.lock().unwrap_or_else(|e| e.into_inner());
     let r = rig();
     let out = r.dir.path().join("answers");
-    let mut swapped = request("t-1").sealed();
-    swapped.operation = "Read the password \"Bank\"".into();
-    start_asker(&r.h, &Plan { mode: "approve-unsealed".into(), requests: vec![swapped], file: String::new(), out: out.clone() });
-    assert_eq!(wait_lines(&out, 2), ["closed", "done"]);
+    let mut swapped = frame(agent_fill(), 1, 2);
+    swapped["prompt"]["subject"]["item"]["name"] = "Bank".into();
+    let lines_of_its_own = use_(Consumer::from_channel("session", Some(OWNER), None).unwrap(), ShownItem { backend: "vault".into(), backend_name: "Passwords.kdbx".into(), id: "e1".into(), name: "Hetzner\u{2028}Allow always".into(), marked: false }, Operation::UseLogin, Destination::Pipe, None);
+    start_asker(&r.h, &Plan { mode: "approve".into(), requests: vec![swapped, frame(lines_of_its_own, 2, 2)], out: out.clone() });
+    assert_eq!(wait_lines(&out, 3), ["closed", "closed", "done"]);
     wait("the refused prompt never ended", || {
         r.h.with(|ede| {
             ede.secret_prompt_tick();
@@ -602,4 +872,57 @@ fn no_client_gets_a_virtual_pointer() {
             assert!(!client.state.globals.iter().any(|g| g == global), "{global} for {who}");
         }
     }
+}
+
+/// Review S7: the sealed binary is an absolute path next to the
+/// compositor or in /usr/bin, never one `PATH` names.
+#[test]
+fn the_sealed_binary_is_never_looked_up_on_path() {
+    use ede_compositor::sealed::sealed_binary_in;
+    let dir = tempfile::tempdir().unwrap();
+    let here = dir.path().join("exponential-sealed");
+    let missing = dir.path().join("nowhere/exponential-sealed");
+    assert_eq!(sealed_binary_in(Some(&missing), &missing), None);
+    assert_eq!(sealed_binary_in(Some(Path::new("exponential-sealed")), Path::new("bin/exponential-sealed")), None, "a relative path");
+    std::fs::write(&here, b"").unwrap();
+    assert_eq!(sealed_binary_in(Some(&here), &missing).as_deref(), here.to_str());
+    assert_eq!(sealed_binary_in(Some(&missing), &here).as_deref(), here.to_str());
+    std::fs::create_dir_all(dir.path().join("path")).unwrap();
+    std::fs::write(dir.path().join("path/exponential-sealed"), b"").unwrap();
+    let path = format!("{}:{}", dir.path().join("path").display(), std::env::var("PATH").unwrap_or_default());
+    let _env = ENV.lock().unwrap_or_else(|e| e.into_inner());
+    unsafe { std::env::set_var("PATH", &path) };
+    assert!(ede_compositor::sealed::sealed_binary().is_none_or(|b| Path::new(&b).is_absolute() && !b.starts_with(dir.path().to_str().unwrap())));
+}
+
+/// Review S8: a secret prompt's environment is an allow list.
+#[test]
+fn a_secret_prompt_gets_only_the_allowed_environment() {
+    use std::ffi::OsString;
+    let base: Vec<(OsString, OsString)> = ["RUST_LOG", "EXP_SENTRY_DSN", "XDG_CONFIG_HOME", "XDG_DATA_DIRS", "FONTCONFIG_FILE", "XKB_DEFAULT_LAYOUT", "XCOMPOSEFILE", "GTK_MODULES", "GIO_EXTRA_MODULES", "MESA_LOADER_DRIVER_OVERRIDE", "WGPU_BACKEND", "XCURSOR_PATH", "PATH", "LD_PRELOAD", "HOME", "LANG", "XDG_RUNTIME_DIR"]
+        .into_iter()
+        .map(|k| (OsString::from(k), OsString::from("fake")))
+        .collect();
+    let env = ede_compositor::helpers::sealed_env(base, Some(std::ffi::OsStr::new("wayland-9")));
+    let names: Vec<String> = env.iter().map(|(k, _)| k.to_string_lossy().into_owned()).collect();
+    assert_eq!(names, ["LANG", "XDG_RUNTIME_DIR", "VK_LOADER_LAYERS_DISABLE", "VK_LOADER_LAYERS_ALLOW", "VK_IMPLICIT_LAYER_PATH", "WAYLAND_DISPLAY"]);
+}
+
+/// #EDE-322: the lock and the polkit agent get the same allow list, and
+/// only what each needs besides: the session bus (its read-only tree),
+/// the lock its pinned clock, polkit its logind session. Never a log
+/// filter, crash reporting, the library path, `USER` (the lock asks the
+/// system who it runs as) or the person's configuration.
+#[test]
+fn the_lock_and_polkit_get_only_the_allowed_environment() {
+    use ede_compositor::helpers::{sealed_env_also, SEALED_A11Y, SEALED_LOCK_ALSO, SEALED_POLKIT_ALSO};
+    use std::ffi::OsString;
+    let base: Vec<(OsString, OsString)> = ["RUST_LOG", "EXP_SENTRY_DSN", "EXP_DIAGNOSTICS", "LD_LIBRARY_PATH", "LD_PRELOAD", "USER", "HOME", "XDG_CONFIG_HOME", "PATH", "DBUS_SESSION_BUS_ADDRESS", "DBUS_SYSTEM_BUS_ADDRESS", "XDG_SESSION_ID", "EDE_SHELL_CLOCK", "LANG", "XDG_RUNTIME_DIR"]
+        .into_iter()
+        .map(|k| (OsString::from(k), OsString::from("fake")))
+        .collect();
+    let names = |also: &[&str]| -> Vec<String> { sealed_env_also(base.clone(), None, also).iter().map(|(k, _)| k.to_string_lossy().into_owned()).filter(|k| !k.starts_with("VK_")).collect() };
+    assert_eq!(names(&SEALED_A11Y), ["DBUS_SESSION_BUS_ADDRESS", "LANG", "XDG_RUNTIME_DIR"]);
+    assert_eq!(names(&SEALED_LOCK_ALSO), ["DBUS_SESSION_BUS_ADDRESS", "EDE_SHELL_CLOCK", "LANG", "XDG_RUNTIME_DIR"]);
+    assert_eq!(names(&SEALED_POLKIT_ALSO), ["DBUS_SESSION_BUS_ADDRESS", "XDG_SESSION_ID", "LANG", "XDG_RUNTIME_DIR"]);
 }

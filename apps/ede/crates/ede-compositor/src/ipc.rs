@@ -1109,6 +1109,7 @@ impl Ede {
                 }
                 json(serde_json::json!({ "prompt": prompt }))
             }
+            Request::SecretFillTarget { space } => json(self.secret_fill_target(id, space)?),
             // #EDE-172 (P4): the shell's supervisor, for each shell it starts.
             Request::OpenWayland => {
                 let fd = self.helper_wayland_for(id).ok_or_else(|| fail(ErrorCode::Forbidden, "only the channel the compositor started a helper with asks for a Wayland connection"))?;
@@ -1200,7 +1201,7 @@ impl Ede {
             // #EDE-172 (P13): the services are the shell's buttons.
             Request::OpenServices { .. } => true,
             // #EDE-316: the secrets service's and its prompt's alone.
-            Request::OpenSecretPrompt { .. } | Request::TakeSecretRequest => true,
+            Request::OpenSecretPrompt { .. } | Request::TakeSecretRequest | Request::SecretFillTarget { .. } => true,
             // #EDE-322: the shell's and the portal's.
             Request::OpenSealedPrompt { .. } | Request::TakeSealedRequest => true,
             // #EDE-266: who drives a space is the person's say, in the shell's tray.

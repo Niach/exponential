@@ -82,14 +82,22 @@ struct Surface {
 
 impl Render for Surface {
     fn render(&mut self, window: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
-        // #EDE-316: the person's last click into the prompt, the only way
-        // a secret prompt's allowing press counts (`secret::clicked_lately`).
-        // #EDE-322: the arming delay (`secret::armed`) starts once its first
-        // frame was presented.
-        if !secret::drawn() {
-            window.on_next_frame(|_, _| secret::note_drawn());
-        }
-        div().size_full().capture_any_mouse_down(|_, _, _| secret::note_click()).child(self.view.clone())
+        // #EDE-316: when the prompt showed, the person's moves inside its
+        // card and their last click into it: the only way a press-kind
+        // prompt's allowing click counts (review S6; #EDE-322: consent and
+        // the share chooser too, `secret::answered_by_person`).
+        secret::note_drawn(window);
+        let view = self.view.clone();
+        div()
+            .size_full()
+            .capture_any_mouse_down(|_, _, _| secret::note_click())
+            .on_mouse_move(move |event, _, cx| {
+                let (x, y) = (f32::from(event.position.x), f32::from(event.position.y));
+                let v = view.read(cx);
+                let inside = v.surface().index_of("card").and_then(|i| v.frame(i)).is_some_and(|f| x >= f.x && x < f.x + f.w && y >= f.y && y < f.y + f.h);
+                secret::note_move((x, y), inside);
+            })
+            .child(self.view.clone())
     }
 }
 
@@ -832,9 +840,12 @@ fn preselect(ask: &Value, multiple: bool, outputs: &mut [Value], windows: &mut [
 }
 
 fn main() {
-    // A crash-monitor process (ede-observability) runs and exits here.
-    ede_observability::run_crash_monitor_if_requested();
     let args: Vec<String> = std::env::args().skip(1).collect();
+    // A crash-monitor process (ede-observability) runs and exits here; never
+    // in a secret prompt (#EDE-316 S8).
+    if args.first().map(String::as_str) != Some("secret") {
+        ede_observability::run_crash_monitor_if_requested();
+    }
     let mode = args.first().map(String::as_str).unwrap_or_default();
     let component = match mode {
         "lock" => "sealed-lock",
@@ -864,15 +875,24 @@ fn main() {
     // #ERR-29: the compositor's diagnostics (panics, errors, native
     // crashes), tagged per mode; stdout is consent's and share's answer. A
     // report says where a line was logged, never what it said.
-    let _diagnostics = ede_observability::init_with(component, "info", ede_observability::Output::Stderr, ede_observability::Trail::Places);
-    // #EDE-316, #EDE-322: no minidump of a prompt a password is typed
-    // into (the secret prompt, the lock, polkit's).
-    if !matches!(mode, "secret" | "lock" | "polkit") {
+    // #EDE-316 (review S1, S8), #EDE-322: a prompt a password is typed into
+    // (the secret prompts, the lock, polkit's) reports nothing off the
+    // machine (no Sentry, no minidump, no crash monitor) and logs through a
+    // filter fixed in code (no dependency below WARN: a text shaper's trace
+    // line carried the typed password). Consent and the share chooser keep
+    // the diagnostics (`Trail::Places`: where, never what), with `RUST_LOG`
+    // gone above.
+    let _diagnostics = if matches!(mode, "secret" | "lock" | "polkit") {
+        secret::init_log();
+        None
+    } else {
+        let guard = ede_observability::init_with(component, "info", ede_observability::Output::Stderr, ede_observability::Trail::Places);
         ede_observability::watch_native_crashes(component);
-    }
+        Some(guard)
+    };
     // #EDE-322: a screen reader reads every prompt; nothing on the
     // accessibility bus acts on one (focus, press, set a value): any process
-    // of the person's can be an AT-SPI client. `secret` exports no tree.
+    // of the person's can be an AT-SPI client.
     gpui_linux::refuse_accessibility_actions();
     match mode {
         "lock" => lock(),

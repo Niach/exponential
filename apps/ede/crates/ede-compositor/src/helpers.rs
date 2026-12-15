@@ -158,6 +158,45 @@ pub fn pinned_env(base: impl IntoIterator<Item = (OsString, OsString)>) -> Vec<(
     env
 }
 
+/// #EDE-316 (review S8): the only variables of the compositor's own
+/// environment a secret prompt gets; the rest of what it gets the
+/// compositor sets itself ([`sealed_env`]). An allow list, not
+/// [`DROPPED`]: a log filter (`RUST_LOG` put a typed password in the
+/// journal), crash reporting's DSN, config and data directories, fonts,
+/// keyboard and compose files, GTK and GIO modules, GPU driver overrides,
+/// cursor paths and `PATH` all reached the prompt through the deny list.
+pub const SEALED_ALLOWED: [&str; 4] = ["LANG", "LC_ALL", "LC_CTYPE", "XDG_RUNTIME_DIR"];
+
+/// The environment of a secret prompt: [`SEALED_ALLOWED`] from `base`,
+/// [`PINNED`], and the compositor's display (`WAYLAND_DISPLAY`, which
+/// gpui needs to pick Wayland; it draws on the `WAYLAND_SOCKET`
+/// [`ede_protocol::process::hand_over`] adds).
+pub fn sealed_env(base: impl IntoIterator<Item = (OsString, OsString)>, wayland_display: Option<&std::ffi::OsStr>) -> Vec<(OsString, OsString)> {
+    sealed_env_also(base, wayland_display, &[])
+}
+
+/// #EDE-322: the session bus every sealed surface's read-only
+/// accessibility tree is announced on (screen readers read it; no
+/// action reaches the prompt, `refuse_accessibility_actions`).
+pub const SEALED_A11Y: [&str; 2] = ["DBUS_SESSION_BUS_ADDRESS", "AT_SPI_BUS_ADDRESS"];
+
+/// #EDE-322: what the lock gets besides: its clock pinned (the goldens).
+pub const SEALED_LOCK_ALSO: [&str; 3] = ["DBUS_SESSION_BUS_ADDRESS", "AT_SPI_BUS_ADDRESS", "EDE_SHELL_CLOCK"];
+
+/// #EDE-322: what the polkit agent gets besides: the logind session it
+/// registers for (else it asks logind for its own).
+pub const SEALED_POLKIT_ALSO: [&str; 3] = ["DBUS_SESSION_BUS_ADDRESS", "AT_SPI_BUS_ADDRESS", "XDG_SESSION_ID"];
+
+/// [`sealed_env`] with the variables `also` names passed on too.
+pub fn sealed_env_also(base: impl IntoIterator<Item = (OsString, OsString)>, wayland_display: Option<&std::ffi::OsStr>, also: &[&str]) -> Vec<(OsString, OsString)> {
+    let mut env: Vec<(OsString, OsString)> = base.into_iter().filter(|(k, _)| SEALED_ALLOWED.iter().chain(also).any(|a| k == a)).collect();
+    env.extend(PINNED.iter().map(|(k, v)| (OsString::from(k), OsString::from(v))));
+    if let Some(display) = wayland_display {
+        env.push(("WAYLAND_DISPLAY".into(), display.to_os_string()));
+    }
+    env
+}
+
 /// Where eDE's programs are: next to this compositor, else `/usr/bin`
 /// (`/usr/libexec` for the portal), else `PATH`.
 fn installed(name: &str, libexec: bool) -> String {
@@ -440,6 +479,13 @@ impl Ede {
         Some((client, theirs.into()))
     }
 
+    /// #EDE-322: a sealed surface's environment ([`sealed_env_also`]) from
+    /// the compositor's own.
+    pub fn sealed_env_for(&self, also: &[&str]) -> Vec<(OsString, OsString)> {
+        let base = self.helpers.base_env.clone().unwrap_or_else(|| std::env::vars_os().collect());
+        sealed_env_also(base, self.socket_name.as_deref(), also)
+    }
+
     /// The command for helper `argv`, `name`'s: in a scope of its own when
     /// the person's user manager answers (`scoped`), with the pinned
     /// environment, its output in the journal, and the compositor's death
@@ -542,6 +588,11 @@ impl Ede {
             _ => None,
         };
         let Some(mut cmd) = self.helper_command(&spec.name, &spec.argv, &spec.env, unit.as_deref().filter(|_| self.spaces.units.is_some())) else { return };
+        // #EDE-322: the polkit agent is a sealed prompt: the allow list, not
+        // the helpers' deny list (no log filter, no crash reporting's DSN).
+        if spec.name == POLKIT {
+            cmd.env_clear().envs(self.sealed_env_for(&SEALED_POLKIT_ALSO)).envs(spec.env.iter().map(|(k, v)| (k, v)));
+        }
         let (conn, fd, grant) = match channel {
             Some((conn, fd, grant)) => (conn, Some(fd), grant),
             None => (None, None, None),

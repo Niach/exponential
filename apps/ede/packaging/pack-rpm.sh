@@ -16,13 +16,15 @@ top="$(mktemp -d)"
 trap 'rm -rf "$top"' EXIT
 mkdir -p "$top/root" "$top/repo/etc/yum.repos.d" "$top/repo/etc/pki/rpm-gpg"
 cp -a "$src/." "$top/root/"; rm -f "$top/root/.version"
+# #EDE-316 (review S9): the sealed prompts unreadable by others (stage.sh).
+chmod 0711 "$top/root/usr/bin/exponential-sealed"
 install -Dm644 "$here/pam/exponential-desktop.login" "$top/root/etc/pam.d/exponential-desktop"
 sed "s|@PKG_HOST@|$PKG_HOST|g" "$here/repo/exponential.repo.in" > "$top/repo/etc/yum.repos.d/exponential.repo"
 cp "$here/repo/exponential.asc" "$top/repo/etc/pki/rpm-gpg/RPM-GPG-KEY-exponential"
 # Files, plus the directories that are ours alone.
 files() { (cd "$1" && find . -mindepth 1 -type d -path '*exponential*' | sed 's|^\.|%dir |' | sort
   find . -mindepth 1 \( -type f -o -type l \) | sed 's|^\.||' | sort | while read -r f; do
-    case "$f" in /etc/pam.d/*) echo "%config(noreplace) $f" ;; *) echo "$f" ;; esac
+    case "$f" in /etc/pam.d/*) echo "%config(noreplace) $f" ;; /usr/bin/exponential-sealed) echo "%attr(0711,root,root) $f" ;; *) echo "$f" ;; esac
   done); }
 files "$top/root" > "$top/desktop.files"
 files "$top/repo" > "$top/repo.files"

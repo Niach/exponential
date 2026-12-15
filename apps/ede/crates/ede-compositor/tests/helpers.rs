@@ -175,13 +175,13 @@ fn the_lock_unlocks_over_its_channel_and_no_second_connection_of_its_process_doe
     let h = harness();
     let dir = tempfile::tempdir().unwrap();
     let out = dir.path().join("report");
-    let mut env = base_env();
-    env.push((ROLE.into(), "lock".into()));
-    env.push((OUT.into(), out.clone().into()));
+    // #EDE-322: a lock client gets only the sealed allow list from the
+    // compositor's environment: its role comes in its argv.
+    let argv: Vec<String> = ["/usr/bin/env".to_string(), format!("{ROLE}=lock"), format!("{OUT}={}", out.display())].into_iter().chain(role_argv("role_lock")).collect();
     h.with(move |ede| {
         ede.helpers.on = true;
-        ede.helpers.base_env = Some(env);
-        ede.begin_sealed_lock_with(role_argv("role_lock"));
+        ede.helpers.base_env = Some(base_env());
+        ede.begin_sealed_lock_with(argv);
     });
     assert!(h.with(|ede| ede.is_locked()));
     let (token, conn) = lock_state(&h, |s| (s.token.clone(), s.conn));

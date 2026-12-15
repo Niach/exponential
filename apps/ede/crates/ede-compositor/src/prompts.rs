@@ -103,7 +103,12 @@ impl Ede {
             return Err(fail(ErrorCode::Internal, "no Wayland connection for the prompt"));
         };
         let started = match self.helper_command(session, argv, &[], None) {
-            Some(mut command) => ede_protocol::process::hand_over(&mut command, Some(channel_fd), Some(wayland_fd)).and_then(|()| command.spawn()),
+            Some(mut command) => {
+                // Review S8: an allow list, not the helpers' deny list; the
+                // session bus for the read-only accessibility tree.
+                command.env_clear().envs(self.sealed_env_for(&crate::helpers::SEALED_A11Y));
+                ede_protocol::process::hand_over(&mut command, Some(channel_fd), Some(wayland_fd)).and_then(|()| command.spawn())
+            }
             None => Err(std::io::Error::other("no prompt to start")),
         };
         match started {
@@ -161,7 +166,10 @@ impl Ede {
             return Err(fail(ErrorCode::Conflict, "too many sealed prompts are open"));
         }
         let (asker, theirs) = UnixStream::pair().map_err(|e| fail(ErrorCode::Internal, &e.to_string()))?;
-        let binary = self.prompts.binary.clone().unwrap_or_else(crate::sealed::sealed_binary);
+        // Review S7: an absolute path only, never `PATH`.
+        let Some(binary) = self.prompts.binary.clone().or_else(crate::sealed::sealed_binary) else {
+            return Err(fail(ErrorCode::Unavailable, "no sealed prompt is installed next to the compositor or in /usr/bin"));
+        };
         let started = self.spawn_sealed_prompt(PROMPT_SESSION, &[binary, prompt.mode().into()])?;
         tracing::info!(pid = started.child.id(), ?prompt, "a sealed prompt asks the person");
         self.prompts.open.push(OpenPrompt { prompt, child: Some(started.child), conn: started.conn, grant: started.grant, request: Some(theirs.into()), client: Some(started.client) });
