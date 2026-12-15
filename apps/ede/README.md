@@ -1126,7 +1126,7 @@ at a `hello` with the root token:
 | A binary `/etc/exponential-desktop/control.toml` names (root-owned, writable by root only, or it is ignored) | Its principal, no prompt |
 | The root-owned `exponential-ctl` | The sealed consent for every ctl process; Allow = root for that process |
 | The genuine Exponential app: `exp-desktop` whose AppImage carries `usr/share/exponential/binaries.sha256` signed with the updater's minisign key (the build pins it, `EXP_UPDATE_PUBKEY`), its executable and every file it maps executable either root's or in that list, not traced, not started with `LD_PRELOAD`/`LD_AUDIT` (`crate::signed`, checked once per process) | The `computer-use` principal, no prompt |
-| #EDE-327: the CLI's genuine daemon: `exponential` run by the user manager's `exponential-daemon.service` (its cgroup), not traced, not started with `LD_PRELOAD`/`LD_AUDIT`, mapping no code but its own and root's, whose content (read through the process) is this machine's asset line (`exponential-<arch>-unknown-linux-gnu`) of a CLI release's `SHA256SUMS.txt` kept under `<data dir>/cli-release/<version>/` with its minisign signature under the pinned key, trusted comment `repo:Niach/exponential ref:cli-v<version>`, the version at or above eDE's floor (`signed::CLI_FLOOR`, raised when a CLI release closes a hole) | The `computer-use` principal, no prompt, across restarts, logins and updates; unless the person withdrew it in System Settings → Privacy |
+| #EDE-327: the CLI's genuine daemon: `exponential` started by the user manager as the main process of `exponential-daemon.service` (its answers, not the process's: below), not traced, running no code but its own and root's files as they are, whose content (read through the process) is this machine's asset line (`exponential-<arch>-unknown-linux-gnu`) of a CLI release's `SHA256SUMS.txt` kept under `<data dir>/cli-release/<version>/` with its minisign signature under the pinned key, trusted comment `repo:Niach/exponential ref:cli-v<version>`, the version at or above eDE's floor (`signed::CLI_FLOOR`, raised when a CLI release closes a hole) | The `computer-use` principal, no prompt, across restarts, logins and updates; unless the person withdrew it in System Settings → Privacy |
 | An executable named `exp-desktop` or `exponential` (the app inside its AppImage, the CLI) that is not that | The sealed consent, naming its path, pid and who started it (its service, else its parent). Allow = the `computer-use` principal until logout for that content run by that service of the user manager when the process is uninjected and maps no code but its own and root's (a dev daemon's restarts are not asked again); else for that process alone (started by hand, by another program, traced or preloaded: the prompt says so). Never by content alone (before #EDE-327 an Allow let any process of the same file in, preloaded or not) |
 | Anything else | `unauthorized`, logged with its path, no prompt |
 
@@ -1162,16 +1162,51 @@ own file: **a program running as the person can undo it.** A withdraw nobody
 but root undoes is root's `control.toml` (`[control] consent` stays on and
 no `[[allow]]` names the CLI; a later eDE may read a deny list there).
 
+**How it was started counts, not what the process says (review T1-T3).**
+A process's environment is its own memory, its mappings show what it left
+there, and a tracer can come after any check. So the facts about the start
+come from the person's systemd user manager (`user_manager.rs`), found
+through root's record: pid 1 on the system bus names the main process of
+`user@<uid>.service`, and the other end of `/run/user/<uid>/systemd/private`
+(`SO_PEERCRED`) must be that process. Its answers must say: the asking
+process is the unit's main process (`NotifyAccess=none`, no `PIDFile`: it
+stays so); `Type=simple`; one `ExecStart` running the file that was hashed,
+with exactly `daemon --foreground` (and the installer's `--label <name>`); no
+`ExecStartPre`/`ExecStartPost`/`ExecCondition`/`ExecReload`; no other root,
+image, bind mount, credential or working directory; no `EnvironmentFile`;
+and an environment (the manager's own, then the unit's) of allowed names
+only: the login's basics (`HOME` and the XDG base directories at the
+person's defaults; `PATH`, which only chooses which agent programs the daemon
+starts as children: #EXP-2805's door, never code in it), locale names
+(`LOCPATH` is not one), session addresses, whose values must be this
+session's (runtime directory, Wayland and X displays, session bus, desktop),
+and the toolkits' module variables, allowed only while the binary links the
+C and C++ runtimes alone (its `DT_NEEDED`, checked at each examination).
+Every `LD_*`, `GCONV_PATH`, `GLIBC_TUNABLES`, `NSS_*`, `MALLOC_*`, `OPENSSL_*`
+and `EXP_*` (another server, data or config directory) is refused. The
+process itself must run no code that is no file's (an anonymous executable
+mapping; the vDSO aside) and none written over (`Private_Dirty` in a code
+mapping; a debugger's breakpoint or a uprobe counts too). With
+`kernel.yama.ptrace_scope` 0 (or no Yama) any program of the person's may
+attach after the check, so neither the signed app nor the daemon is trusted
+then: each login asks once, and `exponential-compositor doctor` says why.
+The cheap checks (untraced, the code mappings, still its unit's) run again
+at every `hello` and every mint of a trusted process; what fails ends what
+it holds and its next `hello` is asked. A manager that cannot be reached or
+leaves an answer out trusts nothing: the per-login question, as before.
+
+The same facts key a dev build's Allow (its service, this login): a
+process its unit's manager did not start as above is asked about alone.
+
 What this does not stop, said plainly: the permission is the daemon's, and
 anything running as the person can reach the screen through the daemon (its
 agents' tokens in their environment, the account key it reads, its
-`settings.json`), as after any Allow, until #EXP-2805 and the sandbox. And
-the person's programs own the user manager's cgroups and units: one can move
-a genuine release it started into the unit's cgroup, or edit the unit (a
-drop-in with other arguments or another data directory, never another
-binary, a preload or a tracer: those are checked). That buys a genuine,
-uninjected daemon doing what its configuration says, no more than asking
-the real one. An old signed release still counts down to the floor.
+`settings.json`, its data and config directories), as after any Allow, until
+#EXP-2805 and the sandbox. The unit is the person's file
+(`~/.config/systemd/user/exponential-daemon.service`): they may replace it
+wholesale, and it is judged by the same properties, never by where it lies.
+Anyone who can become root (a member of the `docker` group can) is past all
+of it. An old signed release still counts down to the floor.
 
 ```toml
 # /etc/exponential-desktop/control.toml (sudo; a VM or CI machine, or a yes that outlasts the login)

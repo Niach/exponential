@@ -133,6 +133,9 @@ pub(crate) struct PersonX11 {
     /// start there, or ended before it was ready): the next takes any free
     /// display (the old one too, when it is free again).
     fresh_display: bool,
+    /// #EDE-327: the display the server that starts now has (`:N`), before
+    /// it is ready: a service of the session already names it.
+    pub(crate) starting: Option<u32>,
     /// When the server that runs now became ready.
     ready_at: Option<Instant>,
     /// Its Wayland client: its client scale is the X11 scale (#EDE-250).
@@ -217,6 +220,7 @@ impl Ede {
                 return;
             }
         };
+        self.person_x11.starting = Some(xwayland.display_number());
         if let (Some(cookie), false) = (self.person_x11.cookie, auth.is_empty()) {
             if let Err(e) = crate::xauth::write(&xauthority, Some(xwayland.display_number()), &cookie) {
                 tracing::error!("{}: {e}", xauthority.display());

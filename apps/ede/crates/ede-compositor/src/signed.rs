@@ -386,6 +386,56 @@ pub fn preloads(environ: &[u8]) -> Option<&'static str> {
     })
 }
 
+/// #EDE-327 (review T1): what a process's own memory shows of code that is
+/// not a file's: an anonymous executable mapping (code written at run
+/// time; the vDSO and vsyscall pages aside), or file-backed code it wrote
+/// over (`Anonymous` pages in an executable file mapping of
+/// `/proc/<pid>/smaps`: a page written is the process's own copy from
+/// then on; a genuine library's text is never written, and a debugger's
+/// breakpoint or a uprobe is refused alike). Not `Private_Dirty`: a file
+/// written a moment ago (an update) counts as dirty until it is on disk.
+/// Why, if so.
+pub fn code_written(pid: u32) -> Option<String> {
+    let Ok(smaps) = std::fs::read_to_string(format!("/proc/{pid}/smaps")) else { return Some("its mappings cannot be read".into()) };
+    written_code(&smaps)
+}
+
+/// [`code_written`] of an `smaps` text.
+pub fn written_code(smaps: &str) -> Option<String> {
+    let mut current: Option<(bool, String)> = None;
+    for line in smaps.lines() {
+        let mut fields = line.splitn(6, ' ');
+        let first = fields.next().unwrap_or_default();
+        if first.contains('-') && !first.ends_with(':') {
+            // A mapping's header: `address perms offset dev inode path`.
+            let perms = fields.next().unwrap_or_default();
+            let (_, _, inode) = (fields.next(), fields.next(), fields.next().unwrap_or("0"));
+            let path = fields.next().unwrap_or("").trim_start().to_string();
+            let exec = perms.as_bytes().get(2) == Some(&b'x');
+            if exec && inode == "0" && !matches!(path.as_str(), "[vdso]" | "[vsyscall]") {
+                return Some(format!("it runs code from anonymous memory ({first} {})", if path.is_empty() { "anonymous" } else { path.as_str() }));
+            }
+            current = Some((exec, path));
+            continue;
+        }
+        if let (Some((true, path)), Some(kb)) = (&current, line.strip_prefix("Anonymous:")) {
+            if kb.trim().trim_end_matches("kB").trim() != "0" {
+                return Some(format!("it wrote over the code of {path}"));
+            }
+        }
+    }
+    None
+}
+
+/// #EDE-327 (review T2): `kernel.yama.ptrace_scope`, 0 when there is no
+/// Yama (any process of the person may attach to any other of theirs).
+pub fn ptrace_scope(path: &Path) -> u32 {
+    std::fs::read_to_string(path).ok().and_then(|s| s.trim().parse().ok()).unwrap_or(0)
+}
+
+/// Where the kernel says it.
+pub const PTRACE_SCOPE: &str = "/proc/sys/kernel/yama/ptrace_scope";
+
 /// One file-backed executable mapping of `/proc/<pid>/maps`.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Mapping {
