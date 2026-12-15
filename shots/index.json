@@ -1786,8 +1786,8 @@
         "file": "shots/chats/android.webp",
         "width": 810,
         "height": 1800,
-        "bytes": 52236,
-        "sha256": "23a7ce5a2628de6758f4e20d55eeff83a5d61c273376d105aa4545b48c181582"
+        "bytes": 52392,
+        "sha256": "ed53e0e1574c06d992a960951c85ccb0e7986d23637d5ae50a20db4b382dc025"
       },
       "desktop": {
         "file": "shots/chats/desktop.webp",
@@ -6454,8 +6454,8 @@
         "file": "shots/needs-you/android.webp",
         "width": 810,
         "height": 1800,
-        "bytes": 58840,
-        "sha256": "821180bbc0c179926343c9e38e48d25b56774c0cc81a44659abd58a0cf69f8c5"
+        "bytes": 58794,
+        "sha256": "f4415223658f2cb8dc84182589aaa4d73599f5cc34f403f50b2f4379b9febb98"
       },
       "desktop": {
         "file": "shots/needs-you/desktop.webp",
