@@ -575,21 +575,31 @@ struct MarkdownView: View {
             }
         case .codeBlock:
             // One non-wrapping label per line (a single-line label would
-            // paint only the first): the measurer's height, clipped wide.
+            // paint only the first): the measurer's height. #EXP-2783: the
+            // code scrolls sideways (never clips) beside CodeBlock's copy
+            // button, centred on the first line.
             let code = MarkdownCode.highlighted(TextShaper.runs(block.inlines, spec, mono: mono, ink: platform(ink), link: platform(link), codeBackground: nil), lang: block.lang) { kind in model.codeTokenLook(kind).color.map(platform) }
-            Group {
-                #if canImport(UIKit)
-                if selects {
-                    SelectableTextLabel(attributed: code, lineHeight: spec.lineHeight, wraps: false)
-                } else {
-                    codeLines(code, spec: spec)
+            let area = max(width - 2 * (styles.codePad + styles.codeBorder) - Markdown.codeCopyGap - Markdown.codeCopySize, 1)
+            let codeWidth = max(ceil(MarkdownShaper(mono: mono, chip: styles.chip).width(block.inlines, spec)) + 1, area)
+            HStack(alignment: .top, spacing: Markdown.codeCopyGap) {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    Group {
+                        #if canImport(UIKit)
+                        if selects {
+                            SelectableTextLabel(attributed: code, lineHeight: spec.lineHeight, wraps: false)
+                        } else {
+                            codeLines(code, spec: spec)
+                        }
+                        #else
+                        codeLines(code, spec: spec)
+                        #endif
+                    }
+                    .frame(width: codeWidth, alignment: .topLeading)
                 }
-                #else
-                codeLines(code, spec: spec)
-                #endif
+                .frame(width: area, alignment: .topLeading)
+                MarkdownCodeCopy(text: block.inlines.first?.text ?? "", model: model, props: props, ink: ink)
+                    .offset(y: (spec.lineHeight - Markdown.codeCopySize) / 2)
             }
-                .frame(width: max(width - 2 * (styles.codePad + styles.codeBorder), 1), alignment: .topLeading)
-                .clipped()
                 .padding(styles.codePad + styles.codeBorder)
                 .frame(width: width, height: box.height, alignment: .topLeading)
                 .background(codeBlockBg ?? ink.opacity(0.06), in: RoundedRectangle(cornerRadius: codeRadius))
@@ -710,6 +720,45 @@ struct MarkdownMarks {
         }
         let colors = HighlightPainter.colors(model)
         return MarkdownMarks(query: spec.query, local: spec.localCurrent, starts: starts, match: colors.match, current: colors.current)
+    }
+}
+
+/// #EXP-2783 (fixtures/markdown-render.json): a fenced block's copy button
+/// = CodeBlock's (the `CodeBlock/copy` part, its 12 pt glyphs, the `copy` /
+/// `copied` labels and copied time): copies the block's text through the
+/// host, announces `copied`, shows the check, then resets.
+struct MarkdownCodeCopy: View {
+    let text: String
+    let model: SurfaceModel
+    let props: Props
+    let ink: Color
+    @State private var copied = false
+    @State private var reset: Task<Void, Never>?
+
+    var body: some View {
+        let states = copied ? ["checked"] : []
+        let part = model.part("CodeBlock", "copy", props: [:], states: states)
+        let side = Markdown.codeCopySize
+        let shape = RoundedRectangle(cornerRadius: part.style.radius > 0 ? part.style.radius : (model.theme?.radius("md") ?? 6))
+        Button {
+            model.copyToPasteboard(text)
+            model.announce(model.builtinString("copied"), live: "polite")
+            copied = true
+            reset?.cancel()
+            reset = Task { @MainActor in
+                try? await Task.sleep(for: copiedReset)
+                if !Task.isCancelled { copied = false }
+            }
+        } label: {
+            ConceptIcon(name: BuiltinIcons.name(copied ? "CodeBlock.copied" : "CodeBlock.copy"), size: 12, color: part.color ?? model.color("mutedForeground") ?? ink, model: model)
+                .frame(width: side, height: side)
+                .background(shape.fill(part.style.background ?? Color.clear))
+                .contentShape(shape)
+        }
+        .buttonStyle(.plain)
+        .frame(width: side, height: side)
+        .accessibilityLabel(model.builtinString(copied ? "copied" : "copy"))
+        .onDisappear { reset?.cancel() }
     }
 }
 
