@@ -895,8 +895,7 @@ impl HostPlugin for Host {
                     return;
                 }
                 if let Some(trusted) = screen_permission::trusted_arg(args) {
-                    privacy_set(&shell, Some(trusted));
-                    cx.defer(move |cx| refresh(&shell, cx));
+                    privacy_switch(&shell, trusted, cx);
                 }
             }
             "ede_service" => {
@@ -1515,15 +1514,37 @@ fn settings_feed(shell: &SharedShell) {
     shell.borrow_mut().feed.set("/settings", feed);
 }
 
-/// #EDE-327: reads (`None`) or sets the CLI's screen permission and feeds
-/// `/privacy`; the demo keeps its sample, no compositor = the feed stays.
-fn privacy_set(shell: &SharedShell, trusted: Option<bool>) {
+/// #EDE-327: reads the CLI's screen permission and feeds `/privacy`; the
+/// demo keeps its sample, no compositor = the feed stays.
+fn privacy_read(shell: &SharedShell) {
     if shell.borrow().workspaces.demo() {
         return;
     }
-    if let Some(permission) = with_ede(shell, |ede| ede.screen_permission(trusted)) {
+    if let Some(permission) = with_ede(shell, |ede| ede.screen_permission()) {
         shell.borrow_mut().feed.set(screen_permission::ROOT, screen_permission::feed(&permission));
     }
+}
+
+/// #EDE-327: the switch. Root keeps the record: a withdraw is free, Allow
+/// again asks the person's password (pkexec's own dialog), so the helper
+/// runs off the UI loop; the page reads the compositor's answer after.
+fn privacy_switch(shell: &SharedShell, trusted: bool, cx: &mut App) {
+    if shell.borrow().workspaces.demo() {
+        return;
+    }
+    let shell = shell.clone();
+    cx.spawn(async move |cx| {
+        let done = cx.background_executor().spawn(async move { if trusted { ede_protocol::screen::restore() } else { ede_protocol::screen::withdraw() } }).await;
+        match done {
+            Ok(()) => tracing::info!(trusted, "the person set the CLI daemon's screen permission"),
+            Err(e) => tracing::warn!(trusted, "the CLI daemon's screen permission is unchanged: {e}"),
+        }
+        let _ = cx.update(|cx| {
+            privacy_read(&shell);
+            refresh(&shell, cx);
+        });
+    })
+    .detach();
 }
 
 /// #EDE-273: one step of the window (a tile, back, the search, Enter, a
@@ -1547,7 +1568,7 @@ fn settings_step(shell: &SharedShell, event: uicore_model::settings::SettingsEve
     settings_feed(shell);
     // #EDE-327: Privacy reads the screen permission as it opens.
     if next.state.module == "privacy" {
-        privacy_set(shell, None);
+        privacy_read(shell);
     }
     if show && next.launch.is_none() && next.page.is_none() {
         settings_show(shell, cx);

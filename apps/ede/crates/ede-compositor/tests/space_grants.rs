@@ -81,7 +81,7 @@ fn requests(window: &WindowId) -> Vec<Request> {
         Request::DestroySpace { space: space() },
         Request::ControlSpace { space: space(), control: ede_protocol::SpaceControl::Paused, view: None },
         Request::ParkSession { session: None, parked: None },
-        Request::ScreenPermission { trusted: Some(false) },
+        Request::ScreenPermission {},
         Request::ListSpaces,
         Request::Launch { argv: vec!["true".into()], env: Default::default(), cwd: None },
         Request::SpaceOfProcess { pid: std::process::id() },

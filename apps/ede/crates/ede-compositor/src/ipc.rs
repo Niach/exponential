@@ -78,6 +78,8 @@ pub struct Ipc {
     /// #EDE-327: which process (pid and start) made each of them, so a
     /// withdraw ends what the app did not make.
     cu_makers: std::collections::HashMap<Token, (u32, u64)>,
+    /// #EDE-327: the watch on the screen permission's store.
+    screen_watch: Option<smithay::reexports::calloop::RegistrationToken>,
     cu_sessions: std::collections::HashSet<SessionId>,
     /// #EDE-316: the connections the shell opened on its own channel's
     /// grant ([`Ede::ipc_is_shell`]).
@@ -369,7 +371,9 @@ impl Ede {
         // #EDE-327: the person's withdraw of the CLI daemon's permission
         // (a real session's: a headless or nested one keeps none of it).
         if self.config.control.consent() {
-            self.ipc.consent.keep_withdrawal(crate::consent::Withdrawal::persons());
+            // Root's record (never the person's home), watched.
+            // Safety: getuid has no preconditions.
+            self.keep_screen_withdrawal(crate::consent::Withdrawal::system(unsafe { libc::getuid() }));
             // #EDE-327 (review): how a service was started, from the
             // person's user manager (a headless or nested one asks none).
             // Safety: getuid has no preconditions.
@@ -1092,19 +1096,13 @@ impl Ede {
             }
             // #EDE-327: System Settings' Privacy page: the shell's root grant
             // alone (computer use is refused before, `ipc_computer_use`).
-            Request::ScreenPermission { trusted } => {
+            // Only read: the withdraw is root's record, set through
+            // `exponential-screen-permission` under pkexec (`ede_protocol::screen`).
+            Request::ScreenPermission {} => {
                 if principal != Principal::Root || grant.session_id.as_str() != ROOT_SESSION || !self.ipc_is_shell(id) {
                     return Err(fail(ErrorCode::Forbidden, "the screen permission is the person's, in the shell's Settings"));
                 }
-                if let Some(trusted) = trusted {
-                    tracing::info!(trusted, "the person set the CLI daemon's screen permission");
-                    if trusted {
-                        self.ipc.consent.restore();
-                    } else {
-                        self.ipc.consent.withdraw();
-                        self.screen_withdrawn();
-                    }
-                }
+                self.screen_permission_reread();
                 json(serde_json::to_value(self.screen_permission()).unwrap())
             }
             // Only a space grant has a space to make or to launch into.
@@ -1323,6 +1321,53 @@ impl Ede {
     /// `computer-use` principal ends, and every grant one made, with what
     /// was opened on them; the signed app's alone stay (it is not the CLI,
     /// and it needs no Allow). What reconnects is examined and asked anew.
+    /// #EDE-327: reads root's record again; a withdraw since the last read
+    /// (from Settings, a terminal, anywhere) ends the daemon's grants now.
+    pub fn screen_permission_reread(&mut self) {
+        if self.ipc.consent.reread() {
+            self.screen_withdrawn();
+        }
+    }
+
+    /// #EDE-327: the withdraw is read from `withdrawal` from now on, and its
+    /// directory is watched (inotify): any change is read at once.
+    pub fn keep_screen_withdrawal(&mut self, withdrawal: crate::consent::Withdrawal) {
+        if let Some(token) = self.ipc.screen_watch.take() {
+            self.loop_handle.remove(token);
+        }
+        if self.ipc.consent.keep_withdrawal(withdrawal) {
+            self.screen_withdrawn();
+        }
+        let Some(dir) = self.ipc.consent.withdrawal_dir() else { return };
+        let Ok(path) = std::ffi::CString::new(std::os::unix::ffi::OsStrExt::as_bytes(dir.as_os_str())) else { return };
+        // Safety: plain syscalls; the descriptor is owned below.
+        let fd = unsafe { libc::inotify_init1(libc::IN_NONBLOCK | libc::IN_CLOEXEC) };
+        if fd < 0 {
+            tracing::warn!("the screen permission's store is not watched: {}", std::io::Error::last_os_error());
+            return;
+        }
+        // Safety: fd is ours from here.
+        let file = unsafe { <std::fs::File as std::os::fd::FromRawFd>::from_raw_fd(fd) };
+        let mask = libc::IN_CREATE | libc::IN_DELETE | libc::IN_MOVED_TO | libc::IN_MOVED_FROM | libc::IN_CLOSE_WRITE | libc::IN_ATTRIB | libc::IN_DELETE_SELF | libc::IN_MOVE_SELF | libc::IN_DONT_FOLLOW;
+        // Safety: a valid inotify descriptor and a C string.
+        if unsafe { libc::inotify_add_watch(fd, path.as_ptr(), mask) } < 0 {
+            // Not installed (no directory): nothing can withdraw it then.
+            tracing::info!("{}: not watched: {}", dir.display(), std::io::Error::last_os_error());
+            return;
+        }
+        let inserted = self.loop_handle.insert_source(Generic::new(file, Interest::READ, Mode::Level), |_, file, state| {
+            let mut buf = [0u8; 4096];
+            // Safety: reading into our buffer from our descriptor.
+            while unsafe { libc::read(std::os::fd::AsRawFd::as_raw_fd(&**file), buf.as_mut_ptr().cast(), buf.len()) } > 0 {}
+            state.screen_permission_reread();
+            Ok(PostAction::Continue)
+        });
+        match inserted {
+            Ok(token) => self.ipc.screen_watch = Some(token),
+            Err(e) => tracing::warn!("the screen permission's store is not watched: {e}"),
+        }
+    }
+
     fn screen_withdrawn(&mut self) {
         let app = |gate: &crate::consent::Gate, process: (u32, u64)| matches!(gate.examined(process.0, process.1), Some(crate::consent::Examined::SignedApp));
         self.end_computer_use(|gate, maker| !app(gate, maker), "the screen permission was withdrawn");
@@ -1568,11 +1613,13 @@ impl Ede {
                 match &examined {
                     crate::consent::Examined::SignedApp => tracing::info!(pid, "the signed Exponential app: computer use without asking"),
                     crate::consent::Examined::SignedDaemon(version) if self.ipc.consent.cli_trusted() => tracing::info!(pid, %version, "the CLI's signed daemon: computer use without asking"),
-                    crate::consent::Examined::SignedDaemon(version) => tracing::info!(pid, %version, "the CLI's signed daemon, withdrawn in Settings: the person is asked"),
+                    crate::consent::Examined::SignedDaemon(version) => tracing::info!(pid, %version, "the CLI's signed daemon, withdrawn by the person: refused, not asked"),
                     crate::consent::Examined::Injected(injected) => tracing::warn!(pid, "an Exponential binary with code of another program's: {injected}"),
                     crate::consent::Examined::Clean { unit } => tracing::info!(pid, ?unit, "not a signed Exponential binary, the person is asked: {}", why.join("; ")),
                 }
                 self.ipc.consent.checked(pid, start, examined);
+                // The record is read at each examination too.
+                self.screen_permission_reread();
                 let waiting = self.ipc.consent.checking.remove(&(pid, start)).unwrap_or_default();
                 for (conn, call) in waiting {
                     match self.ipc_gate(conn, call, Some(hash)) {

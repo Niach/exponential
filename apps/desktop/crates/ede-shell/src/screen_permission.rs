@@ -5,7 +5,9 @@
 //! `ede_screen_permission` counts as the person. Shell documents are
 //! editable, by the person and by the desktop's own agent (`shell_edit`): a
 //! document written that way could carry a switch trusting the CLI again.
-//! So the function is honoured ([`may_set`]) only from the `settings`
+//! Root keeps the switch (`ede_protocol::screen`: Off is free, On asks the
+//! person's password through pkexec every time), and on top the function is
+//! honoured ([`may_set`]) only from the `settings`
 //! document whose compiled form is exactly the factory one compiled into
 //! this binary ([`uicore_docs`]); an edited copy, another document (even one
 //! listing the function) or an unloaded one is refused. The binary is the

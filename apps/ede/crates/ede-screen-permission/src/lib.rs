@@ -284,6 +284,47 @@ mod tests {
         assert!(ede_protocol::screen::HELPER.ends_with("/exponential-screen-permission"));
     }
 
+    fn packaging(name: &str) -> String {
+        std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packaging/polkit").join(name)).unwrap()
+    }
+
+    /// The action of `id` in the policy file, as text.
+    fn action<'a>(policy: &'a str, id: &str) -> &'a str {
+        let start = policy.find(&format!("<action id=\"{id}\">")).unwrap_or_else(|| panic!("{id} missing"));
+        let end = start + policy[start..].find("</action>").unwrap();
+        &policy[start..end]
+    }
+
+    #[test]
+    fn withdraw_is_free_and_restore_always_takes_a_password() {
+        let policy = packaging("at.exponential.desktop.screen-permission.policy");
+        let withdraw = action(&policy, ede_protocol::screen::ACTION_WITHDRAW);
+        let restore = action(&policy, ede_protocol::screen::ACTION_RESTORE);
+        for (body, verb) in [(withdraw, "withdraw"), (restore, "restore")] {
+            assert!(body.contains(&format!("<annotate key=\"org.freedesktop.policykit.exec.path\">{}</annotate>", ede_protocol::screen::HELPER)), "{verb}: another program");
+            assert!(body.contains(&format!("<annotate key=\"org.freedesktop.policykit.exec.argv1\">{verb}</annotate>")), "{verb}: matched by another argument");
+            assert!(body.contains("<allow_any>no</allow_any>") && body.contains("<allow_inactive>no</allow_inactive>"), "{verb}: outside the active session");
+        }
+        assert!(withdraw.contains("<allow_active>yes</allow_active>"));
+        assert!(restore.contains("<allow_active>auth_admin</allow_active>"), "restore must ask every time (never _keep)");
+        assert!(!policy.contains("_keep"), "no cached authorization");
+        assert!(restore.contains("<message>Allow Exponential to use your screen again</message>"));
+        assert_eq!(policy.matches("<action id=").count(), 2, "nothing else is run as root");
+    }
+
+    #[test]
+    fn an_agent_space_is_refused_every_action_but_the_probe() {
+        let rules = packaging("00-00-exponential-agent-spaces.rules");
+        let space = rules.find("app-exponential_p[0-9]+").unwrap();
+        let tail = &rules[space..];
+        // In a space's slice: the probe is challenged, every other action
+        // (the screen permission's both) is refused.
+        let probe = tail.find("at.exponential.desktop.space-probe").unwrap();
+        let no = tail.find("return polkit.Result.NO;").unwrap();
+        assert!(probe < no && !tail.contains("Result.YES"), "the rule must never allow");
+        assert!(!rules.contains("screen-permission"), "no exception for the screen permission");
+    }
+
     /// A temporary directory, removed on drop (no dependency).
     mod tempfile_lite {
         pub struct Dir(std::path::PathBuf);

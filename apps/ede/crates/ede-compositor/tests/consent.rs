@@ -288,7 +288,7 @@ fn role_ask() {
         r("windows", client.windows().map(|_| ()));
         r("capture", client.capture(ede_protocol::CaptureTarget::Output { name: "HEADLESS-1".into() }).map(|_| ()));
         // #EDE-327: its own permission is the person's say.
-        r("screen_permission", client.screen_permission(Some(true)).map(|_| ()));
+        r("screen_permission", client.screen_permission().map(|_| ()));
     }
     // #EDE-327 (review T2): changed after the check, then mints.
     if let (Some(client), true) = (client.as_mut(), ops.contains("later")) {
@@ -1414,9 +1414,12 @@ fn a_dev_builds_allow_is_its_service_s_alone() {
     assert!(run(&h, &asks, &dev, "", &[], Some((false, Duration::ZERO))).asked.is_some(), "another scope");
 }
 
-/// #EDE-327: the person withdraws it in Settings (the shell's root grant):
-/// kept, the signed daemon asked, this login's Allows forgotten, what holds
-/// the screen ended; trusting it again lets the signed daemon in at once.
+/// #EDE-327: root keeps the person's withdraw (`/var/lib/exponential-desktop/
+/// screen/<uid>`, here a test's store the compositor watches). No record =
+/// trusted, nobody asked; a record written by anyone ends what holds the
+/// screen at once; withdrawn, the signed daemon is refused with no prompt
+/// (Settings shows Off); the record gone, it is let in again. Settings only
+/// reads it, from the shell's own connection.
 #[test]
 fn the_person_withdraws_it_and_trusts_it_again() {
     use ede_compositor::consent::Withdrawal;
@@ -1426,13 +1429,17 @@ fn the_person_withdraws_it_and_trusts_it_again() {
     let signer = signer();
     let releases = dir.path().join("cli-release");
     let manager = as_daemon(&h, &signer, &releases);
-    let kept = dir.path().join("state/screen-permission.json");
-    let at = kept.clone();
-    h.with(move |ede| ede.ipc.consent.keep_withdrawal(Withdrawal::at(at)));
+    let store = dir.path().join("screen");
+    std::fs::create_dir(&store).unwrap();
+    // Safety: getuid has no preconditions.
+    let uid = unsafe { libc::getuid() };
+    let record = ede_protocol::screen::record(&store, uid);
+    let at = store.clone();
+    h.with(move |ede| ede.keep_screen_withdrawal(Withdrawal::at(at, uid)));
     let cli = copy_as(&dir.path().join("bin"), "exponential", b"release 300");
     manager.serve(&cli);
     release(&releases, &signer, "0.14.300", &cli, None, None);
-    // The daemon holds its connection; Settings lists it, then withdraws.
+    // The daemon holds its connection; no record: it is in, nobody asked.
     let sock_dir = tempfile::tempdir().unwrap();
     let sock = sock_dir.path().join("ede.sock");
     let listener = UnixListener::bind(&sock).unwrap();
@@ -1440,7 +1447,7 @@ fn the_person_withdraws_it_and_trusts_it_again() {
     let root = h.with(|ede| ede.ipc.root_grant().token);
     let mut child = spawn(asker(&cli).env(ROLE, "linger").env("EDE172_SOCKET", &sock).env("EDE172_TOKEN", root.as_str()).stdout(Stdio::piped()).stderr(Stdio::null()));
     // #EDE-327 (review): the shell's own connection alone, not any root one.
-    let not_the_shell = h.ipc().screen_permission(None);
+    let not_the_shell = h.ipc().screen_permission();
     assert!(matches!(not_the_shell, Err(Error::Failed(ref f)) if f.code == ErrorCode::Forbidden), "{not_the_shell:?}");
     h.with(|ede| ede.shell_stand_in = Some(std::process::id()));
     let deadline = Instant::now() + Duration::from_secs(60);
@@ -1449,7 +1456,7 @@ fn the_person_withdraws_it_and_trusts_it_again() {
         if let Ok((stream, _)) = listener.accept() {
             h.with(move |ede| ede.ipc_insert(stream));
         }
-        let now = h.ipc().screen_permission(None).unwrap();
+        let now = h.ipc().screen_permission().unwrap();
         if !now.holders.is_empty() {
             break now;
         }
@@ -1458,8 +1465,10 @@ fn the_person_withdraws_it_and_trusts_it_again() {
     assert!(held.trusted);
     assert_eq!(held.holders.len(), 1);
     assert_eq!((held.holders[0].pid, held.holders[0].how, held.holders[0].version.as_deref()), (child.id(), ede_protocol::ScreenHow::SignedDaemon, Some("0.14.300")));
-    let withdrawn = h.ipc().screen_permission(Some(false)).unwrap();
-    assert!(!withdrawn.trusted && withdrawn.holders.is_empty(), "{withdrawn:?}");
+    assert!(asks.try_recv().is_err(), "nobody asked");
+    // A withdraw from outside (the helper, here the test): the watch ends
+    // the daemon's connection, nobody asks Settings.
+    std::fs::write(&record, b"").unwrap();
     let out = {
         use std::io::Read;
         let mut out = String::new();
@@ -1468,25 +1477,33 @@ fn the_person_withdraws_it_and_trusts_it_again() {
         out
     };
     assert!(out.contains("@@ linger ") && !out.contains("@@ linger timeout"), "its connection ended: {out}");
-    assert!(Withdrawal::at(kept.clone()).withdrawn(), "kept");
+    let withdrawn = h.ipc().screen_permission().unwrap();
+    assert!(!withdrawn.trusted && withdrawn.holders.is_empty(), "{withdrawn:?}");
     assert!(asks.try_recv().is_err());
-    // Withdrawn: the signed daemon is asked; an Allow holds this login.
-    let asked = run(&h, &asks, &cli, "", &[], Some((true, Duration::ZERO)));
-    assert!(said(&asked, "hello").starts_with("ok"));
-    assert!(matches!(&asked.asked.unwrap().asking.key, Key::Unit(_, unit) if unit == DAEMON_UNIT));
-    assert!(said(&run(&h, &asks, &cli, "", &[], None), "hello").starts_with("ok"), "allowed this login");
-    // Withdrawn again: that Allow is forgotten.
-    h.ipc().screen_permission(Some(false)).unwrap();
-    assert!(run(&h, &asks, &cli, "", &[], Some((false, Duration::ZERO))).asked.is_some(), "asked again");
-    // Trusted again: at once, the refusal's back-off aside, and no longer kept.
-    assert!(h.ipc().screen_permission(Some(true)).unwrap().trusted);
-    assert!(!Withdrawal::at(kept.clone()).withdrawn());
+    // Withdrawn: refused, and nobody asked (twice: no back-off games).
+    for round in ["withdrawn", "withdrawn again"] {
+        let refused = run(&h, &asks, &cli, "", &[], None);
+        assert!(!said(&refused, "hello").starts_with("ok"), "{round}: {:?}", refused.lines);
+    }
+    // Trusted again (the record removed): in at once, nobody asked.
+    std::fs::remove_file(&record).unwrap();
     assert!(said(&run(&h, &asks, &cli, "", &[], None), "hello").starts_with("ok"));
-    // A new login reads what is kept.
-    Withdrawal::at(kept.clone()).withdraw().unwrap();
+    assert!(h.ipc().screen_permission().unwrap().trusted);
+    // A new login reads the record; a store others may write counts as withdrawn.
+    std::fs::write(&record, b"").unwrap();
     let mut gate = ede_compositor::consent::Gate::default();
-    gate.keep_withdrawal(Withdrawal::at(kept));
+    gate.keep_withdrawal(Withdrawal::at(store.clone(), uid));
     assert!(!gate.cli_trusted());
+    std::fs::remove_file(&record).unwrap();
+    gate.keep_withdrawal(Withdrawal::at(store.clone(), uid));
+    assert!(gate.cli_trusted());
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(&store, std::fs::Permissions::from_mode(0o777)).unwrap();
+    gate.keep_withdrawal(Withdrawal::at(store, uid));
+    assert!(!gate.cli_trusted(), "an untrusted store fails closed");
+    // No store at all (a nested or headless compositor): never withdrawn.
+    gate.keep_withdrawal(Withdrawal::default());
+    assert!(gate.cli_trusted());
 }
 
 /// #EDE-327 (the reviewer's report on 0.2.53): the person's Allow counts

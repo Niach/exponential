@@ -1151,16 +1151,31 @@ itself, so where they lie does not matter. Each process is examined once at
 its first `hello`; the result is that process's, never its file's.
 
 System Settings → Privacy shows what holds the screen now and the switch
-"Exponential CLI uses the screen without asking" (`screen_permission`, the
-shell's root grant only, and only from the shell's unedited factory
-Settings document). Off = withdrawn: the signed daemon is asked like any
-other build, every Allow given this login to the app or the CLI is
-forgotten, and what holds `computer-use` (except the signed app) loses its
-connections and the grants it made. The withdraw is kept in
-`$XDG_STATE_HOME/exponential-desktop/screen-permission.json`, the person's
-own file: **a program running as the person can undo it.** A withdraw nobody
-but root undoes is root's `control.toml` (`[control] consent` stays on and
-no `[[allow]]` names the CLI; a later eDE may read a deny list there).
+"Exponential CLI uses the screen without asking" (`screen_permission` reads
+it, from the shell's own connection only; the switch acts only from the
+shell's unedited factory Settings document). Root keeps the withdraw: one
+record per person, `/var/lib/exponential-desktop/screen/<uid>` (the
+directory root's, 0755; no record = not withdrawn, so an upgrade asks
+nothing). `/usr/libexec/exponential-screen-permission withdraw|restore`
+writes or removes it, run only by pkexec
+(`at.exponential.desktop.screen-permission.policy`, one action per argument)
+for `PKEXEC_UID` alone: it takes no path, uid or environment, follows no
+link and renames a temporary file into place. `withdraw` needs no password;
+`restore` ("Allow Exponential to use your screen again") asks an
+administrator's password every time (`auth_admin`, never `_keep`), and
+`00-00-exponential-agent-spaces.rules` refuses both to an agent space. The
+shell runs them off its UI loop (`ede_protocol::screen::{withdraw, restore,
+withdrawn}`). The compositor reads the record at every examination and
+watches its directory: a withdraw from anywhere ends at once what holds
+`computer-use` (except the signed app) with the grants it made, forgets
+every Allow given this login to the app or the CLI, and from then on the
+signed daemon's `hello` is refused without a prompt (logged; Settings shows
+Off). A dev or unsigned build of the CLI in the daemon's unit is refused
+the same way. Said plainly: **a program running as the person can switch
+it OFF at will** (a nuisance, never a way in; the person then needs their
+password to switch it on again), and none can switch it on without that
+password. A nested or headless compositor reads no record (never the
+person's home instead); its tests bring their own store.
 
 **How it was started counts, not what the process says (review T1-T3).**
 A process's environment is its own memory, its mappings show what it left
@@ -1185,8 +1200,9 @@ C and C++ runtimes alone (its `DT_NEEDED`, checked at each examination).
 Every `LD_*`, `GCONV_PATH`, `GLIBC_TUNABLES`, `NSS_*`, `MALLOC_*`, `OPENSSL_*`
 and `EXP_*` (another server, data or config directory) is refused. The
 process itself must run no code that is no file's (an anonymous executable
-mapping; the vDSO aside) and none written over (`Private_Dirty` in a code
-mapping; a debugger's breakpoint or a uprobe counts too). With
+mapping; the vDSO and vsyscall pages aside) and none written over (an
+`Anonymous` size in a file's code mapping: a copied-on-write page, as a
+debugger's breakpoint or a uprobe leaves). With
 `kernel.yama.ptrace_scope` 0 (or no Yama) any program of the person's may
 attach after the check, so neither the signed app nor the daemon is trusted
 then: each login asks once, and `exponential-compositor doctor` says why.
@@ -1205,8 +1221,8 @@ agents' tokens in their environment, the account key it reads, its
 #EXP-2805 and the sandbox. The unit is the person's file
 (`~/.config/systemd/user/exponential-daemon.service`): they may replace it
 wholesale, and it is judged by the same properties, never by where it lies.
-Anyone who can become root (a member of the `docker` group can) is past all
-of it. An old signed release still counts down to the floor.
+Anyone who can become root (a member of the `docker` group can, without a
+password) is past all of it, the root-held withdraw included. An old signed release still counts down to the floor.
 
 ```toml
 # /etc/exponential-desktop/control.toml (sudo; a VM or CI machine, or a yes that outlasts the login)
