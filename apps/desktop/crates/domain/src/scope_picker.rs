@@ -735,42 +735,8 @@ pub fn scope_multi_toggle(teams: &[ScopeTeam], team_ids: Option<&[String]>, togg
     (next.len() != teams.len()).then_some(next)
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum ScopeMultiShortcutId {
-    All,
-    Only,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ScopeMultiShortcut {
-    pub id: ScopeMultiShortcutId,
-    pub label: String,
-    pub enabled: bool,
-    pub active: bool,
-    /// What a press sets (None = every team; a disabled one sets nothing).
-    pub team_ids: Option<Vec<String>>,
-}
-
-/// The two chips over the rows: All teams, Only this team. `current` = the
-/// surface's team (a plain chat's own, the Assistant's = the selected team).
-pub fn scope_multi_shortcuts(teams: &[ScopeTeam], team_ids: Option<&[String]>, current: Option<&str>) -> Vec<ScopeMultiShortcut> {
-    let copy = &SCOPE_PICKER.multi_pick.copy;
-    let checked = checked_teams(teams, team_ids);
-    let every = checked.len() == teams.len();
-    let current = teams.iter().find(|t| Some(t.id.as_str()) == current);
-    vec![
-        ScopeMultiShortcut { id: ScopeMultiShortcutId::All, label: copy.all.clone(), enabled: true, active: every, team_ids: None },
-        ScopeMultiShortcut {
-            id: ScopeMultiShortcutId::Only,
-            label: copy.only.clone(),
-            enabled: current.is_some(),
-            active: current.is_some_and(|c| !every && checked.len() == 1 && checked[0].id == c.id),
-            team_ids: current.map(|c| vec![c.id.clone()]),
-        },
-    ]
-}
+// #EXP-2782: no multi shortcuts (All teams / Only this team): no composer
+// draws the multi pick (scope-picker.json `multiPick`).
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

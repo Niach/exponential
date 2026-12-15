@@ -603,6 +603,11 @@ pub(crate) trait Backend: Send {
     fn launch(&self, _argv: &[String], _cwd: Option<&str>) -> Result<u32, String> {
         Err("Only a run in an agent space starts programs.".to_string())
     }
+    /// #EDE-27: the accessibility tree of the run's agent space and where
+    /// its windows are (`ax_snapshot`, `ax_act`). Only a space backend can.
+    fn accessibility(&self) -> Result<crate::ax::Accessibility, String> {
+        Err(crate::ax::ONLY_SPACES.to_string())
+    }
     /// #EDE-162: what the desktop said with the last screenshot that the
     /// agent must read, once (an app whose GPU path failed in its space).
     fn take_notice(&self) -> Option<String> {

@@ -84,7 +84,7 @@ mod tests {
     use crate::CaptureInfo;
 
     fn output(name: &str, x: i32, width: i32, height: i32, scale: f64) -> OutputInfo {
-        OutputInfo { name: name.into(), x, y: 0, width, height, scale, modes: vec![], make: String::new(), model: String::new(), physical_mm: [0, 0], space: None }
+        OutputInfo { name: name.into(), x, y: 0, width, height, scale, modes: vec![], make: String::new(), model: String::new(), physical_mm: [0, 0], space: None, transform: None, primary: false }
     }
 
     /// A capture whose every pixel names its place: R = y, G = x (mod 256), B = `tag`.

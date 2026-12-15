@@ -148,11 +148,10 @@ describe(`ShareTargetsPage`, () => {
       expect(screen.queryByTestId(`share-targets-team`)).toBeNull()
     })
 
-    it(`last visited wins, then the default, then the first`, () => {
+    it(`the default, then the first; never the last visited (#EXP-2782)`, () => {
       const teams = [team(`a`), team(`b`), team(`c`)]
-      expect(shareTeam(teams, `c`, `b`)?.slug).toBe(`c`)
-      expect(shareTeam(teams, `gone`, `b`)?.slug).toBe(`b`)
-      expect(shareTeam(teams, undefined, `gone`)?.slug).toBe(`a`)
+      expect(shareTeam(teams, `b`)?.slug).toBe(`b`)
+      expect(shareTeam(teams, `gone`)?.slug).toBe(`a`)
     })
   })
 })

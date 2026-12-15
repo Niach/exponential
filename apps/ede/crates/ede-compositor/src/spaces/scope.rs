@@ -96,6 +96,11 @@ impl Ede {
                 self.space_mark_busy(desk);
                 Ok(Scoped::Reply(Some((serde_json::Value::Null, None))))
             }
+            // #EDE-27: its own space's accessibility bus; reading is no driving.
+            Request::SpaceAccessibility => {
+                let Some(desk) = bound else { return fail(ErrorCode::NotFound, "this grant has no space") };
+                Ok(Scoped::Reply(Some((serde_json::to_value(self.space_accessibility(desk)?).unwrap(), None))))
+            }
             Request::DestroySpace { space } => {
                 self.space_destroy(Some(session), &space)?;
                 Ok(Scoped::Reply(Some((serde_json::Value::Null, None))))

@@ -141,8 +141,8 @@ class Feed327OpenDeviceTest {
         auth.setInstanceUrl("http://127.0.0.1:9")
         auth.setToken(token = "feed327-capture", email = "rig@feed327.test", userId = USER, name = "Danny")
         val accountId = withTimeout(10_000) {
-            while (auth.activeAccountId.value == null) delay(20)
-            auth.activeAccountId.value!!
+            while (auth.defaultAccountId.value == null) delay(20)
+            auth.defaultAccountId.value!!
         }
         val db = hooks.databaseHolder().database(accountId)
         val now = Instant.now().toString()

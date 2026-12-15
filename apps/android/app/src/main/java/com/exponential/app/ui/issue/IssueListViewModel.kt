@@ -126,6 +126,16 @@ class IssueListViewModel @Inject constructor(
     private val syncManager: SyncManager,
     private val syncHealth: SyncHealthTracker,
 ) : ViewModel() {
+    /** #EXP-2782: the account this screen shows: its route's, else the default. */
+    private val screenAccountId: kotlinx.coroutines.flow.StateFlow<String?> =
+        com.exponential.app.data.auth.screenAccountId(auth, savedStateHandle)
+    /** #EXP-2782: the viewer's userId on this screen's server. */
+    private val screenUserId: kotlinx.coroutines.flow.StateFlow<String?> =
+        com.exponential.app.data.auth.screenUserId(auth, screenAccountId)
+    /** #EXP-2782: the viewer's isAdmin on this screen's server. */
+    private val screenIsAdmin: kotlinx.coroutines.flow.StateFlow<Boolean> =
+        com.exponential.app.data.auth.screenIsAdmin(auth, screenAccountId)
+
 
     // The pushed mount (`board/{boardId}`) seeds the
     // board from the nav args; the Issues tab root has no arg and re-points
@@ -134,8 +144,8 @@ class IssueListViewModel @Inject constructor(
     private val boardIdFlow = MutableStateFlow<String>(savedStateHandle["boardId"] ?: "")
 
     // Reactive account scoping: all queries re-scope on account switch (no
-    // constructor-time DB snapshot, no key(activeAccountId) rebuild needed).
-    private val dbFlow = accountDatabaseFlow(auth, holder)
+    // constructor-time DB snapshot, no key(defaultAccountId) rebuild needed).
+    private val dbFlow = accountDatabaseFlow(screenAccountId, holder)
 
     private val _error = MutableStateFlow<FailedAction?>(null)
 
@@ -221,7 +231,7 @@ class IssueListViewModel @Inject constructor(
     /** S-3: the assignee picker's agents: another member's Assistant is never
      *  one (`visibleAgent`); an assignment to it still reads off [teamAgents]. */
     val assignableAgents: StateFlow<List<com.exponential.app.data.db.AgentDefinitionEntity>> =
-        combine(teamAgents, auth.userId) { rows, me ->
+        combine(teamAgents, screenUserId) { rows, me ->
             rows.filter { com.exponential.app.domain.AgentSettings.Assistant.visibleAgent(it.role, it.ownerId, me) }
         }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
@@ -236,8 +246,8 @@ class IssueListViewModel @Inject constructor(
     val permissions: StateFlow<TeamPermissions> = combine(
         teamForBoard,
         membersForTeam,
-        auth.userId,
-        auth.isAdmin,
+        screenUserId,
+        screenIsAdmin,
     ) { team, members, userId, isAdmin ->
         TeamPermissions.resolve(
             team = team,
@@ -255,7 +265,7 @@ class IssueListViewModel @Inject constructor(
     // is currently erroring.
     val syncBanner: StateFlow<SyncBanner> = combine(
         permissions,
-        auth.activeAccountId,
+        screenAccountId,
         stats.state,
     ) { perms, accountId, all ->
         syncBannerFor(perms, all[accountId]?.get(MEMBERS_SHAPE))
@@ -270,10 +280,10 @@ class IssueListViewModel @Inject constructor(
      */
     val syncingVisible: StateFlow<Boolean> = combine(
         stats.state,
-        auth.activeAccountId,
+        screenAccountId,
         syncManager.lastKickAt,
         elapsedTicker(),
-        syncHealth.activeHealth(auth.activeAccountId),
+        syncHealth.activeHealth(screenAccountId),
     ) { all, accountId, lastKick, now, health ->
         syncIndicator(
             offline = health == SyncHealth.Offline,
@@ -448,14 +458,14 @@ class IssueListViewModel @Inject constructor(
     // — ONLINE only, because the selection bar reads an empty list as "no
     // desktop online". null until ensureSteerLoaded resolves the relay.
     val devices: StateFlow<List<SteerDevice>?> = combine(
-        steerDeviceFlow(dbFlow, _board.map { it?.teamId }.distinctUntilChanged(), auth.userId),
+        steerDeviceFlow(dbFlow, _board.map { it?.teamId }.distinctUntilChanged(), screenUserId),
         _steerEnabled,
     ) { devices, enabled -> onlineStartTargets(devices, enabled) }
         .flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     fun ensureSteerLoaded() {
         viewModelScope.launch {
-            val accountId = auth.activeAccountId.value ?: return@launch
+            val accountId = screenAccountId.value ?: return@launch
             if (steerLoadedForAccount == accountId) return@launch
             steerLoadedForAccount = accountId
             _steerEnabled.value = null
@@ -484,7 +494,7 @@ class IssueListViewModel @Inject constructor(
     /** Single-issue status change from an inline list-row tap (EXP-247). */
     fun updateStatus(issueId: String, status: ResolvedIssueStatus) {
         viewModelScope.launch {
-            val accountId = auth.activeAccountId.value ?: return@launch
+            val accountId = screenAccountId.value ?: return@launch
             runCatching {
                 issuesApi.update(
                     accountId,
@@ -504,7 +514,7 @@ class IssueListViewModel @Inject constructor(
     /** Single-issue priority change from an inline list-row tap (EXP-247). */
     fun updatePriority(issueId: String, priority: IssuePriority) {
         viewModelScope.launch {
-            val accountId = auth.activeAccountId.value ?: return@launch
+            val accountId = screenAccountId.value ?: return@launch
             runCatching {
                 issuesApi.update(accountId, UpdateIssueInput(id = issueId, priority = priority.wire))
             }.onFailure { error ->
@@ -578,7 +588,7 @@ class IssueListViewModel @Inject constructor(
     ) {
         if (issueIds.isEmpty()) return
         viewModelScope.launch {
-            val accountId = auth.activeAccountId.value ?: return@launch
+            val accountId = screenAccountId.value ?: return@launch
             for (chunk in issueIds.toList().chunked(BULK_CHUNK_SIZE)) {
                 runCatching { write(accountId, chunk) }.onFailure { error ->
                     if (error is CancellationException) throw error

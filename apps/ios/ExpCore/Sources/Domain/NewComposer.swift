@@ -2,7 +2,7 @@ import Foundation
 
 /// #EXP-2696: THE New composer (issues and chats behind the one New button).
 /// Pure and locked by `packages/domain-contract/fixtures/new-composer.json`
-/// (`tabsCases`, `bottomRowCases`, `teamFilterCases`, `teamLabelCases`,
+/// (`tabsCases`, `bottomRowCases`, `teamFilterCases`, `teamLabelCases`, `teamFilterShownCases`,
 /// `dismissCases`, `contentCases`, `presentationCases`), a 1:1 port of the TS
 /// reference `src/new-composer.ts`; the fixture's `$comment` holds the rules.
 public enum NewComposer {
@@ -274,6 +274,14 @@ public enum NewComposer {
         let next = picked.contains(pick) ? picked.filter { $0 != pick } : picked + [pick]
         let ordered = teamIds.filter { next.contains($0) }
         return ordered.isEmpty || ordered.count == teamIds.count ? .all : .teams(ordered)
+    }
+
+    /// #EXP-2782 (`teamFilterShownCases`): the team filter shows only where
+    /// it changes something: the issue tab and a device tab (a plain chat),
+    /// with more than one team. The Assistant and a team agent have no team
+    /// scope (their sends never carry `scopeTeamIds`).
+    public static func teamFilterShown(kind: TabKind, teamCount: Int) -> Bool {
+        kind != .agent && teamCount > 1
     }
 
     /// The filter's trigger label.

@@ -121,11 +121,15 @@ class VoiceSettingsViewModel @Inject constructor(
     holder: DatabaseHolder,
     private val voiceApi: VoiceApi,
 ) : ViewModel() {
+    /** #EXP-2782: the account this screen shows: its route's, else the default. */
+    private val screenAccountId: kotlinx.coroutines.flow.StateFlow<String?> =
+        com.exponential.app.data.auth.screenAccountId(auth, savedStateHandle)
+
 
     /** The account the page edits (`server/{accountId}/voice`); S-3: on
      *  the Assistant page (no `accountId` arg) the active account. */
     val accountId: String = savedStateHandle.get<String>("accountId")
-        ?: auth.activeAccountId.value.orEmpty()
+        ?: screenAccountId.value.orEmpty()
 
     private val db = holder.database(forAccountId = accountId)
 

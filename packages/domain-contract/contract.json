@@ -607,7 +607,9 @@
       { "name": "read_clipboard", "progressive": "Reading clipboard", "done": "Read clipboard" },
       { "name": "key", "progressive": "Pressing keys", "done": "Pressed keys" },
       { "name": "wait", "progressive": "Waiting", "done": "Waited" },
-      { "name": "launch_app", "progressive": "Launching app", "done": "Launched app" }
+      { "name": "launch_app", "progressive": "Launching app", "done": "Launched app" },
+      { "name": "ax_snapshot", "progressive": "Reading controls", "done": "Read controls" },
+      { "name": "ax_act", "progressive": "Using control", "done": "Used control" }
     ]
   },
   "expToolDisplay": {

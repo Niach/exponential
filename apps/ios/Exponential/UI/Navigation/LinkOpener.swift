@@ -197,7 +197,7 @@ enum LinkOpener {
         /// Which account's answer wins on a multi-account device.
         var rank: Int {
             switch outcome {
-            case .open, .switchTeam: 3
+            case .open: 3
             case .browser: 2
             case .notFound: 1
             case .noAccess: 0
@@ -245,7 +245,7 @@ enum LinkOpener {
     private static func apply(_ resolution: Resolution, url: URL, deps: AppDependencies) {
         let bus = deps.deepLinkBus
         switch resolution.outcome {
-        case .open, .switchTeam:
+        case .open:
             if let landing = resolution.landing { bus.navigateToLink(landing) }
         case .browser:
             bus.openExternal(url)
@@ -279,7 +279,7 @@ enum LinkOpener {
     private static func resolve(_ link: AppLink, card: String?, accountId: String, deps: AppDependencies) async -> Resolution {
         // #EXP-2172 (ci-page.json): `/ci` = THE CI page, across every team.
         if case let .app(path) = link, CiPage.isPagePath(path) {
-            let outcome = AppLink.linkOpenOutcome(member: true, activeTeam: true, found: true, webOnly: false)
+            let outcome = AppLink.linkOpenOutcome(member: true, found: true, webOnly: false)
             return Resolution(outcome: outcome, landing: LinkLanding(accountId: accountId, destination: .push(.ci(accountId: accountId), over: nil)))
         }
         // #EXP-2549 (settings-nav.json `dialog.links`): every settings URL
@@ -289,7 +289,7 @@ enum LinkOpener {
         }
         guard let slug = link.teamSlug else {
             // No team to be a member of (`/admin`, the root): a web page.
-            let outcome = AppLink.linkOpenOutcome(member: true, activeTeam: true, found: true, webOnly: true)
+            let outcome = AppLink.linkOpenOutcome(member: true, found: true, webOnly: true)
             return Resolution(outcome: outcome, landing: nil)
         }
         let pool = try? deps.db.pool(forAccountId: accountId)
@@ -314,13 +314,13 @@ enum LinkOpener {
         // #EXP-2270: a moved issue opens where it is now, also under a team
         // this account is not in.
         if linkTeam == nil, ownTeam == nil, let pool, let moved = await movedIssue(link, teamId: nil, pool: pool) {
-            let outcome = AppLink.linkOpenOutcome(member: true, activeTeam: true, found: true, webOnly: false)
+            let outcome = AppLink.linkOpenOutcome(member: true, found: true, webOnly: false)
             return Resolution(outcome: outcome, landing: LinkLanding(
                 accountId: accountId, destination: .push(.issue(accountId: accountId, id: moved), over: nil)
             ))
         }
         guard let pool, let teamId = linkTeam ?? ownTeam else {
-            let outcome = AppLink.linkOpenOutcome(member: false, activeTeam: false, found: false, webOnly: false)
+            let outcome = AppLink.linkOpenOutcome(member: false, found: false, webOnly: false)
             return Resolution(outcome: outcome, landing: nil)
         }
         let resolved = await target(
@@ -328,8 +328,6 @@ enum LinkOpener {
         )
         let outcome = AppLink.linkOpenOutcome(
             member: true,
-            // #EXP-2109: no active team on a phone, nothing to switch.
-            activeTeam: true,
             found: resolved.found,
             webOnly: resolved.webOnly
         )
@@ -522,7 +520,7 @@ enum LinkOpener {
     private static func settingsResolution(_ path: String, accountId: String, deps: AppDependencies) async -> Resolution {
         let open = { (destination: LinkLanding.Destination?, webOnly: Bool) -> Resolution in
             Resolution(
-                outcome: AppLink.linkOpenOutcome(member: true, activeTeam: true, found: true, webOnly: webOnly),
+                outcome: AppLink.linkOpenOutcome(member: true, found: true, webOnly: webOnly),
                 landing: destination.map { LinkLanding(accountId: accountId, destination: $0) }
             )
         }
@@ -538,7 +536,7 @@ enum LinkOpener {
                 teams: teams.map { AppLink.SlugTeam(id: $0.id, slug: $0.slug, previousSlugs: $0.previousSlugs) }
             )
             guard let id else {
-                let outcome = AppLink.linkOpenOutcome(member: false, activeTeam: false, found: false, webOnly: false)
+                let outcome = AppLink.linkOpenOutcome(member: false, found: false, webOnly: false)
                 return Resolution(outcome: outcome, landing: nil)
             }
             team = teams.first { $0.id == id }

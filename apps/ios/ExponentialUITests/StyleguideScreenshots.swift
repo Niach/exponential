@@ -1626,7 +1626,8 @@ final class StyleguideScreenshots: XCTestCase {
             // The genUI Select's sheet lifts over the window on mount.
             snapshot("sg_new-composer-teams", settle: 3)
         case "new-composer-plus":
-            // #EXP-2763: the + sheet at its root, the Team row first.
+            // #EXP-2763: the + sheet at its root, the Team row first
+            // (#EXP-2782: on the device tab; an agent tab has none).
             expect(anyElement(app, identified: "composer-menu-team"), within: Wait.nav, "The + menu drew no Team row")
             snapshot("sg_new-composer-plus", settle: 2)
         case "new-composer-design":

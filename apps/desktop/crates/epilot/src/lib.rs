@@ -16,6 +16,7 @@
 //! follows [`set_presence_observer`]; a host without one (the daemon) says
 //! it with a system notification ([`notice`], #EDE-69).
 
+mod ax;
 mod backend;
 mod host;
 mod keys;

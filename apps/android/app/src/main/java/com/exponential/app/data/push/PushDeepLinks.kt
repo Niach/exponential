@@ -137,13 +137,14 @@ object PushDeepLinks {
         }
     }
 
-    /** Which account a tapped push should open under. */
+    /** Which account a tapped push opens on. #EXP-2782: no switch: its
+     *  screen opens on that server, nothing else moves. */
     sealed interface Account {
-        /** Open under the active account: no user hint, or it already matches. */
-        data object Active : Account
+        /** The default account: no user hint, or it already matches. */
+        data object Default : Account
 
-        /** Switch to this signed-in account before navigating. */
-        data class Switch(val id: String) : Account
+        /** Another signed-in account: the screen opens on it. */
+        data class Other(val id: String) : Account
 
         /** No signed-in account owns it (signed out since it was sent) — drop. */
         data object Unknown : Account
@@ -151,17 +152,17 @@ object PushDeepLinks {
 
     fun resolveAccount(
         accounts: List<ServerAccount>,
-        activeAccountId: String?,
+        defaultAccountId: String?,
         targetUserId: String?,
     ): Account {
         // Servers predating the hint (and every non-push producer of these
-        // links) omit the user id — stay on the active account, as before.
-        if (targetUserId.isNullOrEmpty()) return Account.Active
+        // links) omit the user id: the default account, as before.
+        if (targetUserId.isNullOrEmpty()) return Account.Default
         val candidates = accounts.filter { it.token != null && it.userId == targetUserId }
-        if (candidates.any { it.id == activeAccountId }) return Account.Active
+        if (candidates.any { it.id == defaultAccountId }) return Account.Default
         // The same user signed into two servers resolves to the one they used
         // last — either way the notification opens somewhere it exists.
         val fallback = candidates.maxByOrNull { it.lastUsedAt } ?: return Account.Unknown
-        return Account.Switch(fallback.id)
+        return Account.Other(fallback.id)
     }
 }

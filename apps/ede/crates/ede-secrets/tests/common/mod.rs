@@ -10,6 +10,8 @@ use std::{
 
 use sha2::{Digest, Sha256};
 
+pub mod kdbx;
+
 pub fn random_bytes(len: usize) -> Vec<u8> {
     static N: AtomicU64 = AtomicU64::new(0);
     let seed = format!("{:?}:{}", SystemTime::now().duration_since(UNIX_EPOCH).unwrap(), N.fetch_add(1, Ordering::Relaxed));

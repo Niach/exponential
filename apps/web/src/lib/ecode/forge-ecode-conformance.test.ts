@@ -403,4 +403,39 @@ describe(`ecodeForge conforms to forge.json (#EXP-1616)`, () => {
     expect(host.state.branches.main).toBe(`c2`)
     expect(await forge.branchContains(REPO, `main`, `c1`)).toBe(true)
   })
+
+  it(`a PR's files cost ONE device job per head and base, however often the merge train asks`, async () => {
+    const host = new MemoryHost(
+      hydrate({
+        commits: { c1: { changes: { "a.txt": `1` } }, c2: { parent: `c1`, changes: { "b.txt": `x` } }, c3: { parent: `c2`, changes: { "c.txt": `y` } } },
+        branches: { main: `c1`, topic: `c2` },
+      })
+    )
+    const forge = createEcodeForge(host)
+    await forge.openPullRequest(REPO, { head: `topic`, base: `main`, title: `T` })
+    const paths = async () => (await forge.files(REPO, 1)).map((f) => f.path)
+    for (let tick = 0; tick < 5; tick++) expect(await paths()).toEqual([`b.txt`])
+    expect(host.jobs.filter((op) => op === `files`)).toHaveLength(1)
+    // A push: the new head is asked once.
+    host.state.branches.topic = `c3`
+    for (let tick = 0; tick < 5; tick++) expect(await paths()).toEqual([`b.txt`, `c.txt`])
+    expect(host.jobs.filter((op) => op === `files`)).toHaveLength(2)
+    // A failed job is asked again on the next pass, then kept.
+    host.state.branches.topic = `c2`
+    host.state.branches.main = `c2`
+    const job = host.job.bind(host)
+    let refuse = true
+    host.job = (async (repo: ForgeRepo, j: EcodeJob) => {
+      if (j.op === `files` && refuse) {
+        refuse = false
+        host.jobs.push(j.op)
+        return { ok: false, reason: `job`, message: `timed out` } as EcodeJobOutcome<`files`>
+      }
+      return job(repo, j as never)
+    }) as typeof host.job
+    await expect(paths()).rejects.toThrow(`timed out`)
+    expect(await paths()).toEqual([])
+    expect(await paths()).toEqual([])
+    expect(host.jobs.filter((op) => op === `files`)).toHaveLength(4)
+  })
 })

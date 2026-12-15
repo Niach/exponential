@@ -402,6 +402,14 @@ pub fn trpc_client(cx: &App) -> Option<api::TrpcClient> {
     Some(api::TrpcClient::new(&account.instance_url, provider))
 }
 
+/// #EXP-2782: the login, the one signed-in instance account, whatever the
+/// app shows (a Local desktop the app opened included): background work
+/// (presence, the pickup, the sweeps, eNet) runs on it, never on the view.
+pub(crate) fn login_account(cx: &App) -> Option<api::Account> {
+    let auth = cx.try_global::<AuthContext>()?;
+    crate::session::beside_local(auth.auth.signed_in_accounts())
+}
+
 /// #EXP-1727: a client for `account`: a Local desktop's executor, else the
 /// instance with the account's call-time token.
 pub(crate) fn client_for(account: &api::Account, cx: &App) -> Option<api::TrpcClient> {

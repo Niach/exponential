@@ -112,7 +112,7 @@ struct DeviceSettingsPage: View {
         }
         .onAppear {
             if viewModel == nil {
-                viewModel = AgentsViewModel(accountId: accountId, userId: deps.auth.userId, db: deps.db)
+                viewModel = AgentsViewModel(accountId: accountId, userId: deps.auth.userId(forAccountId: accountId), db: deps.db)
             }
             viewModel?.devicesApi = deps.devicesApi
             viewModel?.startObserving()

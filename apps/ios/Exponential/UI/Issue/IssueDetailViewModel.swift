@@ -459,7 +459,7 @@ final class IssueDetailViewModel {
         // equal snapshots never re-render. This used to re-fetch every
         // member row and run three synchronous pool reads on main on EVERY
         // shape poll (its offsets row was rewritten ~once a second idle).
-        let userId = auth.userId
+        let userId = auth.userId(forAccountId: accountId)
         let isAdmin = auth.isAdmin
         let membersObs = ValueObservation.tracking { db -> TeamPermissionsSnapshot in
             let boardId = try IssueEntity.fetchOne(db, key: issueId)?.boardId

@@ -2,10 +2,10 @@ import ExpCore
 import ExpUI
 import SwiftUI
 
-/// #EXP-1715 (composer-menu.json `teamsPick`): the viewer's Assistant's (and
-/// #EXP-2122 a plain chat's) Teams pick, which teams a turn may touch,
-/// nothing picked = every team (nil). #EXP-2763: an existing chat no longer
-/// picks (no scope pill); its stored pick still rides every send.
+/// #EXP-2122 (composer-menu.json `teamsPick`): a plain chat's Teams pick,
+/// which teams a turn may touch. #EXP-2763: an existing chat no longer picks
+/// (no scope pill); its stored pick still rides every send. #EXP-2782: the
+/// Assistant has NO teams pick (always every team, no `scopeTeamIds`).
 struct ComposerTeamsBinding {
     /// The viewer's teams, in `ComposerMenu.pickTeams` order.
     let teams: [ComposerMenu.PickTeam]
@@ -16,17 +16,13 @@ struct ComposerTeamsBinding {
     /// chat's unchanged pick).
     let scope: TeamsScope?
     let owner: ComposerMenu.TeamPickOwner
-    /// #EXP-2321: the `Only this team` shortcut's team (the Assistant's =
-    /// the screen's team, a plain root's = its own); nil = disabled.
-    let current: String?
 
-    /// The Assistant's (and Home's) pick: every send carries it.
+    /// Home's new plain chat pick: every send carries it.
     init(
         owner: ComposerMenu.TeamPickOwner, teams: [ComposerMenu.PickTeam], picked: [String]?,
-        current: String? = nil, onChange: @escaping ([String]?) -> Void
+        onChange: @escaping ([String]?) -> Void
     ) {
         self.owner = owner
-        self.current = current
         self.teams = teams
         self.picked = picked
         self.onChange = onChange
@@ -48,7 +44,6 @@ struct ComposerTeamsBinding {
             own: own, stored: root.scopeTeamIds, picked: draft.picked(stored: root.scopeTeamIds), teams: teams
         )
         owner = .root(own: own)
-        current = own
         self.teams = teams
         picked = pick.shown
         scope = pick.scope

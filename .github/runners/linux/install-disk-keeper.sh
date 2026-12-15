@@ -24,6 +24,8 @@ fi
 
 mkdir -p "$DEST" "$UNITS"
 install -m 755 "$(dirname "$0")/disk-keeper.sh" "$DEST/disk-keeper.sh"
+# Step 0b's sweep of the lanes' own targets (lane.sh --own-target).
+install -m 755 "$(dirname "$0")/../../../scripts/lanes/own-target.sh" "$DEST/own-target.sh"
 
 cat > "$UNITS/$UNIT.service" <<UNITFILE
 [Unit]

@@ -178,15 +178,6 @@ pub fn connect_account(account: &api::Account, cx: &mut App) -> bool {
     }
 }
 
-/// #EDE-231: the device half of [`connect_account`], without the account's
-/// sync store (the store syncs one account at a time; a Local desktop holds
-/// it): presence, the eNet node and the device loop (heartbeat, work pull,
-/// inventory), so the machine stays online and startable for the login.
-fn keep_device_online(account: &api::Account, cx: &mut App) {
-    crate::steer_wiring::start_control_channel(account, cx);
-    crate::device_sync::start_device_sync(account, cx);
-}
-
 /// #EDE-231: the account whose device stays online while the login starts on
 /// a Local desktop: the login's one account (#EDE-221), never a Local one.
 pub(crate) fn beside_local(accounts: Vec<api::accounts::Account>) -> Option<api::accounts::Account> {
@@ -482,50 +473,17 @@ pub fn bootstrap(cx: &mut App) {
         return;
     }
 
-    // #EDE-65: on Exponential Desktop the app starts where eDE's switcher is
-    // (it starts after the shell, so it never hears the shell's start link;
-    // a link that arrives later still wins).
-    match on_exponential_desktop().then(|| ede_pick(elocal::ede_legacy_root().as_deref())) {
-        // #EDE-293: the login holds the store, whatever eDE shows (Danny:
-        // no active account): a Local desktop as the app's account stopped
-        // the device's beat and the session pickup, and mint went offline
-        // with every session and CI job on it. Local only without a login.
-        Some(EdePick::Local) if beside_local(AuthContext::global(cx).auth.signed_in_accounts()).is_some() => {
-            crate::ui_prefs::set_on_local_desktop(false);
-            let auth = AuthContext::global(cx).clone();
-            if let Some(account) = beside_local(auth.auth.signed_in_accounts()) {
-                connect_account(&account, cx);
-            }
-            return;
-        }
-        Some(EdePick::Local) => {
-            if crate::local_desktops::enter_current(cx) {
-                // #EDE-231: the login's holder keeps the account's device
-                // beside the Local desktop, as a switch to Local during the
-                // login does: its control channel, eNet node and device loop.
-                let auth = AuthContext::global(cx).clone();
-                if let Some(account) = beside_local(auth.auth.signed_in_accounts()) {
-                    keep_device_online(&account, cx);
-                }
-                return;
-            }
-        }
-        Some(EdePick::Team { team_id, account_id }) => {
-            crate::ui_prefs::set_on_local_desktop(false);
-            crate::navigation::remember_team(cx, team_id);
-            // The account that owns the team, not just the first signed-in one.
-            let auth = AuthContext::global(cx).clone();
-            if let Some(account) = pick_account(auth.auth.signed_in_accounts(), account_id.as_deref()) {
-                connect_account(&account, cx);
-            }
-            return;
-        }
-        // #EXP-1741: off eDE the IDE has no Local desktops: a window saved
-        // on one (an earlier build) reopens on the signed-in account.
-        None => crate::ui_prefs::set_on_local_desktop(false),
+    // #EXP-2782: no switcher, no active account: the login holds the store
+    // (#EDE-293: a Local desktop as the app's account stopped the device's
+    // beat and the session pickup); on Exponential Desktop the current Local
+    // desktop only without a login. A Local desktop opens when asked (eDE's
+    // start menu, an `exponential://local/<id>` link).
+    if on_exponential_desktop() && beside_local(AuthContext::global(cx).auth.signed_in_accounts()).is_none() && crate::local_desktops::enter_current(cx) {
+        return;
     }
+    crate::ui_prefs::set_on_local_desktop(false);
     let auth = AuthContext::global(cx).clone();
-    if let Some(account) = auth.auth.signed_in_accounts().into_iter().next() {
+    if let Some(account) = beside_local(auth.auth.signed_in_accounts()) {
         connect_account(&account, cx);
     }
 }
@@ -533,47 +491,6 @@ pub fn bootstrap(cx: &mut App) {
 /// The session is Exponential Desktop (eDE sets `XDG_CURRENT_DESKTOP`).
 fn on_exponential_desktop() -> bool {
     crate::local_desktops::available()
-}
-
-/// #EDE-65: where eDE's switcher is: the team its `switcher.json` names,
-/// else the Local desktop the shared index calls current (eDE's
-/// `set_current`; a Local pick forgets the team, and a shell with no pick
-/// yet starts on Local).
-#[derive(Debug, PartialEq, Eq)]
-pub(crate) enum EdePick {
-    Local,
-    /// The team and the account eDE's switcher listed it under (older
-    /// files name no account).
-    Team { team_id: String, account_id: Option<String> },
-}
-
-/// The signed-in account to connect: the one named, else the first.
-pub(crate) fn pick_account(accounts: Vec<api::accounts::Account>, wanted: Option<&str>) -> Option<api::accounts::Account> {
-    let named = wanted.and_then(|id| accounts.iter().position(|a| a.id == id));
-    let mut accounts = accounts;
-    match named {
-        Some(i) => Some(accounts.swap_remove(i)),
-        None => accounts.into_iter().next(),
-    }
-}
-
-/// #EDE-226: the person picked in eDE's switcher (a fresh login has not, nor
-/// has one after a sign-out: the shell forgets the pick).
-pub(crate) fn ede_picked(ede_config: Option<&std::path::Path>) -> bool {
-    ede_config.is_some_and(|dir| dir.join("switcher.json").exists())
-}
-
-pub(crate) fn ede_pick(ede_config: Option<&std::path::Path>) -> EdePick {
-    let saved = ede_config
-        .and_then(|dir| std::fs::read_to_string(dir.join("switcher.json")).ok())
-        .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
-        .filter(|v| v["kind"] == "team");
-    let Some(saved) = saved else { return EdePick::Local };
-    let text = |key: &str| saved[key].as_str().filter(|v| !v.is_empty()).map(str::to_string);
-    match text("id") {
-        Some(team_id) => EdePick::Team { team_id, account_id: text("account") },
-        None => EdePick::Local,
-    }
 }
 
 /// DEV-ONLY (§11.4 headless verification). Validates the injected token via
@@ -627,39 +544,6 @@ fn dev_inject_session(server: String, token: String, cx: &mut App) {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// #EDE-65: the app starts after eDE's shell, so it reads where the
-    /// switcher is: a picked team from `switcher.json`, else Local.
-    #[test]
-    fn the_app_starts_where_edes_switcher_is() {
-        let dir = tempfile::tempdir().unwrap();
-        assert_eq!(ede_pick(None), EdePick::Local);
-        assert_eq!(ede_pick(Some(dir.path())), EdePick::Local, "no pick yet: eDE starts on Local");
-        std::fs::write(dir.path().join("switcher.json"), r#"{"kind":"team","id":"e891ab20"}"#).unwrap();
-        assert_eq!(ede_pick(Some(dir.path())), EdePick::Team { team_id: "e891ab20".into(), account_id: None });
-        // What eDE writes since: the account the switcher listed the team under.
-        std::fs::write(dir.path().join("switcher.json"), r#"{"kind":"team","id":"e891ab20","account":"a2"}"#).unwrap();
-        assert_eq!(ede_pick(Some(dir.path())), EdePick::Team { team_id: "e891ab20".into(), account_id: Some("a2".into()) });
-        std::fs::write(dir.path().join("switcher.json"), r#"{"kind":"local","id":"87858284"}"#).unwrap();
-        assert_eq!(ede_pick(Some(dir.path())), EdePick::Local);
-        std::fs::write(dir.path().join("switcher.json"), "not json").unwrap();
-        assert_eq!(ede_pick(Some(dir.path())), EdePick::Local);
-    }
-
-    /// #EDE-65: two signed-in accounts: the app connects the one that owns
-    /// eDE's team, the first only when eDE named none (or one signed out).
-    #[test]
-    fn the_teams_own_account_connects() {
-        let account = |id: &str| -> api::accounts::Account {
-            serde_json::from_value(serde_json::json!({"id": id, "instanceUrl": "https://app.exponential.at", "userId": format!("u-{id}"), "email": format!("{id}@example.com")})).unwrap()
-        };
-        let two = || vec![account("a1"), account("a2")];
-        assert_eq!(pick_account(two(), Some("a2")).unwrap().id, "a2");
-        assert_eq!(pick_account(two(), Some("a1")).unwrap().id, "a1");
-        assert_eq!(pick_account(two(), None).unwrap().id, "a1");
-        assert_eq!(pick_account(two(), Some("gone")).unwrap().id, "a1");
-        assert_eq!(pick_account(Vec::new(), Some("a2")), None);
-    }
 
     /// #EDE-231: a login that starts on a saved Local pick keeps its
     /// signed-in account's device online beside it; a Local desktop's own

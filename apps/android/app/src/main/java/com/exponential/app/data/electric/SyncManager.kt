@@ -339,7 +339,7 @@ class SyncManager @Inject constructor(
     /// paths (clearInstance / signOut); ServerDetailScreen manages arbitrary
     /// accounts and calls the explicit `signOut(accountId)` overload instead.
     suspend fun signOut() {
-        auth.activeAccountId.value?.let { signOut(it) }
+        auth.defaultAccountId.value?.let { signOut(it) }
     }
 
     // MARK: - Reconciliation

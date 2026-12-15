@@ -83,20 +83,28 @@ class ChatsViewModel @Inject constructor(
     private val sessionsApi: SessionsApi,
     private val sender: SessionSender,
     private val agentsApi: com.exponential.app.data.api.AgentsApi,
-) : ViewModel() {
+    screenHandle: androidx.lifecycle.SavedStateHandle,
+) : ViewModel(), ChatsModel {
+    /** #EXP-2782: the account this list part shows (one per signed-in server, [AllChats]). */
+    private val screenAccountId: kotlinx.coroutines.flow.StateFlow<String?> =
+        com.exponential.app.data.auth.screenAccountId(auth, screenHandle)
+    /** #EXP-2782: the viewer's userId on this screen's server. */
+    private val screenUserId: kotlinx.coroutines.flow.StateFlow<String?> =
+        com.exponential.app.data.auth.screenUserId(auth, screenAccountId)
+
 
     /** S-3: the chats list makes sure the viewer has an Assistant (once
      *  per app run; #EXP-2109: no active team). */
-    fun ensureAssistant() {
+    override fun ensureAssistant() {
         viewModelScope.launch {
-            com.exponential.app.data.api.AssistantEnsurer.ensureForAccount(agentsApi, auth.activeAccountId.value)
+            com.exponential.app.data.api.AssistantEnsurer.ensureForAccount(agentsApi, screenAccountId.value)
         }
     }
 
-    private val dbFlow = accountDatabaseFlow(auth, holder)
+    private val dbFlow = accountDatabaseFlow(screenAccountId, holder)
 
     /** #EXP-2696: the viewer's New composer keeps a draft (`new:<userId>`): New wears its dot. */
-    val newDraft: StateFlow<Boolean> = combine(dbFlow, auth.userId) { db, me -> db to me }
+    override val newDraft: StateFlow<Boolean> = combine(dbFlow, screenUserId) { db, me -> db to me }
         .flatMapLatest { (db, me) ->
             if (db == null || me == null) {
                 flowOf(false)
@@ -109,7 +117,7 @@ class ChatsViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 
     private val ownedTeams: Flow<Set<String>> =
-        com.exponential.app.data.ownedTeamIdsFlow(dbFlow, auth.userId)
+        com.exponential.app.data.ownedTeamIdsFlow(dbFlow, screenUserId)
 
     // One shared query per table: the list and the nav badges read
     // these, so they must not each re-run them (and the
@@ -141,7 +149,13 @@ class ChatsViewModel @Inject constructor(
     private val digestMessagesById = sessionRows.map { rows ->
         // #ERR-35: a child's agent times fold to its newest (only a root's
         // are ever counted): the list's live messages drop ~5x.
-        digestCache.read(rows.map { it.id to it.digest }, children = rows.filter { it.parentId != null }.mapTo(HashSet()) { it.id })
+        // #EXP-2793: only the agent and app chats' rows read a whole digest;
+        // every other session keeps its waiting cards and title lines.
+        digestCache.read(
+            rows.map { it.id to it.digest },
+            children = rows.filter { it.parentId != null }.mapTo(HashSet()) { it.id },
+            whole = rows.filter { it.parentId == null && (it.agentId != null || it.appId != null) }.mapTo(HashSet()) { it.id },
+        )
     }
         .flowOn(Dispatchers.Default)
         .shareIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), replay = 1)
@@ -154,7 +168,7 @@ class ChatsViewModel @Inject constructor(
     private val inputs = combine(
         sessions,
         dbFlow.scopedQuery(emptyList()) { it.sessionIssueDao().observeAll() }.map { it.map(SessionTree::sessionIssue) },
-        dbFlow.scopedQuery(emptyList()) { it.issueDao().observeAll() }.map { issueCache.read(it) },
+        dbFlow.scopedQuery(emptyList()) { it.issueDao().observeAllBrief() }.map { issueCache.read(it) },
         // #EXP-1380 / session e4a04d22: the session DIGESTS (#EXP-1730:
         // `sessions.digest`), never the messages — every list row, preview,
         // unread count and bubble ring reads the server-kept digest turned
@@ -185,7 +199,7 @@ class ChatsViewModel @Inject constructor(
     /** #EXP-1990 (chats.json `chatPreview`): the viewer, and every synced
      *  member's name by id: a teammate's line reads under their name. */
     private val viewerAndMembers: Flow<Pair<String?, Map<String, String>>> = combine(
-        auth.userId,
+        screenUserId,
         dbFlow.scopedQuery(emptyList()) { it.userDao().observeAll() }
             .map { users -> users.mapNotNull { user -> user.name?.takeIf { it.isNotBlank() }?.let { user.id to it } }.toMap() }
             .distinctUntilChanged(),
@@ -244,7 +258,7 @@ class ChatsViewModel @Inject constructor(
      * nav bar collects it under an open chat; it reads the core's facts (no
      * titles, no previews) and emits only on a change.
      */
-    val chatsBadge: StateFlow<NavBadges.Badge> = badges.map { it.chats }.distinctUntilChanged()
+    override val chatsBadge: StateFlow<NavBadges.Badge> = badges.map { it.chats }.distinctUntilChanged()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), NavBadges.NONE)
 
     private val agentDefinitions = dbFlow.scopedQuery(emptyList()) { it.agentDefinitionDao().observeAll() }
@@ -252,10 +266,10 @@ class ChatsViewModel @Inject constructor(
 
     /** NEW-2: every member team's agent DEFINITIONS (rail / Settings order);
      *  busy / needs-you off the viewer's own conversation session. */
-    val agents: StateFlow<List<SessionTree.AgentRow>> = combine(
+    override val agents: StateFlow<List<SessionTree.AgentRow>> = combine(
         agentDefinitions,
         sessions,
-        auth.userId,
+        screenUserId,
     ) { defs, s, me ->
         SessionTree.listAgents(defs, s, teamId = null, me = me)
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
@@ -264,7 +278,7 @@ class ChatsViewModel @Inject constructor(
     /** #EXP-1388: the chats, or the Archived page (its own pushed route). */
     val view: StateFlow<Chats.ChatListView> = _view
 
-    fun setView(view: Chats.ChatListView) {
+    override fun setView(view: Chats.ChatListView) {
         _view.value = view
     }
 
@@ -279,11 +293,11 @@ class ChatsViewModel @Inject constructor(
     /** #FEED-191 (needs-you.json): every plan and question waiting on
      *  the viewer, ONE read over every member team and the Assistant's home
      *  ([needsYouRead]): the list, its entry and the team rows alike. */
-    val needsYou: StateFlow<NeedsYouRead> = combine(
+    override val needsYou: StateFlow<NeedsYouRead> = combine(
         inputs,
         agentDefinitions,
         dbFlow.scopedQuery(emptyList()) { it.teamDao().observeAll() },
-        combine(auth.userId, minuteClock, ::Pair),
+        combine(screenUserId, minuteClock, ::Pair),
     ) { input, definitions, teamRows, (me, now) ->
         com.exponential.app.domain.perfTrace("ChatsViewModel.needsYou") {
             needsYouRead(
@@ -301,13 +315,13 @@ class ChatsViewModel @Inject constructor(
 
     /** Every conversation's `rowBadge` by root session id ([Chats.rowBadges]):
      *  the agent rows, the placed session rows, the dock's Assistant disc. */
-    val rowBadges: StateFlow<Map<String, NavBadges.Badge>> = badges.map { it.rows }
+    override val rowBadges: StateFlow<Map<String, NavBadges.Badge>> = badges.map { it.rows }
         .distinctUntilChanged().stateIn(viewModelScope, LIST_SHARING, emptyMap())
 
     /** #EXP-2779 (needs-you.json LIST): THE page's entries: each row with its
      *  ONE full message by id, never a transcript; null = no read yet. While
      *  a changed set of rows is read, the cards already read stay. */
-    val needsYouEntries: StateFlow<List<NeedsYouEntry>?> = combine(
+    override val needsYouEntries: StateFlow<List<NeedsYouEntry>?> = combine(
         needsYou.filter { it.ready },
         needsYou.map { read -> read.rows.map { it.messageId }.sorted() }
             .distinctUntilChanged()
@@ -323,7 +337,7 @@ class ChatsViewModel @Inject constructor(
         .flowOn(Dispatchers.Default).stateIn(viewModelScope, LIST_SHARING, null)
 
     /** THE answer path of a listed card (an answer, a decision, a dismiss). */
-    fun answerCard(input: AnswerInput, thing: String, settled: (Boolean) -> Unit) = call(
+    override fun answerCard(input: AnswerInput, thing: String, settled: (Boolean) -> Unit) = call(
         if (input.dismissed == true) "dismiss" else "answer",
         onDone = { settled(true) },
         onFailed = { settled(false) },
@@ -334,17 +348,17 @@ class ChatsViewModel @Inject constructor(
         dbFlow.scopedQuery(emptyList()) { it.teamDao().observeAll() }.map { rows -> rows.map { it.id } }.distinctUntilChanged()
 
     /** The cards' `#IDENT` and `@email` pills, over every member team. */
-    val issueRefs: StateFlow<List<IssueRefTarget>> = chatTeamIssueRefsFlow(dbFlow, teamIds)
+    override val issueRefs: StateFlow<List<IssueRefTarget>> = chatTeamIssueRefsFlow(dbFlow, teamIds)
         .flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    val members: StateFlow<List<UserEntity>> = teamIds
+    override val members: StateFlow<List<UserEntity>> = teamIds
         .flatMapLatest { ids -> if (ids.isEmpty()) flowOf(emptyList()) else dbFlow.scopedQuery(emptyList()) { it.userDao().observeByTeams(ids) } }
         .flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     /** chats.json `chatList`: the phone list (roots by activity, the preview,
      *  the time, the unread count); #FEED-191: no chips, the screen groups it
      *  under [Chats.chatSections]. */
-    val chatList: StateFlow<Chats.ChatList> = combine(indexed, _view, minuteClock) { _, view, now ->
+    override val chatList: StateFlow<Chats.ChatList> = combine(indexed, _view, minuteClock) { _, view, now ->
         com.exponential.app.domain.perfTrace("ChatsViewModel.chatList") {
             index.chats(view, now, Chats.deviceUtcOffsetMinutes(now))
         }
@@ -362,7 +376,7 @@ class ChatsViewModel @Inject constructor(
     /** S-3 (chats.json `agentChatRows`): the AGENT rows pinned on top of the
      *  list, [agents] order (the viewer's Assistant first); none on the
      *  Archived page. */
-    val agentRows: StateFlow<List<Chats.AgentChatRow>> = combine(
+    override val agentRows: StateFlow<List<Chats.AgentChatRow>> = combine(
         combine(agents, inputs) { a, i -> a to i },
         viewerAndMembers,
         _view,
@@ -385,7 +399,7 @@ class ChatsViewModel @Inject constructor(
 
     /** #EXP-1733 (chats.json `appChatRows`): the APP rows between the Agents
      *  and the sessions, by name; none on the Archived page. */
-    val appRows: StateFlow<List<Chats.AppChatRow>> = combine(
+    override val appRows: StateFlow<List<Chats.AppChatRow>> = combine(
         combine(teamApps, inputs) { a, i -> a to i },
         viewerAndMembers,
         _view,
@@ -416,7 +430,7 @@ class ChatsViewModel @Inject constructor(
         val marks: List<String> = emptyList(),
     )
 
-    val rootFacts: StateFlow<Map<String, RootFacts>> = combine(sessionRows, auth.userId) { rows, me ->
+    override val rootFacts: StateFlow<Map<String, RootFacts>> = combine(sessionRows, screenUserId) { rows, me ->
         rows.filter { it.isRoot }.associate { row ->
             row.id to RootFacts(
                 row.status,
@@ -429,17 +443,17 @@ class ChatsViewModel @Inject constructor(
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, LIST_SHARING, emptyMap())
 
     /** The teams the viewer owns (a row's delete, the agent menu's settings). */
-    val owned: StateFlow<Set<String>> =
+    override val owned: StateFlow<Set<String>> =
         ownedTeams.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
 
     /** #EXP-2109: a row's TEAM MARK by its root, agent or app id; a row
      *  outside the member teams (the viewer's Assistant) has none. */
-    val rowTeams: StateFlow<Map<String, TeamEntity>> = combine(
+    override val rowTeams: StateFlow<Map<String, TeamEntity>> = combine(
         sessionRows,
         agentDefinitions,
         teamAppRows,
         dbFlow.scopedQuery(emptyList()) { it.teamDao().observeAll() },
-        auth.userId,
+        screenUserId,
     ) { rows, defs, apps, teamRows, me ->
         val byId = teamRows.associateBy { it.id }
         buildMap {
@@ -455,17 +469,17 @@ class ChatsViewModel @Inject constructor(
 
     private val _failure = MutableStateFlow<FailedAction?>(null)
     /** A refused call, raised once as the fixture's toast (`copy.toasts`). */
-    val failure: StateFlow<FailedAction?> = _failure
+    override val failure: StateFlow<FailedAction?> = _failure
 
-    fun clearFailure() {
+    override fun clearFailure() {
         _failure.value = null
     }
 
     private val _notice = MutableStateFlow<String?>(null)
     /** chats.json `copy.toasts.stopNotDelivered` (a stop no device got). */
-    val notice: StateFlow<String?> = _notice
+    override val notice: StateFlow<String?> = _notice
 
-    fun clearNotice() {
+    override fun clearNotice() {
         _notice.value = null
     }
 
@@ -480,7 +494,7 @@ class ChatsViewModel @Inject constructor(
             try {
                 // No account = a refusal like any other (it used to return
                 // silently: the confirm closed and nothing happened).
-                val accountId = auth.activeAccountId.value ?: throw NoActiveAccount()
+                val accountId = screenAccountId.value ?: throw NoActiveAccount()
                 block(accountId)
                 onDone()
             } catch (t: Throwable) {
@@ -511,32 +525,35 @@ class ChatsViewModel @Inject constructor(
         call(SELECTION_VERB, thing = SELECTION_THING, block = block)
 
     /** Mark read / unread = `sessions.setRead` (one batch of up to 200). */
-    fun setRead(rootIds: List<String>, read: Boolean) = selectionCall { accountId ->
+    override fun setRead(rootIds: List<String>, read: Boolean) = selectionCall { accountId ->
         rootIds.chunked(SELECTION_BATCH).forEach { sessionsApi.setRead(accountId, it, read) }
     }
 
     /** Archive / Unarchive = `sessions.setArchived` (per viewer). */
-    fun setArchived(rootIds: List<String>, archived: Boolean) = selectionCall { accountId ->
+    override fun setArchived(rootIds: List<String>, archived: Boolean) = selectionCall { accountId ->
         rootIds.chunked(SELECTION_BATCH).forEach { sessionsApi.setArchived(accountId, it, archived) }
     }
 
     /** Delete = `sessions.delete` per chat (after the confirm). */
-    fun deleteChats(rootIds: List<String>) = selectionCall { accountId -> eachChat(rootIds) { sessionsApi.delete(accountId, it) } }
+    override fun deleteChats(rootIds: List<String>) = selectionCall { accountId -> eachChat(rootIds) { sessionsApi.delete(accountId, it) } }
+
+    /** #EXP-2782: every row of this model lives on its own server. */
+    override fun accountOf(id: String): String? = screenAccountId.value
 
     /** Compact / New conversation = the builtin line, sent like a typed one
      *  into the viewer's conversation with [agentId]. */
-    fun sendToAgent(agentId: String, text: String) = call("send", thing = "the message") {
-        sender.send(SessionsSendInput.toAgent(agentId, text))
+    override fun sendToAgent(agentId: String, text: String) = call("send", thing = "the message") {
+        sender.send(SessionsSendInput.toAgent(agentId, text), screenAccountId.value)
     }
 
     /** NEW-2: the viewer's chat per agent id (a row opens it); #EXP-1990:
      *  a team agent's group chat. */
-    val conversations: StateFlow<Map<String, String>> = combine(sessions, auth.userId, agentDefinitions) { s, me, defs ->
+    override val conversations: StateFlow<Map<String, String>> = combine(sessions, screenUserId, agentDefinitions) { s, me, defs ->
         SessionTree.conversations(s, me, defs.associate { it.id to it.groupChatId })
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
 
     /** The member teams, name order — the per-team bands. */
-    val teams: StateFlow<List<TeamEntity>> = dbFlow.scopedQuery(emptyList()) { it.teamDao().observeAll() }
+    override val teams: StateFlow<List<TeamEntity>> = dbFlow.scopedQuery(emptyList()) { it.teamDao().observeAll() }
         .flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 }
 
@@ -641,7 +658,7 @@ internal fun needsYouEntries(
 }
 
 /** The digests' card kinds a person acts on. */
-private val WAITING_KINDS = setOf("plan", "question", "ask")
+private val WAITING_KINDS = Chats.WAITING_CARD_KINDS
 
 /** The thing every chat menu call names (`Couldn't stop the chat`). */
 internal const val CHAT_THING = "the chat"

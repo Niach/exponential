@@ -425,7 +425,7 @@ extension AgentSessionView {
     private var suggestionDevicesTeamId: String? {
         AgentSettings.ownDevices(
             sessionTeamSynced: sessionTeamSynced,
-            starterIsViewer: deps.auth.userId != nil && session.userId == deps.auth.userId
+            starterIsViewer: deps.auth.userId(forAccountId: accountId) != nil && session.userId == deps.auth.userId(forAccountId: accountId)
         ) ? nil : session.teamId
     }
 
@@ -433,7 +433,7 @@ extension AgentSessionView {
     /// agent to run (the composer's pool).
     private func loadSuggestionDevices(teamId: String?) async -> [SuggestionOptionsSheet.Device] {
         let devices = await DeviceQueries.onlineStartTargets(
-            db: deps.db, accountId: accountId, teamId: teamId, userId: deps.auth.userId
+            db: deps.db, accountId: accountId, teamId: teamId, userId: deps.auth.userId(forAccountId: accountId)
         )
         // #EXP-2746: a phone runs only the launch composer's `local` agent.
         return devices.filter { $0.hasRunnableAgent && !$0.isPhone }.map {
