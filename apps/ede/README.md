@@ -1086,7 +1086,7 @@ first; each op needs the Core capability it names:
 
 | Op | Capability |
 |---|---|
-| `list_windows`, `list_outputs`, `pointer_position`, `subscribe` (events: `window.opened/closed/focused/changed/minimized/restored`, `session.locked/unlocked`, `config.reloaded`; #EDE-91: a window, an output and their events may name a `space`, absent = the person's desk, which is all the shell, ePilot and screen memory read; nothing sets it yet) | any grant |
+| `list_windows`, `list_outputs`, `pointer_position`, `subscribe` (events: `window.opened/closed/focused/changed/minimized/restored`, `session.locked/unlocked`, `config.reloaded`; #EDE-91: a window, an output and their events may name a `space`, absent = the person's desk, which is all the shell, ePilot and screen memory read; nothing sets it yet) | any grant (#EXP-2804: a grant computer use minted, without its run's yes: no titles or app ids, no `pointer_position`, no events of the person's desk; the principal's own connection keeps titles and app ids and gets neither of the others) |
 | `focus_window` (a minimized window comes back first, a parked one brings its workspace along), `close_window`, `move_window`, `minimize_window`, `restore_window` (#EDE-48: into the taskbar and back; a minimized window keeps its geometry and workspace, `WindowInfo.minimized`; `exponential-ctl minimize <id>` / `restore <id>`) | `ui` |
 | `capture` (an output: protected windows black, locked = black; a window: protected ones refused) | `capture` |
 | `pick_region {mode: "area" \| "point"}` (the person picks with a crosshair: a dragged band, a click = the window under it (frame included, `window` = its id) or on bare desktop the output; `point` = one pixel. The reply waits for them: `{x, y, width, height, window?}` in global logical coordinates, `null` = Escape or the right button. The person's desk only (never an agent's grant, computer use or a space), refused while locked, one pick at a time (`conflict`); the band is drawn on their monitors, never into a capture) | `capture` |
@@ -1199,8 +1199,10 @@ on; only the person's no does. Asking again for a (session, run) that has
 its yes answers yes at once.
 
 **Whoever holds the `computer-use` principal can always SEE the person's
-screen**: its own root connection captures the person's outputs and windows
-without any per-run yes (the app's screen memory; not per run). The per-run
+screen**: its own root connection captures the person's outputs and windows,
+and reads `list_windows` with titles and app ids (screen memory's
+excluded-apps filter needs the app ids; blanking them would make it fail
+open) and `list_workspaces`, without any per-run yes (the app's screen memory; not per run). The per-run
 yes governs CONTROL and a run's own captures:
 
 - The yes is for (session, run). Only grants computer use minted with
@@ -1214,14 +1216,21 @@ yes governs CONTROL and a run's own captures:
 - Without the yes, computer use mints and opens no `input:person` for the
   session, and its grants capture none of the person's outputs or windows.
 - Gated behind a run's yes on the person's desk: `input`, `hold_input`,
-  `release_input`, every clipboard op, `focus_window`, `close_window`,
+  `release_input`, `pointer_position` (polled, a movement trace),
+  `bind_shortcuts` and `unbind_shortcuts`, `subscribe`'s events of the
+  person's desk (a grant without the yes hears only its own spaces'),
+  `open_services` (media and sound act with `ui` alone), every clipboard op, `focus_window`, `close_window`,
   `move_window`, `minimize_window`, `restore_window`, `toggle_desktop`,
   `window_action`, `set_keyboard_layout`, `switch_workspace`,
   `move_to_workspace`, and capture of the person's outputs and windows.
-  Launching on the person's desk is no grant's at all (`launch` is a space
+  `pick_region` is never a computer-use grant's. Launching on the
+  person's desk is no grant's at all (`launch` is a space
   grant's, `launch_entry` the shell's). Open without a yes, to every
-  grant: `list_windows`, `list_outputs`, `list_workspaces`,
-  `list_keyboard_layouts`, `pointer_position`, `space_readiness`,
+  grant: `list_windows` (without the run's yes, a grant computer use
+  minted gets every window with ids, geometry and state but no title or
+  app id: a title is content; a space's own list keeps its titles; the
+  principal's own connection keeps both), `list_outputs`, `list_workspaces`,
+  `list_keyboard_layouts`, `space_readiness`,
   `space_of_process`. Computer use's banner is the app's own window and
   needs no op. ePilot's process grant (`epilot`, `{capture, ui}`) is an
   ordinary grant now: it reads the lists; screen memory captures on the
