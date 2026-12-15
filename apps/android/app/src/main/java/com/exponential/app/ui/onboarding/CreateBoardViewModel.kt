@@ -30,7 +30,12 @@ class CreateBoardViewModel @Inject constructor(
     private val teamsApi: TeamsApi,
     private val holder: DatabaseHolder,
     private val shell: ShellState,
+    screenHandle: androidx.lifecycle.SavedStateHandle,
 ) : ViewModel() {
+    /** #EXP-2782: the account this screen shows: its route's, else the default. */
+    private val screenAccountId: kotlinx.coroutines.flow.StateFlow<String?> =
+        com.exponential.app.data.auth.screenAccountId(auth, screenHandle)
+
 
     data class UiState(
         val repos: List<TeamRepo> = emptyList(),
@@ -58,7 +63,7 @@ class CreateBoardViewModel @Inject constructor(
     private val _state = MutableStateFlow(UiState())
     val state: StateFlow<UiState> = _state.asStateFlow()
 
-    val accountId: StateFlow<String?> = auth.activeAccountId
+    val accountId: StateFlow<String?> = screenAccountId
 
     // The team the new board lands in. When a caller (team settings)
     // already knows it, it's used directly; the account-level empty states pass
@@ -74,7 +79,7 @@ class CreateBoardViewModel @Inject constructor(
             return
         }
         if (_teamId.value != null) return
-        val accountId = auth.activeAccountId.value ?: return
+        val accountId = screenAccountId.value ?: return
         viewModelScope.launch {
             // A retry starts clean.
             _state.value = _state.value.copy(setupFailed = false)
@@ -103,12 +108,12 @@ class CreateBoardViewModel @Inject constructor(
 
     /** Remember the freshly-created board as last-used so New issue files onto it. */
     fun rememberCreated(boardId: String) {
-        val accountId = auth.activeAccountId.value ?: return
+        val accountId = screenAccountId.value ?: return
         shell.rememberLastBoard(accountId, boardId)
     }
 
     fun loadRepos(teamId: String) {
-        val accountId = auth.activeAccountId.value ?: return
+        val accountId = screenAccountId.value ?: return
         viewModelScope.launch {
             _state.value = _state.value.copy(loadingRepos = true)
             runCatching { repositoriesApi.list(accountId, teamId) }
@@ -134,7 +139,7 @@ class CreateBoardViewModel @Inject constructor(
         onCreated: (boardId: String) -> Unit,
     ) {
         if (_state.value.submitting) return
-        val accountId = auth.activeAccountId.value ?: return
+        val accountId = screenAccountId.value ?: return
         viewModelScope.launch {
             _state.value = _state.value.copy(submitting = true, fieldError = null)
             runCatching {

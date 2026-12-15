@@ -34,7 +34,7 @@ class MultiAccountTeamRepository @Inject constructor(
 ) {
     @OptIn(ExperimentalCoroutinesApi::class)
     val serverGroups: Flow<List<ServerTeamGroup>> =
-        combine(auth.accounts, auth.activeAccountId) { accounts, activeId ->
+        combine(auth.accounts, auth.defaultAccountId) { accounts, activeId ->
             accounts to activeId
         }
             .distinctUntilChanged()

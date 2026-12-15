@@ -250,7 +250,7 @@ class PhoneRunnerHost @Inject constructor(
         if (job?.isActive == true) return
         job = scope.launch {
             loadModels()
-            auth.activeAccountId.collectLatest { accountId -> if (accountId != null) runFor(accountId) }
+            auth.defaultAccountId.collectLatest { accountId -> if (accountId != null) runFor(accountId) }
         }
     }
 

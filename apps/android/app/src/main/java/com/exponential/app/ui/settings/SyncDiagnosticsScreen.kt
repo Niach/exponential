@@ -59,11 +59,16 @@ import kotlinx.coroutines.flow.flowOn
 class SyncDiagnosticsViewModel @Inject constructor(
     auth: AuthRepository,
     stats: SyncStats,
+    screenHandle: androidx.lifecycle.SavedStateHandle,
 ) : ViewModel() {
+    /** #EXP-2782: the account this screen shows: its route's, else the default. */
+    private val screenAccountId: kotlinx.coroutines.flow.StateFlow<String?> =
+        com.exponential.app.data.auth.screenAccountId(auth, screenHandle)
+
     // The active account's shapes, sorted by name (parity with iOS, which only
     // shows the active account).
     val shapes: StateFlow<List<SyncStats.ShapeStatus>> =
-        combine(auth.activeAccountId, stats.state) { accountId, all ->
+        combine(screenAccountId, stats.state) { accountId, all ->
             all[accountId]?.values?.sortedBy { it.shape } ?: emptyList()
         }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 }

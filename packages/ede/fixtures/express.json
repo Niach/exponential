@@ -42,6 +42,9 @@
       "space",
       "session"
     ],
+    "ede_device": [
+      "action"
+    ],
     "ede_display": [
       "action",
       "dx",
@@ -104,7 +107,9 @@
       "action",
       "mode",
       "name",
-      "scale"
+      "primary",
+      "scale",
+      "transform"
     ],
     "ede_panel_menu": [
       "value"
@@ -163,12 +168,6 @@
       "category",
       "open",
       "toggle"
-    ],
-    "ede_switcher": [
-      "account",
-      "action",
-      "id",
-      "kind"
     ],
     "ede_taskbar": [
       "app",

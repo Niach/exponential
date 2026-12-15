@@ -74,15 +74,26 @@ class AgentsViewModel @Inject constructor(
     private val steerApi: SteerApi,
     private val devicesApi: DevicesApi,
     stats: SyncStats,
+    screenHandle: androidx.lifecycle.SavedStateHandle,
 ) : ViewModel() {
+    /** #EXP-2782: the account this screen shows: its route's, else the default. */
+    private val screenAccountId: kotlinx.coroutines.flow.StateFlow<String?> =
+        com.exponential.app.data.auth.screenAccountId(auth, screenHandle)
+    /** #EXP-2782: the viewer's userId on this screen's server. */
+    private val screenUserId: kotlinx.coroutines.flow.StateFlow<String?> =
+        com.exponential.app.data.auth.screenUserId(auth, screenAccountId)
+    /** #EXP-2782: the viewer's instanceUrl on this screen's server. */
+    private val screenInstanceUrl: kotlinx.coroutines.flow.StateFlow<String?> =
+        com.exponential.app.data.auth.screenInstanceUrl(auth, screenAccountId)
+
 
     // Reactive account scoping (no constructor-time DB snapshot).
-    private val dbFlow = accountDatabaseFlow(auth, holder)
+    private val dbFlow = accountDatabaseFlow(screenAccountId, holder)
 
     /** EXP-656: when our own `devices` shape last completed a poll — a cursor
      *  we haven't refreshed can only produce a FALSE offline, so a session on
      *  one must render unknown presence rather than "Paused". */
-    private val devicesPolledAt = auth.activeAccountId.flatMapLatest { stats.devicesPolledAt(it) }
+    private val devicesPolledAt = screenAccountId.flatMapLatest { stats.devicesPolledAt(it) }
 
     // The machine rows every session row joins to (EXP-549/550: current labels
     // and last_seen_at freshness), paired with that freshness stamp.
@@ -100,7 +111,7 @@ class AgentsViewModel @Inject constructor(
     // EXP-1186: CROSS-TEAM like the Inbox — own machines plus every server
     // shared with ANY member team (the synced rows are exactly those).
     val devices: StateFlow<List<SteerDevice>?> =
-        steerDeviceFlow(dbFlow, flowOf(null), auth.userId, allTeams = true)
+        steerDeviceFlow(dbFlow, flowOf(null), screenUserId, allTeams = true)
             .flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     /**
@@ -109,7 +120,7 @@ class AgentsViewModel @Inject constructor(
      * when its `sharedTeamIds` holds one of them (web `my-machines.tsx`).
      */
     val ownedTeamIds: StateFlow<Set<String>> =
-        com.exponential.app.data.ownedTeamIdsFlow(dbFlow, auth.userId)
+        com.exponential.app.data.ownedTeamIdsFlow(dbFlow, screenUserId)
             .flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
 
     // Informational CLIENT_LATEST_VERSION_* values behind the "update
@@ -169,7 +180,7 @@ class AgentsViewModel @Inject constructor(
      */
     private fun refreshAccount(row: AgentProfileUsageRow) {
         viewModelScope.launch {
-            val accountId = auth.activeAccountId.value ?: return@launch
+            val accountId = screenAccountId.value ?: return@launch
             _refreshingAccounts.value = _refreshingAccounts.value +
                 (row.key to RefreshMark(row.usage?.fetchedAt, System.currentTimeMillis()))
             runCatching {
@@ -233,7 +244,7 @@ class AgentsViewModel @Inject constructor(
         if (!device.isMine || !device.online) return
         val key = accountCommandKey(device.deviceId, agent, profileId)
         viewModelScope.launch {
-            val accountId = auth.activeAccountId.value ?: return@launch
+            val accountId = screenAccountId.value ?: return@launch
             runDeviceCommand(
                 devicesApi,
                 accountId,
@@ -258,7 +269,7 @@ class AgentsViewModel @Inject constructor(
         if (!device.isMine || !device.online) return
         val key = accountCommandKey(device.deviceId, agent, profileId)
         viewModelScope.launch {
-            val accountId = auth.activeAccountId.value ?: return@launch
+            val accountId = screenAccountId.value ?: return@launch
             runDeviceCommand(
                 devicesApi,
                 accountId,
@@ -294,7 +305,7 @@ class AgentsViewModel @Inject constructor(
         // team switch — the shared machines the list carries belong to the
         // SELECTED team.
         viewModelScope.launch {
-            auth.activeAccountId.collectLatest { accountId ->
+            screenAccountId.collectLatest { accountId ->
                 _latestVersions.value = DeviceLatestVersions()
                 if (accountId == null) {
                     configuredAccountId = null
@@ -318,7 +329,7 @@ class AgentsViewModel @Inject constructor(
     }
 
     /** A machine's web page (sidebar-menus.json `copy-link`). */
-    fun deviceLink(deviceId: String): String? = auth.instanceUrl.value?.let { WebLinks.deviceUrl(it, deviceId) }
+    fun deviceLink(deviceId: String): String? = screenInstanceUrl.value?.let { WebLinks.deviceUrl(it, deviceId) }
 
     /** Rename a machine (its registry label wins over the relay's). */
     fun renameDevice(deviceId: String, label: String): Unit =
@@ -334,7 +345,7 @@ class AgentsViewModel @Inject constructor(
      */
     fun setDeviceIcon(deviceId: String, icon: String?, onFailure: () -> Unit = {}) {
         viewModelScope.launch {
-            val accountId = auth.activeAccountId.value ?: return@launch
+            val accountId = screenAccountId.value ?: return@launch
             _deviceBusy.value = _deviceBusy.value + deviceId
             runCatching { devicesApi.setIcon(accountId, deviceId, icon) }
                 .onFailure { t ->
@@ -391,7 +402,7 @@ class AgentsViewModel @Inject constructor(
         block: suspend (String) -> Unit,
     ) {
         viewModelScope.launch {
-            val accountId = auth.activeAccountId.value ?: return@launch
+            val accountId = screenAccountId.value ?: return@launch
             _deviceBusy.value = _deviceBusy.value + deviceId
             runCatching { block(accountId) }
                 .onFailure { t ->

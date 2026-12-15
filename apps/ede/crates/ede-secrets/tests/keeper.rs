@@ -47,7 +47,7 @@ impl Fake {
     fn report(source: &Path) -> Report {
         let entry = |t: &str| EntryRef { uuid: format!("uuid-{t}"), title: t.into(), group: vec!["Root".into()] };
         let name = source.file_name().unwrap().to_str().unwrap();
-        Report { added: vec![entry(name)], changed_both: vec![BothChanged { entry: entry("Forge"), winner: Side::Source }], returned: vec![Returned { entry: entry("Old"), deleted_on: Side::Target }] }
+        Report { added: vec![entry(name)], changed_both: vec![BothChanged { entry: entry("Forge"), winner: Side::Source }], returned: vec![Returned { entry: entry("Old"), deleted_on: Side::Target }], unparsed: Vec::new() }
     }
 }
 
@@ -276,4 +276,49 @@ fn scan_and_the_watcher_report_changes() {
     fs::remove_file(s.tree.synced.join("Other.sync-conflict-20261215-101112-CCCCCCC.kdbx")).unwrap();
     assert!(rx.recv_timeout(Duration::from_secs(5)).unwrap()[&other].is_empty());
     drop(handle);
+}
+
+/// A backup folder on another filesystem than the synced folder (here
+/// /dev/shm, a tmpfs): the copies are moved by a verified copy and a
+/// removal, and a failure after that puts them back the same way.
+#[test]
+fn a_backup_on_another_filesystem_moves_by_verified_copy() {
+    use std::os::unix::fs::MetadataExt;
+    let shm = Path::new("/dev/shm");
+    let Ok(other) = tempfile::tempdir_in(shm) else {
+        eprintln!("skipped: no /dev/shm");
+        return;
+    };
+    let mut s = setup();
+    if fs::metadata(other.path()).unwrap().dev() == fs::metadata(&s.tree.synced).unwrap().dev() {
+        eprintln!("skipped: /dev/shm is on the synced folder's filesystem");
+        return;
+    }
+    let backups = other.path().canonicalize().unwrap().join("backups");
+    s.config.backup_root = Some(backups.clone());
+    let copies = conflicts_of(&s.main).unwrap();
+    let copy_bytes: Vec<Vec<u8>> = copies.iter().map(|c| fs::read(&c.path).unwrap()).collect();
+
+    let outcome = run(&s, Mode::Ok);
+    assert!(outcome.error.is_none(), "{:?}", outcome.error);
+    assert_eq!(outcome.phase(), Some(Phase::Done));
+    assert!(conflicts_of(&s.main).unwrap().is_empty());
+    let backup = outcome.backup.unwrap();
+    for (copy, bytes) in copies.iter().zip(&copy_bytes) {
+        assert_eq!(&fs::read(backup.dir.join(MOVED_DIR).join(copy.file_name())).unwrap(), bytes);
+    }
+    let mut names: Vec<String> = fs::read_dir(&s.tree.synced).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
+    names.sort();
+    assert_eq!(names, ["Other.kdbx", "Passwords.kdbx", "Passwords.kdbx.a1B2c3"], "no temporary file left");
+
+    // A failed move step across filesystems: everything back, byte for byte.
+    let s = {
+        let mut s = setup();
+        s.config.backup_root = Some(other.path().canonicalize().unwrap().join("backups-2"));
+        s
+    };
+    let before = snapshot(&s.tree.synced);
+    let outcome = run(&s, Mode::BlockMove);
+    assert!(matches!(&outcome.error, Some(KeeperError::Io(..))), "{:?}", outcome.error);
+    assert_untouched(&s, &before, &outcome, Phase::Merged);
 }

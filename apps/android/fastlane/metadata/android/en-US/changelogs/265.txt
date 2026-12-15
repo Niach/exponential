@@ -1,0 +1,3 @@
+- Uses about half the memory on large accounts, so it no longer runs out
+- Chats keep one copy of each preview, with two-line previews
+- Crash reports from low-memory devices are easier to trace

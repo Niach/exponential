@@ -85,7 +85,7 @@ import {
   postPrMerge,
 } from "@/lib/merge-train/messages"
 import { missingPrPictures, postedMissingPictures, postPicturesWait } from "@/lib/merge-train/pictures"
-import { buildUnits, decideRun, queuePositions, subtreeIdle, subtreeWorking, type PlanRun } from "@/lib/merge-train/plan"
+import { buildUnits, decideRun, passClock, queuePositions, subtreeIdle, subtreeWorking, type PlanRun } from "@/lib/merge-train/plan"
 import { isRepoDefaultBranch, LIVE_PR_STATES, loadRepoDefaultBranches } from "@/lib/pr-merge-guard"
 import type { Tx } from "@/lib/sessions/tx"
 import { generateTxId } from "@/lib/trpc"
@@ -1712,9 +1712,11 @@ export function runRepository(repositoryId: string, now?: Date): Promise<void> {
   }
   const entry = { dirty: false, run: Promise.resolve() }
   entry.run = (async () => {
+    const started = Date.now()
     do {
       entry.dirty = false
-      await locked(repositoryId, () => advanceRepository(repositoryId, now ?? new Date())).catch((err) =>
+      const at = passClock(now, started, Date.now())
+      await locked(repositoryId, () => advanceRepository(repositoryId, at)).catch((err) =>
         console.error(`[merge-train] repository ${repositoryId} pass failed`, err)
       )
     } while (entry.dirty)

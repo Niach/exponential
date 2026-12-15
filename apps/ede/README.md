@@ -784,6 +784,8 @@ name = "DP-1"
 mode = "5120x2880@60"   # WxH or WxH@R; unset = the preferred mode
 scale = 2.0             # 0.5…4, fractional too (1.25, 1.5): wp-fractional-scale + wp-viewporter
 position = [0, 0]       # logical px; unset = next to the previous output
+transform = "90"        # normal, 90, 180, 270, flipped, flipped-90/-180/-270 (counter-clockwise)
+primary = true          # the taskbar's output; at most one entry; unset = the first output
 [[outputs]]
 name = "DP-2"
 scale = 2.0
@@ -793,7 +795,8 @@ position = [2560, 0]
 An output not listed takes its preferred mode, scale 1 and the next place
 to the right. `ede-protocol`'s `list_outputs` lists every mode, the current
 and preferred one, make, model and physical size; `set_output {name, mode?,
-scale?, position?}` (`system`) applies a change live, the Displays page
+scale?, position?, transform?, primary?}` (`system`; `exponential-ctl output
+NAME --transform 90 --primary`) applies a change live, the Displays page
 (#EDE-14) persists it to the file and `reload_config` re-applies the file.
 A modeset on udev goes through the DRM output (`use_mode`); nested and
 headless outputs resize. A connector that changes while connected (udev's
@@ -806,7 +809,19 @@ such a resize, an unplug) the outputs without a configured or
 stays on its output (#EDE-139): it goes along as the output moves, tiled
 and fullscreen windows fill it again, one it no longer holds comes back
 inside it, and the windows of an output that went away reopen on the
-first one (a fullscreen one fullscreen there). Nothing is raised. In VirtualBox this is the guest additions' resize: `VBoxDRMClient`
+primary one (a fullscreen one fullscreen there). Nothing is raised.
+
+Rotation (#EDE-317): a turned output is laid out on its side (a 90°
+1920×1080 monitor takes 1080×1920 logical px) and `list_outputs` says its
+`transform` (left out when upright); udev's DRM compositor and the damage
+trackers turn the frame, captures and screencopy come out upright at the
+turned size. The winit nested window does not rotate (its own GL flip):
+`set_output` refuses a transform there and `[[outputs]]` ignores it. The
+primary output (#EDE-318, `primary` in `list_outputs`, exactly one of the
+person's) holds the layer surfaces that name no output (the taskbar: they
+move when it changes), the hot corners and the lock surfaces without an
+output; windows of an output that went away reopen on it, absolute pointer
+devices map onto it. In VirtualBox this is the guest additions' resize: `VBoxDRMClient`
 (the `virtualbox-guest-utils` system service, no session service needed)
 pushes the window size to `vmwgfx`, which lists it as the preferred mode. Every surface hears its output's preferred scale
 (fractional through wp-fractional-scale-v1; integer clients keep
@@ -1095,6 +1110,7 @@ first; each op needs the Core capability it names:
 | `reload_config`, `lock`, `mint_grant`, `revoke_grant` | `system` |
 | `space_of_process {pid}` (#EDE-127: the agent space a process belongs to, `{space: {space, by, pid} or null, session, unscoped_launches, no_space}` with `by` = `cgroup` (#EDE-138, looked at first), `launch`, `group`, `client` or `environment`; #EDE-143: `session` = it runs in the compositor's own cgroup, `unscoped_launches` = a space has launches outside systemd scopes, `no_space` = no agent space exists (none open, none stopping, no launch alive); the polkit agent asks it) | `system` |
 | `space_busy` (#EXP-1514, D 10: the caller's space does not give way to a new one for 90 s; ePilot's keeper says it each round while the session's turn runs) | a space grant, its own space |
+| `space_accessibility` (#EDE-27: the space's session bus address, whose `org.a11y.Bus` hands out its AT-SPI bus, accessibility switched on before any app starts; its windows with pid, place and surface origin; every process of the space, classified protected or not (the reader fails closed on any other). While a protected app is in the space it has no accessibility bus at all (the coarse rule, `spaces/a11y.rs`) | a space grant, its own space; `unavailable` until its first launch and while a protected app is there |
 | `space_readiness` (#EXP-1514, #EXP-2011: `{ready, block?, max?, signals?}`, whether a person's runs get an agent space now (`signals: "open"`, #EDE-157: a space's programs can signal the person's here; never a block); every compositor that makes spaces says `space-readiness` and answers from what holds now: `no_user_manager` (its tools, its private socket, memory and pids delegated to it), `guard` (the space guard installed and answering, polkit refusing a space's process), `session` (a space's session failed to start, until one starts); see "Agent spaces: readiness"; never a space grant's) | any person-scope grant |
 | `open_secret_prompt {kind: "approve" \| "password"}` (#EDE-316: the compositor starts the sealed secret prompt; the reply's descriptor is the asker's end of its socket, the frames `ede_secrets::sealed`), `take_secret_request` (the prompt's end, once), `secret_fill_target {space}` (what a fill types into, as the compositor knows it: the window holding its keyboard by id, title and app id) | none: only the channel the compositor started `exponential-secrets` with, and only the prompt's own channel |
 | `launch_token` (#EDE-76: a one-shot token, good for 120 s, for the `XDG_ACTIVATION_TOKEN` and `DESKTOP_STARTUP_ID` of a launch the person made; that app's window takes the keyboard, by its process or over xdg-activation; any other new window opens behind the focused one) | the shell's root grant only |

@@ -8,13 +8,15 @@ import SwiftUI
 struct InboxPage: View {
     @Environment(AppDependencies.self) private var deps
     @Environment(\.accountId) private var accountId
+    /// #EXP-2782: every other signed-in server's rows follow.
+    @Environment(\.accountScopes) private var scopes
     @State private var inboxViewModel: InboxViewModel?
 
     var body: some View {
         ZStack {
             AppBackground()
             if let vm = inboxViewModel {
-                InboxListContent(viewModel: vm)
+                InboxListContent(viewModel: vm, otherAccountIds: (scopes?.others ?? []).map(\.accountId))
             }
         }
         // #EXP-2168: the pushed page header (THE round back, the title

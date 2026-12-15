@@ -1,6 +1,6 @@
 //! #EXP-2138 (`fixtures/held-gone.json`): the desktop app's host of
-//! [`steer::held_gone`]: the active account's thread, from its connect to the
-//! sign-out or the switch to another account.
+//! [`steer::held_gone`]: the login's thread, from its connect to the
+//! sign-out (#EXP-2782: never paused by what the app shows).
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -48,14 +48,20 @@ pub(crate) fn start(account: &api::Account, cx: &mut App) {
         },
     });
     let account_id = account.id.clone();
+    // #EXP-2782: the login's thread, whatever the app shows: once its rows
+    // synced, a Local desktop the app opened (the store's collections are
+    // that desktop's then) keeps it ready.
+    let mut synced_once = false;
     let watch = cx.spawn(async move |cx| loop {
         cx.update(|cx| {
-            let active = crate::queries::active_account(cx).is_some_and(|active| active.id == account_id);
-            let synced = sync::Store::try_global(cx).is_some_and(|sync| sync.collections().sessions.read(cx).is_ready());
+            let viewing = sync::Store::try_global(cx).and_then(|sync| sync.session(cx).account_id().map(str::to_string));
+            if viewing.as_deref() == Some(account_id.as_str()) {
+                synced_once |= sync::Store::try_global(cx).is_some_and(|sync| sync.collections().sessions.read(cx).is_ready());
+            }
             // Weak: a sign-out's wipe waits for the store's holders.
-            let open = crate::chat_store::store(cx).map(|open| Arc::downgrade(&open)).unwrap_or_default();
+            let open = crate::chat_store::store_of(&account_id, cx).map(|open| Arc::downgrade(&open)).unwrap_or_default();
             *store.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = open;
-            ready.store(active && synced, Ordering::SeqCst);
+            ready.store(synced_once, Ordering::SeqCst);
         });
         cx.background_executor().timer(LOOK).await;
     });

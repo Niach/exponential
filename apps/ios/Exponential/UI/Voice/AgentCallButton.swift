@@ -51,7 +51,7 @@ struct AgentCallButton: View {
         .accessibilityHint(availability.reason ?? "")
         .accessibilityIdentifier(VoiceCall.TestIds.call)
         .task(id: accountId) { await model.load(accountId: accountId, voiceApi: deps.voiceApi) }
-        .task(id: accountId) { await model.observe(accountId: accountId, userId: deps.auth.userId, db: deps.db) }
+        .task(id: accountId) { await model.observe(accountId: accountId, userId: deps.auth.userId(forAccountId: accountId), db: deps.db) }
         .task { await model.tick() }
     }
 }

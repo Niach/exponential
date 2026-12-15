@@ -8,12 +8,21 @@
 #   scripts/lanes/lane.sh heavy my-session --own-target -- cargo test -p ui settings_bench
 #   scripts/lanes/lane.sh status     # holders (owner, session, pid, held for) + waiters
 #
-# --own-target: the command builds into THIS checkout's apps/desktop/target
-# instead of the machine-wide CARGO_TARGET_DIR. Required for anything whose
-# result must be this checkout's code: pixel benches, captures, perf runs.
-# Cargo leaves a path crate's directory out of its artifact hash, so two
-# worktrees' `ui` crates share one artifact in a shared target, and a build
-# can count the OTHER worktree's artifact as fresh (README.md).
+# --own-target: the command builds into a target of THIS checkout's own
+# instead of the machine-wide CARGO_TARGET_DIR. Use it only for what must be
+# this checkout's code: pixel benches, captures, perf runs (cargo check and
+# plain tests stay on the shared target). Cargo leaves a path crate's
+# directory out of its artifact hash, so two worktrees' `ui` crates share one
+# artifact in a shared target, and a build can count the OTHER worktree's
+# artifact as fresh (README.md).
+# The target lives OUTSIDE the checkout, under one sweepable root:
+# ${XDG_CACHE_HOME:-~/.cache}/exp-targets/<16 hex of the worktree path>/
+# (EXP_OWN_TARGET_ROOT overrides; `own-target.sh dir` prints it), with a
+# marker `exp-target` (worktree, owner, session, last use, this run's pid).
+# The disk keeper sweeps it once its session has ended or it sat idle for
+# EXP_OWN_TARGET_IDLE_HOURS (4), never while a lane run works in that
+# worktree (own-target.sh). Before, each checkout kept its own 6-30 GB
+# apps/desktop/target forever (2026-12-15: mint under the 30 GB floor).
 #
 # #EXP-2570: light = 3 slots for short jobs (tsc, bun/vitest tests, small
 # scripts), each capped at LANE_LIGHT_MEMORY_MAX (4G); heavy = 1 slot for
@@ -25,6 +34,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 . "$here/lock.sh"
 . "$here/sweep.sh"
 . "$here/queue.sh"
+. "$here/own-target.sh"
 
 # #EXP-1844: who holds each lane, for how long, and who waits.
 lane_status() {
@@ -123,7 +133,8 @@ lane_end_job() {
   wait "$job" 2>/dev/null
   job=
 }
-trap '[ -n "$watchdog" ] && kill "$watchdog" 2>/dev/null; [ -n "$orphan_watch" ] && kill "$orphan_watch" 2>/dev/null; lane_end_job; lane_wait_end; session_manifest_remove lane "$$" 2>/dev/null; [ -n "$queue_cli" ] && "$queue_cli" lane release --job "$queue_job" >/dev/null 2>&1; release_lock "$dir" "$owner" 2>/dev/null' EXIT
+ot_dir=
+trap '[ -n "$ot_dir" ] && own_target_mark "$ot_dir" "$ot_top" "$owner" - 2>/dev/null; [ -n "$watchdog" ] && kill "$watchdog" 2>/dev/null; [ -n "$orphan_watch" ] && kill "$orphan_watch" 2>/dev/null; lane_end_job; lane_wait_end; session_manifest_remove lane "$$" 2>/dev/null; [ -n "$queue_cli" ] && "$queue_cli" lane release --job "$queue_job" >/dev/null 2>&1; release_lock "$dir" "$owner" 2>/dev/null' EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 trap 'exit 129' HUP
@@ -136,6 +147,20 @@ lock_owner_ok "$owner" || exit 2
 # when a session's turn is stopped (2026-11-24: a build ran on for hours).
 . "$here/session-manifest.sh"
 session_manifest_add lane "$$" 2>/dev/null
+# --own-target: the target and its marker before any wait, so the sweep sees
+# this run (lane_pid) from the start; listed in the session's manifest when
+# this run creates it (#EXP-2150: the daemon deletes it at the session's end).
+if [ -n "$own_target" ]; then
+  ot_top=$(git rev-parse --show-toplevel 2>/dev/null) || { echo "lane.sh: --own-target needs a git checkout" >&2; exit 2; }
+  ot_path=$(own_target_dir "$ot_top")
+  ot_new=
+  [ -e "$ot_path" ] || ot_new=1
+  own_target_mark "$ot_path" "$ot_top" "$owner" "$$" || { echo "lane.sh: --own-target: cannot write $ot_path" >&2; exit 2; }
+  ot_dir=$ot_path
+  [ -n "$ot_new" ] && session_manifest_add dir "$ot_dir" 2>/dev/null
+  CARGO_TARGET_DIR=$ot_dir
+  export CARGO_TARGET_DIR
+fi
 lane_parent=$PPID
 lane_orphaned() {
   [ "$lane_parent" -gt 1 ] 2>/dev/null || return 1
@@ -174,6 +199,37 @@ if [ "${LANE_MEMORY_WAIT:-1}" != 0 ] && [ "$lane" != ios ]; then
   done
   [ -n "$mem_said" ] && echo "lane.sh: $lane: $avail GB of memory available: going on" >&2
 fi
+# #EXP-2150: no heavy or emulator job on a nearly full disk: a cold build takes
+# 15-20 GB, and a full disk takes every session and the desktop with it.
+# LANE_MIN_FREE_GB: 30 on Linux and macOS (2026-12-05: the MacBook hit
+# 1.9 GB free with ios lanes still starting; #EXP-2518: the disk keeper's
+# floor), 0 (= no refusal) elsewhere;
+# every lane, ios included.
+lane_free_gb() {
+  if [ -n "${LANE_FREE_GB:-}" ]; then echo "$LANE_FREE_GB"; return; fi
+  df_dir=${CARGO_TARGET_DIR:-$PWD}
+  while [ ! -d "$df_dir" ] && [ "$df_dir" != / ] && [ "$df_dir" != . ]; do df_dir=$(dirname "$df_dir"); done
+  df -Pk "$df_dir" 2>/dev/null | awk 'NR == 2 { printf "%d", $4 / 1048576 }'
+}
+min_free=${LANE_MIN_FREE_GB:-}
+if [ -z "$min_free" ]; then
+  case "$(uname -s)" in
+    Linux) min_free=30 ;;
+    Darwin) min_free=30 ;;
+    *) min_free=0 ;;
+  esac
+fi
+# Below the floor, first the cleanup-only sweep of ended and idle own targets
+# (own-target.sh; never this run's, never one a lane works in): it needs no
+# slot, so it runs before the queue or a lock could refuse this run, and the
+# floor checks below measure what it gave back.
+lane_floor_sweep() {
+  [ "$min_free" -gt 0 ] 2>/dev/null || return 0
+  free=$(lane_free_gb)
+  [ -n "$free" ] && [ "$free" -lt "$min_free" ] || return 0
+  own_target_sweep | sed 's/^/lane.sh: /' >&2
+}
+lane_floor_sweep
 # #EXP-2582: the device job queue first (queue.sh): it orders the jobs and
 # wakes a waiting session on its grant; the lock below is still taken.
 if queue_cli=$(lane_queue_cli); then
@@ -226,12 +282,7 @@ if [ "${max_hold:-0}" -gt 0 ] 2>/dev/null; then
   ) >/dev/null &
   watchdog=$!
 fi
-if [ -n "$own_target" ]; then
-  top=$(git rev-parse --show-toplevel 2>/dev/null) || { echo "lane.sh: --own-target needs a git checkout" >&2; exit 2; }
-  CARGO_TARGET_DIR="$top/apps/desktop/target"
-  export CARGO_TARGET_DIR
-  echo "lane.sh: building into $CARGO_TARGET_DIR (own target)" >&2
-fi
+[ -n "$own_target" ] && echo "lane.sh: building into $CARGO_TARGET_DIR (own target of $ot_top; swept when idle, scripts/lanes/own-target.sh)" >&2
 # #EXP-1865: the slot is ours; before its build, sweep stale output from the
 # shared cargo target if its disk is low (a no-op otherwise; sweep.sh finds
 # a CLI that knows `sweep-target` and says so when there is none). Never a
@@ -248,27 +299,8 @@ if [ -n "${CARGO_TARGET_DIR:-}" ] && [ ! -e "$CARGO_TARGET_DIR" ]; then
       session_manifest_add dir "$CARGO_TARGET_DIR" 2>/dev/null ;;
   esac
 fi
-# #EXP-2150: no heavy or emulator job on a nearly full disk: a cold build takes
-# 15-20 GB, and a full disk takes every session and the desktop with it.
-# LANE_MIN_FREE_GB: 30 on Linux and macOS (2026-12-05: the MacBook hit
-# 1.9 GB free with ios lanes still starting; #EXP-2518: the disk keeper's
-# floor), 0 (= no refusal) elsewhere;
-# every lane, ios included.
-lane_free_gb() {
-  if [ -n "${LANE_FREE_GB:-}" ]; then echo "$LANE_FREE_GB"; return; fi
-  df_dir=${CARGO_TARGET_DIR:-$PWD}
-  while [ ! -d "$df_dir" ] && [ "$df_dir" != / ] && [ "$df_dir" != . ]; do df_dir=$(dirname "$df_dir"); done
-  df -Pk "$df_dir" 2>/dev/null | awk 'NR == 2 { printf "%d", $4 / 1048576 }'
-}
-min_free=${LANE_MIN_FREE_GB:-}
-if [ -z "$min_free" ]; then
-  case "$(uname -s)" in
-    Linux) min_free=30 ;;
-    Darwin) min_free=30 ;;
-    *) min_free=0 ;;
-  esac
-fi
 if [ "$min_free" -gt 0 ] 2>/dev/null; then
+  lane_floor_sweep
   free=$(lane_free_gb)
   if [ -n "$free" ] && [ "$free" -lt "$min_free" ]; then
     echo "lane.sh: $lane: REFUSED: $free GB free, below $min_free GB (LANE_MIN_FREE_GB). Delete the targets this session no longer needs, then run again." >&2

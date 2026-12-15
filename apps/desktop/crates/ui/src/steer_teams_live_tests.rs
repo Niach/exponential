@@ -56,6 +56,7 @@ fn harness(row: serde_json::Value, cx: &mut gpui::TestAppContext) -> Harness<'_>
         Store::global(cx).clone().connect_local("acc", &db, rx, cx).unwrap();
         let c = Store::global(cx).collections().clone();
         seed(&c.teams, json!([{"id": "t1", "name": "One", "slug": "one"}, {"id": "t2", "name": "Two", "slug": "two"}, {"id": "t3", "name": "Three", "slug": "three"}]), cx);
+        seed(&c.agents, json!([{"id": "as1", "team_id": "t1", "name": "Assistant", "role": "assistant", "owner_id": "u1"}]), cx);
         seed(&c.sessions, json!([session]), cx);
     });
     cx.run_until_parked();
@@ -116,6 +117,18 @@ fn no_teams_pick_off_a_plain_own_root(cx: &mut gpui::TestAppContext) {
         let mut cx = cx.clone();
         let mut h = harness(row.clone(), &mut cx);
         assert_eq!(h.chips(), Vec::<String>::new(), "{row}");
+        assert_eq!(h.scope(), (false, None), "{row}");
+        assert_eq!(h.send("hello"), None, "{row}");
+    }
+}
+
+/// #EXP-2782: the viewer's own Assistant conversation has no team scope: no
+/// pill, and its turns never carry `scopeTeamIds` (a stored pick included).
+#[gpui::test]
+fn the_assistants_composer_has_no_team_scope(cx: &mut gpui::TestAppContext) {
+    for row in [json!({"agent_id": "as1"}), json!({"agent_id": "as1", "scope_team_ids": ["t2"]})] {
+        let mut cx = cx.clone();
+        let mut h = harness(row.clone(), &mut cx);
         assert_eq!(h.scope(), (false, None), "{row}");
         assert_eq!(h.send("hello"), None, "{row}");
     }

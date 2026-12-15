@@ -184,9 +184,9 @@ final class AppLinkTests: XCTestCase {
         for object in cases {
             let name = try XCTUnwrap(object["name"] as? String)
             let input = try XCTUnwrap(object["input"] as? [String: Bool])
+            XCTAssertNil(input["activeTeam"], name)
             let outcome = AppLink.linkOpenOutcome(
                 member: try XCTUnwrap(input["member"]),
-                activeTeam: try XCTUnwrap(input["activeTeam"]),
                 found: try XCTUnwrap(input["found"]),
                 webOnly: try XCTUnwrap(input["webOnly"])
             )

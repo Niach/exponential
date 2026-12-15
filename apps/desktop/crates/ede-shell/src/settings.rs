@@ -226,21 +226,36 @@ pub fn persist_key(section: &str, key: &str, value: toml::Value) -> Result<(), S
     write_table(&t)
 }
 
-/// `[[outputs]]` for `name`: the mode and/or scale, the rest kept.
-pub fn persist_output(name: &str, mode: Option<&str>, scale: Option<f64>, position: Option<(i32, i32)>) -> Result<(), String> {
-    let mut t = table_to_edit()?;
-    let outputs = t.entry("outputs").or_insert(toml::Value::Array(Vec::new()));
-    let Some(list) = outputs.as_array_mut() else { return Err("outputs is not a list".into()) };
-    let entry = match list.iter_mut().find(|o| o.get("name").and_then(|n| n.as_str()) == Some(name)) {
-        Some(e) => e,
+/// The `[[outputs]]` list and `name`'s entry in it (made when missing).
+fn output_entry<'a>(list: &'a mut Vec<toml::Value>, name: &str) -> Result<&'a mut toml::Table, String> {
+    let at = match list.iter().position(|o| o.get("name").and_then(|n| n.as_str()) == Some(name)) {
+        Some(i) => i,
         None => {
             let mut table = toml::Table::new();
             table.insert("name".into(), toml::Value::String(name.into()));
             list.push(toml::Value::Table(table));
-            list.last_mut().unwrap()
+            list.len() - 1
         }
     };
-    let table = entry.as_table_mut().ok_or("an output entry is not a table")?;
+    list[at].as_table_mut().ok_or_else(|| "an output entry is not a table".into())
+}
+
+/// `[[outputs]]` for `name`: the mode, scale, position and/or rotation
+/// (#EDE-317; `"normal"` drops the key), the rest kept.
+pub fn persist_output(name: &str, mode: Option<&str>, scale: Option<f64>, position: Option<(i32, i32)>, transform: Option<&str>) -> Result<(), String> {
+    let mut t = table_to_edit()?;
+    let outputs = t.entry("outputs").or_insert(toml::Value::Array(Vec::new()));
+    let Some(list) = outputs.as_array_mut() else { return Err("outputs is not a list".into()) };
+    let table = output_entry(list, name)?;
+    match transform {
+        Some("normal") => {
+            table.remove("transform");
+        }
+        Some(r) => {
+            table.insert("transform".into(), toml::Value::String(r.into()));
+        }
+        None => {}
+    }
     if let Some(m) = mode {
         table.insert("mode".into(), toml::Value::String(m.into()));
     }
@@ -251,6 +266,25 @@ pub fn persist_output(name: &str, mode: Option<&str>, scale: Option<f64>, positi
         table.insert("position".into(), toml::Value::Array(vec![toml::Value::Integer(x.into()), toml::Value::Integer(y.into())]));
     }
     write_table(&t)
+}
+
+/// #EDE-318: `name` is the primary output: `primary = true` on its
+/// `[[outputs]]` entry, off every other one (the compositor takes one).
+pub fn persist_primary(name: &str) -> Result<(), String> {
+    let mut t = table_to_edit()?;
+    let outputs = t.entry("outputs").or_insert(toml::Value::Array(Vec::new()));
+    let Some(list) = outputs.as_array_mut() else { return Err("outputs is not a list".into()) };
+    for o in list.iter_mut().filter_map(toml::Value::as_table_mut) {
+        o.remove("primary");
+    }
+    output_entry(list, name)?.insert("primary".into(), toml::Value::Boolean(true));
+    write_table(&t)
+}
+
+/// #EDE-317: the Rotation select's choices (the flipped ones are the
+/// config's and `exponential-ctl`'s only).
+pub fn rotation_options() -> Vec<Value> {
+    [("normal", "Normal"), ("90", "90°"), ("180", "180°"), ("270", "270°")].iter().map(|(v, l)| json!({"label": l, "value": v})).collect()
 }
 
 fn mode_label(m: &ede_protocol::ModeInfo) -> String {
@@ -283,6 +317,10 @@ pub fn output_json(o: &ede_protocol::OutputInfo, fractional: bool, number: usize
         // #EDE-313: the canvas's number and name, the inspector's title.
         "label": output_label(o),
         "title": format!("{number}  {}", output_label(o)),
+        // #EDE-317/318: its rotation and whether it is the primary one.
+        "transform": o.transform.as_deref().unwrap_or("normal"),
+        "rotationOptions": rotation_options(),
+        "primary": o.primary,
     })
 }
 
@@ -396,8 +434,8 @@ pub fn demo_outputs(size: Option<(i32, i32)>) -> Vec<Value> {
     // the Display page shows its arrangement. It is the page's data only: the
     // layers stand on the first.
     vec![
-        json!({"name": "HEADLESS-1", "summary": format!("Exponential Desktop (headless) · {w}×{h} at 1× (0, 0)"), "current": format!("{w}x{h}@60"), "modeOptions": [{"label": format!("{w}x{h}@60 (preferred)"), "value": format!("{w}x{h}@60")}], "scale": 1.0, "scaleText": "1", "scaleOptions": scale_options(true, 1.0), "width": w, "height": h, "x": 0, "y": 0, "label": "Exponential Desktop (headless)", "title": "1  Exponential Desktop (headless)"}),
-        json!({"name": "DP-1", "summary": format!("LG HDR 4K · 2560×1440 at 1.5× ({w}, 0)"), "current": "3840x2160@60", "modeOptions": [{"label": "3840x2160@60 (preferred)", "value": "3840x2160@60"}, {"label": "2560x1440@60", "value": "2560x1440@60"}], "scale": 1.5, "scaleText": "1.5", "scaleOptions": scale_options(true, 1.5), "width": 2560, "height": 1440, "x": w, "y": 0, "label": "LG HDR 4K", "title": "2  LG HDR 4K"}),
+        json!({"name": "HEADLESS-1", "summary": format!("Exponential Desktop (headless) · {w}×{h} at 1× (0, 0)"), "current": format!("{w}x{h}@60"), "modeOptions": [{"label": format!("{w}x{h}@60 (preferred)"), "value": format!("{w}x{h}@60")}], "scale": 1.0, "scaleText": "1", "scaleOptions": scale_options(true, 1.0), "width": w, "height": h, "x": 0, "y": 0, "label": "Exponential Desktop (headless)", "title": "1  Exponential Desktop (headless)", "transform": "normal", "rotationOptions": rotation_options(), "primary": true}),
+        json!({"name": "DP-1", "summary": format!("LG HDR 4K · 2560×1440 at 1.5× ({w}, 0)"), "current": "3840x2160@60", "modeOptions": [{"label": "3840x2160@60 (preferred)", "value": "3840x2160@60"}, {"label": "2560x1440@60", "value": "2560x1440@60"}], "scale": 1.5, "scaleText": "1.5", "scaleOptions": scale_options(true, 1.5), "width": 2560, "height": 1440, "x": w, "y": 0, "label": "LG HDR 4K", "title": "2  LG HDR 4K", "transform": "normal", "rotationOptions": rotation_options(), "primary": false}),
     ]
 }
 
@@ -440,9 +478,15 @@ mod tests {
     /// #EDE-91: the Displays page lists the person's outputs, never an agent space's.
     #[test]
     fn the_displays_page_leaves_a_space_out() {
-        let output = |name: &str, space: Option<&str>| ede_protocol::OutputInfo { name: name.into(), x: 0, y: 0, width: 800, height: 600, scale: 1.0, modes: vec![], make: String::new(), model: String::new(), physical_mm: [0, 0], space: space.map(|s| ede_protocol::SpaceId::new(s).unwrap()) };
+        let output = |name: &str, space: Option<&str>| ede_protocol::OutputInfo { name: name.into(), x: 0, y: 0, width: 800, height: 600, scale: 1.0, modes: vec![], make: String::new(), model: String::new(), physical_mm: [0, 0], space: space.map(|s| ede_protocol::SpaceId::new(s).unwrap()), transform: None, primary: false };
         let page = outputs_json(&[output("DP-1", None), output("SPACE-1", Some("sp1"))]);
         assert_eq!(page.iter().map(|o| o["name"].clone()).collect::<Vec<_>>(), [json!("DP-1")]);
+        // #EDE-317/318: the inspector's rotation and primary.
+        let turned = ede_protocol::OutputInfo { transform: Some("90".into()), primary: true, ..output("DP-1", None) };
+        let v = output_json(&turned, true, 1);
+        assert_eq!((v["transform"].clone(), v["primary"].clone()), (json!("90"), json!(true)));
+        assert_eq!(output_json(&output("DP-1", None), true, 1)["transform"], "normal");
+        assert_eq!(v["rotationOptions"].as_array().unwrap().len(), 4);
     }
 
     /// `XDG_CONFIG_HOME` is the process's.
@@ -456,14 +500,25 @@ mod tests {
         std::fs::create_dir_all(dir.path().join("exponential-desktop")).unwrap();
         std::fs::write(config_path(), "background = \"#102030\"\n[windows]\nsnap_threshold = 4\n").unwrap();
         persist_config(&json!({"keyboard": {"layout": "de", "repeat_rate": 40}})).unwrap();
-        persist_output("DP-1", Some("2560x1440@60"), Some(1.5), None).unwrap();
-        persist_output("DP-1", None, Some(2.0), Some((2560, 0))).unwrap();
+        persist_output("DP-1", Some("2560x1440@60"), Some(1.5), None, None).unwrap();
+        persist_output("DP-1", None, Some(2.0), Some((2560, 0)), Some("90")).unwrap();
         let text = std::fs::read_to_string(config_path()).unwrap();
         assert!(text.contains("background = \"#102030\""), "{text}");
         assert!(text.contains("snap_threshold = 4"));
         assert!(text.contains("layout = \"de\"") && text.contains("repeat_rate = 40"));
         assert!(text.contains("mode = \"2560x1440@60\"") && text.contains("scale = 2.0"), "{text}");
         assert_eq!(text.matches("name = \"DP-1\"").count(), 1);
+        // #EDE-317/318: a rotation, and one primary output.
+        assert!(text.contains("transform = \"90\""), "{text}");
+        persist_primary("HDMI-A-1").unwrap();
+        persist_primary("DP-1").unwrap();
+        persist_output("DP-1", None, None, None, Some("normal")).unwrap();
+        let text = std::fs::read_to_string(config_path()).unwrap();
+        assert_eq!(text.matches("primary = true").count(), 1, "{text}");
+        assert!(!text.contains("transform"), "normal drops the key: {text}");
+        let t: toml::Table = toml::from_str(&text).unwrap();
+        let primary: Vec<_> = t["outputs"].as_array().unwrap().iter().filter(|o| o.get("primary").is_some()).map(|o| o["name"].as_str().unwrap()).collect();
+        assert_eq!(primary, ["DP-1"]);
         assert_eq!(config_json()["keyboard"]["layout"], "de");
         assert_eq!(config_json()["keyboard"]["repeat_delay"], 400, "the default when unset");
         // #LOGS-2: Send diagnostics, on until switched off.
@@ -485,7 +540,7 @@ mod tests {
         for refused in [
             persist_config(&json!({"keyboard": {"repeat_rate": 40}})),
             persist_key("lock", "on_suspend", toml::Value::Boolean(false)),
-            persist_output("DP-1", None, Some(2.0), None),
+            persist_output("DP-1", None, Some(2.0), None, None),
         ] {
             assert!(refused.unwrap_err().contains("compositor.toml"));
         }

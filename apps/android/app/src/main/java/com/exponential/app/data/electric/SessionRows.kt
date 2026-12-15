@@ -208,7 +208,7 @@ class SessionRows @Inject constructor(
     }
 
     /** [tree] on the active account. */
-    suspend fun tree(rootId: String): Boolean = auth.activeAccountId.value?.let { tree(it, rootId) } ?: true
+    suspend fun tree(rootId: String): Boolean = auth.defaultAccountId.value?.let { tree(it, rootId) } ?: true
 
     /** Loads the rows [ids] names that are not here yet (each asked once per
      *  process: an id the viewer may not see stays unknown); true once done. */
@@ -226,7 +226,7 @@ class SessionRows @Inject constructor(
     }
 
     /** [rows] on the active account. */
-    suspend fun rows(ids: Collection<String>): Boolean = auth.activeAccountId.value?.let { rows(it, ids) } ?: true
+    suspend fun rows(ids: Collection<String>): Boolean = auth.defaultAccountId.value?.let { rows(it, ids) } ?: true
 
     /** The row [id], loaded first when it is not here; null when it is not visible. */
     suspend fun ensure(accountId: String, id: String): SessionEntity? {
@@ -237,7 +237,7 @@ class SessionRows @Inject constructor(
     }
 
     /** [ensure] on the active account. */
-    suspend fun ensure(id: String): SessionEntity? = auth.activeAccountId.value?.let { ensure(it, id) }
+    suspend fun ensure(id: String): SessionEntity? = auth.defaultAccountId.value?.let { ensure(it, id) }
 
     /** #EXP-2746: loads the live sessions targeted at the phone [deviceId]
      *  (its runner's pickup reads them; in the background no shape runs). */

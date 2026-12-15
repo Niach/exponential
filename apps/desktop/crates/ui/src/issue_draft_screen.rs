@@ -1535,7 +1535,6 @@ impl IssueDraftView {
         let pill = crate::scope_pill::ScopePill {
             id: "draft".into(),
             surface: crate::scope_pill::Surface::Issue,
-            multi: false,
             value,
             resolved: parts.scope.clone(),
             only,
@@ -1543,7 +1542,6 @@ impl IssueDraftView {
             flash: parts.scope_flash,
             host: Some(self.focus_handle.clone()),
             subtle: false,
-            multi_pick: None,
             on_pick: Rc::new(move |board_id, window, cx| {
                 let draft_id = view.update(cx, |this, cx| this.pick_board(board_id.clone(), cx)).ok().flatten();
                 // The screen follows the pick, so `active_board_id` does.

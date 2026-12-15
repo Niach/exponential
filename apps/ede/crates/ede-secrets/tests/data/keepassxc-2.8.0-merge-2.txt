@@ -1,0 +1,6 @@
+	Modified: '/Root/Recycle Bin'/'B2' [{00000000-0000-0000-0000-00000000001f}] (Username, History (Add local modifications to new entry))
+	Modified: '/Root/G renamed' [{00000000-0000-0000-0000-000000000002}] (Group name, Modification time)
+	Added: '/Root/NewG' [{00000000-0000-0000-0000-000000000028}] (Number of entries in group: 1)
+	Added: '/Root/NewG'/'in new group' [{00000000-0000-0000-0000-000000000029}]
+	Moved: '/Root/Recycle Bin'/'B1' [{00000000-0000-0000-0000-00000000001e}] (Previous location: Root)
+Successfully merged conflict2.kdbx into w.kdbx.
