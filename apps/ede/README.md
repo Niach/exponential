@@ -1185,8 +1185,9 @@ C and C++ runtimes alone (its `DT_NEEDED`, checked at each examination).
 Every `LD_*`, `GCONV_PATH`, `GLIBC_TUNABLES`, `NSS_*`, `MALLOC_*`, `OPENSSL_*`
 and `EXP_*` (another server, data or config directory) is refused. The
 process itself must run no code that is no file's (an anonymous executable
-mapping; the vDSO aside) and none written over (`Private_Dirty` in a code
-mapping; a debugger's breakpoint or a uprobe counts too). With
+mapping; the vDSO and vsyscall pages aside) and none written over (an
+`Anonymous` size in a file's code mapping: a copied-on-write page, as a
+debugger's breakpoint or a uprobe leaves). With
 `kernel.yama.ptrace_scope` 0 (or no Yama) any program of the person's may
 attach after the check, so neither the signed app nor the daemon is trusted
 then: each login asks once, and `exponential-compositor doctor` says why.
