@@ -201,6 +201,7 @@ impl XdgShellHandler for Ede {
     }
 
     fn app_id_changed(&mut self, surface: ToplevelSurface) {
+        self.space_a11y_toplevel(surface.wl_surface());
         self.mapped_window_changed(surface.wl_surface());
     }
 

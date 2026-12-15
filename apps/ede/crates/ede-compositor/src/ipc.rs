@@ -1040,7 +1040,7 @@ impl Ede {
                 json(serde_json::to_value(list).unwrap())
             }
             // Only a space grant has a space to make or to launch into.
-            Request::CreateSpace { .. } | Request::Launch { .. } | Request::SpaceBusy => Err(fail(ErrorCode::Forbidden, "a space grant only")),
+            Request::CreateSpace { .. } | Request::Launch { .. } | Request::SpaceBusy | Request::SpaceAccessibility => Err(fail(ErrorCode::Forbidden, "a space grant only")),
             // #EDE-127: the polkit agent asks before it shows the person a prompt.
             Request::SpaceOfProcess { pid } => json(serde_json::to_value(self.process_answer(pid)).unwrap()),
             // #EXP-1514 (#EXP-2011, the flip): from what holds now (`spaces::readiness`).

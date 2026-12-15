@@ -86,13 +86,14 @@ fn requests(window: &WindowId) -> Vec<Request> {
         Request::SpaceOfProcess { pid: std::process::id() },
         Request::SpaceReadiness,
         Request::SpaceBusy,
+        Request::SpaceAccessibility,
         Request::PickRegion { mode: ede_protocol::PickMode::Area },
         Request::OpenChannel { session_id: None, capabilities: vec![Capability::Space], expires_at: None },
         Request::OpenWayland,
         Request::OpenServices { capabilities: vec![Capability::System] },
     ];
     let ops: std::collections::HashSet<std::mem::Discriminant<Request>> = all.iter().map(every).collect();
-    assert_eq!(ops.len(), 48, "one request per op at least");
+    assert_eq!(ops.len(), 49, "one request per op at least");
     all
 }
 
@@ -103,7 +104,7 @@ fn every(request: &Request) -> std::mem::Discriminant<Request> {
         Request::ReleaseInput | Request::ReloadConfig | Request::Lock | Request::Logout | Request::Unlock | Request::ListWorkspaces | Request::SwitchWorkspace { .. } => {}
         Request::MoveToWorkspace { .. } | Request::SetOutput { .. } | Request::Subscribe | Request::MintGrant { .. } | Request::RevokeGrant { .. } | Request::BindShortcuts { .. } => {}
         Request::UnbindShortcuts { .. } | Request::ClipboardSerial | Request::ClipboardSnapshot | Request::ClipboardSet { .. } | Request::ClipboardTaken { .. } | Request::ClipboardText => {}
-        Request::LaunchToken | Request::CreateSpace { .. } | Request::DestroySpace { .. } | Request::ControlSpace { .. } | Request::ParkSession { .. } | Request::ListSpaces | Request::Launch { .. } | Request::SpaceOfProcess { .. } | Request::SpaceReadiness | Request::SpaceBusy => {}
+        Request::LaunchToken | Request::CreateSpace { .. } | Request::DestroySpace { .. } | Request::ControlSpace { .. } | Request::ParkSession { .. } | Request::ListSpaces | Request::Launch { .. } | Request::SpaceOfProcess { .. } | Request::SpaceReadiness | Request::SpaceBusy | Request::SpaceAccessibility => {}
         Request::OpenChannel { .. } | Request::OpenWayland | Request::OpenServices { .. } | Request::PickRegion { .. } => {}
     }
     std::mem::discriminant(request)

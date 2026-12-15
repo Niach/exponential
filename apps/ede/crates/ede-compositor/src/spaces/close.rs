@@ -328,6 +328,13 @@ impl Ede {
             self.space_flatpaks_closed(id.number());
             self.space_slice_closed(id.number(), dir, manager)
         } else {
+            // #EDE-27: without a user manager it is the space's
+            // `dbus-daemon` (its own group): told to end, reaped on the tick.
+            if let Some(bus) = &manager {
+                if let Some(group) = rustix::process::Pid::from_raw(bus.id() as i32) {
+                    let _ = rustix::process::kill_process_group(group, rustix::process::Signal::TERM);
+                }
+            }
             self.spaces.ended_sessions.extend(manager);
             Some(dir)
         };

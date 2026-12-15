@@ -405,6 +405,12 @@ pub enum Request {
     /// D 10): its session's turn runs, so a full desktop does not close it
     /// for a new space. A space grant only, its own space only.
     SpaceBusy,
+    /// #EDE-27: what the caller needs to read and drive its space's apps
+    /// through their accessibility tree: [`SpaceAccessibility`]. A space
+    /// grant only, its own space only: a space's accessibility bus reads
+    /// every app in it. `unavailable` until something was launched there
+    /// (the space's bus starts with its first launch).
+    SpaceAccessibility,
 }
 
 /// How long one [`Request::SpaceBusy`] keeps a space from giving way.
@@ -588,6 +594,62 @@ pub struct Launched {
     pub pid: u32,
 }
 
+/// #EDE-27: [`Request::SpaceAccessibility`]'s answer. Every launch into a
+/// space starts with accessibility on (`org.a11y.Status.IsEnabled` on the
+/// space's bus, `QT_LINUX_ACCESSIBILITY_ALWAYS_ON=1`,
+/// `ACCESSIBILITY_ENABLED=1`), a protected one with it off; while a
+/// protected app runs in the space it has no accessibility bus at all and
+/// the request is refused (`unavailable`). `org.a11y.Bus.GetAddress` on
+/// [`Self::bus`] names the space's accessibility bus.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SpaceAccessibility {
+    /// The space's session bus (a `DBUS_SESSION_BUS_ADDRESS`).
+    pub bus: String,
+    /// Every process of the space now, classified: a reader reads only an
+    /// app whose process is here and not protected, and fails closed on
+    /// any other (one started since, one of no space, a pid it cannot read).
+    pub processes: Vec<SpaceProcess>,
+    /// The space's windows with the process each belongs to: an app's
+    /// window-local extents plus its window's place are a point of the
+    /// space's pointer.
+    pub windows: Vec<SpaceWindow>,
+}
+
+/// One process of a space ([`SpaceAccessibility::processes`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SpaceProcess {
+    pub pid: u32,
+    /// It, or a process it descends from in the space, is a protected app
+    /// (its executable, its Flatpak app id, one of its windows' app ids).
+    pub protected: bool,
+}
+
+/// One window of a space ([`SpaceAccessibility::windows`]), in the space's
+/// pointer coordinates (its output's, as [`WindowInfo`]'s).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SpaceWindow {
+    pub id: WindowId,
+    /// Its client's process (an X11 window's `_NET_WM_PID`); `None` = unknown.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pid: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub app_id: Option<String>,
+    /// `None` for a protected window, as [`WindowInfo::title`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    /// Its window geometry (without client-side shadows), as [`WindowInfo`]'s.
+    pub x: i32,
+    pub y: i32,
+    pub width: i32,
+    pub height: i32,
+    /// Where its surface's top left is (shadows and all): the origin of
+    /// coordinates its toolkit calls window-local.
+    pub surface_x: i32,
+    pub surface_y: i32,
+    pub focused: bool,
+    pub protected: bool,
+}
+
 /// How long a [`Request::LaunchToken`] waits for its window.
 pub const LAUNCH_TOKEN_SECS: u64 = 120;
 
@@ -766,7 +828,7 @@ impl Request {
             Request::ReloadConfig | Request::Lock | Request::Logout | Request::Unlock | Request::MintGrant { .. } | Request::LaunchToken => Some(Capability::System),
             // #EDE-172: `system` ends any grant, a holder its own lineage (checked in the arm).
             Request::RevokeGrant { .. } => None,
-            Request::CreateSpace { .. } | Request::Launch { .. } | Request::SpaceBusy => Some(Capability::Space),
+            Request::CreateSpace { .. } | Request::Launch { .. } | Request::SpaceBusy | Request::SpaceAccessibility => Some(Capability::Space),
             Request::DestroySpace { .. } | Request::ControlSpace { .. } | Request::ParkSession { .. } | Request::ListSpaces => Some(Capability::System),
             // #EDE-172: whether a pid is in an agent space tells nothing of
             // the desk: any grant (the polkit agent's holds no capability).
@@ -787,7 +849,7 @@ impl Request {
             Request::ReloadConfig | Request::Lock | Request::Logout | Request::Unlock | Request::ListWorkspaces | Request::SwitchWorkspace { .. } | Request::MoveToWorkspace { .. } | Request::SetOutput { .. } => false,
             Request::Subscribe | Request::MintGrant { .. } | Request::RevokeGrant { .. } | Request::OpenChannel { .. } | Request::OpenWayland | Request::OpenServices { .. } | Request::BindShortcuts { .. } | Request::UnbindShortcuts { .. } => false,
             Request::ClipboardSerial | Request::ClipboardSnapshot | Request::ClipboardSet { .. } | Request::ClipboardTaken { .. } | Request::ClipboardText | Request::LaunchToken => false,
-            Request::CreateSpace { .. } | Request::DestroySpace { .. } | Request::ControlSpace { .. } | Request::ParkSession { .. } | Request::ListSpaces | Request::Launch { .. } | Request::SpaceOfProcess { .. } | Request::SpaceBusy => false,
+            Request::CreateSpace { .. } | Request::DestroySpace { .. } | Request::ControlSpace { .. } | Request::ParkSession { .. } | Request::ListSpaces | Request::Launch { .. } | Request::SpaceOfProcess { .. } | Request::SpaceBusy | Request::SpaceAccessibility => false,
         }
     }
 
@@ -798,7 +860,7 @@ impl Request {
     /// wildcard arm: a new op is outside until it is written here.
     pub fn in_space(&self) -> bool {
         match self {
-            Request::Hello { .. } | Request::CreateSpace { .. } | Request::DestroySpace { .. } | Request::ListSpaces | Request::Launch { .. } | Request::SpaceBusy => true,
+            Request::Hello { .. } | Request::CreateSpace { .. } | Request::DestroySpace { .. } | Request::ListSpaces | Request::Launch { .. } | Request::SpaceBusy | Request::SpaceAccessibility => true,
             Request::ListWindows | Request::ListOutputs | Request::FocusWindow { .. } | Request::CloseWindow { .. } | Request::PointerPosition => true,
             Request::ClipboardSerial | Request::ClipboardSnapshot | Request::ClipboardSet { .. } | Request::ClipboardTaken { .. } | Request::ClipboardText => true,
             Request::Capture { target, .. } => matches!(target, CaptureTarget::Output { .. } | CaptureTarget::Space { .. }),
@@ -1866,6 +1928,12 @@ impl Client {
         self.call(Request::SpaceBusy).map(|_| ())
     }
 
+    /// [`Request::SpaceAccessibility`] (#EDE-27): this grant's space's bus,
+    /// protected identities and windows.
+    pub fn space_accessibility(&mut self) -> Result<SpaceAccessibility, Error> {
+        self.call_as(Request::SpaceAccessibility)
+    }
+
     /// [`Request::SpaceOfProcess`]: the space `pid` belongs to (`None` =
     /// none), whether it runs in the person's session, and whether spaces
     /// have launches outside systemd scopes.
@@ -2283,7 +2351,7 @@ mod tests {
     /// not know still reads (as a no).
     #[test]
     fn space_readiness_is_flat_json_and_round_trips() {
-        for (request, op) in [(Request::SpaceReadiness, "space_readiness"), (Request::SpaceBusy, "space_busy")] {
+        for (request, op) in [(Request::SpaceReadiness, "space_readiness"), (Request::SpaceBusy, "space_busy"), (Request::SpaceAccessibility, "space_accessibility")] {
             let call = Call { id: 1, request };
             let json = serde_json::json!({"id": 1, "op": op});
             assert_eq!(serde_json::to_value(&call).unwrap(), json);
@@ -2297,6 +2365,23 @@ mod tests {
         // #EDE-157: signals open where the guard cannot refuse them.
         let open = SpaceReadiness { signals: Some("open".into()), ..ready };
         assert_eq!(serde_json::to_value(&open).unwrap(), serde_json::json!({"ready": true, "max": 8, "signals": "open"}));
+    }
+
+    /// #EDE-27: `space_accessibility`'s answer on the wire; a protected
+    /// window has no title, an unknown process no pid.
+    #[test]
+    fn space_accessibility_round_trips() {
+        let answer = SpaceAccessibility {
+            bus: "unix:path=/run/user/1000/exponential-desktop/wayland-1.spaces/space-1/bus".into(),
+            processes: vec![SpaceProcess { pid: 4242, protected: false }],
+            windows: vec![
+                SpaceWindow { id: WindowId::new("w3").unwrap(), pid: Some(4242), app_id: Some("org.gnome.Calculator".into()), title: Some("Calculator".into()), x: 10, y: 20, width: 300, height: 400, surface_x: -14, surface_y: -6, focused: true, protected: false },
+                SpaceWindow { id: WindowId::new("w4").unwrap(), pid: None, app_id: Some("org.keepassxc.KeePassXC".into()), title: None, x: 0, y: 0, width: 1, height: 1, surface_x: 0, surface_y: 0, focused: false, protected: true },
+            ],
+        };
+        let json = serde_json::to_value(&answer).unwrap();
+        assert_eq!(json["windows"][1], serde_json::json!({"id": "w4", "app_id": "org.keepassxc.KeePassXC", "x": 0, "y": 0, "width": 1, "height": 1, "surface_x": 0, "surface_y": 0, "focused": false, "protected": true}));
+        assert_eq!(serde_json::from_value::<SpaceAccessibility>(json).unwrap(), answer);
     }
 
     /// `Hello` as it was before `features`: what an old client parses a reply into.
@@ -2493,6 +2578,7 @@ mod tests {
             (Request::SpaceOfProcess { pid: 42 }, false),
             (Request::SpaceReadiness, false),
             (Request::SpaceBusy, true),
+            (Request::SpaceAccessibility, true),
             (Request::OpenChannel { session_id: None, capabilities: vec![Capability::Space], expires_at: None }, false),
             (Request::OpenWayland, false),
             (Request::OpenServices { capabilities: vec![Capability::System] }, false),
@@ -2502,7 +2588,7 @@ mod tests {
             assert_eq!(request.in_space(), *allowed, "{request:?}");
             seen.insert(listed(request));
         }
-        assert_eq!(seen.len(), 49, "one row per variant at least");
+        assert_eq!(seen.len(), 50, "one row per variant at least");
         // The new ops name `space`, or `system` where the person's side may ask.
         assert_eq!(Request::CreateSpace { width: 1, height: 1 }.capability(), Some(Capability::Space));
         assert_eq!(Request::Launch { argv: vec![], env: Default::default(), cwd: None }.capability(), Some(Capability::Space));
@@ -2515,6 +2601,8 @@ mod tests {
         assert_eq!(Request::SpaceReadiness.capability(), None);
         // D 10: a space grant's own word for its own space.
         assert_eq!(Request::SpaceBusy.capability(), Some(Capability::Space));
+        // #EDE-27: a space's accessibility bus is its grant holder's alone.
+        assert_eq!(Request::SpaceAccessibility.capability(), Some(Capability::Space));
     }
 
     /// The op's name; no wildcard, so a new variant fails to compile here
@@ -2567,6 +2655,7 @@ mod tests {
             Request::SpaceOfProcess { .. } => "space_of_process",
             Request::SpaceReadiness => "space_readiness",
             Request::SpaceBusy => "space_busy",
+            Request::SpaceAccessibility => "space_accessibility",
             Request::OpenChannel { .. } => "open_channel",
             Request::OpenWayland => "open_wayland",
             Request::OpenServices { .. } => "open_services",
@@ -2851,6 +2940,7 @@ mod tests {
             Request::Launch { argv: vec![], env: Default::default(), cwd: None },
             Request::SpaceOfProcess { pid: 1 },
             Request::SpaceBusy,
+            Request::SpaceAccessibility,
         ];
         let mut seen = std::collections::BTreeSet::new();
         for request in &allowed {
@@ -2861,7 +2951,7 @@ mod tests {
             assert!(!request.anonymous(), "{request:?}");
             seen.insert(listed(request));
         }
-        assert_eq!(seen.len(), 49, "every op has a row");
+        assert_eq!(seen.len(), 50, "every op has a row");
     }
 
     /// #EDE-172: only a socket is taken as the inherited control connection.
