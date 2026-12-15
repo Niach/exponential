@@ -179,16 +179,7 @@ async function recipeOpenAppExport(page: Page): Promise<void> {
  *  server's issue rows listed. */
 async function recipeOpenAppImport(page: Page): Promise<void> {
   const { default: fixture } = await import(`@exp/domain-contract/fixtures/app-export.json`, { with: { type: `json` } })
-  // VAPP-242: Import… is THE NEW MENU's second item (the sidebar's or the
-  // phone band's `+`).
-  // #EXP-2027: md+ imports on the New app PAGE (its Import… row, inline);
-  // phones keep the Apps band's + menu.
-  const onNewAppPage = /\/new\/app$/.test(new URL(page.url()).pathname)
-  if (!onNewAppPage) {
-    const plus = page.getByTestId(`apps-new`).filter({ visible: true }).first()
-    await plus.waitFor({ state: `visible`, timeout: 15_000 })
-    await plus.click()
-  }
+  // #EXP-2027: every width imports on the New app PAGE (its Import… row, inline).
   const importButton = page.getByTestId(`apps-import`).filter({ visible: true }).first()
   await importButton.waitFor({ state: `visible`, timeout: 15_000 })
   await importButton.click()
@@ -260,9 +251,10 @@ async function recipeOpenAppVersionPreview(page: Page): Promise<void> {
   await page.getByTestId(`app-editor-viewing`).filter({ visible: true }).first().waitFor({ state: `visible`, timeout: 15_000 })
 }
 
-/** VAPP-243: Settings down to its last group: the MCP tools, Automations and Webhooks. */
+/** VAPP-243: Settings down to its last group: the MCP tools (#EXP-1850 moved
+ *  Automations and Webhooks to the Events tab). */
 async function recipeScrollAppSettingsEnd(page: Page): Promise<void> {
-  const row = page.getByTestId(`app-settings-webhooks`).filter({ visible: true }).first()
+  const row = page.getByTestId(`app-settings-mcp-tools`).filter({ visible: true }).first()
   await row.waitFor({ state: `visible`, timeout: 30_000 })
   await row.scrollIntoViewIfNeeded()
 }
@@ -444,9 +436,13 @@ async function recipeScrollToComments(page: Page): Promise<void> {
  * desktop and the tab bar on the phone.
  */
 async function recipeOpenSearch(page: Page): Promise<void> {
-  const input = page.getByPlaceholder(`Search issues`, { exact: true })
-  await page.keyboard.press(`ControlOrMeta+f`)
+  const input = page.getByPlaceholder(/^Search issues/).filter({ visible: true })
+  await page.keyboard.press(`ControlOrMeta+k`)
   if (!(await appears(input, 4_000))) {
+    // Phones: the search circle sits on the root pages' header (Chats, Teams).
+    if (!(await appears(page.getByRole(`button`, { name: `Search`, exact: true }), 1_000))) {
+      await page.goto(new URL(`/teams`, page.url()).href)
+    }
     const button = page.getByRole(`button`, { name: `Search`, exact: true })
     await button.first().waitFor({ timeout: 15_000 })
     await button.first().click()
@@ -622,19 +618,24 @@ async function recipeExpandFirstDiffFile(page: Page): Promise<void> {
 /** The Agent composer's field, focused (the page autofocuses it on a pointer,
  *  a click covers the phone). */
 async function focusComposer(page: Page): Promise<Locator> {
-  // EXP-1558: first let the agents shape land. The agent row re-picks its
-  // default (the Assistant) when it arrives and the composer starts afresh,
-  // which wiped a draft typed into a cold page (search-list came back as an
-  // empty composer). Soft: a team without agents only has Temporary session.
-  await page
-    .locator(`[data-testid="composer-agent-row"] [data-testid^="composer-agent-"]:not([data-testid="composer-agent-label"])`)
-    .nth(1)
-    .waitFor({ timeout: 15_000 })
-    .catch(() => {})
-  const field = page.getByTestId(`new-composer-field`)
-  await field.first().waitFor({ timeout: 30_000 })
-  await field.first().click()
-  return field.first()
+  const field = page.getByTestId(`new-composer-field`).filter({ visible: true }).first()
+  await field.waitFor({ timeout: 30_000 })
+  // EXP-1558: first let the agents shape land: the composer re-picks its
+  // default tab (the Assistant) when it arrives and starts afresh.
+  const assistant = page.getByTestId(`new-composer-tabs`).getByRole(`tab`, { name: `Assistant` }).filter({ visible: true }).first()
+  await assistant.waitFor({ timeout: 15_000 })
+  await assistant.click()
+  // #EXP-2425: drafts are SYNCED rows: what an earlier view typed is restored.
+  await field.fill(``)
+  await field.click()
+  return field
+}
+
+/** The New composer at rest: the Assistant's tab, no restored draft. */
+async function recipeRestNewComposer(page: Page): Promise<void> {
+  const field = await focusComposer(page)
+  await field.blur()
+  await page.mouse.move(0, 0)
 }
 
 /**
@@ -665,25 +666,34 @@ async function recipeTypeIssueRef(page: Page): Promise<void> {
 }
 
 /**
+ * #EXP-2696: a Temporary session is the New composer's DEVICE tab (the agent
+ * row's dotted circle is gone). The tab sits in the row or, past the form
+ * factor's limit, in the `…` menu; picking it there moves it into the row.
+ */
+async function pickComposerDevice(page: Page): Promise<void> {
+  const tab = page.getByTestId(`new-composer-tabs`).getByRole(`tab`, { name: DEMO_DEVICE_LABEL }).filter({ visible: true }).first()
+  if (!(await appears(tab, 8_000))) {
+    await page.getByTestId(`new-composer-more`).filter({ visible: true }).first().click()
+    await page.getByRole(`menuitemradio`, { name: DEMO_DEVICE_LABEL }).first().click()
+  }
+  await tab.click()
+}
+
+/**
  * EXP-1249: the composer's ONE "+" menu open at its root (composer-menu.json
  * test ids), Temporary session picked so every row shows.
  */
 async function recipeOpenComposerMenuTemporary(page: Page): Promise<void> {
-  // EXP-1551: the four clients photograph ONE state, the phones' sheet: the
-  // agent row on Temporary session (composer-home.json `agentRow`) and the +
-  // menu open at its ROOT with every runner and work row (composer-menu.json
-  // case 1), no submenu open. The row renders once the agents shape is in,
-  // after the composer.
-  const temporary = page
-    .getByTestId(`composer-agent-temporary`)
-    .filter({ visible: true })
-    .first()
-  await temporary.waitFor({ timeout: 20_000 })
-  await temporary.click()
+  // EXP-1551: the four clients photograph ONE state, the phones' sheet: a
+  // Temporary session and the + menu open at its ROOT (composer-menu.json
+  // case 1), no submenu open.
+  await focusComposer(page)
+  await pickComposerDevice(page)
   const plus = page.getByTestId(`agent-composer-plus-button`)
   await plus.first().waitFor({ timeout: 30_000 })
   await plus.first().click()
-  await page.getByTestId(`agent-composer-menu-device`).first().waitFor({ timeout: 15_000 })
+  // #EXP-2668: Device left the + menu; its skills row is the temporary session's own.
+  await page.getByTestId(`agent-composer-menu-skills`).filter({ visible: true }).first().waitFor({ timeout: 15_000 })
   // Park the pointer off the menu: a hovered row would light (and open its
   // submenu) where the other clients light none.
   await page.mouse.move(0, 0)
@@ -760,15 +770,17 @@ async function recipeOpenComposerSkillsMenu(page: Page): Promise<void> {
   await page.getByText(`incident-triage`).filter({ visible: true }).first().waitFor({ timeout: 15_000 })
 }
 
-/** #EXP-1715: the + menu's Teams submenu on the Assistant (the agent row's
- *  default pick), the last team unchecked so the chips show. */
+/** #EXP-1715 / #EXP-2763: the New composer's team filter open with one team
+ *  picked: md+ its Select in the top row, phones the + menu's Team row. */
 async function recipeOpenComposerTeamsMenu(page: Page): Promise<void> {
-  // #EXP-2321: THE scope pill opens the multi picker, which stays open while
-  // the last team is unchecked (two or more stay picked).
-  const pill = page.getByTestId(`scope-pill`).filter({ visible: true }).first()
-  await pill.waitFor({ timeout: 30_000 })
-  await pill.click()
-  await page.getByTestId(`scope-shortcut-all`).filter({ visible: true }).first().waitFor({ timeout: 15_000 })
+  await focusComposer(page)
+  const filter = page.getByTestId(`new-composer-teams`).getByRole(`button`).filter({ visible: true }).first()
+  if (await appears(filter, 3_000)) {
+    await filter.click()
+  } else {
+    await recipeOpenNewComposerPlus(page)
+    await page.getByTestId(`composer-menu-team`).filter({ visible: true }).first().click()
+  }
   const last = page.getByRole(`option`).filter({ visible: true }).last()
   await last.waitFor({ timeout: 15_000 })
   await last.click()
@@ -831,8 +843,9 @@ async function recipeOpenShareTargets(page: Page): Promise<void> {
 
 /** NEW-2: the home composer's `/` menu — the team's prompts. */
 async function recipeTypeSlashInComposer(page: Page): Promise<void> {
-  const field = page.getByTestId(`new-composer-field`).filter({ visible: true }).first()
-  await field.waitFor({ timeout: 30_000 })
+  // The `/` menu lists a temporary session's prompts: its device tab.
+  const field = await focusComposer(page)
+  await pickComposerDevice(page)
   // Focus, never click: the composer's decorations can sit over the field.
   await field.focus()
   // EXP-1551: park the pointer first: the menu opens under wherever it was
@@ -1220,6 +1233,7 @@ export const RECIPES: Record<string, Recipe> = {
   typeIssueRef: recipeTypeIssueRef,
   openComposerMenuTemporary: recipeOpenComposerMenuTemporary,
   openNewComposerPlus: recipeOpenNewComposerPlus,
+  restNewComposer: recipeRestNewComposer,
   openNewComposerDesign: recipeOpenNewComposerDesign,
   typeSessionComposerDraft: recipeTypeSessionComposerDraft,
   openComposerSkillsMenu: recipeOpenComposerSkillsMenu,

@@ -85,6 +85,10 @@
       "reason": "#EXP-2172: live runs on every client; the `ci` view shoots ci-page.json's scenario (`?dev=ci`) so ×5 show the same state."
     },
     {
+      "route": "/t/$teamSlug/apps",
+      "reason": "#EXP-2109: the old Apps list link redirects to the Teams tab (`teams`)."
+    },
+    {
       "route": "/t/$teamSlug/team",
       "reason": "#EXP-2109: a link to a team redirects to the Teams tab (`teams`)."
     },
@@ -471,7 +475,7 @@
       "web": {
         "route": "/invite/$inviteToken",
         "anchor": {
-          "text": "Team invite",
+          "text": "Join Acme",
           "timeoutMs": 30000
         },
         "auth": "newcomer",
@@ -1195,9 +1199,10 @@
       "web": {
         "route": "/home",
         "anchor": {
-          "testId": "agent-composer",
+          "testId": "new-composer-field",
           "timeoutMs": 30000
         },
+        "recipe": "restNewComposer",
         "settleMs": 800
       },
       "webMobile": "inherit",
@@ -1230,7 +1235,7 @@
       "web": {
         "route": "/home?issues=$issueA,$issueB",
         "anchor": {
-          "testId": "agent-composer-chip-issue-APP-3",
+          "text": "Dark mode contrast pass across",
           "timeoutMs": 30000
         },
         "settleMs": 800
@@ -1238,7 +1243,7 @@
       "webMobile": {
         "route": "/t/$teamSlug/agent?issues=$issueA,$issueB",
         "anchor": {
-          "testId": "agent-composer-chip-issue-APP-3",
+          "text": "Dark mode contrast pass across",
           "timeoutMs": 30000
         },
         "settleMs": 800
@@ -7126,7 +7131,7 @@
       "web": {
         "route": "/home",
         "anchor": {
-          "testId": "scope-shortcut-all",
+          "text": "All teams",
           "timeoutMs": 20000
         },
         "recipe": "openComposerTeamsMenu",
@@ -7135,7 +7140,7 @@
       "webMobile": {
         "route": "/t/$teamSlug/agent",
         "anchor": {
-          "testId": "scope-shortcut-all",
+          "text": "All teams",
           "timeoutMs": 20000
         },
         "recipe": "openComposerTeamsMenu",
@@ -7154,7 +7159,7 @@
       "notes": {
         "ios": "#EXP-1715: no styleguide capture wired yet (the Teams page needs a demo user in more than one team; the seed has one).",
         "android": "#EXP-1715: no styleguide capture wired yet (the Teams page needs a demo user in more than one team; the seed has one).",
-        "web": "`openComposerTeamsMenu` (#EXP-2321): the agent row keeps the viewer's Assistant, the scope pill opens the multi picker (a popover at md+, a sheet with Done on phones) and the last team is unchecked while it stays open. Needs a demo user in more than one team.",
+        "web": "`openComposerTeamsMenu` (#EXP-2763): the New composer's team filter (its Select at md+, the + menu's Team row on phones) open with one team picked. Needs a demo user in more than one team.",
         "desktop": "#EXP-2262: `EXP_DEV_COMPOSER_MENU=teams` opens the scope pill of Home's composer (the agent row on the viewer's Assistant: checkboxes), once it painted (the viewer in more than one team)."
       }
     },
@@ -9207,15 +9212,7 @@
         "recipe": "openAppImport",
         "settleMs": 800
       },
-      "webMobile": {
-        "route": "/t/$teamSlug/apps",
-        "anchor": {
-          "testId": "app-import-issues",
-          "timeoutMs": 30000
-        },
-        "recipe": "openAppImport",
-        "settleMs": 800
-      },
+      "webMobile": "inherit",
       "desktop": {
         "drive": {
           "kind": "dialog",
