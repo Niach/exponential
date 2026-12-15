@@ -1960,6 +1960,78 @@ fn apply_health_stamps_every_row_from_the_probe_cache() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// #EXP-2815 — a launch found the login signed out (`note_signed_out`)
+/// while `auth status` still names it (an expired OAuth session keeps its
+/// credential file): the wire row says ONE thing, signed out, top level
+/// included, and keeps the numbers it holds.
+#[test]
+fn a_login_the_cache_signed_out_is_never_reported_signed_in() {
+    use crate::agent_accounts::{AgentProfileEntry, Health};
+    let dir = usage_dir("health-contradicting");
+    let mut cache = usage_cache::UsageCache::default();
+    cache.insert(
+        usage_cache::entry_key("claude", MAIN),
+        AgentCacheEntry {
+            health: Some(Health::SignedOut.as_str().into()),
+            ..AgentCacheEntry::default()
+        },
+    );
+    let usage = AgentUsage {
+        fetched_at: "2026-12-15T20:11:48.000Z".into(),
+        stale: false,
+        windows: vec![session_window(47)],
+    };
+    let mut accounts = AgentAccounts::new();
+    accounts.insert(
+        "claude".into(),
+        AgentAccount {
+            signed_in: true,
+            profiles: vec![AgentProfileEntry {
+                id: MAIN.into(),
+                signed_in: true,
+                active: true,
+                usage: Some(usage.clone()),
+                ..AgentProfileEntry::default()
+            }],
+            ..AgentAccount::default()
+        },
+    );
+    apply_health(&mut accounts, &cache, &dir);
+    let claude = &accounts["claude"];
+    assert!(!claude.profiles[0].signed_in);
+    assert_eq!(claude.profiles[0].health(), Health::SignedOut);
+    assert!(!claude.signed_in, "the top level mirrors the active login");
+    assert_eq!(claude.health(), Health::SignedOut);
+    assert_eq!(claude.profiles[0].usage.as_ref(), Some(&usage), "the numbers stay");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// #EXP-2815 — signing out a login this machine already judged dead never
+/// fails on a run still holding it (every request on it fails anyway):
+/// nothing left to sign out of is not an error.
+#[test]
+fn a_dead_login_signs_out_even_with_a_run_on_it() {
+    let _lock = live_lock();
+    live::reset();
+    let dir = usage_dir("sign-out-dead");
+    let settings = Settings {
+        codex_path: "/usr/bin/true".to_string(),
+        ..Settings::default()
+    };
+    let report = codex_named_report();
+    let work = crate::agent_profiles::create(&dir, CodingAgent::Codex).unwrap();
+    let home = crate::agent_profiles::profile_dir(&dir, CodingAgent::Codex, &work.id).unwrap();
+    std::fs::write(home.join(crate::agent_login::CODEX_AUTH_FILE), "{}").unwrap();
+    usage_cache::note_signed_out(&dir, "codex", &work.id);
+    let live = [(CodingAgent::Codex, work.id.clone(), "sess-1".to_string())];
+    let outcome = sign_out_profile(&dir, &settings, &report, CodingAgent::Codex, &work.id, &live, 1_800_000_000);
+    assert!(outcome.is_ok(), "{:?}", outcome.err());
+    assert!(!home.join(crate::agent_login::CODEX_AUTH_FILE).exists());
+    assert!(crate::agent_profiles::get(&dir, CodingAgent::Codex, &work.id).is_some(), "the row stays");
+    live::reset();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// EXP-964 — the rotation prefers a login whose WINDOW reset over one
 /// whose numbers are merely older. A third login sitting at "100 %, as of
 /// 10h ago" is exactly the row a person is watching, and the

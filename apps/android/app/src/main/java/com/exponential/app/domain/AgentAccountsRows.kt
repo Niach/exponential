@@ -264,7 +264,8 @@ object AgentAccountsRows {
      *  - signed out, or a credential that expired here: a sign-in first;
      *  - EXP-1626, a claude login that does NOT sign in: persist it (or renew
      *    the persisted login it already holds);
-     *  - EXP-1137, signed in: sign it out (the row stays);
+     *  - EXP-1137, a working login: sign it out (the row stays; #EXP-2815:
+     *    never beside a sign-in, an expired login has nothing to sign out of);
      *  - remove: any login.
      *
      * EXP-944: being signed OUT no longer ends the menu at its sign-in. A dead
@@ -280,7 +281,7 @@ object AgentAccountsRows {
         agent: String? = null,
         tokenExpiresAt: String? = null,
     ): List<String> {
-        val signsIn = !signedIn || health == AgentHealth.NeedsRelogin
+        val signsIn = needsSignIn(signedIn, health)
         val out = mutableListOf<String>()
         if (signsIn) out += ACTION_SIGN_IN
         if (agent == LONG_LIVED_AGENT && !signsIn) {
@@ -290,10 +291,30 @@ object AgentAccountsRows {
                 ACTION_PERSIST_LOGIN
             }
         }
-        if (signedIn) out += ACTION_SIGN_OUT
+        if (!signsIn) out += ACTION_SIGN_OUT
         out += ACTION_REMOVE
         return out
     }
+
+    /**
+     * #EXP-2815: a login with no working credential here — signed out, or one
+     * the device judged `signed_out` / `needs_relogin`. An older device reports
+     * an expired claude login as `signedIn: true` beside `health: signed_out`;
+     * the health wins. Its one action is a sign-in (web `accountNeedsSignIn`).
+     */
+    fun needsSignIn(signedIn: Boolean, health: AgentHealth): Boolean =
+        !signedIn || health == AgentHealth.SignedOut || health == AgentHealth.NeedsRelogin
+
+    /** [needsSignIn] for a row. */
+    fun needsSignIn(row: AgentProfileUsageRow): Boolean = needsSignIn(row.signedIn, row.health)
+
+    /**
+     * The usage windows a login's panel shows: whatever it holds, signed in or
+     * not (#EXP-2815: the weekly limits are the account's, so a signed-out
+     * login keeps showing them). Null = no bar.
+     */
+    fun panelUsage(row: AgentProfileUsageRow): AgentUsage? =
+        row.usage?.takeIf { it.windows.isNotEmpty() }
 
     /**
      * EXP-1626: the preview header's muted line under the plan for a PERSISTED
@@ -419,8 +440,7 @@ object AgentAccountsRows {
         usage: AgentUsage?,
         health: AgentHealth = AgentHealth.Unknown,
     ): Int = when {
-        !signedIn -> 0
-        health == AgentHealth.NeedsRelogin -> 0
+        needsSignIn(signedIn, health) -> 0
         AgentUsagePresentation.severity(peakPercent(usage).toDouble()) == AgentUsageSeverity.Danger -> 1
         else -> 2
     }
