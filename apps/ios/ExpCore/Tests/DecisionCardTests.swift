@@ -57,6 +57,7 @@ final class DecisionCardTests: XCTestCase {
             "approveFresh": DecisionCard.Copy.approveFresh, "requestChanges": DecisionCard.Copy.requestChanges,
             "answer": DecisionCard.Copy.answer, "dismiss": DecisionCard.Copy.dismiss,
             "fold": DecisionCard.Copy.fold, "openFull": DecisionCard.Copy.openFull,
+            "openChat": DecisionCard.Copy.openChat,
             "attach": DecisionCard.Copy.attach,
             "counts": ["pages": DecisionCard.Copy.pages, "questions": DecisionCard.Copy.questions],
         ]
@@ -65,7 +66,7 @@ final class DecisionCardTests: XCTestCase {
             "fold": DecisionCard.Icons.fold, "openFull": DecisionCard.Icons.openFull,
             "answered": DecisionCard.Icons.answered, "unanswered": DecisionCard.Icons.unanswered,
             "approveMenu": DecisionCard.Icons.approveMenu, "attach": DecisionCard.Icons.attach,
-            "edit": DecisionCard.Icons.edit,
+            "edit": DecisionCard.Icons.edit, "openChat": DecisionCard.Icons.openChat,
         ], f["icons"], "icons")
         typealias L = DecisionCard.Layout
         same([
@@ -83,7 +84,7 @@ final class DecisionCardTests: XCTestCase {
             "openFull": T.openFull, "back": T.back, "next": T.next, "approve": T.approve,
             "requestChanges": T.requestChanges, "answer": T.answer, "dismiss": T.dismiss, "notes": T.notes,
             "reviewRow": T.reviewRow, "option": T.option, "attach": T.attach, "attachments": T.attachments,
-            "answerField": T.answerField,
+            "answerField": T.answerField, "openChat": T.openChat,
         ], f["testIds"], "testIds")
     }
 
@@ -112,16 +113,21 @@ final class DecisionCardTests: XCTestCase {
     }
 
     func testFooter() throws {
-        for c in try cases("footerCases") {
-            let footer = DecisionCard.footer(
-                kind: kind(c["kind"]),
-                step: (c["step"] as? NSNumber)?.intValue ?? 0,
-                steps: (c["steps"] as? NSNumber)?.intValue ?? 0
-            )
-            let actual: [String: Any] = [
-                "back": footer.back, "secondary": orNull(footer.secondary?.rawValue), "primary": footer.primary.rawValue,
-            ]
-            same(actual, c["expected"], c["name"] as? String ?? "")
+        for (key, list) in [("footerCases", false), ("listFooterCases", true)] {
+            let all = try cases(key)
+            XCTAssertFalse(all.isEmpty, key)
+            for c in all {
+                let footer = DecisionCard.footer(
+                    kind: kind(c["kind"]),
+                    step: (c["step"] as? NSNumber)?.intValue ?? 0,
+                    steps: (c["steps"] as? NSNumber)?.intValue ?? 0,
+                    list: list
+                )
+                let actual: [String: Any] = [
+                    "back": footer.back, "secondary": orNull(footer.secondary?.rawValue), "primary": footer.primary.rawValue,
+                ]
+                same(actual, c["expected"], "\(key): \(c["name"] as? String ?? "")")
+            }
         }
     }
 

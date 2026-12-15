@@ -2496,15 +2496,6 @@
         "sha256": "4ec8a5cf2ee5f2bd4c68d0b03a3b34c71ba15571773ad9b22d82c709e02faba0"
       }
     },
-    "ede-needs-you": {
-      "ede": {
-        "file": "shots/ede-needs-you/ede.webp",
-        "width": 1280,
-        "height": 720,
-        "bytes": 11358,
-        "sha256": "4197918f887bd049af4b69d2dfba582b066c12b164312a0825f18b8d8130b580"
-      }
-    },
     "ede-notification-center": {
       "ede": {
         "file": "shots/ede-notification-center/ede.webp",
@@ -6463,36 +6454,36 @@
         "file": "shots/needs-you/android.webp",
         "width": 810,
         "height": 1800,
-        "bytes": 21426,
-        "sha256": "158e4c990a618cd17d77dc34e3986f0223fa0a96b8cc729c13365c834031f2e9"
+        "bytes": 58840,
+        "sha256": "821180bbc0c179926343c9e38e48d25b56774c0cc81a44659abd58a0cf69f8c5"
       },
       "desktop": {
         "file": "shots/needs-you/desktop.webp",
         "width": 1800,
         "height": 1125,
-        "bytes": 39536,
-        "sha256": "7ea307cd46923ec1f99b6311381d6af526ccc3cc6e4c896eac2970d2db08b768"
+        "bytes": 59620,
+        "sha256": "04d3b1883131fef262581b1c2542f26209c695636b91ebfad5bdf321d5aa12c0"
       },
       "ios": {
         "file": "shots/needs-you/ios.webp",
         "width": 828,
         "height": 1800,
-        "bytes": 21282,
-        "sha256": "a775806fc08b8964ae128e74ab181835b0093829f8863dd5c9b9f54e7ba59afb"
+        "bytes": 57434,
+        "sha256": "d0990d36d0b04cd3f9c7f6c6160b91a67cedcbcbb805d138e6e9a06f0c042cf4"
       },
       "web": {
         "file": "shots/needs-you/web.webp",
         "width": 1800,
         "height": 1200,
-        "bytes": 42618,
-        "sha256": "f8722b89fd5503387e78604e944374cbe5ebbdc6d9225cdb5b69d2e8124ee589"
+        "bytes": 65422,
+        "sha256": "62df511c7fe90cd739912f957a301a668e1394dc649bacec57249255c96307ad"
       },
       "web-mobile": {
         "file": "shots/needs-you/web-mobile.webp",
         "width": 828,
         "height": 1800,
-        "bytes": 24032,
-        "sha256": "9d36f2a8f57d4a86e4a9ca61ffe23439f8e01d6e6725e4bae0de8fd510b46192"
+        "bytes": 61720,
+        "sha256": "891cb3799fe9bf9ba10374e6c692a759c8b7f18e4a9bba5e3656db1e090506db"
       }
     },
     "new-agent": {

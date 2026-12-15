@@ -1,10 +1,11 @@
 package com.exponential.app.ui.styleguide
 
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -19,8 +20,12 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.exponential.app.domain.NeedsYou
 import com.exponential.app.domain.ResultsTab
+import com.exponential.app.domain.SessionTree
+import com.exponential.app.ui.chats.NeedsYouEntry
 import com.exponential.app.ui.chats.NeedsYouEntryRow
-import com.exponential.app.ui.chats.NeedsYouRowItem
+import com.exponential.app.ui.chats.needsYouList
+import com.exponential.app.ui.components.DecisionAsk
+import com.exponential.app.ui.components.DecisionDrafts
 import com.exponential.app.ui.components.LocalSpecimenPicture
 import com.exponential.app.ui.components.SpecimenSamples
 import com.exponential.app.ui.theme.AppBackground
@@ -28,51 +33,64 @@ import com.exponential.app.ui.chat.ResultsTabContent
 import com.exponential.app.ui.chat.resultPictureSet
 import com.exponential.app.ui.work.PictureViewer
 import com.exponential.app.ui.work.PictureViewerSet
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 
 /*
- * #FEED-191 styleguide `needs-you` (needs-you.json `cases[1]`, hardcoded ×4) and
+ * #FEED-191 styleguide `needs-you` (needs-you.json `specimenCases`, hardcoded ×4) and
  * `results-tab` (results-tab.json `tab.specimen` = `cases[1]`, hardcoded ×4;
- * ResultsNeedsYouSpecimenTest compares both to the fixture). Capture only
+ * NeedsYouResultsUiTest compares both to the fixture). Capture only
  * (StyleguideScreenshotsTest `captureOnlyScreens`).
  */
 
 const val NeedsYouSpecimenTestId = "needs-you-specimen"
 const val ResultsTabSpecimenTestId = "results-tab-specimen"
 
-internal val NEEDS_YOU_SPECIMEN_ROWS = listOf(
-    NeedsYou.Row(
-        messageId = "p1", sessionId = "r1", rootId = "r1", kind = NeedsYou.Kind.Plan, opens = NeedsYou.Opens.Plan,
-        title = "Plan: Group by assignee", chat = "Assignee groups", meta = "", age = "24m",
-        createdAt = "2027-01-15T07:36:00.000Z",
-    ),
-    NeedsYou.Row(
-        messageId = "q1", sessionId = "r2", rootId = "r2", kind = NeedsYou.Kind.Question, opens = NeedsYou.Opens.Card,
-        title = "Which palette?", chat = "Palette", meta = "", age = "1h",
-        createdAt = "2027-01-15T07:00:00.000Z",
-    ),
-)
+internal const val NEEDS_YOU_SPECIMEN_CASES = """[
+    {"messageId": "ny-plan", "chat": "Cold start", "age": "24m", "card": {"kind": "plan", "title": "Lazy-load the markdown editor", "pages": [{"title": "Where we are", "text": "Cold start is down to **740 ms** on the Pixel 6a, under the 800 ms target.\n\nThe editor still loads eagerly with the first screen. Loading it on first focus saves another ~90 ms, but it touches the editor entry point.", "pictures": [], "question": null}, {"title": "The markdown editor", "text": null, "pictures": [], "question": {"id": "q-lazy", "prompt": "Lazy-load the markdown editor in this PR?", "multi": false, "custom": true, "options": [{"label": "Yes, in this PR", "description": null}, {"label": "Separate PR", "description": null}]}}, {"title": "Devices", "text": null, "pictures": [], "question": {"id": "q-devices", "prompt": "Which devices must pass before merge?", "multi": true, "custom": false, "options": [{"label": "Pixel 6a", "description": "CI device"}, {"label": "Galaxy A54", "description": "Slowest we support"}]}}]}, "draft": {"step": 0, "picks": {}}},
+    {"messageId": "ny-question", "chat": "Release page", "age": "1h", "card": {"kind": "question", "question": "Which palette should the release page use?", "multi": false, "custom": true, "options": ["Keep zinc", "Warm gray"], "optionDescriptions": ["Matches the app today", "Closer to the new website"]}, "draft": {"step": 0, "picks": {"question": ["Keep zinc"]}}},
+    {"messageId": "ny-review", "chat": "Galaxy A54", "age": "2h", "card": {"kind": "plan", "title": "Ship the editor change", "pages": [{"title": "Where we are", "text": "Cold start is down to **740 ms** on the Pixel 6a, under the 800 ms target.\n\nThe editor still loads eagerly with the first screen. Loading it on first focus saves another ~90 ms, but it touches the editor entry point.", "pictures": [], "question": null}, {"title": "The markdown editor", "text": null, "pictures": [], "question": {"id": "q-lazy", "prompt": "Lazy-load the markdown editor in this PR?", "multi": false, "custom": true, "options": [{"label": "Yes, in this PR", "description": null}, {"label": "Separate PR", "description": null}]}}, {"title": "Devices", "text": null, "pictures": [], "question": {"id": "q-devices", "prompt": "Which devices must pass before merge?", "multi": true, "custom": false, "options": [{"label": "Pixel 6a", "description": "CI device"}, {"label": "Galaxy A54", "description": "Slowest we support"}]}}]}, "draft": {"step": 3, "picks": {"q-lazy": ["Yes, in this PR"], "q-devices": ["Pixel 6a", "Galaxy A54"]}}}
+]"""
 
-/**
- * #EXP-2765: a held PR's row is its server-posted QUESTION CARD
- * (needs-you.json `specimen.heldCard`, merge-train.json HELD CARD): a plain
- * `question` row with Dismiss, last (newest first); no PR row.
- */
-internal val NEEDS_YOU_SPECIMEN_HELD_CARD = NeedsYou.Row(
-    messageId = "h14", sessionId = "r2", rootId = "r2", kind = NeedsYou.Kind.Question, opens = NeedsYou.Opens.Card,
-    title = "Merge #14: Palette tokens for the chat list?", chat = "Palette", meta = "", age = "2h",
-    createdAt = "2027-01-15T06:00:00.000Z",
-)
+/** The cases as THE list's entries, their picks in the cards' drafts. */
+internal fun needsYouSpecimenEntries(): List<NeedsYouEntry> =
+    Json.parseToJsonElement(NEEDS_YOU_SPECIMEN_CASES).jsonArray.map { it.jsonObject }.map { case ->
+        val id = case.getValue("messageId").jsonPrimitive.content
+        val chat = case.getValue("chat").jsonPrimitive.content
+        val draft = case.getValue("draft").jsonObject
+        draft.getValue("picks").jsonObject.forEach { (question, labels) ->
+            DecisionDrafts.of(id).picks[question] = labels.jsonArray.map { it.jsonPrimitive.content }.toSet()
+        }
+        val card = SessionTree.askRow(
+            SessionTree.Message(
+                id = id, sessionId = id, authorKind = "agent", authorId = null, body = "",
+                card = case.getValue("card").jsonObject, answeredAt = null, consumedAt = null, createdAt = "",
+            ),
+        )!!
+        val plan = card is SessionTree.SessionChatRow.Plan
+        NeedsYouEntry(
+            row = NeedsYou.Row(
+                messageId = id, sessionId = id, rootId = id,
+                kind = if (plan) NeedsYou.Kind.Plan else NeedsYou.Kind.Question,
+                opens = if (plan) NeedsYou.Opens.Plan else NeedsYou.Opens.Card,
+                title = "", chat = chat, meta = "", age = case.getValue("age").jsonPrimitive.content, createdAt = "",
+            ),
+            ask = DecisionAsk(card, chat),
+            initialStep = draft.getValue("step").jsonPrimitive.int,
+        )
+    }
 
 /** `needs-you`: the phone entry row, then THE list (shot `sg_needs-you`). */
 @Composable
 fun NeedsYouSpecimenScreen() {
-    val rows = NEEDS_YOU_SPECIMEN_ROWS + NEEDS_YOU_SPECIMEN_HELD_CARD
+    val entries = remember { needsYouSpecimenEntries() }
     AppBackground(Modifier.testTag(NeedsYouSpecimenTestId)) {
-        Column(Modifier.fillMaxSize().statusBarsPadding().padding(vertical = 16.dp)) {
-            NeedsYouEntryRow(count = rows.size, onClick = {})
-            Column(Modifier.padding(start = 8.dp, end = 8.dp, top = 16.dp)) {
-                rows.forEach { row -> NeedsYouRowItem(row, onClick = {}) }
-            }
+        LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = PaddingValues(vertical = 16.dp)) {
+            item { NeedsYouEntryRow(count = entries.size, onClick = {}, modifier = Modifier.padding(bottom = 16.dp)) }
+            needsYouList(entries, SPECIMEN_ACTIONS, onOpen = {}, viewport = { 0 })
         }
     }
 }

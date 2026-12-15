@@ -103,7 +103,7 @@ class DigestAgentTimesTest {
         val none = account.messages(Chats.DigestMessagesCache(Chats.AgentTimes.None).read(account.digests))
         fun needs(messages: List<SessionTree.Message>) = com.exponential.app.ui.chats.needsYouRead(
             sessions = account.sessions, links = emptyList(), issues = emptyList(), messages = messages,
-            definitions = emptyList(), pullRequests = emptyList(),
+            definitions = emptyList(),
             teams = List(3) { com.exponential.app.data.db.TeamEntity(id = "team-$it", name = "Team $it", slug = "team-$it", createdAt = now, updatedAt = now) },
             me = "me", now = WireTimestamps.parseEpochMs(now)!!,
         )

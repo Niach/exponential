@@ -1,86 +1,172 @@
-import { type ComponentProps, type ReactNode } from "react"
+import { useEffect, useRef, type ComponentProps, type ReactNode } from "react"
 import { CHATS_SHELL } from "@exp/domain-contract/chats"
-import { NEEDS_YOU_COPY, NEEDS_YOU_TEST_IDS, type NeedsYouRow } from "@exp/domain-contract/needs-you"
-import { WAITING_CARDS_COPY, WAITING_CARDS_ICONS } from "@exp/domain-contract/waiting-cards"
-import { MERGE_TRAIN_TEST_IDS } from "@exp/domain-contract/merge-train"
+import { DECISION_CARD_COPY, DECISION_CARD_LAYOUT, DECISION_CARD_TEST_IDS } from "@exp/domain-contract/decision-card"
+import { NEEDS_YOU_COPY, NEEDS_YOU_LAYOUT, NEEDS_YOU_TEST_IDS, type NeedsYouRow } from "@exp/domain-contract/needs-you"
 import { Badge } from "./badge"
-import { TeamLead, type RowTeam } from "./team-avatar"
 import { Button } from "./button"
 import { cn } from "./cn"
+import { DecisionCard, DecisionCardHeader, type DecisionDraft, type DecisionRow } from "./decision-card"
 import { EmptyState } from "./empty-state"
-import { ListRow } from "./glass-rows"
 import { conceptIcon } from "./icons.generated"
+import type { ChatPlanDecision, ChatQuestionAnswer } from "./session-chat-view"
+import { Skeleton } from "./skeleton"
+import { TeamAvatar, type RowTeam } from "./team-avatar"
 
 // #FEED-191 NEEDS YOU ×web (fixtures/needs-you.json; desktop domain::needs_you,
 // iOS ExpCore NeedsYou.swift, Android domain/NeedsYou.kt): the model is the
 // contract's `needsYou()`; these only paint it.
 //
-//   NeedsYouList      one reading column of THE inbox page's ListRow, else
-//                     THE EmptyState; a row's actions under its meta
+//   NeedsYouList      one reading column of THE decision card (#EXP-2779:
+//                     each entry answerable in place), else THE EmptyState
 //   NeedsYouEntryRow  the phones' first row of Chats (the Archived row's box)
-//   NeedsYouStuckButtons  a row's THE Button sm row: a plan's or question's
-//                     Dismiss (#FEED-298; #EXP-2765: no stuck PR row any more)
 //   NeedsYouSpecimen  (./needs-you-specimen) the styleguide's `needs-you`
 
 const NEEDS_YOU_TONE = `text-yellow-400`
 const EntryIcon = conceptIcon(`nav-needs-you`)
-const PlanIcon = conceptIcon(WAITING_CARDS_ICONS.plan as Parameters<typeof conceptIcon>[0])
-const QuestionIcon = conceptIcon(WAITING_CARDS_ICONS.question as Parameters<typeof conceptIcon>[0])
-const PrIcon = conceptIcon(`pr-open`)
-const GLYPHS = { plan: PlanIcon, question: QuestionIcon, pr: PrIcon } as const
+
+/** A row with its full card: null = not read yet (`loading`) or unreadable here. */
+export interface NeedsYouEntry<Row extends NeedsYouRow = NeedsYouRow> {
+  row: Row
+  card: DecisionRow | null
+  loading?: boolean
+  /** The specimen's state. */
+  draft?: Partial<DecisionDraft>
+}
+
+export interface NeedsYouHandlers<Row extends NeedsYouRow> {
+  onDecide?: (row: Row, input: ChatPlanDecision) => void
+  onAnswer?: (row: Row, input: ChatQuestionAnswer) => void
+  onDismiss?: (row: Row) => void
+  /** A plan's corner button: THE plan page. A question's: its chat. */
+  onOpen?: (row: Row) => void
+}
 
 export function NeedsYouList<Row extends NeedsYouRow>({
-  rows,
-  onOpen,
-  actions,
+  entries,
+  renderText,
+  attachmentSrc,
+  pending,
   teamOf,
+  target,
   className,
+  ...handlers
 }: {
-  rows: readonly Row[]
-  onOpen?: (row: Row) => void
+  entries: readonly NeedsYouEntry<Row>[]
+  renderText: (text: string) => ReactNode
+  attachmentSrc: (attachmentId: string) => string
+  /** The cards whose answer is in flight. */
+  pending?: ReadonlySet<string>
   /** #EXP-2027: a row's team mark on the cross-team list, else null. */
   teamOf?: (row: Row) => RowTeam | null
-  /** #EXP-1710: a row's THE Button sm row under its meta (a stuck PR's
-   *  Retry / Merge now / Close PR); null = none. */
-  actions?: (row: Row) => ReactNode
+  /** The deep link's card (`card=`): scrolled to the top once. */
+  target?: string
   className?: string
-}) {
-  if (rows.length === 0) {
+} & NeedsYouHandlers<Row>) {
+  const listRef = useRef<HTMLDivElement | null>(null)
+  const reached = useRef<string | null>(null)
+  useEffect(() => {
+    if (!target || reached.current === target) return
+    const node = listRef.current?.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(target)}"]`)
+    // Once its card is drawn at its real height.
+    if (!node || node.dataset.loading !== undefined) return
+    reached.current = target
+    node.scrollIntoView({ block: `start` })
+  }, [target, entries])
+  if (entries.length === 0) {
     return <EmptyState icon={EntryIcon} title={NEEDS_YOU_COPY.empty} size="page" />
   }
   return (
-    <div data-testid={NEEDS_YOU_TEST_IDS.list} className={cn(`flex flex-col`, className)}>
-      {rows.map((row) => {
-        const Glyph = GLYPHS[row.kind]
-        return (
-          <ListRow
-            key={row.messageId}
-            interactive
-            density="list"
-            // THE inbox page's reading row.
-            className="items-start px-3 py-2"
-            data-testid={NEEDS_YOU_TEST_IDS.row}
-            data-message-id={row.messageId}
-            data-kind={row.kind}
-            onClick={() => onOpen?.(row)}
-          >
-            <TeamLead team={teamOf?.(row)} lead={16} className="mt-0.5">
-              <Glyph className={cn(`size-4 shrink-0`, NEEDS_YOU_TONE)} />
-            </TeamLead>
-            <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-2">
-                <span className="truncate text-sm font-medium">{row.title}</span>
-                <span className="ml-auto shrink-0 pl-2 text-right text-xs text-muted-foreground">{row.age}</span>
-              </div>
-              <div className="mt-0.5 truncate text-xs text-muted-foreground">
-                {[row.chat, row.meta].filter(Boolean).join(` · `)}
-              </div>
-              {actions?.(row)}
-            </div>
-          </ListRow>
-        )
-      })}
+    <div ref={listRef} data-testid={NEEDS_YOU_TEST_IDS.list} className={cn(`flex flex-col`, className)} style={{ gap: NEEDS_YOU_LAYOUT.gap }}>
+      {entries.map((entry) => (
+        <div
+          key={entry.row.messageId}
+          className="flex scroll-mt-16 flex-col"
+          data-testid={NEEDS_YOU_TEST_IDS.row}
+          data-message-id={entry.row.messageId}
+          data-kind={entry.row.kind}
+          data-loading={entry.loading ? `` : undefined}
+        >
+          <NeedsYouCard
+            entry={entry}
+            team={teamOf?.(entry.row) ?? null}
+            renderText={renderText}
+            attachmentSrc={attachmentSrc}
+            busy={pending?.has(entry.row.messageId) ?? false}
+            {...handlers}
+          />
+        </div>
+      ))}
     </div>
+  )
+}
+
+function NeedsYouCard<Row extends NeedsYouRow>({
+  entry,
+  team,
+  renderText,
+  attachmentSrc,
+  busy,
+  onDecide,
+  onAnswer,
+  onDismiss,
+  onOpen,
+}: {
+  entry: NeedsYouEntry<Row>
+  team: RowTeam | null
+  renderText: (text: string) => ReactNode
+  attachmentSrc: (attachmentId: string) => string
+  busy: boolean
+} & NeedsYouHandlers<Row>) {
+  const { row, card } = entry
+  const open = onOpen ? () => onOpen(row) : undefined
+  const list = {
+    age: row.age,
+    lead: team ? <TeamAvatar iconUrl={team.iconUrl} size={NEEDS_YOU_LAYOUT.teamMark} /> : undefined,
+    onOpenChat: open,
+  }
+  if (card) {
+    return (
+      <DecisionCard
+        row={card}
+        sessionName={row.chat}
+        list={list}
+        renderText={renderText}
+        attachmentSrc={attachmentSrc}
+        busy={busy}
+        onDecide={onDecide && ((input) => onDecide(row, input))}
+        onAnswer={onAnswer && ((input) => onAnswer(row, input))}
+        onDismiss={onDismiss && (() => onDismiss(row))}
+        onOpenFull={open}
+        initialDraft={entry.draft}
+      />
+    )
+  }
+  // The card is on its way, or this install cannot read it: what the digest says.
+  const { radius, padding, gap } = DECISION_CARD_LAYOUT
+  return (
+    <section
+      data-testid={DECISION_CARD_TEST_IDS.card}
+      data-kind={row.kind}
+      aria-label={row.title}
+      aria-busy={entry.loading || undefined}
+      className="flex min-w-0 flex-col border border-glass-stroke-card bg-glass-card-opaque text-card-foreground"
+      style={{ borderRadius: radius, padding, gap }}
+    >
+      <DecisionCardHeader kind={row.kind} title={row.title} sessionName={row.chat} list={list} renderText={renderText} onOpenFull={open} />
+      {entry.loading && (
+        <div className="flex flex-col gap-2">
+          <Skeleton className="h-4 w-3/4" />
+          <Skeleton className="h-4 w-1/2" />
+        </div>
+      )}
+      {onDismiss && (
+        <div className="flex">
+          <Button type="button" size="sm" variant="ghost" data-testid={DECISION_CARD_TEST_IDS.dismiss} disabled={busy} onClick={() => onDismiss(row)}>
+            {DECISION_CARD_COPY.dismiss}
+          </Button>
+        </div>
+      )}
+    </section>
   )
 }
 
@@ -112,45 +198,5 @@ export function NeedsYouEntryRow({
         <Badge count={count} tone="attention" />
       </span>
     </button>
-  )
-}
-
-/** #FEED-298 (needs-you.json DISMISS): a plan's or question's one action. */
-export type NeedsYouAction = `dismiss`
-
-const ACTION_LABELS: Record<NeedsYouAction, string> = {
-  dismiss: WAITING_CARDS_COPY.dismiss,
-}
-
-/** #FEED-298: the actions of a plan / question row (a PR row's are its own). */
-export const NEEDS_YOU_CARD_ACTIONS: readonly NeedsYouAction[] = [`dismiss`]
-
-/** #FEED-298: a plan's or question's Dismiss as THE Button sm row under its
- *  meta (#EXP-2765: the stuck PR row's buttons are gone). A press never
- *  opens the row. `children` = the caller's dialogs. */
-export function NeedsYouStuckButtons<A extends NeedsYouAction>({
-  actions,
-  onAction,
-  disabled,
-  children,
-}: {
-  actions: readonly A[]
-  onAction?: (action: A) => void
-  disabled?: boolean
-  children?: ReactNode
-}) {
-  return (
-    <div
-      className="mt-2 flex flex-wrap items-center gap-2"
-      data-testid={MERGE_TRAIN_TEST_IDS.stuckRow}
-      onClick={(event) => event.stopPropagation()}
-    >
-      {actions.map((id) => (
-        <Button key={id} type="button" size="sm" variant="outline" data-action={id} disabled={disabled} onClick={() => onAction?.(id)}>
-          {ACTION_LABELS[id]}
-        </Button>
-      ))}
-      {children}
-    </div>
   )
 }

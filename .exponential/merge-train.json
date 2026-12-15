@@ -244,7 +244,7 @@
           "apps/desktop/Cargo.lock",
           "shots/ede-*/**"
         ],
-        "command": "bun run shots -- --platform ede --views ede-needs-you,ede-settings,ede-panel-menu --skip-seed"
+        "command": "bun run shots -- --platform ede --views ede-notification-center,ede-settings,ede-panel-menu --skip-seed"
       }
     ]
   }

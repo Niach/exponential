@@ -183,25 +183,13 @@ final class SessionListsModel {
     /// nav-badges.json NEEDS YOU: THE rows over every member team and the
     /// Assistant's home (#EXP-1714: the viewer's own of an unsynced team) in
     /// ONE read (an ask mirrored into the Assistant's chat is its origin's
-    /// row), newest first; the PR rows fold per team (its merge mode).
+    /// row), newest first; #EXP-2776: never a PR.
     func needsYou(me: String?, now: Date) -> [NeedsYou.Row] {
         // Read either way, so the caller observes them.
         let inputs = needsYouInputs, synced = syncedTeamIds, starters = rootStarter, groups = groupChatIds
         let key = "\(revision)|\(me ?? "")|\(Int(now.timeIntervalSince1970 / 60))"
         if let needsYouMemo, needsYouMemo.key == key { return needsYouMemo.rows }
-        func rows(_ input: NeedsYouInput) -> [NeedsYou.Row] {
-            NeedsYou.rows(
-                now: now.timeIntervalSince1970 * 1000,
-                me: me,
-                sessions: input.sessions,
-                messages: input.messages,
-                pullRequests: input.pullRequests,
-                mergeMode: input.mergeMode,
-                groupChatIds: groups
-            )
-        }
         var decisions = NeedsYouInput()
-        var out: [NeedsYou.Row] = []
         for teamId in inputs.keys.sorted() {
             guard var input = inputs[teamId] else { continue }
             if !synced.isEmpty, !synced.contains(teamId) {
@@ -209,11 +197,14 @@ final class SessionListsModel {
             }
             decisions.sessions += input.sessions
             decisions.messages += input.messages
-            guard !input.pullRequests.isEmpty else { continue }
-            input.messages = []
-            out += rows(input)
         }
-        out = (rows(decisions) + out).sorted { $0.createdAt > $1.createdAt }
+        var out = NeedsYou.rows(
+            now: now.timeIntervalSince1970 * 1000,
+            me: me,
+            sessions: decisions.sessions,
+            messages: decisions.messages,
+            groupChatIds: groups
+        )
         // #EXP-2293 (needs-you.json): a plan row's meta = decision-card
         // `decisionCountsLine` over the digest's page and question counts.
         let plans = Dictionary(
@@ -230,7 +221,7 @@ final class SessionListsModel {
             return NeedsYou.Row(
                 messageId: row.messageId, sessionId: row.sessionId, rootId: row.rootId, kind: row.kind,
                 opens: row.opens, title: row.title, chat: row.chat, meta: meta, age: row.age,
-                createdAt: row.createdAt, number: row.number
+                createdAt: row.createdAt
             )
         }
         needsYouMemo = (key, out)
@@ -611,8 +602,7 @@ final class SessionListsModel {
                 name: session.agentId.flatMap { agentNames[$0] } ?? titles[session.id] ?? session.title ?? "",
                 status: session.status,
                 agentId: session.agentId,
-                userId: session.userId,
-                busy: session.busy
+                userId: session.userId
             ))
         }
         for message in rows.messages where ["plan", "question", "ask"].contains(message.card?.kind ?? "") {
@@ -627,23 +617,6 @@ final class SessionListsModel {
                 card: message.card
             ))
         }
-        for (teamId, mode) in rows.mergeModes {
-            inputs[teamId, default: NeedsYouInput()].mergeMode = mode
-        }
-        for pr in rows.pullRequests {
-            inputs[pr.teamId, default: NeedsYouInput()].pullRequests.append(NeedsYou.PullRequestInput(
-                id: pr.id,
-                rootSessionId: pr.rootSessionId,
-                number: pr.number,
-                title: pr.title ?? "",
-                state: pr.state,
-                checksState: pr.checksState,
-                basePullRequestId: pr.basePullRequestId,
-                createdAt: pr.createdAt,
-                mergeState: pr.mergeState,
-                mergeWait: pr.mergeWait
-            ))
-        }
         return inputs
     }
 }
@@ -652,9 +625,6 @@ final class SessionListsModel {
 struct NeedsYouInput: Equatable, Sendable {
     var sessions: [NeedsYou.SessionInput] = []
     var messages: [NeedsYou.MessageInput] = []
-    var pullRequests: [NeedsYou.PullRequestInput] = []
-    /// #EXP-1710: the team's merge mode (nil = not synced yet).
-    var mergeMode: String?
 }
 
 /// EXP-1316: a chat row's trailing device glyph (`DeviceIconDisplay`) and

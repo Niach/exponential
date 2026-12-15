@@ -18,7 +18,6 @@ import com.exponential.app.data.db.DatabaseHolder
 import com.exponential.app.data.db.IssueEntity
 import com.exponential.app.data.db.IssueStatusEntity
 import com.exponential.app.data.db.MappedRows
-import com.exponential.app.data.db.PullRequestEntity
 import com.exponential.app.data.db.SessionEntity
 import com.exponential.app.data.db.TeamEntity
 import com.exponential.app.data.db.accountDatabaseFlow
@@ -153,8 +152,7 @@ class HomeWidgetsRefresher @Inject constructor(
         val chatInputs = combine(
             sessions,
             dbFlow.scopedQuery(emptyList<AgentDefinitionEntity>()) { it.agentDefinitionDao().observeAll() },
-            dbFlow.scopedQuery(emptyList<PullRequestEntity>()) { it.pullRequestDao().observeAll() },
-        ) { s, agents, prs -> ChatInputs(s, agents, prs) }
+        ) { s, agents -> ChatInputs(s, agents) }
         return combine(
             issueInputs,
             chatInputs,
@@ -174,7 +172,6 @@ class HomeWidgetsRefresher @Inject constructor(
     private data class ChatInputs(
         val sessions: List<SessionEntity>,
         val agents: List<AgentDefinitionEntity>,
-        val prs: List<PullRequestEntity>,
     )
 
     private fun build(
@@ -236,7 +233,6 @@ class HomeWidgetsRefresher @Inject constructor(
             issues = emptyList(),
             messages = messages,
             definitions = chats.agents.map(SessionTree::agentDefinition),
-            pullRequests = chats.prs,
             teams = issueInputs.teams,
             me = me,
             now = now,
@@ -359,9 +355,8 @@ class HomeWidgetsRefresher @Inject constructor(
                     HomeWidgets.NEEDS_YOU,
                     list.count,
                     list.rows.map { row ->
-                        val opens = com.exponential.app.domain.NeedsYou.Opens.entries.firstOrNull { it.wire == row.opens }
-                            ?: com.exponential.app.domain.NeedsYou.Opens.Chat
-                        Row(row.messageId, row.icon, DesignTokens.Semantic.Yellow, row.title, row.age, WidgetLinks.needsYouRow(row.rootId, row.messageId, opens))
+                        // #EXP-2779: a tap = THE Needs you page at this card.
+                        Row(row.messageId, row.icon, DesignTokens.Semantic.Yellow, row.title, row.age, WidgetLinks.needsYou(row.messageId))
                     },
                     HomeWidgets.EMPTY_NEEDS_YOU,
                     WidgetLinks.NEEDS_YOU,

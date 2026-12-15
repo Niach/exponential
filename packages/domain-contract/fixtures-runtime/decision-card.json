@@ -30,7 +30,8 @@
         "questions"
       ]
     },
-    "attach": "Attach file or image"
+    "attach": "Attach file or image",
+    "openChat": "Open chat"
   },
   "icons": {
     "fold": "ui-chevron-down",
@@ -39,7 +40,8 @@
     "unanswered": "ui-minus",
     "approveMenu": "ui-chevron-down",
     "attach": "ui-attach",
-    "edit": "ui-edit"
+    "edit": "ui-edit",
+    "openChat": "action-chat"
   },
   "layout": {
     "radius": 12,
@@ -82,6 +84,7 @@
     "option": "decision-card-option",
     "attach": "decision-card-attach",
     "attachments": "decision-card-attachments",
-    "answerField": "decision-card-answer-field"
+    "answerField": "decision-card-answer-field",
+    "openChat": "decision-card-open-chat"
   }
 }

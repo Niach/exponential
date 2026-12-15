@@ -538,7 +538,7 @@ pub(crate) fn plan_page(props: PlanPageProps, window: &Window, cx: &mut App) -> 
         None => {}
     }
     let footer = crate::decision_card::footer(
-        crate::decision_card::FooterFacts { row, questions: &questions, kind, step, steps: steps.len(), interactive, on_tab: true },
+        crate::decision_card::FooterFacts { row, questions: &questions, kind, step, steps: steps.len(), interactive, on_tab: true, list: false },
         cx,
     );
 

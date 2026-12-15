@@ -2561,7 +2561,7 @@
             "apps/desktop/Cargo.lock",
             "shots/ede-*/**"
           ],
-          "command": "bun run shots -- --platform ede --views ede-needs-you,ede-settings,ede-panel-menu --skip-seed"
+          "command": "bun run shots -- --platform ede --views ede-notification-center,ede-settings,ede-panel-menu --skip-seed"
         }
       ]
     }
@@ -4218,7 +4218,7 @@
               "apps/desktop/Cargo.lock",
               "shots/ede-*/**"
             ],
-            "command": "bun run shots -- --platform ede --views ede-needs-you,ede-settings,ede-panel-menu --skip-seed"
+            "command": "bun run shots -- --platform ede --views ede-notification-center,ede-settings,ede-panel-menu --skip-seed"
           }
         ]
       },
@@ -4807,13 +4807,13 @@
         "drift": [
           "the eDE goldens"
         ],
-        "command": "bun run shots -- --platform ede --views ede-needs-you,ede-settings,ede-panel-menu --skip-seed",
+        "command": "bun run shots -- --platform ede --views ede-notification-center,ede-settings,ede-panel-menu --skip-seed",
         "culprits": [
           10
         ],
         "attempts": 1
       },
-      "expected": "Auto-merge of #12 failed in the merge train on the eDE goldens only: drift with #10, which landed first and changes them. Merge master, re-record them with `bun run shots -- --platform ede --views ede-needs-you,ede-settings,ede-panel-menu --skip-seed` and push: it re-queues by itself (bounce 1 of 3)."
+      "expected": "Auto-merge of #12 failed in the merge train on the eDE goldens only: drift with #10, which landed first and changes them. Merge master, re-record them with `bun run shots -- --platform ede --views ede-notification-center,ede-settings,ede-panel-menu --skip-seed` and push: it re-queues by itself (bounce 1 of 3)."
     },
     {
       "kind": "drift",
@@ -4823,11 +4823,11 @@
         "drift": [
           "the eDE goldens"
         ],
-        "command": "bun run shots -- --platform ede --views ede-needs-you,ede-settings,ede-panel-menu --skip-seed",
+        "command": "bun run shots -- --platform ede --views ede-notification-center,ede-settings,ede-panel-menu --skip-seed",
         "culprits": [],
         "attempts": 2
       },
-      "expected": "Auto-merge of #12 failed in the merge train on the eDE goldens only: drift with what landed on master since this branch. Merge master, re-record them with `bun run shots -- --platform ede --views ede-needs-you,ede-settings,ede-panel-menu --skip-seed` and push: it re-queues by itself (bounce 2 of 3)."
+      "expected": "Auto-merge of #12 failed in the merge train on the eDE goldens only: drift with what landed on master since this branch. Merge master, re-record them with `bun run shots -- --platform ede --views ede-notification-center,ede-settings,ede-panel-menu --skip-seed` and push: it re-queues by itself (bounce 2 of 3)."
     }
   ],
   "mergeNowRules": {
