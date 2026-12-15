@@ -50,15 +50,13 @@ pub(crate) struct ChangelogEntry {
 /// The head entry of the web `CHANGELOG` — see the module docs: this is a
 /// verbatim mirror, gated by a web-side test.
 pub(crate) const LATEST: ChangelogEntry = ChangelogEntry {
-    id: "2026-12-15-decision-cards-code-blocks",
+    id: "2026-12-15-android-memory",
     date: "2026-12-15",
-    title: "Needs you as decision cards, code blocks that scroll, and design systems in the sidebar",
-    summary: "Android 0.14.181 and iOS 0.14.159 (after App Store review): Needs you is a column of decision cards you answer in place, code blocks in chat scroll sideways with a copy button, design systems sit in the sidebar, and Android uses much less memory on large accounts.",
-    body: r##"- **Needs you**: a column of decision cards you answer in place, also in the phone widgets.
-- **Code in chat**: a long command in a code block scrolls sideways instead of being cut off, and every code block has a copy button, on every platform.
-- **Design systems**: design systems sit in the sidebar's team tree and in the New list.
-- **Android memory**: Android keeps one copy of a large account's chats in memory, so it no longer runs out.
-- **Renames on phones**: owners can rename a team's address, a board's address and its issue prefix; old links keep working."##,
+    title: "Android uses about half the memory on large accounts",
+    summary: "Android 0.14.182: large accounts use about half the memory, so the app no longer runs out, and chat previews take two lines.",
+    body: r##"- **Android memory**: the Chats list keeps one copy of each preview, and long issue descriptions are cut for lists, so a large account uses about half the memory.
+- **Chat previews**: previews in Chats take two lines.
+- **Crash reports**: out-of-memory crashes are easier to trace."##,
 };
 
 /// Whether the rail's "What's new" card renders, given the stored
