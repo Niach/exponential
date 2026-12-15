@@ -387,12 +387,10 @@ fn the_polkit_agent_refuses_a_request_from_an_agent_space_before_anything_maps()
     start_polkit_agent(&h, &bin, &address, "ede127", &log);
     wait("the agent never registered with polkitd", || authority.agent.lock().unwrap().is_some());
     let registered = authority.agent.lock().unwrap().clone().unwrap();
-    // #EDE-184: wgpu's device (gpui's line) and the whole warm-up came
-    // before any request; its window never stayed.
-    wait("the agent never brought its renderer up before a request", || {
-        let log = log_lines(&log);
-        log.iter().any(|l| l.contains("Selected GPU adapter")) && log.iter().any(|l| l.contains("the renderer is up"))
-    });
+    // #EDE-184: the whole warm-up came before any request; its window
+    // never stayed. (#EDE-322: the agent's log filter is fixed in code,
+    // its own lines alone: gpui's adapter line no longer shows.)
+    wait("the agent never brought its renderer up before a request", || log_lines(&log).iter().any(|l| l.contains("the renderer is up")));
     wait("the agent's warm-up left a surface on the person's desk", || layers(&h) == 0);
 
     // 0. #EDE-143: no agent space yet. A process outside the person's

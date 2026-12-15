@@ -784,10 +784,9 @@ impl Request {
             // #EDE-172 (P13): what the connection holds, the arm checks.
             Request::OpenServices { .. } => None,
             // #EDE-316: by the connection, never by a capability (the arms check).
-            Request::OpenSecretPrompt { .. } | Request::TakeSecretRequest => None,
+            Request::OpenSecretPrompt { .. } | Request::TakeSecretRequest | Request::SecretFillTarget { .. } => None,
             // #EDE-322: by the connection and its principal (the arms check).
             Request::OpenSealedPrompt { .. } | Request::TakeSealedRequest => None,
-            Request::OpenSecretPrompt { .. } | Request::TakeSecretRequest | Request::SecretFillTarget { .. } => None,
             Request::FocusWindow { .. } | Request::CloseWindow { .. } | Request::MoveWindow { .. } | Request::MinimizeWindow { .. } | Request::RestoreWindow { .. } | Request::ToggleDesktop | Request::WindowAction { .. } | Request::SetKeyboardLayout { .. } | Request::SwitchWorkspace { .. } | Request::MoveToWorkspace { .. } | Request::BindShortcuts { .. } | Request::UnbindShortcuts { .. } => Some(Capability::Ui),
             Request::SetOutput { .. } => Some(Capability::System),
             Request::Capture { .. } | Request::PickRegion { .. } => Some(Capability::Capture),
@@ -818,9 +817,8 @@ impl Request {
             Request::Capture { .. } | Request::PickRegion { .. } | Request::Input { .. } | Request::PointerPosition | Request::HoldInput | Request::ReleaseInput => false,
             Request::ReloadConfig | Request::Lock | Request::Logout | Request::Unlock | Request::ListWorkspaces | Request::SwitchWorkspace { .. } | Request::MoveToWorkspace { .. } | Request::SetOutput { .. } => false,
             Request::Subscribe | Request::MintGrant { .. } | Request::RevokeGrant { .. } | Request::OpenChannel { .. } | Request::OpenWayland | Request::OpenServices { .. } | Request::BindShortcuts { .. } | Request::UnbindShortcuts { .. } => false,
-            Request::OpenSecretPrompt { .. } | Request::TakeSecretRequest => false,
-            Request::OpenSealedPrompt { .. } | Request::TakeSealedRequest => false,
             Request::OpenSecretPrompt { .. } | Request::TakeSecretRequest | Request::SecretFillTarget { .. } => false,
+            Request::OpenSealedPrompt { .. } | Request::TakeSealedRequest => false,
             Request::ClipboardSerial | Request::ClipboardSnapshot | Request::ClipboardSet { .. } | Request::ClipboardTaken { .. } | Request::ClipboardText | Request::LaunchToken => false,
             Request::CreateSpace { .. } | Request::DestroySpace { .. } | Request::ControlSpace { .. } | Request::ParkSession { .. } | Request::ListSpaces | Request::Launch { .. } | Request::SpaceOfProcess { .. } | Request::SpaceBusy => false,
         }
@@ -845,9 +843,8 @@ impl Request {
             Request::PickRegion { .. } => false,
             Request::ReloadConfig | Request::Lock | Request::Logout | Request::Unlock | Request::MintGrant { .. } | Request::RevokeGrant { .. } | Request::LaunchToken => false,
             Request::SpaceOfProcess { .. } | Request::SpaceReadiness | Request::OpenChannel { .. } | Request::OpenWayland | Request::OpenServices { .. } => false,
-            Request::OpenSecretPrompt { .. } | Request::TakeSecretRequest => false,
-            Request::OpenSealedPrompt { .. } | Request::TakeSealedRequest => false,
             Request::OpenSecretPrompt { .. } | Request::TakeSecretRequest | Request::SecretFillTarget { .. } => false,
+            Request::OpenSealedPrompt { .. } | Request::TakeSealedRequest => false,
             // #EDE-266: the person's hand on a space, never the space's own.
             Request::ControlSpace { .. } | Request::ParkSession { .. } => false,
         }

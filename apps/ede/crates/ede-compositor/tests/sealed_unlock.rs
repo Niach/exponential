@@ -178,9 +178,9 @@ fn the_password_typed_into_the_real_lock_client_unlocks() {
         app.state.keys == [A - 8]
     });
 
-    // #ERR-29: the lock client reports through ede-observability now. A
-    // lock that cannot start because of its error reporting is worse than
-    // no report: it locks and unlocks with reporting off; on, with a
+    // #ERR-29: a lock that cannot start because of its error reporting is
+    // worse than no report. #EDE-322: the lock reports nothing at all now;
+    // it locks and unlocks with reporting off; "on", with a
     // server that takes the connection and never answers (a crash report
     // of an earlier launch waiting to go); and on, with the crash monitor
     // unable to start. A start that waited on any of it would take the
@@ -231,19 +231,14 @@ fn the_password_typed_into_the_real_lock_client_unlocks() {
         let took = started.elapsed();
         assert!(took < Duration::from_secs(10), "{case}: the lock waited on its error reporting ({took:?})");
         assert!(is_locked(&h), "{case}");
-        if reports {
-            // The report did try to go: the never-answering server was
-            // called. #EDE-188: it goes out in the background, so the call
-            // is waited for while this lock is up (a single look after the
-            // cases missed it on a busy runner); the unlock below then runs
-            // with the report hanging on the server.
-            wait(&format!("{case}: reporting was on, the server was never called"), || match tarpit.accept() {
-                Ok((call, _)) => {
-                    calls.push(call);
-                    true
-                }
-                Err(_) => false,
-            });
+        // #EDE-322: the lock reports nothing, whatever its environment
+        // (argv's here) says: no crash monitor, no Sentry. Even with a
+        // report of an earlier launch waiting, the server is never called.
+        let _ = reports;
+        std::thread::sleep(Duration::from_millis(1500));
+        if let Ok((call, _)) = tarpit.accept() {
+            calls.push(call);
+            panic!("{case}: the lock called the error reporting server");
         }
         type_keys(&h, &[A, S, D, F, ENTER]);
         wait(&format!("{case}: the right password did not unlock"), || !is_locked(&h));

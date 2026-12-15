@@ -9,7 +9,7 @@
 //! channel. A copy of the binary started any other way gets `forbidden`
 //! there and shows nothing.
 //!
-//! The frames ([`crate::secret::write_frame`]): the asker writes one
+//! The frames ([`write_frame`]): the asker writes one
 //! request, the prompt answers with one frame, then ends.
 //!
 //! - **Consent** ([`SealedPrompt::Consent`]): a [`Consent`] (JSON); the
@@ -28,7 +28,46 @@ use std::{
 
 use serde::{Deserialize, Serialize};
 
-pub use crate::secret::{read_frame, write_frame, write_json};
+/// The largest frame either side reads or writes.
+pub const MAX_FRAME: usize = 1 << 20;
+
+/// One frame: its length (u32, little-endian), then its bytes. The copy
+/// made for it is zeroed after the write.
+pub fn write_frame(w: &mut impl Write, bytes: &[u8]) -> std::io::Result<()> {
+    if bytes.len() > MAX_FRAME {
+        return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "frame too large"));
+    }
+    let mut frame = Vec::with_capacity(4 + bytes.len());
+    frame.extend_from_slice(&(bytes.len() as u32).to_le_bytes());
+    frame.extend_from_slice(bytes);
+    let written = w.write_all(&frame);
+    frame.fill(0);
+    written
+}
+
+/// The next frame; `Ok(None)` = the other side closed between frames.
+pub fn read_frame(r: &mut impl Read) -> std::io::Result<Option<Vec<u8>>> {
+    let mut len = [0u8; 4];
+    let mut got = 0;
+    while got < 4 {
+        match r.read(&mut len[got..])? {
+            0 if got == 0 => return Ok(None),
+            0 => return Err(std::io::ErrorKind::UnexpectedEof.into()),
+            n => got += n,
+        }
+    }
+    let len = u32::from_le_bytes(len) as usize;
+    if len > MAX_FRAME {
+        return Err(std::io::Error::new(std::io::ErrorKind::InvalidData, "frame too large"));
+    }
+    let mut buf = vec![0; len];
+    r.read_exact(&mut buf)?;
+    Ok(Some(buf))
+}
+
+pub fn write_json(w: &mut impl Write, value: &impl Serialize) -> std::io::Result<()> {
+    write_frame(w, &serde_json::to_vec(value).map_err(std::io::Error::other)?)
+}
 
 /// The session name of the channel the compositor starts a prompt with.
 pub const PROMPT_SESSION: &str = "exponential-sealed-prompt";

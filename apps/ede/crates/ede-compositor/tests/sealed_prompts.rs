@@ -279,6 +279,15 @@ struct Rig {
     bin: String,
 }
 
+/// A failed prompt test shows what the prompts wrote to their stderr.
+impl Drop for Rig {
+    fn drop(&mut self) {
+        if std::thread::panicking() {
+            eprintln!("the prompts' stderr:\n{}", std::fs::read_to_string(self.dir.path().join("log")).unwrap_or_default());
+        }
+    }
+}
+
 fn rig(a11y_address: Option<&str>) -> Rig {
     let _ = tracing_subscriber::fmt().with_test_writer().with_env_filter("warn").try_init();
     let bin = std::env::var("EDE_SEALED_BIN").expect("EDE_SEALED_BIN");
@@ -299,7 +308,12 @@ fn rig(a11y_address: Option<&str>) -> Rig {
     config.keyboard.layout = "us".into();
     let h = Harness::start(config, &[(1280, 800)]);
     h.with(|ede| ede.listen().map(|_| ())).unwrap();
-    let b = bin.clone();
+    // The prompt's stderr (its journal stream) into `<dir>/log`, shown when
+    // a test fails.
+    let wrapper = dir.path().join("exponential-sealed");
+    std::fs::write(&wrapper, format!("#!/bin/sh\nexec '{bin}' \"$@\" 2>>'{}'\n", dir.path().join("log").display())).unwrap();
+    std::fs::set_permissions(&wrapper, <std::fs::Permissions as std::os::unix::fs::PermissionsExt>::from_mode(0o755)).unwrap();
+    let b = wrapper.to_string_lossy().into_owned();
     h.with(move |ede| ede.prompts.binary = Some(b));
     let mut app = Session::connect(h.connect());
     app.keyboard();
@@ -546,6 +560,8 @@ fn the_consent_prompt_answers_only_the_persons_own_hand() {
     let answer = ask_consent(&r.h);
     let now = settled(&r.h);
     let bounds = card(&r.before, &now);
+    // Armed (700 ms after its first frame) by the time the person clicks.
+    std::thread::sleep(Duration::from_millis(800));
     click(&r.h, inside(bounds), last_button(&now, bounds));
     assert_eq!(answer.recv_timeout(Duration::from_secs(10)).expect("the person's click never answered"), true);
     wait("the prompt stayed after its answer", || layers(&r.h) == 0);

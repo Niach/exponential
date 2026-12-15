@@ -436,9 +436,19 @@ press and set-value requests are dropped (`gpui-pre-linux`'s
 `refuse_accessibility_actions`). A prompt answered by typing a password
 (the lock, polkit, the secret password prompt) works from the keyboard
 alone: type, Enter. A prompt answered by a press alone (consent, the share
-chooser, the secret approval) takes the person's click: Enter, Space and
-Tab reach nothing, Escape refuses. `RUST_LOG` of the environment changes
-none of their log lines, and the lock and polkit write no crash dumps:
+chooser, the secret approval) takes the person's click into the card, or
+their own keyboard: nothing is focused when it appears; once it is armed
+(700 ms after it showed) their Tab and Shift+Tab move the focus (Deny
+before Allow; the read-only tree says which button is focused) and Enter
+presses the focused button; Space never does, Escape refuses. Only the
+person's hardware reaches it (never the accessibility bus, the bindings
+path or a virtual device, below): someone whose only keyboard is virtual
+still needs the pointer there. Every one starts with an allow-listed
+environment (`LANG`, `LC_ALL`, `LC_CTYPE`, `XDG_RUNTIME_DIR`, the Vulkan
+pins, the display and the session bus for the read-only tree; the lock
+its pinned clock, polkit its logind session): `RUST_LOG`, crash
+reporting's DSN, `LD_*` and the person's configuration reach none, their
+log filter is fixed in code, and the lock and polkit write no crash dumps:
 
 - **Lock** (`exponential-sealed lock`): with no `[lock] command` the compositor
   starts it on Super+L, idle, suspend, `loginctl lock-session` and the
@@ -489,7 +499,8 @@ none of their log lines, and the lock and polkit write no crash dumps:
   from a root principal holding the shell's grant (the shell's edits), and
   hands the asker its end of a socket pair: the request is a
   `ede_protocol::prompt::Consent` frame, the answer `allow` or `deny`.
-  Allow counts only right after the person's click; Escape denies. The share chooser
+  Allow counts only once armed, and only from the person's click into the
+  card or their Enter on a focus their own Tab moved; Escape denies. The share chooser
   (`share`) is raised the same way by the portal (`"prompt": "share"`); a
   `[screencast] chooser` of the person's runs as their command, unsealed.
 - **Secret prompts** (`exponential-sealed secret`, #EDE-316; `sealed/secret.json`,
@@ -517,7 +528,8 @@ none of their log lines, and the lock and polkit write no crash dumps:
     starts `exponential-sealed secret` itself, from an absolute path only
     (next to the compositor or `/usr/bin`, never `PATH`), with an
     allow-listed environment (`LANG`, `LC_ALL`, `LC_CTYPE`,
-    `XDG_RUNTIME_DIR`, the Vulkan pins, the display), a channel of its own
+    `XDG_RUNTIME_DIR`, the Vulkan pins, the display, the session bus for
+    its read-only tree), a channel of its own
     (fd 3) and a Wayland connection it made (fd 4): its surfaces are sealed
     by construction.
   - **Who reads the answer**: the asker alone. The compositor makes a
