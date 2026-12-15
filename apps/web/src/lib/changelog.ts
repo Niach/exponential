@@ -25,6 +25,17 @@ export interface ChangelogEntry {
 // Newest first.
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: `2026-12-15-decision-cards-code-blocks`,
+    date: `2026-12-15`,
+    title: `Needs you as decision cards, code blocks that scroll, and design systems in the sidebar`,
+    summary: `Android 0.14.181 and iOS 0.14.159 (after App Store review): Needs you is a column of decision cards you answer in place, code blocks in chat scroll sideways with a copy button, design systems sit in the sidebar, and Android uses much less memory on large accounts.`,
+    body: `- **Needs you**: a column of decision cards you answer in place, also in the phone widgets.
+- **Code in chat**: a long command in a code block scrolls sideways instead of being cut off, and every code block has a copy button, on every platform.
+- **Design systems**: design systems sit in the sidebar's team tree and in the New list.
+- **Android memory**: Android keeps one copy of a large account's chats in memory, so it no longer runs out.
+- **Renames on phones**: owners can rename a team's address, a board's address and its issue prefix; old links keep working.`,
+  },
+  {
     id: `2026-12-15-renames-reconnect`,
     date: `2026-12-15`,
     title: `Rename teams and boards, and devices that stay connected`,
