@@ -92,7 +92,7 @@ const FETCH_TIMEOUT: Duration = Duration::from_secs(10);
 /// `agentAccounts[].profiles` (`MAX_AGENT_PROFILES` in
 /// `packages/db-schema/src/schema.ts`), or a row nobody can read would cost
 /// a request.
-pub const MAX_USAGE_PROFILES: usize = 12;
+pub const MAX_USAGE_PROFILES: usize = eagent::accounts::MAX_USAGE_PROFILES;
 
 /// EXP-808 — the stagger window for the NON-ACTIVE profiles.
 ///
@@ -600,68 +600,14 @@ pub fn profile_usage_snapshot(
     agent: CodingAgent,
     data_dir: &Path,
 ) -> Vec<crate::account_rotation::ProfileUsage> {
-    use crate::account_rotation::{ProfileUsage, UsageWindows, Window};
-    let cache = usage_cache::load(data_dir);
-    monitored_profiles(data_dir, agent)
-        .into_iter()
-        .map(|profile| {
-            let entry = cache.get(&usage_cache::entry_key(agent.id(), &profile.id));
-            let account = entry.and_then(|entry| entry.account.as_ref());
-            // EXP-1626: a PERSISTED login (a valid token) is usable whatever
-            // its browser login's cache row says — runs spend the token, so
-            // a dead refresh grant never takes it out of the rotation.
-            let persisted = holds_valid_token(data_dir, agent, &profile.id);
-            let health = match persisted {
-                true => crate::agent_accounts::Health::Ok,
-                false => entry
-                    .and_then(|entry| entry.health.as_deref())
-                    .map(crate::agent_accounts::Health::parse)
-                    .unwrap_or(crate::agent_accounts::Health::Unknown),
-            };
-            let signed_in = persisted
-                || account.map(|account| account.signed_in).unwrap_or(
-                    health == crate::agent_accounts::Health::Ok,
-                );
-            let mut windows = UsageWindows::default();
-            if let Some(usage) = entry.and_then(|entry| entry.usage.as_ref()) {
-                for window in &usage.windows {
-                    let parsed = Window {
-                        percent: window.percent,
-                        resets_at: window
-                            .resets_at
-                            .as_deref()
-                            .and_then(crate::agent_accounts::unix_millis_from_iso),
-                    };
-                    match window.key.as_str() {
-                        "session" => windows.session = Some(parsed),
-                        "weekly" => windows.weekly = Some(parsed),
-                        key => {
-                            if let Some(alias) = key.strip_prefix("model:") {
-                                windows.model.insert(alias.to_string(), parsed);
-                            }
-                        }
-                    }
-                }
-            }
-            // `accountName`: the email the login last answered with, else
-            // its plan (a signed-out login's cache row may name nobody).
-            let email = account
-                .and_then(|account| account.email.clone())
-                .or_else(|| crate::agent_profiles::known_email(data_dir, agent, &profile.id));
-            let name = crate::agent_accounts::account_name(
-                email.as_deref(),
-                account.and_then(|account| account.plan.as_deref()),
-            );
-            ProfileUsage {
-                profile_id: profile.id,
-                agent,
-                signed_in,
-                health,
-                windows,
-                name,
-            }
-        })
-        .collect()
+    // #EXP-2806: one reader for every host (eagent::accounts): the machine's
+    // logins, this host's cache.
+    eagent::accounts::usage_snapshot(
+        &runner_core::backends::machine_dir(data_dir),
+        data_dir,
+        agent,
+        MAX_USAGE_PROFILES,
+    )
 }
 
 /// #FEED-211 — ONE pass at a time per process. The beat's pass and a forced
@@ -1496,12 +1442,7 @@ fn monitored_profiles(
     data_dir: &Path,
     agent: CodingAgent,
 ) -> Vec<crate::agent_profiles::AgentProfile> {
-    let active = crate::agent_profiles::active_profile(data_dir, agent);
-    let mut profiles = crate::agent_profiles::list(data_dir, agent);
-    // Stable: the active login first, the rest in list order.
-    profiles.sort_by_key(|profile| Some(&profile.id) != active.as_ref());
-    profiles.truncate(MAX_USAGE_PROFILES);
-    profiles
+    eagent::accounts::monitored(&runner_core::backends::machine_dir(data_dir), agent, MAX_USAGE_PROFILES)
 }
 
 /// EXP-849 — the logins (`agent:profile` cache keys) some recorded run on this

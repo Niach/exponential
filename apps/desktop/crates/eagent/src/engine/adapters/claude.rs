@@ -1386,6 +1386,16 @@ fn launch_dir(spec: &LaunchSpec) -> PathBuf {
         .unwrap_or_else(|| std::env::temp_dir().join("exponential-launch").join(std::process::id().to_string()))
 }
 
+/// #EXP-2806: a run on a login of the account store, in the home folder: the
+/// CLI would take `~/.claude/settings.json`, the settings of the CLI's OWN
+/// login, for the PROJECT's and apply their `env` over the picked login's (on
+/// mint a proxy that no longer runs: every request refused). Only the login's
+/// own settings count there; anywhere else the project's do too.
+fn setting_sources(account: &str, cwd: &Path, home: Option<&Path>) -> Option<&'static str> {
+    let same = |home: &Path| cwd == home || matches!((cwd.canonicalize(), home.canonicalize()), (Ok(a), Ok(b)) if a == b);
+    (!account.trim().is_empty() && home.is_some_and(same)).then_some("user")
+}
+
 /// The argv of one claude spawn. #FEED-308: the texts that grow (the system
 /// prompt append, the MCP document) are written to [`launch_dir`] and named
 /// by path, on every platform: on argv they crossed Windows' 32,767
@@ -1452,6 +1462,7 @@ fn launch_argv(spec: &LaunchSpec, picks: &LaunchPicks<'_>) -> std::io::Result<Ve
         strict_mcp_config: mcp.is_some()
             && (spec.aside || !matches!(spec.mcp, crate::mcp::AgentMcp::ServersOnly)),
         settings: spec.reaper_settings_path.as_deref(),
+        setting_sources: setting_sources(&spec.options.account_profile, &spec.cwd, dirs::home_dir().as_deref()),
         add_dirs: &[],
         // #EXP-1658: the session's team skills (unprefixed).
         skills_dir: spec.skills_dir.as_deref(),

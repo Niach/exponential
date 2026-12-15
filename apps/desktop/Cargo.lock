@@ -2979,6 +2979,7 @@ version = "0.2.0"
 dependencies = [
  "agent-client-protocol",
  "bytes",
+ "chrono",
  "dirs 6.0.0",
  "ecore",
  "exp-http",
