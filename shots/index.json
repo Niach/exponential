@@ -2213,8 +2213,8 @@
         "file": "shots/device/desktop.webp",
         "width": 1800,
         "height": 1125,
-        "bytes": 40734,
-        "sha256": "9c8cfbc453e6d731af50f25bc8ee9dad9801150cf72935e069d1b351af469c01"
+        "bytes": 53840,
+        "sha256": "34315595b37d1540fdd5f90ab347152b66bdc2c5a6c2069f787a18a806c14d00"
       },
       "web": {
         "file": "shots/device/web.webp",
