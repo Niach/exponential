@@ -30,7 +30,7 @@ use domain::session_tree::SessionChatRow;
 use crate::decision_card::ListEntry;
 use crate::icons::registry;
 use crate::markdown::ImageCache;
-use crate::navigation::{nav_for_window, Navigation};
+use crate::navigation::nav_for_window;
 use crate::user_avatar::RowTeam;
 
 /// The page's reading column (the Chats page's, web `max-w-3xl`).
@@ -422,7 +422,6 @@ pub(crate) fn needs_you_list(entries: Vec<Entry>, images: &Entity<ImageCache>, w
 
 /// THE page in the content card (no header, wide).
 pub struct NeedsYouView {
-    nav: Entity<Navigation>,
     scroll: ScrollHandle,
     /// #EXP-1950: the installs waiting for approval, or this install waiting.
     install_trust: Entity<crate::install_approval::InstallTrustSurface>,
@@ -441,7 +440,7 @@ impl NeedsYouView {
         let transport = crate::queries::attachment_transport(cx);
         let images = gpui::AppContext::new(cx, |_| ImageCache::new(transport));
         subscriptions.push(cx.observe(&images, |_, _, cx| cx.notify()));
-        Self { nav, scroll: ScrollHandle::new(), install_trust, images, _subscriptions: subscriptions }
+        Self { scroll: ScrollHandle::new(), install_trust, images, _subscriptions: subscriptions }
     }
 }
 
