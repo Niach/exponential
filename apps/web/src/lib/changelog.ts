@@ -25,6 +25,15 @@ export interface ChangelogEntry {
 // Newest first.
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: `2026-12-15-android-memory`,
+    date: `2026-12-15`,
+    title: `Android uses about half the memory on large accounts`,
+    summary: `Android 0.14.182: large accounts use about half the memory, so the app no longer runs out, and chat previews take two lines.`,
+    body: `- **Android memory**: the Chats list keeps one copy of each preview, and long issue descriptions are cut for lists, so a large account uses about half the memory.
+- **Chat previews**: previews in Chats take two lines.
+- **Crash reports**: out-of-memory crashes are easier to trace.`,
+  },
+  {
     id: `2026-12-15-decision-cards-code-blocks`,
     date: `2026-12-15`,
     title: `Needs you as decision cards, code blocks that scroll, and design systems in the sidebar`,
