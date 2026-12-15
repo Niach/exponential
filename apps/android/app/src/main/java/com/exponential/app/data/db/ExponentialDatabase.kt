@@ -186,6 +186,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
     // v151 (#EXP-2696): composer_drafts.state (the New composer's restorable
     //      state, jsonb as text), AutoMigration 150 -> 151; only the
     //      composer_drafts shape refetches ([RefetchComposerDrafts]).
+    // v152 (#EXP-2767): boards.previous_slugs + previous_prefixes (a renamed
+    //      board's old slugs and prefixes, so old links and `#OLD-n` still
+    //      resolve), AutoMigration 151 -> 152; only the boards shape
+    //      refetches ([RefetchBoards]).
     version = ROOM_SCHEMA_VERSION,
     exportSchema = true,
     autoMigrations = [
@@ -197,6 +201,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         AutoMigration(from = 148, to = 149, spec = DropUnsyncedColumns::class),
         AutoMigration(from = 149, to = 150, spec = RefetchCiRuns::class),
         AutoMigration(from = 150, to = 151, spec = RefetchComposerDrafts::class),
+        AutoMigration(from = 151, to = 152, spec = RefetchBoards::class),
     ],
 )
 @TypeConverters(StringListConverters::class)
@@ -265,6 +270,16 @@ class RefetchTeams : AutoMigrationSpec {
         db.execSQL(
             "UPDATE `electric_offsets` SET `handle` = '', `offset` = '-1', `is_live` = 0, " +
                 "`needs_refetch` = 1 WHERE `shape` = 'teams'",
+        )
+    }
+}
+
+/** v152 (#EXP-2767): the boards shape refetches so rows re-arrive with `previous_slugs` + `previous_prefixes`. */
+class RefetchBoards : AutoMigrationSpec {
+    override fun onPostMigrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "UPDATE `electric_offsets` SET `handle` = '', `offset` = '-1', `is_live` = 0, " +
+                "`needs_refetch` = 1 WHERE `shape` = 'boards'",
         )
     }
 }

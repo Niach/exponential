@@ -1636,3 +1636,48 @@ BEGIN
       FOR EACH ROW EXECUTE FUNCTION teams_previous_slugs();
   END IF;
 END $$;
+
+-- #EXP-2767 (renames.json): a board's slug or prefix change keeps the old
+-- one in `previous_slugs` / `previous_prefixes` (old `/boards/<slug>` links
+-- and `<PREFIX>-<n>` identifiers keep resolving), from any writer, a hand
+-- SQL edit included; renaming back drops it from the list. A prefix change
+-- rewrites every issue of the board to `<NEW>-<number>` (AFTER, so the new
+-- prefix is visible to the generate_issue_number trigger's later inserts).
+CREATE OR REPLACE FUNCTION boards_previous_names() RETURNS trigger AS $$
+BEGIN
+  IF NEW.slug IS DISTINCT FROM OLD.slug THEN
+    NEW.previous_slugs := array_remove(COALESCE(NEW.previous_slugs, '{}'::text[]), NEW.slug);
+    IF NOT (OLD.slug = ANY(NEW.previous_slugs)) THEN
+      NEW.previous_slugs := array_append(NEW.previous_slugs, OLD.slug);
+    END IF;
+  END IF;
+  IF NEW.prefix IS DISTINCT FROM OLD.prefix THEN
+    NEW.previous_prefixes := array_remove(COALESCE(NEW.previous_prefixes, '{}'::text[]), NEW.prefix);
+    IF NOT (OLD.prefix = ANY(NEW.previous_prefixes)) THEN
+      NEW.previous_prefixes := array_append(NEW.previous_prefixes, OLD.prefix);
+    END IF;
+  END IF;
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+CREATE OR REPLACE FUNCTION boards_reidentify_issues() RETURNS trigger AS $$
+BEGIN
+  IF NEW.prefix IS DISTINCT FROM OLD.prefix THEN
+    UPDATE issues SET identifier = NEW.prefix || '-' || number
+    WHERE board_id = NEW.id AND identifier IS DISTINCT FROM NEW.prefix || '-' || number;
+  END IF;
+  RETURN NULL;
+END;
+$$ LANGUAGE plpgsql;
+DO $$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_name = 'boards' AND column_name = 'previous_prefixes'
+  ) THEN
+    CREATE OR REPLACE TRIGGER boards_previous_names BEFORE UPDATE OF slug, prefix ON boards
+      FOR EACH ROW EXECUTE FUNCTION boards_previous_names();
+    CREATE OR REPLACE TRIGGER boards_reidentify_issues AFTER UPDATE OF prefix ON boards
+      FOR EACH ROW EXECUTE FUNCTION boards_reidentify_issues();
+  END IF;
+END $$;

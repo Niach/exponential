@@ -245,6 +245,9 @@ public enum InlineRefs {
         public var pull: (RepoPage.LinkRepo, Int) -> Pull? = { _, _ in nil }
         public var ciRun: (String) -> CiRunRef? = { _ in nil }
         public var ciJob: (String) -> CiJobRef? = { _ in nil }
+        /// #EXP-2767: the team's boards' prefixes, current and previous
+        /// (renames.json `currentIdentifier`); nil = no aliases.
+        public var boardPrefixes: (() -> [Renames.PrefixHolder])?
 
         public init() {}
     }
@@ -278,7 +281,13 @@ public enum InlineRefs {
     private static func trimmed(_ s: String) -> String { s.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     private static func issueChip(_ world: World, _ identifier: String) -> Chip? {
-        guard let issue = world.issue(identifier.uppercased()) else { return nil }
+        let upper = identifier.uppercased()
+        var found = world.issue(upper)
+        if found == nil, let prefixes = world.boardPrefixes {
+            let current = Renames.currentIdentifier(upper, boards: prefixes())
+            if current != upper { found = world.issue(current) }
+        }
+        guard let issue = found else { return nil }
         let title = trimmed(issue.title)
         return title.isEmpty
             ? Chip(kind: .issue, label: issue.identifier, icon: Kinds.issueIcon)

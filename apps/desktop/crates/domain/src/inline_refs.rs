@@ -322,6 +322,11 @@ pub trait InlineRefWorld {
     fn board(&self, _slug: &str) -> Option<String> {
         None
     }
+    /// #EXP-2767: the team's boards' `(prefix, previous prefixes)`
+    /// (renames.json `current_identifier`); empty = no aliases.
+    fn board_prefixes(&self) -> Vec<(String, Vec<String>)> {
+        Vec::new()
+    }
     fn agent(&self, _id: &str) -> Option<String> {
         None
     }
@@ -373,7 +378,13 @@ pub fn ci_look(status: CiRunStatus) -> (&'static str, InlineChipTone) {
 }
 
 fn issue_chip(world: &dyn InlineRefWorld, identifier: &str) -> Option<InlineChip> {
-    let (identifier, title) = world.issue(&identifier.to_uppercase())?;
+    let upper = identifier.to_uppercase();
+    let (identifier, title) = world.issue(&upper).or_else(|| {
+        let prefixes = world.board_prefixes();
+        let boards: Vec<(&str, &[String])> = prefixes.iter().map(|(prefix, previous)| (prefix.as_str(), previous.as_slice())).collect();
+        let current = crate::renames::current_identifier(&upper, &boards);
+        (current != upper).then(|| world.issue(&current)).flatten()
+    })?;
     let title = title.trim();
     Some(if title.is_empty() {
         InlineChip { kind: InlineChipKind::Issue, label: identifier, icon: Some(ISSUE_ICON), ident: None, tone: None }
@@ -681,6 +692,19 @@ mod tests {
         }
         fn board(&self, slug: &str) -> Option<String> {
             self.0["boards"][slug].as_str().map(str::to_string)
+        }
+        fn board_prefixes(&self) -> Vec<(String, Vec<String>)> {
+            self.0["boardPrefixes"]
+                .as_array()
+                .map(|list| {
+                    list.iter()
+                        .map(|b| {
+                            let previous = b["previousPrefixes"].as_array().map(|p| p.iter().filter_map(|v| v.as_str().map(str::to_string)).collect()).unwrap_or_default();
+                            (b["prefix"].as_str().unwrap_or_default().to_string(), previous)
+                        })
+                        .collect()
+                })
+                .unwrap_or_default()
         }
         fn agent(&self, id: &str) -> Option<String> {
             self.0["agents"][id].as_str().map(str::to_string)

@@ -381,6 +381,14 @@
           "type": "varchar(4)",
           "nullable": false
         },
+        "previous_slugs": {
+          "type": "text[]",
+          "nullable": false
+        },
+        "previous_prefixes": {
+          "type": "text[]",
+          "nullable": false
+        },
         "color": {
           "type": "varchar(7)",
           "nullable": false

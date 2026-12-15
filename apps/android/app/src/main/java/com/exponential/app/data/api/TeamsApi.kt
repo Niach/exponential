@@ -61,6 +61,8 @@ data class UpdateTeamInput(
     /** #EXP-1710: contract teamMergeMode (`auto` | `approval`). */
     val mergeMode: String? = null,
     val agentPrompt: String? = null,
+    /** #EXP-2767 (renames.json): the team's URL slug; the old one stays an alias. */
+    val slug: String? = null,
 )
 
 /**

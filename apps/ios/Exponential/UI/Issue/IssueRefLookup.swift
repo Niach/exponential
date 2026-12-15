@@ -49,17 +49,41 @@ enum IssueRefLookup {
     ) async -> String? {
         guard let pool = try? db.pool(forAccountId: accountId) else { return nil }
         return (try? await pool.read { db -> String? in
+            guard let teamId = try String.fetchOne(
+                db, sql: #"SELECT "id" FROM "teams" WHERE "slug" = ? LIMIT 1"#, arguments: [teamSlug]
+            ) else { return nil }
+            return try issueId(identifier.uppercased(), teamId: teamId, db: db)
+        }) ?? nil
+    }
+
+    /// The team's issue an identifier names: as written, else (#EXP-2767,
+    /// renames.json `currentIdentifier`) under the current prefix of the
+    /// team's board that held its prefix before.
+    private static func issueId(_ upper: String, teamId: String, db: Database) throws -> String? {
+        try aliased(upper, teamId: teamId, db: db) { identifier in
             try String.fetchOne(
                 db,
                 sql: """
                 SELECT i.id FROM issues i
                 JOIN boards p ON p.id = i.board_id
-                JOIN teams w ON w.id = p.team_id
-                WHERE upper(i.identifier) = upper(?) AND w.slug = ?
+                WHERE upper(i.identifier) = ? AND p.team_id = ?
                 """,
-                arguments: [identifier, teamSlug]
+                arguments: [identifier, teamId]
             )
-        }) ?? nil
+        }
+    }
+
+    /// #EXP-2767 (renames.json): `find` by the identifier, then by its
+    /// `currentIdentifier` over the boards of `teamId` when that differs.
+    static func aliased<T>(
+        _ upper: String, teamId: String, db: Database, find: (String) throws -> T?
+    ) throws -> T? {
+        if let hit = try find(upper) { return hit }
+        let boards = try BoardEntity.filter(Column("team_id") == teamId).fetchAll(db)
+        let current = Renames.currentIdentifier(
+            upper, boards: boards.map { Renames.PrefixHolder(prefix: $0.prefix, previousPrefixes: $0.previousPrefixes) }
+        )
+        return current == upper ? nil : try find(current)
     }
 
     /// #EXP-2270 (issue-move.json OLD LINKS): the synced issue a move retired
@@ -332,15 +356,18 @@ enum IssueRefLookup {
         // team first, then sidebar order.
         var found: (row: Row, teamId: String)?
         for teamId in try menuTeams(for: scope, db: db).map(\.id) {
-            guard let row = try Row.fetchOne(
-                db,
-                sql: """
-                SELECT i.id, i.title, i.status, i.status_id FROM issues i
-                JOIN boards p ON p.id = i.board_id
-                WHERE upper(i.identifier) = ? AND p.team_id = ?
-                """,
-                arguments: [identifier, teamId]
-            ) else { continue }
+            // #EXP-2767: a previous prefix reads as its board's current one.
+            guard let row = try aliased(identifier.uppercased(), teamId: teamId, db: db, find: { ident in
+                try Row.fetchOne(
+                    db,
+                    sql: """
+                    SELECT i.id, i.identifier, i.title, i.status, i.status_id FROM issues i
+                    JOIN boards p ON p.id = i.board_id
+                    WHERE upper(i.identifier) = ? AND p.team_id = ?
+                    """,
+                    arguments: [ident, teamId]
+                )
+            }) else { continue }
             found = (row, teamId)
             break
         }
@@ -358,11 +385,18 @@ enum IssueRefLookup {
             anchor: anchor,
             team: team
         )
-        return Chip(issueId: row["id"], title: row["title"], status: status, teamId: teamId)
+        let ident: String? = row["identifier"]
+        return Chip(
+            issueId: row["id"], identifier: ident?.uppercased() ?? identifier.uppercased(), title: row["title"],
+            status: status, teamId: teamId
+        )
     }
 
     struct Chip: Equatable, Sendable {
         let issueId: String
+        /// The issue's identifier today (#EXP-2767: a ref under a previous
+        /// prefix chips under the current one).
+        let identifier: String
         let title: String
         let status: ResolvedIssueStatus
         /// The issue's own team (#EXP-2079: a chat's refs read several).

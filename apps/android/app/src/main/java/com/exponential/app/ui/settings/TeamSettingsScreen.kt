@@ -125,6 +125,8 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import com.exponential.app.domain.Renames
 import androidx.compose.ui.text.style.TextAlign
 import com.exponential.app.ui.components.FieldError
 import com.exponential.app.ui.components.GlassOAuthButton
@@ -251,10 +253,16 @@ fun TeamSettingsScreen(
     onOpenRepo: (repositoryId: String) -> Unit = {},
     /** #FEED-328: Leave team succeeded: leave the team's screens (`TeamLeave.LANDING`). */
     onLeftTeam: () -> Unit = onBack,
+    /** #EXP-2767: a Boards row opens its board's page. */
+    onOpenBoard: (boardId: String) -> Unit = {},
     viewModel: TeamSettingsViewModel = hiltViewModel(),
 ) {
     val section = viewModel.section
-    val title = section?.let { id -> SettingsNav.ROWS.firstOrNull { it.id == id }?.label } ?: "Settings"
+    val boardName = viewModel.boardId?.let { id ->
+        val state by viewModel.state.collectAsStateWithLifecycle()
+        state.boards.firstOrNull { it.id == id }?.name
+    }
+    val title = boardName ?: section?.let { id -> SettingsNav.ROWS.firstOrNull { it.id == id }?.label } ?: "Settings"
 
     PinnedScaffold(
         topBar = {
@@ -273,7 +281,7 @@ fun TeamSettingsScreen(
                 .padding(16.dp)
                 .pageEnd(),
         ) {
-            TeamSettingsBody(onDeleted = onBack, onOpenRepo = onOpenRepo, onLeftTeam = onLeftTeam, viewModel = viewModel)
+            TeamSettingsBody(onDeleted = onBack, onOpenRepo = onOpenRepo, onLeftTeam = onLeftTeam, onOpenBoard = onOpenBoard, viewModel = viewModel)
         }
     }
 }
@@ -288,6 +296,7 @@ fun TeamSettingsBody(
     onDeleted: () -> Unit,
     onOpenRepo: (repositoryId: String) -> Unit = {},
     onLeftTeam: () -> Unit = onDeleted,
+    onOpenBoard: (boardId: String) -> Unit = {},
     viewModel: TeamSettingsViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -317,15 +326,19 @@ fun TeamSettingsBody(
             verticalArrangement = settingsBodyArrangement(24.dp),
         ) {
             com.exponential.app.ui.components.SettingsPageLead()
-            val all = section == null
-            if (all || section == SettingsNav.GENERAL) TeamGeneral(state, viewModel)
-            if (all || section == SettingsNav.BOARDS) {
-                BoardsSection(state, viewModel, isOwner, onConfirm = { confirm = it })
+            val boardId = viewModel.boardId
+            // #EXP-2767: one board's page (Team › Boards › <board>).
+            if (boardId != null) state.boards.firstOrNull { it.id == boardId }?.let { BoardSettingsGeneral(it, isOwner, viewModel) }
+            val all = section == null && boardId == null
+            val shown = section.takeIf { boardId == null }
+            if (all || shown == SettingsNav.GENERAL) TeamGeneral(state, viewModel)
+            if (all || shown == SettingsNav.BOARDS) {
+                BoardsSection(state, viewModel, isOwner, onConfirm = { confirm = it }, onOpenBoard = onOpenBoard)
                 if (isOwner) PutAwayBoardsBands(viewModel)
                 DeletedIssuesBand(state, viewModel, isOwner, onConfirm = { confirm = it })
             }
-            if (all || section == SettingsNav.REPOSITORIES) RepositoriesSection(state, viewModel, isOwner, onConfirm = { confirm = it }, onOpenRepo = onOpenRepo)
-            if (all || section == SettingsNav.MEMBERS) {
+            if (all || shown == SettingsNav.REPOSITORIES) RepositoriesSection(state, viewModel, isOwner, onConfirm = { confirm = it }, onOpenRepo = onOpenRepo)
+            if (all || shown == SettingsNav.MEMBERS) {
                 MembersSection(
                     state,
                     viewModel,
@@ -334,8 +347,8 @@ fun TeamSettingsBody(
                     onRevokeInvite = viewModel::revokeInvite,
                 )
             }
-            if (all || section == SettingsNav.LABELS) LabelsSection(state, viewModel, onConfirm = { confirm = it })
-            if (all || section == SettingsNav.GENERAL) DangerZone(state, viewModel, isOwner)
+            if (all || shown == SettingsNav.LABELS) LabelsSection(state, viewModel, onConfirm = { confirm = it })
+            if (all || shown == SettingsNav.GENERAL) DangerZone(state, viewModel, isOwner)
         }
     }
 
@@ -366,6 +379,12 @@ private fun TeamGeneral(state: TeamSettingsState, viewModel: TeamSettingsViewMod
     val prompt by viewModel.prompt.collectAsStateWithLifecycle()
     val focus = LocalFocusManager.current
     var name by remember(team.id, team.name) { mutableStateOf(team.name) }
+    // #EXP-2767: the URL row's draft follows the name until typed into.
+    var slugText by remember(team.id, team.slug) { mutableStateOf(team.slug) }
+    var slugEdited by remember(team.id, team.slug) { mutableStateOf(false) }
+    val slugDraft = Renames.slugDraft(team.name, team.slug, name, slugText, slugEdited)
+    val slugSaving by viewModel.teamSlugSaving.collectAsStateWithLifecycle()
+    val slugError by viewModel.teamSlugError.collectAsStateWithLifecycle()
     val muted = MaterialTheme.colorScheme.onSurface.copy(alpha = TextEmphasis.Tertiary)
 
     Column(verticalArrangement = settingsBodyArrangement(20.dp)) {
@@ -378,9 +397,24 @@ private fun TeamGeneral(state: TeamSettingsState, viewModel: TeamSettingsViewMod
                     onValueChange = { name = it.take(255) },
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                     keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
-                    onFocusLost = { viewModel.renameTeam(name) },
+                    onFocusLost = { viewModel.renameTeam(name, slugDraft) },
                     trailing = if (nameSaving) ({ InlineStatus(InlineStatusState.Saving) }) else null,
+                    enabled = state.isOwner,
                     modifier = Modifier.testTag("team-name"),
+                )
+                // #EXP-2767 (renames.json FORM): the URL row under Name; owners only.
+                GroupDivider()
+                SlugRow(
+                    value = slugDraft,
+                    onValueChange = {
+                        slugText = it
+                        slugEdited = true
+                        viewModel.clearTeamSlugError()
+                    },
+                    onSave = { viewModel.setTeamSlug(slugDraft) },
+                    saving = slugSaving,
+                    enabled = state.isOwner,
+                    modifier = Modifier.testTag("team-slug"),
                 )
                 // #EXP-1645 (team-image.json): directly under Name; owners only.
                 GroupDivider()
@@ -406,6 +440,7 @@ private fun TeamGeneral(state: TeamSettingsState, viewModel: TeamSettingsViewMod
                     modifier = Modifier.testTag(TeamZone.TEST_ID_ROW),
                 )
             }
+            FieldError(slugError, modifier = Modifier.padding(top = 8.dp))
         }
         // #EXP-1710 (merge-train.json MODE): the merge train's ONE select
         // row (replaces Yolo mode), owners only: Automatic | After approval.
@@ -654,12 +689,105 @@ private fun DeletedIssuesBand(
     }
 }
 
+/**
+ * #EXP-2767 (renames.json): one board's page, its General band: Name, URL
+ * (the slug draft follows the name until typed into) and Prefix, each saving
+ * itself on blur and Done; owners edit, members read.
+ */
+@Composable
+private fun BoardSettingsGeneral(board: BoardEntity, isOwner: Boolean, viewModel: TeamSettingsViewModel) {
+    val focus = LocalFocusManager.current
+    val saving by viewModel.boardSaving.collectAsStateWithLifecycle()
+    val errors by viewModel.boardErrors.collectAsStateWithLifecycle()
+    var name by remember(board.id, board.name) { mutableStateOf(board.name) }
+    var slugText by remember(board.id, board.slug) { mutableStateOf(board.slug) }
+    var slugEdited by remember(board.id, board.slug) { mutableStateOf(false) }
+    val slugDraft = Renames.slugDraft(board.name, board.slug, name, slugText, slugEdited)
+    var prefix by remember(board.id, board.prefix) { mutableStateOf(board.prefix) }
+    SettingsBand(Modifier.testTag("board-settings")) {
+        SectionHeader("General") { if (saving) InlineStatus(InlineStatusState.Saving) }
+        Column(Modifier.fillMaxWidth().glassGroup()) {
+            TextFieldRow(
+                label = "Name",
+                value = name,
+                onValueChange = { name = it.take(255) },
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
+                onFocusLost = { viewModel.renameBoard(board.id, name, slugDraft) },
+                enabled = isOwner,
+                modifier = Modifier.testTag("board-settings-name"),
+            )
+            GroupDivider()
+            SlugRow(
+                value = slugDraft,
+                onValueChange = {
+                    slugText = it
+                    slugEdited = true
+                    viewModel.clearBoardSlugError()
+                },
+                onSave = { viewModel.setBoardSlug(board.id, slugDraft) },
+                enabled = isOwner,
+                modifier = Modifier.testTag("board-settings-slug"),
+            )
+            GroupDivider()
+            TextFieldRow(
+                label = Renames.Copy.PREFIX_LABEL,
+                value = prefix,
+                onValueChange = {
+                    prefix = it.uppercase().take(8)
+                    viewModel.clearBoardPrefixError()
+                },
+                keyboardOptions = KeyboardOptions(
+                    capitalization = KeyboardCapitalization.Characters,
+                    autoCorrectEnabled = false,
+                    imeAction = ImeAction.Done,
+                ),
+                keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
+                onFocusLost = { viewModel.setBoardPrefix(board.id, prefix) },
+                enabled = isOwner,
+                modifier = Modifier.testTag("board-settings-prefix"),
+            )
+        }
+        FieldError(errors.slug ?: errors.prefix, modifier = Modifier.padding(top = 8.dp))
+    }
+}
+
+/** #EXP-2767 (renames.json): THE URL row (`copy.slugLabel`), saving on blur and Done. */
+@Composable
+private fun SlugRow(
+    value: String,
+    onValueChange: (String) -> Unit,
+    onSave: () -> Unit,
+    enabled: Boolean,
+    modifier: Modifier = Modifier,
+    saving: Boolean = false,
+) {
+    val focus = LocalFocusManager.current
+    TextFieldRow(
+        label = Renames.Copy.SLUG_LABEL,
+        value = value,
+        onValueChange = { onValueChange(it.take(Renames.SLUG_MAX + 8)) },
+        keyboardOptions = KeyboardOptions(
+            capitalization = KeyboardCapitalization.None,
+            autoCorrectEnabled = false,
+            keyboardType = KeyboardType.Uri,
+            imeAction = ImeAction.Done,
+        ),
+        keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
+        onFocusLost = onSave,
+        trailing = if (saving) ({ InlineStatus(InlineStatusState.Saving) }) else null,
+        enabled = enabled,
+        modifier = modifier,
+    )
+}
+
 @Composable
 private fun BoardsSection(
     state: TeamSettingsState,
     viewModel: TeamSettingsViewModel,
     isOwner: Boolean,
     onConfirm: (SettingsConfirm) -> Unit,
+    onOpenBoard: (boardId: String) -> Unit = {},
 ) {
     var showCreateBoard by remember { mutableStateOf(false) }
     SettingsBand(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -691,7 +819,10 @@ private fun BoardsSection(
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.fillMaxWidth().flatRow().padding(horizontal = 12.dp, vertical = 8.dp),
+                modifier = Modifier.fillMaxWidth().flatRow()
+                    .clickable { onOpenBoard(board.id) }
+                    .testTag("board-settings-row")
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
             ) {
                 BoardIcon(board)
                 // EXP-698: the NAME owns the first line and the repo chip sits

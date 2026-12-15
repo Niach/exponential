@@ -132,10 +132,12 @@ export function registerAdminTools(scope: ToolScope) {
   server.registerTool(
     `exponential_teams_update`,
     {
-      description: `Update a team's name, icon, estimate scale, merge mode (auto = the merge train lands ready PRs by itself; approval = a person approves first), time zone (IANA; null = each device's; apps read dates in it), instructions (markdown every session of the team gets, replaced whole; "" clears; see teams get for the current text and byte cap) or lead Assistant (a member's Assistant id; null = none) by its UUID. Team owner only.`,
+      description: `Update a team's name, URL slug (old slug keeps redirecting; hosted repos' exp://<slug>/… follows, old remotes keep working), icon, estimate scale, merge mode (auto = the merge train lands ready PRs by itself; approval = a person approves first), time zone (IANA; null = each device's; apps read dates in it), instructions (markdown every session of the team gets, replaced whole; "" clears; see teams get for the current text and byte cap) or lead Assistant (a member's Assistant id; null = none) by its UUID. Team owner only.`,
       inputSchema: strictInput({
         id: uuidString,
         name: z.string().min(1).max(255).optional(),
+        // #EXP-2767 (renames.json; validated by teams.update).
+        slug: z.string().max(48).optional(),
         iconUrl: z.string().url().max(2048).nullable().optional(),
         estimationType: z.enum(issueEstimationValues).optional(),
         // EXP-1709 (merge-train.json MODE).
