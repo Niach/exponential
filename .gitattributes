@@ -7,3 +7,7 @@ apps/desktop/crates/eui-core/CHANGELOG.md merge=union
 apps/desktop/crates/eui-gpui/CHANGELOG.md merge=union
 apps/desktop/crates/exponential-ui-ffi/CHANGELOG.md merge=union
 packages/exponential-ui*/CHANGELOG.md merge=union
+
+# EXP-2784: provider packages are content addressed (every asset's blake3 is
+# in package.json); a CRLF checkout on Windows would break the hashes.
+samples/providers/** -text

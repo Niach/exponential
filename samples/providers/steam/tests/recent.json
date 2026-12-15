@@ -1,0 +1,47 @@
+{
+  "op": "recentlyPlayed",
+  "args": {
+    "count": 2
+  },
+  "files": {
+    "steamRoot": {
+      "config/loginusers.vdf": "\"users\"\n{\n\t\"76561190000000009\"\n\t{\n\t\t\"AccountName\"\t\t\"synthetic_other\"\n\t\t\"PersonaName\"\t\t\"Other Synthetic\"\n\t\t\"MostRecent\"\t\t\"0\"\n\t}\n\t\"76561190000000001\"\n\t{\n\t\t\"AccountName\"\t\t\"synthetic_player\"\n\t\t\"PersonaName\"\t\t\"Synthetic Player\"\n\t\t\"MostRecent\"\t\t\"1\"\n\t}\n}\n"
+    }
+  },
+  "secrets": {
+    "steamApiKey": "synthetic-test-key-0000"
+  },
+  "net": [
+    {
+      "request": {
+        "url": "https://api.steampowered.com/IPlayerService/GetRecentlyPlayedGames/v1/?steamid=76561190000000001&count=2&key=synthetic-test-key-0000&format=json"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "response": {
+            "total_count": 1,
+            "games": [
+              {
+                "appid": 10,
+                "name": "Alpha Quest",
+                "playtime_2weeks": 60,
+                "playtime_forever": 1234
+              }
+            ]
+          }
+        }
+      }
+    }
+  ],
+  "expect": {
+    "ok": [
+      {
+        "appId": 10,
+        "name": "Alpha Quest",
+        "playtimeTwoWeeksMinutes": 60,
+        "playtimeMinutes": 1234
+      }
+    ]
+  }
+}

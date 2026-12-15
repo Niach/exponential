@@ -415,15 +415,21 @@ export interface TrainRunResult {
   failing: number[]
 }
 
-/** One batch through the train against a red oracle: a run is red when it
- *  contains a culprit, or while `flaky` runs are left (a flake). A red batch
- *  is re-run ONCE; still red = bisect by units (left = the first
- *  ceil(n/2) units): each half is tested on the base as it is then (a
- *  landed left half moves it); a green half lands; a red half of one unit
- *  is failing (no re-run); a red half of more units bisects again. A batch
- *  of ONE unit red twice = failing. Units of a half land together.
- *  #EXP-2580: a red on drift alone (`pipeline.drift`) is never re-run: its
- *  units run one per run in queue order, a lone one is failing at once. */
+/** One batch through the train against a red oracle: an attempt is red
+ *  when the run contains a culprit, or while `flaky` attempts are left (a
+ *  flake). `runs` = every composition CI tested, in order. A red run first
+ *  retries its failed jobs ONCE on the same head (`pipeline.retry`; not a
+ *  new composition, so not a new entry of `runs`), except on drift and,
+ *  with `failFast`, a split run (more than one unit, or any run after the
+ *  first). Still red: a lone unit is failing; more units never run as the
+ *  same composition again (#EXP-2787): when `suspects` (the units touching
+ *  the failing checks' paths) are some but not all of them, the rest run
+ *  first, then the suspects; else bisect by units (left = the first
+ *  ceil(n/2) units). Each follow-up run is tested on the base as it is
+ *  then (a landed run moves it); a green run lands its units together; a
+ *  red one decides the same way. #EXP-2580: a red on drift alone is never
+ *  retried: its units run one per run in queue order, a lone one is
+ *  failing at once. */
 export function trainRun(input: {
   batch: number[][]
   culprits: number[]
@@ -432,17 +438,21 @@ export function trainRun(input: {
    *  one run with a, or after a landed (`landedBefore`: landed earlier). */
   drift?: number[]
   landedBefore?: number[]
+  /** #EXP-2787 (`pipeline.failFast`): the base fails fast. */
+  failFast?: boolean
+  /** #EXP-2787 (`pipeline.failFast.suspects`): the PRs whose diff touches
+   *  what the red checks build. */
+  suspects?: number[]
 }): TrainRunResult {
   const runs: number[][] = []
   const landed: number[] = []
   const failing: number[] = []
   let flaky = input.flaky ?? 0
   const culprits = new Set(input.culprits)
+  const suspects = new Set(input.suspects ?? [])
   const [early, late] = input.drift ?? []
   const before = new Set(input.landedBefore ?? [])
-  const run = (units: number[][]): `green` | `red` | `drift` => {
-    const prs = units.flat()
-    runs.push(prs)
+  const attempt = (prs: number[]): `green` | `red` | `drift` => {
     if (flaky > 0) {
       flaky -= 1
       return `red`
@@ -451,12 +461,19 @@ export function trainRun(input: {
     const drifted = late !== undefined && prs.includes(late) && (prs.includes(early!) || landed.includes(early!) || before.has(early!))
     return drifted ? `drift` : `green`
   }
+  const run = (units: number[][], followUp: boolean): `green` | `red` | `drift` => {
+    const prs = units.flat()
+    runs.push(prs)
+    const verdict = attempt(prs)
+    const split = followUp || units.length > 1
+    return verdict === `red` && !(input.failFast && split) ? attempt(prs) : verdict
+  }
   // Drift: one unit per run, in queue order; red alone = failing.
   const singly = (units: number[][]): void => {
-    for (const unit of units) (run([unit]) === `green` ? landed : failing).push(...unit)
+    for (const unit of units) (run([unit], true) === `green` ? landed : failing).push(...unit)
   }
-  const resolve = (units: number[][]): void => {
-    const verdict = run(units)
+  const resolve = (units: number[][], followUp: boolean): void => {
+    const verdict = run(units, followUp)
     if (verdict === `green`) {
       landed.push(...units.flat())
       return
@@ -466,27 +483,17 @@ export function trainRun(input: {
       return
     }
     if (verdict === `drift`) return singly(units)
-    split(units)
-  }
-  const split = (units: number[][]): void => {
+    const suspect = units.filter((unit) => unit.some((n) => suspects.has(n)))
+    if (suspect.length > 0 && suspect.length < units.length) {
+      resolve(units.filter((unit) => !suspect.includes(unit)), true)
+      resolve(suspect, true)
+      return
+    }
     const half = Math.ceil(units.length / 2)
-    resolve(units.slice(0, half))
-    resolve(units.slice(half))
+    resolve(units.slice(0, half), true)
+    resolve(units.slice(half), true)
   }
-  if (input.batch.length === 0) return { runs, landed, failing }
-  const first = run(input.batch)
-  if (first === `green`) {
-    landed.push(...input.batch.flat())
-  } else if (first === `drift`) {
-    if (input.batch.length === 1) failing.push(...input.batch[0])
-    else singly(input.batch)
-  } else if (run(input.batch) === `green`) {
-    landed.push(...input.batch.flat())
-  } else if (input.batch.length === 1) {
-    failing.push(...input.batch[0])
-  } else {
-    split(input.batch)
-  }
+  if (input.batch.length > 0) resolve(input.batch, false)
   return { runs, landed, failing }
 }
 
@@ -589,6 +596,22 @@ export interface TrainRepoConfig {
   /** #FEED-318 (`pipeline.mergeMethods`): how a PR lands on a base (a glob;
    *  the first match wins, none = squash); the worker reads it. */
   merge?: Array<{ base: string; method: TrainMergeMethod }>
+  /** #EXP-2787 (`pipeline.failFast`): present = a run is red the moment a
+   *  check at its head fails (the worker cancels the rest), and a red names
+   *  its suspects by the paths each check covers; server-only. */
+  failFast?: TrainFailFastPolicy
+}
+
+/** #EXP-2787 (`pipeline.failFast`): the base's fail-fast policy. */
+export interface TrainFailFastPolicy {
+  /** Checks that only roll others up (a `gate` job): never a suspect key. */
+  aggregates?: string[]
+  /** Check-name globs whose red never fails a run early (informational
+   *  checks); a required one still gates as before. */
+  ignore?: string[]
+  /** What each check builds and tests (`check` = a name glob): a PR whose
+   *  diff touches none of `paths` cannot have made that check red. */
+  checks?: Array<{ check: string; paths: string[] }>
 }
 
 /** `merge` = a merge commit that keeps the head's own commits on the base. */
@@ -691,6 +714,9 @@ export interface TrainCheck {
 
 export interface TrainVerdict {
   state: `pending` | `green` | `red` | `conflict` | `error`
+  /** #EXP-2787 (`pipeline.failFast`): red while gated checks still run (the
+   *  worker cancels them). Absent = not early. */
+  early?: true
   head: string | null
   /** The units that ride (green: land; red: re-run, then bisect). */
   composed: number[][]
@@ -731,6 +757,8 @@ export function trainVerdict(input: {
   outcome: TrainPipelineOutcome | null
   checks: readonly TrainCheck[]
   required: readonly string[]
+  /** #EXP-2787: the base's `failFast` policy (absent = wait for the gates). */
+  failFast?: TrainFailFastPolicy | null
 }): TrainVerdict {
   const o = input.outcome
   if (!o) return { state: `pending`, head: null, composed: [], conflicts: [] }
@@ -757,7 +785,49 @@ export function trainVerdict(input: {
     if (!c || c.status !== `completed`) pending = true
     else if (!PASSING.has(c.conclusion ?? ``)) return { state: `red`, ...base }
   }
-  return { state: pending ? `pending` : `green`, ...base }
+  if (!pending) return { state: `green`, ...base }
+  // #EXP-2787 (`pipeline.failFast`): one red check is enough; the gates
+  // that roll it up (`gate` waits for every job, Android ~25 min) never
+  // turn it green again.
+  if (input.failFast && failFastRed(input.checks, gates, input.failFast).length > 0) return { state: `red`, early: true, ...base }
+  return { state: `pending`, ...base }
+}
+
+/** #EXP-2787 (`pipeline.failFast`): the checks at the head (newest per name)
+ *  that completed red and fail a run early: a gate, or any check but the
+ *  pipeline's own result and the `ignore` globs. */
+export function failFastRed(checks: readonly TrainCheck[], gates: readonly string[], policy: TrainFailFastPolicy): string[] {
+  const latest = new Map<string, TrainCheck>()
+  for (const c of checks) latest.set(c.name, c)
+  const ignored = (name: string) => (policy.ignore ?? []).some((glob) => globMatch(glob, name))
+  return [...latest.values()]
+    .filter((c) => c.status === `completed` && !PASSING.has(c.conclusion ?? ``) && c.name !== TRAIN_PIPELINE_CHECK)
+    .filter((c) => gates.includes(c.name) || !ignored(c.name))
+    .map((c) => c.name)
+}
+
+/** #EXP-2787 (`pipeline.failFast.suspects`): which units of a red run can
+ *  have made it red: those whose PRs touch a path of a failing check. Null
+ *  = no attribution (a failing check without paths, no unit or every unit
+ *  touching them): the run bisects. `failing` = the red check names. */
+export function trainSuspects(
+  failing: readonly string[],
+  policy: TrainFailFastPolicy | null | undefined,
+  units: ReadonlyArray<{ prs: number[]; files: readonly string[] }>
+): number[][] | null {
+  if (!policy?.checks?.length) return null
+  const skip = new Set([...(policy.aggregates ?? []), TRAIN_PIPELINE_CHECK])
+  const named = [...new Set(failing)].filter((name) => !skip.has(name))
+  if (named.length === 0) return null
+  const globs: string[] = []
+  for (const name of named) {
+    const covered = policy.checks.filter((c) => globMatch(c.check, name))
+    if (covered.length === 0) return null
+    globs.push(...covered.flatMap((c) => c.paths))
+  }
+  const suspects = units.filter((u) => u.files.some((path) => globs.some((glob) => globMatch(glob, path))))
+  if (suspects.length === 0 || suspects.length === units.length) return null
+  return suspects.map((u) => u.prs)
 }
 
 /** #EXP-2580 (`pipeline.retry`): how long after a same-head retry a red
@@ -774,8 +844,16 @@ export function trainRetry(input: {
   now: number
   /** #EXP-2580 (`pipeline.drift`): red on drift alone (`trainDriftRed`). */
   drift?: boolean
+  /** #EXP-2787 (`pipeline.failFast`): the base fails fast. */
+  failFast?: boolean
+  /** #EXP-2787: more than one unit, or a bisect or isolation run (its
+   *  units were red together already): deciding tests every unit again. */
+  split?: boolean
 }): `retry` | `wait` | `decide` {
   if (input.verdict !== `red` || input.checks !== `dispatched` || input.drift) return `decide`
+  // #EXP-2787: a fail-fast split never re-runs the same head: its next
+  // runs test the units again, without the jobs it cancelled.
+  if (input.failFast && input.split) return `decide`
   if (input.retriedAt === null) return `retry`
   return input.now - input.retriedAt < TRAIN_RETRY_SETTLE_MS ? `wait` : `decide`
 }

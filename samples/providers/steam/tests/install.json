@@ -1,0 +1,12 @@
+{
+  "op": "install",
+  "args": {
+    "appId": 30
+  },
+  "expect": {
+    "done": true,
+    "opened": [
+      "steam://install/30"
+    ]
+  }
+}

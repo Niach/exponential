@@ -21,8 +21,10 @@ pub const ENGINE_VERSION: u64 = 1;
 pub const PACKAGE_HASH_DOMAIN: &str = "exp.package.v1";
 pub const PACKAGE_ID_PATTERN: &str = "^[a-z][a-z0-9-]{0,63}$";
 pub const PACKAGE_HASH_PATTERN: &str = "^blake3:[0-9a-f]{64}$";
-/// `(kind, loadable)`: `component` is reserved, refused `kindNotLoadable`.
-pub const PACKAGE_KINDS: &[(&str, bool)] = &[("app", true), ("catalog", true), ("component", false)];
+/// `(kind, loadable)`: `component` is reserved, refused `kindNotLoadable`;
+/// a `provider` (EXP-2784) runs only in a provider runtime, which names it in
+/// [`check_package_envelope_for`].
+pub const PACKAGE_KINDS: &[(&str, bool)] = &[("app", true), ("catalog", true), ("component", false), ("provider", false)];
 /// The port kinds every engine 1 host has.
 pub const BUILTIN_PORT_KINDS: &[&str] = &["seq", "app", "ui"];
 const SEMVER: &str = "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?$";
@@ -205,6 +207,13 @@ fn schema_violation_in(s: &Map<String, Value>, value: &Value, at: &str) -> Optio
 /// (`port_kinds` = the host profile's kinds; None = not checked), then `ir`
 /// with the JSON pointer.
 pub fn check_package_envelope(pkg: &Value, port_kinds: Option<&[String]>, engine: u64) -> Result<(), Refusal> {
+    check_package_envelope_for(pkg, port_kinds, engine, &[])
+}
+
+/// [`check_package_envelope`] for a host that also runs the kinds in `runs`
+/// (EXP-2784: a provider runtime passes `["provider"]`); every other rule is
+/// the same.
+pub fn check_package_envelope_for(pkg: &Value, port_kinds: Option<&[String]>, engine: u64, runs: &[&str]) -> Result<(), Refusal> {
     let Some(obj) = pkg.as_object().filter(|o| o.get("format").and_then(Value::as_str) == Some(ENVELOPE_FORMAT)) else {
         return Err(Refusal::new("format"));
     };
@@ -215,7 +224,7 @@ pub fn check_package_envelope(pkg: &Value, port_kinds: Option<&[String]>, engine
     let Some((_, loadable)) = PACKAGE_KINDS.iter().find(|(k, _)| Some(*k) == kind) else {
         return Err(Refusal::new("kind"));
     };
-    if !loadable {
+    if !loadable && !kind.is_some_and(|k| runs.contains(&k)) {
         return Err(Refusal::new("kindNotLoadable"));
     }
     match obj.get("engine") {

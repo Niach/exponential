@@ -1,0 +1,435 @@
+{
+  "$id": "https://exponential.at/schemas/provider-host-api-1.json",
+  "title": "Exponential provider host API (Rhai)",
+  "version": "1.0.0",
+  "description": "Everything a provider's Rhai script can call (EXP-2784; the package format is packages/eengine/fixtures/express-provider.json). The script runs in its own worker process with no file system, network, environment or clock: every effect is a host function below, and the host checks each call against the package's `ports` and the person's grants. Capabilities (a path slot, a secret handle) are typed values a script cannot make from a string. Helpers run inside the worker and need no port. A test (tests/spec.rs) fails when the functions the worker registers differ from this file.",
+  "entry": {
+    "description": "The `entry` asset defines one public fn per op of `interface`, named like the op, taking the op's params in order; helpers are `private fn`. The host calls one op per worker; the top level runs first. A `read` op returns a value of its declared `result` type (checked by the host; a mismatch is `bad_result`); an `effect` op's return value is ignored.",
+    "example": "fn installedGames() {\n    let root = path_slot(\"steamRoot\");\n    let text = files_read(root, \"steamapps/libraryfolders.vdf\");\n    vdf_parse(text)\n}\n\nprivate fn helper(x) { x + 1 }"
+  },
+  "values": {
+    "map": "a Rhai object map #{...}; crosses as a JSON object (keys starting with $ are reserved for capabilities)",
+    "array": "a Rhai array",
+    "int": "a Rhai INT (i64)",
+    "fraction": "there are no floats: a JSON number with a fraction reaches the script as its text",
+    "PathSlot": "a capability from path_slot(); only files_* take it",
+    "SecretHandle": "a capability from secret(); only a net_get query or header value takes it",
+    "()": "the absent value (JSON null)",
+    "nesting": "data crossing to the host nests at most 64 deep (maps and arrays; VDF too)"
+  },
+  "errors": {
+    "description": "A failing host function or helper throws a map #{kind, message} that try/catch can catch. Limit violations (operations, call depth, data size, wall-clock time, memory, host calls) end the worker and cannot be caught.",
+    "kinds": {
+      "permission_denied": "the package does not declare it, or the op's class forbids it: an origin, a slot, a secret position, a scheme, an effect from a read op",
+      "not_bound": "declared and granted, but the person has not bound the slot yet (a directory, a secret)",
+      "invalid_argument": "a parameter is missing, of the wrong type or malformed (a path leaving its slot, a bad URL)",
+      "not_found": "no such file or directory in the slot",
+      "net": "the request failed before a status arrived (DNS, TLS, timeout; no recorded exchange in tests)",
+      "too_large": "a file or response is larger than the host allows",
+      "parse": "a helper could not read its input (JSON, VDF)",
+      "host": "the host failed; not the script's fault"
+    },
+    "example": "try {\n    net_get(#{ url: \"https://elsewhere.example/\" });\n} catch (e) {\n    log(\"warn\", `${e.kind}: ${e.message}`);\n}"
+  },
+  "limits": {
+    "description": "Defaults the host applies to every call (eengine_provider::Limits::default()). max_host_calls counts every host call and every log, print and debug line, in the worker and again in the host; the trace keeps max_trace_steps steps; max_memory_mb caps the worker's heap (its allocator) and its resident size.",
+    "max_operations": 10000000,
+    "max_call_depth": 32,
+    "max_expr_depth": 64,
+    "max_string_bytes": 8388608,
+    "max_array_len": 100000,
+    "max_map_len": 10000,
+    "timeout_ms": 30000,
+    "max_memory_mb": 256,
+    "max_host_calls": 1000,
+    "max_http_body_bytes": 8388608,
+    "max_file_bytes": 8388608,
+    "max_trace_steps": 256,
+    "max_hung_port_calls": 8
+  },
+  "tests": {
+    "description": "A recorded test (a `tests` asset, JSON) runs one op against fakes in the worker: the conformance runner (eengine_provider::conformance) grants every declared port, binds the recorded slots and secrets, answers net_get only from `net` (each exchange used once, in any order; a request without one = `net`; an unused one fails the test) and records open_url. All data is synthetic.",
+    "shape": {
+      "op": "the op's name",
+      "args": "{param: value}, defaults filled by the host",
+      "files": "{slot: {relative path: text}}",
+      "secrets": "{slot: test value}",
+      "net": "[{request: {url}, response: {status, body: JSON or text}}]: the url with its whole query, compared as a set of pairs",
+      "expect": "{ok: value} (a read op) | {done: true, opened?: [url]} (an effect op) | {failure: kind, error?: a host error kind}"
+    }
+  },
+  "functions": [
+    {
+      "name": "path_slot",
+      "kind": "capability",
+      "port": "files",
+      "summary": "The capability for a path slot a files port declares and the person bound to a directory. files_list and files_read take only this, never a string.",
+      "params": [
+        {
+          "name": "slot",
+          "type": "string",
+          "description": "a slot of a files port"
+        }
+      ],
+      "returns": {
+        "type": "PathSlot",
+        "description": "the slot's capability"
+      },
+      "errors": [
+        {
+          "kind": "permission_denied",
+          "when": "no granted files port declares the slot"
+        }
+      ],
+      "example": "let root = path_slot(\"steamRoot\");"
+    },
+    {
+      "name": "files_list",
+      "kind": "host",
+      "port": "files",
+      "summary": "The entries of a directory inside a slot, read-only, sorted by name.",
+      "params": [
+        {
+          "name": "slot",
+          "type": "PathSlot",
+          "description": "from path_slot()"
+        },
+        {
+          "name": "dir",
+          "type": "string",
+          "description": "a relative path inside the slot (\"\" = the slot itself); no .., no leading /, no \\"
+        }
+      ],
+      "returns": {
+        "type": "array",
+        "description": "[#{name, dir: bool, size}]"
+      },
+      "errors": [
+        {
+          "kind": "permission_denied",
+          "when": "the slot is not declared or not granted, or a link leads out of it"
+        },
+        {
+          "kind": "invalid_argument",
+          "when": "the path leaves the slot"
+        },
+        {
+          "kind": "not_bound",
+          "when": "the person has not bound the slot to a directory"
+        },
+        {
+          "kind": "not_found",
+          "when": "no such directory"
+        }
+      ],
+      "example": "for e in files_list(path_slot(\"steamRoot\"), \"steamapps\") { log(\"debug\", e.name); }"
+    },
+    {
+      "name": "files_read",
+      "kind": "host",
+      "port": "files",
+      "summary": "A text file inside a slot (UTF-8; invalid bytes become U+FFFD), read-only.",
+      "params": [
+        {
+          "name": "slot",
+          "type": "PathSlot",
+          "description": "from path_slot()"
+        },
+        {
+          "name": "path",
+          "type": "string",
+          "description": "a relative path inside the slot"
+        }
+      ],
+      "returns": {
+        "type": "string",
+        "description": "the file's text"
+      },
+      "errors": [
+        {
+          "kind": "permission_denied",
+          "when": "the slot is not declared or not granted, or a link leads out of it"
+        },
+        {
+          "kind": "invalid_argument",
+          "when": "the path leaves the slot"
+        },
+        {
+          "kind": "not_bound",
+          "when": "the person has not bound the slot to a directory"
+        },
+        {
+          "kind": "not_found",
+          "when": "no such file"
+        },
+        {
+          "kind": "too_large",
+          "when": "the file is larger than max_file_bytes"
+        }
+      ],
+      "example": "let text = files_read(path_slot(\"steamRoot\"), \"steamapps/libraryfolders.vdf\");"
+    },
+    {
+      "name": "files_read_many",
+      "kind": "host",
+      "port": "files",
+      "summary": "Several text files inside a slot in one host call (at most 1000 paths, max_file_bytes together); a missing file is ().",
+      "params": [
+        {
+          "name": "slot",
+          "type": "PathSlot",
+          "description": "from path_slot()"
+        },
+        {
+          "name": "paths",
+          "type": "array",
+          "description": "relative paths inside the slot"
+        }
+      ],
+      "returns": {
+        "type": "map",
+        "description": "#{path: text | ()}"
+      },
+      "errors": [
+        {
+          "kind": "permission_denied",
+          "when": "the slot is not declared or not granted, or a link leads out of it"
+        },
+        {
+          "kind": "invalid_argument",
+          "when": "a path leaves the slot, more than 1000 paths"
+        },
+        {
+          "kind": "not_bound",
+          "when": "the person has not bound the slot to a directory"
+        },
+        {
+          "kind": "too_large",
+          "when": "the files together are larger than max_file_bytes"
+        }
+      ],
+      "example": "let texts = files_read_many(path_slot(\"steamRoot\"), [\"a.acf\", \"b.acf\"]);"
+    },
+    {
+      "name": "secret",
+      "kind": "capability",
+      "port": "secret",
+      "summary": "An opaque handle for a secret slot. The value never enters the worker: the host puts it into a request at a position the port declares.",
+      "params": [
+        {
+          "name": "slot",
+          "type": "string",
+          "description": "a slot of a secret port"
+        }
+      ],
+      "returns": {
+        "type": "SecretHandle",
+        "description": "the handle"
+      },
+      "errors": [
+        {
+          "kind": "permission_denied",
+          "when": "no granted secret port declares the slot"
+        }
+      ],
+      "example": "let key = secret(\"steamApiKey\");"
+    },
+    {
+      "name": "net_get",
+      "kind": "host",
+      "port": "net",
+      "summary": "An HTTPS GET to an origin a net port declares; a redirect is NOT followed (the 3xx comes back). Query and header values are strings, integers or secret handles; a handle goes only where its secret port allows (origin, position: a query name as written, a header name in any case, path prefix).",
+      "params": [
+        {
+          "name": "request",
+          "type": "map",
+          "description": "#{url, query?: #{name: string | SecretHandle}, headers?: #{name: string | SecretHandle}}"
+        }
+      ],
+      "returns": {
+        "type": "map",
+        "description": "#{status, body} (body = the response text; any form of a secret value in it is replaced by [secret])"
+      },
+      "errors": [
+        {
+          "kind": "permission_denied",
+          "when": "the origin is not declared, or a secret is placed where its port does not allow"
+        },
+        {
+          "kind": "invalid_argument",
+          "when": "not an https URL, user info or a fragment in it, a value of another type"
+        },
+        {
+          "kind": "not_bound",
+          "when": "a secret slot is not bound"
+        },
+        {
+          "kind": "net",
+          "when": "no response"
+        },
+        {
+          "kind": "too_large",
+          "when": "the body is larger than max_http_body_bytes"
+        },
+        {
+          "kind": "invalid_argument",
+          "when": "a header the transport owns (Host, Content-Length, Transfer-Encoding, Connection) or a control character in a header"
+        }
+      ],
+      "example": "let r = net_get(#{ url: \"https://api.example.com/v1/items\", query: #{ key: secret(\"apiKey\"), page: \"1\" } });"
+    },
+    {
+      "name": "open_url",
+      "kind": "host",
+      "port": "open",
+      "summary": "Hands the OS a URL that EXACTLY matches one of the open ports' templates (literal text, {int}, {word}): an effect, only from an effect op, never retried. The effect op's outcome is what this call came to: done, effect_failed, or unknown_outcome when the call ends while the URL is with the OS.",
+      "params": [
+        {
+          "name": "url",
+          "type": "string",
+          "description": "a filled template, e.g. steam://install/10 for steam://install/{int}"
+        }
+      ],
+      "returns": {
+        "type": "()",
+        "description": "nothing"
+      },
+      "errors": [
+        {
+          "kind": "permission_denied",
+          "when": "the URL matches no granted template, or the op is a read op"
+        },
+        {
+          "kind": "invalid_argument",
+          "when": "not printable ASCII, spaces, quotes or braces, longer than 2048"
+        },
+        {
+          "kind": "host",
+          "when": "the system could not start its URL handler"
+        }
+      ],
+      "example": "open_url(`steam://rungameid/${appId}`);"
+    },
+    {
+      "name": "log",
+      "kind": "host",
+      "port": "log",
+      "summary": "A line in the call's step trace (needs no port; counts as a host call, as print and debug do). Levels: debug, info, warn, error.",
+      "params": [
+        {
+          "name": "level",
+          "type": "string",
+          "description": "debug | info | warn | error"
+        },
+        {
+          "name": "message",
+          "type": "string",
+          "description": "the line"
+        }
+      ],
+      "returns": {
+        "type": "()",
+        "description": "nothing"
+      },
+      "errors": [
+        {
+          "kind": "invalid_argument",
+          "when": "another level"
+        }
+      ],
+      "example": "log(\"info\", \"read 3 libraries\");"
+    },
+    {
+      "name": "json_parse",
+      "kind": "helper",
+      "summary": "JSON text to a value (maps, arrays, INT, strings, bools, ()); a number with a fraction becomes its text.",
+      "params": [
+        {
+          "name": "text",
+          "type": "string",
+          "description": "JSON"
+        }
+      ],
+      "returns": {
+        "type": "any",
+        "description": "the value"
+      },
+      "errors": [
+        {
+          "kind": "parse",
+          "when": "not JSON"
+        }
+      ],
+      "example": "let v = json_parse(\"{\\\"a\\\": [1, 2]}\");"
+    },
+    {
+      "name": "json_string",
+      "kind": "helper",
+      "summary": "A value as JSON text.",
+      "params": [
+        {
+          "name": "value",
+          "type": "any",
+          "description": "a value without capabilities"
+        }
+      ],
+      "returns": {
+        "type": "string",
+        "description": "JSON"
+      },
+      "errors": [
+        {
+          "kind": "invalid_argument",
+          "when": "the value holds a capability"
+        }
+      ],
+      "example": "let text = json_string(#{ a: 1 });"
+    },
+    {
+      "name": "vdf_parse",
+      "kind": "helper",
+      "summary": "Valve's KeyValues text (VDF, ACF) to nested maps of strings: quoted or bare tokens, { } nesting, // comments, \\\\ \\\" \\n \\t escapes; a repeated key keeps the last value.",
+      "params": [
+        {
+          "name": "text",
+          "type": "string",
+          "description": "the file's text"
+        }
+      ],
+      "returns": {
+        "type": "map",
+        "description": "#{key: string | map}"
+      },
+      "errors": [
+        {
+          "kind": "parse",
+          "when": "unbalanced braces, an unterminated string, a key without a value"
+        }
+      ],
+      "example": "let m = vdf_parse(\"\\\"AppState\\\" { \\\"appid\\\" \\\"10\\\" }\");"
+    },
+    {
+      "name": "unix_to_datetime",
+      "kind": "helper",
+      "summary": "Seconds since 1970 to format 7's DateTime text (UTC).",
+      "params": [
+        {
+          "name": "seconds",
+          "type": "int",
+          "description": "seconds since 1970-01-01"
+        }
+      ],
+      "returns": {
+        "type": "string",
+        "description": "YYYY-MM-DDThh:mm:ss.sssZ"
+      },
+      "errors": [
+        {
+          "kind": "invalid_argument",
+          "when": "out of range"
+        }
+      ],
+      "example": "let when = unix_to_datetime(1700000000);"
+    }
+  ]
+}

@@ -1,0 +1,28 @@
+{
+  "$comment": "A private friend list answers 401: the op fails, naming the status.",
+  "op": "friends",
+  "args": {},
+  "files": {
+    "steamRoot": {
+      "config/loginusers.vdf": "\"users\"\n{\n\t\"76561190000000009\"\n\t{\n\t\t\"AccountName\"\t\t\"synthetic_other\"\n\t\t\"PersonaName\"\t\t\"Other Synthetic\"\n\t\t\"MostRecent\"\t\t\"0\"\n\t}\n\t\"76561190000000001\"\n\t{\n\t\t\"AccountName\"\t\t\"synthetic_player\"\n\t\t\"PersonaName\"\t\t\"Synthetic Player\"\n\t\t\"MostRecent\"\t\t\"1\"\n\t}\n}\n"
+    }
+  },
+  "secrets": {
+    "steamApiKey": "synthetic-test-key-0000"
+  },
+  "net": [
+    {
+      "request": {
+        "url": "https://api.steampowered.com/ISteamUser/GetFriendList/v0001/?steamid=76561190000000001&relationship=friend&key=synthetic-test-key-0000&format=json"
+      },
+      "response": {
+        "status": 401,
+        "body": "<html>Unauthorized</html>"
+      }
+    }
+  ],
+  "expect": {
+    "failure": "script",
+    "error": "net"
+  }
+}

@@ -658,7 +658,7 @@ impl SurfaceView {
         if let Some(h) = self.focus_handles.get(id).cloned() {
             h.focus(window, cx);
         } else if let Some(f) = self.fields.get(id) {
-            f.focus_handle(cx).focus(window, cx);
+            f.focus(window, cx);
         } else {
             return;
         }

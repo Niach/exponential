@@ -153,6 +153,9 @@ pub struct Input {
     role: RoleOverride,
     accessibility_id: Option<SharedString>,
     aria_label: Option<SharedString>,
+    /// Exponential patch (#EDE-302): the caret's colour; `None` = the
+    /// theme's `caret`.
+    caret_color: Option<Hsla>,
 
     /// An optional context menu builder to allow a custom context menu on the input.
     ///
@@ -265,6 +268,7 @@ impl Input {
             role: RoleOverride::default(),
             accessibility_id: None,
             aria_label: None,
+            caret_color: None,
             context_menu_builder: None,
             paste_handler: None,
             token_renderer: None,
@@ -313,6 +317,14 @@ impl Input {
     /// Set height of the input (Multi-line only).
     pub fn h(mut self, height: impl Into<DefiniteLength>) -> Self {
         self.height = Some(height.into());
+        self
+    }
+
+    /// Exponential patch (#EDE-302): draw the caret in `color` instead of
+    /// the theme's `caret` (a host whose fields sit on its own surfaces:
+    /// the caret follows the typed text, the web's `currentColor`).
+    pub fn caret_color(mut self, color: Hsla) -> Self {
+        self.caret_color = Some(color);
         self
     }
 
@@ -566,7 +578,7 @@ impl RenderOnce for Input {
                 background: cx.theme().editor_background(),
                 border: cx.theme().border,
                 selection: cx.theme().selection,
-                caret: cx.theme().caret,
+                caret: self.caret_color.unwrap_or(cx.theme().caret),
                 diagnostics: gpui_base::input::DiagnosticColors {
                     error: cx.theme().highlight_theme.style.status.error(cx),
                     warning: cx.theme().highlight_theme.style.status.warning(cx),

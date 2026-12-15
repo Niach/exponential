@@ -153,6 +153,7 @@ fn policy() -> TrainRepoConfig {
         lockfiles: None,
         drift: None,
         merge: None,
+        fail_fast: None,
     }
 }
 

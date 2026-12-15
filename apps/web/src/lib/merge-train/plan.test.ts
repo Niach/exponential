@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import fixture from "@exp/domain-contract/fixtures/merge-train.json"
-import type { TrainVerdict } from "@exp/domain-contract/merge-train"
+import { trainRetry, type TrainVerdict } from "@exp/domain-contract/merge-train"
 import { buildUnits, decideRun, queuePositions, subtreeIdle, subtreeWorking, type PlanRun, type RunDecision } from "@/lib/merge-train/plan"
 
 // EXP-1709: the worker's run sequence replays merge-train.json `bisect`
@@ -8,7 +8,7 @@ import { buildUnits, decideRun, queuePositions, subtreeIdle, subtreeWorking, typ
 
 interface BisectCase {
   name: string
-  input: { batch: number[][]; culprits: number[]; flaky?: number; drift?: number[]; landedBefore?: number[] }
+  input: { batch: number[][]; culprits: number[]; flaky?: number; drift?: number[]; landedBefore?: number[]; failFast?: boolean; suspects?: number[] }
   expected: { runs: number[][]; landed: number[]; failing: number[] }
 }
 
@@ -18,27 +18,36 @@ function replay(input: BisectCase[`input`]) {
   const runs: number[][] = []
   const landed: number[] = []
   const failing: number[] = []
+  // #EXP-2580: drift = the later of the pair red with the earlier in the run or landed.
+  const [early, late] = input.drift ?? []
+  const attempt = (prs: number[]): `green` | `red` | `drift` => {
+    if (flaky > 0) {
+      flaky -= 1
+      return `red`
+    }
+    if (prs.some((n) => culprits.has(n))) return `red`
+    const drift = late !== undefined && prs.includes(late) && (prs.includes(early!) || landed.includes(early!) || (input.landedBefore ?? []).includes(early!))
+    return drift ? `drift` : `green`
+  }
   let run: PlanRun<number> | null = { units: input.batch, attempt: 0, bisect: false, pending: [] }
   while (run) {
     const prs = run.units.flat()
     runs.push(prs)
-    let red = prs.some((n) => culprits.has(n))
-    if (flaky > 0) {
-      flaky -= 1
-      red = true
+    let state = attempt(prs)
+    // The same-head retry (`pipeline.retry`): never on drift, never on a
+    // fail-fast split (#EXP-2787); it is no new composition.
+    const split = run.bisect || run.units.length > 1
+    if (state === `red` && trainRetry({ verdict: `red`, checks: `dispatched`, retriedAt: null, now: 0, failFast: input.failFast, split }) === `retry`) {
+      state = attempt(prs)
     }
-    // #EXP-2580: drift = the later of the pair red with the earlier in the run or landed.
-    const [early, late] = input.drift ?? []
-    const drift =
-      !red && late !== undefined && prs.includes(late) && (prs.includes(early!) || landed.includes(early!) || (input.landedBefore ?? []).includes(early!))
-    red ||= drift
     const verdict: Pick<TrainVerdict, `state` | `composed` | `conflicts`> = {
-      state: red ? `red` : `green`,
+      state: state === `green` ? `green` : `red`,
       composed: run.units,
       conflicts: [],
     }
     const unitOf = (numbers: number[]) => numbers
-    const decision: RunDecision<number> = decideRun(run, verdict, unitOf, drift)!
+    const suspects = run.units.filter((unit) => unit.some((n) => (input.suspects ?? []).includes(n)))
+    const decision: RunDecision<number> = decideRun(run, verdict, unitOf, state === `drift`, suspects)!
     landed.push(...decision.land.flat())
     failing.push(...decision.failing.flat())
     run = decision.next

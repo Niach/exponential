@@ -168,6 +168,15 @@ async function call(
   return { res, token }
 }
 
+/** #EXP-2787: the workflow runs at `sha` (newest attempt each); [] = none
+ *  or unreadable. */
+async function workflowRunsAt(repo: ForgeRepo, sha: string): Promise<Array<{ id?: number; status?: string | null; conclusion?: string | null }>> {
+  const { res } = await call(repo, `/repos/${repo.fullName}/actions/runs?head_sha=${encodeURIComponent(sha)}&per_page=100`)
+  if (!res.ok) return []
+  const data = (await res.json().catch(() => null)) as { workflow_runs?: Array<{ id?: number; status?: string | null; conclusion?: string | null }> } | null
+  return data?.workflow_runs ?? []
+}
+
 /** #EXP-2225: the code reads over the same transport (GraphQL POSTs are
  *  reads too: they fall back to GITHUB_TOKEN like a GET). */
 export const githubCodeReads = createGithubCodeReads({
@@ -568,6 +577,32 @@ export const githubForge: Forge & {
       }
     }
     return checks
+  },
+
+  // #EXP-2787: a failed train stops its other jobs (Android ~25 min) and
+  // retries only its red runs, on the repo or a bridged train's mirror.
+  async cancelRunsAt(repo, sha) {
+    let asked = 0
+    for (const run of await workflowRunsAt(repo, sha)) {
+      if (run.status === `completed` || typeof run.id !== `number`) continue
+      const { res } = await call(repo, `/repos/${repo.fullName}/actions/runs/${run.id}/cancel`, { method: `POST` })
+      // 409 = it finished meanwhile.
+      if (res.ok || res.status === 409) asked++
+      else console.warn(`[forge-github] cancel of ${repo.fullName} run ${run.id} refused (${res.status}): ${await githubErrorMessage(res)}`)
+    }
+    return asked
+  },
+
+  async retryFailedRunsAt(repo, sha) {
+    let started = 0
+    for (const run of await workflowRunsAt(repo, sha)) {
+      if (run.status !== `completed` || typeof run.id !== `number`) continue
+      if (run.conclusion === `success` || run.conclusion === `skipped` || run.conclusion === `neutral`) continue
+      const { res } = await call(repo, `/repos/${repo.fullName}/actions/runs/${run.id}/rerun-failed-jobs`, { method: `POST` })
+      if (res.ok) started++
+      else console.warn(`[forge-github] retry of ${repo.fullName} run ${run.id} refused (${res.status}): ${await githubErrorMessage(res)}`)
+    }
+    return started
   },
 
   async checksSettled(repo, sha) {

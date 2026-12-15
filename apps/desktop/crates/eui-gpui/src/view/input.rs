@@ -31,6 +31,10 @@ use crate::paint::icons;
 /// The debounce of `InputEvent::Change` (and a Select's `search`).
 pub const INPUT_DEBOUNCE: Duration = Duration::from_millis(150);
 
+/// #EDE-302: how many fields whose node left the tree a surface keeps (the
+/// oldest goes first).
+pub(crate) const PARKED_FIELDS: usize = 64;
+
 pub(crate) enum FieldInput {
     Line(Entity<InputState>),
     Multi(Entity<TextareaState>),
@@ -132,6 +136,18 @@ impl Field {
         }
     }
 
+    /// #EDE-302: focus the field AND start its caret's blink (the state's
+    /// own `focus`). A bare `FocusHandle::focus` leaves the blink to the
+    /// state's focus listener, which only hears the window the state was
+    /// made in and only once that window draws: a field focused by the
+    /// host or the keyboard drew no caret until something else moved it.
+    pub fn focus(&self, window: &mut Window, cx: &mut App) {
+        match &self.input {
+            FieldInput::Line(s) => s.update(cx, |s, cx| s.focus(window, cx)),
+            FieldInput::Multi(s) => s.update(cx, |s, cx| s.focus(window, cx)),
+        }
+    }
+
     fn set_placeholder(&self, placeholder: String, window: &mut Window, cx: &mut App) {
         match &self.input {
             FieldInput::Line(s) => s.update(cx, |s, cx| s.set_placeholder(placeholder, window, cx)),
@@ -175,6 +191,16 @@ impl Field {
     pub fn idle(&self, cx: &App) -> bool {
         self.pending.is_none() && self.flushed == self.revision && self.value(cx) == self.synced
     }
+
+    /// #EDE-302: its node left the tree: the state (text, caret, selection)
+    /// stays, the debounce stops (its flush could not find the node); an
+    /// edit it never sent stays outstanding (`flushed < revision`) and goes
+    /// out when the node comes back.
+    fn park(&mut self) {
+        self.pending = None;
+        self.focused = false;
+        self.focusing_press = None;
+    }
 }
 
 /// Byte offset `at` of `text` as a line/column position (clamped to a char
@@ -201,8 +227,28 @@ impl SurfaceView {
         let epoch = self.surface.write_epoch();
         let fields: Vec<PlacedNode> = self.cache.nodes.iter().filter(|n| !n.removed && is_text_field(n)).cloned().collect();
         let mut regrow = Vec::new();
+        let mut unsent = Vec::new();
         for n in fields {
             keep.insert(n.id.clone());
+            // #EDE-302: a node that left the tree and came back (a hidden
+            // branch shown again, the start menu's Assistant after another
+            // category) takes its field back: the same state, so its text,
+            // caret and selection survive. Then the echo rules below decide
+            // as for any field (an outside change while it was away wins
+            // only when it differs and nothing typed is outstanding).
+            let mut restored = false;
+            if !self.fields.contains_key(&n.id) {
+                if let Some((_, f)) = self.parked_fields.remove(&n.id) {
+                    restored = true;
+                    if f.flushed < f.revision {
+                        unsent.push(n.id.clone());
+                    }
+                    if f.grows {
+                        regrow.push(n.id.clone());
+                    }
+                    self.fields.insert(n.id.clone(), f);
+                }
+            }
             let kind = FieldKind::of(&n);
             let external = display_text(n.props.get(kind.echo_prop()));
             let placeholder = placeholder_of(&n);
@@ -222,7 +268,9 @@ impl SurfaceView {
                 // the focus when the bound value moved since the field last
                 // looked OR last wrote (a press flushes the field's own edit
                 // first, so its `set` may land back on the value last seen).
-                let programmatic = epoch != f.seen_epoch && (moved || f.synced != external);
+                // A field back from the park counts only a write that moved
+                // its own value (other writes moved the epoch meanwhile).
+                let programmatic = epoch != f.seen_epoch && (moved || (!restored && f.synced != external));
                 if moved {
                     f.external = external.clone();
                 }
@@ -274,7 +322,30 @@ impl SurfaceView {
             let grows = kind.grows(&n);
             self.fields.insert(id, Field { input, kind, revision: 0, flushed: 0, pending: None, synced: external.clone(), external, seen_epoch: epoch, placeholder, grows, focused: false, focusing_press: None, caret_on_write: None, _subscription: sub });
         }
-        self.fields.retain(|id, _| keep.contains(id));
+        // #EDE-302: a field whose node left is parked, never dropped: a
+        // re-render, a rebuilt document or a data change that hides it for
+        // a while must not empty it.
+        let gone: Vec<String> = self.fields.keys().filter(|id| !keep.contains(*id)).cloned().collect();
+        for id in gone {
+            if let Some(mut f) = self.fields.remove(&id) {
+                f.park();
+                self.parked_seq += 1;
+                self.parked_fields.insert(id, (self.parked_seq, f));
+            }
+        }
+        while self.parked_fields.len() > PARKED_FIELDS {
+            let Some(oldest) = self.parked_fields.iter().min_by_key(|(_, (at, _))| *at).map(|(id, _)| id.clone()) else { break };
+            self.parked_fields.remove(&oldest);
+        }
+        // What was typed just before the node left goes out (after this
+        // pass, like its debounce would have).
+        if !unsent.is_empty() {
+            cx.defer_in(window, move |this, window, cx| {
+                for id in unsent {
+                    this.flush_field(&id, None, window, cx);
+                }
+            });
+        }
         for id in regrow {
             if let Some(i) = self.cache.index_of(&id) {
                 self.surface.mark_dirty(i);
@@ -452,6 +523,40 @@ impl SurfaceView {
         }
     }
 
+    /// #EDE-302: field `id`'s selection, a byte range of its text (empty =
+    /// the caret alone).
+    pub fn field_selection(&self, id: &str, cx: &App) -> Option<std::ops::Range<usize>> {
+        match &self.fields.get(id)?.input {
+            FieldInput::Line(s) => Some(s.read(cx).selected_range()),
+            FieldInput::Multi(s) => Some(s.read(cx).selected_range()),
+        }
+    }
+
+    /// #EDE-302: select bytes `range` of field `id`'s text, as a drag would
+    /// (automation and tests).
+    pub fn select_in_field(&mut self, id: &str, range: std::ops::Range<usize>, cx: &mut Context<Self>) -> bool {
+        let Some(f) = self.fields.get(id) else { return false };
+        match &f.input {
+            FieldInput::Line(s) => s.update(cx, |s, cx| s.set_selected_range(range, cx)),
+            FieldInput::Multi(s) => s.update(cx, |s, cx| s.set_selected_range(range, cx)),
+        }
+        true
+    }
+
+    /// #EDE-302: a one-line field's gpui-component state (tests watch its
+    /// caret's blink repaint it).
+    pub fn field_line_state(&self, id: &str) -> Option<Entity<InputState>> {
+        match &self.fields.get(id)?.input {
+            FieldInput::Line(s) => Some(s.clone()),
+            FieldInput::Multi(_) => None,
+        }
+    }
+
+    /// #EDE-302: field `id` holds a parked state (its node left the tree).
+    pub fn field_parked(&self, id: &str) -> bool {
+        self.parked_fields.contains_key(id)
+    }
+
     /// #EXP-1841: insert `text` into field `id` at byte offset `at` through
     /// the platform text-input entry point (a typed edit: its change, undo
     /// and caret behind the insertion); it never focuses the field.
@@ -487,8 +592,8 @@ impl SurfaceView {
     /// Really focus field `id` (its gpui focus handle) and run its focus,
     /// for automation and tests (#VAPP-288: the sync reads the real focus).
     pub fn focus_field(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        let Some(handle) = self.fields.get(id).map(|f| f.focus_handle(cx)) else { return false };
-        window.focus(&handle, cx);
+        let Some(f) = self.fields.get(id) else { return false };
+        f.focus(window, cx);
         self.on_field_event(id, &InputEvent::Focus, window, cx);
         true
     }
@@ -604,8 +709,8 @@ impl SurfaceView {
         let size = lcx.text_style.font_size;
         // #EXP-1787: the field's ink is the node's own `color` when set (the
         // core lands it on the `field` part as an authored key); it colours
-        // only the TYPED text: gpui-component draws the placeholder and the
-        // caret in its editor style's `muted_foreground` and `caret`.
+        // the TYPED text and the caret: gpui-component draws the placeholder
+        // in its editor style's `muted_foreground`.
         let ink = lcx.ink;
         // #EXP-2549: a `search` Input's field carries the core's `icon` too.
         let search_input = f.kind == FieldKind::Input && n.props.get("icon").and_then(Value::as_str).is_some_and(|i| !i.is_empty());
@@ -640,11 +745,15 @@ impl SurfaceView {
         // label leads, the value fills the rest end-aligned at 70% ink.
         let row_variant = f.kind == FieldKind::Input && n.props.get("variant").and_then(Value::as_str) == Some("row");
         let el = match &f.input {
-            FieldInput::Line(s) if row_variant => Input::new(s).appearance(false).font(font).text_size(px(size)).text_color(ink.opacity(0.7)).h_auto().px_0().py_0().text_right().into_any_element(),
+            // #EDE-302: the caret is the typed text's ink (the web's
+            // `currentColor`), never the host's gpui-component theme `caret`
+            // (eDE's shell keeps the stock light one: a black caret on its
+            // dark fields, there and invisible).
+            FieldInput::Line(s) if row_variant => Input::new(s).caret_color(ink).appearance(false).font(font).text_size(px(size)).text_color(ink.opacity(0.7)).h_auto().px_0().py_0().text_right().into_any_element(),
             // Round 2 §7: the text starts at border + paddingHorizontal (the
             // field's own content box): no input padding of its own.
-            FieldInput::Line(s) => Input::new(s).appearance(false).font(font).text_size(px(size)).text_color(ink).px_0().py_0().w(px(field_w)).h(px(h)).into_any_element(),
-            FieldInput::Multi(s) => gpui_component::input::Textarea::new(s).appearance(false).font(font).text_size(px(size)).text_color(ink).w(px(field_w)).h(px(h)).into_any_element(),
+            FieldInput::Line(s) => Input::new(s).caret_color(ink).appearance(false).font(font).text_size(px(size)).text_color(ink).px_0().py_0().w(px(field_w)).h(px(h)).into_any_element(),
+            FieldInput::Multi(s) => gpui_component::input::Textarea::new(s).caret_color(ink).appearance(false).font(font).text_size(px(size)).text_color(ink).w(px(field_w)).h(px(h)).into_any_element(),
         };
         // A press in the field is the field's (caret, selection): it never
         // bubbles to a host's own press handling, like the pressable leaves claim theirs.
