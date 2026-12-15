@@ -30,7 +30,7 @@
 use std::{
     collections::HashMap,
     io::Read,
-    os::unix::fs::MetadataExt,
+    os::unix::{ffi::OsStrExt, fs::MetadataExt},
     path::{Path, PathBuf},
 };
 
@@ -112,6 +112,205 @@ pub fn check(pid: u32, start: u64, exe: &Exe, exe_hash: &[u8; 32], key: &str) ->
     Ok(())
 }
 
+/// #EDE-327: the CLI's daemon. Its binary is the person's own file
+/// (`~/.local/bin/exponential`, which any of their programs can replace),
+/// so no path, name or stored grant tells it apart. What does is the
+/// release's own signed checksums: every `cli-v*` release carries
+/// `SHA256SUMS.txt` and its minisign signature under the updater's key
+/// (EXP-1430), the trusted comment naming the repository and the tag. The
+/// CLI keeps the two files of the version it runs under
+/// `<data dir>/cli-release/<version>/` ([`CLI_RELEASES`]); they are signed,
+/// so where they lie and who could write there does not matter: a file put
+/// there blesses only a binary the key signed. A process passes
+/// ([`check_cli`]) when all of these hold:
+///
+/// - it runs in the user manager's `exponential-daemon.service`, its unit
+///   ([`CLI_UNIT`]): a copy started by hand, by another program or a second
+///   time elsewhere is asked as before;
+/// - its executable's content (read through the process, never the path)
+///   is the line of this machine's asset ([`cli_asset`]) in a kept
+///   `SHA256SUMS.txt` whose signature verifies under the pinned key, whose
+///   trusted comment names a repository of [`CLI_REPOS`] and a `cli-v` tag,
+///   at or above eDE's floor ([`CLI_FLOOR`]);
+/// - nothing traces it, it was started without `LD_PRELOAD`/`LD_AUDIT`,
+///   and it maps no code but its executable and root's files
+///   ([`untampered_system`]).
+///
+/// What this does not stop (README, "the CLI's daemon"): the person's own
+/// programs own the user manager's cgroup tree and its units, so one can
+/// move a genuine release it started into the unit's cgroup, or edit the
+/// unit (a drop-in with other arguments, another data directory). Either
+/// buys a genuine, uninjected daemon doing what its configuration says,
+/// which any of their programs can already ask of the real one (#EXP-2805).
+pub const CLI_UNIT: &str = "exponential-daemon.service";
+/// The kept releases' directory under the CLI's data directory.
+pub const CLI_RELEASES: &str = "cli-release";
+/// The kept checksums and their signature in each version's directory.
+pub const CLI_SUMS: &str = "SHA256SUMS.txt";
+pub const CLI_SUMS_SIGNATURE: &str = "SHA256SUMS.txt.minisig";
+/// The repositories whose CLI releases count (the trusted comment's `repo:`).
+pub const CLI_REPOS: &[&str] = &["Niach/exponential"];
+/// The oldest CLI release that counts: raised when a release closes a hole
+/// an older one has (an old release stays signed for good).
+pub const CLI_FLOOR: Version = Version(0, 14, 210);
+/// At most this many kept releases are looked at, each file this large.
+const MAX_RELEASES: usize = 32;
+const MAX_SUMS: u64 = 64 * 1024;
+
+/// A release's `major.minor.patch`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Version(pub u64, pub u64, pub u64);
+
+impl Version {
+    /// `0.14.210` (digits only, three parts).
+    pub fn parse(text: &str) -> Option<Version> {
+        let mut parts = text.split('.').map(|p| (!p.is_empty() && p.bytes().all(|b| b.is_ascii_digit())).then(|| p.parse::<u64>().ok()).flatten());
+        let v = Version(parts.next()??, parts.next()??, parts.next()??);
+        parts.next().is_none().then_some(v)
+    }
+}
+
+impl std::fmt::Display for Version {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}.{}.{}", self.0, self.1, self.2)
+    }
+}
+
+/// This machine's CLI release asset (`updater::cli_asset_name`).
+pub fn cli_asset() -> String {
+    format!("exponential-{}-unknown-linux-gnu", std::env::consts::ARCH)
+}
+
+/// What a CLI check is held to (the build's; a test's own).
+#[derive(Clone, Debug)]
+pub struct CliRule {
+    pub key: String,
+    pub floor: Version,
+    pub asset: String,
+    /// Where kept releases are looked for; `None` = [`cli_release_dirs`].
+    pub dirs: Option<Vec<PathBuf>>,
+    /// A test's own binary, which the process may map besides root's files.
+    pub mapped: Option<PathBuf>,
+}
+
+/// `text` signed by `signature` under `key` is a CLI release's checksums
+/// naming `asset` with the content `hash`, at or above `floor`: its version.
+pub fn cli_release(text: &[u8], signature: &str, key: &str, asset: &str, hash: &[u8; 32], floor: Version) -> Result<Version, String> {
+    let key = minisign_verify::PublicKey::from_base64(key.trim()).map_err(|e| format!("the pinned key is invalid ({e})"))?;
+    let signature = minisign_verify::Signature::decode(signature).map_err(|e| format!("the checksums' signature is malformed ({e})"))?;
+    key.verify(text, &signature, false).map_err(|e| format!("the checksums' signature does not verify ({e})"))?;
+    let comment = signature.trusted_comment();
+    let field = |name: &str| comment.split_whitespace().find_map(|w| w.strip_prefix(name));
+    let repo = field("repo:").ok_or("the signed checksums name no repository")?;
+    if !CLI_REPOS.contains(&repo) {
+        return Err(format!("the signed checksums are {repo}'s"));
+    }
+    let tag = field("ref:").ok_or("the signed checksums name no release")?;
+    let version = tag.strip_prefix("cli-v").and_then(Version::parse).ok_or_else(|| format!("the signed checksums are {tag}'s, no CLI release"))?;
+    if version < floor {
+        return Err(format!("release {version} is older than {floor}, the oldest this eDE trusts"));
+    }
+    let text = std::str::from_utf8(text).map_err(|_| "the checksums are not text".to_string())?;
+    let named = text.lines().any(|line| {
+        line.split_once("  ").is_some_and(|(hex, name)| name.trim_start_matches('*') == asset && crate::consent::hex32(hex).as_ref() == Some(hash))
+    });
+    if !named {
+        return Err(format!("its executable is not release {version}'s {asset}"));
+    }
+    Ok(version)
+}
+
+/// Where the CLI keeps its releases' checksums: the data directory the
+/// process was started with (`EXP_DATA_DIR` in `environ`), else the
+/// person's (`$XDG_DATA_HOME/exponential`, the staging build's beside it).
+pub fn cli_release_dirs(environ: &[u8]) -> Vec<PathBuf> {
+    let mut dirs = Vec::new();
+    if let Some(dir) = environ.split(|b| *b == 0).find_map(|v| v.strip_prefix(b"EXP_DATA_DIR=")).filter(|d| !d.is_empty()) {
+        dirs.push(PathBuf::from(std::ffi::OsStr::from_bytes(dir)).join(CLI_RELEASES));
+    }
+    let data = std::env::var_os("XDG_DATA_HOME").filter(|d| !d.is_empty()).map(PathBuf::from).or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")));
+    if let Some(data) = data {
+        for name in ["exponential", "exponential-staging"] {
+            dirs.push(data.join(name).join(CLI_RELEASES));
+        }
+    }
+    dirs
+}
+
+/// The newest kept release under `dirs` that names `hash` ([`cli_release`]).
+pub fn find_cli_release(dirs: &[PathBuf], key: &str, asset: &str, hash: &[u8; 32], floor: Version) -> Result<Version, String> {
+    let mut why = String::from("no signed CLI release is kept");
+    let mut found: Option<Version> = None;
+    for dir in dirs {
+        let Ok(entries) = std::fs::read_dir(dir) else { continue };
+        for entry in entries.flatten().take(MAX_RELEASES) {
+            let read = |name: &str| -> Result<Vec<u8>, String> {
+                let mut out = Vec::new();
+                std::fs::File::open(entry.path().join(name)).and_then(|f| f.take(MAX_SUMS).read_to_end(&mut out)).map_err(|e| format!("{}: {e}", entry.path().join(name).display()))?;
+                Ok(out)
+            };
+            let checked = read(CLI_SUMS).and_then(|text| {
+                let signature = String::from_utf8(read(CLI_SUMS_SIGNATURE)?).map_err(|_| "the signature is not text".to_string())?;
+                cli_release(&text, &signature, key, asset, hash, floor)
+            });
+            match checked {
+                Ok(v) => found = found.max(Some(v)),
+                Err(e) => why = e,
+            }
+        }
+    }
+    found.ok_or(why)
+}
+
+/// Process `pid` (started at `start`, running `exe` whose content is
+/// `exe_hash`, in cgroup `cgroup`, of `uid`) is the CLI's genuine daemon
+/// under `rule`: its release.
+pub fn check_cli(pid: u32, start: u64, uid: u32, exe: &Exe, exe_hash: &[u8; 32], cgroup: &str, rule: &CliRule) -> Result<Version, String> {
+    let path = cgroup_path(cgroup);
+    if !crate::prompts::in_unit(path, uid, CLI_UNIT) {
+        return Err(format!("it runs in {path}, not the user manager's {CLI_UNIT}"));
+    }
+    untampered_system(pid, exe, rule.mapped.as_deref())?;
+    let dirs = match &rule.dirs {
+        Some(dirs) => dirs.clone(),
+        None => cli_release_dirs(&std::fs::read(format!("/proc/{pid}/environ")).unwrap_or_default()),
+    };
+    let version = find_cli_release(&dirs, &rule.key, &rule.asset, exe_hash, rule.floor)?;
+    if crate::peer::stat_of(pid).is_none_or(|(now, _)| now != start) {
+        return Err("the process ended".into());
+    }
+    Ok(version)
+}
+
+/// The cgroup v2 path of a `/proc/<pid>/cgroup` text (its `0::` line), or
+/// the text itself when it is a path already.
+pub fn cgroup_path(cgroup: &str) -> &str {
+    cgroup.lines().find_map(|l| l.strip_prefix("0::")).unwrap_or(cgroup).trim()
+}
+
+/// The user manager's service (`*.service` under `user@<uid>.service`)
+/// a cgroup v2 `path` is, if any: never a scope (a terminal's, a launched
+/// app's) and never the manager itself.
+pub fn service_unit(path: &str, uid: u32) -> Option<String> {
+    let manager = format!("user@{uid}.service");
+    let parts: Vec<&str> = path.split('/').filter(|p| !p.is_empty()).collect();
+    let last = *parts.last()?;
+    (parts.contains(&manager.as_str()) && last != manager && last.ends_with(".service")).then(|| last.to_string())
+}
+
+/// #EDE-327: what was injected into process `pid` from its start: a
+/// tracer, or `LD_PRELOAD`/`LD_AUDIT` (the mappings aside).
+/// What cannot be read counts as injected (it fails closed).
+pub fn injected(pid: u32) -> Option<String> {
+    let Ok(status) = std::fs::read_to_string(format!("/proc/{pid}/status")) else { return Some("its status cannot be read".into()) };
+    let Some(tracer) = status.lines().find_map(|l| l.strip_prefix("TracerPid:")).map(str::trim) else { return Some("its status has no TracerPid".into()) };
+    if tracer != "0" {
+        return Some(format!("it is traced (by process {tracer})"));
+    }
+    let Ok(environ) = std::fs::read(format!("/proc/{pid}/environ")) else { return Some("its environment cannot be read".into()) };
+    preloads(&environ).map(|var| format!("it was started with {var}"))
+}
+
 /// The verified list under `root` ([`LIST`], [`SIGNATURE`]).
 pub fn read_list(root: &Path, key: &str) -> Result<List, String> {
     let mut text = Vec::new();
@@ -136,7 +335,9 @@ pub fn untampered(pid: u32, exe: &Exe, list: &List) -> Result<(), String> {
 /// runs): every executable mapping is its executable or a root-owned file
 /// (`also`: a test's own binary, which only code in this process names).
 pub fn untampered_system(pid: u32, exe: &Exe, also: Option<&Path>) -> Result<(), String> {
-    untampered_with(pid, exe, |path, _| also.is_some_and(|a| a == path))
+    // A test binary is mapped by whichever of its hard links it was run as.
+    let also = also.and_then(|a| std::fs::metadata(a).ok().map(|m| (a.to_path_buf(), m.ino())));
+    untampered_with(pid, exe, |path, inode| also.as_ref().is_some_and(|(a, ino)| a == path || *ino == inode))
 }
 
 /// The checks of [`untampered`]; `known` accepts a mapping that is neither

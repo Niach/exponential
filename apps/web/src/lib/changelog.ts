@@ -25,6 +25,15 @@ export interface ChangelogEntry {
 // Newest first.
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: `2026-12-15-screen-permission`,
+    date: `2026-12-15`,
+    title: `Exponential Desktop keeps your screen permission`,
+    summary: `Exponential Desktop: the CLI daemon of a signed release uses your screen without asking again after every login or update, and System Settings shows and withdraws that permission.`,
+    body: `- **Screen permission**: the CLI daemon of a signed Exponential release no longer asks "Allow Exponential to use your screen?" at every login or after an update.
+- **Settings**: System Settings, Privacy shows what uses your screen and switches the CLI's permission off and on.
+- **Safer Allow**: an Allow for a development build counts only for the daemon's own service; the same program started by hand or with another program's code inside it is asked again.`,
+  },
+  {
     id: `2026-12-15-renames-reconnect`,
     date: `2026-12-15`,
     title: `Rename teams and boards, and devices that stay connected`,

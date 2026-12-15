@@ -50,16 +50,13 @@ pub(crate) struct ChangelogEntry {
 /// The head entry of the web `CHANGELOG` — see the module docs: this is a
 /// verbatim mirror, gated by a web-side test.
 pub(crate) const LATEST: ChangelogEntry = ChangelogEntry {
-    id: "2026-12-15-renames-reconnect",
+    id: "2026-12-15-screen-permission",
     date: "2026-12-15",
-    title: "Rename teams and boards, and devices that stay connected",
-    summary: "Desktop and CLI 0.14.209: owners can rename a team's address, a board's address and its issue prefix while old links keep working, a device that loses its server connection reconnects on its own, and a new install next to a trusted one is approved without asking.",
-    body: r##"- **Renames**: owners can change a team's address, a board's address and a board's issue prefix. Old links, issue IDs and git remotes keep working.
-- **Staying online**: a device whose server connection drops reconnects by itself, and restarts its link if it stays offline. Under Exponential Desktop the device keeps its heartbeat beside Home.
-- **New installs**: a new desktop or CLI install of your account next to an already trusted one is approved by it, so encrypted chats open right away.
-- **CI on the CLI**: hosted CI jobs run again on devices that use the CLI daemon.
-- **Account picker**: the account picker with weekly limits is back, and a running chat picks its account in the + menu.
-- **Exponential Desktop**: the Assistant opens your own conversation."##,
+    title: "Exponential Desktop keeps your screen permission",
+    summary: "Exponential Desktop: the CLI daemon of a signed release uses your screen without asking again after every login or update, and System Settings shows and withdraws that permission.",
+    body: r##"- **Screen permission**: the CLI daemon of a signed Exponential release no longer asks "Allow Exponential to use your screen?" at every login or after an update.
+- **Settings**: System Settings, Privacy shows what uses your screen and switches the CLI's permission off and on.
+- **Safer Allow**: an Allow for a development build counts only for the daemon's own service; the same program started by hand or with another program's code inside it is asked again."##,
 };
 
 /// Whether the rail's "What's new" card renders, given the stored

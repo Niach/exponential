@@ -11,11 +11,12 @@
 # and its page says so; a Mint tool's module (Administration, Printers) launches the tool, and says
 # it is not installed when it is missing. Pages bind what the shell feeds: /services/<domain>
 # (#EDE-13), /outputs, /config, /user, /shell, /notifications, /accounts, /installs, /sharing and
-# /pages (#EDE-47). Controls are two-way bound and call a host function with the new value:
-# ede_service {domain, action, args}, ede_output {name, mode?, scale?} or {action: keep|revert}
-# (#EDE-250), ede_config {theme, display, diagnostics}, ede_settings {page, key, value}. A setting
+# /pages (#EDE-47), /privacy (#EDE-327). Controls are two-way bound and call a host function with
+# the new value: ede_service {domain, action, args}, ede_output {name, mode?, scale?} or {action:
+# keep|revert} (#EDE-250), ede_config {theme, display, diagnostics}, ede_settings {page, key, value},
+# ede_screen_permission {trusted} (#EDE-327: honoured from this factory document alone). A setting
 # the machine cannot apply yet is a read-only value row, never a dead control.
-surface("settings", extensions={ede: {window: {title: "System Settings", appId: "at.exponential.settings", size: {width: 1040, height: 700}}, functions: ["set", "ede_account", "ede_service", "ede_output", "ede_display", "ede_config", "ede_settings", "ede_settings_nav", "ede_launch", "ede_switcher", "ede_workspace", "ede_notify_clear", "ede_share"]}})
+surface("settings", extensions={ede: {window: {title: "System Settings", appId: "at.exponential.settings", size: {width: 1040, height: 700}}, functions: ["set", "ede_account", "ede_service", "ede_output", "ede_display", "ede_config", "ede_settings", "ede_settings_nav", "ede_launch", "ede_switcher", "ede_workspace", "ede_notify_clear", "ede_share", "ede_screen_permission"]}})
 $/accounts = []
 $/account/signingOut = false
 $/config/diagnostics/send = true
@@ -231,10 +232,17 @@ panel_session_area = Row(title="Chats that work or need you", value="Shown", sty
 mod_panel = Stack(direction="vertical", gap="xl", children=[panel_main, panel_windows, panel_sessions], visible=eq(a=$/settings/module, b="panel"))
 privacy_screen = Box(style={display: "flex", flexDirection: "column", gap: "$spacing.sm"}, children=[privacy_screen_t, privacy_screen_f])
 privacy_screen_t = Text(text="Screen", variant="title")
-privacy_screen_f = Box(style={display: "flex", flexDirection: "column", borderWidth: 1, borderColor: "$color.border", borderRadius: "$radius.lg", backgroundColor: "$color.background", overflow: "hidden"}, children=[privacy_screencast, privacy_screen_s1, privacy_control])
+privacy_screen_f = Box(style={display: "flex", flexDirection: "column", borderWidth: 1, borderColor: "$color.border", borderRadius: "$radius.lg", backgroundColor: "$color.background", overflow: "hidden"}, children=[privacy_screencast, privacy_screen_s1, privacy_control, privacy_screen_s2, privacy_cli, privacy_screen_s3, privacy_holders, privacy_none])
 privacy_screencast = Row(title="Screen sharing and screenshots", value="Asks every time", style={paddingLeft: "$spacing.md", paddingRight: "$spacing.md", minHeight: 52})
 privacy_screen_s1 = Separator()
 privacy_control = Row(title="Programs that control this desktop", value="Asks each program", style={paddingLeft: "$spacing.md", paddingRight: "$spacing.md", minHeight: 52})
+privacy_screen_s2 = Separator()
+privacy_cli = SettingsRow(label="Exponential CLI uses the screen without asking", stackBelow="never", style={paddingLeft: "$spacing.md", paddingRight: "$spacing.md", minHeight: 52}, children=[privacy_cli_c])
+privacy_cli_c = Switch(label="", name="trusted", checked=$/privacy/screen/trusted, on={change: ede_screen_permission(trusted=$/privacy/screen/trusted)})
+privacy_screen_s3 = Separator()
+privacy_holders = List(gap="none", divided=true, children=_template($/privacy/screen/holders, privacy_holder, key="id"))
+privacy_holder = Row(title=$path, value=$value, style={paddingLeft: "$spacing.md", paddingRight: "$spacing.md", minHeight: 52})
+privacy_none = Row(title="Nothing uses the screen now", style={paddingLeft: "$spacing.md", paddingRight: "$spacing.md", minHeight: 52}, visible=eq(a=len(value=$/privacy/screen/holders), b=0))
 privacy_cu = Box(style={display: "flex", flexDirection: "column", gap: "$spacing.sm"}, children=[privacy_cu_t, privacy_cu_f])
 privacy_cu_t = Text(text="Computer Use", variant="title")
 privacy_cu_f = Box(style={display: "flex", flexDirection: "column", borderWidth: 1, borderColor: "$color.border", borderRadius: "$radius.lg", backgroundColor: "$color.background", overflow: "hidden"}, children=[privacy_agents])

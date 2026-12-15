@@ -384,6 +384,11 @@ fn run_host(ctx: Arc<Ctx>, label_flag: Option<String>, worker: Option<&Worker>) 
     let managed = worker.is_some_and(|worker| worker.mode == WorkerMode::Managed);
     let machine_chores = worker.is_none_or(crate::machine::runs_machine_chores);
     let binary = crate::self_update::BinaryStamp::now();
+    if machine_chores {
+        // #EDE-327: the running release's signed proof on disk (eDE's
+        // screen grant), off the loop's path.
+        std::thread::spawn(crate::release_manifest::ensure_release_manifest);
+    }
     let mut layout = crate::machine::LayoutWatch::new(worker.map_or_else(|| ctx.data_dir.clone(), |worker| worker.data_dir.clone()), worker);
     let mut restart = false;
     install_signal_handler();

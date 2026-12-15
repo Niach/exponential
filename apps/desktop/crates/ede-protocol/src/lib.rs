@@ -413,6 +413,19 @@ pub enum Request {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         parked: Option<bool>,
     },
+    /// #EDE-327: the screen permission of the Exponential CLI's daemon,
+    /// System Settings' Privacy page (the shell's, from its factory
+    /// document only). `trusted` = set it: `false` withdraws it (the
+    /// signed daemon is asked like any other build, every Allow given to
+    /// an Exponential binary this login is forgotten and its connections
+    /// end); `true` trusts the signed daemon again. Absent = only read.
+    /// Answers [`ScreenPermission`]. Held by the compositor in the
+    /// person's state directory: a program running as the person can
+    /// undo it (a withdraw nobody but root undoes is `control.toml`).
+    ScreenPermission {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        trusted: Option<bool>,
+    },
     /// The caller's space, or every space for `system`: `Vec<SpaceInfo>`.
     ListSpaces,
     /// Starts `argv` inside the caller's space: [`Launched`]. The
@@ -619,6 +632,41 @@ impl ProcessAnswer {
     }
 }
 
+/// #EDE-327: the [`Request::ScreenPermission`] reply.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ScreenPermission {
+    /// The signed CLI daemon uses the screen without asking (the person
+    /// did not withdraw it).
+    pub trusted: bool,
+    /// The processes holding the `computer-use` principal now.
+    #[serde(default)]
+    pub holders: Vec<ScreenHolder>,
+}
+
+/// One process holding the `computer-use` principal.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ScreenHolder {
+    /// Its executable, as `/proc/<pid>/exe` names it.
+    pub path: String,
+    pub pid: u32,
+    pub how: ScreenHow,
+    /// The release, for a signed CLI daemon (`0.14.210`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+}
+
+/// Why a process holds the screen.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ScreenHow {
+    /// The genuine Exponential app, by its signed binaries list.
+    SignedApp,
+    /// The CLI's daemon, a signed release run by its systemd unit.
+    SignedDaemon,
+    /// The person allowed it on the sealed prompt, until logout.
+    Allowed,
+}
+
 /// A [`Request::Launch`] reply.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Launched {
@@ -811,6 +859,8 @@ impl Request {
             Request::RevokeGrant { .. } => None,
             Request::CreateSpace { .. } | Request::Launch { .. } | Request::SpaceBusy => Some(Capability::Space),
             Request::DestroySpace { .. } | Request::ControlSpace { .. } | Request::ParkSession { .. } | Request::ListSpaces => Some(Capability::System),
+            // #EDE-327: the person's say, in the shell's Settings.
+            Request::ScreenPermission { .. } => Some(Capability::System),
             // #EDE-172: whether a pid is in an agent space tells nothing of
             // the desk: any grant (the polkit agent's holds no capability).
             Request::SpaceOfProcess { .. } => None,
@@ -833,6 +883,7 @@ impl Request {
             Request::OpenSealedPrompt { .. } | Request::TakeSealedRequest => false,
             Request::ClipboardSerial | Request::ClipboardSnapshot | Request::ClipboardSet { .. } | Request::ClipboardTaken { .. } | Request::ClipboardText | Request::LaunchToken => false,
             Request::CreateSpace { .. } | Request::DestroySpace { .. } | Request::ControlSpace { .. } | Request::ParkSession { .. } | Request::ListSpaces | Request::Launch { .. } | Request::SpaceOfProcess { .. } | Request::SpaceBusy => false,
+            Request::ScreenPermission { .. } => false,
         }
     }
 
@@ -859,6 +910,8 @@ impl Request {
             Request::OpenSealedPrompt { .. } | Request::TakeSealedRequest => false,
             // #EDE-266: the person's hand on a space, never the space's own.
             Request::ControlSpace { .. } | Request::ParkSession { .. } => false,
+            // #EDE-327: the person's screen permission, never a space's.
+            Request::ScreenPermission { .. } => false,
         }
     }
 }
@@ -1935,6 +1988,12 @@ impl Client {
         self.call_as(Request::ParkSession { session, parked })
     }
 
+    /// [`Request::ScreenPermission`] (#EDE-327): sets the CLI daemon's
+    /// screen permission (`Some`) and answers it; `None` = only read.
+    pub fn screen_permission(&mut self, trusted: Option<bool>) -> Result<ScreenPermission, Error> {
+        self.call_as(Request::ScreenPermission { trusted })
+    }
+
     pub fn spaces(&mut self) -> Result<Vec<SpaceInfo>, Error> {
         self.call_as(Request::ListSpaces)
     }
@@ -2240,6 +2299,8 @@ mod tests {
             (Request::ControlSpace { space: space(), control: SpaceControl::Agent, view: None }, serde_json::json!({"id": 1, "op": "control_space", "space": "space-1", "control": "agent"})),
             (Request::ParkSession { session: Some(SessionId::new("run-1").unwrap()), parked: Some(true) }, serde_json::json!({"id": 1, "op": "park_session", "session": "run-1", "parked": true})),
             (Request::ParkSession { session: None, parked: None }, serde_json::json!({"id": 1, "op": "park_session"})),
+            (Request::ScreenPermission { trusted: Some(false) }, serde_json::json!({"id": 1, "op": "screen_permission", "trusted": false})),
+            (Request::ScreenPermission { trusted: None }, serde_json::json!({"id": 1, "op": "screen_permission"})),
             (Request::ListSpaces, serde_json::json!({"id": 1, "op": "list_spaces"})),
             (Request::Launch { argv: vec!["foot".into()], env: Default::default(), cwd: None }, serde_json::json!({"id": 1, "op": "launch", "argv": ["foot"]})),
             (
@@ -2555,6 +2616,7 @@ mod tests {
             (Request::DestroySpace { space: space() }, true),
             (Request::ControlSpace { space: space(), control: SpaceControl::Paused, view: None }, false),
             (Request::ParkSession { session: None, parked: None }, false),
+            (Request::ScreenPermission { trusted: None }, false),
             (Request::ListSpaces, true),
             (Request::Launch { argv: vec!["foot".into()], env: Default::default(), cwd: None }, true),
             (Request::SpaceOfProcess { pid: 42 }, false),
@@ -2575,7 +2637,7 @@ mod tests {
             assert_eq!(request.in_space(), *allowed, "{request:?}");
             seen.insert(listed(request));
         }
-        assert_eq!(seen.len(), 55, "one row per variant at least");
+        assert_eq!(seen.len(), 56, "one row per variant at least");
         // The new ops name `space`, or `system` where the person's side may ask.
         assert_eq!(Request::CreateSpace { width: 1, height: 1 }.capability(), Some(Capability::Space));
         assert_eq!(Request::Launch { argv: vec![], env: Default::default(), cwd: None }.capability(), Some(Capability::Space));
@@ -2635,6 +2697,7 @@ mod tests {
             Request::DestroySpace { .. } => "destroy_space",
             Request::ControlSpace { .. } => "control_space",
             Request::ParkSession { .. } => "park_session",
+            Request::ScreenPermission { .. } => "screen_permission",
             Request::ListSpaces => "list_spaces",
             Request::Launch { .. } => "launch",
             Request::SpaceOfProcess { .. } => "space_of_process",
@@ -2933,6 +2996,7 @@ mod tests {
             Request::DestroySpace { space: space() },
             Request::ControlSpace { space: space(), control: SpaceControl::Agent, view: None },
             Request::ParkSession { session: None, parked: None },
+            Request::ScreenPermission { trusted: None },
             Request::ListSpaces,
             Request::Launch { argv: vec![], env: Default::default(), cwd: None },
             Request::SpaceOfProcess { pid: 1 },
@@ -2947,7 +3011,7 @@ mod tests {
             assert!(!request.anonymous(), "{request:?}");
             seen.insert(listed(request));
         }
-        assert_eq!(seen.len(), 55, "every op has a row");
+        assert_eq!(seen.len(), 56, "every op has a row");
     }
 
     /// #EDE-172: only a socket is taken as the inherited control connection.

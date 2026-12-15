@@ -46,7 +46,9 @@
 //! args}`, `ede_output {name, mode?, scale?}`, `ede_config {…}`, `ede_settings
 //! {page, key, value}` (#EDE-47: the pages `/pages` feeds), `ede_settings_nav
 //! {action, module?, query?, target?}` (#EDE-273: System Settings' grid,
-//! search and modules, `system_settings.rs`), and the
+//! search and modules, `system_settings.rs`), `ede_screen_permission {trusted}`
+//! (#EDE-327: Privacy's switch for the CLI's screen permission, `/privacy`;
+//! the factory System Settings alone, `screen_permission.rs`), and the
 //! shell model's: `ede_pin {app}` / `ede_unpin {app}`,
 //! `ede_taskbar {app}` (Mint's click), `ede_taskbar_scroll {app, direction}`,
 //! `ede_previews {app|null}` (the hover previews), `ede_start_menu {open?,
@@ -113,6 +115,7 @@ mod settings_pages;
 mod system_settings;
 mod share;
 mod sealed;
+mod screen_permission;
 mod spaces;
 mod screenshot;
 mod sessions_area;
@@ -872,6 +875,17 @@ impl HostPlugin for Host {
                     cx.defer(move |cx| settings_step(&shell, event, false, cx));
                 }
             }
+            // #EDE-327: the factory System Settings alone; the reply feeds the page.
+            "ede_screen_permission" => {
+                let source = self.shell.borrow().ui.lock().unwrap_or_else(|p| p.into_inner()).document(&event.surface_id).map(|d| d.source.clone());
+                if !screen_permission::may_set_factory(&event.surface_id, source.as_ref()) {
+                    return;
+                }
+                if let Some(trusted) = screen_permission::trusted_arg(args) {
+                    privacy_set(&shell, Some(trusted));
+                    cx.defer(move |cx| refresh(&shell, cx));
+                }
+            }
             "ede_service" => {
                 let (domain, action) = (args.get("domain").and_then(Value::as_str).map(String::from), args.get("action").and_then(Value::as_str).map(String::from));
                 if let (Some(domain), Some(action)) = (domain, action) {
@@ -1488,6 +1502,17 @@ fn settings_feed(shell: &SharedShell) {
     shell.borrow_mut().feed.set("/settings", feed);
 }
 
+/// #EDE-327: reads (`None`) or sets the CLI's screen permission and feeds
+/// `/privacy`; the demo keeps its sample, no compositor = the feed stays.
+fn privacy_set(shell: &SharedShell, trusted: Option<bool>) {
+    if shell.borrow().workspaces.demo() {
+        return;
+    }
+    if let Some(permission) = with_ede(shell, |ede| ede.screen_permission(trusted)) {
+        shell.borrow_mut().feed.set(screen_permission::ROOT, screen_permission::feed(&permission));
+    }
+}
+
 /// #EDE-273: one step of the window (a tile, back, the search, Enter, a
 /// link): a Mint tool launches; `show` = the window comes up (a link).
 fn settings_step(shell: &SharedShell, event: uicore_model::settings::SettingsEvent, show: bool, cx: &mut App) {
@@ -1507,6 +1532,10 @@ fn settings_step(shell: &SharedShell, event: uicore_model::settings::SettingsEve
         });
     }
     settings_feed(shell);
+    // #EDE-327: Privacy reads the screen permission as it opens.
+    if next.state.module == "privacy" {
+        privacy_set(shell, None);
+    }
     if show && next.launch.is_none() && next.page.is_none() {
         settings_show(shell, cx);
     }
@@ -4664,6 +4693,7 @@ fn main() {
         feed.set("/osd", json!({"icon": "media-volume-up", "level": 0, "label": ""}));
         feed.set("/config", settings::config_json());
         feed.set("/pages", settings_pages::pages_json());
+        feed.set(screen_permission::ROOT, if demo { screen_permission::demo() } else { screen_permission::unread() });
         feed.set("/user", settings::user_json());
         feed.set("/notifications", json!({"toasts": [], "list": [], "count": 0}));
         feed.set("/needsYou", json!({"count": 0, "rows": []}));

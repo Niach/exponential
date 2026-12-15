@@ -86,14 +86,17 @@ pub fn check_and_install() -> anyhow::Result<UpdateOutcome> {
     updater::download(&target.files.asset_url, &staged, |_received, _total| {})
         .context("download the release asset")?;
     // EXP-1430: a build with a pinned feed key refuses sums it cannot verify.
-    let sums_text = updater::fetch_verified_sums(&target.files.sums_url, target.files.sig_url.as_deref())
-        .context("fetch the signed SHA256SUMS.txt")?;
+    let (sums_text, signature) =
+        updater::fetch_verified_sums_and_signature(&target.files.sums_url, target.files.sig_url.as_deref())
+            .context("fetch the signed SHA256SUMS.txt")?;
     updater::verify_sha256(&staged, &sums_text, &asset_name).context("checksum verification")?;
 
     // The AppImage strategy is a plain chmod-755 + atomic rename on unix —
     // exactly a bare-binary self-replace.
     updater::install(&updater::Strategy::AppImage { appimage: exe.clone() }, &staged)
         .context("install the update")?;
+    // #EDE-327: the installed build's signed proof, for eDE's screen grant.
+    crate::release_manifest::store_installed(&version, &sums_text, signature.as_deref());
     Ok(UpdateOutcome::Updated { version })
 }
 

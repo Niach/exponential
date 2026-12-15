@@ -334,7 +334,8 @@ and Font Selection pick the bridge's GTK, icon and cursor themes and fonts
 (`[theme]` + `exponential-theme sync`), Hot Corners writes `[hot_corners]`,
 Screensaver `[idle] lock_after` and `[lock] on_suspend` (`ede_settings
 {page: hotcorners|screensaver}`), General holds the scaling switches;
-Backgrounds, Panel and Privacy are read-only rows of what eDE does; Users
+Backgrounds and Panel are read-only rows of what eDE does, Privacy too but
+for the CLI's screen permission (#EDE-327, `ede_screen_permission`, below); Users
 and Groups without Mint's tool is the Users list with Manage users. The
 goldens never start a Mint tool (none counts as installed under the demo).
 `EDE_SHELL_SETTINGS_PAGE=<module>` under `EDE_SHELL_DEMO` opens a
@@ -1020,7 +1021,8 @@ at a `hello` with the root token:
 | A binary `/etc/exponential-desktop/control.toml` names (root-owned, writable by root only, or it is ignored) | Its principal, no prompt |
 | The root-owned `exponential-ctl` | The sealed consent for every ctl process; Allow = root for that process |
 | The genuine Exponential app: `exp-desktop` whose AppImage carries `usr/share/exponential/binaries.sha256` signed with the updater's minisign key (the build pins it, `EXP_UPDATE_PUBKEY`), its executable and every file it maps executable either root's or in that list, not traced, not started with `LD_PRELOAD`/`LD_AUDIT` (`crate::signed`, checked once per process) | The `computer-use` principal, no prompt |
-| An executable named `exp-desktop` or `exponential` (the app inside its AppImage, the CLI) that is not that | The sealed consent at its first `hello` per login and content hash, naming its path, pid and parent; Allow = the `computer-use` principal for that binary until logout |
+| #EDE-327: the CLI's genuine daemon: `exponential` run by the user manager's `exponential-daemon.service` (its cgroup), not traced, not started with `LD_PRELOAD`/`LD_AUDIT`, mapping no code but its own and root's, whose content (read through the process) is this machine's asset line (`exponential-<arch>-unknown-linux-gnu`) of a CLI release's `SHA256SUMS.txt` kept under `<data dir>/cli-release/<version>/` with its minisign signature under the pinned key, trusted comment `repo:Niach/exponential ref:cli-v<version>`, the version at or above eDE's floor (`signed::CLI_FLOOR`, raised when a CLI release closes a hole) | The `computer-use` principal, no prompt, across restarts, logins and updates; unless the person withdrew it in System Settings → Privacy |
+| An executable named `exp-desktop` or `exponential` (the app inside its AppImage, the CLI) that is not that | The sealed consent, naming its path, pid and who started it (its service, else its parent). Allow = the `computer-use` principal until logout for that content run by that service of the user manager when the process is uninjected and maps no code but its own and root's (a dev daemon's restarts are not asked again); else for that process alone (started by hand, by another program, traced or preloaded: the prompt says so). Never by content alone (before #EDE-327 an Allow let any process of the same file in, preloaded or not) |
 | Anything else | `unauthorized`, logged with its path, no prompt |
 
 The `computer-use` principal reads as root (all six capabilities) and is
@@ -1028,11 +1030,43 @@ held to what the app does: input, capture, windows, grants no wider than
 `{capture, input:person, ui}` or `[space]`, the spaces and grants of its own
 lineage; never `lock`, `logout`, `unlock`, `set_output`, `reload_config`,
 `launch_token`, bindings, `subscribe` or shortcuts. A "Don't allow" refuses
-the asking process for good and the binary for 60 s; nothing is written to
-disk, so a new login asks again. The asking `hello` gets its reply when the
+the asking process for good and the binary for 60 s; nothing of an Allow is
+written to disk, so a new login asks again. The asking `hello` gets its reply when the
 person answers, one prompt is open at a time, and a capture while it is open
 shows it black. A `hello` with no token is anonymous: `list_outputs` and
 `space_readiness` only.
+
+**The CLI's daemon (#EDE-327).** Its binary is the person's own file in
+`~/.local/bin`, which any of their programs can replace, so neither its path,
+its name nor a stored list of allowed hashes can tell it apart: what does is
+the release's own signature (the updater's key the build pins). The CLI keeps
+the signed checksums of the version it runs (its self-update keeps them, the
+daemon fetches its own version's at start); the compositor checks everything
+itself, so where they lie does not matter. Each process is examined once at
+its first `hello`; the result is that process's, never its file's.
+
+System Settings → Privacy shows what holds the screen now and the switch
+"Exponential CLI uses the screen without asking" (`screen_permission`, the
+shell's root grant only, and only from the shell's unedited factory
+Settings document). Off = withdrawn: the signed daemon is asked like any
+other build, every Allow given this login to the app or the CLI is
+forgotten, and what holds `computer-use` (except the signed app) loses its
+connections and the grants it made. The withdraw is kept in
+`$XDG_STATE_HOME/exponential-desktop/screen-permission.json`, the person's
+own file: **a program running as the person can undo it.** A withdraw nobody
+but root undoes is root's `control.toml` (`[control] consent` stays on and
+no `[[allow]]` names the CLI; a later eDE may read a deny list there).
+
+What this does not stop, said plainly: the permission is the daemon's, and
+anything running as the person can reach the screen through the daemon (its
+agents' tokens in their environment, the account key it reads, its
+`settings.json`), as after any Allow, until #EXP-2805 and the sandbox. And
+the person's programs own the user manager's cgroups and units: one can move
+a genuine release it started into the unit's cgroup, or edit the unit (a
+drop-in with other arguments or another data directory, never another
+binary, a preload or a tracer: those are checked). That buys a genuine,
+uninjected daemon doing what its configuration says, no more than asking
+the real one. An old signed release still counts down to the floor.
 
 ```toml
 # /etc/exponential-desktop/control.toml (sudo; a VM or CI machine, or a yes that outlasts the login)

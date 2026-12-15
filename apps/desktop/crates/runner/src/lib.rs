@@ -35,6 +35,7 @@ pub use backend_exponential::members;
 pub mod pickup_steps;
 pub mod prefs;
 pub mod registry;
+pub mod release_manifest;
 pub mod self_update;
 pub mod session_env;
 pub mod session_host;
