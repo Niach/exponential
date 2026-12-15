@@ -1041,6 +1041,8 @@ dependencies = [
 name = "ede-secrets"
 version = "0.2.32"
 dependencies = [
+ "base64 0.22.1",
+ "quick-xml",
  "serde",
  "serde_json",
  "sha2 0.10.9",

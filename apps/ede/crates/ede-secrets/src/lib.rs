@@ -8,7 +8,7 @@
 //!   adapter with the safest value channel. No real adapter lives here yet.
 //! - [`sync`]: the sync keeper for KeePass files shared through Syncthing:
 //!   conflict copies recognised, backed up, merged through a tool behind a
-//!   trait (the `keepassxc-cli` runner is slice 2).
+//!   trait; [`sync::keepassxc::KeepassxcCli`] runs `keepassxc-cli merge`.
 //!
 //! A library only: no binary, no service, nothing runs and nothing is on
 //! until a later slice wires it (`KeeperConfig::enabled` is false).

@@ -14,5 +14,9 @@ sha2 = "0.10"
 # A value's bytes are zeroed when it drops (already in this graph).
 zeroize = "1"
 
+# keepassxc-cli's XML export, streamed from a pipe (both already in this graph).
+quick-xml = "0.41"
+base64 = "0.22"
+
 [dev-dependencies]
 tempfile = "3"
