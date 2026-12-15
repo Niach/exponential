@@ -241,19 +241,19 @@ impl Layout {
         let Some(index) = self.selected.as_ref().and_then(|n| self.staged.iter().position(|s| &s.name == n)) else { return Outcome::None };
         let me = self.staged[index].rect();
         let others = self.others(index);
-        let (mut x, mut y) = (me.x + dx, me.y + dy);
-        if to_edge {
-            if dx != 0 {
-                x = next_edge(me.x, me.w, dx.signum(), others.iter().map(|o| (o.x, o.right())));
-            }
-            if dy != 0 {
-                y = next_edge(me.y, me.h, dy.signum(), others.iter().map(|o| (o.y, o.bottom())));
-            }
-        }
-        let candidate = me.at(x, y);
-        if others.iter().any(|o| candidate.overlaps(*o)) {
+        let candidates: Vec<(i32, i32)> = if !to_edge {
+            vec![(me.x + dx, me.y + dy)]
+        } else if dx != 0 {
+            edges_toward(me.x, me.w, dx.signum(), others.iter().map(|o| (o.x, o.right()))).into_iter().map(|x| (x, me.y)).collect()
+        } else {
+            edges_toward(me.y, me.h, dy.signum(), others.iter().map(|o| (o.y, o.bottom()))).into_iter().map(|y| (me.x, y)).collect()
+        };
+        // The nearest one that overlaps nothing (Shift+arrow jumps past a
+        // screen to its far edge).
+        let Some(candidate) = candidates.into_iter().map(|(x, y)| me.at(x, y)).find(|c| !others.iter().any(|o| c.overlaps(*o))) else {
             return Outcome::None;
-        }
+        };
+        let (x, y) = (candidate.x, candidate.y);
         let s = &mut self.staged[index];
         (s.x, s.y) = (x, y);
         if !others.is_empty() && !others.iter().any(|o| candidate.touches(*o)) {
@@ -357,11 +357,13 @@ fn snap_axis(start: i32, len: i32, others: impl Iterator<Item = (i32, i32)>, rea
     best.1
 }
 
-/// Shift+arrow: the next edge position in `dir` (−1/+1) on one axis.
-fn next_edge(start: i32, len: i32, dir: i32, others: impl Iterator<Item = (i32, i32)>) -> i32 {
-    let mut targets: Vec<i32> = others.flat_map(|(a, b)| [b, a - len, a, b - len]).collect();
-    targets.sort_unstable();
-    if dir > 0 { targets.into_iter().find(|t| *t > start).unwrap_or(start) } else { targets.into_iter().rev().find(|t| *t < start).unwrap_or(start) }
+/// Shift+arrow: the edge positions in `dir` (−1/+1) on one axis, nearest
+/// first.
+fn edges_toward(start: i32, len: i32, dir: i32, others: impl Iterator<Item = (i32, i32)>) -> Vec<i32> {
+    let mut targets: Vec<i32> = others.flat_map(|(a, b)| [b, a - len, a, b - len]).filter(|t| (t - start).signum() == dir).collect();
+    targets.sort_unstable_by_key(|t| (t - start).abs());
+    targets.dedup();
+    targets
 }
 
 #[cfg(test)]
@@ -449,9 +451,8 @@ mod tests {
         let mut l = mint();
         // Move DP-1 to the left of HDMI-A-1: x = −2560 → everything shifts.
         l.select("DP-1");
-        l.nudge(-1, 0, true);
-        l.nudge(-1, 0, true);
-        assert_eq!(pos(&l, "DP-1"), (-2560, 0));
+        assert_eq!(l.nudge(-1, 0, true), Outcome::Redraw);
+        assert_eq!(pos(&l, "DP-1"), (-2560, 0), "past the first screen to its far edge");
         let mut c = l.changes();
         c.sort();
         assert_eq!(c, vec![("DP-1".to_string(), (0, 0)), ("HDMI-A-1".to_string(), (2560, 0))]);
