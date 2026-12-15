@@ -13,6 +13,15 @@ serde_json = "1"
 sha2 = "0.10"
 # A value's bytes are zeroed when it drops (already in this graph).
 zeroize = "1"
+# The KeePassXC adapter (`keepassxc` feature): NaCl `crypto_box` (X25519,
+# XSalsa20-Poly1305) as KeePassXC's browser protocol seals it, pure Rust;
+# base64 as the protocol carries keys, nonces and sealed messages.
+crypto_box = { version = "0.9", optional = true }
+base64 = { version = "0.22", optional = true }
+
+[features]
+default = ["keepassxc"]
+keepassxc = ["dep:crypto_box", "dep:base64", "serde_json/raw_value"]
 
 [dev-dependencies]
 tempfile = "3"
