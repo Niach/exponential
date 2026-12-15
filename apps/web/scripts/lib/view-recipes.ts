@@ -1188,6 +1188,8 @@ async function recipeWaitForMcpActivity(page: Page): Promise<void> {
 // #EXP-1659: openComposerSkillsMenu: a hover holds the Skills submenu open.
 export const KEEPS_POINTER: ReadonlySet<string> = new Set([`previewDeviceLimits`, `openComposerSkillsMenu`,
   `openComposerTeamsMenu`,
+  // #EXP-2782: the hovered row's usage preview IS the view.
+  `openNewComposerAccount`,
   // #EXP-2124: the open submenu IS the view.
   `openSidebarTeamMenu`,
   `openNewTabMenu`,

@@ -144,6 +144,10 @@ const STEER_DEPENDENT_VIEWS = new Set([
   `issue-detail`,
   `board`,
   `machine-settings`,
+  // #EXP-2782: the New composer's device tab exists only while the demo
+  // desktop is online (`?device=screenshot-demo-desktop`).
+  `new-composer-design`,
+  `new-composer-account`,
 ])
 /**
  * Views that photograph the demo user's DEVICE FLEET: the Devices page, a
@@ -166,6 +170,9 @@ const FLEET_VIEWS = new Set([
   `composer-menu`,
   // NEW-2: the home composer's `/` menu sits over the options line.
   `composer-slash-menu`,
+  // #EXP-2782: a device tab's composer names the machine.
+  `new-composer-design`,
+  `new-composer-account`,
   `steering`,
   `work-card`,
   `script-card`,

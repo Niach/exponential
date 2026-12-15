@@ -82,6 +82,8 @@ export function FieldSelect({ pick }: { pick: FieldPick }) {
           mobileTitle={pick.title}
           disabled={pick.disabled}
           align="start"
+          // The row's other picks are subtle Selects: same size and tone.
+          className="text-sm text-muted-foreground"
           data-testid="new-composer-account-picker"
         />
       ) : (

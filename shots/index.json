@@ -6550,6 +6550,20 @@
         "height": 1800,
         "bytes": 14188,
         "sha256": "6fd8b3694e15e97a7abe19da1430a4694e7cfbb05e2f609a781b72fa32d3aba2"
+      },
+      "web": {
+        "file": "shots/new-composer-account/web.webp",
+        "width": 1800,
+        "height": 1200,
+        "bytes": 45418,
+        "sha256": "7e82e975090e428cffd4a0b4cbabb69c902922cfa75048741745f34663225ec7"
+      },
+      "web-mobile": {
+        "file": "shots/new-composer-account/web-mobile.webp",
+        "width": 828,
+        "height": 1800,
+        "bytes": 13900,
+        "sha256": "24dc7f2a933bfe72f7d8c2ad9473e153eaa3dafc185b76b67ef96f90a01d2e22"
       }
     },
     "new-composer-agent": {
@@ -7875,8 +7889,8 @@
         "file": "shots/session-composer/web-mobile.webp",
         "width": 828,
         "height": 1800,
-        "bytes": 37126,
-        "sha256": "2f53a621457bf271964a529150f6930a1cd285c8a992388ce3486f71e079d2a9"
+        "bytes": 35806,
+        "sha256": "69dafdc72ba7a98dd01bbe93ecdf7eee460e6a9eb0e96aa4a95ab7c8077bd2bb"
       }
     },
     "session-details": {
