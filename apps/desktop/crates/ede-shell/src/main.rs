@@ -2828,9 +2828,11 @@ fn previews_feed(model: &ShellState, holder: &holder_windows::HolderWindows, ico
 /// the page key its feeds carry (`agent:<id>`, else `home`), coming forward
 /// with an xdg-activation token of the press like a start menu page.
 fn assistant_open(shell: &SharedShell, _cx: &mut App) {
+    // #EDE-306: the holder resolves the member's Assistant (never a Local
+    // desktop's agent); the feeds' key only for a holder that predates it.
     let key = assistant_key(&shell.borrow().holder_feeds);
     let token = start_menu_token(shell);
-    holder_feeds::open_page(key, token);
+    holder_feeds::open_assistant(key, token);
 }
 
 /// The Assistant's page key in the holder's feeds (`home` without one).
