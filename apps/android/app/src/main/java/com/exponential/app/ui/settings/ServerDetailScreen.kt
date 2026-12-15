@@ -153,9 +153,14 @@ class ServerDetailViewModel @Inject constructor(
     private val enetNodeManager: EnetNodeManager,
     private val authApi: AuthApi,
     private val chatStores: com.exponential.app.data.chatstore.ChatStoreManager,
+    screenHandle: androidx.lifecycle.SavedStateHandle,
 ) : ViewModel() {
+    /** #EXP-2782: the account this screen shows: its route's, else the default. */
+    private val screenAccountId: kotlinx.coroutines.flow.StateFlow<String?> =
+        com.exponential.app.data.auth.screenAccountId(auth, screenHandle)
+
     val accounts: StateFlow<List<ServerAccount>> = auth.accounts
-    val activeAccountId: StateFlow<String?> = auth.activeAccountId
+    val defaultAccountId: StateFlow<String?> = screenAccountId
 
     /**
      * EXP-311: the account's own synced `users` row — it carries the profile
@@ -836,8 +841,8 @@ fun ServerDetailBody(
 
             // EXP-1126: how this account signs in — only with a live session;
             // the ACTIVE account's is Settings › Security (#EXP-2109).
-            val activeAccountId by viewModel.activeAccountId.collectAsStateWithLifecycle()
-            if (account?.token != null && account.id != activeAccountId) {
+            val defaultAccountId by viewModel.defaultAccountId.collectAsStateWithLifecycle()
+            if (account?.token != null && account.id != defaultAccountId) {
                 LaunchedEffect(accountId, account.token) { viewModel.loadMethods(accountId) }
                 SignInMethodsSection(accountId = accountId, viewModel = viewModel)
             }

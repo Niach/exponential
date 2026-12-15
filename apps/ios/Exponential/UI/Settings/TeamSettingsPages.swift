@@ -345,7 +345,7 @@ private struct TeamGeneralPage: View {
         }
         .task(id: "\(accountId)/\(teamId)") {
             let teamId = teamId
-            let userId = deps.auth.userId
+            let userId = deps.auth.userId(forAccountId: accountId)
             await observePage(deps, accountId: accountId, { db in
                 Data(
                     team: try TeamEntity.fetchOne(db, key: teamId),
@@ -802,7 +802,7 @@ private struct TeamMembersPage: View {
     @State private var data = Data()
 
     private var isOwner: Bool {
-        guard let me = deps.auth.userId else { return false }
+        guard let me = deps.auth.userId(forAccountId: accountId) else { return false }
         return data.members.contains { $0.userId == me && $0.role == DomainContract.teamRoleOwner }
     }
 
@@ -814,7 +814,7 @@ private struct TeamMembersPage: View {
                 members: data.members,
                 users: data.users,
                 invites: data.invites,
-                currentUserId: deps.auth.userId,
+                currentUserId: deps.auth.userId(forAccountId: accountId),
                 membersApi: deps.teamMembersApi,
                 isOwner: isOwner,
                 teamName: data.teamName
@@ -905,7 +905,7 @@ private struct TeamBoardsPage: View {
         }
         .task(id: "\(accountId)/\(teamId)") {
             let teamId = teamId
-            let userId = deps.auth.userId
+            let userId = deps.auth.userId(forAccountId: accountId)
             await observePage(deps, accountId: accountId, { db in
                 Data(
                     boards: try BoardEntity.filter(Column("team_id") == teamId).fetchAll(db),
@@ -1032,7 +1032,7 @@ private struct TeamAgentsPage: View {
         }
         .task(id: "\(accountId)/\(teamId)") {
             let teamId = teamId
-            let userId = deps.auth.userId
+            let userId = deps.auth.userId(forAccountId: accountId)
             await observePage(deps, accountId: accountId, { db in
                 let events = try EventEntity.filter(Column("team_id") == teamId)
                     .order(Column("created_at").desc, Column("id").desc)
@@ -1231,7 +1231,7 @@ private struct TeamRepositoriesPage: View {
             TeamRepositoriesSection(
                 accountId: accountId,
                 team: data.team,
-                currentUserId: deps.auth.userId,
+                currentUserId: deps.auth.userId(forAccountId: accountId),
                 isOwner: data.isOwner,
                 boards: data.boards,
                 repositoriesApi: deps.repositoriesApi,
@@ -1241,7 +1241,7 @@ private struct TeamRepositoriesPage: View {
         }
         .task(id: "\(accountId)/\(teamId)") {
             let teamId = teamId
-            let userId = deps.auth.userId
+            let userId = deps.auth.userId(forAccountId: accountId)
             await observePage(deps, accountId: accountId, { db in
                 Data(
                     team: try TeamEntity.fetchOne(db, key: teamId),
@@ -1280,7 +1280,7 @@ private struct TeamPromptsPage: View {
         }
         .task(id: "\(accountId)/\(teamId)") {
             let teamId = teamId
-            let userId = deps.auth.userId
+            let userId = deps.auth.userId(forAccountId: accountId)
             await observePage(deps, accountId: accountId, { db in
                 Data(
                     prompts: try PromptEntity.filter(Column("team_id") == teamId)

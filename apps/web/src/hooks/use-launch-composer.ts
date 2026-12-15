@@ -296,17 +296,15 @@ export function plainChatTeamIds(
   return teams.filter((team) => team.id === resolved).map((team) => team.id)
 }
 
-/** The team a Home send lands in (#EXP-2027): a team agent's own team, the
- *  Assistant's as before (the composer's `teamId`), a plain chat's first
- *  picked team. Pure. */
+/** The team a Home send lands in (#EXP-2027): an agent's own team (#EXP-2782:
+ *  the Assistant's too, never the page's), a plain chat's first picked team.
+ *  Pure. */
 export function homeEffectiveTeamId(input: {
   teamId: string
   recipient: Pick<ComposerAgent, `teamId`> | null
-  toAssistant: boolean
   plainTeamIds: readonly string[]
 }): string {
   if (input.recipient === null) return input.plainTeamIds[0] ?? input.teamId
-  if (input.toAssistant) return input.teamId
   return input.recipient.teamId ?? input.teamId
 }
 
@@ -507,19 +505,14 @@ export function useLaunchComposer({
     [withAgentRow, agentRows, me, picked]
   )
   const recipient = agentRow?.agent ?? null
-  // #EXP-1715 (composer-menu.json `teamsPick`): a message to the viewer's
-  // Assistant carries the turn's teams (null = every team).
   const { myTeams } = useTeamMemberships(me ?? undefined)
   const pickTeams = useMemo(
     () => myTeams.map((team) => ({ id: team.id, name: team.name, iconUrl: team.iconUrl ?? null })),
     [myTeams]
   )
   const teamOf = useCallback((id: string) => pickTeams.find((team) => team.id === id) ?? null, [pickTeams])
-  const [teamsPickedState, setTeamsPicked] = useState<string[] | null>(null)
   // #EXP-2696: the New composer's filter: All = every team (null).
   const filterIds = teamFilter === undefined ? undefined : teamFilter === `all` ? null : teamFilter
-  const teamsPicked = filterIds !== undefined ? filterIds : teamsPickedState
-  const toAssistant = recipient !== null && recipient.role === `assistant` && recipient.ownerId === me
   // #EXP-2027 (sidebar-tree.json HOME): a plain chat (Temporary session)
   // carries THE same Teams pick: at least one team, the first by default.
   const [plainPickedState, setPlainPicked] = useState<string[] | null>(null)
@@ -551,16 +544,15 @@ export function useLaunchComposer({
     [homeTeamKey, homeTeams?.map((team) => `${team.name}:${team.iconUrl ?? ``}`).join(`|`)]
   )
   const effectiveTeamId = homeTeams
-    ? homeEffectiveTeamId({ teamId, recipient, toAssistant, plainTeamIds })
+    ? homeEffectiveTeamId({ teamId, recipient, plainTeamIds })
     : teamId
   const effectiveTeamRef = useRef(effectiveTeamId)
   const designPick = useComposerDesignPick(effectiveTeamId, repoId || null)
   effectiveTeamRef.current = effectiveTeamId
   // #EXP-2696: where an eager upload lands (the send's own team).
   uploadTeamRef.current = recipient?.teamId ?? effectiveTeamId
-  const teams: ComposerTeamsBinding | null = toAssistant
-    ? { teams: pickTeams, picked: teamsPicked, onChange: setTeamsPicked, owner: { kind: `assistant` }, current: teamId }
-    : homeTeams && recipient === null
+  // #EXP-2782: the Assistant has no team scope (always every team).
+  const teams: ComposerTeamsBinding | null = homeTeams && recipient === null
       ? {
           teams: homePickTeams,
           picked: plainTeamIds,
@@ -1003,11 +995,9 @@ export function useLaunchComposer({
         agentModel,
         designSystemPick: recipient === null ? designPick.pick.send : null,
         issueIdentifiers: checkedIssues.map((issue) => issue.identifier),
-        ...(toAssistant && teams
-          ? { scopeTeamIds: teams.picked }
-          : homeTeams && recipient === null
-            ? { scopeTeamIds: plainTeamIds.filter((id) => id !== effectiveTeamId) }
-            : {}),
+        ...(homeTeams && recipient === null
+          ? { scopeTeamIds: plainTeamIds.filter((id) => id !== effectiveTeamId) }
+          : {}),
       })
       let result: { sessionId: string; txid: number }
       try {

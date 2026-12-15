@@ -168,6 +168,26 @@ enum AppRoute: Hashable {
         if case .issueDraft = self { return true }
         return false
     }
+
+    /// #EXP-2782: the account the route's screen works in (nil = a page of
+    /// every account, or none).
+    var accountId: String? {
+        switch self {
+        case .search, .myWork, .chats, .settings, .invite, .syncDebug, .about, .thirdPartyLicenses:
+            nil
+        case let .teamSettings(id, _), let .devices(id), let .deviceSettings(id, _), let .prompt(id, _, _),
+             let .skill(id, _, _), let .designSystem(id, _, _), let .designSystemEditor(id, _, _, _),
+             let .agentChannel(id, _, _, _), let .app(id, _, _), let .appRun(id, _, _), let .ciRun(id, _, _),
+             let .ci(id), let .archivedChats(id), let .needsYou(id, _), let .board(id, _), let .boardFlow(id, _),
+             let .issue(id, _), let .issueComment(id, _, _), let .issueDraft(id, _, _, _, _, _, _),
+             let .agentSession(id, _), let .callView(id, _), let .chat(id, _, _), let .agent(id, _),
+             let .serverDetail(id), let .voiceSettings(id), let .notificationSettings(id),
+             let .securitySettings(id), let .assistantSettings(id), let .teamSettingsSection(id, _, _),
+             let .mcpActivity(id, _), let .repo(id, _, _, _, _, _), let .repoCode(id, _, _),
+             let .repoCommits(id, _, _, _), let .newRepository(id, _):
+            id
+        }
+    }
 }
 
 extension AppRoute {
@@ -386,7 +406,7 @@ struct AppNavigator: View {
                     .id(deps.auth.activeAccountId ?? "none")
             }
         }
-        // EXP-621: steer sessions are app-scoped now, so an account switch or a
+        // EXP-621: steer sessions are app-scoped now, so a home account change (a sign-in, a removal) or a
         // sign-out has to retire them explicitly — MainNavigator's
         // `.id(activeAccountId)` only recreates the SCREENS, and a socket left
         // dialing on the previous account's ticket (with its draft still in
@@ -472,7 +492,7 @@ struct AppNavigator: View {
         // #EXP-1645: ExpUI's team mark fetches through the signed-in loader.
         .environment(\.teamImageLoader, .signedIn(deps))
         // EXP-1275 (D8 BLOCKING): ONE overlay over the whole window, above
-        // the `.id(activeAccountId)` screens so an account switch or a
+        // the `.id(activeAccountId)` screens so a home account change or a
         // sign-out never tears it down mid-wait.
         .blockingOverlayHost()
         // EXP-1275: the styleguide suite's Feedback states screen (capture
@@ -601,7 +621,7 @@ struct MainNavigator: View {
     @Environment(AppDependencies.self) private var deps
     @Environment(\.motion) private var motion
     /// EXP-1210: the selected bottom-bar destination = the stack's ROOT. The
-    /// app LANDS on Chats, so a cold start and an account switch
+    /// app LANDS on Chats, so a cold start and a home account change (a sign-in; #EXP-2782: never a switch)
     /// (`.id(activeAccountId)` recreates this view) both open there.
     @State private var tab: MainTab = .chats
     // Typed path (not NavigationPath) so the tab bar can inspect the top route.
@@ -642,6 +662,9 @@ struct MainNavigator: View {
     @State private var sessionLists = SessionListsModel()
     /// #EXP-2109: the Teams pages' tree (layout, agents, apps, owned teams).
     @State private var sidebarTree = SidebarTreeModel()
+    /// #EXP-2782: every OTHER signed-in account's models (the lists show
+    /// every server together; a row opens in its own account).
+    @State private var accountScopes = AccountScopes()
     /// The minute the nav badges read (a PR gets stuck with time).
     @State private var badgeNow = Date()
     /// The bar hides while the keyboard is up.
@@ -675,9 +698,6 @@ struct MainNavigator: View {
     /// #EXP-1674: every read-only markdown render's link tap = THE opener. One
     /// closure for the navigator's lifetime, like `pushRouteAction`.
     @State private var markdownLinks: MarkdownLinkHandler?
-    /// A pick of another server's team rebuilds this navigator
-    /// (`.id(activeAccountId)`); the new one lands on that team.
-    @MainActor private static var landOnTeam: String?
     /// #NEW-12: regular width (iPad full screen, the ⅔ split) = the split
     /// layout (`TabletShell`); compact = the phone's.
     @Environment(\.horizontalSizeClass) private var sizeClass
@@ -728,6 +748,7 @@ struct MainNavigator: View {
         .environment(teamState)
         .environment(sessionLists)
         .environment(sidebarTree)
+        .environment(\.accountScopes, accountScopes)
         .environment(tabBarChrome)
         // EXP-698 r5: the issue list's rows are plain Buttons now (a
         // NavigationLink in a List row draws the system disclosure OUTSIDE
@@ -777,11 +798,7 @@ struct MainNavigator: View {
             if markdownLinks == nil {
                 markdownLinks = LinkOpener.surfaceHandler(accountId: nil, baseURL: nil, teamId: nil, deps: deps)
             }
-            if let teamId = Self.landOnTeam {
-                Self.landOnTeam = nil
-                tab = .teams
-                sidebarTree.revealTeam = teamId
-            }
+            accountScopes.sync(auth: deps.auth, db: deps.db)
             listPushAction.setHandler { route in
                 if let item = sidebarItem(for: route) {
                     selectSidebar(item)
@@ -803,10 +820,11 @@ struct MainNavigator: View {
         .onChange(of: deps.auth.accounts) { _, _ in
             boardLoader?.refresh()
             shareTargets?.refresh()
+            accountScopes.sync(auth: deps.auth, db: deps.db)
         }
         // Defense-in-depth against a split binding. `.id(activeAccountId)` on
         // this navigator (AppNavigator) normally recreates the whole view on an
-        // account switch, resetting @State and re-running startObserving(). If
+        // home account change, resetting @State and re-running startObserving(). If
         // that recreation is ever skipped (e.g. an account activated while a
         // cover is presented), the environment accountId + tRPC re-reads flip to
         // the new account while these observations keep streaming the OLD
@@ -818,7 +836,10 @@ struct MainNavigator: View {
             teamState.boards = []
             startObserving()
         }
-        .onDisappear { stopObserving() }
+        .onDisappear {
+            stopObserving()
+            accountScopes.stopAll()
+        }
         .onChange(of: deps.deepLinkBus.pendingIssueId) { _, issueId in
             if let issueId {
                 // Universal links (EXP-92) resolve the account directly (URL
@@ -1095,12 +1116,18 @@ struct MainNavigator: View {
     /// #FEED-232: the app icon's number (`NavBadges.appIconBadge`): the
     /// signed-in account's Needs you total, waiting installs included.
     private var appIconBadgeCount: Int {
+        // #EXP-2782: every signed-in server's total.
         NavBadges.appIconBadge([
             sessionLists.needsYouCounts(
                 me: deps.auth.userId, now: badgeNow,
                 installs: deps.installTrust.snapshot(deps.auth.activeAccountId ?? "").waitingRows
             ).total,
-        ])
+        ] + accountScopes.others.map { models in
+            models.sessionLists.needsYouCounts(
+                me: deps.auth.userId(forAccountId: models.accountId), now: badgeNow,
+                installs: deps.installTrust.snapshot(models.accountId).waitingRows
+            ).total
+        })
     }
 
     /// EXP-1210: the root a bar entry (or a link to its destination) lands
@@ -1228,7 +1255,7 @@ struct MainNavigator: View {
             ChatsView()
                 .environment(\.accountId, accountId)
         case .teams:
-            TeamsView(onSwitchAccount: { accountId, teamId in switchAccount(accountId, landingOn: teamId) })
+            TeamsView()
                 .environment(\.accountId, accountId)
         case .assistant:
             AssistantTabView(page: assistantPage)
@@ -1593,8 +1620,14 @@ extension MainNavigator {
         }
     }
 
-    @ViewBuilder
+    /// #EXP-2782: a pushed screen works in the account its route names,
+    /// with that account's models (no switch).
     private func destination(for route: AppRoute) -> some View {
+        routeDestination(for: route).accountScope(route.accountId ?? deps.auth.activeAccountId ?? "")
+    }
+
+    @ViewBuilder
+    private func routeDestination(for route: AppRoute) -> some View {
         switch route {
         case .search:
             SearchView()
@@ -1880,16 +1913,10 @@ extension MainNavigator {
         path.append(route)
     }
 
-    /// EXP-801: land on the Inbox for the push's recipient — it renders the
-    /// ACTIVE account, so a push for another signed-in account switches first
-    /// and leaves the tap PENDING (`.id(activeAccountId)` recreates this
-    /// navigator and its cold-launch `.task` drains it).
+    /// EXP-801: land on the Inbox for the push's recipient. #EXP-2782: the
+    /// Inbox shows every signed-in server together, so any recipient's push
+    /// lands on it directly (no switch).
     private func openInboxFromPush() {
-        let accountId = issueAccountId(forUserId: deps.deepLinkBus.pendingInboxUserId)
-        if !accountId.isEmpty, accountId != deps.auth.activeAccountId {
-            deps.auth.switchAccount(id: accountId)
-            return
-        }
         _ = deps.deepLinkBus.consumeInbox()
         // EXP-1373: the Inbox is a page pushed over the Chats tab.
         landOnRoot(of: .chats)
@@ -1898,19 +1925,19 @@ extension MainNavigator {
 
     /// #EXP-1534 (inbox-route.json): land on the Devices page (Settings ›
     /// Devices) and hand it the devices ROW id whose
-    /// settings sheet it opens. A push for another signed-in account switches
-    /// first and leaves the tap PENDING: `.id(activeAccountId)` recreates this
-    /// navigator and its cold-launch `.task` drains it under that account.
+    /// settings sheet it opens. #EXP-2782: another signed-in account's
+    /// device opens on THAT account's Devices page (no switch).
     private func openDeviceFromLink() {
         let bus = deps.deepLinkBus
         guard let rowId = bus.pendingDeviceRowId else { return }
         let accountId = bus.pendingDeviceAccountId ?? issueAccountId(forUserId: bus.pendingDeviceUserId)
-        if !accountId.isEmpty, accountId != deps.auth.activeAccountId {
-            deps.auth.switchAccount(id: accountId)
-            return
-        }
         _ = bus.consumeDevice()
         bus.pendingDeviceSettingsRowId = rowId
+        if !accountId.isEmpty, accountId != deps.auth.activeAccountId {
+            if case .devices(accountId)? = path.last { return }
+            path.append(.devices(accountId: accountId))
+            return
+        }
         // Already on the Devices page: it opens the sheet in place.
         if tab == .devices, path.isEmpty { return }
         if case .devices? = path.last { return }
@@ -2004,17 +2031,12 @@ extension MainNavigator {
 
     private static let shortcutBoardWait: Duration = .seconds(15)
 
-    /// #EXP-1674: land where a link resolved to. Another signed-in account
-    /// switches first and leaves the landing PENDING (`.id(activeAccountId)`
-    /// recreates this navigator and its cold-launch `.task` drains it).
+    /// #EXP-1674: land where a link resolved to. #EXP-2782 (app-link.json
+    /// `openCases`): a readable link opens wherever it lives, on whichever
+    /// signed-in server holds it: its route names that account (no switch).
     private func openLinkLanding() {
         let bus = deps.deepLinkBus
-        guard let landing = bus.pendingLinkLanding else { return }
-        if !landing.accountId.isEmpty, landing.accountId != deps.auth.activeAccountId {
-            deps.auth.switchAccount(id: landing.accountId)
-            return
-        }
-        _ = bus.consumeLinkLanding()
+        guard bus.pendingLinkLanding != nil, let landing = bus.consumeLinkLanding() else { return }
         switch landing.destination {
         case .home:
             landOnRoot(of: .chats)
@@ -2025,18 +2047,6 @@ extension MainNavigator {
             if let target, !Self.opensOverRun(route, on: path) { landOnRoot(of: target) }
             // EXP-1288: a chat already on the stack is popped back to.
             openRoute(route)
-        }
-    }
-
-    /// Another server's team: activates that account, whose navigator lands on
-    /// the team's page.
-    private func switchAccount(_ accountId: String, landingOn teamId: String) {
-        Self.landOnTeam = teamId
-        let account = deps.auth.accounts.first { $0.id == accountId }
-        BlockingFeedback.shared.show(
-            FeedbackStates.Blocking.switchAccount(account?.userEmail ?? account?.displayName ?? "")
-        ) {
-            deps.auth.switchAccount(id: accountId)
         }
     }
 

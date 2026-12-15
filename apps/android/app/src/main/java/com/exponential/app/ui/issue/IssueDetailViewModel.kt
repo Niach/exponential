@@ -161,7 +161,21 @@ class IssueDetailViewModel @AssistedInject constructor(
     private val syncManager: SyncManager,
     @dagger.hilt.android.qualifiers.ApplicationContext
     private val appContext: android.content.Context,
+    screenHandle: androidx.lifecycle.SavedStateHandle,
 ) : ViewModel() {
+    /** #EXP-2782: the account this screen shows: its route's, else the default. */
+    private val screenAccountId: kotlinx.coroutines.flow.StateFlow<String?> =
+        com.exponential.app.data.auth.screenAccountId(auth, screenHandle)
+    /** #EXP-2782: the viewer's userId on this screen's server. */
+    private val screenUserId: kotlinx.coroutines.flow.StateFlow<String?> =
+        com.exponential.app.data.auth.screenUserId(auth, screenAccountId)
+    /** #EXP-2782: the viewer's instanceUrl on this screen's server. */
+    private val screenInstanceUrl: kotlinx.coroutines.flow.StateFlow<String?> =
+        com.exponential.app.data.auth.screenInstanceUrl(auth, screenAccountId)
+    /** #EXP-2782: the viewer's isAdmin on this screen's server. */
+    private val screenIsAdmin: kotlinx.coroutines.flow.StateFlow<Boolean> =
+        com.exponential.app.data.auth.screenIsAdmin(auth, screenAccountId)
+
 
     @AssistedFactory
     interface Factory {
@@ -171,7 +185,7 @@ class IssueDetailViewModel @AssistedInject constructor(
     // Account scoping is reactive: every query chain hangs off the active
     // account's DB flow, so an account switch re-scopes all live data without
     // the nav shell rebuilding this ViewModel.
-    private val dbFlow = accountDatabaseFlow(auth, holder)
+    private val dbFlow = accountDatabaseFlow(screenAccountId, holder)
 
     private val issueFlow = dbFlow.scopedQuery<IssueEntity?>(null) { it.issueDao().observeById(issueId) }
 
@@ -235,13 +249,13 @@ class IssueDetailViewModel @AssistedInject constructor(
     /** S-3: the assignee picker's agents: another member's Assistant is never
      *  one (`visibleAgent`); an assignment to it still reads off [teamAgents]. */
     val assignableAgents: StateFlow<List<com.exponential.app.data.db.AgentDefinitionEntity>> =
-        combine(teamAgents, auth.userId) { rows, me ->
+        combine(teamAgents, screenUserId) { rows, me ->
             rows.filter { com.exponential.app.domain.AgentSettings.Assistant.visibleAgent(it.role, it.ownerId, me) }
         }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     // EXP-312: live sessions are owner-only — the screen gates tap-to-watch
     // on the session row's userId matching this.
-    val currentUserId: StateFlow<String?> = auth.userId
+    val currentUserId: StateFlow<String?> = screenUserId
 
     // EXP-50: the team's lone member when it has exactly one — else null.
     // A solo team hides the assignee row in the detail editor (mirrors
@@ -259,8 +273,8 @@ class IssueDetailViewModel @AssistedInject constructor(
     val permissions: StateFlow<TeamPermissions> = combine(
         teamForBoard,
         membersForTeam,
-        auth.userId,
-        auth.isAdmin,
+        screenUserId,
+        screenIsAdmin,
     ) { team, members, userId, isAdmin ->
         TeamPermissions.resolve(
             team = team,
@@ -275,7 +289,7 @@ class IssueDetailViewModel @AssistedInject constructor(
     // still in flight (so read-only controls don't read as a silent denial).
     val syncBanner: StateFlow<SyncBanner> = combine(
         permissions,
-        auth.activeAccountId,
+        screenAccountId,
         stats.state,
     ) { perms, accountId, all ->
         syncBannerFor(perms, all[accountId]?.get(MEMBERS_SHAPE))
@@ -287,7 +301,7 @@ class IssueDetailViewModel @AssistedInject constructor(
         issueFlow,
         _board,
         teamForBoard,
-        auth.instanceUrl,
+        screenInstanceUrl,
     ) { issue, board, team, base ->
         if (issue == null || board == null || team == null || base.isNullOrBlank()) null
         else com.exponential.app.domain.WebLinks.issueUrl(
@@ -502,7 +516,7 @@ class IssueDetailViewModel @AssistedInject constructor(
             return
         }
         viewModelScope.launch {
-            val accountId = auth.activeAccountId.value ?: return@launch
+            val accountId = screenAccountId.value ?: return@launch
             runCatching {
                 relationsApi.create(
                     accountId,
@@ -524,7 +538,7 @@ class IssueDetailViewModel @AssistedInject constructor(
             return
         }
         viewModelScope.launch {
-            val accountId = auth.activeAccountId.value ?: return@launch
+            val accountId = screenAccountId.value ?: return@launch
             runCatching { relationsApi.delete(accountId, row.id) }
                 .onFailure { reportMutationFailure(it, "remove", "the relation") }
         }
@@ -552,7 +566,7 @@ class IssueDetailViewModel @AssistedInject constructor(
     fun closePullRequest(pr: PullRequestEntity) {
         if (_prBusyId.value != null) return
         viewModelScope.launch {
-            val accountId = auth.activeAccountId.value ?: return@launch
+            val accountId = screenAccountId.value ?: return@launch
             _prBusyId.value = pr.id
             try {
                 pullRequestsApi.close(accountId, pr.id)
@@ -633,7 +647,7 @@ class IssueDetailViewModel @AssistedInject constructor(
     // ONLINE only — the screen reads an empty list as "no desktop online",
     // which the registry's offline rows would break. null = not resolved yet.
     val steerDevices: StateFlow<List<SteerDevice>?> = combine(
-        steerDeviceFlow(dbFlow, _board.map { it?.teamId }.distinctUntilChanged(), auth.userId),
+        steerDeviceFlow(dbFlow, _board.map { it?.teamId }.distinctUntilChanged(), screenUserId),
         _steerEnabled,
     ) { devices, enabled -> onlineStartTargets(devices, enabled) }
         .flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
@@ -686,7 +700,7 @@ class IssueDetailViewModel @AssistedInject constructor(
     /** #EXP-2274: what a move to [boardId] would change, and why the server
      *  would refuse it (`issues.movePreview`, issue-move.json). Failure = its words. */
     suspend fun movePreview(boardId: String): Result<IssueMovePreview> {
-        val accountId = auth.activeAccountId.value ?: return Result.failure(IllegalStateException())
+        val accountId = screenAccountId.value ?: return Result.failure(IllegalStateException())
         return runCatching { issuesApi.movePreview(accountId, issueId, boardId) }
             .onFailure { if (it is CancellationException) throw it }
     }
@@ -735,7 +749,7 @@ class IssueDetailViewModel @AssistedInject constructor(
      */
     fun moveToBoard(boardId: String) {
         viewModelScope.launch {
-            val accountId = auth.activeAccountId.value ?: return@launch
+            val accountId = screenAccountId.value ?: return@launch
             runCatching { issuesApi.move(accountId, issueId, boardId) }
                 .onSuccess { moved ->
                     runCatching { holder.database(forAccountId = accountId).issueDao().upsert(moved) }
@@ -793,7 +807,7 @@ class IssueDetailViewModel @AssistedInject constructor(
     /** [searchIssueRefs]'s raw hits — the duplicate/relation pickers resolve
      *  them against their own (narrower) candidate pool. */
     suspend fun searchTeamIssues(query: String): List<SearchIssueHit> {
-        val accountId = auth.activeAccountId.value ?: return emptyList()
+        val accountId = screenAccountId.value ?: return emptyList()
         val teamId = _board.value?.teamId ?: return emptyList()
         return try {
             issuesApi.search(accountId, teamId, query)
@@ -814,12 +828,12 @@ class IssueDetailViewModel @AssistedInject constructor(
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), com.exponential.app.ui.markdown.IssueRefMenuPool.EMPTY)
 
     suspend fun searchIssueRefMenu(query: String): List<IssueRefTarget> =
-        com.exponential.app.ui.markdown.searchIssueRefMenu(issuesApi, auth.activeAccountId.value, issueRefMenu.value, query)
+        com.exponential.app.ui.markdown.searchIssueRefMenu(issuesApi, screenAccountId.value, issueRefMenu.value, query)
 
     /** Atomically set duplicateOfId + status='duplicate'. */
     fun markDuplicate(canonicalId: String) {
         viewModelScope.launch {
-            val accountId = auth.activeAccountId.value ?: return@launch
+            val accountId = screenAccountId.value ?: return@launch
             runCatching { issuesApi.setDuplicateOf(accountId, issueId, canonicalId) }
                 .onFailure { reportMutationFailure(it, "mark", "the issue as a duplicate") { markDuplicate(canonicalId) } }
         }
@@ -828,7 +842,7 @@ class IssueDetailViewModel @AssistedInject constructor(
     /** Clear the FK and restore a non-terminal status. */
     fun unmarkDuplicate() {
         viewModelScope.launch {
-            val accountId = auth.activeAccountId.value ?: return@launch
+            val accountId = screenAccountId.value ?: return@launch
             runCatching { issuesApi.setDuplicateOf(accountId, issueId, null) }
                 .onFailure { reportMutationFailure(it, "clear", "the duplicate mark") { unmarkDuplicate() } }
         }
@@ -892,7 +906,7 @@ class IssueDetailViewModel @AssistedInject constructor(
         syncManager.kick("issue-detail")
         if (withTimeoutOrNull(SYNC_WAIT_MS) { issueFlow.filterNotNull().first() } != null) return
 
-        val accountId = auth.activeAccountId.value
+        val accountId = screenAccountId.value
         if (accountId == null) {
             _missing.value = MissingIssueState.Unavailable
             return
@@ -946,7 +960,7 @@ class IssueDetailViewModel @AssistedInject constructor(
         // Errors degrade to "no card" — non-members and older self-hosted
         // servers without the procedure both land there.
         viewModelScope.launch {
-            val accountId = auth.activeAccountId.value ?: return@launch
+            val accountId = screenAccountId.value ?: return@launch
             try {
                 _widgetSubmission.value = widgetsApi.submissionForIssue(accountId, issueId)
             } catch (cancel: CancellationException) {
@@ -963,7 +977,7 @@ class IssueDetailViewModel @AssistedInject constructor(
         // Fire-and-forget; also tolerates older self-hosted servers without
         // the mutation.
         viewModelScope.launch {
-            val accountId = auth.activeAccountId.value
+            val accountId = screenAccountId.value
             if (accountId != null && issueId.isNotEmpty()) {
                 runCatching { notificationsApi.markReadByIssue(accountId, issueId) }
             }
@@ -988,7 +1002,7 @@ class IssueDetailViewModel @AssistedInject constructor(
         // and static per instance, so it stays keyed to the account alone —
         // steerDevices is what follows the team (EXP-432).
         viewModelScope.launch {
-            auth.activeAccountId.collectLatest { accountId ->
+            screenAccountId.collectLatest { accountId ->
                 _steerEnabled.value = null
                 if (accountId == null) {
                     _steerEnabled.value = false
@@ -1002,7 +1016,7 @@ class IssueDetailViewModel @AssistedInject constructor(
     fun updateTitle(title: String) {
         if (title.isBlank()) return
         viewModelScope.launch {
-            val accountId = auth.activeAccountId.value ?: return@launch
+            val accountId = screenAccountId.value ?: return@launch
             val trimmed = title.trim()
             _lastSavedTitle.value = trimmed
             runCatching {
@@ -1025,7 +1039,7 @@ class IssueDetailViewModel @AssistedInject constructor(
     }
 
     private suspend fun saveDescription(text: String) {
-        val accountId = auth.activeAccountId.value ?: return
+        val accountId = screenAccountId.value ?: return
         // Never persist `draft://` placeholders: while an image upload is in
         // flight (or failed, awaiting retry) the editor's markdown contains
         // them; the editor emits the final markdown once the upload resolves.
@@ -1072,7 +1086,7 @@ class IssueDetailViewModel @AssistedInject constructor(
      */
     fun updateStatus(status: ResolvedIssueStatus) {
         viewModelScope.launch {
-            val accountId = auth.activeAccountId.value ?: return@launch
+            val accountId = screenAccountId.value ?: return@launch
             runCatching {
                 issuesApi.update(
                     accountId,
@@ -1088,7 +1102,7 @@ class IssueDetailViewModel @AssistedInject constructor(
 
     fun updatePriority(priority: IssuePriority) {
         viewModelScope.launch {
-            val accountId = auth.activeAccountId.value ?: return@launch
+            val accountId = screenAccountId.value ?: return@launch
             runCatching {
                 issuesApi.update(accountId, UpdateIssueInput(id = issueId, priority = priority.wire))
             }.onFailure { reportMutationFailure(it, "change", "the priority") { updatePriority(priority) } }
@@ -1097,7 +1111,7 @@ class IssueDetailViewModel @AssistedInject constructor(
 
     fun updateDueDate(date: String?) {
         viewModelScope.launch {
-            val accountId = auth.activeAccountId.value ?: return@launch
+            val accountId = screenAccountId.value ?: return@launch
             runCatching {
                 // Explicit null on clear (see IssuesApi.setDueDate).
                 issuesApi.setDueDate(accountId, issueId, date)
@@ -1109,7 +1123,7 @@ class IssueDetailViewModel @AssistedInject constructor(
     // the server as an explicit JSON null; the shared Json drops nulls.
     fun updateEstimate(estimate: Int?) {
         viewModelScope.launch {
-            val accountId = auth.activeAccountId.value ?: return@launch
+            val accountId = screenAccountId.value ?: return@launch
             runCatching {
                 issuesApi.setEstimate(accountId, issueId, estimate)
             }.onFailure { reportMutationFailure(it, "change", "the estimate") { updateEstimate(estimate) } }
@@ -1118,7 +1132,7 @@ class IssueDetailViewModel @AssistedInject constructor(
 
     fun updateAssignee(assignee: com.exponential.app.domain.AgentSettings.Assignee) {
         viewModelScope.launch {
-            val accountId = auth.activeAccountId.value ?: return@launch
+            val accountId = screenAccountId.value ?: return@launch
             // setAssignee, not update(): "Unassigned" (and the cleared column
             // of the #EXP-1383 pair) has to reach the server as an explicit
             // JSON null, and the shared Json drops nulls.
@@ -1130,7 +1144,7 @@ class IssueDetailViewModel @AssistedInject constructor(
 
     fun toggleLabel(labelId: String, isCurrentlyAssigned: Boolean) {
         viewModelScope.launch {
-            val accountId = auth.activeAccountId.value ?: return@launch
+            val accountId = screenAccountId.value ?: return@launch
             runCatching {
                 if (isCurrentlyAssigned) labelsApi.removeLabel(accountId, issueId, labelId)
                 else labelsApi.addLabel(accountId, issueId, labelId)
@@ -1141,7 +1155,7 @@ class IssueDetailViewModel @AssistedInject constructor(
     fun createAndAssignLabel(name: String, color: String) {
         val teamId = _board.value?.teamId ?: return
         viewModelScope.launch {
-            val accountId = auth.activeAccountId.value ?: return@launch
+            val accountId = screenAccountId.value ?: return@launch
             runCatching {
                 val label = labelsApi.create(accountId, CreateLabelInput(teamId, name.trim(), color))
                 labelsApi.addLabel(accountId, issueId, label.id)
@@ -1167,7 +1181,7 @@ class IssueDetailViewModel @AssistedInject constructor(
 
     fun delete(onDeleted: () -> Unit) {
         viewModelScope.launch {
-            val accountId = auth.activeAccountId.value ?: return@launch
+            val accountId = screenAccountId.value ?: return@launch
             runCatching { issuesApi.delete(accountId, issueId) }
                 .onSuccess { onDeleted() }
                 // The confirm dialog is already dismissed: without this a
@@ -1181,7 +1195,7 @@ class IssueDetailViewModel @AssistedInject constructor(
     // type", storage-limit, …) instead of an opaque retry badge (EXP-61).
     // Local read failures stay a benign null.
     suspend fun uploadImage(uri: android.net.Uri): String? {
-        val accountId = auth.activeAccountId.value ?: return null
+        val accountId = screenAccountId.value ?: return null
         val resolver = appContext.contentResolver
         val bytes = runCatching {
             resolver.openInputStream(uri)?.use { it.readBytes() }
@@ -1215,7 +1229,7 @@ class IssueDetailViewModel @AssistedInject constructor(
      * the row's retry badge can show the server's reason.
      */
     suspend fun uploadMedia(media: PreparedMedia): String? {
-        val accountId = auth.activeAccountId.value ?: return null
+        val accountId = screenAccountId.value ?: return null
         try {
             return issueImagesApi.uploadMedia(accountId, issueId, media).url
         } catch (cancel: kotlinx.coroutines.CancellationException) {
@@ -1262,7 +1276,7 @@ class IssueDetailViewModel @AssistedInject constructor(
     private fun runUpload(key: String) {
         viewModelScope.launch {
             val pending = _pendingFiles.value.firstOrNull { it.key == key } ?: return@launch
-            val accountId = auth.activeAccountId.value
+            val accountId = screenAccountId.value
             if (accountId == null) {
                 updatePending(key) { it.copy(error = "You are signed out") }
                 return@launch
@@ -1353,7 +1367,7 @@ class IssueDetailViewModel @AssistedInject constructor(
      */
     fun deleteAttachment(attachmentId: String) {
         viewModelScope.launch {
-            val accountId = auth.activeAccountId.value ?: return@launch
+            val accountId = screenAccountId.value ?: return@launch
             _busyAttachmentIds.value = _busyAttachmentIds.value + attachmentId
             try {
                 attachmentsApi.delete(accountId, attachmentId)
@@ -1376,7 +1390,7 @@ class IssueDetailViewModel @AssistedInject constructor(
      * reason is surfaced through [mutationError]).
      */
     suspend fun downloadToCache(attachment: AttachmentEntity): File? {
-        val accountId = auth.activeAccountId.value ?: return null
+        val accountId = screenAccountId.value ?: return null
         val dir = File(File(appContext.cacheDir, "attachments"), attachment.id)
         val target = File(dir, sanitizeFilename(attachment.filename))
         // Already cached at the expected size — attachments are immutable, so
@@ -1408,7 +1422,7 @@ class IssueDetailViewModel @AssistedInject constructor(
         fetchAttachmentBytes(
             appContext,
             attachmentsApi,
-            auth.activeAccountId.value,
+            screenAccountId.value,
             attachment,
             maxBytes = MARKDOWN_PREVIEW_MAX_BYTES,
         )

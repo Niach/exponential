@@ -54,9 +54,13 @@ class BoardFlowViewModel @Inject constructor(
     holder: DatabaseHolder,
     private val api: BoardsApi,
 ) : ViewModel() {
+    /** #EXP-2782: the account this screen shows: its route's, else the default. */
+    private val screenAccountId: kotlinx.coroutines.flow.StateFlow<String?> =
+        com.exponential.app.data.auth.screenAccountId(auth, savedStateHandle)
+
     val boardId: String = savedStateHandle["boardId"] ?: ""
 
-    val board: StateFlow<BoardEntity?> = accountDatabaseFlow(auth, holder)
+    val board: StateFlow<BoardEntity?> = accountDatabaseFlow(screenAccountId, holder)
         .scopedQuery(emptyList<BoardEntity>()) { it.boardDao().observeAll() }
         .map { boards -> boards.firstOrNull { it.id == boardId } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
@@ -86,7 +90,7 @@ class BoardFlowViewModel @Inject constructor(
     }
 
     private fun load() {
-        val accountId = auth.activeAccountId.value ?: return
+        val accountId = screenAccountId.value ?: return
         val weeks = _weeks.value
         _flow.value = null
         viewModelScope.launch {

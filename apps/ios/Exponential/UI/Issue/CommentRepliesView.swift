@@ -451,7 +451,7 @@ struct CommentRepliesView: View {
                 appNames: appNames,
                 reporterName: reporterName,
                 reporterEmail: reporterEmail,
-                currentUserId: deps.auth.userId,
+                currentUserId: deps.auth.userId(forAccountId: accountId),
                 editingCommentId: editingCommentId,
                 editEditor: editEditor,
                 singleMemberTeam: singleMemberTeam,

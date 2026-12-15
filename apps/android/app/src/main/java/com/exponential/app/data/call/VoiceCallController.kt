@@ -137,7 +137,7 @@ class VoiceCallController @Inject constructor(
         // A call belongs to the account that started it: sign-out or an
         // account switch ends it.
         scope.launch {
-            auth.activeAccountId.collect { id ->
+            auth.defaultAccountId.collect { id ->
                 if (driver.caller.stage != VoiceCall.Caller.Stage.Idle && calling?.accountId != id) end()
             }
         }
@@ -164,7 +164,7 @@ class VoiceCallController @Inject constructor(
     /** The RECORD_AUDIO request was refused: the call ends at once (`not_granted`). */
     fun permissionDenied(device: String, language: String? = null) {
         if (driver.caller.stage != VoiceCall.Caller.Stage.Idle) return
-        calling = Calling(agentName = "", accountId = auth.activeAccountId.value, denied = true)
+        calling = Calling(agentName = "", accountId = auth.defaultAccountId.value, denied = true)
         driver.start("", device, language, fallback = false)
     }
 
@@ -186,7 +186,7 @@ class VoiceCallController @Inject constructor(
         if (driver.caller.stage != VoiceCall.Caller.Stage.Idle || _ui.value.state.phase != VoiceCall.Phase.Hidden) return
         // A new call always opens full screen.
         _ui.update { it.copy(agent = agentName, agentIcon = agentIcon, agentColor = agentColor, toast = null, answeredAt = null, minimized = false, tab = VoiceCall.Tabs.INITIAL, agentId = agentId) }
-        calling = Calling(agentName, auth.activeAccountId.value)
+        calling = Calling(agentName, auth.defaultAccountId.value)
         driver.start(agentId, device, language, fallback)
     }
 

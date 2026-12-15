@@ -136,7 +136,7 @@ struct AssistantSettingsPage: View {
             return
         }
         let teamId = teamState.orderedTeams.first?.id
-        let me = deps.auth.userId
+        let me = deps.auth.userId(forAccountId: accountId)
         let answered = AssistantEnsure.agentId(accountId: accountId)
         let observation = ValueObservation.tracking { db in
             try SessionQueries.myAssistant(db: db, teamId: teamId, me: me, answered: answered)?.id
@@ -292,7 +292,7 @@ private struct AssistantSettingsContent: View {
         // they are shared with, and no teammate's server (never the current
         // team's rule: the Assistant runs in the personal team).
         allDevices = await DeviceQueries.devices(
-            db: deps.db, accountId: accountId, teamId: nil, userId: deps.auth.userId
+            db: deps.db, accountId: accountId, teamId: nil, userId: deps.auth.userId(forAccountId: accountId)
         )
         guard let agentId else { return }
         observe(agentId: agentId)

@@ -232,6 +232,7 @@ struct TabletSidebar: View {
     @Environment(\.accountId) private var accountId
     @Environment(\.pushRoute) private var pushRoute
     @Environment(\.toaster) private var toaster
+    @Environment(\.accountScopes) private var scopes
     @State private var now = Date()
     @State private var addDevice = false
     /// #EXP-2172 (nav-badges.json `ci`): the CI row's badge.
@@ -264,6 +265,12 @@ struct TabletSidebar: View {
                                     }
                                 }
                             ))])
+                        }
+                        // #EXP-2782: every other signed-in server's teams,
+                        // each row opening in that server's account.
+                        ForEach(scopes?.others.filter { !$0.teamState.teams.isEmpty } ?? [], id: \.accountId) { models in
+                            ServerTeamsSection(teams: models.teamState.orderedTeams, compact: true)
+                                .accountScope(models.accountId)
                         }
                         if !activeRows.isEmpty {
                             section(SessionTree.ListCopy.rail, rows: activeSessionRows)

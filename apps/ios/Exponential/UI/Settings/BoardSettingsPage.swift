@@ -91,7 +91,7 @@ struct BoardSettingsPage: View {
         .task(id: "\(accountId)/\(boardId)") {
             let teamId = teamId
             let boardId = boardId
-            let userId = deps.auth.userId
+            let userId = deps.auth.userId(forAccountId: accountId)
             guard let pool = try? deps.db.pool(forAccountId: accountId) else { return }
             let observation = ValueObservation.tracking { db in
                 Data(

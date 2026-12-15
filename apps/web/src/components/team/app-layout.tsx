@@ -4,7 +4,6 @@ import { isGlobalSearchKey } from "./global-search-shortcut"
 import { Outlet, useNavigate, useParams, useRouterState } from "@tanstack/react-router"
 import { useEffect, useMemo, useState } from "react"
 import { warmPageCollections } from "@/lib/collections"
-import { rememberLastVisited } from "@/lib/last-visited"
 import { phonePathFor, widePathFor } from "@/lib/app-paths"
 import type { SessionData } from "@/lib/auth/client"
 import { SidebarProvider, useIsMobile } from "@exp/ui"
@@ -81,9 +80,8 @@ export function AppLayout({ teamSlug, user }: AppLayoutProps) {
     const timer = window.setTimeout(warmPageCollections, 2_000)
     return () => window.clearTimeout(timer)
   }, [])
-  // Child-route params (loose match): `boardSlug` is set while any
-  // board-scoped route (board, issue detail) is active.
-  const { boardSlug, teamSlug: routeTeamSlug } = useParams({ strict: false })
+  // Child-route params (loose match).
+  const { teamSlug: routeTeamSlug } = useParams({ strict: false })
   const isMobile = useIsMobile()
   // #EXP-2027 / #EXP-2109: no active team: an old team-scoped URL of a page
   // that went team-less (Agent → Home, Chats, Needs you, personal settings…)
@@ -95,11 +93,6 @@ export function AppLayout({ teamSlug, user }: AppLayoutProps) {
   useEffect(() => {
     if (movedTo) void navigate({ href: `${movedTo}${searchStr}`, replace: true })
   }, [movedTo, searchStr, navigate])
-  // EXP-69: this device's last-used board (a new issue's default one). A
-  // team-less page (its providers read the default team) remembers nothing.
-  useEffect(() => {
-    if (routeTeamSlug) rememberLastVisited(routeTeamSlug, boardSlug)
-  }, [routeTeamSlug, boardSlug])
   // #EXP-2549: the route a settings URL returns to (it opens the dialog
   // over this one).
   const locationHref = useRouterState({ select: (s) => s.location.href })

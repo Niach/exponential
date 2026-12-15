@@ -121,7 +121,7 @@ fun ChatsScreen(
     onOpenNeedsYou: () -> Unit = {},
     /** #EXP-1388: the Archived page's back control. */
     onBack: () -> Unit = {},
-    viewModel: ChatsViewModel = hiltViewModel(),
+    viewModel: ChatsModel = hiltViewModel<ChatsViewModel>(),
     trustViewModel: com.exponential.app.ui.session.InstallTrustViewModel = hiltViewModel(),
 ) {
     LaunchedEffect(view) { viewModel.setView(view) }

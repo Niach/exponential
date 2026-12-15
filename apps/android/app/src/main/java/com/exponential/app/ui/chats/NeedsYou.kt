@@ -269,7 +269,7 @@ fun NeedsYouPage(
     onOpenIssue: (issueId: String) -> Unit,
     /** needs-you.json `deepLink`: the card a home widget's row names. */
     target: String? = null,
-    viewModel: ChatsViewModel = hiltViewModel(),
+    viewModel: ChatsModel = hiltViewModel<ChatsViewModel>(),
     trustViewModel: InstallTrustViewModel = hiltViewModel(),
 ) {
     val needsYou by viewModel.needsYou.collectAsStateWithLifecycle()

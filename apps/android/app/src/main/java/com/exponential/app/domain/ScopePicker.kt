@@ -320,69 +320,8 @@ object ScopePicker {
         else -> Follow(if (opened.teamId == null) held else opened, false)
     }
 
-    // ── #EXP-2321 (`multiPick`): the multi arm stays open while rows toggle ──
-
-    const val MULTI_COPY_ALL = "All teams"
-    const val MULTI_COPY_ONLY = "Only this team"
-    const val MULTI_COPY_DONE = "Done"
-    const val TEST_ID_SHORTCUT_ALL = "scope-shortcut-all"
-    const val TEST_ID_SHORTCUT_ONLY = "scope-shortcut-only"
-    const val TEST_ID_DONE = "scope-done"
-
-    /** The checked teams in sidebar order: null, or none left, = every team. */
-    private fun checkedTeams(teams: List<Team>, teamIds: List<String>?): List<Team> {
-        val kept = teams.filter { teamIds?.contains(it.id) == true }
-        return if (teamIds == null || kept.isEmpty()) teams else kept
-    }
-
-    /** A row press: the new checked set (null = every team); the last checked
-     *  team and a [locked] one (a plain chat's own) never uncheck. */
-    fun multiToggle(teams: List<Team>, teamIds: List<String>?, toggle: String, locked: String? = null): List<String>? {
-        val checked = checkedTeams(teams, teamIds).map { it.id }.toMutableSet()
-        if (toggle in checked) {
-            if (checked.size > 1 && toggle != locked) checked -= toggle
-        } else if (teams.any { it.id == toggle }) {
-            checked += toggle
-        }
-        val next = teams.filter { it.id in checked }.map { it.id }
-        return if (next.size == teams.size) null else next
-    }
-
-    /** A shortcut chip; [teamIds] = what a press sets (null = every team). */
-    data class MultiShortcut(val id: String, val label: String, val enabled: Boolean, val active: Boolean, val teamIds: List<String>?)
-
-    /** The two chips over the rows: All teams, Only this team ([current] = the surface's team). */
-    fun multiShortcuts(teams: List<Team>, teamIds: List<String>?, current: String?): List<MultiShortcut> {
-        val checked = checkedTeams(teams, teamIds)
-        val every = checked.size == teams.size
-        val team = teams.firstOrNull { it.id == current }
-        return listOf(
-            MultiShortcut("all", MULTI_COPY_ALL, enabled = true, active = every, teamIds = null),
-            MultiShortcut(
-                "only",
-                MULTI_COPY_ONLY,
-                enabled = team != null,
-                active = team != null && !every && checked.size == 1 && checked[0].id == team.id,
-                teamIds = team?.let { listOf(it.id) },
-            ),
-        )
-    }
-
-    enum class MultiKeyAction { TOGGLE, TOGGLE_CLEAR, CLOSE }
-
-    /** A key in the open multi picker's search field (a hardware keyboard). */
-    fun multiKey(key: String, query: String): MultiKeyAction? {
-        val typed = query.isNotEmpty()
-        return when (key) {
-            " " -> if (typed) null else MultiKeyAction.TOGGLE
-            "Enter" -> if (typed) MultiKeyAction.TOGGLE_CLEAR else MultiKeyAction.CLOSE
-            "Escape" -> MultiKeyAction.CLOSE
-            else -> null
-        }
-    }
-
-    /** The checked teams' names, sidebar order (the pill's accessibility label). */
-    fun multiNames(teams: List<Team>, teamIds: List<String>?): List<String> = checkedTeams(teams, teamIds).map { it.name }
+    // #EXP-2782 (scope-picker.json): no composer draws the multi pick any
+    // more; its sheet, its shortcuts ('Only this team') and its keys are gone.
 
     /** A successful create's destination leads the surface's recents. */
     fun recordUse(recents: List<Entry>, entry: Entry): List<Entry> =
@@ -390,9 +329,6 @@ object ScopePicker {
 
     // ── #EXP-2625 (`select`): the popup IS the genUI Select ×4 ──────────────
 
-    const val SELECT_COPY_ONLY_TEAM = "Only {team}"
-    const val SELECT_COPY_ONLY_THIS = "Only this team"
-    const val SELECT_COPY_COUNT = "{count} teams"
     const val SELECT_COPY_BOARD = "Board"
     /** #EXP-2628: the phone sheet's title per host purpose (`select.copy`). */
     const val SELECT_COPY_MOVE_TITLE = "Move to board"
@@ -404,10 +340,9 @@ object ScopePicker {
     /**
      * The genUI Select node's props every surface mounts for the scope pick
      * (TS `scopeSelectProps`): team = the viewer's teams with their picture
-     * ([images], "" = initials); multi adds All / Only <current> and the
-     * count; teamBoard = every board under its team's section. The
+     * ([images], "" = initials; #EXP-2782: single picks only); teamBoard = every board under its team's section. The
      * resolved default's [reason] hint ([REASON_HINTS]) is the picked
-     * option's muted `description` (single picks only). [title] = the phone
+     * option's muted `description`. [title] = the phone
      * sheet's title ([SELECT_COPY_MOVE_TITLE] / [SELECT_COPY_CREATE_TITLE]);
      * null = no `title` key.
      */
@@ -415,13 +350,11 @@ object ScopePicker {
         world: World,
         mode: Mode,
         value: Value,
-        multi: Boolean = false,
-        current: String? = null,
         images: Map<String, String?> = emptyMap(),
         reason: String? = null,
         title: String? = null,
     ): JsonObject {
-        val props = selectBody(world, mode, value, multi, current, images, reason)
+        val props = selectBody(world, mode, value, images, reason)
         return if (title.isNullOrEmpty()) props else JsonObject(props + ("title" to JsonPrimitive(title)))
     }
 
@@ -429,8 +362,6 @@ object ScopePicker {
         world: World,
         mode: Mode,
         value: Value,
-        multi: Boolean = false,
-        current: String? = null,
         images: Map<String, String?> = emptyMap(),
         reason: String? = null,
     ): JsonObject {
@@ -449,21 +380,8 @@ object ScopePicker {
         val options = ix.teams.map { option(it.name, it.id, COPY_TEAMS, mapOf("image" to (images[it.id] ?: ""))) }
         return buildJsonObject {
             put("triggerVariant", "button"); put("name", "scope"); put("label", COPY_TEAMS); put("placeholder", COPY_CHOOSE_TEAM)
-            if (!multi) {
-                put("value", value.teamId ?: "")
-            } else {
-                put("multiple", true)
-                put("value", checkedTeams(ix.teams, value.teamIds).joinToString(",") { it.id })
-                val team = ix.teams.firstOrNull { it.id == current }
-                val only = if (team != null) {
-                    buildJsonObject { put("label", SELECT_COPY_ONLY_TEAM.replace("{team}", team.name)); put("values", JsonArray(listOf(JsonPrimitive(team.id)))) }
-                } else {
-                    buildJsonObject { put("label", SELECT_COPY_ONLY_THIS); put("values", JsonArray(emptyList())); put("disabled", true) }
-                }
-                put("presets", JsonArray(listOf(buildJsonObject { put("label", COPY_ALL) }, only)))
-                put("countLabel", SELECT_COPY_COUNT)
-            }
-            put("options", JsonArray(if (multi) options else described(options, value.teamId, reason)))
+            put("value", value.teamId ?: "")
+            put("options", JsonArray(described(options, value.teamId, reason)))
         }
     }
 
@@ -474,18 +392,13 @@ object ScopePicker {
         return options.map { if ((it["value"] as? JsonPrimitive)?.content == picked) JsonObject(it + ("description" to JsonPrimitive(hint))) else it }
     }
 
-    /** The Select's `change {value}` as the scope value (TS `scopeSelectChange`);
-     *  multi = the comma list, [locked] added back, every team (or none) = null. */
-    fun selectChange(world: World, mode: Mode, value: String, multi: Boolean = false, locked: String? = null): Value {
+    /** The Select's `change {value}` as the scope value (TS `scopeSelectChange`). */
+    fun selectChange(world: World, mode: Mode, value: String): Value {
         val ix = Index(world)
         if (mode == Mode.TEAM_BOARD) {
             val board = ix.boardById[value]
             return Value(teamId = board?.teamId, boardId = board?.id)
         }
-        if (!multi) return Value(teamId = value.ifEmpty { null })
-        val picked = value.split(',').filter { it.isNotEmpty() }.toMutableSet()
-        if (!locked.isNullOrEmpty()) picked += locked
-        val ids = ix.teams.filter { it.id in picked }.map { it.id }
-        return Value(teamIds = if (ids.isEmpty() || ids.size == ix.teams.size) null else ids)
+        return Value(teamId = value.ifEmpty { null })
     }
 }

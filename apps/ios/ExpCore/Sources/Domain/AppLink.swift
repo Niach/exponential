@@ -114,12 +114,13 @@ public enum AppLink: Equatable, Sendable {
     }
 
     /// #EXP-1674: what opening a resolved in-app link does, the ONE rule ×4
-    /// (`openCases`). Unreadable looks exactly like missing.
-    public static func linkOpenOutcome(member: Bool, activeTeam: Bool, found: Bool, webOnly: Bool) -> LinkOpenOutcome {
+    /// (`openCases`). Unreadable looks exactly like missing. #EXP-2782: no
+    /// active team or account: a readable link opens wherever it lives.
+    public static func linkOpenOutcome(member: Bool, found: Bool, webOnly: Bool) -> LinkOpenOutcome {
         if !member { return .noAccess }
         if webOnly { return .browser }
         if !found { return .notFound }
-        return activeTeam ? .open : .switchTeam
+        return .open
     }
 
     /// #EXP-2282 (app-link.json `sessionTeamCases`): the team a `session` or
@@ -339,5 +340,5 @@ public enum AppLink: Equatable, Sendable {
 
 /// #EXP-1674: what opening a resolved in-app link does (`AppLink.linkOpenOutcome`).
 public enum LinkOpenOutcome: String, Equatable, Sendable {
-    case open, switchTeam, noAccess, browser, notFound
+    case open, noAccess, browser, notFound
 }

@@ -166,9 +166,9 @@ class LiveActivityNotifier @Inject constructor(
 
     /** The session's title opened locally (the push's account, its tree key held), else null. */
     private fun localTitle(sessionId: String, userId: String?): String? = runCatching {
-        val accountId = when (val account = PushDeepLinks.resolveAccount(auth.accounts.value, auth.activeAccountId.value, userId)) {
-            PushDeepLinks.Account.Active -> auth.activeAccountId.value
-            is PushDeepLinks.Account.Switch -> account.id
+        val accountId = when (val account = PushDeepLinks.resolveAccount(auth.accounts.value, auth.defaultAccountId.value, userId)) {
+            PushDeepLinks.Account.Default -> auth.defaultAccountId.value
+            is PushDeepLinks.Account.Other -> account.id
             PushDeepLinks.Account.Unknown -> null
         } ?: return null
         val row = runBlocking {

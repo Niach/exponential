@@ -531,8 +531,9 @@ extension AgentSessionView {
         Task { await model.sendDraft() }
     }
 
-    /// #EXP-1715 / #FEED-204: what the next send carries: the Assistant
-    /// root's Teams pick, an app editor's move to another device.
+    /// #EXP-2122 / #FEED-204: what the next send carries: a plain root's
+    /// Teams pick (never the Assistant's, #EXP-2782), an app editor's move to
+    /// another device.
     func prepareSend(_ model: AgentSessionModel) {
         model.sendScope = teamsPick?.scope
         model.sendAppMove = editorMove
@@ -544,7 +545,7 @@ extension AgentSessionView {
     /// anywhere else (a child, another member's private conversation, any
     /// other session).
     private var mcpPickAgentId: String? {
-        guard session.parentId == nil, session.userId == deps.auth.userId || session.shared,
+        guard session.parentId == nil, session.userId == deps.auth.userId(forAccountId: accountId) || session.shared,
               let agentId = session.agentId, !agentId.isEmpty
         else { return nil }
         return agentId
@@ -608,25 +609,15 @@ extension AgentSessionView {
         }
     }
 
-    /// #EXP-1715 (composer-menu.json `teamsPick`): the Teams pick while this
-    /// view is the viewer's OWN Assistant conversation ROOT; nil anywhere
-    /// else (a child included: the server refuses a scope there).
+    /// #EXP-2122 (composer-menu.json `teamsPick`): a plain chat's stored
+    /// Teams pick while this view is the viewer's plain conversation ROOT;
+    /// nil anywhere else (a child included: the server refuses a scope
+    /// there). #EXP-2782: the Assistant has NO teams pick: its sends never
+    /// carry `scopeTeamIds` (the server works such a turn in every team).
     var teamsPick: ComposerTeamsBinding? {
-        let teams = ComposerTeamsBinding.teams(teamState?.teams ?? [])
-        if let plain = ComposerTeamsBinding(
-            root: model?.session ?? session, me: deps.auth.userId, draft: teamsDraft, teams: teams,
-            onPick: { teamsDraft.pick($0) }
-        ) { return plain }
-        guard session.parentId == nil,
-              AgentSettings.isMyAssistant(transcriptRows?.agent, me: deps.auth.userId)
-        else { return nil }
-        return ComposerTeamsBinding(
-            owner: .assistant,
-            teams: teams,
-            picked: teamsPicked,
-            // #EXP-2321: `Only this team` = the screen's (the conversation's) team.
-            current: session.teamId,
-            onChange: { teamsDraft.pick($0) }
+        ComposerTeamsBinding(
+            root: model?.session ?? session, me: deps.auth.userId(forAccountId: accountId), draft: teamsDraft,
+            teams: ComposerTeamsBinding.teams(teamState?.teams ?? []), onPick: { teamsDraft.pick($0) }
         )
     }
 }

@@ -94,7 +94,7 @@ struct DesignSystemEditorScreen: View {
                 tabApplied = true
                 tab = DesignSystems.editorTab(phone: true, requested: requestedTab)
             }
-            model.bind(accountId: accountId, designSystemId: designSystemId, teamId: teamId, userId: deps.auth.userId, deps: deps)
+            model.bind(accountId: accountId, designSystemId: designSystemId, teamId: teamId, userId: deps.auth.userId(forAccountId: accountId), deps: deps)
         }
         .onDisappear { model.stop() }
         .task(id: designSystemId) {

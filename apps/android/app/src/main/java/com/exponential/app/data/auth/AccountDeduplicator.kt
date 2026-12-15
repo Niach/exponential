@@ -22,7 +22,7 @@ class AccountDeduplicator @Inject constructor(
 ) {
 
     fun prune() {
-        val ids = duplicateSignedOutAccountIds(auth.accounts.value, auth.activeAccountId.value)
+        val ids = duplicateSignedOutAccountIds(auth.accounts.value, auth.defaultAccountId.value)
         for (id in ids) {
             Log.i(TAG, "removing signed-out duplicate account $id")
             // The local half of Settings' "Remove server": wipe the per-account

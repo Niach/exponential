@@ -15,7 +15,7 @@
 # ede_service {domain, action, args}, ede_output {name, mode?, scale?, transform?, primary?} or {action: keep|revert}
 # (#EDE-250), ede_config {theme, display, diagnostics}, ede_settings {page, key, value}. A setting
 # the machine cannot apply yet is a read-only value row, never a dead control.
-surface("settings", extensions={ede: {window: {title: "System Settings", appId: "at.exponential.settings", size: {width: 1040, height: 700}}, functions: ["set", "ede_account", "ede_service", "ede_output", "ede_display", "ede_config", "ede_settings", "ede_settings_nav", "ede_launch", "ede_switcher", "ede_workspace", "ede_notify_clear", "ede_share"]}})
+surface("settings", extensions={ede: {window: {title: "System Settings", appId: "at.exponential.settings", size: {width: 1040, height: 700}}, functions: ["set", "ede_account", "ede_service", "ede_output", "ede_display", "ede_config", "ede_settings", "ede_settings_nav", "ede_launch", "ede_connect", "ede_workspace", "ede_notify_clear", "ede_share"]}})
 $/accounts = []
 $/account/signingOut = false
 $/config/diagnostics/send = true
@@ -58,7 +58,7 @@ $/settings = {module: "", query: "", tab: "", title: "System Settings", inModule
 $/share/account = ""
 $/share/name = ""
 $/sharing = {state: "idle", accounts: [], summary: "", progress: 0, label: "", teamName: "", error: ""}
-$/shell/switcher/current = {kind: "local", id: "local", name: "Local"}
+$/shell/local = {open: "local", name: "Local", desktops: []}
 $/shell/taskbar/grouped = true
 $/shell/workspaces/rows = []
 $/signOut/open = false
@@ -266,7 +266,7 @@ notifications_exponential_f = Box(style={display: "flex", flexDirection: "column
 notifications_channels = Row(title="Email and push", value="Needs the Exponential app", style={paddingLeft: "$spacing.md", paddingRight: "$spacing.md", minHeight: 52})
 notifications_exponential_s1 = Separator()
 notifications_connect = SettingsRow(label="Exponential account", stackBelow="never", style={paddingLeft: "$spacing.md", paddingRight: "$spacing.md", minHeight: 52}, children=[notifications_connect_c])
-notifications_connect_c = Button(label="Connect Exponential", icon="brand-exponential", variant="outline", on={press: ede_switcher(action="connect")})
+notifications_connect_c = Button(label="Connect Exponential", icon="brand-exponential", variant="outline", on={press: ede_connect(action="begin")})
 mod_notifications = Stack(direction="vertical", gap="xl", children=[notifications_desktop, notifications_exponential], visible=eq(a=$/settings/module, b="notifications"))
 defaults = Box(style={display: "flex", flexDirection: "column", gap: "$spacing.sm"}, children=[defaults_t, defaults_f])
 defaults_t = Text(text="Preferred applications", variant="title")
@@ -524,7 +524,7 @@ account_list = List(gap="none", divided=true, children=_template($/accounts, acc
 account_row = Row(title=$email, subtitle=$instance, icon="brand-exponential", style={paddingLeft: "$spacing.md", paddingRight: "$spacing.md", minHeight: 52})
 account_this_s3 = Separator()
 account_connect = SettingsRow(label="Exponential account", stackBelow="never", style={paddingLeft: "$spacing.md", paddingRight: "$spacing.md", minHeight: 52}, children=[account_connect_c], visible=eq(a=len(value=$/accounts), b=0))
-account_connect_c = Button(label="Connect Exponential", icon="brand-exponential", variant="outline", on={press: ede_switcher(action="connect")})
+account_connect_c = Button(label="Connect Exponential", icon="brand-exponential", variant="outline", on={press: ede_connect(action="begin")})
 account_this_s4 = Separator()
 account_sign_out_row = SettingsRow(label="Sign out of Exponential", stackBelow="never", style={paddingLeft: "$spacing.md", paddingRight: "$spacing.md", minHeight: 52}, children=[account_sign_out_button], visible=not(value=eq(a=len(value=$/accounts), b=0)))
 account_sign_out_button = Button(label="Sign out", icon="ui-sign-out", variant="outline", disabled=$/account/signingOut, on={press: set(path="/signOut/open", value=true)})
@@ -536,7 +536,7 @@ account_sign_out = AlertDialog(title="Sign out of Exponential?", description="Th
 device_desktop = Box(style={display: "flex", flexDirection: "column", gap: "$spacing.sm"}, children=[device_desktop_t, device_desktop_f])
 device_desktop_t = Text(text="This desktop", variant="title")
 device_desktop_f = Box(style={display: "flex", flexDirection: "column", borderWidth: 1, borderColor: "$color.border", borderRadius: "$radius.lg", backgroundColor: "$color.background", overflow: "hidden"}, children=[local_name, device_desktop_s1, local_share])
-local_name = Row(title=$/shell/switcher/current/name, value="Local desktop", icon="computer", style={paddingLeft: "$spacing.md", paddingRight: "$spacing.md", minHeight: 52})
+local_name = Row(title=$/shell/local/name, value="Local desktop", icon="computer", style={paddingLeft: "$spacing.md", paddingRight: "$spacing.md", minHeight: 52})
 device_desktop_s1 = Separator()
 local_share = SettingsRow(label="Share it as a team", stackBelow="never", style={paddingLeft: "$spacing.md", paddingRight: "$spacing.md", minHeight: 52}, children=[local_share_c], visible=eq(a=$/sharing/state, b="idle"))
 local_share_c = Button(label="Share as a team…", icon="ui-share", variant="outline", on={press: ede_share(action="start")})
@@ -544,7 +544,7 @@ mod_share_desktop = Stack(direction="vertical", gap="xl", children=[device_deskt
 share_flow = Stack(direction="vertical", gap="md", children=[share_needs_account, share_pick, share_running, share_done, share_failed], visible=not(value=eq(a=$/sharing/state, b="idle")))
 share_needs_account = Stack(direction="vertical", gap="sm", children=[share_needs_account_text, share_connect, share_needs_account_cancel], visible=eq(a=$/sharing/state, b="needsAccount"))
 share_needs_account_text = Text(text="Sharing makes this desktop a team of your Exponential account. Connect one first.", variant="muted")
-share_connect = Button(label="Connect Exponential", icon="brand-exponential", variant="outline", on={press: ede_switcher(action="connect")})
+share_connect = Button(label="Connect Exponential", icon="brand-exponential", variant="outline", on={press: ede_connect(action="begin")})
 share_needs_account_cancel = Button(label="Cancel", variant="ghost", on={press: ede_share(action="cancel")})
 share_pick = Stack(direction="vertical", gap="md", children=[share_name, share_account, share_summary, share_actions], visible=eq(a=$/sharing/state, b="picking"))
 share_name = Input(label="Team name", name="name", type="text", placeholder="The desktop's name", value=$/share/name)
@@ -568,7 +568,7 @@ mod_connect = Box(style={display: "flex", flexDirection: "column", alignItems: "
 connect_icon = Icon(name="brand-exponential", size="xl", tone="neutral")
 connect_title = Text(text=$/settings/title, variant="title")
 connect_text = Text(text="Sign in to Exponential on this desktop first", variant="muted")
-connect_button = Button(label="Connect Exponential", icon="brand-exponential", variant="outline", on={press: ede_switcher(action="connect")})
+connect_button = Button(label="Connect Exponential", icon="brand-exponential", variant="outline", on={press: ede_connect(action="begin")})
 mod_later = Box(style={display: "flex", flexDirection: "column", alignItems: "center", gap: "$spacing.sm", paddingTop: "$spacing.xl"}, children=[later_icon, later_title, later_text, later_history], visible=eq(a=$/settings/kind, b="later"))
 later_icon = Icon(name="hourglass", size="xl", tone="neutral")
 later_title = Text(text=$/settings/title, variant="title")

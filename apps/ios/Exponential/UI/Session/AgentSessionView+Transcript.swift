@@ -665,7 +665,7 @@ extension AgentSessionView {
                         TranscriptMarkerRow(
                             label: ChatExpress.actionMarker(
                                 name: action.card.name,
-                                author: userId == deps.auth.userId ? nil : transcriptRows?.user(id: userId)?.name ?? name
+                                author: userId == deps.auth.userId(forAccountId: accountId) ? nil : transcriptRows?.user(id: userId)?.name ?? name
                             )
                         )
                         .accessibilityIdentifier("express-action-marker")
@@ -821,7 +821,7 @@ extension AgentSessionView {
     /// teammate's (a team agent's group chat) left under their avatar and
     /// name; by input id.
     func sentInputLayouts(_ inputs: [NoFeedInput], model: AgentSessionModel) -> [String: TranscriptGrouping.RowLayout] {
-        let viewerId = deps.auth.userId
+        let viewerId = deps.auth.userId(forAccountId: accountId)
         let items = inputs.map {
             TranscriptGrouping.Item(
                 id: $0.id, kind: .message, authorKind: DomainContract.messageAuthorKindUser,
@@ -867,7 +867,7 @@ extension AgentSessionView {
         anchors: (anchors: [Int: [String]], unanchored: [String], tail: [String], held: [String]),
         model: AgentSessionModel
     ) -> FeedGrouping {
-        let viewerId = deps.auth.userId
+        let viewerId = deps.auth.userId(forAccountId: accountId)
         var items: [TranscriptGrouping.Item] = anchors.unanchored.map { TranscriptGrouping.Item(id: "card:\($0)", kind: .full) }
         var extraSessions: [TranscriptGrouping.KnownSession] = []
         // #EXP-1990: the members a group chat's lines name.
@@ -964,7 +964,7 @@ extension AgentSessionView {
     /// #FEED-239 (transcript-grouping.json): the viewer's OWN avatar right
     /// of their own group (their picture, else their initials in their hue).
     var ownAvatar: SenderAvatarModel? {
-        guard let viewerId = deps.auth.userId else { return nil }
+        guard let viewerId = deps.auth.userId(forAccountId: accountId) else { return nil }
         return .member(user: transcriptRows?.user(id: viewerId), id: viewerId)
     }
 
@@ -1062,7 +1062,7 @@ extension AgentSessionView {
     /// named when that is the viewer.
     private var runOwnerName: String? {
         let row = model?.session ?? session
-        guard row.userId == deps.auth.userId else { return nil }
+        guard row.userId == deps.auth.userId(forAccountId: accountId) else { return nil }
         return deps.auth.userName
     }
 

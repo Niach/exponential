@@ -43,6 +43,7 @@ protocol IssuePropertyActions: AnyObject {
 ///   the draft passes nil (#EXP-2668: its board chip hosts the Select).
 struct IssuePropertyPickers<Model: IssuePropertyActions>: View {
     @Environment(AppDependencies.self) private var deps
+    @Environment(\.accountId) private var accountId
     let model: Model
     let child: Binding<IssuePropertyChild?>
     var boardPickerTitle: String = ScopePicker.SelectCopy.moveTitle
@@ -92,7 +93,7 @@ struct IssuePropertyPickers<Model: IssuePropertyActions>: View {
                 members: model.teamUsers.map(AssigneePickerMember.init),
                 // S-3: another member's Assistant is never an assignee option.
                 agents: model.teamAgents
-                    .filter { AgentSettings.visibleAgent($0, me: deps.auth.userId) }
+                    .filter { AgentSettings.visibleAgent($0, me: deps.auth.userId(forAccountId: accountId)) }
                     .map(AssigneePickerAgent.init),
                 // An EMPTY set is unassigned; the picker offers the row that
                 // clears the pick and reports it back as nothing. An agent
