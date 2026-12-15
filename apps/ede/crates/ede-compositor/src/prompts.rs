@@ -72,6 +72,9 @@ pub enum Asker {
     Grant(Token),
     /// The secrets service the compositor runs (its approval).
     Secrets,
+    /// #EXP-2804: the compositor's own per-run screen question, for the
+    /// connection that asked ([`crate::screen_run`]).
+    ScreenRun(u64),
 }
 
 /// The portal's helper name ([`crate::helpers::session_specs`]).
@@ -264,6 +267,8 @@ impl Ede {
                     });
                 root || portal || unit_portal
             }
+            // #EXP-2804: the compositor's own question alone.
+            SealedPrompt::ScreenRun => false,
         }
     }
 

@@ -347,6 +347,21 @@ pub enum Request {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         token: Option<String>,
     },
+    /// #EXP-2804: the compositor asks the person, in a sealed prompt it
+    /// starts and answers itself, whether agent session `session` may see
+    /// and control their screen for one run (`summary` = the run's label,
+    /// as the app names it). The reply waits for the answer
+    /// ([`prompt::screen_run::Answer`]). Until a yes, a computer-use mint
+    /// with `input:person` and a computer-use grant's capture of the
+    /// person's outputs and windows are refused for that session; the yes
+    /// ends on [`Request::EndScreenRun`], the person's Escape during a
+    /// hold, the tray's Stop, the asking lineage's end and a restart. Only
+    /// the root grant's holders ask; [`ErrorCode::Conflict`] while another
+    /// one is open.
+    ConfirmScreenRun { session: SessionId, summary: String },
+    /// #EXP-2804: the run is over: session `session`'s yes ends and its
+    /// `input:person` grants with it.
+    EndScreenRun { session: SessionId },
     /// #EDE-316 (review S5): on the open secret prompt's own channel only,
     /// what the compositor knows of agent space `space` a fill would type
     /// into: [`secret::FillTarget`] `{space, session, window}` (`window` =
@@ -821,6 +836,8 @@ impl Request {
             Request::OpenSecretPrompt { .. } | Request::TakeSecretRequest | Request::SecretFillTarget { .. } => None,
             // #EDE-322: by the connection and its principal (the arms check).
             Request::OpenSealedPrompt { .. } | Request::TakeSealedRequest | Request::SealedArmed | Request::LaunchEntry { .. } => None,
+            // #EXP-2804: by the grant held (the arms check).
+            Request::ConfirmScreenRun { .. } | Request::EndScreenRun { .. } => None,
             Request::FocusWindow { .. } | Request::CloseWindow { .. } | Request::MoveWindow { .. } | Request::MinimizeWindow { .. } | Request::RestoreWindow { .. } | Request::ToggleDesktop | Request::WindowAction { .. } | Request::SetKeyboardLayout { .. } | Request::SwitchWorkspace { .. } | Request::MoveToWorkspace { .. } | Request::BindShortcuts { .. } | Request::UnbindShortcuts { .. } => Some(Capability::Ui),
             Request::SetOutput { .. } => Some(Capability::System),
             Request::Capture { .. } | Request::PickRegion { .. } => Some(Capability::Capture),
@@ -853,6 +870,7 @@ impl Request {
             Request::Subscribe | Request::MintGrant { .. } | Request::RevokeGrant { .. } | Request::OpenChannel { .. } | Request::OpenWayland | Request::OpenServices { .. } | Request::HelperHello | Request::BindShortcuts { .. } | Request::UnbindShortcuts { .. } => false,
             Request::OpenSecretPrompt { .. } | Request::TakeSecretRequest | Request::SecretFillTarget { .. } => false,
             Request::OpenSealedPrompt { .. } | Request::TakeSealedRequest | Request::SealedArmed | Request::LaunchEntry { .. } => false,
+            Request::ConfirmScreenRun { .. } | Request::EndScreenRun { .. } => false,
             Request::ClipboardSerial | Request::ClipboardSnapshot | Request::ClipboardSet { .. } | Request::ClipboardTaken { .. } | Request::ClipboardText | Request::LaunchToken => false,
             Request::CreateSpace { .. } | Request::DestroySpace { .. } | Request::ControlSpace { .. } | Request::ParkSession { .. } | Request::ListSpaces | Request::Launch { .. } | Request::SpaceOfProcess { .. } | Request::SpaceBusy => false,
         }
@@ -879,6 +897,7 @@ impl Request {
             Request::SpaceOfProcess { .. } | Request::SpaceReadiness | Request::OpenChannel { .. } | Request::OpenWayland | Request::OpenServices { .. } | Request::HelperHello => false,
             Request::OpenSecretPrompt { .. } | Request::TakeSecretRequest | Request::SecretFillTarget { .. } => false,
             Request::OpenSealedPrompt { .. } | Request::TakeSealedRequest | Request::SealedArmed | Request::LaunchEntry { .. } => false,
+            Request::ConfirmScreenRun { .. } | Request::EndScreenRun { .. } => false,
             // #EDE-266: the person's hand on a space, never the space's own.
             Request::ControlSpace { .. } | Request::ParkSession { .. } => false,
         }
@@ -1679,6 +1698,21 @@ impl Client {
     pub fn launch_entry(&mut self, entry: &str, token: Option<String>) -> Result<u32, Error> {
         let reply = self.call(Request::LaunchEntry { entry: entry.to_string(), token })?;
         reply.get("pid").and_then(serde_json::Value::as_u64).and_then(|p| u32::try_from(p).ok()).ok_or_else(|| Error::Protocol("launch_entry answered without a pid".into()))
+    }
+
+    /// #EXP-2804 ([`Request::ConfirmScreenRun`]): waits for the person's
+    /// answer (up to [`prompt::screen_run::TIMEOUT_SECS`] and a little).
+    pub fn confirm_screen_run(&mut self, session: SessionId, summary: &str) -> Result<prompt::screen_run::Answer, Error> {
+        let was = self.call_timeout;
+        self.call_timeout = std::time::Duration::from_secs(prompt::screen_run::TIMEOUT_SECS + 10);
+        let reply = self.call(Request::ConfirmScreenRun { session, summary: summary.to_string() });
+        self.call_timeout = was;
+        serde_json::from_value(reply?).map_err(|e| Error::Protocol(e.to_string()))
+    }
+
+    /// #EXP-2804 ([`Request::EndScreenRun`]).
+    pub fn end_screen_run(&mut self, session: SessionId) -> Result<(), Error> {
+        self.call(Request::EndScreenRun { session }).map(|_| ())
     }
 
     pub fn take_sealed_request(&mut self) -> Result<(prompt::SealedPrompt, OwnedFd, Vec<prompt::Controllable>), Error> {
@@ -2606,6 +2640,8 @@ mod tests {
             (Request::TakeSealedRequest, false),
             (Request::SealedArmed, false),
             (Request::LaunchEntry { entry: "/usr/share/applications/a.desktop".into(), token: None }, false),
+            (Request::ConfirmScreenRun { session: SessionId::new("run").unwrap(), summary: "s".into() }, false),
+            (Request::EndScreenRun { session: SessionId::new("run").unwrap() }, false),
             (Request::SecretFillTarget { space: 1 }, false),
         ];
         let mut seen = std::collections::BTreeSet::new();
@@ -2613,7 +2649,7 @@ mod tests {
             assert_eq!(request.in_space(), *allowed, "{request:?}");
             seen.insert(listed(request));
         }
-        assert_eq!(seen.len(), 57, "one row per variant at least");
+        assert_eq!(seen.len(), 59, "one row per variant at least");
         // The new ops name `space`, or `system` where the person's side may ask.
         assert_eq!(Request::CreateSpace { width: 1, height: 1 }.capability(), Some(Capability::Space));
         assert_eq!(Request::Launch { argv: vec![], env: Default::default(), cwd: None }.capability(), Some(Capability::Space));
@@ -2688,6 +2724,8 @@ mod tests {
             Request::TakeSealedRequest => "take_sealed_request",
             Request::SealedArmed => "sealed_armed",
             Request::LaunchEntry { .. } => "launch_entry",
+            Request::ConfirmScreenRun { .. } => "confirm_screen_run",
+            Request::EndScreenRun { .. } => "end_screen_run",
             Request::SecretFillTarget { .. } => "secret_fill_target",
         }
     }
@@ -2831,6 +2869,8 @@ mod tests {
             (Request::HelperHello, serde_json::json!({"id": 1, "op": "helper_hello"})),
             (Request::SealedArmed, serde_json::json!({"id": 1, "op": "sealed_armed"})),
             (Request::LaunchEntry { entry: "/usr/share/applications/a.desktop".into(), token: Some("t".into()) }, serde_json::json!({"id": 1, "op": "launch_entry", "entry": "/usr/share/applications/a.desktop", "token": "t"})),
+            (Request::ConfirmScreenRun { session: SessionId::new("run-1").unwrap(), summary: "Book a table".into() }, serde_json::json!({"id": 1, "op": "confirm_screen_run", "session": "run-1", "summary": "Book a table"})),
+            (Request::EndScreenRun { session: SessionId::new("run-1").unwrap() }, serde_json::json!({"id": 1, "op": "end_screen_run", "session": "run-1"})),
         ] {
             let call = Call { id: 1, request };
             assert_eq!(serde_json::to_value(&call).unwrap(), json);
@@ -2964,6 +3004,8 @@ mod tests {
             Request::TakeSealedRequest,
             Request::SealedArmed,
             Request::LaunchEntry { entry: "/usr/share/applications/a.desktop".into(), token: None },
+            Request::ConfirmScreenRun { session: SessionId::new("run").unwrap(), summary: "s".into() },
+            Request::EndScreenRun { session: SessionId::new("run").unwrap() },
             Request::SecretFillTarget { space: 1 },
             Request::BindShortcuts { owner: "p".into(), shortcuts: vec![] },
             Request::UnbindShortcuts { owner: "p".into() },
@@ -2991,7 +3033,7 @@ mod tests {
             assert!(!request.anonymous(), "{request:?}");
             seen.insert(listed(request));
         }
-        assert_eq!(seen.len(), 57, "every op has a row");
+        assert_eq!(seen.len(), 59, "every op has a row");
     }
 
     /// #EDE-172: only a socket is taken as the inherited control connection.

@@ -1165,6 +1165,37 @@ for w in ede.windows()? { println!("{} {:?}", w.id, w.title); }
 let mut agent = ede_protocol::Client::connect_as(SessionId::new("my-agent")?, vec![Capability::Capture], None)?;
 ```
 
+### One run's use of the screen: `confirm_screen_run` (#EXP-2804)
+
+The computer-use principal's yes is to the app, not to every run of it.
+Before a run drives or sees the person's own desk, the app asks
+`confirm_screen_run {session, summary}` on a root-grant connection, and the
+compositor asks the person in a sealed prompt of its own
+(`exponential-sealed screen_run`, `apps/ede/sealed/screen-run.json`): the
+title "Exponential wants to see and control your screen", the body "For one
+run only: “<summary>” (as the app names it; session <first 8 characters>).
+It otherwise works in its own agent space. Esc or Stop in the computer-use
+tray takes your screen back.", the buttons "Don't allow" and "Allow for this
+run". Only the summary and the session's short id are the app's; both pass
+the secret prompt's display rule, the summary cut at 200 characters. It is
+a press prompt: armed by the person's Ctrl+Alt+Delete like consent, Escape
+is Don't allow. The reply waits: `{allowed: true}`, or `{allowed: false,
+reason}` with `declined`, `busy` (the seat's pause after a no),
+`locked`, `unavailable` (no prompt installed, or it ended without an
+answer) or `timeout` (2 minutes). One question is open at a time on the
+seat (`conflict` while it is); the asking connection's end closes it.
+
+Without a yes for its session, a computer-use grant (minted or opened by
+the principal, or a channel opened on one) cannot hold `input:person` and
+cannot capture the person's outputs or windows. The yes ends on
+`end_screen_run {session}`, the tray's Stop (`park_session`), the person's
+Escape during a hold (every session whose connection held it), the asking
+connection's end, and a restart (it is kept in memory only); the session's
+computer-use `input:person` grants, with what was opened on them, end with
+it. ePilot's screen memory runs as the session `epilot`: it keeps
+`capture` and `ui` without a per-run yes (it is not one run) and holds no
+`input:person`. The principal's own root connection is not gated here.
+
 ### ePilot on eDE (#EDE-23)
 
 ePilot (`apps/desktop/crates/epilot`) drives an eDE session through this

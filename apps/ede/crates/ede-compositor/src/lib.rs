@@ -48,6 +48,7 @@ pub mod scaling;
 pub mod prompts;
 pub mod secret;
 pub mod screen_pick;
+pub mod screen_run;
 pub mod screencopy;
 pub mod sealed;
 pub mod virtual_input;

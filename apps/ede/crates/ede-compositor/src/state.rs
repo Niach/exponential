@@ -195,6 +195,8 @@ pub struct Ede {
     /// #EDE-322: the consent and share prompts the compositor runs
     /// ([`crate::prompts`]).
     pub prompts: crate::prompts::Prompts,
+    /// #EXP-2804: the per-run screen question and its yeses.
+    pub screen_run: crate::screen_run::ScreenRuns,
     /// ext-image-copy-capture + wlr-screencopy for the person's own
     /// unsandboxed tools ([`crate::screencopy`]).
     pub screencopy: crate::screencopy::Screencopy,
@@ -386,6 +388,7 @@ impl Ede {
             secret: Default::default(),
             virtual_input: Default::default(),
             prompts: Default::default(),
+            screen_run: Default::default(),
             screencopy: crate::screencopy::Screencopy::new(&dh),
             screen_pick: None,
         }
