@@ -245,9 +245,10 @@ pub fn run(config: Config, config_path: Option<std::path::PathBuf>, autostart: V
             // process of the person's that may open /dev/uinput makes one).
             InputEvent::DeviceAdded { device } => {
                 if crate::secret::virtual_sysname(device.sysname()) {
-                    let listed = state.ipc.consent.policy().input.virtual_devices.iter().any(|n| n == device.name());
+                    let name = device.name();
+                    let listed = state.ipc.consent.policy().input.virtual_devices.iter().any(|n| *n == name);
                     let person_can_make = crate::virtual_input::person_can_make_devices();
-                    state.virtual_input.added(device.sysname(), device.name(), listed, person_can_make);
+                    state.virtual_input.added(device.sysname(), &name, listed, person_can_make);
                 }
             }
             InputEvent::DeviceRemoved { device } => {
