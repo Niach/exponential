@@ -18,9 +18,9 @@
 //!   keypad's, no modifier, the NEXT key event after the release of the
 //!   Tab that focused that button (re-check K2 b; a modifier's release in
 //!   between is no key), at least [`AFTER_TAB`] after that Tab's press,
-//!   and that Tab came at least [`AFTER_TAB`] after the one before it:
-//!   the focus rested on the stop before (a shell's quick Tab Tab never
-//!   reaches an allowing button that Enter presses). Enter on the
+//!   and EVERY Tab since arming came at least [`AFTER_TAB`] after the one
+//!   before it (a quicker Tab disarms): the focus rested on each stop (a
+//!   shell's quick Tab Tab never reaches an allowing button). Enter on the
 //!   declining button declines at once. Escape declines any time.
 //!
 //! [`Gate::armed`] is THE "is this prompt armed for the keyboard?" (a
@@ -209,7 +209,12 @@ impl Gate {
         }
         match key {
             "tab" if !mods.other => {
+                // Re-check 2: every Tab since arming rests on the stop
+                // before it; a quick one disarms.
                 let rested = self.last_tab.is_none_or(|t| now.saturating_duration_since(t) >= AFTER_TAB);
+                if !rested {
+                    return self.disarm();
+                }
                 self.last_tab = Some(now);
                 self.tabbed = Some(Tabbed { at: now, rested, released: false });
                 match (focus, mods.shift) {
@@ -407,6 +412,30 @@ mod tests {
         }
     }
 
+    /// Re-check 2: a quick Tab anywhere since arming disarms, not only the
+    /// last one before Enter.
+    #[test]
+    fn every_tab_since_arming_rests() {
+        // Approve: quick Tab, Tab, then 0.6 s, Tab, 0.6 s, Enter.
+        let mut p = Prompt::new(&APPROVE);
+        for (key, ms) in [("tab", 1100), ("tab", 1225), ("tab", 1825), ("enter", 2425)] {
+            p.key(key, PLAIN, ms);
+        }
+        assert_eq!(p.answer, None, "Approve: {:?}", p.at);
+        // The chooser: Tab ×3 quick, 0.6 s, Tab, 0.6 s, Enter.
+        let mut p = Prompt::new(&SHARE);
+        for (key, ms) in [("tab", 1100), ("tab", 1225), ("tab", 1350), ("tab", 1950), ("enter", 2550)] {
+            p.key(key, PLAIN, ms);
+        }
+        assert_eq!(p.answer, None, "Share: {:?}", p.at);
+        // Resting on each stop answers.
+        let mut p = Prompt::new(&APPROVE);
+        for (key, ms) in [("tab", 1100), ("tab", 1700), ("tab", 2300), ("enter", 2900)] {
+            p.key(key, PLAIN, ms);
+        }
+        assert_eq!(p.answer, Some("session"));
+    }
+
     /// Re-check K2 b: the allowing Enter is the next key event after the
     /// release of the Tab that focused its button.
     #[test]
@@ -498,7 +527,7 @@ mod tests {
         for order in [&CONSENT[..], &APPROVE[..]] {
             let mut p = Prompt::new(order);
             p.key("tab", PLAIN, 1200);
-            p.key("tab", SHIFT, 1400);
+            p.key("tab", SHIFT, 1800);
             assert_eq!(p.focus(), Focus::Declining, "{order:?}");
         }
     }

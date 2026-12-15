@@ -461,9 +461,10 @@ Tab, Shift+Tab and an answering Enter (a letter, a repeat, an Enter too
 soon) clears the focus and disarms: a fresh quiet second is needed. A
 fresh plain Enter (or the keypad's, no modifier, no repeat) presses an
 allowing button only as the NEXT key after the release of the Tab that
-reached it, at least half a second after that Tab, which itself came at
-least half a second after the Tab before it (the focus rested on the stop
-before: a shell's quick Tab Tab never reaches an Enter); Enter on the
+reached it, at least half a second after that Tab; and every Tab since
+arming comes at least half a second after the one before it (the focus
+rests on each stop; a quicker Tab disarms, so a shell's quick Tab Tab never
+reaches an Enter); Enter on the
 declining button declines at once; Space never presses, Escape refuses.
 After any press prompt ended without a yes (declined, timed out, closed)
 EVERY asker's next press prompt on the seat is refused for 3 s (busy;
@@ -479,7 +480,11 @@ started with `LD_PRELOAD`/`LD_AUDIT`, and mapping no code but root-owned
 files; never by the name a grant bears. What this does not stop, as for
 the genuine app: a process of the person's moving another into the unit's
 cgroup (the user manager delegates its subtree to them) together with
-starting the genuine, untampered binary there. Consent's and the chooser's texts pass the secret prompt's
+starting the genuine, untampered binary there. The chooser's app name and
+id are the caller's claim, in every mode: the portal backend's interfaces
+are on the person's session bus, so any process of the person's can ask
+for a share under any name. What protects the person is that the chooser
+shows what would be shared, and only their own press shares it. Consent's and the chooser's texts pass the secret prompt's
 display rule (`shown_text`: U+2028, the bidi overrides and the other unsafe
 characters shown as codes; a title cut at 128 characters, a consent's body
 at 600); their buttons' labels are fixed; the header and the actions stay
@@ -648,7 +653,10 @@ log filter is fixed in code, and the lock and polkit write no crash dumps:
   control a keyboard on this computer", "… a mouse …", "… a keyboard and
   a mouse …"; a screen reader reads it; decided as the prompt
   starts; a virtual device never counts; one plugged in while a press
-  prompt is up ends that prompt, declined). Root may make
+  prompt is up ends that prompt, declined). On a machine where such a
+  rule makes a keyboard or mouse node user-writable (an RGB tool's udev
+  rule, e.g. OpenRGB's), the line is on every press prompt until that rule
+  is fixed. Root may make
   such devices answer no press prompt (`[input] writable_devices_as_virtual
   = true` in `/etc/exponential-desktop/control.toml`, off by default).
   Neither the line nor the setting ever applies to the lock or polkit.
