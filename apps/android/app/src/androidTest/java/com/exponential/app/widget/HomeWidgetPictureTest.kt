@@ -29,7 +29,7 @@ class HomeWidgetPictureTest {
         val rows = listOf(
             HomeWidgets.NeedsYouInput("m1", "r1", "r1", "plan", "plan", "Ship the Needs you widget fix", "2m"),
             HomeWidgets.NeedsYouInput("m2", "r2", "r2", "question", "card", "Which board gets the ARC issues?", "14m"),
-            HomeWidgets.NeedsYouInput("p3", "r3", "r3", "pr", "results", "Release Android 0.14.180", "1h"),
+            HomeWidgets.NeedsYouInput("p3", "r3", "r3", "plan", "plan", "Release Android 0.14.180", "1h"),
             HomeWidgets.NeedsYouInput("m4", "r4", "r4", "question", "card", "Keep the old key?", "3h"),
         )
         val views = homeWidgetsRefresher(context).needsYouPreview("me", rows, setOf("r4"), HomeWidgets.CAPACITY_LARGE)

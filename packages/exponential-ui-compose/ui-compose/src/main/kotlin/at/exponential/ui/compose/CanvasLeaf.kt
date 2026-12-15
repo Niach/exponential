@@ -72,9 +72,16 @@ class CanvasSource(val player: CanvasPlayer) {
  * `$type.family.sans` / `.mono` at their CSS weight). Semantics: an image
  * named by `label` (Semantics.kt). With `pointer: true`: `press {x, y}` on
  * a tap / click released inside, `move {x, y}` while hovered or dragging
- * (at most once per frame, the latest point), `leave` when the mouse exits
- * or the finger lifts; x / y = `canvasToDrawing` (the fit inverted, drawing
- * units). Without it the leaf takes no pointer at all (inert, an image).
+ * (at most once per frame, the latest point), `release {x, y}` when the
+ * finger / button goes up, `leave` when the mouse exits or the finger
+ * lifts; x / y = `canvasToDrawing` (the fit inverted, drawing units). A
+ * press holds the pointer (Compose keeps a pressed pointer's events with
+ * the node it went down on): `move` keeps firing outside the box, `leave`
+ * waits, and the up sends the held move, `release` wherever it is, `press`
+ * only inside (the web's pointerup, then click), then `leave` if it went up
+ * outside. Compose gives no up to a node the press did not start on, so a
+ * button going up over the Canvas after a press elsewhere sends nothing.
+ * Without it the leaf takes no pointer at all (inert, an image).
  */
 @Composable
 internal fun CanvasLeaf(cx: LeafContext) {
@@ -97,6 +104,7 @@ internal fun CanvasLeaf(cx: LeafContext) {
             fun box() = Pair(size.width.toDouble(), size.height.toDouble())
             awaitPointerEventScope {
                 var down: Offset? = null
+                var pressed = false
                 while (true) {
                     val e = awaitPointerEvent()
                     val c = e.changes.firstOrNull() ?: continue
@@ -105,6 +113,7 @@ internal fun CanvasLeaf(cx: LeafContext) {
                     when (e.type) {
                         PointerEventType.Press -> {
                             down = c.position
+                            pressed = true
                             sender.move(scope, at(c.position))
                         }
                         PointerEventType.Move -> {
@@ -115,14 +124,17 @@ internal fun CanvasLeaf(cx: LeafContext) {
                         PointerEventType.Release -> {
                             val d = down
                             down = null
+                            pressed = false
                             val inside = c.position.x >= 0f && c.position.y >= 0f && c.position.x <= size.width && c.position.y <= size.height
                             sender.flush()
+                            sender.send("release", at(c.position))
                             if (d != null && inside && !c.isConsumed) sender.send("press", at(c.position))
-                            if (c.type != PointerType.Mouse) sender.send("leave", null)
+                            if (c.type != PointerType.Mouse || !inside) sender.leave()
                         }
-                        PointerEventType.Exit -> {
+                        // A drag's exit waits for its release.
+                        PointerEventType.Exit -> if (!pressed) {
                             sender.flush()
-                            sender.send("leave", null)
+                            sender.leave()
                         }
                         else -> Unit
                     }
@@ -165,15 +177,18 @@ private fun rememberCanvasTypefaces(model: SurfaceModel, theme: ThemeHandle?): M
  * A pointer Canvas's events through the core (`Surface.event`: it drops
  * them without `pointer: true` and fires the node's `on.<event>`). Moves
  * coalesce to one per frame (the latest point; a pending one goes out
- * before a press or a leave).
+ * before a release, a press or a leave).
  */
 private class CanvasPointer(val id: String) {
     var model: SurfaceModel? = null
     private var pending: List<Double>? = null
     private var scheduled = false
+    /** `leave` went out and no move since: a second one is dropped. */
+    private var left = false
 
     fun move(scope: CoroutineScope, at: List<Double>) {
         if (at.size != 2) return
+        left = false
         pending = at
         if (scheduled) return
         scheduled = true
@@ -188,6 +203,12 @@ private class CanvasPointer(val id: String) {
         val p = pending ?: return
         pending = null
         send("move", p)
+    }
+
+    fun leave() {
+        if (left) return
+        left = true
+        send("leave", null)
     }
 
     fun send(name: String, at: List<Double>?) {

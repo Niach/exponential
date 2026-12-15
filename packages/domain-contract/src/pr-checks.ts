@@ -252,19 +252,40 @@ export interface PrChecksBrief {
 
 export type PrChecksUnknown = keyof typeof uiFixture.unknownText
 
-/** What `exponential_pr` returns as `checks` on every op. */
+/** #FEED-392: the state stored as `pull_requests.checks_state`: the
+ *  aggregate over every row, except that a required name of the base
+ *  without a row yet is not reported, so never `success` (pending; a red
+ *  row still wins). No rows = none (no CI known at the head). */
+export function headChecksState(checks: readonly PrCheckLike[], required: Iterable<string> = []): PrChecksState {
+  const state = aggregateChecksState(checks)
+  if (state !== `success`) return state
+  return missingRequired(checks, required).length > 0 ? `pending` : state
+}
+
+/** The base's required names without a row, in the given order. */
+export function missingRequired(checks: readonly PrCheckLike[], required: Iterable<string>): string[] {
+  const have = new Set(checks.map((check) => check.name))
+  return [...new Set(required)].filter((name) => !have.has(name))
+}
+
+/** What `exponential_pr` returns as `checks` on every op. #FEED-392:
+ *  `required` = the base's required names; once rows exist, a required name
+ *  without a row is listed as pending and counted in `total`, and the state
+ *  is never `success` while one is missing. */
 export function checksBrief(
   state: PrChecksState,
   checks: readonly PrCheckLike[],
-  unknown?: PrChecksUnknown | null
+  unknown?: PrChecksUnknown | null,
+  required: Iterable<string> = []
 ): PrChecksBrief {
+  const missing = checks.length > 0 ? missingRequired(checks, required) : []
   return {
-    state,
-    total: checks.length,
+    state: state === `success` && missing.length > 0 ? `pending` : state,
+    total: checks.length + missing.length,
     failing: checks
       .filter(isFailingCheck)
       .map((check) => ({ name: check.name, url: check.detailsUrl ?? null, required: Boolean(check.required) })),
-    pending: checks.filter(isPendingCheck).map((check) => check.name),
+    pending: [...checks.filter(isPendingCheck).map((check) => check.name), ...missing],
     ...(unknown && checks.length === 0 ? { unknown, note: uiFixture.unknownText[unknown] } : {}),
   }
 }

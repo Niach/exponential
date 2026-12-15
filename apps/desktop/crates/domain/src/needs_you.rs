@@ -1,6 +1,6 @@
 //! #FEED-191 NEEDS YOU ×4 (`packages/domain-contract/src/needs-you.ts`'s twin,
 //! iOS ExpCore `NeedsYou.swift`, Android `domain/NeedsYou.kt`): every plan and
-//! question waiting on the viewer, plus (#EXP-1699) the PRs ready to merge.
+//! question waiting on the viewer (#EXP-2776: never a PR).
 //! Byte-locked by `fixtures/needs-you.json` (its `$comment` is the spec); pure.
 
 use std::collections::{HashMap, HashSet};
@@ -37,6 +37,14 @@ pub struct NeedsYouTestIds {
     pub list: String,
 }
 
+/// #EXP-2779 LIST: the column of decision cards.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NeedsYouLayout {
+    pub gap: f32,
+    pub team_mark: f32,
+}
+
 /// The neutral copy of a mirror's origin the viewer may not read.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct NeedsYouPrivate {
@@ -45,13 +53,14 @@ pub struct NeedsYouPrivate {
 }
 
 /// `fixtures/needs-you.json` minus its cases.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NeedsYouSpec {
     pub route: String,
     pub copy: NeedsYouCopy,
     pub prefix: NeedsYouPrefix,
     pub test_ids: NeedsYouTestIds,
+    pub layout: NeedsYouLayout,
     pub private: NeedsYouPrivate,
 }
 
@@ -68,9 +77,6 @@ pub struct NeedsYouSessionInput {
     pub status: String,
     pub agent_id: Option<String>,
     pub user_id: Option<String>,
-    /// #EXP-1699: the session works now (a PR row waits on a person only when none does).
-    #[serde(default)]
-    pub busy: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -86,20 +92,6 @@ pub struct NeedsYouMessageInput {
     pub card: Option<Value>,
 }
 
-/// #EXP-1699: the pull requests shape's row, as far as the fold reads it.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct NeedsYouPullRequestInput {
-    pub id: String,
-    pub root_session_id: Option<String>,
-    pub number: i64,
-    pub title: String,
-    pub state: String,
-    pub checks_state: Option<String>,
-    pub base_pull_request_id: Option<String>,
-    pub created_at: String,
-}
-
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NeedsYouInput {
@@ -107,12 +99,6 @@ pub struct NeedsYouInput {
     pub me: Option<String>,
     pub sessions: Vec<NeedsYouSessionInput>,
     pub messages: Vec<NeedsYouMessageInput>,
-    #[serde(default)]
-    pub pull_requests: Vec<NeedsYouPullRequestInput>,
-    /// #EXP-1710: the team's contract teamMergeMode; `auto` = no PR waits for
-    /// a person (merge-train.json NEEDS YOU), so no ready rows.
-    #[serde(default)]
-    pub merge_mode: Option<String>,
     /// #EXP-1990 (agent-settings.json `groupChat`): the roots that are a
     /// team agent's group chat (`agents.group_chat_id`): they count for
     /// every member.
@@ -125,24 +111,20 @@ pub struct NeedsYouInput {
 pub enum NeedsYouKind {
     Plan,
     Question,
-    Pr,
 }
 
-/// `Plan` = the chat's Plan tab; `Card` = its card in the Conversation;
-/// `Results` = its Results tab; `Chat` = an agent conversation.
+/// `Plan` = the chat's Plan tab; `Card` = its card in the Conversation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum NeedsYouOpens {
     Plan,
     Card,
-    Results,
-    Chat,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NeedsYouRow {
-    /// The waiting card's message (the origin's for a mirror it may read), or the PR's id.
+    /// The waiting card's message (the origin's for a mirror it may read).
     pub message_id: String,
     pub session_id: String,
     pub root_id: String,
@@ -241,51 +223,7 @@ fn row_of(
     })
 }
 
-/// #EXP-1699: the PRs ready to merge (`prCases`).
-fn pull_request_rows(input: &NeedsYouInput) -> Vec<NeedsYouRow> {
-    let sessions: HashMap<&str, &NeedsYouSessionInput> =
-        input.sessions.iter().map(|session| (session.id.as_str(), session)).collect();
-    let live: HashSet<&str> = input
-        .pull_requests
-        .iter()
-        .filter(|pr| pr.state == "open" || pr.state == "draft")
-        .map(|pr| pr.id.as_str())
-        .collect();
-    let working: HashSet<&str> =
-        input.sessions.iter().filter(|session| session.busy).map(|session| session.root_id.as_str()).collect();
-    input
-        .pull_requests
-        .iter()
-        .filter_map(|pr| {
-            let root = *sessions.get(pr.root_session_id.as_deref()?)?;
-            if pr.state != "open" || pr.checks_state.as_deref() != Some("success") {
-                return None;
-            }
-            if root.agent_id.is_some() && root.user_id != input.me && !input.group_chat_ids.contains(&root.id) {
-                return None;
-            }
-            let stacked = pr.base_pull_request_id.as_deref().is_some_and(|base| live.contains(base));
-            if working.contains(root.id.as_str()) || stacked {
-                return None;
-            }
-            Some(NeedsYouRow {
-                message_id: pr.id.clone(),
-                session_id: root.id.clone(),
-                root_id: root.id.clone(),
-                kind: NeedsYouKind::Pr,
-                opens: if root.agent_id.is_none() { NeedsYouOpens::Results } else { NeedsYouOpens::Chat },
-                title: pr.title.clone(),
-                chat: root.name.clone(),
-                meta: format!("#{}", pr.number),
-                age: result_age(ms(&pr.created_at), input.now),
-                created_at: pr.created_at.clone(),
-            })
-        })
-        .collect()
-}
-
-/// THE fold: one row per waiting card, once, plus (#EXP-1699) the PRs ready to
-/// merge, newest first.
+/// THE fold: one row per waiting card, once, newest first (#EXP-2776: never a PR).
 pub fn needs_you(input: &NeedsYouInput) -> Vec<NeedsYouRow> {
     // Another member's agent conversation is theirs (chats.json `listAgents`);
     // a team agent's group chat is everyone's (#EXP-1990).
@@ -324,13 +262,9 @@ pub fn needs_you(input: &NeedsYouInput) -> Vec<NeedsYouRow> {
         }
     }
     let mut out: Vec<NeedsYouRow> = rows.into_values().collect();
-    if input.merge_mode.as_deref() != Some(crate::contract::TEAM_MERGE_MODE_AUTO) {
-        out.extend(pull_request_rows(input));
-    }
     out.sort_by(|a, b| {
-        (a.kind == NeedsYouKind::Pr)
-            .cmp(&(b.kind == NeedsYouKind::Pr))
-            .then_with(|| ms(&b.created_at).cmp(&ms(&a.created_at)))
+        ms(&b.created_at)
+            .cmp(&ms(&a.created_at))
             .then_with(|| b.message_id.cmp(&a.message_id))
     });
     out
@@ -355,9 +289,8 @@ mod tests {
     fn needs_you_matches_the_fixture() {
         let fixture: Value = serde_json::from_str(NEEDS_YOU_JSON).unwrap();
         let cases = fixture["cases"].as_array().unwrap();
-        let pr_cases = fixture["prCases"].as_array().unwrap();
-        assert!(!cases.is_empty() && !pr_cases.is_empty());
-        for case in cases.iter().chain(pr_cases) {
+        assert!(!cases.is_empty());
+        for case in cases {
             let input: NeedsYouInput = serde_json::from_value(case["input"].clone()).unwrap();
             let actual = serde_json::to_value(needs_you(&input)).unwrap();
             assert_eq!(actual, case["expected"], "{}", case["name"]);
@@ -389,7 +322,6 @@ mod tests {
             status: "idle".to_string(),
             agent_id: None,
             user_id: Some("me".to_string()),
-            busy: false,
         };
         let rows = needs_you(&NeedsYouInput {
             now: 1_800_000_000_000,
@@ -404,8 +336,6 @@ mod tests {
                 answered_at: kept[0].answered_at.clone(),
                 card: kept[0].card.clone(),
             }],
-            pull_requests: Vec::new(),
-            merge_mode: None,
             group_chat_ids: Vec::new(),
         });
         assert_eq!(rows.len(), 1);

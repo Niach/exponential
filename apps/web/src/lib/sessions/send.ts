@@ -592,13 +592,38 @@ async function applyTeamsPick(
     .from(sessions)
     .where(eq(sessions.id, session.id))
     .limit(1)
-  if (!root || root.parentId !== null || root.userId !== authorId || (await treeRootKind(root, tx)) === `agent`) {
+  const kind = root ? await treeRootKind(root, tx) : null
+  if (!root || root.parentId !== null || root.userId !== authorId || kind === `agent`) {
     throw new TRPCError({ code: `BAD_REQUEST`, message: SCOPE_NOT_PICKABLE_MESSAGE })
   }
   const member = new Set(await getMemberTeamIds(authorId))
-  const scope = picked === null ? null : [...new Set(picked)].filter((id) => id !== session.teamId && member.has(id))
+  let scope = picked === null ? null : [...new Set(picked)].filter((id) => id !== session.teamId && member.has(id))
+  // #FEED-397: the Assistant never narrows to its personal team alone.
+  if (kind === `assistant` && scope?.length === 0) scope = null
   await tx.update(sessions).set({ scopeTeamIds: scope, updatedAt: new Date() }).where(eq(sessions.id, session.id))
   return scope
+}
+
+/** #FEED-397 (#EXP-2782 no active team; emcp access.json `treeScope`): a
+ *  member's own turn into their Assistant's conversation root that carries
+ *  no Teams pick works in every team: a stored pick (an older client's, no
+ *  composer can change it since #EXP-2763) is cleared, never ridden on. */
+async function clearAssistantPick(tx: Tx, session: Pick<Session, `id` | `rootId`>, authorId: string): Promise<void> {
+  if (session.id !== session.rootId) return
+  const [root] = await tx
+    .select({
+      parentId: sessions.parentId,
+      userId: sessions.userId,
+      agentId: sessions.agentId,
+      startedByAgentId: sessions.startedByAgentId,
+      scopeTeamIds: sessions.scopeTeamIds,
+    })
+    .from(sessions)
+    .where(eq(sessions.id, session.id))
+    .limit(1)
+  if (!root || root.parentId !== null || root.userId !== authorId || root.scopeTeamIds === null) return
+  if ((await treeRootKind(root, tx)) !== `assistant`) return
+  await tx.update(sessions).set({ scopeTeamIds: null, updatedAt: new Date() }).where(eq(sessions.id, session.id))
 }
 
 async function postSendMessage(
@@ -626,6 +651,7 @@ async function postSendMessage(
   }
   // #EXP-1720/#EXP-2027: the turn's Teams pick becomes the root's scope, even with nothing to post.
   const scope = input.scopeTeamIds === undefined ? undefined : await applyTeamsPick(tx, session, authorId, input.scopeTeamIds)
+  if (scope === undefined && !from) await clearAssistantPick(tx, session, authorId)
   let text = input.text ?? ``
   // EXP-1458: the tree's key arrives with its first sealed message.
   if (input.seal) await createTreeKeyInTx(tx, sealUserId, { ...input.seal, rootId: session.rootId })

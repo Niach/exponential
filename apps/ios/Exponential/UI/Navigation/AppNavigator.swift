@@ -54,8 +54,8 @@ enum AppRoute: Hashable {
     /// #EXP-1388: the Chats list's Archived page (the Archived entry row).
     case archivedChats(accountId: String)
     /// #FEED-191 (needs-you.json): THE list, pushed from the Chats list's
-    /// first row.
-    case needsYou(accountId: String)
+    /// first row; `card` (#EXP-2779 `deepLink`) = scrolled to that card.
+    case needsYou(accountId: String, card: String? = nil)
     case board(accountId: String, id: String)
     /// #EXP-2583 (board-flow.json): a board's Flow page (its `…` › Flow).
     case boardFlow(accountId: String, boardId: String)
@@ -268,25 +268,11 @@ extension AppRoute {
     }
 
     /// #FEED-191 (needs-you.json): where a row opens, by `opens`: a plan = its
-    /// chat's Plan tab on that plan; a card = the Conversation scrolled to
-    /// it; results = the Results tab; chat = the agent conversation.
+    /// chat's Plan tab on that plan; a card = the Conversation scrolled to it.
     @MainActor static func openingNeedsYou(_ row: NeedsYou.Row, accountId: String, deps: AppDependencies) async -> AppRoute {
-        await openingNeedsYou(
-            rootId: row.rootId, messageId: row.messageId, opens: row.opens,
-            accountId: accountId, deps: deps
-        )
-    }
-
-    /// #EXP-1830: a needs-you widget row (its link carries the row's ids).
-    @MainActor static func openingNeedsYou(
-        rootId: String, messageId: String, opens: NeedsYou.Opens, accountId: String,
-        deps: AppDependencies
-    ) async -> AppRoute {
-        switch opens {
-        case .plan: .chat(accountId: accountId, chatId: rootId, child: .plan(messageId))
-        case .card: .chat(accountId: accountId, chatId: rootId, child: .card(messageId))
-        case .results: .chat(accountId: accountId, chatId: rootId, child: .results)
-        case .chat: await openingSession(rootId, accountId: accountId, deps: deps)
+        switch row.opens {
+        case .plan: .chat(accountId: accountId, chatId: row.rootId, child: .plan(row.messageId))
+        case .card: .chat(accountId: accountId, chatId: row.rootId, child: .card(row.messageId))
         }
     }
 
@@ -697,6 +683,8 @@ struct MainNavigator: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
     /// #NEW-12: the sidebar's open entry (follows `tab` on a landing).
     @State private var sidebar: SidebarItem = .chats
+    /// #EXP-2779: the card a needs-you widget row named (the tablet's list column).
+    @State private var needsYouTarget: String?
     /// #NEW-12: a list column row's open REPLACES the detail.
     @State private var listPushAction = PushRouteAction()
     /// #NEW-12: every sidebar pick (an overlaid sidebar folds on one).
@@ -1200,6 +1188,7 @@ struct MainNavigator: View {
         if !splitActive, case let .agent(_, seed) = route { return presentComposer(seed) }
         // #NEW-12: the split layout's entries are sidebar picks.
         if splitActive, let item = sidebarItem(for: route) {
+            if case let .needsYou(_, card) = route { needsYouTarget = card }
             selectSidebar(item)
         } else if splitActive, let landing = assistantLanding(route) {
             selectAssistant(landing)
@@ -1568,7 +1557,7 @@ extension MainNavigator {
         let accountId = deps.auth.activeAccountId ?? ""
         switch sidebar {
         case .needsYou:
-            return AnyView(NeedsYouPage().environment(\.accountId, accountId))
+            return AnyView(NeedsYouPage(target: needsYouTarget).id(needsYouTarget).environment(\.accountId, accountId))
         case .chats:
             return AnyView(ChatsView().environment(\.accountId, accountId))
         case .drafts:
@@ -1667,8 +1656,8 @@ extension MainNavigator {
         case let .archivedChats(accountId):
             ChatsView(view: .archived)
                 .environment(\.accountId, accountId)
-        case let .needsYou(accountId):
-            NeedsYouPage()
+        case let .needsYou(accountId, card):
+            NeedsYouPage(target: card)
                 .environment(\.accountId, accountId)
         case let .board(accountId, id):
             BoardPageView(boardId: id)
@@ -1987,16 +1976,8 @@ extension MainNavigator {
             }
             bus.pendingMyIssues = true
             launch(.board(accountId: target.accountId, id: boardId))
-        case .needsYou:
-            launch(.needsYou(accountId: accountId))
-        case let .needsYouRow(rootId, messageId, opens):
-            landOnRoot(of: .chats)
-            Task { @MainActor in
-                launch(await AppRoute.openingNeedsYou(
-                    rootId: rootId, messageId: messageId, opens: opens,
-                    accountId: accountId, deps: deps
-                ))
-            }
+        case let .needsYou(card):
+            launch(.needsYou(accountId: accountId, card: card))
         }
     }
 
@@ -2006,6 +1987,7 @@ extension MainNavigator {
     private func launch(_ route: AppRoute) {
         if !splitActive, case let .agent(_, seed) = route { return presentComposer(seed) }
         if splitActive, let item = sidebarItem(for: route) {
+            if case let .needsYou(_, card) = route { needsYouTarget = card }
             selectSidebar(item)
             return
         }

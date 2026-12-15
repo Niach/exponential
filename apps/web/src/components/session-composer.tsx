@@ -99,8 +99,6 @@ import { trpc } from "@/lib/trpc-client"
 import { CHATS_COPY } from "@exp/domain-contract/chats"
 import { onStopRetraction, stopSessionTurn } from "@/lib/session-stop"
 import { cn } from "@/lib/utils"
-import { accountPickOf, CONTEXT_COPY, ComposerContextRow, designPickOf, devicePickOf, type ContextPick } from "@/components/composer-context-row"
-import { useSessionDesignSystem } from "@/hooks/use-design-systems"
 import { contextRow } from "@exp/domain-contract/composer-context-row"
 import { isLocalAgent } from "@/lib/steer-devices"
 import { useSessionDevicePick } from "@/components/session-device-move"
@@ -205,8 +203,8 @@ function useComposerSession(sessionId: string | null) {
  *  #EXP-2027 (composer-menu.json `teamsPick`): also a PLAIN root's (no
  *  agent) for its starter: its own team always picked (it cannot be
  *  unchecked), the others stored as `scopeTeamIds` (null = its own team
- *  only). `scope` = what the next send carries (undefined = nothing): the
- *  Assistant's pick on every send, a plain root's only once changed. null
+ *  only). `scope` = what the next send carries (undefined = nothing): a
+ *  plain root's pick only once changed, the Assistant's never. null
  *  binding anywhere else (a team agent's tree gets no picker). */
 function useTeamsPick(
   row: {
@@ -244,8 +242,9 @@ function useTeamsPick(
     () => myTeams.map((team) => ({ id: team.id, name: team.name, iconUrl: team.iconUrl ?? null })),
     [myTeams]
   )
-  if (assistant)
-    return { pick: { teams, picked, onChange: setPicked, owner: { kind: `assistant` }, current }, scope: picked === null ? null : [...picked] }
+  // #FEED-397: an existing chat has no pick (#EXP-2763), so the Assistant's
+  // turn carries none: the server works it in every team.
+  if (assistant) return { pick: { teams, picked, onChange: setPicked, owner: { kind: `assistant` }, current }, scope: undefined }
   if (!plain || !row?.teamId) return { pick: null, scope: undefined }
   const own = row.teamId
   const { shown, scope } = plainTeamsPick({ own, stored, picked, teams })
@@ -572,40 +571,38 @@ export function SessionComposer({
     // #EXP-2746: a chat running on a phone's local agent has no login.
     local: isLocalAgent(row?.cli),
   })
-  // #EXP-2772: a chat's design system leads the row (read-only).
-  const designSystem = useSessionDesignSystem(sessionId, surface === `session` && deviceMenu === undefined)
-  const contextPicks: ContextPick[] = [
-    ...(designSystem ? [designPickOf(designSystem)] : []),
-    ...(deviceMenu
-      ? [{ ...devicePickOf(deviceMenu), readOnly: context.device === `read` }]
-      : devicePick
-        ? [{ ...devicePick, readOnly: devicePick.readOnly || context.device === `read` }]
-        : []),
-    ...(context.account === null
-      ? []
-      : ended && heldRunner?.account
-      ? [accountPickOf(heldRunner.account, row?.cli ?? null)]
-      : row && accountSwitch.options.length > 0
-        ? [
-            {
-              id: `account`,
-              title: CONTEXT_COPY.accountTitle,
-              placeholder: row.cli === `codex` ? `Codex` : `Claude`,
-              value: accountSwitch.value ?? null,
-              readOnly: context.account === `read`,
-              options: accountSwitch.options.map((option) => ({
-                value: option.key,
-                label: option.email,
-                icon: `settings-account`,
-                hint: option.agent === `codex` ? `Codex` : `Claude`,
+  // Owner 2026-12-15 (composer-context-row.json): a RUNNING chat draws no
+  // row under the box; what can change here is the + menu's Device › and
+  // Account › (THE account picker rows, each login's usage).
+  const runnerDevice: ComposerRunnerBinding[`device`] =
+    context.device === `read`
+      ? undefined
+      : deviceMenu ??
+        (devicePick && !devicePick.readOnly && devicePick.onChange
+          ? {
+              value: devicePick.value,
+              devices: devicePick.options.map((option) => ({
+                id: option.value,
+                name: option.label,
+                icon: option.icon,
+                ...(option.description ? { description: option.description } : {}),
                 ...(option.disabled ? { disabled: true } : {}),
-                ...(option.hint ? { description: option.hint } : {}),
               })),
+              onChange: devicePick.onChange,
+            }
+          : undefined)
+  const runnerAccount: ComposerRunnerBinding[`account`] =
+    context.account === null
+      ? undefined
+      : ended && heldRunner?.account
+        ? heldRunner.account
+        : row && accountSwitch.options.length > 0 && context.account !== `read`
+          ? {
+              value: accountSwitch.value ?? null,
+              options: accountSwitch.options,
               onChange: (key: string) => void accountSwitch.switchTo(key),
-            } satisfies ContextPick,
-          ]
-        : []),
-  ]
+            }
+          : undefined
   // #EXP-2082: the lists follow the pick being edited at once (removing the
   // Teams chip widens them before the next send), not the stored one.
   const chatTeams = useSessionChatTeams(row, teamId, teamsPick ? teamsPick.picked : undefined)
@@ -854,8 +851,10 @@ export function SessionComposer({
               surface={surface}
               agent={agent}
               runner={{
+                ...(runnerDevice ? { device: runnerDevice } : {}),
+                ...(runnerAccount ? { account: runnerAccount } : {}),
                 // #EXP-1729: an app editor's root not running yet = the held
-                // model (#EXP-2668: Device and Account sit in the context row).
+                // model.
                 ...(ended && heldRunner?.model ? { model: heldRunner.model } : {}),
                 ...(row && !(ended && heldRunner) && MODEL_SWITCHING_AGENTS.has(agent)
                   ? {
@@ -961,13 +960,6 @@ export function SessionComposer({
           )}
         </div>
       </Composer>
-      {/* plan v4: the device · account Selects, UNDER the box. #EXP-2763:
-          an existing chat has no team pick (`context.start` is null). */}
-      {contextPicks.length > 0 && (
-        <div data-testid="session-composer-context" className="min-w-0 pt-1">
-          <ComposerContextRow picks={contextPicks} />
-        </div>
-      )}
       </InlinePickerRow>
       <Prompt
         open={confirming !== null}

@@ -977,7 +977,8 @@ only those, puts a person's own file back from `*.before-ede` (moved
 aside once on the first apply) and restores the previous gsettings
 (`$XDG_STATE_HOME/exponential-desktop/theme-before.json`). `exponential-theme sync` applies or
 removes as `[theme] bridge` says: exponential-theme.service runs it at login
-before the shell, the Theme page's switch runs it after `ede_config`
+before the shell and `remove` at logout (the person's other desktops keep
+their own look), the Theme page's switch runs it after `ede_config`
 wrote the key, and exponential-session exports the environment file before the
 compositor starts so its cursor matches. `exponential-theme print` shows the
 choice and the files; `--files-only` skips the live environment and

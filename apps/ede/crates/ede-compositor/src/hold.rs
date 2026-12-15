@@ -4,14 +4,17 @@
 //! window; agent input (`drive_key` and friends) still lands. Their Esc
 //! ends every hold and tells the holders ([`events::INPUT_ESCAPE`]). A
 //! holder that disconnects lets go, so a crashed agent never leaves the
-//! person locked out. The session lock screen always gets their input.
+//! person locked out. The session lock screen always gets their input, and
+//! so does a protected surface that has the keyboard (a password prompt the
+//! agent's own command raised, #EDE-69): the agent is refused there, so only
+//! the person can answer it. Esc still ends the hold.
 //!
 //! A hold starts on a clean seat: what the person has down is released
 //! first. Releases of keys and buttons they pressed under the lock still
 //! go through, so nothing stays stuck down. It ends on a clean seat too
 //! (#EDE-80): the last hold's end releases what every agent has down.
 
-use ede_protocol::{events, Envelope, Message, EVENT_SOURCE};
+use ede_protocol::{events, Envelope, InputEvent, Message, EVENT_SOURCE};
 use smithay::{
     backend::input::{ButtonState, KeyState},
     input::keyboard::Keycode,
@@ -37,6 +40,19 @@ impl Ede {
         !self.desk.hold.holders.is_empty() && !self.is_locked()
     }
 
+    /// The person answers a protected prompt that has the keyboard, hold or
+    /// not (#EDE-69).
+    fn person_answers_prompt(&self) -> bool {
+        self.keyboard_focus_protected(DeskId::PERSON)
+    }
+
+    /// The person's button or wheel reaches what is under their pointer: no
+    /// hold, or the prompt they answer is there.
+    pub(crate) fn person_presses(&self) -> bool {
+        let at = self.desk.seat.get_pointer().unwrap().current_location();
+        !self.person_input_held() || (self.person_answers_prompt() && self.protected_at(DeskId::PERSON, at))
+    }
+
     pub(crate) fn hold_input(&mut self, desk: DeskId, conn: u64) {
         if self.desk(desk).hold.holders.contains(&conn) {
             return;
@@ -44,6 +60,8 @@ impl Ede {
         self.desk_mut(desk).hold.holders.push(conn);
         if self.desk(desk).hold.holders.len() == 1 && !self.desk_locked(desk) {
             self.release_person_input();
+            // A remote person's keys (the portal's) are driven ones (#EDE-69).
+            self.release_driven_of(desk, None);
         }
     }
 
@@ -86,6 +104,25 @@ impl Ede {
         }
     }
 
+    /// `Input` with `person` (the RemoteDesktop portal) during a hold: it is
+    /// the person's, so held out like their own devices, and their Esc ends
+    /// the hold. `true` = nothing more to do. (What it had down was let go
+    /// as the hold started, so no release is missed.)
+    pub(crate) fn held_from_person(&mut self, event: &InputEvent) -> bool {
+        if !self.person_input_held() {
+            return false;
+        }
+        let escape = match *event {
+            InputEvent::Key { key, pressed } => pressed && key + 8 == ESC,
+            InputEvent::Keysym { keysym, pressed } => pressed && keysym == smithay::input::keyboard::keysyms::KEY_Escape,
+            _ => false,
+        };
+        if escape {
+            self.person_escape();
+        }
+        true
+    }
+
     /// `true` = the person's key goes on to the seat.
     pub(crate) fn person_key_passes(&mut self, keycode: Keycode, state: KeyState) -> bool {
         if !self.person_input_held() {
@@ -94,8 +131,9 @@ impl Ede {
         if state == KeyState::Pressed {
             if keycode.raw() == ESC {
                 self.person_escape();
+                return false;
             }
-            return false;
+            return self.person_answers_prompt();
         }
         // Their release of a key the agent has down is not the agent's.
         !self.desk.driven.has_key(keycode) && self.desk.seat.get_keyboard().unwrap().pressed_keys().contains(&keycode)
@@ -105,7 +143,7 @@ impl Ede {
     pub fn person_pointer_button(&mut self, button: u32, state: ButtonState, time: u32) {
         let was_down = self.desk.hold.buttons.contains(&button);
         match state {
-            ButtonState::Pressed if !self.person_input_held() => self.desk.hold.buttons.push(button),
+            ButtonState::Pressed if self.person_presses() => self.desk.hold.buttons.push(button),
             ButtonState::Pressed => return,
             ButtonState::Released if !was_down && self.person_input_held() => return,
             ButtonState::Released => self.desk.hold.buttons.retain(|b| *b != button),
@@ -123,7 +161,7 @@ impl Ede {
 
     /// The person's pointer moved to `pos`; `false` = held, nothing moved.
     pub fn person_pointer_motion_to(&mut self, pos: Point<f64, Logical>, time: u32) -> bool {
-        if self.person_input_held() {
+        if self.person_input_held() && !self.person_answers_prompt() {
             return false;
         }
         // #EDE-266: over a taken-over space's view, the space's pointer moves.

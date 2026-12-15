@@ -36,7 +36,9 @@
 //! `ede_alt_tab_select {window}` (#EDE-65: a hovered Alt-Tab tile),
 //! `ede_notify_open {id}`, `ede_notify_close {id, toast?}`, `ede_notify_action
 //! {id, key}`, `ede_notify_clear` (an inbox entry's id is `inbox:<id>`),
-//! `ede_needs_you_open {id}` (#EDE-65: both hand off to the Exponential app),
+//! `ede_needs_you_open {id}` (#EDE-65: both hand off to the Exponential app;
+//! #EXP-2779: the factory tray button opens the app's Needs you window, this
+//! and `ede_install` stay for a person's own document),
 //! `ede_tray {service, refresh?}`, `ede_tray_menu {service, id}`, `ede_panel_menu {value}`
 //! (#EDE-252: the start button's and the clock's context menus), `ede_open_document
 //! {name, page?}` (#EDE-214: Settings on `page`, #EDE-273 `~/settings/<page>`; open popups close),
@@ -873,7 +875,7 @@ impl HostPlugin for Host {
                     Some("keep") => {
                         let kept = self.shell.borrow_mut().display_confirm.keep();
                         if let Some((name, setting)) = kept {
-                            persist_display(&name, &setting);
+                            persist_display(&shell, &name, &setting, cx);
                         }
                     }
                     Some("revert") => {
@@ -895,7 +897,7 @@ impl HostPlugin for Host {
                                 let step = self.shell.borrow_mut().display_confirm.change(&output, current, display_confirm::OutputSetting { mode, scale });
                                 let display_confirm::Step::Apply { name, after, persist } = step;
                                 if let Some((other, setting)) = persist {
-                                    persist_display(&other, &setting);
+                                    persist_display(&shell, &other, &setting, cx);
                                 }
                                 with_ede(&self.shell, |ede| ede.set_output(&name, after.mode.as_deref(), after.scale, None));
                                 let generation = self.shell.borrow().display_confirm.generation();
@@ -918,7 +920,10 @@ impl HostPlugin for Host {
                             system::launch("exponential-theme sync");
                         }
                     }
-                    Err(e) => tracing::warn!("compositor.toml: {e}"),
+                    Err(e) => {
+                        let shell = shell.clone();
+                        cx.defer(move |cx| failed_action(&shell, "save", "the setting", &e, cx));
+                    }
                 }
                 cx.defer(move |cx| {
                     shell.borrow_mut().feed.set("/config", settings::config_json());
@@ -1037,7 +1042,7 @@ impl HostPlugin for Host {
                 }
                 Ok(settings_pages::Handled::Unchanged) => {}
                 Ok(settings_pages::Handled::Asks(change)) => cx.defer(move |cx| settings_time(&shell, change, cx)),
-                Err(e) => tracing::warn!("ede_settings: {e}"),
+                Err(e) => cx.defer(move |cx| failed_action(&shell, "save", "the setting", &e, cx)),
             },
             "ede_switcher" => {
                 let args = args.clone();
@@ -2825,9 +2830,11 @@ fn previews_feed(model: &ShellState, holder: &holder_windows::HolderWindows, ico
 /// the page key its feeds carry (`agent:<id>`, else `home`), coming forward
 /// with an xdg-activation token of the press like a start menu page.
 fn assistant_open(shell: &SharedShell, _cx: &mut App) {
+    // #EDE-306: the holder resolves the member's Assistant (never a Local
+    // desktop's agent); the feeds' key only for a holder that predates it.
     let key = assistant_key(&shell.borrow().holder_feeds);
     let token = start_menu_token(shell);
-    holder_feeds::open_page(key, token);
+    holder_feeds::open_assistant(key, token);
 }
 
 /// The Assistant's page key in the holder's feeds (`home` without one).
@@ -4040,9 +4047,10 @@ fn current_output_setting(s: &Shell, name: &str) -> display_confirm::OutputSetti
 }
 
 /// A kept Display change into `compositor.toml`.
-fn persist_display(name: &str, setting: &display_confirm::OutputSetting) {
+fn persist_display(shell: &SharedShell, name: &str, setting: &display_confirm::OutputSetting, cx: &mut App) {
     if let Err(e) = settings::persist_output(name, setting.mode.as_deref(), setting.scale) {
-        tracing::warn!("compositor.toml: {e}");
+        let shell = shell.clone();
+        cx.defer(move |cx| failed_action(&shell, "save", "the display setting", &e, cx));
     }
 }
 

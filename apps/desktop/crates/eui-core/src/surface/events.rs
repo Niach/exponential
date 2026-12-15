@@ -448,6 +448,28 @@ impl Surface {
         out
     }
 
+    /// Whether a press on layout node `index` runs an `on.press` handler
+    /// now, and which: `None` without one and on a control that takes no
+    /// press (disabled, loading, a `hold` Button). The value only compares
+    /// ([`crate::data::action_identity`]): it changes when the action or one
+    /// of its resolved arguments does. Ask after a layout.
+    pub fn press_action(&self, index: u32) -> Option<Value> {
+        if !self.live.get(index as usize).copied().unwrap_or(false) || self.ghosts.contains(&index) {
+            return None;
+        }
+        let n = &self.nodes[index as usize];
+        if !n.pressable || n.part.is_some() || self.is_inert(n) {
+            return None;
+        }
+        if n.component == "Button" && n.props.get("hold").and_then(Value::as_bool) == Some(true) {
+            return None;
+        }
+        let action = self.source_node(&n.id)?.on?.get("press")?.clone();
+        let mut identity = crate::data::action_identity(&action, &self.resolve_ctx(&n.scope));
+        identity["href"] = n.props.get("href").cloned().unwrap_or(Value::Null);
+        Some(identity)
+    }
+
     // ------------------------------------------------------------------
     // Events
     // ------------------------------------------------------------------
@@ -760,9 +782,10 @@ impl Surface {
             }
             ("Resizable", Some("handle"), "drag" | "key") => out.extend(self.resize_event(&n, &owner_id, event, payload.as_ref())),
             // Round 8: a Canvas without `pointer: true` is inert (an image);
-            // with it, `press` / `move` / `leave` fire with the painter's
-            // `{x, y}` (drawing units, eui-motion `canvas::to_drawing`).
-            ("Canvas", _, "press" | "move" | "leave") if n.props.get("pointer").and_then(Value::as_bool) != Some(true) => {}
+            // with it, `press` / `move` / `release` / `leave` fire with the
+            // painter's `{x, y}` (drawing units, eui-motion
+            // `canvas::to_drawing`).
+            ("Canvas", _, "press" | "move" | "release" | "leave") if n.props.get("pointer").and_then(Value::as_bool) != Some(true) => {}
             ("Checkbox" | "Switch", _, "press" | "change") => {
                 let current = self.current_prop(&owner_id, "checked").and_then(|v| v.as_bool()).unwrap_or(false);
                 // Round 8 (fixtures/interactions-round1.json `checkbox`): a

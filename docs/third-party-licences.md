@@ -649,6 +649,57 @@ no service is bundled: the envelopes go to the Exponential server's own tunnel
 (`packages/licenses` collects `apps/desktop` only); these crates join whoever
 adds that collector.
 
+## Exponential Desktop's taskbar widgets and clipboard manager (#EDE-314, #EDE-315, 2026-12-15)
+
+Danny's Cinnamon spices (`multicore-sys-monitor@ccadeptic23`, `temperature@fevimu`,
+`color-picker@fmete`, `scripts@paucapo.com`, `clipboard-qr@wrouesnel`) were the model
+for what eDE's widgets and clipboard manager do, but no code, icon or text was taken
+from any of them. Most spices declare no licence in their `metadata.json`, so nothing
+of theirs could be reused. `apps/desktop/crates/ede-widgets` and `ede-clipboard` are
+written from the kernel's documented formats (`/proc/stat`, `/proc/meminfo`, hwmon and
+amdgpu sysfs), `nvidia-smi`'s CSV output, the freedesktop/GTK clipboard types and the
+QR capacity table. Icons come from `packages/icons`. The QR code is drawn by genUI's own
+QrCode, so no QR library was added. Both crates depend only on serde and serde_json,
+which are already in the inventory.
+
+Weather comes from MET Norway's Locationforecast 2.0 (`api.met.no`, the `compact`
+endpoint), behind `ede_widgets::weather::ForecastProvider`. Open-Meteo was dropped on
+2026-12-15 because its free tier is non-commercial only, and eDE is part of a
+commercial product. Terms read on 2026-12-15: the ToS (last revised 2026-11-05), the
+Licence page and the Locationforecast HowTO.
+- **Licence.** The data is NLOD 2.0 and CC BY 4.0, with no key and no fee, so
+  commercial use is allowed. Credit goes to MET Norway ("Data from MET Norway"), with a
+  link and the licence. The weather popup shows "Weather data from MET Norway", linking
+  to api.met.no/doc/License. "Yr" is not used in any name, and MET's weather icons are
+  not shipped (packages/icons are used).
+- **Requests.**
+  - Every request carries the User-Agent `eDE/<version> https://exponential.at`: the
+    product and its site, never a person.
+  - Coordinates are rounded to 4 decimals; they refuse 5 or more.
+  - `Expires` is respected, with at least 30 minutes between fetches plus random jitter.
+  - A refresh sends `If-Modified-Since` with the stored `Last-Modified`.
+  - A 429 backs off (`Retry-After`, else an hour), and a 203 (deprecated) is flagged.
+- **Off by default.** The widget fetches nothing until a person adds it and picks a
+  place. A line under the city field says the forecast is fetched from MET Norway,
+  because their IP address reaches MET (who log it).
+- **The open point.** MET counts traffic per application across all installs (20 req/s
+  in total). Their ToS says "Browsers and mobile apps should not contact the API
+  directly, but instead use a local proxy (backend for frontend) server", and that heavy
+  traffic must go through a caching proxy. While eDE's install base is small, every
+  machine calls `api.met.no` directly. Before eDE ships widely, an Exponential caching
+  proxy goes in front; the provider's base URL is configurable, so the widget does not
+  change (#EDE-314's checklist).
+
+Places come from GeoNames' `cities15000` (CC BY 4.0, commercial use allowed, read
+2026-12-15), shipped in the eDE packages, so a city search never leaves the machine.
+- The trimmed list is `apps/ede/data/geonames-cities15000.tsv`, installed as
+  `/usr/share/exponential-desktop/data/` (about 34k places, 1.6 MB).
+- It keeps only name, country, first-level division, latitude, longitude and population.
+- Its credit and the changes made are in `NOTICE-geonames.txt`, installed in
+  `/usr/share/licenses/exponential-desktop/`.
+- The eDE packages have no NOTICES generator in `packages/licenses` yet (`apps/desktop`
+  only), so this notice ships beside the package's LICENSE.
+
 ## Android crash reporting: the Sentry SDK (#LOGS-2)
 
 ### What we ship (2026-11-09)

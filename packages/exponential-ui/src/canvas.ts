@@ -10,8 +10,9 @@ export type CanvasFit = `contain` | `cover` | `fill`
 export type CanvasMatrix = readonly [number, number, number, number, number, number]
 
 /** The events a Canvas with `pointer: true` fires, each with `{x, y}` in
- *  drawing units (`leave` carries none). */
-export const CANVAS_EVENTS = [`press`, `move`, `leave`] as const
+ *  drawing units (`leave` carries none). `release` ends a drag: the button
+ *  went up (over the Canvas, or anywhere after a press on it). */
+export const CANVAS_EVENTS = [`press`, `move`, `release`, `leave`] as const
 export type CanvasEvent = (typeof CANVAS_EVENTS)[number]
 
 /** The packed `text` op code (eui-motion README › Packed frames, VERSION 2). */

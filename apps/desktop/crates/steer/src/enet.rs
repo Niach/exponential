@@ -199,6 +199,19 @@ pub fn load_or_mint_identity(path: &Path) -> std::io::Result<(Identity, bool)> {
     Ok((identity, true))
 }
 
+/// #FEED-399: the identity of the account's OTHER ordinary install on this
+/// machine (the desktop app's beside the daemon's, and back), when its file
+/// exists and reads; never minted, never a space's.
+pub fn colocated_identity(spec: &InstallSpec) -> Option<Identity> {
+    let other = match spec.kind {
+        InstallKind::Desktop => InstallKind::Daemon,
+        InstallKind::Daemon => InstallKind::Desktop,
+        InstallKind::Space => return None,
+    };
+    let text = std::fs::read_to_string(spec.identity_path.with_file_name(other.identity_file())).ok()?;
+    parse_identity(&text)
+}
+
 /// Deletes the identity (after a revoke: the endpoint id can never register
 /// again, so the next start mints a new one).
 pub fn forget_identity(path: &Path) {
@@ -901,6 +914,11 @@ fn start_holder(inner: &Arc<Inner>, identity: &Identity) {
         );
         if let Some(rule) = lock(&inner.own_assistant).clone() {
             keeper.set_own_assistant(rule);
+        }
+        // #FEED-399: the other install of this account on this machine
+        // approves this one while it waits (a daemon beside the desktop app).
+        if let Some(colocated) = colocated_identity(&inner.spec) {
+            keeper.set_colocated(colocated);
         }
         holder.set_trust(Arc::new(keeper));
     }

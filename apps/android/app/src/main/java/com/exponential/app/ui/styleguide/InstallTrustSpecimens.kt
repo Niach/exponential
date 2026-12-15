@@ -25,11 +25,10 @@ fun InstallTrustSpecimenScreen(waiting: Boolean) {
     val rows = InstallApprovalView.SPECIMEN_ROWS
     AppBackground(Modifier.testTag(if (waiting) InstallWaitingSpecimenTestId else InstallApprovalSpecimenTestId)) {
         NeedsYouPageContent(
-            rows = emptyList(),
+            entries = emptyList(),
+            actions = SPECIMEN_ACTIONS,
             onBack = {},
             onOpen = {},
-            onOpenInbox = {},
-            inboxUnread = 1,
             modifier = Modifier.statusBarsPadding(),
             waitingCode = if (waiting) rows[0].code else null,
             pendingInstalls = if (waiting) 0 else rows.size,

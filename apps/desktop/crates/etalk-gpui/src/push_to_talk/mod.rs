@@ -46,6 +46,10 @@ pub use overlay::activity as overlay_activity;
 /// #EXP-1938: how long a focus change may take to name its new window.
 const FOCUS_SETTLE: Duration = Duration::from_millis(50);
 
+/// #EDE-69: the worker's answer to the key's release, at the latest (the
+/// decode of a minute's speech on a slow CPU fits).
+const HEARD_WITHIN: Duration = Duration::from_secs(30);
+
 /// EXP-1859: a dialled turn holds at most this much audio before its link
 /// is up (talk-listen.json `maxTurnMs`).
 const MAX_TURN_SECONDS: usize = 60;
@@ -822,8 +826,19 @@ impl PushToTalk {
             return;
         }
         self.held = false;
-        if let (Some(id), Some(client)) = (self.utterance.as_ref(), self.client.as_ref()) {
+        if let (Some(id), Some(client)) = (self.utterance.clone(), self.client.as_ref()) {
             client.end_listen(id.clone());
+            // #EDE-69: a worker hung in its decode answers nothing.
+            cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(HEARD_WITHIN).await;
+                let _ = this.update(cx, |this, cx| {
+                    if this.utterance.take_if(|running| *running == id).is_some() {
+                        log::warn!("[voice] push to talk: nothing was heard {} s after the key went up", HEARD_WITHIN.as_secs());
+                        this.step(PttEvent::ListenFailed(etalk::voice::ListenFailure::Failed), cx);
+                    }
+                });
+            })
+            .detach();
         }
         self.step(PttEvent::KeyUp, cx);
     }
@@ -2122,6 +2137,21 @@ mod tests {
         // The release that comes late, or never, ends nothing twice.
         key(false, cx);
         assert_eq!(rig.requests(), []);
+    }
+
+    /// #EDE-69: the worker never answers the key's release: the capsule says
+    /// it failed instead of listening for ever; an answer that came is final.
+    #[gpui::test]
+    async fn a_release_the_worker_never_answers_fails(cx: &mut gpui::TestAppContext) {
+        let _rig = Rig::install(crate::test_support::settings(), cx);
+        key(true, cx);
+        key(false, cx);
+        cx.executor().advance_clock(HEARD_WITHIN - Duration::from_secs(1));
+        cx.run_until_parked();
+        assert_eq!(phase(cx), PttPhase::Listening);
+        cx.executor().advance_clock(Duration::from_secs(1));
+        cx.run_until_parked();
+        assert_eq!(phase(cx), PttPhase::Failed(etalk::voice::ListenFailure::Failed));
     }
 
     /// The capsule of a hold taken in `ide` through the focused-window

@@ -4,6 +4,7 @@ import {
   aggregateChecksState,
   checkStatusFromGithub,
   checksBrief,
+  headChecksState,
   checksList,
   checksSummary,
   formatCheckDuration,
@@ -50,8 +51,19 @@ describe(`pr-checks fixture`, () => {
   it.each(fixture.queuedText)(`queued text`, (c) => {
     expect(checksQueuedText(c.number, c.names, (`held` in c ? c.held : null) as CiHeld | null)).toBe(c.expected)
   })
-  it.each(fixture.brief)(`brief`, ({ state, checks, unknown, expected }) => {
-    expect(checksBrief(state as PrChecksState, checks, unknown as PrChecksUnknown | undefined)).toEqual(expected)
+  it.each(fixture.brief)(`brief`, (c) => {
+    const required = `required` in c ? (c.required as string[]) : []
+    expect(checksBrief(c.state as PrChecksState, c.checks, (`unknown` in c ? c.unknown : undefined) as PrChecksUnknown | undefined, required)).toEqual(c.expected)
+  })
+  // #FEED-392: the stored state never reads success while a required name has no row.
+  it(`headChecksState: a missing required name is pending, red still wins`, () => {
+    const green = { name: `a`, status: `completed`, conclusion: `success` }
+    const red = { name: `b`, status: `completed`, conclusion: `failure` }
+    expect(headChecksState([green], [`a`, `c`])).toBe(`pending`)
+    expect(headChecksState([green, red], [`a`, `c`])).toBe(`failure`)
+    expect(headChecksState([green], [`a`])).toBe(`success`)
+    expect(headChecksState([green])).toBe(`success`)
+    expect(headChecksState([], [`a`])).toBe(`none`)
   })
 })
 

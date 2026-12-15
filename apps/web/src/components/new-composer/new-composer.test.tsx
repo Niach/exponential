@@ -194,6 +194,15 @@ describe(`NewComposer (new-composer.json)`, () => {
     expect(screen.getByTestId(fixture.testIds.action).getAttribute(`aria-label`)).toBe(`Send`)
   })
 
+  it(`a device tab's / menu is not clipped by the field's scroll box (#EXP-2425)`, () => {
+    const model = fakeModel(`device:d1`, {}, `/`)
+    ;(model.launch as { prompts: unknown }).prompts = [{ id: `p1`, name: `Release train`, body: ``, icon: null, color: null }]
+    renderComposer(model)
+    const menu = screen.getByTestId(`slash-menu`)
+    expect(menu.getAttribute(`data-slot`)).toBe(`typeahead-menu`)
+    expect(menu.parentElement!.closest(`.overflow-y-auto`)?.className ?? ``).toContain(`has-[[data-slot=typeahead-menu]]:overflow-visible`)
+  })
+
   it(`the Issue tab: the title over the one field, Create issue, Cmd+Enter files it`, () => {
     const model = fakeModel(`issue`, {})
     model.issue.canCreate = true

@@ -117,6 +117,8 @@ impl Board {
             name: name.into(),
             slug: None,
             prefix: None,
+            previous_slugs: Vec::new(),
+            previous_prefixes: Vec::new(),
             color: None,
             icon: None,
             repository_id: None,

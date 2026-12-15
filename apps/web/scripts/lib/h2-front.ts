@@ -132,6 +132,10 @@ export async function captureBase(base: string): Promise<CaptureBase> {
       req.pipe(upstream)
     }
   )
+  // #EXP-2425: Chromium drops connections mid-handshake (a closed context, a
+  // spare socket). Bun raises that on the socket itself; with no listener it
+  // ended the run part-way and every later view kept its old shot.
+  server.on(`connection`, (socket) => socket.on(`error`, () => {}))
   const sessions = new Set<http2.ServerHttp2Session>()
   server.on(`session`, (session) => {
     sessions.add(session)

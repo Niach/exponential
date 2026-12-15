@@ -14,8 +14,13 @@
 //    the `text` ops in the theme's `$type.family.sans` / `.mono`; repaints
 //    on resize and once the document's fonts are loaded.
 // 4. Pointer (`pointer: true` only): `press {x, y}` (a click), `move {x, y}`
-//    (at most once per animation frame) and `leave`, x/y in drawing units
-//    (`canvasToDrawing`: the fit inverted, two decimals, never clamped).
+//    (at most once per animation frame), `release {x, y}` (the button up)
+//    and `leave`, x/y in drawing units (`canvasToDrawing`: the fit inverted,
+//    two decimals, never clamped). A press captures the pointer
+//    (`setPointerCapture`), so a drag keeps sending `move` outside the box
+//    and ends with `release` wherever the button goes up (the browser's
+//    `pointerleave` follows it then); a click released outside is no
+//    `press`. `pointercancel` ends the drag with `release` at its last point.
 //
 // The WASM is imported lazily on the first Canvas that paints. Without
 // requestAnimationFrame or Path2D (SSR, jsdom) it paints nothing and loads
@@ -76,6 +81,11 @@ export class CanvasView {
   private painted = ``
   private moveRaf = 0
   private moveAt: { x: number; y: number } | null = null
+  /** The pointer a press on the Canvas captured (a drag), and its last point. */
+  private dragId: number | null = null
+  private dragAt: { x: number; y: number } | null = null
+  /** The last button up was outside the box: its click is no `press`. */
+  private upOutside = false
   private fontsWaited = false
   private destroyed = false
 
@@ -84,7 +94,10 @@ export class CanvasView {
     readonly canvas: HTMLCanvasElement
   ) {
     root.addEventListener(`click`, this.onClick)
+    root.addEventListener(`pointerdown`, this.onDown)
     root.addEventListener(`pointermove`, this.onMove)
+    root.addEventListener(`pointerup`, this.onUp)
+    root.addEventListener(`pointercancel`, this.onCancel)
     root.addEventListener(`pointerleave`, this.onLeave)
     if (!canvasCanPaint()) return
     if (typeof ResizeObserver === `function`) {
@@ -117,7 +130,10 @@ export class CanvasView {
     this.destroyed = true
     this.generation++
     this.root.removeEventListener(`click`, this.onClick)
+    this.root.removeEventListener(`pointerdown`, this.onDown)
     this.root.removeEventListener(`pointermove`, this.onMove)
+    this.root.removeEventListener(`pointerup`, this.onUp)
+    this.root.removeEventListener(`pointercancel`, this.onCancel)
     this.root.removeEventListener(`pointerleave`, this.onLeave)
     if (this.moveRaf) cancelAnimationFrame(this.moveRaf)
     this.moveRaf = 0
@@ -141,13 +157,29 @@ export class CanvasView {
   }
 
   private onClick = (e: MouseEvent): void => {
-    if (!this.pointerOn()) return
+    const outside = this.upOutside
+    this.upOutside = false
+    if (!this.pointerOn() || outside) return
     const at = this.toDrawing(e.clientX, e.clientY)
     if (at) this.env!.emit!(`press`, at)
   }
 
+  private onDown = (e: PointerEvent): void => {
+    if (!this.pointerOn() || (e.button !== undefined && e.button !== 0)) return
+    this.dragId = e.pointerId ?? 0
+    this.dragAt = { x: e.clientX, y: e.clientY }
+    this.upOutside = false
+    try {
+      this.root.setPointerCapture?.(this.dragId)
+    } catch {
+      // not an active pointer (synthetic events): no capture, the drag
+      // still ends with `release` over the box
+    }
+  }
+
   private onMove = (e: PointerEvent): void => {
     if (!this.pointerOn()) return
+    if (this.dragId !== null) this.dragAt = { x: e.clientX, y: e.clientY }
     this.moveAt = { x: e.clientX, y: e.clientY }
     if (this.moveRaf) return
     if (typeof requestAnimationFrame !== `function`) return this.flushMove()
@@ -163,6 +195,39 @@ export class CanvasView {
     if (!p || !this.pointerOn()) return
     const at = this.toDrawing(p.x, p.y)
     if (at) this.env!.emit!(`move`, at)
+  }
+
+  private onUp = (e: PointerEvent): void => {
+    this.endDrag(e.clientX, e.clientY)
+  }
+
+  private onCancel = (): void => {
+    const at = this.dragAt
+    if (at) this.endDrag(at.x, at.y)
+  }
+
+  /** The button went up at client (x, y): the held move, then `release`. */
+  private endDrag(clientX: number, clientY: number): void {
+    const id = this.dragId
+    this.dragId = null
+    this.dragAt = null
+    if (id !== null) {
+      try {
+        if (this.root.hasPointerCapture?.(id)) this.root.releasePointerCapture(id)
+      } catch {
+        // already released
+      }
+    }
+    if (!this.pointerOn()) return
+    const rect = this.root.getBoundingClientRect()
+    const x = clientX - rect.left
+    const y = clientY - rect.top
+    this.upOutside = !(x >= 0 && y >= 0 && x <= rect.width && y <= rect.height)
+    if (this.moveRaf) cancelAnimationFrame(this.moveRaf)
+    this.moveRaf = 0
+    this.flushMove()
+    const at = this.toDrawing(clientX, clientY)
+    if (at) this.env!.emit!(`release`, at)
   }
 
   private onLeave = (): void => {

@@ -86,6 +86,7 @@ import com.exponential.app.domain.ToastAction
 import com.exponential.app.data.push.PushDeepLinks
 import com.exponential.app.domain.InboxRoute
 import com.exponential.app.domain.AppShortcuts
+import com.exponential.app.domain.NeedsYou
 import com.exponential.app.domain.WidgetLinks
 import com.exponential.app.data.push.WebLinkResolver
 import com.exponential.app.domain.AGENT_ROUTE
@@ -361,20 +362,14 @@ fun AppNavHost() {
                         }
                     }
                 }
-                WidgetLinks.Target.NeedsYou -> guarded {
-                    navController.launchOnRoot(Routes.CHATS_NEEDS_YOU, tabSwitch)
+                is WidgetLinks.Target.NeedsYou -> guarded {
+                    navController.launchOnRoot(Routes.chatsNeedsYou(widget.card), tabSwitch)
                 }
                 is WidgetLinks.Target.Board -> guarded {
                     navController.launchOnRoot(Routes.board(widget.id), tabSwitch)
                 }
                 is WidgetLinks.Target.Issue -> guarded {
                     navController.launchIssueOnRoot(widget.id, tabSwitch)
-                }
-                is WidgetLinks.Target.NeedsYouRow -> guarded {
-                    navController.launchOnRoot(
-                        Routes.needsYou(widget.rootId, widget.messageId, widget.opens),
-                        tabSwitch,
-                    )
                 }
             }
             // #EXP-1534: an agent_signed_out push tap or inbox row = the
@@ -1009,20 +1004,23 @@ private fun AuthenticatedNav(
                 // #EXP-1388: the Archived entry pushes the Archived page.
                 onOpenArchived = { navController.navigate(Routes.CHATS_ARCHIVED) { launchSingleTop = true } },
                 // #FEED-191: the Needs you entry pushes THE list.
-                onOpenNeedsYou = { navController.navigate(Routes.CHATS_NEEDS_YOU) { launchSingleTop = true } },
+                onOpenNeedsYou = { navController.navigate(Routes.chatsNeedsYou()) { launchSingleTop = true } },
                 // #EXP-2244: THE shell's model (the dock's badges, Teams):
                 // one set of queries, the list kept under every tab root.
                 viewModel = chatsVm,
             )
         }
-        composable(Routes.CHATS_NEEDS_YOU) {
+        composable(
+            Routes.CHATS_NEEDS_YOU_PATTERN,
+            arguments = listOf(navArgument(NeedsYou.DEEP_LINK) { type = NavType.StringType; nullable = true; defaultValue = null }),
+        ) { entry ->
             // #FEED-191 (needs-you.json): pushed, the page header with back; a
-            // row opens the chat on the right tab.
+            // card's corner button opens the chat on the right tab.
             NeedsYouPage(
+                target = entry.arguments?.getString(NeedsYou.DEEP_LINK),
                 onBack = { navController.popBackStack() },
                 onOpen = { row -> navController.open(Routes.needsYou(row), tabSwitch) },
-                onOpenInbox = { navController.navigate(MainTabs.INBOX) { launchSingleTop = true } },
-                inboxUnread = unreadCountLatest.value,
+                onOpenIssue = { id -> navController.navigate("issue/$id") },
             )
         }
         composable(Routes.CHATS_ARCHIVED) {
@@ -1189,8 +1187,19 @@ private fun AuthenticatedNav(
                     onBack = back,
                     onOpenRepo = { id -> navController.navigate(Routes.repo(teamId, id)) },
                     onLeftTeam = { navController.landAfterTeamLeave() },
+                    onOpenBoard = { id -> navController.navigate(Routes.teamBoardSettings(teamId, id)) },
                 )
             }
+            } } }
+        }
+        composable(
+            // #EXP-2767: one board's page (Team › Boards › <board>); the
+            // TeamSettingsViewModel reads `boardId` off the SavedStateHandle.
+            Routes.TEAM_BOARD_SETTINGS_PATTERN,
+        ) { entry ->
+            val teamId = entry.arguments?.getString("teamId").orEmpty()
+            Docked { SettingsPageHost(SettingsNav.BOARDS, teamId) { Box(Modifier.fillMaxSize().testTag(SettingsNav.PAGE_TEST_ID)) {
+                TeamSettingsScreen(onBack = { navController.popBackStack() })
             } } }
         }
         composable(Routes.SHARE_TO) {

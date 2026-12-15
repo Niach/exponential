@@ -1,0 +1,4 @@
+gpu_busy_percent:17
+mem_info_vram_used:3328599654
+mem_info_vram_total:8589934592
+hwmon/temp1_input:52000

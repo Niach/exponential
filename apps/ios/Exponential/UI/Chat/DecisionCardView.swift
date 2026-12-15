@@ -433,6 +433,8 @@ struct DecisionFooterControls: View {
     /// The card waits on this reader (its decision buttons draw).
     let interactive: Bool
     let busy: Bool
+    /// #EXP-2779: the card in THE Needs you list (a plan's first step dismisses).
+    var list = false
     let onStep: (Int) -> Void
     let onSubmit: (ChatCardAnswer) -> Void
 
@@ -440,9 +442,11 @@ struct DecisionFooterControls: View {
 
     var body: some View {
         let count = model.steps.count
-        let footer = DecisionCard.footer(kind: model.kind, step: step, steps: count)
-        // Phones: a footer with a secondary drops the dots (decision-card.json).
-        let dots = !(sizeClass == .compact && footer.secondary != nil)
+        let footer = DecisionCard.footer(kind: model.kind, step: step, steps: count, list: list)
+        // Phones: a footer with a secondary drops the dots (decision-card.json
+        // `footerDots`; the list's first-step Dismiss keeps them).
+        let band = DecisionCard.footer(kind: model.kind, step: step, steps: count)
+        let dots = !(sizeClass == .compact && band.secondary != nil)
         DecisionCardFooterBar(steps: count, step: step, dots: dots, onSelect: onStep) {
             if footer.back {
                 DecisionGhostButton(DecisionCard.Copy.back) { onStep(step - 1) }
@@ -574,6 +578,8 @@ struct DecisionCardView: View {
     let maxBodyHeight: CGFloat
     var onFold: (() -> Void)?
     var onOpenFull: (() -> Void)?
+    /// #EXP-2779: the card as an entry of THE Needs you list.
+    var list: DecisionListEntry?
     let onSubmit: (ChatCardAnswer) -> Void
 
     @Environment(\.motion) private var motion
@@ -594,7 +600,7 @@ struct DecisionCardView: View {
 
     private func header(step: Int) -> DecisionCardHeader {
         DecisionCardHeader(
-            caption: DecisionCard.Copy.caption(model.kind, sessionName: sessionName),
+            caption: DecisionCard.Copy.caption(model.kind, sessionName: sessionName, list: list != nil),
             headline: DecisionCard.headline(kind: model.kind, title: model.title, folded: false),
             counter: DecisionCard.counter(step: step, steps: model.steps.count),
             markdown: { text in
@@ -604,7 +610,10 @@ struct DecisionCardView: View {
                 )
             },
             onOpenFull: model.kind == .plan ? onOpenFull : nil,
-            onFold: onFold
+            onFold: onFold,
+            list: list.map { entry in
+                DecisionListEntry(age: entry.age, team: entry.team, onOpenChat: model.kind == .question ? entry.onOpenChat : nil)
+            }
         )
     }
 
@@ -632,7 +641,7 @@ struct DecisionCardView: View {
                 DecisionAttachmentStrip(attachments: attachments)
                 DecisionFooterControls(
                     model: model, step: step, draft: draft, interactive: canAnswer, busy: busy,
-                    onStep: { go($0) }, onSubmit: onSubmit
+                    list: list != nil, onStep: { go($0) }, onSubmit: onSubmit
                 )
             }
         }

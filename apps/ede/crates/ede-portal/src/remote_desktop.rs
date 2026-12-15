@@ -1,5 +1,6 @@
 //! `org.freedesktop.impl.portal.RemoteDesktop`: keyboard and pointer over
-//! `ede-protocol` `input` (refused on protected surfaces and the lock),
+//! `ede-protocol` `input` (refused on protected surfaces and the lock; held
+//! out while an agent holds the person's input, where its Esc ends the hold),
 //! with the screens as ScreenCast streams. Never granted silently.
 
 use std::sync::Arc;
@@ -27,7 +28,7 @@ impl RemoteDesktop {
                 return Err(PortalError::NotAllowed("the session has no such device".into()));
             }
         }
-        self.ctx.ede(|c| c.input(event.clone())).map_err(|e| PortalError::NotAllowed(e.to_string()))?;
+        self.ctx.ede(|c| c.person_input(event.clone())).map_err(|e| PortalError::NotAllowed(e.to_string()))?;
         // What is down now is released when the session closes.
         let (press, release) = match event {
             InputEvent::Key { key, pressed } => (pressed, InputEvent::Key { key, pressed: false }),

@@ -91,11 +91,14 @@ export function decisionCounter(step: number, steps: number): string | null {
   return fill(fixture.copy.counter, { n: clamp(step, steps) + 1, m: steps })
 }
 
-export function decisionFooter(kind: DecisionKind, step: number, steps: number): DecisionFooter {
+/** `list` (#EXP-2779): the card as THE Needs you list's entry, where a
+ *  plan's first step dismisses too. */
+export function decisionFooter(kind: DecisionKind, step: number, steps: number, list = false): DecisionFooter {
   const at = clamp(step, steps)
   const last = at >= steps - 1
   if (kind === `question`) return { back: at > 0, secondary: last ? `dismiss` : null, primary: last ? `answer` : `next` }
-  return { back: at > 0, secondary: last ? `requestChanges` : null, primary: last ? `approve` : `next` }
+  const secondary = last ? `requestChanges` : list && at === 0 ? `dismiss` : null
+  return { back: at > 0, secondary, primary: last ? `approve` : `next` }
 }
 
 /** #EXP-2333: the page dots: more than one step, and on a phone never

@@ -83,6 +83,9 @@ pub(crate) struct ContextSelect {
     pub disabled: bool,
     /// `None` = readOnly (shows the value, never opens).
     pub on_pick: Option<OnContextPick>,
+    /// #EXP-2782: an account pick or switch: THE account picker's rows
+    /// ([`AccountRow`]), never a plain Select of emails.
+    pub accounts: Option<Rc<Vec<AccountRow>>>,
 }
 
 impl ContextSelect {
@@ -93,7 +96,31 @@ impl ContextSelect {
             .map(|label| ContextOption { value: "read".to_string(), label, icon: icon.clone(), ..Default::default() })
             .collect();
         let value = options.first().map(|option| option.value.clone());
-        Self { key: key.into(), slot, options, value, placeholder, disabled: false, on_pick: None }
+        Self { key: key.into(), slot, options, value, placeholder, disabled: false, on_pick: None, accounts: None }
+    }
+
+    /// #EXP-2782: an account PICK or SWITCH: THE account picker (EXP-872)
+    /// over `rows`, opening from the row's quiet trigger ([`AccountPick`]).
+    pub(crate) fn account_pick(
+        key: impl Into<SharedString>,
+        rows: Vec<AccountRow>,
+        value: Option<String>,
+        placeholder: String,
+        disabled: bool,
+        on_pick: OnContextPick,
+    ) -> Self {
+        let options = rows
+            .iter()
+            .map(|row| ContextOption {
+                value: row.value.clone(),
+                label: row.email.clone(),
+                icon: Some(agent_mark(row.agent).to_string()),
+                hint: row.hint.map(str::to_string),
+                disabled: row.disabled,
+                ..Default::default()
+            })
+            .collect();
+        Self { key: key.into(), slot: ContextSlot::Account, options, value, placeholder, disabled, on_pick: Some(on_pick), accounts: Some(Rc::new(rows)) }
     }
 
     /// The genUI Select's props (select-picker.json (12) subtle, (13)
@@ -146,6 +173,18 @@ impl ContextSelect {
     }
 
     fn render_mounted(self, mount: Option<crate::select_host::Hosted>) -> AnyElement {
+        // #EXP-2782: an account pick is THE account picker, not the Select.
+        if let (Some(rows), Some(on_pick), None, false) = (self.accounts.clone(), self.on_pick.clone(), mount.as_ref(), self.disabled) {
+            return AccountPick {
+                id: SharedString::from(format!("{}-{}", self.key, self.slot.test_id())),
+                label: self.shown_label(),
+                agent: self.value.as_deref().and_then(|value| rows.iter().find(|row| row.value == value)).map(|row| row.agent),
+                value: self.value,
+                rows,
+                on_pick,
+            }
+            .into_any_element();
+        }
         let props = self.props();
         let on_pick = self.on_pick.clone();
         let on_change: crate::select_host::OnSelectChange = Rc::new(move |value, window, cx| {
@@ -187,6 +226,7 @@ pub(crate) fn design_select(key: impl Into<SharedString>, design: &api::session_
         placeholder: design.name.clone(),
         disabled: false,
         on_pick: None,
+        accounts: None,
     }
 }
 
@@ -306,21 +346,6 @@ pub(crate) fn agent_mark(agent: coding::CodingAgent) -> &'static str {
     }
 }
 
-/// THE account picker's options (every login the machine reports, across
-/// agents), keyed by `account_option_key`.
-pub(crate) fn account_options(accounts: &[coding::AccountOption]) -> Vec<ContextOption> {
-    accounts
-        .iter()
-        .map(|option| ContextOption {
-            value: option.account_option_key(),
-            label: option.email.clone(),
-            icon: Some(agent_mark(option.agent).to_string()),
-            hint: option.health.badge_label().map(str::to_string),
-            ..Default::default()
-        })
-        .collect()
-}
-
 /// The launch picks' value: the picked key when it names an option, else
 /// the first (the picker's own default row).
 pub(crate) fn account_value(accounts: &[coding::AccountOption], picked: &str) -> Option<String> {
@@ -329,6 +354,140 @@ pub(crate) fn account_value(accounts: &[coding::AccountOption], picked: &str) ->
         .find(|option| option.account_option_key() == picked)
         .or_else(|| accounts.first())
         .map(coding::AccountOption::account_option_key)
+}
+
+/// #EXP-2782: one login of THE account picker in the composer: the row the
+/// "+" Account › submenu drew before #EXP-2668
+/// ([`crate::controls::pointer_account_item`]): brand mark, email, health
+/// hint, and on hover the EXP-992 usage card (5h, week, model).
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct AccountRow {
+    pub value: String,
+    pub email: String,
+    pub agent: coding::CodingAgent,
+    pub hint: Option<&'static str>,
+    pub limits: Option<coding::AccountLimits>,
+    pub disabled: bool,
+}
+
+/// #EXP-2782: THE account picker's rows over the launch options (keyed by
+/// `account_option_key`), each carrying its limits.
+pub(crate) fn account_rows(accounts: &[coding::AccountOption]) -> Vec<AccountRow> {
+    accounts
+        .iter()
+        .map(|option| AccountRow {
+            value: option.account_option_key(),
+            email: option.email.clone(),
+            agent: option.agent,
+            hint: option.health.badge_label(),
+            limits: option.limits.clone(),
+            disabled: false,
+        })
+        .collect()
+}
+
+/// #EXP-2782: an account pick in the row: the quiet trigger (the subtle
+/// Select's look: brand mark, email, chevron) opening THE account picker's
+/// rows in THE IDE menu, above the composer.
+#[derive(IntoElement)]
+struct AccountPick {
+    id: SharedString,
+    label: String,
+    agent: Option<coding::CodingAgent>,
+    value: Option<String>,
+    rows: Rc<Vec<AccountRow>>,
+    on_pick: OnContextPick,
+}
+
+impl RenderOnce for AccountPick {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        use gpui_component::ElementExt as _;
+        use std::hash::{Hash as _, Hasher as _};
+        let bounds = window.use_keyed_state(SharedString::from(format!("{}-bounds", self.id)), cx, |_, _| gpui::Bounds::<gpui::Pixels>::default());
+        // #EXP-2782 (DEV-ONLY, `EXP_DEV_COMPOSER_ACCOUNT_OPEN=1`): opens once.
+        let dev_open = crate::screens::take_dev_composer_account(*bounds.read(cx), window, cx);
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        format!("{:?}{:?}", self.rows, self.value).hash(&mut hasher);
+        let content_key = hasher.finish();
+        let (id, rows, picked, on_pick) = (self.id.clone(), self.rows.clone(), self.value.clone(), self.on_pick.clone());
+        let trigger = AccountTrigger { label: SharedString::from(self.label), agent: self.agent, selected: false };
+        let menu = crate::controls::PointerMenu::new(SharedString::from(format!("{}-menu", self.id)), trigger, move |mut menu, _, _| {
+            for row in rows.iter() {
+                let agent = row.agent;
+                let value = row.value.clone();
+                let on_pick = on_pick.clone();
+                menu = menu.item(
+                    crate::controls::pointer_account_item(
+                        format!("{id}-{}", row.value),
+                        move || crate::coding_selects::agent_mark(agent),
+                        row.email.clone(),
+                        row.hint,
+                        picked.as_deref() == Some(row.value.as_str()),
+                        row.limits.clone(),
+                        move |window, cx| on_pick(value.clone(), window, cx),
+                    )
+                    .disabled(row.disabled),
+                );
+            }
+            menu
+        })
+        .anchor(gpui::Anchor::BottomLeft)
+        .live(content_key)
+        .dev_open(dev_open)
+        .dev_steps(0);
+        gpui::div()
+            .id(self.id)
+            .min_w_0()
+            .on_prepaint(move |painted, _, cx| {
+                if *bounds.read(cx) != painted {
+                    bounds.update(cx, |bounds, _| *bounds = painted);
+                }
+            })
+            .child(menu)
+    }
+}
+
+/// #EXP-2782: the account pick's trigger, the subtle Select's (select-picker
+/// .json (12)): muted, the foreground on hover and while open.
+#[derive(IntoElement)]
+struct AccountTrigger {
+    label: SharedString,
+    agent: Option<coding::CodingAgent>,
+    selected: bool,
+}
+
+impl gpui_component::Selectable for AccountTrigger {
+    fn selected(mut self, selected: bool) -> Self {
+        self.selected = selected;
+        self
+    }
+
+    fn is_selected(&self) -> bool {
+        self.selected
+    }
+}
+
+impl RenderOnce for AccountTrigger {
+    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
+        use gpui::{px, Styled as _};
+        use gpui_component::ActiveTheme as _;
+        let (muted, ink) = (cx.theme().muted_foreground, cx.theme().foreground);
+        h_flex()
+            .id("context-account-trigger")
+            .min_w_0()
+            .items_center()
+            .gap_1()
+            .px_1p5()
+            .py_0p5()
+            .rounded_md()
+            .cursor_pointer()
+            .text_size(px(13.))
+            .text_color(if self.selected { ink } else { muted })
+            .hover(move |style| style.text_color(ink))
+            .children(self.agent.map(|agent| crate::coding_selects::agent_mark(agent).size(px(14.)).flex_shrink_0()))
+            .child(gpui::div().min_w_0().max_w(px(INLINE_LABEL_MAX_W)).truncate().child(self.label))
+            .child(gpui_component::Icon::new(crate::icons::registry::UI_CHEVRON_DOWN).size(px(14.)).flex_shrink_0())
+    }
 }
 
 /// The login placeholder of a value with nothing to show: the CLI's name.
@@ -411,6 +570,28 @@ mod tests {
         let options = local_model_options(&domain::phone_runner::local_model_choices(report.as_ref()));
         let rows: Vec<(&str, &str, bool)> = options.iter().map(|o| (o.value.as_str(), o.label.as_str(), o.disabled)).collect();
         assert_eq!(rows, [("qwen3.5-2b", "Qwen 3.5 2B", true), ("qwen3.5-0.8b", "Qwen 3.5 0.8B", false)]);
+    }
+
+    /// #EXP-2782: an account pick carries THE account picker's rows, each
+    /// login with its limits, never just the emails.
+    #[test]
+    fn an_account_pick_is_the_account_pickers_rows() {
+        let limits = coding::AccountLimits { five_hour: Some(0.73), week: 0.24, model: None };
+        let option = coding::AccountOption {
+            id: "work".into(),
+            agent: coding::CodingAgent::Claude,
+            email: "me@acme.dev".into(),
+            is_last_used: true,
+            health: coding::Health::Ok,
+            limits: Some(limits.clone()),
+        };
+        let rows = account_rows(std::slice::from_ref(&option));
+        assert_eq!(rows[0].value, "claude:work");
+        assert_eq!(rows[0].limits, Some(limits));
+        let pick = ContextSelect::account_pick("t", rows.clone(), Some("claude:work".into()), "Account".into(), false, Rc::new(|_, _, _| {}));
+        assert_eq!(pick.accounts.as_deref(), Some(&rows));
+        assert_eq!(pick.props()["options"][0]["icon"], "brand-claude");
+        assert_eq!(pick.shown_label(), "me@acme.dev");
     }
 
     #[test]

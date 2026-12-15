@@ -286,7 +286,9 @@ pub fn run(config: Config, config_path: Option<std::path::PathBuf>, autostart: V
             for (node, activated) in nodes {
                 for step in super::on_resume(activated) {
                     match step {
-                        super::Resume::Scan => scan_connectors(&u, state, node),
+                        super::Resume::Scan => {
+                            scan_connectors(&u, state, node);
+                        }
                         super::Resume::Render => render_device(&u, state, node, false),
                     }
                 }
@@ -300,11 +302,16 @@ pub fn run(config: Config, config_path: Option<std::path::PathBuf>, autostart: V
     let primary_id = primary_gpu.node_with_type(NodeType::Primary).and_then(|n| n.ok()).map(|n| n.dev_id());
     devices.sort_by_key(|(id, _)| *id != primary_gpu.dev_id() && primary_id != Some(*id));
     let mut failures: Vec<String> = Vec::new();
+    // Connected displays that could not be driven.
+    let mut dark: Vec<String> = Vec::new();
     for (id, path) in devices {
         let added = DrmNode::from_dev_id(id).map_err(|e| e.to_string()).and_then(|node| device_added(&udev, &mut state, node, &path).map_err(|e| e.to_string()));
-        if let Err(e) = added {
-            tracing::warn!("skipping {}: {e}", path.display());
-            failures.push(format!("{}: {e}", path.display()));
+        match added {
+            Ok(failed) => dark.extend(failed),
+            Err(e) => {
+                tracing::warn!("skipping {}: {e}", path.display());
+                failures.push(format!("{}: {e}", path.display()));
+            }
         }
     }
     if udev.borrow().devices.is_empty() {
@@ -312,6 +319,13 @@ pub fn run(config: Config, config_path: Option<std::path::PathBuf>, autostart: V
         // holding the seat's input devices (#EDE-59: a GPU whose driver
         // stack is broken says so on the recovery screen).
         return Err(super::no_gpu_message(&failures).into());
+    }
+    // #EDE-69: a display is there and none came up: the recovery screen says
+    // why, never a black session. (No display at all is fine: one may come;
+    // on another VT the scan at the switch back tries them again.)
+    let active = udev.borrow().session.is_active();
+    if let Some(reason) = super::all_dark_message(state.desk.space.outputs().count(), &dark).filter(|_| active) {
+        return Err(reason.into());
     }
     {
         let mut u = udev.borrow_mut();
@@ -456,7 +470,7 @@ pub fn run(config: Config, config_path: Option<std::path::PathBuf>, autostart: V
     }
 }
 
-fn device_added(udev: &Shared, state: &mut Ede, node: DrmNode, path: &Path) -> Result<(), Box<dyn std::error::Error>> {
+fn device_added(udev: &Shared, state: &mut Ede, node: DrmNode, path: &Path) -> Result<Vec<String>, Box<dyn std::error::Error>> {
     let mut u = udev.borrow_mut();
     let fd = u.session.open(path, OFlags::RDWR | OFlags::CLOEXEC | OFlags::NOCTTY | OFlags::NONBLOCK)?;
     let fd = DrmDeviceFd::new(DeviceFd::from(fd));
@@ -532,8 +546,7 @@ fn device_added(udev: &Shared, state: &mut Ede, node: DrmNode, path: &Path) -> R
 
     u.devices.insert(node, Device { manager, surfaces: HashMap::new(), render_node, token, cursor_hotspot, rescan_timer: None });
     drop(u);
-    scan_connectors(udev, state, node);
-    Ok(())
+    Ok(scan_connectors(udev, state, node))
 }
 
 fn device_removed(udev: &Shared, state: &mut Ede, node: DrmNode) {
@@ -590,13 +603,14 @@ fn configured_drm_mode(info: &connector::Info, (w, h, refresh): (i32, i32, i32))
 }
 
 /// Connects outputs for newly connected connectors and drops the ones that
-/// went away (hotplug).
-fn scan_connectors(udev: &Shared, state: &mut Ede, node: DrmNode) {
+/// went away (hotplug). Returns why each connected one could not be driven.
+fn scan_connectors(udev: &Shared, state: &mut Ede, node: DrmNode) -> Vec<String> {
+    let mut failed = Vec::new();
     let mut u = udev.borrow_mut();
     let u = &mut *u;
-    let Some(device) = u.devices.get_mut(&node) else { return };
+    let Some(device) = u.devices.get_mut(&node) else { return failed };
     let drm = device.manager.device();
-    let Ok(resources) = drm.resource_handles() else { return };
+    let Ok(resources) = drm.resource_handles() else { return failed };
     let infos: Vec<connector::Info> = resources.connectors().iter().filter_map(|c| drm.get_connector(*c, true).ok()).collect();
 
     // Gone: connector no longer connected.
@@ -659,6 +673,7 @@ fn scan_connectors(udev: &Shared, state: &mut Ede, node: DrmNode) {
         if device.surfaces.values().any(|s| s.connector == info.handle()) || info.modes().is_empty() {
             continue;
         }
+        let name = format!("{}-{}", info.interface().as_str(), info.interface_id());
         let drm = device.manager.device();
         let used: Vec<crtc::Handle> = device.surfaces.keys().copied().collect();
         let crtc = info
@@ -668,11 +683,10 @@ fn scan_connectors(udev: &Shared, state: &mut Ede, node: DrmNode) {
             .flat_map(|enc| resources.filter_crtcs(enc.possible_crtcs()))
             .find(|c| !used.contains(c));
         let Some(crtc) = crtc else {
-            tracing::warn!("no free CRTC for {:?}", info.interface());
+            tracing::warn!("{name}: no free CRTC");
+            failed.push(format!("{name}: no free CRTC"));
             continue;
         };
-
-        let name = format!("{}-{}", info.interface().as_str(), info.interface_id());
         let preferred = preferred_mode(info);
         // `[[outputs]]` may name a mode (refresh 0 = the highest of that size).
         let mode = match state.configured_mode(&name) {
@@ -688,7 +702,6 @@ fn scan_connectors(udev: &Shared, state: &mut Ede, node: DrmNode) {
             name.clone(),
             PhysicalProperties { size: (mm_w as i32, mm_h as i32).into(), subpixel: Subpixel::Unknown, make: "Unknown".into(), model: name.clone(), serial_number: "Unknown".into() },
         );
-        let global = state.person_output_global(&output);
         for m in info.modes() {
             output.add_mode(WlMode::from(*m));
         }
@@ -700,6 +713,7 @@ fn scan_connectors(udev: &Shared, state: &mut Ede, node: DrmNode) {
             Ok(p) => p,
             Err(e) => {
                 tracing::warn!("{name}: no planes: {e}");
+                failed.push(format!("{name}: no planes: {e}"));
                 continue;
             }
         };
@@ -710,7 +724,14 @@ fn scan_connectors(udev: &Shared, state: &mut Ede, node: DrmNode) {
             planes.overlay.clear();
         }
 
-        let Ok(mut renderer) = u.gpus.single_renderer(&device.render_node) else { continue };
+        let mut renderer = match u.gpus.single_renderer(&device.render_node) {
+            Ok(renderer) => renderer,
+            Err(e) => {
+                tracing::warn!("{name}: no renderer: {e}");
+                failed.push(format!("{name}: no renderer: {e}"));
+                continue;
+            }
+        };
         let drm_output = match device.manager.lock().initialize_output::<_, OutputElements<UdevRenderer<'_>>>(
             crtc,
             mode,
@@ -723,7 +744,7 @@ fn scan_connectors(udev: &Shared, state: &mut Ede, node: DrmNode) {
             Ok(o) => o,
             Err(e) => {
                 tracing::warn!("{name}: could not drive it: {e}");
-                state.display_handle.remove_global::<Ede>(global);
+                failed.push(format!("{name}: {e}"));
                 continue;
             }
         };
@@ -749,9 +770,12 @@ fn scan_connectors(udev: &Shared, state: &mut Ede, node: DrmNode) {
             render.zip(scanout)
         };
         drop(renderer);
+        // Advertised once it draws: a client never sees an output that failed.
+        let global = state.person_output_global(&output);
         state.add_output(&output);
         device.surfaces.insert(crtc, Surface { output, connector: info.handle(), drm_output, global: Some(global), queued: false, idle_timer: None, feedback, hotspot: None });
     }
+    failed
 }
 
 fn drop_surface(state: &mut Ede, mut surface: Surface) {

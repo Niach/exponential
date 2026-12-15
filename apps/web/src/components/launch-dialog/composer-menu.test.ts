@@ -48,7 +48,7 @@ describe(`composerMenuLayout`, () => {
 
   it(`names every row's glyph by an existing concept`, () => {
     const concepts = new Set(Object.keys(icons.semantic))
-    const all = composerMenuLayout(`launch`, {
+    const flags = {
       temporary: true,
       device: true,
       account: true,
@@ -63,7 +63,13 @@ describe(`composerMenuLayout`, () => {
       assistant: true,
       teams: true,
       designSystems: true,
-    })
+    }
+    // A running chat's Device and Account rows (owner 2026-12-15) are not
+    // on the launch +: a new chat picks them under the box.
+    const all = [
+      ...composerMenuLayout(`launch`, flags),
+      ...composerMenuLayout(`session`, flags).filter((e) => e.kind !== `separator` && (e.id === `device` || e.id === `account`)),
+    ]
     expect(all.filter((e) => e.kind !== `separator`)).toHaveLength(
       fixture.rows.filter((r) => r.kind !== `separator`).length
     )

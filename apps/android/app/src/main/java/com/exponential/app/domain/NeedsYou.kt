@@ -6,9 +6,9 @@ import kotlinx.serialization.json.JsonPrimitive
 /**
  * #FEED-191 NEEDS YOU ×4 (`packages/domain-contract/fixtures/needs-you.json`,
  * TS reference `src/needs-you.ts`, iOS ExpCore `NeedsYou.swift`, desktop
- * `domain::needs_you`): every plan and question waiting on the viewer, plus
- * (#EXP-1699) the PRs ready to merge. `NeedsYouTest` replays every fixture case,
- * comparing the WHOLE expected array.
+ * `domain::needs_you`): every plan and question waiting on the viewer
+ * (#EXP-2776: never a PR). `NeedsYouTest` replays every fixture case, comparing
+ * the WHOLE expected array.
  */
 object NeedsYou {
 
@@ -29,6 +29,15 @@ object NeedsYou {
         const val LIST = "needs-you"
     }
 
+    /** #EXP-2779: THE list's column: [GAP] between two cards, the team's mark. */
+    object Layout {
+        const val GAP = 12
+        const val TEAM_MARK = 14
+    }
+
+    /** THE page's `card=<messageId>`: it scrolls that card to the top once. */
+    const val DEEP_LINK = "card"
+
     /** The neutral copy of a mirror's origin the viewer may not read. */
     object Private {
         const val PLAN = "Plan in a private chat"
@@ -45,8 +54,6 @@ object NeedsYou {
         val status: String,
         val agentId: String?,
         val userId: String?,
-        /** #EXP-1699: the session works now (a PR row waits on a person only when none does). */
-        val busy: Boolean = false,
     )
 
     data class MessageInput(
@@ -60,33 +67,15 @@ object NeedsYou {
         val card: JsonObject?,
     )
 
-    /** #EXP-1699: the pull requests shape's row, as far as the fold reads it. */
-    data class PullRequestInput(
-        val id: String,
-        val rootSessionId: String?,
-        val number: Long,
-        val title: String,
-        val state: String,
-        val checksState: String?,
-        val basePullRequestId: String?,
-        val createdAt: String,
-        /** #EXP-1710: contract prMergeState (null = a row from before the train). */
-        val mergeState: String? = null,
-        /** Its team's merge mode, when the read spans teams (null = the
-         *  fold's own argument). */
-        val mergeMode: String? = null,
-    )
-
     // ── output ─────────────────────────────────────────────────────────────
 
-    enum class Kind(val wire: String) { Plan("plan"), Question("question"), Pr("pr") }
+    enum class Kind(val wire: String) { Plan("plan"), Question("question") }
 
-    /** `Plan` = the chat's Plan tab; `Card` = its card in the Conversation;
-     *  `Results` = its Results tab; `Chat` = an agent conversation. */
-    enum class Opens(val wire: String) { Plan("plan"), Card("card"), Results("results"), Chat("chat") }
+    /** `Plan` = the chat's Plan tab; `Card` = its card in the Conversation. */
+    enum class Opens(val wire: String) { Plan("plan"), Card("card") }
 
     data class Row(
-        /** The waiting card's message (the origin's for a mirror it may read), or the PR's id. */
+        /** The waiting card's message (the origin's for a mirror it may read). */
         val messageId: String,
         val sessionId: String,
         val rootId: String,
@@ -97,8 +86,6 @@ object NeedsYou {
         val meta: String,
         val age: String,
         val createdAt: String,
-        /** #EXP-1710: the PR a [Kind.Pr] row is about (Needs approval's target). */
-        val pullRequestNumber: Long? = null,
     )
 
     // ── the fold ───────────────────────────────────────────────────────────
@@ -172,56 +159,12 @@ object NeedsYou {
         )
     }
 
-    /** #EXP-1699: the PRs ready to merge (`prCases`). #EXP-1710: with the
-     *  merge train they hold only in `approval` mode, never for a PR the
-     *  train already took (queued, testing, merged). */
-    private fun pullRequestRows(
-        now: Long,
-        me: String?,
-        sessions: List<SessionInput>,
-        pullRequests: List<PullRequestInput>,
-        group: Set<String>,
-    ): List<Row> {
-        val byId = sessions.associateBy { it.id }
-        val live = pullRequests.filter { it.state == "open" || it.state == "draft" }.map { it.id }.toSet()
-        val working = sessions.filter { it.busy }.map { it.rootId }.toSet()
-        return pullRequests.mapNotNull { pr ->
-            val root = pr.rootSessionId?.let { byId[it] } ?: return@mapNotNull null
-            if (pr.state != "open" || pr.checksState != "success") return@mapNotNull null
-            if (pr.mergeState in TRAIN_TOOK) return@mapNotNull null
-            if (root.agentId != null && root.userId != me && root.id !in group) return@mapNotNull null
-            if (root.id in working || (pr.basePullRequestId != null && pr.basePullRequestId in live)) return@mapNotNull null
-            Row(
-                messageId = pr.id,
-                sessionId = root.id,
-                rootId = root.id,
-                kind = Kind.Pr,
-                opens = if (root.agentId == null) Opens.Results else Opens.Chat,
-                title = pr.title,
-                chat = root.name,
-                meta = "#${pr.number}",
-                age = ResultsTab.age(ms(pr.createdAt), now),
-                createdAt = pr.createdAt,
-                pullRequestNumber = pr.number,
-            )
-        }
-    }
-
-    private val TRAIN_TOOK = setOf("queued", "testing", "merged")
-
-    /** THE fold: one row per waiting card, once, plus (#EXP-1699) the PRs ready
-     *  to merge, newest first. */
+    /** THE fold: one row per waiting card, once, newest first. */
     fun needsYou(
         now: Long,
         me: String?,
         sessions: List<SessionInput>,
         messages: List<MessageInput>,
-        pullRequests: List<PullRequestInput> = emptyList(),
-        /**
-         * #EXP-1710: the team's contract teamMergeMode. `auto` = no PR waits
-         * for a person (the EXP-1699 ready rows go), `approval` = they stay.
-         */
-        mergeMode: String?,
         /** #EXP-1990 (agent-settings.json `groupChat`): the roots that are a
          *  team agent's group chat (`agents.groupChatId`): they count for
          *  every member. */
@@ -250,12 +193,6 @@ object NeedsYou {
         for (row in unnamed) {
             if (waitingIn.add(row.sessionId)) rows[row.messageId] = row
         }
-        // #EXP-2765: a PR waiting for a person (merge-train `stuckRow`) is its
-        // server-posted question card, a plain row above; never a PR row here.
-        val auto = pullRequests.filter { (it.mergeMode ?: mergeMode) == MergeTrain.MODE_AUTO }.mapTo(HashSet()) { it.id }
-        val ready = pullRequestRows(now, me, sessions, pullRequests, group)
-            .filter { it.messageId !in auto }
-        return (rows.values + ready)
-            .sortedWith(compareBy<Row> { it.kind == Kind.Pr }.thenByDescending { ms(it.createdAt) }.thenByDescending { it.messageId })
+        return rows.values.sortedWith(compareByDescending<Row> { ms(it.createdAt) }.thenByDescending { it.messageId })
     }
 }

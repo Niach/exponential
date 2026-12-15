@@ -5,14 +5,15 @@ import SwiftUI
 
 /// #FEED-191 NEEDS YOU, the phone's page (needs-you.json THE LIST): pushed from
 /// the Chats list's first row, the page header with the back control (the
-/// Archived page's), one reading column of THE inbox page's rows, over
-/// every team. A press opens the chat by the row's `opens`. #EXP-1710: an
-/// `approval` ready PR's press is Needs approval (THE pill's plain or stack
-/// confirm; Merge queues it, Cancel leaves the row), never the chat.
-/// #EXP-2765: a held PR is no row of its own but its question card.
-/// #FEED-298 (needs-you.json DISMISS): a plan's or question's Dismiss runs
-/// THE answer path (`dismissed: true`).
+/// Archived page's), over every team. #EXP-2779: every entry IS THE decision
+/// card, answered right here through THE answer path (`sessions.answer`;
+/// a failure is THE toast and the card stays); a plan's corner button opens
+/// THE plan page, a question's its chat at the card. #EXP-2776: never a PR.
+/// `target` (needs-you.json `deepLink`, a widget row) scrolls its card to the
+/// top once.
 struct NeedsYouPage: View {
+    var target: String?
+
     @Environment(AppDependencies.self) private var deps
     @Environment(SessionListsModel.self) private var lists
     @Environment(TeamState.self) private var teamState
@@ -22,31 +23,29 @@ struct NeedsYouPage: View {
 
     /// The clock the ages read.
     @State private var now = Date()
-    @State private var approveTarget: NeedsApprovalTarget?
-
-    private var actions: MergeTrainActions {
-        MergeTrainActions(deps: deps, accountId: accountId, toaster: toaster)
-    }
+    /// Each row's ONE message (never a transcript), and the ids whose read landed.
+    @State private var messages: [TreeMessage] = []
+    @State private var readKey: String?
+    /// The cards whose answer is in flight or landed (until the entry leaves).
+    @State private var pending: Set<String> = []
 
     var body: some View {
         ZStack {
             AppBackground()
             if lists.loaded {
+                let rows = lists.needsYou(me: deps.auth.userId, now: now)
+                let key = rows.map(\.messageId).sorted().joined(separator: ",")
                 // #EXP-1950: the installs waiting for this install's approval
                 // sit on top; this install waiting itself shows its code.
                 let trust = deps.installTrust.snapshot(accountId)
                 NeedsYouPageContent(
-                    rows: lists.needsYou(me: deps.auth.userId, now: now),
+                    entries: NeedsYou.entries(rows, messages: messages, ready: readKey == key),
+                    target: target,
                     waitingCode: trust.waiting ? trust.code : nil,
                     pendingInstalls: trust.rows.count,
-                    onOpen: { row in
-                        if row.needsApproval {
-                            askApproval(row)
-                        } else {
-                            Task { pushRoute(await AppRoute.openingNeedsYou(row, accountId: accountId, deps: deps)) }
-                        }
-                    },
-                    onDismiss: dismiss,
+                    pending: pending,
+                    onOpen: open,
+                    onSubmit: submit,
                     teamOf: { row in
                         teamState.team(lists.chatRoots[row.rootId]?.teamId)
                             .map { ChatRowTeam(name: $0.name, iconUrl: $0.iconUrl) }
@@ -54,6 +53,7 @@ struct NeedsYouPage: View {
                 ) {
                     LivePendingInstalls()
                 }
+                .task(id: key) { await read(key) }
             } else {
                 SkeletonRows()
                     .padding(.horizontal, 16)
@@ -62,12 +62,6 @@ struct NeedsYouPage: View {
             }
         }
         .pageHeader(NeedsYou.Copy.entry, pushed: true)
-        .needsApprovalConfirm(target: $approveTarget) { target in
-            actions.approve(
-                pullRequestId: target.stackConfirm?.throughId ?? target.pullRequestId,
-                stack: target.stackConfirm != nil
-            )
-        }
         .task {
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(60))
@@ -76,57 +70,51 @@ struct NeedsYouPage: View {
         }
     }
 
-    /// The row's PR off the synced store (the row's id IS the PR's): the
-    /// PR, its open-stack confirm over the team's PRs and its linked issues.
-    private struct Found {
-        let pullRequest: PullRequestEntity
-        let stackConfirm: PullRequestStack.Confirm?
-        let linkedIssues: Int
-    }
-
-    private func load(_ row: NeedsYou.Row, then use: @escaping @MainActor (Found) -> Void) {
-        let pullRequestId = row.messageId
-        guard let pool = try? deps.db.pool(forAccountId: accountId) else { return }
-        Task {
-            let read = try? await pool.read { db -> Found? in
-                guard let pr = try PullRequestEntity.fetchOne(db, key: pullRequestId) else { return nil }
-                let team = try PullRequestEntity.filter(Column("team_id") == pr.teamId).fetchAll(db)
-                let links = try PullRequestIssueEntity.filter(Column("pull_request_id") == pr.id).fetchCount(db)
-                return Found(
-                    pullRequest: pr,
-                    stackConfirm: pr.isOpen ? PullRequestStack.stackConfirm(pr, in: team) : nil,
-                    linkedIssues: links
-                )
+    /// The rows' own messages off the synced store, live. A changed id set
+    /// keeps the cards already drawn (an open answer field keeps its draft
+    /// and focus) until the new read lands.
+    private func read(_ key: String) async {
+        let ids = key.isEmpty ? [] : key.components(separatedBy: ",")
+        guard !ids.isEmpty, let pool = try? deps.db.pool(forAccountId: accountId) else {
+            messages = []
+            readKey = key
+            return
+        }
+        let observation = ValueObservation.tracking { db in
+            try SessionQueries.messages(db: db, ids: ids).map(TreeMessage.init(messageRow:))
+        }
+        do {
+            for try await next in observation.removeDuplicates().values(in: pool) {
+                messages = next
+                readKey = key
             }
-            guard let found = read ?? nil else { return }
-            use(found)
-        }
+        } catch {}
     }
 
-    /// An `approval` ready row's press: THE pill's Needs approval confirm.
-    private func askApproval(_ row: NeedsYou.Row) {
-        load(row) { found in
-            approveTarget = NeedsApprovalTarget(
-                pullRequestId: found.pullRequest.id,
-                number: found.pullRequest.number,
-                issueCount: found.linkedIssues,
-                stackConfirm: found.stackConfirm
-            )
-        }
+    /// A plan's corner button = THE plan page; a question's = its chat at the card.
+    private func open(_ row: NeedsYou.Row) {
+        Task { pushRoute(await AppRoute.openingNeedsYou(row, accountId: accountId, deps: deps)) }
     }
 
-    /// #FEED-298: a plan's or question's Dismiss, at once (no confirm, like
-    /// the card's ×), the chat card's call; a failure is THE toast.
-    private func dismiss(_ row: NeedsYou.Row) {
+    /// THE answer path, one card at a time each (another card stays
+    /// answerable meanwhile); the entry leaves once its message says so.
+    private func submit(_ answer: ChatCardAnswer) {
+        guard pending.insert(answer.messageId).inserted else { return }
         let api = deps.sessionsApi
+        let attachmentsApi = deps.attachmentsApi
         let accountId = accountId
         let toaster = toaster
         Task {
             do {
-                try await api.dismissCard(accountId: accountId, messageId: row.messageId)
+                try await answer.send(accountId: accountId, sessionsApi: api, attachmentsApi: attachmentsApi)
             } catch {
+                pending.remove(answer.messageId)
                 toaster.error(
-                    FeedbackStates.Errors.title(verb: "dismiss", thing: "the card"),
+                    answer.dismissed
+                        ? FeedbackStates.Errors.title(verb: "dismiss", thing: "the card")
+                        : FeedbackStates.Errors.title(
+                            verb: "answer", thing: answer.decision == nil ? "the question" : "the plan"
+                        ),
                     description: error.userFacingMessage
                 )
             }
@@ -139,41 +127,109 @@ struct NeedsYouPage: View {
 /// pending installs' band (`band`, `pendingInstalls` rows) above the list;
 /// an install waiting for approval shows THE waiting EmptyState instead.
 struct NeedsYouPageContent<Band: View>: View {
-    let rows: [NeedsYou.Row]
+    let entries: [NeedsYou.Entry]
+    var target: String?
     var waitingCode: String?
     var pendingInstalls = 0
+    var pending: Set<String> = []
+    var lead: AnyView?
     let onOpen: (NeedsYou.Row) -> Void
-    var onDismiss: ((NeedsYou.Row) -> Void)?
+    var onSubmit: ((ChatCardAnswer) -> Void)?
     var teamOf: (NeedsYou.Row) -> ChatRowTeam? = { _ in nil }
     @ViewBuilder var band: () -> Band
 
+    /// The deep link's card, once scrolled to.
+    @State private var reached: String?
+    /// The page's height without the keyboard: a card body's cap.
+    @State private var height: CGFloat = 0
+
     var body: some View {
-        if rows.isEmpty, waitingCode == nil, pendingInstalls == 0 {
-            NeedsYouList(rows: [], onOpen: onOpen)
+        if entries.isEmpty, waitingCode == nil, pendingInstalls == 0, lead == nil {
+            NeedsYouList(entries: []) { _ in EmptyView() }
                 .frame(maxHeight: .infinity)
         } else {
-            ScrollView {
-                VStack(spacing: InstallApprovalView.Waiting.listGap) {
-                    if let waitingCode {
-                        InstallWaiting(code: waitingCode)
-                    } else {
-                        band()
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(spacing: InstallApprovalView.Waiting.listGap) {
+                        if let lead { lead }
+                        if let waitingCode {
+                            InstallWaiting(code: waitingCode)
+                        } else {
+                            band()
+                        }
+                        if !entries.isEmpty {
+                            NeedsYouList(entries: entries) { entry in
+                                card(entry)
+                                    // #EXP-2550 KEYBOARD-SAFE: a card's focused
+                                    // answer field brings its card above the keyboard.
+                                    .environment(\.decisionRevealField, DecisionRevealField { _ in
+                                        withAnimation { proxy.scrollTo(entry.id, anchor: .bottom) }
+                                    })
+                            }
+                        }
                     }
-                    if !rows.isEmpty {
-                        NeedsYouList(rows: rows, onOpen: onOpen, onDismiss: onDismiss, teamOf: teamOf)
-                    }
+                    .padding(.horizontal, 16)
+                    .padding(.top, 4)
+                    .padding(.bottom, 16)
                 }
-                .padding(.horizontal, 16)
-                .padding(.top, 4)
-                .padding(.bottom, 16)
+                .scrollContentBackground(.hidden)
+                .scrollDismissesKeyboard(.interactively)
+                .onAppear { reach(proxy) }
+                .onChange(of: entries) { _, _ in reach(proxy) }
             }
-            .scrollContentBackground(.hidden)
+            .background {
+                GeometryReader { geometry in
+                    Color.clear.onAppear { height = geometry.size.height }
+                        .onChange(of: geometry.size.height) { _, next in height = next }
+                }
+                .ignoresSafeArea(.keyboard)
+            }
+        }
+    }
+
+    /// needs-you.json DEEP LINK: the target's entry at the top, once (when its
+    /// card is drawn at its real height); an entry that is gone = the list.
+    private func reach(_ proxy: ScrollViewProxy) {
+        guard let target, reached != target,
+              let entry = entries.first(where: { $0.id == target }), !entry.loading else { return }
+        reached = target
+        Task { @MainActor in
+            await Task.yield()
+            proxy.scrollTo(target, anchor: .top)
+        }
+    }
+
+    @ViewBuilder
+    private func card(_ entry: NeedsYou.Entry) -> some View {
+        let row = entry.row
+        let list = DecisionListEntry(age: row.age, team: teamOf(row), onOpenChat: { onOpen(row) })
+        let busy = pending.contains(row.messageId)
+        if let card = entry.card, let model = DecisionModel(card) {
+            DecisionCardView(
+                model: model,
+                sessionName: row.chat,
+                canAnswer: onSubmit != nil,
+                busy: busy,
+                maxBodyHeight: max(160, height * CGFloat(DecisionCard.Layout.maxBodyFraction)),
+                onOpenFull: { onOpen(row) },
+                list: list,
+                onSubmit: { onSubmit?($0) }
+            )
+        } else {
+            NeedsYouCardShell(
+                row: row,
+                loading: entry.loading,
+                busy: busy,
+                list: list,
+                onOpenFull: { onOpen(row) },
+                onDismiss: onSubmit.map { submit in { submit(ChatCardAnswer(messageId: row.messageId, dismissed: true)) } }
+            )
         }
     }
 }
 
 extension NeedsYouPageContent where Band == EmptyView {
-    init(rows: [NeedsYou.Row], onOpen: @escaping (NeedsYou.Row) -> Void) {
-        self.init(rows: rows, onOpen: onOpen) { EmptyView() }
+    init(entries: [NeedsYou.Entry], onOpen: @escaping (NeedsYou.Row) -> Void) {
+        self.init(entries: entries, onOpen: onOpen) { EmptyView() }
     }
 }

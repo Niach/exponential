@@ -1,0 +1,1 @@
+ALTER TABLE "teams" ADD COLUMN "storage_warned_pct" smallint DEFAULT 0 NOT NULL;

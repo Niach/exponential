@@ -16,6 +16,11 @@ describe(`decisionCounter`, () => {
 describe(`decisionFooter`, () => {
   for (const entry of fixture.footerCases) test(entry.name, () => expect(decisionFooter(entry.kind as DecisionKind, entry.step, entry.steps)).toEqual(entry.expected as never))
 })
+describe(`decisionFooter in THE Needs you list`, () => {
+  for (const entry of fixture.listFooterCases)
+    test(entry.name, () => expect(decisionFooter(entry.kind as DecisionKind, entry.step, entry.steps, true)).toEqual(entry.expected as never))
+})
+
 describe(`footerDots`, () => {
   for (const entry of fixture.dotsCases)
     test(entry.name, () => expect(footerDots(entry.kind as DecisionKind, entry.step, entry.steps, entry.phone)).toBe(entry.expected))

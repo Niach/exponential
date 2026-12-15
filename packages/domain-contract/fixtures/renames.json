@@ -1,0 +1,69 @@
+{
+  "$comment": "#EXP-2767 + FEED-390: RENAMING a team's URL slug and a board's URL slug and prefix; the old ones stay ALIASES forever ×4 (TS reference src/renames.ts; web, desktop domain::renames, iOS ExpCore Renames.swift, Android domain/Renames.kt replay every case list). WHO: team owners (teams.update / boards.update `slug`, `prefix`; MCP teams_write and boards_write `update`); a member sees the rows read-only. SUGGESTION (`suggestCases`, `slugSuggestion`): lowercase, NFKD with the combining marks U+0300–U+036F dropped, every run of characters outside [a-z0-9] one `-`, `-` trimmed at both ends, at most 48 characters (then `-` trimmed again). FORM (`draftCases`, `slugDraft`): Settings → General's URL row under Name, and a board page's URL row under its name, hold a slug draft: once the person typed into the URL row it is theirs (`edited`); until then a name typed differs from the saved one = the draft follows `slugSuggestion(name)` (empty = the saved slug), else the saved slug. Saving the name (blur, Enter) saves the draft slug with it when it differs from the saved slug; the URL row saves itself on blur and Enter like every settings row. VALIDATION (`slugCases`, `validSlug`; `prefixCases`, `normalizePrefix`): a slug is 1–48 of [a-z0-9] in runs joined by single `-`, never `default`; a bad one = inline `copy.slugInvalid`, nothing saved. A prefix is trimmed and UPPERCASED, a letter then at most 3 letters or digits; else inline `copy.prefixInvalid`. TAKEN (server, CONFLICT, inline): a team slug another team holds now or held before (`teams.previous_slugs`) = `copy.slugTaken`; a team may take back one of its own previous slugs. A board slug or prefix another board of the team (trashed and archived ones too) holds now or held before (`boards.previous_slugs`, `boards.previous_prefixes`) = `copy.slugTaken` / `copy.prefixTaken`; a board may take back its own. SAVE: the row's new value; a trigger appends the old one to the previous list (once, the new one removed from it), so a SQL edit counts too. A team slug change also renames its HOSTED repositories' full names `<old>/<name>` → `<new>/<name>` in the same transaction. A prefix change rewrites every issue of the board to `<NEW>-<number>` (numbers never change; the trigger). ALIASES: a team's previous slug: app-link.json `teamSlugCases` (web 301, the apps' deep links, MCP team refs); a hosted repo's `exp://<previous slug>/<name>` remote fetches and pushes like the current one, and a device's repo full name under a previous slug is the repo's. A board's previous slug (`boardSlugCases`, `boardForSlug`): `/t/<team>/boards/<previous>/…` opens the board (web 301, deep links ×4); a board holding the slug now wins. A previous prefix (`identifierCases`, `currentIdentifier`, over the boards of ONE team, the link's or the viewer's): `<PREVIOUS>-<n>` (any case) reads as `<PREFIX>-<n>` of the board that held it, unless a board holds that prefix now; everything else is returned UPPERCASED and unchanged. It applies wherever an identifier is looked up: `#IDENT` chips (inline-refs.json: a token not in the world's issues tries its current identifier; the chip's ident and href use the CURRENT one), `~/issues/<ID>` and issue links, issue search by identifier, MCP ids, PR and branch linking (`exp/<PREVIOUS>-<n>`); a retired identifier of a move (issue-move.json OLD LINKS) is tried after it.",
+  "copy": {
+    "slugLabel": "URL",
+    "prefixLabel": "Prefix",
+    "slugInvalid": "Use lowercase letters, digits and single dashes",
+    "slugTaken": "This URL is taken",
+    "prefixInvalid": "1–4 letters or digits, starting with a letter",
+    "prefixTaken": "This prefix is taken"
+  },
+  "slugMax": 48,
+  "reservedSlugs": ["default"],
+  "suggestCases": [
+    { "name": "a plain name lowercases", "input": "Easy Bizz", "slug": "easy-bizz" },
+    { "name": "punctuation runs are one dash", "input": "ARC  Program!!", "slug": "arc-program" },
+    { "name": "accents drop", "input": "Café Müller", "slug": "cafe-muller" },
+    { "name": "edges are trimmed", "input": "  --eRechnung--  ", "slug": "erechnung" },
+    { "name": "digits stay", "input": "Team 42", "slug": "team-42" },
+    { "name": "only symbols is empty", "input": "🚀 ✨", "slug": "" },
+    { "name": "long names cut at 48 and trim the dash", "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa bbbb", "slug": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" }
+  ],
+  "draftCases": [
+    { "name": "an untouched form shows the saved slug", "input": { "savedName": "eRechner", "savedSlug": "erechnung", "name": "eRechner", "slug": "erechnung", "edited": false }, "draft": "erechnung" },
+    { "name": "a new name suggests its slug", "input": { "savedName": "eRechner", "savedSlug": "erechnung", "name": "Easy Bizz", "slug": "erechnung", "edited": false }, "draft": "easy-bizz" },
+    { "name": "typing the saved name back restores the saved slug", "input": { "savedName": "eRechner", "savedSlug": "erechnung", "name": "eRechner", "slug": "erechner", "edited": false }, "draft": "erechnung" },
+    { "name": "a hand-edited slug stays", "input": { "savedName": "eRechner", "savedSlug": "erechnung", "name": "Easy Bizz", "slug": "ebizz", "edited": true }, "draft": "ebizz" },
+    { "name": "a name with no letters keeps the saved slug", "input": { "savedName": "Acme", "savedSlug": "acme", "name": "🚀", "slug": "acme", "edited": false }, "draft": "acme" }
+  ],
+  "slugCases": [
+    { "name": "a plain slug", "input": "easy-bizz", "valid": true },
+    { "name": "digits only", "input": "42", "valid": true },
+    { "name": "empty", "input": "", "valid": false },
+    { "name": "uppercase", "input": "Easy", "valid": false },
+    { "name": "a double dash", "input": "easy--bizz", "valid": false },
+    { "name": "a leading dash", "input": "-easy", "valid": false },
+    { "name": "a trailing dash", "input": "easy-", "valid": false },
+    { "name": "an underscore", "input": "easy_bizz", "valid": false },
+    { "name": "reserved", "input": "default", "valid": false },
+    { "name": "48 characters", "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "valid": true },
+    { "name": "49 characters", "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "valid": false }
+  ],
+  "prefixCases": [
+    { "name": "uppercased", "input": "eb", "prefix": "EB" },
+    { "name": "trimmed", "input": " arcp ", "prefix": "ARCP" },
+    { "name": "digits after the letter", "input": "A1", "prefix": "A1" },
+    { "name": "a leading digit", "input": "1A", "prefix": null },
+    { "name": "five characters", "input": "ABCDE", "prefix": null },
+    { "name": "a dash", "input": "A-B", "prefix": null },
+    { "name": "empty", "input": "", "prefix": null }
+  ],
+  "boardSlugCases": [
+    { "name": "the current slug", "slug": "arc-program", "boards": [{ "id": "b1", "slug": "arc-program", "previousSlugs": ["charm"] }], "board": "b1" },
+    { "name": "a previous slug", "slug": "charm", "boards": [{ "id": "b1", "slug": "arc-program", "previousSlugs": ["charm"] }], "board": "b1" },
+    { "name": "an older previous slug", "slug": "erechnung", "boards": [{ "id": "b2", "slug": "web", "previousSlugs": [] }, { "id": "b1", "slug": "easy-bizz", "previousSlugs": ["erechnung", "ebizz"] }], "board": "b1" },
+    { "name": "a board holding the slug now wins", "slug": "charm", "boards": [{ "id": "b1", "slug": "arc-program", "previousSlugs": ["charm"] }, { "id": "b2", "slug": "charm", "previousSlugs": [] }], "board": "b2" },
+    { "name": "unknown", "slug": "nope", "boards": [{ "id": "b1", "slug": "arc-program", "previousSlugs": ["charm"] }], "board": null },
+    { "name": "no case folding", "slug": "Charm", "boards": [{ "id": "b1", "slug": "arc-program", "previousSlugs": ["charm"] }], "board": null }
+  ],
+  "identifierCases": [
+    { "name": "a current identifier stays", "identifier": "ARCP-4", "boards": [{ "prefix": "ARCP", "previousPrefixes": ["CHRM"] }], "current": "ARCP-4" },
+    { "name": "a previous prefix reads as the current one", "identifier": "CHRM-4", "boards": [{ "prefix": "ARCP", "previousPrefixes": ["CHRM"] }], "current": "ARCP-4" },
+    { "name": "any case", "identifier": "chrm-12", "boards": [{ "prefix": "ARCP", "previousPrefixes": ["CHRM"] }], "current": "ARCP-12" },
+    { "name": "an older previous prefix", "identifier": "ER-12", "boards": [{ "prefix": "EXP", "previousPrefixes": [] }, { "prefix": "EB", "previousPrefixes": ["ER", "EZ"] }], "current": "EB-12" },
+    { "name": "a board holding the prefix now wins", "identifier": "ER-3", "boards": [{ "prefix": "EB", "previousPrefixes": ["ER"] }, { "prefix": "ER", "previousPrefixes": [] }], "current": "ER-3" },
+    { "name": "an unknown prefix is unchanged", "identifier": "zz-1", "boards": [{ "prefix": "EB", "previousPrefixes": ["ER"] }], "current": "ZZ-1" },
+    { "name": "not an identifier is unchanged", "identifier": "ER-", "boards": [{ "prefix": "EB", "previousPrefixes": ["ER"] }], "current": "ER-" },
+    { "name": "leading zeros keep the number as written", "identifier": "ER-007", "boards": [{ "prefix": "EB", "previousPrefixes": ["ER"] }], "current": "EB-007" }
+  ]
+}

@@ -26,6 +26,8 @@ object DecisionCard {
         const val DISMISS = "Dismiss"
         const val FOLD = "Fold"
         const val OPEN_FULL = "Open full plan"
+        /** #EXP-2779: a listed question's way to the chat that asked. */
+        const val OPEN_CHAT = "Open chat"
         /** #EXP-2324 ATTACH: the answer fields' paperclip. */
         const val ATTACH = "Attach file or image"
         val COUNTS_PAGES = listOf("page", "pages")
@@ -41,6 +43,7 @@ object DecisionCard {
         const val ATTACH = "ui-attach"
         /** #EXP-2550: the answer field's glyph (at rest). */
         const val EDIT = "ui-edit"
+        const val OPEN_CHAT = "action-chat"
     }
 
     object Layout {
@@ -85,6 +88,7 @@ object DecisionCard {
         const val ATTACH = "decision-card-attach"
         const val ATTACHMENTS = "decision-card-attachments"
         const val ANSWER_FIELD = "decision-card-answer-field"
+        const val OPEN_CHAT = "decision-card-open-chat"
     }
 
     enum class Kind(val wire: String) { Plan("plan"), Question("question") }
@@ -212,12 +216,14 @@ object DecisionCard {
         return fill(Copy.COUNTER, mapOf("n" to clamp(step, steps) + 1, "m" to steps))
     }
 
-    fun footer(kind: Kind, step: Int, steps: Int): Footer {
+    /** #EXP-2779: in THE Needs you [list] a plan's first step dismisses. */
+    fun footer(kind: Kind, step: Int, steps: Int, list: Boolean = false): Footer {
         val at = clamp(step, steps)
         val last = at >= steps - 1
+        val listed = if (list && at == 0) Secondary.Dismiss else null
         return when (kind) {
             Kind.Question -> Footer(at > 0, if (last) Secondary.Dismiss else null, if (last) Primary.Answer else Primary.Next)
-            Kind.Plan -> Footer(at > 0, if (last) Secondary.RequestChanges else null, if (last) Primary.Approve else Primary.Next)
+            Kind.Plan -> Footer(at > 0, if (last) Secondary.RequestChanges else listed, if (last) Primary.Approve else Primary.Next)
         }
     }
 
@@ -256,10 +262,10 @@ object DecisionCard {
         return Headline(title.trim(), null, kind == Kind.Question, Layout.MAX_TITLE_HEIGHT.toDouble())
     }
 
-    /** The header caption: `Needs you · Plan` (`· <session>` for a child's ask). */
-    fun caption(kind: Kind, sessionName: String? = null): String = buildString {
-        append(Copy.NEEDS_YOU)
-        append(Copy.SEPARATOR)
+    /** The header caption: `Needs you · Plan` (`· <session>` for a child's ask);
+     *  in THE Needs you [list] `Plan · <chat>` (the page says the rest). */
+    fun caption(kind: Kind, sessionName: String? = null, list: Boolean = false): String = buildString {
+        if (!list) append(Copy.NEEDS_YOU).append(Copy.SEPARATOR)
         append(if (kind == Kind.Plan) Copy.PLAN else Copy.QUESTION)
         sessionName?.takeIf { it.isNotBlank() }?.let { append(Copy.SEPARATOR).append(it) }
     }
@@ -288,15 +294,6 @@ object DecisionCard {
         val heading = H1.matchEntire(lines[at]) ?: return pages
         val rest = lines.drop(at + 1).joinToString("\n").trim().ifEmpty { null }
         return listOf(first.copy(title = heading.groupValues[1].trim(), text = rest)) + pages.drop(1)
-    }
-
-    /** needs-you.json HOST rule: a plan row's meta from a digest's
-     *  `pageCount` / `questionCount` ([pageCount] null = a legacy card: the
-     *  questions part alone). */
-    fun countsLine(pageCount: Int?, questionCount: Int): String {
-        if (pageCount == null) return if (questionCount > 0) counted(questionCount, Copy.COUNTS_QUESTIONS) else ""
-        val asked = minOf(questionCount, pageCount)
-        return countsLine(List(pageCount) { index -> Page(question = if (index < asked) PageQuestion("q$index", "") else null) })
     }
 
     /** A question card = ONE page holding its question ([PlanCard.pages]). */

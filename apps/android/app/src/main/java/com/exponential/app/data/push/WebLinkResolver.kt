@@ -1,5 +1,7 @@
 package com.exponential.app.data.push
 
+import com.exponential.app.data.db.boardIdForSlug
+import com.exponential.app.data.db.issueIdForTeamRef
 import com.exponential.app.data.auth.AuthRepository
 import com.exponential.app.data.db.DatabaseHolder
 import com.exponential.app.domain.AppLink
@@ -249,9 +251,10 @@ class WebLinkResolver @Inject constructor(
         userId: String?,
         accountId: String? = null,
     ): LinkDestination? = when (link) {
-        is AppLink.Issue -> db.issueDao().findIdByTeamRef(teamId, link.identifier)?.let { LinkDestination.Issue(it) }
-        is AppLink.IssueRef -> db.issueDao().findIdByTeamRef(teamId, link.identifier)?.let { LinkDestination.Issue(it) }
-        is AppLink.Board -> db.boardDao().observeBySlug(teamId, link.boardSlug).first()?.let { LinkDestination.Board(it.id) }
+        // #EXP-2767: a previous prefix or board slug still names its issue / board.
+        is AppLink.Issue -> db.issueIdForTeamRef(teamId, link.identifier)?.let { LinkDestination.Issue(it) }
+        is AppLink.IssueRef -> db.issueIdForTeamRef(teamId, link.identifier)?.let { LinkDestination.Issue(it) }
+        is AppLink.Board -> db.boardIdForSlug(teamId, link.boardSlug)?.let { LinkDestination.Board(it) }
         is AppLink.Session -> {
             loadSession(accountId, link.sessionId)
             conversation(db, teamId, link.sessionId, sessionPath = true)

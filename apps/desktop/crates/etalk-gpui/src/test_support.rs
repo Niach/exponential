@@ -53,6 +53,8 @@ struct State {
     voice: Option<AgentVoice>,
     /// #EXP-1961: the call session `voice.callSession` answers (None = a host without).
     call_session: Option<&'static str>,
+    /// #EDE-69: the agent works now.
+    working: Option<bool>,
     /// #EXP-1961: the sends' targets and the hang-ups told.
     sends: Vec<String>,
     ended: Vec<String>,
@@ -154,6 +156,9 @@ impl TalkHost for TestHost {
         self.state.borrow_mut().session_asks.push((agent_id.to_string(), call_id.map(str::to_string)));
         let session = self.state.borrow().call_session?;
         Some(Box::new(move || Some(session.to_string())))
+    }
+    fn working(&self, _: &str, _: &App) -> Option<bool> {
+        self.state.borrow().working
     }
     fn call_ended(&self, session_id: &str, _: Option<&etalk::call::host::HostReport>, _: &App) {
         self.state.borrow_mut().ended.push(session_id.to_string());
@@ -257,6 +262,13 @@ impl Rig {
     /// #EXP-1992: the next call gets `session` as its own (None = a host without).
     pub(crate) fn set_call_session(&self, session: Option<&'static str>) {
         self.state.borrow_mut().call_session = session;
+    }
+
+    /// #EDE-69: the agent starts or stops working, and the sessions changed.
+    pub(crate) fn works(&self, working: bool, cx: &mut gpui::TestAppContext) {
+        self.state.borrow_mut().working = Some(working);
+        cx.update(crate::sessions_changed);
+        cx.run_until_parked();
     }
 
     /// #EXP-1992: every send since the last look: its session (None = to

@@ -146,6 +146,31 @@ describe(`GET /api/attachments/$attachmentId`, () => {
     expect(h.assertTeamMember).toHaveBeenCalledWith(`user-1`, `w-1`)
   })
 
+  it(`serves an Assistant's voice clip to its owner alone (EDE-69)`, async () => {
+    h.getAttachmentTeamContext.mockRejectedValue(
+      new TRPCError({ code: `NOT_FOUND`, message: `Attachment not found` })
+    )
+    h.getSessionAttachmentTeamContext.mockResolvedValue({
+      teamId: `w-1`,
+      contentType: `audio/wav`,
+      filename: `me.wav`,
+      sizeBytes: 4,
+      storageKey: `attachments/clip`,
+      voiceOwnerId: `user-1`,
+    })
+    h.getObject.mockResolvedValue({ Body: `body` })
+    h.toResponseBody.mockResolvedValue(`ok!!`)
+
+    for (const [user, status] of [[`user-1`, 200], [`mate`, 404]] as const) {
+      h.resolveSession.mockResolvedValue({ user: { id: user } })
+      const response = await handler({
+        params: { attachmentId: ATTACHMENT_ID },
+        request: new Request(`https://example.com/api/attachments/${ATTACHMENT_ID}`),
+      })
+      expect(response.status).toBe(status)
+    }
+  })
+
   // EXP-878: a DRAFT's attachments are readable BEFORE the issue exists —
   // the create dialog uploads eagerly and embeds the final URL immediately.
   // Same url shape, same member-only decision, resolved through the draft.

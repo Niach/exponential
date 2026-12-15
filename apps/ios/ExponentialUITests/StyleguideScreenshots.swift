@@ -35,7 +35,7 @@ import XCTest
 ///   sg_plan-page · sg_annotate (#EXP-2740) · sg_team-avatar ·
 ///   sg_share-targets · sg_share-composer · sg_composer-add-file ·
 ///   sg_add-server · sg_drafts · sg_composer-slash-menu · sg_session-slash-menu ·
-///   sg_settings-assistant-meeting · sg_settings-general · sg_settings-members ·
+///   sg_settings-assistant-meeting · sg_settings-boards · sg_settings-general · sg_settings-members ·
 ///   sg_settings-labels · sg_settings-repositories · sg_repo (EXP-1616) · sg_new-repository (EXP-2171) · sg_onboarding-join (EXP-1558) ·
 ///   sg_app-run (VAPP-242) ·
 ///   sg_app-record-table · sg_app-record-form · sg_app-calendar · sg_app-timeline · sg_app-catalog · sg_app-connect ·
@@ -47,7 +47,8 @@ import XCTest
 ///   sg_install-approval · sg_install-waiting (#EXP-1950) ·
 ///   sg_new-composer-issue · sg_new-composer-assistant · sg_new-composer-agent ·
 ///   sg_new-composer-device · sg_new-composer-teams · sg_new-composer-context (#EXP-2696) ·
-///   sg_new-composer-plus · sg_session-composer (#EXP-2763) · sg_new-composer-design (#EXP-2772)
+///   sg_new-composer-plus · sg_session-composer (#EXP-2763) · sg_new-composer-design (#EXP-2772) ·
+///   sg_new-composer-account (#EXP-2782)
 ///
 /// EXP-1295 (Chats v2) repointed the shots whose screens left (Reviews,
 /// the work faces, the Recent sheet, the builtin actions, the action page)
@@ -945,12 +946,29 @@ final class StyleguideScreenshots: XCTestCase {
         scrollUntilVisible(app, teamRow, attempts: 6)
         expect(anyElement(app, identified: "settings-team-switcher"), within: Wait.nav, "The Team band has no switcher")
         snapshot("sg_settings-team", settle: 2)
+        // The row can sit under the floating tab bar (a tap there lands on a
+        // tab): lift it above the bar first.
+        let tabBarTop = app.buttons["tab-chats"].firstMatch.frame.minY
+        for _ in 0..<3 where teamRow.frame.maxY > tabBarTop - 8 {
+            app.swipeUp()
+            settle(1)
+        }
         teamRow.tap()
         expect(
-            app.staticTexts[Self.seededBoardName],
+            anyElement(app, containing: Self.seededBoardName),
             within: Wait.sync,
             "Team settings never listed the seeded boards"
         )
+        // ── sg_settings-boards (#EXP-2767, renames.json): the seeded board's
+        // own page (Name, URL, Prefix), opened from its Boards row.
+        if ScreenshotShots.isWanted("sg_settings-boards") {
+            app.buttons.matching(identifier: "settings-board-row")
+                .matching(NSPredicate(format: "label == %@", Self.seededBoardName)).firstMatch.tap()
+            expect(anyElement(app, identified: "board-settings-general"), within: Wait.nav, "The board row opened no board page")
+            snapshot("sg_settings-boards", settle: 2)
+            goBack(app)
+            expect(anyElement(app, containing: Self.seededBoardName), within: Wait.nav, "Did not return to the Boards page")
+        }
         goBack(app)
 
         // ── sg_settings-general · -members · -labels · -repositories: the
@@ -1435,6 +1453,8 @@ final class StyleguideScreenshots: XCTestCase {
         "new-composer-teams", "new-composer-context", "new-composer-plus",
         // #EXP-2772: the device tab's + with its Design row.
         "new-composer-design",
+        // #EXP-2782: the device tab's Account pick open (THE account picker).
+        "new-composer-account",
         // #EXP-2763: an existing chat's composer (no team pick).
         "session-composer",
     ]
@@ -1554,7 +1574,8 @@ final class StyleguideScreenshots: XCTestCase {
             case "os-notification-actions": snapshot("sg_os-notification-actions", settle: 2)
             case _ where entry.hasPrefix("new-composer-"): snapshotNewComposer(app, entry)
             case "session-composer":
-                expect(anyElement(app, identified: "session-composer-account"), within: Wait.nav, "The session-composer specimen drew no login")
+                // #EXP-2782: a running chat draws no row under its box.
+                expect(anyElement(app, identified: "session-composer-field"), within: Wait.nav, "The session-composer specimen drew no composer")
                 snapshot("sg_session-composer", settle: 2)
             default: snapshot("sg_schedule-picker", settle: 2)
             }
@@ -1615,6 +1636,10 @@ final class StyleguideScreenshots: XCTestCase {
                 "The + menu drew no Design row"
             )
             snapshot("sg_new-composer-design", settle: 2)
+        case "new-composer-account":
+            // #EXP-2782: THE account picker's sheet, every login over its bars.
+            expect(app.staticTexts["ops@acme.dev"].firstMatch, within: Wait.nav, "The account picker never opened")
+            snapshot("sg_new-composer-account", settle: 3)
         default:
             expect(anyElement(app, identified: "new-composer-context-picker"), within: Wait.nav, "The Context page never opened")
             snapshot("sg_new-composer-context", settle: 2)

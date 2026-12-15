@@ -96,7 +96,6 @@ class GroupChatLookupTest {
             issues = emptyList(),
             messages = listOf(ask),
             definitions = listOf(SessionTree.AgentDefinition("ag2", "t1", "Release", null, null, 0.0, groupChatId = groupChatId)),
-            pullRequests = emptyList(),
             teams = listOf(com.exponential.app.data.db.TeamEntity(id = "t1", name = "T1", slug = "t1", createdAt = "", updatedAt = "")),
             me = "u-me",
             now = 1_800_000_000_000L,

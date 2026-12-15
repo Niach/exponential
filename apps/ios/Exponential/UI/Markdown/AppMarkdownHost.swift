@@ -294,7 +294,7 @@ final class AppMarkdownHost: HostPlugin {
         let accountId = accountId
         if let scope {
             world.issue = { identifier in
-                IssueRefChipCache.chip(identifier, scope: scope, db: db, accountId: accountId).map { (identifier: identifier, title: $0.title) }
+                IssueRefChipCache.chip(identifier, scope: scope, db: db, accountId: accountId).map { (identifier: $0.identifier, title: $0.title) }
             }
         }
         guard let teamId else { return world }

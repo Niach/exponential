@@ -24,8 +24,11 @@ object Routes {
     /** #EXP-1388: the Chats tab's Archived page (pushed from its entry row). */
     const val CHATS_ARCHIVED = "chats-archived"
 
-    /** #FEED-191 (needs-you.json): THE list, pushed from the Chats list's first row. */
-    const val CHATS_NEEDS_YOU = "chats-needs-you"
+    /** #FEED-191 (needs-you.json): THE list, pushed from the Chats list's first
+     *  row; `card` (`deepLink`) = the card a home widget's row scrolls to. */
+    const val CHATS_NEEDS_YOU_PATTERN = "chats-needs-you?${NeedsYou.DEEP_LINK}={${NeedsYou.DEEP_LINK}}"
+    fun chatsNeedsYou(card: String? = null): String =
+        if (card == null) "chats-needs-you" else "chats-needs-you?${NeedsYou.DEEP_LINK}=$card"
 
     /** `tab` = the tab THE session screen opens on (#EXP-1732
      *  session-screen.json: `chat` · `issues` · `sessions` · `results`; legacy
@@ -57,15 +60,11 @@ object Routes {
     fun chatCard(rootSessionId: String, messageId: String): String =
         "chat/$rootSessionId?card=$messageId"
 
-    /** #FEED-191 (needs-you.json): where a Needs you row opens, by `opens`. */
-    fun needsYou(row: NeedsYou.Row): String = needsYou(row.rootId, row.messageId, row.opens)
-
-    /** #EXP-1830: the same open for a home widget's Needs you row. */
-    fun needsYou(rootId: String, messageId: String, opens: NeedsYou.Opens): String = when (opens) {
-        NeedsYou.Opens.Plan -> chatPlan(rootId, messageId)
-        NeedsYou.Opens.Card -> chatCard(rootId, messageId)
-        NeedsYou.Opens.Results -> chat(rootId, CHAT_TAB_RESULTS)
-        NeedsYou.Opens.Chat -> chat(rootId)
+    /** #FEED-191 (needs-you.json): where a Needs you card's corner button
+     *  opens, by `opens`. */
+    fun needsYou(row: NeedsYou.Row): String = when (row.opens) {
+        NeedsYou.Opens.Plan -> chatPlan(row.rootId, row.messageId)
+        NeedsYou.Opens.Card -> chatCard(row.rootId, row.messageId)
     }
 
     const val BOARD_PATTERN = "board/{boardId}"
@@ -78,6 +77,9 @@ object Routes {
     fun teamSettingsRoot(teamId: String): String = "team/$teamId/settings"
     const val TEAM_SETTINGS_PATTERN = "team/{teamId}/settings/{section}"
     fun teamSettings(teamId: String, section: String): String = "team/$teamId/settings/$section"
+    /** #EXP-2767: one board's settings page (Team › Boards › <board>). */
+    const val TEAM_BOARD_SETTINGS_PATTERN = "team/{teamId}/settings/{section}/{boardId}"
+    fun teamBoardSettings(teamId: String, boardId: String): String = "team/$teamId/settings/boards/$boardId"
 
     /** Devices, a Settings row; #EXP-1534: `device` = the `devices` row id
      *  whose settings sheet opens on top (an `agent_signed_out` row names it). */

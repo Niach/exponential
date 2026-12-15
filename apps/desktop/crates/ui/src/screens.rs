@@ -1118,6 +1118,53 @@ pub(crate) fn take_dev_new_composer_tab(resolve: impl FnOnce(&str) -> Option<Str
     (!TAKEN.swap(true, Ordering::SeqCst)).then_some(value)
 }
 
+/// #EXP-1535 — `EXP_DEV_COMPOSER_MENU=session-account` opens a session
+/// composer's "+" menu with its Account submenu open, once (the first
+/// session view whose menu has the Account row). #EXP-2782: restored.
+pub(crate) fn take_dev_session_account_menu() -> bool {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    static TAKEN: AtomicBool = AtomicBool::new(false);
+    std::env::var("EXP_DEV_COMPOSER_MENU").ok().as_deref() == Some("session-account")
+        && !TAKEN.swap(true, Ordering::SeqCst)
+}
+
+/// #EXP-2782 — DEV-ONLY `EXP_DEV_COMPOSER_ACCOUNT_OPEN=1`: the composer's
+/// account pick (THE account picker, `composer_context_row::AccountPick`)
+/// opens once its trigger held still for [`DEV_MENU_STEADY`], the picked
+/// login's usage card shown ([`dev_composer_account_open`]): the
+/// `new-composer-account` capture with `EXP_DEV_NEW_COMPOSER_TAB=coding-device`.
+pub(crate) fn take_dev_composer_account(trigger: gpui::Bounds<gpui::Pixels>, window: &mut gpui::Window, cx: &mut App) -> bool {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    static TAKEN: AtomicBool = AtomicBool::new(false);
+    thread_local! {
+        static SINCE: std::cell::Cell<Option<(gpui::Bounds<gpui::Pixels>, std::time::Instant)>> =
+            const { std::cell::Cell::new(None) };
+    }
+    if !dev_composer_account_open() || TAKEN.load(Ordering::SeqCst) || trigger.size.width <= gpui::px(0.) || !crate::navigation::shapes_ready(cx) {
+        return false;
+    }
+    let steady = match SINCE.get() {
+        Some((at, since)) if at == trigger => since.elapsed() >= DEV_MENU_STEADY,
+        _ => {
+            SINCE.set(Some((trigger, std::time::Instant::now())));
+            let handle = window.window_handle();
+            cx.spawn(async move |cx| {
+                cx.background_executor().timer(DEV_MENU_STEADY).await;
+                let _ = cx.update_window(handle, |_, window, _| window.refresh());
+            })
+            .detach();
+            false
+        }
+    };
+    steady && !TAKEN.swap(true, Ordering::SeqCst)
+}
+
+/// #EXP-2782 — `EXP_DEV_COMPOSER_ACCOUNT_OPEN=1` is set. Read once.
+pub(crate) fn dev_composer_account_open() -> bool {
+    static OPEN: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *OPEN.get_or_init(|| std::env::var("EXP_DEV_COMPOSER_ACCOUNT_OPEN").ok().as_deref() == Some("1"))
+}
+
 /// #EXP-1660 — `EXP_DEV_COMPOSER_MENU=skills`: Home starts on Temporary
 /// session and opens "+" › Skills (THE skills picker, anchored to the +)
 /// once, the `composer-skills-menu` capture. Taken once.

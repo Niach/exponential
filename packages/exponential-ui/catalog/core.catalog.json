@@ -7418,7 +7418,7 @@
         "pointer": {
           "type": "boolean",
           "default": false,
-          "description": "press/move/leave get {x, y} in drawing units."
+          "description": "press/move/release/leave get {x, y} in drawing units; a drag keeps moving outside the box."
         },
         "style": {
           "type": "style",
@@ -7428,6 +7428,7 @@
       "events": [
         "press",
         "move",
+        "release",
         "leave"
       ],
       "example": {

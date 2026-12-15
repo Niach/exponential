@@ -1,4 +1,5 @@
-import { and, desc, eq, inArray, isNull, sql, type SQL } from "drizzle-orm"
+import { and, arrayContains, desc, eq, inArray, isNull, or, sql, type SQL } from "drizzle-orm"
+import { identifierExactFirst, identifierMatch } from "@/lib/identifier-aliases"
 import { TRPCError } from "@trpc/server"
 import { UUID_RE } from "@exp/db-schema/domain"
 import { db } from "@/db/connection"
@@ -57,11 +58,13 @@ export async function resolveIssueReference(
     if (opts.grantedBoardIds.length === 0) throw notFound()
     scope.push(inArray(issues.boardId, opts.grantedBoardIds))
   }
+  // #EXP-2767: an identifier under a board's previous prefix too; the
+  // exact one first.
   const [row] = await db
     .select({ id: issues.id })
     .from(issues)
-    .where(and(...scope, eq(issues.identifier, identifier)))
-    .orderBy(desc(issues.createdAt))
+    .where(and(...scope, identifierMatch(identifier)))
+    .orderBy(identifierExactFirst(identifier), desc(issues.createdAt))
     .limit(1)
   if (row) return row.id
 
@@ -144,18 +147,21 @@ export async function resolveIssueLink(
       .innerJoin(boards, eq(boards.id, issues.boardId))
       .innerJoin(teams, eq(teams.id, boards.teamId))
       .where(and(...scope, where))
-      .orderBy(desc(issues.createdAt))
+      .orderBy(identifierExactFirst(identifier), desc(issues.createdAt))
       .limit(1)
     return row ?? null
   }
 
+  // #EXP-2767: the link's team by a previous slug too; its identifier under
+  // a board's previous prefix too.
   const [team] = await db
     .select({ id: teams.id })
     .from(teams)
-    .where(eq(teams.slug, link.teamSlug))
+    .where(or(eq(teams.slug, link.teamSlug), arrayContains(teams.previousSlugs, [link.teamSlug])))
+    .orderBy(sql`(${teams.slug} = ${link.teamSlug}) DESC`)
     .limit(1)
   if (team) {
-    const live = await answer(and(eq(issues.teamId, team.id), eq(issues.identifier, identifier))!)
+    const live = await answer(and(eq(issues.teamId, team.id), identifierMatch(identifier))!)
     if (live) return live
   }
 

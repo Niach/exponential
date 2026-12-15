@@ -825,6 +825,36 @@ fn the_clipboard_is_set_read_back_and_taken() {
     assert_eq!(epilot.clipboard_text().unwrap().text, None);
 }
 
+/// #EDE-69: a copy its client marked secret is for the person to paste, no
+/// grant reads its text; and a paste whose host died leaves none of its text
+/// behind, while a clipboard it put back stays.
+#[test]
+fn a_secret_copy_is_never_read_and_a_dead_paste_is_cleared() {
+    let h = harness();
+    let mut app = Session::connect(h.connect());
+    app.keyboard();
+    let t = app.toplevel("vault");
+    app.draw(&t, 300, 200, BLUE);
+    wait_for(&mut app, |c| c.state.keyboard_focus.is_some());
+    let device = app.data_device();
+    let _source = app.set_selection(&device, &[("text/plain", Some(b"hunter2".as_slice())), (ede_protocol::CLIPBOARD_SECRET_HINT, Some(b"secret".as_slice()))]);
+    let mut host = h.ipc();
+    assert_eq!(code(host.clipboard_text().unwrap_err()), ErrorCode::Forbidden);
+
+    host.clipboard_set_transient(vec![item("text/plain", b"the agent's")], true).unwrap();
+    assert_eq!(host.clipboard_text().unwrap().text.as_deref(), Some("the agent's"));
+    drop(host);
+    let empty = |h: &Harness| h.with(|ede| matches!(ede.desk.clipboard.owner, ede_compositor::clipboard::Owner::Empty));
+    wait_for(&mut app, |_| empty(&h));
+
+    let mut host = h.ipc();
+    host.clipboard_set_transient(vec![item("text/plain", b"the agent's")], false).unwrap();
+    host.clipboard_set(vec![item("text/plain", b"theirs")], false).unwrap();
+    drop(host);
+    std::thread::sleep(Duration::from_millis(100));
+    assert_eq!(h.ipc().clipboard_text().unwrap().text.as_deref(), Some("theirs"));
+}
+
 /// #EXP-1900: a snapshot says what it left out, so ePilot never restores a
 /// partial clipboard as if it were whole: a type past the item limit, a
 /// type its source never answers, and whatever no longer fits the total
