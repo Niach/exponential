@@ -381,7 +381,10 @@ export function registerPullRequestTools(scope: ToolScope) {
         const row: Record<string, unknown> = { ...pr, pullRequestId: pr.id, link: await prLink(pr.id) }
         const out: Record<string, unknown> = {}
         for (const key of PR_GET_KEYS) if (key in row) out[key] = row[key]
-        return ok({ ...out, checks, logs: await pullRequestFailingLogs(pr, checks.failing) })
+        // #FEED-400: why a live PR waits (`wait`, `waitingOn`, `missingPictures`).
+        const live = pr.state !== `closed` && pr.state !== `merged`
+        const mergeQueue = live ? await (await import(`@/lib/merge-train/worker`)).queueReport(pr.id) : null
+        return ok({ ...out, ...(mergeQueue ? { mergeQueue } : {}), checks, logs: await pullRequestFailingLogs(pr, checks.failing) })
       } catch (e) {
         return err(e)
       }

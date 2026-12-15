@@ -29,9 +29,15 @@ const PLATFORM_ROOTS: readonly [string, UiPlatform][] = [
 // desktop's session pickup host (#FEED-370: plumbing that runs
 // `coding::pickup`, no element).
 const DRAWS_NOTHING = [
-  /(^|\/)(tests?|Tests|androidTest)\//,
+  /(^|\/)(tests?|Tests|androidTest|testFixtures)\//,
   /\.test\.[a-z]+$/,
   /Tests\.swift$/,
+  // #FEED-389: the desktop's `#[cfg(test)]` test and bench modules.
+  /^apps\/desktop\/crates\/(ui|eui-gpui)\/src\/(.+\/)?[a-z0-9_]+_(tests?|bench)\.rs$/,
+  // #FEED-389: Android's build tooling (properties, wrapper, R8 rules, the
+  // macrobenchmark module, fastlane's Gemfile); its build scripts are QUIET_LINES.
+  /^apps\/android\/(gradle\.properties|gradle\/wrapper\/|gradlew(\.bat)?$|Gemfile|macrobenchmark\/|(.+\/)?proguard-rules\.pro$)/,
+  /^apps\/ios\/Gemfile/,
   /^apps\/ios\/ExpCore\//,
   /^apps\/desktop\/crates\/ui\/src\/session_pickup\.rs$/,
   // #EXP-2717: Android's genUI-model domain mirror (ExpCore's twin, constants + the clamp; no Compose).
@@ -46,8 +52,22 @@ const WEB_APP_DRAWS = /\.(tsx|css)$/
 // build script, the iOS project, the desktop's "What's new" mirror). Such a
 // file draws nothing when EVERY changed line of its patch is one of these
 // lines; a file without a patch (binary, too big) still counts.
+// #FEED-389: build scripts and the desktop's plumbing modules draw only
+// through a few kinds of lines, so every OTHER line is quiet there.
 const QUIET_LINES: readonly [RegExp, RegExp][] = [
-  [/^apps\/android\/app\/build\.gradle\.kts$/, /^\s*(versionCode\s*=\s*\d+|versionName\s*=\s*"[^"\\]*")\s*$/],
+  // An Android build script draws through what it ships (a dependency of the
+  // app, not of its tests) or a resource value; config, test options, the
+  // version and the SDK levels draw nothing.
+  [
+    /^apps\/android\/(.+\/)?[^/]+\.gradle\.kts$/,
+    /^(?!\s*(implementation|api|compileOnly|runtimeOnly|debugImplementation|releaseImplementation)\s*\()(?!.*\bresValue\s*\().*$/,
+  ],
+  // The desktop's plumbing (session bootstrap, sync and steer wiring,
+  // watchdogs, outboxes, registries): a line that builds no element.
+  [
+    /^apps\/desktop\/crates\/ui\/src\/(.+\/)?([a-z0-9_]+_(wiring|sync|watchdog|outbox|registry)|session|session_bus)\.rs$/,
+    /^(?!.*(IntoElement|AnyElement|impl\s+Render|RenderOnce|Styled|ParentElement|into_any|into_element|\b[hv]_flex\(|\bdiv\(|\.child(ren)?\(|\bsvg\(|\bimg\(|uniform_list|\bcanvas\(|\.text_|\.bg\(|\bpx\(|\brems\(|\btheme\b|\bcolors?\(|\bh(sl|sla)\(|\brgba?\()).*$/,
+  ],
   [
     /^apps\/ios\/Project\.swift$/,
     /^\s*(let\s+(appMarketingVersion|appBuildVersion)\s*=\s*"[^"\\]*"|"(MARKETING_VERSION|CURRENT_PROJECT_VERSION)"\s*:\s*(\.string\()?"[^"\\]*"\)?\s*,?)\s*$/,
@@ -110,7 +130,9 @@ export async function withDecidingPatches(
       if (!QUIET_LINES.some(([path]) => path.test(file.path))) return file
       try {
         const [before, after] = await Promise.all([read(file.path, `base`), read(file.path, `head`)])
-        return before === null || after === null ? file : { ...file, patch: patchOfTexts(before, after) }
+        // #FEED-389: absent on one side = added or deleted: every line changed.
+        if (before === null && after === null) return file
+        return { ...file, patch: patchOfTexts(before ?? ``, after ?? ``) }
       } catch (err) {
         console.warn(`[pr-ui-guard] ${file.path} unreadable, it counts as drawing`, err)
         return file
