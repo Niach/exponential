@@ -1,7 +1,7 @@
 use std::rc::Rc;
 
 use gpui::{
-    App, DefiniteLength, Entity, IntoElement, RenderOnce, SharedString, StyleRefinement, Styled,
+    App, DefiniteLength, Entity, Hsla, IntoElement, RenderOnce, SharedString, StyleRefinement, Styled,
     Window, prelude::FluentBuilder as _,
 };
 
@@ -27,6 +27,8 @@ pub struct Textarea {
     role: RoleOverride,
     accessibility_id: Option<SharedString>,
     aria_label: Option<SharedString>,
+    /// Exponential patch (#EDE-302): [`Input::caret_color`].
+    caret_color: Option<Hsla>,
 
     /// An optional context menu builder to allow a custom context menu.
     ///
@@ -81,6 +83,7 @@ impl Textarea {
             role: RoleOverride::default(),
             accessibility_id: None,
             aria_label: None,
+            caret_color: None,
             context_menu_builder: None,
             paste_handler: None,
             token_renderer: None,
@@ -91,6 +94,12 @@ impl Textarea {
 
     pub fn h(mut self, height: impl Into<DefiniteLength>) -> Self {
         self.height = Some(height.into());
+        self
+    }
+
+    /// Exponential patch (#EDE-302): [`Input::caret_color`].
+    pub fn caret_color(mut self, color: Hsla) -> Self {
+        self.caret_color = Some(color);
         self
     }
 
@@ -197,6 +206,7 @@ impl Textarea {
                 this.on_token_hover(move |event, window, cx| listener(event, window, cx))
             })
             .appearance(self.appearance)
+            .when_some(self.caret_color, |this, color| this.caret_color(color))
             .bordered(self.bordered)
             .disabled(self.disabled)
             .readonly(self.readonly)

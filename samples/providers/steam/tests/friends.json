@@ -1,0 +1,89 @@
+{
+  "op": "friends",
+  "args": {},
+  "files": {
+    "steamRoot": {
+      "config/loginusers.vdf": "\"users\"\n{\n\t\"76561190000000009\"\n\t{\n\t\t\"AccountName\"\t\t\"synthetic_other\"\n\t\t\"PersonaName\"\t\t\"Other Synthetic\"\n\t\t\"MostRecent\"\t\t\"0\"\n\t}\n\t\"76561190000000001\"\n\t{\n\t\t\"AccountName\"\t\t\"synthetic_player\"\n\t\t\"PersonaName\"\t\t\"Synthetic Player\"\n\t\t\"MostRecent\"\t\t\"1\"\n\t}\n}\n"
+    }
+  },
+  "secrets": {
+    "steamApiKey": "synthetic-test-key-0000"
+  },
+  "net": [
+    {
+      "request": {
+        "url": "https://api.steampowered.com/ISteamUser/GetFriendList/v0001/?steamid=76561190000000001&relationship=friend&key=synthetic-test-key-0000&format=json"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "friendslist": {
+            "friends": [
+              {
+                "steamid": "76561190000000003",
+                "relationship": "friend",
+                "friend_since": 1600000000
+              },
+              {
+                "steamid": "76561190000000002",
+                "relationship": "friend",
+                "friend_since": 1500000000
+              },
+              {
+                "steamid": "76561190000000004",
+                "relationship": "friend",
+                "friend_since": 0
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "url": "https://api.steampowered.com/ISteamUser/GetPlayerSummaries/v0002/?steamids=76561190000000003%2C76561190000000002%2C76561190000000004&key=synthetic-test-key-0000&format=json"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "response": {
+            "players": [
+              {
+                "steamid": "76561190000000002",
+                "personaname": "Synthetic Friend One",
+                "profileurl": "https://steamcommunity.com/profiles/76561190000000002/"
+              },
+              {
+                "steamid": "76561190000000003",
+                "personaname": "Synthetic Friend Two",
+                "profileurl": "https://steamcommunity.com/profiles/76561190000000003/"
+              }
+            ]
+          }
+        }
+      }
+    }
+  ],
+  "expect": {
+    "ok": [
+      {
+        "steamId": "76561190000000002",
+        "name": "Synthetic Friend One",
+        "profileUrl": "https://steamcommunity.com/profiles/76561190000000002/",
+        "friendSince": "2017-07-14T02:40:00.000Z"
+      },
+      {
+        "steamId": "76561190000000003",
+        "name": "Synthetic Friend Two",
+        "profileUrl": "https://steamcommunity.com/profiles/76561190000000003/",
+        "friendSince": "2020-09-13T12:26:40.000Z"
+      },
+      {
+        "steamId": "76561190000000004",
+        "name": null,
+        "profileUrl": null,
+        "friendSince": null
+      }
+    ]
+  }
+}

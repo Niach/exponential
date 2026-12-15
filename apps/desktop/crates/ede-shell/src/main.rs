@@ -206,6 +206,9 @@ struct Notifications {
 
 /// How long an inbox entry's toast stays (a desktop notification's default).
 const INBOX_TOAST: Duration = Duration::from_secs(6);
+/// #EDE-302: a focused field's caret, on and off for this long each (the
+/// desktop toolkits' ~530 ms).
+const CARET_BLINK_MS: u64 = 530;
 
 fn now_ms() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0)
@@ -385,6 +388,11 @@ struct Shell {
     holder_windows: holder_windows::HolderWindows,
     /// #EDE-258: what the start menu navigates (the holder's tree, recents, Assistant).
     holder_feeds: holder_feeds::HolderFeeds,
+    /// #EDE-302: the start menu Assistant composer's draft
+    /// (`/shell/startMenu/ask`, as the composer reports it): `/shell` is
+    /// rebuilt from the model on every change, and without it there every
+    /// rebuild emptied the composer (a category hovered on the way).
+    start_menu_ask: String,
     /// #EDE-258: the machine's Local desktops with their boards (the tree's Local node).
     local_tree: Vec<uicore_model::StartMenuLocalRow>,
     /// #EXP-2024: THE capture loop's plan and asks (`captures.rs`): the
@@ -1263,7 +1271,7 @@ impl HostPlugin for Host {
                     });
                     let shell = self.shell.clone();
                     cx.defer(move |cx| {
-                        shell.borrow_mut().feed.set("/shell/startMenu/ask", json!(""));
+                        shell.borrow_mut().start_menu_ask.clear();
                         model_changed(&shell, cx);
                     });
                     return;
@@ -1330,6 +1338,8 @@ impl HostPlugin for Host {
                 refresh(&shell, cx);
             }),
             Some("/shell/startMenu/query") => cx.defer(move |cx| start_menu_query(&shell, query, cx)),
+            // #EDE-302: the Assistant's draft rides every `/shell` rebuild.
+            Some("/shell/startMenu/ask") => shell.borrow_mut().start_menu_ask = query,
             _ => {}
         }
     }
@@ -2121,6 +2131,7 @@ fn decorate_shell(shell: &Shell, mut value: Value) -> Value {
     value["startMenu"]["favourites"] = Value::Array(favourites);
     value["startMenu"]["nav"] = start_menu_nav(shell);
     value["startMenu"]["assistant"] = holder_feeds::assistant_json(&shell.holder_feeds);
+    value["startMenu"]["ask"] = json!(shell.start_menu_ask);
     value
 }
 
@@ -4631,8 +4642,10 @@ fn main() {
         control::refuse_ptrace();
         gpui_component::init(cx);
         // #EXP-2555: the IDE's caret (`theme::CARET`): blinks, then stays
-        // solid after 10 s without an edit or a move.
-        gpui_component::Theme::update(cx, |theme| theme.cursor_blink = gpui_component::input::CursorBlink::blinking(Duration::from_millis(500)).with_idle_timeout(Duration::from_secs(10)));
+        // solid after 10 s without an edit or a move. #EDE-302: each
+        // phase [`CARET_BLINK_MS`]; every keystroke or caret move keeps it
+        // solid (the blink restarts after the typing pause).
+        gpui_component::Theme::update(cx, |theme| theme.cursor_blink = gpui_component::input::CursorBlink::blinking(Duration::from_millis(CARET_BLINK_MS)).with_idle_timeout(Duration::from_secs(10)));
         let _ = cx.text_system().add_fonts(assets::fonts());
         // #EDE-65: the IDE's colours: the sidebar on the ground, no Sidebar fill.
         // #EDE-235: the theme the ui directory holds (its last good
@@ -4776,6 +4789,7 @@ fn main() {
             holder_windows: Default::default(),
             // #EDE-258: the goldens' menu draws the draft's sample tree.
             holder_feeds: if demo { holder_feeds::demo() } else { Default::default() },
+            start_menu_ask: String::new(),
             local_tree: if demo { holder_feeds::demo_local() } else { Vec::new() },
             captures: captures_shared,
             spaces: demo_spaces.as_deref().map(spaces::Spaces::demo).unwrap_or_default(),

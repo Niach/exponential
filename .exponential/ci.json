@@ -1,5 +1,5 @@
 {
-  "$comment": "#EXP-2377: the gate's Linux legs that need neither sudo, Docker, services nor KVM, mirroring test.yml's jobs and their `changes` filters (paths), as informational `ecode` checks beside Actions until they agree; then the merge train reads them. Dropped (#EXP-1812): `web unit` (4 vitest shards took 17-30 min on a loaded mint vs ~4 on Actions). Still Actions-only: Postgres legs (web-build, migrations, embeddings), sudo legs (desktop-sandbox, ede-scope), the KVM emulator, Rust/Android legs (next), Mac and Windows. #EXP-2377 step 3: also on `merge_train` (the train's composed exp-train/<id> ref), so the train can require the ecode checks next to Actions' `gate` (repo ci_config.requiredChecks) once they agree there too. The merge-train leg's git tests get a 30 s per-test timeout: at idle CPU priority on a busy desktop one took 5.8 s against bun's default 5 s (train run 226, 2026-12-04).",
+  "$comment": "#EXP-2377: the gate's Linux legs that need neither sudo, Docker, services nor KVM, mirroring test.yml's jobs and their `changes` filters (paths), as informational `ecode` checks beside Actions until they agree; then the merge train reads them. Dropped (#EXP-1812): `web unit` (4 vitest shards took 17-30 min on a loaded mint vs ~4 on Actions). Still Actions-only: Postgres legs (web-build, migrations, embeddings), sudo legs (desktop-sandbox, ede-scope), the KVM emulator, the other Rust legs and Android (next), Mac and Windows. #EXP-2787 (#196 passed every hosted check, then broke three trains on `nav_badges.rs`): `desktop-domain` = test.yml desktop's step \"Domain core, its facade + slim fixture replays\" (the domain crate replays every packages/domain-contract fixture the desktop and the phones' slim copies read), behind the paths it compiles and reads, so a fixture edit its Rust replay missed reds the PR itself. #EXP-2377 step 3: also on `merge_train` (the train's composed exp-train/<id> ref), so the train can require the ecode checks next to Actions' `gate` (repo ci_config.requiredChecks) once they agree there too. The merge-train leg's git tests get a 30 s per-test timeout: at idle CPU priority on a busy desktop one took 5.8 s against bun's default 5 s (train run 226, 2026-12-04).",
   "version": 1,
   "name": "ecode",
   "on": {
@@ -67,6 +67,40 @@
           "name": "Steer relay",
           "run": "export PATH=\"$HOME/.bun/bin:$PATH\"\nbun test",
           "workingDirectory": "apps/steer-relay"
+        }
+      ]
+    },
+    "desktop-domain": {
+      "name": "ecode desktop-domain",
+      "runsOn": [
+        "linux"
+      ],
+      "timeoutMin": 45,
+      "paths": [
+        "apps/desktop/crates/domain/**",
+        "apps/desktop/crates/domain-ffi/**",
+        "apps/desktop/crates/eengine/**",
+        "apps/desktop/crates/uicore-model/**",
+        "apps/desktop/Cargo.lock",
+        "apps/desktop/Cargo.toml",
+        "packages/domain-contract/**",
+        "packages/eengine/**",
+        "packages/etalk/**",
+        "packages/uicore/**",
+        "apps/desktop/crates/ecode-core/**",
+        ".exponential/merge-train.json",
+        ".exponential/ci.json"
+      ],
+      "steps": [
+        {
+          "name": "Domain core, its facade + slim fixture replays",
+          "run": "set -euo pipefail\nexport PATH=\"$HOME/.cargo/bin:$PATH\"\ncargo test --locked -p domain-ffi\ncargo test --locked -p domain --lib --tests\nDOMAIN_SLIM_FIXTURES=1 cargo test --locked -p domain --lib -- ci_page ci_run code_view diff merge_train repo_ci",
+          "workingDirectory": "apps/desktop"
+        },
+        {
+          "name": "eCode train policy replay",
+          "run": "set -euo pipefail\nexport PATH=\"$HOME/.cargo/bin:$PATH\"\ncargo test --locked -p ecode-core --test train",
+          "workingDirectory": "apps/desktop"
         }
       ]
     },

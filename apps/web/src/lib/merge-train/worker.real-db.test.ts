@@ -120,7 +120,9 @@ class FakeForge {
   private beforeFastForward = new Map<string, string>()
   /** Decides each run: which PR numbers conflict, whether CI is red, and
    *  whether it composed nothing (`empty`: its head is the base itself). */
-  judge: (prs: number[]) => { conflicts?: number[]; siblings?: number[]; red?: boolean; error?: string; empty?: boolean; drift?: boolean } = () => ({})
+  judge: (prs: number[]) => { conflicts?: number[]; siblings?: number[]; red?: boolean; error?: string; empty?: boolean; drift?: boolean; checks?: TrainCheck[] } = () => ({})
+  /** #EXP-2787: the heads whose CI runs the worker cancelled. */
+  cancelled: string[] = []
   /** #EXP-2580: the base's `.exponential/merge-train.json` (null = none). */
   trainConfig: string | null = null
   /** #EXP-2580: a PR's changed paths (`pr.files`). */
@@ -192,13 +194,20 @@ class FakeForge {
           }),
           error: null,
         })
-        this.checks.set(head, [
-          { name: `gate`, status: `completed`, conclusion: verdict.red || verdict.drift ? `failure` : `success` },
-          ...(verdict.drift ? [{ name: `ede-goldens-lite`, status: `completed` as const, conclusion: `failure` }] : []),
-        ])
+        this.checks.set(
+          head,
+          verdict.checks ?? [
+            { name: `gate`, status: `completed`, conclusion: verdict.red || verdict.drift ? `failure` : `success` },
+            ...(verdict.drift ? [{ name: `ede-goldens-lite`, status: `completed` as const, conclusion: `failure` }] : []),
+          ]
+        )
         return { ok: true, runRef: null }
       },
       readFile: async (_repo, path) => (path === `.exponential/merge-train.json` ? this.trainConfig : null),
+      cancelRunsAt: async (_repo, sha) => {
+        this.cancelled.push(sha)
+        return 1
+      },
       files: async (_repo, number) => (this.prFiles.get(number) ?? []).map((path) => ({ path }) as never),
       readPipeline: async (_repo, trainId) => {
         await this.onReadPipeline?.()
@@ -584,7 +593,8 @@ describe.skipIf(!ready.ok)(`EXP-1709: the merge train worker`, () => {
     fake.judge = (prs) => ({ red: prs.includes(2342) })
     await pass(w.repoId, 6)
     const runs = await db.select({ id: mergeTrains.id, state: mergeTrains.state }).from(mergeTrains).where(eq(mergeTrains.repositoryId, w.repoId))
-    expect(runs.length).toBe(4)
+    // The red batch, then its halves (#EXP-2787: never the same batch again).
+    expect(runs.length).toBe(3)
     expect(runs.every((run) => run.state !== `testing` && run.state !== `dispatching`)).toBe(true)
     expect([...fake.released].sort()).toEqual(runs.map((run) => run.id).sort())
 
@@ -794,6 +804,123 @@ describe.skipIf(!ready.ok)(`EXP-1709: the merge train worker`, () => {
     }
   })
 
+  // #EXP-2787 (merge-train.json `pipeline.failFast`): the #196 case. A
+  // fixture PR breaks the desktop job; the train is red the moment that job
+  // fails (Android still running, `gate` not reported), cancels the rest,
+  // lands the PRs that cannot have broken it, then runs the suspect alone
+  // and bounces it naming the job: never the same batch twice.
+  it(`#EXP-2787: fail fast: a desktop red ends the run at once, the rest lands, the suspect alone bounces naming the job`, async () => {
+    const w = await world()
+    const repoConfig = (await import(`../../../../../.exponential/merge-train.json`, { with: { type: `json` } })).default
+    fake.trainConfig = JSON.stringify(repoConfig)
+    fake.prFiles.set(2794, [`apps/web/src/lib/sessions/send.ts`])
+    fake.prFiles.set(2796, [`packages/domain-contract/fixtures/nav-badges.json`])
+    fake.prFiles.set(2810, [`apps/ede/src/main.rs`])
+    retried.calls = []
+    retried.then = () => {}
+    try {
+      const a = await w.pr(2794)
+      const b = await w.pr(2796)
+      const c = await w.pr(2810)
+      await w.idle()
+      const running = (red: boolean): TrainCheck[] => [
+        { name: `desktop`, status: `completed`, conclusion: red ? `failure` : `success` },
+        { name: `android`, status: `in_progress`, conclusion: null },
+        { name: `gate`, status: `queued`, conclusion: null },
+      ]
+      fake.judge = (prs) => (prs.includes(2796) ? { checks: running(true) } : {})
+      await pass(w.repoId) // compose + dispatch the batch
+      await pass(w.repoId) // desktop red: decided, cancelled, the rest dispatched
+      const heads = fake.dispatches.map((d) => `train-${d.inputs.train_id.slice(0, 8)}`)
+      expect(fake.dispatches.map((d) => d.units.flatMap((u) => u.prs.map((p) => p.number)))).toEqual([[2794, 2796, 2810], [2794, 2810]])
+      expect(fake.cancelled).toEqual([heads[0]])
+      // The split never retried its head.
+      expect(retried.calls).toEqual([])
+      await pass(w.repoId, 3)
+      expect(fake.dispatches.map((d) => d.units.flatMap((u) => u.prs.map((p) => p.number)))).toEqual([[2794, 2796, 2810], [2794, 2810], [2796]])
+      expect((await prRow(a)).state).toBe(`merged`)
+      expect((await prRow(c)).state).toBe(`merged`)
+      const culprit = await prRow(b)
+      expect([culprit.mergeState, culprit.mergeAttempts]).toEqual([`failing`, 1])
+      expect(retried.calls).toEqual([])
+      expect((await lines(w.children[2796]!)).map((l) => l.body)).toEqual([
+        `Auto-merge of #2796 failed in the merge train: desktop. Fix and push: it re-queues by itself (bounce 1 of 3).`,
+      ])
+      const runs = await db.select({ state: mergeTrains.state }).from(mergeTrains).where(eq(mergeTrains.repositoryId, w.repoId))
+      expect(runs.map((r) => r.state).sort()).toEqual([`landed`, `red`, `red`])
+    } finally {
+      retried.then = null
+    }
+  })
+
+  it(`#EXP-2787: fail fast: a lone unit's early red waits for its run to end, then retries once`, async () => {
+    const w = await world()
+    fake.trainConfig = JSON.stringify({ ci: { workflows: [`test.yml`] }, generated: [], failFast: { aggregates: [`gate`] } })
+    retried.calls = []
+    retried.then = (sha) => fake.checks.set(sha, [{ name: `desktop`, status: `completed`, conclusion: `success` }, { name: `gate`, status: `completed`, conclusion: `success` }])
+    try {
+      const a = await w.pr(2797)
+      await w.idle()
+      fake.judge = () => ({ checks: [{ name: `desktop`, status: `completed`, conclusion: `failure` }, { name: `gate`, status: `in_progress`, conclusion: null }] })
+      await pass(w.repoId, 2)
+      const head = `train-${fake.dispatches[0]!.inputs.train_id.slice(0, 8)}`
+      // Red early, but a forge re-runs only a finished run: no cancel, no retry yet.
+      expect(fake.cancelled).toEqual([])
+      expect(retried.calls).toEqual([])
+      expect((await prRow(a)).mergeState).toBe(`testing`)
+      fake.checks.set(head, [{ name: `desktop`, status: `completed`, conclusion: `failure` }, { name: `gate`, status: `completed`, conclusion: `failure` }])
+      await db.delete(commitChecks).where(eq(commitChecks.sha, head))
+      await pass(w.repoId, 2)
+      expect(retried.calls).toEqual([{ sha: head, names: [`gate`] }])
+      expect(fake.dispatches).toHaveLength(1)
+      expect((await prRow(a)).state).toBe(`merged`)
+    } finally {
+      retried.then = null
+    }
+  })
+
+  it(`#EXP-2787: a bridged train's red retries on the GitHub mirror instead of recomposing`, async () => {
+    const w = await world()
+    const target = `gh/mirror-${id8()}`
+    await db
+      .update(repositories)
+      .set({ provider: `ecode`, sync: { mode: `mirror`, url: `https://github.com/${target}` } })
+      .where(eq(repositories.id, w.repoId))
+    const github = new Map<string, TrainCheck[]>()
+    const mirrorRetries: string[] = []
+    setForgeForTests((repo) =>
+      repo.fullName === target
+        ? partialForgeForTests({
+            kind: `github`,
+            requiredChecks: async () => [`gate`],
+            checksAt: async (_repo, sha) => github.get(sha) ?? [],
+            retryFailedRunsAt: async (_repo, sha) => {
+              mirrorRetries.push(sha)
+              github.set(sha, [{ name: `gate`, status: `completed`, conclusion: `success` }])
+              return 1
+            },
+          })
+        : fake.forge()
+    )
+    fake.required = [`ecode typecheck`]
+    fake.bridge = target
+    const a = await w.pr(2798)
+    await db.insert(pullRequestChecks).values({ teamId: w.teamId, pullRequestId: a, headSha: `head-2798`, name: `ecode typecheck`, status: `completed`, conclusion: `success`, required: true })
+    await w.idle()
+    await pass(w.repoId, 2)
+    const head = `train-${fake.dispatches[0]!.inputs.train_id.slice(0, 8)}`
+    await db.insert(commitChecks).values({ repositoryId: w.repoId, sha: head, name: `ecode typecheck`, status: `completed`, conclusion: `success` })
+    github.set(head, [{ name: `gate`, status: `completed`, conclusion: `failure` }])
+    await pass(w.repoId)
+    expect(mirrorRetries).toEqual([head])
+    const [run] = await db.select({ retriedAt: mergeTrains.retriedAt, retryFailing: mergeTrains.retryFailing }).from(mergeTrains).where(eq(mergeTrains.id, fake.dispatches[0]!.inputs.train_id))
+    expect(run!.retriedAt).not.toBeNull()
+    expect(run!.retryFailing).toEqual([`gate`])
+    await pass(w.repoId)
+    expect(fake.dispatches).toHaveLength(1)
+    expect((await prRow(a)).state).toBe(`merged`)
+  })
+
   // #EXP-2595 (merge-train.json `pipeline.landGuard`): whatever the
   // pipeline claims, a base moves only onto a head with a green run.
   it(`#EXP-2595: a test run whose pipeline skipped CI, or a batch it calls proven, never lands`, async () => {
@@ -848,19 +975,14 @@ describe.skipIf(!ready.ok)(`EXP-1709: the merge train worker`, () => {
     expect(await lines(w.children[231]!)).toEqual([])
   })
 
-  it(`re-runs a red batch once, then bisects: the innocent half lands, the culprit bounces as failing`, async () => {
+  it(`#EXP-2787: a red batch bisects without running the same units again: the innocent half lands, the culprit bounces as failing`, async () => {
     const w = await world()
     const a = await w.pr(201)
     const b = await w.pr(202)
     await w.idle()
     fake.judge = (prs) => ({ red: prs.includes(202) })
     await pass(w.repoId, 6)
-    expect(fake.dispatches.map((d) => d.units.flatMap((u) => u.prs.map((p) => p.number)))).toEqual([
-      [201, 202],
-      [201, 202],
-      [201],
-      [202],
-    ])
+    expect(fake.dispatches.map((d) => d.units.flatMap((u) => u.prs.map((p) => p.number)))).toEqual([[201, 202], [201], [202]])
     expect((await prRow(a)).mergeState).toBe(`merged`)
     const culprit = await prRow(b)
     expect([culprit.mergeState, culprit.mergeAttempts, culprit.mergeWait]).toEqual([`failing`, 1, null])
@@ -869,7 +991,7 @@ describe.skipIf(!ready.ok)(`EXP-1709: the merge train worker`, () => {
     ])
     // A bounced PR does not re-queue by itself until its head moves.
     await pass(w.repoId, 2)
-    expect(fake.dispatches).toHaveLength(4)
+    expect(fake.dispatches).toHaveLength(3)
     fake.prs.get(202)!.headSha = `head-202b`
     fake.judge = () => ({})
     await pass(w.repoId, 3)
@@ -1890,10 +2012,10 @@ describe.skipIf(!ready.ok)(`#EXP-2214: the merge queue's history`, () => {
     const a = await w.pr(1201)
     await w.idle()
     fake.judge = () => ({ red: true })
-    await pass(w.repoId, 2) // dispatch, then red: the one re-run is dispatched
-    expect(fake.dispatches).toHaveLength(2)
-    const rerun = fake.dispatches[1]!.inputs.train_id
-    // Our CI's run of the re-run (as the pipeline would start it on exp-train/<id>).
+    await pass(w.repoId) // dispatch
+    expect(fake.dispatches).toHaveLength(1)
+    const rerun = fake.dispatches[0]!.inputs.train_id
+    // Our CI's run of the train (as the pipeline would start it on exp-train/<id>).
     const [run] = await db
       .insert(ciRuns)
       .values({ teamId: w.teamId, repositoryId: w.repoId, number: 1, name: `gate`, sha: `train-${rerun.slice(0, 8)}`, ref: `exp-train/${rerun}`, trigger: `merge_train`, state: `failure`, mergeTrainId: rerun })
@@ -1907,7 +2029,9 @@ describe.skipIf(!ready.ok)(`#EXP-2214: the merge queue's history`, () => {
       .values({ teamId: w.teamId, runId: run!.id, key: `gate`, check: `gate`, position: 1, status: `completed`, conclusion: `failure`, spec: {} as never })
       .returning({ id: ciJobs.id })
     expect(green).toBeDefined()
+    // Red, nothing the forge can re-run: it decides at once (#EXP-2787: no recompose).
     await pass(w.repoId)
+    expect(fake.dispatches).toHaveLength(1)
     expect(await prRow(a)).toMatchObject({ mergeState: `failing`, mergeAttempts: 1 })
     const rows = await events(w.repoId)
     expect(rows.map((e) => [e.kind, e.checks, e.attempt, e.ciJobId, e.jobUrl, e.mergeTrainId, e.files, e.sha])).toEqual([

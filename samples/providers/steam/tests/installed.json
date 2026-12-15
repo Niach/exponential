@@ -1,0 +1,44 @@
+{
+  "$comment": "Synthetic files: two libraries, two manifests in the slot's own library (one installed, one updating), one game in a second library the slot cannot read.",
+  "op": "installedGames",
+  "args": {},
+  "files": {
+    "steamRoot": {
+      "steamapps/libraryfolders.vdf": "\"libraryfolders\"\n{\n\t\"0\"\n\t{\n\t\t\"path\"\t\t\"/synthetic/Steam\"\n\t\t\"label\"\t\t\"\"\n\t\t\"contentid\"\t\t\"1111111111111111111\"\n\t\t\"totalsize\"\t\t\"0\"\n\t\t\"apps\"\n\t\t{\n\t\t\t\"10\"\t\t\"1048576\"\n\t\t\t\"20\"\t\t\"2097152\"\n\t\t}\n\t}\n\t\"1\"\n\t{\n\t\t\"path\"\t\t\"/synthetic/SecondLibrary\"\n\t\t\"label\"\t\t\"Games\"\n\t\t\"contentid\"\t\t\"2222222222222222222\"\n\t\t\"totalsize\"\t\t\"500000000000\"\n\t\t\"apps\"\n\t\t{\n\t\t\t\"30\"\t\t\"3145728\"\n\t\t}\n\t}\n}\n",
+      "steamapps/appmanifest_10.acf": "\"AppState\"\n{\n\t\"appid\"\t\t\"10\"\n\t\"Universe\"\t\t\"1\"\n\t\"name\"\t\t\"Alpha Quest\"\n\t\"StateFlags\"\t\t\"4\"\n\t\"installdir\"\t\t\"AlphaQuest\"\n\t\"SizeOnDisk\"\t\t\"1048576\"\n\t\"BytesToDownload\"\t\t\"1048576\"\n\t\"BytesDownloaded\"\t\t\"1048576\"\n\t\"UserConfig\"\n\t{\n\t\t\"language\"\t\t\"english\"\n\t}\n}\n",
+      "steamapps/appmanifest_20.acf": "\"AppState\"\n{\n\t\"appid\"\t\t\"20\"\n\t\"Universe\"\t\t\"1\"\n\t\"name\"\t\t\"Beta Racer\"\n\t\"StateFlags\"\t\t\"1026\"\n\t\"installdir\"\t\t\"BetaRacer\"\n\t\"SizeOnDisk\"\t\t\"2097152\"\n\t\"BytesToDownload\"\t\t\"2097152\"\n\t\"BytesDownloaded\"\t\t\"524288\"\n\t\"UserConfig\"\n\t{\n\t\t\"language\"\t\t\"english\"\n\t}\n}\n",
+      "steamapps/common/AlphaQuest/readme.txt": "not a manifest"
+    }
+  },
+  "expect": {
+    "ok": [
+      {
+        "appId": 10,
+        "name": "Alpha Quest",
+        "library": "/synthetic/Steam",
+        "state": "installed",
+        "sizeOnDisk": 1048576,
+        "bytesDownloaded": 1048576,
+        "bytesToDownload": 1048576
+      },
+      {
+        "appId": 20,
+        "name": "Beta Racer",
+        "library": "/synthetic/Steam",
+        "state": "updating",
+        "sizeOnDisk": 2097152,
+        "bytesDownloaded": 524288,
+        "bytesToDownload": 2097152
+      },
+      {
+        "appId": 30,
+        "name": null,
+        "library": "Games",
+        "state": "unknown",
+        "sizeOnDisk": 3145728,
+        "bytesDownloaded": null,
+        "bytesToDownload": null
+      }
+    ]
+  }
+}

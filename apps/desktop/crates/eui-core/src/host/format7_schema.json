@@ -24,7 +24,8 @@
       "enum": [
         "app",
         "catalog",
-        "component"
+        "component",
+        "provider"
       ]
     },
     "id": {
