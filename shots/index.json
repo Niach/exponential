@@ -2967,8 +2967,8 @@
         "file": "shots/exponential-ui-button/ios.webp",
         "width": 828,
         "height": 1800,
-        "bytes": 29144,
-        "sha256": "03f0538584758c81ae9e5aea454e884adcbc9ba201bbd9b49f531dd7cf051c9c"
+        "bytes": 28144,
+        "sha256": "16238d4456c0ddf8a7ffc62faca53faedfc766a94fa43b058a68825c5a2451d6"
       },
       "web": {
         "file": "shots/exponential-ui-button/web.webp",
@@ -4849,8 +4849,8 @@
         "file": "shots/exponential-ui-row/ios.webp",
         "width": 828,
         "height": 1800,
-        "bytes": 39046,
-        "sha256": "5888d98dd2c0afde3282c4493f85d210f2c6bcea8e4a86dd65a7b95cd077b229"
+        "bytes": 39068,
+        "sha256": "126d8f26f956118a01bc0e8fa3d718a290faa82300a9b5a2da5e5603e36cf92f"
       },
       "web": {
         "file": "shots/exponential-ui-row/web.webp",
