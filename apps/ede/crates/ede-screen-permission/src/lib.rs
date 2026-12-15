@@ -307,7 +307,7 @@ mod tests {
         }
         assert!(withdraw.contains("<allow_active>yes</allow_active>"));
         assert!(restore.contains("<allow_active>auth_admin</allow_active>"), "restore must ask every time (never _keep)");
-        assert!(!policy.contains("_keep"), "no cached authorization");
+        assert!(!policy.contains(">auth_admin_keep<") && !policy.contains(">auth_self_keep<"), "no cached authorization");
         assert!(restore.contains("<message>Allow Exponential to use your screen again</message>"));
         assert_eq!(policy.matches("<action id=").count(), 2, "nothing else is run as root");
     }

@@ -1431,6 +1431,9 @@ fn the_person_withdraws_it_and_trusts_it_again() {
     let manager = as_daemon(&h, &signer, &releases);
     let store = dir.path().join("screen");
     std::fs::create_dir(&store).unwrap();
+    use std::os::unix::fs::PermissionsExt;
+    // Its owner's alone, whatever the umask (a group-writable one is not trusted).
+    std::fs::set_permissions(&store, std::fs::Permissions::from_mode(0o755)).unwrap();
     // Safety: getuid has no preconditions.
     let uid = unsafe { libc::getuid() };
     let record = ede_protocol::screen::record(&store, uid);
@@ -1497,7 +1500,6 @@ fn the_person_withdraws_it_and_trusts_it_again() {
     std::fs::remove_file(&record).unwrap();
     gate.keep_withdrawal(Withdrawal::at(store.clone(), uid));
     assert!(gate.cli_trusted());
-    use std::os::unix::fs::PermissionsExt;
     std::fs::set_permissions(&store, std::fs::Permissions::from_mode(0o777)).unwrap();
     gate.keep_withdrawal(Withdrawal::at(store, uid));
     assert!(!gate.cli_trusted(), "an untrusted store fails closed");
