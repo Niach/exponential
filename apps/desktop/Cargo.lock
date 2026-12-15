@@ -3170,6 +3170,7 @@ dependencies = [
  "crypto_box",
  "getrandom 0.2.17",
  "libc",
+ "quick-xml 0.41.0",
  "serde",
  "serde_json",
  "sha2 0.10.9",
