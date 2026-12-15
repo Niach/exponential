@@ -11090,7 +11090,7 @@
       "id": "session-composer",
       "group": "coding",
       "title": "Session composer (an existing chat)",
-      "blurb": "#EXP-2763: an existing chat's composer (here the viewer's Assistant, in several teams) with a draft: the text, + and send in the box, the login under it, and NO team pick (teams are picked only for a new chat).",
+      "blurb": "#EXP-2763: an existing chat's composer (here the viewer's Assistant, in several teams) with a draft: the text, + and send in the box, NOTHING under it (owner 2026-12-15: a running chat's Device and Account are + menu rows), and NO team pick (teams are picked only for a new chat).",
       "order": 121,
       "webMobile": {
         "route": "/assistant",
