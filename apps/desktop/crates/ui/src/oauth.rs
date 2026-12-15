@@ -328,7 +328,7 @@ fn open_new_issue_deep_link(team_id: Option<String>, cx: &mut App) {
             crate::local_desktops::enter(id, cx);
         }
     }
-    land_when_ready(&NEW_ISSUE_LINK, cx, move |cx| {
+    land_when_ready(&NEW_ISSUE_LINK, true, cx, move |cx| {
         let collections = Store::global(cx).collections().clone();
         let team = team_id.clone().filter(|id| collections.teams.read(cx).get(id).is_some());
         if team_id.is_some() && team.is_none() {
@@ -359,10 +359,10 @@ static NEW_ISSUE_LINK: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU
 /// app (no window on eDE) opens one, then `land` runs until it lands (true),
 /// every [`ISSUE_LINK_TICK`] for [`ISSUE_LINK_WAIT`]; a newer link of the
 /// same kind (`slot`) ends the wait.
-fn land_when_ready(slot: &'static std::sync::atomic::AtomicU64, cx: &mut App, mut land: impl FnMut(&mut App) -> bool + 'static) {
+fn land_when_ready(slot: &'static std::sync::atomic::AtomicU64, needs_window: bool, cx: &mut App, mut land: impl FnMut(&mut App) -> bool + 'static) {
     use std::sync::atomic::Ordering;
     let generation = slot.fetch_add(1, Ordering::SeqCst) + 1;
-    if cx.windows().is_empty() && crate::window_hooks::resident_device(cx) {
+    if needs_window && cx.windows().is_empty() && crate::window_hooks::resident_device(cx) {
         crate::talk_host::open_ide(cx);
     }
     if land(cx) {
@@ -423,11 +423,12 @@ fn open_team_deep_link(team_id: String, cx: &mut App) {
 /// [`ISSUE_LINK_WAIT`], it logs and no-ops, consistent with unhandled deep links.
 fn open_issue_deep_link(identifier: &str, cx: &mut App) {
     let identifier = identifier.to_string();
-    land_when_ready(&ISSUE_LINK, cx, move |cx| match find_issue(&identifier, cx) {
-        Some(found) => {
-            open_found_issue(found, cx);
-            true
-        }
+    // On eDE the issue is a page window of its own (no shell window first:
+    // that one opened on Home and the issue was dropped); elsewhere it needs
+    // the shell's window, which the resident app opens first.
+    let needs_window = !crate::ede_component::is_component();
+    land_when_ready(&ISSUE_LINK, needs_window, cx, move |cx| match find_issue(&identifier, cx) {
+        Some(found) => open_found_issue(found, cx),
         None => false,
     });
 }
@@ -449,16 +450,24 @@ fn find_issue(identifier: &str, cx: &App) -> Option<(String, String)> {
         .map(|issue| (issue.id.clone(), issue.board_id.clone()))
 }
 
-fn open_found_issue((issue_id, board_id): (String, String), cx: &mut App) {
+/// Opens the issue; false while there is no window to open it in (the
+/// resident app's window is still on its way: the link waits for it).
+fn open_found_issue((issue_id, board_id): (String, String), cx: &mut App) -> bool {
     #[cfg(test)]
     OPENED_ISSUE.with(|o| *o.borrow_mut() = Some(issue_id.clone()));
-    if let Some(window) = crate::navigation::active_or_primary_window(cx) {
-        let _ = window.update(cx, |_, window, cx| {
+    // eDE's component may have no window at all (the start menu's first
+    // issue of a login): the issue's own page window, focus-or-open.
+    if crate::ede_component::is_component() {
+        return crate::ede_windows::open_key(&format!("issue:{issue_id}"), cx);
+    }
+    let Some(window) = crate::navigation::active_or_primary_window(cx) else { return false };
+    window
+        .update(cx, |_, window, cx| {
             // EXP-510: land scoped on the issue's board; EXP-1192: with no
             // list beside it (a deep link was opened from nowhere on screen).
             crate::navigation::open_issue_scoped(window, cx, issue_id, board_id, None);
-        });
-    }
+        })
+        .is_ok()
 }
 
 #[cfg(test)]
