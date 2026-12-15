@@ -300,6 +300,8 @@ pub fn start_control_channel(account: &api::Account, cx: &mut App) {
                 },
             );
 
+            // #EDE-293: the offline watchdog redials it.
+            crate::connection_watchdog::set_redialer(&account_id, handle.redialer());
             let channels = ControlChannels::global(cx);
             channels.update(cx, |channels, _| {
                 channels.advertised.insert(account_id.clone(), advertisement);
@@ -323,6 +325,7 @@ pub fn stop_control_channel(account_id: &str, cx: &mut App) {
             if let Some(handle) = channels.by_account.remove(account_id) {
                 handle.stop();
             }
+            crate::connection_watchdog::forget_redialer(account_id);
             // Sign-out forgets the device advertisement — the next sign-in
             // starts from a clean probe.
             channels.advertised.remove(account_id);
