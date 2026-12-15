@@ -12,7 +12,8 @@ import kotlin.math.roundToInt
  * square), only for KEYBOARD focus (`InputMode.Keyboard`): a touch, a
  * programmatic focus or an autofocus never rings. Colour = the theme's
  * `ring` (a destructive Button: `destructive`); high contrast = [CONTRAST_WIDTH]
- * dp of `foreground`. A SELECTED Row root gets the active marker, a
+ * dp of `foreground`. A list Row's outline sits INSIDE its edge (a
+ * scroller clips outside paint). A SELECTED Row root gets the active marker, a
  * [MARKER_WIDTH] dp `primary` bar on its leading edge (right in rtl), full
  * height, inside the row, separate from focus. Width and offset are these
  * constants, never theme tokens: tokens set colour only.
@@ -57,7 +58,9 @@ data class ActiveMarker(val frame: FocusFrame, val token: String)
 fun focusOutline(target: FocusTarget, origin: FocusOrigin?, highContrast: Boolean, frame: FocusFrame, radius: Float): FocusOutline? {
     if (origin != FocusOrigin.Keyboard) return null
     val stroke = if (highContrast) FocusRecipe.CONTRAST_WIDTH else FocusRecipe.WIDTH
-    val reach = FocusRecipe.OFFSET + stroke
+    // A list row sits in a scroller that clips outside paint: its outline is
+    // drawn INSIDE its edge (outer edge = the row's box).
+    val reach = if (target == FocusTarget.Row) 0f else FocusRecipe.OFFSET + stroke
     val token = when {
         highContrast -> FocusRecipe.CONTRAST_COLOR
         target == FocusTarget.ButtonDestructive -> FocusRecipe.DESTRUCTIVE_COLOR

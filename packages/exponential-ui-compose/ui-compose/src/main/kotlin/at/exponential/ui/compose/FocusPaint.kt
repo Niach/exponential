@@ -53,7 +53,7 @@ internal fun SurfaceModel.focusHex(token: String): String? {
 }
 
 /**
- * #EDE-301: the keyboard focus outline (outside the box, over everything the
+ * #EDE-301: the keyboard focus outline (outside the box, a list row: inside, over everything the
  * node paints) and a selected Row's leading marker (inside the row, clipped
  * to its corners). Placed OUTSIDE the node's own clip.
  */
