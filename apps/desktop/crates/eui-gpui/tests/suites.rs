@@ -844,6 +844,15 @@ fn suite(id: &str, p: &mut Painter) -> Vec<Case> {
         "animations" => round2::animation_cases(),
         "pointer" => round2::pointer_cases(),
         "read-only" => round2::read_only_cases(),
+        // #EDE-301: the focus outline + active marker through the painter's
+        // own recipe (`focus_decor`, what paint.rs draws).
+        "focus-ring" => round2::focus_ring_cases(&|input, theme, mode| {
+            use eui_core::focus::opaque_theme_color;
+            let (outline, marker) = eui_gpui::view::focus_decor(input);
+            let outline = outline.map(|o| json!({"x": o.frame.x, "y": o.frame.y, "width": o.frame.width, "height": o.frame.height, "radius": o.radius, "strokeWidth": o.stroke_width, "token": o.token, "color": opaque_theme_color(theme, mode, o.token)}));
+            let marker = marker.map(|m| json!({"x": m.frame.x, "y": m.frame.y, "width": m.frame.width, "height": m.frame.height, "token": m.token, "color": opaque_theme_color(theme, mode, m.token)}));
+            json!({"outline": outline, "marker": marker})
+        }),
         other => panic!("the runner does not know the suite {other}: add it"),
     }
 }

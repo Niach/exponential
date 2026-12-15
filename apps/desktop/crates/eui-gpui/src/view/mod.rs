@@ -63,6 +63,7 @@ pub(crate) use input::Field;
 pub use composer_paste::{clipboard_has_files, clipboard_images, PastedImage};
 pub use events::{ListExternalPhase, HOVER_GRACE, TOOLTIP_DELAY};
 pub use motion::NodeEntrance;
+pub use paint::{focus_decor, focus_input};
 pub use state::{focus_order, is_focusable, next_focus, NodeFlags};
 pub use tree_filter::{current_tree_filter, with_tree_filter, TreeFilter};
 

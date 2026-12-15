@@ -95,6 +95,7 @@ pub mod embed;
 pub mod engine;
 pub mod expr;
 pub mod extension;
+pub mod focus;
 pub mod fold;
 pub mod forced;
 pub mod tree;
