@@ -1038,6 +1038,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "ede-secrets"
+version = "0.2.32"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "zeroize",
+]
+
+[[package]]
 name = "ede-services"
 version = "0.2.32"
 dependencies = [
