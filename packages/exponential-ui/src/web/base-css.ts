@@ -151,9 +151,9 @@ ${REVEAL_ROW}[data-m-reveal-trailing="swap"]${REVEALED}>${REVEAL_TRAIL}:has(${RE
  *  (`data-xui-key-focus`, focus.ts `watchFocusModality`): a click or an
  *  autofocus leaves it its `strokeActive` edge alone. */
 const FOCUS_ON = `:is(:focus-visible:not([data-xui-quiet-focus]),[data-xs~="focus"])`
-const FOCUS_TARGETS = `:is(.xui-el,.xui-Menu-trigger,.xui-Resizable-handle,.xui-ChoiceTiles-tile,a.xui-CodeBlock-lineNumber,.xui-chart-svg,.xui-JobGraph-node)`
+const FOCUS_TARGETS = `:is(.xui-el:not([data-xui-c="Input"],[data-xui-c="Textarea"],[data-xui-c="NumberField"],[data-xui-c="ChipInput"]),.xui-Menu-trigger,.xui-Resizable-handle,.xui-ChoiceTiles-tile,a.xui-CodeBlock-lineNumber,.xui-chart-svg,.xui-JobGraph-node)`
 const FIELD_TARGETS = `:is(.xui-Input-field,.xui-Textarea-field,.xui-NumberField-field,.xui-ChipInput-field)`
-const FIELD_ON = `:is([data-xui-key-focus],:has([data-xui-key-focus]),[data-xs~="focus"])`
+const FIELD_ON = `:is([data-xui-key-focus],:has([data-xui-key-focus]),.xui-el[data-xs~="focus"],.xui-el[data-xs~="focus"] *)`
 export const FOCUS_OUTLINE_CSS = `${FOCUS_TARGETS}${FOCUS_ON},${FIELD_TARGETS}${FIELD_ON}{outline:${FOCUS_RING.width}px solid var(--xui-color-${FOCUS_RING.color});outline-offset:${FOCUS_RING.offset}px}
 [data-xui-c="Button"][data-r-variant="destructive"].xui-el${FOCUS_ON}{outline-color:var(--xui-color-${FOCUS_RING.destructiveColor})}
 [data-xui-contrast="more"] :is(${FOCUS_TARGETS}${FOCUS_ON},${FIELD_TARGETS}${FIELD_ON}){outline:${FOCUS_RING.contrastWidth}px solid var(--xui-color-${FOCUS_RING.contrastColor})!important;outline-offset:${FOCUS_RING.offset}px!important}
@@ -168,7 +168,7 @@ ${ROUND2_CSS}
 .xui-container{container-type:inline-size;container-name:xui;width:100%;position:relative}
 [data-xui-c="Embed"].xui-el>.xui-surface{flex:1 1 0%;min-width:0}
 :where([data-xui-part]){border:0 solid transparent}
-.xui-el{box-sizing:border-box;display:flex;flex-direction:row;position:relative;margin:0;padding:0;border:0 solid transparent;min-width:auto;min-height:auto;font:inherit;color:inherit;background:transparent;text-align:start;text-decoration:none;outline:none;appearance:none;-webkit-appearance:none}
+.xui-el{box-sizing:border-box;display:flex;flex-direction:row;position:relative;margin:0;padding:0;border:0 solid transparent;min-width:auto;min-height:auto;font:inherit;color:inherit;background:transparent;text-align:start;text-decoration:none;outline:0 solid transparent;appearance:none;-webkit-appearance:none}
 button:where([data-xui-part],.xui-calendar-nav,.xui-table-sort,.xui-carousel-nav){margin:0;padding:0;border:0 solid transparent;background:transparent;color:inherit;font:inherit;appearance:none;-webkit-appearance:none}
 ${FOCUS_OUTLINE_CSS}
 .xui-surface ::highlight(xui-match){background-color:var(--xui-color-match)}

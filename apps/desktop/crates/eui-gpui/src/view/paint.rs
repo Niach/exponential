@@ -88,6 +88,40 @@ impl Place {
     }
 }
 
+/// #EDE-301: the focus recipe's input for a painted node (its own box at
+/// the origin): the target (a destructive Button rings in `destructive`, a
+/// selected Row root gets the active marker) and whether the keyboard
+/// focused it.
+pub fn focus_input(n: &PlacedNode, keyboard_focus: bool, high_contrast: bool, rtl: bool, w: f32, h: f32, radius: f32) -> eui_core::focus::FocusInput {
+    use eui_core::focus::{FocusFrame, FocusInput, FocusOrigin, FocusTarget};
+    let row = n.part_query.as_ref().filter(|q| q.component == "Row" && q.part == "root");
+    let target = if row.is_some() {
+        FocusTarget::Row
+    } else if n.component == "Button" && n.part.is_none() && n.props.get("variant").and_then(Value::as_str) == Some("destructive") {
+        FocusTarget::ButtonDestructive
+    } else if n.component == "Button" {
+        FocusTarget::Button
+    } else {
+        FocusTarget::Box
+    };
+    FocusInput {
+        target,
+        origin: keyboard_focus.then_some(FocusOrigin::Keyboard),
+        selected: row.is_some_and(|q| q.props.get("selected").and_then(Value::as_bool) == Some(true)),
+        high_contrast,
+        rtl,
+        frame: FocusFrame { x: 0.0, y: 0.0, width: w, height: h },
+        radius,
+    }
+}
+
+/// #EDE-301: what the painter draws for focus: the outline (outer edge,
+/// relative to the box) and the active marker. The conformance runner
+/// replays `fixtures/focus-ring.json` through it.
+pub fn focus_decor(input: &eui_core::focus::FocusInput) -> (Option<eui_core::focus::FocusOutline>, Option<eui_core::focus::ActiveMarker>) {
+    (eui_core::focus::focus_outline(input), eui_core::focus::active_marker(input))
+}
+
 fn rounded<E: Styled>(e: E, r: [f32; 4]) -> E {
     e.rounded_tl(px(r[0])).rounded_tr(px(r[1])).rounded_br(px(r[2])).rounded_bl(px(r[3]))
 }
@@ -505,11 +539,39 @@ impl SurfaceView {
         let option = n.owner_component.as_deref() == Some("Select") && n.part.as_deref() == Some("item");
         // #EXP-2204: a JobGraph's focus is its keyboard node's `focus` look.
         let own_focus = n.component == "JobGraph";
-        if self.interaction.get(&n.id).is_some_and(|s| s.focus_visible) && style.shadows.is_empty() && !option && !own_focus {
-            let ring = theme_color(self.surface.theme().map(|t| t.as_ref()), self.surface.mode(), "ring").unwrap_or(ink.opacity(0.5));
-            el = el.child(rounded(div().absolute().top(px(-2.0)).left(px(-2.0)).w(px(w + 4.0)).h(px(h + 4.0)).border_2().border_color(ring), radii.map(|r| r + 2.0)));
+        // #EDE-301 (eui_core::focus, fixtures/focus-ring.json): a selected
+        // Row's leading bar, separate from focus; then the keyboard focus
+        // outline, 1 px of `ring` 1 px outside the box (more contrast: 2 px
+        // of `foreground`).
+        let theme = self.surface.theme().map(|t| t.as_ref());
+        let keyboard_focus = self.interaction.get(&n.id).is_some_and(|s| s.focus_visible) || self.surface.forced_states_of(&n.id).iter().any(|f| f == "focus-visible");
+        let input = focus_input(n, keyboard_focus, self.high_contrast(), style.rtl.unwrap_or(self.rtl), w, h, radii[0]);
+        let (outline, marker) = focus_decor(&input);
+        if let Some(m) = marker {
+            let fill = theme_color(theme, self.surface.mode(), m.token).unwrap_or(ink);
+            let bar = div().absolute().top_0().h(px(m.frame.height)).w(px(m.frame.width)).left(px(m.frame.x)).bg(fill);
+            let r = radii;
+            el = el.child(if input.rtl { bar.rounded_tr(px(r[1])).rounded_br(px(r[2])) } else { bar.rounded_tl(px(r[0])).rounded_bl(px(r[3])) });
+        }
+        if let Some(o) = outline.filter(|_| style.shadows.is_empty() && !option && !own_focus) {
+            let ring = theme_color(theme, self.surface.mode(), o.token).unwrap_or(ink.opacity(0.5));
+            let reach = o.frame.x.abs();
+            let mut frame = div().absolute().top(px(-reach)).left(px(-reach)).w(px(o.frame.width)).h(px(o.frame.height)).border_color(ring);
+            frame = if o.stroke_width >= 2.0 { frame.border_2() } else { frame.border_1() };
+            el = el.child(rounded(frame, radii.map(|r| if r > 0.0 { r + reach } else { 0.0 })));
         }
         Some(el.into_any_element())
+    }
+
+    /// #EDE-301: the surface paints for more contrast (the focus outline
+    /// thickens to the recipe's `CONTRAST_WIDTH` of `foreground`).
+    pub(crate) fn high_contrast(&self) -> bool {
+        let s = self.surface.settings();
+        match s.contrast {
+            eui_core::surface::ContrastSetting::High => true,
+            eui_core::surface::ContrastSetting::Normal => false,
+            eui_core::surface::ContrastSetting::System => s.system_high_contrast,
+        }
     }
 
     /// The keyframe frame of an animated node now (`None` = not animated);

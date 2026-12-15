@@ -42,18 +42,62 @@ const TEXT_ENTRY = `input:not([type=checkbox],[type=radio],[type=range],[type=bu
 export function watchFocusModality(doc: Document): void {
   if (keyWatched.has(doc)) return
   keyWatched.add(doc)
-  doc.addEventListener(`keydown`, (e) => (navKey = e.key === `Tab` || e.key.startsWith(`Arrow`)), true)
-  doc.addEventListener(`pointerdown`, () => (navKey = false), true)
+  const pressed = new Set<HTMLElement>()
+  doc.addEventListener(
+    `keydown`,
+    (e) => {
+      navKey = e.key === `Tab` || e.key.startsWith(`Arrow`)
+      pressing = false
+      if (!navKey) return
+      for (const el of pressed) el.removeAttribute(QUIET_FOCUS_ATTR)
+      pressed.clear()
+    },
+    true
+  )
+  // A press never shows the outline, even on a control the keyboard had
+  // focused before (the browser keeps `:focus-visible` there): what a press
+  // focuses, or the focused control it lands in, turns quiet until the next
+  // Tab or arrow.
+  let pressing = false
+  const quietPressed = (a: HTMLElement) => {
+    a.removeAttribute(KEY_FOCUS_ATTR)
+    // a text field keeps its own focus edge; only its outline is keyed
+    if (a.matches(TEXT_ENTRY) || a.hasAttribute(QUIET_FOCUS_ATTR)) return
+    a.setAttribute(QUIET_FOCUS_ATTR, ``)
+    pressed.add(a)
+  }
+  doc.addEventListener(
+    `pointerdown`,
+    (e) => {
+      navKey = false
+      pressing = true
+      const a = doc.activeElement as HTMLElement | null
+      if (a && a !== doc.body && e.target instanceof Node && a.contains(e.target)) quietPressed(a)
+    },
+    true
+  )
+  const released = () => (pressing = false)
+  doc.addEventListener(`pointerup`, released, true)
+  doc.addEventListener(`pointercancel`, released, true)
   doc.addEventListener(
     `focusin`,
     (e) => {
       const el = e.target as HTMLElement | null
-      if (!el?.matches?.(TEXT_ENTRY)) return
-      if (navKey && !el.hasAttribute(QUIET_FOCUS_ATTR)) el.setAttribute(KEY_FOCUS_ATTR, ``)
+      if (!el?.setAttribute) return
+      if (pressing) return quietPressed(el)
+      if (navKey && el.matches(TEXT_ENTRY) && !el.hasAttribute(QUIET_FOCUS_ATTR)) el.setAttribute(KEY_FOCUS_ATTR, ``)
     },
     true
   )
-  doc.addEventListener(`focusout`, (e) => (e.target as HTMLElement | null)?.removeAttribute?.(KEY_FOCUS_ATTR), true)
+  doc.addEventListener(
+    `focusout`,
+    (e) => {
+      const el = e.target as HTMLElement | null
+      el?.removeAttribute?.(KEY_FOCUS_ATTR)
+      if (el && pressed.delete(el)) el.removeAttribute(QUIET_FOCUS_ATTR)
+    },
+    true
+  )
 }
 
 /** Where an opening overlay's focus goes: the marked part, else the
