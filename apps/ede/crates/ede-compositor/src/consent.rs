@@ -282,9 +282,12 @@ pub enum Examined {
     /// The CLI's genuine daemon of this release ([`crate::signed::check_cli`]).
     SignedDaemon(crate::signed::Version),
     /// Nothing injected; `unit` = the user manager's service it runs as,
-    /// when it also maps no code but its own and root's.
+    /// when it also maps no code but its own and root's and its user
+    /// manager started it as a trusted service is started
+    /// ([`crate::user_manager::judge`]).
     Clean { unit: Option<String> },
-    /// Traced, or started with `LD_PRELOAD`/`LD_AUDIT`: why.
+    /// Traced, started with `LD_PRELOAD`/`LD_AUDIT`, or running code that
+    /// is no file's: why.
     Injected(String),
 }
 
@@ -304,35 +307,112 @@ pub struct Examine {
     pub cli: Option<crate::signed::CliRule>,
     /// A test's own binary, a mapping that counts ([`crate::prompts::UnitStandIn`]).
     pub mapped: Option<std::path::PathBuf>,
+    /// #EDE-327 (review): the person's user manager, which says how the
+    /// service was started; none = not asked (a headless or nested
+    /// compositor): nothing is trusted for a unit.
+    pub manager: Option<crate::user_manager::Access>,
+    /// The session's own values a service's environment must hold.
+    pub session: crate::user_manager::Session,
+    /// `kernel.yama.ptrace_scope` ([`crate::signed::ptrace_scope`]).
+    pub ptrace_scope: u32,
 }
 
 /// Off the loop: what process `input` is, and why it is not more (for
 /// the log).
+///
+/// #EDE-327 (review T1-T3): the facts about its start come from its user
+/// manager, not from the process ([`crate::user_manager`]); its own memory
+/// counts only against it (a tracer, preloads in its environment, code
+/// that is no file's or code it wrote over). With `ptrace_scope` 0 any
+/// program of the person's may attach after the check: no signature makes
+/// it trusted then.
 pub fn examine(input: &Examine) -> (Examined, Vec<String>) {
     let mut why = Vec::new();
+    let yama = (input.ptrace_scope < 1).then(|| format!("kernel.yama.ptrace_scope is {}: any program of the person's may attach to it after this check", input.ptrace_scope));
     if let Some(key) = &input.app_key {
         match crate::signed::check(input.pid, input.start, &input.exe, &input.hash, key) {
-            Ok(()) => return (Examined::SignedApp, why),
+            Ok(()) => match (&yama, crate::signed::code_written(input.pid)) {
+                (_, Some(written)) => return (Examined::Injected(written), why),
+                (None, None) => return (Examined::SignedApp, why),
+                (Some(yama), None) => why.push(format!("the signed app, yet not trusted: {yama}")),
+            },
             Err(e) => why.push(format!("not the signed app: {e}")),
         }
     }
     if let Some(injected) = crate::signed::injected(input.pid) {
         return (Examined::Injected(injected), why);
     }
+    if let Some(written) = crate::signed::code_written(input.pid) {
+        return (Examined::Injected(written), why);
+    }
+    let unit_name = crate::signed::service_unit(crate::signed::cgroup_path(&input.cgroup), input.uid);
+    let unit = match (&unit_name, &input.manager) {
+        (Some(name), Some(access)) => crate::user_manager::unit(access, name).map_err(|e| format!("its user manager: {e}")),
+        (Some(_), None) => Err("its user manager is not asked here".to_string()),
+        (None, _) => Err("it is no service of the user manager".to_string()),
+    };
+    let needed = std::fs::read(format!("/proc/{}/exe", input.pid)).map_err(|e| e.to_string()).and_then(|b| crate::user_manager::needed(&b));
+    let judged = |cli: bool| -> Result<(), String> {
+        let unit = unit.as_ref().map_err(Clone::clone)?;
+        let needed = needed.as_ref().map_err(|e| format!("its libraries: {e}"))?;
+        crate::user_manager::judge(unit, input.pid, (input.exe.dev, input.exe.ino), needed, &input.session, cli)
+    };
     if let Some(rule) = &input.cli {
         match crate::signed::check_cli(input.pid, input.start, input.uid, &input.exe, &input.hash, &input.cgroup, rule) {
-            Ok(version) => return (Examined::SignedDaemon(version), why),
+            Ok(version) => match (&yama, judged(true)) {
+                (None, Ok(())) => return (Examined::SignedDaemon(version), why),
+                (Some(yama), _) => why.push(format!("the CLI's signed release {version}, yet not trusted: {yama}")),
+                (None, Err(e)) => why.push(format!("the CLI's signed release {version}, not as its unit starts it: {e}")),
+            },
             Err(e) => why.push(format!("not the CLI's signed daemon: {e}")),
         }
     }
+    // The CLI's unit holds a dev build to the CLI's arguments too: an Allow
+    // for it must not carry another data directory or server along.
+    let cli_unit = unit_name.as_deref() == Some(crate::signed::CLI_UNIT);
     let unit = match crate::signed::untampered_system(input.pid, &input.exe, input.mapped.as_deref()) {
-        Ok(()) => crate::signed::service_unit(crate::signed::cgroup_path(&input.cgroup), input.uid),
+        Ok(()) => match judged(cli_unit) {
+            Ok(()) => unit_name,
+            Err(e) => {
+                why.push(e);
+                None
+            }
+        },
         Err(e) => {
             why.push(e);
             None
         }
     };
     (Examined::Clean { unit }, why)
+}
+
+/// #EDE-327 (review): what is checked again at every `hello` and every
+/// mint of a process [`examine`] trusted: still that process, untraced,
+/// no code but files' as they are, still in `unit`'s cgroup (`cgroup` =
+/// a test's stand-in). Its user manager is not asked again: with
+/// `NotifyAccess=none` and no `PIDFile` its main process stays it.
+pub fn recheck(pid: u32, start: u64, unit: Option<&str>, uid: u32, cgroup: Option<&str>) -> Result<(), String> {
+    if crate::peer::stat_of(pid).is_none_or(|(now, _)| now != start) {
+        return Err("the process ended".into());
+    }
+    let status = std::fs::read_to_string(format!("/proc/{pid}/status")).map_err(|e| format!("its status: {e}"))?;
+    let tracer = status.lines().find_map(|l| l.strip_prefix("TracerPid:")).map(str::trim).ok_or("its status has no TracerPid")?;
+    if tracer != "0" {
+        return Err(format!("it is traced (by process {tracer})"));
+    }
+    if let Some(written) = crate::signed::code_written(pid) {
+        return Err(written);
+    }
+    if let Some(unit) = unit {
+        let now = match cgroup {
+            Some(c) => c.to_string(),
+            None => ede_protocol::process::cgroup(pid).unwrap_or_default(),
+        };
+        if crate::signed::service_unit(crate::signed::cgroup_path(&now), uid).as_deref() != Some(unit) {
+            return Err(format!("it left {unit}"));
+        }
+    }
+    Ok(())
 }
 
 /// The policy file's entries ([`POLICY_PATH`]).
@@ -565,6 +645,14 @@ pub struct Gate {
     pub cli_floor: Option<crate::signed::Version>,
     pub cli_dirs: Option<Vec<PathBuf>>,
     pub unit_stand_in: Option<crate::prompts::UnitStandIn>,
+    /// #EDE-327 (review): the person's user manager ([`crate::user_manager`]):
+    /// a real session's; none = nothing is trusted for a unit.
+    pub manager: Option<crate::user_manager::Access>,
+    /// Tests: where `ptrace_scope` is read (else [`crate::signed::PTRACE_SCOPE`]).
+    pub ptrace_scope_path: Option<PathBuf>,
+    /// #EDE-327 (review): askers that left while asked, per content: from
+    /// the second, a no ([`BACKOFF`]).
+    pub left: HashMap<[u8; 32], u32>,
 }
 
 impl std::fmt::Debug for Gate {
@@ -601,7 +689,7 @@ impl Gate {
     }
 
     /// What [`examine`] needs for `peer`, whose executable is `hash`.
-    pub fn examine_input(&self, peer: &Peer, hash: [u8; 32]) -> Option<Examine> {
+    pub fn examine_input(&self, peer: &Peer, hash: [u8; 32], session: crate::user_manager::Session) -> Option<Examine> {
         let cgroup = match &self.unit_stand_in {
             Some(stand_in) => stand_in.cgroup.clone(),
             None => ede_protocol::process::cgroup(peer.pid).unwrap_or_default(),
@@ -614,7 +702,38 @@ impl Gate {
             dirs: self.cli_dirs.clone(),
             mapped: mapped.clone(),
         });
-        Some(Examine { pid: peer.pid, start: peer.start, uid: peer.uid, exe: peer.exe.clone()?, hash, cgroup, app_key: self.signing_key.clone(), cli, mapped })
+        let ptrace_scope = crate::signed::ptrace_scope(self.ptrace_scope_path.as_deref().unwrap_or(Path::new(crate::signed::PTRACE_SCOPE)));
+        Some(Examine { pid: peer.pid, start: peer.start, uid: peer.uid, exe: peer.exe.clone()?, hash, cgroup, app_key: self.signing_key.clone(), cli, mapped, manager: self.manager.clone(), session, ptrace_scope })
+    }
+
+    /// #EDE-327 (review): the asker of `asking` left while the person was
+    /// asked, and its prompt closed. Nothing is remembered the first time;
+    /// from the second, the content counts as refused ([`BACKOFF`]), so a
+    /// program cannot show the prompt again and again by leaving.
+    pub fn asker_left(&mut self, asking: &Asking) {
+        let Some(hash) = asking.hash else { return };
+        let count = self.left.entry(hash).or_insert(0);
+        *count += 1;
+        if *count >= 2 {
+            self.backoff.insert(hash, Instant::now() + BACKOFF);
+        }
+    }
+
+    /// [`recheck`] for a process this gate trusted (the signed app, the
+    /// CLI's signed daemon, a service an Allow is keyed by): what fails
+    /// makes it examined as injected from now (its next `hello` is asked).
+    pub fn recheck(&mut self, pid: u32, start: u64, uid: u32) -> Result<(), String> {
+        let unit = match self.examined.get(&(pid, start)) {
+            Some(Examined::SignedApp) => None,
+            Some(Examined::SignedDaemon(_)) => Some(crate::signed::CLI_UNIT.to_string()),
+            Some(Examined::Clean { unit: Some(unit) }) => Some(unit.clone()),
+            _ => return Ok(()),
+        };
+        let cgroup = self.unit_stand_in.as_ref().map(|s| s.cgroup.clone());
+        recheck(pid, start, unit.as_deref(), uid, cgroup.as_deref()).inspect_err(|why| {
+            tracing::warn!(pid, "a process trusted for the screen is no longer as it was examined: {why}");
+            self.examined.insert((pid, start), Examined::Injected(why.clone()));
+        })
     }
 
     /// Process `(pid, start)` was examined; what processes that are gone

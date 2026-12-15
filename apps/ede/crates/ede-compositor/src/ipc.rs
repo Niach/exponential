@@ -79,6 +79,9 @@ pub struct Ipc {
     /// withdraw ends what the app did not make.
     cu_makers: std::collections::HashMap<Token, (u32, u64)>,
     cu_sessions: std::collections::HashSet<SessionId>,
+    /// #EDE-316: the connections the shell opened on its own channel's
+    /// grant ([`Ede::ipc_is_shell`]).
+    shell_conns: std::collections::HashSet<u64>,
     /// The gate's channel on the loop, made on first use.
     consent_tx: Option<smithay::reexports::calloop::channel::Sender<ConsentEvent>>,
     clients: Vec<Conn>,
@@ -367,6 +370,10 @@ impl Ede {
         // (a real session's: a headless or nested one keeps none of it).
         if self.config.control.consent() {
             self.ipc.consent.keep_withdrawal(crate::consent::Withdrawal::persons());
+            // #EDE-327 (review): how a service was started, from the
+            // person's user manager (a headless or nested one asks none).
+            // Safety: getuid has no preconditions.
+            self.ipc.consent.manager = Some(crate::user_manager::Access::System { uid: unsafe { libc::getuid() } });
         }
         if let Some(fd) = CONTROL_FD.lock().unwrap_or_else(|p| p.into_inner()).take() {
             if !self.ipc_insert_root_channel(UnixStream::from(fd)) {
@@ -391,6 +398,11 @@ impl Ede {
     pub fn ipc_insert(&mut self, stream: UnixStream) {
         let peer = crate::peer::Peer::of_socket(std::os::fd::AsFd::as_fd(&stream));
         if let Some(id) = self.ipc_insert_holding(stream, None) {
+            // A headless test's connection from its `shell_stand_in`
+            // process while it is set: the shell's ([`Ede::ipc_is_shell`]).
+            if self.shell_stand_in.is_some() && peer.as_ref().map(|p| p.pid) == self.shell_stand_in {
+                self.ipc.shell_conns.insert(id);
+            }
             if let Some(c) = self.ipc.clients.iter_mut().find(|c| c.id == id) {
                 c.peer = peer;
             }
@@ -406,10 +418,38 @@ impl Ede {
     /// start (a channel): its hello names no token. `false` = no such grant,
     /// or the connection could not be served.
     pub fn ipc_insert_channel(&mut self, stream: UnixStream, token: &Token) -> bool {
-        if self.ipc.grant(token).is_none() {
-            return false;
+        self.ipc_insert_channel_id(stream, token).is_some()
+    }
+
+    /// [`Ede::ipc_insert_channel`], with the new connection's id.
+    fn ipc_insert_channel_id(&mut self, stream: UnixStream, token: &Token) -> Option<u64> {
+        self.ipc.grant(token)?;
+        self.ipc_insert_holding(stream, Some(token.clone()))
+    }
+
+    /// #EDE-316: connection `id` is the shell the compositor started
+    /// itself: the channel of its `exponential-shell` helper (the
+    /// supervisor), or one opened on that channel's own grant (the shell
+    /// the supervisor runs). Known by connection, never by a session name:
+    /// a consented `exponential-ctl` or a `control.toml` binary holds the
+    /// root grant too, and is not the person's shell. (A headless test's
+    /// connection made while its `shell_stand_in` is set counts too.)
+    pub(crate) fn ipc_is_shell(&self, id: u64) -> bool {
+        self.ipc.shell_conns.contains(&id) || self.helpers.running.iter().any(|r| r.spec.name == crate::peer::SHELL && r.spec.channel == Some(crate::helpers::Channel::Root) && r.child.is_some() && r.conn == Some(id))
+    }
+
+    /// #EDE-322 (PR C, review): `kind` with `data` to the shell's own
+    /// subscribed connections alone ([`Ede::ipc_is_shell`]).
+    pub fn emit_to_shell(&mut self, kind: &str, data: serde_json::Value) {
+        let ids: Vec<u64> = self.ipc.clients.iter().filter(|c| c.subscribed && !c.dead).map(|c| c.id).filter(|id| self.ipc_is_shell(*id)).collect();
+        if ids.is_empty() {
+            return;
         }
-        self.ipc_insert_holding(stream, Some(token.clone())).is_some()
+        let envelope = Envelope::new(&format!("ev-{}", self.ipc.next_event_id()), kind, now_ms(), EVENT_SOURCE, None, data);
+        let message = Message::Event { event: envelope };
+        for id in ids {
+            self.ipc_send(id, &message, None);
+        }
     }
 
     /// #EDE-172 (`--control-fd`, a test's channel): a connection holding
@@ -459,6 +499,7 @@ impl Ede {
         let scope = self.ipc.clients.iter().find(|c| c.id == id).and_then(|c| c.scope.clone()).unwrap_or(Scope::Person);
         let held = self.ipc.clients.iter().find(|c| c.id == id && c.channel).and_then(|c| c.token.clone());
         self.ipc.clients.retain(|c| c.id != id);
+        self.ipc.shell_conns.remove(&id);
         // #EDE-172: a bound grant lives on its connections; with the last
         // one it ends, and what was opened on it with it.
         if let Some(token) = held.filter(|t| self.ipc.is_bound(t)) {
@@ -966,6 +1007,9 @@ impl Ede {
                 if !principal.may_mint(&capabilities) {
                     return Err(fail(ErrorCode::Forbidden, "computer use mints {capture, input:person, ui} or [space], nothing wider"));
                 }
+                if principal == Principal::ComputerUse {
+                    self.computer_use_recheck(id)?;
+                }
                 let minted = Grant { token: new_token(), session_id, run_id, capabilities, expires_at };
                 if principal == Principal::ComputerUse {
                     self.ipc.cu_grants.insert(minted.token.clone());
@@ -1049,7 +1093,7 @@ impl Ede {
             // #EDE-327: System Settings' Privacy page: the shell's root grant
             // alone (computer use is refused before, `ipc_computer_use`).
             Request::ScreenPermission { trusted } => {
-                if principal != Principal::Root || grant.session_id.as_str() != ROOT_SESSION {
+                if principal != Principal::Root || grant.session_id.as_str() != ROOT_SESSION || !self.ipc_is_shell(id) {
                     return Err(fail(ErrorCode::Forbidden, "the screen permission is the person's, in the shell's Settings"));
                 }
                 if let Some(trusted) = trusted {
@@ -1073,6 +1117,9 @@ impl Ede {
                 if principal == Principal::ComputerUse && (session_id.is_none() || capabilities.contains(&Capability::Space) || !principal.may_mint(&capabilities)) {
                     return Err(fail(ErrorCode::Forbidden, "computer use opens children of {capture, input:person, ui}, never root's own"));
                 }
+                if principal == Principal::ComputerUse {
+                    self.computer_use_recheck(id)?;
+                }
                 let opened = self.ipc_open_channel(&grant, session_id, capabilities, expires_at, now)?;
                 if principal == Principal::ComputerUse {
                     self.ipc.cu_grants.insert(opened.token.clone());
@@ -1080,11 +1127,15 @@ impl Ede {
                     self.ipc.cu_makers.insert(opened.token.clone(), maker);
                 }
                 let (ours, theirs) = UnixStream::pair().map_err(|e| fail(ErrorCode::Internal, &e.to_string()))?;
-                if !self.ipc_insert_channel(ours, &opened.token) {
+                let Some(opened_conn) = self.ipc_insert_channel_id(ours, &opened.token) else {
                     if opened.token != grant.token {
                         self.ipc.end_grants(std::slice::from_ref(&opened.token));
                     }
                     return Err(fail(ErrorCode::Internal, "the channel could not be served"));
+                };
+                // #EDE-316: the shell's channel on its own (root) grant is the shell's too.
+                if opened.token == grant.token && self.ipc_is_shell(id) {
+                    self.ipc.shell_conns.insert(opened_conn);
                 }
                 if let Some(c) = self.ipc.clients.iter_mut().find(|c| c.id == id) {
                     c.pending_fd = Some(OwnedFd::from(theirs));
@@ -1145,6 +1196,18 @@ impl Ede {
                 json(serde_json::json!({ "prompt": prompt, "controllable": self.virtual_input.controllable() }))
             }
             Request::SecretFillTarget { space } => json(self.secret_fill_target(id, space)?),
+            // #EDE-322 (PR C): a sealed prompt asks, on its own channel,
+            // whether the person's Ctrl+Alt+Delete armed it.
+            Request::SealedArmed => json(serde_json::json!({ "armed": self.sealed_armed(id)? })),
+            // #EDE-322 (PR C): the shell's menu starts a root-owned desktop
+            // entry on a connection the compositor makes.
+            Request::LaunchEntry { entry, token } => {
+                // Review C3: the shell the compositor started, by connection.
+                if principal != Principal::Root || !self.ipc_is_shell(id) {
+                    return Err(fail(ErrorCode::Forbidden, "only the shell the compositor started starts a desktop entry"));
+                }
+                json(serde_json::json!({ "pid": self.launch_entry(&entry, token.as_deref())? }))
+            }
             // #EDE-172 (P4): the shell's supervisor, for each shell it starts.
             // #EDE-316: a helper proves the compositor started it. #EDE-322
             // (review K3): the lock client too, on its channel or (its grant
@@ -1262,10 +1325,29 @@ impl Ede {
     /// and it needs no Allow). What reconnects is examined and asked anew.
     fn screen_withdrawn(&mut self) {
         let app = |gate: &crate::consent::Gate, process: (u32, u64)| matches!(gate.examined(process.0, process.1), Some(crate::consent::Examined::SignedApp));
+        self.end_computer_use(|gate, maker| !app(gate, maker), "the screen permission was withdrawn");
+    }
+
+    /// #EDE-327 (review): connection `id`'s process, holding `computer-use`,
+    /// is checked again before it mints or opens anything; what changed
+    /// ends what it holds.
+    fn computer_use_recheck(&mut self, id: u64) -> Result<(), Failure> {
+        let Some((pid, start, uid)) = self.ipc.clients.iter().find(|c| c.id == id).and_then(|c| c.peer.as_ref()).map(|p| (p.pid, p.start, p.uid)) else { return Ok(()) };
+        if let Err(why) = self.ipc.consent.recheck(pid, start, uid) {
+            let process = (pid, start);
+            self.end_computer_use(|_, maker| maker == process, "a process trusted for the screen changed");
+            return Err(fail(ErrorCode::Unauthorized, &format!("no longer trusted for the screen: {why}")));
+        }
+        Ok(())
+    }
+
+    /// Every connection holding `computer-use` whose process `ends`, and
+    /// every grant such a process made, with what was opened on them.
+    fn end_computer_use(&mut self, ends: impl Fn(&crate::consent::Gate, (u32, u64)) -> bool, what: &str) {
         let makers: Vec<(Token, (u32, u64))> = self.ipc.cu_makers.iter().map(|(t, m)| (t.clone(), *m)).collect();
         let mut ended: Vec<Token> = Vec::new();
         for (token, maker) in makers {
-            if !app(&self.ipc.consent, maker) {
+            if ends(&self.ipc.consent, maker) {
                 for t in self.ipc.lineage(&token) {
                     if !ended.contains(&t) {
                         ended.push(t);
@@ -1285,13 +1367,13 @@ impl Ede {
         }
         let mut killed = 0;
         for c in self.ipc.clients.iter_mut() {
-            let holder = c.principal == Principal::ComputerUse && !c.peer.as_ref().is_some_and(|p| app(&self.ipc.consent, (p.pid, p.start)));
+            let holder = c.principal == Principal::ComputerUse && c.peer.as_ref().is_some_and(|p| ends(&self.ipc.consent, (p.pid, p.start)));
             if !c.dead && (holder || c.token.as_ref().is_some_and(|t| ended.contains(t))) {
                 c.kill();
                 killed += 1;
             }
         }
-        tracing::info!(grants = ended.len(), connections = killed, "the screen permission was withdrawn");
+        tracing::info!(grants = ended.len(), connections = killed, "{what}: computer use ended");
         for session in spaces {
             self.space_grant_revoked(&session);
         }
@@ -1310,7 +1392,7 @@ impl Ede {
             // #EDE-316: the secrets service's and its prompt's alone.
             Request::OpenSecretPrompt { .. } | Request::TakeSecretRequest | Request::SecretFillTarget { .. } => true,
             // #EDE-322: the shell's and the portal's.
-            Request::OpenSealedPrompt { .. } | Request::TakeSealedRequest => true,
+            Request::OpenSealedPrompt { .. } | Request::TakeSealedRequest | Request::SealedArmed | Request::LaunchEntry { .. } => true,
             // #EDE-266: who drives a space is the person's say, in the shell's tray.
             Request::ControlSpace { .. } => true,
             // #EDE-272: the park is the person's say too; reading it is not.
@@ -1369,7 +1451,8 @@ impl Ede {
                     waiting.push((id, call_id));
                     return Ok(None);
                 }
-                let Some(input) = self.ipc.consent.examine_input(peer, hash) else { return Err(fail(ErrorCode::Unauthorized, "its executable could not be read")) };
+                let session = self.consent_session(peer.uid);
+                let Some(input) = self.ipc.consent.examine_input(peer, hash, session) else { return Err(fail(ErrorCode::Unauthorized, "its executable could not be read")) };
                 self.ipc.consent.checking.insert(process, vec![(id, call_id)]);
                 self.ipc.consent.checks_started += 1;
                 let tx = self.consent_events();
@@ -1384,6 +1467,14 @@ impl Ede {
                 return Ok(None);
             }
         }
+        // #EDE-327 (review): a trusted process is checked again at each hello.
+        if let Some(p) = peer {
+            if self.ipc.consent.recheck(p.pid, p.start, p.uid).is_err() {
+                let process = (p.pid, p.start);
+                self.end_computer_use(|_, maker| maker == process, "a process trusted for the screen changed");
+            }
+        }
+        let peer = self.ipc.clients.iter().find(|c| c.id == id).and_then(|c| c.peer.as_ref());
         let verdict = self.ipc.consent.verdict(peer, &self.installed, &own, &policy, hash.as_ref());
         let (pid, start) = peer.map_or((0, 0), |p| (p.pid, p.start));
         match verdict {
@@ -1404,6 +1495,24 @@ impl Ede {
     /// compositor, its children (the helpers, the lock client), a test's
     /// stand-ins; eDE's installed binaries by file only
     /// while the compositor does not start them itself (P14).
+    /// #EDE-327 (review): what this session's own variables hold, for a
+    /// service trusted with the screen (`uid` = the person's).
+    fn consent_session(&self, uid: u32) -> crate::user_manager::Session {
+        let env = |name: &str| std::env::var(name).ok().filter(|v| !v.is_empty());
+        #[cfg(feature = "xwayland")]
+        let display = self.xdisplay.or(self.person_x11.starting).map(|n| format!(":{n}"));
+        #[cfg(not(feature = "xwayland"))]
+        let display = None;
+        crate::user_manager::Session {
+            runtime_dir: env("XDG_RUNTIME_DIR"),
+            wayland_display: self.socket_name.as_ref().map(|s| s.to_string_lossy().into_owned()),
+            display,
+            bus: env("DBUS_SESSION_BUS_ADDRESS"),
+            desktop: env("XDG_CURRENT_DESKTOP"),
+            home: crate::user_manager::home_of(uid),
+        }
+    }
+
     fn consent_own(&self) -> crate::consent::Own {
         let lock = match &self.lock {
             crate::lock::LockState::Sealed(s) => s.child.as_ref().map(std::process::Child::id),
@@ -1568,14 +1677,17 @@ impl Ede {
     /// hellos go; a question nobody waits for any more is closed (its prompt
     /// ends, read as no answer: nothing is remembered, nobody refused).
     fn consent_asker_gone(&mut self, id: u64) {
-        let before = self.ipc.consent.waiting.len();
-        self.ipc.consent.waiting.retain(|w| w.conn != id);
-        if self.ipc.consent.waiting.len() == before {
+        let gone: Vec<crate::consent::Asking> = self.ipc.consent.waiting.iter().filter(|w| w.conn == id).map(|w| w.asking.clone()).collect();
+        if gone.is_empty() {
             return;
         }
+        self.ipc.consent.waiting.retain(|w| w.conn != id);
         let Some(open) = self.ipc.consent.open.clone() else { return };
         if self.ipc.consent.waiting.iter().any(|w| w.asking.key == open) {
             return;
+        }
+        if let Some(asking) = gone.iter().find(|a| a.key == open) {
+            self.ipc.consent.asker_left(asking);
         }
         let asker = crate::prompts::Asker::Consent(open);
         for prompt in self.prompts.open.iter_mut().filter(|o| o.asker == asker) {
@@ -1682,7 +1794,9 @@ impl Ede {
         let before = (!bindings).then(|| self.desk(desk).seat.get_keyboard().unwrap().pressed_keys());
         let refused = match (event, bindings) {
             (InputEvent::Key { key, pressed }, true) => {
+                self.arm.driven = true;
                 self.keyboard_key((key + 8).into(), if pressed { KeyState::Pressed } else { KeyState::Released }, now as u32);
+                self.arm.driven = false;
                 Ok(())
             }
             (InputEvent::PointerMotion { x, y }, true) => {

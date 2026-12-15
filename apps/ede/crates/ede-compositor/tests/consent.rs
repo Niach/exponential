@@ -28,6 +28,7 @@ use ede_compositor::{
     peer::{Installed, Peer},
     Config,
 };
+use common::user_manager::Manager as UserManager;
 use ede_protocol::{Capability, Client, Error, ErrorCode, InputEvent, Request, SessionId, Token};
 
 const ROLE: &str = "EDE172_CONSENT_ROLE";
@@ -240,6 +241,14 @@ fn role_ask() {
         Error::Failed(f) => format!("{:?}", f.code),
         other => format!("{other}"),
     };
+    // #EDE-327 (review T1): code that is no file's, or a file's it wrote
+    // over, with nothing in its environment or its mappings' files.
+    if ops.contains("anonexec") {
+        anonymous_code();
+    }
+    if ops.contains("patchtext") {
+        patch_libc_text();
+    }
     let started = Instant::now();
     let first = Client::over_waiting(UnixStream::connect(&sock).unwrap(), token, HELLO_WITHIN);
     let mut client = match first {
@@ -281,6 +290,15 @@ fn role_ask() {
         // #EDE-327: its own permission is the person's say.
         r("screen_permission", client.screen_permission(Some(true)).map(|_| ()));
     }
+    // #EDE-327 (review T2): changed after the check, then mints.
+    if let (Some(client), true) = (client.as_mut(), ops.contains("later")) {
+        anonymous_code();
+        let minted = client.mint(SessionId::new("cu-later").unwrap(), vec![Capability::Capture], None);
+        println!("\n@@ later {}", minted.map_or_else(code, |_| "ok".into()));
+        let token = Token::new(std::env::var("EDE172_TOKEN").unwrap()).unwrap();
+        let again = Client::over_waiting(UnixStream::connect(&sock).unwrap(), token, Duration::from_secs(5));
+        println!("\n@@ again_later {}", again.map_or_else(code, |_| "ok".into()));
+    }
     // #EDE-327: holds its connection until the compositor ends it.
     if let (Some(client), true) = (client.as_mut(), ops.contains("linger")) {
         let deadline = Instant::now() + HELLO_WITHIN;
@@ -302,6 +320,30 @@ fn role_ask() {
     }
 }
 
+/// An anonymous executable mapping, as code a preloaded library moved out
+/// of its own file would make.
+fn anonymous_code() {
+    // Safety: a fresh private anonymous mapping, never run.
+    let at = unsafe { libc::mmap(std::ptr::null_mut(), 4096, libc::PROT_READ | libc::PROT_EXEC, libc::MAP_PRIVATE | libc::MAP_ANONYMOUS, -1, 0) };
+    assert_ne!(at, libc::MAP_FAILED);
+}
+
+/// One byte of libc's code written over with itself: the page is the
+/// process's own copy from then on (`Private_Dirty`), as a patch in place.
+fn patch_libc_text() {
+    let maps = std::fs::read_to_string("/proc/self/maps").unwrap();
+    let line = maps.lines().find(|l| l.contains("/libc.so") && l.split_whitespace().nth(1).is_some_and(|p| p.starts_with("r-x"))).expect("libc's code");
+    let start = usize::from_str_radix(line.split('-').next().unwrap(), 16).unwrap();
+    // Safety: a page of our own libc's code, made writable for one byte
+    // written with what it holds, then executable again.
+    unsafe {
+        assert_eq!(libc::mprotect(start as *mut libc::c_void, 4096, libc::PROT_READ | libc::PROT_WRITE | libc::PROT_EXEC), 0);
+        let byte = std::ptr::read_volatile(start as *const u8);
+        std::ptr::write_volatile(start as *mut u8, byte);
+        assert_eq!(libc::mprotect(start as *mut libc::c_void, 4096, libc::PROT_READ | libc::PROT_EXEC), 0);
+    }
+}
+
 /// Allow: the asking process waits for the answer, gets root's word and
 /// acts as computer use; the same binary run by the same service of the
 /// user manager is not asked again; a changed binary is (#EDE-327: keyed
@@ -311,8 +353,9 @@ fn the_app_is_asked_once_per_login_and_binary() {
     let h = harness();
     let dir = tempfile::tempdir().unwrap();
     let asks = gated(&h, dir.path().join("no-policy.toml"));
-    in_unit(&h, DAEMON_UNIT);
+    let manager = in_unit(&h, DAEMON_UNIT);
     let app = copy_as(&dir.path().join("a"), "exponential", b"");
+    manager.serve(&app);
     // How long the person reads: what tells waiting for them from at once
     // on a slow runner too (#EDE-207).
     let reads = Duration::from_millis(1500);
@@ -330,13 +373,16 @@ fn the_app_is_asked_once_per_login_and_binary() {
     assert!(at_once < reads.as_millis(), "{at_once} ms");
     // The same bytes at another path: the same answer.
     let moved = copy_as(&dir.path().join("b"), "exponential", b"");
+    manager.serve(&moved);
     assert!(said(&run(&h, &asks, &moved, "", &[], None), "hello").starts_with("ok"));
     // Another binary (another hash): asked again.
     let changed = copy_as(&dir.path().join("c"), "exponential", b"another build");
+    manager.serve(&changed);
     let third = run(&h, &asks, &changed, "", &[], Some((true, Duration::ZERO)));
     assert!(third.asked.is_some() && said(&third, "hello").starts_with("ok"));
     // The app's name inside its AppImage asks too.
     let appimage = copy_as(&dir.path().join("tmp/.mount_Exponen0x1/usr/bin"), "exp-desktop", b"");
+    manager.serve(&appimage);
     assert!(run(&h, &asks, &appimage, "", &[], None).lines.iter().any(|l| l.starts_with("hello ok")), "same bytes as the allowed one");
 }
 
@@ -353,8 +399,9 @@ fn a_rewrite_in_place_is_hashed_again() {
     let h = harness();
     let dir = tempfile::tempdir().unwrap();
     let asks = gated(&h, dir.path().join("no-policy.toml"));
-    in_unit(&h, DAEMON_UNIT);
+    let manager = in_unit(&h, DAEMON_UNIT);
     let app = copy_as(&dir.path().join("a"), "exponential", b"aaaa");
+    manager.serve(&app);
     let first = run(&h, &asks, &app, "", &[], Some((true, Duration::ZERO)));
     assert!(first.lines.iter().any(|l| l.starts_with("hello ok")));
     let Some(Key::Unit(allowed, _)) = first.asked.map(|a| a.asking.key) else { panic!("the app is asked about by its content") };
@@ -459,23 +506,22 @@ fn key_of(peer: &Peer, exe: &Path) -> HashKey {
 
 /// Several hellos of one new binary at once: each process of it is hashed
 /// once (#EDE-206: the file is the person's, so its hash is kept per
-/// process; a second hello of a process uses it), and they all wait for the
-/// one question.
+/// process; a second hello of a process uses it). #EDE-327: no unit
+/// started them, so each process is asked about alone, and its second
+/// hello waits for no new question.
 #[test]
 fn one_hash_per_process_however_many_hellos() {
     use std::io::Read;
     let h = harness();
     let dir = tempfile::tempdir().unwrap();
     let asks = gated(&h, dir.path().join("no-policy.toml"));
-    // #EDE-327: one question for the three when they run as one service.
-    in_unit(&h, DAEMON_UNIT);
     let app = copy_as(&dir.path().join("a"), "exp-desktop", b"many");
     let sock = dir.path().join("ede.sock");
     let listener = UnixListener::bind(&sock).unwrap();
     listener.set_nonblocking(true).unwrap();
     let root = h.with(|ede| ede.ipc.root_grant().token);
     let mut children: Vec<_> = (0..3).map(|_| spawn(asker(&app).env(ROLE, "again").env("EDE172_SOCKET", &sock).env("EDE172_TOKEN", root.as_str()).stdout(Stdio::piped()).stderr(Stdio::null()))).collect();
-    let (mut accepted, mut answered) = (0, false);
+    let (mut accepted, mut answered) = (0, 0);
     let deadline = Instant::now() + Duration::from_secs(60);
     while children.iter_mut().any(|c| c.try_wait().unwrap().is_none()) {
         assert!(Instant::now() < deadline, "the hellos never ended");
@@ -484,15 +530,15 @@ fn one_hash_per_process_however_many_hellos() {
             h.with(move |ede| ede.ipc_insert(stream));
         }
         // Answer once all three wait (the question comes after the hash).
-        if !answered && accepted == 3 {
+        if accepted >= 3 {
             if let Ok(ask) = asks.recv_timeout(Duration::from_millis(50)) {
                 ask.answer.send(true).unwrap();
-                answered = true;
+                answered += 1;
             }
         }
         std::thread::sleep(Duration::from_millis(10));
     }
-    assert!(asks.try_recv().is_err(), "one question for the three");
+    assert!(asks.try_recv().is_err() && answered == 3, "one question per process, none for a second hello ({answered})");
     for mut child in children {
         let mut out = String::new();
         child.stdout.take().unwrap().read_to_string(&mut out).unwrap();
@@ -925,6 +971,7 @@ fn signed_app(root: &Path, signer: &Signer, extra: &[u8], libraries: bool) -> Pa
 fn pin(h: &Harness, signer: &Signer) {
     let key = signer.key.clone();
     h.with(move |ede| ede.ipc.consent.signing_key = Some(key));
+    yama(h, 1);
 }
 
 /// The genuine app: no question, at once, and it acts as computer use
@@ -1022,6 +1069,32 @@ fn a_preloaded_or_traced_signed_app_is_still_asked() {
     assert_eq!(said(&run_traced, "hello"), "Unauthorized");
 }
 
+/// #EDE-327 (review T1, T2): the signed app with code that is no file's,
+/// or with a page of its code written over, is asked; with
+/// `ptrace_scope` 0 (anyone of the person's may attach after the check)
+/// the signed app is asked too.
+#[test]
+fn a_signed_app_with_written_code_or_without_yama_is_asked() {
+    let h = harness();
+    let dir = tempfile::tempdir().unwrap();
+    let asks = gated(&h, dir.path().join("no-policy.toml"));
+    let signer = signer();
+    pin(&h, &signer);
+    let plain = signed_app(&dir.path().join("plain"), &signer, b"plain", true);
+    assert!(said(&run(&h, &asks, &plain, "", &[], None), "hello").starts_with("ok"), "the signed app passes here");
+    let anon = signed_app(&dir.path().join("anon"), &signer, b"anon", true);
+    let run_anon = run(&h, &asks, &anon, "anonexec", &[], Some((false, Duration::ZERO)));
+    assert_eq!(said(&run_anon, "hello"), "Unauthorized");
+    assert!(run_anon.asked.unwrap().asking.body.contains("anonymous memory"));
+    let patched = signed_app(&dir.path().join("patched"), &signer, b"patched", true);
+    let run_patched = run(&h, &asks, &patched, "patchtext", &[], Some((false, Duration::ZERO)));
+    assert_eq!(said(&run_patched, "hello"), "Unauthorized");
+    assert!(run_patched.asked.unwrap().asking.body.contains("wrote over the code"));
+    yama(&h, 0);
+    let unguarded = signed_app(&dir.path().join("unguarded"), &signer, b"unguarded", true);
+    assert_eq!(said(&run(&h, &asks, &unguarded, "", &[], Some((false, Duration::ZERO))), "hello"), "Unauthorized");
+}
+
 // #EDE-327: the CLI's daemon, a dev build's Allow, the person's withdraw.
 
 const DAEMON_UNIT: &str = "exponential-daemon.service";
@@ -1035,10 +1108,24 @@ fn cgroup_of(unit: &str) -> String {
 
 /// Every asking process is taken to run in the user manager's `unit` (a
 /// `.scope` = a terminal's), mapping this test binary besides its own.
-fn in_unit(h: &Harness, unit: &str) {
+fn in_unit(h: &Harness, unit: &str) -> UserManager {
     let cgroup = cgroup_of(unit);
     let mapped = loader().map(|_| std::env::current_exe().unwrap());
-    h.with(move |ede| ede.ipc.consent.unit_stand_in = Some(ede_compositor::prompts::UnitStandIn { cgroup, mapped }));
+    // #EDE-327 (review): how it was started, from a stand-in user manager.
+    let manager = UserManager::start(unit);
+    let access = manager.access();
+    h.with(move |ede| {
+        ede.ipc.consent.unit_stand_in = Some(ede_compositor::prompts::UnitStandIn { cgroup, mapped });
+        ede.ipc.consent.manager = Some(access);
+    });
+    manager
+}
+
+/// `kernel.yama.ptrace_scope` as the gate reads it: `scope`.
+fn yama(h: &Harness, scope: u32) {
+    let path = std::env::temp_dir().join(format!("ede327-ptrace-scope-{scope}-{}", std::process::id()));
+    std::fs::write(&path, format!("{scope}\n")).unwrap();
+    h.with(move |ede| ede.ipc.consent.ptrace_scope_path = Some(path));
 }
 
 const TERMINAL: &str = "vte-spawn-1.scope";
@@ -1060,14 +1147,16 @@ fn release(releases: &Path, signer: &Signer, version: &str, exe: &Path, comment:
 
 /// The gate pins `signer`, keeps releases under `releases` with [`FLOOR`],
 /// and its asking processes run as the CLI's unit.
-fn as_daemon(h: &Harness, signer: &Signer, releases: &Path) {
+fn as_daemon(h: &Harness, signer: &Signer, releases: &Path) -> UserManager {
     pin(h, signer);
-    in_unit(h, DAEMON_UNIT);
+    yama(h, 1);
+    let manager = in_unit(h, DAEMON_UNIT);
     let releases = releases.to_path_buf();
     h.with(move |ede| {
         ede.ipc.consent.cli_dirs = Some(vec![releases]);
         ede.ipc.consent.cli_floor = Some(FLOOR);
     });
+    manager
 }
 
 /// `exe` replaced the way an update does: another file renamed over it.
@@ -1085,8 +1174,9 @@ fn the_clis_signed_daemon_uses_the_screen_without_asking_across_restarts_and_upd
     let asks = gated(&h, dir.path().join("no-policy.toml"));
     let signer = signer();
     let releases = dir.path().join("cli-release");
-    as_daemon(&h, &signer, &releases);
+    let manager = as_daemon(&h, &signer, &releases);
     let cli = copy_as(&dir.path().join("bin"), "exponential", b"release 300");
+    manager.serve(&cli);
     release(&releases, &signer, "0.14.300", &cli, None, None);
     let first = run(&h, &asks, &cli, "cu", &[], None);
     assert!(said(&first, "hello").starts_with("ok"), "{:?}", first.lines);
@@ -1113,8 +1203,9 @@ fn what_is_not_the_clis_genuine_daemon_is_asked() {
     let asks = gated(&h, dir.path().join("no-policy.toml"));
     let signer = signer();
     let releases = dir.path().join("cli-release");
-    as_daemon(&h, &signer, &releases);
+    let manager = as_daemon(&h, &signer, &releases);
     let cli = dir.path().join("bin/exponential");
+    manager.serve(&cli);
     // Each case its own content (a "Don't allow" backs that content off).
     let genuine = |n: u32| {
         update_or_copy(&cli, format!("release {n}").as_bytes());
@@ -1143,10 +1234,11 @@ fn what_is_not_the_clis_genuine_daemon_is_asked() {
     assert!(matches!(preloaded.key, Key::Process(..)), "an Allow would be that process's alone");
     // The genuine one started by hand (a terminal's scope).
     genuine(303);
-    in_unit(&h, TERMINAL);
+    let _terminal = in_unit(&h, TERMINAL);
     let by_hand = asked("the genuine one started by hand", &[]);
     assert!(matches!(by_hand.key, Key::Process(..)));
-    in_unit(&h, DAEMON_UNIT);
+    let manager = in_unit(&h, DAEMON_UNIT);
+    manager.serve(&cli);
     // Releases that do not count.
     update_or_copy(&cli, b"release 299");
     release(&releases, &signer, "0.14.299", &cli, None, None);
@@ -1179,6 +1271,106 @@ fn what_is_not_the_clis_genuine_daemon_is_asked() {
     }
 }
 
+/// #EDE-327 (review T1-T3): the genuine release is trusted only as its user
+/// manager started it: the plain unit is not asked; code that is no
+/// file's, a page of code written over, a process another program started
+/// and moved into the unit's cgroup, each drop-in that changes how it
+/// starts, a manager that cannot be asked or is not root's, and
+/// `ptrace_scope` 0 are.
+#[test]
+fn the_genuine_release_is_trusted_only_as_its_user_manager_started_it() {
+    use common::user_manager::Unit;
+    let h = harness();
+    let dir = tempfile::tempdir().unwrap();
+    let asks = gated(&h, dir.path().join("no-policy.toml"));
+    let signer = signer();
+    let releases = dir.path().join("cli-release");
+    let manager = as_daemon(&h, &signer, &releases);
+    let cli = dir.path().join("bin/exponential");
+    manager.serve(&cli);
+    // Each case its own content (a "Don't allow" backs that content off).
+    let n = std::cell::Cell::new(400);
+    let genuine = || {
+        n.set(n.get() + 1);
+        update_or_copy(&cli, format!("release {}", n.get()).as_bytes());
+        release(&releases, &signer, &format!("0.14.{}", n.get()), &cli, None, None);
+    };
+    let asked = |case: &str, ops: &str| {
+        let run = run(&h, &asks, &cli, ops, &[], Some((false, Duration::ZERO)));
+        assert_eq!(said(&run, "hello"), "Unauthorized", "{case}");
+        let asked = run.asked.unwrap().asking;
+        (asked, run.pid)
+    };
+    genuine();
+    assert!(said(&run(&h, &asks, &cli, "", &[], None), "hello").starts_with("ok"), "the plain unit is not asked");
+    // T1: what its own memory shows, with nothing in its environment.
+    genuine();
+    let (anon, _) = asked("code that is no file's", "anonexec");
+    assert!(anon.body.contains("anonymous memory"), "{}", anon.body);
+    genuine();
+    let (patched, pid) = asked("libc's code written over", "patchtext");
+    assert!(patched.body.contains("wrote over the code"), "{}", patched.body);
+    assert!(matches!(patched.key, Key::Process(p, _) if p == pid));
+    // T2: started by another program, moved into the unit's cgroup: the
+    // unit's main process is another one.
+    genuine();
+    manager.set(|u| u.main_pid = Some(1));
+    let (moved, pid) = asked("not the unit's main process", "");
+    assert!(matches!(moved.key, Key::Process(p, _) if p == pid), "{:?}", moved.key);
+    manager.set(|u| u.main_pid = None);
+    // A drop-in that changes how it starts (T1, T3).
+    let drop_ins: Vec<(&str, Box<dyn Fn(&mut Unit)>)> = vec![
+        ("Environment=LD_PRELOAD", Box::new(|u| u.environment.push("LD_PRELOAD=/home/person/x.so".into()))),
+        ("Environment=LD_LIBRARY_PATH", Box::new(|u| u.environment.push("LD_LIBRARY_PATH=/home/person/lib".into()))),
+        ("Environment=GCONV_PATH", Box::new(|u| u.environment.push("GCONV_PATH=/home/person/gconv".into()))),
+        ("the manager's LD_PRELOAD (environment.d)", Box::new(|u| u.manager_environment.push("LD_PRELOAD=/home/person/x.so".into()))),
+        ("Environment=EXP_SERVER", Box::new(|u| u.environment.push("EXP_SERVER=https://elsewhere.example".into()))),
+        ("EnvironmentFile", Box::new(|u| u.environment_files.push("/home/person/env".into()))),
+        ("ExecStartPre", Box::new(|u| u.exec_start_pre.push("/home/person/pre".into()))),
+        ("--data-dir", Box::new(|u| u.args.push("--data-dir=/home/person/other".into()))),
+        ("BindPaths", Box::new(|u| u.bind_paths.push(("/home/person/lib".into(), "/usr/lib".into())))),
+        ("NotifyAccess=all", Box::new(|u| u.notify_access = "all".into())),
+        ("another program as ExecStart", Box::new(|u| u.exec_path = Some("/bin/sh".into()))),
+        ("another session's display", Box::new(|u| u.environment.push("WAYLAND_DISPLAY=wayland-99".into()))),
+    ];
+    for (case, change) in &drop_ins {
+        genuine();
+        manager.set(|u| change(u));
+        let (drop_in, pid) = asked(case, "");
+        assert!(matches!(drop_in.key, Key::Process(p, _) if p == pid), "{case}: an Allow is that process's alone: {:?}", drop_in.key);
+        manager.set(|u| *u = Unit { serving: u.serving.clone(), ..Unit::default() });
+    }
+    // Its manager not root's (the socket served by another process), or
+    // not asked at all: trust nothing, ask.
+    genuine();
+    let impostor = UserManager::start(DAEMON_UNIT);
+    impostor.serve(&cli);
+    let socket = impostor.socket.clone();
+    h.with(move |ede| ede.ipc.consent.manager = Some(ede_compositor::user_manager::Access::StandIn { socket, manager: 1 }));
+    asked("a manager that is not the user manager", "");
+    genuine();
+    h.with(|ede| ede.ipc.consent.manager = None);
+    asked("no manager to ask", "");
+    let access = manager.access();
+    h.with(move |ede| ede.ipc.consent.manager = Some(access));
+    // ptrace_scope 0: anyone of the person's may attach after the check.
+    genuine();
+    yama(&h, 0);
+    let (unguarded, _) = asked("ptrace_scope 0", "");
+    assert!(matches!(unguarded.key, Key::Unit(..)), "the per-login question: {:?}", unguarded.key);
+    yama(&h, 1);
+    // T2 after the check: what changes is seen at its next mint and hello.
+    genuine();
+    let later = run(&h, &asks, &cli, "later", &[], Some((false, Duration::ZERO)));
+    assert!(said(&later, "hello").starts_with("ok"), "{:?}", later.lines);
+    // Its mint is refused and its connections end (the reply may not get
+    // through the connection that ends with it).
+    let minted = said(&later, "later");
+    assert!(minted == "Unauthorized" || minted.contains("fill whole buffer") || minted.contains("closed"), "its mint after it changed: {minted}");
+    assert_eq!(said(&later, "again_later"), "Unauthorized", "its next hello is asked");
+    assert!(later.asked.unwrap().asking.body.contains("anonymous memory"));
+}
+
 /// `exe` updated to content `extra`, or made so.
 fn update_or_copy(exe: &Path, extra: &[u8]) {
     if exe.exists() {
@@ -1197,8 +1389,9 @@ fn a_dev_builds_allow_is_its_service_s_alone() {
     let h = harness();
     let dir = tempfile::tempdir().unwrap();
     let asks = gated(&h, dir.path().join("no-policy.toml"));
-    in_unit(&h, DAEMON_UNIT);
+    let manager = in_unit(&h, DAEMON_UNIT);
     let dev = copy_as(&dir.path().join("bin"), "exponential", b"dev build");
+    manager.serve(&dev);
     let first = run(&h, &asks, &dev, "", &[], Some((true, Duration::ZERO)));
     assert!(said(&first, "hello").starts_with("ok"));
     assert!(matches!(&first.asked.as_ref().unwrap().asking.key, Key::Unit(_, unit) if unit == DAEMON_UNIT));
@@ -1212,12 +1405,12 @@ fn a_dev_builds_allow_is_its_service_s_alone() {
         assert!(matches!(asked.key, Key::Process(pid, _) if pid == run.pid), "{round}: {:?}", asked.key);
         assert!(asked.body.contains("LD_PRELOAD"), "{round}: {}", asked.body);
     }
-    in_unit(&h, TERMINAL);
+    let _terminal = in_unit(&h, TERMINAL);
     for round in ["by hand", "by hand again"] {
         let run = run(&h, &asks, &dev, "", &[], Some((true, Duration::ZERO)));
         assert!(matches!(run.asked.unwrap().asking.key, Key::Process(pid, _) if pid == run.pid), "{round}");
     }
-    in_unit(&h, "evil.scope");
+    let _scope = in_unit(&h, "evil.scope");
     assert!(run(&h, &asks, &dev, "", &[], Some((false, Duration::ZERO))).asked.is_some(), "another scope");
 }
 
@@ -1232,11 +1425,12 @@ fn the_person_withdraws_it_and_trusts_it_again() {
     let asks = gated(&h, dir.path().join("no-policy.toml"));
     let signer = signer();
     let releases = dir.path().join("cli-release");
-    as_daemon(&h, &signer, &releases);
+    let manager = as_daemon(&h, &signer, &releases);
     let kept = dir.path().join("state/screen-permission.json");
     let at = kept.clone();
     h.with(move |ede| ede.ipc.consent.keep_withdrawal(Withdrawal::at(at)));
     let cli = copy_as(&dir.path().join("bin"), "exponential", b"release 300");
+    manager.serve(&cli);
     release(&releases, &signer, "0.14.300", &cli, None, None);
     // The daemon holds its connection; Settings lists it, then withdraws.
     let sock_dir = tempfile::tempdir().unwrap();
@@ -1245,6 +1439,10 @@ fn the_person_withdraws_it_and_trusts_it_again() {
     listener.set_nonblocking(true).unwrap();
     let root = h.with(|ede| ede.ipc.root_grant().token);
     let mut child = spawn(asker(&cli).env(ROLE, "linger").env("EDE172_SOCKET", &sock).env("EDE172_TOKEN", root.as_str()).stdout(Stdio::piped()).stderr(Stdio::null()));
+    // #EDE-327 (review): the shell's own connection alone, not any root one.
+    let not_the_shell = h.ipc().screen_permission(None);
+    assert!(matches!(not_the_shell, Err(Error::Failed(ref f)) if f.code == ErrorCode::Forbidden), "{not_the_shell:?}");
+    h.with(|ede| ede.shell_stand_in = Some(std::process::id()));
     let deadline = Instant::now() + Duration::from_secs(60);
     let held = loop {
         assert!(Instant::now() < deadline, "the daemon never held the screen");
@@ -1300,11 +1498,12 @@ fn an_allow_counts_when_the_prompt_aborts_after_it() {
     let dir = tempfile::tempdir().unwrap();
     let asks = gated(&h, dir.path().join("no-policy.toml"));
     h.with(|ede| ede.ipc.consent.stand_in = None);
-    in_unit(&h, DAEMON_UNIT);
+    let manager = in_unit(&h, DAEMON_UNIT);
     let out = dir.path().join("abort.out");
     let prompt = common::prompt::script(dir.path(), "allow-abort", &out);
     h.with(move |ede| ede.prompts.binary = Some(prompt));
     let dev = copy_as(&dir.path().join("bin"), "exponential", b"aborting prompt");
+    manager.serve(&dev);
     let first = run(&h, &asks, &dev, "", &[], None);
     assert!(said(&first, "hello").starts_with("ok"), "the Allow before the abort: {:?}", first.lines);
     assert!(said(&run(&h, &asks, &dev, "", &[], None), "hello").starts_with("ok"), "remembered");
@@ -1313,12 +1512,14 @@ fn an_allow_counts_when_the_prompt_aborts_after_it() {
 }
 
 /// #EDE-327 (the 0.2.53 user pass): an asker that goes while its question
-/// is open takes the prompt with it; nothing is remembered.
+/// is open takes the prompt with it; nothing is remembered the first time.
+/// From the second (review), its content counts as refused: a program
+/// cannot show the prompt again and again by leaving.
 #[test]
 fn a_prompt_whose_asker_went_closes() {
     let h = harness();
     let dir = tempfile::tempdir().unwrap();
-    let _asks = gated(&h, dir.path().join("no-policy.toml"));
+    let asks = gated(&h, dir.path().join("no-policy.toml"));
     h.with(|ede| ede.ipc.consent.stand_in = None);
     let out = dir.path().join("hold.out");
     let prompt = common::prompt::script(dir.path(), "hold", &out);
@@ -1328,20 +1529,29 @@ fn a_prompt_whose_asker_went_closes() {
     let listener = UnixListener::bind(&sock).unwrap();
     listener.set_nonblocking(true).unwrap();
     let root = h.with(|ede| ede.ipc.root_grant().token);
-    let mut child = spawn(asker(&app).env(ROLE, "").env("EDE172_SOCKET", &sock).env("EDE172_TOKEN", root.as_str()).stdout(Stdio::null()).stderr(Stdio::null()));
-    let deadline = Instant::now() + Duration::from_secs(60);
-    while !common::prompt::lines(&out).iter().any(|l| l == "drawn") {
-        assert!(Instant::now() < deadline, "the prompt never came: {:?}", common::prompt::lines(&out));
-        if let Ok((stream, _)) = listener.accept() {
-            h.with(move |ede| ede.ipc_insert(stream));
+    let drawn = || common::prompt::lines(&out).iter().filter(|l| *l == "drawn").count();
+    for round in 1..=2 {
+        let mut child = spawn(asker(&app).env(ROLE, "").env("EDE172_SOCKET", &sock).env("EDE172_TOKEN", root.as_str()).stdout(Stdio::null()).stderr(Stdio::null()));
+        let deadline = Instant::now() + Duration::from_secs(60);
+        while drawn() < round {
+            assert!(Instant::now() < deadline, "round {round}: the prompt never came: {:?}", common::prompt::lines(&out));
+            if let Ok((stream, _)) = listener.accept() {
+                h.with(move |ede| ede.ipc_insert(stream));
+            }
+            std::thread::sleep(Duration::from_millis(20));
         }
-        std::thread::sleep(Duration::from_millis(20));
+        assert!(h.with(|ede| !ede.prompts.open.is_empty()));
+        child.kill().unwrap();
+        child.wait().unwrap();
+        while h.with(|ede| !ede.prompts.open.is_empty() || ede.ipc.consent.open.is_some()) {
+            assert!(Instant::now() < deadline, "round {round}: the prompt stayed up after its asker went");
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        // A prompt that ended without a yes keeps the seat busy a moment.
+        std::thread::sleep(ede_compositor::prompts::BUSY_AFTER_NO + Duration::from_millis(500));
     }
-    assert!(h.with(|ede| !ede.prompts.open.is_empty()));
-    child.kill().unwrap();
-    child.wait().unwrap();
-    while h.with(|ede| !ede.prompts.open.is_empty() || ede.ipc.consent.open.is_some()) {
-        assert!(Instant::now() < deadline, "the prompt stayed up after its asker went");
-        std::thread::sleep(Duration::from_millis(50));
-    }
+    // Twice gone: the next asker of that content is refused, no prompt.
+    let third = run(&h, &asks, &app, "", &[], None);
+    assert_eq!(said(&third, "hello"), "Unauthorized", "{:?}", third.lines);
+    assert_eq!(drawn(), 2, "no third prompt");
 }

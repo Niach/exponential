@@ -661,6 +661,111 @@ log filter is fixed in code, and the lock and polkit write no crash dumps:
   such devices answer no press prompt (`[input] writable_devices_as_virtual
   = true` in `/etc/exponential-desktop/control.toml`, off by default).
   Neither the line nor the setting ever applies to the lock or polkit.
+- **Ctrl+Alt+Delete** (#EDE-322, PR C; `crate::arm`,
+  `ede_protocol::prompt::arm_chord`): the compositor keeps the chord,
+  always. Either Delete key (the keypad's too) with either Ctrl and either
+  Alt, with or without Shift or Super: its press and its release reach no
+  client on any path (the person's keyboard, the bindings path, an agent's
+  driven keys, a space's desk), and it is taken before the seat's keyboard
+  records it, so a keyboard bound while it is held is not told of Delete
+  either. Ctrl and Alt themselves still reach the focused app.
+  **The rule for the person: after Ctrl+Alt+Delete, read the line at the
+  top of the screen.** On every chord from a device (never the bindings
+  path or an agent: those do nothing else) the compositor draws one line
+  itself, above everything at the top of the screen, for 4 s (another
+  chord starts it again), and tells the shell (its own connection, nobody
+  else's), which says it to a screen reader:
+  - a sealed prompt holds the keyboard and the device may arm it:
+    "Exponential Desktop prompt armed: " and what it armed, in fixed words
+    (screen sharing request, agent request, use of a saved secret,
+    password for a password file, administrator password). The prompt
+    asks on its own channel (`sealed_armed`) and, until the compositor
+    says yes, takes no answer of any kind: no click, no Tab or Enter, no
+    typed password (Escape still declines or cancels);
+  - which device arms what: a prompt answered by TYPING a secret the person
+    knows (polkit's, a secret prompt's KeePass password) is armed by any
+    keyboard that may type into it, a virtual one too (a remapper such as
+    keyd grabs the real keyboard: its virtual one is the person's only
+    keys). A prompt answered by a PRESS alone (consent, the share chooser,
+    a secret approval) is armed only by a device on a bus or a virtual one
+    root's policy names where the person cannot make devices; a writable
+    device root's policy treats as virtual (`writable_devices_as_virtual`)
+    counts as virtual. A virtual keyboard's chord there draws "Exponential
+    Desktop prompt not armed: this Ctrl+Alt+Delete came from a virtual
+    keyboard";
+  - no sealed prompt holds the keyboard, or Shift or Super was held too:
+    "This is not an Exponential Desktop prompt. Do not type a password
+    here.";
+  - over the session's lock: "Locked by Exponential Desktop", above the
+    lock (the person's monitors only; a capture of a locked session stays
+    black). A full-screen window that only looks like a lock gets the line
+    above.
+
+  The prompts' own pinned footer says "Press Ctrl+Alt+Delete to continue",
+  then, once armed, "Ready: this is Exponential Desktop's own prompt" (a
+  polite live region), and below it, always, that a virtual machine's or a
+  remote desktop's window takes the chord itself and has its own "Send
+  Ctrl+Alt+Delete" (VirtualBox: Input → Keyboard; VNC and RDP viewers:
+  their menu). Honestly: Ctrl and Alt reach clients, so a look-alike can
+  hide its own "Press Ctrl+Alt+Delete" and show "Ready" when the person
+  presses it; only the compositor's line at the top is proof. The positive
+  line lives only while the prompt it names is up and holds the keyboard:
+  the moment it closes or another takes the keyboard, "The Exponential
+  Desktop prompt closed. Do not type a password here." replaces it (4 s
+  from then). A virtual keyboard's chord never draws the plain positive
+  line ("Exponential Desktop prompt armed by a virtual keyboard: …", in
+  red), and never replaces the negative line a real keyboard's chord put
+  up. A real polkit prompt raised by an attacker's own `pkexec` is a real
+  prompt, and the chord arms it correctly: what it authorises is on the
+  prompt (the action, the command line), not in the line at the top.
+  Limits: on a
+  machine where a keyboard's device file is writable by the person's user
+  (a udev `uaccess` rule, e.g. OpenRGB's), any program of theirs can inject
+  a chord that arms like a real one (the press prompts' warning line says
+  such a device is present). The arming rules above (the quiet second, the
+  rested Tabs, the click after a move) still apply on top. The kernel's own
+  Ctrl+Alt+Delete (`ctrl-alt-del.target`) is a text console's: on the
+  graphical session the compositor reads the keyboard, so the chord never
+  reaches it.
+- **Exclusive keyboard** (#EDE-322, PR C): a top or overlay layer takes the
+  keyboard Exclusive (at once, and holds it) only when the compositor made
+  its client: the shell, a sealed prompt, a helper, or a root-owned system
+  desktop entry the person starts from the shell's menu (`launch_entry`,
+  the shell the compositor started alone, known by its connection: the
+  compositor checks the file and every directory above it is root's and
+  writable by nobody else, under `/usr/share/applications`,
+  `/usr/local/share/applications` or the flatpak and snap exports; looks
+  `Exec`'s program up in the system's directories alone, never the
+  person's `PATH`, and checks it is root's the same way; honours
+  `TryExec`; and starts it with the helpers' environment (no `LD_PRELOAD`
+  or other loader and driver paths of the person's) on a Wayland
+  connection it made, as `WAYLAND_SOCKET`. A terminal entry, a D-Bus
+  activatable one, one whose `Exec` runs a shell or an interpreter with
+  arguments (`sh -c`, `env`, `python3 app.py`), or one overridden in
+  `~/.local/share/applications` starts the ordinary way). The interpreter
+  rule is a deny list by program name: `flatpak run`, `java -jar`, `wine`,
+  `gjs`, `electron` and programs that load the person's plugins or
+  configuration are not on it, so "root-owned entry" means the program
+  started is root's, not that it runs only root-owned code. Any other
+  client's Exclusive layer is taken as OnDemand (a click gives it the
+  keyboard; logged once per client, never an error). What that removes is
+  only "holds every key while the person types elsewhere, without a click":
+  a downgraded overlay still gets the keyboard on a click, and a
+  full-screen window is not restricted at all, so a look-alike prompt can
+  still be drawn and typed into; Ctrl+Alt+Delete and its line are the
+  defence. What a launched app starts in turn connects the public socket
+  like any program. Agent spaces have no layer shell. A launcher or
+  screenshot tool the person starts from a key binding of theirs
+  (Cinnamon's custom keybindings in dconf,
+  `~/.config/exponential-desktop/compositor.toml`) or from autostart is
+  started as the person's launch, never on a connection the compositor
+  made (what the person can edit, any program of theirs can edit too): its
+  Exclusive overlay is OnDemand: it gets the keyboard on a click, not as
+  it maps (a window of it still takes the keyboard as it maps, with the
+  launch's token); such a tool started from the shell's menu keeps
+  Exclusive. Neither path
+  reaches a sealed prompt, and only the compositor's own Ctrl+Alt+Delete
+  arms one.
 - **What a screen reader reads on a secret prompt**: an accessibility
   client of the person's user reads the kind of request, the agent
   session's id, the item's and the vault's names, the field, the space,
@@ -1021,7 +1126,7 @@ at a `hello` with the root token:
 | A binary `/etc/exponential-desktop/control.toml` names (root-owned, writable by root only, or it is ignored) | Its principal, no prompt |
 | The root-owned `exponential-ctl` | The sealed consent for every ctl process; Allow = root for that process |
 | The genuine Exponential app: `exp-desktop` whose AppImage carries `usr/share/exponential/binaries.sha256` signed with the updater's minisign key (the build pins it, `EXP_UPDATE_PUBKEY`), its executable and every file it maps executable either root's or in that list, not traced, not started with `LD_PRELOAD`/`LD_AUDIT` (`crate::signed`, checked once per process) | The `computer-use` principal, no prompt |
-| #EDE-327: the CLI's genuine daemon: `exponential` run by the user manager's `exponential-daemon.service` (its cgroup), not traced, not started with `LD_PRELOAD`/`LD_AUDIT`, mapping no code but its own and root's, whose content (read through the process) is this machine's asset line (`exponential-<arch>-unknown-linux-gnu`) of a CLI release's `SHA256SUMS.txt` kept under `<data dir>/cli-release/<version>/` with its minisign signature under the pinned key, trusted comment `repo:Niach/exponential ref:cli-v<version>`, the version at or above eDE's floor (`signed::CLI_FLOOR`, raised when a CLI release closes a hole) | The `computer-use` principal, no prompt, across restarts, logins and updates; unless the person withdrew it in System Settings → Privacy |
+| #EDE-327: the CLI's genuine daemon: `exponential` started by the user manager as the main process of `exponential-daemon.service` (its answers, not the process's: below), not traced, running no code but its own and root's files as they are, whose content (read through the process) is this machine's asset line (`exponential-<arch>-unknown-linux-gnu`) of a CLI release's `SHA256SUMS.txt` kept under `<data dir>/cli-release/<version>/` with its minisign signature under the pinned key, trusted comment `repo:Niach/exponential ref:cli-v<version>`, the version at or above eDE's floor (`signed::CLI_FLOOR`, raised when a CLI release closes a hole) | The `computer-use` principal, no prompt, across restarts, logins and updates; unless the person withdrew it in System Settings → Privacy |
 | An executable named `exp-desktop` or `exponential` (the app inside its AppImage, the CLI) that is not that | The sealed consent, naming its path, pid and who started it (its service, else its parent). Allow = the `computer-use` principal until logout for that content run by that service of the user manager when the process is uninjected and maps no code but its own and root's (a dev daemon's restarts are not asked again); else for that process alone (started by hand, by another program, traced or preloaded: the prompt says so). Never by content alone (before #EDE-327 an Allow let any process of the same file in, preloaded or not) |
 | Anything else | `unauthorized`, logged with its path, no prompt |
 
@@ -1057,16 +1162,51 @@ own file: **a program running as the person can undo it.** A withdraw nobody
 but root undoes is root's `control.toml` (`[control] consent` stays on and
 no `[[allow]]` names the CLI; a later eDE may read a deny list there).
 
+**How it was started counts, not what the process says (review T1-T3).**
+A process's environment is its own memory, its mappings show what it left
+there, and a tracer can come after any check. So the facts about the start
+come from the person's systemd user manager (`user_manager.rs`), found
+through root's record: pid 1 on the system bus names the main process of
+`user@<uid>.service`, and the other end of `/run/user/<uid>/systemd/private`
+(`SO_PEERCRED`) must be that process. Its answers must say: the asking
+process is the unit's main process (`NotifyAccess=none`, no `PIDFile`: it
+stays so); `Type=simple`; one `ExecStart` running the file that was hashed,
+with exactly `daemon --foreground` (and the installer's `--label <name>`); no
+`ExecStartPre`/`ExecStartPost`/`ExecCondition`/`ExecReload`; no other root,
+image, bind mount, credential or working directory; no `EnvironmentFile`;
+and an environment (the manager's own, then the unit's) of allowed names
+only: the login's basics (`HOME` and the XDG base directories at the
+person's defaults; `PATH`, which only chooses which agent programs the daemon
+starts as children: #EXP-2805's door, never code in it), locale names
+(`LOCPATH` is not one), session addresses, whose values must be this
+session's (runtime directory, Wayland and X displays, session bus, desktop),
+and the toolkits' module variables, allowed only while the binary links the
+C and C++ runtimes alone (its `DT_NEEDED`, checked at each examination).
+Every `LD_*`, `GCONV_PATH`, `GLIBC_TUNABLES`, `NSS_*`, `MALLOC_*`, `OPENSSL_*`
+and `EXP_*` (another server, data or config directory) is refused. The
+process itself must run no code that is no file's (an anonymous executable
+mapping; the vDSO aside) and none written over (`Private_Dirty` in a code
+mapping; a debugger's breakpoint or a uprobe counts too). With
+`kernel.yama.ptrace_scope` 0 (or no Yama) any program of the person's may
+attach after the check, so neither the signed app nor the daemon is trusted
+then: each login asks once, and `exponential-compositor doctor` says why.
+The cheap checks (untraced, the code mappings, still its unit's) run again
+at every `hello` and every mint of a trusted process; what fails ends what
+it holds and its next `hello` is asked. A manager that cannot be reached or
+leaves an answer out trusts nothing: the per-login question, as before.
+
+The same facts key a dev build's Allow (its service, this login): a
+process its unit's manager did not start as above is asked about alone.
+
 What this does not stop, said plainly: the permission is the daemon's, and
 anything running as the person can reach the screen through the daemon (its
 agents' tokens in their environment, the account key it reads, its
-`settings.json`), as after any Allow, until #EXP-2805 and the sandbox. And
-the person's programs own the user manager's cgroups and units: one can move
-a genuine release it started into the unit's cgroup, or edit the unit (a
-drop-in with other arguments or another data directory, never another
-binary, a preload or a tracer: those are checked). That buys a genuine,
-uninjected daemon doing what its configuration says, no more than asking
-the real one. An old signed release still counts down to the floor.
+`settings.json`, its data and config directories), as after any Allow, until
+#EXP-2805 and the sandbox. The unit is the person's file
+(`~/.config/systemd/user/exponential-daemon.service`): they may replace it
+wholesale, and it is judged by the same properties, never by where it lies.
+Anyone who can become root (a member of the `docker` group can) is past all
+of it. An old signed release still counts down to the floor.
 
 ```toml
 # /etc/exponential-desktop/control.toml (sudo; a VM or CI machine, or a yes that outlasts the login)

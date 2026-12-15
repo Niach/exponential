@@ -282,7 +282,14 @@ pub fn run(config: Config, config_path: Option<std::path::PathBuf>, autostart: V
             _ if !virtual_admits(state, &event) => {
                 tracing::debug!("an event of a virtual input device was dropped: a sealed prompt is up");
             }
-            _ => state.process_input_event(event),
+            _ => {
+                // #EDE-322 (PR C): Ctrl+Alt+Delete arms from a real
+                // device; a virtual one's only as far as it is trusted
+                // (`crate::arm`, review C1).
+                state.arm.virtual_event = event_sysname(&event).and_then(|s| state.virtual_input.devices.get(&s).map(|d| d.trusted));
+                state.process_input_event(event);
+                state.arm.virtual_event = None;
+            }
         }
     })?;
 
@@ -1208,7 +1215,13 @@ fn virtual_admits(state: &mut Ede, event: &InputEvent<LibinputInputBackend>) -> 
         _ => Class::Other,
     };
     let prompt = state.sealed_prompt_kind();
-    state.virtual_input.admits(&sysname, prompt, class)
+    let admits = state.virtual_input.admits(&sysname, prompt, class);
+    // Review C1: a virtual keyboard's Ctrl+Alt+Delete dropped over a press
+    // prompt (it can never arm one) still says so.
+    if !admits && state.virtual_input.is_chord(&sysname, class) {
+        state.arm_chord_dropped();
+    }
+    admits
 }
 
 /// #EDE-316: the libinput device an input event came from, by sysname.

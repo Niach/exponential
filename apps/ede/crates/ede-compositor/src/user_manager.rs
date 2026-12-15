@@ -1,0 +1,555 @@
+//! #EDE-327 (review T1–T3): the facts about how a service was started, from
+//! the person's systemd user manager, never from the process.
+//!
+//! A process's own `/proc/<pid>/environ` is its memory, its mappings show
+//! what it chose to leave, and a tracer may come after any check. So an
+//! Exponential daemon is trusted only as its user manager started it:
+//!
+//! - The user manager is found through ROOT's record: the system manager
+//!   (pid 1, on the system bus at its fixed path) names the main process of
+//!   `user@<uid>.service`, and the connection to `$XDG_RUNTIME_DIR/systemd/private`
+//!   must have that process at its other end (`SO_PEERCRED`): the
+//!   sockets under `/run/user/<uid>` are the person's to replace.
+//! - The unit's main process is the asking one (the manager started it; a
+//!   process moved into the unit's cgroup, or started by another program,
+//!   is not), with `NotifyAccess=none` and no `PIDFile` (nothing but its end
+//!   makes another process the main one).
+//! - `ExecStart` is one command running the very file whose content was
+//!   hashed; no `ExecStartPre`, `ExecStartPost`, `ExecCondition` or
+//!   `ExecReload`; `Type=simple`; nothing of another root, image, bind
+//!   mount or credential.
+//! - The environment the unit gets (the manager's own, then the unit's
+//!   `Environment=`, `UnsetEnvironment=`; no `EnvironmentFile=`) holds
+//!   only [`allowed`] names; the session's own variables hold the values
+//!   the compositor knows ([`Session`]).
+//!
+//! What cannot be asked, or is not answered, trusts nothing: the caller
+//! falls back to asking the person ([`crate::consent`]).
+
+use std::{
+    collections::BTreeMap,
+    os::{fd::AsRawFd, unix::fs::MetadataExt},
+    path::{Path, PathBuf},
+    time::Duration,
+};
+
+use zbus::zvariant::{OwnedObjectPath, OwnedValue};
+
+/// How long one question to a manager may take.
+const TIMEOUT: Duration = Duration::from_secs(2);
+
+/// The system bus, by its fixed path (never the compositor's environment).
+const SYSTEM_BUS: &str = "unix:path=/run/dbus/system_bus_socket";
+
+/// Where to reach the person's user manager.
+#[derive(Clone, Debug)]
+pub enum Access {
+    /// The real one: root's `user@<uid>.service` and `/run/user/<uid>/systemd/private`.
+    System { uid: u32 },
+    /// A test's: its socket and the process that must serve it (what root's
+    /// record would say).
+    StandIn { socket: PathBuf, manager: u32 },
+}
+
+/// The values of the session's own variables, as the compositor knows them:
+/// a daemon pointed at another bus, display or runtime directory is not
+/// this session's.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Session {
+    pub runtime_dir: Option<String>,
+    pub wayland_display: Option<String>,
+    pub display: Option<String>,
+    pub bus: Option<String>,
+    pub desktop: Option<String>,
+    /// The person's home, from the password database.
+    pub home: Option<String>,
+}
+
+/// One `ExecStart=`-like command.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Command {
+    pub path: String,
+    pub argv: Vec<String>,
+}
+
+/// What a user manager said about a service.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Unit {
+    pub main_pid: u32,
+    pub kind: String,
+    pub notify_access: String,
+    pub pid_file: String,
+    pub exec_start: Vec<Command>,
+    /// `ExecStartPre`, `ExecStartPost`, `ExecCondition`, `ExecReload`: the names of those set.
+    pub extra_commands: Vec<String>,
+    /// Isolation and credential properties that are set (names).
+    pub set_elsewhere: Vec<String>,
+    pub environment: Vec<String>,
+    pub environment_files: Vec<String>,
+    pub unset_environment: Vec<String>,
+    /// The manager's own environment, which every unit gets.
+    pub manager_environment: Vec<String>,
+    pub fragment: String,
+    pub drop_ins: Vec<String>,
+}
+
+/// Asks the person's user manager about `unit` (a `*.service`).
+pub fn unit(access: &Access, unit: &str) -> Result<Unit, String> {
+    let (socket, manager) = match access {
+        Access::System { uid } => (PathBuf::from(format!("/run/user/{uid}/systemd/private")), user_manager_pid(*uid)?),
+        Access::StandIn { socket, manager } => (socket.clone(), *manager),
+    };
+    let stream = std::os::unix::net::UnixStream::connect(&socket).map_err(|e| format!("{}: {e}", socket.display()))?;
+    let peer = peer_pid(&stream)?;
+    if peer != manager {
+        return Err(format!("{} is served by process {peer}, not the user manager ({manager})", socket.display()));
+    }
+    stream.set_read_timeout(Some(TIMEOUT)).ok();
+    #[allow(deprecated)]
+    let conn = zbus::blocking::connection::Builder::unix_stream(stream).p2p().method_timeout(TIMEOUT).build().map_err(|e| format!("the user manager: {e}"))?;
+    let path: OwnedObjectPath = call(&conn, "/org/freedesktop/systemd1", "org.freedesktop.systemd1.Manager", "GetUnit", &(unit,))?;
+    let path = path.as_str();
+    const SERVICE: &str = "org.freedesktop.systemd1.Service";
+    let mut extra_commands = Vec::new();
+    for name in ["ExecStartPre", "ExecStartPost", "ExecCondition", "ExecReload"] {
+        if !commands(&conn, path, name)?.is_empty() {
+            extra_commands.push(name.to_string());
+        }
+    }
+    let mut set_elsewhere = Vec::new();
+    for name in [
+        "RootDirectory",
+        "RootImage",
+        "BindPaths",
+        "BindReadOnlyPaths",
+        "TemporaryFileSystem",
+        "MountImages",
+        "ExtensionImages",
+        "ExtensionDirectories",
+        "LoadCredential",
+        "LoadCredentialEncrypted",
+        "SetCredential",
+        "SetCredentialEncrypted",
+        "ImportCredential",
+        "WorkingDirectory",
+    ] {
+        if is_set(&conn, path, SERVICE, name)? {
+            set_elsewhere.push(name.to_string());
+        }
+    }
+    let environment_files: Vec<(String, bool)> = get(&conn, path, SERVICE, "EnvironmentFiles")?;
+    Ok(Unit {
+        main_pid: get(&conn, path, SERVICE, "MainPID")?,
+        kind: get(&conn, path, SERVICE, "Type")?,
+        notify_access: get(&conn, path, SERVICE, "NotifyAccess")?,
+        pid_file: get(&conn, path, SERVICE, "PIDFile")?,
+        exec_start: commands(&conn, path, "ExecStart")?,
+        extra_commands,
+        set_elsewhere,
+        environment: get(&conn, path, SERVICE, "Environment")?,
+        environment_files: environment_files.into_iter().map(|(f, _)| f).collect(),
+        unset_environment: get(&conn, path, SERVICE, "UnsetEnvironment")?,
+        manager_environment: get(&conn, "/org/freedesktop/systemd1", "org.freedesktop.systemd1.Manager", "Environment")?,
+        fragment: get(&conn, path, "org.freedesktop.systemd1.Unit", "FragmentPath")?,
+        drop_ins: get(&conn, path, "org.freedesktop.systemd1.Unit", "DropInPaths")?,
+    })
+}
+
+/// Root's record of the person's user manager: the main process of
+/// `user@<uid>.service`, as the system manager (pid 1) says.
+fn user_manager_pid(uid: u32) -> Result<u32, String> {
+    let conn = zbus::blocking::connection::Builder::address(SYSTEM_BUS)
+        .and_then(|b| b.method_timeout(TIMEOUT).build())
+        .map_err(|e| format!("the system bus: {e}"))?;
+    let owner: u32 = conn
+        .call_method(Some("org.freedesktop.DBus"), "/org/freedesktop/DBus", Some("org.freedesktop.DBus"), "GetConnectionUnixProcessID", &("org.freedesktop.systemd1",))
+        .and_then(|m| m.body().deserialize())
+        .map_err(|e| format!("the system manager: {e}"))?;
+    if owner != 1 {
+        return Err(format!("org.freedesktop.systemd1 is process {owner}, not the system manager"));
+    }
+    let path: OwnedObjectPath = conn
+        .call_method(Some("org.freedesktop.systemd1"), "/org/freedesktop/systemd1", Some("org.freedesktop.systemd1.Manager"), "GetUnit", &(format!("user@{uid}.service"),))
+        .and_then(|m| m.body().deserialize())
+        .map_err(|e| format!("user@{uid}.service: {e}"))?;
+    let value: OwnedValue = conn
+        .call_method(Some("org.freedesktop.systemd1"), path.as_str(), Some("org.freedesktop.DBus.Properties"), "Get", &("org.freedesktop.systemd1.Service", "MainPID"))
+        .and_then(|m| m.body().deserialize())
+        .map_err(|e| format!("user@{uid}.service: {e}"))?;
+    let pid = u32::try_from(value).map_err(|e| format!("user@{uid}.service's MainPID: {e}"))?;
+    if pid == 0 {
+        return Err(format!("user@{uid}.service runs no manager"));
+    }
+    Ok(pid)
+}
+
+/// The process at the other end of `stream`.
+fn peer_pid(stream: &std::os::unix::net::UnixStream) -> Result<u32, String> {
+    let mut cred: libc::ucred = unsafe { std::mem::zeroed() };
+    let mut len = std::mem::size_of::<libc::ucred>() as libc::socklen_t;
+    // Safety: a valid socket and a buffer of the size given.
+    let rc = unsafe { libc::getsockopt(stream.as_raw_fd(), libc::SOL_SOCKET, libc::SO_PEERCRED, (&mut cred as *mut libc::ucred).cast(), &mut len) };
+    if rc != 0 || cred.pid <= 0 {
+        return Err(format!("the user manager's socket: {}", std::io::Error::last_os_error()));
+    }
+    Ok(cred.pid as u32)
+}
+
+fn call<B, R>(conn: &zbus::blocking::Connection, path: &str, iface: &str, method: &str, body: &B) -> Result<R, String>
+where
+    B: serde::Serialize + zbus::zvariant::DynamicType,
+    R: for<'d> serde::Deserialize<'d> + zbus::zvariant::Type,
+{
+    conn.call_method(None::<&str>, path, Some(iface), method, body).and_then(|m| m.body().deserialize()).map_err(|e| format!("{method}: {e}"))
+}
+
+fn value(conn: &zbus::blocking::Connection, path: &str, iface: &str, name: &str) -> Result<OwnedValue, zbus::Error> {
+    conn.call_method(None::<&str>, path, Some("org.freedesktop.DBus.Properties"), "Get", &(iface, name)).and_then(|m| m.body().deserialize())
+}
+
+fn get<T>(conn: &zbus::blocking::Connection, path: &str, iface: &str, name: &str) -> Result<T, String>
+where
+    T: TryFrom<OwnedValue>,
+    T::Error: std::fmt::Display,
+{
+    let v = value(conn, path, iface, name).map_err(|e| format!("{name}: {e}"))?;
+    T::try_from(v).map_err(|e| format!("{name}: {e}"))
+}
+
+/// Whether property `name` holds anything (a string, an array); one this
+/// systemd does not know cannot be set.
+fn is_set(conn: &zbus::blocking::Connection, path: &str, iface: &str, name: &str) -> Result<bool, String> {
+    use zbus::zvariant::Value;
+    match value(conn, path, iface, name) {
+        Ok(v) => Ok(match &*v {
+            Value::Str(s) => !s.is_empty(),
+            Value::Array(a) => !a.is_empty(),
+            Value::Bool(b) => *b,
+            _ => true,
+        }),
+        Err(zbus::Error::MethodError(name_, _, _)) if name_.as_str() == "org.freedesktop.DBus.Error.UnknownProperty" || name_.as_str() == "org.freedesktop.DBus.Error.InvalidArgs" => Ok(false),
+        Err(e) => Err(format!("{name}: {e}")),
+    }
+}
+
+type ExecTuple = (String, Vec<String>, bool, u64, u64, u64, u64, u32, i32, i32);
+
+fn commands(conn: &zbus::blocking::Connection, path: &str, name: &str) -> Result<Vec<Command>, String> {
+    let v = value(conn, path, "org.freedesktop.systemd1.Service", name).map_err(|e| format!("{name}: {e}"))?;
+    let list: Vec<ExecTuple> = Vec::try_from(v).map_err(|e| format!("{name}: {e}"))?;
+    Ok(list.into_iter().map(|(path, argv, ..)| Command { path, argv }).collect())
+}
+
+/// The variables a trusted daemon's environment may hold, by name, and why
+/// each cannot load code into it. Everything else (every `LD_*`,
+/// `GCONV_PATH`, `GLIBC_TUNABLES`, `LOCPATH`, `NSS_*`, `MALLOC_*`,
+/// `OPENSSL_*`, every `EXP_*`: the daemon's data dir, server and config) is
+/// refused.
+pub fn allowed(name: &str) -> bool {
+    // The login's basics; `PATH` only chooses which programs the daemon
+    // starts as children (the agents' door, #EXP-2805), never code in it.
+    const BASICS: &[&str] = &["HOME", "USER", "LOGNAME", "SHELL", "PWD", "SHLVL", "_", "LANG", "LANGUAGE", "TZ", "PATH", "TERM", "COLORTERM"];
+    // Session plumbing: addresses and names, no code.
+    const SESSION: &[&str] = &[
+        "XAUTHORITY",
+        "DESKTOP_SESSION",
+        "GDMSESSION",
+        "GDM_LANG",
+        "GNOME_DESKTOP_SESSION_ID",
+        "SESSION_MANAGER",
+        "SSH_AUTH_SOCK",
+        "GPG_AGENT_INFO",
+        "GSM_SKIP_SSH_AGENT_WORKAROUND",
+        "XCURSOR_THEME",
+        "XCURSOR_SIZE",
+        "XMODIFIERS",
+        "ZEITGEIST_DATA_PATH",
+        // eDE's own (ede-session exports them): names, no code.
+        "EDE_ICON_THEME",
+        "EDE_HELPERS_SPAWNED",
+        "EDE_SAFE_MODE",
+        // ede-session's toolkit hints: which backend a toolkit picks.
+        "MOZ_ENABLE_WAYLAND",
+        "QT_QPA_PLATFORM",
+        "ELECTRON_OZONE_PLATFORM_HINT",
+        "_JAVA_AWT_WM_NONREPARENTING",
+    ];
+    // A toolkit's modules: they load code into GTK, Qt or Clutter alone,
+    // and the daemon links none ([`TOOLKIT`], checked by [`links_only_system_libraries`]).
+    if TOOLKIT.contains(&name) {
+        return true;
+    }
+    if BASICS.contains(&name) || SESSION.contains(&name) || SESSION_VALUES.contains(&name) {
+        return true;
+    }
+    // Locale names (`LOCPATH`, where locales are loaded from, is not one);
+    // the XDG session's names and directories (the base directories are
+    // held to the person's home, [`judge`]).
+    name.strip_prefix("LC_").is_some_and(|rest| !rest.is_empty() && rest.bytes().all(|b| b.is_ascii_uppercase()))
+        || name.strip_prefix("IM_CONFIG_").is_some_and(|rest| !rest.is_empty())
+        || name.starts_with("XDG_")
+}
+
+/// The toolkits' variables [`allowed`] lets through for a binary that
+/// links no toolkit.
+pub const TOOLKIT: &[&str] = &["GTK_MODULES", "GTK3_MODULES", "GTK_IM_MODULE", "QT_IM_MODULE", "QT_IM_MODULES", "QT_ACCESSIBILITY", "QT_QPA_PLATFORMTHEME", "QTWEBENGINE_DICTIONARIES_PATH", "CLUTTER_IM_MODULE"];
+
+/// The session's own variables, held to the compositor's values.
+const SESSION_VALUES: &[&str] = &["XDG_RUNTIME_DIR", "WAYLAND_DISPLAY", "DISPLAY", "DBUS_SESSION_BUS_ADDRESS", "XDG_SESSION_TYPE", "XDG_CURRENT_DESKTOP"];
+
+/// The libraries a binary may link for the toolkit variables to load
+/// nothing into it: the C and C++ runtimes.
+pub const SYSTEM_LIBRARIES: &[&str] = &["libc.so.6", "libm.so.6", "libgcc_s.so.1", "libstdc++.so.6", "libpthread.so.0", "libdl.so.2", "librt.so.1", "ld-linux-x86-64.so.2", "ld-linux-aarch64.so.1"];
+
+/// The environment the unit's process got: the manager's, then the
+/// unit's, minus what it unsets.
+pub fn environment(unit: &Unit) -> BTreeMap<String, String> {
+    let mut env = BTreeMap::new();
+    for entry in unit.manager_environment.iter().chain(&unit.environment) {
+        if let Some((k, v)) = entry.split_once('=') {
+            env.insert(k.to_string(), v.to_string());
+        }
+    }
+    for entry in &unit.unset_environment {
+        match entry.split_once('=') {
+            Some((k, v)) => {
+                if env.get(k).is_some_and(|now| now == v) {
+                    env.remove(k);
+                }
+            }
+            None => {
+                env.remove(entry.as_str());
+            }
+        }
+    }
+    env
+}
+
+/// What the daemon's arguments may be: `daemon --foreground`, with the
+/// installer's `--label <text>` (the device's shown name).
+pub fn cli_arguments(args: &[String]) -> bool {
+    match args {
+        [d, f] => d == "daemon" && f == "--foreground",
+        [d, f, l, _] => d == "daemon" && f == "--foreground" && l == "--label",
+        _ => false,
+    }
+}
+
+/// Whether `unit` started process `pid` running file `exe` (device,
+/// inode) the way a trusted daemon is started, in `session`; `cli` holds
+/// its arguments to the CLI's ([`cli_arguments`]); `needed` = the
+/// binary's `DT_NEEDED` list. Why not, otherwise.
+pub fn judge(unit: &Unit, pid: u32, exe: (u64, u64), needed: &[String], session: &Session, cli: bool) -> Result<(), String> {
+    if unit.main_pid != pid {
+        return Err(format!("it is not its unit's main process (that is {})", unit.main_pid));
+    }
+    if unit.notify_access != "none" || !unit.pid_file.is_empty() {
+        return Err(format!("another process may become its unit's main one (NotifyAccess={}, PIDFile={})", unit.notify_access, unit.pid_file));
+    }
+    if unit.kind != "simple" {
+        return Err(format!("its unit is Type={}, not simple", unit.kind));
+    }
+    let [command] = unit.exec_start.as_slice() else { return Err(format!("its unit has {} ExecStart commands", unit.exec_start.len())) };
+    let file = std::fs::metadata(&command.path).map_err(|e| format!("{}: {e}", command.path))?;
+    if (file.dev(), file.ino()) != exe {
+        return Err(format!("its unit runs {}, not the file it runs", command.path));
+    }
+    if command.argv.first() != Some(&command.path) {
+        return Err("its unit names it otherwise".into());
+    }
+    if cli && !cli_arguments(&command.argv[1..]) {
+        return Err(format!("its unit starts it with {:?}, not `daemon --foreground`", &command.argv[1..]));
+    }
+    if !unit.extra_commands.is_empty() {
+        return Err(format!("its unit also runs {}", unit.extra_commands.join(", ")));
+    }
+    if !unit.set_elsewhere.is_empty() {
+        return Err(format!("its unit sets {}", unit.set_elsewhere.join(", ")));
+    }
+    if !unit.environment_files.is_empty() {
+        return Err("its unit reads an EnvironmentFile".into());
+    }
+    let env = environment(unit);
+    let refused: Vec<&str> = env.keys().map(String::as_str).filter(|k| !allowed(k)).collect();
+    if !refused.is_empty() {
+        return Err(format!("its environment holds {}", refused.join(", ")));
+    }
+    if env.keys().any(|k| TOOLKIT.contains(&k.as_str())) && !needed.iter().all(|lib| SYSTEM_LIBRARIES.contains(&lib.as_str())) {
+        return Err(format!("it links {} and its environment names a toolkit's modules", needed.join(", ")));
+    }
+    let expect = |name: &str| -> Option<String> {
+        match name {
+            "XDG_RUNTIME_DIR" => session.runtime_dir.clone(),
+            "WAYLAND_DISPLAY" => session.wayland_display.clone(),
+            "DISPLAY" => session.display.clone(),
+            "DBUS_SESSION_BUS_ADDRESS" => session.bus.clone(),
+            "XDG_SESSION_TYPE" => Some("wayland".into()),
+            "XDG_CURRENT_DESKTOP" => session.desktop.clone(),
+            _ => None,
+        }
+    };
+    for name in SESSION_VALUES {
+        if let Some(value) = env.get(*name) {
+            if expect(name).as_deref() != Some(value.as_str()) {
+                return Err(format!("its {name} is not this session's"));
+            }
+        }
+    }
+    // Its home and base directories are the person's own defaults.
+    if let Some(home) = &session.home {
+        if env.get("HOME").is_some_and(|h| h != home) {
+            return Err("its HOME is not the person's".into());
+        }
+        for (name, default) in [("XDG_CONFIG_HOME", ".config"), ("XDG_DATA_HOME", ".local/share"), ("XDG_STATE_HOME", ".local/state"), ("XDG_CACHE_HOME", ".cache")] {
+            if env.get(name).is_some_and(|v| Path::new(v) != Path::new(home).join(default)) {
+                return Err(format!("its {name} is not the person's default"));
+            }
+        }
+    } else if ["HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME"].iter().any(|n| env.contains_key(*n)) {
+        return Err("the person's home is unknown".into());
+    }
+    Ok(())
+}
+
+/// The person's home (the password database).
+pub fn home_of(uid: u32) -> Option<String> {
+    let mut buf = vec![0u8; 16 * 1024];
+    let mut pwd: libc::passwd = unsafe { std::mem::zeroed() };
+    let mut found: *mut libc::passwd = std::ptr::null_mut();
+    // Safety: every pointer is to a live buffer of the size given.
+    let rc = unsafe { libc::getpwuid_r(uid, &mut pwd, buf.as_mut_ptr().cast(), buf.len(), &mut found) };
+    if rc != 0 || found.is_null() || pwd.pw_dir.is_null() {
+        return None;
+    }
+    // Safety: getpwuid_r filled pw_dir with a C string in buf.
+    Some(unsafe { std::ffi::CStr::from_ptr(pwd.pw_dir) }.to_string_lossy().into_owned())
+}
+
+/// The `DT_NEEDED` libraries of the ELF file `bytes` (64-bit, little-endian).
+pub fn needed(bytes: &[u8]) -> Result<Vec<String>, String> {
+    let u16_at = |o: usize| bytes.get(o..o + 2).map(|b| u16::from_le_bytes([b[0], b[1]]));
+    let u64_at = |o: usize| bytes.get(o..o + 8).map(|b| u64::from_le_bytes(b.try_into().unwrap()));
+    let u32_at = |o: usize| bytes.get(o..o + 4).map(|b| u32::from_le_bytes(b.try_into().unwrap()));
+    if bytes.get(..6) != Some(&[0x7f, b'E', b'L', b'F', 2, 1][..]) {
+        return Err("not a 64-bit little-endian ELF file".into());
+    }
+    let bad = || "a malformed ELF file".to_string();
+    let phoff = u64_at(0x20).ok_or_else(bad)? as usize;
+    let phentsize = u16_at(0x36).ok_or_else(bad)? as usize;
+    let phnum = u16_at(0x38).ok_or_else(bad)? as usize;
+    let mut loads = Vec::new();
+    let mut dynamic = None;
+    for i in 0..phnum.min(256) {
+        let at = phoff + i * phentsize;
+        let kind = u32_at(at).ok_or_else(bad)?;
+        let offset = u64_at(at + 8).ok_or_else(bad)?;
+        let vaddr = u64_at(at + 16).ok_or_else(bad)?;
+        let filesz = u64_at(at + 32).ok_or_else(bad)?;
+        match kind {
+            1 => loads.push((vaddr, offset, filesz)),
+            2 => dynamic = Some((offset as usize, filesz as usize)),
+            _ => {}
+        }
+    }
+    let Some((dyn_off, dyn_size)) = dynamic else { return Ok(Vec::new()) };
+    let mut strtab = None;
+    let mut wanted = Vec::new();
+    for i in 0..dyn_size / 16 {
+        let tag = u64_at(dyn_off + i * 16).ok_or_else(bad)?;
+        let val = u64_at(dyn_off + i * 16 + 8).ok_or_else(bad)?;
+        match tag {
+            0 => break,
+            1 => wanted.push(val as usize),
+            5 => strtab = Some(val),
+            _ => {}
+        }
+    }
+    let strtab = strtab.ok_or_else(bad)?;
+    let base = loads.iter().find(|(v, _, s)| strtab >= *v && strtab < v + s).map(|(v, o, _)| (strtab - v + o) as usize).ok_or_else(bad)?;
+    wanted
+        .into_iter()
+        .map(|off| {
+            let start = base + off;
+            let end = bytes.get(start..).and_then(|b| b.iter().position(|c| *c == 0)).ok_or_else(bad)?;
+            Ok(String::from_utf8_lossy(&bytes[start..start + end]).into_owned())
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn unit_running(exe: &Path, pid: u32, args: &[&str]) -> Unit {
+        let path = exe.to_string_lossy().into_owned();
+        let mut argv = vec![path.clone()];
+        argv.extend(args.iter().map(|a| a.to_string()));
+        Unit {
+            main_pid: pid,
+            kind: "simple".into(),
+            notify_access: "none".into(),
+            exec_start: vec![Command { path, argv }],
+            manager_environment: vec!["HOME=/home/p".into(), "PATH=/usr/bin".into(), "GTK_MODULES=gail".into(), "LANG=de_AT.UTF-8".into(), "LC_TIME=de_AT.UTF-8".into()],
+            environment: vec!["XDG_RUNTIME_DIR=/run/user/1000".into(), "WAYLAND_DISPLAY=wayland-1".into(), "DISPLAY=:0".into(), "XDG_SESSION_TYPE=wayland".into()],
+            ..Unit::default()
+        }
+    }
+
+    fn session() -> Session {
+        Session { runtime_dir: Some("/run/user/1000".into()), wayland_display: Some("wayland-1".into()), display: Some(":0".into()), bus: None, desktop: Some("Exponential".into()), home: Some("/home/p".into()) }
+    }
+
+    #[test]
+    fn the_shipped_unit_is_trusted_and_each_change_is_not() {
+        let exe = std::env::current_exe().unwrap();
+        let m = std::fs::metadata(&exe).unwrap();
+        let id = (m.dev(), m.ino());
+        let libc = vec!["libc.so.6".to_string()];
+        let good = unit_running(&exe, 42, &["daemon", "--foreground"]);
+        assert_eq!(judge(&good, 42, id, &libc, &session(), true), Ok(()));
+        let labelled = unit_running(&exe, 42, &["daemon", "--foreground", "--label", "mint"]);
+        assert_eq!(judge(&labelled, 42, id, &libc, &session(), true), Ok(()));
+        let refused = |change: &dyn Fn(&mut Unit), what: &str| {
+            let mut u = good.clone();
+            change(&mut u);
+            assert!(judge(&u, 42, id, &libc, &session(), true).is_err(), "{what}");
+        };
+        refused(&|u| u.main_pid = 41, "moved into the cgroup, or started by another program");
+        refused(&|u| u.notify_access = "all".into(), "NotifyAccess");
+        refused(&|u| u.pid_file = "/tmp/pid".into(), "PIDFile");
+        refused(&|u| u.kind = "forking".into(), "Type");
+        refused(&|u| u.exec_start[0].argv.push("--data-dir=/tmp/x".into()), "another data dir");
+        refused(&|u| u.exec_start[0].argv = vec![u.exec_start[0].path.clone(), "daemon".into()], "not --foreground");
+        refused(&|u| u.exec_start[0].path = "/bin/sh".into(), "another file");
+        refused(&|u| u.exec_start.push(u.exec_start[0].clone()), "two commands");
+        refused(&|u| u.extra_commands = vec!["ExecStartPre".into()], "ExecStartPre");
+        refused(&|u| u.set_elsewhere = vec!["BindPaths".into()], "BindPaths");
+        refused(&|u| u.environment_files = vec!["/home/p/env".into()], "EnvironmentFile");
+        for var in ["LD_PRELOAD=/tmp/x.so", "LD_LIBRARY_PATH=/tmp", "LD_AUDIT=/tmp/a.so", "GCONV_PATH=/tmp", "GLIBC_TUNABLES=x", "LOCPATH=/tmp", "EXP_SERVER=https://elsewhere", "EXP_DATA_DIR=/tmp", "OPENSSL_CONF=/tmp/c", "PYTHONPATH=/tmp", "NSS_X=1", "MALLOC_ARENA_MAX=1"] {
+            refused(&|u| u.environment.push(var.into()), var);
+            refused(&|u| u.manager_environment.push(var.into()), var);
+        }
+        refused(&|u| u.environment.push("WAYLAND_DISPLAY=wayland-9".into()), "another display");
+        refused(&|u| u.environment.push("DBUS_SESSION_BUS_ADDRESS=unix:path=/tmp/bus".into()), "another bus");
+        refused(&|u| u.environment.push("XDG_CONFIG_HOME=/tmp/cfg".into()), "another config dir");
+        refused(&|u| u.environment.push("HOME=/tmp".into()), "another home");
+        let mut gone = good.clone();
+        gone.unset_environment = vec!["GTK_MODULES".into()];
+        gone.environment.push("XDG_CONFIG_HOME=/home/p/.config".into());
+        assert_eq!(judge(&gone, 42, id, &libc, &session(), true), Ok(()));
+        // A toolkit's modules for a binary that links a toolkit.
+        assert!(judge(&good, 42, id, &["libgtk-3.so.0".into()], &session(), true).is_err());
+        // Not the CLI: its own arguments.
+        let dev = unit_running(&exe, 42, &["serve", "--port", "1"]);
+        assert_eq!(judge(&dev, 42, id, &libc, &session(), false), Ok(()));
+        assert!(judge(&dev, 42, id, &libc, &session(), true).is_err());
+    }
+
+    #[test]
+    fn the_test_binary_links_the_c_runtime_alone() {
+        let me = std::fs::read(std::env::current_exe().unwrap()).unwrap();
+        let libs = needed(&me).unwrap();
+        assert!(libs.iter().any(|l| l == "libc.so.6"), "{libs:?}");
+        assert!(needed(b"#!/bin/sh\n").is_err());
+    }
+}

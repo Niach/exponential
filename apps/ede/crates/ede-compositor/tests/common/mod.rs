@@ -6,6 +6,7 @@
 pub mod a11y;
 pub mod prompt;
 pub mod space;
+pub mod user_manager;
 
 use std::{io::Write, os::fd::AsFd, os::unix::net::UnixStream};
 
@@ -85,6 +86,8 @@ pub struct Client {
     /// The keys it was told were let go, and how often it was sent a keymap.
     pub key_releases: Vec<u32>,
     pub keymaps: u32,
+    /// The keys held of every `enter` (evdev codes).
+    pub enter_keys: Vec<Vec<u32>>,
     /// The depressed modifiers of every `modifiers` event (Shift = 1).
     pub modifiers: Vec<u32>,
     /// What our pointer heard: enters, motions, and each button with its state.
@@ -686,7 +689,10 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for Client {
                 state.keymap = Some((format as u32, fd, size));
             }
             wl_keyboard::Event::Key { key, state: WEnum::Value(wl_keyboard::KeyState::Released), .. } => state.key_releases.push(key),
-            wl_keyboard::Event::Enter { surface, .. } => state.keyboard_focus = Some(surface),
+            wl_keyboard::Event::Enter { surface, keys, .. } => {
+                state.enter_keys.push(keys.chunks_exact(4).map(|k| u32::from_ne_bytes([k[0], k[1], k[2], k[3]])).collect());
+                state.keyboard_focus = Some(surface);
+            }
             wl_keyboard::Event::Leave { .. } => state.keyboard_focus = None,
             wl_keyboard::Event::Key { key, state: WEnum::Value(wl_keyboard::KeyState::Pressed), .. } => {
                 state.keys.push(key);
