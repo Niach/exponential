@@ -9,6 +9,12 @@ publish = false
 [dependencies]
 serde.workspace = true
 serde_json = "1"
+# Ticket and grant ids, nonces (already in this graph).
+getrandom = "0.2"
+# `O_NOFOLLOW` for the log and the stores (already in this graph).
+libc = "0.2"
+# Unicode general categories for what the prompt may show (already in this graph).
+unicode-general-category = "1"
 # The backup's verification (already in this graph through smithay's deps).
 sha2 = "0.10"
 # A value's bytes are zeroed when it drops (already in this graph).
@@ -22,6 +28,9 @@ base64 = { version = "0.22", optional = true }
 [features]
 default = ["keepassxc"]
 keepassxc = ["dep:crypto_box", "dep:base64", "serde_json/raw_value"]
+# `policy::testing`: proofs and cleared uses for this crate's own tests only.
+test-seam = []
 
 [dev-dependencies]
 tempfile = "3"
+ede-secrets = { path = ".", features = ["test-seam"] }

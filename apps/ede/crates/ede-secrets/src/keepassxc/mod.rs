@@ -59,8 +59,8 @@
 //!   KeePassXC's own confirmation dialog** (its default button is Cancel;
 //!   "always allow access" does not cover it). An error KeePassXC puts
 //!   inside the answer (`{"response": {"errorCode": …}}`) never reaches the
-//!   sink: 15 = no credential matched, 22 = the person cancelled
-//!   ([`REASON_CANCELLED`]).
+//!   sink: 15 = no credential matched (`NotFound`), 22 = the person
+//!   cancelled (`Backend(Refused)`).
 //! - A locked database answers error 1 and hides which database is in
 //!   front (a click on a locked tab cannot be seen). Only when one database
 //!   is associated is that [`BackendState::Locked`]; with more, every
@@ -94,9 +94,15 @@ pub use session::{increment_nonce, Entropy, OsEntropy, NONCE_LEN};
 pub use transport::UnixSocket;
 pub use transport::{first_message, Transport, MAX_MESSAGE};
 
-use crate::adapter::{Adapter, AdapterError, AdapterInfo, BackendId, BackendKind, BackendState, Capabilities, Capability, Field, ItemId, ItemKind, ItemMeta, Secret, Signature, Sink, UseOp, ValueChannel};
+use crate::adapter::{Adapter, AdapterError, AdapterInfo, Attention, BackendFailure, BackendId, BackendKind, BackendState, Capabilities, Capability, Field, Handover, ItemId, ItemKind, ItemMeta, Secret, Signature, Sink, UseOp, ValueChannel};
+use crate::policy::ClearedAction;
 use messages::*;
 use session::{Fail, Plain, Session};
+
+// `NeedsAttention` carries a closed [`Attention`] and `Backend` a closed
+// [`BackendFailure`] (#EDE-316, no text a backend could put a value into):
+// these texts no longer travel with a state or an error; the Keys window
+// may show them as hints for the matching `Attention`.
 
 /// The setting a list needs, by its name in KeePassXC.
 pub const LIST_SETTING: &str = "Allow limited access to all entries";
@@ -378,32 +384,28 @@ fn host(url: &str) -> Option<String> {
 /// `locked_is_ours`: whether a lock answer means this backend is locked
 /// ([`Inner::locked_is`]) or only that another database in front is.
 fn error(fail: Fail, id: Option<&ItemId>, locked_is_ours: bool) -> AdapterError {
-    let attention = |reason: &str| AdapterError::Unavailable(BackendState::NeedsAttention { reason: reason.into() });
+    let attention = |reason: Attention| AdapterError::Unavailable(BackendState::NeedsAttention { reason });
     match fail {
         Fail::NotRunning => AdapterError::Unavailable(BackendState::NotRunning),
         Fail::Answer(1) if locked_is_ours => AdapterError::Unavailable(BackendState::Locked),
-        Fail::Answer(1) => attention(REASON_FRONT_LOCKED),
-        Fail::Answer(8) => attention(REASON_REFUSED),
+        Fail::Answer(1) => attention(Attention::Other),
+        Fail::Answer(8) => attention(Attention::Association),
         Fail::Answer(15) | Fail::NotFound => match id {
             Some(id) => AdapterError::NotFound(id.clone()),
-            None => AdapterError::Backend("KeePassXC found no such entry".into()),
+            None => AdapterError::Backend(BackendFailure::Failed),
         },
-        Fail::NoAssociation => attention(REASON_NOT_ASSOCIATED),
-        Fail::ActiveUnknown => attention(REASON_ACTIVE_UNKNOWN),
-        Fail::Inactive => attention(REASON_INACTIVE),
+        Fail::NoAssociation => attention(Attention::Association),
+        Fail::ActiveUnknown => attention(Attention::Other),
+        Fail::Inactive => attention(Attention::Other),
         Fail::ListOff | Fail::ListTooOld => AdapterError::Unsupported(Capability::List),
-        Fail::NotFoundInactive => AdapterError::Backend(REASON_NOT_FOUND_INACTIVE.into()),
-        Fail::Unknown => AdapterError::Backend(REASON_UNKNOWN.into()),
-        Fail::Cancelled => AdapterError::Backend(REASON_CANCELLED.into()),
-        Fail::Ambiguous => AdapterError::Backend(REASON_AMBIGUOUS.into()),
-        Fail::NoUrl => AdapterError::Backend(REASON_NO_URL.into()),
-        Fail::NoTotp => AdapterError::Backend(REASON_NO_TOTP.into()),
+        // `Backend` is a closed list: the REASON_* texts stay out of errors.
+        Fail::NotFoundInactive | Fail::NoTotp => AdapterError::Backend(BackendFailure::Failed),
+        Fail::Unknown | Fail::Cancelled | Fail::Ambiguous | Fail::NoUrl => AdapterError::Backend(BackendFailure::Refused),
         Fail::Sink(e) => AdapterError::Sink(e),
-        Fail::BadRequest(t) | Fail::Protocol(t) => AdapterError::Backend(t.into()),
-        Fail::Io(kind) => AdapterError::Backend(format!("KeePassXC's socket failed: {kind}")),
-        Fail::Answer(code) => AdapterError::Backend(format!("KeePassXC answered error {code}")),
-        Fail::Store(e) => AdapterError::Backend(format!("the association store failed: {e}")),
-        Fail::AlreadyAssociated(other) => AdapterError::Backend(format!("this database is already connected as {other}")),
+        Fail::BadRequest(_) | Fail::Protocol(_) => AdapterError::Backend(BackendFailure::Protocol),
+        Fail::Io(std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock) => AdapterError::Backend(BackendFailure::TimedOut),
+        Fail::Io(_) | Fail::Answer(_) | Fail::Store(_) => AdapterError::Backend(BackendFailure::Failed),
+        Fail::AlreadyAssociated(_) => AdapterError::Backend(BackendFailure::Refused),
     }
 }
 
@@ -488,27 +490,27 @@ impl Adapter for KeepassAdapter {
     fn state(&self) -> BackendState {
         let mut inner = self.connection.lock();
         let associated = inner.association(&self.backend).is_ok();
-        let attention = |reason: &str| BackendState::NeedsAttention { reason: reason.into() };
+        let attention = |reason: Attention| BackendState::NeedsAttention { reason };
         inner.confirmed = None;
         let active = inner.run(|i| i.confirm());
         match active {
             Err(Fail::NotRunning) => BackendState::NotRunning,
             Err(Fail::Answer(1)) if inner.locked_is(&self.backend) => BackendState::Locked,
-            Err(Fail::Answer(1)) => attention(REASON_FRONT_LOCKED),
-            _ if !associated => attention(REASON_NOT_ASSOCIATED),
-            Ok(active) if active != self.backend => attention(REASON_INACTIVE),
+            Err(Fail::Answer(1)) => attention(Attention::Other),
+            _ if !associated => attention(Attention::Association),
+            Ok(active) if active != self.backend => attention(Attention::Other),
             Ok(_) => {
                 let _ = inner.run(|i| i.entries().map(drop));
                 match inner.list {
                     Some(ListAccess::Allowed) => BackendState::Open,
-                    Some(ListAccess::Off) => attention(REASON_LIST_SETTING),
-                    Some(ListAccess::TooOld) => attention(REASON_LIST_VERSION),
-                    None => attention("KeePassXC did not answer the list"),
+                    Some(ListAccess::Off) => attention(Attention::Setting),
+                    Some(ListAccess::TooOld) => attention(Attention::Version),
+                    None => attention(Attention::Other),
                 }
             }
             Err(fail) => match error(fail, None, false) {
                 AdapterError::Unavailable(state) => state,
-                other => attention(&other.to_string()),
+                _ => attention(Attention::Other),
             },
         }
     }
@@ -519,7 +521,15 @@ impl Adapter for KeepassAdapter {
         out.map_err(|f| error(f, None, inner.locked_is(&self.backend)))
     }
 
-    fn use_item(&self, id: &ItemId, op: &UseOp, sink: &mut dyn Sink) -> Result<(), AdapterError> {
+    /// #EDE-316 (#237): only a redeemed use of this backend's own item.
+    fn use_item(&self, handover: Handover, sink: &mut dyn Sink) -> Result<(), AdapterError> {
+        if *handover.backend() != self.backend {
+            return Err(AdapterError::NotFound(handover.item().clone()));
+        }
+        let ClearedAction::Use(op) = handover.action() else {
+            return Err(AdapterError::Unsupported(Capability::Sign));
+        };
+        let id = handover.item();
         let mut inner = self.connection.lock();
         let out = match op {
             UseOp::Login => inner.run(|i| i.use_login(&self.backend, id, sink)),
@@ -529,7 +539,7 @@ impl Adapter for KeepassAdapter {
         out.map_err(|f| error(f, Some(id), inner.locked_is(&self.backend)))
     }
 
-    fn sign(&self, _: &ItemId, _: &[u8]) -> Result<Signature, AdapterError> {
+    fn sign(&self, _: Handover) -> Result<Signature, AdapterError> {
         Err(AdapterError::Unsupported(Capability::Sign))
     }
 }

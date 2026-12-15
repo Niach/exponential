@@ -1099,10 +1099,14 @@ version = "0.2.32"
 dependencies = [
  "base64 0.22.1",
  "crypto_box",
+ "ede-secrets",
+ "getrandom 0.2.17",
+ "libc",
  "serde",
  "serde_json",
  "sha2 0.10.9",
  "tempfile",
+ "unicode-general-category",
  "zeroize",
 ]
 

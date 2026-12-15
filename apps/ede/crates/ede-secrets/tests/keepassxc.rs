@@ -14,7 +14,20 @@ use std::{
 use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
 use crypto_box::{aead::Aead, Nonce, PublicKey, SalsaBox, SecretKey};
 use ede_secrets::{adapter::*, keepassxc::*};
+use ede_secrets::policy::{testing, ClearedAction, Destination, ItemRef};
 use serde_json::{json, Value};
+
+/// #EDE-316 (#237): an adapter call needs a `Handover`; these tests drive
+/// the adapter below the policy and the registry, through the crate's test
+/// seam.
+fn use_on<A: Adapter + ?Sized>(adapter: &A, item: &ItemId, op: &UseOp, sink: &mut dyn Sink) -> Result<(), AdapterError> {
+    let handover = testing::handover(testing::person(), ItemRef { backend: adapter.info().backend, id: item.clone() }, ClearedAction::Use(op.clone()), Destination::Pipe);
+    adapter.use_item(handover, sink)
+}
+
+fn sign_on<A: Adapter + ?Sized>(adapter: &A, item: &ItemId, data: &[u8]) -> Result<Signature, AdapterError> {
+    adapter.sign(testing::handover(testing::person(), ItemRef { backend: adapter.info().backend, id: item.clone() }, ClearedAction::Sign(data.to_vec()), Destination::Pipe))
+}
 
 // ---- the fixture: every byte ----------------------------------------------
 
@@ -60,6 +73,9 @@ fn fixture() -> Value {
 struct Collect(Vec<(Field, Secret)>);
 
 impl Sink for Collect {
+    fn destination(&self) -> Destination {
+        Destination::Pipe
+    }
     fn accept(&mut self, field: Field, value: Secret) -> Result<(), SinkError> {
         self.0.push((field, value));
         Ok(())
@@ -87,8 +103,8 @@ fn the_fixture_pins_every_byte() {
 
     let login = ItemId(f["login"].as_str().unwrap().into());
     let mut sink = Collect(Vec::new());
-    adapter.use_item(&login, &UseOp::Login, &mut sink).unwrap();
-    adapter.use_item(&login, &UseOp::Totp, &mut sink).unwrap();
+    use_on(&adapter, &login, &UseOp::Login, &mut sink).unwrap();
+    use_on(&adapter, &login, &UseOp::Totp, &mut sink).unwrap();
     assert_eq!(sink.0.len(), 2);
     assert_eq!((sink.0[0].0, sink.0[0].1.expose()), (Field::Password, &b"fake-1"[..]));
     assert_eq!((sink.0[1].0, sink.0[1].1.expose()), (Field::TotpCode, &b"fake-2"[..]));
@@ -406,8 +422,15 @@ impl Transport for Fake {
     }
 }
 
+/// The closed [`Attention`] each display hint stands for (#237).
 fn attention(reason: &str) -> BackendState {
-    BackendState::NeedsAttention { reason: reason.into() }
+    let reason = match reason {
+        REASON_NOT_ASSOCIATED | REASON_REFUSED => Attention::Association,
+        REASON_LIST_SETTING => Attention::Setting,
+        REASON_LIST_VERSION => Attention::Version,
+        _ => Attention::Other,
+    };
+    BackendState::NeedsAttention { reason }
 }
 
 fn id(s: &str) -> ItemId {
@@ -417,7 +440,7 @@ fn id(s: &str) -> ItemId {
 /// Uses `op` on `item` and returns the one value delivered, as text.
 fn take(adapter: &dyn Adapter, item: &str, op: &UseOp) -> Result<(Field, String), AdapterError> {
     let mut sink = Collect(Vec::new());
-    adapter.use_item(&id(item), op, &mut sink)?;
+    use_on(adapter, &id(item), op, &mut sink)?;
     assert_eq!(sink.0.len(), 1, "one value per use");
     let (field, value) = sink.0.pop().unwrap();
     Ok((field, String::from_utf8(value.expose().to_vec()).unwrap()))
@@ -447,7 +470,7 @@ fn the_active_database_is_open_listed_and_used() {
     assert_eq!(take(&work, "w2", &UseOp::Login).unwrap(), (Field::Password, "fake-other".into()));
     assert!(fake.get(|s| s.keys_sent.iter().all(|&k| k == 1)));
     assert_eq!(take(&work, "w1", &UseOp::Totp).unwrap(), (Field::TotpCode, "fake-2".into()));
-    assert_eq!(work.sign(&id("w1"), b"x"), Err(AdapterError::Unsupported(Capability::Sign)));
+    assert_eq!(sign_on(&work, &id("w1"), b"x"), Err(AdapterError::Unsupported(Capability::Sign)));
 
     // One key exchange for all of it; no write was ever sent.
     assert_eq!(fake.get(|s| s.exchanges), 1);
@@ -461,12 +484,12 @@ fn a_login_is_found_by_url_and_refused_without_one() {
     let (connection, _) = fake.connect();
     let work = connection.adapter(BackendId("work".into()), "Work");
     // Not listed yet: refused, nothing sent.
-    assert_eq!(take(&work, "w1", &UseOp::Login), Err(AdapterError::Backend(REASON_UNKNOWN.into())));
+    assert_eq!(take(&work, "w1", &UseOp::Login), Err(AdapterError::Backend(BackendFailure::Refused)));
     assert!(fake.get(|s| s.actions.is_empty()));
     work.list().unwrap();
     assert_eq!(take(&work, "w1", &UseOp::Login).unwrap().1, "fake-1");
-    assert_eq!(take(&work, "w3", &UseOp::Login), Err(AdapterError::Backend(REASON_NO_URL.into())));
-    assert_eq!(take(&work, "nope", &UseOp::Login), Err(AdapterError::Backend(REASON_UNKNOWN.into())));
+    assert_eq!(take(&work, "w3", &UseOp::Login), Err(AdapterError::Backend(BackendFailure::Refused)));
+    assert_eq!(take(&work, "nope", &UseOp::Login), Err(AdapterError::Backend(BackendFailure::Refused)));
 
     // The entry moved to another site since the list: not found again, refused.
     fake.set(|s| {
@@ -492,8 +515,8 @@ fn an_inactive_database_says_so_and_still_answers_its_uses() {
     assert_eq!(home.state(), attention(REASON_INACTIVE));
     assert!(!home.capabilities().contains(&Capability::List));
     assert_eq!(home.list(), Err(AdapterError::Unavailable(attention(REASON_INACTIVE))));
-    assert_eq!(take(&home, "h1", &UseOp::Totp), Err(AdapterError::Backend(REASON_UNKNOWN.into())), "never listed as home's");
-    assert_eq!(take(&home, "h1", &UseOp::Login), Err(AdapterError::Backend(REASON_UNKNOWN.into())));
+    assert_eq!(take(&home, "h1", &UseOp::Totp), Err(AdapterError::Backend(BackendFailure::Refused)), "never listed as home's");
+    assert_eq!(take(&home, "h1", &UseOp::Login), Err(AdapterError::Backend(BackendFailure::Refused)));
 
     // Brought to the front once, listed, sent back: its logins are reachable.
     fake.set(|s| s.active = 1);
@@ -505,8 +528,8 @@ fn an_inactive_database_says_so_and_still_answers_its_uses() {
     // Without "search in all opened databases" KeePassXC only looks in the
     // one in front: 15 for the login, an empty code for the TOTP.
     fake.set(|s| s.search_all = false);
-    assert_eq!(take(&home, "h1", &UseOp::Login), Err(AdapterError::Backend(REASON_NOT_FOUND_INACTIVE.into())));
-    assert_eq!(take(&home, "h1", &UseOp::Totp), Err(AdapterError::Backend(REASON_NO_TOTP.into())));
+    assert_eq!(take(&home, "h1", &UseOp::Login), Err(AdapterError::Backend(BackendFailure::Failed)));
+    assert_eq!(take(&home, "h1", &UseOp::Totp), Err(AdapterError::Backend(BackendFailure::Failed)));
 }
 
 #[test]
@@ -531,7 +554,7 @@ fn without_the_setting_there_is_no_list() {
     assert!(REASON_LIST_SETTING.contains(LIST_SETTING));
     assert!(!work.capabilities().contains(&Capability::List));
     assert_eq!(work.list(), Err(AdapterError::Unsupported(Capability::List)));
-    assert_eq!(take(&work, "w1", &UseOp::Totp), Err(AdapterError::Backend(REASON_UNKNOWN.into())), "a use needs the entry listed as this database's");
+    assert_eq!(take(&work, "w1", &UseOp::Totp), Err(AdapterError::Backend(BackendFailure::Refused)), "a use needs the entry listed as this database's");
 
     fake.set(|s| {
         s.entries_setting = true;
@@ -603,7 +626,7 @@ fn associate_stores_the_key_and_refuses_a_second_name_for_a_database() {
     assert_eq!(new.state(), attention(REASON_NOT_ASSOCIATED));
 
     fake.set(|s| s.associate_as = None);
-    assert_eq!(connection.associate(&BackendId("new".into())), Err(AdapterError::Backend("KeePassXC answered error 11".into())));
+    assert_eq!(connection.associate(&BackendId("new".into())), Err(AdapterError::Backend(BackendFailure::Failed)));
     assert_eq!(store.len(), 2);
 
     fake.set(|s| s.associate_as = Some("ede-new"));
@@ -618,7 +641,7 @@ fn associate_stores_the_key_and_refuses_a_second_name_for_a_database() {
     assert_eq!(take(&new, "n1", &UseOp::Login).unwrap().1, "fake-new");
 
     // The same database again under another name: refused, nothing stored.
-    assert_eq!(connection.associate(&BackendId("again".into())), Err(AdapterError::Backend("this database is already connected as new".into())));
+    assert_eq!(connection.associate(&BackendId("again".into())), Err(AdapterError::Backend(BackendFailure::Refused)));
     assert!(store.get(&BackendId("again".into())).is_none());
 }
 
@@ -646,15 +669,15 @@ fn a_passkey_error_inside_the_answer_never_reaches_the_sink() {
     let mut sink = Collect(Vec::new());
     // KeePassXC answers `{"response":{"errorCode":…}}` with success.
     fake.set(|s| s.passkey_error = Some(22));
-    assert_eq!(work.use_item(&id("w1"), &passkey, &mut sink), Err(AdapterError::Backend(REASON_CANCELLED.into())));
+    assert_eq!(use_on(&work, &id("w1"), &passkey, &mut sink), Err(AdapterError::Backend(BackendFailure::Refused)));
     fake.set(|s| s.passkey_error = Some(15));
-    assert_eq!(work.use_item(&id("w1"), &passkey, &mut sink), Err(AdapterError::NotFound(id("w1"))));
-    assert_eq!(home.use_item(&id("h1"), &passkey, &mut sink), Err(AdapterError::Backend(REASON_NOT_FOUND_INACTIVE.into())));
+    assert_eq!(use_on(&work, &id("w1"), &passkey, &mut sink), Err(AdapterError::NotFound(id("w1"))));
+    assert_eq!(use_on(&home, &id("h1"), &passkey, &mut sink), Err(AdapterError::Backend(BackendFailure::Failed)));
     fake.set(|s| s.passkey_error = Some(4));
-    assert_eq!(work.use_item(&id("w1"), &passkey, &mut sink), Err(AdapterError::Backend("KeePassXC answered error 4".into())));
+    assert_eq!(use_on(&work, &id("w1"), &passkey, &mut sink), Err(AdapterError::Backend(BackendFailure::Failed)));
     assert!(sink.0.is_empty(), "nothing reached the sink");
     fake.set(|s| s.passkey_error = None);
-    work.use_item(&id("w1"), &passkey, &mut sink).unwrap();
+    use_on(&work, &id("w1"), &passkey, &mut sink).unwrap();
     assert_eq!(sink.0.len(), 1);
 }
 
@@ -690,16 +713,19 @@ fn a_bad_answer_is_refused_and_the_next_call_starts_anew() {
 fn an_entry_without_a_code_and_a_refusing_sink() {
     struct Refuse;
     impl Sink for Refuse {
+        fn destination(&self) -> Destination {
+            Destination::Pipe
+        }
         fn accept(&mut self, _: Field, _: Secret) -> Result<(), SinkError> {
-            Err(SinkError("closed".into()))
+            Err(SinkError::Closed)
         }
     }
     let fake = Fake::new();
     let (connection, _) = fake.connect();
     let work = connection.adapter(BackendId("work".into()), "Work");
     work.list().unwrap();
-    assert_eq!(take(&work, "w2", &UseOp::Totp), Err(AdapterError::Backend(REASON_NO_TOTP.into())));
-    assert_eq!(work.use_item(&id("w1"), &UseOp::Totp, &mut Refuse), Err(AdapterError::Sink(SinkError("closed".into()))));
+    assert_eq!(take(&work, "w2", &UseOp::Totp), Err(AdapterError::Backend(BackendFailure::Failed)));
+    assert_eq!(use_on(&work, &id("w1"), &UseOp::Totp, &mut Refuse), Err(AdapterError::Sink(SinkError::Closed)));
 }
 
 #[test]
@@ -728,14 +754,14 @@ fn a_backend_never_uses_another_databases_entry() {
     // `get-totp` is tied to no key: home asking for work's UUID would get
     // work's code. Refused before anything is sent, listed or not.
     for op in [UseOp::Totp, UseOp::Login] {
-        assert_eq!(take(&home, "w1", &op), Err(AdapterError::Backend(REASON_UNKNOWN.into())));
+        assert_eq!(take(&home, "w1", &op), Err(AdapterError::Backend(BackendFailure::Refused)));
     }
     fake.set(|s| s.active = 1);
     home.list().unwrap();
     fake.set(|s| s.active = 0);
     let sent = fake.get(|s| s.actions.len()).max(sent);
     for op in [UseOp::Totp, UseOp::Login] {
-        assert_eq!(take(&home, "w1", &op), Err(AdapterError::Backend(REASON_UNKNOWN.into())));
+        assert_eq!(take(&home, "w1", &op), Err(AdapterError::Backend(BackendFailure::Refused)));
     }
     assert_eq!(fake.get(|s| s.actions.len()), sent, "nothing sent for a foreign UUID");
 
@@ -744,8 +770,8 @@ fn a_backend_never_uses_another_databases_entry() {
     fake.set(|s| s.active = 1);
     home.list().unwrap();
     fake.set(|s| s.active = 0);
-    assert_eq!(take(&home, "w1", &UseOp::Totp), Err(AdapterError::Backend(REASON_AMBIGUOUS.into())));
-    assert_eq!(take(&work, "w1", &UseOp::Totp), Err(AdapterError::Backend(REASON_AMBIGUOUS.into())));
+    assert_eq!(take(&home, "w1", &UseOp::Totp), Err(AdapterError::Backend(BackendFailure::Refused)));
+    assert_eq!(take(&work, "w1", &UseOp::Totp), Err(AdapterError::Backend(BackendFailure::Refused)));
     // `get-logins` is scoped by key: each gets its own.
     assert_eq!(take(&home, "w1", &UseOp::Login).unwrap().1, "fake-copy");
     assert_eq!(take(&work, "w1", &UseOp::Login).unwrap().1, "fake-1");
@@ -770,21 +796,21 @@ fn no_text_of_any_type_carries_a_value() {
             texts.push(e.to_string());
         }
     };
-    record(work.use_item(&id("w1"), &UseOp::Login, &mut sink));
-    record(work.use_item(&id("w1"), &UseOp::Totp, &mut sink));
-    record(work.use_item(&id("w1"), &UseOp::Passkey { request: br#"{"publicKey":{},"origin":"https://forge.example"}"#.to_vec() }, &mut sink));
-    record(work.use_item(&id("w3"), &UseOp::Login, &mut sink));
-    record(home.use_item(&id("h1"), &UseOp::Login, &mut sink));
+    record(use_on(&work, &id("w1"), &UseOp::Login, &mut sink));
+    record(use_on(&work, &id("w1"), &UseOp::Totp, &mut sink));
+    record(use_on(&work, &id("w1"), &UseOp::Passkey { request: br#"{"publicKey":{},"origin":"https://forge.example"}"#.to_vec() }, &mut sink));
+    record(use_on(&work, &id("w3"), &UseOp::Login, &mut sink));
+    record(use_on(&home, &id("h1"), &UseOp::Login, &mut sink));
     for tamper in ["nonce", "inner", "replay", "garbage", "foreign"] {
         fake.set(|s| s.tamper = Some(tamper));
-        record(work.use_item(&id("w1"), &UseOp::Login, &mut sink));
-        record(work.use_item(&id("w1"), &UseOp::Totp, &mut sink));
+        record(use_on(&work, &id("w1"), &UseOp::Login, &mut sink));
+        record(use_on(&work, &id("w1"), &UseOp::Totp, &mut sink));
     }
     fake.set(|s| {
         s.tamper = None;
         s.locked = true;
     });
-    record(work.use_item(&id("w1"), &UseOp::Login, &mut sink));
+    record(use_on(&work, &id("w1"), &UseOp::Login, &mut sink));
     texts.push(format!("{:?}", home.state()));
     texts.push(format!("{work:?} {home:?} {connection:?} {store:?} {:?}", sink.0));
     texts.push(format!("{:?}", store.get(&BackendId("work".into()))));
@@ -859,6 +885,6 @@ fn real_keepassxc() {
     // Fix 1 of the first Linux run: another backend asking for this
     // database's UUID is refused, for the code and the login alike.
     for op in [UseOp::Totp, UseOp::Login] {
-        assert_eq!(take(&other, &uuid, &op), Err(AdapterError::Backend(REASON_UNKNOWN.into())));
+        assert_eq!(take(&other, &uuid, &op), Err(AdapterError::Backend(BackendFailure::Refused)));
     }
 }
