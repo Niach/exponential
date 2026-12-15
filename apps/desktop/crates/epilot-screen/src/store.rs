@@ -258,22 +258,33 @@ pub(crate) fn old_files(data_dir: &Path) -> bool {
 
 /// Delete an older build's plain store under `data_dir`: the frames and
 /// the index with its WAL, SHM and journal. A link in their place is
-/// removed, never followed.
+/// removed, never followed. Each one that could not be deleted is logged
+/// (its name, never its content); [`old_files`] then still says so.
 pub(crate) fn purge_files(data_dir: &Path) {
+    let failed = |name: &str, err: std::io::Error| {
+        if err.kind() != std::io::ErrorKind::NotFound {
+            log::warn!("[screen] old screen memory files could not be removed: {name}: {err}");
+        }
+    };
     let frames = data_dir.join(OLD_FRAMES_DIR);
     match fs::symlink_metadata(&frames) {
         Ok(found) if found.is_dir() => {
             if let Err(err) = fs::remove_dir_all(&frames) {
-                log::warn!("[screen] the old screen memory files could not be deleted: {err}");
+                failed(OLD_FRAMES_DIR, err);
             }
         }
         Ok(_) => {
-            let _ = fs::remove_file(&frames);
+            if let Err(err) = fs::remove_file(&frames) {
+                failed(OLD_FRAMES_DIR, err);
+            }
         }
         Err(_) => {}
     }
     for suffix in OLD_INDEX_SUFFIXES {
-        let _ = fs::remove_file(data_dir.join(format!("{OLD_INDEX_FILE}{suffix}")));
+        let name = format!("{OLD_INDEX_FILE}{suffix}");
+        if let Err(err) = fs::remove_file(data_dir.join(&name)) {
+            failed(&name, err);
+        }
     }
 }
 
@@ -462,6 +473,23 @@ pub(crate) mod tests {
         assert!(old_files(&dir.0));
         purge_files(&dir.0);
         assert!(!old_files(&dir.0));
+        // A file that cannot be deleted (its directory is read-only) is
+        // still reported; once it can be, it goes.
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let locked = TempDir::new();
+            old_store(&locked.0);
+            let hour = locked.0.join(OLD_FRAMES_DIR).join("20261028-10");
+            fs::set_permissions(&hour, fs::Permissions::from_mode(0o500)).unwrap();
+            purge_files(&locked.0);
+            // Root deletes it anyway: nothing to report then.
+            let kept = hour.join("1793181620000-1.webp").exists();
+            assert_eq!(old_files(&locked.0), kept);
+            fs::set_permissions(&hour, fs::Permissions::from_mode(0o700)).ok();
+            purge_files(&locked.0);
+            assert!(!old_files(&locked.0));
+        }
         #[cfg(unix)]
         {
             let elsewhere = TempDir::new();

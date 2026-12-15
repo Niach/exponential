@@ -209,16 +209,18 @@ pub fn forget(data_dir: &Path) {
 }
 
 /// Whether `data_dir` still holds an older build's plain store (frames or
-/// the index with its side files): the host deletes it at start-up
-/// ([`purge`]), whatever the switch says.
+/// the index with its side files): the host deletes it when it starts
+/// ([`purge`]), whatever the switch says; `true` after a purge = some of it
+/// could not be deleted (each failure is in the log).
 pub fn leftover(data_dir: &Path) -> bool {
     store::old_files(data_dir)
 }
 
 /// #EXP-2818: delete an older build's plain store under `data_dir` (the
 /// frames, the index and its WAL, SHM and journal) and touch nothing else:
-/// a running capture goes on. The host calls it at start-up, switch on or
-/// off, on a machine that can capture or not.
+/// a running capture goes on. The host calls it first thing when it starts
+/// (the app and the background service alike), switch on or off, on a
+/// machine that can capture or not.
 pub fn purge(data_dir: &Path) {
     store::purge_files(data_dir);
 }

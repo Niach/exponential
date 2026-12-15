@@ -313,9 +313,6 @@ enum ScreenOp {
     /// Stop and forget the buffer (a sign-out, another account or voice
     /// device).
     Forget,
-    /// #EXP-2818: delete the plain files an older build kept under the data
-    /// dir; a running capture goes on.
-    Purge,
 }
 
 /// NEW-58: the switch, the account and the voice device → what the capture
@@ -483,18 +480,17 @@ pub(crate) fn install(cx: &mut App) {
                         }
                         ScreenOp::Stop { forget } => epilot_screen::stop(forget),
                         ScreenOp::Forget => epilot_screen::forget(&data_dir),
-                        ScreenOp::Purge => epilot_screen::purge(&data_dir),
                     }
                 }
             })
             .detach();
     }
     // #EXP-2818: screen memory lives in this process's memory only. The
-    // plain files an older build kept go at the first start of this one,
-    // whether the switch is on or off and (#FEED-164) whether or not this
-    // machine can capture now: every agent run here could read them.
+    // plain files an older build kept are deleted when the app starts
+    // (`coding::old_screen_memory`), not here: a start without a speaker or
+    // a host returns above. Any still there (it failed then) is tried again.
     if epilot_screen::leftover(&data_dir) {
-        let _ = screen_ops.send(ScreenOp::Purge);
+        let _ = screen_ops.send(ScreenOp::Forget);
     }
     if muted {
         crate::push_to_talk::mute_changed(true, cx);

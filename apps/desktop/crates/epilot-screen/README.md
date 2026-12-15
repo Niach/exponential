@@ -94,14 +94,21 @@ process's memory and leaves it only through `get_screenshots`.
 
 - **Old files.** A build before this kept the frames as files
   (`<data dir>/screen/`, `<data dir>/screen.sqlite` and its `-wal`, `-shm`,
-  `-journal`). `purge` deletes them (the host calls it at start-up, switch on
-  or off) and every `start` does so again first. Nothing is converted. Copies
+  `-journal`). Old screen memory files are removed when the desktop app or the
+  background service starts (`purge`, called first thing, switch on or off),
+  and every `start` does so again first. Nothing is converted. Only the data
+  directory that start uses is cleaned: one an older install used under
+  another `EXP_DATA_DIR` keeps its files until something starts there. A file
+  that cannot be deleted is logged by name, and `exponential doctor` says
+  "Old screen memory files could not be removed" while any remains. Copies
   the OS already made of them (Time Machine, file system snapshots, backups)
   are out of reach.
 - **Core dumps (Linux).** A same-user program can crash the host with a signal
   and read its core, so each frame with its app and title sits in a mapping
-  marked `MADV_DONTDUMP`. The strings of the reply being built for a tool call
-  are ordinary memory for that moment.
+  marked `MADV_DONTDUMP`. That covers the stored buffer only. A crash dump can
+  contain the screen and window titles of that moment: the raw frame being
+  captured, the last few seconds' window list, the last focused title and the
+  reply being built for a tool call are ordinary memory.
 - **The host's memory.** Linux with Yama `ptrace_scope` 1 (Ubuntu, Mint, eDE):
   a run is the host's child, never its ancestor, and cannot read it. Yama 0:
   it can. macOS: not for a release build (hardened runtime). Windows: it can.
@@ -113,7 +120,9 @@ process's memory and leaves it only through `get_screenshots`.
 - **A replaced binary.** A program that can replace the host or agent binary in
   a user-writable place is the host (#EDE-145).
 - **Transcripts.** A frame the tool returned is part of that conversation's
-  transcript, which the agent CLI keeps as a plain file (#EXP-2819).
+  transcript, which the agent CLI keeps as a plain file. Window titles and app
+  names of frames an assistant fetched are also in this computer's history
+  index (#EXP-2819).
 
 ## Permissions per OS
 

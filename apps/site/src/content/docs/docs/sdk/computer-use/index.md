@@ -59,8 +59,9 @@ The work screen decides what the agent sees and drives: every display without a 
 
 Limits:
 
-- Older desktop versions kept the frames as files in Exponential's data folder, readable by any agent session on that computer. The update deletes those files at its first start. Copies your system already made of them (backups, snapshots) are not touched.
-- A picture your Assistant fetched stays in that conversation's transcript, which is a plain file on the computer.
+- Older desktop versions kept the frames as files in Exponential's data folder, readable by any agent session on that computer. The update deletes those files when the desktop app or the background service first starts. Copies your system already made of them (backups, snapshots) are not touched.
+- A picture your Assistant fetched stays in that conversation's transcript, which is a plain file on the computer. Window titles and app names of frames an assistant fetched are also in this computer's history index.
+- A crash dump can contain the screen and window titles of that moment.
 - On Windows, on Linux with X11, and on macOS for a program with the Screen Recording permission, any program you run can capture the screen itself. Exponential Desktop is where capture needs the desktop's own grant.
 
 ## Platforms
