@@ -1,0 +1,316 @@
+//! Grants and the stores behind the policy (design v4 §8, #EDE-316).
+//!
+//! A grant covers one holder, one item, the named operations and one
+//! destination kind, for one lifetime:
+//!
+//! - `once`: spent by one use; unused, it ends [`ONCE_TTL`] after the
+//!   approval. Memory only.
+//! - `session`: ends when the session tree ends, when the screen locks, or
+//!   [`SESSION_TTL`] after it was made, whichever comes first. Memory only.
+//! - `standing`: a package at one hash (its slot), or "always allow" for
+//!   agent sessions on one item ([`Holder::AnySession`]). Kept in a
+//!   [`GrantStore`]; only the person makes one, on the sealed prompt.
+//!
+//! Grants are looked up by consumer + item + operation + destination kind,
+//! never taken from a request: holding a grant's id gives nothing.
+//!
+//! **The honest limit (design v4 §9).** The file stores here are owned by
+//! the person's user (0600). Until agent sessions run in the sandbox of
+//! phase 4, any process of that user (an agent session too) can edit them:
+//! add a standing grant, clear a `never`. The policy then only stops agents
+//! that use the broker as they were given it. [`GrantStore`] and
+//! [`SettingsStore`] are the seam for moving these out of an agent's reach
+//! (a store behind the sandbox, or another user's service) without touching
+//! the policy.
+
+use std::{
+    collections::BTreeSet,
+    fmt,
+    fs::{self, File, OpenOptions},
+    io::{self, Read, Write},
+    os::unix::fs::OpenOptionsExt,
+    path::{Path, PathBuf},
+    sync::{Arc, Mutex},
+};
+
+use serde::{de::DeserializeOwned, Deserialize, Serialize};
+
+use crate::policy::{from_hex, id32, random, to_hex, Consumer, DestinationKind, ItemRef, Operation, Scope, SessionId, Setting, UnixTime, ONCE_TTL, SESSION_TTL};
+
+id32!(GrantId);
+
+impl GrantId {
+    /// A fresh random id.
+    pub fn random() -> Option<Self> {
+        random().ok().map(Self)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Lifetime {
+    Once,
+    Session,
+    Standing,
+}
+
+/// Who a grant is for.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Holder {
+    /// One agent session tree.
+    Session { id: SessionId },
+    /// One package at one content hash.
+    Package { id: String, hash: String },
+    Person,
+    /// Every agent session: "always allow" on one item, set by the person in
+    /// the Keys window (standing only).
+    AnySession,
+}
+
+impl Holder {
+    /// The holder a grant for `consumer` gets.
+    pub fn of(consumer: &Consumer) -> Self {
+        match consumer {
+            Consumer::Session { id } => Self::Session { id: id.clone() },
+            Consumer::Package { id, hash } => Self::Package { id: id.clone(), hash: hash.clone() },
+            Consumer::Person => Self::Person,
+        }
+    }
+
+    pub fn matches(&self, consumer: &Consumer) -> bool {
+        match (self, consumer) {
+            (Self::AnySession, Consumer::Session { .. }) => true,
+            (h, c) => *h == Self::of(c),
+        }
+    }
+
+    /// The one consumer this holder is, if it is one.
+    pub fn as_consumer(&self) -> Option<Consumer> {
+        match self {
+            Self::Session { id } => Some(Consumer::Session { id: id.clone() }),
+            Self::Package { id, hash } => Some(Consumer::Package { id: id.clone(), hash: hash.clone() }),
+            Self::Person => Some(Consumer::Person),
+            Self::AnySession => None,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Grant {
+    pub id: GrantId,
+    pub holder: Holder,
+    pub item: ItemRef,
+    pub operations: BTreeSet<Operation>,
+    pub destination: DestinationKind,
+    pub lifetime: Lifetime,
+    pub created: UnixTime,
+}
+
+impl Grant {
+    /// When it ends by time (`standing`: never).
+    pub fn expires(&self) -> Option<UnixTime> {
+        match self.lifetime {
+            Lifetime::Once => Some(self.created.plus(ONCE_TTL)),
+            Lifetime::Session => Some(self.created.plus(SESSION_TTL)),
+            Lifetime::Standing => None,
+        }
+    }
+
+    /// Alive at `now`; a `now` before it was made (a clock gone back) is not.
+    pub fn live(&self, now: UnixTime) -> bool {
+        now >= self.created && self.expires().is_none_or(|end| now < end)
+    }
+
+    /// It covers this use (ignoring time and settings).
+    pub fn covers(&self, consumer: &Consumer, item: &ItemRef, operation: Operation, destination: DestinationKind) -> bool {
+        let shape = match self.lifetime {
+            // Only a package or the sessions' rule stand.
+            Lifetime::Standing => matches!(self.holder, Holder::Package { .. } | Holder::AnySession),
+            // The sessions' rule is never temporary.
+            _ => !matches!(self.holder, Holder::AnySession),
+        };
+        // A reveal is only ever the person's one approved use.
+        let reveal_ok = operation != Operation::Reveal || (self.lifetime == Lifetime::Once && self.holder == Holder::Person);
+        shape && reveal_ok && self.holder.matches(consumer) && self.item == *item && self.operations.contains(&operation) && self.destination == destination && !operation.is_managing()
+    }
+}
+
+/// Where the standing grants are kept.
+pub trait GrantStore: Send {
+    fn list(&self) -> io::Result<Vec<Grant>>;
+    fn put(&mut self, grant: Grant) -> io::Result<()>;
+    /// True when it was there.
+    fn remove(&mut self, id: &GrantId) -> io::Result<bool>;
+}
+
+/// Where the item and folder settings are kept.
+pub trait SettingsStore: Send {
+    fn get(&self, scope: &Scope) -> io::Result<Option<Setting>>;
+    /// `None` clears the scope's own setting (it inherits).
+    fn set(&mut self, scope: &Scope, setting: Option<Setting>) -> io::Result<()>;
+    fn all(&self) -> io::Result<Vec<(Scope, Setting)>>;
+}
+
+/// In memory; clones share one list, so a test keeps a handle.
+#[derive(Clone, Default)]
+pub struct MemoryGrants(pub Arc<Mutex<Vec<Grant>>>);
+
+impl GrantStore for MemoryGrants {
+    fn list(&self) -> io::Result<Vec<Grant>> {
+        Ok(self.0.lock().map_err(|_| io::Error::other("poisoned"))?.clone())
+    }
+    fn put(&mut self, grant: Grant) -> io::Result<()> {
+        self.0.lock().map_err(|_| io::Error::other("poisoned"))?.push(grant);
+        Ok(())
+    }
+    fn remove(&mut self, id: &GrantId) -> io::Result<bool> {
+        let mut list = self.0.lock().map_err(|_| io::Error::other("poisoned"))?;
+        let before = list.len();
+        list.retain(|g| g.id != *id);
+        Ok(list.len() != before)
+    }
+}
+
+/// In memory; clones share one table.
+#[derive(Clone, Default)]
+pub struct MemorySettings(pub Arc<Mutex<Vec<(Scope, Setting)>>>);
+
+impl SettingsStore for MemorySettings {
+    fn get(&self, scope: &Scope) -> io::Result<Option<Setting>> {
+        Ok(self.0.lock().map_err(|_| io::Error::other("poisoned"))?.iter().find(|(s, _)| s == scope).map(|(_, v)| *v))
+    }
+    fn set(&mut self, scope: &Scope, setting: Option<Setting>) -> io::Result<()> {
+        let mut table = self.0.lock().map_err(|_| io::Error::other("poisoned"))?;
+        table.retain(|(s, _)| s != scope);
+        if let Some(v) = setting {
+            table.push((scope.clone(), v));
+        }
+        Ok(())
+    }
+    fn all(&self) -> io::Result<Vec<(Scope, Setting)>> {
+        Ok(self.0.lock().map_err(|_| io::Error::other("poisoned"))?.clone())
+    }
+}
+
+/// One JSON file: read whole on every call (an edit by the Keys window's
+/// process, or a revoke, counts at once), written to a 0600 temporary file
+/// beside it, fsynced and renamed over it. A file that is not ours to trust
+/// (a symlink, opened with `O_NOFOLLOW`; not a plain file; open to others)
+/// or does not parse is an error, never an empty store.
+struct JsonFile {
+    path: PathBuf,
+}
+
+impl JsonFile {
+    fn load<T: DeserializeOwned + Default>(&self) -> io::Result<T> {
+        let mut f = match OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW).open(&self.path) {
+            Ok(f) => f,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(T::default()),
+            Err(e) => return Err(e),
+        };
+        check_private(&self.path, &f.metadata()?)?;
+        let mut bytes = Vec::new();
+        f.read_to_end(&mut bytes)?;
+        serde_json::from_slice(&bytes).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
+    }
+
+    fn save<T: Serialize>(&self, value: &T) -> io::Result<()> {
+        let dir = self.path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
+        let name = self.path.file_name().ok_or_else(|| io::Error::other("no file name"))?.to_string_lossy().into_owned();
+        let tmp = dir.join(format!(".{name}.{}.tmp", &to_hex(&random().map_err(|_| io::Error::other("no entropy"))?)[..16]));
+        let result = (|| {
+            let mut f = OpenOptions::new().write(true).create_new(true).mode(0o600).open(&tmp)?;
+            f.write_all(&serde_json::to_vec_pretty(value).map_err(io::Error::other)?)?;
+            f.sync_all()?;
+            fs::rename(&tmp, &self.path)?;
+            File::open(dir)?.sync_all()
+        })();
+        if result.is_err() {
+            let _ = fs::remove_file(&tmp);
+        }
+        result
+    }
+}
+
+pub(crate) fn check_private(path: &Path, meta: &fs::Metadata) -> io::Result<()> {
+    use std::os::unix::fs::MetadataExt;
+    if !meta.file_type().is_file() {
+        return Err(io::Error::other(format!("{} is not a plain file", path.display())));
+    }
+    if meta.mode() & 0o077 != 0 {
+        return Err(io::Error::other(format!("{} is readable or writable by others", path.display())));
+    }
+    Ok(())
+}
+
+/// The standing grants in a JSON file (see the module docs for its limit).
+pub struct FileGrants(JsonFile);
+
+impl FileGrants {
+    pub fn new(path: impl Into<PathBuf>) -> Self {
+        Self(JsonFile { path: path.into() })
+    }
+}
+
+impl GrantStore for FileGrants {
+    fn list(&self) -> io::Result<Vec<Grant>> {
+        let grants: Vec<Grant> = self.0.load()?;
+        // A grant in the file that could never have been made is refused.
+        if grants.iter().any(|g| g.lifetime != Lifetime::Standing || !matches!(g.holder, Holder::Package { .. } | Holder::AnySession)) {
+            return Err(io::Error::new(io::ErrorKind::InvalidData, "a non-standing grant in the standing store"));
+        }
+        Ok(grants)
+    }
+    fn put(&mut self, grant: Grant) -> io::Result<()> {
+        let mut grants = self.list()?;
+        grants.retain(|g| g.id != grant.id);
+        grants.push(grant);
+        self.0.save(&grants)
+    }
+    fn remove(&mut self, id: &GrantId) -> io::Result<bool> {
+        let mut grants = self.list()?;
+        let before = grants.len();
+        grants.retain(|g| g.id != *id);
+        if grants.len() == before {
+            return Ok(false);
+        }
+        self.0.save(&grants)?;
+        Ok(true)
+    }
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SettingRow {
+    scope: Scope,
+    setting: Setting,
+}
+
+/// The settings in a JSON file (see the module docs for its limit).
+pub struct FileSettings(JsonFile);
+
+impl FileSettings {
+    pub fn new(path: impl Into<PathBuf>) -> Self {
+        Self(JsonFile { path: path.into() })
+    }
+}
+
+impl SettingsStore for FileSettings {
+    fn get(&self, scope: &Scope) -> io::Result<Option<Setting>> {
+        Ok(self.all()?.into_iter().find(|(s, _)| s == scope).map(|(_, v)| v))
+    }
+    fn set(&mut self, scope: &Scope, setting: Option<Setting>) -> io::Result<()> {
+        let mut rows: Vec<SettingRow> = self.0.load()?;
+        rows.retain(|r| r.scope != *scope);
+        if let Some(setting) = setting {
+            rows.push(SettingRow { scope: scope.clone(), setting });
+        }
+        self.0.save(&rows)
+    }
+    fn all(&self) -> io::Result<Vec<(Scope, Setting)>> {
+        let rows: Vec<SettingRow> = self.0.load()?;
+        Ok(rows.into_iter().map(|r| (r.scope, r.setting)).collect())
+    }
+}

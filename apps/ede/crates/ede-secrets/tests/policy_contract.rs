@@ -1,0 +1,159 @@
+//! packages/ede/fixtures/secrets-policy.json replayed (#EDE-316): the
+//! vocabulary tables and the decision table, grants made through the real
+//! ask → approve flow.
+
+mod policy_common;
+
+use ede_secrets::{
+    adapter::ItemKind,
+    grants::Lifetime,
+    policy::*,
+};
+use policy_common::*;
+use serde_json::{json, Value};
+
+fn consumer_of(v: &Value) -> Result<Consumer, DenyReason> {
+    Consumer::from_channel(v["kind"].as_str().unwrap(), v["id"].as_str(), v["hash"].as_str())
+}
+
+fn strs(v: &Value) -> Vec<String> {
+    v.as_array().unwrap().iter().map(|s| s.as_str().unwrap().to_owned()).collect()
+}
+
+#[test]
+fn operations_by_kind() {
+    let f = fixture();
+    let table = f["operationsByKind"].as_object().unwrap();
+    assert_eq!(table.len(), 6);
+    for (kind, ops) in table {
+        let kind: ItemKind = serde_json::from_value(json!(kind)).unwrap();
+        let got: Vec<String> = Operation::for_kind(kind).iter().map(|o| o.as_str().to_owned()).collect();
+        assert_eq!(got, strs(ops), "{kind:?}");
+    }
+}
+
+#[test]
+fn destinations_by_operation() {
+    let f = fixture();
+    let table = f["destinationsByOperation"].as_object().unwrap();
+    for op in Operation::ALL {
+        let got: Vec<String> = op.destinations().iter().map(|d| serde_json::to_value(d).unwrap().as_str().unwrap().to_owned()).collect();
+        match table.get(op.as_str()) {
+            Some(ds) => assert_eq!(got, strs(ds), "{op}"),
+            None => assert!(op.is_managing() && got.is_empty(), "{op}"),
+        }
+        assert_eq!(Operation::parse(op.as_str()), Some(op));
+    }
+    let person_only: Vec<String> = [DestinationKind::Pipe, DestinationKind::Fill, DestinationKind::Clipboard, DestinationKind::View].into_iter().filter(|d| d.person_only()).map(|d| serde_json::to_value(d).unwrap().as_str().unwrap().to_owned()).collect();
+    assert_eq!(person_only, strs(&f["personOnlyDestinations"]));
+}
+
+#[test]
+fn approve_choices() {
+    let f = fixture();
+    let table = &f["approveChoices"];
+    let t = t0();
+    for (kind, consumer) in [("session", session("s1")), ("package", package("aaaa1111")), ("person", Consumer::Person)] {
+        for (which, req) in [("reveal", request("e1", Operation::Reveal, Destination::View)), ("other", request("e1", Operation::UseLogin, Destination::Pipe))] {
+            let offered = strs(&table[kind][which]);
+            for choice in [Choice::Deny, Choice::Once, Choice::Session, Choice::Standing] {
+                let name = serde_json::to_value(choice).unwrap().as_str().unwrap().to_owned();
+                let mut rig = Rig::new();
+                let mut req = req.clone();
+                if !consumer.is_person() && which == "reveal" {
+                    // Never asked at all: decide denies it.
+                    assert!(matches!(rig.policy.decide(&consumer, req, t), Decision::Deny { reason: DenyReason::RevealPersonOnly }));
+                    assert!(offered.is_empty());
+                    continue;
+                }
+                if consumer.is_person() && which == "other" {
+                    req.destination = Destination::Clipboard;
+                }
+                let prompt = rig.ask(&consumer, req, t);
+                let got = rig.answer(&prompt, choice, t);
+                assert_eq!(got.is_ok(), offered.contains(&name), "{kind} {which} {name}: {got:?}");
+                if got.is_err() {
+                    assert_eq!(got.unwrap_err(), DenyReason::ChoiceNotAllowed);
+                }
+            }
+        }
+    }
+}
+
+fn grant_from(rig: &mut Rig, g: &Value, t: UnixTime) {
+    let at = UnixTime((t.0 as i64 + g["at"].as_i64().unwrap()) as u64);
+    let item = g["item"].as_str().unwrap();
+    let operation = Operation::parse(g["operation"].as_str().unwrap()).unwrap();
+    let destination: Destination = serde_json::from_value(g["destination"].clone()).unwrap();
+    if g["holder"] == "any_session" {
+        return rig.always_allow(item, operation, destination.kind(), at);
+    }
+    let consumer = consumer_of(&g["holder"]).unwrap();
+    let choice = match g["lifetime"].as_str().unwrap() {
+        "once" => Choice::Once,
+        "session" => Choice::Session,
+        "standing" => Choice::Standing,
+        other => panic!("lifetime {other}"),
+    };
+    let allowance = rig.grant(&consumer, request(item, operation, destination), choice, at);
+    if g["spent"] == true {
+        rig.policy.confirm_use(allowance, at).unwrap();
+    }
+}
+
+#[test]
+fn decision_table() {
+    let f = fixture();
+    let t = t0();
+    for case in f["cases"].as_array().unwrap() {
+        let name = case["name"].as_str().unwrap();
+        let mut rig = Rig::new();
+        for g in case["grants"].as_array().into_iter().flatten() {
+            grant_from(&mut rig, g, t);
+        }
+        for s in case["settings"].as_array().into_iter().flatten() {
+            use ede_secrets::grants::SettingsStore;
+            rig.settings.set(&serde_json::from_value(s["scope"].clone()).unwrap(), Some(serde_json::from_value(s["setting"].clone()).unwrap())).unwrap();
+        }
+        for e in case["events"].as_array().into_iter().flatten() {
+            let at = UnixTime((t.0 as i64 + e["at"].as_i64().unwrap()) as u64);
+            let event = match e["event"].as_str().unwrap() {
+                "screen_locked" => Event::ScreenLocked,
+                "session_ended" => Event::SessionEnded(SessionId(e["session"].as_str().unwrap().into())),
+                other => panic!("event {other}"),
+            };
+            rig.policy.on_event(event, at).unwrap();
+        }
+        let consumer = consumer_of(&case["consumer"]);
+        let request = Request::parse(&case["request"]);
+        let decision = match (&consumer, request) {
+            (Err(reason), _) => rig.policy.deny_unparsed(None, *reason, t),
+            (Ok(c), Err(reason)) => rig.policy.deny_unparsed(Some(c), reason, t),
+            (Ok(c), Ok(r)) => rig.policy.decide(c, r, t),
+        };
+        let expected = &case["expected"];
+        match (expected["decision"].as_str().unwrap(), decision) {
+            ("allow", Decision::Allow { grant }) => {
+                let lifetime: Lifetime = serde_json::from_value(expected["lifetime"].clone()).unwrap();
+                assert_eq!(grant.lifetime(), lifetime, "{name}");
+                rig.policy.confirm_use(grant, t).unwrap_or_else(|e| panic!("{name}: confirm_use {e}"));
+            }
+            ("ask", Decision::Ask { ticket }) => {
+                assert_eq!(ticket.expires, t.plus(TICKET_TTL), "{name}");
+                assert_eq!(ticket.compute_digest(), ticket.digest, "{name}");
+            }
+            ("deny", Decision::Deny { reason }) => assert_eq!(json!(reason), expected["reason"], "{name}"),
+            (want, got) => panic!("{name}: expected {want}, got {got:?}"),
+        }
+        let line = rig.last();
+        for (key, want) in expected["log"].as_object().unwrap() {
+            let got = &line[key];
+            match (key.as_str(), want) {
+                ("ticket" | "grant", Value::Bool(present)) => assert_eq!(!got.is_null(), *present, "{name}: log {key} in {line}"),
+                _ => assert_eq!(got, want, "{name}: log {key} in {line}"),
+            }
+        }
+        assert!(line["time"].as_str().unwrap().ends_with('Z'), "{name}");
+        ede_secrets::audit::verify(rig.log.lines()).unwrap_or_else(|e| panic!("{name}: {e}"));
+    }
+}

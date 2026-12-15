@@ -14,4 +14,5 @@
 //! until a later slice wires it (`KeeperConfig::enabled` is false).
 
 pub mod adapter;
+pub mod audit; pub mod grants; pub mod policy; // #EDE-316: who may use a secret, the grants it keeps, the log (`policy` docs)
 pub mod sync;

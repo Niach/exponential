@@ -3,7 +3,10 @@
 
 use std::{collections::BTreeMap, sync::Mutex};
 
-use ede_secrets::adapter::*;
+use ede_secrets::{
+    adapter::*,
+    policy::{testing, Cleared, ClearedAction, Destination, ItemRef},
+};
 
 /// An in-memory backend: items with a value each, a fixed channel and
 /// capability set, so the same backend can be served several ways.
@@ -55,18 +58,37 @@ impl Adapter for Memory {
         self.need(Capability::List)?;
         Ok(self.items.values().map(|(m, _)| m.clone()).collect())
     }
-    fn use_item(&self, id: &ItemId, op: &UseOp, sink: &mut dyn Sink) -> Result<(), AdapterError> {
+    fn use_item(&self, cleared: Cleared, sink: &mut dyn Sink) -> Result<(), AdapterError> {
+        let ClearedAction::Use(op) = cleared.action() else {
+            return Err(AdapterError::Unsupported(Capability::Sign));
+        };
         self.need(op.capability())?;
+        let id = cleared.item();
+        if cleared.backend().0 != self.backend {
+            return Err(AdapterError::NotFound(id.clone()));
+        }
         let (_, value) = self.items.get(&id.0).ok_or_else(|| AdapterError::NotFound(id.clone()))?;
         sink.accept(Field::Password, Secret::new(value.clone()))?;
         Ok(())
     }
-    fn sign(&self, id: &ItemId, data: &[u8]) -> Result<Signature, AdapterError> {
+    fn sign(&self, cleared: Cleared) -> Result<Signature, AdapterError> {
         self.need(Capability::Sign)?;
+        let ClearedAction::Sign(data) = cleared.action() else {
+            return Err(AdapterError::Unsupported(Capability::UseLogin));
+        };
+        let id = cleared.item();
         self.items.get(&id.0).ok_or_else(|| AdapterError::NotFound(id.clone()))?;
         self.signed.lock().unwrap().push(data.to_vec());
         Ok(Signature(data.iter().rev().copied().collect()))
     }
+}
+
+fn cleared(backend: &str, id: &str, action: ClearedAction) -> Cleared {
+    testing::cleared(ItemRef { backend: BackendId(backend.into()), id: ItemId(id.into()) }, action, Destination::Pipe)
+}
+
+fn use_(id: &str, op: UseOp) -> Cleared {
+    cleared("vault", id, ClearedAction::Use(op))
 }
 
 struct Collect(Vec<(Field, Secret)>);
@@ -119,16 +141,17 @@ fn list_is_metadata_and_use_goes_to_the_sink() {
     assert_eq!(items[0].hosts, ["forge.example"]);
 
     let mut sink = Collect(Vec::new());
-    let returned: () = adapter.use_item(&ItemId("e1".into()), &UseOp::Login, &mut sink).unwrap();
+    let returned: () = adapter.use_item(use_("e1", UseOp::Login), &mut sink).unwrap();
     assert_eq!(returned, ());
     assert_eq!(sink.0.len(), 1);
     assert_eq!(sink.0[0].1.expose(), b"value-for-tests");
 
-    assert_eq!(adapter.use_item(&ItemId("e1".into()), &UseOp::Totp, &mut sink), Err(AdapterError::Unsupported(Capability::UseTotp)));
-    assert_eq!(adapter.use_item(&ItemId("nope".into()), &UseOp::Login, &mut sink), Err(AdapterError::NotFound(ItemId("nope".into()))));
-    assert_eq!(adapter.use_item(&ItemId("e1".into()), &UseOp::Login, &mut Refuse), Err(AdapterError::Sink(SinkError("closed".into()))));
+    assert_eq!(adapter.use_item(use_("e1", UseOp::Totp), &mut sink), Err(AdapterError::Unsupported(Capability::UseTotp)));
+    assert_eq!(adapter.use_item(use_("nope", UseOp::Login), &mut sink), Err(AdapterError::NotFound(ItemId("nope".into()))));
+    assert_eq!(adapter.use_item(use_("e1", UseOp::Login), &mut Refuse), Err(AdapterError::Sink(SinkError("closed".into()))));
+    assert_eq!(adapter.use_item(cleared("keyring", "e1", ClearedAction::Use(UseOp::Login)), &mut sink), Err(AdapterError::NotFound(ItemId("e1".into()))), "another backend's item");
 
-    assert_eq!(adapter.sign(&ItemId("k1".into()), b"abc").unwrap(), Signature(b"cba".to_vec()));
+    assert_eq!(adapter.sign(cleared("vault", "k1", ClearedAction::Sign(b"abc".to_vec()))).unwrap(), Signature(b"cba".to_vec()));
     assert_eq!(UseOp::Passkey { request: vec![1] }.capability(), Capability::UsePasskey);
 }
 
@@ -159,6 +182,12 @@ fn the_registry_picks_the_safest_adapter_with_the_capability() {
 
     assert_eq!(registry.backends(), [vault.clone(), BackendId("keyring".into())]);
     assert_eq!(registry.for_backend(&vault).count(), 3);
+
+    let mut sink = Collect(Vec::new());
+    registry.use_item(use_("e1", UseOp::Login), &mut sink).unwrap();
+    assert_eq!(sink.0.len(), 1);
+    assert_eq!(registry.use_item(cleared("gpg", "k1", ClearedAction::Use(UseOp::Login)), &mut sink), Err(AdapterError::Unsupported(Capability::UseLogin)));
+    assert_eq!(registry.sign(use_("k1", UseOp::Login)), Err(AdapterError::Unsupported(Capability::Sign)));
 }
 
 #[test]

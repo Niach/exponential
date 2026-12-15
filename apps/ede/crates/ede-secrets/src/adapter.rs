@@ -10,14 +10,24 @@
 //! to a [`Sink`] the broker supplies (the sealed prompt's field, an agent's
 //! one-shot pipe) and returns nothing readable. [`Secret`] zeroes its bytes
 //! on drop and prints nothing.
+//!
+//! Neither [`Adapter::use_item`] nor [`Adapter::sign`] can be called without
+//! a [`Cleared`]: the one value only [`crate::policy::Policy::confirm_use`]
+//! returns, after the use passed the policy a second time and its log line
+//! was written. It names the item and the operation, so an adapter serves
+//! what was cleared and nothing else.
 
 use std::{collections::BTreeSet, fmt};
 
+use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
+
+use crate::policy::{Cleared, ClearedAction};
 
 /// One backend the person connected: a KeePass file, a gpg-agent, an SSH
 /// agent, the keyring. Several adapters may serve the same backend.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(transparent)]
 pub struct BackendId(pub String);
 
 impl fmt::Display for BackendId {
@@ -129,10 +139,12 @@ pub enum BackendState {
 
 /// An item's id inside its backend (a KeePass UUID, a key fingerprint, a
 /// keyring object path). Not a secret.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(transparent)]
 pub struct ItemId(pub String);
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum ItemKind {
     Login,
     Totp,
@@ -279,12 +291,14 @@ pub trait Adapter: Send + Sync {
     fn state(&self) -> BackendState;
     /// Item metadata (needs [`Capability::List`]).
     fn list(&self) -> Result<Vec<ItemMeta>, AdapterError>;
-    /// One operation on one item; the value goes to `sink`, nothing readable
-    /// comes back.
-    fn use_item(&self, id: &ItemId, op: &UseOp, sink: &mut dyn Sink) -> Result<(), AdapterError>;
-    /// Signs `data` with the key `id` (needs [`Capability::Sign`]); the key
-    /// never leaves the backend.
-    fn sign(&self, id: &ItemId, data: &[u8]) -> Result<Signature, AdapterError>;
+    /// The one operation on the one item `cleared` names
+    /// ([`Cleared::item`], [`ClearedAction::Use`]); the value goes to
+    /// `sink`, nothing readable comes back. An adapter serves only a
+    /// `cleared` whose [`Cleared::backend`] is its own.
+    fn use_item(&self, cleared: Cleared, sink: &mut dyn Sink) -> Result<(), AdapterError>;
+    /// Signs [`ClearedAction::Sign`]'s data with the key `cleared` names
+    /// (needs [`Capability::Sign`]); the key never leaves the backend.
+    fn sign(&self, cleared: Cleared) -> Result<Signature, AdapterError>;
 }
 
 /// Every adapter the broker holds; several per backend are allowed.
@@ -332,5 +346,24 @@ impl Registry {
             }
         }
         best
+    }
+    /// Hands a cleared use to the adapter [`Registry::pick`] chooses for its
+    /// backend and capability.
+    pub fn use_item(&self, cleared: Cleared, sink: &mut dyn Sink) -> Result<(), AdapterError> {
+        let ClearedAction::Use(op) = cleared.action() else {
+            return Err(AdapterError::Unsupported(Capability::Sign));
+        };
+        let capability = op.capability();
+        let adapter = self.pick(cleared.backend(), capability).ok_or(AdapterError::Unsupported(capability))?;
+        adapter.use_item(cleared, sink)
+    }
+
+    /// Hands a cleared signature to the adapter [`Registry::pick`] chooses.
+    pub fn sign(&self, cleared: Cleared) -> Result<Signature, AdapterError> {
+        if !matches!(cleared.action(), ClearedAction::Sign(_)) {
+            return Err(AdapterError::Unsupported(Capability::Sign));
+        }
+        let adapter = self.pick(cleared.backend(), Capability::Sign).ok_or(AdapterError::Unsupported(Capability::Sign))?;
+        adapter.sign(cleared)
     }
 }
