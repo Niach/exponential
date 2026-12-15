@@ -104,6 +104,30 @@ pub fn warning_line(kinds: &[Controllable]) -> String {
     format!("Other programs can control {what} on this computer")
 }
 
+/// #EDE-322 (PR C): the reserved chord that arms a sealed prompt: Ctrl
+/// (either) + Alt (either) + Delete (the Delete key or the keypad's,
+/// whatever Num Lock says), no Shift or Super. The compositor always keeps
+/// it (press and release reach no client, on any path); from a real device
+/// it arms the sealed prompt that has the keyboard, else it shows that no
+/// prompt is open. The lock is exempt.
+pub mod arm_chord {
+    /// evdev `KEY_DELETE` and `KEY_KPDOT` (the keypad's Delete).
+    pub const KEYS: [u32; 2] = [111, 83];
+    /// What the prompts say before it.
+    pub const INSTRUCTION: &str = "Press Ctrl+Alt+Delete to continue";
+    /// What they say in a virtual machine or a remote desktop's window.
+    pub const IN_A_VM: &str = "In a virtual machine or a remote desktop, use its own Send Ctrl+Alt+Delete";
+    /// What they say once armed.
+    pub const ARMED: &str = "Ready: this is Exponential Desktop's own prompt";
+    /// The compositor's notice when no sealed prompt has the keyboard.
+    pub const NO_PROMPT: &str = "No eDE prompt is open";
+
+    /// Is `key` (evdev) with these modifiers the chord?
+    pub fn is(key: u32, ctrl: bool, alt: bool, shift: bool, logo: bool) -> bool {
+        KEYS.contains(&key) && ctrl && alt && !shift && !logo
+    }
+}
+
 /// Which prompt.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -175,6 +199,21 @@ pub fn request(socket: &mut impl Read) -> std::io::Result<Option<Vec<u8>>> {
 /// The prompt's side: its one answer.
 pub fn answer(socket: &mut impl Write, answer: &[u8]) -> std::io::Result<()> {
     write_frame(socket, answer)
+}
+
+#[cfg(test)]
+mod arm_chord_tests {
+    #[test]
+    fn the_chord_is_ctrl_alt_and_either_delete_key_alone() {
+        use super::arm_chord::is;
+        assert!(is(111, true, true, false, false));
+        assert!(is(83, true, true, false, false), "the keypad's Delete");
+        assert!(!is(111, true, false, false, false));
+        assert!(!is(111, false, true, false, false));
+        assert!(!is(111, true, true, true, false), "no Shift");
+        assert!(!is(111, true, true, false, true), "no Super");
+        assert!(!is(14, true, true, false, false), "Backspace is not Delete");
+    }
 }
 
 #[cfg(test)]

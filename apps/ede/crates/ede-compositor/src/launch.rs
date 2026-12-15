@@ -119,3 +119,182 @@ impl XdgActivationHandler for Ede {
         }
     }
 }
+
+/// #EDE-322 (PR C): where a desktop entry the compositor starts itself
+/// lives: the system's application directories, root's alone.
+pub const SYSTEM_ENTRY_DIRS: [&str; 4] = ["/usr/share/applications", "/usr/local/share/applications", "/var/lib/flatpak/exports/share/applications", "/var/lib/snapd/desktop/applications"];
+
+/// #EDE-322 (PR C): `path` is a desktop entry only root can change: in
+/// [`SYSTEM_ENTRY_DIRS`] (`dirs` in tests) after every link is resolved,
+/// the file and each directory up to `/` owned by root and writable by no
+/// group or other (a sticky world-writable directory is no exception).
+/// The canonical path, else why not.
+pub fn root_owned_entry(path: &str, dirs: &[&str]) -> Result<std::path::PathBuf, String> {
+    use std::os::unix::fs::MetadataExt;
+    if !path.ends_with(".desktop") {
+        return Err("not a desktop entry".into());
+    }
+    let real = std::fs::canonicalize(path).map_err(|e| format!("{path}: {e}"))?;
+    let within = dirs.iter().filter_map(|d| std::fs::canonicalize(d).ok()).any(|d| real.starts_with(&d));
+    if !within {
+        return Err(format!("{} is in no system application directory", real.display()));
+    }
+    let mut at = Some(real.as_path());
+    while let Some(p) = at {
+        let meta = std::fs::metadata(p).map_err(|e| format!("{}: {e}", p.display()))?;
+        if meta.uid() != 0 || meta.mode() & 0o022 != 0 {
+            return Err(format!("{} is not root's alone", p.display()));
+        }
+        at = p.parent();
+    }
+    let meta = std::fs::metadata(&real).map_err(|e| e.to_string())?;
+    if !meta.is_file() {
+        return Err("not a file".into());
+    }
+    Ok(real)
+}
+
+/// #EDE-322 (PR C): the command line of a desktop entry's `[Desktop
+/// Entry]` group: `Exec` split as the Desktop Entry Specification quotes
+/// it, its field codes dropped (no file is handed over). `None` = no
+/// `Exec`, a terminal entry (the shell starts those its own way) or one
+/// that is hidden.
+pub fn entry_argv(text: &str) -> Option<Vec<String>> {
+    let mut in_group = false;
+    let (mut exec, mut terminal, mut hidden) = (None, false, false);
+    for line in text.lines() {
+        let line = line.trim();
+        if line.starts_with('[') {
+            in_group = line == "[Desktop Entry]";
+            continue;
+        }
+        if !in_group {
+            continue;
+        }
+        let Some((key, value)) = line.split_once('=') else { continue };
+        match key.trim() {
+            "Exec" => exec = Some(value.trim().to_string()),
+            "Terminal" => terminal = value.trim() == "true",
+            "Hidden" => hidden = value.trim() == "true",
+            _ => {}
+        }
+    }
+    if terminal || hidden {
+        return None;
+    }
+    let exec = exec?;
+    // The value's own escapes (`\s`, `\\`) first, then the quoting.
+    let exec = exec.replace("\\s", " ").replace("\\\\", "\\");
+    let mut argv = Vec::new();
+    let mut word = String::new();
+    let (mut quoted, mut any) = (false, false);
+    let mut chars = exec.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            '"' => {
+                quoted = !quoted;
+                any = true;
+            }
+            '\\' if quoted => word.extend(chars.next()),
+            ' ' | '\t' if !quoted => {
+                if any || !word.is_empty() {
+                    argv.push(std::mem::take(&mut word));
+                }
+                any = false;
+            }
+            _ => word.push(c),
+        }
+    }
+    if quoted {
+        return None;
+    }
+    if any || !word.is_empty() {
+        argv.push(word);
+    }
+    let argv: Vec<String> = argv
+        .into_iter()
+        .filter(|a| !(a.len() == 2 && a.starts_with('%') && a != "%%"))
+        .map(|a| a.replace("%%", "%"))
+        .collect();
+    (!argv.is_empty()).then_some(argv)
+}
+
+impl Ede {
+    /// #EDE-322 (PR C): `launch_entry`: the person picked the root-owned
+    /// desktop entry `entry` in the shell's menu. The compositor starts it
+    /// on a Wayland connection it made ([`crate::helpers::Kind::Launched`],
+    /// `WAYLAND_SOCKET`), so its top or overlay layer may take the keyboard
+    /// Exclusive; what it starts in turn connects the person's socket like
+    /// any program. `token` = the shell's launch token, else a new one.
+    pub fn launch_entry(&mut self, entry: &str, token: Option<&str>) -> Result<u32, ede_protocol::Failure> {
+        use ede_protocol::{ErrorCode, Failure};
+        let path = root_owned_entry(entry, &SYSTEM_ENTRY_DIRS).map_err(|why| {
+            tracing::warn!("launch_entry refused: {why}");
+            Failure::new(ErrorCode::Forbidden, &format!("only a root-owned system desktop entry: {why}"))
+        })?;
+        let text = std::fs::read_to_string(&path).map_err(|e| Failure::new(ErrorCode::NotFound, &e.to_string()))?;
+        let argv = entry_argv(&text).ok_or_else(|| Failure::new(ErrorCode::Invalid, "the entry has no command the compositor starts (none, a terminal's, hidden)"))?;
+        let pid = self.launch_made(&argv, token)?;
+        tracing::info!(pid, entry = %path.display(), "a desktop entry started on a connection the compositor made");
+        Ok(pid)
+    }
+
+    /// [`Self::launch_entry`]'s start of `argv`, once the entry passed.
+    pub fn launch_made(&mut self, argv: &[String], token: Option<&str>) -> Result<u32, ede_protocol::Failure> {
+        use ede_protocol::{ErrorCode, Failure};
+        let token = match token {
+            Some(t) => t.to_string(),
+            None => self.mint_launch_token(),
+        };
+        let mut command = self.client_command(argv).ok_or_else(|| Failure::new(ErrorCode::Invalid, "an empty command"))?;
+        command.env("XDG_ACTIVATION_TOKEN", &token).env("DESKTOP_STARTUP_ID", &token);
+        let (client, wayland_fd) = self.helper_wayland_client(crate::helpers::Kind::Launched).ok_or_else(|| Failure::new(ErrorCode::Unavailable, "no Wayland connection for it"))?;
+        let started = ede_protocol::process::hand_over(&mut command, None, Some(wayland_fd)).and_then(|()| command.spawn());
+        match started {
+            Ok(child) => {
+                let pid = child.id();
+                if let Some(state) = client.get_data::<crate::state::ClientState>() {
+                    state.helper_pid.store(pid, std::sync::atomic::Ordering::Relaxed);
+                }
+                drop(child);
+                Ok(pid)
+            }
+            Err(e) => {
+                self.display_handle.backend_handle().kill_client(client.id(), smithay::reexports::wayland_server::backend::DisconnectReason::ConnectionClosed);
+                Err(Failure::new(ErrorCode::Unavailable, &format!("{}: {e}", argv[0])))
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod entry_tests {
+    use super::*;
+
+    #[test]
+    fn exec_splits_and_drops_field_codes() {
+        let entry = "[Desktop Entry]\nName=X\nExec=\"/opt/my app/run\" --flag %U --pct=100%% \"a \\\"q\\\"\"\n[Desktop Action new]\nExec=other\n";
+        assert_eq!(entry_argv(entry).unwrap(), vec!["/opt/my app/run", "--flag", "--pct=100%", "a \"q\""]);
+        assert_eq!(entry_argv("[Desktop Entry]\nExec=vim %F\nTerminal=true\n"), None);
+        assert_eq!(entry_argv("[Desktop Entry]\nName=x\n"), None);
+        assert_eq!(entry_argv("[Desktop Entry]\nExec=\"open\n"), None);
+    }
+
+    #[test]
+    fn only_root_owned_system_entries() {
+        // A file of this user's (no test runs as root) in a temporary dir.
+        let dir = std::env::temp_dir().join(format!("ede-entry-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("x.desktop");
+        std::fs::write(&file, "[Desktop Entry]\nExec=true\n").unwrap();
+        let d = dir.to_str().unwrap();
+        assert!(root_owned_entry(file.to_str().unwrap(), &[d]).unwrap_err().contains("not root's"));
+        assert!(root_owned_entry(file.to_str().unwrap(), &["/usr/share/applications"]).unwrap_err().contains("no system application directory"));
+        assert!(root_owned_entry(dir.join("x.txt").to_str().unwrap(), &[d]).is_err());
+        std::fs::remove_dir_all(&dir).unwrap();
+        // A system entry this machine has (root's), when it has one.
+        if let Some(found) = std::fs::read_dir("/usr/share/applications").ok().and_then(|mut r| r.find_map(|e| e.ok().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "desktop") && !p.is_symlink()))) {
+            assert!(root_owned_entry(found.to_str().unwrap(), &SYSTEM_ENTRY_DIRS).is_ok(), "{}", found.display());
+        }
+    }
+}

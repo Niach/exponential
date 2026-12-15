@@ -347,8 +347,16 @@ fn drawn(r: &Rig) {
     });
 }
 
-/// A sealed layer surface has drawn and its frames settled.
+/// A sealed layer surface has drawn and its frames settled; #EDE-322 (PR
+/// C): then the person's Ctrl+Alt+Delete armed it, and it settled again.
 fn settled(r: &Rig) -> Frame {
+    unarmed(r);
+    chord(&r.h);
+    unarmed(r)
+}
+
+/// [`settled`] without the chord.
+fn unarmed(r: &Rig) -> Frame {
     drawn(r);
     let mut last = r.h.capture(0).pixels;
     wait("the prompt never settled", || {
@@ -432,6 +440,17 @@ fn click(h: &Harness, from: (i32, i32), (x, y): (i32, i32)) {
 /// Inside the card, clear of every button: its top middle.
 fn inside((left, top, right, _): (i32, i32, i32, i32)) -> (i32, i32) {
     ((left + right) / 2, top + 12)
+}
+
+/// #EDE-322 (PR C): the person's Ctrl+Alt+Delete on their own keyboard,
+/// then the time the prompt takes to hear it armed.
+fn chord(h: &Harness) {
+    h.with(|ede| {
+        for (key, state) in [(29, KeyState::Pressed), (56, KeyState::Pressed), (111, KeyState::Pressed), (111, KeyState::Released), (56, KeyState::Released), (29, KeyState::Released)] {
+            ede.keyboard_key((key + 8u32).into(), state, 0);
+        }
+    });
+    std::thread::sleep(Duration::from_millis(300));
 }
 
 /// The person's key (evdev `key`).
@@ -865,6 +884,13 @@ fn the_password_prompt_hands_the_password_to_its_requester_alone() {
     let mut r = rig();
     let out = r.dir.path().join("password");
     start_asker(&r.h, &Plan { mode: "password".into(), requests: vec![password_frame(2), password_frame(1)], out: out.clone() });
+    // #EDE-322 (PR C): before the person's Ctrl+Alt+Delete nothing is typed.
+    unarmed(&r);
+    picture(&r.h, "secret-password-unarmed");
+    for key in [KEY_F, KEY_A, KEY_K, KEY_E] {
+        tap(&r.h, key);
+    }
+    // (The merge below hands over exactly what was typed after the chord.)
     let empty = settled(&r);
     picture(&r.h, "secret-password");
     let bounds = card(&r.before, &empty);

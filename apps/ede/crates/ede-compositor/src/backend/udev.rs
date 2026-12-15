@@ -282,7 +282,13 @@ pub fn run(config: Config, config_path: Option<std::path::PathBuf>, autostart: V
             _ if !virtual_admits(state, &event) => {
                 tracing::debug!("an event of a virtual input device was dropped: a sealed prompt is up");
             }
-            _ => state.process_input_event(event),
+            _ => {
+                // #EDE-322 (PR C): Ctrl+Alt+Delete arms only from a real
+                // device.
+                state.arm.virtual_event = event_sysname(&event).is_some_and(|s| state.virtual_input.devices.contains_key(&s));
+                state.process_input_event(event);
+                state.arm.virtual_event = false;
+            }
         }
     })?;
 

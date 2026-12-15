@@ -1115,6 +1115,17 @@ impl Ede {
                 json(serde_json::json!({ "prompt": prompt, "controllable": self.virtual_input.controllable() }))
             }
             Request::SecretFillTarget { space } => json(self.secret_fill_target(id, space)?),
+            // #EDE-322 (PR C): a sealed prompt asks, on its own channel,
+            // whether the person's Ctrl+Alt+Delete armed it.
+            Request::SealedArmed => json(serde_json::json!({ "armed": self.sealed_armed(id)? })),
+            // #EDE-322 (PR C): the shell's menu starts a root-owned desktop
+            // entry on a connection the compositor makes.
+            Request::LaunchEntry { entry, token } => {
+                if principal != Principal::Root || grant.session_id.as_str() != ROOT_SESSION {
+                    return Err(fail(ErrorCode::Forbidden, "only the shell starts a desktop entry"));
+                }
+                json(serde_json::json!({ "pid": self.launch_entry(&entry, token.as_deref())? }))
+            }
             // #EDE-172 (P4): the shell's supervisor, for each shell it starts.
             // #EDE-316: a helper proves the compositor started it. #EDE-322
             // (review K3): the lock client too, on its channel or (its grant
@@ -1225,7 +1236,7 @@ impl Ede {
             // #EDE-316: the secrets service's and its prompt's alone.
             Request::OpenSecretPrompt { .. } | Request::TakeSecretRequest | Request::SecretFillTarget { .. } => true,
             // #EDE-322: the shell's and the portal's.
-            Request::OpenSealedPrompt { .. } | Request::TakeSealedRequest => true,
+            Request::OpenSealedPrompt { .. } | Request::TakeSealedRequest | Request::SealedArmed | Request::LaunchEntry { .. } => true,
             // #EDE-266: who drives a space is the person's say, in the shell's tray.
             Request::ControlSpace { .. } => true,
             // #EDE-272: the park is the person's say too; reading it is not.
@@ -1566,7 +1577,9 @@ impl Ede {
         let before = (!bindings).then(|| self.desk(desk).seat.get_keyboard().unwrap().pressed_keys());
         let refused = match (event, bindings) {
             (InputEvent::Key { key, pressed }, true) => {
+                self.arm.driven = true;
                 self.keyboard_key((key + 8).into(), if pressed { KeyState::Pressed } else { KeyState::Released }, now as u32);
+                self.arm.driven = false;
                 Ok(())
             }
             (InputEvent::PointerMotion { x, y }, true) => {

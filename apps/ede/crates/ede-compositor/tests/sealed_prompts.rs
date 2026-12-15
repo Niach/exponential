@@ -52,6 +52,7 @@ static ENV: Mutex<()> = Mutex::new(());
 const KEY_ESC: u32 = 1;
 const KEY_TAB: u32 = 15;
 const KEY_ENTER: u32 = 28;
+const KEY_DELETE: u32 = 111;
 const KEY_A: u32 = 30;
 const KEY_SPACE: u32 = 57;
 const KEY_B: u32 = 48;
@@ -690,6 +691,17 @@ fn inside((left, top, right, _): (i32, i32, i32, i32)) -> (i32, i32) {
     ((left + right) / 2, top + 12)
 }
 
+/// #EDE-322 (PR C): the person's Ctrl+Alt+Delete on their own keyboard,
+/// then the time the prompt takes to hear it armed.
+fn ctrl_alt_delete(h: &Harness) {
+    h.with(|ede| {
+        for (key, state) in [(KEY_LEFTCTRL, KeyState::Pressed), (KEY_LEFTALT, KeyState::Pressed), (KEY_DELETE, KeyState::Pressed), (KEY_DELETE, KeyState::Released), (KEY_LEFTALT, KeyState::Released), (KEY_LEFTCTRL, KeyState::Released)] {
+            ede.keyboard_key((key + 8).into(), state, 0);
+        }
+    });
+    std::thread::sleep(Duration::from_millis(300));
+}
+
 /// The person's key (evdev `key`).
 fn tap(h: &Harness, key: u32) {
     h.with(move |ede| {
@@ -846,6 +858,22 @@ fn the_consent_prompt_answers_only_the_persons_own_hand() {
     none_within(&answer, "Tab and Enter before the prompt was armed");
     let now = settled(&r.h);
     picture(&r.h, "consent");
+    // #EDE-322 (PR C): a quiet second, then a rested Tab, Tab and Enter
+    // still answer nothing before the person's Ctrl+Alt+Delete.
+    std::thread::sleep(Duration::from_millis(1200));
+    tap(&r.h, KEY_TAB);
+    std::thread::sleep(Duration::from_millis(700));
+    tap(&r.h, KEY_TAB);
+    std::thread::sleep(Duration::from_millis(700));
+    tap(&r.h, KEY_ENTER);
+    none_within(&answer, "Tab, Tab and Enter without Ctrl+Alt+Delete");
+    ctrl_alt_delete(&r.h);
+    assert!(r.h.with(|ede| ede.prompts.open.first().is_some_and(|p| ede.arm.armed(p.conn))), "the person's Ctrl+Alt+Delete armed the consent");
+    picture(&r.h, "consent-armed");
+    if let Some(a11y) = a11y.as_ref() {
+        let tree = a11y.probe(&["dump"]);
+        assert!(!nodes(&tree, ede_protocol::prompt::arm_chord::ARMED).is_empty(), "the tree reads the armed line: {tree}");
+    }
     let bounds = card(&r.before, &now);
     nothing_but_the_person(&r.h, bounds);
     if let Some(a11y) = a11y.as_ref() {
@@ -904,6 +932,11 @@ fn the_consent_prompt_answers_only_the_persons_own_hand() {
     let answer = ask_consent(&r.h);
     let now = settled(&r.h);
     let bounds = card(&r.before, &now);
+    // #EDE-322 (PR C): the click before Ctrl+Alt+Delete answers nothing.
+    std::thread::sleep(Duration::from_millis(800));
+    click(&r.h, inside(bounds), last_button(&now, bounds));
+    none_within(&answer, "a click on Allow without Ctrl+Alt+Delete");
+    ctrl_alt_delete(&r.h);
     // Armed (700 ms after its first frame) by the time the person clicks.
     std::thread::sleep(Duration::from_millis(800));
     click(&r.h, inside(bounds), last_button(&now, bounds));
@@ -917,6 +950,7 @@ fn the_consent_prompt_answers_only_the_persons_own_hand() {
     // from Allow, Enter declines at once.
     let answer = ask_consent(&r.h);
     settled(&r.h);
+    ctrl_alt_delete(&r.h);
     std::thread::sleep(Duration::from_millis(1200));
     for key in [KEY_TAB, KEY_TAB, KEY_ENTER] {
         tap(&r.h, key);

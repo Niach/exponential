@@ -50,16 +50,14 @@ pub(crate) struct ChangelogEntry {
 /// The head entry of the web `CHANGELOG` — see the module docs: this is a
 /// verbatim mirror, gated by a web-side test.
 pub(crate) const LATEST: ChangelogEntry = ChangelogEntry {
-    id: "2026-12-15-renames-reconnect",
+    id: "2026-12-15-ede-ctrl-alt-delete",
     date: "2026-12-15",
-    title: "Rename teams and boards, and devices that stay connected",
-    summary: "Desktop and CLI 0.14.209: owners can rename a team's address, a board's address and its issue prefix while old links keep working, a device that loses its server connection reconnects on its own, and a new install next to a trusted one is approved without asking.",
-    body: r##"- **Renames**: owners can change a team's address, a board's address and a board's issue prefix. Old links, issue IDs and git remotes keep working.
-- **Staying online**: a device whose server connection drops reconnects by itself, and restarts its link if it stays offline. Under Exponential Desktop the device keeps its heartbeat beside Home.
-- **New installs**: a new desktop or CLI install of your account next to an already trusted one is approved by it, so encrypted chats open right away.
-- **CI on the CLI**: hosted CI jobs run again on devices that use the CLI daemon.
-- **Account picker**: the account picker with weekly limits is back, and a running chat picks its account in the + menu.
-- **Exponential Desktop**: the Assistant opens your own conversation."##,
+    title: "Exponential Desktop: Ctrl+Alt+Delete for its own prompts",
+    summary: "Exponential Desktop's consent, screen-share, secret and password prompts answer only after you press Ctrl+Alt+Delete, which no app can fake or see.",
+    body: r##"- **Ctrl+Alt+Delete**: a consent, screen-share, secret or password prompt of Exponential Desktop takes your answer only after you press Ctrl+Alt+Delete on your own keyboard, and then says it is Exponential Desktop's own prompt. No app ever receives that key.
+- **No look-alikes**: pressed with no prompt open, Exponential Desktop says "No eDE prompt is open", so a window that only looks like one gives itself away.
+- **Virtual machines and remote desktops**: their window keeps Ctrl+Alt+Delete for itself; use its own Send Ctrl+Alt+Delete.
+- **Keyboard grabs**: only the shell, its prompts and system apps you start from the menu can hold the keyboard over other windows; any other overlay takes it on a click."##,
 };
 
 /// Whether the rail's "What's new" card renders, given the stored

@@ -62,6 +62,8 @@ pub enum Action {
     BeginResize,
     /// Super+D.
     ShowDesktop,
+    /// #EDE-322 (PR C): Ctrl+Alt+Delete ([`crate::arm`]).
+    ArmChord,
     /// Super+Shift+arrows: the focused window to the next output that way.
     MoveToOutput(Push),
     /// Super+Space / Shift+Super+Space: the next / previous keyboard layout.
@@ -272,6 +274,11 @@ impl Ede {
         let popup_focused = keyboard.current_focus().is_some_and(|f| self.popups.find_popup(&f).is_some()) || self.shell_popups_open();
         let overlay_open = self.escape_closing_overlay_open();
         let action = keyboard.input::<Action, _>(self, keycode, state, serial, smithay::backend::input::InputTime::from_millis(time), |ede, mods, handle| {
+            // #EDE-322 (PR C): Ctrl+Alt+Delete is the compositor's on every
+            // path, before the lock, a hold or a binding.
+            if let Some(kept) = crate::arm::filter(ede, DeskId::PERSON, handle.raw_code().raw(), mods, state == KeyState::Pressed) {
+                return kept;
+            }
             let decided = (|| {
                 if !bindings {
                     return FilterResult::Forward;
@@ -362,6 +369,7 @@ impl Ede {
             }
             Action::Lock => self.request_lock(),
             Action::Hotkey => {}
+            Action::ArmChord => self.arm_chord(),
             Action::Workspace(i) => {
                 self.switch_workspace(i);
             }

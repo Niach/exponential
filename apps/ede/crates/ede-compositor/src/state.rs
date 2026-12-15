@@ -138,6 +138,8 @@ pub struct Ede {
     pub xdg_activation_state: smithay::wayland::xdg_activation::XdgActivationState,
     /// The recovery screen's state ([`crate::recovery`]).
     pub recovery: crate::recovery::Recovery,
+    /// #EDE-322 (PR C): Ctrl+Alt+Delete.
+    pub arm: crate::arm::Arm,
     /// Why the backend stopped the loop (#EDE-40: the outputs never drew);
     /// the run ends with this error.
     pub fatal: Option<String>,
@@ -160,6 +162,11 @@ pub struct Ede {
     /// (#EXP-2041, [`crate::popup_namespace`]). As `sealed_stand_in`, only
     /// the headless tests set it; `None` in a session.
     pub shell_stand_in: Option<u32>,
+    /// #EDE-322 (PR C): a test's own process standing in for a client the
+    /// compositor made (a launch from the shell's menu): a layer it maps
+    /// meanwhile may take the keyboard Exclusive. As `sealed_stand_in`,
+    /// only the headless tests set it; `None` in a session.
+    pub made_stand_in: Option<u32>,
     /// #EDE-172: eDE's root-owned binaries, by file ([`crate::peer`]): a
     /// sealed or shell surface is one of these processes', never a name's.
     pub installed: crate::peer::Installed,
@@ -363,11 +370,13 @@ impl Ede {
             xdg_decoration_state: smithay::wayland::shell::xdg::decoration::XdgDecorationState::new_with_filter::<Self, _>(&dh, on_person),
             xdg_activation_state: smithay::wayland::xdg_activation::XdgActivationState::new::<Self>(&dh),
             recovery: crate::recovery::Recovery::default(),
+            arm: crate::arm::Arm::default(),
             fatal: None,
             debug_captures: false,
             portal_process: crate::focus::portal_process,
             sealed_stand_in: None,
             shell_stand_in: None,
+            made_stand_in: None,
             installed: crate::peer::Installed::system(),
             frame_serial: 0,
             render_hint: false,
@@ -1160,6 +1169,9 @@ pub struct ClientState {
     /// shell its supervisor starts). A socket pair's credentials name the
     /// compositor itself.
     pub helper_pid: std::sync::atomic::AtomicU32,
+    /// #EDE-322 (PR C): its Exclusive top or overlay layer was taken as
+    /// OnDemand (logged once).
+    pub exclusive_downgraded: std::sync::OnceLock<()>,
 }
 
 /// #EDE-172 (P4): the process behind `client`: the helper's the compositor

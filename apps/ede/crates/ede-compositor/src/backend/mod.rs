@@ -85,6 +85,7 @@ where
 
     let mut elements = Vec::new();
     // The recovery screen (#EDE-16) sits above everything but the cursor.
+    elements.extend(state.arm_notice_elements(renderer, output).into_iter().map(OutputElements::Texture));
     elements.extend(state.recovery_elements(renderer, output).into_iter().map(OutputElements::Texture));
     let focused = state.focused_window(DeskId::PERSON);
     let state = &*state;

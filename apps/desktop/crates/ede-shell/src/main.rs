@@ -543,6 +543,19 @@ fn person_launch(shell: &SharedShell, command: &str) {
     system::launch_with(command, token.as_deref());
 }
 
+/// #EDE-322 (PR C): the desktop entry the menu's `id` was read from, when
+/// it is a system one (the person's own `~/.local/share/applications`
+/// overrides it otherwise): the compositor still checks it is root's.
+fn system_entry(id: &str) -> Option<String> {
+    let file = format!("{id}.desktop");
+    let found = apps::data_dirs().into_iter().map(|d| d.join("applications").join(&file)).find(|p| p.is_file())?;
+    let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
+    if home.is_some_and(|h| found.starts_with(h)) {
+        return None;
+    }
+    Some(found.to_string_lossy().into_owned())
+}
+
 fn minimize(ede: &mut ede_protocol::Client, id: ede_protocol::WindowId) -> Result<(), ede_protocol::Error> {
     ede.minimize(id)
 }
@@ -1954,7 +1967,13 @@ fn launch_app(shell: &SharedShell, app: &str) {
         return;
     };
     if shell.borrow_mut().launches.admit(wanted, Instant::now()) {
-        person_launch(shell, &exec);
+        // #EDE-322 (PR C): a root-owned system entry the compositor starts
+        // itself (its launcher or screenshot layer may then hold the
+        // keyboard); anything else as before.
+        let started = system_entry(wanted).is_some_and(|entry| with_ede(shell, |ede| ede.launch_entry(&entry, None)).is_some());
+        if !started {
+            person_launch(shell, &exec);
+        }
     } else {
         tracing::info!(app, "already starting");
     }
@@ -4285,6 +4304,13 @@ fn panel_menu(shell: &SharedShell, value: &str, cx: &mut App) {
 /// point, placed again when it was open) and `keyboard.layout` (the
 /// keyboard applet).
 fn menu_event(shell: &SharedShell, kind: &str, data: Value, cx: &mut App) {
+    // #EDE-322 (PR C): the compositor draws "No eDE prompt is open" itself;
+    // a screen reader hears it from the taskbar's live region.
+    if kind == ede_protocol::events::ARM_NOTICE {
+        let text = data.get("text").and_then(Value::as_str).unwrap_or(ede_protocol::prompt::arm_chord::NO_PROMPT).to_string();
+        shell.borrow().surfaces.command("taskbar", eui_core::surface::SurfaceCommand::Announce { text, live: Some("assertive".into()) }, cx);
+        return;
+    }
     if kind == ede_protocol::events::KEYBOARD_LAYOUT {
         let Ok(layouts) = serde_json::from_value::<ede_protocol::KeyboardLayouts>(data) else { return };
         shell.borrow_mut().feed.set("/keyboard", window_menu::keyboard_feed(&layouts));
@@ -4498,7 +4524,7 @@ fn main() {
                                 return false;
                             }
                         }
-                    } else if event.kind == ede_protocol::events::WINDOW_MENU || event.kind == ede_protocol::events::KEYBOARD_LAYOUT {
+                    } else if event.kind == ede_protocol::events::WINDOW_MENU || event.kind == ede_protocol::events::KEYBOARD_LAYOUT || event.kind == ede_protocol::events::ARM_NOTICE {
                         if menus_tx.send((event.kind.clone(), event.data.clone())).is_err() {
                             return false;
                         }

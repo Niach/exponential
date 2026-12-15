@@ -25,6 +25,16 @@ export interface ChangelogEntry {
 // Newest first.
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: `2026-12-15-ede-ctrl-alt-delete`,
+    date: `2026-12-15`,
+    title: `Exponential Desktop: Ctrl+Alt+Delete for its own prompts`,
+    summary: `Exponential Desktop's consent, screen-share, secret and password prompts answer only after you press Ctrl+Alt+Delete, which no app can fake or see.`,
+    body: `- **Ctrl+Alt+Delete**: a consent, screen-share, secret or password prompt of Exponential Desktop takes your answer only after you press Ctrl+Alt+Delete on your own keyboard, and then says it is Exponential Desktop's own prompt. No app ever receives that key.
+- **No look-alikes**: pressed with no prompt open, Exponential Desktop says "No eDE prompt is open", so a window that only looks like one gives itself away.
+- **Virtual machines and remote desktops**: their window keeps Ctrl+Alt+Delete for itself; use its own Send Ctrl+Alt+Delete.
+- **Keyboard grabs**: only the shell, its prompts and system apps you start from the menu can hold the keyboard over other windows; any other overlay takes it on a click.`,
+  },
+  {
     id: `2026-12-15-renames-reconnect`,
     date: `2026-12-15`,
     title: `Rename teams and boards, and devices that stay connected`,
