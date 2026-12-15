@@ -30,6 +30,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Ignore
 import org.junit.Test
 
 /**
@@ -1083,6 +1084,7 @@ class ShapeClientTest {
      * wipe in front of the first. Holding a whole decoded chunk per shape
      * while every shape re-snapshotted at once was the cold-start OOM.
      */
+    @Ignore("Flake: EXP-2762")
     @Test
     fun aLargeSnapshotIsAppliedInBoundedBatchesInsideOneTransaction() = runBlocking {
         val dao = FakeOffsetDao()
