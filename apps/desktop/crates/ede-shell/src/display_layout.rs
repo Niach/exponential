@@ -317,7 +317,7 @@ impl Layout {
                 {"type": "stroke", "color": if selected { "$color.ring" } else { "$color.border" }, "width": if selected { 2 } else { 1 }},
             ]}));
             let number = (i + 1).to_string();
-            shapes.push(json!({"type": "text", "text": number, "position": [x + w / 2.0, y + h / 2.0 - 4.0], "size": (h * 0.28).clamp(16.0, 44.0), "weight": 600, "align": "center", "baseline": "bottom", "color": "$color.foreground"}));
+            shapes.push(json!({"type": "text", "text": number, "position": [x + w / 2.0, y + h / 2.0 - 4.0], "size": (h * 0.28).clamp(16.0, 44.0), "weight": "semibold", "align": "center", "baseline": "alphabetic", "color": "$color.foreground"}));
             shapes.push(json!({"type": "text", "text": s.label, "position": [x + w / 2.0, y + h / 2.0 + 4.0], "size": 12, "align": "center", "baseline": "top", "color": "$color.mutedForeground"}));
             screens.push(json!({"name": s.name, "number": number, "label": s.label, "selected": selected, "position": format!("{}, {}", s.x, s.y)}));
         }
@@ -369,6 +369,39 @@ fn edges_toward(start: i32, len: i32, dir: i32, others: impl Iterator<Item = (i3
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The drawing must compile as a genUI Canvas: one refused value
+    /// (e.g. a numeric `weight`) blanks the whole canvas.
+    #[test]
+    fn the_drawing_compiles_as_a_canvas() {
+        let mut l = mint();
+        l.select("DP-1");
+        let doc = l.json();
+        let text = serde_json::to_string(&doc).unwrap();
+        // Theme tokens resolve before the leaf compiles; stand in a colour.
+        let text = without_tokens(&text);
+        let doc: serde_json::Value = serde_json::from_str(&text).unwrap();
+        let mut props = serde_json::Map::new();
+        props.insert("size".into(), doc["size"].clone());
+        props.insert("shapes".into(), doc["shapes"].clone());
+        if let Err(e) = eui_gpui::canvas::CanvasPlayer::compile(&props) {
+            panic!("canvas refused: {e}");
+        }
+    }
+
+    fn without_tokens(s: &str) -> String {
+        let mut out = String::new();
+        let mut rest = s;
+        while let Some(i) = rest.find("\"$color.") {
+            out.push_str(&rest[..i]);
+            let tail = &rest[i + 1..];
+            let end = tail.find('"').unwrap();
+            out.push_str("\"#808080\"");
+            rest = &tail[end + 1..];
+        }
+        out.push_str(rest);
+        out
+    }
 
     /// mint: a 4K screen at 150 % (2560×1440 logical) left of a 1440p one.
     fn mint() -> Layout {
