@@ -669,7 +669,8 @@ fn the_approval_reads_to_a_screen_reader_and_answers_the_persons_tab_and_enter()
     let tree = a11y.probe(&["dump"]);
     assert!(nodes(&tree, "Allow once").iter().any(|n| focused(n)), "the second Tab reaches Allow once, and the tree says so: {tree}");
     tap(&r.h, KEY_ENTER);
-    assert_eq!(wait_lines(&out, 2), [r#"{"choice":"once","n":1,"valid":true}"#, "done"]);
+    let space_window = r.h.with(|ede| ede.spaces.iter().flat_map(|s| s.desk.space.elements().map(|w| ede_compositor::ipc::window_id(w).to_string()).collect::<Vec<_>>()).next().expect("the space's window"));
+    assert_eq!(wait_lines(&out, 2), [format!(r#"{{"choice":"once","n":1,"valid":true,"window":"{space_window}"}}"#), "done".to_string()]);
     environment_and_journal(&r, &[]);
 }
 
