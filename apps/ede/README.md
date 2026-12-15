@@ -482,6 +482,8 @@ name = "DP-1"
 mode = "5120x2880@60"   # WxH or WxH@R; unset = the preferred mode
 scale = 2.0             # 0.5…4, fractional too (1.25, 1.5): wp-fractional-scale + wp-viewporter
 position = [0, 0]       # logical px; unset = next to the previous output
+transform = "90"        # normal, 90, 180, 270, flipped, flipped-90/-180/-270 (counter-clockwise)
+primary = true          # the taskbar's output; at most one entry; unset = the first output
 [[outputs]]
 name = "DP-2"
 scale = 2.0
@@ -491,7 +493,8 @@ position = [2560, 0]
 An output not listed takes its preferred mode, scale 1 and the next place
 to the right. `ede-protocol`'s `list_outputs` lists every mode, the current
 and preferred one, make, model and physical size; `set_output {name, mode?,
-scale?, position?}` (`system`) applies a change live, the Displays page
+scale?, position?, transform?, primary?}` (`system`; `exponential-ctl output
+NAME --transform 90 --primary`) applies a change live, the Displays page
 (#EDE-14) persists it to the file and `reload_config` re-applies the file.
 A modeset on udev goes through the DRM output (`use_mode`); nested and
 headless outputs resize. A connector that changes while connected (udev's
@@ -504,7 +507,19 @@ such a resize, an unplug) the outputs without a configured or
 stays on its output (#EDE-139): it goes along as the output moves, tiled
 and fullscreen windows fill it again, one it no longer holds comes back
 inside it, and the windows of an output that went away reopen on the
-first one (a fullscreen one fullscreen there). Nothing is raised. In VirtualBox this is the guest additions' resize: `VBoxDRMClient`
+primary one (a fullscreen one fullscreen there). Nothing is raised.
+
+Rotation (#EDE-317): a turned output is laid out on its side (a 90°
+1920×1080 monitor takes 1080×1920 logical px) and `list_outputs` says its
+`transform` (left out when upright); udev's DRM compositor and the damage
+trackers turn the frame, captures and screencopy come out upright at the
+turned size. The winit nested window does not rotate (its own GL flip):
+`set_output` refuses a transform there and `[[outputs]]` ignores it. The
+primary output (#EDE-318, `primary` in `list_outputs`, exactly one of the
+person's) holds the layer surfaces that name no output (the taskbar: they
+move when it changes), the hot corners and the lock surfaces without an
+output; windows of an output that went away reopen on it, absolute pointer
+devices map onto it. In VirtualBox this is the guest additions' resize: `VBoxDRMClient`
 (the `virtualbox-guest-utils` system service, no session service needed)
 pushes the window size to `vmwgfx`, which lists it as the preferred mode. Every surface hears its output's preferred scale
 (fractional through wp-fractional-scale-v1; integer clients keep

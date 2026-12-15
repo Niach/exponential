@@ -376,9 +376,9 @@ impl Ede {
         self.sealed_rehome();
     }
 
-    /// Lock surfaces without an output go onto the first one there is.
+    /// Lock surfaces without an output go onto the primary one (#EDE-318).
     pub fn sealed_rehome(&mut self) {
-        let Some(output) = self.desk.space.outputs().next().cloned() else { return };
+        let Some(output) = self.primary_output() else { return };
         let LockState::Sealed(s) = &mut self.lock else { return };
         let layers = std::mem::take(&mut s.homeless);
         if layers.is_empty() {

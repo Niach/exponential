@@ -402,7 +402,8 @@ struct Shell {
     spaces: spaces::Spaces,
     /// The screen is locked (`session.locked` / `session.unlocked`): nothing is captured.
     locked: bool,
-    /// The first person output's x, y, width, height (a fullscreen window over it covers the view).
+    /// The primary person output's x, y, width, height (#EDE-318: the one
+    /// that says `primary`, else the first; a fullscreen window over it covers the view).
     first_output: Option<(i32, i32, i32, i32)>,
     /// #EDE-250: a Display page change waiting for Keep.
     display_confirm: display_confirm::Confirm,
@@ -893,17 +894,29 @@ impl HostPlugin for Host {
                         let back = self.shell.borrow_mut().display_confirm.revert();
                         apply_display(&self.shell, &back);
                     }
+                    // #EDE-318: Make primary applies and is written at once
+                    // (nothing to take back: the taskbar moves).
+                    _ if args.get("primary").is_some_and(|p| p.as_bool() == Some(true) || p.as_str() == Some("true")) => {
+                        if let Some(output) = args.get("name").and_then(Value::as_str) {
+                            with_ede(&self.shell, |ede| ede.set_output_with(output, &ede_protocol::OutputSet { primary: Some(true), ..Default::default() }));
+                            if let Err(e) = settings::persist_primary(output) {
+                                tracing::warn!("compositor.toml: {e}");
+                            }
+                        }
+                    }
                     _ => {
                         if let Some(output) = args.get("name").and_then(Value::as_str).map(String::from) {
                             let mode = args.get("mode").and_then(Value::as_str).map(String::from);
+                            let transform = args.get("transform").and_then(Value::as_str).filter(|t| !t.is_empty()).map(String::from);
                             let scale = args.get("scale").and_then(|s| s.as_f64().or_else(|| s.as_str().and_then(|t| t.parse().ok())));
                             let current = current_output_setting(&self.shell.borrow(), &output);
                             // A Select fires `change` as it opens (the value it has):
                             // no change, no question.
                             let same_mode = mode.is_none() || mode == current.mode;
                             let same_scale = scale.is_none_or(|s| current.scale.is_some_and(|c| (c - s).abs() < 0.001));
-                            if !(same_mode && same_scale) {
-                                let step = self.shell.borrow_mut().display_confirm.change(&output, current, display_confirm::OutputSetting { mode, scale, position: None });
+                            let same_transform = transform.is_none() || transform == current.transform;
+                            if !(same_mode && same_scale && same_transform) {
+                                let step = self.shell.borrow_mut().display_confirm.change(&output, current, display_confirm::OutputSetting { mode, scale, position: None, transform });
                                 display_step(&shell, step, cx);
                             }
                         }
@@ -2212,14 +2225,22 @@ fn popups_of(shell: &Shell, parent: &str, component: &str) -> Vec<String> {
         .collect()
 }
 
-/// The first output's logical size (the goldens' headless output, the
+/// #EDE-318: the primary output in `/outputs` (the one that says so, else
+/// the first): the taskbar's.
+fn primary_output_json(shell: &Shell) -> Option<&Value> {
+    let outputs = shell.feed.get("/outputs").and_then(Value::as_array)?;
+    outputs.iter().find(|o| o["primary"].as_bool() == Some(true)).or_else(|| outputs.first())
+}
+
+/// #EDE-318: the person's primary output (the one that says so, else the first).
+fn primary_of(outputs: &[ede_protocol::OutputInfo]) -> Option<&ede_protocol::OutputInfo> {
+    outputs.iter().filter(|o| o.is_persons()).find(|o| o.primary).or_else(|| outputs.iter().find(|o| o.is_persons()))
+}
+
+/// The primary output's logical size (the goldens' headless output, the
 /// session's primary), 1280×720 without a compositor.
 fn output_size(shell: &Shell) -> (u32, u32) {
-    shell
-        .feed
-        .get("/outputs")
-        .and_then(Value::as_array)
-        .and_then(|o| o.first())
+    primary_output_json(shell)
         .and_then(|o| Some((o["width"].as_u64()? as u32, o["height"].as_u64()? as u32)))
         .filter(|(w, h)| *w > 0 && *h > 0)
         .unwrap_or((1280, 720))
@@ -3603,7 +3624,7 @@ fn thumbnail_windows(s: &Shell) -> Vec<String> {
 /// #EXP-2024: the first display as the live view's box reads it (`/outputs`).
 fn first_display(s: &Shell) -> uicore_model::spaces::Display {
     let (width, height) = output_size(s);
-    let scale = s.feed.get("/outputs").and_then(Value::as_array).and_then(|o| o.first()).and_then(|o| o["scale"].as_f64()).filter(|v| *v > 0.0).unwrap_or(1.0);
+    let scale = primary_output_json(s).and_then(|o| o["scale"].as_f64()).filter(|v| *v > 0.0).unwrap_or(1.0);
     uicore_model::spaces::Display { width, height, scale }
 }
 
@@ -4130,13 +4151,15 @@ fn current_output_setting(s: &Shell, name: &str) -> display_confirm::OutputSetti
         mode: o.and_then(|o| o["current"].as_str()).filter(|m| !m.is_empty()).map(String::from),
         scale: o.and_then(|o| o["scale"].as_f64()),
         position: o.and_then(|o| Some((o["x"].as_i64()? as i32, o["y"].as_i64()? as i32))),
+        transform: o.and_then(|o| o["transform"].as_str()).map(String::from),
     }
 }
 
 /// Apply each output's setting (a change, or a revert) over ede-protocol.
 fn apply_display(shell: &SharedShell, settings: &[(String, display_confirm::OutputSetting)]) {
     for (name, setting) in settings {
-        with_ede(shell, |ede| ede.set_output(name, setting.mode.as_deref(), setting.scale, setting.position));
+        let set = ede_protocol::OutputSet { mode: setting.mode.clone(), scale: setting.scale, position: setting.position, transform: setting.transform.clone(), primary: None };
+        with_ede(shell, |ede| ede.set_output_with(name, &set));
     }
 }
 
@@ -4166,6 +4189,7 @@ fn sync_display_layout(s: &mut Shell) {
                 y: o["y"].as_i64().unwrap_or(0) as i32,
                 width: o["width"].as_i64()? as i32,
                 height: o["height"].as_i64()? as i32,
+                primary: o["primary"].as_bool().unwrap_or(false),
             })
         })
         .collect();
@@ -4176,7 +4200,7 @@ fn sync_display_layout(s: &mut Shell) {
 
 /// A kept Display change into `compositor.toml`.
 fn persist_display(shell: &SharedShell, name: &str, setting: &display_confirm::OutputSetting, cx: &mut App) {
-    if let Err(e) = settings::persist_output(name, setting.mode.as_deref(), setting.scale, setting.position) {
+    if let Err(e) = settings::persist_output(name, setting.mode.as_deref(), setting.scale, setting.position, setting.transform.as_deref()) {
         let shell = shell.clone();
         cx.defer(move |cx| failed_action(&shell, "save", "the display setting", &e, cx));
     }
@@ -4233,13 +4257,13 @@ fn outputs_refresh_relayout(shell: &SharedShell, cx: &mut App) {
 fn outputs_refresh(shell: &SharedShell) {
     let outputs = with_ede(shell, |ede| ede.outputs()).unwrap_or_default();
     let mut s = shell.borrow_mut();
-    s.first_output = outputs.iter().find(|o| o.is_persons()).map(|o| (o.x, o.y, o.width, o.height));
+    s.first_output = primary_of(&outputs).map(|o| (o.x, o.y, o.width, o.height));
     s.person_outputs = person_outputs(&outputs);
     s.feed.set("/outputs", Value::Array(settings::outputs_json(&outputs)));
     sync_display_layout(&mut s);
     // #EDE-247: the tray's icons are drawn at the taskbar's output scale
-    // (the taskbar stands on the person's first output).
-    if let (Some(d), Some(o)) = (s.dbus.as_ref(), outputs.iter().find(|o| o.is_persons())) {
+    // (the taskbar stands on the person's primary output, #EDE-318).
+    if let (Some(d), Some(o)) = (s.dbus.as_ref(), primary_of(&outputs)) {
         d.tray_scale(o.scale);
     }
 }
@@ -4892,7 +4916,7 @@ fn main() {
             // #EDE-168: the output the taskbar's popups measure their room on.
             let outputs = with_ede(&shell, |ede| ede.outputs()).unwrap_or_default();
             let mut s = shell.borrow_mut();
-            s.first_output = outputs.iter().find(|o| o.is_persons()).map(|o| (o.x, o.y, o.width, o.height));
+            s.first_output = primary_of(&outputs).map(|o| (o.x, o.y, o.width, o.height));
             s.person_outputs = person_outputs(&outputs);
             // #EDE-256: the sample display at the output's real size, so the
             // layers fill a headless output of any size.

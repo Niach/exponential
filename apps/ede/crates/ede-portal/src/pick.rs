@@ -220,7 +220,7 @@ mod tests {
     use super::*;
 
     fn output(name: &str, x: i32) -> OutputInfo {
-        OutputInfo { name: name.into(), x, y: 0, width: 800, height: 600, scale: 1.0, modes: vec![], make: String::new(), model: String::new(), physical_mm: [0, 0], space: None }
+        OutputInfo { name: name.into(), x, y: 0, width: 800, height: 600, scale: 1.0, modes: vec![], make: String::new(), model: String::new(), physical_mm: [0, 0], space: None, transform: None, primary: false }
     }
 
     fn window(id: &str, x: i32, focused: bool, protected: bool) -> WindowInfo {

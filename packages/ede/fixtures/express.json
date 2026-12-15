@@ -104,7 +104,9 @@
       "action",
       "mode",
       "name",
-      "scale"
+      "primary",
+      "scale",
+      "transform"
     ],
     "ede_panel_menu": [
       "value"

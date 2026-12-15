@@ -12,7 +12,7 @@
 # it is not installed when it is missing. Pages bind what the shell feeds: /services/<domain>
 # (#EDE-13), /outputs, /config, /user, /shell, /notifications, /accounts, /installs, /sharing and
 # /pages (#EDE-47). Controls are two-way bound and call a host function with the new value:
-# ede_service {domain, action, args}, ede_output {name, mode?, scale?} or {action: keep|revert}
+# ede_service {domain, action, args}, ede_output {name, mode?, scale?, transform?, primary?} or {action: keep|revert}
 # (#EDE-250), ede_config {theme, display, diagnostics}, ede_settings {page, key, value}. A setting
 # the machine cannot apply yet is a read-only value row, never a dead control.
 surface("settings", extensions={ede: {window: {title: "System Settings", appId: "at.exponential.settings", size: {width: 1040, height: 700}}, functions: ["set", "ede_account", "ede_service", "ede_output", "ede_display", "ede_config", "ede_settings", "ede_settings_nav", "ede_launch", "ede_switcher", "ede_workspace", "ede_notify_clear", "ede_share"]}})
@@ -356,14 +356,21 @@ display_apply = Button(label="Apply", disabled=not(value=$/display/layout/dirty)
 outputs = Stack(direction="vertical", gap="xl", children=_template($/outputs, output, key="name"))
 output = Box(style={display: "flex", flexDirection: "column", gap: "$spacing.sm"}, children=[output_t, output_f], visible=eq(a=$name, b=$/display/layout/selected))
 output_t = Text(text=$title, variant="title")
-output_f = Box(style={display: "flex", flexDirection: "column", borderWidth: 1, borderColor: "$color.border", borderRadius: "$radius.lg", backgroundColor: "$color.background", overflow: "hidden"}, children=[output_summary, output_s1, mode_row, output_s2, scale_row])
+output_f = Box(style={display: "flex", flexDirection: "column", borderWidth: 1, borderColor: "$color.border", borderRadius: "$radius.lg", backgroundColor: "$color.background", overflow: "hidden"}, children=[output_summary, output_s1, mode_row, output_s2, scale_row, output_s3, rotation_row, output_s4, primary_row])
 output_summary = Row(title=$summary, style={paddingLeft: "$spacing.md", paddingRight: "$spacing.md", minHeight: 52})
 output_s1 = Separator()
 output_s2 = Separator()
+output_s3 = Separator()
+output_s4 = Separator()
 mode_row = SettingsRow(label="Resolution", stackBelow="never", style={paddingLeft: "$spacing.md", paddingRight: "$spacing.md", minHeight: 52}, children=[mode])
 mode = Select(name="mode", options=$modeOptions, value=$current, style={width: 240}, on={change: ede_output(mode=$current, name=$name)})
 scale_row = SettingsRow(label="Scale", stackBelow="never", style={paddingLeft: "$spacing.md", paddingRight: "$spacing.md", minHeight: 52}, children=[scale])
 scale = Select(name="scale", options=$scaleOptions, value=$scaleText, style={width: 240}, on={change: ede_output(name=$name, scale=$scaleText)})
+rotation_row = SettingsRow(label="Rotation", stackBelow="never", style={paddingLeft: "$spacing.md", paddingRight: "$spacing.md", minHeight: 52}, children=[rotation])
+rotation = Select(name="rotation", options=$rotationOptions, value=$transform, style={width: 240}, on={change: ede_output(name=$name, transform=$transform)})
+primary_row = SettingsRow(label="Primary display", stackBelow="never", style={paddingLeft: "$spacing.md", paddingRight: "$spacing.md", minHeight: 52}, children=[primary_badge, make_primary])
+primary_badge = Badge(text="Primary", variant="secondary", visible=cond(if=$primary, then=true, else=false))
+make_primary = Button(label="Make primary", variant="outline", on={press: ede_output(name=$name, primary=true)}, visible=not(value=cond(if=$primary, then=true, else=false)))
 no_outputs = Text(text="No display", variant="muted", visible=eq(a=len(value=$/outputs), b=0))
 display_options = Box(style={display: "flex", flexDirection: "column", gap: "$spacing.sm"}, children=[display_options_t, display_options_f])
 display_options_t = Text(text="Settings", variant="title")

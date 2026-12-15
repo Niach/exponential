@@ -105,7 +105,7 @@ impl Ede {
                 let size = output.current_mode().map(|m| m.size).unwrap_or_default();
                 let modes = vec![ede_protocol::ModeInfo { width: size.w, height: size.h, refresh: 60_000, preferred: true, current: true }];
                 let p = output.physical_properties();
-                let info = OutputInfo { name: output.name(), x: 0, y: 0, width: size.w, height: size.h, scale: 1.0, modes, make: p.make, model: p.model, physical_mm: [0, 0], space: Some(id) };
+                let info = OutputInfo { name: output.name(), x: 0, y: 0, width: size.w, height: size.h, scale: 1.0, modes, make: p.make, model: p.model, physical_mm: [0, 0], space: Some(id), transform: None, primary: false };
                 json(serde_json::to_value(vec![info]).unwrap())
             }
             Request::FocusWindow { window } => {

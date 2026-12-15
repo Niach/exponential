@@ -65,7 +65,7 @@ fn requests(window: &WindowId) -> Vec<Request> {
         Request::ListWorkspaces,
         Request::SwitchWorkspace { index: 1 },
         Request::MoveToWorkspace { window: w(), index: 1 },
-        Request::SetOutput { name: "HEADLESS-1".into(), mode: None, scale: Some(2.0), position: None },
+        Request::SetOutput { name: "HEADLESS-1".into(), mode: None, scale: Some(2.0), position: None, transform: None, primary: None },
         Request::Subscribe,
         Request::MintGrant { session_id: SessionId::new("other").unwrap(), run_id: None, capabilities: vec![Capability::Space], expires_at: None },
         Request::RevokeGrant { token: Token::new("0".repeat(64)).unwrap() },

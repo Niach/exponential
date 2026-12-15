@@ -227,7 +227,8 @@ pub enum Request {
     ListWorkspaces,
     SwitchWorkspace { index: usize },
     MoveToWorkspace { window: WindowId, index: usize },
-    /// An output's mode (`"WxH@R"`), scale and position; each optional.
+    /// An output's mode (`"WxH@R"`), scale, position, rotation and
+    /// whether it is the primary one; each optional.
     SetOutput {
         name: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -236,6 +237,14 @@ pub enum Request {
         scale: Option<f64>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         position: Option<(i32, i32)>,
+        /// #EDE-317: `"normal"`, `"90"`, `"180"`, `"270"`, `"flipped"`,
+        /// `"flipped-90"`, `"flipped-180"`, `"flipped-270"`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        transform: Option<String>,
+        /// #EDE-318: `Some(true)` makes it the primary output (the others
+        /// stop being it); `Some(false)` hands it back to the first output.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        primary: Option<bool>,
     },
     /// Start receiving events.
     Subscribe,
@@ -1094,6 +1103,16 @@ pub struct ModeInfo {
     pub current: bool,
 }
 
+/// What [`Client::set_output_with`] changes; `None` = keep.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct OutputSet {
+    pub mode: Option<String>,
+    pub scale: Option<f64>,
+    pub position: Option<(i32, i32)>,
+    pub transform: Option<String>,
+    pub primary: Option<bool>,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct OutputInfo {
     pub name: String,
@@ -1116,6 +1135,14 @@ pub struct OutputInfo {
     /// The agent space it shows; `None` = the person's desk (#EDE-91).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub space: Option<SpaceId>,
+    /// #EDE-317: its rotation (a [`Request::SetOutput`] name); `None` =
+    /// `"normal"`. `width`/`height` are already the rotated ones.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transform: Option<String>,
+    /// #EDE-318: the primary output (the taskbar's, where the pointer
+    /// starts); exactly one of the person's outputs says so.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub primary: bool,
 }
 
 impl OutputInfo {
@@ -1852,7 +1879,13 @@ impl Client {
     }
 
     pub fn set_output(&mut self, name: &str, mode: Option<&str>, scale: Option<f64>, position: Option<(i32, i32)>) -> Result<(), Error> {
-        self.call(Request::SetOutput { name: name.into(), mode: mode.map(String::from), scale, position }).map(|_| ())
+        self.set_output_with(name, &OutputSet { mode: mode.map(String::from), scale, position, ..OutputSet::default() })
+    }
+
+    /// [`Request::SetOutput`] with every field, rotation and primary too.
+    pub fn set_output_with(&mut self, name: &str, set: &OutputSet) -> Result<(), Error> {
+        let OutputSet { mode, scale, position, transform, primary } = set.clone();
+        self.call(Request::SetOutput { name: name.into(), mode, scale, position, transform, primary }).map(|_| ())
     }
 
     /// The next event (blocks until one arrives).
@@ -2047,7 +2080,7 @@ mod tests {
     }
 
     fn output(space: Option<&str>) -> OutputInfo {
-        OutputInfo { name: "DP-1".into(), x: 0, y: 0, width: 800, height: 600, scale: 1.0, modes: vec![], make: String::new(), model: String::new(), physical_mm: [0, 0], space: space.map(|s| SpaceId::new(s).unwrap()) }
+        OutputInfo { name: "DP-1".into(), x: 0, y: 0, width: 800, height: 600, scale: 1.0, modes: vec![], make: String::new(), model: String::new(), physical_mm: [0, 0], space: space.map(|s| SpaceId::new(s).unwrap()), transform: None, primary: false }
     }
 
     /// #EDE-91: the person's entries go out byte for byte as before `space`.
@@ -2095,6 +2128,22 @@ mod tests {
         let wire = serde_json::to_string(&Message::Event { event }).unwrap();
         let Message::Event { event } = serde_json::from_str(&wire).unwrap() else { panic!("an event") };
         assert_eq!(event.data["window"], "w1", "what an old shell reads of it");
+    }
+
+    /// #EDE-317/318: a rotated primary output round trips, an old client
+    /// reads it, and an old `set_output` still parses.
+    #[test]
+    fn rotation_and_primary_round_trip_and_old_json_reads() {
+        let o = OutputInfo { transform: Some("90".into()), primary: true, ..output(None) };
+        let v = serde_json::to_value(&o).unwrap();
+        assert_eq!((v["transform"].as_str(), v["primary"].as_bool()), (Some("90"), Some(true)));
+        assert_eq!(serde_json::from_value::<OutputInfo>(v.clone()).unwrap(), o);
+        let old: OldOutputInfo = serde_json::from_value(v).unwrap();
+        assert_eq!(old.name, "DP-1");
+        let r: Request = serde_json::from_str(r#"{"op":"set_output","name":"DP-1","scale":2.0}"#).unwrap();
+        assert_eq!(r, Request::SetOutput { name: "DP-1".into(), mode: None, scale: Some(2.0), position: None, transform: None, primary: None });
+        let r = Request::SetOutput { name: "DP-1".into(), mode: None, scale: None, position: None, transform: Some("270".into()), primary: Some(true) };
+        assert_eq!(serde_json::from_value::<Request>(serde_json::to_value(&r).unwrap()).unwrap(), r);
     }
 
     /// #EDE-91: an event's space; one without (every event today) is the person's.
@@ -2423,7 +2472,7 @@ mod tests {
             (Request::ListWorkspaces, false),
             (Request::SwitchWorkspace { index: 0 }, false),
             (Request::MoveToWorkspace { window: w(), index: 0 }, false),
-            (Request::SetOutput { name: "space-1".into(), mode: None, scale: None, position: None }, false),
+            (Request::SetOutput { name: "space-1".into(), mode: None, scale: None, position: None, transform: None, primary: None }, false),
             (Request::Subscribe, false),
             (Request::MintGrant { session_id: SessionId::new("run-1").unwrap(), run_id: None, capabilities: vec![Capability::Space], expires_at: None }, false),
             (Request::RevokeGrant { token: Token::new("0".repeat(64)).unwrap() }, false),
@@ -2779,7 +2828,7 @@ mod tests {
             Request::ListWorkspaces,
             Request::SwitchWorkspace { index: 0 },
             Request::MoveToWorkspace { window: w(), index: 0 },
-            Request::SetOutput { name: "o".into(), mode: None, scale: None, position: None },
+            Request::SetOutput { name: "o".into(), mode: None, scale: None, position: None, transform: None, primary: None },
             Request::Subscribe,
             Request::MintGrant { session_id: SessionId::new("x").unwrap(), run_id: None, capabilities: vec![], expires_at: None },
             Request::RevokeGrant { token: token() },
