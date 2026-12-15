@@ -216,6 +216,21 @@ fn a_prompt_the_policy_never_makes_is_refused_even_with_its_digest() {
     assert!(ShownPrompt::from_frame(&approve_frame(&ok, None)).is_ok());
 }
 
+/// Items whose names the prompt once refused (#EDE-316 re-check): a cut
+/// that ends on a space, an empty folder name, an escaped form longer than
+/// the prompt's cap, a name that is the placeholder.
+fn hard_items(rig: &Rig) {
+    let item = |id: &str, name: String, folder: Vec<String>| ItemInfo { item: item_ref(id), name, kind: ItemKind::Login, folder };
+    let mut catalog = rig.catalog.0.lock().unwrap();
+    catalog.0.push(item("h1", "Hetzner Console ".repeat(20), vec!["Work".into()]));
+    catalog.0.push(item("h2", "Forge".into(), vec![String::new(), "Git".into()]));
+    catalog.0.push(item("h3", "\u{200b}".repeat(40), vec!["\u{1f600}".repeat(30)]));
+    catalog.0.push(item("h4", NO_NAME.into(), vec![]));
+    catalog.0.push(item("h5", String::new(), vec![" ".repeat(200)]));
+}
+
+const HARD: [&str; 5] = ["h1", "h2", "h3", "h4", "h5"];
+
 /// Review W4: every prompt the policy makes over the fixture's items, for
 /// every consumer, operation, destination and standing rule it takes, is
 /// one the sealed prompt shows: the policy's rules and the prompt's
@@ -223,7 +238,7 @@ fn a_prompt_the_policy_never_makes_is_refused_even_with_its_digest() {
 #[test]
 fn every_prompt_the_policy_makes_is_well_formed() {
     let t = t0();
-    let items: Vec<String> = fixture()["items"].as_array().unwrap().iter().map(|i| i["id"].as_str().unwrap().to_string()).collect();
+    let items: Vec<String> = fixture()["items"].as_array().unwrap().iter().map(|i| i["id"].as_str().unwrap().to_string()).chain(HARD.map(String::from)).collect();
     let space = *own().iter().next().unwrap();
     let destinations = [Destination::Pipe, Destination::Fill { space, field: "password".into() }, Destination::Clipboard, Destination::View];
     let operations = [Operation::UseLogin, Operation::UseTotp, Operation::UsePasskey, Operation::Sign, Operation::Reveal];
@@ -233,6 +248,7 @@ fn every_prompt_the_policy_makes_is_well_formed() {
             for operation in operations {
                 for destination in &destinations {
                     let mut rig = Rig::new();
+                    hard_items(&rig);
                     if let Decision::Ask { ticket } = rig.policy.decide(&consumer, &own(), request(id, operation, destination.clone()), t) {
                         shown(&ticket);
                         uses += 1;
@@ -244,6 +260,7 @@ fn every_prompt_the_policy_makes_is_well_formed() {
     let holders = [Holder::AnySession, Holder::Package { id: "forge-wrapper".into(), hash: "aaaa1111".into() }, Holder::Person, Holder::Session { id: SessionId("s1".into()) }];
     let sets: Vec<Vec<Operation>> = operations.iter().map(|o| vec![*o]).chain([vec![Operation::UseLogin, Operation::UseTotp]]).collect();
     let mut rig = Rig::new();
+    hard_items(&rig);
     for holder in &holders {
         for id in &items {
             for ops in &sets {
@@ -290,4 +307,56 @@ fn the_folder_is_shown_and_an_item_without_a_name_can_be_asked_about() {
     let PromptSubject::Use { item, .. } = &prompt.subject else { unreachable!() };
     assert_eq!((item.name.as_str(), item.marked), (NO_NAME, true));
     assert_eq!(shown(&prompt).compute_digest(), prompt.digest);
+}
+
+/// #EDE-316 re-check: whatever a name is, what the policy makes of it is
+/// a text the prompt shows, marked exactly when the policy changed it:
+/// the named cases, then a sweep of generated names (long runs of spaces,
+/// emoji, hidden and right-to-left characters, backslashes, `…`).
+#[test]
+fn every_text_the_policy_makes_is_one_the_prompt_takes() {
+    let check = |raw: &str| {
+        let (shown, marked) = shown_text(raw);
+        assert_eq!(shown_valid(&shown), Some(marked), "{raw:?} → {shown:?}");
+        assert!(shown.chars().count() <= MAX_SHOWN, "{raw:?}");
+        assert_eq!(was_cut(&shown), raw.chars().count() > MAX_TEXT || escaped_text(raw).chars().count() > MAX_SHOWN, "{raw:?} cut");
+        if marked {
+            assert!(!display_safe(&shown) || shown == NO_NAME, "a changed text reads like a name: {shown:?}");
+        }
+    };
+    let named = [
+        "Hetzner Console ".repeat(20),
+        format!("{} ", "a".repeat(127)),
+        format!("{}  b", "a".repeat(126)),
+        "\u{200b}".repeat(40),
+        "\u{1f600}".repeat(30),
+        "\u{1f600}".repeat(200),
+        " ".repeat(300),
+        String::new(),
+        NO_NAME.to_string(),
+        "(no name)\u{2028}".to_string(),
+        "Bank\u{2028}…".to_string(),
+        "ab…".to_string(),
+        "x\\y".to_string(),
+        "\u{5de}\u{5e4}\u{5ea}\u{5d7} work".to_string(),
+    ];
+    for raw in &named {
+        check(raw);
+    }
+    // A name a real NO_NAME is shown escaped, never like an empty one.
+    assert_ne!(shown_text(NO_NAME).0, NO_NAME);
+    // Generated names, a fixed sequence.
+    let alphabet = ['a', 'Z', ' ', ' ', '…', '\\', '(', '\u{2028}', '\u{200b}', '\u{202e}', '\u{1f600}', '\u{5d0}', '\u{301}', '\u{640}', '\u{ad}', '\u{fe0f}', '1', '}', 'u', '{'];
+    let mut seed: u64 = 0x5eed_1234_abcd_ef01;
+    let mut next = || {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        seed
+    };
+    for _ in 0..4000 {
+        let len = (next() % 300) as usize;
+        let raw: String = (0..len).map(|_| alphabet[(next() % alphabet.len() as u64) as usize]).collect();
+        check(&raw);
+    }
 }

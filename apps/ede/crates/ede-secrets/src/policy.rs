@@ -303,34 +303,69 @@ fn refused_char(c: char) -> bool {
     c == '\\' || c == '\u{2800}' || c == '\u{FFFC}' || refused_category || far || nonchar || in_ranges(c, IGNORABLE) || in_ranges(c, OVERLAY) || in_ranges(c, WIDE)
 }
 
-/// `s` as the prompt and the log may show it: every unsafe character (a
-/// backslash too, as `\\`) as `\u{…}`, cut at [`MAX_TEXT`] characters, an
-/// empty name as [`NO_NAME`]; and whether it had to be changed (the prompt
-/// marks it).
+/// `s` as the prompt and the log may show it, and whether it had to be
+/// changed (the prompt marks it): as is when [`display_safe`]; else every
+/// unsafe character (a backslash too, as `\\`) as `\u{…}` ([`escaped_text`]),
+/// cut with `…` when `s` is longer than [`MAX_TEXT`] characters or its
+/// escaped form longer than [`MAX_SHOWN`]; an empty name as [`NO_NAME`].
+///
+/// Valid by construction (#EDE-316 re-check): the sealed prompt takes
+/// every text this makes (`sealed::shown_valid`), and tells a marked text
+/// from a plain one by the text alone: a changed text is never
+/// display-safe, but for [`NO_NAME`], which a real name never shows as
+/// (a name that IS `(no name)` shows escaped). A cut is made on the cut
+/// part's own terms ([`escaped_text`] of the prefix): a space it ends on
+/// is escaped like any trailing space, so the cut text is never
+/// display-safe (a trimmed `Hetzner Console …` would read like a name).
 pub fn shown_text(s: &str) -> (String, bool) {
-    if display_safe(s) {
+    if s.is_empty() {
+        return (NO_NAME.into(), true);
+    }
+    if display_safe(s) && s != NO_NAME {
         return (s.to_owned(), false);
     }
-    let bad = unsafe_at(s);
-    let mut out = String::new();
-    for (n, (i, c)) in s.chars().enumerate().enumerate() {
-        if n >= MAX_TEXT {
-            out.push('…');
-            break;
+    let chars: Vec<char> = s.chars().collect();
+    if chars.len() <= MAX_TEXT {
+        let whole = escaped_text(s);
+        if whole.chars().count() <= MAX_SHOWN {
+            return (whole, true);
         }
+    }
+    let mut n = chars.len().min(MAX_TEXT);
+    loop {
+        let prefix: String = chars[..n].iter().collect();
+        let mut cut = escaped_text(&prefix);
+        if cut.chars().count() < MAX_SHOWN || n == 1 {
+            cut.push('…');
+            return (cut, true);
+        }
+        n -= 1;
+    }
+}
+
+/// `s` with every character that makes it unsafe as `\u{hex}` and a
+/// backslash as `\\`, judged on `s` alone ([`display_safe`]'s rules); a
+/// trailing `…` too (it is the cut mark), and the first character of a
+/// name that is [`NO_NAME`]. Never cut.
+pub fn escaped_text(s: &str) -> String {
+    let bad = unsafe_at(s);
+    let last = s.chars().count().saturating_sub(1);
+    let mut out = String::new();
+    for (i, c) in s.chars().enumerate() {
         if c == '\\' {
             out.push_str("\\\\");
-        } else if bad.binary_search(&i).is_ok() {
+        } else if bad.binary_search(&i).is_ok() || (i == last && c == '…') || (i == 0 && s == NO_NAME) {
             out.push_str(&format!("\\u{{{:x}}}", c as u32));
         } else {
             out.push(c);
         }
     }
-    if out.is_empty() {
-        out = NO_NAME.into();
-    }
-    (out, true)
+    out
 }
+
+/// The longest text the prompt shows, in characters: a name the policy had
+/// to escape may grow past [`MAX_TEXT`]; [`shown_text`] cuts it here.
+pub const MAX_SHOWN: usize = 2 * MAX_TEXT;
 
 /// What [`shown_text`] shows for an empty name (marked): the one
 /// placeholder the policy and the sealed prompt both know.
