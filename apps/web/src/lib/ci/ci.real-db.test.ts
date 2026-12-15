@@ -187,6 +187,45 @@ describe.skipIf(!ready.ok)(`eCode CI`, { timeout: 30_000 }, () => {
     expect(oldCommitRows).toEqual([])
   })
 
+  // #EXP-2787: a PR run's jobs see the paths the PR changes (the runner
+  // fetches only the tested commit); a push run's do not (unknown).
+  it(`a pull_request run's jobs get the PR's changed paths; a push run's none`, async () => {
+    const f = await fixture()
+    const [pr] = await db
+      .insert(pullRequests)
+      .values({ teamId: f.teamId, repositoryId: f.repositoryId, number: 9, url: `https://github.com/org/${f.slug}/pull/9`, title: `t`, head: `feat`, base: `main` })
+      .returning({ id: pullRequests.id })
+    const file = (path: string, previousPath: string | null = null) => ({ path, previousPath, change: `modified` as const, additions: 1, deletions: 0, patch: null })
+    setForgeForTests(() =>
+      partialForgeForTests({
+        kind: `github`,
+        requiredChecks: async () => [],
+        reportStatus: async () => {},
+        readFile: async () => null,
+        listFiles: async () => null,
+        files: async (_repo, number) => (number === 9 ? [file(`apps/desktop/crates/epilot/src/lib.rs`), file(`b.md`, `a.md`)] : []),
+      })
+    )
+    try {
+      const prRun = (await runs.startRun({ repositoryId: f.repositoryId, sha: `9`.repeat(40), trigger: `pull_request`, ref: `feat`, base: `main`, pullRequestId: pr!.id, fork: false, file: PIPELINE })) as { runId: string }
+      const prJobs = await jobsOf(prRun.runId)
+      expect(prJobs.length).toBeGreaterThan(0)
+      for (const job of prJobs) expect(job.spec.env.EXP_CI_CHANGED_FILES).toBe(`a.md\napps/desktop/crates/epilot/src/lib.rs\nb.md`)
+      const pushRun = (await runs.startRun({ repositoryId: f.repositoryId, sha: `8`.repeat(40), trigger: `push`, ref: `main`, file: PIPELINE })) as { runId: string }
+      for (const job of await jobsOf(pushRun.runId)) expect(job.spec.env).not.toHaveProperty(`EXP_CI_CHANGED_FILES`)
+    } finally {
+      setForgeForTests(() =>
+        partialForgeForTests({
+          kind: `github`,
+          requiredChecks: async () => [],
+          reportStatus: async () => {},
+          readFile: async () => null,
+          listFiles: async () => null,
+        })
+      )
+    }
+  })
+
   // #FEED-307 follow-up: a retarget voids the green runs before it; the PR
   // gets its run again on the new base instead of waiting `checks` for ever.
   it(`a retargeted PR plans its pull_request run again, once`, async () => {

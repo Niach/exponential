@@ -2983,6 +2983,10 @@
           "packages/exponential-ui/catalog/*.schema.json",
           "packages/exponential-ui/conformance/manifest.json",
           "packages/exponential-ui/skills/**",
+          "integrations/claude/skills/exponential-genui/**",
+          "integrations/claude/skills/exponential-apps/**",
+          "integrations/claude/skills/exponential-motion/**",
+          "integrations/claude/skills/exponential-express/**",
           "apps/desktop/crates/eui-core/src/generated/**",
           "packages/exponential-ui/fixtures/catalog-components.json",
           "packages/exponential-ui/fixtures/catalog-macros.json",
@@ -3000,7 +3004,7 @@
           "packages/exponential-ui/fixtures/specimens.json"
         ],
         "strategy": "regenerate",
-        "command": "bun run --filter @exponential_app/eui generate && bun run --filter @exponential_app/eui generate:skills"
+        "command": "bun run --filter @exponential_app/eui generate && bun run --filter @exponential_app/eui generate:skills && bun run claude-plugin:sync"
       },
       {
         "name": "eUI size budget file",
