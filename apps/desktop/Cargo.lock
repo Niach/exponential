@@ -3657,6 +3657,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "epilot-wrap"
+version = "0.1.0"
+dependencies = [
+ "ede-protocol",
+ "eengine-provider",
+ "epilot-tree",
+ "eui-core",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "equator"
 version = "0.4.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"

@@ -16,9 +16,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 
 use crate::body::{OpClass, PortScope, Spec};
-use crate::convert::{capability, SECRET, SLOT};
-use crate::error::{ErrorKind, Failure, HostError};
-use crate::ports::{redact_query, relative_path_ok, Files, LogSink, Net, Opener, Request, SecretSource};
+use crate::convert::{capability, LOCATOR, SECRET, SLOT};
+use crate::error::{ErrorKind, Failure, HostError, UiFailure};
+use crate::ports::{redact_query, relative_path_ok, Files, LogSink, Net, Opener, Request, SecretSource, Ui, UiCall, UiError, UiFunction};
 use crate::Limits;
 
 /// The ports a host binds. Every field has a "nothing" default.
@@ -29,12 +29,14 @@ pub struct Ports {
     pub secrets: Arc<dyn SecretSource>,
     pub open: Arc<dyn Opener>,
     pub log: Arc<dyn LogSink>,
+    /// A GUI wrapper's app (epilot-wrap's `UiPort`).
+    pub ui: Arc<dyn Ui>,
 }
 
 impl Default for Ports {
     fn default() -> Self {
-        use crate::ports::{NoFiles, NoLog, NoNet, NoOpen, NoSecrets};
-        Self { files: Arc::new(NoFiles), net: Arc::new(NoNet), secrets: Arc::new(NoSecrets), open: Arc::new(NoOpen), log: Arc::new(NoLog) }
+        use crate::ports::{NoFiles, NoLog, NoNet, NoOpen, NoSecrets, NoUi};
+        Self { files: Arc::new(NoFiles), net: Arc::new(NoNet), secrets: Arc::new(NoSecrets), open: Arc::new(NoOpen), log: Arc::new(NoLog), ui: Arc::new(NoUi) }
     }
 }
 
@@ -122,6 +124,9 @@ fn bounded<T: Send + 'static>(deadline: Instant, in_flight: &Arc<AtomicUsize>, f
     rx.recv_timeout(deadline.saturating_duration_since(Instant::now())).ok()
 }
 
+/// The longest value of a locator's `{param}`, in characters.
+pub const MAX_LOCATOR_PARAM: usize = 256;
+
 impl<'a> HostSide<'a> {
     pub(crate) fn new(provider: &'a str, spec: &'a Spec, class: OpClass, ports: &'a Ports, granted: &'a BTreeSet<String>, limits: Limits, in_flight: Arc<AtomicUsize>) -> Self {
         let deadline = Instant::now() + Duration::from_millis(limits.timeout_ms);
@@ -196,6 +201,7 @@ impl<'a> HostSide<'a> {
             "files_read_many" => self.files(params, "many"),
             "net_get" => self.net_get(params),
             "open_url" => self.open_url(params),
+            m if UiFunction::from_name(m).is_some() => self.ui(m, params),
             other => (other.to_string(), Err(Cut::Error(HostError::new(ErrorKind::Host, format!("no host function {other}"))))),
         };
         match r {
@@ -211,6 +217,18 @@ impl<'a> HostSide<'a> {
             Err(Cut::Timeout) => {
                 self.step(method, target, Some(ErrorKind::Host), start);
                 Reply::Stop(Failure::limit("timeout", format!("{method} did not answer in time")))
+            }
+            Err(Cut::Ui(mut f)) => {
+                // App text in a failure (what it read, saw, the dialog) is
+                // redacted like any other message: a window may show a secret.
+                f.detail = f.detail.map(|d| self.redact(&d));
+                f.dialog = f.dialog.map(|d| self.redact(&d));
+                for seen in &mut f.seen {
+                    seen.name = self.redact(&seen.name);
+                    seen.id = seen.id.as_ref().map(|id| self.redact(id));
+                }
+                self.step(method, format!("{target}: {}", f.code.name()), None, start);
+                Reply::Stop(Failure::ui(f))
             }
         }
     }
@@ -379,6 +397,54 @@ impl<'a> HostSide<'a> {
         (target, r)
     }
 
+    /// A ui read (TYPED LOCATORS, the host's half): the locator is a
+    /// `{"$locator"}` value the worker made from a declared name, checked
+    /// here again against the package (never the worker's word), with
+    /// exactly the params its name and `within` chain take; then the port
+    /// answers under the call's deadline.
+    fn ui(&mut self, method: &str, params: &Value) -> (String, Result<Value, Cut>) {
+        let function = UiFunction::from_name(method).expect("a ui function");
+        let marker = params["locator"].as_object().filter(|o| o.len() == 1).and_then(|o| o.get(LOCATOR));
+        let name = marker.and_then(|m| m["name"].as_str()).unwrap_or_default().to_string();
+        let r = (|| {
+            if self.granted_ports("ui").next().is_none() {
+                return Err(HostError::denied("no granted ui port").into());
+            }
+            let Some(ui) = self.spec.ui.as_ref().filter(|u| u.locators.contains_key(&name)) else {
+                return Err(HostError::denied(format!("the package declares no locator {name}")).into());
+            };
+            let mut values = std::collections::BTreeMap::new();
+            for (k, v) in marker.and_then(|m| m["params"].as_object()).into_iter().flatten() {
+                let Some(v) = v.as_str() else { return Err(HostError::invalid(format!("the locator param {k} is not text")).into()) };
+                // An empty value would match every unnamed node of the role.
+                if v.trim().is_empty() || v.chars().count() > MAX_LOCATOR_PARAM {
+                    return Err(HostError::invalid(format!("the locator param {k} is empty or longer than {MAX_LOCATOR_PARAM} characters")).into());
+                }
+                values.insert(k.clone(), v.to_string());
+            }
+            if values.keys().cloned().collect::<Vec<_>>() != ui.params(&name) {
+                return Err(HostError::invalid(format!("the locator {name} takes the params {:?}", ui.params(&name))).into());
+            }
+            let timeout_ms = match function {
+                UiFunction::WaitFor => Some(params["timeout_ms"].as_u64().ok_or_else(|| HostError::invalid("ui_wait_for takes a timeout in ms"))?),
+                _ => None,
+            };
+            let text = match function {
+                UiFunction::Expect => Some(params["text"].as_str().ok_or_else(|| HostError::invalid("ui_expect takes a text"))?.to_string()),
+                _ => None,
+            };
+            let call = UiCall { function, locator: name.clone(), params: values, timeout_ms, text };
+            let (port, deadline) = (self.ports.ui.clone(), self.deadline);
+            match bounded(self.deadline, &self.in_flight, move || port.call(&call, deadline)) {
+                None => Err(Cut::Timeout),
+                Some(Ok(v)) => Ok(v),
+                Some(Err(UiError::Host(e))) => Err(Cut::Error(e)),
+                Some(Err(UiError::Failure(f))) => Err(Cut::Ui(f)),
+            }
+        })();
+        (name, r)
+    }
+
     fn open_url(&mut self, params: &Value) -> (String, Result<Value, Cut>) {
         let url = params["url"].as_str().unwrap_or_default().to_string();
         let r = (|| {
@@ -420,6 +486,8 @@ enum Cut {
     Error(HostError),
     /// A port did not answer before the deadline.
     Timeout,
+    /// The ui port's typed failure: the call ends.
+    Ui(UiFailure),
 }
 
 impl From<HostError> for Cut {

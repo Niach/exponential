@@ -1,20 +1,29 @@
 {
-  "$comment": "EXP-2784 (docs/spec/app-wrappers.md 3.2, 8, 13.1): THE BODY OF A `provider` PACKAGE, the format 7 kind that IMPLEMENTS a port kind with a sandboxed Rhai script (an `app` consumes ports). The envelope is express-package.json's, unchanged (format, version, id, SemVer, engine, assets, hash, signature); the pure engine and every SDK reader refuse the kind `kindNotLoadable`; the desktop runtime apps/desktop/crates/eengine-provider loads it and replays this file. THE BODY (`schema`, draft 2020-12 subset of express-package.json): `interface` = the port kind it offers in A7's port-kind shape {kind, ops, types?, scope?}: ops with `class` `read` (must not change anything outside) or `effect` (runs once, never retried automatically, no result: declaring one = `effectResultUsed`; its outcome is done, failed or unknown_outcome), typed `params` and `result` in format 7's type vocabulary (express-check.json portKinds; `Float` and unknown names = `ir`), `maxItems`, `source` = the labels of its results, default [\"untrusted:<id>\"], and when given it must contain untrusted:<id> (`sourceLabel`), optional `group` (the danger of the op itself). `feeds` = {name: {op, change: {poll: seconds 10..86400}}}: a `read` op whose params all have defaults (else `feedOp`), re-read on the signal; events come later. `runtime` is \"rhai\" and `entry` an asset path. `ports` = what the SCRIPT may use, {name: {kind, why, group, scope}}, host ports v1 (`hostPorts`): `files` {slot} read-only inside a directory a person binds to the slot; `net` {origins, local?} GET to these https origins only, never following a redirect; an IP literal or localhost origin only with `local: true`, and `local: true` only with one (`portScope`); `secret` {slot, origins, in, paths?} an opaque handle placed only at `in` (query:<name>, matched case-sensitively | header:<name>, case-insensitively) of a request to `origins` (each also a net port's origin) whose path starts with one of `paths` when given; the value never enters the worker, a log or an error, in any encoding the host produced; `open` {templates} hands the OS a URL that matches one template EXACTLY, matched by the host in one left-to-right pass: literal text plus the placeholders of `templatePlaceholders` ({int}, {word}), each followed by the end or by literal text whose first character is not in its own alphabet (two placeholders side by side, or `{word}-`, `{int}0` = `portScope`), so a placeholder takes the longest run of its alphabet; the scheme has at least two characters (else `ir`), is not in `forbiddenSchemes` and starts with none of `forbiddenSchemePrefixes` (else `portScope`): http(s), and every scheme that hands its rest to a browser, an editor or a remote shell, would bypass the net origins. `log` is always there and is not declared. One port per files/secret slot. `group` is the permission group of 13.1: normal, or the dangerous launch, people, secret, money, delete; a port kind with `allowedGroups` takes only those (`permissionGroup`): a secret port is `secret`, an open port is dangerous (an effect capability is never granted silently). `tests` = asset paths of recorded cases (the conformance runner's format, eengine-provider host-api.json `tests`). RESERVED for GUI wrappers (epilot-wrap): body keys `app`, `locators`, `dialogs` and a port of kind `ui` = `guiReserved` (detail = the pointer). THE ORDER OF REFUSALS (the first wins; detail in parentheses): notForProviders (an envelope `requires` or `uses`: they mean nothing for a provider yet), guiReserved (pointer), unknownPort (port name), ir (JSON pointer: the schema, then the types of `interface`), permissionGroup (port), effectResultUsed (op), sourceLabel (op), feedOp (feed), portScope (port), assetUndeclared (path: `entry` or a `tests` path not among the envelope's assets), scriptCompile (entry path: syntax, `eval`, `import`), missingFunction (an op with no public fn of its name), functionArity (op: the fn takes another number of params), undeclaredFunction (a public fn that is no op; helpers are `private fn`). REPLAY: a case's `envelope` keys are merged into the envelope; its body = `base.body` with `patch` merged as an RFC 7396 merge patch (null deletes); its assets = `base.assets` with `script` replacing `entry`'s text; the envelope = {format: exponential-app, version: 7, kind: provider, id: base.id, packageVersion: 1.0.0, engine: 1, name, body, assets: an entry per path of `declaredAssets` (default: every asset) with its real size and blake3}. `expect` = {ok: true, ops?: {op: {class, source}}, consent?: [the consent sheet: {port, kind, group, why, scope, dangerous?}, normal ports first, then the dangerous, each by name; `scope` = the port's scope as declared, which the sheet shows]} or {refused, detail}. GRANTS (`grantCases`): an instance of the base package starts only when every declared port is granted: `refuse` = the ports the person refused, the first missing by name = `portNotGranted`.",
+  "$comment": "EXP-2784 (docs/spec/app-wrappers.md 3.2, 8, 13.1): THE BODY OF A `provider` PACKAGE, the format 7 kind that IMPLEMENTS a port kind with a sandboxed Rhai script (an `app` consumes ports). The envelope is express-package.json's, unchanged (format, version, id, SemVer, engine, assets, hash, signature); the pure engine and every SDK reader refuse the kind `kindNotLoadable`; the desktop runtime apps/desktop/crates/eengine-provider loads it and replays this file. THE BODY (`schema`, draft 2020-12 subset of express-package.json): `interface` = the port kind it offers in A7's port-kind shape {kind, ops, types?, scope?}: ops with `class` `read` (must not change anything outside) or `effect` (runs once, never retried automatically, no result: declaring one = `effectResultUsed`; its outcome is done, failed or unknown_outcome), typed `params` and `result` in format 7's type vocabulary (express-check.json portKinds; `Float` and unknown names = `ir`), `maxItems`, `source` = the labels of its results, default [\"untrusted:<id>\"], and when given it must contain untrusted:<id> (`sourceLabel`), optional `group` (the danger of the op itself). `feeds` = {name: {op, change: {poll: seconds 10..86400}}}: a `read` op whose params all have defaults (else `feedOp`), re-read on the signal; events come later. `runtime` is \"rhai\" and `entry` an asset path. `ports` = what the SCRIPT may use, {name: {kind, why, group, scope}}, host ports v1 (`hostPorts`): `files` {slot} read-only inside a directory a person binds to the slot; `net` {origins, local?} GET to these https origins only, never following a redirect; an IP literal or localhost origin only with `local: true`, and `local: true` only with one (`portScope`); `secret` {slot, origins, in, paths?} an opaque handle placed only at `in` (query:<name>, matched case-sensitively | header:<name>, case-insensitively) of a request to `origins` (each also a net port's origin) whose path starts with one of `paths` when given; the value never enters the worker, a log or an error, in any encoding the host produced; `open` {templates} hands the OS a URL that matches one template EXACTLY, matched by the host in one left-to-right pass: literal text plus the placeholders of `templatePlaceholders` ({int}, {word}), each followed by the end or by literal text whose first character is not in its own alphabet (two placeholders side by side, or `{word}-`, `{int}0` = `portScope`), so a placeholder takes the longest run of its alphabet; the scheme has at least two characters (else `ir`), is not in `forbiddenSchemes` and starts with none of `forbiddenSchemePrefixes` (else `portScope`): http(s), and every scheme that hands its rest to a browser, an editor or a remote shell, would bypass the net origins. `log` is always there and is not declared. One port per files/secret slot. `group` is the permission group of 13.1: normal, or the dangerous launch, people, secret, money, delete, window; a port kind with `allowedGroups` takes only those (`permissionGroup`): a secret port is `secret`, an open port is dangerous (an effect capability is never granted silently). `tests` = asset paths of recorded cases (the conformance runner's format, eengine-provider host-api.json `tests`). GUI WRAPPERS (epilot-wrap; the `ui` section): a port of kind `ui` reads the window content of the ONE app of the `app` block through the declared `locators` only, and `dialogs` say what an expected top-level dialog means; app, locators and dialogs without a ui port = `uiBlockWithoutPort` (detail = the pointer), a ui port without `app` = `uiWithoutApp`, a second ui port = `portScope`; its group is the dangerous `window`; READ OPS ONLY in this round (an effect op beside a ui port = `uiEffectNotYet`), and agents get a ui provider's read ops only until #EXP-2791. A locator's `within` names another locator (`locatorUnknown`) and never loops (`locatorCycle`, detail = the first by name on the loop); the script names locators only as string literals of locator() (`locatorNotLiteral`, detail = entry:line), only declared ones (`locatorUndeclared`), and every locator is used by the script or as a `within` (`locatorUnused`). THE ORDER OF REFUSALS (the first wins; detail in parentheses): notForProviders (an envelope `requires` or `uses`: they mean nothing for a provider yet), uiBlockWithoutPort (pointer), unknownPort (port name), ir (JSON pointer: the schema, then the types of `interface`), permissionGroup (port), uiWithoutApp (port), effectResultUsed (op), sourceLabel (op), uiEffectNotYet (op), feedOp (feed), locatorUnknown (locator), locatorCycle (locator), portScope (port), assetUndeclared (path: `entry` or a `tests` path not among the envelope's assets), scriptCompile (entry path: syntax, `eval`, `import`), missingFunction (an op with no public fn of its name), functionArity (op: the fn takes another number of params), undeclaredFunction (a public fn that is no op; helpers are `private fn`), locatorNotLiteral (entry:line), locatorUndeclared (name), locatorUnused (locator). REPLAY: a case's `envelope` keys are merged into the envelope; its body = `base.body` with `patch` merged as an RFC 7396 merge patch (null deletes); its assets = `base.assets` with `script` replacing `entry`'s text; the envelope = {format: exponential-app, version: 7, kind: provider, id: base.id, packageVersion: 1.0.0, engine: 1, name, body, assets: an entry per path of `declaredAssets` (default: every asset) with its real size and blake3}. `expect` = {ok: true, ops?: {op: {class, source}}, consent?: [the consent sheet: {port, kind, group, why, scope, dangerous?}, normal ports first, then the dangerous, each by name; `scope` = the port's scope as declared, which the sheet shows; a ui port's = {app: the app's name, reads: \"window content\"}]} or {refused, detail}. GRANTS (`grantCases`): an instance of the base package starts only when every declared port is granted: `refuse` = the ports the person refused, the first missing by name = `portNotGranted`.",
   "codes": [
     "notForProviders",
-    "guiReserved",
+    "uiBlockWithoutPort",
     "unknownPort",
     "ir",
     "permissionGroup",
+    "uiWithoutApp",
+    "appArgv",
+    "patternWide",
     "effectResultUsed",
     "sourceLabel",
+    "uiEffectNotYet",
     "feedOp",
+    "locatorUnknown",
+    "locatorCycle",
     "portScope",
     "assetUndeclared",
     "scriptCompile",
     "missingFunction",
     "functionArity",
-    "undeclaredFunction"
+    "undeclaredFunction",
+    "locatorNotLiteral",
+    "locatorUndeclared",
+    "locatorUnused"
   ],
   "groups": {
     "normal": {
@@ -39,6 +48,10 @@
     "delete": {
       "dangerous": true,
       "means": "deletes something"
+    },
+    "window": {
+      "dangerous": true,
+      "means": "reads everything one app shows in its windows (the app of the package's `app` block)"
     }
   },
   "hostPorts": {
@@ -93,22 +106,29 @@
       "functions": [
         "open_url"
       ]
+    },
+    "ui": {
+      "class": "read",
+      "allowedGroups": [
+        "window"
+      ],
+      "scope": [],
+      "functions": [
+        "locator",
+        "ui_find",
+        "ui_names",
+        "ui_read",
+        "ui_table",
+        "ui_exists",
+        "ui_wait_for",
+        "ui_expect"
+      ],
+      "$comment": "A GUI wrapper's port (epilot-wrap): reads the window content of the ONE app of the `app` block, through the `locators` only. READ OPS ONLY in this round: no action (press, set_text, select) exists, and a package with a ui port declares no effect op (`uiEffectNotYet`). Agents get a ui provider's read ops only until #EXP-2791 (the untrusted-text rule) is done. Its scope is empty. It starts the app as well as reading it, so the consent sheet shows two dangerous lines for it: group `launch` {app, launches: the complete argv} and group `window` {app, reads: \"window content\"}."
     }
   },
   "implicitPorts": [
     "log"
   ],
-  "reserved": {
-    "bodyKeys": [
-      "app",
-      "locators",
-      "dialogs"
-    ],
-    "portKinds": [
-      "ui"
-    ],
-    "refusal": "guiReserved"
-  },
   "forbiddenSchemes": [
     "about",
     "blob",
@@ -330,7 +350,8 @@
                     "people",
                     "secret",
                     "money",
-                    "delete"
+                    "delete",
+                    "window"
                   ]
                 }
               }
@@ -432,7 +453,8 @@
                     "people",
                     "secret",
                     "money",
-                    "delete"
+                    "delete",
+                    "window"
                   ]
                 },
                 "scope": {
@@ -475,7 +497,8 @@
                     "people",
                     "secret",
                     "money",
-                    "delete"
+                    "delete",
+                    "window"
                   ]
                 },
                 "scope": {
@@ -527,7 +550,8 @@
                     "people",
                     "secret",
                     "money",
-                    "delete"
+                    "delete",
+                    "window"
                   ]
                 },
                 "scope": {
@@ -601,7 +625,8 @@
                     "people",
                     "secret",
                     "money",
-                    "delete"
+                    "delete",
+                    "window"
                   ]
                 },
                 "scope": {
@@ -624,6 +649,42 @@
                   }
                 }
               }
+            },
+            {
+              "type": "object",
+              "required": [
+                "kind",
+                "why",
+                "group",
+                "scope"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "kind": {
+                  "const": "ui"
+                },
+                "why": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "group": {
+                  "enum": [
+                    "normal",
+                    "launch",
+                    "people",
+                    "secret",
+                    "money",
+                    "delete",
+                    "window"
+                  ]
+                },
+                "scope": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {}
+                }
+              }
             }
           ]
         }
@@ -635,6 +696,252 @@
         "items": {
           "type": "string",
           "minLength": 1
+        }
+      },
+      "app": {
+        "type": "object",
+        "required": [
+          "name",
+          "argv",
+          "window",
+          "language",
+          "theme",
+          "size",
+          "versions"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "argv": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 32,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 500
+            }
+          },
+          "window": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "pattern": "^[^{}]+$"
+          },
+          "language": {
+            "type": "string",
+            "pattern": "^[a-z]{2,3}(_[A-Z]{2})?$"
+          },
+          "theme": {
+            "enum": [
+              "light",
+              "dark"
+            ]
+          },
+          "size": {
+            "type": "object",
+            "required": [
+              "width",
+              "height"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "width": {
+                "type": "integer",
+                "minimum": 320,
+                "maximum": 7680
+              },
+              "height": {
+                "type": "integer",
+                "minimum": 240,
+                "maximum": 4320
+              }
+            }
+          },
+          "versions": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 32,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            }
+          }
+        }
+      },
+      "locators": {
+        "type": "object",
+        "propertyNames": {
+          "pattern": "^[a-z][A-Za-z0-9_]{0,63}$"
+        },
+        "additionalProperties": {
+          "type": "object",
+          "required": [
+            "role"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "role": {
+              "enum": [
+                "Alert",
+                "AlertDialog",
+                "Application",
+                "Article",
+                "Audio",
+                "Blockquote",
+                "Button",
+                "Canvas",
+                "Caption",
+                "Cell",
+                "CheckBox",
+                "ColorWell",
+                "ColumnHeader",
+                "ComboBox",
+                "Comment",
+                "ContentDeletion",
+                "ContentInsertion",
+                "DateInput",
+                "Definition",
+                "DescriptionList",
+                "Dialog",
+                "Directory",
+                "Document",
+                "Embed",
+                "Figure",
+                "Footer",
+                "Form",
+                "GenericContainer",
+                "Grid",
+                "Group",
+                "Header",
+                "Heading",
+                "Image",
+                "Label",
+                "Link",
+                "List",
+                "ListBox",
+                "ListBoxOption",
+                "ListItem",
+                "Log",
+                "Mark",
+                "Marquee",
+                "Math",
+                "Menu",
+                "MenuBar",
+                "MenuItem",
+                "MenuItemCheckBox",
+                "MenuItemRadio",
+                "Meter",
+                "MultilineTextInput",
+                "Note",
+                "Pane",
+                "Paragraph",
+                "PasswordInput",
+                "ProgressIndicator",
+                "RadioButton",
+                "Region",
+                "Row",
+                "RowHeader",
+                "ScrollBar",
+                "ScrollView",
+                "Section",
+                "Separator",
+                "Slider",
+                "SpinButton",
+                "Splitter",
+                "Status",
+                "Subscript",
+                "Suggestion",
+                "Superscript",
+                "Switch",
+                "Tab",
+                "TabList",
+                "TabPanel",
+                "Table",
+                "Term",
+                "Terminal",
+                "TextInput",
+                "Timer",
+                "Toolbar",
+                "Tooltip",
+                "Tree",
+                "TreeGrid",
+                "TreeItem",
+                "Video",
+                "Window"
+              ]
+            },
+            "name": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "pattern": "^(\\{[a-z][A-Za-z0-9_]{0,31}\\}|[^{}]+)$"
+            },
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "within": {
+              "type": "string",
+              "pattern": "^[a-z][A-Za-z0-9_]{0,63}$"
+            },
+            "many": {
+              "type": "boolean"
+            }
+          }
+        }
+      },
+      "dialogs": {
+        "type": "object",
+        "propertyNames": {
+          "pattern": "^[a-z][A-Za-z0-9_]{0,63}$"
+        },
+        "additionalProperties": {
+          "type": "object",
+          "required": [
+            "means"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "window": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "pattern": "^[^{}]+$"
+            },
+            "means": {
+              "enum": [
+                "needs_login",
+                "update_available",
+                "ignore"
+              ]
+            },
+            "role": {
+              "enum": [
+                "Tooltip",
+                "Menu"
+              ]
+            }
+          },
+          "oneOf": [
+            {
+              "required": [
+                "window"
+              ]
+            },
+            {
+              "required": [
+                "role"
+              ]
+            }
+          ]
         }
       }
     }
@@ -878,53 +1185,3417 @@
       }
     },
     {
-      "id": "gui-app-reserved",
-      "$comment": "the GUI wrapper's blocks belong to epilot-wrap; this runtime refuses them by name",
+      "id": "ui-loads",
+      "$comment": "a read-only GUI wrapper: the ui port, `app`, `locators` (a `{param}` name filled by the script), `dialogs` (one by role: an unnamed tooltip); the consent sheet shows two dangerous lines for the port: `launch` (the app and its complete argv) and `window` (that it reads the app's window content)",
       "patch": {
-        "app": {}
+        "interface": {
+          "kind": "demo.window",
+          "ops": {
+            "list": null,
+            "owned": null,
+            "launch": null,
+            "rows": {
+              "class": "read",
+              "description": "The rows of the list.",
+              "params": [],
+              "result": "List<Text>"
+            },
+            "status": {
+              "class": "read",
+              "params": [],
+              "result": "Text"
+            },
+            "row": {
+              "class": "read",
+              "params": [
+                {
+                  "name": "title",
+                  "type": "Text"
+                }
+              ],
+              "result": "Text"
+            }
+          },
+          "types": null
+        },
+        "feeds": null,
+        "ports": {
+          "library": null,
+          "api": null,
+          "apiKey": null,
+          "launcher": null,
+          "screen": {
+            "kind": "ui",
+            "why": "Read the demo's list and its status line.",
+            "group": "window",
+            "scope": {}
+          }
+        },
+        "tests": null,
+        "app": {
+          "name": "Demo",
+          "argv": [
+            "demo-app",
+            "--profile",
+            "throwaway"
+          ],
+          "window": "Demo*",
+          "language": "en",
+          "theme": "light",
+          "size": {
+            "width": 800,
+            "height": 600
+          },
+          "versions": [
+            "1.0"
+          ]
+        },
+        "locators": {
+          "main": {
+            "role": "Window",
+            "name": "Demo*"
+          },
+          "list": {
+            "role": "ListBox",
+            "name": "Items",
+            "within": "main"
+          },
+          "row": {
+            "role": "ListBoxOption",
+            "within": "list",
+            "many": true
+          },
+          "rowNamed": {
+            "role": "ListBoxOption",
+            "name": "{title}",
+            "within": "list"
+          },
+          "status": {
+            "role": "Label",
+            "name": "Status:*",
+            "within": "main"
+          }
+        },
+        "dialogs": {
+          "login": {
+            "window": "Sign in*",
+            "means": "needs_login"
+          },
+          "update": {
+            "window": "Update available",
+            "means": "update_available"
+          },
+          "tip": {
+            "window": "Tip of the day",
+            "means": "ignore"
+          },
+          "tooltips": {
+            "role": "Tooltip",
+            "means": "ignore"
+          }
+        }
+      },
+      "script": "// A read-only GUI wrapper of express-provider.json.\nfn rows() {\n    ui_names(locator(\"row\"))\n}\n\nfn status() {\n    ui_read(locator(\"status\"))\n}\n\nfn row(title) {\n    ui_find(locator(\"rowNamed\", #{ title: title })).name\n}\n",
+      "expect": {
+        "ok": true,
+        "ops": {
+          "row": {
+            "class": "read",
+            "source": [
+              "untrusted:demo"
+            ]
+          },
+          "rows": {
+            "class": "read",
+            "source": [
+              "untrusted:demo"
+            ]
+          },
+          "status": {
+            "class": "read",
+            "source": [
+              "untrusted:demo"
+            ]
+          }
+        },
+        "consent": [
+          {
+            "port": "screen",
+            "kind": "ui",
+            "group": "launch",
+            "why": "Read the demo's list and its status line.",
+            "scope": {
+              "app": "Demo",
+              "launches": [
+                "demo-app",
+                "--profile",
+                "throwaway"
+              ]
+            },
+            "dangerous": true
+          },
+          {
+            "port": "screen",
+            "kind": "ui",
+            "group": "window",
+            "why": "Read the demo's list and its status line.",
+            "scope": {
+              "app": "Demo",
+              "reads": "window content"
+            },
+            "dangerous": true
+          }
+        ]
+      }
+    },
+    {
+      "id": "ui-app-without-port",
+      "$comment": "a GUI wrapper's block needs the ui port",
+      "patch": {
+        "app": {
+          "name": "Demo",
+          "argv": [
+            "demo-app",
+            "--profile",
+            "throwaway"
+          ],
+          "window": "Demo*",
+          "language": "en",
+          "theme": "light",
+          "size": {
+            "width": 800,
+            "height": 600
+          },
+          "versions": [
+            "1.0"
+          ]
+        }
       },
       "expect": {
-        "refused": "guiReserved",
+        "refused": "uiBlockWithoutPort",
         "detail": "/body/app"
       }
     },
     {
-      "id": "gui-locators-reserved",
-      "$comment": "the GUI wrapper's blocks belong to epilot-wrap; this runtime refuses them by name",
+      "id": "ui-locators-without-port",
       "patch": {
-        "locators": {}
-      },
-      "expect": {
-        "refused": "guiReserved",
-        "detail": "/body/locators"
-      }
-    },
-    {
-      "id": "gui-dialogs-reserved",
-      "$comment": "the GUI wrapper's blocks belong to epilot-wrap; this runtime refuses them by name",
-      "patch": {
-        "dialogs": {}
-      },
-      "expect": {
-        "refused": "guiReserved",
-        "detail": "/body/dialogs"
-      }
-    },
-    {
-      "id": "gui-ui-port-reserved",
-      "patch": {
-        "ports": {
-          "screen": {
-            "kind": "ui",
-            "why": "Drive the app.",
-            "group": "normal",
-            "scope": {}
+        "locators": {
+          "ok": {
+            "role": "Button",
+            "name": "OK"
           }
         }
       },
       "expect": {
-        "refused": "guiReserved",
+        "refused": "uiBlockWithoutPort",
+        "detail": "/body/locators"
+      }
+    },
+    {
+      "id": "ui-dialogs-without-port",
+      "patch": {
+        "dialogs": {
+          "login": {
+            "window": "Sign in*",
+            "means": "needs_login"
+          },
+          "update": {
+            "window": "Update available",
+            "means": "update_available"
+          },
+          "tip": {
+            "window": "Tip of the day",
+            "means": "ignore"
+          }
+        }
+      },
+      "expect": {
+        "refused": "uiBlockWithoutPort",
+        "detail": "/body/dialogs"
+      }
+    },
+    {
+      "id": "ui-without-app",
+      "$comment": "a ui port reads one app: the `app` block names it",
+      "patch": {
+        "interface": {
+          "kind": "demo.window",
+          "ops": {
+            "list": null,
+            "owned": null,
+            "launch": null,
+            "rows": {
+              "class": "read",
+              "description": "The rows of the list.",
+              "params": [],
+              "result": "List<Text>"
+            },
+            "status": {
+              "class": "read",
+              "params": [],
+              "result": "Text"
+            },
+            "row": {
+              "class": "read",
+              "params": [
+                {
+                  "name": "title",
+                  "type": "Text"
+                }
+              ],
+              "result": "Text"
+            }
+          },
+          "types": null
+        },
+        "feeds": null,
+        "ports": {
+          "library": null,
+          "api": null,
+          "apiKey": null,
+          "launcher": null,
+          "screen": {
+            "kind": "ui",
+            "why": "Read the demo's list and its status line.",
+            "group": "window",
+            "scope": {}
+          }
+        },
+        "tests": null,
+        "app": null,
+        "locators": {
+          "main": {
+            "role": "Window",
+            "name": "Demo*"
+          },
+          "list": {
+            "role": "ListBox",
+            "name": "Items",
+            "within": "main"
+          },
+          "row": {
+            "role": "ListBoxOption",
+            "within": "list",
+            "many": true
+          },
+          "rowNamed": {
+            "role": "ListBoxOption",
+            "name": "{title}",
+            "within": "list"
+          },
+          "status": {
+            "role": "Label",
+            "name": "Status:*",
+            "within": "main"
+          }
+        },
+        "dialogs": {
+          "login": {
+            "window": "Sign in*",
+            "means": "needs_login"
+          },
+          "update": {
+            "window": "Update available",
+            "means": "update_available"
+          },
+          "tip": {
+            "window": "Tip of the day",
+            "means": "ignore"
+          }
+        }
+      },
+      "script": "// A read-only GUI wrapper of express-provider.json.\nfn rows() {\n    ui_names(locator(\"row\"))\n}\n\nfn status() {\n    ui_read(locator(\"status\"))\n}\n\nfn row(title) {\n    ui_find(locator(\"rowNamed\", #{ title: title })).name\n}\n",
+      "expect": {
+        "refused": "uiWithoutApp",
+        "detail": "screen"
+      }
+    },
+    {
+      "id": "ui-window-star",
+      "$comment": "`*` alone as the main window would make every top-level a main window: refused",
+      "patch": {
+        "interface": {
+          "kind": "demo.window",
+          "ops": {
+            "list": null,
+            "owned": null,
+            "launch": null,
+            "rows": {
+              "class": "read",
+              "description": "The rows of the list.",
+              "params": [],
+              "result": "List<Text>"
+            },
+            "status": {
+              "class": "read",
+              "params": [],
+              "result": "Text"
+            },
+            "row": {
+              "class": "read",
+              "params": [
+                {
+                  "name": "title",
+                  "type": "Text"
+                }
+              ],
+              "result": "Text"
+            }
+          },
+          "types": null
+        },
+        "feeds": null,
+        "ports": {
+          "library": null,
+          "api": null,
+          "apiKey": null,
+          "launcher": null,
+          "screen": {
+            "kind": "ui",
+            "why": "Read the demo's list and its status line.",
+            "group": "window",
+            "scope": {}
+          }
+        },
+        "tests": null,
+        "app": {
+          "name": "Demo",
+          "argv": [
+            "demo-app",
+            "--profile",
+            "throwaway"
+          ],
+          "window": "*",
+          "language": "en",
+          "theme": "light",
+          "size": {
+            "width": 800,
+            "height": 600
+          },
+          "versions": [
+            "1.0"
+          ]
+        },
+        "locators": {
+          "main": {
+            "role": "Window",
+            "name": "Demo*"
+          },
+          "list": {
+            "role": "ListBox",
+            "name": "Items",
+            "within": "main"
+          },
+          "row": {
+            "role": "ListBoxOption",
+            "within": "list",
+            "many": true
+          },
+          "rowNamed": {
+            "role": "ListBoxOption",
+            "name": "{title}",
+            "within": "list"
+          },
+          "status": {
+            "role": "Label",
+            "name": "Status:*",
+            "within": "main"
+          }
+        },
+        "dialogs": {
+          "login": {
+            "window": "Sign in*",
+            "means": "needs_login"
+          },
+          "update": {
+            "window": "Update available",
+            "means": "update_available"
+          },
+          "tip": {
+            "window": "Tip of the day",
+            "means": "ignore"
+          }
+        }
+      },
+      "script": "// A read-only GUI wrapper of express-provider.json.\nfn rows() {\n    ui_names(locator(\"row\"))\n}\n\nfn status() {\n    ui_read(locator(\"status\"))\n}\n\nfn row(title) {\n    ui_find(locator(\"rowNamed\", #{ title: title })).name\n}\n",
+      "expect": {
+        "refused": "patternWide",
+        "detail": "/body/app/window"
+      }
+    },
+    {
+      "id": "ui-window-short-prefix",
+      "$comment": "a prefix shorter than minPrefix matches nearly every window: refused",
+      "patch": {
+        "interface": {
+          "kind": "demo.window",
+          "ops": {
+            "list": null,
+            "owned": null,
+            "launch": null,
+            "rows": {
+              "class": "read",
+              "description": "The rows of the list.",
+              "params": [],
+              "result": "List<Text>"
+            },
+            "status": {
+              "class": "read",
+              "params": [],
+              "result": "Text"
+            },
+            "row": {
+              "class": "read",
+              "params": [
+                {
+                  "name": "title",
+                  "type": "Text"
+                }
+              ],
+              "result": "Text"
+            }
+          },
+          "types": null
+        },
+        "feeds": null,
+        "ports": {
+          "library": null,
+          "api": null,
+          "apiKey": null,
+          "launcher": null,
+          "screen": {
+            "kind": "ui",
+            "why": "Read the demo's list and its status line.",
+            "group": "window",
+            "scope": {}
+          }
+        },
+        "tests": null,
+        "app": {
+          "name": "Demo",
+          "argv": [
+            "demo-app",
+            "--profile",
+            "throwaway"
+          ],
+          "window": "De*",
+          "language": "en",
+          "theme": "light",
+          "size": {
+            "width": 800,
+            "height": 600
+          },
+          "versions": [
+            "1.0"
+          ]
+        },
+        "locators": {
+          "main": {
+            "role": "Window",
+            "name": "Demo*"
+          },
+          "list": {
+            "role": "ListBox",
+            "name": "Items",
+            "within": "main"
+          },
+          "row": {
+            "role": "ListBoxOption",
+            "within": "list",
+            "many": true
+          },
+          "rowNamed": {
+            "role": "ListBoxOption",
+            "name": "{title}",
+            "within": "list"
+          },
+          "status": {
+            "role": "Label",
+            "name": "Status:*",
+            "within": "main"
+          }
+        },
+        "dialogs": {
+          "login": {
+            "window": "Sign in*",
+            "means": "needs_login"
+          },
+          "update": {
+            "window": "Update available",
+            "means": "update_available"
+          },
+          "tip": {
+            "window": "Tip of the day",
+            "means": "ignore"
+          }
+        }
+      },
+      "script": "// A read-only GUI wrapper of express-provider.json.\nfn rows() {\n    ui_names(locator(\"row\"))\n}\n\nfn status() {\n    ui_read(locator(\"status\"))\n}\n\nfn row(title) {\n    ui_find(locator(\"rowNamed\", #{ title: title })).name\n}\n",
+      "expect": {
+        "refused": "patternWide",
+        "detail": "/body/app/window"
+      }
+    },
+    {
+      "id": "ui-dialog-star",
+      "$comment": "a declared dialog `*` would silence every undeclared one: refused",
+      "patch": {
+        "interface": {
+          "kind": "demo.window",
+          "ops": {
+            "list": null,
+            "owned": null,
+            "launch": null,
+            "rows": {
+              "class": "read",
+              "description": "The rows of the list.",
+              "params": [],
+              "result": "List<Text>"
+            },
+            "status": {
+              "class": "read",
+              "params": [],
+              "result": "Text"
+            },
+            "row": {
+              "class": "read",
+              "params": [
+                {
+                  "name": "title",
+                  "type": "Text"
+                }
+              ],
+              "result": "Text"
+            }
+          },
+          "types": null
+        },
+        "feeds": null,
+        "ports": {
+          "library": null,
+          "api": null,
+          "apiKey": null,
+          "launcher": null,
+          "screen": {
+            "kind": "ui",
+            "why": "Read the demo's list and its status line.",
+            "group": "window",
+            "scope": {}
+          }
+        },
+        "tests": null,
+        "app": {
+          "name": "Demo",
+          "argv": [
+            "demo-app",
+            "--profile",
+            "throwaway"
+          ],
+          "window": "Demo*",
+          "language": "en",
+          "theme": "light",
+          "size": {
+            "width": 800,
+            "height": 600
+          },
+          "versions": [
+            "1.0"
+          ]
+        },
+        "locators": {
+          "main": {
+            "role": "Window",
+            "name": "Demo*"
+          },
+          "list": {
+            "role": "ListBox",
+            "name": "Items",
+            "within": "main"
+          },
+          "row": {
+            "role": "ListBoxOption",
+            "within": "list",
+            "many": true
+          },
+          "rowNamed": {
+            "role": "ListBoxOption",
+            "name": "{title}",
+            "within": "list"
+          },
+          "status": {
+            "role": "Label",
+            "name": "Status:*",
+            "within": "main"
+          }
+        },
+        "dialogs": {
+          "login": {
+            "window": "Sign in*",
+            "means": "needs_login"
+          },
+          "update": {
+            "window": "Update available",
+            "means": "update_available"
+          },
+          "tip": {
+            "window": "*",
+            "means": "ignore"
+          }
+        }
+      },
+      "script": "// A read-only GUI wrapper of express-provider.json.\nfn rows() {\n    ui_names(locator(\"row\"))\n}\n\nfn status() {\n    ui_read(locator(\"status\"))\n}\n\nfn row(title) {\n    ui_find(locator(\"rowNamed\", #{ title: title })).name\n}\n",
+      "expect": {
+        "refused": "patternWide",
+        "detail": "/body/dialogs/tip/window"
+      }
+    },
+    {
+      "id": "ui-locator-star",
+      "$comment": "a locator name `*` is no name: refused (leave `name` out to match by role)",
+      "patch": {
+        "interface": {
+          "kind": "demo.window",
+          "ops": {
+            "list": null,
+            "owned": null,
+            "launch": null,
+            "rows": {
+              "class": "read",
+              "description": "The rows of the list.",
+              "params": [],
+              "result": "List<Text>"
+            },
+            "status": {
+              "class": "read",
+              "params": [],
+              "result": "Text"
+            },
+            "row": {
+              "class": "read",
+              "params": [
+                {
+                  "name": "title",
+                  "type": "Text"
+                }
+              ],
+              "result": "Text"
+            }
+          },
+          "types": null
+        },
+        "feeds": null,
+        "ports": {
+          "library": null,
+          "api": null,
+          "apiKey": null,
+          "launcher": null,
+          "screen": {
+            "kind": "ui",
+            "why": "Read the demo's list and its status line.",
+            "group": "window",
+            "scope": {}
+          }
+        },
+        "tests": null,
+        "app": {
+          "name": "Demo",
+          "argv": [
+            "demo-app",
+            "--profile",
+            "throwaway"
+          ],
+          "window": "Demo*",
+          "language": "en",
+          "theme": "light",
+          "size": {
+            "width": 800,
+            "height": 600
+          },
+          "versions": [
+            "1.0"
+          ]
+        },
+        "locators": {
+          "main": {
+            "role": "Window",
+            "name": "Demo*"
+          },
+          "list": {
+            "role": "ListBox",
+            "name": "Items",
+            "within": "main"
+          },
+          "row": {
+            "role": "ListBoxOption",
+            "within": "list",
+            "many": true
+          },
+          "rowNamed": {
+            "role": "ListBoxOption",
+            "name": "{title}",
+            "within": "list"
+          },
+          "status": {
+            "role": "Label",
+            "name": "*",
+            "within": "main"
+          }
+        },
+        "dialogs": {
+          "login": {
+            "window": "Sign in*",
+            "means": "needs_login"
+          },
+          "update": {
+            "window": "Update available",
+            "means": "update_available"
+          },
+          "tip": {
+            "window": "Tip of the day",
+            "means": "ignore"
+          }
+        }
+      },
+      "script": "// A read-only GUI wrapper of express-provider.json.\nfn rows() {\n    ui_names(locator(\"row\"))\n}\n\nfn status() {\n    ui_read(locator(\"status\"))\n}\n\nfn row(title) {\n    ui_find(locator(\"rowNamed\", #{ title: title })).name\n}\n",
+      "expect": {
+        "refused": "patternWide",
+        "detail": "/body/locators/status/name"
+      }
+    },
+    {
+      "id": "ui-app-shell",
+      "$comment": "argv starting a shell: refused (the consent line could not say what runs)",
+      "patch": {
+        "interface": {
+          "kind": "demo.window",
+          "ops": {
+            "list": null,
+            "owned": null,
+            "launch": null,
+            "rows": {
+              "class": "read",
+              "description": "The rows of the list.",
+              "params": [],
+              "result": "List<Text>"
+            },
+            "status": {
+              "class": "read",
+              "params": [],
+              "result": "Text"
+            },
+            "row": {
+              "class": "read",
+              "params": [
+                {
+                  "name": "title",
+                  "type": "Text"
+                }
+              ],
+              "result": "Text"
+            }
+          },
+          "types": null
+        },
+        "feeds": null,
+        "ports": {
+          "library": null,
+          "api": null,
+          "apiKey": null,
+          "launcher": null,
+          "screen": {
+            "kind": "ui",
+            "why": "Read the demo's list and its status line.",
+            "group": "window",
+            "scope": {}
+          }
+        },
+        "tests": null,
+        "app": {
+          "name": "Demo",
+          "argv": [
+            "/bin/sh",
+            "-x",
+            "demo-app"
+          ],
+          "window": "Demo*",
+          "language": "en",
+          "theme": "light",
+          "size": {
+            "width": 800,
+            "height": 600
+          },
+          "versions": [
+            "1.0"
+          ]
+        },
+        "locators": {
+          "main": {
+            "role": "Window",
+            "name": "Demo*"
+          },
+          "list": {
+            "role": "ListBox",
+            "name": "Items",
+            "within": "main"
+          },
+          "row": {
+            "role": "ListBoxOption",
+            "within": "list",
+            "many": true
+          },
+          "rowNamed": {
+            "role": "ListBoxOption",
+            "name": "{title}",
+            "within": "list"
+          },
+          "status": {
+            "role": "Label",
+            "name": "Status:*",
+            "within": "main"
+          }
+        },
+        "dialogs": {
+          "login": {
+            "window": "Sign in*",
+            "means": "needs_login"
+          },
+          "update": {
+            "window": "Update available",
+            "means": "update_available"
+          },
+          "tip": {
+            "window": "Tip of the day",
+            "means": "ignore"
+          }
+        }
+      },
+      "script": "// A read-only GUI wrapper of express-provider.json.\nfn rows() {\n    ui_names(locator(\"row\"))\n}\n\nfn status() {\n    ui_read(locator(\"status\"))\n}\n\nfn row(title) {\n    ui_find(locator(\"rowNamed\", #{ title: title })).name\n}\n",
+      "expect": {
+        "refused": "appArgv",
+        "detail": "/body/app/argv/0"
+      }
+    },
+    {
+      "id": "ui-app-inline-code",
+      "$comment": "argv handing code to an interpreter (`-c`): refused",
+      "patch": {
+        "interface": {
+          "kind": "demo.window",
+          "ops": {
+            "list": null,
+            "owned": null,
+            "launch": null,
+            "rows": {
+              "class": "read",
+              "description": "The rows of the list.",
+              "params": [],
+              "result": "List<Text>"
+            },
+            "status": {
+              "class": "read",
+              "params": [],
+              "result": "Text"
+            },
+            "row": {
+              "class": "read",
+              "params": [
+                {
+                  "name": "title",
+                  "type": "Text"
+                }
+              ],
+              "result": "Text"
+            }
+          },
+          "types": null
+        },
+        "feeds": null,
+        "ports": {
+          "library": null,
+          "api": null,
+          "apiKey": null,
+          "launcher": null,
+          "screen": {
+            "kind": "ui",
+            "why": "Read the demo's list and its status line.",
+            "group": "window",
+            "scope": {}
+          }
+        },
+        "tests": null,
+        "app": {
+          "name": "Demo",
+          "argv": [
+            "python3",
+            "-c",
+            "import demo"
+          ],
+          "window": "Demo*",
+          "language": "en",
+          "theme": "light",
+          "size": {
+            "width": 800,
+            "height": 600
+          },
+          "versions": [
+            "1.0"
+          ]
+        },
+        "locators": {
+          "main": {
+            "role": "Window",
+            "name": "Demo*"
+          },
+          "list": {
+            "role": "ListBox",
+            "name": "Items",
+            "within": "main"
+          },
+          "row": {
+            "role": "ListBoxOption",
+            "within": "list",
+            "many": true
+          },
+          "rowNamed": {
+            "role": "ListBoxOption",
+            "name": "{title}",
+            "within": "list"
+          },
+          "status": {
+            "role": "Label",
+            "name": "Status:*",
+            "within": "main"
+          }
+        },
+        "dialogs": {
+          "login": {
+            "window": "Sign in*",
+            "means": "needs_login"
+          },
+          "update": {
+            "window": "Update available",
+            "means": "update_available"
+          },
+          "tip": {
+            "window": "Tip of the day",
+            "means": "ignore"
+          }
+        }
+      },
+      "script": "// A read-only GUI wrapper of express-provider.json.\nfn rows() {\n    ui_names(locator(\"row\"))\n}\n\nfn status() {\n    ui_read(locator(\"status\"))\n}\n\nfn row(title) {\n    ui_find(locator(\"rowNamed\", #{ title: title })).name\n}\n",
+      "expect": {
+        "refused": "appArgv",
+        "detail": "/body/app/argv/1"
+      }
+    },
+    {
+      "id": "ui-app-argv-control",
+      "$comment": "an argv string with a bidi override would show one thing on the consent sheet and run another: refused",
+      "patch": {
+        "interface": {
+          "kind": "demo.window",
+          "ops": {
+            "list": null,
+            "owned": null,
+            "launch": null,
+            "rows": {
+              "class": "read",
+              "description": "The rows of the list.",
+              "params": [],
+              "result": "List<Text>"
+            },
+            "status": {
+              "class": "read",
+              "params": [],
+              "result": "Text"
+            },
+            "row": {
+              "class": "read",
+              "params": [
+                {
+                  "name": "title",
+                  "type": "Text"
+                }
+              ],
+              "result": "Text"
+            }
+          },
+          "types": null
+        },
+        "feeds": null,
+        "ports": {
+          "library": null,
+          "api": null,
+          "apiKey": null,
+          "launcher": null,
+          "screen": {
+            "kind": "ui",
+            "why": "Read the demo's list and its status line.",
+            "group": "window",
+            "scope": {}
+          }
+        },
+        "tests": null,
+        "app": {
+          "name": "Demo",
+          "argv": [
+            "demo-app",
+            "--profile",
+            "\u202ethrowaway"
+          ],
+          "window": "Demo*",
+          "language": "en",
+          "theme": "light",
+          "size": {
+            "width": 800,
+            "height": 600
+          },
+          "versions": [
+            "1.0"
+          ]
+        },
+        "locators": {
+          "main": {
+            "role": "Window",
+            "name": "Demo*"
+          },
+          "list": {
+            "role": "ListBox",
+            "name": "Items",
+            "within": "main"
+          },
+          "row": {
+            "role": "ListBoxOption",
+            "within": "list",
+            "many": true
+          },
+          "rowNamed": {
+            "role": "ListBoxOption",
+            "name": "{title}",
+            "within": "list"
+          },
+          "status": {
+            "role": "Label",
+            "name": "Status:*",
+            "within": "main"
+          }
+        },
+        "dialogs": {
+          "login": {
+            "window": "Sign in*",
+            "means": "needs_login"
+          },
+          "update": {
+            "window": "Update available",
+            "means": "update_available"
+          },
+          "tip": {
+            "window": "Tip of the day",
+            "means": "ignore"
+          },
+          "tooltips": {
+            "role": "Tooltip",
+            "means": "ignore"
+          }
+        }
+      },
+      "script": "// A read-only GUI wrapper of express-provider.json.\nfn rows() {\n    ui_names(locator(\"row\"))\n}\n\nfn status() {\n    ui_read(locator(\"status\"))\n}\n\nfn row(title) {\n    ui_find(locator(\"rowNamed\", #{ title: title })).name\n}\n",
+      "expect": {
+        "refused": "appArgv",
+        "detail": "/body/app/argv/2"
+      }
+    },
+    {
+      "id": "ui-app-argv-asset",
+      "$comment": "argv naming a package asset (code the package ships) is refused: the app is the person's, not the package's",
+      "patch": {
+        "interface": {
+          "kind": "demo.window",
+          "ops": {
+            "list": null,
+            "owned": null,
+            "launch": null,
+            "rows": {
+              "class": "read",
+              "description": "The rows of the list.",
+              "params": [],
+              "result": "List<Text>"
+            },
+            "status": {
+              "class": "read",
+              "params": [],
+              "result": "Text"
+            },
+            "row": {
+              "class": "read",
+              "params": [
+                {
+                  "name": "title",
+                  "type": "Text"
+                }
+              ],
+              "result": "Text"
+            }
+          },
+          "types": null
+        },
+        "feeds": null,
+        "ports": {
+          "library": null,
+          "api": null,
+          "apiKey": null,
+          "launcher": null,
+          "screen": {
+            "kind": "ui",
+            "why": "Read the demo's list and its status line.",
+            "group": "window",
+            "scope": {}
+          }
+        },
+        "tests": null,
+        "app": {
+          "name": "Demo",
+          "argv": [
+            "demo-app",
+            "./main.rhai"
+          ],
+          "window": "Demo*",
+          "language": "en",
+          "theme": "light",
+          "size": {
+            "width": 800,
+            "height": 600
+          },
+          "versions": [
+            "1.0"
+          ]
+        },
+        "locators": {
+          "main": {
+            "role": "Window",
+            "name": "Demo*"
+          },
+          "list": {
+            "role": "ListBox",
+            "name": "Items",
+            "within": "main"
+          },
+          "row": {
+            "role": "ListBoxOption",
+            "within": "list",
+            "many": true
+          },
+          "rowNamed": {
+            "role": "ListBoxOption",
+            "name": "{title}",
+            "within": "list"
+          },
+          "status": {
+            "role": "Label",
+            "name": "Status:*",
+            "within": "main"
+          }
+        },
+        "dialogs": {
+          "login": {
+            "window": "Sign in*",
+            "means": "needs_login"
+          },
+          "update": {
+            "window": "Update available",
+            "means": "update_available"
+          },
+          "tip": {
+            "window": "Tip of the day",
+            "means": "ignore"
+          },
+          "tooltips": {
+            "role": "Tooltip",
+            "means": "ignore"
+          }
+        }
+      },
+      "script": "// A read-only GUI wrapper of express-provider.json.\nfn rows() {\n    ui_names(locator(\"row\"))\n}\n\nfn status() {\n    ui_read(locator(\"status\"))\n}\n\nfn row(title) {\n    ui_find(locator(\"rowNamed\", #{ title: title })).name\n}\n",
+      "expect": {
+        "refused": "appArgv",
+        "detail": "/body/app/argv/1"
+      }
+    },
+    {
+      "id": "ui-dialog-role-not-popup",
+      "$comment": "a dialog declared by a role that is not a popup role (here `Dialog`) would silence real dialogs: refused",
+      "patch": {
+        "interface": {
+          "kind": "demo.window",
+          "ops": {
+            "list": null,
+            "owned": null,
+            "launch": null,
+            "rows": {
+              "class": "read",
+              "description": "The rows of the list.",
+              "params": [],
+              "result": "List<Text>"
+            },
+            "status": {
+              "class": "read",
+              "params": [],
+              "result": "Text"
+            },
+            "row": {
+              "class": "read",
+              "params": [
+                {
+                  "name": "title",
+                  "type": "Text"
+                }
+              ],
+              "result": "Text"
+            }
+          },
+          "types": null
+        },
+        "feeds": null,
+        "ports": {
+          "library": null,
+          "api": null,
+          "apiKey": null,
+          "launcher": null,
+          "screen": {
+            "kind": "ui",
+            "why": "Read the demo's list and its status line.",
+            "group": "window",
+            "scope": {}
+          }
+        },
+        "tests": null,
+        "app": {
+          "name": "Demo",
+          "argv": [
+            "demo-app",
+            "--profile",
+            "throwaway"
+          ],
+          "window": "Demo*",
+          "language": "en",
+          "theme": "light",
+          "size": {
+            "width": 800,
+            "height": 600
+          },
+          "versions": [
+            "1.0"
+          ]
+        },
+        "locators": {
+          "main": {
+            "role": "Window",
+            "name": "Demo*"
+          },
+          "list": {
+            "role": "ListBox",
+            "name": "Items",
+            "within": "main"
+          },
+          "row": {
+            "role": "ListBoxOption",
+            "within": "list",
+            "many": true
+          },
+          "rowNamed": {
+            "role": "ListBoxOption",
+            "name": "{title}",
+            "within": "list"
+          },
+          "status": {
+            "role": "Label",
+            "name": "Status:*",
+            "within": "main"
+          }
+        },
+        "dialogs": {
+          "login": {
+            "window": "Sign in*",
+            "means": "needs_login"
+          },
+          "update": {
+            "window": "Update available",
+            "means": "update_available"
+          },
+          "tip": {
+            "window": "Tip of the day",
+            "means": "ignore"
+          },
+          "tooltips": {
+            "role": "Dialog",
+            "means": "ignore"
+          }
+        }
+      },
+      "script": "// A read-only GUI wrapper of express-provider.json.\nfn rows() {\n    ui_names(locator(\"row\"))\n}\n\nfn status() {\n    ui_read(locator(\"status\"))\n}\n\nfn row(title) {\n    ui_find(locator(\"rowNamed\", #{ title: title })).name\n}\n",
+      "expect": {
+        "refused": "ir",
+        "detail": "/body/dialogs/tooltips/role"
+      }
+    },
+    {
+      "id": "ui-dialog-window-and-role",
+      "$comment": "a dialog is declared by its window name or by a popup role, not both",
+      "patch": {
+        "interface": {
+          "kind": "demo.window",
+          "ops": {
+            "list": null,
+            "owned": null,
+            "launch": null,
+            "rows": {
+              "class": "read",
+              "description": "The rows of the list.",
+              "params": [],
+              "result": "List<Text>"
+            },
+            "status": {
+              "class": "read",
+              "params": [],
+              "result": "Text"
+            },
+            "row": {
+              "class": "read",
+              "params": [
+                {
+                  "name": "title",
+                  "type": "Text"
+                }
+              ],
+              "result": "Text"
+            }
+          },
+          "types": null
+        },
+        "feeds": null,
+        "ports": {
+          "library": null,
+          "api": null,
+          "apiKey": null,
+          "launcher": null,
+          "screen": {
+            "kind": "ui",
+            "why": "Read the demo's list and its status line.",
+            "group": "window",
+            "scope": {}
+          }
+        },
+        "tests": null,
+        "app": {
+          "name": "Demo",
+          "argv": [
+            "demo-app",
+            "--profile",
+            "throwaway"
+          ],
+          "window": "Demo*",
+          "language": "en",
+          "theme": "light",
+          "size": {
+            "width": 800,
+            "height": 600
+          },
+          "versions": [
+            "1.0"
+          ]
+        },
+        "locators": {
+          "main": {
+            "role": "Window",
+            "name": "Demo*"
+          },
+          "list": {
+            "role": "ListBox",
+            "name": "Items",
+            "within": "main"
+          },
+          "row": {
+            "role": "ListBoxOption",
+            "within": "list",
+            "many": true
+          },
+          "rowNamed": {
+            "role": "ListBoxOption",
+            "name": "{title}",
+            "within": "list"
+          },
+          "status": {
+            "role": "Label",
+            "name": "Status:*",
+            "within": "main"
+          }
+        },
+        "dialogs": {
+          "login": {
+            "window": "Sign in*",
+            "means": "needs_login"
+          },
+          "update": {
+            "window": "Update available",
+            "means": "update_available"
+          },
+          "tip": {
+            "window": "Tip of the day",
+            "means": "ignore"
+          },
+          "tooltips": {
+            "role": "Tooltip",
+            "window": "Tip*",
+            "means": "ignore"
+          }
+        }
+      },
+      "script": "// A read-only GUI wrapper of express-provider.json.\nfn rows() {\n    ui_names(locator(\"row\"))\n}\n\nfn status() {\n    ui_read(locator(\"status\"))\n}\n\nfn row(title) {\n    ui_find(locator(\"rowNamed\", #{ title: title })).name\n}\n",
+      "expect": {
+        "refused": "ir",
+        "detail": "/body/dialogs/tooltips"
+      }
+    },
+    {
+      "id": "ui-scope-not-empty",
+      "$comment": "the ui port's scope is the `app` block, nothing else",
+      "patch": {
+        "interface": {
+          "kind": "demo.window",
+          "ops": {
+            "list": null,
+            "owned": null,
+            "launch": null,
+            "rows": {
+              "class": "read",
+              "description": "The rows of the list.",
+              "params": [],
+              "result": "List<Text>"
+            },
+            "status": {
+              "class": "read",
+              "params": [],
+              "result": "Text"
+            },
+            "row": {
+              "class": "read",
+              "params": [
+                {
+                  "name": "title",
+                  "type": "Text"
+                }
+              ],
+              "result": "Text"
+            }
+          },
+          "types": null
+        },
+        "feeds": null,
+        "ports": {
+          "library": null,
+          "api": null,
+          "apiKey": null,
+          "launcher": null,
+          "screen": {
+            "kind": "ui",
+            "why": "Read the demo's list and its status line.",
+            "group": "window",
+            "scope": {
+              "app": "Other"
+            }
+          }
+        },
+        "tests": null,
+        "app": {
+          "name": "Demo",
+          "argv": [
+            "demo-app",
+            "--profile",
+            "throwaway"
+          ],
+          "window": "Demo*",
+          "language": "en",
+          "theme": "light",
+          "size": {
+            "width": 800,
+            "height": 600
+          },
+          "versions": [
+            "1.0"
+          ]
+        },
+        "locators": {
+          "main": {
+            "role": "Window",
+            "name": "Demo*"
+          },
+          "list": {
+            "role": "ListBox",
+            "name": "Items",
+            "within": "main"
+          },
+          "row": {
+            "role": "ListBoxOption",
+            "within": "list",
+            "many": true
+          },
+          "rowNamed": {
+            "role": "ListBoxOption",
+            "name": "{title}",
+            "within": "list"
+          },
+          "status": {
+            "role": "Label",
+            "name": "Status:*",
+            "within": "main"
+          }
+        },
+        "dialogs": {
+          "login": {
+            "window": "Sign in*",
+            "means": "needs_login"
+          },
+          "update": {
+            "window": "Update available",
+            "means": "update_available"
+          },
+          "tip": {
+            "window": "Tip of the day",
+            "means": "ignore"
+          }
+        }
+      },
+      "script": "// A read-only GUI wrapper of express-provider.json.\nfn rows() {\n    ui_names(locator(\"row\"))\n}\n\nfn status() {\n    ui_read(locator(\"status\"))\n}\n\nfn row(title) {\n    ui_find(locator(\"rowNamed\", #{ title: title })).name\n}\n",
+      "expect": {
+        "refused": "ir",
         "detail": "/body/ports/screen"
+      }
+    },
+    {
+      "id": "ui-normal-group",
+      "$comment": "it reads everything the app shows: never a normal grant",
+      "patch": {
+        "interface": {
+          "kind": "demo.window",
+          "ops": {
+            "list": null,
+            "owned": null,
+            "launch": null,
+            "rows": {
+              "class": "read",
+              "description": "The rows of the list.",
+              "params": [],
+              "result": "List<Text>"
+            },
+            "status": {
+              "class": "read",
+              "params": [],
+              "result": "Text"
+            },
+            "row": {
+              "class": "read",
+              "params": [
+                {
+                  "name": "title",
+                  "type": "Text"
+                }
+              ],
+              "result": "Text"
+            }
+          },
+          "types": null
+        },
+        "feeds": null,
+        "ports": {
+          "library": null,
+          "api": null,
+          "apiKey": null,
+          "launcher": null,
+          "screen": {
+            "kind": "ui",
+            "why": "Read the demo's list and its status line.",
+            "group": "normal",
+            "scope": {}
+          }
+        },
+        "tests": null,
+        "app": {
+          "name": "Demo",
+          "argv": [
+            "demo-app",
+            "--profile",
+            "throwaway"
+          ],
+          "window": "Demo*",
+          "language": "en",
+          "theme": "light",
+          "size": {
+            "width": 800,
+            "height": 600
+          },
+          "versions": [
+            "1.0"
+          ]
+        },
+        "locators": {
+          "main": {
+            "role": "Window",
+            "name": "Demo*"
+          },
+          "list": {
+            "role": "ListBox",
+            "name": "Items",
+            "within": "main"
+          },
+          "row": {
+            "role": "ListBoxOption",
+            "within": "list",
+            "many": true
+          },
+          "rowNamed": {
+            "role": "ListBoxOption",
+            "name": "{title}",
+            "within": "list"
+          },
+          "status": {
+            "role": "Label",
+            "name": "Status:*",
+            "within": "main"
+          }
+        },
+        "dialogs": {
+          "login": {
+            "window": "Sign in*",
+            "means": "needs_login"
+          },
+          "update": {
+            "window": "Update available",
+            "means": "update_available"
+          },
+          "tip": {
+            "window": "Tip of the day",
+            "means": "ignore"
+          }
+        }
+      },
+      "script": "// A read-only GUI wrapper of express-provider.json.\nfn rows() {\n    ui_names(locator(\"row\"))\n}\n\nfn status() {\n    ui_read(locator(\"status\"))\n}\n\nfn row(title) {\n    ui_find(locator(\"rowNamed\", #{ title: title })).name\n}\n",
+      "expect": {
+        "refused": "permissionGroup",
+        "detail": "screen"
+      }
+    },
+    {
+      "id": "ui-two-ports",
+      "$comment": "one app, one ui port",
+      "patch": {
+        "interface": {
+          "kind": "demo.window",
+          "ops": {
+            "list": null,
+            "owned": null,
+            "launch": null,
+            "rows": {
+              "class": "read",
+              "description": "The rows of the list.",
+              "params": [],
+              "result": "List<Text>"
+            },
+            "status": {
+              "class": "read",
+              "params": [],
+              "result": "Text"
+            },
+            "row": {
+              "class": "read",
+              "params": [
+                {
+                  "name": "title",
+                  "type": "Text"
+                }
+              ],
+              "result": "Text"
+            }
+          },
+          "types": null
+        },
+        "feeds": null,
+        "ports": {
+          "library": null,
+          "api": null,
+          "apiKey": null,
+          "launcher": null,
+          "screen": {
+            "kind": "ui",
+            "why": "Read the demo's list and its status line.",
+            "group": "window",
+            "scope": {}
+          },
+          "window2": {
+            "kind": "ui",
+            "why": "Again.",
+            "group": "window",
+            "scope": {}
+          }
+        },
+        "tests": null,
+        "app": {
+          "name": "Demo",
+          "argv": [
+            "demo-app",
+            "--profile",
+            "throwaway"
+          ],
+          "window": "Demo*",
+          "language": "en",
+          "theme": "light",
+          "size": {
+            "width": 800,
+            "height": 600
+          },
+          "versions": [
+            "1.0"
+          ]
+        },
+        "locators": {
+          "main": {
+            "role": "Window",
+            "name": "Demo*"
+          },
+          "list": {
+            "role": "ListBox",
+            "name": "Items",
+            "within": "main"
+          },
+          "row": {
+            "role": "ListBoxOption",
+            "within": "list",
+            "many": true
+          },
+          "rowNamed": {
+            "role": "ListBoxOption",
+            "name": "{title}",
+            "within": "list"
+          },
+          "status": {
+            "role": "Label",
+            "name": "Status:*",
+            "within": "main"
+          }
+        },
+        "dialogs": {
+          "login": {
+            "window": "Sign in*",
+            "means": "needs_login"
+          },
+          "update": {
+            "window": "Update available",
+            "means": "update_available"
+          },
+          "tip": {
+            "window": "Tip of the day",
+            "means": "ignore"
+          }
+        }
+      },
+      "script": "// A read-only GUI wrapper of express-provider.json.\nfn rows() {\n    ui_names(locator(\"row\"))\n}\n\nfn status() {\n    ui_read(locator(\"status\"))\n}\n\nfn row(title) {\n    ui_find(locator(\"rowNamed\", #{ title: title })).name\n}\n",
+      "expect": {
+        "refused": "portScope",
+        "detail": "window2"
+      }
+    },
+    {
+      "id": "ui-app-sets-env",
+      "$comment": "the package pins language, theme and size; environment variables and the accessibility switches are the host's",
+      "patch": {
+        "interface": {
+          "kind": "demo.window",
+          "ops": {
+            "list": null,
+            "owned": null,
+            "launch": null,
+            "rows": {
+              "class": "read",
+              "description": "The rows of the list.",
+              "params": [],
+              "result": "List<Text>"
+            },
+            "status": {
+              "class": "read",
+              "params": [],
+              "result": "Text"
+            },
+            "row": {
+              "class": "read",
+              "params": [
+                {
+                  "name": "title",
+                  "type": "Text"
+                }
+              ],
+              "result": "Text"
+            }
+          },
+          "types": null
+        },
+        "feeds": null,
+        "ports": {
+          "library": null,
+          "api": null,
+          "apiKey": null,
+          "launcher": null,
+          "screen": {
+            "kind": "ui",
+            "why": "Read the demo's list and its status line.",
+            "group": "window",
+            "scope": {}
+          }
+        },
+        "tests": null,
+        "app": {
+          "name": "Demo",
+          "argv": [
+            "demo-app",
+            "--profile",
+            "throwaway"
+          ],
+          "window": "Demo*",
+          "language": "en",
+          "theme": "light",
+          "size": {
+            "width": 800,
+            "height": 600
+          },
+          "versions": [
+            "1.0"
+          ],
+          "env": {
+            "LD_PRELOAD": "x.so"
+          }
+        },
+        "locators": {
+          "main": {
+            "role": "Window",
+            "name": "Demo*"
+          },
+          "list": {
+            "role": "ListBox",
+            "name": "Items",
+            "within": "main"
+          },
+          "row": {
+            "role": "ListBoxOption",
+            "within": "list",
+            "many": true
+          },
+          "rowNamed": {
+            "role": "ListBoxOption",
+            "name": "{title}",
+            "within": "list"
+          },
+          "status": {
+            "role": "Label",
+            "name": "Status:*",
+            "within": "main"
+          }
+        },
+        "dialogs": {
+          "login": {
+            "window": "Sign in*",
+            "means": "needs_login"
+          },
+          "update": {
+            "window": "Update available",
+            "means": "update_available"
+          },
+          "tip": {
+            "window": "Tip of the day",
+            "means": "ignore"
+          }
+        }
+      },
+      "script": "// A read-only GUI wrapper of express-provider.json.\nfn rows() {\n    ui_names(locator(\"row\"))\n}\n\nfn status() {\n    ui_read(locator(\"status\"))\n}\n\nfn row(title) {\n    ui_find(locator(\"rowNamed\", #{ title: title })).name\n}\n",
+      "expect": {
+        "refused": "ir",
+        "detail": "/body/app/env"
+      }
+    },
+    {
+      "id": "ui-locator-index-path",
+      "$comment": "no index paths, ever: a locator is a role, a name, an id and a scope",
+      "patch": {
+        "interface": {
+          "kind": "demo.window",
+          "ops": {
+            "list": null,
+            "owned": null,
+            "launch": null,
+            "rows": {
+              "class": "read",
+              "description": "The rows of the list.",
+              "params": [],
+              "result": "List<Text>"
+            },
+            "status": {
+              "class": "read",
+              "params": [],
+              "result": "Text"
+            },
+            "row": {
+              "class": "read",
+              "params": [
+                {
+                  "name": "title",
+                  "type": "Text"
+                }
+              ],
+              "result": "Text"
+            }
+          },
+          "types": null
+        },
+        "feeds": null,
+        "ports": {
+          "library": null,
+          "api": null,
+          "apiKey": null,
+          "launcher": null,
+          "screen": {
+            "kind": "ui",
+            "why": "Read the demo's list and its status line.",
+            "group": "window",
+            "scope": {}
+          }
+        },
+        "tests": null,
+        "app": {
+          "name": "Demo",
+          "argv": [
+            "demo-app",
+            "--profile",
+            "throwaway"
+          ],
+          "window": "Demo*",
+          "language": "en",
+          "theme": "light",
+          "size": {
+            "width": 800,
+            "height": 600
+          },
+          "versions": [
+            "1.0"
+          ]
+        },
+        "locators": {
+          "main": {
+            "role": "Window",
+            "name": "Demo*"
+          },
+          "list": {
+            "role": "ListBox",
+            "name": "Items",
+            "within": "main"
+          },
+          "row": {
+            "role": "ListBoxOption",
+            "within": "list",
+            "many": true,
+            "index": 2
+          },
+          "rowNamed": {
+            "role": "ListBoxOption",
+            "name": "{title}",
+            "within": "list"
+          },
+          "status": {
+            "role": "Label",
+            "name": "Status:*",
+            "within": "main"
+          }
+        },
+        "dialogs": {
+          "login": {
+            "window": "Sign in*",
+            "means": "needs_login"
+          },
+          "update": {
+            "window": "Update available",
+            "means": "update_available"
+          },
+          "tip": {
+            "window": "Tip of the day",
+            "means": "ignore"
+          }
+        }
+      },
+      "script": "// A read-only GUI wrapper of express-provider.json.\nfn rows() {\n    ui_names(locator(\"row\"))\n}\n\nfn status() {\n    ui_read(locator(\"status\"))\n}\n\nfn row(title) {\n    ui_find(locator(\"rowNamed\", #{ title: title })).name\n}\n",
+      "expect": {
+        "refused": "ir",
+        "detail": "/body/locators/row/index"
+      }
+    },
+    {
+      "id": "ui-locator-path",
+      "patch": {
+        "interface": {
+          "kind": "demo.window",
+          "ops": {
+            "list": null,
+            "owned": null,
+            "launch": null,
+            "rows": {
+              "class": "read",
+              "description": "The rows of the list.",
+              "params": [],
+              "result": "List<Text>"
+            },
+            "status": {
+              "class": "read",
+              "params": [],
+              "result": "Text"
+            },
+            "row": {
+              "class": "read",
+              "params": [
+                {
+                  "name": "title",
+                  "type": "Text"
+                }
+              ],
+              "result": "Text"
+            }
+          },
+          "types": null
+        },
+        "feeds": null,
+        "ports": {
+          "library": null,
+          "api": null,
+          "apiKey": null,
+          "launcher": null,
+          "screen": {
+            "kind": "ui",
+            "why": "Read the demo's list and its status line.",
+            "group": "window",
+            "scope": {}
+          }
+        },
+        "tests": null,
+        "app": {
+          "name": "Demo",
+          "argv": [
+            "demo-app",
+            "--profile",
+            "throwaway"
+          ],
+          "window": "Demo*",
+          "language": "en",
+          "theme": "light",
+          "size": {
+            "width": 800,
+            "height": 600
+          },
+          "versions": [
+            "1.0"
+          ]
+        },
+        "locators": {
+          "main": {
+            "role": "Window",
+            "name": "Demo*"
+          },
+          "list": {
+            "role": "ListBox",
+            "name": "Items",
+            "within": "main"
+          },
+          "row": {
+            "role": "ListBoxOption",
+            "within": "list",
+            "many": true
+          },
+          "rowNamed": {
+            "role": "ListBoxOption",
+            "name": "{title}",
+            "within": "list"
+          },
+          "status": {
+            "role": "Label",
+            "name": "Status:*",
+            "within": "main",
+            "path": "0/3/1"
+          }
+        },
+        "dialogs": {
+          "login": {
+            "window": "Sign in*",
+            "means": "needs_login"
+          },
+          "update": {
+            "window": "Update available",
+            "means": "update_available"
+          },
+          "tip": {
+            "window": "Tip of the day",
+            "means": "ignore"
+          }
+        }
+      },
+      "script": "// A read-only GUI wrapper of express-provider.json.\nfn rows() {\n    ui_names(locator(\"row\"))\n}\n\nfn status() {\n    ui_read(locator(\"status\"))\n}\n\nfn row(title) {\n    ui_find(locator(\"rowNamed\", #{ title: title })).name\n}\n",
+      "expect": {
+        "refused": "ir",
+        "detail": "/body/locators/status/path"
+      }
+    },
+    {
+      "id": "ui-locator-unknown-role",
+      "$comment": "roles are epilot-tree's neutral names (`ui.roles`)",
+      "patch": {
+        "interface": {
+          "kind": "demo.window",
+          "ops": {
+            "list": null,
+            "owned": null,
+            "launch": null,
+            "rows": {
+              "class": "read",
+              "description": "The rows of the list.",
+              "params": [],
+              "result": "List<Text>"
+            },
+            "status": {
+              "class": "read",
+              "params": [],
+              "result": "Text"
+            },
+            "row": {
+              "class": "read",
+              "params": [
+                {
+                  "name": "title",
+                  "type": "Text"
+                }
+              ],
+              "result": "Text"
+            }
+          },
+          "types": null
+        },
+        "feeds": null,
+        "ports": {
+          "library": null,
+          "api": null,
+          "apiKey": null,
+          "launcher": null,
+          "screen": {
+            "kind": "ui",
+            "why": "Read the demo's list and its status line.",
+            "group": "window",
+            "scope": {}
+          }
+        },
+        "tests": null,
+        "app": {
+          "name": "Demo",
+          "argv": [
+            "demo-app",
+            "--profile",
+            "throwaway"
+          ],
+          "window": "Demo*",
+          "language": "en",
+          "theme": "light",
+          "size": {
+            "width": 800,
+            "height": 600
+          },
+          "versions": [
+            "1.0"
+          ]
+        },
+        "locators": {
+          "main": {
+            "role": "Clickable",
+            "name": "Demo*"
+          },
+          "list": {
+            "role": "ListBox",
+            "name": "Items",
+            "within": "main"
+          },
+          "row": {
+            "role": "ListBoxOption",
+            "within": "list",
+            "many": true
+          },
+          "rowNamed": {
+            "role": "ListBoxOption",
+            "name": "{title}",
+            "within": "list"
+          },
+          "status": {
+            "role": "Label",
+            "name": "Status:*",
+            "within": "main"
+          }
+        },
+        "dialogs": {
+          "login": {
+            "window": "Sign in*",
+            "means": "needs_login"
+          },
+          "update": {
+            "window": "Update available",
+            "means": "update_available"
+          },
+          "tip": {
+            "window": "Tip of the day",
+            "means": "ignore"
+          }
+        }
+      },
+      "script": "// A read-only GUI wrapper of express-provider.json.\nfn rows() {\n    ui_names(locator(\"row\"))\n}\n\nfn status() {\n    ui_read(locator(\"status\"))\n}\n\nfn row(title) {\n    ui_find(locator(\"rowNamed\", #{ title: title })).name\n}\n",
+      "expect": {
+        "refused": "ir",
+        "detail": "/body/locators/main/role"
+      }
+    },
+    {
+      "id": "ui-locator-bad-param",
+      "$comment": "a name is exact, a prefix ending in *, or one whole {param}",
+      "patch": {
+        "interface": {
+          "kind": "demo.window",
+          "ops": {
+            "list": null,
+            "owned": null,
+            "launch": null,
+            "rows": {
+              "class": "read",
+              "description": "The rows of the list.",
+              "params": [],
+              "result": "List<Text>"
+            },
+            "status": {
+              "class": "read",
+              "params": [],
+              "result": "Text"
+            },
+            "row": {
+              "class": "read",
+              "params": [
+                {
+                  "name": "title",
+                  "type": "Text"
+                }
+              ],
+              "result": "Text"
+            }
+          },
+          "types": null
+        },
+        "feeds": null,
+        "ports": {
+          "library": null,
+          "api": null,
+          "apiKey": null,
+          "launcher": null,
+          "screen": {
+            "kind": "ui",
+            "why": "Read the demo's list and its status line.",
+            "group": "window",
+            "scope": {}
+          }
+        },
+        "tests": null,
+        "app": {
+          "name": "Demo",
+          "argv": [
+            "demo-app",
+            "--profile",
+            "throwaway"
+          ],
+          "window": "Demo*",
+          "language": "en",
+          "theme": "light",
+          "size": {
+            "width": 800,
+            "height": 600
+          },
+          "versions": [
+            "1.0"
+          ]
+        },
+        "locators": {
+          "main": {
+            "role": "Window",
+            "name": "Demo*"
+          },
+          "list": {
+            "role": "ListBox",
+            "name": "Items",
+            "within": "main"
+          },
+          "row": {
+            "role": "ListBoxOption",
+            "within": "list",
+            "many": true
+          },
+          "rowNamed": {
+            "role": "ListBoxOption",
+            "name": "Row {title}",
+            "within": "list"
+          },
+          "status": {
+            "role": "Label",
+            "name": "Status:*",
+            "within": "main"
+          }
+        },
+        "dialogs": {
+          "login": {
+            "window": "Sign in*",
+            "means": "needs_login"
+          },
+          "update": {
+            "window": "Update available",
+            "means": "update_available"
+          },
+          "tip": {
+            "window": "Tip of the day",
+            "means": "ignore"
+          }
+        }
+      },
+      "script": "// A read-only GUI wrapper of express-provider.json.\nfn rows() {\n    ui_names(locator(\"row\"))\n}\n\nfn status() {\n    ui_read(locator(\"status\"))\n}\n\nfn row(title) {\n    ui_find(locator(\"rowNamed\", #{ title: title })).name\n}\n",
+      "expect": {
+        "refused": "ir",
+        "detail": "/body/locators/rowNamed/name"
+      }
+    },
+    {
+      "id": "ui-dialog-meaning",
+      "patch": {
+        "interface": {
+          "kind": "demo.window",
+          "ops": {
+            "list": null,
+            "owned": null,
+            "launch": null,
+            "rows": {
+              "class": "read",
+              "description": "The rows of the list.",
+              "params": [],
+              "result": "List<Text>"
+            },
+            "status": {
+              "class": "read",
+              "params": [],
+              "result": "Text"
+            },
+            "row": {
+              "class": "read",
+              "params": [
+                {
+                  "name": "title",
+                  "type": "Text"
+                }
+              ],
+              "result": "Text"
+            }
+          },
+          "types": null
+        },
+        "feeds": null,
+        "ports": {
+          "library": null,
+          "api": null,
+          "apiKey": null,
+          "launcher": null,
+          "screen": {
+            "kind": "ui",
+            "why": "Read the demo's list and its status line.",
+            "group": "window",
+            "scope": {}
+          }
+        },
+        "tests": null,
+        "app": {
+          "name": "Demo",
+          "argv": [
+            "demo-app",
+            "--profile",
+            "throwaway"
+          ],
+          "window": "Demo*",
+          "language": "en",
+          "theme": "light",
+          "size": {
+            "width": 800,
+            "height": 600
+          },
+          "versions": [
+            "1.0"
+          ]
+        },
+        "locators": {
+          "main": {
+            "role": "Window",
+            "name": "Demo*"
+          },
+          "list": {
+            "role": "ListBox",
+            "name": "Items",
+            "within": "main"
+          },
+          "row": {
+            "role": "ListBoxOption",
+            "within": "list",
+            "many": true
+          },
+          "rowNamed": {
+            "role": "ListBoxOption",
+            "name": "{title}",
+            "within": "list"
+          },
+          "status": {
+            "role": "Label",
+            "name": "Status:*",
+            "within": "main"
+          }
+        },
+        "dialogs": {
+          "login": {
+            "window": "Sign in*",
+            "means": "press_ok"
+          },
+          "update": {
+            "window": "Update available",
+            "means": "update_available"
+          },
+          "tip": {
+            "window": "Tip of the day",
+            "means": "ignore"
+          }
+        }
+      },
+      "script": "// A read-only GUI wrapper of express-provider.json.\nfn rows() {\n    ui_names(locator(\"row\"))\n}\n\nfn status() {\n    ui_read(locator(\"status\"))\n}\n\nfn row(title) {\n    ui_find(locator(\"rowNamed\", #{ title: title })).name\n}\n",
+      "expect": {
+        "refused": "ir",
+        "detail": "/body/dialogs/login/means"
+      }
+    },
+    {
+      "id": "ui-effect-not-yet",
+      "$comment": "read ops only in this round: no action exists, so a GUI wrapper declares no effect op",
+      "patch": {
+        "interface": {
+          "kind": "demo.window",
+          "ops": {
+            "list": null,
+            "owned": null,
+            "launch": null,
+            "rows": {
+              "class": "read",
+              "description": "The rows of the list.",
+              "params": [],
+              "result": "List<Text>"
+            },
+            "status": {
+              "class": "read",
+              "params": [],
+              "result": "Text"
+            },
+            "row": {
+              "class": "read",
+              "params": [
+                {
+                  "name": "title",
+                  "type": "Text"
+                }
+              ],
+              "result": "Text"
+            },
+            "press": {
+              "class": "effect",
+              "params": [],
+              "result": null
+            }
+          },
+          "types": null
+        },
+        "feeds": null,
+        "ports": {
+          "library": null,
+          "api": null,
+          "apiKey": null,
+          "launcher": null,
+          "screen": {
+            "kind": "ui",
+            "why": "Read the demo's list and its status line.",
+            "group": "window",
+            "scope": {}
+          }
+        },
+        "tests": null,
+        "app": {
+          "name": "Demo",
+          "argv": [
+            "demo-app",
+            "--profile",
+            "throwaway"
+          ],
+          "window": "Demo*",
+          "language": "en",
+          "theme": "light",
+          "size": {
+            "width": 800,
+            "height": 600
+          },
+          "versions": [
+            "1.0"
+          ]
+        },
+        "locators": {
+          "main": {
+            "role": "Window",
+            "name": "Demo*"
+          },
+          "list": {
+            "role": "ListBox",
+            "name": "Items",
+            "within": "main"
+          },
+          "row": {
+            "role": "ListBoxOption",
+            "within": "list",
+            "many": true
+          },
+          "rowNamed": {
+            "role": "ListBoxOption",
+            "name": "{title}",
+            "within": "list"
+          },
+          "status": {
+            "role": "Label",
+            "name": "Status:*",
+            "within": "main"
+          }
+        },
+        "dialogs": {
+          "login": {
+            "window": "Sign in*",
+            "means": "needs_login"
+          },
+          "update": {
+            "window": "Update available",
+            "means": "update_available"
+          },
+          "tip": {
+            "window": "Tip of the day",
+            "means": "ignore"
+          }
+        }
+      },
+      "script": "// A read-only GUI wrapper of express-provider.json.\nfn rows() {\n    ui_names(locator(\"row\"))\n}\n\nfn status() {\n    ui_read(locator(\"status\"))\n}\n\nfn row(title) {\n    ui_find(locator(\"rowNamed\", #{ title: title })).name\n}\n\nfn press() {\n}\n",
+      "expect": {
+        "refused": "uiEffectNotYet",
+        "detail": "press"
+      }
+    },
+    {
+      "id": "ui-within-unknown",
+      "patch": {
+        "interface": {
+          "kind": "demo.window",
+          "ops": {
+            "list": null,
+            "owned": null,
+            "launch": null,
+            "rows": {
+              "class": "read",
+              "description": "The rows of the list.",
+              "params": [],
+              "result": "List<Text>"
+            },
+            "status": {
+              "class": "read",
+              "params": [],
+              "result": "Text"
+            },
+            "row": {
+              "class": "read",
+              "params": [
+                {
+                  "name": "title",
+                  "type": "Text"
+                }
+              ],
+              "result": "Text"
+            }
+          },
+          "types": null
+        },
+        "feeds": null,
+        "ports": {
+          "library": null,
+          "api": null,
+          "apiKey": null,
+          "launcher": null,
+          "screen": {
+            "kind": "ui",
+            "why": "Read the demo's list and its status line.",
+            "group": "window",
+            "scope": {}
+          }
+        },
+        "tests": null,
+        "app": {
+          "name": "Demo",
+          "argv": [
+            "demo-app",
+            "--profile",
+            "throwaway"
+          ],
+          "window": "Demo*",
+          "language": "en",
+          "theme": "light",
+          "size": {
+            "width": 800,
+            "height": 600
+          },
+          "versions": [
+            "1.0"
+          ]
+        },
+        "locators": {
+          "main": {
+            "role": "Window",
+            "name": "Demo*"
+          },
+          "list": {
+            "role": "ListBox",
+            "name": "Items",
+            "within": "nowhere"
+          },
+          "row": {
+            "role": "ListBoxOption",
+            "within": "list",
+            "many": true
+          },
+          "rowNamed": {
+            "role": "ListBoxOption",
+            "name": "{title}",
+            "within": "list"
+          },
+          "status": {
+            "role": "Label",
+            "name": "Status:*",
+            "within": "main"
+          }
+        },
+        "dialogs": {
+          "login": {
+            "window": "Sign in*",
+            "means": "needs_login"
+          },
+          "update": {
+            "window": "Update available",
+            "means": "update_available"
+          },
+          "tip": {
+            "window": "Tip of the day",
+            "means": "ignore"
+          }
+        }
+      },
+      "script": "// A read-only GUI wrapper of express-provider.json.\nfn rows() {\n    ui_names(locator(\"row\"))\n}\n\nfn status() {\n    ui_read(locator(\"status\"))\n}\n\nfn row(title) {\n    ui_find(locator(\"rowNamed\", #{ title: title })).name\n}\n",
+      "expect": {
+        "refused": "locatorUnknown",
+        "detail": "list"
+      }
+    },
+    {
+      "id": "ui-within-cycle",
+      "$comment": "detail = the first locator by name on the cycle",
+      "patch": {
+        "interface": {
+          "kind": "demo.window",
+          "ops": {
+            "list": null,
+            "owned": null,
+            "launch": null,
+            "rows": {
+              "class": "read",
+              "description": "The rows of the list.",
+              "params": [],
+              "result": "List<Text>"
+            },
+            "status": {
+              "class": "read",
+              "params": [],
+              "result": "Text"
+            },
+            "row": {
+              "class": "read",
+              "params": [
+                {
+                  "name": "title",
+                  "type": "Text"
+                }
+              ],
+              "result": "Text"
+            }
+          },
+          "types": null
+        },
+        "feeds": null,
+        "ports": {
+          "library": null,
+          "api": null,
+          "apiKey": null,
+          "launcher": null,
+          "screen": {
+            "kind": "ui",
+            "why": "Read the demo's list and its status line.",
+            "group": "window",
+            "scope": {}
+          }
+        },
+        "tests": null,
+        "app": {
+          "name": "Demo",
+          "argv": [
+            "demo-app",
+            "--profile",
+            "throwaway"
+          ],
+          "window": "Demo*",
+          "language": "en",
+          "theme": "light",
+          "size": {
+            "width": 800,
+            "height": 600
+          },
+          "versions": [
+            "1.0"
+          ]
+        },
+        "locators": {
+          "main": {
+            "role": "Window",
+            "name": "Demo*",
+            "within": "row"
+          },
+          "list": {
+            "role": "ListBox",
+            "name": "Items",
+            "within": "main"
+          },
+          "row": {
+            "role": "ListBoxOption",
+            "within": "list",
+            "many": true
+          },
+          "rowNamed": {
+            "role": "ListBoxOption",
+            "name": "{title}",
+            "within": "list"
+          },
+          "status": {
+            "role": "Label",
+            "name": "Status:*",
+            "within": "main"
+          }
+        },
+        "dialogs": {
+          "login": {
+            "window": "Sign in*",
+            "means": "needs_login"
+          },
+          "update": {
+            "window": "Update available",
+            "means": "update_available"
+          },
+          "tip": {
+            "window": "Tip of the day",
+            "means": "ignore"
+          }
+        }
+      },
+      "script": "// A read-only GUI wrapper of express-provider.json.\nfn rows() {\n    ui_names(locator(\"row\"))\n}\n\nfn status() {\n    ui_read(locator(\"status\"))\n}\n\nfn row(title) {\n    ui_find(locator(\"rowNamed\", #{ title: title })).name\n}\n",
+      "expect": {
+        "refused": "locatorCycle",
+        "detail": "list"
+      }
+    },
+    {
+      "id": "ui-within-self",
+      "patch": {
+        "interface": {
+          "kind": "demo.window",
+          "ops": {
+            "list": null,
+            "owned": null,
+            "launch": null,
+            "rows": {
+              "class": "read",
+              "description": "The rows of the list.",
+              "params": [],
+              "result": "List<Text>"
+            },
+            "status": {
+              "class": "read",
+              "params": [],
+              "result": "Text"
+            },
+            "row": {
+              "class": "read",
+              "params": [
+                {
+                  "name": "title",
+                  "type": "Text"
+                }
+              ],
+              "result": "Text"
+            }
+          },
+          "types": null
+        },
+        "feeds": null,
+        "ports": {
+          "library": null,
+          "api": null,
+          "apiKey": null,
+          "launcher": null,
+          "screen": {
+            "kind": "ui",
+            "why": "Read the demo's list and its status line.",
+            "group": "window",
+            "scope": {}
+          }
+        },
+        "tests": null,
+        "app": {
+          "name": "Demo",
+          "argv": [
+            "demo-app",
+            "--profile",
+            "throwaway"
+          ],
+          "window": "Demo*",
+          "language": "en",
+          "theme": "light",
+          "size": {
+            "width": 800,
+            "height": 600
+          },
+          "versions": [
+            "1.0"
+          ]
+        },
+        "locators": {
+          "main": {
+            "role": "Window",
+            "name": "Demo*",
+            "within": "main"
+          },
+          "list": {
+            "role": "ListBox",
+            "name": "Items",
+            "within": "main"
+          },
+          "row": {
+            "role": "ListBoxOption",
+            "within": "list",
+            "many": true
+          },
+          "rowNamed": {
+            "role": "ListBoxOption",
+            "name": "{title}",
+            "within": "list"
+          },
+          "status": {
+            "role": "Label",
+            "name": "Status:*",
+            "within": "main"
+          }
+        },
+        "dialogs": {
+          "login": {
+            "window": "Sign in*",
+            "means": "needs_login"
+          },
+          "update": {
+            "window": "Update available",
+            "means": "update_available"
+          },
+          "tip": {
+            "window": "Tip of the day",
+            "means": "ignore"
+          }
+        }
+      },
+      "script": "// A read-only GUI wrapper of express-provider.json.\nfn rows() {\n    ui_names(locator(\"row\"))\n}\n\nfn status() {\n    ui_read(locator(\"status\"))\n}\n\nfn row(title) {\n    ui_find(locator(\"rowNamed\", #{ title: title })).name\n}\n",
+      "expect": {
+        "refused": "locatorCycle",
+        "detail": "main"
+      }
+    },
+    {
+      "id": "ui-locator-not-literal",
+      "$comment": "locator() takes a string literal, so every element a script can name is known at load",
+      "patch": {
+        "interface": {
+          "kind": "demo.window",
+          "ops": {
+            "list": null,
+            "owned": null,
+            "launch": null,
+            "rows": {
+              "class": "read",
+              "description": "The rows of the list.",
+              "params": [],
+              "result": "List<Text>"
+            },
+            "status": {
+              "class": "read",
+              "params": [],
+              "result": "Text"
+            },
+            "row": {
+              "class": "read",
+              "params": [
+                {
+                  "name": "title",
+                  "type": "Text"
+                }
+              ],
+              "result": "Text"
+            }
+          },
+          "types": null
+        },
+        "feeds": null,
+        "ports": {
+          "library": null,
+          "api": null,
+          "apiKey": null,
+          "launcher": null,
+          "screen": {
+            "kind": "ui",
+            "why": "Read the demo's list and its status line.",
+            "group": "window",
+            "scope": {}
+          }
+        },
+        "tests": null,
+        "app": {
+          "name": "Demo",
+          "argv": [
+            "demo-app",
+            "--profile",
+            "throwaway"
+          ],
+          "window": "Demo*",
+          "language": "en",
+          "theme": "light",
+          "size": {
+            "width": 800,
+            "height": 600
+          },
+          "versions": [
+            "1.0"
+          ]
+        },
+        "locators": {
+          "main": {
+            "role": "Window",
+            "name": "Demo*"
+          },
+          "list": {
+            "role": "ListBox",
+            "name": "Items",
+            "within": "main"
+          },
+          "row": {
+            "role": "ListBoxOption",
+            "within": "list",
+            "many": true
+          },
+          "rowNamed": {
+            "role": "ListBoxOption",
+            "name": "{title}",
+            "within": "list"
+          },
+          "status": {
+            "role": "Label",
+            "name": "Status:*",
+            "within": "main"
+          }
+        },
+        "dialogs": {
+          "login": {
+            "window": "Sign in*",
+            "means": "needs_login"
+          },
+          "update": {
+            "window": "Update available",
+            "means": "update_available"
+          },
+          "tip": {
+            "window": "Tip of the day",
+            "means": "ignore"
+          }
+        }
+      },
+      "script": "// A read-only GUI wrapper of express-provider.json.\nfn rows() {\n    ui_names(locator(\"row\"))\n}\n\nfn status() {\n    let which = \"status\";\n    ui_read(locator(which))\n}\n\nfn row(title) {\n    ui_find(locator(\"rowNamed\", #{ title: title })).name\n}\n",
+      "expect": {
+        "refused": "locatorNotLiteral",
+        "detail": "main.rhai:8"
+      }
+    },
+    {
+      "id": "ui-locator-fn-pointer",
+      "$comment": "nor through a function pointer",
+      "patch": {
+        "interface": {
+          "kind": "demo.window",
+          "ops": {
+            "list": null,
+            "owned": null,
+            "launch": null,
+            "rows": {
+              "class": "read",
+              "description": "The rows of the list.",
+              "params": [],
+              "result": "List<Text>"
+            },
+            "status": {
+              "class": "read",
+              "params": [],
+              "result": "Text"
+            },
+            "row": {
+              "class": "read",
+              "params": [
+                {
+                  "name": "title",
+                  "type": "Text"
+                }
+              ],
+              "result": "Text"
+            }
+          },
+          "types": null
+        },
+        "feeds": null,
+        "ports": {
+          "library": null,
+          "api": null,
+          "apiKey": null,
+          "launcher": null,
+          "screen": {
+            "kind": "ui",
+            "why": "Read the demo's list and its status line.",
+            "group": "window",
+            "scope": {}
+          }
+        },
+        "tests": null,
+        "app": {
+          "name": "Demo",
+          "argv": [
+            "demo-app",
+            "--profile",
+            "throwaway"
+          ],
+          "window": "Demo*",
+          "language": "en",
+          "theme": "light",
+          "size": {
+            "width": 800,
+            "height": 600
+          },
+          "versions": [
+            "1.0"
+          ]
+        },
+        "locators": {
+          "main": {
+            "role": "Window",
+            "name": "Demo*"
+          },
+          "list": {
+            "role": "ListBox",
+            "name": "Items",
+            "within": "main"
+          },
+          "row": {
+            "role": "ListBoxOption",
+            "within": "list",
+            "many": true
+          },
+          "rowNamed": {
+            "role": "ListBoxOption",
+            "name": "{title}",
+            "within": "list"
+          },
+          "status": {
+            "role": "Label",
+            "name": "Status:*",
+            "within": "main"
+          }
+        },
+        "dialogs": {
+          "login": {
+            "window": "Sign in*",
+            "means": "needs_login"
+          },
+          "update": {
+            "window": "Update available",
+            "means": "update_available"
+          },
+          "tip": {
+            "window": "Tip of the day",
+            "means": "ignore"
+          }
+        }
+      },
+      "script": "// A read-only GUI wrapper of express-provider.json.\nfn rows() {\n    ui_names(locator(\"row\"))\n}\n\nfn status() {\n    ui_read(Fn(\"locator\").call(\"status\"))\n}\n\nfn row(title) {\n    ui_find(locator(\"rowNamed\", #{ title: title })).name\n}\n",
+      "expect": {
+        "refused": "locatorNotLiteral",
+        "detail": "main.rhai:7"
+      }
+    },
+    {
+      "id": "ui-locator-undeclared",
+      "$comment": "an element the package does not declare fails at load, not at run time",
+      "patch": {
+        "interface": {
+          "kind": "demo.window",
+          "ops": {
+            "list": null,
+            "owned": null,
+            "launch": null,
+            "rows": {
+              "class": "read",
+              "description": "The rows of the list.",
+              "params": [],
+              "result": "List<Text>"
+            },
+            "status": {
+              "class": "read",
+              "params": [],
+              "result": "Text"
+            },
+            "row": {
+              "class": "read",
+              "params": [
+                {
+                  "name": "title",
+                  "type": "Text"
+                }
+              ],
+              "result": "Text"
+            }
+          },
+          "types": null
+        },
+        "feeds": null,
+        "ports": {
+          "library": null,
+          "api": null,
+          "apiKey": null,
+          "launcher": null,
+          "screen": {
+            "kind": "ui",
+            "why": "Read the demo's list and its status line.",
+            "group": "window",
+            "scope": {}
+          }
+        },
+        "tests": null,
+        "app": {
+          "name": "Demo",
+          "argv": [
+            "demo-app",
+            "--profile",
+            "throwaway"
+          ],
+          "window": "Demo*",
+          "language": "en",
+          "theme": "light",
+          "size": {
+            "width": 800,
+            "height": 600
+          },
+          "versions": [
+            "1.0"
+          ]
+        },
+        "locators": {
+          "main": {
+            "role": "Window",
+            "name": "Demo*"
+          },
+          "list": {
+            "role": "ListBox",
+            "name": "Items",
+            "within": "main"
+          },
+          "row": {
+            "role": "ListBoxOption",
+            "within": "list",
+            "many": true
+          },
+          "rowNamed": {
+            "role": "ListBoxOption",
+            "name": "{title}",
+            "within": "list"
+          },
+          "status": {
+            "role": "Label",
+            "name": "Status:*",
+            "within": "main"
+          }
+        },
+        "dialogs": {
+          "login": {
+            "window": "Sign in*",
+            "means": "needs_login"
+          },
+          "update": {
+            "window": "Update available",
+            "means": "update_available"
+          },
+          "tip": {
+            "window": "Tip of the day",
+            "means": "ignore"
+          }
+        }
+      },
+      "script": "// A read-only GUI wrapper of express-provider.json.\nfn rows() {\n    ui_names(locator(\"row\"))\n}\n\nfn status() {\n    ui_read(locator(\"statusLine\"))\n}\n\nfn row(title) {\n    ui_find(locator(\"rowNamed\", #{ title: title })).name\n}\n",
+      "expect": {
+        "refused": "locatorUndeclared",
+        "detail": "statusLine"
+      }
+    },
+    {
+      "id": "ui-locator-unused",
+      "$comment": "every locator is used by the script or as another's `within`",
+      "patch": {
+        "interface": {
+          "kind": "demo.window",
+          "ops": {
+            "list": null,
+            "owned": null,
+            "launch": null,
+            "rows": {
+              "class": "read",
+              "description": "The rows of the list.",
+              "params": [],
+              "result": "List<Text>"
+            },
+            "status": {
+              "class": "read",
+              "params": [],
+              "result": "Text"
+            },
+            "row": {
+              "class": "read",
+              "params": [
+                {
+                  "name": "title",
+                  "type": "Text"
+                }
+              ],
+              "result": "Text"
+            }
+          },
+          "types": null
+        },
+        "feeds": null,
+        "ports": {
+          "library": null,
+          "api": null,
+          "apiKey": null,
+          "launcher": null,
+          "screen": {
+            "kind": "ui",
+            "why": "Read the demo's list and its status line.",
+            "group": "window",
+            "scope": {}
+          }
+        },
+        "tests": null,
+        "app": {
+          "name": "Demo",
+          "argv": [
+            "demo-app",
+            "--profile",
+            "throwaway"
+          ],
+          "window": "Demo*",
+          "language": "en",
+          "theme": "light",
+          "size": {
+            "width": 800,
+            "height": 600
+          },
+          "versions": [
+            "1.0"
+          ]
+        },
+        "locators": {
+          "main": {
+            "role": "Window",
+            "name": "Demo*"
+          },
+          "list": {
+            "role": "ListBox",
+            "name": "Items",
+            "within": "main"
+          },
+          "row": {
+            "role": "ListBoxOption",
+            "within": "list",
+            "many": true
+          },
+          "rowNamed": {
+            "role": "ListBoxOption",
+            "name": "{title}",
+            "within": "list"
+          },
+          "status": {
+            "role": "Label",
+            "name": "Status:*",
+            "within": "main"
+          },
+          "ok": {
+            "role": "Button",
+            "name": "OK",
+            "within": "main"
+          }
+        },
+        "dialogs": {
+          "login": {
+            "window": "Sign in*",
+            "means": "needs_login"
+          },
+          "update": {
+            "window": "Update available",
+            "means": "update_available"
+          },
+          "tip": {
+            "window": "Tip of the day",
+            "means": "ignore"
+          }
+        }
+      },
+      "script": "// A read-only GUI wrapper of express-provider.json.\nfn rows() {\n    ui_names(locator(\"row\"))\n}\n\nfn status() {\n    ui_read(locator(\"status\"))\n}\n\nfn row(title) {\n    ui_find(locator(\"rowNamed\", #{ title: title })).name\n}\n",
+      "expect": {
+        "refused": "locatorUnused",
+        "detail": "ok"
       }
     },
     {
@@ -1810,5 +5481,152 @@
         "detail": "steal"
       }
     }
-  ]
+  ],
+  "ui": {
+    "$comment": "The GUI wrapper's blocks. `app`: how the wrapped app is launched and recognised: `argv` (as is; the host decides where it runs), `window` = its main window's name (exact, or a prefix ending in *), the pinned `language` (ll or ll_CC), `theme`, window `size`, and the app `versions` the wrapper was tested with. The package never sets environment variables: the accessibility switches and the translation of the pins are the host's. `locators` = named elements, the only things a script can read: `role` (epilot-tree's neutral role names, `roles`), optional `name` (exact; `prefix*`; or `{param}`, filled by the script at locator(name, #{param: text})), optional `id` (the toolkit's id, exact), optional `within` (another locator: the search runs in its subtree only), optional `many`. No index paths, ever (`ir`). `dialogs` = top-level windows the wrapper expects, by `window` name (exact or prefix*) or, for unnamed popups, by `role` (only `popupRoles`: a role can never silence a real dialog), and what each `means` (`dialogMeanings`). A `prefix*` pattern (the app's `window`, a dialog's `window`, a locator's `name`) keeps at least `minPrefix` characters before its `*`: `*` alone would match every window and turn the dialog guard off (patternWide). `argv` starts no shell or launcher (`refusedPrograms`, by the basename of argv[0]) and carries none of `refusedArguments` (appArgv): the consent line shows it as `launches`. argv strings carry no control, bidi or zero-width characters and never name a package asset (appArgv). The refusedPrograms/refusedArguments denylist is hygiene only: THE CONTROL IS THE CONSENT SHEET, where a ui port shows two dangerous lines, `launch` (the app and its complete argv) and `window` (the app and that its window content is read).",
+    "bodyKeys": [
+      "app",
+      "locators",
+      "dialogs"
+    ],
+    "portKind": "ui",
+    "roles": [
+      "Alert",
+      "AlertDialog",
+      "Application",
+      "Article",
+      "Audio",
+      "Blockquote",
+      "Button",
+      "Canvas",
+      "Caption",
+      "Cell",
+      "CheckBox",
+      "ColorWell",
+      "ColumnHeader",
+      "ComboBox",
+      "Comment",
+      "ContentDeletion",
+      "ContentInsertion",
+      "DateInput",
+      "Definition",
+      "DescriptionList",
+      "Dialog",
+      "Directory",
+      "Document",
+      "Embed",
+      "Figure",
+      "Footer",
+      "Form",
+      "GenericContainer",
+      "Grid",
+      "Group",
+      "Header",
+      "Heading",
+      "Image",
+      "Label",
+      "Link",
+      "List",
+      "ListBox",
+      "ListBoxOption",
+      "ListItem",
+      "Log",
+      "Mark",
+      "Marquee",
+      "Math",
+      "Menu",
+      "MenuBar",
+      "MenuItem",
+      "MenuItemCheckBox",
+      "MenuItemRadio",
+      "Meter",
+      "MultilineTextInput",
+      "Note",
+      "Pane",
+      "Paragraph",
+      "PasswordInput",
+      "ProgressIndicator",
+      "RadioButton",
+      "Region",
+      "Row",
+      "RowHeader",
+      "ScrollBar",
+      "ScrollView",
+      "Section",
+      "Separator",
+      "Slider",
+      "SpinButton",
+      "Splitter",
+      "Status",
+      "Subscript",
+      "Suggestion",
+      "Superscript",
+      "Switch",
+      "Tab",
+      "TabList",
+      "TabPanel",
+      "Table",
+      "Term",
+      "Terminal",
+      "TextInput",
+      "Timer",
+      "Toolbar",
+      "Tooltip",
+      "Tree",
+      "TreeGrid",
+      "TreeItem",
+      "Video",
+      "Window"
+    ],
+    "dialogMeanings": [
+      "needs_login",
+      "update_available",
+      "ignore"
+    ],
+    "failures": {
+      "not_found": "no node matches the locator (after auto-wait); `seen` = up to six nodes of its role in the searched scope",
+      "ambiguous": "more than one node matches a locator without `many`; `seen` = up to six of them",
+      "unexpected_dialog": "a top-level dialog window the package does not declare; `dialog` = its name",
+      "needs_login": "a declared dialog that means needs_login is open (the instance's health too)",
+      "update_available": "a declared dialog that means update_available is open (the instance's health too)",
+      "timeout": "ui_wait_for: the locator did not resolve within its timeout",
+      "mismatch": "ui_expect: the element's text was not the expected one",
+      "truncated": "the searched scope is larger than the host reads: narrow the locator with `within`",
+      "unavailable": "the app is not running or not recognised (starting, stopped)",
+      "protected": "the app is protected: it is never read"
+    },
+    "minPrefix": 3,
+    "refusedPrograms": [
+      "sh",
+      "bash",
+      "dash",
+      "zsh",
+      "fish",
+      "ksh",
+      "mksh",
+      "csh",
+      "tcsh",
+      "busybox",
+      "env",
+      "sudo",
+      "doas",
+      "pkexec",
+      "su",
+      "nohup",
+      "setsid",
+      "xargs",
+      "flatpak-spawn",
+      "systemd-run"
+    ],
+    "refusedArguments": [
+      "-c",
+      "-e",
+      "--eval",
+      "--command"
+    ],
+    "popupRoles": [
+      "Tooltip",
+      "Menu"
+    ]
+  }
 }

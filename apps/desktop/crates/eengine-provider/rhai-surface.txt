@@ -384,6 +384,8 @@ len(array: &mut array) -> i64
 len(blob: &mut blob) -> i64
 len(map: &mut map) -> i64
 len(string: string) -> i64
+locator(_: string) -> core::result::Result<eengine_provider::engine::Locator,alloc::boxed::Box<rhai::types::error::EvalAltResult>>
+locator(_: string, _: map) -> core::result::Result<eengine_provider::engine::Locator,alloc::boxed::Box<rhai::types::error::EvalAltResult>>
 log(_: string, _: string) -> core::result::Result<(),alloc::boxed::Box<rhai::types::error::EvalAltResult>>
 make_lower(character: &mut char)
 make_lower(string: &mut string)
@@ -617,6 +619,13 @@ trim(string: &mut string)
 truncate(array: &mut array, len: i64)
 truncate(blob: &mut blob, len: i64)
 truncate(string: &mut string, len: i64)
+ui_exists(_: Locator) -> core::result::Result<rhai::types::dynamic::Dynamic,alloc::boxed::Box<rhai::types::error::EvalAltResult>>
+ui_expect(_: Locator, _: string) -> core::result::Result<rhai::types::dynamic::Dynamic,alloc::boxed::Box<rhai::types::error::EvalAltResult>>
+ui_find(_: Locator) -> core::result::Result<rhai::types::dynamic::Dynamic,alloc::boxed::Box<rhai::types::error::EvalAltResult>>
+ui_names(_: Locator) -> core::result::Result<rhai::types::dynamic::Dynamic,alloc::boxed::Box<rhai::types::error::EvalAltResult>>
+ui_read(_: Locator) -> core::result::Result<rhai::types::dynamic::Dynamic,alloc::boxed::Box<rhai::types::error::EvalAltResult>>
+ui_table(_: Locator) -> core::result::Result<rhai::types::dynamic::Dynamic,alloc::boxed::Box<rhai::types::error::EvalAltResult>>
+ui_wait_for(_: Locator, _: i64) -> core::result::Result<rhai::types::dynamic::Dynamic,alloc::boxed::Box<rhai::types::error::EvalAltResult>>
 unix_to_datetime(_: i64) -> core::result::Result<alloc::string::String,alloc::boxed::Box<rhai::types::error::EvalAltResult>>
 values(map: &mut map) -> Array
 vdf_parse(_: string) -> core::result::Result<alloc::collections::btree::map::BTreeMap<smartstring::SmartString<smartstring::config::LazyCompact>,rhai::types::dynamic::Dynamic>,alloc::boxed::Box<rhai::types::error::EvalAltResult>>
