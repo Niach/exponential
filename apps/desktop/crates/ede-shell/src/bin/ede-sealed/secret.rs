@@ -567,15 +567,29 @@ fn goes_kind(kind: DestinationKind) -> &'static str {
     }
 }
 
-/// What the prompt says of a text the policy or the compositor had to
-/// change: escaped, cut at the display cap, or both (review W2, W5).
-pub fn mark_of(text: &str) -> &'static str {
-    match (sealed::escaped(text), sealed::was_cut(text)) {
-        (true, true) => "Shown as codes, shortened",
-        (true, false) => "Shown as codes",
-        (false, true) => "Shortened",
-        (false, false) => "",
+/// What the prompt says of texts the policy or the compositor had to
+/// change: escaped, cut at the display cap, an empty name shown as the
+/// placeholder (review W2, W5; re-check: an item really named
+/// `(no name)` shows escaped, so the placeholder is always marked).
+pub fn marks_of(texts: &[&str]) -> String {
+    let mut parts = Vec::new();
+    if texts.iter().any(|t| sealed::escaped(t)) {
+        parts.push("shown as codes");
     }
+    if texts.iter().any(|t| sealed::was_cut(t)) {
+        parts.push("shortened");
+    }
+    if texts.iter().any(|t| sealed::unnamed(t)) {
+        parts.push("no name");
+    }
+    let joined = parts.join(", ");
+    let mut chars = joined.chars();
+    chars.next().map(|first| first.to_uppercase().chain(chars).collect()).unwrap_or_default()
+}
+
+/// [`marks_of`] one text.
+pub fn mark_of(text: &str) -> String {
+    marks_of(&[text])
 }
 
 /// A text from the compositor (a title, an app id: the app's own claims)
@@ -594,7 +608,7 @@ pub fn approve_data(prompt: &ShownPrompt, position: Option<Position>, target: Op
     // value an app could set as well.
     let mut line = |label: &str, value: &str| {
         let id = lines.len().to_string();
-        let (value, mark) = if value.is_empty() { (String::new(), "None set") } else { (iso(value), mark_of(value)) };
+        let (value, mark) = if value.is_empty() { (String::new(), "None set".to_string()) } else { (iso(value), mark_of(value)) };
         lines.push(json!({"id": id, "label": label, "value": value, "mark": mark}));
     };
     let (who, detail, ask, item, goes_text, readable) = match &prompt.subject {
@@ -679,16 +693,8 @@ pub fn approve_data(prompt: &ShownPrompt, position: Option<Position>, target: Op
         Some(i) => {
             // Review W5: the folder tells two entries of one title apart;
             // a cut name says so.
-            let marks: Vec<&str> = [i.name.as_str(), i.backend_name.as_str()].into_iter().chain(i.folder.iter().map(String::as_str)).map(mark_of).collect();
-            let mark = if marks.iter().any(|m| m.contains("codes")) && marks.iter().any(|m| m.contains("hortened")) {
-                "Shown as codes, shortened"
-            } else if marks.iter().any(|m| m.contains("codes")) {
-                "Shown as codes"
-            } else if marks.iter().any(|m| m.contains("hortened")) {
-                "Shortened"
-            } else {
-                ""
-            };
+            let texts: Vec<&str> = [i.name.as_str(), i.backend_name.as_str()].into_iter().chain(i.folder.iter().map(String::as_str)).collect();
+            let mark = marks_of(&texts);
             let folder = if i.folder.is_empty() { String::new() } else { iso(&format!("In {}", i.folder.join(" / "))) };
             json!({"visible": true, "name": iso(&i.name), "backend": iso(&i.backend_name), "folder": folder, "mark": mark})
         }
@@ -833,6 +839,65 @@ mod tests {
         assert_eq!(shown.matches('\u{200b}').count(), 3);
         assert_eq!(shown.replace(['\u{200b}', '\u{2066}', '\u{2069}'], ""), hash);
         assert_eq!(iso("Hetzner Console"), "\u{2066}Hetzner Console\u{2069}");
+    }
+
+    /// Re-check: the placeholder for an empty name is always marked, and a
+    /// name that really is `(no name)` shows escaped: the two never look
+    /// alike.
+    #[test]
+    fn an_empty_name_and_a_name_called_no_name_look_different() {
+        let with_name = |raw: &str| {
+            let mut p = prompt(session(), Destination::Pipe);
+            if let ShownSubject::Use { item, .. } = &mut p.subject {
+                let (name, marked) = shown_text(raw);
+                item.name = name;
+                item.marked = marked;
+            }
+            approve_data(&p, None, None)["item"].clone()
+        };
+        let empty = with_name("");
+        let called = with_name(ede_secrets::policy::NO_NAME);
+        assert_eq!(empty["mark"], "No name");
+        assert_eq!(called["mark"], "Shown as codes");
+        assert_ne!(empty["name"], called["name"]);
+    }
+
+    /// Re-check: at 1024×600 the card fits, the body ends above the pinned
+    /// footer and scrolls what does not fit (the window's lines and their
+    /// marks once lay under the footer).
+    #[test]
+    fn a_small_output_scrolls_the_body_above_the_footer() {
+        use eui_core::{
+            measure::FixedMeasure,
+            surface::{Surface, SurfaceOptions},
+            NestedNode,
+        };
+        let package = Consumer::from_channel("package", Some("hetzner-console"), Some("aaaa1111")).unwrap();
+        let title = format!("Hetzner \u{2028} {}", "Console ".repeat(30));
+        let data = approve_data(&prompt(package, Destination::Fill { space: 2, field: "password".into() }), Some(Position { index: 1, of: 3 }), Some(&target(Some(&title), None)));
+        for (w, h) in [(1024.0, 600.0), (1280.0, 800.0), (800.0, 480.0)] {
+            let parsed: Value = serde_json::from_str(SECRET).unwrap();
+            let tree: NestedNode = serde_json::from_value(parsed["root"].clone()).unwrap();
+            let mut s = Surface::new("secret", SurfaceOptions::default());
+            assert!(s.set_nested(tree).issues.is_empty());
+            for (k, v) in data.as_object().unwrap() {
+                s.set_data(&format!("/{k}"), Some(v.clone())).unwrap();
+            }
+            s.set_viewport(w, h, None);
+            let out = s.layout(&mut FixedMeasure { sizes: Default::default(), wrap: true });
+            let frame = |id: &str| {
+                let i = s.index_of(id).unwrap_or_else(|| panic!("{id}"));
+                *out.frames.iter().find(|f| f.index == i).unwrap_or_else(|| panic!("{id} laid out"))
+            };
+            let (card, body, footer) = (frame("card"), frame("body"), frame("footer"));
+            assert!(card.x >= 0.0 && card.y >= 0.0 && card.x + card.w <= w && card.y + card.h <= h, "{w}×{h}: the card {card:?}");
+            assert!(body.y + body.h <= footer.y + 0.5, "{w}×{h}: the body {body:?} runs under the footer {footer:?}");
+            assert!(footer.y + footer.h <= card.y + card.h + 0.5, "{w}×{h}: the footer {footer:?} leaves the card {card:?}");
+            let scroll = out.scrolls.iter().find(|o| o.index == s.index_of("body").unwrap()).expect("the body scrolls");
+            if (w, h) != (1280.0, 800.0) {
+                assert!(scroll.content_height > body.h, "{w}×{h}: all of it fits? {scroll:?}");
+            }
+        }
     }
 
     /// The documents as eUI lays them out: each offered answer is a button

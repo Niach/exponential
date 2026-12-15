@@ -738,7 +738,7 @@ fn consent(args: &[String]) {
         // Review hardening: the secret prompt's display rule; the labels are
         // the document's own, never the asker's.
         let title = ede_secrets::policy::shown_text(&question.title).0;
-        let body = ede_secrets::policy::shown_text_up_to(&question.body, CONSENT_BODY_MAX).0;
+        let body = if question.body.is_empty() { String::new() } else { ede_secrets::policy::shown_text_up_to(&question.body, CONSENT_BODY_MAX).0 };
         let open = open(CONSENT, json!({"title": title, "body": body, "warning": warning}), acts_tx, None, cx);
         if open.is_none() {
             exit(1);

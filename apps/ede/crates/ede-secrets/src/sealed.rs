@@ -27,7 +27,7 @@ use std::{fmt, io};
 use serde::{Deserialize, Serialize};
 
 use crate::policy::{
-    choice_offered, display_safe, prompt_digest, shown_text, Change, Choice, Destination, Digest, Nonce, Operation, Prompt, Readable, Scope, ShownItem, TicketId, UnixTime, MAX_TEXT, NO_NAME,
+    choice_offered, display_safe, escaped_text, prompt_digest, shown_text, Change, Choice, Destination, Digest, Nonce, Operation, Prompt, Readable, Scope, ShownItem, TicketId, UnixTime, MAX_TEXT, NO_NAME,
 };
 use crate::grants::Holder;
 use crate::policy::Answer;
@@ -35,10 +35,7 @@ use crate::policy::Answer;
 /// The largest frame either side reads.
 pub const MAX_FRAME: usize = 64 * 1024;
 
-/// The longest text the prompt shows, in characters: a name the policy had
-/// to escape ([`shown_text`]) may grow past [`MAX_TEXT`]; past this it is
-/// refused, never cut.
-pub const MAX_SHOWN: usize = 2 * MAX_TEXT;
+pub use crate::policy::MAX_SHOWN;
 
 /// The most prompts "i of n" counts.
 pub const MAX_WAITING: u32 = 64;
@@ -154,39 +151,43 @@ impl fmt::Display for Refusal {
     }
 }
 
-/// `Some(escaped)` when `text` may be shown as is: display-safe
-/// (`Some(false)`), or exactly what [`shown_text`] makes of some name
-/// (`Some(true)`: shown marked), at most [`MAX_SHOWN`] characters. `None` =
-/// refuse.
+/// Whether `text` is one [`crate::policy::shown_text`] makes, and whether
+/// it is marked: display-safe as is (`Some(false)`); [`NO_NAME`], or a
+/// name escaped by [`escaped_text`], whole or cut with `…`, at most
+/// [`MAX_SHOWN`] characters (`Some(true)`). `None` = refuse. Every text the
+/// policy makes passes (the property test in `tests/sealed_prompt.rs`).
 pub fn shown_valid(text: &str) -> Option<bool> {
+    if text == NO_NAME {
+        return Some(true);
+    }
     if display_safe(text) {
         return Some(false);
     }
     if text.chars().count() > MAX_SHOWN {
         return None;
     }
-    let (body, cut) = match text.strip_suffix('…') {
-        Some(body) => (body, true),
-        None => (text, false),
-    };
+    // Escaped as a whole never ends on a literal `…` (it is escaped
+    // there): one that does was cut.
+    let body = text.strip_suffix('…').unwrap_or(text);
     let raw = unescape(body)?;
-    if cut && raw.chars().count() != MAX_TEXT {
-        return None;
-    }
-    let (again, marked) = shown_text(&raw);
-    (marked && again == text || cut && again == body).then_some(true)
+    (!raw.is_empty() && raw.chars().count() <= MAX_TEXT && escaped_text(&raw) == body).then_some(true)
 }
 
-/// A text [`shown_valid`] took that [`shown_text`] cut at [`MAX_TEXT`]
-/// (its `…` is the cut mark, not part of the name).
+/// A text [`shown_valid`] takes that the policy cut (its `…` is the cut
+/// mark, not part of the name).
 pub fn was_cut(text: &str) -> bool {
-    !display_safe(text) && text.strip_suffix('…').and_then(unescape).is_some_and(|raw| raw.chars().count() == MAX_TEXT) && shown_valid(text) == Some(true)
+    text != NO_NAME && !display_safe(text) && text.ends_with('…') && shown_valid(text) == Some(true)
 }
 
-/// A text [`shown_valid`] took that holds escapes (`\u{…}`, `\\`): a
+/// A text [`shown_valid`] takes that holds escapes (`\u{…}`, `\\`): a
 /// display-safe text has no backslash.
 pub fn escaped(text: &str) -> bool {
     text.contains('\\')
+}
+
+/// The policy's placeholder for an empty name.
+pub fn unnamed(text: &str) -> bool {
+    text == NO_NAME
 }
 
 /// The name `shown_text` escaped: `\\` and `\u{hex}` back to characters.
@@ -238,10 +239,7 @@ fn item_ok(item: &ShownItem) -> Result<(), Refusal> {
     for folder in &item.folder {
         marked |= shown_valid(folder).ok_or(Refusal::Text("the item's folder"))?;
     }
-    // An empty name is the policy's NO_NAME, marked (review W6): the
-    // placeholder is display-safe, the mark says it stands for nothing.
-    let unnamed = item.name == NO_NAME && item.marked;
-    if marked != item.marked && !unnamed {
+    if marked != item.marked {
         return Err(Refusal::Text("the item's mark"));
     }
     Ok(())

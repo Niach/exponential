@@ -265,12 +265,22 @@ impl Rig {
 }
 
 fn rig() -> Rig {
-    rig_on(None)
+    rig_on_at(None, (1280, 800))
 }
 
 /// [`rig`], the compositor's environment naming the session bus at
 /// `a11y_address` (#EDE-322: the prompt's read-only tree is announced there).
 fn rig_on(a11y_address: Option<&str>) -> Rig {
+    rig_on_at(a11y_address, (1280, 800))
+}
+
+/// [`rig`] on one output of `size`.
+fn rig_at(size: (i32, i32)) -> Rig {
+    rig_on_at(None, size)
+}
+
+/// [`rig_on`] on one output of `size`.
+fn rig_on_at(a11y_address: Option<&str>, size: (i32, i32)) -> Rig {
     let _ = tracing_subscriber::fmt().with_test_writer().with_env_filter("warn").try_init();
     let bin = std::env::var("EDE_SEALED_BIN").expect("EDE_SEALED_BIN");
     let dir = tempfile::tempdir().unwrap();
@@ -278,7 +288,7 @@ fn rig_on(a11y_address: Option<&str>) -> Rig {
     std::fs::DirBuilder::new().mode(0o700).create(&runtime).unwrap();
     // Under ENV: no other test reads the environment meanwhile.
     unsafe { std::env::set_var("XDG_RUNTIME_DIR", &runtime) };
-    let h = Harness::start(Config::default(), &[(1280, 800)]);
+    let h = Harness::start(Config::default(), &[size]);
     // A session's compositor listens: gpui picks Wayland by WAYLAND_DISPLAY
     // (and then draws on the connection at WAYLAND_SOCKET).
     h.with(|ede| ede.listen().map(|_| ())).unwrap();
@@ -321,7 +331,7 @@ fn rig_on(a11y_address: Option<&str>) -> Rig {
     let mut app = Session::connect(h.connect());
     app.keyboard();
     let window = app.toplevel("notes");
-    app.draw_with(&window, 1280, 800, |x, y| 0xff00_0000 | if (x / 8 + y / 8) % 2 == 0 { 0x3355_aa } else { 0xcc_8844 });
+    app.draw_with(&window, size.0, size.1, |x, y| 0xff00_0000 | if (x / 8 + y / 8) % 2 == 0 { 0x3355_aa } else { 0xcc_8844 });
     wait("the person's window never got the keyboard", || {
         app.roundtrip();
         app.state.keyboard_focus.as_ref() == Some(&window.surface)
@@ -724,6 +734,50 @@ fn the_password_field_reads_to_a_screen_reader_and_gives_it_no_text() {
     click(&r.h, inside(bounds), last_button(&typed, bounds));
     assert_eq!(wait_lines(&out, 2), ["merge:fake-1", "done"]);
     environment_and_journal(&r, &["fake-1", "planted"]);
+}
+
+/// #EDE-316 re-check: at 1024×600 an app's fill with every line it has
+/// (its own name and hash, a name the policy cut on a space, the window
+/// and its marks) fits the output; the body scrolls above the pinned
+/// footer (`secret-approve-small` shows it), and Escape still denies.
+#[test]
+#[ignore = "needs EDE_SEALED_BIN, the built exponential-sealed"]
+fn the_approval_prompt_fits_a_small_output() {
+    let _env = ENV.lock().unwrap_or_else(|e| e.into_inner());
+    let mut r = rig_at((1024, 600));
+    let out = r.dir.path().join("answers");
+    let package = Consumer::from_channel("package", Some("hetzner-console"), Some("sha256-9f2c4e1a7b3d")).unwrap();
+    let long = use_(package, shown_item(&"Hetzner Console ".repeat(20), "Passwords.kdbx"), Operation::UseLogin, Destination::Fill { space: 1, field: "password".into() }, None);
+    start_asker(&r.h, &Plan { mode: "approve".into(), requests: vec![frame(long, 1, 1)], out: out.clone() });
+    let now = settled(&r);
+    picture(&r.h, "secret-approve-small");
+    let bounds = card(&r.before, &now);
+    assert!(bounds.0 > 0 && bounds.1 > 0 && bounds.2 < 1024 && bounds.3 < 600, "the card runs off the output: {bounds:?}");
+    nothing_else_reaches(&mut r, bounds, &out, 0);
+    // The person's wheel over the body scrolls it: the lines under the
+    // footer come up, the footer stays.
+    let (x, y) = (bounds.0 + 60, bounds.1 + 300);
+    r.h.with(move |ede| {
+        use smithay::{
+            backend::input::{Axis, AxisSource, InputTime},
+            input::pointer::AxisFrame,
+        };
+        ede.person_pointer_motion_to((f64::from(x), f64::from(y)).into(), 0);
+        let pointer = ede.desk.seat.get_pointer().unwrap();
+        pointer.axis(ede, AxisFrame::new(InputTime::from_millis(1)).source(AxisSource::Continuous).value(Axis::Vertical, 400.0));
+        pointer.frame(ede);
+    });
+    let footer_y = bounds.3 - 40;
+    wait("the body never scrolled", || {
+        let after = r.h.capture(0);
+        (bounds.1 + 120..footer_y - 140).any(|y| after.at(x, y) != now.at(x, y)) && (footer_y..bounds.3).all(|y| after.at(x + 300, y) == now.at(x + 300, y))
+    });
+    settled(&r);
+    picture(&r.h, "secret-approve-small-scrolled");
+    tap(&r.h, KEY_ESC);
+    // A fill's answer names the window, a Deny's too.
+    let space_window = r.h.with(|ede| ede.spaces.iter().flat_map(|s| s.desk.space.elements().map(|w| ede_compositor::ipc::window_id(w).to_string()).collect::<Vec<_>>()).next().expect("the space's window"));
+    assert_eq!(wait_lines(&out, 2), [format!(r#"{{"choice":"deny","n":1,"valid":true,"window":"{space_window}"}}"#), "done".to_string()]);
 }
 
 /// Review S1, S8: the prompt got only the allowed variables, and wrote
