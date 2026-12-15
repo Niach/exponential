@@ -3,36 +3,53 @@
 //! three, kept free of the toolkit so every rule is tested here.
 //!
 //! - **A quiet keyboard arms it.** No key counts until the keyboard was
-//!   quiet (no press, release or repeat) for [`QUIET`] once the prompt is
-//!   on screen; any key before that restarts the second. A key held as the
-//!   prompt appears, its repeats and its release are such keys.
+//!   quiet (no press, release, repeat or modifier change) for [`QUIET`]
+//!   once the prompt is on screen; any key before that restarts the
+//!   second. A key held as the prompt appears, its repeats and its release
+//!   are such keys, except a key held unchanged for [`STUCK`]: its repeats
+//!   are ignored, so a stuck key never leaves the keyboard path dead.
+//! - **Armed, only Tab, Shift+Tab and the answering Enter keep it armed**
+//!   (re-check K2 a). Any other key, a repeat, or an Enter that answers
+//!   nothing clears the focus and disarms: a fresh quiet second is needed.
 //! - **The first Tab comes after that.** Tab from nothing focused lands on
 //!   the first button (Deny: the declining buttons come first), Shift+Tab
 //!   from nothing on the declining button; the order never wraps.
 //! - **An allowing Enter** is a fresh press (no repeat), plain or the
-//!   keypad's, no modifier, at least [`AFTER_TAB`] after the Tab that
-//!   focused that button. Enter on the declining button declines at once.
-//!   Escape declines any time. Space and every other key reach nothing.
+//!   keypad's, no modifier, the NEXT key event after the release of the
+//!   Tab that focused that button (re-check K2 b; a modifier's release in
+//!   between is no key), at least [`AFTER_TAB`] after that Tab's press,
+//!   and that Tab came at least [`AFTER_TAB`] after the one before it:
+//!   the focus rested on the stop before (a shell's quick Tab Tab never
+//!   reaches an allowing button that Enter presses). Enter on the
+//!   declining button declines at once. Escape declines any time.
 //!
 //! [`Gate::armed`] is THE "is this prompt armed for the keyboard?" (a
 //! reserved arm key, if that is decided, goes there).
 
 use std::{
-    collections::HashSet,
+    collections::HashMap,
     time::{Duration, Instant},
 };
 
 /// How long the keyboard is quiet before a press-kind prompt takes it.
 pub const QUIET: Duration = Duration::from_secs(1);
 
-/// An allowing Enter counts this long after the Tab that focused it.
+/// An allowing Enter counts this long after the Tab that focused it, and
+/// that Tab this long after the Tab before it.
 pub const AFTER_TAB: Duration = Duration::from_millis(500);
+
+/// A key held unchanged this long is stuck: its repeats are no key.
+pub const STUCK: Duration = Duration::from_secs(5);
 
 /// The buttons that decline (Escape's).
 pub const DECLINING: [&str; 3] = ["deny", "refuse", "cancel"];
 
 /// The buttons that allow something.
 pub const ALLOWING: [&str; 6] = ["allow", "ok", "once", "session", "standing", "accept"];
+
+/// Modifier keys by name (a release of one is no key between a Tab and
+/// its Enter).
+const MODIFIERS: [&str; 12] = ["shift", "control", "ctrl", "alt", "super", "platform", "function", "fn", "meta", "capslock", "altgr", "hyper"];
 
 /// What is focused, by what it answers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -68,6 +85,8 @@ pub struct Mods {
 pub enum Verdict {
     /// Nothing happens.
     Stop,
+    /// Nothing happens; the focus clears (the prompt disarmed).
+    Disarm,
     /// The prompt declines (Escape, Enter on the declining button).
     Decline,
     /// Focus the declining button (Shift+Tab from nothing focused).
@@ -80,13 +99,26 @@ pub enum Verdict {
     Pass,
 }
 
+/// The Tab that moved the focus last.
+#[derive(Clone, Copy, Debug)]
+struct Tabbed {
+    at: Instant,
+    /// It came [`AFTER_TAB`] or more after the Tab before it.
+    rested: bool,
+    /// It went up, and nothing came since.
+    released: bool,
+}
+
 #[derive(Debug, Default)]
 pub struct Gate {
     shown: Option<Instant>,
     last_key: Option<Instant>,
     armed: bool,
-    down: HashSet<String>,
-    tabbed: Option<Instant>,
+    /// Keys down, since when.
+    down: HashMap<String, Instant>,
+    tabbed: Option<Tabbed>,
+    /// The last Tab's press (for `rested`), cleared by a disarm.
+    last_tab: Option<Instant>,
 }
 
 impl Gate {
@@ -107,32 +139,69 @@ impl Gate {
         self.armed
     }
 
-    /// Any key event (a modifier, a release): the quiet second restarts.
+    fn disarm(&mut self) -> Verdict {
+        self.armed = false;
+        self.tabbed = None;
+        self.last_tab = None;
+        Verdict::Disarm
+    }
+
+    /// A modifier changed (`held`: one is down now): the quiet second
+    /// restarts; a modifier pressed between a Tab and its Enter breaks
+    /// the pair, one released does not.
+    pub fn modifiers(&mut self, held: bool, now: Instant) {
+        self.armed(now);
+        self.last_key = Some(now);
+        if held {
+            self.tabbed = None;
+        }
+    }
+
+    /// Any other key event: the quiet second restarts.
     pub fn event(&mut self, now: Instant) {
         self.armed(now);
         self.last_key = Some(now);
+        self.tabbed = None;
     }
 
     /// A key went up.
     pub fn up(&mut self, key: &str, now: Instant) {
         self.down.remove(key);
-        self.event(now);
+        self.armed(now);
+        self.last_key = Some(now);
+        self.tabbed = match self.tabbed {
+            Some(t) if key == "tab" && !t.released => Some(Tabbed { released: true, ..t }),
+            t if MODIFIERS.contains(&key) => t,
+            _ => None,
+        };
     }
 
     /// A key went down (or repeats), `focus` focused: what to do.
     pub fn down(&mut self, key: &str, mods: Mods, focus: Focus, now: Instant) -> Verdict {
-        let armed = self.armed(now);
-        self.last_key = Some(now);
-        let repeat = !self.down.insert(key.to_string());
         if key == "escape" {
+            self.last_key = Some(now);
             return Verdict::Decline;
         }
-        if !armed || repeat {
+        let pressed = self.down.get(key).copied();
+        // Re-check K2 d: a key stuck down is no key at all.
+        if pressed.is_some_and(|p| now.saturating_duration_since(p) >= STUCK) {
             return Verdict::Stop;
+        }
+        let armed = self.armed(now);
+        self.last_key = Some(now);
+        self.down.entry(key.to_string()).or_insert(now);
+        let tabbed = self.tabbed.take();
+        if !armed {
+            return Verdict::Stop;
+        }
+        if pressed.is_some() {
+            return self.disarm();
         }
         match key {
             "tab" if !mods.other => {
-                self.tabbed = Some(now);
+                let rested = self.last_tab.is_none_or(|t| now.saturating_duration_since(t) >= AFTER_TAB);
+                self.last_tab = Some(now);
+                self.tabbed = Some(Tabbed { at: now, rested, released: false });
                 match (focus, mods.shift) {
                     (Focus::Nothing, true) => Verdict::FocusDeclining,
                     (_, back) => Verdict::Step { back },
@@ -140,11 +209,11 @@ impl Gate {
             }
             "enter" | "kp_enter" | "keypadenter" if mods == Mods::default() => match focus {
                 Focus::Declining => Verdict::Decline,
-                Focus::Allowing if self.tabbed.is_some_and(|t| now.saturating_duration_since(t) >= AFTER_TAB) => Verdict::Allow,
+                Focus::Allowing if tabbed.is_some_and(|t| t.released && t.rested && now.saturating_duration_since(t.at) >= AFTER_TAB) => Verdict::Allow,
                 Focus::Other => Verdict::Pass,
-                _ => Verdict::Stop,
+                _ => self.disarm(),
             },
-            _ => Verdict::Stop,
+            _ => self.disarm(),
         }
     }
 }
@@ -201,6 +270,7 @@ mod tests {
                         (Some(i), false) => Some((i + 1).min(self.order.len() - 1)),
                     }
                 }
+                Verdict::Disarm => self.at = None,
                 Verdict::Stop | Verdict::Pass => {}
             }
         }
@@ -271,28 +341,126 @@ mod tests {
         let mut p = Prompt::new(&CONSENT);
         p.key("tab", PLAIN, 1200);
         assert_eq!(p.focus(), Focus::Declining, "Tab reaches Deny first");
-        p.key("tab", PLAIN, 1600);
+        p.key("tab", PLAIN, 1800);
         assert_eq!(p.focus(), Focus::Allowing);
-        p.key("tab", PLAIN, 1900);
+        p.key("tab", PLAIN, 2400);
         assert_eq!(p.at, Some(1), "no wrap");
-        p.key("enter", PLAIN, 2600);
+        p.key("enter", PLAIN, 3000);
         assert_eq!(p.answer, Some("allow"));
         // Keypad Enter is Enter.
         let mut p = Prompt::new(&APPROVE);
-        typed(&mut p, &[("tab", PLAIN), ("tab", PLAIN)], 1100, 4);
+        typed(&mut p, &[("tab", PLAIN), ("tab", PLAIN)], 1100, 2);
         p.key("kp_enter", PLAIN, 2200);
         assert_eq!(p.answer, Some("once"));
     }
 
     #[test]
-    fn enter_too_soon_after_the_tab_answers_nothing() {
+    fn enter_too_soon_after_the_tab_disarms() {
         let mut p = Prompt::new(&CONSENT);
         p.key("tab", PLAIN, 1200);
-        p.key("tab", PLAIN, 1500);
-        p.key("enter", PLAIN, 1800);
-        assert_eq!(p.answer, None);
+        p.key("tab", PLAIN, 1800);
         p.key("enter", PLAIN, 2100);
-        assert_eq!(p.answer, Some("allow"), "a later fresh Enter still counts");
+        assert_eq!(p.answer, None);
+        assert_eq!(p.focus(), Focus::Nothing, "the focus cleared");
+        p.key("enter", PLAIN, 2800);
+        assert_eq!(p.answer, None, "a later Enter needs a quiet second and a Tab again");
+        p.key("tab", PLAIN, 4000);
+        p.key("tab", PLAIN, 4600);
+        p.key("enter", PLAIN, 5200);
+        assert_eq!(p.answer, Some("allow"));
+    }
+
+    /// Re-check K2: the reviewer's sequences after one reading pause.
+    #[test]
+    fn a_pause_then_shell_typing_answers_nothing() {
+        let k = |ks: &[&'static str]| -> Vec<(&'static str, Mods)> { ks.iter().map(|k| (*k, PLAIN)).collect() };
+        // 1 s pause, `cd fo<Tab><Tab>o/ba<Enter>` at 8 keys/s.
+        for order in [&CONSENT[..], &APPROVE[..]] {
+            let mut p = Prompt::new(order);
+            typed(&mut p, &k(&["c", "d", "space", "f", "o", "tab", "tab", "o", "slash", "b", "a", "enter"]), 1000, 8);
+            assert_eq!(p.answer, None, "{order:?}");
+        }
+        // 1 s pause, Tab Tab Tab (slowly, each resting), two letters, Enter.
+        let mut p = Prompt::new(&APPROVE);
+        for (key, ms) in [("tab", 1000), ("tab", 1600), ("tab", 2200), ("x", 2400), ("y", 2500), ("enter", 3100)] {
+            p.key(key, PLAIN, ms);
+        }
+        assert_eq!(p.answer, None);
+        assert_eq!(p.focus(), Focus::Nothing);
+        // `ls` Enter, 1.2 s pause, Tab Tab at 8 keys/s, 0.6 s, Enter.
+        for order in [&CONSENT[..], &APPROVE[..]] {
+            let mut p = Prompt::new(order);
+            typed(&mut p, &k(&["l", "s", "enter"]), 0, 8);
+            typed(&mut p, &k(&["tab", "tab"]), 1450, 8);
+            p.key("enter", PLAIN, 2175);
+            assert_eq!(p.answer, None, "{order:?}: a quick Tab Tab never rests on Deny");
+        }
+    }
+
+    /// Re-check K2 b: the allowing Enter is the next key event after the
+    /// release of the Tab that focused its button.
+    #[test]
+    fn nothing_comes_between_the_tab_and_its_enter() {
+        // Enter while the Tab is still down.
+        let mut p = Prompt::new(&CONSENT);
+        p.key("tab", PLAIN, 1200);
+        let tab = p.t0 + Duration::from_millis(1800);
+        let v = p.gate.down("tab", PLAIN, p.focus(), tab);
+        p.apply(v);
+        let v = p.gate.down("enter", PLAIN, p.focus(), tab + Duration::from_millis(600));
+        p.apply(v);
+        assert_eq!(p.answer, None);
+        // A modifier pressed in between.
+        let mut p = Prompt::new(&CONSENT);
+        p.key("tab", PLAIN, 1200);
+        p.key("tab", PLAIN, 1800);
+        p.gate.modifiers(true, p.t0 + Duration::from_millis(2000));
+        p.gate.modifiers(false, p.t0 + Duration::from_millis(2100));
+        p.key("enter", PLAIN, 2400);
+        assert_eq!(p.answer, None);
+        // Another key's release in between.
+        let mut p = Prompt::new(&CONSENT);
+        p.key("tab", PLAIN, 1200);
+        p.key("tab", PLAIN, 1800);
+        p.gate.up("x", p.t0 + Duration::from_millis(2000));
+        p.key("enter", PLAIN, 2400);
+        assert_eq!(p.answer, None);
+        // Shift+Tab back onto an allowing button; Shift released after Tab.
+        let mut p = Prompt::new(&APPROVE);
+        for ms in [1000, 1600, 2200] {
+            p.key("tab", PLAIN, ms);
+        }
+        p.gate.modifiers(true, p.t0 + Duration::from_millis(2700));
+        p.key("tab", SHIFT, 2800);
+        p.gate.modifiers(false, p.t0 + Duration::from_millis(2900));
+        p.key("enter", PLAIN, 3400);
+        assert_eq!(p.answer, Some("once"));
+    }
+
+    /// Re-check K2 d: a key stuck down never leaves the keyboard path dead.
+    #[test]
+    fn a_stuck_key_stops_counting_after_five_seconds() {
+        let mut p = Prompt::new(&CONSENT);
+        let stuck = |p: &mut Prompt, from: u64, to: u64| {
+            let mut ms = from;
+            while ms < to {
+                let v = p.gate.down("a", PLAIN, p.focus(), p.t0 + Duration::from_millis(ms));
+                p.apply(v);
+                ms += 33;
+            }
+        };
+        stuck(&mut p, 0, 5600);
+        p.key("tab", PLAIN, 5600);
+        assert_eq!(p.focus(), Focus::Nothing, "not yet: the key counted until 5 s");
+        stuck(&mut p, 5600, 6700);
+        p.key("tab", PLAIN, 6700);
+        stuck(&mut p, 6760, 7300);
+        assert_eq!(p.focus(), Focus::Declining, "armed: the stuck key's repeats are no key");
+        let v = p.gate.down("tab", PLAIN, p.focus(), p.t0 + Duration::from_millis(7300));
+        p.apply(v);
+        p.gate.up("tab", p.t0 + Duration::from_millis(7350));
+        p.key("enter", PLAIN, 7900);
+        assert_eq!(p.answer, Some("allow"));
     }
 
     #[test]

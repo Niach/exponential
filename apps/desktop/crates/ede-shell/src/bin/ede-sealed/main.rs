@@ -94,8 +94,11 @@ impl Render for Surface {
             .capture_any_mouse_down(|_, _, _| secret::note_click())
             // #EDE-322 (review K2): releases and modifiers restart the
             // keyboard's quiet second too.
-            .capture_key_up(|event, _, _| secret::note_key_up(Some(&event.keystroke.key)))
-            .on_modifiers_changed(|_, _, _| secret::note_key_up(None))
+            .capture_key_up(|event, _, _| secret::note_key_up(&event.keystroke.key))
+            .on_modifiers_changed(|event, _, _| {
+                let m = &event.modifiers;
+                secret::note_modifiers(m.shift || m.control || m.alt || m.platform || m.function);
+            })
             .on_mouse_move(move |event, _, cx| {
                 let (x, y) = (f32::from(event.position.x), f32::from(event.position.y));
                 let v = view.read(cx);

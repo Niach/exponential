@@ -92,13 +92,15 @@ pub fn set_view(view: Entity<SurfaceView>) {
     VIEW.with(|v| *v.borrow_mut() = Some(view));
 }
 
-/// #EDE-322 (review K2): a key went up, or a modifier changed: the
-/// keyboard's quiet second restarts.
-pub fn note_key_up(key: Option<&str>) {
-    GATE.with(|g| match key {
-        Some(key) => g.borrow_mut().up(key, Instant::now()),
-        None => g.borrow_mut().event(Instant::now()),
-    });
+/// #EDE-322 (review K2): a key went up: the keyboard's quiet second
+/// restarts.
+pub fn note_key_up(key: &str) {
+    GATE.with(|g| g.borrow_mut().up(key, Instant::now()));
+}
+
+/// #EDE-322 (review K2): a modifier changed (`held`: one is down now).
+pub fn note_modifiers(held: bool) {
+    GATE.with(|g| g.borrow_mut().modifiers(held, Instant::now()));
 }
 
 /// How long a paste waits for the clipboard's owner.
@@ -291,6 +293,13 @@ pub fn guard_keys(cx: &mut App, acts: mpsc::Sender<Act>, escape: fn() -> Act, pr
                 cx.stop_propagation();
             }
             keys::Verdict::Stop => cx.stop_propagation(),
+            // Re-check K2 a: any other key clears the focus.
+            keys::Verdict::Disarm => {
+                cx.stop_propagation();
+                if let Some(view) = view {
+                    view.update(cx, |v, cx| v.clear_focus(window, cx));
+                }
+            }
             keys::Verdict::FocusDeclining => {
                 cx.stop_propagation();
                 if let Some(view) = view {

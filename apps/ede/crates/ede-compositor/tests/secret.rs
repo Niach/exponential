@@ -671,14 +671,33 @@ fn the_approval_reads_to_a_screen_reader_and_answers_the_persons_tab_and_enter()
     eprintln!("DoAction on Allow once: {}", pressed["result"]);
     std::thread::sleep(Duration::from_millis(800));
     assert!(lines(&out).is_empty(), "Enter on a focus nobody moved, GrabFocus or DoAction answered: {:?}", lines(&out));
-    // Review K2: the first Tab after a quiet keyboard (a second), Enter half
-    // a second after the Tab that focused Allow once.
+    // Re-check K2: a reading pause, Tab Tab Tab (each resting), two
+    // letters, Enter: the letters disarm it and clear the focus.
     std::thread::sleep(Duration::from_millis(1200));
+    for key in [KEY_TAB, KEY_TAB, KEY_TAB] {
+        tap(&r.h, key);
+        std::thread::sleep(Duration::from_millis(600));
+    }
+    for key in [KEY_K, KEY_E] {
+        tap(&r.h, key);
+        std::thread::sleep(Duration::from_millis(125));
+    }
+    tap(&r.h, KEY_ENTER);
+    std::thread::sleep(Duration::from_millis(800));
+    assert!(lines(&out).is_empty(), "a pause, Tab Tab Tab, two letters, Enter answered: {:?}", lines(&out));
+    let tree = a11y.probe(&["dump"]);
+    assert!(tree["nodes"].as_array().unwrap().iter().all(|n| !focused(n) || n["role"] != "push button"), "a stray key leaves no button focused: {tree}");
+    // Review K2: the first Tab after a quiet keyboard (a second), Enter half
+    // a second after the Tab that focused Allow once, which came half a
+    // second after the one on Deny.
+    std::thread::sleep(Duration::from_millis(1200));
+    let first_tab = Instant::now();
     tap(&r.h, KEY_TAB);
     std::thread::sleep(Duration::from_millis(300));
     picture(&r.h, "secret-approve-tab-on-deny");
     let tree = a11y.probe(&["dump"]);
     assert!(nodes(&tree, "Deny").iter().any(|n| focused(n)), "the first Tab reaches Deny, and the tree says so: {tree}");
+    std::thread::sleep((first_tab + Duration::from_millis(700)).saturating_duration_since(Instant::now()));
     tap(&r.h, KEY_TAB);
     std::thread::sleep(Duration::from_millis(300));
     picture(&r.h, "secret-approve-tab-on-allow");

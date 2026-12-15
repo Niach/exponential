@@ -838,6 +838,16 @@ impl SurfaceView {
         self.focus_node_by_key(index, window, cx)
     }
 
+    /// #EDE-322 (re-check K2): nothing focused any more (a sealed prompt
+    /// disarmed by a stray key).
+    pub fn clear_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        window.blur(cx);
+        if let Some(p) = self.focused.take() {
+            self.leave_focus(p, cx);
+        }
+        cx.notify();
+    }
+
     /// #EDE-322: the id of the focused node.
     pub fn focused_id(&self) -> Option<String> {
         self.focused.and_then(|i| self.cache.node(i)).map(|n| n.id.clone())

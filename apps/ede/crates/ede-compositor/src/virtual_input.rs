@@ -110,13 +110,10 @@ pub struct VirtualInput {
     /// said once.
     pub said_ignored: bool,
     /// Review K4: devices on a bus the person's user can write, by sysname:
-    /// what they are.
-    pub writable: HashMap<String, Controllable>,
+    /// what they are (a virtual device is never here).
+    pub writable: HashMap<String, Vec<Controllable>>,
     /// Their names, logged once each.
     said_writable: HashSet<String>,
-    /// The keyboard and the pointing device last used (sysnames).
-    last_keyboard: Option<String>,
-    last_pointer: Option<String>,
 }
 
 pub use ede_protocol::prompt::Controllable;
@@ -160,38 +157,29 @@ impl VirtualInput {
     /// Review K4: a device on a bus appeared that the person's user can
     /// write (`kinds`: what it is). Logged once per device; with
     /// `as_virtual` (root's policy) it gets no input through a press prompt.
-    pub fn added_writable(&mut self, sysname: &str, name: &str, devnode: &str, kinds: &[Controllable], as_virtual: bool) {
-        let Some(kind) = kinds.first().copied() else { return };
+    /// Whether it is a keyboard or a pointer (it counts for the warning).
+    pub fn added_writable(&mut self, sysname: &str, name: &str, devnode: &str, kinds: &[Controllable], as_virtual: bool) -> bool {
+        if kinds.is_empty() {
+            return false;
+        }
         if self.said_writable.insert(name.to_string()) {
             tracing::warn!(device = name, devnode, as_virtual, "other programs of the person's can control this input device: its device file is writable by the person's user (a udev uaccess rule)");
         }
-        // What it was used as decides the warning ([`Self::controllable`]).
-        self.writable.insert(sysname.to_string(), kind);
+        self.writable.insert(sysname.to_string(), kinds.to_vec());
         if as_virtual {
             self.devices.insert(sysname.to_string(), Device { name: name.to_string(), hardware: true, ..Device::default() });
         }
+        true
     }
 
-    /// Device `sysname` was used as a keyboard (`keyboard`) or a pointer.
-    pub fn used(&mut self, sysname: &str, keyboard: bool) {
-        let last = if keyboard { &mut self.last_keyboard } else { &mut self.last_pointer };
-        if last.as_deref() != Some(sysname) {
-            *last = Some(sysname.to_string());
-        }
-    }
-
-    /// What of the keyboard and the pointer in use other programs of the
-    /// person's can control (a press prompt's warning).
+    /// Re-check K4: what kinds of input device present other programs of
+    /// the person's can control: ANY keyboard or pointer on a bus whose
+    /// node the person's user can write, used or not (what was used last
+    /// is no one's to decide: a virtual tap moved it). A press prompt's
+    /// warning, decided as it starts.
     pub fn controllable(&self) -> Vec<Controllable> {
-        let mut out = Vec::new();
-        let writable = |s: &Option<String>| s.as_ref().is_some_and(|s| self.writable.contains_key(s));
-        if writable(&self.last_keyboard) {
-            out.push(Controllable::Keyboard);
-        }
-        if writable(&self.last_pointer) {
-            out.push(Controllable::Mouse);
-        }
-        out
+        let any = |k: Controllable| self.writable.values().any(|kinds| kinds.contains(&k));
+        [Controllable::Keyboard, Controllable::Mouse].into_iter().filter(|k| any(*k)).collect()
     }
 
     /// Whether `event` of device `sysname` reaches the desk: a device that
@@ -275,13 +263,10 @@ mod tests {
         let mut v = VirtualInput::default();
         v.added_writable("event4", "Keychron K2", "/dev/input/event4", &[Controllable::Keyboard], false);
         v.added_writable("event5", "Logitech mouse", "/dev/input/event5", &[Controllable::Mouse], false);
-        assert!(v.controllable().is_empty(), "nothing in use yet");
-        v.used("event4", true);
-        assert_eq!(v.controllable(), [Controllable::Keyboard]);
-        v.used("event5", false);
+        assert_eq!(v.controllable(), [Controllable::Keyboard, Controllable::Mouse], "present is enough: nothing need be used");
+        // A virtual keyboard tapped changes nothing (it is never writable).
+        v.added("event9", "py-evdev-uinput", false, true);
         assert_eq!(v.controllable(), [Controllable::Keyboard, Controllable::Mouse]);
-        v.used("event2", true);
-        assert_eq!(v.controllable(), [Controllable::Mouse], "another keyboard in use");
         assert!(v.admits("event4", Some(Prompt::Press), key(ENTER, true)), "not blocked by default");
         v.added_writable("event6", "Keychron K2", "/dev/input/event6", &[Controllable::Keyboard, Controllable::Mouse], true);
         assert!(!v.admits("event6", Some(Prompt::Press), key(ENTER, true)), "root's setting: virtual on a press prompt");
@@ -290,8 +275,11 @@ mod tests {
         assert!(v.admits("event6", Some(Prompt::Typed), button(LEFT, true)));
         assert!(v.admits("event6", None, button(LEFT, true)));
         v.removed("event4");
-        v.used("event4", true);
-        assert!(!v.controllable().contains(&Controllable::Keyboard), "gone");
+        assert!(v.controllable().contains(&Controllable::Keyboard), "event6 is a keyboard too");
+        v.removed("event6");
+        assert_eq!(v.controllable(), [Controllable::Mouse], "gone");
+        v.removed("event5");
+        assert!(v.controllable().is_empty());
     }
 
     #[test]

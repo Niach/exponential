@@ -25,10 +25,12 @@
 //! - A few at a time per asker ([`MAX_OPEN`], review K1: one asker's flood
 //!   never takes the compositor's own consent's place), none opened by an
 //!   asker while the session is locked.
-//! - Review K2 rule 4: after a press prompt of an asker's ended without a
-//!   yes (declined, timed out, closed), that asker's next press prompt is
-//!   refused for [`BUSY_AFTER_NO`] (`conflict`, busy): a re-raise flood
-//!   never puts a fresh button under a typing person's Enter.
+//! - Review K2 rule 4: after a press prompt ended without a yes
+//!   (declined, timed out, closed), EVERY asker's next press prompt on the
+//!   seat is refused for [`BUSY_AFTER_NO`] (`conflict`, busy; re-check:
+//!   two askers alternating dodged a per-asker wait), and after a yes the
+//!   same asker's next for [`BUSY_AFTER_YES`]: a re-raise flood never
+//!   puts a fresh button under a typing person's Enter.
 
 use std::{
     os::{fd::OwnedFd, unix::net::UnixStream},
@@ -57,6 +59,10 @@ pub const MAX_OPEN: usize = 4;
 /// after its last one ended without a yes.
 pub const BUSY_AFTER_NO: Duration = Duration::from_secs(3);
 
+/// Re-check K2 c: how long an asker's next press prompt is refused after
+/// its last one was answered yes.
+pub const BUSY_AFTER_YES: Duration = Duration::from_secs(1);
+
 /// Who raised a prompt, for [`MAX_OPEN`] and [`BUSY_AFTER_NO`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Asker {
@@ -70,6 +76,52 @@ pub enum Asker {
 
 /// The portal's helper name ([`crate::helpers::session_specs`]).
 pub const PORTAL: &str = "xdg-desktop-portal-exponential";
+
+/// The user manager's unit that runs the portal in units mode.
+pub const PORTAL_UNIT: &str = "xdg-desktop-portal-exponential.service";
+
+/// Re-check K1: a test's stand-in for the portal's unit (only code inside
+/// this process sets it): the cgroup the portal must run in, and its own
+/// binary as a mapping that counts.
+#[derive(Debug, Clone, Default)]
+pub struct UnitStandIn {
+    pub cgroup: String,
+    pub mapped: Option<std::path::PathBuf>,
+}
+
+/// Re-check K1 (units mode): `peer` is the portal its unit runs: the
+/// installed root-owned binary ([`crate::peer::Installed::is`]), in the
+/// cgroup of [`PORTAL_UNIT`] under the person's user manager (a copy
+/// started by hand runs in its starter's scope), untraced, started without
+/// `LD_PRELOAD`/`LD_AUDIT`, mapping no code but root-owned files
+/// ([`crate::signed::untampered_system`]). Why not, otherwise.
+pub fn unit_portal(peer: &crate::peer::Peer, installed: &crate::peer::Installed, stand_in: Option<&UnitStandIn>) -> Result<(), String> {
+    if !installed.is(peer, PORTAL) {
+        return Err("it is not the installed portal binary".into());
+    }
+    let cgroup = ede_protocol::process::cgroup(peer.pid).ok_or("its cgroup is unreadable")?;
+    let path = cgroup.lines().find_map(|l| l.strip_prefix("0::")).unwrap_or_default();
+    let in_unit = match stand_in {
+        Some(s) => path == s.cgroup,
+        None => in_unit(path, peer.uid, PORTAL_UNIT),
+    };
+    if !in_unit {
+        return Err(format!("it runs in {path}, not the user manager's {PORTAL_UNIT}"));
+    }
+    let exe = peer.exe.as_ref().ok_or("its executable is unreadable")?;
+    crate::signed::untampered_system(peer.pid, exe, stand_in.and_then(|s| s.mapped.as_deref()))?;
+    if !peer.alive() {
+        return Err("it is gone".into());
+    }
+    Ok(())
+}
+
+/// A cgroup v2 `path` is `unit`'s own under `user@<uid>.service`.
+pub fn in_unit(path: &str, uid: u32, unit: &str) -> bool {
+    let manager = format!("user@{uid}.service");
+    let parts: Vec<&str> = path.split('/').filter(|p| !p.is_empty()).collect();
+    parts.last() == Some(&unit) && parts.iter().any(|p| *p == manager)
+}
 
 /// A prompt process the compositor started with a channel and a sealed
 /// Wayland client of its own: the secret prompt's and these.
@@ -111,22 +163,31 @@ pub struct Prompts {
     /// A test's `exponential-sealed` instead of the installed one (the
     /// mode is appended); only code inside this process sets it.
     pub binary: Option<String>,
-    /// Review K2 rule 4: askers whose last press prompt ended without a
-    /// yes, until when their next is refused.
+    /// Review K2 rule 4: until when every press prompt is refused (the
+    /// last one ended without a yes).
+    pub busy_until: Option<Instant>,
+    /// Re-check K2 c: askers whose last press prompt was answered yes,
+    /// until when their next is refused.
     pub busy: Vec<(Asker, Instant)>,
+    /// Re-check K1: a test's unit ([`UnitStandIn`]).
+    pub unit_stand_in: Option<UnitStandIn>,
 }
 
 impl Prompts {
     /// `asker`'s next press prompt is refused now (rule 4).
     pub fn is_busy(&mut self, asker: &Asker, now: Instant) -> bool {
         self.busy.retain(|(_, until)| *until > now);
-        self.busy.iter().any(|(a, _)| a == asker)
+        self.busy_until.is_some_and(|until| until > now) || self.busy.iter().any(|(a, _)| a == asker)
     }
 
-    /// `asker`'s press prompt ended without a yes at `now`.
-    pub fn said_no(&mut self, asker: Asker, now: Instant) {
-        self.busy.retain(|(a, _)| *a != asker);
-        self.busy.push((asker, now + BUSY_AFTER_NO));
+    /// A press prompt ended at `now`, answered yes or not.
+    pub fn ended(&mut self, asker: Asker, yes: bool, now: Instant) {
+        if yes {
+            self.busy.retain(|(a, _)| *a != asker);
+            self.busy.push((asker, now + BUSY_AFTER_YES));
+        } else {
+            self.busy_until = Some(self.busy_until.map_or(now + BUSY_AFTER_NO, |u| u.max(now + BUSY_AFTER_NO)));
+        }
     }
 }
 
@@ -191,8 +252,16 @@ impl Ede {
             SealedPrompt::Share => {
                 let portal = self.helpers.running.iter().any(|r| r.spec.name == PORTAL && r.child.is_some() && r.grant.as_ref() == Some(&grant.token));
                 // The portal its unit started (only while the compositor
-                // starts no helpers): by the file its process runs.
-                let unit_portal = !self.helpers.on && peer.is_some_and(|peer| self.installed.is(peer, crate::peer::PORTAL));
+                // starts no helpers): by the file its process runs, the
+                // unit's cgroup it runs in, and nothing put into it.
+                let unit_portal = !self.helpers.on
+                    && peer.is_some_and(|peer| match unit_portal(peer, &self.installed, self.prompts.unit_stand_in.as_ref()) {
+                        Ok(()) => true,
+                        Err(why) => {
+                            tracing::warn!(pid = peer.pid, "a share chooser refused: {why}");
+                            false
+                        }
+                    });
                 root || portal || unit_portal
             }
         }
@@ -255,9 +324,7 @@ impl Ede {
                 tracing::info!(%status, prompt = ?open.prompt, "a sealed prompt ended");
             }
             // Rule 4: both are press prompts; anything but a yes (exit 0).
-            if !status.is_some_and(|s| s.success()) {
-                self.prompts.said_no(open.asker.clone(), Instant::now());
-            }
+            self.prompts.ended(open.asker.clone(), status.is_some_and(|s| s.success()), Instant::now());
             open.child = None;
             let (client, grant) = (open.client.take(), open.grant.take());
             self.end_sealed_prompt(open.conn, grant.as_ref(), client);
@@ -267,6 +334,25 @@ impl Ede {
     /// The lock begins: every consent and share chooser and the secret
     /// prompt end, declined (the asker's end reads no answer).
     pub(crate) fn close_prompts_for_lock(&mut self) {
+        let closed = self.close_prompts(true);
+        if closed > 0 {
+            tracing::info!(closed, "the lock began: the sealed prompts that were open are declined");
+        }
+    }
+
+    /// Re-check K4: an input device other programs can control appeared
+    /// while press prompts are up: they end, declined (their warning was
+    /// decided without it); the asker's next one says so.
+    pub fn close_press_prompts_for_device(&mut self) {
+        let closed = self.close_prompts(false);
+        if closed > 0 {
+            tracing::warn!(closed, "an input device other programs can control appeared: the press prompts that were open are declined");
+        }
+    }
+
+    /// Ends the consent and share prompts and the secret approval (with
+    /// `password`, the secret password prompt too): how many.
+    fn close_prompts(&mut self, password: bool) -> usize {
         let mut closed = 0;
         for open in &mut self.prompts.open {
             if let Some(child) = open.child.as_mut() {
@@ -275,16 +361,16 @@ impl Ede {
                 closed += 1;
             }
         }
-        if let Some(child) = self.secret.open.as_mut().and_then(|o| o.child.as_mut()) {
-            let _ = child.kill();
-            let _ = child.wait();
-            closed += 1;
-        }
-        if closed > 0 {
-            tracing::info!(closed, "the lock began: the sealed prompts that were open are declined");
+        if let Some(open) = self.secret.open.as_mut().filter(|o| password || o.kind == ede_protocol::secret::PromptKind::Approve) {
+            if let Some(child) = open.child.as_mut() {
+                let _ = child.kill();
+                let _ = child.wait();
+                closed += 1;
+            }
         }
         self.sealed_prompts_tick();
         self.secret_prompt_tick();
+        closed
     }
 
     /// #EDE-323: the sealed prompt that is up, by what answers it: a press
@@ -312,5 +398,18 @@ impl Ede {
                 let sealed = map.layers().any(|l| crate::sealed::layer_origin(l).sealed);
                 sealed
             })
+    }
+}
+
+#[cfg(test)]
+mod unit_tests {
+    #[test]
+    fn the_portals_unit_is_its_cgroup_under_the_user_manager() {
+        use super::{in_unit, PORTAL_UNIT};
+        assert!(in_unit("/user.slice/user-1000.slice/user@1000.service/app.slice/xdg-desktop-portal-exponential.service", 1000, PORTAL_UNIT));
+        assert!(!in_unit("/user.slice/user-1000.slice/user@1000.service/app.slice/vte-spawn-1.scope", 1000, PORTAL_UNIT), "a terminal's scope");
+        assert!(!in_unit("/user.slice/user-1000.slice/user@1001.service/app.slice/xdg-desktop-portal-exponential.service", 1000, PORTAL_UNIT), "another person's manager");
+        assert!(!in_unit("/user.slice/user-1000.slice/user@1000.service/app.slice/xdg-desktop-portal-exponential.service/sub", 1000, PORTAL_UNIT), "a child cgroup");
+        assert!(!in_unit("/system.slice/xdg-desktop-portal-exponential.service", 1000, PORTAL_UNIT));
     }
 }

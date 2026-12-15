@@ -94,13 +94,14 @@ pub enum Controllable {
 pub fn warning_line(kinds: &[Controllable]) -> String {
     let keyboard = kinds.contains(&Controllable::Keyboard);
     let mouse = kinds.contains(&Controllable::Mouse);
+    // Re-check K4: any such device present, not the one in use.
     let what = match (keyboard, mouse) {
-        (true, true) => "this keyboard and mouse",
-        (true, false) => "this keyboard",
-        (false, true) => "this mouse",
+        (true, true) => "a keyboard and a mouse",
+        (true, false) => "a keyboard",
+        (false, true) => "a mouse",
         (false, false) => return String::new(),
     };
-    format!("Other programs on this computer can control {what}")
+    format!("Other programs can control {what} on this computer")
 }
 
 /// Which prompt.

@@ -450,21 +450,36 @@ alone: type, Enter. A prompt answered by a press alone (consent, the share
 chooser, the secret approval) takes the person's click into the card, or
 their own keyboard (review K2, one guard for the three, `keys.rs`):
 nothing is focused when it appears; the keyboard counts only after it was
-quiet for a second once the prompt showed (no press, release or repeat;
-any key restarts the second; a key held as it appeared never counts);
-then their Tab and Shift+Tab move the focus without wrapping (the
-declining button first, the widest choice last; Shift+Tab from nothing
-lands on the declining button; the read-only tree says which is focused),
-and a fresh plain Enter (or the keypad's, no modifier, no repeat) at least
-half a second after the Tab that reached an allowing button presses it;
-Enter on the declining button declines at once; Space never presses,
-Escape refuses. After a prompt ended without a yes (declined, timed out,
-closed) the same asker's next press prompt is refused for 3 s (busy). Each
-asker has at most four open; the compositor's own consent always has its
-place. The share chooser is raised by root, the portal the compositor
-started, or (helpers in units) the portal known by its process's file, the
-installed root-owned `xdg-desktop-portal-exponential`: never by the name a
-grant bears. Consent's and the chooser's texts pass the secret prompt's
+quiet for a second once the prompt showed (no press, release, repeat or
+modifier change; any key restarts the second; a key held as it appeared
+never counts, except one held unchanged for 5 s: a stuck key's repeats
+are ignored, so the keyboard path never goes dead); then their Tab and
+Shift+Tab move the focus without wrapping (the declining button first,
+the widest choice last; Shift+Tab from nothing lands on the declining
+button; the read-only tree says which is focused). Once armed, any key but
+Tab, Shift+Tab and an answering Enter (a letter, a repeat, an Enter too
+soon) clears the focus and disarms: a fresh quiet second is needed. A
+fresh plain Enter (or the keypad's, no modifier, no repeat) presses an
+allowing button only as the NEXT key after the release of the Tab that
+reached it, at least half a second after that Tab, which itself came at
+least half a second after the Tab before it (the focus rested on the stop
+before: a shell's quick Tab Tab never reaches an Enter); Enter on the
+declining button declines at once; Space never presses, Escape refuses.
+After any press prompt ended without a yes (declined, timed out, closed)
+EVERY asker's next press prompt on the seat is refused for 3 s (busy;
+two askers alternating would dodge a per-asker wait), and after a yes the
+same asker's next for 1 s. Each asker has at most four open; the
+compositor's own consent always has its place. The share chooser is
+raised by root, the portal the compositor started, or (helpers in units)
+the portal its unit runs: the installed root-owned
+`xdg-desktop-portal-exponential` by its process's file, in the cgroup of
+`xdg-desktop-portal-exponential.service` under the person's user manager
+(a copy started by hand runs in its starter's scope), not traced, not
+started with `LD_PRELOAD`/`LD_AUDIT`, and mapping no code but root-owned
+files; never by the name a grant bears. What this does not stop, as for
+the genuine app: a process of the person's moving another into the unit's
+cgroup (the user manager delegates its subtree to them) together with
+starting the genuine, untampered binary there. Consent's and the chooser's texts pass the secret prompt's
 display rule (`shown_text`: U+2028, the bidi overrides and the other unsafe
 characters shown as codes; a title cut at 128 characters, a consent's body
 at 600); their buttons' labels are fixed; the header and the actions stay
@@ -627,9 +642,13 @@ log filter is fixed in code, and the lock and polkit write no crash dumps:
   mice) can be driven by any of their programs. It is not blocked: the
   compositor logs it once per device, `exponential-compositor doctor` lists
   it and names the rule, and consent, the share chooser and the secret
-  approval show one plain line in their pinned footer while it is the
-  keyboard or mouse in use ("Other programs on this computer can control
-  this keyboard", "… this mouse"; a screen reader reads it). Root may make
+  approval show one plain line in their pinned footer, in the warning
+  style, apart from the scrolling body a requester's text sits in, while
+  ANY such keyboard or mouse is present, used or not ("Other programs can
+  control a keyboard on this computer", "… a mouse …", "… a keyboard and
+  a mouse …"; a screen reader reads it; decided as the prompt
+  starts; a virtual device never counts; one plugged in while a press
+  prompt is up ends that prompt, declined). Root may make
   such devices answer no press prompt (`[input] writable_devices_as_virtual
   = true` in `/etc/exponential-desktop/control.toml`, off by default).
   Neither the line nor the setting ever applies to the lock or polkit.

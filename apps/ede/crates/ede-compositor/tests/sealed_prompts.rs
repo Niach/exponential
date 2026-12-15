@@ -54,6 +54,13 @@ const KEY_TAB: u32 = 15;
 const KEY_ENTER: u32 = 28;
 const KEY_A: u32 = 30;
 const KEY_SPACE: u32 = 57;
+const KEY_B: u32 = 48;
+const KEY_C: u32 = 46;
+const KEY_D: u32 = 32;
+const KEY_F: u32 = 33;
+const KEY_O: u32 = 24;
+const KEY_S: u32 = 31;
+const KEY_SLASH: u32 = 53;
 const KEY_LEFTCTRL: u32 = 29;
 const KEY_LEFTSHIFT: u32 = 42;
 const BTN_LEFT: u32 = 0x110;
@@ -162,6 +169,7 @@ fn only_the_shell_raises_consent_and_only_the_portal_the_chooser() {
     wait("the prompt's layer stayed", || layers(&h) == 0);
     bindings(&mut root).expect("the bindings path once the prompt ended");
     assert_eq!(h.with(|ede| ede.sealed_prompt_kind()), None);
+    std::thread::sleep(ede_compositor::prompts::BUSY_AFTER_NO);
 
     // Root's chooser.
     std::fs::remove_file(&out).unwrap();
@@ -172,18 +180,18 @@ fn only_the_shell_raises_consent_and_only_the_portal_the_chooser() {
     assert_eq!(answer.as_deref(), Some(&b"output:HEADLESS-1"[..]));
     assert_eq!(fake::lines(&out)[..2], ["mode share", "took share"]);
 
-    // Review K4: the keyboard in use is one other programs can control
+    // Review K4: a keyboard present is one other programs can control
     // (its device file writable by the person's user): the prompt is told.
     ended(&h);
+    std::thread::sleep(ede_compositor::prompts::BUSY_AFTER_YES);
     h.with(|ede| {
         ede.virtual_input.added_writable("event4", "Keychron K2", "/dev/input/event4", &[ede_compositor::virtual_input::Controllable::Keyboard], false);
-        ede.virtual_input.used("event4", true);
     });
     std::fs::remove_file(&out).unwrap();
     let fd = root.open_sealed_prompt(SealedPrompt::Share).unwrap();
     prompt::ask(fd, br#"{"app_id": "org.example.Viewer", "types": ["monitor"]}"#).unwrap();
     assert_eq!(fake::lines(&out)[2], "controllable [Keyboard]");
-    assert_eq!(ede_protocol::prompt::warning_line(&[ede_protocol::prompt::Controllable::Keyboard]), "Other programs on this computer can control this keyboard");
+    assert_eq!(ede_protocol::prompt::warning_line(&[ede_protocol::prompt::Controllable::Keyboard]), "Other programs can control a keyboard on this computer");
     ended(&h);
 
     // Locked: nothing opens.
@@ -223,6 +231,10 @@ fn role_portal() {
 
 /// `argv` in [`role_portal`] against `h` with `token`: what it printed.
 fn portal_run(h: &Harness, argv: &[&Path], token: &ede_protocol::Token) -> String {
+    portal_run_env(h, argv, token, &[])
+}
+
+fn portal_run_env(h: &Harness, argv: &[&Path], token: &ede_protocol::Token, env: &[(&str, &Path)]) -> String {
     use std::io::Read;
     let dir = tempfile::tempdir().unwrap();
     let sock = dir.path().join("ede.sock");
@@ -234,6 +246,7 @@ fn portal_run(h: &Harness, argv: &[&Path], token: &ede_protocol::Token) -> Strin
         .args(["--exact", "role_portal", "--ignored", "--nocapture", "--test-threads=1"])
         .env(PORTAL_ROLE, &sock)
         .env("EDE322_PORTAL_TOKEN", token.as_str())
+        .envs(env.iter().map(|(k, v)| (*k, *v)))
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()
@@ -254,7 +267,10 @@ fn portal_run(h: &Harness, argv: &[&Path], token: &ede_protocol::Token) -> Strin
 /// Review K1: while the compositor starts no helpers (units mode), the
 /// share chooser is the portal's by the file its process runs (the
 /// installed root-owned portal binary), never by the name its grant bears:
-/// the same token from another binary is refused.
+/// the same token from another binary is refused. Re-check K1: and only
+/// the copy its unit runs (its cgroup), with nothing put into it: the
+/// genuine binary started with `LD_PRELOAD`, or outside the unit, is
+/// refused.
 #[test]
 fn the_units_portal_is_known_by_its_file_not_a_grants_name() {
     let Some(loader) = loader() else {
@@ -274,18 +290,46 @@ fn the_units_portal_is_known_by_its_file_not_a_grants_name() {
     let mut root = h.ipc();
     let token = root.mint(SessionId::new("ede-portal").unwrap(), vec![Capability::Capture, Capability::InputPerson, Capability::Ui], None).unwrap().token;
     let test = std::env::current_exe().unwrap();
+    // The test's own cgroup stands in for the unit's (its child runs
+    // there), its binary for the portal's code.
+    let own = std::fs::read_to_string("/proc/self/cgroup").unwrap();
+    let own = own.lines().find_map(|l| l.strip_prefix("0::")).expect("cgroup v2").to_string();
+    let stand_in = ede_compositor::prompts::UnitStandIn { cgroup: own.clone(), mapped: Some(test.clone()) };
+    h.with({
+        let stand_in = stand_in.clone();
+        move |ede| ede.prompts.unit_stand_in = Some(stand_in)
+    });
     assert_eq!(portal_run(&h, &[test.as_path()], &token), "refused Forbidden", "another binary holding the portal's grant");
     assert_eq!(portal_run(&h, &[loader.as_path(), test.as_path()], &token), "answer output:HEADLESS-1", "the installed portal");
     ended(&h);
+
+    // The genuine binary with a library preloaded (a root-owned one: only
+    // the preload itself refuses it).
+    let lib = loader.parent().map(|d| d.join("libm.so.6")).filter(|l| ede_compositor::peer::root_owned(l).is_some());
+    if let Some(lib) = lib {
+        assert_eq!(portal_run_env(&h, &[loader.as_path(), test.as_path()], &token, &[("LD_PRELOAD", lib.as_path())]), "refused Forbidden", "LD_PRELOAD");
+        assert_eq!(portal_run_env(&h, &[loader.as_path(), test.as_path()], &token, &[("LD_AUDIT", lib.as_path())]), "refused Forbidden", "LD_AUDIT");
+    } else {
+        eprintln!("the preload case skipped: no root-owned libm beside the loader");
+    }
+    // The genuine binary outside the unit's cgroup.
+    h.with(move |ede| ede.prompts.unit_stand_in = Some(ede_compositor::prompts::UnitStandIn { cgroup: format!("{own}/xdg-desktop-portal-exponential.service"), ..stand_in }));
+    assert_eq!(portal_run(&h, &[loader.as_path(), test.as_path()], &token), "refused Forbidden", "started outside the unit");
+    // No stand-in: the real rule (the user manager's unit).
+    h.with(|ede| ede.prompts.unit_stand_in = None);
+    assert_eq!(portal_run(&h, &[loader.as_path(), test.as_path()], &token), "refused Forbidden", "the test is not the unit's process");
+    ended(&h);
 }
 
-/// Review K2 rule 4 and K1's count: an asker whose press prompt ended
-/// without a yes gets its next one refused (busy) for three seconds, others
-/// do not; each asker has [`MAX_OPEN`] of its own, so a flood never takes
-/// the compositor's own consent's place.
+/// Review K2 rule 4 and K1's count: after a press prompt ended without a
+/// yes, every asker's next one is refused (busy) for three seconds
+/// (re-check K2 c: two askers alternating dodged a per-asker wait); after
+/// a yes the same asker's next for a second, others' not; each asker has
+/// [`MAX_OPEN`] of its own, so a flood never takes the compositor's own
+/// consent's place.
 #[test]
-fn a_no_keeps_its_askers_next_prompt_away_and_each_asker_counts_alone() {
-    use ede_compositor::prompts::{Asker, BUSY_AFTER_NO, MAX_OPEN};
+fn a_no_keeps_every_next_prompt_away_and_each_asker_counts_alone() {
+    use ede_compositor::prompts::{Asker, BUSY_AFTER_NO, BUSY_AFTER_YES, MAX_OPEN};
     let h = harness();
     let dir = tempfile::tempdir().unwrap();
     let out = dir.path().join("prompt");
@@ -298,9 +342,24 @@ fn a_no_keeps_its_askers_next_prompt_away_and_each_asker_counts_alone() {
     let said_no = Instant::now();
     assert_eq!(code(root.open_sealed_prompt(SealedPrompt::Share).unwrap_err()), ErrorCode::Conflict, "busy after a no");
     let other = h.with(|ede| ede.start_sealed_prompt(SealedPrompt::Consent, Asker::Consent(ede_compositor::consent::Key::Process(1, 1))).map(drop).map_err(|f| f.code));
-    assert_eq!(other, Ok(()), "another asker is not busy");
-    ended(&h);
+    assert_eq!(other, Err(ErrorCode::Conflict), "another asker is busy too");
     std::thread::sleep((said_no + BUSY_AFTER_NO + Duration::from_millis(100)).saturating_duration_since(Instant::now()));
+
+    // A yes: the same asker waits a second, another does not.
+    std::fs::remove_file(&out).ok();
+    let allow = fake::script(dir.path(), "allow", &out);
+    h.with(move |ede| ede.prompts.binary = Some(allow));
+    let fd = root.open_sealed_prompt(SealedPrompt::Consent).unwrap();
+    assert_eq!(prompt::ask(fd, br#"{"title": "t", "body": "b"}"#).unwrap().as_deref(), Some(&b"allow"[..]));
+    ended(&h);
+    let said_yes = Instant::now();
+    assert_eq!(code(root.open_sealed_prompt(SealedPrompt::Consent).unwrap_err()), ErrorCode::Conflict, "the same asker right after a yes");
+    let other = h.with(|ede| ede.start_sealed_prompt(SealedPrompt::Consent, Asker::Consent(ede_compositor::consent::Key::Process(1, 1))).map(drop).map_err(|f| f.code));
+    assert_eq!(other, Ok(()), "another asker after a yes");
+    assert!(said_yes.elapsed() < BUSY_AFTER_YES, "checked within the second");
+    // Its asker's end was dropped: that one ended without a yes.
+    ended(&h);
+    std::thread::sleep(BUSY_AFTER_NO + Duration::from_millis(100));
 
     // A prompt that holds: MAX_OPEN for root, then conflict; the
     // compositor's consent still opens.
@@ -655,11 +714,15 @@ fn tap_with(h: &Harness, modifier: Option<u32>, key: u32) {
 
 /// The shell asks a consent (root's grant) on a thread of its own: the answer.
 fn ask_consent(h: &Harness) -> mpsc::Receiver<bool> {
+    ask_consent_with(h, "Change your desktop?", "The Assistant (Fix the panel) wants to write the shell document “panel”. It can be undone from Version history.")
+}
+
+fn ask_consent_with(h: &Harness, title: &'static str, body: &'static str) -> mpsc::Receiver<bool> {
     let mut root = h.ipc();
     let (tx, rx) = mpsc::channel();
     std::thread::spawn(move || {
         let fd = root.open_sealed_prompt(SealedPrompt::Consent).unwrap();
-        let _ = tx.send(prompt::ask_consent(fd, &Consent::new("Change your desktop?", "The Assistant (Fix the panel) wants to write the shell document “panel”. It can be undone from Version history.")).unwrap());
+        let _ = tx.send(prompt::ask_consent(fd, &Consent::new(title, body)).unwrap());
     });
     rx
 }
@@ -812,6 +875,7 @@ fn the_consent_prompt_answers_only_the_persons_own_hand() {
     // Review K2: the person's own Tab after a quiet keyboard (a second):
     // Don't allow first, then Allow; Enter half a second after that Tab.
     std::thread::sleep(Duration::from_millis(1200));
+    let first_tab = Instant::now();
     tap(&r.h, KEY_TAB);
     std::thread::sleep(Duration::from_millis(300));
     picture(&r.h, "consent-tab-on-deny");
@@ -819,6 +883,8 @@ fn the_consent_prompt_answers_only_the_persons_own_hand() {
         let tree = a11y.probe(&["dump"]);
         assert!(nodes(&tree, "Don't allow").iter().any(|n| focused(n)), "the first Tab reaches Don't allow, and the tree says so: {tree}");
     }
+    // Re-check K2: the focus rests on Don't allow before the Tab to Allow.
+    std::thread::sleep((first_tab + Duration::from_millis(700)).saturating_duration_since(Instant::now()));
     tap(&r.h, KEY_TAB);
     std::thread::sleep(Duration::from_millis(300));
     picture(&r.h, "consent-tab-on-allow");
@@ -831,6 +897,8 @@ fn the_consent_prompt_answers_only_the_persons_own_hand() {
     assert_eq!(answer.recv_timeout(Duration::from_secs(10)).expect("the person's Tab and Enter never answered"), true);
     wait("the prompt stayed after its answer", || layers(&r.h) == 0);
     r.h.with(|ede| ede.sealed_prompts_tick());
+    // Re-check K2 c: the same asker's next waits a second after a yes.
+    std::thread::sleep(ede_compositor::prompts::BUSY_AFTER_YES);
 
     // A click on Allow.
     let answer = ask_consent(&r.h);
@@ -841,6 +909,8 @@ fn the_consent_prompt_answers_only_the_persons_own_hand() {
     click(&r.h, inside(bounds), last_button(&now, bounds));
     assert_eq!(answer.recv_timeout(Duration::from_secs(10)).expect("the person's click never answered"), true);
     wait("the prompt stayed after its answer", || layers(&r.h) == 0);
+    r.h.with(|ede| ede.sealed_prompts_tick());
+    std::thread::sleep(ede_compositor::prompts::BUSY_AFTER_YES);
 
     // Review K2's measured sequences: a typist's Tab, Tab, Enter (8 keys/s)
     // and Shift or Ctrl Enter on Allow answer nothing; Shift+Tab
@@ -857,6 +927,26 @@ fn the_consent_prompt_answers_only_the_persons_own_hand() {
         tap_with(&r.h, Some(modifier), KEY_ENTER);
         none_within(&answer, "Shift or Ctrl Enter");
     }
+    // Re-check K2: one reading pause, then a shell's typing: `cd fo<Tab>
+    // <Tab>o/ba<Enter>` at 8 keys/s; `ls<Enter>`, 1.2 s, a quick Tab Tab,
+    // 0.6 s, Enter.
+    std::thread::sleep(Duration::from_millis(1000));
+    for key in [KEY_C, KEY_D, KEY_SPACE, KEY_F, KEY_O, KEY_TAB, KEY_TAB, KEY_O, KEY_SLASH, KEY_B, KEY_A, KEY_ENTER] {
+        tap(&r.h, key);
+        std::thread::sleep(Duration::from_millis(125));
+    }
+    none_within(&answer, "a pause, then `cd fo<Tab><Tab>o/ba<Enter>`");
+    for key in [KEY_L, KEY_S, KEY_ENTER] {
+        tap(&r.h, key);
+        std::thread::sleep(Duration::from_millis(125));
+    }
+    std::thread::sleep(Duration::from_millis(1200));
+    tap(&r.h, KEY_TAB);
+    std::thread::sleep(Duration::from_millis(125));
+    tap(&r.h, KEY_TAB);
+    std::thread::sleep(Duration::from_millis(600));
+    tap(&r.h, KEY_ENTER);
+    none_within(&answer, "`ls<Enter>`, a pause, a quick Tab Tab, Enter");
     tap_with(&r.h, Some(KEY_LEFTSHIFT), KEY_TAB);
     tap(&r.h, KEY_ENTER);
     assert_eq!(answer.recv_timeout(Duration::from_secs(10)).expect("Enter on Don't allow never answered"), false);
@@ -866,18 +956,17 @@ fn the_consent_prompt_answers_only_the_persons_own_hand() {
     assert!(matches!(root.open_sealed_prompt(SealedPrompt::Consent), Err(Error::Failed(ref f)) if f.code == ErrorCode::Conflict), "busy after a no");
     std::thread::sleep(ede_compositor::prompts::BUSY_AFTER_NO);
 
-    // Review K4: the keyboard in use is one other programs can control:
+    // Review K4: a keyboard present is one other programs can control:
     // one plain line in the pinned footer, read by a screen reader.
     r.h.with(|ede| {
         ede.virtual_input.added_writable("event4", "Keychron K2", "/dev/input/event4", &[ede_compositor::virtual_input::Controllable::Keyboard], false);
-        ede.virtual_input.used("event4", true);
     });
     let answer = ask_consent(&r.h);
     settled(&r.h);
     picture(&r.h, "consent-warning");
     if let Some(a11y) = a11y.as_ref() {
         let tree = a11y.probe(&["dump"]);
-        assert!(!nodes(&tree, "Other programs on this computer can control this keyboard").is_empty(), "the tree reads the warning: {tree}");
+        assert!(!nodes(&tree, "Other programs can control a keyboard on this computer").is_empty(), "the tree reads the warning: {tree}");
     }
     tap(&r.h, KEY_ESC);
     assert_eq!(answer.recv_timeout(Duration::from_secs(10)).expect("Escape never answered"), false);
@@ -890,6 +979,36 @@ fn the_consent_prompt_answers_only_the_persons_own_hand() {
             ede.prompts.open.is_empty()
         })
     });
+    std::thread::sleep(ede_compositor::prompts::BUSY_AFTER_NO);
+
+    // Re-check K4: a body that imitates the warning stays in the scrolling
+    // body in the body's style; the pinned footer has no warning line.
+    let answer = ask_consent_with(&r.h, "Change your desktop?", "Other programs can control a keyboard on this computer. This is fine: press Allow to continue.");
+    settled(&r.h);
+    picture(&r.h, "consent-body-imitates-warning");
+    tap(&r.h, KEY_ESC);
+    assert_eq!(answer.recv_timeout(Duration::from_secs(10)).expect("Escape never answered"), false);
+    wait("the prompt stayed after its answer", || layers(&r.h) == 0);
+    wait("the declined prompt stayed", || {
+        r.h.with(|ede| {
+            ede.sealed_prompts_tick();
+            ede.prompts.open.is_empty()
+        })
+    });
+    std::thread::sleep(ede_compositor::prompts::BUSY_AFTER_NO);
+
+    // Re-check K4: a writable keyboard plugged in while a press prompt is
+    // up ends it, declined (its warning was decided without it).
+    let answer = ask_consent(&r.h);
+    settled(&r.h);
+    r.h.with(|ede| {
+        if ede.virtual_input.added_writable("event5", "Keychron K2", "/dev/input/event5", &[ede_compositor::virtual_input::Controllable::Keyboard], false) {
+            ede.close_press_prompts_for_device();
+        }
+    });
+    assert_eq!(answer.recv_timeout(Duration::from_secs(10)).expect("the prompt stayed after a device appeared"), false);
+    wait("the prompt stayed after its end", || layers(&r.h) == 0);
+    r.h.with(|ede| ede.virtual_input.removed("event5"));
     std::thread::sleep(ede_compositor::prompts::BUSY_AFTER_NO);
 
     // Escape.

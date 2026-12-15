@@ -1046,7 +1046,7 @@ pub fn check_writable_input(devices: &[(String, String)]) -> Check {
         name,
         level: Level::Warn,
         detail: format!(
-            "other programs on this computer can control {}: a udev rule gives your user write access to them (a `uaccess` tag, e.g. OpenRGB's 60-openrgb.rules; `udevadm info <device>` shows its TAGS). Consent, the share chooser and secret approvals warn while one is in use; `[input] writable_devices_as_virtual = true` in {} makes them answer no press prompt (never the lock or polkit)",
+            "other programs on this computer can control {}: a udev rule gives your user write access to them (a `uaccess` tag, e.g. OpenRGB's 60-openrgb.rules; `udevadm info <device>` shows its TAGS). Consent, the share chooser and secret approvals warn while one is present; `[input] writable_devices_as_virtual = true` in {} makes them answer no press prompt (never the lock or polkit)",
             list.join(", "),
             crate::consent::POLICY_PATH
         ),

@@ -187,8 +187,8 @@ impl Ede {
         if let Some(status) = status {
             tracing::info!(%status, "the secret prompt ended");
         }
-        if open.kind == PromptKind::Approve && !status.is_some_and(|s| s.success()) {
-            self.prompts.said_no(crate::prompts::Asker::Secrets, std::time::Instant::now());
+        if open.kind == PromptKind::Approve {
+            self.prompts.ended(crate::prompts::Asker::Secrets, status.is_some_and(|s| s.success()), std::time::Instant::now());
         }
         open.child = None;
         let (client, grant) = (open.client.take(), open.grant.take());
