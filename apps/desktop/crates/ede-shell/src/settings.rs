@@ -211,7 +211,7 @@ pub fn persist_key(section: &str, key: &str, value: toml::Value) -> Result<(), S
 }
 
 /// `[[outputs]]` for `name`: the mode and/or scale, the rest kept.
-pub fn persist_output(name: &str, mode: Option<&str>, scale: Option<f64>) -> Result<(), String> {
+pub fn persist_output(name: &str, mode: Option<&str>, scale: Option<f64>, position: Option<(i32, i32)>) -> Result<(), String> {
     let mut t = read_table();
     let outputs = t.entry("outputs").or_insert(toml::Value::Array(Vec::new()));
     let Some(list) = outputs.as_array_mut() else { return Err("outputs is not a list".into()) };
@@ -231,6 +231,9 @@ pub fn persist_output(name: &str, mode: Option<&str>, scale: Option<f64>) -> Res
     if let Some(s) = scale {
         table.insert("scale".into(), toml::Value::Float(s));
     }
+    if let Some((x, y)) = position {
+        table.insert("position".into(), toml::Value::Array(vec![toml::Value::Integer(x.into()), toml::Value::Integer(y.into())]));
+    }
     write_table(&t)
 }
 
@@ -241,11 +244,11 @@ fn mode_label(m: &ede_protocol::ModeInfo) -> String {
 /// The Displays page's outputs: the person's (#EDE-91).
 pub fn outputs_json(outputs: &[ede_protocol::OutputInfo]) -> Vec<Value> {
     let fractional = display_flags(&read_table()).fractional_scaling;
-    outputs.iter().filter(|o| o.is_persons()).map(|o| output_json(o, fractional)).collect()
+    outputs.iter().filter(|o| o.is_persons()).enumerate().map(|(i, o)| output_json(o, fractional, i + 1)).collect()
 }
 
 /// An output as the Displays page binds it.
-pub fn output_json(o: &ede_protocol::OutputInfo, fractional: bool) -> Value {
+pub fn output_json(o: &ede_protocol::OutputInfo, fractional: bool, number: usize) -> Value {
     let current = o.modes.iter().find(|m| m.current).map(mode_label).unwrap_or_default();
     let options: Vec<Value> = o.modes.iter().map(|m| json!({"label": format!("{}{}", mode_label(m), if m.preferred { " (preferred)" } else { "" }), "value": mode_label(m)})).collect();
     let scale_text = scale_text(o.scale);
@@ -259,7 +262,18 @@ pub fn output_json(o: &ede_protocol::OutputInfo, fractional: bool) -> Value {
         "scaleOptions": scale_options(fractional, o.scale),
         "width": o.width,
         "height": o.height,
+        "x": o.x,
+        "y": o.y,
+        // #EDE-313: the canvas's number and name, the inspector's title.
+        "label": output_label(o),
+        "title": format!("{number}  {}", output_label(o)),
     })
+}
+
+/// "LG HDR 4K" from make and model, the connector when both are empty.
+fn output_label(o: &ede_protocol::OutputInfo) -> String {
+    let label = format!("{} {}", o.make, o.model).trim().to_string();
+    if label.is_empty() { o.name.clone() } else { label }
 }
 
 /// The person: login and full name from the password database; the demo
@@ -362,7 +376,13 @@ pub fn demo_services() -> Value {
 /// (`shots.sh --size 1600x900`) with a black band right and below.
 pub fn demo_outputs(size: Option<(i32, i32)>) -> Vec<Value> {
     let (w, h) = size.filter(|(w, h)| *w > 0 && *h > 0).unwrap_or((1280, 720));
-    vec![json!({"name": "HEADLESS-1", "summary": format!("Exponential Desktop (headless) · {w}×{h} at 1× (0, 0)"), "current": format!("{w}x{h}@60"), "modeOptions": [{"label": format!("{w}x{h}@60 (preferred)"), "value": format!("{w}x{h}@60")}], "scale": 1.0, "scaleText": "1", "scaleOptions": scale_options(true, 1.0), "width": w, "height": h})]
+    // #EDE-313: a second screen right of it (a 4K at 150 %, as on mint), so
+    // the Display page shows its arrangement. It is the page's data only: the
+    // layers stand on the first.
+    vec![
+        json!({"name": "HEADLESS-1", "summary": format!("Exponential Desktop (headless) · {w}×{h} at 1× (0, 0)"), "current": format!("{w}x{h}@60"), "modeOptions": [{"label": format!("{w}x{h}@60 (preferred)"), "value": format!("{w}x{h}@60")}], "scale": 1.0, "scaleText": "1", "scaleOptions": scale_options(true, 1.0), "width": w, "height": h, "x": 0, "y": 0, "label": "Exponential Desktop (headless)", "title": "1  Exponential Desktop (headless)"}),
+        json!({"name": "DP-1", "summary": format!("LG HDR 4K · 2560×1440 at 1.5× ({w}, 0)"), "current": "3840x2160@60", "modeOptions": [{"label": "3840x2160@60 (preferred)", "value": "3840x2160@60"}, {"label": "2560x1440@60", "value": "2560x1440@60"}], "scale": 1.5, "scaleText": "1.5", "scaleOptions": scale_options(true, 1.5), "width": 2560, "height": 1440, "x": w, "y": 0, "label": "LG HDR 4K", "title": "2  LG HDR 4K"}),
+    ]
 }
 
 #[cfg(test)]
@@ -416,8 +436,8 @@ mod tests {
         std::fs::create_dir_all(dir.path().join("exponential-desktop")).unwrap();
         std::fs::write(config_path(), "background = \"#102030\"\n[windows]\nsnap_threshold = 4\n").unwrap();
         persist_config(&json!({"keyboard": {"layout": "de", "repeat_rate": 40}})).unwrap();
-        persist_output("DP-1", Some("2560x1440@60"), Some(1.5)).unwrap();
-        persist_output("DP-1", None, Some(2.0)).unwrap();
+        persist_output("DP-1", Some("2560x1440@60"), Some(1.5), None).unwrap();
+        persist_output("DP-1", None, Some(2.0), Some((2560, 0))).unwrap();
         let text = std::fs::read_to_string(config_path()).unwrap();
         assert!(text.contains("background = \"#102030\""), "{text}");
         assert!(text.contains("snap_threshold = 4"));
