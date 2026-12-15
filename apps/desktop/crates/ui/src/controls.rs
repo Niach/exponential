@@ -838,9 +838,13 @@ pub(crate) fn pointer_account_item(
             .when_some(limits, |row, limits| {
                 // Web `AccountOptionRow`: THE hover card to the row's right
                 // (`side="right" align="center" sideOffset={10}`, `w-36 p-2`).
+                // #EXP-2782 (DEV-ONLY, `EXP_DEV_COMPOSER_ACCOUNT_OPEN=1`):
+                // the picked login's card starts shown for the capture.
+                let shown = checked && crate::screens::dev_composer_account_open();
                 row.child(side_hover_card(
                     SharedString::from(format!("{id}-limits")),
                     move |cx| crate::usage_bar::render_account_limits(&limits, cx),
+                    shown,
                     window,
                     cx,
                 ))
@@ -897,11 +901,13 @@ impl SideHover {
 pub(crate) fn side_hover_card(
     id: SharedString,
     content: impl Fn(&App) -> AnyElement + 'static,
+    shown: bool,
     window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
     use gpui_component::ThemeStyled as _;
-    let state = window.use_keyed_state(ElementId::Name(id.clone()), cx, |_, _| SideHover::default());
+    // `shown` = open as it mounts (a capture), until the pointer leaves.
+    let state = window.use_keyed_state(ElementId::Name(id.clone()), cx, move |_, _| SideHover { open: shown, ..SideHover::default() });
     let (open, bounds) = {
         let state = state.read(cx);
         (state.open, state.bounds)
@@ -922,7 +928,13 @@ pub(crate) fn side_hover_card(
         })
         .child(
             gpui::canvas(
-                move |bounds, _, cx| probe.update(cx, |state, _| state.bounds = bounds),
+                move |bounds, window, cx| {
+                    // An open card placed off stale bounds moves once.
+                    let moved = probe.update(cx, |state, _| std::mem::replace(&mut state.bounds, bounds) != bounds && state.open);
+                    if moved {
+                        window.refresh();
+                    }
+                },
                 |_, _, _, _| {},
             )
             .absolute()

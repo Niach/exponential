@@ -99,6 +99,7 @@ const PINNED_RECIPES = [
   `openComposerMenuTemporary`,
   `openNewComposerPlus`,
   `openNewComposerDesign`,
+  `openNewComposerAccount`,
   `typeSessionComposerDraft`,
   `openComposerSkillsMenu`,
   `openComposerTeamsMenu`,

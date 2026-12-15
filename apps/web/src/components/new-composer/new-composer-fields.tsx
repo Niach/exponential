@@ -1,10 +1,11 @@
-import { BOARD_FALLBACK_COLOR, cn, useIsMobile } from "@exp/ui"
+import { AccountPicker, BOARD_FALLBACK_COLOR, cn, useIsMobile, type AccountPickerOption } from "@exp/ui"
 import type { ComposerField } from "@exp/domain-contract/new-composer"
 import { SCOPE_SELECT_COPY } from "@exp/domain-contract/scope-picker"
 import { GenuiSelect } from "@/components/genui-select"
 import { CONTEXT_COPY } from "@/components/composer-context-row"
 import { ScopePicker } from "@/components/scope-picker"
 import { IssuePropertiesPanel } from "@/components/issue-properties-panel"
+import { accountPickerOptions } from "@/components/launch-dialog/composer-plus-menu"
 import { contextRow } from "@exp/domain-contract/composer-context-row"
 import {
   CLI_DEFAULT_EFFORT,
@@ -28,7 +29,8 @@ import type { NewComposerModel } from "@/components/new-composer/use-new-compose
 // account. Every value is THE genUI Select `triggerVariant: subtle`;
 // read-only = the same Select `readOnly` (plain muted text, no chevron, no
 // lock, never opens). Each value ellipsizes; the row scrolls behind a fade
-// before the action cluster ever shrinks.
+// before the action cluster ever shrinks. An account PICK is THE account
+// picker (EXP-872), never a plain Select: its rows carry each login's usage.
 
 /** The `.xui-container` of a content-sized surface has no intrinsic width
  *  (#EXP-2663): lift it so the trigger hugs its text. */
@@ -55,6 +57,8 @@ export interface FieldPick {
   reason?: string
   disabled?: boolean
   onChange?: (value: string) => void
+  /** An account pick's logins: drawn by THE account picker (its usage rows). */
+  accounts?: readonly AccountPickerOption[]
 }
 
 /** One bottom-row value: THE Select, subtle or read-only. */
@@ -70,6 +74,17 @@ export function FieldSelect({ pick }: { pick: FieldPick }) {
       title={pick.readOnly ? pick.reason : undefined}
       aria-label={pick.readOnly && pick.reason ? `${pick.title}: ${pick.reason}` : undefined}
     >
+      {pick.accounts && !pick.readOnly && pick.onChange ? (
+        <AccountPicker
+          value={pick.value}
+          options={pick.accounts}
+          onChange={pick.onChange}
+          mobileTitle={pick.title}
+          disabled={pick.disabled}
+          align="start"
+          data-testid="new-composer-account-picker"
+        />
+      ) : (
       <GenuiSelect
         surfaceId={`new-composer-${pick.id}`}
         disabled={pick.disabled}
@@ -89,6 +104,7 @@ export function FieldSelect({ pick }: { pick: FieldPick }) {
         }}
         onChange={(value) => pick.onChange?.(Array.isArray(value) ? (value[0] ?? ``) : value)}
       />
+      )}
     </span>
   )
 }
@@ -266,6 +282,9 @@ function DeviceFields({ model, fields, disabled }: { model: NewComposerModel; fi
           hint: option.agent === `codex` ? `Codex` : `Claude`,
           ...(option.health === `needs_relogin` ? { description: `Sign in again`, disabled: true } : {}),
         })),
+        accounts: accountPickerOptions(launch.accountOptions).map((option, index) =>
+          launch.accountOptions[index]?.health === `needs_relogin` ? { ...option, disabled: true } : option
+        ),
         onChange: launch.setAccountKey,
       },
     ],
