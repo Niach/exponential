@@ -22,6 +22,7 @@ import com.exponential.app.domain.IssuePropertySelect
 import com.exponential.app.domain.IssueStatusResolver
 import com.exponential.app.domain.NewComposer
 import com.exponential.app.domain.ScopePicker
+import com.exponential.app.ui.agent.ComposerAccountPicker
 import com.exponential.app.ui.agent.FieldOption
 import com.exponential.app.ui.agent.IssueOption
 import com.exponential.app.ui.agent.NewComposerField
@@ -58,6 +59,9 @@ enum class NewComposerSpecimenKind(val testId: String) {
     Plus("new-composer-specimen-plus"),
     /** #EXP-2772: a device tab's + sheet, Design · Acme › after Issue. */
     Design("new-composer-specimen-design"),
+    /** #EXP-2782: a device tab's Account pick open = THE AccountPicker,
+     *  each login with its usage (5h when reported, week, model). */
+    Account("new-composer-specimen-account"),
 }
 
 private const val ME = "u1"
@@ -70,6 +74,26 @@ private val specimenAgents = listOf(
     NewComposer.TabsAgent("a2", "Bug hunter", null, "u2", 2),
     NewComposer.TabsAgent("a3", "Release", null, "u2", 3),
 )
+/** #EXP-2782: two logins with usage, one with a 5h window, one week-only (EXP-1626). */
+private val specimenAccounts = listOf(
+    com.exponential.app.ui.components.picker.AccountPickerOption(
+        key = "claude:p1",
+        agent = "claude",
+        email = ACCOUNT,
+        limits = com.exponential.app.domain.AccountLimits(
+            fiveHour = 0.42,
+            week = 0.68,
+            model = com.exponential.app.domain.AccountModelLimit("Opus", 0.31),
+        ),
+    ),
+    com.exponential.app.ui.components.picker.AccountPickerOption(
+        key = "codex:p2",
+        agent = "codex",
+        email = "alex.morgan@gmail.com",
+        limits = com.exponential.app.domain.AccountLimits(fiveHour = null, week = 0.24),
+    ),
+)
+
 private val specimenDevices = listOf(NewComposer.TabsDevice("d1", DEVICE, online = true, coding = true))
 private val specimenTeams = listOf(
     NewComposer.NamedTeam("t1", "Acme"),
@@ -118,7 +142,7 @@ fun NewComposerSpecimenScreen(kind: NewComposerSpecimenKind) {
     val picked = when (kind) {
         NewComposerSpecimenKind.Issue -> NewComposer.ISSUE_TAB
         NewComposerSpecimenKind.Agent -> "agent:a3"
-        NewComposerSpecimenKind.Device, NewComposerSpecimenKind.Design -> "device:d1"
+        NewComposerSpecimenKind.Device, NewComposerSpecimenKind.Design, NewComposerSpecimenKind.Account -> "device:d1"
         else -> null
     }
     val tabs = NewComposer.tabs(specimenAgents, ME, specimenDevices, picked, NewComposer.FormFactor.Phone)
@@ -126,7 +150,7 @@ fun NewComposerSpecimenScreen(kind: NewComposerSpecimenKind) {
     val text = when (kind) {
         NewComposerSpecimenKind.Issue -> "The dot stays on New after Discard draft. Seen on #APP-3 too."
         NewComposerSpecimenKind.Agent -> "Cut the 0.14 release notes from what merged this week."
-        NewComposerSpecimenKind.Device, NewComposerSpecimenKind.Design -> "Profile the cold start and trim the splash work."
+        NewComposerSpecimenKind.Device, NewComposerSpecimenKind.Design, NewComposerSpecimenKind.Account -> "Profile the cold start and trim the splash work."
         NewComposerSpecimenKind.Context -> "Compare #APP-3 and #APP-6 before the release "
         else -> "What blocks the mobile release?"
     }
@@ -199,7 +223,13 @@ fun NewComposerSpecimenScreen(kind: NewComposerSpecimenKind) {
                     NewComposer.TabKind.Device -> {
                         NewComposerField("repository", fieldSelectProps("repository", "Repository", "r1", listOf(FieldOption("acme/mobile", "r1", icon = NewComposerGlyphs.REPOSITORY))))
                         NewComposerField("model", modelEffortProps("claude", models, models.first(), "high"))
-                        NewComposerField("account", fieldSelectProps("account", "Account", "claude:p1", listOf(FieldOption(ACCOUNT, "claude:p1"))))
+                        ComposerAccountPicker(
+                            options = specimenAccounts,
+                            value = "claude:p1",
+                            onChange = {},
+                            testTag = "${NewComposer.TestIds.BOTTOM_ROW}-account",
+                            initiallyOpen = kind == NewComposerSpecimenKind.Account,
+                        )
                     }
                 }
             }

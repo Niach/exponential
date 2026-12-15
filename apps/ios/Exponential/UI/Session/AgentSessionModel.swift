@@ -615,6 +615,24 @@ final class AgentSessionModel {
         )
     }
 
+    /// #EXP-2782 (composer-context-row.json, owner 2026-12-15): a running
+    /// session's device move is the "+" Device row (THE device picker's
+    /// rows of the Device pin) while `contextRow` says `move`: live, the
+    /// viewer steers it, its device online; nil = no row.
+    var composerDeviceMenu: SessionComposerFooter.DeviceMenu? {
+        guard let session, let pin = devicePin, pin.blockedReason == nil else { return nil }
+        let row = ComposerContextRow.contextRow(.init(
+            surface: .session,
+            live: session.isLive,
+            canSteer: SessionAccountSwitch.canSteer(
+                shared: session.shared, userId: session.userId, currentUserId: currentUserId
+            ),
+            deviceOnline: hostDevice.online == true
+        ))
+        guard row.device == .move else { return nil }
+        return SessionComposerFooter.DeviceMenu(devices: pin.rows, current: pin.currentDeviceId, onPick: pin.onPick)
+    }
+
     // MARK: EXP-1252 — move the session to another device
 
     /// The launch composer's machines for the session's team (own +
@@ -2451,17 +2469,6 @@ final class AgentSessionModel {
     /// The week is used up on the Exponential AI account: Send is disabled
     /// (Stop still stops).
     var weeklySendDisabled: Bool { weeklyView?.sendDisabled ?? false }
-
-    /// #EXP-2772 (composer-context-row.json `design`): the session's design
-    /// system (tRPC `sessions.designSystem`), the context row's read-only
-    /// lead; nil = none or not read yet.
-    private(set) var designSystem: SessionDesignSystem?
-
-    /// Read it once per composer on screen; an error keeps nothing drawn.
-    func loadDesignSystem() async {
-        let read = try? await sessionsApi.designSystem(accountId: accountId, sessionId: sessionId)
-        if read != designSystem { designSystem = read }
-    }
 
     /// Read the feed (the composer on screen: once, then every minute, and
     /// as the usage sheet opens). An error keeps nothing drawn.

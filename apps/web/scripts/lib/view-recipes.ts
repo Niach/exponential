@@ -742,6 +742,23 @@ async function recipeOpenNewComposerDesign(page: Page): Promise<void> {
   })
 }
 
+/** THE New composer on a device tab with its Account pick open: THE account
+ *  picker's rows. A pointer hovers the first row so its usage preview shows
+ *  beside it; touch rows carry the bars inline. */
+async function recipeOpenNewComposerAccount(page: Page): Promise<void> {
+  const trigger = page.getByTestId(`new-composer-field-account`).locator(`button`).filter({ visible: true }).first()
+  await trigger.waitFor({ timeout: 30_000 })
+  await trigger.click()
+  const popup = page.getByTestId(`new-composer-account-picker`).filter({ visible: true }).first()
+  await popup.waitFor({ timeout: 15_000 })
+  const row = popup.locator(`[cmdk-item]`).filter({ visible: true }).first()
+  await row.waitFor({ timeout: 15_000 })
+  const touch = await page.evaluate(() => window.matchMedia(`(pointer: coarse)`).matches || window.innerWidth < 768)
+  if (touch) return
+  await row.locator(`[data-slot="account-option-label"]`).first().hover()
+  await page.locator(`[data-slot="account-limits-preview"]`).first().waitFor({ timeout: 10_000 })
+}
+
 /** #EXP-2763: an existing chat's composer with a draft typed (phones tap the
  *  floating capsule open first): no team pick anywhere. */
 async function recipeTypeSessionComposerDraft(page: Page): Promise<void> {
@@ -1184,6 +1201,8 @@ async function recipeWaitForMcpActivity(page: Page): Promise<void> {
 // #EXP-1659: openComposerSkillsMenu: a hover holds the Skills submenu open.
 export const KEEPS_POINTER: ReadonlySet<string> = new Set([`previewDeviceLimits`, `openComposerSkillsMenu`,
   `openComposerTeamsMenu`,
+  // #EXP-2782: the hovered row's usage preview IS the view.
+  `openNewComposerAccount`,
   // #EXP-2124: the open submenu IS the view.
   `openSidebarTeamMenu`,
   `openNewTabMenu`,
@@ -1235,6 +1254,7 @@ export const RECIPES: Record<string, Recipe> = {
   openNewComposerPlus: recipeOpenNewComposerPlus,
   restNewComposer: recipeRestNewComposer,
   openNewComposerDesign: recipeOpenNewComposerDesign,
+  openNewComposerAccount: recipeOpenNewComposerAccount,
   typeSessionComposerDraft: recipeTypeSessionComposerDraft,
   openComposerSkillsMenu: recipeOpenComposerSkillsMenu,
   openComposerTeamsMenu: recipeOpenComposerTeamsMenu,

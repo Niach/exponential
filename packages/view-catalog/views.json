@@ -11048,10 +11048,54 @@
       }
     },
     {
+      "id": "new-composer-account",
+      "group": "coding",
+      "title": "New composer · Account pick",
+      "blurb": "THE New composer on a device tab (a Temporary session) with its Account pick open: THE account picker (EXP-872), every login as its brand mark + email with its usage (5h when reported, week, the model window), never a plain list of emails.",
+      "order": 123,
+      "web": {
+        "route": "/home?device=screenshot-demo-desktop",
+        "anchor": {
+          "testId": "new-composer-field-account",
+          "timeoutMs": 30000
+        },
+        "recipe": "openNewComposerAccount",
+        "settleMs": 600
+      },
+      "webMobile": {
+        "route": "/home?device=screenshot-demo-desktop",
+        "anchor": {
+          "testId": "new-composer-field-account",
+          "timeoutMs": 30000
+        },
+        "recipe": "openNewComposerAccount",
+        "settleMs": 600
+      },
+      "ios": {
+        "shot": "sg_new-composer-account",
+        "lane": "styleguide"
+      },
+      "android": {
+        "shot": "sg_new-composer-account",
+        "lane": "styleguide"
+      },
+      "desktop": {
+        "drive": {
+          "kind": "screen",
+          "value": "chat"
+        },
+        "anchorDelayMs": 2500,
+        "env": {
+          "EXP_DEV_COMPOSER_ACCOUNT_OPEN": "1",
+          "EXP_DEV_NEW_COMPOSER_TAB": "coding-device"
+        }
+      }
+    },
+    {
       "id": "session-composer",
       "group": "coding",
       "title": "Session composer (an existing chat)",
-      "blurb": "#EXP-2763: an existing chat's composer (here the viewer's Assistant, in several teams) with a draft: the text, + and send in the box, the login under it, and NO team pick (teams are picked only for a new chat).",
+      "blurb": "#EXP-2763: an existing chat's composer (here the viewer's Assistant, in several teams) with a draft: the text, + and send in the box, NOTHING under it (owner 2026-12-15: a running chat's Device and Account are + menu rows), and NO team pick (teams are picked only for a new chat).",
       "order": 121,
       "webMobile": {
         "route": "/assistant",

@@ -48,6 +48,7 @@ import com.exponential.app.domain.McpServerOption
 import com.exponential.app.domain.mcpPickValue
 import com.exponential.app.domain.MAX_STEER_FILES
 import com.exponential.app.domain.MAX_STEER_IMAGES
+import com.exponential.app.ui.components.picker.DevicePicker
 import com.exponential.app.ui.components.picker.DevicePickerDevice
 import com.exponential.app.ui.components.picker.McpServerPicker
 import com.exponential.app.domain.PendingAttachment
@@ -240,9 +241,6 @@ internal data class SessionComposerMenu(
      *  (the next send's pick, [computerUse] its value, shown while
      *  [canComputerUse]); null = no row. */
     val onComputerUse: ((Boolean) -> Unit)? = null,
-    /** #EXP-2772 (composer-context-row.json `design`): a session's design
-     *  system, the read-only Select leading the row; null = none. */
-    val designSystem: com.exponential.app.data.api.SessionDesignSystem? = null,
 )
 
 /**
@@ -436,21 +434,8 @@ private fun ExpandedSteerComposer(
             bordered = false,
         )
     }
-    // #EXP-2696 plan v4 (new-composer.json, one rule): the box holds the
-    // text, "+" and send on one line; the device and login Selects stand in
-    // the quiet row UNDER it (a refused switch reads as muted text), never +
-    // rows. #EXP-2763: an existing chat has no team pick (no scope pill).
-    val devices = menu.device?.devices?.isNotEmpty() == true
-    val accounts = menu.account?.options?.isNotEmpty() == true
-    if (devices || accounts || menu.designSystem != null) {
-        com.exponential.app.ui.agent.ComposerSelectsRow(
-            modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = 2.dp),
-            testTag = "steer-selects-row",
-        ) {
-            menu.designSystem?.let { SessionDesignSelect(it) }
-            SessionInlineSelects(menu.device, menu.account, enabled = !sending)
-        }
-    }
+    // Owner 2026-12-15 (composer-context-row.json): a RUNNING chat draws
+    // NO row under its box; its device and login are the + rows below.
     }
 
     if (plusOpen) {
@@ -461,9 +446,13 @@ private fun ExpandedSteerComposer(
         ComposerPlusMenuSheet(
             layout = com.exponential.app.domain.ComposerMenu.composerMenuLayout(
                 menu.surface,
-                // S-3: a session / an agent chat changes its model only (on a
-                // model-switching agent); its device only in an app editor.
+                // S-3: a session / an agent chat changes its model (on a
+                // model-switching agent); owner 2026-12-15: Device › (an app
+                // editor's pick, a session's move) and Account › (#EXP-1535).
                 ComposerMenuConditions(
+                    device = menu.device?.devices?.isNotEmpty() == true,
+                    // #EXP-1535: the login its NEXT turn runs on.
+                    account = menu.account?.options?.isNotEmpty() == true,
                     model = model != null && (modelPickable || modelSwitches),
                     prompts = menu.prompts.isNotEmpty(),
                     mcp = menu.mcpServers.isNotEmpty(),
@@ -477,6 +466,8 @@ private fun ExpandedSteerComposer(
             // #EXP-1793: an agent chat's MCP pick rides its next send, which
             // continues an ended conversation: never read-only there.
             rowsReadOnly = menu.readOnly && menu.onToggleMcp == null,
+            // #EXP-1729: a refused Account › stays, disabled, saying why.
+            refusedRows = menu.account?.refusal?.let { mapOf(ComposerMenuRowId.Account to it) }.orEmpty(),
             mcpValue = if (menu.onToggleMcp != null) mcpPickValue(menu.mcpServerIds.size) else null,
             computerUse = menu.computerUse,
             canAttach = pendingImages.count { it.isImage } < MAX_STEER_IMAGES ||
@@ -506,9 +497,36 @@ private fun ExpandedSteerComposer(
                 )
             },
             values = mapOf(
+                ComposerMenuRowId.Device to menu.device?.label,
+                ComposerMenuRowId.Account to menu.account?.let { account ->
+                    account.options.firstOrNull { it.key == account.value }?.email
+                },
                 ComposerMenuRowId.Model to model?.let(::modelLabel),
             ),
             pages = mapOf(
+                // #FEED-204 / owner 2026-12-15: THE device picker's rows (an
+                // app editor's pick, a session's device move).
+                ComposerMenuRowId.Device to { close ->
+                    DevicePicker(
+                        devices = menu.device?.devices.orEmpty(),
+                        value = menu.device?.value,
+                        onChange = { id -> if (id != menu.device?.value) menu.device?.onPick?.invoke(id) },
+                        open = true,
+                        onOpenChange = { open -> if (!open) close() },
+                    )
+                },
+                // #EXP-1535 / #EXP-2782: THE account picker's rows (each
+                // login with its usage); a pick = the session account switch.
+                ComposerMenuRowId.Account to { close ->
+                    val account = menu.account
+                    com.exponential.app.ui.components.picker.AccountPicker(
+                        options = account?.options.orEmpty(),
+                        value = account?.value,
+                        onChange = { key -> if (key != account?.value) account?.onPick?.invoke(key) },
+                        open = true,
+                        onOpenChange = { open -> if (!open) close() },
+                    )
+                },
                 // #EXP-1434: the `/` menu's pick, from the "+".
                 ComposerMenuRowId.Prompts to { close ->
                     com.exponential.app.ui.agent.ComposerPromptsPage(
@@ -543,69 +561,3 @@ private fun ExpandedSteerComposer(
         )
     }
 }
-
-/** #EXP-2696: a session composer's device and login Selects, in the quiet
- *  row under its box (subtle triggers, each ellipsizing). */
-@Composable
-internal fun SessionInlineSelects(
-    device: SessionComposerDevice?,
-    account: SessionComposerAccount?,
-    enabled: Boolean = true,
-) {
-    if (device != null && device.devices.isNotEmpty()) {
-        com.exponential.app.ui.agent.NewComposerField(
-            id = "session-device",
-            props = remember(device.devices, device.value, enabled) {
-                com.exponential.app.ui.agent.fieldSelectProps(
-                    "device", "Device", device.value.orEmpty(),
-                    device.devices.map { com.exponential.app.ui.agent.FieldOption(it.name, it.id, icon = "monitor") },
-                    readOnly = !enabled,
-                )
-            },
-            onChange = { id -> if (id.isNotEmpty() && id != device.value) device.onPick(id) },
-            maxWidth = INLINE_SELECT_MAX,
-            testTag = "steer-device-select",
-        )
-    }
-    if (account != null && account.options.isNotEmpty()) {
-        val refused = account.refusal != null || !enabled
-        com.exponential.app.ui.agent.NewComposerField(
-            id = "session-account",
-            props = remember(account.options, account.value, refused) {
-                com.exponential.app.ui.agent.fieldSelectProps(
-                    "account", "Account", account.value.orEmpty(),
-                    account.options.map { com.exponential.app.ui.agent.FieldOption(it.email, it.key) },
-                    readOnly = refused,
-                )
-            },
-            onChange = { key -> if (key.isNotEmpty() && key != account.value) account.onPick(key) },
-            description = account.refusal,
-            maxWidth = INLINE_SELECT_MAX,
-            testTag = "steer-account-select",
-        )
-    }
-}
-
-/** #EXP-2772 (composer-context-row.json `design`): THE same Select,
- *  read-only, leading with the palette concept; text = the system's name. */
-@Composable
-internal fun SessionDesignSelect(designSystem: com.exponential.app.data.api.SessionDesignSystem) {
-    com.exponential.app.ui.agent.NewComposerField(
-        id = "session-design",
-        props = remember(designSystem) {
-            com.exponential.app.ui.agent.fieldSelectProps(
-                "design",
-                "${com.exponential.app.domain.ComposerContextRow.COPY_DESIGN_TITLE}: ${designSystem.name} v${designSystem.version}",
-                designSystem.id,
-                listOf(com.exponential.app.ui.agent.FieldOption(designSystem.name, designSystem.id, icon = "settings-design-systems")),
-                readOnly = true,
-                placeholder = designSystem.name,
-            )
-        },
-        onChange = {},
-        maxWidth = INLINE_SELECT_MAX,
-        testTag = com.exponential.app.domain.ComposerContextRow.TEST_ID_DESIGN,
-    )
-}
-
-private val INLINE_SELECT_MAX = 180.dp

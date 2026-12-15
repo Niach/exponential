@@ -47,7 +47,8 @@ import XCTest
 ///   sg_install-approval · sg_install-waiting (#EXP-1950) ·
 ///   sg_new-composer-issue · sg_new-composer-assistant · sg_new-composer-agent ·
 ///   sg_new-composer-device · sg_new-composer-teams · sg_new-composer-context (#EXP-2696) ·
-///   sg_new-composer-plus · sg_session-composer (#EXP-2763) · sg_new-composer-design (#EXP-2772)
+///   sg_new-composer-plus · sg_session-composer (#EXP-2763) · sg_new-composer-design (#EXP-2772) ·
+///   sg_new-composer-account (#EXP-2782)
 ///
 /// EXP-1295 (Chats v2) repointed the shots whose screens left (Reviews,
 /// the work faces, the Recent sheet, the builtin actions, the action page)
@@ -1452,6 +1453,8 @@ final class StyleguideScreenshots: XCTestCase {
         "new-composer-teams", "new-composer-context", "new-composer-plus",
         // #EXP-2772: the device tab's + with its Design row.
         "new-composer-design",
+        // #EXP-2782: the device tab's Account pick open (THE account picker).
+        "new-composer-account",
         // #EXP-2763: an existing chat's composer (no team pick).
         "session-composer",
     ]
@@ -1571,7 +1574,8 @@ final class StyleguideScreenshots: XCTestCase {
             case "os-notification-actions": snapshot("sg_os-notification-actions", settle: 2)
             case _ where entry.hasPrefix("new-composer-"): snapshotNewComposer(app, entry)
             case "session-composer":
-                expect(anyElement(app, identified: "session-composer-account"), within: Wait.nav, "The session-composer specimen drew no login")
+                // #EXP-2782: a running chat draws no row under its box.
+                expect(anyElement(app, identified: "session-composer-field"), within: Wait.nav, "The session-composer specimen drew no composer")
                 snapshot("sg_session-composer", settle: 2)
             default: snapshot("sg_schedule-picker", settle: 2)
             }
@@ -1632,6 +1636,10 @@ final class StyleguideScreenshots: XCTestCase {
                 "The + menu drew no Design row"
             )
             snapshot("sg_new-composer-design", settle: 2)
+        case "new-composer-account":
+            // #EXP-2782: THE account picker's sheet, every login over its bars.
+            expect(app.staticTexts["ops@acme.dev"].firstMatch, within: Wait.nav, "The account picker never opened")
+            snapshot("sg_new-composer-account", settle: 3)
         default:
             expect(anyElement(app, identified: "new-composer-context-picker"), within: Wait.nav, "The Context page never opened")
             snapshot("sg_new-composer-context", settle: 2)

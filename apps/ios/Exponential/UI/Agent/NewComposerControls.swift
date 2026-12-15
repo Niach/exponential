@@ -4,8 +4,9 @@ import SwiftUI
 
 // #EXP-2696 (new-composer.json): the New composer's genUI pieces. Every value
 // of the bottom row is THE genUI Select with the `subtle` trigger (read-only
-// = the same Select `readOnly`: muted text, no chevron, never opens), and the
-// top row is THE genUI Tabs. Both mount through `GenUISelectSurface`.
+// = the same Select `readOnly`: muted text, no chevron, never opens) but the
+// Account pick (#EXP-2782: THE account picker), and the top row is THE genUI
+// Tabs. Both mount through `GenUISelectSurface`.
 
 /// The variant the top row's Tabs wear. #EXP-2696: genUI's `quiet` (no
 /// track, the sliding indicator), here and nowhere else.
@@ -207,5 +208,62 @@ struct ComposerTeamFilterSelect: View {
             if updated != filter { onChange(updated) }
         }
         .accessibilityIdentifier(NewComposer.TestIds.teamFilter)
+    }
+}
+
+/// #EXP-2782: the New composer's Account pick (a device tab, the only row
+/// under a box: a running chat's is the "+" Account row) is THE account picker (EXP-872/EXP-1021:
+/// brand mark + email over the EXP-992 5h / week / model bars), trigger and
+/// all — never a Select of bare emails. Its own capsule trigger, capped at
+/// the row's room (the email ellipsizes past it).
+struct ComposerAccountPicker: View {
+    let options: [AccountOption]
+    let current: AccountOption?
+    /// Listed but never pickable (#EXP-1535: a refused login).
+    var disabledKeys: Set<String> = []
+    var maxWidth: CGFloat = 160
+    var open: Binding<Bool>?
+    let onPick: (AccountOption) -> Void
+
+    var body: some View {
+        AccountPicker(
+            options: options,
+            value: current?.key,
+            onChange: { key in
+                guard key != current?.key, let picked = options.first(where: { $0.key == key }) else { return }
+                onPick(picked)
+            },
+            mark: { AgentBrandMark.image($0) },
+            open: open,
+            disabledKeys: disabledKeys,
+            title: NewComposerFieldCopy.account
+        ) {
+            ComposerCappedWidth(maxWidth: maxWidth) {
+                // No login picked yet (a session's own one unlisted): the
+                // same label over the field's name.
+                AccountPickerTriggerLabel(
+                    option: current ?? AccountOption(id: "", agent: "", email: NewComposerFieldCopy.account, isLastUsed: false),
+                    mark: current.flatMap { AgentBrandMark.image($0.agent) },
+                    chevron: options.count > 1
+                )
+            }
+        }
+    }
+}
+
+/// Hugs its content up to `maxWidth`, then proposes `maxWidth` so a
+/// single-line label truncates rather than overflowing a scrolling row.
+private struct ComposerCappedWidth: Layout {
+    let maxWidth: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let child = subviews.first else { return .zero }
+        let ideal = child.sizeThatFits(.unspecified)
+        let width = min(ideal.width, maxWidth, proposal.width ?? .infinity)
+        return CGSize(width: width, height: child.sizeThatFits(ProposedViewSize(width: width, height: proposal.height)).height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(width: bounds.width, height: bounds.height))
     }
 }

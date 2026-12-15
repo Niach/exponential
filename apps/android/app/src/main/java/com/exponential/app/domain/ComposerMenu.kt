@@ -206,6 +206,7 @@ object ComposerMenu {
     private val LAUNCH = setOf(ComposerMenuSurface.Launch)
     private val LAUNCH_AND_AGENT = setOf(ComposerMenuSurface.Launch, ComposerMenuSurface.Agent)
     private val ALL = ComposerMenuSurface.entries.toSet()
+    private val RUNNING = setOf(ComposerMenuSurface.Session, ComposerMenuSurface.Agent)
 
     /** Every row in fixture order (`rows`). */
     val ROWS: List<ComposerMenuEntry> = listOf(
@@ -216,6 +217,16 @@ object ComposerMenu {
             icon = "coding-command", surfaces = ALL, conditions = listOf(ComposerMenuCondition.Prompts),
         ),
         ComposerMenuEntry.Separator,
+        // Owner 2026-12-15: a RUNNING chat's device / login are + rows (a new
+        // chat picks them in the row under its box, composer-context-row.json).
+        ComposerMenuEntry.Row(
+            ComposerMenuRowId.Device, ComposerMenuRowKind.Submenu, "Device",
+            icon = "nav-devices", surfaces = RUNNING, conditions = listOf(ComposerMenuCondition.Device),
+        ),
+        ComposerMenuEntry.Row(
+            ComposerMenuRowId.Account, ComposerMenuRowKind.Submenu, "Account",
+            icon = "settings-account", surfaces = RUNNING, conditions = listOf(ComposerMenuCondition.Account),
+        ),
         ComposerMenuEntry.Row(
             ComposerMenuRowId.Model, ComposerMenuRowKind.Submenu, "Model",
             icon = "coding-assistant", surfaces = ALL, conditions = listOf(ComposerMenuCondition.Model),

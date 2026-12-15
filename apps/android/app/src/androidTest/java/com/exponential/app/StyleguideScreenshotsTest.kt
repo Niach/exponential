@@ -298,6 +298,8 @@ class StyleguideScreenshotsTest {
             "sg_new-composer-plus", "sg_session-composer",
             // #EXP-2772: a device tab's + sheet with Design · Acme ›.
             "sg_new-composer-design",
+            // #EXP-2782: a device tab's Account pick open (THE AccountPicker).
+            "sg_new-composer-account",
             // EXP-1553: THE PR row (a tree, a stack, an unlinked PR).
             "sg_pr-row",
             // Session 20b7fdc2: THE session row (web's `session-row` island).
@@ -2130,6 +2132,9 @@ class StyleguideScreenshotsTest {
         flow.screenshot("sg_new-composer-plus")
         showNewComposer(NewComposerSpecimenKind.Design)
         flow.screenshot("sg_new-composer-design")
+        showNewComposer(NewComposerSpecimenKind.Account)
+        flow.settle(longer = true)
+        flow.screenshot("sg_new-composer-account")
         show(com.exponential.app.ui.styleguide.SessionComposerSpecimenTestId) { com.exponential.app.ui.styleguide.SessionComposerSpecimenScreen() }
         flow.settle(longer = true)
         flow.screenshot("sg_session-composer")

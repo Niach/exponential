@@ -1254,6 +1254,21 @@ impl EditorPicks {
 }
 
 impl EditorRunner {
+    /// The "+" Account › row: THE launch composer's rows (none while the
+    /// device reports no login). #EXP-2782: restored as before #106.
+    pub(crate) fn account_row(
+        &self,
+        menu: gpui_component::menu::PopupMenu,
+        test_id: &'static str,
+        window: &mut Window,
+        cx: &mut gpui::Context<gpui_component::menu::PopupMenu>,
+    ) -> gpui_component::menu::PopupMenu {
+        if self.menu.accounts.is_empty() {
+            return menu;
+        }
+        self.menu.account_row(menu, test_id, self.on_account.clone(), window, cx)
+    }
+
     /// Off the section: its accounts, its pick, the picked agent's models.
     pub(crate) fn from_section(
         section: &LaunchOptionsSection,
