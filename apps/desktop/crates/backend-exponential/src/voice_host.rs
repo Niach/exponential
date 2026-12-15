@@ -40,6 +40,16 @@ use etalk::call::host::{CallHost, HostEffect, HostInput, HostReport, HostStart};
 use etalk::call::{call_ring_random, VOICE_CALL};
 use etalk::voice::{reply_to_speak, VoiceContext, VoiceMessage};
 
+/// #EDE-69: a failed send is tried again this often, after this long
+/// (doubling): a web deploy's 502, a timeout.
+const SEND_RETRIES: u32 = 3;
+const SEND_BACKOFF: Duration = Duration::from_millis(700);
+
+/// #EDE-69: the voice's downloads go this long after the last agent moved
+/// away (a quick move back downloads nothing again).
+const FREE_AFTER: Duration = Duration::from_secs(60 * 60);
+const FREE_RETRY: Duration = Duration::from_secs(60);
+
 /// Crashes in a row before the voice is given up (the desktop's rule).
 const MAX_CRASHES: u32 = 3;
 /// How often the agents that run here are re-read.
@@ -73,6 +83,9 @@ pub trait Speech: Send {
     fn stop(&self);
     fn hangup(&self, id: &str);
     fn shutdown(&self);
+    /// #EDE-69: no agent runs here any more: free the voice's downloads
+    /// (GBs). `false` = the worker still runs: ask again.
+    fn free(&self) -> bool;
     /// #EXP-2248: the running worker skips its download backoffs.
     fn retry(&self) {}
 }
@@ -108,6 +121,9 @@ impl Speech for etalk::SpeechClient {
     }
     fn shutdown(&self) {
         etalk::SpeechClient::shutdown(self);
+    }
+    fn free(&self) -> bool {
+        self.free_unhosted()
     }
     fn retry(&self) {
         etalk::SpeechClient::retry(self);
@@ -193,8 +209,8 @@ pub enum Input {
     /// root came; None = no call session: the chat takes the call).
     Session { call_id: String, session: Option<String> },
     /// #EXP-2120: an utterance could not be sealed (nothing left this
-    /// device), or #EXP-1982: the server refused it for good: its words can
-    /// never be stored, the call ends.
+    /// device), #EXP-1982: the server refused it for good, or #EDE-69: it
+    /// failed every try: its words are not stored, the call ends.
     Unstored { call_id: String },
     /// #EXP-2248: the owner's Retry on a failed model: probe again now.
     Retry,
@@ -222,6 +238,8 @@ pub trait Net: Send {
     /// The rows of `root` (opened), for the reply watch: EXP-1930 only those
     /// created at or after `since` (None = all, once at the answer).
     fn messages(&self, root: &str, since: Option<&str>) -> Vec<domain::rows::MessageRow>;
+    /// #EDE-69: the agent works on `session` now (None = not synced here).
+    fn working(&self, session: &str) -> Option<bool>;
 }
 
 /// The voice's state as the doctor reads it.
@@ -309,6 +327,9 @@ pub struct Host {
     born: Instant,
     counter: u64,
     idle_after: Duration,
+    /// #EDE-69: no agent runs here (told once): when the downloads go.
+    unhosted: bool,
+    free_at: Option<Instant>,
 }
 
 impl Host {
@@ -338,6 +359,8 @@ impl Host {
             born: now,
             counter: 0,
             idle_after: Duration::from_millis(VOICE_CALL.constants.server_idle_ms),
+            unhosted: false,
+            free_at: None,
         }
     }
 
@@ -445,6 +468,11 @@ impl Host {
     }
 
     fn on_agents(&mut self, agents: Vec<HostedAgent>, now: Instant) {
+        // A daemon restarted after the last agent left frees them too.
+        if agents.is_empty() != self.unhosted {
+            self.unhosted = agents.is_empty();
+            self.free_at = self.unhosted.then(|| now + FREE_AFTER);
+        }
         if agents == self.agents {
             return;
         }
@@ -906,6 +934,9 @@ impl Host {
             self.download = Download::Idle;
             self.probe(now);
         }
+        if self.free_at.is_some_and(|at| now >= at) {
+            self.free_at = (!self.speech.free()).then(|| now + FREE_RETRY);
+        }
         let Some(call) = self.call.as_ref() else {
             if self.up && self.voices.is_some() && self.download != Download::Running && now.duration_since(self.last_used) >= self.idle_after {
                 log::info!("[voice] idle for {} s: the speech worker exits", self.idle_after.as_secs());
@@ -938,6 +969,8 @@ impl Host {
             return;
         }
         let Some(root) = call.host.session().map(str::to_string).or_else(|| call.root.clone()) else { return };
+        // #EDE-69: a turn that ends with nothing to say: it listens again.
+        let working = self.net.working(&root);
         // EXP-1930: only the call's own rows, never the whole conversation.
         let rows = self.net.messages(&root, Some(&call.armed_at));
         // #EXP-2142: a row whose key is not here yet is looked at again, never
@@ -946,9 +979,10 @@ impl Host {
             .into_iter()
             .filter(|row| row.body.as_deref() != Some(coding::sealing::LOCKED_TEXT) && call.seen.insert(row.id.clone()))
             .collect();
-        if fresh.is_empty() {
-            return;
+        if let Some(working) = working {
+            self.call_input(HostInput::Working { working }, now);
         }
+        let Some(call) = self.call.as_ref().filter(|_| !fresh.is_empty()) else { return };
         let voices: Vec<&str> = self.voices.iter().flatten().map(String::as_str).collect();
         let context = VoiceContext {
             agent_session_id: Some(&root),
@@ -1007,6 +1041,8 @@ pub struct Deps {
     /// The synced message rows of a session (opened), created at or after
     /// the instant when one is given.
     pub messages: Arc<dyn Fn(&str, Option<&str>) -> Vec<domain::rows::MessageRow> + Send + Sync>,
+    /// #EDE-69: a synced session's `busy`.
+    pub working: Arc<dyn Fn(&str) -> Option<bool> + Send + Sync>,
     /// Raised when the `speech` row changed (the next beat carries it).
     pub beat_soon: Arc<AtomicBool>,
     /// #EXP-1941: this install's node: its key holder gives a sealed call
@@ -1067,6 +1103,10 @@ trait UtteranceWire {
     /// EXP-1859: the chat's key as the server has it: (epoch, public key).
     fn stored_key(&self, agent_id: &str) -> Option<(u32, String)>;
     fn send(&self, input: &api::sessions::SendInput) -> Result<api::sessions::SendOutput, api::ApiError>;
+    /// The wait before a failed send is tried again.
+    fn pause(&self, wait: Duration) {
+        std::thread::sleep(wait);
+    }
 }
 
 struct DaemonWire<'a>(&'a Deps);
@@ -1166,7 +1206,8 @@ enum Delivered {
     /// #EXP-2120: it could not be sealed (nothing left this device), or
     /// #EXP-1982: it was refused for good: the call ends.
     Unstored,
-    /// Failed otherwise: logged, the call goes on.
+    /// Failed otherwise, [`SEND_RETRIES`] tries later (#EDE-69): the call
+    /// ends, a caller never waits for an answer to words that are gone.
     Failed,
 }
 
@@ -1203,8 +1244,21 @@ fn deliver_utterance(wire: &dyn UtteranceWire, call_id: &str, agent: &HostedAgen
                 return Delivered::Unstored;
             }
         };
-        input.client_message_id = key.map(str::to_string);
-        let err = match wire.send(&input) {
+        // #EDE-69: a try that was stored and whose answer got lost is not
+        // stored twice (the same seal, too).
+        input.client_message_id = Some(key.map_or_else(|| uuid::Uuid::new_v4().to_string(), str::to_string));
+        let mut tries = 0;
+        let sent = loop {
+            match wire.send(&input) {
+                Err(err) if !refused_for_good(&err) && tries < SEND_RETRIES => {
+                    log::warn!("[voice] call {call_id}: the send failed, tried again: {err}");
+                    wire.pause(SEND_BACKOFF * (1 << tries));
+                    tries += 1;
+                }
+                sent => break sent,
+            }
+        };
+        let err = match sent {
             Ok(out) => {
                 // EXP-1859: a keyed send may be answered with the row the other
                 // end stored: the chat then has ITS key, never this one.
@@ -1219,7 +1273,6 @@ fn deliver_utterance(wire: &dyn UtteranceWire, call_id: &str, agent: &HostedAgen
             Err(err) => err,
         };
         if !refused_for_good(&err) || (root.is_some() && !plain) {
-            // The call goes on; the words are in the log, never lost silently.
             log::warn!("[voice] call {call_id}: the send failed: {err}");
             return Delivered::Failed;
         }
@@ -1268,8 +1321,7 @@ impl Net for DaemonNet {
             let wire = DaemonWire(&deps);
             let input = match deliver_utterance(&wire, &call_id, &agent, root.as_deref(), session.as_deref(), &text, key.as_deref()) {
                 Delivered::Sent(session_id) => Input::Sent { call_id, session_id },
-                Delivered::Unstored => Input::Unstored { call_id },
-                Delivered::Failed => return,
+                Delivered::Unstored | Delivered::Failed => Input::Unstored { call_id },
             };
             let _ = tx.send(input);
         });
@@ -1277,6 +1329,10 @@ impl Net for DaemonNet {
 
     fn messages(&self, root: &str, since: Option<&str>) -> Vec<domain::rows::MessageRow> {
         (self.deps.messages)(root, since)
+    }
+
+    fn working(&self, session: &str) -> Option<bool> {
+        (self.deps.working)(session)
     }
 
     fn ask_call_session(&self, call_id: String, agent_id: String) {

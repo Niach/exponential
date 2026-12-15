@@ -10,6 +10,9 @@ const PAM_SUCCESS: c_int = 0;
 const PAM_PROMPT_ECHO_OFF: c_int = 1;
 const PAM_PROMPT_ECHO_ON: c_int = 2;
 const PAM_BUF_ERR: c_int = 5;
+const PAM_AUTH_ERR: c_int = 7;
+const PAM_USER_UNKNOWN: c_int = 10;
+const PAM_NEW_AUTHTOK_REQD: c_int = 12;
 const PAM_CONV_ERR: c_int = 19;
 
 #[repr(C)]
@@ -60,8 +63,41 @@ unsafe extern "C" fn conversation(n: c_int, messages: *mut *const PamMessage, re
     PAM_SUCCESS
 }
 
-/// `Ok(())` when `user` authenticates with `password`; `Err(message)` else.
-pub fn authenticate(user: &str, password: &str) -> Result<(), String> {
+/// Why PAM said no (#EDE-69).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Denied {
+    /// The password is not the person's.
+    WrongPassword,
+    /// Anything else (an expired account, a closed system, no libpam), in
+    /// PAM's words: typing it again does not help.
+    Other(String),
+}
+
+impl From<String> for Denied {
+    fn from(reason: String) -> Self {
+        Denied::Other(reason)
+    }
+}
+
+impl From<&str> for Denied {
+    fn from(reason: &str) -> Self {
+        Denied::Other(reason.into())
+    }
+}
+
+/// What `pam_authenticate`, then `pam_acct_mgmt` (`None` = not asked)
+/// answered. An expired password that was right still unlocks the person's
+/// own session; changing it is the next login's.
+fn verdict(auth: c_int, acct: Option<c_int>, message: impl Fn(c_int) -> String) -> Result<(), Denied> {
+    match (auth, acct) {
+        (PAM_SUCCESS, None | Some(PAM_SUCCESS | PAM_NEW_AUTHTOK_REQD)) => Ok(()),
+        (PAM_AUTH_ERR | PAM_USER_UNKNOWN, _) => Err(Denied::WrongPassword),
+        (PAM_SUCCESS, Some(rc)) | (rc, _) => Err(Denied::Other(message(rc))),
+    }
+}
+
+/// `Ok(())` when `user` authenticates with `password`.
+pub fn authenticate(user: &str, password: &str) -> Result<(), Denied> {
     let lib = unsafe { libloading::Library::new("libpam.so.0") }.map_err(|e| format!("libpam: {e}"))?;
     let (start, auth, acct, end, strerror) = unsafe {
         (
@@ -84,18 +120,34 @@ pub fn authenticate(user: &str, password: &str) -> Result<(), String> {
     };
     let rc = unsafe { start(service.as_ptr(), user_c.as_ptr(), &conv, &mut handle) };
     if rc != PAM_SUCCESS {
-        return Err(message(std::ptr::null_mut(), rc));
+        return Err(Denied::Other(message(std::ptr::null_mut(), rc)));
     }
     let rc = unsafe { auth(handle, 0) };
-    let rc = if rc == PAM_SUCCESS { unsafe { acct(handle, 0) } } else { rc };
-    let result = if rc == PAM_SUCCESS { Ok(()) } else { Err(message(handle, rc)) };
-    unsafe { end(handle, rc) };
+    let allowed = (rc == PAM_SUCCESS).then(|| unsafe { acct(handle, 0) });
+    let result = verdict(rc, allowed, |code| message(handle, code));
+    unsafe { end(handle, allowed.unwrap_or(rc)) };
     drop(password);
     result
 }
 
 #[cfg(test)]
 mod tests {
+    use super::{verdict, Denied, PAM_AUTH_ERR, PAM_NEW_AUTHTOK_REQD, PAM_SUCCESS, PAM_USER_UNKNOWN};
+
+    /// Only a wrong password reads as one; an expired one that was right
+    /// unlocks.
+    #[test]
+    fn each_refusal_keeps_its_reason() {
+        let judge = |auth, acct| verdict(auth, acct, |code| format!("code {code}"));
+        assert_eq!(judge(PAM_SUCCESS, Some(PAM_SUCCESS)), Ok(()));
+        assert_eq!(judge(PAM_SUCCESS, Some(PAM_NEW_AUTHTOK_REQD)), Ok(()));
+        assert_eq!(judge(PAM_AUTH_ERR, None), Err(Denied::WrongPassword));
+        assert_eq!(judge(PAM_USER_UNKNOWN, None), Err(Denied::WrongPassword));
+        assert_eq!(judge(11, None), Err(Denied::Other("code 11".into())), "too many tries");
+        assert_eq!(judge(PAM_SUCCESS, Some(13)), Err(Denied::Other("code 13".into())), "the account expired");
+        assert_eq!(judge(PAM_SUCCESS, Some(PAM_AUTH_ERR)), Err(Denied::Other("code 7".into())), "/run/nologin");
+    }
+
     #[test]
     fn a_wrong_password_is_refused_with_a_reason() {
         let user = std::env::var("USER").unwrap_or_else(|_| "root".into());

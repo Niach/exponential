@@ -29,6 +29,8 @@ pub(crate) const MAX_HEIGHT: u32 = 800;
 const TYPE_MAX_CHARS: usize = 4000;
 /// Between typed characters (xdotool's default).
 const TYPE_GAP: Duration = Duration::from_millis(12);
+/// #EDE-69: `type` looks where the focus is every this many characters.
+const TYPE_LOOK: usize = 25;
 /// Between the press and the release of one click, and between two clicks.
 const CLICK_GAP: Duration = Duration::from_millis(40);
 /// Between the pointer's arrival and the press: a press in the same
@@ -184,6 +186,9 @@ fn point(args: &Value, frame: Frame, x: &str, y: &str) -> Result<(i32, i32), Str
 pub(crate) struct CallContext<'a> {
     pub interrupted: &'a dyn Fn() -> bool,
     pub display: &'a mut Option<usize>,
+    /// #EDE-69: the display the run's last screenshot showed (its stable
+    /// id): a pointer tool's coordinates are that picture's.
+    pub seen: &'a mut Option<String>,
     /// The clipboard's change count just before the run's last click or
     /// key: `read_clipboard` reads only a change made since (the run's own
     /// copy). `None` = nothing armed.
@@ -319,6 +324,13 @@ pub(crate) fn call(backend: &dyn Backend, name: &str, args: &Value, ctx: &mut Ca
             work_screen::set_banner(backend.target(), current);
         }
     }
+    // #EDE-69: the run's display went (unplugged, fullscreen, another pick)
+    // since its last screenshot: the point names a place it never saw.
+    if let Some(index) = current.filter(|_| !space) {
+        if let Err(refused) = work_screen::seen_gate(name, ctx.seen.as_deref(), index, &screen.displays[index].id, &screen.work) {
+            return refusal(refused, &screen.work);
+        }
+    }
     // #EXP-1898: looking and waiting leave the person's input alone.
     if work_screen::drives(name) {
         if let Err(text) = (ctx.engage)() {
@@ -327,19 +339,25 @@ pub(crate) fn call(backend: &dyn Backend, name: &str, args: &Value, ctx: &mut Ca
     }
     // #EXP-1895: the gate read the focus before the hold was taken, and it
     // may have moved since: the keys go where the focus is NOW.
-    if work_screen::is_key(name) && !space {
-        let now = match Screen::read(backend, name, ctx.picked.as_deref()) {
-            Ok(now) => now,
-            Err(text) => return error(text),
-        };
-        if let Err(refused) = work_screen::gate(&now.state, work_screen::Call { tool: name, ..Default::default() }) {
-            return refusal(refused, &now.work);
+    if work_screen::is_key(name) {
+        if let Err(answer) = keys_land(backend, name, ctx.picked.as_deref()) {
+            return answer;
         }
     }
     match dispatch(backend, name, args, ctx, &screen, current) {
         Ok(result) => result,
         Err(text) => error(text),
     }
+}
+
+/// The gate for keys pressed NOW: an app that raised a window on another
+/// display took the focus there. `Err` = the answer.
+fn keys_land(backend: &dyn Backend, name: &str, picked: Option<&str>) -> Result<(), Value> {
+    if in_space(backend) {
+        return Ok(());
+    }
+    let now = Screen::read(backend, name, picked).map_err(error)?;
+    work_screen::gate(&now.state, work_screen::Call { tool: name, ..Default::default() }).map_err(|refused| refusal(refused, &now.work))
 }
 
 fn dispatch(
@@ -376,7 +394,9 @@ fn dispatch(
         if !space {
             work_screen::set_banner(backend.target(), Some(current));
         }
-        return screenshot(backend, &screen, current, Frame::fit(&screen.displays[current]));
+        let shot = screenshot(backend, &screen, current, Frame::fit(&screen.displays[current]))?;
+        *ctx.seen = Some(screen.displays[current].id.clone());
+        return Ok(shot);
     }
     // Every other tool passed the gate, so a work display exists.
     let current = current.ok_or("No work screen.")?;
@@ -392,7 +412,11 @@ fn dispatch(
     let displays = &screen.displays;
     let frame = Frame::fit(&displays[current]);
     match name {
-        "screenshot" => screenshot(backend, screen, current, frame),
+        "screenshot" => {
+            let shot = screenshot(backend, screen, current, frame)?;
+            *ctx.seen = Some(displays[current].id.clone());
+            Ok(shot)
+        }
         "list_windows" => {
             let on_work = |w: &&WindowInfo| work_screen::window_display(displays, w).is_some_and(|index| screen.work.contains(&index));
             let windows: Vec<Value> = screen.windows.clone()?.iter().filter(on_work).map(|w| window_json(w, frame, displays)).collect();
@@ -504,6 +528,15 @@ fn dispatch(
                 if index > 0 {
                     std::thread::sleep(TYPE_GAP);
                 }
+                // #EDE-69: a window that took the focus to another display
+                // mid-text gets none of the rest.
+                if index > 0 && index % TYPE_LOOK == 0 {
+                    if let Err(mut answer) = keys_land(backend, name, ctx.picked.as_deref()) {
+                        let why = answer["content"][0]["text"].as_str().unwrap_or_default().to_string();
+                        answer["content"][0]["text"] = json!(format!("Stopped after {index} of {count} characters. {why}"));
+                        return Ok(answer);
+                    }
+                }
                 match ch {
                     '\n' => press(backend, Key::Named(Named::Return))?,
                     '\t' => press(backend, Key::Named(Named::Tab))?,
@@ -524,7 +557,9 @@ fn dispatch(
             let sensitive = args.get("sensitive").and_then(Value::as_bool).unwrap_or(false);
             let combo = shortcut(args, DEFAULT_PASTE)?;
             *ctx.copy_mark = None;
-            paste(backend, &text, sensitive, &combo, interrupted)
+            paste(backend, &text, sensitive, &combo, interrupted, &|| {
+                keys_land(backend, name, ctx.picked.as_deref()).map_err(|answer| answer["content"][0]["text"].as_str().unwrap_or_default().to_string())
+            })
         }
         "copy_selection" => {
             let combo = shortcut(args, DEFAULT_COPY)?;
@@ -786,7 +821,7 @@ fn space_copy(backend: &dyn Backend, combo: &crate::keys::Combo, interrupted: &d
 
 /// Save, set, press once, put back. The person's clipboard is back
 /// whatever happens after it was saved.
-fn paste(backend: &dyn Backend, text: &str, sensitive: bool, combo: &crate::keys::Combo, interrupted: &dyn Fn() -> bool) -> Result<Value, String> {
+fn paste(backend: &dyn Backend, text: &str, sensitive: bool, combo: &crate::keys::Combo, interrupted: &dyn Fn() -> bool, lands: &dyn Fn() -> Result<(), String>) -> Result<Value, String> {
     if in_space(backend) {
         return space_paste(backend, text, sensitive, combo, interrupted);
     }
@@ -797,6 +832,8 @@ fn paste(backend: &dyn Backend, text: &str, sensitive: bool, combo: &crate::keys
         if interrupted() {
             return Err(ABORTED.to_string());
         }
+        // #EDE-69: saving a large clipboard takes its time.
+        lands()?;
         press_combo(backend, combo)?;
         let pasted = clipboard.wait_pasted(CLIPBOARD_TIMEOUT);
         if pasted == Pasted::Taken {
@@ -1149,7 +1186,7 @@ pub(crate) mod tests {
     /// A call with a fresh display memory.
     fn one(backend: &dyn Backend, name: &str, args: Value) -> Value {
         let mut display = None;
-        call(backend, name, &args, &mut CallContext { interrupted: &never, display: &mut display, copy_mark: &mut None, picked: None, engage: &engaged })
+        call(backend, name, &args, &mut CallContext { interrupted: &never, display: &mut display, seen: &mut None, copy_mark: &mut None, picked: None, engage: &engaged })
     }
 
     /// #EDE-126: a space is the run's own: no work-screen gate (nothing of
@@ -1291,13 +1328,13 @@ pub(crate) mod tests {
     fn a_run_switches_display_with_the_screenshot_and_keeps_it() {
         let backend = FakeBackend::default();
         let mut display = None;
-        let mut ctx = CallContext { interrupted: &never, display: &mut display, copy_mark: &mut None, picked: None, engage: &engaged };
+        let mut ctx = CallContext { interrupted: &never, display: &mut display, seen: &mut None, copy_mark: &mut None, picked: None, engage: &engaged };
         let shot = call(&backend, "screenshot", &json!({ "display": 1 }), &mut ctx);
         assert_eq!(shot_meta(&shot)["width"], 800);
         assert_eq!(shot_meta(&shot)["display"], 1);
         call(&backend, "left_click", &json!({ "x": 0, "y": 0 }), &mut ctx);
         assert_eq!(display, Some(1));
-        let mut ctx = CallContext { interrupted: &never, display: &mut display, copy_mark: &mut None, picked: None, engage: &engaged };
+        let mut ctx = CallContext { interrupted: &never, display: &mut display, seen: &mut None, copy_mark: &mut None, picked: None, engage: &engaged };
         let missing = call(&backend, "screenshot", &json!({ "display": 9 }), &mut ctx);
         assert_eq!(missing["isError"], true);
         assert_eq!(backend.log.lock().unwrap().as_slice(), ["shot B", "move 2000,0", "Left down", "Left up"]);
@@ -1313,7 +1350,7 @@ pub(crate) mod tests {
         );
         backend.log.lock().unwrap().clear();
         let mut display = None;
-        let reply = call(&backend, "type", &json!({ "text": "abc" }), &mut CallContext { interrupted: &|| true, display: &mut display, copy_mark: &mut None, picked: None, engage: &engaged });
+        let reply = call(&backend, "type", &json!({ "text": "abc" }), &mut CallContext { interrupted: &|| true, display: &mut display, seen: &mut None, copy_mark: &mut None, picked: None, engage: &engaged });
         assert_eq!(reply["isError"], true);
         assert!(backend.log.lock().unwrap().is_empty());
         let too_long = one(&backend, "type", json!({ "text": "x".repeat(TYPE_MAX_CHARS + 1) }));
@@ -1436,11 +1473,50 @@ pub(crate) mod tests {
                 Ok(())
             };
             let mut display = None;
-            let reply = call(&backend, name, &args, &mut CallContext { interrupted: &never, display: &mut display, copy_mark: &mut None, picked: None, engage: &engage });
+            let reply = call(&backend, name, &args, &mut CallContext { interrupted: &never, display: &mut display, seen: &mut None, copy_mark: &mut None, picked: None, engage: &engage });
             assert_eq!(reply["structuredContent"]["refusal"], "wrong_display", "{name}: {reply}");
             assert_eq!(reply["structuredContent"]["kind"], "gaming");
             assert!(backend.log.lock().unwrap().is_empty(), "{name}: {:?}", backend.log.lock().unwrap());
         }
+    }
+
+    /// #EDE-69: a focus that moves to the person's game mid-text gets at
+    /// most the rest of one stretch, and the agent hears how far it came.
+    #[test]
+    fn a_long_text_stops_once_the_focus_went_elsewhere() {
+        let backend = FakeBackend::default();
+        let typed = || backend.log.lock().unwrap().iter().filter(|line| line.starts_with("type ")).count();
+        let interrupted = || {
+            if typed() >= 30 {
+                backend.focus_moved.store(true, Ordering::SeqCst);
+            }
+            false
+        };
+        let mut display = None;
+        let reply = call(&backend, "type", &json!({ "text": "a".repeat(80) }), &mut CallContext { interrupted: &interrupted, display: &mut display, seen: &mut None, copy_mark: &mut None, picked: None, engage: &|| Ok(()) });
+        assert_eq!(reply["isError"], true, "{reply}");
+        assert_eq!(reply["structuredContent"]["kind"], "gaming");
+        assert!(reply["content"][0]["text"].as_str().unwrap().starts_with("Stopped after 50 of 80 characters. "), "{reply}");
+        assert_eq!(typed(), 50);
+    }
+
+    /// #EDE-69: the display of the run's last screenshot left the work
+    /// screen: a point read off it is refused until the run looked again.
+    #[test]
+    fn a_point_of_a_display_that_went_is_refused_until_a_new_screenshot() {
+        let backend = FakeBackend::default();
+        let (mut display, mut seen) = (None, None);
+        let mut run = |name: &str, args: Value, picked: &str| {
+            call(&backend, name, &args, &mut CallContext { interrupted: &never, display: &mut display, seen: &mut seen, copy_mark: &mut None, picked: Some(picked.to_string()), engage: &|| Ok(()) })
+        };
+        assert_eq!(run("screenshot", json!({}), "uuid-B")["isError"], Value::Null);
+        assert_eq!(run("left_click", json!({ "x": 5, "y": 5 }), "uuid-B")["isError"], Value::Null);
+        let refused = run("left_click", json!({ "x": 5, "y": 5 }), "uuid-A");
+        assert_eq!(refused["structuredContent"]["kind"], "displayChanged", "{refused}");
+        assert_eq!(run("screenshot", json!({}), "uuid-A")["isError"], Value::Null);
+        assert_eq!(run("left_click", json!({ "x": 5, "y": 5 }), "uuid-A")["isError"], Value::Null);
+        let moves: Vec<String> = backend.log.lock().unwrap().iter().filter(|line| line.starts_with("move ")).cloned().collect();
+        assert_eq!(moves.len(), 2, "the refused click moved nothing: {moves:?}");
     }
 
     /// #EXP-1895: a `file` over the limit is refused by its size, unread.
@@ -1471,7 +1547,7 @@ pub(crate) mod tests {
         let engage = || panic!("never the person's input");
         let mut display = None;
         let mut run = |backend: &FakeBackend, name: &str, args: Value| {
-            call(backend, name, &args, &mut CallContext { interrupted: &never, display: &mut display, copy_mark: &mut None, picked: None, engage: &engage })
+            call(backend, name, &args, &mut CallContext { interrupted: &never, display: &mut display, seen: &mut None, copy_mark: &mut None, picked: None, engage: &engage })
         };
         for (name, args) in [("screenshot", json!({})), ("left_click", json!({ "x": 1, "y": 1 })), ("list_windows", json!({})), ("type", json!({ "text": "a" }))] {
             let refused = run(&backend, name, args);
@@ -1498,7 +1574,7 @@ pub(crate) mod tests {
         };
         let mut display = None;
         let mut run = |name: &str, args: Value| {
-            call(&backend, name, &args, &mut CallContext { interrupted: &never, display: &mut display, copy_mark: &mut None, picked: Some(work_screen::SPACE_PICK.to_string()), engage: &engage })
+            call(&backend, name, &args, &mut CallContext { interrupted: &never, display: &mut display, seen: &mut None, copy_mark: &mut None, picked: Some(work_screen::SPACE_PICK.to_string()), engage: &engage })
         };
         let text = "This device keeps agents in agent spaces. Nothing is done on its screen.";
         for (name, args) in [("screenshot", json!({})), ("left_click", json!({ "x": 1, "y": 1 })), ("list_windows", json!({})), ("type", json!({ "text": "a" })), ("activate_window", json!({ "id": 7 }))] {
@@ -1522,7 +1598,7 @@ pub(crate) mod tests {
         let mut display = None;
         let mut run = |name: &str, args: Value, picked: Option<&str>| {
             let picked = picked.map(str::to_string);
-            call(&backend, name, &args, &mut CallContext { interrupted: &never, display: &mut display, copy_mark: &mut None, picked, engage: &engage })
+            call(&backend, name, &args, &mut CallContext { interrupted: &never, display: &mut display, seen: &mut None, copy_mark: &mut None, picked, engage: &engage })
         };
         let click = run("left_click", json!({ "x": 1, "y": 1 }), None);
         assert_eq!(click["isError"], true);
@@ -1574,7 +1650,7 @@ pub(crate) mod tests {
         let mut display = None;
         let mut run = |name: &str, args: Value, picked: Option<&str>| {
             let picked = picked.map(str::to_string);
-            call(&backend, name, &args, &mut CallContext { interrupted: &never, display: &mut display, copy_mark: &mut None, picked, engage: &engage })
+            call(&backend, name, &args, &mut CallContext { interrupted: &never, display: &mut display, seen: &mut None, copy_mark: &mut None, picked, engage: &engage })
         };
         for picked in [None, Some("uuid-A")] {
             for (name, args) in [("type", json!({ "text": "x" })), ("left_click", json!({ "x": 1, "y": 1 })), ("list_windows", json!({}))] {
@@ -1636,7 +1712,7 @@ pub(crate) mod tests {
         assert!(backend.log.lock().unwrap().iter().any(|line| line.starts_with("move")));
         backend.holding.store(true, Ordering::SeqCst);
         let mut display = None;
-        let aborted = call(&backend, "mouse_move", &json!({ "x": 1, "y": 1 }), &mut CallContext { interrupted: &|| true, display: &mut display, copy_mark: &mut None, picked: None, engage: &engaged });
+        let aborted = call(&backend, "mouse_move", &json!({ "x": 1, "y": 1 }), &mut CallContext { interrupted: &|| true, display: &mut display, seen: &mut None, copy_mark: &mut None, picked: None, engage: &engaged });
         assert_eq!(aborted["isError"], true);
         assert_eq!(aborted["content"][0]["text"], ABORTED);
     }
@@ -1729,7 +1805,7 @@ pub(crate) mod tests {
         // Nothing copied: an error, the clipboard untouched.
         backend.clip.lock().unwrap().copies = None;
         let mut display = None;
-        let none = call(&backend, "copy_selection", &json!({}), &mut CallContext { interrupted: &never, display: &mut display, copy_mark: &mut None, picked: None, engage: &engaged });
+        let none = call(&backend, "copy_selection", &json!({}), &mut CallContext { interrupted: &never, display: &mut display, seen: &mut None, copy_mark: &mut None, picked: None, engage: &engaged });
         assert_eq!(none["isError"], true);
         assert_eq!(backend.clip.lock().unwrap().text.as_deref(), Some("mine"));
     }
@@ -1741,7 +1817,7 @@ pub(crate) mod tests {
         let mut display = None;
         let mut mark = None;
         let mut run = |name: &str, args: Value| {
-            call(&backend, name, &args, &mut CallContext { interrupted: &never, display: &mut display, copy_mark: &mut mark, picked: None, engage: &engaged })
+            call(&backend, name, &args, &mut CallContext { interrupted: &never, display: &mut display, seen: &mut None, copy_mark: &mut mark, picked: None, engage: &engaged })
         };
         // No action of the run's yet: the person's clipboard stays theirs.
         let ambient = run("read_clipboard", json!({}));

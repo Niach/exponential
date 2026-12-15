@@ -873,7 +873,7 @@ impl HostPlugin for Host {
                     Some("keep") => {
                         let kept = self.shell.borrow_mut().display_confirm.keep();
                         if let Some((name, setting)) = kept {
-                            persist_display(&name, &setting);
+                            persist_display(&shell, &name, &setting, cx);
                         }
                     }
                     Some("revert") => {
@@ -895,7 +895,7 @@ impl HostPlugin for Host {
                                 let step = self.shell.borrow_mut().display_confirm.change(&output, current, display_confirm::OutputSetting { mode, scale });
                                 let display_confirm::Step::Apply { name, after, persist } = step;
                                 if let Some((other, setting)) = persist {
-                                    persist_display(&other, &setting);
+                                    persist_display(&shell, &other, &setting, cx);
                                 }
                                 with_ede(&self.shell, |ede| ede.set_output(&name, after.mode.as_deref(), after.scale, None));
                                 let generation = self.shell.borrow().display_confirm.generation();
@@ -918,7 +918,10 @@ impl HostPlugin for Host {
                             system::launch("exponential-theme sync");
                         }
                     }
-                    Err(e) => tracing::warn!("compositor.toml: {e}"),
+                    Err(e) => {
+                        let shell = shell.clone();
+                        cx.defer(move |cx| failed_action(&shell, "save", "the setting", &e, cx));
+                    }
                 }
                 cx.defer(move |cx| {
                     shell.borrow_mut().feed.set("/config", settings::config_json());
@@ -1037,7 +1040,7 @@ impl HostPlugin for Host {
                 }
                 Ok(settings_pages::Handled::Unchanged) => {}
                 Ok(settings_pages::Handled::Asks(change)) => cx.defer(move |cx| settings_time(&shell, change, cx)),
-                Err(e) => tracing::warn!("ede_settings: {e}"),
+                Err(e) => cx.defer(move |cx| failed_action(&shell, "save", "the setting", &e, cx)),
             },
             "ede_switcher" => {
                 let args = args.clone();
@@ -4040,9 +4043,10 @@ fn current_output_setting(s: &Shell, name: &str) -> display_confirm::OutputSetti
 }
 
 /// A kept Display change into `compositor.toml`.
-fn persist_display(name: &str, setting: &display_confirm::OutputSetting) {
+fn persist_display(shell: &SharedShell, name: &str, setting: &display_confirm::OutputSetting, cx: &mut App) {
     if let Err(e) = settings::persist_output(name, setting.mode.as_deref(), setting.scale) {
-        tracing::warn!("compositor.toml: {e}");
+        let shell = shell.clone();
+        cx.defer(move |cx| failed_action(&shell, "save", "the display setting", &e, cx));
     }
 }
 

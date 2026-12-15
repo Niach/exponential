@@ -77,6 +77,8 @@ pub const NOT_WORK_SCREEN: &str = "notWorkScreen";
 pub const WINDOW_ELSEWHERE: &str = "windowElsewhere";
 pub const GAMING: &str = "gaming";
 pub const KEYS_ELSEWHERE: &str = "keysElsewhere";
+/// #EDE-69: the run's last screenshot showed another display (`seenCases`).
+pub const DISPLAY_CHANGED: &str = "displayChanged";
 /// #EXP-1514: the pick is the agent space only (`spaceGateCases`).
 pub const SPACE_ONLY: &str = "spaceOnly";
 /// #FEED-313: the person's screen is locked (`lockedGateCases`).
@@ -234,6 +236,16 @@ pub fn current(work: &[usize], primary: usize, previous: Option<usize>) -> Optio
         return Some(primary);
     }
     work.first().copied()
+}
+
+/// #EDE-69 (`seenCases`): a pointer tool's coordinates are the last
+/// screenshot's: refused when `current` (the run's display now, 0-based) is
+/// not the display `seen` it showed (stable ids; `None` = no screenshot yet).
+pub fn seen_gate(tool: &str, seen: Option<&str>, current: usize, id: &str, work: &[usize]) -> Result<(), Refusal> {
+    if is_pointer(tool) && seen.is_some_and(|seen| seen != id) {
+        return Err(refuse(DISPLAY_CHANGED, Fields { display: Some(current), ..Fields::default() }, work));
+    }
+    Ok(())
 }
 
 /// The display the voice overlay opens on (0-based), `None` = hidden
@@ -578,6 +590,15 @@ mod tests {
         for case in fixture()["currentCases"].as_array().unwrap() {
             let got = current(&indexes(&case["work"]), index(&case["primary"]).unwrap(), index(&case["previous"]));
             assert_eq!(got, index(&case["expect"]), "{}", case["name"]);
+        }
+    }
+
+    #[test]
+    fn the_seen_display_replays_every_seen_case() {
+        for case in fixture()["seenCases"].as_array().unwrap() {
+            let current = case["current"].as_u64().unwrap() as usize;
+            let verdict = seen_gate(case["tool"].as_str().unwrap(), case["seen"].as_str(), current, case["id"].as_str().unwrap(), &[current]);
+            assert_eq!(verdict.err().map(|refusal| refusal.kind), case["refusal"].as_str(), "{}", case["name"]);
         }
     }
 

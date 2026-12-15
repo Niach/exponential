@@ -467,6 +467,7 @@ impl Ede {
         if let Some(desk) = self.desk_of_scope(&scope) {
             self.release_driven(desk, id);
             self.release_input(desk, id);
+            self.clipboard_end_transient(desk, id);
         }
         if was_shell && !self.ipc.shell_subscribed() {
             self.shell_left();
@@ -859,10 +860,10 @@ impl Ede {
                 self.pick_region_start(id, call_id, mode)?;
                 Ok(None)
             }
-            Request::Input { event, bindings } => {
+            Request::Input { event, bindings, person } => {
                 // #EXP-2567: as the person's own input (process_input_event).
                 self.render_hint = true;
-                self.ipc_input(id, desk, &grant, event, bindings, now)?;
+                self.ipc_input(id, desk, &grant, event, bindings, person, now)?;
                 json(serde_json::Value::Null)
             }
             Request::PointerPosition => {
@@ -915,11 +916,13 @@ impl Ede {
                 json(serde_json::Value::Null)
             }
             Request::ClipboardSerial => json(serde_json::to_value(ede_protocol::ClipboardSerial { serial: self.desk(desk).clipboard.serial }).unwrap()),
-            Request::ClipboardSet { items, sensitive } => {
-                let serial = self.clipboard_set(desk, items, sensitive)?;
+            Request::ClipboardSet { items, sensitive, transient } => {
+                let serial = self.clipboard_set_for(desk, items, sensitive, transient.then_some(id))?;
                 json(serde_json::to_value(ede_protocol::ClipboardSerial { serial }).unwrap())
             }
             Request::ClipboardTaken { serial } => json(serde_json::to_value(self.clipboard_taken(desk, serial)).unwrap()),
+            Request::ClipboardSnapshot | Request::ClipboardText if self.desk_locked(desk) => Err(fail(ErrorCode::Forbidden, "the session is locked")),
+            Request::ClipboardText if self.clipboard_secret(desk) => Err(fail(ErrorCode::Forbidden, "the clipboard holds a secret the person copied")),
             Request::ClipboardSnapshot => Ok(self.clipboard_read(desk, id, call_id, crate::clipboard::Want::Snapshot).map(|v| (v, None))),
             Request::ClipboardText => Ok(self.clipboard_read(desk, id, call_id, crate::clipboard::Want::Text).map(|v| (v, None))),
             Request::Unlock => {
@@ -1164,7 +1167,7 @@ impl Ede {
             Request::ControlSpace { .. } => true,
             // #EDE-272: the park is the person's say too; reading it is not.
             Request::ParkSession { session, parked } => session.is_some() || parked.is_some(),
-            Request::Input { bindings, .. } => *bindings,
+            Request::Input { bindings, person, .. } => *bindings || *person,
             _ => false,
         };
         if refused {
@@ -1480,7 +1483,10 @@ impl Ede {
     /// `Request::Input` on `desk`, the desk the call resolved to, for the
     /// connection `conn` holding `grant`. `bindings` = the person's own
     /// input (the harness): only the shell's grant, only the person's desk.
-    pub fn ipc_input(&mut self, conn: u64, desk: DeskId, grant: &Grant, event: InputEvent, bindings: bool, now: i64) -> Result<(), Failure> {
+    pub fn ipc_input(&mut self, conn: u64, desk: DeskId, grant: &Grant, event: InputEvent, bindings: bool, person: bool, now: i64) -> Result<(), Failure> {
+        if person && desk == DeskId::PERSON && self.held_from_person(&event) {
+            return Ok(());
+        }
         if bindings && grant.session_id.as_str() != ROOT_SESSION {
             return Err(fail(ErrorCode::Forbidden, "only the shell's grant drives the bindings"));
         }
@@ -1540,7 +1546,7 @@ impl Ede {
         if let Some(before) = before {
             self.note_driven(desk, conn, &before);
         }
-        refused.map_err(|r| fail(ErrorCode::Forbidden, if r == crate::protected::Refused::Locked { "the session is locked" } else { "a protected surface is never driven" }))
+        refused.map_err(|r| fail(ErrorCode::Forbidden, if r == crate::protected::Refused::Locked { "the session is locked" } else { "a protected surface is never driven: the person has to answer it" }))
     }
 
     fn window_by_id(&self, id: &WindowId) -> Result<Window, Failure> {

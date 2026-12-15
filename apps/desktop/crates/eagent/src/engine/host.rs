@@ -290,6 +290,10 @@ pub trait RunBackend: Send + Sync + 'static {
     /// answer).
     fn turn_started(&self, _session_id: &str) {}
 
+    /// #EDE-69: the person stopped the turn: what drives the screen for it
+    /// stops now.
+    fn turn_cancelled(&self, _session_id: &str) {}
+
     /// #EXP-1514 (D 10): the run's TURN signal flipped: `true` = a turn
     /// started, whoever opened it (the person, a report, a CI wake, the
     /// agent's own continuation); `false` = it ended. Edges only, never the
@@ -3233,6 +3237,10 @@ fn cancel_turn(
     meta.insert(CANCEL_QUEUED_META_KEY.to_string(), serde_json::Value::Bool(cancel_queued));
     let _ = cx.send_notification(CancelNotification::new(session_id.clone()).meta(meta));
     ctx.asks.cancel_all();
+    // #EDE-69: a computer-use call in flight would drive on to its end.
+    if let Some(backend) = ctx.backend.get() {
+        backend.turn_cancelled(&ctx.session_id);
+    }
     let mut out = MapOut::default();
     ctx.with_mapper(|mapper| mapper.on_cancel(&mut out));
     ctx.dispatch(out);

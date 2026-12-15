@@ -45,6 +45,10 @@ impl Speech for FakeSpeech {
     fn shutdown(&self) {
         self.0.push("shutdown".into());
     }
+    fn free(&self) -> bool {
+        self.0.push("free".into());
+        true
+    }
     fn retry(&self) {
         self.0.push("retry".into());
     }
@@ -72,6 +76,7 @@ struct FakeNet {
     /// The store reads (`messages`).
     reads: Log,
     rows: Arc<Mutex<Vec<domain::rows::MessageRow>>>,
+    working: Arc<AtomicBool>,
 }
 
 impl Net for FakeNet {
@@ -96,6 +101,9 @@ impl Net for FakeNet {
         let rows = self.rows.lock().unwrap().clone();
         rows.into_iter().filter(|row| since.is_none_or(|since| row.created_at.as_deref().is_some_and(|at| at >= since))).collect()
     }
+    fn working(&self, _: &str) -> Option<bool> {
+        Some(self.working.load(Ordering::SeqCst))
+    }
 }
 
 fn agent() -> HostedAgent {
@@ -116,6 +124,7 @@ struct Rig {
     link: Log,
     rows: Arc<Mutex<Vec<domain::rows::MessageRow>>>,
     reads: Log,
+    working: Arc<AtomicBool>,
     now: Instant,
 }
 
@@ -125,8 +134,9 @@ impl Rig {
         let rows = Arc::new(Mutex::new(Vec::new()));
         let now = Instant::now();
         let reads = Log::default();
-        let host = Host::new(Box::new(FakeSpeech(speech.clone())), Box::new(FakeNet { log: net.clone(), reads: reads.clone(), rows: Arc::clone(&rows) }), now);
-        Rig { host, speech, net, link, rows, reads, now }
+        let working = Arc::new(AtomicBool::new(false));
+        let host = Host::new(Box::new(FakeSpeech(speech.clone())), Box::new(FakeNet { log: net.clone(), reads: reads.clone(), rows: Arc::clone(&rows), working: Arc::clone(&working) }), now);
+        Rig { host, speech, net, link, rows, reads, working, now }
     }
 
     fn handle(&mut self, input: Input) {
@@ -707,7 +717,7 @@ fn a_models_retry_probes_now() {
     rig.handle(Input::Agents(Vec::new()));
     rig.speech.take();
     rig.handle(Input::Retry);
-    rig.advance(Duration::from_secs(3600));
+    rig.advance(FREE_AFTER / 2);
     assert!(rig.speech.take().is_empty(), "nothing is hosted here: no probe");
 }
 
@@ -1017,6 +1027,11 @@ fn the_daemon_replays_the_host_cases() {
                     rig.handle(Input::Worker(etalk::Event::Exited { code: None, signal: Some(11) }));
                 }
                 "unstorable" => rig.handle(Input::Unstored { call_id: "c1".into() }),
+                // The session's synced `busy`: the watch reads it.
+                "working" => {
+                    rig.working.store(event["working"].as_bool().unwrap(), Ordering::SeqCst);
+                    rig.host.watch_replies(rig.now);
+                }
                 other => panic!("{name}: no daemon input for {other}"),
             }
             let (mut speech, mut link, mut net) = (Vec::new(), Vec::new(), Vec::new());
@@ -1199,6 +1214,9 @@ struct Wire {
     /// Sealing fails with it; None = it works.
     error: Option<SealError>,
     refuse: bool,
+    /// The first sends that answer 502.
+    down: usize,
+    paused: std::cell::RefCell<Vec<Duration>>,
     /// Sends by agentId are refused (the chat exists meanwhile).
     refuse_first: bool,
     sends: std::cell::RefCell<Vec<api::sessions::SendInput>>,
@@ -1244,6 +1262,9 @@ impl UtteranceWire for Wire {
             None => sealing::seal_new_root("install-1", &enet_core::sealed::generate_tree_key().public, &[]),
         }
     }
+    fn pause(&self, wait: Duration) {
+        self.paused.borrow_mut().push(wait);
+    }
     fn adopt(&self, root: &str, _: &NewRootSeal) {
         self.adopted.borrow_mut().push(root.into());
     }
@@ -1253,6 +1274,9 @@ impl UtteranceWire for Wire {
     }
     fn send(&self, input: &api::sessions::SendInput) -> Result<api::sessions::SendOutput, api::ApiError> {
         self.sends.borrow_mut().push(input.clone());
+        if self.sends.borrow().len() <= self.down {
+            return Err(api::ApiError::Http { status: 502, message: "Bad gateway".into() });
+        }
         if self.refuse || (self.refuse_first && input.session_id.is_none()) {
             return Err(api::ApiError::Http { status: 400, message: "This chat is end-to-end encrypted: its messages must be encrypted too".into() });
         }
@@ -1269,8 +1293,66 @@ fn a_deduped_utterance_never_adopts_its_own_key() {
         let wire = Wire { stored, ..Wire::naming(&[None]) };
         assert_eq!(deliver_utterance(&wire, "c1", &agent(), None, None, "Status?", key), Delivered::Sent("root-new".into()));
         assert_eq!(wire.adopted.borrow().len(), usize::from(adopts), "{key:?} {stored:?}");
-        assert_eq!(wire.sends.borrow()[0].client_message_id.as_deref(), key);
+        assert!(wire.sends.borrow()[0].client_message_id.as_deref().is_some_and(|id| key.is_none_or(|key| id == key)));
     }
+}
+
+/// #EDE-69: a send that fails (a web deploy's 502) is tried again as the
+/// same message with the same seal; one that keeps failing is given up.
+#[test]
+fn a_failed_send_is_tried_again_as_one_message() {
+    let wire = Wire { down: 2, ..Wire::naming(&[None]) };
+    assert_eq!(deliver_utterance(&wire, "c1", &agent(), None, None, "Status?", None), Delivered::Sent("root-new".into()));
+    let sends = wire.sends.borrow();
+    assert_eq!(sends.len(), 3);
+    assert!(sends.iter().all(|send| send.client_message_id.is_some() && send.client_message_id == sends[0].client_message_id && send.text == sends[0].text));
+    assert_eq!(*wire.paused.borrow(), [SEND_BACKOFF, SEND_BACKOFF * 2]);
+    assert_eq!(wire.adopted.borrow().len(), 1);
+
+    let gone = Wire { down: 99, ..Wire::naming(&[None]) };
+    assert_eq!(deliver_utterance(&gone, "c1", &agent(), None, None, "Status?", None), Delivered::Failed);
+    assert_eq!(gone.sends.borrow().len(), 1 + SEND_RETRIES as usize);
+}
+
+/// #EDE-69: the agent's turn ends with a card, or nothing: the caller hears
+/// it and the call listens again; its next words are no queue.
+#[test]
+fn a_turn_that_ends_unspoken_listens_again() {
+    let mut rig = Rig::ready();
+    rig.answered();
+    rig.handle(Input::Link { call_id: "c1".into(), event: steer::call_host::CallHostEvent::Ready });
+    rig.handle(Input::Worker(etalk::Event::CallListening { id: "call-1".into() }));
+    rig.advance(Duration::from_millis(VOICE_CALL.constants.min_ring_ms + VOICE_CALL.constants.ring_jitter_ms));
+    rig.handle(Input::Worker(etalk::Event::Said { id: "call-1".into(), text: "Show it".into() }));
+    rig.working.store(true, Ordering::SeqCst);
+    rig.advance(REPLY_POLL);
+    rig.working.store(false, Ordering::SeqCst);
+    rig.advance(REPLY_POLL);
+    rig.link.take();
+    rig.advance(Duration::from_millis(etalk::call::host::TURN_OVER_MS));
+    assert_eq!(rig.link.take(), [r#"event {"t":"replyStarted","text":""}"#, r#"event {"t":"replyFinished"}"#]);
+    rig.handle(Input::Worker(etalk::Event::Said { id: "call-1".into(), text: "Next".into() }));
+    assert_eq!(rig.link.take(), [r#"event {"t":"said","text":"Next"}"#]);
+}
+
+/// #EDE-69: the last agent moved away: its downloads go an hour later, once;
+/// an agent that comes back in time keeps them.
+#[test]
+fn the_downloads_go_after_the_last_agent_left() {
+    let mut rig = Rig::ready();
+    rig.handle(Input::Agents(Vec::new()));
+    rig.advance(FREE_AFTER / 2);
+    rig.handle(Input::Agents(Vec::new()));
+    rig.handle(Input::Agents(vec![agent()]));
+    rig.advance(FREE_AFTER);
+    assert!(!rig.speech.take().contains(&"free".to_string()));
+    rig.handle(Input::Agents(Vec::new()));
+    rig.speech.take();
+    rig.advance(FREE_AFTER - Duration::from_secs(1));
+    assert!(rig.speech.take().is_empty());
+    rig.advance(Duration::from_secs(1));
+    rig.advance(FREE_AFTER);
+    assert_eq!(rig.speech.take(), ["free"]);
 }
 
 /// #EXP-2120: voice-call.json `utteranceCases`: an utterance leaves

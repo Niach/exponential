@@ -374,8 +374,7 @@ struct Cleanup {
     pending: bool,
 }
 
-/// `{data_dir}/voice-device-claims.json`, beside (never inside) `talk/`.
-const CLAIMS_FILE: &str = "voice-device-claims.json";
+use etalk::VOICE_CLAIMS_FILE as CLAIMS_FILE;
 
 impl Cleanup {
     fn load(data_dir: &std::path::Path) -> Self {

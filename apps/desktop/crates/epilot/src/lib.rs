@@ -13,11 +13,13 @@
 //! the switch is the one gate.
 //!
 //! gpui-free: the IDE's banner ("Computer use in progress · Esc to abort")
-//! follows [`set_presence_observer`]; the daemon only logs.
+//! follows [`set_presence_observer`]; a host without one (the daemon) says
+//! it with a system notification ([`notice`], #EDE-69).
 
 mod backend;
 mod host;
 mod keys;
+mod notice;
 mod server;
 mod tools;
 pub mod work_screen;
@@ -212,9 +214,7 @@ fn live() -> Result<&'static Live, String> {
         let host = Arc::new(host::Hosts::default());
         let server = server::serve(host.clone())?;
         log::info!("[computer] serving computer use on {}", server.url());
-        if let Some(presence) = PRESENCE.get() {
-            host.set_presence(presence.clone());
-        }
+        host.set_presence(PRESENCE.get().cloned().unwrap_or_else(notice::presence));
         Ok(Live { server, host })
     })
     .as_ref()
@@ -518,6 +518,14 @@ pub fn turn_started(session_id: &str) {
         live.host.turn_started(session_id);
     }
     backend::turn(session_id, true);
+}
+
+/// #EDE-69: the person's Stop of the turn: the run's call in flight stops
+/// like on Esc; its grant and the hold stay (the next turn works on).
+pub fn turn_cancelled(session_id: &str) {
+    if let Some(Ok(live)) = LIVE.get() {
+        live.host.turn_cancelled(session_id);
+    }
 }
 
 /// #EXP-1514 (D 10): the run's turn ended (the engine's turn signal, not
