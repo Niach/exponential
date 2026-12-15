@@ -6454,8 +6454,8 @@
         "file": "shots/needs-you/android.webp",
         "width": 810,
         "height": 1800,
-        "bytes": 21426,
-        "sha256": "158e4c990a618cd17d77dc34e3986f0223fa0a96b8cc729c13365c834031f2e9"
+        "bytes": 58840,
+        "sha256": "821180bbc0c179926343c9e38e48d25b56774c0cc81a44659abd58a0cf69f8c5"
       },
       "desktop": {
         "file": "shots/needs-you/desktop.webp",
@@ -6468,8 +6468,8 @@
         "file": "shots/needs-you/ios.webp",
         "width": 828,
         "height": 1800,
-        "bytes": 21282,
-        "sha256": "a775806fc08b8964ae128e74ab181835b0093829f8863dd5c9b9f54e7ba59afb"
+        "bytes": 57434,
+        "sha256": "d0990d36d0b04cd3f9c7f6c6160b91a67cedcbcbb805d138e6e9a06f0c042cf4"
       },
       "web": {
         "file": "shots/needs-you/web.webp",
