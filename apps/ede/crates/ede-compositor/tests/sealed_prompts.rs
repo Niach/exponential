@@ -1204,7 +1204,7 @@ fn ask_screen_run(h: &Harness, session: &'static str) -> mpsc::Receiver<(prompt:
     h.with(|ede| ede.newest_conn_as_computer_use());
     let (tx, rx) = mpsc::channel();
     std::thread::spawn(move || {
-        let answer = app.confirm_screen_run(SessionId::new(session).unwrap(), "Book the 9:12 to Graz on the rail site").unwrap();
+        let answer = app.confirm_screen_run(SessionId::new(session).unwrap(), ede_protocol::RunId::new("turn-1").unwrap(), "Book the 9:12 to Graz on the rail site").unwrap();
         let _ = tx.send((answer, app));
     });
     rx
@@ -1246,7 +1246,7 @@ fn the_screen_run_question_is_the_compositors_and_the_persons() {
     tap(&r.h, KEY_ENTER);
     let (said, _asker) = answer.recv_timeout(Duration::from_secs(10)).expect("the person's Tab and Enter never answered");
     assert_eq!(said, prompt::screen_run::Answer::yes());
-    assert!(r.h.with(|ede| ede.screen_run.allows(&SessionId::new("a1b2c3d4-run").unwrap())));
+    assert!(r.h.with(|ede| ede.screen_run.allows(&SessionId::new("a1b2c3d4-run").unwrap(), Some(&ede_protocol::RunId::new("turn-1").unwrap()))));
     wait("the prompt stayed after its answer", || layers(&r.h) == 0);
     r.h.with(|ede| ede.sealed_prompts_tick());
 
@@ -1256,5 +1256,5 @@ fn the_screen_run_question_is_the_compositors_and_the_persons() {
     tap(&r.h, KEY_ESC);
     assert_eq!(answer.recv_timeout(Duration::from_secs(10)).expect("Escape never answered").0, prompt::screen_run::Answer::no("declined"));
     wait("the prompt stayed after Escape", || layers(&r.h) == 0);
-    assert!(!r.h.with(|ede| ede.screen_run.allows(&SessionId::new("e5f6-run").unwrap())));
+    assert!(!r.h.with(|ede| ede.screen_run.allows(&SessionId::new("e5f6-run").unwrap(), Some(&ede_protocol::RunId::new("turn-1").unwrap()))));
 }

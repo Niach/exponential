@@ -329,7 +329,11 @@ impl Ede {
                 tracing::info!(%status, prompt = ?open.prompt, "a sealed prompt ended");
             }
             // Rule 4: both are press prompts; anything but a yes (exit 0).
-            self.prompts.ended(open.asker.clone(), status.is_some_and(|s| s.success()), Instant::now());
+            // #EXP-2804: the screen-use question reports its own end
+            // (only the person's no pauses the seat; `crate::screen_run`).
+            if !matches!(open.asker, Asker::ScreenRun(_)) {
+                self.prompts.ended(open.asker.clone(), status.is_some_and(|s| s.success()), Instant::now());
+            }
             open.child = None;
             let (client, grant) = (open.client.take(), open.grant.take());
             self.end_sealed_prompt(open.conn, grant.as_ref(), client);

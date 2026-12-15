@@ -5533,7 +5533,7 @@ mod diagnostics {
             "exponential-sealed",
             sealed,
             &["let args: Vec<String> = std::env::args().skip(1).collect();", "if args.first().map(String::as_str) != Some(\"secret\") {", "ede_observability::run_crash_monitor_if_requested();", "}"],
-            &["sealed-lock", "sealed-polkit", "sealed-consent", "sealed-share"],
+            &["sealed-lock", "sealed-polkit", "sealed-consent", "sealed-share", "sealed-screen-run"],
         );
         let reporting = sealed.find("ede_observability::init_with(").expect("consent and share report");
         let gate = sealed.find("let _diagnostics = if matches!(mode, \"secret\" | \"lock\" | \"polkit\") {").expect("the password prompts' gate");

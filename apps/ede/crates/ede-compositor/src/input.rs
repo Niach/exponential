@@ -83,7 +83,11 @@ impl Ede {
             | InputEvent::PointerMotion { .. }
             | InputEvent::PointerMotionAbsolute { .. }
             | InputEvent::PointerButton { .. }
-            | InputEvent::PointerAxis { .. } => self.note_activity(),
+            | InputEvent::PointerAxis { .. } => {
+                self.note_activity();
+                // #EXP-2804: a real device's event is the person's presence.
+                self.note_person_input();
+            }
             _ => {}
         }
         match event {
