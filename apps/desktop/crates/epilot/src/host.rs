@@ -892,6 +892,28 @@ impl Hosts {
         }
     }
 
+    /// #EXP-2804: the desktop ended the run's yes on its own (the screen
+    /// locked, it sat idle, a question for another run of the session):
+    /// an ended run, not an error to retry. Nothing is asked again in this
+    /// turn; it was no no of the person's, so no wait is added.
+    fn withdraw_screen(&self, session_id: &str) {
+        let ended = {
+            let mut screens = self.screens.lock().unwrap();
+            let run = screens.entry(session_id.to_string()).or_default();
+            let ended = run.allowed.then(|| run.run.take()).flatten();
+            run.allowed = false;
+            run.on_person = false;
+            run.closed.get_or_insert(Answer::Withdrawn);
+            ended
+        };
+        self.end_parked(session_id);
+        // Its grant and its connection go too (the desktop's yes is gone).
+        if let Some(run) = ended {
+            self.confirm().end(session_id, &run, false);
+        }
+        log::info!("[computer] the desktop ended session {session_id}'s yes for the person's screen");
+    }
+
     /// A no: the session's next question waits, longer each time.
     fn back_off(&self, session_id: &str) {
         let mut backoff = self.backoff.lock().unwrap();
@@ -1079,6 +1101,12 @@ fn stopped_by_tray(reply: &Value) -> bool {
     reply["isError"] == true && reply["content"][0]["text"].as_str().is_some_and(|text| text.contains("stopped by user"))
 }
 
+/// #EXP-2804: the compositor refused a call for want of the run's yes:
+/// the desktop ended it (every such refusal names `confirm_screen_run`).
+fn yes_withdrawn(reply: &Value) -> bool {
+    reply["isError"] == true && reply["content"][0]["text"].as_str().is_some_and(|text| text.contains("(confirm_screen_run)"))
+}
+
 /// #FEED-313: the run's last try at the screen, for its end's words: a
 /// refusal of the screen itself (never a bad argument), or a call that worked.
 fn note_reply(session_id: &str, name: &str, reply: &Value) {
@@ -1120,9 +1148,12 @@ impl ToolHost for Hosts {
                 return refused;
             }
         }
-        let reply = self.host(target).call(session_id, label, name, arguments);
+        let mut reply = self.host(target).call(session_id, label, name, arguments);
         if target == Target::Person && stopped_by_tray(&reply) {
             self.drop_screen(session_id);
+        } else if target == Target::Person && yes_withdrawn(&reply) {
+            self.withdraw_screen(session_id);
+            reply = tools::error(screen_run::WITHDRAWN);
         }
         note_reply(session_id, name, &reply);
         reply
@@ -1948,6 +1979,31 @@ mod tests {
         assert_eq!(text(&hosts.call("s1", "EXP-1", "use_screen", to_person())), screen_run::ENDED_THIS_TURN);
     }
 
+    /// #EXP-2804: the desktop ending a yes itself (a lock, idle, another
+    /// run of the session asking) is an ended run: the next calls go back
+    /// to the space, nothing is asked again in the turn, and no wait is
+    /// added for the next one.
+    #[test]
+    fn a_yes_the_desktop_ended_is_an_ended_run_not_a_retry() {
+        let (hosts, fake) = asked_by(crate::screen_run::tests::FakeConfirm::answering(vec![Answer::Allowed, Answer::Allowed]));
+        let space = hosts.admit_space("s1");
+        hosts.call("s1", "EXP-1", "use_screen", to_person());
+        assert_eq!(hosts.of("s1").unwrap().target, Target::Person);
+        let refused = tools::error("eDE (/run/x.sock): forbidden: the person has not allowed this run to use their screen (confirm_screen_run)");
+        assert!(yes_withdrawn(&refused));
+        assert!(!yes_withdrawn(&tools::error("The person's screen is locked.")));
+        hosts.withdraw_screen("s1");
+        assert_eq!(hosts.of("s1").unwrap().target, space);
+        assert_eq!(fake.ended.lock().unwrap().len(), 1);
+        rested(&hosts);
+        assert_eq!(text(&hosts.call("s1", "EXP-1", "use_screen", to_person())), screen_run::WITHDRAWN);
+        assert_eq!(asked(&fake), 1, "not asked again in the turn");
+        hosts.turn_started("s1");
+        rested(&hosts);
+        hosts.call("s1", "EXP-1", "use_screen", to_person());
+        assert_eq!(asked(&fake), 2, "the next turn asks without a wait");
+    }
+
     /// #EXP-2804: the run's end closes a prompt still waiting (no yes is
     /// kept for it) and ends a yes it had, its grant on the person's
     /// screen included; a stopped turn closes the prompt too. While one
@@ -2028,5 +2084,40 @@ mod tests {
         assert_eq!(asked(&fake), 0);
         hosts.admit_space("s3");
         assert!(text(&hosts.call("s3", "EXP-3", "use_screen", to_person())).contains("could not be asked"), "never the screen without a prompt");
+    }
+
+    /// #EXP-2804 (decided): a turn of a run the person's own account
+    /// started parks its yes at its end, and the chat's next turn asks with
+    /// `continues` (eDE answers it without a prompt only while the person
+    /// is at the machine), outside the host's pause between questions. A
+    /// run an app, a team agent or another session started never carries
+    /// over; Esc or the run's end ends a parked yes for good.
+    #[test]
+    fn the_persons_own_chat_continues_a_parked_yes_on_its_next_turn() {
+        let (hosts, fake) = asked_by(crate::screen_run::tests::FakeConfirm::answering(vec![Answer::Allowed, Answer::Allowed, Answer::Allowed, Answer::Allowed]));
+        hosts.admit("own", Target::Person);
+        crate::set_run_origin("own", "from your account", true);
+        assert!(hosts.person_gate("own", "EXP-1").is_none());
+        hosts.turn_ended("own");
+        let (_, first, _) = fake.asked.lock().unwrap().last().cloned().unwrap();
+        assert_eq!(fake.kept.lock().unwrap().as_slice(), [true], "the turn's grants end, its yes is parked");
+        hosts.turn_started("own");
+        assert!(hosts.person_gate("own", "EXP-1").is_none(), "no pause for a continued yes");
+        assert_eq!(fake.continued.lock().unwrap().last().cloned().unwrap(), Some(first.clone()));
+        let (_, second, _) = fake.asked.lock().unwrap().last().cloned().unwrap();
+        assert_ne!(second, first, "every turn has its own id");
+        ToolHost::end(&hosts, "own");
+        assert_eq!(fake.kept.lock().unwrap().last(), Some(&false), "the run's end ends it for good");
+
+        rested(&hosts);
+        hosts.admit("app", Target::Person);
+        crate::set_run_origin("app", "queued by an app", false);
+        assert!(hosts.person_gate("app", "EXP-2").is_none());
+        hosts.turn_ended("app");
+        assert_eq!(fake.kept.lock().unwrap().last(), Some(&false), "an app's run never parks");
+        hosts.turn_started("app");
+        rested(&hosts);
+        assert!(hosts.person_gate("app", "EXP-2").is_none());
+        assert_eq!(fake.continued.lock().unwrap().last().cloned().unwrap(), None, "it asks anew");
     }
 }

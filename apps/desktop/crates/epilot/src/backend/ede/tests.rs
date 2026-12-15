@@ -1684,6 +1684,9 @@ fn parked_windows_are_not_on_screen() {
         Ok(json!([window("w1", 0, false, false, false), window("w2", 0, true, false, false), window("w3", 1, false, true, false), window("w4", 0, false, false, true)])),
         Ok(json!([{"index": 0, "active": true, "windows": ["w1", "w2", "w4"]}, {"index": 1, "active": false, "windows": ["w3"]}])),
     ]);
+    // A run's list (screen memory's goes over the root connection).
+    let mut ede = ede;
+    ede.run = Some("r1".into());
     let listed: Vec<(u64, bool, bool)> = ede.list_windows().unwrap().into_iter().map(|window| (window.id, window.active, window.fullscreen)).collect();
     assert_eq!(listed, [(2, true, false), (1, false, false)], "top first, the active workspace only");
 }
@@ -1707,6 +1710,9 @@ fn a_space_is_not_the_persons_desk() {
         Ok(json!([{"index": 0, "active": true, "windows": ["w1", "w2"]}])),
         Ok(json!([{"name": "SPACE-1", "x": 0, "y": 0, "width": 1024, "height": 768, "scale": 1.0, "space": "sp1"}, {"name": "DP-1", "x": 0, "y": 0, "width": 1280, "height": 800, "scale": 1.0}])),
     ]);
+    // The person's run (screen memory's list goes over the root connection).
+    let mut ede = ede;
+    ede.run = Some("r1".into());
     assert_eq!(ede.list_windows().unwrap().into_iter().map(|window| window.id).collect::<Vec<_>>(), [1]);
     let displays = ede.displays().unwrap();
     assert_eq!(displays.iter().map(|display| (display.name.as_str(), display.primary)).collect::<Vec<_>>(), [("DP-1", true)]);

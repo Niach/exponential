@@ -38,6 +38,9 @@ pub(crate) enum Answer {
     Later(u64),
     /// Not asked: this turn's access ended (Esc, Stop, no answer).
     Closed,
+    /// Not asked: the desktop ended the yes itself (the screen locked, it
+    /// sat idle, another turn of the session asked): ended, never retried.
+    Withdrawn,
 }
 
 /// Who asks the person ([`Desktop`]; a stand-in in tests).
@@ -100,12 +103,12 @@ pub(crate) fn summary(session: &str, label: &str) -> String {
 /// A run whose start this host does not know.
 pub(crate) const UNKNOWN_ORIGIN: &str = "started by someone this computer cannot name";
 
-/// #EXP-2804: whether the yes carries over to the chat's next turn (the
-/// desktop keeps it parked a short while and answers the next turn's
-/// question without a prompt only while it saw the person's own input:
-/// both windows are eDE's). On until eDE's carry-over ships: every turn
-/// asks.
-pub(crate) const CARRY_OVER: bool = false;
+/// #EXP-2804: whether the yes carries over to the chat's next turn: the
+/// desktop parks it and answers the next turn's question without a prompt
+/// only while the parked yes is young and it saw the person's own keyboard
+/// or pointer just now (both windows are eDE's, `confirm_screen_run`'s
+/// `continues`); otherwise it asks. Decided for Danny's chats.
+pub(crate) const CARRY_OVER: bool = true;
 
 /// #EXP-2804: the scope of a yes, the one policy: a turn's yes may carry
 /// over only for a run the person's own account started; an app's, a team
@@ -131,6 +134,7 @@ pub(crate) fn refusal(answer: &Answer) -> String {
         Answer::Cancelled => crate::host::CANCELLED.to_string(),
         Answer::Unavailable(why) => format!("The person could not be asked for their screen: {why}. Nothing was done."),
         Answer::Closed => ENDED_THIS_TURN.to_string(),
+        Answer::Withdrawn => WITHDRAWN.to_string(),
         Answer::Later(seconds) => format!("The person was asked for their screen too recently. Nothing was done; ask them in the chat, or try again in {seconds} s."),
     }
 }
@@ -139,6 +143,7 @@ pub(crate) fn refusal(answer: &Answer) -> String {
 pub(crate) const DECLINED: &str = "The person did not allow this run on their screen. Nothing was done, and they will not be asked again in this turn: keep to your agent space, or tell them what you need.";
 
 /// After the person's Esc or the tray's Stop, or a prompt nobody answered.
+pub(crate) const WITHDRAWN: &str = "The person's screen is closed to this run for the rest of this turn: their desktop ended the yes (it locked, sat idle, or another turn of this chat asked). Nothing was done; tell them what you need.";
 pub(crate) const ENDED_THIS_TURN: &str = "The person's screen is closed to this run for the rest of this turn (they pressed Esc or Stop, or did not answer). Nothing was done; tell them what you need.";
 
 /// "Agent space only": refused before anything is asked.
@@ -224,6 +229,8 @@ pub(crate) mod tests {
         assert_eq!(summary("origin-unknown", "EXP-1"), format!("EXP-1 · {UNKNOWN_ORIGIN}"));
         set_origin("origin-agent", "queued by a team agent", false);
         assert!(!carries_over("origin-agent") && !carries_over("origin-unknown"), "never for a run the person did not start");
+        set_origin("origin-own", "from your account", true);
+        assert!(carries_over("origin-own"));
         assert_eq!(summary("origin-agent", "Book a table"), "Book a table · queued by a team agent");
         let (a, b) = (run_id(), run_id());
         assert!(a != b && a.len() == 32, "{a}");
