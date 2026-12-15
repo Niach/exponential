@@ -161,6 +161,12 @@ export function resolve(expr: Expr, raw: string): Resolution {
   }
 
   const walk = (e: Expr): Eval => {
+    // #EXP-2784: `X+` is "X or any later version" (smartstring's
+    // `MPL-2.0+`): we elect X itself, the one deny.toml allows.
+    if (e.kind === `id` && e.id.endsWith(`+`)) {
+      const base = idOf({ ...e, id: e.id.slice(0, -1) })
+      return { ids: [base], elections: [base] }
+    }
     if (e.kind === `id`) return { ids: [idOf(e)], elections: [] }
     if (e.kind === `and`) {
       const parts = e.parts.map(walk)

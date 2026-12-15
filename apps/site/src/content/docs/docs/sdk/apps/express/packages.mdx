@@ -12,7 +12,7 @@ A compiled App Express app travels as one JSON document, the **format 7 envelope
 ```jsonc
 {
   "format": "exponential-app", "version": 7,
-  "kind": "app",                                   // app | catalog | component (reserved)
+  "kind": "app",                                   // app | catalog | component (reserved) | provider
   "id": "rechnungen", "packageVersion": "1.0.0",  // ^[a-z][a-z0-9-]{0,63}$, SemVer
   "engine": 1,                                     // the semantics this package was checked against
   "name": "Rechnungen",
@@ -34,6 +34,7 @@ A compiled App Express app travels as one JSON document, the **format 7 envelope
 | `app` | records, fns, invariants, ports, actions, screens, tests | yes |
 | `catalog` | macro-only components and an optional theme ([Catalogs and themes](/docs/sdk/apps/express/catalogs/)) | yes |
 | `component` | signed native or WASM components | **no**: reserved; every engine 1 host refuses it (`kindNotLoadable`) |
+| `provider` | implements a port kind with a sandboxed Rhai script (ops, feeds, the ports the script uses, recorded tests) | **no** in the engine (`kindNotLoadable`); a desktop provider runtime runs it and other devices call it there |
 
 ## Content address and signature
 

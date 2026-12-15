@@ -1,0 +1,50 @@
+{
+  "$comment": "A manifest without appid and one that is not VDF are skipped with a note in the trace; the rest still answers.",
+  "op": "installedGames",
+  "args": {},
+  "files": {
+    "steamRoot": {
+      "steamapps/libraryfolders.vdf": "\"libraryfolders\"\n{\n\t\"0\"\n\t{\n\t\t\"path\"\t\t\"/synthetic/Steam\"\n\t\t\"label\"\t\t\"\"\n\t\t\"contentid\"\t\t\"1111111111111111111\"\n\t\t\"totalsize\"\t\t\"0\"\n\t\t\"apps\"\n\t\t{\n\t\t\t\"10\"\t\t\"1048576\"\n\t\t\t\"20\"\t\t\"2097152\"\n\t\t}\n\t}\n\t\"1\"\n\t{\n\t\t\"path\"\t\t\"/synthetic/SecondLibrary\"\n\t\t\"label\"\t\t\"Games\"\n\t\t\"contentid\"\t\t\"2222222222222222222\"\n\t\t\"totalsize\"\t\t\"500000000000\"\n\t\t\"apps\"\n\t\t{\n\t\t\t\"30\"\t\t\"3145728\"\n\t\t}\n\t}\n}\n",
+      "steamapps/appmanifest_10.acf": "\"AppState\"\n{\n\t\"appid\"\t\t\"10\"\n\t\"Universe\"\t\t\"1\"\n\t\"name\"\t\t\"Alpha Quest\"\n\t\"StateFlags\"\t\t\"4\"\n\t\"installdir\"\t\t\"AlphaQuest\"\n\t\"SizeOnDisk\"\t\t\"1048576\"\n\t\"BytesToDownload\"\t\t\"1048576\"\n\t\"BytesDownloaded\"\t\t\"1048576\"\n\t\"UserConfig\"\n\t{\n\t\t\"language\"\t\t\"english\"\n\t}\n}\n",
+      "steamapps/appmanifest_11.acf": "\"AppState\"\n{\n\t\"name\"\t\t\"No Id\"\n}\n",
+      "steamapps/appmanifest_12.acf": "\"AppState\" { \"appid\" ",
+      "steamapps/appmanifest_13.acf": "\"AppState\"\n{\n\t\"appid\"\t\t\"x13\"\n\t\"Universe\"\t\t\"1\"\n\t\"name\"\t\t\"Odd Id\"\n\t\"StateFlags\"\t\t\"4\"\n\t\"installdir\"\t\t\"OddId\"\n\t\"SizeOnDisk\"\t\t\"1\"\n\t\"BytesToDownload\"\t\t\"1\"\n\t\"BytesDownloaded\"\t\t\"1\"\n\t\"UserConfig\"\n\t{\n\t\t\"language\"\t\t\"english\"\n\t}\n}\n"
+    }
+  },
+  "expect": {
+    "ok": [
+      {
+        "appId": 10,
+        "name": "Alpha Quest",
+        "library": "/synthetic/Steam",
+        "state": "installed",
+        "sizeOnDisk": 1048576,
+        "bytesDownloaded": 1048576,
+        "bytesToDownload": 1048576
+      },
+      {
+        "appId": 20,
+        "name": null,
+        "library": "/synthetic/Steam",
+        "state": "unknown",
+        "sizeOnDisk": 2097152,
+        "bytesDownloaded": null,
+        "bytesToDownload": null
+      },
+      {
+        "appId": 30,
+        "name": null,
+        "library": "Games",
+        "state": "unknown",
+        "sizeOnDisk": 3145728,
+        "bytesDownloaded": null,
+        "bytesToDownload": null
+      }
+    ],
+    "logs": [
+      "skipped steamapps/appmanifest_11.acf",
+      "skipped steamapps/appmanifest_12.acf",
+      "skipped steamapps/appmanifest_13.acf"
+    ]
+  }
+}

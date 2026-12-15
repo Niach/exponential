@@ -1,0 +1,43 @@
+[package]
+name = "eengine-provider"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+description = "EXP-2784: the runtime of the format 7 `provider` kind (packages/eengine/fixtures/express-provider.json): loading and verifying a provider package, the sandboxed Rhai worker (one process per call over stdio JSON-RPC, no file system, network, environment or clock, hard limits), the host ports v1 (files, net, secret, open, log) behind traits, one call at a time per instance with a step trace, recorded tests, and the ops as MCP tools through emcp. gpui-free; the GUI wrapper's `ui` port lives in epilot-wrap."
+repository = "https://github.com/Niach/exponential"
+publish = false
+
+# THE RULE: no gpui, no Exponential app crate (api, domain, coding, ui, app),
+# nothing Linux-only: this builds on Linux, macOS and Windows, and easy-bizz
+# consumes it by tag for its intake extensions.
+[dependencies]
+# The format 7 envelope (the checks, the content address, the asset hashes,
+# the signature) is eui-core's `host::package7`, reused, never copied.
+eui-core = { path = "../eui-core", default-features = false }
+# The interface's types are format 7's (Ty, parse_port_kinds, from_json).
+eengine-core = { path = "../eengine-core" }
+# EXP-2784: the script language (app-wrappers.md 6), pure Rust, MIT OR
+# Apache-2.0. Default features off: `no_time` (the worker has no clock),
+# `no_module` (no `import`), `no_float` (format 7 has no floats; a JSON
+# fraction reaches a script as its text), `metadata` (the function list the
+# host-api.json test compares). Never `unchecked`: the limits need the checks.
+rhai = { version = "1.27", default-features = false, features = ["std", "no_time", "no_module", "no_float", "metadata"] }
+serde = { workspace = true }
+serde_json = { workspace = true }
+# The net port parses and rebuilds URLs (the version already in the tree).
+url = "2.5"
+# Ed25519 for the envelope's signature (the tree's one crypto provider).
+ring = "0.17"
+# The ops as MCP tools (`mcp` feature): emcp's ToolProvider.
+emcp = { path = "../emcp", optional = true }
+
+[features]
+default = ["mcp"]
+mcp = ["dep:emcp"]
+
+[dev-dependencies]
+tempfile = "3"
+
+[[bin]]
+name = "eengine-provider-worker"
+path = "src/bin/worker.rs"

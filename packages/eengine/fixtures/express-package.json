@@ -1,12 +1,13 @@
 {
-  "$comment": "VAPP-311 (epic VAPP-310, docs/spec/apps.md Part I A3 + A4): THE FORMAT 7 PACKAGE: one envelope for every kind, the IR of an `app` body as a JSON Schema (`schema`, draft 2020-12), and the load refusals of the envelope (`envelopeCases`). THE ENVELOPE: `format` is exactly \"exponential-app\" and `version` exactly 7 (any other = `format` / `version`; a host reads exactly 7 after the flag day, VAPP-315). `kind` is `app` | `catalog` | `component`; `component` is RESERVED: signed native/WASM components exist only once reviewed natives do, so every engine 1 host refuses it (`kindNotLoadable`). There is no `pack` kind (country packs are erechner's own ports). `id` matches `idPattern`, `packageVersion` is SemVer, `engine` is the stdlib/semantics version the package was checked against (a host refuses an `engine` above its own: `engine`). `requires` names port kinds the host profile must offer (a missing one = `missingPortKind`, detail = the kind). `uses` pins dependencies by content hash: `{kind: app|catalog, id, major, hash}`; an `app` use must be wired by an `app` port of the same id (express-check.json `portCases`). `assets` are signed files the package ships (templates like `invoice.typ`, `mail.txt`): `{path, mime, size, hash}`, paths unique, relative, no `..` (`assetPath`). CONTENT ADDRESS: `hash` = \"blake3:\" + hex(blake3(\"exp.package.v1\" || JCS(envelope without `hash` and `signature`))) (RFC 8785); `signature` = Ed25519 over the 32 hash bytes, `{alg: \"ed25519\", key, sig}` base64url; the byte-level signing vectors and the format 6 -> 7 converter are VAPP-315's fixture. Unsigned packages load only where the host allows unsigned (dev builds). THE ORDER OF REFUSALS (the first wins): format, version, kind (unknown = `kind`), kindNotLoadable, engine, id, packageVersion, assetPath, missingPortKind, then the body (`schema` violations = `ir` with the JSON pointer; then express-check.json). A `catalog` body is `{components, theme?}` and belongs to VAPP-316; engine 1 only checks it is an object.",
+  "$comment": "VAPP-311 (epic VAPP-310, docs/spec/apps.md Part I A3 + A4): THE FORMAT 7 PACKAGE: one envelope for every kind, the IR of an `app` body as a JSON Schema (`schema`, draft 2020-12), and the load refusals of the envelope (`envelopeCases`). THE ENVELOPE: `format` is exactly \"exponential-app\" and `version` exactly 7 (any other = `format` / `version`; a host reads exactly 7 after the flag day, VAPP-315). `kind` is `app` | `catalog` | `component` | `provider`; `component` is RESERVED: signed native/WASM components exist only once reviewed natives do, so every engine 1 host refuses it (`kindNotLoadable`). `provider` (EXP-2784) IMPLEMENTS a port kind with a sandboxed Rhai script; its body is express-provider.json's. The pure engine never runs one: eengine-core, the SDK readers (TS `checkEnvelope`, Rust `check_package_envelope`) and every replaying platform refuse it exactly like `component` (`kindNotLoadable`); a desktop provider runtime (apps/desktop/crates/eengine-provider) loads it, with every other envelope rule unchanged. Phones and the web never run one; they call one that runs on a desktop device. There is no `pack` kind (country packs are erechner's own ports). `id` matches `idPattern`, `packageVersion` is SemVer, `engine` is the stdlib/semantics version the package was checked against (a host refuses an `engine` above its own: `engine`). `requires` names port kinds the host profile must offer (a missing one = `missingPortKind`, detail = the kind). `uses` pins dependencies by content hash: `{kind: app|catalog, id, major, hash}`; an `app` use must be wired by an `app` port of the same id (express-check.json `portCases`). `assets` are signed files the package ships (templates like `invoice.typ`, `mail.txt`): `{path, mime, size, hash}`, paths unique, relative, no `..` (`assetPath`). CONTENT ADDRESS: `hash` = \"blake3:\" + hex(blake3(\"exp.package.v1\" || JCS(envelope without `hash` and `signature`))) (RFC 8785); `signature` = Ed25519 over the 32 hash bytes, `{alg: \"ed25519\", key, sig}` base64url; the byte-level signing vectors and the format 6 -> 7 converter are VAPP-315's fixture. Unsigned packages load only where the host allows unsigned (dev builds). THE ORDER OF REFUSALS (the first wins): format, version, kind (unknown = `kind`), kindNotLoadable, engine, id, packageVersion, assetPath, missingPortKind, then the body (`schema` violations = `ir` with the JSON pointer; then express-check.json). A `catalog` body is `{components, theme?}` and belongs to VAPP-316; engine 1 only checks it is an object.",
   "engine": 1,
   "idPattern": "^[a-z][a-z0-9-]{0,63}$",
   "hashPattern": "^blake3:[0-9a-f]{64}$",
   "kinds": {
     "app": { "loadable": true },
     "catalog": { "loadable": true },
-    "component": { "loadable": false, "refusal": "kindNotLoadable" }
+    "component": { "loadable": false, "refusal": "kindNotLoadable" },
+    "provider": { "loadable": false, "refusal": "kindNotLoadable", "runsOn": "a desktop provider runtime (express-provider.json)" }
   },
   "builtinPortKinds": ["seq", "app", "ui"],
   "schema": {
@@ -18,7 +19,7 @@
     "properties": {
       "format": { "const": "exponential-app" },
       "version": { "const": 7 },
-      "kind": { "enum": ["app", "catalog", "component"] },
+      "kind": { "enum": ["app", "catalog", "component", "provider"] },
       "id": { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,63}$" },
       "packageVersion": { "type": "string", "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?$" },
       "engine": { "type": "integer", "minimum": 1 },
@@ -371,6 +372,11 @@
     {
       "id": "component-reserved",
       "package": { "format": "exponential-app", "version": 7, "kind": "component", "id": "native-view", "packageVersion": "1.0.0", "engine": 1, "name": "Native", "body": {} },
+      "expect": { "refused": "kindNotLoadable" }
+    },
+    {
+      "id": "provider-not-run-by-the-engine",
+      "package": { "format": "exponential-app", "version": 7, "kind": "provider", "id": "steam", "packageVersion": "0.1.0", "engine": 1, "name": "Steam", "body": { "interface": { "kind": "steam", "ops": {} }, "runtime": "rhai", "entry": "main.rhai" } },
       "expect": { "refused": "kindNotLoadable" }
     },
     {

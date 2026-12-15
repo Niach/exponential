@@ -1,0 +1,309 @@
+{
+  "format": "exponential-app",
+  "version": 7,
+  "kind": "provider",
+  "id": "steam",
+  "packageVersion": "0.1.0",
+  "engine": 1,
+  "name": "Steam",
+  "description": "Steam through its own routes: installed games from the client's files, owned games, friends and recent play from the Web API, install and launch through steam:// links. Read-only except those two; no client automation.",
+  "assets": [
+    {
+      "path": "main.rhai",
+      "mime": "text/plain",
+      "size": 8115,
+      "hash": "blake3:a0bb5a90f168adeb3461da86ab9db4261aeef3cfda847ea3df1663a8f409c088"
+    },
+    {
+      "path": "tests/installed.json",
+      "mime": "application/json",
+      "size": 2338,
+      "hash": "blake3:44b0e8aee8bbb8e67a1a9300e23c2a146ddc3eaddca6f6c872571269b6c05e2c"
+    },
+    {
+      "path": "tests/installed-skips-bad.json",
+      "mime": "application/json",
+      "size": 2500,
+      "hash": "blake3:da7032ff3cc157423ec5c86d60a6fb63e71be9573016c6ae748a22d4b2de7bec"
+    },
+    {
+      "path": "tests/owned.json",
+      "mime": "application/json",
+      "size": 1772,
+      "hash": "blake3:63629a697358244120e6e609b2efbf0b1b296a4f72882ff1d01576b1cfc9a8b3"
+    },
+    {
+      "path": "tests/owned-paid-only.json",
+      "mime": "application/json",
+      "size": 915,
+      "hash": "blake3:fad03c5650acadd43bc59006eeffef96e5c7a4b66faa04d1440b041b4b423e07"
+    },
+    {
+      "path": "tests/friends.json",
+      "mime": "application/json",
+      "size": 2821,
+      "hash": "blake3:e44a208a8342f553ea0ea230c82041f613e5f3a63d154515ad3ccd00859a9c78"
+    },
+    {
+      "path": "tests/friends-private-profile.json",
+      "mime": "application/json",
+      "size": 964,
+      "hash": "blake3:6888bfda9957b6840be8eb0227b14fedd76cd47729681474809f19be4db97e6d"
+    },
+    {
+      "path": "tests/recent.json",
+      "mime": "application/json",
+      "size": 1282,
+      "hash": "blake3:ec96df21144ea3f18bb6477fa3a9f54e0686b5a581c682f4a6cf2986ccca37b8"
+    },
+    {
+      "path": "tests/install.json",
+      "mime": "application/json",
+      "size": 141,
+      "hash": "blake3:73f6799a1b1e4a7dd3c4f61d97b8cf5367e87652227a0ea878dbf8dd44771273"
+    },
+    {
+      "path": "tests/launch.json",
+      "mime": "application/json",
+      "size": 142,
+      "hash": "blake3:de3068006960d211500e6a02d653e9c0b9a5443e1c91f63fc593a3b5d0180808"
+    },
+    {
+      "path": "tests/launch-bad-id.json",
+      "mime": "application/json",
+      "size": 129,
+      "hash": "blake3:86cd18bacc026b38272b06279ef461dce21bd6ead52b8b0e9c5c5911cb21aea7"
+    }
+  ],
+  "body": {
+    "interface": {
+      "kind": "steam",
+      "ops": {
+        "installedGames": {
+          "class": "read",
+          "description": "The games installed in this computer's Steam libraries: app id, name, library, state, size and download progress (from the client's own files).",
+          "params": [],
+          "result": "List<InstalledGame>",
+          "maxItems": 20000
+        },
+        "ownedGames": {
+          "class": "read",
+          "description": "The games the signed-in account owns, with play time (Steam Web API).",
+          "params": [
+            {
+              "name": "includeFree",
+              "type": "Bool",
+              "default": true,
+              "description": "include played free-to-play games"
+            }
+          ],
+          "result": "List<OwnedGame>",
+          "maxItems": 20000
+        },
+        "friends": {
+          "class": "read",
+          "description": "The account's friends with their names (Steam Web API).",
+          "params": [],
+          "result": "List<Friend>",
+          "maxItems": 2000,
+          "source": [
+            "untrusted:steam",
+            "pii"
+          ]
+        },
+        "recentlyPlayed": {
+          "class": "read",
+          "description": "The games played in the last two weeks (Steam Web API).",
+          "params": [
+            {
+              "name": "count",
+              "type": "Int",
+              "default": 10,
+              "description": "1 to 100"
+            }
+          ],
+          "result": "List<RecentGame>",
+          "maxItems": 100
+        },
+        "install": {
+          "class": "effect",
+          "description": "Ask the Steam client to install a game (steam://install; the client shows its own dialog).",
+          "params": [
+            {
+              "name": "appId",
+              "type": "Int"
+            }
+          ],
+          "result": null
+        },
+        "launch": {
+          "class": "effect",
+          "description": "Ask the Steam client to start a game (steam://rungameid).",
+          "params": [
+            {
+              "name": "appId",
+              "type": "Int"
+            }
+          ],
+          "result": null
+        }
+      },
+      "types": {
+        "InstalledGame": {
+          "fields": {
+            "appId": {
+              "type": "Int"
+            },
+            "name": {
+              "type": "Text?"
+            },
+            "library": {
+              "type": "Text"
+            },
+            "state": {
+              "type": "enum(installed,updating,paused,updateRequired,other,unknown)"
+            },
+            "sizeOnDisk": {
+              "type": "Int"
+            },
+            "bytesDownloaded": {
+              "type": "Int?"
+            },
+            "bytesToDownload": {
+              "type": "Int?"
+            }
+          }
+        },
+        "OwnedGame": {
+          "fields": {
+            "appId": {
+              "type": "Int"
+            },
+            "name": {
+              "type": "Text"
+            },
+            "playtimeMinutes": {
+              "type": "Int"
+            },
+            "playtimeTwoWeeksMinutes": {
+              "type": "Int?"
+            },
+            "lastPlayed": {
+              "type": "DateTime?"
+            }
+          }
+        },
+        "Friend": {
+          "fields": {
+            "steamId": {
+              "type": "Text"
+            },
+            "name": {
+              "type": "Text?"
+            },
+            "profileUrl": {
+              "type": "Text?"
+            },
+            "friendSince": {
+              "type": "DateTime?"
+            }
+          }
+        },
+        "RecentGame": {
+          "fields": {
+            "appId": {
+              "type": "Int"
+            },
+            "name": {
+              "type": "Text"
+            },
+            "playtimeTwoWeeksMinutes": {
+              "type": "Int"
+            },
+            "playtimeMinutes": {
+              "type": "Int"
+            }
+          }
+        }
+      }
+    },
+    "feeds": {
+      "installed": {
+        "op": "installedGames",
+        "change": {
+          "poll": 60
+        }
+      },
+      "recent": {
+        "op": "recentlyPlayed",
+        "change": {
+          "poll": 900
+        }
+      }
+    },
+    "runtime": "rhai",
+    "entry": "main.rhai",
+    "ports": {
+      "library": {
+        "kind": "files",
+        "why": "Read which games are installed and which account signed in, from Steam's own files.",
+        "group": "normal",
+        "scope": {
+          "slot": "steamRoot"
+        }
+      },
+      "api": {
+        "kind": "net",
+        "why": "Ask Steam's Web API for your games, friends and recent play.",
+        "group": "normal",
+        "scope": {
+          "origins": [
+            "https://api.steampowered.com"
+          ]
+        }
+      },
+      "apiKey": {
+        "kind": "secret",
+        "why": "Your Steam Web API key, sent only to api.steampowered.com.",
+        "group": "secret",
+        "scope": {
+          "slot": "steamApiKey",
+          "origins": [
+            "https://api.steampowered.com"
+          ],
+          "in": [
+            "query:key"
+          ],
+          "paths": [
+            "/IPlayerService/",
+            "/ISteamUser/"
+          ]
+        }
+      },
+      "client": {
+        "kind": "open",
+        "why": "Start an install or a game in the Steam client.",
+        "group": "launch",
+        "scope": {
+          "templates": [
+            "steam://install/{int}",
+            "steam://rungameid/{int}"
+          ]
+        }
+      }
+    },
+    "tests": [
+      "tests/installed.json",
+      "tests/installed-skips-bad.json",
+      "tests/owned.json",
+      "tests/owned-paid-only.json",
+      "tests/friends.json",
+      "tests/friends-private-profile.json",
+      "tests/recent.json",
+      "tests/install.json",
+      "tests/launch.json",
+      "tests/launch-bad-id.json"
+    ]
+  },
+  "hash": "blake3:c069d74c836c96fa42703d534170045f8fc4d605e6faf839971e9b64be3a4c15"
+}

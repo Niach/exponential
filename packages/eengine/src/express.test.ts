@@ -59,10 +59,11 @@ describe(`express fixtures`, () => {
     }
   })
 
-  test(`the component kind is reserved and there is no pack kind`, () => {
+  test(`the component kind is reserved, a provider runs outside the engine, and there is no pack kind`, () => {
     expect(pkg.kinds.component.loadable).toBe(false)
-    expect(Object.keys(pkg.kinds).sort()).toEqual([`app`, `catalog`, `component`])
-    expect(pkg.schema.properties.kind.enum).toEqual([`app`, `catalog`, `component`])
+    expect(pkg.kinds.provider.loadable).toBe(false)
+    expect(Object.keys(pkg.kinds).sort()).toEqual([`app`, `catalog`, `component`, `provider`])
+    expect(pkg.schema.properties.kind.enum).toEqual([`app`, `catalog`, `component`, `provider`])
   })
 
   test(`only seq, app and ui (VAPP-315) are built-in port kinds; test kinds stay test kinds`, () => {
