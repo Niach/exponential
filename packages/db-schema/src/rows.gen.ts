@@ -910,6 +910,7 @@ export const teamsColumns = {
   iconUrl: z.string().nullable(),
   compTier: z.string().nullable(),
   storageBonusGb: z.number().min(-2147483648).max(2147483647).int(),
+  storageWarnedPct: z.number().min(-32768).max(32767).int(),
   prOpenedStatusId: z.string().uuid().nullable(),
   prOpenedAutomation: z.boolean(),
   prMergedStatusId: z.string().uuid().nullable(),

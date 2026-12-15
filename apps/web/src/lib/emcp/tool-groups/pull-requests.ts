@@ -17,6 +17,7 @@ import { err, ok } from "../helpers"
 import { ALWAYS_LOAD_META } from "../always-load"
 import { trainEdge } from "@/lib/merge-train/edge"
 import { missingPicturesMessage } from "@/lib/pr-ui-guard"
+import { storageWarningNote } from "@/lib/billing"
 import { assertBoardGranted, assertTeamFullyGranted } from "../scope"
 import { isRecord, READ_ONLY, resolveIssueId, strictInput, uuidString } from "./shared"
 import type { ToolScope } from "./scope"
@@ -104,6 +105,19 @@ export function registerPullRequestTools(scope: ToolScope) {
     return row?.slug ? `~/repos/${row.slug}/pulls/${row.number}` : null
   }
 
+  /** #EXP-2785: past 80 % of the team's storage, the session that pushed
+   *  reads it before the next push is refused. */
+  async function storageNote(pullRequestId: string): Promise<{ storage?: string }> {
+    // Never fails the op.
+    try {
+      const [row] = await db.select({ teamId: pullRequests.teamId }).from(pullRequests).where(eq(pullRequests.id, pullRequestId)).limit(1)
+      const note = row ? await storageWarningNote(row.teamId) : null
+      return note ? { storage: note } : {}
+    } catch {
+      return {}
+    }
+  }
+
   const prRef = (pr: { id: string; number: number; url: string }) => ({
     pullRequestId: pr.id,
     number: pr.number,
@@ -180,7 +194,7 @@ export function registerPullRequestTools(scope: ToolScope) {
           : {}
         // #EXP-2631: a UI diff without its pictures opens; the train holds it.
         const pictureNote = missingPictures ? { warning: missingPicturesMessage(missingPictures) } : {}
-        return ok({ ...opened, link: await prLink(result.pullRequestId), ...stackNote, ...pictureNote, checks: await prChecks(result.pullRequestId) })
+        return ok({ ...opened, link: await prLink(result.pullRequestId), ...stackNote, ...pictureNote, ...(await storageNote(result.pullRequestId)), checks: await prChecks(result.pullRequestId) })
       } catch (e) {
         return err(e)
       }

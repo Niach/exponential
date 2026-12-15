@@ -2,6 +2,7 @@ import { useEffect, useState } from "react"
 import { trpc } from "@/lib/trpc-client"
 import { getRuntimeConfig } from "@/lib/runtime-config"
 import type { PlanTier } from "@/lib/billing"
+import type { StorageBreakdown } from "@/lib/storage-usage"
 
 // EXP-2256: nothing is sold. `billing.teamPlan` is the team's limits and
 // usage: on the cloud `free` (500 MB storage plus any extra GB an admin granted, 25,000 app records, everything
@@ -20,6 +21,8 @@ export type BillingPlan = {
     storageMb: number
     widgetConfigs: number
     widgetSubmissionsLastHour: number
+    /** #EXP-2785: absent from a server older than the breakdown. */
+    storage?: StorageBreakdown
   }
 }
 
