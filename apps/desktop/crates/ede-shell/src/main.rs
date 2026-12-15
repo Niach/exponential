@@ -959,7 +959,10 @@ impl HostPlugin for Host {
                     let v = s.display_layout.json();
                     s.feed.set("/display/layout", v);
                     drop(s);
-                    refresh(&shell, cx);
+                    // Deferred: this runs inside the Settings view's own
+                    // update, where feeding it again is refused (and the
+                    // change would count as pushed).
+                    cx.defer(move |cx| refresh(&shell, cx));
                 }
             }
             "ede_config" => {

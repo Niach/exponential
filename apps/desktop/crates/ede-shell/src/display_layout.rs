@@ -312,7 +312,7 @@ impl Layout {
             let (x, y, w, h) = (f.ox + s.x as f64 * f.scale, f.oy + s.y as f64 * f.scale, s.width as f64 * f.scale, s.height as f64 * f.scale);
             let (x, y, w, h) = (x + 2.0, y + 2.0, (w - 4.0).max(1.0), (h - 4.0).max(1.0));
             shapes.push(json!({"type": "group", "shapes": [
-                {"type": "rect", "position": [x, y], "size": [w, h], "radius": 8},
+                {"type": "rect", "position": [x + w / 2.0, y + h / 2.0], "size": [w, h], "radius": 8},
                 {"type": "fill", "color": if selected { "$color.secondary" } else { "$color.muted" }},
                 {"type": "stroke", "color": if selected { "$color.ring" } else { "$color.border" }, "width": if selected { 2 } else { 1 }},
             ]}));
@@ -386,6 +386,13 @@ mod tests {
         props.insert("shapes".into(), doc["shapes"].clone());
         if let Err(e) = eui_gpui::canvas::CanvasPlayer::compile(&props) {
             panic!("canvas refused: {e}");
+        }
+        // A rect's `position` is its centre: every screen lies inside the
+        // drawing.
+        for g in doc["shapes"].as_array().unwrap().iter().filter(|s| s["type"] == "group") {
+            let r = &g["shapes"][0];
+            let (cx, cy, w, h) = (r["position"][0].as_f64().unwrap(), r["position"][1].as_f64().unwrap(), r["size"][0].as_f64().unwrap(), r["size"][1].as_f64().unwrap());
+            assert!(cx - w / 2.0 >= 0.0 && cy - h / 2.0 >= 0.0 && cx + w / 2.0 <= CANVAS[0] && cy + h / 2.0 <= CANVAS[1], "{r}");
         }
     }
 
