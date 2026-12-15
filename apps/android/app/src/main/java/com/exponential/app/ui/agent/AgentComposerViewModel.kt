@@ -150,8 +150,6 @@ internal fun agentForwardInput(
     attachmentIds: List<String>,
     issueIds: List<String>?,
     identifierOf: Map<String, String>,
-    /** #EXP-1715: the Assistant's Teams pick wire ([SessionsSendInput.scope]); null = not the Assistant. */
-    scopeTeamIds: kotlinx.serialization.json.JsonElement? = null,
     /** #FEED-316: the turn's Computer use key; null = omitted. */
     computerUse: Boolean? = null,
 ): SessionsSendInput = SessionsSendInput.toAgent(
@@ -159,7 +157,6 @@ internal fun agentForwardInput(
     text = SessionBrief.agentForwardText(text.orEmpty(), issueIds.orEmpty().mapNotNull(identifierOf::get)),
     attachmentIds = attachmentIds,
     issueIds = issueIds,
-    scopeTeamIds = scopeTeamIds,
     computerUse = computerUse,
 )
 
@@ -397,10 +394,8 @@ class AgentComposerViewModel @Inject constructor(
         }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
-    // ── #EXP-1715: the Assistant's Teams pick (composer-menu.json `teamsPick`)
-    private val _teamsPick = MutableStateFlow<List<String>?>(null)
-    /** The pick while the recipient is the viewer's Assistant; null = every team. */
-    val teamsPick: StateFlow<List<String>?> = _teamsPick
+    // #EXP-2782: the Assistant has no Teams pick (composer-menu.json
+    // `teamsPick`): it always reads every team and sends no scopeTeamIds.
 
     /** #EXP-2094: whether the agent row picks the viewer's OWN Assistant
      *  (role assistant, owner = me). */
@@ -417,8 +412,8 @@ class AgentComposerViewModel @Inject constructor(
 
     /** #EXP-2079/#EXP-2094 (agent-settings.json `assistant.chatTeams`): the
      *  teams the `#` issues, `@` members, `/` prompts and the "+" issue search
-     *  read. Addressed to my Assistant: the chat teams with no own team (the
-     *  Teams pick ∩ the synced teams, else all of them). Else [teamId], unless
+     *  read. Addressed to my Assistant: every synced team (#EXP-2782: no
+     *  Teams pick). Else [teamId], unless
      *  that is the unsynced personal team (a start into the global
      *  Assistant's chat), then that chat root's turn teams. Uploads/starts
      *  keep [teamId]. */
@@ -427,7 +422,7 @@ class AgentComposerViewModel @Inject constructor(
             dbFlow,
             toMyAssistant,
             teamId,
-            _teamsPick,
+            flowOf(null),
             (routeSubject { savedStateHandle.get<String>(it) } as? com.exponential.app.data.RouteSubject.Chat)?.let { chat ->
                 dbFlow.scopedQuery<List<String>?>(null) { db -> db.sessionDao().observeById(chat.id).map { it?.scopeTeamIdList } }
             } ?: flowOf(null),
@@ -652,10 +647,10 @@ class AgentComposerViewModel @Inject constructor(
         touchNew()
     }
 
-    /** The team filter (null = All teams): the Assistant's Teams pick and a plain chat's teams. */
+    /** The team filter (null = All teams): a plain chat's teams and the
+     *  issue tab's team options; #EXP-2782: never the Assistant's scope. */
     fun setTeamFilter(next: List<String>?, touch: Boolean = true) {
         _teamFilter.value = next
-        _teamsPick.value = next
         _plainPick.value = next
         if (touch) touchNew()
     }
@@ -999,11 +994,9 @@ class AgentComposerViewModel @Inject constructor(
             _subject.value = ComposerSubject.Issues(seed.effectiveIssueIds.distinct())
         }
         seed.deviceId?.let { id -> _launch.value = _launch.value.copy(requestedDeviceId = id) }
-        // #EXP-2109: a team's New › Chat, whoever the message goes to.
-        seed.teamId?.let { id ->
-            _teamsPick.value = listOf(id)
-            _plainPick.value = listOf(id)
-        }
+        // #EXP-2109: a team's New › Chat seeds a plain chat's team; #EXP-2782:
+        // never an Assistant scope (no active-team default).
+        seed.teamId?.let { id -> _plainPick.value = listOf(id) }
         val text = seed.text
         if (!text.isNullOrEmpty() && _draft.value.isBlank()) _draft.value = text
     }
@@ -1034,12 +1027,7 @@ class AgentComposerViewModel @Inject constructor(
     }
 
     // ── S-3: the agent row's pick (the recipient) ───────────────────────────
-    // (`_recipient` / `_teamsPick` are declared above [chatTeamIds], which
-    // reads them at init.)
-
-    fun setTeamsPick(next: List<String>?) {
-        _teamsPick.value = next
-    }
+    // (`_recipient` is declared above [chatTeamIds], which reads it at init.)
 
     /** The viewer's member teams, the pick's rows. */
     val pickTeams: StateFlow<List<PickTeam>> = memberTeams
@@ -1496,7 +1484,6 @@ class AgentComposerViewModel @Inject constructor(
         val subject = _subject.value
         val sentDraft = draftBinding.bound
         val me = auth.userId.value
-        val teamsPicked = _teamsPick.value
         val computerUse = agentComputerUsePick.sendKey()
         // #EXP-2696: the Assistant tab's model pick rides the turn.
         val agentModel = _agentModel.value?.takeIf { it.isNotEmpty() }
@@ -1504,9 +1491,9 @@ class AgentComposerViewModel @Inject constructor(
         store.launchDetached {
             _sending.value = true
             try {
-                // #EXP-1715: the viewer's Assistant carries the turn's teams
-                // (null = every team) and, #EXP-1714, takes the files into its
-                // own (personal) team, where its chat claims them.
+                // #EXP-1714: the viewer's Assistant takes the files into its
+                // own (personal) team, where its chat claims them (#EXP-2782:
+                // its turn carries no teams; it works in every team).
                 val agent = holder.database(forAccountId = accountId).agentDefinitionDao().observeById(agentId).first()
                 val assistant = agent != null && agent.isAssistant && agent.ownerId == me
                 val teamId = if (assistant) agent!!.teamId.ifEmpty { composerTeamId } else composerTeamId
@@ -1533,7 +1520,6 @@ class AgentComposerViewModel @Inject constructor(
                         attachmentIds = sent.mapNotNull { it.uploadedId },
                         issueIds = issueIds,
                         identifierOf = forwarded.associate { it.id to it.identifier },
-                        scopeTeamIds = if (assistant) SessionsSendInput.scope(teamsPicked) else null,
                         computerUse = computerUse,
                     ).copy(model = agentModel, effort = agentEffort),
                 ) != null

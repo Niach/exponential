@@ -159,32 +159,7 @@ class AgentConversationViewModel @Inject constructor(
         super.onCleared()
     }
 
-    // ── #EXP-1715 (composer-menu.json `teamsPick`): the Assistant's Teams pick
-    private val _teamsPick = MutableStateFlow<List<String>?>(null)
-
-    fun setTeamsPick(next: List<String>?) {
-        _teamsPick.value = next
-    }
-
-    /** The pick's rows + value while the agent is the viewer's Assistant;
-     *  null for any other agent. No conversation yet = every team. */
-    val teamsPick: StateFlow<com.exponential.app.ui.session.AgentSessionViewModel.TeamsPickState?> = combine(
-        agent,
-        auth.userId,
-        dbFlow.scopedQuery(emptyList<com.exponential.app.data.db.TeamEntity>()) { it.teamDao().observeAll() },
-        _teamsPick,
-    ) { row, me, teams, picked ->
-        if (row != null && row.isAssistant && row.ownerId == me) {
-            com.exponential.app.ui.session.AgentSessionViewModel.TeamsPickState(
-                com.exponential.app.ui.agent.pickTeams(teams),
-                picked,
-                // #EXP-2321: `Only this team` = the screen's (the Assistant's) team.
-                current = row.teamId,
-            )
-        } else {
-            null
-        }
-    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+    // #EXP-2782: the Assistant has no Teams pick (always every team).
 
     // ── #EXP-1793 (composer-menu.json `mcpPick`): the agent chat's MCP servers ›
 
@@ -382,14 +357,11 @@ class AgentConversationViewModel @Inject constructor(
                     sent.uploadedImageIds(),
                     sent.uploadedSteerFiles(),
                 ).orEmpty()
-                // #EXP-1715: the viewer's Assistant gets the turn's teams.
-                val assistant = agent.value?.let { it.isAssistant && it.ownerId == auth.userId.value } == true
                 val result = sender.send(
                     SessionsSendInput.toAgent(
                         agentId,
                         body,
                         sent.mapNotNull { it.uploadedId },
-                        scopeTeamIds = if (assistant) SessionsSendInput.scope(_teamsPick.value) else null,
                         // #EXP-1793: the conversation starts with the pick.
                         mcpServerIds = mcpSendPick(),
                         // #FEED-316: the turn's Computer use pick.
@@ -450,7 +422,6 @@ fun AgentConversationScreen(
     FailedActionToast(failure, onShown = viewModel::clearFailure)
     val maySettings by viewModel.maySettings.collectAsStateWithLifecycle()
     val promptRows by viewModel.promptRows.collectAsStateWithLifecycle()
-    val teamsPickState by viewModel.teamsPick.collectAsStateWithLifecycle()
     val mcpServers by viewModel.mcpServers.collectAsStateWithLifecycle()
     val mcpServerIds by viewModel.mcpServerIds.collectAsStateWithLifecycle()
     val computerUse by viewModel.computerUse.collectAsStateWithLifecycle()
@@ -698,9 +669,6 @@ fun AgentConversationScreen(
                                         field = insertAtCaret(field, body)
                                         viewModel.setDraft(field.text)
                                     }
-                                },
-                                teams = teamsPickState?.let { state ->
-                                    com.exponential.app.ui.agent.TeamsPickBinding(state.teams, state.picked, viewModel::setTeamsPick, current = state.current)
                                 },
                             ),
                             onRemoveImage = viewModel::removeImage,

@@ -250,65 +250,9 @@ class AgentSessionViewModel @AssistedInject constructor(
             }
             .flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
-    // ── #EXP-1715 (composer-menu.json `teamsPick`): the Assistant's Teams pick
-    /** The conversation is the viewer's own Assistant's (its root). */
-    private val toAssistant: StateFlow<Boolean> =
-        combine(agentDefinition, auth.userId) { agent, me -> agent != null && agent.isAssistant && agent.ownerId == me }
-            .stateIn(viewModelScope, SharingStarted.Eagerly, false)
-
-    private val _teamsPick = MutableStateFlow<List<String>?>(null)
-
-    fun setTeamsPick(next: List<String>?) {
-        val state = teamsPick.value
-        _teamsPick.value = state?.own?.let { com.exponential.app.domain.TeamsPick.plainPicked(it, next, state.teams.map { team -> team.id }) } ?: next
-    }
-
-    /** The pick's rows + value while the conversation is the viewer's
-     *  Assistant's or (#EXP-2122) a plain root the viewer started ([own] = its
-     *  team, always in); null anywhere else. Seeded from the root's synced
-     *  `scope_team_ids` (a pick made elsewhere re-seeds it). [scope] = the
-     *  next send's `scopeTeamIds`, null = the field is left out. */
-    data class TeamsPickState(
-        val teams: List<com.exponential.app.ui.agent.PickTeam>,
-        val picked: List<String>?,
-        val own: String? = null,
-        val scope: kotlinx.serialization.json.JsonElement? = null,
-        /** #EXP-2321: the `Only this team` shortcut's team (the Assistant's =
-         *  the screen's: the conversation's team). */
-        val current: String? = null,
-    )
-
-    /** #EXP-2122: a plain root's own team, for its starter. */
-    private val plainRow: Flow<SessionEntity?> = combine(session, auth.userId) { row, me ->
-        row?.takeIf {
-            it.parentId == null && it.agentId.isNullOrEmpty() && it.appId.isNullOrEmpty() && it.teamId.isNotEmpty() && it.userId == me
-        }
-    }.distinctUntilChanged()
-
-    val teamsPick: StateFlow<TeamsPickState?> = combine(
-        toAssistant,
-        plainRow,
-        dbFlow.scopedQuery(emptyList<com.exponential.app.data.db.TeamEntity>()) { it.teamDao().observeAll() },
-        _teamsPick,
-        session.map { it?.teamId }.distinctUntilChanged(),
-    ) { assistant, plain, rows, picked, screenTeam ->
-        val teams = com.exponential.app.ui.agent.pickTeams(com.exponential.app.data.crossTeamOrder(rows))
-        when {
-            assistant -> TeamsPickState(teams, picked, scope = SessionsSendInput.scope(picked), current = screenTeam)
-            // A team the viewer left offers no pick.
-            plain == null || teams.none { it.id == plain.teamId } -> null
-            else -> {
-                val pick = com.exponential.app.domain.TeamsPick.plain(plain.teamId, plain.scopeTeamIdList, picked, teams.map { it.id })
-                TeamsPickState(teams, pick.shown, plain.teamId, if (pick.changed) SessionsSendInput.scope(pick.scope) else null)
-            }
-        }
-    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
-
-    init {
-        viewModelScope.launch {
-            session.map { it?.scopeTeamIdList }.distinctUntilChanged().collect { _teamsPick.value = it }
-        }
-    }
+    // #EXP-2782 (composer-menu.json `teamsPick`, scope-picker.json): no
+    // session composer picks teams: the Assistant has no team scope and a
+    // plain chat's teams are picked in the New composer only.
 
     /** EXP-656: when our own `devices` shape last completed a poll — presence
      *  derived from an unrefreshed cursor is unknown, never offline. */
@@ -1760,7 +1704,6 @@ class AgentSessionViewModel @AssistedInject constructor(
         // #EXP-1729: an ended app editor root's Account / Model picks ride
         // its next send (the revive takes them).
         val picks = appPicks?.takeIf { session.value?.isEnded == true }
-        val scope = if (toAssistant.value) SessionsSendInput.scope(_teamsPick.value) else teamsPick.value?.scope
         val builder = com.exponential.app.data.outbox.SessionOutbox.Builder(
             input = { body, uploaded ->
                 val ids = uploaded.takeIf { it.isNotEmpty() }
@@ -1770,10 +1713,7 @@ class AgentSessionViewModel @AssistedInject constructor(
                 } else if (picks != null) {
                     SessionsSendInput.message(codingSessionId, body, ids).withPicks()
                 } else {
-                    // #EXP-1715: every send to the viewer's Assistant carries
-                    // its Teams pick (null = every team); #EXP-2122: a plain
-                    // root's only once changed.
-                    SessionsSendInput.message(codingSessionId, body, ids, scopeTeamIds = scope)
+                    SessionsSendInput.message(codingSessionId, body, ids)
                         .copy(mcpServerIds = mcpPick, computerUse = computerUse)
                 }
             },
