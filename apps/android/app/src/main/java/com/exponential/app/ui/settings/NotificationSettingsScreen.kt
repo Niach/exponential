@@ -73,8 +73,13 @@ class NotificationSettingsViewModel @Inject constructor(
     private val auth: AuthRepository,
     private val api: NotificationsApi,
     holder: DatabaseHolder,
+    screenHandle: androidx.lifecycle.SavedStateHandle,
 ) : ViewModel() {
-    private val db = accountDatabaseFlow(auth, holder)
+    /** #EXP-2782: the account this screen shows: its route's, else the default. */
+    private val screenAccountId: kotlinx.coroutines.flow.StateFlow<String?> =
+        com.exponential.app.data.auth.screenAccountId(auth, screenHandle)
+
+    private val db = accountDatabaseFlow(screenAccountId, holder)
 
     val groups: StateFlow<List<NotificationDelivery.SettingsGroup>> = combine(
         db.scopedQuery(emptyList()) { it.teamDao().observeAll() },
@@ -103,7 +108,7 @@ class NotificationSettingsViewModel @Inject constructor(
     }
 
     private fun load() {
-        val account = auth.activeAccountId.value ?: return
+        val account = screenAccountId.value ?: return
         viewModelScope.launch {
             try {
                 val dto = api.emailPrefs(account)
@@ -125,7 +130,7 @@ class NotificationSettingsViewModel @Inject constructor(
     }
 
     fun toggle(key: String, on: Boolean) {
-        val account = auth.activeAccountId.value ?: return
+        val account = screenAccountId.value ?: return
         val before = _prefs.value ?: return
         val after = NotificationDelivery.toggleSourcePref(before, key, on)
         _prefs.value = after
@@ -154,7 +159,7 @@ class NotificationSettingsViewModel @Inject constructor(
 
     /** Optimistic: the card changes at once; a failed write = THE toast and the change goes back. */
     private fun writeEmail(edit: (NotificationEmail.Prefs) -> NotificationEmail.Prefs, patch: (NotificationEmail.Prefs) -> EmailPrefsPatch) {
-        val account = auth.activeAccountId.value ?: return
+        val account = screenAccountId.value ?: return
         val before = _email.value ?: return
         val after = edit(before)
         _email.value = after

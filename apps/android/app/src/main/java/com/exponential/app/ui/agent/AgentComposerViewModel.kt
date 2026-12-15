@@ -270,6 +270,10 @@ class AgentComposerViewModel @Inject constructor(
     composerDrafts: com.exponential.app.data.composer.ComposerDrafts,
     private val scopes: ScopeStore,
 ) : ViewModel() {
+    /** #EXP-2782: the account this screen shows: its route's, else the default. */
+    private val screenAccountId: kotlinx.coroutines.flow.StateFlow<String?> =
+        com.exponential.app.data.auth.screenAccountId(auth, savedStateHandle)
+
 
     /** S-3: the viewer (the agent row's `me`). */
     val me: StateFlow<String?> get() = auth.userId
@@ -277,7 +281,7 @@ class AgentComposerViewModel @Inject constructor(
     /** S-3: the composer home calls `agents.ensureAssistant` on mount. */
     fun ensureAssistant() {
         viewModelScope.launch {
-            com.exponential.app.data.api.AssistantEnsurer.ensureForAccount(agentsApi, auth.activeAccountId.value)
+            com.exponential.app.data.api.AssistantEnsurer.ensureForAccount(agentsApi, screenAccountId.value)
         }
     }
 
@@ -285,7 +289,7 @@ class AgentComposerViewModel @Inject constructor(
     /** The route's one-shot preselection — applied once in `init`. */
     val seed: AgentComposerSeed = AgentComposerSeed.fromArgs(savedStateHandle)
 
-    private val dbFlow = accountDatabaseFlow(auth, holder)
+    private val dbFlow = accountDatabaseFlow(screenAccountId, holder)
 
     // ── S-3: the agent row's pick (the recipient) ───────────────────────────
     /** The picked team agent (null = Temporary session: today's launch). It
@@ -324,7 +328,7 @@ class AgentComposerViewModel @Inject constructor(
         scopeCues.value = ScopePicker.textCues(text).copy(repositoryId = seed.repositoryId)
     }
 
-    val chatRecents: StateFlow<List<ScopePicker.Entry>> = combine(auth.activeAccountId, memberTeams, scopes.version) { account, _, _ ->
+    val chatRecents: StateFlow<List<ScopePicker.Entry>> = combine(screenAccountId, memberTeams, scopes.version) { account, _, _ ->
         scopes.recents(account, ScopeSurface.Chat, ScopePicker.World(emptyList(), emptyList()))
     }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
@@ -333,7 +337,7 @@ class AgentComposerViewModel @Inject constructor(
 
     private suspend fun resolveScope(cues: ScopePicker.Cues): ScopePicker.Default? {
         val db = dbFlow.first() ?: return null
-        val account = auth.activeAccountId.value ?: return null
+        val account = screenAccountId.value ?: return null
         val route = scopeRoute.first()
         return scopes.resolve(
             db, account, auth.userId.value, ScopePicker.Mode.TEAM, ScopeSurface.Chat,
@@ -346,7 +350,7 @@ class AgentComposerViewModel @Inject constructor(
         viewModelScope.launch {
             combine(
                 dbFlow,
-                auth.activeAccountId,
+                screenAccountId,
                 memberTeams.map { rows -> rows.map { it.id } }.distinctUntilChanged(),
                 scopeRoute,
                 scopeCues,
@@ -901,7 +905,7 @@ class AgentComposerViewModel @Inject constructor(
      * selected team. Failures degrade to local-only.
      */
     suspend fun searchIssueRefs(query: String): List<IssueRefTarget> {
-        val accountId = auth.activeAccountId.value ?: return emptyList()
+        val accountId = screenAccountId.value ?: return emptyList()
         val teams = chatTeamIds.value.ifEmpty { return emptyList() }
         return try {
             com.exponential.app.ui.markdown.searchChatTeamIssueRefs(issuesApi, accountId, teams, query)
@@ -922,7 +926,7 @@ class AgentComposerViewModel @Inject constructor(
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), com.exponential.app.ui.markdown.IssueRefMenuPool.EMPTY)
 
     suspend fun searchIssueRefMenu(query: String): List<IssueRefTarget> =
-        com.exponential.app.ui.markdown.searchIssueRefMenu(issuesApi, auth.activeAccountId.value, issueRefMenu.value, query)
+        com.exponential.app.ui.markdown.searchIssueRefMenu(issuesApi, screenAccountId.value, issueRefMenu.value, query)
 
     /** The team's members — the `@` vocabulary (stored as the plain `@email`). */
     val mentionMembers: StateFlow<List<MentionMember>> = chatTeamIds
@@ -1331,7 +1335,7 @@ class AgentComposerViewModel @Inject constructor(
                 _skillPick.value = null
                 _chatRepoId.value = ""
                 pickedRepoId.value = null
-                val accountId = auth.activeAccountId.value
+                val accountId = screenAccountId.value
                 if (team == null || accountId == null) return@collectLatest
                 val servers = runCatching { mcpServersApi.list(accountId, team) }
                     .onFailure { if (it is CancellationException) throw it }
@@ -1421,7 +1425,7 @@ class AgentComposerViewModel @Inject constructor(
         }
         val target = device.value ?: return
         val teamId = teamId.value ?: return
-        val accountId = auth.activeAccountId.value ?: return
+        val accountId = screenAccountId.value ?: return
         val label = target.deviceLabel.ifBlank { target.deviceId }
         // EXP-1537: what goes out is the composer as Send found it; the field
         // stays editable meanwhile.
@@ -1478,7 +1482,7 @@ class AgentComposerViewModel @Inject constructor(
      */
     private fun submitToAgent(agentId: String, issueIds: List<String>?) {
         val composerTeamId = teamId.value ?: return
-        val accountId = auth.activeAccountId.value ?: return
+        val accountId = screenAccountId.value ?: return
         val draftText = _draft.value
         val images = _images.value
         val subject = _subject.value
@@ -1536,7 +1540,7 @@ class AgentComposerViewModel @Inject constructor(
             com.exponential.app.data.composer.ComposerDraftWriter.StateWrite(newState().toJson(), newHasContent(text))
         }
         viewModelScope.launch {
-            combine(auth.activeAccountId, auth.userId, homeTeamId) { account, me, team -> Triple(account, me, team) }
+            combine(screenAccountId, auth.userId, homeTeamId) { account, me, team -> Triple(account, me, team) }
                 .collect { (account, me, team) ->
                     val target = me?.let { com.exponential.app.domain.ComposerDraft.Target(com.exponential.app.domain.ComposerDraft.Kind.New, it) }
                     // Read the synced row ONCE, before the binding follows it.

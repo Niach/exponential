@@ -172,7 +172,7 @@ fun rememberAppLinkHandler(teamId: String? = null, chatTeamIds: List<String>? = 
     val context = LocalContext.current
     val entryPoint = remember(context) { appLinksEntryPoint(context) }
     val instanceUrl by entryPoint.authRepository().instanceUrl.collectAsStateWithLifecycle()
-    val accountId by entryPoint.authRepository().activeAccountId.collectAsStateWithLifecycle()
+    val accountId by entryPoint.authRepository().defaultAccountId.collectAsStateWithLifecycle()
     val firstTeamId by produceState<String?>(null, accountId) {
         val account = accountId ?: return@produceState
         runCatching {
@@ -225,7 +225,7 @@ fun rememberAppLinkHandler(teamId: String? = null, chatTeamIds: List<String>? = 
 fun rememberIssueTextLinks(teamId: String?, teamSlug: String?): (String) -> List<TextLinkSegment>? {
     val context = LocalContext.current
     val entryPoint = remember(context) { appLinksEntryPoint(context) }
-    val accountId by entryPoint.authRepository().activeAccountId.collectAsStateWithLifecycle()
+    val accountId by entryPoint.authRepository().defaultAccountId.collectAsStateWithLifecycle()
     val known by produceState(emptySet<String>(), accountId, teamId) {
         val account = accountId
         value = emptySet()
@@ -251,7 +251,7 @@ fun rememberChatIssueTextLinks(teamIds: List<String>): (String) -> List<TextLink
     if (androidx.compose.ui.platform.LocalInspectionMode.current) return { null }
     val context = LocalContext.current
     val entryPoint = remember(context) { appLinksEntryPoint(context) }
-    val accountId by entryPoint.authRepository().activeAccountId.collectAsStateWithLifecycle()
+    val accountId by entryPoint.authRepository().defaultAccountId.collectAsStateWithLifecycle()
     val known by produceState(emptyMap<String, String>(), accountId, teamIds) {
         val account = accountId
         value = emptyMap()

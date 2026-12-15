@@ -84,7 +84,12 @@ class DeviceModelsViewModel @Inject constructor(
     private val auth: AuthRepository,
     private val api: DevicesApi,
     holder: DatabaseHolder,
+    screenHandle: androidx.lifecycle.SavedStateHandle,
 ) : ViewModel() {
+    /** #EXP-2782: the account this screen shows: its route's, else the default. */
+    private val screenAccountId: kotlinx.coroutines.flow.StateFlow<String?> =
+        com.exponential.app.data.auth.screenAccountId(auth, screenHandle)
+
 
     private val _failure = MutableStateFlow<FailedAction?>(null)
     val failure: StateFlow<FailedAction?> = _failure
@@ -92,7 +97,7 @@ class DeviceModelsViewModel @Inject constructor(
 
     /** The viewer's own devices (the peers' source). */
     val ownDevices: StateFlow<List<SteerDevice>> =
-        steerDeviceFlow(accountDatabaseFlow(auth, holder), flowOf(null), auth.userId, allTeams = true)
+        steerDeviceFlow(accountDatabaseFlow(screenAccountId, holder), flowOf(null), auth.userId, allTeams = true)
             .map { list -> list.orEmpty().filter { it.isMine } }
             .flowOn(Dispatchers.Default)
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
@@ -122,14 +127,14 @@ class DeviceModelsViewModel @Inject constructor(
     }
 
     private suspend fun refreshPrivate() {
-        val accountId = auth.activeAccountId.value ?: return
+        val accountId = screenAccountId.value ?: return
         runCatching { api.privateModels(accountId) }
             .onSuccess { _private.value = it }
             .onFailure { t -> if (t is CancellationException) throw t }
     }
 
     fun command(deviceId: String, action: String, modelId: String, fromDeviceId: String? = null) {
-        val accountId = auth.activeAccountId.value ?: return
+        val accountId = screenAccountId.value ?: return
         viewModelScope.launch {
             runCatching { api.modelCommand(accountId, deviceId, action, modelId, fromDeviceId) }
                 .onFailure { t ->

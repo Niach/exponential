@@ -231,7 +231,7 @@ internal suspend fun DecisionDraft.uploadAttachments(context: Context, sessionId
     val fallback = "Couldn't answer the $thing"
     return try {
         val entry = EntryPointAccessors.fromApplication(context.applicationContext, DecisionUploadEntryPoint::class.java)
-        val accountId = entry.authRepository().activeAccountId.value ?: return Result.failure(IllegalStateException(fallback))
+        val accountId = entry.authRepository().defaultAccountId.value ?: return Result.failure(IllegalStateException(fallback))
         val api = entry.issueImagesApi()
         for (item in attachments.toList()) {
             if (item.uploadedId != null) continue

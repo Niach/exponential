@@ -148,10 +148,15 @@ class SearchViewModel @Inject constructor(
     holder: DatabaseHolder,
     private val issuesApi: IssuesApi,
     private val chatStores: ChatStoreManager,
+    screenHandle: androidx.lifecycle.SavedStateHandle,
 ) : ViewModel() {
+    /** #EXP-2782: the account this screen shows: its route's, else the default. */
+    private val screenAccountId: kotlinx.coroutines.flow.StateFlow<String?> =
+        com.exponential.app.data.auth.screenAccountId(auth, screenHandle)
+
 
     // Reactive account + team scoping (no constructor-time DB snapshot).
-    private val dbFlow = accountDatabaseFlow(auth, holder)
+    private val dbFlow = accountDatabaseFlow(screenAccountId, holder)
     private val teamIds: Flow<List<String>> = dbFlow
         .flatMapLatest { db -> db?.teamDao()?.observeAll() ?: flowOf(emptyList()) }
         .map { rows -> crossTeamOrder(rows).map { it.id } }
@@ -231,7 +236,7 @@ class SearchViewModel @Inject constructor(
     // the in-flight round trips whenever the query, account or teams change;
     // a failure collapses to "no extra hits".
     private val serverSearch: Flow<ServerSearch> = combine(
-        auth.activeAccountId,
+        screenAccountId,
         teamIds,
         serverQuery,
     ) { accountId, teams, query -> Triple(accountId, teams, query) }

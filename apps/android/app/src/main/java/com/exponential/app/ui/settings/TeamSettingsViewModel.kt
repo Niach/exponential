@@ -160,6 +160,10 @@ class TeamSettingsViewModel @Inject constructor(
     @ApplicationContext private val appContext: Context,
     savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
+    /** #EXP-2782: the account this screen shows: its route's, else the default. */
+    private val screenAccountId: kotlinx.coroutines.flow.StateFlow<String?> =
+        com.exponential.app.data.auth.screenAccountId(auth, savedStateHandle)
+
 
     /**
      * #EXP-1381 (settings-nav.json): the ONE category this page shows
@@ -172,7 +176,7 @@ class TeamSettingsViewModel @Inject constructor(
     private fun observes(vararg sections: String): Boolean = section == null || section in sections
 
     // Reactive account scoping (no constructor-time DB snapshot).
-    private val dbFlow = accountDatabaseFlow(auth, holder)
+    private val dbFlow = accountDatabaseFlow(screenAccountId, holder)
 
     /** #EXP-2109: the team this screen shows ([screenTeamFlow]; no active team). */
     private val screenTeam: StateFlow<String?> =
@@ -242,7 +246,7 @@ class TeamSettingsViewModel @Inject constructor(
         // tRPC whenever the active account or selected team changes. The
         // The viewer's GitHub connection state rides along (the connection block).
         viewModelScope.launch {
-            combine(auth.activeAccountId, screenTeam) { a, w -> a to w }
+            combine(screenAccountId, screenTeam) { a, w -> a to w }
                 .collectLatest { (accountId, teamId) ->
                     _repos.value = emptyList()
                     _reposLoaded.value = false
@@ -298,7 +302,7 @@ class TeamSettingsViewModel @Inject constructor(
      * collected above.
      */
     fun connectGithub(open: (String) -> Unit) {
-        val accountId = auth.activeAccountId.value ?: return
+        val accountId = screenAccountId.value ?: return
         if (_githubConnecting.value) return
         _githubConnecting.value = true
         viewModelScope.launch {
@@ -328,7 +332,7 @@ class TeamSettingsViewModel @Inject constructor(
     // stay quiet.
     fun refreshGithub(retried: Boolean = false) {
         viewModelScope.launch {
-            val accountId = auth.activeAccountId.value ?: return@launch
+            val accountId = screenAccountId.value ?: return@launch
             val teamId = screenTeam.value ?: return@launch
             _reposRefreshing.value = _reposLoaded.value
             try {
@@ -366,7 +370,7 @@ class TeamSettingsViewModel @Inject constructor(
     fun ensureRepoKnown(repositoryId: String) {
         if (_repos.value.any { it.id == repositoryId }) return
         if (!resolvedRepoIds.add(repositoryId)) return
-        val accountId = auth.activeAccountId.value ?: return
+        val accountId = screenAccountId.value ?: return
         val teamId = screenTeam.value ?: return
         _resolvingRepoId.value = repositoryId
         viewModelScope.launch {
@@ -381,7 +385,7 @@ class TeamSettingsViewModel @Inject constructor(
     // Repositories already added keep working; the connection state is
     // re-fetched either way so the block reflects the outcome.
     fun disconnectGithub() = viewModelScope.launch {
-        val accountId = auth.activeAccountId.value ?: return@launch
+        val accountId = screenAccountId.value ?: return@launch
         runCatching { integrationsApi.githubDisconnect(accountId) }
             .onFailure { fail("disconnect", "GitHub", it) }
         refreshGithub()
@@ -401,7 +405,7 @@ class TeamSettingsViewModel @Inject constructor(
             auth.instanceUrl,
             _transient,
             _teamDeleted,
-            auth.activeAccountId,
+            screenAccountId,
             _reposLoaded,
             _resolvingRepoId,
             _githubConnecting,
@@ -476,20 +480,20 @@ class TeamSettingsViewModel @Inject constructor(
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), TeamSettingsState())
 
     fun updateRole(memberId: String, role: String): Job = viewModelScope.launch {
-        val accountId = auth.activeAccountId.value ?: return@launch
+        val accountId = screenAccountId.value ?: return@launch
         runCatching { membersApi.updateRole(accountId, memberId, role) }
             .onFailure { fail("change", "the role", it) { updateRole(memberId, role) } }
     }
 
     /** Owner-only (the rows are): kill a pending invite link. */
     fun revokeInvite(inviteId: String) = viewModelScope.launch {
-        val accountId = auth.activeAccountId.value ?: return@launch
+        val accountId = screenAccountId.value ?: return@launch
         runCatching { invitesApi.revoke(accountId, inviteId) }
             .onFailure { fail("revoke", "the invite", it) }
     }
 
     fun removeMember(memberId: String) = viewModelScope.launch {
-        val accountId = auth.activeAccountId.value ?: return@launch
+        val accountId = screenAccountId.value ?: return@launch
         runCatching { membersApi.remove(accountId, memberId) }
             .onFailure { fail("remove", "the member", it) }
     }
@@ -501,7 +505,7 @@ class TeamSettingsViewModel @Inject constructor(
      * failure = the failed-action toast, nothing dropped, the screen stays.
      */
     fun leaveTeam(memberId: String) = viewModelScope.launch {
-        val accountId = auth.activeAccountId.value ?: return@launch
+        val accountId = screenAccountId.value ?: return@launch
         val teamId = screenTeam.value ?: return@launch
         runCatching { membersApi.remove(accountId, memberId) }
             .onSuccess {
@@ -516,28 +520,28 @@ class TeamSettingsViewModel @Inject constructor(
     }
 
     fun deleteLabel(labelId: String) = viewModelScope.launch {
-        val accountId = auth.activeAccountId.value ?: return@launch
+        val accountId = screenAccountId.value ?: return@launch
         val teamId = screenTeam.value ?: return@launch
         runCatching { labelsApi.delete(accountId, teamId, labelId) }
             .onFailure { fail("delete", "the label", it) }
     }
 
     fun renameLabel(labelId: String, name: String): Job = viewModelScope.launch {
-        val accountId = auth.activeAccountId.value ?: return@launch
+        val accountId = screenAccountId.value ?: return@launch
         val teamId = screenTeam.value ?: return@launch
         runCatching { labelsApi.update(accountId, UpdateLabelInput(teamId, labelId, name = name)) }
             .onFailure { fail("rename", "the label", it) { renameLabel(labelId, name) } }
     }
 
     fun recolorLabel(labelId: String, color: String): Job = viewModelScope.launch {
-        val accountId = auth.activeAccountId.value ?: return@launch
+        val accountId = screenAccountId.value ?: return@launch
         val teamId = screenTeam.value ?: return@launch
         runCatching { labelsApi.update(accountId, UpdateLabelInput(teamId, labelId, color = color)) }
             .onFailure { fail("update", "the label", it) { recolorLabel(labelId, color) } }
     }
 
     fun createLabel(name: String, color: String) = viewModelScope.launch {
-        val accountId = auth.activeAccountId.value ?: return@launch
+        val accountId = screenAccountId.value ?: return@launch
         val teamId = screenTeam.value ?: return@launch
         runCatching { labelsApi.create(accountId, CreateLabelInput(teamId, name.trim(), color)) }
             .onSuccess { created ->
@@ -552,7 +556,7 @@ class TeamSettingsViewModel @Inject constructor(
     fun consumeTransient() { _transient.value = null }
 
     fun deleteTeam() = viewModelScope.launch {
-        val accountId = auth.activeAccountId.value ?: return@launch
+        val accountId = screenAccountId.value ?: return@launch
         val teamId = screenTeam.value ?: return@launch
         runCatching { teamsApi.delete(accountId, teamId) }
             .onSuccess { _teamDeleted.value = true }
@@ -560,7 +564,7 @@ class TeamSettingsViewModel @Inject constructor(
     }
 
     fun deleteBoard(boardId: String) = viewModelScope.launch {
-        val accountId = auth.activeAccountId.value ?: return@launch
+        val accountId = screenAccountId.value ?: return@launch
         runCatching { teamsApi.deleteBoard(accountId, boardId) }
             .onFailure { fail("delete", "the board", it) }
         refreshPutAway()
@@ -577,7 +581,7 @@ class TeamSettingsViewModel @Inject constructor(
     val putAway: StateFlow<PutAwayBoards> = _putAway
 
     fun refreshPutAway(): Job = viewModelScope.launch {
-        val accountId = auth.activeAccountId.value ?: return@launch
+        val accountId = screenAccountId.value ?: return@launch
         val teamId = screenTeam.value ?: return@launch
         runCatching { boardsApi.listArchived(accountId, teamId) }
             .onSuccess { rows -> _putAway.value = _putAway.value.copy(archived = rows) }
@@ -596,7 +600,7 @@ class TeamSettingsViewModel @Inject constructor(
     // Refresh on success AND failure: an unarchive can fail because the board
     // was trashed meanwhile, a restore because it was purged.
     private fun runPutAway(board: PutAwayBoard, verb: String, action: suspend (String) -> Unit) = viewModelScope.launch {
-        val accountId = auth.activeAccountId.value ?: return@launch
+        val accountId = screenAccountId.value ?: return@launch
         _putAway.value = _putAway.value.copy(pendingId = board.id)
         runCatching { action(accountId) }.onFailure { fail(verb, board.name, it) }
         _putAway.value = _putAway.value.copy(pendingId = null)
@@ -611,7 +615,7 @@ class TeamSettingsViewModel @Inject constructor(
     // reloads either way. ---
 
     fun refreshDeletedIssues(): Job = viewModelScope.launch {
-        val accountId = auth.activeAccountId.value ?: return@launch
+        val accountId = screenAccountId.value ?: return@launch
         val teamId = screenTeam.value ?: return@launch
         runCatching { issuesApi.listDeleted(accountId, teamId) }
             .onSuccess { rows ->
@@ -629,7 +633,7 @@ class TeamSettingsViewModel @Inject constructor(
     }
 
     private fun runIssueTrash(issue: DeletedIssue, verb: String, action: suspend (String) -> Unit) = viewModelScope.launch {
-        val accountId = auth.activeAccountId.value ?: return@launch
+        val accountId = screenAccountId.value ?: return@launch
         _putAway.value = _putAway.value.copy(pendingId = issue.id)
         runCatching { action(accountId) }.onFailure { fail(verb, issue.identifier, it) }
         _putAway.value = _putAway.value.copy(pendingId = null)
@@ -640,7 +644,7 @@ class TeamSettingsViewModel @Inject constructor(
     // every mutation because there is no Electric shape to sync it back). ---
 
     fun refreshRepos(): Job = viewModelScope.launch {
-        val accountId = auth.activeAccountId.value ?: return@launch
+        val accountId = screenAccountId.value ?: return@launch
         val teamId = screenTeam.value ?: return@launch
         // Quiet on failure (FEED-79): every caller is automatic (a deep link,
         // after a write); the list keeps what it had.
@@ -654,7 +658,7 @@ class TeamSettingsViewModel @Inject constructor(
     // SUSPENDS and THROWS — the Add-repository sheet awaits it and keeps
     // itself open with the failure inline, dismissing only on success.
     suspend fun addRepository(fullName: String, defaultBranch: String, isPrivate: Boolean) {
-        val accountId = auth.activeAccountId.value ?: return
+        val accountId = screenAccountId.value ?: return
         val teamId = screenTeam.value ?: return
         repositoriesApi.add(accountId, teamId, fullName, defaultBranch, isPrivate)
         refreshGithub()
@@ -663,7 +667,7 @@ class TeamSettingsViewModel @Inject constructor(
     /** #EXP-1616 (owners): create an Exponential repo (`repositories.create`);
      *  true = created (the sheet closes), a failure toasts and keeps it open. */
     suspend fun createRepository(name: String, defaultBranch: String, mirrorUrl: String?): Boolean {
-        val accountId = auth.activeAccountId.value ?: return false
+        val accountId = screenAccountId.value ?: return false
         val teamId = screenTeam.value ?: return false
         return try {
             repositoriesApi.create(accountId, teamId, name, defaultBranch, mirrorUrl)
@@ -679,7 +683,7 @@ class TeamSettingsViewModel @Inject constructor(
     // Remove a repo from the registry (sharer-or-owner, EXP-557). #EXP-2171:
     // never refused; the boards defaulting to it keep none.
     fun removeRepo(repositoryId: String) = viewModelScope.launch {
-        val accountId = auth.activeAccountId.value ?: return@launch
+        val accountId = screenAccountId.value ?: return@launch
         runCatching { repositoriesApi.remove(accountId, repositoryId) }
             .onFailure { fail("remove", "the repository", it) }
         refreshRepos()
@@ -690,7 +694,7 @@ class TeamSettingsViewModel @Inject constructor(
     // the board's branch pin on every retarget (it belonged to the old repo),
     // which is exactly what the sheet shows afterwards.
     fun setBoardRepository(boardId: String, repositoryId: String?): Job = viewModelScope.launch {
-        val accountId = auth.activeAccountId.value ?: return@launch
+        val accountId = screenAccountId.value ?: return@launch
         runCatching { repositoriesApi.setRepository(accountId, boardId, repositoryId) }
             .onFailure { fail("change", "the board's repository", it) { setBoardRepository(boardId, repositoryId) } }
         refreshRepos()
@@ -706,7 +710,7 @@ class TeamSettingsViewModel @Inject constructor(
         defaultBranch: String,
         isPrivate: Boolean,
     ) = viewModelScope.launch {
-        val accountId = auth.activeAccountId.value ?: return@launch
+        val accountId = screenAccountId.value ?: return@launch
         val teamId = screenTeam.value ?: return@launch
         val added = runCatching {
             repositoriesApi.add(accountId, teamId, fullName, defaultBranch, isPrivate)
@@ -725,7 +729,7 @@ class TeamSettingsViewModel @Inject constructor(
     // so the board follows its repo's default branch again. The updated row
     // arrives over Electric.
     fun setBoardBranch(boardId: String, branch: String?): Job = viewModelScope.launch {
-        val accountId = auth.activeAccountId.value ?: return@launch
+        val accountId = screenAccountId.value ?: return@launch
         runCatching { boardsApi.setDefaultBranch(accountId, boardId, branch) }
             .onFailure { fail("set", "the branch", it) { setBoardBranch(boardId, branch) } }
     }
@@ -738,7 +742,7 @@ class TeamSettingsViewModel @Inject constructor(
      * with it when it differs from the saved slug.
      */
     fun renameTeam(name: String, slugDraft: String? = null): Job = viewModelScope.launch {
-        val accountId = auth.activeAccountId.value ?: return@launch
+        val accountId = screenAccountId.value ?: return@launch
         val team = state.value.team ?: return@launch
         val next = name.trim()
         if (next.isEmpty() || next == team.name) return@launch
@@ -756,7 +760,7 @@ class TeamSettingsViewModel @Inject constructor(
 
     /** #EXP-2767: the URL row saves itself on blur / Done (owners only). */
     fun setTeamSlug(slug: String): Job = viewModelScope.launch {
-        val accountId = auth.activeAccountId.value ?: return@launch
+        val accountId = screenAccountId.value ?: return@launch
         val team = state.value.team ?: return@launch
         if (slug == team.slug) {
             _teamSlugError.value = null
@@ -839,7 +843,7 @@ class TeamSettingsViewModel @Inject constructor(
     }
 
     private suspend fun saveBoard(input: UpdateBoardInput, thing: String) {
-        val accountId = auth.activeAccountId.value ?: return
+        val accountId = screenAccountId.value ?: return
         _boardSaving.value = true
         runCatching { boardsApi.update(accountId, input) }
             .onSuccess {
@@ -867,7 +871,7 @@ class TeamSettingsViewModel @Inject constructor(
     /** #EXP-1710 (merge-train.json MODE): the team's contract teamMergeMode
      *  (`auto` | `approval`), a synced team field (owner-only). */
     fun setMergeMode(mode: String): Job = viewModelScope.launch {
-        val accountId = auth.activeAccountId.value ?: return@launch
+        val accountId = screenAccountId.value ?: return@launch
         val teamId = state.value.team?.id ?: return@launch
         _mergeModeBusy.value = true
         runCatching { teamsApi.update(accountId, UpdateTeamInput(teamId = teamId, mergeMode = mode)) }
@@ -881,7 +885,7 @@ class TeamSettingsViewModel @Inject constructor(
     /** VAPP-201 (team-zone.json): the team time zone (null = each device's
      *  own), saved at once (owner-only); a failure = the failed-action toast. */
     fun setTimeZone(timeZone: String?): Job = viewModelScope.launch {
-        val accountId = auth.activeAccountId.value ?: return@launch
+        val accountId = screenAccountId.value ?: return@launch
         val team = state.value.team ?: return@launch
         if (timeZone == team.timeZone) return@launch
         _zoneBusy.value = true
@@ -896,7 +900,7 @@ class TeamSettingsViewModel @Inject constructor(
     /** #EXP-1645 (team-image.json): the picked image, one part `file` to the
      *  owner-only icon route; the shape delivers the new `icon_url`. */
     fun uploadTeamImage(uri: Uri): Job = viewModelScope.launch {
-        val accountId = auth.activeAccountId.value ?: return@launch
+        val accountId = screenAccountId.value ?: return@launch
         val teamId = state.value.team?.id ?: return@launch
         _imageBusy.value = true
         runCatching {
@@ -918,7 +922,7 @@ class TeamSettingsViewModel @Inject constructor(
 
     /** #EXP-1645: Remove, no confirm: `teams.update {iconUrl: null}`. */
     fun removeTeamImage(): Job = viewModelScope.launch {
-        val accountId = auth.activeAccountId.value ?: return@launch
+        val accountId = screenAccountId.value ?: return@launch
         val teamId = state.value.team?.id ?: return@launch
         _imageBusy.value = true
         runCatching { teamsApi.removeIcon(accountId, teamId) }
@@ -945,7 +949,7 @@ class TeamSettingsViewModel @Inject constructor(
     init {
         if (observes(SettingsNav.GENERAL)) {
             viewModelScope.launch {
-                combine(auth.activeAccountId, screenTeam) { a, t -> a to t }
+                combine(screenAccountId, screenTeam) { a, t -> a to t }
                     .collectLatest { (accountId, teamId) -> loadPrompt(accountId, teamId, retried = false) }
             }
         }
@@ -954,7 +958,7 @@ class TeamSettingsViewModel @Inject constructor(
     /** FEED-79: the load runs on open, so a failure is quiet (the field's
      *  Retry); only a failed Retry tap toasts. */
     fun retryPromptLoad() {
-        viewModelScope.launch { loadPrompt(auth.activeAccountId.value, screenTeam.value, retried = true) }
+        viewModelScope.launch { loadPrompt(screenAccountId.value, screenTeam.value, retried = true) }
     }
 
     private suspend fun loadPrompt(accountId: String?, teamId: String?, retried: Boolean) {
@@ -993,7 +997,7 @@ class TeamSettingsViewModel @Inject constructor(
     }
 
     private suspend fun savePrompt() {
-        val accountId = auth.activeAccountId.value ?: return
+        val accountId = screenAccountId.value ?: return
         val teamId = promptTeamId ?: return
         val current = _prompt.value
         val text = current.text ?: return
@@ -1023,7 +1027,7 @@ class TeamSettingsViewModel @Inject constructor(
 
     override fun onCleared() {
         // Leaving inside the debounce window must not drop the edit.
-        val accountId = auth.activeAccountId.value
+        val accountId = screenAccountId.value
         val teamId = promptTeamId
         val current = _prompt.value
         val text = current.text
@@ -1058,7 +1062,7 @@ class TeamSettingsViewModel @Inject constructor(
     }
 
     fun sendInvite(email: String, name: String, onToast: (String) -> Unit): Job = viewModelScope.launch {
-        val accountId = auth.activeAccountId.value ?: return@launch
+        val accountId = screenAccountId.value ?: return@launch
         val teamId = state.value.team?.id ?: return@launch
         val to = email.trim()
         if (to.isEmpty()) return@launch
@@ -1080,7 +1084,7 @@ class TeamSettingsViewModel @Inject constructor(
     }
 
     fun addWithoutInviting(email: String, name: String, onToast: (String) -> Unit): Job = viewModelScope.launch {
-        val accountId = auth.activeAccountId.value ?: return@launch
+        val accountId = screenAccountId.value ?: return@launch
         val teamId = state.value.team?.id ?: return@launch
         val to = email.trim()
         if (to.isEmpty()) return@launch
@@ -1109,7 +1113,7 @@ class TeamSettingsViewModel @Inject constructor(
     // --- Repositories: the branch chip (EXP-462).
 
     fun setRepoDefaultBranch(repositoryId: String, branch: String?): Job = viewModelScope.launch {
-        val accountId = auth.activeAccountId.value ?: return@launch
+        val accountId = screenAccountId.value ?: return@launch
         runCatching { repositoriesApi.setDefaultBranch(accountId, repositoryId, branch) }
             .onFailure { fail("set", "the default branch", it) { setRepoDefaultBranch(repositoryId, branch) } }
         refreshRepos()

@@ -22,6 +22,11 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
@@ -202,27 +207,66 @@ class InboxViewModel @Inject constructor(
     private val holder: DatabaseHolder,
     private val notificationsApi: NotificationsApi,
 ) : ViewModel() {
+    /** One server's inbox rows (#EXP-2782: the inbox shows every server). */
+    private class AccountRows(
+        val accountId: String,
+        val notifications: List<NotificationEntity>,
+        val issues: List<IssueEntity>,
+        val teams: List<TeamEntity>,
+    )
 
-    // Reactive account scoping: all queries re-scope on account switch (no
-    // constructor-time DB/user snapshot).
-    private val dbFlow = accountDatabaseFlow(auth, holder)
-
-    // The notifications shape is already scoped to the signed-in user server-side.
-    private val notificationsFlow = combine(dbFlow, auth.userId) { db, userId -> db to userId }
-        .flatMapLatest { (db, userId) ->
-            if (db == null || userId == null) flowOf(emptyList())
-            else db.notificationDao().observeByUser(userId)
+    // #EXP-2782: no active account: every signed-in server's rows, together.
+    // The notifications shape is already scoped to the signed-in user
+    // server-side; each server knows the viewer by its own user id.
+    private val perAccount: Flow<List<AccountRows>> = auth.accounts
+        .map { accounts -> accounts.filter { it.token != null && it.userId != null }.map { it.id to it.userId!! } }
+        .distinctUntilChanged()
+        .flatMapLatest { signedIn ->
+            if (signedIn.isEmpty()) {
+                flowOf(emptyList())
+            } else {
+                combine(
+                    signedIn.map { (accountId, userId) ->
+                        val db = holder.database(forAccountId = accountId)
+                        combine(
+                            db.notificationDao().observeByUser(userId),
+                            db.issueDao().observeAll(),
+                            // Teams resolve the issue-less rows' team names.
+                            db.teamDao().observeAll(),
+                        ) { notifications, issues, teams -> AccountRows(accountId, notifications, issues, teams) }
+                            .catch { e -> if (com.exponential.app.data.db.isClosedDatabase(db, e)) emit(AccountRows(accountId, emptyList(), emptyList(), emptyList())) else throw e }
+                    },
+                ) { it.toList() }
+            }
         }
-    private val issuesFlow = dbFlow.scopedQuery(emptyList()) { it.issueDao().observeAll() }
-    // Teams resolve the issue-less rows' team names.
-    private val teamsFlow = dbFlow.scopedQuery(emptyList()) { it.teamDao().observeAll() }
+        .flowOn(Dispatchers.Default)
+        .shareIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), replay = 1)
 
-    val state: StateFlow<InboxState> = combine(
-        notificationsFlow,
-        issuesFlow,
-        teamsFlow,
-    ) { notifications, issues, teams ->
-        buildInboxState(notifications, issues, teams, labelTeams = teams.size > 1)
+    /** Which server each notification, issue, session and device row is on. */
+    private val owners: StateFlow<Map<String, String>> = perAccount.map { all ->
+        buildMap {
+            for (rows in all) {
+                for (n in rows.notifications) {
+                    put(n.id, rows.accountId)
+                    n.issueId?.let { put(it, rows.accountId) }
+                    n.sessionId?.let { put(it, rows.accountId) }
+                    n.deviceId?.let { put(it, rows.accountId) }
+                }
+            }
+        }
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
+
+    /** The server a row's id (a notification, its issue, session or device) is on. */
+    fun accountOf(id: String): String? = owners.value[id]
+
+    val state: StateFlow<InboxState> = perAccount.map { all ->
+        val teams = all.flatMap { it.teams }
+        buildInboxState(
+            notifications = all.flatMap { it.notifications }.sortedByDescending { it.createdAt },
+            issues = all.flatMap { it.issues },
+            teams = teams,
+            labelTeams = teams.size > 1,
+        )
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), InboxState())
 
     fun markGroupRead(group: InboxGroup) = markRead(group.notifications)
@@ -236,19 +280,19 @@ class InboxViewModel @Inject constructor(
 
     private fun markRead(notifications: List<NotificationEntity>) {
         viewModelScope.launch {
-            val accountId = auth.activeAccountId.value ?: return@launch
             notifications.filter { it.readAt == null }.forEach {
+                val accountId = accountOf(it.id) ?: return@forEach
                 runCatching { notificationsApi.markRead(accountId, it.id) }
             }
         }
     }
 
-    /** Mark all read = every team's rows (`notifications.markAllRead()`). */
+    /** Mark all read = every team's rows on every server (`notifications.markAllRead()`). */
     fun markAllRead() {
         viewModelScope.launch {
-            val accountId = auth.activeAccountId.value ?: return@launch
             try {
-                notificationsApi.markAllRead(accountId, null)
+                val accounts = owners.value.values.toSet()
+                for (accountId in accounts) notificationsApi.markAllRead(accountId, null)
             } catch (t: Throwable) {
                 if (t is CancellationException) throw t
                 // FEED-79: the failed-action toast; Retry re-runs it (idempotent).

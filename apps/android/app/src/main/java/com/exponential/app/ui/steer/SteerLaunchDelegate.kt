@@ -45,7 +45,7 @@ class SessionSender @Inject constructor(
     private val sessionsApi: SessionsApi,
 ) {
     suspend fun send(input: SessionsSendInput): SessionsSendResult {
-        val accountId = auth.activeAccountId.value ?: error("No active account")
+        val accountId = auth.defaultAccountId.value ?: error("No active account")
         return sessionsApi.send(accountId, input)
     }
 }
@@ -157,7 +157,7 @@ class SteerLaunchDelegate @Inject constructor(
         // per INSTANCE).
         scope.launch {
             var configuredAccountId: String? = null
-            auth.activeAccountId.collectLatest { accountId ->
+            auth.defaultAccountId.collectLatest { accountId ->
                 _runState.value = ActionRunState.Idle
                 if (accountId == null) {
                     configuredAccountId = null

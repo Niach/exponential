@@ -89,7 +89,7 @@ class DesignSystemChatSender @Inject constructor(
     /** One image picked from the photo picker, uploaded for a session not
      *  started yet (the team's session files); its attachment id. */
     suspend fun uploadPicture(teamId: String, uri: Uri): Pair<String, String> {
-        val accountId = auth.activeAccountId.value ?: throw TrpcException("Not signed in")
+        val accountId = auth.defaultAccountId.value ?: throw TrpcException("Not signed in")
         val (bytes, name, type) = withContext(Dispatchers.IO) {
             val resolver = context.contentResolver
             val type = resolver.getType(uri) ?: "image/png"
@@ -120,8 +120,12 @@ class DesignSystemsListViewModel @Inject constructor(
     private val api: DesignSystemsApi,
     private val chat: DesignSystemChatSender,
 ) : ViewModel() {
+    /** #EXP-2782: the account this screen shows: its route's, else the default. */
+    private val screenAccountId: kotlinx.coroutines.flow.StateFlow<String?> =
+        com.exponential.app.data.auth.screenAccountId(auth, savedStateHandle)
 
-    private val dbFlow = accountDatabaseFlow(auth, holder)
+
+    private val dbFlow = accountDatabaseFlow(screenAccountId, holder)
 
     val teamId: StateFlow<String?> = screenTeamFlow(dbFlow, savedStateHandle)
         .stateIn(viewModelScope, SharingStarted.Eagerly, savedStateHandle.get<String>(ARG_TEAM))
@@ -163,7 +167,7 @@ class DesignSystemsListViewModel @Inject constructor(
 
     private fun run(verb: String, thing: String, block: suspend (accountId: String, teamId: String) -> Unit) {
         if (_busy.value) return
-        val accountId = auth.activeAccountId.value ?: return
+        val accountId = screenAccountId.value ?: return
         val team = teamId.value ?: return
         _busy.value = true
         viewModelScope.launch {
@@ -239,13 +243,17 @@ class DesignSystemViewModel @Inject constructor(
     private val api: DesignSystemsApi,
     private val chat: DesignSystemChatSender,
 ) : ViewModel() {
+    /** #EXP-2782: the account this screen shows: its route's, else the default. */
+    private val screenAccountId: kotlinx.coroutines.flow.StateFlow<String?> =
+        com.exponential.app.data.auth.screenAccountId(auth, savedStateHandle)
+
 
     val id: String = savedStateHandle.get<String>("designSystemId").orEmpty()
 
     /** The editor's requested tab (`?tab=`, `editorTab` picks). */
     val requestedTab: String? = savedStateHandle.get<String>(DesignSystemPages.TAB_SEARCH)?.takeIf { it.isNotEmpty() }
 
-    private val dbFlow = accountDatabaseFlow(auth, holder)
+    private val dbFlow = accountDatabaseFlow(screenAccountId, holder)
 
     /** The live synced row; null while syncing or once deleted. */
     val row: StateFlow<DesignSystemEntity?> =
@@ -305,7 +313,7 @@ class DesignSystemViewModel @Inject constructor(
 
     private fun fetch(number: Int) {
         if (fetched.value.containsKey(number)) return
-        val accountId = auth.activeAccountId.value ?: return
+        val accountId = screenAccountId.value ?: return
         viewModelScope.launch {
             try {
                 val read = api.get(accountId, id, number)
@@ -397,7 +405,7 @@ class DesignSystemViewModel @Inject constructor(
 
     private fun write(verb: String, thing: String, block: suspend (accountId: String, row: DesignSystemEntity) -> Unit) {
         if (_busy.value) return
-        val accountId = auth.activeAccountId.value ?: return
+        val accountId = screenAccountId.value ?: return
         val r = row.value ?: return
         _busy.value = true
         viewModelScope.launch {
@@ -457,7 +465,7 @@ class DesignSystemViewModel @Inject constructor(
 
     /** `designSystems.editorSession {id}` (on the editor's open). */
     fun loadEditorSession() {
-        val accountId = auth.activeAccountId.value ?: return
+        val accountId = screenAccountId.value ?: return
         viewModelScope.launch {
             runCatching { api.editorSession(accountId, id) }
                 .onSuccess { found -> if (found != null) _sessionId.value = found }

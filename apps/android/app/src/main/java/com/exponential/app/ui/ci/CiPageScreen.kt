@@ -83,9 +83,14 @@ class CiPageViewModel @Inject constructor(
     auth: AuthRepository,
     holder: DatabaseHolder,
     source: CiPageSource,
+    screenHandle: androidx.lifecycle.SavedStateHandle,
 ) : ViewModel() {
+    /** #EXP-2782: the account this screen shows: its route's, else the default. */
+    private val screenAccountId: kotlinx.coroutines.flow.StateFlow<String?> =
+        com.exponential.app.data.auth.screenAccountId(auth, screenHandle)
 
-    private val dbFlow = accountDatabaseFlow(auth, holder)
+
+    private val dbFlow = accountDatabaseFlow(screenAccountId, holder)
 
     private val pullRequests: StateFlow<List<PullRequestEntity>> =
         dbFlow.scopedQuery(emptyList<PullRequestEntity>()) { it.pullRequestDao().observeAll() }

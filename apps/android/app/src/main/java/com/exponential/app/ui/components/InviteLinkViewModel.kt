@@ -30,7 +30,12 @@ data class InviteLinkState(
 class InviteLinkViewModel @Inject constructor(
     private val auth: AuthRepository,
     private val invitesApi: TeamInvitesApi,
+    screenHandle: androidx.lifecycle.SavedStateHandle,
 ) : ViewModel() {
+    /** #EXP-2782: the account this screen shows: its route's, else the default. */
+    private val screenAccountId: kotlinx.coroutines.flow.StateFlow<String?> =
+        com.exponential.app.data.auth.screenAccountId(auth, screenHandle)
+
 
     private val _state = MutableStateFlow(InviteLinkState())
     val state: StateFlow<InviteLinkState> = _state.asStateFlow()
@@ -51,7 +56,7 @@ class InviteLinkViewModel @Inject constructor(
     fun generate() {
         val teamId = boundTeamId ?: return
         if (_state.value.generating) return
-        val accountId = auth.activeAccountId.value ?: return
+        val accountId = screenAccountId.value ?: return
         viewModelScope.launch {
             _state.value = _state.value.copy(generating = true, failure = null)
             runCatching { invitesApi.create(accountId, teamId) }

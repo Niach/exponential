@@ -50,8 +50,13 @@ import kotlinx.coroutines.withContext
 
 /** The signed-in account a team setup host binds the flow to. */
 @HiltViewModel
-class SignedInAccountViewModel @Inject constructor(auth: AuthRepository) : ViewModel() {
-    val accountId: StateFlow<String?> = auth.activeAccountId
+class SignedInAccountViewModel @Inject constructor(auth: AuthRepository,
+    screenHandle: androidx.lifecycle.SavedStateHandle,) : ViewModel() {
+    /** #EXP-2782: the account this screen shows: its route's, else the default. */
+    private val screenAccountId: kotlinx.coroutines.flow.StateFlow<String?> =
+        com.exponential.app.data.auth.screenAccountId(auth, screenHandle)
+
+    val accountId: StateFlow<String?> = screenAccountId
     val userEmail: StateFlow<String?> = auth.userEmail
 }
 
@@ -92,7 +97,12 @@ class TeamSetupViewModel @Inject constructor(
     private val ownDevicesSource: OwnDevices,
     private val shell: ShellState,
     private val sessionInvalidator: SessionInvalidator,
+    screenHandle: androidx.lifecycle.SavedStateHandle,
 ) : ViewModel() {
+    /** #EXP-2782: the account this screen shows: its route's, else the default. */
+    private val screenAccountId: kotlinx.coroutines.flow.StateFlow<String?> =
+        com.exponential.app.data.auth.screenAccountId(auth, screenHandle)
+
 
     sealed interface RepoChoice {
         data class Use(val repositoryId: String) : RepoChoice
@@ -696,7 +706,7 @@ class TeamSetupViewModel @Inject constructor(
 
     /** Every step's footer: the same local sign-out an invalidated session runs. */
     fun signOut() {
-        val accountId = auth.activeAccountId.value ?: return
+        val accountId = screenAccountId.value ?: return
         sessionInvalidator.signOut(accountId)
     }
 }

@@ -96,11 +96,16 @@ class SettingsViewModel @Inject constructor(
     private val auth: AuthRepository,
     holder: com.exponential.app.data.db.DatabaseHolder,
     private val chatStoreSettings: ChatStoreSettings,
+    screenHandle: androidx.lifecycle.SavedStateHandle,
 ) : ViewModel() {
-    private val dbFlow = com.exponential.app.data.db.accountDatabaseFlow(auth, holder)
+    /** #EXP-2782: the account this screen shows: its route's, else the default. */
+    private val screenAccountId: kotlinx.coroutines.flow.StateFlow<String?> =
+        com.exponential.app.data.auth.screenAccountId(auth, screenHandle)
+
+    private val dbFlow = com.exponential.app.data.db.accountDatabaseFlow(screenAccountId, holder)
 
     val accounts: StateFlow<List<ServerAccount>> = auth.accounts
-    val activeAccountId: StateFlow<String?> = auth.activeAccountId
+    val defaultAccountId: StateFlow<String?> = screenAccountId
 
     /** #EDE-114 (chat-store.json THE STORAGE SETTING): this device's `Keep tool steps` (null = Forever). */
     val keepToolStepsDays: StateFlow<Int?> = chatStoreSettings.days
@@ -175,7 +180,7 @@ fun SettingsScreen(
     gettingStartedViewModel: GettingStartedViewModel = hiltViewModel(),
 ) {
     val accounts by viewModel.accounts.collectAsStateWithLifecycle()
-    val activeId by viewModel.activeAccountId.collectAsStateWithLifecycle()
+    val activeId by viewModel.defaultAccountId.collectAsStateWithLifecycle()
     val teams by viewModel.teams.collectAsStateWithLifecycle()
     val owned by viewModel.ownedTeamIds.collectAsStateWithLifecycle()
     val ownDevices by viewModel.ownDevices.collectAsStateWithLifecycle()
@@ -605,7 +610,7 @@ fun SecuritySettingsBody(
     viewModel: ServerDetailViewModel = hiltViewModel(),
 ) {
     val accounts by settings.accounts.collectAsStateWithLifecycle()
-    val activeId by settings.activeAccountId.collectAsStateWithLifecycle()
+    val activeId by settings.defaultAccountId.collectAsStateWithLifecycle()
     val account = accounts.firstOrNull { it.id == activeId }
     if (account?.token != null) {
         LaunchedEffect(account.id, account.token) { viewModel.loadMethods(account.id) }

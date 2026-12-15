@@ -162,56 +162,32 @@ fun TeamsScreen(
     com.exponential.app.navigation.TabProbeMark(com.exponential.app.navigation.MainTabs.TEAMS, com.exponential.app.navigation.TabSwitchProbe.CONTENT, state.loaded)
     val list by chats.chatList.collectAsStateWithLifecycle()
     val conversations by chats.conversations.collectAsStateWithLifecycle()
-    val failure by viewModel.failure.collectAsStateWithLifecycle()
-    FailedActionToast(failure, onShown = viewModel::clearFailure)
-    val busy by viewModel.archiving.collectAsStateWithLifecycle()
-    val haptics = LocalHapticFeedback.current
 
     val newTeam = { viewModel.lastOpenedTeam { from -> onTeamSetup(com.exponential.app.domain.TeamSetup.Entry.NewTeam, from) } }
     var createBoard by remember { mutableStateOf<String?>(null) }
-    var archiving by remember { mutableStateOf<BoardEntity?>(null) }
-    var menuFor by remember { mutableStateOf<TeamTreeRow?>(null) }
 
     val marks = remember(list) {
         list.rows.associate { it.sessionId to SessionTree.chatRowMarkState(it.needsYou, it.busy) }
     }
     val focusManager = LocalFocusManager.current
-    val open: (TeamTreeRow) -> Unit = { row ->
-        focusManager.clearFocus()
-        when (row.target) {
-            is TeamTarget.Board -> onOpenBoard(row.row.id)
-            is TeamTarget.Agent -> onOpenAgent(row.row.id, conversations[row.row.id])
-            is TeamTarget.App -> onRunApp(row.row.id)
-            is TeamTarget.Session -> onOpenChat(row.row.id)
-            is TeamTarget.Repository -> onOpenRepository(row.team.id, row.row.id, null)
-            is TeamTarget.DesignSystem -> onOpenDesignSystem(row.row.id)
-            null -> viewModel.toggle(row)
-        }
-    }
-    val actions = TeamMenuActions(
-        onOpen = open,
-        onNew = { teamId, kind ->
-            when (kind) {
-                SidebarTree.Kind.Session.wire -> onNewChat(teamId)
-                SidebarTree.Kind.Agent.wire -> onNewAgent(teamId)
-                SidebarTree.Kind.App.wire -> viewModel.createApp(teamId) { onEditApp(it, false) }
-                SidebarTree.Kind.Board.wire -> createBoard = teamId
-                SidebarTree.Kind.Repository.wire -> onNewRepository(teamId)
-                SidebarTree.Kind.DesignSystem.wire -> viewModel.createDesignSystem(teamId, onEditDesignSystem)
-            }
-        },
-        onNewIssue = onNewIssue,
-        onSendToAgent = chats::sendToAgent,
+    val nav = TeamsNav(
+        onOpenBoard = onOpenBoard,
+        onOpenAgent = onOpenAgent,
+        onOpenAgentSettings = onOpenAgentSettings,
+        onRunApp = onRunApp,
         onEditApp = onEditApp,
-        onAgentSettings = { id -> onOpenAgentSettings(id, conversations[id]) },
-        onTeamSettings = onOpenTeamSettings,
-        onCopyLink = rememberCopyLink(viewModel),
-        onArchive = { archiving = it },
+        onOpenChat = onOpenChat,
+        onNewChat = onNewChat,
+        onNewAgent = onNewAgent,
+        onNewIssue = onNewIssue,
+        onOpenTeamSettings = onOpenTeamSettings,
         onOpenRepository = onOpenRepository,
+        onOpenBoardFlow = onOpenBoardFlow,
         onNewRepoChat = onNewRepoChat,
-        onCopyCloneUrl = rememberCopyCloneUrl(viewModel),
-        onOpenFlow = onOpenBoardFlow,
+        onNewRepository = onNewRepository,
+        onOpenDesignSystem = onOpenDesignSystem,
         onEditDesignSystem = onEditDesignSystem,
+        onSendToAgent = chats::sendToAgent,
     )
 
     // A link to a team: it unfolds and the list scrolls to it.
@@ -268,17 +244,11 @@ fun TeamsScreen(
                             )
                         },
                     )
-                    state.rows.isNotEmpty() -> TeamsTree(
-                        state = state,
+                    state.rows.isNotEmpty() -> TeamsAccountTree(
+                        viewModel = viewModel,
+                        nav = nav,
                         marks = marks,
-                        onOpen = open,
-                        onMenu = { row ->
-                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                            menuFor = row
-                        },
-                        onRename = { row, name -> viewModel.rename(row.team.id, row.row.id, name) },
-                        newMenu = { row -> listOf(newItems(row.team.id, row.team.id in state.owned, actions)) },
-                        moreMenu = { row -> teamRowMenu(row, state, viewModel, actions, header = true) },
+                        conversations = conversations,
                         onTeamTop = { id, top -> tops[id] = top },
                     )
                 }
@@ -304,16 +274,166 @@ fun TeamsScreen(
                         GettingStartedSection(onOpenAgent = onOpenComposer, modifier = Modifier.padding(top = 20.dp))
                     }
                 }
-                // The other signed-in servers' teams: flat, each activates its server.
+                // #EXP-2782: every other signed-in server's teams, the SAME
+                // tree under its server's name. No account is switched: each
+                // row opens on its own server (ScreenAccounts).
                 state.others.forEach { group ->
-                    OtherServerTeams(group) { team ->
-                        viewModel.useAccount(group.accountId)
-                        TeamsTab.land(team.id)
+                    androidx.compose.runtime.key(group.accountId) {
+                        com.exponential.app.navigation.AccountScope(group.accountId) {
+                            OtherServerTree(group, nav.on(group.accountId))
+                        }
                     }
                 }
             }
         }
     }
+
+    createBoard?.let { teamId ->
+        CreateBoardSheet(
+            teamId = teamId,
+            onCreated = { createBoard = null },
+            onDismiss = { createBoard = null },
+        )
+    }
+}
+
+/** #EXP-2782: the Teams tab's navigation, wrapped per server by [on]. */
+internal data class TeamsNav(
+    val onOpenBoard: (boardId: String) -> Unit,
+    val onOpenAgent: (agentId: String, rootSessionId: String?) -> Unit,
+    val onOpenAgentSettings: (agentId: String, rootSessionId: String?) -> Unit,
+    val onRunApp: (appId: String) -> Unit,
+    val onEditApp: (appId: String, settings: Boolean) -> Unit,
+    val onOpenChat: (rootSessionId: String) -> Unit,
+    val onNewChat: (teamId: String) -> Unit,
+    val onNewAgent: (teamId: String) -> Unit,
+    val onNewIssue: (boardId: String) -> Unit,
+    val onOpenTeamSettings: (teamId: String, section: String?) -> Unit,
+    val onOpenRepository: (teamId: String, repositoryId: String, tab: String?) -> Unit,
+    val onOpenBoardFlow: (boardId: String) -> Unit,
+    val onNewRepoChat: (teamId: String, repositoryId: String) -> Unit,
+    val onNewRepository: (teamId: String) -> Unit,
+    val onOpenDesignSystem: (designSystemId: String) -> Unit,
+    val onEditDesignSystem: (designSystemId: String) -> Unit,
+    val onSendToAgent: (agentId: String, text: String) -> Unit,
+) {
+    /** Every screen it opens shows [accountId]'s server. */
+    fun on(accountId: String): TeamsNav {
+        fun go(block: () -> Unit) = com.exponential.app.navigation.ScreenAccounts.open(accountId, block)
+        return copy(
+            onOpenBoard = { go { onOpenBoard(it) } },
+            onOpenAgent = { a, r -> go { onOpenAgent(a, r) } },
+            onOpenAgentSettings = { a, r -> go { onOpenAgentSettings(a, r) } },
+            onRunApp = { go { onRunApp(it) } },
+            onEditApp = { a, settings -> go { onEditApp(a, settings) } },
+            onOpenChat = { go { onOpenChat(it) } },
+            onNewChat = { go { onNewChat(it) } },
+            onNewAgent = { go { onNewAgent(it) } },
+            onNewIssue = { go { onNewIssue(it) } },
+            onOpenTeamSettings = { t, section -> go { onOpenTeamSettings(t, section) } },
+            onOpenRepository = { t, r, tab -> go { onOpenRepository(t, r, tab) } },
+            onOpenBoardFlow = { go { onOpenBoardFlow(it) } },
+            onNewRepoChat = { t, r -> go { onNewRepoChat(t, r) } },
+            onNewRepository = { go { onNewRepository(it) } },
+            onOpenDesignSystem = { go { onOpenDesignSystem(it) } },
+            onEditDesignSystem = { go { onEditDesignSystem(it) } },
+            // A send from another server's row goes through that server's
+            // composer: open its agent instead of sending on the default.
+            onSendToAgent = { a, _ -> go { onOpenAgent(a, null) } },
+        )
+    }
+}
+
+/** #EXP-2782: another signed-in server's teams, its own tree (its own
+ *  view model, under [com.exponential.app.navigation.AccountScope]). */
+@Composable
+private fun OtherServerTree(group: TeamsGroup, nav: TeamsNav) {
+    val viewModel: TeamsViewModel = hiltViewModel(key = "teams:${group.accountId}")
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    if (state.rows.isEmpty()) return
+    Column(Modifier.fillMaxWidth()) {
+        Text(
+            group.server,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurface.copy(alpha = TextEmphasis.Tertiary),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = RowEdge, vertical = 4.dp),
+        )
+        TeamsAccountTree(viewModel = viewModel, nav = nav, marks = emptyMap(), conversations = emptyMap(), onTeamTop = { _, _ -> })
+    }
+}
+
+/** One server's tree with its menus and sheets (the default's, or another's). */
+@Composable
+private fun TeamsAccountTree(
+    viewModel: TeamsViewModel,
+    nav: TeamsNav,
+    marks: Map<String, SessionTree.SessionState?>,
+    conversations: Map<String, String>,
+    onTeamTop: (teamId: String, top: Float) -> Unit,
+) {
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    val failure by viewModel.failure.collectAsStateWithLifecycle()
+    FailedActionToast(failure, onShown = viewModel::clearFailure)
+    val busy by viewModel.archiving.collectAsStateWithLifecycle()
+    val haptics = LocalHapticFeedback.current
+    val focusManager = LocalFocusManager.current
+    var createBoard by remember { mutableStateOf<String?>(null) }
+    var archiving by remember { mutableStateOf<BoardEntity?>(null) }
+    var menuFor by remember { mutableStateOf<TeamTreeRow?>(null) }
+
+    val open: (TeamTreeRow) -> Unit = { row ->
+        focusManager.clearFocus()
+        when (row.target) {
+            is TeamTarget.Board -> nav.onOpenBoard(row.row.id)
+            is TeamTarget.Agent -> nav.onOpenAgent(row.row.id, conversations[row.row.id])
+            is TeamTarget.App -> nav.onRunApp(row.row.id)
+            is TeamTarget.Session -> nav.onOpenChat(row.row.id)
+            is TeamTarget.Repository -> nav.onOpenRepository(row.team.id, row.row.id, null)
+            is TeamTarget.DesignSystem -> nav.onOpenDesignSystem(row.row.id)
+            null -> viewModel.toggle(row)
+        }
+    }
+    val actions = TeamMenuActions(
+        onOpen = open,
+        onNew = { teamId, kind ->
+            when (kind) {
+                SidebarTree.Kind.Session.wire -> nav.onNewChat(teamId)
+                SidebarTree.Kind.Agent.wire -> nav.onNewAgent(teamId)
+                SidebarTree.Kind.App.wire -> viewModel.createApp(teamId) { nav.onEditApp(it, false) }
+                SidebarTree.Kind.Board.wire -> createBoard = teamId
+                SidebarTree.Kind.Repository.wire -> nav.onNewRepository(teamId)
+                SidebarTree.Kind.DesignSystem.wire -> viewModel.createDesignSystem(teamId, nav.onEditDesignSystem)
+            }
+        },
+        onNewIssue = nav.onNewIssue,
+        onSendToAgent = nav.onSendToAgent,
+        onEditApp = nav.onEditApp,
+        onAgentSettings = { id -> nav.onOpenAgentSettings(id, conversations[id]) },
+        onTeamSettings = nav.onOpenTeamSettings,
+        onCopyLink = rememberCopyLink(viewModel),
+        onArchive = { archiving = it },
+        onOpenRepository = nav.onOpenRepository,
+        onNewRepoChat = nav.onNewRepoChat,
+        onCopyCloneUrl = rememberCopyCloneUrl(viewModel),
+        onOpenFlow = nav.onOpenBoardFlow,
+        onEditDesignSystem = nav.onEditDesignSystem,
+    )
+
+    TeamsTree(
+        state = state,
+        marks = marks,
+        onOpen = open,
+        onMenu = { row ->
+            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+            menuFor = row
+        },
+        onRename = { row, name -> viewModel.rename(row.team.id, row.row.id, name) },
+        newMenu = { row -> listOf(newItems(row.team.id, row.team.id in state.owned, actions)) },
+        moreMenu = { row -> teamRowMenu(row, state, viewModel, actions, header = true) },
+        onTeamTop = onTeamTop,
+    )
 
     menuFor?.let { row ->
         TeamRowMenuSheet(
@@ -339,7 +459,7 @@ fun TeamsScreen(
     }
 }
 
-/** The active account's tree: flat edge-to-edge rows like the Chats list
+/** One server's tree: flat edge-to-edge rows like the Chats list
  *  (#EXP-2230: no group background), no hairlines, tree guides. No count
  *  badge on any row (#EXP-2666, nav-badges.json: the Teams tree never
  *  badges). */
@@ -584,42 +704,6 @@ internal fun NameField(
 }
 
 /** Another server's teams: flat rows naming it. */
-@Composable
-private fun OtherServerTeams(group: TeamsGroup, onOpen: (TeamEntity) -> Unit) {
-    Column(Modifier.fillMaxWidth()) {
-        group.teams.forEach { team ->
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 48.dp)
-                    .clickable(role = Role.Button) { onOpen(team) }
-                    .testTag(TeamsTestIds.TEAM_ROW)
-                    .padding(horizontal = RowEdge, vertical = 8.dp),
-            ) {
-                TeamAvatar(team.iconUrl, size = RowGlyph)
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        team.name,
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        group.server,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = TextEmphasis.Tertiary),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-        }
-    }
-}
-
 /** The header's +: `teamsMenu` (New team, Join team: the one create-or-join sheet). */
 @Composable
 private fun TeamsAddMenu(onPick: (id: String) -> Unit) {

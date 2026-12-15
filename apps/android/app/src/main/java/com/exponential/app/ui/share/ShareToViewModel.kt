@@ -23,8 +23,13 @@ data class ShareToState(val agents: List<SessionTree.AgentRow> = emptyList())
 class ShareToViewModel @Inject constructor(
     auth: AuthRepository,
     holder: DatabaseHolder,
+    screenHandle: androidx.lifecycle.SavedStateHandle,
 ) : ViewModel() {
-    private val dbFlow = accountDatabaseFlow(auth, holder)
+    /** #EXP-2782: the account this screen shows: its route's, else the default. */
+    private val screenAccountId: kotlinx.coroutines.flow.StateFlow<String?> =
+        com.exponential.app.data.auth.screenAccountId(auth, screenHandle)
+
+    private val dbFlow = accountDatabaseFlow(screenAccountId, holder)
 
     /** share-targets.json: the Agents section = every agent the viewer sees
      *  in `orderedAgents` order (the Assistant first), the composer's row. */

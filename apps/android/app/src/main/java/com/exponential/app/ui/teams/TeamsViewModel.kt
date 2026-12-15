@@ -139,14 +139,19 @@ class TeamsViewModel @Inject constructor(
     private val boardsApi: BoardsApi,
     private val designSystemsApi: DesignSystemsApi,
     private val shell: com.exponential.app.data.ShellState,
+    screenHandle: androidx.lifecycle.SavedStateHandle,
 ) : ViewModel() {
-    private val dbFlow = accountDatabaseFlow(auth, holder)
+    /** #EXP-2782: the account this screen shows: its route's, else the default. */
+    private val screenAccountId: kotlinx.coroutines.flow.StateFlow<String?> =
+        com.exponential.app.data.auth.screenAccountId(auth, screenHandle)
+
+    private val dbFlow = accountDatabaseFlow(screenAccountId, holder)
 
     private fun <T> scoped(empty: T, query: (ExponentialDatabase) -> Flow<T>): Flow<T> = dbFlow.scopedQuery(empty, query)
 
     private data class Groups(val mine: List<TeamEntity>, val others: List<TeamsGroup>)
 
-    private val groups: Flow<Groups> = combine(multiAccountTeams.serverGroups, auth.activeAccountId) { list, active ->
+    private val groups: Flow<Groups> = combine(multiAccountTeams.serverGroups, screenAccountId) { list, active ->
         fun ordered(teams: List<TeamEntity>): List<TeamEntity> {
             val byId = teams.associateBy { it.id }
             return SidebarTree.teams(teams.map { SidebarTree.Team(it.id, it.name) }).mapNotNull(byId::get)
@@ -308,18 +313,13 @@ class TeamsViewModel @Inject constructor(
         return rows.take(at) + row + rows.drop(at)
     }
 
-    /** A team of another server: that account first, every screen re-scopes. */
-    fun useAccount(accountId: String) {
-        if (accountId != auth.activeAccountId.value) auth.switchAccount(accountId)
-    }
-
     fun openTeam(teamId: String) = store.openTeam(teamId)
 
     /** #EXP-2277: New team's copy-from source = the team last opened (the
      *  last board's team), else the first of the viewer's teams. */
     fun lastOpenedTeam(then: (String?) -> Unit) {
         viewModelScope.launch {
-            val accountId = auth.activeAccountId.value
+            val accountId = screenAccountId.value
             val board = accountId?.let(shell::lastBoard)
             val fromBoard = if (accountId != null && board != null) {
                 runCatching { holder.database(forAccountId = accountId).boardDao().getActiveById(board)?.teamId }.getOrNull()
@@ -422,7 +422,7 @@ class TeamsViewModel @Inject constructor(
 
     fun archive(board: BoardEntity, onDone: (archived: Boolean) -> Unit) {
         if (_archiving.value) return
-        val accountId = auth.activeAccountId.value ?: return
+        val accountId = screenAccountId.value ?: return
         _archiving.value = true
         viewModelScope.launch {
             var archived = false
@@ -444,7 +444,7 @@ class TeamsViewModel @Inject constructor(
     /** New › App: a fresh draft, opened in its editor. */
     fun createApp(teamId: String, onCreated: (appId: String) -> Unit) {
         if (creating) return
-        val accountId = auth.activeAccountId.value ?: return
+        val accountId = screenAccountId.value ?: return
         creating = true
         viewModelScope.launch {
             try {
@@ -462,7 +462,7 @@ class TeamsViewModel @Inject constructor(
      *  (`designSystems.create {teamId}`, no name), then its editor. */
     fun createDesignSystem(teamId: String, onCreated: (designSystemId: String) -> Unit) {
         if (creating) return
-        val accountId = auth.activeAccountId.value ?: return
+        val accountId = screenAccountId.value ?: return
         creating = true
         viewModelScope.launch {
             try {

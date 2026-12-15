@@ -83,17 +83,22 @@ class ChatsViewModel @Inject constructor(
     private val sessionsApi: SessionsApi,
     private val sender: SessionSender,
     private val agentsApi: com.exponential.app.data.api.AgentsApi,
+    screenHandle: androidx.lifecycle.SavedStateHandle,
 ) : ViewModel() {
+    /** #EXP-2782: the account this screen shows: its route's, else the default. */
+    private val screenAccountId: kotlinx.coroutines.flow.StateFlow<String?> =
+        com.exponential.app.data.auth.screenAccountId(auth, screenHandle)
+
 
     /** S-3: the chats list makes sure the viewer has an Assistant (once
      *  per app run; #EXP-2109: no active team). */
     fun ensureAssistant() {
         viewModelScope.launch {
-            com.exponential.app.data.api.AssistantEnsurer.ensureForAccount(agentsApi, auth.activeAccountId.value)
+            com.exponential.app.data.api.AssistantEnsurer.ensureForAccount(agentsApi, screenAccountId.value)
         }
     }
 
-    private val dbFlow = accountDatabaseFlow(auth, holder)
+    private val dbFlow = accountDatabaseFlow(screenAccountId, holder)
 
     /** #EXP-2696: the viewer's New composer keeps a draft (`new:<userId>`): New wears its dot. */
     val newDraft: StateFlow<Boolean> = combine(dbFlow, auth.userId) { db, me -> db to me }
@@ -480,7 +485,7 @@ class ChatsViewModel @Inject constructor(
             try {
                 // No account = a refusal like any other (it used to return
                 // silently: the confirm closed and nothing happened).
-                val accountId = auth.activeAccountId.value ?: throw NoActiveAccount()
+                val accountId = screenAccountId.value ?: throw NoActiveAccount()
                 block(accountId)
                 onDone()
             } catch (t: Throwable) {

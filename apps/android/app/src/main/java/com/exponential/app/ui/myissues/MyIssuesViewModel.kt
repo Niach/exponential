@@ -95,7 +95,12 @@ class MyIssuesViewModel @Inject constructor(
     holder: DatabaseHolder,
     private val auth: AuthRepository,
     private val issuesApi: IssuesApi,
+    screenHandle: androidx.lifecycle.SavedStateHandle,
 ) : ViewModel() {
+    /** #EXP-2782: the account this screen shows: its route's, else the default. */
+    private val screenAccountId: kotlinx.coroutines.flow.StateFlow<String?> =
+        com.exponential.app.data.auth.screenAccountId(auth, screenHandle)
+
 
     /** #EXP-1836 (chats.json `boardMineCases`): the board's My issues = the
      *  viewer's assigned issues on THIS board (`Chats.boardMineIssues`); the
@@ -106,7 +111,7 @@ class MyIssuesViewModel @Inject constructor(
         board.value = boardId?.takeIf { it.isNotBlank() }
     }
 
-    private val dbFlow = accountDatabaseFlow(auth, holder)
+    private val dbFlow = accountDatabaseFlow(screenAccountId, holder)
 
     /**
      * EXP-980: every synced issue and relation — the nesting rows, the blocks
@@ -219,7 +224,7 @@ class MyIssuesViewModel @Inject constructor(
      */
     fun updateIssueStatus(issueId: String, status: IssueStatus) {
         viewModelScope.launch {
-            val accountId = auth.activeAccountId.value ?: return@launch
+            val accountId = screenAccountId.value ?: return@launch
             runCatching {
                 issuesApi.update(accountId, UpdateIssueInput(id = issueId, status = status.wire))
             }

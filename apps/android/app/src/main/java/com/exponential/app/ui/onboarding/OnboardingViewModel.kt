@@ -46,9 +46,14 @@ class OnboardingViewModel @Inject constructor(
     private val holder: DatabaseHolder,
     private val sessionInvalidator: SessionInvalidator,
     private val ownDevices: OwnDevices,
+    screenHandle: androidx.lifecycle.SavedStateHandle,
 ) : ViewModel() {
+    /** #EXP-2782: the account this screen shows: its route's, else the default. */
+    private val screenAccountId: kotlinx.coroutines.flow.StateFlow<String?> =
+        com.exponential.app.data.auth.screenAccountId(auth, screenHandle)
 
-    val accountId: StateFlow<String?> = auth.activeAccountId
+
+    val accountId: StateFlow<String?> = screenAccountId
     val userEmail: StateFlow<String?> = auth.userEmail
 
     /** The flow to run, null while it resolves. */
@@ -148,7 +153,7 @@ class OnboardingViewModel @Inject constructor(
      * out: the SAME local sign-out an invalidated session performs.
      */
     fun signOut() {
-        val accountId = auth.activeAccountId.value ?: return
+        val accountId = screenAccountId.value ?: return
         sessionInvalidator.signOut(accountId)
     }
 }

@@ -57,7 +57,7 @@ class InstanceUrlInterceptor(private val auth: AuthRepository) : Interceptor {
     // private-team attachments authenticate. Match by instance URL
     // prefix rather than assuming the active account.
     private fun resolveToken(absoluteUrl: String): String? =
-        resolveAccountForUrl(auth.accounts.value, auth.activeAccountId.value, absoluteUrl)?.token
+        resolveAccountForUrl(auth.accounts.value, auth.defaultAccountId.value, absoluteUrl)?.token
 
     private fun buildRequest(base: ImageRequest, absoluteUrl: String, token: String?): ImageRequest {
         val builder = ImageRequest.Builder(base).data(absoluteUrl)
@@ -88,7 +88,7 @@ private fun ImageResult.isUnauthorized(): Boolean {
  */
 internal fun resolveAccountForUrl(
     accounts: List<ServerAccount>,
-    activeAccountId: String?,
+    defaultAccountId: String?,
     absoluteUrl: String,
 ): ServerAccount? =
     accounts
@@ -96,4 +96,4 @@ internal fun resolveAccountForUrl(
             val acctBase = acct.instanceUrl.trimEnd('/')
             acct.token != null && (absoluteUrl == acctBase || absoluteUrl.startsWith("$acctBase/"))
         }
-        .maxWithOrNull(compareBy<ServerAccount> { it.id == activeAccountId }.thenBy { it.lastUsedAt })
+        .maxWithOrNull(compareBy<ServerAccount> { it.id == defaultAccountId }.thenBy { it.lastUsedAt })

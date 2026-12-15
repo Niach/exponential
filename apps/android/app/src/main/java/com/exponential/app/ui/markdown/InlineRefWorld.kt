@@ -170,7 +170,7 @@ internal fun rememberInlineRefWorld(
     }
     val context = LocalContext.current
     val entryPoint = remember(context) { runCatching { appLinksEntryPointOf(context) }.getOrNull() }
-    val accountId by (entryPoint?.authRepository()?.activeAccountId ?: MutableStateFlow(null)).collectAsState()
+    val accountId by (entryPoint?.authRepository()?.defaultAccountId ?: MutableStateFlow(null)).collectAsState()
     // Repaint when a read lands.
     val tick by InlineRefMemo.tick.collectAsState()
     val account = accountId

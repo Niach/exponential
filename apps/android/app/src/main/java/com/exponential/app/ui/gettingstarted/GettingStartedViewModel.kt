@@ -53,8 +53,12 @@ class GettingStartedViewModel @Inject constructor(
     private val integrationsApi: IntegrationsApi,
     private val repositoriesApi: RepositoriesApi,
 ) : ViewModel() {
+    /** #EXP-2782: the account this screen shows: its route's, else the default. */
+    private val screenAccountId: kotlinx.coroutines.flow.StateFlow<String?> =
+        com.exponential.app.data.auth.screenAccountId(auth, savedStateHandle)
 
-    private val dbFlow = accountDatabaseFlow(auth, holder)
+
+    private val dbFlow = accountDatabaseFlow(screenAccountId, holder)
 
     /** #EXP-2109: the team this screen shows ([screenTeamFlow]; no active team). */
     private val screenTeam: StateFlow<String?> =
@@ -198,7 +202,7 @@ class GettingStartedViewModel @Inject constructor(
 
     init {
         viewModelScope.launch {
-            combine(auth.activeAccountId, screenTeam) { accountId, teamId ->
+            combine(screenAccountId, screenTeam) { accountId, teamId ->
                 accountId to teamId
             }.distinctUntilChanged().collectLatest { (accountId, teamId) ->
                 if (accountId == null || teamId == null) return@collectLatest
@@ -212,7 +216,7 @@ class GettingStartedViewModel @Inject constructor(
         }
         viewModelScope.launch {
             combine(
-                auth.activeAccountId,
+                screenAccountId,
                 screenTeam,
                 hasCodeTick,
                 // A new repository re-asks too (web: the repo count).

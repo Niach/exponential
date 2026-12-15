@@ -516,7 +516,12 @@ class AgentCallViewModel @Inject constructor(
     holder: DatabaseHolder,
     private val voiceApi: VoiceApi,
     private val controller: VoiceCallController,
+    screenHandle: androidx.lifecycle.SavedStateHandle,
 ) : ViewModel() {
+    /** #EXP-2782: the account this screen shows: its route's, else the default. */
+    private val screenAccountId: kotlinx.coroutines.flow.StateFlow<String?> =
+        com.exponential.app.data.auth.screenAccountId(auth, screenHandle)
+
 
     data class Target(val target: VoiceCall.Target, val language: String?) {
         val availability: VoiceCall.Availability get() = target.availability
@@ -526,7 +531,7 @@ class AgentCallViewModel @Inject constructor(
 
     private val agentId = MutableStateFlow<String?>(null)
 
-    private val db = accountDatabaseFlow(auth, holder)
+    private val db = accountDatabaseFlow(screenAccountId, holder)
 
     private val devices = db.scopedQuery(emptyList()) { it.deviceDao().observeAll() }.map { it.listed() }
 
@@ -549,7 +554,7 @@ class AgentCallViewModel @Inject constructor(
     }
 
     fun refresh() {
-        val accountId = auth.activeAccountId.value ?: return
+        val accountId = screenAccountId.value ?: return
         viewModelScope.launch {
             runCatching { voiceApi.get(accountId) }.onSuccess { settings.value = it }
         }

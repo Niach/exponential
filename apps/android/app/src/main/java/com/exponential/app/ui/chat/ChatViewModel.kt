@@ -139,6 +139,10 @@ class ChatViewModel @Inject constructor(
     // #EXP-2744: the tree's ended children load when the chat opens.
     private val sessionRows: com.exponential.app.data.electric.SessionRows,
 ) : ViewModel() {
+    /** #EXP-2782: the account this screen shows: its route's, else the default. */
+    private val screenAccountId: kotlinx.coroutines.flow.StateFlow<String?> =
+        com.exponential.app.data.auth.screenAccountId(auth, savedStateHandle)
+
 
     /** The ROOT session id (`chat/{sessionId}`). */
     val rootId: String = savedStateHandle["sessionId"] ?: ""
@@ -153,7 +157,7 @@ class ChatViewModel @Inject constructor(
     /** needs-you.json: the waiting card a way in centres in the Conversation. */
     val initialCard: String? = savedStateHandle["card"]
 
-    private val dbFlow = accountDatabaseFlow(auth, holder)
+    private val dbFlow = accountDatabaseFlow(screenAccountId, holder)
 
     /** The synced root row; null while loading or once it is gone. */
     val root: StateFlow<SessionEntity?> =
@@ -617,7 +621,7 @@ class ChatViewModel @Inject constructor(
      *  failure stays silent (feedback-states: background never toasts). */
     fun markRead() {
         viewModelScope.launch {
-            val accountId = auth.activeAccountId.value ?: return@launch
+            val accountId = screenAccountId.value ?: return@launch
             try {
                 sessionsApi.markRead(accountId, rootId)
             } catch (t: Throwable) {
@@ -708,7 +712,7 @@ class ChatViewModel @Inject constructor(
                     held
                 } else {
                     releaseTail()
-                    steerStore.acquire(id).also { tailConnection = it }
+                    steerStore.acquire(id, screenAccountId.value).also { tailConnection = it }
                 }
                 connection.kick("chat-tail")
                 connection.activity
@@ -797,7 +801,7 @@ class ChatViewModel @Inject constructor(
         val wanted = Dock.chatQueueProbe(rootOpen, probes)
         releaseChildren(setOfNotNull(wanted))
         if (wanted != null && wanted !in childConnections) {
-            childConnections[wanted] = steerStore.acquire(wanted).also { it.kick("chat-child-probe") }
+            childConnections[wanted] = steerStore.acquire(wanted, screenAccountId.value).also { it.kick("chat-child-probe") }
             childAttachedAt[wanted] = now
             rearmProbe(Dock.PROBE_DEADLINE_MS)
         } else if (wanted == null && children.isNotEmpty() && !rootOpen) {
@@ -1016,7 +1020,7 @@ class ChatViewModel @Inject constructor(
     suspend fun newIssueBoardId(): String? {
         issues.value.firstOrNull()?.boardId?.let { return it }
         val db = dbFlow.first() ?: return null
-        val account = auth.activeAccountId.value ?: return null
+        val account = screenAccountId.value ?: return null
         val context = ScopePicker.Context(teamId = chatTeamIds.value.singleOrNull())
         return scopes.resolve(
             db, account, auth.userId.value, ScopePicker.Mode.TEAM_BOARD, ScopeSurface.Issue, context = context,
@@ -1025,7 +1029,7 @@ class ChatViewModel @Inject constructor(
 
     /** EXP-892: `issues.search` over the chat teams behind the local rows. */
     suspend fun searchIssues(query: String): List<IssueRefTarget> {
-        val accountId = auth.activeAccountId.value ?: return emptyList()
+        val accountId = screenAccountId.value ?: return emptyList()
         val teams = chatTeamIds.value.ifEmpty { return emptyList() }
         return try {
             com.exponential.app.ui.markdown.searchChatTeamIssueRefs(issuesApi, accountId, teams, query)
@@ -1046,7 +1050,7 @@ class ChatViewModel @Inject constructor(
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), com.exponential.app.ui.markdown.IssueRefMenuPool.EMPTY)
 
     suspend fun searchIssueRefMenu(query: String): List<IssueRefTarget> =
-        com.exponential.app.ui.markdown.searchIssueRefMenu(issuesApi, auth.activeAccountId.value, issueRefMenu.value, query)
+        com.exponential.app.ui.markdown.searchIssueRefMenu(issuesApi, screenAccountId.value, issueRefMenu.value, query)
 
     private fun run(
         verb: String,
@@ -1056,7 +1060,7 @@ class ChatViewModel @Inject constructor(
         call: suspend (accountId: String) -> Unit,
     ) {
         viewModelScope.launch {
-            val accountId = auth.activeAccountId.value
+            val accountId = screenAccountId.value
             if (accountId == null) {
                 settled?.invoke(false)
                 return@launch

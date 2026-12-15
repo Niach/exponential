@@ -72,6 +72,10 @@ class AgentSettingsViewModel @Inject constructor(
     private val uploads: com.exponential.app.data.api.IssueImagesApi,
     @dagger.hilt.android.qualifiers.ApplicationContext private val appContext: android.content.Context,
 ) : ViewModel() {
+    /** #EXP-2782: the account this screen shows: its route's, else the default. */
+    private val screenAccountId: kotlinx.coroutines.flow.StateFlow<String?> =
+        com.exponential.app.data.auth.screenAccountId(auth, savedStateHandle)
+
 
     /** S-3: the viewer (an Assistant is edited by its owner only). */
     val me: StateFlow<String?> get() = auth.userId
@@ -79,14 +83,14 @@ class AgentSettingsViewModel @Inject constructor(
     /** S-3: the Settings Agents group makes sure the viewer has an Assistant. */
     fun ensureAssistant() {
         viewModelScope.launch {
-            com.exponential.app.data.api.AssistantEnsurer.ensureForAccount(agentsApi, auth.activeAccountId.value)
+            com.exponential.app.data.api.AssistantEnsurer.ensureForAccount(agentsApi, screenAccountId.value)
         }
     }
 
     /** The agent definition id (`settings/agent/{agentId}`); null = list / new. */
     val agentId: String? = savedStateHandle.get<String>("agentId")?.takeIf { it.isNotBlank() }
 
-    private val dbFlow = accountDatabaseFlow(auth, holder)
+    private val dbFlow = accountDatabaseFlow(screenAccountId, holder)
 
     /** #EXP-2109: the team this screen shows ([screenTeamFlow]; no active team). */
     private val screenTeam: StateFlow<String?> =
@@ -151,7 +155,7 @@ class AgentSettingsViewModel @Inject constructor(
                     .combine(leadReload) { stamp, _ -> team to stamp }
                     .mapLatest<Pair<String, String?>, LeadRead?> { (id, stamp) ->
                         if (stamp == null) return@mapLatest null
-                        val accountId = auth.activeAccountId.value ?: return@mapLatest null
+                        val accountId = screenAccountId.value ?: return@mapLatest null
                         try {
                             LeadRead(agentsApi.lead(accountId, id)?.userId)
                         } catch (t: Throwable) {
@@ -202,7 +206,7 @@ class AgentSettingsViewModel @Inject constructor(
         viewModelScope.launch {
             teamId.collectLatest { team ->
                 rotationPicked.value = null
-                val accountId = auth.activeAccountId.value
+                val accountId = screenAccountId.value
                 if (team == null || accountId == null) return@collectLatest
                 try {
                     rotationPicked.value = team to teamsApi.getRotationAccounts(accountId, team)
@@ -234,7 +238,7 @@ class AgentSettingsViewModel @Inject constructor(
         rotationPicked.value = team to next
         _failure.value = null
         viewModelScope.launch {
-            val accountId = auth.activeAccountId.value ?: return@launch
+            val accountId = screenAccountId.value ?: return@launch
             try {
                 teamsApi.updateRotationAccounts(accountId, team, next)
             } catch (t: Throwable) {
@@ -344,7 +348,7 @@ class AgentSettingsViewModel @Inject constructor(
         combine(agent, teamId) { row, selected -> row?.teamId?.takeIf { it.isNotEmpty() } ?: selected }
             .distinctUntilChanged()
             .mapLatest { team ->
-                val accountId = auth.activeAccountId.value
+                val accountId = screenAccountId.value
                 if (team == null || accountId == null) {
                     emptyList()
                 } else {
@@ -375,7 +379,7 @@ class AgentSettingsViewModel @Inject constructor(
     private val teamMcpServers: kotlinx.coroutines.flow.Flow<Map<String, List<com.exponential.app.domain.McpServerOption>>> =
         combine(agent.map { it?.isAssistant == true }.distinctUntilChanged(), syncedTeams.map { rows -> rows.map { it.id } }.distinctUntilChanged()) { a, ids -> a to ids }
             .mapLatest { (isAssistant, ids) ->
-                val accountId = auth.activeAccountId.value
+                val accountId = screenAccountId.value
                 if (!isAssistant || accountId == null) return@mapLatest emptyMap()
                 ids.associateWith { team ->
                     runCatching { mcpServersApi.list(accountId, team) }
@@ -468,7 +472,7 @@ class AgentSettingsViewModel @Inject constructor(
         _repositoryId.value = next
         _failure.value = null
         viewModelScope.launch {
-            val accountId = auth.activeAccountId.value ?: return@launch
+            val accountId = screenAccountId.value ?: return@launch
             try {
                 agentsApi.update(
                     accountId,
@@ -508,7 +512,7 @@ class AgentSettingsViewModel @Inject constructor(
         val id = agentId
         if (id != null) {
             viewModelScope.launch {
-                val accountId = auth.activeAccountId.value ?: return@launch
+                val accountId = screenAccountId.value ?: return@launch
                 runCatching { agentsApi.get(accountId, id) }
                     .onSuccess {
                         _instructions.value = it.instructions
@@ -613,7 +617,7 @@ class AgentSettingsViewModel @Inject constructor(
     fun saveVoice(patch: com.exponential.app.data.api.AgentVoicePatch, thing: String) {
         val id = agentId ?: return
         viewModelScope.launch {
-            val accountId = auth.activeAccountId.value ?: return@launch
+            val accountId = screenAccountId.value ?: return@launch
             try {
                 agentsApi.update(accountId, id, UpdateAgentPatch(voice = patch))
             } catch (t: Throwable) {
@@ -633,7 +637,7 @@ class AgentSettingsViewModel @Inject constructor(
         if (_clipBusy.value) return
         _clipBusy.value = true
         viewModelScope.launch {
-            val accountId = auth.activeAccountId.value
+            val accountId = screenAccountId.value
             try {
                 if (accountId == null) return@launch
                 val (filename, type, size) = withContext(Dispatchers.IO) {
@@ -681,7 +685,7 @@ class AgentSettingsViewModel @Inject constructor(
         if (_clipBusy.value) return
         _clipBusy.value = true
         viewModelScope.launch {
-            val accountId = auth.activeAccountId.value
+            val accountId = screenAccountId.value
             try {
                 if (accountId != null) uploads.deleteAgentVoiceClip(accountId, id)
             } catch (t: Throwable) {
@@ -698,7 +702,7 @@ class AgentSettingsViewModel @Inject constructor(
         _busy.value = true
         _failure.value = null
         viewModelScope.launch {
-            val accountId = auth.activeAccountId.value
+            val accountId = screenAccountId.value
             try {
                 if (accountId != null) call(accountId)
             } catch (t: Throwable) {

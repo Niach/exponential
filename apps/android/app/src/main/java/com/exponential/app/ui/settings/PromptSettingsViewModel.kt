@@ -58,11 +58,15 @@ class PromptSettingsViewModel @Inject constructor(
     holder: DatabaseHolder,
     private val prompts: PromptsApi,
 ) : ViewModel() {
+    /** #EXP-2782: the account this screen shows: its route's, else the default. */
+    private val screenAccountId: kotlinx.coroutines.flow.StateFlow<String?> =
+        com.exponential.app.data.auth.screenAccountId(auth, savedStateHandle)
+
 
     /** The page's prompt (`settings/prompt/{promptId}`); null = the list or `New prompt`. */
     val promptId: String? = savedStateHandle.get<String>("promptId")?.takeIf { it.isNotEmpty() }
 
-    private val dbFlow = accountDatabaseFlow(auth, holder)
+    private val dbFlow = accountDatabaseFlow(screenAccountId, holder)
 
     /** #EXP-2109: the team this screen shows ([screenTeamFlow]; no active team). */
     private val screenTeam: StateFlow<String?> =
@@ -113,7 +117,7 @@ class PromptSettingsViewModel @Inject constructor(
         val id = promptId ?: return
         _state.value = _state.value.copy(loading = true, loadFailed = false)
         viewModelScope.launch {
-            val accountId = auth.activeAccountId.value
+            val accountId = screenAccountId.value
             if (accountId == null) {
                 _state.value = _state.value.copy(loading = false)
                 return@launch
@@ -159,7 +163,7 @@ class PromptSettingsViewModel @Inject constructor(
         _state.value = _state.value.copy(saving = true)
         viewModelScope.launch {
             try {
-                val accountId = auth.activeAccountId.value ?: return@launch
+                val accountId = screenAccountId.value ?: return@launch
                 call(accountId)
             } catch (t: Throwable) {
                 if (t is CancellationException) throw t

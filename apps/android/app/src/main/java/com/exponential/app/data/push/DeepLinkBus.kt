@@ -22,7 +22,9 @@ class DeepLinkBus @Inject constructor() {
         // notification or push link, an app intent): it lands by THE back
         // stack rule (#EXP-1830: the Agent root, then the target), never
         // stacked over whatever was open. An in-app row (the inbox) pushes.
-        data class Issue(val id: String, val face: String? = null, val comment: String? = null, val rooted: Boolean = false) : Target
+        // #EXP-2782: [account] = the signed-in server it lives on (a push's);
+        // its screen opens there, no switch (null = the default).
+        data class Issue(val id: String, val face: String? = null, val comment: String? = null, val rooted: Boolean = false, val account: String? = null) : Target
         data class Invite(val token: String) : Target
         // #EXP-2279 (app-intents.json): THE New issue page unboarded, [title]
         // filled in: the create-issue App Action with no board default.
@@ -36,12 +38,12 @@ class DeepLinkBus @Inject constructor() {
         // straight to the run that hit the wall.
         // waiting-cards.json DEEP LINKS: [card] = the card a push is about
         // (null = the session's own waiting card, if any).
-        data class Session(val id: String, val card: PushDeepLinks.Card? = null, val rooted: Boolean = false) : Target
+        data class Session(val id: String, val card: PushDeepLinks.Card? = null, val rooted: Boolean = false, val account: String? = null) : Target
 
         // exponential://device/{id} — an agent_signed_out push tap or inbox
         // row (#EXP-1534): the Devices page with that device's (devices row
         // id) settings open.
-        data class Device(val deviceId: String, val rooted: Boolean = false) : Target
+        data class Device(val deviceId: String, val rooted: Boolean = false, val account: String? = null) : Target
 
         // #EXP-1674: ONE LINK SYSTEM (app-link.json). Any in-app link, a tapped
         // one or a verified https App Link: AppNavHost resolves it against the
@@ -102,8 +104,8 @@ class DeepLinkBus @Inject constructor() {
     private val _githubConnected = MutableStateFlow(GithubConnected())
     val githubConnected: StateFlow<GithubConnected> = _githubConnected.asStateFlow()
 
-    fun openIssue(id: String, face: String? = null, comment: String? = null, rooted: Boolean = false) {
-        _target.value = Target.Issue(id, face, comment, rooted)
+    fun openIssue(id: String, face: String? = null, comment: String? = null, rooted: Boolean = false, account: String? = null) {
+        _target.value = Target.Issue(id, face, comment, rooted, account)
     }
 
     fun openIssueDraft(title: String) {
@@ -118,12 +120,12 @@ class DeepLinkBus @Inject constructor() {
         _target.value = Target.Inbox
     }
 
-    fun openSession(id: String, card: PushDeepLinks.Card? = null, rooted: Boolean = false) {
-        _target.value = Target.Session(id, card, rooted)
+    fun openSession(id: String, card: PushDeepLinks.Card? = null, rooted: Boolean = false, account: String? = null) {
+        _target.value = Target.Session(id, card, rooted, account)
     }
 
-    fun openDevice(deviceId: String, rooted: Boolean = false) {
-        _target.value = Target.Device(deviceId, rooted)
+    fun openDevice(deviceId: String, rooted: Boolean = false, account: String? = null) {
+        _target.value = Target.Device(deviceId, rooted, account)
     }
 
     fun openLink(link: AppLink, uri: android.net.Uri, host: String) {

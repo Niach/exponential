@@ -48,7 +48,12 @@ class CodingReadinessViewModel @Inject constructor(
     holder: DatabaseHolder,
     private val repositoriesApi: RepositoriesApi,
     private val integrationsApi: IntegrationsApi,
+    screenHandle: androidx.lifecycle.SavedStateHandle,
 ) : ViewModel() {
+    /** #EXP-2782: the account this screen shows: its route's, else the default. */
+    private val screenAccountId: kotlinx.coroutines.flow.StateFlow<String?> =
+        com.exponential.app.data.auth.screenAccountId(auth, screenHandle)
+
 
     /** What the host knows: the issue's synced board, membership, relay switch. */
     data class Host(
@@ -71,7 +76,7 @@ class CodingReadinessViewModel @Inject constructor(
         val accountId: String?,
     )
 
-    private val dbFlow = accountDatabaseFlow(auth, holder)
+    private val dbFlow = accountDatabaseFlow(screenAccountId, holder)
     private val host = MutableStateFlow(Host(board = null, isMember = false, remoteStartEnabled = null))
     private val teamId = host.map { it.board?.teamId }.distinctUntilChanged()
     private val active = host.map { it.isMember && it.remoteStartEnabled != false }.distinctUntilChanged()
@@ -163,7 +168,7 @@ class CodingReadinessViewModel @Inject constructor(
             readiness = readiness,
             board = board,
             repos = teamRepos?.value,
-            accountId = auth.activeAccountId.value,
+            accountId = screenAccountId.value,
         )
     }.flowOn(Dispatchers.Default).stateIn(
         viewModelScope,
@@ -190,7 +195,7 @@ class CodingReadinessViewModel @Inject constructor(
     init {
         // The team's repositories, whenever the checklist is live for a team.
         viewModelScope.launch {
-            combine(active, teamId, auth.activeAccountId) { on, team, account -> Triple(on, team, account) }
+            combine(active, teamId, screenAccountId) { on, team, account -> Triple(on, team, account) }
                 .distinctUntilChanged()
                 .collect { (on, team, account) ->
                     if (on && team != null && account != null) {
@@ -200,7 +205,7 @@ class CodingReadinessViewModel @Inject constructor(
         }
         // GitHub state: asked only while the board has no repository.
         viewModelScope.launch {
-            combine(active, host, auth.activeAccountId) { on, h, account ->
+            combine(active, host, screenAccountId) { on, h, account ->
                 val board = h.board
                 if (on && board != null && board.repositoryId == null && account != null) {
                     account to board.teamId
@@ -234,7 +239,7 @@ class CodingReadinessViewModel @Inject constructor(
         val h = host.value
         val board = h.board ?: return
         if (!h.isMember || h.remoteStartEnabled == false) return
-        val account = auth.activeAccountId.value ?: return
+        val account = screenAccountId.value ?: return
         viewModelScope.launch { loadRepos(account, board.teamId) }
         if (board.repositoryId == null) viewModelScope.launch { loadGithub(account, board.teamId) }
     }
@@ -269,7 +274,7 @@ class CodingReadinessViewModel @Inject constructor(
      *  [onDone] once it landed — the board row syncs the tick in. */
     fun setRepository(repositoryId: String, onDone: () -> Unit) {
         val board = host.value.board ?: return
-        val account = auth.activeAccountId.value ?: return
+        val account = screenAccountId.value ?: return
         if (_setting.value != null) return
         _setting.value = repositoryId
         _setError.value = null
@@ -301,7 +306,7 @@ class CodingReadinessViewModel @Inject constructor(
      *  discarded by the API, so the new row's id comes from the re-list. */
     suspend fun addRepository(fullName: String, defaultBranch: String, isPrivate: Boolean) {
         val board = host.value.board ?: return
-        val account = auth.activeAccountId.value ?: return
+        val account = screenAccountId.value ?: return
         repositoriesApi.add(account, board.teamId, fullName, defaultBranch, isPrivate)
         val added = repositoriesApi.list(account, board.teamId)
             .firstOrNull { it.fullName.equals(fullName, ignoreCase = true) }

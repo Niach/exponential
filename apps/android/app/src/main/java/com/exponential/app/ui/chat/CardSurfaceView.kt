@@ -168,7 +168,7 @@ private fun cardHost(
         EntryPointAccessors.fromApplication(context.applicationContext, CardSurfaceEntryPoint::class.java).authRepository()
     }.getOrNull()
     val base = auth?.instanceUrl?.value
-    val token = { auth?.let { a -> base?.let { resolveAccountForUrl(a.accounts.value, a.activeAccountId.value, it)?.token } } }
+    val token = { auth?.let { a -> base?.let { resolveAccountForUrl(a.accounts.value, a.defaultAccountId.value, it)?.token } } }
     return CardSurfaceHost(base, token, onAction, onOpenUrl, onTextLinks, linkBase)
 }
 

@@ -51,7 +51,7 @@ import kotlinx.coroutines.flow.flowOn
 data class AppState(
     val instanceUrl: String? = null,
     val token: String? = null,
-    val activeAccountId: String? = null,
+    val defaultAccountId: String? = null,
     val accounts: List<ServerAccount> = emptyList(),
     // Non-null once the ACTIVE account's server has answered HTTP 426 (this
     // build is below that server's configured minimum, EXP-104) — drives the
@@ -74,22 +74,10 @@ class AppViewModel @Inject constructor(
     private val authApi: AuthApi,
     private val steerConnectionStore: SteerConnectionStore,
     private val syncHealthTracker: SyncHealthTracker,
-    private val chatStores: com.exponential.app.data.chatstore.ChatStoreManager,
+    private val chatStores: com.exponential.app.data.chatstore.ChatStoreManager
 ) : ViewModel() {
 
     init {
-        viewModelScope.launch {
-            // activeAccountId is a StateFlow (already conflated/distinct); drop(1)
-            // skips the initial value so this runs on an actual switch only.
-            auth.activeAccountId
-                .drop(1)
-                .collect {
-                    // The app-held steer sockets (EXP-621) carry the OLD
-                    // account's ticket and their feeds are its data — an
-                    // account switch has to end them, not hand them over.
-                    steerConnectionStore.closeAll()
-                }
-        }
         // REV2-18: a server that 426s rejects every request from this build, so
         // keep its 16 shape loops from polling forever — for the active account
         // (whose screen is the blocking gate) and, crucially, for background
@@ -124,14 +112,14 @@ class AppViewModel @Inject constructor(
     val state: StateFlow<AppState> = combine(
         auth.instanceUrl,
         auth.token,
-        auth.activeAccountId,
+        auth.defaultAccountId,
         auth.accounts,
         updateGate.gated,
     ) { url, token, activeId, accounts, gated ->
         AppState(
             instanceUrl = url,
             token = token,
-            activeAccountId = activeId,
+            defaultAccountId = activeId,
             accounts = accounts,
             updateRequired = url?.let { UpdateGate.originKey(it) }?.let { gated[it] },
         )
@@ -143,7 +131,7 @@ class AppViewModel @Inject constructor(
     val gatedOtherServers: StateFlow<List<String>> = combine(
         updateGate.gated,
         auth.accounts,
-        auth.activeAccountId,
+        auth.defaultAccountId,
     ) { gated, accounts, activeId ->
         accounts
             .filter { it.id != activeId && it.token != null && it.isGated(gated) }
@@ -156,14 +144,14 @@ class AppViewModel @Inject constructor(
     // on a 2s timer while a failure streak is open and nothing off-screen
     // needs that.
     val syncHealth: StateFlow<SyncHealth> =
-        syncHealthTracker.activeHealth(auth.activeAccountId)
+        syncHealthTracker.activeHealth(auth.defaultAccountId)
             .flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SyncHealth.Ok)
 
     // #EXP-2555 (`fixtures/sync-indicator.json`): the offline banner's Retry
     // says `Retrying…` for at most 15 s after a kick, offline only. Its
     // 1 s ticker runs only while the banner collects it.
     val retryLabel: StateFlow<String> = combine(
-        syncHealthTracker.activeHealth(auth.activeAccountId),
+        syncHealthTracker.activeHealth(auth.defaultAccountId),
         syncManager.lastKickAt,
         com.exponential.app.data.electric.elapsedTicker(),
     ) { health, kick, now ->
@@ -179,8 +167,8 @@ class AppViewModel @Inject constructor(
     // an account switch.
     @OptIn(ExperimentalCoroutinesApi::class)
     val unreadCount: StateFlow<Int> = combine(
-        accountDatabaseFlow(auth, databaseHolder),
-        auth.activeAccountId,
+        accountDatabaseFlow(auth.defaultAccountId, databaseHolder),
+        auth.defaultAccountId,
         auth.accounts,
     ) { db, activeId, accounts ->
         db to accounts.firstOrNull { it.id == activeId }?.userId
@@ -197,8 +185,8 @@ class AppViewModel @Inject constructor(
     // board of the first team; null = no board to file on (New issue is off).
     @OptIn(ExperimentalCoroutinesApi::class)
     val newIssueBoardId: StateFlow<String?> = combine(
-        accountDatabaseFlow(auth, databaseHolder),
-        auth.activeAccountId,
+        accountDatabaseFlow(auth.defaultAccountId, databaseHolder),
+        auth.defaultAccountId,
         shell.lastBoardVersion,
     ) { db, accountId, _ -> db to accountId }
         .flatMapLatest { (db, accountId) ->
@@ -218,8 +206,8 @@ class AppViewModel @Inject constructor(
      *  issue opens on off a board; no default = the page asks for one. */
     @OptIn(ExperimentalCoroutinesApi::class)
     val newIssueScope: StateFlow<ScopePicker.Default> = combine(
-        accountDatabaseFlow(auth, databaseHolder),
-        auth.activeAccountId,
+        accountDatabaseFlow(auth.defaultAccountId, databaseHolder),
+        auth.defaultAccountId,
         auth.userId,
         scopes.version,
         shell.lastBoardVersion,
@@ -235,7 +223,7 @@ class AppViewModel @Inject constructor(
 
     // #EXP-2109: the Assistant tab: the viewer's Assistant + their chat with it.
     @OptIn(ExperimentalCoroutinesApi::class)
-    private val assistantFlow = combine(accountDatabaseFlow(auth, databaseHolder), auth.userId) { db, me -> db to me }
+    private val assistantFlow = combine(accountDatabaseFlow(auth.defaultAccountId, databaseHolder), auth.userId) { db, me -> db to me }
         .flatMapLatest { (db, me) ->
             if (db == null || me == null) flowOf(null)
             else combine(
@@ -263,8 +251,8 @@ class AppViewModel @Inject constructor(
     fun clearInstance() {
         viewModelScope.launch {
             // Capture credentials BEFORE clearInstanceUrl drops the row.
-            val active = activeAccount()
-            val accountId = auth.activeAccountId.value
+            val active = defaultAccount()
+            val accountId = auth.defaultAccountId.value
             // Awaited before the credentials drop — the unregister request
             // needs the bearer token that clearInstanceUrl removes.
             accountId?.let {
@@ -287,8 +275,8 @@ class AppViewModel @Inject constructor(
         viewModelScope.launch {
             // EXP-1275 (D8.5): signing out runs behind the blocking overlay.
             Blocking.whileBlocking(FeedbackStates.BLOCKING_SIGN_OUT) {
-                val active = activeAccount()
-                val accountId = auth.activeAccountId.value
+                val active = defaultAccount()
+                val accountId = auth.defaultAccountId.value
                 accountId?.let {
                     pushTokenManager.unregisterToken(it)
                     enetNodeManager.signOut(it, revoke = true)
@@ -313,10 +301,6 @@ class AppViewModel @Inject constructor(
         syncManager.kick("offline-banner", force = true)
     }
 
-    fun switchAccount(id: String) {
-        viewModelScope.launch { auth.switchAccount(id) }
-    }
-
     /**
      * EXP-1635: where a sharing shortcut's id leads for THIS viewer, null when
      * `parseDirectShareId` rejects it or the agent or chat is no longer theirs
@@ -324,7 +308,7 @@ class AppViewModel @Inject constructor(
      */
     suspend fun resolveDirectShare(id: String): com.exponential.app.data.ChatShareRoute? {
         val target = ShareTargets.parseDirectShareId(id) ?: return null
-        val account = auth.activeAccountId.value ?: return null
+        val account = auth.defaultAccountId.value ?: return null
         val db = databaseHolder.database(forAccountId = account)
         return when (target.kind) {
             ShareTargets.Kind.Agent -> {
@@ -370,7 +354,7 @@ class AppViewModel @Inject constructor(
     // server (AccountStore.remove re-activates the most recent one) or the
     // instance picker.
     fun signOutOfGatedServer() {
-        val account = activeAccount() ?: return
+        val account = defaultAccount() ?: return
         viewModelScope.launch {
             // AWAIT the removal before clearing the latch. The removal's own
             // push unregister is a tRPC call to the very server that is 426ing,
@@ -390,8 +374,8 @@ class AppViewModel @Inject constructor(
         }
     }
 
-    private fun activeAccount(): ServerAccount? =
-        auth.activeAccountId.value?.let { id -> auth.accounts.value.firstOrNull { it.id == id } }
+    private fun defaultAccount(): ServerAccount? =
+        auth.defaultAccountId.value?.let { id -> auth.accounts.value.firstOrNull { it.id == id } }
 
     // Best-effort server-side session revocation — sign-out must actually end
     // the Better Auth session, not just drop the local token copy (REV2-15).

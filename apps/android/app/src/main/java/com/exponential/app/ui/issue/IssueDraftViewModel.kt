@@ -155,6 +155,10 @@ class IssueDraftViewModel @Inject constructor(
     private val scopes: ScopeStore,
     @ApplicationContext private val appContext: android.content.Context,
 ) : ViewModel() {
+    /** #EXP-2782: the account this screen shows: its route's, else the default. */
+    private val screenAccountId: kotlinx.coroutines.flow.StateFlow<String?> =
+        com.exponential.app.data.auth.screenAccountId(auth, savedStateHandle)
+
 
     private val draftIdArg: String? = savedStateHandle.get<String>("draftId")?.takeIf { it.isNotBlank() }
     private val parentArg: String? = savedStateHandle.get<String>("parent")?.takeIf { it.isNotBlank() }
@@ -205,7 +209,7 @@ class IssueDraftViewModel @Inject constructor(
 
     // ── Vocabulary (keyed on the target board) ──────────────────────────────
 
-    private val dbFlow = accountDatabaseFlow(auth, holder)
+    private val dbFlow = accountDatabaseFlow(screenAccountId, holder)
     private val boardIdFlow = _state.map { it.boardId }.distinctUntilChanged()
     private val allBoards: StateFlow<List<BoardEntity>> = dbFlow.scopedQuery(emptyList<BoardEntity>()) { it.boardDao().observeAll() }
         .flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
@@ -242,7 +246,7 @@ class IssueDraftViewModel @Inject constructor(
         .flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ScopeSource())
 
     val scopeRecents: StateFlow<List<ScopePicker.Entry>> = combine(
-        auth.activeAccountId,
+        screenAccountId,
         scopeSource,
         scopes.version,
     ) { account, source, _ -> scopes.recents(account, surface, source.world) }
@@ -270,7 +274,7 @@ class IssueDraftViewModel @Inject constructor(
     }
 
     private suspend fun resolveScope(db: ExponentialDatabase, cues: ScopePicker.Cues): ScopePicker.Default? {
-        val account = auth.activeAccountId.value ?: return null
+        val account = screenAccountId.value ?: return null
         return scopes.resolve(db, account, auth.userId.value, ScopePicker.Mode.TEAM_BOARD, surface, cues = cues)
     }
 
@@ -373,7 +377,7 @@ class IssueDraftViewModel @Inject constructor(
         .flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     suspend fun searchIssueRefs(query: String): List<IssueRefTarget> {
-        val accountId = auth.activeAccountId.value ?: return emptyList()
+        val accountId = screenAccountId.value ?: return emptyList()
         val team = board.value?.teamId ?: return emptyList()
         return try {
             issuesApi.search(accountId, team, query).map(::issueRefTarget)
@@ -394,7 +398,7 @@ class IssueDraftViewModel @Inject constructor(
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), com.exponential.app.ui.markdown.IssueRefMenuPool.EMPTY)
 
     suspend fun searchIssueRefMenu(query: String): List<IssueRefTarget> =
-        com.exponential.app.ui.markdown.searchIssueRefMenu(issuesApi, auth.activeAccountId.value, issueRefMenu.value, query)
+        com.exponential.app.ui.markdown.searchIssueRefMenu(issuesApi, screenAccountId.value, issueRefMenu.value, query)
 
     // ── Seed + vocabulary upkeep ────────────────────────────────────────────
 
@@ -645,7 +649,7 @@ class IssueDraftViewModel @Inject constructor(
     // upload or a type that never inlines). Only a SUCCESSFUL list makes them
     // known.
     private suspend fun loadAttachments() {
-        val accountId = auth.activeAccountId.value ?: return
+        val accountId = screenAccountId.value ?: return
         val files = try {
             issueDraftsApi.listAttachments(accountId, draftId)
         } catch (cancel: CancellationException) {
@@ -792,7 +796,7 @@ class IssueDraftViewModel @Inject constructor(
 
     suspend fun createLabel(name: String, color: String): LabelEntity? {
         val team = board.value?.teamId ?: return null
-        val accountId = auth.activeAccountId.value ?: return null
+        val accountId = screenAccountId.value ?: return null
         return runCatching { labelsApi.create(accountId, CreateLabelInput(team, name.trim(), color)) }
             .onSuccess { created -> runCatching { holder.database(forAccountId = accountId).labelDao().upsert(created) } }
             .onFailure { error ->
@@ -851,7 +855,7 @@ class IssueDraftViewModel @Inject constructor(
         val s = _state.value
         // Unseeded: the row is as it was, unless the user already typed.
         if (!s.seeded) return !userEdited
-        val accountId = auth.activeAccountId.value ?: return false
+        val accountId = screenAccountId.value ?: return false
         if (!hasContent(s)) {
             // Emptied: the row goes, but only on the way out, and only once
             // its attachments are known (a file-only draft is content).
@@ -982,7 +986,7 @@ class IssueDraftViewModel @Inject constructor(
         left = true
         if (deferUploads) return
         sealed = true
-        val accountId = auth.activeAccountId.value ?: return
+        val accountId = screenAccountId.value ?: return
         draftFlushScope.launch {
             saveMutex.withLock { if (_state.value.rowExists) deleteRow(accountId) }
         }
@@ -997,7 +1001,7 @@ class IssueDraftViewModel @Inject constructor(
         // EXP-1231: a held (possibly consumed) draft takes no new row.
         if (holdWrites || sealed) return false
         if (_state.value.rowExists) return true
-        val accountId = auth.activeAccountId.value ?: return false
+        val accountId = screenAccountId.value ?: return false
         val boardId = _state.value.boardId ?: return false
         val team = teamOf(boardId) ?: return false
         val ok = saveMutex.withLock {
@@ -1034,7 +1038,7 @@ class IssueDraftViewModel @Inject constructor(
         }
         return trackUpload {
             if (!ensureDraft()) return@trackUpload null
-            val accountId = auth.activeAccountId.value ?: return@trackUpload null
+            val accountId = screenAccountId.value ?: return@trackUpload null
             val resolver = appContext.contentResolver
             val bytes = withContext(Dispatchers.IO) {
                 runCatching { resolver.openInputStream(uri)?.use { it.readBytes() } }.getOrNull()
@@ -1053,7 +1057,7 @@ class IssueDraftViewModel @Inject constructor(
         }
         return trackUpload {
             if (!ensureDraft()) return@trackUpload null
-            val accountId = auth.activeAccountId.value ?: return@trackUpload null
+            val accountId = screenAccountId.value ?: return@trackUpload null
             issueImagesApi.uploadDraftMedia(accountId, draftId, media).url
         }
     }
@@ -1103,7 +1107,7 @@ class IssueDraftViewModel @Inject constructor(
     // else the reason shown on the pending row.
     private suspend fun uploadDraftFile(uri: Uri): String? {
         if (!ensureDraft()) return "Couldn't save the draft"
-        val accountId = auth.activeAccountId.value ?: return "You are signed out"
+        val accountId = screenAccountId.value ?: return "You are signed out"
         val resolver = appContext.contentResolver
         val filename = sanitizeFilename(displayName(uri) ?: uri.lastPathSegment)
         return try {
@@ -1135,7 +1139,7 @@ class IssueDraftViewModel @Inject constructor(
 
     fun deleteAttachment(attachmentId: String) {
         _state.update { s -> s.copy(attachments = s.attachments.filterNot { it.id == attachmentId }) }
-        val accountId = auth.activeAccountId.value ?: return
+        val accountId = screenAccountId.value ?: return
         draftFlushScope.launch {
             runCatching { attachmentsApi.delete(accountId, attachmentId) }
                 .onFailure { android.util.Log.w("IssueDraftViewModel", "Draft attachment delete failed", it) }
@@ -1144,7 +1148,7 @@ class IssueDraftViewModel @Inject constructor(
 
     /** A draft file, fetched into the cache to open in another app. */
     suspend fun downloadToCache(file: IssueDraftAttachment): File? {
-        val accountId = auth.activeAccountId.value ?: return null
+        val accountId = screenAccountId.value ?: return null
         val dir = File(File(appContext.cacheDir, "attachments"), file.id)
         val target = File(dir, sanitizeFilename(file.filename))
         if (target.isFile && target.length() == file.sizeBytes) return target
@@ -1216,7 +1220,7 @@ class IssueDraftViewModel @Inject constructor(
         labelIds: List<String>,
         draftId: String?,
     ): String? {
-        val accountId = auth.activeAccountId.value ?: return null
+        val accountId = screenAccountId.value ?: return null
         return try {
             val rawDescription = s.description.takeIf { it.isNotBlank() }
             // Upload only the held picks the description still references (REV-24).

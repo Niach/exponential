@@ -126,6 +126,10 @@ class IssueListViewModel @Inject constructor(
     private val syncManager: SyncManager,
     private val syncHealth: SyncHealthTracker,
 ) : ViewModel() {
+    /** #EXP-2782: the account this screen shows: its route's, else the default. */
+    private val screenAccountId: kotlinx.coroutines.flow.StateFlow<String?> =
+        com.exponential.app.data.auth.screenAccountId(auth, savedStateHandle)
+
 
     // The pushed mount (`board/{boardId}`) seeds the
     // board from the nav args; the Issues tab root has no arg and re-points
@@ -134,8 +138,8 @@ class IssueListViewModel @Inject constructor(
     private val boardIdFlow = MutableStateFlow<String>(savedStateHandle["boardId"] ?: "")
 
     // Reactive account scoping: all queries re-scope on account switch (no
-    // constructor-time DB snapshot, no key(activeAccountId) rebuild needed).
-    private val dbFlow = accountDatabaseFlow(auth, holder)
+    // constructor-time DB snapshot, no key(defaultAccountId) rebuild needed).
+    private val dbFlow = accountDatabaseFlow(screenAccountId, holder)
 
     private val _error = MutableStateFlow<FailedAction?>(null)
 
@@ -255,7 +259,7 @@ class IssueListViewModel @Inject constructor(
     // is currently erroring.
     val syncBanner: StateFlow<SyncBanner> = combine(
         permissions,
-        auth.activeAccountId,
+        screenAccountId,
         stats.state,
     ) { perms, accountId, all ->
         syncBannerFor(perms, all[accountId]?.get(MEMBERS_SHAPE))
@@ -270,10 +274,10 @@ class IssueListViewModel @Inject constructor(
      */
     val syncingVisible: StateFlow<Boolean> = combine(
         stats.state,
-        auth.activeAccountId,
+        screenAccountId,
         syncManager.lastKickAt,
         elapsedTicker(),
-        syncHealth.activeHealth(auth.activeAccountId),
+        syncHealth.activeHealth(screenAccountId),
     ) { all, accountId, lastKick, now, health ->
         syncIndicator(
             offline = health == SyncHealth.Offline,
@@ -455,7 +459,7 @@ class IssueListViewModel @Inject constructor(
 
     fun ensureSteerLoaded() {
         viewModelScope.launch {
-            val accountId = auth.activeAccountId.value ?: return@launch
+            val accountId = screenAccountId.value ?: return@launch
             if (steerLoadedForAccount == accountId) return@launch
             steerLoadedForAccount = accountId
             _steerEnabled.value = null
@@ -484,7 +488,7 @@ class IssueListViewModel @Inject constructor(
     /** Single-issue status change from an inline list-row tap (EXP-247). */
     fun updateStatus(issueId: String, status: ResolvedIssueStatus) {
         viewModelScope.launch {
-            val accountId = auth.activeAccountId.value ?: return@launch
+            val accountId = screenAccountId.value ?: return@launch
             runCatching {
                 issuesApi.update(
                     accountId,
@@ -504,7 +508,7 @@ class IssueListViewModel @Inject constructor(
     /** Single-issue priority change from an inline list-row tap (EXP-247). */
     fun updatePriority(issueId: String, priority: IssuePriority) {
         viewModelScope.launch {
-            val accountId = auth.activeAccountId.value ?: return@launch
+            val accountId = screenAccountId.value ?: return@launch
             runCatching {
                 issuesApi.update(accountId, UpdateIssueInput(id = issueId, priority = priority.wire))
             }.onFailure { error ->
@@ -578,7 +582,7 @@ class IssueListViewModel @Inject constructor(
     ) {
         if (issueIds.isEmpty()) return
         viewModelScope.launch {
-            val accountId = auth.activeAccountId.value ?: return@launch
+            val accountId = screenAccountId.value ?: return@launch
             for (chunk in issueIds.toList().chunked(BULK_CHUNK_SIZE)) {
                 runCatching { write(accountId, chunk) }.onFailure { error ->
                     if (error is CancellationException) throw error

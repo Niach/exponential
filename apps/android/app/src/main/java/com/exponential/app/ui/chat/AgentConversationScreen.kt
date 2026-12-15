@@ -96,10 +96,14 @@ class AgentConversationViewModel @Inject constructor(
     // #FEED-219: the composer's synced draft.
     composerDrafts: com.exponential.app.data.composer.ComposerDrafts,
 ) : ViewModel() {
+    /** #EXP-2782: the account this screen shows: its route's, else the default. */
+    private val screenAccountId: kotlinx.coroutines.flow.StateFlow<String?> =
+        com.exponential.app.data.auth.screenAccountId(auth, savedStateHandle)
+
 
     val agentId: String = savedStateHandle["agentId"] ?: ""
 
-    private val dbFlow = accountDatabaseFlow(auth, holder)
+    private val dbFlow = accountDatabaseFlow(screenAccountId, holder)
 
     /** The synced definition row (name, icon, colour); null while loading or gone. */
     val agent: StateFlow<AgentDefinitionEntity?> =
@@ -142,7 +146,7 @@ class AgentConversationViewModel @Inject constructor(
 
     init {
         viewModelScope.launch {
-            combine(auth.activeAccountId, agent.map { it?.teamId }.distinctUntilChanged()) { account, teamId ->
+            combine(screenAccountId, agent.map { it?.teamId }.distinctUntilChanged()) { account, teamId ->
                 account to teamId
             }.collect { (account, teamId) ->
                 draftBinding.bind(
@@ -180,7 +184,7 @@ class AgentConversationViewModel @Inject constructor(
         viewModelScope.launch {
             chatTeamIds.collectLatest { teams ->
                 _mcpServers.value = emptyList()
-                val accountId = auth.activeAccountId.value
+                val accountId = screenAccountId.value
                 if (teams.isEmpty() || accountId == null) return@collectLatest
                 runCatching {
                     mcpServersApi.listForTeams(accountId, teams) { id -> dbFlow.first()?.teamDao()?.observeById(id)?.first()?.name }
@@ -262,7 +266,7 @@ class AgentConversationViewModel @Inject constructor(
      *  caret). */
     fun loadPrompt(promptId: String, onBody: (String) -> Unit) {
         viewModelScope.launch {
-            val accountId = auth.activeAccountId.value ?: return@launch
+            val accountId = screenAccountId.value ?: return@launch
             try {
                 onBody(promptsApi.get(accountId, promptId).body)
             } catch (t: Throwable) {
@@ -332,7 +336,7 @@ class AgentConversationViewModel @Inject constructor(
     fun send(text: String, onSent: (sentText: String) -> Unit) {
         val images = _images.value
         if ((text.isBlank() && images.isEmpty()) || _sending.value) return
-        val accountId = auth.activeAccountId.value ?: return
+        val accountId = screenAccountId.value ?: return
         _sending.value = true
         val sentDraft = draftBinding.bound
         val sentComputerUse = computerUsePick.sendKey()

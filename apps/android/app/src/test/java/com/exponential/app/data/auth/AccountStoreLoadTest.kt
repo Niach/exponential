@@ -42,7 +42,7 @@ class AccountStoreLoadTest {
         val store = MemoryStore(legacy)
         val accounts = AccountStore(store)
         assertTrue(accounts.accounts.value.isEmpty())
-        assertNull(accounts.activeAccountId.value)
+        assertNull(accounts.defaultAccountId.value)
         assertEquals("loading writes nothing", 0, store.edits)
         assertEquals(legacy, store.values)
     }
@@ -55,7 +55,7 @@ class AccountStoreLoadTest {
         val store = MemoryStore(mapOf("accounts" to stored, "active_account_id" to urlKeyed.id))
         val accounts = AccountStore(store)
         assertEquals(listOf(urlKeyed, noUser), accounts.accounts.value)
-        assertEquals(urlKeyed.id, accounts.activeAccountId.value)
+        assertEquals(urlKeyed.id, accounts.defaultAccountId.value)
         assertEquals("loading writes nothing", 0, store.edits)
         assertNull(store.values["peruser_migration_v1"])
     }

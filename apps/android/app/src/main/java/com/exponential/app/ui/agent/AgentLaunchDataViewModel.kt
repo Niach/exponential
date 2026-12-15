@@ -109,9 +109,13 @@ class AgentLaunchDataViewModel @Inject constructor(
     private val repositoriesApi: RepositoriesApi,
     private val json: Json,
 ) : ViewModel() {
+    /** #EXP-2782: the account this screen shows: its route's, else the default. */
+    private val screenAccountId: kotlinx.coroutines.flow.StateFlow<String?> =
+        com.exponential.app.data.auth.screenAccountId(auth, savedStateHandle)
+
 
     // Reactive account scoping (no constructor-time DB snapshot).
-    private val dbFlow = accountDatabaseFlow(auth, holder)
+    private val dbFlow = accountDatabaseFlow(screenAccountId, holder)
 
     /** #EXP-2109: the composer's effective team ([setTeam]), its route's
      *  subject's own until that is known. */
@@ -123,7 +127,7 @@ class AgentLaunchDataViewModel @Inject constructor(
         _team.value = teamId
     }
 
-    private val scope = combine(auth.activeAccountId, teamId) { accountId, teamId ->
+    private val scope = combine(screenAccountId, teamId) { accountId, teamId ->
         accountId to teamId
     }
 
