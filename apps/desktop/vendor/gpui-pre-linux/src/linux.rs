@@ -35,6 +35,9 @@ mod xdg_desktop_portal;
 pub use dispatcher::*;
 pub use handed_activation::hand_activation_token;
 pub use read_only_a11y::refuse_accessibility_actions;
+// Exponential patch (#EDE-316).
+#[cfg(any(feature = "wayland", feature = "x11"))]
+pub use platform::set_clipboard_read_timeout;
 #[allow(unused_imports)]
 pub(crate) use handed_activation::take_handed_activation_token;
 pub(crate) use display_connection::{Backend, DisplayConnection, select_backend, select_backends};

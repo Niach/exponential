@@ -50,8 +50,10 @@ gpui.workspace = true
 # its own features; a `--workspace` build unifies them, which is fine).
 gpui_platform = { package = "gpui-pre-platform", version = "=0.3.11", features = ["font-kit", "wayland", "runtime_shaders"] }
 # #EDE-322: the sealed prompts keep their accessibility tree and refuse its
-# actions (vendor/gpui-pre-linux `refuse_accessibility_actions`).
-gpui_linux = { package = "gpui-pre-linux", version = "=0.3.11", default-features = false }
+# actions (vendor/gpui-pre-linux `refuse_accessibility_actions`). #EDE-316
+# review W6: the sealed password prompt's short clipboard timeout (the
+# vendored crate's `set_clipboard_read_timeout`, PATCHES.md).
+gpui_linux = { package = "gpui-pre-linux", version = "=0.3.11", default-features = false, features = ["wayland"] }
 gpui-component.workspace = true
 gpui-component-assets.workspace = true
 serde.workspace = true

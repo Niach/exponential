@@ -29,3 +29,28 @@ pub enum PromptKind {
     /// The sync keeper's merge: a KeePass file's password.
     Password,
 }
+
+/// [`crate::Request::SecretFillTarget`]'s reply: agent space `space` as the
+/// compositor knows it, raw (the prompt runs every text through the display
+/// rule).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FillTarget {
+    pub space: String,
+    /// The agent session that owns the space.
+    pub session: String,
+    /// The window holding the space's keyboard, `None` when none does.
+    pub window: Option<FillWindow>,
+}
+
+/// A window a fill would type into.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FillWindow {
+    /// The compositor's id ([`crate::WindowId`], `w<n>`, never reused): the
+    /// prompt binds its answer to it (#EDE-316 review W2), and the fill
+    /// refuses when another window holds the space's keyboard.
+    pub id: String,
+    /// The title its app set: the app's own claim.
+    pub title: Option<String>,
+    /// Its app id (Wayland) or class (X11).
+    pub app_id: Option<String>,
+}

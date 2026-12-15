@@ -305,7 +305,7 @@ fn refused_char(c: char) -> bool {
 
 /// `s` as the prompt and the log may show it: every unsafe character (a
 /// backslash too, as `\\`) as `\u{…}`, cut at [`MAX_TEXT`] characters, an
-/// empty name as `(no name)`; and whether it had to be changed (the prompt
+/// empty name as [`NO_NAME`]; and whether it had to be changed (the prompt
 /// marks it).
 pub fn shown_text(s: &str) -> (String, bool) {
     if display_safe(s) {
@@ -327,10 +327,14 @@ pub fn shown_text(s: &str) -> (String, bool) {
         }
     }
     if out.is_empty() {
-        out = "(no name)".into();
+        out = NO_NAME.into();
     }
     (out, true)
 }
+
+/// What [`shown_text`] shows for an empty name (marked): the one
+/// placeholder the policy and the sealed prompt both know.
+pub const NO_NAME: &str = "(no name)";
 
 /// What a consumer wants done (design v4 §8). The last three manage the
 /// policy; they are never decided by [`Policy::decide`].
@@ -724,6 +728,9 @@ pub struct ShownItem {
     pub backend_name: String,
     pub id: String,
     pub name: String,
+    /// The KeePass group path, outermost first (#EDE-316 review W5: two
+    /// entries of one title in two folders do not look the same).
+    pub folder: Vec<String>,
     pub marked: bool,
 }
 
@@ -1753,7 +1760,9 @@ impl Policy {
         let (backend_name, m2) = shown_text(&backend_name);
         let (id, m3) = shown_text(&item.item.id.0);
         let (name, m4) = shown_text(&item.name);
-        ShownItem { backend, backend_name, id, name, marked: m1 || m2 || m3 || m4 }
+        let folder: Vec<(String, bool)> = item.folder.iter().map(|f| shown_text(f)).collect();
+        let m5 = folder.iter().any(|(_, m)| *m);
+        ShownItem { backend, backend_name, id, name, folder: folder.into_iter().map(|(f, _)| f).collect(), marked: m1 || m2 || m3 || m4 || m5 }
     }
 
     /// Removes the ticket (single use) and checks it: known, unexpired, of

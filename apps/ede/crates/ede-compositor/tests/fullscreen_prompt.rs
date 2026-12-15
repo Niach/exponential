@@ -433,3 +433,24 @@ fn the_switcher_opens_on_the_output_of_the_focused_window() {
     wait_for(&mut shell, |_| h.capture(0).at(50, 25) == BLUE);
     assert_ne!(h.capture(1).at(50, 25), BLUE);
 }
+
+/// #EDE-316 review W3: with the shell not running, the compositor's
+/// recovery card ("The desktop shell is not running") is not drawn while
+/// a sealed prompt is up: it would cover what the prompt asks about while
+/// the prompt's buttons still work. It comes back when the prompt goes.
+#[test]
+fn the_recovery_card_is_not_drawn_over_a_sealed_prompt() {
+    const CARD: u32 = 0x0017_1717;
+    let h = harness(1);
+    h.with(|ede| ede.recovery.start_grace = Duration::ZERO);
+    assert_eq!(h.capture(0).at(640, 400) & 0x00ff_ffff, CARD, "no shell: the card in the middle");
+    let mut sealed = Session::connect(h.connect());
+    let l = sealed_prompt(&h, &mut sealed, None);
+    sealed.draw_layer(&l, BLUE);
+    wait_for(&mut sealed, |_| h.capture(0).at(640, 400) == BLUE);
+    let frame = h.capture(0);
+    assert_eq!((frame.at(540, 350), frame.at(739, 449)), (BLUE, BLUE), "the whole prompt, nothing over it");
+    assert!(h.with(|ede| ede.sealed_prompt_mapped()));
+    close_layer(&mut sealed, l);
+    wait_for(&mut sealed, |_| h.capture(0).at(640, 400) & 0x00ff_ffff == CARD);
+}

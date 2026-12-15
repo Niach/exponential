@@ -135,7 +135,8 @@ fn asker() {
                     Ok(Some(bytes)) => {
                         let answer: PromptAnswer = serde_json::from_slice(&bytes).unwrap();
                         let valid = answer.ticket.to_string() == request["prompt"]["ticket"].as_str().unwrap() && answer.digest.to_string() == request["prompt"]["digest"].as_str().unwrap();
-                        say(serde_json::json!({"n": request["position"]["index"], "choice": answer.choice, "valid": valid}).to_string());
+                        // Review W2: a fill's answer names the window the prompt showed.
+                        say(serde_json::json!({"n": request["position"]["index"], "choice": answer.choice, "valid": valid, "window": answer.window.unwrap_or_default()}).to_string());
                     }
                     _ => say("closed".into()),
                 }
@@ -498,7 +499,7 @@ fn nothing_else_reaches(r: &mut Rig, bounds: (i32, i32, i32, i32), out: &Path, a
 
 fn shown_item(name: &str, backend: &str) -> ShownItem {
     let (name, marked) = shown_text(name);
-    ShownItem { backend: "vault".into(), backend_name: backend.into(), id: "e1".into(), name, marked }
+    ShownItem { backend: "vault".into(), backend_name: backend.into(), id: "e1".into(), name, folder: vec!["Work".into(), "Servers".into()], marked }
 }
 
 /// The policy's prompt about `subject`, as the broker writes its frame.
@@ -543,7 +544,10 @@ fn the_approval_prompt_takes_only_the_persons_click() {
         wait("the next request never showed", || layers(&r.h) == 1);
     };
 
-    // 1: an agent's fill: where it types, as the compositor knows it.
+    // 1: an agent's fill: where it types, as the compositor knows it; the
+    // answer names that window (review W2).
+    let space_window = r.h.with(|ede| ede.spaces.iter().flat_map(|s| s.desk.space.elements().map(|w| ede_compositor::ipc::window_id(w).to_string()).collect::<Vec<_>>()).next().expect("the space's window"));
+    let fill = |n: u32| -> String { format!(r#"{{"choice":"session","n":{n},"valid":true,"window":"{space_window}"}}"#) };
     let now = settled(&r);
     picture(&r.h, "secret-approve-fill");
     let bounds = card(&r.before, &now);
@@ -554,7 +558,7 @@ fn the_approval_prompt_takes_only_the_persons_click() {
     std::thread::sleep(Duration::from_millis(500));
     assert!(lines(&out).is_empty(), "a click beside the buttons answered");
     click(&r.h, inside(bounds), allow);
-    assert_eq!(wait_lines(&out, 1)[0], r#"{"choice":"session","n":1,"valid":true}"#);
+    assert_eq!(wait_lines(&out, 1)[0], fill(1));
 
     // 2: the same request comes up under the pointer, still where Allow
     // is: a click there, without a move into the card, answers nothing.
@@ -565,7 +569,7 @@ fn the_approval_prompt_takes_only_the_persons_click() {
     std::thread::sleep(Duration::from_millis(1000));
     assert_eq!(lines(&out).len(), 1, "a click without a move into the card answered: {:?}", lines(&out));
     click(&r.h, inside(bounds), allow);
-    assert_eq!(wait_lines(&out, 2)[1], r#"{"choice":"session","n":2,"valid":true}"#);
+    assert_eq!(wait_lines(&out, 2)[1], fill(2));
 
     // 3: the same again; the person's move and click as it comes up
     // count for nothing until it is armed.
@@ -576,7 +580,7 @@ fn the_approval_prompt_takes_only_the_persons_click() {
     assert_eq!(lines(&out).len(), 2, "a click before the prompt was armed answered: {:?}", lines(&out));
     settled(&r);
     click(&r.h, inside(bounds), allow);
-    assert_eq!(wait_lines(&out, 3)[2], r#"{"choice":"session","n":3,"valid":true}"#);
+    assert_eq!(wait_lines(&out, 3)[2], fill(3));
 
     // 4: an app's one-time code, a name the policy escaped: Allow always.
     next(&r);
@@ -585,7 +589,7 @@ fn the_approval_prompt_takes_only_the_persons_click() {
     let bounds = card(&r.before, &now);
     nothing_else_reaches(&mut r, bounds, &out, 3);
     click(&r.h, inside(bounds), last_button(&now, bounds));
-    assert_eq!(wait_lines(&out, 4)[3], r#"{"choice":"standing","n":4,"valid":true}"#);
+    assert_eq!(wait_lines(&out, 4)[3], format!(r#"{{"choice":"standing","n":4,"valid":true,"window":"{space_window}"}}"#));
 
     // 5: a signature, a right-to-left name, not readable: Escape denies.
     next(&r);
@@ -595,7 +599,7 @@ fn the_approval_prompt_takes_only_the_persons_click() {
     nothing_else_reaches(&mut r, bounds, &out, 4);
     xtest_reaches_nothing(&mut r, bounds, &out, 4);
     tap(&r.h, KEY_ESC);
-    assert_eq!(wait_lines(&out, 5)[4], r#"{"choice":"deny","n":5,"valid":true}"#);
+    assert_eq!(wait_lines(&out, 5)[4], r#"{"choice":"deny","n":5,"valid":true,"window":""}"#);
 
     // 6: a change taller than the screen: its header and actions stay.
     next(&r);
@@ -604,7 +608,7 @@ fn the_approval_prompt_takes_only_the_persons_click() {
     let bounds = card(&r.before, &now);
     assert!(bounds.1 > 8 && bounds.3 < 800 - 8, "the card runs off the screen: {bounds:?}");
     click(&r.h, inside(bounds), last_button(&now, bounds));
-    assert_eq!(wait_lines(&out, 7)[5..], [r#"{"choice":"accept","n":6,"valid":true}"#, "done"]);
+    assert_eq!(wait_lines(&out, 7)[5..], [r#"{"choice":"accept","n":6,"valid":true,"window":""}"#, "done"]);
     wait("the prompt stayed after the last answer", || layers(&r.h) == 0);
     wait("the person's window never got the keyboard back", || {
         r.app.roundtrip();
@@ -823,7 +827,7 @@ fn a_request_that_must_not_show_shows_nothing() {
     let out = r.dir.path().join("answers");
     let mut swapped = frame(agent_fill(), 1, 2);
     swapped["prompt"]["subject"]["item"]["name"] = "Bank".into();
-    let lines_of_its_own = use_(Consumer::from_channel("session", Some(OWNER), None).unwrap(), ShownItem { backend: "vault".into(), backend_name: "Passwords.kdbx".into(), id: "e1".into(), name: "Hetzner\u{2028}Allow always".into(), marked: false }, Operation::UseLogin, Destination::Pipe, None);
+    let lines_of_its_own = use_(Consumer::from_channel("session", Some(OWNER), None).unwrap(), ShownItem { backend: "vault".into(), backend_name: "Passwords.kdbx".into(), id: "e1".into(), name: "Hetzner\u{2028}Allow always".into(), folder: vec![], marked: false }, Operation::UseLogin, Destination::Pipe, None);
     start_asker(&r.h, &Plan { mode: "approve".into(), requests: vec![swapped, frame(lines_of_its_own, 2, 2)], out: out.clone() });
     assert_eq!(wait_lines(&out, 3), ["closed", "closed", "done"]);
     wait("the refused prompt never ended", || {
