@@ -2015,7 +2015,8 @@ fn a_dead_login_signs_out_even_with_a_run_on_it() {
     live::reset();
     let dir = usage_dir("sign-out-dead");
     let settings = Settings {
-        codex_path: "/usr/bin/true".to_string(),
+        // `login status` exits non-zero: the re-probe finds nobody.
+        codex_path: "/usr/bin/false".to_string(),
         ..Settings::default()
     };
     let report = codex_named_report();

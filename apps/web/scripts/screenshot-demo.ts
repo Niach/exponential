@@ -740,6 +740,8 @@ export interface DemoAgentStatus {
 export interface DemoAgentProfile {
   id: string
   signedIn: boolean
+  /** The device's verdict when it differs from `signedIn` (#EXP-2815). */
+  health?: `ok` | `needs_relogin` | `signed_out` | `unknown`
   email?: string
   plan?: string
   windows: DemoUsageWindow[]
@@ -782,8 +784,12 @@ export const DEMO_AGENT_STATUS: Record<`claude` | `codex`, DemoAgentStatus> = {
         windows: CLAUDE_WINDOWS,
       },
       {
+        // #EXP-2815: the work login's OAuth session expired, reported the way
+        // an older device does (signed in beside `signed_out`): every client
+        // offers its Sign in and keeps the account's limits on the row.
         id: `work`,
         signedIn: true,
+        health: `signed_out`,
         email: `alex@northwind.dev`,
         plan: `team`,
         windows: CLAUDE_WORK_WINDOWS,
@@ -826,6 +832,7 @@ interface DemoReportUsage {
 interface DemoReportProfile {
   id: string
   signedIn: boolean
+  health?: string
   email?: string
   plan?: string
   active: boolean
@@ -878,6 +885,7 @@ export function demoAgentReport(now: Date): {
             profiles: status.profiles.map((profile, index) => ({
               id: profile.id,
               signedIn: profile.signedIn,
+              ...(profile.health ? { health: profile.health } : {}),
               ...(profile.email ? { email: profile.email } : {}),
               ...(profile.plan ? { plan: profile.plan } : {}),
               active: index === 0,

@@ -10556,6 +10556,7 @@
       "order": 91,
       "web": {
         "route": "/devices/screenshot-demo-desktop",
+        "recipe": "openSignedOutLogin",
         "anchor": {
           "testId": "device-page-settings",
           "timeoutMs": 30000
