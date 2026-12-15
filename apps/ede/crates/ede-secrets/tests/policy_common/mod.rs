@@ -22,8 +22,9 @@ pub fn fixture() -> Value {
 }
 
 /// The fixture's time.
-pub fn t0() -> UnixTime {
-    UnixTime(fixture()["time"].as_u64().unwrap())
+/// The fixture's time; the tick (the boot-time clock, ms) starts elsewhere.
+pub fn t0() -> Now {
+    Now::new(UnixTime(fixture()["time"].as_u64().unwrap()), 100_000_000_000)
 }
 
 /// The catalog; clones share it, so a test can remove an item mid-flow.
@@ -80,7 +81,7 @@ impl Rig {
     }
 
     /// Decides; the decision must be Ask.
-    pub fn ask(&mut self, consumer: &Consumer, request: Request, now: UnixTime) -> Prompt {
+    pub fn ask(&mut self, consumer: &Consumer, request: Request, now: Now) -> Prompt {
         match self.policy.decide(consumer, &own(), request, now) {
             Decision::Ask { ticket } => ticket,
             other => panic!("expected ask, got {other:?}"),
@@ -88,13 +89,13 @@ impl Rig {
     }
 
     /// The person answers `prompt` with `choice` on the (test) sealed prompt.
-    pub fn answer(&mut self, prompt: &Prompt, choice: Choice, now: UnixTime) -> Result<Approval, DenyReason> {
+    pub fn answer(&mut self, prompt: &Prompt, choice: Choice, now: Now) -> Result<Approval, DenyReason> {
         let proof = self.seat.answered(prompt, Answer::Use(choice));
         self.policy.approve(prompt.ticket, prompt.digest, choice, proof, now)
     }
 
     /// Asks and approves; returns the allowance for the asked request.
-    pub fn grant(&mut self, consumer: &Consumer, request: Request, choice: Choice, now: UnixTime) -> Allowance {
+    pub fn grant(&mut self, consumer: &Consumer, request: Request, choice: Choice, now: Now) -> Allowance {
         let prompt = self.ask(consumer, request, now);
         match self.answer(&prompt, choice, now) {
             Ok(Approval::Granted { allowance, .. }) => allowance,
@@ -103,7 +104,7 @@ impl Rig {
     }
 
     /// "Always allow" for agent sessions, through a confirmed change.
-    pub fn always_allow(&mut self, item: &str, operation: Operation, destination: DestinationKind, now: UnixTime) {
+    pub fn always_allow(&mut self, item: &str, operation: Operation, destination: DestinationKind, now: Now) {
         let change = Change::CreateStanding { holder: ede_secrets::grants::Holder::AnySession, item: item_ref(item), operations: [operation].into(), destination, field: None };
         let prompt = self.policy.request_change(&person(), change, now).unwrap();
         let proof = self.seat.answered(&prompt, Answer::Change(true));

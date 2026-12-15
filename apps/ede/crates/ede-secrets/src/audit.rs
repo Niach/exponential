@@ -18,26 +18,28 @@
 //! bytes (the first line ever: 64 zeros), and `seq`, one more than the
 //! previous line's. [`verify`] and [`verify_dir`] find a changed, removed or
 //! reordered line. A crash in the middle of a write leaves a partial last
-//! line: [`Audit::open`] ends it and writes a `recovered` line that names
-//! its hash (`damaged`) and continues the chain from the last whole line;
-//! `verify` accepts exactly that pattern and nothing else.
+//! line (and a crash while recovering, another): [`Audit::open`] ends it
+//! and writes ONE `recovered` line that says how many damaged lines precede
+//! it (`damaged`) and continues the chain from the last whole line; `verify`
+//! accepts exactly that pattern and nothing else.
 //!
 //! **What the chain alone cannot see:** lines cut from the END of the log,
-//! the newest month's file deleted, or the whole log emptied (`verify_dir`
-//! then says `Ok(0)`). A [`HeadStore`] keeps the last `seq` and hash
-//! somewhere else (the service decides where); [`Audit::open`] refuses a log
-//! that does not reach its head. [`NoHead`] keeps nothing and checks
-//! nothing. And a process of the person's user can rewrite the log and its
-//! head together until agent sessions are sandboxed (design v4 §9): the
-//! chain shows tampering, it does not prevent it.
+//! the newest month's file deleted, or the whole log emptied. The [`Head`]
+//! (last `seq` and hash) is kept somewhere else by a [`HeadStore`]; a file
+//! log needs one ([`Audit::open_files`] with a [`FileHead`] outside the log
+//! folder); [`Audit::open`] refuses a log that does not reach its head, and
+//! [`verify_dir`] with the head finds a cut or an emptied log.
+//!
+//! **What it cannot stop (design v4 §9).** A process of the person's user
+//! can rewrite the log and its head together, or delete the log folder's
+//! lock file under a live writer and start a second one, which breaks the
+//! chain, until agent sessions are sandboxed: the chain shows tampering, it
+//! does not prevent it.
 
 use std::{
     fs::{self, File, OpenOptions},
     io::{self, Write},
-    os::unix::{
-        fs::{DirBuilderExt, OpenOptionsExt},
-        io::AsRawFd,
-    },
+    os::unix::fs::{DirBuilderExt, OpenOptionsExt},
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
 };
@@ -47,8 +49,8 @@ use sha2::{Digest as _, Sha256};
 
 use crate::{
     adapter::{BackendId, ItemId},
-    grants::{check_private, GrantId, Holder, Lifetime},
-    policy::{to_hex, Consumer, ConsumerKind, DenyReason, Destination, DestinationKind, Operation, Readable, TicketId, UnixTime},
+    grants::{check_private, lock_exclusive, write_replace, GrantId, Holder, Lifetime},
+    policy::{to_hex, Consumer, ConsumerKind, DenyReason, Destination, DestinationKind, Now, Operation, Readable, TicketId, UnixTime},
 };
 
 pub const GENESIS: &str = "0000000000000000000000000000000000000000000000000000000000000000";
@@ -63,7 +65,7 @@ pub enum Outcome {
     Revoked,
     Spent,
     Expired,
-    /// The log was opened after a crash left a partial line (`damaged`).
+    /// The log was opened after a crash left damaged lines (`damaged` = how many).
     Recovered,
 }
 
@@ -169,9 +171,9 @@ pub struct LogLine {
     pub setting: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub field: Option<String>,
-    /// A `recovered` line: the hash of the partial line before it.
+    /// A `recovered` line: how many damaged lines precede it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub damaged: Option<String>,
+    pub damaged: Option<u64>,
     /// SHA-256 (hex) of the previous whole line's bytes.
     pub prev: String,
 }
@@ -219,10 +221,13 @@ impl From<&Destination> for DestinationLine {
 /// The end of a log as a sink holds it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Tail {
-    /// The last (up to) three lines, oldest first, without newlines.
+    /// The last lines, oldest first, without newlines: at least the last
+    /// three when there are, and every line of the newest file.
     pub lines: Vec<String>,
     /// The last line ends with a newline (no partial write).
     pub complete: bool,
+    /// `lines` start at the log's first line.
+    pub from_start: bool,
 }
 
 /// Where lines go.
@@ -244,7 +249,7 @@ pub struct Head {
     pub hash: String,
 }
 
-/// Where the head is kept (the service decides: another file, another
+/// Where the head is kept (the service decides: [`FileHead`], another
 /// user's service, the TPM). Stored after every line; a failure refuses
 /// the use like a failed line.
 pub trait HeadStore: Send {
@@ -252,8 +257,8 @@ pub trait HeadStore: Send {
     fn store(&mut self, head: &Head) -> io::Result<()>;
 }
 
-/// No head: a cut tail or an emptied log goes unseen.
-pub struct NoHead;
+/// No head: the memory sink's (tests) only.
+struct NoHead;
 
 impl HeadStore for NoHead {
     fn load(&self) -> io::Result<Option<Head>> {
@@ -264,10 +269,12 @@ impl HeadStore for NoHead {
     }
 }
 
-/// In memory; clones share it.
+/// In memory; clones share it (tests).
+#[cfg(feature = "test-seam")]
 #[derive(Clone, Default)]
 pub struct MemoryHead(pub Arc<Mutex<Option<Head>>>);
 
+#[cfg(feature = "test-seam")]
 impl HeadStore for MemoryHead {
     fn load(&self) -> io::Result<Option<Head>> {
         Ok(self.0.lock().map_err(|_| io::Error::other("poisoned"))?.clone())
@@ -275,6 +282,47 @@ impl HeadStore for MemoryHead {
     fn store(&mut self, head: &Head) -> io::Result<()> {
         *self.0.lock().map_err(|_| io::Error::other("poisoned"))? = Some(head.clone());
         Ok(())
+    }
+}
+
+pub const HEAD_FILE: &str = "secrets-audit.head";
+
+/// The head in a small file (0600, written to a temporary file and renamed,
+/// read without following symlinks) in a folder outside the log folder.
+pub struct FileHead {
+    path: PathBuf,
+}
+
+impl FileHead {
+    /// `dir` must not be the log folder `log_dir` nor inside it (a head next
+    /// to the log is cut with it).
+    pub fn open(dir: impl Into<PathBuf>, log_dir: &Path) -> io::Result<Self> {
+        let dir = dir.into();
+        if !dir.exists() {
+            fs::DirBuilder::new().recursive(true).mode(0o700).create(&dir)?;
+        }
+        let (d, l) = (fs::canonicalize(&dir)?, fs::canonicalize(log_dir)?);
+        if d.starts_with(&l) {
+            return Err(io::Error::other(format!("the head's folder {} is inside the log folder", dir.display())));
+        }
+        Ok(Self { path: dir.join(HEAD_FILE) })
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+}
+
+impl HeadStore for FileHead {
+    fn load(&self) -> io::Result<Option<Head>> {
+        match read_private(&self.path) {
+            Ok(text) => serde_json::from_str(&text).map(Some).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e)),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(e),
+        }
+    }
+    fn store(&mut self, head: &Head) -> io::Result<()> {
+        write_replace(&self.path, &serde_json::to_vec(head).map_err(io::Error::other)?)
     }
 }
 
@@ -302,27 +350,40 @@ fn invalid(what: &str) -> io::Error {
 }
 
 impl Audit {
-    /// Continues the chain the sink holds. A partial or unreadable last line
-    /// (a crash mid-write) is ended and followed by a `recovered` line at
-    /// `now`; a parsed last line is never changed. With a head, the log must
-    /// reach it: its last whole line is the head, or the head is the whole
-    /// line before (a crash between the line and the head).
-    pub fn open(mut sink: Box<dyn AuditSink>, head: Box<dyn HeadStore>, now: UnixTime) -> io::Result<Self> {
+    /// The file log with its file head (outside the log folder).
+    pub fn open_files(sink: FileSink, head: FileHead, wall: UnixTime) -> io::Result<Self> {
+        let (d, l) = (fs::canonicalize(head.path().parent().unwrap_or(Path::new(".")))?, fs::canonicalize(sink.dir())?);
+        if d.starts_with(&l) {
+            return Err(io::Error::other("the head is inside the log folder"));
+        }
+        Self::open(Box::new(sink), Box::new(head), wall)
+    }
+
+    /// The memory log (tests), with no head.
+    pub fn memory(sink: MemorySink, wall: UnixTime) -> io::Result<Self> {
+        Self::open(Box::new(sink), Box::new(NoHead), wall)
+    }
+
+    /// Continues the chain the sink holds. Damaged lines at the end (a
+    /// partial line from a crash, and any after it) are ended and followed by
+    /// ONE `recovered` line at `wall`; a whole last line is never changed.
+    /// The log must reach the head: its last whole line is the head, or the
+    /// head is the whole line before it (a crash between line and head).
+    pub fn open(mut sink: Box<dyn AuditSink>, head: Box<dyn HeadStore>, wall: UnixTime) -> io::Result<Self> {
         let tail = sink.tail()?;
         let parsed: Vec<Option<LogLine>> = tail.lines.iter().map(|l| serde_json::from_str(l).ok()).collect();
-        let damaged = matches!(parsed.last(), Some(None));
-        if damaged && parsed.len() >= 2 && parsed[parsed.len() - 2].is_none() {
-            return Err(invalid("two damaged lines at the end of the log"));
+        let damaged = parsed.iter().rev().take_while(|p| p.is_none()).count();
+        if damaged == parsed.len() && damaged > 0 && !tail.from_start {
+            return Err(invalid("no whole line at the end of the log"));
         }
-        // The whole lines at the end, newest last.
-        let whole: Vec<(&String, &LogLine)> = tail.lines.iter().zip(&parsed).filter_map(|(raw, p)| p.as_ref().map(|p| (raw, p))).collect();
+        // The whole lines before the damage, newest last.
+        let whole: Vec<(&String, &LogLine)> = tail.lines[..tail.lines.len() - damaged].iter().zip(&parsed).filter_map(|(raw, p)| p.as_ref().map(|p| (raw, p))).collect();
         let (prev, seq) = match whole.last() {
             Some((raw, line)) => (line_hash(raw), line.seq + 1),
             None => (GENESIS.to_owned(), 0),
         };
         if let Some(h) = head.load()? {
-            let reaches = whole.iter().rev().take(2).any(|(raw, line)| line.seq == h.seq && line_hash(raw) == h.hash);
-            if !reaches {
+            if !reaches(whole.iter().map(|(raw, line)| (line.seq, line_hash(raw))).collect(), &h) {
                 return Err(invalid("the log does not reach its head: lines were cut, or the log was replaced"));
             }
         }
@@ -330,20 +391,19 @@ impl Audit {
             sink.terminate()?;
         }
         let mut audit = Self { sink, head, prev, seq };
-        if damaged {
-            let hash = line_hash(tail.lines.last().expect("damaged = a last line"));
-            audit.write(Entry::new(Outcome::Recovered), now, Some(hash)).map_err(|e| e.0)?;
+        if damaged > 0 {
+            audit.write(Entry::new(Outcome::Recovered), wall, Some(damaged as u64)).map_err(|e| e.0)?;
         }
         Ok(audit)
     }
 
     /// Writes one line; the chain moves only when the sink says it is durable,
     /// then the head is stored.
-    pub(crate) fn record(&mut self, entry: Entry, now: UnixTime) -> Result<(), AuditError> {
-        self.write(entry, now, None)
+    pub(crate) fn record(&mut self, entry: Entry, now: Now) -> Result<(), AuditError> {
+        self.write(entry, now.wall, None)
     }
 
-    fn write(&mut self, entry: Entry, now: UnixTime, damaged: Option<String>) -> Result<(), AuditError> {
+    fn write(&mut self, entry: Entry, now: UnixTime, damaged: Option<u64>) -> Result<(), AuditError> {
         let line = LogLine {
             seq: self.seq,
             time: utc(now),
@@ -376,6 +436,11 @@ impl Audit {
     }
 }
 
+/// The head is the last whole line, or the one before (`whole` newest last).
+fn reaches(whole: Vec<(u64, String)>, head: &Head) -> bool {
+    whole.iter().rev().take(2).any(|(seq, hash)| *seq == head.seq && *hash == head.hash)
+}
+
 pub fn line_hash(line: &str) -> String {
     to_hex(&Sha256::digest(line.as_bytes()))
 }
@@ -397,27 +462,45 @@ impl std::error::Error for VerifyError {}
 
 /// Checks a chain from its first line: every whole line parses, its `prev`
 /// is the previous whole line's hash and its `seq` the previous one's plus
-/// one. A line that does not parse is accepted only when the next line is
-/// the `recovered` line naming its hash. Returns the number of whole lines.
+/// one. Lines that do not parse are accepted only when the next line is the
+/// `recovered` line counting exactly them. Returns the number of whole
+/// lines.
 pub fn verify<I: IntoIterator<Item = S>, S: AsRef<str>>(lines: I) -> Result<usize, VerifyError> {
+    chain(lines).map(|(n, _)| n)
+}
+
+/// [`verify`], and the log must reach `head` (see [`Audit::open`]): an
+/// emptied log, or one cut before its head, fails.
+pub fn verify_with_head<I: IntoIterator<Item = S>, S: AsRef<str>>(lines: I, head: &Head) -> Result<usize, VerifyError> {
+    let (n, whole) = chain(lines)?;
+    if !reaches(whole, head) {
+        return Err(VerifyError { line: n, problem: format!("the log does not reach its head (seq {}): lines were cut, or the log was emptied", head.seq) });
+    }
+    Ok(n)
+}
+
+/// The count of whole lines, and the last two as (seq, hash).
+fn chain<I: IntoIterator<Item = S>, S: AsRef<str>>(lines: I) -> Result<(usize, Vec<(u64, String)>), VerifyError> {
     let mut prev = GENESIS.to_owned();
     let mut seq = 0u64;
     let mut n = 0;
-    let mut damaged: Option<(usize, String)> = None;
+    let mut last: Vec<(u64, String)> = Vec::new();
+    // The first damaged line of a run, and the run's length.
+    let mut damaged: Option<(usize, u64)> = None;
     for (i, line) in lines.into_iter().enumerate() {
         let line = line.as_ref();
         let err = |problem: &str| VerifyError { line: i + 1, problem: problem.into() };
         let Ok(parsed) = serde_json::from_str::<LogLine>(line) else {
-            if damaged.is_some() {
-                return Err(err("not a log line, after another damaged line"));
-            }
-            damaged = Some((i + 1, line_hash(line)));
+            damaged = Some(match damaged {
+                Some((at, k)) => (at, k + 1),
+                None => (i + 1, 1),
+            });
             continue;
         };
         match (damaged.take(), parsed.outcome) {
-            (Some((_, hash)), Outcome::Recovered) if parsed.damaged.as_deref() == Some(hash.as_str()) => {}
-            (Some((at, _)), _) => return Err(VerifyError { line: at, problem: "not a log line, and no recovered line names it".into() }),
-            (None, Outcome::Recovered) => return Err(err("a recovered line without a damaged line before it")),
+            (Some((_, k)), Outcome::Recovered) if parsed.damaged == Some(k) => {}
+            (Some((at, _)), _) => return Err(VerifyError { line: at, problem: "not a log line, and no recovered line counts it".into() }),
+            (None, Outcome::Recovered) => return Err(err("a recovered line without damaged lines before it")),
             (None, _) => {}
         }
         if parsed.prev != prev {
@@ -427,13 +510,17 @@ pub fn verify<I: IntoIterator<Item = S>, S: AsRef<str>>(lines: I) -> Result<usiz
             return Err(err("seq does not follow the previous line's"));
         }
         prev = line_hash(line);
+        last.push((parsed.seq, prev.clone()));
+        if last.len() > 2 {
+            last.remove(0);
+        }
         seq += 1;
         n += 1;
     }
     if let Some((at, _)) = damaged {
-        return Err(VerifyError { line: at, problem: "the log ends in a damaged line".into() });
+        return Err(VerifyError { line: at, problem: "the log ends in damaged lines".into() });
     }
-    Ok(n)
+    Ok((n, last))
 }
 
 /// In memory, for tests: clones share the lines; `fail` makes every append
@@ -467,8 +554,7 @@ impl AuditSink for MemorySink {
     }
     fn tail(&self) -> io::Result<Tail> {
         let log = self.0.lock().map_err(|_| io::Error::other("poisoned"))?;
-        let from = log.lines.len().saturating_sub(3);
-        Ok(Tail { lines: log.lines[from..].to_vec(), complete: true })
+        Ok(Tail { lines: log.lines.clone(), complete: true, from_start: true })
     }
     fn terminate(&mut self) -> io::Result<()> {
         Ok(())
@@ -507,11 +593,7 @@ impl FileSink {
             Err(e) if e.kind() == io::ErrorKind::NotFound => fs::DirBuilder::new().recursive(true).mode(0o700).create(&dir)?,
             Err(e) => return Err(e),
         }
-        let lock = OpenOptions::new().read(true).write(true).create(true).truncate(false).mode(0o600).custom_flags(libc::O_NOFOLLOW).open(dir.join(LOCK_FILE))?;
-        // SAFETY: flock on a descriptor this function owns.
-        if unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
-            return Err(io::Error::new(io::ErrorKind::WouldBlock, format!("another log writer holds {}", dir.display())));
-        }
+        let lock = lock_exclusive(&dir.join(LOCK_FILE))?;
         Ok(Self { dir, broken: false, _lock: lock })
     }
 
@@ -576,8 +658,10 @@ impl AuditSink for FileSink {
         let mut lines: Vec<String> = Vec::new();
         let mut complete = true;
         let mut newest = true;
-        for file in log_files(&self.dir)?.into_iter().rev() {
-            let text = read_private(&file)?;
+        let files = log_files(&self.dir)?;
+        let mut from_start = true;
+        for (i, file) in files.iter().enumerate().rev() {
+            let text = read_private(file)?;
             if text.is_empty() {
                 continue;
             }
@@ -590,11 +674,11 @@ impl AuditSink for FileSink {
             these.append(&mut lines);
             lines = these;
             if lines.len() >= 3 {
+                from_start = files[..i].iter().all(|f| fs::symlink_metadata(f).map(|m| m.len() == 0).unwrap_or(false));
                 break;
             }
         }
-        let from = lines.len().saturating_sub(3);
-        Ok(Tail { lines: lines.split_off(from), complete })
+        Ok(Tail { lines, complete, from_start })
     }
 
     fn terminate(&mut self) -> io::Result<()> {
@@ -617,10 +701,11 @@ pub fn log_files(dir: &Path) -> io::Result<Vec<PathBuf>> {
     Ok(out)
 }
 
-/// [`verify`] over every month file in `dir`, oldest first, as one chain.
-/// A file whose last line has no newline (a partial write not yet
-/// recovered) fails. An empty folder is `Ok(0)`: see the module docs.
-pub fn verify_dir(dir: &Path) -> Result<usize, VerifyError> {
+/// [`verify`] over every month file in `dir`, oldest first, as one chain,
+/// and with `head` [`verify_with_head`]: without one, an emptied folder is
+/// `Ok(0)` and a cut tail goes unseen (see the module docs). A file whose
+/// last line has no newline (a partial write not yet recovered) fails.
+pub fn verify_dir(dir: &Path, head: Option<&Head>) -> Result<usize, VerifyError> {
     let mut lines = Vec::new();
     for file in log_files(dir).map_err(|e| VerifyError { line: 0, problem: e.to_string() })? {
         let text = read_private(&file).map_err(|e| VerifyError { line: lines.len() + 1, problem: format!("{}: {e}", file.display()) })?;
@@ -630,7 +715,10 @@ pub fn verify_dir(dir: &Path) -> Result<usize, VerifyError> {
         }
         lines.extend(text.lines().map(str::to_owned));
     }
-    verify(lines)
+    match head {
+        Some(h) => verify_with_head(lines, h),
+        None => verify(lines),
+    }
 }
 
 /// `YYYY-MM-DDTHH:MM:SSZ` for `t` (proleptic Gregorian, UTC).

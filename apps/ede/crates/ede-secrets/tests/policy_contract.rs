@@ -91,8 +91,13 @@ fn spaces_of(case: &Value) -> BTreeSet<SpaceId> {
     }
 }
 
-fn grant_from(rig: &mut Rig, g: &Value, t: UnixTime) {
-    let at = UnixTime((t.0 as i64 + g["at"].as_i64().unwrap()) as u64);
+/// `t` moved by `seconds` (negative = earlier) on both clocks.
+fn at(t: Now, seconds: i64) -> Now {
+    Now::new(UnixTime((t.wall.0 as i64 + seconds) as u64), (t.tick as i64 + seconds * 1000) as u64)
+}
+
+fn grant_from(rig: &mut Rig, g: &Value, t: Now) {
+    let at = at(t, g["at"].as_i64().unwrap());
     let item = g["item"].as_str().unwrap();
     let operation = Operation::parse(g["operation"].as_str().unwrap()).unwrap();
     let destination: Destination = serde_json::from_value(g["destination"].clone()).unwrap();
@@ -166,11 +171,10 @@ fn decision_table() {
             grant_from(&mut rig, g, t);
         }
         for s in case["settings"].as_array().into_iter().flatten() {
-            use ede_secrets::grants::SettingsStore;
-            rig.settings.set(&serde_json::from_value(s["scope"].clone()).unwrap(), Some(serde_json::from_value(s["setting"].clone()).unwrap())).unwrap();
+            testing::set_setting(&mut rig.settings, &serde_json::from_value(s["scope"].clone()).unwrap(), Some(serde_json::from_value(s["setting"].clone()).unwrap())).unwrap();
         }
         for e in case["events"].as_array().into_iter().flatten() {
-            let at = UnixTime((t.0 as i64 + e["at"].as_i64().unwrap()) as u64);
+            let at = at(t, e["at"].as_i64().unwrap());
             let event = match e["event"].as_str().unwrap() {
                 "screen_locked" => Event::ScreenLocked,
                 "session_ended" => Event::SessionEnded(SessionId(e["session"].as_str().unwrap().into())),
@@ -193,7 +197,7 @@ fn decision_table() {
                 rig.policy.confirm_use(grant, &spaces_of(case), t).unwrap_or_else(|e| panic!("{name}: confirm_use {e}"));
             }
             ("ask", Decision::Ask { ticket }) => {
-                assert_eq!(ticket.expires, t.plus(TICKET_TTL), "{name}");
+                assert_eq!(ticket.expires, t.plus(TICKET_TTL).wall, "{name}");
                 assert_eq!(ticket.compute_digest(), ticket.digest, "{name}");
             }
             ("deny", Decision::Deny { reason }) => assert_eq!(json!(reason), expected["reason"], "{name}"),

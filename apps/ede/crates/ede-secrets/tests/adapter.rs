@@ -5,7 +5,7 @@ use std::{collections::BTreeMap, sync::Mutex};
 
 use ede_secrets::{
     adapter::*,
-    policy::{testing, Cleared, ClearedAction, Consumer, Destination, ItemRef, UnixTime},
+    policy::{testing, ClearedAction, Consumer, Destination, ItemRef, Redeemed},
 };
 
 /// An in-memory backend: items with a value each, a fixed channel and
@@ -58,7 +58,7 @@ impl Adapter for Memory {
         self.need(Capability::List)?;
         Ok(self.items.values().map(|(m, _)| m.clone()).collect())
     }
-    fn use_item(&self, cleared: Cleared, sink: &mut dyn Sink) -> Result<(), AdapterError> {
+    fn use_item(&self, cleared: Handover, sink: &mut dyn Sink) -> Result<(), AdapterError> {
         let ClearedAction::Use(op) = cleared.action() else {
             return Err(AdapterError::Unsupported(Capability::Sign));
         };
@@ -71,7 +71,7 @@ impl Adapter for Memory {
         sink.accept(Field::Password, Secret::new(value.clone()))?;
         Ok(())
     }
-    fn sign(&self, cleared: Cleared) -> Result<Signature, AdapterError> {
+    fn sign(&self, cleared: Handover) -> Result<Signature, AdapterError> {
         self.need(Capability::Sign)?;
         let ClearedAction::Sign(data) = cleared.action() else {
             return Err(AdapterError::Unsupported(Capability::UseLogin));
@@ -83,14 +83,21 @@ impl Adapter for Memory {
     }
 }
 
-const NOW: UnixTime = UnixTime(1_000);
-
-fn cleared(backend: &str, id: &str, action: ClearedAction) -> Cleared {
-    testing::cleared(ItemRef { backend: BackendId(backend.into()), id: ItemId(id.into()) }, action, Destination::Pipe, NOW.plus(5))
+fn redeemed(backend: &str, id: &str, action: ClearedAction) -> Redeemed {
+    testing::redeemed(ItemRef { backend: BackendId(backend.into()), id: ItemId(id.into()) }, action, Destination::Pipe)
 }
 
-fn use_(id: &str, op: UseOp) -> Cleared {
+/// A handover for calling an adapter directly (its own tests).
+fn cleared(backend: &str, id: &str, action: ClearedAction) -> Handover {
+    testing::handover(redeemed(backend, id, action))
+}
+
+fn use_(id: &str, op: UseOp) -> Handover {
     cleared("vault", id, ClearedAction::Use(op))
+}
+
+fn red(id: &str, op: UseOp) -> Redeemed {
+    redeemed("vault", id, ClearedAction::Use(op))
 }
 
 struct Collect(Vec<(Field, Secret)>);
@@ -192,31 +199,30 @@ fn the_registry_picks_the_safest_adapter_with_the_capability() {
     assert_eq!(registry.for_backend(&vault).count(), 3);
 
     let mut sink = Collect(Vec::new());
-    registry.use_item(use_("e1", UseOp::Login), &mut sink, NOW).unwrap();
+    registry.use_item(red("e1", UseOp::Login), &mut sink).unwrap();
     assert_eq!(sink.0.len(), 1);
-    assert_eq!(registry.use_item(cleared("gpg", "k1", ClearedAction::Use(UseOp::Login)), &mut sink, NOW), Err(AdapterError::Unsupported(Capability::UseLogin)));
-    assert_eq!(registry.sign(use_("k1", UseOp::Login), NOW), Err(AdapterError::Unsupported(Capability::Sign)));
+    assert_eq!(registry.use_item(redeemed("gpg", "k1", ClearedAction::Use(UseOp::Login)), &mut sink), Err(AdapterError::Unsupported(Capability::UseLogin)));
+    assert_eq!(registry.sign(red("k1", UseOp::Login)), Err(AdapterError::Unsupported(Capability::Sign)));
+    // What the registry shows cannot use or sign: an AdapterView has no such call.
+    assert_eq!(registry.adapters().map(|a| a.info().name).count(), 4);
 }
 
 #[test]
-fn the_registry_hands_over_only_in_time_to_the_named_sink_and_sealed_to_agents() {
+fn the_registry_hands_over_to_the_named_sink_and_sealed_to_agents() {
     let mut registry = Registry::new();
     registry.add(Box::new(Memory::new("vault", "wrapper", ValueChannel::Clipboard, &[Capability::UseLogin, Capability::Sign])));
     let mut sink = Collect(Vec::new());
-    // Past its not_after.
-    assert_eq!(registry.use_item(use_("e1", UseOp::Login), &mut sink, NOW.plus(6)), Err(AdapterError::Expired));
-    assert_eq!(registry.sign(cleared("vault", "k1", ClearedAction::Sign(b"x".to_vec())), NOW.plus(6)), Err(AdapterError::Expired));
     // A sink for another destination.
-    let fill = testing::cleared(ItemRef { backend: BackendId("vault".into()), id: ItemId("e1".into()) }, ClearedAction::Use(UseOp::Login), Destination::Fill { space: 2, field: "login.password".into() }, NOW);
-    assert_eq!(registry.use_item(fill, &mut sink, NOW), Err(AdapterError::WrongSink));
+    let fill = testing::redeemed(ItemRef { backend: BackendId("vault".into()), id: ItemId("e1".into()) }, ClearedAction::Use(UseOp::Login), Destination::Fill { space: 2, field: "login.password".into() });
+    assert_eq!(registry.use_item(fill, &mut sink), Err(AdapterError::WrongSink));
     assert!(sink.0.is_empty());
     // The person may be served through the clipboard wrapper; an agent not.
-    registry.use_item(use_("e1", UseOp::Login), &mut sink, NOW).unwrap();
+    registry.use_item(red("e1", UseOp::Login), &mut sink).unwrap();
     let agent = Consumer::from_channel("session", Some("s1"), None).unwrap();
-    let for_agent = testing::cleared_for(agent.clone(), ItemRef { backend: BackendId("vault".into()), id: ItemId("e1".into()) }, ClearedAction::Use(UseOp::Login), Destination::Pipe, NOW);
-    assert_eq!(registry.use_item(for_agent, &mut sink, NOW), Err(AdapterError::Unsupported(Capability::UseLogin)));
-    let sign = testing::cleared_for(agent, ItemRef { backend: BackendId("vault".into()), id: ItemId("k1".into()) }, ClearedAction::Sign(b"x".to_vec()), Destination::Pipe, NOW);
-    assert_eq!(registry.sign(sign, NOW), Err(AdapterError::Unsupported(Capability::Sign)));
+    let for_agent = testing::redeemed_for(agent.clone(), ItemRef { backend: BackendId("vault".into()), id: ItemId("e1".into()) }, ClearedAction::Use(UseOp::Login), Destination::Pipe);
+    assert_eq!(registry.use_item(for_agent, &mut sink), Err(AdapterError::Unsupported(Capability::UseLogin)));
+    let sign = testing::redeemed_for(agent, ItemRef { backend: BackendId("vault".into()), id: ItemId("k1".into()) }, ClearedAction::Sign(b"x".to_vec()), Destination::Pipe);
+    assert_eq!(registry.sign(sign), Err(AdapterError::Unsupported(Capability::Sign)));
     assert_eq!(sink.0.len(), 1);
 }
 
@@ -225,6 +231,7 @@ fn adapter_and_sink_errors_carry_no_text() {
     // Closed lists: a value cannot be formatted into them.
     assert_eq!(format!("{}", AdapterError::Sink(SinkError::Refused)), "the sink refused the value");
     assert_eq!(format!("{}", AdapterError::Backend(BackendFailure::Refused)), "the backend refused");
+    assert_eq!(format!("{}", AdapterError::Unavailable(BackendState::NeedsAttention { reason: Attention::Association })), "the backend is not open (NeedsAttention { reason: Association })");
 }
 
 #[test]

@@ -12,17 +12,22 @@
 //! on drop and prints nothing.
 //!
 //! Neither [`Adapter::use_item`] nor [`Adapter::sign`] can be called without
-//! a [`Cleared`]: the one value only [`crate::policy::Policy::confirm_use`]
-//! returns, after the use passed the policy a second time and its log line
-//! was written. It names the item and the operation, so an adapter serves
-//! what was cleared and nothing else.
+//! a [`Handover`], and only the [`Registry`] makes one: from the [`Redeemed`]
+//! that [`crate::policy::Policy::redeem`] returns (a [`Cleared`] from
+//! [`crate::policy::Policy::confirm_use`], in time), after checking the
+//! adapter's value channel and the sink's destination. It names the item
+//! and the operation, so an adapter serves what was cleared and nothing
+//! else. Outside the registry an adapter is seen only through an
+//! [`AdapterView`], which cannot use or sign.
 
 use std::{collections::BTreeSet, fmt};
 
 use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
 
-use crate::policy::{Cleared, ClearedAction, Destination, UnixTime};
+use crate::policy::{ClearedAction, Consumer, Destination, Redeemed};
+#[allow(unused_imports)]
+use crate::policy::Cleared;
 
 /// One backend the person connected: a KeePass file, a gpg-agent, an SSH
 /// agent, the keyring. Several adapters may serve the same backend.
@@ -133,8 +138,22 @@ pub enum BackendState {
     NotRunning,
     Locked,
     Open,
-    /// Present but something needs the person (a setting, an association).
-    NeedsAttention { reason: String },
+    /// Present but something needs the person.
+    NeedsAttention { reason: Attention },
+}
+
+/// What a backend needs from the person. A closed list (no text a backend
+/// could put a value into).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Attention {
+    /// It must be paired with the broker (KeePassXC's association).
+    Association,
+    /// A setting of the backend must be turned on.
+    Setting,
+    /// Its version is not supported.
+    Version,
+    /// It reported something else.
+    Other,
 }
 
 /// An item's id inside its backend (a KeePass UUID, a key fingerprint, a
@@ -234,8 +253,11 @@ impl fmt::Debug for Secret {
 /// Where a value goes: supplied by the broker, which decided and logged the
 /// use before the adapter is called (no log line, no use).
 pub trait Sink {
-    /// Where this sink delivers; [`Registry::use_item`] hands it only a
-    /// [`Cleared`] for that destination.
+    /// Where this sink delivers: the sink's OWN claim, which the registry
+    /// compares with the redeemed use's destination. The service builds each
+    /// sink from [`Redeemed::destination`]; a sink that claims one place and
+    /// delivers to another is the service's bug, not a check this crate can
+    /// make.
     fn destination(&self) -> Destination;
     fn accept(&mut self, field: Field, value: Secret) -> Result<(), SinkError>;
 }
@@ -299,9 +321,7 @@ pub enum AdapterError {
     Sink(SinkError),
     /// The backend said no or failed.
     Backend(BackendFailure),
-    /// The [`Cleared`] is past its `not_after`.
-    Expired,
-    /// The sink delivers somewhere else than the [`Cleared`] names.
+    /// The sink delivers somewhere else than the use names.
     WrongSink,
 }
 
@@ -313,7 +333,6 @@ impl fmt::Display for AdapterError {
             Self::NotFound(id) => write!(f, "no item {}", id.0),
             Self::Sink(e) => e.fmt(f),
             Self::Backend(e) => write!(f, "the backend {e}"),
-            Self::Expired => f.write_str("the cleared use expired before its handover"),
             Self::WrongSink => f.write_str("the sink delivers elsewhere than the cleared use names"),
         }
     }
@@ -335,14 +354,62 @@ pub trait Adapter: Send + Sync {
     fn state(&self) -> BackendState;
     /// Item metadata (needs [`Capability::List`]).
     fn list(&self) -> Result<Vec<ItemMeta>, AdapterError>;
-    /// The one operation on the one item `cleared` names
-    /// ([`Cleared::item`], [`ClearedAction::Use`]); the value goes to
-    /// `sink`, nothing readable comes back. An adapter serves only a
-    /// `cleared` whose [`Cleared::backend`] is its own.
-    fn use_item(&self, cleared: Cleared, sink: &mut dyn Sink) -> Result<(), AdapterError>;
-    /// Signs [`ClearedAction::Sign`]'s data with the key `cleared` names
+    /// The one operation on the one item the handover names
+    /// ([`Handover::item`], [`ClearedAction::Use`]); the value goes to
+    /// `sink`, nothing readable comes back. The registry hands over only
+    /// uses of this adapter's backend.
+    fn use_item(&self, handover: Handover, sink: &mut dyn Sink) -> Result<(), AdapterError>;
+    /// Signs [`ClearedAction::Sign`]'s data with the key the handover names
     /// (needs [`Capability::Sign`]); the key never leaves the backend.
-    fn sign(&self, cleared: Cleared) -> Result<Signature, AdapterError>;
+    fn sign(&self, handover: Handover) -> Result<Signature, AdapterError>;
+}
+
+/// A redeemed use on its way into an adapter. Only the [`Registry`] makes
+/// one (after its checks); not `Clone`.
+#[derive(Debug)]
+pub struct Handover(Redeemed);
+
+impl Handover {
+    pub(crate) fn new(redeemed: Redeemed) -> Self {
+        Self(redeemed)
+    }
+    pub fn consumer(&self) -> &Consumer {
+        self.0.consumer()
+    }
+    pub fn backend(&self) -> &BackendId {
+        self.0.backend()
+    }
+    pub fn item(&self) -> &ItemId {
+        self.0.item()
+    }
+    pub fn action(&self) -> &ClearedAction {
+        self.0.action()
+    }
+    pub fn destination(&self) -> &Destination {
+        self.0.destination()
+    }
+}
+
+/// An adapter as the registry shows it: what it is and holds, never a use.
+#[derive(Clone, Copy)]
+pub struct AdapterView<'a>(&'a dyn Adapter);
+
+impl AdapterView<'_> {
+    pub fn info(&self) -> AdapterInfo {
+        self.0.info()
+    }
+    pub fn capabilities(&self) -> Capabilities {
+        self.0.capabilities()
+    }
+    pub fn value_channel(&self) -> ValueChannel {
+        self.0.value_channel()
+    }
+    pub fn state(&self) -> BackendState {
+        self.0.state()
+    }
+    pub fn list(&self) -> Result<Vec<ItemMeta>, AdapterError> {
+        self.0.list()
+    }
 }
 
 /// Every adapter the broker holds; several per backend are allowed.
@@ -360,8 +427,9 @@ impl Registry {
         self.adapters.push(adapter);
     }
 
-    pub fn adapters(&self) -> impl Iterator<Item = &dyn Adapter> {
-        self.adapters.iter().map(|a| a.as_ref())
+    /// What the registry holds, read-only.
+    pub fn adapters(&self) -> impl Iterator<Item = AdapterView<'_>> {
+        self.adapters.iter().map(|a| AdapterView(a.as_ref()))
     }
 
     /// The backends, each once, in the order their first adapter was added.
@@ -376,56 +444,51 @@ impl Registry {
         out
     }
 
-    pub fn for_backend<'a>(&'a self, backend: &'a BackendId) -> impl Iterator<Item = &'a dyn Adapter> + 'a {
+    pub fn for_backend<'a>(&'a self, backend: &'a BackendId) -> impl Iterator<Item = AdapterView<'a>> + 'a {
         self.adapters().filter(move |a| a.info().backend == *backend)
     }
 
     /// The adapter for `capability` on `backend`: of those that have it, the
     /// one with the safest [`ValueChannel`]; on a tie the one added first.
-    pub fn pick(&self, backend: &BackendId, capability: Capability) -> Option<&dyn Adapter> {
-        self.pick_where(backend, capability, false)
+    pub fn pick(&self, backend: &BackendId, capability: Capability) -> Option<AdapterView<'_>> {
+        self.pick_where(backend, capability, false).map(AdapterView)
     }
 
     /// [`Registry::pick`] among `Sealed` adapters only when `sealed_only`.
     fn pick_where(&self, backend: &BackendId, capability: Capability, sealed_only: bool) -> Option<&dyn Adapter> {
         let mut best: Option<&dyn Adapter> = None;
-        for a in self.adapters().filter(|a| a.info().backend == *backend && a.capabilities().contains(&capability) && (!sealed_only || a.value_channel() == ValueChannel::Sealed)) {
+        for a in self.adapters.iter().map(|a| a.as_ref()).filter(|a| a.info().backend == *backend && a.capabilities().contains(&capability) && (!sealed_only || a.value_channel() == ValueChannel::Sealed)) {
             if best.is_none_or(|b| a.value_channel() < b.value_channel()) {
                 best = Some(a);
             }
         }
         best
     }
-    /// Hands a cleared use to the adapter [`Registry::pick`] chooses for its
-    /// backend and capability, at `now` (not after the cleared use's
-    /// `not_after`), to a sink for the cleared destination. For anyone but
-    /// the person only a `Sealed` adapter serves: a value that crosses a
-    /// screen or the clipboard never goes to an agent or a wrapper.
-    pub fn use_item(&self, cleared: Cleared, sink: &mut dyn Sink, now: UnixTime) -> Result<(), AdapterError> {
-        let ClearedAction::Use(op) = cleared.action() else {
+
+    /// Hands a redeemed use to the adapter [`Registry::pick`] chooses for its
+    /// backend and capability, to a sink that claims the redeemed
+    /// destination. For anyone but the person only a `Sealed` adapter
+    /// serves: a value that crosses a screen or the clipboard never goes to
+    /// an agent or a wrapper.
+    pub fn use_item(&self, redeemed: Redeemed, sink: &mut dyn Sink) -> Result<(), AdapterError> {
+        let ClearedAction::Use(op) = redeemed.action() else {
             return Err(AdapterError::Unsupported(Capability::Sign));
         };
-        if now > cleared.not_after() {
-            return Err(AdapterError::Expired);
-        }
-        if sink.destination() != *cleared.destination() {
+        if sink.destination() != *redeemed.destination() {
             return Err(AdapterError::WrongSink);
         }
         let capability = op.capability();
-        let adapter = self.pick_where(cleared.backend(), capability, !cleared.consumer().is_person()).ok_or(AdapterError::Unsupported(capability))?;
-        adapter.use_item(cleared, sink)
+        let adapter = self.pick_where(redeemed.backend(), capability, !redeemed.consumer().is_person()).ok_or(AdapterError::Unsupported(capability))?;
+        adapter.use_item(Handover(redeemed), sink)
     }
 
-    /// Hands a cleared signature to the adapter [`Registry::pick`] chooses,
+    /// Hands a redeemed signature to the adapter [`Registry::pick`] chooses,
     /// on the same terms as [`Registry::use_item`].
-    pub fn sign(&self, cleared: Cleared, now: UnixTime) -> Result<Signature, AdapterError> {
-        if !matches!(cleared.action(), ClearedAction::Sign(_)) {
+    pub fn sign(&self, redeemed: Redeemed) -> Result<Signature, AdapterError> {
+        if !matches!(redeemed.action(), ClearedAction::Sign(_)) {
             return Err(AdapterError::Unsupported(Capability::Sign));
         }
-        if now > cleared.not_after() {
-            return Err(AdapterError::Expired);
-        }
-        let adapter = self.pick_where(cleared.backend(), Capability::Sign, !cleared.consumer().is_person()).ok_or(AdapterError::Unsupported(Capability::Sign))?;
-        adapter.sign(cleared)
+        let adapter = self.pick_where(redeemed.backend(), Capability::Sign, !redeemed.consumer().is_person()).ok_or(AdapterError::Unsupported(Capability::Sign))?;
+        adapter.sign(Handover(redeemed))
     }
 }

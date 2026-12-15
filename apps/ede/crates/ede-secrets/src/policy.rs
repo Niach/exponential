@@ -29,15 +29,36 @@
 //!    [`crate::adapter::Registry::sign`] (and the [`crate::adapter::Adapter`]
 //!    calls under them) require.
 //!
-//! No clock is read here: every call takes `now` ([`UnixTime`]). The policy
-//! keeps the largest `now` it was given and uses `max(now, that)`: an old
-//! `now` cannot keep a grant alive. The other side of it: one far-future
-//! `now` (a bad clock) makes every `once` and `session` grant read as
-//! expired for the life of the process. It fails closed; only a restart
-//! with a correct clock clears it. A `now` before a grant or a ticket was
-//! made counts as expired. The only I/O is the stores and the log sink
-//! behind their traits, and the OS random source for ids, nonces and the
-//! seat's key.
+//! 5. [`Policy::redeem`] turns the [`Cleared`] into a [`Redeemed`] at the
+//!    moment of the handover (its deadline checked on the policy's clock);
+//!    only [`crate::adapter::Registry::use_item`] and
+//!    [`crate::adapter::Registry::sign`] take it, check the adapter's value
+//!    channel and the sink's destination, and pass it on to the adapter.
+//!
+//! **Time.** No clock is read here: every call takes a [`Now`]. Its `tick`
+//! (milliseconds of a monotonic clock that counts suspend and cannot be
+//! set, the boot-time clock) is what every lifetime, a prompt's expiry and
+//! a cleared use's deadline count on; a tick lower than the highest seen is
+//! read as the highest. Its `wall` only goes into log lines and the log's
+//! month files: a wall clock set ahead or back moves no limit. `once` and
+//! `session` grants and prompts live in memory only, so a restart (a new
+//! tick base) ends them.
+//!
+//! **What a caller holding `person` can do without the [`SealedSeat`].**
+//! [`Consumer::from_channel`]`("person", ..)` is callable by any code in
+//! the broker; that code can tighten ([`Policy::set_never`]), cancel any
+//! prompt ([`Policy::cancel`]), revoke any grant ([`Policy::revoke`]) and
+//! OPEN a change prompt ([`Policy::request_change`]), and ask for a
+//! person's use (which always prompts). It cannot approve, weaken a
+//! setting or create a grant: those need the seat's [`Proof`].
+//!
+//! **What the prompt must still do itself.** Names are checked for hidden,
+//! blank and stacking characters ([`display_safe`]); look-alike letters from
+//! other scripts and right-to-left text cannot be judged here, so the
+//! prompt shows names in a font and direction that make them plain.
+//!
+//! The only I/O is the stores and the log sink behind their traits, and the
+//! OS random source for ids, nonces and the seat's key.
 
 use std::{collections::BTreeSet, fmt};
 
@@ -73,6 +94,31 @@ impl UnixTime {
     pub fn plus(self, seconds: u64) -> Self {
         Self(self.0.saturating_add(seconds))
     }
+}
+
+/// The moment of a call: `wall` (Unix seconds, for the log only) and
+/// `tick` (milliseconds of a monotonic clock that counts suspend and cannot
+/// be set: every limit counts on it).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Now {
+    pub wall: UnixTime,
+    pub tick: u64,
+}
+
+impl Now {
+    pub fn new(wall: UnixTime, tick: u64) -> Self {
+        Self { wall, tick }
+    }
+
+    /// `seconds` later on both clocks.
+    pub fn plus(self, seconds: u64) -> Self {
+        Self { wall: self.wall.plus(seconds), tick: self.tick.saturating_add(seconds.saturating_mul(1000)) }
+    }
+}
+
+/// `seconds` in ticks.
+pub(crate) fn ticks(seconds: u64) -> u64 {
+    seconds.saturating_mul(1000)
 }
 
 /// An agent's session tree (its root session's id).
@@ -142,54 +188,125 @@ impl Consumer {
 }
 
 /// True when `s` may be shown on the prompt and written to the log as is:
-/// not empty, not only whitespace, at most [`MAX_TEXT`] characters, and no
-/// control (Cc), format (Cf: bidi overrides, zero-width characters, the
-/// byte order mark…), line or paragraph separator (Zl, Zp) character.
+/// not empty, at most [`MAX_TEXT`] characters, spaces only as single
+/// U+0020 between other characters, at most [`MAX_MARKS`] combining marks
+/// in a row, and none of: controls (Cc), format characters (Cf), line and
+/// paragraph separators (Zl, Zp), default-ignorable characters, private use
+/// (Co), noncharacters, any space but U+0020 (Zs), the braille blank, the
+/// combining overlays. Unassigned code points (Cn) other than the
+/// noncharacters are not judged: that needs the Unicode tables.
 pub fn display_safe(s: &str) -> bool {
-    !s.trim().is_empty() && s.chars().count() <= MAX_TEXT && !s.chars().any(hidden)
+    !s.is_empty() && s.chars().count() <= MAX_TEXT && unsafe_at(s).is_empty()
 }
 
-/// Cc, Cf, Zl and Zp (Unicode 15).
-fn hidden(c: char) -> bool {
-    const CF: &[(u32, u32)] = &[
+/// Combining marks allowed in a row.
+pub const MAX_MARKS: usize = 2;
+
+/// The positions (char indices) of the characters that make `s` unsafe.
+fn unsafe_at(s: &str) -> Vec<usize> {
+    let chars: Vec<char> = s.chars().collect();
+    let mut out = Vec::new();
+    let mut marks = 0;
+    for (i, &c) in chars.iter().enumerate() {
+        marks = if combining(c) { marks + 1 } else { 0 };
+        let space_wrong = c == ' ' && (i == 0 || i + 1 == chars.len() || chars[i - 1] == ' ');
+        if refused_char(c) || marks > MAX_MARKS || space_wrong {
+            out.push(i);
+        }
+    }
+    out
+}
+
+fn in_ranges(c: char, ranges: &[(u32, u32)]) -> bool {
+    let u = c as u32;
+    ranges.iter().any(|(a, b)| (*a..=*b).contains(&u))
+}
+
+/// A character never shown as is.
+fn refused_char(c: char) -> bool {
+    // Cf, Zl, Zp and Default_Ignorable_Code_Point (Unicode 15).
+    const IGNORABLE_OR_FORMAT: &[(u32, u32)] = &[
         (0x00AD, 0x00AD),
+        (0x034F, 0x034F),
         (0x0600, 0x0605),
         (0x061C, 0x061C),
         (0x06DD, 0x06DD),
         (0x070F, 0x070F),
         (0x0890, 0x0891),
         (0x08E2, 0x08E2),
-        (0x180E, 0x180E),
+        (0x115F, 0x1160),
+        (0x17B4, 0x17B5),
+        (0x180B, 0x180F),
         (0x200B, 0x200F),
         (0x2028, 0x202E),
-        (0x2060, 0x2064),
-        (0x2066, 0x206F),
+        (0x2060, 0x206F),
+        (0x3164, 0x3164),
+        (0xFE00, 0xFE0F),
         (0xFEFF, 0xFEFF),
-        (0xFFF9, 0xFFFB),
+        (0xFFA0, 0xFFA0),
+        (0xFFF0, 0xFFFB),
         (0x110BD, 0x110BD),
         (0x110CD, 0x110CD),
         (0x13430, 0x1343F),
         (0x1BCA0, 0x1BCA3),
         (0x1D173, 0x1D17A),
-        (0xE0001, 0xE0001),
-        (0xE0020, 0xE007F),
+        (0xE0000, 0xE0FFF),
     ];
+    // Co.
+    const PRIVATE: &[(u32, u32)] = &[(0xE000, 0xF8FF), (0xF0000, 0xFFFFD), (0x100000, 0x10FFFD)];
+    // Zs but U+0020, and the braille blank.
+    const BLANK: &[(u32, u32)] = &[(0x00A0, 0x00A0), (0x1680, 0x1680), (0x2000, 0x200A), (0x202F, 0x202F), (0x205F, 0x205F), (0x2800, 0x2800), (0x3000, 0x3000)];
+    // Combining overlays (strike-through and the like).
+    const OVERLAY: &[(u32, u32)] = &[(0x0334, 0x0338), (0x20D2, 0x20D3), (0x20D8, 0x20DA), (0x20E5, 0x20E6), (0x20EA, 0x20EB)];
     let u = c as u32;
-    c.is_control() || CF.iter().any(|(a, b)| (*a..=*b).contains(&u))
+    let nonchar = (0xFDD0..=0xFDEF).contains(&u) || (u & 0xFFFE) == 0xFFFE;
+    c.is_control() || nonchar || in_ranges(c, IGNORABLE_OR_FORMAT) || in_ranges(c, PRIVATE) || in_ranges(c, BLANK) || in_ranges(c, OVERLAY)
 }
 
-/// `s` as the prompt may show it: hidden characters as `\u{…}`, cut at
-/// [`MAX_TEXT`] characters, an empty name as `(no name)`; and whether it had
-/// to be changed (the prompt marks it).
+/// A combining mark of the blocks text is stacked with.
+fn combining(c: char) -> bool {
+    const MARKS: &[(u32, u32)] = &[
+        (0x0300, 0x036F),
+        (0x0483, 0x0489),
+        (0x0591, 0x05BD),
+        (0x05BF, 0x05C7),
+        (0x0610, 0x061A),
+        (0x064B, 0x065F),
+        (0x0670, 0x0670),
+        (0x06D6, 0x06ED),
+        (0x0E31, 0x0E3A),
+        (0x0E47, 0x0E4E),
+        (0x1AB0, 0x1AFF),
+        (0x1DC0, 0x1DFF),
+        (0x20D0, 0x20FF),
+        (0xFE20, 0xFE2F),
+    ];
+    in_ranges(c, MARKS)
+}
+
+/// `s` as the prompt and the log may show it: every unsafe character as
+/// `\u{…}`, cut at [`MAX_TEXT`] characters, an empty name as `(no name)`;
+/// and whether it had to be changed (the prompt marks it).
 pub fn shown_text(s: &str) -> (String, bool) {
     if display_safe(s) {
         return (s.to_owned(), false);
     }
-    let mut out: String = s.chars().map(|c| if hidden(c) { format!("\\u{{{:x}}}", c as u32) } else { c.to_string() }).collect();
-    if out.chars().count() > MAX_TEXT {
-        out = out.chars().take(MAX_TEXT).collect::<String>() + "…";
+    let bad = unsafe_at(s);
+    let mut out = String::new();
+    let mut n = 0;
+    for (i, c) in s.chars().enumerate() {
+        if n >= MAX_TEXT {
+            out.push('…');
+            break;
+        }
+        if bad.binary_search(&i).is_ok() {
+            out.push_str(&format!("\\u{{{:x}}}", c as u32));
+        } else {
+            out.push(c);
+        }
+        n += 1;
     }
-    if out.trim().is_empty() {
+    if out.is_empty() {
         out = "(no name)".into();
     }
     (out, true)
@@ -621,7 +738,8 @@ pub enum PromptSubject {
 }
 
 /// Exactly what the sealed prompt shows, and what its digest covers: the
-/// ticket, the subject, a nonce and the expiry. A prompt edited after the
+/// ticket, the subject, a nonce and the expiry (wall time, as shown; the
+/// policy counts it on its tick). A prompt edited after the
 /// policy made it no longer hashes to its ticket's digest, and
 /// [`SealedSeat::answered`] hashes what it was given.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -739,13 +857,33 @@ compile_error!("ede-secrets: the `test-seam` feature is for this crate's tests o
 pub mod testing {
     use super::*;
 
-    /// The person's cleared use, valid until `not_after`.
-    pub fn cleared(item: ItemRef, action: ClearedAction, destination: Destination, not_after: UnixTime) -> Cleared {
-        cleared_for(Consumer::person(), item, action, destination, not_after)
+    /// The person's redeemed use.
+    pub fn redeemed(item: ItemRef, action: ClearedAction, destination: Destination) -> Redeemed {
+        redeemed_for(Consumer::person(), item, action, destination)
     }
 
-    pub fn cleared_for(consumer: Consumer, item: ItemRef, action: ClearedAction, destination: Destination, not_after: UnixTime) -> Cleared {
-        Cleared { consumer, item, action, destination, not_after }
+    pub fn redeemed_for(consumer: Consumer, item: ItemRef, action: ClearedAction, destination: Destination) -> Redeemed {
+        Redeemed { consumer, item, action, destination }
+    }
+
+    /// A handover as the registry makes it, for an adapter's own tests.
+    pub fn handover(redeemed: Redeemed) -> crate::adapter::Handover {
+        crate::adapter::Handover::new(redeemed)
+    }
+
+    /// A planted standing grant, as a same-user process editing the file
+    /// would (the attack tests).
+    pub fn plant(store: &mut dyn GrantStore, grant: Grant) -> std::io::Result<()> {
+        store.put(&StoreKey(()), grant)
+    }
+
+    pub fn unplant(store: &mut dyn GrantStore, id: &GrantId) -> std::io::Result<bool> {
+        store.remove(&StoreKey(()), id)
+    }
+
+    /// A setting written past the policy (the fixture's setup).
+    pub fn set_setting(store: &mut dyn SettingsStore, scope: &Scope, setting: Option<Setting>) -> std::io::Result<()> {
+        store.set(&StoreKey(()), scope, setting)
     }
 }
 
@@ -792,17 +930,47 @@ pub enum ClearedAction {
     Sign(Vec<u8>),
 }
 
-/// A use that passed [`Policy::confirm_use`]: checked again at the handover
-/// and logged. The adapter calls need it; only `confirm_use` makes one, it
-/// cannot be cloned, handing it over consumes it, and it is good until
-/// `not_after` ([`CLEARED_TTL`] after the check).
+/// A use that passed [`Policy::confirm_use`]: checked again and logged.
+/// Only `confirm_use` makes one; it cannot be cloned; [`Policy::redeem`]
+/// turns it into the [`Redeemed`] the registry takes, until `not_after`
+/// (the policy's tick, [`CLEARED_TTL`] after the check).
 #[derive(Debug)]
 pub struct Cleared {
     consumer: Consumer,
     item: ItemRef,
     action: ClearedAction,
     destination: Destination,
-    not_after: UnixTime,
+    not_after: u64,
+}
+
+/// A [`Cleared`] redeemed in time. Only [`Policy::redeem`] makes one; only
+/// [`crate::adapter::Registry::use_item`] and
+/// [`crate::adapter::Registry::sign`] take it, and they alone can hand it
+/// to an adapter. The service builds the sink from [`Redeemed::destination`].
+#[derive(Debug)]
+pub struct Redeemed {
+    consumer: Consumer,
+    item: ItemRef,
+    action: ClearedAction,
+    destination: Destination,
+}
+
+impl Redeemed {
+    pub fn consumer(&self) -> &Consumer {
+        &self.consumer
+    }
+    pub fn backend(&self) -> &BackendId {
+        &self.item.backend
+    }
+    pub fn item(&self) -> &ItemId {
+        &self.item.id
+    }
+    pub fn action(&self) -> &ClearedAction {
+        &self.action
+    }
+    pub fn destination(&self) -> &Destination {
+        &self.destination
+    }
 }
 
 impl Cleared {
@@ -821,7 +989,8 @@ impl Cleared {
     pub fn destination(&self) -> &Destination {
         &self.destination
     }
-    pub fn not_after(&self) -> UnixTime {
+    /// The policy's tick after which it cannot be redeemed.
+    pub fn not_after(&self) -> u64 {
         self.not_after
     }
 }
@@ -849,7 +1018,9 @@ pub enum Approval {
 
 struct Ticket {
     prompt: Prompt,
-    created: UnixTime,
+    /// Ticks: the prompt's own `expires` is the wall time it shows.
+    created: u64,
+    expires: u64,
     kind: TicketKind,
 }
 
@@ -866,6 +1037,11 @@ impl Ticket {
         }
     }
 }
+
+/// The token a store's mutators take: only the policy holds one, so only
+/// the policy writes grants and settings (a caller can read a store, never
+/// write one past the prompt and the log).
+pub struct StoreKey(pub(crate) ());
 
 /// The policy: settings, grants, open prompts and the log. The service
 /// holds it behind one lock (`&mut self` everywhere), so `decide`,
@@ -884,16 +1060,21 @@ pub struct Policy {
     tickets: Vec<Ticket>,
     /// Session trees reported ended: denied from then on.
     ended: BTreeSet<SessionId>,
-    /// The largest `now` seen.
-    high: UnixTime,
+    /// The largest tick seen.
+    high: u64,
+    store_key: StoreKey,
 }
 
 impl Policy {
     /// The policy and its [`SealedSeat`], the only thing that can approve
-    /// for it.
-    pub fn new(catalog: Box<dyn Catalog>, settings: Box<dyn SettingsStore>, standing: Box<dyn GrantStore>, audit: Audit) -> Result<(Self, SealedSeat), DenyReason> {
+    /// for it. The stores are claimed: a store another policy holds is
+    /// refused (`store_unavailable`).
+    pub fn new(catalog: Box<dyn Catalog>, mut settings: Box<dyn SettingsStore>, mut standing: Box<dyn GrantStore>, audit: Audit) -> Result<(Self, SealedSeat), DenyReason> {
+        let store_key = StoreKey(());
+        settings.claim(&store_key).map_err(|_| DenyReason::StoreUnavailable)?;
+        standing.claim(&store_key).map_err(|_| DenyReason::StoreUnavailable)?;
         let key = random()?;
-        let policy = Self { catalog, settings, standing, audit, key, grants: Vec::new(), once: Vec::new(), tickets: Vec::new(), ended: BTreeSet::new(), high: UnixTime(0) };
+        let policy = Self { catalog, settings, standing, audit, key, grants: Vec::new(), once: Vec::new(), tickets: Vec::new(), ended: BTreeSet::new(), high: 0, store_key };
         Ok((policy, SealedSeat { key }))
     }
 
@@ -901,16 +1082,16 @@ impl Policy {
         &self.audit
     }
 
-    /// `max(now, the largest now seen)`, remembered.
-    fn clock(&mut self, now: UnixTime) -> UnixTime {
-        self.high = self.high.max(now);
-        self.high
+    /// `now` with its tick raised to the largest seen, remembered.
+    fn clock(&mut self, now: Now) -> Now {
+        self.high = self.high.max(now.tick);
+        Now { wall: now.wall, tick: self.high }
     }
 
     /// The `once` and `session` grants alive now, and the standing ones.
-    pub fn grants(&self, now: UnixTime) -> Result<Vec<Grant>, DenyReason> {
-        let now = self.high.max(now);
-        let mut out: Vec<Grant> = self.grants.iter().chain(&self.once).filter(|g| g.live(now)).cloned().collect();
+    pub fn grants(&self, now: Now) -> Result<Vec<Grant>, DenyReason> {
+        let tick = self.high.max(now.tick);
+        let mut out: Vec<Grant> = self.grants.iter().chain(&self.once).filter(|g| g.live(tick)).cloned().collect();
         out.extend(self.standing.list().map_err(|_| DenyReason::StoreUnavailable)?);
         Ok(out)
     }
@@ -923,7 +1104,7 @@ impl Policy {
     /// Decides one request of `consumer`. Both come from the channel, never
     /// from the request: `consumer` and `spaces`, the spaces that belong to
     /// it now (a `fill` into any other is denied).
-    pub fn decide(&mut self, consumer: &Consumer, spaces: &BTreeSet<SpaceId>, request: Request, now: UnixTime) -> Decision {
+    pub fn decide(&mut self, consumer: &Consumer, spaces: &BTreeSet<SpaceId>, request: Request, now: Now) -> Decision {
         let now = self.clock(now);
         if let Err(reason) = self.sweep(now) {
             return Decision::Deny { reason };
@@ -944,7 +1125,7 @@ impl Policy {
 
     /// Denies and logs a request that never became a [`Request`] or a
     /// [`Consumer`] (malformed, an unknown operation or consumer kind).
-    pub fn deny_unparsed(&mut self, consumer: Option<&Consumer>, reason: DenyReason, now: UnixTime) -> Decision {
+    pub fn deny_unparsed(&mut self, consumer: Option<&Consumer>, reason: DenyReason, now: Now) -> Decision {
         let now = self.clock(now);
         let mut entry = Entry::new(Outcome::Denied).reason(reason);
         entry.consumer = consumer.cloned();
@@ -956,7 +1137,7 @@ impl Policy {
     /// call whatever the result; the grant is for the ticket's consumer.
     /// The prompt offers: `once` to everyone; `session` to a session (not
     /// for `reveal`); `standing` to a package (not for `reveal`).
-    pub fn approve(&mut self, ticket: TicketId, digest: Digest, choice: Choice, proof: Proof, now: UnixTime) -> Result<Approval, DenyReason> {
+    pub fn approve(&mut self, ticket: TicketId, digest: Digest, choice: Choice, proof: Proof, now: Now) -> Result<Approval, DenyReason> {
         let now = self.clock(now);
         self.sweep(now)?;
         let t = self.take_ticket(ticket, digest, Answer::Use(choice), proof, now)?;
@@ -1007,12 +1188,12 @@ impl Policy {
             Destination::Fill { field, .. } => Some(field.clone()),
             _ => None,
         };
-        let grant = Grant { id, holder: Holder::of(&consumer), item: request.item.clone(), operations: BTreeSet::from([request.operation]), destination: request.destination.kind(), field, lifetime, created: now };
+        let grant = Grant { id, holder: Holder::of(&consumer), item: request.item.clone(), operations: BTreeSet::from([request.operation]), destination: request.destination.kind(), field, lifetime, created: now.wall, created_tick: now.tick };
         // Logged first: a grant that is not logged is not made.
         self.audit.record(entry(Outcome::Approved).lifetime(lifetime).grant(id), now).map_err(|_| DenyReason::LogFailed)?;
         match lifetime {
             Lifetime::Standing => {
-                if self.standing.put(grant.clone()).is_err() {
+                if self.standing.put(&self.store_key, grant.clone()).is_err() {
                     return refuse(self, DenyReason::StoreUnavailable);
                 }
             }
@@ -1028,7 +1209,7 @@ impl Policy {
     /// channel), the item, the setting and the grant are looked up again;
     /// then the log line is written and synced (`allowed`, or `spent` for a
     /// `once`, which is gone after this). Only then is there a [`Cleared`].
-    pub fn confirm_use(&mut self, allowance: Allowance, spaces: &BTreeSet<SpaceId>, now: UnixTime) -> Result<Cleared, DenyReason> {
+    pub fn confirm_use(&mut self, allowance: Allowance, spaces: &BTreeSet<SpaceId>, now: Now) -> Result<Cleared, DenyReason> {
         let now = self.clock(now);
         let Allowance { grant: grant_id, lifetime, consumer, request, item, ticket } = allowance;
         let checked = self.sweep(now).and_then(|_| {
@@ -1054,7 +1235,7 @@ impl Policy {
             if grant.lifetime != lifetime || !grant.covers(&consumer, &request.item, request.operation, &request.destination) {
                 return Err(DenyReason::Revoked);
             }
-            if !grant.live(now) {
+            if !grant.live(now.tick) {
                 return Err(DenyReason::GrantExpired);
             }
             if request.operation == Operation::Reveal && !consumer.is_person() {
@@ -1086,12 +1267,27 @@ impl Policy {
             Operation::Reveal => ClearedAction::Use(if item.kind == ItemKind::Totp { UseOp::Totp } else { UseOp::Login }),
             Operation::GrantCreate | Operation::GrantRevoke | Operation::SettingChange => unreachable!("decide never allows a managing operation"),
         };
-        Ok(Cleared { consumer, item: request.item, action, destination: request.destination, not_after: now.plus(CLEARED_TTL) })
+        Ok(Cleared { consumer, item: request.item, action, destination: request.destination, not_after: now.tick.saturating_add(ticks(CLEARED_TTL)) })
+    }
+
+    /// The handover's last check: a [`Cleared`] past its deadline on the
+    /// policy's tick is refused (and logged); in time, it becomes the
+    /// [`Redeemed`] the registry takes.
+    pub fn redeem(&mut self, cleared: Cleared, now: Now) -> Result<Redeemed, DenyReason> {
+        let now = self.clock(now);
+        let Cleared { consumer, item, action, destination, not_after } = cleared;
+        if now.tick > not_after {
+            let mut entry = Entry::new(Outcome::Denied).consumer(&consumer).destination(&destination).reason(DenyReason::GrantExpired);
+            entry.item = Some(LogItem { backend: item.backend.clone(), id: item.id.clone(), name: String::new() });
+            let _ = self.audit.record(entry, now);
+            return Err(DenyReason::GrantExpired);
+        }
+        Ok(Redeemed { consumer, item, action, destination })
     }
 
     /// Withdraws an open prompt: denied, logged. Only its own consumer (the
     /// requester went away) or the person may.
-    pub fn cancel(&mut self, by: &Consumer, ticket: TicketId, now: UnixTime) -> Result<(), DenyReason> {
+    pub fn cancel(&mut self, by: &Consumer, ticket: TicketId, now: Now) -> Result<(), DenyReason> {
         let now = self.clock(now);
         let Some(i) = self.tickets.iter().position(|t| t.prompt.ticket == ticket) else {
             let _ = self.audit.record(Entry::new(Outcome::Denied).consumer(by).ticket(ticket).reason(DenyReason::UnknownTicket), now);
@@ -1107,7 +1303,7 @@ impl Policy {
 
     /// Asks the person to confirm `change` on the sealed prompt. Only the
     /// person (the Keys window's channel) may ask.
-    pub fn request_change(&mut self, by: &Consumer, change: Change, now: UnixTime) -> Result<Prompt, DenyReason> {
+    pub fn request_change(&mut self, by: &Consumer, change: Change, now: Now) -> Result<Prompt, DenyReason> {
         let now = self.clock(now);
         self.sweep(now)?;
         let item = match self.validate_change(by, &change) {
@@ -1121,12 +1317,12 @@ impl Policy {
         let readable = change_readable(&change);
         let prompt = self.new_prompt(PromptSubject::Change { change: change.clone(), item: shown, readable }, now)?;
         self.audit.record(change_entry(by, &change, item.as_ref(), Outcome::Asked).ticket(prompt.ticket), now).map_err(|_| DenyReason::LogFailed)?;
-        self.tickets.push(Ticket { prompt: prompt.clone(), created: now, kind: TicketKind::Change { change } });
+        self.tickets.push(Ticket { prompt: prompt.clone(), created: now.tick, expires: now.tick.saturating_add(ticks(TICKET_TTL)), kind: TicketKind::Change { change } });
         Ok(prompt)
     }
 
     /// The person's answer to a change prompt; the ticket is spent.
-    pub fn confirm_change(&mut self, ticket: TicketId, digest: Digest, accept: bool, proof: Proof, now: UnixTime) -> Result<(), DenyReason> {
+    pub fn confirm_change(&mut self, ticket: TicketId, digest: Digest, accept: bool, proof: Proof, now: Now) -> Result<(), DenyReason> {
         let now = self.clock(now);
         self.sweep(now)?;
         let t = self.take_ticket(ticket, digest, Answer::Change(accept), proof, now)?;
@@ -1147,13 +1343,13 @@ impl Policy {
             Change::SetSetting { scope, setting } => {
                 // Logged first: a weaker setting that is not logged is not set.
                 self.audit.record(entry(Outcome::Approved), now).map_err(|_| DenyReason::LogFailed)?;
-                self.settings.set(scope, *setting).map_err(|_| DenyReason::StoreUnavailable)
+                self.settings.set(&self.store_key, scope, *setting).map_err(|_| DenyReason::StoreUnavailable)
             }
             Change::CreateStanding { holder, item, operations, destination, field } => {
                 let id = GrantId(random()?);
-                let grant = Grant { id, holder: holder.clone(), item: item.clone(), operations: operations.clone(), destination: *destination, field: field.clone(), lifetime: Lifetime::Standing, created: now };
+                let grant = Grant { id, holder: holder.clone(), item: item.clone(), operations: operations.clone(), destination: *destination, field: field.clone(), lifetime: Lifetime::Standing, created: now.wall, created_tick: now.tick };
                 self.audit.record(entry(Outcome::Approved).lifetime(Lifetime::Standing).grant(id), now).map_err(|_| DenyReason::LogFailed)?;
-                self.standing.put(grant).map_err(|_| DenyReason::StoreUnavailable)
+                self.standing.put(&self.store_key, grant).map_err(|_| DenyReason::StoreUnavailable)
             }
         }
     }
@@ -1161,7 +1357,7 @@ impl Policy {
     /// Sets `never` on `scope` at once: tightening needs no prompt, but only
     /// the person manages settings. Takes effect for every grant at its next
     /// `confirm_use`.
-    pub fn set_never(&mut self, by: &Consumer, scope: Scope, now: UnixTime) -> Result<(), DenyReason> {
+    pub fn set_never(&mut self, by: &Consumer, scope: Scope, now: Now) -> Result<(), DenyReason> {
         let now = self.clock(now);
         let change = Change::SetSetting { scope: scope.clone(), setting: Some(Setting::Never) };
         if !by.is_person() {
@@ -1169,13 +1365,13 @@ impl Policy {
             return Err(DenyReason::NotPerson);
         }
         // Set before the line: tightening must not wait on the log.
-        self.settings.set(&scope, Some(Setting::Never)).map_err(|_| DenyReason::StoreUnavailable)?;
+        self.settings.set(&self.store_key, &scope, Some(Setting::Never)).map_err(|_| DenyReason::StoreUnavailable)?;
         self.audit.record(change_entry(by, &change, None, Outcome::Allowed), now).map_err(|_| DenyReason::LogFailed)
     }
 
     /// Removes a grant at once. The person may revoke any grant; a session or
     /// package only one held by itself (narrowing only).
-    pub fn revoke(&mut self, by: &Consumer, grant: GrantId, now: UnixTime) -> Result<(), DenyReason> {
+    pub fn revoke(&mut self, by: &Consumer, grant: GrantId, now: Now) -> Result<(), DenyReason> {
         let now = self.clock(now);
         let found = match self.grants.iter().chain(&self.once).find(|g| g.id == grant) {
             Some(g) => Some((g.clone(), false)),
@@ -1193,7 +1389,7 @@ impl Policy {
         }
         // Removed before the line: revoking must not wait on the log.
         if standing {
-            self.standing.remove(&grant).map_err(|_| DenyReason::StoreUnavailable)?;
+            self.standing.remove(&self.store_key, &grant).map_err(|_| DenyReason::StoreUnavailable)?;
         } else {
             self.grants.retain(|x| x.id != grant);
             self.once.retain(|x| x.id != grant);
@@ -1204,7 +1400,7 @@ impl Policy {
     /// Reports a session or screen event; the grants and prompts it ends are
     /// gone before this returns (logged `expired`; a failed line does not
     /// keep them). An ended session stays denied.
-    pub fn on_event(&mut self, event: Event, now: UnixTime) -> Result<(), DenyReason> {
+    pub fn on_event(&mut self, event: Event, now: Now) -> Result<(), DenyReason> {
         let now = self.clock(now);
         let (ends_grant, ends_ticket, reason): (Box<dyn Fn(&Grant) -> bool>, Box<dyn Fn(&Ticket) -> bool>, DenyReason) = match &event {
             Event::SessionEnded(id) => {
@@ -1240,15 +1436,15 @@ impl Policy {
     /// Ends what ran out of time: prompts unanswered after [`TICKET_TTL`]
     /// (denied, logged `expired`), `once` and `session` grants past their
     /// end. Every call above runs it first.
-    pub fn sweep(&mut self, now: UnixTime) -> Result<(), DenyReason> {
+    pub fn sweep(&mut self, now: Now) -> Result<(), DenyReason> {
         let now = self.clock(now);
         let mut ended = Vec::new();
         for list in [&mut self.grants, &mut self.once] {
-            let (gone, kept): (Vec<Grant>, Vec<Grant>) = std::mem::take(list).into_iter().partition(|g| !g.live(now));
+            let (gone, kept): (Vec<Grant>, Vec<Grant>) = std::mem::take(list).into_iter().partition(|g| !g.live(now.tick));
             *list = kept;
             ended.extend(gone);
         }
-        let (closed, open): (Vec<Ticket>, Vec<Ticket>) = std::mem::take(&mut self.tickets).into_iter().partition(|t| !ticket_live(t, now));
+        let (closed, open): (Vec<Ticket>, Vec<Ticket>) = std::mem::take(&mut self.tickets).into_iter().partition(|t| !ticket_live(t, now.tick));
         self.tickets = open;
         let mut result = Ok(());
         for g in &ended {
@@ -1279,7 +1475,7 @@ impl Policy {
         Ok(Setting::Ask)
     }
 
-    fn judge(&self, consumer: &Consumer, spaces: &BTreeSet<SpaceId>, request: &Request, now: UnixTime) -> Result<Judged, (DenyReason, Option<ItemInfo>)> {
+    fn judge(&self, consumer: &Consumer, spaces: &BTreeSet<SpaceId>, request: &Request, now: Now) -> Result<Judged, (DenyReason, Option<ItemInfo>)> {
         if request.operation.is_managing() {
             return Err((DenyReason::NotAUse, None));
         }
@@ -1334,14 +1530,14 @@ impl Policy {
         };
         // Standing first, then session. A `once` approval is never a
         // candidate: it is its own allowance, for its own request.
-        let candidates: Vec<&Grant> = standing.iter().filter(|g| g.lifetime == Lifetime::Standing).chain(self.grants.iter().filter(|g| g.lifetime == Lifetime::Session)).filter(|g| g.live(now) && g.covers(consumer, &request.item, op, &request.destination)).collect();
+        let candidates: Vec<&Grant> = standing.iter().filter(|g| g.lifetime == Lifetime::Standing).chain(self.grants.iter().filter(|g| g.lifetime == Lifetime::Session)).filter(|g| g.live(now.tick) && g.covers(consumer, &request.item, op, &request.destination)).collect();
         match candidates.first() {
             Some(g) => Ok(Judged::Grant((*g).clone(), item)),
             None => Ok(Judged::Ask(item)),
         }
     }
 
-    fn open_use_ticket(&mut self, consumer: &Consumer, request: Request, item: ItemInfo, now: UnixTime) -> Result<Prompt, DenyReason> {
+    fn open_use_ticket(&mut self, consumer: &Consumer, request: Request, item: ItemInfo, now: Now) -> Result<Prompt, DenyReason> {
         let deny = |this: &mut Self, reason: DenyReason, request: &Request, item: &ItemInfo| {
             let _ = this.audit.record(use_entry(consumer, request, Some(item), Outcome::Denied).reason(reason), now);
             Err(reason)
@@ -1363,12 +1559,12 @@ impl Policy {
         };
         // Logged before the prompt exists: no line, no prompt.
         self.audit.record(use_entry(consumer, &request, Some(&item), Outcome::Asked).ticket(prompt.ticket), now).map_err(|_| DenyReason::LogFailed)?;
-        self.tickets.push(Ticket { prompt: prompt.clone(), created: now, kind: TicketKind::Use { consumer: consumer.clone(), request, item } });
+        self.tickets.push(Ticket { prompt: prompt.clone(), created: now.tick, expires: now.tick.saturating_add(ticks(TICKET_TTL)), kind: TicketKind::Use { consumer: consumer.clone(), request, item } });
         Ok(prompt)
     }
 
-    fn new_prompt(&self, subject: PromptSubject, now: UnixTime) -> Result<Prompt, DenyReason> {
-        let mut prompt = Prompt { ticket: TicketId(random()?), subject, nonce: Nonce(random()?), expires: now.plus(TICKET_TTL), digest: Digest([0; 32]) };
+    fn new_prompt(&self, subject: PromptSubject, now: Now) -> Result<Prompt, DenyReason> {
+        let mut prompt = Prompt { ticket: TicketId(random()?), subject, nonce: Nonce(random()?), expires: now.wall.plus(TICKET_TTL), digest: Digest([0; 32]) };
         prompt.digest = prompt.compute_digest();
         Ok(prompt)
     }
@@ -1386,14 +1582,14 @@ impl Policy {
     /// the answer's kind, the digest the caller and the proof name equal to
     /// the ticket's, the ticket unchanged, the proof made by this policy's
     /// seat for this ticket and this answer.
-    fn take_ticket(&mut self, id: TicketId, digest: Digest, answer: Answer, proof: Proof, now: UnixTime) -> Result<Ticket, DenyReason> {
+    fn take_ticket(&mut self, id: TicketId, digest: Digest, answer: Answer, proof: Proof, now: Now) -> Result<Ticket, DenyReason> {
         let Some(i) = self.tickets.iter().position(|t| t.prompt.ticket == id) else {
             let _ = self.audit.record(Entry::new(Outcome::Denied).ticket(id).reason(DenyReason::UnknownTicket), now);
             return Err(DenyReason::UnknownTicket);
         };
         let t = self.tickets.remove(i);
         let check = || {
-            if !ticket_live(&t, now) {
+            if !ticket_live(&t, now.tick) {
                 return Err(DenyReason::TicketExpired);
             }
             let kind_ok = matches!((&t.kind, answer), (TicketKind::Use { .. }, Answer::Use(_)) | (TicketKind::Change { .. }, Answer::Change(_)));
@@ -1416,7 +1612,7 @@ impl Policy {
         Ok(t)
     }
 
-    fn log_ticket_end(&mut self, t: &Ticket, outcome: Outcome, reason: DenyReason, now: UnixTime) -> Result<(), DenyReason> {
+    fn log_ticket_end(&mut self, t: &Ticket, outcome: Outcome, reason: DenyReason, now: Now) -> Result<(), DenyReason> {
         let entry = match &t.kind {
             TicketKind::Use { consumer, request, item } => use_entry(consumer, request, Some(item), outcome),
             TicketKind::Change { change } => change_entry(&Consumer::person(), change, None, outcome),
@@ -1434,7 +1630,12 @@ impl Policy {
                 let item = ItemRef { backend: backend.clone(), id: id.clone() };
                 self.catalog.item(&item).filter(|i| i.item == item).map(Some).ok_or(DenyReason::UnknownItem)
             }
-            Change::SetSetting { scope: Scope::Folder { backend, .. }, .. } => self.catalog.backend_name(backend).map(|_| None).ok_or(DenyReason::UnknownItem),
+            Change::SetSetting { scope: Scope::Folder { backend, path }, .. } => {
+                if !path.iter().all(|segment| display_safe(segment)) {
+                    return Err(DenyReason::Malformed);
+                }
+                self.catalog.backend_name(backend).map(|_| None).ok_or(DenyReason::UnknownItem)
+            }
             Change::CreateStanding { holder, item, operations, destination, field } => {
                 if !matches!(holder, Holder::AnySession | Holder::Package { .. }) {
                     return Err(DenyReason::ChoiceNotAllowed);
@@ -1483,8 +1684,8 @@ enum Judged {
     Ask(ItemInfo),
 }
 
-fn ticket_live(t: &Ticket, now: UnixTime) -> bool {
-    now >= t.created && now < t.prompt.expires
+fn ticket_live(t: &Ticket, tick: u64) -> bool {
+    tick >= t.created && tick < t.expires
 }
 
 /// What a change's holders could read: the most of its operations.
@@ -1499,13 +1700,23 @@ fn log_item(item: &ItemInfo) -> LogItem {
     LogItem { backend: item.item.backend.clone(), id: item.item.id.clone(), name: item.name.clone() }
 }
 
+/// A text a request carried, as a log line may hold it: escaped and capped
+/// when it is not display-safe (a refused 1 MB field is not a 1 MB line).
+fn logged(s: &str) -> String {
+    shown_text(s).0
+}
+
 fn use_entry(consumer: &Consumer, request: &Request, item: Option<&ItemInfo>, outcome: Outcome) -> Entry {
-    let mut entry = Entry::new(outcome).consumer(consumer).operation(request.operation).destination(&request.destination);
+    let destination = match &request.destination {
+        Destination::Fill { space, field } => Destination::Fill { space: *space, field: logged(field) },
+        other => other.clone(),
+    };
+    let mut entry = Entry::new(outcome).consumer(consumer).operation(request.operation).destination(&destination);
     entry.readable = Some(request.operation.readable());
     entry.item = Some(match item {
         Some(i) => log_item(i),
-        // Unknown to the catalog: the ids as asked, no name.
-        None => LogItem { backend: request.item.backend.clone(), id: request.item.id.clone(), name: String::new() },
+        // Unknown to the catalog: the ids as asked, escaped; no name.
+        None => LogItem { backend: BackendId(logged(&request.item.backend.0)), id: ItemId(logged(&request.item.id.0)), name: String::new() },
     });
     entry
 }
@@ -1524,19 +1735,19 @@ fn change_entry(by: &Consumer, change: &Change, item: Option<&ItemInfo>, outcome
     match change {
         Change::SetSetting { scope, setting } => {
             if let Scope::Folder { backend, path } = scope {
-                entry.folder = Some(LogFolder { backend: backend.clone(), path: path.clone() });
+                entry.folder = Some(LogFolder { backend: BackendId(logged(&backend.0)), path: path.iter().map(|p| logged(p)).collect() });
             } else if let (None, Scope::Item { backend, id }) = (&entry.item, scope) {
-                entry.item = Some(LogItem { backend: backend.clone(), id: id.clone(), name: String::new() });
+                entry.item = Some(LogItem { backend: BackendId(logged(&backend.0)), id: ItemId(logged(&id.0)), name: String::new() });
             }
             entry.setting = Some(setting.map_or("inherit", |s| if s == Setting::Never { "never" } else { "ask" }).into());
         }
         Change::CreateStanding { holder, item: target, destination, field, .. } => {
             if entry.item.is_none() {
-                entry.item = Some(LogItem { backend: target.backend.clone(), id: target.id.clone(), name: String::new() });
+                entry.item = Some(LogItem { backend: BackendId(logged(&target.backend.0)), id: ItemId(logged(&target.id.0)), name: String::new() });
             }
             entry.holder = Some(holder.clone());
             entry.destination_kind = Some(*destination);
-            entry.field = field.clone();
+            entry.field = field.as_deref().map(logged);
         }
     }
     entry

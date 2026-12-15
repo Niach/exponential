@@ -7,7 +7,7 @@ use std::{fs, os::unix::fs::PermissionsExt};
 
 use ede_secrets::{
     adapter::*,
-    audit::{self, Audit, FileSink, MemorySink, NoHead},
+    audit::{self, Audit, FileHead, FileSink, MemorySink},
     grants::{FileGrants, FileSettings, Grant, GrantId, GrantStore, Holder, Lifetime, MemoryGrants, MemorySettings, SettingsStore},
     policy::*,
 };
@@ -206,7 +206,8 @@ fn a_revoke_between_decide_and_confirm_use_stops_the_use() {
     let fill = Destination::Fill { space: 2, field: "login.password".into() };
     rig.grant(&package("aaaa1111"), request("e1", Operation::UseLogin, fill.clone()), Choice::Standing, t);
     let allowance = allowed(rig.policy.decide(&package("aaaa1111"), &own(), request("e1", Operation::UseLogin, fill), t));
-    rig.standing.0.lock().unwrap().clear();
+    let id = rig.standing.list().unwrap()[0].id;
+    testing::unplant(&mut rig.standing, &id).unwrap();
     assert_eq!(rig.policy.confirm_use(allowance, &own(), t).unwrap_err(), DenyReason::Revoked);
 }
 
@@ -380,8 +381,9 @@ fn a_stale_now_cannot_keep_a_grant_alive() {
     rig.grant(&session("s1"), login("e1"), Choice::Session, t);
     let allowance = allowed(rig.policy.decide(&session("s1"), &own(), login("e1"), t.plus(SESSION_TTL - 1)));
     let cleared = rig.policy.confirm_use(allowance, &own(), t).unwrap();
-    assert_eq!(rig.last()["time"], audit::utc(t.plus(SESSION_TTL - 1)));
-    assert_eq!(cleared.not_after(), t.plus(SESSION_TTL - 1 + CLEARED_TTL));
+    // The limit counted on the decide's tick; the line has the wall time given.
+    assert_eq!(rig.last()["time"], audit::utc(t.wall));
+    assert_eq!(cleared.not_after(), t.plus(SESSION_TTL - 1 + CLEARED_TTL).tick);
 }
 
 #[test]
@@ -439,12 +441,12 @@ impl Adapter for Fake {
     fn list(&self) -> Result<Vec<ItemMeta>, AdapterError> {
         Ok(Vec::new())
     }
-    fn use_item(&self, cleared: Cleared, sink: &mut dyn Sink) -> Result<(), AdapterError> {
+    fn use_item(&self, cleared: Handover, sink: &mut dyn Sink) -> Result<(), AdapterError> {
         assert_eq!(cleared.item().0, "e1");
         sink.accept(Field::Password, Secret::new(FAKE_VALUE.to_vec()))?;
         Ok(())
     }
-    fn sign(&self, _: Cleared) -> Result<Signature, AdapterError> {
+    fn sign(&self, _: Handover) -> Result<Signature, AdapterError> {
         Ok(Signature(b"sig".to_vec()))
     }
 }
@@ -481,7 +483,9 @@ fn no_public_type_prints_the_value_after_a_run() {
     let cleared = rig.policy.confirm_use(allowance, &own(), t).unwrap();
     printed.push(format!("{cleared:?} {:?} {:?}", cleared.action(), cleared.destination()));
     let mut sink = Keep(Vec::new());
-    registry.use_item(cleared, &mut sink, t).unwrap();
+    let redeemed = rig.policy.redeem(cleared, t).unwrap();
+    printed.push(format!("{redeemed:?}"));
+    registry.use_item(redeemed, &mut sink).unwrap();
     assert_eq!(sink.0[0].expose(), FAKE_VALUE, "the value did go through");
     printed.push(format!("{:?}", sink.0));
 
@@ -489,7 +493,7 @@ fn no_public_type_prints_the_value_after_a_run() {
     printed.push(format!("{decision:?}"));
     if let Decision::Allow { grant } = decision {
         let cleared = rig.policy.confirm_use(grant, &own(), t).unwrap();
-        let result = registry.use_item(cleared, &mut sink, t);
+        let result = registry.use_item(rig.policy.redeem(cleared, t).unwrap(), &mut sink);
         printed.push(format!("{result:?}"));
     }
     printed.push(format!("{:?} {}", DenyReason::LogFailed, DenyReason::RevealPersonOnly));
@@ -515,7 +519,8 @@ fn no_public_type_prints_the_value_after_a_run() {
 fn the_file_log_is_private_monthly_and_one_chain() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path().join("state");
-    let log = |dir: &std::path::Path| Audit::open(Box::new(FileSink::open(dir).unwrap()), Box::new(NoHead), t0()).unwrap();
+    let head_dir = tmp.path().join("head");
+    let log = |dir: &std::path::Path| Audit::open_files(FileSink::open(dir).unwrap(), FileHead::open(&head_dir, dir).unwrap(), t0().wall).unwrap();
     let catalog = MemCatalog::from_fixture();
     let t = t0();
     let (mut policy, _seat) = Policy::new(Box::new(catalog.clone()), Box::new(MemorySettings::default()), Box::new(MemoryGrants::default()), log(&dir)).unwrap();
@@ -534,22 +539,22 @@ fn the_file_log_is_private_monthly_and_one_chain() {
         assert_eq!(fs::metadata(f).unwrap().permissions().mode() & 0o777, 0o600);
     }
     assert_eq!(fs::metadata(&dir).unwrap().permissions().mode() & 0o777, 0o700);
-    assert_eq!(audit::verify_dir(&dir).unwrap(), 4);
+    assert_eq!(audit::verify_dir(&dir, None).unwrap(), 4);
     assert_eq!(fs::read_to_string(&files[1]).unwrap().lines().count(), 3);
 
     // A changed line is found.
     let text = fs::read_to_string(&files[0]).unwrap();
     fs::write(&files[0], text.replace("\"asked\"", "\"denied\"")).unwrap();
-    assert!(audit::verify_dir(&dir).is_err());
+    assert!(audit::verify_dir(&dir, None).is_err());
     fs::write(&files[0], &text).unwrap();
-    assert_eq!(audit::verify_dir(&dir).unwrap(), 4);
+    assert_eq!(audit::verify_dir(&dir, None).unwrap(), 4);
 
     drop(policy);
     // A log file others can read is refused: the use with it.
     fs::set_permissions(&files[1], fs::Permissions::from_mode(0o644)).unwrap();
     let mut sink = FileSink::open(&dir).unwrap();
     use ede_secrets::audit::AuditSink;
-    assert!(sink.append(t.plus(40 * 86_400), "{}").is_err());
+    assert!(sink.append(t.plus(40 * 86_400).wall, "{}").is_err());
     // A symlinked log is refused.
     fs::set_permissions(&files[1], fs::Permissions::from_mode(0o600)).unwrap();
     let elsewhere = tmp.path().join("elsewhere.jsonl");
@@ -560,21 +565,23 @@ fn the_file_log_is_private_monthly_and_one_chain() {
     std::os::unix::fs::symlink(&elsewhere, &month).unwrap();
     drop(sink);
     let mut sink = FileSink::open(&dir).unwrap();
-    assert!(sink.append(t.plus(40 * 86_400), "{}").is_err());
+    assert!(sink.append(t.plus(40 * 86_400).wall, "{}").is_err());
 }
 
 #[test]
 fn the_file_stores_are_private_and_fail_closed() {
     let tmp = tempfile::tempdir().unwrap();
     let path = tmp.path().join("grants.json");
-    let mut grants = FileGrants::new(&path);
+    let mut grants = FileGrants::open(&path).unwrap();
     assert!(grants.list().unwrap().is_empty());
-    let g = Grant { id: GrantId([7; 32]), holder: Holder::AnySession, item: item_ref("k1"), operations: [Operation::Sign].into(), destination: DestinationKind::Pipe, field: None, lifetime: Lifetime::Standing, created: t0() };
-    grants.put(g.clone()).unwrap();
+    let g = Grant { id: GrantId([7; 32]), holder: Holder::AnySession, item: item_ref("k1"), operations: [Operation::Sign].into(), destination: DestinationKind::Pipe, field: None, lifetime: Lifetime::Standing, created: t0().wall, created_tick: t0().tick };
+    testing::plant(&mut grants, g.clone()).unwrap();
     assert_eq!(fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
-    assert_eq!(FileGrants::new(&path).list().unwrap(), vec![g.clone()]);
-    assert!(grants.remove(&g.id).unwrap());
-    assert!(!grants.remove(&g.id).unwrap());
+    // One holder at a time.
+    assert_eq!(FileGrants::open(&path).err().map(|e| e.kind()), Some(std::io::ErrorKind::WouldBlock));
+    assert_eq!(grants.list().unwrap(), vec![g.clone()]);
+    assert!(testing::unplant(&mut grants, &g.id).unwrap());
+    assert!(!testing::unplant(&mut grants, &g.id).unwrap());
     assert!(fs::read_dir(tmp.path()).unwrap().all(|e| !e.unwrap().file_name().to_string_lossy().ends_with(".tmp")));
 
     // A session grant planted in the standing file is refused, not used.
@@ -588,19 +595,23 @@ fn the_file_stores_are_private_and_fail_closed() {
     fs::write(&path, b"[]").unwrap();
     fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).unwrap();
     assert!(grants.list().is_err());
+    drop(grants);
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+    assert!(FileGrants::open(&path).unwrap().list().unwrap().is_empty());
 
     let spath = tmp.path().join("settings.json");
-    let mut settings = FileSettings::new(&spath);
+    let mut settings = FileSettings::open(&spath).unwrap();
     let scope = Scope::Folder { backend: BackendId("vault".into()), path: vec!["Work".into()] };
-    settings.set(&scope, Some(Setting::Never)).unwrap();
-    assert_eq!(FileSettings::new(&spath).get(&scope).unwrap(), Some(Setting::Never));
-    settings.set(&scope, None).unwrap();
+    testing::set_setting(&mut settings, &scope, Some(Setting::Never)).unwrap();
+    assert_eq!(settings.get(&scope).unwrap(), Some(Setting::Never));
+    testing::set_setting(&mut settings, &scope, None).unwrap();
     assert_eq!(settings.get(&scope).unwrap(), None);
+    drop(settings);
 
     // A policy over a broken settings store denies.
     fs::write(&spath, b"{").unwrap();
     let log = MemorySink::default();
-    let (mut policy, _seat) = Policy::new(Box::new(MemCatalog::from_fixture()), Box::new(FileSettings::new(&spath)), Box::new(MemoryGrants::default()), Audit::open(Box::new(log), Box::new(NoHead), t0()).unwrap()).unwrap();
+    let (mut policy, _seat) = Policy::new(Box::new(MemCatalog::from_fixture()), Box::new(FileSettings::open(&spath).unwrap()), Box::new(MemoryGrants::default()), Audit::memory(log, t0().wall).unwrap()).unwrap();
     assert_eq!(denied(policy.decide(&session("s1"), &own(), login("e1"), t0())), DenyReason::StoreUnavailable);
 }
 
@@ -630,8 +641,14 @@ fn a_symlinked_store_is_refused() {
     fs::set_permissions(&real, fs::Permissions::from_mode(0o600)).unwrap();
     let link = tmp.path().join("grants.json");
     std::os::unix::fs::symlink(&real, &link).unwrap();
-    assert!(FileGrants::new(&link).list().is_err());
-    assert!(FileSettings::new(&link).all().is_err());
+    assert!(FileGrants::open(&link).unwrap().list().is_err());
+    let settings_link = tmp.path().join("settings.json");
+    std::os::unix::fs::symlink(&real, &settings_link).unwrap();
+    assert!(FileSettings::open(&settings_link).unwrap().all().is_err());
+    // A symlinked lock file is refused too.
+    let other = tmp.path().join("other.json");
+    std::os::unix::fs::symlink(&real, tmp.path().join("other.json.lock")).unwrap();
+    assert!(FileGrants::open(&other).is_err());
 }
 
 #[test]
@@ -679,7 +696,7 @@ fn a_fill_grant_is_for_its_field_only() {
     g.field = None;
     fs::write(&path, serde_json::to_vec(&vec![g]).unwrap()).unwrap();
     fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
-    assert!(FileGrants::new(&path).list().is_err());
+    assert!(FileGrants::open(&path).unwrap().list().is_err());
 }
 
 fn set(spaces: &[SpaceId]) -> std::collections::BTreeSet<SpaceId> {
@@ -848,9 +865,10 @@ fn a_session_grant_is_offered_to_sessions_only() {
 fn a_partial_last_line_is_recovered_and_the_chain_stays_verifiable() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path().join("log");
+    let head_dir = tmp.path().join("head");
     let t = t0();
     {
-        let audit = Audit::open(Box::new(FileSink::open(&dir).unwrap()), Box::new(NoHead), t).unwrap();
+        let audit = Audit::open_files(FileSink::open(&dir).unwrap(), FileHead::open(&head_dir, &dir).unwrap(), t.wall).unwrap();
         let (mut policy, _) = Policy::new(Box::new(MemCatalog::from_fixture()), Box::new(MemorySettings::default()), Box::new(MemoryGrants::default()), audit).unwrap();
         policy.decide(&session("s1"), &own(), login("e1"), t);
         policy.decide(&session("s2"), &own(), login("e1"), t);
@@ -860,8 +878,8 @@ fn a_partial_last_line_is_recovered_and_the_chain_stays_verifiable() {
     let mut f = fs::OpenOptions::new().append(true).open(&file).unwrap();
     std::io::Write::write_all(&mut f, br#"{"seq":2,"time":"20"#).unwrap();
     drop(f);
-    assert!(audit::verify_dir(&dir).is_err());
-    let audit = Audit::open(Box::new(FileSink::open(&dir).unwrap()), Box::new(NoHead), t).unwrap();
+    assert!(audit::verify_dir(&dir, None).is_err());
+    let audit = Audit::open_files(FileSink::open(&dir).unwrap(), FileHead::open(&head_dir, &dir).unwrap(), t.wall).unwrap();
     let (mut policy, _) = Policy::new(Box::new(MemCatalog::from_fixture()), Box::new(MemorySettings::default()), Box::new(MemoryGrants::default()), audit).unwrap();
     policy.decide(&session("s3"), &own(), login("e1"), t);
     let text = fs::read_to_string(&file).unwrap();
@@ -870,8 +888,8 @@ fn a_partial_last_line_is_recovered_and_the_chain_stays_verifiable() {
     let recovered: serde_json::Value = serde_json::from_str(lines[3]).unwrap();
     assert_eq!(recovered["outcome"], "recovered");
     assert_eq!(recovered["seq"], 2, "seq continues from the last whole line");
-    assert_eq!(recovered["damaged"], audit::line_hash(lines[2]));
-    assert_eq!(audit::verify_dir(&dir).unwrap(), 4);
+    assert_eq!(recovered["damaged"], 1);
+    assert_eq!(audit::verify_dir(&dir, None).unwrap(), 4);
     // The damaged line without its recovered line does not verify.
     let mut cut: Vec<&str> = lines.clone();
     cut.remove(3);
@@ -893,33 +911,75 @@ fn one_writer_per_log_folder() {
 
 #[test]
 fn a_log_that_does_not_reach_its_head_is_refused() {
-    use ede_secrets::audit::MemoryHead;
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path().join("log");
-    let head = MemoryHead::default();
+    let head_dir = tmp.path().join("head");
     let t = t0();
+    let open = || Audit::open_files(FileSink::open(&dir).unwrap(), FileHead::open(&head_dir, &dir).unwrap(), t.wall);
     {
-        let audit = Audit::open(Box::new(FileSink::open(&dir).unwrap()), Box::new(head.clone()), t).unwrap();
-        let (mut policy, _) = Policy::new(Box::new(MemCatalog::from_fixture()), Box::new(MemorySettings::default()), Box::new(MemoryGrants::default()), audit).unwrap();
-        for s in ["s1", "s2", "s3"] {
+        let (mut policy, _) = Policy::new(Box::new(MemCatalog::from_fixture()), Box::new(MemorySettings::default()), Box::new(MemoryGrants::default()), open().unwrap()).unwrap();
+        for s in ["s1", "s2", "s3", "s4"] {
             policy.decide(&session(s), &own(), login("e1"), t);
         }
     }
-    assert_eq!(head.0.lock().unwrap().as_ref().unwrap().seq, 2);
+    use ede_secrets::audit::HeadStore;
+    let head = FileHead::open(&head_dir, &dir).unwrap().load().unwrap().unwrap();
+    assert_eq!(head.seq, 3);
+    assert_eq!(fs::metadata(head_dir.join(audit::HEAD_FILE)).unwrap().permissions().mode() & 0o777, 0o600);
+    assert_eq!(audit::verify_dir(&dir, Some(&head)).unwrap(), 4);
     let file = audit::log_files(&dir).unwrap().pop().unwrap();
     let text = fs::read_to_string(&file).unwrap();
-    // The tail cut: the chain alone verifies, the head does not.
-    let cut: String = text.lines().take(2).map(|l| format!("{l}\n")).collect();
-    fs::write(&file, &cut).unwrap();
-    assert_eq!(audit::verify_dir(&dir).unwrap(), 2);
-    assert!(Audit::open(Box::new(FileSink::open(&dir).unwrap()), Box::new(head.clone()), t).is_err());
-    // Emptied: same.
+    let keep = |n: usize| text.lines().take(n).map(|l| format!("{l}\n")).collect::<String>();
+    // The last line cut: the log ends before its head.
+    fs::write(&file, keep(3)).unwrap();
+    assert_eq!(audit::verify_dir(&dir, None).unwrap(), 3, "the chain alone sees nothing");
+    assert!(audit::verify_dir(&dir, Some(&head)).is_err());
+    assert!(open().is_err());
+    // Emptied.
     fs::write(&file, "").unwrap();
-    assert_eq!(audit::verify_dir(&dir).unwrap(), 0);
-    assert!(Audit::open(Box::new(FileSink::open(&dir).unwrap()), Box::new(head.clone()), t).is_err());
+    assert_eq!(audit::verify_dir(&dir, None).unwrap(), 0);
+    assert!(audit::verify_dir(&dir, Some(&head)).is_err());
+    assert!(open().is_err());
     // Whole again, it opens.
     fs::write(&file, &text).unwrap();
-    Audit::open(Box::new(FileSink::open(&dir).unwrap()), Box::new(head), t).unwrap();
+    open().unwrap();
+}
+
+// K19: the head is the last whole line or the one before, not further back.
+#[test]
+fn a_head_three_lines_back_is_refused() {
+    let mut rig = Rig::new();
+    let t = t0();
+    for s in ["s1", "s2", "s3", "s4"] {
+        rig.ask(&session(s), login("e1"), t);
+    }
+    let lines = rig.log.lines();
+    let head_at = |i: usize| audit::Head { seq: i as u64, hash: audit::line_hash(&lines[i]) };
+    audit::verify_with_head(&lines, &head_at(3)).unwrap();
+    audit::verify_with_head(&lines, &head_at(2)).unwrap();
+    assert!(audit::verify_with_head(&lines, &head_at(1)).is_err());
+    assert!(audit::verify_with_head(&lines, &audit::Head { seq: 3, hash: audit::line_hash("x") }).is_err());
+    // And at open.
+    let sink = MemorySink::default();
+    for l in &lines {
+        sink.0.lock().unwrap().lines.push(l.clone());
+    }
+    let head = ede_secrets::audit::MemoryHead::default();
+    *head.0.lock().unwrap() = Some(head_at(1));
+    assert!(Audit::open(Box::new(sink.clone()), Box::new(head.clone()), t.wall).is_err());
+    *head.0.lock().unwrap() = Some(head_at(2));
+    assert!(Audit::open(Box::new(sink), Box::new(head), t.wall).is_ok());
+}
+
+#[test]
+fn the_head_lives_outside_the_log_folder() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("log");
+    let sink = FileSink::open(&dir).unwrap();
+    assert!(FileHead::open(&dir, &dir).is_err());
+    assert!(FileHead::open(dir.join("inner"), &dir).is_err());
+    let head = FileHead::open(tmp.path().join("head"), &dir).unwrap();
+    Audit::open_files(sink, head, t0().wall).unwrap();
 }
 
 // F11: a standing grant is logged before it is stored.
@@ -1028,8 +1088,8 @@ fn only_standing_shapes_stand() {
     // A planted standing grant for one session, or the person, covers nothing.
     for holder in [Holder::Session { id: SessionId("s1".into()) }, Holder::Person] {
         let mut rig = Rig::new();
-        let g = Grant { id: GrantId([9; 32]), holder, item: item_ref("k1"), operations: [Operation::Sign].into(), destination: DestinationKind::Pipe, field: None, lifetime: Lifetime::Standing, created: t };
-        rig.standing.put(g.clone()).unwrap();
+        let g = Grant { id: GrantId([9; 32]), holder, item: item_ref("k1"), operations: [Operation::Sign].into(), destination: DestinationKind::Pipe, field: None, lifetime: Lifetime::Standing, created: t.wall, created_tick: t.tick };
+        testing::plant(&mut rig.standing, g.clone()).unwrap();
         assert!(matches!(rig.policy.decide(&session("s1"), &own(), sign("k1"), t), Decision::Ask { .. }));
         assert!(matches!(rig.policy.decide(&person(), &own(), sign("k1"), t), Decision::Ask { .. }));
         // And the file store refuses to hold it.
@@ -1037,18 +1097,200 @@ fn only_standing_shapes_stand() {
         let path = tmp.path().join("grants.json");
         fs::write(&path, serde_json::to_vec(&vec![g]).unwrap()).unwrap();
         fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
-        assert!(FileGrants::new(&path).list().is_err());
+        assert!(FileGrants::open(&path).unwrap().list().is_err());
     }
 }
 
 #[test]
 fn a_reveal_is_covered_only_by_the_persons_once() {
     let t = t0();
-    let g = |holder, lifetime| Grant { id: GrantId([1; 32]), holder, item: item_ref("e1"), operations: [Operation::Reveal].into(), destination: DestinationKind::View, field: None, lifetime, created: t };
+    let g = |holder, lifetime| Grant { id: GrantId([1; 32]), holder, item: item_ref("e1"), operations: [Operation::Reveal].into(), destination: DestinationKind::View, field: None, lifetime, created: t.wall, created_tick: t.tick };
     let view = Destination::View;
     assert!(g(Holder::Person, Lifetime::Once).covers(&person(), &item_ref("e1"), Operation::Reveal, &view));
     assert!(!g(Holder::Person, Lifetime::Session).covers(&person(), &item_ref("e1"), Operation::Reveal, &view));
     assert!(!g(Holder::Person, Lifetime::Standing).covers(&person(), &item_ref("e1"), Operation::Reveal, &view));
     assert!(!g(Holder::Session { id: SessionId("s1".into()) }, Lifetime::Once).covers(&session("s1"), &item_ref("e1"), Operation::Reveal, &view));
     assert!(!g(Holder::AnySession, Lifetime::Standing).covers(&session("s1"), &item_ref("e1"), Operation::Reveal, &view));
+}
+
+// N3: lifetimes count on the tick; the wall clock moves no limit.
+#[test]
+fn a_wall_clock_set_ahead_or_back_moves_no_limit() {
+    let t = t0();
+    let ahead = |now: Now, years: u64| Now::new(now.wall.plus(years * 365 * 86_400), now.tick);
+    let mut rig = Rig::new();
+    // The wall jumps a year ahead before the grant is made.
+    rig.policy.sweep(ahead(t, 1)).unwrap();
+    rig.grant(&session("s1"), login("e1"), Choice::Session, t);
+    allowed(rig.policy.decide(&session("s1"), &own(), login("e1"), t.plus(SESSION_TTL - 1)));
+    assert!(matches!(rig.policy.decide(&session("s1"), &own(), login("e1"), t.plus(SESSION_TTL)), Decision::Ask { .. }));
+    // A prompt is not answerable 3 days later, whatever the wall says.
+    let p = rig.ask(&session("s2"), login("e1"), t.plus(SESSION_TTL));
+    let later = t.plus(SESSION_TTL + 3 * 86_400);
+    assert!(rig.answer(&p, Choice::Once, Now::new(t.wall, later.tick)).is_err());
+    // An once approval is not usable a week later; a wall set back does not help.
+    let mut rig = Rig::new();
+    let allowance = rig.grant(&session("s1"), login("e1"), Choice::Once, t);
+    assert!(rig.policy.confirm_use(allowance, &own(), Now::new(UnixTime(0), t.plus(7 * 86_400).tick)).is_err());
+    // The log keeps the wall time it was given.
+    let mut rig = Rig::new();
+    rig.ask(&session("s1"), login("e1"), ahead(t, 1));
+    assert_eq!(rig.last()["time"], audit::utc(ahead(t, 1).wall));
+}
+
+#[test]
+fn a_tick_gone_back_reads_as_the_highest_seen() {
+    let mut rig = Rig::new();
+    let t = t0();
+    rig.grant(&session("s1"), login("e1"), Choice::Session, t);
+    rig.policy.sweep(t.plus(SESSION_TTL)).unwrap();
+    assert!(matches!(rig.policy.decide(&session("s1"), &own(), login("e1"), t), Decision::Ask { .. }));
+}
+
+// N4 and K28: a cleared use is redeemed in time, once, by the policy.
+#[test]
+fn a_cleared_use_is_redeemed_within_its_seconds_only() {
+    for (wait, ok) in [(0, true), (5, true), (6, false), (3600, false)] {
+        let mut rig = Rig::new();
+        let t = t0();
+        let allowance = rig.grant(&session("s1"), sign("k1"), Choice::Once, t);
+        let cleared = rig.policy.confirm_use(allowance, &own(), t).unwrap();
+        assert_eq!(rig.policy.redeem(cleared, t.plus(wait)).is_ok(), ok, "after {wait} s");
+        if !ok {
+            assert_eq!(rig.last()["reason"], "grant_expired");
+        }
+    }
+    // The deadline is the policy's tick: a stale tick after a later call does not help.
+    let mut rig = Rig::new();
+    let t = t0();
+    let allowance = rig.grant(&session("s1"), sign("k1"), Choice::Once, t);
+    let cleared = rig.policy.confirm_use(allowance, &own(), t).unwrap();
+    rig.policy.sweep(t.plus(60)).unwrap();
+    assert_eq!(rig.policy.redeem(cleared, t).unwrap_err(), DenyReason::GrantExpired);
+}
+
+// N5: what may be shown.
+#[test]
+fn display_safe_refuses_blanks_ignorables_private_use_and_stacking() {
+    let refused = [
+        "a\u{034F}b", "\u{115F}x", "x\u{3164}", "x\u{FFA0}", "a\u{17B5}", "a\u{180B}", "a\u{2065}", "x\u{FE0F}", "x\u{E0100}", "x\u{E0000}", "x\u{E0002}", "x\u{FFF0}",
+        "\u{2800}", "a\u{00A0}b", "\u{3000}\u{3000}", "a\u{2000}b", "x\u{E000}", "x\u{FFFF}", "x\u{FDD0}", "x\u{10FFFF}",
+        "a\u{0336}b", " a", "a ", "a  b", "",
+    ];
+    for r in refused {
+        assert!(!display_safe(r), "{r:?}");
+    }
+    let stacked = format!("a{}", "\u{0301}".repeat(127));
+    assert!(!display_safe(&stacked));
+    assert!(!display_safe("a\u{0301}\u{0302}\u{0303}"));
+    for ok in ["Forge", "a b", "é", "e\u{0301}\u{0302}", "Привет", "日本語", "שלום", &"x".repeat(128)] {
+        assert!(display_safe(ok), "{ok:?}");
+    }
+    // A name that passed before is marked now.
+    let (shown, marked) = shown_text("Forge\u{3164}\u{FE0F}\u{E0100}");
+    assert!(marked);
+    assert_eq!(shown, "Forge\\u{3164}\\u{fe0f}\\u{e0100}");
+}
+
+#[test]
+fn a_folder_path_is_checked_and_a_refused_text_is_logged_short() {
+    let mut rig = Rig::new();
+    let t = t0();
+    for bad in ["Work\u{202E}", &"W".repeat(100_000)] {
+        let change = Change::SetSetting { scope: Scope::Folder { backend: BackendId("vault".into()), path: vec!["ok".into(), bad.to_string()] }, setting: Some(Setting::Ask) };
+        assert_eq!(rig.policy.request_change(&person(), change, t).unwrap_err(), DenyReason::Malformed);
+        assert!(rig.log.lines().last().unwrap().len() < 2_000);
+    }
+    let field = "f".repeat(1_000_000);
+    let req = request("e1", Operation::UseLogin, Destination::Fill { space: 2, field });
+    assert_eq!(denied(rig.policy.decide(&session("s1"), &own(), req, t)), DenyReason::Malformed);
+    let line = rig.log.lines().pop().unwrap();
+    assert!(line.len() < 2_000, "{} bytes", line.len());
+    let unknown = Request { item: ItemRef { backend: BackendId("v\u{202E}".into()), id: ItemId("x".repeat(10_000)) }, ..login("e1") };
+    assert_eq!(denied(rig.policy.decide(&session("s1"), &own(), unknown, t)), DenyReason::UnknownItem);
+    let line = rig.log.lines().pop().unwrap();
+    assert!(line.len() < 2_000 && !line.contains('\u{202E}'));
+}
+
+// N6 (a) and K32: damaged lines at the end, however many, become one recovered line.
+#[test]
+fn two_damaged_lines_are_recovered_as_one() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("log");
+    let head_dir = tmp.path().join("head");
+    let t = t0();
+    let open = || Audit::open_files(FileSink::open(&dir).unwrap(), FileHead::open(&head_dir, &dir).unwrap(), t.wall);
+    {
+        let (mut policy, _) = Policy::new(Box::new(MemCatalog::from_fixture()), Box::new(MemorySettings::default()), Box::new(MemoryGrants::default()), open().unwrap()).unwrap();
+        policy.decide(&session("s1"), &own(), login("e1"), t);
+    }
+    // A crash mid-line, then a crash mid-recovery.
+    let file = audit::log_files(&dir).unwrap().pop().unwrap();
+    let mut text = fs::read_to_string(&file).unwrap();
+    text.push_str("{\"seq\":1,\"ti\n{\"seq\":1,\"time\":\"2026");
+    fs::write(&file, &text).unwrap();
+    drop(open().unwrap());
+    let lines: Vec<String> = fs::read_to_string(&file).unwrap().lines().map(str::to_owned).collect();
+    assert_eq!(lines.len(), 4);
+    let recovered: serde_json::Value = serde_json::from_str(&lines[3]).unwrap();
+    assert_eq!((recovered["outcome"].as_str(), recovered["damaged"].as_u64(), recovered["seq"].as_u64()), (Some("recovered"), Some(2), Some(1)));
+    assert_eq!(recovered["prev"], audit::line_hash(&lines[0]));
+    assert_eq!(audit::verify_dir(&dir, None).unwrap(), 2);
+    // And it opens again, and again.
+    drop(open().unwrap());
+    drop(open().unwrap());
+}
+
+// K24, K25: verify accepts damage only with the recovered line that counts it.
+#[test]
+fn verify_wants_the_recovered_line_counting_the_damage() {
+    let mut rig = Rig::new();
+    let t = t0();
+    rig.ask(&session("s1"), login("e1"), t);
+    let good = rig.log.lines();
+    let recovered = |n: u64, prev: &str| format!(r#"{{"seq":1,"time":"2026-12-15T02:00:00Z","consumer":null,"item":null,"operation":null,"destination":null,"outcome":"recovered","reason":null,"lifetime":null,"ticket":null,"grant":null,"damaged":{n},"prev":"{prev}"}}"#);
+    let h = audit::line_hash(&good[0]);
+    let ok = vec![good[0].clone(), "garbage".into(), recovered(1, &h)];
+    assert_eq!(audit::verify(&ok).unwrap(), 2);
+    // A damaged line with no recovered line after it.
+    assert!(audit::verify(vec![good[0].clone(), "garbage".into()]).is_err());
+    assert!(audit::verify(vec![good[0].clone(), "garbage".into(), good[0].clone()]).is_err());
+    // A recovered line counting the wrong number, or nothing damaged.
+    assert!(audit::verify(vec![good[0].clone(), "garbage".into(), recovered(2, &h)]).is_err());
+    assert!(audit::verify(vec![good[0].clone(), "a".into(), "b".into(), recovered(1, &h)]).is_err());
+    assert!(audit::verify(vec![good[0].clone(), recovered(0, &h)]).is_err());
+    assert!(audit::verify(vec![good[0].clone(), recovered(1, &h)]).is_err());
+    // Its prev must still be the last whole line's.
+    assert!(audit::verify(vec![good[0].clone(), "garbage".into(), recovered(1, audit::GENESIS)]).is_err());
+}
+
+// K29: a session grant is a session's.
+#[test]
+fn a_session_grant_with_another_holder_covers_nothing() {
+    let t = t0();
+    let g = |holder| Grant { id: GrantId([2; 32]), holder, item: item_ref("e1"), operations: [Operation::UseLogin].into(), destination: DestinationKind::Pipe, field: None, lifetime: Lifetime::Session, created: t.wall, created_tick: t.tick };
+    assert!(g(Holder::Session { id: SessionId("s1".into()) }).covers(&session("s1"), &item_ref("e1"), Operation::UseLogin, &Destination::Pipe));
+    assert!(!g(Holder::AnySession).covers(&session("s1"), &item_ref("e1"), Operation::UseLogin, &Destination::Pipe));
+    assert!(!g(Holder::Person).covers(&person(), &item_ref("e1"), Operation::UseLogin, &Destination::Pipe));
+    assert!(!g(Holder::Package { id: "forge-wrapper".into(), hash: "aaaa1111".into() }).covers(&package("aaaa1111"), &item_ref("e1"), Operation::UseLogin, &Destination::Pipe));
+}
+
+// N1: only the policy writes its stores, and only one policy holds them.
+#[test]
+fn a_second_policy_over_the_same_stores_cannot_open() {
+    let settings = MemorySettings::default();
+    let standing = MemoryGrants::default();
+    let new = |s: &MemorySettings, g: &MemoryGrants| Policy::new(Box::new(MemCatalog::from_fixture()), Box::new(s.clone()), Box::new(g.clone()), Audit::memory(MemorySink::default(), t0().wall).unwrap());
+    let first = new(&settings, &standing).unwrap();
+    assert_eq!(new(&settings, &standing).err(), Some(DenyReason::StoreUnavailable));
+    assert!(new(&settings, &MemoryGrants::default()).is_err());
+    assert!(new(&MemorySettings::default(), &standing).is_err());
+    drop(first);
+
+    let tmp = tempfile::tempdir().unwrap();
+    let grants = FileGrants::open(tmp.path().join("grants.json")).unwrap();
+    assert!(FileGrants::open(tmp.path().join("grants.json")).is_err());
+    let settings = FileSettings::open(tmp.path().join("settings.json")).unwrap();
+    assert!(FileSettings::open(tmp.path().join("settings.json")).is_err());
+    drop((grants, settings));
 }
