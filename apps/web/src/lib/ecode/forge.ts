@@ -252,6 +252,15 @@ export interface Forge {
   dispatchWorkflow?(repo: ForgeRepo, args: { workflow: string; ref: string; inputs: Record<string, string> }): Promise<void>
   /** Every check at `sha`, null = unreadable (no permission, rate limited). */
   checksAt(repo: ForgeRepo, sha: string): Promise<TrainCheck[] | null>
+  /** #EXP-2787 (merge-train.json `pipeline.failFast`): cancel the forge's
+   *  CI runs at `sha` that still run (GitHub: its workflow runs). → how many
+   *  it asked to stop. Absent = the forge's CI is our own (`ci_runs`). */
+  cancelRunsAt?(repo: ForgeRepo, sha: string): Promise<number>
+  /** #EXP-2787 (`pipeline.retry`): re-run the failed jobs of the forge's
+   *  finished, red CI runs at `sha` (GitHub: rerun-failed-jobs), e.g. a
+   *  bridged train's runs on the mirror, which have no `ci_runs` row here.
+   *  → how many re-ran. Absent = our own CI only. */
+  retryFailedRunsAt?(repo: ForgeRepo, sha: string): Promise<number>
   /** #FEED-340: whether every check SUITE at `sha` that started a check
    *  finished (GitHub: a workflow's job waiting on `needs` has no check run
    *  yet, so the runs alone can read green early). Gates a train whose base
@@ -340,7 +349,7 @@ export function partialForgeForTests(ops: Partial<Forge> & Pick<Forge, `kind`>):
       if (key in target) return target[key as keyof Forge]
       if (key === `capabilities`) return []
       // An optional op not given is absent, never a throwing stub.
-      if (key === `releasePipelines` || key === `releasePipeline` || key === `checksSettled`) return undefined
+      if (key === `releasePipelines` || key === `releasePipeline` || key === `checksSettled` || key === `cancelRunsAt` || key === `retryFailedRunsAt`) return undefined
       if (typeof key !== `string` || key === `then`) return undefined
       return () => {
         throw new Error(`fake forge: ${key} is not implemented`)
