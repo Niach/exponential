@@ -2296,7 +2296,7 @@ class StyleguideScreenshotsTest {
         // in annotate mode, the marks drawn, the note row of note 2.
         show(AnnotateSpecimenTestId) { AnnotateSpecimenScreen() }
         flow.screenshot("sg_annotate")
-        // --- sg_needs-you · sg_results-tab (#FEED-191, needs-you.json `cases[1]`,
+        // --- sg_needs-you · sg_results-tab (#FEED-191, needs-you.json `specimenCases`,
         // results-tab.json `tab.specimen`): the phone entry row + THE list, and
         // THE tab body over the committed sample pictures, no PR block.
         show(NeedsYouSpecimenTestId) { NeedsYouSpecimenScreen() }

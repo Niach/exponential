@@ -19,7 +19,6 @@ object HomeWidgets {
     const val ICON_NEEDS_YOU = "nav-needs-you"
     const val ICON_PLAN = "coding-plan"
     const val ICON_QUESTION = "ui-help"
-    const val ICON_PR = "pr-open"
 
     val OPEN_CATEGORIES: List<String> = listOf("started", "unstarted", "backlog")
     val CATEGORY_ORDER: List<String> = listOf("started", "unstarted", "backlog")
@@ -128,7 +127,7 @@ object HomeWidgets {
         val age: String,
     )
 
-    private val KIND_ICON = mapOf("plan" to ICON_PLAN, "question" to ICON_QUESTION, "pr" to ICON_PR)
+    private val KIND_ICON = mapOf("plan" to ICON_PLAN, "question" to ICON_QUESTION)
 
     /** THE Needs you rows (needs-you.json order); a row of [sealedRootIds] reads
      *  `copy.sealedRow` (#EXP-2760: Android passes only the roots this install

@@ -2,20 +2,14 @@ package com.exponential.app.domain
 
 /**
  * #EXP-1710 (fixtures/merge-train.json, epic #EXP-1704): the merge train's
- * client half ×Android — the header STATUS pill, the `…` menu entries, the
- * Needs you stuck row and the `pr_merge` event copy. Mirrors the TS reference
- * `packages/domain-contract/src/merge-train.ts` (NEEDS YOU, THE STATUS PILL,
- * THE `…` MENU); `MergeTrainTest` replays the fixture's `statusPill`, `menu`
- * and `stuckRow` cases. The server (#EXP-1709) owns every state: clients only
+ * client half ×Android — the header STATUS pill, the `…` menu entries
+ * and the `pr_merge` event copy. Mirrors the TS reference
+ * `packages/domain-contract/src/merge-train.ts` (THE STATUS PILL,
+ * THE `…` MENU); `MergeTrainTest` replays the fixture's `statusPill` and
+ * `menu` cases. The server (#EXP-1709) owns every state: clients only
  * read the synced `pull_requests.merge_*` columns and `teams.merge_mode`.
  */
 object MergeTrain {
-
-    /** merge-train.json `limits` (the ones a client reads). */
-    object Limits {
-        const val BOUNCES = 3
-        const val OFFLINE_HOURS = 2
-    }
 
     /** merge-train.json `copy`. */
     object Copy {
@@ -42,19 +36,6 @@ object MergeTrain {
             const val RESUME = "Resume auto-merge"
         }
 
-        object NeedsYou {
-            const val TITLE = "Auto-merge stuck on #{number}"
-            const val BOUNCES = "{count} bounces"
-            const val TIMEOUT = "24 hours"
-            const val OFFLINE = "Device offline"
-            const val RETRY = "Retry"
-            const val MERGE_NOW = "Merge now"
-            const val CLOSE = "Close PR"
-            const val HELD_TITLE = "Waiting for you on #{number}"
-            const val HELD = "On hold"
-            const val RESUME = "Resume auto-merge"
-        }
-
         object Settings {
             const val LABEL = "Merge"
             const val AUTO = "Automatic"
@@ -76,7 +57,6 @@ object MergeTrain {
         const val MERGE_NOW = "pr-merge-now"
         const val HOLD = "pr-merge-hold"
         const val RESUME = "pr-merge-resume"
-        const val STUCK_ROW = "needs-you-merge-stuck"
         const val SETTINGS_ROW = "settings-merge-mode"
     }
 
@@ -87,78 +67,6 @@ object MergeTrain {
     /** The `pr_merge` event template for [outcome]; null = an unknown or
      *  missing outcome (the caller keeps its fallback copy). */
     fun eventTemplate(outcome: String?): String? = outcome?.let { Copy.EVENTS[it] }
-
-    private const val HOUR_MS = 3_600_000L
-
-    // ── NEEDS YOU ──────────────────────────────────────────────────────────
-
-    enum class StuckAction(val wire: String) { Retry("retry"), Resume("resume"), MergeNow("merge-now"), ClosePr("close-pr") }
-
-    data class StuckRow(val title: String, val meta: String, val actions: List<StuckAction>)
-
-    /** The opener's device row as [offlineSince] reads it: THE presence +
-     *  its last heartbeat (null = none synced). */
-    data class OpenerDevice(val online: Boolean, val lastSeenAt: String?)
-
-    /**
-     * merge-train.json `offlineSince` (TS `offlineSince`): [stuckRow]'s
-     * `deviceOfflineSince`. [opener] = the PR has an opener (its `sessionId`
-     * session, else its root) with a device; null while that device is
-     * online or there is none; else its last heartbeat, and an UNKNOWN
-     * last-seen (no row synced, or `lastSeenAt` null) = the PR's
-     * [updatedAt] (offline since the PR went conflict/failing), never online.
-     */
-    fun offlineSince(opener: Boolean, device: OpenerDevice?, updatedAt: String): String? {
-        if (!opener || device?.online == true) return null
-        return device?.lastSeenAt ?: updatedAt
-    }
-
-    /**
-     * The Needs you row of a stuck PR, or null: `held` by the limits, or a
-     * `conflict`/`failing` whose opener's device is offline 2 h+
-     * ([deviceOfflineSince] = when it went offline, null while online). A
-     * #EXP-2739: a person's Hold waits for a person (Resume first). Actions: Retry
-     * (= Resume), Merge now (owners), Close PR.
-     */
-    fun stuckRow(
-        number: Long,
-        state: String,
-        holdReason: String?,
-        deviceOfflineSince: String?,
-        nowMs: Long,
-        owner: Boolean,
-    ): StuckRow? {
-        val copy = Copy.NeedsYou
-        // #EXP-2739: a person's Hold waits for a person, Resume first.
-        if (state == "held" && holdReason == "person") {
-            return StuckRow(
-                title = copy.HELD_TITLE.replace("{number}", number.toString()),
-                meta = copy.HELD,
-                actions = if (owner) {
-                    listOf(StuckAction.Resume, StuckAction.MergeNow, StuckAction.ClosePr)
-                } else {
-                    listOf(StuckAction.Resume, StuckAction.ClosePr)
-                },
-            )
-        }
-        val offlineMs = deviceOfflineSince?.let(WireTimestamps::parseEpochMs)
-        val meta = when {
-            state == "held" && holdReason == "bounces" -> copy.BOUNCES.replace("{count}", Limits.BOUNCES.toString())
-            state == "held" && holdReason == "timeout" -> copy.TIMEOUT
-            (state == "conflict" || state == "failing") && offlineMs != null &&
-                nowMs - offlineMs >= Limits.OFFLINE_HOURS * HOUR_MS -> copy.OFFLINE
-            else -> null
-        } ?: return null
-        return StuckRow(
-            title = copy.TITLE.replace("{number}", number.toString()),
-            meta = meta,
-            actions = if (owner) {
-                listOf(StuckAction.Retry, StuckAction.MergeNow, StuckAction.ClosePr)
-            } else {
-                listOf(StuckAction.Retry, StuckAction.ClosePr)
-            },
-        )
-    }
 
     // ── THE STATUS PILL ────────────────────────────────────────────────────
 

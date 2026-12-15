@@ -1,80 +1,80 @@
 package com.exponential.app.ui.chats
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.exponential.app.domain.MergeTrain
-import com.exponential.app.domain.NavBadges
+import com.exponential.app.data.db.TeamEntity
+import com.exponential.app.domain.DecisionCard
 import com.exponential.app.domain.InstallApprovalView
+import com.exponential.app.domain.NavBadges
 import com.exponential.app.domain.NeedsYou
-import com.exponential.app.domain.WaitingCards
-import com.exponential.app.ui.components.GlassSubmitButton
-import com.exponential.app.ui.components.SubmitSize
-import com.exponential.app.ui.work.NeedsApprovalConfirm
 import com.exponential.app.ui.components.ChatEntryRow
 import com.exponential.app.ui.components.CountBadge
+import com.exponential.app.ui.components.DecisionActions
+import com.exponential.app.ui.components.DecisionCardShell
+import com.exponential.app.ui.components.DecisionCardView
+import com.exponential.app.ui.components.DecisionListEntry
 import com.exponential.app.ui.components.EmptyState
-import com.exponential.app.ui.components.TeamMarkedLead
-import com.exponential.app.data.db.TeamEntity
-import com.exponential.app.ui.components.LocalPageHeaderActions
+import com.exponential.app.ui.components.FailedActionToast
 import com.exponential.app.ui.components.PageHeader
 import com.exponential.app.ui.components.PinnedHeaderColumn
-import com.exponential.app.ui.components.PageHeaderActions
+import com.exponential.app.ui.components.SkeletonRows
+import com.exponential.app.ui.components.decisionActions
 import com.exponential.app.ui.icons.ExpIcons
-import com.exponential.app.ui.theme.DesignTokens
-import com.exponential.app.ui.theme.GlassTokens
-import com.exponential.app.ui.theme.TextEmphasis
-import com.exponential.app.ui.theme.flatRow
-import com.exponential.app.ui.chats.ChatsViewModel
+import com.exponential.app.ui.markdown.IssueRefHandler
+import com.exponential.app.ui.markdown.LocalAppLinks
+import com.exponential.app.ui.markdown.LocalIssueRefs
+import com.exponential.app.ui.markdown.LocalMentions
+import com.exponential.app.ui.markdown.MentionResolver
+import com.exponential.app.ui.markdown.mentionMembers
+import com.exponential.app.ui.markdown.rememberAppLinkHandler
 import com.exponential.app.ui.session.InstallTrustViewModel
 import com.exponential.app.ui.session.InstallWaiting
 import com.exponential.app.ui.session.LivePendingInstalls
+import com.exponential.app.ui.theme.DesignTokens
+import kotlinx.coroutines.flow.collectLatest
 
 // #FEED-191 NEEDS YOU ×Android (fixtures/needs-you.json; web
 // `packages/ui/src/needs-you.tsx`, iOS ExpUI `NeedsYou.swift`): the model is
 // [NeedsYou.needsYou]; these only paint it.
 //
 //   NeedsYouEntryRow  the first row of Chats (the Archived row's box)
-//   needsYouList      one reading column of THE inbox page's row look, else
-//                     THE EmptyState
+//   needsYouList      one reading column of THE decision card (#EXP-2779:
+//                     each entry answerable in place), else THE EmptyState
 //   NeedsYouPage      the pushed page: the page header with back over the list
 
 /** THE ENTRY on phones: as tall as the Archived row, the glyph in the needs-you
@@ -94,117 +94,102 @@ fun NeedsYouEntryRow(count: Int, onClick: (() -> Unit)?, modifier: Modifier = Mo
     }
 }
 
-private val NeedsYou.Row.glyph: ImageVector
-    get() = when (kind) {
-        NeedsYou.Kind.Plan -> ExpIcons.codingPlan
-        NeedsYou.Kind.Question -> ExpIcons.uiHelp
-        NeedsYou.Kind.Pr -> ExpIcons.prOpen
-    }
+private fun itemKey(messageId: String) = "needs_you_$messageId"
 
-/** One row (THE inbox page's flat row): the leading glyph in the needs-you tone,
- *  line 1 the title then the age muted trailing, line 2 the chat then ` · meta`,
- *  muted. */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-fun NeedsYouRowItem(
-    row: NeedsYou.Row,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    /** #FEED-298 (needs-you.json DISMISS): a plan's or question's Dismiss. */
-    onDismiss: (NeedsYou.Row) -> Unit = {},
-    /** The row's team: its mark on the glyph; null = none (the Assistant's). */
-    team: TeamEntity? = null,
-) {
-    val muted = MaterialTheme.colorScheme.onSurface.copy(alpha = TextEmphasis.Secondary)
-    Row(
-        modifier
-            .fillMaxWidth()
-            .flatRow()
-            .clickable(onClick = onClick)
-            .testTag(NeedsYou.TestIds.ROW)
-            .padding(horizontal = GlassTokens.RowPaddingH, vertical = GlassTokens.RowPaddingV),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        TeamMarkedLead(team, size = 16.dp, modifier = Modifier.padding(top = 2.dp)) {
-            Icon(
-                row.glyph,
-                contentDescription = null,
-                tint = DesignTokens.Semantic.Yellow,
-                modifier = Modifier.size(16.dp),
-            )
-        }
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    row.title,
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.Medium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(row.age, style = MaterialTheme.typography.bodySmall, color = muted, maxLines = 1)
-            }
-            Text(
-                if (row.meta.isEmpty()) row.chat else "${row.chat} · ${row.meta}",
-                style = MaterialTheme.typography.bodySmall,
-                color = muted,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (row.kind != NeedsYou.Kind.Pr) {
-                // #FEED-298 (needs-you.json DISMISS): a plan's or question's
-                // ONE action in THE Button sm row: Dismiss, at once
-                // through THE answer path (`dismissed: true`).
-                FlowRow(
-                    modifier = Modifier.padding(top = 6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    GlassSubmitButton(
-                        label = WaitingCards.Copy.DISMISS,
-                        onClick = { onDismiss(row) },
-                        size = SubmitSize.Small,
-                        outline = true,
-                        modifier = Modifier.testTag("${MergeTrain.TestIds.STUCK_ROW}-dismiss"),
-                    )
-                }
-            }
-        }
-    }
-}
+/** The list's side inset. */
+private const val INSET = 16
 
-/** #EXP-1710: an `approval`-mode ready PR row (`auto` mode lists none; #EXP-2765:
- *  a PR waiting for a person is its question card, never a PR row): its press
- *  is THE pill's Needs approval. */
-internal val NeedsYou.Row.needsApproval: Boolean
-    get() = kind == NeedsYou.Kind.Pr
-
-/** THE list's items: one reading column; no row = THE EmptyState. */
+/** THE list's items (#EXP-2779 LIST): THE decision cards, `layout.gap` apart;
+ *  no entry = THE EmptyState. [viewport] = the list's height in px, read at
+ *  layout (0 = not known yet). */
 fun LazyListScope.needsYouList(
-    rows: List<NeedsYou.Row>,
+    entries: List<NeedsYouEntry>,
+    actions: DecisionActions,
     onOpen: (NeedsYou.Row) -> Unit,
-    onDismiss: (NeedsYou.Row) -> Unit = {},
+    viewport: () -> Int,
     teamOf: (NeedsYou.Row) -> TeamEntity? = { null },
 ) {
-    if (rows.isEmpty()) {
+    if (entries.isEmpty()) {
         item(key = "__empty__") {
             Box(Modifier.fillMaxWidth().height(320.dp)) {
                 EmptyState(title = NeedsYou.Copy.EMPTY, icon = ExpIcons.navNeedsYou)
             }
         }
     } else {
-        items(rows, key = { "needs_you_${it.messageId}" }) { row ->
-            NeedsYouRowItem(
-                row,
-                onClick = { onOpen(row) },
-                modifier = Modifier.padding(horizontal = 8.dp),
-                onDismiss = onDismiss,
-                team = teamOf(row),
+        items(entries, key = { itemKey(it.row.messageId) }) { entry ->
+            NeedsYouCard(
+                entry,
+                actions,
+                onOpen = onOpen,
+                viewport = viewport,
+                team = teamOf(entry.row),
+                modifier = Modifier.padding(horizontal = INSET.dp).padding(bottom = NeedsYou.Layout.GAP.dp),
             )
         }
+    }
+}
+
+/**
+ * One entry: THE decision card, answered in place; its corner button (a
+ * plan's full page, a question's chat) = [onOpen], a press elsewhere opens
+ * nothing. The card never outgrows the list's [viewport], so with the
+ * keyboard up its header, the open answer field and its footer stay in view
+ * together (the body gives way, decision-card.json KEYBOARD-SAFE).
+ */
+@Composable
+private fun NeedsYouCard(
+    entry: NeedsYouEntry,
+    actions: DecisionActions,
+    onOpen: (NeedsYou.Row) -> Unit,
+    viewport: () -> Int,
+    team: TeamEntity?,
+    modifier: Modifier = Modifier,
+) {
+    val row = entry.row
+    val currentRow by rememberUpdatedState(row)
+    val list = DecisionListEntry(age = row.age, team = team, onOpenChat = { onOpen(currentRow) })
+    val ask = entry.ask
+    if (ask == null) {
+        Box(modifier.testTag(NeedsYou.TestIds.ROW)) {
+            DecisionCardShell(
+                kind = if (row.kind == NeedsYou.Kind.Plan) DecisionCard.Kind.Plan else DecisionCard.Kind.Question,
+                title = row.title,
+                sessionName = row.chat,
+                list = list,
+                loading = entry.loading,
+                onDismiss = actions.onDismiss?.let { dismiss -> { settled -> dismiss(row.messageId, settled) } },
+            )
+        }
+        return
+    }
+    val requester = remember { BringIntoViewRequester() }
+    var typing by remember { mutableStateOf(false) }
+    var height by remember { mutableIntStateOf(0) }
+    // An answer field opens, the card grows, the keyboard comes up: the whole
+    // card follows into what is left of the list.
+    LaunchedEffect(typing) {
+        if (typing) snapshotFlow { viewport() to height }.collectLatest { requester.bringIntoView() }
+    }
+    val screen = LocalConfiguration.current.screenHeightDp.dp
+    Box(modifier.testTag(NeedsYou.TestIds.ROW)) {
+        DecisionCardView(
+            ask = ask,
+            actions = remember(actions, onOpen) {
+                DecisionActions(actions.onAnswer, actions.onDecidePlan, actions.onDismiss, onOpenFull = { _, _ -> onOpen(currentRow) })
+            },
+            modifier = Modifier
+                .layout { measurable, constraints ->
+                    val room = viewport().takeIf { it > 0 } ?: screen.roundToPx()
+                    val max = (room - NeedsYou.Layout.GAP.dp.roundToPx()).coerceAtLeast(0)
+                    val placeable = measurable.measure(constraints.copy(minHeight = 0, maxHeight = minOf(max, constraints.maxHeight)))
+                    layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+                }
+                .bringIntoViewRequester(requester)
+                .onFocusChanged { typing = it.hasFocus }
+                .onSizeChanged { height = it.height },
+            initialStep = entry.initialStep,
+            list = list,
+        )
     }
 }
 
@@ -212,98 +197,114 @@ fun LazyListScope.needsYouList(
  *  and `install-waiting` specimens and the live route). #EXP-1950: the
  *  pending installs' band ([band], [pendingInstalls] rows) above the list;
  *  an install waiting for approval ([waitingCode]) shows THE waiting
- *  EmptyState instead. */
+ *  EmptyState instead. [target] = the deep link's card (needs-you.json
+ *  `deepLink`), scrolled to the top once. */
 @Composable
 fun NeedsYouPageContent(
-    rows: List<NeedsYou.Row>,
+    /** Null = no read yet. */
+    entries: List<NeedsYouEntry>?,
+    actions: DecisionActions,
     onBack: () -> Unit,
     onOpen: (NeedsYou.Row) -> Unit,
-    onOpenInbox: () -> Unit,
-    inboxUnread: Int,
     modifier: Modifier = Modifier,
+    target: String? = null,
     waitingCode: String? = null,
     pendingInstalls: Int = 0,
-    onDismiss: (NeedsYou.Row) -> Unit = {},
     teamOf: (NeedsYou.Row) -> TeamEntity? = { null },
     band: @Composable () -> Unit = {},
 ) {
+    val installs = waitingCode != null || pendingInstalls > 0
+    val state = rememberLazyListState()
+    var viewport by remember { mutableIntStateOf(0) }
+    // Once, with the card at its real height; a card that is gone = the list.
+    var reached by rememberSaveable { mutableStateOf<String?>(null) }
+    val at = entries?.indexOfFirst { it.row.messageId == target && !it.loading } ?: -1
+    LaunchedEffect(target, at >= 0) {
+        if (target == null || at < 0 || reached == target) return@LaunchedEffect
+        // The installs' band and its gap stand over the cards.
+        state.scrollToItem(at + if (installs) 2 else 0)
+        reached = target
+    }
     PinnedHeaderColumn(
         modifier = modifier.fillMaxSize(),
         header = { PageHeader(title = NeedsYou.Copy.ENTRY, onBack = onBack) },
     ) {
-    LazyColumn(
-        modifier = Modifier.fillMaxSize().navigationBarsPadding().testTag(NeedsYou.TestIds.LIST),
-        contentPadding = PaddingValues(bottom = 16.dp),
-    ) {
-        when {
-            rows.isEmpty() && waitingCode == null && pendingInstalls == 0 -> needsYouList(rows, onOpen, onDismiss, teamOf)
-            else -> {
-                if (waitingCode != null) {
-                    item(key = "__install_waiting__") { InstallWaiting(waitingCode, Modifier.padding(horizontal = 16.dp)) }
-                } else if (pendingInstalls > 0) {
-                    item(key = "__pending_installs__") { Box(Modifier.padding(horizontal = 16.dp)) { band() } }
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                // KEYBOARD-SAFE: the list ends over the keyboard; the focused
+                // answer field scrolls into what is left.
+                .imePadding()
+                .navigationBarsPadding()
+                .onSizeChanged { viewport = it.height }
+                .testTag(NeedsYou.TestIds.LIST),
+            state = state,
+            contentPadding = PaddingValues(bottom = 16.dp),
+        ) {
+            if (waitingCode != null) {
+                item(key = "__install_waiting__") { InstallWaiting(waitingCode, Modifier.padding(horizontal = 16.dp)) }
+            } else if (pendingInstalls > 0) {
+                item(key = "__pending_installs__") { Box(Modifier.padding(horizontal = 16.dp)) { band() } }
+            }
+            when {
+                entries == null -> item(key = "__loading__") { SkeletonRows() }
+                entries.isEmpty() && installs -> Unit
+                else -> {
+                    if (installs) {
+                        item(key = "__install_gap__") { Spacer(Modifier.height(InstallApprovalView.Waiting.LIST_GAP.dp)) }
+                    }
+                    needsYouList(entries, actions, onOpen, { viewport }, teamOf)
                 }
-                if (rows.isNotEmpty() && (waitingCode != null || pendingInstalls > 0)) {
-                    item(key = "__install_gap__") { Spacer(Modifier.height(InstallApprovalView.Waiting.LIST_GAP.dp)) }
-                }
-                if (rows.isNotEmpty()) needsYouList(rows, onOpen, onDismiss, teamOf)
             }
         }
     }
-    }
 }
 
-/** #FEED-191: the pushed page (needs-you.json THE LIST), every member team's rows. */
+/** #FEED-191: the pushed page (needs-you.json THE LIST), every member team's
+ *  plans and questions, answered right here. */
 @Composable
 fun NeedsYouPage(
     onBack: () -> Unit,
     onOpen: (NeedsYou.Row) -> Unit,
-    onOpenInbox: () -> Unit,
-    inboxUnread: Int,
+    onOpenIssue: (issueId: String) -> Unit,
+    /** needs-you.json `deepLink`: the card a home widget's row names. */
+    target: String? = null,
     viewModel: ChatsViewModel = hiltViewModel(),
     trustViewModel: InstallTrustViewModel = hiltViewModel(),
 ) {
     val needsYou by viewModel.needsYou.collectAsStateWithLifecycle()
-    val rows = needsYou.rows
+    val entries by viewModel.needsYouEntries.collectAsStateWithLifecycle()
     val teams by viewModel.teams.collectAsStateWithLifecycle()
     // #EXP-1950: the installs waiting for this install's approval sit on top;
     // this install waiting itself shows its code.
     val trust by trustViewModel.snapshot.collectAsStateWithLifecycle()
-    val pullRequests by viewModel.needsYouPullRequests.collectAsStateWithLifecycle()
-    // #EXP-1710 (needs-you.json): an `approval` ready PR row's press = THE
-    // pill's Needs approval confirm (Merge queues it, Cancel leaves the row).
-    // [approveFor] stays set after the confirm closes so a refused merge
-    // still toasts; [approveOpen] is the confirm itself.
-    var approveFor by remember { mutableStateOf<String?>(null) }
-    var approveOpen by remember { mutableStateOf(false) }
+    val failure by viewModel.failure.collectAsStateWithLifecycle()
+    FailedActionToast(failure, onShown = viewModel::clearFailure)
+    val actions = remember(viewModel) { decisionActions(onOpenFull = null, send = viewModel::answerCard) }
+    // The cards' links and pills resolve over every member team.
+    val issueRefs by viewModel.issueRefs.collectAsStateWithLifecycle()
+    val members by viewModel.members.collectAsStateWithLifecycle()
+    val currentOnOpenIssue by rememberUpdatedState(onOpenIssue)
+    val issueRefHandler = remember(issueRefs) { IssueRefHandler(issueRefs) { currentOnOpenIssue(it.issueId) } }
+    val mentions = remember(members) { MentionResolver(mentionMembers(members)) }
     Scaffold(containerColor = Color.Transparent) { padding ->
-        NeedsYouPageContent(
-            rows = rows,
-            onBack = onBack,
-            onOpen = { row ->
-                if (row.needsApproval && pullRequests.any { it.id == row.messageId }) {
-                    approveFor = row.messageId
-                    approveOpen = true
-                } else {
-                    onOpen(row)
-                }
-            },
-            onOpenInbox = onOpenInbox,
-            inboxUnread = inboxUnread,
-            modifier = Modifier.padding(top = padding.calculateTopPadding()),
-            onDismiss = { row -> viewModel.dismissNeedsYou(row.messageId) },
-            waitingCode = trust.code?.takeIf { trust.waiting },
-            pendingInstalls = trust.installs,
-            teamOf = { row -> teams.firstOrNull { it.id == needsYou.teamOf[row.messageId] } },
-            band = { LivePendingInstalls(viewModel = trustViewModel) },
-        )
-    }
-    approveFor?.let { id -> pullRequests.firstOrNull { it.id == id } }?.let { pr ->
-        NeedsApprovalConfirm(
-            newest = pr,
-            stackPool = pullRequests.filter { it.teamId == pr.teamId },
-            confirmOpen = approveOpen,
-            onDismiss = { approveOpen = false },
-        )
+        CompositionLocalProvider(
+            LocalIssueRefs provides issueRefHandler,
+            LocalMentions provides mentions,
+            LocalAppLinks provides rememberAppLinkHandler(),
+        ) {
+            NeedsYouPageContent(
+                entries = entries,
+                actions = actions,
+                onBack = onBack,
+                onOpen = onOpen,
+                modifier = Modifier.padding(top = padding.calculateTopPadding()),
+                target = target,
+                waitingCode = trust.code?.takeIf { trust.waiting },
+                pendingInstalls = trust.installs,
+                teamOf = { row -> teams.firstOrNull { it.id == needsYou.teamOf[row.messageId] } },
+                band = { LivePendingInstalls(viewModel = trustViewModel) },
+            )
+        }
     }
 }
