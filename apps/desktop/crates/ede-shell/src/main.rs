@@ -105,6 +105,7 @@ mod session_account;
 mod control;
 mod dbus;
 mod display_confirm;
+mod display_layout;
 mod inbox;
 mod off_loop;
 mod settings;
@@ -397,6 +398,8 @@ struct Shell {
     first_output: Option<(i32, i32, i32, i32)>,
     /// #EDE-250: a Display page change waiting for Keep.
     display_confirm: display_confirm::Confirm,
+    /// #EDE-313: the Display page's arrangement canvas.
+    display_layout: display_layout::Layout,
     /// #EDE-255: since when each urgent button (by its key) asks for
     /// attention (it flashes, shell.json's urgentLit), and a flash tick runs.
     urgent_since: HashMap<String, Instant>,
@@ -874,15 +877,13 @@ impl HostPlugin for Host {
                 match args.get("action").and_then(Value::as_str) {
                     Some("keep") => {
                         let kept = self.shell.borrow_mut().display_confirm.keep();
-                        if let Some((name, setting)) = kept {
+                        for (name, setting) in kept {
                             persist_display(&shell, &name, &setting, cx);
                         }
                     }
                     Some("revert") => {
                         let back = self.shell.borrow_mut().display_confirm.revert();
-                        if let Some((name, setting)) = back {
-                            with_ede(&self.shell, |ede| ede.set_output(&name, setting.mode.as_deref(), setting.scale, None));
-                        }
+                        apply_display(&self.shell, &back);
                     }
                     _ => {
                         if let Some(output) = args.get("name").and_then(Value::as_str).map(String::from) {
@@ -894,22 +895,77 @@ impl HostPlugin for Host {
                             let same_mode = mode.is_none() || mode == current.mode;
                             let same_scale = scale.is_none_or(|s| current.scale.is_some_and(|c| (c - s).abs() < 0.001));
                             if !(same_mode && same_scale) {
-                                let step = self.shell.borrow_mut().display_confirm.change(&output, current, display_confirm::OutputSetting { mode, scale });
-                                let display_confirm::Step::Apply { name, after, persist } = step;
-                                if let Some((other, setting)) = persist {
-                                    persist_display(&shell, &other, &setting, cx);
-                                }
-                                with_ede(&self.shell, |ede| ede.set_output(&name, after.mode.as_deref(), after.scale, None));
-                                let generation = self.shell.borrow().display_confirm.generation();
-                                display_countdown(&shell, generation, cx);
+                                let step = self.shell.borrow_mut().display_confirm.change(&output, current, display_confirm::OutputSetting { mode, scale, position: None });
+                                display_step(&shell, step, cx);
                             }
                         }
                     }
+                }
+                // #EDE-305: Keep and Revert close the question at once (the
+                // countdown stopped with them and never wrote it).
+                {
+                    let mut s = self.shell.borrow_mut();
+                    let confirm = s.display_confirm.json();
+                    s.feed.set("/display/confirm", confirm);
                 }
                 cx.defer(move |cx| {
                     outputs_refresh_relayout(&shell, cx);
                     refresh(&shell, cx);
                 });
+            }
+            // #EDE-313: the arrangement canvas (press / move / release /
+            // leave) and its Apply / Reset.
+            "ede_display" => {
+                let point = || Some([args.get("x")?.as_f64()?, args.get("y")?.as_f64()?]);
+                let outcome = {
+                    let mut s = self.shell.borrow_mut();
+                    let l = &mut s.display_layout;
+                    match (args.get("event").and_then(Value::as_str), args.get("action").and_then(Value::as_str)) {
+                        (Some("press"), _) => point().map_or(display_layout::Outcome::None, |p| l.press(p)),
+                        (Some("move"), _) => point().map_or(display_layout::Outcome::None, |p| l.move_to(p)),
+                        (Some("release"), _) => l.release(),
+                        (Some("leave"), _) => l.leave(),
+                        (_, Some("reset")) => {
+                            l.reset();
+                            display_layout::Outcome::Redraw
+                        }
+                        (_, Some("select")) => args.get("name").and_then(Value::as_str).map_or(display_layout::Outcome::None, |n| l.select(n)),
+                        (_, Some("nudge")) => {
+                            let d = |k: &str| args.get(k).and_then(Value::as_i64).unwrap_or(0) as i32;
+                            let edge = args.get("edge").and_then(Value::as_bool).unwrap_or(false);
+                            l.nudge(d("dx") * if edge { 1 } else { 10 }, d("dy") * if edge { 1 } else { 10 }, edge)
+                        }
+                        (_, Some("apply")) => {
+                            let changes = l.changes();
+                            drop(s);
+                            if !changes.is_empty() {
+                                let current: Vec<_> = {
+                                    let s = self.shell.borrow();
+                                    changes.iter().map(|(n, p)| (n.clone(), current_output_setting(&s, n), display_confirm::OutputSetting { position: Some(*p), ..Default::default() })).collect()
+                                };
+                                let step = self.shell.borrow_mut().display_confirm.change_many(current);
+                                display_step(&shell, step, cx);
+                            }
+                            let shell = shell.clone();
+                            cx.defer(move |cx| {
+                                outputs_refresh_relayout(&shell, cx);
+                                refresh(&shell, cx);
+                            });
+                            display_layout::Outcome::Redraw
+                        }
+                        _ => display_layout::Outcome::None,
+                    }
+                };
+                if outcome == display_layout::Outcome::Redraw {
+                    let mut s = self.shell.borrow_mut();
+                    let v = s.display_layout.json();
+                    s.feed.set("/display/layout", v);
+                    drop(s);
+                    // Deferred: this runs inside the Settings view's own
+                    // update, where feeding it again is refused (and the
+                    // change would count as pushed).
+                    cx.defer(move |cx| refresh(&shell, cx));
+                }
             }
             "ede_config" => {
                 match settings::persist_config(args) {
@@ -4062,12 +4118,54 @@ fn current_output_setting(s: &Shell, name: &str) -> display_confirm::OutputSetti
     display_confirm::OutputSetting {
         mode: o.and_then(|o| o["current"].as_str()).filter(|m| !m.is_empty()).map(String::from),
         scale: o.and_then(|o| o["scale"].as_f64()),
+        position: o.and_then(|o| Some((o["x"].as_i64()? as i32, o["y"].as_i64()? as i32))),
     }
+}
+
+/// Apply each output's setting (a change, or a revert) over ede-protocol.
+fn apply_display(shell: &SharedShell, settings: &[(String, display_confirm::OutputSetting)]) {
+    for (name, setting) in settings {
+        with_ede(shell, |ede| ede.set_output(name, setting.mode.as_deref(), setting.scale, setting.position));
+    }
+}
+
+/// A Display change the page asked for: write an unrelated pending one,
+/// apply the new one, start its countdown.
+fn display_step(shell: &SharedShell, step: display_confirm::Step, cx: &mut App) {
+    let display_confirm::Step::Apply { apply, persist } = step;
+    for (other, setting) in &persist {
+        persist_display(shell, other, setting, cx);
+    }
+    apply_display(shell, &apply);
+    let generation = shell.borrow().display_confirm.generation();
+    display_countdown(shell, generation, cx);
+}
+
+/// `/display/layout` from `/outputs` (#EDE-313): the arrangement follows the
+/// compositor unless the person is arranging.
+fn sync_display_layout(s: &mut Shell) {
+    let outputs = s.feed.get("/outputs").and_then(Value::as_array).cloned().unwrap_or_default();
+    let screens = outputs
+        .iter()
+        .filter_map(|o| {
+            Some(display_layout::Screen {
+                name: o["name"].as_str()?.to_string(),
+                label: o["label"].as_str().unwrap_or_default().to_string(),
+                x: o["x"].as_i64().unwrap_or(0) as i32,
+                y: o["y"].as_i64().unwrap_or(0) as i32,
+                width: o["width"].as_i64()? as i32,
+                height: o["height"].as_i64()? as i32,
+            })
+        })
+        .collect();
+    s.display_layout.set_outputs(screens);
+    let v = s.display_layout.json();
+    s.feed.set("/display/layout", v);
 }
 
 /// A kept Display change into `compositor.toml`.
 fn persist_display(shell: &SharedShell, name: &str, setting: &display_confirm::OutputSetting, cx: &mut App) {
-    if let Err(e) = settings::persist_output(name, setting.mode.as_deref(), setting.scale) {
+    if let Err(e) = settings::persist_output(name, setting.mode.as_deref(), setting.scale, setting.position) {
         let shell = shell.clone();
         cx.defer(move |cx| failed_action(&shell, "save", "the display setting", &e, cx));
     }
@@ -4095,9 +4193,9 @@ fn display_countdown(shell: &SharedShell, generation: u64, cx: &mut App) {
             ran_out
         };
         let done = ran_out.is_some();
-        if let Some((name, setting)) = ran_out {
-            tracing::info!("display change on {name} not kept: back to {:?} at {:?}", setting.mode, setting.scale);
-            with_ede(&shell, |ede| ede.set_output(&name, setting.mode.as_deref(), setting.scale, None));
+        if let Some(back) = ran_out {
+            tracing::info!("display change not kept: back to {back:?}");
+            apply_display(&shell, &back);
             let _ = cx.update(|cx| outputs_refresh_relayout(&shell, cx));
         }
         let _ = cx.update(|cx| refresh(&shell, cx));
@@ -4127,6 +4225,7 @@ fn outputs_refresh(shell: &SharedShell) {
     s.first_output = outputs.iter().find(|o| o.is_persons()).map(|o| (o.x, o.y, o.width, o.height));
     s.person_outputs = person_outputs(&outputs);
     s.feed.set("/outputs", Value::Array(settings::outputs_json(&outputs)));
+    sync_display_layout(&mut s);
     // #EDE-247: the tray's icons are drawn at the taskbar's output scale
     // (the taskbar stands on the person's first output).
     if let (Some(d), Some(o)) = (s.dbus.as_ref(), outputs.iter().find(|o| o.is_persons())) {
@@ -4683,6 +4782,7 @@ fn main() {
             locked: false,
             first_output: None,
             display_confirm: Default::default(),
+            display_layout: Default::default(),
             urgent_since: HashMap::new(),
             flash_ticking: false,
             person_outputs: Vec::new(),
@@ -4784,6 +4884,7 @@ fn main() {
             // layers fill a headless output of any size.
             let size = s.first_output.map(|o| (o.2, o.3));
             s.feed.set("/outputs", Value::Array(settings::demo_outputs(size)));
+            sync_display_layout(&mut s);
         }
         // #EXP-2024: the spaces' feeds at the first display's size.
         spaces_feed(&shell);
