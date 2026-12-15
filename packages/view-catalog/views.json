@@ -10975,10 +10975,10 @@
       "id": "new-composer-plus",
       "group": "coding",
       "title": "New composer · + menu",
-      "blurb": "#EXP-2763: THE New composer on the Assistant tab with its + open. Phones: the + sheet's FIRST row is Team · All teams › (it opens the team filter's Select); wide: the team filter stays in the top row and the + has no Team row.",
+      "blurb": "#EXP-2763 + #EXP-2782: THE New composer on a device tab (a Temporary session; the Assistant has no team scope) with its + open. Phones: the + sheet's FIRST row is Team · All teams › (it opens the team filter's Select); wide: the team filter stays in the top row and the + has no Team row.",
       "order": 120,
       "web": {
-        "route": "/home",
+        "route": "/home?device=screenshot-demo-desktop",
         "anchor": {
           "testId": "agent-composer-menu",
           "timeoutMs": 30000
@@ -10987,7 +10987,7 @@
         "settleMs": 600
       },
       "webMobile": {
-        "route": "/home",
+        "route": "/home?device=screenshot-demo-desktop",
         "anchor": {
           "testId": "composer-menu-team",
           "timeoutMs": 30000

@@ -148,6 +148,7 @@ const STEER_DEPENDENT_VIEWS = new Set([
   // desktop is online (`?device=screenshot-demo-desktop`).
   `new-composer-design`,
   `new-composer-account`,
+  `new-composer-plus`,
 ])
 /**
  * Views that photograph the demo user's DEVICE FLEET: the Devices page, a
@@ -173,6 +174,7 @@ const FLEET_VIEWS = new Set([
   // #EXP-2782: a device tab's composer names the machine.
   `new-composer-design`,
   `new-composer-account`,
+  `new-composer-plus`,
   `steering`,
   `work-card`,
   `script-card`,
