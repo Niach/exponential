@@ -347,6 +347,7 @@ struct TeamTreeList: View {
         case .item(.repository): .repository
         case .item(.agent): .agent
         case .item(.app): .app
+        case .item(.designSystem): .designSystem
         case .item(.session): .session
         }
     }
@@ -429,7 +430,12 @@ struct TeamTreeList: View {
         case .flow: pushRoute(.boardFlow(accountId: accountId, boardId: row.id))
         case .compact: send(row, .compact)
         case .newConversation: send(row, .newConversation)
-        case .edit: pushRoute(.app(accountId: accountId, appId: row.id))
+        case .edit:
+            if row.kind == .item(.designSystem) {
+                pushRoute(.designSystemEditor(accountId: accountId, teamId: row.teamId, id: row.id, tab: nil))
+            } else {
+                pushRoute(.app(accountId: accountId, appId: row.id))
+            }
         case .copyLink: copyLink(row)
         case .removeFromSidebar:
             write("save", "the sidebar") { try await tree.remove(row.id, teamId: row.teamId, deps: deps, accountId: accountId) }
@@ -461,6 +467,23 @@ struct TeamTreeList: View {
         case .agent: newAgentIn = .init(id: teamId)
         case .app: newAppIn = .init(id: teamId)
         case .repository: pushRoute(.newRepository(accountId: accountId, teamId: teamId))
+        case .designSystem: createDesignSystem(teamId)
+        }
+    }
+
+    /// #EXP-2773 (design-system-pages.json `newMenu` NEW): a system with no
+    /// name (the server names it), then its editor; no creation page.
+    private func createDesignSystem(_ teamId: String) {
+        guard !creatingDraft else { return }
+        creatingDraft = true
+        Task {
+            defer { creatingDraft = false }
+            do {
+                let id = try await deps.designSystemsApi.create(accountId: accountId, teamId: teamId)
+                pushRoute(.designSystemEditor(accountId: accountId, teamId: teamId, id: id, tab: nil))
+            } catch {
+                failed("create", "the design system", error)
+            }
         }
     }
 
@@ -508,6 +531,7 @@ struct TeamTreeList: View {
         let path: String? = switch row.kind {
         case .item(.board): teamState.boards.first { $0.id == row.id }.map { "boards/\($0.slug)" }
         case .item(.app): tree.app(row.id).map { "apps/\($0.slug)" }
+        case .item(.designSystem): "settings/design-systems/\(row.id)"
         case .item(.session): "sessions/\(row.id)"
         default: nil
         }
@@ -579,6 +603,7 @@ enum TeamTreeRowValues {
         case .item(.repository): tree.repository(row.id)?.name ?? ""
         case .item(.agent): tree.agent(row.id)?.name ?? ""
         case .item(.app): tree.app(row.id)?.name ?? ""
+        case .item(.designSystem): tree.designSystem(row.id).map { $0.name.isEmpty ? DesignSystems.Copy.untitled : $0.name } ?? ""
         case .item(.session): lists.chatRoots[row.id]?.title ?? ""
         }
     }
@@ -618,6 +643,9 @@ struct TeamTreeGlyph: View {
             let app = tree.app(row.id)
             AppIcon(app?.icon ?? AppIcons.navApps, size: size)
                 .foregroundStyle(app.flatMap { Color(hex: $0.color) } ?? .white)
+        case .item(.designSystem):
+            AppIcon(AppIcons.conceptOrName(SidebarTree.designSystemGlyph) ?? AppIcons.settingsDesignSystems, size: size)
+                .foregroundStyle(.white.opacity(TextOpacity.secondary))
         case .item(.session):
             let chat = lists.chatRow(row.id)
             ChatLeadMark(

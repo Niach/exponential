@@ -8975,6 +8975,22 @@
         "sha256": "05542da1c46516cfab1fe78be5520ac8763b1c565fcde655b5829764721ce839"
       }
     },
+    "sidebar-design-system-menu": {
+      "web": {
+        "file": "shots/sidebar-design-system-menu/web.webp",
+        "width": 1800,
+        "height": 1200,
+        "bytes": 40490,
+        "sha256": "bfe57dc40fde6ae30ecb5d5b815d3fe522971d2f87b74f1121bf80c271272d14"
+      },
+      "web-mobile": {
+        "file": "shots/sidebar-design-system-menu/web-mobile.webp",
+        "width": 828,
+        "height": 1800,
+        "bytes": 9696,
+        "sha256": "7c95a4b97d8c93a3f3d6970d3aed71f98b4659622d201d32fa59dbe73c107190"
+      }
+    },
     "sidebar-device-menu": {
       "desktop": {
         "file": "shots/sidebar-device-menu/desktop.webp",
@@ -9003,8 +9019,8 @@
         "file": "shots/sidebar-team-menu/web.webp",
         "width": 1800,
         "height": 1200,
-        "bytes": 41698,
-        "sha256": "13487a80d8aed04b9ef56c26d1bd8efc08e28a725ef7176dc89d6733b7719944"
+        "bytes": 21970,
+        "sha256": "b95ced8ec080d78f77a67d949e0f4307aaa1bbb25b27b9ffc8396f4d2c7c8d91"
       }
     },
     "sidebar-tree": {
@@ -9019,8 +9035,8 @@
         "file": "shots/sidebar-tree/web.webp",
         "width": 1800,
         "height": 1200,
-        "bytes": 37332,
-        "sha256": "fb9933cd721439d3763cde3dd2c8cf9fdbf95873342cbe764dbc9eb47949bce3"
+        "bytes": 32430,
+        "sha256": "127a4931287052844393df88336e5ac403c215333077694e82109ad950166707"
       }
     },
     "sign-in": {
@@ -9157,8 +9173,8 @@
         "file": "shots/teams/web-mobile.webp",
         "width": 828,
         "height": 1800,
-        "bytes": 36510,
-        "sha256": "e11cc4d6e0d3a951c1d3c7393887594e4d21e5c28f235d5aa88e4d770a7c68d7"
+        "bytes": 14246,
+        "sha256": "9be19782f1473af61d5c80a59afdaa79d5d8966e0667ccc832202e4e9d10871a"
       }
     },
     "teams-menu": {

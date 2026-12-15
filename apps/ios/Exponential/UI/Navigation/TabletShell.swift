@@ -252,6 +252,9 @@ struct TabletSidebar: View {
                                 onOpen: { node in
                                     if let item = item(node) {
                                         onSelect(item)
+                                    } else if node.kind == .item(.designSystem) {
+                                        // #EXP-2773: the specimen page, in the detail.
+                                        pushRoute(.designSystem(accountId: accountId, teamId: node.teamId, id: node.id))
                                     } else if node.kind == .item(.repository) {
                                         // #EXP-2171: the repository page, in the detail.
                                         pushRoute(.repo(
@@ -342,7 +345,7 @@ struct TabletSidebar: View {
     /// The entry a tree leaf selects.
     private func item(_ node: SidebarTree.PhoneRow) -> SidebarItem? {
         switch node.kind {
-        case .team, .folder, .item(.repository): nil
+        case .team, .folder, .item(.repository), .item(.designSystem): nil
         case .item(.board): .board(node.id)
         case .item(.agent): .agentChannel(node.id)
         case .item(.app): .app(node.id)

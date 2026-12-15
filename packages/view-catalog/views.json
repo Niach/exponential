@@ -10363,7 +10363,7 @@
       "id": "sidebar-tree",
       "group": "coding",
       "title": "Sidebar",
-      "blurb": "#EXP-2027 (sidebar-tree.json): ONE tree, no active team: #EXP-2124 the Assistant (its name + the brand mark), Home, Needs you and Drafts while they count, Chats, Devices (each device a row), then the Teams label and one folder row per team holding its boards, agents, apps and placed chats in the member's own folders; Active across every team at the bottom.",
+      "blurb": "#EXP-2027 (sidebar-tree.json): ONE tree, no active team: #EXP-2124 the Assistant (its name + the brand mark), Home, Needs you and Drafts while they count, Chats, Devices (each device a row), then the Teams label and one folder row per team holding its boards, repositories, agents, apps, design systems (#EXP-2773) and placed chats in the member's own folders; Active across every team at the bottom.",
       "order": 89,
       "web": {
         "route": "/home",
@@ -10392,7 +10392,7 @@
       "id": "sidebar-team-menu",
       "group": "coding",
       "title": "Sidebar · team menu",
-      "blurb": "#EXP-2124: a team row's right-click, THE sidebar menu table's `team`: New › Chat, Agent, App, Board, Repository (all but Chat for owners), New folder, Settings; its hover `…` holds the same menu without New (#EXP-2332).",
+      "blurb": "#EXP-2124: a team row's right-click, THE sidebar menu table's `team`: New › Chat, Agent, App, Board, Repository, Design system (Agent to Repository for owners; #EXP-2773 Design system for every member), New folder, Settings; its hover `…` holds the same menu without New (#EXP-2332).",
       "order": 90,
       "web": {
         "route": "/home",
@@ -10514,6 +10514,37 @@
           "EXP_DEV_SIDEBAR_MENU": "board"
         },
         "anchorDelayMs": 1200
+      }
+    },
+    {
+      "id": "sidebar-design-system-menu",
+      "group": "coding",
+      "title": "Sidebar · design system menu",
+      "blurb": "#EXP-2773: a design system row in its team's list (the palette glyph + its name, after the apps) right-clicked: THE sidebar menu table's `design-system`: Open, Edit, Copy link, Move to folder ›.",
+      "order": 124,
+      "web": {
+        "route": "/home",
+        "anchor": {
+          "testId": "sidebar-team-row",
+          "timeoutMs": 30000
+        },
+        "recipe": "openSidebarDesignSystemMenu",
+        "settleMs": 800
+      },
+      "webMobile": {
+        "route": "/teams",
+        "recipe": "openTeamsDesignSystemMenu",
+        "anchor": {
+          "testId": "sidebar-menu-open",
+          "timeoutMs": 30000
+        },
+        "settleMs": 1000
+      },
+      "notes": {
+        "web-mobile": "#EXP-2773: the Teams tab's design system row held: the same table's menu (no Open in new tab).",
+        "desktop": "#EXP-2773: `EXP_DEV_SIDEBAR_MENU=design-system` right-clicks the first design system row; not in the store yet (the desktop lane captures on macOS).",
+        "ios": "Phones: the Teams tab's design system rows (teams).",
+        "android": "Phones: the Teams tab's design system rows (teams)."
       }
     },
     {

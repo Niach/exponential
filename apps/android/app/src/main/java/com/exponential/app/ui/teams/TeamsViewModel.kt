@@ -5,12 +5,14 @@ import androidx.lifecycle.viewModelScope
 import com.exponential.app.data.api.AppCreateInput
 import com.exponential.app.data.api.AppsApi
 import com.exponential.app.data.api.BoardsApi
+import com.exponential.app.data.api.DesignSystemsApi
 import com.exponential.app.data.api.trpcErrorMessage
 import com.exponential.app.data.auth.AuthRepository
 import com.exponential.app.data.db.AgentDefinitionEntity
 import com.exponential.app.data.db.AppEntity
 import com.exponential.app.data.db.BoardEntity
 import com.exponential.app.data.db.DatabaseHolder
+import com.exponential.app.data.db.DesignSystemEntity
 import com.exponential.app.data.db.ExponentialDatabase
 import com.exponential.app.data.db.MultiAccountTeamRepository
 import com.exponential.app.data.db.PullRequestEntity
@@ -69,6 +71,10 @@ sealed interface TeamTarget {
     /** #EXP-2171: [checks] = repo-page.json `repoChecksRollup` over its live PRs. */
     data class Repository(val repository: RepositoryEntity, val checks: String?) : TeamTarget {
         override val name: String get() = repository.name
+    }
+    /** #EXP-2773 (sidebar-tree.json `designSystemRow`): a team's design system. */
+    data class DesignSystem(val system: DesignSystemEntity) : TeamTarget {
+        override val name: String get() = system.name
     }
 }
 
@@ -131,6 +137,7 @@ class TeamsViewModel @Inject constructor(
     private val store: SidebarFoldersStore,
     private val appsApi: AppsApi,
     private val boardsApi: BoardsApi,
+    private val designSystemsApi: DesignSystemsApi,
     private val shell: com.exponential.app.data.ShellState,
 ) : ViewModel() {
     private val dbFlow = accountDatabaseFlow(auth, holder)
@@ -184,6 +191,7 @@ class TeamsViewModel @Inject constructor(
         val sessions: List<SessionEntity>,
         val titles: Map<String, String>,
         val repositories: List<TeamTarget.Repository> = emptyList(),
+        val designSystems: List<DesignSystemEntity> = emptyList(),
     )
 
     /** #EXP-2171: the synced repositories, each with its checks rollup. */
@@ -209,7 +217,11 @@ class TeamsViewModel @Inject constructor(
         Targets(boards.filter { it.deletedAt == null }, agents.filter { it.id !in owned }, apps, sessions, names)
     }
 
-    private val targets: Flow<Targets> = combine(baseTargets, repositories) { t, repos -> t.copy(repositories = repos) }
+    private val targets: Flow<Targets> = combine(
+        baseTargets,
+        repositories,
+        scoped(emptyList<DesignSystemEntity>()) { it.designSystemDao().observeAll() },
+    ) { t, repos, systems -> t.copy(repositories = repos, designSystems = systems) }
 
     private val editing = MutableStateFlow<String?>(null)
 
@@ -220,6 +232,7 @@ class TeamsViewModel @Inject constructor(
         val agents = t.agents.groupBy { it.teamId }
         val apps = t.apps.groupBy { it.teamId }
         val repos = t.repositories.groupBy { it.repository.teamId }
+        val systems = t.designSystems.groupBy { it.teamId }
         val trees = g.mine.map { team ->
             val entries = layouts[team.id].orEmpty()
             val items = SidebarTree.teamItems(
@@ -232,6 +245,7 @@ class TeamsViewModel @Inject constructor(
                 apps = apps[team.id].orEmpty().map { SidebarTree.Named(it.id, it.name) },
                 sessions = t.sessions.map { SidebarTree.SessionLike(it.id, it.teamId, it.parentId) },
                 entries = entries,
+                designSystems = systems[team.id].orEmpty().map { SidebarTree.Named(it.id, it.name) },
             )
             SidebarTree.PhoneTreeTeam(
                 id = team.id,
@@ -248,6 +262,7 @@ class TeamsViewModel @Inject constructor(
         val appById = t.apps.associateBy { it.id }
         val sessionById = t.sessions.associateBy { it.id }
         val repoById = t.repositories.associateBy { it.repository.id }
+        val systemById = t.designSystems.associateBy { it.id }
         val pure = SidebarTree.phoneTreeRows(trees)
         fun resolve(row: SidebarTree.PhoneTreeRow) = TeamTreeRow(
             row = row,
@@ -257,6 +272,7 @@ class TeamsViewModel @Inject constructor(
                     SidebarTree.Kind.Agent.wire -> agentById[row.id]?.let { TeamTarget.Agent(it) }
                     SidebarTree.Kind.App.wire -> appById[row.id]?.let { TeamTarget.App(it) }
                     SidebarTree.Kind.Repository.wire -> repoById[row.id]
+                    SidebarTree.Kind.DesignSystem.wire -> systemById[row.id]?.let { TeamTarget.DesignSystem(it) }
                     SidebarTree.Kind.Session.wire -> sessionById[row.id]?.let { TeamTarget.Session(it, t.titles[it.id].orEmpty()) }
                     else -> null
                 },
@@ -442,6 +458,24 @@ class TeamsViewModel @Inject constructor(
         }
     }
 
+    /** #EXP-2773 New › Design system: design-system-pages.json `newMenu` NEW
+     *  (`designSystems.create {teamId}`, no name), then its editor. */
+    fun createDesignSystem(teamId: String, onCreated: (designSystemId: String) -> Unit) {
+        if (creating) return
+        val accountId = auth.activeAccountId.value ?: return
+        creating = true
+        viewModelScope.launch {
+            try {
+                onCreated(designSystemsApi.create(accountId, teamId))
+            } catch (t: Throwable) {
+                if (t is CancellationException) throw t
+                _failure.value = FailedAction("create", "the design system", trpcErrorMessage(t, "")) { createDesignSystem(teamId, onCreated) }
+            } finally {
+                creating = false
+            }
+        }
+    }
+
     /** The row's page on the web (Copy link); null = none. */
     fun link(row: TeamTreeRow): String? {
         val base = auth.instanceUrl.value ?: return null
@@ -449,6 +483,7 @@ class TeamsViewModel @Inject constructor(
             is TeamTarget.Board -> WebLinks.boardUrl(base, row.team.slug, target.board.slug)
             is TeamTarget.App -> WebLinks.appUrl(base, row.team.slug, target.app.slug)
             is TeamTarget.Session -> WebLinks.sessionUrl(base, row.team.slug, target.session.id)
+            is TeamTarget.DesignSystem -> WebLinks.designSystemUrl(base, row.team.slug, target.system.id)
             else -> null
         }
     }

@@ -148,6 +148,15 @@ async function recipeOpenTeamsRowMenu(page: Page): Promise<void> {
   await row.dispatchEvent(`contextmenu`, { bubbles: true, cancelable: true, clientX: 120, clientY: 200 })
 }
 
+/** #EXP-2773: a design system row of the Teams tab (under its team's apps),
+ *  scrolled into view and held: its menu. */
+async function recipeOpenTeamsDesignSystemMenu(page: Page): Promise<void> {
+  const row = page.locator(`[data-testid=sidebar-design-system-row] [data-menu-id]`).first()
+  await row.waitFor({ state: `attached`, timeout: 30_000 })
+  await row.scrollIntoViewIfNeeded()
+  await row.dispatchEvent(`contextmenu`, { bubbles: true, cancelable: true, clientX: 120, clientY: 200 })
+}
+
 /**
  * VAPP-122: the phone-width `app` view photographs the PREVIEW tab (the app
  * rendered through the host with its records), like the iOS and Android
@@ -1045,9 +1054,10 @@ async function recipeOpenSidebarTeamMenu(page: Page): Promise<void> {
   const next = page.getByRole(`menuitem`, { name: `New`, exact: true }).first()
   await next.waitFor({ timeout: 15_000 })
   await next.hover()
-  const chat = page.getByRole(`menuitem`, { name: `Chat`, exact: true }).first()
-  await chat.waitFor({ timeout: 15_000 })
-  await chat.hover()
+  // #EXP-2773: the New list's last row, Design system (every member).
+  const last = page.getByRole(`menuitem`, { name: `Design system`, exact: true }).first()
+  await last.waitFor({ timeout: 15_000 })
+  await last.hover()
 }
 
 /**
@@ -1076,6 +1086,8 @@ async function openSidebarRowMenu(page: Page, testId: string): Promise<void> {
 
 const recipeOpenSidebarDeviceMenu = (page: Page) => openSidebarRowMenu(page, `sidebar-device-row`)
 const recipeOpenSidebarBoardMenu = (page: Page) => openSidebarRowMenu(page, `sidebar-board-row`)
+// #EXP-2773: a design system row (under its team's apps) and its menu.
+const recipeOpenSidebarDesignSystemMenu = (page: Page) => openSidebarRowMenu(page, `sidebar-design-system-row`)
 
 // ---------------------------------------------------------------- actions
 // --------------------------------------------------------------- settings
@@ -1218,6 +1230,7 @@ export const KEEPS_POINTER: ReadonlySet<string> = new Set([`previewDeviceLimits`
 export const RECIPES: Record<string, Recipe> = {
   openOnboardingCreateTeam: recipeOpenOnboardingCreateTeam,
   openTeamsRowMenu: recipeOpenTeamsRowMenu,
+  openTeamsDesignSystemMenu: recipeOpenTeamsDesignSystemMenu,
   openAppPreviewTab: recipeOpenAppPreviewTab,
   openAppExport: recipeOpenAppExport,
   openAppImport: recipeOpenAppImport,
@@ -1246,6 +1259,7 @@ export const RECIPES: Record<string, Recipe> = {
   openNewTabMenu: recipeOpenNewTabMenu,
   openSidebarDeviceMenu: recipeOpenSidebarDeviceMenu,
   openSidebarBoardMenu: recipeOpenSidebarBoardMenu,
+  openSidebarDesignSystemMenu: recipeOpenSidebarDesignSystemMenu,
   openWidgetEditor: recipeOpenWidgetEditor,
   openGettingStarted: recipeOpenGettingStarted,
   openGettingStartedPhone: recipeOpenGettingStartedPhone,

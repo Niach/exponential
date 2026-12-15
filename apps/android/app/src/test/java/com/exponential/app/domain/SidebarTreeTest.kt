@@ -67,6 +67,9 @@ class SidebarTreeTest {
                 apps = case.list("apps").map { SidebarTree.Named(it.str("id")!!, it.str("name")!!) },
                 sessions = case.list("sessions").map { SidebarTree.SessionLike(it.str("id")!!, it.str("teamId")!!, it.str("parentId")) },
                 entries = entries(case.list("entries")),
+                designSystems = case["designSystems"]?.jsonArray?.map { it.jsonObject }.orEmpty().map {
+                    SidebarTree.Named(it.str("id")!!, it.str("name")!!)
+                },
             )
             assertEquals(case.str("name"), items(case.list("expected")), actual)
         }
@@ -124,6 +127,14 @@ class SidebarTreeTest {
     }
 
     @Test
+    fun `design system row replay (#EXP-2773)`() {
+        val row = fixture.getValue("designSystemRow").jsonObject
+        assertEquals(row.str("glyph"), SidebarTree.DESIGN_SYSTEM_GLYPH)
+        assertTrue(com.exponential.app.ui.icons.ExpIcons.byConcept(SidebarTree.DESIGN_SYSTEM_GLYPH) != null)
+        assertEquals("https://x.test/t/acme/settings/design-systems/y-1", WebLinks.designSystemUrl("https://x.test/", "acme", "y-1"))
+    }
+
+    @Test
     fun `phone empty replay`() {
         val cases = fixture.getValue("phone").jsonObject.list("empty")
         assertTrue(cases.isNotEmpty())
@@ -147,5 +158,6 @@ class SidebarTreeTest {
         assertEquals(copy.str("newTeam"), SidebarTree.Copy.NEW_TEAM)
         assertEquals(copy.str("joinTeam"), SidebarTree.Copy.JOIN_TEAM)
         assertEquals(copy.str("repository"), SidebarTree.Copy.REPOSITORY)
+        assertEquals(copy.str("designSystem"), SidebarTree.Copy.DESIGN_SYSTEM)
     }
 }

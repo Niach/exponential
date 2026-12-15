@@ -54,6 +54,8 @@ class TeamMenuActions(
     val onCopyCloneUrl: (TeamTreeRow) -> Unit = {},
     /** #EXP-2583: a board's Flow page. */
     val onOpenFlow: (boardId: String) -> Unit = {},
+    /** #EXP-2773: a design system's editor (its Edit). */
+    val onEditDesignSystem: (designSystemId: String) -> Unit = {},
 )
 
 /** One verb's row. */
@@ -106,7 +108,9 @@ internal fun teamRowMenu(
             "flow" -> entry { actions.onOpenFlow(id) }
             "compact" -> entry { SessionScreen.MenuEntry.Compact.send?.let { actions.onSendToAgent(id, it) } }
             "new-conversation" -> entry { SessionScreen.MenuEntry.NewConversation.send?.let { actions.onSendToAgent(id, it) } }
-            "edit" -> entry { actions.onEditApp(id, false) }
+            "edit" -> entry {
+                if (target is TeamTarget.DesignSystem) actions.onEditDesignSystem(id) else actions.onEditApp(id, false)
+            }
             "copy-link" -> entry { actions.onCopyLink(row) }
             "new-repo-chat" -> entry { actions.onNewRepoChat(teamId, id) }
             "pull-requests" -> entry { actions.onOpenRepository(teamId, id, RepoPage.TAB_PULLS) }

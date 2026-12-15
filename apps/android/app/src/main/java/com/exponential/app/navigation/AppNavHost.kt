@@ -842,6 +842,8 @@ private fun AuthenticatedNav(
                     navController.navigateDeepLink(agentRoute(AgentComposerSeed(teamId = teamId, repositoryId = id)))
                 },
                 onNewRepository = { teamId -> navController.navigate(Routes.newRepository(teamId)) },
+                onOpenDesignSystem = { id -> navController.navigate(Routes.designSystem(id)) },
+                onEditDesignSystem = { id -> navController.navigate(Routes.designSystemEditor(id)) },
                 onTeamSetup = { entry, from -> navController.navigate(Routes.teamSetup(entry, from)) },
                 chats = chatsVm,
                 viewModel = teamsVm,

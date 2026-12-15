@@ -1550,6 +1550,10 @@ interface DesignSystemDao {
     @Query("SELECT * FROM design_systems WHERE team_id = :teamId")
     fun observeByTeam(teamId: String): Flow<List<DesignSystemEntity>>
 
+    /** #EXP-2773: every team's systems (the Teams tab's items). */
+    @Query("SELECT * FROM design_systems")
+    fun observeAll(): Flow<List<DesignSystemEntity>>
+
     @Query("SELECT * FROM design_systems WHERE id = :id LIMIT 1")
     fun observeById(id: String): Flow<DesignSystemEntity?>
 

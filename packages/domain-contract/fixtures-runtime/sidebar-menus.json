@@ -263,6 +263,20 @@
       ],
       "danger": []
     },
+    "design-system": {
+      "open": [
+        "open"
+      ],
+      "kind": [
+        "edit"
+      ],
+      "arrange": [
+        "copy-link",
+        "move"
+      ],
+      "settings": [],
+      "danger": []
+    },
     "agent": {
       "open": [
         "open",
@@ -330,7 +344,8 @@
     "agent",
     "app",
     "board",
-    "repository"
+    "repository",
+    "design-system"
   ],
   "newOwnerOnly": [
     "agent",
@@ -343,14 +358,16 @@
     "agent": "Agent",
     "app": "App",
     "board": "Board",
-    "repository": "Repository"
+    "repository": "Repository",
+    "design-system": "Design system"
   },
   "newIcons": {
     "session": "action-chat",
     "agent": "settings-agents",
     "app": "nav-apps",
     "board": "nav-boards",
-    "repository": "action-repository"
+    "repository": "action-repository",
+    "design-system": "settings-design-systems"
   },
   "tabs": {
     "pages": [

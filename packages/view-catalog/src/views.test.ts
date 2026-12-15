@@ -120,6 +120,8 @@ const PINNED_RECIPES = [
   `openNewTabMenu`,
   `openSidebarDeviceMenu`,
   `openSidebarBoardMenu`,
+  `openSidebarDesignSystemMenu`,
+  `openTeamsDesignSystemMenu`,
 ]
 
 // ---------------------------------------------------------------- 1. shape
