@@ -81,18 +81,20 @@ public struct DecisionCardHeader: View {
                 } else {
                     DecisionStatusDot()
                 }
-                Text(caption)
-                    .font(.expCaption)
-                    .foregroundStyle(DesignTokens.Palette.mutedForeground)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                    .accessibilityAddTraits(.isHeader)
-                if let list {
-                    Text("\(DecisionCard.Copy.separator)\(list.age)")
-                        .font(.expCaption)
-                        .foregroundStyle(DesignTokens.Palette.mutedForeground)
-                        .fixedSize()
+                // The list's age follows the caption flush and never
+                // truncates (the caption does).
+                HStack(spacing: 0) {
+                    Text(caption)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .accessibilityAddTraits(.isHeader)
+                    if let list {
+                        Text("\(DecisionCard.Copy.separator)\(list.age)")
+                            .fixedSize()
+                    }
                 }
+                .font(.expCaption)
+                .foregroundStyle(DesignTokens.Palette.mutedForeground)
                 Spacer(minLength: 0)
                 if let counter {
                     Text(counter)
