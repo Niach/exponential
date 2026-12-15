@@ -61,6 +61,9 @@ class PromptSettingsViewModel @Inject constructor(
     /** #EXP-2782: the account this screen shows: its route's, else the default. */
     private val screenAccountId: kotlinx.coroutines.flow.StateFlow<String?> =
         com.exponential.app.data.auth.screenAccountId(auth, savedStateHandle)
+    /** #EXP-2782: the viewer's userId on this screen's server. */
+    private val screenUserId: kotlinx.coroutines.flow.StateFlow<String?> =
+        com.exponential.app.data.auth.screenUserId(auth, screenAccountId)
 
 
     /** The page's prompt (`settings/prompt/{promptId}`); null = the list or `New prompt`. */
@@ -95,7 +98,7 @@ class PromptSettingsViewModel @Inject constructor(
         .flatMapLatest { (db, team) ->
             if (db == null || team == null) flowOf(emptyList()) else db.teamMemberDao().observeByTeam(team)
         }
-        .combine(auth.userId) { members, userId ->
+        .combine(screenUserId) { members, userId ->
             userId != null && members.firstOrNull { it.userId == userId }?.role == DomainContract.teamRoleOwner
         }
         .flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)

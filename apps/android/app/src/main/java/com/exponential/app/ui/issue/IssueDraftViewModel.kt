@@ -158,6 +158,12 @@ class IssueDraftViewModel @Inject constructor(
     /** #EXP-2782: the account this screen shows: its route's, else the default. */
     private val screenAccountId: kotlinx.coroutines.flow.StateFlow<String?> =
         com.exponential.app.data.auth.screenAccountId(auth, savedStateHandle)
+    /** #EXP-2782: the viewer's userId on this screen's server. */
+    private val screenUserId: kotlinx.coroutines.flow.StateFlow<String?> =
+        com.exponential.app.data.auth.screenUserId(auth, screenAccountId)
+    /** #EXP-2782: the viewer's isAdmin on this screen's server. */
+    private val screenIsAdmin: kotlinx.coroutines.flow.StateFlow<Boolean> =
+        com.exponential.app.data.auth.screenIsAdmin(auth, screenAccountId)
 
 
     private val draftIdArg: String? = savedStateHandle.get<String>("draftId")?.takeIf { it.isNotBlank() }
@@ -275,7 +281,7 @@ class IssueDraftViewModel @Inject constructor(
 
     private suspend fun resolveScope(db: ExponentialDatabase, cues: ScopePicker.Cues): ScopePicker.Default? {
         val account = screenAccountId.value ?: return null
-        return scopes.resolve(db, account, auth.userId.value, ScopePicker.Mode.TEAM_BOARD, surface, cues = cues)
+        return scopes.resolve(db, account, screenUserId.value, ScopePicker.Mode.TEAM_BOARD, surface, cues = cues)
     }
 
     /** #EXP-2275 (scope-picker.json LIVE CUES): what is written moves the board
@@ -335,7 +341,7 @@ class IssueDraftViewModel @Inject constructor(
     /** S-3: the assignee picker's agents: another member's Assistant is never
      *  one (`visibleAgent`); an assignment to it still reads off [teamAgents]. */
     val assignableAgents: StateFlow<List<com.exponential.app.data.db.AgentDefinitionEntity>> =
-        combine(teamAgents, auth.userId) { rows, me ->
+        combine(teamAgents, screenUserId) { rows, me ->
             rows.filter { com.exponential.app.domain.AgentSettings.Assistant.visibleAgent(it.role, it.ownerId, me) }
         }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
@@ -347,8 +353,8 @@ class IssueDraftViewModel @Inject constructor(
     val permissions: StateFlow<TeamPermissions> = combine(
         teamQuery(null) { db, team -> db.teamDao().observeById(team) },
         members,
-        auth.userId,
-        auth.isAdmin,
+        screenUserId,
+        screenIsAdmin,
     ) { team, rows, userId, isAdmin ->
         TeamPermissions.resolve(
             team = team,

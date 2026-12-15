@@ -76,7 +76,7 @@ import com.exponential.app.domain.TreeGuides
 import com.exponential.app.navigation.TeamsTab
 import com.exponential.app.ui.apps.AppGlyph
 import com.exponential.app.ui.chat.AgentGlyph
-import com.exponential.app.ui.chats.ChatsViewModel
+import com.exponential.app.ui.chats.ChatsModel
 import com.exponential.app.ui.components.AgentRunMark
 import com.exponential.app.ui.components.BoardIcon
 import com.exponential.app.ui.components.BottomBarInset
@@ -154,7 +154,7 @@ fun TeamsScreen(
     onEditDesignSystem: (designSystemId: String) -> Unit = {},
     /** #EXP-2277: the team setup flow (New team, from = copy-from source; Join a team). */
     onTeamSetup: (entry: com.exponential.app.domain.TeamSetup.Entry, from: String?) -> Unit = { _, _ -> },
-    chats: ChatsViewModel,
+    chats: ChatsModel,
     viewModel: TeamsViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()

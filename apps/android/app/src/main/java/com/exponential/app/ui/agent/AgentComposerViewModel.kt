@@ -273,10 +273,13 @@ class AgentComposerViewModel @Inject constructor(
     /** #EXP-2782: the account this screen shows: its route's, else the default. */
     private val screenAccountId: kotlinx.coroutines.flow.StateFlow<String?> =
         com.exponential.app.data.auth.screenAccountId(auth, savedStateHandle)
+    /** #EXP-2782: the viewer's userId on this screen's server. */
+    private val screenUserId: kotlinx.coroutines.flow.StateFlow<String?> =
+        com.exponential.app.data.auth.screenUserId(auth, screenAccountId)
 
 
     /** S-3: the viewer (the agent row's `me`). */
-    val me: StateFlow<String?> get() = auth.userId
+    val me: StateFlow<String?> get() = screenUserId
 
     /** S-3: the composer home calls `agents.ensureAssistant` on mount. */
     fun ensureAssistant() {
@@ -340,7 +343,7 @@ class AgentComposerViewModel @Inject constructor(
         val account = screenAccountId.value ?: return null
         val route = scopeRoute.first()
         return scopes.resolve(
-            db, account, auth.userId.value, ScopePicker.Mode.TEAM, ScopeSurface.Chat,
+            db, account, screenUserId.value, ScopePicker.Mode.TEAM, ScopeSurface.Chat,
             context = ScopePicker.Context(teamId = route),
             cues = cues,
         ).let { if (it.teamId == null && route != null) it.copy(teamId = route, reason = "context") else it }
@@ -404,7 +407,7 @@ class AgentComposerViewModel @Inject constructor(
     /** #EXP-2094: whether the agent row picks the viewer's OWN Assistant
      *  (role assistant, owner = me). */
     private val toMyAssistant: Flow<Boolean> =
-        combine(_recipient, auth.userId, ::Pair).flatMapLatest { (agentId, me) ->
+        combine(_recipient, screenUserId, ::Pair).flatMapLatest { (agentId, me) ->
             if (agentId == null) {
                 flowOf(false)
             } else {
@@ -466,7 +469,7 @@ class AgentComposerViewModel @Inject constructor(
     // never-resolving placeholder (the composer sat on "CLI default" with a
     // disabled submit forever).
     init {
-        steerLaunch.attach(viewModelScope, teamId)
+        steerLaunch.attach(viewModelScope, teamId, screenAccountId)
     }
 
     /**
@@ -525,7 +528,7 @@ class AgentComposerViewModel @Inject constructor(
 
     // ── Home (EXP-1253, composer-home.json) ─────────────────────────────────
     /** The caller's user-row name: the greeting's `{name}` (null = none synced). */
-    val userName: StateFlow<String?> = combine(dbFlow, auth.userId) { db, userId -> db to userId }
+    val userName: StateFlow<String?> = combine(dbFlow, screenUserId) { db, userId -> db to userId }
         .flatMapLatest { (db, userId) ->
             if (db == null || userId == null) flowOf(null) else db.userDao().observeById(userId).map { it?.name }
         }
@@ -1318,7 +1321,7 @@ class AgentComposerViewModel @Inject constructor(
                 dbFlow.scopedQuery<com.exponential.app.data.db.AgentDefinitionEntity?>(null) { it.agentDefinitionDao().observeById(id) }
             }
         }
-    private val agentComputerUsePick = agentComputerUseFlows(dbFlow, recipientAgent, auth.userId).let { (offered, seed) ->
+    private val agentComputerUsePick = agentComputerUseFlows(dbFlow, recipientAgent, screenUserId).let { (offered, seed) ->
         AgentComputerUsePick(viewModelScope, offered.flowOn(Dispatchers.Default), seed.flowOn(Dispatchers.Default), _recipient)
     }
     val agentComputerUseOffered: StateFlow<Boolean> = agentComputerUsePick.offered
@@ -1487,7 +1490,7 @@ class AgentComposerViewModel @Inject constructor(
         val images = _images.value
         val subject = _subject.value
         val sentDraft = draftBinding.bound
-        val me = auth.userId.value
+        val me = screenUserId.value
         val computerUse = agentComputerUsePick.sendKey()
         // #EXP-2696: the Assistant tab's model pick rides the turn.
         val agentModel = _agentModel.value?.takeIf { it.isNotEmpty() }
@@ -1540,7 +1543,7 @@ class AgentComposerViewModel @Inject constructor(
             com.exponential.app.data.composer.ComposerDraftWriter.StateWrite(newState().toJson(), newHasContent(text))
         }
         viewModelScope.launch {
-            combine(screenAccountId, auth.userId, homeTeamId) { account, me, team -> Triple(account, me, team) }
+            combine(screenAccountId, screenUserId, homeTeamId) { account, me, team -> Triple(account, me, team) }
                 .collect { (account, me, team) ->
                     val target = me?.let { com.exponential.app.domain.ComposerDraft.Target(com.exponential.app.domain.ComposerDraft.Kind.New, it) }
                     // Read the synced row ONCE, before the binding follows it.

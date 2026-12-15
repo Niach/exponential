@@ -89,6 +89,9 @@ class DeviceModelsViewModel @Inject constructor(
     /** #EXP-2782: the account this screen shows: its route's, else the default. */
     private val screenAccountId: kotlinx.coroutines.flow.StateFlow<String?> =
         com.exponential.app.data.auth.screenAccountId(auth, screenHandle)
+    /** #EXP-2782: the viewer's userId on this screen's server. */
+    private val screenUserId: kotlinx.coroutines.flow.StateFlow<String?> =
+        com.exponential.app.data.auth.screenUserId(auth, screenAccountId)
 
 
     private val _failure = MutableStateFlow<FailedAction?>(null)
@@ -97,7 +100,7 @@ class DeviceModelsViewModel @Inject constructor(
 
     /** The viewer's own devices (the peers' source). */
     val ownDevices: StateFlow<List<SteerDevice>> =
-        steerDeviceFlow(accountDatabaseFlow(screenAccountId, holder), flowOf(null), auth.userId, allTeams = true)
+        steerDeviceFlow(accountDatabaseFlow(screenAccountId, holder), flowOf(null), screenUserId, allTeams = true)
             .map { list -> list.orEmpty().filter { it.isMine } }
             .flowOn(Dispatchers.Default)
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())

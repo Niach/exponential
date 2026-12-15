@@ -171,8 +171,11 @@ fun rememberAppLinkHandler(teamId: String? = null, chatTeamIds: List<String>? = 
     if (androidx.compose.ui.platform.LocalInspectionMode.current) return null
     val context = LocalContext.current
     val entryPoint = remember(context) { appLinksEntryPoint(context) }
-    val instanceUrl by entryPoint.authRepository().instanceUrl.collectAsStateWithLifecycle()
-    val accountId by entryPoint.authRepository().defaultAccountId.collectAsStateWithLifecycle()
+    // #EXP-2782: the screen's own server (no active account), else the default.
+    val defaultAccountId by entryPoint.authRepository().defaultAccountId.collectAsStateWithLifecycle()
+    val accountId = com.exponential.app.data.auth.LocalScreenAccount.current ?: defaultAccountId
+    val accounts by entryPoint.authRepository().accounts.collectAsStateWithLifecycle()
+    val instanceUrl = accounts.firstOrNull { it.id == accountId }?.instanceUrl
     val firstTeamId by produceState<String?>(null, accountId) {
         val account = accountId ?: return@produceState
         runCatching {
@@ -225,7 +228,9 @@ fun rememberAppLinkHandler(teamId: String? = null, chatTeamIds: List<String>? = 
 fun rememberIssueTextLinks(teamId: String?, teamSlug: String?): (String) -> List<TextLinkSegment>? {
     val context = LocalContext.current
     val entryPoint = remember(context) { appLinksEntryPoint(context) }
-    val accountId by entryPoint.authRepository().defaultAccountId.collectAsStateWithLifecycle()
+    // #EXP-2782: the screen's own server (no active account), else the default.
+    val defaultAccountId by entryPoint.authRepository().defaultAccountId.collectAsStateWithLifecycle()
+    val accountId = com.exponential.app.data.auth.LocalScreenAccount.current ?: defaultAccountId
     val known by produceState(emptySet<String>(), accountId, teamId) {
         val account = accountId
         value = emptySet()
@@ -251,7 +256,9 @@ fun rememberChatIssueTextLinks(teamIds: List<String>): (String) -> List<TextLink
     if (androidx.compose.ui.platform.LocalInspectionMode.current) return { null }
     val context = LocalContext.current
     val entryPoint = remember(context) { appLinksEntryPoint(context) }
-    val accountId by entryPoint.authRepository().defaultAccountId.collectAsStateWithLifecycle()
+    // #EXP-2782: the screen's own server (no active account), else the default.
+    val defaultAccountId by entryPoint.authRepository().defaultAccountId.collectAsStateWithLifecycle()
+    val accountId = com.exponential.app.data.auth.LocalScreenAccount.current ?: defaultAccountId
     val known by produceState(emptyMap<String, String>(), accountId, teamIds) {
         val account = accountId
         value = emptyMap()

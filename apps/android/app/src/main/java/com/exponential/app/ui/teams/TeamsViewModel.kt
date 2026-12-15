@@ -144,6 +144,12 @@ class TeamsViewModel @Inject constructor(
     /** #EXP-2782: the account this screen shows: its route's, else the default. */
     private val screenAccountId: kotlinx.coroutines.flow.StateFlow<String?> =
         com.exponential.app.data.auth.screenAccountId(auth, screenHandle)
+    /** #EXP-2782: the viewer's userId on this screen's server. */
+    private val screenUserId: kotlinx.coroutines.flow.StateFlow<String?> =
+        com.exponential.app.data.auth.screenUserId(auth, screenAccountId)
+    /** #EXP-2782: the viewer's instanceUrl on this screen's server. */
+    private val screenInstanceUrl: kotlinx.coroutines.flow.StateFlow<String?> =
+        com.exponential.app.data.auth.screenInstanceUrl(auth, screenAccountId)
 
     private val dbFlow = accountDatabaseFlow(screenAccountId, holder)
 
@@ -230,7 +236,7 @@ class TeamsViewModel @Inject constructor(
 
     private val editing = MutableStateFlow<String?>(null)
 
-    private val local = combine(store.openFlags, editing, ownedTeamIdsFlow(dbFlow, auth.userId), ::Triple)
+    private val local = combine(store.openFlags, editing, ownedTeamIdsFlow(dbFlow, screenUserId), ::Triple)
 
     val state: StateFlow<TeamsState> = combine(groups, store.teamEntries, targets, local) { g, layouts, t, (flags, editingId, owned) ->
         val boards = t.boards.groupBy { it.teamId }
@@ -478,7 +484,7 @@ class TeamsViewModel @Inject constructor(
 
     /** The row's page on the web (Copy link); null = none. */
     fun link(row: TeamTreeRow): String? {
-        val base = auth.instanceUrl.value ?: return null
+        val base = screenInstanceUrl.value ?: return null
         return when (val target = row.target) {
             is TeamTarget.Board -> WebLinks.boardUrl(base, row.team.slug, target.board.slug)
             is TeamTarget.App -> WebLinks.appUrl(base, row.team.slug, target.app.slug)

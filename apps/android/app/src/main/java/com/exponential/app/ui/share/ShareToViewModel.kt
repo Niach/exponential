@@ -28,6 +28,9 @@ class ShareToViewModel @Inject constructor(
     /** #EXP-2782: the account this screen shows: its route's, else the default. */
     private val screenAccountId: kotlinx.coroutines.flow.StateFlow<String?> =
         com.exponential.app.data.auth.screenAccountId(auth, screenHandle)
+    /** #EXP-2782: the viewer's userId on this screen's server. */
+    private val screenUserId: kotlinx.coroutines.flow.StateFlow<String?> =
+        com.exponential.app.data.auth.screenUserId(auth, screenAccountId)
 
     private val dbFlow = accountDatabaseFlow(screenAccountId, holder)
 
@@ -35,7 +38,7 @@ class ShareToViewModel @Inject constructor(
      *  in `orderedAgents` order (the Assistant first), the composer's row. */
     val shareTo: StateFlow<ShareToState> = combine(
         dbFlow.scopedQuery(emptyList()) { it.agentDefinitionDao().observeAll() },
-        auth.userId,
+        screenUserId,
     ) { agents, me ->
         val listed = SessionTree.listAgents(agents.map(SessionTree::agentDefinition), emptyList(), teamId = null, me = me)
         ShareToState(composerAgentRowState(listed, me, null).agents)

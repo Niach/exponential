@@ -56,6 +56,12 @@ class GettingStartedViewModel @Inject constructor(
     /** #EXP-2782: the account this screen shows: its route's, else the default. */
     private val screenAccountId: kotlinx.coroutines.flow.StateFlow<String?> =
         com.exponential.app.data.auth.screenAccountId(auth, savedStateHandle)
+    /** #EXP-2782: the viewer's userId on this screen's server. */
+    private val screenUserId: kotlinx.coroutines.flow.StateFlow<String?> =
+        com.exponential.app.data.auth.screenUserId(auth, screenAccountId)
+    /** #EXP-2782: the viewer's instanceUrl on this screen's server. */
+    private val screenInstanceUrl: kotlinx.coroutines.flow.StateFlow<String?> =
+        com.exponential.app.data.auth.screenInstanceUrl(auth, screenAccountId)
 
 
     private val dbFlow = accountDatabaseFlow(screenAccountId, holder)
@@ -92,7 +98,7 @@ class GettingStartedViewModel @Inject constructor(
      *  caller may see, but `shared_team_ids` puts teammates' servers in it too. */
     private val ownDevices = combine(
         allDevices,
-        auth.userId,
+        screenUserId,
     ) { devices, userId ->
         if (userId == null) emptyList() else devices.listed().filter { it.userId == userId }
     }
@@ -125,7 +131,7 @@ class GettingStartedViewModel @Inject constructor(
      * team — the same resolution `TeamPermissions` performs, off the same
      * member rows.
      */
-    private val isOwner = combine(members, auth.userId) { rows, userId ->
+    private val isOwner = combine(members, screenUserId) { rows, userId ->
         userId != null && rows.firstOrNull { it.userId == userId }?.role == "owner"
     }
 
@@ -251,7 +257,7 @@ class GettingStartedViewModel @Inject constructor(
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     /** The `EXP_INSTANCE` the server install one-liner points at. */
-    val instanceOrigin: StateFlow<String?> = auth.instanceUrl
+    val instanceOrigin: StateFlow<String?> = screenInstanceUrl
         .map { it?.trimEnd('/') }
         .flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 

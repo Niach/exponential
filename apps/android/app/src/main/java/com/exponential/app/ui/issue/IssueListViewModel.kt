@@ -129,6 +129,12 @@ class IssueListViewModel @Inject constructor(
     /** #EXP-2782: the account this screen shows: its route's, else the default. */
     private val screenAccountId: kotlinx.coroutines.flow.StateFlow<String?> =
         com.exponential.app.data.auth.screenAccountId(auth, savedStateHandle)
+    /** #EXP-2782: the viewer's userId on this screen's server. */
+    private val screenUserId: kotlinx.coroutines.flow.StateFlow<String?> =
+        com.exponential.app.data.auth.screenUserId(auth, screenAccountId)
+    /** #EXP-2782: the viewer's isAdmin on this screen's server. */
+    private val screenIsAdmin: kotlinx.coroutines.flow.StateFlow<Boolean> =
+        com.exponential.app.data.auth.screenIsAdmin(auth, screenAccountId)
 
 
     // The pushed mount (`board/{boardId}`) seeds the
@@ -225,7 +231,7 @@ class IssueListViewModel @Inject constructor(
     /** S-3: the assignee picker's agents: another member's Assistant is never
      *  one (`visibleAgent`); an assignment to it still reads off [teamAgents]. */
     val assignableAgents: StateFlow<List<com.exponential.app.data.db.AgentDefinitionEntity>> =
-        combine(teamAgents, auth.userId) { rows, me ->
+        combine(teamAgents, screenUserId) { rows, me ->
             rows.filter { com.exponential.app.domain.AgentSettings.Assistant.visibleAgent(it.role, it.ownerId, me) }
         }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
@@ -240,8 +246,8 @@ class IssueListViewModel @Inject constructor(
     val permissions: StateFlow<TeamPermissions> = combine(
         teamForBoard,
         membersForTeam,
-        auth.userId,
-        auth.isAdmin,
+        screenUserId,
+        screenIsAdmin,
     ) { team, members, userId, isAdmin ->
         TeamPermissions.resolve(
             team = team,
@@ -452,7 +458,7 @@ class IssueListViewModel @Inject constructor(
     // — ONLINE only, because the selection bar reads an empty list as "no
     // desktop online". null until ensureSteerLoaded resolves the relay.
     val devices: StateFlow<List<SteerDevice>?> = combine(
-        steerDeviceFlow(dbFlow, _board.map { it?.teamId }.distinctUntilChanged(), auth.userId),
+        steerDeviceFlow(dbFlow, _board.map { it?.teamId }.distinctUntilChanged(), screenUserId),
         _steerEnabled,
     ) { devices, enabled -> onlineStartTargets(devices, enabled) }
         .flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)

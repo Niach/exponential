@@ -195,6 +195,9 @@ class AgentSessionViewModel @AssistedInject constructor(
     /** #EXP-2782: the account this screen shows: its route's, else the default. */
     private val screenAccountId: kotlinx.coroutines.flow.StateFlow<String?> =
         com.exponential.app.data.auth.screenAccountId(auth, screenHandle)
+    /** #EXP-2782: the viewer's userId on this screen's server. */
+    private val screenUserId: kotlinx.coroutines.flow.StateFlow<String?> =
+        com.exponential.app.data.auth.screenUserId(auth, screenAccountId)
 
 
     @AssistedFactory
@@ -358,7 +361,7 @@ class AgentSessionViewModel @AssistedInject constructor(
     private val hostSteerDevice: StateFlow<SteerDevice?> = combine(
         hostDeviceRow,
         DeviceLiveness.ticker(),
-        auth.userId,
+        screenUserId,
     ) { device, now, userId ->
         device?.toSteerDevice(now, userId)
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
@@ -441,9 +444,9 @@ class AgentSessionViewModel @AssistedInject constructor(
         session,
         hostDeviceRow,
         hostSteerDevice,
-        // `auth.userId` rather than [currentUserId]: the same flow, declared
+        // `screenUserId` rather than [currentUserId]: the same flow, declared
         // below this one.
-        auth.userId,
+        screenUserId,
     ) { row, device, steerDevice, userId ->
         if (row == null) return@combine SessionAccountSwitchState()
         // #EXP-2746: a phone's local agent has no login: nothing to switch
@@ -477,8 +480,8 @@ class AgentSessionViewModel @AssistedInject constructor(
         session,
         // #EXP-2079: the Assistant's conversation lists its member's OWN
         // machines (its personal team is shared with no device).
-        steerDeviceFlow(dbFlow, com.exponential.app.ui.steer.sessionDeviceTeamFlow(dbFlow, session, auth.userId), auth.userId),
-        auth.userId,
+        steerDeviceFlow(dbFlow, com.exponential.app.ui.steer.sessionDeviceTeamFlow(dbFlow, session, screenUserId), screenUserId),
+        screenUserId,
         // #EXP-1541: a session under this row (the queued-root exception needs none).
         session.map { it?.id }.distinctUntilChanged().flatMapLatest { id ->
             if (id == null) {
@@ -663,11 +666,11 @@ class AgentSessionViewModel @AssistedInject constructor(
         .map { rows -> AttachmentDims.fromRows(rows) }
         .flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AttachmentDims.Empty)
 
-    val currentUserId: StateFlow<String?> = auth.userId
+    val currentUserId: StateFlow<String?> = screenUserId
 
     /** #FEED-239: the viewer's own synced user row (the own bubbles' avatar). */
     @OptIn(ExperimentalCoroutinesApi::class)
-    val viewer: StateFlow<UserEntity?> = combine(chatTeamIds, auth.userId) { teams, me -> teams to me }
+    val viewer: StateFlow<UserEntity?> = combine(chatTeamIds, screenUserId) { teams, me -> teams to me }
         .flatMapLatest { (teamIds, me) ->
             if (teamIds.isEmpty() || me == null) {
                 flowOf(null)
@@ -1207,7 +1210,7 @@ class AgentSessionViewModel @AssistedInject constructor(
      */
     @OptIn(ExperimentalCoroutinesApi::class)
     val ownTail: StateFlow<List<com.exponential.app.domain.MessageDelivery.Bubble>> = combine(
-        auth.userId.flatMapLatest { me ->
+        screenUserId.flatMapLatest { me ->
             if (me == null) {
                 kotlinx.coroutines.flow.flowOf(emptyList())
             } else {
@@ -1215,7 +1218,7 @@ class AgentSessionViewModel @AssistedInject constructor(
             }
         },
         dbFlow.scopedQuery(emptyList<com.exponential.app.data.db.OutboxEntity>()) { it.outboxDao().observeBySession(codingSessionId) },
-        auth.userId,
+        screenUserId,
         // HANDOFF's echoes: the transcript's person rows of the main lane.
         feedEchoes,
     ) { rows, entries, me, (feedEmpty, echoes) ->
@@ -1267,7 +1270,7 @@ class AgentSessionViewModel @AssistedInject constructor(
     @OptIn(ExperimentalCoroutinesApi::class)
     val teammateTail: StateFlow<List<com.exponential.app.domain.MessageDelivery.Bubble>> = combine(
         dbFlow.scopedQuery(emptyList<MessageEntity>()) { it.messageDao().observeQueued(codingSessionId) },
-        auth.userId,
+        screenUserId,
     ) { rows, me -> teammatePending(rows, me) }
         .distinctUntilChanged()
         .flowOn(kotlinx.coroutines.Dispatchers.Default)

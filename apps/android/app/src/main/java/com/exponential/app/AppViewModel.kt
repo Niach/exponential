@@ -35,6 +35,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
@@ -162,23 +163,27 @@ class AppViewModel @Inject constructor(
         ).retryLabel
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(0), com.exponential.app.data.electric.SYNC_RETRY_LABEL)
 
-    // Unread notifications of every team on the active account — the inbox
-    // circle's count, exactly the inbox page's rows. Re-scopes reactively on
-    // an account switch.
+    // #EXP-2782: unread notifications of every team on EVERY signed-in
+    // server (no active account): the inbox circle's count, exactly the
+    // inbox page's rows.
     @OptIn(ExperimentalCoroutinesApi::class)
-    val unreadCount: StateFlow<Int> = combine(
-        accountDatabaseFlow(auth.defaultAccountId, databaseHolder),
-        auth.defaultAccountId,
-        auth.accounts,
-    ) { db, activeId, accounts ->
-        db to accounts.firstOrNull { it.id == activeId }?.userId
-    }.flatMapLatest { (db, userId) ->
-        if (db == null || userId == null) flowOf(0)
-        else combine(
-            db.notificationDao().observeByUser(userId),
-            db.issueDao().observeAll(),
-        ) { notifications, issues -> inboxUnread(notifications, issues) }
-    }.distinctUntilChanged()
+    val unreadCount: StateFlow<Int> = auth.accounts
+        .map { accounts -> accounts.filter { it.token != null && it.userId != null }.map { it.id to it.userId!! } }
+        .distinctUntilChanged()
+        .flatMapLatest { signedIn ->
+            if (signedIn.isEmpty()) {
+                flowOf(0)
+            } else {
+                combine(
+                    signedIn.map { (accountId, userId) ->
+                        val db = databaseHolder.database(forAccountId = accountId)
+                        combine(db.notificationDao().observeByUser(userId), db.issueDao().observeAll()) { notifications, issues ->
+                            inboxUnread(notifications, issues)
+                        }.catch { e -> if (com.exponential.app.data.db.isClosedDatabase(db, e)) emit(0) else throw e }
+                    },
+                ) { counts -> counts.sum() }
+            }
+        }.distinctUntilChanged()
         .flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, 0)
 
     // The board the My issues widget opens: the last-used one, else the first

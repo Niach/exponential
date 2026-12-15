@@ -170,7 +170,9 @@ internal fun rememberInlineRefWorld(
     }
     val context = LocalContext.current
     val entryPoint = remember(context) { runCatching { appLinksEntryPointOf(context) }.getOrNull() }
-    val accountId by (entryPoint?.authRepository()?.defaultAccountId ?: MutableStateFlow(null)).collectAsState()
+    val defaultAccountId by (entryPoint?.authRepository()?.defaultAccountId ?: MutableStateFlow(null)).collectAsState()
+    // #EXP-2782: the screen's own server (no active account), else the default.
+    val accountId = com.exponential.app.data.auth.LocalScreenAccount.current ?: defaultAccountId
     // Repaint when a read lands.
     val tick by InlineRefMemo.tick.collectAsState()
     val account = accountId

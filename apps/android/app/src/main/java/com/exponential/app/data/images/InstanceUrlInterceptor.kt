@@ -50,6 +50,17 @@ class InstanceUrlInterceptor(private val auth: AuthRepository) : Interceptor {
                 return chain.withRequest(buildRequest(request, absolute, freshToken)).proceed()
             }
         }
+        // #EXP-2782: no active account. A relative attachment path names no
+        // server: the default's did not serve it, so the other signed-in
+        // servers' are tried (an attachment id is a uuid, one server has it).
+        if (result is ErrorResult && data is String && data.startsWith("/")) {
+            for (other in auth.accounts.value) {
+                val base = other.instanceUrl.trimEnd('/')
+                if (other.token == null || base == activeBase) continue
+                val retry = chain.withRequest(buildRequest(request, "$base$data", other.token)).proceed()
+                if (retry !is ErrorResult) return retry
+            }
+        }
         return result
     }
 

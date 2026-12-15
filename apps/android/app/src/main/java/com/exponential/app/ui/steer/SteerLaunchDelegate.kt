@@ -44,8 +44,10 @@ class SessionSender @Inject constructor(
     private val auth: AuthRepository,
     private val sessionsApi: SessionsApi,
 ) {
-    suspend fun send(input: SessionsSendInput): SessionsSendResult {
-        val accountId = auth.defaultAccountId.value ?: error("No active account")
+    /** #EXP-2782: [account] = the server the send goes to (its screen's);
+     *  null = the default. */
+    suspend fun send(input: SessionsSendInput, account: String? = null): SessionsSendResult {
+        val accountId = account ?: auth.defaultAccountId.value ?: error("No signed-in account")
         return sessionsApi.send(accountId, input)
     }
 }
@@ -62,10 +64,12 @@ class SteerLaunchDelegate @Inject constructor(
     private val auth: AuthRepository,
     private val steerApi: SteerApi,
     private val sender: SessionSender,
-    holder: DatabaseHolder,
+    private val holder: DatabaseHolder,
 ) {
 
-    private val dbFlow = accountDatabaseFlow(auth, holder)
+    /** #EXP-2782: the host screen's account ([attach]); the default until then. */
+    private var account: StateFlow<String?> = auth.defaultAccountId
+    private var dbFlow = accountDatabaseFlow(account, holder)
     private var teamIdFlow: Flow<String?> = com.exponential.app.data.firstTeamIdFlow(dbFlow)
 
     private val _enabled = MutableStateFlow<Boolean?>(null)
@@ -111,9 +115,16 @@ class SteerLaunchDelegate @Inject constructor(
         scope: CoroutineScope,
         /** EXP-1186: the host's team (default: the first member team). */
         teamId: Flow<String?>? = null,
+        /** #EXP-2782: the host screen's account (no active account). */
+        account: StateFlow<String?>? = null,
     ) {
         if (this.scope != null) return
         this.scope = scope
+        if (account != null) {
+            this.account = account
+            dbFlow = accountDatabaseFlow(account, holder)
+            teamIdFlow = com.exponential.app.data.firstTeamIdFlow(dbFlow)
+        }
         if (teamId != null) teamIdFlow = teamId
         _startCandidates = combine(
             dbFlow.scopedQuery(emptyList()) { it.issueDao().observeAll() },
@@ -146,7 +157,7 @@ class SteerLaunchDelegate @Inject constructor(
             }
         }.flowOn(Dispatchers.Default).stateIn(scope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-        val registryFlow = steerDeviceFlow(dbFlow, teamIdFlow, auth.userId)
+        val registryFlow = steerDeviceFlow(dbFlow, teamIdFlow, com.exponential.app.data.auth.screenUserId(auth, this.account))
             .flowOn(Dispatchers.Default).stateIn(scope, SharingStarted.WhileSubscribed(5_000), null)
         _registry = registryFlow
         _devices = combine(registryFlow, _enabled) { devices, enabled ->
@@ -157,7 +168,7 @@ class SteerLaunchDelegate @Inject constructor(
         // per INSTANCE).
         scope.launch {
             var configuredAccountId: String? = null
-            auth.defaultAccountId.collectLatest { accountId ->
+            this@SteerLaunchDelegate.account.collectLatest { accountId ->
                 _runState.value = ActionRunState.Idle
                 if (accountId == null) {
                     configuredAccountId = null
@@ -191,7 +202,7 @@ class SteerLaunchDelegate @Inject constructor(
     suspend fun send(input: SessionsSendInput, deviceLabel: String = ""): String? {
         _runState.value = ActionRunState.Sending
         return try {
-            val result = sender.send(input)
+            val result = sender.send(input, account.value)
             _runState.value = if (deviceLabel.isNotBlank()) ActionRunState.Sent(deviceLabel) else ActionRunState.Idle
             _startedSessionId.value = result.sessionId
             result.sessionId

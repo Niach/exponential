@@ -153,6 +153,9 @@ class SearchViewModel @Inject constructor(
     /** #EXP-2782: the account this screen shows: its route's, else the default. */
     private val screenAccountId: kotlinx.coroutines.flow.StateFlow<String?> =
         com.exponential.app.data.auth.screenAccountId(auth, screenHandle)
+    /** #EXP-2782: the viewer's userId on this screen's server. */
+    private val screenUserId: kotlinx.coroutines.flow.StateFlow<String?> =
+        com.exponential.app.data.auth.screenUserId(auth, screenAccountId)
 
 
     // Reactive account + team scoping (no constructor-time DB snapshot).
@@ -308,7 +311,7 @@ class SearchViewModel @Inject constructor(
         val agentNames: Map<String, String> = emptyMap(),
     )
 
-    private val teamRoots: Flow<TeamRoots> = combine(dbFlow, auth.userId) { db, me -> db to me }.flatMapLatest { (db, me) ->
+    private val teamRoots: Flow<TeamRoots> = combine(dbFlow, screenUserId) { db, me -> db to me }.flatMapLatest { (db, me) ->
         if (db == null) {
             flowOf(TeamRoots())
         } else {

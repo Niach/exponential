@@ -26,3 +26,23 @@ fun screenAccountId(auth: AuthRepository, handle: SavedStateHandle?): StateFlow<
 
 /** The route's account for composables (null = the screen names none: the default). */
 val LocalScreenAccount = staticCompositionLocalOf<String?> { null }
+
+/** The account row [account] names (its current value). */
+private fun AuthRepository.rowOf(account: StateFlow<String?>): ServerAccount? =
+    account.value?.let { id -> accounts.value.firstOrNull { it.id == id } }
+
+/** #EXP-2782: the viewer's user id on the screen's server. */
+fun screenUserId(auth: AuthRepository, account: StateFlow<String?>): StateFlow<String?> =
+    if (account === auth.defaultAccountId) auth.userId else MutableStateFlow(auth.rowOf(account)?.userId).asStateFlow()
+
+/** #EXP-2782: the screen's server's instance URL. */
+fun screenInstanceUrl(auth: AuthRepository, account: StateFlow<String?>): StateFlow<String?> =
+    if (account === auth.defaultAccountId) auth.instanceUrl else MutableStateFlow(auth.rowOf(account)?.instanceUrl).asStateFlow()
+
+/** #EXP-2782: the viewer's email on the screen's server. */
+fun screenUserEmail(auth: AuthRepository, account: StateFlow<String?>): StateFlow<String?> =
+    if (account === auth.defaultAccountId) auth.userEmail else MutableStateFlow(auth.rowOf(account)?.userEmail).asStateFlow()
+
+/** #EXP-2782: whether the viewer administers the screen's server. */
+fun screenIsAdmin(auth: AuthRepository, account: StateFlow<String?>): StateFlow<Boolean> =
+    if (account === auth.defaultAccountId) auth.isAdmin else MutableStateFlow(auth.rowOf(account)?.isAdmin ?: false).asStateFlow()

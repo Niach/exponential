@@ -166,6 +166,15 @@ class IssueDetailViewModel @AssistedInject constructor(
     /** #EXP-2782: the account this screen shows: its route's, else the default. */
     private val screenAccountId: kotlinx.coroutines.flow.StateFlow<String?> =
         com.exponential.app.data.auth.screenAccountId(auth, screenHandle)
+    /** #EXP-2782: the viewer's userId on this screen's server. */
+    private val screenUserId: kotlinx.coroutines.flow.StateFlow<String?> =
+        com.exponential.app.data.auth.screenUserId(auth, screenAccountId)
+    /** #EXP-2782: the viewer's instanceUrl on this screen's server. */
+    private val screenInstanceUrl: kotlinx.coroutines.flow.StateFlow<String?> =
+        com.exponential.app.data.auth.screenInstanceUrl(auth, screenAccountId)
+    /** #EXP-2782: the viewer's isAdmin on this screen's server. */
+    private val screenIsAdmin: kotlinx.coroutines.flow.StateFlow<Boolean> =
+        com.exponential.app.data.auth.screenIsAdmin(auth, screenAccountId)
 
 
     @AssistedFactory
@@ -240,13 +249,13 @@ class IssueDetailViewModel @AssistedInject constructor(
     /** S-3: the assignee picker's agents: another member's Assistant is never
      *  one (`visibleAgent`); an assignment to it still reads off [teamAgents]. */
     val assignableAgents: StateFlow<List<com.exponential.app.data.db.AgentDefinitionEntity>> =
-        combine(teamAgents, auth.userId) { rows, me ->
+        combine(teamAgents, screenUserId) { rows, me ->
             rows.filter { com.exponential.app.domain.AgentSettings.Assistant.visibleAgent(it.role, it.ownerId, me) }
         }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     // EXP-312: live sessions are owner-only — the screen gates tap-to-watch
     // on the session row's userId matching this.
-    val currentUserId: StateFlow<String?> = auth.userId
+    val currentUserId: StateFlow<String?> = screenUserId
 
     // EXP-50: the team's lone member when it has exactly one — else null.
     // A solo team hides the assignee row in the detail editor (mirrors
@@ -264,8 +273,8 @@ class IssueDetailViewModel @AssistedInject constructor(
     val permissions: StateFlow<TeamPermissions> = combine(
         teamForBoard,
         membersForTeam,
-        auth.userId,
-        auth.isAdmin,
+        screenUserId,
+        screenIsAdmin,
     ) { team, members, userId, isAdmin ->
         TeamPermissions.resolve(
             team = team,
@@ -292,7 +301,7 @@ class IssueDetailViewModel @AssistedInject constructor(
         issueFlow,
         _board,
         teamForBoard,
-        auth.instanceUrl,
+        screenInstanceUrl,
     ) { issue, board, team, base ->
         if (issue == null || board == null || team == null || base.isNullOrBlank()) null
         else com.exponential.app.domain.WebLinks.issueUrl(
@@ -638,7 +647,7 @@ class IssueDetailViewModel @AssistedInject constructor(
     // ONLINE only — the screen reads an empty list as "no desktop online",
     // which the registry's offline rows would break. null = not resolved yet.
     val steerDevices: StateFlow<List<SteerDevice>?> = combine(
-        steerDeviceFlow(dbFlow, _board.map { it?.teamId }.distinctUntilChanged(), auth.userId),
+        steerDeviceFlow(dbFlow, _board.map { it?.teamId }.distinctUntilChanged(), screenUserId),
         _steerEnabled,
     ) { devices, enabled -> onlineStartTargets(devices, enabled) }
         .flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)

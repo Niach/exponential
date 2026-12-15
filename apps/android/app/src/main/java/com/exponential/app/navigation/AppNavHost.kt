@@ -129,7 +129,8 @@ import com.exponential.app.ui.plan.LocalOpenPlanPage
 import com.exponential.app.ui.plan.OpenPlanPage
 import com.exponential.app.ui.chats.NeedsYouPage
 import com.exponential.app.ui.chats.ChatsScreen
-import com.exponential.app.ui.chats.ChatsViewModel
+import com.exponential.app.ui.chats.ChatsModel
+import com.exponential.app.ui.chats.rememberAllChats
 import com.exponential.app.ui.session.AgentSessionScreen
 import com.exponential.app.ui.issue.IssueScreen
 import com.exponential.app.ui.settings.AgentSettingsScreen
@@ -540,6 +541,9 @@ fun AppNavHost() {
                 tabSwitch = tabSwitch,
                 cloudAlreadyAdded = cloudAlreadyAdded,
                 defaultAccountId = state.defaultAccountId,
+                // The lists' servers: the default first, then every other signed-in one.
+                accountIds = state.accounts.filter { it.token != null }.map { it.id }
+                    .sortedBy { if (it == state.defaultAccountId) 0 else 1 },
                 gatedOtherServers = gatedOtherServers,
                 syncHealth = syncHealth,
                 needsOnboarding = needsOnboarding,
@@ -603,6 +607,7 @@ private fun AuthenticatedNav(
     tabSwitch: TabSwitchMarker,
     cloudAlreadyAdded: Boolean,
     defaultAccountId: String?,
+    accountIds: List<String>,
     gatedOtherServers: List<String>,
     syncHealth: SyncHealth,
     needsOnboarding: Boolean,
@@ -678,7 +683,8 @@ private fun AuthenticatedNav(
     }
 
     // #FEED-232: the Chats tab's count badge (`chatsBadge`), over every team.
-    val chatsVm: ChatsViewModel = hiltViewModel()
+    // #EXP-2782: over every signed-in server (no active account).
+    val chatsVm = rememberAllChats(accountIds)
     val teamsVm: TeamsViewModel = hiltViewModel()
     val chatsBadge by chatsVm.chatsBadge.collectAsStateWithLifecycle()
     // #EXP-2665 nav-badges.json `ci`: the More menu's CI row = the running jobs.
@@ -999,21 +1005,23 @@ private fun AuthenticatedNav(
         composable(Routes.CHATS) {
             // The Chats tab: a row opens its chat, an agent row its channel
             // (the same screen), the Assistant's row its tab.
+            // #EXP-2782: a row opens on the server it came from.
+            val on: (String, () -> Unit) -> Unit = { id, go -> ScreenAccounts.open(chatsVm.accountOf(id), go) }
             ChatsScreen(
-                onOpenChat = { id -> navController.open(Routes.chat(id), tabSwitch) },
+                onOpenChat = { id -> on(id) { navController.open(Routes.chat(id), tabSwitch) } },
                 // NEW-7: an agent with no conversation of mine yet opens its
                 // empty DM (the first send creates it).
-                onOpenAgent = { id -> navController.open(Routes.agentDm(id), tabSwitch) },
+                onOpenAgent = { id -> on(id) { navController.open(Routes.agentDm(id), tabSwitch) } },
                 // #EXP-1733: an app row opens the app's chat (its editor).
-                onOpenApp = { id -> navController.navigate(Routes.app(id)) },
-                onOpenSession = { id -> navController.navigate(Routes.session(id)) },
+                onOpenApp = { id -> on(id) { navController.navigate(Routes.app(id)) } },
+                onOpenSession = { id -> on(id) { navController.navigate(Routes.session(id)) } },
                 // Session 58cb32df: the header's inbox circle pushes the inbox.
                 onOpenInbox = { navController.navigate(MainTabs.INBOX) { launchSingleTop = true } },
                 // #FEED-239: an agent row's `…` › Agent settings opens that
                 // agent's chat with its settings item open.
-                onOpenAgentSettings = { id, rootId -> navController.open(Routes.agentChatSettings(id, rootId), tabSwitch) },
+                onOpenAgentSettings = { id, rootId -> on(id) { navController.open(Routes.agentChatSettings(id, rootId), tabSwitch) } },
                 // #EXP-2295: … › Session details opens it with the details page.
-                onOpenAgentDetails = { id, rootId -> navController.open(Routes.agentChatDetails(id, rootId), tabSwitch) },
+                onOpenAgentDetails = { id, rootId -> on(id) { navController.open(Routes.agentChatDetails(id, rootId), tabSwitch) } },
                 inboxUnread = unreadCountLatest.value,
                 // #EXP-1388: the Archived entry pushes the Archived page.
                 onOpenArchived = { navController.navigate(Routes.CHATS_ARCHIVED) { launchSingleTop = true } },
@@ -1033,8 +1041,9 @@ private fun AuthenticatedNav(
             NeedsYouPage(
                 target = entry.arguments?.getString(NeedsYou.DEEP_LINK),
                 onBack = { navController.popBackStack() },
-                onOpen = { row -> navController.open(Routes.needsYou(row), tabSwitch) },
+                onOpen = { row -> ScreenAccounts.open(chatsVm.accountOf(row.messageId)) { navController.open(Routes.needsYou(row), tabSwitch) } },
                 onOpenIssue = { id -> navController.navigate("issue/$id") },
+                viewModel = chatsVm,
             )
         }
         composable(Routes.CHATS_ARCHIVED) {
@@ -1042,13 +1051,15 @@ private fun AuthenticatedNav(
             // back; the selection bar unarchives). Its OWN model: the
             // list's view (`setView`) is per model, and the Chats root
             // under it must keep showing the list while this page slides.
+            val archived = rememberAllChats(accountIds)
             ChatsScreen(
-                onOpenChat = { id -> navController.open(Routes.chat(id), tabSwitch) },
-                onOpenAgent = { id -> navController.navigate(Routes.agentDm(id)) },
+                onOpenChat = { id -> ScreenAccounts.open(archived.accountOf(id)) { navController.open(Routes.chat(id), tabSwitch) } },
+                onOpenAgent = { id -> ScreenAccounts.open(archived.accountOf(id)) { navController.navigate(Routes.agentDm(id)) } },
                 onOpenInbox = { navController.navigate(MainTabs.INBOX) { launchSingleTop = true } },
                 inboxUnread = unreadCountLatest.value,
                 view = com.exponential.app.domain.Chats.ChatListView.Archived,
                 onBack = { navController.popBackStack() },
+                viewModel = archived,
             )
         }
         composable(MainTabs.SETTINGS) {
@@ -1761,7 +1772,7 @@ private fun AuthenticatedNav(
  *  badge is always muted ([ChatsViewModel.chatsBadge]). */
 @Composable
 private fun dockBadges(
-    chats: ChatsViewModel,
+    chats: ChatsModel,
     assistant: kotlinx.coroutines.flow.StateFlow<AssistantRef?>,
     chatsBadge: NavBadges.Badge,
     ciBadge: NavBadges.Badge,

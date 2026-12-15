@@ -107,6 +107,9 @@ class AssistantSpacesViewModel @Inject constructor(
     /** #EXP-2782: the account this screen shows: its route's, else the default. */
     private val screenAccountId: kotlinx.coroutines.flow.StateFlow<String?> =
         com.exponential.app.data.auth.screenAccountId(auth, screenHandle)
+    /** #EXP-2782: the viewer's userId on this screen's server. */
+    private val screenUserId: kotlinx.coroutines.flow.StateFlow<String?> =
+        com.exponential.app.data.auth.screenUserId(auth, screenAccountId)
 
     private val dbFlow = accountDatabaseFlow(screenAccountId, holder)
     private val bound = MutableStateFlow<String?>(null)
@@ -120,7 +123,7 @@ class AssistantSpacesViewModel @Inject constructor(
         dbFlow.scopedQuery(emptyList<DeviceEntity>()) { it.deviceDao().observeAll() },
         dbFlow.scopedQuery(emptyList<TeamEntity>()) { it.teamDao().observeAll() },
         dbFlow.scopedQuery(emptyList<UserEntity>()) { it.userDao().observeAll() },
-        combine(bound, auth.userId) { id, me -> id to me },
+        combine(bound, screenUserId) { id, me -> id to me },
         DeviceLiveness.ticker(),
     ) { devices, teams, users, (boundId, me), now ->
         val viewer = me.orEmpty()

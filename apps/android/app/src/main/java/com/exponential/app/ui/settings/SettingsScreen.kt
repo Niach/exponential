@@ -101,6 +101,9 @@ class SettingsViewModel @Inject constructor(
     /** #EXP-2782: the account this screen shows: its route's, else the default. */
     private val screenAccountId: kotlinx.coroutines.flow.StateFlow<String?> =
         com.exponential.app.data.auth.screenAccountId(auth, screenHandle)
+    /** #EXP-2782: the viewer's userId on this screen's server. */
+    private val screenUserId: kotlinx.coroutines.flow.StateFlow<String?> =
+        com.exponential.app.data.auth.screenUserId(auth, screenAccountId)
 
     private val dbFlow = com.exponential.app.data.db.accountDatabaseFlow(screenAccountId, holder)
 
@@ -118,12 +121,12 @@ class SettingsViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     /** The teams the viewer owns (`visible: owner` pages). */
-    val ownedTeamIds: StateFlow<Set<String>> = com.exponential.app.data.ownedTeamIdsFlow(dbFlow, auth.userId)
+    val ownedTeamIds: StateFlow<Set<String>> = com.exponential.app.data.ownedTeamIdsFlow(dbFlow, screenUserId)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
 
     /** #EXP-2549 `devices`: the viewer's OWN devices (devices-list.json `mine`). */
     val ownDevices: StateFlow<List<SteerDevice>> =
-        com.exponential.app.ui.steer.steerDeviceFlow(dbFlow, flowOf(null), auth.userId, allTeams = true)
+        com.exponential.app.ui.steer.steerDeviceFlow(dbFlow, flowOf(null), screenUserId, allTeams = true)
             .map { rows -> rows.orEmpty().filter { it.isMine } }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 

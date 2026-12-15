@@ -35,6 +35,9 @@ class InviteLinkViewModel @Inject constructor(
     /** #EXP-2782: the account this screen shows: its route's, else the default. */
     private val screenAccountId: kotlinx.coroutines.flow.StateFlow<String?> =
         com.exponential.app.data.auth.screenAccountId(auth, screenHandle)
+    /** #EXP-2782: the viewer's instanceUrl on this screen's server. */
+    private val screenInstanceUrl: kotlinx.coroutines.flow.StateFlow<String?> =
+        com.exponential.app.data.auth.screenInstanceUrl(auth, screenAccountId)
 
 
     private val _state = MutableStateFlow(InviteLinkState())
@@ -63,7 +66,7 @@ class InviteLinkViewModel @Inject constructor(
                 .onSuccess { token ->
                     _state.value = _state.value.copy(
                         generating = false,
-                        inviteUrl = WebLinks.invite(auth.instanceUrl.value, token),
+                        inviteUrl = WebLinks.invite(screenInstanceUrl.value, token),
                     )
                 }
                 .onFailure { err ->

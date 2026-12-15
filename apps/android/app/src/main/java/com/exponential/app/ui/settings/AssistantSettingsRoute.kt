@@ -57,6 +57,9 @@ class AssistantSettingsRouteViewModel @Inject constructor(
     /** #EXP-2782: the account this screen shows: its route's, else the default. */
     private val screenAccountId: kotlinx.coroutines.flow.StateFlow<String?> =
         com.exponential.app.data.auth.screenAccountId(auth, screenHandle)
+    /** #EXP-2782: the viewer's userId on this screen's server. */
+    private val screenUserId: kotlinx.coroutines.flow.StateFlow<String?> =
+        com.exponential.app.data.auth.screenUserId(auth, screenAccountId)
 
     private val dbFlow = accountDatabaseFlow(screenAccountId, holder)
 
@@ -80,7 +83,7 @@ class AssistantSettingsRouteViewModel @Inject constructor(
     val state: StateFlow<State> = combine(
         dbFlow.scopedQuery(emptyList<AgentDefinitionEntity>()) { it.agentDefinitionDao().observeAll() },
         dbFlow.scopedQuery(emptyList<TeamEntity>()) { it.teamDao().observeAll() },
-        auth.userId,
+        screenUserId,
         settled,
     ) { agents, teams, me, done ->
         when (val id = assistantOf(agents, teams.map { it.id }, me)) {

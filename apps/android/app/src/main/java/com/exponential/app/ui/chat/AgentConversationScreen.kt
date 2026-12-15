@@ -99,6 +99,9 @@ class AgentConversationViewModel @Inject constructor(
     /** #EXP-2782: the account this screen shows: its route's, else the default. */
     private val screenAccountId: kotlinx.coroutines.flow.StateFlow<String?> =
         com.exponential.app.data.auth.screenAccountId(auth, savedStateHandle)
+    /** #EXP-2782: the viewer's userId on this screen's server. */
+    private val screenUserId: kotlinx.coroutines.flow.StateFlow<String?> =
+        com.exponential.app.data.auth.screenUserId(auth, screenAccountId)
 
 
     val agentId: String = savedStateHandle["agentId"] ?: ""
@@ -119,7 +122,7 @@ class AgentConversationViewModel @Inject constructor(
 
     /** #FEED-239: the viewer may open the agent's settings from `…` (an
      *  agent: team owners; the Assistant: its owner). */
-    val maySettings: StateFlow<Boolean> = combine(agent, auth.userId) { row, me -> row to me }
+    val maySettings: StateFlow<Boolean> = combine(agent, screenUserId) { row, me -> row to me }
         .flatMapLatest { (row, me) ->
             when {
                 row == null || me == null -> flowOf(false)
@@ -222,7 +225,7 @@ class AgentConversationViewModel @Inject constructor(
     // ── #FEED-316 (composer-menu.json `computerUsePick`): the agent chat's
     // Computer use = the first send's pick, offered off the agent's own
     // device, seeded from my conversation with it (none yet = off).
-    private val computerUsePick = com.exponential.app.ui.agent.agentComputerUseFlows(dbFlow, agent, auth.userId)
+    private val computerUsePick = com.exponential.app.ui.agent.agentComputerUseFlows(dbFlow, agent, screenUserId)
         .let { (offered, seed) ->
             com.exponential.app.ui.agent.AgentComputerUsePick(
                 viewModelScope, offered.flowOn(Dispatchers.Default), seed.flowOn(Dispatchers.Default), flowOf(agentId),
@@ -237,7 +240,7 @@ class AgentConversationViewModel @Inject constructor(
      *  group chat, whoever started it; agent-settings.json `agentChatOf`). */
     val conversationId: StateFlow<String?> = combine(
         dbFlow.scopedQuery(emptyList()) { it.sessionDao().observeAll() }.map { rows -> rows.map(SessionTree::session) },
-        auth.userId,
+        screenUserId,
         agent.map { it?.groupChatId }.distinctUntilChanged(),
     ) { sessions, me, groupChatId -> SessionTree.agentChat(agentId, groupChatId, sessions, me)?.id }
         .flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
@@ -371,6 +374,7 @@ class AgentConversationViewModel @Inject constructor(
                         // #FEED-316: the turn's Computer use pick.
                         computerUse = sentComputerUse,
                     ),
+                    screenAccountId.value,
                 )
                 // EXP-1537: the field clears only if it still holds what
                 // went out (composer-send.json); #FEED-219: then the draft

@@ -53,6 +53,9 @@ class CodingReadinessViewModel @Inject constructor(
     /** #EXP-2782: the account this screen shows: its route's, else the default. */
     private val screenAccountId: kotlinx.coroutines.flow.StateFlow<String?> =
         com.exponential.app.data.auth.screenAccountId(auth, screenHandle)
+    /** #EXP-2782: the viewer's userId on this screen's server. */
+    private val screenUserId: kotlinx.coroutines.flow.StateFlow<String?> =
+        com.exponential.app.data.auth.screenUserId(auth, screenAccountId)
 
 
     /** What the host knows: the issue's synced board, membership, relay switch. */
@@ -98,7 +101,7 @@ class CodingReadinessViewModel @Inject constructor(
     // Own machines + servers shared with the team, ALL of them (the device
     // step's "last seen" line needs the offline ones), on the 30s liveness
     // tick — the snapshot carries the tick's clock so it is never deduped.
-    private val devices = steerDeviceFlow(dbFlow, teamId, auth.userId).map { rows ->
+    private val devices = steerDeviceFlow(dbFlow, teamId, screenUserId).map { rows ->
         DeviceSnapshot(
             devices = rows?.map { device ->
                 CodingReadiness.Device(

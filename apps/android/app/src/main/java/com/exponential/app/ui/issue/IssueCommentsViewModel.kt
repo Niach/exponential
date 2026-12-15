@@ -117,6 +117,9 @@ class IssueCommentsViewModel @Inject constructor(
     /** #EXP-2782: the account this screen shows: its route's, else the default. */
     private val screenAccountId: kotlinx.coroutines.flow.StateFlow<String?> =
         com.exponential.app.data.auth.screenAccountId(auth, screenHandle)
+    /** #EXP-2782: the viewer's userId on this screen's server. */
+    private val screenUserId: kotlinx.coroutines.flow.StateFlow<String?> =
+        com.exponential.app.data.auth.screenUserId(auth, screenAccountId)
 
 
     // Reactive account scoping: all queries re-scope on account switch (no
@@ -189,7 +192,7 @@ class IssueCommentsViewModel @Inject constructor(
             dbFlow.scopedQuery(emptyList()) { it.agentDefinitionDao().observeAll() },
             dbFlow.scopedQuery(emptyList()) { it.appDao().observeAll() },
         ) { users, agents, apps -> Triple(users, agents.map { it.actorRow() }, apps.associate { it.id to it.name }) },
-        auth.userId,
+        screenUserId,
         teamVocabulary,
     ) { issue, (comments, events, labels), (users, agents, appNames), userId, (statusRows, team) ->
         IssueCommentsState(

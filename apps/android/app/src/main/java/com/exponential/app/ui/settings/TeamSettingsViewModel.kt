@@ -163,6 +163,12 @@ class TeamSettingsViewModel @Inject constructor(
     /** #EXP-2782: the account this screen shows: its route's, else the default. */
     private val screenAccountId: kotlinx.coroutines.flow.StateFlow<String?> =
         com.exponential.app.data.auth.screenAccountId(auth, savedStateHandle)
+    /** #EXP-2782: the viewer's userId on this screen's server. */
+    private val screenUserId: kotlinx.coroutines.flow.StateFlow<String?> =
+        com.exponential.app.data.auth.screenUserId(auth, screenAccountId)
+    /** #EXP-2782: the viewer's instanceUrl on this screen's server. */
+    private val screenInstanceUrl: kotlinx.coroutines.flow.StateFlow<String?> =
+        com.exponential.app.data.auth.screenInstanceUrl(auth, screenAccountId)
 
 
     /**
@@ -401,8 +407,8 @@ class TeamSettingsViewModel @Inject constructor(
             _repos,
             _githubStatus,
             if (observes(SettingsNav.MEMBERS)) dbFlow.scopedQuery(emptyList()) { it.userDao().observeAll() } else flowOf(emptyList()),
-            auth.userId,
-            auth.instanceUrl,
+            screenUserId,
+            screenInstanceUrl,
             _transient,
             _teamDeleted,
             screenAccountId,
@@ -1075,7 +1081,7 @@ class TeamSettingsViewModel @Inject constructor(
                 } else {
                     _inviteForm.value = _inviteForm.value.copy(
                         sending = false,
-                        inviteUrl = com.exponential.app.domain.WebLinks.invite(auth.instanceUrl.value, result.token),
+                        inviteUrl = com.exponential.app.domain.WebLinks.invite(screenInstanceUrl.value, result.token),
                     )
                     fail("email", "the invite", null)
                 }

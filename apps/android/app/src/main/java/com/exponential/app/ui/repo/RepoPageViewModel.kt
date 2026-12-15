@@ -101,6 +101,9 @@ class RepoPageViewModel @Inject constructor(
     /** #EXP-2782: the account this screen shows: its route's, else the default. */
     private val screenAccountId: kotlinx.coroutines.flow.StateFlow<String?> =
         com.exponential.app.data.auth.screenAccountId(auth, savedStateHandle)
+    /** #EXP-2782: the viewer's userId on this screen's server. */
+    private val screenUserId: kotlinx.coroutines.flow.StateFlow<String?> =
+        com.exponential.app.data.auth.screenUserId(auth, screenAccountId)
 
 
     val repositoryId: String = savedStateHandle.get<String>("repositoryId").orEmpty()
@@ -171,7 +174,7 @@ class RepoPageViewModel @Inject constructor(
     }
 
     /** Owners own the default branch, the backups' Restore and the mirror. */
-    val isOwner: StateFlow<Boolean> = combine(dbFlow, screenTeam, auth.userId) { db, team, user -> Triple(db, team, user) }
+    val isOwner: StateFlow<Boolean> = combine(dbFlow, screenTeam, screenUserId) { db, team, user -> Triple(db, team, user) }
         .flatMapLatest { (db, team, user) ->
             if (db == null || team == null || user == null) flowOf(false)
             else db.teamMemberDao().observeByTeam(team).map { rows ->
@@ -243,7 +246,7 @@ class RepoPageViewModel @Inject constructor(
 
     /** repo-ci.json: the repo's managers (the member who shared it, or a
      *  team owner) change its CI settings; for others every control is off. */
-    val isManager: StateFlow<Boolean> = combine(isOwner, _state, auth.userId) { owner, s, user ->
+    val isManager: StateFlow<Boolean> = combine(isOwner, _state, screenUserId) { owner, s, user ->
         owner || (user != null && s.repo?.sharedBy?.id == user)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 

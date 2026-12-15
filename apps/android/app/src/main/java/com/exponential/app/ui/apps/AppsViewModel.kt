@@ -236,6 +236,12 @@ class AppEditorViewModel @Inject constructor(
     /** #EXP-2782: the account this screen shows: its route's, else the default. */
     private val screenAccountId: kotlinx.coroutines.flow.StateFlow<String?> =
         com.exponential.app.data.auth.screenAccountId(auth, savedStateHandle)
+    /** #EXP-2782: the viewer's userId on this screen's server. */
+    private val screenUserId: kotlinx.coroutines.flow.StateFlow<String?> =
+        com.exponential.app.data.auth.screenUserId(auth, screenAccountId)
+    /** #EXP-2782: the viewer's instanceUrl on this screen's server. */
+    private val screenInstanceUrl: kotlinx.coroutines.flow.StateFlow<String?> =
+        com.exponential.app.data.auth.screenInstanceUrl(auth, screenAccountId)
 
 
     val appId: String = savedStateHandle["appId"] ?: ""
@@ -280,7 +286,7 @@ class AppEditorViewModel @Inject constructor(
     }
 
     /** VAPP-122: the viewer (`records:<kind>?mine=1`; null = signed out). */
-    val me: StateFlow<String?> = auth.userId
+    val me: StateFlow<String?> = screenUserId
 
     private val dbFlow = accountDatabaseFlow(screenAccountId, holder)
 
@@ -292,12 +298,12 @@ class AppEditorViewModel @Inject constructor(
 
     /** VAPP-120: a team OWNER (the only one who grants tools; with the
      *  creator, who may rename, describe and delete). */
-    val isOwner: StateFlow<Boolean> = dbFlow.isOwnerOf(app.map { it?.teamId }.distinctUntilChanged(), auth.userId)
+    val isOwner: StateFlow<Boolean> = dbFlow.isOwnerOf(app.map { it?.teamId }.distinctUntilChanged(), screenUserId)
         .flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 
     /** VAPP-187: my role in the app's team (null = not a member): the Data
      *  tab disables the `…` of a record I may not change. */
-    val myRole: StateFlow<String?> = dbFlow.roleOf(app.map { it?.teamId }.distinctUntilChanged(), auth.userId)
+    val myRole: StateFlow<String?> = dbFlow.roleOf(app.map { it?.teamId }.distinctUntilChanged(), screenUserId)
         .flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     /** VAPP-120: the app's synced `granted_tools` (the Settings sheet's switches). */
@@ -436,7 +442,7 @@ class AppEditorViewModel @Inject constructor(
     /** #VAPP-243: my OWN account = Settings › MCP's connect on the web page
      *  in the browser (`?connect=<serverId>`), as Settings › MCP › Servers. */
     fun connectUrl(serverId: String): String? {
-        val origin = auth.instanceUrl.value?.trimEnd('/') ?: return null
+        val origin = screenInstanceUrl.value?.trimEnd('/') ?: return null
         val slug = teamSlug.value ?: return null
         return "$origin/t/$slug/settings/mcp?connect=$serverId"
     }
@@ -512,7 +518,7 @@ class AppEditorViewModel @Inject constructor(
     /** The caller's editor session ROOT for the app (null = none yet). */
     val root: StateFlow<SessionEntity?> = combine(
         dbFlow.scopedQuery(emptyList<SessionEntity>()) { it.sessionDao().observeAll() },
-        auth.userId,
+        screenUserId,
     ) { rows, me ->
         if (me == null) null else rows.firstOrNull { it.appId == appId && it.userId == me && it.parentId == null }
     }.distinctUntilChanged().flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
@@ -529,7 +535,7 @@ class AppEditorViewModel @Inject constructor(
     /** The team's devices (the Device › rows, the header's name, the
      *  Account/Model seeding); null while resolving. */
     private val devices: StateFlow<List<com.exponential.app.data.api.SteerDevice>?> =
-        steerDeviceFlow(dbFlow, app.map { it?.teamId }.distinctUntilChanged(), auth.userId)
+        steerDeviceFlow(dbFlow, app.map { it?.teamId }.distinctUntilChanged(), screenUserId)
             .flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     /** #EXP-1849 (apps.json `agentSlot`): the app agent's synced row (its
@@ -550,7 +556,7 @@ class AppEditorViewModel @Inject constructor(
         devices,
         root,
         rememberedDevice,
-        auth.userId,
+        screenUserId,
         slotAgent.map { it?.deviceId?.takeIf(String::isNotEmpty) }.distinctUntilChanged(),
     ) { devices, session, remembered, me, slot ->
         val all = devices.orEmpty()
@@ -752,7 +758,7 @@ class AppEditorViewModel @Inject constructor(
         val sentDraft = draftBinding.bound
         viewModelScope.launch {
             try {
-                sender.send(runnerSend(SessionsSendInput.toApp(appId, text, deviceId.value)))
+                sender.send(runnerSend(SessionsSendInput.toApp(appId, text, deviceId.value)), screenAccountId.value)
                 // composer-send.json, then the draft it leaves is written.
                 _composerText.value = com.exponential.app.domain.ComposerSend.textAfterSend(text, _composerText.value)
                 draftBinding.settleSent(sentDraft, text)

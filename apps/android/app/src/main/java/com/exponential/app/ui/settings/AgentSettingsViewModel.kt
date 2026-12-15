@@ -75,10 +75,13 @@ class AgentSettingsViewModel @Inject constructor(
     /** #EXP-2782: the account this screen shows: its route's, else the default. */
     private val screenAccountId: kotlinx.coroutines.flow.StateFlow<String?> =
         com.exponential.app.data.auth.screenAccountId(auth, savedStateHandle)
+    /** #EXP-2782: the viewer's userId on this screen's server. */
+    private val screenUserId: kotlinx.coroutines.flow.StateFlow<String?> =
+        com.exponential.app.data.auth.screenUserId(auth, screenAccountId)
 
 
     /** S-3: the viewer (an Assistant is edited by its owner only). */
-    val me: StateFlow<String?> get() = auth.userId
+    val me: StateFlow<String?> get() = screenUserId
 
     /** S-3: the Settings Agents group makes sure the viewer has an Assistant. */
     fun ensureAssistant() {
@@ -109,7 +112,7 @@ class AgentSettingsViewModel @Inject constructor(
         dbFlow.scopedQuery(emptyList<AgentDefinitionEntity>()) { it.agentDefinitionDao().observeAll() },
         sessionRows,
         teamId,
-        auth.userId,
+        screenUserId,
         // #FEED-239 (`sidebarAgents`): an app's agent is listed under Apps only.
         combine(
             dbFlow.scopedQuery(emptyList()) { it.teamDao().observeAll() },
@@ -227,7 +230,7 @@ class AgentSettingsViewModel @Inject constructor(
         RotationState(picked, AgentSettings.RotationAccounts.options(reported, picked.orEmpty()))
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), RotationState(null, emptyList()))
 
-    private fun teamDevicesForRotation() = steerDeviceFlow(dbFlow, teamId, auth.userId)
+    private fun teamDevicesForRotation() = steerDeviceFlow(dbFlow, teamId, screenUserId)
 
     /** #EXP-2593: owner-only `teams.update {rotationAccounts}`; the pick
      *  shows at once and a refusal puts the old set back (and toasts). */
@@ -294,7 +297,7 @@ class AgentSettingsViewModel @Inject constructor(
 
     /** NEW-2: the caller's chat with the agent (the page's chat button
      *  opens it; #EXP-1990: a team agent's group chat); null = none yet. */
-    val conversationId: StateFlow<String?> = combine(sessionRows, auth.userId, agent) { sessions, me, row ->
+    val conversationId: StateFlow<String?> = combine(sessionRows, screenUserId, agent) { sessions, me, row ->
         agentId?.let { id -> SessionTree.agentChat(id, row?.groupChatId, sessions, me)?.id }
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
@@ -306,7 +309,7 @@ class AgentSettingsViewModel @Inject constructor(
         .flatMapLatest { (db, team) ->
             if (db == null || team == null) flowOf(emptyList()) else db.teamMemberDao().observeByTeam(team)
         }
-        .combine(auth.userId) { members, userId ->
+        .combine(screenUserId) { members, userId ->
             userId != null && members.firstOrNull { it.userId == userId }?.role == DomainContract.teamRoleOwner
         }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 
@@ -319,7 +322,7 @@ class AgentSettingsViewModel @Inject constructor(
         steerDeviceFlow(
             dbFlow,
             combine(agent, teamId) { row, selected -> if (row?.isAssistant == true) null else row?.teamId ?: selected },
-            auth.userId,
+            screenUserId,
         )
             .flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
@@ -407,7 +410,7 @@ class AgentSettingsViewModel @Inject constructor(
         agent,
         allAgentDefs,
         syncedTeams,
-        auth.userId,
+        screenUserId,
         combine(teamSkills, teamMcpServers) { sk, mcp -> sk to mcp },
     ) { page, defs, teams, me, (skills, mcp) ->
         if (page == null || !page.isAssistant) return@combine emptyList()

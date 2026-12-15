@@ -100,6 +100,9 @@ class MyIssuesViewModel @Inject constructor(
     /** #EXP-2782: the account this screen shows: its route's, else the default. */
     private val screenAccountId: kotlinx.coroutines.flow.StateFlow<String?> =
         com.exponential.app.data.auth.screenAccountId(auth, screenHandle)
+    /** #EXP-2782: the viewer's userId on this screen's server. */
+    private val screenUserId: kotlinx.coroutines.flow.StateFlow<String?> =
+        com.exponential.app.data.auth.screenUserId(auth, screenAccountId)
 
 
     /** #EXP-1836 (chats.json `boardMineCases`): the board's My issues = the
@@ -134,7 +137,7 @@ class MyIssuesViewModel @Inject constructor(
             .flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val state: StateFlow<MyIssuesState> =
-        combine(dbFlow, auth.userId, board) { db, userId, boardId -> MineScope(db, userId, boardId) }
+        combine(dbFlow, screenUserId, board) { db, userId, boardId -> MineScope(db, userId, boardId) }
             .flatMapLatest { (db, userId, boardId) ->
                 if (db == null || userId == null || boardId == null) {
                     flowOf(MyIssuesState(loaded = true))
