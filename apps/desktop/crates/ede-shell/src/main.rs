@@ -2283,7 +2283,19 @@ fn woken_flume<T: Send + 'static>(rx: flume::Receiver<T>, wake: &flume::Sender<(
     out
 }
 
+/// The room a hosted Menu has (a tray item's dbusmenu, an app's context
+/// menu, each standing on the panel's edge): the output's height less the
+/// taskbar and the panel's margin, as a taskbar popup's ([`taskbar_popup_room`]).
+/// A taller one stops there and its rows scroll (Diodon's clipboard history
+/// with many entries stood off the top of the screen).
+fn hosted_menu_room((_, out_h): (u32, u32)) -> f32 {
+    let layout = shell_layout();
+    out_h.saturating_sub(layout.taskbar_height + layout.panel_margin).max(1) as f32
+}
+
 fn fit_popups(shell: &SharedShell, cx: &mut App) {
+    let room = hosted_menu_room(popup_output_size(&shell.borrow()));
+    shell.borrow_mut().surfaces.set_hosted_room(Some(room), cx);
     let open: Vec<Document> = {
         let s = shell.borrow();
         let ui = s.ui.lock().unwrap_or_else(|p| p.into_inner());
@@ -5600,6 +5612,17 @@ mod layer_sizes {
     /// screen. Every taskbar popup stands on its button within the room
     /// above the taskbar (less the panel's margin), its root no taller; one
     /// that fits keeps its size, and the start menu (620) is held too.
+    /// A hosted Menu (Diodon's tray dbusmenu with its whole clipboard
+    /// history) opens above the panel: its room is the output less the
+    /// taskbar and the panel's margin, the same as a taskbar popup's.
+    #[test]
+    fn a_hosted_menu_room_is_the_work_area_above_the_panel() {
+        let layout = shell_layout();
+        assert_eq!(hosted_menu_room((1920, 1080)), (1080 - layout.taskbar_height - layout.panel_margin) as f32);
+        assert_eq!(hosted_menu_room((854, 534)), (534 - layout.taskbar_height - layout.panel_margin) as f32);
+        assert_eq!(hosted_menu_room((10, 10)), 1.0, "never zero");
+    }
+
     #[test]
     fn a_taskbar_popup_never_leaves_the_work_area() {
         let room = 534 - 48 - shell_layout().panel_margin;

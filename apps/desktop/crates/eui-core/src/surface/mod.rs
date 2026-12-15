@@ -590,6 +590,8 @@ pub struct Surface {
     select_revealed: HashSet<String>,
     /// #EXP-1629: [`Self::set_popup_bounds`].
     popup_bounds: Option<(f32, f32, f32, f32)>,
+    /// [`Self::set_hosted_max_height`].
+    hosted_max_height: Option<f32>,
     lists: Vec<ListSpec>,
     toasts: Vec<ToastSpec>,
     node_state: Vec<NodeState>,
@@ -760,6 +762,7 @@ impl Surface {
             lost_overlays: Vec::new(),
             select_revealed: HashSet::new(),
             popup_bounds: None,
+            hosted_max_height: None,
             lists: Vec::new(),
             toasts: Vec::new(),
             node_state: Vec::new(),
@@ -1209,6 +1212,24 @@ impl Surface {
         }
         self.popup_bounds = next;
         true
+    }
+
+    /// The tallest a HOSTED Menu (`SurfaceSettings::hosted_popups`) may be:
+    /// the room its host has for it on the screen (eDE: the output above
+    /// the panel). A taller one is laid out at this height and its rows
+    /// scroll inside it (a clipboard manager's long tray menu stood off the
+    /// top of the screen). `None` (default) = as tall as its rows.
+    pub fn set_hosted_max_height(&mut self, height: Option<f32>) -> bool {
+        let next = height.filter(|h| h.is_finite() && *h > 0.0);
+        if self.hosted_max_height == next {
+            return false;
+        }
+        self.hosted_max_height = next;
+        true
+    }
+
+    pub fn hosted_max_height(&self) -> Option<f32> {
+        self.hosted_max_height
     }
 
     /// The breakpoint of the current width (theme tokens, else the defaults).

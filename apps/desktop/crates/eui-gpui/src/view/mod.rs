@@ -1246,6 +1246,15 @@ impl SurfaceView {
         }
     }
 
+    /// The host's room for a hosted Menu ([`eui_core::surface::Surface::set_hosted_max_height`]):
+    /// a taller one stops there and its rows scroll.
+    pub fn set_hosted_max_height(&mut self, height: Option<f32>, cx: &mut Context<Self>) {
+        if self.surface.set_hosted_max_height(height) {
+            self.changed = true;
+            cx.notify();
+        }
+    }
+
     /// #VAPP-266: lay the surface out AT the viewport height
     /// ([`Self::set_viewport_height`]) instead of as tall as its content, so
     /// a full-height root fills it and scrolls inside (the runner's shell).
