@@ -159,6 +159,9 @@ fn control_of_the_persons_desk_is_a_run_with_a_yes() {
             ("move", client.call(Request::MoveWindow { window: window.clone(), x: 5, y: 5 })),
             ("desktop", client.call(Request::ToggleDesktop)),
             ("workspace", client.call(Request::SwitchWorkspace { index: 1 })),
+            ("pointer", client.call(Request::PointerPosition)),
+            ("bind", client.call(Request::BindShortcuts { owner: "run".into(), shortcuts: vec![ede_protocol::ShortcutSpec { id: "x".into(), trigger: "Ctrl+Alt+K".into() }] })),
+            ("unbind", client.call(Request::UnbindShortcuts { owner: "run".into() })),
         ];
         for (name, r) in calls {
             assert_eq!(code(r), Some(ErrorCode::Forbidden), "{what}: {name}");
@@ -391,13 +394,31 @@ fn without_a_prompt_installed_it_is_unavailable() {
 fn a_grant_without_a_yes_still_reads_the_lists() {
     let h = harness();
     let mut person_app = Session::connect(h.connect());
-    let t = person_app.toplevel("notes");
+    let t = person_app.toplevel_with_app_id("notes", "org.example.Notes");
     person_app.draw(&t, 300, 200, 0xff33_55aa);
     let mut cu = app(&h);
     let process = mint(&mut cu, "epilot", None, vec![Capability::Capture, Capability::Ui]).unwrap();
     let mut process = h.ipc_with(process.token).unwrap();
-    assert_eq!(process.windows().unwrap().len(), 1);
-    for request in [Request::ListOutputs, Request::ListWorkspaces, Request::ListKeyboardLayouts, Request::PointerPosition] {
+    let listed = process.windows().unwrap();
+    assert_eq!(listed.len(), 1);
+    // A title is content: none without a yes; the rest of the list stays.
+    assert_eq!(listed[0].title, None, "no title without a yes");
+    assert_eq!(listed[0].app_id, None, "nor an app id");
+    assert!(listed[0].width > 0 && !listed[0].id.as_str().is_empty(), "ids, geometry and state stay");
+    let own = cu.windows().unwrap();
+    assert_eq!(own[0].title.as_deref(), Some("notes"), "the principal's own connection keeps titles (screen memory)");
+    assert_eq!(own[0].app_id.as_deref(), Some("org.example.Notes"), "and app ids: the excluded-apps filter needs them");
+    assert_eq!(listed_app_id(&h).as_deref(), Some("org.example.Notes"));
+    assert!(cu.call(Request::ListWorkspaces).is_ok());
+    assert_eq!(h.ipc().windows().unwrap()[0].title.as_deref(), Some("notes"), "the person's shell reads them");
+    answer_with(&h, Some(true));
+    assert!(cu.confirm_screen_run(s("run-a"), r("r1"), "x").unwrap().allowed);
+    let run = mint(&mut cu, "run-a", Some("r1"), vec![Capability::Ui]).unwrap();
+    assert_eq!(h.ipc_with(run.token.clone()).unwrap().windows().unwrap()[0].title.as_deref(), Some("notes"), "an allowed run reads the titles");
+    let other = mint(&mut cu, "run-a", Some("r2"), vec![Capability::Ui]).unwrap();
+    assert_eq!(h.ipc_with(other.token).unwrap().windows().unwrap()[0].title, None, "the session's other run does not");
+    cu.end_screen_run(s("run-a")).unwrap();
+    for request in [Request::ListOutputs, Request::ListWorkspaces, Request::ListKeyboardLayouts] {
         assert!(process.call(request.clone()).is_ok(), "{request:?}");
     }
     assert_eq!(capture(&mut process), Some(ErrorCode::Forbidden));
@@ -495,4 +516,89 @@ fn a_yes_carries_to_the_next_turn_only_while_the_person_is_there() {
     assert!(h.with(|ede| ede.screen_run.allowed.is_empty()), "the lock ended the parked yes");
     drop(lock);
     drop(locker);
+}
+
+/// Review G2, G3, services: events of the person's desk, picking a region
+/// and the services (media, sound with `ui`) are a run's with the yes.
+#[test]
+fn events_picks_and_services_wait_for_the_yes() {
+    let h = harness();
+    let mut cu = app(&h);
+    let quiet = mint(&mut cu, "run-a", Some("r1"), vec![Capability::Capture, Capability::Ui]).unwrap();
+    let mut quiet = h.ipc_with(quiet.token).unwrap();
+    quiet.subscribe().unwrap();
+    quiet.set_read_timeout(Some(Duration::from_millis(500))).unwrap();
+    assert_eq!(code(quiet.call(Request::PickRegion { mode: ede_protocol::PickMode::Area })), Some(ErrorCode::Forbidden), "a run's grant never picks");
+    let unnamed = mint(&mut cu, "run-x", None, vec![Capability::Capture]).unwrap();
+    assert_eq!(code(h.ipc_with(unnamed.token).unwrap().call(Request::PickRegion { mode: ede_protocol::PickMode::Area })), Some(ErrorCode::Forbidden), "nor a grant without a run");
+    assert_eq!(code(quiet.call(Request::OpenServices { capabilities: vec![Capability::Ui] })), Some(ErrorCode::Forbidden), "no services without the yes");
+
+    // A window opens on the person's desk: nothing heard without the yes.
+    let mut person_app = Session::connect(h.connect());
+    let t = person_app.toplevel("notes");
+    person_app.draw(&t, 300, 200, 0xff33_55aa);
+    wait("the window maps", || h.ipc().windows().unwrap().len() == 1);
+    assert!(quiet.next_event().is_err(), "an event of the person's desk reached a run without the yes");
+
+    answer_with(&h, Some(true));
+    assert!(cu.confirm_screen_run(s("run-a"), r("r1"), "x").unwrap().allowed);
+    assert_ne!(code(quiet.call(Request::OpenServices { capabilities: vec![Capability::Ui] })), Some(ErrorCode::Forbidden), "the services, with the yes (none run here)");
+    let t2 = person_app.toplevel("mail");
+    person_app.draw(&t2, 200, 100, 0xff33_55aa);
+    let heard = quiet.next_event().expect("with the yes, the person's desk is heard");
+    let _ = heard;
+}
+
+/// Driven input (a run typing on the person's seat) never counts as the
+/// person being there: the next turn is asked again.
+#[test]
+fn driven_input_never_counts_as_the_person() {
+    let h = harness();
+    let mut cu = app(&h);
+    answer_with(&h, Some(true));
+    assert!(cu.confirm_screen_run(s("chat"), r("t1"), "x").unwrap().allowed);
+    let hands = mint(&mut cu, "chat", Some("t1"), vec![Capability::InputPerson]).unwrap();
+    let mut hands = h.ipc_with(hands.token).unwrap();
+    for pressed in [true, false] {
+        hands.input(InputEvent::Key { key: 30, pressed }).unwrap();
+    }
+    hands.input(InputEvent::PointerMotion { x: 10.0, y: 10.0 }).unwrap();
+    assert_eq!(h.with(|ede| ede.screen_run.present), None, "a run's input is not the person's presence");
+    drop(hands);
+    cu.end_screen_turn(s("chat"), r("t1")).unwrap();
+    answer_with(&h, Some(false));
+    assert_eq!(cu.continue_screen_run(s("chat"), r("t2"), Some(r("t1")), "x").unwrap(), Answer::no("declined"), "asked the person");
+}
+
+/// The lock ends a parked yes too: after unlocking, the next turn is asked
+/// again though the person is there.
+#[test]
+fn no_carry_over_across_a_lock() {
+    let h = harness();
+    let mut cu = app(&h);
+    answer_with(&h, Some(true));
+    assert!(cu.confirm_screen_run(s("chat"), r("t1"), "x").unwrap().allowed);
+    cu.end_screen_turn(s("chat"), r("t1")).unwrap();
+    let mut locker = Session::connect(h.connect());
+    locker.keyboard();
+    let lock = locker.lock();
+    assert!(h.with(|ede| ede.is_locked()));
+    // A lock client may unlock once its surface is shown and `locked` came.
+    let surfaces = locker.lock_surfaces(&lock);
+    locker.draw_lock(&surfaces[0], 0xff00_00ff);
+    let _ = h.capture(0);
+    wait("the lock is confirmed", || {
+        locker.roundtrip();
+        locker.state.locked
+    });
+    lock.unlock_and_destroy();
+    locker.roundtrip();
+    assert!(!h.with(|ede| ede.is_locked()));
+    h.with(|ede| ede.note_person_input());
+    answer_with(&h, Some(false));
+    assert_eq!(cu.continue_screen_run(s("chat"), r("t2"), Some(r("t1")), "x").unwrap(), Answer::no("declined"), "asked the person after the lock");
+}
+
+fn listed_app_id(h: &Harness) -> Option<String> {
+    h.ipc().windows().unwrap()[0].app_id.clone()
 }
