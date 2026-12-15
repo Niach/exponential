@@ -34,10 +34,25 @@ fn root(cx: &App) -> Option<PathBuf> {
     Some(cx.try_global::<AuthContext>()?.data_dir.join("desktops"))
 }
 
+thread_local! {
+    static PLAIN_FOR_TEST: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// #EXP-2798: this test thread's shell is the standalone IDE whatever the
+/// machine runs: a session on an eDE box inherits `XDG_CURRENT_DESKTOP`,
+/// and the lag gates clicked an eDE layout (tabs at the bottom).
+#[cfg(test)]
+pub(crate) fn plain_for_test(on: bool) {
+    PLAIN_FOR_TEST.with(|plain| plain.set(on));
+}
+
 /// #EXP-1741: Local desktops are Exponential Desktop's alone. The IDE has
 /// them only as eDE's background app (it follows eDE's switcher onto one,
 /// #EDE-65); on macOS, Windows and other Linux desktops it has none.
 pub(crate) fn available() -> bool {
+    if PLAIN_FOR_TEST.with(std::cell::Cell::get) {
+        return false;
+    }
     std::env::var("XDG_CURRENT_DESKTOP").is_ok_and(|desktops| desktops.split(':').any(|d| d == "Exponential"))
 }
 
