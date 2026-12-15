@@ -736,10 +736,12 @@ async function recipeOpenNewComposerDesign(page: Page): Promise<void> {
  *  picker's rows. A pointer hovers the first row so its usage preview shows
  *  beside it; touch rows carry the bars inline. */
 async function recipeOpenNewComposerAccount(page: Page): Promise<void> {
-  const trigger = page.getByTestId(`new-composer-account-picker`).filter({ visible: true }).first()
+  const trigger = page.getByTestId(`new-composer-field-account`).locator(`button`).filter({ visible: true }).first()
   await trigger.waitFor({ timeout: 30_000 })
   await trigger.click()
-  const row = page.locator(`[cmdk-item]`).filter({ visible: true }).first()
+  const popup = page.getByTestId(`new-composer-account-picker`).filter({ visible: true }).first()
+  await popup.waitFor({ timeout: 15_000 })
+  const row = popup.locator(`[cmdk-item]`).filter({ visible: true }).first()
   await row.waitFor({ timeout: 15_000 })
   const touch = await page.evaluate(() => window.matchMedia(`(pointer: coarse)`).matches || window.innerWidth < 768)
   if (touch) return

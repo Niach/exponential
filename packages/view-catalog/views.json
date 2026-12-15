@@ -11051,7 +11051,7 @@
       "web": {
         "route": "/home?device=screenshot-demo-desktop",
         "anchor": {
-          "testId": "new-composer-account-picker",
+          "testId": "new-composer-field-account",
           "timeoutMs": 30000
         },
         "recipe": "openNewComposerAccount",
@@ -11060,7 +11060,7 @@
       "webMobile": {
         "route": "/home?device=screenshot-demo-desktop",
         "anchor": {
-          "testId": "new-composer-account-picker",
+          "testId": "new-composer-field-account",
           "timeoutMs": 30000
         },
         "recipe": "openNewComposerAccount",
