@@ -1,0 +1,11 @@
+geonames-cities15000.tsv
+
+The weather widget's offline place list is derived from GeoNames
+(https://www.geonames.org/), cities15000 export of 2026-12-15, licensed under
+the Creative Commons Attribution 4.0 International licence
+(https://creativecommons.org/licenses/by/4.0/). The data is provided "as is"
+without warranty.
+
+Changes made: only the columns name, country code, first-level division
+(its name from admin1CodesASCII.txt), latitude, longitude (rounded to 4
+decimals) and population are kept, sorted by population.

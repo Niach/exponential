@@ -78,16 +78,24 @@ export interface HolderSession {
  *  branch); an unrecorded base holds and feeds, as before. #FEED-388: a
  *  session waiting on this PR's close (`closeWatchers`: its own End parked
  *  it, #EXP-2581, or it waits on `pr:N:closed`) waits for the merge, so it
- *  never holds it, busy or queued. */
+ *  never holds it, busy or queued. #FEED-400: a descendant whose own
+ *  branch heads another live PR (`prBases`: head branch → base) delivers
+ *  through that PR: it feeds only when that PR's base feeds. */
 export function subtreeHolders<T extends HolderSession>(input: {
   openerId: string | null
   head: string | null
   sessions: readonly T[]
   /** #FEED-388: the sessions with a `pr_closed` watch on this PR. */
   closeWatchers?: readonly string[]
+  /** #FEED-400: the repo's other live PRs, head branch → base branch. */
+  prBases?: Readonly<Record<string, string>>
 }): T[] {
   const { openerId, head, sessions } = input
   const waitsForMerge = new Set(input.closeWatchers ?? [])
+  const prBases = new Map(Object.entries(input.prBases ?? {}))
+  // #FEED-400: the base its own live PR delivers into (none = undefined).
+  const ownPrBase = (s: T): string | undefined =>
+    s.branch !== null && s.branch !== head ? prBases.get(s.branch) : undefined
   if (!openerId) return []
   const opener = sessions.find((s) => s.id === openerId)
   if (!opener) return []
@@ -113,18 +121,20 @@ export function subtreeHolders<T extends HolderSession>(input: {
     grew = false
     for (const s of descendants) {
       if (!s.branch || feeding.has(s.branch)) continue
-      if (s.baseBranch === null || feeding.has(s.baseBranch)) {
+      const own = ownPrBase(s)
+      if (own !== undefined ? feeding.has(own) : s.baseBranch === null || feeding.has(s.baseBranch)) {
         feeding.add(s.branch)
         grew = true
       }
     }
   }
   const works = (s: T) => s.status === `queued` || (s.status !== `ended` && s.busy)
-  const feeds = (s: T) =>
-    head === null ||
-    s.baseBranch === null ||
-    feeding.has(s.baseBranch) ||
-    (s.branch !== null && feeding.has(s.branch))
+  const feeds = (s: T) => {
+    if (head === null) return true
+    const own = ownPrBase(s)
+    if (own !== undefined) return feeding.has(own)
+    return s.baseBranch === null || feeding.has(s.baseBranch) || (s.branch !== null && feeding.has(s.branch))
+  }
   return order.filter((s) => works(s) && !waitsForMerge.has(s.id) && (s === opener || feeds(s)))
 }
 

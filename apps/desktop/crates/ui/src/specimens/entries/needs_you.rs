@@ -1,22 +1,24 @@
-//! #FEED-191: `needs-you` (`fixtures/needs-you.json`; web entry `needs-you`,
-//! iOS + Android twins): `cases[1]`'s rows in THE inbox page's reading row and
-//! the phones' entry row (the Archived row's box, drawn here for parity: the IDE
-//! itself takes the rail's entry). #EXP-2765: then `specimen.heldCard` (a held
-//! PR's question card row, newest first puts it last); no PR row.
+//! #FEED-191, #EXP-2779: `needs-you` (`fixtures/needs-you.json`; web entry
+//! `needs-you`, iOS + Android twins): the phones' entry row (the Archived row's
+//! box, drawn here for parity: the IDE itself takes the rail's entry), then
+//! `specimenCases` in THE list of decision cards.
 
 use gpui::{div, px, AnyElement, App, Div, FontWeight, InteractiveElement as _, IntoElement as _, ParentElement as _, SharedString, Styled as _, Window};
 use gpui_component::{h_flex, v_flex, ActiveTheme as _, Icon, Sizable as _};
 
 use domain::chats::CHATS;
-use domain::needs_you::{needs_you, NeedsYouInput, NEEDS_YOU};
+use domain::needs_you::{NeedsYouKind, NeedsYouOpens, NeedsYouRow, NEEDS_YOU};
+use domain::rows::MessageRow;
 
 use crate::icons::registry;
+use crate::markdown::ImageCache;
+use crate::needs_you::Entry;
 
 pub(crate) const ID: &str = "needs-you";
 pub(crate) const OWNER: &str = "FEED-191";
 
 /// The specimen's card width (web's `NeedsYouSpecimen` default).
-const WIDTH: f32 = 560.;
+const WIDTH: f32 = 720.;
 
 const NEEDS_YOU_JSON: &str = include_str!("../../../../../../../packages/domain-contract/fixtures/needs-you.json");
 
@@ -24,34 +26,44 @@ fn fixture() -> serde_json::Value {
     serde_json::from_str(NEEDS_YOU_JSON).expect("needs-you.json parses")
 }
 
-/// `cases[1]`: the fold of its input.
-fn specimen_rows() -> Vec<domain::needs_you::NeedsYouRow> {
-    let input: NeedsYouInput = serde_json::from_value(fixture()["cases"][1]["input"].clone()).expect("cases[1] input");
-    needs_you(&input)
+/// A specimen card, its step and its picks by question id.
+struct Specimen {
+    entry: Entry,
+    step: usize,
+    picks: Vec<(String, Vec<String>)>,
 }
 
-/// #EXP-2765: `cases[1]`'s rows, then `specimen.heldCard` (a held PR's
-/// server-posted question card: a plain `question` row with its Dismiss).
-fn specimen_with_held() -> Vec<domain::needs_you::NeedsYouRow> {
+/// `specimenCases`: each entry's card, as the synced message would carry it.
+fn specimens() -> Vec<Specimen> {
     let fixture = fixture();
-    let card = &fixture["specimen"]["heldCard"];
-    let text = |key: &str| card[key].as_str().unwrap_or_else(|| panic!("specimen.heldCard.{key}")).to_string();
-    assert_eq!((text("kind").as_str(), text("opens").as_str()), ("question", "card"));
-    let held = domain::needs_you::NeedsYouRow {
-        message_id: text("messageId"),
-        session_id: text("sessionId"),
-        root_id: text("rootId"),
-        kind: domain::needs_you::NeedsYouKind::Question,
-        opens: domain::needs_you::NeedsYouOpens::Card,
-        title: text("title"),
-        chat: text("chat"),
-        meta: text("meta"),
-        age: text("age"),
-        created_at: text("createdAt"),
-    };
-    let mut rows = specimen_rows();
-    rows.push(held);
-    rows
+    let cases = fixture["specimenCases"].as_array().expect("specimenCases");
+    cases
+        .iter()
+        .map(|case| {
+            let text = |key: &str| case[key].as_str().unwrap_or_else(|| panic!("specimenCases.{key}")).to_string();
+            let id = text("messageId");
+            let message = MessageRow { id: id.clone(), session_id: id.clone(), card: Some(case["card"].clone()), ..MessageRow::default() };
+            let plan = case["card"]["kind"] == "plan";
+            let row = NeedsYouRow {
+                message_id: id.clone(),
+                session_id: id.clone(),
+                root_id: id,
+                kind: if plan { NeedsYouKind::Plan } else { NeedsYouKind::Question },
+                opens: if plan { NeedsYouOpens::Plan } else { NeedsYouOpens::Card },
+                title: String::new(),
+                chat: text("chat"),
+                meta: String::new(),
+                age: text("age"),
+                created_at: String::new(),
+            };
+            let picks = case["draft"]["picks"].as_object().expect("draft.picks");
+            Specimen {
+                entry: Entry { row, card: domain::session_tree::ask_card_row(&message), team_id: None, team: None },
+                step: case["draft"]["step"].as_u64().unwrap_or(0) as usize,
+                picks: picks.iter().map(|(question, labels)| (if plan { question.clone() } else { crate::plan_card::QUESTION_KEY.to_string() }, serde_json::from_value(labels.clone()).expect("labels"))).collect(),
+            }
+        })
+        .collect()
 }
 
 /// The phones' entry: the glyph in the needs-you tone centred in the lead
@@ -102,8 +114,17 @@ fn entry_row(count: usize, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
-pub(crate) fn render(_window: &mut Window, cx: &mut App) -> Div {
-    let rows = specimen_with_held();
+pub(crate) fn render(window: &mut Window, cx: &mut App) -> Div {
+    let images = window.use_keyed_state("sg-needs-you-images", cx, |_, _| ImageCache::new(None)).clone();
+    let mut entries = Vec::new();
+    for Specimen { entry, step, picks } in specimens() {
+        let picks: Vec<(&str, Vec<&str>)> = picks.iter().map(|(question, labels)| (question.as_str(), labels.iter().map(String::as_str).collect())).collect();
+        let picks: Vec<(&str, &[&str])> = picks.iter().map(|(question, labels)| (*question, labels.as_slice())).collect();
+        crate::plan_card::seed_draft(&entry.row.message_id, step, &picks, cx);
+        entries.push(entry);
+    }
+    let count = entries.len();
+    let list = crate::needs_you::needs_you_list(entries, &images, window, cx);
     let background = cx.theme().background;
     v_flex().items_start().child(
         v_flex()
@@ -115,8 +136,8 @@ pub(crate) fn render(_window: &mut Window, cx: &mut App) -> Div {
             .border_1()
             .border_color(theme::tokens::glass::STROKE_CARD.to_hsla())
             .bg(background)
-            .child(entry_row(rows.len(), cx))
-            .child(crate::needs_you::needs_you_list(&rows, &|_| None, cx)),
+            .child(entry_row(count, cx))
+            .child(list),
     )
 }
 
@@ -124,24 +145,13 @@ pub(crate) fn render(_window: &mut Window, cx: &mut App) -> Div {
 mod tests {
     use super::*;
 
-    /// `cases[1]`'s fold names its plan and its question, newest first.
+    /// `specimenCases` draws whole cards: a plan's steps, a question's options.
     #[test]
-    fn the_specimen_is_the_fixture_fold() {
-        let rows = specimen_rows();
-        assert!(!rows.is_empty());
-        assert!(rows.iter().any(|row| row.kind == domain::needs_you::NeedsYouKind::Plan));
-        assert!(rows.iter().any(|row| row.kind == domain::needs_you::NeedsYouKind::Question));
-    }
-
-    /// #EXP-2765: `specimen.heldCard` last under `cases[1]`'s rows, a plain
-    /// question row; no PR row.
-    #[test]
-    fn the_specimen_adds_the_held_card_last() {
-        let rows = specimen_with_held();
-        assert_eq!(rows.len(), specimen_rows().len() + 1);
-        let last = rows.last().unwrap();
-        assert_eq!(last.kind, domain::needs_you::NeedsYouKind::Question);
-        assert_eq!(last.title, "Merge #14: Palette tokens for the chat list?");
-        assert!(rows.iter().all(|row| row.kind != domain::needs_you::NeedsYouKind::Pr));
+    fn the_specimen_is_the_fixtures_cards() {
+        let cards = specimens();
+        assert_eq!(cards.iter().map(|card| card.entry.row.kind).collect::<Vec<_>>(), [NeedsYouKind::Plan, NeedsYouKind::Question, NeedsYouKind::Plan]);
+        assert!(cards.iter().all(|card| card.entry.card.is_some()));
+        assert_eq!(cards[2].step, 3, "the last one waits on Review");
+        assert_eq!(cards[1].picks, [(crate::plan_card::QUESTION_KEY.to_string(), vec!["Keep zinc".to_string()])]);
     }
 }

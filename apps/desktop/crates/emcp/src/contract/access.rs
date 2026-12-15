@@ -137,17 +137,28 @@ pub struct AssistantScopeInput {
     pub picked_team_ids: Option<Vec<String>>,
 }
 
-/// #EXP-1720: the teams an Assistant tree may touch this turn: the personal
-/// team, then the picked teams ∩ the member's (`None` = all).
-pub fn assistant_scope(input: &AssistantScopeInput) -> Vec<String> {
-    let mut teams = vec![input.personal_team_id.clone()];
-    for team in &input.member_team_ids {
-        let picked = input.picked_team_ids.as_ref().is_none_or(|picked| picked.contains(team));
+/// The personal (own) team, then the picked teams ∩ the member's (`None` = all).
+fn picked_scope(personal_team_id: &str, member_team_ids: &[String], picked_team_ids: Option<&Vec<String>>) -> Vec<String> {
+    let mut teams = vec![personal_team_id.to_string()];
+    for team in member_team_ids {
+        let picked = picked_team_ids.is_none_or(|picked| picked.contains(team));
         if picked && !teams.contains(team) {
             teams.push(team.clone());
         }
     }
     teams
+}
+
+/// #EXP-1720: the teams an Assistant tree may touch this turn: the personal
+/// team, then the picked teams ∩ the member's (`None` = all). #FEED-397: a
+/// pick that leaves none of the member's teams (`[]`, the personal team
+/// alone, teams they left) = every team, never the personal team only.
+pub fn assistant_scope(input: &AssistantScopeInput) -> Vec<String> {
+    let teams = picked_scope(&input.personal_team_id, &input.member_team_ids, input.picked_team_ids.as_ref());
+    if teams.len() > 1 || input.picked_team_ids.is_none() {
+        return teams;
+    }
+    picked_scope(&input.personal_team_id, &input.member_team_ids, None)
 }
 
 /// #EXP-2027: what a tree's ROOT is: the Assistant's conversation, a team
@@ -173,20 +184,22 @@ pub struct TreeScopeInput {
 }
 
 /// #EXP-2027 (access.json `treeScope`): the teams a tree may touch: the
-/// Assistant's = [`assistant_scope`] (`None` = all); a team agent's = its own
+/// Assistant's = [`assistant_scope`] (`None` or none left = all); a team agent's = its own
 /// team; a chat's = its own team, then its pick ∩ the member's (`None` =
 /// none picked).
 pub fn tree_scope(input: &TreeScopeInput) -> Vec<String> {
-    let picked = match input.root {
-        TreeRootKind::Agent => return vec![input.own_team_id.clone()],
-        TreeRootKind::Chat => Some(input.picked_team_ids.clone().unwrap_or_default()),
-        TreeRootKind::Assistant => input.picked_team_ids.clone(),
-    };
-    assistant_scope(&AssistantScopeInput {
-        personal_team_id: input.own_team_id.clone(),
-        member_team_ids: input.member_team_ids.clone(),
-        picked_team_ids: picked,
-    })
+    match input.root {
+        TreeRootKind::Agent => vec![input.own_team_id.clone()],
+        TreeRootKind::Chat => {
+            let picked = input.picked_team_ids.clone().unwrap_or_default();
+            picked_scope(&input.own_team_id, &input.member_team_ids, Some(&picked))
+        }
+        TreeRootKind::Assistant => assistant_scope(&AssistantScopeInput {
+            personal_team_id: input.own_team_id.clone(),
+            member_team_ids: input.member_team_ids.clone(),
+            picked_team_ids: input.picked_team_ids.clone(),
+        }),
+    }
 }
 
 #[derive(Clone, Debug, Deserialize)]

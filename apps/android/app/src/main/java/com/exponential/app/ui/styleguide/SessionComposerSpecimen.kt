@@ -37,8 +37,9 @@ const val SessionComposerSpecimenTestId = "session-composer-specimen"
 /**
  * #EXP-2763 (`sg_session-composer`): an EXISTING chat's composer, the viewer's
  * Assistant chat in three teams, a draft typed: the box holds the text, `+`
- * and send; the row under it holds the login only. The Teams pick is bound
- * (as the live chat binds it) and still draws no scope pill.
+ * and send and NO row under it (owner 2026-12-15: the login is the +
+ * menu's Account ›). The Teams pick is bound (as the live chat binds it) and
+ * still draws no scope pill.
  */
 @Composable
 fun SessionComposerSpecimenScreen() {

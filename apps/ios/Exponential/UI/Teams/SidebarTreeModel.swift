@@ -5,7 +5,8 @@ import GRDB
 /// #EXP-2109 (sidebar-tree.json): what the Teams tab and the iPad sidebar
 /// read beside `TeamState` (teams, boards) and `SessionListsModel` (sessions):
 /// my synced `sidebar_layout` (section `team`), the agents, the apps, the
-/// repositories (#EXP-2171) with their checks rollup, and the teams I own, live off GRDB for the navigator's lifetime.
+/// repositories (#EXP-2171) with their checks rollup, the design systems
+/// (#EXP-2773), and the teams I own, live off GRDB for the navigator's lifetime.
 @MainActor @Observable
 final class SidebarTreeModel {
     struct Agent: Equatable, Sendable {
@@ -28,11 +29,18 @@ final class SidebarTreeModel {
         let agentId: String?
     }
 
+    struct DesignSystem: Equatable, Sendable {
+        let id: String
+        let teamId: String
+        let name: String
+    }
+
     private struct Rows: Equatable, Sendable {
         var entries: [String: [SidebarFolders.Entry]] = [:]
         var agents: [Agent] = []
         var apps: [App] = []
         var repositories: [RepositoryEntity] = []
+        var designSystems: [DesignSystem] = []
         /// Each repository's `RepoPage.checksRollup` over its live PRs.
         var checks: [String: String] = [:]
         var owned: Set<String> = []
@@ -55,6 +63,7 @@ final class SidebarTreeModel {
     func app(_ id: String) -> App? { rows.apps.first { $0.id == id } }
     func repository(_ id: String) -> RepositoryEntity? { rows.repositories.first { $0.id == id } }
     func repositories(of teamId: String) -> [RepositoryEntity] { rows.repositories.filter { $0.teamId == teamId } }
+    func designSystem(_ id: String) -> DesignSystem? { rows.designSystems.first { $0.id == id } }
     /// The repository row's trailing side (`repositoryRow.cases`).
     func repositoryTrailing(_ id: String) -> SidebarTree.RepositoryTrailing? {
         repository(id).flatMap { SidebarTree.repositoryTrailing(provider: $0.provider, checks: rows.checks[$0.id]) }
@@ -83,6 +92,7 @@ final class SidebarTreeModel {
                 rows.agents.filter { $0.teamId == teamId }, agentId: \.id, appAgentIds: rows.apps.map(\.agentId)
             ).map { SidebarTree.Agent(id: $0.id, sortOrder: $0.sortOrder, role: $0.role) },
             apps: rows.apps.filter { $0.teamId == teamId }.map { (id: $0.id, name: $0.name) },
+            designSystems: rows.designSystems.filter { $0.teamId == teamId }.map { (id: $0.id, name: $0.name) },
             sessions: lists.sessions.map { SidebarTree.Session(id: $0.id, teamId: $0.teamId, parentId: $0.parentId) },
             entries: entries(teamId)
         )
@@ -200,6 +210,9 @@ final class SidebarTreeModel {
                     )
                 },
                 repositories: try RepositoryEntity.fetchAll(db),
+                designSystems: try DesignSystemEntity.fetchAll(db).map {
+                    DesignSystem(id: $0.id, teamId: $0.teamId, name: $0.name)
+                },
                 checks: Dictionary(grouping: try PullRequestEntity.fetchAll(db), by: \.repositoryId)
                     .compactMapValues { RepoPage.checksRollup($0.map(RepoPage.Pr.init)) },
                 owned: try userId.map { userId in

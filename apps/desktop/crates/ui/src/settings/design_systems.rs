@@ -71,6 +71,28 @@ pub(crate) fn team_systems(cx: &App, team_id: &str) -> (Vec<DesignSystemRow>, bo
     (rows, collection.is_ready())
 }
 
+/// #EXP-2773 THE New list's Design system (a team's New ›, the new-tab
+/// menu): NEW (`create {teamId}`, no name) and its EDITOR at once, like
+/// the list's own New.
+pub(crate) fn create_in_team(team_id: String, window: &mut Window, cx: &mut App) {
+    let Some(trpc) = queries::trpc_client(cx) else {
+        crate::action_error::failed_action("create", "the design system", None, cx);
+        return;
+    };
+    window
+        .spawn(cx, async move |cx| {
+            let result = cx
+                .background_executor()
+                .spawn(async move { api::design_systems::create(&trpc, &api::design_systems::Create { team_id, name: None }) })
+                .await;
+            let _ = cx.update(|window, cx| match result {
+                Ok(made) => open_section(window, cx, SettingsSection::DesignSystemEditor(made.id)),
+                Err(err) => crate::action_error::failed_action_err("create", "the design system", &err, cx),
+            });
+        })
+        .detach();
+}
+
 /// One synced system.
 pub(crate) fn system_row(cx: &App, id: &str) -> Option<DesignSystemRow> {
     sync::Store::try_global(cx)?.collections().design_systems.read(cx).get(id).cloned()

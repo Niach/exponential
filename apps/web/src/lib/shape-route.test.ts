@@ -278,33 +278,16 @@ describe(`shape route handler`, () => {
     )
   })
 
-  it(`#EXP-2744: asks Electric to compact the log of every eager shape`, async () => {
-    const originUrl = new URL(`https://electric.example/v1/shape`)
+  it(`#EXP-2776: never asks Electric to compact a log (its reads break after one)`, async () => {
     resolveSession.mockResolvedValue(null)
-    prepareElectricUrl.mockReturnValue(originUrl)
-    proxyElectricRequest.mockResolvedValue(new Response(`ok`))
-
-    await createShapeRouteHandler({ table: `pull_requests`, columns: [`id`, `team_id`] })({
-      request: new Request(`https://example.com/api/shapes/pull-requests?offset=-1`),
-    })
-
-    expect(originUrl.searchParams.get(`experimental_compaction`)).toBe(`true`)
-  })
-
-  it(`#EXP-2744: an on-demand reader's shape is not compacted, the same endpoint's full readers' is`, async () => {
-    resolveSession.mockResolvedValue(null)
-    proxyElectricRequest.mockResolvedValue(new Response(`ok`))
     const handler = createShapeRouteHandler({ table: `messages`, columns: [`id`, `team_id`], subsets: true })
-
-    const onDemand = new URL(`https://electric.example/v1/shape?log=changes_only`)
-    prepareElectricUrl.mockReturnValue(onDemand)
-    await handler({ request: new Request(`https://example.com/api/shapes/messages?offset=now&log=changes_only`) })
-    expect(onDemand.searchParams.has(`experimental_compaction`)).toBe(false)
-
-    const full = new URL(`https://electric.example/v1/shape`)
-    prepareElectricUrl.mockReturnValue(full)
-    await handler({ request: new Request(`https://example.com/api/shapes/messages?offset=-1`) })
-    expect(full.searchParams.get(`experimental_compaction`)).toBe(`true`)
+    for (const query of [`offset=-1`, `offset=now&log=changes_only`]) {
+      const originUrl = new URL(`https://electric.example/v1/shape?${query}`)
+      prepareElectricUrl.mockReturnValue(originUrl)
+      proxyElectricRequest.mockResolvedValue(new Response(`ok`))
+      await handler({ request: new Request(`https://example.com/api/shapes/messages?${query}&experimental_compaction=true`) })
+      expect(originUrl.searchParams.has(`experimental_compaction`)).toBe(false)
+    }
   })
 
   it(`applies the scoped where clause before proxying`, async () => {

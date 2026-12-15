@@ -1325,7 +1325,7 @@ object Markdown {
                 is MarkdownBlockKind.Image -> imageBox(k.width, k.height, width, s.imageHeight, s.viewportHeight).height
                 is MarkdownBlockKind.Attachment -> s.attachmentHeight(k, width)
                 MarkdownBlockKind.Quote -> text.height(b.inlines, spec, max(width - s.quoteBorder - s.quotePad, 1f), s.chip)
-                MarkdownBlockKind.CodeBlock -> text.height(b.inlines, spec, null) + 2 * (s.codePad + s.codeBorder)
+                MarkdownBlockKind.CodeBlock -> codeBlockTextHeight(text.height(b.inlines, spec, null), spec.lineHeight) + 2 * (s.codePad + s.codeBorder)
                 MarkdownBlockKind.Rule -> 1f
                 is MarkdownBlockKind.Table -> {
                     // #FEED-224: each column its fitted width, not an equal share.
@@ -1419,6 +1419,26 @@ object Markdown {
     /** #FEED-224: a table's painted width from its column content widths. */
     fun tableWidth(cols: List<Float>, s: MarkdownStyles): Float = cols.sumOf { (it + 2 * s.cellPadH).toDouble() }.toFloat()
 
+    /**
+     * #EXP-2783 (fixtures/markdown-render.json): a fenced block's copy button
+     * = CodeBlock's `copy` part, [CODE_COPY_SIZE] square, [CODE_COPY_GAP]
+     * after the code area, centred on the first code line.
+     */
+    const val CODE_COPY_SIZE = 24f
+
+    /** #EXP-2783: the gap between a fenced block's code area and its copy button. */
+    const val CODE_COPY_GAP = 8f
+
+    /**
+     * #EXP-2783: a fenced block's content height: its text's, at least the
+     * copy button's bottom when it is centred on the first line
+     * (`(lineHeight + 24) / 2`).
+     */
+    fun codeBlockTextHeight(textHeight: Float, lineHeight: Float): Float = max(textHeight, (lineHeight + CODE_COPY_SIZE) / 2f)
+
+    /** #EXP-2783: the copy button's top from the code's top: centred on the first line (negative when the line is shorter than the button). */
+    fun codeCopyTop(lineHeight: Float): Float = (lineHeight - CODE_COPY_SIZE) / 2f
+
     /** An audio attachment's max-content width (the AudioPlayer's). */
     const val AUDIO_INTRINSIC_WIDTH = 300f
 
@@ -1441,7 +1461,7 @@ object Markdown {
                 MarkdownBlockKind.Quote -> text.width(b.inlines, spec, s.chip) + s.quoteBorder + s.quotePad
                 MarkdownBlockKind.CodeBlock -> {
                     val first = b.inlines.firstOrNull() ?: MarkdownInline(text = "", code = true)
-                    (first.text.split("\n").maxOfOrNull { text.width(listOf(MarkdownInline(text = it, code = true)), spec) } ?: 0f) + 2 * (s.codePad + s.codeBorder)
+                    (first.text.split("\n").maxOfOrNull { text.width(listOf(MarkdownInline(text = it, code = true)), spec) } ?: 0f) + 2 * (s.codePad + s.codeBorder) + CODE_COPY_GAP + CODE_COPY_SIZE
                 }
                 MarkdownBlockKind.Rule -> 0f
                 // #FEED-224: every column on one line.
@@ -1451,12 +1471,13 @@ object Markdown {
         return widths.maxOrNull()?.let { ceil(it) } ?: 0f
     }
 
-    /** Min-content width: the widest word (code blocks never wrap). */
+    /** Min-content width: the widest word (a code block: its padding + the copy button, #EXP-2783). */
     fun minContentWidth(blocks: List<MarkdownBlock>, s: MarkdownStyles, text: MarkdownTextMeasure): Float {
         val widths = blocks.map { b ->
             val spec = s.spec(b.kind)
             when (val k = b.kind) {
-                MarkdownBlockKind.CodeBlock -> maxContentWidth(listOf(b), s, text)
+                // #EXP-2783: the code scrolls, so a long line never widens its column: padding + gap + copy button.
+                MarkdownBlockKind.CodeBlock -> 2 * (s.codePad + s.codeBorder) + CODE_COPY_GAP + CODE_COPY_SIZE
                 is MarkdownBlockKind.Table -> max(k.header.size, 1) * (2 * s.cellPadH + 16)
                 is MarkdownBlockKind.ListItem -> text.widestWord(b.inlines, spec, s.chip) + s.listInset(k.depth)
                 is MarkdownBlockKind.Image, is MarkdownBlockKind.Attachment -> 0f

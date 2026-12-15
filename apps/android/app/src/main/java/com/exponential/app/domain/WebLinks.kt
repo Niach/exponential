@@ -27,6 +27,10 @@ object WebLinks {
 
     fun appUrl(base: String, teamSlug: String, appSlug: String): String = "${teamBase(base, teamSlug)}/apps/${encodeRouteValue(appSlug)}"
 
+    /** #EXP-2773: a design system's specimen page. */
+    fun designSystemUrl(base: String, teamSlug: String, designSystemId: String): String =
+        "${teamBase(base, teamSlug)}/settings/design-systems/${encodeRouteValue(designSystemId)}"
+
     fun sessionUrl(base: String, teamSlug: String, sessionId: String): String = "${teamBase(base, teamSlug)}/sessions/${encodeRouteValue(sessionId)}"
 
     fun deviceUrl(base: String, deviceId: String): String = "${base.trimEnd('/')}/devices/${encodeRouteValue(deviceId)}"

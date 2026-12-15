@@ -3635,9 +3635,12 @@ describe(`pull request tools (EXP-1291)`, () => {
       url: PR.url,
       // #EXP-2742: the in-app link (null: the mocked db names no repository).
       link: null,
+      // #FEED-400: a live PR says what the train waits for.
+      mergeQueue: { state: `queued`, wait: null, position: 2, testingWith: 0, behind: [], holdReason: null, attempts: 0 },
       checks: red,
       logs: [{ name: `gate`, url: red.failing[0]!.url, excerpt: `##[error]boom` }],
     })
+    expect(train.queueReport).toHaveBeenLastCalledWith(PR_ID)
     expect(prLogs.pullRequestFailingLogs).toHaveBeenCalledWith(expect.objectContaining({ id: PR_ID }), red.failing)
   })
 

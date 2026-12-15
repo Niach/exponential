@@ -37,8 +37,9 @@ final class HomeWidgetsTests: XCTestCase {
         ])
         typealias I = HomeWidgets.Icons
         XCTAssertEqual(json["icons"] as? [String: String], [
-            "myIssues": I.myIssues, "needsYou": I.needsYou, "plan": I.plan, "question": I.question, "pr": I.pr,
+            "myIssues": I.myIssues, "needsYou": I.needsYou, "plan": I.plan, "question": I.question,
         ])
+        XCTAssertEqual(HomeWidgets.Links.card, NeedsYou.deepLink)
         XCTAssertEqual(json["openCategories"] as? [String], HomeWidgets.openCategories)
         XCTAssertEqual(json["categoryOrder"] as? [String], HomeWidgets.categoryOrder)
         XCTAssertEqual(json["capacity"] as? [String: Int], [

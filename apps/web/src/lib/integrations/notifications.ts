@@ -1328,6 +1328,28 @@ export async function notifyAutomationPaused(args: {
   }
 }
 
+/** #EXP-2785: the team crossed a storage warning level (80 %, 95 %) or its
+ *  first refusal → its owners, once per crossing (`noteStorageLevel`).
+ *  Issue-less and team-scoped like a paused automation. Best-effort, never
+ *  throws. */
+export async function notifyStorageWarning(args: { teamId: string; ownerIds: string[]; title: string; body: string }): Promise<void> {
+  if (args.ownerIds.length === 0) return
+  try {
+    const [team] = await db.select({ slug: teams.slug }).from(teams).where(eq(teams.id, args.teamId)).limit(1)
+    if (!team) return
+    await deliverToTeam({
+      teamId: args.teamId,
+      recipientIds: args.ownerIds,
+      type: `agent_message`,
+      title: args.title,
+      body: args.body,
+      pushData: { teamId: args.teamId, teamSlug: team.slug },
+    })
+  } catch (err) {
+    console.error(`[notify] storage warning failed:`, err)
+  }
+}
+
 /** #FEED-365 (agent-settings.json `triggerFailures`): a trigger paused itself
  *  after identical failures in a row; ONE `agent_message` to the agent's
  *  owner (team-scoped, no issue). Best-effort, never throws. */

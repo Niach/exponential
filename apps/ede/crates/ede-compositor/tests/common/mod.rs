@@ -95,6 +95,11 @@ pub struct Client {
     /// horizontal) with its value, each `axis_discrete` with its steps.
     pub axes: Vec<(u32, f64)>,
     pub axis_steps: Vec<(u32, i32)>,
+    /// #EDE-311: every scroll event and `frame`, in wire order (see
+    /// [`Session::connect_seat`] for a seat new enough to hear value120).
+    pub scroll_log: Vec<String>,
+    /// The wl_seat version to bind (0 = 7).
+    pub seat_version: u32,
     pub idle_notifier: Option<ext_idle_notifier_v1::ExtIdleNotifierV1>,
     /// `idled` and `resumed` on our idle notifications.
     pub idled: u32,
@@ -207,11 +212,16 @@ pub struct Session {
 
 impl Session {
     pub fn connect(stream: UnixStream) -> Self {
+        Self::connect_seat(stream, 0)
+    }
+
+    /// [`Session::connect`] binding wl_seat at `seat_version` (0 = 7).
+    pub fn connect_seat(stream: UnixStream, seat_version: u32) -> Self {
         let conn = Connection::from_socket(stream).expect("connect");
         let queue = conn.new_event_queue();
         let qh = queue.handle();
         conn.display().get_registry(&qh, ());
-        let mut s = Self { conn, queue, qh, state: Client::default() };
+        let mut s = Self { conn, queue, qh, state: Client { seat_version, ..Client::default() } };
         s.roundtrip();
         s.roundtrip();
         assert!(s.state.compositor.is_some() && s.state.shm.is_some() && s.state.wm_base.is_some(), "core globals advertised");
@@ -536,7 +546,7 @@ impl Dispatch<wl_registry::WlRegistry, ()> for Client {
                 "zwp_idle_inhibit_manager_v1" => state.idle_inhibit_manager = Some(registry.bind(name, 1, qh, ())),
                 "zwp_virtual_keyboard_manager_v1" => state.virtual_keyboard_manager = Some(registry.bind(name, 1, qh, ())),
                 "ext_idle_notifier_v1" => state.idle_notifier = Some(registry.bind(name, 1, qh, ())),
-                "wl_seat" => state.seat = Some(registry.bind(name, version.min(7), qh, ())),
+                "wl_seat" => state.seat = Some(registry.bind(name, version.min(if state.seat_version == 0 { 7 } else { state.seat_version }), qh, ())),
                 "wl_compositor" => state.compositor = Some(registry.bind(name, version.min(5), qh, ())),
                 "wl_subcompositor" => state.subcompositor = Some(registry.bind(name, 1, qh, ())),
                 "wl_shm" => state.shm = Some(registry.bind(name, 1, qh, ())),
@@ -731,8 +741,21 @@ impl Dispatch<wl_pointer::WlPointer, ()> for Client {
                     state.press_at = state.pointer_at;
                 }
             }
-            wl_pointer::Event::Axis { axis: WEnum::Value(axis), value, .. } => state.axes.push((axis.into(), value)),
-            wl_pointer::Event::AxisDiscrete { axis: WEnum::Value(axis), discrete } => state.axis_steps.push((axis.into(), discrete)),
+            wl_pointer::Event::Axis { axis: WEnum::Value(axis), value, .. } => {
+                state.axes.push((axis.into(), value));
+                state.scroll_log.push(format!("axis {} {value}", u32::from(axis)));
+            }
+            wl_pointer::Event::AxisDiscrete { axis: WEnum::Value(axis), discrete } => {
+                state.axis_steps.push((axis.into(), discrete));
+                state.scroll_log.push(format!("discrete {} {discrete}", u32::from(axis)));
+            }
+            wl_pointer::Event::AxisValue120 { axis: WEnum::Value(axis), value120 } => state.scroll_log.push(format!("value120 {} {value120}", u32::from(axis))),
+            wl_pointer::Event::AxisSource { axis_source: WEnum::Value(source) } => state.scroll_log.push(format!("source {}", u32::from(source))),
+            wl_pointer::Event::AxisStop { axis: WEnum::Value(axis), .. } => state.scroll_log.push(format!("stop {}", u32::from(axis))),
+            wl_pointer::Event::AxisRelativeDirection { axis: WEnum::Value(axis), direction: WEnum::Value(direction) } => {
+                state.scroll_log.push(format!("direction {} {}", u32::from(axis), u32::from(direction)))
+            }
+            wl_pointer::Event::Frame => state.scroll_log.push("frame".into()),
             _ => {}
         }
     }

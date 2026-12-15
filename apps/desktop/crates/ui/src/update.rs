@@ -109,6 +109,12 @@ fn current_version() -> &'static str {
     domain::client_version::current_version()
 }
 
+/// This build's version (#EDE-293: the package watch compares with it).
+#[cfg(target_os = "linux")]
+pub(crate) fn running_version() -> &'static str {
+    current_version()
+}
+
 fn releases_api() -> String {
     std::env::var("EXP_UPDATE_API").unwrap_or_else(|_| RELEASES_API.to_string())
 }
@@ -286,6 +292,14 @@ impl UpdateState {
         if matches!(self.phase, UpdatePhase::ReadyToRestart { .. }) {
             cx.notify();
         }
+    }
+
+    /// #EDE-293: the package unit installed a newer build of this
+    /// component: the restart watch restarts onto it at a quiet moment.
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    pub(crate) fn package_ready(&mut self, cx: &mut gpui::Context<Self>) {
+        self.phase = UpdatePhase::ReadyToRestart { restart_path: None };
+        cx.notify();
     }
 
     /// Dismiss the banner for the rest of this session (not persisted — a fresh
@@ -588,6 +602,13 @@ pub(crate) fn restart_ask_body(jobs: usize) -> String {
 /// this process itself ([`coding::process::await_relaunch`]). gpui's restart
 /// stays the fallback, and the path everywhere else.
 pub(crate) fn relaunch(restart_path: Option<PathBuf>, cx: &mut App) {
+    // #EDE-293: eDE's component never starts itself: it quits and the
+    // compositor starts the installed binary again.
+    if crate::ede_component::is_component() {
+        log::info!("[ui] update: quitting for the compositor to start the new build");
+        crate::quit_reason::quit("an update's restart", cx);
+        return;
+    }
     log::info!("[ui] update: relaunching ({})", restart_path.as_ref().map_or("this build".to_string(), |path| path.display().to_string()));
     let exe = cfg!(target_os = "windows")
         .then(|| restart_path.clone().or_else(|| std::env::current_exe().ok()))
@@ -649,8 +670,18 @@ pub fn check_for_updates(cx: &mut App) {
     if !CHANNEL_CHECKS_UPDATES {
         return;
     }
-    // #EDE-227: eDE's component updates with the desktop's package.
+    // #EDE-227: eDE's component updates with the package. #EDE-293: the
+    // package unit swaps the binary; the app restarts onto it like a
+    // swapped AppImage (the restart watch: turns held, CI drained).
     if crate::ede_component::is_component() {
+        #[cfg(target_os = "linux")]
+        {
+            let install = updater::install::classify(&updater::install::LaunchEnv::current());
+            if let Some(exe) = updater::install::package_component(&install, true) {
+                watch_restart(cx, model.clone());
+                crate::package_update::install(exe, model, cx);
+            }
+        }
         return;
     }
     // EXP-1555: a shots capture (`EXP_DEV_READY_FILE`, packages/shots) never

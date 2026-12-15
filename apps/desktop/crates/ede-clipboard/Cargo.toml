@@ -1,0 +1,14 @@
+[package]
+name = "ede-clipboard"
+description = "#EDE-315: Exponential Desktop's clipboard manager core: the history of every agent space's copies (pinned, then recent), search, delete and clear, the secret-hint filter before ingestion, QR payloads and the popup's genUI feed. Pure: the shell feeds it the compositor's snapshots"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish = false
+
+# No I/O and nothing Linux-only: the shell (ede-shell) reads the selections
+# and writes the history file; this crate decides what is kept and drawn.
+[dependencies]
+ede-protocol = { path = "../ede-protocol" }
+serde.workspace = true
+serde_json.workspace = true

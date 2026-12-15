@@ -348,15 +348,26 @@ impl Ede {
         let Some(window_geo) = self.desk.space.element_geometry(&window) else { return };
         let Some(output) = self.output_at(window_geo.loc.to_f64()) else { return };
         let Some(output_geo) = self.desk.space.output_geometry(&output) else { return };
-
-        // The positioner's target is relative to the parent's geometry.
-        let mut target = output_geo;
-        target.loc -= get_popup_toplevel_coords(&PopupKind::Xdg(popup.clone()));
-        target.loc -= window_geo.loc;
+        // A window's menu stays in the work area: never under the panel (a
+        // tall GTK menu slides, flips or resizes into the room above it).
+        let zone = smithay::desktop::layer_map_for_output(&output).non_exclusive_zone();
+        let usable = Rectangle::new(output_geo.loc + zone.loc, zone.size);
+        let target = window_popup_target_rect(usable, window_geo.loc, get_popup_toplevel_coords(&PopupKind::Xdg(popup.clone())));
         popup.with_pending_state(|state| {
             state.geometry = state.positioner.get_unconstrained_geometry(target);
         });
     }
+}
+
+/// The work area (`usable`: the output less the panels' exclusive zones,
+/// space coordinates) as a positioner's constraint rectangle for a popup of
+/// the window at `window_loc`, whose parent sits `parent_offset` into that
+/// window (a nested popup's parent): relative to the parent's geometry.
+pub fn window_popup_target_rect(usable: Rectangle<i32, smithay::utils::Logical>, window_loc: smithay::utils::Point<i32, smithay::utils::Logical>, parent_offset: smithay::utils::Point<i32, smithay::utils::Logical>) -> Rectangle<i32, smithay::utils::Logical> {
+    let mut target = usable;
+    target.loc -= window_loc;
+    target.loc -= parent_offset;
+    target
 }
 
 /// The output (`output_size`, its own origin) as a positioner's constraint
@@ -377,7 +388,7 @@ mod tests {
         wayland::shell::xdg::PositionerState,
     };
 
-    use super::layer_popup_target_rect;
+    use super::{layer_popup_target_rect, window_popup_target_rect};
 
     const OUTPUT: (i32, i32) = (1920, 1080);
     const PANEL: i32 = 48;
@@ -448,6 +459,51 @@ mod tests {
         state.anchor_rect.loc.x = -30;
         let target = layer_popup_target_rect(OUTPUT.into(), (0, OUTPUT.1 - PANEL).into(), (0, 0).into());
         assert_eq!(state.get_unconstrained_geometry(target).loc.x, 0);
+    }
+
+    /// A GTK menu with many rows (Diodon's clipboard history) opened from a
+    /// window near the bottom of a 1080 px output with a 48 px bottom panel:
+    /// what GTK's positioner asks (slide, flip, resize on both axes) ends
+    /// up inside the work area, never under the panel or off the top.
+    #[test]
+    fn a_menu_taller_than_the_output_resizes_into_the_work_area() {
+        let usable = Rectangle::<i32, Logical>::new((0, 0).into(), (OUTPUT.0, OUTPUT.1 - PANEL).into());
+        let window_loc: smithay::utils::Point<i32, Logical> = (300, 600).into();
+        let state = PositionerState {
+            rect_size: (300, 3000).into(),
+            anchor_rect: Rectangle::new((40, 400).into(), (1, 1).into()),
+            anchor_edges: Anchor::TopLeft,
+            gravity: Gravity::BottomRight,
+            constraint_adjustment: ConstraintAdjustment::SlideX | ConstraintAdjustment::SlideY | ConstraintAdjustment::FlipX | ConstraintAdjustment::FlipY | ConstraintAdjustment::ResizeX | ConstraintAdjustment::ResizeY,
+            ..Default::default()
+        };
+        let target = window_popup_target_rect(usable, window_loc, (0, 0).into());
+        let mut geo = state.get_unconstrained_geometry(target);
+        geo.loc += window_loc;
+        assert!(geo.loc.y >= 0, "not off the top: {geo:?}");
+        assert!(geo.loc.y + geo.size.h <= OUTPUT.1 - PANEL, "not under the panel: {geo:?}");
+        assert_eq!(geo.size.h, OUTPUT.1 - PANEL, "resized to the work area: {geo:?}");
+        assert!(geo.loc.x >= 0 && geo.loc.x + geo.size.w <= OUTPUT.0, "{geo:?}");
+    }
+
+    /// A short menu near the bottom: it slides up out of the panel's zone
+    /// and keeps its size.
+    #[test]
+    fn a_menu_near_the_panel_slides_above_it() {
+        let usable = Rectangle::<i32, Logical>::new((0, 0).into(), (OUTPUT.0, OUTPUT.1 - PANEL).into());
+        let window_loc: smithay::utils::Point<i32, Logical> = (300, 600).into();
+        let state = PositionerState {
+            rect_size: (300, 400).into(),
+            anchor_rect: Rectangle::new((40, 400).into(), (1, 1).into()),
+            anchor_edges: Anchor::TopLeft,
+            gravity: Gravity::BottomRight,
+            constraint_adjustment: ConstraintAdjustment::SlideY,
+            ..Default::default()
+        };
+        let mut geo = state.get_unconstrained_geometry(window_popup_target_rect(usable, window_loc, (0, 0).into()));
+        geo.loc += window_loc;
+        assert_eq!(geo.size.h, 400);
+        assert_eq!(geo.loc.y + geo.size.h, OUTPUT.1 - PANEL, "{geo:?}");
     }
 
     #[test]

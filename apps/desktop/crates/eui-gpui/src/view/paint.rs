@@ -1740,7 +1740,7 @@ impl SurfaceView {
     /// lineHeight tall at the inline start, the glyph by half-leading in it.
     /// Links open through the host's URL policy (denied = plain) and never
     /// press the parent; nothing is selectable.
-    fn paint_text_rich(&self, lcx: &LeafCx, index: u32, window: &mut Window, _cx: &mut Context<Self>) -> AnyElement {
+    fn paint_text_rich(&self, lcx: &LeafCx, index: u32, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         use crate::paint::rich_text as rt;
         let (x, y, w, h) = lcx.inner();
         let ts = lcx.text_style;
@@ -1774,6 +1774,7 @@ impl SurfaceView {
         let task_box = natives::task_box_painter(lcx, self.host.clone());
         let chip_box = crate::paint::PaintStyle::from_visual(&crate::paint::parts::part_visual(lcx.theme, lcx.mode, "Chip", "root", &serde_json::Map::new(), &[]));
         let mono = self.fonts.family(styles.code.family.as_deref().or(Some(self.fonts.mono.as_ref())));
+        let code_copy = self.md_code_copy(lcx.theme, lcx.mode, muted, cx);
         let make = |marks| {
         let host = self.host.clone();
         MdPaint {
@@ -1816,6 +1817,7 @@ impl SurfaceView {
             attachments: std::cell::RefCell::new(Default::default()),
             live: std::cell::RefCell::new(None),
             marks,
+            code_copy: Some(code_copy.clone()),
         }
         };
         let spec = lcx.node.props.get("highlight").and_then(eui_core::text_highlight::highlight_spec);
@@ -1924,6 +1926,7 @@ impl SurfaceView {
         let mut shaper = Shaper::new(window, &self.fonts);
         let attachments = self.markdown_attachments(lcx, &blocks, &lay, &styles, w);
         let (colors, muted, border, code_block_bg) = look.colors;
+        let code_copy = self.md_code_copy(lcx.theme, lcx.mode, muted, cx);
         let host = self.host.clone();
         let paint = MdPaint {
             family: self.fonts.family(styles.body.family.as_deref()),
@@ -1995,6 +1998,7 @@ impl SurfaceView {
                 .and_then(eui_core::text_highlight::highlight_spec)
                 .map(|spec| crate::paint::highlight::markdown_marks(&blocks, &spec, crate::paint::highlight::MarkColors::of(lcx.theme, lcx.mode)))
                 .unwrap_or_default(),
+            code_copy: Some(code_copy),
         };
         // Units commit once painted (their text layouts can hit-test then).
         let (pending, committed) = (self.md_pending.clone(), self.md_units.clone());

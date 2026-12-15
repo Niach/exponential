@@ -1895,6 +1895,11 @@ const SPECIMEN_EXTRA: Record<string, { label: string; node: NestedNode }[]> = {
   Markdown: [{
     label: `highlight · current`,
     node: { id: `md_marks`, component: `Markdown`, props: { text: `The **printer** queue: run \`printer --reset\`, then see [printer notes](https://example.com/printer).\n\n- printer driver updated\n- paper tray`, highlight: { query: `printer`, current: 2 } }, style: { maxWidth: 360 } },
+  }, {
+    // #EXP-2783: a fenced block wider than its box scrolls sideways beside
+    // CodeBlock's copy button (fixtures/markdown-render.json PAINT).
+    label: `code block · scrolls`,
+    node: { id: `md_code`, component: `Markdown`, props: { text: "Run this on mint:\n\n```sh\nsudo systemctl restart exponential-runner && journalctl -u exponential-runner --since '10 min ago' --no-pager | tail -n 50\n```" }, style: { maxWidth: 360 } },
   }],
   // EXP-1548: a table wider than the page scrolls sideways; cells wrap.
   Table: [{

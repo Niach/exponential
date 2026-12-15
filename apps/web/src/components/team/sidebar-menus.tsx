@@ -31,6 +31,7 @@ import type { WorkTab } from "@/lib/work-tabs"
 import { openWorkTabInBackground } from "@/hooks/use-work-tabs"
 import { useSidebarTreeDensity } from "@/components/team/sidebar-folders"
 import { AssistantMark } from "@/components/team/assistant-mark"
+import { createDesignSystem, designSystemEditorPath } from "@/components/design-systems/create-design-system"
 
 // #EXP-2124 (fixtures/sidebar-menus.json, its `$comment` is the spec): every
 // sidebar row's right-click / long-press menu, built from THE table
@@ -160,7 +161,13 @@ export function newTeamEntries(
     label: SIDEBAR_NEW_COPY[kind],
     icon: conceptIcon(SIDEBAR_NEW_ICONS[kind] as IconConcept),
     "data-testid": `sidebar-new-${kind}`,
-    onSelect: () => go(kind === `session` ? newSessionHref(team.id) : newPagePath(team.slug, kind as NewPageKind)),
+    onSelect: () => {
+      if (kind === `session`) go(newSessionHref(team.id))
+      // #EXP-2773: no creation page: THE list's NEW, then its editor.
+      else if (kind === `design-system`)
+        void createDesignSystem(team.id).then((id) => id && go(designSystemEditorPath(team.slug, id)))
+      else go(newPagePath(team.slug, kind as NewPageKind))
+    },
   }))
 }
 

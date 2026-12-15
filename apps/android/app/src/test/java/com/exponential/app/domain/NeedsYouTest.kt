@@ -4,7 +4,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.int
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -58,15 +58,18 @@ class NeedsYouTest {
             mapOf("plan" to NeedsYou.Private.PLAN, "question" to NeedsYou.Private.QUESTION),
             fixture.getValue("private").jsonObject.mapValues { it.value.jsonPrimitive.content },
         )
+        assertEquals(
+            mapOf("gap" to NeedsYou.Layout.GAP, "teamMark" to NeedsYou.Layout.TEAM_MARK),
+            fixture.getValue("layout").jsonObject.mapValues { it.value.jsonPrimitive.int },
+        )
+        assertEquals(fixture.str("deepLink"), NeedsYou.DEEP_LINK)
     }
 
     @Test
     fun `replays every case`() {
         val cases = fixture.getValue("cases").jsonArray.map { it.jsonObject }
-        val prCases = fixture.getValue("prCases").jsonArray.map { it.jsonObject }
         assertTrue(cases.isNotEmpty())
-        assertTrue(prCases.isNotEmpty())
-        for (case in cases + prCases) {
+        for (case in cases) {
             val input = case.getValue("input").jsonObject
             val rows = NeedsYou.needsYou(
                 now = input.getValue("now").jsonPrimitive.long,
@@ -79,7 +82,6 @@ class NeedsYouTest {
                         status = it.str("status")!!,
                         agentId = it.str("agentId"),
                         userId = it.str("userId"),
-                        busy = it["busy"]?.jsonPrimitive?.boolean ?: false,
                     )
                 },
                 messages = input.getValue("messages").jsonArray.map { it.jsonObject }.map {
@@ -93,19 +95,6 @@ class NeedsYouTest {
                         card = it["card"] as? JsonObject,
                     )
                 },
-                pullRequests = input["pullRequests"]?.jsonArray.orEmpty().map { it.jsonObject }.map {
-                    NeedsYou.PullRequestInput(
-                        id = it.str("id")!!,
-                        rootSessionId = it.str("rootSessionId"),
-                        number = it.getValue("number").jsonPrimitive.long,
-                        title = it.str("title")!!,
-                        state = it.str("state")!!,
-                        checksState = it.str("checksState"),
-                        basePullRequestId = it.str("basePullRequestId"),
-                        createdAt = it.str("createdAt")!!,
-                    )
-                },
-                mergeMode = input.str("mergeMode"),
                 groupChatIds = input["groupChatIds"]?.jsonArray.orEmpty().map { it.jsonPrimitive.content },
             )
             assertEquals(case.str("name"), case.getValue("expected"), JsonArray(rows.map(::encode)))
@@ -144,7 +133,6 @@ class NeedsYouTest {
                     card = mirror.card,
                 ),
             ),
-            mergeMode = null,
         )
         assertEquals(listOf("q2"), rows.map { it.messageId })
         assertEquals(listOf("c1"), rows.map { it.sessionId })

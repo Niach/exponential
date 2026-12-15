@@ -433,20 +433,18 @@ extension AgentSessionView {
                 account: launchPicks?.account ?? model.composerAccountMenu ?? editorPicks?.liveAccount,
                 // #EXP-1715: the viewer's Assistant root's Teams pick.
                 teams: teamsPick,
+                // #EXP-2782: an app editor's Device row, else a running
+                // session's device move (`contextRow` says `move`).
                 device: editorDevice.map { menu in
                     SessionComposerFooter.DeviceMenu(devices: menu.devices, current: menu.current) { picked in
                         menu.onPick(picked)
                         guard model.session?.isLive == true else { return }
                         Task { await model.moveDevice(to: picked) }
                     }
-                },
+                } ?? (editorPicks == nil ? model.composerDeviceMenu : nil),
                 mcp: mcpMenu(model),
                 computerUse: computerUseMenu(model),
-                editor: editorPicks != nil,
-                // #EXP-2772: a session's (not an agent chat's, not an app
-                // editor's) design system leads the context row.
-                designSystem: session.parentId == nil && !(session.agentId ?? "").isEmpty || editorPicks != nil
-                    ? nil : model.designSystem
+                editor: editorPicks != nil
             ),
             attach: $attach,
             // EXP-1295: a message is a `messages` row, so sending never waits

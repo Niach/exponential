@@ -91,6 +91,8 @@ pub use eagent::lockfile;
 pub mod managed_codex;
 // EXP-1099: the rotating log file + the heartbeat failure policy.
 pub mod logging;
+// #EDE-293: offline = reconnect, wedged or broken = restart.
+pub mod offline_watchdog;
 pub mod history_stats;
 pub mod mcp_gateway;
 pub mod mcp_json;

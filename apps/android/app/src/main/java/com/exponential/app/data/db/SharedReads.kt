@@ -102,8 +102,23 @@ internal fun <T : Any> RoomDatabase.pagedTableRows(
     // Outlives the shared upstream (dropped STOP_TIMEOUT_MS after its last
     // reader): a returning reader gets the rows the back stack still holds.
     val rows = CanonicalRows(key)
-    return invalidationTracker.createFlow(table).throttledRead { rows.readInPages(ids(), page = page) }
+    return pagedTableRows(table, rows, ids, page)
 }
+
+/**
+ * [pagedTableRows] over a caller-held [rows] cache. #ERR-53 (ANDROID-45):
+ * a table whose readers see OPENED rows (sealed digests) opens each page in
+ * [page] and canonicalizes the opened rows, so neither a second whole table
+ * of synced (sealed) rows nor a fresh opened copy outlives a re-read; the
+ * caller keeps [rows] across a key change (a new opening per row, the rest
+ * reused).
+ */
+internal fun <T : Any> RoomDatabase.pagedTableRows(
+    table: String,
+    rows: CanonicalRows<T>,
+    ids: suspend () -> List<String>,
+    page: suspend (List<String>) -> List<T>,
+): Flow<List<T>> = invalidationTracker.createFlow(table).throttledRead { rows.readInPages(ids(), page = page) }
 
 internal object SharedReads {
     /** A screen change (old screen leaves, new one arrives) keeps the copy. */

@@ -47,6 +47,28 @@
       "kind": "separator"
     },
     {
+      "id": "device",
+      "kind": "submenu",
+      "label": "Device",
+      "icon": "nav-devices",
+      "surfaces": [
+        "session",
+        "agent"
+      ],
+      "when": "device"
+    },
+    {
+      "id": "account",
+      "kind": "submenu",
+      "label": "Account",
+      "icon": "settings-account",
+      "surfaces": [
+        "session",
+        "agent"
+      ],
+      "when": "account"
+    },
+    {
       "id": "model",
       "kind": "submenu",
       "label": "Model",
@@ -145,8 +167,8 @@
   ],
   "conditions": {
     "temporary": "launch: the agent row (composer-home.json `agentRow`) picks Temporary session (no agent)",
-    "device": "#EXP-2668: GONE from the '+' (composer-context-row.json owns where it can change). the device can change here: launch while temporary; an app editor's composer (#FEED-204, apps.json EDITOR DEVICE: its row reads the device, disabled while the editor root is live); never in any other session or an agent chat",
-    "account": "#EXP-2668: GONE from the '+' (composer-context-row.json owns where it can change). the login can change here: launch while temporary; an app editor's composer, always (#EXP-1729, apps.json `editorHeader`: no root or an ended root = the pick rides the next send; a live root = the session account switch); a session or an agent chat while its device is online and the viewer canSteerSession (the pick = the session account switch)",
+    "device": "#EXP-2668 → owner 2026-12-15 ('inside a chat please dont show those below the textbox. move them all in the + menu'): a NEW chat (launch) picks its device in the row under the box (composer-context-row.json), never here; a RUNNING chat's device is this + row wherever it can change: an app editor's composer (#FEED-204, apps.json EDITOR DEVICE: its row reads the device, disabled while the editor root is live); a session while composer-context-row.json says `move` (THE device move)",
+    "account": "#EXP-2668 → owner 2026-12-15: a NEW chat (launch) picks its login in the row under the box (composer-context-row.json: THE account picker), never here; a RUNNING chat's login is this + row (Account ›: THE AccountPicker rows with the ACCOUNT LIMITS usage preview) wherever it can change: an app editor's composer, always (#EXP-1729, apps.json `editorHeader`: no root or an ended root = the pick rides the next send; a live root = the session account switch); a session or an agent chat while its device is online and the viewer canSteerSession (composer-context-row.json `switch`: the session account switch)",
     "model": "the model can change here: launch while temporary; an app editor's composer, always (#EXP-1729: no root or an ended root = the pick rides the next send; a live root = the session's model switch); a session or an agent chat whose agent switches models (always for claude and codex)",
     "repositories": "the team has more than one repository and the picked agent runs on one (#EXP-2746: never a phone's `local` agent, which runs on no repository; its sends carry no `repositoryId`)",
     "mcp": "the team has at least one MCP server",
@@ -411,7 +433,9 @@
       },
       "expected": [
         "add-file",
-        "implement-issue"
+        "implement-issue",
+        "-",
+        "device"
       ]
     },
     {
@@ -426,6 +450,8 @@
         "add-file",
         "implement-issue",
         "-",
+        "device",
+        "account",
         "model"
       ]
     },
@@ -459,6 +485,7 @@
         "add-file",
         "implement-issue",
         "-",
+        "account",
         "model",
         "-",
         "mcp-servers"
@@ -725,6 +752,7 @@
         "add-file",
         "implement-issue",
         "-",
+        "account",
         "model"
       ]
     },
@@ -747,6 +775,7 @@
         "implement-issue",
         "prompts",
         "-",
+        "account",
         "model"
       ]
     },
@@ -766,7 +795,9 @@
       },
       "expected": [
         "add-file",
-        "implement-issue"
+        "implement-issue",
+        "-",
+        "account"
       ]
     },
     {
@@ -909,7 +940,7 @@
   "submenuRowHeight": 32,
   "submenuMaxRows": 8,
   "teamsPick": {
-    "$comment": "#EXP-1715 (owner 2026-11-06, ×4 the same): the Assistant's TEAMS pick, which teams a turn may touch (server: sessions.send `scopeTeamIds`, emcp access.json `assistantScope`). The `teams` row = THE search list (search-list.json) of MULTI picker rows over the teams the viewer belongs to, in their team switcher order: the team's own avatar (the switcher's team image or initials) + its name, the check TRAILING. Nothing picked yet = EVERY team (null; all rows checked); unchecking narrows the pick; the last checked team cannot be unchecked; checking every team again = null. The row's value = `teamsPickValue`. While the pick is a SUBSET, the picked teams ride as CHIPS in the composer's chip row (THE removable pill chip the composer's prompt subject uses: the team avatar + its name + the remove ×); removing a chip unchecks it, removing the last one = every team again. The pick is the next send's `scopeTeamIds` (null = every team) and every later turn's until changed; the composer seeds it from the conversation root's synced `scope_team_ids` (null = every team). #EXP-2027 (owner 2026-11-20): the pick is no longer Assistant-only. A PLAIN chat (a root with no agent, its starter only) shows it in the + menu too: its own team is the primary (repos, prompts, skills, MCP servers and the device come from it; Home's New › Session preset) and stays checked; the other picked teams ride `sessions.send` as `scopeTeamIds` (a new chat: `teamId` = the primary + the others; an existing root: `sessionId` + `scopeTeamIds`, null = its own team only; checking every team stores each id, so a team joined later stays out until picked). The Assistant is unchanged (null = every team). An agent chat (a team agent's tree) gets no Teams pick. #EXP-2122: EVERY composer of a plain chat (Home's and the session screen's, ×4) has the pick, chips included (a pick of its own team alone is a subset too: its chip shows). `plainCases` (plainTeamsPick over a root's own team, its synced `scope_team_ids` `stored`, the composer's `picked` other teams, null = untouched = `stored`, and the viewer's teams): `shown` = the ids the picker and the chips hold, in the teams' order; `scope` = the next send's `scopeTeamIds`: \"unchanged\" = the field is left out, null = its own team only, else the other teams, in the teams' order. A pick made elsewhere re-seeds it; a tap in the picker or on a chip's × = the new `shown` (null = every team) minus the own team. A chip whose × could only widen the pick has none (`chipRemovable`, `removableCases`): a plain root's OWN team (it always stays), and on Home's plain chat the only picked team; every Assistant chip keeps its × (the last one off = every team again). #EXP-2249 (owner 2026-12-01, plan approved; phase 2 ×4) SUPERSEDES the `teams` + row once it ships: the pick LEAVES the + menu and becomes THE scope pill (`scopePill`) in the composer's controls row, always visible on every composer that has a Teams pick today (the Assistant's, a plain chat's, Home's); it opens THE ScopePicker (scope-picker.json, mode `team`, surface `chat`; the Assistant `multi`: checkboxes, value null = every team, reading `All teams` / `Exponential +1` by `scopePillLabel`). The toggle rules, `plainCases`, `removableCases` and the chips above stay as they are; the pill only moves where the pick is made. Home's new chat resolves its primary team with `resolveScopeDefault` (no more first-team fallback). `rows`/`cases` keep the `teams` row until phase 2 drops it ×4 in one PR. #EXP-2321 (owner 2026-12-02) SUPERSEDES the chips: the composer's team chip row is GONE x4 (no `TeamPickChips`, no `removableCases`); THE scope pill is the one place the pick shows, its picker stays open while toggling (scope-picker.json `multiPick`: shortcuts All teams / Only this team, keys, Done on phones). A plain root's own team stays checked (`locked`). #EXP-2668 (owner 2026-12-09) MOVES the scope pill out of the controls row into the composer's context row (composer-context-row.json `start`: the subtle trigger), and drops the `teams`, `device` and `account` + rows ×4 (that row owns them). #EXP-2763 (owner 2026-12-14) SUPERSEDES the pick in EXISTING chats: only a NEW chat picks teams (THE New composer's team filter, new-composer.json); the session, agent and Assistant chat composers lose the pill ×4 (composer-context-row.json `start` null), their stored `scope_team_ids` ride on unchanged; on phones the New composer's filter is the + menu's first row (`phoneRow`).",
+    "$comment": "#EXP-1715 (owner 2026-11-06, ×4 the same): the Assistant's TEAMS pick, which teams a turn may touch (server: sessions.send `scopeTeamIds`, emcp access.json `assistantScope`). The `teams` row = THE search list (search-list.json) of MULTI picker rows over the teams the viewer belongs to, in their team switcher order: the team's own avatar (the switcher's team image or initials) + its name, the check TRAILING. Nothing picked yet = EVERY team (null; all rows checked); unchecking narrows the pick; the last checked team cannot be unchecked; checking every team again = null. The row's value = `teamsPickValue`. While the pick is a SUBSET, the picked teams ride as CHIPS in the composer's chip row (THE removable pill chip the composer's prompt subject uses: the team avatar + its name + the remove ×); removing a chip unchecks it, removing the last one = every team again. The pick is the next send's `scopeTeamIds` (null = every team) and every later turn's until changed; the composer seeds it from the conversation root's synced `scope_team_ids` (null = every team). #EXP-2027 (owner 2026-11-20): the pick is no longer Assistant-only. A PLAIN chat (a root with no agent, its starter only) shows it in the + menu too: its own team is the primary (repos, prompts, skills, MCP servers and the device come from it; Home's New › Session preset) and stays checked; the other picked teams ride `sessions.send` as `scopeTeamIds` (a new chat: `teamId` = the primary + the others; an existing root: `sessionId` + `scopeTeamIds`, null = its own team only; checking every team stores each id, so a team joined later stays out until picked). The Assistant is unchanged (null = every team). An agent chat (a team agent's tree) gets no Teams pick. #EXP-2122: EVERY composer of a plain chat (Home's and the session screen's, ×4) has the pick, chips included (a pick of its own team alone is a subset too: its chip shows). `plainCases` (plainTeamsPick over a root's own team, its synced `scope_team_ids` `stored`, the composer's `picked` other teams, null = untouched = `stored`, and the viewer's teams): `shown` = the ids the picker and the chips hold, in the teams' order; `scope` = the next send's `scopeTeamIds`: \"unchanged\" = the field is left out, null = its own team only, else the other teams, in the teams' order. A pick made elsewhere re-seeds it; a tap in the picker or on a chip's × = the new `shown` (null = every team) minus the own team. A chip whose × could only widen the pick has none (`chipRemovable`, `removableCases`): a plain root's OWN team (it always stays), and on Home's plain chat the only picked team; every Assistant chip keeps its × (the last one off = every team again). #EXP-2249 (owner 2026-12-01, plan approved; phase 2 ×4) SUPERSEDES the `teams` + row once it ships: the pick LEAVES the + menu and becomes THE scope pill (`scopePill`) in the composer's controls row, always visible on every composer that has a Teams pick today (the Assistant's, a plain chat's, Home's); it opens THE ScopePicker (scope-picker.json, mode `team`, surface `chat`; the Assistant `multi`: checkboxes, value null = every team, reading `All teams` / `Exponential +1` by `scopePillLabel`). The toggle rules, `plainCases`, `removableCases` and the chips above stay as they are; the pill only moves where the pick is made. Home's new chat resolves its primary team with `resolveScopeDefault` (no more first-team fallback). `rows`/`cases` keep the `teams` row until phase 2 drops it ×4 in one PR. #EXP-2321 (owner 2026-12-02) SUPERSEDES the chips: the composer's team chip row is GONE x4 (no `TeamPickChips`, no `removableCases`); THE scope pill is the one place the pick shows, its picker stays open while toggling (scope-picker.json `multiPick`: shortcuts All teams / Only this team, keys, Done on phones). A plain root's own team stays checked (`locked`). #EXP-2668 (owner 2026-12-09) MOVES the scope pill out of the controls row into the composer's context row (composer-context-row.json `start`: the subtle trigger), and drops the `teams`, `device` and `account` + rows ×4 (that row owns them). #EXP-2763 (owner 2026-12-14) SUPERSEDES the pick in EXISTING chats: only a NEW chat picks teams (THE New composer's team filter, new-composer.json); the session, agent and Assistant chat composers lose the pill ×4 (composer-context-row.json `start` null), a plain chat's stored `scope_team_ids` ride on unchanged; #FEED-397 (owner 2026-12-15, #EXP-2782 no active team): the Assistant's existing chat sends NO `scopeTeamIds` (never the stored one echoed), and the server works such a turn in every team (emcp access.json `treeScope`); on phones the New composer's filter is the + menu's first row (`phoneRow`).",
     "scopePill": {
       "placement": "controls",
       "replacesRow": "teams",

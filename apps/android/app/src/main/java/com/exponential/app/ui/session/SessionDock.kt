@@ -2,7 +2,6 @@ package com.exponential.app.ui.session
 
 import com.exponential.app.domain.TaskQueue
 import androidx.compose.runtime.Stable
-import com.exponential.app.data.api.AnswerInput
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -234,39 +233,9 @@ internal fun rememberSessionDock(viewModel: AgentSessionViewModel, onOpenUsage: 
     val asks = remember(cardRows) { com.exponential.app.ui.components.waitingDecisionAsks(cardRows.map { it.second }) }
     val openPlan = com.exponential.app.ui.plan.LocalOpenPlanPage.current
     val decide = remember(viewModel, openPlan) {
-        com.exponential.app.ui.components.DecisionActions(
-            onAnswer = { messageId, a, settled ->
-                viewModel.answerCard(
-                    AnswerInput(
-                        messageId = messageId,
-                        answer = a.answer,
-                        answers = a.answers?.let(AnswerInput::questionAnswers),
-                        surfaceData = a.surfaceData,
-                        attachmentIds = a.attachmentIds,
-                        annotations = a.annotations,
-                    ),
-                    "question",
-                    settled,
-                )
-            },
-            onDecidePlan = { messageId, d, settled ->
-                viewModel.answerCard(
-                    AnswerInput(
-                        messageId = messageId,
-                        decision = if (d.approved) "approved" else "rejected",
-                        fresh = if (d.approved && d.fresh) true else null,
-                        feedback = d.feedback,
-                        answers = d.answers?.let(AnswerInput::planAnswers),
-                        surfaceData = d.surfaceData,
-                        attachmentIds = d.attachmentIds,
-                        annotations = d.annotations,
-                    ),
-                    "plan",
-                    settled,
-                )
-            },
-            onDismiss = { messageId, settled -> viewModel.answerCard(AnswerInput.dismiss(messageId), "card", settled) },
+        com.exponential.app.ui.components.decisionActions(
             onOpenFull = { sessionId, messageId -> openPlan.open(sessionId, messageId) },
+            send = viewModel::answerCard,
         )
     }
     return SessionDock(

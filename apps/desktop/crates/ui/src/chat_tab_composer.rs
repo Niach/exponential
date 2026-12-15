@@ -137,7 +137,6 @@ fn tone_token(tone: &str) -> &'static str {
 
 /// #EDE-65 lane T: an Account row's usage card (`menuItem.preview`, the IDE's
 /// `usage_bar::render_account_limits`): one labelled bar per window.
-#[allow(dead_code)]
 fn limits_preview(limits: &coding::AccountLimits) -> Value {
     use crate::usage_bar::{account_limit_bars, limit_severity, Severity};
     let rows: Vec<Value> = account_limit_bars(limits)
@@ -217,6 +216,11 @@ pub(crate) enum PlusAction {
     Issue(String),
     /// The prompt's body at the caret.
     Prompt(String),
+    /// #EXP-2782: a running chat's device (THE device move, an app
+    /// editor's pick).
+    Device(String),
+    /// #EXP-2782: a login (a session's switch, or an editor's next send).
+    Account(String),
     Model(String),
     /// #EXP-1793: an agent chat's MCP server toggled.
     McpServer(String),
@@ -232,6 +236,8 @@ pub(crate) fn plus_action(value: &str) -> Option<PlusAction> {
         (d::PLUS_ADD_FILE, None) => PlusAction::AddFile,
         (d::PLUS_ISSUE, Some(id)) => PlusAction::Issue(id.to_string()),
         (d::PLUS_PROMPTS, Some(id)) => PlusAction::Prompt(id.to_string()),
+        (d::PLUS_DEVICE, Some(id)) => PlusAction::Device(id.to_string()),
+        (d::PLUS_ACCOUNT, Some(id)) => PlusAction::Account(id.to_string()),
         (d::PLUS_MODEL, Some(id)) => PlusAction::Model(id.to_string()),
         (d::PLUS_MCP_SERVERS, Some(id)) => PlusAction::McpServer(id.to_string()),
         (d::PLUS_MCP_SERVERS, None) => PlusAction::McpServers,
@@ -736,12 +742,21 @@ impl SteerSessionView {
         // #EXP-2079: the composer's text reads the chat teams (links).
         let team_id = self.ref_team_id(cx);
         let steer = cx.entity().downgrade();
+        // #EXP-1535 (DEV-ONLY, `EXP_DEV_COMPOSER_MENU=session-account`):
+        // the menu opens once with Account › open.
+        let account_step = frame.input.plus.iter().position(|row| row.id == domain::chat_document::PLUS_ACCOUNT);
         let mut doc = std::mem::take(&mut self.composer_doc);
         let element = {
             let _span = tracing::trace_span!("composer.element").entered();
             doc.element(steer, team_id, frame, window, cx)
         };
         self.composer_doc = doc;
+        if account_step.is_some() && crate::navigation::shapes_ready(cx) && crate::screens::take_dev_session_account_menu() {
+            let view = cx.entity().downgrade();
+            window.on_next_frame(move |window, cx| {
+                let _ = view.update(cx, |this, cx| this.composer_doc.open_plus(account_step, window, cx));
+            });
+        }
         let element = element.unwrap_or_else(|| gpui::div().into_any_element());
         // #EXP-1841: a drop stages like a pick or a paste (the launch
         // composer's). #EXP-2253: the document's Composer (`attachments`
@@ -824,6 +839,7 @@ impl SteerSessionView {
                 ContextSelect {
                     key: key.clone().into(),
                     slot: ContextSlot::Device,
+                    accounts: None,
                     options: rows
                         .iter()
                         .map(|row| ContextOption {
@@ -848,6 +864,7 @@ impl SteerSessionView {
             (ContextDevice::Pick, _, Some(device)) => ContextSelect {
                 key: key.clone().into(),
                 slot: ContextSlot::Device,
+                accounts: None,
                 options: device
                     .rows
                     .iter()
@@ -868,46 +885,47 @@ impl SteerSessionView {
             (ContextAccount::Switch, Some((context, targets)), _) => {
                 let (session_id, local) = (context.session_id.clone(), context.local);
                 let pickable: Vec<String> = targets.iter().filter(|target| target.pickable()).map(|target| target.profile_id.clone()).collect();
-                ContextSelect {
-                    key: key.clone().into(),
-                    slot: ContextSlot::Account,
-                    options: targets
-                        .iter()
-                        .map(|target| ContextOption {
-                            value: target.profile_id.clone(),
-                            label: target.caption.clone(),
-                            icon: Some(row::agent_mark(context.agent).to_string()),
-                            description: target.blocked.clone().filter(|_| !target.current),
-                            hint: target.health.badge_label().map(str::to_string),
-                            disabled: !target.current && !target.pickable(),
-                        })
-                        .collect(),
-                    value: targets.iter().find(|target| target.current).map(|target| target.profile_id.clone()),
-                    placeholder: login_placeholder.clone(),
-                    disabled: self.sending,
-                    on_pick: Some(Rc::new(move |profile_id, window, cx| {
+                // #EXP-2782: THE account picker's rows (each login's usage
+                // card), the switch targets as the "+" Account › drew them.
+                let rows = targets
+                    .iter()
+                    .map(|target| row::AccountRow {
+                        value: target.profile_id.clone(),
+                        email: target.caption.clone(),
+                        agent: context.agent,
+                        hint: target.health.badge_label(),
+                        limits: target.usage.as_ref().and_then(coding::account_option::account_limits),
+                        disabled: !target.current && !target.pickable(),
+                    })
+                    .collect();
+                ContextSelect::account_pick(
+                    key.clone(),
+                    rows,
+                    targets.iter().find(|target| target.current).map(|target| target.profile_id.clone()),
+                    login_placeholder.clone(),
+                    self.sending,
+                    Rc::new(move |profile_id, window, cx| {
                         if pickable.contains(&profile_id) {
                             crate::account_switch::switch_to(session_id.clone(), local, profile_id, window, cx);
                         }
-                    })),
-                }
+                    }),
+                )
             }
             (ContextAccount::Pick | ContextAccount::Switch, _, Some(runner)) => {
                 let accounts = runner.menu.accounts.clone();
                 let on_account = runner.on_account.clone();
-                ContextSelect {
-                    key: key.clone().into(),
-                    slot: ContextSlot::Account,
-                    options: row::account_options(&accounts),
-                    value: row::account_value(&accounts, &runner.menu.account_picked),
-                    placeholder: copy.choose_account.clone(),
-                    disabled: accounts.is_empty() || self.sending,
-                    on_pick: Some(Rc::new(move |key, window, cx| {
+                ContextSelect::account_pick(
+                    key.clone(),
+                    row::account_rows(&accounts),
+                    row::account_value(&accounts, &runner.menu.account_picked),
+                    copy.choose_account.clone(),
+                    accounts.is_empty() || self.sending,
+                    Rc::new(move |key, window, cx| {
                         if let Some(option) = accounts.iter().find(|option| option.account_option_key() == key).cloned() {
                             on_account(option, window, cx);
                         }
-                    })),
-                }
+                    }),
+                )
             }
             _ => ContextSelect::read(key.clone(), ContextSlot::Account, self.composer_account_caption(cx), agent.map(|agent| row::agent_mark(agent).to_string()), login_placeholder),
         };
@@ -963,12 +981,13 @@ impl SteerSessionView {
             ring,
             ..Default::default()
         };
-        // #EXP-2696 (plan v4): under the box: the scope pill (while the
-        // teams pick holds), then the device · account values.
-        let (start, device, account) = self.context_values(cx);
+        // #EXP-2782 (owner 2026-12-15, composer-context-row.json): a running
+        // chat draws NO row under the box; its device and login picks are
+        // the "+" rows ([`Self::plus_rows`]), read values are not shown.
+        let _ = window;
+        let (start, _, _) = self.context_values(cx);
         let scope = start.then(|| self.scope_pill(cx)).flatten().map(|pill| pill.label(cx));
-        let design = self.design_value();
-        let context = Some(crate::composer_context_row::inline_width(&design.iter().chain(std::iter::once(&device)).chain(account.as_ref()).collect::<Vec<_>>(), window));
+        let context = None;
         ComposerFrame { input, scope, context, placeholder: self.composer_placeholder.to_string(), menu, files, draft, submits_empty: !self.pending_images.is_empty() && !self.sending && self.may_message, send_blocked: self.send_walled(cx) }
     }
 
@@ -1064,9 +1083,14 @@ impl SteerSessionView {
 
     /// The "+" rows this composer serves (composer-menu.json on its surface,
     /// `chat_screen::composer_menu_rows`), each with its submenu's entries.
-    fn plus_rows(&self, cx: &App) -> Vec<ChatPlusRow> {
+    fn plus_rows(&self, cx: &mut gpui::Context<Self>) -> Vec<ChatPlusRow> {
         use crate::chat_screen::{composer_menu_rows, ComposerMenuConditions, ComposerMenuRow as Row, ComposerSurface};
         use domain::chat_document as d;
+        // #EXP-2782: the context row decides what can change
+        // (composer-context-row.json); a pick, move or switch is a "+" row.
+        let (_, device, account) = self.context_values(cx);
+        let device = device.on_pick.is_some().then_some(device);
+        let account = account.filter(|account| account.on_pick.is_some() && account.accounts.as_ref().is_some_and(|rows| !rows.is_empty()));
         let surface = if self.row.as_ref().and_then(|row| row.agent_id.as_deref()).is_some_and(|id| !id.is_empty()) {
             ComposerSurface::Agent
         } else {
@@ -1089,6 +1113,9 @@ impl SteerSessionView {
                 mcp_pick: surface == ComposerSurface::Agent,
                 computer_use_pick: surface == ComposerSurface::Agent,
                 computer_use: computer_use.is_some(),
+                // #FEED-204: an app editor's always (its rows as before #106).
+                device: self.editor_device.is_some() || device.is_some(),
+                account: account.is_some(),
                 model: self.configurable() || editor_runner.is_some(),
                 prompts: !prompts.is_empty(),
                 ..ComposerMenuConditions::default()
@@ -1117,6 +1144,54 @@ impl SteerSessionView {
                         .collect(),
                     true,
                 ),
+                // #FEED-204 / #EXP-2782: THE device move's (or an app
+                // editor's) rows, a refusal disabled with its reason.
+                Row::Device => {
+                    if let Some(editor) = self.editor_device.as_ref() {
+                        let items = editor
+                            .rows
+                            .iter()
+                            .map(|(id, label)| ChatPlusItem { label: label.clone(), value: id.clone(), checked: Some(editor.device_id.as_deref() == Some(id.as_str())), ..Default::default() })
+                            .collect();
+                        out.push(ChatPlusRow { detail: editor.value().unwrap_or_default(), ..submenu(d::PLUS_DEVICE, items, false) });
+                        continue;
+                    }
+                    let Some(device) = device.as_ref() else { continue };
+                    let items = device
+                        .options
+                        .iter()
+                        .map(|option| ChatPlusItem {
+                            label: option.label.clone(),
+                            value: option.value.clone(),
+                            checked: Some(device.value.as_deref() == Some(option.value.as_str())),
+                            disabled: option.disabled,
+                            detail: option.description.clone().or_else(|| option.hint.clone()),
+                            ..Default::default()
+                        })
+                        .collect();
+                    ChatPlusRow { detail: device.shown_label(), ..submenu(d::PLUS_DEVICE, items, false) }
+                }
+                // #EXP-1535 / #EXP-2782: THE account picker's rows as before
+                // #106: mark, email, health, the usage card on hover.
+                Row::Account => {
+                    let Some(account) = account.as_ref() else { continue };
+                    let items = account
+                        .accounts
+                        .iter()
+                        .flat_map(|rows| rows.iter())
+                        .map(|row| ChatPlusItem {
+                            label: row.email.clone(),
+                            value: row.value.clone(),
+                            icon: Some(crate::composer_context_row::agent_mark(row.agent).into()),
+                            checked: Some(account.value.as_deref() == Some(row.value.as_str())),
+                            disabled: row.disabled,
+                            detail: row.hint.map(str::to_string),
+                            preview: row.limits.as_ref().map(limits_preview),
+                            ..Default::default()
+                        })
+                        .collect();
+                    ChatPlusRow { detail: account.shown_label(), ..submenu(d::PLUS_ACCOUNT, items, false) }
+                }
                 Row::Model => {
                     let (models, picked) = match editor_runner {
                         Some(runner) if !self.configurable() => (runner.menu.models, runner.menu.model_picked.clone()),
@@ -1365,6 +1440,24 @@ impl SteerSessionView {
                 self.toggle_agent_computer_use(cx);
                 cx.notify();
             }
+            // #EXP-2782: the pick lands where the context row's would.
+            PlusAction::Device(id) => {
+                if let Some(device) = self.editor_device.as_ref() {
+                    let on_pick = device.on_pick.clone();
+                    on_pick(id, window, cx);
+                    return;
+                }
+                let (_, device, _) = self.context_values(cx);
+                if let Some(on_pick) = device.on_pick {
+                    on_pick(id, window, cx);
+                }
+            }
+            PlusAction::Account(id) => {
+                let (_, _, account) = self.context_values(cx);
+                if let Some(on_pick) = account.and_then(|account| account.on_pick) {
+                    on_pick(id, window, cx);
+                }
+            }
             PlusAction::Model(value) => {
                 if self.configurable() {
                     Self::configure(
@@ -1467,9 +1560,9 @@ mod tests {
         assert_eq!(plus_action("implement-issue:EXP-12"), Some(PlusAction::Issue("EXP-12".into())));
         assert_eq!(plus_action("prompts:p1"), Some(PlusAction::Prompt("p1".into())));
         assert_eq!(plus_action("teams:t1"), None, "the scope pill picks the teams (#EXP-2249)");
-        // #EXP-2668: Device and Account left the "+" (the context row).
-        assert_eq!(plus_action("device:d1"), None);
-        assert_eq!(plus_action("account:claude:work"), None);
+        // #EXP-2782: a running chat's Device and Account are "+" rows again.
+        assert_eq!(plus_action("device:d1"), Some(PlusAction::Device("d1".into())));
+        assert_eq!(plus_action("account:claude:work"), Some(PlusAction::Account("claude:work".into())), "only the first : splits");
         assert_eq!(plus_action("model:opus"), Some(PlusAction::Model("opus".into())));
         assert_eq!(plus_action("model"), None, "a submenu row itself picks nothing");
         // #EXP-1793: the MCP servers row opens THE composer MCP picker.

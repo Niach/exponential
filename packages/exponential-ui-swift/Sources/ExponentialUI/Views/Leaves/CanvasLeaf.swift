@@ -62,8 +62,13 @@ final class CanvasSource {
 /// The `Canvas` leaf: the frame painted by `MotionPainter` (shapes, then
 /// native text) under `fit`; an img named by `label` (AccessibilityModifier).
 /// With `pointer: true`: `press {x, y}` on a click / tap released inside,
-/// `move {x, y}` while hovered or dragging (at most once per frame), `leave`
-/// when the pointer goes; x/y = `canvasToDrawing` (drawing units).
+/// `move {x, y}` while hovered or dragging (at most once per frame),
+/// `release {x, y}` when the finger / button goes up, `leave` when the
+/// pointer goes; x/y = `canvasToDrawing` (drawing units). A drag holds the
+/// pointer (SwiftUI's DragGesture keeps tracking outside the box): `move`
+/// keeps firing outside it, `leave` waits, and the end sends the held
+/// move, `release` wherever it went up, then `press` only when that is
+/// inside (the web's pointerup, then click).
 struct CanvasLeaf: View {
     let cx: LeafContext
     @State private var source = CanvasSource()
@@ -128,6 +133,20 @@ final class CanvasPointerState {
         }
     }
 
+    /// The drag ended at `p`: the held move, `release` (wherever it went
+    /// up), `press` only inside (the web's pointerup, then click), then
+    /// `leave` unless a mouse still hovers. A touch leaves with its finger
+    /// (the web's pointerleave after pointerup); a hovering mouse leaves
+    /// through the hover. SwiftUI gives no up to a view the press did not
+    /// start on, so a button going up over the Canvas after a press
+    /// elsewhere sends nothing here.
+    func end(_ p: CGPoint, inside: Bool, send: @MainActor (String, CGPoint?) -> Void) {
+        dragging = false
+        flush("release", p, send: send)
+        if inside { send("press", p) }
+        if !hovering { send("leave", nil) }
+    }
+
     /// A pending move goes first, then `name`.
     func flush(_ name: String, _ p: CGPoint?, send: @MainActor (String, CGPoint?) -> Void) {
         if let q = pending {
@@ -151,12 +170,7 @@ private struct CanvasPointer: ViewModifier {
                     state.move(e.location, send: send)
                 }
                 .onEnded { e in
-                    state.dragging = false
-                    let inside = CGRect(origin: .zero, size: box).contains(e.location)
-                    if inside { state.flush("press", e.location, send: send) } else { state.pending = nil }
-                    // A touch leaves with its finger (the web's pointerleave after
-                    // pointerup); a hovering mouse leaves through the hover.
-                    if !state.hovering { send("leave", nil) }
+                    state.end(e.location, inside: CGRect(origin: .zero, size: box).contains(e.location), send: send)
                 })
             .onContinuousHover(coordinateSpace: .local) { phase in
                 switch phase {

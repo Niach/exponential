@@ -48,7 +48,8 @@ struct SessionComposerFooter: View {
         /// #EXP-1715: the Teams pick of the viewer's Assistant chat; nil =
         /// any other session or agent (no Teams row, no `scopeTeamIds`).
         var teams: ComposerTeamsBinding?
-        /// #FEED-204: an app editor's Device row; nil = every other composer.
+        /// #FEED-204: an app editor's Device row, #EXP-2782 a running
+        /// session's device move; nil = no Device row.
         var device: DeviceMenu?
         /// #EXP-1793: an agent chat's MCP servers pick (`mcpPick`); nil =
         /// every other composer.
@@ -59,10 +60,6 @@ struct SessionComposerFooter: View {
         /// #EXP-1729: an app editor's composer: Account and Model always
         /// (an ended root's picks ride the next send).
         var editor = false
-        /// #EXP-2772 (composer-context-row.json `design`): a session's
-        /// design system, the row's read-only lead; nil = none (an agent
-        /// chat's, an app editor's).
-        var designSystem: SessionDesignSystem?
 
         /// composer-menu.json `model`: a session or an agent chat whose
         /// agent switches models (always for claude and codex), never ended;
@@ -72,8 +69,9 @@ struct SessionComposerFooter: View {
         /// The "+" conditions of this composer.
         var menuConditions: ComposerMenu.Conditions {
             ComposerMenu.Conditions(
-                // #EXP-2696: Device and Account are the card's inline Selects.
-                model: canPickModel,
+                // #EXP-2782 (owner 2026-12-15): a running chat draws no row
+                // under its box; Device and Account are "+" rows again.
+                device: device != nil, account: (editor || !ended) && account != nil, model: canPickModel,
                 mcp: !(mcp?.servers.isEmpty ?? true), mcpPick: mcp != nil,
                 computerUse: computerUse?.offered ?? false, computerUsePick: computerUse != nil,
                 prompts: !prompts.isEmpty
@@ -82,7 +80,8 @@ struct SessionComposerFooter: View {
     }
 
     /// #FEED-204 (apps.json EDITOR DEVICE): what an app editor's "+" Device
-    /// row reads: THE device picker's rows, the value = the device's name.
+    /// row reads (#EXP-2782: and a running session's device move): THE
+    /// device picker's rows, the value = the device's name.
     struct DeviceMenu {
         let devices: [DevicePickerDevice]
         let current: String?

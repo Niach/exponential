@@ -127,6 +127,10 @@ describe(`subtreeWorking`, () => {
     expect(subtreeWorking(`root`, `exp/a`, tree).map((x) => x.id)).toEqual([`part`, `legacy`])
     expect(subtreeWorking(`root`, `exp/b`, tree).map((x) => x.id)).toEqual([`legacy`])
     expect(subtreeIdle(`root`, `exp/b`, tree.slice(0, 2))).toBe(true)
+    // #FEED-400: `part` opened its own PR into master: it no longer holds exp/a.
+    expect(subtreeWorking(`root`, `exp/a`, tree, [], { "exp/part": `master` }).map((x) => x.id)).toEqual([`legacy`])
+    expect(subtreeWorking(`root`, `exp/a`, tree, [], { "exp/part": `exp/a` }).map((x) => x.id)).toEqual([`part`, `legacy`])
+    expect(subtreeIdle(`root`, `exp/a`, tree.slice(0, 3), [], { "exp/part": `master` })).toBe(true)
   })
 })
 

@@ -1,0 +1,11 @@
+hwmon1/name:acpitz
+hwmon1/temp1_input:27800
+hwmon3/name:coretemp
+hwmon3/temp1_input:47000
+hwmon3/temp1_label:Package id 0
+hwmon3/temp2_input:44000
+hwmon3/temp2_label:Core 0
+hwmon3/temp6_input:46000
+hwmon3/temp6_label:Core 4
+hwmon5/name:iwlwifi_1
+hwmon5/temp1_input:N/A

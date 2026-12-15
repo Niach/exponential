@@ -2,8 +2,8 @@ import Foundation
 
 /// #FEED-191 NEEDS YOU ×4 (`packages/domain-contract/fixtures/needs-you.json`,
 /// TS reference `src/needs-you.ts`, desktop `domain::needs_you`, Android
-/// `domain/NeedsYou.kt`): every plan and question waiting on the viewer, plus
-/// (#EXP-1699) the PRs ready to merge.
+/// `domain/NeedsYou.kt`): every plan and question waiting on the viewer
+/// (#EXP-2776: never a PR, in any merge mode).
 /// `NeedsYouTests` replays every fixture case.
 public enum NeedsYou {
     // MARK: - Fixture constants
@@ -18,6 +18,15 @@ public enum NeedsYou {
     public enum Prefix {
         public static let question = "Question: "
     }
+
+    /// #EXP-2779: THE list's spacing and the cross-team list's team mark.
+    public enum Layout {
+        public static let gap: Double = 12
+        public static let teamMark: Double = 14
+    }
+
+    /// #EXP-2779: THE page's query key naming the card to scroll to.
+    public static let deepLink = "card"
 
     public enum TestIds {
         public static let entry = "nav-needs-you"
@@ -41,20 +50,14 @@ public enum NeedsYou {
         public let status: String
         public let agentId: String?
         public let userId: String?
-        /// #EXP-1699: the session works now (a PR row waits on a person only when none does).
-        public let busy: Bool
 
-        public init(
-            id: String, rootId: String, name: String, status: String, agentId: String?, userId: String?,
-            busy: Bool = false
-        ) {
+        public init(id: String, rootId: String, name: String, status: String, agentId: String?, userId: String?) {
             self.id = id
             self.rootId = rootId
             self.name = name
             self.status = status
             self.agentId = agentId
             self.userId = userId
-            self.busy = busy
         }
     }
 
@@ -82,53 +85,19 @@ public enum NeedsYou {
         }
     }
 
-    /// #EXP-1699: the pull requests shape's row, as far as the fold reads it.
-    public struct PullRequestInput: Equatable, Sendable {
-        public let id: String
-        public let rootSessionId: String?
-        public let number: Int
-        public let title: String
-        public let state: String
-        public let checksState: String?
-        public let basePullRequestId: String?
-        public let createdAt: String
-        /// #EXP-1710 (merge-train.json NEEDS YOU): the train's state and wait;
-        /// nil = a pre-train row.
-        public let mergeState: String?
-        public let mergeWait: String?
-
-        public init(
-            id: String, rootSessionId: String?, number: Int, title: String, state: String, checksState: String?,
-            basePullRequestId: String?, createdAt: String,
-            mergeState: String? = nil, mergeWait: String? = nil
-        ) {
-            self.id = id
-            self.rootSessionId = rootSessionId
-            self.number = number
-            self.title = title
-            self.state = state
-            self.checksState = checksState
-            self.basePullRequestId = basePullRequestId
-            self.createdAt = createdAt
-            self.mergeState = mergeState
-            self.mergeWait = mergeWait
-        }
-    }
-
     // MARK: - Output
 
     public enum Kind: String, Equatable, Sendable {
-        case plan, question, pr
+        case plan, question
     }
 
-    /// `plan` = the chat's Plan tab; `card` = its card in the Conversation;
-    /// `results` = its Results tab; `chat` = an agent conversation.
+    /// `plan` = the chat's Plan tab; `card` = its card in the Conversation.
     public enum Opens: String, Equatable, Sendable {
-        case plan, card, results, chat
+        case plan, card
     }
 
     public struct Row: Equatable, Sendable, Identifiable {
-        /// The waiting card's message (the origin's for a mirror it may read), or the PR's id.
+        /// The waiting card's message (the origin's for a mirror it may read).
         public let messageId: String
         public let sessionId: String
         public let rootId: String
@@ -139,19 +108,12 @@ public enum NeedsYou {
         public let meta: String
         public let age: String
         public let createdAt: String
-        /// #EXP-1710: the PR's number (Needs approval's confirm names it).
-        public let number: Int?
         public var id: String { messageId }
-        /// #EXP-1710: an `approval` ready PR row (#EXP-2765: the only PR
-        /// row): its press is Needs approval, never the chat.
-        public var needsApproval: Bool { kind == .pr }
 
         public init(
             messageId: String, sessionId: String, rootId: String, kind: Kind, opens: Opens, title: String,
-            chat: String, meta: String, age: String, createdAt: String,
-            number: Int? = nil
+            chat: String, meta: String, age: String, createdAt: String
         ) {
-            self.number = number
             self.messageId = messageId
             self.sessionId = sessionId
             self.rootId = rootId
@@ -230,52 +192,11 @@ public enum NeedsYou {
         )
     }
 
-    /// #EXP-1699: the PRs ready to merge (`prCases`): `auto` mode (#EXP-1710,
-    /// merge-train.json NEEDS YOU) lists none (nobody waits on a person),
-    /// `approval` mode keeps them, their tap being Needs approval. #EXP-2765:
-    /// a held PR is no row; it waits as its server-posted question card.
-    private static func pullRequestRows(
-        now: Double, me: String?, sessions: [SessionInput], pullRequests: [PullRequestInput],
-        mergeMode: String?, groupChatIds: Set<String>
-    ) -> [Row] {
-        let sessionsById = Dictionary(sessions.map { ($0.id, $0) }, uniquingKeysWith: { _, last in last })
-        let live = Set(pullRequests.filter { $0.state == "open" || $0.state == "draft" }.map(\.id))
-        let working = Set(sessions.filter(\.busy).map(\.rootId))
-        return pullRequests.compactMap { pr in
-            guard let root = pr.rootSessionId.flatMap({ sessionsById[$0] }) else { return nil }
-            if root.agentId != nil, root.userId != me, !groupChatIds.contains(root.id) { return nil }
-            guard mergeMode != DomainContract.teamMergeModeAuto, pr.state == "open", pr.checksState == "success"
-            else { return nil }
-            // A train row already past the approval wait never asks again.
-            if let state = pr.mergeState, state != DomainContract.prMergeStateChecks { return nil }
-            if let wait = pr.mergeWait, wait != "approval" { return nil }
-            if working.contains(root.id) { return nil }
-            if let base = pr.basePullRequestId, live.contains(base) { return nil }
-            return Row(
-                messageId: pr.id,
-                sessionId: root.id,
-                rootId: root.id,
-                kind: .pr,
-                opens: root.agentId == nil ? .results : .chat,
-                title: pr.title,
-                chat: root.name,
-                meta: "#\(pr.number)",
-                age: ResultsTab.age(ms(pr.createdAt), now: now),
-                createdAt: pr.createdAt,
-                number: pr.number
-            )
-        }
-    }
-
-    /// THE fold: one row per waiting card, once, plus (#EXP-1699) the PRs ready
-    /// to merge, newest first.
-    /// `mergeMode` = the team's (contract teamMergeMode; `auto` lists no
-    /// ready PR);
+    /// THE fold: one row per waiting card, once, newest first.
     /// `groupChatIds` (#EXP-1990, agent-settings.json `groupChat`) = the roots
     /// that are a team agent's group chat: they count for every member.
     public static func rows(
         now: Double, me: String?, sessions: [SessionInput], messages: [MessageInput],
-        pullRequests: [PullRequestInput] = [], mergeMode: String?,
         groupChatIds: [String] = []
     ) -> [Row] {
         // Another member's agent conversation is theirs (chats.json `listAgents`);
@@ -301,14 +222,40 @@ public enum NeedsYou {
         for row in unnamed where waitingIn.insert(row.sessionId).inserted {
             rows[row.messageId] = row
         }
-        let all = Array(rows.values) + pullRequestRows(
-            now: now, me: me, sessions: sessions, pullRequests: pullRequests, mergeMode: mergeMode,
-            groupChatIds: group
-        )
-        return all.sorted { a, b in
-            if (a.kind == .pr) != (b.kind == .pr) { return b.kind == .pr }
+        return rows.values.sorted { a, b in
             let at = ms(a.createdAt), bt = ms(b.createdAt)
             return at != bt ? at > bt : a.messageId > b.messageId
+        }
+    }
+
+    // MARK: - THE list's entries (#EXP-2779)
+
+    /// One entry of THE list: a row with its full card. `card` nil = not
+    /// read yet (`loading`) or unreadable here (a private mirror, a locked
+    /// card): the card's shell draws the row's title.
+    public struct Entry: Equatable, Sendable, Identifiable {
+        public let row: Row
+        public let card: SessionChatRow?
+        public let loading: Bool
+        public var id: String { row.messageId }
+
+        public init(row: Row, card: SessionChatRow?, loading: Bool = false) {
+            self.row = row
+            self.card = card
+            self.loading = loading
+        }
+    }
+
+    /// The rows with their full messages (each row's ONE message, never a
+    /// transcript); `ready` = the read for these ids landed. #EXP-2776 B: a
+    /// card whose full message is already answered (its digest lags) is no
+    /// entry, so it is neither drawn nor counted on the page.
+    public static func entries(_ rows: [Row], messages: [TreeMessage], ready: Bool) -> [Entry] {
+        let byId = Dictionary(messages.map { ($0.id, $0) }, uniquingKeysWith: { _, last in last })
+        return rows.compactMap { row in
+            guard let message = byId[row.messageId] else { return Entry(row: row, card: nil, loading: !ready) }
+            if message.answeredAt != nil { return nil }
+            return Entry(row: row, card: message.isLocked ? nil : SessionChatRow.askCard(message))
         }
     }
 }

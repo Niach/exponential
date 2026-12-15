@@ -40,9 +40,14 @@ public enum SidebarMenus {
         case assistant, home
         case needsYou = "needs-you"
         case chats, drafts, devices, ci, device, teams, team, folder, board, repository, app, agent, session
+        case designSystem = "design-system"
     }
 
-    public enum NewKind: String, Sendable, CaseIterable { case session, agent, app, board, repository }
+    public enum NewKind: String, Sendable, CaseIterable {
+        case session, agent, app, board, repository
+        /// #EXP-2773: every member creates one.
+        case designSystem = "design-system"
+    }
 
     public static let copy: [Action: String] = [
         .open: "Open",
@@ -111,6 +116,7 @@ public enum SidebarMenus {
         .app: "App",
         .board: "Board",
         .repository: "Repository",
+        .designSystem: "Design system",
     ]
     public static let newIcons: [NewKind: String] = [
         .session: "action-chat",
@@ -118,6 +124,7 @@ public enum SidebarMenus {
         .app: "nav-apps",
         .board: "nav-boards",
         .repository: "action-repository",
+        .designSystem: "settings-design-systems",
     ]
     private static let newOwnerOnly: Set<NewKind> = [.agent, .app, .board, .repository]
     /// `phone.drops`: a phone has no tabs.
@@ -242,6 +249,14 @@ public enum SidebarMenus {
             [.init(action: .edit)],
             [.init(action: .copyLink), .init(action: .move)],
             [.init(action: .settings)],
+            [],
+        ],
+        // #EXP-2773: owner and member alike.
+        .designSystem: [
+            [.init(action: .open)],
+            [.init(action: .edit)],
+            [.init(action: .copyLink), .init(action: .move)],
+            [],
             [],
         ],
         .agent: [

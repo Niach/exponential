@@ -92,6 +92,7 @@ fn phone_row(cx: &App) -> gpui::AnyElement {
     let device = ContextSelect {
         key: key.into(),
         slot: ContextSlot::Device,
+        accounts: None,
         options,
         value: runner.device_picked.clone(),
         placeholder: COMPOSER_CONTEXT_ROW.copy.choose_device.clone(),
@@ -101,6 +102,7 @@ fn phone_row(cx: &App) -> gpui::AnyElement {
     let model = ContextSelect {
         key: key.into(),
         slot: ContextSlot::Model,
+        accounts: None,
         options: row::local_model_options(&runner.local_models),
         value: Some(runner.model_picked.clone()),
         placeholder: crate::chat_screen::MENU_MODEL.to_string(),

@@ -3260,7 +3260,7 @@
           "description": "What it shows, for screen readers."
         },
         "pointer": {
-          "description": "press/move/leave get {x, y} in drawing units."
+          "description": "press/move/release/leave get {x, y} in drawing units; a drag keeps moving outside the box."
         },
         "style": {
           "description": "Extra Box styles for the box."

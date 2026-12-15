@@ -14,6 +14,7 @@ use serde_json::{Map, Value};
 
 use crate::assets::{Assets, Font};
 use crate::display::{color, fade, parse_color, Color, DisplayList, Item, Op, Rect, LOGICAL, SCALE};
+use crate::input::{Painted, Target};
 use crate::text;
 
 /// The spinner's turn (ms), gpui's.
@@ -80,6 +81,15 @@ struct Painter<'a> {
     scrolls: HashMap<u32, (f32, f32)>,
     items: Vec<Item>,
     animates: bool,
+    /// The press targets in paint order (`None` = input is off).
+    targets: Option<Vec<Target>>,
+    /// What [`Target::painted`] compares: the items, with a stand-in for what
+    /// an animation paints. Filled only while `targets` is.
+    painted: Vec<Painted>,
+    /// Inside an animation: its items are not content.
+    moving: bool,
+    /// The `default` Buttons on the surface: the node of each.
+    defaults: Vec<u32>,
 }
 
 #[derive(Clone, Copy)]
@@ -113,7 +123,42 @@ impl Painter<'_> {
             Op::Text { x, baseline, font, color, text } => Op::Text { x, baseline, font, color: fade(color, cx.alpha), text },
             Op::Icon { x, y, icon, size, color } => Op::Icon { x, y, icon, size, color: fade(color, cx.alpha) },
         };
-        self.items.push(Item { op, clip: cx.clip, bounds });
+        let item = Item { op, clip: cx.clip, bounds };
+        if self.targets.is_some() && !self.moving {
+            self.painted.push(Painted::Item(item.clone()));
+        }
+        self.items.push(item);
+    }
+
+    /// `paint` draws an animation: in a target's content it counts as `what`,
+    /// the same from frame to frame.
+    fn animation(&mut self, rect: Rect, what: &str, cx: &Cx, paint: impl FnOnce(&mut Self)) {
+        self.animates = true;
+        if self.targets.is_some() {
+            self.painted.push(Painted::Animation { rect, clip: cx.clip, color: fade(cx.ink, cx.alpha), what: what.to_string() });
+        }
+        self.moving = true;
+        paint(self);
+        self.moving = false;
+    }
+
+    /// The node as a press target, before anything of it is painted (so a
+    /// child comes after its parent): its place in `targets`.
+    fn target(&mut self, s: &Surface, n: &PlacedNode, rect: Rect, cx: &Cx) -> Option<usize> {
+        let targets = self.targets.as_mut()?;
+        if cx.alpha <= 0.0 {
+            return None;
+        }
+        if n.component == "Button" && n.part.is_none() && n.props.get("variant").and_then(Value::as_str).unwrap_or("default") == "default" {
+            self.defaults.push(n.index);
+        }
+        let rect = cx.clip.map_or(rect, |c| c.intersect(&rect)).intersect(&Rect::SCREEN);
+        if rect.is_empty() || !n.pressable {
+            return None;
+        }
+        let action = s.press_action(n.index)?;
+        targets.push(Target { index: n.index, node: n.id.clone(), rect, primary: false, action, painted: Vec::new() });
+        Some(targets.len() - 1)
     }
 
     fn node(&mut self, s: &Surface, index: u32, cx: Cx) {
@@ -128,18 +173,29 @@ impl Painter<'_> {
         }
         let mut cx = Cx { alpha: cx.alpha * v.opacity.unwrap_or(1.0), ..cx };
         let rect = device(&f, cx.dx, cx.dy);
+        let target = self.target(s, n, rect, &cx);
+        let start = self.painted.len();
         self.boxed(&v, rect, &cx);
         if let Some(c) = v.color.as_deref().and_then(parse_color) {
             cx.ink = c;
         }
+        self.content_of(s, index, n, &f, &v, rect, cx);
+        if let (Some(at), Some(targets)) = (target, self.targets.as_mut()) {
+            targets[at].painted = self.painted[start..].to_vec();
+        }
+    }
+
+    /// What a node paints over its box: its own content, then its children.
+    #[allow(clippy::too_many_arguments)]
+    fn content_of(&mut self, s: &Surface, index: u32, n: &PlacedNode, f: &PlacedFrame, v: &Visual, rect: Rect, mut cx: Cx) {
         match n.component.as_str() {
-            "Text" => self.text(s, index, n, &v, rect, &cx),
+            "Text" => self.text(s, index, n, v, rect, &cx),
             "Icon" => self.icon(n, rect, &cx),
             "Ring" => self.ring(n, rect, &cx),
             "Spinner" => self.spinner(rect, &cx),
             // core-micro: VoiceWave = the bars meter; no child is painted.
-            "VoiceWave" => return self.bars(n, &f, &cx),
-            _ if n.kind == NodeKind::Leaf => self.label(s, index, n, &v, rect, &cx),
+            "VoiceWave" => return self.bars(n, f, rect, &cx),
+            _ if n.kind == NodeKind::Leaf => self.label(s, index, n, v, rect, &cx),
             _ => {}
         }
         if v.overflow_hidden || v.overflow_scroll {
@@ -294,15 +350,15 @@ impl Painter<'_> {
     /// The loader-circle glyph as an arc: radius 9/24, stroke 2/24 of the
     /// box, 288° from 3 o'clock, turning once per [`SPINNER_PERIOD_MS`].
     fn spinner(&mut self, rect: Rect, cx: &Cx) {
-        self.animates = true;
         let size = rect.w.min(rect.h);
         let turn = ((self.t_ms / SPINNER_PERIOD_MS).fract() * 3600.0).round() as i32;
         let r = (size as f32 * 9.0 / 24.0).round() as i32;
         let width = (size as f32 * 2.0 / 24.0).round().max(2.0) as i32;
-        self.push(Op::Arc { cx: rect.x + rect.w / 2, cy: rect.y + rect.h / 2, r, width, start: (900 + turn) % 3600, sweep: 2880, color: cx.ink }, cx);
+        let arc = Op::Arc { cx: rect.x + rect.w / 2, cy: rect.y + rect.h / 2, r, width, start: (900 + turn) % 3600, sweep: 2880, color: cx.ink };
+        self.animation(rect, "spinner", cx, |p| p.push(arc, cx));
     }
 
-    fn bars(&mut self, n: &PlacedNode, f: &PlacedFrame, cx: &Cx) {
+    fn bars(&mut self, n: &PlacedNode, f: &PlacedFrame, box_rect: Rect, cx: &Cx) {
         use eui_core::voice_wave::{voice_wave_bars, Activity, VoiceWaveBarsInput};
         let num = |v: &Value| match v {
             Value::Number(n) => n.as_f64(),
@@ -311,9 +367,6 @@ impl Painter<'_> {
         };
         let p = &n.props;
         let activity = Activity::parse(p.get("activity").and_then(Value::as_str).unwrap_or("idle"));
-        if activity.animates() {
-            self.animates = true;
-        }
         let input = VoiceWaveBarsInput {
             size: p.get("size").and_then(Value::as_str).unwrap_or("md").to_string(),
             activity,
@@ -326,11 +379,18 @@ impl Painter<'_> {
         let fill = prop_color(&part_props(self.theme, self.mode, "VoiceWave", "bar", p), "color").unwrap_or(cx.ink);
         let ox = f.x + cx.dx + (f.w - meter.width as f32) / 2.0;
         let oy = f.y + cx.dy + (f.h - meter.height as f32) / 2.0;
+        let mut ops = Vec::with_capacity(meter.bars.len());
         for b in &meter.bars {
             let (x0, y0) = (d(ox + b.x as f32), d(oy + b.y as f32));
             let (x1, y1) = (d(ox + (b.x + b.width) as f32), d(oy + (b.y + b.height) as f32));
             let rect = Rect::new(x0, y0, x1 - x0, y1 - y0);
-            self.push(Op::Fill { rect, r: d(b.radius as f32).min(rect.w.min(rect.h) / 2), color: fill }, cx);
+            ops.push(Op::Fill { rect, r: d(b.radius as f32).min(rect.w.min(rect.h) / 2), color: fill });
+        }
+        let paint = |p: &mut Self| ops.into_iter().for_each(|op| p.push(op, cx));
+        if activity.animates() {
+            self.animation(box_rect, p.get("activity").and_then(Value::as_str).unwrap_or(""), cx, paint);
+        } else {
+            paint(self);
         }
     }
 }
@@ -341,8 +401,9 @@ pub fn background(s: &Surface) -> Color {
 }
 
 /// The display list of a laid-out surface at time `t_ms` (Spinner,
-/// VoiceWave); also whether anything on it animates.
-pub fn display_list(s: &mut Surface, out: &LayoutOutput, assets: &Assets, t_ms: f64) -> (DisplayList, bool) {
+/// VoiceWave); also whether anything on it animates and, with `input`, what
+/// a tap can hit.
+pub fn display_list(s: &mut Surface, out: &LayoutOutput, assets: &Assets, t_ms: f64, input: bool) -> (DisplayList, bool, Vec<Target>) {
     let nodes = s.nodes();
     let s: &Surface = s;
     let theme = s.effective_theme().cloned();
@@ -356,6 +417,10 @@ pub fn display_list(s: &mut Surface, out: &LayoutOutput, assets: &Assets, t_ms: 
         scrolls: out.scrolls.iter().map(|sc| (sc.index, (sc.offset_x, sc.offset_y))).collect(),
         items: Vec::new(),
         animates: false,
+        targets: input.then(Vec::new),
+        painted: Vec::new(),
+        moving: false,
+        defaults: Vec::new(),
     };
     let ink = theme.as_deref().and_then(|t| t.modes.get(s.mode()).color.get("foreground")).and_then(|c| parse_color(c)).unwrap_or(color(255, 255, 255, 255));
     let roots: Vec<u32> = out.frames.iter().filter(|f| p.nodes.get(&f.index).is_some_and(|n| n.parent.is_none() && n.layer == 0)).map(|f| f.index).collect();
@@ -368,5 +433,14 @@ pub fn display_list(s: &mut Surface, out: &LayoutOutput, assets: &Assets, t_ms: 
         p.node(s, root, Cx { ink, alpha: 1.0, clip: None, dx: centre(f.x, f.w), dy: centre(f.y, f.h) });
     }
     let animates = p.animates;
-    (DisplayList { background: background(s), items: p.items }, animates)
+    let mut targets = p.targets.unwrap_or_default();
+    targets.truncate(crate::wire::MAX_ELEMENTS);
+    // The action key's: the surface's only `default` Button. A disabled or
+    // scrolled-away one counts too, so the key never moves to another action.
+    if let [only] = p.defaults[..] {
+        if let Some(t) = targets.iter_mut().find(|t| t.index == only) {
+            t.primary = true;
+        }
+    }
+    (DisplayList { background: background(s), items: p.items }, animates, targets)
 }

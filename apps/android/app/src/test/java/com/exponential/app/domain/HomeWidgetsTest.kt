@@ -60,7 +60,7 @@ class HomeWidgetsTest {
         assertEquals(icons.str("needsYou"), HomeWidgets.ICON_NEEDS_YOU)
         assertEquals(icons.str("plan"), HomeWidgets.ICON_PLAN)
         assertEquals(icons.str("question"), HomeWidgets.ICON_QUESTION)
-        assertEquals(icons.str("pr"), HomeWidgets.ICON_PR)
+        assertEquals(null, icons["pr"])
         assertEquals(fixture.getValue("openCategories").jsonArray.map { it.jsonPrimitive.content }, HomeWidgets.OPEN_CATEGORIES)
         assertEquals(fixture.getValue("categoryOrder").jsonArray.map { it.jsonPrimitive.content }, HomeWidgets.CATEGORY_ORDER)
         val capacity = fixture.getValue("capacity").jsonObject

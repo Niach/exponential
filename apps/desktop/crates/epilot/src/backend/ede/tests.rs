@@ -523,7 +523,7 @@ fn the_fake_compositor_speaks_spaces() {
 fn a_space_run_mints_space_only_and_creates_its_space_once() {
     let faked = fake_socket_of(Fake::READY);
     let run = "epilot-test-space-a";
-    let client = faked.session.connect_space(run, SPACE_TIMING).unwrap();
+    let client = faked.session.connect_space(admitted(run), SPACE_TIMING).unwrap();
     assert_eq!((client.hello.capabilities.clone(), client.hello.session_id.as_str()), (vec![Capability::Space], run));
     drop(client);
     let first = open_as(&faked.session, Some(admitted(run)), Target::Space(7)).unwrap();
@@ -1027,6 +1027,34 @@ fn an_end_during_an_arriving_call_leaves_no_grant_and_no_space() {
     assert_eq!(open_as(&faked.session, Some(run), Target::Space(1)).err().unwrap(), crate::host::ENDED);
     assert_eq!((mints(&faked), creates(&faked)), (0, 0));
     assert!(!kept(&faked, run));
+    let _ = std::fs::remove_dir_all(&faked.dir);
+}
+
+/// #EXP-2116: a close that lands between a call's admit check and its
+/// kept grant (the host does not serialise them: the sweep and a
+/// sign-out close without waiting for calls) leaves the space closed:
+/// the call keeps nothing, revokes the grant it minted, makes no space
+/// and starts no keeper. (Its mint waits at the compositor, the close
+/// runs through, then the mint answers.)
+#[test]
+fn a_close_while_a_call_mints_its_grant_leaves_no_grant_and_no_space() {
+    let faked = fake_socket_of(Fake::READY);
+    let run = "epilot-test-close-race";
+    admit(run, false);
+    let gate = faked.mint_gate.lock().unwrap();
+    let session = faked.session.clone();
+    let call = std::thread::spawn(move || open_space(&session, run, Target::Space(1), SPACE_TIMING).err());
+    until("the call minted nothing", || mints(&faked) == 1);
+    close_space(&faked.session, run);
+    assert!(!kept(&faked, run), "close_space returned with the space still kept");
+    drop(gate);
+    assert_eq!(call.join().unwrap().as_deref(), Some(crate::host::ENDED), "the call went on after the close");
+    assert!(!kept(&faked, run), "the call kept a closed space again");
+    assert_eq!(creates(&faked), 0, "the call made a space after the close");
+    let minted: std::collections::HashSet<String> = faked.grants.lock().unwrap().keys().cloned().collect();
+    assert_eq!(minted.len(), 1);
+    assert_eq!(*faked.revoked.lock().unwrap(), minted, "the call's grant is revoked");
+    assert!(!lock(&KEEPERS).contains_key(&faked.session.socket), "nothing kept, no keeper");
     let _ = std::fs::remove_dir_all(&faked.dir);
 }
 
@@ -1879,7 +1907,7 @@ fn headless_ede_runs_a_space_run() {
         std::thread::sleep(Duration::from_millis(200));
     };
     assert_eq!(offer, SpaceOffer::Offered, "this desktop says a space is ready (its user manager, the space guard, polkit)");
-    let hello = session.connect_space(run, SPACE_TIMING).unwrap().hello;
+    let hello = session.connect_space(admitted(run), SPACE_TIMING).unwrap().hello;
     assert_eq!((hello.capabilities, hello.session_id.as_str()), (vec![Capability::Space], run));
     let mut root = session.connect_token(session.root_token().unwrap()).unwrap();
     let person = |root: &mut Client| (root.pointer().unwrap(), root.clipboard_serial().unwrap(), root.windows().unwrap().len());

@@ -7,12 +7,13 @@
 //! context menu, file picks and drops, the clipboard.
 
 use std::path::PathBuf;
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use eui_core::layout_tree::{LayerClass, ToastSpec};
 use eui_core::surface::{Layer, OutEvent};
 use eui_core::hold::HoldInput;
-use gpui::{ClipboardItem, Context, KeyDownEvent, KeyUpEvent, MouseMoveEvent, MouseUpEvent, PathPromptOptions, Pixels, Point, ScrollEvent, Window};
+use gpui::{ClipboardItem, Context, SharedString, KeyDownEvent, KeyUpEvent, MouseMoveEvent, MouseUpEvent, PathPromptOptions, Pixels, Point, ScrollEvent, Window};
 use serde_json::{json, Value};
 
 use super::state::{focus_order, is_focusable, is_text_field, next_focus, NodeFlags};
@@ -243,6 +244,44 @@ impl SurfaceView {
         if copied {
             self.schedule_copy_reset(index, cx);
         }
+    }
+
+    /// #EXP-2783: a Markdown code block's copy button (the theme's
+    /// `CodeBlock/copy`): a press copies through the host copy (as
+    /// CodeBlock's `copy` part does), announces `copied`, shows it for
+    /// [`COPIED_RESET`].
+    pub(crate) fn md_code_copy(&self, theme: Option<&eui_core::theme::ResolvedTheme>, mode: eui_core::theme::Mode, muted: gpui::Hsla, cx: &mut Context<Self>) -> crate::paint::markdown::CodeCopy {
+        let strings = self.surface.strings();
+        let label = |id: &str| SharedString::from(strings.get(id).cloned().unwrap_or_else(|| id.to_string()));
+        let copied_text = strings.get("copied").cloned().unwrap_or_else(|| "copied".to_string());
+        let shown = self.md_copied.clone();
+        let view = cx.entity().downgrade();
+        crate::paint::markdown::CodeCopy::themed(
+            theme,
+            mode,
+            muted,
+            label("copy"),
+            label("copied"),
+            Rc::new(move |id| shown.borrow().contains(id)),
+            Rc::new(move |id: &str, text: String, _window: &mut gpui::Window, cx: &mut gpui::App| {
+                let (id, announce) = (id.to_string(), copied_text.clone());
+                let _ = view.update(cx, |this, cx| {
+                    this.dispatch(vec![OutEvent::Copy { text }, OutEvent::Announce { text: announce, live: "polite".into() }], None, cx);
+                    this.md_copied.borrow_mut().insert(id.clone());
+                    let key = format!("md:{id}");
+                    let task = cx.spawn(async move |this, cx| {
+                        cx.background_executor().timer(COPIED_RESET).await;
+                        let _ = this.update(cx, |this, cx| {
+                            this.copy_resets.remove(&format!("md:{id}"));
+                            this.md_copied.borrow_mut().remove(&id);
+                            cx.notify();
+                        });
+                    });
+                    this.copy_resets.insert(key, task);
+                    cx.notify();
+                });
+            }),
+        )
     }
 
     /// A CodeBlock copy button shows `copied`, then resets.

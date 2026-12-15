@@ -7,6 +7,7 @@
 import { and, arrayContains, asc, desc, eq, inArray, isNull, lt, or, sql } from "drizzle-orm"
 import { db } from "@/db/connection"
 import { repoPacks, repoRefs, repositories, teams } from "@/db/schema"
+import type { StorageRepoUsage } from "@/lib/storage-usage"
 
 type Db = typeof db
 type Tx = Parameters<Parameters<Db[`transaction`]>[0]>[0]
@@ -314,6 +315,26 @@ export async function collectRepoStorageKeys(
   if (!where) return []
   const rows = await database.select({ key: repoPacks.key }).from(repoPacks).where(where)
   return rows.map((row) => row.key)
+}
+
+/** #EXP-2785: each repo's live bytes, packs (uploads in flight included)
+ *  and kept bundles apart, biggest first. */
+export async function teamRepoUsage(teamId: string, database: Pick<Db, `select`> = db): Promise<StorageRepoUsage[]> {
+  const rows = await database
+    .select({
+      repositoryId: repoPacks.repositoryId,
+      fullName: repositories.fullName,
+      packBytes: sql<string>`coalesce(sum(${repoPacks.bytes}) filter (where ${repoPacks.kind} <> 'bundle'), 0)::bigint`,
+      bundleBytes: sql<string>`coalesce(sum(${repoPacks.bytes}) filter (where ${repoPacks.kind} = 'bundle'), 0)::bigint`,
+      bundles: sql<number>`(count(*) filter (where ${repoPacks.kind} = 'bundle'))::int`,
+    })
+    .from(repoPacks)
+    .innerJoin(repositories, eq(repositories.id, repoPacks.repositoryId))
+    .where(and(eq(repoPacks.teamId, teamId), isNull(repoPacks.supersededAt)))
+    .groupBy(repoPacks.repositoryId, repositories.fullName)
+  return rows
+    .map((row) => ({ ...row, packBytes: Number(row.packBytes), bundleBytes: Number(row.bundleBytes), bundles: Number(row.bundles) }))
+    .sort((a, b) => b.packBytes + b.bundleBytes - (a.packBytes + a.bundleBytes))
 }
 
 /** The bytes a team's repos hold in the bucket (live packs and kept bundles). */

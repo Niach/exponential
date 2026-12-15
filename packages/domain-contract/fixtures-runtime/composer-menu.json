@@ -46,6 +46,28 @@
       "kind": "separator"
     },
     {
+      "id": "device",
+      "kind": "submenu",
+      "label": "Device",
+      "icon": "nav-devices",
+      "surfaces": [
+        "session",
+        "agent"
+      ],
+      "when": "device"
+    },
+    {
+      "id": "account",
+      "kind": "submenu",
+      "label": "Account",
+      "icon": "settings-account",
+      "surfaces": [
+        "session",
+        "agent"
+      ],
+      "when": "account"
+    },
+    {
       "id": "model",
       "kind": "submenu",
       "label": "Model",
@@ -144,8 +166,8 @@
   ],
   "conditions": {
     "temporary": "launch: the agent row (composer-home.json `agentRow`) picks Temporary session (no agent)",
-    "device": "#EXP-2668: GONE from the '+' (composer-context-row.json owns where it can change). the device can change here: launch while temporary; an app editor's composer (#FEED-204, apps.json EDITOR DEVICE: its row reads the device, disabled while the editor root is live); never in any other session or an agent chat",
-    "account": "#EXP-2668: GONE from the '+' (composer-context-row.json owns where it can change). the login can change here: launch while temporary; an app editor's composer, always (#EXP-1729, apps.json `editorHeader`: no root or an ended root = the pick rides the next send; a live root = the session account switch); a session or an agent chat while its device is online and the viewer canSteerSession (the pick = the session account switch)",
+    "device": "#EXP-2668 → owner 2026-12-15 ('inside a chat please dont show those below the textbox. move them all in the + menu'): a NEW chat (launch) picks its device in the row under the box (composer-context-row.json), never here; a RUNNING chat's device is this + row wherever it can change: an app editor's composer (#FEED-204, apps.json EDITOR DEVICE: its row reads the device, disabled while the editor root is live); a session while composer-context-row.json says `move` (THE device move)",
+    "account": "#EXP-2668 → owner 2026-12-15: a NEW chat (launch) picks its login in the row under the box (composer-context-row.json: THE account picker), never here; a RUNNING chat's login is this + row (Account ›: THE AccountPicker rows with the ACCOUNT LIMITS usage preview) wherever it can change: an app editor's composer, always (#EXP-1729, apps.json `editorHeader`: no root or an ended root = the pick rides the next send; a live root = the session account switch); a session or an agent chat while its device is online and the viewer canSteerSession (composer-context-row.json `switch`: the session account switch)",
     "model": "the model can change here: launch while temporary; an app editor's composer, always (#EXP-1729: no root or an ended root = the pick rides the next send; a live root = the session's model switch); a session or an agent chat whose agent switches models (always for claude and codex)",
     "repositories": "the team has more than one repository and the picked agent runs on one (#EXP-2746: never a phone's `local` agent, which runs on no repository; its sends carry no `repositoryId`)",
     "mcp": "the team has at least one MCP server",

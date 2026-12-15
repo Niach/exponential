@@ -199,6 +199,22 @@ impl ControlChannelHandle {
     pub fn redial_now(&self) {
         let _ = self.redial_tx.try_send(());
     }
+
+    /// #EDE-293: [`Self::redial_now`] for a thread that holds no handle (the
+    /// offline watchdog). A redial for a stopped channel goes nowhere.
+    pub fn redialer(&self) -> Redialer {
+        Redialer(self.redial_tx.clone())
+    }
+}
+
+/// #EDE-293: a cloneable [`ControlChannelHandle::redial_now`].
+#[derive(Clone)]
+pub struct Redialer(flume::Sender<()>);
+
+impl Redialer {
+    pub fn redial_now(&self) {
+        let _ = self.0.try_send(());
+    }
 }
 
 /// Spawn the per-account control channel onto the steer runtime (§8.3 #1:
@@ -799,6 +815,55 @@ mod tests {
         let second = online_rx.recv_timeout(Duration::from_secs(5)).expect("presence re-announced");
         assert!(second.contains("\"online\"") && second.contains("dev-1"), "{second}");
         assert!(woke.elapsed() < PING_INTERVAL / 6, "redialed in {:?}", woke.elapsed());
+        handle.stop();
+    }
+
+    /// #EDE-293: the relay side kills the connection, with a close frame and
+    /// without one (the TCP socket just dropped), again and again: the
+    /// channel reconnects by itself every time and re-announces presence.
+    #[test]
+    fn a_killed_connection_reconnects_by_itself() {
+        let runtime = SteerRuntime::new().unwrap();
+        let (online_tx, online_rx) = flume::unbounded::<String>();
+        let addr = runtime.handle().block_on(async {
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let addr = listener.local_addr().unwrap();
+            tokio::spawn(async move {
+                let mut accepted = 0u32;
+                while let Ok((stream, _)) = listener.accept().await {
+                    accepted += 1;
+                    let online_tx = online_tx.clone();
+                    let polite = accepted % 2 == 0;
+                    tokio::spawn(async move {
+                        let Ok(mut ws) = tokio_tungstenite::accept_async(stream).await else { return };
+                        if let Some(Ok(Message::Text(text))) = ws.next().await {
+                            let _ = online_tx.send(text.to_string());
+                        }
+                        if polite {
+                            let _ = ws.close(None).await;
+                        }
+                        // Either way the socket is gone here (dropped).
+                    });
+                }
+            });
+            addr
+        });
+        let handle = spawn_control_channel(
+            &runtime,
+            DeviceIdentity { device_id: "dev-1".to_string(), device_label: "mint".to_string() },
+            Arc::new(FakeRelayApi(format!("ws://{addr}/control"))),
+            Arc::new(|| {}),
+            Arc::new(|_ring| {}),
+            Arc::new(|_id| {}),
+        );
+        // Four kills in a row, each answered by a fresh `online`; the
+        // short-lived backoff (250 ms → 2 s) keeps this well under a minute.
+        for kill in 0..5 {
+            let online = online_rx
+                .recv_timeout(Duration::from_secs(10))
+                .unwrap_or_else(|_| panic!("no reconnect after kill {kill}"));
+            assert!(online.contains("\"online\"") && online.contains("dev-1"), "{online}");
+        }
         handle.stop();
     }
 }

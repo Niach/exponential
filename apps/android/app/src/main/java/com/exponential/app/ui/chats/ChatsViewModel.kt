@@ -6,11 +6,11 @@ import com.exponential.app.data.auth.AuthRepository
 import com.exponential.app.data.db.DatabaseHolder
 import com.exponential.app.data.db.SessionEntity
 import com.exponential.app.data.db.TeamEntity
-import com.exponential.app.domain.MergeTrain
 import com.exponential.app.data.db.accountDatabaseFlow
 import com.exponential.app.data.db.scopedQuery
 import com.exponential.app.domain.SessionTree
 import com.exponential.app.domain.DomainContract
+import com.exponential.app.data.api.AnswerInput
 import com.exponential.app.data.api.SessionsApi
 import com.exponential.app.data.api.SessionsSendInput
 import com.exponential.app.data.api.trpcErrorMessage
@@ -18,10 +18,15 @@ import com.exponential.app.domain.Chats
 import com.exponential.app.domain.ChatsIndex
 import com.exponential.app.domain.NavBadges
 import com.exponential.app.domain.NeedsYou
-import com.exponential.app.data.db.PullRequestEntity
+import com.exponential.app.data.db.UserEntity
+import com.exponential.app.data.db.keyedMessages
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
+import com.exponential.app.ui.components.DecisionAsk
 import com.exponential.app.ui.components.FailedAction
+import com.exponential.app.ui.components.waitingDecisionAsks
+import com.exponential.app.ui.markdown.IssueRefTarget
+import com.exponential.app.ui.markdown.chatTeamIssueRefsFlow
 import com.exponential.app.ui.steer.SessionSender
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
@@ -34,6 +39,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
@@ -105,8 +111,8 @@ class ChatsViewModel @Inject constructor(
     private val ownedTeams: Flow<Set<String>> =
         com.exponential.app.data.ownedTeamIdsFlow(dbFlow, auth.userId)
 
-    // One shared query per table: the list, the nav badges and the
-    // PR rows all read these, so they must not each re-run them (and the
+    // One shared query per table: the list and the nav badges read
+    // these, so they must not each re-run them (and the
     // digest parsing) on every sync tick.
     private val sessionRows = dbFlow.scopedQuery(emptyList()) { it.sessionDao().observeAll() }
         .flowOn(Dispatchers.Default)
@@ -270,16 +276,15 @@ class ChatsViewModel @Inject constructor(
         }
     }
 
-    /** #FEED-191 (needs-you.json): every plan, question and ready PR waiting on
+    /** #FEED-191 (needs-you.json): every plan and question waiting on
      *  the viewer, ONE read over every member team and the Assistant's home
      *  ([needsYouRead]): the list, its entry and the team rows alike. */
     val needsYou: StateFlow<NeedsYouRead> = combine(
         inputs,
         agentDefinitions,
-        pullRequestRows,
         dbFlow.scopedQuery(emptyList()) { it.teamDao().observeAll() },
         combine(auth.userId, minuteClock, ::Pair),
-    ) { input, definitions, prs, teamRows, (me, now) ->
+    ) { input, definitions, teamRows, (me, now) ->
         com.exponential.app.domain.perfTrace("ChatsViewModel.needsYou") {
             needsYouRead(
                 sessions = input.sessions,
@@ -287,7 +292,6 @@ class ChatsViewModel @Inject constructor(
                 issues = input.issues,
                 messages = input.messages,
                 definitions = definitions,
-                pullRequests = prs,
                 teams = teamRows,
                 me = me,
                 now = now,
@@ -300,15 +304,42 @@ class ChatsViewModel @Inject constructor(
     val rowBadges: StateFlow<Map<String, NavBadges.Badge>> = badges.map { it.rows }
         .distinctUntilChanged().stateIn(viewModelScope, LIST_SHARING, emptyMap())
 
-    /** #EXP-1710: the synced pull requests a Needs you PR row acts on (the
-     *  row's PR + its team's stack pool for THE pill's confirm). */
-    val needsYouPullRequests: StateFlow<List<PullRequestEntity>> =
-        pullRequestRows.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    /** #EXP-2779 (needs-you.json LIST): THE page's entries: each row with its
+     *  ONE full message by id, never a transcript; null = no read yet. While
+     *  a changed set of rows is read, the cards already read stay. */
+    val needsYouEntries: StateFlow<List<NeedsYouEntry>?> = combine(
+        needsYou.filter { it.ready },
+        needsYou.map { read -> read.rows.map { it.messageId }.sorted() }
+            .distinctUntilChanged()
+            .flatMapLatest { ids ->
+                if (ids.isEmpty()) {
+                    flowOf(emptySet<String>() to emptyList())
+                } else {
+                    dbFlow.scopedQuery(emptyList<SessionTree.Message>()) { it.keyedMessages(it.messageDao().observeByIds(ids)) }
+                        .map { ids.toSet() to it }
+                }
+            },
+    ) { read, (ids, messages) -> needsYouEntries(read.rows, messages, ids) }
+        .flowOn(Dispatchers.Default).stateIn(viewModelScope, LIST_SHARING, null)
 
-    /** #FEED-298 (needs-you.json DISMISS): a plan's or question's Dismiss
-     *  through THE answer path (`dismissed: true` alone). */
-    fun dismissNeedsYou(messageId: String) =
-        call("dismiss", thing = "the card") { sessionsApi.answer(it, com.exponential.app.data.api.AnswerInput.dismiss(messageId)) }
+    /** THE answer path of a listed card (an answer, a decision, a dismiss). */
+    fun answerCard(input: AnswerInput, thing: String, settled: (Boolean) -> Unit) = call(
+        if (input.dismissed == true) "dismiss" else "answer",
+        onDone = { settled(true) },
+        onFailed = { settled(false) },
+        thing = "the $thing",
+    ) { sessionsApi.answer(it, input) }
+
+    private val teamIds: Flow<List<String>> =
+        dbFlow.scopedQuery(emptyList()) { it.teamDao().observeAll() }.map { rows -> rows.map { it.id } }.distinctUntilChanged()
+
+    /** The cards' `#IDENT` and `@email` pills, over every member team. */
+    val issueRefs: StateFlow<List<IssueRefTarget>> = chatTeamIssueRefsFlow(dbFlow, teamIds)
+        .flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val members: StateFlow<List<UserEntity>> = teamIds
+        .flatMapLatest { ids -> if (ids.isEmpty()) flowOf(emptyList()) else dbFlow.scopedQuery(emptyList()) { it.userDao().observeByTeams(ids) } }
+        .flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     /** chats.json `chatList`: the phone list (roots by activity, the preview,
      *  the time, the unread count); #FEED-191: no chips, the screen groups it
@@ -441,6 +472,7 @@ class ChatsViewModel @Inject constructor(
     private fun call(
         verb: String,
         onDone: () -> Unit = {},
+        onFailed: () -> Unit = {},
         thing: String = CHAT_THING,
         block: suspend (accountId: String) -> Unit,
     ) {
@@ -462,6 +494,7 @@ class ChatsViewModel @Inject constructor(
                     trpcErrorMessage(partial?.first ?: t, ""),
                     title = partial?.let { Chats.chatSelectionFailedTitle(it.failed, it.total) },
                 )
+                onFailed()
             }
         }
     }
@@ -514,6 +547,8 @@ data class NeedsYouRead(
     val teamOf: Map<String, String> = emptyMap(),
     /** The member teams' ids. */
     val teams: List<String> = emptyList(),
+    /** False = no read yet. */
+    val ready: Boolean = false,
 ) {
     /** `needsYouCounts` (nav-badges.json); [installs] = [InstallTrustSnapshot.installs]. */
     fun counts(installs: Int): NavBadges.NeedsYouCounts =
@@ -522,15 +557,13 @@ data class NeedsYouRead(
 
 /** [NeedsYou.needsYou] over the synced rows of every member team and the
  *  Assistant's home TOGETHER (the viewer's own sessions in no synced team): an
- *  ask mirrored into the Assistant's chat is one row with its origin. Each PR
- *  reads its own team's merge mode. */
+ *  ask mirrored into the Assistant's chat is one row with its origin. */
 internal fun needsYouRead(
     sessions: List<SessionTree.Session>,
     links: List<SessionTree.SessionIssue>,
     issues: List<SessionTree.Issue>,
     messages: List<SessionTree.Message>,
     definitions: List<SessionTree.AgentDefinition>,
-    pullRequests: List<PullRequestEntity>,
     /** The member teams. */
     teams: List<TeamEntity>,
     me: String?,
@@ -553,7 +586,6 @@ internal fun needsYouRead(
                 status = session.status,
                 agentId = session.agentId,
                 userId = session.userId,
-                busy = session.busy,
             )
         },
         messages = messages.mapNotNull { message ->
@@ -569,40 +601,43 @@ internal fun needsYouRead(
                 card = message.card,
             )
         },
-        pullRequests = pullRequests.mapNotNull { pr ->
-            val team = teamById[pr.teamId] ?: return@mapNotNull null
-            NeedsYou.PullRequestInput(
-                id = pr.id,
-                rootSessionId = pr.rootSessionId,
-                number = pr.number?.toLong() ?: 0L,
-                title = pr.title.orEmpty(),
-                state = pr.state,
-                checksState = pr.checksState,
-                basePullRequestId = pr.basePullRequestId,
-                createdAt = pr.createdAt,
-                mergeState = MergeTrain.prMergeState(pr.state, pr.mergeState),
-                mergeMode = team.mergeMode,
-            )
-        },
-        mergeMode = null,
         // #EXP-1990 (needs-you.json): a team agent's group chat counts for every member.
         groupChatIds = definitions.mapNotNull { it.groupChatId?.takeIf { id -> id.isNotEmpty() } },
     )
-    // #EXP-2293 (needs-you.json HOST rule): a plan row's meta = THE `N pages
-    // · M questions` line over the digest's `pageCount` / `questionCount`.
-    val cards = messages.associate { it.id to it.card }
-    val counted = rows.map { row ->
-        val card = cards[row.messageId]
-        if (row.kind != NeedsYou.Kind.Plan || row.meta.isNotEmpty() || card == null) return@map row
-        val pageCount = (card["pageCount"] as? JsonPrimitive)?.contentOrNull?.toIntOrNull()
-        val questionCount = (card["questionCount"] as? JsonPrimitive)?.contentOrNull?.toIntOrNull() ?: 0
-        row.copy(meta = com.exponential.app.domain.DecisionCard.countsLine(pageCount, questionCount))
-    }
     return NeedsYouRead(
-        rows = counted,
+        rows = rows,
         teamOf = rows.mapNotNull { row -> sessionsById[row.sessionId]?.let { row.messageId to it.teamId } }.toMap(),
         teams = teams.map { it.id },
+        ready = true,
     )
+}
+
+/** One entry of THE Needs you list (#EXP-2779): a row and its card. */
+data class NeedsYouEntry(
+    val row: NeedsYou.Row,
+    /** Null = not read yet ([loading]), or not readable here (a private
+     *  mirror, a locked card). */
+    val ask: DecisionAsk?,
+    val loading: Boolean = false,
+    /** The step the card opens on (the specimen's). */
+    val initialStep: Int = 0,
+)
+
+/** [rows] with their full cards out of [messages] ([read] = the ids that read
+ *  asked for). A card already answered (its digest lags) is no entry. */
+internal fun needsYouEntries(
+    rows: List<NeedsYou.Row>,
+    messages: List<SessionTree.Message>,
+    read: Set<String>,
+): List<NeedsYouEntry> {
+    val byId = messages.associateBy { it.id }
+    return rows.mapNotNull { row ->
+        val message = byId[row.messageId]
+            ?: return@mapNotNull NeedsYouEntry(row, ask = null, loading = row.messageId !in read)
+        if (message.answeredAt != null) return@mapNotNull null
+        val card = if (message.locked == null) SessionTree.askRow(message) else null
+        NeedsYouEntry(row, waitingDecisionAsks(listOfNotNull(card)) { row.chat }.firstOrNull())
+    }
 }
 
 /** The digests' card kinds a person acts on. */

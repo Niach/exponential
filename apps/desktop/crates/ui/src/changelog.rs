@@ -50,14 +50,16 @@ pub(crate) struct ChangelogEntry {
 /// The head entry of the web `CHANGELOG` — see the module docs: this is a
 /// verbatim mirror, gated by a web-side test.
 pub(crate) const LATEST: ChangelogEntry = ChangelogEntry {
-    id: "2026-12-14-plan-pages-held-prs",
-    date: "2026-12-14",
-    title: "Wider plan pages, and held pull requests go back to their agent",
-    summary: "Desktop and CLI 0.14.208: plan pages are as wide as the chat, a pull request on hold goes back to its agent instead of asking you, and the desktop sidebar no longer lists pull requests.",
-    body: r##"- **Plan pages**: a wide plan page matches the chat column, and its pictures are never cropped.
-- **Held pull requests**: a pull request on hold goes back to its agent instead of asking you.
-- **Desktop sidebar**: the Pull requests section is gone.
-- **Cards**: an agent can withdraw or replace one of its earlier cards from any device."##,
+    id: "2026-12-15-renames-reconnect",
+    date: "2026-12-15",
+    title: "Rename teams and boards, and devices that stay connected",
+    summary: "Desktop and CLI 0.14.209: owners can rename a team's address, a board's address and its issue prefix while old links keep working, a device that loses its server connection reconnects on its own, and a new install next to a trusted one is approved without asking.",
+    body: r##"- **Renames**: owners can change a team's address, a board's address and a board's issue prefix. Old links, issue IDs and git remotes keep working.
+- **Staying online**: a device whose server connection drops reconnects by itself, and restarts its link if it stays offline. Under Exponential Desktop the device keeps its heartbeat beside Home.
+- **New installs**: a new desktop or CLI install of your account next to an already trusted one is approved by it, so encrypted chats open right away.
+- **CI on the CLI**: hosted CI jobs run again on devices that use the CLI daemon.
+- **Account picker**: the account picker with weekly limits is back, and a running chat picks its account in the + menu.
+- **Exponential Desktop**: the Assistant opens your own conversation."##,
 };
 
 /// Whether the rail's "What's new" card renders, given the stored

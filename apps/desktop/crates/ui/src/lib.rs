@@ -163,6 +163,8 @@ mod device_setup;
 mod drafts;
 mod drafts_view;
 mod device_sync;
+// #EDE-293: offline = reconnect, wedged or broken = restart.
+pub mod connection_watchdog;
 mod machines;
 // #EXP-2161: members' Assistants on a shared device (member-space.json).
 mod member_spaces;
@@ -348,6 +350,9 @@ mod work_header;
 mod agent_account_actions;
 mod undocked_terminal;
 mod update;
+// #EDE-293: eDE's component from the package restarts onto the package's upgrades.
+#[cfg(target_os = "linux")]
+mod package_update;
 mod user_avatar;
 mod window_frame;
 mod window_hooks;

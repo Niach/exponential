@@ -1,0 +1,53 @@
+#!/bin/sh
+# #EDE-293: upgrades the Exponential app (`exponential-app`, eDE's component)
+# from the Exponential repository, and nothing else. Run as root by
+# exponential-app-upgrade.service only (its timer, or the app through the
+# package's polkit rule); it takes no arguments. What it does goes to the
+# journal (journalctl -u exponential-app-upgrade).
+#
+# - apt: refreshes the Exponential source alone, plans the upgrade, and
+#   installs it only when the plan changes exponential-app and no other
+#   package (a newer app that needs a newer exponential-desktop, or new
+#   libraries, waits: the desktop never upgrades mid-session). Waits up to
+#   5 minutes for the dpkg lock (unattended-upgrades, a person's apt), keeps
+#   every changed config file.
+# - dnf: the Exponential repository alone, exponential-desktop excluded (the
+#   same rule: an upgrade that needs it fails and waits).
+# - pacman: Arch has no partial upgrades; the app comes with `pacman -Syu`.
+# The app sees the new binary and restarts onto it at a quiet moment.
+set -eu
+[ $# -eq 0 ] || { echo "exponential-app-upgrade takes no arguments" >&2; exit 2; }
+[ "$(id -u)" = 0 ] || { echo "exponential-app-upgrade runs as root (its unit)" >&2; exit 1; }
+say() { printf 'exponential-app-upgrade: %s\n' "$*"; }
+version() { cat /usr/share/exponential-app/version 2>/dev/null || echo none; }
+
+sources=/etc/apt/sources.list.d/exponential.sources
+if command -v apt-get >/dev/null 2>&1 && [ -f "$sources" ]; then
+  export DEBIAN_FRONTEND=noninteractive
+  only_ours() {
+    apt-get -q -o DPkg::Lock::Timeout=300 -o Dpkg::Options::=--force-confold -o Dpkg::Options::=--force-confdef \
+      -o Dir::Etc::SourceList="$sources" -o Dir::Etc::SourceParts=- -o APT::Get::List-Cleanup=0 "$@"
+  }
+  only_ours update
+  sim="$(only_ours -s install --only-upgrade --no-install-recommends exponential-app 2>&1)" || { say "waiting: apt cannot plan the upgrade: $(printf '%s' "$sim" | tail -n 3 | tr '\n' ' ')"; exit 0; }
+  plan="$(printf '%s\n' "$sim" | sed -n 's/^Inst \([^ ]*\) .*/\1/p' | sort -u | tr '\n' ' ')"
+  case "$plan" in
+    "") say "up to date ($(version))"; exit 0 ;;
+    "exponential-app ") ;;
+    *) say "waiting: the upgrade would also change: $plan"; exit 0 ;;
+  esac
+  from="$(version)"
+  only_ours -y install --only-upgrade --no-install-recommends exponential-app
+  say "upgraded $from -> $(version)"
+elif command -v dnf >/dev/null 2>&1 && [ -f /etc/yum.repos.d/exponential.repo ]; then
+  from="$(version)"
+  if dnf -y -q --refresh --repo=exponential --exclude=exponential-desktop --setopt=install_weak_deps=False upgrade exponential-app; then
+    say "$from -> $(version)"
+  else
+    say "waiting: dnf cannot upgrade exponential-app alone ($from)"
+  fi
+elif command -v pacman >/dev/null 2>&1; then
+  say "Arch upgrades the app with the system (pacman -Syu)"
+else
+  say "no Exponential repository on this system"
+fi

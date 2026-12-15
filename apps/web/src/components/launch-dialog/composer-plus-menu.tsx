@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react"
+import { useMemo, useRef, useState } from "react"
 import type { IconConcept } from "@exp/icons"
 import {
   AccountOptionRow,
@@ -281,6 +281,7 @@ export function ComposerOptionsMenu({
   design?: ComposerDesignBinding
 }) {
   const [open, setOpen] = useState(false)
+  const teamPicked = useRef(false)
   const [designOpen, setDesignOpen] = useState(false)
   const isPhone = useIsMobile()
   const checkedCount = issues?.kind === `implement` ? issues.checkedCount : 0
@@ -603,8 +604,10 @@ export function ComposerOptionsMenu({
             </span>
           ),
           "data-testid": COMPOSER_TEAM_ROW.testId,
-          // The + closes first; the Select opens once it is gone.
-          onSelect: () => setTimeout(team.onOpen, 0),
+          // The + closes first; the Select opens once it is gone (`onClosed`).
+          onSelect: () => {
+            teamPicked.current = true
+          },
         },
         { kind: `separator` },
       ]
@@ -627,6 +630,11 @@ export function ComposerOptionsMenu({
     <Menu
       open={disabled ? false : open}
       onOpenChange={(next) => setOpen(disabled ? false : next)}
+      onClosed={() => {
+        if (!teamPicked.current) return
+        teamPicked.current = false
+        team?.onOpen()
+      }}
       entries={entries}
       aria-label={COMPOSER_PLUS_LABEL}
       data-testid={COMPOSER_MENU_TEST_IDS.menu}

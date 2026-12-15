@@ -788,6 +788,10 @@ export interface MenuProps {
   /** Focus returns here when the menu closes (pointer mode: the row the
    *  gesture landed on; never the invisible anchor). */
   returnFocus?: HTMLElement | null
+  /** The menu is gone and the focus is back on its trigger: the moment to
+   *  open another popup from a pick (one opened earlier loses to that focus
+   *  return and closes at once, #EXP-2425). */
+  onClosed?: () => void
   /** Pins the rows to one density (the styleguide). */
   density?: MenuDensity
 }
@@ -812,6 +816,7 @@ export function Menu(props: MenuProps) {
     sideOffset,
     contentClassName,
     returnFocus,
+    onClosed,
     density,
   } = props
   const mode: MenuMode = props.mode ?? (anchor ? `pointer` : `trigger`)
@@ -851,6 +856,8 @@ export function Menu(props: MenuProps) {
               event.preventDefault()
               returnFocus?.focus?.({ preventScroll: true })
             }
+            // Radix moves the focus right after this handler.
+            if (onClosed) setTimeout(onClosed, 0)
           }}
         >
           <SheetHeader className="pb-1">
@@ -912,6 +919,7 @@ export function Menu(props: MenuProps) {
             event.preventDefault()
             returnFocus?.focus?.({ preventScroll: true })
           }
+          if (onClosed) setTimeout(onClosed, 0)
         }}
         onPointerUpCapture={(event) => {
           if (

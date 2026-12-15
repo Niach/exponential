@@ -22,8 +22,7 @@
     "myIssues": "nav-my-issues",
     "needsYou": "nav-needs-you",
     "plan": "coding-plan",
-    "question": "ui-help",
-    "pr": "pr-open"
+    "question": "ui-help"
   },
   "openCategories": [
     "started",
