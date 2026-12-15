@@ -25,6 +25,14 @@ export interface ChangelogEntry {
 // Newest first.
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: `2026-12-15-screen-memory-known-limit`,
+    date: `2026-12-15`,
+    title: `Screen memory: a known limit`,
+    summary: `While Screen memory is on, agent sessions on the same computer can read the last ten minutes of your screen from Exponential's data folder. A fix is in work.`,
+    body: `- **Screen memory**: while it is on, the last ten minutes of your screen (pictures and window titles) are kept as files in Exponential's data folder on that computer, and any agent session running there can read them without asking you. Password managers, private browser windows and banking sites are left out.
+- **Until the fix**: turning Screen memory off in the tray deletes the files. An update that keeps them out of reach of agent sessions is in work.`,
+  },
+  {
     id: `2026-12-15-android-memory`,
     date: `2026-12-15`,
     title: `Android uses about half the memory on large accounts`,

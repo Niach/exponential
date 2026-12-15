@@ -50,13 +50,12 @@ pub(crate) struct ChangelogEntry {
 /// The head entry of the web `CHANGELOG` — see the module docs: this is a
 /// verbatim mirror, gated by a web-side test.
 pub(crate) const LATEST: ChangelogEntry = ChangelogEntry {
-    id: "2026-12-15-android-memory",
+    id: "2026-12-15-screen-memory-known-limit",
     date: "2026-12-15",
-    title: "Android uses about half the memory on large accounts",
-    summary: "Android 0.14.182: large accounts use about half the memory, so the app no longer runs out, and chat previews take two lines.",
-    body: r##"- **Android memory**: the Chats list keeps one copy of each preview, and long issue descriptions are cut for lists, so a large account uses about half the memory.
-- **Chat previews**: previews in Chats take two lines.
-- **Crash reports**: out-of-memory crashes are easier to trace."##,
+    title: "Screen memory: a known limit",
+    summary: "While Screen memory is on, agent sessions on the same computer can read the last ten minutes of your screen from Exponential's data folder. A fix is in work.",
+    body: r##"- **Screen memory**: while it is on, the last ten minutes of your screen (pictures and window titles) are kept as files in Exponential's data folder on that computer, and any agent session running there can read them without asking you. Password managers, private browser windows and banking sites are left out.
+- **Until the fix**: turning Screen memory off in the tray deletes the files. An update that keeps them out of reach of agent sessions is in work."##,
 };
 
 /// Whether the rail's "What's new" card renders, given the stored

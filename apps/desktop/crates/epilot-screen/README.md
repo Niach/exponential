@@ -81,6 +81,10 @@ are work displays NOW (evenly picked across the range), each a `{at} Â· {app} â€
   matching window on a captured display is filled black before the hash and in
   the stored picture. No window list = no capture (fail closed).
 
+## Limits
+
+**Known limit (#EXP-2818).** While Screen memory is on, the last ten minutes of your screen (pictures and window titles) are kept as files in Exponential's data folder on that computer. Any agent session running on that computer can read them without asking you. Password managers, private browser windows and banking sites are left out. Turning Screen memory off deletes the files. An update that keeps them out of reach of agent sessions is in work. A picture your Assistant fetched stays in that conversation's transcript, which is also a plain file (#EXP-2819).
+
 ## Permissions per OS
 
 | OS | Needs | Without it |

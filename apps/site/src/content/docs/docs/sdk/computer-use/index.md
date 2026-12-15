@@ -57,6 +57,8 @@ The work screen decides what the agent sees and drives: every display without a 
 
 `epilot-screen` keeps the last 10 minutes of the screen as deduplicated frames, on the device only. Its one tool, `get_screenshots`, returns up to 4 frames from a moment, each cut to the window the person was in, so a voice agent can see what you are talking about. Off by default; turning it off deletes the buffer.
 
+**Known limit.** While Screen memory is on, the last ten minutes of your screen (pictures and window titles) are kept as files in Exponential's data folder on that computer. Any agent session running on that computer can read them without asking you. Password managers, private browser windows and banking sites are left out. Turning Screen memory off deletes the files. An update that keeps them out of reach of agent sessions is in work. A picture your Assistant fetched stays in that conversation's transcript, which is also a plain file.
+
 ## Platforms
 
 | Platform | Input | Needs |
