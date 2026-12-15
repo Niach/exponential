@@ -28,9 +28,9 @@ export const CHANGELOG: ChangelogEntry[] = [
     id: `2026-12-15-ede-ctrl-alt-delete`,
     date: `2026-12-15`,
     title: `Exponential Desktop: Ctrl+Alt+Delete for its own prompts`,
-    summary: `Exponential Desktop's consent, screen-share, secret and password prompts answer only after you press Ctrl+Alt+Delete, which no app can fake or see.`,
-    body: `- **Ctrl+Alt+Delete**: a consent, screen-share, secret or password prompt of Exponential Desktop takes your answer only after you press Ctrl+Alt+Delete on your own keyboard, and then says it is Exponential Desktop's own prompt. No app ever receives that key.
-- **No look-alikes**: pressed with no prompt open, Exponential Desktop says "No eDE prompt is open", so a window that only looks like one gives itself away.
+    summary: `Exponential Desktop's consent, screen-share, secret and password prompts answer only after you press Ctrl+Alt+Delete; then read the line at the top of the screen.`,
+    body: `- **Ctrl+Alt+Delete**: a consent, screen-share, secret or password prompt of Exponential Desktop takes your answer only after you press Ctrl+Alt+Delete. No app ever receives that key.
+- **Read the line at the top**: after Ctrl+Alt+Delete, Exponential Desktop says at the top of the screen what it armed ("Exponential Desktop prompt armed: administrator password"), or "This is not an Exponential Desktop prompt. Do not type a password here.", so a window that only looks like a prompt gives itself away. Over the lock screen it says "Locked by Exponential Desktop".
 - **Virtual machines and remote desktops**: their window keeps Ctrl+Alt+Delete for itself; use its own Send Ctrl+Alt+Delete.
 - **Keyboard grabs**: only the shell, its prompts and system apps you start from the menu can hold the keyboard over other windows; any other overlay takes it on a click.`,
   },

@@ -694,12 +694,32 @@ fn inside((left, top, right, _): (i32, i32, i32, i32)) -> (i32, i32) {
 /// #EDE-322 (PR C): the person's Ctrl+Alt+Delete on their own keyboard,
 /// then the time the prompt takes to hear it armed.
 fn ctrl_alt_delete(h: &Harness) {
+    let line = ctrl_alt_delete_from(h, None);
+    assert!(line.starts_with(ede_protocol::prompt::arm_chord::ARMED_PREFIX), "the chord armed nothing: {line:?}");
     h.with(|ede| {
+        ede.arm.notice = None;
+        ede.render_hint = true;
+    });
+}
+
+/// Ctrl+Alt+Delete from `virtual_device` (`None` = the person's own
+/// keyboard, `Some(trusted)` = a virtual one, as the udev backend tells
+/// it): the compositor's line (left on screen).
+fn ctrl_alt_delete_from(h: &Harness, virtual_device: Option<bool>) -> String {
+    let line = h.with(move |ede| {
+        ede.arm.virtual_event = virtual_device;
         for (key, state) in [(KEY_LEFTCTRL, KeyState::Pressed), (KEY_LEFTALT, KeyState::Pressed), (KEY_DELETE, KeyState::Pressed), (KEY_DELETE, KeyState::Released), (KEY_LEFTALT, KeyState::Released), (KEY_LEFTCTRL, KeyState::Released)] {
             ede.keyboard_key((key + 8).into(), state, 0);
         }
+        ede.arm.virtual_event = None;
+        ede.arm.notice.as_ref().map(|n| n.text.clone()).unwrap_or_default()
     });
     std::thread::sleep(Duration::from_millis(300));
+    line
+}
+
+fn consent_armed(h: &Harness) -> bool {
+    h.with(|ede| ede.prompts.open.first().is_some_and(|p| ede.arm.armed(p.conn)))
 }
 
 /// The person's key (evdev `key`).
@@ -867,9 +887,26 @@ fn the_consent_prompt_answers_only_the_persons_own_hand() {
     std::thread::sleep(Duration::from_millis(700));
     tap(&r.h, KEY_ENTER);
     none_within(&answer, "Tab, Tab and Enter without Ctrl+Alt+Delete");
-    ctrl_alt_delete(&r.h);
-    assert!(r.h.with(|ede| ede.prompts.open.first().is_some_and(|p| ede.arm.armed(p.conn))), "the person's Ctrl+Alt+Delete armed the consent");
+    // Review C1: consent is answered by a press alone: a virtual keyboard's
+    // chord does not arm it, and the compositor's line says so.
+    assert_eq!(ctrl_alt_delete_from(&r.h, Some(false)), ede_protocol::prompt::arm_chord::NOT_ARMED_VIRTUAL);
+    assert!(!consent_armed(&r.h), "a virtual keyboard's chord armed the consent");
+    picture(&r.h, "consent-not-armed-virtual");
+    // Review N3: with Shift too: kept, the negative line, nothing armed.
+    r.h.with(|ede| {
+        for (key, state) in [(KEY_LEFTCTRL, KeyState::Pressed), (KEY_LEFTALT, KeyState::Pressed), (KEY_LEFTSHIFT, KeyState::Pressed), (KEY_DELETE, KeyState::Pressed), (KEY_DELETE, KeyState::Released), (KEY_LEFTSHIFT, KeyState::Released), (KEY_LEFTALT, KeyState::Released), (KEY_LEFTCTRL, KeyState::Released)] {
+            ede.keyboard_key((key + 8).into(), state, 0);
+        }
+    });
+    assert_eq!(r.h.with(|ede| ede.arm.notice.as_ref().map(|n| n.text.clone())).as_deref(), Some(ede_protocol::prompt::arm_chord::NOT_A_PROMPT));
+    assert!(!consent_armed(&r.h), "Ctrl+Alt+Shift+Delete armed the consent");
+    assert_eq!(ctrl_alt_delete_from(&r.h, None), ede_protocol::prompt::arm_chord::ArmedKind::Consent.line(), "review N1: the line names what it armed");
+    assert!(consent_armed(&r.h), "the person's Ctrl+Alt+Delete armed the consent");
     picture(&r.h, "consent-armed");
+    r.h.with(|ede| {
+        ede.arm.notice = None;
+        ede.render_hint = true;
+    });
     if let Some(a11y) = a11y.as_ref() {
         let tree = a11y.probe(&["dump"]);
         assert!(!nodes(&tree, ede_protocol::prompt::arm_chord::ARMED).is_empty(), "the tree reads the armed line: {tree}");
@@ -950,7 +987,13 @@ fn the_consent_prompt_answers_only_the_persons_own_hand() {
     // from Allow, Enter declines at once.
     let answer = ask_consent(&r.h);
     settled(&r.h);
-    ctrl_alt_delete(&r.h);
+    // Review C1: a device root's policy trusts arms a press prompt.
+    assert_eq!(ctrl_alt_delete_from(&r.h, Some(true)), ede_protocol::prompt::arm_chord::ArmedKind::Consent.line());
+    assert!(consent_armed(&r.h), "a trusted device's chord did not arm the consent");
+    r.h.with(|ede| {
+        ede.arm.notice = None;
+        ede.render_hint = true;
+    });
     std::thread::sleep(Duration::from_millis(1200));
     for key in [KEY_TAB, KEY_TAB, KEY_ENTER] {
         tap(&r.h, key);

@@ -119,12 +119,70 @@ pub mod arm_chord {
     pub const IN_A_VM: &str = "In a virtual machine or a remote desktop, use its own Send Ctrl+Alt+Delete";
     /// What they say once armed.
     pub const ARMED: &str = "Ready: this is Exponential Desktop's own prompt";
-    /// The compositor's notice when no sealed prompt has the keyboard.
-    pub const NO_PROMPT: &str = "No eDE prompt is open";
+    /// Review N2: the compositor's line when the chord armed nothing: no
+    /// sealed prompt has the keyboard (a look-alike, or nothing at all).
+    pub const NOT_A_PROMPT: &str = "This is not an Exponential Desktop prompt. Do not type a password here.";
+    /// Review N1: the compositor's line when the chord armed a prompt,
+    /// followed by [`ArmedKind::words`].
+    pub const ARMED_PREFIX: &str = "Exponential Desktop prompt armed: ";
+    /// Review C1: the line when a virtual keyboard's chord met a prompt
+    /// answered by a press alone (it arms only from the computer's own
+    /// keyboard, or a device root's policy names).
+    pub const NOT_ARMED_VIRTUAL: &str = "Exponential Desktop prompt not armed: this Ctrl+Alt+Delete came from a virtual keyboard";
+    /// Review (lock): the line over the session's own lock.
+    pub const LOCKED: &str = "Locked by Exponential Desktop";
+
+    /// What a chord armed, in fixed words.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum ArmedKind {
+        /// The portal's screen-share chooser.
+        Share,
+        /// A consent question (an agent or app asking).
+        Consent,
+        /// A secret prompt's approval.
+        SecretApprove,
+        /// A secret prompt's KeePass password.
+        SecretPassword,
+        /// The polkit agent's prompt.
+        Polkit,
+        /// #EXP-2804: a per-run screen-use question.
+        ScreenRun,
+    }
+
+    impl ArmedKind {
+        /// The words after [`ARMED_PREFIX`].
+        pub fn words(self) -> &'static str {
+            match self {
+                ArmedKind::Share => "screen sharing request",
+                ArmedKind::Consent => "agent request",
+                ArmedKind::SecretApprove => "use of a saved secret",
+                ArmedKind::SecretPassword => "password for a password file",
+                ArmedKind::Polkit => "administrator password",
+                ArmedKind::ScreenRun => "screen use",
+            }
+        }
+
+        /// Answered by typing a secret the person knows (not by a press
+        /// alone): any keyboard that may type into it arms it.
+        pub fn typed(self) -> bool {
+            matches!(self, ArmedKind::SecretPassword | ArmedKind::Polkit)
+        }
+
+        /// The whole line.
+        pub fn line(self) -> String {
+            format!("{ARMED_PREFIX}{}", self.words())
+        }
+    }
 
     /// Is `key` (evdev) with these modifiers the chord?
     pub fn is(key: u32, ctrl: bool, alt: bool, shift: bool, logo: bool) -> bool {
-        KEYS.contains(&key) && ctrl && alt && !shift && !logo
+        is_near(key, ctrl, alt) && !shift && !logo
+    }
+
+    /// Review N3: Ctrl+Alt+Delete with or without Shift and Super: kept
+    /// from every client; only [`is`] arms.
+    pub fn is_near(key: u32, ctrl: bool, alt: bool) -> bool {
+        KEYS.contains(&key) && ctrl && alt
     }
 }
 
@@ -213,6 +271,19 @@ mod arm_chord_tests {
         assert!(!is(111, true, true, true, false), "no Shift");
         assert!(!is(111, true, true, false, true), "no Super");
         assert!(!is(14, true, true, false, false), "Backspace is not Delete");
+        use super::arm_chord::is_near;
+        assert!(is_near(111, true, true) && is_near(83, true, true));
+        assert!(!is_near(111, true, false) && !is_near(14, true, true));
+    }
+
+    #[test]
+    fn the_armed_lines_name_the_kind_in_fixed_words() {
+        use super::arm_chord::{ArmedKind, NOT_A_PROMPT};
+        assert_eq!(ArmedKind::Share.line(), "Exponential Desktop prompt armed: screen sharing request");
+        assert_eq!(ArmedKind::Polkit.line(), "Exponential Desktop prompt armed: administrator password");
+        assert!(ArmedKind::Polkit.typed() && ArmedKind::SecretPassword.typed());
+        assert!(!ArmedKind::Consent.typed() && !ArmedKind::Share.typed() && !ArmedKind::SecretApprove.typed() && !ArmedKind::ScreenRun.typed());
+        assert_eq!(NOT_A_PROMPT, "This is not an Exponential Desktop prompt. Do not type a password here.");
     }
 }
 

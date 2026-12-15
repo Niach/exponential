@@ -77,13 +77,10 @@ impl Ede {
     fn space_key(&mut self, id: DeskId, keycode: Keycode, state: KeyState, time: u32) {
         let Some(keyboard) = self.try_desk(id).and_then(|d| d.seat.get_keyboard()) else { return };
         // #EDE-322 (PR C): a space's Ctrl+Alt+Delete reaches none of its
-        // clients and arms nothing.
-        keyboard.input::<(), _>(self, keycode, state, SERIAL_COUNTER.next_serial(), InputTime::from_millis(time), |ede, mods, handle| {
-            match crate::arm::filter(ede, id, handle.raw_code().raw(), mods, state == KeyState::Pressed) {
-                Some(_) => FilterResult::Intercept(()),
-                None => FilterResult::Forward,
-            }
-        });
+        // clients (its seat's keyboard never records it) and arms nothing.
+        if !self.arm_keeps(id, keycode.raw(), &keyboard.modifier_state(), state == KeyState::Pressed) {
+            keyboard.input::<(), _>(self, keycode, state, SERIAL_COUNTER.next_serial(), InputTime::from_millis(time), |_, _, _| FilterResult::Forward);
+        }
         self.space_active(id);
     }
 

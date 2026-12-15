@@ -4304,10 +4304,10 @@ fn panel_menu(shell: &SharedShell, value: &str, cx: &mut App) {
 /// point, placed again when it was open) and `keyboard.layout` (the
 /// keyboard applet).
 fn menu_event(shell: &SharedShell, kind: &str, data: Value, cx: &mut App) {
-    // #EDE-322 (PR C): the compositor draws "No eDE prompt is open" itself;
+    // #EDE-322 (PR C): the compositor draws its Ctrl+Alt+Delete line itself;
     // a screen reader hears it from the taskbar's live region.
     if kind == ede_protocol::events::ARM_NOTICE {
-        let text = data.get("text").and_then(Value::as_str).unwrap_or(ede_protocol::prompt::arm_chord::NO_PROMPT).to_string();
+        let text = data.get("text").and_then(Value::as_str).unwrap_or(ede_protocol::prompt::arm_chord::NOT_A_PROMPT).to_string();
         shell.borrow().surfaces.command("taskbar", eui_core::surface::SurfaceCommand::Announce { text, live: Some("assertive".into()) }, cx);
         return;
     }

@@ -663,51 +663,94 @@ log filter is fixed in code, and the lock and polkit write no crash dumps:
 - **Ctrl+Alt+Delete** (#EDE-322, PR C; `crate::arm`,
   `ede_protocol::prompt::arm_chord`): the compositor keeps the chord,
   always. Either Delete key (the keypad's too) with either Ctrl and either
-  Alt, no Shift and no Super: its press and its release reach no client on
-  any path (the person's keyboard, the bindings path, an agent's driven
-  keys, a space's desk); Ctrl and Alt themselves still reach the focused
-  app. From the person's own hardware (never the bindings path, an agent or
-  a virtual device) it arms the sealed prompt that holds the keyboard
-  (consent, the share chooser, a secret prompt, polkit's, also after the
-  click a polkit prompt from outside the session needs): the prompt asks on
-  its own channel (`sealed_armed`) and, until the compositor says yes,
-  takes no answer of any kind: no click, no Tab or Enter, no typed
-  password (Escape still declines or cancels). Every one of them has a
-  pinned two-line footer: "Press Ctrl+Alt+Delete to continue", then, once
-  armed, "Ready: this is Exponential Desktop's own prompt" in the success
-  tone (a polite live region: a screen reader hears both), and below it,
-  always, that a virtual machine's or a remote desktop's window takes the
-  chord itself and has its own "Send Ctrl+Alt+Delete" (VirtualBox: Input →
-  Keyboard; VNC and RDP viewers: their menu). The arming rules above (the
-  quiet second, the rested Tabs, the click after a move) still apply on
-  top. With no sealed prompt holding the keyboard the compositor draws "No
-  eDE prompt is open" itself, above everything but the cursor, for 2 s, and
-  tells the shell, which says it to a screen reader: a look-alike window
-  that asks for a password is no eDE prompt. Over the lock it does nothing
-  (nothing else draws there). The kernel's own Ctrl+Alt+Delete
-  (`ctrl-alt-del.target`) is a text console's: on the graphical session the
-  compositor reads the keyboard, so the chord never reaches it.
+  Alt, with or without Shift or Super: its press and its release reach no
+  client on any path (the person's keyboard, the bindings path, an agent's
+  driven keys, a space's desk), and it is taken before the seat's keyboard
+  records it, so a keyboard bound while it is held is not told of Delete
+  either. Ctrl and Alt themselves still reach the focused app.
+  **The rule for the person: after Ctrl+Alt+Delete, read the line at the
+  top of the screen.** On every chord from a device (never the bindings
+  path or an agent: those do nothing else) the compositor draws one line
+  itself, above everything at the top of the screen, for 4 s (another
+  chord starts it again), and tells the shell (its own connection, nobody
+  else's), which says it to a screen reader:
+  - a sealed prompt holds the keyboard and the device may arm it:
+    "Exponential Desktop prompt armed: " and what it armed, in fixed words
+    (screen sharing request, agent request, use of a saved secret,
+    password for a password file, administrator password). The prompt
+    asks on its own channel (`sealed_armed`) and, until the compositor
+    says yes, takes no answer of any kind: no click, no Tab or Enter, no
+    typed password (Escape still declines or cancels);
+  - which device arms what: a prompt answered by TYPING a secret the person
+    knows (polkit's, a secret prompt's KeePass password) is armed by any
+    keyboard that may type into it, a virtual one too (a remapper such as
+    keyd grabs the real keyboard: its virtual one is the person's only
+    keys). A prompt answered by a PRESS alone (consent, the share chooser,
+    a secret approval) is armed only by a device on a bus or a virtual one
+    root's policy names where the person cannot make devices; a writable
+    device root's policy treats as virtual (`writable_devices_as_virtual`)
+    counts as virtual. A virtual keyboard's chord there draws "Exponential
+    Desktop prompt not armed: this Ctrl+Alt+Delete came from a virtual
+    keyboard";
+  - no sealed prompt holds the keyboard, or Shift or Super was held too:
+    "This is not an Exponential Desktop prompt. Do not type a password
+    here.";
+  - over the session's lock: "Locked by Exponential Desktop", above the
+    lock (the person's monitors only; a capture of a locked session stays
+    black). A full-screen window that only looks like a lock gets the line
+    above.
+
+  The prompts' own pinned footer says "Press Ctrl+Alt+Delete to continue",
+  then, once armed, "Ready: this is Exponential Desktop's own prompt" (a
+  polite live region), and below it, always, that a virtual machine's or a
+  remote desktop's window takes the chord itself and has its own "Send
+  Ctrl+Alt+Delete" (VirtualBox: Input → Keyboard; VNC and RDP viewers:
+  their menu). Honestly: Ctrl and Alt reach clients, so a look-alike can
+  hide its own "Press Ctrl+Alt+Delete" and show "Ready" when the person
+  presses it; only the compositor's line at the top is proof. Limits: on a
+  machine where a keyboard's device file is writable by the person's user
+  (a udev `uaccess` rule, e.g. OpenRGB's), any program of theirs can inject
+  a chord that arms like a real one (the press prompts' warning line says
+  such a device is present). The arming rules above (the quiet second, the
+  rested Tabs, the click after a move) still apply on top. The kernel's own
+  Ctrl+Alt+Delete (`ctrl-alt-del.target`) is a text console's: on the
+  graphical session the compositor reads the keyboard, so the chord never
+  reaches it.
 - **Exclusive keyboard** (#EDE-322, PR C): a top or overlay layer takes the
   keyboard Exclusive (at once, and holds it) only when the compositor made
   its client: the shell, a sealed prompt, a helper, or a root-owned system
-  desktop entry the person starts from the shell's menu (`launch_entry`:
-  the compositor checks the file and every directory above it is root's and
+  desktop entry the person starts from the shell's menu (`launch_entry`,
+  the shell the compositor started alone, known by its connection: the
+  compositor checks the file and every directory above it is root's and
   writable by nobody else, under `/usr/share/applications`,
-  `/usr/local/share/applications` or the flatpak and snap exports, and
-  starts its `Exec` on a Wayland connection it made, as `WAYLAND_SOCKET`;
-  a terminal entry, or one overridden in `~/.local/share/applications`,
-  starts as before). Any other client's Exclusive layer is taken as OnDemand
-  (a click gives it the keyboard; logged once per client, never an error),
-  so no program of the person's can hold every key while they type
-  elsewhere, and what a launched app starts in turn connects the public
-  socket like any program. Agent spaces have no layer shell. The limit: what
-  the person can edit, any program of theirs can edit too. A key binding of
-  theirs (Cinnamon's custom keybindings in dconf,
-  `~/.config/exponential-desktop/compositor.toml`) starts its command as the
-  person's launch (its window takes the keyboard as it maps), never on a
-  connection the compositor made: its Exclusive layer takes the keyboard on
-  a click only. Neither path reaches a sealed prompt, and only the
-  compositor's own Ctrl+Alt+Delete arms one.
+  `/usr/local/share/applications` or the flatpak and snap exports; looks
+  `Exec`'s program up in the system's directories alone, never the
+  person's `PATH`, and checks it is root's the same way; honours
+  `TryExec`; and starts it with the helpers' environment (no `LD_PRELOAD`
+  or other loader and driver paths of the person's) on a Wayland
+  connection it made, as `WAYLAND_SOCKET`. A terminal entry, a D-Bus
+  activatable one, one whose `Exec` runs a shell or an interpreter with
+  arguments (`sh -c`, `env`, `python3 app.py`), or one overridden in
+  `~/.local/share/applications` starts the ordinary way). Any other
+  client's Exclusive layer is taken as OnDemand (a click gives it the
+  keyboard; logged once per client, never an error). What that removes is
+  only "holds every key while the person types elsewhere, without a click":
+  a downgraded overlay still gets the keyboard on a click, and a
+  full-screen window is not restricted at all, so a look-alike prompt can
+  still be drawn and typed into; Ctrl+Alt+Delete and its line are the
+  defence. What a launched app starts in turn connects the public socket
+  like any program. Agent spaces have no layer shell. A launcher or
+  screenshot tool the person starts from a key binding of theirs
+  (Cinnamon's custom keybindings in dconf,
+  `~/.config/exponential-desktop/compositor.toml`) or from autostart is
+  started as the person's launch, never on a connection the compositor
+  made (what the person can edit, any program of theirs can edit too): its
+  Exclusive overlay is OnDemand: it gets the keyboard on a click, not as
+  it maps (a window of it still takes the keyboard as it maps, with the
+  launch's token); such a tool started from the shell's menu keeps
+  Exclusive. Neither path
+  reaches a sealed prompt, and only the compositor's own Ctrl+Alt+Delete
+  arms one.
 - **What a screen reader reads on a secret prompt**: an accessibility
   client of the person's user reads the kind of request, the agent
   session's id, the item's and the vault's names, the field, the space,

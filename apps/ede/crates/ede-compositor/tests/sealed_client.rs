@@ -129,6 +129,20 @@ fn every_sealed_prompt_hides_the_window_under_its_card() {
     let registered = authority.agent.lock().unwrap().clone().unwrap();
     let person = Kill(Command::new("sleep").arg("120").spawn().unwrap());
     let reply = prompt_with_the_keyboard(&h, &mut app, &polkitd, &registered, "ede181", person.0.id());
+    // Review C1: the polkit prompt is typed (an administrator's password):
+    // a virtual keyboard's Ctrl+Alt+Delete arms it, and the compositor's
+    // line says what it armed.
+    let line = h.with(|ede| {
+        use smithay::backend::input::KeyState;
+        ede.arm.virtual_event = Some(false);
+        for (key, state) in [(29u32, KeyState::Pressed), (56, KeyState::Pressed), (111, KeyState::Pressed), (111, KeyState::Released), (56, KeyState::Released), (29, KeyState::Released)] {
+            ede.keyboard_key((key + 8).into(), state, 0);
+        }
+        ede.arm.virtual_event = None;
+        ede.render_hint = true;
+        ede.arm.notice.take().map(|n| n.text)
+    });
+    assert_eq!(line, Some(ede_protocol::prompt::arm_chord::ArmedKind::Polkit.line()));
     hides(&h, &mut app, &t, "polkit", card_width(POLKIT));
     cancel(&h, &mut app, &t, &polkitd, &registered, "ede181", reply);
     stop_helpers(&h);

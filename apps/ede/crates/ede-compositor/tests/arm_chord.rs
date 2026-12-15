@@ -1,8 +1,10 @@
 //! #EDE-322 (PR C) headless: Ctrl+Alt+Delete is the compositor's. Its press
-//! and release reach no client on any path; from the person's own keyboard
-//! with no sealed prompt holding the keyboard the compositor draws "No eDE
-//! prompt is open" itself (and tells the shell); from the bindings path or
-//! an agent's keys it does nothing else. Only a client the compositor made
+//! and release reach no client on any path, nor a keyboard bound while it
+//! is held; from the person's own keyboard with no sealed prompt holding
+//! the keyboard the compositor draws "This is not an Exponential Desktop
+//! prompt…" itself at the top (and tells the shell alone); over its lock
+//! "Locked by Exponential Desktop"; with Shift or Super it is kept the
+//! same; from the bindings path or an agent's keys it does nothing else. Only a client the compositor made
 //! takes the keyboard with an Exclusive top or overlay layer: anyone
 //! else's is OnDemand (a click gives it the keyboard).
 
@@ -25,6 +27,7 @@ const KEY_LEFTALT: u32 = 56;
 const KEY_RIGHTCTRL: u32 = 97;
 const KEY_RIGHTALT: u32 = 100;
 const KEY_LEFTSHIFT: u32 = 42;
+const KEY_LEFTMETA: u32 = 125;
 const KEY_DELETE: u32 = 111;
 const KEY_KPDOT: u32 = 83;
 
@@ -84,38 +87,64 @@ fn notice(h: &Harness) -> bool {
     h.with(|ede| ede.arm.notice.is_some())
 }
 
+/// The compositor's line, while it shows.
+fn line(h: &Harness) -> Option<String> {
+    h.with(|ede| ede.arm.notice.as_ref().map(|n| n.text.clone()))
+}
+
+/// The line's middle (it sits at the top of the output).
+const LINE_AT: (i32, i32) = (640, 46);
+
 /// The person's chord reaches no client, Delete's release included; the
-/// compositor draws its notice above the window and the shell hears it;
-/// both Delete keys and either Ctrl and Alt count, and the modifiers
-/// still reach the app. Delete alone and Ctrl+Alt+Shift+Delete are the
-/// app's.
+/// compositor draws its line at the top above the window (a full-screen
+/// window that looks like a prompt, or a lock, is no prompt) and the
+/// shell, only the shell, hears it; both Delete keys and either Ctrl and
+/// Alt count, and the modifiers still reach the app. Delete alone is the
+/// app's; Ctrl+Alt+Shift+Delete and Ctrl+Alt+Super+Delete are kept and
+/// draw the same line (review N3).
 #[test]
-fn the_persons_chord_reaches_no_client_and_says_no_prompt_is_open() {
+fn the_persons_chord_reaches_no_client_and_says_this_is_no_prompt() {
     let h = harness();
     let (mut app, _t) = focused_app(&h);
+    let pid = std::process::id();
+    h.with(move |ede| ede.shell_stand_in = Some(pid));
     let mut shell = h.ipc();
     shell.subscribe().unwrap();
     shell.set_read_timeout(Some(Duration::from_millis(300))).unwrap();
+    h.with(|ede| ede.shell_stand_in = None);
+    // Another holder of the root grant (a consented exponential-ctl) is
+    // not the shell: it hears nothing.
+    let mut other = h.ipc();
+    other.subscribe().unwrap();
+    other.set_read_timeout(Some(Duration::from_millis(300))).unwrap();
 
     chord(&h);
     app.roundtrip();
     assert!(!app.state.keys.contains(&KEY_DELETE) && !app.state.key_releases.contains(&KEY_DELETE), "the chord's Delete reached the app: {:?} {:?}", app.state.keys, app.state.key_releases);
     assert!(app.state.keys.contains(&KEY_LEFTCTRL) && app.state.keys.contains(&KEY_LEFTALT), "the modifiers are the app's");
-    assert!(notice(&h), "no notice");
+    assert_eq!(line(&h).as_deref(), Some(ede_protocol::prompt::arm_chord::NOT_A_PROMPT), "review N2");
     let frame = h.capture(0);
     picture(&frame, "arm-notice");
-    assert_ne!(frame.at(640, 400), RED, "the notice is drawn above the window");
-    assert_eq!(frame.at(20, 20), RED, "the notice is a card in the middle only");
+    assert_ne!(frame.at(LINE_AT.0, LINE_AT.1), RED, "the line is drawn above the window, at the top");
+    assert_eq!(frame.at(640, 400), RED, "the line is at the top only");
+    assert_eq!(frame.at(20, 20), RED);
     let mut heard = None;
     while let Ok(e) = shell.next_event() {
         if e.kind == ede_protocol::events::ARM_NOTICE {
             heard = Some(e.data["text"].as_str().unwrap().to_string());
         }
     }
-    assert_eq!(heard.as_deref(), Some(ede_protocol::prompt::arm_chord::NO_PROMPT), "the shell is told, for a screen reader");
-    // It goes after a while.
+    assert_eq!(heard.as_deref(), Some(ede_protocol::prompt::arm_chord::NOT_A_PROMPT), "the shell is told, for a screen reader");
+    while let Ok(e) = other.next_event() {
+        assert_ne!(e.kind, ede_protocol::events::ARM_NOTICE, "a root connection that is not the shell heard the line");
+    }
+    // A repeat starts it again; it goes after a while.
+    std::thread::sleep(Duration::from_millis(1000));
+    let first = h.with(|ede| ede.arm.notice.as_ref().unwrap().since);
+    chord(&h);
+    assert!(h.with(move |ede| ede.arm.notice.as_ref().unwrap().since > first), "a repeat starts the line again");
     std::thread::sleep(ede_compositor::arm::NOTICE_FOR + Duration::from_millis(100));
-    assert_eq!(h.capture(0).at(640, 400), RED, "the notice stayed");
+    assert_eq!(h.capture(0).at(LINE_AT.0, LINE_AT.1), RED, "the line stayed");
 
     for (ctrl, alt, delete) in [(KEY_RIGHTCTRL, KEY_RIGHTALT, KEY_DELETE), (KEY_LEFTCTRL, KEY_RIGHTALT, KEY_KPDOT)] {
         h.with(|ede| ede.arm.notice = None);
@@ -131,14 +160,52 @@ fn the_persons_chord_reaches_no_client_and_says_no_prompt_is_open() {
         ede.keyboard_key((KEY_DELETE + 8).into(), KeyState::Released, 0);
     });
     wait_for(&mut app, |c| c.state.keys.contains(&KEY_DELETE));
+    assert!(!notice(&h), "Delete alone drew the line");
     let before = app.state.keys.iter().filter(|k| **k == KEY_DELETE).count();
+    for extra in [KEY_LEFTSHIFT, KEY_LEFTMETA] {
+        h.with(move |ede| {
+            for (key, state) in [(KEY_LEFTCTRL, KeyState::Pressed), (KEY_LEFTALT, KeyState::Pressed), (extra, KeyState::Pressed), (KEY_DELETE, KeyState::Pressed), (KEY_DELETE, KeyState::Released), (extra, KeyState::Released), (KEY_LEFTALT, KeyState::Released), (KEY_LEFTCTRL, KeyState::Released)] {
+                ede.keyboard_key((key + 8).into(), state, 0);
+            }
+        });
+        app.roundtrip();
+        assert_eq!(line(&h).as_deref(), Some(ede_protocol::prompt::arm_chord::NOT_A_PROMPT), "review N3: {extra} too draws the same line");
+        h.with(|ede| ede.arm.notice = None);
+    }
     h.with(|ede| {
-        for (key, state) in [(KEY_LEFTCTRL, KeyState::Pressed), (KEY_LEFTALT, KeyState::Pressed), (KEY_LEFTSHIFT, KeyState::Pressed), (KEY_DELETE, KeyState::Pressed), (KEY_DELETE, KeyState::Released), (KEY_LEFTSHIFT, KeyState::Released), (KEY_LEFTALT, KeyState::Released), (KEY_LEFTCTRL, KeyState::Released)] {
-            ede.keyboard_key((key + 8).into(), state, 0);
+        ede.keyboard_key((KEY_A + 8).into(), KeyState::Pressed, 0);
+        ede.keyboard_key((KEY_A + 8).into(), KeyState::Released, 0);
+    });
+    wait_for(&mut app, |c| c.state.keys.contains(&KEY_A));
+    assert_eq!(app.state.keys.iter().filter(|k| **k == KEY_DELETE).count(), before, "Ctrl+Alt+Shift or Super+Delete reached the app");
+}
+
+/// Review: a `wl_keyboard` bound while the chord is held is told the keys
+/// held, and Delete is not among them (the seat's keyboard never recorded
+/// it); Ctrl and Alt are.
+#[test]
+fn a_keyboard_bound_during_the_chord_is_not_told_of_delete() {
+    let h = harness();
+    let (mut app, _t) = focused_app(&h);
+    h.with(|ede| {
+        for key in [KEY_LEFTCTRL, KEY_LEFTALT, KEY_DELETE] {
+            ede.keyboard_key((key + 8).into(), KeyState::Pressed, 0);
         }
     });
-    wait_for(&mut app, |c| c.state.keys.iter().filter(|k| **k == KEY_DELETE).count() == before + 1);
-    assert!(!notice(&h), "Delete alone or with Shift drew the notice");
+    app.roundtrip();
+    let enters = app.state.enter_keys.len();
+    let _second = app.keyboard();
+    wait_for(&mut app, |c| c.state.enter_keys.len() > enters);
+    let held = app.state.enter_keys.last().unwrap().clone();
+    assert!(!held.contains(&KEY_DELETE), "a new keyboard was told Delete is held: {held:?}");
+    assert!(held.contains(&KEY_LEFTCTRL) && held.contains(&KEY_LEFTALT), "the modifiers are held: {held:?}");
+    h.with(|ede| {
+        for key in [KEY_DELETE, KEY_LEFTALT, KEY_LEFTCTRL] {
+            ede.keyboard_key((key + 8).into(), KeyState::Released, 0);
+        }
+    });
+    app.roundtrip();
+    assert!(!app.state.key_releases.contains(&KEY_DELETE), "Delete's release reached the app");
 }
 
 /// The bindings path's chord and an agent's driven one reach no client and
@@ -172,18 +239,31 @@ fn only_a_sealed_prompt_asks_whether_it_is_armed() {
     assert!(matches!(refused, ede_protocol::Error::Failed(ref f) if f.code == ErrorCode::Forbidden), "{refused}");
 }
 
-/// The lock is exempt: the chord over it draws nothing and reaches no
-/// client.
+/// Over the session's lock the chord draws "Locked by Exponential
+/// Desktop" above it (the person's monitors only: a capture of a locked
+/// session stays black) and reaches no client; a line made before the
+/// lock never shows over it. A full-screen window drawn like a lock (no
+/// lock) gets the negative line.
 #[test]
-fn the_chord_over_the_lock_draws_nothing() {
+fn the_chord_over_the_lock_says_it_is_ours() {
     let h = harness();
     let (mut app, _t) = focused_app(&h);
+    chord(&h);
+    assert_eq!(line(&h).as_deref(), Some(ede_protocol::prompt::arm_chord::NOT_A_PROMPT), "a fake lock is no prompt");
     let mut locker = Session::connect(h.connect());
-    let _lock = locker.lock();
+    let lock = locker.lock();
+    let surfaces = locker.lock_surfaces(&lock);
+    locker.draw_lock(&surfaces[0], BLUE);
     wait_for(&mut locker, |c| c.state.locked);
+    assert_eq!(h.capture(0).at(LINE_AT.0, LINE_AT.1), BLUE, "a line from before the lock shows over it");
     chord(&h);
     app.roundtrip();
-    assert!(!notice(&h), "the notice over the lock");
+    assert_eq!(line(&h).as_deref(), Some(ede_protocol::prompt::arm_chord::LOCKED));
+    let frame = h.capture(0);
+    picture(&frame, "arm-locked");
+    assert_ne!(frame.at(LINE_AT.0, LINE_AT.1), BLUE, "the line is drawn above the lock");
+    assert_eq!(frame.at(640, 400), BLUE, "the lock shows under it");
+    assert!(h.capture_shared(0).pixels.iter().all(|p| p & 0x00ff_ffff == 0), "a capture of the locked session shows the line");
     assert!(!app.state.keys.contains(&KEY_DELETE));
 }
 
@@ -231,19 +311,33 @@ fn only_a_client_the_compositor_made_holds_the_keyboard_exclusive() {
 #[test]
 fn a_launch_entry_is_the_shells_and_root_owned_only() {
     let h = harness();
-    let mut root = h.ipc();
     let dir = tempfile::tempdir().unwrap();
     let mine = dir.path().join("mine.desktop");
     std::fs::write(&mine, "[Desktop Entry]\nType=Application\nName=Mine\nExec=true\n").unwrap();
-    let refused = root.launch_entry(mine.to_str().unwrap(), None).unwrap_err();
-    assert!(matches!(refused, ede_protocol::Error::Failed(ref f) if f.code == ErrorCode::Forbidden), "{refused}");
+    // Review C3: a root grant is not enough (a consented exponential-ctl
+    // holds one): only the shell the compositor started, by connection.
+    let mut root = h.ipc();
+    let system = std::fs::read_dir("/usr/share/applications").ok().and_then(|mut r| r.find_map(|e| e.ok().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "desktop"))));
+    for entry in system.iter().map(|p| p.to_str().unwrap().to_string()).chain([mine.to_str().unwrap().to_string()]) {
+        let refused = root.launch_entry(&entry, None).unwrap_err();
+        assert!(matches!(refused, ede_protocol::Error::Failed(ref f) if f.code == ErrorCode::Forbidden && f.message.contains("shell")), "{entry}: {refused}");
+    }
+    let pid = std::process::id();
+    h.with(move |ede| ede.shell_stand_in = Some(pid));
+    let mut shell = h.ipc();
+    h.with(|ede| ede.shell_stand_in = None);
+    let refused = shell.launch_entry(mine.to_str().unwrap(), None).unwrap_err();
+    assert!(matches!(refused, ede_protocol::Error::Failed(ref f) if f.code == ErrorCode::Forbidden && f.message.contains("root-owned")), "{refused}");
     let grant = root.mint(SessionId::new("agent").unwrap(), vec![Capability::System], None).unwrap();
     let mut agent = h.ipc_with(grant.token).unwrap();
     let refused = agent.launch_entry("/usr/share/applications/x.desktop", None).unwrap_err();
     assert!(matches!(refused, ede_protocol::Error::Failed(ref f) if f.code == ErrorCode::Forbidden), "{refused}");
 
     let out = dir.path().join("env");
-    let argv = vec!["sh".to_string(), "-c".to_string(), format!("printf '%s %s' \"$WAYLAND_SOCKET\" \"$XDG_ACTIVATION_TOKEN\" > {}", out.display())];
+    // Review C3: started with the helpers' environment: no LD_PRELOAD of
+    // the person's.
+    h.with(|ede| ede.helpers.base_env = Some(vec![("PATH".into(), "/usr/bin:/bin".into()), ("LD_PRELOAD".into(), "/nonexistent/ede-test.so".into()), ("HOME".into(), "/tmp".into())]));
+    let argv = vec!["/bin/sh".to_string(), "-c".to_string(), format!("printf '%s %s %s' \"$WAYLAND_SOCKET\" \"$XDG_ACTIVATION_TOKEN\" \"${{LD_PRELOAD:-none}}\" > {}", out.display())];
     let pid = h.with(move |ede| ede.launch_made(&argv, None)).unwrap();
     assert!(pid > 0);
     let deadline = Instant::now() + Duration::from_secs(5);
@@ -252,7 +346,8 @@ fn a_launch_entry_is_the_shells_and_root_owned_only() {
         std::thread::sleep(Duration::from_millis(20));
     }
     let seen = std::fs::read_to_string(&out).unwrap();
-    let (socket, token) = seen.split_once(' ').unwrap();
-    assert_eq!(socket, ede_protocol::process::WAYLAND_FD.to_string(), "the command got the compositor's connection");
-    assert!(!token.is_empty(), "the launch carries a launch token");
+    let parts: Vec<&str> = seen.split(' ').collect();
+    assert_eq!(parts[0], ede_protocol::process::WAYLAND_FD.to_string(), "the command got the compositor's connection");
+    assert!(!parts[1].is_empty(), "the launch carries a launch token");
+    assert_eq!(parts[2], "none", "the launch got the person's LD_PRELOAD");
 }

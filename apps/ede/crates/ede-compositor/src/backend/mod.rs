@@ -76,16 +76,17 @@ where
         if redact {
             return vec![];
         }
-        let Some(lock) = state.lock_surface_on(output) else { return vec![] };
-        return render_elements_from_surface_tree(renderer, &lock, (0, 0), scale, 1.0, Kind::Unspecified)
-            .into_iter()
-            .map(OutputElements::Surface)
-            .collect();
+        // Review: after Ctrl+Alt+Delete, "Locked by Exponential Desktop"
+        // above the lock surface (the person's monitors only).
+        let mut elements: Vec<OutputElements<R>> = state.arm_notice_elements(renderer, output, true).into_iter().map(OutputElements::Texture).collect();
+        let Some(lock) = state.lock_surface_on(output) else { return elements };
+        elements.extend(render_elements_from_surface_tree(renderer, &lock, (0, 0), scale, 1.0, Kind::Unspecified).into_iter().map(OutputElements::Surface));
+        return elements;
     }
 
     let mut elements = Vec::new();
     // The recovery screen (#EDE-16) sits above everything but the cursor.
-    elements.extend(state.arm_notice_elements(renderer, output).into_iter().map(OutputElements::Texture));
+    elements.extend(state.arm_notice_elements(renderer, output, false).into_iter().map(OutputElements::Texture));
     elements.extend(state.recovery_elements(renderer, output).into_iter().map(OutputElements::Texture));
     let focused = state.focused_window(DeskId::PERSON);
     let state = &*state;

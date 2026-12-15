@@ -443,14 +443,34 @@ fn inside((left, top, right, _): (i32, i32, i32, i32)) -> (i32, i32) {
 }
 
 /// #EDE-322 (PR C): the person's Ctrl+Alt+Delete on their own keyboard,
-/// then the time the prompt takes to hear it armed.
+/// then the time the prompt takes to hear it armed. The compositor's line
+/// says what it armed.
 fn chord(h: &Harness) {
-    h.with(|ede| {
+    let line = chord_from(h, None);
+    assert!(line.starts_with(ede_protocol::prompt::arm_chord::ARMED_PREFIX), "the chord armed nothing: {line:?}");
+}
+
+/// Ctrl+Alt+Delete from `virtual_device` (`None` = the person's own
+/// keyboard, `Some(trusted)` = a virtual one, as the udev backend tells
+/// it): the compositor's line, taken off the screen again (the frames
+/// compared stay the prompt's alone).
+fn chord_from(h: &Harness, virtual_device: Option<bool>) -> String {
+    let line = h.with(move |ede| {
+        ede.arm.virtual_event = virtual_device;
         for (key, state) in [(29, KeyState::Pressed), (56, KeyState::Pressed), (111, KeyState::Pressed), (111, KeyState::Released), (56, KeyState::Released), (29, KeyState::Released)] {
             ede.keyboard_key((key + 8u32).into(), state, 0);
         }
+        ede.arm.virtual_event = None;
+        ede.render_hint = true;
+        ede.arm.notice.take().map(|n| n.text).unwrap_or_default()
     });
     std::thread::sleep(Duration::from_millis(300));
+    line
+}
+
+/// The secret prompt that is open is armed.
+fn secret_armed(h: &Harness) -> bool {
+    h.with(|ede| ede.secret.open.as_ref().is_some_and(|p| ede.arm.armed(p.conn)))
 }
 
 /// The person's key (evdev `key`).
@@ -577,6 +597,13 @@ fn the_approval_prompt_takes_only_the_persons_click() {
     // answer names that window (review W2).
     let space_window = r.h.with(|ede| ede.spaces.iter().flat_map(|s| s.desk.space.elements().map(|w| ede_compositor::ipc::window_id(w).to_string()).collect::<Vec<_>>()).next().expect("the space's window"));
     let fill = |n: u32| -> String { format!(r#"{{"choice":"session","n":{n},"valid":true,"window":"{space_window}"}}"#) };
+    // Review C1: an approval is answered by a press alone: a virtual
+    // keyboard's chord does not arm it (and says so); a trusted one's does.
+    unarmed(&r);
+    assert_eq!(chord_from(&r.h, Some(false)), ede_protocol::prompt::arm_chord::NOT_ARMED_VIRTUAL);
+    assert!(!secret_armed(&r.h), "a virtual keyboard armed an approval");
+    assert_eq!(chord_from(&r.h, Some(true)), ede_protocol::prompt::arm_chord::ArmedKind::SecretApprove.line());
+    assert!(secret_armed(&r.h), "a trusted device's chord armed nothing");
     let now = settled(&r);
     picture(&r.h, "secret-approve-fill");
     let bounds = card(&r.before, &now);
@@ -891,6 +918,11 @@ fn the_password_prompt_hands_the_password_to_its_requester_alone() {
         tap(&r.h, key);
     }
     // (The merge below hands over exactly what was typed after the chord.)
+    // Review C1: a password is typed: a virtual keyboard's chord (a
+    // remapper's is the person's only keyboard) arms it.
+    assert!(!secret_armed(&r.h));
+    assert_eq!(chord_from(&r.h, Some(false)), ede_protocol::prompt::arm_chord::ArmedKind::SecretPassword.line());
+    assert!(secret_armed(&r.h), "a virtual keyboard's chord did not arm the password prompt");
     let empty = settled(&r);
     picture(&r.h, "secret-password");
     let bounds = card(&r.before, &empty);

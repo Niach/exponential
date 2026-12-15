@@ -130,7 +130,6 @@ pub const SYSTEM_ENTRY_DIRS: [&str; 4] = ["/usr/share/applications", "/usr/local
 /// group or other (a sticky world-writable directory is no exception).
 /// The canonical path, else why not.
 pub fn root_owned_entry(path: &str, dirs: &[&str]) -> Result<std::path::PathBuf, String> {
-    use std::os::unix::fs::MetadataExt;
     if !path.ends_with(".desktop") {
         return Err("not a desktop entry".into());
     }
@@ -139,14 +138,7 @@ pub fn root_owned_entry(path: &str, dirs: &[&str]) -> Result<std::path::PathBuf,
     if !within {
         return Err(format!("{} is in no system application directory", real.display()));
     }
-    let mut at = Some(real.as_path());
-    while let Some(p) = at {
-        let meta = std::fs::metadata(p).map_err(|e| format!("{}: {e}", p.display()))?;
-        if meta.uid() != 0 || meta.mode() & 0o022 != 0 {
-            return Err(format!("{} is not root's alone", p.display()));
-        }
-        at = p.parent();
-    }
+    root_chain(&real)?;
     let meta = std::fs::metadata(&real).map_err(|e| e.to_string())?;
     if !meta.is_file() {
         return Err("not a file".into());
@@ -154,14 +146,76 @@ pub fn root_owned_entry(path: &str, dirs: &[&str]) -> Result<std::path::PathBuf,
     Ok(real)
 }
 
-/// #EDE-322 (PR C): the command line of a desktop entry's `[Desktop
-/// Entry]` group: `Exec` split as the Desktop Entry Specification quotes
-/// it, its field codes dropped (no file is handed over). `None` = no
-/// `Exec`, a terminal entry (the shell starts those its own way) or one
-/// that is hidden.
-pub fn entry_argv(text: &str) -> Option<Vec<String>> {
+/// `path` and each directory up to `/` are owned by root and writable by
+/// no group or other.
+fn root_chain(path: &std::path::Path) -> Result<(), String> {
+    use std::os::unix::fs::MetadataExt;
+    let mut at = Some(path);
+    while let Some(p) = at {
+        let meta = std::fs::metadata(p).map_err(|e| format!("{}: {e}", p.display()))?;
+        if meta.uid() != 0 || meta.mode() & 0o022 != 0 {
+            return Err(format!("{} is not root's alone", p.display()));
+        }
+        at = p.parent();
+    }
+    Ok(())
+}
+
+/// Review C3: where an entry's bare program name is looked up: the
+/// system's directories alone, never the person's `PATH` (a
+/// `~/.local/bin/firefox` of anyone's making).
+pub const SYSTEM_PATH: [&str; 10] = ["/usr/local/sbin", "/usr/local/bin", "/usr/sbin", "/usr/bin", "/sbin", "/bin", "/usr/local/games", "/usr/games", "/var/lib/flatpak/exports/bin", "/snap/bin"];
+
+/// Review C3: programs that run what their arguments say (a shell, `env`,
+/// a script interpreter): an entry that runs one with arguments is
+/// started the ordinary way.
+const INTERPRETERS: [&str; 20] = ["sh", "bash", "dash", "zsh", "fish", "ksh", "mksh", "csh", "tcsh", "busybox", "env", "python", "perl", "ruby", "node", "nodejs", "lua", "php", "tclsh", "wish"];
+
+/// Is the program named `name` an interpreter (`python3`, `python3.12`,
+/// `lua5.4` too)?
+pub fn interpreter(name: &str) -> bool {
+    INTERPRETERS.iter().any(|i| name.strip_prefix(i).is_some_and(|rest| rest.chars().all(|c| c.is_ascii_digit() || c == '.')))
+}
+
+/// Review C3: `program` (an entry's `Exec` or `TryExec`) as an absolute
+/// path to an executable only root can change: a bare name in
+/// `path_dirs`, an absolute path as it is; a relative path never. The
+/// path found (not its links resolved: a snap's name is its `argv[0]`).
+pub fn resolve_program(program: &str, path_dirs: &[&str]) -> Result<std::path::PathBuf, String> {
+    use std::os::unix::fs::PermissionsExt;
+    let found = if program.starts_with('/') {
+        std::path::PathBuf::from(program)
+    } else if program.contains('/') || program.is_empty() {
+        return Err(format!("{program:?}: not an absolute path"));
+    } else {
+        path_dirs.iter().map(|d| std::path::Path::new(d).join(program)).find(|p| p.is_file()).ok_or_else(|| format!("{program}: in no system directory"))?
+    };
+    if let Some(parent) = found.parent() {
+        root_chain(parent)?;
+    }
+    let real = std::fs::canonicalize(&found).map_err(|e| format!("{}: {e}", found.display()))?;
+    root_chain(&real)?;
+    let meta = std::fs::metadata(&real).map_err(|e| e.to_string())?;
+    if !meta.is_file() || meta.permissions().mode() & 0o111 == 0 {
+        return Err(format!("{}: not an executable file", real.display()));
+    }
+    Ok(found)
+}
+
+/// A desktop entry's `[Desktop Entry]` group, as far as starting it goes.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Entry {
+    pub exec: Option<String>,
+    pub try_exec: Option<String>,
+    pub terminal: bool,
+    pub hidden: bool,
+    pub dbus_activatable: bool,
+}
+
+/// Parses `text`'s `[Desktop Entry]` group.
+pub fn parse_entry(text: &str) -> Entry {
     let mut in_group = false;
-    let (mut exec, mut terminal, mut hidden) = (None, false, false);
+    let mut entry = Entry::default();
     for line in text.lines() {
         let line = line.trim();
         if line.starts_with('[') {
@@ -172,13 +226,52 @@ pub fn entry_argv(text: &str) -> Option<Vec<String>> {
             continue;
         }
         let Some((key, value)) = line.split_once('=') else { continue };
+        let value = value.trim();
         match key.trim() {
-            "Exec" => exec = Some(value.trim().to_string()),
-            "Terminal" => terminal = value.trim() == "true",
-            "Hidden" => hidden = value.trim() == "true",
+            "Exec" => entry.exec = Some(value.to_string()),
+            "TryExec" => entry.try_exec = Some(value.to_string()),
+            "Terminal" => entry.terminal = value == "true",
+            "Hidden" => entry.hidden = value == "true",
+            "DBusActivatable" => entry.dbus_activatable = value == "true",
             _ => {}
         }
     }
+    entry
+}
+
+/// Review C3: the command the compositor starts for a desktop entry, or
+/// why it starts none (the shell then starts the entry the ordinary way):
+/// [`entry_argv`]'s, its program resolved in `path_dirs`
+/// ([`resolve_program`]), `TryExec` honoured, never a D-Bus activatable
+/// entry (the bus starts that one, not us) or an interpreter run with
+/// arguments (`sh -c …`, `env …`, `python3 app.py`: what runs is not the
+/// root-owned program checked).
+pub fn entry_command(text: &str, path_dirs: &[&str]) -> Result<Vec<String>, String> {
+    let entry = parse_entry(text);
+    if entry.dbus_activatable {
+        return Err("a D-Bus activatable entry".into());
+    }
+    if let Some(try_exec) = &entry.try_exec {
+        resolve_program(try_exec, path_dirs).map_err(|why| format!("TryExec: {why}"))?;
+    }
+    let mut argv = entry_argv(text).ok_or("no command the compositor starts (none, a terminal's, hidden)")?;
+    let program = resolve_program(&argv[0], path_dirs)?;
+    let names = [Some(program.clone()), std::fs::canonicalize(&program).ok()];
+    let runs_args = names.iter().flatten().filter_map(|p| p.file_name()).any(|n| interpreter(&n.to_string_lossy()));
+    if runs_args && argv.len() > 1 {
+        return Err(format!("{}: an interpreter with arguments", program.display()));
+    }
+    argv[0] = program.to_string_lossy().into_owned();
+    Ok(argv)
+}
+
+/// #EDE-322 (PR C): the command line of a desktop entry's `[Desktop
+/// Entry]` group: `Exec` split as the Desktop Entry Specification quotes
+/// it, its field codes dropped (no file is handed over). `None` = no
+/// `Exec`, a terminal entry (the shell starts those its own way) or one
+/// that is hidden.
+pub fn entry_argv(text: &str) -> Option<Vec<String>> {
+    let Entry { exec, terminal, hidden, .. } = parse_entry(text);
     if terminal || hidden {
         return None;
     }
@@ -233,7 +326,10 @@ impl Ede {
             Failure::new(ErrorCode::Forbidden, &format!("only a root-owned system desktop entry: {why}"))
         })?;
         let text = std::fs::read_to_string(&path).map_err(|e| Failure::new(ErrorCode::NotFound, &e.to_string()))?;
-        let argv = entry_argv(&text).ok_or_else(|| Failure::new(ErrorCode::Invalid, "the entry has no command the compositor starts (none, a terminal's, hidden)"))?;
+        let argv = entry_command(&text, &SYSTEM_PATH).map_err(|why| {
+            tracing::info!(entry = %path.display(), "launch_entry: started the ordinary way: {why}");
+            Failure::new(ErrorCode::Invalid, &format!("the compositor does not start this entry: {why}"))
+        })?;
         let pid = self.launch_made(&argv, token)?;
         tracing::info!(pid, entry = %path.display(), "a desktop entry started on a connection the compositor made");
         Ok(pid)
@@ -247,6 +343,13 @@ impl Ede {
             None => self.mint_launch_token(),
         };
         let mut command = self.client_command(argv).ok_or_else(|| Failure::new(ErrorCode::Invalid, "an empty command"))?;
+        // Review C3: the helpers' environment (no `LD_PRELOAD`, no loader
+        // or driver paths of the person's; what was dropped is saved for
+        // what it starts as the person), then the displays as every client
+        // of ours gets them.
+        let ours: Vec<(std::ffi::OsString, std::ffi::OsString)> = command.get_envs().filter_map(|(k, v)| v.map(|v| (k.to_owned(), v.to_owned()))).collect();
+        let base = self.helpers.base_env.clone().unwrap_or_else(|| std::env::vars_os().collect());
+        command.env_clear().envs(crate::helpers::pinned_env(base)).envs(ours);
         command.env("XDG_ACTIVATION_TOKEN", &token).env("DESKTOP_STARTUP_ID", &token);
         let (client, wayland_fd) = self.helper_wayland_client(crate::helpers::Kind::Launched).ok_or_else(|| Failure::new(ErrorCode::Unavailable, "no Wayland connection for it"))?;
         let started = ede_protocol::process::hand_over(&mut command, None, Some(wayland_fd)).and_then(|()| command.spawn());
@@ -278,6 +381,37 @@ mod entry_tests {
         assert_eq!(entry_argv("[Desktop Entry]\nExec=vim %F\nTerminal=true\n"), None);
         assert_eq!(entry_argv("[Desktop Entry]\nName=x\n"), None);
         assert_eq!(entry_argv("[Desktop Entry]\nExec=\"open\n"), None);
+    }
+
+    /// Review C3: the program is found in the system's directories alone and
+    /// must be root's; TryExec is honoured; D-Bus activatable entries and
+    /// interpreters with arguments are started the ordinary way.
+    #[test]
+    fn the_command_is_a_root_owned_program_run_as_it_is() {
+        let sys = ["/usr/bin", "/bin"];
+        assert_eq!(entry_command("[Desktop Entry]\nExec=true --x %U\n", &sys).unwrap(), vec!["/usr/bin/true", "--x"]);
+        assert_eq!(entry_command("[Desktop Entry]\nExec=/usr/bin/true\n", &sys).unwrap(), vec!["/usr/bin/true"]);
+        // A bare name is never looked up in the person's directories.
+        let dir = std::env::temp_dir().join(format!("ede-bin-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mine = dir.join("ede-test-app");
+        std::fs::write(&mine, "#!/bin/sh\n").unwrap();
+        std::fs::set_permissions(&mine, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+        assert!(entry_command("[Desktop Entry]\nExec=ede-test-app\n", &sys).unwrap_err().contains("in no system directory"));
+        assert!(entry_command("[Desktop Entry]\nExec=ede-test-app\n", &[dir.to_str().unwrap()]).unwrap_err().contains("not root's alone"), "found, but the person's");
+        assert!(entry_command(&format!("[Desktop Entry]\nExec={}\n", mine.display()), &sys).unwrap_err().contains("not root's alone"));
+        assert!(entry_command("[Desktop Entry]\nExec=bin/true\n", &sys).unwrap_err().contains("not an absolute path"));
+        std::fs::remove_dir_all(&dir).unwrap();
+        // TryExec.
+        assert!(entry_command("[Desktop Entry]\nTryExec=ede-no-such-program\nExec=true\n", &sys).unwrap_err().starts_with("TryExec"));
+        assert!(entry_command("[Desktop Entry]\nTryExec=true\nExec=true\n", &sys).is_ok());
+        // D-Bus activatable.
+        assert!(entry_command("[Desktop Entry]\nDBusActivatable=true\nExec=true\n", &sys).unwrap_err().contains("D-Bus"));
+        // Interpreters with arguments.
+        assert!(entry_command("[Desktop Entry]\nExec=sh -c \"true\"\n", &sys).unwrap_err().contains("interpreter"));
+        assert!(entry_command("[Desktop Entry]\nExec=env LD_PRELOAD=/tmp/x.so true\n", &sys).unwrap_err().contains("interpreter"));
+        assert!(interpreter("python3") && interpreter("python3.12") && interpreter("lua5.4") && interpreter("env"));
+        assert!(!interpreter("firefox") && !interpreter("shotwell") && !interpreter("envoy"));
     }
 
     #[test]

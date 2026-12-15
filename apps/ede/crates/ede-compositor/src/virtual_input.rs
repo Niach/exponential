@@ -61,6 +61,9 @@ pub struct Device {
     pub hardware: bool,
     keys: HashSet<u32>,
     buttons: HashSet<u32>,
+    /// Every key of it held, passed or not (review C1: a chord dropped
+    /// over a press prompt still gets its line).
+    held: HashSet<u32>,
 }
 
 impl Device {
@@ -71,6 +74,13 @@ impl Device {
     /// Whether `event` reaches the desk while `prompt` is up (none = no
     /// sealed prompt). What passes is tracked, so a release later knows.
     pub fn admits(&mut self, prompt: Option<Prompt>, event: Class) -> bool {
+        if let Class::Key { code, pressed } = event {
+            if pressed {
+                self.held.insert(code);
+            } else {
+                self.held.remove(&code);
+            }
+        }
         let pass = match (prompt, event) {
             (None, _) => true,
             _ if self.trusted => true,
@@ -182,6 +192,18 @@ impl VirtualInput {
         [Controllable::Keyboard, Controllable::Mouse].into_iter().filter(|k| any(*k)).collect()
     }
 
+    /// Review C1: `event` of device `sysname` is Ctrl+Alt+Delete going down
+    /// (with Ctrl and Alt held on that device; codes are xkb, evdev + 8).
+    pub fn is_chord(&self, sysname: &str, event: Class) -> bool {
+        const CTRL: [u32; 2] = [29 + 8, 97 + 8];
+        const ALT: [u32; 2] = [56 + 8, 100 + 8];
+        let Class::Key { code, pressed: true } = event else { return false };
+        self.devices.get(sysname).is_some_and(|d| {
+            let held = |keys: [u32; 2]| keys.iter().any(|k| d.held.contains(k));
+            ede_protocol::prompt::arm_chord::is_near(code.saturating_sub(8), held(CTRL), held(ALT))
+        })
+    }
+
     /// Whether `event` of device `sysname` reaches the desk: a device that
     /// is not virtual always does.
     pub fn admits(&mut self, sysname: &str, prompt: Option<Prompt>, event: Class) -> bool {
@@ -230,6 +252,30 @@ mod tests {
         for e in [key(A, true), key(A, false), key(ENTER, true), key(ENTER, false), button(LEFT, true), button(LEFT, false), Class::Other] {
             assert!(!d.admits(Some(Prompt::Press), e), "{e:?}");
         }
+    }
+
+    /// Review C1: a virtual keyboard's Ctrl+Alt+Delete dropped over a press
+    /// prompt is still known as the chord (its line says it armed
+    /// nothing); a writable device root's policy treats as virtual too.
+    #[test]
+    fn a_dropped_chord_is_known() {
+        const CTRL: u32 = 29 + 8;
+        const ALT: u32 = 56 + 8;
+        const DELETE: u32 = 111 + 8;
+        let mut v = VirtualInput::default();
+        v.added("event9", "keyd virtual keyboard", false, false);
+        v.added_writable("event4", "Keychron K2", "/dev/input/event4", &[Controllable::Keyboard], true);
+        for sysname in ["event9", "event4"] {
+            for code in [CTRL, ALT] {
+                assert!(!v.admits(sysname, Some(Prompt::Press), key(code, true)));
+            }
+            assert!(!v.admits(sysname, Some(Prompt::Press), key(DELETE, true)));
+            assert!(v.is_chord(sysname, key(DELETE, true)), "{sysname}");
+            assert!(!v.is_chord(sysname, key(DELETE, false)));
+            assert!(!v.admits(sysname, Some(Prompt::Press), key(ALT, false)));
+            assert!(!v.is_chord(sysname, key(DELETE, true)), "{sysname}: Alt is up");
+        }
+        assert!(!v.is_chord("event1", key(DELETE, true)), "not a virtual device");
     }
 
     #[test]
