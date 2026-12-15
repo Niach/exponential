@@ -81,6 +81,10 @@ pub struct TrainRepoConfig {
     /// the server's worker reads it (it names each unit's `method`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub merge: Option<Value>,
+    /// #EXP-2787 (`pipeline.failFast`): fail a train run on its first red
+    /// check and name the suspects; only the server's worker reads it.
+    #[serde(default, rename = "failFast", skip_serializing_if = "Option::is_none")]
+    pub fail_fast: Option<Value>,
 }
 
 fn null_as_empty<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<ResolveRule>, D::Error> {

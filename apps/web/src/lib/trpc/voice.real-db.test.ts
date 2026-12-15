@@ -302,6 +302,9 @@ describe.skipIf(!ready.ok)(`#EXP-1935 agents.voice under two writers`, () => {
     body.open()
     const { clipId } = (await (await upload).json()) as { clipId: string }
     expect(await voiceOf(agentId)).toEqual({ language: `de`, transcript: `hello there`, clipId, clipName: `me.wav` })
+    // #EDE-69: the attachment route serves it to its owner alone.
+    const { getSessionAttachmentTeamContext } = await import(`@/lib/team-membership`)
+    expect(await getSessionAttachmentTeamContext(clipId)).toMatchObject({ voiceOwnerId: me })
   })
 
   it(`a clip uploaded, and one removed, while a transcript saves both survive the save`, async () => {

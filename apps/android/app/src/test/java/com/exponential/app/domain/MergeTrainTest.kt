@@ -11,7 +11,6 @@ import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
-import kotlinx.serialization.json.long
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -19,7 +18,7 @@ import org.junit.Test
 
 /**
  * #EXP-1710: `packages/domain-contract/fixtures/merge-train.json`'s UI cases
- * (`statusPill`, `menu`, `stuckRow`) plus its client copy, limits, testIds and
+ * (`statusPill`, `menu`) plus its client copy, testIds and
  * `mergeNowPrompt`, replayed against [MergeTrain] (TS `merge-train.test.ts`,
  * desktop + iOS mirrors).
  */
@@ -38,7 +37,7 @@ class MergeTrainTest {
         fixture.getValue(key).jsonArray.map { it.jsonObject }.also { assertTrue(key, it.isNotEmpty()) }
 
     @Test
-    fun `copy, limits and testIds are the fixture's`() {
+    fun `copy and testIds are the fixture's`() {
         val copy = fixture.getValue("copy").jsonObject
         assertEquals(
             copy.getValue("pill").strings(),
@@ -68,21 +67,6 @@ class MergeTrainTest {
             ),
         )
         assertEquals(
-            copy.getValue("needsYou").strings(),
-            mapOf(
-                "title" to MergeTrain.Copy.NeedsYou.TITLE,
-                "bounces" to MergeTrain.Copy.NeedsYou.BOUNCES,
-                "timeout" to MergeTrain.Copy.NeedsYou.TIMEOUT,
-                "offline" to MergeTrain.Copy.NeedsYou.OFFLINE,
-                "retry" to MergeTrain.Copy.NeedsYou.RETRY,
-                "mergeNow" to MergeTrain.Copy.NeedsYou.MERGE_NOW,
-                "close" to MergeTrain.Copy.NeedsYou.CLOSE,
-                "heldTitle" to MergeTrain.Copy.NeedsYou.HELD_TITLE,
-                "held" to MergeTrain.Copy.NeedsYou.HELD,
-                "resume" to MergeTrain.Copy.NeedsYou.RESUME,
-            ),
-        )
-        assertEquals(
             copy.getValue("settings").strings(),
             mapOf(
                 "label" to MergeTrain.Copy.Settings.LABEL,
@@ -91,17 +75,14 @@ class MergeTrainTest {
             ),
         )
         assertEquals(copy.getValue("events").strings(), MergeTrain.Copy.EVENTS)
-        val limits = fixture.getValue("limits").jsonObject
-        assertEquals(limits.getValue("bounces").jsonPrimitive.int, MergeTrain.Limits.BOUNCES)
-        assertEquals(limits.getValue("offlineHours").jsonPrimitive.int, MergeTrain.Limits.OFFLINE_HOURS)
         assertEquals(
-            fixture.getValue("testIds").strings(),
+            // #EXP-2776: no PR row in Needs you, so no client draws `stuckRow`.
+            fixture.getValue("testIds").strings() - "stuckRow",
             mapOf(
                 "statusPill" to MergeTrain.TestIds.STATUS_PILL,
                 "mergeNow" to MergeTrain.TestIds.MERGE_NOW,
                 "hold" to MergeTrain.TestIds.HOLD,
                 "resume" to MergeTrain.TestIds.RESUME,
-                "stuckRow" to MergeTrain.TestIds.STUCK_ROW,
                 "settingsRow" to MergeTrain.TestIds.SETTINGS_ROW,
             ),
         )
@@ -189,57 +170,6 @@ class MergeTrainTest {
                 case.str("name"),
                 case.getValue("expected").jsonArray.map { it.jsonPrimitive.content },
                 entries.map { it.wire },
-            )
-        }
-    }
-
-    @Test
-    fun `every offlineSince case matches the fixture`() {
-        for (case in cases("offlineSince")) {
-            val input = case.getValue("input").jsonObject
-            val device = input["device"]?.takeIf { it !is JsonNull }?.jsonObject?.let {
-                MergeTrain.OpenerDevice(online = it.getValue("online").jsonPrimitive.boolean, lastSeenAt = it.str("lastSeenAt"))
-            }
-            assertEquals(
-                case.str("name"),
-                case.str("expected"),
-                MergeTrain.offlineSince(
-                    opener = input.getValue("opener").jsonPrimitive.boolean,
-                    device = device,
-                    updatedAt = input.str("updatedAt")!!,
-                ),
-            )
-        }
-    }
-
-    @Test
-    fun `every stuckRow case matches the fixture`() {
-        for (case in cases("stuckRow")) {
-            val input = case.getValue("input").jsonObject
-            val row = MergeTrain.stuckRow(
-                number = input.getValue("number").jsonPrimitive.long,
-                state = input.str("state")!!,
-                holdReason = input.str("holdReason"),
-                deviceOfflineSince = input.str("deviceOfflineSince"),
-                nowMs = WireTimestamps.parseEpochMs(input.str("now")!!)!!,
-                owner = input.getValue("owner").jsonPrimitive.boolean,
-            )
-            val expected = case["expected"]
-            if (expected == null || expected is JsonNull) {
-                assertNull(case.str("name"), row)
-                continue
-            }
-            val o = expected.jsonObject
-            assertEquals(
-                case.str("name"),
-                MergeTrain.StuckRow(
-                    title = o.str("title")!!,
-                    meta = o.str("meta")!!,
-                    actions = o.getValue("actions").jsonArray.map { a ->
-                        MergeTrain.StuckAction.entries.first { it.wire == a.jsonPrimitive.content }
-                    },
-                ),
-                row,
             )
         }
     }

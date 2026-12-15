@@ -431,6 +431,12 @@ pub struct SurfaceView {
     /// The hover-opened trigger keyboard focus sits in.
     focus_trigger: Option<String>,
     fields: HashMap<String, Field>,
+    /// #EDE-302: the fields whose node left the tree (a hidden branch, a
+    /// category switched away), by node id with the order they left in: a
+    /// node that comes back gets its state back (text, caret, selection,
+    /// undo) instead of a fresh empty field. Bounded ([`input::PARKED_FIELDS`]).
+    parked_fields: HashMap<String, (u64, Field)>,
+    parked_seq: u64,
     /// EXP-1586: the ZoomableImage views by node id.
     zooms: HashMap<String, zoom::Zoom>,
     /// #EDE-65: the Embeds' nested views by painted id (`view/embed.rs`).
@@ -539,6 +545,9 @@ pub struct SurfaceView {
     pub(crate) scrollbars: RefCell<HashMap<String, scrollbar::CoreScroll>>,
     announcement: Option<(SharedString, String)>,
     copy_resets: HashMap<String, Task<()>>,
+    /// #EXP-2783: Markdown code blocks whose copy button shows `copied`
+    /// (by painted block id; their resets live in `copy_resets`).
+    md_copied: Rc<RefCell<HashSet<String>>>,
     /// Segmented roving item (`group id` → item index).
     group_focus: HashMap<String, usize>,
     /// #EXP-1629: each open Select's cursor (owner id → option id): the ONE
@@ -748,6 +757,8 @@ impl SurfaceView {
             composer_keys: None,
             focus_trigger: None,
             fields: HashMap::new(),
+            parked_fields: HashMap::new(),
+            parked_seq: 0,
             zooms: HashMap::new(),
             embeds: Rc::default(),
             motion_leaves: Default::default(),
@@ -801,6 +812,7 @@ impl SurfaceView {
             scrollbars: RefCell::new(HashMap::new()),
             announcement: None,
             copy_resets: HashMap::new(),
+            md_copied: Rc::new(RefCell::new(HashSet::new())),
             group_focus: HashMap::new(),
             select_cursor: HashMap::new(),
             pending_day: None,
@@ -1238,6 +1250,15 @@ impl SurfaceView {
         if (height - self.viewport_height).abs() > 0.5 {
             self.changed = true;
             self.viewport_height = height.max(0.0);
+            cx.notify();
+        }
+    }
+
+    /// The host's room for a hosted Menu ([`eui_core::surface::Surface::set_hosted_max_height`]):
+    /// a taller one stops there and its rows scroll.
+    pub fn set_hosted_max_height(&mut self, height: Option<f32>, cx: &mut Context<Self>) {
+        if self.surface.set_hosted_max_height(height) {
+            self.changed = true;
             cx.notify();
         }
     }

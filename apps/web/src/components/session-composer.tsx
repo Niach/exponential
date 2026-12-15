@@ -203,8 +203,8 @@ function useComposerSession(sessionId: string | null) {
  *  #EXP-2027 (composer-menu.json `teamsPick`): also a PLAIN root's (no
  *  agent) for its starter: its own team always picked (it cannot be
  *  unchecked), the others stored as `scopeTeamIds` (null = its own team
- *  only). `scope` = what the next send carries (undefined = nothing): the
- *  Assistant's pick on every send, a plain root's only once changed. null
+ *  only). `scope` = what the next send carries (undefined = nothing): a
+ *  plain root's pick only once changed, the Assistant's never. null
  *  binding anywhere else (a team agent's tree gets no picker). */
 function useTeamsPick(
   row: {
@@ -242,8 +242,9 @@ function useTeamsPick(
     () => myTeams.map((team) => ({ id: team.id, name: team.name, iconUrl: team.iconUrl ?? null })),
     [myTeams]
   )
-  if (assistant)
-    return { pick: { teams, picked, onChange: setPicked, owner: { kind: `assistant` }, current }, scope: picked === null ? null : [...picked] }
+  // #FEED-397: an existing chat has no pick (#EXP-2763), so the Assistant's
+  // turn carries none: the server works it in every team.
+  if (assistant) return { pick: { teams, picked, onChange: setPicked, owner: { kind: `assistant` }, current }, scope: undefined }
   if (!plain || !row?.teamId) return { pick: null, scope: undefined }
   const own = row.teamId
   const { shown, scope } = plainTeamsPick({ own, stored, picked, teams })

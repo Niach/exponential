@@ -209,12 +209,17 @@ pub(crate) fn card_title(row: &SessionChatRow, title: Option<&str>, pages: &[Dec
 
 /// The muted caption: `Needs you · Plan` (`· <session>` for a child's ask).
 fn caption_line(kind: DecisionKind, session_name: Option<&str>) -> String {
+    format!("{}{}{}", DECISION_CARD.copy.needs_you, DECISION_CARD.copy.separator, list_caption(kind, session_name))
+}
+
+/// #EXP-2779: the caption in THE Needs you list: `Plan · <chat>` (the page
+/// says Needs you; the age follows it, never truncated).
+fn list_caption(kind: DecisionKind, session_name: Option<&str>) -> String {
     let copy = &DECISION_CARD.copy;
-    let what = match kind {
-        DecisionKind::Plan => &copy.plan,
-        DecisionKind::Question => &copy.question,
+    let mut line = match kind {
+        DecisionKind::Plan => copy.plan.clone(),
+        DecisionKind::Question => copy.question.clone(),
     };
-    let mut line = format!("{}{}{what}", copy.needs_you, copy.separator);
     if let Some(name) = session_name.filter(|name| !name.trim().is_empty()) {
         line.push_str(&copy.separator);
         line.push_str(name);
@@ -650,6 +655,16 @@ pub(crate) struct FooterFacts<'a> {
     pub interactive: bool,
     /// #FEED-191: a decision taken on the plan page returns to the chat.
     pub on_tab: bool,
+    /// #EXP-2779: the card is an entry of THE Needs you list.
+    pub list: bool,
+}
+
+fn dismiss_button(message_id: &str) -> Button {
+    let id = message_id.to_string();
+    ghost_small(format!("{}-{message_id}", DECISION_CARD.test_ids.dismiss), &DECISION_CARD.copy.dismiss).on_click(move |_, _, cx| {
+        cx.stop_propagation();
+        crate::session_chat::dismiss_card(id.clone(), cx);
+    })
 }
 
 /// THE footer (`decisionFooter`): Back + the secondary (ghost sm) leading,
@@ -667,7 +682,7 @@ pub(crate) fn footer(facts: FooterFacts, cx: &mut App) -> AnyElement {
     // #EXP-2550 KEYS: what Mod+Enter in the card's fields does (= the
     // primary drawn below, when it may go).
     let mut primary: Option<Rc<dyn Fn(&mut Window, &mut App)>> = None;
-    let model = decision_footer(facts.kind, facts.step as i64, facts.steps.max(1));
+    let model = decision_footer(facts.kind, facts.step as i64, facts.steps.max(1), facts.list);
     let mut leading = h_flex().flex_1().min_w_0().gap_1().items_center();
     if model.back {
         let (id, to) = (message_id.clone(), facts.step.saturating_sub(1));
@@ -675,6 +690,9 @@ pub(crate) fn footer(facts: FooterFacts, cx: &mut App) -> AnyElement {
             cx.stop_propagation();
             card::set_step(&id, to, cx);
         }));
+    }
+    if facts.interactive && model.secondary == Some(DecisionSecondary::Dismiss) {
+        leading = leading.child(dismiss_button(&message_id));
     }
     let mut trailing = h_flex().flex_1().min_w_0().justify_end().items_center();
     match model.primary {
@@ -770,13 +788,6 @@ pub(crate) fn footer(facts: FooterFacts, cx: &mut App) -> AnyElement {
             let SessionChatRow::Question { options, multi, custom, .. } = row else {
                 return div().into_any_element();
             };
-            if model.secondary == Some(DecisionSecondary::Dismiss) {
-                let id = message_id.clone();
-                leading = leading.child(ghost_small(format!("{}-{message_id}", ids.dismiss), &copy.dismiss).on_click(move |_, _, cx| {
-                    cx.stop_propagation();
-                    crate::session_chat::dismiss_card(id.clone(), cx);
-                }));
-            }
             let labels = card::question_answer(
                 &card::picks(&message_id, card::QUESTION_KEY, cx),
                 &card::custom_text(&message_id, card::QUESTION_KEY, cx),
@@ -911,9 +922,133 @@ pub(crate) fn decision_card(
     window: &Window,
     cx: &mut App,
 ) -> AnyElement {
+    card_with(row, session_name, None, text, answer, images, window, cx)
+}
+
+/// #EXP-2779 (decision-card.json IN THE NEEDS YOU LIST): what the list adds
+/// to THE card: its age, its team's mark in the dot's place, and where the
+/// corner button goes (a plan: THE plan page; a question: its chat).
+pub(crate) struct ListEntry {
+    pub age: String,
+    pub lead: Option<AnyElement>,
+    pub open: Rc<dyn Fn(&mut Window, &mut App)>,
+}
+
+/// THE decision card as one entry of THE Needs you list.
+pub(crate) fn list_card(
+    row: &SessionChatRow,
+    chat: &str,
+    entry: ListEntry,
+    text: &ChatText,
+    images: &Entity<ImageCache>,
+    window: &Window,
+    cx: &mut App,
+) -> AnyElement {
+    card_with(row, Some(chat), Some(entry), text, true, images, window, cx)
+}
+
+/// #EXP-2779: the list's entry whose card is not here (not synced yet, a
+/// private mirror, a locked one): the caption, the digest's title, Dismiss.
+pub(crate) fn list_shell(message_id: &str, kind: DecisionKind, title: &str, chat: &str, entry: ListEntry, cx: &mut App) -> AnyElement {
+    let footer = if crate::session_chat::answering(message_id, cx) {
+        crate::session_chat::card_answering(cx)
+    } else {
+        h_flex().child(dismiss_button(message_id)).into_any_element()
+    };
+    let title = div().w_full().min_w_0().text_sm().text_color(cx.theme().foreground).child(SharedString::from(title.to_string()));
+    let caption = caption_row(message_id, kind, Some(chat), Some(entry), None, None, cx);
+    card_shell(message_id, cx).child(v_flex().w_full().min_w_0().gap_0p5().child(caption).child(title)).child(footer).into_any_element()
+}
+
+/// The card's box: THE one gray card surface.
+fn card_shell(message_id: &str, cx: &App) -> gpui::Stateful<gpui::Div> {
+    let layout = &DECISION_CARD.layout;
+    v_flex()
+        .id(SharedString::from(format!("{}-{message_id}", DECISION_CARD.test_ids.card)))
+        .w_full()
+        .min_w_0()
+        .p(px(layout.padding))
+        .gap(px(layout.gap))
+        .rounded(px(layout.radius))
+        .border_1()
+        .border_color(cx.theme().border)
+        .bg(crate::dock::card_fill())
+}
+
+/// The header's caption row: the dot (the list: its team's mark), the
+/// caption, the counter, the corner buttons.
+fn caption_row(
+    message_id: &str,
+    kind: DecisionKind,
+    session_name: Option<&str>,
+    list: Option<ListEntry>,
+    counter: Option<AnyElement>,
+    // The band's plan: the plan page of its session.
+    plan_session: Option<String>,
+    cx: &App,
+) -> gpui::Div {
+    let (copy, ids, muted) = (&DECISION_CARD.copy, &DECISION_CARD.test_ids, cx.theme().muted_foreground);
+    let in_list = list.is_some();
+    let (age, lead, open) = match list {
+        Some(ListEntry { age, lead, open }) => (Some(age), lead, Some(open)),
+        None => (None, None, None),
+    };
+    let caption = if in_list { list_caption(kind, session_name) } else { caption_line(kind, session_name) };
+    let (corner_id, glyph, label) = match kind {
+        DecisionKind::Plan => (&ids.open_full, registry::UI_FULLSCREEN, &copy.open_full),
+        DecisionKind::Question => (&ids.open_chat, registry::ACTION_CHAT, &copy.open_chat),
+    };
+    let open = open.or_else(|| {
+        let (session_id, id) = (plan_session?, message_id.to_string());
+        Some(Rc::new(move |window: &mut Window, cx: &mut App| crate::plan_page::open(&session_id, &id, window, cx)) as Rc<dyn Fn(&mut Window, &mut App)>)
+    });
+    let corner = open.map(|open| {
+        glyph_button(format!("{corner_id}-{message_id}"), glyph, label, cx).on_click(move |_, window, cx| {
+            cx.stop_propagation();
+            open(window, cx);
+        })
+    });
+    let fold_glyph = (!in_list).then(|| {
+        let id = message_id.to_string();
+        glyph_button(format!("{}-{message_id}", ids.fold), registry::UI_CHEVRON_DOWN, &copy.fold, cx).on_click(move |_, _, cx| {
+            cx.stop_propagation();
+            fold(&id, cx);
+        })
+    });
+    h_flex()
+        .w_full()
+        .min_w_0()
+        .h(px(24.))
+        .gap(px(DECISION_CARD.layout.header_gap))
+        .items_center()
+        .child(lead.unwrap_or_else(|| status_dot().into_any_element()))
+        .child(
+            h_flex()
+                .flex_1()
+                .min_w_0()
+                .text_xs()
+                .text_color(muted)
+                .child(div().min_w_0().truncate().child(SharedString::from(caption)))
+                .children(age.map(|age| div().flex_shrink_0().whitespace_nowrap().child(SharedString::from(format!("{}{age}", copy.separator))))),
+        )
+        .children(counter)
+        .children(corner)
+        .children(fold_glyph)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn card_with(
+    row: &SessionChatRow,
+    session_name: Option<&str>,
+    list: Option<ListEntry>,
+    text: &ChatText,
+    answer: bool,
+    images: &Entity<ImageCache>,
+    window: &Window,
+    cx: &mut App,
+) -> AnyElement {
     let message_id = row.id().to_string();
     let layout = &DECISION_CARD.layout;
-    let copy = &DECISION_CARD.copy;
     let ids = &DECISION_CARD.test_ids;
     let DecisionModel { kind, pages, questions, title } = model_of(row, cx);
     let steps = decision_steps(kind, &pages);
@@ -921,7 +1056,7 @@ pub(crate) fn decision_card(
     let interactive = answer && !crate::session_chat::answering(&message_id, cx);
     prepare(row, &questions, window, cx);
     let theme = cx.theme();
-    let (foreground, muted, border) = (theme.foreground, theme.muted_foreground, theme.border);
+    let (foreground, muted) = (theme.foreground, theme.muted_foreground);
 
     // ── header ──
     let counter = decision_counter(step as i64, steps.len()).map(|counter| {
@@ -932,43 +1067,16 @@ pub(crate) fn decision_card(
             .text_color(muted)
             .child(SharedString::from(counter))
     });
-    let open_full = matches!(row, SessionChatRow::Plan { .. }).then(|| {
-        let session_id = match row {
-            SessionChatRow::Plan { session_id, .. } => session_id.clone(),
-            _ => String::new(),
-        };
-        let id = message_id.clone();
-        glyph_button(format!("{}-{message_id}", ids.open_full), registry::UI_FULLSCREEN, &copy.open_full, cx).on_click(
-            move |_, window, cx| {
-                cx.stop_propagation();
-                crate::plan_page::open(&session_id, &id, window, cx);
-            },
-        )
-    });
-    let fold_id = message_id.clone();
-    let fold_glyph = glyph_button(format!("{}-{message_id}", ids.fold), registry::UI_CHEVRON_DOWN, &copy.fold, cx).on_click(
-        move |_, _, cx| {
-            cx.stop_propagation();
-            fold(&fold_id, cx);
-        },
-    );
+    let plan_session = match row {
+        SessionChatRow::Plan { session_id, .. } => Some(session_id.clone()),
+        _ => None,
+    };
+    let in_list = list.is_some();
     let header = v_flex()
         .w_full()
         .min_w_0()
         .gap_0p5()
-        .child(
-            h_flex()
-                .w_full()
-                .min_w_0()
-                .h(px(24.))
-                .gap(px(layout.header_gap))
-                .items_center()
-                .child(status_dot())
-                .child(div().flex_1().min_w_0().truncate().text_xs().text_color(muted).child(SharedString::from(caption_line(kind, session_name))))
-                .children(counter)
-                .children(open_full)
-                .child(fold_glyph),
-        )
+        .child(caption_row(&message_id, kind, session_name, list, counter.map(IntoElement::into_any_element), plan_session, cx))
         .child({
             // #EXP-2326 THE HEADLINE, open: the whole title wrapped (a
             // question's prompt as markdown) in its own scroll region capped
@@ -1102,22 +1210,14 @@ pub(crate) fn decision_card(
         .overflow_y_scroll()
         .child(body);
 
-    let footer = footer(FooterFacts { row, questions: &questions, kind, step, steps: steps.len(), interactive, on_tab: false }, cx);
+    let footer = footer(FooterFacts { row, questions: &questions, kind, step, steps: steps.len(), interactive, on_tab: false, list: in_list }, cx);
     // #EXP-2324 ATTACH: THE strip between the body and the footer; a drop
     // on the card stages into the current step's field.
     let strip = crate::answer_attachments::strip(&message_id, cx);
-    let fill = crate::dock::card_fill();
-    let card = v_flex()
-        .id(SharedString::from(format!("{}-{message_id}", ids.card)))
-        .occlude()
-        .w_full()
-        .min_w_0()
-        .p(px(layout.padding))
-        .gap(px(layout.gap))
-        .rounded(px(layout.radius))
-        .border_1()
-        .border_color(border)
-        .bg(fill)
+    let card = card_shell(&message_id, cx)
+        // Over the composer it keeps the transcript under it still; in the
+        // list the page scrolls through it.
+        .when(!in_list, |card| card.occlude())
         .child(header)
         .child(body)
         .children(strip)

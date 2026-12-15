@@ -93,6 +93,9 @@ final class SidebarTreeTests: XCTestCase {
                 apps: try XCTUnwrap(c["apps"] as? [[String: Any]]).map {
                     (id: try string($0, "id"), name: try string($0, "name"))
                 },
+                designSystems: try ((c["designSystems"] as? [[String: Any]]) ?? []).map {
+                    (id: try string($0, "id"), name: try string($0, "name"))
+                },
                 sessions: try XCTUnwrap(c["sessions"] as? [[String: Any]]).map {
                     SidebarTree.Session(
                         id: try string($0, "id"), teamId: try string($0, "teamId"), parentId: $0["parentId"] as? String
@@ -170,5 +173,13 @@ final class SidebarTreeTests: XCTestCase {
         }
         let copy = try XCTUnwrap(try fixture()["copy"] as? [String: String])
         XCTAssertEqual(copy["repository"], SidebarTree.Copy.repository)
+    }
+
+    /// #EXP-2773 `designSystemRow`: the palette glyph.
+    func testDesignSystemRow() throws {
+        let row = try XCTUnwrap(try fixture()["designSystemRow"] as? [String: Any])
+        XCTAssertEqual(row["glyph"] as? String, SidebarTree.designSystemGlyph)
+        let copy = try XCTUnwrap(try fixture()["copy"] as? [String: String])
+        XCTAssertEqual(copy["designSystem"], SidebarTree.Copy.designSystem)
     }
 }

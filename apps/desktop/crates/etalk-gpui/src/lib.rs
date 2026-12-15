@@ -6,7 +6,7 @@
 //!
 //! The app plugs in through [`TalkHost`] (and a streamed call through
 //! [`CallLink`]), installed once by [`init`]; what the app knows changes
-//! arrive through [`messages_changed`], [`session_changed`],
+//! arrive through [`messages_changed`], [`sessions_changed`], [`session_changed`],
 //! [`agents_changed`] and [`set_settings`].
 
 pub mod bar;
@@ -47,6 +47,11 @@ pub fn messages_changed(cx: &mut App) {
     speak_replies::on_messages(cx);
     push_to_talk::on_messages(cx);
     meeting::on_messages(cx);
+}
+
+/// #EDE-69: the host's sessions changed: whether a call's agent still works.
+pub fn sessions_changed(cx: &mut App) {
+    voice_call::on_sessions(cx);
 }
 
 /// The signed-in account changed (or signed out).

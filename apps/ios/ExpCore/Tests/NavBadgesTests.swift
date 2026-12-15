@@ -86,9 +86,10 @@ final class NavBadgesTests: XCTestCase {
             "assistant", "needs-you", "chats", "chat-row",
             "inbox", "drafts", "ci", "app-icon", "more",
         ])
-        // #EXP-2171: a repository row never badges; #EXP-2666: nor the Teams tree.
+        // #EXP-2171: a repository row never badges (#EXP-2773: nor a design
+        // system's); #EXP-2666: nor the Teams tree.
         let quiet = try cases("destinations").filter { $0["badge"] as? Bool == false }.compactMap { $0["id"] as? String }
-        for id in ["repository", "team", "folder", "agent", "session", "teams-tab"] { XCTAssertTrue(quiet.contains(id), id) }
+        for id in ["repository", "design-system", "team", "folder", "agent", "session", "teams-tab"] { XCTAssertTrue(quiet.contains(id), id) }
         XCTAssertNil(try fixture()["teamCases"])
     }
 

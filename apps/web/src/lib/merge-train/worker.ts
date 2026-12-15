@@ -7,7 +7,9 @@
 //   2. the repo's ONE live run: read the pipeline's report and the checks at
 //      its head; green = fast-forward the base to the tested commit
 //      (expected old sha; moved = recompose), close the PRs as landed and
-//      apply `pr_merged`; red = re-run once, then bisect by units;
+//      apply `pr_merged`; red = retry the head once, then bisect by units
+//      (#EXP-2787: fail fast, the suspects of its red checks last, never the
+//      same units again);
 //      conflicts bounce; 3 bounces / 24 h = held;
 //   3. no live run: compose the next batch and dispatch the pipeline (a
 //      repo without it lands directly, serialized: lone PRs and stack
@@ -42,6 +44,9 @@ import {
   noChecksVerdict,
   trainQueue,
   trainVerdict,
+  trainSuspects,
+  failFastRed,
+  type TrainFailFastPolicy,
   bridgeRequired,
   passedOnRetry,
   trainDriftRed,
@@ -68,11 +73,11 @@ import {
   HELD_WAKE,
 } from "@exp/domain-contract/merge-train"
 import { db, pool } from "@/db/connection"
-import { ciJobs, ciRuns, mergeTrainEvents, mergeTrains, pullRequestChecks, pullRequests, repositories, sessions, sessionWatches, teams, users } from "@/db/schema"
+import { ciJobs, ciRuns, commitChecks, mergeTrainEvents, mergeTrains, pullRequestChecks, pullRequests, repositories, sessions, sessionWatches, teams, users } from "@/db/schema"
 import { forgeFor, type Forge, type ForgeRepo } from "@/lib/ecode/forge"
 import { readCommitChecks, TRAIN_REF_PREFIX } from "@/lib/merge-train/commit-checks"
 import { confirmLanding } from "@/lib/merge-train/confirm"
-import { recordFlakes, retryFailedAt } from "@/lib/merge-train/retry"
+import { cancelRunningAt, recordFlakes, retryFailedAt, retryForgeRunsAt } from "@/lib/merge-train/retry"
 import {
   closedIssueIdentifiers,
   postAssistantBatch,
@@ -339,6 +344,17 @@ async function closeWatchersOf(prIds: readonly string[]): Promise<Map<string, st
   return out
 }
 
+/** #FEED-400 (merge-train.json `holders` `prBases`): the repo's live PRs,
+ *  head branch → base, so a descendant delivering through its own PR into
+ *  another base never holds its ancestor's PR. */
+async function livePrBases(repositoryId: string): Promise<Record<string, string>> {
+  const rows = await db
+    .select({ head: pullRequests.head, base: pullRequests.base })
+    .from(pullRequests)
+    .where(and(eq(pullRequests.repositoryId, repositoryId), inArray(pullRequests.state, [...LIVE_PR_STATES]), ne(pullRequests.mergeState, `merged`)))
+  return Object.fromEntries(rows.map((row) => [row.head, row.base]))
+}
+
 type ReadinessInputs = Awaited<ReturnType<typeof readinessInputs>>
 
 async function readinessInputs(prs: PrRow[], repo: RepoRow, forge: Forge) {
@@ -359,6 +375,7 @@ async function readinessInputs(prs: PrRow[], repo: RepoRow, forge: Forge) {
           .from(sessions)
           .where(inArray(sessions.rootId, roots))
   const closeWatchers = await closeWatchersOf(prs.flatMap((pr) => (pr.sessionId ? [pr.id] : [])))
+  const prBases = tree.length === 0 ? {} : await livePrBases(repo.id)
   const modes = new Map<string, TeamMergeMode>()
   for (const teamId of new Set(prs.map((pr) => pr.teamId))) {
     const [team] = await db.select({ mode: teams.mergeMode }).from(teams).where(eq(teams.id, teamId)).limit(1)
@@ -447,12 +464,12 @@ async function readinessInputs(prs: PrRow[], repo: RepoRow, forge: Forge) {
         .innerJoin(pullRequests, eq(pullRequests.id, pullRequestChecks.pullRequestId))
         .where(and(eq(pullRequests.repositoryId, repo.id), sql`${pullRequests.createdAt} > now() - interval '14 days'`))
         .limit(1)
-  return { tree, closeWatchers, modes, checks, reported, stacked, required, informational, ciSeen: seen !== undefined }
+  return { tree, closeWatchers, prBases, modes, checks, reported, stacked, required, informational, ciSeen: seen !== undefined }
 }
 
 function waitOf(
   pr: PrRow,
-  { tree, closeWatchers, modes, checks, stacked, required, informational }: ReadinessInputs,
+  { tree, closeWatchers, prBases, modes, checks, stacked, required, informational }: ReadinessInputs,
   missingPictures: readonly string[] = []
 ): MergeWait | null {
   const rows = checks.get(pr.id) ?? []
@@ -465,7 +482,8 @@ function waitOf(
       pr.sessionId,
       pr.head,
       tree.filter((s) => s.rootId === pr.rootSessionId),
-      closeWatchers.get(pr.id) ?? []
+      closeWatchers.get(pr.id) ?? [],
+      prBases
     ),
     mode: modes.get(pr.teamId) ?? `auto`,
     approved: pr.mergeApprovedAt !== null,
@@ -697,6 +715,61 @@ async function driftPolicy(forge: Forge, fr: ForgeRepo, baseSha: string): Promis
   return (await trainConfigAt(forge, fr, baseSha).catch(() => null))?.drift ?? null
 }
 
+/** #EXP-2787: the base's `failFast` policy (unreadable = none: wait for
+ *  the gates, bisect, as before). */
+async function failFastPolicy(forge: Forge, fr: ForgeRepo, baseSha: string): Promise<TrainFailFastPolicy | null> {
+  return (await trainConfigAt(forge, fr, baseSha).catch(() => null))?.failFast ?? null
+}
+
+/** #EXP-2787 (`pipeline.failFast`): the red checks that make a run red, as
+ *  the bounce names them: every red check at the head but the aggregates
+ *  and the pipeline's own result (the gates alone when that leaves none),
+ *  each with its link (`commit_checks.details_url`). */
+async function failingChecks(
+  repositoryId: string,
+  head: string,
+  checks: TrainCheck[],
+  required: string[],
+  policy: TrainFailFastPolicy | null
+): Promise<Array<{ name: string; detailsUrl: string | null }>> {
+  const skip = new Set(policy?.aggregates ?? [])
+  const names = policy ? failFastRed(checks, required, policy).filter((name) => !skip.has(name)) : []
+  if (names.length === 0) return failingAt(checks, required)
+  const links = await db
+    .select({ name: commitChecks.name, detailsUrl: commitChecks.detailsUrl })
+    .from(commitChecks)
+    .where(and(eq(commitChecks.repositoryId, repositoryId), eq(commitChecks.sha, head), inArray(commitChecks.name, names)))
+    .catch(() => [])
+  return names.map((name) => ({ name, detailsUrl: links.find((l) => l.name === name)?.detailsUrl ?? null }))
+}
+
+/** #EXP-2787 (`pipeline.failFast.suspects`): the units of a red run its red
+ *  checks point at (null = no attribution: bisect). */
+async function runSuspects(
+  forge: Forge,
+  fr: ForgeRepo,
+  composed: number[][],
+  checks: TrainCheck[],
+  required: string[],
+  policy: TrainFailFastPolicy | null
+): Promise<number[][] | null> {
+  if (!policy?.checks?.length || composed.length < 2) return null
+  const units: Array<{ prs: number[]; files: string[] }> = []
+  for (const prs of composed) {
+    const files: string[] = []
+    for (const number of prs) {
+      const read = await Promise.resolve()
+        .then(() => forge.files(fr, number))
+        .catch(() => null)
+      // A diff we cannot read could be the culprit: no attribution.
+      if (!read) return null
+      files.push(...read.map((f) => f.path))
+    }
+    units.push({ prs, files })
+  }
+  return trainSuspects(failFastRed(checks, required, policy), policy, units)
+}
+
 /** #EXP-2580 (`pipeline.drift.culprits`): the PRs that landed on `base` in
  *  the train's window and changed what the drift checks compare. */
 async function landedDriftCulprits(repo: RepoRow, forge: Forge, base: string, drift: TrainDriftCheck[], exclude: Set<string>, now: Date): Promise<number[]> {
@@ -818,7 +891,10 @@ async function pollRun(repo: RepoRow, run: RunRow, forge: Forge, now: Date): Pro
   }
   // #EXP-1617: the repo's own required checks gate the train too.
   const required = withRepoRequired(repo.ciConfig, forgeRequired)
-  const verdict = trainVerdict({ outcome, checks, required })
+  // #EXP-2787 (merge-train.json `pipeline.failFast`): one red check ends
+  // the run; the gate that rolls it up is not awaited.
+  const policy = dispatched ? await failFastPolicy(forge, fr, outcome.base_sha) : null
+  const verdict = trainVerdict({ outcome, checks, required, failFast: policy })
   // #FEED-340: no required names = every check of the run gates: green only
   // once the forge says every started suite finished (a job waiting on
   // `needs` has no check yet).
@@ -837,14 +913,37 @@ async function pollRun(repo: RepoRow, run: RunRow, forge: Forge, now: Date): Pro
   const drift = verdict.state === `red` && dispatched ? trainDriftRed(redNames(checks), await driftPolicy(forge, fr, outcome.base_sha)) : null
   // #EXP-2580 (merge-train.json `pipeline.retry`): a red run re-runs its
   // failed jobs once on the same head; what passes then is a flake.
-  const retry = trainRetry({ verdict: verdict.state, checks: outcome.checks, retriedAt: run.retriedAt?.getTime() ?? null, now: now.getTime(), drift: drift !== null })
+  const retry = trainRetry({
+    verdict: verdict.state,
+    checks: outcome.checks,
+    retriedAt: run.retriedAt?.getTime() ?? null,
+    now: now.getTime(),
+    drift: drift !== null,
+    failFast: policy !== null,
+    split: run.bisectOf !== null || units.length > 1,
+  })
   if (retry === `wait`) return true
   if (retry === `retry`) {
+    // #EXP-2787: a lone unit's early red retries once its run is over (a
+    // forge re-runs only a finished run); a split decides at once instead.
+    if (verdict.early) return true
     const failing = failingNames(checks, required)
-    if ((await retryFailedAt(repo.id, outcome.head!, failing)) > 0) {
+    let started = await retryFailedAt(repo.id, outcome.head!, failing)
+    // #EXP-2787: a bridged train's GitHub runs have no row here: retry them
+    // on the mirror (before, nothing re-ran and the same units ran again).
+    if (bridged?.forge.retryFailedRunsAt) {
+      const target = bridged
+      started += await retryForgeRunsAt(repo.id, outcome.head!, failing, () => target.forge.retryFailedRunsAt!(target.target, outcome.head!))
+    }
+    if (started > 0) {
       await db.update(mergeTrains).set({ retriedAt: now, retryFailing: failing }).where(eq(mergeTrains.id, run.id))
       return true
     }
+  }
+  if (verdict.early) {
+    // #EXP-2787: red is decided; what still runs at the head is waste.
+    const target = bridged ?? (forge.cancelRunsAt ? { forge, target: fr } : null)
+    await cancelRunningAt(repo.id, outcome.head!, target?.forge.cancelRunsAt ? () => target.forge.cancelRunsAt!(target.target, outcome.head!) : null)
   }
   if (run.retriedAt && (verdict.state === `green` || verdict.state === `red`)) {
     const flakes = passedOnRetry(run.retryFailing ?? [], checks)
@@ -856,9 +955,15 @@ async function pollRun(repo: RepoRow, run: RunRow, forge: Forge, now: Date): Pro
     if (ids.some((id) => !id)) return null
     return units.find((unit) => unit.length === ids.length && unit.every((id, i) => id === ids[i])) ?? null
   }
-  // A run that retried spent the batch's re-run: red again bisects or bounces.
-  const plan: PlanRun<string> = { units, attempt: run.retriedAt ? Math.max(run.attempt, 1) : run.attempt, bisect: run.bisectOf !== null, pending: run.pending }
-  const decision = decideRun(plan, verdict, unitOf, drift !== null)
+  // #EXP-2787: red never runs the same units again: it bisects, isolates
+  // the suspects of its red checks, or bounces.
+  const plan: PlanRun<string> = { units, attempt: run.attempt, bisect: run.bisectOf !== null, pending: run.pending }
+  const suspected = verdict.state === `red` && drift === null ? await runSuspects(forge, fr, verdict.composed, checks, required, policy) : null
+  const suspects = suspected?.flatMap((numbers) => {
+    const unit = unitOf(numbers)
+    return unit ? [unit] : []
+  })
+  const decision = decideRun(plan, verdict, unitOf, drift !== null, suspects ?? null)
   if (!decision) return true
   const conflicts: Record<string, string[]> = {}
   for (const c of decision.conflicts) {
@@ -870,7 +975,7 @@ async function pollRun(repo: RepoRow, run: RunRow, forge: Forge, now: Date): Pro
       else await stepPullRequest(id, { type: `train_conflict` }, { base: run.base, now, files: c.files })
     }
   }
-  const failing = decision.failing.length > 0 ? failingAt(checks, required) : []
+  const failing = decision.failing.length > 0 ? await failingChecks(repo.id, outcome.head!, checks, required, policy) : []
   for (const unit of decision.failing) {
     const drifted = drift
       ? {
@@ -900,7 +1005,7 @@ async function pollRun(repo: RepoRow, run: RunRow, forge: Forge, now: Date): Pro
   })
   if (decision.next) {
     // #FEED-293 (merge-train.json `mergeNowRules.followUps`): a queued Merge
-    // now goes before this run's re-run or next bisect half: their units
+    // now goes before this run's next bisect half or isolation run: their units
     // re-queue (attempts kept) and the pass picks the Merge now.
     const yields = mergeNowFollowUp({ followUp: true, mergeNowQueued: await mergeNowQueued(repo.id), runIsMergeNow: run.untested })
     if (yields === `merge_now`) {
@@ -1881,7 +1986,8 @@ export async function queueReport(pullRequestId: string): Promise<QueueReport | 
           .where(eq(sessions.rootId, pr.rootSessionId))
       : []
   const watchers = tree.length > 0 ? ((await closeWatchersOf([pr.id])).get(pr.id) ?? []) : []
-  const waitingOn = subtreeWorking(pr.sessionId, pr.head, tree, watchers).map((s) => ({ sessionId: s.id, title: s.title, branch: s.branch, status: s.status }))
+  const prBases = tree.length > 0 ? await livePrBases(pr.repositoryId) : {}
+  const waitingOn = subtreeWorking(pr.sessionId, pr.head, tree, watchers, prBases).map((s) => ({ sessionId: s.id, title: s.title, branch: s.branch, status: s.status }))
   return {
     state: pr.mergeState as PrMergeState,
     wait: pr.mergeWait,

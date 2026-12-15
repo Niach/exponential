@@ -1,0 +1,13 @@
+# #EDE-293: the Exponential app's upgrade, hourly (enabled by the package's
+# own link in timers.target.wants).
+[Unit]
+Description=Upgrade the Exponential app hourly
+
+[Timer]
+OnBootSec=10min
+OnUnitActiveSec=1h
+RandomizedDelaySec=10min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

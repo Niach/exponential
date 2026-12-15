@@ -15,6 +15,7 @@ export default defineConfig({
   test: {
     environment: `jsdom`,
     globals: true,
+    setupFiles: [`./src/test/setup-storage.ts`],
     // `scripts/` is in here for the one-off backfills: they touch prod data
     // once, from a laptop, with nobody watching the guards but the person
     // running them, so their rules belong under CI like everything else.

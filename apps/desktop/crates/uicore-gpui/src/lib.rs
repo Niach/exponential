@@ -534,11 +534,13 @@ pub struct Surfaces {
     /// #EDE-273: the window documents the person closed from their frame
     /// since the last [`Surfaces::reap_closed`].
     closed: Rc<RefCell<Vec<String>>>,
+    /// [`Surfaces::set_hosted_room`].
+    hosted_room: Option<f32>,
 }
 
 impl Surfaces {
     pub fn new(host: Box<dyn ShellHost>, theme: std::sync::Arc<ResolvedTheme>, plugin_for: PluginFor, on_frame: OnFrame, app_id: &str) -> Self {
-        Self { host, theme, plugin_for, on_frame, app_id: app_id.into(), open: HashMap::new(), hosted: HashMap::new(), hosted_sizes: HashMap::new(), hosted_anchors: HashMap::new(), closed: Rc::default() }
+        Self { host, theme, plugin_for, on_frame, app_id: app_id.into(), open: HashMap::new(), hosted: HashMap::new(), hosted_sizes: HashMap::new(), hosted_anchors: HashMap::new(), closed: Rc::default(), hosted_room: None }
     }
 
     pub fn is_open(&self, name: &str) -> bool {
@@ -585,6 +587,19 @@ impl Surfaces {
         }
     }
 
+    /// The tallest a hosted Menu may stand (the screen's room for it, eDE:
+    /// the output above the panel): a taller one stops there and its rows
+    /// scroll, on every open surface and the ones that open later.
+    pub fn set_hosted_room(&mut self, height: Option<f32>, cx: &mut App) {
+        if self.hosted_room == height {
+            return;
+        }
+        self.hosted_room = height;
+        for region in self.open.values() {
+            let _ = region.handle.update(cx, |_, _, cx| region.view.update(cx, |v, cx| v.set_hosted_max_height(height, cx)));
+        }
+    }
+
     /// The theme the surfaces paint in.
     pub fn theme(&self) -> &std::sync::Arc<ResolvedTheme> {
         &self.theme
@@ -604,6 +619,7 @@ impl Surfaces {
         let theme = self.theme.clone();
         let plugin = (self.plugin_for)(&doc.name);
         let hosted_popups = self.host.hosts_popups();
+        let hosted_room = self.hosted_room;
         let name = doc.name.clone();
         let digest = doc.digest.clone();
         let on_frame = self.on_frame.clone();
@@ -658,6 +674,7 @@ impl Surfaces {
                     let settings = SurfaceSettings { locale: "en-US".into(), mode: ModeSetting::Dark, hosted_popups, ..SurfaceSettings::default() };
                     let mut v = SurfaceView::new(SurfaceViewOptions { surface_id: name.clone(), theme: Some(theme), mode: Mode::Dark, host: plugin, settings: Some(settings), ..Default::default() }, window, cx);
                     v.record_bounds(true);
+                    v.set_hosted_max_height(hosted_room, cx);
                     load(&mut v, &doc, &feed, cx);
                     v
                 });

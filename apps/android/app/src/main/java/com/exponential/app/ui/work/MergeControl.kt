@@ -194,7 +194,7 @@ internal fun NeedsApprovalConfirm(
 
 /**
  * #EXP-1710 (merge-train.json `mergeNowPrompt`): THE Merge now confirm, the
- * chat `…` menu's and a Needs you stuck row's: Merge destructive, Cancel
+ * chat `…` menu's: Merge destructive, Cancel
  * focused, `titleStack` while [pr] sits in an open stack of [stackPool]
  * (Merge now lands the whole stack). Merge = [onMerge].
  */

@@ -8,6 +8,7 @@
 
 import { pullLinkRepo, repoLinkRepo, type PullLinkRepo } from "@exp/domain-contract/repo-page"
 import fixture from "@exp/domain-contract/fixtures-runtime/inline-refs.json"
+import { currentIdentifier, type PrefixHolder } from "@exp/domain-contract/renames"
 import { classifyAppLink, expandTeamLink, type AppLink } from "./app-link"
 
 export type InlineToken =
@@ -148,6 +149,9 @@ export interface InlineRefWorld {
   pull: (repo: PullLinkRepo & { id?: string }, number: number) => { title: string | null; state: string } | null | undefined
   ciRun: (id: string) => { name: string; number: number; status: CiStatus } | null | undefined
   ciJob: (id: string) => { runId: string; name: string; status: CiStatus } | null | undefined
+  /** #EXP-2767: the team's boards' prefixes, current and previous
+   *  (renames.json `currentIdentifier`); absent = no aliases. */
+  boardPrefixes?: () => readonly PrefixHolder[]
 }
 
 const KINDS = fixture.kinds as {
@@ -163,7 +167,12 @@ const KINDS = fixture.kinds as {
 }
 
 function issueChip(world: InlineRefWorld, identifier: string): InlineChip | null {
-  const issue = world.issue(identifier.toUpperCase())
+  const upper = identifier.toUpperCase()
+  let issue = world.issue(upper)
+  if (!issue && world.boardPrefixes) {
+    const current = currentIdentifier(upper, world.boardPrefixes())
+    if (current !== upper) issue = world.issue(current)
+  }
   if (!issue) return null
   const title = issue.title.trim()
   return title ? { kind: `issue`, icon: KINDS.issue.icon, ident: issue.identifier, label: title } : { kind: `issue`, icon: KINDS.issue.icon, label: issue.identifier }

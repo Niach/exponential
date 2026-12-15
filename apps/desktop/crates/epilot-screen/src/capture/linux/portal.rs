@@ -152,10 +152,14 @@ impl Capturer for Portal {
         self.shared.grab(wanted, &displays)
     }
 
+    fn ended(&self) -> bool {
+        self.shared.ended()
+    }
+
     /// FRESH: PipeWire too delivers on damage only, so a still screen after
     /// a resume is read live where X11 allows it (the epilot crate's root
-    /// read); elsewhere (Wayland, where screen memory never captures) the
-    /// next delivery counts.
+    /// read) and on eDE (its control socket's screenshot); without a window
+    /// list the next delivery counts.
     fn fresh(&mut self, display: u32) -> Result<Option<Frame>, String> {
         if !epilot::visible::window_list_supported() {
             return Ok(None);

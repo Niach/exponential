@@ -1,3 +1,4 @@
+import { currentIdentifier } from "@exp/domain-contract/renames"
 import { createContext, useCallback, useContext, useMemo, useRef } from "react"
 import { useNavigate } from "@tanstack/react-router"
 import { inArray, useLiveQuery } from "@tanstack/react-db"
@@ -234,8 +235,15 @@ function useIssueRefValue({
       menuRows: refs,
       menuTeams,
       statusOf: (ref) => resolveStatus(ref, ref.teamId),
-      resolve: (identifier) =>
-        byIdentifier.get(identifier.toUpperCase()) ?? null,
+      // #EXP-2767 (renames.json): an identifier under a board's previous
+      // prefix resolves to the issue it names today.
+      resolve: (identifier) => {
+        const upper = identifier.toUpperCase()
+        const found = byIdentifier.get(upper)
+        if (found) return found
+        const current = currentIdentifier(upper, [...boardById.values()])
+        return current === upper ? null : (byIdentifier.get(current) ?? null)
+      },
       resolveById: (id) => byId.get(id) ?? null,
       fromHit: (hit) => {
         const local = byId.get(hit.id)

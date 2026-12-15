@@ -29,7 +29,8 @@ const D: u32 = 32 + 8;
 const F: u32 = 33 + 8;
 const ENTER: u32 = 28 + 8;
 
-/// PAM that accepts the password `asdf` and nothing else.
+/// PAM that accepts the password `asdf`; `fdsa` is right too, but its
+/// account has expired (#EDE-69).
 const PAM_STUB: &str = r#"
 #include <stdlib.h>
 #include <string.h>
@@ -37,6 +38,7 @@ struct pam_message { int msg_style; const char *msg; };
 struct pam_response { char *resp; int resp_retcode; };
 struct pam_conv { int (*conv)(int, const struct pam_message **, struct pam_response **, void *); void *appdata_ptr; };
 static struct pam_conv saved;
+static int expired;
 int pam_start(const char *service, const char *user, const struct pam_conv *conv, void **handle) { saved = *conv; *handle = &saved; return 0; }
 int pam_authenticate(void *handle, int flags) {
     struct pam_message ask = { 1, "Password: " };
@@ -44,13 +46,14 @@ int pam_authenticate(void *handle, int flags) {
     struct pam_response *answer = 0;
     if (saved.conv(1, &asks, &answer, saved.appdata_ptr) != 0 || !answer || !answer->resp) return 7;
     int ok = strcmp(answer->resp, "asdf") == 0;
+    expired = strcmp(answer->resp, "fdsa") == 0;
     free(answer->resp);
     free(answer);
-    return ok ? 0 : 7;
+    return ok || expired ? 0 : 7;
 }
-int pam_acct_mgmt(void *handle, int flags) { return 0; }
+int pam_acct_mgmt(void *handle, int flags) { return expired ? 13 : 0; }
 int pam_end(void *handle, int status) { return 0; }
-const char *pam_strerror(void *handle, int error) { return "Authentication failure"; }
+const char *pam_strerror(void *handle, int error) { return error == 13 ? "User account has expired" : "Authentication failure"; }
 "#;
 
 /// Each test points the process's `XDG_RUNTIME_DIR` and `LD_LIBRARY_PATH`
@@ -239,6 +242,31 @@ fn the_password_typed_into_the_real_lock_client_unlocks() {
         wait(&format!("{case}: the right password did not unlock"), || !is_locked(&h));
         eprintln!("{case}: locked in {took:?}, unlocked");
     }
+}
+
+/// #EDE-69: a right password PAM refuses for another reason (an expired
+/// account) stays locked with an error, and `asdf` still unlocks after it.
+#[test]
+#[ignore = "needs EDE_SEALED_BIN, the built exponential-sealed"]
+fn a_refusal_that_is_no_wrong_password_says_so() {
+    let _env = ENV.lock().unwrap_or_else(|e| e.into_inner());
+    let bin = std::env::var("EDE_SEALED_BIN").expect("EDE_SEALED_BIN");
+    let dir = tempfile::tempdir().unwrap();
+    stub_pam(dir.path());
+    let mut config = Config::default();
+    config.keyboard.layout = "us".into();
+    let h = Harness::start(config, &[(1280, 720)]);
+    h.with(|ede| ede.listen().map(|_| ())).unwrap();
+    h.with(move |ede| ede.begin_sealed_lock_with(vec![bin, "lock".into()]));
+    wait("the lock client never took the keyboard", || {
+        h.with(|ede| ede.desk.seat.get_keyboard().unwrap().current_focus().is_some_and(|f| ede.is_lock_surface(&f)))
+    });
+    wait("the prompt never covered the output", || covers(&h, (1280, 720)));
+    type_keys(&h, &[F, D, S, A, ENTER]);
+    wait("the refusal showed no error", || shows_an_error(&h));
+    assert!(is_locked(&h), "an expired account unlocked");
+    type_keys(&h, &[A, S, D, F, ENTER]);
+    wait("the right password did not unlock", || !is_locked(&h));
 }
 
 /// The lock client's surfaces, by id.

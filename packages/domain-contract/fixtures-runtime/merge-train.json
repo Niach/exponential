@@ -2259,7 +2259,7 @@
       }
     },
     {
-      "name": "a flake: red once, green on the re-run",
+      "name": "a flake: red once, green on its same-head retry (no new composition)",
       "input": {
         "batch": [
           [
@@ -2277,11 +2277,6 @@
       },
       "expected": {
         "runs": [
-          [
-            1,
-            2,
-            3
-          ],
           [
             1,
             2,
@@ -2319,12 +2314,6 @@
       },
       "expected": {
         "runs": [
-          [
-            1,
-            2,
-            3,
-            4
-          ],
           [
             1,
             2,
@@ -2383,11 +2372,6 @@
           ],
           [
             1,
-            2,
-            3
-          ],
-          [
-            1,
             2
           ],
           [
@@ -2433,12 +2417,6 @@
       },
       "expected": {
         "runs": [
-          [
-            1,
-            2,
-            3,
-            4
-          ],
           [
             1,
             2,
@@ -2500,11 +2478,6 @@
             3
           ],
           [
-            1,
-            2,
-            3
-          ],
-          [
             1
           ],
           [
@@ -2522,7 +2495,7 @@
       }
     },
     {
-      "name": "a lone unit red twice is failing",
+      "name": "a lone unit red, and red again on its retry, is failing",
       "input": {
         "batch": [
           [
@@ -2535,9 +2508,6 @@
       },
       "expected": {
         "runs": [
-          [
-            7
-          ],
           [
             7
           ]
@@ -2618,6 +2588,324 @@
           ]
         ],
         "landed": [],
+        "failing": [
+          2
+        ]
+      }
+    },
+    {
+      "name": "#EXP-2787: fail fast: a red batch never runs as the same composition again; a flake costs a split, never a bounce",
+      "input": {
+        "batch": [
+          [
+            1
+          ],
+          [
+            2
+          ],
+          [
+            3
+          ]
+        ],
+        "culprits": [],
+        "flaky": 1,
+        "failFast": true
+      },
+      "expected": {
+        "runs": [
+          [
+            1,
+            2,
+            3
+          ],
+          [
+            1,
+            2
+          ],
+          [
+            3
+          ]
+        ],
+        "landed": [
+          1,
+          2,
+          3
+        ],
+        "failing": []
+      }
+    },
+    {
+      "name": "#EXP-2787 (#196, 2026-12-15): one suspect among four: the rest land first, the suspect alone is failing",
+      "input": {
+        "batch": [
+          [
+            1
+          ],
+          [
+            2
+          ],
+          [
+            3
+          ],
+          [
+            4
+          ]
+        ],
+        "culprits": [
+          3
+        ],
+        "failFast": true,
+        "suspects": [
+          3
+        ]
+      },
+      "expected": {
+        "runs": [
+          [
+            1,
+            2,
+            3,
+            4
+          ],
+          [
+            1,
+            2,
+            4
+          ],
+          [
+            3
+          ]
+        ],
+        "landed": [
+          1,
+          2,
+          4
+        ],
+        "failing": [
+          3
+        ]
+      }
+    },
+    {
+      "name": "#EXP-2787: a wrong suspect: the rest is red too and bisects, the suspect still runs after it",
+      "input": {
+        "batch": [
+          [
+            1
+          ],
+          [
+            2
+          ],
+          [
+            3
+          ],
+          [
+            4
+          ]
+        ],
+        "culprits": [
+          1
+        ],
+        "failFast": true,
+        "suspects": [
+          3
+        ]
+      },
+      "expected": {
+        "runs": [
+          [
+            1,
+            2,
+            3,
+            4
+          ],
+          [
+            1,
+            2,
+            4
+          ],
+          [
+            1,
+            2
+          ],
+          [
+            1
+          ],
+          [
+            2
+          ],
+          [
+            4
+          ],
+          [
+            3
+          ]
+        ],
+        "landed": [
+          2,
+          4,
+          3
+        ],
+        "failing": [
+          1
+        ]
+      }
+    },
+    {
+      "name": "#EXP-2787: every unit a suspect: bisect",
+      "input": {
+        "batch": [
+          [
+            1
+          ],
+          [
+            2
+          ]
+        ],
+        "culprits": [
+          2
+        ],
+        "failFast": true,
+        "suspects": [
+          1,
+          2
+        ]
+      },
+      "expected": {
+        "runs": [
+          [
+            1,
+            2
+          ],
+          [
+            1
+          ],
+          [
+            2
+          ]
+        ],
+        "landed": [
+          1
+        ],
+        "failing": [
+          2
+        ]
+      }
+    },
+    {
+      "name": "#EXP-2787: a stack is one suspect",
+      "input": {
+        "batch": [
+          [
+            1
+          ],
+          [
+            2,
+            3
+          ],
+          [
+            4
+          ]
+        ],
+        "culprits": [
+          3
+        ],
+        "failFast": true,
+        "suspects": [
+          2
+        ]
+      },
+      "expected": {
+        "runs": [
+          [
+            1,
+            2,
+            3,
+            4
+          ],
+          [
+            1,
+            4
+          ],
+          [
+            2,
+            3
+          ]
+        ],
+        "landed": [
+          1,
+          4
+        ],
+        "failing": [
+          2,
+          3
+        ]
+      }
+    },
+    {
+      "name": "#EXP-2787: a lone first unit still retries on the same head under fail fast",
+      "input": {
+        "batch": [
+          [
+            5
+          ]
+        ],
+        "culprits": [],
+        "flaky": 1,
+        "failFast": true
+      },
+      "expected": {
+        "runs": [
+          [
+            5
+          ]
+        ],
+        "landed": [
+          5
+        ],
+        "failing": []
+      }
+    },
+    {
+      "name": "#EXP-2787: suspects without fail fast: the retry first, then the rest, then the suspect",
+      "input": {
+        "batch": [
+          [
+            1
+          ],
+          [
+            2
+          ],
+          [
+            3
+          ]
+        ],
+        "culprits": [
+          2
+        ],
+        "suspects": [
+          2
+        ]
+      },
+      "expected": {
+        "runs": [
+          [
+            1,
+            2,
+            3
+          ],
+          [
+            1,
+            3
+          ],
+          [
+            2
+          ]
+        ],
+        "landed": [
+          1,
+          3
+        ],
         "failing": [
           2
         ]
@@ -2870,7 +3158,80 @@
             "apps/desktop/Cargo.lock",
             "shots/ede-*/**"
           ],
-          "command": "bun run shots -- --platform ede --views ede-needs-you,ede-settings,ede-panel-menu --skip-seed"
+          "command": "bun run shots -- --platform ede --views ede-notification-center,ede-settings,ede-panel-menu --skip-seed"
+        }
+      ]
+    },
+    "failFast": {
+      "aggregates": [
+        "gate"
+      ],
+      "ignore": [
+        "ecode *"
+      ],
+      "checks": [
+        {
+          "check": "desktop*",
+          "paths": [
+            "apps/desktop/**",
+            "samples/apps/photobook**",
+            "samples/apps/erechner/**",
+            "samples/apps/v7/**",
+            "samples/apps/*.app.json",
+            "packages/domain-contract/**",
+            "packages/ecode/**",
+            "packages/ecore/**",
+            "packages/eengine/**",
+            "packages/emcp/**",
+            "packages/etalk/**",
+            "packages/exponential-ui/**",
+            "packages/icons/**",
+            "packages/design-tokens/**",
+            "packages/emoji/**",
+            "packages/electric-protocol/**",
+            "packages/uicore/**",
+            "packages/ui/exponential-ui/**",
+            ".github/actions/cargo-fetch/**",
+            ".github/workflows/test.yml"
+          ]
+        },
+        {
+          "check": "android",
+          "paths": [
+            "apps/android/**",
+            "packages/domain-contract/**",
+            "packages/ecode/**",
+            "packages/ecore/**",
+            "packages/etalk/**",
+            "packages/eengine/**",
+            "packages/emcp/**",
+            "packages/exponential-ui-compose/**",
+            "packages/icons/**",
+            "packages/design-tokens/**",
+            "packages/emoji/**",
+            "packages/exponential-ui/fixtures/**",
+            "packages/exponential-ui/samples/**",
+            "packages/ui/exponential-ui/extension.json",
+            "samples/apps/**",
+            "apps/desktop/crates/exponential-net-ffi/**",
+            "apps/desktop/crates/enet-core/**",
+            "apps/desktop/crates/exponential-ui-ffi/**",
+            "apps/desktop/crates/eui-core/**",
+            "apps/desktop/crates/eui-motion/**",
+            "apps/desktop/crates/eengine/**",
+            "apps/desktop/crates/eengine-core/**",
+            "apps/desktop/crates/eengine-express/**",
+            "apps/desktop/crates/eengine-ffi/**",
+            "apps/desktop/crates/chat-store/**",
+            "apps/desktop/crates/chat-store-ffi/**",
+            "apps/desktop/crates/exponential-mobile-ffi/**",
+            "apps/desktop/crates/domain/**",
+            "apps/desktop/crates/domain-ffi/**",
+            "apps/desktop/crates/uicore-model/**",
+            "apps/desktop/vendor/iroh/**",
+            "apps/desktop/Cargo.lock",
+            ".github/workflows/test.yml"
+          ]
         }
       ]
     }
@@ -4459,6 +4820,807 @@
         }
       ]
     },
+    "failFast": {
+      "policy": {
+        "aggregates": [
+          "gate"
+        ],
+        "ignore": [
+          "ecode *"
+        ],
+        "checks": [
+          {
+            "check": "desktop",
+            "paths": [
+              "apps/desktop/**",
+              "packages/domain-contract/**"
+            ]
+          },
+          {
+            "check": "android",
+            "paths": [
+              "apps/android/**",
+              "packages/domain-contract/**"
+            ]
+          },
+          {
+            "check": "web / *",
+            "paths": [
+              "apps/web/**"
+            ]
+          }
+        ]
+      },
+      "verdicts": [
+        {
+          "name": "#196: desktop red while gate waits for Android: red at once",
+          "outcome": {
+            "train": "t1",
+            "base_sha": "aaa",
+            "head": "h1",
+            "checks": "dispatched",
+            "units": [
+              {
+                "prs": [
+                  1
+                ],
+                "outcome": "composed",
+                "files": [],
+                "resolved": []
+              },
+              {
+                "prs": [
+                  2,
+                  3
+                ],
+                "outcome": "composed",
+                "files": [],
+                "resolved": []
+              }
+            ],
+            "error": null
+          },
+          "checks": [
+            {
+              "name": "desktop",
+              "status": "completed",
+              "conclusion": "failure"
+            },
+            {
+              "name": "android",
+              "status": "in_progress",
+              "conclusion": null
+            },
+            {
+              "name": "gate",
+              "status": "queued",
+              "conclusion": null
+            }
+          ],
+          "required": [
+            "gate"
+          ],
+          "failFast": true,
+          "expected": {
+            "state": "red",
+            "early": true,
+            "head": "h1",
+            "composed": [
+              [
+                1
+              ],
+              [
+                2,
+                3
+              ]
+            ],
+            "conflicts": []
+          }
+        },
+        {
+          "name": "without the policy the same checks wait for the gate",
+          "outcome": {
+            "train": "t1",
+            "base_sha": "aaa",
+            "head": "h1",
+            "checks": "dispatched",
+            "units": [
+              {
+                "prs": [
+                  1
+                ],
+                "outcome": "composed",
+                "files": [],
+                "resolved": []
+              },
+              {
+                "prs": [
+                  2,
+                  3
+                ],
+                "outcome": "composed",
+                "files": [],
+                "resolved": []
+              }
+            ],
+            "error": null
+          },
+          "checks": [
+            {
+              "name": "desktop",
+              "status": "completed",
+              "conclusion": "failure"
+            },
+            {
+              "name": "android",
+              "status": "in_progress",
+              "conclusion": null
+            },
+            {
+              "name": "gate",
+              "status": "queued",
+              "conclusion": null
+            }
+          ],
+          "required": [
+            "gate"
+          ],
+          "failFast": false,
+          "expected": {
+            "state": "pending",
+            "head": "h1",
+            "composed": [
+              [
+                1
+              ],
+              [
+                2,
+                3
+              ]
+            ],
+            "conflicts": []
+          }
+        },
+        {
+          "name": "a cancelled job fails fast too (a run someone stopped is no green)",
+          "outcome": {
+            "train": "t1",
+            "base_sha": "aaa",
+            "head": "h1",
+            "checks": "dispatched",
+            "units": [
+              {
+                "prs": [
+                  1
+                ],
+                "outcome": "composed",
+                "files": [],
+                "resolved": []
+              },
+              {
+                "prs": [
+                  2,
+                  3
+                ],
+                "outcome": "composed",
+                "files": [],
+                "resolved": []
+              }
+            ],
+            "error": null
+          },
+          "checks": [
+            {
+              "name": "android",
+              "status": "completed",
+              "conclusion": "cancelled"
+            },
+            {
+              "name": "gate",
+              "status": "queued",
+              "conclusion": null
+            }
+          ],
+          "required": [
+            "gate"
+          ],
+          "failFast": true,
+          "expected": {
+            "state": "red",
+            "early": true,
+            "head": "h1",
+            "composed": [
+              [
+                1
+              ],
+              [
+                2,
+                3
+              ]
+            ],
+            "conflicts": []
+          }
+        },
+        {
+          "name": "an ignored informational check never fails fast",
+          "outcome": {
+            "train": "t1",
+            "base_sha": "aaa",
+            "head": "h1",
+            "checks": "dispatched",
+            "units": [
+              {
+                "prs": [
+                  1
+                ],
+                "outcome": "composed",
+                "files": [],
+                "resolved": []
+              },
+              {
+                "prs": [
+                  2,
+                  3
+                ],
+                "outcome": "composed",
+                "files": [],
+                "resolved": []
+              }
+            ],
+            "error": null
+          },
+          "checks": [
+            {
+              "name": "ecode typecheck",
+              "status": "completed",
+              "conclusion": "failure"
+            },
+            {
+              "name": "gate",
+              "status": "in_progress",
+              "conclusion": null
+            }
+          ],
+          "required": [
+            "gate"
+          ],
+          "failFast": true,
+          "expected": {
+            "state": "pending",
+            "head": "h1",
+            "composed": [
+              [
+                1
+              ],
+              [
+                2,
+                3
+              ]
+            ],
+            "conflicts": []
+          }
+        },
+        {
+          "name": "an ignored check that is required still gates (completed red = red, not early)",
+          "outcome": {
+            "train": "t1",
+            "base_sha": "aaa",
+            "head": "h1",
+            "checks": "dispatched",
+            "units": [
+              {
+                "prs": [
+                  1
+                ],
+                "outcome": "composed",
+                "files": [],
+                "resolved": []
+              },
+              {
+                "prs": [
+                  2,
+                  3
+                ],
+                "outcome": "composed",
+                "files": [],
+                "resolved": []
+              }
+            ],
+            "error": null
+          },
+          "checks": [
+            {
+              "name": "ecode typecheck",
+              "status": "completed",
+              "conclusion": "failure"
+            },
+            {
+              "name": "gate",
+              "status": "completed",
+              "conclusion": "success"
+            }
+          ],
+          "required": [
+            "gate",
+            "ecode typecheck"
+          ],
+          "failFast": true,
+          "expected": {
+            "state": "red",
+            "head": "h1",
+            "composed": [
+              [
+                1
+              ],
+              [
+                2,
+                3
+              ]
+            ],
+            "conflicts": []
+          }
+        },
+        {
+          "name": "the pipeline's own result never fails fast",
+          "outcome": {
+            "train": "t1",
+            "base_sha": "aaa",
+            "head": "h1",
+            "checks": "dispatched",
+            "units": [
+              {
+                "prs": [
+                  1
+                ],
+                "outcome": "composed",
+                "files": [],
+                "resolved": []
+              },
+              {
+                "prs": [
+                  2,
+                  3
+                ],
+                "outcome": "composed",
+                "files": [],
+                "resolved": []
+              }
+            ],
+            "error": null
+          },
+          "checks": [
+            {
+              "name": "exp-train",
+              "status": "completed",
+              "conclusion": "failure"
+            },
+            {
+              "name": "gate",
+              "status": "in_progress",
+              "conclusion": null
+            }
+          ],
+          "required": [
+            "gate"
+          ],
+          "failFast": true,
+          "expected": {
+            "state": "pending",
+            "head": "h1",
+            "composed": [
+              [
+                1
+              ],
+              [
+                2,
+                3
+              ]
+            ],
+            "conflicts": []
+          }
+        },
+        {
+          "name": "gates settled: they decide (a red non-gate check after a green gate stays green)",
+          "outcome": {
+            "train": "t1",
+            "base_sha": "aaa",
+            "head": "h1",
+            "checks": "dispatched",
+            "units": [
+              {
+                "prs": [
+                  1
+                ],
+                "outcome": "composed",
+                "files": [],
+                "resolved": []
+              },
+              {
+                "prs": [
+                  2,
+                  3
+                ],
+                "outcome": "composed",
+                "files": [],
+                "resolved": []
+              }
+            ],
+            "error": null
+          },
+          "checks": [
+            {
+              "name": "desktop",
+              "status": "completed",
+              "conclusion": "failure"
+            },
+            {
+              "name": "gate",
+              "status": "completed",
+              "conclusion": "success"
+            }
+          ],
+          "required": [
+            "gate"
+          ],
+          "failFast": true,
+          "expected": {
+            "state": "green",
+            "head": "h1",
+            "composed": [
+              [
+                1
+              ],
+              [
+                2,
+                3
+              ]
+            ],
+            "conflicts": []
+          }
+        },
+        {
+          "name": "skipped and neutral are no red",
+          "outcome": {
+            "train": "t1",
+            "base_sha": "aaa",
+            "head": "h1",
+            "checks": "dispatched",
+            "units": [
+              {
+                "prs": [
+                  1
+                ],
+                "outcome": "composed",
+                "files": [],
+                "resolved": []
+              },
+              {
+                "prs": [
+                  2,
+                  3
+                ],
+                "outcome": "composed",
+                "files": [],
+                "resolved": []
+              }
+            ],
+            "error": null
+          },
+          "checks": [
+            {
+              "name": "desktop",
+              "status": "completed",
+              "conclusion": "skipped"
+            },
+            {
+              "name": "android",
+              "status": "completed",
+              "conclusion": "neutral"
+            },
+            {
+              "name": "gate",
+              "status": "in_progress",
+              "conclusion": null
+            }
+          ],
+          "required": [
+            "gate"
+          ],
+          "failFast": true,
+          "expected": {
+            "state": "pending",
+            "head": "h1",
+            "composed": [
+              [
+                1
+              ],
+              [
+                2,
+                3
+              ]
+            ],
+            "conflicts": []
+          }
+        },
+        {
+          "name": "the newest run per name counts (a retried job back in progress)",
+          "outcome": {
+            "train": "t1",
+            "base_sha": "aaa",
+            "head": "h1",
+            "checks": "dispatched",
+            "units": [
+              {
+                "prs": [
+                  1
+                ],
+                "outcome": "composed",
+                "files": [],
+                "resolved": []
+              },
+              {
+                "prs": [
+                  2,
+                  3
+                ],
+                "outcome": "composed",
+                "files": [],
+                "resolved": []
+              }
+            ],
+            "error": null
+          },
+          "checks": [
+            {
+              "name": "desktop",
+              "status": "completed",
+              "conclusion": "failure"
+            },
+            {
+              "name": "desktop",
+              "status": "in_progress",
+              "conclusion": null
+            },
+            {
+              "name": "gate",
+              "status": "queued",
+              "conclusion": null
+            }
+          ],
+          "required": [
+            "gate"
+          ],
+          "failFast": true,
+          "expected": {
+            "state": "pending",
+            "head": "h1",
+            "composed": [
+              [
+                1
+              ],
+              [
+                2,
+                3
+              ]
+            ],
+            "conflicts": []
+          }
+        }
+      ],
+      "suspects": [
+        {
+          "name": "#196: the fixture PR is the one suspect of a red desktop",
+          "failing": [
+            "desktop",
+            "gate"
+          ],
+          "units": [
+            {
+              "prs": [
+                194
+              ],
+              "files": [
+                "apps/web/src/x.ts"
+              ]
+            },
+            {
+              "prs": [
+                196
+              ],
+              "files": [
+                "packages/domain-contract/fixtures/nav-badges.json"
+              ]
+            },
+            {
+              "prs": [
+                210
+              ],
+              "files": [
+                "apps/ede/src/main.rs"
+              ]
+            }
+          ],
+          "expected": [
+            [
+              196
+            ]
+          ]
+        },
+        {
+          "name": "two red checks: the union of their paths",
+          "failing": [
+            "desktop",
+            "web / unit"
+          ],
+          "units": [
+            {
+              "prs": [
+                1
+              ],
+              "files": [
+                "apps/web/a.ts"
+              ]
+            },
+            {
+              "prs": [
+                2
+              ],
+              "files": [
+                "apps/desktop/b.rs"
+              ]
+            },
+            {
+              "prs": [
+                3
+              ],
+              "files": [
+                "docs/c.md"
+              ]
+            }
+          ],
+          "expected": [
+            [
+              1
+            ],
+            [
+              2
+            ]
+          ]
+        },
+        {
+          "name": "a stack unit is suspect as a whole",
+          "failing": [
+            "android"
+          ],
+          "units": [
+            {
+              "prs": [
+                1,
+                2
+              ],
+              "files": [
+                "README.md",
+                "apps/android/x.kt"
+              ]
+            },
+            {
+              "prs": [
+                3
+              ],
+              "files": [
+                "apps/web/y.ts"
+              ]
+            }
+          ],
+          "expected": [
+            [
+              1,
+              2
+            ]
+          ]
+        },
+        {
+          "name": "a red check without paths: no attribution (bisect)",
+          "failing": [
+            "migrations"
+          ],
+          "units": [
+            {
+              "prs": [
+                1
+              ],
+              "files": [
+                "apps/web/a.ts"
+              ]
+            },
+            {
+              "prs": [
+                2
+              ],
+              "files": [
+                "apps/desktop/b.rs"
+              ]
+            }
+          ],
+          "expected": null
+        },
+        {
+          "name": "only the aggregate red: no attribution",
+          "failing": [
+            "gate"
+          ],
+          "units": [
+            {
+              "prs": [
+                1
+              ],
+              "files": [
+                "apps/web/a.ts"
+              ]
+            },
+            {
+              "prs": [
+                2
+              ],
+              "files": [
+                "apps/desktop/b.rs"
+              ]
+            }
+          ],
+          "expected": null
+        },
+        {
+          "name": "every unit touches it: no attribution (bisect)",
+          "failing": [
+            "desktop"
+          ],
+          "units": [
+            {
+              "prs": [
+                1
+              ],
+              "files": [
+                "apps/desktop/a.rs"
+              ]
+            },
+            {
+              "prs": [
+                2
+              ],
+              "files": [
+                "packages/domain-contract/fixtures/x.json"
+              ]
+            }
+          ],
+          "expected": null
+        },
+        {
+          "name": "no unit touches it: no attribution (bisect)",
+          "failing": [
+            "desktop"
+          ],
+          "units": [
+            {
+              "prs": [
+                1
+              ],
+              "files": [
+                "apps/web/a.ts"
+              ]
+            },
+            {
+              "prs": [
+                2
+              ],
+              "files": [
+                "docs/b.md"
+              ]
+            }
+          ],
+          "expected": null
+        }
+      ]
+    },
     "drift": {
       "policy": {
         "aggregates": [
@@ -4487,7 +5649,7 @@
               "apps/desktop/Cargo.lock",
               "shots/ede-*/**"
             ],
-            "command": "bun run shots -- --platform ede --views ede-needs-you,ede-settings,ede-panel-menu --skip-seed"
+            "command": "bun run shots -- --platform ede --views ede-notification-center,ede-settings,ede-panel-menu --skip-seed"
           }
         ]
       },
@@ -4791,13 +5953,13 @@
         "drift": [
           "the eDE goldens"
         ],
-        "command": "bun run shots -- --platform ede --views ede-needs-you,ede-settings,ede-panel-menu --skip-seed",
+        "command": "bun run shots -- --platform ede --views ede-notification-center,ede-settings,ede-panel-menu --skip-seed",
         "culprits": [
           10
         ],
         "attempts": 1
       },
-      "expected": "Auto-merge of #12 failed in the merge train on the eDE goldens only: drift with #10, which landed first and changes them. Merge master, re-record them with `bun run shots -- --platform ede --views ede-needs-you,ede-settings,ede-panel-menu --skip-seed` and push: it re-queues by itself (bounce 1 of 3)."
+      "expected": "Auto-merge of #12 failed in the merge train on the eDE goldens only: drift with #10, which landed first and changes them. Merge master, re-record them with `bun run shots -- --platform ede --views ede-notification-center,ede-settings,ede-panel-menu --skip-seed` and push: it re-queues by itself (bounce 1 of 3)."
     },
     {
       "kind": "drift",
@@ -4807,11 +5969,11 @@
         "drift": [
           "the eDE goldens"
         ],
-        "command": "bun run shots -- --platform ede --views ede-needs-you,ede-settings,ede-panel-menu --skip-seed",
+        "command": "bun run shots -- --platform ede --views ede-notification-center,ede-settings,ede-panel-menu --skip-seed",
         "culprits": [],
         "attempts": 2
       },
-      "expected": "Auto-merge of #12 failed in the merge train on the eDE goldens only: drift with what landed on master since this branch. Merge master, re-record them with `bun run shots -- --platform ede --views ede-needs-you,ede-settings,ede-panel-menu --skip-seed` and push: it re-queues by itself (bounce 2 of 3)."
+      "expected": "Auto-merge of #12 failed in the merge train on the eDE goldens only: drift with what landed on master since this branch. Merge master, re-record them with `bun run shots -- --platform ede --views ede-notification-center,ede-settings,ede-panel-menu --skip-seed` and push: it re-queues by itself (bounce 2 of 3)."
     }
   ],
   "mergeNowRules": {

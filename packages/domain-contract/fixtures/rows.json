@@ -114,6 +114,8 @@
         "name": {"type": "varchar(255)", "nullable": false},
         "slug": {"type": "varchar(255)", "nullable": false},
         "prefix": {"type": "varchar(4)", "nullable": false},
+        "previous_slugs": {"type": "text[]", "nullable": false},
+        "previous_prefixes": {"type": "text[]", "nullable": false},
         "color": {"type": "varchar(7)", "nullable": false},
         "icon": {"type": "text", "nullable": true},
         "repository_id": {"type": "uuid", "nullable": true},

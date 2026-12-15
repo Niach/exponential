@@ -48,6 +48,7 @@ pub(crate) fn team_image_refusal(content_type: &str, len: usize) -> Option<Strin
 struct Snapshot {
     team_id: String,
     name: String,
+    slug: String,
 }
 
 // EXP-1025: the team prompt editor's copy — byte-identical to the web
@@ -476,6 +477,12 @@ pub struct GeneralPane {
     zone_busy: bool,
     /// #EXP-1645: a team image upload or remove is out (row disabled).
     image_busy: bool,
+    /// #EXP-2767 (renames.json FORM): the URL row's text once typed into
+    /// (`None` = it follows the name's suggestion), its inline error, and a
+    /// slug write out.
+    slug_text: Option<String>,
+    slug_error: Option<String>,
+    slug_saving: bool,
     binding: Entity<Binding<Value>>,
     view: Entity<SurfaceView>,
     /// The bench's state (headless has no team, membership or server).
@@ -542,6 +549,9 @@ impl GeneralPane {
             merge_busy: false,
             zone_busy: false,
             image_busy: false,
+            slug_text: None,
+            slug_error: None,
+            slug_saving: false,
             binding,
             view,
             #[cfg(test)]
@@ -585,7 +595,7 @@ impl GeneralPane {
             }
         }
         if let Some(team) = &shot.team {
-            self.snapshot = Some(Snapshot { team_id: team.id.clone(), name: team.name.clone() });
+            self.snapshot = Some(Snapshot { team_id: team.id.clone(), name: team.name.clone(), slug: team.slug.clone().unwrap_or_default() });
             self.name = shot.name_draft.clone().unwrap_or_else(|| team.name.clone());
             self.prompt.team_id = Some(team.id.clone());
         }
@@ -617,11 +627,16 @@ impl GeneralPane {
         let snapshot = Snapshot {
             team_id: team.id.clone(),
             name: team.name.clone(),
+            slug: team.slug.clone().unwrap_or_default(),
         };
         if self.snapshot.as_ref() == Some(&snapshot) {
             return;
         }
         self.name = snapshot.name.clone();
+        if self.snapshot.as_ref().map(|held| (&held.team_id, &held.slug)) != Some((&snapshot.team_id, &snapshot.slug)) {
+            self.slug_text = None;
+            self.slug_error = None;
+        }
         let team_changed = self.snapshot.as_ref().map(|held| &held.team_id) != Some(&snapshot.team_id);
         self.snapshot = Some(snapshot);
         if team_changed {
@@ -833,6 +848,15 @@ impl GeneralPane {
                 }
                 cx.notify();
             }
+            "slug" => {
+                let value = value.to_lowercase();
+                self.slug_text = Some(value.clone());
+                self.slug_error = None;
+                if commit {
+                    self.save_slug(value, cx);
+                }
+                cx.notify();
+            }
             "prompt" => {
                 self.prompt.text = value;
                 if commit {
@@ -873,6 +897,64 @@ impl GeneralPane {
         }
     }
 
+    /// The URL row's draft (renames.json `slugDraft`).
+    fn slug_draft(&self) -> String {
+        let Some(snapshot) = &self.snapshot else { return String::new() };
+        domain::renames::slug_draft(&snapshot.name, &snapshot.slug, &self.name, self.slug_text.as_deref().unwrap_or(&snapshot.slug), self.slug_text.is_some())
+    }
+
+    /// #EXP-2767: `teams.update({slug})`; an invalid slug or a CONFLICT is
+    /// the inline error, any other failure toasts.
+    fn save_slug(&mut self, slug: String, cx: &mut gpui::Context<Self>) {
+        let Some(snapshot) = self.snapshot.clone() else { return };
+        if slug == snapshot.slug {
+            self.slug_text = None;
+            self.slug_error = None;
+            cx.notify();
+            return;
+        }
+        let copy = domain::renames::copy();
+        if !domain::renames::valid_slug(&slug) {
+            self.slug_text = Some(slug);
+            self.slug_error = Some(copy.slug_invalid.clone());
+            cx.notify();
+            return;
+        }
+        let Some(trpc) = crate::queries::trpc_client(cx) else {
+            crate::action_error::failed_action("save", "the team URL", None, cx);
+            return;
+        };
+        self.slug_saving = true;
+        cx.notify();
+        let sent = slug.clone();
+        cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_executor()
+                .spawn(async move {
+                    let mut input = api::teams::TeamsUpdateInput::new(snapshot.team_id);
+                    input.slug = Some(sent);
+                    api::teams::teams_update(&trpc, &input)
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                this.slug_saving = false;
+                match result {
+                    Ok(_) => {
+                        this.slug_text = None;
+                        this.slug_error = None;
+                    }
+                    Err(api::ApiError::Http { status: 409, .. }) => {
+                        this.slug_text = Some(slug);
+                        this.slug_error = Some(domain::renames::copy().slug_taken.clone());
+                    }
+                    Err(err) => crate::action_error::failed_action_err("save", "the team URL", &err, cx),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
     fn dirty(&self) -> bool {
         let Some(snapshot) = &self.snapshot else {
             return false;
@@ -900,6 +982,9 @@ impl GeneralPane {
         };
         let mut input = api::teams::TeamsUpdateInput::new(snapshot.team_id.clone());
         input.name = Some(name);
+        // #EXP-2767: the URL row's draft follows the name it was saved with.
+        let next_slug = self.slug_draft();
+        let follow = self.slug_text.is_none() && next_slug != snapshot.slug;
 
         self.saving = true;
         cx.notify();
@@ -926,6 +1011,9 @@ impl GeneralPane {
                 }
                 // Success needs no action: the Electric echo resyncs the
                 // snapshot, which clears `dirty`.
+                else if follow {
+                    this.save_slug(next_slug, cx);
+                }
                 cx.notify();
             });
         })
@@ -1245,6 +1333,9 @@ impl GeneralPane {
             "owner": owner,
             "member": !owner,
             "name": self.shown_name(),
+            "slug": self.slug_draft(),
+            "slugError": self.slug_error.clone().unwrap_or_default(),
+            "hasSlugError": self.slug_error.is_some(),
                         "hasCaption": caption.is_some(),
             "caption": caption.unwrap_or_default(),
             "image": {"has": image.is_some(), "none": image.is_none(), "src": image.unwrap_or_default(), "disabled": !owner || self.image_busy},
@@ -1463,6 +1554,8 @@ fn select_row(ink: &Ink, id: &str, label: &str, searchable: bool, action: &str) 
 fn general(ink: &Ink, chrome: &Chrome) -> Value {
     let rows = ink.group("general_group", vec![
         name_row(ink),
+        ink.divider("slug_divider", json!(true)),
+        slug_row(ink),
         ink.divider("image_divider", json!(true)),
         image_row(ink, chrome),
         ink.divider("zone_divider", json!(true)),
@@ -1470,7 +1563,18 @@ fn general(ink: &Ink, chrome: &Chrome) -> Value {
     ]);
     let mut merge = ink.group("merge_group", vec![select_row(ink, "merge", &domain::merge_train::MERGE_TRAIN.copy.settings.label, false, "merge")]);
     merge["visible"] = path("/pane/owner");
-    column("general", ink.r(0.5), json!(true), vec![ink.band("general_band", "General", None), rows, merge])
+    let error = json!({"id": "slug_error", "component": "Text", "visible": path("/pane/hasSlugError"), "props": {"text": path("/pane/slugError")},
+        "style": {"fontSize": crate::action_error::FIELD_ERROR_PX, "lineHeight": 20, "color": chrome.danger}});
+    column("general", ink.r(0.5), json!(true), vec![ink.band("general_band", "General", None), rows, error, merge])
+}
+
+/// #EXP-2767 (renames.json): the URL row under Name, label left, value
+/// right, saved on blur / Enter; a member's is disabled.
+fn slug_row(ink: &Ink) -> Value {
+    let copy = domain::renames::copy();
+    let _ = ink;
+    json!({"id": "slug", "component": "Input", "props": {"variant": "row", "label": copy.slug_label, "name": "slug", "value": path("/pane/slug"), "disabled": path("/pane/member")},
+        "style": {"flexGrow": 1, "minWidth": 0}})
 }
 
 /// EXP-1025: the team prompt section (owners only): the band with the

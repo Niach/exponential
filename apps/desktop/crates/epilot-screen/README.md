@@ -87,7 +87,8 @@ are work displays NOW (evenly picked across the range), each a `{at} · {app} �
 | --- | --- | --- |
 | macOS | **Screen Recording** (ScreenCaptureKit) | `start` answers `Err` |
 | Linux X11 | `portal` on: the ScreenCast portal asks once (restore token kept in the data dir); off: a `DISPLAY` | `start` answers `Err` |
-| Linux Wayland / no display | not available (no window list, so the denylist cannot hold) | `available()` is `false` |
+| Linux on Exponential Desktop (Wayland) | its ScreenCast portal asks once; the window list comes from the control socket | `start` answers `Err` |
+| Linux, other Wayland / no display | not available (no window list, so the denylist cannot hold) | `available()` is `false` |
 | Windows | nothing up front | — |
 
 ## Exponential couplings

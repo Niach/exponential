@@ -1,8 +1,8 @@
 // EXP-1709 (merge-train.json): the worker's pure half on top of the
 // contract's reference (`@exp/domain-contract/merge-train`): units from the
 // repo's live PRs, the opener-subtree readiness input, and the run sequence
-// a verdict leads to (re-run once, then bisect by units, halves in order on
-// the base as it is then). `trainRun` in the contract is the oracle the
+// a verdict leads to (bisect by units, or #EXP-2787 the rest before the
+// suspects, in order on the base as it is then). `trainRun` in the contract is the oracle the
 // tests replay this sequence against.
 import { subtreeHolders, type HolderSession, type TrainVerdict } from "@exp/domain-contract/merge-train"
 
@@ -57,27 +57,32 @@ export function subtreeIdle(
   openerId: string | null,
   head: string | null,
   sessions: readonly PlanSession[],
-  closeWatchers: readonly string[] = []
+  closeWatchers: readonly string[] = [],
+  prBases: Readonly<Record<string, string>> = {}
 ): boolean {
-  return subtreeWorking(openerId, head, sessions, closeWatchers).length === 0
+  return subtreeWorking(openerId, head, sessions, closeWatchers, prBases).length === 0
 }
 
 /** #FEED-348: the sessions of the opener's subtree that hold its PR (the
  *  opener while it works, a working descendant feeding `head`; option C:
  *  `holders`), opener first, then by depth: what `session` waits on.
  *  #FEED-388: `closeWatchers` (waiting on this PR's close, e.g. parked by
- *  their own End) never hold it. */
+ *  their own End) never hold it. #FEED-400: `prBases` (the repo's other
+ *  live PRs, head → base): a descendant delivering through its own PR into
+ *  a base that does not feed `head` never holds it. */
 export function subtreeWorking<T extends PlanSession>(
   openerId: string | null,
   head: string | null,
   sessions: readonly T[],
-  closeWatchers: readonly string[] = []
+  closeWatchers: readonly string[] = [],
+  prBases: Readonly<Record<string, string>> = {}
 ): T[] {
-  return subtreeHolders({ openerId, head, sessions, closeWatchers })
+  return subtreeHolders({ openerId, head, sessions, closeWatchers, prBases })
 }
 
 /** One run as the worker keeps it: units of PR keys (ids in the worker,
- *  numbers in the replay), `attempt` 1 = already re-run, `bisect` = a half,
+ *  numbers in the replay), `attempt` 1 = a follow-up run, `bisect` = a half
+ *  or an isolation run (#EXP-2787),
  *  `pending` = the halves still to test after it. */
 export interface PlanRun<K> {
   units: K[][]
@@ -102,13 +107,18 @@ function popPending<K>(pending: K[][][]): PlanRun<K> | null {
 
 /** What a settled verdict of `run` leads to. `unitOf` maps the verdict's
  *  PR-number units back to the run's units. A pending verdict decides
- *  nothing (null). */
+ *  nothing (null). #EXP-2787: a red run never runs its units as the same
+ *  composition again (its same-head retry, `pipeline.retry`, came before);
+ *  `suspects` (`trainSuspects`, mapped to the run's units) = the units its
+ *  red checks point at: some but not all of them = the rest run first, then
+ *  the suspects; else it bisects. */
 export function decideRun<K>(
   run: PlanRun<K>,
   verdict: Pick<TrainVerdict, `state` | `composed` | `conflicts`>,
   unitOf: (numbers: number[]) => K[] | null,
   /** #EXP-2580 (merge-train.json `pipeline.drift`): red on drift alone. */
-  drift = false
+  drift = false,
+  suspects: readonly K[][] | null = null
 ): RunDecision<K> | null {
   const empty: RunDecision<K> = { land: [], conflicts: [], failing: [], requeue: [], next: null }
   if (verdict.state === `pending`) return null
@@ -132,10 +142,13 @@ export function decideRun<K>(
     return { ...empty, conflicts, next: { units: [composed[0]!], attempt: 1, bisect: true, pending: [...composed.slice(1).map((u) => [u]), ...run.pending] } }
   }
   if (drift) return { ...empty, conflicts, failing: composed, next: popPending(run.pending) }
-  if (!run.bisect && run.attempt === 0) {
-    return { ...empty, conflicts, next: { units: composed, attempt: 1, bisect: false, pending: run.pending } }
-  }
   if (composed.length === 1) return { ...empty, conflicts, failing: composed, next: popPending(run.pending) }
+  const same = (a: readonly K[], b: readonly K[]) => a.length === b.length && a.every((key, i) => key === b[i])
+  const suspect = suspects ? composed.filter((unit) => suspects.some((s) => same(s, unit))) : []
+  if (suspect.length > 0 && suspect.length < composed.length) {
+    const rest = composed.filter((unit) => !suspect.includes(unit))
+    return { ...empty, conflicts, next: { units: rest, attempt: 1, bisect: true, pending: [suspect, ...run.pending] } }
+  }
   const half = Math.ceil(composed.length / 2)
   return {
     ...empty,

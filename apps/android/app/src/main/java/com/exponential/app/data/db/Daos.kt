@@ -8,10 +8,11 @@ import androidx.room.RoomDatabase
 import androidx.room.Transaction
 import com.exponential.app.data.sealed.SealedContent
 import com.exponential.app.data.sealed.SealedKeys
+import com.exponential.app.data.sealed.TreeKeys
 import com.exponential.app.domain.SessionTree
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 
@@ -493,8 +494,17 @@ abstract class SessionDao(private val db: RoomDatabase) {
     @Query("SELECT * FROM sessions WHERE id IN (:ids)")
     abstract suspend fun pageByIds(ids: List<String>): List<SessionEntity>
 
+    // #ERR-53 (ANDROID-45): opened PAGE BY PAGE and canonicalized as opened
+    // rows. Opening the whole read afterwards ([openedSessions]) kept the
+    // synced copy of every sealed digest beside the opened one (the combine
+    // with the keys holds its latest input), and the raw rows' reuse died
+    // with them (nothing else held them): a sealed account re-read and kept
+    // its whole table twice, the chat-open OOM of 0.14.180.
+    private val canonicalAll = CanonicalRows<SessionEntity> { it.id }
     private val sharedAll by lazy {
-        db.pagedTableRows<SessionEntity>("sessions", { it.id }, { allIds() }) { pageByIds(it) }.openedSessions().sharedRead()
+        SealedKeys.keys.flatMapLatest { keys ->
+            db.pagedTableRows("sessions", canonicalAll, { allIds() }) { ids -> pageByIds(ids).map { SealedContent.session(it, keys) } }
+        }.flowOn(Dispatchers.Default).sharedRead()
     }
     fun observeAll(): Flow<List<SessionEntity>> = sharedAll
 
@@ -850,14 +860,25 @@ private const val TITLE_ROW = "(card IS NULL OR card = 'null') AND (author_kind 
 // EXP-1459 (sealed-content.json): the screens read OPENED rows; Room keeps
 // them as synced. Re-emits when this install gains a tree key; off the main
 // thread (the first open loads the eNet library).
+// #ERR-53 (ANDROID-45): per key set, the query re-runs (a key change is
+// rare) instead of a `combine` with the keys, which kept the latest SYNCED
+// rows of every such reader beside the opened ones: a second copy of every
+// sealed digest and message body in the window, for as long as it was read.
 private fun Flow<List<MessageEntity>>.openedMessages(): Flow<List<MessageEntity>> =
-    combine(this, SealedKeys.keys) { rows, keys -> rows.map { SealedContent.message(it, keys) } }.flowOn(Dispatchers.Default)
+    openedWith { rows, keys -> rows.map { SealedContent.message(it, keys) } }
 
 private fun Flow<List<SessionEntity>>.openedSessions(): Flow<List<SessionEntity>> =
-    combine(this, SealedKeys.keys) { rows, keys -> rows.map { SealedContent.session(it, keys) } }.flowOn(Dispatchers.Default)
+    openedWith { rows, keys -> rows.map { SealedContent.session(it, keys) } }
 
 private fun Flow<SessionEntity?>.openedSession(): Flow<SessionEntity?> =
-    combine(this, SealedKeys.keys) { row, keys -> row?.let { SealedContent.session(it, keys) } }.flowOn(Dispatchers.Default)
+    openedWith { row, keys -> row?.let { SealedContent.session(it, keys) } }
+
+/** The synced value [open]ed with each key set of [keys]; the synced value
+ *  is dropped once opened (never kept beside it: #ERR-53). */
+internal fun <T> Flow<T>.openedWith(
+    keys: Flow<TreeKeys> = SealedKeys.keys,
+    open: (T, TreeKeys) -> T,
+): Flow<T> = keys.flatMapLatest { held -> this@openedWith.map { open(it, held) } }.flowOn(Dispatchers.Default)
 
 // NEW-2: the team agents (definitions), rail order.
 @Dao
@@ -1549,6 +1570,10 @@ interface RepositoryDao {
 interface DesignSystemDao {
     @Query("SELECT * FROM design_systems WHERE team_id = :teamId")
     fun observeByTeam(teamId: String): Flow<List<DesignSystemEntity>>
+
+    /** #EXP-2773: every team's systems (the Teams tab's items). */
+    @Query("SELECT * FROM design_systems")
+    fun observeAll(): Flow<List<DesignSystemEntity>>
 
     @Query("SELECT * FROM design_systems WHERE id = :id LIMIT 1")
     fun observeById(id: String): Flow<DesignSystemEntity?>

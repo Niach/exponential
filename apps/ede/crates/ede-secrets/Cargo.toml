@@ -1,0 +1,27 @@
+[package]
+name = "ede-secrets"
+description = "Exponential Desktop's secrets (#EDE-316): the neutral adapter interface every backend answers through (KeePassXC, GnuPG, SSH agents, the keyring) and the sync keeper for KeePass files shared through Syncthing (conflict copies found, backed up, merged by a tool behind a trait). A library only: no binary, no service, nothing enabled"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+serde.workspace = true
+serde_json = "1"
+# The backup's verification (already in this graph through smithay's deps).
+sha2 = "0.10"
+# A value's bytes are zeroed when it drops (already in this graph).
+zeroize = "1"
+# The KeePassXC adapter (`keepassxc` feature): NaCl `crypto_box` (X25519,
+# XSalsa20-Poly1305) as KeePassXC's browser protocol seals it, pure Rust;
+# base64 as the protocol carries keys, nonces and sealed messages.
+crypto_box = { version = "0.9", optional = true }
+base64 = { version = "0.22", optional = true }
+
+[features]
+default = ["keepassxc"]
+keepassxc = ["dep:crypto_box", "dep:base64", "serde_json/raw_value"]
+
+[dev-dependencies]
+tempfile = "3"

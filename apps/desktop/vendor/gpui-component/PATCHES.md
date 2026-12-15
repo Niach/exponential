@@ -72,3 +72,9 @@ upstream carries them).
 - Packaging only: dropped `tests/` (and the manifest's `[[test]]` entry that
   pointed into it), `Cargo.lock`, `Cargo.toml.orig`, `.cargo_vcs_info.json`.
   No other source is modified.
+- #EDE-302, a per-field caret colour: `Input::caret_color(Hsla)` and
+  `Textarea::caret_color(Hsla)` (`src/input/input.rs`, `src/input/textarea.rs`)
+  draw the caret in that colour instead of `theme.caret`. eUI's gpui renderer
+  passes the field's text ink (the web's `caret-color: currentColor`): a host
+  that never installs a dark `Theme` (eDE's shell) drew the stock light
+  theme's near-black caret on its dark fields, where it could not be seen.

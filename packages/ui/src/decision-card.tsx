@@ -341,6 +341,7 @@ export interface DecisionHandlers {
 
 const FoldIcon = conceptIcon(`ui-chevron-down`)
 const OpenFullIcon = conceptIcon(`ui-fullscreen`)
+const OpenChatIcon = conceptIcon(`action-chat`)
 const AnsweredIcon = conceptIcon(`ui-check`)
 const UnansweredIcon = conceptIcon(`ui-minus`)
 const ChevronDownIcon = conceptIcon(`ui-chevron-down`)
@@ -782,14 +783,17 @@ export function DecisionFooterBar({
   row,
   busy,
   onDismiss,
+  list = false,
 }: {
   decision: ReturnType<typeof useDecision>
   row: DecisionRow
   busy: boolean
   onDismiss?: () => void
+  /** #EXP-2779: a plan in THE Needs you list dismisses from its first step. */
+  list?: boolean
 }) {
   const { steps, step, setStep, interactive, approveIssue, decide, answer, decided } = decision
-  const footer = decisionFooter(row.type, step, steps.length)
+  const footer = decisionFooter(row.type, step, steps.length, list)
   const fresh = PLAN_OPTIONS.find((o) => o.key === `approve-fresh`)
   const primaryBlocked = approveIssue !== null || busy || !interactive
   const approveButton = (
@@ -865,7 +869,7 @@ export function DecisionFooterBar({
       </div>
       {/* Phones: Review's row needs the room; the counter still says where. */}
       {steps.length > 1 ? (
-        <div className={cn(`flex shrink-0 justify-center`, footer.secondary && `max-sm:hidden`)}>
+        <div className={cn(`flex shrink-0 justify-center`, decisionFooter(row.type, step, steps.length).secondary && `max-sm:hidden`)}>
           <DecisionDots steps={steps} step={step} onStep={setStep} />
         </div>
       ) : null}
@@ -906,6 +910,82 @@ function useSwipe(decision: ReturnType<typeof useDecision>) {
   }
 }
 
+/** #EXP-2779: the card as one entry of THE Needs you list (decision-card.json
+ *  IN THE NEEDS YOU LIST): its age, its team's mark, a question's way to the
+ *  chat that asked. */
+export interface DecisionListEntry {
+  age: string
+  lead?: ReactNode
+  onOpenChat?: () => void
+}
+
+/** THE card's header: the caption row (counter, corner buttons) and the headline. */
+export function DecisionCardHeader({
+  kind,
+  title,
+  sessionName = null,
+  counter = null,
+  list,
+  renderText,
+  onOpenFull,
+  onFold,
+}: {
+  kind: DecisionRow[`type`]
+  title: string
+  sessionName?: string | null
+  counter?: string | null
+  list?: DecisionListEntry
+  renderText: (text: string) => ReactNode
+  onOpenFull?: () => void
+  onFold?: () => void
+}) {
+  const headline = decisionHeadline(kind, title, false)
+  const caption = [list ? null : DECISION_CARD_COPY.needsYou, kind === `plan` ? DECISION_CARD_COPY.plan : DECISION_CARD_COPY.question, sessionName]
+    .filter(Boolean)
+    .join(DECISION_CARD_COPY.separator)
+  const { headerGap } = DECISION_CARD_LAYOUT
+  return (
+    <header className="flex flex-col" style={{ gap: 2 }}>
+      <div className="flex items-center" style={{ gap: headerGap }}>
+        {list?.lead ?? <DecisionDot />}
+        <span className="flex min-w-0 flex-1 text-xs text-muted-foreground">
+          <span className="truncate">{caption}</span>
+          {list && <span className="shrink-0 whitespace-pre">{`${DECISION_CARD_COPY.separator}${list.age}`}</span>}
+        </span>
+        {counter && (
+          <span data-testid={DECISION_CARD_TEST_IDS.counter} className="shrink-0 text-xs text-muted-foreground tabular-nums">
+            {counter}
+          </span>
+        )}
+        {kind === `question` && list?.onOpenChat && (
+          <Button type="button" variant="ghost" size="icon-xs" aria-label={DECISION_CARD_COPY.openChat} data-testid={DECISION_CARD_TEST_IDS.openChat} onClick={list.onOpenChat}>
+            <OpenChatIcon className="size-3.5 text-muted-foreground" />
+          </Button>
+        )}
+        {kind === `plan` && onOpenFull && (
+          <Button type="button" variant="ghost" size="icon-xs" aria-label={DECISION_CARD_COPY.openFull} data-testid={DECISION_CARD_TEST_IDS.openFull} onClick={onOpenFull}>
+            <OpenFullIcon className="size-3.5 text-muted-foreground" />
+          </Button>
+        )}
+        {onFold && (
+          <Button type="button" variant="ghost" size="icon-xs" aria-label={DECISION_CARD_COPY.fold} data-testid={DECISION_CARD_TEST_IDS.fold} onClick={onFold}>
+            <FoldIcon className="size-3.5 text-muted-foreground" />
+          </Button>
+        )}
+      </div>
+      {/* #EXP-2326: the whole title, wrapped (a question as markdown),
+          scrolling inside its cap so the options below stay in view. */}
+      <div
+        data-slot="decision-card-headline"
+        className={cn(`min-h-0 overflow-y-auto overscroll-contain text-sm break-words [overflow-wrap:anywhere]`, !headline.markdown && `font-semibold`)}
+        style={{ maxHeight: headline.maxHeight ?? undefined }}
+      >
+        {headline.markdown ? renderText(headline.text) : headline.text}
+      </div>
+    </header>
+  )
+}
+
 /** THE decision card (unfolded): header, the step, the footer. */
 export function DecisionCard({
   row,
@@ -918,6 +998,7 @@ export function DecisionCard({
   onDismiss,
   onOpenFull,
   onFold,
+  list,
   initialDraft,
   className,
 }: {
@@ -926,6 +1007,7 @@ export function DecisionCard({
   initialDraft?: Partial<DecisionDraft>
   /** A child session's ask names its session. */
   sessionName?: string | null
+  list?: DecisionListEntry
   renderText: (text: string) => ReactNode
   attachmentSrc: (attachmentId: string) => string
   busy?: boolean
@@ -939,14 +1021,9 @@ export function DecisionCard({
   })
   const decision = useDecision(row, busy, { onDecide, onAnswer, onDismiss })
   const title = decisionTitle(row, decision.pages)
-  const headline = decisionHeadline(row.type, decisionFullTitle(row, decision.pages), false)
-  const counter = decisionCounter(decision.step, decision.steps.length)
   const keys = useStepKeys(true, decision)
   const swipe = useSwipe(decision)
-  const caption = [DECISION_CARD_COPY.needsYou, row.type === `plan` ? DECISION_CARD_COPY.plan : DECISION_CARD_COPY.question, sessionName]
-    .filter(Boolean)
-    .join(DECISION_CARD_COPY.separator)
-  const { radius, padding, gap, headerGap, maxBodyFraction } = DECISION_CARD_LAYOUT
+  const { radius, padding, gap, maxBodyFraction } = DECISION_CARD_LAYOUT
   const drop = useDecisionDrop(decision)
   return (
     <section
@@ -966,43 +1043,23 @@ export function DecisionCard({
       )}
       style={{ borderRadius: radius, padding, gap }}
     >
-      <header className="flex flex-col" style={{ gap: 2 }}>
-        <div className="flex items-center" style={{ gap: headerGap }}>
-          <DecisionDot />
-          <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{caption}</span>
-          {counter && (
-            <span data-testid={DECISION_CARD_TEST_IDS.counter} className="shrink-0 text-xs text-muted-foreground tabular-nums">
-              {counter}
-            </span>
-          )}
-          {row.type === `plan` && onOpenFull && (
-            <Button type="button" variant="ghost" size="icon-xs" aria-label={DECISION_CARD_COPY.openFull} data-testid={DECISION_CARD_TEST_IDS.openFull} onClick={onOpenFull}>
-              <OpenFullIcon className="size-3.5 text-muted-foreground" />
-            </Button>
-          )}
-          {onFold && (
-            <Button type="button" variant="ghost" size="icon-xs" aria-label={DECISION_CARD_COPY.fold} data-testid={DECISION_CARD_TEST_IDS.fold} onClick={onFold}>
-              <FoldIcon className="size-3.5 text-muted-foreground" />
-            </Button>
-          )}
-        </div>
-        {/* #EXP-2326: the whole title, wrapped (a question as markdown),
-            scrolling inside its cap so the options below stay in view. */}
-        <div
-          data-slot="decision-card-headline"
-          className={cn(`min-h-0 overflow-y-auto overscroll-contain text-sm break-words [overflow-wrap:anywhere]`, !headline.markdown && `font-semibold`)}
-          style={{ maxHeight: headline.maxHeight ?? undefined }}
-        >
-          {headline.markdown ? renderText(headline.text) : headline.text}
-        </div>
-      </header>
-      <div className="min-h-0 overflow-y-auto overscroll-contain" style={{ maxHeight: `${maxBodyFraction * 100}vh` }} {...swipe}>
+      <DecisionCardHeader
+        kind={row.type}
+        title={decisionFullTitle(row, decision.pages)}
+        sessionName={sessionName}
+        counter={decisionCounter(decision.step, decision.steps.length)}
+        list={list}
+        renderText={renderText}
+        onOpenFull={onOpenFull}
+        onFold={onFold}
+      />
+      <div className={cn(`min-h-0 overflow-y-auto`, !list && `overscroll-contain`)} style={{ maxHeight: `${maxBodyFraction * 100}vh` }} {...swipe}>
         <DecisionAnnotateHost decision={decision}>
           <DecisionStepBody decision={decision} row={row} renderText={renderText} attachmentSrc={attachmentSrc} hideTitle={title} />
         </DecisionAnnotateHost>
       </div>
       <DecisionStrip decision={decision} busy={busy} />
-      <DecisionFooterBar decision={decision} row={row} busy={busy} onDismiss={onDismiss} />
+      <DecisionFooterBar decision={decision} row={row} busy={busy} onDismiss={onDismiss} list={list !== undefined} />
     </section>
   )
 }

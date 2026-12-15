@@ -244,7 +244,80 @@
           "apps/desktop/Cargo.lock",
           "shots/ede-*/**"
         ],
-        "command": "bun run shots -- --platform ede --views ede-needs-you,ede-settings,ede-panel-menu --skip-seed"
+        "command": "bun run shots -- --platform ede --views ede-notification-center,ede-settings,ede-panel-menu --skip-seed"
+      }
+    ]
+  },
+  "failFast": {
+    "aggregates": [
+      "gate"
+    ],
+    "ignore": [
+      "ecode *"
+    ],
+    "checks": [
+      {
+        "check": "desktop*",
+        "paths": [
+          "apps/desktop/**",
+          "samples/apps/photobook**",
+          "samples/apps/erechner/**",
+          "samples/apps/v7/**",
+          "samples/apps/*.app.json",
+          "packages/domain-contract/**",
+          "packages/ecode/**",
+          "packages/ecore/**",
+          "packages/eengine/**",
+          "packages/emcp/**",
+          "packages/etalk/**",
+          "packages/exponential-ui/**",
+          "packages/icons/**",
+          "packages/design-tokens/**",
+          "packages/emoji/**",
+          "packages/electric-protocol/**",
+          "packages/uicore/**",
+          "packages/ui/exponential-ui/**",
+          ".github/actions/cargo-fetch/**",
+          ".github/workflows/test.yml"
+        ]
+      },
+      {
+        "check": "android",
+        "paths": [
+          "apps/android/**",
+          "packages/domain-contract/**",
+          "packages/ecode/**",
+          "packages/ecore/**",
+          "packages/etalk/**",
+          "packages/eengine/**",
+          "packages/emcp/**",
+          "packages/exponential-ui-compose/**",
+          "packages/icons/**",
+          "packages/design-tokens/**",
+          "packages/emoji/**",
+          "packages/exponential-ui/fixtures/**",
+          "packages/exponential-ui/samples/**",
+          "packages/ui/exponential-ui/extension.json",
+          "samples/apps/**",
+          "apps/desktop/crates/exponential-net-ffi/**",
+          "apps/desktop/crates/enet-core/**",
+          "apps/desktop/crates/exponential-ui-ffi/**",
+          "apps/desktop/crates/eui-core/**",
+          "apps/desktop/crates/eui-motion/**",
+          "apps/desktop/crates/eengine/**",
+          "apps/desktop/crates/eengine-core/**",
+          "apps/desktop/crates/eengine-express/**",
+          "apps/desktop/crates/eengine-ffi/**",
+          "apps/desktop/crates/chat-store/**",
+          "apps/desktop/crates/chat-store-ffi/**",
+          "apps/desktop/crates/exponential-mobile-ffi/**",
+          "apps/desktop/crates/domain/**",
+          "apps/desktop/crates/domain-ffi/**",
+          "apps/desktop/crates/uicore-model/**",
+          "apps/desktop/vendor/iroh/**",
+          "apps/desktop/Cargo.lock",
+          ".github/workflows/test.yml"
+        ]
       }
     ]
   }

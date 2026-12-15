@@ -10,9 +10,15 @@
 //!
 //! With `pointer: true` the element takes the pointer: a press fires
 //! `press {x, y}`, a move `move {x, y}` (at most once per frame: a move
-//! inside the frame step is held and the LAST one fires at the step), and
-//! leaving fires `leave`; x/y in drawing units (`canvas::to_drawing`: the
-//! fit inverted, two decimals, never clamped). Without it the drawing is
+//! inside the frame step is held and the LAST one fires at the step), the
+//! button going up `release {x, y}` and leaving fires `leave`; x/y in
+//! drawing units (`canvas::to_drawing`: the
+//! fit inverted, two decimals, never clamped). A press on the Canvas holds
+//! the pointer (a drag): while the left button is down `move` keeps firing
+//! outside the box and `leave` waits; `release` fires wherever the button
+//! goes up (the held move first), then `leave` if it went up outside. A
+//! button going up over the Canvas fires `release` without a press too.
+//! Without it the drawing is
 //! inert like an image (the core drops the events too). A Canvas is never a
 //! tab stop and has no button role (`state.rs`).
 
@@ -28,7 +34,7 @@ use eui_motion::canvas::{fit_matrix, Fit};
 use eui_motion::display::TextFont;
 use eui_motion::{DisplayList, Op};
 use gpui::{
-    point, px, AnyElement, App, Bounds, ContentMask, Context, Corners, Element, ElementId, Font, FontWeight, GlobalElementId, Hitbox, HitboxBehavior, InspectorElementId, IntoElement, LayoutId, MouseButton, MouseDownEvent, MouseMoveEvent, Pixels, RenderImage, SharedString, Style, TextRun, WeakEntity, Window,
+    point, px, AnyElement, App, Bounds, ContentMask, Context, Corners, Element, ElementId, Font, FontWeight, GlobalElementId, Hitbox, HitboxBehavior, InspectorElementId, IntoElement, LayoutId, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, RenderImage, SharedString, Style, TextRun, WeakEntity, Window,
 };
 use serde_json::{json, Value};
 
@@ -56,11 +62,13 @@ pub(crate) struct CanvasLeaf {
     /// A move inside the frame step, fired at the step (the last wins).
     queued: Option<[f64; 2]>,
     armed: bool,
+    /// A press on the Canvas holds the pointer until the button goes up.
+    dragging: bool,
 }
 
 impl CanvasLeaf {
     fn new() -> Self {
-        Self { key: 0, slots_key: 0, player: None, error: None, image: None, rasters: 0, placed: Vec::new(), hovered: false, last_move: None, queued: None, armed: false }
+        Self { key: 0, slots_key: 0, player: None, error: None, image: None, rasters: 0, placed: Vec::new(), hovered: false, last_move: None, queued: None, armed: false, dragging: false }
     }
 }
 
@@ -81,6 +89,7 @@ pub(crate) struct TextFonts {
 pub(crate) enum CanvasPointer {
     Press([f64; 2]),
     Move([f64; 2]),
+    Release([f64; 2]),
     Leave,
 }
 
@@ -231,13 +240,29 @@ impl SurfaceView {
 
     /// The pointer over Canvas `id` (drawing units): `press` fires at once,
     /// `move` at most once per frame step (the last held move fires at the
-    /// step), `leave` once when the pointer goes.
+    /// step), `release` when the button goes up (the held move first), `leave`
+    /// once when the pointer goes.
     pub(crate) fn canvas_pointer(&mut self, id: &str, ev: CanvasPointer, cx: &mut Context<Self>) {
         let Some(leaf) = self.canvas_leaves.borrow().get(id).cloned() else { return };
         let Some(index) = self.cache.index_of(id) else { return };
         let xy = |p: [f64; 2]| Some(json!({"x": p[0], "y": p[1]}));
         match ev {
-            CanvasPointer::Press(p) => self.fire(index, "press", xy(p), cx),
+            CanvasPointer::Press(p) => {
+                leaf.borrow_mut().dragging = true;
+                self.fire(index, "press", xy(p), cx)
+            }
+            CanvasPointer::Release(p) => {
+                let held = {
+                    let mut l = leaf.borrow_mut();
+                    l.dragging = false;
+                    l.queued.take()
+                };
+                if let Some(q) = held {
+                    leaf.borrow_mut().last_move = Some(self.clock());
+                    self.fire(index, "move", xy(q), cx);
+                }
+                self.fire(index, "release", xy(p), cx);
+            }
             CanvasPointer::Move(p) => {
                 let now = self.clock();
                 let wait = {
@@ -273,7 +298,7 @@ impl SurfaceView {
             CanvasPointer::Leave => {
                 {
                     let mut l = leaf.borrow_mut();
-                    if !l.hovered {
+                    if !l.hovered || l.dragging {
                         return;
                     }
                     l.hovered = false;
@@ -383,12 +408,33 @@ impl Element for CanvasElement {
                 }
             });
         }
+        {
+            let (view, id, leaf, hitbox) = (self.view.clone(), self.node_id.clone(), self.leaf.clone(), hitbox.clone());
+            window.on_mouse_event(move |ev: &MouseUpEvent, phase, window, cx| {
+                if !phase.bubble() || ev.button != MouseButton::Left {
+                    return;
+                }
+                let inside = hitbox.is_hovered(window);
+                if !inside && !leaf.borrow().dragging {
+                    return;
+                }
+                let Some(p) = at(ev.position) else { return };
+                let id = id.clone();
+                let _ = view.update(cx, |this, cx| {
+                    this.canvas_pointer(&id, CanvasPointer::Release(p), cx);
+                    if !inside {
+                        this.canvas_pointer(&id, CanvasPointer::Leave, cx);
+                    }
+                });
+            });
+        }
         let (view, id, leaf) = (self.view.clone(), self.node_id.clone(), self.leaf.clone());
         window.on_mouse_event(move |ev: &MouseMoveEvent, phase, window, cx| {
             if !phase.bubble() {
                 return;
             }
-            let ev = if hitbox.is_hovered(window) {
+            let dragging = leaf.borrow().dragging;
+            let ev = if hitbox.is_hovered(window) || dragging {
                 match at(ev.position) {
                     Some(p) => CanvasPointer::Move(p),
                     None => return,

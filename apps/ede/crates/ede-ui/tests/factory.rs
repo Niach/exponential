@@ -98,3 +98,41 @@ fn the_voice_tray_mute_toggle_presses_and_calls_the_holder() {
     }).collect();
     assert_eq!(calls, vec![("ede_voice".to_string(), serde_json::json!({"action": "mute"}))]);
 }
+
+/// #EDE-310: the pinned space view shows one state at a time (Starting…
+/// before the first frame, the picture live, Space closed once its space
+/// ended) and its Close unpins (`ede_space {}`); the tray's tile says
+/// Starting… until its first picture.
+#[test]
+fn the_space_view_and_the_trays_tile_show_one_state_at_a_time() {
+    let theme = || eui_core::themes::builtin_theme("exponential").expect("the exponential theme");
+    let (_, doc) = factory_documents().into_iter().find(|(n, _)| n == "space-view.express").expect("space-view.express");
+    let document = ede_ui::validate_document("space-view", &doc).expect("valid");
+    let mut s = document.surface(theme());
+    let mut m = eui_core::measure::FixedMeasure { sizes: Default::default(), wrap: true };
+    let states = ["space_view_starting", "space_view_picture", "space_view_closed"];
+    for (state, shown) in [("starting", 0), ("live", 1), ("closed", 2)] {
+        s.set_data("/spaceView/state", Some(serde_json::json!(state))).unwrap();
+        s.layout(&mut m);
+        let live: Vec<bool> = states.iter().map(|id| s.index_of(id).and_then(|i| s.layout_node(i)).is_some()).collect();
+        let want: Vec<bool> = (0..3).map(|i| i == shown).collect();
+        assert_eq!(live, want, "{state}: one state shows");
+    }
+    let close = s.index_of("space_view_close").expect("the view's Close");
+    let calls: Vec<(String, Value)> = s.event(close, "press", None).into_iter().filter_map(|e| match e {
+        eui_core::surface::OutEvent::FunctionCall { name, args, .. } => Some((name, args)),
+        _ => None,
+    }).collect();
+    assert_eq!(calls, vec![("ede_space".to_string(), serde_json::json!({}))]);
+
+    let (_, doc) = factory_documents().into_iter().find(|(n, _)| n == "cu-tray.express").expect("cu-tray.express");
+    let document = ede_ui::validate_document("cu-tray", &doc).expect("valid");
+    let mut t = document.surface(theme());
+    t.set_data("/cuTray/selected", Some(serde_json::json!({"id": "space-1", "title": "Fix the sign-in page", "control": "agent", "trace": []}))).unwrap();
+    for (state, starting) in [("starting", true), ("live", false)] {
+        t.set_data("/cuTray/tileState", Some(serde_json::json!(state))).unwrap();
+        t.layout(&mut m);
+        let shown = |id: &str| t.index_of(id).and_then(|i| t.layout_node(i)).is_some();
+        assert_eq!((shown("tile_starting"), shown("tile")), (starting, !starting), "{state}");
+    }
+}

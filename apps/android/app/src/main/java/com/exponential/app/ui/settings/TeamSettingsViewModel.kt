@@ -20,6 +20,10 @@ import com.exponential.app.domain.membersInJoinOrder
 import com.exponential.app.domain.pendingInvites
 import com.exponential.app.domain.placeholderStatuses
 import com.exponential.app.data.api.BoardsApi
+import com.exponential.app.data.api.TrpcException
+import com.exponential.app.data.api.UpdateBoardInput
+import com.exponential.app.domain.Renames
+import kotlinx.coroutines.flow.update
 import com.exponential.app.data.api.DeletedIssue
 import com.exponential.app.data.api.IssuesApi
 import com.exponential.app.data.api.PutAwayBoard
@@ -164,6 +168,7 @@ class TeamSettingsViewModel @Inject constructor(
      * category (no caller left, kept for previews).
      */
     val section: String? = savedStateHandle.get<String>("section")
+    private val boardIdArg: String? = savedStateHandle.get<String>("boardId")
     private fun observes(vararg sections: String): Boolean = section == null || section in sections
 
     // Reactive account scoping (no constructor-time DB snapshot).
@@ -727,16 +732,130 @@ class TeamSettingsViewModel @Inject constructor(
 
     // --- General (web `TeamGeneralSection`): name, the merge mode, the team prompt.
 
-    /** EXP-818: the name row saves itself on blur / Done; blank keeps the old name. */
-    fun renameTeam(name: String): Job = viewModelScope.launch {
+    /**
+     * EXP-818: the name row saves itself on blur / Done; blank keeps the old
+     * name. #EXP-2767 (renames.json FORM): the URL row's [slugDraft] travels
+     * with it when it differs from the saved slug.
+     */
+    fun renameTeam(name: String, slugDraft: String? = null): Job = viewModelScope.launch {
         val accountId = auth.activeAccountId.value ?: return@launch
         val team = state.value.team ?: return@launch
         val next = name.trim()
         if (next.isEmpty() || next == team.name) return@launch
+        val slug = slugDraft?.takeIf { it != team.slug }
+        if (slug != null && !Renames.validSlug(slug)) {
+            _teamSlugError.value = Renames.Copy.SLUG_INVALID
+            return@launch
+        }
         _teamNameSaving.value = true
-        runCatching { teamsApi.update(accountId, UpdateTeamInput(teamId = team.id, name = next)) }
-            .onFailure { fail("save", "the team name", it) { renameTeam(name) } }
+        runCatching { teamsApi.update(accountId, UpdateTeamInput(teamId = team.id, name = next, slug = slug)) }
+            .onSuccess { _teamSlugError.value = null }
+            .onFailure { if (!slugTaken(it, _teamSlugError)) fail("save", "the team name", it) { renameTeam(name, slugDraft) } }
         _teamNameSaving.value = false
+    }
+
+    /** #EXP-2767: the URL row saves itself on blur / Done (owners only). */
+    fun setTeamSlug(slug: String): Job = viewModelScope.launch {
+        val accountId = auth.activeAccountId.value ?: return@launch
+        val team = state.value.team ?: return@launch
+        if (slug == team.slug) {
+            _teamSlugError.value = null
+            return@launch
+        }
+        if (!Renames.validSlug(slug)) {
+            _teamSlugError.value = Renames.Copy.SLUG_INVALID
+            return@launch
+        }
+        _teamSlugSaving.value = true
+        runCatching { teamsApi.update(accountId, UpdateTeamInput(teamId = team.id, slug = slug)) }
+            .onSuccess { _teamSlugError.value = null }
+            .onFailure { if (!slugTaken(it, _teamSlugError)) fail("save", "the team URL", it) { setTeamSlug(slug) } }
+        _teamSlugSaving.value = false
+    }
+
+    /** A CONFLICT is the taken copy inline ([into]); false = any other failure. */
+    private fun slugTaken(error: Throwable, into: MutableStateFlow<String?>, copy: String = Renames.Copy.SLUG_TAKEN): Boolean {
+        if ((error as? TrpcException)?.code != "CONFLICT") return false
+        into.value = copy
+        return true
+    }
+
+    /** The URL row's inline message (renames.json `copy`); null = none. */
+    private val _teamSlugError = MutableStateFlow<String?>(null)
+    val teamSlugError: StateFlow<String?> = _teamSlugError
+    fun clearTeamSlugError() { _teamSlugError.value = null }
+
+    private val _teamSlugSaving = MutableStateFlow(false)
+    val teamSlugSaving: StateFlow<Boolean> = _teamSlugSaving
+
+    // --- #EXP-2767: one board's page (Team › Boards › <board>): name, URL, prefix.
+
+    /** The board page this screen shows (`team/{teamId}/settings/boards/{boardId}`); null = none. */
+    val boardId: String? = boardIdArg
+
+    /** The board page's inline messages, by row. */
+    data class BoardFieldErrors(val slug: String? = null, val prefix: String? = null)
+
+    private val _boardErrors = MutableStateFlow(BoardFieldErrors())
+    val boardErrors: StateFlow<BoardFieldErrors> = _boardErrors
+    fun clearBoardSlugError() = _boardErrors.update { it.copy(slug = null) }
+    fun clearBoardPrefixError() = _boardErrors.update { it.copy(prefix = null) }
+
+    private val _boardSaving = MutableStateFlow(false)
+    val boardSaving: StateFlow<Boolean> = _boardSaving
+
+    /** The board's name row (blur / Done) with the URL row's draft when it differs. */
+    fun renameBoard(boardId: String, name: String, slugDraft: String): Job = viewModelScope.launch {
+        val board = state.value.boards.firstOrNull { it.id == boardId } ?: return@launch
+        val next = name.trim()
+        if (next.isEmpty() || next == board.name) return@launch
+        val slug = slugDraft.takeIf { it != board.slug }
+        if (slug != null && !Renames.validSlug(slug)) {
+            _boardErrors.update { it.copy(slug = Renames.Copy.SLUG_INVALID) }
+            return@launch
+        }
+        saveBoard(UpdateBoardInput(boardId, name = next, slug = slug), "the board name")
+    }
+
+    fun setBoardSlug(boardId: String, slug: String): Job = viewModelScope.launch {
+        val board = state.value.boards.firstOrNull { it.id == boardId } ?: return@launch
+        if (slug == board.slug) return@launch clearBoardSlugError()
+        if (!Renames.validSlug(slug)) {
+            _boardErrors.update { it.copy(slug = Renames.Copy.SLUG_INVALID) }
+            return@launch
+        }
+        saveBoard(UpdateBoardInput(boardId, slug = slug), "the board URL")
+    }
+
+    fun setBoardPrefix(boardId: String, typed: String): Job = viewModelScope.launch {
+        val board = state.value.boards.firstOrNull { it.id == boardId } ?: return@launch
+        val prefix = Renames.normalizePrefix(typed)
+        if (prefix == null) {
+            _boardErrors.update { it.copy(prefix = Renames.Copy.PREFIX_INVALID) }
+            return@launch
+        }
+        if (prefix == board.prefix) return@launch clearBoardPrefixError()
+        saveBoard(UpdateBoardInput(boardId, prefix = prefix), "the board prefix")
+    }
+
+    private suspend fun saveBoard(input: UpdateBoardInput, thing: String) {
+        val accountId = auth.activeAccountId.value ?: return
+        _boardSaving.value = true
+        runCatching { boardsApi.update(accountId, input) }
+            .onSuccess {
+                _boardErrors.update { e ->
+                    e.copy(slug = if (input.slug != null) null else e.slug, prefix = if (input.prefix != null) null else e.prefix)
+                }
+            }
+            .onFailure { error ->
+                val conflict = (error as? TrpcException)?.code == "CONFLICT"
+                when {
+                    conflict && input.prefix != null -> _boardErrors.update { it.copy(prefix = Renames.Copy.PREFIX_TAKEN) }
+                    conflict && input.slug != null -> _boardErrors.update { it.copy(slug = Renames.Copy.SLUG_TAKEN) }
+                    else -> fail("save", thing, error) { viewModelScope.launch { saveBoard(input, thing) } }
+                }
+            }
+        _boardSaving.value = false
     }
 
     private val _teamNameSaving = MutableStateFlow(false)

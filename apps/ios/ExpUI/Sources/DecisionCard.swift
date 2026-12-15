@@ -21,6 +21,22 @@ public struct DecisionStatusDot: View {
     }
 }
 
+/// #EXP-2779 (decision-card.json IN THE NEEDS YOU LIST): the card as one
+/// entry of THE Needs you list: its age after the caption (never
+/// truncated), its team's mark in place of the dot on the cross-team list,
+/// a question's corner button to the chat that asked.
+public struct DecisionListEntry {
+    public let age: String
+    public let team: ChatRowTeam?
+    public let onOpenChat: (() -> Void)?
+
+    public init(age: String, team: ChatRowTeam? = nil, onOpenChat: (() -> Void)? = nil) {
+        self.age = age
+        self.team = team
+        self.onOpenChat = onOpenChat
+    }
+}
+
 /// The card's header: the dot + the muted `Needs you · Plan` caption,
 /// trailing the counter, the open-full glyph (a plan) and the fold glyph;
 /// then THE headline (#EXP-2326, `DecisionCard.headline`): the whole title
@@ -34,6 +50,7 @@ public struct DecisionCardHeader: View {
     let markdown: ((String) -> AnyView)?
     let onOpenFull: (() -> Void)?
     let onFold: (() -> Void)?
+    let list: DecisionListEntry?
 
     @State private var titleHeight: CGFloat = 0
     /// #EXP-2379: the headline's floor when squeezed: one line of it.
@@ -42,8 +59,10 @@ public struct DecisionCardHeader: View {
     public init(
         caption: String, headline: DecisionCard.Headline, counter: String?,
         markdown: ((String) -> AnyView)? = nil,
-        onOpenFull: (() -> Void)? = nil, onFold: (() -> Void)? = nil
+        onOpenFull: (() -> Void)? = nil, onFold: (() -> Void)? = nil,
+        list: DecisionListEntry? = nil
     ) {
+        self.list = list
         self.caption = caption
         self.headline = headline
         self.counter = counter
@@ -55,13 +74,27 @@ public struct DecisionCardHeader: View {
     public var body: some View {
         VStack(alignment: .leading, spacing: CGFloat(DecisionCard.Layout.headerGap)) {
             HStack(spacing: CGFloat(DecisionCard.Layout.headerGap)) {
-                DecisionStatusDot()
-                Text(caption)
-                    .font(.expCaption)
-                    .foregroundStyle(DesignTokens.Palette.mutedForeground)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                    .accessibilityAddTraits(.isHeader)
+                if let team = list?.team {
+                    TeamAvatar(iconUrl: team.iconUrl, size: CGFloat(NeedsYou.Layout.teamMark))
+                        .foregroundStyle(DesignTokens.Palette.mutedForeground)
+                        .accessibilityLabel(team.name)
+                } else {
+                    DecisionStatusDot()
+                }
+                // The list's age follows the caption flush and never
+                // truncates (the caption does).
+                HStack(spacing: 0) {
+                    Text(caption)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .accessibilityAddTraits(.isHeader)
+                    if let list {
+                        Text("\(DecisionCard.Copy.separator)\(list.age)")
+                            .fixedSize()
+                    }
+                }
+                .font(.expCaption)
+                .foregroundStyle(DesignTokens.Palette.mutedForeground)
                 Spacer(minLength: 0)
                 if let counter {
                     Text(counter)
@@ -69,6 +102,14 @@ public struct DecisionCardHeader: View {
                         .foregroundStyle(DesignTokens.Palette.mutedForeground)
                         .fixedSize()
                         .accessibilityIdentifier(DecisionCard.TestIds.counter)
+                }
+                if let onOpenChat = list?.onOpenChat {
+                    GhostIconButton(
+                        AppIcons.conceptOrName(DecisionCard.Icons.openChat) ?? AppIcons.actionChat,
+                        accessibilityLabel: DecisionCard.Copy.openChat,
+                        size: 24, glyphSize: 14, tint: DesignTokens.Palette.mutedForeground, action: onOpenChat
+                    )
+                    .accessibilityIdentifier(DecisionCard.TestIds.openChat)
                 }
                 if let onOpenFull {
                     GhostIconButton(
@@ -371,6 +412,8 @@ public struct DecisionCardFrame<Content: View, Footer: View>: View {
     @State private var contentHeight: CGFloat = 0
     /// #EXP-2324: files hover the card: THE composer card's drop state.
     @Environment(\.composerDropTargeted) private var dropTargeted
+    /// #EXP-2779: the list the card sits in (THE Needs you page) scrolls too.
+    @Environment(\.decisionRevealField) private var outerReveal
 
     public init(
         header: DecisionCardHeader,
@@ -429,8 +472,9 @@ public struct DecisionCardFrame<Content: View, Footer: View>: View {
             }
             // #EXP-2550 KEYBOARD-SAFE: a focused answer field scrolls into
             // view (its caret line fully visible).
-            .environment(\.decisionRevealField, DecisionRevealField { id in
+            .environment(\.decisionRevealField, DecisionRevealField { [outerReveal] id in
                 proxy.scrollTo(id, anchor: .bottom)
+                outerReveal?(id)
             })
         }
         .id(stepKey)

@@ -3749,6 +3749,27 @@ public final class DatabaseManager: @unchecked Sendable {
             }
         }
 
+        // v132 (#EXP-2767, renames.json): `boards.previous_slugs` and
+        // `boards.previous_prefixes` (the slugs and prefixes a renamed board
+        // went by, Postgres text[] stored as text); the boards cursor resets
+        // only when a column was added, so synced rows re-arrive carrying them.
+        migrator.registerMigration("v132_board_previous_names") { db in
+            guard try db.tableExists("boards") else { return }
+            let existing = Set(try db.columns(in: "boards").map(\.name))
+            let missing = ["previous_slugs", "previous_prefixes"].filter { !existing.contains($0) }
+            guard !missing.isEmpty else { return }
+            try db.alter(table: "boards") { t in
+                for column in missing { t.add(column: column, .text) }
+            }
+            if try db.tableExists("electric_offsets") {
+                try db.execute(sql: """
+                    UPDATE "electric_offsets"
+                    SET "handle" = '', "offset" = '-1', "needs_refetch" = 1, "is_live" = 0
+                    WHERE "shape" = 'boards'
+                    """)
+            }
+        }
+
         return migrator
     }
 

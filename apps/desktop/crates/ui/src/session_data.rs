@@ -161,21 +161,11 @@ pub(crate) fn my_assistant_anywhere(team_id: Option<&str>, cx: &App) -> Option<d
     let store = Store::try_global(cx)?;
     let me = signed_in_user(cx)?;
     let agents = store.collections().agents.read(cx);
-    if let Some(found) = ensured_assistant_id(cx)
-        .and_then(|id| agents.get(id.as_str()).cloned())
-        .filter(|agent| agent.is_assistant() && agent.owner_id.as_deref() == Some(me.as_str()))
-    {
-        return Some(found);
-    }
+    let ensured = ensured_assistant_id(cx);
     let team_ids = synced_team_ids(cx);
-    let mine: Vec<&domain::rows::AgentDefRow> = agents
-        .iter()
-        .filter(|agent| agent.is_assistant() && agent.owner_id.as_deref() == Some(me.as_str()))
-        .collect();
-    mine.iter()
-        .find(|agent| agent.team_id.as_deref().is_none_or(|team| !team_ids.iter().any(|id| id == team)))
-        .or(mine.first())
-        .map(|agent| (*agent).clone())
+    let team_ids: Vec<&str> = team_ids.iter().map(String::as_str).collect();
+    // #EDE-306: the one resolver web, the app and eDE share.
+    domain::agent_settings::member_assistant(agents.iter(), &me, &team_ids, ensured.as_deref()).cloned()
 }
 
 /// #EXP-1714: the synced teams' ids (`collections().teams_sorted()`; a

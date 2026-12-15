@@ -39,6 +39,8 @@ Summary: Exponential Desktop
 License: Apache-2.0
 URL: https://exponential.at/desktop/
 Requires: xorg-x11-server-Xwayland >= 24.1
+# #EDE-293: the app (the session's component), its own package (pack-app.sh).
+Requires: exponential-app
 Requires: xdg-desktop-portal >= 1.18
 Requires: xdg-desktop-portal-gtk
 Requires: pipewire

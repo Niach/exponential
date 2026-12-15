@@ -637,6 +637,8 @@ mod tests {
         assert!(polkit.contains("Restart=always\n"), "the polkit agent comes back whatever its exit status");
         // #EDE-19: the bridge runs before the shell, so the launcher's icon theme is set.
         let theme = std::fs::read_to_string(root.join("systemd/exponential-theme.service")).unwrap();
+        // #EDE-69: logout takes it back, the person's other desktops never inherit it.
+        assert!(theme.contains("RemainAfterExit=yes\n") && theme.contains("ExecStop=/usr/bin/exponential-theme remove\n"));
         assert!(theme.contains("ExecStart=/usr/bin/exponential-theme sync\n") && theme.contains("Before=exponential-shell.service\n"));
         assert!(std::fs::read_to_string(root.join("systemd/exponential-session.target")).unwrap().contains("exponential-theme.service"));
         // The device unit: the app (or the daemon) stays up for the whole session, restarted when it crashes.

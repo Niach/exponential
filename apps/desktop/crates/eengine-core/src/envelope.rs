@@ -58,7 +58,9 @@ pub fn load(pkg: &Json, host_port_kinds: &BTreeSet<String>) -> Result<Loaded, Re
     let kind = o.get("kind").and_then(Json::as_str).ok_or(no("kind"))?;
     match kind {
         "app" | "catalog" => {}
-        "component" => return Err(no("kindNotLoadable")),
+        // EXP-2784: a `provider` runs in a desktop provider runtime
+        // (eengine-provider), never in the pure engine.
+        "component" | "provider" => return Err(no("kindNotLoadable")),
         _ => return Err(no("kind")),
     }
     match o.get("engine").and_then(Json::as_u64) {

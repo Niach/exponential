@@ -18,6 +18,7 @@ import { AttachmentMarkdownPreviewDialog } from "@/components/attachment-markdow
 import { buildAttachmentPosterUrl } from "@/lib/storage/issue-attachments"
 import { formatDuration } from "@/lib/storage/video-metadata"
 import { formatStorage, STORAGE_MORE_SOON, UsageBar } from "@/components/team/usage-bar"
+import { formatStorageBytes, type StorageBreakdown } from "@/lib/storage-usage"
 import {
   ImagePreviewDialog,
   Pill,
@@ -46,6 +47,31 @@ function formatDate(value: Date | string) {
     month: `short`,
     day: `numeric`,
   })
+}
+
+function StorageParts({ storage }: { storage: StorageBreakdown }) {
+  const repos = storage.repos.filter(
+    (repo) => repo.packBytes + repo.bundleBytes > 0
+  )
+  return (
+    <div className="space-y-0.5 text-xs text-muted-foreground tabular-nums">
+      {repos.map((repo) => (
+        <p key={repo.repositoryId}>
+          {repo.fullName} · {formatStorageBytes(repo.packBytes + repo.bundleBytes)}
+          {repo.bundleBytes > 0 && (
+            <>
+              {` `}(backup bundles {formatStorageBytes(repo.bundleBytes)}, packs{` `}
+              {formatStorageBytes(repo.packBytes)})
+            </>
+          )}
+        </p>
+      ))}
+      <p>
+        Attachments {formatStorageBytes(storage.attachmentsBytes)} · CI logs{` `}
+        {formatStorageBytes(storage.ciLogsBytes)}
+      </p>
+    </div>
+  )
 }
 
 /**
@@ -194,6 +220,11 @@ export function TeamStorageSection({
                 max={billingPlan.limits.storageMb}
                 formatValue={formatStorage}
               />
+              {/* #EXP-2785: what the use is made of, per repository with
+                  its backup bundles apart. */}
+              {billingPlan.usage.storage && (
+                <StorageParts storage={billingPlan.usage.storage} />
+              )}
               <p className="text-xs text-muted-foreground">{STORAGE_MORE_SOON}</p>
             </div>
           )}

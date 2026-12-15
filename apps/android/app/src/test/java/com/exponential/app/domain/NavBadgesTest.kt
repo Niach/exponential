@@ -129,7 +129,7 @@ class NavBadgesTest {
         )
         assertEquals(
             listOf(
-                "team", "folder", "agent", "session", "teams-tab",
+                "team", "folder", "agent", "design-system", "session", "teams-tab",
                 "home", "devices", "device", "board", "repository", "app", "new", "settings", "search", "work-tab", "active-row",
             ),
             rows.filter { !it.bool("badge") }.map { it.str("id") },

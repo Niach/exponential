@@ -148,6 +148,10 @@ fun TeamsScreen(
     onNewRepoChat: (teamId: String, repositoryId: String) -> Unit = { _, _ -> },
     /** New › Repository: its creation page. */
     onNewRepository: (teamId: String) -> Unit = {},
+    /** #EXP-2773: a design system's specimen page. */
+    onOpenDesignSystem: (designSystemId: String) -> Unit = {},
+    /** #EXP-2773: a design system's editor (Edit; New › Design system opens it). */
+    onEditDesignSystem: (designSystemId: String) -> Unit = {},
     /** #EXP-2277: the team setup flow (New team, from = copy-from source; Join a team). */
     onTeamSetup: (entry: com.exponential.app.domain.TeamSetup.Entry, from: String?) -> Unit = { _, _ -> },
     chats: ChatsViewModel,
@@ -180,6 +184,7 @@ fun TeamsScreen(
             is TeamTarget.App -> onRunApp(row.row.id)
             is TeamTarget.Session -> onOpenChat(row.row.id)
             is TeamTarget.Repository -> onOpenRepository(row.team.id, row.row.id, null)
+            is TeamTarget.DesignSystem -> onOpenDesignSystem(row.row.id)
             null -> viewModel.toggle(row)
         }
     }
@@ -192,6 +197,7 @@ fun TeamsScreen(
                 SidebarTree.Kind.App.wire -> viewModel.createApp(teamId) { onEditApp(it, false) }
                 SidebarTree.Kind.Board.wire -> createBoard = teamId
                 SidebarTree.Kind.Repository.wire -> onNewRepository(teamId)
+                SidebarTree.Kind.DesignSystem.wire -> viewModel.createDesignSystem(teamId, onEditDesignSystem)
             }
         },
         onNewIssue = onNewIssue,
@@ -205,6 +211,7 @@ fun TeamsScreen(
         onNewRepoChat = onNewRepoChat,
         onCopyCloneUrl = rememberCopyCloneUrl(viewModel),
         onOpenFlow = onOpenBoardFlow,
+        onEditDesignSystem = onEditDesignSystem,
     )
 
     // A link to a team: it unfolds and the list scrolls to it.
@@ -513,6 +520,12 @@ private fun RowLead(row: TeamTreeRow, mark: SessionTree.SessionState?) {
         is TeamTarget.App -> AppGlyph(target.app.icon, target.app.color, size = RowGlyph)
         is TeamTarget.Repository -> Icon(
             ExpIcons.byConcept(SidebarTree.REPOSITORY_GLYPH) ?: ExpIcons.settingsRepositories,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurface.copy(alpha = TextEmphasis.Secondary),
+            modifier = Modifier.size(RowGlyph),
+        )
+        is TeamTarget.DesignSystem -> Icon(
+            ExpIcons.byConcept(SidebarTree.DESIGN_SYSTEM_GLYPH) ?: ExpIcons.settingsDesignSystems,
             contentDescription = null,
             tint = MaterialTheme.colorScheme.onSurface.copy(alpha = TextEmphasis.Secondary),
             modifier = Modifier.size(RowGlyph),

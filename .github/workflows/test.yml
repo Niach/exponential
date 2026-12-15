@@ -9,7 +9,7 @@ name: test
 # plus the eagent, coding, engine and ui tests when the PR touches it, the eDE compositor's headless tests (and ePilot's live tests against it) when it touches apps/ede or what it builds from, packages/uicore's TS tests + typecheck when it touches the eDE shell, packages/domain-contract's suite when it touches the contract, the Android
 # debug assemble (Kotlin, resource + manifest merge, dex; no cargo-ndk .so) + JVM unit tests when it touches what the app builds or reads (#EXP-1544), plus the
 # eUI conformance pass (`eui`, below; every renderer but SwiftUI, with eui-gpui's full `cargo test`) when it touches eUI, a short eDE golden check
-# (`ede-goldens-lite`: ede-needs-you, ede-settings, ede-panel-menu) when it touches what eDE paints with, and
+# (`ede-goldens-lite`: ede-notification-center, ede-settings, ede-panel-menu) when it touches what eDE paints with, and
 # the shot store's tests + `shots:check` when it touches a view or the store (`shots`; #EXP-1870). The Mac-runner
 # legs (`ios-core`, the ExpCore fixture replay, `ios-app`, the app target's compile, and `eui-swift`, the SwiftUI conformance pass) run on
 # PRs too but are informational: `gate` does not wait for them, EXCEPT `eui-swift` when the PR
@@ -111,7 +111,7 @@ jobs:
           rfiles="$(grep -vE '^packages/.*\.md$|^packages/exponential-ui/skills/' <<<"$files" || true)"
           # #EXP-1905: + packages/emcp, whose fixtures the emcp crate compiles in and replays.
           # #VAPP-328: + every v7 sample and format 6 template (erechner-sample tests/gallery_v7.rs: the native package check).
-          desktop='^(apps/desktop/|samples/apps/(photobook|erechner/|v7/|[a-z-]+\.app\.json$)|packages/(domain-contract|ecode|ecore|eengine|emcp|etalk|exponential-ui|icons|design-tokens|emoji|electric-protocol|uicore)/|packages/ui/exponential-ui/|\.github/actions/cargo-fetch/|\.github/workflows/test\.yml$)'
+          desktop='^(apps/desktop/|samples/providers/|samples/apps/(photobook|erechner/|v7/|[a-z-]+\.app\.json$)|packages/(domain-contract|ecode|ecore|eengine|emcp|etalk|exponential-ui|icons|design-tokens|emoji|electric-protocol|uicore)/|packages/ui/exponential-ui/|\.github/actions/cargo-fetch/|\.github/workflows/test\.yml$)'
           echo "desktop=$(grep -qE "$desktop" <<<"$rfiles" && echo true || echo false)" | tee -a "$GITHUB_OUTPUT"
           # The catalog, the six renderers, the facade, what they bundle (tokens, icons), the desktop lockfile (gpui revs).
           # #EXP-1870: + the vendored gpui crates eui-gpui links on Linux (#2875's text system).
@@ -413,6 +413,10 @@ jobs:
       # #EXP-2364: cloud-host (the cloud devices' host daemon) on its recording
       # fake; its KVM tests (tests/kvm.rs: lifecycle + the #EXP-2367 escape
       # suite) run in release-suite.yml's cloud-host-kvm job.
+      # #EXP-2784: eengine-provider, the `provider` kind's runtime: the
+      # express-provider.json replay, the sandbox in its worker process (the
+      # test binary's CARGO_BIN_EXE_eengine-provider-worker), the Steam
+      # sample's recorded tests (samples/providers/steam), MCP on loopback.
       # #EXP-76: ONE invocation, ONE feature set, so every crate builds once;
       # eagent, coding, ui and enet-core stay lib-only. None of these crates has a doc test.
       # #EXP-2415: but eagent's dependency_gate (it only parses Cargo.toml)
@@ -425,7 +429,7 @@ jobs:
           EXP_REQUIRE_GPU: ${{ runner.environment == 'self-hosted' && '1' || '' }}
         run: >-
           cargo nextest run --locked --no-fail-fast
-          -p ecore -p ecode-core -p ecode -p eengine -p eengine-core -p eengine-express -p eengine-gates -p eengine-ffi -p eengine-desktop -p eengine-runner -p eengine-bundle -p erechner-sample
+          -p ecore -p ecode-core -p ecode -p eengine -p eengine-core -p eengine-express -p eengine-gates -p eengine-ffi -p eengine-desktop -p eengine-runner -p eengine-bundle -p erechner-sample -p eengine-provider
           -p eagent -p history-index -p coding -p ui -p engine -p elocal -p api -p exp-http -p exp-cli -p runner -p runner-core -p backend-exponential -p git-remote-exp -p eui-shot -p updater
           -p epilot -p epilot-screen -p emcp -p enet-core -p exponential-net-ffi -p steer -p etalk -p ci-runner -p cloud-host
           --features eengine/sqlite,eengine/hub,eengine-ffi/hub,eagent/local-model,ecode/github,ecode/exponential,ecode/workflows,emcp/codemode
@@ -897,8 +901,8 @@ jobs:
         run: |
           EDE_SEALED_BIN="${CARGO_TARGET_DIR:-$GITHUB_WORKSPACE/apps/desktop/target}/debug/exponential-sealed" \
             cargo test --locked -p ede-compositor --test sealed_unlock --test sealed_client -- --ignored
-      - name: Capture ede-needs-you, ede-settings, ede-panel-menu
-        run: bun run shots -- --platform ede --views ede-needs-you,ede-settings,ede-panel-menu --skip-seed --golden
+      - name: Capture ede-notification-center, ede-settings, ede-panel-menu
+        run: bun run shots -- --platform ede --views ede-notification-center,ede-settings,ede-panel-menu --skip-seed --golden
       - name: The store did not move
         run: git diff --exit-code --stat -- shots/
       - uses: actions/upload-artifact@v4
@@ -907,7 +911,7 @@ jobs:
           name: ede-goldens-lite
           path: |
             .shots-raw/ede
-            shots/ede-needs-you
+            shots/ede-notification-center
             shots/ede-settings
             shots/ede-panel-menu
           retention-days: 14

@@ -18,7 +18,7 @@ import { currentSpace, SPACE_KEY_MESSAGE } from "@/lib/spaces/context"
 import { createHash } from "node:crypto"
 import { Client } from "@modelcontextprotocol/client"
 import { InMemoryTransport, ProtocolError, ProtocolErrorCode, Server, type CallToolResult, type Tool } from "@modelcontextprotocol/server"
-import { and, eq, isNull } from "drizzle-orm"
+import { and, arrayContains, eq, isNull, or, sql } from "drizzle-orm"
 import { actionGrantable, canonicalAction, grantAllows, parseActionName } from "@exp/domain-contract/app-actions"
 import { nounCall } from "@exp/mcp-apps/tool-names"
 import {
@@ -113,7 +113,9 @@ async function firstPartyGrant(caller: EmcpCaller, request: Request): Promise<Gr
   const [team] = await db
     .select({ id: teams.id })
     .from(teams)
-    .where(isUuid ? eq(teams.id, ref) : eq(teams.slug, ref))
+    // #EXP-2767: a previous slug names the team too; a current one wins.
+    .where(isUuid ? eq(teams.id, ref) : or(eq(teams.slug, ref), arrayContains(teams.previousSlugs, [ref])))
+    .orderBy(sql`(${teams.slug} = ${ref}) DESC`)
     .limit(1)
   if (!team) return null
   if (!caller.access.full && !caller.access.visibleTeamIds.has(team.id)) return null

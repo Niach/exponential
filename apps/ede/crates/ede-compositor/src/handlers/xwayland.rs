@@ -738,6 +738,11 @@ impl XwmHandler for Ede {
             self.restore_window(&w);
             // #EDE-82: a client's own request brings it in front only when
             // its app is the one typed into.
+            // Parked on another workspace, it is not on screen: it never
+            // takes the keyboard there (#EDE-69).
+            if window_state(&w).workspace != self.desk.workspaces.active {
+                return;
+            }
             if self.takes_keyboard(&w) {
                 self.focus(self.desk_of_window(&w), Some(w));
             } else {

@@ -237,6 +237,17 @@ pub(crate) fn reply(id: String, text: String, cx: &mut App) {
     }
 }
 
+/// #EDE-69: the host's sessions changed: the call hears whether its agent
+/// still works on its conversation.
+pub(crate) fn on_sessions(cx: &mut App) {
+    let Some(call) = replies(cx).filter(|call| !call.pending) else { return };
+    let Some(conversation) = call.session.or_else(|| host::conversation(&call.agent_id, cx)) else { return };
+    let Some(working) = host::working(&conversation, cx) else { return };
+    if let Some(entity) = global(cx) {
+        entity.update(cx, |this, cx| this.host_input(HostInput::Working { working }, cx));
+    }
+}
+
 /// #EXP-1992: the worker could not say `id` (`Failed`).
 pub(crate) fn not_spoken(id: String, cx: &mut App) {
     if let Some(entity) = global(cx) {
@@ -1359,6 +1370,11 @@ impl VoiceCall {
                 Err(err) => {
                     log::warn!("[voice] call: the send failed: {err}");
                     let _ = cx.update(|cx| host::notify(Notice::Error(etalk::voice::VOICE.ptt_copy.overlay_not_sent.clone()), cx));
+                    let _ = this.update(cx, |this, cx| {
+                        if this.is_call(&call) {
+                            this.host_input(HostInput::NotSent, cx);
+                        }
+                    });
                 }
                 Ok(_) => {}
             }
@@ -2342,6 +2358,7 @@ mod tests {
                         cx.update(|cx| entity.update(cx, |this, cx| this.fail(&code, cx)));
                     }
                     "unstorable" => input(HostInput::Unstorable, cx),
+                    "working" => rig.works(event["working"].as_bool().unwrap(), cx),
                     other => panic!("{name}: no app input for {other}"),
                 }
                 cx.run_until_parked();

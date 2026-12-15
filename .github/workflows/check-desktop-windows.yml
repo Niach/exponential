@@ -15,6 +15,7 @@ on:
       - ".github/workflows/check-desktop-windows.yml"
       - ".github/actions/cargo-fetch/**"
       - "apps/desktop/**"
+      - "samples/providers/**"
       # The variable-font test reads the conformance fonts.
       - "packages/exponential-ui/conformance/fonts/**"
 
@@ -49,6 +50,12 @@ jobs:
       - name: cargo check (ePilot's tests)
         shell: bash
         run: cargo check --locked --manifest-path apps/desktop/Cargo.toml -p epilot --tests
+      # #EXP-2784: the provider runtime builds and runs here too: its worker
+      # process (an empty environment but SystemRoot), the OS URL handler,
+      # path slots on NTFS, the Steam sample's hashes (`-text` checkout).
+      - name: Provider runtime (eengine-provider)
+        shell: bash
+        run: cargo test --locked --manifest-path apps/desktop/Cargo.toml -p eengine-provider
       # #ERR-2 / #ERR-3: the vendored gpui-pre-windows patch's own tests.
       - name: gpui-pre-windows patch tests
         shell: bash

@@ -329,7 +329,7 @@ checksum = "fb5dfbc6d8d2675589ccbe4d0fd61df2419075625f8c1a62325e718e2b0049f9"
 
 [[package]]
 name = "api"
-version = "0.14.208"
+version = "0.14.209"
 dependencies = [
  "anyhow",
  "dirs 6.0.0",
@@ -354,7 +354,7 @@ dependencies = [
 
 [[package]]
 name = "app"
-version = "0.14.208"
+version = "0.14.209"
 dependencies = [
  "anyhow",
  "api",
@@ -391,7 +391,7 @@ dependencies = [
 
 [[package]]
 name = "app-painters"
-version = "0.14.208"
+version = "0.14.209"
 dependencies = [
  "eui-core",
  "eui-gpui",
@@ -851,7 +851,7 @@ dependencies = [
 
 [[package]]
 name = "backend-exponential"
-version = "0.14.208"
+version = "0.14.209"
 dependencies = [
  "anyhow",
  "api",
@@ -1468,6 +1468,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "37b2a672a2cb129a2e41c10b1224bb368f9f37a2b16b612598138befd7b37eb5"
 
 [[package]]
+name = "castaway"
+version = "0.2.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "dec551ab6e7578819132c713a93c022a05d60159dc86e7a7050223577484c55a"
+dependencies = [
+ "rustversion",
+]
+
+[[package]]
 name = "cbc"
 version = "0.1.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1637,7 +1646,7 @@ checksum = "6e4de3bc4ea267985becf712dc6d9eed8b04c953b3fcfb339ebc87acd9804901"
 
 [[package]]
 name = "ci-runner"
-version = "0.14.208"
+version = "0.14.209"
 dependencies = [
  "api",
  "dirs 6.0.0",
@@ -1744,7 +1753,7 @@ checksum = "1c133bc6a41be0d194c306b5506d15e6feeea7b1d6604bd3f8310dfb2ca96486"
 
 [[package]]
 name = "cloud-guest"
-version = "0.14.208"
+version = "0.14.209"
 dependencies = [
  "anyhow",
  "libc",
@@ -1863,7 +1872,7 @@ dependencies = [
 
 [[package]]
 name = "codemode"
-version = "0.14.208"
+version = "0.14.209"
 dependencies = [
  "domain",
  "emcp",
@@ -1883,7 +1892,7 @@ dependencies = [
 
 [[package]]
 name = "coding"
-version = "0.14.208"
+version = "0.14.209"
 dependencies = [
  "api",
  "chrono",
@@ -1935,6 +1944,20 @@ checksum = "4356eba6976435498d05a311ee9fc486da3bc81c200d3f0d7dd9703b41913f92"
 dependencies = [
  "bytes",
  "memchr",
+]
+
+[[package]]
+name = "compact_str"
+version = "0.10.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "79fcda08c33bb58b97008b2cdada6622500e949e060f5913361763121abd2416"
+dependencies = [
+ "castaway",
+ "cfg-if",
+ "itoa",
+ "serde",
+ "static_assertions",
+ "zmij",
 ]
 
 [[package]]
@@ -2293,7 +2316,7 @@ dependencies = [
 
 [[package]]
 name = "crash-monitor"
-version = "0.14.208"
+version = "0.14.209"
 dependencies = [
  "crash-handler",
  "futures-executor",
@@ -2845,7 +2868,7 @@ dependencies = [
 
 [[package]]
 name = "domain"
-version = "0.14.208"
+version = "0.14.209"
 dependencies = [
  "chrono",
  "eengine",
@@ -3060,6 +3083,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "ede-clipboard"
+version = "0.14.209"
+dependencies = [
+ "ede-protocol",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "ede-observability"
 version = "0.2.32"
 dependencies = [
@@ -3077,7 +3109,7 @@ dependencies = [
 
 [[package]]
 name = "ede-protocol"
-version = "0.14.208"
+version = "0.14.209"
 dependencies = [
  "ecore",
  "libc",
@@ -3103,7 +3135,7 @@ dependencies = [
 
 [[package]]
 name = "ede-shell"
-version = "0.14.208"
+version = "0.14.209"
 dependencies = [
  "api",
  "base64 0.22.1",
@@ -3168,6 +3200,14 @@ dependencies = [
  "eui-core",
  "libc",
  "notify 7.0.0",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "ede-widgets"
+version = "0.14.209"
+dependencies = [
  "serde",
  "serde_json",
 ]
@@ -3286,6 +3326,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "eengine-provider"
+version = "0.1.0"
+dependencies = [
+ "eengine-core",
+ "emcp",
+ "eui-core",
+ "rhai",
+ "ring",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "url",
+]
+
+[[package]]
 name = "eengine-runner"
 version = "0.1.1"
 dependencies = [
@@ -3319,7 +3374,7 @@ checksum = "91622ff5e7162018101f2fea40d6ebf4a78bbe5a49736a2020649edf9693679e"
 
 [[package]]
 name = "elocal"
-version = "0.14.208"
+version = "0.14.209"
 dependencies = [
  "api",
  "domain",
@@ -3447,7 +3502,7 @@ dependencies = [
 
 [[package]]
 name = "engine"
-version = "0.14.208"
+version = "0.14.209"
 dependencies = [
  "agent-client-protocol",
  "api",
@@ -3893,7 +3948,7 @@ dependencies = [
 
 [[package]]
 name = "eui-shot"
-version = "0.14.208"
+version = "0.14.209"
 dependencies = [
  "app-painters",
  "eui-core",
@@ -3929,7 +3984,7 @@ dependencies = [
 
 [[package]]
 name = "exp-cli"
-version = "0.14.208"
+version = "0.14.209"
 dependencies = [
  "anyhow",
  "api",
@@ -3972,7 +4027,7 @@ dependencies = [
 
 [[package]]
 name = "exp-http"
-version = "0.14.208"
+version = "0.14.209"
 dependencies = [
  "reqwest",
  "rustls",
@@ -7948,7 +8003,7 @@ dependencies = [
 
 [[package]]
 name = "main-wait"
-version = "0.14.208"
+version = "0.14.209"
 dependencies = [
  "tracing",
 ]
@@ -8045,7 +8100,7 @@ dependencies = [
 
 [[package]]
 name = "member-space"
-version = "0.14.208"
+version = "0.14.209"
 dependencies = [
  "ipstack",
  "libc",
@@ -9616,7 +9671,7 @@ dependencies = [
 
 [[package]]
 name = "observability"
-version = "0.14.208"
+version = "0.14.209"
 dependencies = [
  "backtrace",
  "crash-monitor",
@@ -9640,6 +9695,9 @@ name = "once_cell"
 version = "1.21.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
+dependencies = [
+ "portable-atomic",
+]
 
 [[package]]
 name = "oneshot"
@@ -10061,7 +10119,7 @@ dependencies = [
 
 [[package]]
 name = "phone-runner"
-version = "0.14.208"
+version = "0.14.209"
 dependencies = [
  "eagent",
  "libc",
@@ -11250,6 +11308,37 @@ dependencies = [
 ]
 
 [[package]]
+name = "rhai"
+version = "1.27.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c3925b784c0bee6542637e425ed7511a63257bf11b7ecf51ffd845e2d24d9163"
+dependencies = [
+ "ahash",
+ "bitflags 2.13.2",
+ "compact_str",
+ "num-traits",
+ "once_cell",
+ "rhai_codegen",
+ "serde",
+ "serde_json",
+ "smallvec",
+ "smartstring",
+ "thin-vec",
+ "web-time",
+]
+
+[[package]]
+name = "rhai_codegen"
+version = "3.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3d9661edb4a4b8145b017582d634c5eb88ff1a5284a5aa701f83a28f0657a826"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.118",
+]
+
+[[package]]
 name = "ring"
 version = "0.17.14"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -11395,7 +11484,7 @@ dependencies = [
 
 [[package]]
 name = "runner"
-version = "0.14.208"
+version = "0.14.209"
 dependencies = [
  "anyhow",
  "api",
@@ -11431,7 +11520,7 @@ dependencies = [
 
 [[package]]
 name = "runner-core"
-version = "0.14.208"
+version = "0.14.209"
 dependencies = [
  "domain",
  "eagent",
@@ -12491,6 +12580,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "smartstring"
+version = "1.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3fb72c633efbaa2dd666986505016c32c3044395ceaf881518399d2f4127ee29"
+dependencies = [
+ "autocfg",
+ "static_assertions",
+ "version_check",
+]
+
+[[package]]
 name = "smawk"
 version = "0.3.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -12651,7 +12751,7 @@ dependencies = [
 
 [[package]]
 name = "stall-watch"
-version = "0.14.208"
+version = "0.14.209"
 dependencies = [
  "libc",
  "log",
@@ -12665,7 +12765,7 @@ checksum = "a2eb9349b6444b326872e140eb1cf5e7c522154d69e7a0ffb0fb81c06b37543f"
 
 [[package]]
 name = "steer"
-version = "0.14.208"
+version = "0.14.209"
 dependencies = [
  "api",
  "chat-store",
@@ -13018,7 +13118,7 @@ dependencies = [
 
 [[package]]
 name = "sync"
-version = "0.14.208"
+version = "0.14.209"
 dependencies = [
  "api",
  "domain",
@@ -13244,7 +13344,7 @@ dependencies = [
 
 [[package]]
 name = "terminal"
-version = "0.14.208"
+version = "0.14.209"
 dependencies = [
  "anyhow",
  "eagent",
@@ -13270,7 +13370,7 @@ dependencies = [
 
 [[package]]
 name = "theme"
-version = "0.14.208"
+version = "0.14.209"
 dependencies = [
  "eui-core",
  "gpui-component",
@@ -13325,7 +13425,7 @@ dependencies = [
 
 [[package]]
 name = "thread-priority"
-version = "0.14.208"
+version = "0.14.209"
 dependencies = [
  "libc",
  "log",
@@ -14443,7 +14543,7 @@ dependencies = [
 
 [[package]]
 name = "ui"
-version = "0.14.208"
+version = "0.14.209"
 dependencies = [
  "anyhow",
  "api",
@@ -14523,7 +14623,7 @@ dependencies = [
 
 [[package]]
 name = "uicore-data"
-version = "0.14.208"
+version = "0.14.209"
 dependencies = [
  "ede-protocol",
  "libc",
@@ -14534,7 +14634,7 @@ dependencies = [
 
 [[package]]
 name = "uicore-docs"
-version = "0.14.208"
+version = "0.14.209"
 dependencies = [
  "ede-ui",
  "eui-core",
@@ -14544,7 +14644,7 @@ dependencies = [
 
 [[package]]
 name = "uicore-gpui"
-version = "0.14.208"
+version = "0.14.209"
 dependencies = [
  "ede-ui",
  "eui-core",
@@ -14564,7 +14664,7 @@ dependencies = [
 
 [[package]]
 name = "uicore-model"
-version = "0.14.208"
+version = "0.14.209"
 dependencies = [
  "serde",
  "serde_json",
@@ -14823,7 +14923,7 @@ checksum = "8ecb6da28b8a351d773b68d5825ac39017e680750f980f3a1a85cd8dd28a47c1"
 
 [[package]]
 name = "updater"
-version = "0.14.208"
+version = "0.14.209"
 dependencies = [
  "anyhow",
  "dirs 6.0.0",

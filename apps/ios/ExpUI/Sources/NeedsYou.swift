@@ -6,9 +6,10 @@ import SwiftUI
 // only paint it.
 //
 //   NeedsYouEntryRow  the first row of Chats (the Archived row's box)
-//   NeedsYouList      one reading column of THE inbox page's row look, else
-//                     THE EmptyState; a row's Button sm row under its meta
-//                     (a plan's or question's Dismiss)
+//   NeedsYouList      one reading column of THE decision card (#EXP-2779:
+//                     each entry answerable in place; the host draws the
+//                     card), `layout.gap` apart, else THE EmptyState
+//   NeedsYouCardShell an entry whose card is not read yet or unreadable here
 
 /// THE ENTRY on phones: as tall as the Archived row, the glyph in the
 /// needs-you tone centred in the lead disc's column (no disc), the title
@@ -29,58 +30,30 @@ public struct NeedsYouEntryRow: View {
     }
 }
 
-/// THE LIST: the leading glyph in the needs-you tone (waiting-cards.json
-/// `icons`, a PR's `pr-open`), line 1 the title then the age muted trailing,
-/// line 2 the chat then ` · meta`, muted. No row = THE EmptyState.
-/// #FEED-298 (needs-you.json DISMISS): a plan's or question's row carries
-/// ONE Dismiss in THE Button sm row under its text when the host hands
-/// `onDismiss`. #EXP-2765: a PR row has none (a held PR is its question card).
-public struct NeedsYouList: View {
-    let rows: [NeedsYou.Row]
-    let onOpen: (NeedsYou.Row) -> Void
-    var onDismiss: ((NeedsYou.Row) -> Void)?
-    /// The row's team on the cross-team list (its mark on the glyph).
-    var teamOf: (NeedsYou.Row) -> ChatRowTeam?
+/// THE LIST (#EXP-2779, needs-you.json LIST): one reading column of
+/// entries `layout.gap` apart, each THE decision card the host draws
+/// (`card`), newest first; each entry carries its message's id, so a deep
+/// link (`card=`) scrolls to it. No entry = THE EmptyState.
+public struct NeedsYouList<Card: View>: View {
+    let entries: [NeedsYou.Entry]
+    let card: (NeedsYou.Entry) -> Card
 
-    public init(
-        rows: [NeedsYou.Row],
-        onOpen: @escaping (NeedsYou.Row) -> Void,
-        onDismiss: ((NeedsYou.Row) -> Void)? = nil,
-        teamOf: @escaping (NeedsYou.Row) -> ChatRowTeam? = { _ in nil }
-    ) {
-        self.rows = rows
-        self.onOpen = onOpen
-        self.onDismiss = onDismiss
-        self.teamOf = teamOf
-    }
-
-    private func buttons(_ row: NeedsYou.Row) -> [NeedsYouButtons.Item] {
-        guard row.kind != .pr, let onDismiss else { return [] }
-        return [.init(id: "dismiss", label: WaitingCards.Copy.dismiss) { onDismiss(row) }]
+    public init(entries: [NeedsYou.Entry], @ViewBuilder card: @escaping (NeedsYou.Entry) -> Card) {
+        self.entries = entries
+        self.card = card
     }
 
     public var body: some View {
-        if rows.isEmpty {
+        if entries.isEmpty {
             EmptyState(title: NeedsYou.Copy.empty, icon: AppIcons.navNeedsYou, size: .page)
                 .frame(maxWidth: .infinity)
         } else {
-            LazyVStack(spacing: 0) {
-                ForEach(rows) { row in
-                    let items = buttons(row)
-                    if items.isEmpty {
-                        Button { onOpen(row) } label: { NeedsYouRowView(row: row, team: teamOf(row)) }
-                            .buttonStyle(.plain)
-                            .accessibilityIdentifier(NeedsYou.TestIds.row)
-                    } else {
-                        VStack(alignment: .leading, spacing: 0) {
-                            Button { onOpen(row) } label: { NeedsYouRowView(row: row, team: teamOf(row)) }
-                                .buttonStyle(.plain)
-                                .accessibilityIdentifier(NeedsYou.TestIds.row)
-                            NeedsYouButtons(items: items)
-                        }
+            LazyVStack(spacing: CGFloat(NeedsYou.Layout.gap)) {
+                ForEach(entries) { entry in
+                    card(entry)
                         .accessibilityElement(children: .contain)
-                        .accessibilityIdentifier(MergeTrain.TestIds.stuckRow)
-                    }
+                        .accessibilityIdentifier(NeedsYou.TestIds.row)
+                        .id(entry.id)
                 }
             }
             .accessibilityElement(children: .contain)
@@ -89,81 +62,58 @@ public struct NeedsYouList: View {
     }
 }
 
-/// One row (THE inbox page's flat row: `InboxListContent.streamRow`).
-struct NeedsYouRowView: View {
+/// An entry whose card is on its way or that this install cannot read (a
+/// private mirror, a locked card): THE card's shell with the caption, the
+/// row's `title` as the headline (plus the skeleton lines while loading)
+/// and the footer's Dismiss.
+public struct NeedsYouCardShell: View {
     let row: NeedsYou.Row
-    var team: ChatRowTeam?
+    let loading: Bool
+    let busy: Bool
+    let list: DecisionListEntry
+    let onOpenFull: (() -> Void)?
+    let onDismiss: (() -> Void)?
 
-    private var glyph: String {
-        switch row.kind {
-        case .plan: AppIcons.conceptOrName(WaitingCards.Icons.plan) ?? AppIcons.codingPlan
-        case .question: AppIcons.conceptOrName(WaitingCards.Icons.question) ?? AppIcons.uiHelp
-        case .pr: AppIcons.prOpen
-        }
+    public init(
+        row: NeedsYou.Row, loading: Bool, busy: Bool = false, list: DecisionListEntry,
+        onOpenFull: (() -> Void)? = nil, onDismiss: (() -> Void)? = nil
+    ) {
+        self.row = row
+        self.loading = loading
+        self.busy = busy
+        self.list = list
+        self.onOpenFull = onOpenFull
+        self.onDismiss = onDismiss
     }
 
-    var body: some View {
-        HStack(alignment: .top, spacing: 12) {
-            AppIcon(glyph, size: 16, weight: .medium)
-                .foregroundStyle(DesignTokens.Semantic.yellow)
-                .teamCorner(team, lead: 16)
-                .padding(.top, 2)
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(row.title)
-                        .font(.expSubheadline.weight(.medium))
-                        .foregroundStyle(.white)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                    Spacer(minLength: 4)
-                    Text(row.age)
-                        .font(.expCaption)
-                        .foregroundStyle(DesignTokens.Palette.mutedForeground)
-                        .fixedSize()
+    private var kind: DecisionCard.Kind { row.kind == .plan ? .plan : .question }
+
+    public var body: some View {
+        VStack(alignment: .leading, spacing: CGFloat(DecisionCard.Layout.gap)) {
+            DecisionCardHeader(
+                caption: DecisionCard.Copy.caption(kind, sessionName: row.chat, list: true),
+                headline: DecisionCard.headline(kind: kind, title: row.title, folded: false),
+                counter: nil,
+                onOpenFull: kind == .plan ? onOpenFull : nil,
+                list: list
+            )
+            if loading {
+                SkeletonRows(rows: 2, rowHeight: 20, dot: false, dividers: false)
+            }
+            if let onDismiss {
+                HStack {
+                    DecisionGhostButton(DecisionCard.Copy.dismiss, action: onDismiss)
+                        .disabled(busy)
+                        .accessibilityIdentifier(DecisionCard.TestIds.dismiss)
+                    Spacer(minLength: 0)
                 }
-                Text(row.meta.isEmpty ? row.chat : "\(row.chat) · \(row.meta)")
-                    .font(.expCaption)
-                    .foregroundStyle(DesignTokens.Palette.mutedForeground)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
             }
         }
+        .padding(CGFloat(DecisionCard.Layout.padding))
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .flatRow()
-    }
-}
-
-/// #EXP-1710 THE Button sm row, OUTLINE (web `variant="outline" size="sm"`),
-/// ONE wrapping row under the meta line (web `flex flex-wrap gap-2`);
-/// #FEED-298: a plan's or question's Dismiss. A press never opens the row.
-struct NeedsYouButtons: View {
-    struct Item: Identifiable {
-        /// The action's id (`data-action`): `dismiss`.
-        let id: String
-        let label: String
-        let press: () -> Void
-    }
-
-    let items: [Item]
-
-    var body: some View {
-        FlowLayout(spacing: 8) {
-            ForEach(items) { item in
-                Button(action: item.press) {
-                    GlassSubmitLabel(item.label, small: true, outline: true) { EmptyView() }
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.pressScale)
-                .fixedSize()
-                .accessibilityIdentifier("\(MergeTrain.TestIds.stuckRow)-\(item.id)")
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        // The text column: the row's padding + the glyph + its gap.
-        .padding(.leading, 12 + 16 + 12)
-        .padding(.trailing, 12)
-        .padding(.bottom, 8)
+        .glassCard(cornerRadius: CGFloat(DecisionCard.Layout.radius))
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier(DecisionCard.TestIds.card)
+        .accessibilityLabel(row.title)
     }
 }

@@ -1,0 +1,28 @@
+hwmon0/name:nvme
+hwmon0/temp1_input:38850
+hwmon0/temp1_label:Composite
+hwmon0/temp2_input:38850
+hwmon0/temp2_label:Sensor 1
+hwmon0/temp3_input:45850
+hwmon0/temp3_label:Sensor 2
+hwmon1/name:k10temp
+hwmon1/temp1_input:48250
+hwmon1/temp1_label:Tctl
+hwmon1/temp3_input:39500
+hwmon1/temp3_label:Tccd1
+hwmon2/name:amdgpu
+hwmon2/temp1_input:52000
+hwmon2/temp1_label:edge
+hwmon2/temp2_input:55000
+hwmon2/temp2_label:junction
+hwmon2/temp3_input:56000
+hwmon2/temp3_label:mem
+hwmon3/name:acpitz
+hwmon3/temp1_input:16800
+hwmon4/name:nct6798
+hwmon4/temp1_input:-128000
+hwmon4/temp1_label:AUXTIN0
+hwmon4/temp7_input:255000
+hwmon4/temp7_label:PECI Agent 0
+hwmon4/temp8_input:
+hwmon4/temp8_label:PCH_CHIP_TEMP

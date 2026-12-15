@@ -85,7 +85,9 @@ describe(`findIssueForReporter`, () => {
   it(`matches the identifier (upper-cased) and the email case-insensitively on a visible board`, async () => {
     await findIssueForReporter(verified, `feed-144`)
     const { sql, params } = where()
-    expect(sql).toContain(`"issues"."identifier" = $`)
+    expect(sql).toContain(`"issues"."identifier" in ($`)
+    // An old board prefix (renames.json) still names it.
+    expect(sql).toContain(`"previous_prefixes"`)
     expect(sql).toContain(`lower("widget_submissions"."reporter_email") = $`)
     expect(sql.toLowerCase()).toContain(`"boards"."deleted_at" is null`)
     expect(sql.toLowerCase()).toContain(`"boards"."archived_at" is null`)

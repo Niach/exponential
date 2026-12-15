@@ -403,11 +403,11 @@ describe(`SessionComposer app editor runner (#EXP-1729)`, () => {
   })
 })
 
-// #EXP-1715 (composer-menu.json `teamsPick`): the viewer's Assistant's
-// chat carries its Teams pick on every send (null = every team), seeded from
-// the conversation root; any other chat never sends one.
+// #EXP-1715 (composer-menu.json `teamsPick`): #EXP-2763 an existing chat has
+// no Teams pick; #FEED-397 the Assistant's carries none either (a stored one
+// is never ridden on: the server works the turn in every team).
 describe(`SessionComposer Teams pick (#EXP-1715)`, () => {
-  it(`the Assistant's chat sends its stored pick; another chat sends none`, async () => {
+  it(`the Assistant's chat never sends its stored pick`, async () => {
     mocks.send.mockResolvedValue({ txid: 1 })
     mocks.teams = [
       { id: `t1`, name: `Acme`, iconUrl: null },
@@ -416,15 +416,15 @@ describe(`SessionComposer Teams pick (#EXP-1715)`, () => {
     mocks.agent = { id: `a1`, role: `assistant`, ownerId: `u1` }
     mocks.row = sessionRow({ agentId: `a1`, scopeTeamIds: [`t2`] } as never)
     const field = renderComposer()
-    // #EXP-2763: an existing chat has no team pick (no pill, no chip); the
-    // stored pick rides on unchanged.
+    // #EXP-2763: an existing chat has no team pick (no pill, no chip).
     expect(screen.queryByTestId(`scope-pill`)).toBeNull()
     expect(screen.queryByTestId(`composer-context-start`)).toBeNull()
     expect(screen.queryByText(`Feedback`)).toBeNull()
     type(field, `Only Feedback`)
     pressEnter(field)
     await waitFor(() => expect(mocks.send).toHaveBeenCalledTimes(1))
-    expect(mocks.send.mock.calls[0]![0]).toMatchObject({ sessionId: `s1`, scopeTeamIds: [`t2`] })
+    expect(mocks.send.mock.calls[0]![0]).toMatchObject({ sessionId: `s1` })
+    expect(mocks.send.mock.calls[0]![0]).not.toHaveProperty(`scopeTeamIds`)
   })
 
   it(`a team agent's chat never carries a pick`, async () => {

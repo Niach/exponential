@@ -12,5 +12,9 @@ ConditionEnvironment=WAYLAND_DISPLAY
 
 [Service]
 Type=oneshot
+# The unit stays active for the session: its stop (logout) takes the bridge
+# back, so the person's other desktops keep their own look (#EDE-69).
+RemainAfterExit=yes
 ExecStart=/usr/bin/exponential-theme sync
+ExecStop=/usr/bin/exponential-theme remove
 Slice=session.slice

@@ -18,6 +18,7 @@
     "app": "App",
     "session": "Session",
     "repository": "Repository",
+    "designSystem": "Design system",
     "newTeam": "New team",
     "joinTeam": "Join team",
     "removeFromSidebar": "Remove from sidebar"
@@ -281,7 +282,8 @@
             "agent",
             "app",
             "board",
-            "repository"
+            "repository",
+            "design-system"
           ]
         },
         {
@@ -295,13 +297,14 @@
       ]
     },
     {
-      "name": "a member creates sessions only",
+      "name": "a member creates sessions and design systems",
       "owner": false,
       "expected": [
         {
           "id": "new",
           "children": [
-            "session"
+            "session",
+            "design-system"
           ]
         },
         {
@@ -317,7 +320,7 @@
   ],
   "teamItems": [
     {
-      "name": "boards, repositories, agents, apps, then placed sessions",
+      "name": "boards, repositories, agents, apps, design systems, then placed sessions",
       "boards": [
         {
           "id": "b-2",
@@ -370,6 +373,20 @@
         {
           "id": "p-1",
           "name": "Calendar"
+        }
+      ],
+      "designSystems": [
+        {
+          "id": "y-3",
+          "name": "zinc"
+        },
+        {
+          "id": "y-2",
+          "name": "ARC"
+        },
+        {
+          "id": "y-1",
+          "name": "arc"
         }
       ],
       "sessions": [
@@ -467,6 +484,18 @@
           "kind": "app"
         },
         {
+          "id": "y-1",
+          "kind": "design-system"
+        },
+        {
+          "id": "y-2",
+          "kind": "design-system"
+        },
+        {
+          "id": "y-3",
+          "kind": "design-system"
+        },
+        {
           "id": "s-2",
           "kind": "session"
         }
@@ -478,6 +507,7 @@
       "repositories": [],
       "agents": [],
       "apps": [],
+      "designSystems": [],
       "sessions": [],
       "teamId": "t-acme",
       "entries": [],
@@ -759,6 +789,9 @@
       }
     }
   ],
+  "designSystemRow": {
+    "glyph": "settings-design-systems"
+  },
   "repositoryRow": {
     "glyph": "action-repository",
     "github": "ui-github",

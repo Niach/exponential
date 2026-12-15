@@ -65,7 +65,6 @@ class AppIconBadge @Inject constructor(
             issues = emptyList(),
             messages = sessions.flatMap { Chats.digestMessages(it.id, Chats.parseDigest(it.digest), Chats.AgentTimes.None) },
             definitions = read(db.agentDefinitionDao().observeAll()).map(SessionTree::agentDefinition),
-            pullRequests = read(db.pullRequestDao().observeAll()),
             teams = read(db.teamDao().observeAll()),
             me = account.userId,
             now = System.currentTimeMillis(),

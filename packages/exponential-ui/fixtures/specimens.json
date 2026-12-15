@@ -3391,6 +3391,35 @@
                 }
               }
             ]
+          },
+          {
+            "id": "specimen_markdown_case_4",
+            "component": "Stack",
+            "props": {
+              "direction": "vertical",
+              "gap": "xs",
+              "align": "stretch"
+            },
+            "children": [
+              {
+                "id": "specimen_markdown_case_4_label",
+                "component": "Text",
+                "props": {
+                  "text": "code block · scrolls",
+                  "variant": "caption"
+                }
+              },
+              {
+                "id": "c4_md_code",
+                "component": "Markdown",
+                "props": {
+                  "text": "Run this on mint:\n\n```sh\nsudo systemctl restart exponential-runner && journalctl -u exponential-runner --since '10 min ago' --no-pager | tail -n 50\n```"
+                },
+                "style": {
+                  "maxWidth": 360
+                }
+              }
+            ]
           }
         ]
       }

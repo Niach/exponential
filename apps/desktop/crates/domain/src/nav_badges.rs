@@ -290,6 +290,6 @@ mod tests {
             f["destinations"].as_array().unwrap().iter().filter(|d| d["badge"].as_bool() == Some(badge)).map(|d| d["id"].as_str().unwrap()).collect()
         };
         assert_eq!(ids(true), ["assistant", "needs-you", "chats", "chat-row", "inbox", "drafts", "ci", "app-icon", "more"]);
-        assert_eq!(ids(false), ["team", "folder", "agent", "session", "teams-tab", "home", "devices", "device", "board", "repository", "app", "new", "settings", "search", "work-tab", "active-row"]);
+        assert_eq!(ids(false), ["team", "folder", "agent", "design-system", "session", "teams-tab", "home", "devices", "device", "board", "repository", "app", "new", "settings", "search", "work-tab", "active-row"]);
     }
 }

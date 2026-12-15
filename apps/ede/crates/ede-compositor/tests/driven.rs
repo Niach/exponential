@@ -349,3 +349,104 @@ fn two_connections_drive_keysyms_against_the_one_desk() {
     }
     assert_eq!(app.state.keys, [KEY_LEFTSHIFT, KEY_A, KEY_B, KEY_LEFTSHIFT, KEY_B]);
 }
+
+/// #EDE-69: two runs hold the same shifted character: its Shift goes up
+/// with the key, whichever of them pressed it first.
+#[test]
+fn the_same_shifted_key_twice_leaves_no_shift_behind() {
+    let h = harness();
+    let (_app, _) = notes(&h);
+    let (mut a, mut b) = (h.ipc(), h.ipc());
+    let sym = |pressed: bool| InputEvent::Keysym { keysym: 0x41, pressed };
+    a.input(sym(true)).unwrap();
+    b.input(sym(true)).unwrap();
+    a.input(sym(false)).unwrap();
+    b.input(sym(false)).unwrap();
+    assert_eq!(down(&h).0, Vec::<u32>::new(), "Shift outlived both keys");
+}
+
+/// A password prompt that has the keyboard, over `notes` at its corner; a
+/// point inside it and a point beside it.
+fn prompt(h: &Harness, app: &mut Session) -> (common::Toplevel, (f64, f64)) {
+    let secret = app.toplevel("prompt");
+    secret.toplevel.set_app_id("gcr-prompter".into());
+    app.draw(&secret, 200, 100, RED);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while app.state.keyboard_focus.as_ref() != Some(&secret.surface) {
+        assert!(Instant::now() < deadline, "the prompt never took focus");
+        std::thread::sleep(Duration::from_millis(10));
+        app.roundtrip();
+    }
+    let w = h.ipc().windows().unwrap().into_iter().find(|w| w.protected).unwrap();
+    h.ipc().call(Request::MoveWindow { window: w.id, x: 500, y: 400 }).unwrap();
+    (secret, (510.0, 410.0))
+}
+
+/// #EDE-69: what the agent started asks for a password during its hold: the
+/// agent is refused there, the person answers it, the hold stays. No other
+/// window hears them and Esc still takes the input back.
+#[test]
+fn the_person_answers_a_password_prompt_during_a_hold() {
+    let h = harness();
+    let (mut app, (x, y)) = notes(&h);
+    let mut agent = h.ipc();
+    agent.hold_input().unwrap();
+    person_key(&h, KEY_A, KeyState::Pressed);
+    assert_eq!(down(&h).0, Vec::<u32>::new(), "an ordinary window hears nothing");
+
+    let (_secret, (px, py)) = prompt(&h, &mut app);
+    assert!(forbidden(agent.input(key(KEY_A, true))));
+    app.state.keys.clear();
+    for state in [KeyState::Pressed, KeyState::Released] {
+        person_key(&h, KEY_B, state);
+    }
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while app.state.keys != [KEY_B] {
+        assert!(Instant::now() < deadline, "the prompt got {:?}", app.state.keys);
+        std::thread::sleep(Duration::from_millis(10));
+        app.roundtrip();
+    }
+    let click = |x: f64, y: f64| {
+        h.with(move |ede| {
+            ede.person_pointer_motion_to((x, y).into(), 0);
+            ede.person_pointer_button(BTN_LEFT, ButtonState::Pressed, 0);
+        });
+        let grabbed = down(&h).1;
+        h.with(|ede| ede.person_pointer_button(BTN_LEFT, ButtonState::Released, 0));
+        grabbed
+    };
+    assert!(click(px, py), "their click reaches the prompt");
+    assert!(!click(x, y), "and nothing beside it");
+    assert!(h.with(|ede| ede.person_input_held()), "the hold stays");
+
+    person_key(&h, KEY_ESC, KeyState::Pressed);
+    assert!(!h.with(|ede| ede.person_input_held()), "Esc ends it");
+    assert_eq!(app.state.keys, [KEY_B]);
+}
+
+/// #EDE-69: the RemoteDesktop portal's input is the person's: let go as a
+/// hold starts, held out during it, and its Esc ends it.
+#[test]
+fn a_remote_person_is_held_out_and_their_esc_ends_the_hold() {
+    let h = harness();
+    let (_app, (x, y)) = notes(&h);
+    let mut portal = h.ipc();
+    portal.person_input(key(KEY_LEFTCTRL, true)).unwrap();
+    assert_eq!(down(&h).0, [KEY_LEFTCTRL], "no hold: it drives");
+
+    let mut agent = h.ipc();
+    agent.hold_input().unwrap();
+    assert_eq!(down(&h).0, Vec::<u32>::new(), "their Ctrl merged into the hold");
+    agent.input(key(KEY_A, true)).unwrap();
+    portal.person_input(key(KEY_B, true)).unwrap();
+    portal.person_input(key(KEY_A, false)).unwrap();
+    portal.person_input(InputEvent::PointerMotion { x, y }).unwrap();
+    portal.person_input(InputEvent::PointerButton { button: BTN_LEFT, pressed: true }).unwrap();
+    assert_eq!(down(&h), (vec![KEY_A], false), "only the agent's key is down");
+
+    portal.person_input(key(KEY_ESC, true)).unwrap();
+    assert!(!h.with(|ede| ede.person_input_held()));
+    portal.person_input(key(KEY_ESC, false)).unwrap();
+    portal.person_input(key(KEY_B, true)).unwrap();
+    assert_eq!(down(&h).0, [KEY_B], "their input is back");
+}

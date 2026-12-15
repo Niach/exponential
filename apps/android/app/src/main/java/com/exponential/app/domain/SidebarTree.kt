@@ -23,9 +23,10 @@ object SidebarTree {
         const val NEW_TEAM = "New team"
         const val JOIN_TEAM = "Join team"
         const val REPOSITORY = "Repository"
+        const val DESIGN_SYSTEM = "Design system"
     }
 
-    enum class Kind(val wire: String) { Board("board"), Repository("repository"), Agent("agent"), App("app"), Session("session") }
+    enum class Kind(val wire: String) { Board("board"), Repository("repository"), Agent("agent"), App("app"), DesignSystem("design-system"), Session("session") }
 
     data class Team(val id: String, val name: String, val kind: String = "team")
 
@@ -47,8 +48,9 @@ object SidebarTree {
         teams.filter { it.kind != "personal" }.map { Named(it.id, it.name) }.sortedWith(byName).map { it.id }
 
     /** A team's targets in DEFAULT order: boards, repositories (#EXP-2171, by
-     *  sortOrder then full name), agents (never an Assistant), apps, then the
-     *  team's root sessions the member placed. */
+     *  sortOrder then full name), agents (never an Assistant), apps, design
+     *  systems (#EXP-2773, by name), then the team's root sessions the member
+     *  placed. */
     fun teamItems(
         teamId: String,
         boards: List<Sortable>,
@@ -57,6 +59,7 @@ object SidebarTree {
         apps: List<Named>,
         sessions: List<SessionLike>,
         entries: List<SidebarFolders.Entry>,
+        designSystems: List<Named> = emptyList(),
     ): List<Item> {
         val bySort = compareBy<Sortable>({ it.sortOrder }, { it.id })
         val byId = sessions.associateBy { it.id }
@@ -71,6 +74,7 @@ object SidebarTree {
             repositories.sortedWith(repoOrder).map { Item(it.id, Kind.Repository) } +
             agents.filter { it.role == DomainContract.agentRoleAgent }.sortedWith(bySort).map { Item(it.id, Kind.Agent) } +
             apps.sortedWith(byName).map { Item(it.id, Kind.App) } +
+            designSystems.sortedWith(byName).map { Item(it.id, Kind.DesignSystem) } +
             placed.map { Item(it.id, Kind.Session) }
     }
 
@@ -128,6 +132,11 @@ object SidebarTree {
      *  shows under the group; null = none. */
     fun phoneTeamsEmpty(teams: List<Pair<String, Int>>): String? =
         teams.singleOrNull()?.takeIf { it.second == 0 }?.first
+
+    // ── #EXP-2773: the design system row (`designSystemRow`) ─────────────
+
+    /** The row's glyph (the palette, design-system-pages.json's list glyph). */
+    const val DESIGN_SYSTEM_GLYPH = "settings-design-systems"
 
     // ── #EXP-2171: the repository row (`repositoryRow`) ──────────────────
 

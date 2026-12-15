@@ -136,7 +136,13 @@ enum Job {
 
 /// Lines a host logs at debug (`talk` reads the prefix).
 pub(crate) fn debug(line: &str) {
-    eprintln!("{}{line}", etalk::DEBUG_PREFIX);
+    debug_to(&mut std::io::stderr().lock(), line);
+}
+
+/// [`debug`] into `err`. #ERR-55: never panics (`eprintln!` does when
+/// stderr is gone), so the panic hook can write with it.
+fn debug_to(err: &mut dyn Write, line: &str) {
+    let _ = writeln!(err, "{}{line}", etalk::DEBUG_PREFIX);
 }
 
 /// S-3: the ring's level (peak, about -20 dBFS: soft next to a reply).
@@ -492,16 +498,41 @@ fn panic_location(location: Option<&std::panic::Location<'_>>) -> String {
 /// debug lines only (the host's log file at `EXP_LOG=debug`, never a
 /// report), in place of the default hook's output. The worker's native
 /// crashes are its host's `observability` (the binary's `main`).
+///
+/// #ERR-55 (DESKTOP-51: the hook aborted natively on macOS and the message
+/// was lost): the hook must never panic or abort itself, since a panic in
+/// a panic hook aborts the process. It reads the message first (borrowed
+/// from the payload, no allocation), never captures or symbolizes a
+/// backtrace, writes with errors ignored (never `eprintln!`, which panics
+/// once stderr is gone), and a reentry on the same thread is a no-op.
 pub fn report_panics() {
     std::panic::set_hook(Box::new(|info| {
-        let (at, thread) = (panic_location(info.location()), std::thread::current().name().unwrap_or("unnamed").to_string());
-        eprintln!("panicked at {at} on thread {thread}");
         let payload = info.payload();
         let message = payload.downcast_ref::<&str>().copied().or_else(|| payload.downcast_ref::<String>().map(String::as_str)).unwrap_or("(no message)");
-        message.lines().for_each(debug);
-        emit(&Event::Panicked { at, thread });
+        report_panic(message, info.location(), &mut std::io::stderr().lock(), &emit);
     }));
     ENDS_WORKER.store(true, Ordering::SeqCst);
+}
+
+thread_local! {
+    /// #ERR-55: set while this thread reports a panic. `const`, no
+    /// destructor: readable in any state of the thread, no lazy setup.
+    static REPORTING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// The hook's work: the message's debug lines, then where and on which
+/// thread, then [`Event::Panicked`]. Nothing here can panic.
+fn report_panic(message: &str, location: Option<&std::panic::Location<'_>>, err: &mut dyn Write, emit: &dyn Fn(&Event)) {
+    if REPORTING.try_with(|reporting| reporting.replace(true)).unwrap_or(true) {
+        return;
+    }
+    message.lines().for_each(|line| debug_to(err, line));
+    let at = panic_location(location);
+    let thread = std::thread::current().name().unwrap_or("unnamed").to_string();
+    let _ = writeln!(err, "panicked at {at} on thread {thread}");
+    let _ = err.flush();
+    emit(&Event::Panicked { at, thread });
+    let _ = REPORTING.try_with(|reporting| reporting.set(false));
 }
 
 fn run(data_dir: PathBuf) {
@@ -1623,6 +1654,52 @@ fn clear_current(shared: &Shared, sink: &Arc<dyn sink::Sink>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #ERR-55: a writer that always fails (stderr gone).
+    struct Gone;
+
+    impl Write for Gone {
+        fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
+            Err(std::io::ErrorKind::BrokenPipe.into())
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Err(std::io::ErrorKind::BrokenPipe.into())
+        }
+    }
+
+    /// #ERR-55: the hook's report says the message first, then where; with
+    /// stderr gone it still neither panics nor skips the host's event.
+    #[test]
+    fn a_panic_report_leads_with_its_message_and_never_panics() {
+        let events = Mutex::new(Vec::new());
+        let record = |event: &Event| events.lock().unwrap().push(event.clone());
+        let at = std::panic::Location::caller();
+        let mut err = Vec::new();
+        report_panic("could not speak\nsecond line", Some(at), &mut err, &record);
+        let text = String::from_utf8(err).unwrap();
+        let lines: Vec<_> = text.lines().collect();
+        assert_eq!(lines[..2], [format!("{}could not speak", etalk::DEBUG_PREFIX), format!("{}second line", etalk::DEBUG_PREFIX)]);
+        assert!(lines[2].starts_with("panicked at ") && lines[2].contains("lib.rs:"), "{text}");
+        report_panic("again", None, &mut Gone, &record);
+        let events = events.into_inner().unwrap();
+        assert_eq!(events.len(), 2, "{events:?}");
+        assert!(matches!(&events[1], Event::Panicked { at, .. } if at == "unknown"));
+    }
+
+    /// #ERR-55: a panic inside the report (on the same thread) reports
+    /// nothing more: the hook never runs into itself.
+    #[test]
+    fn a_panic_report_never_reenters() {
+        let events = Mutex::new(0);
+        let record = |_: &Event| *events.lock().unwrap() += 1;
+        REPORTING.with(|reporting| reporting.set(true));
+        report_panic("nested", None, &mut Gone, &record);
+        REPORTING.with(|reporting| reporting.set(false));
+        assert_eq!(*events.lock().unwrap(), 0);
+        report_panic("next", None, &mut Gone, &record);
+        assert_eq!(*events.lock().unwrap(), 1, "the guard is released after a report");
+    }
 
     /// #1238 review: the worker exits on EOF while a Listen holds the
     /// microphone, and the microphone closes.

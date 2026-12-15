@@ -110,7 +110,7 @@ impl Ede {
             }
             InputEvent::PointerButton { event, .. } => self.person_pointer_button(event.button_code(), event.state(), event.time().millis()),
             // Held (#EDE-23): the person's wheel reaches no window.
-            InputEvent::PointerAxis { .. } if self.person_input_held() => {}
+            InputEvent::PointerAxis { .. } if !self.person_presses() => {}
             InputEvent::PointerAxis { event, .. } => {
                 let source = event.source();
                 let amount = |axis| event.amount(axis).unwrap_or_else(|| event.amount_v120(axis).unwrap_or(0.0) * 15.0 / 120.);
@@ -118,7 +118,9 @@ impl Ede {
                 for axis in [Axis::Horizontal, Axis::Vertical] {
                     let value = amount(axis);
                     if value != 0.0 {
-                        frame = frame.value(axis, value);
+                        // #EDE-311: as smithay's anvil; natural scrolling (a
+                        // touchpad's) is told to clients that ask (wl_pointer v9).
+                        frame = frame.relative_direction(axis, event.relative_direction(axis)).value(axis, value);
                         if let Some(discrete) = event.amount_v120(axis) {
                             frame = frame.v120(axis, discrete as i32);
                         }
@@ -245,7 +247,10 @@ impl Ede {
     pub fn keyboard_key(&mut self, keycode: Keycode, state: KeyState, time: u32) {
         self.note_activity();
         if self.person_key_passes(keycode, state) {
-            self.key(keycode, state, time, true);
+            // A press that passes a hold answers a password prompt (#EDE-69):
+            // it goes there alone, no binding runs.
+            let bindings = state == KeyState::Released || !self.person_input_held();
+            self.key(keycode, state, time, bindings);
         }
     }
 

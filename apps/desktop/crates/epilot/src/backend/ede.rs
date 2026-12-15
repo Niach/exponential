@@ -665,6 +665,14 @@ impl Session {
         let session = SessionId::new(run).map_err(|err| err.to_string())?;
         let token = root.mint(session, SPACE_CAPABILITIES.to_vec(), Some(expires_at)).map_err(e("eDE grant"))?.token;
         let mut kept = lock(&KEPT);
+        // #EXP-2116: a close (or the run's end) since `open_space` checked
+        // [`ADMITTED`] keeps nothing: the grant just minted is revoked.
+        // Read under the `KEPT` lock, as `close_spaces` takes both.
+        if !lock(&ADMITTED).contains(run) {
+            drop(kept);
+            revoke_token(root, token)?;
+            return Err(crate::host::ENDED.to_string());
+        }
         let entry = kept.entry(run.to_string()).or_insert_with(|| Kept { socket: self.socket.clone(), grants: Vec::new(), space: None, held: false });
         if entry.socket != self.socket {
             // Another compositor's (a new login): that one's space is gone.
@@ -973,6 +981,11 @@ fn open_space(session: &Session, run: &str, target: Target, timing: Timing) -> R
     let ede = |client, space| Ede { client: Mutex::new(client), session: session.clone(), run: Some(run.to_string()), target, space, notice: Mutex::new(None) };
     // #EXP-1514: a session without an admitted run (its end came first, or
     // its space was closed since its grant) makes no grant and no space.
+    // #EXP-2116: the host does not serialise a run's calls against
+    // `close_space` (the teardown sweep, a sign-out and a person launch
+    // close without waiting for them), so a close may land after this
+    // check: `mint_kept` reads `ADMITTED` again under the `KEPT` lock, and
+    // `keep_space` once the space is there (destroying it when closed).
     if !lock(&ADMITTED).contains(run) {
         return Err(crate::host::ENDED.to_string());
     }
@@ -993,7 +1006,7 @@ fn open_space(session: &Session, run: &str, target: Target, timing: Timing) -> R
             let listed = client.spaces().ok().and_then(|spaces| spaces.into_iter().next());
             let had = lock(&HAD).contains(run);
             let space = match listed {
-                Some(space) => keep_space(session, run, space),
+                Some(space) => keep_space(session, run, space)?,
                 None => {
                     let made = create_space(session, &mut client, run);
                     // No space, nothing to keep: the grant goes.
@@ -1015,10 +1028,20 @@ fn open_space(session: &Session, run: &str, target: Target, timing: Timing) -> R
 
 /// `space` is `run`'s kept space; the first one a session ever had is told
 /// to the host ([`crate::set_space_made_observer`]: its run record's
-/// `had_space`).
-fn keep_space(session: &Session, run: &str, space: SpaceInfo) -> SpaceInfo {
-    if let Some(kept) = lock(&KEPT).get_mut(run).filter(|kept| kept.socket == session.socket) {
-        kept.space = Some(space.clone());
+/// `had_space`). #EXP-2116: a space whose run was closed (or ended) while
+/// it was made is no one's: it is destroyed, and the call says ended.
+fn keep_space(session: &Session, run: &str, space: SpaceInfo) -> Result<SpaceInfo, String> {
+    {
+        let mut kept = lock(&KEPT);
+        let admitted = lock(&ADMITTED).contains(run);
+        match kept.get_mut(run).filter(|kept| kept.socket == session.socket) {
+            Some(kept) if admitted => kept.space = Some(space.clone()),
+            _ => {
+                drop(kept);
+                session.close_spaces(&[run.to_string()]);
+                return Err(crate::host::ENDED.to_string());
+            }
+        }
     }
     if lock(&HAD).insert(run.to_string()) {
         let hook = lock(&MADE).clone();
@@ -1026,13 +1049,13 @@ fn keep_space(session: &Session, run: &str, space: SpaceInfo) -> SpaceInfo {
             hook(run);
         }
     }
-    space
+    Ok(space)
 }
 
 /// A space for `run`, kept for its session's next calls and runs.
 fn create_space(session: &Session, client: &mut Client, run: &str) -> Result<SpaceInfo, String> {
     let space = client.create_space(SPACE_SIZE.0, SPACE_SIZE.1).map_err(|err| session.refused_space(&err))?;
-    Ok(keep_space(session, run, space))
+    keep_space(session, run, space)
 }
 
 pub(crate) struct Ede {
@@ -1334,7 +1357,7 @@ impl Clipboard for EdeClipboard<'_> {
     }
 
     fn set_text(&self, text: &str, sensitive: bool) -> Result<(), String> {
-        let serial = self.client().clipboard_set(text_items(text, sensitive), sensitive).map_err(clipboard_error("clipboard"))?;
+        let serial = self.client().clipboard_set_transient(text_items(text, sensitive), sensitive).map_err(clipboard_error("clipboard"))?;
         *self.set.lock().unwrap_or_else(|p| p.into_inner()) = Some(serial);
         Ok(())
     }

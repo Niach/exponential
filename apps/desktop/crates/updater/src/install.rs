@@ -122,6 +122,21 @@ pub fn classify(env: &LaunchEnv) -> Install {
     }
 }
 
+/// #EDE-293: where the system's package unit upgrades this binary: eDE's
+/// component (`component`) installed by the `exponential-app` package
+/// (`/usr/bin/exponential-app`, [`Install::Binary`]). The unit replaces the
+/// file as root; the app only restarts onto it. Anything else (an AppImage,
+/// a standalone app, a test instance, a binary under /opt) is `None`.
+pub fn package_component(install: &Install, component: bool) -> Option<PathBuf> {
+    match install {
+        Install::Binary(exe) if component && exe.as_path() == Path::new(PACKAGED_COMPONENT) => Some(exe.clone()),
+        _ => None,
+    }
+}
+
+/// The binary the `exponential-app` package installs.
+pub const PACKAGED_COMPONENT: &str = "/usr/bin/exponential-app";
+
 /// #EXP-2148: macOS's [`classify`] for the `exponential://` default handler.
 /// `None` = this bundle may assert itself as the handler. A test instance
 /// (`EXP_DATA_DIR`) never does, and neither does a bundle whose Info.plist
@@ -150,6 +165,23 @@ mod tests {
             exe: Some("/tmp/.mount_ExponeAbC123/usr/bin/exp-desktop".into()),
             ..LaunchEnv::default()
         }
+    }
+
+    /// #EDE-293: only eDE's component from the package upgrades through the
+    /// package unit; the same binary as a standalone app, an AppImage on
+    /// eDE and a test instance never do.
+    #[test]
+    fn the_packaged_component_upgrades_through_the_package() {
+        let packaged = LaunchEnv { exe: Some(PACKAGED_COMPONENT.into()), ..LaunchEnv::default() };
+        let install = classify(&packaged);
+        assert_eq!(install, Install::Binary(PACKAGED_COMPONENT.into()));
+        assert_eq!(package_component(&install, true), Some(PACKAGED_COMPONENT.into()));
+        assert_eq!(package_component(&install, false), None, "the standalone app from the same package: the banner");
+        assert_eq!(package_component(&classify(&the_users_appimage()), true), None, "an AppImage updates itself");
+        let opt = classify(&LaunchEnv { exe: Some("/opt/exponential/exponential-app".into()), ..LaunchEnv::default() });
+        assert_eq!(package_component(&opt, true), None, "not the package's path");
+        let test = classify(&LaunchEnv { data_dir_override: Some("/tmp/x".into()), ..packaged });
+        assert_eq!(package_component(&test, true), None, "a test instance");
     }
 
     #[test]

@@ -213,6 +213,10 @@ export const teams = pgTable(`teams`, {
   // 500 MB, in whole GB (the admin team page's slider). SERVER-ONLY like
   // comp_tier. Future paid storage adds to the same budget in getTeamPlan.
   storageBonusGb: integer(`storage_bonus_gb`).notNull().default(0),
+  // #EXP-2785: the highest storage warning level (80, 95, 100 = % of the
+  // budget) its owners were told about; it drops with the use, so the next
+  // crossing warns again. SERVER-ONLY like comp_tier (`warnStorageLevel`).
+  storageWarnedPct: smallint(`storage_warned_pct`).notNull().default(0),
   // EXP-319 — per-team PR automation targets. NULL status_id = the builtin
   // default (In Review on open, Done on merge) — deliberately NOT "do
   // nothing", so the FK's SET NULL (target status deleted) falls back to the
@@ -439,6 +443,14 @@ export const boards = pgTable(
     // identifiers stay team-unique — reviews/mentions/branches resolve
     // issues by bare identifier.
     prefix: varchar({ length: 4 }).notNull(),
+    // #EXP-2767 (renames.json): the slugs and prefixes this board went by
+    // before, oldest first. A rename appends the old one (the
+    // `boards_previous_names` trigger, so a SQL edit counts too; a prefix
+    // change also rewrites the board's issue identifiers). `/boards/<old>`
+    // links and `<OLD>-<n>` identifiers keep resolving to this board; no
+    // other board of the team may take them. Synced (boards shape).
+    previousSlugs: text(`previous_slugs`).array().notNull().default(sql`'{}'::text[]`),
+    previousPrefixes: text(`previous_prefixes`).array().notNull().default(sql`'{}'::text[]`),
     color: varchar({ length: 7 }).notNull().default(`#6366f1`),
     // Curated display icon (boardIconValues in domain.ts / the domain
     // contract). NULL = clients derive a fallback from repo presence.
