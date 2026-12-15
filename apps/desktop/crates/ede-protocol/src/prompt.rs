@@ -129,6 +129,12 @@ pub mod arm_chord {
     /// answered by a press alone (it arms only from the computer's own
     /// keyboard, or a device root's policy names).
     pub const NOT_ARMED_VIRTUAL: &str = "Exponential Desktop prompt not armed: this Ctrl+Alt+Delete came from a virtual keyboard";
+    /// Review L1: the positive line's prompt closed or lost the keyboard
+    /// while the line showed: this line instead.
+    pub const CLOSED: &str = "The Exponential Desktop prompt closed. Do not type a password here.";
+    /// Review L1: what a virtual keyboard's chord armed (never the plain
+    /// positive line), followed by [`ArmedKind::words`].
+    pub const ARMED_VIRTUAL_PREFIX: &str = "Exponential Desktop prompt armed by a virtual keyboard: ";
     /// Review (lock): the line over the session's own lock.
     pub const LOCKED: &str = "Locked by Exponential Desktop";
 
@@ -171,6 +177,11 @@ pub mod arm_chord {
         /// The whole line.
         pub fn line(self) -> String {
             format!("{ARMED_PREFIX}{}", self.words())
+        }
+
+        /// The whole line for a virtual keyboard's chord (review L1).
+        pub fn virtual_line(self) -> String {
+            format!("{ARMED_VIRTUAL_PREFIX}{}", self.words())
         }
     }
 
@@ -284,6 +295,8 @@ mod arm_chord_tests {
         assert!(ArmedKind::Polkit.typed() && ArmedKind::SecretPassword.typed());
         assert!(!ArmedKind::Consent.typed() && !ArmedKind::Share.typed() && !ArmedKind::SecretApprove.typed() && !ArmedKind::ScreenRun.typed());
         assert_eq!(NOT_A_PROMPT, "This is not an Exponential Desktop prompt. Do not type a password here.");
+        assert_eq!(ArmedKind::Polkit.virtual_line(), "Exponential Desktop prompt armed by a virtual keyboard: administrator password");
+        assert_eq!(super::arm_chord::CLOSED, "The Exponential Desktop prompt closed. Do not type a password here.");
     }
 }
 

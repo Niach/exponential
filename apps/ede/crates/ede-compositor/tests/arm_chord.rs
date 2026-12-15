@@ -208,6 +208,25 @@ fn a_keyboard_bound_during_the_chord_is_not_told_of_delete() {
     assert!(!app.state.key_releases.contains(&KEY_DELETE), "Delete's release reached the app");
 }
 
+/// Review L1: a real device's negative line is not replaced by a virtual
+/// keyboard's chord while it shows.
+#[test]
+fn a_virtual_chord_never_replaces_the_persons_negative_line() {
+    let h = harness();
+    let (_app, _t) = focused_app(&h);
+    chord(&h);
+    let first = h.with(|ede| ede.arm.notice.as_ref().map(|n| (n.since, n.real)).unwrap());
+    assert!(first.1, "the person's line is a real device's");
+    h.with(|ede| {
+        ede.arm.virtual_event = Some(false);
+        for (key, state) in [(KEY_LEFTCTRL, KeyState::Pressed), (KEY_LEFTALT, KeyState::Pressed), (KEY_DELETE, KeyState::Pressed), (KEY_DELETE, KeyState::Released), (KEY_LEFTALT, KeyState::Released), (KEY_LEFTCTRL, KeyState::Released)] {
+            ede.keyboard_key((key + 8).into(), state, 0);
+        }
+        ede.arm.virtual_event = None;
+    });
+    assert_eq!(h.with(|ede| ede.arm.notice.as_ref().map(|n| (n.since, n.real)).unwrap()), first, "a virtual chord replaced the person's line");
+}
+
 /// The bindings path's chord and an agent's driven one reach no client and
 /// arm or draw nothing.
 #[test]

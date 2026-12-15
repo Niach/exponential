@@ -602,7 +602,7 @@ fn the_approval_prompt_takes_only_the_persons_click() {
     unarmed(&r);
     assert_eq!(chord_from(&r.h, Some(false)), ede_protocol::prompt::arm_chord::NOT_ARMED_VIRTUAL);
     assert!(!secret_armed(&r.h), "a virtual keyboard armed an approval");
-    assert_eq!(chord_from(&r.h, Some(true)), ede_protocol::prompt::arm_chord::ArmedKind::SecretApprove.line());
+    assert_eq!(chord_from(&r.h, Some(true)), ede_protocol::prompt::arm_chord::ArmedKind::SecretApprove.virtual_line());
     assert!(secret_armed(&r.h), "a trusted device's chord armed nothing");
     let now = settled(&r);
     picture(&r.h, "secret-approve-fill");
@@ -921,7 +921,7 @@ fn the_password_prompt_hands_the_password_to_its_requester_alone() {
     // Review C1: a password is typed: a virtual keyboard's chord (a
     // remapper's is the person's only keyboard) arms it.
     assert!(!secret_armed(&r.h));
-    assert_eq!(chord_from(&r.h, Some(false)), ede_protocol::prompt::arm_chord::ArmedKind::SecretPassword.line());
+    assert_eq!(chord_from(&r.h, Some(false)), ede_protocol::prompt::arm_chord::ArmedKind::SecretPassword.virtual_line());
     assert!(secret_armed(&r.h), "a virtual keyboard's chord did not arm the password prompt");
     let empty = settled(&r);
     picture(&r.h, "secret-password");

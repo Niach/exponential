@@ -988,7 +988,7 @@ fn the_consent_prompt_answers_only_the_persons_own_hand() {
     let answer = ask_consent(&r.h);
     settled(&r.h);
     // Review C1: a device root's policy trusts arms a press prompt.
-    assert_eq!(ctrl_alt_delete_from(&r.h, Some(true)), ede_protocol::prompt::arm_chord::ArmedKind::Consent.line());
+    assert_eq!(ctrl_alt_delete_from(&r.h, Some(true)), ede_protocol::prompt::arm_chord::ArmedKind::Consent.virtual_line(), "review L1: never the plain line from a virtual keyboard");
     assert!(consent_armed(&r.h), "a trusted device's chord did not arm the consent");
     r.h.with(|ede| {
         ede.arm.notice = None;
@@ -1072,6 +1072,45 @@ fn the_consent_prompt_answers_only_the_persons_own_hand() {
             ede.prompts.open.is_empty()
         })
     });
+    std::thread::sleep(ede_compositor::prompts::BUSY_AFTER_NO);
+
+    // Review L1, sequence A: the prompt a positive line names closes while
+    // the line shows: at its next frame the closed line replaces it.
+    use ede_protocol::prompt::arm_chord::{ArmedKind, CLOSED};
+    let line = |h: &Harness| h.with(|ede| ede.arm.notice.as_ref().map(|n| n.text.clone()));
+    let answer = ask_consent(&r.h);
+    settled(&r.h);
+    assert_eq!(ctrl_alt_delete_from(&r.h, None), ArmedKind::Consent.line());
+    tap(&r.h, KEY_ESC);
+    assert_eq!(answer.recv_timeout(Duration::from_secs(10)).expect("Escape never answered"), false);
+    wait("the prompt stayed after its answer", || layers(&r.h) == 0);
+    wait("the positive line outlived its prompt", || {
+        r.h.capture(0);
+        line(&r.h).as_deref() == Some(CLOSED)
+    });
+    picture(&r.h, "consent-closed-line");
+    ended(&r.h);
+    std::thread::sleep(ede_compositor::prompts::BUSY_AFTER_NO);
+    // Review L1: a prompt that loses the keyboard to another sealed prompt
+    // ends its positive line too.
+    let first = ask_consent(&r.h);
+    settled(&r.h);
+    assert_eq!(ctrl_alt_delete_from(&r.h, None), ArmedKind::Consent.line());
+    let second = ask_consent_with(&r.h, "Install the package list?", "An agent asks to run apt-get update as the super user.");
+    wait("the second consent never showed", || layers(&r.h) == 2);
+    wait("the positive line stayed while another prompt took the keyboard", || {
+        r.h.capture(0);
+        line(&r.h).as_deref() == Some(CLOSED)
+    });
+    r.h.with(|ede| ede.prompts.open.clear());
+    assert!(!first.recv_timeout(Duration::from_secs(10)).unwrap_or(false));
+    assert!(!second.recv_timeout(Duration::from_secs(10)).unwrap_or(false));
+    wait("the prompts stayed after their end", || layers(&r.h) == 0);
+    r.h.with(|ede| {
+        ede.arm.notice = None;
+        ede.render_hint = true;
+    });
+    ended(&r.h);
     std::thread::sleep(ede_compositor::prompts::BUSY_AFTER_NO);
 
     // Re-check K4: a writable keyboard plugged in while a press prompt is

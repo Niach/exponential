@@ -707,7 +707,17 @@ log filter is fixed in code, and the lock and polkit write no crash dumps:
   Ctrl+Alt+Delete" (VirtualBox: Input → Keyboard; VNC and RDP viewers:
   their menu). Honestly: Ctrl and Alt reach clients, so a look-alike can
   hide its own "Press Ctrl+Alt+Delete" and show "Ready" when the person
-  presses it; only the compositor's line at the top is proof. Limits: on a
+  presses it; only the compositor's line at the top is proof. The positive
+  line lives only while the prompt it names is up and holds the keyboard:
+  the moment it closes or another takes the keyboard, "The Exponential
+  Desktop prompt closed. Do not type a password here." replaces it (4 s
+  from then). A virtual keyboard's chord never draws the plain positive
+  line ("Exponential Desktop prompt armed by a virtual keyboard: …", in
+  red), and never replaces the negative line a real keyboard's chord put
+  up. A real polkit prompt raised by an attacker's own `pkexec` is a real
+  prompt, and the chord arms it correctly: what it authorises is on the
+  prompt (the action, the command line), not in the line at the top.
+  Limits: on a
   machine where a keyboard's device file is writable by the person's user
   (a udev `uaccess` rule, e.g. OpenRGB's), any program of theirs can inject
   a chord that arms like a real one (the press prompts' warning line says
@@ -731,7 +741,11 @@ log filter is fixed in code, and the lock and polkit write no crash dumps:
   connection it made, as `WAYLAND_SOCKET`. A terminal entry, a D-Bus
   activatable one, one whose `Exec` runs a shell or an interpreter with
   arguments (`sh -c`, `env`, `python3 app.py`), or one overridden in
-  `~/.local/share/applications` starts the ordinary way). Any other
+  `~/.local/share/applications` starts the ordinary way). The interpreter
+  rule is a deny list by program name: `flatpak run`, `java -jar`, `wine`,
+  `gjs`, `electron` and programs that load the person's plugins or
+  configuration are not on it, so "root-owned entry" means the program
+  started is root's, not that it runs only root-owned code. Any other
   client's Exclusive layer is taken as OnDemand (a click gives it the
   keyboard; logged once per client, never an error). What that removes is
   only "holds every key while the person types elsewhere, without a click":

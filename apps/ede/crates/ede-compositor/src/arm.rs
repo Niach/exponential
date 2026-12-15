@@ -104,6 +104,21 @@ pub struct Notice {
     pub text: String,
     /// Drawn over the lock (and only there).
     pub locked: bool,
+    /// Review L1: a positive line's prompt surface: the line lives only
+    /// while it is alive and holds the keyboard ([`Ede::arm_notice_check`]).
+    pub armed: Option<WlSurface>,
+    /// Made by a chord from a real device (review L1: a real device's
+    /// negative line is not replaced by a virtual device's line).
+    pub real: bool,
+    /// Drawn in the warning style (a virtual keyboard armed it).
+    pub warning: bool,
+}
+
+impl Notice {
+    /// A negative line (nothing armed) from a real device.
+    fn real_negative(&self) -> bool {
+        self.real && self.armed.is_none() && !self.locked && !self.warning
+    }
 }
 
 #[derive(Default)]
@@ -189,7 +204,7 @@ impl Ede {
             return;
         }
         if self.is_locked() {
-            self.arm_notice(arm_chord::LOCKED.to_string(), true);
+            self.arm_notice(arm_chord::LOCKED.to_string(), true, None);
             return;
         }
         if exact {
@@ -198,38 +213,55 @@ impl Ede {
             if let Some((conn, kind, surface)) = found {
                 if source.arms(kind) {
                     self.arm.armed.retain(|(_, s)| s.is_alive());
-                    self.arm.armed.push((conn, surface));
+                    self.arm.armed.push((conn, surface.clone()));
                     tracing::info!(conn, ?kind, ?source, "Ctrl+Alt+Delete armed the sealed prompt that has the keyboard");
-                    self.arm_notice(kind.line(), false);
+                    // Review L1: a virtual keyboard's chord never draws the
+                    // plain positive line.
+                    let text = if source == Source::Real { kind.line() } else { kind.virtual_line() };
+                    self.arm_notice(text, false, Some(surface));
                 } else {
                     tracing::info!(conn, ?kind, "a virtual keyboard's Ctrl+Alt+Delete: a press prompt arms only from a real or a trusted device");
-                    self.arm_notice(arm_chord::NOT_ARMED_VIRTUAL.to_string(), false);
+                    self.arm_notice(arm_chord::NOT_ARMED_VIRTUAL.to_string(), false, None);
                 }
                 return;
             }
         }
         tracing::info!(exact, ?source, "Ctrl+Alt+Delete: no sealed prompt has the keyboard, or Shift or Super was held");
-        self.arm_notice(arm_chord::NOT_A_PROMPT.to_string(), false);
+        self.arm_notice(arm_chord::NOT_A_PROMPT.to_string(), false, None);
     }
 
     /// Review C1: a virtual device's chord that never reached the seat
     /// (its keys are dropped while a press prompt is up).
     pub fn arm_chord_dropped(&mut self) {
         if self.is_locked() {
-            self.arm_notice(arm_chord::LOCKED.to_string(), true);
+            self.arm_notice(arm_chord::LOCKED.to_string(), true, None);
             return;
         }
         tracing::info!("a virtual keyboard's Ctrl+Alt+Delete over a press prompt: not armed");
-        self.arm_notice(arm_chord::NOT_ARMED_VIRTUAL.to_string(), false);
+        self.arm_notice(arm_chord::NOT_ARMED_VIRTUAL.to_string(), false, None);
     }
 
-    /// Shows `text` for [`NOTICE_FOR`] from now; the shell hears it (not
-    /// over the lock).
-    fn arm_notice(&mut self, text: String, locked: bool) {
-        if !locked {
-            self.emit_to_shell(ede_protocol::events::ARM_NOTICE, serde_json::json!({"text": text}));
+    /// Shows `text` for [`NOTICE_FOR`] from now (`armed`: the prompt
+    /// surface a positive line names); the shell hears it (not over the
+    /// lock). Review L1: a real device's negative line that shows is not
+    /// replaced by a virtual device's line.
+    fn arm_notice(&mut self, text: String, locked: bool, armed: Option<WlSurface>) {
+        let real = self.arm.source() == Source::Real;
+        self.arm_notice_check();
+        if !real && self.arm.notice.as_ref().is_some_and(|n| n.real_negative() && n.since.elapsed() < NOTICE_FOR) {
+            tracing::info!("a virtual device's Ctrl+Alt+Delete line does not replace the real device's negative line");
+            return;
         }
-        self.arm.notice = Some(Notice { since: Instant::now(), text, locked });
+        let warning = !real && (armed.is_some() || text == arm_chord::NOT_ARMED_VIRTUAL);
+        self.show_notice(Notice { since: Instant::now(), text, locked, armed, real, warning });
+    }
+
+    /// Puts `notice` up (the shell hears it, not over the lock).
+    fn show_notice(&mut self, notice: Notice) {
+        if !notice.locked {
+            self.emit_to_shell(ede_protocol::events::ARM_NOTICE, serde_json::json!({"text": notice.text}));
+        }
+        self.arm.notice = Some(notice);
         self.render_hint = true;
         let _ = self.loop_handle.insert_source(Timer::from_duration(NOTICE_FOR + Duration::from_millis(20)), |_, _, ede| {
             ede.render_hint = true;
@@ -287,15 +319,32 @@ impl Ede {
         R: Renderer + ImportMem,
         R::TextureId: Clone + 'static,
     {
+        self.arm_notice_check();
         self.arm.notice = self.arm.notice.take().filter(|n| n.since.elapsed() < NOTICE_FOR);
         let Some(notice) = self.arm.notice.as_ref().filter(|n| n.locked == locked) else { return vec![] };
         let Some(geo) = self.desk.space.output_geometry(output) else { return vec![] };
         let scale = output.current_scale().fractional_scale();
         let w = notice_width(&notice.text);
         let at: Point<i32, Logical> = ((geo.size.w - w) / 2, NOTICE_TOP).into();
-        let text = notice.text.clone();
-        let element = self.arm.cache.element(renderer, text::key_of(&(scale.to_bits(), &text)), (w, NOTICE_H).into(), at.to_f64().to_physical(scale), || draw_notice(&text, scale));
+        let (text, warning) = (notice.text.clone(), notice.warning);
+        let element = self.arm.cache.element(renderer, text::key_of(&(scale.to_bits(), &text, warning)), (w, NOTICE_H).into(), at.to_f64().to_physical(scale), || draw_line(&text, scale, warning));
         element.into_iter().collect()
+    }
+
+    /// Review L1: a positive line lives only while its prompt surface is
+    /// alive and holds the keyboard; the moment it does not, "The
+    /// Exponential Desktop prompt closed. Do not type a password here."
+    /// replaces it for [`NOTICE_FOR`] from then. Checked before every
+    /// frame of the line and before a new line.
+    pub fn arm_notice_check(&mut self) {
+        let Some(surface) = self.arm.notice.as_ref().filter(|n| n.since.elapsed() < NOTICE_FOR).and_then(|n| n.armed.clone()) else { return };
+        let holds = surface.is_alive() && self.sealed_prompt_with_keyboard().is_some_and(|l| *l.wl_surface() == surface);
+        if holds {
+            return;
+        }
+        tracing::info!("the armed prompt closed or lost the keyboard while its line showed: the closed line instead");
+        let real = self.arm.notice.as_ref().is_some_and(|n| n.real);
+        self.show_notice(Notice { since: Instant::now(), text: arm_chord::CLOSED.to_string(), locked: false, armed: None, real, warning: false });
     }
 }
 
@@ -306,16 +355,22 @@ pub fn notice_width(line: &str) -> i32 {
 
 /// The line: a card with `line`, in the compositor's own drawing.
 pub fn draw_notice(line: &str, scale: f64) -> Canvas {
+    draw_line(line, scale, false)
+}
+
+/// [`draw_notice`]; `warning` = the warning style (review L1: a virtual
+/// keyboard armed it): a destructive border and words.
+pub fn draw_line(line: &str, scale: f64, warning: bool) -> Canvas {
     let s = scale.max(0.5) as f32;
     let (w, h) = ((notice_width(line) as f32 * s).round() as u32, (NOTICE_H as f32 * s).round() as u32);
     let mut c = Canvas::new(w, h);
-    c.fill_rect(0, 0, w as i32, h as i32, colour::BORDER_ON_CARD);
-    let b = s.round().max(1.0) as i32;
+    c.fill_rect(0, 0, w as i32, h as i32, if warning { colour::DESTRUCTIVE } else { colour::BORDER_ON_CARD });
+    let b = if warning { (2.0 * s).round().max(2.0) as i32 } else { s.round().max(1.0) as i32 };
     c.fill_rect(b, b, w as i32 - 2 * b, h as i32 - 2 * b, colour::CARD);
     let size = NOTICE_SIZE * s;
     let x = (w as f32 - text::measure(line, size)) / 2.0;
     let y = (h as f32 - size) / 2.0 + text::ascent(size);
-    text::draw(&mut c, x, y, line, size, colour::FOREGROUND);
+    text::draw(&mut c, x, y, line, size, if warning { colour::DESTRUCTIVE } else { colour::FOREGROUND });
     c
 }
 
