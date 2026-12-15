@@ -212,6 +212,18 @@ pub struct Policy {
     /// helpers again (and `services.sock` comes back). As `[control]`: only
     /// from here.
     pub session: crate::config::Session,
+    /// #EDE-323: `[input] virtual_devices`, input devices made through
+    /// `/dev/uinput` (by name) that reach a sealed prompt as hardware does:
+    /// a remapper root runs. Honoured only where the person cannot write
+    /// `/dev/uinput` ([`crate::virtual_input`]).
+    pub input: InputPolicy,
+}
+
+/// `[input]` of the policy file.
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct InputPolicy {
+    pub virtual_devices: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]

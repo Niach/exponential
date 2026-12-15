@@ -452,10 +452,11 @@ none of their log lines, and the lock and polkit write no crash dumps:
   when its display goes away the prompt moves to the next one.
   `swaylock` still works through `[lock] command` (ext-session-lock).
 - **polkit** (`exponential-sealed polkit`): the session's authentication
-  agent, a helper the compositor starts (`[session] helpers = "compositor"`,
-  the default; #EDE-322: with `helpers = "units"`
-  `exponential-polkit-agent.service` exits 3 and is not restarted, so that
-  session has no eDE polkit agent); polkitd's request opens the prompt, the
+  agent, always a helper the compositor starts (#EDE-322): in
+  `helpers = "compositor"` (the default) with the others, and in
+  `helpers = "units"` (only where root's policy file selects it) as the one
+  helper the compositor still starts; `exponential-polkit-agent.service`'s
+  copy finds no channel, exits 3 and is not restarted; polkitd's request opens the prompt, the
   password goes to `polkit-agent-helper-1`. A request whose subject or
   caller belongs to an agent space is refused before anything maps (#EDE-127:
   no prompt, the person's keyboard stays where it is, the space's command
@@ -517,12 +518,31 @@ none of their log lines, and the lock and polkit write no crash dumps:
     bytes, or a close for Cancel. Never argv, the environment, stdout or a file.
   - **Not drivable, not capturable**: black in every capture, driven input
     refused, no input method or virtual keyboard (as every sealed surface);
-    while one is up the bindings path of `input` is refused and every event
-    of a virtual (uinput) input device is dropped (udev backend); the
+    while one is up the bindings path of `input` is refused and a virtual
+    (uinput) input device's events are filtered (below); the
     prompt is `PR_SET_DUMPABLE 0` before it reads anything, runs no crash
     monitor, has no AccessKit adapter (nothing on the accessibility bus
-    reads it or presses its buttons), drops Enter, Space and Tab, and takes
-    an allowing press only right after the person's click into it.
+    reads it or presses its buttons), and takes an allowing press only as
+    the person's: their click, or once armed their own Tab and Enter
+    (as consent, below).
+- **Virtual input devices and sealed prompts** (#EDE-323, udev backend,
+  `crate::virtual_input`): a device under `/sys/devices/virtual` (made
+  through `/dev/uinput`) reaches a sealed prompt only as far as the prompt
+  takes it. A prompt answered by typing a secret (the lock, polkit, the
+  secret password prompt) takes its KEYS (a remapper such as keyd grabs the
+  keyboard: its virtual keyboard is the person's only keys) and nothing
+  else of it. A prompt answered by a press alone (consent, the share
+  chooser, the secret approval) takes nothing of it. The release of a key
+  or button that was down before the prompt opened always passes, so
+  nothing stays stuck. Root's policy file may name devices that pass
+  everything (`[input] virtual_devices = ["…"]` in
+  `/etc/exponential-desktop/control.toml`, for a pointer remapper root
+  runs), honoured only where the person cannot write `/dev/uinput` (else
+  any process could take the name; logged once). On a machine where
+  `/dev/uinput` is user-writable (e.g. Steam's udev rule), a person whose
+  pointer is a virtual device approves with the hardware pointer; one whose
+  only keyboard is virtual (a remapper, an on-screen keyboard) needs the
+  pointer for consent, the chooser and approvals.
 - Not done: a keyring prompt of our own (gnome-keyring unlocks at login
   through PAM and keeps its own prompter), the accent-only theming.
 

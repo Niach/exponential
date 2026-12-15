@@ -8,9 +8,10 @@
 # helpers = "units"` in root's /etc/exponential-desktop/control.toml starts
 # this unit again (the person's compositor.toml cannot).
 # #EDE-322: a sealed prompt is sealed only when the compositor started it,
-# so the agent this unit starts refuses to run (exit 3, "only the compositor
-# starts it") and is not restarted: with `helpers = "units"` the session has
-# no polkit agent.
+# so with `helpers = "units"` too the compositor starts the agent itself
+# (the one helper it still starts in that mode); the copy this unit starts
+# finds no channel, exits 3 ("only the compositor starts it") and is not
+# restarted.
 [Unit]
 Description=Exponential Desktop polkit authentication agent (exponential-sealed)
 PartOf=graphical-session.target exponential-session.target

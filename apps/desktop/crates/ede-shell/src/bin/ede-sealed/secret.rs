@@ -16,12 +16,15 @@
 //! - its widgets: no AccessKit adapter (`Application::new_inaccessible`),
 //!   so nothing on the accessibility bus reads its text or presses a
 //!   button by `DoAction`;
-//! - an allowing press by keyboard: Enter, Space and Tab never reach the
-//!   prompt (an app-wide keystroke interceptor, ahead of every binding),
-//!   Escape denies or cancels, and an allowing press counts only within
-//!   [`CLICK_COUNTS`] of the person's click into the prompt (the
-//!   compositor refuses driven input on it, and drops virtual devices'
-//!   events while it is up).
+//! - an allowing press by anything but the person's hands: an app-wide
+//!   keystroke interceptor ([`guard_keys`], ahead of every binding) lets
+//!   Tab, Shift+Tab and Enter through only once the prompt is armed
+//!   ([`armed`]) and Enter only after the person's own Tab moved the focus
+//!   (nothing is focused when it appears); Space never; Escape denies or
+//!   cancels. An allowing press counts only within [`CLICK_COUNTS`] of the
+//!   person's click or such an Enter ([`answered_by_person`]). The
+//!   compositor refuses driven input on it and drops virtual devices'
+//!   events while it is up, so both come from real hardware (#EDE-322).
 //!
 //! One request per prompt: the asker starts one for each (its `position`
 //! says "1 of 3"); once shown, nothing the asker sends changes it (more
@@ -48,6 +51,43 @@ use super::{control, open, run_on, Act, SECRET, SECRET_PASSWORD};
 
 thread_local! {
     static CLICKED: Cell<Option<Instant>> = const { Cell::new(None) };
+    /// When the prompt drew its first frame ([`note_drawn`]).
+    static OPENED: Cell<Option<Instant>> = const { Cell::new(None) };
+    /// The person's own Tab moved the focus, once armed.
+    static TABBED: Cell<bool> = const { Cell::new(false) };
+    /// The person's Enter on the focus they moved, once armed.
+    static KEYED: Cell<Option<Instant>> = const { Cell::new(None) };
+}
+
+/// #EDE-322: how long after it opens a press-kind prompt takes no Tab or
+/// Enter (someone typing when it appears must not Tab+Enter into Allow).
+/// The click's arming delay (#253) is to be this same constant.
+pub const ARMING: Duration = Duration::from_millis(700);
+
+/// The prompt drew its first frame: the arming delay starts. (#253's
+/// rework has its own `note_drawn`; one of the two goes at the merge.)
+pub fn note_drawn() {
+    OPENED.with(|o| {
+        if o.get().is_none() {
+            o.set(Some(Instant::now()));
+        }
+    });
+}
+
+pub fn drawn() -> bool {
+    OPENED.with(|o| o.get().is_some())
+}
+
+/// Is this prompt armed? Today: [`ARMING`] has passed since it opened. The
+/// one place a reserved "arm" key would be required too, if decided.
+pub fn armed() -> bool {
+    OPENED.with(|o| o.get().is_some_and(|at| at.elapsed() >= ARMING))
+}
+
+/// An allowing press is the person's: right after their click, or after
+/// their Enter on a focus they moved with their own Tab.
+pub fn answered_by_person() -> bool {
+    clicked_lately() || KEYED.with(|k| k.get().is_some_and(|at| at.elapsed() < CLICK_COUNTS))
 }
 
 /// An allowing press counts only this soon after the person's click.
@@ -100,16 +140,22 @@ pub fn run() {
     }
 }
 
-/// Enter, Space (`space` = false: typed into a password) and Tab reach
-/// nothing; Escape sends `escape()`.
-pub fn guard_keys(cx: &mut App, acts: mpsc::Sender<Act>, escape: fn() -> Act, space: bool) {
+/// The prompt's keys. Escape sends `escape()`. A press-kind prompt
+/// (`press`: consent, the share chooser, the approval; #EDE-322): once
+/// [`armed`], the person's Tab and Shift+Tab move the focus (Deny before
+/// Allow) and their Enter presses the focused button; Space and anything
+/// before that reach nothing. A password prompt (`press` = false): Space
+/// is typed; Enter and Tab reach nothing.
+pub fn guard_keys(cx: &mut App, acts: mpsc::Sender<Act>, escape: fn() -> Act, press: bool) {
     cx.intercept_keystrokes(move |event, _, cx| match event.keystroke.key.as_str() {
         "escape" => {
             let _ = acts.send(escape());
             cx.stop_propagation();
         }
+        "tab" if press && armed() => TABBED.with(|t| t.set(true)),
+        "enter" if press && armed() && TABBED.with(Cell::get) => KEYED.with(|k| k.set(Some(Instant::now()))),
         "enter" | "tab" => cx.stop_propagation(),
-        "space" if space => cx.stop_propagation(),
+        "space" if press => cx.stop_propagation(),
         _ => {}
     })
     .detach();
@@ -180,8 +226,8 @@ fn approve(mut stream: UnixStream, app: gpui::Application) {
                 if !choice.offered(&request) {
                     continue;
                 }
-                if choice != Choice::Deny && !clicked_lately() {
-                    tracing::warn!("an allowing press without the person's click was ignored");
+                if choice != Choice::Deny && !answered_by_person() {
+                    tracing::warn!("an allowing press without the person's click or keys was ignored");
                     continue;
                 }
                 let answer = Answer { ticket: request.ticket.clone(), digest: secret::digest(&request), choice };

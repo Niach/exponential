@@ -24,8 +24,8 @@
 //!   own root-token gate, the shell's `shell_edit`): the question and the
 //!   answer (`allow` / `deny`) over the socket the compositor hands this
 //!   process on its channel ([`ede_protocol::prompt`]). As the secret
-//!   prompt's Approve: Enter, Space and Tab reach nothing, Allow counts
-//!   only right after the person's own click, Escape answers `deny`.
+//!   prompt's Approve: Allow counts after the person's click, or once the
+//!   prompt is armed their own Tab to it and Enter; Escape answers `deny`.
 //! - `exponential-sealed secret` (#EDE-316): the secret manager's approval
 //!   and password prompts, started by the compositor alone for the
 //!   `exponential-secrets` service; the request and the answer over a
@@ -38,7 +38,7 @@
 //!   `remote_control`, `outputs`, `windows`, `selected` = the rows a
 //!   restored share starts with, `size`), the picks back over it, one per
 //!   line (`output:NAME`, `window:ID`, and `allow` for remote control).
-//!   Share counts only right after the person's own click; Escape cancels.
+//!   Share counts as consent's Allow does; Escape cancels.
 //!
 //! Drawn with the same gpui + eui-gpui the shell uses, the same tokens. A
 //! surface is protected (black in captures, never driven, no input method)
@@ -81,9 +81,14 @@ struct Surface {
 }
 
 impl Render for Surface {
-    fn render(&mut self, _: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
         // #EDE-316: the person's last click into the prompt, the only way
         // a secret prompt's allowing press counts (`secret::clicked_lately`).
+        // #EDE-322: the arming delay (`secret::armed`) starts once its first
+        // frame was presented.
+        if !secret::drawn() {
+            window.on_next_frame(|_, _| secret::note_drawn());
+        }
         div().size_full().capture_any_mouse_down(|_, _, _| secret::note_click()).child(self.view.clone())
     }
 }
@@ -210,6 +215,10 @@ fn open_on(doc: &str, data: Value, acts: mpsc::Sender<Act>, display: Option<Disp
         }
     };
     if let Some(o) = open.as_ref() {
+        // #EDE-322: the surface takes the keyboard with nothing focused (the
+        // person's own Tab moves into it); a password field then takes it.
+        let root = o.view.read(cx).surface_focus_handle();
+        let _ = o.handle.update(cx, |_, window, cx| window.focus(&root, cx));
         focus(o, "password", cx);
     }
     open
@@ -660,10 +669,10 @@ fn compositor_request(want: ede_protocol::prompt::SealedPrompt) -> (std::os::uni
 }
 
 /// A question; the answer (`allow` / `deny`) back over the compositor's
-/// socket, the exit code 0 or 1. Allow counts only right after the
-/// person's own click into the prompt ([`secret::clicked_lately`]; the
-/// compositor drops virtual devices' input on it): never by a key, never
-/// on a focus nobody moved. Escape denies.
+/// socket, the exit code 0 or 1. Allow counts only as the person's
+/// ([`secret::answered_by_person`]: their click, or once armed their own
+/// Tab and Enter; the compositor drops virtual devices' input on it):
+/// never on a focus nobody moved. Escape denies.
 fn consent(args: &[String]) {
     if !args.is_empty() {
         usage();
@@ -679,9 +688,9 @@ fn consent(args: &[String]) {
     }
     run_app(move |cx| {
         let (acts_tx, acts_rx) = mpsc::channel::<Act>();
-        // #EDE-322: as the secret prompt's Approve: Enter, Space and Tab
-        // reach nothing, Escape denies, Allow counts only right after the
-        // person's own click.
+        // #EDE-322: as the secret prompt's Approve ([`secret::guard_keys`]):
+        // the person's click, or once armed their own Tab then Enter;
+        // Escape denies.
         secret::guard_keys(cx, acts_tx.clone(), || Act::Call { name: "sealed_answer".into(), args: json!({"answer": "deny"}) }, true);
         let open = open(CONSENT, json!({"title": question.title, "body": question.body, "allow": question.allow, "deny": question.deny}), acts_tx, None, cx);
         if open.is_none() {
@@ -693,8 +702,8 @@ fn consent(args: &[String]) {
                     if let Act::Call { name, args } = act {
                         if name == "sealed_answer" {
                             let answer = if args.get("answer").and_then(Value::as_str) == Some("allow") { "allow" } else { "deny" };
-                            if answer == "allow" && !secret::clicked_lately() {
-                                tracing::warn!("an allowing press without the person's click was ignored");
+                            if answer == "allow" && !secret::answered_by_person() {
+                                tracing::warn!("an allowing press without the person's click or keys was ignored");
                                 continue;
                             }
                             let written = ede_protocol::prompt::answer(&mut socket, answer.as_bytes());
@@ -734,8 +743,8 @@ fn share() {
     let size = ask_size(&ask);
     run_app(move |cx| {
         let (acts_tx, acts_rx) = mpsc::channel::<Act>();
-        // #EDE-322: as consent: Enter, Space and Tab reach nothing, Escape
-        // cancels, Share counts only right after the person's own click.
+        // #EDE-322: as consent: the person's click, or once armed their own
+        // Tab then Enter; Escape cancels.
         secret::guard_keys(cx, acts_tx.clone(), || Act::Call { name: "sealed_answer".into(), args: json!({"answer": "cancel"}) }, true);
         let data = json!({"title": title, "body": body, "outputs": outputs.clone(), "windows": windows.clone(), "remoteControl": remote, "allow": false});
         let open = Rc::new(open(SHARE, data, acts_tx, size, cx));
@@ -774,8 +783,8 @@ fn share() {
                                 }
                             }
                             "sealed_answer" => {
-                                if args["answer"].as_str() == Some("share") && !secret::clicked_lately() {
-                                    tracing::warn!("a sharing press without the person's click was ignored");
+                                if args["answer"].as_str() == Some("share") && !secret::answered_by_person() {
+                                    tracing::warn!("a sharing press without the person's click or keys was ignored");
                                     continue;
                                 }
                                 let lines = share_answer(&args, &picks);

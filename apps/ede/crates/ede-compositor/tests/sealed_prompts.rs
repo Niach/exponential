@@ -29,6 +29,7 @@ use std::{
 };
 
 use common::{prompt as fake, Session};
+use ede_compositor::virtual_input::Prompt as VirtualPrompt;
 use ede_compositor::{
     backend::headless::{Frame, Harness},
     helpers::Kind,
@@ -142,11 +143,13 @@ fn only_the_shell_raises_consent_and_only_the_portal_the_chooser() {
     wait("the prompt's layer is not sealed", || sealed_layers(&h) == 1);
     assert_eq!(h.ipc().capture(ede_protocol::CaptureTarget::Output { name: "HEADLESS-1".into() }).unwrap().at(400, 10), BLACK, "a capture shows the prompt");
     assert_eq!(code(bindings(&mut root).unwrap_err()), ErrorCode::Forbidden, "the bindings path while consent is up");
+    assert_eq!(h.with(|ede| ede.sealed_prompt_kind()), Some(VirtualPrompt::Press), "#EDE-323: consent is answered by a press");
     assert_eq!(code(agent.take_sealed_request().unwrap_err()), ErrorCode::Forbidden, "another connection takes no request");
     drop(asker);
     ended(&h);
     wait("the prompt's layer stayed", || layers(&h) == 0);
     bindings(&mut root).expect("the bindings path once the prompt ended");
+    assert_eq!(h.with(|ede| ede.sealed_prompt_kind()), None);
 
     // The portal's chooser (its unit's grant while the compositor starts no helpers).
     std::fs::remove_file(&out).unwrap();
@@ -173,10 +176,12 @@ fn the_bindings_path_is_refused_while_any_sealed_prompt_is_up() {
     let h = harness();
     let mut root = h.ipc();
     bindings(&mut root).expect("no prompt");
+    assert_eq!(h.with(|ede| ede.sealed_prompt_kind()), None);
 
     // The sealed lock.
     let token = h.with(|ede| ede.begin_sealed_lock_as(std::process::id()));
     assert_eq!(code(bindings(&mut root).unwrap_err()), ErrorCode::Forbidden, "the lock");
+    assert_eq!(h.with(|ede| ede.sealed_prompt_kind()), Some(VirtualPrompt::Typed), "#EDE-323: the lock takes a typed password");
     assert_eq!(code(root.input_as_person(InputEvent::PointerButton { button: BTN_LEFT, pressed: true }).unwrap_err()), ErrorCode::Forbidden, "the lock: a click");
     h.with(move |ede| ede.sealed_unlock(&token, None, None)).unwrap();
     bindings(&mut root).expect("unlocked");
@@ -189,6 +194,7 @@ fn the_bindings_path_is_refused_while_any_sealed_prompt_is_up() {
     polkit.draw_layer(&layer, fake::RED);
     wait("the polkit prompt's layer is not sealed", || sealed_layers(&h) == 1);
     assert_eq!(code(bindings(&mut root).unwrap_err()), ErrorCode::Forbidden, "the polkit prompt");
+    assert_eq!(h.with(|ede| ede.sealed_prompt_kind()), Some(VirtualPrompt::Typed), "#EDE-323: polkit takes a typed password");
     layer.layer.destroy();
     layer.surface.destroy();
     polkit.roundtrip();
@@ -504,12 +510,14 @@ fn a_sealed_prompt_started_by_anything_else_shows_nothing() {
 }
 
 /// The real consent through the shell's path: it shows sealed; nothing but
-/// the person reaches it; Enter and Space alone answer nothing; an AT-SPI
+/// the person reaches it. Keys before it is armed (#EDE-322: 700 ms after
+/// its first frame) answer nothing, even Tab and Enter; nothing is focused
+/// when it appears, so Enter or Space alone answer nothing; an AT-SPI
 /// client of the person's user reads its tree but its `GrabFocus` on Allow
-/// moves nothing, so the person's next Enter answers nothing; even Tab and
-/// Enter answer nothing (an approval by a press alone takes the person's
-/// click, as the secret prompt's Approve). A click on Allow allows. A
-/// second one: Escape denies.
+/// moves nothing and `DoAction` presses nothing. The person's own Tab
+/// reaches Don't allow, then Allow (the tree says which is focused), and
+/// Enter allows. A second one: a click on Allow allows. A third: Escape
+/// denies.
 #[test]
 #[ignore = "needs EDE_SEALED_BIN, the built exponential-sealed, dbus-daemon, at-spi2 and python3-gi"]
 fn the_consent_prompt_answers_only_the_persons_own_hand() {
@@ -522,20 +530,31 @@ fn the_consent_prompt_answers_only_the_persons_own_hand() {
     let mut r = rig(a11y.as_ref().map(|a| a.address.as_str()));
 
     let answer = ask_consent(&r.h);
+    // Someone typing as it appears: Tab and Enter before it is armed.
+    wait("the consent never drew", || sealed_drawn(&r.h));
+    for key in [KEY_TAB, KEY_TAB, KEY_ENTER, KEY_TAB, KEY_ENTER] {
+        tap(&r.h, key);
+    }
+    none_within(&answer, "Tab and Enter before the prompt was armed");
     let now = settled(&r.h);
     picture(&r.h, "consent");
     let bounds = card(&r.before, &now);
     nothing_but_the_person(&r.h, bounds);
-    for key in [KEY_ENTER, KEY_SPACE, KEY_ENTER] {
-        tap(&r.h, key);
-    }
-    none_within(&answer, "Enter or Space on a focus nobody moved");
     if let Some(a11y) = a11y.as_ref() {
         let tree = a11y.probe(&["dump"]);
         assert!(tree["error"].is_null(), "{tree}");
         for name in ["Allow", "Don't allow", "Change your desktop?"] {
             assert!(!nodes(&tree, name).is_empty(), "the tree reads {name}: {tree}");
         }
+        for name in ["Allow", "Don't allow"] {
+            assert!(nodes(&tree, name).iter().all(|n| !focused(n)), "{name} is focused before the person moved the focus: {tree}");
+        }
+    }
+    for key in [KEY_ENTER, KEY_SPACE, KEY_ENTER] {
+        tap(&r.h, key);
+    }
+    none_within(&answer, "Enter or Space on a focus nobody moved");
+    if let Some(a11y) = a11y.as_ref() {
         let grabbed = a11y.probe(&["grab", "Allow"]);
         assert!(nodes(&grabbed, "Allow").iter().all(|n| !focused(n)), "GrabFocus moved the focus onto Allow: {grabbed}");
         tap(&r.h, KEY_ENTER);
@@ -545,14 +564,30 @@ fn the_consent_prompt_answers_only_the_persons_own_hand() {
         none_within(&answer, "an AT-SPI DoAction on Allow");
     }
     assert!(r.h.with(|ede| ede.sealed_prompt_up()));
-    // Tab and Enter, however often: no key allows.
-    for key in [KEY_TAB, KEY_ENTER, KEY_TAB, KEY_ENTER, KEY_SPACE] {
-        tap(&r.h, key);
+    // The person's own Tab: Don't allow first, then Allow.
+    tap(&r.h, KEY_TAB);
+    std::thread::sleep(Duration::from_millis(300));
+    picture(&r.h, "consent-tab-on-deny");
+    if let Some(a11y) = a11y.as_ref() {
+        let tree = a11y.probe(&["dump"]);
+        assert!(nodes(&tree, "Don't allow").iter().any(|n| focused(n)), "the first Tab reaches Don't allow, and the tree says so: {tree}");
     }
-    picture(&r.h, "consent-after-tab-and-enter");
-    none_within(&answer, "the person's Tab and Enter");
+    tap(&r.h, KEY_TAB);
+    std::thread::sleep(Duration::from_millis(300));
+    picture(&r.h, "consent-tab-on-allow");
+    if let Some(a11y) = a11y.as_ref() {
+        let tree = a11y.probe(&["dump"]);
+        assert!(nodes(&tree, "Allow").iter().any(|n| focused(n)), "the second Tab reaches Allow, and the tree says so: {tree}");
+    }
+    tap(&r.h, KEY_ENTER);
+    assert_eq!(answer.recv_timeout(Duration::from_secs(10)).expect("the person's Tab and Enter never answered"), true);
+    wait("the prompt stayed after its answer", || layers(&r.h) == 0);
+    r.h.with(|ede| ede.sealed_prompts_tick());
 
     // A click on Allow.
+    let answer = ask_consent(&r.h);
+    let now = settled(&r.h);
+    let bounds = card(&r.before, &now);
     click(&r.h, last_button(&now, bounds));
     assert_eq!(answer.recv_timeout(Duration::from_secs(10)).expect("the person's click never answered"), true);
     wait("the prompt stayed after its answer", || layers(&r.h) == 0);
@@ -568,6 +603,11 @@ fn the_consent_prompt_answers_only_the_persons_own_hand() {
         r.app.state.keyboard_focus.as_ref() == Some(&r.window.surface)
     });
     assert!(r.app.state.keys.is_empty(), "the window under the prompt got keys: {:?}", r.app.state.keys);
+}
+
+/// A sealed layer surface has a buffer (its first frame).
+fn sealed_drawn(h: &Harness) -> bool {
+    h.with(|ede| ede.desk.space.outputs().any(|o| smithay::desktop::layer_map_for_output(o).layers().any(|l| ede_compositor::sealed::layer_origin(l).sealed && smithay::backend::renderer::utils::with_renderer_surface_state(l.wl_surface(), |s| s.buffer().is_some()).unwrap_or(false))))
 }
 
 /// The lock screen for a person with a screen reader: the real lock client

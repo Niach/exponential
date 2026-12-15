@@ -219,6 +219,9 @@ pub fn app_spec(path: &str) -> Option<Spec> {
     Path::new(path).is_file().then(|| Spec { name: APP.into(), argv: vec![path.to_string()], channel: None, wayland: None, env: vec![] })
 }
 
+/// The polkit agent's helper name.
+pub const POLKIT: &str = "exponential-polkit-agent";
+
 /// #EDE-227: the component's helper name (its scope's, its log's).
 pub const APP: &str = "exponential-app";
 
@@ -252,11 +255,16 @@ pub struct Helpers {
     pub journal: bool,
     /// What their environment is made from; `None` = this process's.
     pub base_env: Option<Vec<(OsString, OsString)>>,
+    /// #EDE-322: `[session] helpers = "units"` (root's policy file): the
+    /// units start the shell, the portal and the services; the compositor
+    /// still starts the polkit agent, the one helper whose prompt must be
+    /// sealed, and only it ([`Ede::start_helpers`]).
+    pub polkit_alone: bool,
 }
 
 impl Helpers {
     pub fn new(on: bool) -> Self {
-        Self { on, running: Vec::new(), journal: false, base_env: None }
+        Self { on, running: Vec::new(), journal: false, base_env: None, polkit_alone: false }
     }
 
     /// The pid of the helper `name` while it runs.
@@ -389,7 +397,21 @@ impl Ede {
     /// Starts the session's helpers when `[session] helpers = "compositor"`;
     /// once, before the autostart commands.
     pub fn start_helpers(&mut self) {
-        if !self.helpers.on || !self.helpers.running.is_empty() {
+        if !self.helpers.running.is_empty() {
+            return;
+        }
+        if !self.helpers.on && self.helpers.polkit_alone {
+            // #EDE-322: units mode: the polkit agent alone, as in
+            // compositor mode (its unit's copy finds no channel and ends).
+            self.helpers.journal = true;
+            let Some(spec) = session_specs().into_iter().find(|s| s.name == POLKIT) else { return };
+            tracing::info!(helper = spec.name, "units mode: the compositor starts the polkit agent itself");
+            let now = Instant::now();
+            self.helpers.running.push(Running { spec, child: None, conn: None, grant: None, unit: None, started: now, respawns: 0, retry_at: now, starts: 0 });
+            self.start_helper(self.helpers.running.len() - 1);
+            return;
+        }
+        if !self.helpers.on {
             return;
         }
         self.helpers.journal = true;
@@ -561,7 +583,7 @@ impl Ede {
     /// Once a second: a helper that ended is started again (its channel
     /// and what it held go first), at once unless it keeps dying.
     pub fn helpers_tick(&mut self) {
-        if !self.helpers.on {
+        if !self.helpers.on && !self.helpers.polkit_alone {
             return;
         }
         for i in 0..self.helpers.running.len() {

@@ -199,6 +199,18 @@ impl Ede {
         }
     }
 
+    /// #EDE-323: the sealed prompt that is up, by what answers it: a press
+    /// alone (consent, the share chooser, the secret approval) wins over a
+    /// typed secret (the lock, polkit, the secret password prompt).
+    pub fn sealed_prompt_kind(&self) -> Option<crate::virtual_input::Prompt> {
+        use crate::virtual_input::Prompt;
+        let secret = self.secret.open.as_ref().map(|o| o.kind);
+        if !self.prompts.open.is_empty() || secret == Some(ede_protocol::secret::PromptKind::Approve) {
+            return Some(Prompt::Press);
+        }
+        self.sealed_prompt_up().then_some(Prompt::Typed)
+    }
+
     /// #EDE-322: a sealed prompt is up, any of them: the lock screen (ours,
     /// sealed), a secret prompt, consent or the share chooser, or a sealed
     /// surface on an output (the polkit prompt). Only the person's own

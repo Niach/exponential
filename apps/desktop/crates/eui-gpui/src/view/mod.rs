@@ -1294,6 +1294,13 @@ impl SurfaceView {
         self.focused
     }
 
+    /// The surface's own focus: focused, it takes the keyboard with no
+    /// node focused and the first Tab moves into its focus order (#EDE-322:
+    /// a prompt where nothing is focused before the person moves the focus).
+    pub fn surface_focus_handle(&self) -> FocusHandle {
+        self.root_focus.clone()
+    }
+
     /// The open overlay layers of the last pass, in paint order.
     pub fn layers(&self) -> &[Layer] {
         &self.layers

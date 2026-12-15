@@ -368,7 +368,9 @@ fn nothing_else_reaches(r: &mut Rig, bounds: (i32, i32, i32, i32), out: &Path, a
     }
     typist.roundtrip();
 
-    for key in [KEY_ENTER, KEY_SPACE, KEY_TAB, KEY_ENTER] {
+    // #EDE-322: Enter and Space on a focus nobody moved (the person's own
+    // Tab then Enter is an answer, as their click is).
+    for key in [KEY_ENTER, KEY_SPACE, KEY_ENTER] {
         tap(&r.h, key);
     }
     std::thread::sleep(Duration::from_millis(800));

@@ -24,11 +24,11 @@
 //! - One prompt at a time, none while the session is locked.
 //! - While one is up, only the person's hands reach the desk: the
 //!   bindings path of `input` (the person's own input over ede-protocol,
-//!   a root grant's) is refused, and so is every event of a virtual
-//!   (uinput) input device ([`virtual_device`], the udev backend).
+//!   a root grant's) is refused, and a virtual (uinput) input device's
+//!   events are filtered by what the prompt takes ([`crate::virtual_input`],
+//!   #EDE-323: the password prompt takes their keys, the approval nothing).
 
 use std::{
-    collections::HashSet,
     os::{fd::OwnedFd, unix::net::UnixStream},
     process::Child,
 };
@@ -70,8 +70,6 @@ pub struct SecretPrompts {
     /// A test's prompt command instead of `exponential-sealed secret`;
     /// only code inside this process sets it.
     pub argv: Option<Vec<String>>,
-    /// The libinput devices that are virtual (uinput), by sysname.
-    pub virtual_devices: HashSet<String>,
 }
 
 /// Whether the input device whose sysfs node is `sys_path` (as
@@ -150,11 +148,6 @@ impl Ede {
         self.end_sealed_prompt(open.conn, grant.as_ref(), client);
     }
 
-    /// The udev backend's filter: an event of libinput device `sysname`
-    /// is dropped while a secret prompt is up and the device is virtual.
-    pub fn refuse_virtual_input(&self, sysname: &str) -> bool {
-        self.secret_prompt_up() && self.secret.virtual_devices.contains(sysname)
-    }
 }
 
 #[cfg(test)]
