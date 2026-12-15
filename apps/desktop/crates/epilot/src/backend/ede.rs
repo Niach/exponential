@@ -421,6 +421,29 @@ pub(crate) fn revoke_grant() {
     }
 }
 
+/// #EXP-2804: what an eDE that cannot raise the per-run screen prompt says.
+pub(crate) const NO_SCREEN_PROMPT: &str = "this Exponential Desktop cannot ask for it yet (the person can update eDE)";
+
+/// #EXP-2804: ask the person, on the sealed prompt the compositor raises
+/// and answers itself (`confirm_screen_run`, #EXP-2805), whether `run` may
+/// see and control their screen. Until the compositor offers the op, no
+/// prompt can be raised: the answer is [`Answer::Unavailable`], never a
+/// yes, so no run reaches the person's screen on eDE without one.
+///
+/// [`Answer::Unavailable`]: crate::screen_run::Answer::Unavailable
+pub(crate) fn confirm_screen_run(session: &Session, run: &str, summary: &str, cancelled: &dyn Fn() -> bool) -> crate::screen_run::Answer {
+    let _ = (session, run, summary, cancelled);
+    crate::screen_run::Answer::Unavailable(NO_SCREEN_PROMPT.to_string())
+}
+
+/// #EXP-2804: `run`'s yes ended (its end, Esc, the tray's Stop): the
+/// compositor drops it (`end_screen_run`) and the run's grants on the
+/// person's seat end with it.
+pub(crate) fn end_screen_run(session: &Session, run: &str) {
+    let _ = session;
+    end_run(run);
+}
+
 /// #EXP-1925: the person run `run` ended: the grants minted for it end.
 /// Touches nothing when none was.
 pub(crate) fn end_run(run: &str) {

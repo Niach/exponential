@@ -706,6 +706,40 @@ pub(crate) fn end_run(target: Target, run: &str) {
     let _ = (target, run);
 }
 
+/// #EXP-2804: whether a run needs the person's yes before it reaches
+/// their own screen here: on Exponential Desktop, whose compositor raises
+/// the sealed prompt ([`crate::screen_run`]).
+pub(crate) fn confirms_screen_runs() -> bool {
+    #[cfg(target_os = "linux")]
+    return ede::session().is_some();
+    #[cfg(not(target_os = "linux"))]
+    false
+}
+
+/// #EXP-2804: ask the person whether `run` may see and control their
+/// screen ([`crate::screen_run::Desktop`]).
+pub(crate) fn confirm_screen_run(run: &str, summary: &str, cancelled: &dyn Fn() -> bool) -> crate::screen_run::Answer {
+    #[cfg(target_os = "linux")]
+    if let Some(session) = ede::session() {
+        return match session {
+            Ok(session) => ede::confirm_screen_run(&session, run, summary, cancelled),
+            Err(reason) => crate::screen_run::Answer::Unavailable(reason),
+        };
+    }
+    let _ = (run, summary, cancelled);
+    crate::screen_run::Answer::Unavailable("this desktop cannot ask".to_string())
+}
+
+/// #EXP-2804: `run`'s yes ends; the desktop drops it too.
+pub(crate) fn end_screen_run(run: &str) {
+    #[cfg(target_os = "linux")]
+    if let Some(Ok(session)) = ede::session() {
+        ede::end_screen_run(&session, run);
+    }
+    #[cfg(not(target_os = "linux"))]
+    let _ = run;
+}
+
 /// #EXP-1514: a space run of `run` was admitted ([`crate::grant_space`]).
 pub(crate) fn admit_space(run: &str, had_space: bool) {
     #[cfg(target_os = "linux")]
