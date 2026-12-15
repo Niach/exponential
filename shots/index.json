@@ -6544,6 +6544,13 @@
       }
     },
     "new-composer-account": {
+      "android": {
+        "file": "shots/new-composer-account/android.webp",
+        "width": 810,
+        "height": 1800,
+        "bytes": 11738,
+        "sha256": "375ffca0e13fe6c147fc3e73c43b678c0e7bd6ffd1f5ab5e3d06a850a62ccbcc"
+      },
       "ios": {
         "file": "shots/new-composer-account/ios.webp",
         "width": 828,
@@ -7873,10 +7880,10 @@
     "session-composer": {
       "android": {
         "file": "shots/session-composer/android.webp",
-        "width": 876,
+        "width": 810,
         "height": 1800,
-        "bytes": 15470,
-        "sha256": "0c20923472ef47a8e020677fd62c7814cc055acf183ba00c740f24927d35a416"
+        "bytes": 11938,
+        "sha256": "42e116d5b8bcb3f30c233b615d299fb49b9b02a34fad1f8a71178e9345903714"
       },
       "ios": {
         "file": "shots/session-composer/ios.webp",

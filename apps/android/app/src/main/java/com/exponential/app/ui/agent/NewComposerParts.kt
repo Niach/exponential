@@ -291,7 +291,7 @@ internal fun ComposerAccountPicker(
     initiallyOpen: Boolean = false,
 ) {
     if (options.isEmpty()) return
-    var open by remember { mutableStateOf(initiallyOpen) }
+    var open by remember(initiallyOpen) { mutableStateOf(initiallyOpen) }
     // No current login reported = the label, the agent's mark.
     val current = options.firstOrNull { it.key == value }
         ?: com.exponential.app.ui.components.picker.AccountPickerOption(key = "", agent = options.first().agent, email = ACCOUNT_LABEL)
