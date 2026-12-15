@@ -44,7 +44,7 @@ shell_target="${CARGO_TARGET_DIR:-$desktop/target}"
 
 if [ "$build" = 1 ]; then
   release=(--release); [ "$profile" = debug ] && release=()
-  (cd "$ede" && cargo build "${release[@]}" --locked -p ede-compositor -p ede-session -p ede-ui -p ede-services -p ede-portal -p ede-theme -p ede-ctl -p ede-space-guard --features ede-compositor/udev)
+  (cd "$ede" && cargo build "${release[@]}" --locked -p ede-compositor -p ede-session -p ede-ui -p ede-services -p ede-portal -p ede-theme -p ede-ctl -p ede-space-guard -p ede-screen-permission --features ede-compositor/udev)
   # The shell builds in the IDE's workspace (gpui never enters the compositor's).
   (cd "$desktop" && cargo build "${release[@]}" --locked -p ede-shell --bins)
 fi
@@ -86,6 +86,12 @@ ln -sf ../exponential-space-guard.socket "$stage/usr/lib/systemd/system/sockets.
 # #EDE-146: polkit refuses every action to a process of an agent space.
 install -Dm644 "$here/polkit/00-00-exponential-agent-spaces.rules" "$stage/usr/share/polkit-1/rules.d/00-00-exponential-agent-spaces.rules"
 install -Dm644 "$here/polkit/at.exponential.desktop.space-probe.policy" "$stage/usr/share/polkit-1/actions/at.exponential.desktop.space-probe.policy"
+# #EDE-327: the CLI daemon's screen permission, root-held: the helper pkexec
+# runs, its two actions (withdraw free, restore with a password), and the
+# store's directory, empty (no record = not withdrawn: an upgrade asks nothing).
+install -Dm755 "$target/$profile/exponential-screen-permission" "$stage/usr/libexec/exponential-screen-permission"
+install -Dm644 "$here/polkit/at.exponential.desktop.screen-permission.policy" "$stage/usr/share/polkit-1/actions/at.exponential.desktop.screen-permission.policy"
+install -dm755 "$stage/var/lib/exponential-desktop/screen"
 install -Dm644 "$ede/../../LICENSE" "$stage/usr/share/licenses/exponential-desktop/LICENSE"
 sed -n 's/^version = "\(.*\)"/\1/p' "$ede/Cargo.toml" | head -1 > "$stage/.version"
 echo "$stage"

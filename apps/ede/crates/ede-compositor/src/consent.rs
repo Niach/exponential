@@ -23,7 +23,8 @@
 //! - #EDE-327: the CLI's genuine daemon, told by its release's signed
 //!   checksums, run by its unit, uninjected ([`crate::signed::check_cli`]):
 //!   the `computer-use` principal, no prompt, across restarts, logins and
-//!   updates, until the person withdraws it in Settings ([`Gate::withdraw`]).
+//!   updates, until the person withdraws it (Settings, root's record:
+//!   [`Withdrawal`]); then refused, and the person is not asked.
 //! - Any other executable named `exp-desktop` or `exponential` (the app's, inside
 //!   its AppImage mount, and the CLI's; both the person's own files): the
 //!   sealed consent (the path is shown, never the key: an AppImage mounts
@@ -42,8 +43,8 @@
 //! answers; later ones for the same key wait for the same answer, one
 //! prompt is open at a time. A no refuses the process that asked for good
 //! and the content for [`BACKOFF`]. Nothing of an Allow is written to disk:
-//! a new login asks again. Only the person's withdraw is kept
-//! ([`PERMISSION_FILE`]).
+//! a new login asks again. Only the person's withdraw is kept, by root
+//! ([`ede_protocol::screen`]).
 
 use std::{
     collections::{HashMap, HashSet, VecDeque},
@@ -64,56 +65,42 @@ pub const POLICY_PATH: &str = "/etc/exponential-desktop/control.toml";
 /// After a "Don't allow", the same binary is not asked again sooner.
 pub const BACKOFF: Duration = Duration::from_secs(60);
 
-/// #EDE-327: the person's withdraw of the CLI daemon's permission, under
-/// `$XDG_STATE_HOME/exponential-desktop/` (theirs: any program running as
-/// them can undo it; one nobody but root undoes is [`POLICY_PATH`]).
-pub const PERMISSION_FILE: &str = "screen-permission.json";
-
-/// #EDE-327: where the person's withdraw of the CLI daemon's permission is
-/// kept. The one interface to it (read, withdraw, restore): where it lives
-/// is this type's alone, so it can move (to a root-held place) without the
-/// gate changing. Today: [`PERMISSION_FILE`] in the person's state
-/// directory, which any program running as them can rewrite.
+/// #EDE-327: where the person's withdraw of the CLI daemon's permission
+/// is read from: root's record ([`ede_protocol::screen`]), the one
+/// interface to it. The compositor only reads it; the helper pkexec runs
+/// writes it (`exponential-screen-permission`).
 #[derive(Clone, Debug, Default)]
 pub struct Withdrawal {
-    /// `None` = kept nowhere (a headless or nested compositor: in memory).
-    path: Option<PathBuf>,
+    /// The store and the person's uid; `None` = none (a headless or nested
+    /// compositor without a test's store: never withdrawn, and never the
+    /// person's home instead).
+    store: Option<(PathBuf, u32)>,
 }
 
 impl Withdrawal {
-    /// The person's own: `$XDG_STATE_HOME/exponential-desktop/screen-permission.json`.
-    pub fn persons() -> Withdrawal {
-        let state = std::env::var_os("XDG_STATE_HOME").filter(|d| !d.is_empty()).map(PathBuf::from).or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/state")));
-        Withdrawal { path: state.map(|s| s.join("exponential-desktop").join(PERMISSION_FILE)) }
+    /// A real session's: `/var/lib/exponential-desktop/screen/<uid>`.
+    pub fn system(uid: u32) -> Withdrawal {
+        Withdrawal { store: Some((PathBuf::from(ede_protocol::screen::DIR), uid)) }
     }
 
-    /// A test's own file.
-    pub fn at(path: PathBuf) -> Withdrawal {
-        Withdrawal { path: Some(path) }
+    /// A test's own store (a directory its runner owns).
+    pub fn at(dir: PathBuf, uid: u32) -> Withdrawal {
+        Withdrawal { store: Some((dir, uid)) }
     }
 
-    /// The person withdrew it.
+    /// The directory to watch, if any.
+    pub fn dir(&self) -> Option<&std::path::Path> {
+        self.store.as_ref().map(|(dir, _)| dir.as_path())
+    }
+
+    /// The person withdrew it. A store that cannot be trusted counts as a
+    /// withdraw (it fails closed).
     pub fn withdrawn(&self) -> bool {
-        let Some(path) = &self.path else { return false };
-        std::fs::read_to_string(path).ok().and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok()).is_some_and(|v| v["cliDaemon"] == "withdrawn")
-    }
-
-    pub fn withdraw(&self) -> Result<(), String> {
-        let Some(path) = &self.path else { return Ok(()) };
-        let tmp = path.with_extension("json.tmp");
-        path.parent()
-            .map_or(Ok(()), std::fs::create_dir_all)
-            .and_then(|()| std::fs::write(&tmp, b"{\"cliDaemon\": \"withdrawn\"}\n"))
-            .and_then(|()| std::fs::rename(&tmp, path))
-            .map_err(|e| format!("{}: {e}", path.display()))
-    }
-
-    pub fn restore(&self) -> Result<(), String> {
-        let Some(path) = &self.path else { return Ok(()) };
-        match std::fs::remove_file(path) {
-            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(format!("{}: {e}", path.display())),
-            _ => Ok(()),
-        }
+        let Some((dir, uid)) = &self.store else { return false };
+        ede_protocol::screen::withdrawn_in(dir, *uid).unwrap_or_else(|e| {
+            tracing::warn!("the screen permission's store is not trusted, taken as withdrawn: {e}");
+            true
+        })
     }
 }
 
@@ -567,11 +554,10 @@ pub struct Gate {
     pub checking: HashMap<(u32, u64), Vec<(u64, u64)>>,
     /// How many examinations were started (tests).
     pub checks_started: u32,
-    /// #EDE-327: the person withdrew the CLI daemon's permission
-    /// (Settings), as read from [`Gate::withdrawal`] at the start and
-    /// changed only through [`Gate::withdraw`] and [`Gate::restore`].
+    /// #EDE-327: the person withdrew the CLI daemon's permission, as last
+    /// read from [`Gate::withdrawal`] ([`Gate::reread`]).
     cli_withdrawn: bool,
-    /// Where the withdraw is kept.
+    /// Where the withdraw is read from.
     withdrawal: Withdrawal,
     /// Tests: the oldest CLI release trusted (else [`crate::signed::CLI_FLOOR`]),
     /// where kept releases lie, the cgroup every asking process is taken
@@ -643,11 +629,16 @@ impl Gate {
         self.examined.get(&(pid, start))
     }
 
-    /// #EDE-327: `withdrawal` is where the person's withdraw is kept; what
-    /// it holds counts from now.
-    pub fn keep_withdrawal(&mut self, withdrawal: Withdrawal) {
-        self.cli_withdrawn = withdrawal.withdrawn();
+    /// #EDE-327: `withdrawal` is where the person's withdraw is read from;
+    /// what it holds counts from now (as [`Gate::reread`]).
+    pub fn keep_withdrawal(&mut self, withdrawal: Withdrawal) -> bool {
         self.withdrawal = withdrawal;
+        self.reread()
+    }
+
+    /// The store's directory, to watch.
+    pub fn withdrawal_dir(&self) -> Option<PathBuf> {
+        self.withdrawal.dir().map(PathBuf::from)
     }
 
     /// The signed CLI daemon uses the screen without asking.
@@ -655,23 +646,21 @@ impl Gate {
         !self.cli_withdrawn
     }
 
-    /// #EDE-327: the person withdrew it (Settings): kept, and every Allow
-    /// this login gave the app or the CLI is forgotten. The caller ends
-    /// what holds `computer-use` now.
-    pub fn withdraw(&mut self) {
-        self.cli_withdrawn = true;
-        self.allowed.retain(|_, principal| *principal != Principal::ComputerUse);
-        if let Err(e) = self.withdrawal.withdraw() {
-            tracing::warn!("the withdraw is not kept: {e}");
+    /// #EDE-327: reads the record again (at each examination, and when its
+    /// directory changes). True = it was withdrawn since the last read:
+    /// every Allow this login gave the app or the CLI is forgotten, and
+    /// the caller ends what holds `computer-use` now.
+    pub fn reread(&mut self) -> bool {
+        let withdrawn = self.withdrawal.withdrawn();
+        let newly = withdrawn && !self.cli_withdrawn;
+        if withdrawn != self.cli_withdrawn {
+            tracing::info!(withdrawn, "the CLI daemon's screen permission changed");
         }
-    }
-
-    /// #EDE-327: the person trusts the signed daemon again (Settings).
-    pub fn restore(&mut self) {
-        self.cli_withdrawn = false;
-        if let Err(e) = self.withdrawal.restore() {
-            tracing::warn!("{e}");
+        self.cli_withdrawn = withdrawn;
+        if newly {
+            self.allowed.retain(|_, principal| *principal != Principal::ComputerUse);
         }
+        newly
     }
 
     /// What `(pid, start)` holds the screen as, for Settings.
@@ -755,6 +744,12 @@ impl Gate {
         match examined {
             Examined::SignedApp => return Verdict::Grant(Principal::ComputerUse),
             Examined::SignedDaemon(_) if !self.cli_withdrawn => return Verdict::Grant(Principal::ComputerUse),
+            // Withdrawn: the CLI's daemon (its signed release, or whatever
+            // its unit runs) is refused, and the person is not asked.
+            Examined::SignedDaemon(_) => return Verdict::Refuse("the person withdrew the Exponential CLI's screen permission".into()),
+            Examined::Clean { unit: Some(unit) } if self.cli_withdrawn && unit == crate::signed::CLI_UNIT => {
+                return Verdict::Refuse("the person withdrew the Exponential CLI's screen permission".into());
+            }
             _ => {}
         }
         // #EDE-327: an Allow holds for the content run by that service of

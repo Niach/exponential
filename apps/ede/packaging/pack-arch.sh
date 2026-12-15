@@ -60,6 +60,9 @@ package_exponential-desktop() {
   rm -f "\$pkgdir/.version"
   # #EDE-316 (review S9): the sealed prompts unreadable by others (stage.sh).
   chmod 0711 "\$pkgdir/usr/bin/exponential-sealed"
+  # #EDE-327: the screen permission store, root's alone and empty (no record =
+  # not withdrawn); never created or filled by an upgrade's scripts.
+  chmod 0755 "\$pkgdir/var/lib/exponential-desktop" "\$pkgdir/var/lib/exponential-desktop/screen" "\$pkgdir/usr/libexec/exponential-screen-permission"
   install -Dm644 "$work/pam" "\$pkgdir/etc/pam.d/exponential-desktop"
 }
 

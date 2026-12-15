@@ -57,6 +57,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 pub mod intake;
 pub mod process;
 pub mod prompt;
+pub mod screen;
 pub mod secret;
 pub mod shot;
 
@@ -413,19 +414,11 @@ pub enum Request {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         parked: Option<bool>,
     },
-    /// #EDE-327: the screen permission of the Exponential CLI's daemon,
-    /// System Settings' Privacy page (the shell's, from its factory
-    /// document only). `trusted` = set it: `false` withdraws it (the
-    /// signed daemon is asked like any other build, every Allow given to
-    /// an Exponential binary this login is forgotten and its connections
-    /// end); `true` trusts the signed daemon again. Absent = only read.
-    /// Answers [`ScreenPermission`]. Held by the compositor in the
-    /// person's state directory: a program running as the person can
-    /// undo it (a withdraw nobody but root undoes is `control.toml`).
-    ScreenPermission {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        trusted: Option<bool>,
-    },
+    /// #EDE-327: the screen permission of the Exponential CLI's daemon
+    /// and what holds the screen now, System Settings' Privacy page.
+    /// Answers [`ScreenPermission`]. Only read: the withdraw is root's
+    /// record, set through [`screen`]'s pkexec helper, never by a request.
+    ScreenPermission {},
     /// The caller's space, or every space for `system`: `Vec<SpaceInfo>`.
     ListSpaces,
     /// Starts `argv` inside the caller's space: [`Launched`]. The
@@ -1988,10 +1981,10 @@ impl Client {
         self.call_as(Request::ParkSession { session, parked })
     }
 
-    /// [`Request::ScreenPermission`] (#EDE-327): sets the CLI daemon's
-    /// screen permission (`Some`) and answers it; `None` = only read.
-    pub fn screen_permission(&mut self, trusted: Option<bool>) -> Result<ScreenPermission, Error> {
-        self.call_as(Request::ScreenPermission { trusted })
+    /// [`Request::ScreenPermission`] (#EDE-327): the CLI daemon's screen
+    /// permission and what holds the screen now.
+    pub fn screen_permission(&mut self) -> Result<ScreenPermission, Error> {
+        self.call_as(Request::ScreenPermission {})
     }
 
     pub fn spaces(&mut self) -> Result<Vec<SpaceInfo>, Error> {
@@ -2299,8 +2292,7 @@ mod tests {
             (Request::ControlSpace { space: space(), control: SpaceControl::Agent, view: None }, serde_json::json!({"id": 1, "op": "control_space", "space": "space-1", "control": "agent"})),
             (Request::ParkSession { session: Some(SessionId::new("run-1").unwrap()), parked: Some(true) }, serde_json::json!({"id": 1, "op": "park_session", "session": "run-1", "parked": true})),
             (Request::ParkSession { session: None, parked: None }, serde_json::json!({"id": 1, "op": "park_session"})),
-            (Request::ScreenPermission { trusted: Some(false) }, serde_json::json!({"id": 1, "op": "screen_permission", "trusted": false})),
-            (Request::ScreenPermission { trusted: None }, serde_json::json!({"id": 1, "op": "screen_permission"})),
+            (Request::ScreenPermission {}, serde_json::json!({"id": 1, "op": "screen_permission"})),
             (Request::ListSpaces, serde_json::json!({"id": 1, "op": "list_spaces"})),
             (Request::Launch { argv: vec!["foot".into()], env: Default::default(), cwd: None }, serde_json::json!({"id": 1, "op": "launch", "argv": ["foot"]})),
             (
@@ -2616,7 +2608,7 @@ mod tests {
             (Request::DestroySpace { space: space() }, true),
             (Request::ControlSpace { space: space(), control: SpaceControl::Paused, view: None }, false),
             (Request::ParkSession { session: None, parked: None }, false),
-            (Request::ScreenPermission { trusted: None }, false),
+            (Request::ScreenPermission {}, false),
             (Request::ListSpaces, true),
             (Request::Launch { argv: vec!["foot".into()], env: Default::default(), cwd: None }, true),
             (Request::SpaceOfProcess { pid: 42 }, false),
@@ -2996,7 +2988,7 @@ mod tests {
             Request::DestroySpace { space: space() },
             Request::ControlSpace { space: space(), control: SpaceControl::Agent, view: None },
             Request::ParkSession { session: None, parked: None },
-            Request::ScreenPermission { trusted: None },
+            Request::ScreenPermission {},
             Request::ListSpaces,
             Request::Launch { argv: vec![], env: Default::default(), cwd: None },
             Request::SpaceOfProcess { pid: 1 },

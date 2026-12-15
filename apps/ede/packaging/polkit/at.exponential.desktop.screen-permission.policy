@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<!-- Exponential Desktop (#EDE-327): the CLI daemon's screen permission,
+     kept by root in /var/lib/exponential-desktop/screen/<uid>. pkexec runs
+     /usr/libexec/exponential-screen-permission for one argument per action:
+     `withdraw` the person may do at will; `restore` takes an administrator's
+     password every time (auth_admin, never _keep, so no cached
+     authorization restores it). 00-00-exponential-agent-spaces.rules
+     refuses both to a process of an agent space. -->
+<policyconfig>
+  <vendor>Exponential</vendor>
+  <vendor_url>https://exponential.at/desktop/</vendor_url>
+  <action id="at.exponential.desktop.screen-permission.withdraw">
+    <description>Stop the Exponential CLI from using your screen without asking</description>
+    <message>Stop Exponential from using your screen without asking</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/exponential-screen-permission</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">withdraw</annotate>
+  </action>
+  <action id="at.exponential.desktop.screen-permission.restore">
+    <description>Let the Exponential CLI use your screen without asking again</description>
+    <message>Allow Exponential to use your screen again</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/exponential-screen-permission</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">restore</annotate>
+  </action>
+</policyconfig>
