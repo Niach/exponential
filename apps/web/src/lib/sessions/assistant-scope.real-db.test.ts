@@ -135,6 +135,36 @@ describe.skipIf(!ready.ok)(`#EXP-1720 the Assistant's teams`, () => {
     expect((await treeTeams(w.conv)).sort()).toEqual([w.personal, w.a, w.b].sort())
   })
 
+  it(`#FEED-397: a turn with no Teams pick works in every team, a stored pick is cleared`, async () => {
+    const w = await world()
+    await sendSession({ userId: w.me, input: { agentId: w.assistant.id, text: `B only.`, scopeTeamIds: [w.b] } })
+    expect(await treeTeams(w.conv)).toEqual([w.personal, w.b])
+    // A session's message (a child's report) is no turn of the member's: the pick stays.
+    const child = await sendSession({ userId: w.me, callerSessionId: w.conv, viaMcp: true, input: { parentId: w.conv, teamId: w.b, text: `Go.` } })
+    await sendSession({ userId: w.me, callerSessionId: child.sessionId, viaMcp: true, input: { sessionId: w.conv, text: `Done.` } })
+    expect(await treeTeams(w.conv)).toEqual([w.personal, w.b])
+    for (const input of [{ sessionId: w.conv, text: `No pick.` }, { agentId: w.assistant.id, text: `No pick either.` }]) {
+      await db.update(sessions).set({ scopeTeamIds: [w.b] }).where(eq(sessions.id, w.conv))
+      await sendSession({ userId: w.me, input })
+      const [root] = await db.select({ scope: sessions.scopeTeamIds }).from(sessions).where(eq(sessions.id, w.conv))
+      expect(root!.scope).toBeNull()
+      expect((await treeTeams(w.conv)).sort()).toEqual([w.personal, w.a, w.b].sort())
+    }
+  })
+
+  it(`#FEED-397: a pick that leaves no team (empty, the personal team alone) = every team, never the personal team only`, async () => {
+    const w = await world()
+    await sendSession({ userId: w.me, input: { sessionId: w.conv, text: `Only this team.`, scopeTeamIds: [w.personal] } })
+    const [root] = await db.select({ scope: sessions.scopeTeamIds }).from(sessions).where(eq(sessions.id, w.conv))
+    expect(root!.scope).toBeNull()
+    expect((await treeTeams(w.conv)).sort()).toEqual([w.personal, w.a, w.b].sort())
+    // A root an older server stored `[]` on reaches every team too.
+    await db.update(sessions).set({ scopeTeamIds: [] }).where(eq(sessions.id, w.conv))
+    expect((await treeTeams(w.conv)).sort()).toEqual([w.personal, w.a, w.b].sort())
+    const access = await confineMcpAccessToActingSession(FULL_ACCESS, new Request(`http://test/api/mcp`), w.me, w.conv)
+    expect([...access.visibleTeamIds].sort()).toEqual([w.personal, w.a, w.b].sort())
+  })
+
   it(`#FEED-313: a chat the Assistant starts in another team reports back into its conversation`, async () => {
     const w = await world()
     const as = { userId: w.me, callerSessionId: w.conv, viaMcp: true }
@@ -332,16 +362,16 @@ describe.skipIf(!ready.ok)(`#EXP-2082 the issues a message may name are the tree
     const [kept] = await db.select({ scope: sessions.scopeTeamIds }).from(sessions).where(eq(sessions.id, w.conv))
     expect(kept!.scope).toBeNull()
     await sendSession({ userId: w.me, input: { sessionId: w.conv, text: `B.`, refIssueIds: [inB], scopeTeamIds: [w.b] } })
-    await expect(
-      sendSession({ userId: w.me, input: { sessionId: w.conv, text: `A.`, refIssueIds: [inA] } })
-    ).rejects.toThrow(REFUSED)
-    await expect(sendSession({ userId: w.me, input: { sessionId: w.conv, issueIds: [inA] } })).rejects.toThrow(REFUSED)
     // The same call widens again and names A: taken.
     const widened = await sendSession({
       userId: w.me,
       input: { sessionId: w.conv, text: `A again.`, refIssueIds: [inA], scopeTeamIds: null },
     })
     expect(widened.messageId).toBeTruthy()
+    // #FEED-397: a turn with no pick works in every team, so it names A too.
+    await sendSession({ userId: w.me, input: { sessionId: w.conv, text: `B.`, refIssueIds: [inB], scopeTeamIds: [w.b] } })
+    const unpicked = await sendSession({ userId: w.me, input: { sessionId: w.conv, text: `A.`, refIssueIds: [inA] } })
+    expect(unpicked.messageId).toBeTruthy()
   })
 
   it(`a team agent's tree and a pick-less plain chat still refuse another team's; a picked team's ref is taken (#EXP-2027)`, async () => {

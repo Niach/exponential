@@ -116,6 +116,8 @@ pub trait RunComputer: Send + Sync {
     fn turn_started(&self, session_id: &str);
     /// The turn ended ([`coding::computer::turn_ended`]).
     fn turn_ended(&self, session_id: &str);
+    /// #EDE-69: the person stopped it ([`coding::computer::turn_cancelled`]).
+    fn turn_cancelled(&self, session_id: &str);
 }
 
 /// The device's own computer use.
@@ -136,6 +138,10 @@ impl RunComputer for Epilot {
 
     fn turn_ended(&self, session_id: &str) {
         coding::computer::turn_ended(session_id);
+    }
+
+    fn turn_cancelled(&self, session_id: &str) {
+        coding::computer::turn_cancelled(session_id);
     }
 }
 
@@ -330,6 +336,10 @@ impl RunBackend for RunLifecycle {
         if !self.space_run {
             self.computer.turn_started(session_id);
         }
+    }
+
+    fn turn_cancelled(&self, session_id: &str) {
+        self.computer.turn_cancelled(session_id);
     }
 
     fn turn(&self, session_id: &str, running: bool) {

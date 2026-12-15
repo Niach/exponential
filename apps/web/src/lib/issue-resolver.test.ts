@@ -62,8 +62,12 @@ describe(`resolveIssueReference`, () => {
     await expect(resolveIssueReference(`user-1`, `exp-1147`)).resolves.toBe(ISSUE)
     expect(h.wheres).toHaveLength(1)
     const { sql, params } = renderedWhere(0)
-    expect(sql).toContain(`"identifier" =`)
+    expect(sql).toContain(`"identifier" in`)
     expect(params).toContain(`EXP-1147`)
+    // #EXP-2767: the same query also names it under a board's previous prefix.
+    expect(sql).toContain(`= ANY("boards"."previous_prefixes")`)
+    expect(params).toContain(`EXP`)
+    expect(params).toContain(1147)
   })
 
   it(`resolves a RETIRED identifier through the move event, same scoping (FEED-66)`, async () => {

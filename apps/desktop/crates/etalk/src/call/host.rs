@@ -26,6 +26,12 @@ pub const MIC_CHECK_MIN_MS: u64 = 1500;
 /// the caller's audio meanwhile (talk-listen.json `maxTurnMs`).
 pub const TURN_LISTEN_MS: u64 = 60_000;
 
+/// #EDE-69: the agent's turn ended this long ago and no reply of it was
+/// spoken (a card, a quiet turn): the call listens again. The reply's row and
+/// the session's may arrive in either order, and a queued line starts the
+/// next turn at once: both fall inside it.
+pub const TURN_OVER_MS: u64 = 1500;
+
 /// A call as its host starts it (the ring: phase ringing).
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -134,10 +140,19 @@ pub enum HostTimer {
     OpeningWait,
     /// EXP-1859: a turn call's `turnReplyWaitMs` since its utterance was sent.
     ReplyWait,
+    /// #EDE-69: [`TURN_OVER_MS`] since the agent's turn ended unspoken.
+    TurnOver,
 }
 
-const TIMERS: [HostTimer; 6] =
-    [HostTimer::Ring, HostTimer::GiveUp, HostTimer::MicCheck, HostTimer::VoiceWait, HostTimer::OpeningWait, HostTimer::ReplyWait];
+const TIMERS: [HostTimer; 7] = [
+    HostTimer::Ring,
+    HostTimer::GiveUp,
+    HostTimer::MicCheck,
+    HostTimer::VoiceWait,
+    HostTimer::OpeningWait,
+    HostTimer::ReplyWait,
+    HostTimer::TurnOver,
+];
 
 /// What happened, as the host's shell hands it in.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -183,6 +198,9 @@ pub enum HostInput {
     /// The agent's reply the call would say: the newest new one of the
     /// call's conversation ([`crate::voice::reply_to_speak`]), its spoken text.
     Reply { id: String, text: String },
+    /// #EDE-69: whether the agent works on the call's conversation now (its
+    /// session's `busy`), as often as the host reads it.
+    Working { working: bool },
     /// What the worker said ended: `Finished`, or a Stop.
     Spoken { id: String },
     /// What the worker was to say could not be said (`Failed`, or nothing
@@ -202,6 +220,9 @@ pub enum HostInput {
     Fail { code: String },
     /// #EXP-1982: an utterance this host can never store (the call ends).
     Unstorable,
+    /// #EDE-69: an utterance did not go out (the host said so on its own
+    /// screen): nothing answers it, the call listens again.
+    NotSent,
 }
 
 /// What the host's shell does now, in order.
@@ -317,6 +338,9 @@ pub struct CallHost {
     held: Vec<String>,
     /// Utterances said while the agent's turn ran (the queue bar's share).
     queued: usize,
+    /// #EDE-69: the agent works on the call's conversation; when it stopped.
+    working: bool,
+    worked_until: Option<u64>,
     /// What the worker says for the call now (the opening or a reply).
     speaking: Option<String>,
     /// #FEED-268: what the end line counts (never a word of the call).
@@ -382,6 +406,8 @@ impl CallHost {
             session_pending: false,
             held: Vec::new(),
             queued: 0,
+            working: false,
+            worked_until: None,
             speaking: None,
             utterances: 0,
             replies: 0,
@@ -488,6 +514,10 @@ impl CallHost {
                 let sent = self.turn_sent_at.filter(|_| self.turn == TurnHostState::Waiting)?;
                 Some(sent + VOICE_CALL.constants.turn_reply_wait_ms)
             }
+            HostTimer::TurnOver => {
+                let over = self.worked_until.filter(|_| self.state.phase == CallPhase::Thinking && !self.is_turn())?;
+                Some(over + TURN_OVER_MS)
+            }
         }
     }
 
@@ -574,6 +604,14 @@ impl CallHost {
             }
             HostInput::Session { session } => self.on_session(session, now, &mut out),
             HostInput::Reply { id, text } => self.reply(id, text, now, &mut out),
+            HostInput::Working { working } => {
+                let worked = std::mem::replace(&mut self.working, working);
+                if working {
+                    self.worked_until = None;
+                } else if worked {
+                    self.worked_until = Some(now);
+                }
+            }
             HostInput::Spoken { id } => self.spoken(&id, now, &mut out),
             HostInput::NotSpoken { id } => {
                 // EXP-1930: an opening line that cannot be said: nothing will be.
@@ -598,8 +636,21 @@ impl CallHost {
                 log::warn!("[voice] call {}: an utterance can never be stored here: the call ends", self.label);
                 self.fail("dropped", now, &mut out);
             }
+            // Others of it are still on their way: their turn decides.
+            HostInput::NotSent if self.queued > 0 || self.working || self.is_turn() => {}
+            HostInput::NotSent => self.unanswered(now, &mut out),
         }
         out
+    }
+
+    /// Nothing will be said: an empty reply, said (every caller's flow
+    /// knows it), and the queue count starts over.
+    fn unanswered(&mut self, now: u64, out: &mut Vec<HostEffect>) {
+        if self.state.phase == CallPhase::Thinking {
+            self.queued = 0;
+            self.step(CallEvent::ReplyStarted(String::new()), now, out);
+            self.step(CallEvent::ReplyFinished, now, out);
+        }
     }
 
     fn begin(&mut self, now: u64, out: &mut Vec<HostEffect>) {
@@ -689,6 +740,12 @@ impl CallHost {
                 if self.turn == TurnHostState::Waiting {
                     log::info!("[voice] call {}: no reply in time: the turn ends", self.label);
                     self.turn_event(TurnHostEvent::ReplyWaitOver, None, now, out);
+                }
+            }
+            HostTimer::TurnOver => {
+                if self.worked_until.take().is_some() {
+                    log::info!("[voice] call {}: the turn ended without a spoken reply: listening", self.label);
+                    self.unanswered(now, out);
                 }
             }
         }
@@ -822,6 +879,7 @@ impl CallHost {
             self.queued += 1;
         }
         self.sent = true;
+        self.worked_until = None;
         self.utterances += 1;
         let event = if busy { CallEvent::Queued { count: self.queued, text: text.clone() } } else { CallEvent::Said(text.clone()) };
         self.step(event, now, out);

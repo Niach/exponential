@@ -51,6 +51,10 @@ pub struct Board {
     pub slug: Option<String>,
     #[serde(default)]
     pub prefix: Option<String>,
+    #[serde(default, deserialize_with = "tolerant_id_list")]
+    pub previous_slugs: Vec<String>,
+    #[serde(default, deserialize_with = "tolerant_id_list")]
+    pub previous_prefixes: Vec<String>,
     #[serde(default)]
     pub color: Option<String>,
     #[serde(default)]

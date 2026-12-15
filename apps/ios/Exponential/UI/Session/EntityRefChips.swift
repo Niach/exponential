@@ -350,14 +350,17 @@ enum EntityRefResolver {
     private static func issue(identifier: String?, teamIds: [String], db: Database) throws -> IssueEntity? {
         guard let identifier else { return nil }
         for teamId in teamIds {
-            let issue = try IssueEntity.fetchOne(
-                db,
-                sql: """
-                SELECT i.* FROM issues i JOIN boards p ON p.id = i.board_id
-                WHERE upper(i.identifier) = ? AND p.team_id = ?
-                """,
-                arguments: [identifier.uppercased(), teamId]
-            )
+            // #EXP-2767: a previous prefix reads as its board's current one.
+            let issue = try IssueRefLookup.aliased(identifier.uppercased(), teamId: teamId, db: db) { ident in
+                try IssueEntity.fetchOne(
+                    db,
+                    sql: """
+                    SELECT i.* FROM issues i JOIN boards p ON p.id = i.board_id
+                    WHERE upper(i.identifier) = ? AND p.team_id = ?
+                    """,
+                    arguments: [ident, teamId]
+                )
+            }
             if let issue { return issue }
         }
         return nil

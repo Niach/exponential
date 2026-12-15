@@ -1334,7 +1334,7 @@ impl Clipboard for EdeClipboard<'_> {
     }
 
     fn set_text(&self, text: &str, sensitive: bool) -> Result<(), String> {
-        let serial = self.client().clipboard_set(text_items(text, sensitive), sensitive).map_err(clipboard_error("clipboard"))?;
+        let serial = self.client().clipboard_set_transient(text_items(text, sensitive), sensitive).map_err(clipboard_error("clipboard"))?;
         *self.set.lock().unwrap_or_else(|p| p.into_inner()) = Some(serial);
         Ok(())
     }

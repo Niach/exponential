@@ -2502,6 +2502,10 @@ impl engine::lifecycle::RunComputer for RecordingComputer {
     fn turn_ended(&self, session_id: &str) {
         self.0.lock().unwrap().push(format!("turn_ended {session_id}"));
     }
+
+    fn turn_cancelled(&self, session_id: &str) {
+        self.0.lock().unwrap().push(format!("turn_cancelled {session_id}"));
+    }
 }
 
 /// A run with a [`RecordingComputer`] writing into the log of a

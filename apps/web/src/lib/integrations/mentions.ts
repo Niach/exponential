@@ -1,3 +1,4 @@
+import { identifiersMatch } from "@/lib/identifier-aliases"
 import { and, eq, inArray, ne, sql } from "drizzle-orm"
 import { db } from "@/db/connection"
 import { issues, boards, teamMembers } from "@/db/schema"
@@ -67,7 +68,8 @@ export async function resolveIssueRefs(
         eq(boards.teamId, teamId),
         boardVisible(),
         issueVisible(),
-        inArray(issues.identifier, identifiers),
+        // #EXP-2767: a board's previous prefix names its issue too.
+        identifiersMatch(identifiers),
         ...(opts?.excludeIssueId ? [ne(issues.id, opts.excludeIssueId)] : [])
       )
     )

@@ -13,6 +13,12 @@
 //! - It APPROVES or REMOVES an install only on a person's press
 //!   ([`TrustKeeper::approve`], [`TrustKeeper::remove`]); by itself only the
 //!   installs that existed with it, once (`approveExisting`).
+//! - #FEED-399 (install-trust.json `colocated`): a WAITING install whose
+//!   machine keeps the identity of a TRUSTED install of the same account (the
+//!   desktop app's beside the daemon's, one data dir) is approved by that
+//!   identity, over this install's OWN key ([`TrustKeeper::set_colocated`]):
+//!   whoever reads that 0600 file already reads every key it holds, so the
+//!   approval proves no less than a person's press, and a server cannot make it.
 //! - It answers for the key holder whether a wrap is kept (R1), a key sealed
 //!   to (R2, R3), a target wrapped for (R4) and a call keyed. Release 1 is
 //!   RECORD-ONLY ([`TRUST_MODE`], a build constant, never a server flag): it
@@ -146,6 +152,8 @@ struct State {
     served: HashMap<String, ServedInstall>,
     roots: HashSet<String>,
     asked: bool,
+    /// #FEED-399: the co-located install approved this one (once a process).
+    colocated_done: bool,
     decisions: VecDeque<TrustDecision>,
     /// #PERF-19: bumped by every change the file must keep; written by
     /// [`TrustKeeper::flush`] OUTSIDE this state's lock.
@@ -171,6 +179,9 @@ pub struct TrustKeeper {
     /// #EXP-2161: whether a root is the member's own Assistant conversation
     /// (None = never: no space takes part).
     own_assistant: Mutex<Option<OwnAssistant>>,
+    /// #FEED-399: the identity of another install of this account on this
+    /// machine (the desktop app's for the daemon, and back).
+    colocated: Mutex<Option<Identity>>,
 }
 
 /// #EXP-2161 (member-space.json `rootMark`): what this install's synced rows
@@ -259,6 +270,7 @@ impl TrustKeeper {
                 served: HashMap::new(),
                 roots: HashSet::new(),
                 asked: false,
+                colocated_done: false,
                 decisions: VecDeque::new(),
                 revision: 0,
             }),
@@ -267,6 +279,16 @@ impl TrustKeeper {
             writing: Mutex::new(()),
             written: AtomicU64::new(0),
             own_assistant: Mutex::new(None),
+            colocated: Mutex::new(None),
+        }
+    }
+
+    /// #FEED-399: the identity of another install of this account kept on
+    /// this machine. While this install waits, that install approves it
+    /// (when the server shows it on its account's chain). Never a space's.
+    pub fn set_colocated(&self, identity: Identity) {
+        if endpoint_id_hex(&identity) != self.endpoint_id && !lock(&self.state).store.space {
+            *lock(&self.colocated) = Some(identity);
         }
     }
 
@@ -464,6 +486,9 @@ impl TrustKeeper {
                     }
                 }
                 TrustStatus::Waiting => {
+                    if self.colocated_approves(&answer) {
+                        continue;
+                    }
                     let asked = lock(&self.state).asked;
                     if !asked && !me.is_some_and(|me| me.approval_requested) {
                         let ok = self.api.request_approval(&self.install_id).is_ok();
@@ -472,6 +497,53 @@ impl TrustKeeper {
                 }
             }
             return;
+        }
+    }
+
+    /// #FEED-399: the co-located install's `approve` of this one, signed
+    /// over THIS install's own user, endpoint and X25519 key (never the
+    /// served row's: a server that serves another key gets no approval of
+    /// it), when the server shows that install live, of this account, as an
+    /// ordinary install on its chain (a `root` or `approve` names it; a lie
+    /// there gains nothing: only installs that pinned it count its approval).
+    /// `true` = stored now (the next round joins along it). BLOCKING.
+    fn colocated_approves(&self, answer: &TrustAnswer) -> bool {
+        let Some(other) = lock(&self.colocated).clone() else { return false };
+        let (user_id, done) = {
+            let state = lock(&self.state);
+            (state.store.user_id.clone(), state.colocated_done)
+        };
+        if done {
+            return false;
+        }
+        let x25519_public = crate::enet::x25519_public(&self.identity);
+        let me = answer
+            .installs
+            .iter()
+            .find(|i| i.endpoint_id == self.endpoint_id && i.install_id == self.install_id && i.user_id == user_id && i.x25519_public == x25519_public);
+        let other_endpoint = endpoint_id_hex(&other);
+        let approver = answer
+            .installs
+            .iter()
+            .find(|i| i.endpoint_id == other_endpoint && i.user_id == user_id && i.install_id != self.install_id)
+            .filter(|i| registration_class(i) != Some(InstallClass::Space));
+        let chained = answer
+            .approvals
+            .iter()
+            .any(|a| a.subject_endpoint_id == other_endpoint && matches!(a.kind, ApprovalKind::Root | ApprovalKind::Approve));
+        let (Some(_), Some(approver), true) = (me, approver, chained) else { return false };
+        let subject = ApprovalSubject { user_id: &user_id, endpoint_id: &self.endpoint_id, x25519_public: &x25519_public };
+        let Some(signature) = sign_approval(&other, ApprovalKind::Approve, &subject) else { return false };
+        match self.api.approve(&approver.install_id, &self.install_id, ApprovalKind::Approve, &signature) {
+            Ok(()) => {
+                lock(&self.state).colocated_done = true;
+                log::info!("install-trust: approved by this machine's install {}", approver.install_id);
+                true
+            }
+            Err(err) => {
+                log::warn!("install-trust: the approval by this machine's install {} failed: {err}", approver.install_id);
+                false
+            }
         }
     }
 

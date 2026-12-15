@@ -197,6 +197,8 @@ impl Memory {
             gate: Gate { dedupe: ring::Dedupe::default(), worker: worker_state.clone() },
             jobs,
             shown: None,
+            failing: false,
+            ended: false,
             last_focus: None,
             retry: Vec::new(),
             captured: None,
@@ -254,6 +256,10 @@ struct Loop {
     gate: Gate,
     jobs: mpsc::Sender<Vec<Job>>,
     shown: Option<Status>,
+    /// The last tick's grab failed (its first failure is a warning).
+    failing: bool,
+    /// The capturer ended for good: only the retention sweep runs on.
+    ended: bool,
     /// The (app, title) of the last poll, for the focus-change capture.
     last_focus: Option<(String, String)>,
     /// Displays whose frame the busy worker skipped: the next tick grabs
@@ -282,7 +288,12 @@ impl Loop {
             let view = look.as_ref().map(|look| &look.view);
             let focus = view.and_then(|view| view.focused.clone());
             let paused = self.hotkey.load(Ordering::Acquire) || paused_by(focus.as_ref());
-            self.show(if paused { Status::Paused } else { Status::Active });
+            self.show(match (self.ended, paused) {
+                (true, _) => Status::Ended,
+                (false, true) => Status::Paused,
+                (false, false) => Status::Active,
+            });
+            let paused = paused || self.ended;
             let now = Instant::now();
             let capturing = capturing(view, paused);
             self.resume(&capturing, now);
@@ -390,6 +401,7 @@ impl Loop {
         let grabbed = self.capturer.grab_all(&wanted);
         match grabbed {
             Ok(mut frames) => {
+                self.failing = false;
                 for display in std::mem::take(&mut self.retry) {
                     if capturing.contains(&display) && !self.held_back(display) && !frames.iter().any(|frame| frame.display == display) {
                         if let Ok(Some(frame)) = self.capturer.grab(self.want(display)) {
@@ -418,7 +430,14 @@ impl Loop {
                 let epoch = (self.epoch)();
                 self.keep(frames, epoch);
             }
-            Err(reason) => log::debug!("[screen] no frames this tick: {reason}"),
+            Err(reason) => {
+                self.ended = self.capturer.ended();
+                if self.ended || !std::mem::replace(&mut self.failing, true) {
+                    log::warn!("[screen] no frames this tick: {reason}");
+                } else {
+                    log::debug!("[screen] no frames this tick: {reason}");
+                }
+            }
         }
     }
 

@@ -77,6 +77,9 @@ object Routes {
     fun teamSettingsRoot(teamId: String): String = "team/$teamId/settings"
     const val TEAM_SETTINGS_PATTERN = "team/{teamId}/settings/{section}"
     fun teamSettings(teamId: String, section: String): String = "team/$teamId/settings/$section"
+    /** #EXP-2767: one board's settings page (Team › Boards › <board>). */
+    const val TEAM_BOARD_SETTINGS_PATTERN = "team/{teamId}/settings/{section}/{boardId}"
+    fun teamBoardSettings(teamId: String, boardId: String): String = "team/$teamId/settings/boards/$boardId"
 
     /** Devices, a Settings row; #EXP-1534: `device` = the `devices` row id
      *  whose settings sheet opens on top (an `agent_signed_out` row names it). */

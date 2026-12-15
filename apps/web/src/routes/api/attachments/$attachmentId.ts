@@ -164,6 +164,10 @@ async function getAttachment({
     ) {
       throw new TRPCError({ code: `NOT_FOUND`, message: `Attachment not found` })
     }
+    // #EDE-69: an Assistant's voice clip is its owner's voice: theirs alone.
+    if (`voiceOwnerId` in attachment && attachment.voiceOwnerId && attachment.voiceOwnerId !== session!.user.id) {
+      throw new TRPCError({ code: `NOT_FOUND`, message: `Attachment not found` })
+    }
     // VAPP-221: an app's record file follows its app's access (none = the
     // app does not exist for this member).
     if (`appId` in attachment && attachment.appId && (await appAccessLevel(db, attachment.appId, session!.user.id)) === `none`) {

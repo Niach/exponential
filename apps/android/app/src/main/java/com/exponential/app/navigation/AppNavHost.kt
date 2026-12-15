@@ -1187,8 +1187,19 @@ private fun AuthenticatedNav(
                     onBack = back,
                     onOpenRepo = { id -> navController.navigate(Routes.repo(teamId, id)) },
                     onLeftTeam = { navController.landAfterTeamLeave() },
+                    onOpenBoard = { id -> navController.navigate(Routes.teamBoardSettings(teamId, id)) },
                 )
             }
+            } } }
+        }
+        composable(
+            // #EXP-2767: one board's page (Team › Boards › <board>); the
+            // TeamSettingsViewModel reads `boardId` off the SavedStateHandle.
+            Routes.TEAM_BOARD_SETTINGS_PATTERN,
+        ) { entry ->
+            val teamId = entry.arguments?.getString("teamId").orEmpty()
+            Docked { SettingsPageHost(SettingsNav.BOARDS, teamId) { Box(Modifier.fillMaxSize().testTag(SettingsNav.PAGE_TEST_ID)) {
+                TeamSettingsScreen(onBack = { navController.popBackStack() })
             } } }
         }
         composable(Routes.SHARE_TO) {

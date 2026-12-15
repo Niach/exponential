@@ -95,6 +95,8 @@ public struct BoardEntity: Codable, FetchableRecord, PersistableRecord, Identifi
     public let repositoryId: String?
     public let icon: String?
     public let defaultBranch: String?
+    public let previousSlugs: [String]
+    public let previousPrefixes: [String]
     public let createdAt: String
     public let updatedAt: String
 
@@ -109,6 +111,8 @@ public struct BoardEntity: Codable, FetchableRecord, PersistableRecord, Identifi
         repositoryId: String?,
         icon: String? = nil,
         defaultBranch: String? = nil,
+        previousSlugs: [String] = [],
+        previousPrefixes: [String] = [],
         createdAt: String,
         updatedAt: String
     ) {
@@ -122,6 +126,8 @@ public struct BoardEntity: Codable, FetchableRecord, PersistableRecord, Identifi
         self.repositoryId = repositoryId
         self.icon = icon
         self.defaultBranch = defaultBranch
+        self.previousSlugs = previousSlugs
+        self.previousPrefixes = previousPrefixes
         self.createdAt = createdAt
         self.updatedAt = updatedAt
     }
@@ -137,6 +143,8 @@ public struct BoardEntity: Codable, FetchableRecord, PersistableRecord, Identifi
         case repositoryId = "repository_id"
         case icon
         case defaultBranch = "default_branch"
+        case previousSlugs = "previous_slugs"
+        case previousPrefixes = "previous_prefixes"
         case createdAt = "created_at"
         case updatedAt = "updated_at"
     }
@@ -153,6 +161,8 @@ public struct BoardEntity: Codable, FetchableRecord, PersistableRecord, Identifi
         repositoryId = try c.decodeIfPresent(String.self, forKey: .repositoryId)
         icon = try c.decodeIfPresent(String.self, forKey: .icon)
         defaultBranch = try c.decodeIfPresent(String.self, forKey: .defaultBranch)
+        previousSlugs = c.decodeWireStringList(forKey: .previousSlugs)
+        previousPrefixes = c.decodeWireStringList(forKey: .previousPrefixes)
         createdAt = try c.decode(String.self, forKey: .createdAt)
         updatedAt = try c.decode(String.self, forKey: .updatedAt)
     }
@@ -3750,6 +3760,8 @@ public enum SyncedSchema {
             Column("name", "TEXT", notNull: true, default: nil),
             Column("slug", "TEXT", notNull: true, default: nil),
             Column("prefix", "TEXT", notNull: true, default: nil),
+            Column("previous_slugs", "TEXT", notNull: false, default: nil),
+            Column("previous_prefixes", "TEXT", notNull: false, default: nil),
             Column("color", "TEXT", notNull: true, default: "'#6366f1'"),
             Column("icon", "TEXT", notNull: false, default: nil),
             Column("repository_id", "TEXT", notNull: false, default: nil),

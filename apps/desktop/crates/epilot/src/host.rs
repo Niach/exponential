@@ -35,6 +35,9 @@ const END_WAIT: Duration = Duration::from_secs(5);
 /// What a call answers when its run ended, or the switch went off, under it.
 pub(crate) const ENDED: &str = "Computer use ended for this session (the session ended or the switch was turned off): the call was stopped and nothing more was done.";
 
+/// #EDE-69: what a call answers when the person stopped its turn.
+pub(crate) const CANCELLED: &str = "The person stopped this turn: the call was stopped and nothing more was done.";
+
 pub(crate) type Presence = Arc<dyn Fn(Option<String>) + Send + Sync>;
 pub(crate) type AbortHook = Arc<dyn Fn() + Send + Sync>;
 
@@ -61,12 +64,28 @@ struct Taken {
     seq: u64,
 }
 
+/// What stops a run's calls in flight.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Default)]
+enum Stop {
+    #[default]
+    No,
+    /// #EDE-69: the person stopped the turn: these calls only.
+    Cancelled,
+    /// The run ended, or the switch went off.
+    Ended,
+}
+
+impl Stop {
+    fn text(self) -> &'static str {
+        if self == Stop::Cancelled { CANCELLED } else { ENDED }
+    }
+}
+
 /// The calls inside [`Host::call_on`] (#EXP-1894).
 #[derive(Default)]
 struct Calls {
-    /// Per run: its calls, queued ones included, and whether its end told
-    /// them to stop.
-    pending: HashMap<String, (usize, bool)>,
+    /// Per run: its calls, queued ones included, and what told them to stop.
+    pending: HashMap<String, (usize, Stop)>,
     /// The run whose call drives right now.
     running: Option<String>,
     /// The runs with a live grant ([`Host::admit`]); a call of any other
@@ -108,6 +127,8 @@ struct Run {
     hook: Option<AbortHook>,
     /// The display the run works on (`tools::CallContext`).
     display: Option<usize>,
+    /// #EDE-69: the display its last screenshot showed (its stable id).
+    seen: Option<String>,
     /// `tools::CallContext::copy_mark` and the hold it was armed under
     /// ([`LockState::seq`]). #EXP-1920: good only while that hold lasts;
     /// once it went the person had their input back, and a changed
@@ -120,8 +141,8 @@ struct Run {
 enum Refused {
     /// The person's Esc aborted the run before the lease.
     Aborted,
-    /// The run ended before the lease.
-    Ended,
+    /// The run ended, or its turn was stopped, before the lease.
+    Stopped(Stop),
     /// The OS refused the lock.
     Os(String),
 }
@@ -230,8 +251,8 @@ impl Host {
         if self.aborted(session_id) {
             return Err(Refused::Aborted);
         }
-        if self.stopped(session_id) {
-            return Err(Refused::Ended);
+        if let Some(stop) = self.stop(session_id) {
+            return Err(Refused::Stopped(stop));
         }
         let engaged = if lock.held.is_none() {
             let weak = self.weak.lock().unwrap().clone();
@@ -282,8 +303,22 @@ impl Host {
     }
 
     /// Whether `session_id`'s end told its calls to stop.
-    fn stopped(&self, session_id: &str) -> bool {
-        self.in_flight.lock().unwrap().pending.get(session_id).is_some_and(|pending| pending.1)
+    /// What told the run's calls in flight to stop.
+    fn stop(&self, session_id: &str) -> Option<Stop> {
+        self.in_flight.lock().unwrap().pending.get(session_id).map(|pending| pending.1).filter(|stop| *stop != Stop::No)
+    }
+
+    /// The run ended under its call.
+    fn ended(&self, session_id: &str) -> bool {
+        self.stop(session_id) == Some(Stop::Ended)
+    }
+
+    /// #EDE-69: the person stopped the run's turn: its calls in flight stop
+    /// like on Esc. No wait: the hold stays, so nothing goes from under them.
+    pub(crate) fn turn_cancelled(&self, session_id: &str) {
+        if let Some(pending) = self.in_flight.lock().unwrap().pending.get_mut(session_id) {
+            pending.1 = pending.1.max(Stop::Cancelled);
+        }
     }
 
     /// #EXP-1894: tell `session_id`'s calls (every run's with `None`) to
@@ -299,7 +334,7 @@ impl Host {
         calls.granted.retain(|id| !ours(id));
         for (id, pending) in calls.pending.iter_mut() {
             if ours(id) {
-                pending.1 = true;
+                pending.1 = Stop::Ended;
             }
         }
         let (_calls, wait) =
@@ -437,8 +472,8 @@ impl Host {
         // and the run's end waits for it (dropped before `_queued`).
         let _running = {
             let mut calls = self.in_flight.lock().unwrap();
-            if calls.pending.get(session_id).is_some_and(|pending| pending.1) {
-                return tools::error(ENDED);
+            if let Some((_, stop)) = calls.pending.get(session_id).filter(|pending| pending.1 != Stop::No) {
+                return tools::error(stop.text());
             }
             drives.then(|| {
                 calls.running = Some(session_id.to_string());
@@ -459,17 +494,18 @@ impl Host {
         };
         let (mut display, armed) =
             self.runs.lock().unwrap().get(session_id).map(|run| (run.display, run.copy_mark)).unwrap_or_default();
+        let mut seen = self.runs.lock().unwrap().get(session_id).and_then(|run| run.seen.clone());
         let mut copy_mark = armed.filter(|(_, under)| hold == Some(*under)).map(|(mark, _)| mark);
         let leased = std::cell::Cell::new(None);
         let engage = || {
             // #EDE-126: a space has no person to hold out: no lock, no
             // hold thread, no Esc. Only the run's end stops it.
             if self.target != Target::Person {
-                return if self.stopped(session_id) { Err(ENDED.to_string()) } else { Ok(()) };
+                return self.stop(session_id).map_or(Ok(()), |stop| Err(stop.text().to_string()));
             }
             let seq = self.lease(session_id, label, backend).map_err(|refused| match refused {
                 Refused::Aborted => tools::ABORTED.to_string(),
-                Refused::Ended => ENDED.to_string(),
+                Refused::Stopped(stop) => stop.text().to_string(),
                 Refused::Os(reason) => {
                     format!("{LOCK_REFUSED} ({reason}); nothing was done. Tell them and try again.")
                 }
@@ -482,20 +518,25 @@ impl Host {
             Ok(())
         };
         // The person's Esc, or the run's end (#EXP-1894).
-        let interrupted = || self.aborted(session_id) || self.stopped(session_id);
+        let interrupted = || self.aborted(session_id) || self.stop(session_id).is_some();
         let mut ctx = tools::CallContext {
             interrupted: &interrupted,
             display: &mut display,
+            seen: &mut seen,
             copy_mark: &mut copy_mark,
             picked: crate::work_screen::picked(self.target),
             engage: &engage,
         };
         let result = tools::call(backend, name, &arguments, &mut ctx);
         // An ended run keeps no state.
-        if !self.stopped(session_id) {
+        if !self.ended(session_id) {
             let mut runs = self.runs.lock().unwrap();
             let run = runs.entry(session_id.to_string()).or_default();
             run.display = display;
+            // A driving call beside a look never takes back what it showed.
+            if !drives {
+                run.seen = seen;
+            }
             // A look runs beside the run's driving call: the mark is not its.
             if drives {
                 let under = leased.get().or(hold).unwrap_or_default();
@@ -519,8 +560,8 @@ impl Host {
                 lock.last_used = Some(Instant::now());
             }
         }
-        if self.stopped(session_id) {
-            return tools::error(ENDED);
+        if let Some(stop) = self.stop(session_id).filter(|stop| *stop == Stop::Ended || !self.aborted(session_id)) {
+            return tools::error(stop.text());
         }
         // Esc during the action: what it did is moot, the answer is the abort.
         if interrupted() {
@@ -635,6 +676,12 @@ impl Hosts {
     pub(crate) fn turn_started(&self, session_id: &str) {
         if let Some(host) = self.of(session_id) {
             host.turn_started(session_id);
+        }
+    }
+
+    pub(crate) fn turn_cancelled(&self, session_id: &str) {
+        if let Some(host) = self.of(session_id) {
+            host.turn_cancelled(session_id);
         }
     }
 
@@ -1215,6 +1262,26 @@ mod tests {
         let reply = a_long_type_stops_at(|host| host.end("s1"));
         assert_eq!(reply["isError"], true, "{reply}");
         assert_eq!(reply["content"][0]["text"], ENDED);
+    }
+
+    /// #EDE-69: the person's Stop of the turn stops the typing; the run keeps
+    /// its grant and the hold, so its next turn's call works.
+    #[test]
+    fn a_stopped_turn_stops_its_call_in_flight_only() {
+        let host = granted();
+        let backend = Hooked {
+            on_type: Some({
+                let host = host.clone();
+                Box::new(move || host.turn_cancelled("s1"))
+            }),
+            ..Default::default()
+        };
+        let reply = host.call_on(&backend, "s1", "EXP-1", "type", json!({ "text": "abcdef" }));
+        assert_eq!(reply["content"][0]["text"], CANCELLED, "{reply}");
+        assert_eq!(typed(&backend).len(), 1, "the rest is not typed");
+        assert!(host.engaged());
+        let next = host.call_on(&Hooked::default(), "s1", "EXP-1", "type", json!({ "text": "g" }));
+        assert_ne!(next["isError"], true, "{next}");
     }
 
     #[test]

@@ -614,6 +614,10 @@ pub fn voice_data_dir(data_dir: &std::path::Path) -> PathBuf {
     data_dir.join("talk")
 }
 
+/// The desktop app's claims on the speech data beside (never inside)
+/// `talk/`: which of its accounts name this device.
+pub const VOICE_CLAIMS_FILE: &str = "voice-device-claims.json";
+
 /// #NEW-63: this device stopped being the voice device of every account
 /// signed in here: free its speech data (GBs). Call only with no worker
 /// running ([`SpeechClient::remove_voice_data`] makes sure). `Ok(true)` = it
@@ -1097,6 +1101,18 @@ impl SpeechClient {
                 false
             }
         }
+    }
+
+    /// #EDE-69: no agent runs here any more: what this host downloaded goes.
+    /// A desktop app that uses the same directory keeps its models
+    /// ([`VOICE_CLAIMS_FILE`]); only dead partial downloads go then.
+    /// `false` = a worker still runs: ask again.
+    pub fn free_unhosted(&self) -> bool {
+        if self.data_dir.join(VOICE_CLAIMS_FILE).exists() {
+            self.remove_partial_downloads();
+            return true;
+        }
+        self.remove_voice_data()
     }
 
     /// #NEW-63 / #1278 review: [`remove_partial_downloads`] on the worker's
