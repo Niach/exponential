@@ -7,6 +7,8 @@
 //!   square). Keyboard focus only: a pointer press, a programmatic focus or
 //!   an autofocused field never rings; Tab always does. A text field keeps
 //!   its own `strokeActive` edge for any focus; only Tab adds the outline.
+//! - A list row (Row root, inside a clipping scroller) draws the same
+//!   stroke INSIDE its edge (outer edge = the row).
 //! - Colour: the theme's `ring` (a destructive Button: `destructive`); more
 //!   contrast = [`CONTRAST_WIDTH`] px of `foreground`.
 //! - A selected list row's active marker is separate: a [`MARKER_WIDTH`] px
@@ -88,7 +90,8 @@ pub fn focus_outline(input: &FocusInput) -> Option<FocusOutline> {
         return None;
     }
     let stroke_width = if input.high_contrast { CONTRAST_WIDTH } else { WIDTH };
-    let r = OFFSET + stroke_width;
+    // A list row sits in a clipping scroller: its outline is drawn inside.
+    let r = if input.target == FocusTarget::Row { 0.0 } else { OFFSET + stroke_width };
     let f = input.frame;
     let token = if input.high_contrast {
         CONTRAST_COLOR

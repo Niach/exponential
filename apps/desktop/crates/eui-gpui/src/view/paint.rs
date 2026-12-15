@@ -92,9 +92,9 @@ impl Place {
 /// the origin): the target (a destructive Button rings in `destructive`, a
 /// selected Row root gets the active marker) and whether the keyboard
 /// focused it.
-pub fn focus_input(n: &PlacedNode, keyboard_focus: bool, high_contrast: bool, rtl: bool, w: f32, h: f32, radius: f32) -> eui_core::focus::FocusInput {
+pub fn focus_input(n: &PlacedNode, part_query: Option<&eui_core::theme::RecipeQuery>, keyboard_focus: bool, high_contrast: bool, rtl: bool, w: f32, h: f32, radius: f32) -> eui_core::focus::FocusInput {
     use eui_core::focus::{FocusFrame, FocusInput, FocusOrigin, FocusTarget};
-    let row = n.part_query.as_ref().filter(|q| q.component == "Row" && q.part == "root");
+    let row = part_query.filter(|q| q.component == "Row" && q.part == "root");
     let target = if row.is_some() {
         FocusTarget::Row
     } else if n.component == "Button" && n.part.is_none() && n.props.get("variant").and_then(Value::as_str) == Some("destructive") {
@@ -545,7 +545,7 @@ impl SurfaceView {
         // of `foreground`).
         let theme = self.surface.theme().map(|t| t.as_ref());
         let keyboard_focus = self.interaction.get(&n.id).is_some_and(|s| s.focus_visible) || self.surface.forced_states_of(&n.id).iter().any(|f| f == "focus-visible");
-        let input = focus_input(n, keyboard_focus, self.high_contrast(), style.rtl.unwrap_or(self.rtl), w, h, radii[0]);
+        let input = focus_input(n, self.surface.layout_node(index).and_then(|l| l.part_query.as_ref()), keyboard_focus, self.high_contrast(), style.rtl.unwrap_or(self.rtl), w, h, radii[0]);
         let (outline, marker) = focus_decor(&input);
         if let Some(m) = marker {
             let fill = theme_color(theme, self.surface.mode(), m.token).unwrap_or(ink);
