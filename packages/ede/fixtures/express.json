@@ -42,6 +42,9 @@
       "space",
       "session"
     ],
+    "ede_device": [
+      "action"
+    ],
     "ede_display": [
       "action",
       "dx",

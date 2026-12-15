@@ -10232,6 +10232,51 @@
       }
     },
     {
+      "id": "ede-applet-device",
+      "group": "ede",
+      "title": "Exponential Desktop · device applet",
+      "blurb": "The factory device applet (apps/ede/ui/applet-device.express, #EDE-293): the taskbar's device button opens it above it: this machine's name, Online as the server sees it (its devices row's last_seen_at in the online window, off the holder's store) and Reconnect (a sample online device in the golden).",
+      "order": 29,
+      "ede": {
+        "size": "1280x720",
+        "popup": [
+          "applet-device"
+        ],
+        "settleMs": 2500
+      },
+      "notes": {
+        "web": "Exponential Desktop only: the shell is a Wayland layer-shell client of exponential-compositor (apps/ede), there is no web route.",
+        "web-mobile": "Exponential Desktop only.",
+        "desktop": "Exponential Desktop only: exponential-shell is its own gpui process, not the IDE.",
+        "ios": "Exponential Desktop only.",
+        "android": "Exponential Desktop only."
+      }
+    },
+    {
+      "id": "ede-applet-device-offline",
+      "group": "ede",
+      "title": "Exponential Desktop · device applet, offline",
+      "blurb": "The device applet (#EDE-293) while the server sees this machine offline: the offline icon, Offline with the time since its last beat, and Reconnect, which asks the holder's offline watchdog to reconnect now (EDE_SHELL_DEMO_DEVICE=offline: four minutes past its last beat).",
+      "order": 30,
+      "ede": {
+        "size": "1280x720",
+        "popup": [
+          "applet-device"
+        ],
+        "settleMs": 2500,
+        "env": {
+          "EDE_SHELL_DEMO_DEVICE": "offline"
+        }
+      },
+      "notes": {
+        "web": "Exponential Desktop only: the shell is a Wayland layer-shell client of exponential-compositor (apps/ede), there is no web route.",
+        "web-mobile": "Exponential Desktop only.",
+        "desktop": "Exponential Desktop only: exponential-shell is its own gpui process, not the IDE.",
+        "ios": "Exponential Desktop only.",
+        "android": "Exponential Desktop only."
+      }
+    },
+    {
       "id": "ede-applet-drives",
       "group": "ede",
       "title": "Exponential Desktop · removable drives applet",

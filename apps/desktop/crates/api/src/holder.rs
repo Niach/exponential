@@ -40,6 +40,10 @@ pub enum Command {
     SignOut { account: String },
     Approve { account: String, install: String, code: String },
     Remove { account: String, install: String, code: String },
+    /// #EDE-293: the tray's Reconnect: the holder's offline watchdog
+    /// reconnects now (a fresh HTTP client, every control socket redialed,
+    /// a beat). It names no account: the device beats for all of them.
+    Reconnect,
 }
 
 impl Command {
@@ -113,6 +117,7 @@ mod tests {
             Command::SignOut { account: "app.exponential.at--u1".into() },
             Command::Approve { account: "a".into(), install: "i".into(), code: "HNMBN A0319".into() },
             Command::Remove { account: "a".into(), install: "i".into(), code: "HNMBN A0319".into() },
+            Command::Reconnect,
         ] {
             let datagram = command.to_datagram();
             assert!(!datagram.contains("://"), "{datagram}");
@@ -121,6 +126,11 @@ mod tests {
         for other in ["exponential://sign-out", "exponential-desktop:open-window", "exponential-desktop:holder:{}", "exponential://x#exponential-desktop:holder:{\"do\":\"sign-out\",\"account\":\"a\"}"] {
             assert_eq!(Command::parse(other), None, "{other}");
         }
+    }
+
+    #[test]
+    fn reconnect_is_a_bare_command_on_the_wire() {
+        assert_eq!(serde_json::to_value(Command::Reconnect).unwrap(), serde_json::json!({"do": "reconnect"}));
     }
 
     #[test]

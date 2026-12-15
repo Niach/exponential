@@ -1,0 +1,18 @@
+# Exponential Desktop's factory device applet (#EDE-293): the taskbar's device button opens it as a
+# popup surface. This machine as Exponential sees it: its name, Online or Offline (the server's
+# truth: the own device row's last_seen_at within contract.device.onlineWindowSeconds, off the
+# holder's store, #EDE-238) and, while offline, since when; and Reconnect (ede_device {action:
+# reconnect}: the holder's offline watchdog reconnects now over the session bus), pending until the
+# row turns Online.
+surface("applet-device", extensions={ede: {popup: {parent: "taskbar", anchor: "applet_device", placement: "top-end", size: {width: 320, height: 120}}, functions: ["ede_device"]}})
+$/device/icon = "ui-device-offline"
+$/device/label = "This device"
+$/device/online = false
+$/device/pending = false
+$/device/seen = ""
+$/device/status = "Offline"
+root = Box(style={display: "flex", flexDirection: "column", gap: "$spacing.sm", padding: "$spacing.sm", backgroundColor: "$color.popover", borderWidth: 1, borderColor: "$color.border", borderRadius: "$radius.md"}, children=[device, device_foot])
+device = Row(title=$/device/label, value=$/device/status, meta=$/device/seen, icon=$/device/icon, density="compact")
+device_foot = Stack(direction="horizontal", gap="sm", align="center", justify="end", children=[reconnect, reconnecting])
+reconnect = Button(label="Reconnect", icon="ui-refresh", variant="outline", size="sm", on={press: ede_device(action="reconnect")}, visible=not(value=cond(if=$/device/pending, then=true, else=false)))
+reconnecting = Button(label="Reconnecting", variant="outline", size="sm", loading=true, visible=cond(if=$/device/pending, then=true, else=false))

@@ -85,6 +85,8 @@ pub(crate) fn run_command(command: Command, cx: &mut App) {
         }
         Command::Approve { account, install, code } => press(account, install, code, true, cx),
         Command::Remove { account, install, code } => press(account, install, code, false, cx),
+        // The bus answers it on its own thread; one from the link socket lands here.
+        Command::Reconnect => crate::connection_watchdog::reconnect_now(),
     }
 }
 

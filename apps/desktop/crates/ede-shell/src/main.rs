@@ -104,6 +104,7 @@ mod connect;
 mod session_account;
 mod control;
 mod dbus;
+mod device_applet;
 mod display_confirm;
 mod display_layout;
 mod inbox;
@@ -448,6 +449,12 @@ struct Shell {
     connect: connect::Connect,
     /// #EDE-226: the installs waiting for approval, as the holder tells it.
     installs: session_account::Installs,
+    /// #EDE-293: this device as the server sees it (the holder's store).
+    device: device_applet::Device,
+    /// #EDE-293: the holder's install id, once its file exists.
+    device_id: Option<String>,
+    /// #EDE-293: a Reconnect not answered by an Online row yet.
+    device_pending: device_applet::Pending,
     /// #EDE-226: the account being signed out (Settings' button waits).
     signing_out: Option<String>,
     /// #EDE-226: a sign-out the shell did itself (the account's id).
@@ -1074,6 +1081,12 @@ impl HostPlugin for Host {
                 Some(voice_tray::Press::Act { action, item }) => voice_tray::act(action, item),
                 None => {}
             },
+            // #EDE-293: the device applet's Reconnect.
+            "ede_device" => {
+                if device_applet::press(args).is_some() {
+                    cx.defer(move |cx| device_reconnect(&shell, cx));
+                }
+            }
             // #EDE-266: the computer-use tray's presses (spaces.json `tray`).
             "ede_cu" => {
                 if let Some((press, space)) = spaces::tray_press(args) {
@@ -1810,6 +1823,61 @@ fn installs_follow(shell: &SharedShell, cx: &mut App) {
     if let Some((verb, message)) = failed {
         failed_action(shell, &verb, "the install", &message, cx);
     }
+}
+
+/// #EDE-293: `/device`, this device's connection as the server sees it:
+/// its row in the session account's store (the holder's), read again each
+/// second since an unchanged row still ages out of the online window.
+/// `true` when the feed changed.
+fn device_follow(shell: &SharedShell) -> bool {
+    let now = now_ms();
+    let mut s = shell.borrow_mut();
+    if s.demo {
+        s.device = device_applet::demo(now);
+    } else {
+        if s.device_id.is_none() {
+            // The holder's own id file, read only: the shell never mints one.
+            s.device_id = std::fs::read_to_string(api::default_data_dir().join("device-id")).ok().map(|id| id.trim().to_string()).filter(|id| !id.is_empty());
+        }
+        let account = s.workspaces.session_account();
+        let device = match (account, s.device_id.as_deref()) {
+            (Some(account), Some(id)) => s.workspaces.store(&account.id).and_then(|store| device_applet::read(&store, id)).unwrap_or_default(),
+            _ => Default::default(),
+        };
+        s.device = device;
+    }
+    let online = s.device.online(now);
+    let pending = s.device_pending.look(Instant::now(), online);
+    let feed = device_applet::feed(&s.device, now, pending);
+    s.feed.set("/device", feed)
+}
+
+/// #EDE-293: the applet's Reconnect: the holder's watchdog reconnects now;
+/// no holder to take it is the failed action's toast.
+fn device_reconnect(shell: &SharedShell, cx: &mut App) {
+    shell.borrow_mut().device_pending.start(Instant::now());
+    device_follow(shell);
+    refresh(shell, cx);
+    if shell.borrow().demo {
+        return;
+    }
+    let (tx, rx) = flume::bounded::<bool>(1);
+    device_applet::reconnect(move |taken| {
+        let _ = tx.send(taken);
+    });
+    let shell = shell.clone();
+    cx.spawn(async move |cx| {
+        let taken = rx.recv_async().await.unwrap_or(false);
+        if !taken {
+            let _ = cx.update(|cx| {
+                shell.borrow_mut().device_pending = Default::default();
+                device_follow(&shell);
+                failed_action(&shell, "reconnect", "this device", "The Exponential app is not running", cx);
+                refresh(&shell, cx);
+            });
+        }
+    })
+    .detach();
 }
 
 /// `/needsYou`: the installs waiting for approval count too (the app's rule,
@@ -4738,6 +4806,10 @@ fn main() {
         feed.set("/shell", uicore_data::shell_feed(&model, &menu_apps, &favourites));
         let applets = applets_json(feed.get("/services").unwrap_or(&Value::Null));
         feed.set("/applets", applets);
+        // #EDE-293: the device button and its applet from the first frame
+        // (a popup opened at start anchors at a button already laid out).
+        let device = if demo { device_applet::demo(now_ms()) } else { device_applet::Device::default() };
+        feed.set("/device", device_applet::feed(&device, now_ms(), false));
 
         let shell_cell: Rc<RefCell<Option<SharedShell>>> = Rc::new(RefCell::new(None));
         let plugin_for: uicore_gpui::PluginFor = {
@@ -4806,6 +4878,9 @@ fn main() {
             workspaces,
             connect,
             installs,
+            device: if demo { device_applet::demo(now_ms()) } else { Default::default() },
+            device_id: None,
+            device_pending: Default::default(),
             signing_out: None,
             signed_out_tx,
             share,
@@ -5086,6 +5161,10 @@ fn main() {
                 if last_installs.elapsed() >= Duration::from_secs(1) {
                     last_installs = Instant::now();
                     cx.update(|cx| installs_follow(&s, cx));
+                    // #EDE-293: the row's age moves with the clock, not only with the store.
+                    if device_follow(&s) {
+                        dirty = true;
+                    }
                 }
                 // #EDE-226: nobody signed in yet on this machine's eDE: Connect
                 // shows at the first login, once.
