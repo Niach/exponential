@@ -50,12 +50,14 @@ pub(crate) struct ChangelogEntry {
 /// The head entry of the web `CHANGELOG` — see the module docs: this is a
 /// verbatim mirror, gated by a web-side test.
 pub(crate) const LATEST: ChangelogEntry = ChangelogEntry {
-    id: "2026-12-15-screen-memory-known-limit",
-    date: "2026-12-15",
-    title: "Screen memory: a known limit",
-    summary: "While Screen memory is on, agent sessions on the same computer can read the last ten minutes of your screen from Exponential's data folder. A fix is in work.",
-    body: r##"- **Screen memory**: while it is on, the last ten minutes of your screen (pictures and window titles) are kept as files in Exponential's data folder on that computer, and any agent session running there can read them without asking you. Password managers, private browser windows and banking sites are left out.
-- **Until the fix**: turning Screen memory off in the tray deletes the files. An update that keeps them out of reach of agent sessions is in work."##,
+    id: "2026-12-16-screen-memory-in-memory",
+    date: "2026-12-16",
+    title: "Screen memory stays in the app's memory",
+    summary: "Desktop: Screen memory keeps the last ten minutes of your screen in the app's memory only, so agent sessions on the same computer can no longer read it from disk. The old files are deleted at the first start.",
+    body: r##"- **Screen memory**: the last ten minutes of your screen (pictures and window titles) now live only in the desktop app's memory. No file holds them, so an agent session on the same computer cannot read them from disk.
+- **Old files**: the files earlier versions kept in Exponential's data folder are deleted the first time the new version starts, whether Screen memory is on or off.
+- **Restart**: quitting or restarting the app forgets the ten minutes.
+- **Still true**: a picture your Assistant fetched stays in that conversation's transcript on the computer."##,
 };
 
 /// Whether the rail's "What's new" card renders, given the stored

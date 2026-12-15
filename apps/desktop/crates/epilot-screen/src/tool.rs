@@ -67,20 +67,18 @@ pub(crate) fn call(store: Option<&Mutex<Store>>, name: &str, arguments: &Value, 
     // RETENTION holds on read too: the sweep may not have run yet.
     let from = from.max(ring::cutoff(now));
     let filter = arguments.get("filter").and_then(Value::as_str);
-    let rows = match store.lock().unwrap().frames(from, to) {
-        Ok(rows) => rows.into_iter().filter(|row| work.contains(&row.display)).collect::<Vec<_>>(),
-        Err(reason) => return refusal(reason),
-    };
+    let rows: Vec<_> = store.lock().unwrap().frames(from, to).into_iter().filter(|row| work.contains(&row.display)).collect();
     let candidates: Vec<ring::Candidate<'_>> =
         rows.iter().map(|row| ring::Candidate { at: row.at, app: &row.app, title: &row.title }).collect();
     let picked = ring::select(&candidates, from, to, filter);
     let mut shots: Vec<(String, String)> = Vec::new();
     for index in picked {
         let row = &rows[index];
-        let file = store.lock().unwrap().file(row);
-        match std::fs::read(&file).map_err(|err| err.to_string()).and_then(fitted) {
+        // The sweep or the cap may have taken it since the rows were read.
+        let Some(webp) = store.lock().unwrap().picture(row) else { continue };
+        match fitted(webp) {
             Ok(webp) => shots.push((format!("{} · {} — {}", rfc3339(row.at), row.app, row.title), base64(&webp))),
-            Err(reason) => log::warn!("[screen] frame {} unreadable: {reason}", row.path),
+            Err(reason) => log::warn!("[screen] the frame of {} is unreadable: {reason}", rfc3339(row.at)),
         }
     }
     if shots.is_empty() {
@@ -177,7 +175,7 @@ pub(crate) fn base64(bytes: &[u8]) -> String {
 mod tests {
     use super::*;
     use crate::fixture::fixture;
-    use crate::store::{relative_path, Row};
+    use crate::store::Row;
 
     #[test]
     fn the_description_fits_the_per_tool_budget() {
@@ -194,8 +192,7 @@ mod tests {
     fn off_and_none_read_the_fixtures_copy() {
         let off = call(None, "get_screenshots", &json!({}), 0, &[1]);
         assert_eq!(off["content"][0]["text"], fixture()["copy"]["off"]);
-        let dir = crate::store::tests::TempDir::new();
-        let store = Mutex::new(Store::open(&dir.0).unwrap());
+        let store = Mutex::new(Store::new());
         let now = DateTime::parse_from_rfc3339("2026-10-28T10:01:00Z").unwrap().timestamp_millis();
         let none = call(Some(&store), "get_screenshots", &json!({ "to": "2026-10-28T10:01:00Z" }), now, &[1]);
         assert_eq!(none["content"][0]["text"], "No screenshots between 2026-10-28T10:00:00Z and 2026-10-28T10:01:00Z.");
@@ -210,7 +207,6 @@ mod tests {
             app: "Zed".into(),
             title: format!("frame {at}"),
             hash: "0f0f0f0f0f0f0f0f".into(),
-            path: relative_path(at, display),
             width: 64,
             height: 64,
             focus: None,
@@ -226,8 +222,7 @@ mod tests {
     /// a display that is not a work display now stays out too.
     #[test]
     fn old_frames_and_non_work_displays_never_go_out() {
-        let dir = crate::store::tests::TempDir::new();
-        let store = Mutex::new(Store::open(&dir.0).unwrap());
+        let store = Mutex::new(Store::new());
         let now = 1_800_000_000_000;
         let webp = small_webp();
         for (at, display) in [(now - fixture::retention_ms() - 1, 1), (now - 5_000, 1), (now - 4_000, 2)] {
@@ -263,8 +258,7 @@ mod tests {
         let rgba: Vec<u8> = (0..width * height).flat_map(|_| [noise(), noise(), noise(), 255]).collect();
         let dense = shrink::encode(&shrink::Picture { width, height, rgba });
         assert!(base64_len(dense.len()) > fixture::max_image_bytes(), "the stored frame is over the cap: {} bytes", dense.len());
-        let dir = crate::store::tests::TempDir::new();
-        let store = Mutex::new(Store::open(&dir.0).unwrap());
+        let store = Mutex::new(Store::new());
         let now = 1_800_000_000_000;
         for second in 0..4 {
             store.lock().unwrap().insert(&row(now - 40_000 + second * 10_000, 1), &dense).unwrap();

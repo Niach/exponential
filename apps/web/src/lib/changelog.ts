@@ -25,6 +25,16 @@ export interface ChangelogEntry {
 // Newest first.
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    id: `2026-12-16-screen-memory-in-memory`,
+    date: `2026-12-16`,
+    title: `Screen memory stays in the app's memory`,
+    summary: `Desktop: Screen memory keeps the last ten minutes of your screen in the app's memory only, so agent sessions on the same computer can no longer read it from disk. The old files are deleted at the first start.`,
+    body: `- **Screen memory**: the last ten minutes of your screen (pictures and window titles) now live only in the desktop app's memory. No file holds them, so an agent session on the same computer cannot read them from disk.
+- **Old files**: the files earlier versions kept in Exponential's data folder are deleted the first time the new version starts, whether Screen memory is on or off.
+- **Restart**: quitting or restarting the app forgets the ten minutes.
+- **Still true**: a picture your Assistant fetched stays in that conversation's transcript on the computer.`,
+  },
+  {
     id: `2026-12-15-screen-memory-known-limit`,
     date: `2026-12-15`,
     title: `Screen memory: a known limit`,

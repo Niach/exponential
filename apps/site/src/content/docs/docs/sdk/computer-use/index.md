@@ -55,9 +55,13 @@ The work screen decides what the agent sees and drives: every display without a 
 
 ## Screen memory
 
-`epilot-screen` keeps the last 10 minutes of the screen as deduplicated frames, on the device only. Its one tool, `get_screenshots`, returns up to 4 frames from a moment, each cut to the window the person was in, so a voice agent can see what you are talking about. Off by default; turning it off deletes the buffer.
+`epilot-screen` keeps the last 10 minutes of the screen as deduplicated frames, in the desktop app's memory only: no file holds them, so an agent session on the same computer cannot read them from disk. Its one tool, `get_screenshots`, returns up to 4 frames from a moment, each cut to the window the person was in, so a voice agent can see what you are talking about. Off by default; turning it off, quitting the app or restarting it forgets the buffer.
 
-**Known limit.** While Screen memory is on, the last ten minutes of your screen (pictures and window titles) are kept as files in Exponential's data folder on that computer. Any agent session running on that computer can read them without asking you. Password managers, private browser windows and banking sites are left out. Turning Screen memory off deletes the files. An update that keeps them out of reach of agent sessions is in work. A picture your Assistant fetched stays in that conversation's transcript, which is also a plain file.
+Limits:
+
+- Older desktop versions kept the frames as files in Exponential's data folder, readable by any agent session on that computer. The update deletes those files at its first start. Copies your system already made of them (backups, snapshots) are not touched.
+- A picture your Assistant fetched stays in that conversation's transcript, which is a plain file on the computer.
+- On Windows, on Linux with X11, and on macOS for a program with the Screen Recording permission, any program you run can capture the screen itself. Exponential Desktop is where capture needs the desktop's own grant.
 
 ## Platforms
 

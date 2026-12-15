@@ -1,22 +1,26 @@
-//! STORE + RETENTION: kept frames (cut + fitted, `crate::shrink`) as lossy
-//! WebP files in one directory per UTC hour
-//! (`<data dir>/screen/<yyyyMMdd-HH>/<at ms>-<display>.webp`),
-//! indexed in `<data dir>/screen.sqlite` (`screen_frames`). The sweep drops
-//! rows older than `retentionMs` with their files and empty hour
-//! directories; at start-up files without a row (and rows without a file)
-//! go too.
+//! STORE + RETENTION (#EXP-2818): the kept frames (cut + fitted,
+//! `crate::shrink`, lossy WebP) with their app and window title live in
+//! THIS PROCESS'S MEMORY and nowhere else: no file, no index on disk. Every
+//! agent run on the machine has a shell as the same user, so a file of the
+//! person's screen is a file every run reads; the buffer leaves the process
+//! only through the tool. The sweep drops frames older than `retentionMs`;
+//! over `store.maxBytes` the oldest go first. A stop, a quit or a crash
+//! forgets everything.
+//!
+//! What an older build left on disk (`<data dir>/screen/` and
+//! `<data dir>/screen.sqlite` with its WAL, SHM and journal) is deleted by
+//! [`purge_files`]: at every start, and by the host at start-up.
 
-use std::collections::HashSet;
+use std::collections::VecDeque;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
-use chrono::{TimeZone, Utc};
-use rusqlite::{params, Connection};
+use crate::{fixture, ring};
 
-use crate::ring;
-
-pub(crate) const FRAMES_DIR: &str = "screen";
-pub(crate) const INDEX_FILE: &str = "screen.sqlite";
+/// What an older build kept under the data dir.
+pub(crate) const OLD_FRAMES_DIR: &str = "screen";
+pub(crate) const OLD_INDEX_FILE: &str = "screen.sqlite";
+const OLD_INDEX_SUFFIXES: [&str; 4] = ["", "-wal", "-shm", "-journal"];
 
 /// A rect within the frame, physical pixels.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -27,7 +31,7 @@ pub(crate) struct Rect {
     pub height: u32,
 }
 
-/// One `screen_frames` row.
+/// One kept frame, without its picture ([`Store::picture`]).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Row {
     /// Unix ms.
@@ -38,10 +42,8 @@ pub(crate) struct Row {
     pub title: String,
     /// 16 lowercase hex digits.
     pub hash: String,
-    /// Relative to the data dir, `/`-separated.
-    pub path: String,
-    /// The captured frame's size (the display's physical pixels); the file
-    /// holds the stored picture, cut to `focus` and fitted to `tool.maxEdge`.
+    /// The captured frame's size (the display's physical pixels); the
+    /// picture is cut to `focus` and fitted to `tool.maxEdge`.
     pub width: u32,
     pub height: u32,
     /// The focused window's rect within the frame when it lies on this
@@ -49,231 +51,229 @@ pub(crate) struct Row {
     pub focus: Option<Rect>,
 }
 
+/// Bytes that are in no core dump: a same-user program can crash this
+/// process with a signal and read the core, so on Linux the frame, its app
+/// and its title sit in a mapping of their own marked `MADV_DONTDUMP`
+/// (a mapping that cannot be made or marked = the frame is not kept).
+/// macOS and Windows write no core of a crashed app by default: plain
+/// memory there.
+struct Sealed {
+    #[cfg(target_os = "linux")]
+    start: std::ptr::NonNull<u8>,
+    #[cfg(target_os = "linux")]
+    mapped: usize,
+    #[cfg(target_os = "linux")]
+    len: usize,
+    #[cfg(not(target_os = "linux"))]
+    bytes: Vec<u8>,
+}
+
+// SAFETY: the mapping is this value's alone, read-only after `new`.
+#[cfg(target_os = "linux")]
+unsafe impl Send for Sealed {}
+#[cfg(target_os = "linux")]
+unsafe impl Sync for Sealed {}
+
+impl Sealed {
+    #[cfg(target_os = "linux")]
+    fn new(parts: &[&[u8]]) -> Result<Sealed, String> {
+        let len: usize = parts.iter().map(|part| part.len()).sum();
+        // SAFETY: a plain query.
+        let page = usize::try_from(unsafe { libc::sysconf(libc::_SC_PAGESIZE) }).ok().filter(|page| *page > 0).unwrap_or(4096);
+        let mapped = len.max(1).div_ceil(page) * page;
+        // SAFETY: a new anonymous private mapping, checked below.
+        let start = unsafe { libc::mmap(std::ptr::null_mut(), mapped, libc::PROT_READ | libc::PROT_WRITE, libc::MAP_PRIVATE | libc::MAP_ANONYMOUS, -1, 0) };
+        if start == libc::MAP_FAILED {
+            return Err(format!("screen memory: no memory for a frame: {}", std::io::Error::last_os_error()));
+        }
+        let Some(start) = std::ptr::NonNull::new(start.cast::<u8>()) else {
+            return Err("screen memory: no memory for a frame".to_string());
+        };
+        let sealed = Sealed { start, mapped, len };
+        // SAFETY: the mapping made above, whole. Before any byte is copied
+        // in: a frame is never in memory that a core would carry.
+        if unsafe { libc::madvise(start.as_ptr().cast(), mapped, libc::MADV_DONTDUMP) } != 0 {
+            return Err(format!("screen memory: a frame could not be kept out of core dumps: {}", std::io::Error::last_os_error()));
+        }
+        let mut at = 0;
+        for part in parts {
+            // SAFETY: `at + part.len() <= len <= mapped`, and the mapping
+            // overlaps no slice of the caller's.
+            unsafe { std::ptr::copy_nonoverlapping(part.as_ptr(), start.as_ptr().add(at), part.len()) };
+            at += part.len();
+        }
+        Ok(sealed)
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    fn new(parts: &[&[u8]]) -> Result<Sealed, String> {
+        Ok(Sealed { bytes: parts.concat() })
+    }
+
+    fn bytes(&self) -> &[u8] {
+        #[cfg(target_os = "linux")]
+        // SAFETY: `len` bytes of the mapping were written in `new`; it
+        // lives as long as `self`.
+        return unsafe { std::slice::from_raw_parts(self.start.as_ptr(), self.len) };
+        #[cfg(not(target_os = "linux"))]
+        &self.bytes
+    }
+}
+
+#[cfg(target_os = "linux")]
+impl Drop for Sealed {
+    fn drop(&mut self) {
+        // SAFETY: the mapping `new` made, unmapped once.
+        unsafe { libc::munmap(self.start.as_ptr().cast(), self.mapped) };
+    }
+}
+
+/// One kept frame: its numbers, and app + title + WebP in [`Sealed`].
+struct Kept {
+    at: i64,
+    display: u32,
+    hash: String,
+    width: u32,
+    height: u32,
+    focus: Option<Rect>,
+    /// `app`, then `title`, then the WebP.
+    sealed: Sealed,
+    app: usize,
+    title: usize,
+}
+
+impl Kept {
+    fn text(&self, from: usize, len: usize) -> String {
+        String::from_utf8_lossy(&self.sealed.bytes()[from..from + len]).into_owned()
+    }
+
+    fn row(&self) -> Row {
+        Row {
+            at: self.at,
+            display: self.display,
+            app: self.text(0, self.app),
+            title: self.text(self.app, self.title),
+            hash: self.hash.clone(),
+            width: self.width,
+            height: self.height,
+            focus: self.focus,
+        }
+    }
+
+    fn picture(&self) -> &[u8] {
+        &self.sealed.bytes()[self.app + self.title..]
+    }
+
+    fn size(&self) -> usize {
+        self.sealed.bytes().len()
+    }
+}
+
 pub(crate) struct Store {
-    data_dir: PathBuf,
-    conn: Connection,
-}
-
-/// `screen/<yyyyMMdd-HH>/<at>-<display>.webp`, the hour in UTC.
-pub(crate) fn relative_path(at: i64, display: u32) -> String {
-    let hour = Utc.timestamp_millis_opt(at).single().unwrap_or_default().format("%Y%m%d-%H");
-    format!("{FRAMES_DIR}/{hour}/{at}-{display}.webp")
-}
-
-fn sql(err: rusqlite::Error) -> String {
-    format!("screen memory index: {err}")
-}
-
-fn io(err: std::io::Error) -> String {
-    format!("screen memory store: {err}")
-}
-
-/// The frames are the member's screen: on unix the directories are
-/// owner-only (0700, also one an older build left wider) …
-fn private_dir(dir: &Path) -> std::io::Result<()> {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
-        fs::DirBuilder::new().recursive(true).mode(0o700).create(dir)?;
-        fs::set_permissions(dir, fs::Permissions::from_mode(0o700))
-    }
-    #[cfg(not(unix))]
-    fs::create_dir_all(dir)
-}
-
-/// … and every file (frames, the index and its WAL/SHM, which SQLite
-/// creates with the index's mode) is 0600.
-fn private_file(file: &Path) -> std::io::Result<fs::File> {
-    let mut options = fs::OpenOptions::new();
-    options.write(true).create(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
-        options.mode(0o600);
-        let opened = options.open(file)?;
-        opened.set_permissions(fs::Permissions::from_mode(0o600))?;
-        Ok(opened)
-    }
-    #[cfg(not(unix))]
-    options.open(file)
+    /// In the order they were kept.
+    kept: VecDeque<Kept>,
+    /// What `kept` holds: app + title + WebP of every frame.
+    bytes: usize,
+    max_bytes: usize,
 }
 
 impl Store {
-    pub(crate) fn open(data_dir: &Path) -> Result<Store, String> {
-        private_dir(&data_dir.join(FRAMES_DIR)).map_err(io)?;
-        for suffix in ["", "-wal", "-shm"] {
-            let file = data_dir.join(format!("{INDEX_FILE}{suffix}"));
-            if suffix.is_empty() || file.exists() {
-                private_file(&file).map_err(io)?;
-            }
-        }
-        let conn = Connection::open(data_dir.join(INDEX_FILE)).map_err(sql)?;
-        conn.execute_batch(
-            "PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000;
-             CREATE TABLE IF NOT EXISTS screen_frames (
-                 at INTEGER NOT NULL,
-                 display INTEGER NOT NULL,
-                 app TEXT NOT NULL,
-                 title TEXT NOT NULL,
-                 hash TEXT NOT NULL,
-                 path TEXT NOT NULL PRIMARY KEY,
-                 width INTEGER NOT NULL,
-                 height INTEGER NOT NULL,
-                 focus_x INTEGER,
-                 focus_y INTEGER,
-                 focus_width INTEGER,
-                 focus_height INTEGER
-             );
-             CREATE INDEX IF NOT EXISTS screen_frames_at ON screen_frames (at);",
-        )
-        .map_err(sql)?;
-        Ok(Store { data_dir: data_dir.to_path_buf(), conn })
+    pub(crate) fn new() -> Store {
+        Store::holding(fixture::max_store_bytes())
     }
 
-    pub(crate) fn file(&self, row: &Row) -> PathBuf {
-        self.data_dir.join(&row.path)
+    /// A store of at most `max_bytes`.
+    pub(crate) fn holding(max_bytes: usize) -> Store {
+        Store { kept: VecDeque::new(), bytes: 0, max_bytes }
     }
 
-    /// Write the frame's file, then its row.
-    pub(crate) fn insert(&self, row: &Row, webp: &[u8]) -> Result<(), String> {
-        let file = self.file(row);
-        if let Some(dir) = file.parent() {
-            private_dir(dir).map_err(io)?;
+    /// Keep the frame (one per `at` + display: a second replaces the
+    /// first). CAP: while the store holds more than `store.maxBytes` the
+    /// oldest frame goes; a frame over the cap by itself is not kept.
+    pub(crate) fn insert(&mut self, row: &Row, webp: &[u8]) -> Result<(), String> {
+        self.remove(|kept| kept.at == row.at && kept.display == row.display);
+        let sealed = Sealed::new(&[row.app.as_bytes(), row.title.as_bytes(), webp])?;
+        let kept = Kept {
+            at: row.at,
+            display: row.display,
+            hash: row.hash.clone(),
+            width: row.width,
+            height: row.height,
+            focus: row.focus,
+            sealed,
+            app: row.app.len(),
+            title: row.title.len(),
+        };
+        if kept.size() > self.max_bytes {
+            return Err("screen memory: a frame larger than the whole buffer was dropped".to_string());
         }
-        {
-            use std::io::Write;
-            let mut out = private_file(&file).map_err(io)?;
-            out.set_len(0).map_err(io)?;
-            out.write_all(webp).map_err(io)?;
+        self.bytes += kept.size();
+        self.kept.push_back(kept);
+        while self.bytes > self.max_bytes {
+            let Some(oldest) = self.kept.iter().map(|kept| kept.at).min() else { break };
+            self.remove(|kept| kept.at == oldest);
         }
-        let focus = row.focus;
-        self.conn
-            .execute(
-                "INSERT OR REPLACE INTO screen_frames
-                 (at, display, app, title, hash, path, width, height, focus_x, focus_y, focus_width, focus_height)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
-                params![
-                    row.at,
-                    row.display,
-                    row.app,
-                    row.title,
-                    row.hash,
-                    row.path,
-                    row.width,
-                    row.height,
-                    focus.map(|rect| rect.x),
-                    focus.map(|rect| rect.y),
-                    focus.map(|rect| rect.width),
-                    focus.map(|rect| rect.height),
-                ],
-            )
-            .map_err(sql)?;
         Ok(())
     }
 
-    /// The rows with from <= at <= to, by time.
-    pub(crate) fn frames(&self, from: i64, to: i64) -> Result<Vec<Row>, String> {
-        let mut statement = self
-            .conn
-            .prepare_cached(
-                "SELECT at, display, app, title, hash, path, width, height, focus_x, focus_y, focus_width, focus_height
-                 FROM screen_frames WHERE at >= ?1 AND at <= ?2 ORDER BY at, display",
-            )
-            .map_err(sql)?;
-        let rows = statement
-            .query_map(params![from, to], |row| {
-                let focus = match (row.get::<_, Option<i32>>(8)?, row.get::<_, Option<i32>>(9)?, row.get::<_, Option<u32>>(10)?, row.get::<_, Option<u32>>(11)?) {
-                    (Some(x), Some(y), Some(width), Some(height)) => Some(Rect { x, y, width, height }),
-                    _ => None,
-                };
-                Ok(Row {
-                    at: row.get(0)?,
-                    display: row.get(1)?,
-                    app: row.get(2)?,
-                    title: row.get(3)?,
-                    hash: row.get(4)?,
-                    path: row.get(5)?,
-                    width: row.get(6)?,
-                    height: row.get(7)?,
-                    focus,
-                })
-            })
-            .map_err(sql)?;
-        rows.collect::<Result<Vec<_>, _>>().map_err(sql)
+    fn remove(&mut self, gone: impl Fn(&Kept) -> bool) -> usize {
+        let before = self.kept.len();
+        self.kept.retain(|kept| !gone(kept));
+        self.bytes = self.kept.iter().map(Kept::size).sum();
+        before - self.kept.len()
     }
 
-    /// RETENTION: rows with at < now - `retentionMs` go with their files;
-    /// hour directories left empty are removed. Returns how many went.
-    pub(crate) fn sweep(&self, now: i64) -> Result<usize, String> {
+    /// The frames with from <= at <= to, by time.
+    pub(crate) fn frames(&self, from: i64, to: i64) -> Vec<Row> {
+        let mut rows: Vec<Row> = self.kept.iter().filter(|kept| from <= kept.at && kept.at <= to).map(Kept::row).collect();
+        rows.sort_by_key(|row| (row.at, row.display));
+        rows
+    }
+
+    /// The frame's stored WebP; `None` once it went.
+    pub(crate) fn picture(&self, row: &Row) -> Option<Vec<u8>> {
+        self.kept.iter().find(|kept| kept.at == row.at && kept.display == row.display).map(|kept| kept.picture().to_vec())
+    }
+
+    /// What the store holds now, in bytes.
+    #[cfg(test)]
+    pub(crate) fn bytes(&self) -> usize {
+        self.bytes
+    }
+
+    /// RETENTION: frames with at < now - `retentionMs` go. Returns how many
+    /// went.
+    pub(crate) fn sweep(&mut self, now: i64) -> usize {
         let cutoff = ring::cutoff(now);
-        let paths: Vec<String> = {
-            let mut statement = self.conn.prepare_cached("SELECT path FROM screen_frames WHERE at < ?1").map_err(sql)?;
-            let rows = statement.query_map(params![cutoff], |row| row.get(0)).map_err(sql)?;
-            rows.collect::<Result<_, _>>().map_err(sql)?
-        };
-        if paths.is_empty() {
-            return Ok(0);
-        }
-        for path in &paths {
-            let _ = fs::remove_file(self.data_dir.join(path));
-        }
-        self.conn.execute("DELETE FROM screen_frames WHERE at < ?1", params![cutoff]).map_err(sql)?;
-        self.remove_empty_hours();
-        Ok(paths.len())
-    }
-
-    fn remove_empty_hours(&self) {
-        let Ok(hours) = fs::read_dir(self.data_dir.join(FRAMES_DIR)) else { return };
-        for hour in hours.flatten() {
-            let path = hour.path();
-            if path.is_dir() && fs::read_dir(&path).is_ok_and(|mut entries| entries.next().is_none()) {
-                let _ = fs::remove_dir(&path);
-            }
-        }
-    }
-
-    /// Start-up: files without a row are deleted, rows without a file too.
-    pub(crate) fn remove_orphans(&self) -> Result<(), String> {
-        let known: HashSet<String> = {
-            let mut statement = self.conn.prepare("SELECT path FROM screen_frames").map_err(sql)?;
-            let rows = statement.query_map([], |row| row.get(0)).map_err(sql)?;
-            rows.collect::<Result<_, _>>().map_err(sql)?
-        };
-        let mut present = HashSet::new();
-        if let Ok(hours) = fs::read_dir(self.data_dir.join(FRAMES_DIR)) {
-            for hour in hours.flatten() {
-                let hour_path = hour.path();
-                let Ok(files) = fs::read_dir(&hour_path) else {
-                    // A stray file at the top level.
-                    let _ = fs::remove_file(&hour_path);
-                    continue;
-                };
-                for file in files.flatten() {
-                    let relative = format!("{FRAMES_DIR}/{}/{}", hour.file_name().to_string_lossy(), file.file_name().to_string_lossy());
-                    if known.contains(&relative) {
-                        present.insert(relative);
-                    } else if file.path().is_dir() {
-                        let _ = fs::remove_dir_all(file.path());
-                    } else {
-                        let _ = fs::remove_file(file.path());
-                    }
-                }
-            }
-        }
-        for missing in known.difference(&present) {
-            self.conn.execute("DELETE FROM screen_frames WHERE path = ?1", params![missing]).map_err(sql)?;
-        }
-        self.remove_empty_hours();
-        Ok(())
+        self.remove(|kept| kept.at < cutoff)
     }
 }
 
-/// Every frame and index row under `data_dir` (sign out, another voice
-/// device or account). Call with the store closed.
-pub(crate) fn forget(data_dir: &Path) {
-    let _ = fs::remove_dir_all(data_dir.join(FRAMES_DIR));
-    for suffix in ["", "-wal", "-shm", "-journal"] {
-        let _ = fs::remove_file(data_dir.join(format!("{INDEX_FILE}{suffix}")));
+/// Whether `data_dir` still holds an older build's plain store.
+pub(crate) fn old_files(data_dir: &Path) -> bool {
+    // `symlink_metadata`: a dangling link in the way counts too.
+    fs::symlink_metadata(data_dir.join(OLD_FRAMES_DIR)).is_ok()
+        || OLD_INDEX_SUFFIXES.iter().any(|suffix| fs::symlink_metadata(data_dir.join(format!("{OLD_INDEX_FILE}{suffix}"))).is_ok())
+}
+
+/// Delete an older build's plain store under `data_dir`: the frames and
+/// the index with its WAL, SHM and journal. A link in their place is
+/// removed, never followed.
+pub(crate) fn purge_files(data_dir: &Path) {
+    let frames = data_dir.join(OLD_FRAMES_DIR);
+    match fs::symlink_metadata(&frames) {
+        Ok(found) if found.is_dir() => {
+            if let Err(err) = fs::remove_dir_all(&frames) {
+                log::warn!("[screen] the old screen memory files could not be deleted: {err}");
+            }
+        }
+        Ok(_) => {
+            let _ = fs::remove_file(&frames);
+        }
+        Err(_) => {}
+    }
+    for suffix in OLD_INDEX_SUFFIXES {
+        let _ = fs::remove_file(data_dir.join(format!("{OLD_INDEX_FILE}{suffix}")));
     }
 }
 
@@ -281,6 +281,7 @@ pub(crate) fn forget(data_dir: &Path) {
 pub(crate) mod tests {
     use super::*;
     use crate::fixture::fixture;
+    use std::path::PathBuf;
 
     /// A fresh data dir under the system temp dir, removed on drop.
     pub(crate) struct TempDir(pub PathBuf);
@@ -299,67 +300,74 @@ pub(crate) mod tests {
         }
     }
 
-    fn row(at: i64, display: u32) -> Row {
+    /// Every file under `dir`, with its bytes.
+    pub(crate) fn files(dir: &Path) -> Vec<(PathBuf, Vec<u8>)> {
+        let mut found = Vec::new();
+        for entry in fs::read_dir(dir).into_iter().flatten().flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                found.extend(files(&path));
+            } else {
+                found.push((path.clone(), fs::read(&path).unwrap_or_default()));
+            }
+        }
+        found
+    }
+
+    /// What an older build left: a frame file in an hour directory and the
+    /// index with its side files.
+    pub(crate) fn old_store(dir: &Path) {
+        let hour = dir.join(OLD_FRAMES_DIR).join("20261028-10");
+        fs::create_dir_all(&hour).unwrap();
+        fs::write(hour.join("1793181620000-1.webp"), b"RIFF an old frame").unwrap();
+        for suffix in OLD_INDEX_SUFFIXES {
+            fs::write(dir.join(format!("{OLD_INDEX_FILE}{suffix}")), b"SQLite format 3 with a window title").unwrap();
+        }
+    }
+
+    pub(crate) fn row(at: i64, display: u32) -> Row {
         Row {
             at,
             display,
             app: "Zed".into(),
             title: "main.rs".into(),
             hash: "0f0f0f0f0f0f0f0f".into(),
-            path: relative_path(at, display),
             width: 4,
             height: 2,
             focus: Some(Rect { x: 1, y: 0, width: 2, height: 2 }),
         }
     }
 
-    /// The frames are the member's screen: owner-only on unix, also a
-    /// directory or an index an older build left wider.
-    #[cfg(unix)]
     #[test]
-    fn the_store_is_owner_only() {
-        use std::os::unix::fs::PermissionsExt;
-        let mode = |path: &Path| fs::metadata(path).unwrap().permissions().mode() & 0o777;
-        let dir = TempDir::new();
-        fs::create_dir_all(dir.0.join(FRAMES_DIR)).unwrap();
-        fs::set_permissions(dir.0.join(FRAMES_DIR), fs::Permissions::from_mode(0o755)).unwrap();
-        let store = Store::open(&dir.0).unwrap();
+    fn a_frame_comes_back_as_it_was_kept() {
+        let mut store = Store::new();
         let at = 1_793_181_620_000;
-        store.insert(&row(at, 1), b"webp").unwrap();
-        let file = dir.0.join(relative_path(at, 1));
-        assert_eq!(mode(&dir.0.join(FRAMES_DIR)), 0o700);
-        assert_eq!(mode(file.parent().unwrap()), 0o700);
-        assert_eq!(mode(&file), 0o600);
-        assert_eq!(fs::read(&file).unwrap(), b"webp");
-        for suffix in ["", "-wal", "-shm"] {
-            let index = dir.0.join(format!("{INDEX_FILE}{suffix}"));
-            if index.exists() {
-                assert_eq!(mode(&index), 0o600, "{INDEX_FILE}{suffix}");
-            }
-        }
-        // A shorter frame rewritten in place leaves no tail.
-        store.insert(&row(at, 1), b"w").unwrap();
-        assert_eq!(fs::read(&file).unwrap(), b"w");
+        let mut kept = row(at, 1);
+        kept.title = "Übersicht — 日本".into();
+        store.insert(&kept, b"webp").unwrap();
+        store.insert(&row(at - 1, 2), b"").unwrap();
+        assert_eq!(store.frames(i64::MIN, i64::MAX), vec![row(at - 1, 2), kept.clone()]);
+        assert_eq!(store.picture(&kept).unwrap(), b"webp");
+        assert_eq!(store.picture(&row(at - 1, 2)).unwrap(), b"");
+        assert_eq!(store.picture(&row(at, 2)), None);
+        // A second frame of the same moment and display replaces the first.
+        store.insert(&kept, b"w").unwrap();
+        assert_eq!(store.picture(&kept).unwrap(), b"w");
+        assert_eq!(store.frames(at, at).len(), 1);
+        assert_eq!(store.bytes(), kept.app.len() + kept.title.len() + 1 + "Zed".len() + "main.rs".len());
     }
 
     #[test]
-    fn paths_are_per_utc_hour() {
-        // 2026-10-28T10:00:20Z.
-        assert_eq!(relative_path(1_793_181_620_000, 2), "screen/20261028-10/1793181620000-2.webp");
-    }
-
-    #[test]
-    fn the_sweep_replays_the_retention_cases_on_disk() {
+    fn the_sweep_replays_the_retention_cases() {
         for case in fixture()["retentionCases"].as_array().unwrap() {
-            let dir = TempDir::new();
-            let store = Store::open(&dir.0).unwrap();
+            let mut store = Store::new();
             let now = case["now"].as_i64().unwrap();
             let ats: Vec<i64> = case["frames"].as_array().unwrap().iter().map(|at| at.as_i64().unwrap()).collect();
             for at in &ats {
                 store.insert(&row(*at, 1), b"webp").unwrap();
             }
-            store.sweep(now).unwrap();
-            let left: Vec<i64> = store.frames(i64::MIN, i64::MAX).unwrap().iter().map(|row| row.at).collect();
+            store.sweep(now);
+            let left: Vec<i64> = store.frames(i64::MIN, i64::MAX).iter().map(|row| row.at).collect();
             let expect: Vec<i64> = ats
                 .iter()
                 .zip(case["kept"].as_array().unwrap())
@@ -368,37 +376,101 @@ pub(crate) mod tests {
                 .collect();
             assert_eq!(left, expect, "{}", case["name"]);
             for at in &ats {
-                assert_eq!(dir.0.join(relative_path(*at, 1)).exists(), expect.contains(at), "{} file {at}", case["name"]);
+                assert_eq!(store.picture(&row(*at, 1)).is_some(), expect.contains(at), "{} picture {at}", case["name"]);
             }
         }
     }
 
+    /// CAP (`capCases`): over the cap the oldest frames go first, whatever
+    /// order they were kept in; a frame over the cap by itself is dropped
+    /// and takes nothing with it.
     #[test]
-    fn an_hour_left_empty_goes_and_orphans_go_at_start() {
+    fn the_cap_replays_the_cap_cases() {
+        for case in fixture()["capCases"].as_array().unwrap() {
+            let mut store = Store::holding(case["maxBytes"].as_u64().unwrap() as usize);
+            let frames = case["frames"].as_array().unwrap();
+            for frame in frames {
+                let mut kept = row(frame["at"].as_i64().unwrap(), 1);
+                (kept.app, kept.title) = (String::new(), String::new());
+                let _ = store.insert(&kept, &vec![7; frame["bytes"].as_u64().unwrap() as usize]);
+                assert!(store.bytes() <= store.max_bytes, "{}", case["name"]);
+            }
+            let left: Vec<i64> = store.frames(i64::MIN, i64::MAX).iter().map(|row| row.at).collect();
+            let mut expect: Vec<i64> = frames
+                .iter()
+                .zip(case["kept"].as_array().unwrap())
+                .filter(|(_, kept)| kept.as_bool().unwrap())
+                .map(|(frame, _)| frame["at"].as_i64().unwrap())
+                .collect();
+            expect.sort_unstable();
+            assert_eq!(left, expect, "{}", case["name"]);
+        }
+        assert_eq!(fixture::max_store_bytes(), 134_217_728);
+    }
+
+    /// ATTACK (#EXP-2818): a same-user program crashes the app and reads
+    /// the core. The frame, its app and its title are in a mapping the
+    /// kernel leaves out of core dumps (`dd` in its VmFlags).
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_kept_frame_is_in_no_core_dump() {
+        let mut store = Store::new();
+        let mut kept = row(1_793_181_620_000, 1);
+        kept.title = "a title only this frame has".into();
+        store.insert(&kept, &vec![0xA5; 300_000]).unwrap();
+        let (start, len) = {
+            let bytes = store.kept[0].sealed.bytes();
+            (bytes.as_ptr() as usize, bytes.len())
+        };
+        assert_eq!(len, "Zed".len() + kept.title.len() + 300_000);
+        let smaps = fs::read_to_string("/proc/self/smaps").unwrap();
+        let mut inside = false;
+        let mut flags = None;
+        for line in smaps.lines() {
+            let range = line.split_whitespace().next().and_then(|range| range.split_once('-')).and_then(|(from, to)| {
+                Some((usize::from_str_radix(from, 16).ok()?, usize::from_str_radix(to, 16).ok()?))
+            });
+            if let Some((from, to)) = range {
+                inside = from <= start && start + len <= to;
+            } else if inside && line.starts_with("VmFlags:") {
+                flags = Some(line.to_string());
+            }
+        }
+        let flags = flags.expect("the frame's mapping is in /proc/self/smaps");
+        assert!(flags.split_whitespace().any(|flag| flag == "dd"), "{flags}");
+    }
+
+    /// MIGRATION (#EXP-2818): an older build's plain store goes whole: the
+    /// frames, the index and its WAL, SHM and journal; what else lives in
+    /// the data dir stays. A link in the frames' place is removed, and
+    /// what it points at is not touched.
+    #[test]
+    fn an_older_builds_plain_store_is_deleted_whole() {
         let dir = TempDir::new();
-        let store = Store::open(&dir.0).unwrap();
-        let old = 1_793_170_000_000; // an hour earlier than `now`
-        let now = 1_793_181_620_000;
-        store.insert(&row(old, 1), b"old").unwrap();
-        store.insert(&row(now, 1), b"new").unwrap();
-        let old_hour = dir.0.join(relative_path(old, 1)).parent().unwrap().to_path_buf();
-        assert!(old_hour.exists());
-        store.sweep(now).unwrap();
-        assert!(!old_hour.exists());
-        // A file without a row, and a row without a file.
-        let stray = dir.0.join(relative_path(now + 1, 2));
-        fs::write(&stray, b"stray").unwrap();
-        store.insert(&row(now + 2, 1), b"x").unwrap();
-        fs::remove_file(dir.0.join(relative_path(now + 2, 1))).unwrap();
-        drop(store);
-        let store = Store::open(&dir.0).unwrap();
-        store.remove_orphans().unwrap();
-        assert!(!stray.exists());
-        let rows = store.frames(i64::MIN, i64::MAX).unwrap();
-        assert_eq!(rows, vec![row(now, 1)]);
-        drop(store);
-        forget(&dir.0);
-        assert!(!dir.0.join(FRAMES_DIR).exists());
-        assert!(!dir.0.join(INDEX_FILE).exists());
+        assert!(!old_files(&dir.0));
+        old_store(&dir.0);
+        fs::write(dir.0.join("voice-tray.json"), b"{}").unwrap();
+        fs::write(dir.0.join("screencast-restore-token"), b"token").unwrap();
+        assert!(old_files(&dir.0));
+        purge_files(&dir.0);
+        assert!(!old_files(&dir.0));
+        let mut left: Vec<String> = files(&dir.0).iter().map(|(path, _)| path.file_name().unwrap().to_string_lossy().into_owned()).collect();
+        left.sort();
+        assert_eq!(left, ["screencast-restore-token", "voice-tray.json"]);
+        // Only a side file left (the index itself already gone) counts too.
+        fs::write(dir.0.join(format!("{OLD_INDEX_FILE}-wal")), b"a title").unwrap();
+        assert!(old_files(&dir.0));
+        purge_files(&dir.0);
+        assert!(!old_files(&dir.0));
+        #[cfg(unix)]
+        {
+            let elsewhere = TempDir::new();
+            fs::write(elsewhere.0.join("keep"), b"keep").unwrap();
+            std::os::unix::fs::symlink(&elsewhere.0, dir.0.join(OLD_FRAMES_DIR)).unwrap();
+            assert!(old_files(&dir.0));
+            purge_files(&dir.0);
+            assert!(!old_files(&dir.0));
+            assert_eq!(fs::read(elsewhere.0.join("keep")).unwrap(), b"keep");
+        }
     }
 }

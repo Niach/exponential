@@ -109,7 +109,7 @@ impl Rig {
     }
 
     fn rows(&self) -> Vec<store::Row> {
-        self.memory.store.lock().unwrap().frames(i64::MIN, i64::MAX).unwrap()
+        self.memory.store.lock().unwrap().frames(i64::MIN, i64::MAX)
     }
 
     /// Wait for two window-list reads begun from now on: the loop holds a
@@ -155,32 +155,31 @@ fn timing(interval_ms: u64) -> Timing {
     Timing { interval: Duration::from_millis(interval_ms), poll: Duration::from_millis(10), encode_percent: 100 }
 }
 
-fn start(dir: &TempDir, capturer: Box<dyn Capturer>, first: Option<ScreenView>, interval_ms: u64) -> Rig {
-    start_listing(dir, capturer, first, Vec::new(), interval_ms)
+fn start(capturer: Box<dyn Capturer>, first: Option<ScreenView>, interval_ms: u64) -> Rig {
+    start_listing(capturer, first, Vec::new(), interval_ms)
 }
 
 /// [`start`] on `clock`.
-fn start_clocked(dir: &TempDir, capturer: Box<dyn Capturer>, first: Option<ScreenView>, clock: Arc<TestClock>, interval_ms: u64) -> Rig {
+fn start_clocked(capturer: Box<dyn Capturer>, first: Option<ScreenView>, clock: Arc<TestClock>, interval_ms: u64) -> Rig {
     let epoch = Arc::new(AtomicU64::new(0));
-    start_epochs(dir, capturer, first, Default::default(), (epoch.clone(), epoch), clock, interval_ms)
+    start_epochs(capturer, first, Default::default(), (epoch.clone(), epoch), clock, interval_ms)
 }
 
 /// [`start`] with `listed` as every window of the window list from the
 /// first look on.
-fn start_listing(dir: &TempDir, capturer: Box<dyn Capturer>, first: Option<ScreenView>, listed: Vec<VisibleWindow>, interval_ms: u64) -> Rig {
-    start_rig(dir, capturer, first, Arc::new(Mutex::new(listed)), Arc::new(AtomicU64::new(0)), interval_ms)
+fn start_listing(capturer: Box<dyn Capturer>, first: Option<ScreenView>, listed: Vec<VisibleWindow>, interval_ms: u64) -> Rig {
+    start_rig(capturer, first, Arc::new(Mutex::new(listed)), Arc::new(AtomicU64::new(0)), interval_ms)
 }
 
 /// [`start_listing`] over a window list and a display epoch the capturer
 /// may share.
-fn start_rig(dir: &TempDir, capturer: Box<dyn Capturer>, first: Option<ScreenView>, windows: Shared<Vec<VisibleWindow>>, epoch: Arc<AtomicU64>, interval_ms: u64) -> Rig {
-    start_epochs(dir, capturer, first, windows, (epoch.clone(), epoch), TestClock::real(), interval_ms)
+fn start_rig(capturer: Box<dyn Capturer>, first: Option<ScreenView>, windows: Shared<Vec<VisibleWindow>>, epoch: Arc<AtomicU64>, interval_ms: u64) -> Rig {
+    start_epochs(capturer, first, windows, (epoch.clone(), epoch), TestClock::real(), interval_ms)
 }
 
 /// [`start_rig`] whose window list reads one epoch and whose grabs another
 /// (`(read, now)`).
 fn start_epochs(
-    dir: &TempDir,
     capturer: Box<dyn Capturer>,
     first: Option<ScreenView>,
     windows: Shared<Vec<VisibleWindow>>,
@@ -197,7 +196,6 @@ fn start_epochs(
     let looks = Arc::new(AtomicUsize::new(0));
     let looked = looks.clone();
     let memory = Memory::start_clocked(
-        &dir.0,
         capturer,
         Box::new(move || {
             looked.fetch_add(1, Ordering::AcqRel);
@@ -214,22 +212,21 @@ fn start_epochs(
     Rig { memory, view, windows, hotkey, statuses, grabs: Default::default(), looks }
 }
 
-fn rig(dir: &TempDir, interval_ms: u64) -> Rig {
+fn rig(interval_ms: u64) -> Rig {
     let grabs = Arc::new(Mutex::new(Vec::new()));
     let capturer = Box::new(FakeCapturer { seed: 7, grabs: grabs.clone() });
-    let mut rig = start(dir, capturer, view(Some(window("Zed", "main.rs")), &[1, 2]), interval_ms);
+    let mut rig = start(capturer, view(Some(window("Zed", "main.rs")), &[1, 2]), interval_ms);
     rig.grabs = grabs;
     rig
 }
 
 fn count(memory: &Memory) -> usize {
-    memory.store.lock().unwrap().frames(i64::MIN, i64::MAX).unwrap().len()
+    memory.store.lock().unwrap().frames(i64::MIN, i64::MAX).len()
 }
 
 #[test]
 fn frames_flow_from_the_capturer_to_get_screenshots_within_the_cap() {
-    let dir = TempDir::new();
-    let rig = rig(&dir, 40);
+    let rig = rig(40);
     wait_until(|| count(&rig.memory) >= 6);
     rig.focus(Some(window("Zed", "lib.rs")));
     wait_until(|| count(&rig.memory) >= 10);
@@ -259,15 +256,12 @@ fn frames_flow_from_the_capturer_to_get_screenshots_within_the_cap() {
     let reply = live.call("get_screenshots", json!({ "filter": "safari" }), wait).unwrap();
     assert!(reply["content"][0]["text"].as_str().unwrap().starts_with("No screenshots between "));
 
-    rig.memory.stop(true);
-    assert!(!dir.0.join(store::FRAMES_DIR).exists());
-    assert!(!dir.0.join(store::INDEX_FILE).exists());
+    rig.memory.stop();
 }
 
 #[test]
 fn a_title_change_grabs_its_display_at_once_between_ticks() {
-    let dir = TempDir::new();
-    let rig = rig(&dir, 60_000);
+    let rig = rig(60_000);
     wait_until(|| count(&rig.memory) == 2);
     // The worker is done with the first batch (else the change is skipped).
     wait_until(|| !rig.memory.encoding());
@@ -278,29 +272,30 @@ fn a_title_change_grabs_its_display_at_once_between_ticks() {
     let rows = rig.rows();
     assert_eq!(rows.len(), 3);
     assert_eq!((rows[2].display, rows[2].title.as_str()), (1, "lib.rs"));
-    rig.memory.stop(true);
+    rig.memory.stop();
 }
 
 #[test]
 fn a_frame_is_stored_cut_to_its_focused_window_on_its_own_display() {
-    let dir = TempDir::new();
-    let rig = rig(&dir, 40);
+    let rig = rig(40);
     wait_until(|| count(&rig.memory) >= 2);
     let rows = rig.rows();
     let on_one = rows.iter().find(|row| row.display == 1).unwrap();
     let on_two = rows.iter().find(|row| row.display == 2).unwrap();
     assert_eq!(on_one.focus, Some(store::Rect { x: 10, y: 20, width: 240, height: 210 }));
     assert_eq!(on_two.focus, None);
-    // The row keeps the frame's size; the file holds the cut, which the
+    // The row keeps the frame's size; the picture is the cut, which the
     // tool returns as it is.
     assert_eq!((on_one.width, on_one.height), (SIDE, SIDE));
     for (row, size) in [(on_one, (240, 210)), (on_two, (SIDE, SIDE))] {
-        let webp = std::fs::read(dir.0.join(&row.path)).unwrap();
+        let webp = rig.memory.store.lock().unwrap().picture(row).unwrap();
         let picture = tool::decode(&webp).unwrap();
         assert_eq!((picture.width, picture.height), size);
     }
-    rig.memory.stop(false);
-    assert!(dir.0.join(store::INDEX_FILE).exists());
+    // #EXP-2818: a stop forgets: the frames lived in the running memory.
+    let store = rig.memory.store.clone();
+    rig.memory.stop();
+    assert_eq!(Arc::strong_count(&store), 1, "nothing else holds the frames");
 }
 
 #[test]
@@ -364,11 +359,9 @@ impl Capturer for OnceCapturer {
 
 #[test]
 fn a_change_skipped_while_the_worker_rests_is_stored_once_it_is_ready() {
-    let dir = TempDir::new();
     let version = Arc::new(std::sync::atomic::AtomicU64::new(0));
     let grabs = Arc::new(Mutex::new(Vec::new()));
     let rig = start(
-        &dir,
         Box::new(OnceCapturer { version: version.clone(), handed: [0; 2], grabs: grabs.clone() }),
         view(Some(window("Zed", "main.rs")), &[1, 2]),
         30,
@@ -385,7 +378,7 @@ fn a_change_skipped_while_the_worker_rests_is_stored_once_it_is_ready() {
     memory.rest(Duration::ZERO);
     // Ready again: the change lands.
     wait_until(|| count(memory) == 4);
-    rig.memory.stop(true);
+    rig.memory.stop();
 }
 
 /// Wait (up to 5 s) until `done`; the loop's pace varies under load.
@@ -399,8 +392,7 @@ fn wait_until(done: impl Fn() -> bool) {
 
 #[test]
 fn a_denylisted_window_or_the_hotkey_pauses_capture_and_the_next_tick_resumes() {
-    let dir = TempDir::new();
-    let rig = rig(&dir, 40);
+    let rig = rig(40);
     let heard = |n: usize| rig.statuses.lock().unwrap().len() >= n;
     wait_until(|| count(&rig.memory) > 0);
     rig.focus(Some(window("1Password", "Vault")));
@@ -423,7 +415,7 @@ fn a_denylisted_window_or_the_hotkey_pauses_capture_and_the_next_tick_resumes() 
         rig.statuses.lock().unwrap().as_slice(),
         [Status::Active, Status::Paused, Status::Active, Status::Paused, Status::Active]
     );
-    rig.memory.stop(true);
+    rig.memory.stop();
 }
 
 /// One display's slot as ScreenCaptureKit keeps it: the LAST delivered
@@ -474,11 +466,10 @@ fn deliver(slot: &Shared<Slot>, bits: u64) {
 /// the focus-change grab; the next frame delivered after the resume is.
 #[test]
 fn a_frame_delivered_while_paused_is_never_stored_after_the_resume() {
-    let dir = TempDir::new();
     let slot: Shared<Slot> = Default::default();
     let (before, vault, after) = (0x00ff_00ff_00ff_00ff, 0xffff_0000_ffff_0000, 0x0f0f_f0f0_0f0f_f0f0);
     deliver(&slot, before);
-    let rig = start(&dir, Box::new(StaleCapturer { slot: slot.clone() }), view(Some(window("Zed", "main.rs")), &[1]), 40);
+    let rig = start(Box::new(StaleCapturer { slot: slot.clone() }), view(Some(window("Zed", "main.rs")), &[1]), 40);
     wait_until(|| count(&rig.memory) == 1);
     rig.focus(Some(window("1Password", "Vault")));
     wait_until(|| rig.statuses.lock().unwrap().len() >= 2);
@@ -494,7 +485,7 @@ fn a_frame_delivered_while_paused_is_never_stored_after_the_resume() {
     wait_until(|| count(&rig.memory) == 2);
     let rows = rig.rows();
     assert_eq!((rows[1].hash.as_str(), rows[1].app.as_str()), (hash_of(&blocks(1, after)).as_str(), "Safari"));
-    rig.memory.stop(true);
+    rig.memory.stop();
 }
 
 /// STALE for a capturer that reads live (the X11 root reader, Windows' live
@@ -505,8 +496,7 @@ fn a_frame_delivered_while_paused_is_never_stored_after_the_resume() {
 #[test]
 fn a_live_capturer_is_not_asked_within_the_interval_after_a_resume() {
     const INTERVAL_MS: u64 = 300;
-    let dir = TempDir::new();
-    let rig = rig(&dir, INTERVAL_MS);
+    let rig = rig(INTERVAL_MS);
     wait_until(|| count(&rig.memory) > 0);
     rig.focus(Some(window("1Password", "Vault")));
     wait_until(|| rig.statuses.lock().unwrap().len() >= 2);
@@ -520,7 +510,7 @@ fn a_live_capturer_is_not_asked_within_the_interval_after_a_resume() {
     wait_until(|| count(&rig.memory) > paused_at);
     let early: Vec<i64> = rig.rows().iter().map(|row| row.at - resumed).filter(|after| (0..INTERVAL_MS as i64).contains(after)).collect();
     assert!(early.is_empty(), "read live {early:?} ms after the resume");
-    rig.memory.stop(true);
+    rig.memory.stop();
 }
 
 /// PAUSE fails closed: no window list (`None`) or no focused window holds
@@ -528,9 +518,8 @@ fn a_live_capturer_is_not_asked_within_the_interval_after_a_resume() {
 #[test]
 fn no_focused_window_reading_pauses_and_the_sweep_runs_while_paused() {
     for first in [None, view(None, &[1, 2])] {
-        let dir = TempDir::new();
         let grabs = Arc::new(Mutex::new(Vec::new()));
-        let rig = start(&dir, Box::new(FakeCapturer { seed: 1, grabs: grabs.clone() }), first, 40);
+        let rig = start(Box::new(FakeCapturer { seed: 1, grabs: grabs.clone() }), first, 40);
         wait_until(|| !rig.statuses.lock().unwrap().is_empty());
         let old = engine::now_ms() - crate::fixture::retention_ms() - 1_000;
         let row = store::Row {
@@ -539,7 +528,6 @@ fn no_focused_window_reading_pauses_and_the_sweep_runs_while_paused() {
             app: "Zed".into(),
             title: "old".into(),
             hash: "0000000000000000".into(),
-            path: store::relative_path(old, 1),
             width: 1,
             height: 1,
             focus: None,
@@ -550,7 +538,7 @@ fn no_focused_window_reading_pauses_and_the_sweep_runs_while_paused() {
         assert_eq!(count(&rig.memory), 0);
         assert!(grabs.lock().unwrap().is_empty(), "no grab while paused");
         assert_eq!(rig.statuses.lock().unwrap().as_slice(), [Status::Paused]);
-        rig.memory.stop(true);
+        rig.memory.stop();
     }
 }
 
@@ -559,8 +547,7 @@ fn no_focused_window_reading_pauses_and_the_sweep_runs_while_paused() {
 /// top window is denylisted is skipped.
 #[test]
 fn only_work_displays_are_captured_each_with_its_own_label() {
-    let dir = TempDir::new();
-    let rig = rig(&dir, 40);
+    let rig = rig(40);
     *rig.view.lock().unwrap() = view(Some(window("Zed", "main.rs")), &[2]);
     let only_two = |rows: &[store::Row], from: usize| rows[from..].iter().all(|row| row.display == 2);
     let at = count(&rig.memory);
@@ -590,7 +577,7 @@ fn only_work_displays_are_captured_each_with_its_own_label() {
     wait_until(|| rig.rows().iter().filter(|row| row.display == 1).count() > ones + 2);
     assert_eq!(rig.rows().iter().filter(|row| row.display == 2).count(), twos, "the vault's display is skipped");
     assert!(rig.rows().iter().all(|row| row.app != "Bitwarden"));
-    rig.memory.stop(true);
+    rig.memory.stop();
 }
 
 /// #FEED-164: a display whose top window is denylisted BY ITS APP ID (the
@@ -613,13 +600,16 @@ fn a_grant_needs_screen_memory_on() {
 }
 
 #[test]
-fn a_leftover_buffer_is_found_and_forgotten() {
-    let dir = TempDir::new();
-    assert!(!crate::leftover(&dir.0));
-    drop(store::Store::open(&dir.0).unwrap());
-    assert!(crate::leftover(&dir.0));
-    crate::forget(&dir.0);
-    assert!(!crate::leftover(&dir.0));
+fn an_older_builds_store_is_found_and_deleted() {
+    for delete in [crate::purge as fn(&std::path::Path), crate::forget] {
+        let dir = TempDir::new();
+        assert!(!crate::leftover(&dir.0));
+        store::tests::old_store(&dir.0);
+        assert!(crate::leftover(&dir.0));
+        delete(&dir.0);
+        assert!(!crate::leftover(&dir.0));
+        assert!(store::tests::files(&dir.0).is_empty());
+    }
 }
 
 /// A text-like `width` x `height` frame (a white page of dark glyph cells)
@@ -750,7 +740,6 @@ fn cpu_budget() {
         for percent in [100, crate::fixture::encode_percent()] {
             // End to end: the real loop, worker and store, 1 fps, two displays
             // changing on every grab, the real screen view poll.
-            let dir = TempDir::new();
             let focus = FocusedWindow {
                 app: "Safari".into(),
                 app_id: None,
@@ -759,7 +748,6 @@ fn cpu_budget() {
                 rect: epilot::ScreenRect { x: width as i32 / 10, y: 0, width: width * 8 / 10, height },
             };
             let memory = Memory::start(
-                &dir.0,
                 Box::new(ChangingCapturer { width, height, variants: variants.clone(), next: 0 }),
                 Box::new(move || {
                     std::hint::black_box(epilot::visible::screen_look());
@@ -778,7 +766,9 @@ fn cpu_budget() {
             let used = cpu_seconds() - cpu;
             let wall = start.elapsed().as_secs_f64();
             let stored = count(&memory) - before;
-            memory.stop(true);
+            let held = memory.store.lock().unwrap().bytes();
+            println!("the store holds {} KB in {} frames", held / 1024, count(&memory));
+            memory.stop();
             println!(
                 "two {width}x{height} displays changing every second, encodePercent {percent}, {wall:.0} s: {:.2} % of a core, {stored} frames stored of {} grabbed",
                 used / wall * 100.,
@@ -813,10 +803,9 @@ fn listed(display: u32, app: &str, title: &str, size: u32, rect: epilot::ScreenR
 /// display's frames, the other display goes on.
 #[test]
 fn a_denylisted_window_behind_the_focus_is_masked_or_its_display_skipped() {
-    let dir = TempDir::new();
     let quadrant = epilot::ScreenRect { x: 0, y: 0, width: 160, height: 160 };
     let windows = vec![listed(1, "Zed", "main.rs", SIDE, window("Zed", "main.rs").rect), listed(1, "Bitwarden", "Vault", SIDE, quadrant)];
-    let rig = start_listing(&dir, Box::new(StillCapturer { bits: u64::MAX }), view(Some(window("Zed", "main.rs")), &[1]), windows, 40);
+    let rig = start_listing(Box::new(StillCapturer { bits: u64::MAX }), view(Some(window("Zed", "main.rs")), &[1]), windows, 40);
     wait_until(|| count(&rig.memory) == 1);
     let row = rig.rows().remove(0);
     // The top-left 4 x 4 blocks of 8 x 8 (160 px) black, the rest white.
@@ -824,24 +813,23 @@ fn a_denylisted_window_behind_the_focus_is_masked_or_its_display_skipped() {
     assert_eq!(row.hash, hash_of(&blocks(1, masked)));
     // The stored picture (cut to the editor at (10, 20)): black inside the
     // vault's rect, white past it.
-    let webp = std::fs::read(rig.memory.store.lock().unwrap().file(&row)).unwrap();
+    let webp = rig.memory.store.lock().unwrap().picture(&row).unwrap();
     let picture = webp::Decoder::new(&webp).decode().unwrap();
     let width = picture.width() as usize;
     let channels = picture.len() / (width * picture.height() as usize);
     let at = |x: usize, y: usize| picture[(y * width + x) * channels];
     assert!(at(2, 2) < 24 && at(140, 130) < 24, "the vault is black");
     assert!(at(200, 180) > 230, "the editor stays");
-    rig.memory.stop(true);
+    rig.memory.stop();
 
     // Two displays; the vault's reading says display 1 is 640 px, the frame
     // is 320: display 1 is skipped, display 2 kept.
-    let dir = TempDir::new();
     let grabs = Arc::new(Mutex::new(Vec::new()));
     let windows = vec![listed(1, "1Password", "Vault", 640, quadrant)];
-    let rig = start_listing(&dir, Box::new(FakeCapturer { seed: 5, grabs }), view(Some(window_on(2, "Zed", "main.rs")), &[1, 2]), windows, 40);
+    let rig = start_listing(Box::new(FakeCapturer { seed: 5, grabs }), view(Some(window_on(2, "Zed", "main.rs")), &[1, 2]), windows, 40);
     wait_until(|| count(&rig.memory) >= 3);
     assert!(rig.rows().iter().all(|row| row.display == 2), "display 1 is skipped");
-    rig.memory.stop(true);
+    rig.memory.stop();
 }
 
 /// Every grab a new frame the OS captured `lag_ms` before it on `clock`;
@@ -889,10 +877,9 @@ impl Capturer for LaggingCapturer {
 /// nearest its capture time), and every row's `at` is the capturer's stamp.
 #[test]
 fn a_frame_is_labelled_by_the_reading_nearest_its_capture_time() {
-    let dir = TempDir::new();
     let clock = TestClock::stepped();
     let (capturer, stamps) = LaggingCapturer::new(9, &clock);
-    let rig = start_clocked(&dir, Box::new(capturer), view(Some(window("Zed", "before.rs")), &[1]), clock.clone(), 40);
+    let rig = start_clocked(Box::new(capturer), view(Some(window("Zed", "before.rs")), &[1]), clock.clone(), 40);
     clock.step(1_000);
     rig.settle();
     // The change at 1100: a frame stamped 700 is nearer the readings at 1000.
@@ -905,7 +892,7 @@ fn a_frame_is_labelled_by_the_reading_nearest_its_capture_time() {
     clock.step(2_000);
     wait_until(|| rig.rows().iter().any(|row| row.at == clock.at(1_600)));
     let rows = rig.rows();
-    rig.memory.stop(true);
+    rig.memory.stop();
     for row in &rows {
         if row.at <= clock.at(710) {
             assert_eq!(row.title, "before.rs", "captured at {} before the change", row.at - clock.at(0));
@@ -921,10 +908,9 @@ fn a_frame_is_labelled_by_the_reading_nearest_its_capture_time() {
 /// app (its name matches nothing) is held paused by `com.apple.Passwords`.
 #[test]
 fn a_denylisted_bundle_id_pauses_whatever_the_app_is_called() {
-    let dir = TempDir::new();
     let grabs = Arc::new(Mutex::new(Vec::new()));
     let passwords = FocusedWindow { app_id: Some("com.apple.Passwords".into()), ..window("Kennwörter", "Alle Objekte") };
-    let rig = start(&dir, Box::new(FakeCapturer { seed: 2, grabs: grabs.clone() }), view(Some(passwords), &[1]), 40);
+    let rig = start(Box::new(FakeCapturer { seed: 2, grabs: grabs.clone() }), view(Some(passwords), &[1]), 40);
     wait_until(|| !rig.statuses.lock().unwrap().is_empty());
     std::thread::sleep(Duration::from_millis(150));
     assert_eq!(rig.statuses.lock().unwrap().as_slice(), [Status::Paused]);
@@ -933,7 +919,7 @@ fn a_denylisted_bundle_id_pauses_whatever_the_app_is_called() {
     rig.focus(Some(FocusedWindow { app_id: Some("com.apple.Notes".into()), ..window("Notizen", "Liste") }));
     wait_until(|| count(&rig.memory) >= 1);
     assert_eq!(rig.statuses.lock().unwrap().as_slice(), [Status::Paused, Status::Active]);
-    rig.memory.stop(true);
+    rig.memory.stop();
 }
 
 /// A stream that delivers only on change (like [`StaleCapturer`]) plus a
@@ -964,13 +950,12 @@ impl Capturer for FreshCapturer {
 /// never the frame the stream still holds from before.
 #[test]
 fn a_still_screen_is_stored_once_after_a_resume() {
-    let dir = TempDir::new();
     let slot: Shared<Slot> = Default::default();
     let (screen, shots): (Shared<u64>, Shared<u32>) = Default::default();
     let (before, docs) = (0x00ff_00ff_00ff_00ff, 0x0f0f_f0f0_0f0f_f0f0);
     deliver(&slot, before);
     let capturer = FreshCapturer { stale: StaleCapturer { slot: slot.clone() }, screen: screen.clone(), shots: shots.clone() };
-    let rig = start(&dir, Box::new(capturer), view(Some(window("Zed", "main.rs")), &[1]), 40);
+    let rig = start(Box::new(capturer), view(Some(window("Zed", "main.rs")), &[1]), 40);
     wait_until(|| count(&rig.memory) == 1);
     assert_eq!(*shots.lock().unwrap(), 0, "no screenshot before any resume");
     rig.focus(Some(window("1Password", "Vault")));
@@ -984,7 +969,7 @@ fn a_still_screen_is_stored_once_after_a_resume() {
     assert_eq!(rows.len(), 2);
     assert_eq!((rows[1].hash.as_str(), rows[1].app.as_str()), (hash_of(&blocks(1, docs)).as_str(), "Safari"));
     assert_eq!(*shots.lock().unwrap(), 1, "one screenshot per resume");
-    rig.memory.stop(true);
+    rig.memory.stop();
 }
 
 /// Opens only when told to (a portal dialog the person has not answered);
@@ -1073,13 +1058,12 @@ const QUADRANT: epilot::ScreenRect = epilot::ScreenRect { x: 0, y: 0, width: 160
 /// masked all the same.
 #[test]
 fn a_denylisted_window_only_in_the_newest_reading_is_masked() {
-    let dir = TempDir::new();
     let clock = TestClock::stepped();
     let editor = vec![listed(1, "Zed", "main.rs", SIDE, window("Zed", "main.rs").rect)];
     let capturer = LaggingStill { bits: u64::MAX, lag_ms: 400, clock: clock.clone() };
     let windows = Arc::new(Mutex::new(editor));
     let epoch = Arc::new(AtomicU64::new(0));
-    let rig = start_epochs(&dir, Box::new(capturer), view(Some(window("Zed", "main.rs")), &[1]), windows, (epoch.clone(), epoch), clock.clone(), 40);
+    let rig = start_epochs(Box::new(capturer), view(Some(window("Zed", "main.rs")), &[1]), windows, (epoch.clone(), epoch), clock.clone(), 40);
     wait_until(|| count(&rig.memory) == 1);
     clock.step(1_000);
     rig.settle();
@@ -1089,7 +1073,7 @@ fn a_denylisted_window_only_in_the_newest_reading_is_masked() {
     rig.windows.lock().unwrap().push(listed(1, "Bitwarden", "Vault", SIDE, QUADRANT));
     wait_until(|| count(&rig.memory) == 2);
     let rows = rig.rows();
-    rig.memory.stop(true);
+    rig.memory.stop();
     assert_eq!(rows[0].hash, hash_of(&blocks(1, u64::MAX)), "before the vault: unmasked");
     assert_eq!(rows[1].at, clock.at(700), "captured before the vault opened");
     assert_eq!(rows[1].hash, masked_quadrant(u64::MAX), "masked by the newest reading");
@@ -1099,10 +1083,9 @@ fn a_denylisted_window_only_in_the_newest_reading_is_masked() {
 /// is dropped although the focus left it by the time it is handed out.
 #[test]
 fn a_frame_captured_while_a_vault_was_focused_is_dropped() {
-    let dir = TempDir::new();
     let clock = TestClock::stepped();
     let (capturer, stamps) = LaggingCapturer::new(4, &clock);
-    let rig = start_clocked(&dir, Box::new(capturer), view(Some(window("1Password", "Vault")), &[1]), clock.clone(), 40);
+    let rig = start_clocked(Box::new(capturer), view(Some(window("1Password", "Vault")), &[1]), clock.clone(), 40);
     rig.settle();
     assert_eq!(count(&rig.memory), 0, "paused");
     // The focus leaves at 300: a frame stamped -100 is nearer the readings
@@ -1114,7 +1097,7 @@ fn a_frame_captured_while_a_vault_was_focused_is_dropped() {
     clock.step(1_000);
     wait_until(|| rig.rows().iter().any(|row| row.at == clock.at(600)));
     let rows = rig.rows();
-    rig.memory.stop(true);
+    rig.memory.stop();
     assert!(stamps.lock().unwrap().iter().any(|(_, at)| *at == clock.at(-100)), "frames captured while the vault was focused");
     assert!(rows.iter().all(|row| row.at == clock.at(600)), "none of them stored: {:?}", rows.iter().map(|row| row.at - clock.at(0)).collect::<Vec<_>>());
 }
@@ -1123,10 +1106,9 @@ fn a_frame_captured_while_a_vault_was_focused_is_dropped() {
 /// work display when it was captured is dropped, although it is one now.
 #[test]
 fn a_frame_captured_before_its_display_turned_work_is_dropped() {
-    let dir = TempDir::new();
     let clock = TestClock::stepped();
     let (capturer, stamps) = LaggingCapturer::new(6, &clock);
-    let rig = start_clocked(&dir, Box::new(capturer), view(Some(window("Zed", "main.rs")), &[1]), clock.clone(), 40);
+    let rig = start_clocked(Box::new(capturer), view(Some(window("Zed", "main.rs")), &[1]), clock.clone(), 40);
     wait_until(|| count(&rig.memory) >= 1);
     clock.step(1_000);
     rig.settle();
@@ -1139,7 +1121,7 @@ fn a_frame_captured_before_its_display_turned_work_is_dropped() {
     clock.step(2_000);
     wait_until(|| rig.rows().iter().any(|row| row.display == 2 && row.at == clock.at(1_600)));
     let rows = rig.rows();
-    rig.memory.stop(true);
+    rig.memory.stop();
     assert!(rows.iter().any(|row| row.display == 1 && row.at < clock.at(1_100)), "display 1 went on");
     assert!(rows.iter().filter(|row| row.display == 2).all(|row| row.at == clock.at(1_600)), "display 2 only from when it is a work display");
 }
@@ -1176,17 +1158,16 @@ impl Capturer for OpeningCapturer {
 /// grab of the same iteration is masked in that grab's frame.
 #[test]
 fn a_vault_opening_between_the_read_and_the_grab_is_masked() {
-    let dir = TempDir::new();
     let open = Arc::new(AtomicBool::new(false));
     let windows: Shared<Vec<VisibleWindow>> = Arc::new(Mutex::new(vec![listed(1, "Zed", "main.rs", SIDE, window("Zed", "main.rs").rect)]));
     let bits = 0xff00_ff00_ff00_ff00;
     let capturer = OpeningCapturer { open: open.clone(), windows: windows.clone(), bits, done: false };
-    let rig = start_rig(&dir, Box::new(capturer), view(Some(window("Zed", "main.rs")), &[1]), windows, Arc::new(AtomicU64::new(0)), 40);
+    let rig = start_rig(Box::new(capturer), view(Some(window("Zed", "main.rs")), &[1]), windows, Arc::new(AtomicU64::new(0)), 40);
     wait_until(|| count(&rig.memory) == 1);
     open.store(true, Ordering::Release);
     wait_until(|| count(&rig.memory) == 2);
     let rows = rig.rows();
-    rig.memory.stop(true);
+    rig.memory.stop();
     assert_eq!(rows[1].hash, masked_quadrant(bits));
 }
 
@@ -1228,12 +1209,11 @@ impl Capturer for HotPlugCapturer {
 /// frames captured after it are stored.
 #[test]
 fn a_frame_read_against_the_display_set_before_a_hot_plug_is_dropped() {
-    let dir = TempDir::new();
     let clock = TestClock::stepped();
     let (inner, stamps) = LaggingCapturer::new(8, &clock);
     let epoch = Arc::new(AtomicU64::new(0));
     let capturer = HotPlugCapturer { inner, plug_at: clock.at(1_100), plugged: false, epoch: epoch.clone() };
-    let rig = start_epochs(&dir, Box::new(capturer), view(Some(window("Zed", "main.rs")), &[1]), Default::default(), (epoch.clone(), epoch), clock.clone(), 40);
+    let rig = start_epochs(Box::new(capturer), view(Some(window("Zed", "main.rs")), &[1]), Default::default(), (epoch.clone(), epoch), clock.clone(), 40);
     wait_until(|| count(&rig.memory) >= 1);
     clock.step(1_000);
     rig.settle();
@@ -1246,7 +1226,7 @@ fn a_frame_read_against_the_display_set_before_a_hot_plug_is_dropped() {
     clock.step(2_000);
     wait_until(|| rig.rows().iter().any(|row| row.at == clock.at(1_600)));
     let rows = rig.rows();
-    rig.memory.stop(true);
+    rig.memory.stop();
     assert!(rows.iter().any(|row| row.at < clock.at(700)), "frames before the hot-plug were stored");
     assert!(!rows.iter().any(|row| row.at == clock.at(700)), "none captured before it and handed out after it stored");
 }
@@ -1256,14 +1236,13 @@ fn a_frame_read_against_the_display_set_before_a_hot_plug_is_dropped() {
 /// own reading still matches the grab's epoch.
 #[test]
 fn a_frame_is_dropped_when_the_re_read_after_its_grab_is_of_another_display_set() {
-    let dir = TempDir::new();
     let clock = TestClock::stepped();
     let (inner, stamps) = LaggingCapturer::new(10, &clock);
     let (listed, grabbed) = (Arc::new(AtomicU64::new(0)), Arc::new(AtomicU64::new(0)));
     // The window list numbers the displays anew from the first grab at 1050
     // on (the re-read after it); the grabs stay at epoch 0.
     let capturer = HotPlugCapturer { inner, plug_at: clock.at(1_050), plugged: false, epoch: listed.clone() };
-    let rig = start_epochs(&dir, Box::new(capturer), view(Some(window("Zed", "main.rs")), &[1]), Default::default(), (listed, grabbed), clock.clone(), 40);
+    let rig = start_epochs(Box::new(capturer), view(Some(window("Zed", "main.rs")), &[1]), Default::default(), (listed, grabbed), clock.clone(), 40);
     wait_until(|| count(&rig.memory) >= 1);
     clock.step(1_000);
     rig.settle();
@@ -1273,7 +1252,7 @@ fn a_frame_is_dropped_when_the_re_read_after_its_grab_is_of_another_display_set(
     wait_until(|| stamps.lock().unwrap().iter().filter(|(_, at)| *at == clock.at(650)).count() >= 5);
     wait_until(|| !rig.memory.encoding());
     let rows = rig.rows();
-    rig.memory.stop(true);
+    rig.memory.stop();
     assert!(rows.iter().any(|row| row.at < clock.at(650)), "frames before the change were stored");
     assert!(!rows.iter().any(|row| row.at >= clock.at(650)), "none stored after the change");
 }
@@ -1312,9 +1291,8 @@ impl Capturer for EndingCapturer {
 /// the dead capturer nothing more; a failing one that may come back does.
 #[test]
 fn a_capture_that_ended_says_so() {
-    let dir = TempDir::new();
     let (over, grabs) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicUsize::new(0)));
-    let rig = start(&dir, Box::new(EndingCapturer { over: over.clone(), grabs: grabs.clone() }), view(Some(window("Zed", "main.rs")), &[1]), 20);
+    let rig = start(Box::new(EndingCapturer { over: over.clone(), grabs: grabs.clone() }), view(Some(window("Zed", "main.rs")), &[1]), 20);
     wait_until(|| grabs.load(Ordering::Acquire) >= 3);
     assert_eq!(*rig.statuses.lock().unwrap(), [Status::Active]);
     over.store(true, Ordering::Release);
@@ -1323,35 +1301,22 @@ fn a_capture_that_ended_says_so() {
     rig.settle();
     assert_eq!(grabs.load(Ordering::Acquire), asked);
     assert_eq!(*rig.statuses.lock().unwrap(), [Status::Active, Status::Ended]);
-    rig.memory.stop(true);
+    rig.memory.stop();
 }
 
-/// EXP-1913: the frames of an earlier run are aged out while the start still
-/// waits on the portal's dialog, not only once it is answered.
+/// MIGRATION (#EXP-2818, EXP-1913): what an older build kept on disk is
+/// deleted when a start is asked for, before the capturer opens (the Linux
+/// portal's dialog), also when that start then fails.
 #[test]
-fn old_frames_go_before_the_capturer_opens() {
+fn an_older_builds_store_goes_before_the_capturer_opens() {
     let dir = TempDir::new();
-    let old = store::Row {
-        at: 1_000,
-        display: 1,
-        app: "Zed".into(),
-        title: "main.rs".into(),
-        hash: "0".repeat(16),
-        path: store::relative_path(1_000, 1),
-        width: 1,
-        height: 1,
-        focus: None,
-    };
-    let store = store::Store::open(&dir.0).unwrap();
-    store.insert(&old, b"webp").unwrap();
-    let file = store.file(&old);
-    assert!(file.exists());
-    drop(store);
+    store::tests::old_store(&dir.0);
+    let data_dir = dir.0.clone();
     let declined = crate::start_inner(
         dir.0.clone(),
         crate::ticket(),
-        || {
-            assert!(!file.exists(), "the dialog is up and the old frame is still there");
+        move || {
+            assert!(store::tests::files(&data_dir).is_empty(), "the dialog is up and the old store is still there");
             Err("declined".to_string())
         },
         Box::new(|| None),
@@ -1359,4 +1324,68 @@ fn old_frames_go_before_the_capturer_opens() {
     );
     // Another test's stop cancels a start on the same process-wide ticket.
     assert!(declined == Err("declined".to_string()) || declined == Err(crate::CANCELLED.to_string()), "{declined:?}");
+    if declined == Err("declined".to_string()) {
+        assert!(store::tests::files(&dir.0).is_empty());
+    }
+}
+
+/// ATTACK (#EXP-2818): a run's shell walks the data directory while screen
+/// memory captures and serves. The frames are there for the tool, and the
+/// directory holds nothing: no frame, no title, no index, no temp file.
+#[test]
+fn a_shell_reading_the_data_directory_finds_nothing() {
+    let dir = TempDir::new();
+    store::tests::old_store(&dir.0);
+    // What a start does first.
+    crate::purge(&dir.0);
+    let rig = rig(40);
+    rig.focus(Some(window("Zed", "a title nobody else may read")));
+    wait_until(|| rig.rows().iter().any(|row| row.title == "a title nobody else may read"));
+    let store = rig.memory.store.clone();
+    let reply = tool::call(Some(&store), "get_screenshots", &json!({}), engine::now_ms(), &[1, 2]);
+    assert!(reply["content"].as_array().unwrap().iter().any(|item| item["type"] == "image"), "the tool has the frames");
+    let found = store::tests::files(&dir.0);
+    assert!(found.is_empty(), "{:?}", found.iter().map(|(path, _)| path).collect::<Vec<_>>());
+    rig.memory.stop();
+}
+
+/// ATTACK (#EXP-2818), the guard behind the test above: nothing in this
+/// crate can put a frame on disk. No source file but the Linux portal's
+/// (its restore token, no screen content) creates or writes a file, and
+/// the crate has no database.
+#[test]
+fn nothing_in_this_crate_writes_a_frame_to_disk() {
+    const WRITES: [&str; 9] =
+        ["fs::write", "File::create", "OpenOptions", "create_dir", "fs::copy", "fs::rename", "rusqlite", "tempfile", "write_all"];
+    fn sources(dir: &std::path::Path, found: &mut Vec<std::path::PathBuf>) {
+        for entry in std::fs::read_dir(dir).unwrap().flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                sources(&path, found);
+            } else if path.extension().is_some_and(|extension| extension == "rs") {
+                found.push(path);
+            }
+        }
+    }
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut found = Vec::new();
+    sources(&root.join("src"), &mut found);
+    assert!(found.len() > 10, "{found:?}");
+    for path in found {
+        let name = path.strip_prefix(root).unwrap().to_string_lossy().replace('\\', "/");
+        if name == "src/tests.rs" || name == "src/capture/linux/portal.rs" {
+            continue;
+        }
+        let source = std::fs::read_to_string(&path).unwrap();
+        // A file's own unit tests may write (the old store they delete).
+        let code = ["#[cfg(test)]\nmod tests", "#[cfg(test)]\npub(crate) mod tests"]
+            .iter()
+            .find_map(|tests| source.split_once(tests))
+            .map_or(source.as_str(), |(code, _)| code);
+        for write in WRITES {
+            assert!(!code.contains(write), "{name} writes to disk: {write}");
+        }
+    }
+    let manifest = std::fs::read_to_string(root.join("Cargo.toml")).unwrap();
+    assert!(!manifest.contains("rusqlite") && !manifest.contains("sqlite"), "the crate has no database");
 }

@@ -25,7 +25,6 @@
 //! The retention sweep runs every interval, paused or not.
 
 use std::collections::{HashMap, VecDeque};
-use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
@@ -36,7 +35,7 @@ use epilot::visible::{ScreenLook, VisibleWindow};
 use epilot::{FocusedWindow, ScreenView};
 
 use crate::capture::{Capturer, Frame, Want};
-use crate::store::{self, Rect, Row, Store};
+use crate::store::{Rect, Row, Store};
 use crate::{fixture, hash, ring, shrink, Status};
 
 /// The screen now (`epilot::visible::screen_look`; a fake in tests).
@@ -137,7 +136,6 @@ pub(crate) fn label(view: Option<&ScreenView>, display: u32) -> (String, String)
 /// One running screen memory: the store the tool reads and the thread
 /// that fills it.
 pub(crate) struct Memory {
-    pub data_dir: PathBuf,
     pub store: Arc<Mutex<Store>>,
     stop: mpsc::Sender<()>,
     thread: Option<JoinHandle<()>>,
@@ -147,9 +145,9 @@ pub(crate) struct Memory {
 }
 
 impl Memory {
-    /// Open the store (sweep + orphans first) and start the loop.
+    /// Start the loop on a new, empty store (#EXP-2818: this process's
+    /// memory only).
     pub(crate) fn start(
-        data_dir: &Path,
         capturer: Box<dyn Capturer>,
         view: ViewSource,
         epoch: EpochSource,
@@ -157,13 +155,12 @@ impl Memory {
         hotkey: Arc<AtomicBool>,
         status: StatusSink,
     ) -> Result<Memory, String> {
-        Memory::start_clocked(data_dir, capturer, view, epoch, timing, hotkey, status, Arc::new(now_ms))
+        Memory::start_clocked(capturer, view, epoch, timing, hotkey, status, Arc::new(now_ms))
     }
 
     /// [`Memory::start`] on `clock`.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn start_clocked(
-        data_dir: &Path,
         capturer: Box<dyn Capturer>,
         view: ViewSource,
         epoch: EpochSource,
@@ -172,10 +169,7 @@ impl Memory {
         status: StatusSink,
         clock: Clock,
     ) -> Result<Memory, String> {
-        let store = Store::open(data_dir)?;
-        store.sweep(now_ms())?;
-        store.remove_orphans()?;
-        let store = Arc::new(Mutex::new(store));
+        let store = Arc::new(Mutex::new(Store::new()));
         let (stop, stopped) = mpsc::channel();
         let worker_state = Arc::new(Worker::default());
         let (jobs, inbox) = mpsc::channel::<Vec<Job>>();
@@ -211,7 +205,7 @@ impl Memory {
             .name("screen-memory".into())
             .spawn(move || looper.run(stopped))
             .map_err(|err| format!("Could not start screen memory: {err}"))?;
-        Ok(Memory { data_dir: data_dir.to_path_buf(), store, stop, thread: Some(thread), worker: Some(worker), worker_state })
+        Ok(Memory { store, stop, thread: Some(thread), worker: Some(worker), worker_state })
     }
 
     /// Hold the encode worker resting for `rest` from now.
@@ -227,8 +221,8 @@ impl Memory {
     }
 
     /// Stop the loop and the worker (it finishes its batch) and wait for
-    /// both; `forget` deletes every frame and row.
-    pub(crate) fn stop(mut self, forget: bool) {
+    /// both. Every frame goes with the store (#EXP-2818: a stop forgets).
+    pub(crate) fn stop(mut self) {
         let _ = self.stop.send(());
         if let Some(thread) = self.thread.take() {
             let _ = thread.join();
@@ -236,11 +230,6 @@ impl Memory {
         // The loop held the worker's only sender: it ends after its batch.
         if let Some(worker) = self.worker.take() {
             let _ = worker.join();
-        }
-        let data_dir = self.data_dir.clone();
-        drop(self);
-        if forget {
-            store::forget(&data_dir);
         }
     }
 }
@@ -328,9 +317,7 @@ impl Loop {
             }
             // RETENTION on its own clock: a long pause still ages frames out.
             if now >= next_sweep {
-                if let Err(reason) = self.store.lock().unwrap().sweep((self.clock)()) {
-                    log::warn!("[screen] {reason}");
-                }
+                self.store.lock().unwrap().sweep((self.clock)());
                 next_sweep = now + self.timing.interval;
             }
             let wait = self.timing.poll.min(next_tick.saturating_duration_since(Instant::now()));
@@ -512,7 +499,6 @@ impl Loop {
                     app,
                     title,
                     hash: hash::hex(hash),
-                    path: store::relative_path(at, frame.display),
                     width: frame.width,
                     height: frame.height,
                     focus,
