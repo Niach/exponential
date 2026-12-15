@@ -1117,6 +1117,40 @@ pub struct ActionOutcome {
     pub failure: Option<Failure>,
 }
 
+/// An action's event and its `functionCall` (the call, its args), resolved.
+fn resolve_action<'a>(action: &'a Value, opts: &ResolveContext) -> (Option<ActionEvent>, Option<(&'a Value, Map<String, Value>)>) {
+    let event = action.get("event").filter(|e| e.is_object()).map(|e| ActionEvent {
+        name: e.get("name").and_then(Value::as_str).unwrap_or("").to_string(),
+        context: e.get("context").filter(|c| !c.is_null()).map(|c| resolve_in(c, opts).unwrap_or(Value::Null)),
+        user_message: e.get("userMessage").and_then(|m| resolve_in(m, opts)).and_then(|m| m.as_str().map(str::to_string)),
+    });
+    // A2UI's `functionCall`.
+    let function = action.get("functionCall").filter(|f| f.is_object()).map(|function| {
+        let args = match resolve_in(function.get("args").unwrap_or(&Value::Object(Map::new())), opts) {
+            Some(Value::Object(a)) => a,
+            _ => Map::new(),
+        };
+        (function, args)
+    });
+    (event, function)
+}
+
+/// What [`run_action`] would do now, as a value to compare: it changes when
+/// the action or one of its resolved arguments does (micro-display.md: a tap
+/// on an older action is stale). Nothing runs and no host route is asked, so
+/// it is safe on every frame: an argument only the route can answer counts by
+/// the data it reads. The clock is pinned: `now()` as an argument is the same
+/// action from one frame to the next.
+pub fn action_identity(action: &Value, ctx: &ResolveContext) -> Value {
+    let reads = std::cell::RefCell::new(Vec::new());
+    let opts = ResolveContext { position: Position::Action, on_error: None, route: None, now: Some(0.0), reads: Some(&reads), ..*ctx };
+    let scope = FailureScope::new();
+    let (event, function) = scope.run(|| resolve_action(action, &opts));
+    let failed = scope.take().is_some();
+    let read: Vec<Value> = if failed { reads.borrow().iter().map(|p| get_pointer(ctx.data, p).cloned().unwrap_or(Value::Null)).collect() } else { vec![] };
+    serde_json::json!({"action": action, "scope": ctx.scope, "event": event, "args": function.map(|(_, args)| args), "read": read})
+}
+
 /// What a press does: resolve the function args and the event context
 /// against the data AS IT IS, then apply `set` (relative paths against the
 /// scope, missing objects created), then hand back the event.
@@ -1124,22 +1158,7 @@ pub fn run_action(action: &Value, ctx: &ResolveContext) -> ActionOutcome {
     let mut out = ActionOutcome { data: ctx.data.clone(), event: None, call: None, written: None, error: None, failure: None };
     let opts = ResolveContext { position: Position::Action, on_error: None, ..*ctx };
     let scope = FailureScope::new();
-    let (event, function) = scope.run(|| {
-        let event = action.get("event").filter(|e| e.is_object()).map(|e| ActionEvent {
-            name: e.get("name").and_then(Value::as_str).unwrap_or("").to_string(),
-            context: e.get("context").filter(|c| !c.is_null()).map(|c| resolve_in(c, &opts).unwrap_or(Value::Null)),
-            user_message: e.get("userMessage").and_then(|m| resolve_in(m, &opts)).and_then(|m| m.as_str().map(str::to_string)),
-        });
-        // A2UI's `functionCall`.
-        let function = action.get("functionCall").filter(|f| f.is_object()).map(|function| {
-            let args = match resolve_in(function.get("args").unwrap_or(&Value::Object(Map::new())), &opts) {
-                Some(Value::Object(a)) => a,
-                _ => Map::new(),
-            };
-            (function, args)
-        });
-        (event, function)
-    });
+    let (event, function) = scope.run(|| resolve_action(action, &opts));
     if let Some(failure) = scope.take() {
         out.failure = Some(failure);
         return out;
