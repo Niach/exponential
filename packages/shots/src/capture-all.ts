@@ -149,6 +149,10 @@ const STEER_DEPENDENT_VIEWS = new Set([
   `new-composer-design`,
   `new-composer-account`,
   `new-composer-plus`,
+  // #EXP-2782: the team filter shows only on a device (or the issue) tab.
+  `new-composer-teams`,
+  `composer-teams-menu`,
+  `new-composer-device`,
 ])
 /**
  * Views that photograph the demo user's DEVICE FLEET: the Devices page, a
@@ -175,6 +179,9 @@ const FLEET_VIEWS = new Set([
   `new-composer-design`,
   `new-composer-account`,
   `new-composer-plus`,
+  `new-composer-teams`,
+  `composer-teams-menu`,
+  `new-composer-device`,
   `steering`,
   `work-card`,
   `script-card`,
