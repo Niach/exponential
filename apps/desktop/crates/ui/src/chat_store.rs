@@ -303,6 +303,11 @@ pub(crate) fn store(cx: &App) -> Option<Arc<SqliteStore>> {
     cx.try_global::<ChatStoreGlobal>().map(|global| Arc::clone(&global.store))
 }
 
+/// #EXP-2782: `account_id`'s open store, if it is the one open.
+pub(crate) fn store_of(account_id: &str, cx: &App) -> Option<Arc<SqliteStore>> {
+    cx.try_global::<ChatStoreGlobal>().filter(|global| global.account_id == account_id).map(|global| Arc::clone(&global.store))
+}
+
 /// A catch-up after [`MESSAGES_DEBOUNCE`] (one pending at a time).
 fn schedule_catch_up(cx: &mut App) {
     let Some(global) = cx.try_global::<ChatStoreGlobal>() else { return };

@@ -78,7 +78,6 @@ pub const HOST_FUNCTIONS: &[(&str, &[&str])] = &[
     ("ede_space", &["session", "size"]),
     ("ede_space_close", &["space"]),
     ("ede_start_menu", &["activate", "ask", "category", "open", "toggle"]),
-    ("ede_switcher", &["account", "action", "id", "kind"]),
     ("ede_taskbar", &["app", "key"]),
     ("ede_taskbar_input", &["app", "button", "key"]),
     ("ede_taskbar_menu", &["app", "key", "value"]),

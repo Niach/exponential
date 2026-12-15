@@ -53,13 +53,6 @@ impl SteerSessionView {
             }
         }
         if self.row != row || self.may_message != may_message {
-            // #EXP-1715: the stored pick changed (this send or another
-            // client's): the composer follows it.
-            let stored = row.as_ref().and_then(|row| row.scope_team_ids.clone());
-            if stored != self.teams_seed {
-                self.teams_picked = stored.clone();
-                self.teams_seed = stored;
-            }
             self.row = row;
             self.may_message = may_message;
             // EXP-1334: the synced row now says what a pick asked for — the

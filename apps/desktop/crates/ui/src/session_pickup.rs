@@ -294,7 +294,8 @@ pub(crate) fn install(cx: &mut App) {
             };
             last_sweep = Some(std::time::Instant::now());
             let ask = ask_ended.clone();
-            let (account, device) = cx.update(|cx| (queries::active_account(cx).map(|account| account.id), queries::own_device_id(cx)));
+            // #EXP-2782: the login's spaces, whatever the app shows.
+            let (account, device) = cx.update(|cx| (queries::login_account(cx).map(|account| account.id), queries::own_device_id(cx)));
             let trpc = cx.update(|cx| queries::trpc_client(cx));
             // Blocking for minutes at worst (docker): a thread of its own.
             let done = Arc::clone(&sweeping);
@@ -342,12 +343,24 @@ const ENDED_SWEEP_BEAT: Duration = Duration::from_secs(5 * 60);
 /// session; no answer = it stays.
 const ENDED_ASK_WAIT: Duration = Duration::from_secs(10);
 
+/// #EXP-2782: the login, while the store holds its rows. The pickup and the
+/// sweep plan from the synced rows, and the app's one sync store holds the
+/// rows of what it shows: while it shows a Local desktop (whose sessions
+/// `elocal::runs` claims) the login's rows are not in memory, so the pass
+/// waits for them. Never a gate on presence, the beat or the control socket
+/// (`device_sync`, `steer_wiring`): those run on the login regardless.
+fn login_rows(cx: &App) -> Option<api::Account> {
+    let login = queries::login_account(cx)?;
+    let held = Store::try_global(cx)?.session(cx).account_id() == Some(login.id.as_str());
+    held.then_some(login)
+}
+
 /// #EXP-1909: what `coding::session_teardown::sweep_ended` reads: the data
 /// dir, every synced session row and the sessions with a running engine
 /// here. `None` = no account, or rows that are not in sync
 /// ([`sessions_in_sync`]): no sweep this beat.
 fn sweep_snapshot(cx: &mut App) -> Option<(std::path::PathBuf, Vec<SessionRow>, HashSet<String>)> {
-    queries::active_account(cx)?;
+    login_rows(cx)?;
     if !sessions_in_sync(cx) {
         return None;
     }
@@ -604,10 +617,11 @@ fn is_blocking(action: &PickupAction, live: &pickup::LiveRegistry) -> bool {
 fn snapshot_pass(cx: &mut App) -> Option<PassSnapshot> {
     // #EXP-1727: a Local desktop's sessions are `elocal::runs`'s to claim.
     #[cfg(test)]
-    let local_runs = !PASS_ON_LOCAL.with(std::cell::Cell::get);
+    let bench_on_local = PASS_ON_LOCAL.with(std::cell::Cell::get);
     #[cfg(not(test))]
-    let local_runs = true;
-    if queries::active_account(cx).is_none_or(|a| a.is_local() && local_runs) {
+    let bench_on_local = false;
+    let bench = bench_on_local && queries::active_account(cx).is_some_and(|a| a.is_local());
+    if !bench && login_rows(cx).is_none() {
         return None;
     }
     let collections = Store::try_global(cx)?.collections().clone();

@@ -783,9 +783,8 @@ impl SteerSessionView {
             crate::action_error::failed_action("send", "the message", None, cx);
             return;
         };
-        // #EXP-1715: every turn to the viewer's Assistant carries its Teams
-        // pick (null = every team); #EXP-2122: a plain root's once changed.
-        let scope = self.teams_scope(cx);
+        // #EXP-2782: no turn carries `scopeTeamIds` (the Assistant has no
+        // team scope; a plain chat's teams are the New composer's).
         // #FEED-204: an ended editor root's send to another device.
         let editor_move = self.editor_device.as_ref().and_then(crate::device_move::EditorDevice::move_target);
         // #EXP-1729: an ended editor root's held Account / Model picks ride
@@ -805,7 +804,6 @@ impl SteerSessionView {
         // root (no session to land in) keeps the old path.
         if editor_move.0.is_none() {
             let mut input = Self::message_input(&editor_move, &self.session_id, &text, Vec::new());
-            input.scope_team_ids = scope;
             input.mcp_server_ids = mcp_ids;
             input.computer_use = computer_use;
             if !self.pending_images.is_empty() && crate::queries::attachment_transport(cx).is_none() {
@@ -831,7 +829,6 @@ impl SteerSessionView {
         }
         if self.pending_images.is_empty() {
             let mut input = Self::message_input(&editor_move, &self.session_id, &text, Vec::new());
-            input.scope_team_ids = scope;
             input.mcp_server_ids = mcp_ids;
             input.computer_use = computer_use;
             self.post_message(input, sent, window, cx);
@@ -870,7 +867,6 @@ impl SteerSessionView {
                     let message = composer_images::uploaded_message(&text, &file_keys, &resolved);
                     let ids = resolved.iter().map(|(_, id, _)| id.clone()).collect();
                     let mut input = Self::message_input(&editor_move, &session_id, &message, ids);
-                    input.scope_team_ids = scope;
                     input.mcp_server_ids = mcp_ids.clone();
                     input.computer_use = computer_use;
                     match crate::sealing::send_blocking(&trpc, &input, &plan) {

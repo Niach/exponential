@@ -18,7 +18,6 @@ import {
   type TaskbarMenuContext,
   urgentLit,
   workspaceBadges,
-  switcherSections,
   type RailChatInput,
   type SessionArea,
   type SessionAreaInput,
@@ -42,7 +41,7 @@ describe(`shell.json reduce`, () => {
   test(`every event kind has a case`, () => {
     const kinds = new Set(fixture.reduce.map((c) => c.event.kind))
     for (const kind of [
-      `switcher.pick`, `switcher.set`,
+      `local.open`, `local.close`, `local.set`,
       `window.opened`, `window.closed`, `window.focused`, `window.titled`, `window.minimized`, `window.restored`, `window.moved`,
       `workspace.switched`, `workspace.count`,
       `taskbar.pin`, `taskbar.unpin`, `taskbar.move`, `taskbar.hover`, `taskbar.unhover`, `taskbar.previews`, `taskbar.menu`, `taskbar.grouped`, `window.urgent`,
@@ -72,7 +71,6 @@ describe(`shell.json selectors`, () => {
   for (const c of fixture.selectors.taskbarMenu) test(c.name, () => expect(taskbarMenu(given(c.state), c.args.key, (c.args as { context?: TaskbarMenuContext }).context)).toEqual(c.expected as ReturnType<typeof taskbarMenu>))
   for (const c of fixture.selectors.urgentLit) test(c.name, () => expect(urgentLit(c.args.ms)).toBe(c.expected))
   for (const c of fixture.selectors.workspaceBadges) test(c.name, () => expect(workspaceBadges(given(c.state))).toEqual(c.expected))
-  for (const c of fixture.selectors.switcherSections) test(c.name, () => expect(switcherSections(given(c.state as never))).toEqual(c.expected as ReturnType<typeof switcherSections>))
   for (const c of fixture.selectors.altTabOrder) test(c.name, () => expect(altTabOrder(given(c.state))).toEqual(c.expected))
   for (const c of fixture.selectors.startMenuApps) {
     const args = (c as { args?: { apps?: StartMenuApp[]; favourites?: string[] } }).args ?? {}

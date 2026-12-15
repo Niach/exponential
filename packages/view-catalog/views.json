@@ -7153,7 +7153,8 @@
         },
         "anchorDelayMs": 2500,
         "env": {
-          "EXP_DEV_COMPOSER_MENU": "teams"
+          "EXP_DEV_COMPOSER_MENU": "teams",
+          "EXP_DEV_NEW_COMPOSER_TAB": "coding-device"
         }
       },
       "notes": {
@@ -10931,7 +10932,8 @@
         },
         "anchorDelayMs": 2500,
         "env": {
-          "EXP_DEV_COMPOSER_MENU": "teams"
+          "EXP_DEV_COMPOSER_MENU": "teams",
+          "EXP_DEV_NEW_COMPOSER_TAB": "coding-device"
         }
       },
       "notes": {

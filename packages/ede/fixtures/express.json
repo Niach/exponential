@@ -164,12 +164,6 @@
       "open",
       "toggle"
     ],
-    "ede_switcher": [
-      "account",
-      "action",
-      "id",
-      "kind"
-    ],
     "ede_taskbar": [
       "app",
       "key"
