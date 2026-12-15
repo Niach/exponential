@@ -308,13 +308,19 @@ fn refused_char(c: char) -> bool {
 /// empty name as [`NO_NAME`]; and whether it had to be changed (the prompt
 /// marks it).
 pub fn shown_text(s: &str) -> (String, bool) {
-    if display_safe(s) {
+    shown_text_up_to(s, MAX_TEXT)
+}
+
+/// [`shown_text`] cut at `max` characters instead (#EDE-322: a consent's
+/// body, a longer text under the same rule).
+pub fn shown_text_up_to(s: &str, max: usize) -> (String, bool) {
+    if !s.is_empty() && s.chars().count() <= max && unsafe_at(s).is_empty() {
         return (s.to_owned(), false);
     }
     let bad = unsafe_at(s);
     let mut out = String::new();
     for (n, (i, c)) in s.chars().enumerate().enumerate() {
-        if n >= MAX_TEXT {
+        if n >= max {
             out.push('…');
             break;
         }

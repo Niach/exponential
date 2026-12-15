@@ -52,6 +52,7 @@
 #[path = "../../assets.rs"]
 mod assets;
 mod control;
+mod keys;
 mod pam;
 mod polkit;
 mod secret;
@@ -91,6 +92,10 @@ impl Render for Surface {
         div()
             .size_full()
             .capture_any_mouse_down(|_, _, _| secret::note_click())
+            // #EDE-322 (review K2): releases and modifiers restart the
+            // keyboard's quiet second too.
+            .capture_key_up(|event, _, _| secret::note_key_up(Some(&event.keystroke.key)))
+            .on_modifiers_changed(|_, _, _| secret::note_key_up(None))
             .on_mouse_move(move |event, _, cx| {
                 let (x, y) = (f32::from(event.position.x), f32::from(event.position.y));
                 let v = view.read(cx);
@@ -228,6 +233,7 @@ fn open_on(doc: &str, data: Value, acts: mpsc::Sender<Act>, display: Option<Disp
         let root = o.view.read(cx).surface_focus_handle();
         let _ = o.handle.update(cx, |_, window, cx| window.focus(&root, cx));
         focus(o, "password", cx);
+        secret::set_view(o.view.clone());
     }
     open
 }
@@ -445,6 +451,21 @@ fn not_started_by_the_compositor(mode: &str, why: &str) -> ! {
     exit(3)
 }
 
+/// #EDE-322 (review K3): the compositor answers `helper_hello` on this
+/// process's channel (or, `grant` = the lock's grant from stdin, on a
+/// connection holding it) naming `helper` and this very process: it started
+/// it. Asked before anything is drawn.
+fn proves_the_compositor(helper: &str, grant: Option<&ede_protocol::Token>) -> bool {
+    let connect = || grant.cloned().map_or_else(|| Err(ede_protocol::Error::Protocol("no channel and no grant".into())), ede_protocol::Client::connect_with_token);
+    match control::with(|c| c.helper_hello(), connect) {
+        Ok((name, pid)) => name == helper && pid == std::process::id(),
+        Err(e) => {
+            eprintln!("exponential-sealed: helper_hello: {e}");
+            false
+        }
+    }
+}
+
 /// The lock screen: PAM, then the compositor's `unlock`.
 fn lock() {
     // #EDE-322: the compositor's lock client holds its channel, or its
@@ -455,6 +476,12 @@ fn lock() {
     }
     let user = user_name();
     let grant = std::env::var("EDE_TOKEN_FD").ok().and_then(|fd| fd.parse().ok()).and_then(grant_from);
+    // Review K3: a forged hand-over (a `WAYLAND_SOCKET` on the public
+    // socket, any `EDE_TOKEN_FD`, a self-minted grant's channel) draws
+    // nothing: the session stays locked and the compositor starts its own.
+    if !proves_the_compositor(ede_protocol::prompt::LOCK_HELPER, grant.as_ref()) {
+        not_started_by_the_compositor("lock", "the compositor did not name this process its lock client");
+    }
     run_app(move |cx| {
         let (acts_tx, acts_rx) = mpsc::channel::<Act>();
         let (auth_tx, auth_rx) = mpsc::channel::<Result<(), pam::Denied>>();
@@ -549,6 +576,10 @@ fn lock() {
 fn polkit_agent() {
     if !handed_wayland() || !control::held() {
         not_started_by_the_compositor("polkit", "the compositor runs the polkit agent itself with [session] helpers = \"compositor\"");
+    }
+    // Review K3: a channel of a self-minted grant is no helper's.
+    if !proves_the_compositor(ede_protocol::prompt::POLKIT_HELPER, None) {
+        not_started_by_the_compositor("polkit", "the compositor did not name this process its polkit agent");
     }
     let (ui_tx, ui_rx) = mpsc::channel::<polkit::UiEvent>();
     let conn = match zbus::blocking::connection::Builder::system().and_then(|b| b.serve_at(polkit::AGENT_PATH, polkit::Agent { to_ui: ui_tx, space_of: std::sync::Arc::new(polkit::space_of) })).and_then(|b| b.build()) {
@@ -654,7 +685,7 @@ fn ask_size(ask: &Value) -> Option<(f32, f32)> {
 /// end of the asker's socket and the request's bytes. Without the
 /// compositor's channel, its Wayland connection, or a prompt of `want` on
 /// that channel, nothing shows and the process exits 3.
-fn compositor_request(want: ede_protocol::prompt::SealedPrompt) -> (std::os::unix::net::UnixStream, Vec<u8>) {
+fn compositor_request(want: ede_protocol::prompt::SealedPrompt) -> (std::os::unix::net::UnixStream, Vec<u8>, String) {
     let mode = want.mode();
     if !control::held() {
         not_started_by_the_compositor(mode, "no channel");
@@ -663,18 +694,22 @@ fn compositor_request(want: ede_protocol::prompt::SealedPrompt) -> (std::os::uni
         not_started_by_the_compositor(mode, "no Wayland connection from the compositor");
     }
     let taken = control::with(|c| c.take_sealed_request(), || Err(ede_protocol::Error::Protocol("no channel".into())));
-    let fd = match taken {
-        Ok((prompt, fd)) if prompt == want => fd,
-        Ok((prompt, _)) => not_started_by_the_compositor(mode, &format!("it was started for {}", prompt.mode())),
+    let (fd, controllable) = match taken {
+        Ok((prompt, fd, controllable)) if prompt == want => (fd, controllable),
+        Ok((prompt, ..)) => not_started_by_the_compositor(mode, &format!("it was started for {}", prompt.mode())),
         Err(e) => not_started_by_the_compositor(mode, &format!("the compositor did not start it for a prompt: {e}")),
     };
     let mut socket = std::os::unix::net::UnixStream::from(fd);
     match ede_protocol::prompt::request(&mut socket) {
-        Ok(Some(request)) => (socket, request),
+        Ok(Some(request)) => (socket, request, ede_protocol::prompt::warning_line(&controllable)),
         // The asker went before it asked.
         _ => exit(1),
     }
 }
+
+/// Review hardening: a consent's body is shown up to this many characters
+/// (its title as every name, [`ede_secrets::policy::MAX_TEXT`]).
+const CONSENT_BODY_MAX: usize = 600;
 
 /// A question; the answer (`allow` / `deny`) back over the compositor's
 /// socket, the exit code 0 or 1. Allow counts only as the person's
@@ -685,7 +720,7 @@ fn consent(args: &[String]) {
     if !args.is_empty() {
         usage();
     }
-    let (mut socket, request) = compositor_request(ede_protocol::prompt::SealedPrompt::Consent);
+    let (mut socket, request, warning) = compositor_request(ede_protocol::prompt::SealedPrompt::Consent);
     let Ok(question) = serde_json::from_slice::<ede_protocol::prompt::Consent>(&request) else {
         eprintln!("exponential-sealed consent: a request it cannot read; nothing is shown");
         exit(4);
@@ -700,7 +735,11 @@ fn consent(args: &[String]) {
         // the person's click, or once armed their own Tab then Enter;
         // Escape denies.
         secret::guard_keys(cx, acts_tx.clone(), || Act::Call { name: "sealed_answer".into(), args: json!({"answer": "deny"}) }, true);
-        let open = open(CONSENT, json!({"title": question.title, "body": question.body, "allow": question.allow, "deny": question.deny}), acts_tx, None, cx);
+        // Review hardening: the secret prompt's display rule; the labels are
+        // the document's own, never the asker's.
+        let title = ede_secrets::policy::shown_text(&question.title).0;
+        let body = ede_secrets::policy::shown_text_up_to(&question.body, CONSENT_BODY_MAX).0;
+        let open = open(CONSENT, json!({"title": title, "body": body, "warning": warning}), acts_tx, None, cx);
         if open.is_none() {
             exit(1);
         }
@@ -730,15 +769,18 @@ fn consent(args: &[String]) {
 /// remote-control switch, Share or Cancel; the answer on stdout.
 fn share() {
     // #EDE-322: the ask over the compositor's socket, never stdin.
-    let (mut socket, request) = compositor_request(ede_protocol::prompt::SealedPrompt::Share);
+    let (mut socket, request, warning) = compositor_request(ede_protocol::prompt::SealedPrompt::Share);
     let ask: Value = serde_json::from_slice(&request).unwrap_or(json!({}));
     // The app's desktop-entry name (the portal resolves it), else its id.
-    let app = [&ask["app_name"], &ask["app_id"]].into_iter().find_map(|v| v.as_str().filter(|a| !a.is_empty())).unwrap_or("An app").to_string();
+    // Review hardening: every name the app or a window chose passes the
+    // secret prompt's display rule.
+    let shown = |s: &str| ede_secrets::policy::shown_text(s).0;
+    let app = [&ask["app_name"], &ask["app_id"]].into_iter().find_map(|v| v.as_str().filter(|a| !a.is_empty())).map_or_else(|| "An app".to_string(), shown);
     let types: Vec<String> = ask["types"].as_array().map(|l| l.iter().filter_map(Value::as_str).map(String::from).collect()).unwrap_or_default();
     let multiple = ask["multiple"].as_bool().unwrap_or(false);
     let remote = ask["remote_control"].as_bool().unwrap_or(false);
-    let mut outputs: Vec<Value> = ask["outputs"].as_array().map(|l| l.iter().map(|o| json!({"id": format!("output:{}", o["name"].as_str().unwrap_or("")), "label": o["name"], "detail": format!("{}×{}", o["width"], o["height"]), "selected": false})).collect()).unwrap_or_default();
-    let mut windows: Vec<Value> = ask["windows"].as_array().map(|l| l.iter().map(|w| json!({"id": format!("window:{}", w["id"].as_str().unwrap_or("")), "label": w["title"].as_str().or(w["app_id"].as_str()).unwrap_or("Window"), "detail": w["app_name"].as_str().or(w["app_id"].as_str()).unwrap_or(""), "selected": false})).collect()).unwrap_or_default();
+    let mut outputs: Vec<Value> = ask["outputs"].as_array().map(|l| l.iter().map(|o| json!({"id": format!("output:{}", o["name"].as_str().unwrap_or("")), "label": shown(o["name"].as_str().unwrap_or("")), "detail": format!("{}×{}", o["width"], o["height"]), "selected": false})).collect()).unwrap_or_default();
+    let mut windows: Vec<Value> = ask["windows"].as_array().map(|l| l.iter().map(|w| json!({"id": format!("window:{}", w["id"].as_str().unwrap_or("")), "label": shown(w["title"].as_str().or(w["app_id"].as_str()).unwrap_or("Window")), "detail": w["app_name"].as_str().or(w["app_id"].as_str()).filter(|d| !d.is_empty()).map(shown).unwrap_or_default(), "selected": false})).collect()).unwrap_or_default();
     let preselected = preselect(&ask, multiple, &mut outputs, &mut windows);
     let what = match (types.iter().any(|t| t == "monitor"), types.iter().any(|t| t == "window")) {
         (true, true) => "share a screen or a window",
@@ -754,7 +796,7 @@ fn share() {
         // #EDE-322: as consent: the person's click, or once armed their own
         // Tab then Enter; Escape cancels.
         secret::guard_keys(cx, acts_tx.clone(), || Act::Call { name: "sealed_answer".into(), args: json!({"answer": "cancel"}) }, true);
-        let data = json!({"title": title, "body": body, "outputs": outputs.clone(), "windows": windows.clone(), "remoteControl": remote, "allow": false});
+        let data = json!({"title": title, "body": body, "outputs": outputs.clone(), "windows": windows.clone(), "remoteControl": remote, "allow": false, "warning": warning});
         let open = Rc::new(open(SHARE, data, acts_tx, size, cx));
         if open.is_none() {
             exit(1);

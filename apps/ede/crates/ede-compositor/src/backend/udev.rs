@@ -249,6 +249,23 @@ pub fn run(config: Config, config_path: Option<std::path::PathBuf>, autostart: V
                     let listed = state.ipc.consent.policy().input.virtual_devices.iter().any(|n| *n == name);
                     let person_can_make = crate::virtual_input::person_can_make_devices();
                     state.virtual_input.added(device.sysname(), &name, listed, person_can_make);
+                } else {
+                    // Review K4: a device on a bus the person's user can write.
+                    use smithay::reexports::input::DeviceCapability;
+                    let devnode = format!("/dev/input/{}", device.sysname());
+                    if crate::virtual_input::person_can_write(std::path::Path::new(&devnode)) {
+                        use crate::virtual_input::Controllable;
+                        let mut kinds = Vec::new();
+                        if device.has_capability(DeviceCapability::Keyboard) {
+                            kinds.push(Controllable::Keyboard);
+                        }
+                        if device.has_capability(DeviceCapability::Pointer) {
+                            kinds.push(Controllable::Mouse);
+                        }
+                        let as_virtual = state.ipc.consent.policy().input.writable_devices_as_virtual;
+                        let name = device.name();
+                        state.virtual_input.added_writable(device.sysname(), &name, &devnode, &kinds, as_virtual);
+                    }
                 }
             }
             InputEvent::DeviceRemoved { device } => {
@@ -1177,6 +1194,18 @@ mod tests {
 fn virtual_admits(state: &mut Ede, event: &InputEvent<LibinputInputBackend>) -> bool {
     use crate::virtual_input::Class;
     use smithay::backend::input::{ButtonState, KeyState, KeyboardKeyEvent, PointerButtonEvent};
+    // Review K4: which keyboard and pointer are in use (a press prompt
+    // warns when other programs can control them).
+    if !state.virtual_input.writable.is_empty() {
+        let used = match event {
+            InputEvent::Keyboard { .. } => Some(true),
+            InputEvent::PointerButton { .. } | InputEvent::PointerMotion { .. } | InputEvent::PointerMotionAbsolute { .. } => Some(false),
+            _ => None,
+        };
+        if let (Some(keyboard), Some(sysname)) = (used, event_sysname(event)) {
+            state.virtual_input.used(&sysname, keyboard);
+        }
+    }
     if state.virtual_input.devices.is_empty() {
         return true;
     }

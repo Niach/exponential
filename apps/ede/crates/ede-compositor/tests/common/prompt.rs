@@ -20,7 +20,8 @@ pub const RED: u32 = 0xffff_0000;
 
 /// A script in `dir` the compositor starts as `exponential-sealed`
 /// (`<script> consent|share`): this test binary's `role_prompt` with
-/// `role` (`allow`, `deny`, `hold`: answer nothing until the asker goes),
+/// `role` (`allow`, `deny` (exit 1), `picks`, `hold`: answer nothing until
+/// the asker goes),
 /// what it does written to `out`.
 pub fn script(dir: &Path, role: &str, out: &Path) -> String {
     let path = dir.join(format!("sealed-{role}"));
@@ -57,8 +58,9 @@ pub fn role() {
     let layer = wayland.layer("exponential-sealed", Anchor::Top | Anchor::Left | Anchor::Right, (0, 60), 0);
     wayland.draw_layer(&layer, RED);
     wayland.roundtrip();
-    let (kind, fd) = channel.take_sealed_request().expect("the compositor started it for a prompt");
+    let (kind, fd, controllable) = channel.take_sealed_request().expect("the compositor started it for a prompt");
     say(format!("took {}", kind.mode()));
+    say(format!("controllable {controllable:?}"));
     let again = match channel.take_sealed_request() {
         Err(Error::Failed(f)) => format!("{:?}", f.code).to_lowercase(),
         other => format!("{other:?}"),
@@ -77,4 +79,9 @@ pub fn role() {
         }
     }
     say("done".into());
+    // As the real one: anything but a yes ends with a non-zero status
+    // (review K2 rule 4 keeps that asker's next press prompt away).
+    if role == "deny" {
+        std::process::exit(1);
+    }
 }

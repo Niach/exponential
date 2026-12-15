@@ -1087,16 +1087,20 @@ impl Ede {
                 if let Some(c) = self.ipc.clients.iter_mut().find(|c| c.id == id) {
                     c.pending_fd = Some(fd);
                 }
-                json(serde_json::json!({ "kind": kind }))
+                // Review K4: an approval (a press) warns about a keyboard or
+                // mouse other programs can control; a password prompt never.
+                let controllable = if kind == ede_protocol::secret::PromptKind::Approve { self.virtual_input.controllable() } else { Vec::new() };
+                json(serde_json::json!({ "kind": kind, "controllable": controllable }))
             }
             // #EDE-322: consent and the share chooser, raised by an allowed
             // asker; the prompt takes its request by its connection alone.
             Request::OpenSealedPrompt { prompt } => {
-                if !self.may_raise(prompt, principal, &grant) {
+                let peer = self.ipc.clients.iter().find(|c| c.id == id).and_then(|c| c.peer.as_ref());
+                if !self.may_raise(prompt, principal, &grant, peer) {
                     tracing::warn!(conn = id, ?prompt, session = grant.session_id.as_str(), "open_sealed_prompt from a connection not allowed to raise it");
                     return Err(fail(ErrorCode::Forbidden, "only the shell raises a sealed consent, only the portal the share chooser"));
                 }
-                let fd = self.open_sealed_prompt(prompt)?;
+                let fd = self.open_sealed_prompt(prompt, &grant.token)?;
                 if let Some(c) = self.ipc.clients.iter_mut().find(|c| c.id == id) {
                     c.pending_fd = Some(fd);
                 }
@@ -1107,10 +1111,28 @@ impl Ede {
                 if let Some(c) = self.ipc.clients.iter_mut().find(|c| c.id == id) {
                     c.pending_fd = Some(fd);
                 }
-                json(serde_json::json!({ "prompt": prompt }))
+                // Review K4: consent and the chooser are press prompts.
+                json(serde_json::json!({ "prompt": prompt, "controllable": self.virtual_input.controllable() }))
             }
             Request::SecretFillTarget { space } => json(self.secret_fill_target(id, space)?),
             // #EDE-172 (P4): the shell's supervisor, for each shell it starts.
+            // #EDE-316: a helper proves the compositor started it. #EDE-322
+            // (review K3): the lock client too, on its channel or (its grant
+            // on stdin) on a connection holding the lock's grant from the
+            // lock client's own process; nothing else is answered.
+            Request::HelperHello => {
+                let helper = self.helpers.running.iter().find(|r| r.conn == Some(id)).and_then(|r| Some((r.spec.name.clone(), r.child.as_ref()?.id())));
+                let lock = match &self.lock {
+                    crate::lock::LockState::Sealed(s) if s.child.is_some() => {
+                        let peer_pid = self.ipc.clients.iter().find(|c| c.id == id).and_then(|c| c.peer.as_ref()).map(|p| p.pid);
+                        let on_stdin = s.conn.is_none() && grant.token == s.token && peer_pid == Some(s.pid);
+                        (s.conn == Some(id) || on_stdin).then(|| (ede_protocol::prompt::LOCK_HELPER.to_string(), s.pid))
+                    }
+                    _ => None,
+                };
+                let (name, pid) = helper.or(lock).ok_or_else(|| fail(ErrorCode::Forbidden, "only the channel the compositor started a helper with"))?;
+                json(serde_json::json!({"helper": name, "pid": pid}))
+            }
             Request::OpenWayland => {
                 let fd = self.helper_wayland_for(id).ok_or_else(|| fail(ErrorCode::Forbidden, "only the channel the compositor started a helper with asks for a Wayland connection"))?;
                 if let Some(c) = self.ipc.clients.iter_mut().find(|c| c.id == id) {
@@ -1406,7 +1428,7 @@ impl Ede {
         // #EDE-322: the sealed consent on the one mechanism of sealed
         // prompts ([`crate::prompts`]): the compositor's child, its question
         // and its answer over the socket pair, the compositor the asker.
-        let fd = match self.start_sealed_prompt(ede_protocol::prompt::SealedPrompt::Consent) {
+        let fd = match self.start_sealed_prompt(ede_protocol::prompt::SealedPrompt::Consent, crate::prompts::Asker::Consent(key.clone())) {
             Ok(fd) => fd,
             Err(e) => {
                 self.consent_failed(&key, &format!("the consent prompt could not start: {}", e.message));

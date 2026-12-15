@@ -258,6 +258,12 @@ impl Ede {
         let serial = SERIAL_COUNTER.next_serial();
         let keyboard = self.desk.seat.get_keyboard().unwrap();
         let locked = self.is_locked();
+        // Review hardening: while any sealed prompt is up (consent, the
+        // chooser, a secret prompt, polkit) no binding, hotkey, shortcut or
+        // space's key runs for a key from ANY device: what the lock lets
+        // through (VT switching) alone. Ctrl+Alt+Right switched the
+        // workspace and Super+L locked over a secret password prompt.
+        let sealed = locked || self.sealed_prompt_up();
         let listening = self.shell_listening();
         // #EDE-213: Escape also closes a shell popup that never took the
         // keyboard (the Agent spaces list), as a click outside it does.
@@ -274,8 +280,9 @@ impl Ede {
                 if state == KeyState::Released && ede.ipc.shortcuts.active.iter().any(|(k, ..)| *k == code) {
                     return FilterResult::Intercept(Action::Shortcut(code, false));
                 }
-                if locked {
-                    // Only VT switching; the lock screen gets everything else.
+                if sealed {
+                    // Only VT switching; the lock screen or the sealed
+                    // prompt gets everything else.
                     return match binding(mods, sym) {
                         Some(action @ Action::SwitchVt(_)) if state == KeyState::Pressed => FilterResult::Intercept(action),
                         _ => FilterResult::Forward,
@@ -318,7 +325,7 @@ impl Ede {
             })();
             // #EDE-266: what the person's bindings and hotkeys let pass goes
             // to the space they clicked into (never while locked).
-            if bindings && !locked && matches!(decided, FilterResult::Forward) && ede.space_keyed_takes(handle.raw_code(), state) {
+            if bindings && !sealed && matches!(decided, FilterResult::Forward) && ede.space_keyed_takes(handle.raw_code(), state) {
                 return FilterResult::Intercept(Action::SpaceKey);
             }
             decided

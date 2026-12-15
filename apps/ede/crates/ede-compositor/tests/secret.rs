@@ -116,7 +116,7 @@ fn asker() {
             let kept = first.as_ref().ok().map(|fd| fd.try_clone().unwrap());
             say(format!("open {}", outcome(first)));
             say(format!("again {}", outcome(channel.open_secret_prompt(PromptKind::Password))));
-            say(format!("take {}", outcome(channel.take_secret_request().map(|(_, fd)| fd))));
+            say(format!("take {}", outcome(channel.take_secret_request().map(|(_, fd, _)| fd))));
             say(format!("fill {}", match channel.secret_fill_target(1) {
                 Ok(_) => "ok".to_string(),
                 Err(e) => format!("{:?}", code(e)).to_lowercase(),
@@ -658,6 +658,9 @@ fn the_approval_reads_to_a_screen_reader_and_answers_the_persons_tab_and_enter()
     eprintln!("DoAction on Allow once: {}", pressed["result"]);
     std::thread::sleep(Duration::from_millis(800));
     assert!(lines(&out).is_empty(), "Enter on a focus nobody moved, GrabFocus or DoAction answered: {:?}", lines(&out));
+    // Review K2: the first Tab after a quiet keyboard (a second), Enter half
+    // a second after the Tab that focused Allow once.
+    std::thread::sleep(Duration::from_millis(1200));
     tap(&r.h, KEY_TAB);
     std::thread::sleep(Duration::from_millis(300));
     picture(&r.h, "secret-approve-tab-on-deny");
@@ -668,6 +671,7 @@ fn the_approval_reads_to_a_screen_reader_and_answers_the_persons_tab_and_enter()
     picture(&r.h, "secret-approve-tab-on-allow");
     let tree = a11y.probe(&["dump"]);
     assert!(nodes(&tree, "Allow once").iter().any(|n| focused(n)), "the second Tab reaches Allow once, and the tree says so: {tree}");
+    std::thread::sleep(Duration::from_millis(600));
     tap(&r.h, KEY_ENTER);
     let space_window = r.h.with(|ede| ede.spaces.iter().flat_map(|s| s.desk.space.elements().map(|w| ede_compositor::ipc::window_id(w).to_string()).collect::<Vec<_>>()).next().expect("the space's window"));
     assert_eq!(wait_lines(&out, 2), [format!(r#"{{"choice":"once","n":1,"valid":true,"window":"{space_window}"}}"#), "done".to_string()]);

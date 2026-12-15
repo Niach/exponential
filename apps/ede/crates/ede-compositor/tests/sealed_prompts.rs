@@ -54,6 +54,8 @@ const KEY_TAB: u32 = 15;
 const KEY_ENTER: u32 = 28;
 const KEY_A: u32 = 30;
 const KEY_SPACE: u32 = 57;
+const KEY_LEFTCTRL: u32 = 29;
+const KEY_LEFTSHIFT: u32 = 42;
 const BTN_LEFT: u32 = 0x110;
 const BLACK: u32 = 0xff00_0000;
 
@@ -128,9 +130,16 @@ fn only_the_shell_raises_consent_and_only_the_portal_the_chooser() {
     for p in [SealedPrompt::Consent, SealedPrompt::Share] {
         assert_eq!(code(agent.open_sealed_prompt(p).unwrap_err()), ErrorCode::Forbidden, "an agent's grant: {p:?}");
     }
+    // Review K1: a grant NAMED like the unit's portal is not the portal
+    // (any root holder opens a channel by that name); the portal is known
+    // by its process's file ([`the_units_portal_is_known_by_its_file_not_a_grants_name`]).
     let portal = root.mint(SessionId::new("ede-portal").unwrap(), vec![Capability::Capture, Capability::InputPerson, Capability::Ui], None).unwrap();
     let mut portal = h.ipc_with(portal.token).unwrap();
-    assert_eq!(code(portal.open_sealed_prompt(SealedPrompt::Consent).unwrap_err()), ErrorCode::Forbidden, "the portal asks no consent");
+    for p in [SealedPrompt::Consent, SealedPrompt::Share] {
+        assert_eq!(code(portal.open_sealed_prompt(p).unwrap_err()), ErrorCode::Forbidden, "a grant named ede-portal: {p:?}");
+    }
+    let (mut named, _) = root.open_channel(Some(SessionId::new("ede-portal").unwrap()), vec![Capability::Capture, Capability::InputPerson, Capability::Ui], None).unwrap();
+    assert_eq!(code(named.open_sealed_prompt(SealedPrompt::Share).unwrap_err()), ErrorCode::Forbidden, "a channel named ede-portal");
     assert!(h.with(|ede| ede.prompts.open.is_empty()));
     bindings(&mut root).expect("the bindings path with no prompt up");
 
@@ -141,8 +150,8 @@ fn only_the_shell_raises_consent_and_only_the_portal_the_chooser() {
     prompt::write_json(&mut asker, &Consent::new("Change your desktop?", "The Assistant wants to write “panel”.")).unwrap();
     wait("the prompt never took its request", || fake::lines(&out).iter().any(|l| l == "drawn"));
     let said = fake::lines(&out);
-    assert_eq!(said[..3], ["mode consent", "took consent", "again forbidden"], "{said:?}");
-    assert!(said[3].starts_with("request {\"title\":\"Change your desktop?\""), "{said:?}");
+    assert_eq!(said[..4], ["mode consent", "took consent", "controllable []", "again forbidden"], "{said:?}");
+    assert!(said[4].starts_with("request {\"title\":\"Change your desktop?\""), "{said:?}");
     wait("the prompt's layer is not sealed", || sealed_layers(&h) == 1);
     assert_eq!(h.ipc().capture(ede_protocol::CaptureTarget::Output { name: "HEADLESS-1".into() }).unwrap().at(400, 10), BLACK, "a capture shows the prompt");
     assert_eq!(code(bindings(&mut root).unwrap_err()), ErrorCode::Forbidden, "the bindings path while consent is up");
@@ -154,19 +163,231 @@ fn only_the_shell_raises_consent_and_only_the_portal_the_chooser() {
     bindings(&mut root).expect("the bindings path once the prompt ended");
     assert_eq!(h.with(|ede| ede.sealed_prompt_kind()), None);
 
-    // The portal's chooser (its unit's grant while the compositor starts no helpers).
+    // Root's chooser.
     std::fs::remove_file(&out).unwrap();
     let picks = fake::script(dir.path(), "picks", &out);
     h.with(move |ede| ede.prompts.binary = Some(picks));
-    let fd = portal.open_sealed_prompt(SealedPrompt::Share).unwrap();
+    let fd = root.open_sealed_prompt(SealedPrompt::Share).unwrap();
     let answer = prompt::ask(fd, br#"{"app_id": "org.example.Viewer", "types": ["monitor"]}"#).unwrap();
     assert_eq!(answer.as_deref(), Some(&b"output:HEADLESS-1"[..]));
     assert_eq!(fake::lines(&out)[..2], ["mode share", "took share"]);
+
+    // Review K4: the keyboard in use is one other programs can control
+    // (its device file writable by the person's user): the prompt is told.
+    ended(&h);
+    h.with(|ede| {
+        ede.virtual_input.added_writable("event4", "Keychron K2", "/dev/input/event4", &[ede_compositor::virtual_input::Controllable::Keyboard], false);
+        ede.virtual_input.used("event4", true);
+    });
+    std::fs::remove_file(&out).unwrap();
+    let fd = root.open_sealed_prompt(SealedPrompt::Share).unwrap();
+    prompt::ask(fd, br#"{"app_id": "org.example.Viewer", "types": ["monitor"]}"#).unwrap();
+    assert_eq!(fake::lines(&out)[2], "controllable [Keyboard]");
+    assert_eq!(ede_protocol::prompt::warning_line(&[ede_protocol::prompt::Controllable::Keyboard]), "Other programs on this computer can control this keyboard");
     ended(&h);
 
     // Locked: nothing opens.
     let token = h.with(|ede| ede.begin_sealed_lock_as(std::process::id()));
     assert_eq!(code(root.open_sealed_prompt(SealedPrompt::Consent).unwrap_err()), ErrorCode::Unavailable, "while locked");
+    h.with(move |ede| ede.sealed_unlock(&token, None, None)).unwrap();
+}
+
+/// The dynamic loader this test binary runs under, when root owns it: a
+/// process started as `ld-linux… <test>` runs the loader's file
+/// (`tests/input_methods.rs`), so it stands in for an installed binary.
+fn loader() -> Option<PathBuf> {
+    let maps = std::fs::read_to_string("/proc/self/maps").ok()?;
+    let path = maps.lines().filter_map(|l| l.split_whitespace().nth(5)).find(|p| Path::new(p).file_name().is_some_and(|n| n.to_string_lossy().starts_with("ld-linux")))?;
+    let path = std::fs::canonicalize(path).ok()?;
+    ede_compositor::peer::root_owned(&path).map(|_| path)
+}
+
+const PORTAL_ROLE: &str = "EDE322_PORTAL_SOCKET";
+
+/// The unit's portal's role: connects the socket the test serves with the
+/// token it was given and raises the share chooser; prints what came back.
+#[test]
+#[ignore = "review K1: a role of the portal test"]
+fn role_portal() {
+    let Some(sock) = std::env::var_os(PORTAL_ROLE) else { return };
+    let token = ede_protocol::Token::new(std::env::var("EDE322_PORTAL_TOKEN").unwrap()).unwrap();
+    let mut client = ede_protocol::Client::over(UnixStream::connect(sock).unwrap(), token).unwrap();
+    match client.open_sealed_prompt(SealedPrompt::Share) {
+        Ok(fd) => {
+            let answer = prompt::ask(fd, br#"{"app_id": "org.example.Viewer", "types": ["monitor"]}"#).unwrap().unwrap_or_default();
+            println!("\n@@ answer {}", String::from_utf8_lossy(&answer));
+        }
+        Err(e) => println!("\n@@ refused {:?}", code(e)),
+    }
+}
+
+/// `argv` in [`role_portal`] against `h` with `token`: what it printed.
+fn portal_run(h: &Harness, argv: &[&Path], token: &ede_protocol::Token) -> String {
+    use std::io::Read;
+    let dir = tempfile::tempdir().unwrap();
+    let sock = dir.path().join("ede.sock");
+    let listener = std::os::unix::net::UnixListener::bind(&sock).unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let (program, args) = argv.split_first().unwrap();
+    let mut child = Command::new(program)
+        .args(args)
+        .args(["--exact", "role_portal", "--ignored", "--nocapture", "--test-threads=1"])
+        .env(PORTAL_ROLE, &sock)
+        .env("EDE322_PORTAL_TOKEN", token.as_str())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while child.try_wait().unwrap().is_none() {
+        assert!(Instant::now() < deadline, "the portal role never ended");
+        if let Ok((stream, _)) = listener.accept() {
+            h.with(move |ede| ede.ipc_insert(stream));
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let mut out = String::new();
+    child.stdout.take().unwrap().read_to_string(&mut out).unwrap();
+    out.lines().find_map(|l| l.strip_prefix("@@ ")).unwrap_or("nothing").to_string()
+}
+
+/// Review K1: while the compositor starts no helpers (units mode), the
+/// share chooser is the portal's by the file its process runs (the
+/// installed root-owned portal binary), never by the name its grant bears:
+/// the same token from another binary is refused.
+#[test]
+fn the_units_portal_is_known_by_its_file_not_a_grants_name() {
+    let Some(loader) = loader() else {
+        eprintln!("skipped: no root-owned dynamic loader");
+        return;
+    };
+    let h = harness();
+    assert!(!h.with(|ede| ede.helpers.on), "units mode");
+    let dir = tempfile::tempdir().unwrap();
+    let out = dir.path().join("prompt");
+    let picks = fake::script(dir.path(), "picks", &out);
+    let installed = loader.clone();
+    h.with(move |ede| {
+        ede.prompts.binary = Some(picks);
+        ede.installed = ede_compositor::peer::Installed::of(&[(ede_compositor::peer::PORTAL.into(), installed)]);
+    });
+    let mut root = h.ipc();
+    let token = root.mint(SessionId::new("ede-portal").unwrap(), vec![Capability::Capture, Capability::InputPerson, Capability::Ui], None).unwrap().token;
+    let test = std::env::current_exe().unwrap();
+    assert_eq!(portal_run(&h, &[test.as_path()], &token), "refused Forbidden", "another binary holding the portal's grant");
+    assert_eq!(portal_run(&h, &[loader.as_path(), test.as_path()], &token), "answer output:HEADLESS-1", "the installed portal");
+    ended(&h);
+}
+
+/// Review K2 rule 4 and K1's count: an asker whose press prompt ended
+/// without a yes gets its next one refused (busy) for three seconds, others
+/// do not; each asker has [`MAX_OPEN`] of its own, so a flood never takes
+/// the compositor's own consent's place.
+#[test]
+fn a_no_keeps_its_askers_next_prompt_away_and_each_asker_counts_alone() {
+    use ede_compositor::prompts::{Asker, BUSY_AFTER_NO, MAX_OPEN};
+    let h = harness();
+    let dir = tempfile::tempdir().unwrap();
+    let out = dir.path().join("prompt");
+    let deny = fake::script(dir.path(), "deny", &out);
+    h.with(move |ede| ede.prompts.binary = Some(deny));
+    let mut root = h.ipc();
+    let fd = root.open_sealed_prompt(SealedPrompt::Consent).unwrap();
+    assert_eq!(prompt::ask(fd, br#"{"title": "t", "body": "b"}"#).unwrap().as_deref(), Some(&b"deny"[..]));
+    ended(&h);
+    let said_no = Instant::now();
+    assert_eq!(code(root.open_sealed_prompt(SealedPrompt::Share).unwrap_err()), ErrorCode::Conflict, "busy after a no");
+    let other = h.with(|ede| ede.start_sealed_prompt(SealedPrompt::Consent, Asker::Consent(ede_compositor::consent::Key::Process(1, 1))).map(drop).map_err(|f| f.code));
+    assert_eq!(other, Ok(()), "another asker is not busy");
+    ended(&h);
+    std::thread::sleep((said_no + BUSY_AFTER_NO + Duration::from_millis(100)).saturating_duration_since(Instant::now()));
+
+    // A prompt that holds: MAX_OPEN for root, then conflict; the
+    // compositor's consent still opens.
+    std::fs::remove_file(&out).ok();
+    let hold = fake::script(dir.path(), "hold", &out);
+    h.with(move |ede| ede.prompts.binary = Some(hold));
+    let held: Vec<_> = (0..MAX_OPEN).map(|_| root.open_sealed_prompt(SealedPrompt::Consent).expect("within root's count")).collect();
+    assert_eq!(code(root.open_sealed_prompt(SealedPrompt::Consent).unwrap_err()), ErrorCode::Conflict, "root's count is full");
+    let mine = h.with(|ede| ede.start_sealed_prompt(SealedPrompt::Consent, Asker::Consent(ede_compositor::consent::Key::Process(2, 2))));
+    assert!(mine.is_ok(), "the compositor's own consent keeps its place: {mine:?}");
+    drop(held);
+    drop(mine);
+    ended(&h);
+}
+
+/// The person's chord: `held` down in order, `key` tapped, `held` up.
+fn chord(h: &Harness, held: &'static [u32], key: u32) {
+    h.with(move |ede| {
+        for m in held {
+            ede.keyboard_key((m + 8).into(), KeyState::Pressed, 0);
+        }
+        ede.keyboard_key((key + 8).into(), KeyState::Pressed, 0);
+        ede.keyboard_key((key + 8).into(), KeyState::Released, 0);
+        for m in held.iter().rev() {
+            ede.keyboard_key((m + 8).into(), KeyState::Released, 0);
+        }
+    });
+}
+
+const KEY_LEFTALT: u32 = 56;
+const KEY_LEFTMETA: u32 = 125;
+const KEY_RIGHT: u32 = 106;
+const KEY_LEFT: u32 = 105;
+const KEY_L: u32 = 38;
+
+/// Review hardening: while a sealed prompt is up the compositor's own
+/// bindings run for no key of the person's keyboard (Ctrl+Alt+Right
+/// switched the workspace, Super+L locked over a secret prompt); and a
+/// prompt open as the lock begins is closed, declined.
+#[test]
+fn no_binding_runs_over_a_sealed_prompt_and_the_lock_closes_it_declined() {
+    let h = harness();
+    let dir = tempfile::tempdir().unwrap();
+    let out = dir.path().join("prompt");
+    let hold = fake::script(dir.path(), "hold", &out);
+    h.with(move |ede| ede.prompts.binary = Some(hold));
+    // Without a prompt the chord switches.
+    chord(&h, &[KEY_LEFTCTRL, KEY_LEFTALT], KEY_RIGHT);
+    assert_eq!(h.with(|ede| ede.active_workspace()), 1, "Ctrl+Alt+Right without a prompt");
+    chord(&h, &[KEY_LEFTCTRL, KEY_LEFTALT], KEY_LEFT);
+    assert_eq!(h.with(|ede| ede.active_workspace()), 0);
+
+    let mut root = h.ipc();
+    let fd = root.open_sealed_prompt(SealedPrompt::Consent).unwrap();
+    let mut asker = UnixStream::from(fd);
+    prompt::write_json(&mut asker, &Consent::new("Change your desktop?", "x")).unwrap();
+    wait("the prompt never drew", || fake::lines(&out).iter().any(|l| l == "drawn"));
+    chord(&h, &[KEY_LEFTCTRL, KEY_LEFTALT], KEY_RIGHT);
+    assert_eq!(h.with(|ede| ede.active_workspace()), 0, "Ctrl+Alt+Right over a sealed prompt");
+    chord(&h, &[KEY_LEFTMETA], KEY_L);
+    assert!(!h.with(|ede| ede.is_locked()), "Super+L over a sealed prompt");
+    chord(&h, &[KEY_LEFTCTRL, KEY_LEFTALT], KEY_L);
+    assert!(!h.with(|ede| ede.is_locked()), "Ctrl+Alt+L over a sealed prompt");
+
+    // The lock begins anyway (idle, the shell): the prompt is closed, the
+    // asker reads no answer.
+    let token = h.with(|ede| ede.begin_sealed_lock_as(std::process::id()));
+    assert!(h.with(|ede| ede.prompts.open.is_empty()), "the prompt outlived the lock's start");
+    asker.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+    assert!(matches!(prompt::read_frame(&mut asker), Ok(None) | Err(_)), "the asker read an answer");
+    h.with(move |ede| ede.sealed_unlock(&token, None, None)).unwrap();
+}
+
+/// Review K3: `helper_hello` answers no connection but a helper's own
+/// channel (or the lock client's): not root, not a channel of a grant root
+/// minted, not a lock's grant from another process.
+#[test]
+fn helper_hello_answers_no_forged_hand_over() {
+    let h = harness();
+    let mut root = h.ipc();
+    let forbidden = |r: Result<(String, u32), Error>| matches!(r, Err(Error::Failed(ref f)) if f.code == ErrorCode::Forbidden);
+    assert!(forbidden(root.helper_hello()), "root");
+    let (mut channel, _) = root.open_channel(Some(SessionId::new(ede_protocol::prompt::POLKIT_HELPER).unwrap()), vec![], None).unwrap();
+    assert!(forbidden(channel.helper_hello()), "a channel named like the polkit agent");
+    let token = h.with(|ede| ede.begin_sealed_lock_as(std::process::id()));
+    let mut lock = h.ipc_with(token.clone()).unwrap();
+    assert!(forbidden(lock.helper_hello()), "the lock's grant, no lock client the compositor started");
     h.with(move |ede| ede.sealed_unlock(&token, None, None)).unwrap();
 }
 
@@ -418,6 +639,20 @@ fn tap(h: &Harness, key: u32) {
     });
 }
 
+/// The person's `key` with `modifier` held (evdev codes).
+fn tap_with(h: &Harness, modifier: Option<u32>, key: u32) {
+    h.with(move |ede| {
+        if let Some(m) = modifier {
+            ede.keyboard_key((m + 8).into(), KeyState::Pressed, 0);
+        }
+        ede.keyboard_key((key + 8).into(), KeyState::Pressed, 0);
+        ede.keyboard_key((key + 8).into(), KeyState::Released, 0);
+        if let Some(m) = modifier {
+            ede.keyboard_key((m + 8).into(), KeyState::Released, 0);
+        }
+    });
+}
+
 /// The shell asks a consent (root's grant) on a thread of its own: the answer.
 fn ask_consent(h: &Harness) -> mpsc::Receiver<bool> {
     let mut root = h.ipc();
@@ -453,37 +688,75 @@ fn nothing_but_the_person(h: &Harness, (left, top, right, bottom): (i32, i32, i3
 /// `exponential-sealed` modes started by anything but the compositor show
 /// nothing and exit 3: consent and share by hand (no channel), with a
 /// channel of the starter's own and a Wayland connection of its own,
-/// polkit by hand (its unit), lock by hand.
+/// polkit by hand (its unit), lock by hand. Review K3: the lock and polkit
+/// with a forged hand-over too (a channel of a self-minted grant and a
+/// Wayland connection on the public socket; the lock with `EDE_TOKEN_FD`
+/// naming garbage or a self-minted grant's token): they ask the compositor
+/// (`helper_hello`) before drawing anything.
 #[test]
 #[ignore = "needs EDE_SEALED_BIN, the built exponential-sealed"]
 fn a_sealed_prompt_started_by_anything_else_shows_nothing() {
+    #[derive(Clone, Copy, Debug)]
+    enum Forged {
+        Nothing,
+        Channel,
+        Token(&'static str),
+    }
     let _env = ENV.lock().unwrap_or_else(|e| e.into_inner());
     let r = rig(None);
     let display = r.h.with(|ede| ede.socket_name.clone()).unwrap().to_string_lossy().into_owned();
     let runtime = std::env::var("XDG_RUNTIME_DIR").unwrap();
-    let run = |args: &[&str], channel: bool| {
+    let minted = r.h.ipc().mint(SessionId::new("exponential-sealed").unwrap(), vec![Capability::System, Capability::Ui], None).unwrap().token;
+    let tokens = tempfile::tempdir().unwrap();
+    let run = |args: &[&str], forged: Forged| {
         let mut command = Command::new(&r.bin);
         command.args(args).env("WAYLAND_DISPLAY", &display).env("XDG_RUNTIME_DIR", &runtime).env_remove("WAYLAND_SOCKET").env_remove("EDE_CONTROL_FD").env_remove("EDE_TOKEN_FD").stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
-        if channel {
-            let mut root = r.h.ipc();
-            let (fd, _) = root.open_channel_fd(Some(SessionId::new(prompt::PROMPT_SESSION).unwrap()), vec![], None).unwrap();
-            ede_protocol::process::hand_over(&mut command, Some(fd), Some(r.h.connect().into())).unwrap();
+        // Never the machine's polkitd, whatever the agent would do.
+        command.env("DBUS_SYSTEM_BUS_ADDRESS", "unix:path=/nonexistent");
+        match forged {
+            Forged::Nothing => {}
+            Forged::Channel => {
+                let mut root = r.h.ipc();
+                let (fd, _) = root.open_channel_fd(Some(SessionId::new(prompt::PROMPT_SESSION).unwrap()), vec![], None).unwrap();
+                ede_protocol::process::hand_over(&mut command, Some(fd), Some(r.h.connect().into())).unwrap();
+            }
+            Forged::Token(which) => {
+                let text = if which == "minted" { minted.as_str().to_string() } else { "garbage".to_string() };
+                let file = tokens.path().join(which);
+                std::fs::write(&file, text).unwrap();
+                command.stdin(std::fs::File::open(&file).unwrap()).env("EDE_TOKEN_FD", "0");
+                ede_protocol::process::hand_over(&mut command, None, Some(r.h.connect().into())).unwrap();
+            }
         }
         let out = command.output().unwrap();
         (out.status.code(), String::from_utf8_lossy(&out.stderr).into_owned(), out.stdout)
     };
-    for (args, channel) in [(&["consent"][..], false), (&["consent", "--title", "Allow?", "--body", "x"][..], false), (&["share"][..], false), (&["consent"][..], true), (&["share"][..], true), (&["polkit"][..], false), (&["lock"][..], false)] {
-        let (status, stderr, stdout) = run(args, channel);
+    let cases = [
+        (&["consent"][..], Forged::Nothing),
+        (&["consent", "--title", "Allow?", "--body", "x"][..], Forged::Nothing),
+        (&["share"][..], Forged::Nothing),
+        (&["consent"][..], Forged::Channel),
+        (&["share"][..], Forged::Channel),
+        (&["polkit"][..], Forged::Nothing),
+        (&["lock"][..], Forged::Nothing),
+        (&["polkit"][..], Forged::Channel),
+        (&["lock"][..], Forged::Channel),
+        (&["lock"][..], Forged::Token("garbage")),
+        (&["lock"][..], Forged::Token("minted")),
+    ];
+    for (args, forged) in cases {
+        let (status, stderr, stdout) = run(args, forged);
         let expected = if args.len() > 1 { Some(2) } else { Some(3) };
-        assert_eq!(status, expected, "{args:?} (a channel of its own: {channel}): {stderr}");
+        assert_eq!(status, expected, "{args:?} ({forged:?}): {stderr}");
         assert!(stdout.is_empty(), "{args:?} answered on stdout");
-        assert_eq!(layers(&r.h), 0, "{args:?} showed a prompt nobody asked for");
+        assert_eq!(layers(&r.h), 0, "{args:?} ({forged:?}) showed a prompt nobody asked for");
     }
 }
 
 /// The real consent through the shell's path: it shows sealed; nothing but
-/// the person reaches it. Keys before it is armed (#EDE-322: 700 ms after
-/// its first frame) answer nothing, even Tab and Enter; nothing is focused
+/// the person reaches it. Keys before it is armed (review K2: a quiet
+/// keyboard for a second once it is on screen) answer nothing, even Tab
+/// and Enter; nothing is focused
 /// when it appears, so Enter or Space alone answer nothing; an AT-SPI
 /// client of the person's user reads its tree but its `GrabFocus` on Allow
 /// moves nothing and `DoAction` presses nothing. The person's own Tab
@@ -536,7 +809,9 @@ fn the_consent_prompt_answers_only_the_persons_own_hand() {
         none_within(&answer, "an AT-SPI DoAction on Allow");
     }
     assert!(r.h.with(|ede| ede.sealed_prompt_up()));
-    // The person's own Tab: Don't allow first, then Allow.
+    // Review K2: the person's own Tab after a quiet keyboard (a second):
+    // Don't allow first, then Allow; Enter half a second after that Tab.
+    std::thread::sleep(Duration::from_millis(1200));
     tap(&r.h, KEY_TAB);
     std::thread::sleep(Duration::from_millis(300));
     picture(&r.h, "consent-tab-on-deny");
@@ -551,6 +826,7 @@ fn the_consent_prompt_answers_only_the_persons_own_hand() {
         let tree = a11y.probe(&["dump"]);
         assert!(nodes(&tree, "Allow").iter().any(|n| focused(n)), "the second Tab reaches Allow, and the tree says so: {tree}");
     }
+    std::thread::sleep(Duration::from_millis(600));
     tap(&r.h, KEY_ENTER);
     assert_eq!(answer.recv_timeout(Duration::from_secs(10)).expect("the person's Tab and Enter never answered"), true);
     wait("the prompt stayed after its answer", || layers(&r.h) == 0);
@@ -565,6 +841,30 @@ fn the_consent_prompt_answers_only_the_persons_own_hand() {
     click(&r.h, inside(bounds), last_button(&now, bounds));
     assert_eq!(answer.recv_timeout(Duration::from_secs(10)).expect("the person's click never answered"), true);
     wait("the prompt stayed after its answer", || layers(&r.h) == 0);
+
+    // Review K2's measured sequences: a typist's Tab, Tab, Enter (8 keys/s)
+    // and Shift or Ctrl Enter on Allow answer nothing; Shift+Tab
+    // from Allow, Enter declines at once.
+    let answer = ask_consent(&r.h);
+    settled(&r.h);
+    std::thread::sleep(Duration::from_millis(1200));
+    for key in [KEY_TAB, KEY_TAB, KEY_ENTER] {
+        tap(&r.h, key);
+        std::thread::sleep(Duration::from_millis(125));
+    }
+    none_within(&answer, "a typist's Tab, Tab, Enter");
+    for modifier in [KEY_LEFTSHIFT, KEY_LEFTCTRL] {
+        tap_with(&r.h, Some(modifier), KEY_ENTER);
+        none_within(&answer, "Shift or Ctrl Enter");
+    }
+    tap_with(&r.h, Some(KEY_LEFTSHIFT), KEY_TAB);
+    tap(&r.h, KEY_ENTER);
+    assert_eq!(answer.recv_timeout(Duration::from_secs(10)).expect("Enter on Don't allow never answered"), false);
+    wait("the prompt stayed after its answer", || layers(&r.h) == 0);
+    // Rule 4: that asker's next press prompt is refused for three seconds.
+    let mut root = r.h.ipc();
+    assert!(matches!(root.open_sealed_prompt(SealedPrompt::Consent), Err(Error::Failed(ref f)) if f.code == ErrorCode::Conflict), "busy after a no");
+    std::thread::sleep(ede_compositor::prompts::BUSY_AFTER_NO);
 
     // Escape.
     let answer = ask_consent(&r.h);

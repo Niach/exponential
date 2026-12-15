@@ -117,6 +117,10 @@ impl Ede {
         if self.is_locked() {
             return Err(fail(ErrorCode::Unavailable, "the session is locked"));
         }
+        // Review K2 rule 4: the approval is a press prompt.
+        if kind == PromptKind::Approve && self.prompts.is_busy(&crate::prompts::Asker::Secrets, std::time::Instant::now()) {
+            return Err(fail(ErrorCode::Conflict, "busy: the last approval was not answered yes"));
+        }
         let (asker, prompt) = UnixStream::pair().map_err(|e| fail(ErrorCode::Internal, &e.to_string()))?;
         // Review S7: an absolute path only, never `PATH`.
         let argv = match self.secret.argv.clone() {
@@ -179,8 +183,12 @@ impl Ede {
             return;
         }
         let Some(mut open) = self.secret.open.take() else { return };
-        if let Some(status) = open.child.as_mut().and_then(|c| c.try_wait().ok().flatten()) {
+        let status = open.child.as_mut().and_then(|c| c.try_wait().ok().flatten());
+        if let Some(status) = status {
             tracing::info!(%status, "the secret prompt ended");
+        }
+        if open.kind == PromptKind::Approve && !status.is_some_and(|s| s.success()) {
+            self.prompts.said_no(crate::prompts::Asker::Secrets, std::time::Instant::now());
         }
         open.child = None;
         let (client, grant) = (open.client.take(), open.grant.take());

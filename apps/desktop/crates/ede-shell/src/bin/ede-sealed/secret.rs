@@ -47,11 +47,12 @@
 //! says "1 of 3"); once shown, nothing the asker sends changes it (more
 //! bytes on the socket end the prompt unanswered).
 //!
-//! Exit codes: 0 answered (or the asker went away), 1 cancelled, 3 not
+//! Exit codes: 0 allowed (the password prompt: answered, or the asker went
+//! away), 1 declined, cancelled or unanswered (the asker went away), 3 not
 //! started by the compositor, 4 a request it must not show.
 
 use std::{
-    cell::Cell,
+    cell::{Cell, RefCell},
     os::unix::net::UnixStream,
     sync::{
         atomic::{AtomicBool, Ordering},
@@ -66,10 +67,11 @@ use ede_secrets::{
     policy::{shown_text, Change, Destination, DestinationKind, Operation, Readable, Scope, Setting, ShownItem},
     sealed::{self, AnswerChoice, PasswordFrame, Position, PromptAnswer, ShownConsumer, ShownPrompt, ShownSubject},
 };
-use gpui::App;
+use eui_gpui::view::SurfaceView;
+use gpui::{App, Entity};
 use serde_json::{json, Value};
 
-use super::{control, open, run_on, Act, SECRET, SECRET_PASSWORD};
+use super::{control, keys, open, run_on, Act, SECRET, SECRET_PASSWORD};
 
 thread_local! {
     static SHOWN: Cell<Option<Instant>> = const { Cell::new(None) };
@@ -77,10 +79,26 @@ thread_local! {
     static CLICKED: Cell<Option<Instant>> = const { Cell::new(None) };
     static FIRST_AT: Cell<Option<(f32, f32)>> = const { Cell::new(None) };
     static MOVED: Cell<bool> = const { Cell::new(false) };
-    /// #EDE-322: the person's own Tab moved the focus, once armed.
-    static TABBED: Cell<bool> = const { Cell::new(false) };
     /// #EDE-322: the person's Enter on the focus they moved, once armed.
     static KEYED: Cell<Option<Instant>> = const { Cell::new(None) };
+    /// #EDE-322 (review K2): the keyboard path's state ([`super::keys`]).
+    static GATE: RefCell<keys::Gate> = RefCell::new(keys::Gate::default());
+    /// The prompt's surface, for the keyboard path's focus moves.
+    static VIEW: RefCell<Option<Entity<SurfaceView>>> = const { RefCell::new(None) };
+}
+
+/// #EDE-322: the prompt's surface (the keyboard path moves its focus).
+pub fn set_view(view: Entity<SurfaceView>) {
+    VIEW.with(|v| *v.borrow_mut() = Some(view));
+}
+
+/// #EDE-322 (review K2): a key went up, or a modifier changed: the
+/// keyboard's quiet second restarts.
+pub fn note_key_up(key: Option<&str>) {
+    GATE.with(|g| match key {
+        Some(key) => g.borrow_mut().up(key, Instant::now()),
+        None => g.borrow_mut().event(Instant::now()),
+    });
 }
 
 /// How long a paste waits for the clipboard's owner.
@@ -99,7 +117,11 @@ pub const ARMED_AFTER: Duration = Duration::from_millis(700);
 /// frame callback), not when it is laid out.
 pub fn note_drawn(window: &mut gpui::Window) {
     if !ASKED.with(|a| a.replace(true)) {
-        window.on_next_frame(|_, _| SHOWN.with(|s| s.set(Some(Instant::now()))));
+        window.on_next_frame(|_, _| {
+            let now = Instant::now();
+            SHOWN.with(|s| s.set(Some(now)));
+            GATE.with(|g| g.borrow_mut().shown(now));
+        });
     }
 }
 
@@ -127,11 +149,28 @@ pub fn note_move(at: (f32, f32), inside: bool) {
     }
 }
 
-/// #EDE-322: is this prompt armed? Today: [`ARMED_AFTER`] has passed since
-/// it showed. The one place a reserved "arm" key would be required too, if
-/// that is decided; clicks and keys both wait for it.
+/// #EDE-322: is this prompt armed, for `hand`? The pointer: [`ARMED_AFTER`]
+/// has passed since it showed. The keyboard: it was quiet for
+/// [`keys::QUIET`] once the prompt showed ([`keys::Gate::armed`]). The one
+/// place a reserved "arm" key would be required too, if that is decided.
+pub fn armed_for(hand: Hand) -> bool {
+    let shown = SHOWN.with(Cell::get).is_some_and(|shown| shown.elapsed() >= ARMED_AFTER);
+    match hand {
+        Hand::Pointer => shown,
+        Hand::Keyboard => shown && GATE.with(|g| g.borrow_mut().armed(Instant::now())),
+    }
+}
+
+/// What answers a prompt.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Hand {
+    Pointer,
+    Keyboard,
+}
+
+/// The pointer's arming ([`armed_for`]).
 pub fn armed() -> bool {
-    SHOWN.with(Cell::get).is_some_and(|shown| shown.elapsed() >= ARMED_AFTER)
+    armed_for(Hand::Pointer)
 }
 
 /// Whether a click now is the person's: armed, moved, clicked after it.
@@ -194,7 +233,7 @@ pub fn run() {
         leave(3);
     }
     let taken = control::with(|c| c.take_secret_request(), || Err(ede_protocol::Error::Protocol("no channel".into())));
-    let (kind, fd) = match taken {
+    let (kind, fd, controllable) = match taken {
         Ok(taken) => taken,
         Err(e) => {
             eprintln!("exponential-sealed secret: the compositor did not start it for a secret prompt ({e}); nothing is shown");
@@ -206,28 +245,71 @@ pub fn run() {
     // #EDE-322: read by a screen reader, acted on by nothing on the bus.
     let app = gpui_platform::application();
     match kind {
-        PromptKind::Approve => approve(stream, app),
+        PromptKind::Approve => approve(stream, app, ede_protocol::prompt::warning_line(&controllable)),
         PromptKind::Password => password(stream, app),
     }
 }
 
 /// The prompt's keys. Escape sends `escape()`. A press-kind prompt
-/// (`press`: consent, the share chooser, the approval; #EDE-322): once
-/// [`armed`], the person's Tab and Shift+Tab move the focus (Deny before
-/// Allow) and their Enter presses the focused button; Space, and anything
-/// before that, reach nothing. A password prompt (`press` = false): Space
-/// is typed; Enter and Tab reach nothing.
+/// (`press`: consent, the share chooser, the approval; #EDE-322, review
+/// K2): [`keys::Gate`] decides every key: nothing until the keyboard was
+/// quiet for a second, then the person's Tab and Shift+Tab move the focus
+/// without wrapping (Shift+Tab from nothing onto the declining button),
+/// a fresh plain Enter half a second after the Tab that reached an
+/// allowing button presses it, Enter on the declining button declines;
+/// Space and every other key reach nothing. A password prompt (`press` =
+/// false): Space is typed; Enter and Tab reach nothing.
 pub fn guard_keys(cx: &mut App, acts: mpsc::Sender<Act>, escape: fn() -> Act, press: bool) {
-    cx.intercept_keystrokes(move |event, _, cx| match event.keystroke.key.as_str() {
-        "escape" => {
-            let _ = acts.send(escape());
-            cx.stop_propagation();
+    cx.intercept_keystrokes(move |event, window, cx| {
+        let key = event.keystroke.key.as_str();
+        if !press {
+            match key {
+                "escape" => {
+                    let _ = acts.send(escape());
+                    cx.stop_propagation();
+                }
+                "enter" | "tab" => cx.stop_propagation(),
+                _ => {}
+            }
+            return;
         }
-        "tab" if press && armed() => TABBED.with(|t| t.set(true)),
-        "enter" if press && armed() && TABBED.with(Cell::get) => KEYED.with(|k| k.set(Some(Instant::now()))),
-        "enter" | "tab" => cx.stop_propagation(),
-        "space" if press => cx.stop_propagation(),
-        _ => {}
+        let m = &event.keystroke.modifiers;
+        let mods = keys::Mods { shift: m.shift, other: m.control || m.alt || m.platform || m.function };
+        let view = VIEW.with(|v| v.borrow().clone());
+        let focused = view.as_ref().and_then(|v| v.read(cx).focused_id());
+        let focus = keys::Focus::of(focused.as_deref());
+        // The pointer's arming counts too: no key before it.
+        let verdict = if SHOWN.with(Cell::get).is_some() || key == "escape" { GATE.with(|g| g.borrow_mut().down(key, mods, focus, Instant::now())) } else {
+            GATE.with(|g| g.borrow_mut().event(Instant::now()));
+            keys::Verdict::Stop
+        };
+        match verdict {
+            keys::Verdict::Pass => {}
+            keys::Verdict::Allow => KEYED.with(|k| k.set(Some(Instant::now()))),
+            keys::Verdict::Decline => {
+                let _ = acts.send(escape());
+                cx.stop_propagation();
+            }
+            keys::Verdict::Stop => cx.stop_propagation(),
+            keys::Verdict::FocusDeclining => {
+                cx.stop_propagation();
+                if let Some(view) = view {
+                    view.update(cx, |v, cx| {
+                        for id in keys::DECLINING {
+                            if v.focus_id_by_key(id, window, cx).is_some() {
+                                break;
+                            }
+                        }
+                    });
+                }
+            }
+            keys::Verdict::Step { back } => {
+                cx.stop_propagation();
+                if let Some(view) = view {
+                    view.update(cx, |v, cx| v.focus_step_no_wrap(back, window, cx));
+                }
+            }
+        }
     })
     .detach();
 }
@@ -269,7 +351,7 @@ fn refused(why: sealed::Refusal) -> ! {
     leave(4);
 }
 
-fn approve(mut stream: UnixStream, app: gpui::Application) {
+fn approve(mut stream: UnixStream, app: gpui::Application, warning: String) {
     let (prompt, position) = ShownPrompt::from_frame(&request(&mut stream)).unwrap_or_else(|why| refused(why));
     let target = match &prompt.subject {
         ShownSubject::Use { destination: Destination::Fill { space, .. }, .. } => match control::with(|c| c.secret_fill_target(*space), || Err(ede_protocol::Error::Protocol("no channel".into()))) {
@@ -280,7 +362,9 @@ fn approve(mut stream: UnixStream, app: gpui::Application) {
         _ => None,
     };
     let offered = prompt.offered();
-    let data = approve_data(&prompt, position, target.as_ref());
+    let mut data = approve_data(&prompt, position, target.as_ref());
+    // Review K4: the line about a keyboard or mouse other programs control.
+    data["warning"] = Value::String(warning);
     // Review W2: a fill's answer names the window the prompt showed.
     let window = target.and_then(|t| t.window).map(|w| w.id);
     let gone = Arc::new(AtomicBool::new(false));
@@ -296,8 +380,9 @@ fn approve(mut stream: UnixStream, app: gpui::Application) {
         tracing::info!("a secret request shows");
         cx.spawn(async move |cx| loop {
             if gone.load(Ordering::SeqCst) {
-                // The asker stopped waiting: nobody to answer.
-                leave(0);
+                // The asker stopped waiting (its timeout): nobody to
+                // answer; #EDE-322 (K2 rule 4): an unanswered approval.
+                leave(1);
             }
             while let Ok(act) = acts.try_recv() {
                 let Act::Call { name, args } = act else { continue };
@@ -320,7 +405,9 @@ fn approve(mut stream: UnixStream, app: gpui::Application) {
                 }
                 let answer = PromptAnswer { ticket: prompt.ticket, digest: prompt.compute_digest(), choice, window: window.clone() };
                 let written = serde_json::to_vec(&answer).map_err(std::io::Error::other).and_then(|bytes| sealed::write_frame(&mut writer, &bytes));
-                leave(if written.is_ok() { 0 } else { 1 });
+                // #EDE-322 (K2 rule 4): a decline ends 1, so the compositor
+                // holds the asker's next approval back a moment.
+                leave(if written.is_ok() && !choice.declines() { 0 } else { 1 });
             }
             cx.background_executor().timer(Duration::from_millis(50)).await;
         })

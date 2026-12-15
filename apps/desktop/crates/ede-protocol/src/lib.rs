@@ -289,6 +289,15 @@ pub enum Request {
     /// principal or a space. [`ErrorCode::Unavailable`] = the compositor
     /// runs no services daemon (its units do: `services.sock`).
     OpenServices { capabilities: Vec<Capability> },
+    /// #EDE-316: which of the compositor's own helpers this connection is
+    /// (`{"helper": <name>, "pid": <its pid>}`). Only on the channel the
+    /// compositor started a helper with ([`ErrorCode::Forbidden`] on any
+    /// other): a helper that must not run under anyone else (the secret
+    /// manager) proves its parent is the compositor before it touches a file.
+    /// #EDE-322 (review K3): the lock client and the polkit agent prove it
+    /// before they draw; the lock started with its grant on stdin, on the
+    /// connection holding that grant from the lock client's own process.
+    HelperHello,
     /// #EDE-316: the compositor starts `exponential-sealed secret` as a
     /// sealed prompt of `kind` and answers with the asker's end of the
     /// prompt's socket pair, a descriptor (`SCM_RIGHTS`) that comes with
@@ -784,6 +793,8 @@ impl Request {
             Request::OpenWayland => None,
             // #EDE-172 (P13): what the connection holds, the arm checks.
             Request::OpenServices { .. } => None,
+            // #EDE-316: the helper's own channel only (the arm checks).
+            Request::HelperHello => None,
             // #EDE-316: by the connection, never by a capability (the arms check).
             Request::OpenSecretPrompt { .. } | Request::TakeSecretRequest | Request::SecretFillTarget { .. } => None,
             // #EDE-322: by the connection and its principal (the arms check).
@@ -817,7 +828,7 @@ impl Request {
             Request::WindowAction { .. } | Request::ListKeyboardLayouts | Request::SetKeyboardLayout { .. } => false,
             Request::Capture { .. } | Request::PickRegion { .. } | Request::Input { .. } | Request::PointerPosition | Request::HoldInput | Request::ReleaseInput => false,
             Request::ReloadConfig | Request::Lock | Request::Logout | Request::Unlock | Request::ListWorkspaces | Request::SwitchWorkspace { .. } | Request::MoveToWorkspace { .. } | Request::SetOutput { .. } => false,
-            Request::Subscribe | Request::MintGrant { .. } | Request::RevokeGrant { .. } | Request::OpenChannel { .. } | Request::OpenWayland | Request::OpenServices { .. } | Request::BindShortcuts { .. } | Request::UnbindShortcuts { .. } => false,
+            Request::Subscribe | Request::MintGrant { .. } | Request::RevokeGrant { .. } | Request::OpenChannel { .. } | Request::OpenWayland | Request::OpenServices { .. } | Request::HelperHello | Request::BindShortcuts { .. } | Request::UnbindShortcuts { .. } => false,
             Request::OpenSecretPrompt { .. } | Request::TakeSecretRequest | Request::SecretFillTarget { .. } => false,
             Request::OpenSealedPrompt { .. } | Request::TakeSealedRequest => false,
             Request::ClipboardSerial | Request::ClipboardSnapshot | Request::ClipboardSet { .. } | Request::ClipboardTaken { .. } | Request::ClipboardText | Request::LaunchToken => false,
@@ -843,7 +854,7 @@ impl Request {
             // The person's own hand on their own screen: never a space's.
             Request::PickRegion { .. } => false,
             Request::ReloadConfig | Request::Lock | Request::Logout | Request::Unlock | Request::MintGrant { .. } | Request::RevokeGrant { .. } | Request::LaunchToken => false,
-            Request::SpaceOfProcess { .. } | Request::SpaceReadiness | Request::OpenChannel { .. } | Request::OpenWayland | Request::OpenServices { .. } => false,
+            Request::SpaceOfProcess { .. } | Request::SpaceReadiness | Request::OpenChannel { .. } | Request::OpenWayland | Request::OpenServices { .. } | Request::HelperHello => false,
             Request::OpenSecretPrompt { .. } | Request::TakeSecretRequest | Request::SecretFillTarget { .. } => false,
             Request::OpenSealedPrompt { .. } | Request::TakeSealedRequest => false,
             // #EDE-266: the person's hand on a space, never the space's own.
@@ -1610,12 +1621,15 @@ impl Client {
 
     /// #EDE-316 ([`Request::TakeSecretRequest`]): on the prompt's own
     /// channel, which prompt it is and its end of the socket pair.
-    pub fn take_secret_request(&mut self) -> Result<(secret::PromptKind, OwnedFd), Error> {
+    /// #EDE-322 (review K4): with the kinds of device in use that other
+    /// programs of the person's can control (a press prompt warns).
+    pub fn take_secret_request(&mut self) -> Result<(secret::PromptKind, OwnedFd, Vec<prompt::Controllable>), Error> {
         self.fds.clear();
         let reply = self.call(Request::TakeSecretRequest)?;
         let kind = serde_json::from_value(reply["kind"].clone()).map_err(|e| Error::Protocol(e.to_string()))?;
+        let controllable = serde_json::from_value(reply["controllable"].clone()).unwrap_or_default();
         let fd = self.fds.pop_front().ok_or_else(|| Error::Protocol("take_secret_request answered without a descriptor".into()))?;
-        Ok((kind, fd))
+        Ok((kind, fd, controllable))
     }
 
     /// #EDE-322 ([`Request::OpenSealedPrompt`]): the asker's end of a
@@ -1629,12 +1643,15 @@ impl Client {
 
     /// #EDE-322 ([`Request::TakeSealedRequest`]): on the prompt's own
     /// channel, which prompt it is and its end of the socket pair.
-    pub fn take_sealed_request(&mut self) -> Result<(prompt::SealedPrompt, OwnedFd), Error> {
+    /// #EDE-322 (review K4): with the kinds of device in use that other
+    /// programs of the person's can control (the prompt warns).
+    pub fn take_sealed_request(&mut self) -> Result<(prompt::SealedPrompt, OwnedFd, Vec<prompt::Controllable>), Error> {
         self.fds.clear();
         let reply = self.call(Request::TakeSealedRequest)?;
         let prompt = serde_json::from_value(reply["prompt"].clone()).map_err(|e| Error::Protocol(e.to_string()))?;
+        let controllable = serde_json::from_value(reply["controllable"].clone()).unwrap_or_default();
         let fd = self.fds.pop_front().ok_or_else(|| Error::Protocol("take_sealed_request answered without a descriptor".into()))?;
-        Ok((prompt, fd))
+        Ok((prompt, fd, controllable))
     }
 
     /// #EDE-316 ([`Request::SecretFillTarget`]): on the prompt's own
@@ -1642,6 +1659,16 @@ impl Client {
     pub fn secret_fill_target(&mut self, space: u32) -> Result<secret::FillTarget, Error> {
         let reply = self.call(Request::SecretFillTarget { space })?;
         serde_json::from_value(reply).map_err(|e| Error::Protocol(e.to_string()))
+    }
+
+    /// #EDE-316 ([`Request::HelperHello`]): the helper this connection is
+    /// the channel of, and its pid, as the compositor that started it knows
+    /// them; [`ErrorCode::Forbidden`] on any other connection.
+    pub fn helper_hello(&mut self) -> Result<(String, u32), Error> {
+        let reply = self.call(Request::HelperHello)?;
+        let name = reply.get("helper").and_then(serde_json::Value::as_str).ok_or_else(|| Error::Protocol("helper_hello answered without a name".into()))?;
+        let pid = reply.get("pid").and_then(serde_json::Value::as_u64).and_then(|p| u32::try_from(p).ok()).ok_or_else(|| Error::Protocol("helper_hello answered without a pid".into()))?;
+        Ok((name.to_string(), pid))
     }
 
     /// [`Request::RevokeGrant`]: `grant` = a token, or a bound grant's id.
@@ -2536,6 +2563,7 @@ mod tests {
             (Request::OpenChannel { session_id: None, capabilities: vec![Capability::Space], expires_at: None }, false),
             (Request::OpenWayland, false),
             (Request::OpenServices { capabilities: vec![Capability::System] }, false),
+            (Request::HelperHello, false),
             (Request::OpenSecretPrompt { kind: secret::PromptKind::Approve }, false),
             (Request::TakeSecretRequest, false),
             (Request::OpenSealedPrompt { prompt: prompt::SealedPrompt::Consent }, false),
@@ -2547,7 +2575,7 @@ mod tests {
             assert_eq!(request.in_space(), *allowed, "{request:?}");
             seen.insert(listed(request));
         }
-        assert_eq!(seen.len(), 54, "one row per variant at least");
+        assert_eq!(seen.len(), 55, "one row per variant at least");
         // The new ops name `space`, or `system` where the person's side may ask.
         assert_eq!(Request::CreateSpace { width: 1, height: 1 }.capability(), Some(Capability::Space));
         assert_eq!(Request::Launch { argv: vec![], env: Default::default(), cwd: None }.capability(), Some(Capability::Space));
@@ -2615,6 +2643,7 @@ mod tests {
             Request::OpenChannel { .. } => "open_channel",
             Request::OpenWayland => "open_wayland",
             Request::OpenServices { .. } => "open_services",
+            Request::HelperHello => "helper_hello",
             Request::OpenSecretPrompt { .. } => "open_secret_prompt",
             Request::TakeSecretRequest => "take_secret_request",
             Request::OpenSealedPrompt { .. } => "open_sealed_prompt",
@@ -2759,6 +2788,7 @@ mod tests {
             (Request::RevokeGrant { token: token() }, serde_json::json!({"id": 1, "op": "revoke_grant", "token": "ab".repeat(32)})),
             (Request::OpenWayland, serde_json::json!({"id": 1, "op": "open_wayland"})),
             (Request::OpenServices { capabilities: vec![Capability::Ui, Capability::System] }, serde_json::json!({"id": 1, "op": "open_services", "capabilities": ["ui", "system"]})),
+            (Request::HelperHello, serde_json::json!({"id": 1, "op": "helper_hello"})),
         ] {
             let call = Call { id: 1, request };
             assert_eq!(serde_json::to_value(&call).unwrap(), json);
@@ -2885,6 +2915,7 @@ mod tests {
             Request::OpenChannel { session_id: None, capabilities: vec![], expires_at: None },
             Request::OpenWayland,
             Request::OpenServices { capabilities: vec![Capability::System] },
+            Request::HelperHello,
             Request::OpenSecretPrompt { kind: secret::PromptKind::Password },
             Request::TakeSecretRequest,
             Request::OpenSealedPrompt { prompt: prompt::SealedPrompt::Share },
@@ -2916,7 +2947,7 @@ mod tests {
             assert!(!request.anonymous(), "{request:?}");
             seen.insert(listed(request));
         }
-        assert_eq!(seen.len(), 54, "every op has a row");
+        assert_eq!(seen.len(), 55, "every op has a row");
     }
 
     /// #EDE-172: only a socket is taken as the inherited control connection.

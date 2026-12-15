@@ -224,6 +224,11 @@ pub struct Policy {
 #[serde(default, deny_unknown_fields)]
 pub struct InputPolicy {
     pub virtual_devices: Vec<String>,
+    /// Review K4: devices on a bus whose device file the person's user can
+    /// write (a udev `uaccess` rule) get no input through a press prompt,
+    /// as virtual ones (off by default: they only warn). Never the lock's
+    /// or polkit's.
+    pub writable_devices_as_virtual: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]

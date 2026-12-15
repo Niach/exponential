@@ -429,8 +429,18 @@ full-screen overlay with the keyboard to itself. A surface is protected
 (black in captures, never driven, no input method) only when it comes from
 a Wayland connection the compositor made for a process it started itself
 (#EDE-322); which executable runs gives nothing, and a copy started by hand
-(or under `LD_PRELOAD`) shows nothing and exits 3. While any of them is up
-the bindings path is refused. A screen reader reads every one (AccessKit's
+(or under `LD_PRELOAD`) shows nothing and exits 3; the lock client and the
+polkit agent ask the compositor first (`helper_hello`, answered only on
+the channel the compositor started them with, or for the lock started with
+its grant on stdin, on that grant from the lock client's own process) and
+draw nothing and exit 3 when it does not name them (review K3: a forged
+`WAYLAND_SOCKET`, `EDE_TOKEN_FD` or a self-minted grant's channel; the
+session stays locked and the compositor starts its own). While any of them
+is up the bindings path is refused, and the compositor's own key bindings
+(workspaces, Super+L, Alt+Tab, global shortcuts, a space's keys) run for
+no key of any keyboard: VT switching alone, as under the lock. A consent,
+a share chooser or a secret prompt open when the lock begins is closed,
+declined. A screen reader reads every one (AccessKit's
 tree on the session's accessibility bus: roles, labels, the focused field,
 never a password's text) but nothing on that bus acts on one: focus,
 press and set-value requests are dropped (`gpui-pre-linux`'s
@@ -438,10 +448,27 @@ press and set-value requests are dropped (`gpui-pre-linux`'s
 (the lock, polkit, the secret password prompt) works from the keyboard
 alone: type, Enter. A prompt answered by a press alone (consent, the share
 chooser, the secret approval) takes the person's click into the card, or
-their own keyboard: nothing is focused when it appears; once it is armed
-(700 ms after it showed) their Tab and Shift+Tab move the focus (Deny
-before Allow; the read-only tree says which button is focused) and Enter
-presses the focused button; Space never does, Escape refuses. Only the
+their own keyboard (review K2, one guard for the three, `keys.rs`):
+nothing is focused when it appears; the keyboard counts only after it was
+quiet for a second once the prompt showed (no press, release or repeat;
+any key restarts the second; a key held as it appeared never counts);
+then their Tab and Shift+Tab move the focus without wrapping (the
+declining button first, the widest choice last; Shift+Tab from nothing
+lands on the declining button; the read-only tree says which is focused),
+and a fresh plain Enter (or the keypad's, no modifier, no repeat) at least
+half a second after the Tab that reached an allowing button presses it;
+Enter on the declining button declines at once; Space never presses,
+Escape refuses. After a prompt ended without a yes (declined, timed out,
+closed) the same asker's next press prompt is refused for 3 s (busy). Each
+asker has at most four open; the compositor's own consent always has its
+place. The share chooser is raised by root, the portal the compositor
+started, or (helpers in units) the portal known by its process's file, the
+installed root-owned `xdg-desktop-portal-exponential`: never by the name a
+grant bears. Consent's and the chooser's texts pass the secret prompt's
+display rule (`shown_text`: U+2028, the bidi overrides and the other unsafe
+characters shown as codes; a title cut at 128 characters, a consent's body
+at 600); their buttons' labels are fixed; the header and the actions stay
+on screen while the rest scrolls. Only the
 person's hardware reaches it (never the accessibility bus, the bindings
 path or a virtual device, below): someone whose only keyboard is virtual
 still needs the pointer there. Every one starts with an allow-listed
@@ -566,9 +593,11 @@ log filter is fixed in code, and the lock and polkit write no crash dumps:
     (#EDE-322: who asks, the operation, the item's name, the destination;
     the password field as "password text" with no text), nothing on the
     accessibility bus acts on it. An allowing press counts only once the
-    prompt is armed (700 ms after it showed) and as the person's: their
-    click into the card after the pointer moved inside it once armed, or
-    (the approval) their Enter on a focus they moved with their own Tab. A
+    prompt is armed and as the person's: their click into the card after
+    the pointer moved inside it once armed (700 ms after it showed), or
+    (the approval) their Enter on a focus they moved with their own Tab,
+    under the keyboard rules above (a quiet second, half a second from
+    that Tab). A
     panic prints its place only, never its message; a paste waits 300 ms
     for the clipboard's owner.
 - **Virtual input devices and sealed prompts** (#EDE-323, udev backend,
@@ -588,7 +617,28 @@ log filter is fixed in code, and the lock and polkit write no crash dumps:
   `/dev/uinput` is user-writable (e.g. Steam's udev rule), a person whose
   pointer is a virtual device approves with the hardware pointer; one whose
   only keyboard is virtual (a remapper, an on-screen keyboard) needs the
-  pointer for consent, the chooser and approvals.
+  pointer for consent, the chooser and approvals. Bluetooth (BLE)
+  keyboards and mice arrive through `uhid` and are virtual too: they type
+  into the lock and polkit but answer no press prompt (the person clicks or
+  types with a wired or USB-receiver device, or uses the pointer).
+- **Devices other programs can control** (review K4): a keyboard or mouse
+  whose device file the person's user can open for writing (a udev rule's
+  `uaccess` tag, e.g. OpenRGB's `60-openrgb.rules` for RGB keyboards and
+  mice) can be driven by any of their programs. It is not blocked: the
+  compositor logs it once per device, `exponential-compositor doctor` lists
+  it and names the rule, and consent, the share chooser and the secret
+  approval show one plain line in their pinned footer while it is the
+  keyboard or mouse in use ("Other programs on this computer can control
+  this keyboard", "… this mouse"; a screen reader reads it). Root may make
+  such devices answer no press prompt (`[input] writable_devices_as_virtual
+  = true` in `/etc/exponential-desktop/control.toml`, off by default).
+  Neither the line nor the setting ever applies to the lock or polkit.
+- **What a screen reader reads on a secret prompt**: an accessibility
+  client of the person's user reads the kind of request, the agent
+  session's id, the item's and the vault's names, the field, the space,
+  the window's title and app id a fill types into, and a file's name; never
+  a value, a password, or anything about what is typed (the field is
+  "password text" with no text and no text events).
 - Not done: a keyring prompt of our own (gnome-keyring unlocks at login
   through PAM and keeps its own prompter), the accent-only theming.
 

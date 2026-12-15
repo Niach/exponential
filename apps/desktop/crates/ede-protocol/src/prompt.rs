@@ -72,6 +72,37 @@ pub fn write_json(w: &mut impl Write, value: &impl Serialize) -> std::io::Result
 /// The session name of the channel the compositor starts a prompt with.
 pub const PROMPT_SESSION: &str = "exponential-sealed-prompt";
 
+/// #EDE-322 (review K3): what `helper_hello` names the lock client the
+/// compositor started ([`crate::Request::HelperHello`]).
+pub const LOCK_HELPER: &str = "exponential-sealed-lock";
+
+/// What `helper_hello` names the polkit agent the compositor started (its
+/// helper's name).
+pub const POLKIT_HELPER: &str = "exponential-polkit-agent";
+
+/// #EDE-322 (review K4): a kind of input device in use whose device file
+/// the person's user can write: other programs of theirs can control it.
+/// A press prompt says so in one plain line ([`warning_line`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Controllable {
+    Keyboard,
+    Mouse,
+}
+
+/// The press prompts' warning for `kinds` (empty = none).
+pub fn warning_line(kinds: &[Controllable]) -> String {
+    let keyboard = kinds.contains(&Controllable::Keyboard);
+    let mouse = kinds.contains(&Controllable::Mouse);
+    let what = match (keyboard, mouse) {
+        (true, true) => "this keyboard and mouse",
+        (true, false) => "this keyboard",
+        (false, true) => "this mouse",
+        (false, false) => return String::new(),
+    };
+    format!("Other programs on this computer can control {what}")
+}
+
 /// Which prompt.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

@@ -20,6 +20,15 @@
 //! writing: there only root made it, so its name means something. Where
 //! the person can (e.g. a Steam udev rule's ACL), any process could take
 //! the name: the list is ignored and that is logged once.
+//!
+//! Review K4: a device on a bus whose device file the person's user can
+//! open for writing (a udev `uaccess` rule, e.g. OpenRGB's for keyboards
+//! and mice) is one any of their programs can drive. It is NOT blocked:
+//! the compositor logs it once per device, and a press prompt says so in
+//! one plain line while it is the keyboard or mouse in use
+//! ([`VirtualInput::controllable`]). Root's policy may treat such devices
+//! as virtual on press prompts (`[input] writable_devices_as_virtual =
+//! true`, off by default); never on a typed prompt (the lock, polkit).
 
 use std::collections::{HashMap, HashSet};
 
@@ -47,6 +56,9 @@ pub struct Device {
     pub name: String,
     /// Root's policy names it and the person cannot make devices.
     pub trusted: bool,
+    /// Review K4: a device on a bus the person's user can write, treated
+    /// as virtual on press prompts alone (root's policy asked for it).
+    pub hardware: bool,
     keys: HashSet<u32>,
     buttons: HashSet<u32>,
 }
@@ -62,6 +74,7 @@ impl Device {
         let pass = match (prompt, event) {
             (None, _) => true,
             _ if self.trusted => true,
+            (Some(Prompt::Typed), _) if self.hardware => true,
             (Some(Prompt::Typed), Class::Key { .. }) => true,
             // The release of what was down before.
             (Some(_), Class::Key { code, pressed: false }) => self.keys.contains(&code),
@@ -96,6 +109,25 @@ pub struct VirtualInput {
     /// The policy names a device but the person can write `/dev/uinput`:
     /// said once.
     pub said_ignored: bool,
+    /// Review K4: devices on a bus the person's user can write, by sysname:
+    /// what they are.
+    pub writable: HashMap<String, Controllable>,
+    /// Their names, logged once each.
+    said_writable: HashSet<String>,
+    /// The keyboard and the pointing device last used (sysnames).
+    last_keyboard: Option<String>,
+    last_pointer: Option<String>,
+}
+
+pub use ede_protocol::prompt::Controllable;
+
+/// Whether this process (the person's compositor) may open `devnode` for
+/// writing: then any process of the person's may.
+pub fn person_can_write(devnode: &std::path::Path) -> bool {
+    use std::os::unix::ffi::OsStrExt;
+    let Ok(path) = std::ffi::CString::new(devnode.as_os_str().as_bytes()) else { return false };
+    // Safety: a NUL-terminated path; access(2) reads nothing else.
+    unsafe { libc::access(path.as_ptr(), libc::W_OK) == 0 }
 }
 
 /// Whether this process (the person's compositor) may open `/dev/uinput`
@@ -122,6 +154,44 @@ impl VirtualInput {
 
     pub fn removed(&mut self, sysname: &str) {
         self.devices.remove(sysname);
+        self.writable.remove(sysname);
+    }
+
+    /// Review K4: a device on a bus appeared that the person's user can
+    /// write (`kinds`: what it is). Logged once per device; with
+    /// `as_virtual` (root's policy) it gets no input through a press prompt.
+    pub fn added_writable(&mut self, sysname: &str, name: &str, devnode: &str, kinds: &[Controllable], as_virtual: bool) {
+        let Some(kind) = kinds.first().copied() else { return };
+        if self.said_writable.insert(name.to_string()) {
+            tracing::warn!(device = name, devnode, as_virtual, "other programs of the person's can control this input device: its device file is writable by the person's user (a udev uaccess rule)");
+        }
+        // What it was used as decides the warning ([`Self::controllable`]).
+        self.writable.insert(sysname.to_string(), kind);
+        if as_virtual {
+            self.devices.insert(sysname.to_string(), Device { name: name.to_string(), hardware: true, ..Device::default() });
+        }
+    }
+
+    /// Device `sysname` was used as a keyboard (`keyboard`) or a pointer.
+    pub fn used(&mut self, sysname: &str, keyboard: bool) {
+        let last = if keyboard { &mut self.last_keyboard } else { &mut self.last_pointer };
+        if last.as_deref() != Some(sysname) {
+            *last = Some(sysname.to_string());
+        }
+    }
+
+    /// What of the keyboard and the pointer in use other programs of the
+    /// person's can control (a press prompt's warning).
+    pub fn controllable(&self) -> Vec<Controllable> {
+        let mut out = Vec::new();
+        let writable = |s: &Option<String>| s.as_ref().is_some_and(|s| self.writable.contains_key(s));
+        if writable(&self.last_keyboard) {
+            out.push(Controllable::Keyboard);
+        }
+        if writable(&self.last_pointer) {
+            out.push(Controllable::Mouse);
+        }
+        out
     }
 
     /// Whether `event` of device `sysname` reaches the desk: a device that
@@ -195,6 +265,33 @@ mod tests {
         assert!(d.admits(Some(Prompt::Typed), key(A, true)));
         assert!(!d.admits(Some(Prompt::Press), key(A, true)), "no repeat press");
         assert!(d.admits(Some(Prompt::Press), key(A, false)));
+    }
+
+    /// Review K4: a writable device on a bus is not blocked by default; the
+    /// warning names what of it is in use; with root's setting it is
+    /// treated as virtual on press prompts alone, never on a typed one.
+    #[test]
+    fn a_writable_device_warns_and_is_blocked_only_on_press_prompts_when_root_says() {
+        let mut v = VirtualInput::default();
+        v.added_writable("event4", "Keychron K2", "/dev/input/event4", &[Controllable::Keyboard], false);
+        v.added_writable("event5", "Logitech mouse", "/dev/input/event5", &[Controllable::Mouse], false);
+        assert!(v.controllable().is_empty(), "nothing in use yet");
+        v.used("event4", true);
+        assert_eq!(v.controllable(), [Controllable::Keyboard]);
+        v.used("event5", false);
+        assert_eq!(v.controllable(), [Controllable::Keyboard, Controllable::Mouse]);
+        v.used("event2", true);
+        assert_eq!(v.controllable(), [Controllable::Mouse], "another keyboard in use");
+        assert!(v.admits("event4", Some(Prompt::Press), key(ENTER, true)), "not blocked by default");
+        v.added_writable("event6", "Keychron K2", "/dev/input/event6", &[Controllable::Keyboard, Controllable::Mouse], true);
+        assert!(!v.admits("event6", Some(Prompt::Press), key(ENTER, true)), "root's setting: virtual on a press prompt");
+        assert!(!v.admits("event6", Some(Prompt::Press), button(LEFT, true)));
+        assert!(v.admits("event6", Some(Prompt::Typed), key(A, true)), "never on the lock or polkit");
+        assert!(v.admits("event6", Some(Prompt::Typed), button(LEFT, true)));
+        assert!(v.admits("event6", None, button(LEFT, true)));
+        v.removed("event4");
+        v.used("event4", true);
+        assert!(!v.controllable().contains(&Controllable::Keyboard), "gone");
     }
 
     #[test]

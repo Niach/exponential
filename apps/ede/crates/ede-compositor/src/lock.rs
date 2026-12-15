@@ -159,6 +159,10 @@ impl Ede {
     }
 
     pub(crate) fn enter_lock(&mut self) {
+        // Review hardening: a consent, a share chooser or a secret prompt
+        // open as the lock begins is closed, declined (its asker reads no
+        // answer); none comes back over the lock.
+        self.close_prompts_for_lock();
         let serial = SERIAL_COUNTER.next_serial();
         let pointer = self.desk.seat.get_pointer().unwrap();
         // A drag in progress ends; nothing behind the lock keeps input.

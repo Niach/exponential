@@ -7,8 +7,10 @@
 //! - **Who asks.** `open_sealed_prompt` ([`Ede::open_sealed_prompt`]):
 //!   consent for a root principal holding the shell's grant (the shell's
 //!   `shell_edit`); the share chooser for the portal the compositor started
-//!   (its helper grant), the portal its unit started (`ede-portal`, while
-//!   the compositor starts no helpers) and root. The compositor's own
+//!   (its helper grant), the portal its unit started (while the compositor
+//!   starts no helpers: known by its connection's PEER, the installed
+//!   root-owned portal binary, never by the name a grant bears; review K1)
+//!   and root. The compositor's own
 //!   consent (the root token's gate, [`crate::consent`]) asks through
 //!   [`Ede::start_sealed_prompt`] directly. A computer-use principal, a
 //!   space, any other grant: `forbidden`.
@@ -20,12 +22,18 @@
 //!   end with the reply, the prompt's end once to `take_sealed_request` on
 //!   the prompt's own channel ([`Ede::take_sealed_request`]). A copy of the
 //!   binary started any other way gets `forbidden` there and shows nothing.
-//! - A few at a time ([`MAX_OPEN`]), none opened by an asker while the
-//!   session is locked.
+//! - A few at a time per asker ([`MAX_OPEN`], review K1: one asker's flood
+//!   never takes the compositor's own consent's place), none opened by an
+//!   asker while the session is locked.
+//! - Review K2 rule 4: after a press prompt of an asker's ended without a
+//!   yes (declined, timed out, closed), that asker's next press prompt is
+//!   refused for [`BUSY_AFTER_NO`] (`conflict`, busy): a re-raise flood
+//!   never puts a fresh button under a typing person's Enter.
 
 use std::{
     os::{fd::OwnedFd, unix::net::UnixStream},
     process::Child,
+    time::{Duration, Instant},
 };
 
 use ede_protocol::{
@@ -40,8 +48,25 @@ use crate::{
     state::{ClientState, Ede},
 };
 
-/// The prompts open at once, at most (an asker's flood waits).
+/// The prompts open at once per asker, at most (an asker's flood waits;
+/// the compositor's own consent is an asker of its own, so its place is
+/// always kept).
 pub const MAX_OPEN: usize = 4;
+
+/// Review K2 rule 4: how long an asker's next press prompt is refused
+/// after its last one ended without a yes.
+pub const BUSY_AFTER_NO: Duration = Duration::from_secs(3);
+
+/// Who raised a prompt, for [`MAX_OPEN`] and [`BUSY_AFTER_NO`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Asker {
+    /// The compositor's own consent, for the program at its gate.
+    Consent(crate::consent::Key),
+    /// An allowed asker's grant (root, the portal).
+    Grant(Token),
+    /// The secrets service the compositor runs (its approval).
+    Secrets,
+}
 
 /// The portal's helper name ([`crate::helpers::session_specs`]).
 pub const PORTAL: &str = "xdg-desktop-portal-exponential";
@@ -61,6 +86,7 @@ pub struct Started {
 #[derive(Debug)]
 pub struct OpenPrompt {
     pub prompt: SealedPrompt,
+    pub asker: Asker,
     pub child: Option<Child>,
     pub conn: u64,
     grant: Option<Token>,
@@ -85,6 +111,23 @@ pub struct Prompts {
     /// A test's `exponential-sealed` instead of the installed one (the
     /// mode is appended); only code inside this process sets it.
     pub binary: Option<String>,
+    /// Review K2 rule 4: askers whose last press prompt ended without a
+    /// yes, until when their next is refused.
+    pub busy: Vec<(Asker, Instant)>,
+}
+
+impl Prompts {
+    /// `asker`'s next press prompt is refused now (rule 4).
+    pub fn is_busy(&mut self, asker: &Asker, now: Instant) -> bool {
+        self.busy.retain(|(_, until)| *until > now);
+        self.busy.iter().any(|(a, _)| a == asker)
+    }
+
+    /// `asker`'s press prompt ended without a yes at `now`.
+    pub fn said_no(&mut self, asker: Asker, now: Instant) {
+        self.busy.retain(|(a, _)| *a != asker);
+        self.busy.push((asker, now + BUSY_AFTER_NO));
+    }
 }
 
 fn fail(code: ErrorCode, message: &str) -> Failure {
@@ -135,45 +178,54 @@ impl Ede {
         self.ipc_end_channel(conn, grant);
     }
 
-    /// Connection `conn`, holding `grant` as `principal`, may raise `prompt`.
-    pub fn may_raise(&self, prompt: SealedPrompt, principal: Principal, grant: &ede_protocol::Grant) -> bool {
+    /// Connection `conn`, holding `grant` as `principal` from `peer` (a
+    /// socket connection's process; `None` on a channel), may raise
+    /// `prompt`. Review K1: no grant's NAME counts: `ede-portal` is any
+    /// child a root holder opens a channel for.
+    pub fn may_raise(&self, prompt: SealedPrompt, principal: Principal, grant: &ede_protocol::Grant, peer: Option<&crate::peer::Peer>) -> bool {
+        // The root grant is the one grant bearing the shell's session name
+        // (`mint_refused` refuses that name to every mint and channel).
         let root = principal == Principal::Root && grant.session_id.as_str() == crate::ipc::ROOT_SESSION;
         match prompt {
             SealedPrompt::Consent => root,
             SealedPrompt::Share => {
                 let portal = self.helpers.running.iter().any(|r| r.spec.name == PORTAL && r.child.is_some() && r.grant.as_ref() == Some(&grant.token));
-                // The portal its unit started mints `ede-portal` from the
-                // root token (only while the compositor starts no helpers).
-                root || portal || (!self.helpers.on && grant.session_id.as_str() == "ede-portal")
+                // The portal its unit started (only while the compositor
+                // starts no helpers): by the file its process runs.
+                let unit_portal = !self.helpers.on && peer.is_some_and(|peer| self.installed.is(peer, crate::peer::PORTAL));
+                root || portal || unit_portal
             }
         }
     }
 
     /// `open_sealed_prompt` from an asker allowed to ([`Ede::may_raise`],
-    /// checked by the caller): the asker's end.
-    pub fn open_sealed_prompt(&mut self, prompt: SealedPrompt) -> Result<OwnedFd, Failure> {
+    /// checked by the caller), holding `grant`: the asker's end.
+    pub fn open_sealed_prompt(&mut self, prompt: SealedPrompt, grant: &Token) -> Result<OwnedFd, Failure> {
         if self.is_locked() {
             return Err(fail(ErrorCode::Unavailable, "the session is locked"));
         }
-        self.start_sealed_prompt(prompt)
+        self.start_sealed_prompt(prompt, Asker::Grant(grant.clone()))
     }
 
-    /// Starts `exponential-sealed <prompt>` for an asker: the asker's end
+    /// Starts `exponential-sealed <prompt>` for `asker`: the asker's end
     /// of its socket pair. The compositor's own consent asks here too.
-    pub(crate) fn start_sealed_prompt(&mut self, prompt: SealedPrompt) -> Result<OwnedFd, Failure> {
+    pub fn start_sealed_prompt(&mut self, prompt: SealedPrompt, asker: Asker) -> Result<OwnedFd, Failure> {
         self.sealed_prompts_tick();
-        if self.prompts.open.len() >= MAX_OPEN {
+        if self.prompts.is_busy(&asker, Instant::now()) {
+            return Err(fail(ErrorCode::Conflict, "busy: the last prompt was not answered yes"));
+        }
+        if self.prompts.open.iter().filter(|o| o.asker == asker).count() >= MAX_OPEN {
             return Err(fail(ErrorCode::Conflict, "too many sealed prompts are open"));
         }
-        let (asker, theirs) = UnixStream::pair().map_err(|e| fail(ErrorCode::Internal, &e.to_string()))?;
+        let (ours, theirs) = UnixStream::pair().map_err(|e| fail(ErrorCode::Internal, &e.to_string()))?;
         // Review S7: an absolute path only, never `PATH`.
         let Some(binary) = self.prompts.binary.clone().or_else(crate::sealed::sealed_binary) else {
             return Err(fail(ErrorCode::Unavailable, "no sealed prompt is installed next to the compositor or in /usr/bin"));
         };
         let started = self.spawn_sealed_prompt(PROMPT_SESSION, &[binary, prompt.mode().into()])?;
         tracing::info!(pid = started.child.id(), ?prompt, "a sealed prompt asks the person");
-        self.prompts.open.push(OpenPrompt { prompt, child: Some(started.child), conn: started.conn, grant: started.grant, request: Some(theirs.into()), client: Some(started.client) });
-        Ok(asker.into())
+        self.prompts.open.push(OpenPrompt { prompt, asker, child: Some(started.child), conn: started.conn, grant: started.grant, request: Some(theirs.into()), client: Some(started.client) });
+        Ok(ours.into())
     }
 
     /// `take_sealed_request` on connection `conn`: the prompt's end, once,
@@ -198,13 +250,41 @@ impl Ede {
                 continue;
             }
             let mut open = self.prompts.open.remove(i);
-            if let Some(status) = open.child.as_mut().and_then(|c| c.try_wait().ok().flatten()) {
+            let status = open.child.as_mut().and_then(|c| c.try_wait().ok().flatten());
+            if let Some(status) = status {
                 tracing::info!(%status, prompt = ?open.prompt, "a sealed prompt ended");
+            }
+            // Rule 4: both are press prompts; anything but a yes (exit 0).
+            if !status.is_some_and(|s| s.success()) {
+                self.prompts.said_no(open.asker.clone(), Instant::now());
             }
             open.child = None;
             let (client, grant) = (open.client.take(), open.grant.take());
             self.end_sealed_prompt(open.conn, grant.as_ref(), client);
         }
+    }
+
+    /// The lock begins: every consent and share chooser and the secret
+    /// prompt end, declined (the asker's end reads no answer).
+    pub(crate) fn close_prompts_for_lock(&mut self) {
+        let mut closed = 0;
+        for open in &mut self.prompts.open {
+            if let Some(child) = open.child.as_mut() {
+                let _ = child.kill();
+                let _ = child.wait();
+                closed += 1;
+            }
+        }
+        if let Some(child) = self.secret.open.as_mut().and_then(|o| o.child.as_mut()) {
+            let _ = child.kill();
+            let _ = child.wait();
+            closed += 1;
+        }
+        if closed > 0 {
+            tracing::info!(closed, "the lock began: the sealed prompts that were open are declined");
+        }
+        self.sealed_prompts_tick();
+        self.secret_prompt_tick();
     }
 
     /// #EDE-323: the sealed prompt that is up, by what answers it: a press
