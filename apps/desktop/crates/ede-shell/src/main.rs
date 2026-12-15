@@ -5478,12 +5478,16 @@ mod toast_presses {
 /// itself changes).
 #[cfg(test)]
 mod diagnostics {
-    fn starts_diagnostics(bin: &str, source: &str, components: &[&str]) {
+    /// `lead` = the statements `main` starts with: the crash monitor's
+    /// dispatch first, or (a binary with modes) right after reading the
+    /// mode, guarded as the binary says.
+    fn starts_diagnostics(bin: &str, source: &str, lead: &[&str], components: &[&str]) {
         // The body of `main` alone (this test's own text is in the file too).
         let main = &source[source.find("\nfn main(").expect("a main") + 1..];
         let main = &main[..main.find("\n}\n").expect("the end of main")];
-        let first = main.lines().skip(1).map(str::trim).find(|l| !l.is_empty() && !l.starts_with("//"));
-        assert_eq!(first, Some("ede_observability::run_crash_monitor_if_requested();"), "{bin}: the crash monitor's dispatch comes first");
+        let first: Vec<&str> = main.lines().skip(1).map(str::trim).filter(|l| !l.is_empty() && !l.starts_with("//")).take(lead.len()).collect();
+        assert_eq!(first, lead, "{bin}: the crash monitor's dispatch comes first");
+        assert_eq!(main.matches("run_crash_monitor_if_requested").count(), 1, "{bin}: one dispatch");
         assert!(main.contains("ede_observability::init_with(") && main.contains("ede_observability::watch_native_crashes("), "{bin} starts diagnostics");
         assert!(main.contains("ede_observability::Output::Stderr, ede_observability::Trail::Places)"), "{bin}: stdout is a protocol, and no line's text leaves the machine");
         assert!(!source.contains(&["tracing_subscriber", "::fmt()"].concat()), "{bin}: a second subscriber panics");
@@ -5494,8 +5498,21 @@ mod diagnostics {
 
     #[test]
     fn the_shell_and_the_sealed_surfaces_start_diagnostics() {
-        starts_diagnostics("exponential-shell", include_str!("main.rs"), &["shell"]);
-        starts_diagnostics("exponential-sealed", include_str!("bin/ede-sealed/main.rs"), &["sealed-lock", "sealed-polkit", "sealed-consent", "sealed-share"]);
+        starts_diagnostics("exponential-shell", include_str!("main.rs"), &["ede_observability::run_crash_monitor_if_requested();"], &["shell"]);
+        // #EDE-316 (S8), #EDE-322: the mode first; a secret prompt never
+        // reaches the crash monitor's dispatch, and the password prompts
+        // (secret, lock, polkit) never start the reporting diagnostics.
+        let sealed = include_str!("bin/ede-sealed/main.rs");
+        starts_diagnostics(
+            "exponential-sealed",
+            sealed,
+            &["let args: Vec<String> = std::env::args().skip(1).collect();", "if args.first().map(String::as_str) != Some(\"secret\") {", "ede_observability::run_crash_monitor_if_requested();", "}"],
+            &["sealed-lock", "sealed-polkit", "sealed-consent", "sealed-share"],
+        );
+        let reporting = sealed.find("ede_observability::init_with(").expect("consent and share report");
+        let gate = sealed.find("let _diagnostics = if matches!(mode, \"secret\" | \"lock\" | \"polkit\") {").expect("the password prompts' gate");
+        let quiet = sealed[gate..reporting].trim_start_matches(|c| c != '{');
+        assert!(gate < reporting && quiet.contains("secret::init_log();") && quiet.contains("None") && quiet.contains("} else {"), "exponential-sealed: secret, lock and polkit log locally and report nothing");
     }
 
     /// #ERR-32: a release build of both binaries keeps the `log` lines of
