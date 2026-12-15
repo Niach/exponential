@@ -519,6 +519,8 @@ export const MPL_SOURCE_URLS: Record<string, string> = {
   [`uniffi*`]: `https://github.com/mozilla/uniffi-rs`,
   // #FEED-323: the desktop's inline AudioPlayer decoder (symphonia, symphonia-* crates).
   [`symphonia*`]: `https://github.com/pdeljanov/Symphonia`,
+  // #EXP-2784: rhai's small-string type (the provider runtime's scripts).
+  smartstring: `https://github.com/bodil/smartstring`,
   // npm (web)
   [`lightningcss*`]: `https://github.com/parcel-bundler/lightningcss`,
   // npm (site)

@@ -2,7 +2,7 @@
 // failed jobs once on the same head, and the checks that pass on that retry
 // count in the flake registry (`ci_flakes`).
 
-import { and, eq, inArray, sql } from "drizzle-orm"
+import { and, eq, inArray, isNull, sql } from "drizzle-orm"
 import { db } from "@/db/connection"
 import { ciFlakes, ciRuns, commitChecks } from "@/db/schema"
 
@@ -32,13 +32,60 @@ export async function retryFailedAt(repositoryId: string, sha: string, names: re
       console.warn(`[merge-train] the retry of CI run ${run.id} at ${sha} did not start`, err)
     }
   }
-  if (started > 0 && names.length > 0) {
-    await db
-      .update(commitChecks)
-      .set({ status: `queued`, conclusion: null, completedAt: null, updatedAt: new Date() })
-      .where(and(eq(commitChecks.repositoryId, repositoryId), eq(commitChecks.sha, sha), inArray(commitChecks.name, [...names])))
-  }
+  if (started > 0) await requeueChecks(repositoryId, sha, names)
   return started
+}
+
+/** #EXP-2787: the retry of runs this server keeps no `ci_runs` row of (a
+ *  bridged train's GitHub mirror): `start` asks the forge, then `names`
+ *  read as queued again. → how many runs re-ran. */
+export async function retryForgeRunsAt(repositoryId: string, sha: string, names: readonly string[], start: () => Promise<number>): Promise<number> {
+  const started = await start().catch((err) => {
+    console.warn(`[merge-train] the forge's retry at ${sha} did not start`, err)
+    return 0
+  })
+  if (started > 0) await requeueChecks(repositoryId, sha, names)
+  return started
+}
+
+async function requeueChecks(repositoryId: string, sha: string, names: readonly string[]): Promise<void> {
+  if (names.length === 0) return
+  await db
+    .update(commitChecks)
+    .set({ status: `queued`, conclusion: null, completedAt: null, updatedAt: new Date() })
+    .where(and(eq(commitChecks.repositoryId, repositoryId), eq(commitChecks.sha, sha), inArray(commitChecks.name, [...names])))
+}
+
+/** #EXP-2787 (`pipeline.failFast`): stop what still runs at `sha` once the
+ *  run is red: our CI's runs here (GitHub rows through GitHub), plus the
+ *  forge's own (`cancel`, e.g. a bridged mirror's). Best effort. */
+export async function cancelRunningAt(repositoryId: string, sha: string, cancel: (() => Promise<number>) | null): Promise<number> {
+  const runs = await db
+    .select()
+    .from(ciRuns)
+    .where(and(eq(ciRuns.repositoryId, repositoryId), eq(ciRuns.sha, sha), isNull(ciRuns.completedAt)))
+  let asked = 0
+  for (const run of runs) {
+    try {
+      if (run.provider === `github`) {
+        // The forge's own cancel covers these when it has one.
+        if (cancel) continue
+        const { cancelGithubRun } = await import(`@/lib/ci/github-runs`)
+        await cancelGithubRun(run)
+      } else {
+        const { cancelRun } = await import(`@/lib/ci/runs`)
+        await cancelRun(run.id)
+      }
+      asked++
+    } catch (err) {
+      console.warn(`[merge-train] the cancel of CI run ${run.id} at ${sha} did not go through`, err)
+    }
+  }
+  if (cancel) asked += await cancel().catch((err) => {
+    console.warn(`[merge-train] the forge's cancel at ${sha} did not go through`, err)
+    return 0
+  })
+  return asked
 }
 
 /** One flake per check name that passed on the retry. */

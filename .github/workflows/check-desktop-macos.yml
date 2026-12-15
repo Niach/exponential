@@ -18,6 +18,7 @@ on:
       - ".github/workflows/check-desktop-macos.yml"
       - ".github/actions/cargo-fetch/**"
       - "apps/desktop/**"
+      - "samples/providers/**"
 
 permissions:
   contents: read

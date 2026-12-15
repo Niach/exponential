@@ -1,0 +1,644 @@
+!(x: bool) -> bool
+!=(array1: &mut array, array2: array) -> Result<bool, Box<EvalAltResult>>
+!=(map1: &mut map, map2: map) -> Result<bool, Box<EvalAltResult>>
+!=(x: i128, y: i128) -> bool
+!=(x: i16, y: i16) -> bool
+!=(x: i32, y: i32) -> bool
+!=(x: i8, y: i8) -> bool
+!=(x: u128, y: u128) -> bool
+!=(x: u16, y: u16) -> bool
+!=(x: u32, y: u32) -> bool
+!=(x: u64, y: u64) -> bool
+!=(x: u8, y: u8) -> bool
+%(x: i128, y: i128) -> Result<i128, Box<EvalAltResult>>
+%(x: i16, y: i16) -> Result<i16, Box<EvalAltResult>>
+%(x: i32, y: i32) -> Result<i32, Box<EvalAltResult>>
+%(x: i8, y: i8) -> Result<i8, Box<EvalAltResult>>
+%(x: u128, y: u128) -> Result<u128, Box<EvalAltResult>>
+%(x: u16, y: u16) -> Result<u16, Box<EvalAltResult>>
+%(x: u32, y: u32) -> Result<u32, Box<EvalAltResult>>
+%(x: u64, y: u64) -> Result<u64, Box<EvalAltResult>>
+%(x: u8, y: u8) -> Result<u8, Box<EvalAltResult>>
+&(x: i128, y: i128) -> i128
+&(x: i16, y: i16) -> i16
+&(x: i32, y: i32) -> i32
+&(x: i8, y: i8) -> i8
+&(x: u128, y: u128) -> u128
+&(x: u16, y: u16) -> u16
+&(x: u32, y: u32) -> u32
+&(x: u64, y: u64) -> u64
+&(x: u8, y: u8) -> u8
+*(x: i128, y: i128) -> Result<i128, Box<EvalAltResult>>
+*(x: i16, y: i16) -> Result<i16, Box<EvalAltResult>>
+*(x: i32, y: i32) -> Result<i32, Box<EvalAltResult>>
+*(x: i8, y: i8) -> Result<i8, Box<EvalAltResult>>
+*(x: u128, y: u128) -> Result<u128, Box<EvalAltResult>>
+*(x: u16, y: u16) -> Result<u16, Box<EvalAltResult>>
+*(x: u32, y: u32) -> Result<u32, Box<EvalAltResult>>
+*(x: u64, y: u64) -> Result<u64, Box<EvalAltResult>>
+*(x: u8, y: u8) -> Result<u8, Box<EvalAltResult>>
+**(x: i128, y: i64) -> Result<i128, Box<EvalAltResult>>
+**(x: i16, y: i64) -> Result<i16, Box<EvalAltResult>>
+**(x: i32, y: i64) -> Result<i32, Box<EvalAltResult>>
+**(x: i8, y: i64) -> Result<i8, Box<EvalAltResult>>
+**(x: u128, y: i64) -> Result<u128, Box<EvalAltResult>>
+**(x: u16, y: i64) -> Result<u16, Box<EvalAltResult>>
+**(x: u32, y: i64) -> Result<u32, Box<EvalAltResult>>
+**(x: u64, y: i64) -> Result<u64, Box<EvalAltResult>>
+**(x: u8, y: i64) -> Result<u8, Box<EvalAltResult>>
++(array1: array, array2: array) -> Array
++(character: char, string: string) -> ImmutableString
++(item: &mut Dynamic, string: string) -> ImmutableString
++(item: (), string: string) -> ImmutableString
++(map1: map, map2: map) -> Map
++(string1: string, string2: string) -> ImmutableString
++(string: &mut string, mut item: Dynamic) -> ImmutableString
++(string: string, character: char) -> ImmutableString
++(string: string, item: ()) -> ImmutableString
++(string: string, utf8: blob) -> ImmutableString
++(utf8: blob, string: string) -> ImmutableString
++(x: i128) -> i128
++(x: i128, y: i128) -> Result<i128, Box<EvalAltResult>>
++(x: i16) -> i16
++(x: i16, y: i16) -> Result<i16, Box<EvalAltResult>>
++(x: i32) -> i32
++(x: i32, y: i32) -> Result<i32, Box<EvalAltResult>>
++(x: i64) -> i64
++(x: i8) -> i8
++(x: i8, y: i8) -> Result<i8, Box<EvalAltResult>>
++(x: u128, y: u128) -> Result<u128, Box<EvalAltResult>>
++(x: u16, y: u16) -> Result<u16, Box<EvalAltResult>>
++(x: u32, y: u32) -> Result<u32, Box<EvalAltResult>>
++(x: u64, y: u64) -> Result<u64, Box<EvalAltResult>>
++(x: u8, y: u8) -> Result<u8, Box<EvalAltResult>>
++=(map: &mut map, map2: map)
++=(string1: &mut string, string2: string)
++=(string: &mut string, character: char)
++=(string: &mut string, item: ())
++=(string: &mut string, mut item: Dynamic)
++=(string: &mut string, utf8: blob)
+-(x: i128) -> Result<i128, Box<EvalAltResult>>
+-(x: i128, y: i128) -> Result<i128, Box<EvalAltResult>>
+-(x: i16) -> Result<i16, Box<EvalAltResult>>
+-(x: i16, y: i16) -> Result<i16, Box<EvalAltResult>>
+-(x: i32) -> Result<i32, Box<EvalAltResult>>
+-(x: i32, y: i32) -> Result<i32, Box<EvalAltResult>>
+-(x: i64) -> Result<i64, Box<EvalAltResult>>
+-(x: i8) -> Result<i8, Box<EvalAltResult>>
+-(x: i8, y: i8) -> Result<i8, Box<EvalAltResult>>
+-(x: u128, y: u128) -> Result<u128, Box<EvalAltResult>>
+-(x: u16, y: u16) -> Result<u16, Box<EvalAltResult>>
+-(x: u32, y: u32) -> Result<u32, Box<EvalAltResult>>
+-(x: u64, y: u64) -> Result<u64, Box<EvalAltResult>>
+-(x: u8, y: u8) -> Result<u8, Box<EvalAltResult>>
+/(x: i128, y: i128) -> Result<i128, Box<EvalAltResult>>
+/(x: i16, y: i16) -> Result<i16, Box<EvalAltResult>>
+/(x: i32, y: i32) -> Result<i32, Box<EvalAltResult>>
+/(x: i8, y: i8) -> Result<i8, Box<EvalAltResult>>
+/(x: u128, y: u128) -> Result<u128, Box<EvalAltResult>>
+/(x: u16, y: u16) -> Result<u16, Box<EvalAltResult>>
+/(x: u32, y: u32) -> Result<u32, Box<EvalAltResult>>
+/(x: u64, y: u64) -> Result<u64, Box<EvalAltResult>>
+/(x: u8, y: u8) -> Result<u8, Box<EvalAltResult>>
+<(x: i128, y: i128) -> bool
+<(x: i16, y: i16) -> bool
+<(x: i32, y: i32) -> bool
+<(x: i8, y: i8) -> bool
+<(x: u128, y: u128) -> bool
+<(x: u16, y: u16) -> bool
+<(x: u32, y: u32) -> bool
+<(x: u64, y: u64) -> bool
+<(x: u8, y: u8) -> bool
+<<(x: i128, y: i64) -> i128
+<<(x: i16, y: i64) -> i16
+<<(x: i32, y: i64) -> i32
+<<(x: i8, y: i64) -> i8
+<<(x: u128, y: i64) -> u128
+<<(x: u16, y: i64) -> u16
+<<(x: u32, y: i64) -> u32
+<<(x: u64, y: i64) -> u64
+<<(x: u8, y: i64) -> u8
+<=(x: i128, y: i128) -> bool
+<=(x: i16, y: i16) -> bool
+<=(x: i32, y: i32) -> bool
+<=(x: i8, y: i8) -> bool
+<=(x: u128, y: u128) -> bool
+<=(x: u16, y: u16) -> bool
+<=(x: u32, y: u32) -> bool
+<=(x: u64, y: u64) -> bool
+<=(x: u8, y: u8) -> bool
+==(array1: &mut array, array2: array) -> Result<bool, Box<EvalAltResult>>
+==(map1: &mut map, map2: map) -> Result<bool, Box<EvalAltResult>>
+==(x: i128, y: i128) -> bool
+==(x: i16, y: i16) -> bool
+==(x: i32, y: i32) -> bool
+==(x: i8, y: i8) -> bool
+==(x: u128, y: u128) -> bool
+==(x: u16, y: u16) -> bool
+==(x: u32, y: u32) -> bool
+==(x: u64, y: u64) -> bool
+==(x: u8, y: u8) -> bool
+>(x: i128, y: i128) -> bool
+>(x: i16, y: i16) -> bool
+>(x: i32, y: i32) -> bool
+>(x: i8, y: i8) -> bool
+>(x: u128, y: u128) -> bool
+>(x: u16, y: u16) -> bool
+>(x: u32, y: u32) -> bool
+>(x: u64, y: u64) -> bool
+>(x: u8, y: u8) -> bool
+>=(x: i128, y: i128) -> bool
+>=(x: i16, y: i16) -> bool
+>=(x: i32, y: i32) -> bool
+>=(x: i8, y: i8) -> bool
+>=(x: u128, y: u128) -> bool
+>=(x: u16, y: u16) -> bool
+>=(x: u32, y: u32) -> bool
+>=(x: u64, y: u64) -> bool
+>=(x: u8, y: u8) -> bool
+>>(x: i128, y: i64) -> i128
+>>(x: i16, y: i64) -> i16
+>>(x: i32, y: i64) -> i32
+>>(x: i8, y: i64) -> i8
+>>(x: u128, y: i64) -> u128
+>>(x: u16, y: i64) -> u16
+>>(x: u32, y: i64) -> u32
+>>(x: u64, y: i64) -> u64
+>>(x: u8, y: i64) -> u8
+^(x: i128, y: i128) -> i128
+^(x: i16, y: i16) -> i16
+^(x: i32, y: i32) -> i32
+^(x: i8, y: i8) -> i8
+^(x: u128, y: u128) -> u128
+^(x: u16, y: u16) -> u16
+^(x: u32, y: u32) -> u32
+^(x: u64, y: u64) -> u64
+^(x: u8, y: u8) -> u8
+abs(x: i128) -> Result<i128, Box<EvalAltResult>>
+abs(x: i16) -> Result<i16, Box<EvalAltResult>>
+abs(x: i32) -> Result<i32, Box<EvalAltResult>>
+abs(x: i64) -> Result<i64, Box<EvalAltResult>>
+abs(x: i8) -> Result<i8, Box<EvalAltResult>>
+all(array: &mut array, filter: Fn) -> Result<bool, Box<EvalAltResult>>
+all(array: &mut array, filter: string) -> Result<bool, Box<EvalAltResult>>
+append(array: &mut array, new_array: array)
+append(blob1: &mut blob, blob2: blob)
+append(blob: &mut blob, character: char)
+append(blob: &mut blob, string: string)
+append(blob: &mut blob, value: i64)
+append(string: &mut string, mut item: Dynamic)
+append(string: &mut string, utf8: blob)
+as_string(blob: blob) -> String
+bits(value: i64) -> Result<BitRange, Box<EvalAltResult>>
+bits(value: i64, from: i64) -> Result<BitRange, Box<EvalAltResult>>
+bits(value: i64, from: i64, len: i64) -> Result<BitRange, Box<EvalAltResult>>
+bits(value: i64, range: range) -> Result<BitRange, Box<EvalAltResult>>
+bits(value: i64, range: range=) -> Result<BitRange, Box<EvalAltResult>>
+blob() -> Blob
+blob(len: i64) -> Result<Blob, Box<EvalAltResult>>
+blob(len: i64, value: i64) -> Result<Blob, Box<EvalAltResult>>
+bytes(string: string) -> i64
+chars(string: string) -> CharsStream
+chars(string: string, range: range) -> CharsStream
+chars(string: string, range: range=) -> CharsStream
+chars(string: string, start: i64) -> CharsStream
+chars(string: string, start: i64, len: i64) -> CharsStream
+chop(array: &mut array, len: i64)
+chop(blob: &mut blob, len: i64)
+clear(array: &mut array)
+clear(blob: &mut blob)
+clear(map: &mut map)
+clear(string: &mut string)
+contains(array: &mut array, value: Dynamic) -> Result<bool, Box<EvalAltResult>>
+contains(blob: &mut blob, value: i64) -> bool
+contains(map: &mut map, property: string) -> bool
+contains(range: &mut range, value: i64) -> bool
+contains(range: &mut range=, value: i64) -> bool
+contains(string: string, character: char) -> bool
+contains(string: string, match_string: string) -> bool
+crop(string: &mut string, range: range)
+crop(string: &mut string, range: range=)
+crop(string: &mut string, start: i64)
+crop(string: &mut string, start: i64, len: i64)
+debug() -> ImmutableString
+debug(array: &mut array) -> ImmutableString
+debug(character: char) -> ImmutableString
+debug(f: &mut Fn) -> ImmutableString
+debug(item: &mut Dynamic) -> ImmutableString
+debug(map: &mut map) -> ImmutableString
+debug(string: string) -> ImmutableString
+debug(unit: ()) -> ImmutableString
+debug(value: bool) -> ImmutableString
+dedup(array: &mut array)
+dedup(array: &mut array, comparer: Fn)
+dedup(array: &mut array, comparer: string) -> Result<(), Box<EvalAltResult>>
+drain(array: &mut array, filter: Fn) -> Result<Array, Box<EvalAltResult>>
+drain(array: &mut array, filter: string) -> Result<Array, Box<EvalAltResult>>
+drain(array: &mut array, range: range) -> Array
+drain(array: &mut array, range: range=) -> Array
+drain(array: &mut array, start: i64, len: i64) -> Array
+drain(blob: &mut blob, range: range) -> Blob
+drain(blob: &mut blob, range: range=) -> Blob
+drain(blob: &mut blob, start: i64, len: i64) -> Blob
+drain(map: &mut map, filter: Fn) -> Result<Map, Box<EvalAltResult>>
+end(range: &mut range) -> i64
+end(range: &mut range=) -> i64
+ends_with(string: string, character: char) -> bool
+ends_with(string: string, match_string: string) -> bool
+extract(array: &mut array, range: range) -> Array
+extract(array: &mut array, range: range=) -> Array
+extract(array: &mut array, start: i64) -> Array
+extract(array: &mut array, start: i64, len: i64) -> Array
+extract(blob: &mut blob, range: range) -> Blob
+extract(blob: &mut blob, range: range=) -> Blob
+extract(blob: &mut blob, start: i64) -> Blob
+extract(blob: &mut blob, start: i64, len: i64) -> Blob
+files_list(_: PathSlot, _: string) -> core::result::Result<rhai::types::dynamic::Dynamic,alloc::boxed::Box<rhai::types::error::EvalAltResult>>
+files_read(_: PathSlot, _: string) -> core::result::Result<rhai::types::dynamic::Dynamic,alloc::boxed::Box<rhai::types::error::EvalAltResult>>
+files_read_many(_: PathSlot, _: array) -> core::result::Result<rhai::types::dynamic::Dynamic,alloc::boxed::Box<rhai::types::error::EvalAltResult>>
+fill_with(map: &mut map, map2: map)
+filter(array: &mut array, filter: Fn) -> Result<Array, Box<EvalAltResult>>
+filter(array: &mut array, filter_func: string) -> Result<Array, Box<EvalAltResult>>
+filter(map: &mut map, filter: Fn) -> Result<Map, Box<EvalAltResult>>
+find(array: &mut array, filter: Fn) -> Result<Dynamic, Box<EvalAltResult>>
+find(array: &mut array, filter: Fn, start: i64) -> Result<Dynamic, Box<EvalAltResult>>
+find_map(array: &mut array, filter: Fn) -> Result<Dynamic, Box<EvalAltResult>>
+find_map(array: &mut array, filter: Fn, start: i64) -> Result<Dynamic, Box<EvalAltResult>>
+for_each(array: &mut array, map: Fn) -> Result<(), Box<EvalAltResult>>
+get$bits(value: i64) -> Result<BitRange, Box<EvalAltResult>>
+get$bytes(string: string) -> i64
+get$chars(string: string) -> CharsStream
+get$end(range: &mut range) -> i64
+get$end(range: &mut range=) -> i64
+get$is_anonymous(fn_ptr: &mut Fn) -> bool
+get$is_empty(array: &mut array) -> bool
+get$is_empty(blob: &mut blob) -> bool
+get$is_empty(range: &mut range) -> bool
+get$is_empty(range: &mut range=) -> bool
+get$is_empty(string: string) -> bool
+get$is_even(x: i128) -> bool
+get$is_even(x: i16) -> bool
+get$is_even(x: i32) -> bool
+get$is_even(x: i64) -> bool
+get$is_even(x: i8) -> bool
+get$is_even(x: u128) -> bool
+get$is_even(x: u16) -> bool
+get$is_even(x: u32) -> bool
+get$is_even(x: u64) -> bool
+get$is_even(x: u8) -> bool
+get$is_exclusive(range: &mut range) -> bool
+get$is_exclusive(range: &mut range=) -> bool
+get$is_inclusive(range: &mut range) -> bool
+get$is_inclusive(range: &mut range=) -> bool
+get$is_odd(x: i128) -> bool
+get$is_odd(x: i16) -> bool
+get$is_odd(x: i32) -> bool
+get$is_odd(x: i64) -> bool
+get$is_odd(x: i8) -> bool
+get$is_odd(x: u128) -> bool
+get$is_odd(x: u16) -> bool
+get$is_odd(x: u32) -> bool
+get$is_odd(x: u64) -> bool
+get$is_odd(x: u8) -> bool
+get$is_zero(x: i128) -> bool
+get$is_zero(x: i16) -> bool
+get$is_zero(x: i32) -> bool
+get$is_zero(x: i64) -> bool
+get$is_zero(x: i8) -> bool
+get$is_zero(x: u128) -> bool
+get$is_zero(x: u16) -> bool
+get$is_zero(x: u32) -> bool
+get$is_zero(x: u64) -> bool
+get$is_zero(x: u8) -> bool
+get$len(array: &mut array) -> i64
+get$len(blob: &mut blob) -> i64
+get$len(string: string) -> i64
+get$name(fn_ptr: &mut Fn) -> ImmutableString
+get$start(range: &mut range) -> i64
+get$start(range: &mut range=) -> i64
+get(array: &mut array, index: i64) -> Dynamic
+get(blob: &mut blob, index: i64) -> i64
+get(map: &mut map, property: string) -> Dynamic
+get(string: string, index: i64) -> Dynamic
+get_bit(value: i64, bit: i64) -> Result<bool, Box<EvalAltResult>>
+get_bits(value: i64, range: range) -> Result<i64, Box<EvalAltResult>>
+get_bits(value: i64, range: range=) -> Result<i64, Box<EvalAltResult>>
+get_bits(value: i64, start: i64, bits: i64) -> Result<i64, Box<EvalAltResult>>
+index_of(array: &mut array, filter: Fn) -> Result<i64, Box<EvalAltResult>>
+index_of(array: &mut array, filter: Fn, start: i64) -> Result<i64, Box<EvalAltResult>>
+index_of(array: &mut array, filter: string) -> Result<i64, Box<EvalAltResult>>
+index_of(array: &mut array, filter: string, start: i64) -> Result<i64, Box<EvalAltResult>>
+index_of(array: &mut array, value: Dynamic) -> Result<i64, Box<EvalAltResult>>
+index_of(array: &mut array, value: Dynamic, start: i64) -> Result<i64, Box<EvalAltResult>>
+index_of(string: string, character: char) -> i64
+index_of(string: string, character: char, start: i64) -> i64
+index_of(string: string, find_string: string) -> i64
+index_of(string: string, find_string: string, start: i64) -> i64
+insert(array: &mut array, index: i64, item: Dynamic)
+insert(blob: &mut blob, index: i64, value: i64)
+is_anonymous(fn_ptr: &mut Fn) -> bool
+is_empty(array: &mut array) -> bool
+is_empty(blob: &mut blob) -> bool
+is_empty(map: &mut map) -> bool
+is_empty(range: &mut range) -> bool
+is_empty(range: &mut range=) -> bool
+is_empty(string: string) -> bool
+is_even(x: i128) -> bool
+is_even(x: i16) -> bool
+is_even(x: i32) -> bool
+is_even(x: i64) -> bool
+is_even(x: i8) -> bool
+is_even(x: u128) -> bool
+is_even(x: u16) -> bool
+is_even(x: u32) -> bool
+is_even(x: u64) -> bool
+is_even(x: u8) -> bool
+is_exclusive(range: &mut range) -> bool
+is_exclusive(range: &mut range=) -> bool
+is_inclusive(range: &mut range) -> bool
+is_inclusive(range: &mut range=) -> bool
+is_odd(x: i128) -> bool
+is_odd(x: i16) -> bool
+is_odd(x: i32) -> bool
+is_odd(x: i64) -> bool
+is_odd(x: i8) -> bool
+is_odd(x: u128) -> bool
+is_odd(x: u16) -> bool
+is_odd(x: u32) -> bool
+is_odd(x: u64) -> bool
+is_odd(x: u8) -> bool
+is_zero(x: i128) -> bool
+is_zero(x: i16) -> bool
+is_zero(x: i32) -> bool
+is_zero(x: i64) -> bool
+is_zero(x: i8) -> bool
+is_zero(x: u128) -> bool
+is_zero(x: u16) -> bool
+is_zero(x: u32) -> bool
+is_zero(x: u64) -> bool
+is_zero(x: u8) -> bool
+json_parse(_: string) -> core::result::Result<rhai::types::dynamic::Dynamic,alloc::boxed::Box<rhai::types::error::EvalAltResult>>
+json_string(_: types::dynamic::Dynamic) -> core::result::Result<alloc::string::String,alloc::boxed::Box<rhai::types::error::EvalAltResult>>
+keys(map: &mut map) -> Array
+len(array: &mut array) -> i64
+len(blob: &mut blob) -> i64
+len(map: &mut map) -> i64
+len(string: string) -> i64
+log(_: string, _: string) -> core::result::Result<(),alloc::boxed::Box<rhai::types::error::EvalAltResult>>
+make_lower(character: &mut char)
+make_lower(string: &mut string)
+make_upper(character: &mut char)
+make_upper(string: &mut string)
+map(array: &mut array, map: Fn) -> Result<Array, Box<EvalAltResult>>
+map(array: &mut array, mapper: string) -> Result<Array, Box<EvalAltResult>>
+map(map: &mut map, mapper: Fn) -> Result<Map, Box<EvalAltResult>>
+max(char1: char, char2: char) -> char
+max(string1: string, string2: string) -> ImmutableString
+max(x: i128, y: i128) -> i128
+max(x: i16, y: i16) -> i16
+max(x: i32, y: i32) -> i32
+max(x: i64, y: i64) -> i64
+max(x: i8, y: i8) -> i8
+max(x: u128, y: u128) -> u128
+max(x: u16, y: u16) -> u16
+max(x: u32, y: u32) -> u32
+max(x: u64, y: u64) -> u64
+max(x: u8, y: u8) -> u8
+min(char1: char, char2: char) -> char
+min(string1: string, string2: string) -> ImmutableString
+min(x: i128, y: i128) -> i128
+min(x: i16, y: i16) -> i16
+min(x: i32, y: i32) -> i32
+min(x: i64, y: i64) -> i64
+min(x: i8, y: i8) -> i8
+min(x: u128, y: u128) -> u128
+min(x: u16, y: u16) -> u16
+min(x: u32, y: u32) -> u32
+min(x: u64, y: u64) -> u64
+min(x: u8, y: u8) -> u8
+mixin(map: &mut map, map2: map)
+name(fn_ptr: &mut Fn) -> ImmutableString
+net_get(_: map) -> core::result::Result<rhai::types::dynamic::Dynamic,alloc::boxed::Box<rhai::types::error::EvalAltResult>>
+open_url(_: string) -> core::result::Result<(),alloc::boxed::Box<rhai::types::error::EvalAltResult>>
+order(array: &mut array) -> Result<Array, Box<EvalAltResult>>
+order(array: &mut array, comparer: Fn) -> Result<Array, Box<EvalAltResult>>
+order_by(array: &mut array, comparer: Fn) -> Result<Array, Box<EvalAltResult>>
+order_desc(array: &mut array) -> Result<Array, Box<EvalAltResult>>
+pad(array: &mut array, len: i64, item: Dynamic) -> Result<(), Box<EvalAltResult>>
+pad(blob: &mut blob, len: i64, value: i64) -> Result<(), Box<EvalAltResult>>
+pad(string: &mut string, len: i64, character: char) -> Result<(), Box<EvalAltResult>>
+pad(string: &mut string, len: i64, padding: string) -> Result<(), Box<EvalAltResult>>
+parse_be_int(blob: &mut blob, range: range) -> i64
+parse_be_int(blob: &mut blob, range: range=) -> i64
+parse_be_int(blob: &mut blob, start: i64, len: i64) -> i64
+parse_int(string: string) -> Result<i64, Box<EvalAltResult>>
+parse_int(string: string, radix: i64) -> Result<i64, Box<EvalAltResult>>
+parse_le_int(blob: &mut blob, range: range) -> i64
+parse_le_int(blob: &mut blob, range: range=) -> i64
+parse_le_int(blob: &mut blob, start: i64, len: i64) -> i64
+path_slot(_: string) -> core::result::Result<eengine_provider::engine::PathSlot,alloc::boxed::Box<rhai::types::error::EvalAltResult>>
+pop(array: &mut array) -> Dynamic
+pop(blob: &mut blob) -> i64
+pop(string: &mut string) -> Dynamic
+pop(string: &mut string, len: i64) -> ImmutableString
+print() -> ImmutableString
+print(array: &mut array) -> ImmutableString
+print(character: char) -> ImmutableString
+print(item: &mut Dynamic) -> ImmutableString
+print(map: &mut map) -> ImmutableString
+print(string: string) -> ImmutableString
+print(unit: ()) -> ImmutableString
+print(value: bool) -> ImmutableString
+push(array: &mut array, item: Dynamic)
+push(blob: &mut blob, value: i64)
+range(from: i128, to: i128) -> Range<i128>
+range(from: i128, to: i128, step: i128) -> Result<StepRange<i128>, Box<EvalAltResult>>
+range(from: i16, to: i16) -> Range<i16>
+range(from: i16, to: i16, step: i16) -> Result<StepRange<i16>, Box<EvalAltResult>>
+range(from: i32, to: i32) -> Range<i32>
+range(from: i32, to: i32, step: i32) -> Result<StepRange<i32>, Box<EvalAltResult>>
+range(from: i64, to: i64) -> Range<i64>
+range(from: i64, to: i64, step: i64) -> Result<StepRange<i64>, Box<EvalAltResult>>
+range(from: i8, to: i8) -> Range<i8>
+range(from: i8, to: i8, step: i8) -> Result<StepRange<i8>, Box<EvalAltResult>>
+range(from: u128, to: u128) -> Range<u128>
+range(from: u128, to: u128, step: u128) -> Result<StepRange<u128>, Box<EvalAltResult>>
+range(from: u16, to: u16) -> Range<u16>
+range(from: u16, to: u16, step: u16) -> Result<StepRange<u16>, Box<EvalAltResult>>
+range(from: u32, to: u32) -> Range<u32>
+range(from: u32, to: u32, step: u32) -> Result<StepRange<u32>, Box<EvalAltResult>>
+range(from: u64, to: u64) -> Range<u64>
+range(from: u64, to: u64, step: u64) -> Result<StepRange<u64>, Box<EvalAltResult>>
+range(from: u8, to: u8) -> Range<u8>
+range(from: u8, to: u8, step: u8) -> Result<StepRange<u8>, Box<EvalAltResult>>
+range(range: std::ops::Range<i128>, step: i128) -> Result<StepRange<i128>, Box<EvalAltResult>>
+range(range: std::ops::Range<i16>, step: i16) -> Result<StepRange<i16>, Box<EvalAltResult>>
+range(range: std::ops::Range<i32>, step: i32) -> Result<StepRange<i32>, Box<EvalAltResult>>
+range(range: std::ops::Range<i64>, step: i64) -> Result<StepRange<i64>, Box<EvalAltResult>>
+range(range: std::ops::Range<i8>, step: i8) -> Result<StepRange<i8>, Box<EvalAltResult>>
+range(range: std::ops::Range<u128>, step: u128) -> Result<StepRange<u128>, Box<EvalAltResult>>
+range(range: std::ops::Range<u16>, step: u16) -> Result<StepRange<u16>, Box<EvalAltResult>>
+range(range: std::ops::Range<u32>, step: u32) -> Result<StepRange<u32>, Box<EvalAltResult>>
+range(range: std::ops::Range<u64>, step: u64) -> Result<StepRange<u64>, Box<EvalAltResult>>
+range(range: std::ops::Range<u8>, step: u8) -> Result<StepRange<u8>, Box<EvalAltResult>>
+reduce(array: &mut array, reducer: Fn) -> Result<Dynamic, Box<EvalAltResult>>
+reduce(array: &mut array, reducer: Fn, initial: Dynamic) -> Result<Dynamic, Box<EvalAltResult>>
+reduce(array: &mut array, reducer: string) -> Result<Dynamic, Box<EvalAltResult>>
+reduce(array: &mut array, reducer: string, initial: Dynamic) -> Result<Dynamic, Box<EvalAltResult>>
+reduce_rev(array: &mut array, reducer: Fn) -> Result<Dynamic, Box<EvalAltResult>>
+reduce_rev(array: &mut array, reducer: Fn, initial: Dynamic) -> Result<Dynamic, Box<EvalAltResult>>
+reduce_rev(array: &mut array, reducer: string) -> Result<Dynamic, Box<EvalAltResult>>
+reduce_rev(array: &mut array, reducer: string, initial: Dynamic) -> Result<Dynamic, Box<EvalAltResult>>
+remove(array: &mut array, index: i64) -> Dynamic
+remove(blob: &mut blob, index: i64) -> i64
+remove(map: &mut map, property: string) -> Dynamic
+remove(string: &mut string, character: char)
+remove(string: &mut string, sub_string: string)
+replace(string: &mut string, find_character: char, substitute_character: char)
+replace(string: &mut string, find_character: char, substitute_string: string)
+replace(string: &mut string, find_string: string, substitute_character: char)
+replace(string: &mut string, find_string: string, substitute_string: string)
+retain(array: &mut array, filter: Fn) -> Result<Array, Box<EvalAltResult>>
+retain(array: &mut array, filter: string) -> Result<Array, Box<EvalAltResult>>
+retain(array: &mut array, range: range) -> Array
+retain(array: &mut array, range: range=) -> Array
+retain(array: &mut array, start: i64, len: i64) -> Array
+retain(blob: &mut blob, range: range) -> Blob
+retain(blob: &mut blob, range: range=) -> Blob
+retain(blob: &mut blob, start: i64, len: i64) -> Blob
+retain(map: &mut map, filter: Fn) -> Result<Map, Box<EvalAltResult>>
+reverse(array: &mut array)
+reverse(blob: &mut blob)
+secret(_: string) -> core::result::Result<eengine_provider::engine::SecretHandle,alloc::boxed::Box<rhai::types::error::EvalAltResult>>
+set(array: &mut array, index: i64, value: Dynamic)
+set(blob: &mut blob, index: i64, value: i64)
+set(map: &mut map, property: string, value: Dynamic)
+set(string: &mut string, index: i64, character: char)
+set_bit(value: &mut i64, bit: i64, new_value: bool) -> Result<(), Box<EvalAltResult>>
+set_bits(value: &mut i64, bit: i64, bits: i64, new_value: i64) -> Result<(), Box<EvalAltResult>>
+set_bits(value: &mut i64, range: range, new_value: i64) -> Result<(), Box<EvalAltResult>>
+set_bits(value: &mut i64, range: range=, new_value: i64) -> Result<(), Box<EvalAltResult>>
+shift(array: &mut array) -> Dynamic
+shift(blob: &mut blob) -> i64
+sign(x: i128) -> i64
+sign(x: i16) -> i64
+sign(x: i32) -> i64
+sign(x: i64) -> i64
+sign(x: i8) -> i64
+some(array: &mut array, filter: Fn) -> Result<bool, Box<EvalAltResult>>
+some(array: &mut array, filter: string) -> Result<bool, Box<EvalAltResult>>
+sort(array: &mut array) -> Result<(), Box<EvalAltResult>>
+sort(array: &mut array, comparer: Fn) -> Result<(), Box<EvalAltResult>>
+sort(array: &mut array, comparer: string) -> Result<(), Box<EvalAltResult>>
+sort_by(array: &mut array, comparer: Fn) -> Result<(), Box<EvalAltResult>>
+sort_desc(array: &mut array) -> Result<(), Box<EvalAltResult>>
+splice(array: &mut array, range: range, replace: array)
+splice(array: &mut array, range: range=, replace: array)
+splice(array: &mut array, start: i64, len: i64, replace: array)
+splice(blob: &mut blob, range: range, replace: blob)
+splice(blob: &mut blob, range: range=, replace: blob)
+splice(blob: &mut blob, start: i64, len: i64, replace: blob)
+split(array: &mut array, index: i64) -> Array
+split(blob: &mut blob, index: i64) -> Blob
+split(string: &mut string) -> Array
+split(string: &mut string, delimiter: char) -> Array
+split(string: &mut string, delimiter: char, segments: i64) -> Array
+split(string: &mut string, delimiter: string) -> Array
+split(string: &mut string, delimiter: string, segments: i64) -> Array
+split(string: &mut string, index: i64) -> Array
+split_rev(string: &mut string, delimiter: char) -> Array
+split_rev(string: &mut string, delimiter: char, segments: i64) -> Array
+split_rev(string: &mut string, delimiter: string) -> Array
+split_rev(string: &mut string, delimiter: string, segments: i64) -> Array
+start(range: &mut range) -> i64
+start(range: &mut range=) -> i64
+starts_with(string: string, character: char) -> bool
+starts_with(string: string, match_string: string) -> bool
+sub_string(string: string, range: range) -> ImmutableString
+sub_string(string: string, range: range=) -> ImmutableString
+sub_string(string: string, start: i64) -> ImmutableString
+sub_string(string: string, start: i64, len: i64) -> ImmutableString
+to_array(blob: &mut blob) -> Array
+to_binary(value: i128) -> ImmutableString
+to_binary(value: i16) -> ImmutableString
+to_binary(value: i32) -> ImmutableString
+to_binary(value: i64) -> ImmutableString
+to_binary(value: i8) -> ImmutableString
+to_binary(value: u128) -> ImmutableString
+to_binary(value: u16) -> ImmutableString
+to_binary(value: u32) -> ImmutableString
+to_binary(value: u64) -> ImmutableString
+to_binary(value: u8) -> ImmutableString
+to_blob(string: string) -> Blob
+to_chars(string: string) -> Array
+to_debug(array: &mut array) -> ImmutableString
+to_debug(character: char) -> ImmutableString
+to_debug(f: &mut Fn) -> ImmutableString
+to_debug(item: &mut Dynamic) -> ImmutableString
+to_debug(map: &mut map) -> ImmutableString
+to_debug(string: string) -> ImmutableString
+to_debug(unit: ()) -> ImmutableString
+to_debug(value: bool) -> ImmutableString
+to_hex(value: i128) -> ImmutableString
+to_hex(value: i16) -> ImmutableString
+to_hex(value: i32) -> ImmutableString
+to_hex(value: i64) -> ImmutableString
+to_hex(value: i8) -> ImmutableString
+to_hex(value: u128) -> ImmutableString
+to_hex(value: u16) -> ImmutableString
+to_hex(value: u32) -> ImmutableString
+to_hex(value: u64) -> ImmutableString
+to_hex(value: u8) -> ImmutableString
+to_int(_)
+to_int(ch: char) -> i64
+to_json(map: &mut map) -> String
+to_lower(character: char) -> char
+to_lower(string: string) -> ImmutableString
+to_octal(value: i128) -> ImmutableString
+to_octal(value: i16) -> ImmutableString
+to_octal(value: i32) -> ImmutableString
+to_octal(value: i64) -> ImmutableString
+to_octal(value: i8) -> ImmutableString
+to_octal(value: u128) -> ImmutableString
+to_octal(value: u16) -> ImmutableString
+to_octal(value: u32) -> ImmutableString
+to_octal(value: u64) -> ImmutableString
+to_octal(value: u8) -> ImmutableString
+to_string(array: &mut array) -> ImmutableString
+to_string(character: char) -> ImmutableString
+to_string(item: &mut Dynamic) -> ImmutableString
+to_string(map: &mut map) -> ImmutableString
+to_string(string: string) -> ImmutableString
+to_string(unit: ()) -> ImmutableString
+to_string(value: bool) -> ImmutableString
+to_upper(character: char) -> char
+to_upper(string: string) -> ImmutableString
+trim(string: &mut string)
+truncate(array: &mut array, len: i64)
+truncate(blob: &mut blob, len: i64)
+truncate(string: &mut string, len: i64)
+unix_to_datetime(_: i64) -> core::result::Result<alloc::string::String,alloc::boxed::Box<rhai::types::error::EvalAltResult>>
+values(map: &mut map) -> Array
+vdf_parse(_: string) -> core::result::Result<alloc::collections::btree::map::BTreeMap<smartstring::SmartString<smartstring::config::LazyCompact>,rhai::types::dynamic::Dynamic>,alloc::boxed::Box<rhai::types::error::EvalAltResult>>
+write_ascii(blob: &mut blob, range: range, string: string)
+write_ascii(blob: &mut blob, range: range=, string: string)
+write_ascii(blob: &mut blob, start: i64, len: i64, string: string)
+write_be(blob: &mut blob, range: range, value: i64)
+write_be(blob: &mut blob, range: range=, value: i64)
+write_be(blob: &mut blob, start: i64, len: i64, value: i64)
+write_le(blob: &mut blob, range: range, value: i64)
+write_le(blob: &mut blob, range: range=, value: i64)
+write_le(blob: &mut blob, start: i64, len: i64, value: i64)
+write_utf8(blob: &mut blob, range: range, string: string)
+write_utf8(blob: &mut blob, range: range=, string: string)
+write_utf8(blob: &mut blob, start: i64, len: i64, string: string)
+zip(array1: &mut array, array2: array, map: Fn) -> Result<Array, Box<EvalAltResult>>
+|(x: i128, y: i128) -> i128
+|(x: i16, y: i16) -> i16
+|(x: i32, y: i32) -> i32
+|(x: i8, y: i8) -> i8
+|(x: u128, y: u128) -> u128
+|(x: u16, y: u16) -> u16
+|(x: u32, y: u32) -> u32
+|(x: u64, y: u64) -> u64
+|(x: u8, y: u8) -> u8

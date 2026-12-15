@@ -1,0 +1,12 @@
+{
+  "op": "launch",
+  "args": {
+    "appId": 10
+  },
+  "expect": {
+    "done": true,
+    "opened": [
+      "steam://rungameid/10"
+    ]
+  }
+}

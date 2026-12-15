@@ -431,6 +431,12 @@ pub struct SurfaceView {
     /// The hover-opened trigger keyboard focus sits in.
     focus_trigger: Option<String>,
     fields: HashMap<String, Field>,
+    /// #EDE-302: the fields whose node left the tree (a hidden branch, a
+    /// category switched away), by node id with the order they left in: a
+    /// node that comes back gets its state back (text, caret, selection,
+    /// undo) instead of a fresh empty field. Bounded ([`input::PARKED_FIELDS`]).
+    parked_fields: HashMap<String, (u64, Field)>,
+    parked_seq: u64,
     /// EXP-1586: the ZoomableImage views by node id.
     zooms: HashMap<String, zoom::Zoom>,
     /// #EDE-65: the Embeds' nested views by painted id (`view/embed.rs`).
@@ -751,6 +757,8 @@ impl SurfaceView {
             composer_keys: None,
             focus_trigger: None,
             fields: HashMap::new(),
+            parked_fields: HashMap::new(),
+            parked_seq: 0,
             zooms: HashMap::new(),
             embeds: Rc::default(),
             motion_leaves: Default::default(),

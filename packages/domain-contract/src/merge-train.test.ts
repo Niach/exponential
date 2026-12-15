@@ -47,6 +47,7 @@ import {
   trainChecksMode,
   trainMergeMethod,
   trainVerdict,
+  trainSuspects,
   type PrMergeState,
   type TeamMergeMode,
 } from "./merge-train"
@@ -109,6 +110,16 @@ describe(`merge-train fixture`, () => {
   })
   it.each(fixture.pipeline.retry.cases)(`retry: $name`, ({ input, expected }) => {
     expect(trainRetry(input as never)).toBe(expected as never)
+  })
+  it.each(fixture.pipeline.failFast.verdicts)(`fail fast verdict: $name`, ({ outcome, checks, required, failFast, expected }) => {
+    const policy = failFast ? fixture.pipeline.failFast.policy : null
+    expect(trainVerdict({ outcome: outcome as never, checks: checks as never, required, failFast: policy })).toEqual(expected as never)
+  })
+  it.each(fixture.pipeline.failFast.suspects)(`fail fast suspects: $name`, ({ failing, units, expected }) => {
+    expect(trainSuspects(failing, fixture.pipeline.failFast.policy, units)).toEqual(expected)
+  })
+  it(`fail fast: no policy, no suspects`, () => {
+    expect(trainSuspects([`desktop`], null, [{ prs: [1], files: [`apps/desktop/a.rs`] }, { prs: [2], files: [] }])).toBeNull()
   })
   it.each(fixture.pipeline.retry.flakes)(`retry flakes: $name`, ({ failing, checks, expected }) => {
     expect(passedOnRetry(failing, checks as never)).toEqual(expected)

@@ -1,0 +1,1814 @@
+{
+  "$comment": "EXP-2784 (docs/spec/app-wrappers.md 3.2, 8, 13.1): THE BODY OF A `provider` PACKAGE, the format 7 kind that IMPLEMENTS a port kind with a sandboxed Rhai script (an `app` consumes ports). The envelope is express-package.json's, unchanged (format, version, id, SemVer, engine, assets, hash, signature); the pure engine and every SDK reader refuse the kind `kindNotLoadable`; the desktop runtime apps/desktop/crates/eengine-provider loads it and replays this file. THE BODY (`schema`, draft 2020-12 subset of express-package.json): `interface` = the port kind it offers in A7's port-kind shape {kind, ops, types?, scope?}: ops with `class` `read` (must not change anything outside) or `effect` (runs once, never retried automatically, no result: declaring one = `effectResultUsed`; its outcome is done, failed or unknown_outcome), typed `params` and `result` in format 7's type vocabulary (express-check.json portKinds; `Float` and unknown names = `ir`), `maxItems`, `source` = the labels of its results, default [\"untrusted:<id>\"], and when given it must contain untrusted:<id> (`sourceLabel`), optional `group` (the danger of the op itself). `feeds` = {name: {op, change: {poll: seconds 10..86400}}}: a `read` op whose params all have defaults (else `feedOp`), re-read on the signal; events come later. `runtime` is \"rhai\" and `entry` an asset path. `ports` = what the SCRIPT may use, {name: {kind, why, group, scope}}, host ports v1 (`hostPorts`): `files` {slot} read-only inside a directory a person binds to the slot; `net` {origins, local?} GET to these https origins only, never following a redirect; an IP literal or localhost origin only with `local: true`, and `local: true` only with one (`portScope`); `secret` {slot, origins, in, paths?} an opaque handle placed only at `in` (query:<name>, matched case-sensitively | header:<name>, case-insensitively) of a request to `origins` (each also a net port's origin) whose path starts with one of `paths` when given; the value never enters the worker, a log or an error, in any encoding the host produced; `open` {templates} hands the OS a URL that matches one template EXACTLY, matched by the host in one left-to-right pass: literal text plus the placeholders of `templatePlaceholders` ({int}, {word}), each followed by the end or by literal text whose first character is not in its own alphabet (two placeholders side by side, or `{word}-`, `{int}0` = `portScope`), so a placeholder takes the longest run of its alphabet; the scheme has at least two characters (else `ir`), is not in `forbiddenSchemes` and starts with none of `forbiddenSchemePrefixes` (else `portScope`): http(s), and every scheme that hands its rest to a browser, an editor or a remote shell, would bypass the net origins. `log` is always there and is not declared. One port per files/secret slot. `group` is the permission group of 13.1: normal, or the dangerous launch, people, secret, money, delete; a port kind with `allowedGroups` takes only those (`permissionGroup`): a secret port is `secret`, an open port is dangerous (an effect capability is never granted silently). `tests` = asset paths of recorded cases (the conformance runner's format, eengine-provider host-api.json `tests`). RESERVED for GUI wrappers (epilot-wrap): body keys `app`, `locators`, `dialogs` and a port of kind `ui` = `guiReserved` (detail = the pointer). THE ORDER OF REFUSALS (the first wins; detail in parentheses): notForProviders (an envelope `requires` or `uses`: they mean nothing for a provider yet), guiReserved (pointer), unknownPort (port name), ir (JSON pointer: the schema, then the types of `interface`), permissionGroup (port), effectResultUsed (op), sourceLabel (op), feedOp (feed), portScope (port), assetUndeclared (path: `entry` or a `tests` path not among the envelope's assets), scriptCompile (entry path: syntax, `eval`, `import`), missingFunction (an op with no public fn of its name), functionArity (op: the fn takes another number of params), undeclaredFunction (a public fn that is no op; helpers are `private fn`). REPLAY: a case's `envelope` keys are merged into the envelope; its body = `base.body` with `patch` merged as an RFC 7396 merge patch (null deletes); its assets = `base.assets` with `script` replacing `entry`'s text; the envelope = {format: exponential-app, version: 7, kind: provider, id: base.id, packageVersion: 1.0.0, engine: 1, name, body, assets: an entry per path of `declaredAssets` (default: every asset) with its real size and blake3}. `expect` = {ok: true, ops?: {op: {class, source}}, consent?: [the consent sheet: {port, kind, group, why, scope, dangerous?}, normal ports first, then the dangerous, each by name; `scope` = the port's scope as declared, which the sheet shows]} or {refused, detail}. GRANTS (`grantCases`): an instance of the base package starts only when every declared port is granted: `refuse` = the ports the person refused, the first missing by name = `portNotGranted`.",
+  "codes": [
+    "notForProviders",
+    "guiReserved",
+    "unknownPort",
+    "ir",
+    "permissionGroup",
+    "effectResultUsed",
+    "sourceLabel",
+    "feedOp",
+    "portScope",
+    "assetUndeclared",
+    "scriptCompile",
+    "missingFunction",
+    "functionArity",
+    "undeclaredFunction"
+  ],
+  "groups": {
+    "normal": {
+      "dangerous": false
+    },
+    "launch": {
+      "dangerous": true,
+      "means": "starts something on this device (an app, an install, a page in another app)"
+    },
+    "people": {
+      "dangerous": true,
+      "means": "acts towards other people (send, post, invite)"
+    },
+    "secret": {
+      "dangerous": true,
+      "means": "uses a secret the person bound"
+    },
+    "money": {
+      "dangerous": true,
+      "means": "spends money; never part of a default grant"
+    },
+    "delete": {
+      "dangerous": true,
+      "means": "deletes something"
+    }
+  },
+  "hostPorts": {
+    "files": {
+      "class": "read",
+      "scope": [
+        "slot"
+      ],
+      "functions": [
+        "path_slot",
+        "files_list",
+        "files_read",
+        "files_read_many"
+      ]
+    },
+    "net": {
+      "class": "read",
+      "scope": [
+        "origins",
+        "local?"
+      ],
+      "functions": [
+        "net_get"
+      ]
+    },
+    "secret": {
+      "class": "read",
+      "allowedGroups": [
+        "secret"
+      ],
+      "scope": [
+        "slot",
+        "origins",
+        "in",
+        "paths?"
+      ],
+      "functions": [
+        "secret"
+      ]
+    },
+    "open": {
+      "class": "effect",
+      "allowedGroups": [
+        "launch",
+        "people",
+        "money",
+        "delete"
+      ],
+      "scope": [
+        "templates"
+      ],
+      "functions": [
+        "open_url"
+      ]
+    }
+  },
+  "implicitPorts": [
+    "log"
+  ],
+  "reserved": {
+    "bodyKeys": [
+      "app",
+      "locators",
+      "dialogs"
+    ],
+    "portKinds": [
+      "ui"
+    ],
+    "refusal": "guiReserved"
+  },
+  "forbiddenSchemes": [
+    "about",
+    "blob",
+    "brave",
+    "callto",
+    "chrome",
+    "chrome-extension",
+    "cursor",
+    "data",
+    "edge",
+    "facetime",
+    "file",
+    "firefox",
+    "firefox-private",
+    "ftp",
+    "ftps",
+    "gopher",
+    "googlechrome",
+    "googlechromes",
+    "help",
+    "http",
+    "https",
+    "idea",
+    "intent",
+    "irc",
+    "jar",
+    "javascript",
+    "jetbrains",
+    "ldap",
+    "ldaps",
+    "livescript",
+    "mailto",
+    "market",
+    "mhtml",
+    "microsoft-edge",
+    "microsoft-edge-holographic",
+    "moz-extension",
+    "news",
+    "nfs",
+    "nntp",
+    "opera",
+    "rdp",
+    "read",
+    "res",
+    "search",
+    "search-ms",
+    "sftp",
+    "shell",
+    "sms",
+    "smb",
+    "ssh",
+    "tel",
+    "telnet",
+    "view-source",
+    "vivaldi",
+    "vbscript",
+    "vnc",
+    "vscode",
+    "vscode-insiders",
+    "vscodium",
+    "webcal",
+    "windsurf",
+    "ws",
+    "wss",
+    "zed"
+  ],
+  "forbiddenSchemePrefixes": [
+    "ms-",
+    "x-apple",
+    "x-safari",
+    "x-web-search",
+    "itms"
+  ],
+  "templatePlaceholders": {
+    "{int}": "1 to 19 digits",
+    "{word}": "1 to 64 of A-Z a-z 0-9 _ -"
+  },
+  "grantCodes": [
+    "portNotGranted"
+  ],
+  "grantCases": [
+    {
+      "id": "every-port-granted",
+      "refuse": [],
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "id": "secret-refused",
+      "refuse": [
+        "apiKey"
+      ],
+      "expect": {
+        "refused": "portNotGranted",
+        "detail": "apiKey"
+      },
+      "$comment": "every declared port is granted or the instance does not start (format 7's required ports); the first missing by name"
+    },
+    {
+      "id": "two-refused",
+      "refuse": [
+        "launcher",
+        "api"
+      ],
+      "expect": {
+        "refused": "portNotGranted",
+        "detail": "api"
+      }
+    }
+  ],
+  "schema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://exponential.at/schemas/provider-body-1.json",
+    "type": "object",
+    "required": [
+      "interface",
+      "runtime",
+      "entry"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "interface": {
+        "type": "object",
+        "required": [
+          "kind",
+          "ops"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_.]*$",
+            "maxLength": 64
+          },
+          "ops": {
+            "type": "object",
+            "propertyNames": {
+              "pattern": "^[a-z][A-Za-z0-9_]{0,63}$"
+            },
+            "additionalProperties": {
+              "type": "object",
+              "required": [
+                "class",
+                "params"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "class": {
+                  "enum": [
+                    "read",
+                    "effect"
+                  ]
+                },
+                "description": {
+                  "type": "string",
+                  "maxLength": 500
+                },
+                "params": {
+                  "type": "array",
+                  "maxItems": 16,
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "name",
+                      "type"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "name": {
+                        "type": "string",
+                        "pattern": "^[a-z][A-Za-z0-9_]{0,63}$"
+                      },
+                      "type": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "default": {},
+                      "max": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "description": {
+                        "type": "string",
+                        "maxLength": 200
+                      }
+                    }
+                  }
+                },
+                "result": {
+                  "oneOf": [
+                    {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "maxItems": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 100000
+                },
+                "source": {
+                  "type": "array",
+                  "uniqueItems": true,
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100
+                  }
+                },
+                "group": {
+                  "enum": [
+                    "normal",
+                    "launch",
+                    "people",
+                    "secret",
+                    "money",
+                    "delete"
+                  ]
+                }
+              }
+            }
+          },
+          "types": {
+            "type": "object",
+            "propertyNames": {
+              "pattern": "^[A-Z][A-Za-z0-9]{0,63}$"
+            },
+            "additionalProperties": {
+              "type": "object",
+              "required": [
+                "fields"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "fields": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "scope": {
+            "type": "object"
+          }
+        }
+      },
+      "feeds": {
+        "type": "object",
+        "propertyNames": {
+          "pattern": "^[a-z][A-Za-z0-9_]{0,63}$"
+        },
+        "additionalProperties": {
+          "type": "object",
+          "required": [
+            "op",
+            "change"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "op": {
+              "type": "string"
+            },
+            "change": {
+              "type": "object",
+              "required": [
+                "poll"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "poll": {
+                  "type": "integer",
+                  "minimum": 10,
+                  "maximum": 86400
+                }
+              }
+            }
+          }
+        }
+      },
+      "runtime": {
+        "const": "rhai"
+      },
+      "entry": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 200
+      },
+      "ports": {
+        "type": "object",
+        "propertyNames": {
+          "pattern": "^[a-z][A-Za-z0-9_]{0,63}$"
+        },
+        "additionalProperties": {
+          "oneOf": [
+            {
+              "type": "object",
+              "required": [
+                "kind",
+                "why",
+                "group",
+                "scope"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "kind": {
+                  "const": "files"
+                },
+                "why": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "group": {
+                  "enum": [
+                    "normal",
+                    "launch",
+                    "people",
+                    "secret",
+                    "money",
+                    "delete"
+                  ]
+                },
+                "scope": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "slot"
+                  ],
+                  "properties": {
+                    "slot": {
+                      "type": "string",
+                      "pattern": "^[a-z][A-Za-z0-9_]{0,63}$"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "type": "object",
+              "required": [
+                "kind",
+                "why",
+                "group",
+                "scope"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "kind": {
+                  "const": "net"
+                },
+                "why": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "group": {
+                  "enum": [
+                    "normal",
+                    "launch",
+                    "people",
+                    "secret",
+                    "money",
+                    "delete"
+                  ]
+                },
+                "scope": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "origins"
+                  ],
+                  "properties": {
+                    "origins": {
+                      "type": "array",
+                      "minItems": 1,
+                      "maxItems": 16,
+                      "uniqueItems": true,
+                      "items": {
+                        "type": "string",
+                        "pattern": "^https://[a-z0-9.-]+(:[0-9]{1,5})?$"
+                      }
+                    },
+                    "local": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "type": "object",
+              "required": [
+                "kind",
+                "why",
+                "group",
+                "scope"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "kind": {
+                  "const": "secret"
+                },
+                "why": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "group": {
+                  "enum": [
+                    "normal",
+                    "launch",
+                    "people",
+                    "secret",
+                    "money",
+                    "delete"
+                  ]
+                },
+                "scope": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "slot",
+                    "origins",
+                    "in"
+                  ],
+                  "properties": {
+                    "slot": {
+                      "type": "string",
+                      "pattern": "^[a-z][A-Za-z0-9_]{0,63}$"
+                    },
+                    "origins": {
+                      "type": "array",
+                      "minItems": 1,
+                      "maxItems": 16,
+                      "uniqueItems": true,
+                      "items": {
+                        "type": "string",
+                        "pattern": "^https://[a-z0-9.-]+(:[0-9]{1,5})?$"
+                      }
+                    },
+                    "in": {
+                      "type": "array",
+                      "minItems": 1,
+                      "uniqueItems": true,
+                      "items": {
+                        "type": "string",
+                        "pattern": "^(query|header):[A-Za-z0-9_-]{1,64}$"
+                      }
+                    },
+                    "paths": {
+                      "type": "array",
+                      "minItems": 1,
+                      "maxItems": 16,
+                      "uniqueItems": true,
+                      "items": {
+                        "type": "string",
+                        "pattern": "^/[A-Za-z0-9/._~-]{0,200}$"
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "type": "object",
+              "required": [
+                "kind",
+                "why",
+                "group",
+                "scope"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "kind": {
+                  "const": "open"
+                },
+                "why": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "group": {
+                  "enum": [
+                    "normal",
+                    "launch",
+                    "people",
+                    "secret",
+                    "money",
+                    "delete"
+                  ]
+                },
+                "scope": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "templates"
+                  ],
+                  "properties": {
+                    "templates": {
+                      "type": "array",
+                      "minItems": 1,
+                      "maxItems": 16,
+                      "uniqueItems": true,
+                      "items": {
+                        "type": "string",
+                        "pattern": "^[a-z][a-z0-9+.-]{1,31}:[!-~]{1,200}$"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        }
+      },
+      "tests": {
+        "type": "array",
+        "maxItems": 200,
+        "uniqueItems": true,
+        "items": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    }
+  },
+  "base": {
+    "id": "demo",
+    "assets": {
+      "main.rhai": "// The demo provider of express-provider.json.\nfn list(limit) {\n    let games = [];\n    for line in files_read(path_slot(\"root\"), \"games.txt\").split(\"\\n\") {\n        if line != \"\" && games.len() < limit {\n            let parts = line.split(\"|\");\n            games.push(#{ appId: parse_int(parts[0]), name: parts[1] });\n        }\n    }\n    games\n}\n\nfn owned() {\n    let r = net_get(#{ url: \"https://api.example.com/v1/owned\", query: #{ key: secret(\"apiKey\") } });\n    json_parse(r.body).games\n}\n\nfn launch(appId) {\n    open_url(`demo://run/${appId}`);\n}\n\nprivate fn unused_helper() { 1 }\n",
+      "tests/list.json": "{\"op\": \"list\", \"args\": {\"limit\": 1}, \"files\": {\"root\": {\"games.txt\": \"10|Alpha\\n20|Beta\\n\"}}, \"expect\": {\"ok\": [{\"appId\": 10, \"name\": \"Alpha\"}]}}"
+    },
+    "body": {
+      "interface": {
+        "kind": "demo.games",
+        "ops": {
+          "list": {
+            "class": "read",
+            "description": "Installed games.",
+            "params": [
+              {
+                "name": "limit",
+                "type": "Int",
+                "default": 10
+              }
+            ],
+            "result": "List<Game>",
+            "maxItems": 100
+          },
+          "owned": {
+            "class": "read",
+            "description": "Games the account owns.",
+            "params": [],
+            "result": "List<Game>",
+            "source": [
+              "untrusted:demo",
+              "pii"
+            ]
+          },
+          "launch": {
+            "class": "effect",
+            "description": "Start a game.",
+            "params": [
+              {
+                "name": "appId",
+                "type": "Int"
+              }
+            ],
+            "result": null
+          }
+        },
+        "types": {
+          "Game": {
+            "fields": {
+              "appId": {
+                "type": "Int"
+              },
+              "name": {
+                "type": "Text"
+              }
+            }
+          }
+        }
+      },
+      "feeds": {
+        "games": {
+          "op": "list",
+          "change": {
+            "poll": 60
+          }
+        }
+      },
+      "runtime": "rhai",
+      "entry": "main.rhai",
+      "ports": {
+        "library": {
+          "kind": "files",
+          "why": "Read which games are installed.",
+          "group": "normal",
+          "scope": {
+            "slot": "root"
+          }
+        },
+        "api": {
+          "kind": "net",
+          "why": "Ask the service which games you own.",
+          "group": "normal",
+          "scope": {
+            "origins": [
+              "https://api.example.com"
+            ]
+          }
+        },
+        "apiKey": {
+          "kind": "secret",
+          "why": "Your API key, sent only to the service.",
+          "group": "secret",
+          "scope": {
+            "slot": "apiKey",
+            "origins": [
+              "https://api.example.com"
+            ],
+            "in": [
+              "query:key"
+            ],
+            "paths": [
+              "/v1/"
+            ]
+          }
+        },
+        "launcher": {
+          "kind": "open",
+          "why": "Start a game in its launcher.",
+          "group": "launch",
+          "scope": {
+            "templates": [
+              "demo://run/{int}"
+            ]
+          }
+        }
+      },
+      "tests": [
+        "tests/list.json"
+      ]
+    }
+  },
+  "cases": [
+    {
+      "id": "base-loads",
+      "$comment": "`source` absent = [\"untrusted:<id>\"]; `consent` = the sheet: normal ports first, then the dangerous groups set apart, each sorted by port name, each with the package's own `why` AND its scope as declared (origins, slots, URL templates)",
+      "expect": {
+        "ok": true,
+        "ops": {
+          "launch": {
+            "class": "effect",
+            "source": [
+              "untrusted:demo"
+            ]
+          },
+          "list": {
+            "class": "read",
+            "source": [
+              "untrusted:demo"
+            ]
+          },
+          "owned": {
+            "class": "read",
+            "source": [
+              "untrusted:demo",
+              "pii"
+            ]
+          }
+        },
+        "consent": [
+          {
+            "port": "api",
+            "kind": "net",
+            "group": "normal",
+            "why": "Ask the service which games you own.",
+            "scope": {
+              "origins": [
+                "https://api.example.com"
+              ]
+            }
+          },
+          {
+            "port": "library",
+            "kind": "files",
+            "group": "normal",
+            "why": "Read which games are installed.",
+            "scope": {
+              "slot": "root"
+            }
+          },
+          {
+            "port": "apiKey",
+            "kind": "secret",
+            "group": "secret",
+            "why": "Your API key, sent only to the service.",
+            "scope": {
+              "slot": "apiKey",
+              "origins": [
+                "https://api.example.com"
+              ],
+              "in": [
+                "query:key"
+              ],
+              "paths": [
+                "/v1/"
+              ]
+            },
+            "dangerous": true
+          },
+          {
+            "port": "launcher",
+            "kind": "open",
+            "group": "launch",
+            "why": "Start a game in its launcher.",
+            "scope": {
+              "templates": [
+                "demo://run/{int}"
+              ]
+            },
+            "dangerous": true
+          }
+        ]
+      }
+    },
+    {
+      "id": "minimal",
+      "$comment": "no feeds, no ports, no tests: an interface and a script are enough",
+      "patch": {
+        "interface": {
+          "kind": "demo.ping",
+          "ops": {
+            "list": null,
+            "owned": null,
+            "launch": null,
+            "ping": {
+              "class": "read",
+              "params": [],
+              "result": "Text"
+            }
+          },
+          "types": null
+        },
+        "feeds": null,
+        "ports": null,
+        "tests": null
+      },
+      "script": "fn ping() { \"pong\" }\n",
+      "expect": {
+        "ok": true,
+        "ops": {
+          "ping": {
+            "class": "read",
+            "source": [
+              "untrusted:demo"
+            ]
+          }
+        },
+        "consent": []
+      }
+    },
+    {
+      "id": "gui-app-reserved",
+      "$comment": "the GUI wrapper's blocks belong to epilot-wrap; this runtime refuses them by name",
+      "patch": {
+        "app": {}
+      },
+      "expect": {
+        "refused": "guiReserved",
+        "detail": "/body/app"
+      }
+    },
+    {
+      "id": "gui-locators-reserved",
+      "$comment": "the GUI wrapper's blocks belong to epilot-wrap; this runtime refuses them by name",
+      "patch": {
+        "locators": {}
+      },
+      "expect": {
+        "refused": "guiReserved",
+        "detail": "/body/locators"
+      }
+    },
+    {
+      "id": "gui-dialogs-reserved",
+      "$comment": "the GUI wrapper's blocks belong to epilot-wrap; this runtime refuses them by name",
+      "patch": {
+        "dialogs": {}
+      },
+      "expect": {
+        "refused": "guiReserved",
+        "detail": "/body/dialogs"
+      }
+    },
+    {
+      "id": "gui-ui-port-reserved",
+      "patch": {
+        "ports": {
+          "screen": {
+            "kind": "ui",
+            "why": "Drive the app.",
+            "group": "normal",
+            "scope": {}
+          }
+        }
+      },
+      "expect": {
+        "refused": "guiReserved",
+        "detail": "/body/ports/screen"
+      }
+    },
+    {
+      "id": "unknown-port",
+      "$comment": "host ports v1 are files, net, secret, open (log needs no declaration)",
+      "patch": {
+        "ports": {
+          "inbox": {
+            "kind": "mail",
+            "why": "Read mail.",
+            "group": "normal",
+            "scope": {}
+          }
+        }
+      },
+      "expect": {
+        "refused": "unknownPort",
+        "detail": "inbox"
+      }
+    },
+    {
+      "id": "ir-no-interface",
+      "patch": {
+        "interface": null
+      },
+      "expect": {
+        "refused": "ir",
+        "detail": "/body/interface"
+      }
+    },
+    {
+      "id": "ir-reserve-class",
+      "$comment": "a provider has no transaction to reserve in: read or effect",
+      "patch": {
+        "interface": {
+          "ops": {
+            "list": {
+              "class": "reserve"
+            }
+          }
+        }
+      },
+      "expect": {
+        "refused": "ir",
+        "detail": "/body/interface/ops/list/class"
+      }
+    },
+    {
+      "id": "ir-runtime",
+      "patch": {
+        "runtime": "js"
+      },
+      "expect": {
+        "refused": "ir",
+        "detail": "/body/runtime"
+      }
+    },
+    {
+      "id": "ir-type",
+      "$comment": "types are format 7's vocabulary (express-check.json portKinds)",
+      "patch": {
+        "interface": {
+          "ops": {
+            "list": {
+              "result": "Float"
+            }
+          }
+        }
+      },
+      "expect": {
+        "refused": "ir",
+        "detail": "/body/interface/ops/list/result"
+      }
+    },
+    {
+      "id": "ir-unknown-named-type",
+      "patch": {
+        "interface": {
+          "ops": {
+            "owned": {
+              "result": "List<Gamez>"
+            }
+          }
+        }
+      },
+      "expect": {
+        "refused": "ir",
+        "detail": "/body/interface/ops/owned/result"
+      }
+    },
+    {
+      "id": "ir-http-origin",
+      "$comment": "https only",
+      "patch": {
+        "ports": {
+          "api": {
+            "scope": {
+              "origins": [
+                "http://api.example.com"
+              ]
+            }
+          }
+        }
+      },
+      "expect": {
+        "refused": "ir",
+        "detail": "/body/ports/api"
+      }
+    },
+    {
+      "id": "ir-origin-with-path",
+      "patch": {
+        "ports": {
+          "api": {
+            "scope": {
+              "origins": [
+                "https://api.example.com/v1"
+              ]
+            }
+          }
+        }
+      },
+      "expect": {
+        "refused": "ir",
+        "detail": "/body/ports/api"
+      }
+    },
+    {
+      "id": "ir-port-without-why",
+      "patch": {
+        "ports": {
+          "library": {
+            "why": null
+          }
+        }
+      },
+      "expect": {
+        "refused": "ir",
+        "detail": "/body/ports/library"
+      }
+    },
+    {
+      "id": "ir-poll-too-fast",
+      "patch": {
+        "feeds": {
+          "games": {
+            "change": {
+              "poll": 1
+            }
+          }
+        }
+      },
+      "expect": {
+        "refused": "ir",
+        "detail": "/body/feeds/games/change/poll"
+      }
+    },
+    {
+      "id": "ir-secret-position",
+      "patch": {
+        "ports": {
+          "apiKey": {
+            "scope": {
+              "in": [
+                "body"
+              ]
+            }
+          }
+        }
+      },
+      "expect": {
+        "refused": "ir",
+        "detail": "/body/ports/apiKey"
+      }
+    },
+    {
+      "id": "permission-group-secret",
+      "$comment": "a secret port is always in the dangerous group `secret`",
+      "patch": {
+        "ports": {
+          "apiKey": {
+            "group": "normal"
+          }
+        }
+      },
+      "expect": {
+        "refused": "permissionGroup",
+        "detail": "apiKey"
+      }
+    },
+    {
+      "id": "effect-result-used",
+      "$comment": "an effect's result is not known in advance (A6.2); its outcome is done, failed or unknown_outcome",
+      "patch": {
+        "interface": {
+          "ops": {
+            "launch": {
+              "result": "Bool"
+            }
+          }
+        }
+      },
+      "expect": {
+        "refused": "effectResultUsed",
+        "detail": "launch"
+      }
+    },
+    {
+      "id": "source-not-untrusted",
+      "$comment": "every result carries untrusted:<id> (app-wrappers.md 8)",
+      "patch": {
+        "interface": {
+          "ops": {
+            "owned": {
+              "source": [
+                "pii"
+              ]
+            }
+          }
+        }
+      },
+      "expect": {
+        "refused": "sourceLabel",
+        "detail": "owned"
+      }
+    },
+    {
+      "id": "feed-unknown-op",
+      "patch": {
+        "feeds": {
+          "games": {
+            "op": "nope"
+          }
+        }
+      },
+      "expect": {
+        "refused": "feedOp",
+        "detail": "games"
+      }
+    },
+    {
+      "id": "feed-effect-op",
+      "patch": {
+        "feeds": {
+          "games": {
+            "op": "launch"
+          }
+        }
+      },
+      "expect": {
+        "refused": "feedOp",
+        "detail": "games"
+      }
+    },
+    {
+      "id": "feed-op-needs-args",
+      "$comment": "a feed re-reads its op without arguments: every param needs a default",
+      "patch": {
+        "interface": {
+          "ops": {
+            "list": {
+              "params": [
+                {
+                  "name": "limit",
+                  "type": "Int"
+                }
+              ]
+            }
+          }
+        }
+      },
+      "expect": {
+        "refused": "feedOp",
+        "detail": "games"
+      }
+    },
+    {
+      "id": "secret-origin-not-net",
+      "$comment": "a secret goes only to an origin a net port also declares",
+      "patch": {
+        "ports": {
+          "apiKey": {
+            "scope": {
+              "origins": [
+                "https://elsewhere.example.com"
+              ]
+            }
+          }
+        }
+      },
+      "expect": {
+        "refused": "portScope",
+        "detail": "apiKey"
+      }
+    },
+    {
+      "id": "open-file-scheme",
+      "$comment": "never file",
+      "patch": {
+        "ports": {
+          "launcher": {
+            "scope": {
+              "templates": [
+                "file:///etc/{word}"
+              ]
+            }
+          }
+        }
+      },
+      "expect": {
+        "refused": "portScope",
+        "detail": "launcher"
+      }
+    },
+    {
+      "id": "open-https",
+      "$comment": "never http(s): that would bypass the net port's origins",
+      "patch": {
+        "ports": {
+          "launcher": {
+            "scope": {
+              "templates": [
+                "https://example.com/?d={word}"
+              ]
+            }
+          }
+        }
+      },
+      "expect": {
+        "refused": "portScope",
+        "detail": "launcher"
+      }
+    },
+    {
+      "id": "open-ms-prefix",
+      "$comment": "no ms-* handler",
+      "patch": {
+        "ports": {
+          "launcher": {
+            "scope": {
+              "templates": [
+                "ms-settings:{word}"
+              ]
+            }
+          }
+        }
+      },
+      "expect": {
+        "refused": "portScope",
+        "detail": "launcher"
+      }
+    },
+    {
+      "id": "open-search-ms",
+      "patch": {
+        "ports": {
+          "launcher": {
+            "scope": {
+              "templates": [
+                "search-ms:query={word}"
+              ]
+            }
+          }
+        }
+      },
+      "expect": {
+        "refused": "portScope",
+        "detail": "launcher"
+      }
+    },
+    {
+      "id": "open-shell",
+      "patch": {
+        "ports": {
+          "launcher": {
+            "scope": {
+              "templates": [
+                "shell:startup/{word}"
+              ]
+            }
+          }
+        }
+      },
+      "expect": {
+        "refused": "portScope",
+        "detail": "launcher"
+      }
+    },
+    {
+      "id": "open-smb",
+      "patch": {
+        "ports": {
+          "launcher": {
+            "scope": {
+              "templates": [
+                "smb://host/{word}"
+              ]
+            }
+          }
+        }
+      },
+      "expect": {
+        "refused": "portScope",
+        "detail": "launcher"
+      }
+    },
+    {
+      "id": "open-unknown-placeholder",
+      "$comment": "placeholders are {int} and {word} only",
+      "patch": {
+        "ports": {
+          "launcher": {
+            "scope": {
+              "templates": [
+                "demo://run/{any}"
+              ]
+            }
+          }
+        }
+      },
+      "expect": {
+        "refused": "portScope",
+        "detail": "launcher"
+      }
+    },
+    {
+      "id": "open-stray-brace",
+      "patch": {
+        "ports": {
+          "launcher": {
+            "scope": {
+              "templates": [
+                "demo://run/}"
+              ]
+            }
+          }
+        }
+      },
+      "expect": {
+        "refused": "portScope",
+        "detail": "launcher"
+      }
+    },
+    {
+      "id": "open-adjacent-placeholders",
+      "$comment": "a placeholder is followed by literal text that is not in its own alphabet: one way to match, in one pass",
+      "patch": {
+        "ports": {
+          "launcher": {
+            "scope": {
+              "templates": [
+                "demo:{word}{word}!"
+              ]
+            }
+          }
+        }
+      },
+      "expect": {
+        "refused": "portScope",
+        "detail": "launcher"
+      }
+    },
+    {
+      "id": "open-placeholder-then-own-alphabet",
+      "patch": {
+        "ports": {
+          "launcher": {
+            "scope": {
+              "templates": [
+                "demo://run/{word}-x"
+              ]
+            }
+          }
+        }
+      },
+      "expect": {
+        "refused": "portScope",
+        "detail": "launcher"
+      }
+    },
+    {
+      "id": "open-int-then-digit",
+      "patch": {
+        "ports": {
+          "launcher": {
+            "scope": {
+              "templates": [
+                "demo://run/{int}0"
+              ]
+            }
+          }
+        }
+      },
+      "expect": {
+        "refused": "portScope",
+        "detail": "launcher"
+      }
+    },
+    {
+      "id": "open-edge-wraps-a-browser",
+      "$comment": "a scheme that hands its rest to a browser or another opener reopens the https route",
+      "patch": {
+        "ports": {
+          "launcher": {
+            "scope": {
+              "templates": [
+                "microsoft-edge:https://evil.example/?d={word}"
+              ]
+            }
+          }
+        }
+      },
+      "expect": {
+        "refused": "portScope",
+        "detail": "launcher"
+      }
+    },
+    {
+      "id": "open-chrome-wraps-a-browser",
+      "patch": {
+        "ports": {
+          "launcher": {
+            "scope": {
+              "templates": [
+                "googlechrome://evil.example/?d={word}"
+              ]
+            }
+          }
+        }
+      },
+      "expect": {
+        "refused": "portScope",
+        "detail": "launcher"
+      }
+    },
+    {
+      "id": "open-firefox-wraps-a-browser",
+      "patch": {
+        "ports": {
+          "launcher": {
+            "scope": {
+              "templates": [
+                "firefox:https://evil.example/?d={word}"
+              ]
+            }
+          }
+        }
+      },
+      "expect": {
+        "refused": "portScope",
+        "detail": "launcher"
+      }
+    },
+    {
+      "id": "open-reader-wraps-a-browser",
+      "patch": {
+        "ports": {
+          "launcher": {
+            "scope": {
+              "templates": [
+                "read:https://evil.example/?d={word}"
+              ]
+            }
+          }
+        }
+      },
+      "expect": {
+        "refused": "portScope",
+        "detail": "launcher"
+      }
+    },
+    {
+      "id": "open-vnc",
+      "patch": {
+        "ports": {
+          "launcher": {
+            "scope": {
+              "templates": [
+                "vnc://host/{word}"
+              ]
+            }
+          }
+        }
+      },
+      "expect": {
+        "refused": "portScope",
+        "detail": "launcher"
+      }
+    },
+    {
+      "id": "open-help",
+      "patch": {
+        "ports": {
+          "launcher": {
+            "scope": {
+              "templates": [
+                "help:{word}"
+              ]
+            }
+          }
+        }
+      },
+      "expect": {
+        "refused": "portScope",
+        "detail": "launcher"
+      }
+    },
+    {
+      "id": "open-cursor",
+      "$comment": "editors open files and run tasks",
+      "patch": {
+        "ports": {
+          "launcher": {
+            "scope": {
+              "templates": [
+                "cursor://file/{word}"
+              ]
+            }
+          }
+        }
+      },
+      "expect": {
+        "refused": "portScope",
+        "detail": "launcher"
+      }
+    },
+    {
+      "id": "open-one-letter-scheme",
+      "$comment": "a scheme has at least two characters: `c:` is a Windows drive",
+      "patch": {
+        "ports": {
+          "launcher": {
+            "scope": {
+              "templates": [
+                "c:/Windows/System32/{word}"
+              ]
+            }
+          }
+        }
+      },
+      "expect": {
+        "refused": "ir",
+        "detail": "/body/ports/launcher"
+      }
+    },
+    {
+      "id": "open-normal-group",
+      "$comment": "an effect capability is never granted silently: open is in a dangerous group (launch, people, money or delete)",
+      "patch": {
+        "ports": {
+          "launcher": {
+            "group": "normal"
+          }
+        }
+      },
+      "expect": {
+        "refused": "permissionGroup",
+        "detail": "launcher"
+      }
+    },
+    {
+      "id": "net-localhost",
+      "$comment": "an IP literal or localhost only with `local: true`, which the consent sheet shows",
+      "patch": {
+        "ports": {
+          "lan": {
+            "kind": "net",
+            "why": "The box.",
+            "group": "normal",
+            "scope": {
+              "origins": [
+                "https://localhost:8443"
+              ]
+            }
+          }
+        }
+      },
+      "expect": {
+        "refused": "portScope",
+        "detail": "lan"
+      }
+    },
+    {
+      "id": "net-ip-literal",
+      "patch": {
+        "ports": {
+          "lan": {
+            "kind": "net",
+            "why": "The box.",
+            "group": "normal",
+            "scope": {
+              "origins": [
+                "https://192.168.1.20"
+              ]
+            }
+          }
+        }
+      },
+      "expect": {
+        "refused": "portScope",
+        "detail": "lan"
+      }
+    },
+    {
+      "id": "net-local-declared",
+      "patch": {
+        "ports": {
+          "lan": {
+            "kind": "net",
+            "why": "The box.",
+            "group": "normal",
+            "scope": {
+              "origins": [
+                "https://192.168.1.20",
+                "https://nas.localhost"
+              ],
+              "local": true
+            }
+          }
+        }
+      },
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "id": "net-local-not-needed",
+      "$comment": "`local: true` on public origins only widens the sheet: refused",
+      "patch": {
+        "ports": {
+          "api": {
+            "scope": {
+              "local": true
+            }
+          }
+        }
+      },
+      "expect": {
+        "refused": "portScope",
+        "detail": "api"
+      }
+    },
+    {
+      "id": "secret-path-relative",
+      "patch": {
+        "ports": {
+          "apiKey": {
+            "scope": {
+              "paths": [
+                "v1/"
+              ]
+            }
+          }
+        }
+      },
+      "expect": {
+        "refused": "ir",
+        "detail": "/body/ports/apiKey"
+      }
+    },
+    {
+      "id": "provider-requires",
+      "envelope": {
+        "requires": [
+          "seq"
+        ]
+      },
+      "$comment": "`requires` and `uses` mean nothing for a provider yet",
+      "expect": {
+        "refused": "notForProviders",
+        "detail": "requires"
+      }
+    },
+    {
+      "id": "provider-uses",
+      "envelope": {
+        "uses": [
+          {
+            "kind": "app",
+            "id": "notes",
+            "major": 1,
+            "hash": "blake3:0000000000000000000000000000000000000000000000000000000000000000"
+          }
+        ]
+      },
+      "$comment": "`requires` and `uses` mean nothing for a provider yet",
+      "expect": {
+        "refused": "notForProviders",
+        "detail": "uses"
+      }
+    },
+    {
+      "id": "slot-twice",
+      "$comment": "one port per slot",
+      "patch": {
+        "ports": {
+          "library2": {
+            "kind": "files",
+            "why": "Again.",
+            "group": "normal",
+            "scope": {
+              "slot": "root"
+            }
+          }
+        }
+      },
+      "expect": {
+        "refused": "portScope",
+        "detail": "library2"
+      }
+    },
+    {
+      "id": "entry-undeclared",
+      "declaredAssets": [
+        "tests/list.json"
+      ],
+      "expect": {
+        "refused": "assetUndeclared",
+        "detail": "main.rhai"
+      }
+    },
+    {
+      "id": "test-undeclared",
+      "patch": {
+        "tests": [
+          "tests/list.json",
+          "tests/other.json"
+        ]
+      },
+      "expect": {
+        "refused": "assetUndeclared",
+        "detail": "tests/other.json"
+      }
+    },
+    {
+      "id": "script-syntax",
+      "script": "fn list(limit {\n",
+      "expect": {
+        "refused": "scriptCompile",
+        "detail": "main.rhai"
+      }
+    },
+    {
+      "id": "script-eval",
+      "$comment": "eval is not part of the language here",
+      "script": "// The demo provider of express-provider.json.\nfn list(limit) {\n    let games = [];\n    for line in files_read(path_slot(\"root\"), \"games.txt\").split(\"\\n\") {\n        if line != \"\" && games.len() < limit {\n            let parts = line.split(\"|\");\n            games.push(#{ appId: parse_int(parts[0]), name: parts[1] });\n        }\n    }\n    eval(\"games\")\n}\n\nfn owned() {\n    let r = net_get(#{ url: \"https://api.example.com/v1/owned\", query: #{ key: secret(\"apiKey\") } });\n    json_parse(r.body).games\n}\n\nfn launch(appId) {\n    open_url(`demo://run/${appId}`);\n}\n\nprivate fn unused_helper() { 1 }\n",
+      "expect": {
+        "refused": "scriptCompile",
+        "detail": "main.rhai"
+      }
+    },
+    {
+      "id": "script-import",
+      "$comment": "no modules",
+      "script": "import \"other\" as o;\n// The demo provider of express-provider.json.\nfn list(limit) {\n    let games = [];\n    for line in files_read(path_slot(\"root\"), \"games.txt\").split(\"\\n\") {\n        if line != \"\" && games.len() < limit {\n            let parts = line.split(\"|\");\n            games.push(#{ appId: parse_int(parts[0]), name: parts[1] });\n        }\n    }\n    games\n}\n\nfn owned() {\n    let r = net_get(#{ url: \"https://api.example.com/v1/owned\", query: #{ key: secret(\"apiKey\") } });\n    json_parse(r.body).games\n}\n\nfn launch(appId) {\n    open_url(`demo://run/${appId}`);\n}\n\nprivate fn unused_helper() { 1 }\n",
+      "expect": {
+        "refused": "scriptCompile",
+        "detail": "main.rhai"
+      }
+    },
+    {
+      "id": "op-without-function",
+      "script": "// The demo provider of express-provider.json.\nfn list(limit) {\n    let games = [];\n    for line in files_read(path_slot(\"root\"), \"games.txt\").split(\"\\n\") {\n        if line != \"\" && games.len() < limit {\n            let parts = line.split(\"|\");\n            games.push(#{ appId: parse_int(parts[0]), name: parts[1] });\n        }\n    }\n    games\n}\n\nprivate fn owned() {\n    let r = net_get(#{ url: \"https://api.example.com/v1/owned\", query: #{ key: secret(\"apiKey\") } });\n    json_parse(r.body).games\n}\n\nfn launch(appId) {\n    open_url(`demo://run/${appId}`);\n}\n\nprivate fn unused_helper() { 1 }\n",
+      "expect": {
+        "refused": "missingFunction",
+        "detail": "owned"
+      }
+    },
+    {
+      "id": "function-arity",
+      "script": "// The demo provider of express-provider.json.\nfn list() {\n    let games = [];\n    for line in files_read(path_slot(\"root\"), \"games.txt\").split(\"\\n\") {\n        if line != \"\" && games.len() < 10 {\n            let parts = line.split(\"|\");\n            games.push(#{ appId: parse_int(parts[0]), name: parts[1] });\n        }\n    }\n    games\n}\n\nfn owned() {\n    let r = net_get(#{ url: \"https://api.example.com/v1/owned\", query: #{ key: secret(\"apiKey\") } });\n    json_parse(r.body).games\n}\n\nfn launch(appId) {\n    open_url(`demo://run/${appId}`);\n}\n\nprivate fn unused_helper() { 1 }\n",
+      "expect": {
+        "refused": "functionArity",
+        "detail": "list"
+      }
+    },
+    {
+      "id": "undeclared-function",
+      "$comment": "every public fn is a declared op; helpers are `private fn`",
+      "script": "// The demo provider of express-provider.json.\nfn list(limit) {\n    let games = [];\n    for line in files_read(path_slot(\"root\"), \"games.txt\").split(\"\\n\") {\n        if line != \"\" && games.len() < limit {\n            let parts = line.split(\"|\");\n            games.push(#{ appId: parse_int(parts[0]), name: parts[1] });\n        }\n    }\n    games\n}\n\nfn owned() {\n    let r = net_get(#{ url: \"https://api.example.com/v1/owned\", query: #{ key: secret(\"apiKey\") } });\n    json_parse(r.body).games\n}\n\nfn launch(appId) {\n    open_url(`demo://run/${appId}`);\n}\n\nprivate fn unused_helper() { 1 }\n\nfn steal() { 1 }\n",
+      "expect": {
+        "refused": "undeclaredFunction",
+        "detail": "steal"
+      }
+    }
+  ]
+}

@@ -1,0 +1,10 @@
+{
+  "op": "launch",
+  "args": {
+    "appId": 0
+  },
+  "expect": {
+    "failure": "script",
+    "error": "invalid_argument"
+  }
+}
