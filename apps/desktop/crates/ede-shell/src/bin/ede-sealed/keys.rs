@@ -41,6 +41,10 @@ pub const AFTER_TAB: Duration = Duration::from_millis(500);
 /// A key held unchanged this long is stuck: its repeats are no key.
 pub const STUCK: Duration = Duration::from_secs(5);
 
+/// A key's next down this soon after its last is its repeat (the
+/// toolkit's repeat delay is well below it).
+const REPEAT_GAP: Duration = Duration::from_secs(1);
+
 /// The buttons that decline (Escape's).
 pub const DECLINING: [&str; 3] = ["deny", "refuse", "cancel"];
 
@@ -114,8 +118,8 @@ pub struct Gate {
     shown: Option<Instant>,
     last_key: Option<Instant>,
     armed: bool,
-    /// Keys down, since when.
-    down: HashMap<String, Instant>,
+    /// Keys down: since when, and their last press or repeat.
+    down: HashMap<String, (Instant, Instant)>,
     tabbed: Option<Tabbed>,
     /// The last Tab's press (for `rested`), cleared by a disarm.
     last_tab: Option<Instant>,
@@ -182,19 +186,25 @@ impl Gate {
             self.last_key = Some(now);
             return Verdict::Decline;
         }
-        let pressed = self.down.get(key).copied();
+        // A repeat: the key is down and repeated (or went down) within
+        // [`REPEAT_GAP`]; a press after a release the prompt never saw is a
+        // fresh one.
+        let (pressed, repeat) = match self.down.get(key).copied() {
+            Some((first, last)) if now.saturating_duration_since(last) < REPEAT_GAP => (first, true),
+            _ => (now, false),
+        };
+        self.down.insert(key.to_string(), (pressed, now));
         // Re-check K2 d: a key stuck down is no key at all.
-        if pressed.is_some_and(|p| now.saturating_duration_since(p) >= STUCK) {
+        if repeat && now.saturating_duration_since(pressed) >= STUCK {
             return Verdict::Stop;
         }
         let armed = self.armed(now);
         self.last_key = Some(now);
-        self.down.entry(key.to_string()).or_insert(now);
         let tabbed = self.tabbed.take();
         if !armed {
             return Verdict::Stop;
         }
-        if pressed.is_some() {
+        if repeat {
             return self.disarm();
         }
         match key {
@@ -435,6 +445,18 @@ mod tests {
         p.gate.modifiers(false, p.t0 + Duration::from_millis(2900));
         p.key("enter", PLAIN, 3400);
         assert_eq!(p.answer, Some("once"));
+    }
+
+    /// A release the prompt never saw makes no later press a repeat.
+    #[test]
+    fn a_lost_release_sticks_nothing() {
+        let mut p = Prompt::new(&CONSENT);
+        let v = p.gate.down("enter", PLAIN, p.focus(), p.t0 + Duration::from_millis(200));
+        p.apply(v);
+        p.key("tab", PLAIN, 1300);
+        p.key("tab", PLAIN, 1900);
+        p.key("enter", PLAIN, 2500);
+        assert_eq!(p.answer, Some("allow"));
     }
 
     /// Re-check K2 d: a key stuck down never leaves the keyboard path dead.
