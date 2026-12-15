@@ -137,8 +137,15 @@ impl Ede {
                 }
                 return Err(refused);
             }
-            self.desk_mut(desk).keysyms.mods.retain(|(k, _, _)| *k != key);
-            self.desk_mut(desk).keysyms.mods.push((key, added, restore));
+            // The key is down already (another connection types the same
+            // character): what its first press added is still to be let go.
+            let mods = &mut self.desk_mut(desk).keysyms.mods;
+            let (mut held, mut before) = (Vec::new(), None);
+            if let Some(i) = mods.iter().position(|(k, _, _)| *k == key) {
+                (_, held, before) = mods.remove(i);
+            }
+            held.extend(added);
+            mods.push((key, held, before.or(restore)));
         } else {
             send(self, key, KeyState::Released)?;
             let at = self.desk_mut(desk).keysyms.mods.iter().position(|(k, _, _)| *k == key);

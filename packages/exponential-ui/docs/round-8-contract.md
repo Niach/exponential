@@ -14,13 +14,13 @@ replayed natively like every Motion. Webviews are out.
 
 | area | change | source of truth | locked by |
 |---|---|---|---|
-| catalog | `Canvas` (`native`, `media`, lite, no children). Props below; events `press`, `move`, `leave` | `core.catalog.json` | `catalog-components.json`, `specimens.json`, `kitchen-sink.json` |
+| catalog | `Canvas` (`native`, `media`, lite, no children). Props below; events `press`, `move`, `release`, `leave` | `core.catalog.json` | `catalog-components.json`, `specimens.json`, `kitchen-sink.json` |
 | engine | `canvas::Canvas::compile` → a one-frame Motion; `render(slots)` → the display list + `text` ops | `apps/desktop/crates/eui-motion/src/canvas.rs` | `fixtures/canvas.json` (`tests/canvas.rs`) |
 | display list | new `Op::Text`, packed VERSION 2 | `display.rs`, eui-motion README › Packed frames | `canvas.json`, `motion-frames.json` (version word) |
 | limits | `limits.json` › `motion.canvas`: `maxOps` 4000, `maxTexts` 500, `maxTextChars` 1000 | `limits.json` | `canvas.json` `refuse`, `tests/canvas.rs` |
 | facades | WASM `CanvasPlayer` (constructor = validation, `slotIds()` = a JSON string, `sample(slotsJson)`); uniffi `CanvasPlayer` (`new`, `size`, `slot_ids`, `sample`) + `canvas_to_drawing` | `eui-motion-wasm`, `exponential-ui-ffi/src/motion.rs` | `src/canvas.test.ts`, `exponential-ui-ffi/tests/facade.rs` |
 | TS core | `canvasFitMatrix`, `canvasToDrawing`, `canvasBoxStyle`, `canvasDeclaredSize`, `canvasA11y`, `canvasFit`; server `canvasPropsProblems` | `src/canvas.ts`, `src/motion/server.ts` | `src/canvas.test.ts` |
-| Rust core | box = the Motion box; measure; `press`/`move`/`leave` fire with the painter's `{x, y}` only with `pointer: true` | `layout_tree/mod.rs`, `measure.rs`, `surface/events.rs` | `eui-core/tests/round8.rs` |
+| Rust core | box = the Motion box; measure; `press`/`move`/`release`/`leave` fire with the painter's `{x, y}` only with `pointer: true` | `layout_tree/mod.rs`, `measure.rs`, `surface/events.rs` | `eui-core/tests/round8.rs` |
 | a11y | `img` named by `label`, hidden without one; `pointer` adds no role or focus stop | `a11y.json` | `round1.test.ts` |
 | recipes | `Canvas` parts `root`, prop `fit` | `recipes.json` | `theme.test.ts` |
 
@@ -32,7 +32,7 @@ Props:
 | `shapes` | object array, required, bindable | | Motion's shape vocabulary (static) + `text` |
 | `fit` | `motionFit` | `contain` | how the drawing fills the box |
 | `label` | string | | accessible name (role img) |
-| `pointer` | boolean | false | emit `press`/`move`/`leave`; false = inert like an image |
+| `pointer` | boolean | false | emit `press`/`move`/`release`/`leave`; false = inert like an image |
 | `style` | style | | |
 
 Shapes: `rect {position (centre), size, radius}`, `ellipse {position, size}`,
@@ -88,9 +88,18 @@ Rendering:
   the box; fill = stretched from the top-left. Shapes are clipped to the
   composition rect (the frame's leading `clip`); text only by the box.
 - Pointer: with `pointer: true`, `press {x, y}`, `move {x, y}` (at most once
-  per frame while hovered or dragging) and `leave` (no payload), x/y in
-  drawing units = the fit mapping inverted, two decimals; letterbox points map
-  outside `0..size`, never clamped.
+  per frame while hovered or dragging), `release {x, y}` and `leave` (no
+  payload), x/y in drawing units = the fit mapping inverted, two decimals;
+  letterbox points map outside `0..size`, never clamped.
+- Drag (#EDE-313): a press on the Canvas captures the pointer. While the
+  button is down `move` keeps firing when the pointer is outside the box (x/y
+  outside `0..size`) and `leave` waits; `release {x, y}` fires when the
+  button goes up, wherever it is (the pending `move` goes first), then
+  `leave` if it went up outside. A button going up over the Canvas fires
+  `release` even when the press started elsewhere. `press` keeps its timing
+  (a click on web, Swift and Compose: after `release`, and only when the
+  button went up inside; the button going down on gpui). A cancelled
+  gesture (web `pointercancel`) ends with `release` at its last point.
 
 Layout (every measurer): the Motion box. Intrinsic = `size`; unstyled =
 `width: w`, `maxWidth: 100%`, `aspectRatio: w/h`; a style width or height

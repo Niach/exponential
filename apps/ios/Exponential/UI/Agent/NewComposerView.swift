@@ -581,16 +581,16 @@ private struct NewComposerField: View {
         } else {
             let launch = chat.launch
             let options = launch.accountOptions(on: chat.device)
-            let current = (launch.selectedAccount(in: options) ?? options.first)?.key ?? ""
-            ComposerFieldSelect(
-                surfaceId: "composer-account",
-                title: NewComposerFieldCopy.account,
-                options: options.map { ComposerFieldSelect.Option(label: $0.email, value: $0.key, icon: "agent-\($0.agent)") },
-                value: current,
-                placeholder: NewComposerFieldCopy.lastUsed,
-                maxWidth: width
-            ) { key in
-                if let option = options.first(where: { $0.key == key }) { chat.selectAccount(option) }
+            if options.isEmpty {
+                readOnly("composer-account", title: NewComposerFieldCopy.account, label: NewComposerFieldCopy.lastUsed, icon: nil)
+            } else {
+                // #EXP-2782: THE account picker (its rows carry the usage bars).
+                ComposerAccountPicker(
+                    options: options,
+                    current: launch.selectedAccount(in: options) ?? options.first,
+                    maxWidth: width
+                ) { chat.selectAccount($0) }
+                .accessibilityIdentifier("composer-account")
             }
         }
     }

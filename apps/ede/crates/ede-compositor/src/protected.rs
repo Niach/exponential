@@ -245,9 +245,19 @@ impl Ede {
         if self.desk_locked(desk) {
             return Err(Refused::Locked);
         }
+        if self.protected_at(desk, pos) {
+            return Err(Refused::Protected);
+        }
+        Ok(())
+    }
+
+    /// A protected surface is under `pos`, or the bar or resize band eDE
+    /// draws around a protected window (#EDE-69: its buttons close, move and
+    /// resize it). Only the person's desk has frames.
+    pub(crate) fn protected_at(&self, desk: DeskId, pos: Point<f64, Logical>) -> bool {
         match self.surface_under_on(desk, pos) {
-            Some((s, _)) if self.is_protected_surface(&s) => Err(Refused::Protected),
-            _ => Ok(()),
+            Some((surface, _)) => self.is_protected_surface(&surface),
+            None => desk == DeskId::PERSON && self.frame_under(pos).is_some_and(|(window, _)| self.is_protected_window(&window)),
         }
     }
 

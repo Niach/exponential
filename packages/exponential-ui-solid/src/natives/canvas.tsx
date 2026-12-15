@@ -2,8 +2,9 @@
 // shared web painter (`CanvasView`, @exponential_app/eui/web/motion: compile over
 // the WASM CanvasPlayer, theme slots, Canvas2D + native text, pointer). The
 // box: `canvasBoxStyle` (Motion's rule); role img named by `label`
-// (`canvasA11y`); `pointer: true` fires press/move/leave with `{x, y}` in
-// drawing units through the node's `on`.
+// (`canvasA11y`); `pointer: true` fires press/move/release/leave with
+// `{x, y}` in drawing units through the node's `on` (a drag holds the
+// pointer until the button goes up).
 
 import { createEffect, onCleanup, onMount, type Component, type JSX } from "solid-js"
 import { canvasA11y, canvasBoxStyle, canvasDeclaredSize } from "@exponential_app/eui"

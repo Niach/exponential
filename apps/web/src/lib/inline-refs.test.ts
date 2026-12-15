@@ -30,6 +30,7 @@ function worldOf(w: World): InlineRefWorld {
       return name === undefined ? null : { name }
     },
     repos: () => w.repos,
+    boardPrefixes: () => w.boardPrefixes,
     pull: (repo, number) => w.pulls.find((pr) => pr.repo === repo.slug && pr.number === number),
     ciRun: (id) => {
       const run = (w.ciRuns as Record<string, { name: string; number: number; status: string }>)[id]

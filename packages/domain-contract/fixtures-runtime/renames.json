@@ -1,0 +1,14 @@
+{
+  "copy": {
+    "slugLabel": "URL",
+    "prefixLabel": "Prefix",
+    "slugInvalid": "Use lowercase letters, digits and single dashes",
+    "slugTaken": "This URL is taken",
+    "prefixInvalid": "1–4 letters or digits, starting with a letter",
+    "prefixTaken": "This prefix is taken"
+  },
+  "slugMax": 48,
+  "reservedSlugs": [
+    "default"
+  ]
+}

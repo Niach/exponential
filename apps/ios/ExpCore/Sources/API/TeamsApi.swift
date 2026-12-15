@@ -98,6 +98,8 @@ public struct TeamIdInput: Encodable, Sendable {
 public struct UpdateTeamInput: Encodable, Sendable {
     public let teamId: String
     public var name: String?
+    /// #EXP-2767 (renames.json): the team's URL slug; the old one stays an alias.
+    public var slug: String?
     /// EXP-1105: yolo mode.
     public var yoloMode: Bool?
     /// #EXP-1709 (merge-train.json MODE): contract teamMergeMode.
@@ -118,9 +120,11 @@ public struct UpdateTeamInput: Encodable, Sendable {
         agentPrompt: String? = nil,
         timeZone: String?? = nil,
         iconUrl: String?? = nil,
-        mergeMode: String? = nil
+        mergeMode: String? = nil,
+        slug: String? = nil
     ) {
         self.teamId = teamId
+        self.slug = slug
         self.mergeMode = mergeMode
         self.name = name
         self.yoloMode = yoloMode
@@ -130,13 +134,14 @@ public struct UpdateTeamInput: Encodable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case teamId, name, yoloMode, mergeMode, agentPrompt, timeZone, iconUrl
+        case teamId, name, slug, yoloMode, mergeMode, agentPrompt, timeZone, iconUrl
     }
 
     public func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encode(teamId, forKey: .teamId)
         try c.encodeIfPresent(name, forKey: .name)
+        try c.encodeIfPresent(slug, forKey: .slug)
         try c.encodeIfPresent(yoloMode, forKey: .yoloMode)
         try c.encodeIfPresent(mergeMode, forKey: .mergeMode)
         try c.encodeIfPresent(agentPrompt, forKey: .agentPrompt)

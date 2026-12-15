@@ -15,6 +15,7 @@
       "windowElsewhere": "That window is on display {display}, not a work screen. Agents work on display {work}.",
       "gaming": "The person is in a fullscreen app on display {display}. Acting now would take their pointer and keyboard; wait until they leave it.",
       "keysElsewhere": "The focused window is on display {display}, not a work screen. Activate a window on display {work} first.",
+      "displayChanged": "The work screen is display {display} now, not the one your last screenshot showed, so nothing was done. Take a screenshot first.",
       "spaceOnly": "This device keeps agents in agent spaces. Nothing is done on its screen."
     }
   },

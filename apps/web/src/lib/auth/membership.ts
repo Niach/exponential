@@ -2,6 +2,7 @@ import { TRPCError } from "@trpc/server"
 import { boardVisible } from "@/lib/board-visibility"
 import { and, eq, inArray, isNull, or, sql, type SQL, type SQLWrapper } from "drizzle-orm"
 import {
+  agents,
   attachments,
   issueDrafts,
   issues,
@@ -438,9 +439,20 @@ export async function getSessionAttachmentTeamContext(attachmentId: string) {
       messageOwnerId: messages.ownerId,
       // VAPP-221: an app's record file (its app's access applies).
       appId: attachments.appId,
+      // #EDE-69: an Assistant's voice clip: its owner.
+      voiceOwnerId: agents.ownerId,
     })
     .from(attachments)
     .leftJoin(messages, eq(messages.id, attachments.messageId))
+    .leftJoin(
+      agents,
+      and(
+        isNull(attachments.messageId),
+        eq(agents.teamId, attachments.teamId),
+        eq(agents.role, `assistant`),
+        sql`${agents.voice}->>'clipId' = ${attachments.id}::text`
+      )
+    )
     .where(
       and(
         eq(attachments.id, attachmentId),

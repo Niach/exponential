@@ -318,11 +318,37 @@ internal fun SessionComposer(
     // #FEED-316: an agent chat's Computer use = the next send's pick.
     val agentComputerUse by viewModel.agentComputerUse.collectAsStateWithLifecycle()
     val menuSurface = if (agentChat) com.exponential.app.domain.ComposerMenuSurface.Agent else surface
-    // #EXP-2772 (composer-context-row.json `design`): a session's (not an
-    // agent chat's, not an app editor's) design system leads its row.
-    val designShown = menuSurface == com.exponential.app.domain.ComposerMenuSurface.Session && deviceMenu == null
-    LaunchedEffect(designShown) { if (designShown) viewModel.loadDesignSystem() }
-    val sessionDesignSystem by viewModel.designSystem.collectAsStateWithLifecycle()
+    // Owner 2026-12-15 (composer-context-row.json): a running session's
+    // device `move` is the + menu's Device › = THE device move (the dock's
+    // SessionDeviceMove rows + refusals); an app editor passes its own pick.
+    val deviceMove by viewModel.deviceMove.collectAsStateWithLifecycle()
+    val sessionDeviceMove = session?.takeIf { row ->
+        deviceMenu == null && !agentChat && !row.isEnded &&
+            com.exponential.app.domain.ComposerContextRow.contextRow(
+                com.exponential.app.domain.ComposerContextRow.Input(
+                    surface = com.exponential.app.domain.ComposerContextRow.Surface.Session,
+                    live = true,
+                    canSteer = SessionDeviceMove.canSteer(row.shared, row.userId, viewerId),
+                    deviceOnline = accountSwitch.deviceOnline,
+                ),
+            ).device == com.exponential.app.domain.ComposerContextRow.Device.Move &&
+            deviceMove.visible && deviceMove.blockedReason == null && deviceMove.rows.isNotEmpty()
+    }?.let {
+        SessionComposerDevice(
+            devices = deviceMove.rows.map { move ->
+                com.exponential.app.ui.components.picker.DevicePickerDevice(
+                    id = move.id,
+                    name = move.name,
+                    icon = move.icon,
+                    isServer = move.isServer,
+                    description = move.reason ?: move.badge,
+                    disabled = move.reason != null,
+                )
+            },
+            value = deviceMove.deviceId,
+            onPick = viewModel::moveToDevice,
+        )
+    }
     // #ERR-45: one option per issue of the chat teams, built once per synced
     // read, never per recomposition (every keystroke recomposes the composer).
     val issueOptions = remember(issueRefCandidates) { issueRefCandidates.map(::issueOption) }
@@ -339,7 +365,7 @@ internal fun SessionComposer(
         // An ENDED session takes no configure: the rows read-only (the server
         // refuses `This session has ended`). S-3: no Plan switch.
         readOnly = sessionEnded,
-        device = deviceMenu,
+        device = deviceMenu ?: sessionDeviceMove,
         onConfigure = viewModel::configure,
         surface = menuSurface,
         onToggleMcp = if (agentChat) viewModel::toggleAgentMcpServer else null,
@@ -347,7 +373,6 @@ internal fun SessionComposer(
         prompts = promptRows,
         onPickPrompt = { prompt -> viewModel.insertPrompt(prompt.id, at = promptCaret[0] to promptCaret[1]) },
         account = composerAccount,
-        designSystem = sessionDesignSystem.takeIf { designShown },
         teams = teamsPickState?.let { state ->
             com.exponential.app.ui.agent.TeamsPickBinding(
                 state.teams,

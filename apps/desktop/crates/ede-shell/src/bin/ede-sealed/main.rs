@@ -389,7 +389,7 @@ fn lock() {
     let grant = std::env::var("EDE_TOKEN_FD").ok().and_then(|fd| fd.parse().ok()).and_then(grant_from);
     run_app(move |cx| {
         let (acts_tx, acts_rx) = mpsc::channel::<Act>();
-        let (auth_tx, auth_rx) = mpsc::channel::<Result<(), String>>();
+        let (auth_tx, auth_rx) = mpsc::channel::<Result<(), pam::Denied>>();
         cx.spawn(async move |cx| {
             let mut shown: Vec<Shown> = Vec::new();
             let mut seen = Vec::new();
@@ -436,13 +436,22 @@ fn lock() {
                             }
                         },
                         Err(e) => {
-                            tracing::info!("authentication failed: {e}");
+                            let shown_error = match &e {
+                                pam::Denied::WrongPassword => {
+                                    tracing::info!("wrong password");
+                                    "Wrong password".to_string()
+                                }
+                                pam::Denied::Other(reason) => {
+                                    tracing::warn!("authentication failed: {reason}");
+                                    format!("The session could not be unlocked: {reason}")
+                                }
+                            };
                             password.clear();
                             cx.update(|cx| {
                                 for s in &shown {
                                     set(&s.open, "/busy", json!(false), cx);
                                     assign(&s.open, "/password", json!(""), cx);
-                                    set(&s.open, "/error", json!("Wrong password"), cx);
+                                    set(&s.open, "/error", json!(shown_error), cx);
                                     focus(&s.open, "password", cx);
                                 }
                             });

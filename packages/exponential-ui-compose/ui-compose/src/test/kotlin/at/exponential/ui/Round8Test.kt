@@ -151,7 +151,7 @@ class Round8Test {
     }
 
     private fun pointerSurface(pointer: Boolean) =
-        """{"id":"root","component":"Box","children":[{"id":"cv","component":"Canvas","props":{"size":[200,100],"label":"Plot","pointer":$pointer,"shapes":[{"type":"rect","position":[100,50],"size":[200,100]},{"type":"fill","color":"${'$'}color.primary"}]},"on":{"press":{"event":{"name":"hit"}},"move":{"event":{"name":"moved"}},"leave":{"event":{"name":"left"}}}}]}"""
+        """{"id":"root","component":"Box","children":[{"id":"cv","component":"Canvas","props":{"size":[200,100],"label":"Plot","pointer":$pointer,"shapes":[{"type":"rect","position":[100,50],"size":[200,100]},{"type":"fill","color":"${'$'}color.primary"}]},"on":{"press":{"event":{"name":"hit"}},"move":{"event":{"name":"moved"}},"release":{"event":{"name":"up"}},"leave":{"event":{"name":"left"}}}}]}"""
 
     @Test
     fun aPointerCanvasSendsDrawingUnits() {
@@ -170,10 +170,37 @@ class Round8Test {
         assertEquals(50.0, ctx["x"]!!.number!!, 0.6)
         assertEquals(25.0, ctx["y"]!!.number!!, 0.6)
         assertEquals("a lifted finger leaves", "left", names.last())
+        assertEquals("release, then the tap's press", listOf("up", "hit", "left"), names.filter { it != "moved" })
         // No role, no focus stop: still an image named by its label.
         val node = compose.onAllNodesWithContentDescription("Plot", useUnmergedTree = true).fetchSemanticsNodes().single()
         assertEquals(Role.Image, node.config[SemanticsProperties.Role])
         assertFalse(m.node(m.indexOf("cv")!!)!!.isFocusable)
+    }
+
+    /** #EDE-313: a drag keeps moving outside the box and ends with `release`. */
+    @Test
+    fun aDragKeepsMovingOutsideTheBoxAndEndsWithRelease() {
+        val host = RecordingHost()
+        val m = model(host)
+        m.setNested(pointerSurface(true))
+        show(m)
+        val f = m.frame(m.indexOf("cv")!!)
+        compose.onNodeWithTag("shot").performTouchInput {
+            down(Offset((f.left + 20f) * density, (f.top + 20f) * density))
+            moveTo(Offset((f.left + 260f) * density, (f.top + 120f) * density))
+            up()
+        }
+        compose.waitForIdle()
+        val names = host.actions.map { it.name }
+        assertFalse("no press after a drag out: $names", "hit" in names)
+        val moved = host.actions.last { it.name == "moved" }
+        assertEquals(260.0, (moved.payload ?: moved.context)["x"]!!.number!!, 0.6)
+        val up = host.actions.single { it.name == "up" }
+        val ctx = up.payload ?: up.context
+        assertEquals(260.0, ctx["x"]!!.number!!, 0.6)
+        assertEquals(120.0, ctx["y"]!!.number!!, 0.6)
+        assertEquals(listOf("up", "left"), names.takeLast(2))
+        assertEquals(1, names.count { it == "left" })
     }
 
     @Test

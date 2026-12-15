@@ -218,7 +218,7 @@
     {
       "name": "exponential_boards_update",
       "title": null,
-      "description": "Update a board's name, color, icon, or defaultBranch (the branch its coding sessions branch from and its PRs target; null = follow the repo's default).",
+      "description": "Update a board's name, color, icon, defaultBranch (the branch its coding sessions branch from and its PRs target; null = follow the repo's default), or (owners) its URL slug and identifier prefix: old slugs and <OLD>-n identifiers keep resolving; a prefix change re-identifies every issue.",
       "annotations": null,
       "_meta": null,
       "inputSchema": {
@@ -254,6 +254,14 @@
                 "type": "null"
               }
             ]
+          },
+          "slug": {
+            "type": "string",
+            "maxLength": 48
+          },
+          "prefix": {
+            "type": "string",
+            "maxLength": 8
           }
         },
         "required": [
@@ -6017,7 +6025,7 @@
     {
       "name": "exponential_teams_update",
       "title": null,
-      "description": "Update a team's name, icon, estimate scale, merge mode (auto = the merge train lands ready PRs by itself; approval = a person approves first), time zone (IANA; null = each device's; apps read dates in it), instructions (markdown every session of the team gets, replaced whole; \"\" clears; see teams get for the current text and byte cap) or lead Assistant (a member's Assistant id; null = none) by its UUID. Team owner only.",
+      "description": "Update a team's name, URL slug (old slug keeps redirecting; hosted repos' exp://<slug>/… follows, old remotes keep working), icon, estimate scale, merge mode (auto = the merge train lands ready PRs by itself; approval = a person approves first), time zone (IANA; null = each device's; apps read dates in it), instructions (markdown every session of the team gets, replaced whole; \"\" clears; see teams get for the current text and byte cap) or lead Assistant (a member's Assistant id; null = none) by its UUID. Team owner only.",
       "annotations": null,
       "_meta": null,
       "inputSchema": {
@@ -6031,6 +6039,10 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 255
+          },
+          "slug": {
+            "type": "string",
+            "maxLength": 48
           },
           "iconUrl": {
             "anyOf": [
@@ -7978,7 +7990,7 @@
     {
       "name": "exponential_boards_write",
       "title": "Change boards",
-      "description": "Boards of a team: list, get, flow (weekly created/closed/open), create, update, delete (trash), archive/unarchive (owners), set_repository. Reads: exponential_boards. Never delete ids from a list result. op = create{teamId, name, prefix, color?, icon?, repository?, defaultBranch?} | update{id, icon?, name?, color?, defaultBranch?} | delete{id} | archive{id} | unarchive{id} | set_repository{id, repositoryId, defaultBranch?}",
+      "description": "Boards of a team: list, get, flow (weekly created/closed/open), create, update, delete (trash), archive/unarchive (owners), set_repository. Reads: exponential_boards. Never delete ids from a list result. op = create{teamId, name, prefix, color?, icon?, repository?, defaultBranch?} | update{id, icon?, name?, color?, defaultBranch?, slug?, prefix?} | delete{id} | archive{id} | unarchive{id} | set_repository{id, repositoryId, defaultBranch?}",
       "annotations": {
         "title": "Change boards",
         "readOnlyHint": false,
@@ -8213,7 +8225,7 @@
     {
       "name": "exponential_teams_write",
       "title": "Change teams",
-      "description": "Teams you are a member of: list, get, create, update. Reads: exponential_teams. op = create{name, iconUrl?} | update{id, name?, iconUrl?, estimationType?, mergeMode?, timeZone?, instructions?, leadAssistantId?}",
+      "description": "Teams you are a member of: list, get, create, update. Reads: exponential_teams. op = create{name, iconUrl?} | update{id, name?, slug?, iconUrl?, estimationType?, mergeMode?, timeZone?, instructions?, leadAssistantId?}",
       "annotations": {
         "title": "Change teams",
         "readOnlyHint": false,

@@ -344,6 +344,11 @@ pub trait TalkHost: 'static {
             }
         });
     }
+    /// #EDE-69: the agent works on that session now (a call listens again
+    /// once its turn ended unspoken; None = not known here).
+    fn working(&self, _session_id: &str, _cx: &App) -> Option<bool> {
+        None
+    }
     /// Prepare a send (None = signed out).
     fn send(&self, outgoing: Outgoing, cx: &App) -> Option<SendJob>;
     /// #EXP-1961 (voice-call.json `callSession`): ask for the call's own
@@ -489,6 +494,10 @@ pub(crate) fn call_ended(session_id: &str, report: Option<&HostReport>, cx: &App
 
 pub(crate) fn conversation(agent_id: &str, cx: &App) -> Option<String> {
     host(cx)?.conversation(agent_id, cx)
+}
+
+pub(crate) fn working(session_id: &str, cx: &App) -> Option<bool> {
+    host(cx)?.working(session_id, cx)
 }
 
 pub(crate) fn notify(notice: Notice, cx: &mut App) {

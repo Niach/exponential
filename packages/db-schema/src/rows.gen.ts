@@ -144,6 +144,8 @@ export const boardsColumns = {
   name: z.string().max(255),
   slug: z.string().max(255),
   prefix: z.string().max(4),
+  previousSlugs: z.array(z.coerce.string()),
+  previousPrefixes: z.array(z.coerce.string()),
   color: z.string().max(7),
   icon: z.string().nullable(),
   repositoryId: z.string().uuid().nullable(),

@@ -86,6 +86,40 @@ impl Beats {
     pub fn rest(&self, source: Source) {
         self.0[source as usize].store(0, Ordering::Release);
     }
+
+    /// #EDE-293: the source's counter (0 = not watched), for a watchdog of
+    /// its own (the offline watchdog's wedge rule).
+    pub fn count(&self, source: Source) -> u64 {
+        self.0[source as usize].load(Ordering::Acquire)
+    }
+}
+
+/// #EDE-293: how long the watched sources have stood still, looked at from
+/// one thread ([`Stillness::look`] every few seconds). A look counts at most
+/// [`MAX_STEP`], like the [`Detector`]'s.
+#[derive(Default)]
+pub struct Stillness {
+    seen: [Seen; 2],
+    last: Option<Duration>,
+}
+
+impl Stillness {
+    /// The longest any watched source has stood still at `now`.
+    pub fn look(&mut self, now: Duration, beats: &Beats) -> Duration {
+        let step = self.last.map_or(Duration::ZERO, |last| now.saturating_sub(last)).min(MAX_STEP);
+        self.last = Some(now);
+        let mut longest = Duration::ZERO;
+        for (seen, source) in self.seen.iter_mut().zip(SOURCES) {
+            let count = beats.count(source);
+            if count == 0 || count != seen.count {
+                *seen = Seen { count, ..Default::default() };
+                continue;
+            }
+            seen.still += step;
+            longest = longest.max(seen.still);
+        }
+        longest
+    }
 }
 
 impl Default for Beats {
@@ -372,5 +406,23 @@ mod tests {
         // The freeze of #EXP-1892.
         assert_eq!(utc(1_794_851_116), "2026-11-16 17:45:16");
         assert_eq!(utc(1_709_251_199), "2024-02-29 23:59:59");
+    }
+
+    /// #EDE-293: a source that stops beating stands still; one that beats
+    /// (or rests) does not; a look's step is capped.
+    #[test]
+    fn stillness_measures_the_longest_silence() {
+        let beats = Beats::new();
+        let mut still = Stillness::default();
+        assert_eq!(still.look(Duration::ZERO, &beats), Duration::ZERO, "nothing watched");
+        beats.beat(Source::Main);
+        beats.beat(Source::Heartbeat);
+        still.look(Duration::from_secs(5), &beats);
+        assert_eq!(still.look(Duration::from_secs(10), &beats), Duration::from_secs(5));
+        beats.beat(Source::Main);
+        assert_eq!(still.look(Duration::from_secs(15), &beats), Duration::from_secs(10), "the heartbeat stands still");
+        assert_eq!(still.look(Duration::from_secs(615), &beats), Duration::from_secs(25), "one look counts at most MAX_STEP");
+        beats.rest(Source::Heartbeat);
+        assert_eq!(still.look(Duration::from_secs(620), &beats), Duration::from_secs(20), "a resting source is not watched");
     }
 }

@@ -1,8 +1,9 @@
 // Round 8 (docs/round-8-contract.md §1): the React Canvas over the shared
 // `CanvasView` and the real engine: the box and a11y, a refused drawing as a
 // paint error, and fixtures/canvas.json `pointer` through the DOM: press,
-// move (once per frame, the last point) and leave reach the node's `on`
-// only with `pointer: true`.
+// move (once per frame, the last point), release and leave reach the node's
+// `on` only with `pointer: true`; a drag captures the pointer and ends with
+// `release` wherever the button goes up.
 
 import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
@@ -15,7 +16,7 @@ import { ExponentialSurface } from "./surface"
 import type { SurfaceActionEvent } from "./host"
 
 type PointerCase = { size: [number, number]; fit: string; box: [number, number]; points: { at: [number, number]; drawing: [number, number] }[] }
-const ON = { press: { event: { name: `press` } }, move: { event: { name: `move` } }, leave: { event: { name: `leave` } } }
+const ON = { press: { event: { name: `press` } }, move: { event: { name: `move` } }, release: { event: { name: `release` } }, leave: { event: { name: `leave` } } }
 const shapes = [{ type: `rect`, position: [50, 25], size: [80, 30] }, { type: `fill`, color: `$color.primary` }, { type: `text`, text: `Hi`, position: [50, 25], align: `center`, baseline: `middle` }]
 
 let frames: FrameRequestCallback[] = []
@@ -93,11 +94,45 @@ describe(`Canvas (round 8)`, () => {
     })
   }
 
+  it(`a drag: captured, moves outside the box, release where the button goes up, no press outside`, () => {
+    const { el, events } = mount({ size: [100, 50], fit: `fill`, pointer: true })
+    el.getBoundingClientRect = () => ({ left: 0, top: 0, width: 200, height: 100, right: 200, bottom: 100, x: 0, y: 0, toJSON: () => ({}) })
+    const captured: number[] = []
+    el.setPointerCapture = (id: number) => void captured.push(id)
+    el.hasPointerCapture = (id: number) => captured.includes(id)
+    el.releasePointerCapture = (id: number) => void captured.splice(captured.indexOf(id), 1)
+    fireEvent.pointerDown(el, { pointerId: 7, button: 0, clientX: 20, clientY: 20 })
+    expect(captured).toEqual([7])
+    fireEvent.pointerMove(el, { pointerId: 7, clientX: 260, clientY: -40 })
+    flush()
+    expect(events()).toEqual([`move 130,-20`])
+    // The held move goes out before `release`; the click after an up
+    // outside the box is no `press`.
+    fireEvent.pointerMove(el, { pointerId: 7, clientX: 300, clientY: 150 })
+    fireEvent.pointerUp(el, { pointerId: 7, button: 0, clientX: 300, clientY: 150 })
+    fireEvent.click(el, { clientX: 300, clientY: 150 })
+    fireEvent.pointerLeave(el)
+    expect(events()).toEqual([`move 150,75`, `release 150,75`, `leave`])
+    expect(captured).toEqual([])
+    // Up inside: `release`, then the click's `press`.
+    fireEvent.pointerDown(el, { pointerId: 8, button: 0, clientX: 20, clientY: 20 })
+    fireEvent.pointerUp(el, { pointerId: 8, button: 0, clientX: 40, clientY: 60 })
+    fireEvent.click(el, { clientX: 40, clientY: 60 })
+    expect(events()).toEqual([`release 20,30`, `press 20,30`])
+    // A cancelled gesture ends with `release` at its last point.
+    fireEvent.pointerDown(el, { pointerId: 9, button: 0, clientX: 20, clientY: 20 })
+    fireEvent.pointerMove(el, { pointerId: 9, clientX: 100, clientY: 50 })
+    fireEvent.pointerCancel(el, { pointerId: 9 })
+    expect(events()).toEqual([`move 50,25`, `release 50,25`])
+  })
+
   it(`pointer false (the default): inert, no events`, () => {
     const { el, events } = mount({ label: `Chart` })
     el.getBoundingClientRect = () => ({ left: 0, top: 0, width: 100, height: 50, right: 100, bottom: 50, x: 0, y: 0, toJSON: () => ({}) })
     fireEvent.click(el, { clientX: 5, clientY: 5 })
+    fireEvent.pointerDown(el, { clientX: 5, clientY: 5 })
     fireEvent.pointerMove(el, { clientX: 5, clientY: 5 })
+    fireEvent.pointerUp(el, { clientX: 5, clientY: 5 })
     flush()
     fireEvent.pointerLeave(el)
     expect(events()).toEqual([])

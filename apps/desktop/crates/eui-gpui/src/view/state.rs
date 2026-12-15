@@ -158,7 +158,7 @@ impl NodeCache {
     /// a new slot).
     fn put(&mut self, surface: &Surface, mut n: PlacedNode) -> PlacedNode {
         // Round 8: a Canvas is never a press target of its own (no button
-        // role, no tab stop): its `press` / `move` / `leave` come from the
+        // role, no tab stop): its `press` / `move` / `release` / `leave` come from the
         // painter's pointer with drawing `{x, y}` (`view/canvas_leaf.rs`).
         if n.component == "Canvas" {
             n.pressable = false;

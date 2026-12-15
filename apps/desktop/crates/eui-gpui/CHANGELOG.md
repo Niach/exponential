@@ -5,6 +5,7 @@ release together from a `eui-v<version>` tag (`packages/exponential-ui/release/R
 
 ## Unreleased
 
+- Canvas `release {x, y}` (#EDE-313): a press on a pointer Canvas holds the pointer; `move` keeps firing outside the box, `leave` waits, and the left button going up fires the held move, `release`, then `leave` if outside. A button going up over the Canvas fires `release` too (`tests/canvas.rs`).
 - A Row's `meta` keeps its natural width (#EXP-2202, `tests/row_meta.rs` replays row-meta.json). The theme's mono family the host does not load maps to the first monospace face whatever its name (#VAPP-305, `Fonts::map`): a missing `Iosevka` painted code in the sans before; `tests/round9.rs` pins markdown-inline.json `documentPaint.codeFallback`.
 - A Form submit's `closeAfterCall` runs in the host function's continuation (`on_function_call_then`), after its event (#VAPP-330): a rollback keeps the Dialog open with the typed input (`tests/submit_close.rs`).
 - A Row's `revealTrailing` (#EXP-2685): the core's restyle hides and shows the controls (`tests/row_reveal.rs`: the fixture, the pointer, Tab, an open Menu). A `display: none` box now builds no element at all (it painted a clipped zero frame; a sidebar's hidden gears and Menus cost every redraw ~5 %), and one going `display: none` snaps instead of easing its size.

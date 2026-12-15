@@ -1,3 +1,4 @@
+import { identifierCandidates } from "@/lib/identifier-aliases"
 import { TRPCError } from "@trpc/server"
 import { and, asc, eq, inArray } from "drizzle-orm"
 import { db } from "@/db/connection"
@@ -184,10 +185,20 @@ interface IssueForPr {
  *  lines) by identifier, in `teamId`. */
 async function loadNamedIssuesForPr(teamId: string, identifiers: string[]): Promise<IssueForPr[]> {
   if (identifiers.length === 0) return []
+  // #EXP-2767: `exp/CHRM-4` names ARCP-4 once the board's prefix changed.
+  const candidates = await identifierCandidates(db, [teamId], identifiers)
+  const all = [...new Set([...candidates.values()].flat())]
   const rows = await issueForPrSelect().where(
-    and(eq(issues.teamId, teamId), inArray(issues.identifier, identifiers), boardVisible(), issueVisible())
+    and(eq(issues.teamId, teamId), inArray(issues.identifier, all), boardVisible(), issueVisible())
   )
-  return identifiers.flatMap((identifier) => rows.filter((row) => row.identifier === identifier))
+  const seen = new Set<string>()
+  return identifiers.flatMap((identifier) => {
+    const names = candidates.get(identifier.toUpperCase()) ?? [identifier]
+    const row = names.map((name) => rows.find((candidate) => candidate.identifier === name)).find(Boolean)
+    if (!row || seen.has(row.id)) return []
+    seen.add(row.id)
+    return [row]
+  })
 }
 
 async function loadIssuesForPr(ids: string[]): Promise<IssueForPr[]> {

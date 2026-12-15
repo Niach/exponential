@@ -1,3 +1,4 @@
+import { identifierExactFirst, identifierMatch } from "@/lib/identifier-aliases"
 import { currentSpace } from "@/lib/spaces/context"
 import { spaceReachCondition } from "@/lib/spaces/grant"
 import { and, asc, eq, inArray, isNull, lte, ne, or, sql, type SQL } from "drizzle-orm"
@@ -313,8 +314,15 @@ async function resolvePr(tx: Pick<Tx, `select`>, watcher: Pick<Session, `reposit
 async function resolveIssue(tx: Pick<Tx, `select`>, teams: string[], ref: string) {
   const cols = { id: issues.id, identifier: issues.identifier }
   const scope = and(inArray(issues.teamId, teams), isNull(issues.deletedAt))
-  const where = UUID_RE.test(ref) ? eq(issues.id, ref) : eq(issues.identifier, ref.toUpperCase())
-  const [row] = await tx.select(cols).from(issues).where(and(scope, where)).orderBy(sql`${issues.createdAt} DESC`).limit(1)
+  // #EXP-2767: a board's previous prefix names its issue too; exact first.
+  const uuid = UUID_RE.test(ref)
+  const where = uuid ? eq(issues.id, ref) : identifierMatch(ref)
+  const [row] = await tx
+    .select(cols)
+    .from(issues)
+    .where(and(scope, where))
+    .orderBy(...(uuid ? [] : [identifierExactFirst(ref)]), sql`${issues.createdAt} DESC`)
+    .limit(1)
   if (!row) throw notFound(`Issue ${ref}`)
   return row
 }

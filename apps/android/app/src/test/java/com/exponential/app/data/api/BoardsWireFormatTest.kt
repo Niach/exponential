@@ -1,5 +1,6 @@
 package com.exponential.app.data.api
 
+import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -119,6 +120,20 @@ class BoardsWireFormatTest {
                 repositoryId = "repo-2",
                 defaultBranch = "develop",
             ).toString(),
+        )
+    }
+
+    /** #EXP-2767: a rename sends only the fields it changes (the shared Json drops nulls). */
+    @Test
+    fun `update sends only the renamed fields`() {
+        val json = Json { explicitNulls = false; encodeDefaults = true }
+        assertEquals(
+            """{"boardId":"b1","prefix":"ARCP"}""",
+            json.encodeToString(UpdateBoardInput.serializer(), UpdateBoardInput("b1", prefix = "ARCP")),
+        )
+        assertEquals(
+            """{"boardId":"b1","name":"ARC Program","slug":"arc-program"}""",
+            json.encodeToString(UpdateBoardInput.serializer(), UpdateBoardInput("b1", name = "ARC Program", slug = "arc-program")),
         )
     }
 }

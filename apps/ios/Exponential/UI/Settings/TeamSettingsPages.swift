@@ -243,7 +243,7 @@ private struct TeamGeneralPage: View {
         var isOwner = false
     }
 
-    private enum Field: Hashable { case name, prompt }
+    private enum Field: Hashable { case name, slug, prompt }
 
     @Environment(AppDependencies.self) private var deps
     @Environment(\.accountId) private var accountId
@@ -256,6 +256,11 @@ private struct TeamGeneralPage: View {
     @FocusState private var focused: Field?
     @State private var name = ""
     @State private var savingName = false
+    /// #EXP-2767 (renames.json FORM): the URL row's draft, `slugEdited` once
+    /// the person typed into it; `slugError` = the inline invalid/taken line.
+    @State private var slug = ""
+    @State private var slugEdited = false
+    @State private var slugError: String?
     /// #EXP-1710: the Merge mode pick while its write is in flight.
     @State private var mergeModePending: String?
     /// VAPP-201: the zone pick while its write is in flight (`.some(nil)` =
@@ -289,6 +294,11 @@ private struct TeamGeneralPage: View {
                             .fill(GlassTokens.strokeCard)
                             .frame(height: GlassTokens.hairline)
                             .settingsChrome()
+                        slugRow(team)
+                        Rectangle()
+                            .fill(GlassTokens.strokeCard)
+                            .frame(height: GlassTokens.hairline)
+                            .settingsChrome()
                         TeamImageRow(
                             iconUrl: team.iconUrl,
                             busy: imageBusy,
@@ -309,6 +319,7 @@ private struct TeamGeneralPage: View {
                         }
                     }
                     .glassSection()
+                    RenameErrorLine(text: slugError, accessibilityIdentifier: "team-slug-error")
                 }
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("team-settings-identity")
@@ -344,6 +355,11 @@ private struct TeamGeneralPage: View {
                 if focused != .name, !savingName, next.team?.name != data.team?.name {
                     name = next.team?.name ?? ""
                 }
+                if focused != .slug, !savingName, next.team?.slug != data.team?.slug {
+                    slug = next.team?.slug ?? ""
+                    slugEdited = false
+                    slugError = nil
+                }
                 if let pending = mergeModePending, next.team?.mergeMode == pending { mergeModePending = nil }
                 if let pending = zonePending, let team = next.team, team.timeZone == pending { zonePending = nil }
                 data = next
@@ -352,6 +368,7 @@ private struct TeamGeneralPage: View {
         .task(id: "prompt/\(accountId)/\(teamId)") { await loadPrompt(retried: false) }
         .onChange(of: focused) { old, new in
             if old == .name, new != .name { saveName() }
+            if old == .slug, new != .slug { saveSlug() }
             if old == .prompt, new != .prompt { savePrompt() }
         }
         // Leaving the page inside the debounce window never drops the edit.
@@ -380,7 +397,15 @@ private struct TeamGeneralPage: View {
             Spacer(minLength: 8)
             GlassTextField("Name", text: Binding(
                 get: { name },
-                set: { name = String($0.prefix(255)) }
+                set: { next in
+                    name = String(next.prefix(255))
+                    // #EXP-2767 (renames.json `slugDraft`): the URL follows
+                    // the name until it is typed into.
+                    slug = Renames.slugDraft(
+                        savedName: team.name, savedSlug: team.slug, name: name, slug: slug, edited: slugEdited
+                    )
+                    slugError = nil
+                }
             ), bordered: false, accessibilityIdentifier: "team-name", foreground: .white.opacity(TextOpacity.secondary)) {
                 EmptyView()
             } trailing: {
@@ -396,6 +421,62 @@ private struct TeamGeneralPage: View {
         .padding(.vertical, 12)
         .onAppear { if name.isEmpty { name = team.name } }
         .settingsRow("Name")
+    }
+
+    /// #EXP-2767 (renames.json FORM): the URL row under Name, saving itself on
+    /// blur and Enter; invalid and taken read inline under the field.
+    private func slugRow(_ team: TeamEntity) -> some View {
+        SlugSettingsRow(
+            label: Renames.Copy.slugLabel,
+            text: Binding(
+                get: { slug },
+                set: { next in
+                    slug = String(next.prefix(Renames.slugMax))
+                    slugEdited = true
+                    slugError = nil
+                }
+            ),
+            saving: false,
+            enabled: data.isOwner,
+            accessibilityIdentifier: "team-slug",
+            focus: $focused,
+            field: .slug,
+            onSubmit: { saveSlug() }
+        )
+        .onAppear { if slug.isEmpty { slug = team.slug } }
+        .settingsRow(Renames.Copy.slugLabel)
+    }
+
+    /// #EXP-2767: the URL row's own save (`teams.update {teamId, slug}`).
+    private func saveSlug() {
+        guard let team = data.team, data.isOwner, !savingName else { return }
+        let draft = slug.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard draft != team.slug else { return }
+        guard Renames.validSlug(draft) else {
+            slugError = Renames.Copy.slugInvalid
+            return
+        }
+        savingName = true
+        Task {
+            defer { savingName = false }
+            await sendTeamUpdate(UpdateTeamInput(teamId: teamId, slug: draft), thing: "the team URL")
+        }
+    }
+
+    /// One `teams.update` of the name and/or slug: CONFLICT = the slug is
+    /// taken (inline), anything else a toast.
+    private func sendTeamUpdate(_ input: UpdateTeamInput, thing: String) async {
+        do {
+            try await deps.teamsApi.update(accountId: accountId, input)
+            slugEdited = false
+        } catch let error where input.slug != nil && error.trpcErrorCode == "CONFLICT" {
+            slugError = Renames.Copy.slugTaken
+        } catch {
+            toaster.error(
+                FeedbackStates.Errors.title(verb: "save", thing: thing),
+                description: error.trpcUserMessage
+            )
+        }
     }
 
     /// EXP-1025: a RAW monospace field (a model reads it, so the bytes shown
@@ -469,17 +550,18 @@ private struct TeamGeneralPage: View {
             return
         }
         guard draft != team.name else { return }
+        // #EXP-2767 (renames.json FORM): the name saves the draft slug with
+        // it when it differs; a bad one = inline, nothing saved.
+        let nextSlug = slug.trimmingCharacters(in: .whitespacesAndNewlines)
+        let sendSlug = nextSlug != team.slug ? nextSlug : nil
+        if let sendSlug, !Renames.validSlug(sendSlug) {
+            slugError = Renames.Copy.slugInvalid
+            return
+        }
         savingName = true
         Task {
             defer { savingName = false }
-            do {
-                try await deps.teamsApi.update(accountId: accountId, UpdateTeamInput(teamId: teamId, name: draft))
-            } catch {
-                toaster.error(
-                    FeedbackStates.Errors.title(verb: "save", thing: "the team name"),
-                    description: error.trpcUserMessage
-                )
-            }
+            await sendTeamUpdate(UpdateTeamInput(teamId: teamId, name: draft, slug: sendSlug), thing: "the team name")
         }
     }
 
@@ -801,6 +883,7 @@ private struct TeamBoardsPage: View {
     @State private var data = Data()
     @State private var deleteBoardTarget: BoardEntity?
     @State private var deletingBoard = false
+    @State private var openBoard: BoardPageTarget?
 
     var body: some View {
         TeamSettingsPageChrome(section: .boards) {
@@ -812,8 +895,13 @@ private struct TeamBoardsPage: View {
                 boardsApi: deps.boardsApi,
                 issuesApi: deps.issuesApi,
                 repositoriesApi: deps.repositoriesApi,
-                onDelete: { board in deleteBoardTarget = board }
+                onDelete: { board in deleteBoardTarget = board },
+                onOpen: { openBoard = BoardPageTarget(boardId: $0.id) }
             )
+        }
+        .navigationDestination(item: $openBoard) { target in
+            BoardSettingsPage(teamId: teamId, boardId: target.boardId)
+                .bareBackButton()
         }
         .task(id: "\(accountId)/\(teamId)") {
             let teamId = teamId
@@ -1109,6 +1197,11 @@ private struct TeamAgentsPage: View {
             leadPending = nil
         }
     }
+}
+
+/// #EXP-2767: the board page's navigation item.
+private struct BoardPageTarget: Hashable {
+    let boardId: String
 }
 
 /// The agent page's navigation item: an agent id, or nil for a new one.

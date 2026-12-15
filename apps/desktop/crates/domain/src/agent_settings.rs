@@ -931,6 +931,45 @@ pub fn agent_chat_of<'a>(
     })
 }
 
+/// #EDE-306: THE member's own Assistant, whatever is current: the one
+/// `agents.ensureAssistant` answered (`ensured`), else the one in a team
+/// that does not sync (their personal team: the global Assistant), else
+/// any Assistant of theirs. No team, no Local desktop, no active account
+/// goes in: web, the desktop app and eDE resolve the same row.
+pub fn member_assistant<'a>(
+    agents: impl IntoIterator<Item = &'a crate::rows::AgentDefRow>,
+    me: &str,
+    synced_team_ids: &[&str],
+    ensured: Option<&str>,
+) -> Option<&'a crate::rows::AgentDefRow> {
+    if me.is_empty() {
+        return None;
+    }
+    let mine: Vec<&crate::rows::AgentDefRow> =
+        agents.into_iter().filter(|agent| agent.is_assistant() && agent.owner_id.as_deref() == Some(me)).collect();
+    if let Some(found) = ensured.and_then(|id| mine.iter().find(|agent| agent.id == id)) {
+        return Some(found);
+    }
+    mine.iter()
+        .find(|agent| agent.team_id.as_deref().is_none_or(|team| !synced_team_ids.contains(&team)))
+        .or(mine.first())
+        .copied()
+}
+
+/// #EDE-306: the member's Assistant conversation ([`member_assistant`] +
+/// [`agent_chat_of`]): eDE's Assistant view, the desktop app's and web's
+/// open this one root.
+pub fn member_assistant_conversation<'a>(
+    agents: &'a [crate::rows::AgentDefRow],
+    sessions: impl IntoIterator<Item = &'a crate::rows::SessionRow>,
+    me: &str,
+    synced_team_ids: &[&str],
+    ensured: Option<&str>,
+) -> Option<&'a crate::rows::SessionRow> {
+    let assistant = member_assistant(agents, me, synced_team_ids, ensured)?;
+    agent_chat_of(&assistant.id, assistant.group_chat_id.as_deref(), sessions, Some(me))
+}
+
 /// #EXP-1990: `root` is its agent's group chat (`agents.group_chat_id`
 /// names it): every member's chat with the agent, whoever started it.
 pub fn is_group_chat_root<'a>(
@@ -1794,6 +1833,50 @@ mod tests {
             );
             assert_eq!(got.map(|session| session.id.as_str()), case["expected"].as_str(), "{name}");
         }
+    }
+
+    /// #EDE-306: Danny's case. His Assistant lives in his personal team (it
+    /// never syncs as a team), next to a team's own Assistant row and a
+    /// Local desktop's; the resolver picks the personal one and its root,
+    /// never a child, another member's chat or a newer empty root.
+    #[test]
+    fn the_member_assistant_conversation_is_the_personal_teams() {
+        use crate::rows::{AgentDefRow, SessionRow};
+        let agent = |id: &str, team: Option<&str>, role: &str, owner: &str| -> AgentDefRow {
+            serde_json::from_value(serde_json::json!({"id": id, "team_id": team, "role": role, "owner_id": owner})).unwrap()
+        };
+        let me = "ptob";
+        let personal = "380f16b6";
+        let agents = [
+            agent("team-assistant", Some("exponential"), "assistant", me),
+            agent("ccf6ba51", Some(personal), "assistant", me),
+            agent("local-agent", Some("local-desktop"), "agent", me),
+            agent("theirs", Some(personal), "assistant", "someone"),
+        ];
+        let session = |id: &str, agent: Option<&str>, user: &str, parent: Option<&str>| SessionRow {
+            id: id.into(),
+            team_id: Some(personal.into()),
+            agent_id: agent.map(Into::into),
+            user_id: Some(user.into()),
+            parent_id: parent.map(Into::into),
+            ..Default::default()
+        };
+        let sessions = [
+            session("child", Some("ccf6ba51"), me, Some("9aad6bf5")),
+            session("other-member", Some("ccf6ba51"), "someone", None),
+            session("team-chat", Some("team-assistant"), me, None),
+            session("9aad6bf5", Some("ccf6ba51"), me, None),
+        ];
+        let synced = ["exponential", "local-desktop"];
+        let got = member_assistant_conversation(&agents, &sessions, me, &synced, None);
+        assert_eq!(got.map(|s| s.id.as_str()), Some("9aad6bf5"));
+        // What ensureAssistant answered wins over the team rule.
+        assert_eq!(member_assistant(&agents, me, &synced, Some("team-assistant")).map(|a| a.id.as_str()), Some("team-assistant"));
+        // Someone else's id never resolves to theirs.
+        assert_eq!(member_assistant(&agents, me, &synced, Some("theirs")).map(|a| a.id.as_str()), Some("ccf6ba51"));
+        // No member, no conversation (a Local desktop's own user is not the member).
+        assert_eq!(member_assistant_conversation(&agents, &sessions, "", &synced, None), None);
+        assert_eq!(member_assistant_conversation(&agents, &sessions, "local-user", &synced, None), None);
     }
 
     #[test]

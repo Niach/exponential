@@ -11,14 +11,16 @@ import SwiftUI
 /// model (all read-only), `teams` = the team filter open, `context` = the +
 /// menu's Context page (a multi-pick that stays open), `plus` = the + menu
 /// at its root, #EXP-2763 the Team row first (the viewer in three teams),
-/// `design` = #EXP-2772 the + on the device tab with its Design row.
+/// `design` = #EXP-2772 the + on the device tab with its Design row,
+/// `account` = #EXP-2782 the device tab's Account pick open: THE account
+/// picker, each login over its usage (one with a 5h window, one week-only).
 struct NewComposerSpecimens: View {
     let kind: String
 
     static let kinds: Set<String> = [
         "new-composer-issue", "new-composer-assistant", "new-composer-agent",
         "new-composer-device", "new-composer-teams", "new-composer-context", "new-composer-plus",
-        "new-composer-design",
+        "new-composer-design", "new-composer-account",
     ]
 
     private struct Agent: AgentRoleOrdered {
@@ -62,6 +64,21 @@ struct NewComposerSpecimens: View {
     @State private var title = "Reduce cold start below 800 ms"
     @State private var teamsOpen = true
     @State private var contextOpen = true
+    @State private var accountOpen = true
+
+    /// The device's logins (#EXP-2782), last used first: a Claude login with
+    /// its 5h window and model bar, a Codex login reporting the week only.
+    private static let logins = [
+        AccountOption(
+            id: "p1", agent: "claude", email: "alex@acme.dev", isLastUsed: true,
+            limits: AccountLimits(fiveHour: 0.42, week: 0.68, model: .init(label: "Opus", used: 0.31))
+        ),
+        AccountOption(id: "p2", agent: "codex", email: "alex@acme.dev", isLastUsed: false, limits: AccountLimits(fiveHour: nil, week: 0.87)),
+        AccountOption(
+            id: "p3", agent: "claude", email: "ops@acme.dev", isLastUsed: false,
+            limits: AccountLimits(fiveHour: 0.12, week: 0.24)
+        ),
+    ]
 
     /// The specimens whose + sheet stands open over the composer.
     private static let sheetKinds: Set<String> = ["new-composer-context", "new-composer-plus", "new-composer-design"]
@@ -70,7 +87,7 @@ struct NewComposerSpecimens: View {
         switch kind {
         case "new-composer-issue": NewComposer.issueValue
         case "new-composer-agent": "agent:a1"
-        case "new-composer-device", "new-composer-design": NewComposer.deviceValue(Self.device.id)
+        case "new-composer-device", "new-composer-design", "new-composer-account": NewComposer.deviceValue(Self.device.id)
         default: "agent:a0"
         }
     }
@@ -96,7 +113,7 @@ struct NewComposerSpecimens: View {
     private var sampleText: String {
         switch kind {
         case "new-composer-issue": "Profiled on a mid-range device: most of the time goes to the font load before the first frame."
-        case "new-composer-device", "new-composer-design": "Profile the launch path and move the font load off the main thread."
+        case "new-composer-device", "new-composer-design", "new-composer-account": "Profile the launch path and move the font load off the main thread."
         case "new-composer-context": "Look at #APP-5 and #APP-10 together "
         case "new-composer-teams": ""
         default: "What blocks the iOS release this week?"
@@ -228,6 +245,9 @@ struct NewComposerSpecimens: View {
             )
         case .device:
             value("composer-device", NewComposerFieldCopy.device, Self.device.name, icon: "ui-device", width: width, read: field.mode == .read)
+        case .account where kind == "new-composer-account":
+            ComposerAccountPicker(options: Self.logins, current: Self.logins.first, maxWidth: width, open: $accountOpen) { _ in }
+                .accessibilityIdentifier("composer-account")
         case .account:
             value("composer-account", NewComposerFieldCopy.account, "demo@exponential.at", icon: "agent-claude", width: width, read: field.mode == .read)
         case .model:

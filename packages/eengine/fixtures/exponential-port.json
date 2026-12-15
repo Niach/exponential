@@ -470,6 +470,16 @@
               "name": "defaultBranch",
               "type": "Any?",
               "default": null
+            },
+            {
+              "name": "slug",
+              "type": "Text?",
+              "default": null
+            },
+            {
+              "name": "prefix",
+              "type": "Text?",
+              "default": null
             }
           ],
           "result": null
@@ -2562,6 +2572,11 @@
             },
             {
               "name": "name",
+              "type": "Text?",
+              "default": null
+            },
+            {
+              "name": "slug",
               "type": "Text?",
               "default": null
             },

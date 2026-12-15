@@ -1,5 +1,6 @@
 import type { cimd } from "@better-auth/cimd"
-import type { McpOptions } from "@better-auth/mcp"
+import { mcp, type McpOptions } from "@better-auth/mcp"
+import { oauthProvider } from "@better-auth/oauth-provider"
 import { clientMetadataFetch } from "./client-metadata-fetch"
 
 // The MCP OAuth authorization server's configuration (better-auth 1.7,
@@ -65,6 +66,33 @@ export function mcpOAuthOptions(env: NodeJS.ProcessEnv = process.env): McpOption
     clientRegistrationDefaultApplicationType: `infer`,
     grantTypes: [`authorization_code`, `refresh_token`],
   }
+}
+
+/** #EXP-2777: `@better-auth/mcp` refuses a plain-http resource on any host but
+ * loopback, which threw the whole server at boot on a trusted-LAN self-host
+ * (`APP_URL=http://192.168.x.x`). */
+export const MCP_PLAIN_HTTP_WARNING =
+  `[auth] APP_URL is plain http on a non-loopback host: MCP OAuth runs without its https check, and most MCP clients refuse a non-https authorization server. Serve Exponential over https to connect MCP clients with OAuth (API keys still work).`
+
+/** The MCP OAuth plugin: `mcp()` on https and loopback origins; on a plain-http
+ * origin mcp() refuses, the same oauth-provider with the same resources, minus
+ * mcp()'s https assertion (its only other addition, RFC 9728 metadata under the
+ * auth base path, is served by our own routes). */
+export function mcpOAuthPlugin(env: NodeJS.ProcessEnv = process.env, warn: (msg: string) => void = console.warn) {
+  const options = mcpOAuthOptions(env)
+  if (!options.resource.startsWith(`http:`)) return mcp(options)
+  try {
+    return mcp(options)
+  } catch {
+    warn(MCP_PLAIN_HTTP_WARNING)
+  }
+  const { resource, resources, ...rest } = options
+  return oauthProvider({
+    refreshTokenReuseInterval: 30,
+    ...rest,
+    resources: [...(resources ?? []), resource],
+    clientRegistrationDefaultResources: [resource],
+  }) as unknown as ReturnType<typeof mcp>
 }
 
 /** #NEW-141: Client ID Metadata Documents: a client names itself by the https

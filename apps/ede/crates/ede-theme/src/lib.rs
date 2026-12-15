@@ -30,7 +30,8 @@
 //! - `environment.d/90-ede-theme.conf` (`XCURSOR_THEME`, `XCURSOR_SIZE`,
 //!   `EDE_ICON_THEME` for the shell's launcher, `QT_QPA_PLATFORMTHEME`),
 //!   also set live in the user manager and D-Bus activation, and read by
-//!   `exponential-session` before the compositor starts so its cursor matches;
+//!   `exponential-session` before the compositor starts so its cursor matches
+//!   ([`session_environment`]: logout runs `remove`, #EDE-69);
 //! - `~/.icons/default/index.theme` (the cursor for X11 clients).
 //!
 //! #EDE-196: with snapd on the machine the choice prefers the themes the
@@ -748,8 +749,7 @@ pub fn remove(paths: &Paths, plan: &Plan, options: Options) -> Result<Vec<PathBu
     Ok(touched)
 }
 
-/// The variables the environment file holds (what `exponential-session` exports
-/// before the compositor starts); none when the bridge is off.
+/// The variables the environment file holds; none when there is none.
 pub fn environment(paths: &Paths) -> Vec<(String, String)> {
     let path = paths.env_file();
     if !is_ours(&path) {
@@ -761,6 +761,18 @@ pub fn environment(paths: &Paths) -> Vec<(String, String)> {
         .filter(|l| !l.starts_with('#'))
         .filter_map(|l| l.split_once('=').map(|(k, v)| (k.trim().to_string(), v.trim().to_string())))
         .collect()
+}
+
+/// What `exponential-session` exports before the compositor starts: the
+/// written file's, else (#EDE-69: logout takes the bridge back) what this
+/// login's `sync` is about to write; none when the bridge is off.
+pub fn session_environment(paths: &Paths) -> Vec<(String, String)> {
+    let written = environment(paths);
+    let overrides = Overrides::read(paths);
+    if !written.is_empty() || !overrides.bridge {
+        return written;
+    }
+    Plan::build(paths, &Palette::from_tokens(), Choice::resolve(&overrides, &Installed::scan(paths))).env
 }
 
 #[cfg(test)]
@@ -939,6 +951,11 @@ mod tests {
         assert!(fs::read_to_string(&ini).unwrap().contains("Mine"));
         assert!(!paths.env_file().exists());
         assert!(environment(&paths).is_empty());
+        // The next login's compositor has its cursor all the same (#EDE-69).
+        assert!(session_environment(&paths).iter().any(|(k, _)| k == "XCURSOR_THEME"));
+        fs::create_dir_all(paths.config.join("exponential-desktop")).unwrap();
+        fs::write(paths.config.join("exponential-desktop/compositor.toml"), "[theme]\nbridge = false\n").unwrap();
+        assert!(session_environment(&paths).is_empty(), "the bridge is off");
         assert!(!paths.config.join("qt6ct").exists() && !paths.home.join(".icons").exists(), "empty directories go too");
         assert!(paths.config.join("gtk-3.0").exists(), "a directory with a person's file stays");
     }

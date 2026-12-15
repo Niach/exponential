@@ -13,8 +13,9 @@ import UniformTypeIdentifiers
 // S-3 (composer-menu.json, surface session | agent): with `controls` the `+`
 // opens THE "+" sheet (`ChatComposerPlusMenu`): Photo or file (THE Camera | Photos
 // | File sub-choice), Issue › (a pick inserts `#IDENT` at the caret),
-// Account › (#EXP-1535: the usage wall's session account switch), Model ›
-// (`/model <alias>`). A bare box's `+` is Photo | File.
+// Device › (#EXP-2782: an app editor's pick, a running session's move),
+// Account › (#EXP-1535: the usage wall's session account switch, THE
+// AccountPicker rows), Model › (`/model <alias>`). A bare box's `+` is Photo | File.
 
 /// The draft one composer edits: the session view's model (it outlives the
 /// screen, EXP-621) or a chat's own (`ChatComposerDraft`).
@@ -201,14 +202,9 @@ struct SessionComposerCard<Draft: SessionComposerDraft>: View {
 
     var body: some View {
         // #EXP-2696 plan v4 (new-composer.json): the box is ONE line (`+` |
-        // field | ring + Send); its scope, device and account Selects sit in
-        // the quiet row UNDER it, outside its border.
-        VStack(alignment: .leading, spacing: 4) {
-            box
-            if let controls, hasSelects(controls) {
-                selectsRow(controls)
-            }
-        }
+        // field | ring + Send). #EXP-2782 (owner 2026-12-15): a running
+        // chat draws NO row under it; Device and Account are "+" rows.
+        box
         .photosPicker(
             isPresented: $attach.photoPicker,
             selection: $attach.photoItems,
@@ -320,92 +316,6 @@ struct SessionComposerCard<Draft: SessionComposerDraft>: View {
         // #EXP-2253: files dropped on the card attach like a Files pick.
         .composerFileDrop { urls in await draft.ingestFiles(urls) }
     }
-
-    private func showsDevice(_ controls: SessionComposerFooter.Controls) -> Bool {
-        controls.device.map { !$0.devices.isEmpty } ?? false
-    }
-
-    private func showsAccount(_ controls: SessionComposerFooter.Controls) -> Bool {
-        guard let account = controls.account else { return false }
-        return (controls.editor || !controls.ended) && !account.options.isEmpty
-    }
-
-    private func hasSelects(_ controls: SessionComposerFooter.Controls) -> Bool {
-        controls.designSystem != nil || showsDevice(controls) || showsAccount(controls)
-    }
-
-    /// The quiet row under the box (#EXP-2763: no team pick in an existing
-    /// chat): the device (an app editor's pick) and the
-    /// login (#EXP-1535: THE session account switch, its refused rows
-    /// disabled), each THE genUI Select with the subtle trigger, ellipsized;
-    /// the row scrolls behind a fade.
-    private func selectsRow(_ controls: SessionComposerFooter.Controls) -> some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 2) {
-                inlineSelects(controls)
-            }
-            .padding(.horizontal, 6)
-            .padding(.trailing, 16)
-        }
-        .frame(minHeight: 32)
-        .mask {
-            HStack(spacing: 0) {
-                Color.black
-                LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing)
-                    .frame(width: 16)
-            }
-        }
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("session-composer-row")
-    }
-
-    @ViewBuilder
-    private func inlineSelects(_ controls: SessionComposerFooter.Controls) -> some View {
-        // #EXP-2772: the session's design system leads, THE Select read-only.
-        if let design = controls.designSystem {
-            ComposerFieldSelect(
-                surfaceId: "reply-design",
-                title: ComposerContextRow.Copy.designTitle,
-                options: [ComposerFieldSelect.Option(label: design.name, value: design.id, icon: "settings-design-systems")],
-                value: design.id,
-                placeholder: design.name,
-                readOnly: true,
-                maxWidth: Self.inlineSelectWidth
-            )
-            .accessibilityLabel(ComposerContextRow.designName(name: design.name, version: design.version))
-            .accessibilityIdentifier(ComposerContextRow.TestIds.design)
-        }
-        if let device = controls.device, showsDevice(controls) {
-            ComposerFieldSelect(
-                surfaceId: "reply-device",
-                title: NewComposerFieldCopy.device,
-                options: device.devices.map {
-                    ComposerFieldSelect.Option(label: $0.name, value: $0.id, icon: $0.icon, disabled: $0.disabled)
-                },
-                value: device.current ?? "",
-                placeholder: NewComposerFieldCopy.device,
-                maxWidth: Self.inlineSelectWidth
-            ) { picked in if !picked.isEmpty, picked != device.current { device.onPick(picked) } }
-            .accessibilityIdentifier("session-composer-device")
-        }
-        if let account = controls.account, showsAccount(controls) {
-            ComposerFieldSelect(
-                surfaceId: "reply-account",
-                title: NewComposerFieldCopy.account,
-                options: account.options.map {
-                    ComposerFieldSelect.Option(
-                        label: $0.email, value: $0.key, icon: "agent-\($0.agent)", disabled: account.disabledKeys.contains($0.key)
-                    )
-                },
-                value: account.current?.key ?? "",
-                placeholder: NewComposerFieldCopy.account,
-                maxWidth: Self.inlineSelectWidth
-            ) { key in if !key.isEmpty, key != account.current?.key { account.onPick(key) } }
-            .accessibilityIdentifier("session-composer-account")
-        }
-    }
-
-    private static var inlineSelectWidth: CGFloat { 160 }
 
     /// THE "+" sheet (composer-menu.json, surface session | agent).
     private func plusMenu(_ controls: SessionComposerFooter.Controls) -> ChatComposerPlusMenu {

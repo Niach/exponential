@@ -358,6 +358,21 @@ async function captureView(
   if (!capture.recipe || !KEEPS_POINTER.has(capture.recipe)) await parkPointer(page)
   await settle(page, capture.settleMs)
   await shot(page, outPath, { fullPage: capture.fullPage })
+  await dropComposerDraft(page)
+}
+
+/**
+ * #EXP-2425: what a view typed into the New composer is a SYNCED draft, so
+ * every later view with that composer (Home, the sidebar menus, the inbox)
+ * photographed a `/` or an `Explain #`. Empty it and give the debounced write
+ * a moment. Best effort: the shot is already taken.
+ */
+async function dropComposerDraft(page: Page): Promise<void> {
+  const field = page.getByTestId(`new-composer-field`).first()
+  if ((await field.count()) === 0) return
+  if ((await field.inputValue({ timeout: 1_000 }).catch(() => ``)) === ``) return
+  await field.fill(``, { timeout: 3_000 }).catch(() => {})
+  await page.waitForTimeout(1_500)
 }
 
 /**

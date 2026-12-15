@@ -47,7 +47,8 @@ async function matches(kind: IdKind, value: string, teamIds: string[]): Promise<
   } else if (form === `repoName`) {
     where = and(inTeams, sql`lower(${repositories.fullName}) = ${value.toLowerCase()}`)
   } else if (form === `boardPrefix`) {
-    where = and(inTeams, sql`${boards.prefix} = ${value.toUpperCase()}`)
+    // #EXP-2767: a board answers to its previous prefixes too.
+    where = and(inTeams, sql`(${boards.prefix} = ${value.toUpperCase()} OR ${value.toUpperCase()} = ANY(${boards.previousPrefixes}))`)
   } else {
     return []
   }

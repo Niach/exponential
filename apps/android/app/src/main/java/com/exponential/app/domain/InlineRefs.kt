@@ -216,6 +216,9 @@ object InlineRefs {
         open fun pull(repo: RepoPage.LinkRepo, number: Int): PullRow? = null
         open fun ciRun(id: String): CiRunRow? = null
         open fun ciJob(id: String): CiJobRow? = null
+        /** #EXP-2767: the team's boards' prefixes, current and previous
+         *  (renames.json `currentIdentifier`); empty = no aliases. */
+        open fun boardPrefixes(): List<Renames.PrefixHolder> = emptyList()
     }
 
     /** inline-refs.json `kinds` (InlineRefsTest locks them). */
@@ -245,7 +248,10 @@ object InlineRefs {
     }
 
     private fun issueChip(world: World, identifier: String): Chip? {
-        val issue = world.issue(identifier.uppercase()) ?: return null
+        val upper = identifier.uppercase()
+        val issue = world.issue(upper)
+            ?: Renames.currentIdentifier(upper, world.boardPrefixes()).takeIf { it != upper }?.let(world::issue)
+            ?: return null
         val title = issue.title.trim()
         return if (title.isNotEmpty()) {
             Chip(ChipKind.Issue, title, icon = Kinds.ISSUE_ICON, ident = issue.identifier)

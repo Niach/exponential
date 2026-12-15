@@ -300,7 +300,9 @@ export function NewComposer({
             className="mx-4 mt-3.5 min-w-0 bg-transparent text-lg font-semibold outline-none placeholder:text-foreground/40"
           />
         )}
-        <div className={cn(`relative min-h-0 overflow-y-auto px-4`, issueTab ? `pt-1.5` : `pt-3.5`, grow && `flex-1`)}>
+        {/* #EXP-2425: the `/` and `@` menus hang above this scroll box; while
+            one is open the box must not clip it away. */}
+        <div className={cn(`relative min-h-0 overflow-y-auto px-4 has-[[data-slot=typeahead-menu]]:overflow-visible`, issueTab ? `pt-1.5` : `pt-3.5`, grow && `flex-1`)}>
           <ChipField
             ref={fieldRef}
             id="new-composer-field"

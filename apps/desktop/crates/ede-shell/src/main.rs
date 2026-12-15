@@ -876,7 +876,7 @@ impl HostPlugin for Host {
                     Some("keep") => {
                         let kept = self.shell.borrow_mut().display_confirm.keep();
                         for (name, setting) in kept {
-                            persist_display(&name, &setting);
+                            persist_display(&shell, &name, &setting, cx);
                         }
                     }
                     Some("revert") => {
@@ -974,7 +974,10 @@ impl HostPlugin for Host {
                             system::launch("exponential-theme sync");
                         }
                     }
-                    Err(e) => tracing::warn!("compositor.toml: {e}"),
+                    Err(e) => {
+                        let shell = shell.clone();
+                        cx.defer(move |cx| failed_action(&shell, "save", "the setting", &e, cx));
+                    }
                 }
                 cx.defer(move |cx| {
                     shell.borrow_mut().feed.set("/config", settings::config_json());
@@ -1093,7 +1096,7 @@ impl HostPlugin for Host {
                 }
                 Ok(settings_pages::Handled::Unchanged) => {}
                 Ok(settings_pages::Handled::Asks(change)) => cx.defer(move |cx| settings_time(&shell, change, cx)),
-                Err(e) => tracing::warn!("ede_settings: {e}"),
+                Err(e) => cx.defer(move |cx| failed_action(&shell, "save", "the setting", &e, cx)),
             },
             "ede_switcher" => {
                 let args = args.clone();
@@ -2881,9 +2884,11 @@ fn previews_feed(model: &ShellState, holder: &holder_windows::HolderWindows, ico
 /// the page key its feeds carry (`agent:<id>`, else `home`), coming forward
 /// with an xdg-activation token of the press like a start menu page.
 fn assistant_open(shell: &SharedShell, _cx: &mut App) {
+    // #EDE-306: the holder resolves the member's Assistant (never a Local
+    // desktop's agent); the feeds' key only for a holder that predates it.
     let key = assistant_key(&shell.borrow().holder_feeds);
     let token = start_menu_token(shell);
-    holder_feeds::open_page(key, token);
+    holder_feeds::open_assistant(key, token);
 }
 
 /// The Assistant's page key in the holder's feeds (`home` without one).
@@ -4108,7 +4113,7 @@ fn apply_display(shell: &SharedShell, settings: &[(String, display_confirm::Outp
 fn display_step(shell: &SharedShell, step: display_confirm::Step, cx: &mut App) {
     let display_confirm::Step::Apply { apply, persist } = step;
     for (other, setting) in &persist {
-        persist_display(other, setting);
+        persist_display(shell, other, setting, cx);
     }
     apply_display(shell, &apply);
     let generation = shell.borrow().display_confirm.generation();
@@ -4138,9 +4143,10 @@ fn sync_display_layout(s: &mut Shell) {
 }
 
 /// A kept Display change into `compositor.toml`.
-fn persist_display(name: &str, setting: &display_confirm::OutputSetting) {
+fn persist_display(shell: &SharedShell, name: &str, setting: &display_confirm::OutputSetting, cx: &mut App) {
     if let Err(e) = settings::persist_output(name, setting.mode.as_deref(), setting.scale, setting.position) {
-        tracing::warn!("compositor.toml: {e}");
+        let shell = shell.clone();
+        cx.defer(move |cx| failed_action(&shell, "save", "the display setting", &e, cx));
     }
 }
 

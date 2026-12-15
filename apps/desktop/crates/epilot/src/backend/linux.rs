@@ -23,7 +23,7 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use x11rb::connection::Connection;
 use x11rb::protocol::randr::ConnectionExt as _;
@@ -827,6 +827,48 @@ fn finish(width: u32, height: u32, rgba: Vec<u8>, count: usize) -> Result<Image,
     Ok(Image { width, height, rgba })
 }
 
+/// How long a lock waits for the person to let go of what they hold, and
+/// how often it looks.
+const RELEASE_WAIT: Duration = Duration::from_millis(500);
+const RELEASE_POLL: Duration = Duration::from_millis(10);
+/// Why a lock was not taken, in words the agent can act on.
+const HELD_DOWN: &str = "the person is holding a key or a mouse button down; try again in a moment";
+
+/// EDE-69: the grab floats the person's devices, so the release of a key or
+/// button held at that moment never reaches the core devices: it stays down
+/// there, and a held Ctrl would ride on everything the agent types. The lock
+/// waits for the hands to lift; still down after [`RELEASE_WAIT`] = no lock.
+/// The person's own devices are read, not the core state: a button the agent
+/// holds (a drag across calls) is down there too.
+fn wait_until_released(conn: &RustConnection) -> Result<(), String> {
+    let devices: Vec<u8> = reply("devices", conn.xinput_xi_query_device(xinput::Device::ALL))?
+        .infos
+        .iter()
+        .filter(|info| lockable(info))
+        .filter_map(|info| u8::try_from(info.deviceid).ok())
+        .collect();
+    let deadline = Instant::now() + RELEASE_WAIT;
+    loop {
+        // A device that went since, or that has no such state, holds nothing.
+        let held = devices.iter().any(|&device| {
+            reply("device state", conn.xinput_query_device_state(device)).is_ok_and(|state| {
+                state.classes.iter().any(|class| match &class.data {
+                    xinput::InputStateData::Key(key) => key.keys.iter().any(|&bits| bits != 0),
+                    xinput::InputStateData::Button(button) => button.buttons.iter().any(|&bits| bits != 0),
+                    _ => false,
+                })
+            })
+        });
+        if !held {
+            return Ok(());
+        }
+        if Instant::now() >= deadline {
+            return Err(HELD_DOWN.to_string());
+        }
+        std::thread::sleep(RELEASE_POLL);
+    }
+}
+
 /// Which XInput2 devices the lock takes: the person's own, never the XTest
 /// slaves our input rides on (or a leftover virtual pair of an old driver).
 fn lockable(info: &xinput::XIDeviceInfo) -> bool {
@@ -941,6 +983,7 @@ impl Grabs {
             log::warn!("[computer] the keymap has no Escape keysym; falling back to keycode {EVDEV_ESCAPE_KEYCODE}");
             Some(EVDEV_ESCAPE_KEYCODE)
         });
+        wait_until_released(&conn)?;
         // A keyboard plugged in during the hold must not slip past it.
         let hierarchy = [xinput::EventMask { deviceid: xinput::Device::ALL.into(), mask: vec![xinput::XIEventMask::HIERARCHY.into()] }];
         x("hierarchy events", conn.xinput_xi_select_events(root, &hierarchy))?;
@@ -1240,6 +1283,37 @@ mod tests {
             let _ = tx.lock().unwrap().send(());
         };
         (Box::new(on_esc), rx)
+    }
+
+    /// EDE-69: a key the person holds as the lock engages. Grabbed at once,
+    /// its release would never reach the core keyboard.
+    #[test]
+    fn the_lock_waits_for_a_held_key_and_is_refused_while_it_stays_down() {
+        let Some(xvfb) = Xvfb::start() else { return };
+        let (conn, root, keyboard) = xvfb.client();
+        use x11rb::connection::RequestConnection as _;
+        let first_event = conn.extension_information(xinput::X11_EXTENSION_NAME).unwrap().unwrap().first_event;
+        // The server's own keyboard slave, as a person's: 37 = left Ctrl.
+        let press = |down: bool| {
+            let kind = first_event + if down { xinput::DEVICE_KEY_PRESS_EVENT } else { xinput::DEVICE_KEY_RELEASE_EVENT };
+            conn.xtest_fake_input(kind, 37, x11rb::CURRENT_TIME, root, 0, 0, keyboard as u8).unwrap().check().unwrap();
+        };
+        let core_down = || conn.query_keymap().unwrap().reply().unwrap().keys.iter().any(|&bits| bits != 0);
+        press(true);
+        assert!(core_down(), "the held key reaches the core keyboard");
+        let (on_esc, _escaped) = escapes();
+        assert_eq!(Lock::take(Some(xvfb.display.clone()), on_esc).err().as_deref(), Some(HELD_DOWN));
+        assert!(!grabbed_elsewhere(&conn, root, keyboard), "a refused lock holds nothing");
+        // Let go within the wait: the lock engages, with nothing left down.
+        let display = xvfb.display.clone();
+        let (on_esc, _escaped) = escapes();
+        let taking = std::thread::spawn(move || Lock::take(Some(display), on_esc));
+        std::thread::sleep(Duration::from_millis(100));
+        press(false);
+        let lock = taking.join().unwrap().expect("the key is up");
+        assert!(grabbed_elsewhere(&conn, root, keyboard), "the lock holds the keyboard");
+        assert!(!core_down(), "the key stayed down on the core keyboard");
+        drop(lock);
     }
 
     /// A device disabled and enabled under the lock (no removal: the id

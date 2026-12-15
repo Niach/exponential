@@ -85,6 +85,10 @@
       "reason": "#EXP-2172: live runs on every client; the `ci` view shoots ci-page.json's scenario (`?dev=ci`) so ×5 show the same state."
     },
     {
+      "route": "/t/$teamSlug/apps",
+      "reason": "#EXP-2109: the old Apps list link redirects to the Teams tab (`teams`)."
+    },
+    {
       "route": "/t/$teamSlug/team",
       "reason": "#EXP-2109: a link to a team redirects to the Teams tab (`teams`)."
     },
@@ -471,7 +475,7 @@
       "web": {
         "route": "/invite/$inviteToken",
         "anchor": {
-          "text": "Team invite",
+          "text": "Join Acme",
           "timeoutMs": 30000
         },
         "auth": "newcomer",
@@ -1195,9 +1199,10 @@
       "web": {
         "route": "/home",
         "anchor": {
-          "testId": "agent-composer",
+          "testId": "new-composer-field",
           "timeoutMs": 30000
         },
+        "recipe": "restNewComposer",
         "settleMs": 800
       },
       "webMobile": "inherit",
@@ -1230,7 +1235,7 @@
       "web": {
         "route": "/home?issues=$issueA,$issueB",
         "anchor": {
-          "testId": "agent-composer-chip-issue-APP-3",
+          "text": "Dark mode contrast pass across",
           "timeoutMs": 30000
         },
         "settleMs": 800
@@ -1238,7 +1243,7 @@
       "webMobile": {
         "route": "/t/$teamSlug/agent?issues=$issueA,$issueB",
         "anchor": {
-          "testId": "agent-composer-chip-issue-APP-3",
+          "text": "Dark mode contrast pass across",
           "timeoutMs": 30000
         },
         "settleMs": 800
@@ -1838,10 +1843,18 @@
         "settleMs": 600
       },
       "webMobile": "inherit",
+      "ios": {
+        "shot": "sg_settings-boards",
+        "lane": "styleguide"
+      },
+      "android": {
+        "shot": "sg_settings-boards",
+        "lane": "styleguide"
+      },
       "notes": {
         "desktop": "EXP-1558: the same pane (SettingsSection::Board(id), EXP-288) on the seeded Mobile App board, the row web's `openFirstBoardSettings` opens (`EXP_DEV_SETTINGS=board:$board`).",
-        "ios": "Folded into the one native Team settings screen: see settings-team.",
-        "android": "Folded into the one native Team settings screen: see settings-team."
+        "ios": "#EXP-2767: the seeded board's own page (Name, URL, Prefix), opened from its row on the Team › Boards page by the live walk.",
+        "android": "#EXP-2767: the seeded board's own page (Name, URL, Prefix), opened from its row on the Team › Boards page by the live walk."
       },
       "desktop": {
         "drive": {
@@ -5526,7 +5539,7 @@
       "id": "exponential-ui-canvas",
       "group": "exponential-ui-catalog",
       "title": "genUI · Canvas",
-      "blurb": "A static vector drawing (charts, plots, diagrams) on Motion's engine, its text set natively in the theme's fonts; `pointer` reports press, move and leave in drawing units. The core catalog specimen (its example and variants, captioned) of ui.exponential.at/components/canvas/.",
+      "blurb": "A static vector drawing (charts, plots, diagrams) on Motion's engine, its text set natively in the theme's fonts; `pointer` reports press, move, release and leave in drawing units. The core catalog specimen (its example and variants, captioned) of ui.exponential.at/components/canvas/.",
       "order": 113,
       "web": {
         "route": "/exponential-ui-kitchen-sink?specimen=exponential-ui-canvas",
@@ -7118,7 +7131,7 @@
       "web": {
         "route": "/home",
         "anchor": {
-          "testId": "scope-shortcut-all",
+          "text": "All teams",
           "timeoutMs": 20000
         },
         "recipe": "openComposerTeamsMenu",
@@ -7127,7 +7140,7 @@
       "webMobile": {
         "route": "/t/$teamSlug/agent",
         "anchor": {
-          "testId": "scope-shortcut-all",
+          "text": "All teams",
           "timeoutMs": 20000
         },
         "recipe": "openComposerTeamsMenu",
@@ -7146,7 +7159,7 @@
       "notes": {
         "ios": "#EXP-1715: no styleguide capture wired yet (the Teams page needs a demo user in more than one team; the seed has one).",
         "android": "#EXP-1715: no styleguide capture wired yet (the Teams page needs a demo user in more than one team; the seed has one).",
-        "web": "`openComposerTeamsMenu` (#EXP-2321): the agent row keeps the viewer's Assistant, the scope pill opens the multi picker (a popover at md+, a sheet with Done on phones) and the last team is unchecked while it stays open. Needs a demo user in more than one team.",
+        "web": "`openComposerTeamsMenu` (#EXP-2763): the New composer's team filter (its Select at md+, the + menu's Team row on phones) open with one team picked. Needs a demo user in more than one team.",
         "desktop": "#EXP-2262: `EXP_DEV_COMPOSER_MENU=teams` opens the scope pill of Home's composer (the agent row on the viewer's Assistant: checkboxes), once it painted (the viewer in more than one team)."
       }
     },
@@ -9199,15 +9212,7 @@
         "recipe": "openAppImport",
         "settleMs": 800
       },
-      "webMobile": {
-        "route": "/t/$teamSlug/apps",
-        "anchor": {
-          "testId": "app-import-issues",
-          "timeoutMs": 30000
-        },
-        "recipe": "openAppImport",
-        "settleMs": 800
-      },
+      "webMobile": "inherit",
       "desktop": {
         "drive": {
           "kind": "dialog",
@@ -11043,10 +11048,54 @@
       }
     },
     {
+      "id": "new-composer-account",
+      "group": "coding",
+      "title": "New composer · Account pick",
+      "blurb": "THE New composer on a device tab (a Temporary session) with its Account pick open: THE account picker (EXP-872), every login as its brand mark + email with its usage (5h when reported, week, the model window), never a plain list of emails.",
+      "order": 123,
+      "web": {
+        "route": "/home?device=screenshot-demo-desktop",
+        "anchor": {
+          "testId": "new-composer-field-account",
+          "timeoutMs": 30000
+        },
+        "recipe": "openNewComposerAccount",
+        "settleMs": 600
+      },
+      "webMobile": {
+        "route": "/home?device=screenshot-demo-desktop",
+        "anchor": {
+          "testId": "new-composer-field-account",
+          "timeoutMs": 30000
+        },
+        "recipe": "openNewComposerAccount",
+        "settleMs": 600
+      },
+      "ios": {
+        "shot": "sg_new-composer-account",
+        "lane": "styleguide"
+      },
+      "android": {
+        "shot": "sg_new-composer-account",
+        "lane": "styleguide"
+      },
+      "desktop": {
+        "drive": {
+          "kind": "screen",
+          "value": "chat"
+        },
+        "anchorDelayMs": 2500,
+        "env": {
+          "EXP_DEV_COMPOSER_ACCOUNT_OPEN": "1",
+          "EXP_DEV_NEW_COMPOSER_TAB": "coding-device"
+        }
+      }
+    },
+    {
       "id": "session-composer",
       "group": "coding",
       "title": "Session composer (an existing chat)",
-      "blurb": "#EXP-2763: an existing chat's composer (here the viewer's Assistant, in several teams) with a draft: the text, + and send in the box, the login under it, and NO team pick (teams are picked only for a new chat).",
+      "blurb": "#EXP-2763: an existing chat's composer (here the viewer's Assistant, in several teams) with a draft: the text, + and send in the box, NOTHING under it (owner 2026-12-15: a running chat's Device and Account are + menu rows), and NO team pick (teams are picked only for a new chat).",
       "order": 121,
       "webMobile": {
         "route": "/assistant",

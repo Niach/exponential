@@ -368,30 +368,18 @@ describe(`SessionComposer app editor runner (#EXP-1729)`, () => {
     return mocks.send.mock.calls[0]![0]
   }
 
-  it(`plan v4: Device and Account sit in the row UNDER the box, left-aligned`, () => {
+  // Owner 2026-12-15: a running chat draws nothing under the box; the
+  // editor's Device and Account are + rows.
+  it(`nothing under the box; the "+" carries Device, Account and Model`, () => {
     mocks.row = null
     editor(null)
-    const card = screen.getByPlaceholderText(`Reply…`).closest(`[data-slot="composer"]`) as HTMLElement
-    const device = screen.getByTestId(`composer-context-device`)
-    const context = screen.getByTestId(`session-composer-context`)
-    expect(context.contains(device)).toBe(true)
-    expect(card.contains(context)).toBe(false)
-    expect(card.compareDocumentPosition(context) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    const row = screen.getByTestId(`composer-context-row`)
-    expect(row.className).toContain(`overflow-x-auto`)
-    expect(row.innerHTML).not.toContain(`ml-auto`)
-  })
-
-  it(`the "+" carries Model; Device and Account sit in the context row (#EXP-2668)`, () => {
-    mocks.row = null
-    editor(null)
-    expect(screen.getByTestId(`composer-context-device`)).toBeTruthy()
-    expect(screen.getByTestId(`composer-context-account`)).toBeTruthy()
+    expect(screen.queryByTestId(`session-composer-context`)).toBeNull()
+    expect(screen.queryByTestId(`composer-context-account`)).toBeNull()
     pointerOpen(screen.getByTestId(`agent-composer-plus-button`))
     const ids = [...screen.getByTestId(`agent-composer-menu`).querySelectorAll(`[data-testid^="agent-composer-menu-"]`)].map(
       (row) => row.getAttribute(`data-testid`)!.replace(`agent-composer-menu-`, ``)
     )
-    expect(ids).toEqual([`add-file`, `implement-issue`, `model`])
+    expect(ids).toEqual([`add-file`, `implement-issue`, `device`, `account`, `model`])
   })
 
   it(`no root: the first send carries the picks`, async () => {
@@ -415,11 +403,11 @@ describe(`SessionComposer app editor runner (#EXP-1729)`, () => {
   })
 })
 
-// #EXP-1715 (composer-menu.json `teamsPick`): the viewer's Assistant's
-// chat carries its Teams pick on every send (null = every team), seeded from
-// the conversation root; any other chat never sends one.
+// #EXP-1715 (composer-menu.json `teamsPick`): #EXP-2763 an existing chat has
+// no Teams pick; #FEED-397 the Assistant's carries none either (a stored one
+// is never ridden on: the server works the turn in every team).
 describe(`SessionComposer Teams pick (#EXP-1715)`, () => {
-  it(`the Assistant's chat sends its stored pick; another chat sends none`, async () => {
+  it(`the Assistant's chat never sends its stored pick`, async () => {
     mocks.send.mockResolvedValue({ txid: 1 })
     mocks.teams = [
       { id: `t1`, name: `Acme`, iconUrl: null },
@@ -428,15 +416,15 @@ describe(`SessionComposer Teams pick (#EXP-1715)`, () => {
     mocks.agent = { id: `a1`, role: `assistant`, ownerId: `u1` }
     mocks.row = sessionRow({ agentId: `a1`, scopeTeamIds: [`t2`] } as never)
     const field = renderComposer()
-    // #EXP-2763: an existing chat has no team pick (no pill, no chip); the
-    // stored pick rides on unchanged.
+    // #EXP-2763: an existing chat has no team pick (no pill, no chip).
     expect(screen.queryByTestId(`scope-pill`)).toBeNull()
     expect(screen.queryByTestId(`composer-context-start`)).toBeNull()
     expect(screen.queryByText(`Feedback`)).toBeNull()
     type(field, `Only Feedback`)
     pressEnter(field)
     await waitFor(() => expect(mocks.send).toHaveBeenCalledTimes(1))
-    expect(mocks.send.mock.calls[0]![0]).toMatchObject({ sessionId: `s1`, scopeTeamIds: [`t2`] })
+    expect(mocks.send.mock.calls[0]![0]).toMatchObject({ sessionId: `s1` })
+    expect(mocks.send.mock.calls[0]![0]).not.toHaveProperty(`scopeTeamIds`)
   })
 
   it(`a team agent's chat never carries a pick`, async () => {
@@ -533,8 +521,9 @@ describe(`SessionComposer, the one composer (EXP-1334)`, () => {
   })
 
   // #EXP-1535: Account › while the device is online and the viewer steers
-  // the session; a pick = THE session account switch.
-  it(`the context row's Account shows the session's login, editable; the + has no Account (#EXP-2668)`, () => {
+  // the session; a pick = THE session account switch. Owner 2026-12-15:
+  // a running chat draws nothing under the box.
+  it(`the "+" has Device › and Account › while the viewer steers; nothing sits under the box`, () => {
     mocks.accountSwitch = {
       canSteer: true,
       deviceOnline: true,
@@ -549,25 +538,13 @@ describe(`SessionComposer, the one composer (EXP-1334)`, () => {
     }
     try {
       renderComposer()
-      const account = screen.getByTestId(`composer-context-account`)
-      expect(account.textContent).toContain(`a@example.com`)
+      expect(screen.queryByTestId(`session-composer-context`)).toBeNull()
       openPlus()
-      expect(rowIds()).toEqual([`add-file`, `implement-issue`, `model`])
-      expect(account.querySelector(`[data-readonly]`)).toBeNull()
+      // Live, steered, online: THE device move and THE account switch.
+      expect(rowIds()).toEqual([`add-file`, `implement-issue`, `device`, `account`, `model`])
     } finally {
       mocks.accountSwitch = null
     }
-  })
-
-  // #EXP-2772 (composer-context-row.json `design`): a chat's design system
-  // leads the row, read-only.
-  it(`the context row shows the session's design system, read-only (#EXP-2772)`, async () => {
-    mocks.designSystem.mockResolvedValue({ designSystem: { id: `ds1`, name: `ARC`, version: 2 } })
-    renderComposer()
-    const design = await screen.findByTestId(`composer-context-design`)
-    expect(mocks.designSystem).toHaveBeenCalledWith({ sessionId: `s1` }, expect.anything())
-    expect(design.textContent).toContain(`ARC`)
-    expect(design.querySelector(`[data-readonly]`)).not.toBeNull()
   })
 
   // #EXP-1434: Prompts › while the team has one; a pick inserts the body

@@ -46,12 +46,28 @@ pub(crate) fn read_table() -> toml::Table {
     std::fs::read_to_string(config_path()).ok().and_then(|t| t.parse::<toml::Table>().ok()).unwrap_or_default()
 }
 
+/// The table a write starts from (#EDE-69): a file that does not read or
+/// parse is the person's to mend, so the write is refused and it stays as
+/// it is; no file = an empty table.
+fn table_to_edit() -> Result<toml::Table, String> {
+    match std::fs::read_to_string(config_path()) {
+        Ok(text) => text.parse::<toml::Table>().map_err(|e| format!("compositor.toml has a mistake, so nothing was saved: {}", e.message())),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(toml::Table::new()),
+        Err(e) => Err(format!("compositor.toml cannot be read: {e}")),
+    }
+}
+
+/// Whole or not at all: a temporary file renamed over the old one (the one
+/// a link points at).
 fn write_table(table: &toml::Table) -> Result<(), String> {
     let path = config_path();
+    let path = std::fs::canonicalize(&path).unwrap_or(path);
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     }
-    std::fs::write(&path, toml::to_string(table).map_err(|e| e.to_string())?).map_err(|e| e.to_string())
+    let temp = path.with_extension("toml.new");
+    std::fs::write(&temp, toml::to_string(table).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+    std::fs::rename(&temp, &path).map_err(|e| e.to_string())
 }
 
 /// What the Input and Theme pages bind, with the compositor's defaults.
@@ -176,7 +192,7 @@ fn theme_summary() -> String {
 /// `ede_config {keyboard: {layout?, repeat_rate?, repeat_delay?}, theme: {bridge?}, diagnostics: {send?}}`;
 /// `ede_settings` (settings_pages) adds `windows`.
 pub fn persist_config(args: &Value) -> Result<(), String> {
-    let mut t = read_table();
+    let mut t = table_to_edit()?;
     for section in ["keyboard", "theme", "windows", "diagnostics", "display"] {
         let Some(changes) = args.get(section).and_then(Value::as_object) else { continue };
         let entry = t.entry(section).or_insert(toml::Value::Table(toml::Table::new()));
@@ -203,7 +219,7 @@ pub fn persist_config(args: &Value) -> Result<(), String> {
 /// #EDE-274: one key of a compositor.toml section, written as given
 /// (`[hot_corners] layout`, `[idle] lock_after`, `[lock] on_suspend`).
 pub fn persist_key(section: &str, key: &str, value: toml::Value) -> Result<(), String> {
-    let mut t = read_table();
+    let mut t = table_to_edit()?;
     let entry = t.entry(section).or_insert(toml::Value::Table(toml::Table::new()));
     let table = entry.as_table_mut().ok_or_else(|| format!("[{section}] is not a table"))?;
     table.insert(key.into(), value);
@@ -212,7 +228,7 @@ pub fn persist_key(section: &str, key: &str, value: toml::Value) -> Result<(), S
 
 /// `[[outputs]]` for `name`: the mode and/or scale, the rest kept.
 pub fn persist_output(name: &str, mode: Option<&str>, scale: Option<f64>, position: Option<(i32, i32)>) -> Result<(), String> {
-    let mut t = read_table();
+    let mut t = table_to_edit()?;
     let outputs = t.entry("outputs").or_insert(toml::Value::Array(Vec::new()));
     let Some(list) = outputs.as_array_mut() else { return Err("outputs is not a list".into()) };
     let entry = match list.iter_mut().find(|o| o.get("name").and_then(|n| n.as_str()) == Some(name)) {
@@ -429,8 +445,12 @@ mod tests {
         assert_eq!(page.iter().map(|o| o["name"].clone()).collect::<Vec<_>>(), [json!("DP-1")]);
     }
 
+    /// `XDG_CONFIG_HOME` is the process's.
+    static CONFIG_HOME: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     #[test]
     fn config_edits_keep_other_keys() {
+        let _env = CONFIG_HOME.lock().unwrap_or_else(|p| p.into_inner());
         let dir = tempfile::tempdir().unwrap();
         std::env::set_var("XDG_CONFIG_HOME", dir.path());
         std::fs::create_dir_all(dir.path().join("exponential-desktop")).unwrap();
@@ -451,6 +471,25 @@ mod tests {
         persist_config(&json!({"diagnostics": {"send": false}})).unwrap();
         assert!(std::fs::read_to_string(config_path()).unwrap().contains("[diagnostics]\nsend = false"));
         assert_eq!(config_json()["diagnostics"]["send"], false);
+    }
+
+    /// #EDE-69: a hand edit with a mistake in it is never overwritten.
+    #[test]
+    fn a_broken_config_stays_as_it_is() {
+        let _env = CONFIG_HOME.lock().unwrap_or_else(|p| p.into_inner());
+        let dir = tempfile::tempdir().unwrap();
+        std::env::set_var("XDG_CONFIG_HOME", dir.path());
+        std::fs::create_dir_all(dir.path().join("exponential-desktop")).unwrap();
+        let broken = "[lock]\ncommand = \"swaylock\n[protected]\napp_ids = [\"org.example.Bank\"]\n";
+        std::fs::write(config_path(), broken).unwrap();
+        for refused in [
+            persist_config(&json!({"keyboard": {"repeat_rate": 40}})),
+            persist_key("lock", "on_suspend", toml::Value::Boolean(false)),
+            persist_output("DP-1", None, Some(2.0), None),
+        ] {
+            assert!(refused.unwrap_err().contains("compositor.toml"));
+        }
+        assert_eq!(std::fs::read_to_string(config_path()).unwrap(), broken);
     }
 
     #[test]
