@@ -10,7 +10,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
-import at.exponential.ui.json.flag
 import at.exponential.ui.json.str
 import at.exponential.ui.model.NodeInfo
 import at.exponential.ui.model.SurfaceModel
@@ -25,18 +24,25 @@ import at.exponential.ui.theme.opaqueThemeHex
 import kotlin.math.max
 
 /** #EDE-301: what the focus recipe calls this node. */
-internal fun focusTarget(node: NodeInfo): FocusTarget = when {
-    node.component == "Row" && (node.part == null || node.part == "root") -> FocusTarget.Row
+internal fun focusTarget(node: NodeInfo, model: SurfaceModel): FocusTarget = when {
+    isRowRoot(node, model) -> FocusTarget.Row
     node.component == "Button" && node.part == null -> if (node.props.str("variant") == "destructive") FocusTarget.ButtonDestructive else FocusTarget.Button
     node.isTextField -> FocusTarget.Field
     else -> FocusTarget.Box
 }
 
-/** How the node's focus arrived: `focus-visible` (Tab, an arrow, a forced `focus`) = the keyboard. */
-internal fun focusOrigin(node: NodeInfo): FocusOrigin? = when {
-    "focus-visible" in node.states -> FocusOrigin.Keyboard
-    "focus" in node.states -> FocusOrigin.Pointer
-    else -> null
+/**
+ * How the node's focus arrived: `focus-visible` (Tab, an arrow) or a host
+ * FORCED `focus` (its own key or a dotted prefix: an Input's key covers its
+ * field) = the keyboard.
+ */
+internal fun focusOrigin(node: NodeInfo, model: SurfaceModel): FocusOrigin? {
+    val forced = model.forcedStatesOf(node.id)
+    return when {
+        "focus-visible" in node.states || "focus" in forced || "focus-visible" in forced -> FocusOrigin.Keyboard
+        "focus" in node.states -> FocusOrigin.Pointer
+        else -> null
+    }
 }
 
 /** The surface asks for more contrast (its setting, or the system's when it follows it). */
@@ -58,13 +64,13 @@ internal fun SurfaceModel.focusHex(token: String): String? {
  * to its corners). Placed OUTSIDE the node's own clip.
  */
 internal fun Modifier.focusRecipe(node: NodeInfo, model: SurfaceModel, style: PaintStyle, sizeDp: Size): Modifier {
-    val target = focusTarget(node)
+    val target = focusTarget(node, model)
     val box = FocusFrame(0f, 0f, sizeDp.width, sizeDp.height)
     val radius = clampedCorners(style, sizeDp)
     // Only a focus stop rings (a forced `focus` on an Input also marks its root, which takes no focus).
     val stop = node.isFocusable || node.isTextField || node.isPickerTrigger
-    val outline = if (stop) focusOutline(target, focusOrigin(node), model.highContrast, box, radius.maxOrNull() ?: 0f) else null
-    val marker = activeMarker(target, node.selected || node.props.flag("selected"), model.direction == "rtl", box)
+    val outline = if (stop) focusOutline(target, focusOrigin(node, model), model.highContrast, box, radius.maxOrNull() ?: 0f) else null
+    val marker = activeMarker(target, node.selected || node.accessibility?.get("selected")?.bool == true, model.direction == "rtl", box)
     if (outline == null && marker == null) return this
     val outlineColor = outline?.let { model.focusColor(it.token) }
     val markerColor = marker?.let { model.focusColor(it.token) }

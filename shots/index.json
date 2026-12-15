@@ -2953,8 +2953,8 @@
         "file": "shots/exponential-ui-button/android.webp",
         "width": 810,
         "height": 1800,
-        "bytes": 28194,
-        "sha256": "fb94c0dfc98da05edd017b09a7eccd0f0ca69bc7616f75429a1d2de7bf1b4f4a"
+        "bytes": 26570,
+        "sha256": "c32bc74132ab2df0bb217e1511672d331f2416911ac504379b4f7d225d565c5e"
       },
       "desktop": {
         "file": "shots/exponential-ui-button/desktop.webp",
@@ -3990,8 +3990,8 @@
         "file": "shots/exponential-ui-input/android.webp",
         "width": 810,
         "height": 1800,
-        "bytes": 32934,
-        "sha256": "a0f4b08037fe96b41fc22846bf1eedc562c2f26dca2fbca20be513e42dbd8ea3"
+        "bytes": 34410,
+        "sha256": "f2351589d82bdb436c29bd5a5eb30e3b0cb0b63b04d131194d3f392623649382"
       },
       "desktop": {
         "file": "shots/exponential-ui-input/desktop.webp",
@@ -4835,8 +4835,8 @@
         "file": "shots/exponential-ui-row/android.webp",
         "width": 810,
         "height": 1800,
-        "bytes": 38940,
-        "sha256": "f61f8cbac54b36211490d93a8d64f3d5e56bfba93fd5f14b0fa4ae4537ba4ec3"
+        "bytes": 38440,
+        "sha256": "91833e629c9af0244cf4abf702a4469efe068ceb52f2ad92ebac99475e4e2eb2"
       },
       "desktop": {
         "file": "shots/exponential-ui-row/desktop.webp",
