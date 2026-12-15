@@ -14,6 +14,8 @@
 // - HIGH CONTRAST (the platform's increased contrast / `prefers-contrast:
 //   more` / forced colours): `contrastWidth` px of `foreground`, so it reads
 //   on any fill.
+// - A LIST ROW (Row root) lives in a scroller that clips outside paint: its
+//   outline is the same stroke drawn INSIDE its edge (outer edge = the row).
 // - The ACTIVE MARKER of a selected list row is separate from focus: a
 //   `markerWidth` px bar of `primary` on the row's LEADING edge (the right
 //   edge in rtl), full height, inside the row. Focus never doubles as it.
@@ -74,7 +76,9 @@ export interface ActiveMarker extends FocusFrame {
 export function focusOutline(input: FocusRingInput): FocusOutline | null {
   if (input.origin !== `keyboard`) return null
   const strokeWidth = input.highContrast ? FOCUS_RING.contrastWidth : FOCUS_RING.width
-  const reach = FOCUS_RING.offset + strokeWidth
+  // A list row sits in a scroller that clips anything outside it, so its
+  // outline is drawn INSIDE its edge (outer edge = the row's box).
+  const reach = input.target === `row` ? 0 : FOCUS_RING.offset + strokeWidth
   const { x, y, width, height } = input.frame
   return {
     x: x - reach,
