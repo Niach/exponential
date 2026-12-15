@@ -13,7 +13,7 @@ use eui_core::theme::{self, Mode, RecipeQuery, ResolvedTheme};
 use serde_json::{Map, Value};
 
 use crate::assets::{Assets, Font};
-use crate::display::{color, fade, parse_color, Color, DisplayList, Item, Op, Rect, LOGICAL, SCALE};
+use crate::display::{color, fade, parse_color, Color, DisplayList, Item, Op, Rect, ScreenSpec, SCALE};
 use crate::input::{Painted, Target};
 use crate::text;
 
@@ -73,6 +73,8 @@ fn prop_px(m: &Map<String, Value>, key: &str) -> Option<f32> {
 
 struct Painter<'a> {
     assets: &'a Assets,
+    /// The whole screen: nothing is painted or hit outside it.
+    canvas: Rect,
     theme: Option<&'a ResolvedTheme>,
     mode: Mode,
     t_ms: f64,
@@ -109,7 +111,7 @@ impl Painter<'_> {
         if crate::display::alpha(c) == 0 {
             return;
         }
-        let mut bounds = op_bounds(self.assets, &op).intersect(&Rect::SCREEN);
+        let mut bounds = op_bounds(self.assets, &op).intersect(&self.canvas);
         if let Some(clip) = cx.clip {
             bounds = bounds.intersect(&clip);
         }
@@ -152,7 +154,7 @@ impl Painter<'_> {
         if n.component == "Button" && n.part.is_none() && n.props.get("variant").and_then(Value::as_str).unwrap_or("default") == "default" {
             self.defaults.push(n.index);
         }
-        let rect = cx.clip.map_or(rect, |c| c.intersect(&rect)).intersect(&Rect::SCREEN);
+        let rect = cx.clip.map_or(rect, |c| c.intersect(&rect)).intersect(&self.canvas);
         if rect.is_empty() || !n.pressable {
             return None;
         }
@@ -400,15 +402,16 @@ pub fn background(s: &Surface) -> Color {
     s.effective_theme().and_then(|t| t.modes.get(s.mode()).color.get("background").and_then(|c| parse_color(c))).unwrap_or(color(0, 0, 0, 255))
 }
 
-/// The display list of a laid-out surface at time `t_ms` (Spinner,
+/// The display list of a surface laid out for `screen` at time `t_ms` (Spinner,
 /// VoiceWave); also whether anything on it animates and, with `input`, what
 /// a tap can hit.
-pub fn display_list(s: &mut Surface, out: &LayoutOutput, assets: &Assets, t_ms: f64, input: bool) -> (DisplayList, bool, Vec<Target>) {
+pub fn display_list(s: &mut Surface, out: &LayoutOutput, assets: &Assets, screen: ScreenSpec, t_ms: f64, input: bool) -> (DisplayList, bool, Vec<Target>) {
     let nodes = s.nodes();
     let s: &Surface = s;
     let theme = s.effective_theme().cloned();
     let mut p = Painter {
         assets,
+        canvas: screen.rect(),
         theme: theme.as_deref(),
         mode: s.mode(),
         t_ms,
@@ -424,13 +427,14 @@ pub fn display_list(s: &mut Surface, out: &LayoutOutput, assets: &Assets, t_ms: 
     };
     let ink = theme.as_deref().and_then(|t| t.modes.get(s.mode()).color.get("foreground")).and_then(|c| parse_color(c)).unwrap_or(color(255, 255, 255, 255));
     let roots: Vec<u32> = out.frames.iter().filter(|f| p.nodes.get(&f.index).is_some_and(|n| n.parent.is_none() && n.layer == 0)).map(|f| f.index).collect();
+    let (lw, lh) = screen.logical();
     for root in roots {
         // #EXP-2764: a root smaller than the screen (an inline Icon, Ring…)
         // sits in its centre; a block root fills it (the safe area insets
         // and centres its content, `Surface::set_root_safe_inset`).
         let f = p.frames[&root];
-        let centre = |at: f32, len: f32| if len < LOGICAL { (LOGICAL - len) / 2.0 - at } else { 0.0 };
-        p.node(s, root, Cx { ink, alpha: 1.0, clip: None, dx: centre(f.x, f.w), dy: centre(f.y, f.h) });
+        let centre = |at: f32, len: f32, edge: f32| if len < edge { (edge - len) / 2.0 - at } else { 0.0 };
+        p.node(s, root, Cx { ink, alpha: 1.0, clip: None, dx: centre(f.x, f.w, lw), dy: centre(f.y, f.h, lh) });
     }
     let animates = p.animates;
     let mut targets = p.targets.unwrap_or_default();
@@ -442,5 +446,5 @@ pub fn display_list(s: &mut Surface, out: &LayoutOutput, assets: &Assets, t_ms: 
             t.primary = true;
         }
     }
-    (DisplayList { background: background(s), items: p.items }, animates, targets)
+    (DisplayList { screen, background: background(s), items: p.items }, animates, targets)
 }

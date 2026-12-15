@@ -6,12 +6,26 @@ use std::fs;
 
 use eui_micro::assets::Assets;
 use eui_micro::display::{DisplayList, Rect};
-use eui_micro::{fixtures, wire};
+use eui_micro::{fixtures, wire, ScreenSpec};
 use serde_json::Value;
 
-fn vectors() -> Value {
+fn fixture(name: &str) -> Value {
     let root = fixtures::repo_root();
-    serde_json::from_str(&fs::read_to_string(root.join("packages/exponential-ui/fixtures/micro-display.json")).expect("micro-display.json")).expect("json")
+    serde_json::from_str(&fs::read_to_string(root.join(format!("packages/exponential-ui/fixtures/{name}.json"))).expect(name)).expect("json")
+}
+
+fn vectors() -> Value {
+    fixture("micro-display")
+}
+
+/// Every screen with its vectors.
+fn all_vectors() -> Vec<(ScreenSpec, Value)> {
+    fixtures::screens().into_iter().map(|(spec, suffix)| (spec, fixture(&format!("micro-display{suffix}")))).collect()
+}
+
+fn unhex(hex: &Value) -> Vec<u8> {
+    let hex = hex.as_str().expect("hex");
+    (0..hex.len()).step_by(2).map(|k| u8::from_str_radix(&hex[k..k + 2], 16).expect("hex")).collect()
 }
 
 #[test]
@@ -21,7 +35,9 @@ fn the_embedded_pack_is_the_one_the_manifest_and_the_vectors_name() {
     let manifest: Value = serde_json::from_str(&fs::read_to_string(root.join("packages/exponential-ui/micro/assets.json")).expect("assets.json")).expect("json");
     let id = format!("0x{:08x}", assets.id);
     assert_eq!(manifest["assetId"], id);
-    assert_eq!(vectors()["assetId"], id, "fixtures/micro-display.json was laid out against another pack: run `eui-micro vectors`");
+    for (_, doc) in all_vectors() {
+        assert_eq!(doc["assetId"], id, "fixtures/micro-display*.json was laid out against another pack: run `eui-micro vectors`");
+    }
     assert_eq!(assets.fonts.len(), eui_micro::assets::FONTS.len());
     assert_eq!(assets.icon_sizes, eui_micro::assets::ICON_SIZES);
     for f in &assets.fonts {
@@ -53,19 +69,24 @@ fn every_micro_specimen_reduces_on_core_micro() {
     }
 }
 
-/// #EXP-2764: the ARC's screen is round: every op of every specimen (and
-/// of a bare agent surface, `micro-tasks`) is fully inside the circle.
+/// #EXP-2764: every op of every specimen (and of a bare agent surface,
+/// `micro-tasks`) is fully visible: inside a round screen's circle, on a
+/// rectangular one.
 #[test]
-fn every_op_lands_inside_the_round_screen() {
+fn every_op_lands_on_the_visible_screen() {
     let root = fixtures::repo_root();
     let specimens = fixtures::specimens(&root);
     assert!(specimens.iter().any(|s| s["id"] == "micro-tasks"));
-    for spec in specimens {
-        let id = spec["id"].as_str().unwrap();
-        let mut s = fixtures::screen(Assets::embedded(), &spec["node"]);
-        let list = s.display_list(0.0);
-        for item in &list.items {
-            assert!(eui_micro::display::inside_circle(&item.bounds), "{id}: {:?} ({:?}) is outside the circle", item.op, item.bounds);
+    for (screen, _) in fixtures::screens() {
+        for spec in &specimens {
+            let id = spec["id"].as_str().unwrap();
+            let mut s = fixtures::screen_at(Assets::embedded(), screen, &spec["node"]);
+            let list = s.display_list(0.0);
+            for item in &list.items {
+                // The unclipped bounds: `item.bounds` never leaves the canvas.
+                let whole = eui_micro::render::op_bounds(Assets::embedded(), &item.op);
+                assert!(screen.shows(&whole), "{id}: {:?} ({whole:?}) is cut off on {screen:?}", item.op);
+            }
         }
     }
 }
@@ -87,7 +108,7 @@ fn a_bare_stack_is_inset_and_centred_with_its_icon() {
     for item in &list.items {
         let mid = item.bounds.x + item.bounds.w / 2;
         assert!((mid - SCREEN / 2).abs() <= 3, "{:?} is not centred", item.op);
-        assert!(eui_micro::display::inside_circle(&item.bounds));
+        assert!(ScreenSpec::DEFAULT.shows(&item.bounds));
     }
     let top = list.items[0].bounds.y;
     let bottom = list.items[2].bounds.bottom();
@@ -106,21 +127,22 @@ fn a_component_outside_the_profile_is_refused() {
 #[test]
 fn the_wire_vectors_replay_byte_exact() {
     let root = fixtures::repo_root();
-    let doc = vectors();
-    for case in doc["cases"].as_array().expect("cases") {
-        let name = case["name"].as_str().unwrap_or("?");
-        let got = fixtures::run_case(&root, Assets::embedded(), case);
-        let want = case["steps"].as_array().expect("steps");
-        assert_eq!(got.len(), want.len(), "{name}");
-        for (i, (g, w)) in got.iter().zip(want).enumerate() {
-            assert_eq!(g["messages"], w["messages"], "{name} step {i}: run `eui-micro vectors` if the change is intended");
-            assert_eq!(g["patches"], w["patches"], "{name} step {i}");
-            for hex in g["messages"].as_array().into_iter().flatten() {
-                let bytes: Vec<u8> = (0..hex.as_str().unwrap().len()).step_by(2).map(|k| u8::from_str_radix(&hex.as_str().unwrap()[k..k + 2], 16).unwrap()).collect();
-                let limit = case.get("limit").and_then(Value::as_u64).unwrap_or(wire::MAX_MESSAGE as u64) as usize;
-                assert!(bytes.len() <= limit, "{name}: a {} B message over {limit}", bytes.len());
-                let m = wire::decode(&bytes).expect("decodes");
-                assert_eq!(wire::encode(&m), bytes, "{name}: decode ∘ encode");
+    for (screen, doc) in all_vectors() {
+        for case in doc["cases"].as_array().expect("cases") {
+            let name = case["name"].as_str().unwrap_or("?");
+            let got = fixtures::run_case(&root, Assets::embedded(), screen, case);
+            let want = case["steps"].as_array().expect("steps");
+            assert_eq!(got.len(), want.len(), "{name}");
+            for (i, (g, w)) in got.iter().zip(want).enumerate() {
+                assert_eq!(g["messages"], w["messages"], "{name} step {i}: run `eui-micro vectors` if the change is intended");
+                assert_eq!(g["patches"], w["patches"], "{name} step {i}");
+                for hex in g["messages"].as_array().into_iter().flatten() {
+                    let bytes = unhex(hex);
+                    let limit = case.get("limit").and_then(Value::as_u64).unwrap_or(wire::MAX_MESSAGE as u64) as usize;
+                    assert!(bytes.len() <= limit, "{name}: a {} B message over {limit}", bytes.len());
+                    let m = wire::decode(&bytes).expect("decodes");
+                    assert_eq!(wire::encode(&m), bytes, "{name}: decode ∘ encode");
+                }
             }
         }
     }
@@ -140,17 +162,112 @@ fn the_vectors_cover_a_keyframe_a_diff_no_change_animation_reset_and_parts() {
 
 #[test]
 fn the_keyframes_fixture_is_each_specimens_keyframe() {
-    let root = fixtures::repo_root();
-    let doc: Value = serde_json::from_str(&fs::read_to_string(root.join("packages/exponential-ui/fixtures/micro-keyframes.json")).expect("micro-keyframes.json")).expect("json");
-    assert_eq!(doc["assetId"], format!("0x{:08x}", Assets::embedded().id));
-    let specimens = fixtures::specimens(&root);
-    assert_eq!(doc["keyframes"].as_object().map(|k| k.len()), Some(specimens.len()));
-    for spec in specimens {
-        let id = spec["id"].as_str().unwrap();
-        let mut s = fixtures::screen(Assets::embedded(), &spec["node"]);
-        let got: Vec<String> = s.frame(0.0).iter().map(|m| fixtures::hex(m)).collect();
-        assert_eq!(doc["keyframes"][id], serde_json::json!(got), "{id}: run `eui-micro goldens`");
+    let specimens = fixtures::specimens(&fixtures::repo_root());
+    for (screen, suffix) in fixtures::screens() {
+        let doc = fixture(&format!("micro-keyframes{suffix}"));
+        assert_eq!(doc["assetId"], format!("0x{:08x}", Assets::embedded().id));
+        assert_eq!(doc["keyframes"].as_object().map(|k| k.len()), Some(specimens.len()));
+        for spec in &specimens {
+            let id = spec["id"].as_str().unwrap();
+            let mut s = fixtures::screen_at(Assets::embedded(), screen, &spec["node"]);
+            let got: Vec<String> = s.frame(0.0).iter().map(|m| fixtures::hex(m)).collect();
+            assert_eq!(doc["keyframes"][id], serde_json::json!(got), "{id}{suffix}: run `eui-micro goldens`");
+        }
     }
+}
+
+/// #ARC-43: what a screen may be, and the space it leaves the content.
+#[test]
+fn a_screen_is_checked_and_knows_its_safe_area() {
+    for (w, h, round) in [(127, 448, false), (368, 1025, false), (0, 0, true), (368, 448, true), (u32::MAX, 466, false)] {
+        assert!(ScreenSpec::new(w, h, round).is_err(), "{w} × {h}, round {round}");
+    }
+    for (w, h, round) in [(128, 1024, false), (1024, 128, false), (128, 128, true), (1024, 1024, true)] {
+        assert!(ScreenSpec::new(w, h, round).is_ok(), "{w} × {h}, round {round}");
+    }
+    assert_eq!(ScreenSpec::new(466, 466, true), Ok(ScreenSpec::default()));
+    assert_eq!(ScreenSpec::default().safe_inset(), 34.5);
+    assert_eq!(ScreenSpec::default().logical(), (233.0, 233.0));
+    let rect = ScreenSpec::new(368, 448, false).unwrap();
+    assert_eq!(rect.safe_inset(), eui_micro::display::RECT_INSET);
+    assert_eq!(rect.logical(), (184.0, 224.0));
+    // A square without a circle is another screen than the round one.
+    assert_ne!(ScreenSpec::new(466, 466, false), Ok(ScreenSpec::default()));
+}
+
+/// Screens besides the two with goldens: the limits, odd edges, landscape.
+fn many_screens() -> Vec<ScreenSpec> {
+    [(466, 466, true), (368, 448, false), (448, 368, false), (466, 466, false), (128, 128, true), (241, 241, true), (1024, 1024, true), (129, 1023, false), (1024, 128, false)]
+        .into_iter()
+        .map(|(w, h, round)| ScreenSpec::new(w, h, round).unwrap())
+        .collect()
+}
+
+/// #ARC-43: a receiver reads the sender's size from a keyframe, so its
+/// patches cover every pixel of w × h exactly once and nothing else, also
+/// split over several messages; no hit rectangle leaves it either.
+#[test]
+fn a_keyframes_patches_tile_exactly_the_screen() {
+    let specimens = fixtures::specimens(&fixtures::repo_root());
+    for screen in many_screens() {
+        let (w, h) = (screen.width(), screen.height());
+        let mut split = 0;
+        for spec in &specimens {
+            for limit in [wire::MAX_MESSAGE, 200, 100] {
+                let mut s = fixtures::screen_at(Assets::embedded(), screen, &spec["node"]);
+                s.set_max_message(limit);
+                s.set_input(std::num::NonZeroU32::new(1));
+                let messages: Vec<_> = s.frame(0.0).iter().map(|m| wire::decode(m).expect("decodes")).collect();
+                split += (messages.iter().filter(|m| !m.patches.is_empty()).count() > 1) as u32;
+                let mut hits = vec![0u8; (w * h) as usize];
+                for p in messages.iter().flat_map(|m| &m.patches) {
+                    assert_eq!(p.rect.intersect(&screen.rect()), p.rect, "a patch leaves {screen:?}");
+                    for y in p.rect.y..p.rect.bottom() {
+                        for x in p.rect.x..p.rect.right() {
+                            hits[(y * w + x) as usize] += 1;
+                        }
+                    }
+                }
+                assert!(hits.iter().all(|n| *n == 1), "{}: {screen:?} at {limit} B is not tiled", spec["id"]);
+                for e in messages.iter().filter_map(|m| m.input.as_ref()).flat_map(|t| &t.elements) {
+                    assert_eq!(e.rect.intersect(&screen.rect()), e.rect, "a hit rectangle leaves {screen:?}");
+                }
+            }
+        }
+        assert!(split > 0, "no keyframe was split on {screen:?}");
+    }
+}
+
+/// #ARC-43: another size keeps the data, the state and the frame counter
+/// and sends a keyframe; the same size again is nothing.
+#[test]
+fn another_screen_keeps_the_surface_and_sends_a_keyframe() {
+    let rect = ScreenSpec::new(368, 448, false).unwrap();
+    let node = serde_json::json!({"id": "root", "component": "Stack", "children": [{"id": "t", "component": "Text", "props": {"text": {"@path": "/title"}}}]});
+    let mut s = fixtures::screen(Assets::embedded(), &node);
+    s.surface_mut().set_data("/title", Some(serde_json::json!("Kept"))).expect("data");
+    let decode = |m: Vec<Vec<u8>>| m.iter().map(|m| wire::decode(m).expect("decodes")).collect::<Vec<_>>();
+    let first = s.frame(0.0);
+    assert_eq!(decode(first.clone())[0].patches[0].rect, Rect::new(0, 0, 466, 466));
+    s.set_screen(ScreenSpec::default());
+    assert!(s.frame(0.0).is_empty(), "the same screen again changed something");
+
+    s.set_screen(rect);
+    assert_eq!(s.screen(), rect);
+    let next = decode(s.frame(0.0));
+    assert_eq!(next.len(), 1);
+    assert!(next[0].key);
+    assert_eq!(next[0].frame, 2);
+    assert_eq!(next[0].patches[0].rect, rect.rect());
+    assert!(next[0].patches[0].ops.iter().any(|op| matches!(op, wire::WireOp::Draw(eui_micro::display::Op::Text { text, .. }) if text == "Kept")));
+    s.set_screen(rect);
+    assert!(s.frame(0.0).is_empty());
+
+    // Back again: the first frame's content, two frames later.
+    s.set_screen(ScreenSpec::default());
+    let back = decode(s.frame(0.0));
+    assert_eq!(back[0].frame, 3);
+    assert_eq!(back[0].patches, decode(first)[0].patches);
 }
 
 /// The firmware includes eui_micro.h: it must compile as C (skipped
@@ -205,42 +322,64 @@ mod raster {
     #[test]
     fn a_diff_paints_what_a_keyframe_paints() {
         let root = fixtures::repo_root();
-        for case in vectors()["cases"].as_array().expect("cases") {
-            let steps = fixtures::run_case(&root, Assets::embedded(), case);
-            if steps.len() < 2 {
-                continue;
+        for (screen_spec, doc) in all_vectors() {
+            for case in doc["cases"].as_array().expect("cases") {
+                let steps = fixtures::run_case(&root, Assets::embedded(), screen_spec, case);
+                if steps.len() < 2 {
+                    continue;
+                }
+                let mut screen = Screen::new(screen_spec);
+                for s in &steps {
+                    let msgs: Vec<Vec<u8>> = s["messages"].as_array().unwrap().iter().map(unhex).collect();
+                    paint(&mut screen, &msgs);
+                }
+                let mut last = case.clone();
+                let final_step = case["steps"].as_array().unwrap().last().unwrap().clone();
+                let mut keyed = final_step.clone();
+                keyed.as_object_mut().unwrap().remove("reset");
+                last["steps"] = serde_json::json!([keyed]);
+                let fresh = fixtures::run_case(&root, Assets::embedded(), screen_spec, &last);
+                let mut want = Screen::new(screen_spec);
+                let msgs: Vec<Vec<u8>> = fresh[0]["messages"].as_array().unwrap().iter().map(unhex).collect();
+                paint(&mut want, &msgs);
+                assert!(screen.pixmap.data() == want.pixmap.data(), "{}: diffs drift from a keyframe", case["name"]);
             }
-            let mut screen = Screen::default();
-            for s in &steps {
-                let msgs: Vec<Vec<u8>> = s["messages"].as_array().unwrap().iter().map(|h| (0..h.as_str().unwrap().len()).step_by(2).map(|k| u8::from_str_radix(&h.as_str().unwrap()[k..k + 2], 16).unwrap()).collect()).collect();
-                paint(&mut screen, &msgs);
-            }
-            let mut last = case.clone();
-            let final_step = case["steps"].as_array().unwrap().last().unwrap().clone();
-            let mut keyed = final_step.clone();
-            keyed.as_object_mut().unwrap().remove("reset");
-            last["steps"] = serde_json::json!([keyed]);
-            let fresh = fixtures::run_case(&root, Assets::embedded(), &last);
-            let mut want = Screen::default();
-            let msgs: Vec<Vec<u8>> = fresh[0]["messages"].as_array().unwrap().iter().map(|h| (0..h.as_str().unwrap().len()).step_by(2).map(|k| u8::from_str_radix(&h.as_str().unwrap()[k..k + 2], 16).unwrap()).collect()).collect();
-            paint(&mut want, &msgs);
-            assert!(screen.pixmap.data() == want.pixmap.data(), "{}: diffs drift from a keyframe", case["name"]);
         }
     }
 
     #[test]
     fn the_goldens_hold() {
         let root = fixtures::repo_root();
-        for spec in fixtures::specimens(&root) {
-            let id = spec["id"].as_str().unwrap();
-            let mut s = fixtures::screen(Assets::embedded(), &spec["node"]);
-            let mut screen = Screen::default();
-            paint(&mut screen, &s.frame(0.0));
-            let got = screen.golden();
-            let want = image::open(root.join(format!("packages/exponential-ui/micro/goldens/{id}.png"))).expect("golden").to_rgba8();
-            assert_eq!(got.dimensions(), want.dimensions());
-            let off = got.pixels().zip(want.pixels()).filter(|(a, b)| a.0.iter().zip(b.0.iter()).any(|(x, y)| x.abs_diff(*y) > 8)).count();
-            assert!(off * 1000 <= (got.width() * got.height()) as usize, "{id}: {off} pixels off: run `eui-micro goldens` if the change is intended");
+        for (screen_spec, suffix) in fixtures::screens() {
+            for spec in fixtures::specimens(&root) {
+                let id = spec["id"].as_str().unwrap();
+                let mut s = fixtures::screen_at(Assets::embedded(), screen_spec, &spec["node"]);
+                let mut screen = Screen::new(screen_spec);
+                paint(&mut screen, &s.frame(0.0));
+                let got = screen.golden();
+                let want = image::open(root.join(format!("packages/exponential-ui/micro/goldens{suffix}/{id}.png"))).expect("golden").to_rgba8();
+                assert_eq!(got.dimensions(), want.dimensions());
+                let off = got.pixels().zip(want.pixels()).filter(|(a, b)| a.0.iter().zip(b.0.iter()).any(|(x, y)| x.abs_diff(*y) > 8)).count();
+                assert!(off * 1000 <= (got.width() * got.height()) as usize, "{id}{suffix}: {off} pixels off: run `eui-micro goldens` if the change is intended");
+            }
+        }
+    }
+
+    /// #ARC-43: on a larger framebuffer, a smaller screen's frame leaves
+    /// everything outside its own w × h untouched.
+    #[test]
+    fn nothing_is_painted_outside_the_canvas() {
+        let root = fixtures::repo_root();
+        let wide = ScreenSpec::new(1024, 1024, false).unwrap();
+        let blank = Screen::new(wide);
+        for spec in many_screens() {
+            for specimen in fixtures::specimens(&root) {
+                let mut s = fixtures::screen_at(Assets::embedded(), spec, &specimen["node"]);
+                let mut screen = Screen::new(wide);
+                paint(&mut screen, &s.frame(0.0));
+                let outside = screen.pixmap.pixels().iter().zip(blank.pixmap.pixels()).enumerate().filter(|(i, _)| *i as i32 % 1024 >= spec.width() || *i as i32 / 1024 >= spec.height());
+                assert_eq!(outside.filter(|(_, (a, b))| a != b).count(), 0, "{}: {spec:?}", specimen["id"]);
+            }
         }
     }
 }

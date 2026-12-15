@@ -8,7 +8,7 @@ use eui_core::types::NestedNode;
 use eui_micro::assets::Assets;
 use eui_micro::display::Rect;
 use eui_micro::wire::{self, InputTable, Message};
-use eui_micro::{fixtures, MicroSurface, Tap};
+use eui_micro::{fixtures, MicroSurface, ScreenSpec, Tap};
 use serde_json::{json, Value};
 
 const ID: u32 = 7;
@@ -293,4 +293,29 @@ fn the_decoder_leaves_room_to_grow() {
     assert!(message(2, 1, vec![]).is_err(), "no table");
     assert!(message(2, 1, vec![V::Array(vec![int(0)])]).is_err(), "surface 0");
     assert!(message(0, 1, vec![V::Array(vec![int(7), element])]).is_err(), "without the flag it is a patch");
+}
+
+/// #ARC-43: a tap on the old layout is stale after `set_screen`, also when
+/// its element keeps its number and its rectangle; one on the new keyframe
+/// fires.
+#[test]
+fn another_screen_makes_the_old_frames_taps_stale() {
+    // Pinned to the top left, so both screens place it alike.
+    let node = json!({"id": "root", "component": "Stack", "props": {"align": "start", "justify": "start"}, "style": {"height": "100%"}, "children": [button("go", "default", json!({}))]});
+    let (a, b) = (ScreenSpec::new(368, 448, false).unwrap(), ScreenSpec::new(400, 300, false).unwrap());
+    let mut s = screen(&node);
+    s.set_screen(a);
+    let old = frame(&mut s, 0.0);
+    s.set_screen(b);
+    assert_eq!(s.tap(ID, old[0].frame, 0), Tap::Stale, "before the new keyframe is sent");
+    let new = frame(&mut s, 0.0);
+    assert!(new[0].key);
+    assert_eq!(new[0].frame, old[0].frame + 1);
+    assert_eq!(table(&new), table(&old), "the element kept its number and rectangle");
+    assert_eq!(s.tap(ID, old[0].frame, 0), Tap::Stale);
+    assert_eq!(name(s.tap(ID, new[0].frame, 0)), Some(("go".into(), json!({}))));
+
+    // The same screen again makes nothing stale.
+    s.set_screen(b);
+    assert_eq!(name(s.tap(ID, new[0].frame, 0)), Some(("go".into(), json!({}))));
 }
