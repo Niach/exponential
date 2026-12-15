@@ -13,6 +13,9 @@ eui-core = { path = "../eui-core" }
 thread-priority = { path = "../thread-priority", features = ["rtkit"] }
 eui-gpui = { path = "../eui-gpui", default-features = false, features = ["overlay-anchor", "vendored-spinner"] }
 ede-protocol = { path = "../ede-protocol" }
+# #EDE-316 (review S4): the secret prompt reads, checks and answers the
+# policy's own prompt (`ede_secrets::sealed`), one definition with the broker.
+ede-secrets = { path = "../../../ede/crates/ede-secrets" }
 # The shell core both hosts share (#EDE-50): the reducer, what the documents
 # bind, the gpui host (layer-shell surfaces, popups) and the factory documents.
 uicore-model = { path = "../uicore-model" }
@@ -60,6 +63,8 @@ ede-observability = { path = "../../../ede/crates/ede-observability" }
 rust-embed = "8"
 # localtime_r for the clock.
 libc = "0.2"
+# #EDE-316 (review S1): the secret prompt's own log, its filter fixed in code.
+tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "std", "registry"] }
 # #VAPP-273: a connected team's record timestamps as ISO 8601 UTC.
 chrono = { version = "0.4.38", default-features = false, features = ["std", "clock"] }
 # The switcher's thumbnails: captures as PNG data URLs.

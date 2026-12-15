@@ -62,7 +62,10 @@ install -Dm755 "$shell_target/$profile/exponential-app" "$stage/usr/bin/exponent
 install -Dm644 "$here/applications/at.exponential.desktop" "$stage/usr/share/applications/at.exponential.desktop"
 install -Dm644 "$desktop/assets/icons/logo-white.svg" "$stage/usr/share/icons/hicolor/scalable/apps/at.exponential.svg"
 # Tier B (#EDE-17): the lock screen, the polkit agent and consent.
-install -Dm755 "$shell_target/$profile/exponential-sealed" "$stage/usr/bin/exponential-sealed"
+# #EDE-316 (review S9): 0711, never readable by others, so the kernel never
+# makes a sealed prompt dumpable at exec (its /proc files closed from the
+# first instruction, before its own PR_SET_DUMPABLE 0).
+install -Dm711 "$shell_target/$profile/exponential-sealed" "$stage/usr/bin/exponential-sealed"
 # The portal backend (#EDE-15): ScreenCast, Screenshot, RemoteDesktop,
 # GlobalShortcuts, Settings; the frontend routes them here (exponential-portals.conf).
 install -Dm755 "$target/$profile/xdg-desktop-portal-exponential" "$stage/usr/libexec/xdg-desktop-portal-exponential"

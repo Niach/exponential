@@ -717,7 +717,8 @@ pub(crate) use id32;
 
 /// What the sealed prompt shows about an item: the catalog's names, escaped
 /// when they are not [`display_safe`] (`marked` = some had to be).
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ShownItem {
     pub backend: String,
     pub backend_name: String,
@@ -728,8 +729,8 @@ pub struct ShownItem {
 
 /// A change of the policy only the person may make, confirmed on the
 /// sealed prompt ([`Policy::request_change`], [`Policy::confirm_change`]).
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Change {
     /// Set (or clear, `setting: None` = inherit) a setting. Setting `never`
     /// needs no prompt ([`Policy::set_never`]).
@@ -780,11 +781,49 @@ pub struct Prompt {
 impl Prompt {
     /// The digest of what this prompt shows.
     pub fn compute_digest(&self) -> Digest {
-        let body = json!({"ticket": self.ticket, "subject": self.subject, "nonce": self.nonce, "expires": self.expires});
-        let mut hash = Sha256::new();
-        hash.update(b"ede-secrets prompt v1\0");
-        hash.update(serde_json::to_vec(&body).expect("a prompt serialises"));
-        Digest(hash.finalize().into())
+        prompt_digest(&self.ticket, &self.subject, &self.nonce, self.expires)
+    }
+}
+
+/// THE digest of a prompt (#EDE-316 S4): the policy's over the [`Prompt`]
+/// it makes and the sealed prompt's over what it read and shows
+/// ([`crate::sealed::ShownPrompt`]) are this one function over the same
+/// serialisation of `subject`.
+///
+/// The bytes are canonical: every object's keys in byte order, whatever the
+/// build's `serde_json` keeps (`preserve_order` is a feature any crate in a
+/// build can turn on; the prompt is built in another workspace than the
+/// broker, and an unsorted map hashed differently there).
+pub(crate) fn prompt_digest<S: Serialize>(ticket: &TicketId, subject: &S, nonce: &Nonce, expires: UnixTime) -> Digest {
+    let body = canonical(json!({"ticket": ticket, "subject": subject, "nonce": nonce, "expires": expires}));
+    let mut hash = Sha256::new();
+    hash.update(b"ede-secrets prompt v1\0");
+    hash.update(serde_json::to_vec(&body).expect("a prompt serialises"));
+    Digest(hash.finalize().into())
+}
+
+/// `value` with every object's keys in byte order.
+fn canonical(value: Value) -> Value {
+    match value {
+        Value::Object(map) => {
+            let mut entries: Vec<(String, Value)> = map.into_iter().collect();
+            entries.sort_by(|a, b| a.0.cmp(&b.0));
+            Value::Object(entries.into_iter().map(|(k, v)| (k, canonical(v))).collect())
+        }
+        Value::Array(items) => Value::Array(items.into_iter().map(canonical).collect()),
+        other => other,
+    }
+}
+
+/// Whether the person may answer a use prompt with `choice` (#EDE-316 S4:
+/// the one rule [`Policy::approve`] checks and the sealed prompt offers
+/// buttons by): `deny` and `once` always; `session` to an agent session and
+/// `standing` to a package, neither for `reveal`.
+pub fn choice_offered(choice: Choice, operation: Operation, session: bool, package: bool) -> bool {
+    match choice {
+        Choice::Deny | Choice::Once => true,
+        Choice::Session => operation != Operation::Reveal && session,
+        Choice::Standing => operation != Operation::Reveal && package,
     }
 }
 
@@ -1236,9 +1275,7 @@ impl Policy {
                 self.audit.record(entry(Outcome::Denied).reason(DenyReason::PersonDenied), now).map_err(|_| DenyReason::LogFailed)?;
                 return Ok(Approval::Denied);
             }
-            Choice::Once => true,
-            Choice::Session => request.operation != Operation::Reveal && consumer.session().is_some(),
-            Choice::Standing => request.operation != Operation::Reveal && consumer.is_package(),
+            choice => choice_offered(choice, request.operation, consumer.session().is_some(), consumer.is_package()),
         };
         let refuse = |this: &mut Self, reason: DenyReason| {
             let _ = this.audit.record(entry(Outcome::Denied).reason(reason), now);

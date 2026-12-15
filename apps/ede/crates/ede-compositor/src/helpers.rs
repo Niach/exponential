@@ -158,6 +158,28 @@ pub fn pinned_env(base: impl IntoIterator<Item = (OsString, OsString)>) -> Vec<(
     env
 }
 
+/// #EDE-316 (review S8): the only variables of the compositor's own
+/// environment a secret prompt gets; the rest of what it gets the
+/// compositor sets itself ([`sealed_env`]). An allow list, not
+/// [`DROPPED`]: a log filter (`RUST_LOG` put a typed password in the
+/// journal), crash reporting's DSN, config and data directories, fonts,
+/// keyboard and compose files, GTK and GIO modules, GPU driver overrides,
+/// cursor paths and `PATH` all reached the prompt through the deny list.
+pub const SEALED_ALLOWED: [&str; 4] = ["LANG", "LC_ALL", "LC_CTYPE", "XDG_RUNTIME_DIR"];
+
+/// The environment of a secret prompt: [`SEALED_ALLOWED`] from `base`,
+/// [`PINNED`], and the compositor's display (`WAYLAND_DISPLAY`, which
+/// gpui needs to pick Wayland; it draws on the `WAYLAND_SOCKET`
+/// [`ede_protocol::process::hand_over`] adds).
+pub fn sealed_env(base: impl IntoIterator<Item = (OsString, OsString)>, wayland_display: Option<&std::ffi::OsStr>) -> Vec<(OsString, OsString)> {
+    let mut env: Vec<(OsString, OsString)> = base.into_iter().filter(|(k, _)| SEALED_ALLOWED.iter().any(|a| k == a)).collect();
+    env.extend(PINNED.iter().map(|(k, v)| (OsString::from(k), OsString::from(v))));
+    if let Some(display) = wayland_display {
+        env.push(("WAYLAND_DISPLAY".into(), display.to_os_string()));
+    }
+    env
+}
+
 /// Where eDE's programs are: next to this compositor, else `/usr/bin`
 /// (`/usr/libexec` for the portal), else `PATH`.
 fn installed(name: &str, libexec: bool) -> String {

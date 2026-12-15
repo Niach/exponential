@@ -3084,7 +3084,19 @@ dependencies = [
  "rustix",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "ede-secrets"
+version = "0.2.32"
+dependencies = [
+ "getrandom 0.2.17",
+ "libc",
+ "serde",
+ "serde_json",
  "sha2 0.10.9",
+ "unicode-general-category",
+ "zeroize",
 ]
 
 [[package]]
@@ -3114,6 +3126,7 @@ dependencies = [
  "domain",
  "ede-observability",
  "ede-protocol",
+ "ede-secrets",
  "ede-services",
  "ede-theme",
  "ede-ui",
@@ -3144,6 +3157,7 @@ dependencies = [
  "thread-priority",
  "toml 0.8.23",
  "tracing",
+ "tracing-subscriber",
  "uicore-data",
  "uicore-docs",
  "uicore-gpui",

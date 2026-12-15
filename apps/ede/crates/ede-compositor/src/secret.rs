@@ -10,7 +10,9 @@
 //!   executable: by the connection the compositor made. A channel opened
 //!   on that channel is another connection, and refused.
 //! - **The prompt is the compositor's child.** It starts `exponential-sealed
-//!   secret` itself, in the helpers' pinned environment, with a channel of
+//!   secret` itself, from an absolute path only (next to the compositor or
+//!   `/usr/bin`, never `PATH`: [`crate::sealed::sealed_binary`]), in an
+//!   allow-listed environment ([`crate::helpers::sealed_env`]), with a channel of
 //!   its own at fd 3 (a bound grant holding nothing) and a Wayland
 //!   connection it made at fd 4 ([`Kind::Sealed`]): its layer surfaces are
 //!   sealed by construction ([`crate::sealed::origin_of`]), so protected
@@ -21,6 +23,9 @@
 //!   on the prompt's own channel. `exponential-sealed secret` shows nothing
 //!   without it: a copy started by anything else (with no channel, or a
 //!   channel of its starter's) gets `forbidden` there and exits.
+//! - What a fill types into is named by the compositor, not the asker:
+//!   the open prompt alone asks `secret_fill_target` for the space and the
+//!   window holding its keyboard ([`Ede::secret_fill_target`]).
 //! - One prompt at a time, none while the session is locked.
 //! - While one is up, only the person's hands reach the desk: the
 //!   bindings path of `input` (the person's own input over ede-protocol,
@@ -124,10 +129,22 @@ impl Ede {
             self.ipc_end_channel(channel_conn, grant.as_ref());
             return Err(fail(ErrorCode::Internal, "no Wayland connection for the prompt"));
         };
-        let argv = self.secret.argv.clone().unwrap_or_else(|| vec![crate::sealed::sealed_binary(), "secret".into()]);
+        // Review S7: an absolute path only, never `PATH`.
+        let argv = match self.secret.argv.clone() {
+            Some(argv) => argv,
+            None => match crate::sealed::sealed_binary() {
+                Some(binary) => vec![binary, "secret".into()],
+                None => Vec::new(),
+            },
+        };
         let started = match self.helper_command(PROMPT_SESSION, &argv, &[], None) {
-            Some(mut command) => ede_protocol::process::hand_over(&mut command, Some(channel_fd), Some(wayland_fd)).and_then(|()| command.spawn()),
-            None => Err(std::io::Error::other("no prompt to start")),
+            Some(mut command) => {
+                // Review S8: an allow list, not the helpers' deny list.
+                let base = self.helpers.base_env.clone().unwrap_or_else(|| std::env::vars_os().collect());
+                command.env_clear().envs(crate::helpers::sealed_env(base, self.socket_name.as_deref()));
+                ede_protocol::process::hand_over(&mut command, Some(channel_fd), Some(wayland_fd)).and_then(|()| command.spawn())
+            }
+            None => Err(std::io::Error::other("no sealed prompt is installed next to the compositor or in /usr/bin")),
         };
         match started {
             Ok(child) => {
@@ -141,7 +158,7 @@ impl Ede {
             Err(e) => {
                 self.display_handle.backend_handle().kill_client(client.id(), smithay::reexports::wayland_server::backend::DisconnectReason::ConnectionClosed);
                 self.ipc_end_channel(channel_conn, grant.as_ref());
-                tracing::error!("the secret prompt could not start: {}: {e}", argv[0]);
+                tracing::error!("the secret prompt could not start: {}: {e}", argv.first().map(String::as_str).unwrap_or("exponential-sealed"));
                 Err(fail(ErrorCode::Unavailable, "the secret prompt could not start"))
             }
         }
@@ -156,6 +173,28 @@ impl Ede {
         };
         let fd = open.request.take().ok_or_else(|| fail(ErrorCode::Forbidden, "the request was taken already"))?;
         Ok((open.kind, fd))
+    }
+
+    /// #EDE-316 (review S5): `secret_fill_target` on connection `conn`, the
+    /// open prompt's own: what the compositor knows of agent space `space`
+    /// a fill would type into, `{space, session, window}` (the window that
+    /// holds the space's keyboard: its title, else its app id; `null` when
+    /// none does). Raw: the prompt runs it through the display rule. Not
+    /// from the asker: a request names a space by its number only.
+    pub fn secret_fill_target(&mut self, conn: u64, space: u32) -> Result<serde_json::Value, Failure> {
+        if !self.secret.open.as_ref().is_some_and(|o| o.conn == conn) {
+            tracing::warn!(conn, "secret_fill_target from a connection that is no secret prompt's");
+            return Err(fail(ErrorCode::Forbidden, "only an open secret prompt asks what a fill types into"));
+        }
+        let desk = crate::desk::DeskId::numbered(space);
+        let Some(target) = self.spaces.get(desk).filter(|_| space != 0) else {
+            return Err(fail(ErrorCode::NotFound, "no such space"));
+        };
+        let focus = target.desk.seat.get_keyboard().and_then(|k| k.current_focus());
+        let window = focus.and_then(|focus| {
+            target.desk.space.elements().find(|w| smithay::wayland::seat::WaylandFocus::wl_surface(*w).is_some_and(|s| *s == focus)).map(crate::ipc::window_title_of)
+        });
+        Ok(serde_json::json!({"space": target.id.to_string(), "session": target.owner.to_string(), "window": window.filter(|t| !t.is_empty())}))
     }
 
     /// Once a second, and before a new one opens: a prompt that ended goes,
