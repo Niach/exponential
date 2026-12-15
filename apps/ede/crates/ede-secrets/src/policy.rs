@@ -8,8 +8,9 @@
 //! One request, in order:
 //!
 //! 1. The service establishes the [`Consumer`] from the CHANNEL the request
-//!    came in on (a session's socket, a package's space, the Keys window);
-//!    nothing in a [`Request`] names its own consumer.
+//!    came in on (a session's socket, a package's space, the Keys window),
+//!    and with it the spaces that belong to that consumer; nothing in a
+//!    [`Request`] names its own consumer or vouches for a space.
 //! 2. [`Policy::decide`] → [`Decision::Allow`] (an [`Allowance`]),
 //!    [`Decision::Ask`] (the [`Prompt`] the sealed prompt shows) or
 //!    [`Decision::Deny`] (a [`DenyReason`] from a closed list).
@@ -174,14 +175,18 @@ impl fmt::Display for Operation {
     }
 }
 
+/// An eDE space, as the compositor numbers it (per run).
+pub type SpaceId = u32;
+
 /// Where the value goes. Part of the request, the prompt and every log line.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Destination {
     /// To the asking consumer.
     Pipe,
-    /// Typed by the compositor into the named field of space `space`.
-    Fill { space: u32, field: String },
+    /// Typed by the compositor into the named field (the slot the wrapper
+    /// declared) of space `space`, which must be the consumer's.
+    Fill { space: SpaceId, field: String },
     /// The clipboard (the person only; any client of the session may read it).
     Clipboard,
     /// Shown to the person.
@@ -310,6 +315,8 @@ pub enum DenyReason {
     BadDestination,
     /// `clipboard` or `view` for someone other than the person.
     PersonOnly,
+    /// A `fill` into a space that does not belong to the consumer.
+    NotOwnSpace,
     /// `reveal` by someone other than the person.
     RevealPersonOnly,
     /// The item's effective setting is `never`.
@@ -354,6 +361,7 @@ impl DenyReason {
             Self::OperationNotForKind => "operation_not_for_kind",
             Self::BadDestination => "bad_destination",
             Self::PersonOnly => "person_only",
+            Self::NotOwnSpace => "not_own_space",
             Self::RevealPersonOnly => "reveal_person_only",
             Self::SettingNever => "setting_never",
             Self::StoreUnavailable => "store_unavailable",
@@ -451,7 +459,9 @@ pub enum Change {
     SetSetting { scope: Scope, setting: Option<Setting> },
     /// A standing grant: "always allow" for agent sessions on one item
     /// (`Holder::AnySession`), or a package's slot (`Holder::Package`).
-    CreateStanding { holder: Holder, item: ItemRef, operations: BTreeSet<Operation>, destination: DestinationKind },
+    /// `field` = the slot a `fill` rule types into (required for `fill`,
+    /// absent otherwise).
+    CreateStanding { holder: Holder, item: ItemRef, operations: BTreeSet<Operation>, destination: DestinationKind, field: Option<String> },
 }
 
 /// What a prompt asks about.
@@ -704,12 +714,14 @@ impl Policy {
         self.tickets.iter().map(|t| t.prompt.clone()).collect()
     }
 
-    /// Decides one request of `consumer` (established from the channel).
-    pub fn decide(&mut self, consumer: &Consumer, request: Request, now: UnixTime) -> Decision {
+    /// Decides one request of `consumer`. Both come from the channel, never
+    /// from the request: `consumer` and `spaces`, the spaces that belong to
+    /// it now (a `fill` into any other is denied).
+    pub fn decide(&mut self, consumer: &Consumer, spaces: &BTreeSet<SpaceId>, request: Request, now: UnixTime) -> Decision {
         if let Err(reason) = self.sweep(now) {
             return Decision::Deny { reason };
         }
-        match self.judge(consumer, &request, now) {
+        match self.judge(consumer, spaces, &request, now) {
             Ok(Judged::Grant(grant, item)) => Decision::Allow { grant: Allowance { grant: grant.id, lifetime: grant.lifetime, consumer: consumer.clone(), request, item } },
             Ok(Judged::Ask(item)) => match self.open_use_ticket(consumer, request, item, now) {
                 Ok(ticket) => Decision::Ask { ticket },
@@ -777,7 +789,11 @@ impl Policy {
             Ok(id) => GrantId(id),
             Err(reason) => return refuse(self, reason),
         };
-        let grant = Grant { id, holder: Holder::of(&consumer), item: request.item.clone(), operations: BTreeSet::from([request.operation]), destination: request.destination.kind(), lifetime, created: now };
+        let field = match &request.destination {
+            Destination::Fill { field, .. } => Some(field.clone()),
+            _ => None,
+        };
+        let grant = Grant { id, holder: Holder::of(&consumer), item: request.item.clone(), operations: BTreeSet::from([request.operation]), destination: request.destination.kind(), field, lifetime, created: now };
         if lifetime == Lifetime::Standing && self.standing.put(grant.clone()).is_err() {
             return refuse(self, DenyReason::StoreUnavailable);
         }
@@ -798,9 +814,14 @@ impl Policy {
     /// setting and the grant are looked up again; then the log line is
     /// written and synced (`allowed`, or `spent` for a `once` grant, which
     /// is gone after this). Only then is there a [`Cleared`].
-    pub fn confirm_use(&mut self, allowance: Allowance, now: UnixTime) -> Result<Cleared, DenyReason> {
+    /// `spaces` = the consumer's spaces NOW, from the channel: a space that
+    /// closed or changed hands since `decide` stops a `fill`.
+    pub fn confirm_use(&mut self, allowance: Allowance, spaces: &BTreeSet<SpaceId>, now: UnixTime) -> Result<Cleared, DenyReason> {
         let Allowance { grant: grant_id, lifetime, consumer, request, item } = allowance;
         let checked = self.sweep(now).and_then(|_| {
+            if !owns_destination(spaces, &request.destination) {
+                return Err(DenyReason::NotOwnSpace);
+            }
             // The item as it is now: a move into a `never` folder counts.
             let current = match self.catalog.item(&request.item) {
                 Some(i) if i.kind == item.kind && i.item == item.item => i,
@@ -814,7 +835,7 @@ impl Policy {
                 _ => self.grants.iter().find(|g| g.id == grant_id).cloned(),
             };
             let grant = grant.ok_or(DenyReason::Revoked)?;
-            if grant.lifetime != lifetime || !grant.covers(&consumer, &request.item, request.operation, request.destination.kind()) {
+            if grant.lifetime != lifetime || !grant.covers(&consumer, &request.item, request.operation, &request.destination) {
                 return Err(DenyReason::Revoked);
             }
             if !grant.live(now) {
@@ -896,9 +917,9 @@ impl Policy {
                 self.audit.record(entry(Outcome::Approved), now).map_err(|_| DenyReason::LogFailed)?;
                 self.settings.set(scope, *setting).map_err(|_| DenyReason::StoreUnavailable)
             }
-            Change::CreateStanding { holder, item, operations, destination } => {
+            Change::CreateStanding { holder, item, operations, destination, field } => {
                 let id = GrantId(random()?);
-                let grant = Grant { id, holder: holder.clone(), item: item.clone(), operations: operations.clone(), destination: *destination, lifetime: Lifetime::Standing, created: now };
+                let grant = Grant { id, holder: holder.clone(), item: item.clone(), operations: operations.clone(), destination: *destination, field: field.clone(), lifetime: Lifetime::Standing, created: now };
                 self.audit.record(entry(Outcome::Approved).lifetime(Lifetime::Standing).grant(id), now).map_err(|_| DenyReason::LogFailed)?;
                 self.standing.put(grant).map_err(|_| DenyReason::StoreUnavailable)
             }
@@ -1012,7 +1033,7 @@ impl Policy {
         Ok(Setting::Ask)
     }
 
-    fn judge(&self, consumer: &Consumer, request: &Request, now: UnixTime) -> Result<Judged, (DenyReason, Option<ItemInfo>)> {
+    fn judge(&self, consumer: &Consumer, spaces: &BTreeSet<SpaceId>, request: &Request, now: UnixTime) -> Result<Judged, (DenyReason, Option<ItemInfo>)> {
         if request.operation.is_managing() {
             return Err((DenyReason::NotAUse, None));
         }
@@ -1040,6 +1061,9 @@ impl Policy {
                 return deny(DenyReason::Malformed);
             }
         }
+        if !owns_destination(spaces, &request.destination) {
+            return deny(DenyReason::NotOwnSpace);
+        }
         let wants_payload = matches!(op, Operation::Sign | Operation::UsePasskey);
         if wants_payload == request.payload.is_empty() {
             return deny(DenyReason::Malformed);
@@ -1058,7 +1082,7 @@ impl Policy {
         };
         // Standing first, then session, then once: a once grant is only spent
         // when nothing else covers the use.
-        let mut candidates: Vec<&Grant> = standing.iter().chain(self.grants.iter()).filter(|g| g.live(now) && g.covers(consumer, &request.item, op, dest)).collect();
+        let mut candidates: Vec<&Grant> = standing.iter().chain(self.grants.iter()).filter(|g| g.live(now) && g.covers(consumer, &request.item, op, &request.destination)).collect();
         candidates.sort_by_key(|g| match g.lifetime {
             Lifetime::Standing => 0,
             Lifetime::Session => 1,
@@ -1158,9 +1182,16 @@ impl Policy {
                 self.catalog.item(&item).filter(|i| i.item == item).map(Some).ok_or(DenyReason::UnknownItem)
             }
             Change::SetSetting { scope: Scope::Folder { backend, .. }, .. } => self.catalog.backend_name(backend).map(|_| None).ok_or(DenyReason::UnknownItem),
-            Change::CreateStanding { holder, item, operations, destination } => {
+            Change::CreateStanding { holder, item, operations, destination, field } => {
                 if !matches!(holder, Holder::AnySession | Holder::Package { .. }) {
                     return Err(DenyReason::ChoiceNotAllowed);
+                }
+                let field_ok = match destination {
+                    DestinationKind::Fill => field.as_deref().is_some_and(|f| !f.is_empty() && !f.chars().any(char::is_control)),
+                    _ => field.is_none(),
+                };
+                if !field_ok {
+                    return Err(DenyReason::Malformed);
                 }
                 let info = self.catalog.item(item).filter(|i| i.item == *item).ok_or(DenyReason::UnknownItem)?;
                 if operations.is_empty() {
@@ -1228,12 +1259,13 @@ fn change_entry(by: &Consumer, change: &Change, item: Option<&ItemInfo>, outcome
             }
             entry.setting = Some(setting.map_or("inherit", |s| if s == Setting::Never { "never" } else { "ask" }).into());
         }
-        Change::CreateStanding { holder, item: target, destination, .. } => {
+        Change::CreateStanding { holder, item: target, destination, field, .. } => {
             if entry.item.is_none() {
                 entry.item = Some(LogItem { backend: target.backend.clone(), id: target.id.clone(), name: String::new() });
             }
             entry.holder = Some(holder.clone());
             entry.destination_kind = Some(*destination);
+            entry.field = field.clone();
         }
     }
     entry
@@ -1245,7 +1277,17 @@ fn grant_entry(by: Option<&Consumer>, g: &Grant, operation: Operation, outcome: 
     entry.consumer = by.cloned();
     entry.holder = Some(g.holder.clone());
     entry.destination_kind = Some(g.destination);
+    entry.field = g.field.clone();
     entry
+}
+
+/// A `fill` goes only into a space of the consumer's; every other
+/// destination has no space.
+fn owns_destination(spaces: &BTreeSet<SpaceId>, destination: &Destination) -> bool {
+    match destination {
+        Destination::Fill { space, .. } => spaces.contains(space),
+        _ => true,
+    }
 }
 
 /// 32 bytes from the OS random source.

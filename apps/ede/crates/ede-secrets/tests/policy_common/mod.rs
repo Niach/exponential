@@ -2,7 +2,10 @@
 //! over in-memory stores and log, and the flow helpers.
 #![allow(dead_code)]
 
-use std::sync::{Arc, Mutex};
+use std::{
+    collections::BTreeSet,
+    sync::{Arc, Mutex},
+};
 
 use ede_secrets::{
     adapter::{BackendId, ItemId, ItemKind},
@@ -74,7 +77,7 @@ impl Rig {
 
     /// Decides; the decision must be Ask.
     pub fn ask(&mut self, consumer: &Consumer, request: Request, now: UnixTime) -> Prompt {
-        match self.policy.decide(consumer, request, now) {
+        match self.policy.decide(consumer, &own(), request, now) {
             Decision::Ask { ticket } => ticket,
             other => panic!("expected ask, got {other:?}"),
         }
@@ -97,7 +100,7 @@ impl Rig {
 
     /// "Always allow" for agent sessions, through a confirmed change.
     pub fn always_allow(&mut self, item: &str, operation: Operation, destination: DestinationKind, now: UnixTime) {
-        let change = Change::CreateStanding { holder: ede_secrets::grants::Holder::AnySession, item: item_ref(item), operations: [operation].into(), destination };
+        let change = Change::CreateStanding { holder: ede_secrets::grants::Holder::AnySession, item: item_ref(item), operations: [operation].into(), destination, field: None };
         let prompt = self.policy.request_change(&Consumer::Person, change, now).unwrap();
         let proof = testing::proof(&prompt, Answer::Change(true));
         self.policy.confirm_change(prompt.ticket, prompt.digest, true, proof, now).unwrap();
@@ -110,6 +113,11 @@ impl Rig {
     pub fn last(&self) -> Value {
         self.lines().pop().expect("a log line")
     }
+}
+
+/// The spaces the consumer under test owns (the fixture's default).
+pub fn own() -> BTreeSet<SpaceId> {
+    fixture()["spaces"].as_array().unwrap().iter().map(|s| s.as_u64().unwrap() as SpaceId).collect()
 }
 
 pub fn item_ref(id: &str) -> ItemRef {

@@ -41,7 +41,7 @@ fn approving_with_a_wrong_digest_is_refused_and_spends_the_ticket() {
     assert_eq!(rig.last()["reason"], "digest_mismatch");
     // The right digest afterwards finds no ticket.
     assert_eq!(rig.answer(&prompt, Choice::Session, t).unwrap_err(), DenyReason::UnknownTicket);
-    assert!(matches!(rig.policy.decide(&session("s1"), login("e1"), t), Decision::Ask { .. }));
+    assert!(matches!(rig.policy.decide(&session("s1"), &own(), login("e1"), t), Decision::Ask { .. }));
 }
 
 #[test]
@@ -131,7 +131,7 @@ fn a_session_cannot_use_another_sessions_grant() {
     rig.grant(&session("s1"), login("e1"), Choice::Session, t);
     let grant_id = rig.policy.grants(t).unwrap()[0].id;
     // Looked up by consumer: s2 has nothing, whatever id it knows.
-    assert!(matches!(rig.policy.decide(&session("s2"), login("e1"), t), Decision::Ask { .. }));
+    assert!(matches!(rig.policy.decide(&session("s2"), &own(), login("e1"), t), Decision::Ask { .. }));
     // It cannot revoke s1's grant either (or widen anything).
     assert_eq!(rig.policy.revoke(&session("s2"), grant_id, t).unwrap_err(), DenyReason::NotPerson);
     assert_eq!(rig.policy.grants(t).unwrap().len(), 1);
@@ -143,13 +143,13 @@ fn a_session_cannot_use_another_sessions_grant() {
 fn a_package_with_a_changed_hash_asks_again() {
     let mut rig = Rig::new();
     let t = t0();
-    let fill = Destination::Fill { space: 2, field: "password".into() };
+    let fill = Destination::Fill { space: 2, field: "login.password".into() };
     rig.grant(&package("aaaa1111"), request("e1", Operation::UseLogin, fill.clone()), Choice::Standing, t);
     assert_eq!(rig.standing.list().unwrap().len(), 1);
-    allowed(rig.policy.decide(&package("aaaa1111"), request("e1", Operation::UseLogin, fill.clone()), t));
-    assert!(matches!(rig.policy.decide(&package("aaaa1112"), request("e1", Operation::UseLogin, fill.clone()), t), Decision::Ask { .. }));
+    allowed(rig.policy.decide(&package("aaaa1111"), &own(), request("e1", Operation::UseLogin, fill.clone()), t));
+    assert!(matches!(rig.policy.decide(&package("aaaa1112"), &own(), request("e1", Operation::UseLogin, fill.clone()), t), Decision::Ask { .. }));
     let renamed = Consumer::Package { id: "other-wrapper".into(), hash: "aaaa1111".into() };
-    assert!(matches!(rig.policy.decide(&renamed, request("e1", Operation::UseLogin, fill), t), Decision::Ask { .. }));
+    assert!(matches!(rig.policy.decide(&renamed, &own(), request("e1", Operation::UseLogin, fill), t), Decision::Ask { .. }));
 }
 
 #[test]
@@ -158,7 +158,7 @@ fn a_session_grant_does_not_survive_lock_end_or_8_hours_even_mid_use() {
         let mut rig = Rig::new();
         let t = t0();
         rig.grant(&session("s1"), login("e1"), Choice::Session, t);
-        let allowance = allowed(rig.policy.decide(&session("s1"), login("e1"), t.plus(SESSION_TTL - 1)));
+        let allowance = allowed(rig.policy.decide(&session("s1"), &own(), login("e1"), t.plus(SESSION_TTL - 1)));
         let at = t.plus(SESSION_TTL - 1);
         let confirm_at = match end {
             0 => {
@@ -171,9 +171,9 @@ fn a_session_grant_does_not_survive_lock_end_or_8_hours_even_mid_use() {
             }
             _ => t.plus(SESSION_TTL),
         };
-        assert!(rig.policy.confirm_use(allowance, confirm_at).is_err(), "end {end}");
+        assert!(rig.policy.confirm_use(allowance, &own(), confirm_at).is_err(), "end {end}");
         assert_eq!(rig.last()["outcome"], "denied");
-        assert!(matches!(rig.policy.decide(&session("s1"), login("e1"), confirm_at), Decision::Ask { .. }), "end {end}");
+        assert!(matches!(rig.policy.decide(&session("s1"), &own(), login("e1"), confirm_at), Decision::Ask { .. }), "end {end}");
     }
 }
 
@@ -193,17 +193,17 @@ fn a_revoke_between_decide_and_confirm_use_stops_the_use() {
     let mut rig = Rig::new();
     let t = t0();
     rig.grant(&session("s1"), login("e1"), Choice::Session, t);
-    let allowance = allowed(rig.policy.decide(&session("s1"), login("e1"), t));
+    let allowance = allowed(rig.policy.decide(&session("s1"), &own(), login("e1"), t));
     let id = rig.policy.grants(t).unwrap()[0].id;
     rig.policy.revoke(&Consumer::Person, id, t).unwrap();
-    assert_eq!(rig.policy.confirm_use(allowance, t).unwrap_err(), DenyReason::Revoked);
+    assert_eq!(rig.policy.confirm_use(allowance, &own(), t).unwrap_err(), DenyReason::Revoked);
     assert_eq!(rig.last()["reason"], "revoked");
     // A standing grant removed from its store (another process) counts too.
-    let fill = Destination::Fill { space: 1, field: "password".into() };
+    let fill = Destination::Fill { space: 2, field: "login.password".into() };
     rig.grant(&package("aaaa1111"), request("e1", Operation::UseLogin, fill.clone()), Choice::Standing, t);
-    let allowance = allowed(rig.policy.decide(&package("aaaa1111"), request("e1", Operation::UseLogin, fill), t));
+    let allowance = allowed(rig.policy.decide(&package("aaaa1111"), &own(), request("e1", Operation::UseLogin, fill), t));
     rig.standing.0.lock().unwrap().clear();
-    assert_eq!(rig.policy.confirm_use(allowance, t).unwrap_err(), DenyReason::Revoked);
+    assert_eq!(rig.policy.confirm_use(allowance, &own(), t).unwrap_err(), DenyReason::Revoked);
 }
 
 #[test]
@@ -211,12 +211,12 @@ fn never_set_after_a_standing_grant_stops_it_at_once() {
     let mut rig = Rig::new();
     let t = t0();
     rig.always_allow("k1", Operation::Sign, DestinationKind::Pipe, t);
-    let allowance = allowed(rig.policy.decide(&session("s1"), sign("k1"), t));
+    let allowance = allowed(rig.policy.decide(&session("s1"), &own(), sign("k1"), t));
     // Never from a session is not a setting it may change.
     assert_eq!(rig.policy.set_never(&session("s1"), Scope::Item { backend: BackendId("vault".into()), id: ItemId("k1".into()) }, t).unwrap_err(), DenyReason::NotPerson);
     rig.policy.set_never(&Consumer::Person, Scope::Folder { backend: BackendId("vault".into()), path: vec![] }, t).unwrap();
-    assert_eq!(rig.policy.confirm_use(allowance, t).unwrap_err(), DenyReason::SettingNever);
-    assert_eq!(denied(rig.policy.decide(&session("s1"), sign("k1"), t)), DenyReason::SettingNever);
+    assert_eq!(rig.policy.confirm_use(allowance, &own(), t).unwrap_err(), DenyReason::SettingNever);
+    assert_eq!(denied(rig.policy.decide(&session("s1"), &own(), sign("k1"), t)), DenyReason::SettingNever);
     // A prompt opened before the never cannot be approved into a grant.
     let mut rig = Rig::new();
     let p = rig.ask(&session("s1"), login("e1"), t);
@@ -231,18 +231,18 @@ fn reveal_is_the_persons_only_and_never_a_grant() {
     let t = t0();
     for c in [session("s1"), package("aaaa1111")] {
         for d in [Destination::View, Destination::Clipboard, Destination::Pipe] {
-            assert_eq!(denied(rig.policy.decide(&c, request("e1", Operation::Reveal, d), t)), DenyReason::RevealPersonOnly);
+            assert_eq!(denied(rig.policy.decide(&c, &own(), request("e1", Operation::Reveal, d), t)), DenyReason::RevealPersonOnly);
         }
     }
     let p = rig.ask(&Consumer::Person, request("e1", Operation::Reveal, Destination::View), t);
     assert_eq!(rig.answer(&p, Choice::Session, t).unwrap_err(), DenyReason::ChoiceNotAllowed);
     // Allowed once: that one reveal, and the next asks again.
     let allowance = rig.grant(&Consumer::Person, request("e1", Operation::Reveal, Destination::View), Choice::Once, t);
-    assert!(matches!(rig.policy.decide(&Consumer::Person, request("e1", Operation::Reveal, Destination::View), t), Decision::Ask { .. }));
-    let cleared = rig.policy.confirm_use(allowance, t).unwrap();
+    assert!(matches!(rig.policy.decide(&Consumer::Person, &own(), request("e1", Operation::Reveal, Destination::View), t), Decision::Ask { .. }));
+    let cleared = rig.policy.confirm_use(allowance, &own(), t).unwrap();
     assert_eq!(cleared.action(), &ClearedAction::Use(UseOp::Login));
     // A standing rule cannot name reveal.
-    let change = Change::CreateStanding { holder: Holder::AnySession, item: item_ref("e1"), operations: [Operation::Reveal].into(), destination: DestinationKind::Pipe };
+    let change = Change::CreateStanding { holder: Holder::AnySession, item: item_ref("e1"), operations: [Operation::Reveal].into(), destination: DestinationKind::Pipe, field: None };
     assert_eq!(rig.policy.request_change(&Consumer::Person, change, t).unwrap_err(), DenyReason::ChoiceNotAllowed);
 }
 
@@ -253,7 +253,7 @@ fn no_session_or_package_can_approve_create_or_widen() {
     for c in [session("s1"), package("aaaa1111")] {
         let widen = Change::SetSetting { scope: Scope::Item { backend: BackendId("vault".into()), id: ItemId("e1".into()) }, setting: Some(Setting::Ask) };
         assert_eq!(rig.policy.request_change(&c, widen, t).unwrap_err(), DenyReason::NotPerson);
-        let create = Change::CreateStanding { holder: Holder::AnySession, item: item_ref("k1"), operations: [Operation::Sign].into(), destination: DestinationKind::Pipe };
+        let create = Change::CreateStanding { holder: Holder::AnySession, item: item_ref("k1"), operations: [Operation::Sign].into(), destination: DestinationKind::Pipe, field: None };
         assert_eq!(rig.policy.request_change(&c, create, t).unwrap_err(), DenyReason::NotPerson);
     }
     // A session cannot get a standing grant from its own prompt.
@@ -261,7 +261,7 @@ fn no_session_or_package_can_approve_create_or_widen() {
     assert_eq!(rig.answer(&p, Choice::Standing, t).unwrap_err(), DenyReason::ChoiceNotAllowed);
     // The person cannot make a standing grant for one session or itself.
     for holder in [Holder::Session { id: SessionId("s1".into()) }, Holder::Person] {
-        let create = Change::CreateStanding { holder, item: item_ref("k1"), operations: [Operation::Sign].into(), destination: DestinationKind::Pipe };
+        let create = Change::CreateStanding { holder, item: item_ref("k1"), operations: [Operation::Sign].into(), destination: DestinationKind::Pipe, field: None };
         assert_eq!(rig.policy.request_change(&Consumer::Person, create, t).unwrap_err(), DenyReason::ChoiceNotAllowed);
     }
     assert!(rig.standing.list().unwrap().is_empty());
@@ -299,14 +299,14 @@ fn a_once_grant_is_spent_by_its_one_use() {
     let mut rig = Rig::new();
     let t = t0();
     let allowance = rig.grant(&session("s1"), login("e1"), Choice::Once, t);
-    rig.policy.confirm_use(allowance, t).unwrap();
+    rig.policy.confirm_use(allowance, &own(), t).unwrap();
     assert_eq!(rig.last()["outcome"], "spent");
     assert!(rig.policy.grants(t).unwrap().is_empty());
-    assert!(matches!(rig.policy.decide(&session("s1"), login("e1"), t), Decision::Ask { .. }));
+    assert!(matches!(rig.policy.decide(&session("s1"), &own(), login("e1"), t), Decision::Ask { .. }));
     // A once grant made for one item covers nothing else of the session.
     let _unused = rig.grant(&session("s1"), login("e1"), Choice::Once, t);
-    assert!(matches!(rig.policy.decide(&session("s1"), login("t1").clone_with_op(Operation::UseTotp), t), Decision::Ask { .. }));
-    assert!(matches!(rig.policy.decide(&session("s1"), request("e1", Operation::UseLogin, Destination::Fill { space: 1, field: "f".into() }), t), Decision::Ask { .. }));
+    assert!(matches!(rig.policy.decide(&session("s1"), &own(), login("t1").clone_with_op(Operation::UseTotp), t), Decision::Ask { .. }));
+    assert!(matches!(rig.policy.decide(&session("s1"), &own(), request("e1", Operation::UseLogin, Destination::Fill { space: 2, field: "f".into() }), t), Decision::Ask { .. }));
 }
 
 #[test]
@@ -315,14 +315,14 @@ fn a_failing_log_refuses_the_use_and_the_prompt() {
     let t = t0();
     let allowance = rig.grant(&session("s1"), login("e1"), Choice::Once, t);
     rig.log.set_failing(true);
-    assert_eq!(rig.policy.confirm_use(allowance, t).unwrap_err(), DenyReason::LogFailed);
+    assert_eq!(rig.policy.confirm_use(allowance, &own(), t).unwrap_err(), DenyReason::LogFailed);
     // No line, no prompt either.
-    assert_eq!(denied(rig.policy.decide(&session("s2"), login("e1"), t)), DenyReason::LogFailed);
+    assert_eq!(denied(rig.policy.decide(&session("s2"), &own(), login("e1"), t)), DenyReason::LogFailed);
     assert!(rig.policy.pending().is_empty());
     // The once grant was not spent by the refused use, and works once the log does.
     rig.log.set_failing(false);
-    let allowance = allowed(rig.policy.decide(&session("s1"), login("e1"), t));
-    rig.policy.confirm_use(allowance, t).unwrap();
+    let allowance = allowed(rig.policy.decide(&session("s1"), &own(), login("e1"), t));
+    rig.policy.confirm_use(allowance, &own(), t).unwrap();
     // A grant whose approval line fails is not made.
     let p = rig.ask(&session("s3"), login("e1"), t);
     rig.log.set_failing(true);
@@ -337,7 +337,7 @@ fn a_broken_chain_fails_verification() {
     let mut rig = Rig::new();
     let t = t0();
     let allowance = rig.grant(&session("s1"), login("e1"), Choice::Session, t);
-    rig.policy.confirm_use(allowance, t).unwrap();
+    rig.policy.confirm_use(allowance, &own(), t).unwrap();
     rig.ask(&session("s2"), sign("k1"), t);
     let lines = rig.log.lines();
     assert_eq!(audit::verify(&lines).unwrap(), lines.len());
@@ -366,7 +366,7 @@ fn a_clock_gone_back_ends_grants() {
     let mut rig = Rig::new();
     let t = t0();
     rig.grant(&session("s1"), login("e1"), Choice::Session, t);
-    assert!(matches!(rig.policy.decide(&session("s1"), login("e1"), UnixTime(t.0 - 1)), Decision::Ask { .. }));
+    assert!(matches!(rig.policy.decide(&session("s1"), &own(), login("e1"), UnixTime(t.0 - 1)), Decision::Ask { .. }));
 }
 
 #[test]
@@ -374,9 +374,9 @@ fn an_item_gone_between_decide_and_use_is_refused() {
     let mut rig = Rig::new();
     let t = t0();
     rig.grant(&session("s1"), login("e1"), Choice::Session, t);
-    let allowance = allowed(rig.policy.decide(&session("s1"), login("e1"), t));
+    let allowance = allowed(rig.policy.decide(&session("s1"), &own(), login("e1"), t));
     rig.catalog.remove("e1");
-    assert_eq!(rig.policy.confirm_use(allowance, t).unwrap_err(), DenyReason::ItemChanged);
+    assert_eq!(rig.policy.confirm_use(allowance, &own(), t).unwrap_err(), DenyReason::ItemChanged);
 }
 
 #[test]
@@ -386,7 +386,7 @@ fn prompts_per_consumer_are_capped() {
     for _ in 0..MAX_PENDING {
         rig.ask(&session("s1"), login("e1"), t);
     }
-    assert_eq!(denied(rig.policy.decide(&session("s1"), login("e1"), t)), DenyReason::TooManyPending);
+    assert_eq!(denied(rig.policy.decide(&session("s1"), &own(), login("e1"), t)), DenyReason::TooManyPending);
     rig.ask(&session("s2"), login("e1"), t);
 }
 
@@ -459,17 +459,17 @@ fn no_public_type_prints_the_value_after_a_run() {
     let Approval::Granted { grant, allowance } = approval else { panic!() };
     printed.push(format!("{grant:?} {} {}", grant.id, serde_json::to_string(&grant).unwrap()));
     printed.push(format!("{allowance:?} {:?} {:?}", allowance.request(), allowance.consumer()));
-    let cleared = rig.policy.confirm_use(allowance, t).unwrap();
+    let cleared = rig.policy.confirm_use(allowance, &own(), t).unwrap();
     printed.push(format!("{cleared:?} {:?} {:?}", cleared.action(), cleared.destination()));
     let mut sink = Keep(Vec::new());
     registry.use_item(cleared, &mut sink).unwrap();
     assert_eq!(sink.0[0].expose(), FAKE_VALUE, "the value did go through");
     printed.push(format!("{:?}", sink.0));
 
-    let decision = rig.policy.decide(&session("s1"), login("e1"), t);
+    let decision = rig.policy.decide(&session("s1"), &own(), login("e1"), t);
     printed.push(format!("{decision:?}"));
     if let Decision::Allow { grant } = decision {
-        let cleared = rig.policy.confirm_use(grant, t).unwrap();
+        let cleared = rig.policy.confirm_use(grant, &own(), t).unwrap();
         let result = registry.use_item(cleared, &mut sink);
         printed.push(format!("{result:?}"));
     }
@@ -499,14 +499,14 @@ fn the_file_log_is_private_monthly_and_one_chain() {
     let catalog = MemCatalog::from_fixture();
     let t = t0();
     let mut policy = Policy::new(Box::new(catalog.clone()), Box::new(MemorySettings::default()), Box::new(MemoryGrants::default()), log(&dir));
-    policy.decide(&session("s1"), login("e1"), t);
+    policy.decide(&session("s1"), &own(), login("e1"), t);
     // 40 days later: the next month's file.
-    policy.decide(&session("s1"), login("e1"), t.plus(40 * 86_400));
+    policy.decide(&session("s1"), &own(), login("e1"), t.plus(40 * 86_400));
     drop(policy);
     // Reopened, the chain continues; a clock gone back writes the newest
     // file. (The first prompt's expiry is a line of its own in January.)
     let mut policy = Policy::new(Box::new(catalog), Box::new(MemorySettings::default()), Box::new(MemoryGrants::default()), log(&dir));
-    policy.decide(&session("s2"), login("e1"), t);
+    policy.decide(&session("s2"), &own(), login("e1"), t);
     let files = audit::log_files(&dir).unwrap();
     assert_eq!(files.len(), 2, "{files:?}");
     assert!(files[0].file_name().unwrap().to_str().unwrap().starts_with("secrets-audit-2026-"));
@@ -547,7 +547,7 @@ fn the_file_stores_are_private_and_fail_closed() {
     let path = tmp.path().join("grants.json");
     let mut grants = FileGrants::new(&path);
     assert!(grants.list().unwrap().is_empty());
-    let g = Grant { id: GrantId([7; 32]), holder: Holder::AnySession, item: item_ref("k1"), operations: [Operation::Sign].into(), destination: DestinationKind::Pipe, lifetime: Lifetime::Standing, created: t0() };
+    let g = Grant { id: GrantId([7; 32]), holder: Holder::AnySession, item: item_ref("k1"), operations: [Operation::Sign].into(), destination: DestinationKind::Pipe, field: None, lifetime: Lifetime::Standing, created: t0() };
     grants.put(g.clone()).unwrap();
     assert_eq!(fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
     assert_eq!(FileGrants::new(&path).list().unwrap(), vec![g.clone()]);
@@ -579,7 +579,7 @@ fn the_file_stores_are_private_and_fail_closed() {
     fs::write(&spath, b"{").unwrap();
     let log = MemorySink::default();
     let mut policy = Policy::new(Box::new(MemCatalog::from_fixture()), Box::new(FileSettings::new(&spath)), Box::new(MemoryGrants::default()), Audit::open(Box::new(log)).unwrap());
-    assert_eq!(denied(policy.decide(&session("s1"), login("e1"), t0())), DenyReason::StoreUnavailable);
+    assert_eq!(denied(policy.decide(&session("s1"), &own(), login("e1"), t0())), DenyReason::StoreUnavailable);
 }
 
 #[test]
@@ -595,9 +595,9 @@ fn an_item_moved_into_a_never_folder_between_decide_and_use_is_refused() {
     let t = t0();
     rig.grant(&session("s1"), login("e1"), Choice::Session, t);
     rig.policy.set_never(&Consumer::Person, Scope::Folder { backend: BackendId("vault".into()), path: vec!["Archive".into()] }, t).unwrap();
-    let allowance = allowed(rig.policy.decide(&session("s1"), login("e1"), t));
+    let allowance = allowed(rig.policy.decide(&session("s1"), &own(), login("e1"), t));
     rig.catalog.0.lock().unwrap().0.iter_mut().find(|i| i.item.id.0 == "e1").unwrap().folder = vec!["Archive".into()];
-    assert_eq!(rig.policy.confirm_use(allowance, t).unwrap_err(), DenyReason::SettingNever);
+    assert_eq!(rig.policy.confirm_use(allowance, &own(), t).unwrap_err(), DenyReason::SettingNever);
 }
 
 #[test]
@@ -610,4 +610,52 @@ fn a_symlinked_store_is_refused() {
     std::os::unix::fs::symlink(&real, &link).unwrap();
     assert!(FileGrants::new(&link).list().is_err());
     assert!(FileSettings::new(&link).all().is_err());
+}
+
+#[test]
+fn a_package_cannot_fill_a_space_it_does_not_own() {
+    let mut rig = Rig::new();
+    let t = t0();
+    let fill = |space| request("e1", Operation::UseLogin, Destination::Fill { space, field: "login.password".into() });
+    let mine: std::collections::BTreeSet<SpaceId> = [2].into();
+    // Not even a prompt for someone else's window.
+    assert_eq!(denied(rig.policy.decide(&package("aaaa1111"), &mine, fill(7), t)), DenyReason::NotOwnSpace);
+    assert_eq!(rig.last()["reason"], "not_own_space");
+    assert!(rig.policy.pending().is_empty());
+    // A standing grant for its own space does not carry it into another's.
+    let prompt = match rig.policy.decide(&package("aaaa1111"), &mine, fill(2), t) {
+        Decision::Ask { ticket } => ticket,
+        other => panic!("{other:?}"),
+    };
+    rig.answer(&prompt, Choice::Standing, t).unwrap();
+    assert_eq!(denied(rig.policy.decide(&package("aaaa1111"), &mine, fill(7), t)), DenyReason::NotOwnSpace);
+    // The next run numbers its space 5: the slot's grant still holds there.
+    let next: std::collections::BTreeSet<SpaceId> = [5].into();
+    allowed(rig.policy.decide(&package("aaaa1111"), &next, fill(5), t));
+    // A space that changes hands between decide and the handover stops it.
+    let allowance = allowed(rig.policy.decide(&package("aaaa1111"), &mine, fill(2), t));
+    assert_eq!(rig.policy.confirm_use(allowance, &next, t).unwrap_err(), DenyReason::NotOwnSpace);
+    // A session's always-allow cannot be a fill without a field.
+    let change = Change::CreateStanding { holder: Holder::AnySession, item: item_ref("e1"), operations: [Operation::UseLogin].into(), destination: DestinationKind::Fill, field: None };
+    assert_eq!(rig.policy.request_change(&Consumer::Person, change, t).unwrap_err(), DenyReason::Malformed);
+}
+
+#[test]
+fn a_fill_grant_is_for_its_field_only() {
+    let mut rig = Rig::new();
+    let t = t0();
+    let fill = |field: &str| request("e1", Operation::UseLogin, Destination::Fill { space: 2, field: field.into() });
+    rig.grant(&package("aaaa1111"), fill("login.password"), Choice::Standing, t);
+    assert_eq!(rig.standing.list().unwrap()[0].field.as_deref(), Some("login.password"));
+    allowed(rig.policy.decide(&package("aaaa1111"), &own(), fill("login.password"), t));
+    assert!(matches!(rig.policy.decide(&package("aaaa1111"), &own(), fill("search.query"), t), Decision::Ask { .. }));
+    assert!(matches!(rig.policy.decide(&package("aaaa1111"), &own(), request("e1", Operation::UseLogin, Destination::Pipe), t), Decision::Ask { .. }));
+    // A fill grant planted without a field is refused by the file store.
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("grants.json");
+    let mut g = rig.standing.list().unwrap()[0].clone();
+    g.field = None;
+    fs::write(&path, serde_json::to_vec(&vec![g]).unwrap()).unwrap();
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+    assert!(FileGrants::new(&path).list().is_err());
 }

@@ -85,11 +85,13 @@ pub struct Entry {
     pub grant: Option<GrantId>,
     /// A setting change's new value: `never`, `ask`, `inherit`.
     pub setting: Option<String>,
+    /// A `fill` grant's field (grant lines).
+    pub field: Option<String>,
 }
 
 impl Entry {
     pub fn new(outcome: Outcome) -> Self {
-        Self { consumer: None, item: None, folder: None, operation: None, destination: None, destination_kind: None, holder: None, outcome, reason: None, lifetime: None, ticket: None, grant: None, setting: None }
+        Self { consumer: None, item: None, folder: None, operation: None, destination: None, destination_kind: None, holder: None, outcome, reason: None, lifetime: None, ticket: None, grant: None, setting: None, field: None }
     }
     pub fn consumer(mut self, c: &Consumer) -> Self {
         self.consumer = Some(c.clone());
@@ -146,6 +148,8 @@ pub struct LogLine {
     pub destination_kind: Option<DestinationKind>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub setting: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub field: Option<String>,
     /// SHA-256 (hex) of the previous line's bytes.
     pub prev: String,
 }
@@ -249,6 +253,7 @@ impl Audit {
             holder: entry.holder,
             destination_kind: entry.destination_kind,
             setting: entry.setting,
+            field: entry.field,
             prev: self.prev.clone(),
         };
         let text = serde_json::to_string(&line).map_err(|e| AuditError(io::Error::other(e)))?;

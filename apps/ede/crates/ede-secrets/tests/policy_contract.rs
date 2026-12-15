@@ -11,6 +11,7 @@ use ede_secrets::{
 };
 use policy_common::*;
 use serde_json::{json, Value};
+use std::collections::BTreeSet;
 
 fn consumer_of(v: &Value) -> Result<Consumer, DenyReason> {
     Consumer::from_channel(v["kind"].as_str().unwrap(), v["id"].as_str(), v["hash"].as_str())
@@ -62,7 +63,7 @@ fn approve_choices() {
                 let mut req = req.clone();
                 if !consumer.is_person() && which == "reveal" {
                     // Never asked at all: decide denies it.
-                    assert!(matches!(rig.policy.decide(&consumer, req, t), Decision::Deny { reason: DenyReason::RevealPersonOnly }));
+                    assert!(matches!(rig.policy.decide(&consumer, &own(), req, t), Decision::Deny { reason: DenyReason::RevealPersonOnly }));
                     assert!(offered.is_empty());
                     continue;
                 }
@@ -80,12 +81,20 @@ fn approve_choices() {
     }
 }
 
+fn spaces_of(case: &Value) -> BTreeSet<SpaceId> {
+    match case.get("spaces") {
+        Some(s) => s.as_array().unwrap().iter().map(|s| s.as_u64().unwrap() as SpaceId).collect(),
+        None => own(),
+    }
+}
+
 fn grant_from(rig: &mut Rig, g: &Value, t: UnixTime) {
     let at = UnixTime((t.0 as i64 + g["at"].as_i64().unwrap()) as u64);
     let item = g["item"].as_str().unwrap();
     let operation = Operation::parse(g["operation"].as_str().unwrap()).unwrap();
     let destination: Destination = serde_json::from_value(g["destination"].clone()).unwrap();
     if g["holder"] == "any_session" {
+        assert!(!matches!(destination, Destination::Fill { .. }), "always allow by fill: not in the fixture");
         return rig.always_allow(item, operation, destination.kind(), at);
     }
     let consumer = consumer_of(&g["holder"]).unwrap();
@@ -97,7 +106,7 @@ fn grant_from(rig: &mut Rig, g: &Value, t: UnixTime) {
     };
     let allowance = rig.grant(&consumer, request(item, operation, destination), choice, at);
     if g["spent"] == true {
-        rig.policy.confirm_use(allowance, at).unwrap();
+        rig.policy.confirm_use(allowance, &own(), at).unwrap();
     }
 }
 
@@ -129,14 +138,14 @@ fn decision_table() {
         let decision = match (&consumer, request) {
             (Err(reason), _) => rig.policy.deny_unparsed(None, *reason, t),
             (Ok(c), Err(reason)) => rig.policy.deny_unparsed(Some(c), reason, t),
-            (Ok(c), Ok(r)) => rig.policy.decide(c, r, t),
+            (Ok(c), Ok(r)) => rig.policy.decide(c, &spaces_of(case), r, t),
         };
         let expected = &case["expected"];
         match (expected["decision"].as_str().unwrap(), decision) {
             ("allow", Decision::Allow { grant }) => {
                 let lifetime: Lifetime = serde_json::from_value(expected["lifetime"].clone()).unwrap();
                 assert_eq!(grant.lifetime(), lifetime, "{name}");
-                rig.policy.confirm_use(grant, t).unwrap_or_else(|e| panic!("{name}: confirm_use {e}"));
+                rig.policy.confirm_use(grant, &spaces_of(case), t).unwrap_or_else(|e| panic!("{name}: confirm_use {e}"));
             }
             ("ask", Decision::Ask { ticket }) => {
                 assert_eq!(ticket.expires, t.plus(TICKET_TTL), "{name}");

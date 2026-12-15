@@ -1,7 +1,8 @@
 //! Grants and the stores behind the policy (design v4 §8, #EDE-316).
 //!
 //! A grant covers one holder, one item, the named operations and one
-//! destination kind, for one lifetime:
+//! destination kind (for `fill`, one field: the slot the wrapper declared,
+//! never a space number, which is assigned per run), for one lifetime:
 //!
 //! - `once`: spent by one use; unused, it ends [`ONCE_TTL`] after the
 //!   approval. Memory only.
@@ -11,8 +12,10 @@
 //!   agent sessions on one item ([`Holder::AnySession`]). Kept in a
 //!   [`GrantStore`]; only the person makes one, on the sealed prompt.
 //!
-//! Grants are looked up by consumer + item + operation + destination kind,
-//! never taken from a request: holding a grant's id gives nothing.
+//! Grants are looked up by consumer + item + operation + destination kind
+//! (+ field), never taken from a request: holding a grant's id gives
+//! nothing. Which space a `fill` may go to is not the grant's: a consumer
+//! fills only its own spaces, which the service passes with each call.
 //!
 //! **The honest limit (design v4 §9).** The file stores here are owned by
 //! the person's user (0600). Until agent sessions run in the sandbox of
@@ -35,7 +38,7 @@ use std::{
 
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 
-use crate::policy::{from_hex, id32, random, to_hex, Consumer, DestinationKind, ItemRef, Operation, Scope, SessionId, Setting, UnixTime, ONCE_TTL, SESSION_TTL};
+use crate::policy::{from_hex, id32, random, to_hex, Consumer, Destination, DestinationKind, ItemRef, Operation, Scope, SessionId, Setting, UnixTime, ONCE_TTL, SESSION_TTL};
 
 id32!(GrantId);
 
@@ -104,6 +107,9 @@ pub struct Grant {
     pub item: ItemRef,
     pub operations: BTreeSet<Operation>,
     pub destination: DestinationKind,
+    /// The field a `fill` grant types into; `None` for every other kind.
+    #[serde(default)]
+    pub field: Option<String>,
     pub lifetime: Lifetime,
     pub created: UnixTime,
 }
@@ -124,7 +130,7 @@ impl Grant {
     }
 
     /// It covers this use (ignoring time and settings).
-    pub fn covers(&self, consumer: &Consumer, item: &ItemRef, operation: Operation, destination: DestinationKind) -> bool {
+    pub fn covers(&self, consumer: &Consumer, item: &ItemRef, operation: Operation, destination: &Destination) -> bool {
         let shape = match self.lifetime {
             // Only a package or the sessions' rule stand.
             Lifetime::Standing => matches!(self.holder, Holder::Package { .. } | Holder::AnySession),
@@ -133,7 +139,19 @@ impl Grant {
         };
         // A reveal is only ever the person's one approved use.
         let reveal_ok = operation != Operation::Reveal || (self.lifetime == Lifetime::Once && self.holder == Holder::Person);
-        shape && reveal_ok && self.holder.matches(consumer) && self.item == *item && self.operations.contains(&operation) && self.destination == destination && !operation.is_managing()
+        let to = match destination {
+            Destination::Fill { field, .. } => self.field.as_deref() == Some(field.as_str()),
+            _ => self.field.is_none(),
+        };
+        shape && reveal_ok && to && self.holder.matches(consumer) && self.item == *item && self.operations.contains(&operation) && self.destination == destination.kind() && !operation.is_managing()
+    }
+
+    /// The field is there exactly for a `fill` grant.
+    pub fn well_formed(&self) -> bool {
+        match self.destination {
+            DestinationKind::Fill => self.field.as_deref().is_some_and(|f| !f.is_empty()),
+            _ => self.field.is_none(),
+        }
     }
 }
 
@@ -258,7 +276,7 @@ impl GrantStore for FileGrants {
     fn list(&self) -> io::Result<Vec<Grant>> {
         let grants: Vec<Grant> = self.0.load()?;
         // A grant in the file that could never have been made is refused.
-        if grants.iter().any(|g| g.lifetime != Lifetime::Standing || !matches!(g.holder, Holder::Package { .. } | Holder::AnySession)) {
+        if grants.iter().any(|g| g.lifetime != Lifetime::Standing || !matches!(g.holder, Holder::Package { .. } | Holder::AnySession) || !g.well_formed()) {
             return Err(io::Error::new(io::ErrorKind::InvalidData, "a non-standing grant in the standing store"));
         }
         Ok(grants)
