@@ -13,7 +13,7 @@ $/widgets/picker/zoneLabel = "Right panel area"
 $/widgets/picker/zones = [{label: "Left panel area", value: "left"}, {label: "Centre panel area", value: "center"}, {label: "Right panel area", value: "right"}]
 $/widgets/picker/addedText = ""
 $/widgets/picker/empty = false
-root = Box(style={display: "flex", flexDirection: "column", padding: 16, gap: 10, width: 500, height: 600, backgroundColor: "$color.popover", borderWidth: 1, borderColor: "$color.border", borderRadius: 10}, children=[heading, find_item, results, divider, foot])
+root = Box(style={display: "flex", flexDirection: "column", padding: 16, gap: 10, width: 500, height: 600, backgroundColor: "$color.popover", borderWidth: 1, borderColor: "$color.border", borderRadius: "$radius.xl"}, children=[heading, find_item, results, divider, foot])
 heading = Box(style={display: "flex", flexDirection: "row", alignItems: "center", justifyContent: "space-between"}, children=[heading_title, zone])
 heading_title = Text(text="Add widget", variant="title")
 zone = Menu(items=$/widgets/picker/zones, side="bottom", align="end", children=[zone_button], on={select: Event("ede_widgets", {action: "zone"})})

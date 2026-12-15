@@ -27,7 +27,7 @@ $/clipboard/list = true
 $/clipboard/announce = ""
 $/clipboard/confirm = {open: false, text: ""}
 $/clipboard/qr = {open: false, available: false, value: "", reason: "", title: ""}
-root = Box(style={display: "flex", flexDirection: "column", padding: 16, gap: 10, width: 500, height: 600, backgroundColor: "$color.popover", borderWidth: 1, borderColor: "$color.border", borderRadius: 10}, children=[heading, find_item, results, qr_view, confirm_bar, divider, foot])
+root = Box(style={display: "flex", flexDirection: "column", padding: 16, gap: 10, width: 500, height: 600, backgroundColor: "$color.popover", borderWidth: 1, borderColor: "$color.border", borderRadius: "$radius.xl"}, children=[heading, find_item, results, qr_view, confirm_bar, divider, foot])
 heading = Box(style={display: "flex", flexDirection: "row", alignItems: "center", justifyContent: "space-between"}, children=[heading_title, scope])
 heading_title = Text(text="Clipboard", variant="title")
 scope = Menu(items=$/clipboard/scopes, side="bottom", align="end", children=[scope_button], on={select: Event("ede_clipboard", {action: "scope"})})

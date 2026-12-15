@@ -9,7 +9,7 @@
 # MET's licence (CC BY 4.0). Remove takes the widget off the panel (ede_widgets).
 surface("applet-widget", extensions={ede: {popup: {parent: "taskbar", anchor: "widget_button", placement: "top-start", size: {width: 380, height: 420}}, functions: ["ede_widgets", "ede_launch"]}})
 $/widgets/detail = {id: "", kind: "", title: "", rows: [], actions: [], city: "", places: [], showCity: false, privacy: "", attribution: false, empty: true, emptyText: ""}
-root = Box(style={display: "flex", flexDirection: "column", padding: 16, gap: 10, width: 380, height: 420, backgroundColor: "$color.popover", borderWidth: 1, borderColor: "$color.border", borderRadius: 10}, children=[heading, rows_scroll, city, places, place, privacy, actions, divider, foot])
+root = Box(style={display: "flex", flexDirection: "column", padding: 16, gap: 10, width: 380, height: 420, backgroundColor: "$color.popover", borderWidth: 1, borderColor: "$color.border", borderRadius: "$radius.xl"}, children=[heading, rows_scroll, city, places, place, privacy, actions, divider, foot])
 heading = Text(text=$/widgets/detail/title, variant="title")
 rows_scroll = ScrollArea(direction="vertical", style={flexGrow: 1, minHeight: 0}, children=[rows, reading, no_rows])
 rows = List(gap="none", children=_template($/widgets/detail/rows, reading, key="id"))
