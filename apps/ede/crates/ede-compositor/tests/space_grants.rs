@@ -92,9 +92,11 @@ fn requests(window: &WindowId) -> Vec<Request> {
         Request::OpenServices { capabilities: vec![Capability::System] },
         Request::OpenSecretPrompt { kind: ede_protocol::secret::PromptKind::Approve },
         Request::TakeSecretRequest,
+        Request::OpenSealedPrompt { prompt: ede_protocol::prompt::SealedPrompt::Consent },
+        Request::TakeSealedRequest,
     ];
     let ops: std::collections::HashSet<std::mem::Discriminant<Request>> = all.iter().map(every).collect();
-    assert_eq!(ops.len(), 50, "one request per op at least");
+    assert_eq!(ops.len(), 52, "one request per op at least");
     all
 }
 
@@ -108,6 +110,7 @@ fn every(request: &Request) -> std::mem::Discriminant<Request> {
         Request::LaunchToken | Request::CreateSpace { .. } | Request::DestroySpace { .. } | Request::ControlSpace { .. } | Request::ParkSession { .. } | Request::ListSpaces | Request::Launch { .. } | Request::SpaceOfProcess { .. } | Request::SpaceReadiness | Request::SpaceBusy => {}
         Request::OpenChannel { .. } | Request::OpenWayland | Request::OpenServices { .. } | Request::PickRegion { .. } => {}
         Request::OpenSecretPrompt { .. } | Request::TakeSecretRequest => {}
+        Request::OpenSealedPrompt { .. } | Request::TakeSealedRequest => {}
     }
     std::mem::discriminant(request)
 }

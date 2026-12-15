@@ -423,9 +423,21 @@ off), `disks` (udisks2: drives, filesystems; mount, unmount), `updates`
 The surfaces a document on disk must never be: compiled into
 `exponential-sealed` (`apps/ede/sealed/*.json`, a second binary of the shell
 workspace, drawn with the same gpui + eui-gpui and tokens), each a
-full-screen overlay with the keyboard to itself. The compositor marks every
-layer surface of that executable as protected (black in captures, never
-driven, no input method), and trusts the lock client by the pid it spawned:
+full-screen overlay with the keyboard to itself. A surface is protected
+(black in captures, never driven, no input method) only when it comes from
+a Wayland connection the compositor made for a process it started itself
+(#EDE-322); which executable runs gives nothing, and a copy started by hand
+(or under `LD_PRELOAD`) shows nothing and exits 3. While any of them is up
+the bindings path is refused. A screen reader reads every one (AccessKit's
+tree on the session's accessibility bus: roles, labels, the focused field,
+never a password's text) but nothing on that bus acts on one: focus,
+press and set-value requests are dropped (`gpui-pre-linux`'s
+`refuse_accessibility_actions`). A prompt answered by typing a password
+(the lock, polkit, the secret password prompt) works from the keyboard
+alone: type, Enter. A prompt answered by a press alone (consent, the share
+chooser, the secret approval) takes the person's click: Enter, Space and
+Tab reach nothing, Escape refuses. `RUST_LOG` of the environment changes
+none of their log lines, and the lock and polkit write no crash dumps:
 
 - **Lock** (`exponential-sealed lock`): with no `[lock] command` the compositor
   starts it on Super+L, idle, suspend, `loginctl lock-session` and the
@@ -439,8 +451,11 @@ driven, no input method), and trusts the lock client by the pid it spawned:
   dies or shows nothing keeps the session locked and is started again;
   when its display goes away the prompt moves to the next one.
   `swaylock` still works through `[lock] command` (ext-session-lock).
-- **polkit** (`exponential-sealed polkit`, `exponential-polkit-agent.service`): the
-  session's authentication agent; polkitd's request opens the prompt, the
+- **polkit** (`exponential-sealed polkit`): the session's authentication
+  agent, a helper the compositor starts (`[session] helpers = "compositor"`,
+  the default; #EDE-322: with `helpers = "units"`
+  `exponential-polkit-agent.service` exits 3 and is not restarted, so that
+  session has no eDE polkit agent); polkitd's request opens the prompt, the
   password goes to `polkit-agent-helper-1`. A request whose subject or
   caller belongs to an agent space is refused before anything maps (#EDE-127:
   no prompt, the person's keyboard stays where it is, the space's command
@@ -465,9 +480,16 @@ driven, no input method), and trusts the lock client by the pid it spawned:
   is still stopping, or a launch of one is alive): with no space, before
   the first and after the last one closed, every prompt takes the keyboard
   as before #EDE-143.
-- **Consent** (`exponential-sealed consent --title … --body … [--allow …] [--deny
-  …]`): a question to the person for an agent's privileged action; prints
-  `allow` or `deny`, exits 0 or 1 (eMCP/ede-tools call it in M2).
+- **Consent** (`exponential-sealed consent`): a question to the person for
+  an agent's privileged action, Allow or Don't allow. #EDE-322: on the
+  secret prompts' mechanism; the compositor starts it for its own consent
+  (the root token's gate) and on `open_sealed_prompt {"prompt": "consent"}`
+  from a root principal holding the shell's grant (the shell's edits), and
+  hands the asker its end of a socket pair: the request is a
+  `ede_protocol::prompt::Consent` frame, the answer `allow` or `deny`.
+  Allow counts only right after the person's click; Escape denies. The share chooser
+  (`share`) is raised the same way by the portal (`"prompt": "share"`); a
+  `[screencast] chooser` of the person's runs as their command, unsealed.
 - **Secret prompts** (`exponential-sealed secret`, #EDE-316; `sealed/secret.json`,
   `sealed/secret-password.json`): the secret manager's approval (who asks,
   the operation, the item and its backend, where the value goes, "The agent
@@ -1612,10 +1634,9 @@ the supervisor, the shell, the lock, the polkit agent and the portal refuse
 ptrace (`PR_SET_DUMPABLE 0`) once their first roundtrips are done. The
 portal (#EDE-172 P7) holds its grant (`capture`, `input:person`, `ui`) on
 its channel; one that D-Bus activation starts in such a session finds no
-channel and ends, the compositor's copy owns the bus name. The consent
-prompt and the share chooser take the size they cover from their caller
-(`exponential-sealed consent --size WxH`, the ask's `size`) and ask the
-compositor nothing.
+channel and ends, the compositor's copy owns the bus name. The share
+chooser takes the size it covers from the ask's `size` (else its first
+output).
 
 ## Diagnostics (#LOGS-2)
 

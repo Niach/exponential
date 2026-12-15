@@ -183,6 +183,41 @@ fn said<'a>(run: &'a Run, what: &str) -> &'a str {
     run.lines.iter().find_map(|l| l.strip_prefix(&format!("{what} "))).unwrap_or_else(|| panic!("no {what} in {:?}", run.lines))
 }
 
+/// #EDE-322: a stand-in for the real prompt ([`common::prompt`]).
+#[test]
+#[ignore = "#EDE-322: a role of the prompt tests"]
+fn role_prompt() {
+    common::prompt::role();
+}
+
+/// #EDE-322: with nobody standing in, the compositor's own consent is a
+/// sealed prompt it starts itself (on the secret prompts' mechanism): the
+/// question goes over the prompt's socket, the person's Allow lets the app
+/// in, a Don't allow keeps another build out.
+#[test]
+fn the_compositors_consent_is_a_sealed_prompt_it_starts() {
+    let h = harness();
+    let dir = tempfile::tempdir().unwrap();
+    let asks = gated(&h, dir.path().join("no-policy.toml"));
+    h.with(|ede| ede.ipc.consent.stand_in = None);
+    let allowed = dir.path().join("allow.out");
+    let allow = common::prompt::script(dir.path(), "allow", &allowed);
+    h.with(move |ede| ede.prompts.binary = Some(allow));
+    let app = copy_as(&dir.path().join("a"), "exponential", b"");
+    let first = run(&h, &asks, &app, "", &[], None);
+    assert!(said(&first, "hello").starts_with("ok"), "the person's Allow: {:?}", first.lines);
+    let prompt = common::prompt::lines(&allowed);
+    assert!(prompt.contains(&"mode consent".to_string()) && prompt.contains(&"took consent".to_string()) && prompt.contains(&"again forbidden".to_string()), "{prompt:?}");
+    assert!(prompt.iter().any(|l| l.starts_with("request ") && l.contains(&app.display().to_string())), "the question names the binary: {prompt:?}");
+    let denied = dir.path().join("deny.out");
+    let deny = common::prompt::script(dir.path(), "deny", &denied);
+    h.with(move |ede| ede.prompts.binary = Some(deny));
+    let changed = copy_as(&dir.path().join("b"), "exponential", b"another build");
+    let second = run(&h, &asks, &changed, "", &[], None);
+    assert!(!said(&second, "hello").starts_with("ok"), "Don't allow: {:?}", second.lines);
+    assert!(common::prompt::lines(&denied).contains(&"took consent".to_string()));
+}
+
 /// The role that only runs: until its stdin ends (its parent, or the test).
 #[test]
 #[ignore = "#EDE-220: a role of the consent tests"]
@@ -547,6 +582,10 @@ fn installed_binaries_ctl_and_the_policy() {
     let units = Own { by_file: true, ..Own::default() };
     let as_shell = Installed::of(&[("exponential-shell".into(), sleep.clone())]);
     assert_eq!(gate.verdict(Some(&peer), &as_shell, &units, &none, None), Verdict::Grant(Principal::Root));
+    // #EDE-322: the sealed prompts' binary is nobody's by its file: a copy
+    // started by hand (the reviewer's) gets no root.
+    let as_sealed = Installed::of(&[("exponential-sealed".into(), sleep.clone())]);
+    assert!(matches!(gate.verdict(Some(&peer), &as_sealed, &units, &none, None), Verdict::Refuse(_)), "exponential-sealed passes by its file");
     let as_ctl = Installed::of(&[("exponential-ctl".into(), sleep.clone())]);
     let Verdict::Ask(ask) = gate.verdict(Some(&peer), &as_ctl, &units, &none, None) else { panic!("ctl is asked") };
     assert_eq!((ask.key.clone(), ask.grants), (Key::Process(peer.pid, peer.start), Principal::Root));

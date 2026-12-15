@@ -44,6 +44,7 @@ pub mod priority;
 pub mod protected;
 pub mod recovery;
 pub mod scaling;
+pub mod prompts;
 pub mod secret;
 pub mod screen_pick;
 pub mod screencopy;

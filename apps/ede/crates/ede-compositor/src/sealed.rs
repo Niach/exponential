@@ -16,12 +16,13 @@
 //!   then every [`STILL_FAILING_EVERY`] with its count (#EDE-210); so is
 //!   one that cannot start as the lock begins: the session locks all the
 //!   same, black and deaf until it shows (#EDE-212).
-//! - **Sealed surfaces**: a layer surface from a process whose executable
-//!   is the installed `exponential-sealed` (the polkit prompt, consent) is
-//!   protected: black in captures, never driven by an agent, no input
-//!   method on it. #EDE-172: the file itself (root-owned, by `(st_dev,
-//!   st_ino)`, in the compositor's user namespace: [`crate::peer`]), never
-//!   its name: a copy or a rename of it draws an ordinary surface.
+//! - **Sealed surfaces**: a layer surface of a Wayland client the
+//!   compositor made for a process it started itself ([`Kind::Sealed`]:
+//!   the lock, the polkit agent, consent, the share chooser, a secret
+//!   prompt) is protected: black in captures, never driven by an agent, no
+//!   input method on it. #EDE-322: never by which executable runs: the
+//!   installed `exponential-sealed` started by anything else (by hand, with
+//!   `LD_PRELOAD`) draws an ordinary surface, and shows nothing at all.
 //! - #EDE-172 (P4, `[session] helpers = "compositor"`): the lock client
 //!   gets its grant as a channel at fd 3 instead of a token on its stdin,
 //!   its Wayland connection from the compositor, and the pinned
@@ -94,7 +95,8 @@ impl FailedStarts {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LayerOrigin {
     pub pid: u32,
-    /// The process is the installed `exponential-sealed` (#EDE-172).
+    /// The compositor made the client for a sealed prompt it started
+    /// ([`Kind::Sealed`], #EDE-322).
     pub sealed: bool,
     /// #EXP-2024: the shell's pinned view of an agent space (the namespace
     /// [`ede_protocol::SPACE_VIEW_NAMESPACE`] from `exponential-shell`): black
@@ -187,10 +189,9 @@ pub fn is_shell(ede: &Ede, client: &Client) -> bool {
 pub fn origin_of(ede: &Ede, surface: &WlSurface, namespace: &str) -> LayerOrigin {
     let Ok(client) = ede.display_handle.get_client(surface.id()) else { return LayerOrigin { pid: 0, sealed: false, space_view: false, shell_overlay: false, shell: false } };
     let pid = client_pid(&ede.display_handle, &client);
-    // Consent and the share chooser (the shell's and the portal's) still
-    // connect by the socket. #EDE-172 (P5'): the consent prompt the
-    // compositor spawned is known by its pid, as the lock is.
-    let sealed = made_for(&client) == Some(Kind::Sealed) || (pid != 0 && (ede.sealed_stand_in == Some(pid) || ede.consent_prompt_pid() == Some(pid))) || is_installed(ede, &client, crate::peer::SEALED);
+    // #EDE-322: only a client the compositor made for a prompt it started
+    // (and a test's stand-in); the executable gives nothing.
+    let sealed = made_for(&client) == Some(Kind::Sealed) || (pid != 0 && ede.sealed_stand_in == Some(pid));
     // Only the shell's own view hides: another client naming the namespace stays in captures.
     let shell = is_shell(ede, &client);
     let space_view = namespace == ede_protocol::SPACE_VIEW_NAMESPACE && shell;
@@ -279,10 +280,24 @@ impl Ede {
         }
     }
 
-    /// Starts the lock client with the unlock grant on its stdin; else why not.
-    fn spawn_lock_client(&self, argv: &[String], token: &ede_protocol::Token) -> Result<Child, String> {
+    /// Starts the lock client with the unlock grant on its stdin; else why
+    /// not. #EDE-322: on a Wayland connection the compositor made for it
+    /// (fd 4, [`Kind::Sealed`]), so its surfaces are sealed as they are
+    /// with the channel.
+    fn spawn_lock_client(&mut self, argv: &[String], token: &ede_protocol::Token) -> Result<Child, String> {
         let mut command = self.client_command(argv).ok_or("no lock client to start")?;
-        let mut child = command.env("EDE_TOKEN_FD", "0").stdin(Stdio::piped()).spawn().map_err(|e| format!("{}: {e}", argv[0]))?;
+        let (client, wayland_fd) = self.helper_wayland_client(Kind::Sealed).ok_or("no Wayland connection for the lock client")?;
+        let spawned = ede_protocol::process::hand_over(&mut command, None, Some(wayland_fd)).and_then(|()| command.env("EDE_TOKEN_FD", "0").stdin(Stdio::piped()).spawn());
+        let mut child = match spawned {
+            Ok(child) => child,
+            Err(e) => {
+                self.display_handle.backend_handle().kill_client(client.id(), smithay::reexports::wayland_server::backend::DisconnectReason::ConnectionClosed);
+                return Err(format!("{}: {e}", argv[0]));
+            }
+        };
+        if let Some(state) = client.get_data::<ClientState>() {
+            state.helper_pid.store(child.id(), std::sync::atomic::Ordering::Relaxed);
+        }
         if let Some(mut stdin) = child.stdin.take() {
             // A client that already ended reads nothing: the tick sees it.
             let _ = writeln!(stdin, "{}", token.as_str());

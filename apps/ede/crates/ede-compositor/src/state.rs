@@ -182,6 +182,9 @@ pub struct Ede {
     /// #EDE-316: the secret prompt the compositor runs for the secrets
     /// service ([`crate::secret`]).
     pub secret: crate::secret::SecretPrompts,
+    /// #EDE-322: the consent and share prompts the compositor runs
+    /// ([`crate::prompts`]).
+    pub prompts: crate::prompts::Prompts,
     /// ext-image-copy-capture + wlr-screencopy for the person's own
     /// unsandboxed tools ([`crate::screencopy`]).
     pub screencopy: crate::screencopy::Screencopy,
@@ -366,6 +369,7 @@ impl Ede {
             helpers,
             services: Default::default(),
             secret: Default::default(),
+            prompts: Default::default(),
             screencopy: crate::screencopy::Screencopy::new(&dh),
             screen_pick: None,
         }

@@ -56,6 +56,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 #[cfg(target_os = "linux")]
 pub mod intake;
 pub mod process;
+pub mod prompt;
 pub mod secret;
 pub mod shot;
 
@@ -302,6 +303,19 @@ pub enum Request {
     /// [`ErrorCode::Forbidden`]: `exponential-sealed secret` started by
     /// anything else shows nothing.
     TakeSecretRequest,
+    /// #EDE-322: the compositor starts `exponential-sealed consent` or
+    /// `share` as a sealed prompt and answers with the asker's end of the
+    /// prompt's socket pair (as [`Request::OpenSecretPrompt`]); the frames:
+    /// [`prompt`]. Consent only for a root principal holding the shell's
+    /// grant; the share chooser for the portal (and root); never while the
+    /// session is locked ([`ErrorCode::Unavailable`]).
+    OpenSealedPrompt { prompt: prompt::SealedPrompt },
+    /// #EDE-322: the prompt's end of that socket pair, a descriptor that
+    /// comes with the reply frame (`{"prompt": …}`). Only on the channel
+    /// the compositor started that prompt with, once; on any other
+    /// connection [`ErrorCode::Forbidden`]: `exponential-sealed consent`
+    /// or `share` started by anything else shows nothing.
+    TakeSealedRequest,
     /// Global shortcuts for `owner` (the portal's session), replacing what
     /// it held (#EDE-15). Triggers follow the XDG shortcuts spec
     /// (`CTRL+SHIFT+a`, `LOGO+F5`); one that does not parse, takes a plain
@@ -764,6 +778,8 @@ impl Request {
             Request::OpenServices { .. } => None,
             // #EDE-316: by the connection, never by a capability (the arms check).
             Request::OpenSecretPrompt { .. } | Request::TakeSecretRequest => None,
+            // #EDE-322: by the connection and its principal (the arms check).
+            Request::OpenSealedPrompt { .. } | Request::TakeSealedRequest => None,
             Request::FocusWindow { .. } | Request::CloseWindow { .. } | Request::MoveWindow { .. } | Request::MinimizeWindow { .. } | Request::RestoreWindow { .. } | Request::ToggleDesktop | Request::WindowAction { .. } | Request::SetKeyboardLayout { .. } | Request::SwitchWorkspace { .. } | Request::MoveToWorkspace { .. } | Request::BindShortcuts { .. } | Request::UnbindShortcuts { .. } => Some(Capability::Ui),
             Request::SetOutput { .. } => Some(Capability::System),
             Request::Capture { .. } | Request::PickRegion { .. } => Some(Capability::Capture),
@@ -795,6 +811,7 @@ impl Request {
             Request::ReloadConfig | Request::Lock | Request::Logout | Request::Unlock | Request::ListWorkspaces | Request::SwitchWorkspace { .. } | Request::MoveToWorkspace { .. } | Request::SetOutput { .. } => false,
             Request::Subscribe | Request::MintGrant { .. } | Request::RevokeGrant { .. } | Request::OpenChannel { .. } | Request::OpenWayland | Request::OpenServices { .. } | Request::BindShortcuts { .. } | Request::UnbindShortcuts { .. } => false,
             Request::OpenSecretPrompt { .. } | Request::TakeSecretRequest => false,
+            Request::OpenSealedPrompt { .. } | Request::TakeSealedRequest => false,
             Request::ClipboardSerial | Request::ClipboardSnapshot | Request::ClipboardSet { .. } | Request::ClipboardTaken { .. } | Request::ClipboardText | Request::LaunchToken => false,
             Request::CreateSpace { .. } | Request::DestroySpace { .. } | Request::ControlSpace { .. } | Request::ParkSession { .. } | Request::ListSpaces | Request::Launch { .. } | Request::SpaceOfProcess { .. } | Request::SpaceBusy => false,
         }
@@ -820,6 +837,7 @@ impl Request {
             Request::ReloadConfig | Request::Lock | Request::Logout | Request::Unlock | Request::MintGrant { .. } | Request::RevokeGrant { .. } | Request::LaunchToken => false,
             Request::SpaceOfProcess { .. } | Request::SpaceReadiness | Request::OpenChannel { .. } | Request::OpenWayland | Request::OpenServices { .. } => false,
             Request::OpenSecretPrompt { .. } | Request::TakeSecretRequest => false,
+            Request::OpenSealedPrompt { .. } | Request::TakeSealedRequest => false,
             // #EDE-266: the person's hand on a space, never the space's own.
             Request::ControlSpace { .. } | Request::ParkSession { .. } => false,
         }
@@ -1590,6 +1608,25 @@ impl Client {
         let kind = serde_json::from_value(reply["kind"].clone()).map_err(|e| Error::Protocol(e.to_string()))?;
         let fd = self.fds.pop_front().ok_or_else(|| Error::Protocol("take_secret_request answered without a descriptor".into()))?;
         Ok((kind, fd))
+    }
+
+    /// #EDE-322 ([`Request::OpenSealedPrompt`]): the asker's end of a
+    /// sealed consent or share prompt the compositor started; the frames:
+    /// [`prompt`].
+    pub fn open_sealed_prompt(&mut self, prompt: prompt::SealedPrompt) -> Result<OwnedFd, Error> {
+        self.fds.clear();
+        self.call(Request::OpenSealedPrompt { prompt })?;
+        self.fds.pop_front().ok_or_else(|| Error::Protocol("open_sealed_prompt answered without a descriptor".into()))
+    }
+
+    /// #EDE-322 ([`Request::TakeSealedRequest`]): on the prompt's own
+    /// channel, which prompt it is and its end of the socket pair.
+    pub fn take_sealed_request(&mut self) -> Result<(prompt::SealedPrompt, OwnedFd), Error> {
+        self.fds.clear();
+        let reply = self.call(Request::TakeSealedRequest)?;
+        let prompt = serde_json::from_value(reply["prompt"].clone()).map_err(|e| Error::Protocol(e.to_string()))?;
+        let fd = self.fds.pop_front().ok_or_else(|| Error::Protocol("take_sealed_request answered without a descriptor".into()))?;
+        Ok((prompt, fd))
     }
 
     /// [`Request::RevokeGrant`]: `grant` = a token, or a bound grant's id.
@@ -2486,13 +2523,15 @@ mod tests {
             (Request::OpenServices { capabilities: vec![Capability::System] }, false),
             (Request::OpenSecretPrompt { kind: secret::PromptKind::Approve }, false),
             (Request::TakeSecretRequest, false),
+            (Request::OpenSealedPrompt { prompt: prompt::SealedPrompt::Consent }, false),
+            (Request::TakeSealedRequest, false),
         ];
         let mut seen = std::collections::BTreeSet::new();
         for (request, allowed) in &table {
             assert_eq!(request.in_space(), *allowed, "{request:?}");
             seen.insert(listed(request));
         }
-        assert_eq!(seen.len(), 51, "one row per variant at least");
+        assert_eq!(seen.len(), 53, "one row per variant at least");
         // The new ops name `space`, or `system` where the person's side may ask.
         assert_eq!(Request::CreateSpace { width: 1, height: 1 }.capability(), Some(Capability::Space));
         assert_eq!(Request::Launch { argv: vec![], env: Default::default(), cwd: None }.capability(), Some(Capability::Space));
@@ -2562,6 +2601,8 @@ mod tests {
             Request::OpenServices { .. } => "open_services",
             Request::OpenSecretPrompt { .. } => "open_secret_prompt",
             Request::TakeSecretRequest => "take_secret_request",
+            Request::OpenSealedPrompt { .. } => "open_sealed_prompt",
+            Request::TakeSealedRequest => "take_sealed_request",
         }
     }
 
@@ -2829,6 +2870,8 @@ mod tests {
             Request::OpenServices { capabilities: vec![Capability::System] },
             Request::OpenSecretPrompt { kind: secret::PromptKind::Password },
             Request::TakeSecretRequest,
+            Request::OpenSealedPrompt { prompt: prompt::SealedPrompt::Share },
+            Request::TakeSealedRequest,
             Request::BindShortcuts { owner: "p".into(), shortcuts: vec![] },
             Request::UnbindShortcuts { owner: "p".into() },
             Request::ClipboardSerial,
@@ -2855,7 +2898,7 @@ mod tests {
             assert!(!request.anonymous(), "{request:?}");
             seen.insert(listed(request));
         }
-        assert_eq!(seen.len(), 49, "every op has a row");
+        assert_eq!(seen.len(), 53, "every op has a row");
     }
 
     /// #EDE-172: only a socket is taken as the inherited control connection.

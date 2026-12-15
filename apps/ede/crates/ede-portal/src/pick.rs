@@ -82,6 +82,20 @@ pub struct Chosen {
 /// `Ok(None)` = cancelled. `types` 0 = nothing to share (remote control
 /// alone).
 pub fn choose(chooser: &[String], ask: &Ask, outputs: &[OutputInfo], windows: &[WindowInfo]) -> Result<Option<Chosen>, String> {
+    choose_with(chooser, ask, outputs, windows, run)
+}
+
+/// #EDE-322: whether `chooser` is eDE's sealed chooser (`exponential-sealed
+/// share`, the default): the compositor starts that one for the portal
+/// (`open_sealed_prompt`), never the portal; started any other way it
+/// would show nothing.
+pub fn is_sealed_chooser(chooser: &[String]) -> bool {
+    chooser.len() == 2 && Path::new(&chooser[0]).file_name().is_some_and(|n| n == "exponential-sealed") && chooser[1] == "share"
+}
+
+/// [`choose`] with `runner` answering the chooser's ask (`chooser`, the ask
+/// as JSON) with its lines; a cancel is no lines.
+pub fn choose_with(chooser: &[String], ask: &Ask, outputs: &[OutputInfo], windows: &[WindowInfo], runner: impl FnOnce(&[String], &str) -> Result<String, String>) -> Result<Option<Chosen>, String> {
     let types = ask.types;
     // Asked for and still there (a window: not protected).
     let offered = |p: &Pick| p.source_type() & types != 0 && p.geometry(outputs, windows).is_some();
@@ -129,7 +143,7 @@ pub fn choose(chooser: &[String], ask: &Ask, outputs: &[OutputInfo], windows: &[
             // first one), so the chooser asks the compositor nothing.
             "size": outputs.first().map(|o| [o.width, o.height]),
         });
-        let out = run(chooser, &input.to_string())?;
+        let out = runner(chooser, &input.to_string())?;
         allow = ask.remote_control && out.lines().any(|l| l.trim() == "allow");
         out.lines().filter_map(Pick::decode).filter(|p| offered(p)).collect()
     };
@@ -198,7 +212,9 @@ fn auto(types: u32, outputs: &[OutputInfo], windows: &[&WindowInfo]) -> Vec<Pick
     focused.or(windows.first()).map(|w| Pick::Window(w.id.clone())).into_iter().collect()
 }
 
-fn run(chooser: &[String], input: &str) -> Result<String, String> {
+/// A chooser command of the person's own (`[screencast] chooser`): the ask
+/// on its stdin, the answer on its stdout.
+pub fn run(chooser: &[String], input: &str) -> Result<String, String> {
     let mut child = Command::new(&chooser[0])
         .args(&chooser[1..])
         .stdin(Stdio::piped())
@@ -225,6 +241,29 @@ mod tests {
 
     fn window(id: &str, x: i32, focused: bool, protected: bool) -> WindowInfo {
         WindowInfo { id: WindowId::new(id).unwrap(), title: None, app_id: None, x, y: 10, width: 100, height: 100, focused, fullscreen: false, protected, x11: false, workspace: 0, minimized: false, maximized: false, sticky: false, urgent: false, space: None }
+    }
+
+    /// #EDE-322: eDE's chooser by name or path goes through the compositor;
+    /// a chooser of the person's own runs as a command.
+    #[test]
+    fn the_sealed_chooser_is_told_by_its_command() {
+        let argv = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert!(is_sealed_chooser(&argv(&["exponential-sealed", "share"])));
+        assert!(is_sealed_chooser(&argv(&["/usr/bin/exponential-sealed", "share"])));
+        assert!(!is_sealed_chooser(&argv(&["exponential-sealed", "consent"])));
+        assert!(!is_sealed_chooser(&argv(&["sh", "-c", "exponential-sealed share"])));
+        assert!(!is_sealed_chooser(&argv(&[])));
+        // The runner answers for the chooser: the ask goes to it, its lines pick.
+        let outputs = [output("A", 0)];
+        let ask = Ask { app_id: "org.example.Viewer", types: MONITOR, multiple: false, remote_control: false, selected: &[] };
+        let mut seen = String::new();
+        let chosen = choose_with(&argv(&["exponential-sealed", "share"]), &ask, &outputs, &[], |chooser, input| {
+            assert!(is_sealed_chooser(chooser));
+            seen = input.to_string();
+            Ok("output:A".into())
+        });
+        assert_eq!(chosen.unwrap().unwrap().picks, [Pick::Output("A".into())]);
+        assert!(seen.contains("org.example.Viewer"));
     }
 
     #[test]

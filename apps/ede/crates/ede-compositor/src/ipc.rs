@@ -1089,6 +1089,26 @@ impl Ede {
                 }
                 json(serde_json::json!({ "kind": kind }))
             }
+            // #EDE-322: consent and the share chooser, raised by an allowed
+            // asker; the prompt takes its request by its connection alone.
+            Request::OpenSealedPrompt { prompt } => {
+                if !self.may_raise(prompt, principal, &grant) {
+                    tracing::warn!(conn = id, ?prompt, session = grant.session_id.as_str(), "open_sealed_prompt from a connection not allowed to raise it");
+                    return Err(fail(ErrorCode::Forbidden, "only the shell raises a sealed consent, only the portal the share chooser"));
+                }
+                let fd = self.open_sealed_prompt(prompt)?;
+                if let Some(c) = self.ipc.clients.iter_mut().find(|c| c.id == id) {
+                    c.pending_fd = Some(fd);
+                }
+                json(serde_json::Value::Null)
+            }
+            Request::TakeSealedRequest => {
+                let (prompt, fd) = self.take_sealed_request(id)?;
+                if let Some(c) = self.ipc.clients.iter_mut().find(|c| c.id == id) {
+                    c.pending_fd = Some(fd);
+                }
+                json(serde_json::json!({ "prompt": prompt }))
+            }
             // #EDE-172 (P4): the shell's supervisor, for each shell it starts.
             Request::OpenWayland => {
                 let fd = self.helper_wayland_for(id).ok_or_else(|| fail(ErrorCode::Forbidden, "only the channel the compositor started a helper with asks for a Wayland connection"))?;
@@ -1181,6 +1201,8 @@ impl Ede {
             Request::OpenServices { .. } => true,
             // #EDE-316: the secrets service's and its prompt's alone.
             Request::OpenSecretPrompt { .. } | Request::TakeSecretRequest => true,
+            // #EDE-322: the shell's and the portal's.
+            Request::OpenSealedPrompt { .. } | Request::TakeSealedRequest => true,
             // #EDE-266: who drives a space is the person's say, in the shell's tray.
             Request::ControlSpace { .. } => true,
             // #EDE-272: the park is the person's say too; reading it is not.
@@ -1267,8 +1289,8 @@ impl Ede {
     }
 
     /// #EDE-172: who gets root with no prompt ([`crate::consent::Own`]): the
-    /// compositor, its children (the helpers, the lock client, the consent
-    /// prompt), a test's stand-ins; eDE's installed binaries by file only
+    /// compositor, its children (the helpers, the lock client), a test's
+    /// stand-ins; eDE's installed binaries by file only
     /// while the compositor does not start them itself (P14).
     fn consent_own(&self) -> crate::consent::Own {
         let lock = match &self.lock {
@@ -1278,7 +1300,7 @@ impl Ede {
         let helpers = self.helpers.running.iter().filter_map(|r| r.child.as_ref().map(std::process::Child::id));
         crate::consent::Own {
             pids: [Some(std::process::id()), self.sealed_stand_in, self.shell_stand_in].into_iter().flatten().collect(),
-            children: helpers.chain(lock).chain(self.consent_prompt_pid()).collect(),
+            children: helpers.chain(lock).collect(),
             by_file: !self.helpers.on,
         }
     }
@@ -1368,33 +1390,33 @@ impl Ede {
             return;
         }
         if let Some(allowed) = self.ipc.consent.answer_with {
-            self.ipc.consent.open = Some((key, None));
+            self.ipc.consent.open = Some(key);
             let _ = tx.send(allowed);
             return;
         }
         if let Some(stand_in) = self.ipc.consent.stand_in.clone() {
-            self.ipc.consent.open = Some((key.clone(), None));
+            self.ipc.consent.open = Some(key.clone());
             if stand_in.send(crate::consent::StandIn { asking, answer: tx }).is_err() {
                 self.ipc.consent.open = None;
                 self.consent_failed(&key, "nobody answers for the person");
             }
             return;
         }
-        let mut argv = vec![crate::sealed::sealed_binary(), "consent".into(), "--title".into(), asking.title.clone(), "--body".into(), asking.body.clone(), "--allow".into(), "Allow".into(), "--deny".into(), "Don't allow".into()];
-        // #EDE-172 (P7): the size it covers, so the prompt asks nothing back.
-        if let Some(o) = self.output_infos().first() {
-            argv.extend(["--size".into(), format!("{}x{}", o.width, o.height)]);
-        }
-        let child = self.client_command(&argv).and_then(|mut command| command.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::piped()).spawn().map_err(|e| tracing::warn!("{}: {e}", argv[0])).ok());
-        let Some(child) = child else {
-            self.consent_failed(&key, "the consent prompt could not start");
-            return;
+        // #EDE-322: the sealed consent on the one mechanism of sealed
+        // prompts ([`crate::prompts`]): the compositor's child, its question
+        // and its answer over the socket pair, the compositor the asker.
+        let fd = match self.start_sealed_prompt(ede_protocol::prompt::SealedPrompt::Consent) {
+            Ok(fd) => fd,
+            Err(e) => {
+                self.consent_failed(&key, &format!("the consent prompt could not start: {}", e.message));
+                return;
+            }
         };
-        let pid = child.id();
-        tracing::info!(pid, "the consent prompt asks the person: {}", asking.body);
-        self.ipc.consent.open = Some((key, Some(pid)));
+        tracing::info!("the consent prompt asks the person: {}", asking.body);
+        self.ipc.consent.open = Some(key);
+        let question = ede_protocol::prompt::Consent::new(asking.title.clone(), asking.body.clone());
         let spawned = std::thread::Builder::new().name("ede-consent-prompt".into()).spawn(move || {
-            let allowed = child.wait_with_output().is_ok_and(|out| out.status.success() && String::from_utf8_lossy(&out.stdout).trim() == "allow");
+            let allowed = ede_protocol::prompt::ask_consent(fd, &question).unwrap_or(false);
             let _ = tx.send(allowed);
         });
         if spawned.is_err() {
@@ -1405,7 +1427,7 @@ impl Ede {
     /// The person answered the open question: every hello waiting for the
     /// same key gets it; then the next question.
     fn consent_answered(&mut self, key: Key, allowed: bool) {
-        if self.ipc.consent.open.as_ref().is_some_and(|(open, _)| *open == key) {
+        if self.ipc.consent.open.as_ref().is_some_and(|open| *open == key) {
             self.ipc.consent.open = None;
         }
         let waiting = std::mem::take(&mut self.ipc.consent.waiting);
@@ -1436,12 +1458,6 @@ impl Ede {
             self.ipc_reply_later(w.conn, w.call, Err(fail(ErrorCode::Unavailable, why)));
         }
         self.consent_ask_next();
-    }
-
-    /// The consent prompt the compositor spawned, while it is open: its
-    /// surface is sealed ([`crate::sealed::origin_of`]).
-    pub fn consent_prompt_pid(&self) -> Option<u32> {
-        self.ipc.consent.open.as_ref().and_then(|(_, pid)| *pid)
     }
 
     /// #EDE-172: connection `id` is anonymous from now on: its hello's reply
@@ -1514,10 +1530,12 @@ impl Ede {
         if bindings && desk != DeskId::PERSON {
             return Err(fail(ErrorCode::Forbidden, "the bindings drive the person's desk alone"));
         }
-        // #EDE-316: while a secret prompt is up only the person's own hands
-        // reach the desk; the bindings path reaches protected surfaces.
-        if bindings && self.secret_prompt_up() {
-            return Err(fail(ErrorCode::Forbidden, "a secret prompt is up: only the person's own input"));
+        // #EDE-316, #EDE-322: while any sealed prompt is up (the lock, the
+        // polkit prompt, consent, the share chooser, a secret prompt) only
+        // the person's own hands reach the desk; the bindings path reaches
+        // protected surfaces.
+        if bindings && self.sealed_prompt_up() {
+            return Err(fail(ErrorCode::Forbidden, "a sealed prompt is up: only the person's own input"));
         }
         // `bindings` = the person's own input (the harness): it
         // reaches the lock screen and protected surfaces like a

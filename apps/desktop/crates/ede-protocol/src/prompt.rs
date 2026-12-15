@@ -1,0 +1,146 @@
+//! #EDE-322: consent and the share chooser, the sealed prompts an allowed
+//! asker raises through the compositor, on the secret prompts' mechanism
+//! ([`crate::secret`], #EDE-316): the compositor alone starts
+//! `exponential-sealed consent` / `share`, with a channel and a Wayland
+//! connection it made (only that connection's surfaces are sealed), and
+//! hands the two ends of one socket pair out: the asker's with the
+//! `open_sealed_prompt` reply ([`crate::Request::OpenSealedPrompt`]), the
+//! prompt's with the `take_sealed_request` reply on the prompt's own
+//! channel. A copy of the binary started any other way gets `forbidden`
+//! there and shows nothing.
+//!
+//! The frames ([`crate::secret::write_frame`]): the asker writes one
+//! request, the prompt answers with one frame, then ends.
+//!
+//! - **Consent** ([`SealedPrompt::Consent`]): a [`Consent`] (JSON); the
+//!   answer is `allow` or `deny`.
+//! - **Share** ([`SealedPrompt::Share`]): the chooser's ask (JSON, as the
+//!   portal wrote it to the chooser's stdin); the answer is the picks, one
+//!   per line (`output:NAME`, `window:ID`, and `allow` for remote
+//!   control), empty for a cancel.
+//!
+//! Either side closing its end ends the prompt.
+
+use std::{
+    io::{Read, Write},
+    os::{fd::OwnedFd, unix::net::UnixStream},
+};
+
+use serde::{Deserialize, Serialize};
+
+pub use crate::secret::{read_frame, write_frame, write_json};
+
+/// The session name of the channel the compositor starts a prompt with.
+pub const PROMPT_SESSION: &str = "exponential-sealed-prompt";
+
+/// Which prompt.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SealedPrompt {
+    /// A question to the person: Allow or Don't allow.
+    Consent,
+    /// The portal's screen-share chooser.
+    Share,
+}
+
+impl SealedPrompt {
+    /// `exponential-sealed`'s mode for it.
+    pub fn mode(self) -> &'static str {
+        match self {
+            SealedPrompt::Consent => "consent",
+            SealedPrompt::Share => "share",
+        }
+    }
+}
+
+/// A consent question.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Consent {
+    pub title: String,
+    pub body: String,
+    /// The allowing button's label.
+    #[serde(default = "allow")]
+    pub allow: String,
+    /// The refusing one's.
+    #[serde(default = "deny")]
+    pub deny: String,
+}
+
+fn allow() -> String {
+    "Allow".into()
+}
+
+fn deny() -> String {
+    "Don't allow".into()
+}
+
+impl Consent {
+    pub fn new(title: impl Into<String>, body: impl Into<String>) -> Self {
+        Consent { title: title.into(), body: body.into(), allow: allow(), deny: deny() }
+    }
+}
+
+/// The asker's side: writes `request` on the asker's end `fd` and waits
+/// for the prompt's one answer frame; `Ok(None)` = the prompt ended with
+/// none (it could not show, or was closed).
+pub fn ask(fd: OwnedFd, request: &[u8]) -> std::io::Result<Option<Vec<u8>>> {
+    let mut socket = UnixStream::from(fd);
+    write_frame(&mut socket, request)?;
+    read_frame(&mut socket)
+}
+
+/// [`ask`] for a [`Consent`]: whether the person allowed it. No answer
+/// (the prompt could not show, or ended) is a no.
+pub fn ask_consent(fd: OwnedFd, consent: &Consent) -> std::io::Result<bool> {
+    let request = serde_json::to_vec(consent).map_err(std::io::Error::other)?;
+    Ok(ask(fd, &request)?.is_some_and(|answer| answer == b"allow"))
+}
+
+/// The prompt's side: the one request on its end.
+pub fn request(socket: &mut impl Read) -> std::io::Result<Option<Vec<u8>>> {
+    read_frame(socket)
+}
+
+/// The prompt's side: its one answer.
+pub fn answer(socket: &mut impl Write, answer: &[u8]) -> std::io::Result<()> {
+    write_frame(socket, answer)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_consent_round_trips_and_only_allow_allows() {
+        let consent = Consent::new("Change your desktop?", "The Assistant wants to write “panel”.");
+        let parsed: Consent = serde_json::from_str(r#"{"title": "T", "body": "B"}"#).unwrap();
+        assert_eq!((parsed.allow.as_str(), parsed.deny.as_str()), ("Allow", "Don't allow"));
+        for (said, allowed) in [(&b"allow"[..], true), (b"deny", false), (b"allow\n", false), (b"", false)] {
+            let (asker, mut prompt) = UnixStream::pair().unwrap();
+            let said = said.to_vec();
+            let wanted = consent.clone();
+            let t = std::thread::spawn(move || {
+                let got: Consent = serde_json::from_slice(&request(&mut prompt).unwrap().unwrap()).unwrap();
+                assert_eq!(got, wanted);
+                answer(&mut prompt, &said).unwrap();
+            });
+            assert_eq!(ask_consent(asker.into(), &consent).unwrap(), allowed);
+            t.join().unwrap();
+        }
+        // A prompt that ends without answering: a no.
+        let (asker, prompt) = UnixStream::pair().unwrap();
+        let t = std::thread::spawn(move || {
+            let mut prompt = prompt;
+            let _ = request(&mut prompt);
+        });
+        assert!(!ask_consent(asker.into(), &consent).unwrap());
+        t.join().unwrap();
+    }
+
+    #[test]
+    fn each_prompt_names_its_mode() {
+        assert_eq!(SealedPrompt::Consent.mode(), "consent");
+        assert_eq!(SealedPrompt::Share.mode(), "share");
+        assert_eq!(serde_json::to_string(&SealedPrompt::Share).unwrap(), "\"share\"");
+    }
+}

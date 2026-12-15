@@ -3130,6 +3130,7 @@ dependencies = [
  "gpui-component",
  "gpui-kit-assets",
  "gpui-pre",
+ "gpui-pre-linux",
  "gpui-pre-platform",
  "image",
  "libc",

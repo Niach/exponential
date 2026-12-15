@@ -2,6 +2,8 @@ mod dispatcher;
 mod display_connection;
 // Exponential patch (#EDE-227): an activation token handed in from outside.
 mod handed_activation;
+// Exponential patch (#EDE-322): an accessibility tree read, never acted on.
+pub(crate) mod read_only_a11y;
 mod headless;
 mod keyboard;
 mod platform;
@@ -32,6 +34,7 @@ mod xdg_desktop_portal;
 
 pub use dispatcher::*;
 pub use handed_activation::hand_activation_token;
+pub use read_only_a11y::refuse_accessibility_actions;
 #[allow(unused_imports)]
 pub(crate) use handed_activation::take_handed_activation_token;
 pub(crate) use display_connection::{Backend, DisplayConnection, select_backend, select_backends};

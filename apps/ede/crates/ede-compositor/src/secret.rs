@@ -39,10 +39,7 @@ use ede_protocol::{
 };
 use smithay::reexports::wayland_server::Client;
 
-use crate::{
-    helpers::{Channel, Kind},
-    state::{ClientState, Ede},
-};
+use crate::state::Ede;
 
 /// The prompt the compositor runs.
 #[derive(Debug)]
@@ -118,33 +115,12 @@ impl Ede {
             return Err(fail(ErrorCode::Unavailable, "the session is locked"));
         }
         let (asker, prompt) = UnixStream::pair().map_err(|e| fail(ErrorCode::Internal, &e.to_string()))?;
-        let channel = Channel::Child { session: PROMPT_SESSION.into(), capabilities: vec![] };
-        let (channel_conn, channel_fd, grant) = self.ipc_helper_channel(&channel).ok_or_else(|| fail(ErrorCode::Internal, "no channel for the prompt"))?;
-        let Some((client, wayland_fd)) = self.helper_wayland_client(Kind::Sealed) else {
-            self.ipc_end_channel(channel_conn, grant.as_ref());
-            return Err(fail(ErrorCode::Internal, "no Wayland connection for the prompt"));
-        };
         let argv = self.secret.argv.clone().unwrap_or_else(|| vec![crate::sealed::sealed_binary(), "secret".into()]);
-        let started = match self.helper_command(PROMPT_SESSION, &argv, &[], None) {
-            Some(mut command) => ede_protocol::process::hand_over(&mut command, Some(channel_fd), Some(wayland_fd)).and_then(|()| command.spawn()),
-            None => Err(std::io::Error::other("no prompt to start")),
-        };
-        match started {
-            Ok(child) => {
-                if let Some(state) = client.get_data::<ClientState>() {
-                    state.helper_pid.store(child.id(), std::sync::atomic::Ordering::Relaxed);
-                }
-                tracing::info!(pid = child.id(), ?kind, "a secret prompt asks the person");
-                self.secret.open = Some(SecretPrompt { kind, child: Some(child), conn: channel_conn, grant, request: Some(prompt.into()), client: Some(client) });
-                Ok(asker.into())
-            }
-            Err(e) => {
-                self.display_handle.backend_handle().kill_client(client.id(), smithay::reexports::wayland_server::backend::DisconnectReason::ConnectionClosed);
-                self.ipc_end_channel(channel_conn, grant.as_ref());
-                tracing::error!("the secret prompt could not start: {}: {e}", argv[0]);
-                Err(fail(ErrorCode::Unavailable, "the secret prompt could not start"))
-            }
-        }
+        // #EDE-322: the one way a sealed prompt starts ([`crate::prompts`]).
+        let started = self.spawn_sealed_prompt(PROMPT_SESSION, &argv)?;
+        tracing::info!(pid = started.child.id(), ?kind, "a secret prompt asks the person");
+        self.secret.open = Some(SecretPrompt { kind, child: Some(started.child), conn: started.conn, grant: started.grant, request: Some(prompt.into()), client: Some(started.client) });
+        Ok(asker.into())
     }
 
     /// `take_secret_request` on connection `conn`: the prompt's end, once,
@@ -170,10 +146,8 @@ impl Ede {
             tracing::info!(%status, "the secret prompt ended");
         }
         open.child = None;
-        if let Some(client) = open.client.take() {
-            self.display_handle.backend_handle().kill_client(client.id(), smithay::reexports::wayland_server::backend::DisconnectReason::ConnectionClosed);
-        }
-        self.ipc_end_channel(open.conn, open.grant.as_ref());
+        let (client, grant) = (open.client.take(), open.grant.take());
+        self.end_sealed_prompt(open.conn, grant.as_ref(), client);
     }
 
     /// The udev backend's filter: an event of libinput device `sysname`

@@ -59,14 +59,14 @@ pub fn note_click() {
     CLICKED.with(|c| c.set(Some(Instant::now())));
 }
 
-fn clicked_lately() -> bool {
+pub fn clicked_lately() -> bool {
     CLICKED.with(|c| c.get().is_some_and(|at| at.elapsed() < CLICK_COUNTS))
 }
 
 /// Ends the prompt at once: what is queued for GlitchTip goes first, then
 /// `_exit` (no exit handlers or thread-local destructors run under gpui's
 /// borrowed state; a plain `exit` from inside it aborted on one).
-fn leave(code: i32) -> ! {
+pub fn leave(code: i32) -> ! {
     ede_observability::flush();
     // Safety: ends this process; nothing after it runs.
     unsafe { libc::_exit(code) }
@@ -102,7 +102,7 @@ pub fn run() {
 
 /// Enter, Space (`space` = false: typed into a password) and Tab reach
 /// nothing; Escape sends `escape()`.
-fn guard_keys(cx: &mut App, acts: mpsc::Sender<Act>, escape: fn() -> Act, space: bool) {
+pub fn guard_keys(cx: &mut App, acts: mpsc::Sender<Act>, escape: fn() -> Act, space: bool) {
     cx.intercept_keystrokes(move |event, _, cx| match event.keystroke.key.as_str() {
         "escape" => {
             let _ = acts.send(escape());
