@@ -60,10 +60,16 @@
 # while it runs, the attention dot while it needs you), then `+N`. A left click opens its panel
 # (sessions-panel.express anchored here: per session the trace, Stop, the waiting card's answers in place,
 # Open), a right click the applet menu (All chats, Needs you: ede_sessions {menu}).
-surface("taskbar", extensions={ede: {layer: "top", anchor: ["bottom", "left", "right"], size: {height: 48}, exclusiveZone: 48, functions: ["ede_taskbar", "ede_taskbar_input", "ede_taskbar_menu", "ede_taskbar_move", "ede_previews", "ede_focus", "ede_close", "ede_tray", "ede_tray_input", "ede_tray_menu", "ede_panel_menu", "ede_keyboard_layout", "ede_start_menu", "ede_chat", "ede_launch", "ede_cu", "ede_voice", "ede_show_desktop", "ede_sessions"]}})
+# #EDE-314: the widgets (ede-widgets' strip, /widgets/strip: CPU, RAM, temperature, GPU, colour picker,
+# weather; added from Add widget, kept in shell.json) left of the status icons: an icon, the reading in
+# tabular figures and a small history line; a press opens its details (applet-widget.express anchored
+# here), a right click Move left / Move right / Remove (ede_widgets). #EDE-315: the clipboard button
+# (applet_clipboard, shown while the clipboard manager runs) opens applet-clipboard.express.
+surface("taskbar", extensions={ede: {layer: "top", anchor: ["bottom", "left", "right"], size: {height: 48}, exclusiveZone: 48, functions: ["ede_taskbar", "ede_taskbar_input", "ede_taskbar_menu", "ede_taskbar_move", "ede_previews", "ede_focus", "ede_close", "ede_tray", "ede_tray_input", "ede_tray_menu", "ede_widgets", "ede_panel_menu", "ede_keyboard_layout", "ede_start_menu", "ede_chat", "ede_launch", "ede_cu", "ede_voice", "ede_show_desktop", "ede_sessions"]}})
 $/applets/battery/icon = "ede-battery"
 $/applets/battery/show = false
 $/applets/bluetooth/show = false
+$/applets/clipboard/show = false
 $/applets/drives/show = false
 $/applets/network/icon = "ede-wifi"
 $/applets/printers/show = false
@@ -90,6 +96,7 @@ $/previews/windows = []
 $/shell/taskbar/buttons = []
 $/time = "00:00"
 $/tray = []
+$/widgets/strip = []
 root = Box(style={display: "flex", flexDirection: "row", alignItems: "center", justifyContent: "space-between", height: 48, paddingLeft: "$spacing.sm", backgroundColor: "$color.background"}, children=[left, right])
 left = Stack(direction="horizontal", gap="sm", align="center", children=[corner, buttons])
 corner = Stack(direction="horizontal", gap="xs", align="center", children=[start_menu, chat, new])
@@ -121,7 +128,14 @@ window_count = Box(style={position: "absolute", top: 0, left: 0}, children=[wind
 window_count_badge = CountBadge(count=$count, tone="muted")
 notification_count = Box(style={position: "absolute", top: 0, right: 0}, children=[notification_count_badge], visible=lt(a=0, b=$notifications))
 notification_count_badge = CountBadge(count=$notifications, tone="attention")
-right = Stack(direction="horizontal", gap="xs", align="center", children=[sessions, tray, tray_entry, applet_bluetooth, needs_you, needs_you_count, cu_tray_menu, voice_tray_menu, bell, bell_count, applet_printers, applet_drives, applet_keyboard, applet_network, applet_sound, applet_battery, session, corner_bar])
+right = Stack(direction="horizontal", gap="xs", align="center", children=[sessions, widgets, widget_menu, tray, tray_entry, applet_bluetooth, needs_you, needs_you_count, cu_tray_menu, voice_tray_menu, bell, bell_count, applet_clipboard, applet_printers, applet_drives, applet_keyboard, applet_network, applet_sound, applet_battery, session, corner_bar])
+widgets = Stack(direction="horizontal", gap="xs", align="center", children=_template($/widgets/strip, widget_menu, key="id"))
+widget_menu = Menu(items=[{label: "Move left", value: "move_left"}, {label: "Move right", value: "move_right"}, {label: "Remove", value: "remove"}], openOn="contextmenu", side="top", align="start", children=[widget_tip], on={select: Event("ede_widgets", {id: $id})})
+widget_tip = Tooltip(content=$label, side="top", children=[widget_button])
+widget_button = Box(style={display: "flex", flexDirection: "row", alignItems: "center", gap: 4, height: 32, paddingLeft: 6, paddingRight: 6, borderRadius: "$radius.sm", ":hover": {backgroundColor: "$color.accent"}}, pressable=true, children=[widget_icon, widget_value, widget_line], on={press: Event("applet")})
+widget_icon = Icon(name=$icon, size="sm")
+widget_value = Text(text=$value, variant="caption", style={fontVariantNumeric: "tabular-nums"})
+widget_line = Sparkline(values=$values, height=16, tone="primary", style={width: 28}, visible=not(value=eq(a=len(value=$values), b=0)))
 tray = Stack(direction="horizontal", gap="none", align="center", children=_template($/tray, tray_entry, key="service"))
 tray_entry = Box(style={display: "flex", alignItems: "center"}, children=[tray_item, tray_menu])
 tray_item = Box(style={display: "flex", alignItems: "center", justifyContent: "center", width: 34, height: 40, borderRadius: "$radius.md", ":hover": {backgroundColor: "$color.accent"}, ":pressed": {backgroundColor: "$color.accent"}}, pressable=true, children=[tray_icon], on={press: ede_tray(service=$service), auxPress: Event("ede_tray_input", {service: $service}), scroll: Event("ede_tray_input", {service: $service})}, visible=not(value=cond(if=$hasMenu, then=true, else=false)))
@@ -138,6 +152,7 @@ applet_keyboard_button = Button(label=$/keyboard/label, variant="ghost", size="s
 applet_network = Button(label="Network", icon=$/applets/network/icon, variant="ghost", size="icon", on={press: Event("applet")})
 applet_sound = Button(label="Sound", icon=$/applets/sound/icon, variant="ghost", size="icon", on={press: Event("applet")})
 applet_bluetooth = Button(label="Bluetooth", icon="ede-bluetooth", variant="ghost", size="icon", on={press: Event("applet")}, visible=cond(if=$/applets/bluetooth/show, then=true, else=false))
+applet_clipboard = Button(label="Clipboard", icon="clipboard-list", variant="ghost", size="icon", on={press: Event("applet")}, visible=cond(if=$/applets/clipboard/show, then=true, else=false))
 applet_printers = Button(label="Printers", icon="printer", variant="ghost", size="icon", on={press: Event("applet")}, visible=cond(if=$/applets/printers/show, then=true, else=false))
 applet_drives = Button(label="Removable drives", icon="hard-drive", variant="ghost", size="icon", on={press: Event("applet")}, visible=cond(if=$/applets/drives/show, then=true, else=false))
 applet_battery = Button(label="Battery", icon=$/applets/battery/icon, variant="ghost", size="icon", on={press: Event("applet")}, visible=cond(if=$/applets/battery/show, then=true, else=false))

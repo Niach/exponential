@@ -1,0 +1,70 @@
+# Exponential Desktop's factory clipboard manager (#EDE-315, Diodon's replacement; design #EDE-301): the
+# taskbar's clipboard button or Super+V opens it above the taskbar, 500×600 at most and held inside the work
+# area like every popup. The history the shell keeps (ede-clipboard's feed, /clipboard): every space's
+# copies (#EDE-126), pinned then recent, each with its space and kind (text, picture, files, colour, a
+# picture with its thumbnail and a colour with its swatch). Search (/clipboard/query) and the space filter (/clipboard/scopes) stay put; only the results
+# scroll. Up/Down select, Enter pastes into the window that had the keyboard (or copies when none did),
+# Ctrl+C copies, Delete removes, Escape closes the QR or the question, then the popup. A row's Pin, Show as
+# QR and Delete (ede_clipboard pin / qr / delete); the QR is drawn here from the payload shown under it, with
+# the reason when there is none. Clear all asks first with the counts across spaces, pins included, then
+# clears every space's history (ede_clipboard clear, clear_confirm, clear_cancel). A copy a password manager
+# marks secret is never in the history (ede-clipboard's admit).
+surface("applet-clipboard", extensions={ede: {popup: {parent: "taskbar", anchor: "applet_clipboard", placement: "top-end", size: {width: 500, height: 600}}, functions: ["ede_clipboard"]}})
+$/clipboard/query = ""
+$/clipboard/scopeLabel = "All spaces"
+$/clipboard/scopes = []
+$/clipboard/pinned = []
+$/clipboard/recent = []
+$/clipboard/pinnedCount = "0"
+$/clipboard/recentCount = "0"
+$/clipboard/showPinned = false
+$/clipboard/showRecent = false
+$/clipboard/nothingCopied = true
+$/clipboard/noMatches = false
+$/clipboard/hint = "Enter to copy"
+$/clipboard/canClear = false
+$/clipboard/list = true
+$/clipboard/announce = ""
+$/clipboard/confirm = {open: false, text: ""}
+$/clipboard/qr = {open: false, available: false, value: "", reason: "", title: ""}
+root = Box(style={display: "flex", flexDirection: "column", padding: 16, gap: 10, width: 500, height: 600, backgroundColor: "$color.popover", borderWidth: 1, borderColor: "$color.border", borderRadius: 10}, children=[heading, find_item, results, qr_view, confirm_bar, divider, foot])
+heading = Box(style={display: "flex", flexDirection: "row", alignItems: "center", justifyContent: "space-between"}, children=[heading_title, scope])
+heading_title = Text(text="Clipboard", variant="title")
+scope = Menu(items=$/clipboard/scopes, side="bottom", align="end", children=[scope_button], on={select: Event("ede_clipboard", {action: "scope"})})
+scope_button = Button(label=$/clipboard/scopeLabel, variant="ghost", size="sm")
+find_item = Input(label="Search", name="search", type="search", placeholder="Search", variant="box", size="sm", value=$/clipboard/query, on={submit: ede_clipboard(action="activate")})
+results = ScrollArea(direction="vertical", style={flexGrow: 1, minHeight: 0}, children=[pinned_head, pinned_list, clip_row, recent_head, recent_list, nothing_copied, no_matches], visible=$/clipboard/list)
+pinned_head = Box(style={display: "flex", flexDirection: "row", alignItems: "center", paddingLeft: 10, paddingRight: 10, height: 34}, children=[pinned_title, pinned_fill, pinned_count], visible=$/clipboard/showPinned)
+pinned_title = Text(text="Pinned", variant="muted")
+pinned_fill = Box(style={flexGrow: 1})
+pinned_count = Text(text=$/clipboard/pinnedCount, variant="caption", style={color: "$color.mutedForeground"})
+pinned_list = List(gap="none", children=_template($/clipboard/pinned, clip_row, key="id"))
+recent_head = Box(style={display: "flex", flexDirection: "row", alignItems: "center", paddingLeft: 10, paddingRight: 10, height: 34}, children=[recent_title, recent_fill, recent_count], visible=$/clipboard/showRecent)
+recent_title = Text(text="Recent", variant="muted")
+recent_fill = Box(style={flexGrow: 1})
+recent_count = Text(text=$/clipboard/recentCount, variant="caption", style={color: "$color.mutedForeground"})
+recent_list = List(gap="none", children=_template($/clipboard/recent, clip_row, key="id"))
+clip_row = Row(title=$title, meta=$meta, icon=$icon, selected=$selected, revealTrailing="hover", slots={trailing: "clip_actions"}, on={press: ede_clipboard(action="activate", id=$id)})
+clip_actions = Stack(direction="horizontal", gap="xs", align="center", children=[clip_preview, clip_pin, clip_qr, clip_delete])
+clip_preview = Image(src=$preview, alt=$title, width=28, height=20, fit="cover", style={borderRadius: 4}, visible=not(value=eq(a=$preview, b="")))
+clip_pin = Button(label=$pinLabel, icon="ui-pin", variant="ghost", size="icon", on={press: ede_clipboard(action="pin", id=$id)})
+clip_qr = Button(label="Show as QR", icon="ui-qr-code", variant="ghost", size="icon", on={press: ede_clipboard(action="qr", id=$id)})
+clip_delete = Button(label="Delete", icon="ui-delete", variant="ghost", size="icon", on={press: ede_clipboard(action="delete", id=$id)})
+nothing_copied = EmptyState(icon="clipboard-list", title="Nothing copied yet", size="list", visible=$/clipboard/nothingCopied)
+no_matches = EmptyState(icon="ui-empty-search", title="No matches", size="list", visible=$/clipboard/noMatches)
+qr_view = Box(style={display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 12, flexGrow: 1, minHeight: 0}, children=[qr_title, qr_code, qr_value, qr_reason, qr_back], visible=$/clipboard/qr/open)
+qr_title = Text(text=$/clipboard/qr/title, variant="label")
+qr_code = QrCode(value=$/clipboard/qr/value, size=240, level="M", visible=$/clipboard/qr/available)
+qr_value = Text(text=$/clipboard/qr/value, variant="caption", style={color: "$color.mutedForeground", maxWidth: 440}, visible=$/clipboard/qr/available)
+qr_reason = Text(text=$/clipboard/qr/reason, variant="muted", visible=not(value=$/clipboard/qr/available))
+qr_back = Button(label="Back", variant="outline", size="sm", on={press: ede_clipboard(action="qr_close")})
+confirm_bar = Box(style={display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 12, flexGrow: 1, minHeight: 0}, children=[confirm_text, confirm_actions], visible=$/clipboard/confirm/open)
+confirm_text = Text(text=$/clipboard/confirm/text, variant="label")
+confirm_actions = Stack(direction="horizontal", gap="sm", align="center", children=[confirm_cancel, confirm_clear])
+confirm_cancel = Button(label="Cancel", variant="outline", size="sm", on={press: ede_clipboard(action="clear_cancel")})
+confirm_clear = Button(label="Clear all", variant="destructive", size="sm", on={press: ede_clipboard(action="clear_confirm")})
+divider = Separator()
+foot = Box(style={display: "flex", flexDirection: "row", alignItems: "center", justifyContent: "space-between"}, children=[hint, announce, finish])
+hint = Text(text=$/clipboard/hint, variant="muted")
+announce = Text(text=$/clipboard/announce, variant="caption", live="polite", style={color: "$color.mutedForeground"})
+finish = Button(label="Clear all", variant="outline", size="sm", disabled=not(value=$/clipboard/canClear), on={press: ede_clipboard(action="clear")}, visible=not(value=$/clipboard/confirm/open))
