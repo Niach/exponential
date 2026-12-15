@@ -236,7 +236,7 @@ private struct NodeBody: View {
         }
         .overlay {
             if style.shadows.isEmpty, let outline = FocusRing.outline(node, model: model, style: style, size: size) {
-                FocusRing(style: style, size: size, outline: outline, color: model.color(outline.token) ?? model.ink(index), highContrast: model.highContrast)
+                FocusRing(style: style, size: size, outline: outline, color: model.color(outline.token) ?? model.ink(index))
             }
         }
     }

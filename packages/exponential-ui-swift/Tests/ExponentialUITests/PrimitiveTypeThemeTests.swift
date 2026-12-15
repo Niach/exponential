@@ -26,6 +26,7 @@ final class PrimitiveTypeThemeTests: XCTestCase {
         XCTAssertEqual(FocusRecipe.outline(target: .buttonDestructive, origin: .keyboard, highContrast: false, frame: frame, radius: 8)?.token, "destructive")
         XCTAssertEqual(FocusRecipe.outline(target: .buttonDestructive, origin: .keyboard, highContrast: true, frame: frame, radius: 8), .init(frame: CGRect(x: 17, y: 17, width: 126, height: 42), radius: 11, strokeWidth: 2, token: "foreground"))
         XCTAssertEqual(FocusRecipe.outline(target: .box, origin: .keyboard, highContrast: false, frame: frame, radius: 0)?.radius, 0)
+        XCTAssertEqual(FocusRecipe.outline(target: .row, origin: .keyboard, highContrast: false, frame: frame, radius: 6), .init(frame: frame, radius: 6, strokeWidth: 1, token: "ring"), "a list row's outline sits inside its edge")
         XCTAssertNil(FocusRecipe.outline(target: .field, origin: .autofocus, highContrast: false, frame: frame, radius: 8))
         XCTAssertNil(FocusRecipe.outline(target: .field, origin: .pointer, highContrast: false, frame: frame, radius: 8))
         XCTAssertEqual(FocusRecipe.marker(target: .row, selected: true, rtl: true, frame: frame), .init(frame: CGRect(x: 137, y: 20, width: 3, height: 36), token: "primary"))

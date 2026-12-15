@@ -61,26 +61,27 @@ struct AxisClip: Shape {
 }
 
 /// The keyboard focus outline (#EDE-301, `FocusRecipe`): `outline.strokeWidth`
-/// pt of its token's colour, `FocusRecipe.offset` pt outside the box,
-/// following its corners (each corner's radius + the reach; square stays
-/// square).
+/// pt of its token's colour, `FocusRecipe.offset` pt outside the box (a
+/// list row: inside its edge), following its corners (each corner's radius
+/// + the reach; square stays square). A forced `focus` rings only a
+/// focusable node, never the parts its key covers.
 struct FocusRing: View {
     let style: PaintStyle
     let size: CGSize
     let outline: FocusRecipe.Outline
     let color: Color
-    let highContrast: Bool
 
     /// The outline of a node, nil when it has no keyboard focus.
     @MainActor static func outline(_ node: NodeInfo, model: SurfaceModel, style: PaintStyle, size: CGSize) -> FocusRecipe.Outline? {
-        guard model.focusVisible(node.id) || model.forcedStates(of: node.id).contains("focus") else { return nil }
-        let target: FocusRecipe.Target = node.component == "Button" && node.part == nil && node.props.str("variant") == "destructive" ? .buttonDestructive : .box
+        guard model.focusVisible(node.id) || (node.isFocusable && model.forcedStates(of: node.id).contains("focus")) else { return nil }
+        let target: FocusRecipe.Target = model.isRowRoot(node) ? .row : node.component == "Button" && node.part == nil && node.props.str("variant") == "destructive" ? .buttonDestructive : .box
         return FocusRecipe.outline(target: target, origin: .keyboard, highContrast: model.highContrast, frame: CGRect(origin: .zero, size: size), radius: style.clampedRadii(size).max() ?? 0)
     }
 
     var body: some View {
-        let reach = FocusRecipe.reach(highContrast: highContrast)
-        BoxShape(radii: style.clampedRadii(size).map { FocusRecipe.outerRadius($0, highContrast: highContrast) })
+        // The outline's outer edge relative to the box (0 = a row's, inside).
+        let reach = -outline.frame.minX
+        BoxShape(radii: style.clampedRadii(size).map { $0 > 0 ? $0 + reach : 0 })
             .strokeBorder(color, lineWidth: outline.strokeWidth)
             .frame(width: outline.frame.width, height: outline.frame.height)
             .padding(-reach)

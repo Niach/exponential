@@ -6,7 +6,8 @@ import CoreGraphics
 /// `width` pt solid, `offset` pt OUTSIDE the box, following its corners
 /// (outer radius = box radius + offset + width; a square box stays square),
 /// for KEYBOARD focus only: a press, a programmatic focus or an autofocused
-/// field never rings. Colour = the theme's `ring` (a destructive Button:
+/// field never rings. A list row (a Row root, inside a scroller that clips
+/// outside paint) draws the same stroke INSIDE its edge. Colour = the theme's `ring` (a destructive Button:
 /// `destructive`); under high contrast `contrastWidth` pt of `foreground`.
 /// A selected Row's active marker is separate: a `markerWidth` pt bar of
 /// `primary` on its leading edge (the right in rtl), full height. Widths
@@ -37,23 +38,24 @@ public enum FocusRecipe {
         public var token: String
     }
 
-    /// How far the outline's outer edge sits outside the box.
-    public static func reach(highContrast: Bool) -> CGFloat {
-        offset + (highContrast ? contrastWidth : width)
+    /// How far the outline's outer edge sits outside the box (a row: 0,
+    /// its outline is inside).
+    public static func reach(highContrast: Bool, target: Target = .box) -> CGFloat {
+        target == .row ? 0 : offset + (highContrast ? contrastWidth : width)
     }
 
     /// The outer corner radius over a box corner of `radius` (0 stays 0).
-    public static func outerRadius(_ radius: CGFloat, highContrast: Bool) -> CGFloat {
-        radius > 0 ? radius + reach(highContrast: highContrast) : 0
+    public static func outerRadius(_ radius: CGFloat, highContrast: Bool, target: Target = .box) -> CGFloat {
+        radius > 0 ? radius + reach(highContrast: highContrast, target: target) : 0
     }
 
     /// The outline a focused control paints; nil = none (`focusOutline`).
     public static func outline(target: Target, origin: Origin?, highContrast: Bool, frame: CGRect, radius: CGFloat) -> Outline? {
         guard origin == .keyboard else { return nil }
-        let r = reach(highContrast: highContrast)
+        let r = reach(highContrast: highContrast, target: target)
         return Outline(
             frame: frame.insetBy(dx: -r, dy: -r),
-            radius: outerRadius(radius, highContrast: highContrast),
+            radius: outerRadius(radius, highContrast: highContrast, target: target),
             strokeWidth: highContrast ? contrastWidth : width,
             token: highContrast ? contrastColor : target == .buttonDestructive ? destructiveColor : color
         )
