@@ -237,7 +237,7 @@ object Observability {
             options.logs.isEnabled = true
             // Trace headers only to the server we report through.
             options.setTracePropagationTargets(listOfNotNull(host))
-            options.setBeforeSend { event, _ -> if (testLab && isHttpClientError(event)) null else SentryScrubber.scrub(event) }
+            options.setBeforeSend { event, _ -> if (testLab && isHttpClientError(event)) null else SentryScrubber.scrub(ExceptionOrder.framesFirst(event)) }
             options.setBeforeBreadcrumb { breadcrumb, _ -> SentryScrubber.scrub(breadcrumb) }
         }
         setUser(userId)
@@ -295,4 +295,25 @@ object SentryScrubber {
     @Suppress("UNCHECKED_CAST")
     private fun scrubStrings(map: Map<String, String>): Map<String, String> =
         scrubMap(map) as Map<String, String>
+}
+
+/**
+ * GlitchTip retraces only `exception.values[0]` (#ERR-24 quirk 2), and an
+ * OutOfMemoryError event puts an empty chained exception first (#ERR-56), so
+ * the first exception with frames moves to the front. Nothing is dropped,
+ * frames are untouched, the rest keep their order (unit-tested in ExceptionOrderTest).
+ */
+object ExceptionOrder {
+    fun <T> framesFirst(values: List<T>, hasFrames: (T) -> Boolean): List<T> {
+        val first = values.indexOfFirst(hasFrames)
+        if (first <= 0) return values
+        return listOf(values[first]) + values.filterIndexed { i, _ -> i != first }
+    }
+
+    fun framesFirst(event: SentryEvent): SentryEvent {
+        val values = event.exceptions ?: return event
+        val ordered = framesFirst(values) { !it.stacktrace?.frames.isNullOrEmpty() }
+        if (ordered !== values) event.exceptions = ordered
+        return event
+    }
 }
