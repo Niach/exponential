@@ -1,0 +1,11 @@
+[package]
+name = "ede-widgets"
+description = "#EDE-314: eDE's taskbar widgets core (CPU, RAM, temperature, GPU, colour picker, weather): parsers, one shared sampler and the genUI feeds, pure over text"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }

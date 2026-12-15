@@ -73,6 +73,9 @@ install -Dm644 "$here/portal/xdg-desktop-portal-exponential.service" "$stage/usr
 for f in "$ede"/ui/*.express; do install -Dm644 "$f" "$stage/usr/share/exponential-desktop/ui/$(basename "$f")"; done
 # #EDE-235: the factory theme (the Rerusted palette, eDE's spacing scale) beside them.
 install -Dm644 "$ede/ui/theme.json" "$stage/usr/share/exponential-desktop/ui/theme.json"
+# #EDE-314: the weather widget's offline place list (GeoNames, CC BY 4.0) and its notice.
+install -Dm644 "$ede/data/geonames-cities15000.tsv" "$stage/usr/share/exponential-desktop/data/geonames-cities15000.tsv"
+install -Dm644 "$ede/data/NOTICE-geonames.txt" "$stage/usr/share/licenses/exponential-desktop/NOTICE-geonames.txt"
 # #VAPP-273: the factory apps (Apps packages the shell runs on the Engine); a
 # person's ~/.config/exponential-desktop/apps/<name>.app.json replaces one by file name.
 for f in "$ede"/apps/*.app.json; do install -Dm644 "$f" "$stage/usr/share/exponential-desktop/apps/$(basename "$f")"; done

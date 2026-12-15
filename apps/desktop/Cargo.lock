@@ -3182,6 +3182,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "ede-widgets"
+version = "0.14.208"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "eengine"
 version = "0.1.1"
 dependencies = [
