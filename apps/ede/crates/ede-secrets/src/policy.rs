@@ -8,26 +8,36 @@
 //! One request, in order:
 //!
 //! 1. The service establishes the [`Consumer`] from the CHANNEL the request
-//!    came in on (a session's socket, a package's space, the Keys window),
-//!    and with it the spaces that belong to that consumer; nothing in a
-//!    [`Request`] names its own consumer or vouches for a space.
+//!    came in on (a session's socket, a package's space, the Keys window;
+//!    [`Consumer::from_channel`] is its only constructor), and with it the
+//!    spaces that belong to that consumer; nothing in a [`Request`] names
+//!    its own consumer or vouches for a space.
 //! 2. [`Policy::decide`] → [`Decision::Allow`] (an [`Allowance`]),
 //!    [`Decision::Ask`] (the [`Prompt`] the sealed prompt shows) or
 //!    [`Decision::Deny`] (a [`DenyReason`] from a closed list).
-//! 3. On Ask, the person answers on the sealed prompt; its integration
-//!    turns the answer into a [`Proof`] ([`sealed::answered`]) and the
-//!    service calls [`Policy::approve`], which hands back an [`Allowance`]
-//!    for exactly the asked request.
+//! 3. On Ask, the person answers on the sealed prompt; its integration holds
+//!    the [`SealedSeat`] that [`Policy::new`] returned with the policy, the
+//!    only thing that can make a [`Proof`], and the service calls
+//!    [`Policy::approve`], which hands back an [`Allowance`] for exactly the
+//!    asked request. An `once` answer is that allowance and nothing else:
+//!    it never covers a later request.
 //! 4. [`Policy::confirm_use`] checks the allowance again at the moment of
-//!    the handover (a grant revoked or a setting changed to `never` since
-//!    step 2 stops it), writes and syncs the log line, and only then returns
-//!    the [`Cleared`] that [`crate::adapter::Adapter::use_item`] and
-//!    [`crate::adapter::Adapter::sign`] require.
+//!    the handover (a grant revoked, a setting changed to `never`, a session
+//!    ended or a space changed hands since step 2 stops it), writes and
+//!    syncs the log line, and only then returns the [`Cleared`] that
+//!    [`crate::adapter::Registry::use_item`] and
+//!    [`crate::adapter::Registry::sign`] (and the [`crate::adapter::Adapter`]
+//!    calls under them) require.
 //!
-//! No clock is read here: every call takes `now` ([`UnixTime`]), and a
-//! `now` before a grant or a ticket was made counts as expired. The only
-//! I/O is the stores and the log sink behind their traits, and the OS
-//! random source for ticket and grant ids and nonces.
+//! No clock is read here: every call takes `now` ([`UnixTime`]). The policy
+//! keeps the largest `now` it was given and uses `max(now, that)`: an old
+//! `now` cannot keep a grant alive. The other side of it: one far-future
+//! `now` (a bad clock) makes every `once` and `session` grant read as
+//! expired for the life of the process. It fails closed; only a restart
+//! with a correct clock clears it. A `now` before a grant or a ticket was
+//! made counts as expired. The only I/O is the stores and the log sink
+//! behind their traits, and the OS random source for ids, nonces and the
+//! seat's key.
 
 use std::{collections::BTreeSet, fmt};
 
@@ -43,15 +53,18 @@ use crate::{
 
 /// How long a prompt waits for the person; unanswered = denied.
 pub const TICKET_TTL: u64 = 5 * 60;
-/// How long an approved `once` grant waits for its one use.
+/// How long an approved `once` waits for its one use.
 pub const ONCE_TTL: u64 = 5 * 60;
 /// A `session` grant ends at the latest this long after it was made.
 pub const SESSION_TTL: u64 = 8 * 60 * 60;
+/// How long a [`Cleared`] may wait for its handover.
+pub const CLEARED_TTL: u64 = 5;
 /// Prompts one consumer may have open at once; more are denied.
 pub const MAX_PENDING: usize = 8;
+/// The longest id, field or name shown or accepted, in characters.
+pub const MAX_TEXT: usize = 128;
 
-/// Seconds since the Unix epoch, supplied by the caller (a monotonic source
-/// is the caller's job).
+/// Seconds since the Unix epoch, supplied by the caller.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct UnixTime(pub u64);
@@ -67,12 +80,17 @@ impl UnixTime {
 #[serde(transparent)]
 pub struct SessionId(pub String);
 
-/// Who asks (design v4 §8). Built by the service from the channel a request
-/// came in on; it has no `Deserialize`, so it cannot arrive inside a
-/// request.
+/// Who asks (design v4 §8). Built only by [`Consumer::from_channel`], from
+/// the channel a request came in on; it has no `Deserialize`, so it cannot
+/// arrive inside a request.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize)]
+#[serde(transparent)]
+pub struct Consumer(ConsumerKind);
+
+/// What a [`Consumer`] is; readable, but a `Consumer` cannot be made from it.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
-pub enum Consumer {
+pub enum ConsumerKind {
     Session { id: SessionId },
     /// An app wrapper or app: its package id and content hash. Another hash
     /// is another consumer.
@@ -83,21 +101,98 @@ pub enum Consumer {
 impl Consumer {
     /// From the channel's own record of who connected (`kind` = `session`,
     /// `package`, `person`), never from a field of a request. An unknown
-    /// kind or an empty id or hash is refused.
+    /// kind, or an id or hash that is not [`display_safe`], is refused.
     pub fn from_channel(kind: &str, id: Option<&str>, hash: Option<&str>) -> Result<Self, DenyReason> {
-        let nonempty = |s: Option<&str>| s.filter(|s| !s.is_empty() && !s.chars().any(char::is_control)).map(str::to_owned).ok_or(DenyReason::Malformed);
+        let safe = |s: Option<&str>| s.filter(|s| display_safe(s)).map(str::to_owned).ok_or(DenyReason::Malformed);
         match kind {
-            "session" if hash.is_none() => Ok(Self::Session { id: SessionId(nonempty(id)?) }),
-            "package" => Ok(Self::Package { id: nonempty(id)?, hash: nonempty(hash)? }),
-            "person" if id.is_none() && hash.is_none() => Ok(Self::Person),
+            "session" if hash.is_none() => Ok(Self(ConsumerKind::Session { id: SessionId(safe(id)?) })),
+            "package" => Ok(Self(ConsumerKind::Package { id: safe(id)?, hash: safe(hash)? })),
+            "person" if id.is_none() && hash.is_none() => Ok(Self(ConsumerKind::Person)),
             "session" | "person" => Err(DenyReason::Malformed),
             _ => Err(DenyReason::UnknownConsumer),
         }
     }
 
-    pub fn is_person(&self) -> bool {
-        matches!(self, Self::Person)
+    pub(crate) fn of(kind: ConsumerKind) -> Self {
+        Self(kind)
     }
+
+    pub(crate) fn person() -> Self {
+        Self(ConsumerKind::Person)
+    }
+
+    pub fn kind(&self) -> &ConsumerKind {
+        &self.0
+    }
+
+    pub fn is_person(&self) -> bool {
+        matches!(self.0, ConsumerKind::Person)
+    }
+
+    pub fn session(&self) -> Option<&SessionId> {
+        match &self.0 {
+            ConsumerKind::Session { id } => Some(id),
+            _ => None,
+        }
+    }
+
+    pub fn is_package(&self) -> bool {
+        matches!(self.0, ConsumerKind::Package { .. })
+    }
+}
+
+/// True when `s` may be shown on the prompt and written to the log as is:
+/// not empty, not only whitespace, at most [`MAX_TEXT`] characters, and no
+/// control (Cc), format (Cf: bidi overrides, zero-width characters, the
+/// byte order mark…), line or paragraph separator (Zl, Zp) character.
+pub fn display_safe(s: &str) -> bool {
+    !s.trim().is_empty() && s.chars().count() <= MAX_TEXT && !s.chars().any(hidden)
+}
+
+/// Cc, Cf, Zl and Zp (Unicode 15).
+fn hidden(c: char) -> bool {
+    const CF: &[(u32, u32)] = &[
+        (0x00AD, 0x00AD),
+        (0x0600, 0x0605),
+        (0x061C, 0x061C),
+        (0x06DD, 0x06DD),
+        (0x070F, 0x070F),
+        (0x0890, 0x0891),
+        (0x08E2, 0x08E2),
+        (0x180E, 0x180E),
+        (0x200B, 0x200F),
+        (0x2028, 0x202E),
+        (0x2060, 0x2064),
+        (0x2066, 0x206F),
+        (0xFEFF, 0xFEFF),
+        (0xFFF9, 0xFFFB),
+        (0x110BD, 0x110BD),
+        (0x110CD, 0x110CD),
+        (0x13430, 0x1343F),
+        (0x1BCA0, 0x1BCA3),
+        (0x1D173, 0x1D17A),
+        (0xE0001, 0xE0001),
+        (0xE0020, 0xE007F),
+    ];
+    let u = c as u32;
+    c.is_control() || CF.iter().any(|(a, b)| (*a..=*b).contains(&u))
+}
+
+/// `s` as the prompt may show it: hidden characters as `\u{…}`, cut at
+/// [`MAX_TEXT`] characters, an empty name as `(no name)`; and whether it had
+/// to be changed (the prompt marks it).
+pub fn shown_text(s: &str) -> (String, bool) {
+    if display_safe(s) {
+        return (s.to_owned(), false);
+    }
+    let mut out: String = s.chars().map(|c| if hidden(c) { format!("\\u{{{:x}}}", c as u32) } else { c.to_string() }).collect();
+    if out.chars().count() > MAX_TEXT {
+        out = out.chars().take(MAX_TEXT).collect::<String>() + "…";
+    }
+    if out.trim().is_empty() {
+        out = "(no name)".into();
+    }
+    (out, true)
 }
 
 /// What a consumer wants done (design v4 §8). The last three manage the
@@ -167,12 +262,41 @@ impl Operation {
             Self::GrantCreate | Self::GrantRevoke | Self::SettingChange => &[],
         }
     }
+
+    /// What the consumer can learn from this operation. Every destination
+    /// a login or a code may take (`pipe`, `fill` into a window the consumer
+    /// drives, `clipboard`) lets it read what it got.
+    pub fn readable(self) -> Readable {
+        match self {
+            Self::UseLogin | Self::Reveal => Readable::Value,
+            Self::UseTotp => Readable::Code,
+            Self::UsePasskey | Self::Sign | Self::GrantCreate | Self::GrantRevoke | Self::SettingChange => Readable::No,
+        }
+    }
+
+    /// A package may only `fill` these: a wrapper never reads the value.
+    pub fn fill_only_for_packages(self) -> bool {
+        matches!(self, Self::UseLogin | Self::UseTotp)
+    }
 }
 
 impl fmt::Display for Operation {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(self.as_str())
     }
+}
+
+/// What the consumer can learn: the prompt says it ("the agent will be able
+/// to read this value"), its digest covers it, and the log carries it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Readable {
+    /// Nothing of the secret: a signature, a passkey assertion.
+    No,
+    /// One current TOTP code.
+    Code,
+    /// The value itself.
+    Value,
 }
 
 /// An eDE space, as the compositor numbers it (per run).
@@ -306,6 +430,7 @@ impl Request {
 #[serde(rename_all = "snake_case")]
 pub enum DenyReason {
     UnknownConsumer,
+    /// Not well formed, or a text that is not [`display_safe`].
     Malformed,
     UnknownOperation,
     UnknownItem,
@@ -315,6 +440,8 @@ pub enum DenyReason {
     BadDestination,
     /// `clipboard` or `view` for someone other than the person.
     PersonOnly,
+    /// A package asking for a login or a code anywhere but `fill`.
+    FillOnly,
     /// A `fill` into a space that does not belong to the consumer.
     NotOwnSpace,
     /// `reveal` by someone other than the person.
@@ -342,8 +469,11 @@ pub enum DenyReason {
     ChoiceNotAllowed,
     /// A managing call by someone other than the person.
     NotPerson,
+    /// Another consumer's prompt.
+    NotYours,
     /// A grant or a ticket ended by the person's answer not arriving.
     Unanswered,
+    /// The session tree ended: its grants, prompts and requests with it.
     SessionEnded,
     ScreenLocked,
     /// A grant's time ran out.
@@ -361,6 +491,7 @@ impl DenyReason {
             Self::OperationNotForKind => "operation_not_for_kind",
             Self::BadDestination => "bad_destination",
             Self::PersonOnly => "person_only",
+            Self::FillOnly => "fill_only",
             Self::NotOwnSpace => "not_own_space",
             Self::RevealPersonOnly => "reveal_person_only",
             Self::SettingNever => "setting_never",
@@ -380,6 +511,7 @@ impl DenyReason {
             Self::ProofMismatch => "proof_mismatch",
             Self::ChoiceNotAllowed => "choice_not_allowed",
             Self::NotPerson => "not_person",
+            Self::NotYours => "not_yours",
             Self::Unanswered => "unanswered",
             Self::SessionEnded => "session_ended",
             Self::ScreenLocked => "screen_locked",
@@ -440,13 +572,15 @@ id32!(Digest);
 id32!(Nonce);
 pub(crate) use id32;
 
-/// What the sealed prompt shows about an item: names from the catalog.
+/// What the sealed prompt shows about an item: the catalog's names, escaped
+/// when they are not [`display_safe`] (`marked` = some had to be).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct ShownItem {
-    pub backend: BackendId,
+    pub backend: String,
     pub backend_name: String,
-    pub id: ItemId,
+    pub id: String,
     pub name: String,
+    pub marked: bool,
 }
 
 /// A change of the policy only the person may make, confirmed on the
@@ -473,16 +607,23 @@ pub enum PromptSubject {
         item: ShownItem,
         operation: Operation,
         destination: Destination,
+        /// What the consumer will be able to read (the prompt says it).
+        readable: Readable,
         /// SHA-256 of the payload (the data to sign, the passkey request).
         payload_sha256: Option<String>,
     },
-    Change { change: Change, item: Option<ShownItem> },
+    Change {
+        change: Change,
+        item: Option<ShownItem>,
+        /// For a standing rule: what its holders will be able to read.
+        readable: Option<Readable>,
+    },
 }
 
 /// Exactly what the sealed prompt shows, and what its digest covers: the
 /// ticket, the subject, a nonce and the expiry. A prompt edited after the
 /// policy made it no longer hashes to its ticket's digest, and
-/// [`sealed::answered`] hashes what it was given.
+/// [`SealedSeat::answered`] hashes what it was given.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Prompt {
     pub ticket: TicketId,
@@ -521,14 +662,29 @@ pub enum Answer {
     Change(bool),
 }
 
+impl Answer {
+    fn tag(self) -> u8 {
+        match self {
+            Self::Use(Choice::Deny) => 1,
+            Self::Use(Choice::Once) => 2,
+            Self::Use(Choice::Session) => 3,
+            Self::Use(Choice::Standing) => 4,
+            Self::Change(false) => 5,
+            Self::Change(true) => 6,
+        }
+    }
+}
+
 /// That the person answered `answer` on the sealed prompt showing the
-/// prompt with digest `digest`. No `Clone`, no `Deserialize`, no public
-/// constructor outside [`sealed`]: it cannot travel over a channel an agent
-/// can write to, and one proof approves one ticket once.
+/// prompt with digest `digest`, made by this policy's [`SealedSeat`] (a
+/// keyed hash over ticket, digest and answer). No `Clone`, no
+/// `Deserialize`, no constructor but [`SealedSeat::answered`]; a proof from
+/// another policy's seat is refused.
 pub struct Proof {
     ticket: TicketId,
     digest: Digest,
     answer: Answer,
+    tag: [u8; 32],
 }
 
 impl fmt::Debug for Proof {
@@ -537,24 +693,45 @@ impl fmt::Debug for Proof {
     }
 }
 
-/// THE seam for the sealed prompt's integration (`exponential-sealed`): the
-/// only code that may call it is the handler of the person's click on a
+/// The sealed prompt's seat: the one value that can make a [`Proof`] for
+/// this policy, returned once by [`Policy::new`]. The service hands it to
+/// the sealed prompt's integration (the handler of the person's click on a
 /// prompt the compositor paints black in captures and refuses agent input
-/// to. Never from MCP, the session bus, a chat reply or anything an agent
-/// can write.
-pub mod sealed {
-    use super::{Answer, Prompt, Proof};
+/// to) and to nothing else: never to code that serves MCP, the session bus,
+/// a chat reply or anything an agent can write. Not `Clone`; its key is
+/// random per policy and never printed.
+pub struct SealedSeat {
+    key: [u8; 32],
+}
 
-    /// The person answered `answer` on the prompt that showed `prompt`. The
-    /// digest is computed from `prompt` as shown, not copied from it.
-    pub fn answered(prompt: &Prompt, answer: Answer) -> Proof {
-        Proof { ticket: prompt.ticket, digest: prompt.compute_digest(), answer }
+impl fmt::Debug for SealedSeat {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("SealedSeat")
     }
 }
 
+impl SealedSeat {
+    /// The person answered `answer` on the prompt that showed `prompt`. The
+    /// digest is computed from `prompt` as shown, not copied from it.
+    pub fn answered(&self, prompt: &Prompt, answer: Answer) -> Proof {
+        let digest = prompt.compute_digest();
+        Proof { ticket: prompt.ticket, digest, answer, tag: proof_tag(&self.key, &prompt.ticket, &digest, answer) }
+    }
+}
+
+fn proof_tag(key: &[u8; 32], ticket: &TicketId, digest: &Digest, answer: Answer) -> [u8; 32] {
+    let mut hash = Sha256::new();
+    hash.update(b"ede-secrets proof v1\0");
+    hash.update(key);
+    hash.update(ticket.0);
+    hash.update(digest.0);
+    hash.update([answer.tag()]);
+    hash.finalize().into()
+}
+
 /// For tests only (feature `test-seam`, enabled by this crate's own
-/// dev-dependency): proofs and cleared uses without a prompt or a policy.
-/// A release build with it does not compile.
+/// dev-dependency): cleared uses without a policy. A release build with it
+/// does not compile.
 #[cfg(all(feature = "test-seam", not(debug_assertions)))]
 compile_error!("ede-secrets: the `test-seam` feature is for this crate's tests only");
 
@@ -562,12 +739,13 @@ compile_error!("ede-secrets: the `test-seam` feature is for this crate's tests o
 pub mod testing {
     use super::*;
 
-    pub fn proof(prompt: &Prompt, answer: Answer) -> Proof {
-        sealed::answered(prompt, answer)
+    /// The person's cleared use, valid until `not_after`.
+    pub fn cleared(item: ItemRef, action: ClearedAction, destination: Destination, not_after: UnixTime) -> Cleared {
+        cleared_for(Consumer::person(), item, action, destination, not_after)
     }
 
-    pub fn cleared(item: ItemRef, action: ClearedAction, destination: Destination) -> Cleared {
-        Cleared { consumer: Consumer::Person, item, action, destination }
+    pub fn cleared_for(consumer: Consumer, item: ItemRef, action: ClearedAction, destination: Destination, not_after: UnixTime) -> Cleared {
+        Cleared { consumer, item, action, destination, not_after }
     }
 }
 
@@ -590,6 +768,8 @@ pub struct Allowance {
     consumer: Consumer,
     request: Request,
     item: ItemInfo,
+    /// The prompt it came from (an approval).
+    ticket: Option<TicketId>,
 }
 
 impl Allowance {
@@ -614,13 +794,15 @@ pub enum ClearedAction {
 
 /// A use that passed [`Policy::confirm_use`]: checked again at the handover
 /// and logged. The adapter calls need it; only `confirm_use` makes one, it
-/// cannot be cloned, and handing it over consumes it.
+/// cannot be cloned, handing it over consumes it, and it is good until
+/// `not_after` ([`CLEARED_TTL`] after the check).
 #[derive(Debug)]
 pub struct Cleared {
     consumer: Consumer,
     item: ItemRef,
     action: ClearedAction,
     destination: Destination,
+    not_after: UnixTime,
 }
 
 impl Cleared {
@@ -639,12 +821,16 @@ impl Cleared {
     pub fn destination(&self) -> &Destination {
         &self.destination
     }
+    pub fn not_after(&self) -> UnixTime {
+        self.not_after
+    }
 }
 
 /// An input the session's state machine reports.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Event {
-    /// The agent's session tree ended: its grants and prompts end.
+    /// The agent's session tree ended: its grants and prompts end, and it is
+    /// denied from then on.
     SessionEnded(SessionId),
     /// The screen locked: every `once` and `session` grant and every open
     /// prompt ends.
@@ -656,7 +842,8 @@ pub enum Event {
 pub enum Approval {
     Denied,
     /// The grant (for the ticket's consumer only), and the allowance for
-    /// exactly the request the prompt showed.
+    /// exactly the request the prompt showed. A `once` grant is only that
+    /// allowance: no later request finds it.
     Granted { grant: Grant, allowance: Allowance },
 }
 
@@ -675,36 +862,55 @@ impl Ticket {
     fn consumer(&self) -> Consumer {
         match &self.kind {
             TicketKind::Use { consumer, .. } => consumer.clone(),
-            TicketKind::Change { .. } => Consumer::Person,
+            TicketKind::Change { .. } => Consumer::person(),
         }
     }
 }
 
-/// The policy: settings, grants, open prompts and the log. Not `Sync` by
-/// design of use: the service holds it behind one lock, so `decide`,
+/// The policy: settings, grants, open prompts and the log. The service
+/// holds it behind one lock (`&mut self` everywhere), so `decide`,
 /// `approve`, `confirm_use`, a revoke and an event never interleave.
 pub struct Policy {
     catalog: Box<dyn Catalog>,
     settings: Box<dyn SettingsStore>,
     standing: Box<dyn GrantStore>,
     audit: Audit,
-    /// `once` and `session` grants: memory only, gone with the process.
+    /// The seat's key: proofs are checked against it.
+    key: [u8; 32],
+    /// `session` grants: memory only, gone with the process. Lookup candidates.
     grants: Vec<Grant>,
+    /// `once` approvals waiting for their one use: never lookup candidates.
+    once: Vec<Grant>,
     tickets: Vec<Ticket>,
+    /// Session trees reported ended: denied from then on.
+    ended: BTreeSet<SessionId>,
+    /// The largest `now` seen.
+    high: UnixTime,
 }
 
 impl Policy {
-    pub fn new(catalog: Box<dyn Catalog>, settings: Box<dyn SettingsStore>, standing: Box<dyn GrantStore>, audit: Audit) -> Self {
-        Self { catalog, settings, standing, audit, grants: Vec::new(), tickets: Vec::new() }
+    /// The policy and its [`SealedSeat`], the only thing that can approve
+    /// for it.
+    pub fn new(catalog: Box<dyn Catalog>, settings: Box<dyn SettingsStore>, standing: Box<dyn GrantStore>, audit: Audit) -> Result<(Self, SealedSeat), DenyReason> {
+        let key = random()?;
+        let policy = Self { catalog, settings, standing, audit, key, grants: Vec::new(), once: Vec::new(), tickets: Vec::new(), ended: BTreeSet::new(), high: UnixTime(0) };
+        Ok((policy, SealedSeat { key }))
     }
 
     pub fn audit(&self) -> &Audit {
         &self.audit
     }
 
+    /// `max(now, the largest now seen)`, remembered.
+    fn clock(&mut self, now: UnixTime) -> UnixTime {
+        self.high = self.high.max(now);
+        self.high
+    }
+
     /// The `once` and `session` grants alive now, and the standing ones.
     pub fn grants(&self, now: UnixTime) -> Result<Vec<Grant>, DenyReason> {
-        let mut out: Vec<Grant> = self.grants.iter().filter(|g| g.live(now)).cloned().collect();
+        let now = self.high.max(now);
+        let mut out: Vec<Grant> = self.grants.iter().chain(&self.once).filter(|g| g.live(now)).cloned().collect();
         out.extend(self.standing.list().map_err(|_| DenyReason::StoreUnavailable)?);
         Ok(out)
     }
@@ -718,11 +924,12 @@ impl Policy {
     /// from the request: `consumer` and `spaces`, the spaces that belong to
     /// it now (a `fill` into any other is denied).
     pub fn decide(&mut self, consumer: &Consumer, spaces: &BTreeSet<SpaceId>, request: Request, now: UnixTime) -> Decision {
+        let now = self.clock(now);
         if let Err(reason) = self.sweep(now) {
             return Decision::Deny { reason };
         }
         match self.judge(consumer, spaces, &request, now) {
-            Ok(Judged::Grant(grant, item)) => Decision::Allow { grant: Allowance { grant: grant.id, lifetime: grant.lifetime, consumer: consumer.clone(), request, item } },
+            Ok(Judged::Grant(grant, item)) => Decision::Allow { grant: Allowance { grant: grant.id, lifetime: grant.lifetime, consumer: consumer.clone(), request, item, ticket: None } },
             Ok(Judged::Ask(item)) => match self.open_use_ticket(consumer, request, item, now) {
                 Ok(ticket) => Decision::Ask { ticket },
                 Err(reason) => Decision::Deny { reason },
@@ -738,6 +945,7 @@ impl Policy {
     /// Denies and logs a request that never became a [`Request`] or a
     /// [`Consumer`] (malformed, an unknown operation or consumer kind).
     pub fn deny_unparsed(&mut self, consumer: Option<&Consumer>, reason: DenyReason, now: UnixTime) -> Decision {
+        let now = self.clock(now);
         let mut entry = Entry::new(Outcome::Denied).reason(reason);
         entry.consumer = consumer.cloned();
         let _ = self.audit.record(entry, now);
@@ -746,7 +954,10 @@ impl Policy {
 
     /// The person's answer to a use prompt. The ticket is spent by this
     /// call whatever the result; the grant is for the ticket's consumer.
+    /// The prompt offers: `once` to everyone; `session` to a session (not
+    /// for `reveal`); `standing` to a package (not for `reveal`).
     pub fn approve(&mut self, ticket: TicketId, digest: Digest, choice: Choice, proof: Proof, now: UnixTime) -> Result<Approval, DenyReason> {
+        let now = self.clock(now);
         self.sweep(now)?;
         let t = self.take_ticket(ticket, digest, Answer::Use(choice), proof, now)?;
         let TicketKind::Use { consumer, request, item } = t.kind else {
@@ -759,8 +970,8 @@ impl Policy {
                 return Ok(Approval::Denied);
             }
             Choice::Once => true,
-            Choice::Session => request.operation != Operation::Reveal,
-            Choice::Standing => request.operation != Operation::Reveal && matches!(consumer, Consumer::Package { .. }),
+            Choice::Session => request.operation != Operation::Reveal && consumer.session().is_some(),
+            Choice::Standing => request.operation != Operation::Reveal && consumer.is_package(),
         };
         let refuse = |this: &mut Self, reason: DenyReason| {
             let _ = this.audit.record(entry(Outcome::Denied).reason(reason), now);
@@ -769,8 +980,11 @@ impl Policy {
         if !allowed {
             return refuse(self, DenyReason::ChoiceNotAllowed);
         }
-        // What changed while the prompt was open counts.
-        // The item as it is now: a move into a `never` folder counts.
+        if consumer.session().is_some_and(|s| self.ended.contains(s)) {
+            return refuse(self, DenyReason::SessionEnded);
+        }
+        // What changed while the prompt was open counts; the item as it is
+        // now (a move into a `never` folder counts).
         let current = match self.catalog.item(&request.item) {
             Some(i) if i.kind == item.kind && i.item == item.item => i,
             _ => return refuse(self, DenyReason::ItemChanged),
@@ -794,35 +1008,36 @@ impl Policy {
             _ => None,
         };
         let grant = Grant { id, holder: Holder::of(&consumer), item: request.item.clone(), operations: BTreeSet::from([request.operation]), destination: request.destination.kind(), field, lifetime, created: now };
-        if lifetime == Lifetime::Standing && self.standing.put(grant.clone()).is_err() {
-            return refuse(self, DenyReason::StoreUnavailable);
-        }
-        if self.audit.record(entry(Outcome::Approved).lifetime(lifetime).grant(id), now).is_err() {
-            if lifetime == Lifetime::Standing {
-                let _ = self.standing.remove(&id);
+        // Logged first: a grant that is not logged is not made.
+        self.audit.record(entry(Outcome::Approved).lifetime(lifetime).grant(id), now).map_err(|_| DenyReason::LogFailed)?;
+        match lifetime {
+            Lifetime::Standing => {
+                if self.standing.put(grant.clone()).is_err() {
+                    return refuse(self, DenyReason::StoreUnavailable);
+                }
             }
-            return Err(DenyReason::LogFailed);
+            Lifetime::Session => self.grants.push(grant.clone()),
+            Lifetime::Once => self.once.push(grant.clone()),
         }
-        if lifetime != Lifetime::Standing {
-            self.grants.push(grant.clone());
-        }
-        let allowance = Allowance { grant: id, lifetime, consumer, request, item };
+        let allowance = Allowance { grant: id, lifetime, consumer, request, item, ticket: Some(ticket) };
         Ok(Approval::Granted { grant, allowance })
     }
 
-    /// The second check, at the moment of the handover: the item, the
-    /// setting and the grant are looked up again; then the log line is
-    /// written and synced (`allowed`, or `spent` for a `once` grant, which
-    /// is gone after this). Only then is there a [`Cleared`].
-    /// `spaces` = the consumer's spaces NOW, from the channel: a space that
-    /// closed or changed hands since `decide` stops a `fill`.
+    /// The second check, at the moment of the handover: the consumer's
+    /// session, its spaces (`spaces` = the consumer's spaces NOW, from the
+    /// channel), the item, the setting and the grant are looked up again;
+    /// then the log line is written and synced (`allowed`, or `spent` for a
+    /// `once`, which is gone after this). Only then is there a [`Cleared`].
     pub fn confirm_use(&mut self, allowance: Allowance, spaces: &BTreeSet<SpaceId>, now: UnixTime) -> Result<Cleared, DenyReason> {
-        let Allowance { grant: grant_id, lifetime, consumer, request, item } = allowance;
+        let now = self.clock(now);
+        let Allowance { grant: grant_id, lifetime, consumer, request, item, ticket } = allowance;
         let checked = self.sweep(now).and_then(|_| {
+            if consumer.session().is_some_and(|s| self.ended.contains(s)) {
+                return Err(DenyReason::SessionEnded);
+            }
             if !owns_destination(spaces, &request.destination) {
                 return Err(DenyReason::NotOwnSpace);
             }
-            // The item as it is now: a move into a `never` folder counts.
             let current = match self.catalog.item(&request.item) {
                 Some(i) if i.kind == item.kind && i.item == item.item => i,
                 _ => return Err(DenyReason::ItemChanged),
@@ -832,7 +1047,8 @@ impl Policy {
             }
             let grant = match lifetime {
                 Lifetime::Standing => self.standing.list().map_err(|_| DenyReason::StoreUnavailable)?.into_iter().find(|g| g.id == grant_id),
-                _ => self.grants.iter().find(|g| g.id == grant_id).cloned(),
+                Lifetime::Session => self.grants.iter().find(|g| g.id == grant_id).cloned(),
+                Lifetime::Once => self.once.iter().find(|g| g.id == grant_id).cloned(),
             };
             let grant = grant.ok_or(DenyReason::Revoked)?;
             if grant.lifetime != lifetime || !grant.covers(&consumer, &request.item, request.operation, &request.destination) {
@@ -846,14 +1062,21 @@ impl Policy {
             }
             Ok(())
         });
+        let base = |outcome| {
+            let e = use_entry(&consumer, &request, Some(&item), outcome).lifetime(lifetime).grant(grant_id);
+            match ticket {
+                Some(t) => e.ticket(t),
+                None => e,
+            }
+        };
         if let Err(reason) = checked {
-            let _ = self.audit.record(use_entry(&consumer, &request, Some(&item), Outcome::Denied).reason(reason).lifetime(lifetime).grant(grant_id), now);
+            let _ = self.audit.record(base(Outcome::Denied).reason(reason), now);
             return Err(reason);
         }
         let outcome = if lifetime == Lifetime::Once { Outcome::Spent } else { Outcome::Allowed };
-        self.audit.record(use_entry(&consumer, &request, Some(&item), outcome).lifetime(lifetime).grant(grant_id), now).map_err(|_| DenyReason::LogFailed)?;
+        self.audit.record(base(outcome), now).map_err(|_| DenyReason::LogFailed)?;
         if lifetime == Lifetime::Once {
-            self.grants.retain(|g| g.id != grant_id);
+            self.once.retain(|g| g.id != grant_id);
         }
         let action = match request.operation {
             Operation::UseLogin => ClearedAction::Use(UseOp::Login),
@@ -863,12 +1086,21 @@ impl Policy {
             Operation::Reveal => ClearedAction::Use(if item.kind == ItemKind::Totp { UseOp::Totp } else { UseOp::Login }),
             Operation::GrantCreate | Operation::GrantRevoke | Operation::SettingChange => unreachable!("decide never allows a managing operation"),
         };
-        Ok(Cleared { consumer, item: request.item, action, destination: request.destination })
+        Ok(Cleared { consumer, item: request.item, action, destination: request.destination, not_after: now.plus(CLEARED_TTL) })
     }
 
-    /// Withdraws an open prompt (the requester went away): denied, logged.
-    pub fn cancel(&mut self, ticket: TicketId, now: UnixTime) -> Result<(), DenyReason> {
-        let i = self.tickets.iter().position(|t| t.prompt.ticket == ticket).ok_or(DenyReason::UnknownTicket)?;
+    /// Withdraws an open prompt: denied, logged. Only its own consumer (the
+    /// requester went away) or the person may.
+    pub fn cancel(&mut self, by: &Consumer, ticket: TicketId, now: UnixTime) -> Result<(), DenyReason> {
+        let now = self.clock(now);
+        let Some(i) = self.tickets.iter().position(|t| t.prompt.ticket == ticket) else {
+            let _ = self.audit.record(Entry::new(Outcome::Denied).consumer(by).ticket(ticket).reason(DenyReason::UnknownTicket), now);
+            return Err(DenyReason::UnknownTicket);
+        };
+        if !by.is_person() && self.tickets[i].consumer() != *by {
+            let _ = self.audit.record(Entry::new(Outcome::Denied).consumer(by).ticket(ticket).reason(DenyReason::NotYours), now);
+            return Err(DenyReason::NotYours);
+        }
         let t = self.tickets.remove(i);
         self.log_ticket_end(&t, Outcome::Denied, DenyReason::Cancelled, now)
     }
@@ -876,10 +1108,9 @@ impl Policy {
     /// Asks the person to confirm `change` on the sealed prompt. Only the
     /// person (the Keys window's channel) may ask.
     pub fn request_change(&mut self, by: &Consumer, change: Change, now: UnixTime) -> Result<Prompt, DenyReason> {
+        let now = self.clock(now);
         self.sweep(now)?;
-        let operation = change_operation(&change);
-        let item = self.validate_change(by, &change);
-        let item = match item {
+        let item = match self.validate_change(by, &change) {
             Ok(item) => item,
             Err(reason) => {
                 let _ = self.audit.record(change_entry(by, &change, None, Outcome::Denied).reason(reason), now);
@@ -887,23 +1118,24 @@ impl Policy {
             }
         };
         let shown = item.as_ref().map(|i| self.shown(i));
-        let prompt = self.new_prompt(PromptSubject::Change { change: change.clone(), item: shown }, now)?;
-        let entry = change_entry(by, &change, item.as_ref(), Outcome::Asked).ticket(prompt.ticket);
-        debug_assert!(operation.is_managing());
-        self.audit.record(entry, now).map_err(|_| DenyReason::LogFailed)?;
+        let readable = change_readable(&change);
+        let prompt = self.new_prompt(PromptSubject::Change { change: change.clone(), item: shown, readable }, now)?;
+        self.audit.record(change_entry(by, &change, item.as_ref(), Outcome::Asked).ticket(prompt.ticket), now).map_err(|_| DenyReason::LogFailed)?;
         self.tickets.push(Ticket { prompt: prompt.clone(), created: now, kind: TicketKind::Change { change } });
         Ok(prompt)
     }
 
     /// The person's answer to a change prompt; the ticket is spent.
     pub fn confirm_change(&mut self, ticket: TicketId, digest: Digest, accept: bool, proof: Proof, now: UnixTime) -> Result<(), DenyReason> {
+        let now = self.clock(now);
         self.sweep(now)?;
         let t = self.take_ticket(ticket, digest, Answer::Change(accept), proof, now)?;
         let TicketKind::Change { change } = t.kind else {
             unreachable!("take_ticket checked the kind")
         };
-        let item = self.validate_change(&Consumer::Person, &change);
-        let entry = |outcome| change_entry(&Consumer::Person, &change, item.as_ref().ok().and_then(|i| i.as_ref()), outcome).ticket(ticket);
+        let person = Consumer::person();
+        let item = self.validate_change(&person, &change);
+        let entry = |outcome| change_entry(&person, &change, item.as_ref().ok().and_then(|i| i.as_ref()), outcome).ticket(ticket);
         if !accept {
             return self.audit.record(entry(Outcome::Denied).reason(DenyReason::PersonDenied), now).map_err(|_| DenyReason::LogFailed);
         }
@@ -930,6 +1162,7 @@ impl Policy {
     /// the person manages settings. Takes effect for every grant at its next
     /// `confirm_use`.
     pub fn set_never(&mut self, by: &Consumer, scope: Scope, now: UnixTime) -> Result<(), DenyReason> {
+        let now = self.clock(now);
         let change = Change::SetSetting { scope: scope.clone(), setting: Some(Setting::Never) };
         if !by.is_person() {
             let _ = self.audit.record(change_entry(by, &change, None, Outcome::Denied).reason(DenyReason::NotPerson), now);
@@ -943,8 +1176,9 @@ impl Policy {
     /// Removes a grant at once. The person may revoke any grant; a session or
     /// package only one held by itself (narrowing only).
     pub fn revoke(&mut self, by: &Consumer, grant: GrantId, now: UnixTime) -> Result<(), DenyReason> {
-        let found = match self.grants.iter().position(|g| g.id == grant) {
-            Some(i) => Some((self.grants[i].clone(), false)),
+        let now = self.clock(now);
+        let found = match self.grants.iter().chain(&self.once).find(|g| g.id == grant) {
+            Some(g) => Some((g.clone(), false)),
             None => self.standing.list().map_err(|_| DenyReason::StoreUnavailable)?.into_iter().find(|g| g.id == grant).map(|g| (g, true)),
         };
         let Some((g, standing)) = found else {
@@ -962,24 +1196,31 @@ impl Policy {
             self.standing.remove(&grant).map_err(|_| DenyReason::StoreUnavailable)?;
         } else {
             self.grants.retain(|x| x.id != grant);
+            self.once.retain(|x| x.id != grant);
         }
         self.audit.record(entry(Outcome::Revoked), now).map_err(|_| DenyReason::LogFailed)
     }
 
     /// Reports a session or screen event; the grants and prompts it ends are
     /// gone before this returns (logged `expired`; a failed line does not
-    /// keep them).
+    /// keep them). An ended session stays denied.
     pub fn on_event(&mut self, event: Event, now: UnixTime) -> Result<(), DenyReason> {
+        let now = self.clock(now);
         let (ends_grant, ends_ticket, reason): (Box<dyn Fn(&Grant) -> bool>, Box<dyn Fn(&Ticket) -> bool>, DenyReason) = match &event {
             Event::SessionEnded(id) => {
+                self.ended.insert(id.clone());
                 let held = Holder::Session { id: id.clone() };
-                let consumer = Consumer::Session { id: id.clone() };
-                (Box::new(move |g: &Grant| g.holder == held), Box::new(move |t: &Ticket| t.consumer() == consumer), DenyReason::SessionEnded)
+                let id = id.clone();
+                (Box::new(move |g: &Grant| g.holder == held), Box::new(move |t: &Ticket| t.consumer().session() == Some(&id)), DenyReason::SessionEnded)
             }
             Event::ScreenLocked => (Box::new(|g: &Grant| g.lifetime != Lifetime::Standing), Box::new(|_: &Ticket| true), DenyReason::ScreenLocked),
         };
-        let (ended, kept): (Vec<Grant>, Vec<Grant>) = std::mem::take(&mut self.grants).into_iter().partition(|g| ends_grant(g));
-        self.grants = kept;
+        let mut ended = Vec::new();
+        for list in [&mut self.grants, &mut self.once] {
+            let (gone, kept): (Vec<Grant>, Vec<Grant>) = std::mem::take(list).into_iter().partition(|g| ends_grant(g));
+            *list = kept;
+            ended.extend(gone);
+        }
         let (closed, open): (Vec<Ticket>, Vec<Ticket>) = std::mem::take(&mut self.tickets).into_iter().partition(|t| ends_ticket(t));
         self.tickets = open;
         let mut result = Ok(());
@@ -1000,8 +1241,13 @@ impl Policy {
     /// (denied, logged `expired`), `once` and `session` grants past their
     /// end. Every call above runs it first.
     pub fn sweep(&mut self, now: UnixTime) -> Result<(), DenyReason> {
-        let (ended, kept): (Vec<Grant>, Vec<Grant>) = std::mem::take(&mut self.grants).into_iter().partition(|g| !g.live(now));
-        self.grants = kept;
+        let now = self.clock(now);
+        let mut ended = Vec::new();
+        for list in [&mut self.grants, &mut self.once] {
+            let (gone, kept): (Vec<Grant>, Vec<Grant>) = std::mem::take(list).into_iter().partition(|g| !g.live(now));
+            *list = kept;
+            ended.extend(gone);
+        }
         let (closed, open): (Vec<Ticket>, Vec<Ticket>) = std::mem::take(&mut self.tickets).into_iter().partition(|t| !ticket_live(t, now));
         self.tickets = open;
         let mut result = Ok(());
@@ -1037,6 +1283,9 @@ impl Policy {
         if request.operation.is_managing() {
             return Err((DenyReason::NotAUse, None));
         }
+        if consumer.session().is_some_and(|s| self.ended.contains(s)) {
+            return Err((DenyReason::SessionEnded, None));
+        }
         let item = match self.catalog.item(&request.item) {
             Some(item) if item.item == request.item => item,
             _ => return Err((DenyReason::UnknownItem, None)),
@@ -1056,8 +1305,11 @@ impl Policy {
         if dest.person_only() && !consumer.is_person() {
             return deny(DenyReason::PersonOnly);
         }
+        if consumer.is_package() && op.fill_only_for_packages() && dest != DestinationKind::Fill {
+            return deny(DenyReason::FillOnly);
+        }
         if let Destination::Fill { field, .. } = &request.destination {
-            if field.is_empty() || field.chars().any(char::is_control) {
+            if !display_safe(field) {
                 return deny(DenyReason::Malformed);
             }
         }
@@ -1080,14 +1332,9 @@ impl Policy {
             Ok(list) => list,
             Err(_) => return deny(DenyReason::StoreUnavailable),
         };
-        // Standing first, then session, then once: a once grant is only spent
-        // when nothing else covers the use.
-        let mut candidates: Vec<&Grant> = standing.iter().chain(self.grants.iter()).filter(|g| g.live(now) && g.covers(consumer, &request.item, op, &request.destination)).collect();
-        candidates.sort_by_key(|g| match g.lifetime {
-            Lifetime::Standing => 0,
-            Lifetime::Session => 1,
-            Lifetime::Once => 2,
-        });
+        // Standing first, then session. A `once` approval is never a
+        // candidate: it is its own allowance, for its own request.
+        let candidates: Vec<&Grant> = standing.iter().filter(|g| g.lifetime == Lifetime::Standing).chain(self.grants.iter().filter(|g| g.lifetime == Lifetime::Session)).filter(|g| g.live(now) && g.covers(consumer, &request.item, op, &request.destination)).collect();
         match candidates.first() {
             Some(g) => Ok(Judged::Grant((*g).clone(), item)),
             None => Ok(Judged::Ask(item)),
@@ -1107,6 +1354,7 @@ impl Policy {
             item: self.shown(&item),
             operation: request.operation,
             destination: request.destination.clone(),
+            readable: request.operation.readable(),
             payload_sha256: (!request.payload.is_empty()).then(|| to_hex(&Sha256::digest(&request.payload))),
         };
         let prompt = match self.new_prompt(subject, now) {
@@ -1127,13 +1375,17 @@ impl Policy {
 
     fn shown(&self, item: &ItemInfo) -> ShownItem {
         let backend_name = self.catalog.backend_name(&item.item.backend).unwrap_or_else(|| item.item.backend.0.clone());
-        ShownItem { backend: item.item.backend.clone(), backend_name, id: item.item.id.clone(), name: item.name.clone() }
+        let (backend, m1) = shown_text(&item.item.backend.0);
+        let (backend_name, m2) = shown_text(&backend_name);
+        let (id, m3) = shown_text(&item.item.id.0);
+        let (name, m4) = shown_text(&item.name);
+        ShownItem { backend, backend_name, id, name, marked: m1 || m2 || m3 || m4 }
     }
 
     /// Removes the ticket (single use) and checks it: known, unexpired, of
     /// the answer's kind, the digest the caller and the proof name equal to
-    /// the ticket's, the ticket unchanged, the proof for this ticket and
-    /// this answer.
+    /// the ticket's, the ticket unchanged, the proof made by this policy's
+    /// seat for this ticket and this answer.
     fn take_ticket(&mut self, id: TicketId, digest: Digest, answer: Answer, proof: Proof, now: UnixTime) -> Result<Ticket, DenyReason> {
         let Some(i) = self.tickets.iter().position(|t| t.prompt.ticket == id) else {
             let _ = self.audit.record(Entry::new(Outcome::Denied).ticket(id).reason(DenyReason::UnknownTicket), now);
@@ -1151,7 +1403,8 @@ impl Policy {
             if !ct_eq(&digest.0, &t.prompt.digest.0) || !ct_eq(&t.prompt.compute_digest().0, &t.prompt.digest.0) {
                 return Err(DenyReason::DigestMismatch);
             }
-            if proof.ticket != id || !ct_eq(&proof.digest.0, &t.prompt.digest.0) || proof.answer != answer {
+            let tag = proof_tag(&self.key, &proof.ticket, &proof.digest, proof.answer);
+            if !ct_eq(&tag, &proof.tag) || proof.ticket != id || !ct_eq(&proof.digest.0, &t.prompt.digest.0) || proof.answer != answer {
                 return Err(DenyReason::ProofMismatch);
             }
             Ok(())
@@ -1166,7 +1419,7 @@ impl Policy {
     fn log_ticket_end(&mut self, t: &Ticket, outcome: Outcome, reason: DenyReason, now: UnixTime) -> Result<(), DenyReason> {
         let entry = match &t.kind {
             TicketKind::Use { consumer, request, item } => use_entry(consumer, request, Some(item), outcome),
-            TicketKind::Change { change } => change_entry(&Consumer::Person, change, None, outcome),
+            TicketKind::Change { change } => change_entry(&Consumer::person(), change, None, outcome),
         };
         self.audit.record(entry.reason(reason).ticket(t.prompt.ticket), now).map_err(|_| DenyReason::LogFailed)
     }
@@ -1186,8 +1439,13 @@ impl Policy {
                 if !matches!(holder, Holder::AnySession | Holder::Package { .. }) {
                     return Err(DenyReason::ChoiceNotAllowed);
                 }
+                if let Holder::Package { id, hash } = holder {
+                    if !display_safe(id) || !display_safe(hash) {
+                        return Err(DenyReason::Malformed);
+                    }
+                }
                 let field_ok = match destination {
-                    DestinationKind::Fill => field.as_deref().is_some_and(|f| !f.is_empty() && !f.chars().any(char::is_control)),
+                    DestinationKind::Fill => field.as_deref().is_some_and(display_safe),
                     _ => field.is_none(),
                 };
                 if !field_ok {
@@ -1206,6 +1464,9 @@ impl Policy {
                     }
                     if !op.destinations().contains(destination) {
                         return Err(DenyReason::BadDestination);
+                    }
+                    if matches!(holder, Holder::Package { .. }) && op.fill_only_for_packages() && *destination != DestinationKind::Fill {
+                        return Err(DenyReason::FillOnly);
                     }
                 }
                 if destination.person_only() {
@@ -1226,12 +1487,21 @@ fn ticket_live(t: &Ticket, now: UnixTime) -> bool {
     now >= t.created && now < t.prompt.expires
 }
 
+/// What a change's holders could read: the most of its operations.
+fn change_readable(change: &Change) -> Option<Readable> {
+    match change {
+        Change::CreateStanding { operations, .. } => operations.iter().map(|o| o.readable()).max(),
+        Change::SetSetting { .. } => None,
+    }
+}
+
 fn log_item(item: &ItemInfo) -> LogItem {
     LogItem { backend: item.item.backend.clone(), id: item.item.id.clone(), name: item.name.clone() }
 }
 
 fn use_entry(consumer: &Consumer, request: &Request, item: Option<&ItemInfo>, outcome: Outcome) -> Entry {
     let mut entry = Entry::new(outcome).consumer(consumer).operation(request.operation).destination(&request.destination);
+    entry.readable = Some(request.operation.readable());
     entry.item = Some(match item {
         Some(i) => log_item(i),
         // Unknown to the catalog: the ids as asked, no name.
@@ -1250,6 +1520,7 @@ fn change_operation(change: &Change) -> Operation {
 fn change_entry(by: &Consumer, change: &Change, item: Option<&ItemInfo>, outcome: Outcome) -> Entry {
     let mut entry = Entry::new(outcome).consumer(by).operation(change_operation(change));
     entry.item = item.map(log_item);
+    entry.readable = change_readable(change);
     match change {
         Change::SetSetting { scope, setting } => {
             if let Scope::Folder { backend, path } = scope {

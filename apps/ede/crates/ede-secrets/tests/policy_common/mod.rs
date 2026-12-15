@@ -9,7 +9,7 @@ use std::{
 
 use ede_secrets::{
     adapter::{BackendId, ItemId, ItemKind},
-    audit::{Audit, MemorySink},
+    audit::{Audit, MemoryHead, MemorySink},
     grants::{MemoryGrants, MemorySettings},
     policy::*,
 };
@@ -59,6 +59,8 @@ impl MemCatalog {
 
 pub struct Rig {
     pub policy: Policy,
+    pub seat: SealedSeat,
+    pub head: MemoryHead,
     pub log: MemorySink,
     pub settings: MemorySettings,
     pub standing: MemoryGrants,
@@ -71,8 +73,10 @@ impl Rig {
         let settings = MemorySettings::default();
         let standing = MemoryGrants::default();
         let catalog = MemCatalog::from_fixture();
-        let policy = Policy::new(Box::new(catalog.clone()), Box::new(settings.clone()), Box::new(standing.clone()), Audit::open(Box::new(log.clone())).unwrap());
-        Self { policy, log, settings, standing, catalog }
+        let head = MemoryHead::default();
+        let audit = Audit::open(Box::new(log.clone()), Box::new(head.clone()), UnixTime(0)).unwrap();
+        let (policy, seat) = Policy::new(Box::new(catalog.clone()), Box::new(settings.clone()), Box::new(standing.clone()), audit).unwrap();
+        Self { policy, seat, head, log, settings, standing, catalog }
     }
 
     /// Decides; the decision must be Ask.
@@ -85,7 +89,7 @@ impl Rig {
 
     /// The person answers `prompt` with `choice` on the (test) sealed prompt.
     pub fn answer(&mut self, prompt: &Prompt, choice: Choice, now: UnixTime) -> Result<Approval, DenyReason> {
-        let proof = testing::proof(prompt, Answer::Use(choice));
+        let proof = self.seat.answered(prompt, Answer::Use(choice));
         self.policy.approve(prompt.ticket, prompt.digest, choice, proof, now)
     }
 
@@ -101,8 +105,8 @@ impl Rig {
     /// "Always allow" for agent sessions, through a confirmed change.
     pub fn always_allow(&mut self, item: &str, operation: Operation, destination: DestinationKind, now: UnixTime) {
         let change = Change::CreateStanding { holder: ede_secrets::grants::Holder::AnySession, item: item_ref(item), operations: [operation].into(), destination, field: None };
-        let prompt = self.policy.request_change(&Consumer::Person, change, now).unwrap();
-        let proof = testing::proof(&prompt, Answer::Change(true));
+        let prompt = self.policy.request_change(&person(), change, now).unwrap();
+        let proof = self.seat.answered(&prompt, Answer::Change(true));
         self.policy.confirm_change(prompt.ticket, prompt.digest, true, proof, now).unwrap();
     }
 
@@ -125,11 +129,15 @@ pub fn item_ref(id: &str) -> ItemRef {
 }
 
 pub fn session(id: &str) -> Consumer {
-    Consumer::Session { id: SessionId(id.into()) }
+    Consumer::from_channel("session", Some(id), None).unwrap()
 }
 
 pub fn package(hash: &str) -> Consumer {
-    Consumer::Package { id: "forge-wrapper".into(), hash: hash.into() }
+    Consumer::from_channel("package", Some("forge-wrapper"), Some(hash)).unwrap()
+}
+
+pub fn person() -> Consumer {
+    Consumer::from_channel("person", None, None).unwrap()
 }
 
 pub fn request(item: &str, operation: Operation, destination: Destination) -> Request {

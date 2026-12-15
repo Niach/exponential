@@ -4,10 +4,12 @@
 //! destination kind (for `fill`, one field: the slot the wrapper declared,
 //! never a space number, which is assigned per run), for one lifetime:
 //!
-//! - `once`: spent by one use; unused, it ends [`ONCE_TTL`] after the
-//!   approval. Memory only.
-//! - `session`: ends when the session tree ends, when the screen locks, or
-//!   [`SESSION_TTL`] after it was made, whichever comes first. Memory only.
+//! - `once`: the allowance [`crate::policy::Policy::approve`] returns, for
+//!   exactly the asked request; never found by a later request, spent by its
+//!   one use, unused it ends [`ONCE_TTL`] after the approval. Memory only.
+//! - `session`: a session's only; ends when the session tree ends, when the
+//!   screen locks, or [`SESSION_TTL`] after it was made, whichever comes
+//!   first. Memory only.
 //! - `standing`: a package at one hash (its slot), or "always allow" for
 //!   agent sessions on one item ([`Holder::AnySession`]). Kept in a
 //!   [`GrantStore`]; only the person makes one, on the sealed prompt.
@@ -38,7 +40,7 @@ use std::{
 
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 
-use crate::policy::{from_hex, id32, random, to_hex, Consumer, Destination, DestinationKind, ItemRef, Operation, Scope, SessionId, Setting, UnixTime, ONCE_TTL, SESSION_TTL};
+use crate::policy::{from_hex, id32, random, to_hex, Consumer, ConsumerKind, Destination, DestinationKind, ItemRef, Operation, Scope, SessionId, Setting, UnixTime, ONCE_TTL, SESSION_TTL};
 
 id32!(GrantId);
 
@@ -74,16 +76,16 @@ pub enum Holder {
 impl Holder {
     /// The holder a grant for `consumer` gets.
     pub fn of(consumer: &Consumer) -> Self {
-        match consumer {
-            Consumer::Session { id } => Self::Session { id: id.clone() },
-            Consumer::Package { id, hash } => Self::Package { id: id.clone(), hash: hash.clone() },
-            Consumer::Person => Self::Person,
+        match consumer.kind() {
+            ConsumerKind::Session { id } => Self::Session { id: id.clone() },
+            ConsumerKind::Package { id, hash } => Self::Package { id: id.clone(), hash: hash.clone() },
+            ConsumerKind::Person => Self::Person,
         }
     }
 
     pub fn matches(&self, consumer: &Consumer) -> bool {
         match (self, consumer) {
-            (Self::AnySession, Consumer::Session { .. }) => true,
+            (Self::AnySession, c) => c.session().is_some(),
             (h, c) => *h == Self::of(c),
         }
     }
@@ -91,9 +93,9 @@ impl Holder {
     /// The one consumer this holder is, if it is one.
     pub fn as_consumer(&self) -> Option<Consumer> {
         match self {
-            Self::Session { id } => Some(Consumer::Session { id: id.clone() }),
-            Self::Package { id, hash } => Some(Consumer::Package { id: id.clone(), hash: hash.clone() }),
-            Self::Person => Some(Consumer::Person),
+            Self::Session { id } => Some(Consumer::of(ConsumerKind::Session { id: id.clone() })),
+            Self::Package { id, hash } => Some(Consumer::of(ConsumerKind::Package { id: id.clone(), hash: hash.clone() })),
+            Self::Person => Some(Consumer::of(ConsumerKind::Person)),
             Self::AnySession => None,
         }
     }
@@ -134,8 +136,10 @@ impl Grant {
         let shape = match self.lifetime {
             // Only a package or the sessions' rule stand.
             Lifetime::Standing => matches!(self.holder, Holder::Package { .. } | Holder::AnySession),
+            // A session grant is a session's.
+            Lifetime::Session => matches!(self.holder, Holder::Session { .. }),
             // The sessions' rule is never temporary.
-            _ => !matches!(self.holder, Holder::AnySession),
+            Lifetime::Once => !matches!(self.holder, Holder::AnySession),
         };
         // A reveal is only ever the person's one approved use.
         let reveal_ok = operation != Operation::Reveal || (self.lifetime == Lifetime::Once && self.holder == Holder::Person);

@@ -54,7 +54,7 @@ fn approve_choices() {
     let f = fixture();
     let table = &f["approveChoices"];
     let t = t0();
-    for (kind, consumer) in [("session", session("s1")), ("package", package("aaaa1111")), ("person", Consumer::Person)] {
+    for (kind, consumer) in [("session", session("s1")), ("package", package("aaaa1111")), ("person", person())] {
         for (which, req) in [("reveal", request("e1", Operation::Reveal, Destination::View)), ("other", request("e1", Operation::UseLogin, Destination::Pipe))] {
             let offered = strs(&table[kind][which]);
             for choice in [Choice::Deny, Choice::Once, Choice::Session, Choice::Standing] {
@@ -69,6 +69,9 @@ fn approve_choices() {
                 }
                 if consumer.is_person() && which == "other" {
                     req.destination = Destination::Clipboard;
+                }
+                if consumer.is_package() && which == "other" {
+                    req.destination = Destination::Fill { space: 2, field: "login.password".into() };
                 }
                 let prompt = rig.ask(&consumer, req, t);
                 let got = rig.answer(&prompt, choice, t);
@@ -108,6 +111,48 @@ fn grant_from(rig: &mut Rig, g: &Value, t: UnixTime) {
     if g["spent"] == true {
         rig.policy.confirm_use(allowance, &own(), at).unwrap();
     }
+}
+
+/// The cases the spec cannot lose: a replay of a cut fixture fails here.
+const REQUIRED: &[&str] = &[
+    "no setting, no grant: ask",
+    "a session grant allows its session",
+    "another session's grant is not this session's",
+    "a fill grant does not cover another field",
+    "a fill into a space that is not the consumer's",
+    "a grant does not follow a space that changed hands",
+    "an ended session is denied, its grant gone",
+    "screen_locked ends a session grant",
+    "a session grant ends 8 hours after it was made",
+    "a once approval is no grant for the next request",
+    "never on the item beats a session grant",
+    "never on a folder beats a standing grant",
+    "a package reads no login: pipe is denied",
+    "an ended session stays denied under always allow",
+    "a fill field with a hidden character is malformed",
+    "the nearer folder beats the farther one",
+    "a package with another hash is another consumer",
+    "never beats always allow",
+    "reveal is the person's and always asks",
+    "reveal by a session is denied",
+    "the clipboard is the person's",
+    "an unknown item",
+    "an unknown consumer kind",
+    "a request naming its own consumer is malformed",
+];
+
+#[test]
+fn the_table_is_whole() {
+    let f = fixture();
+    let names: Vec<&str> = f["cases"].as_array().unwrap().iter().map(|c| c["name"].as_str().unwrap()).collect();
+    assert_eq!(names.len(), 52, "the case count is pinned: a case added or removed changes it here too");
+    for name in REQUIRED {
+        assert!(names.contains(name), "missing case: {name}");
+    }
+    let mut unique = names.clone();
+    unique.sort();
+    unique.dedup();
+    assert_eq!(unique.len(), names.len(), "case names are unique");
 }
 
 #[test]

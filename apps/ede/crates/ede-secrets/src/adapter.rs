@@ -22,7 +22,7 @@ use std::{collections::BTreeSet, fmt};
 use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
 
-use crate::policy::{Cleared, ClearedAction};
+use crate::policy::{Cleared, ClearedAction, Destination, UnixTime};
 
 /// One backend the person connected: a KeePass file, a gpg-agent, an SSH
 /// agent, the keyring. Several adapters may serve the same backend.
@@ -234,17 +234,55 @@ impl fmt::Debug for Secret {
 /// Where a value goes: supplied by the broker, which decided and logged the
 /// use before the adapter is called (no log line, no use).
 pub trait Sink {
+    /// Where this sink delivers; [`Registry::use_item`] hands it only a
+    /// [`Cleared`] for that destination.
+    fn destination(&self) -> Destination;
     fn accept(&mut self, field: Field, value: Secret) -> Result<(), SinkError>;
 }
 
-/// The sink refused or could not deliver (the pipe closed, the prompt went
-/// away). Carries no value.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct SinkError(pub String);
+/// The sink refused or could not deliver. A closed list: no text, so no
+/// value can be formatted into it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SinkError {
+    /// The pipe closed, the prompt or the window went away.
+    Closed,
+    /// It would not take this field or value.
+    Refused,
+    /// Delivering failed.
+    Failed,
+}
 
 impl fmt::Display for SinkError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "the sink refused the value: {}", self.0)
+        f.write_str(match self {
+            Self::Closed => "the sink is closed",
+            Self::Refused => "the sink refused the value",
+            Self::Failed => "the sink could not deliver the value",
+        })
+    }
+}
+
+/// Why a backend said no. A closed list, for the same reason as [`SinkError`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BackendFailure {
+    /// The backend refused (access denied, the person said no in its own dialog).
+    Refused,
+    /// It answered something the adapter does not understand.
+    Protocol,
+    /// It did not answer in time.
+    TimedOut,
+    /// It failed otherwise.
+    Failed,
+}
+
+impl fmt::Display for BackendFailure {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Refused => "refused",
+            Self::Protocol => "answered outside the protocol",
+            Self::TimedOut => "timed out",
+            Self::Failed => "failed",
+        })
     }
 }
 
@@ -259,8 +297,12 @@ pub enum AdapterError {
     Unavailable(BackendState),
     NotFound(ItemId),
     Sink(SinkError),
-    /// The backend said no or failed; the text is the backend's, without values.
-    Backend(String),
+    /// The backend said no or failed.
+    Backend(BackendFailure),
+    /// The [`Cleared`] is past its `not_after`.
+    Expired,
+    /// The sink delivers somewhere else than the [`Cleared`] names.
+    WrongSink,
 }
 
 impl fmt::Display for AdapterError {
@@ -270,7 +312,9 @@ impl fmt::Display for AdapterError {
             Self::Unavailable(s) => write!(f, "the backend is not open ({s:?})"),
             Self::NotFound(id) => write!(f, "no item {}", id.0),
             Self::Sink(e) => e.fmt(f),
-            Self::Backend(e) => write!(f, "the backend failed: {e}"),
+            Self::Backend(e) => write!(f, "the backend {e}"),
+            Self::Expired => f.write_str("the cleared use expired before its handover"),
+            Self::WrongSink => f.write_str("the sink delivers elsewhere than the cleared use names"),
         }
     }
 }
@@ -339,8 +383,13 @@ impl Registry {
     /// The adapter for `capability` on `backend`: of those that have it, the
     /// one with the safest [`ValueChannel`]; on a tie the one added first.
     pub fn pick(&self, backend: &BackendId, capability: Capability) -> Option<&dyn Adapter> {
+        self.pick_where(backend, capability, false)
+    }
+
+    /// [`Registry::pick`] among `Sealed` adapters only when `sealed_only`.
+    fn pick_where(&self, backend: &BackendId, capability: Capability, sealed_only: bool) -> Option<&dyn Adapter> {
         let mut best: Option<&dyn Adapter> = None;
-        for a in self.adapters().filter(|a| a.info().backend == *backend && a.capabilities().contains(&capability)) {
+        for a in self.adapters().filter(|a| a.info().backend == *backend && a.capabilities().contains(&capability) && (!sealed_only || a.value_channel() == ValueChannel::Sealed)) {
             if best.is_none_or(|b| a.value_channel() < b.value_channel()) {
                 best = Some(a);
             }
@@ -348,22 +397,35 @@ impl Registry {
         best
     }
     /// Hands a cleared use to the adapter [`Registry::pick`] chooses for its
-    /// backend and capability.
-    pub fn use_item(&self, cleared: Cleared, sink: &mut dyn Sink) -> Result<(), AdapterError> {
+    /// backend and capability, at `now` (not after the cleared use's
+    /// `not_after`), to a sink for the cleared destination. For anyone but
+    /// the person only a `Sealed` adapter serves: a value that crosses a
+    /// screen or the clipboard never goes to an agent or a wrapper.
+    pub fn use_item(&self, cleared: Cleared, sink: &mut dyn Sink, now: UnixTime) -> Result<(), AdapterError> {
         let ClearedAction::Use(op) = cleared.action() else {
             return Err(AdapterError::Unsupported(Capability::Sign));
         };
+        if now > cleared.not_after() {
+            return Err(AdapterError::Expired);
+        }
+        if sink.destination() != *cleared.destination() {
+            return Err(AdapterError::WrongSink);
+        }
         let capability = op.capability();
-        let adapter = self.pick(cleared.backend(), capability).ok_or(AdapterError::Unsupported(capability))?;
+        let adapter = self.pick_where(cleared.backend(), capability, !cleared.consumer().is_person()).ok_or(AdapterError::Unsupported(capability))?;
         adapter.use_item(cleared, sink)
     }
 
-    /// Hands a cleared signature to the adapter [`Registry::pick`] chooses.
-    pub fn sign(&self, cleared: Cleared) -> Result<Signature, AdapterError> {
+    /// Hands a cleared signature to the adapter [`Registry::pick`] chooses,
+    /// on the same terms as [`Registry::use_item`].
+    pub fn sign(&self, cleared: Cleared, now: UnixTime) -> Result<Signature, AdapterError> {
         if !matches!(cleared.action(), ClearedAction::Sign(_)) {
             return Err(AdapterError::Unsupported(Capability::Sign));
         }
-        let adapter = self.pick(cleared.backend(), Capability::Sign).ok_or(AdapterError::Unsupported(Capability::Sign))?;
+        if now > cleared.not_after() {
+            return Err(AdapterError::Expired);
+        }
+        let adapter = self.pick_where(cleared.backend(), Capability::Sign, !cleared.consumer().is_person()).ok_or(AdapterError::Unsupported(Capability::Sign))?;
         adapter.sign(cleared)
     }
 }
