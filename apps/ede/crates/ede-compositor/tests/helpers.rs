@@ -219,7 +219,11 @@ fn a_lock_whose_client_cannot_start_on_its_channel_stays_locked_until_one_does()
     let token = lock_state(&h, |s| s.token.clone());
     assert!(h.ipc_with(token).is_err(), "a lock with no client holds no grant to take");
 
-    lock_state(&h, |s| s.command = role_argv("role_lock"));
+    // #EDE-322: the lock gets an allow-listed environment: the role and
+    // its report go in argv (`env`).
+    let mut argv = vec!["/usr/bin/env".to_string(), format!("{ROLE}=lock"), format!("{OUT}={}", out.display())];
+    argv.extend(role_argv("role_lock"));
+    lock_state(&h, move |s| s.command = argv);
     // Started once it can (it may unlock at once: the lock is then gone).
     let deadline = Instant::now() + Duration::from_secs(5);
     while h.with(|ede| matches!(&ede.lock, LockState::Sealed(s) if s.child.is_none())) {

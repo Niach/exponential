@@ -612,8 +612,11 @@ fn the_approval_prompt_takes_only_the_persons_click() {
     assert_eq!(wait_lines(&out, 5)[4], r#"{"choice":"deny","n":5,"valid":true,"window":""}"#);
 
     // 6: a change taller than the screen: its header and actions stay.
+    // Review K2 rule 4: after that Deny the service's next approval is
+    // busy for 3 s (the asker retries); the click comes once it is armed.
     next(&r);
     let now = settled(&r);
+    std::thread::sleep(Duration::from_millis(800));
     picture(&r.h, "secret-change-long");
     let bounds = card(&r.before, &now);
     assert!(bounds.1 > 8 && bounds.3 < 800 - 8, "the card runs off the screen: {bounds:?}");

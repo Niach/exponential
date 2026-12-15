@@ -866,6 +866,32 @@ fn the_consent_prompt_answers_only_the_persons_own_hand() {
     assert!(matches!(root.open_sealed_prompt(SealedPrompt::Consent), Err(Error::Failed(ref f)) if f.code == ErrorCode::Conflict), "busy after a no");
     std::thread::sleep(ede_compositor::prompts::BUSY_AFTER_NO);
 
+    // Review K4: the keyboard in use is one other programs can control:
+    // one plain line in the pinned footer, read by a screen reader.
+    r.h.with(|ede| {
+        ede.virtual_input.added_writable("event4", "Keychron K2", "/dev/input/event4", &[ede_compositor::virtual_input::Controllable::Keyboard], false);
+        ede.virtual_input.used("event4", true);
+    });
+    let answer = ask_consent(&r.h);
+    settled(&r.h);
+    picture(&r.h, "consent-warning");
+    if let Some(a11y) = a11y.as_ref() {
+        let tree = a11y.probe(&["dump"]);
+        assert!(!nodes(&tree, "Other programs on this computer can control this keyboard").is_empty(), "the tree reads the warning: {tree}");
+    }
+    tap(&r.h, KEY_ESC);
+    assert_eq!(answer.recv_timeout(Duration::from_secs(10)).expect("Escape never answered"), false);
+    wait("the prompt stayed after its answer", || layers(&r.h) == 0);
+    r.h.with(|ede| ede.virtual_input.removed("event4"));
+    // The no counts from when the compositor saw the prompt end.
+    wait("the declined prompt stayed", || {
+        r.h.with(|ede| {
+            ede.sealed_prompts_tick();
+            ede.prompts.open.is_empty()
+        })
+    });
+    std::thread::sleep(ede_compositor::prompts::BUSY_AFTER_NO);
+
     // Escape.
     let answer = ask_consent(&r.h);
     settled(&r.h);
