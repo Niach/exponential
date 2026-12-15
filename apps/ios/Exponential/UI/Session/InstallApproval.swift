@@ -177,7 +177,7 @@ struct InstallTrustSpecimens: View {
         ZStack {
             AppBackground()
             NeedsYouPageContent(
-                rows: [],
+                entries: [],
                 waitingCode: waiting ? Self.rows[0].code : nil,
                 pendingInstalls: waiting ? 0 : Self.rows.count,
                 onOpen: { _ in }

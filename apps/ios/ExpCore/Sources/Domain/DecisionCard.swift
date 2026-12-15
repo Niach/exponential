@@ -98,14 +98,17 @@ public enum DecisionCard {
         public static let dismiss = "Dismiss"
         public static let fold = "Fold"
         public static let openFull = "Open full plan"
+        /// #EXP-2779: a question's corner button in THE Needs you list.
+        public static let openChat = "Open chat"
         /// #EXP-2324 ATTACH: the answer field's paperclip.
         public static let attach = "Attach file or image"
         public static let pages = ["page", "pages"]
         public static let questions = ["question", "questions"]
 
-        /// `Needs you · Plan` (`· <session>` for a child session's ask).
-        public static func caption(_ kind: Kind, sessionName: String? = nil) -> String {
-            var parts = [needsYou, kind == .plan ? plan : question]
+        /// `Needs you · Plan` (`· <session>` for a child session's ask);
+        /// `list` (#EXP-2779, THE Needs you list) drops `Needs you`: the page says it.
+        public static func caption(_ kind: Kind, sessionName: String? = nil, list: Bool = false) -> String {
+            var parts = (list ? [] : [needsYou]) + [kind == .plan ? plan : question]
             if let sessionName, !sessionName.isEmpty { parts.append(sessionName) }
             return parts.joined(separator: separator)
         }
@@ -120,6 +123,8 @@ public enum DecisionCard {
         public static let attach = "ui-attach"
         /// #EXP-2550: the answer field's leading glyph.
         public static let edit = "ui-edit"
+        /// #EXP-2779: a question's corner button in THE Needs you list.
+        public static let openChat = "action-chat"
     }
 
     public enum Layout {
@@ -168,6 +173,7 @@ public enum DecisionCard {
         public static let attachments = "decision-card-attachments"
         /// #EXP-2550: the card's inline answer field.
         public static let answerField = "decision-card-answer-field"
+        public static let openChat = "decision-card-open-chat"
     }
 
     // MARK: - Pages
@@ -298,13 +304,16 @@ public enum DecisionCard {
         return fill(Copy.counter, ["n": "\(clamp(step, steps: steps) + 1)", "m": "\(steps)"])
     }
 
-    public static func footer(kind: Kind, step: Int, steps: Int) -> Footer {
+    /// `list` (#EXP-2779, `listFooterCases`): the card as THE Needs you
+    /// list's entry, where a plan's first step dismisses too.
+    public static func footer(kind: Kind, step: Int, steps: Int, list: Bool = false) -> Footer {
         let at = clamp(step, steps: steps)
         let last = at >= steps - 1
         if kind == .question {
             return Footer(back: at > 0, secondary: last ? .dismiss : nil, primary: last ? .answer : .next)
         }
-        return Footer(back: at > 0, secondary: last ? .requestChanges : nil, primary: last ? .approve : .next)
+        let secondary: Footer.Secondary? = last ? .requestChanges : list && at == 0 ? .dismiss : nil
+        return Footer(back: at > 0, secondary: secondary, primary: last ? .approve : .next)
     }
 
     /// Review's rows: every question in page order with its answer.
