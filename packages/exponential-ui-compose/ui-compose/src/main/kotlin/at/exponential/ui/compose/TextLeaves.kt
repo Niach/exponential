@@ -54,7 +54,9 @@ import at.exponential.ui.json.shownText
 import at.exponential.ui.json.str
 import at.exponential.ui.measure.SurfaceMeasurer
 import at.exponential.ui.model.press
+import at.exponential.ui.model.announce
 import at.exponential.ui.paint.MarkdownPainter
+import at.exponential.ui.primitives.MarkdownCodeCopy
 import at.exponential.ui.primitives.MarkdownColors
 import at.exponential.ui.primitives.MarkdownImageAlt
 import at.exponential.ui.primitives.MarkdownView
@@ -573,6 +575,30 @@ fun markdownCodeSpans(text: String, lang: String?, color: (String) -> Color?): L
     return if (joined.toString() == text) out else emptyList()
 }
 
+/**
+ * #EXP-2783 (fixtures/markdown-render.json): a Markdown fenced block's copy
+ * button = CodeBlock's `copy` part (its recipe's look and hover), the
+ * builtin `CodeBlock.copy` / `CodeBlock.copied` icons, the `copy` / `copied`
+ * strings, the host's copy ([at.exponential.ui.host.HostPlugin.copy]) and
+ * the surface's announcement, as the CodeBlock's own button.
+ */
+internal fun markdownCodeCopy(cx: LeafContext): MarkdownCodeCopy {
+    val model = cx.model
+    val rest = cx.part("CodeBlock", "copy", emptyMap())
+    val hover = cx.part("CodeBlock", "copy", emptyMap(), listOf("hover"))
+    return MarkdownCodeCopy(
+        glyph = rest.color ?: cx.themeColor("mutedForeground") ?: Color.Unspecified,
+        hoverFill = hover.style.background?.takeIf { it.alpha > 0f } ?: cx.themeColor("accent") ?: Color.Unspecified,
+        hoverGlyph = hover.color ?: Color.Unspecified,
+        radius = rest.style.radius.takeIf { it > 0f }?.dp,
+        copyLabel = cx.string("copy"),
+        copiedLabel = cx.string("copied"),
+        copy = { model.host.copy(it) },
+        announce = { model.announce(it) },
+        icon = { copied, size, color -> IconView(builtinIcon(if (copied) "CodeBlock.copied" else "CodeBlock.copy", if (copied) "ui-check" else "ui-copy"), size, color, model) },
+    )
+}
+
 /** Markdown's fenced blocks in CodeBlock's colours under [model]'s theme. */
 internal fun markdownCodeHighlighter(model: SurfaceModel): MarkdownCodeHighlighter =
     MarkdownCodeHighlighter { text, lang -> markdownCodeSpans(text, lang) { model.codeTokenPart(it).color } }
@@ -761,6 +787,8 @@ internal fun MarkdownLeaf(cx: LeafContext) {
                 }
             },
             codeHighlighter = remember(model, model.effectiveTheme, model.mode) { markdownCodeHighlighter(model) },
+            // #EXP-2783: a fenced block's copy button = THE CodeBlock `copy` part.
+            codeCopy = markdownCodeCopy(cx),
             image = { src, alt ->
                 val picture = rememberPolicedImage(model, src)
                 if (picture != null) {

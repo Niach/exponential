@@ -4242,10 +4242,10 @@
     "exponential-ui-markdown": {
       "android": {
         "file": "shots/exponential-ui-markdown/android.webp",
-        "width": 810,
+        "width": 876,
         "height": 1800,
-        "bytes": 23708,
-        "sha256": "d74008f941fce970d456ca4b43a6af01a8b37e42c1b6c32442e35450170c027b"
+        "bytes": 32960,
+        "sha256": "52233732c35753198e13c442a65bd3c848bd58d978ca680912b81d3743b72eb2"
       },
       "desktop": {
         "file": "shots/exponential-ui-markdown/desktop.webp",
