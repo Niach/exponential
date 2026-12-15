@@ -33,6 +33,22 @@ final class AuthRepositoryTests: XCTestCase {
         auth.setToken(token, email: "\(userId)@x.com", userId: userId, onboardingKnown: true)
     }
 
+    // #EXP-2782: no active account: a screen reads the identity of the account
+    // its route names; every signed-in server is listed together.
+    func testIdentityIsReadPerAccount() {
+        let auth = makeAuth()
+        signIn(auth, url: cloud, userId: "A", token: "tA")
+        signIn(auth, url: selfHosted, userId: "B", token: "tB")
+        let cloudId = ServerAccount.makeId(instanceUrl: cloud, userId: "A")
+        let selfHostedId = ServerAccount.makeId(instanceUrl: selfHosted, userId: "B")
+        XCTAssertEqual(auth.userId(forAccountId: cloudId), "A")
+        XCTAssertEqual(auth.userId(forAccountId: selfHostedId), "B")
+        XCTAssertEqual(auth.userEmail(forAccountId: cloudId), "A@x.com")
+        // No route account = the home account (the last sign-in).
+        XCTAssertEqual(auth.userId(forAccountId: ""), "B")
+        XCTAssertEqual(Set(auth.signedInAccounts.map(\.id)), [cloudId, selfHostedId])
+    }
+
     func testNoAccountsIsNotAuthenticated() {
         let auth = makeAuth()
         XCTAssertFalse(auth.hasAuthenticatedAccount)

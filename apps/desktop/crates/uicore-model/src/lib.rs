@@ -17,63 +17,42 @@ pub mod session_area;
 pub mod settings;
 pub mod spaces;
 
+/// EDE-65: where a start-menu issue lives: a Local desktop or a team of
+/// the login.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
-pub enum SwitcherKind {
+pub enum SourceKind {
     Local,
     Team,
 }
 
+/// #EXP-2782: one Local desktop of this machine.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct SwitcherEntry {
-    pub kind: SwitcherKind,
+pub struct LocalDesktop {
     pub id: String,
     pub name: String,
-    /// EDE-56: the Exponential account a team belongs to (its id); a local desktop has none.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub account: Option<String>,
-    /// EDE-56: the account's email, the section's label.
-    #[serde(default, rename = "accountName", skip_serializing_if = "Option::is_none")]
-    pub account_name: Option<String>,
 }
 
-impl SwitcherEntry {
-    pub fn local(id: impl Into<String>, name: impl Into<String>) -> Self {
-        Self { kind: SwitcherKind::Local, id: id.into(), name: name.into(), account: None, account_name: None }
-    }
-
-    pub fn team(id: impl Into<String>, name: impl Into<String>, account: impl Into<String>, account_name: impl Into<String>) -> Self {
-        Self { kind: SwitcherKind::Team, id: id.into(), name: name.into(), account: Some(account.into()), account_name: Some(account_name.into()) }
+impl LocalDesktop {
+    pub fn new(id: impl Into<String>, name: impl Into<String>) -> Self {
+        Self { id: id.into(), name: name.into() }
     }
 }
 
-/// EDE-56: one section of the switcher ([`switcher_sections`]).
+/// #EXP-2782: the Local desktop the person opened (`None` = the login,
+/// every team of it). No team is ever current: no account switcher.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct SwitcherSection {
-    pub kind: SwitcherSectionKind,
-    pub id: String,
-    pub label: String,
-    pub entries: Vec<SwitcherSectionEntry>,
+pub struct Local {
+    pub open: Option<String>,
+    pub desktops: Vec<LocalDesktop>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum SwitcherSectionKind {
-    Local,
-    Account,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct SwitcherSectionEntry {
-    #[serde(flatten)]
-    pub entry: SwitcherEntry,
-    pub current: bool,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Switcher {
-    pub current: SwitcherEntry,
-    pub entries: Vec<SwitcherEntry>,
+impl Local {
+    /// The open desktop's row.
+    pub fn open_desktop(&self) -> Option<&LocalDesktop> {
+        let open = self.open.as_ref()?;
+        self.desktops.iter().find(|d| &d.id == open)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -140,7 +119,7 @@ impl AltTab {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ShellState {
-    pub switcher: Switcher,
+    pub local: Local,
     pub windows: Vec<ShellWindow>,
     pub mru: Vec<String>,
     pub workspaces: Workspaces,
@@ -153,10 +132,7 @@ impl Default for ShellState {
     /// The fixture's `initial`: one local desktop, no windows, one workspace.
     fn default() -> Self {
         Self {
-            switcher: Switcher {
-                current: SwitcherEntry::local("local", "Local"),
-                entries: vec![SwitcherEntry::local("local", "Local")],
-            },
+            local: Local { open: Some("local".into()), desktops: vec![LocalDesktop::new("local", "Local")] },
             windows: Vec::new(),
             mru: Vec::new(),
             workspaces: Workspaces { active: 0, count: 1 },
@@ -179,14 +155,12 @@ pub enum ScrollDirection {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind")]
 pub enum ShellEvent {
-    #[serde(rename = "switcher.pick")]
-    SwitcherPick {
-        #[serde(rename = "entryKind")]
-        entry_kind: SwitcherKind,
-        id: String,
-    },
-    #[serde(rename = "switcher.set")]
-    SwitcherSet { entries: Vec<SwitcherEntry> },
+    #[serde(rename = "local.open")]
+    LocalOpen { id: String },
+    #[serde(rename = "local.close")]
+    LocalClose,
+    #[serde(rename = "local.set")]
+    LocalSet { desktops: Vec<LocalDesktop> },
     #[serde(rename = "window.opened")]
     WindowOpened { id: String, app: String, title: String, workspace: usize },
     #[serde(rename = "window.closed")]
@@ -366,18 +340,18 @@ fn open_start_menu(s: &mut ShellState) {
 pub fn reduce(given: &ShellState, event: &ShellEvent) -> ShellState {
     let mut s = given.clone();
     match event {
-        ShellEvent::SwitcherPick { entry_kind, id } => {
-            if let Some(hit) = s.switcher.entries.iter().find(|x| &x.kind == entry_kind && &x.id == id) {
-                s.switcher.current = hit.clone();
-                // #EDE-65: the switcher lives in the start menu; a pick closes it.
+        ShellEvent::LocalOpen { id } => {
+            if s.local.desktops.iter().any(|d| &d.id == id) {
+                s.local.open = Some(id.clone());
+                // A desktop opened from the start menu closes it.
                 s.start_menu = closed_start_menu();
             }
         }
-        ShellEvent::SwitcherSet { entries } => {
-            if !entries.is_empty() {
-                let kept = entries.iter().find(|x| x.kind == s.switcher.current.kind && x.id == s.switcher.current.id).cloned();
-                s.switcher.entries = entries.clone();
-                s.switcher.current = kept.unwrap_or_else(|| entries[0].clone());
+        ShellEvent::LocalClose => s.local.open = None,
+        ShellEvent::LocalSet { desktops } => {
+            s.local.desktops = desktops.clone();
+            if !desktops.iter().any(|d| Some(&d.id) == s.local.open.as_ref()) {
+                s.local.open = None;
             }
         }
         ShellEvent::WindowOpened { id, app, title, workspace } => {
@@ -845,33 +819,7 @@ pub fn workspace_badges(state: &ShellState) -> Vec<WorkspaceBadge> {
         .collect()
 }
 
-/// EDE-56: the switcher's sections: the Local desktops first, then one per
-/// account in first-appearance order, the current entry marked.
-pub fn switcher_sections(state: &ShellState) -> Vec<SwitcherSection> {
-    let current = &state.switcher.current;
-    let mark = |e: &SwitcherEntry| SwitcherSectionEntry { entry: e.clone(), current: e.kind == current.kind && e.id == current.id };
-    let mut sections = vec![SwitcherSection {
-        kind: SwitcherSectionKind::Local,
-        id: "local".into(),
-        label: "Local desktops".into(),
-        entries: state.switcher.entries.iter().filter(|e| e.kind == SwitcherKind::Local).map(mark).collect(),
-    }];
-    for entry in state.switcher.entries.iter().filter(|e| e.kind != SwitcherKind::Local) {
-        let id = entry.account.clone().unwrap_or_default();
-        let index = match sections.iter().position(|s| s.kind == SwitcherSectionKind::Account && s.id == id) {
-            Some(i) => i,
-            None => {
-                let label = entry.account_name.clone().unwrap_or_else(|| if id.is_empty() { "Exponential".into() } else { id.clone() });
-                sections.push(SwitcherSection { kind: SwitcherSectionKind::Account, id: id.clone(), label, entries: Vec::new() });
-                sections.len() - 1
-            }
-        };
-        sections[index].entries.push(mark(entry));
-    }
-    sections
-}
-
-/// The switcher's order: the active workspace's windows in mru order
+/// The Alt+Tab switcher's order: the active workspace's windows in mru order
 /// (minimized included, Mint's default); with `alt_tab.app` only that app's.
 pub fn alt_tab_order(state: &ShellState) -> Vec<String> {
     let listed = |id: &String| {
@@ -1019,7 +967,7 @@ pub struct StartMenuIssue {
     pub identifier: String,
     pub title: String,
     pub status: String,
-    pub source: SwitcherKind,
+    pub source: SourceKind,
     pub source_id: String,
     pub source_name: String,
     pub board: String,
@@ -1033,7 +981,7 @@ pub struct StartMenuIssueRow {
     pub title: String,
     pub status: String,
     pub icon: String,
-    pub source: SwitcherKind,
+    pub source: SourceKind,
     pub source_id: String,
     pub context: String,
 }

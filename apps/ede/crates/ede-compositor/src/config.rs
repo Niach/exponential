@@ -169,12 +169,57 @@ pub struct OutputSettings {
     pub scale: Option<f64>,
     /// `[x, y]` in logical px.
     pub position: Option<[i32; 2]>,
+    /// #EDE-317: `"normal"`, `"90"`, `"180"`, `"270"`, `"flipped"`,
+    /// `"flipped-90"`, `"flipped-180"`, `"flipped-270"` (counter-clockwise,
+    /// as wl_output says it).
+    pub transform: Option<String>,
+    /// #EDE-318: the taskbar's output, where the pointer starts and windows
+    /// without a home open; at most one entry says so.
+    pub primary: bool,
 }
 
 impl OutputSettings {
     /// `(width, height, refresh in mHz)` of `mode`, refresh 0 = any.
     pub fn parsed_mode(&self) -> Option<(i32, i32, i32)> {
         parse_mode(self.mode.as_deref()?)
+    }
+
+    /// `transform` as a wl_output transform, `None` = unset or unknown.
+    pub fn parsed_transform(&self) -> Option<smithay::utils::Transform> {
+        parse_transform(self.transform.as_deref()?)
+    }
+}
+
+/// The names `[[outputs]] transform` and `set_output` take (#EDE-317).
+pub const TRANSFORM_NAMES: [&str; 8] = ["normal", "90", "180", "270", "flipped", "flipped-90", "flipped-180", "flipped-270"];
+
+pub fn parse_transform(text: &str) -> Option<smithay::utils::Transform> {
+    use smithay::utils::Transform as T;
+    Some(match text {
+        "normal" => T::Normal,
+        "90" => T::_90,
+        "180" => T::_180,
+        "270" => T::_270,
+        "flipped" => T::Flipped,
+        "flipped-90" => T::Flipped90,
+        "flipped-180" => T::Flipped180,
+        "flipped-270" => T::Flipped270,
+        _ => return None,
+    })
+}
+
+/// The name of `t` [`parse_transform`] reads back.
+pub fn transform_name(t: smithay::utils::Transform) -> &'static str {
+    use smithay::utils::Transform as T;
+    match t {
+        T::Normal => "normal",
+        T::_90 => "90",
+        T::_180 => "180",
+        T::_270 => "270",
+        T::Flipped => "flipped",
+        T::Flipped90 => "flipped-90",
+        T::Flipped180 => "flipped-180",
+        T::Flipped270 => "flipped-270",
     }
 }
 
@@ -466,6 +511,12 @@ impl Config {
             if o.scale.is_some_and(|s| !(0.5..=4.0).contains(&s)) {
                 return Err(format!("output {}: scale must be between 0.5 and 4", o.name));
             }
+            if o.transform.as_deref().is_some_and(|t| parse_transform(t).is_none()) {
+                return Err(format!("output {}: transform is one of {}, got {:?}", o.name, TRANSFORM_NAMES.join(", "), o.transform));
+            }
+        }
+        if cfg.outputs.iter().filter(|o| o.primary).count() > 1 {
+            return Err("only one [[outputs]] entry may say primary = true".into());
         }
         Ok(cfg)
     }
@@ -563,6 +614,21 @@ mod tests {
         assert_eq!(parse_mode("1920x1080"), Some((1920, 1080, 0)));
         assert!(Config::parse("[[outputs]]\nname = \"DP-1\"\nmode = \"big\"\n").is_err());
         assert!(Config::parse("[[outputs]]\nname = \"DP-1\"\nscale = 9\n").is_err());
+    }
+
+    /// #EDE-317/318: a rotation and the primary output.
+    #[test]
+    fn outputs_take_a_transform_and_one_primary() {
+        let cfg = Config::parse("[[outputs]]\nname = \"DP-1\"\ntransform = \"90\"\n[[outputs]]\nname = \"DP-2\"\nprimary = true\n").unwrap();
+        assert_eq!(cfg.output("DP-1").unwrap().parsed_transform(), Some(smithay::utils::Transform::_90));
+        assert!(!cfg.output("DP-1").unwrap().primary);
+        assert!(cfg.output("DP-2").unwrap().primary);
+        assert_eq!(cfg.output("DP-2").unwrap().parsed_transform(), None);
+        for name in TRANSFORM_NAMES {
+            assert_eq!(transform_name(parse_transform(name).unwrap()), name);
+        }
+        assert!(Config::parse("[[outputs]]\nname = \"DP-1\"\ntransform = \"45\"\n").is_err());
+        assert!(Config::parse("[[outputs]]\nname = \"DP-1\"\nprimary = true\n[[outputs]]\nname = \"DP-2\"\nprimary = true\n").is_err());
     }
 
     /// #EDE-172 (P14, eDE's flip): in a real session the compositor starts

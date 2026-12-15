@@ -103,9 +103,13 @@ impl Ede {
                 pointer.frame(self);
             }
             InputEvent::PointerMotionAbsolute { event, .. } => {
-                let Some(output) = self.desk.space.outputs().next().cloned() else { return };
+                // #EDE-318/317: onto the primary output, the device's
+                // corner turned as the output is.
+                let Some(output) = self.primary_output() else { return };
                 let Some(geo) = self.desk.space.output_geometry(&output) else { return };
-                let pos = event.position_transformed(geo.size) + geo.loc.to_f64();
+                let transform = output.current_transform();
+                let size = transform.invert().transform_size(geo.size);
+                let pos = transform.transform_point_in(event.position_transformed(size), &size.to_f64()) + geo.loc.to_f64();
                 self.person_pointer_motion_to(pos, event.time().millis());
             }
             InputEvent::PointerButton { event, .. } => self.person_pointer_button(event.button_code(), event.state(), event.time().millis()),

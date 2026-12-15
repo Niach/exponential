@@ -129,11 +129,15 @@ class CiRunViewModel @Inject constructor(
     private val api: CiApi,
     private val repositoriesApi: RepositoriesApi,
 ) : ViewModel() {
+    /** #EXP-2782: the account this screen shows: its route's, else the default. */
+    private val screenAccountId: kotlinx.coroutines.flow.StateFlow<String?> =
+        com.exponential.app.data.auth.screenAccountId(auth, savedStateHandle)
+
 
     val runId: String = savedStateHandle["runId"] ?: ""
     private val requestedJob: String? = savedStateHandle.get<String>("job")?.takeIf { it.isNotEmpty() }
 
-    private val dbFlow = accountDatabaseFlow(auth, holder)
+    private val dbFlow = accountDatabaseFlow(screenAccountId, holder)
 
     /** Null while not synced (yet). */
     val run: StateFlow<CiRunEntity?> = dbFlow.scopedQuery(null as CiRunEntity?) { it.ciRunDao().observeById(runId) }
@@ -163,7 +167,7 @@ class CiRunViewModel @Inject constructor(
 
     private fun loadRunJobs(run: CiRunEntity) {
         if (jobsAsked || run.state == "pending") return
-        val accountId = auth.activeAccountId.value ?: return
+        val accountId = screenAccountId.value ?: return
         jobsAsked = true
         viewModelScope.launch {
             runCatching { api.runJobs(accountId, run.id) }
@@ -249,7 +253,7 @@ class CiRunViewModel @Inject constructor(
 
     private fun loadRepository(run: CiRunEntity) {
         if (repoAsked == run.repositoryId) return
-        val accountId = auth.activeAccountId.value ?: return
+        val accountId = screenAccountId.value ?: return
         repoAsked = run.repositoryId
         viewModelScope.launch {
             runCatching { repositoriesApi.list(accountId, run.teamId) }
@@ -302,7 +306,7 @@ class CiRunViewModel @Inject constructor(
         tail = viewModelScope.launch {
             var offset = 0L
             while (true) {
-                val accountId = auth.activeAccountId.value
+                val accountId = screenAccountId.value
                 val read = accountId?.let { id ->
                     runCatching { api.log(id, jobId, offset) }
                         .onFailure { if (it is CancellationException) throw it }
@@ -330,7 +334,7 @@ class CiRunViewModel @Inject constructor(
     val opened: SharedFlow<String> = _opened
 
     fun rerunFailed() {
-        val accountId = auth.activeAccountId.value ?: return
+        val accountId = screenAccountId.value ?: return
         viewModelScope.launch {
             _busy.value = CiRunView.Busy.Rerun
             runCatching { api.rerunFailed(accountId, runId) }
@@ -346,7 +350,7 @@ class CiRunViewModel @Inject constructor(
     /** #EXP-2172: Re-run all = `ci.rerun{failedOnly: false}`; ours opens the
      *  new run, a GitHub run stays (a new attempt of the same row). */
     fun rerunAll() {
-        val accountId = auth.activeAccountId.value ?: return
+        val accountId = screenAccountId.value ?: return
         viewModelScope.launch {
             _busy.value = CiRunView.Busy.RerunAll
             runCatching { api.rerun(accountId, runId, failedOnly = false) }
@@ -360,7 +364,7 @@ class CiRunViewModel @Inject constructor(
     }
 
     fun cancel() {
-        val accountId = auth.activeAccountId.value ?: return
+        val accountId = screenAccountId.value ?: return
         viewModelScope.launch {
             _busy.value = CiRunView.Busy.Cancel
             runCatching { api.cancel(accountId, runId) }
@@ -381,7 +385,12 @@ class CiRunViewModel @Inject constructor(
 class RunnerSettingsViewModel @Inject constructor(
     private val auth: AuthRepository,
     private val api: CiApi,
+    screenHandle: androidx.lifecycle.SavedStateHandle,
 ) : ViewModel() {
+    /** #EXP-2782: the account this screen shows: its route's, else the default. */
+    private val screenAccountId: kotlinx.coroutines.flow.StateFlow<String?> =
+        com.exponential.app.data.auth.screenAccountId(auth, screenHandle)
+
 
     private val _failure = MutableStateFlow<FailedAction?>(null)
     val failure: StateFlow<FailedAction?> = _failure
@@ -390,7 +399,7 @@ class RunnerSettingsViewModel @Inject constructor(
     /** `ci.setRunner` with the WHOLE object; a failure toasts and [onFailed]
      *  hands the caller its optimistic value back. */
     fun setRunner(deviceId: String, settings: RunnerSettings.Settings, onFailed: () -> Unit = {}) {
-        val accountId = auth.activeAccountId.value ?: return
+        val accountId = screenAccountId.value ?: return
         viewModelScope.launch {
             runCatching {
                 api.setRunner(accountId, deviceId, settings)

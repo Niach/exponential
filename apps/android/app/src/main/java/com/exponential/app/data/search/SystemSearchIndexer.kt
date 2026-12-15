@@ -83,7 +83,7 @@ class SystemSearchIndexer @Inject constructor(
         val caps = SystemSearch.PRODUCTION_CAPS
         combine(
             db.boardDao().observeAll(),
-            db.issueDao().observeAll(),
+            db.issueDao().observeAllBrief(),
             db.sessionDao().observeSearchableChats(caps.maxChats),
         ) { boards, issues, sessions ->
             val live = boards.filter { it.deletedAt == null }

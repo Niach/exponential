@@ -86,7 +86,7 @@ struct AppRunScreen: View {
                 screenLinkApplied = true
                 screenRequest = screen
             }
-            model.bind(accountId: accountId, appId: appId, userId: deps.auth.userId, db: deps.db)
+            model.bind(accountId: accountId, appId: appId, userId: deps.auth.userId(forAccountId: accountId), db: deps.db)
             model.loadAccess(accountId: accountId, appId: appId, trpc: deps.trpc)
         }
         .onDisappear { model.stop() }
@@ -97,9 +97,9 @@ struct AppRunScreen: View {
                     if let app = model.app {
                         AppMenuSheet(
                             title: app.name,
-                            canEdit: model.canManage(userId: deps.auth.userId),
+                            canEdit: model.canManage(userId: deps.auth.userId(forAccountId: accountId)),
                             canExport: app.publishedVersion > 0,
-                            canManage: model.canManage(userId: deps.auth.userId)
+                            canManage: model.canManage(userId: deps.auth.userId(forAccountId: accountId))
                         ) { action in
                             pendingMenu = action
                             menuOpen = false
@@ -135,7 +135,7 @@ struct AppRunScreen: View {
     }
 
     private func hasMenu(_ app: AppListEntry) -> Bool {
-        app.publishedVersion > 0 || model.canManage(userId: deps.auth.userId)
+        app.publishedVersion > 0 || model.canManage(userId: deps.auth.userId(forAccountId: accountId))
     }
 
     private func title(_ app: AppListEntry) -> some View {
@@ -164,9 +164,9 @@ struct AppRunScreen: View {
         pendingMenu = nil
         switch action {
         case .edit:
-            if model.canManage(userId: deps.auth.userId) { pushRoute(.app(accountId: accountId, appId: appId)) }
+            if model.canManage(userId: deps.auth.userId(forAccountId: accountId)) { pushRoute(.app(accountId: accountId, appId: appId)) }
         case .export: exportOpen = model.app.map { $0.publishedVersion > 0 } ?? false
-        case .delete: deleteOpen = model.canManage(userId: deps.auth.userId)
+        case .delete: deleteOpen = model.canManage(userId: deps.auth.userId(forAccountId: accountId))
         // The editor's menu only.
         case .publish, .versions, .settings: break
         }

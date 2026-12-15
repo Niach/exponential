@@ -20,6 +20,13 @@
 #      nothing fetched into for DISK_KEEPER_CI_CACHE_DAYS (3); a CI job's cargo
 #      target (a CACHEDIR-tagged ~/.cache/*-ci/target) over DISK_KEEPER_CI_TARGET_GB
 #      (25), whole, while no process works in it (the next job rebuilds it).
+#   0b. the lanes' own targets (`lane.sh --own-target`, ~/.cache/exp-targets/<hash>):
+#      `own-target.sh sweep` removes each one whose session ended or that sat idle
+#      for EXP_OWN_TARGET_IDLE_HOURS (4), never while a lane run works in its
+#      worktree (scripts/lanes/own-target.sh). 2026-12-15: per-worktree targets
+#      of 6-30 GB each took mint under the 30 GB floor. The keeper is a timer of
+#      its own: it never takes a lane slot, asks the lane queue or starts a session,
+#      so the floor that refuses those never refuses it.
 # Deletes ONLY regenerable build output, each step only while free space is still low:
 #   1. Docker build cache above 20 GB, dangling images, then ANONYMOUS volumes
 #      (64-hex names) no container uses, created over an hour ago (#EXP-2570: 702
@@ -65,7 +72,8 @@
 # DISK_KEEPER_RUNNERS (exp-runners-runner-1-1 exp-runners-runner-2-1), CARGO_TARGET_DIR
 # (default: <repos>/Niach/exponential.cargo-target when it exists), DISK_KEEPER_TMP
 # (/tmp), DISK_KEEPER_SESSION_DAYS (7), EXP_SESSION_MANIFEST_DIR (the manifests),
-# DISK_KEEPER_CI_CACHE_DAYS (3), DISK_KEEPER_CI_TARGET_GB (25).
+# DISK_KEEPER_CI_CACHE_DAYS (3), DISK_KEEPER_CI_TARGET_GB (25), EXP_OWN_TARGET_IDLE_HOURS (4),
+# EXP_OWN_TARGET_ROOT (~/.cache/exp-targets), EXP_LANE_LOCK_ROOT (/tmp: the lane locks).
 set -uo pipefail
 
 TARGET_GB="${DISK_KEEPER_TARGET_GB:-80}"
@@ -86,7 +94,7 @@ MODE=clean
 case "${1:-}" in
   "") ;;
   --dry-run) MODE=dry-run ;;
-  -h|--help) sed -n '2,52p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+  -h|--help) sed -n '2,76p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
   *) echo "usage: $0 [--dry-run]" >&2; exit 2 ;;
 esac
 [ "$(uname -s)" = "Linux" ] || { echo "disk-keeper: Linux only" >&2; exit 0; }
@@ -224,6 +232,24 @@ ci_caps() {
   done < <(find "$HOME/.cache" -mindepth 3 -maxdepth 3 -path "$HOME/.cache/*-ci/target/CACHEDIR.TAG" -user "$ME" -print0 2>/dev/null)
 }
 ci_caps
+
+# 0b. The lanes' own targets, every run (see the header). The installed copy
+# sits beside this script; a run from the checkout finds the repo's.
+own_target_script() {
+  local d
+  d="$(cd "$(dirname "$0")" && pwd)"
+  for f in "$d/own-target.sh" "$d/../../../scripts/lanes/own-target.sh"; do
+    [ -f "$f" ] && { echo "$f"; return 0; }
+  done
+  return 1
+}
+if ot="$(own_target_script)"; then
+  while IFS= read -r line; do
+    case "$line" in "own-target: keeps "*) [ "$MODE" = "dry-run" ] && log "$line" ;; "") ;; *) log "$line" ;; esac
+  done < <(sh "$ot" sweep $([ "$MODE" = "dry-run" ] && echo --dry-run) 2>&1)
+else
+  log "WARN own-target.sh not found beside $0: own targets not swept (re-run install-disk-keeper.sh)"
+fi
 
 start="$(free_gb)"
 if [ "$MODE" != "dry-run" ] && [ "$start" -ge "$TARGET_GB" ]; then

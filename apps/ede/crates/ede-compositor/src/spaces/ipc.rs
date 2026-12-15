@@ -2,7 +2,7 @@
 //! its session's one space; the space is found again through the session,
 //! never through a connection (ePilot connects per call).
 
-use ede_protocol::{CaptureTarget, ErrorCode, Failure, OutputInfo, Request, SessionId, SpaceId, SpaceInfo, WindowId, WindowInfo};
+use ede_protocol::{CaptureTarget, ErrorCode, Failure, OutputInfo, Request, SessionId, SpaceAccessibility, SpaceId, SpaceInfo, SpaceWindow, WindowId, WindowInfo};
 use smithay::desktop::Window;
 
 use super::{
@@ -105,7 +105,7 @@ impl Ede {
                 let size = output.current_mode().map(|m| m.size).unwrap_or_default();
                 let modes = vec![ede_protocol::ModeInfo { width: size.w, height: size.h, refresh: 60_000, preferred: true, current: true }];
                 let p = output.physical_properties();
-                let info = OutputInfo { name: output.name(), x: 0, y: 0, width: size.w, height: size.h, scale: 1.0, modes, make: p.make, model: p.model, physical_mm: [0, 0], space: Some(id) };
+                let info = OutputInfo { name: output.name(), x: 0, y: 0, width: size.w, height: size.h, scale: 1.0, modes, make: p.make, model: p.model, physical_mm: [0, 0], space: Some(id), transform: None, primary: false };
                 json(serde_json::to_value(vec![info]).unwrap())
             }
             Request::FocusWindow { window } => {
@@ -130,6 +130,37 @@ impl Ede {
             }
             _ => Err(Failure::new(ErrorCode::Forbidden, "not an op of an agent space")),
         }
+    }
+
+    /// #EDE-27: `space_accessibility` of a space connection, its own space
+    /// `desk`: its bus (once something was launched there and while no
+    /// protected app is there, [`super::a11y`]), its processes classified,
+    /// and its windows with their processes.
+    pub(crate) fn space_accessibility(&self, desk: DeskId) -> Result<SpaceAccessibility, Failure> {
+        let space = self.spaces.get(desk).ok_or_else(|| Failure::new(ErrorCode::NotFound, "this grant has no space"))?;
+        if space.a11y.closed {
+            return Err(Failure::new(ErrorCode::Unavailable, "a protected app is open in this space, so it has no accessibility bus: once it is closed, relaunch an app to read it"));
+        }
+        if !space.session.started() || std::os::unix::net::UnixStream::connect(space.dir.join("bus")).is_err() {
+            return Err(Failure::new(ErrorCode::Unavailable, "the space has no bus yet: launch an app in it first"));
+        }
+        let focus = space.desk.seat.get_keyboard().and_then(|k| k.current_focus());
+        let windows = space
+            .desk
+            .space
+            .elements()
+            .filter(|w| !crate::ipc::x11_override_redirect(w))
+            .filter_map(|w| {
+                let g = space.desk.space.element_geometry(w)?;
+                let protected = self.is_protected_window(w);
+                let (title, app_id) = window_title(w);
+                let focused = focus.is_some() && smithay::wayland::seat::WaylandFocus::wl_surface(w).map(|s| s.into_owned()) == focus;
+                // The surface's origin: the geometry's place less the geometry's offset in it.
+                let surface = g.loc - smithay::desktop::space::SpaceElement::geometry(w).loc;
+                Some(SpaceWindow { id: window_id(w), pid: crate::protected::window_pid(self, w), app_id, title: title.filter(|_| !protected), x: g.loc.x, y: g.loc.y, width: g.size.w, height: g.size.h, surface_x: surface.x, surface_y: surface.y, focused, protected })
+            })
+            .collect();
+        Ok(SpaceAccessibility { bus: space.session.address(&space.dir), processes: self.space_processes(desk), windows })
     }
 
     fn space_window_by_id(&self, desk: DeskId, id: &WindowId) -> Result<Window, Failure> {

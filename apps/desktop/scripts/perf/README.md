@@ -11,7 +11,7 @@ Three rigs measure input-to-paint (scroll, type, hover, click) on the desktop ID
 ## Machine rules (mint)
 
 - Build and run only through the heavy lane: `scripts/lanes/lane.sh heavy <owner> [--own-target] -- …`, with one job at a time.
-- Use `--own-target`, because the shared target can serve another worktree's `ui`. Delete `apps/desktop/target` when you are done.
+- Use `--own-target`, because the shared target can serve another worktree's `ui`. It builds under `~/.cache/exp-targets/<hash>` (`scripts/lanes/own-target.sh dir`), which the disk keeper sweeps once idle for 4 h.
 - Every run is one capped scope: MemoryMax, no swap, and CPUQuota set to all cores. The scope holds the measured app and its load, and the run ends with a scope kill. Never use pkill.
 - Both scripts refuse to start while a Steam game runs (`app-steam*` scope), and they kill the running scope if one starts.
 - The display is private (`:153` by default). `:0`, `:1` and `:2` are refused. Everything lives under `~/.cache` (`$RIG`).
@@ -25,13 +25,14 @@ cd apps/desktop
 BINDGEN_EXTRA_CLANG_ARGS="-I/usr/lib/gcc/x86_64-linux-gnu/13/include" \
   ../../scripts/lanes/lane.sh heavy <owner> --own-target -- sh -c \
   'nice -n 19 cargo test -p ui --release --lib --no-run && nice -n 19 cargo build -p app --release'
-BIN=$(ls -t target/release/deps/ui-* | grep -v '\.d$' | head -1)
+T=$(../../scripts/lanes/own-target.sh dir)   # the own target, outside the checkout
+BIN=$(ls -t "$T"/release/deps/ui-* | grep -v '\.d$' | head -1)
 
 # 1. headless, idle vs stressed (EXP_LAG_STRESS=all), 3 rounds → table.md
 ../../scripts/lanes/lane.sh heavy <owner> -- scripts/perf/lag-stress.sh "$BIN" 3
 
 # 2. + 3. real window: the IDE and Chromium, idle vs stressed, 2 rounds → table.md
-../../scripts/lanes/lane.sh heavy <owner> -- scripts/perf/lag-window.sh target/release/exp-desktop "$BIN" :153 2
+../../scripts/lanes/lane.sh heavy <owner> -- scripts/perf/lag-window.sh "$T"/release/exp-desktop "$BIN" :153 2
 ```
 
 You can also run the headless bench alone: `EXP_LAG_STRESS=<threads|all> cargo test -p ui --release --lib lag_bench -- --ignored --nocapture`. It prints `[lag-summary]` lines with p50/p95/p99/max per scenario. `EXP_LAG_BUDGET=1` makes the session-delta p95 budget (16.7 ms) fail the run.

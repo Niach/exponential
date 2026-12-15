@@ -139,7 +139,7 @@ class FcmService : FirebaseMessagingService() {
         val targetUserId = data["userId"]
         val account = PushDeepLinks.resolveAccount(
             accounts = auth.accounts.value,
-            activeAccountId = auth.activeAccountId.value,
+            defaultAccountId = auth.defaultAccountId.value,
             targetUserId = targetUserId,
         )
         val intent = contentIntent(target, targetUserId)
@@ -171,9 +171,9 @@ class FcmService : FirebaseMessagingService() {
         // #EXP-1641: the push's account (its userId, as a tap resolves it)
         // runs the actions; none on this device = no actions.
         val actionAccount = when (account) {
-            PushDeepLinks.Account.Active -> auth.activeAccountId.value
+            PushDeepLinks.Account.Default -> auth.defaultAccountId.value
                 ?.takeIf { id -> auth.accounts.value.any { it.id == id && it.token != null } }
-            is PushDeepLinks.Account.Switch -> account.id
+            is PushDeepLinks.Account.Other -> account.id
             PushDeepLinks.Account.Unknown -> null
         }
         val actionViews = NotificationActionReceiver.build(this, actions, data, actionAccount, notificationId, pendingIntent, thread)
@@ -202,7 +202,7 @@ class FcmService : FirebaseMessagingService() {
         null -> null
         is ViewingScreen.Thread -> screen.thread
         is ViewingScreen.Session -> {
-            val root = auth.activeAccountId.value?.let { account ->
+            val root = auth.defaultAccountId.value?.let { account ->
                 runCatching {
                     runBlocking { databaseHolder.database(account).sessionDao().getById(screen.sessionId)?.rootId }
                 }.getOrNull()
@@ -215,7 +215,7 @@ class FcmService : FirebaseMessagingService() {
     private fun contentIntent(target: PushDeepLinks.Target?, targetUserId: String?): Intent {
         val account = PushDeepLinks.resolveAccount(
             accounts = auth.accounts.value,
-            activeAccountId = auth.activeAccountId.value,
+            defaultAccountId = auth.defaultAccountId.value,
             targetUserId = targetUserId,
         )
         return if (target != null && account != PushDeepLinks.Account.Unknown) {

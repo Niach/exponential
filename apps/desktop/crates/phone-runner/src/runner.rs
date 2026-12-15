@@ -22,8 +22,14 @@ use crate::turn::{ToolLoop, TurnScope};
 /// answers that are read aloud.
 pub const DEFAULT_SYSTEM: &str = "You are a voice assistant running entirely on this phone. You know nothing about the present moment or the person's own data except what your tools return, so call a tool whenever one can answer. Answer in one to three short, plain sentences that sound natural when read aloud: no lists, no markdown, no emoji.";
 
-/// The conversation lines a turn sees (older ones drop off, whole exchanges).
+/// The most conversation lines a turn sees (older ones drop off, whole
+/// exchanges, [`HISTORY_STEP`] at a time).
 pub const HISTORY_LINES: usize = 16;
+
+/// The window moves in steps, not with every turn: while it stands still, a
+/// prompt continues the one before and the model rereads none of it
+/// ([`crate::reuse`]).
+const HISTORY_STEP: usize = 8;
 
 /// Where the in-process hub "answers" (nothing listens: the grant only names
 /// it, the [`crate::tools::LocalHub`] serves it in process).
@@ -132,11 +138,21 @@ impl PhoneRunner {
         catalog::find(id).ok_or_else(|| format!("no model `{id}`"))
     }
 
+    /// Why this phone cannot run the on-device model
+    /// ([`crate::support::TOO_OLD`]; `None` = it can): show this instead of
+    /// the models. [`Self::download`] and [`Self::load`] refuse with it too.
+    pub fn unsupported(&self) -> Option<&'static str> {
+        crate::support::unsupported()
+    }
+
     pub fn accept(&self, model_id: &str, at_unix: u64) -> Result<(), String> {
         self.store.accept(Self::spec(model_id)?, at_unix)
     }
 
     pub fn download(&self, model_id: &str, progress: &mut dyn FnMut(u64, u64) -> bool) -> Result<(), DownloadError> {
+        if let Some(reason) = self.unsupported() {
+            return Err(DownloadError::Failed(reason.to_string()));
+        }
         let spec = Self::spec(model_id).map_err(DownloadError::Failed)?;
         self.store.download(spec, progress)
     }
@@ -280,10 +296,13 @@ impl PhoneRunner {
     }
 }
 
-/// The last [`HISTORY_LINES`], cut at a person's line so no exchange starts
+/// At most the last [`HISTORY_LINES`], cut at a person's line so no exchange starts
 /// half-way.
 fn recent(conversation: &[Message]) -> Vec<Message> {
-    let from = conversation.len().saturating_sub(HISTORY_LINES);
+    let from = conversation
+        .len()
+        .saturating_sub(HISTORY_LINES)
+        .next_multiple_of(HISTORY_STEP);
     let start = conversation[from..]
         .iter()
         .position(|line| line.role == Role::User)

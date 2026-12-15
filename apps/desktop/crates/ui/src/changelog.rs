@@ -50,16 +50,13 @@ pub(crate) struct ChangelogEntry {
 /// The head entry of the web `CHANGELOG` — see the module docs: this is a
 /// verbatim mirror, gated by a web-side test.
 pub(crate) const LATEST: ChangelogEntry = ChangelogEntry {
-    id: "2026-12-15-renames-reconnect",
+    id: "2026-12-15-android-memory",
     date: "2026-12-15",
-    title: "Rename teams and boards, and devices that stay connected",
-    summary: "Desktop and CLI 0.14.209: owners can rename a team's address, a board's address and its issue prefix while old links keep working, a device that loses its server connection reconnects on its own, and a new install next to a trusted one is approved without asking.",
-    body: r##"- **Renames**: owners can change a team's address, a board's address and a board's issue prefix. Old links, issue IDs and git remotes keep working.
-- **Staying online**: a device whose server connection drops reconnects by itself, and restarts its link if it stays offline. Under Exponential Desktop the device keeps its heartbeat beside Home.
-- **New installs**: a new desktop or CLI install of your account next to an already trusted one is approved by it, so encrypted chats open right away.
-- **CI on the CLI**: hosted CI jobs run again on devices that use the CLI daemon.
-- **Account picker**: the account picker with weekly limits is back, and a running chat picks its account in the + menu.
-- **Exponential Desktop**: the Assistant opens your own conversation."##,
+    title: "Android uses about half the memory on large accounts",
+    summary: "Android 0.14.182: large accounts use about half the memory, so the app no longer runs out, and chat previews take two lines.",
+    body: r##"- **Android memory**: the Chats list keeps one copy of each preview, and long issue descriptions are cut for lists, so a large account uses about half the memory.
+- **Chat previews**: previews in Chats take two lines.
+- **Crash reports**: out-of-memory crashes are easier to trace."##,
 };
 
 /// Whether the rail's "What's new" card renders, given the stored

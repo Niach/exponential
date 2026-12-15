@@ -14,21 +14,23 @@ import kotlinx.coroutines.flow.map
 /**
  * Reactive account scoping for per-screen ViewModels.
  *
- * ViewModels used to snapshot `auth.activeAccountId.value` + the Room instance
- * at construction, which raced account switches (the nav shell papered over it
- * with a `key(activeAccountId)` rebuild). Instead, derive the active account's
- * database as a Flow: every query chain hangs off it via [scopedQuery] /
- * `flatMapLatest`, so an account switch transparently re-scopes all live data
- * with no rebuild and no pending-handoff plumbing.
+ * A screen's account's database as a Flow: every query chain hangs off it via
+ * [scopedQuery] / `flatMapLatest`. #EXP-2782: there is no active account to
+ * switch; a screen reads its route's account (`screenAccountId`), else the
+ * default one.
  */
 fun accountDatabaseFlow(auth: AuthRepository, holder: DatabaseHolder): Flow<ExponentialDatabase?> =
-    auth.activeAccountId
+    accountDatabaseFlow(auth.defaultAccountId, holder)
+
+/** #EXP-2782: [accountId]'s database (a screen's own account, `screenAccountId`). */
+fun accountDatabaseFlow(accountId: Flow<String?>, holder: DatabaseHolder): Flow<ExponentialDatabase?> =
+    accountId
         .map { id -> id?.takeIf { it.isNotBlank() }?.let { holder.database(forAccountId = it) } }
         .distinctUntilChanged()
 
 /**
- * Observe a query against the active account's DB, emitting [empty] while no
- * account is active and re-subscribing on account switch.
+ * Observe a query against the scoped account's DB, emitting [empty] while
+ * there is none.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 fun <T> Flow<ExponentialDatabase?>.scopedQuery(

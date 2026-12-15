@@ -279,7 +279,7 @@ describe(`NewComposer (new-composer.json)`, () => {
 
   it(`floating: the team filter, expand and close on the right; close never discards`, () => {
     const onClose = vi.fn()
-    const model = fakeModel(null)
+    const model = fakeModel(`issue`)
     renderComposer(model, `floating`, { onClose })
     expect(screen.getByTestId(fixture.testIds.teamFilter).textContent).toContain(fixture.copy.allTeams)
     fireEvent.click(screen.getByTestId(fixture.testIds.expand))
@@ -290,7 +290,7 @@ describe(`NewComposer (new-composer.json)`, () => {
   })
 
   it(`inline (the home page): no close, no expand; the team filter inline, no + Team row`, () => {
-    renderComposer(fakeModel(null), `inline`)
+    renderComposer(fakeModel(`issue`), `inline`)
     expect(screen.queryByTestId(`composer-menu-team`)).toBeNull()
     expect(screen.queryByTestId(fixture.testIds.close)).toBeNull()
     expect(screen.queryByTestId(fixture.testIds.expand)).toBeNull()
@@ -309,7 +309,8 @@ describe(`NewComposer (new-composer.json)`, () => {
   it(`sheet (a phone chat tab): no inline team filter, no close; the box does not fill the page`, () => {
     renderComposer(fakeModel(`agent:a1`), `sheet`)
     expect(screen.queryByTestId(fixture.testIds.teamFilter)).toBeNull()
-    expect(screen.getByTestId(`composer-menu-team`)).toBeTruthy()
+    // #EXP-2782 (`teamFilterShown`): an agent tab has no team scope.
+    expect(screen.queryByTestId(`composer-menu-team`)).toBeNull()
     expect(screen.queryByTestId(fixture.testIds.close)).toBeNull()
     expect(screen.queryByTestId(fixture.testIds.expand)).toBeNull()
     const root = screen.getByTestId(fixture.testIds.root)
@@ -317,6 +318,11 @@ describe(`NewComposer (new-composer.json)`, () => {
     expect(root.className).not.toContain(`flex-1`)
     const box = screen.getByTestId(fixture.testIds.field).closest(`[data-slot="composer"]`) as HTMLElement
     expect(box.className).not.toContain(`flex-1`)
+  })
+
+  it(`#EXP-2782: the Assistant's tab has no team filter (it works in every team)`, () => {
+    renderComposer(fakeModel(null), `floating`)
+    expect(screen.queryByTestId(fixture.testIds.teamFilter)).toBeNull()
   })
 
   it(`··· › Discard draft discards`, () => {

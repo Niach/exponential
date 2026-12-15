@@ -47,11 +47,9 @@ fn account_changed(event: api::AuthEvent, cx: &mut App) {
                 return;
             }
             if crate::local_desktops::open_id(cx).is_some() {
-                // A Local desktop the person picked stays; the one the app
-                // started on because nobody had signed in does not.
-                if !crate::session::ede_picked(elocal::ede_legacy_root().as_deref()) {
-                    crate::local_desktops::leave(cx);
-                }
+                // #EXP-2782: the login holds the store: the Local desktop the
+                // app started on because nobody had signed in makes way.
+                crate::local_desktops::leave(cx);
                 return;
             }
             let account = AuthContext::global(cx).auth.account(&account_id);
@@ -87,6 +85,8 @@ pub(crate) fn run_command(command: Command, cx: &mut App) {
         }
         Command::Approve { account, install, code } => press(account, install, code, true, cx),
         Command::Remove { account, install, code } => press(account, install, code, false, cx),
+        // The bus answers it on its own thread; one from the link socket lands here.
+        Command::Reconnect => crate::connection_watchdog::reconnect_now(),
     }
 }
 

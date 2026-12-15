@@ -1,9 +1,12 @@
 //! #EXP-1727: Local desktops in the IDE, offline, on the same stack as
-//! Exponential Desktop: `elocal`'s store is the active "account": the
+//! Exponential Desktop: an open desktop is what the app SHOWS: the
 //! collections read its SQLite ([`sync::Store::connect_local`]), the tRPC
-//! wrappers talk to its executor over the Transport seam, and agent runs
-//! go through `elocal::runs`. No sync, no presence, no device loop: nothing
-//! leaves the machine.
+//! wrappers talk to its executor over the Transport seam, and agent runs go
+//! through `elocal::runs`. Nothing of it leaves the machine. #EXP-2782: it
+//! is never the app's account: the login stays signed in and its background
+//! work (presence, the device loop, the control socket, eNet) keeps running
+//! on it (`queries::login_account`). There is no switcher: a desktop opens
+//! from eDE's start menu (`exponential://local/<id>`).
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -31,10 +34,25 @@ fn root(cx: &App) -> Option<PathBuf> {
     Some(cx.try_global::<AuthContext>()?.data_dir.join("desktops"))
 }
 
+thread_local! {
+    static PLAIN_FOR_TEST: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// #EXP-2798: this test thread's shell is the standalone IDE whatever the
+/// machine runs: a session on an eDE box inherits `XDG_CURRENT_DESKTOP`,
+/// and the lag gates clicked an eDE layout (tabs at the bottom).
+#[cfg(test)]
+pub(crate) fn plain_for_test(on: bool) {
+    PLAIN_FOR_TEST.with(|plain| plain.set(on));
+}
+
 /// #EXP-1741: Local desktops are Exponential Desktop's alone. The IDE has
 /// them only as eDE's background app (it follows eDE's switcher onto one,
 /// #EDE-65); on macOS, Windows and other Linux desktops it has none.
 pub(crate) fn available() -> bool {
+    if PLAIN_FOR_TEST.with(std::cell::Cell::get) {
+        return false;
+    }
     std::env::var("XDG_CURRENT_DESKTOP").is_ok_and(|desktops| desktops.split(':').any(|d| d == "Exponential"))
 }
 
@@ -117,18 +135,6 @@ pub(crate) fn client(cx: &App) -> Option<api::TrpcClient> {
     (active.account_id() == Some(account_id(&open.entry.id).as_str())).then(|| open.client())
 }
 
-/// The switcher's rows: `(id, name, current)`.
-pub(crate) fn entries(cx: &mut App) -> Vec<(String, String, bool)> {
-    if !ensure(cx) {
-        return Vec::new();
-    }
-    // The index is eDE's too (#EDE-65): its new or renamed desktops show.
-    cx.global_mut::<LocalDesktops>().desktops.reload();
-    let locals = cx.global::<LocalDesktops>();
-    let open = locals.open.as_ref().map(|d| d.entry.id.clone());
-    locals.desktops.active().into_iter().map(|e| (e.id.clone(), e.name.clone(), Some(&e.id) == open.as_ref())).collect()
-}
-
 /// The runner over the person's first usable CLI (`local_runs.rs` in eDE).
 fn start_runs(desktop: &Arc<LocalDesktop>) -> Option<Arc<LocalRuns>> {
     let cwd = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
@@ -204,22 +210,6 @@ pub(crate) fn enter_current(cx: &mut App) -> bool {
     enter(&current, cx)
 }
 
-/// A new Local desktop, opened.
-pub(crate) fn create(cx: &mut App) -> bool {
-    if !ensure(cx) {
-        return false;
-    }
-    let name = format!("Desktop {}", cx.global::<LocalDesktops>().desktops.active().len() + 1);
-    let created = cx.global_mut::<LocalDesktops>().desktops.create(&name);
-    match created {
-        Ok(entry) => enter(&entry.id, cx),
-        Err(err) => {
-            log::warn!("[exp-desktop] new local desktop: {err}");
-            false
-        }
-    }
-}
-
 /// Back to the signed-in account, or to the login surface.
 pub(crate) fn leave(cx: &mut App) {
     if let Some(locals) = cx.try_global::<LocalDesktops>() {
@@ -239,11 +229,7 @@ pub(crate) fn leave(cx: &mut App) {
         store.sign_out(&id, cx);
     }
     // #EDE-226: the login's account, the rule of the start (`session::bootstrap`).
-    let wanted = match crate::session::ede_pick(elocal::ede_legacy_root().as_deref()) {
-        crate::session::EdePick::Team { account_id, .. } => account_id,
-        crate::session::EdePick::Local => None,
-    };
-    let account = crate::session::pick_account(AuthContext::global(cx).auth.signed_in_accounts(), wanted.as_deref());
+    let account = crate::session::beside_local(AuthContext::global(cx).auth.signed_in_accounts());
     if let Some(account) = account {
         crate::session::connect_account(&account, cx);
     }
@@ -265,10 +251,8 @@ mod tests {
         cx.update(|cx| {
             let store = sync::Store::open(cx, None, None);
             cx.set_global(store);
-            assert!(entries(cx).is_empty());
             assert!(!enter_current(cx));
             assert!(!knows("any", cx));
-            assert!(!create(cx));
             assert!(Store::global(cx).session(cx).account_id().is_none());
         });
         crate::ui_prefs::set_on_local_desktop(false);
@@ -315,10 +299,10 @@ mod tests {
         let _ = cx.add_window_view(|_, _| gpui::Empty);
     }
 
-    /// #EDE-65: eDE's switcher picks a Local desktop; the app follows
+    /// #EDE-258: eDE's start menu opens a Local desktop; the app follows
     /// (`exponential://local/<id>`), and the same link again changes nothing.
     #[gpui::test]
-    fn the_local_link_opens_the_desktop_ede_picked(cx: &mut gpui::TestAppContext) {
+    fn the_local_link_opens_the_desktop(cx: &mut gpui::TestAppContext) {
         cx.executor().allow_parking();
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().to_path_buf();

@@ -21,13 +21,16 @@ sha2 = "0.10"
 zeroize = "1"
 # The KeePassXC adapter (`keepassxc` feature): NaCl `crypto_box` (X25519,
 # XSalsa20-Poly1305) as KeePassXC's browser protocol seals it, pure Rust;
-# base64 as the protocol carries keys, nonces and sealed messages.
+# base64 as the protocol carries keys, nonces and sealed messages (and the
+# sync keeper reads UUIDs and times from keepassxc-cli's XML export with it).
 crypto_box = { version = "0.9", optional = true }
-base64 = { version = "0.22", optional = true }
+base64 = "0.22"
+# keepassxc-cli's XML export, streamed from a pipe (already in this graph).
+quick-xml = "0.41"
 
 [features]
 default = ["keepassxc"]
-keepassxc = ["dep:crypto_box", "dep:base64", "serde_json/raw_value"]
+keepassxc = ["dep:crypto_box", "serde_json/raw_value"]
 # `policy::testing`: proofs and cleared uses for this crate's own tests only.
 test-seam = []
 

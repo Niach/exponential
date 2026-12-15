@@ -13,26 +13,30 @@ class AuthRepository @Inject constructor(
     private val databaseHolder: DatabaseHolder,
 ) {
     val accounts: StateFlow<List<ServerAccount>> = accountStore.accounts
-    val activeAccountId: StateFlow<String?> = accountStore.activeAccountId
+    /** #EXP-2782: NOT an active account. No control switches it: it is the
+     *  server last signed in (or being signed in to), the one a screen reads
+     *  only when nothing names its own (a tab root, a create flow). Opened
+     *  rows carry their own account (`screenAccountId`). */
+    val defaultAccountId: StateFlow<String?> = accountStore.defaultAccountId
 
-    // Effective fields are derived from the active account. We expose StateFlows so existing
+    // Effective fields are derived from the default account. We expose StateFlows so existing
     // call sites (HTTP clients, ShapeClient, SyncManager) keep working unchanged.
-    private val _instanceUrl = MutableStateFlow(accountStore.activeAccount?.instanceUrl)
+    private val _instanceUrl = MutableStateFlow(accountStore.defaultAccount?.instanceUrl)
     val instanceUrl: StateFlow<String?> = _instanceUrl.asStateFlow()
 
-    private val _token = MutableStateFlow(accountStore.activeAccount?.token)
+    private val _token = MutableStateFlow(accountStore.defaultAccount?.token)
     val token: StateFlow<String?> = _token.asStateFlow()
 
-    private val _userEmail = MutableStateFlow(accountStore.activeAccount?.userEmail)
+    private val _userEmail = MutableStateFlow(accountStore.defaultAccount?.userEmail)
     val userEmail: StateFlow<String?> = _userEmail.asStateFlow()
 
-    private val _userId = MutableStateFlow(accountStore.activeAccount?.userId)
+    private val _userId = MutableStateFlow(accountStore.defaultAccount?.userId)
     val userId: StateFlow<String?> = _userId.asStateFlow()
 
-    private val _isAdmin = MutableStateFlow(accountStore.activeAccount?.isAdmin ?: false)
+    private val _isAdmin = MutableStateFlow(accountStore.defaultAccount?.isAdmin ?: false)
     val isAdmin: StateFlow<Boolean> = _isAdmin.asStateFlow()
 
-    private val _onboardingCompletedAt = MutableStateFlow(accountStore.activeAccount?.onboardingCompletedAt)
+    private val _onboardingCompletedAt = MutableStateFlow(accountStore.defaultAccount?.onboardingCompletedAt)
     val onboardingCompletedAt: StateFlow<String?> = _onboardingCompletedAt.asStateFlow()
 
     // A login failure that happened outside the login screen's own request (the
@@ -134,7 +138,7 @@ class AuthRepository @Inject constructor(
     }
 
     fun clearInstanceUrl() {
-        val id = accountStore.activeAccountId.value ?: return
+        val id = accountStore.defaultAccountId.value ?: return
         accountStore.remove(id)
         republish()
     }
@@ -153,7 +157,7 @@ class AuthRepository @Inject constructor(
         // false keeps the account out of the wizard (legacy / unknown).
         onboardingKnown: Boolean = false,
     ) {
-        val instanceUrl = accountStore.activeAccount?.instanceUrl
+        val instanceUrl = accountStore.defaultAccount?.instanceUrl
         accountStore.resolveActiveAccount(
             token = token,
             email = email,
@@ -197,13 +201,8 @@ class AuthRepository @Inject constructor(
     // Mark the active account onboarded (after onboarding.complete succeeds) so the
     // nav gate stops showing the wizard without needing a fresh session fetch.
     fun markOnboardingCompleted(completedAtIso: String) {
-        val id = accountStore.activeAccountId.value ?: return
+        val id = accountStore.defaultAccountId.value ?: return
         accountStore.setOnboardingCompletedAt(id, completedAtIso)
-        republish()
-    }
-
-    fun switchAccount(id: String) {
-        accountStore.setActive(id)
         republish()
     }
 
@@ -213,7 +212,7 @@ class AuthRepository @Inject constructor(
     }
 
     private fun republish() {
-        val active = accountStore.activeAccount
+        val active = accountStore.defaultAccount
         _instanceUrl.value = active?.instanceUrl
         _token.value = active?.token
         _userEmail.value = active?.userEmail

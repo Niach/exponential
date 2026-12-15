@@ -77,6 +77,8 @@ mkdir -p "$root/locks"
 export EXP_LANE_LOCK_ROOT="$root/locks" XDG_CONFIG_HOME="$root/config" XDG_STATE_HOME="$root/state"
 # #EXP-2354: nor does the machine's own free memory hold a check.
 export LANE_MEMORY_WAIT=0 LANE_MEMORY_MAX=0
+# Nor may a low machine disk sweep the machine's own targets (own-target.sh).
+export EXP_OWN_TARGET_ROOT="$root/own-targets"
 unset LANE_LOG
 err=$(PATH="$root/old:/usr/bin:/bin" CARGO_TARGET_DIR="$target" sh "$here/lane.sh" heavy sweep-test -- sh -c 'echo ran' 2>&1 >"$root/stdout")
 [ "$(cat "$root/stdout")" = ran ] && ok "lane.sh runs the command after an unswept start" || no "lane.sh runs the command after an unswept start ($(cat "$root/stdout") / $err)"

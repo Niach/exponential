@@ -914,7 +914,8 @@ fun NewComposerScreen(
                 ComposerMenuRowId.Skills to skillsMenuValue(skillIds.size),
                 ComposerMenuRowId.DesignSystem to designPick.label,
             ),
-            teamRow = if (namedTeams.size > 1) {
+            // #EXP-2782 (`teamFilterShown`): never on an agent tab.
+            teamRow = if (NewComposer.teamFilterShown(selected.kind, namedTeams.size)) {
                 NewComposer.teamFilterLabel(teamFilter, namedTeams) to {
                     plusMenuOpen = false
                     teamsOpen = true

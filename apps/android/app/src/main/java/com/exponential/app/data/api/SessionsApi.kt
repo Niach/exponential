@@ -74,10 +74,10 @@ data class SessionsSendInput(
     val refIssueIds: List<String>? = null,
     val seal: SealInput? = null,
     /**
-     * #EXP-1715 (composer-menu.json `teamsPick`): the viewer's Assistant's
-     * Teams pick, on EVERY send to it and never for another agent. A JSON
-     * array of team ids, or [JsonNull] = every team (sent as an explicit
-     * `null`); a Kotlin null = omitted. Build it with [scope].
+     * #EXP-2122 (composer-menu.json `teamsPick`): a plain chat's other
+     * teams. A JSON array of team ids, or [JsonNull] = its own team only;
+     * a Kotlin null = omitted. Build it with [scope]. #EXP-2782: an Assistant
+     * or agent send never carries it.
      */
     val scopeTeamIds: JsonElement? = null,
     /** #FEED-237 (F21): the sender's idempotency key, the outbox entry's
@@ -97,7 +97,8 @@ data class SessionsSendInput(
     val actionCard: JsonObject? = null,
 ) {
     companion object {
-        /** #EXP-1715: the wire of a Teams pick (null = every team). */
+        /** #EXP-2122: the wire of a plain chat's Teams pick (null = its own
+         *  team only). #EXP-2782: the Assistant never sends one. */
         fun scope(picked: List<String>?): JsonElement =
             picked?.let { ids -> JsonArray(ids.map(::JsonPrimitive)) } ?: JsonNull
 
@@ -155,8 +156,6 @@ data class SessionsSendInput(
             attachmentIds: List<String>? = null,
             /** EXP-1450: the composer's issue chips, forwarded onto the DM. */
             issueIds: List<String>? = null,
-            /** #EXP-1715: the Assistant's Teams pick ([scope]); null = omitted. */
-            scopeTeamIds: JsonElement? = null,
             /** #EXP-1793: the conversation's new MCP pick (an empty list
              *  clears and IS sent); null = omitted (unchanged). */
             mcpServerIds: List<String>? = null,
@@ -170,7 +169,6 @@ data class SessionsSendInput(
             text = text?.takeIf { it.isNotBlank() },
             attachmentIds = attachmentIds?.takeIf { it.isNotEmpty() },
             issueIds = issueIds?.takeIf { it.isNotEmpty() },
-            scopeTeamIds = scopeTeamIds,
         )
 
         /**
@@ -229,7 +227,8 @@ data class SessionsSendInput(
             sessionId: String,
             text: String,
             attachmentIds: List<String>? = null,
-            /** #EXP-1715: the Assistant's Teams pick ([scope]); null = omitted. */
+            /** #EXP-2122: a plain root's Teams pick ([scope]); null = omitted.
+             *  #EXP-2782: never on an Assistant send. */
             scopeTeamIds: JsonElement? = null,
         ): SessionsSendInput = SessionsSendInput(
             sessionId = sessionId,

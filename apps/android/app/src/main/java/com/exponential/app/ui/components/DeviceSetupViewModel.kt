@@ -101,10 +101,18 @@ class DeviceSetupViewModel @Inject constructor(
     ownDevices: OwnDevices,
     private val devicesApi: DevicesApi,
     private val authApi: AuthApi,
+    screenHandle: androidx.lifecycle.SavedStateHandle,
 ) : ViewModel() {
+    /** #EXP-2782: the account this screen shows: its route's, else the default. */
+    private val screenAccountId: kotlinx.coroutines.flow.StateFlow<String?> =
+        com.exponential.app.data.auth.screenAccountId(auth, screenHandle)
+    /** #EXP-2782: the viewer's instanceUrl on this screen's server. */
+    private val screenInstanceUrl: kotlinx.coroutines.flow.StateFlow<String?> =
+        com.exponential.app.data.auth.screenInstanceUrl(auth, screenAccountId)
+
 
     /** The instance the server install snippet points at; null = no command box. */
-    val instanceOrigin: StateFlow<String?> = auth.instanceUrl
+    val instanceOrigin: StateFlow<String?> = screenInstanceUrl
 
     private val _server = MutableStateFlow(ServerCardState())
     val server: StateFlow<ServerCardState> = _server.asStateFlow()
@@ -121,7 +129,7 @@ class DeviceSetupViewModel @Inject constructor(
         mintJob?.cancel()
         mintJob = viewModelScope.launch {
             while (true) {
-                val accountId = auth.activeAccountId.value ?: return@launch
+                val accountId = screenAccountId.value ?: return@launch
                 val minted = try {
                     devicesApi.createInstallToken(accountId)
                 } catch (e: CancellationException) {
@@ -164,7 +172,7 @@ class DeviceSetupViewModel @Inject constructor(
     fun approve() {
         val state = _server.value
         if (state.busy || !DeviceCodeRules.isCompleteUserCode(state.code)) return
-        val accountId = auth.activeAccountId.value ?: return
+        val accountId = screenAccountId.value ?: return
         _server.update { it.copy(busy = true, error = null) }
         approveJob = viewModelScope.launch {
             var failed: Exception? = null

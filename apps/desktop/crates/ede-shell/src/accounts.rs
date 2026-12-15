@@ -1,7 +1,8 @@
-//! The switcher's entries (#EDE-56): the Local desktops of this machine
-//! (elocal's `desktops.json`, the machine's one index shared with the IDE, #EDE-65) and, for
-//! every signed-in Exponential account (the IDE's `accounts.json` and token
-//! store, shared), its teams.
+//! The Local desktops of this machine (elocal's `desktops.json`, the
+//! machine's one index shared with the IDE, #EDE-65) and the login's one
+//! Exponential account (the IDE's `accounts.json` and token store, shared).
+//! #EXP-2782: no switcher: no team is ever current; a Local desktop the
+//! person opens is a view, the login stays connected.
 //!
 //! #EDE-238: ONE STORE per login. The shell syncs nothing: the login's
 //! holder (`exponential-app`) syncs the account into its store
@@ -20,7 +21,7 @@ use std::sync::{Arc, Mutex};
 use serde_json::Value;
 use sync::store::ShapeStore;
 use sync::ShapeDelta;
-use uicore_model::SwitcherEntry;
+use uicore_model::LocalDesktop;
 
 pub struct Workspaces {
     pub desktops: elocal::Desktops,
@@ -33,49 +34,9 @@ pub struct Workspaces {
     /// (`outbox.sqlite` per account in its data directory).
     outboxes: Mutex<HashMap<String, Arc<ShapeStore>>>,
     data_dir: PathBuf,
-    /// #EDE-65: the picked team (`switcher.json` beside `desktops.json`);
-    /// a Local desktop is the desktops index's.
-    current_path: PathBuf,
     /// #EDE-223: what the watch on `accounts.json` saw change.
     changes: flume::Receiver<api::AuthEvent>,
     demo: bool,
-}
-
-/// #EDE-223: where the shell starts. One account per eDE login (#EDE-221):
-/// with it signed in and no saved choice, its team; the team list arrives
-/// with the first sync, so the start waits for it instead of settling on Local.
-#[derive(Debug, Clone, PartialEq)]
-pub enum StartOn {
-    /// A Local desktop (the index's current): no account, or the saved pick.
-    Local(SwitcherEntry),
-    /// A team that is listed now (the saved one, else the account's first).
-    Team(SwitcherEntry),
-    /// Not listed yet: pick it once its account's teams arrive.
-    Wait(Pending),
-}
-
-/// #EDE-223: a pick that waits for the teams: the saved team, else the
-/// first team of the account (by name, the switcher's order).
-#[derive(Debug, Clone, Default, PartialEq)]
-pub struct Pending {
-    pub team: Option<String>,
-    pub account: Option<String>,
-}
-
-impl Pending {
-    /// The team to pick among `entries`, once it is listed.
-    pub fn resolve(&self, entries: &[SwitcherEntry]) -> Option<String> {
-        let teams = || entries.iter().filter(|e| e.kind == uicore_model::SwitcherKind::Team);
-        match (&self.team, &self.account) {
-            (Some(team), _) => teams().find(|e| &e.id == team).map(|e| e.id.clone()),
-            (None, Some(account)) => teams().find(|e| e.account.as_ref() == Some(account)).map(|e| e.id.clone()),
-            (None, None) => None,
-        }
-    }
-
-    pub fn is_some(&self) -> bool {
-        self.team.is_some() || self.account.is_some()
-    }
 }
 
 /// #EDE-238: the holder's store of an account (`api::account_db_path`'s
@@ -90,15 +51,8 @@ fn store_stamp(path: &Path) -> Vec<Option<(u64, std::time::SystemTime)>> {
     [path.to_path_buf(), wal].iter().map(|p| std::fs::metadata(p).ok().and_then(|m| Some((m.len(), m.modified().ok()?)))).collect()
 }
 
-/// #EDE-65: the pick `switcher.json` remembers (None = never picked).
-#[derive(Debug, Clone, PartialEq)]
-enum Saved {
-    Local,
-    Team(String),
-}
-
 /// The shapes the shell reads per account (#EDE-238: off the holder's
-/// store; a change of the file counts as a change of each): the teams the switcher lists;
+/// store; a change of the file counts as a change of each): the login's teams;
 /// #VAPP-273: the members (the viewer's role), the apps (the team's
 /// published packages) and their records, for a connected desktop;
 /// #EDE-65: what the tray's inbox and Needs you read (`inbox::SHAPES`),
@@ -137,15 +91,19 @@ impl Workspaces {
             .map(PathBuf::from)
             .unwrap_or_else(|| PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".local").join("share"))
             .join("exponential-desktop");
-        Ok(Self::with(desktops, auth, api::default_data_dir(), data_dir, config_dir.join("switcher.json"), demo))
+        // #EXP-2782: the old switcher's saved pick goes (no team is current).
+        if !demo {
+            let _ = std::fs::remove_file(config_dir.join("switcher.json"));
+        }
+        Ok(Self::with(desktops, auth, api::default_data_dir(), data_dir, demo))
     }
 
     /// [`Self::open`] over given parts (the tests: a temporary data directory).
-    fn with(desktops: elocal::Desktops, auth: Arc<api::AuthStore>, holder_dir: PathBuf, data_dir: PathBuf, current_path: PathBuf, demo: bool) -> Self {
+    fn with(desktops: elocal::Desktops, auth: Arc<api::AuthStore>, holder_dir: PathBuf, data_dir: PathBuf, demo: bool) -> Self {
         // #EDE-223: a sign-in or sign-out in another process (the app, the
         // CLI) shows up while the shell runs; the demo has no accounts.
         let changes = if demo { flume::unbounded().1 } else { auth.watch(std::time::Duration::from_secs(2)) };
-        Self { desktops, auth, holder_dir, stores: Mutex::default(), outboxes: Mutex::default(), data_dir, current_path, changes, demo }
+        Self { desktops, auth, holder_dir, stores: Mutex::default(), outboxes: Mutex::default(), data_dir, changes, demo }
     }
 
     /// #EDE-223: the accounts that signed in or out in another process.
@@ -156,8 +114,7 @@ impl Workspaces {
     /// #EDE-226: the login's one account ([`crate::session_account`]), as a
     /// list: everything the shell shows and syncs goes through it.
     pub fn session_accounts(&self) -> Vec<api::accounts::Account> {
-        let picked = saved_account(&self.current_path);
-        crate::session_account::session_account(self.auth.signed_in_accounts(), picked.as_deref()).into_iter().collect()
+        crate::session_account::session_account(self.auth.signed_in_accounts(), None).into_iter().collect()
     }
 
     pub fn session_account(&self) -> Option<api::accounts::Account> {
@@ -176,31 +133,17 @@ impl Workspaces {
         self.outboxes.lock().unwrap_or_else(|p| p.into_inner()).remove(account_id);
     }
 
-    /// #EDE-223: where the shell starts ([`StartOn`]). The demo: its first
-    /// entry.
-    pub fn start_on(&self) -> Option<StartOn> {
-        let local = self.current_local();
+    /// #EXP-2782: the Local desktop the shell starts on: none with the
+    /// login signed in (the login, every team), else the index's current.
+    /// The demo (the goldens): its first desktop.
+    pub fn start_open(&self) -> Option<String> {
         if self.demo {
-            return local.map(|e| if e.kind == uicore_model::SwitcherKind::Team { StartOn::Team(e) } else { StartOn::Local(e) });
+            return demo_desktops().into_iter().next().map(|d| d.id);
         }
-        let pending = match read_saved(&self.current_path) {
-            Some(Saved::Local) => None,
-            Some(Saved::Team(team)) => Some(Pending { team: Some(team), account: None }),
-            // One account per eDE login: the first signed-in one.
-            None => self.session_accounts().first().map(|a| Pending { team: None, account: Some(a.id.clone()) }),
-        };
-        let Some(pending) = pending else { return local.map(StartOn::Local) };
-        let entries = self.entries();
-        Some(match pending.resolve(&entries).and_then(|id| entries.into_iter().find(|e| e.kind == uicore_model::SwitcherKind::Team && e.id == id)) {
-            Some(team) => StartOn::Team(team),
-            None => StartOn::Wait(pending),
-        })
-    }
-
-    /// #EDE-223: nothing saved in `switcher.json` (a sign-in while on Local
-    /// then moves the shell onto the account's team).
-    pub fn nothing_saved(&self) -> bool {
-        !self.demo && read_saved(&self.current_path).is_none()
+        if self.session_account().is_some() {
+            return None;
+        }
+        self.desktops.current().map(str::to_string)
     }
 
     /// #EDE-238: the change stream of the accounts' stores: the holder's
@@ -211,12 +154,11 @@ impl Workspaces {
         if self.demo {
             return rx;
         }
-        let (auth, current_path, holder_dir) = (self.auth.clone(), self.current_path.clone(), self.holder_dir.clone());
+        let (auth, holder_dir) = (self.auth.clone(), self.holder_dir.clone());
         let spawned = std::thread::Builder::new().name("ede-shell-store-watch".into()).spawn(move || {
             let mut seen: HashMap<String, Vec<Option<(u64, std::time::SystemTime)>>> = HashMap::new();
             loop {
-                let picked = saved_account(&current_path);
-                let accounts = crate::session_account::session_account(auth.signed_in_accounts(), picked.as_deref());
+                let accounts = crate::session_account::session_account(auth.signed_in_accounts(), None);
                 for account in accounts {
                     let path = holder_store_path(&holder_dir, &account.id);
                     let now = store_stamp(&path);
@@ -245,28 +187,30 @@ impl Workspaces {
         self.stores.lock().unwrap_or_else(|p| p.into_inner()).remove(&account.id);
     }
 
-    /// The switcher's entries: the active Local desktops, then every
-    /// signed-in account's teams (by name).
-    pub fn entries(&self) -> Vec<SwitcherEntry> {
+    /// #EXP-2782: the active Local desktops (no teams: none is ever current).
+    pub fn local_list(&self) -> Vec<LocalDesktop> {
         if self.demo {
-            return demo_entries();
+            return demo_desktops();
         }
-        let mut entries: Vec<SwitcherEntry> = self.desktops.active().into_iter().map(|d| SwitcherEntry::local(&d.id, &d.name)).collect();
-        for account in self.session_accounts() {
-            let Some(store) = self.store(&account.id) else { continue };
-            let Some(spec) = sync::shapes::shape_by_name("teams") else { continue };
-            let mut teams: Vec<(String, String)> = store
-                .read_all(spec)
-                .unwrap_or_default()
-                .into_iter()
-                .filter_map(|row| Some((row.get("id")?.as_str()?.to_string(), row.get("name")?.as_str()?.to_string())))
-                .collect();
-            teams.sort_by(|a, b| a.1.to_lowercase().cmp(&b.1.to_lowercase()));
-            for (id, name) in teams {
-                entries.push(SwitcherEntry::team(id, name, &account.id, &account.email));
-            }
+        self.desktops.active().into_iter().map(|d| LocalDesktop::new(&d.id, &d.name)).collect()
+    }
+
+    /// #EXP-2782: the login's teams (id, name), by name. The demo: two.
+    pub fn login_teams(&self) -> Vec<(String, String)> {
+        if self.demo {
+            return vec![("t-feedback".into(), "Feedback".into()), ("t-side".into(), "Side project".into())];
         }
-        entries
+        let Some(account) = self.session_account() else { return Vec::new() };
+        let Some(store) = self.store(&account.id) else { return Vec::new() };
+        let Some(spec) = sync::shapes::shape_by_name("teams") else { return Vec::new() };
+        let mut teams: Vec<(String, String)> = store
+            .read_all(spec)
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|row| Some((row.get("id")?.as_str()?.to_string(), row.get("name")?.as_str()?.to_string())))
+            .collect();
+        teams.sort_by(|a, b| a.1.to_lowercase().cmp(&b.1.to_lowercase()));
+        teams
     }
 
     /// A signed-in account by id.
@@ -306,35 +250,6 @@ impl Workspaces {
         api::TrpcClient::new(&account.instance_url, self.auth.token_provider(&account.id))
     }
 
-
-    /// The entry the desktops index says is current (a Local desktop).
-    pub fn current_local(&self) -> Option<SwitcherEntry> {
-        if self.demo {
-            // The goldens start on the first demo entry.
-            return demo_entries().into_iter().next();
-        }
-        let id = self.desktops.current()?;
-        let entry = self.desktops.get(id)?;
-        Some(SwitcherEntry::local(&entry.id, &entry.name))
-    }
-
-    /// #EDE-65: remembers the pick across logins (a Local pick forgets the team).
-    pub fn save_current(&self, entry: &SwitcherEntry) {
-        if self.demo {
-            return;
-        }
-        if let Err(e) = write_current(&self.current_path, entry) {
-            tracing::warn!("switcher.json: {e}");
-        }
-    }
-
-    /// #EDE-223: forgets the pick (a sign-out's move to Local is no choice:
-    /// the next sign-in starts on its team again).
-    pub fn forget_current(&self) {
-        if !self.demo {
-            let _ = std::fs::remove_file(&self.current_path);
-        }
-    }
 
     /// The demo feed (the goldens): no accounts, no hand-off.
     pub fn demo(&self) -> bool {
@@ -410,50 +325,6 @@ impl Workspaces {
     }
 }
 
-fn read_saved(path: &Path) -> Option<Saved> {
-    let value: Value = serde_json::from_str(&std::fs::read_to_string(path).ok()?).ok()?;
-    match value["kind"].as_str()? {
-        "team" => value["id"].as_str().filter(|id| !id.is_empty()).map(|id| Saved::Team(id.to_string())),
-        "local" => Some(Saved::Local),
-        _ => None,
-    }
-}
-
-#[cfg(test)]
-fn read_saved_team(path: &Path) -> Option<String> {
-    match read_saved(path)? {
-        Saved::Team(id) => Some(id),
-        Saved::Local => None,
-    }
-}
-
-/// #EDE-226: the account the saved team belongs to.
-fn saved_account(path: &Path) -> Option<String> {
-    let value: Value = serde_json::from_str(&std::fs::read_to_string(path).ok()?).ok()?;
-    value["account"].as_str().filter(|id| !id.is_empty()).map(str::to_string)
-}
-
-fn write_current(path: &Path, entry: &SwitcherEntry) -> std::io::Result<()> {
-    // The account too (#EDE-65): the Exponential app starts on the team's own account.
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir)?;
-    }
-    std::fs::write(path, serde_json::json!({"kind": entry.kind, "id": entry.id, "account": entry.account}).to_string())
-}
-
-/// #EDE-65: what the switcher and the chat say about the connection: is an
-/// account signed in (Connect Exponential only without one), is the current
-/// entry a Local desktop (Share as a team only there), and the account the
-/// current team belongs to (else the first signed-in one).
-pub fn connection_json(current: &SwitcherEntry, accounts: &[(String, String)]) -> Value {
-    let account = current.account.as_ref().and_then(|id| accounts.iter().find(|(a, _)| a == id)).or_else(|| accounts.first()).map(|(_, email)| email.clone()).unwrap_or_default();
-    serde_json::json!({
-        "connected": !accounts.is_empty(),
-        "onLocal": current.kind == uicore_model::SwitcherKind::Local,
-        "account": account,
-    })
-}
-
 /// #EDE-65: the deep link that brings the Exponential app onto a team.
 pub fn team_deep_link(team_id: &str) -> String {
     format!("{}://team/{team_id}", api::login::OAUTH_CALLBACK_SCHEME)
@@ -471,20 +342,6 @@ pub fn new_issue_deep_link(team_id: Option<&str>) -> String {
 /// desktop (the machine's one index, so the app knows the id).
 pub fn local_deep_link(desktop_id: &str) -> String {
     format!("{}://local/{desktop_id}", api::login::OAUTH_CALLBACK_SCHEME)
-}
-
-/// #EDE-65: the Exponential app follows the switcher: the team's or the
-/// Local desktop's link goes to the running app's single-instance socket
-/// (`exp-desktop.sock`); nothing runs = nothing to tell (it opens on its own
-/// last pick).
-pub fn ide_follow(kind: uicore_model::SwitcherKind, id: &str) {
-    let link = match kind {
-        uicore_model::SwitcherKind::Local => local_deep_link(id),
-        _ => team_deep_link(id),
-    };
-    if ide_send(&link) {
-        tracing::info!(%link, "the Exponential app follows the switcher");
-    }
 }
 
 /// A deep link to the running Exponential app's single-instance socket
@@ -525,50 +382,14 @@ pub fn holder_command(command: api::holder::Command) -> bool {
     }
 }
 
-/// The goldens' switcher: two Local desktops and one account with two teams.
-fn demo_entries() -> Vec<SwitcherEntry> {
-    vec![
-        SwitcherEntry::local("local", "Local"),
-        SwitcherEntry::local("work", "Work"),
-        SwitcherEntry::team("t-feedback", "Feedback", "demo", "danny@example.com"),
-        SwitcherEntry::team("t-side", "Side project", "demo", "danny@example.com"),
-    ]
+/// The goldens' Local desktops (their account has two teams, [`Workspaces::login_teams`]).
+fn demo_desktops() -> Vec<LocalDesktop> {
+    vec![LocalDesktop::new("local", "Local"), LocalDesktop::new("work", "Work")]
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use uicore_model::SwitcherEntry;
-
-    fn accounts() -> Vec<(String, String)> {
-        vec![("a1".into(), "danny@example.com".into()), ("a2".into(), "work@example.com".into())]
-    }
-
-    #[test]
-    fn a_connected_account_hides_connect_and_names_the_teams_account() {
-        let team = SwitcherEntry::team("t1", "Acme", "a2", "work@example.com");
-        assert_eq!(connection_json(&team, &accounts()), serde_json::json!({"connected": true, "onLocal": false, "account": "work@example.com"}));
-        let local = SwitcherEntry::local("local", "Local");
-        assert_eq!(connection_json(&local, &accounts()), serde_json::json!({"connected": true, "onLocal": true, "account": "danny@example.com"}));
-        assert_eq!(connection_json(&local, &[]), serde_json::json!({"connected": false, "onLocal": true, "account": ""}));
-    }
-
-    #[test]
-    fn the_picked_team_survives_a_restart_and_a_local_pick_forgets_it() {
-        let dir = std::env::temp_dir().join(format!("ede-switcher-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let path = dir.join("switcher.json");
-        assert_eq!(read_saved_team(&path), None);
-        write_current(&path, &SwitcherEntry::team("t1", "Acme", "a2", "work@example.com")).unwrap();
-        assert_eq!(read_saved_team(&path).as_deref(), Some("t1"));
-        // The Exponential app reads the team's account from it (ui `session::ede_pick`).
-        let saved: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
-        assert_eq!(saved, serde_json::json!({"kind": "team", "id": "t1", "account": "a2"}));
-        write_current(&path, &SwitcherEntry::local("local", "Local")).unwrap();
-        assert_eq!(read_saved_team(&path), None);
-        std::fs::remove_dir_all(&dir).unwrap();
-    }
-
     /// #EDE-223: a temporary data directory with one signed-in account,
     /// its token, its synced `teams` and one Local desktop.
     fn signed_in(dir: &Path, teams: &[(&str, &str)]) -> (Workspaces, api::accounts::Account) {
@@ -577,7 +398,7 @@ mod tests {
         let user = api::login::AuthUser { id: "user-1".into(), email: "danny@example.com".into(), name: None, is_admin: None, onboarding_completed_at: None };
         let account = auth.sign_in("http://localhost:3000", "tok", &user).unwrap();
         let desktops = elocal::Desktops::open(data.join("desktops")).unwrap();
-        let workspaces = Workspaces::with(desktops, auth, data.clone(), dir.join("shell"), dir.join("switcher.json"), false);
+        let workspaces = Workspaces::with(desktops, auth, data.clone(), dir.join("shell"), false);
         if !teams.is_empty() {
             // #EDE-238: the holder's store; the shell opens it read-only.
             let db = holder_store_path(&data, &account.id);
@@ -592,39 +413,25 @@ mod tests {
         (workspaces, account)
     }
 
+    /// #EXP-2782: signed in, the shell starts on the login (no team, no
+    /// Local desktop open); its teams are listed by name, none current.
     #[test]
-    fn a_signed_in_account_starts_on_its_team_not_on_local() {
+    fn a_signed_in_account_starts_on_the_login_with_no_team_current() {
         let dir = tempfile::tempdir().unwrap();
-        let (workspaces, account) = signed_in(dir.path(), &[("t2", "Side project"), ("t1", "Acme")]);
+        let (workspaces, _account) = signed_in(dir.path(), &[("t2", "Side project"), ("t1", "Acme")]);
         assert_eq!(workspaces.desktops.active().len(), 1, "one Local desktop");
-        assert_eq!(workspaces.start_on(), Some(StartOn::Team(SwitcherEntry::team("t1", "Acme", &account.id, "danny@example.com"))));
-        // A saved Local pick stays the person's choice.
-        let local = workspaces.current_local().unwrap();
-        workspaces.save_current(&local);
-        assert_eq!(workspaces.start_on(), Some(StartOn::Local(local)));
-        // A saved team wins over the account's first.
-        workspaces.save_current(&SwitcherEntry::team("t2", "Side project", &account.id, "danny@example.com"));
-        assert!(matches!(workspaces.start_on(), Some(StartOn::Team(e)) if e.id == "t2"));
+        assert_eq!(workspaces.start_open(), None);
+        assert_eq!(workspaces.login_teams(), vec![("t1".to_string(), "Acme".to_string()), ("t2".to_string(), "Side project".to_string())]);
+        assert_eq!(workspaces.local_list().len(), 1, "only Local desktops are listed");
     }
 
     #[test]
-    fn before_the_first_sync_the_start_waits_for_the_account_s_team() {
-        let dir = tempfile::tempdir().unwrap();
-        let (workspaces, account) = signed_in(dir.path(), &[]);
-        let pending = Pending { team: None, account: Some(account.id.clone()) };
-        assert_eq!(workspaces.start_on(), Some(StartOn::Wait(pending.clone())));
-        let local = workspaces.current_local().unwrap();
-        assert_eq!(pending.resolve(&[local.clone()]), None, "never settles on Local");
-        assert_eq!(pending.resolve(&[local, SwitcherEntry::team("t9", "Other", "a2", "w@example.com"), SwitcherEntry::team("t1", "Acme", &account.id, "danny@example.com")]).as_deref(), Some("t1"));
-    }
-
-    #[test]
-    fn accounts_json_written_after_open_shows_up_in_the_entries() {
+    fn accounts_json_written_after_open_shows_up_in_the_login() {
         let dir = tempfile::tempdir().unwrap();
         let data = dir.path().join("exponential");
         let auth = api::AuthStore::load_with_token_store(data.clone(), api::TokenStore::file_only(data.clone()));
-        let workspaces = Workspaces::with(elocal::Desktops::open(data.join("desktops")).unwrap(), auth, data.clone(), dir.path().join("shell"), dir.path().join("switcher.json"), false);
-        assert!(matches!(workspaces.start_on(), Some(StartOn::Local(_))), "no account: Local");
+        let workspaces = Workspaces::with(elocal::Desktops::open(data.join("desktops")).unwrap(), auth, data.clone(), dir.path().join("shell"), false);
+        assert!(workspaces.start_open().is_some(), "no account: the current Local desktop");
         // Another process signs in on the same data directory.
         let other = api::AuthStore::load_with_token_store(data.clone(), api::TokenStore::file_only(data.clone()));
         let user = api::login::AuthUser { id: "user-1".into(), email: "danny@example.com".into(), name: None, is_admin: None, onboarding_completed_at: None };
@@ -635,12 +442,14 @@ mod tests {
         let spec = sync::shapes::shape_by_name("teams").unwrap();
         let store = Arc::new(sync::store::ShapeStore::open(&holder_store_path(&data, &account.id)).unwrap());
         store.apply_batch(spec, &[sync::protocol::ShapeMessage::Insert { key: sync::protocol::RowKey::Single("t1".into()), value: serde_json::json!({"id": "t1", "name": "Acme"}).as_object().unwrap().clone() }], None).unwrap();
-        assert!(workspaces.entries().iter().any(|e| e.id == "t1" && e.account.as_deref() == Some(account.id.as_str())));
+        assert_eq!(workspaces.login_teams(), vec![("t1".to_string(), "Acme".to_string())]);
+        assert_eq!(workspaces.start_open(), None, "signed in: the login");
         // And a sign-out there.
         other.sign_out(&account.id);
         let change = workspaces.account_changes().recv_timeout(std::time::Duration::from_secs(10)).unwrap();
         assert_eq!(change, api::AuthEvent::SignedOut { account_id: account.id });
-        assert!(workspaces.entries().iter().all(|e| e.kind == uicore_model::SwitcherKind::Local));
+        assert!(workspaces.login_teams().is_empty());
+        assert!(workspaces.start_open().is_some(), "signed out: back on Local");
     }
 
     #[test]

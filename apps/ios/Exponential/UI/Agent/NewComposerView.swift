@@ -168,7 +168,9 @@ struct NewComposerView: View {
             chrome: onClose.map { NewComposerChrome.overlay(onClose: $0) } ?? .page,
             headerTitle: headerTitle,
             onPickTab: { model.pick($0) },
-            onTeams: formFactor == .phone ? nil : {
+            // #EXP-2782 (`teamFilterShown`): the issue and device tabs only,
+            // with more than one team.
+            onTeams: formFactor == .phone || !model.teamFilterShown ? nil : {
                 // The `···` menu's cover goes first: two presentations at once drop one.
                 Task { @MainActor in
                     try? await Task.sleep(for: .milliseconds(350))
@@ -207,7 +209,8 @@ struct NewComposerView: View {
             AgentComposerPlusButton(
                 model: chat, newComposer: true, identifier: NewComposer.TestIds.plus,
                 // #EXP-2763: a phone picks the team filter from the + menu's first row.
-                teamRow: formFactor == .phone && model.teams.count > 1
+                // #EXP-2782: shown by `teamFilterShown` (never an agent tab).
+                teamRow: formFactor == .phone && model.teamFilterShown
                     ? ComposerPlusMenu.TeamRow(value: model.teamFilterLabel) { teamsOpen = true } : nil
             )
         }
@@ -334,7 +337,7 @@ struct NewComposerView: View {
 
     private func ensureModels() {
         if devicesModel == nil {
-            devicesModel = AgentsViewModel(accountId: accountId, userId: deps.auth.userId, db: deps.db)
+            devicesModel = AgentsViewModel(accountId: accountId, userId: deps.auth.userId(forAccountId: accountId), db: deps.db)
         }
         guard model == nil, let devicesModel else { return }
         let next = NewComposerModel(

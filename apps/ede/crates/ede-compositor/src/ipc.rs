@@ -898,12 +898,16 @@ impl Ede {
                 self.move_to_workspace(&w, index, false);
                 json(serde_json::Value::Null)
             }
-            Request::SetOutput { name, mode, scale, position } => {
+            Request::SetOutput { name, mode, scale, position, transform, primary } => {
                 let mode = match mode {
                     Some(m) => Some(crate::config::parse_mode(&m).ok_or_else(|| fail(ErrorCode::Invalid, "mode must be WxH or WxH@R"))?),
                     None => None,
                 };
-                self.set_output(&name, &crate::outputs::OutputChange { mode, scale, position }).map_err(|e| fail(ErrorCode::Invalid, &e))?;
+                let transform = match transform {
+                    Some(t) => Some(crate::config::parse_transform(&t).ok_or_else(|| fail(ErrorCode::Invalid, &format!("transform is one of {}", crate::config::TRANSFORM_NAMES.join(", "))))?),
+                    None => None,
+                };
+                self.set_output(&name, &crate::outputs::OutputChange { mode, scale, position, transform, primary }).map_err(|e| fail(ErrorCode::Invalid, &e))?;
                 json(serde_json::Value::Null)
             }
             Request::BindShortcuts { owner, shortcuts } => {
@@ -1036,7 +1040,7 @@ impl Ede {
                 json(serde_json::to_value(list).unwrap())
             }
             // Only a space grant has a space to make or to launch into.
-            Request::CreateSpace { .. } | Request::Launch { .. } | Request::SpaceBusy => Err(fail(ErrorCode::Forbidden, "a space grant only")),
+            Request::CreateSpace { .. } | Request::Launch { .. } | Request::SpaceBusy | Request::SpaceAccessibility => Err(fail(ErrorCode::Forbidden, "a space grant only")),
             // #EDE-127: the polkit agent asks before it shows the person a prompt.
             Request::SpaceOfProcess { pid } => json(serde_json::to_value(self.process_answer(pid)).unwrap()),
             // #EXP-1514 (#EXP-2011, the flip): from what holds now (`spaces::readiness`).
@@ -1387,7 +1391,7 @@ impl Ede {
         };
         let mut argv = vec![binary, "consent".into(), "--title".into(), asking.title.clone(), "--body".into(), asking.body.clone(), "--allow".into(), "Allow".into(), "--deny".into(), "Don't allow".into()];
         // #EDE-172 (P7): the size it covers, so the prompt asks nothing back.
-        if let Some(o) = self.output_infos().first() {
+        if let Some(o) = self.output_infos().into_iter().find(|o| o.primary) {
             argv.extend(["--size".into(), format!("{}x{}", o.width, o.height)]);
         }
         let child = self.client_command(&argv).and_then(|mut command| command.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::piped()).spawn().map_err(|e| tracing::warn!("{}: {e}", argv[0])).ok());
@@ -1621,6 +1625,7 @@ impl Ede {
     }
 
     pub fn output_infos(&self) -> Vec<OutputInfo> {
+        let primary = self.primary_output();
         self.desk.space
             .outputs()
             .filter_map(|o| {
@@ -1633,7 +1638,7 @@ impl Ede {
                     .map(|m| ede_protocol::ModeInfo { width: m.size.w, height: m.size.h, refresh: m.refresh, preferred: Some(m) == preferred, current: Some(m) == current })
                     .collect();
                 let p = o.physical_properties();
-                Some(OutputInfo { name: o.name(), x: g.loc.x, y: g.loc.y, width: g.size.w, height: g.size.h, scale: o.current_scale().fractional_scale(), modes, make: p.make, model: p.model, physical_mm: [p.size.w, p.size.h], space: None })
+                Some(OutputInfo { name: o.name(), x: g.loc.x, y: g.loc.y, width: g.size.w, height: g.size.h, scale: o.current_scale().fractional_scale(), modes, make: p.make, model: p.model, physical_mm: [p.size.w, p.size.h], space: None, transform: crate::outputs::transform_of(o).map(String::from), primary: primary.as_ref() == Some(o) })
             })
             .collect()
     }

@@ -96,7 +96,7 @@ internal fun steerFileContentType(name: String): String {
 
 private suspend fun downloadSteerFile(context: Context, file: SteerFile): File? {
     val points = EntryPointAccessors.fromApplication(context.applicationContext, SteerFileEntryPoint::class.java)
-    val accountId = points.authRepository().activeAccountId.value ?: return null
+    val accountId = points.authRepository().defaultAccountId.value ?: return null
     val target = File(File(File(context.cacheDir, "attachments"), file.id), sanitizeFilename(file.name))
     return try {
         withContext(Dispatchers.IO) { if (target.isFile && target.length() > 0) return@withContext target else null }

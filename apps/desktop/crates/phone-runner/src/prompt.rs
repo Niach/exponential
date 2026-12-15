@@ -21,14 +21,36 @@ pub enum Dialect {
 const TOOLS_INTRO: &str = "# Tools\n\nYou have access to the following functions:\n\n<tools>";
 const TOOLS_RULES: &str = "\n\nIf you choose to call a function ONLY reply in the following format with NO suffix:\n\n<tool_call>\n<function=example_function_name>\n<parameter=example_parameter_1>\nvalue_1\n</parameter>\n<parameter=example_parameter_2>\nThis is the value for the second parameter\nthat can span\nmultiple lines\n</parameter>\n</function>\n</tool_call>\n\n<IMPORTANT>\nReminder:\n- Function calls MUST follow the specified format: an inner <function=...></function> block must be nested within <tool_call></tool_call> XML tags\n- Required parameters MUST be specified\n- You may provide optional reasoning for your function call in natural language BEFORE the function call, but NOT after\n- If there is no function call available, answer the question like normal with your current knowledge and do not tell the user about function calls\n</IMPORTANT>";
 
+/// A rendered chat.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Prompt {
+    pub text: String,
+    /// Where a later prompt most likely still agrees with this one, as byte
+    /// offsets, ascending: after the system turn (a moved history window, a
+    /// new conversation) and after the person's last line (the template
+    /// writes the answers behind it differently once a newer line follows).
+    /// Each sits between two control tokens, so the parts tokenize on their
+    /// own exactly as the whole.
+    pub cuts: Vec<usize>,
+}
+
+impl Prompt {
+    /// The text split at the cuts.
+    pub fn parts(&self) -> impl Iterator<Item = &str> {
+        let starts = std::iter::once(0).chain(self.cuts.iter().copied());
+        let ends = self.cuts.iter().copied().chain(std::iter::once(self.text.len()));
+        starts.zip(ends).map(|(start, end)| &self.text[start..end])
+    }
+}
+
 /// The prompt for `chat`, ending with the assistant's open turn.
-pub fn render(dialect: Dialect, chat: &Chat) -> String {
+pub fn render(dialect: Dialect, chat: &Chat) -> Prompt {
     match dialect {
         Dialect::Qwen35 => render_qwen35(chat),
     }
 }
 
-fn render_qwen35(chat: &Chat) -> String {
+fn render_qwen35(chat: &Chat) -> Prompt {
     let mut out = String::new();
     let system = chat.system.trim();
     if !chat.tools.is_empty() {
@@ -56,6 +78,10 @@ fn render_qwen35(chat: &Chat) -> String {
     } else if !system.is_empty() {
         out.push_str(&format!("<|im_start|>system\n{system}<|im_end|>\n"));
     }
+    let mut cuts = Vec::new();
+    if !out.is_empty() {
+        cuts.push(out.len());
+    }
     // Lines after the person's last own line carry the (empty) thinking block.
     let last_query = chat
         .messages
@@ -67,7 +93,12 @@ fn render_qwen35(chat: &Chat) -> String {
         let message = &chat.messages[index];
         let content = message.content.trim();
         match message.role {
-            Role::User => out.push_str(&format!("<|im_start|>user\n{content}<|im_end|>\n")),
+            Role::User => {
+                out.push_str(&format!("<|im_start|>user\n{content}<|im_end|>\n"));
+                if index == last_query {
+                    cuts.push(out.len());
+                }
+            }
             Role::Assistant => {
                 out.push_str("<|im_start|>assistant\n");
                 if index > last_query {
@@ -109,7 +140,7 @@ fn render_qwen35(chat: &Chat) -> String {
         index += 1;
     }
     out.push_str("<|im_start|>assistant\n<think>\n\n</think>\n\n");
-    out
+    Prompt { text: out, cuts }
 }
 
 /// The model's raw output as text + calls. Thinking and call markup never
@@ -322,7 +353,7 @@ mod tests {
             messages: vec![Message::user("Hi")],
         };
         assert_eq!(
-            render(Dialect::Qwen35, &chat),
+            render(Dialect::Qwen35, &chat).text,
             "<|im_start|>system\nBe brief.<|im_end|>\n<|im_start|>user\nHi<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n"
         );
     }
@@ -346,7 +377,7 @@ mod tests {
                 Message::tool("2026-12-13T12:00:00Z"),
             ],
         };
-        let prompt = render(Dialect::Qwen35, &chat);
+        let prompt = render(Dialect::Qwen35, &chat).text;
         assert!(prompt
             .starts_with("<|im_start|>system\n# Tools\n\nYou have access to the following functions:\n\n<tools>\n{"));
         assert!(prompt.contains("\"name\":\"clock__now\""));
@@ -357,6 +388,40 @@ mod tests {
         assert!(prompt.ends_with(
             "<|im_start|>user\n<tool_response>\n2026-12-13T12:00:00Z\n</tool_response><|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n"
         ));
+    }
+
+    #[test]
+    fn the_next_prompt_agrees_up_to_the_cuts() {
+        let call = ToolCall {
+            name: "clock__now".to_string(),
+            arguments: Map::new(),
+        };
+        let mut chat = Chat {
+            system: "Be brief.".to_string(),
+            tools: vec![clock()],
+            messages: vec![Message::user("Time?")],
+        };
+        let first = render(Dialect::Qwen35, &chat);
+        assert_eq!(first.parts().collect::<String>(), first.text);
+        let parts: Vec<&str> = first.parts().collect();
+        assert_eq!(parts.len(), 3);
+        assert!(parts[0].ends_with("Be brief.<|im_end|>\n"));
+        assert_eq!(parts[1], "<|im_start|>user\nTime?<|im_end|>\n");
+
+        // The tool's result continues the prompt and what the model wrote.
+        let wrote = "<tool_call>\n<function=clock__now>\n</function>\n</tool_call><|im_end|>";
+        chat.messages.push(Message::assistant("", vec![call]));
+        chat.messages.push(Message::tool("noon"));
+        let second = render(Dialect::Qwen35, &chat);
+        assert!(second.text.starts_with(&format!("{}{wrote}", first.text)));
+        assert_eq!(second.cuts, first.cuts);
+
+        // The next turn agrees up to the last line's cut.
+        chat.messages.push(Message::assistant("Noon.", vec![]));
+        chat.messages.push(Message::user("Thanks"));
+        let third = render(Dialect::Qwen35, &chat);
+        assert!(third.text.starts_with(&first.text[..first.cuts[1]]));
+        assert_eq!(third.cuts[0], first.cuts[0]);
     }
 
     #[test]

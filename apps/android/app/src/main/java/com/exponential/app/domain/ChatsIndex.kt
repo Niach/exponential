@@ -363,7 +363,9 @@ class ChatsIndex : AutoCloseable {
             DcChatLead.MERGED -> Chats.ChatLead.Merged
             DcChatLead.WAITING -> Chats.ChatLead.Waiting
         },
-        preview = Chats.ChatPreview(previewKind.wire(), previewText),
+        // #EXP-2793: a row draws two lines at most; the core's whole
+        // preview (a multi-KB agent report) was held once per row.
+        preview = Chats.ChatPreview(previewKind.wire(), Chats.rowPreviewText(previewText)),
         activityAt = activityAt,
         time = time,
         unreadCount = unreadCount.toInt(),

@@ -1576,7 +1576,7 @@ class SteerConnection internal constructor(
                 _steerImageError.value = "Attachments can't be sent right now"
                 return@launch
             }
-            val accountId = auth?.activeAccountId?.value
+            val accountId = auth?.defaultAccountId?.value
             if (accountId == null) {
                 _steerImageError.value = "You are signed out"
                 return@launch
