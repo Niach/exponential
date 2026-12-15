@@ -180,8 +180,8 @@ impl Ede {
             let mut own: Option<Target> = None;
             let (elements, clear) = match (&output, &window) {
                 (Some(output), _) => {
-                    let mode = output.current_mode().ok_or("output has no mode")?;
-                    let (size, scale) = ((mode.size.w, mode.size.h), super::output_scale(output));
+                    let size = super::upright_size(output).ok_or("output has no mode")?;
+                    let scale = super::output_scale(output);
                     let name = output.name();
                     if readbacks.outputs.get(&name).is_none_or(|t| t.size != size || t.scale != scale) {
                         if let Some(old) = readbacks.outputs.remove(&name) {

@@ -342,4 +342,61 @@ mod tests {
         assert_eq!(rows[0].message_id, "q2");
         assert_eq!(rows[0].session_id, "c1");
     }
+
+    /// #EXP-2776: a team agent's conversation (not shared, its starter's)
+    /// with a paged plan waiting, its digest as the SQL writes it, is a row
+    /// for its starter on the desktop as on web (never another member's),
+    /// and leaves once the digest drops it. The report (listed on web, not
+    /// here) was Electric's compaction freezing the desktop's resumed shape.
+    #[test]
+    fn an_agent_conversations_plan_is_its_starters_row() {
+        let digest = |waits: Value| -> Value {
+            serde_json::json!({
+                "first": {"id": "m0", "body": "Triage the board.", "card": null, "authorId": "u1", "createdAt": "2026-12-14T07:00:00.000Z", "answeredAt": null, "authorKind": "user", "authorSessionId": null},
+                "preview": null, "waiting": null, "waits": waits,
+                "agentAt": "2026-12-14T08:02:35.255Z", "agentTimes": ["2026-12-14T08:02:35.255Z"]
+            })
+        };
+        let plan = serde_json::json!([{
+            "id": "p1", "body": "", "authorKind": "agent", "authorSessionId": "s1",
+            "card": {"kind": "plan", "plan": "## Where we are\n\n12 stale issues.", "title": "Issue debt", "pageCount": 2, "questionCount": 1},
+            "createdAt": "2026-12-14T08:02:35.255Z", "answeredAt": null
+        }]);
+        let fold = |me: &str, digest: Value| {
+            let digest = crate::chats::ConversationDigest::decode(Some(&digest)).expect("the SQL digest decodes");
+            let messages = crate::chats::digest_messages("s1", Some(&digest))
+                .into_iter()
+                .filter(|m| m.card.as_ref().and_then(|c| c.get("kind")).and_then(Value::as_str).is_some_and(|k| matches!(k, "plan" | "question" | "ask")))
+                .map(|m| NeedsYouMessageInput {
+                    id: m.id,
+                    session_id: m.session_id,
+                    author_session_id: m.author_session_id,
+                    body: m.body.unwrap_or_default(),
+                    created_at: m.created_at.unwrap_or_default(),
+                    answered_at: m.answered_at,
+                    card: m.card,
+                })
+                .collect();
+            needs_you(&NeedsYouInput {
+                now: ms("2026-12-14T09:00:00.000Z"),
+                me: Some(me.to_string()),
+                sessions: vec![NeedsYouSessionInput {
+                    id: "s1".into(),
+                    root_id: "s1".into(),
+                    name: "Intake".into(),
+                    status: "idle".into(),
+                    agent_id: Some("intake".into()),
+                    user_id: Some("u1".into()),
+                }],
+                messages,
+                group_chat_ids: Vec::new(),
+            })
+        };
+        let rows = fold("u1", digest(plan.clone()));
+        assert_eq!(rows.len(), 1);
+        assert_eq!((rows[0].message_id.as_str(), rows[0].kind, rows[0].opens), ("p1", NeedsYouKind::Plan, NeedsYouOpens::Plan));
+        assert_eq!(rows[0].chat, "Intake");
+        assert!(fold("u2", digest(plan)).is_empty());
+        assert!(fold("u1", digest(serde_json::json!([]))).is_empty());
+    }
 }

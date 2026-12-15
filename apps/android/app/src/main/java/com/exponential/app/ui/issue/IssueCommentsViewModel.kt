@@ -112,11 +112,19 @@ class IssueCommentsViewModel @Inject constructor(
     private val store: SteerConnectionStore,
     // #FEED-219: the composer's synced draft.
     private val composerDrafts: ComposerDrafts,
+    screenHandle: androidx.lifecycle.SavedStateHandle,
 ) : ViewModel() {
+    /** #EXP-2782: the account this screen shows: its route's, else the default. */
+    private val screenAccountId: kotlinx.coroutines.flow.StateFlow<String?> =
+        com.exponential.app.data.auth.screenAccountId(auth, screenHandle)
+    /** #EXP-2782: the viewer's userId on this screen's server. */
+    private val screenUserId: kotlinx.coroutines.flow.StateFlow<String?> =
+        com.exponential.app.data.auth.screenUserId(auth, screenAccountId)
+
 
     // Reactive account scoping: all queries re-scope on account switch (no
     // constructor-time DB snapshot).
-    private val dbFlow = accountDatabaseFlow(auth, holder)
+    private val dbFlow = accountDatabaseFlow(screenAccountId, holder)
 
     private val issueIdFlow = MutableStateFlow<String?>(null)
 
@@ -184,7 +192,7 @@ class IssueCommentsViewModel @Inject constructor(
             dbFlow.scopedQuery(emptyList()) { it.agentDefinitionDao().observeAll() },
             dbFlow.scopedQuery(emptyList()) { it.appDao().observeAll() },
         ) { users, agents, apps -> Triple(users, agents.map { it.actorRow() }, apps.associate { it.id to it.name }) },
-        auth.userId,
+        screenUserId,
         teamVocabulary,
     ) { issue, (comments, events, labels), (users, agents, appNames), userId, (statusRows, team) ->
         IssueCommentsState(
@@ -443,7 +451,7 @@ class IssueCommentsViewModel @Inject constructor(
      * expected size is served straight back.
      */
     suspend fun downloadToCache(attachment: AttachmentEntity): File? {
-        val accountId = auth.activeAccountId.value ?: return null
+        val accountId = screenAccountId.value ?: return null
         val target = attachmentCacheFile(appContext, attachment)
         if (target.isFile && target.length() == attachment.sizeBytes) return target
         return try {
@@ -469,7 +477,7 @@ class IssueCommentsViewModel @Inject constructor(
         fetchAttachmentBytes(
             appContext,
             attachmentsApi,
-            auth.activeAccountId.value,
+            screenAccountId.value,
             attachment,
             maxBytes = MARKDOWN_PREVIEW_MAX_BYTES,
         )
@@ -486,7 +494,7 @@ class IssueCommentsViewModel @Inject constructor(
 
     init {
         viewModelScope.launch {
-            combine(auth.activeAccountId, issueIdFlow, issueTeamId, _replyTarget) { account, issueId, teamId, reply ->
+            combine(screenAccountId, issueIdFlow, issueTeamId, _replyTarget) { account, issueId, teamId, reply ->
                 Triple(account, commentDraftTarget(issueId, reply), teamId)
             }.collect { (account, target, teamId) -> draftBinding.bind(account, target, teamId) }
         }
@@ -545,7 +553,7 @@ class IssueCommentsViewModel @Inject constructor(
         val body = sentText.trim()
         if ((body.isEmpty() && sent.isEmpty()) || _sending.value) return
         val issueId = issueIdFlow.value ?: return
-        val accountId = auth.activeAccountId.value ?: return
+        val accountId = screenAccountId.value ?: return
         // EXP-741: a reply is an ordinary comment with parentId; the target
         // is read at send time and cleared with the draft.
         val parentId = _replyTarget.value?.parentId
@@ -623,7 +631,7 @@ class IssueCommentsViewModel @Inject constructor(
         keptAttachmentIds: List<String>,
     ): Boolean {
         val issueId = issueIdFlow.value ?: return false
-        val accountId = auth.activeAccountId.value ?: return false
+        val accountId = screenAccountId.value ?: return false
         val body = text.trim()
         val uploadedIds = uploadPendingAttachments(accountId, issueId, _editAttachments)
             ?.mapNotNull { it.uploadedId }
@@ -639,7 +647,7 @@ class IssueCommentsViewModel @Inject constructor(
     }
 
     suspend fun deleteComment(id: String) {
-        val accountId = auth.activeAccountId.value ?: return
+        val accountId = screenAccountId.value ?: return
         runCatching { commentsApi.delete(accountId, id) }
             .onFailure { reportFailure(it, "delete", "the comment") }
     }

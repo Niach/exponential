@@ -668,8 +668,10 @@ impl HostPlugin for FooterHost {
             return None;
         }
         let steer = self.state.borrow().steer.clone()?.upgrade()?;
+        // #EXP-2782: a running chat has no teams pick (the Assistant has no
+        // team scope; a plain chat's teams are the New composer's).
         if component_id == SCOPE {
-            return steer.update(cx, |this, cx| Some(crate::scope_pill::ScopePill { subtle: true, ..this.scope_pill(cx)? }.render(cx)));
+            return None;
         }
         if component_id == CONTEXT {
             return steer.update(cx, |this, cx| {
@@ -805,17 +807,17 @@ impl SteerSessionView {
     /// session on a phone (its `local` agent) has no login: no account.
     pub(super) fn context_values(&self, cx: &mut gpui::Context<Self>) -> (bool, crate::composer_context_row::ContextSelect, Option<crate::composer_context_row::ContextSelect>) {
         use crate::composer_context_row::{self as row, ContextOption, ContextSelect, ContextSlot};
-        use domain::composer_context_row::{context_row, ContextAccount, ContextDevice, ContextRowInput, ContextStart, ContextSurface, COMPOSER_CONTEXT_ROW};
+        use domain::composer_context_row::{context_row, ContextAccount, ContextDevice, ContextRowInput, ContextSurface, COMPOSER_CONTEXT_ROW};
         let copy = &COMPOSER_CONTEXT_ROW.copy;
         let session_row = self.row.clone();
         let device_id = session_row.as_ref().and_then(|row| row.device_id.clone()).filter(|id| !id.is_empty());
         let presentation = self.device(cx);
         let device_online = device_id.is_some() && (self.is_local() || self.editor_device.is_some() || !presentation.offline);
-        let pill = self.scope_pill(cx);
         let values = context_row(&ContextRowInput {
             surface: if self.agent_chat() { ContextSurface::Agent } else { ContextSurface::Session },
             multi_team: crate::teams_pick::several_teams(cx),
-            teams_pick: pill.is_some(),
+            // #EXP-2782: no teams pick on a running chat.
+            teams_pick: false,
             editor: self.editor_device.is_some(),
             live: self.run_open(),
             can_steer: self.may_message,
@@ -823,7 +825,7 @@ impl SteerSessionView {
             local: session_row.as_ref().is_some_and(|row| domain::phone_runner::is_local_agent(row.cli.as_deref())),
             ..Default::default()
         });
-        let start = matches!(values.start, Some(ContextStart::Teams)) && pill.is_some();
+        let start = false;
         let key = format!("steer-{}", self.session_id);
         let read_device = || {
             let label = self.editor_device.as_ref().and_then(|device| device.value()).or_else(|| presentation.label.clone());
@@ -985,24 +987,9 @@ impl SteerSessionView {
         // chat draws NO row under the box; its device and login picks are
         // the "+" rows ([`Self::plus_rows`]), read values are not shown.
         let _ = window;
-        let (start, _, _) = self.context_values(cx);
-        let scope = start.then(|| self.scope_pill(cx)).flatten().map(|pill| pill.label(cx));
+        let scope = None;
         let context = None;
         ComposerFrame { input, scope, context, placeholder: self.composer_placeholder.to_string(), menu, files, draft, submits_empty: !self.pending_images.is_empty() && !self.sending && self.may_message, send_blocked: self.send_walled(cx) }
-    }
-
-    /// #EXP-2249 (composer-menu.json `scopePill`): the Assistant's and a plain
-    /// root's teams, in the controls row.
-    pub(crate) fn scope_pill(&self, cx: &mut gpui::Context<Self>) -> Option<crate::scope_pill::ScopePill> {
-        let teams = crate::teams_pick::pick_teams(cx);
-        let picked = self.teams_shown(&teams, cx)?;
-        let view = cx.entity().downgrade();
-        let on_change: crate::teams_pick::OnTeamsPick = Rc::new(move |next, _window, cx| {
-            let _ = view.update(cx, |this, cx| this.set_teams(next, cx));
-        });
-        // A plain root's own team: Only this team's, and never unchecked.
-        let own = self.plain_team(cx);
-        crate::teams_pick::multi_pill("steer", picked, own.clone(), own, self.sending, on_change, cx)
     }
 
     /// `/chatMenu`: the `@`/`#`/`:` typeahead over the draft's last token,

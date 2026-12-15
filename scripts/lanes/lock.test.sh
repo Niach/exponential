@@ -29,6 +29,10 @@ export LANE_MIN_FREE_GB=0
 export LANE_MEMORY_WAIT=0 LANE_MEMORY_MAX=0 LANE_LIGHT_MEMORY_MAX=0
 # #EXP-2582: these are the lock rules alone; queue.test.sh checks the queue.
 export LANE_QUEUE=0
+# --own-target writes its target and marker under a private root, and the
+# session manifest it lists them in is a private one (own-target.test.sh has
+# the sweep's own checks).
+export EXP_OWN_TARGET_ROOT="$root/own-targets" EXP_SESSION_MANIFEST_DIR="$root/manifests"
 fails=0
 ok() { echo "ok - $1"; }
 no() { echo "not ok - $1"; fails=$((fails + 1)); }
@@ -126,11 +130,12 @@ wait "$firstpid"
 rm -f "$root/exp-lane-slots" "$root/first-in"
 
 
-# --own-target: the command sees THIS checkout's apps/desktop/target as
-# CARGO_TARGET_DIR, whatever the machine exports; without it, the shared one.
+# --own-target: the command sees THIS checkout's own target (under the sweep
+# root, never inside the checkout) as CARGO_TARGET_DIR, whatever the machine
+# exports; without it, the shared one.
 top=$(git -C "$here" rev-parse --show-toplevel)
 seen=$(CARGO_TARGET_DIR=/shared/target "$here/lane.sh" heavy me --own-target -- sh -c 'echo "$CARGO_TARGET_DIR"' 2>/dev/null)
-[ "$seen" = "$top/apps/desktop/target" ] && ok "--own-target builds into this checkout's target" || no "--own-target builds into this checkout's target (got '$seen')"
+[ "$seen" = "$(sh "$here/own-target.sh" dir "$top")" ] && [ "${seen#"$root/own-targets/"}" != "$seen" ] && ok "--own-target builds into this checkout's target under the sweep root" || no "--own-target builds into this checkout's target under the sweep root (got '$seen')"
 seen=$(CARGO_TARGET_DIR=/shared/target "$here/lane.sh" heavy me -- sh -c 'echo "$CARGO_TARGET_DIR"')
 [ "$seen" = /shared/target ] && ok "without --own-target the shared target stays" || no "without --own-target the shared target stays (got '$seen')"
 [ ! -e "$root/exp-perf-heavy-1" ] && ok "--own-target still releases the lane" || no "--own-target still releases the lane"

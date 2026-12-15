@@ -34,7 +34,7 @@ class InstanceUrlAccountSelectionTest {
         val active = account("B", lastUsedAt = 1_000L)
         val picked = resolveAccountForUrl(
             accounts = listOf(older, active),
-            activeAccountId = active.id,
+            defaultAccountId = active.id,
             absoluteUrl = "$url/api/attachments/xyz",
         )
         assertEquals(active.id, picked?.id)
@@ -47,7 +47,7 @@ class InstanceUrlAccountSelectionTest {
         val elsewhere = account("C", instanceUrl = "https://other.example")
         val picked = resolveAccountForUrl(
             accounts = listOf(older, recent, elsewhere),
-            activeAccountId = elsewhere.id,
+            defaultAccountId = elsewhere.id,
             absoluteUrl = "$url/api/attachments/xyz",
         )
         assertEquals(recent.id, picked?.id)
@@ -59,7 +59,7 @@ class InstanceUrlAccountSelectionTest {
         val signedIn = account("B", lastUsedAt = 1_000L)
         val picked = resolveAccountForUrl(
             accounts = listOf(signedOut, signedIn),
-            activeAccountId = signedOut.id,
+            defaultAccountId = signedOut.id,
             absoluteUrl = "$url/api/attachments/xyz",
         )
         assertEquals(signedIn.id, picked?.id)

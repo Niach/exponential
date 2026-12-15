@@ -49,7 +49,7 @@ jobs:
       # (#EXP-1979); this compiles them on the PR.
       - name: cargo check (ePilot's tests)
         shell: bash
-        run: cargo check --locked --manifest-path apps/desktop/Cargo.toml -p epilot --tests
+        run: cargo check --locked --manifest-path apps/desktop/Cargo.toml -p epilot -p epilot-tree --tests
       # #EXP-2784: the provider runtime builds and runs here too: its worker
       # process (an empty environment but SystemRoot), the OS URL handler,
       # path slots on NTFS, the Steam sample's hashes (`-text` checkout).

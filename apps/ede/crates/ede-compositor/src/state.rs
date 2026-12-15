@@ -510,12 +510,23 @@ impl Ede {
         if let Some(scale) = self.initial_scale(output) {
             output.change_current_state(None, None, Some(smithay::output::Scale::Fractional(scale)), None);
         }
+        // #EDE-317: its configured rotation, before it is placed (a 90°
+        // output takes its height's width).
+        match settings.as_ref().and_then(|s| s.parsed_transform()) {
+            Some(_) if output.user_data().get::<crate::outputs::FixedTransform>().is_some() => tracing::warn!("{}: a nested window does not rotate", output.name()),
+            Some(t) => output.change_current_state(None, Some(t), None, None),
+            None => {}
+        }
         let at = match settings.as_ref().and_then(|s| s.position) {
             Some([x, y]) => (x, y),
             None => (self.desk.space.outputs().filter_map(|o| self.desk.space.output_geometry(o)).map(|g| g.loc.x + g.size.w).max().unwrap_or(0), 0),
         };
         self.place_output(output, at.into());
         layer_map_for_output(output).arrange();
+        // #EDE-318: the configured primary takes the taskbar as it comes.
+        if settings.as_ref().is_some_and(|s| s.primary) {
+            self.set_primary(output, true);
+        }
         self.sealed_rehome();
         self.update_x11_scale();
         self.output_changed(output.name());
@@ -538,7 +549,7 @@ impl Ede {
         let center = |space: &Space<Window>, w: &Window| {
             space.element_geometry(w).map(|g| g.loc.to_f64() + g.size.to_f64().to_point().downscale(2.0))
         };
-        let Some(first) = self.desk.space.outputs().next().cloned() else { return };
+        let Some(first) = self.primary_output() else { return };
         let orphans: Vec<Window> = self
             .desk.space
             .elements()
@@ -584,7 +595,9 @@ impl Ede {
         let r = Rectangle::new(r.loc + delta, r.size);
         let center = r.loc.to_f64() + r.size.to_f64().to_point().downscale(2.0);
         if self.desk.space.output_geometry(output).is_some_and(|g| g.to_f64().contains(center)) {
-            return r;
+            // #EDE-317: an output that got narrower (a rotation, a smaller
+            // mode) slides the window back into its work area.
+            return self.work_area(output).map_or(r, |area| Rectangle::new(slid_into(r, area), r.size));
         }
         self.free_spot(window, r.size, output).map_or(r, |loc| Rectangle::new(loc, r.size))
     }
@@ -599,7 +612,7 @@ impl Ede {
     }
 
     pub fn output_at(&self, p: Point<f64, Logical>) -> Option<Output> {
-        self.desk.space.output_under(p).next().or_else(|| self.desk.space.outputs().next()).cloned()
+        self.desk.space.output_under(p).next().cloned().or_else(|| self.primary_output())
     }
 
     pub fn window_for_surface(&self, surface: &WlSurface) -> Option<Window> {
@@ -1198,4 +1211,11 @@ pub fn size_limits(window: &Window) -> (Size<i32, Logical>, Size<i32, Logical>) 
         return (x11.min_size().unwrap_or_default(), x11.max_size().unwrap_or_default());
     }
     (Size::default(), Size::default())
+}
+
+/// `r`'s place moved the least to lie inside `area`; a window bigger than
+/// the area keeps its top-left corner on the area's.
+pub(crate) fn slid_into(r: Rect, area: Rect) -> Point<i32, Logical> {
+    let axis = |at: i32, len: i32, start: i32, size: i32| if len >= size { start } else { at.clamp(start, start + size - len) };
+    (axis(r.loc.x, r.size.w, area.loc.x, area.size.w), axis(r.loc.y, r.size.h, area.loc.y, area.size.h)).into()
 }

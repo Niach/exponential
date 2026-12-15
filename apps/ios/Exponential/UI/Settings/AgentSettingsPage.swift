@@ -372,7 +372,7 @@ struct AgentSettingsPage: View {
 
     private func start() async {
         allDevices = await DeviceQueries.devices(
-            db: deps.db, accountId: accountId, teamId: teamId, userId: deps.auth.userId
+            db: deps.db, accountId: accountId, teamId: teamId, userId: deps.auth.userId(forAccountId: accountId)
         )
         guard let agentId else {
             guard !seeded else { return }
@@ -1165,7 +1165,7 @@ private struct AssistantTeamPicksSection: View {
 
     private func observe() async {
         guard let pool = try? deps.db.pool(forAccountId: accountId) else { return }
-        let teamId = team.id, pageAgentId = pageAgentId, me = deps.auth.userId
+        let teamId = team.id, pageAgentId = pageAgentId, me = deps.auth.userId(forAccountId: accountId)
         let observation = ValueObservation.tracking { db -> Picks? in
             let teamIds = try String.fetchAll(db, sql: "SELECT id FROM teams")
             let agents = try SessionQueries.agents(db: db, teamId: nil)

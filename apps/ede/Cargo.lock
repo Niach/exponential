@@ -1103,6 +1103,7 @@ dependencies = [
  "ede-secrets",
  "getrandom 0.2.17",
  "libc",
+ "quick-xml",
  "serde",
  "serde_json",
  "sha2 0.10.9",

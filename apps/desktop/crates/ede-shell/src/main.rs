@@ -53,10 +53,10 @@
 //! query?, category?}`, `ede_chat` (#EDE-239: opens the Assistant, the
 //! Exponential app's one window), `ede_workspace {index}`; #EDE-65: `ede_issue
 //! {identifier, source, sourceId}` (a start-menu issue, opened in the
-//! Exponential app on its team or Local desktop); #EDE-56: `ede_switcher {action:
-//! pick|new|share|connect, kind?, id?}` (the Local desktops and the connected
-//! accounts' teams, `/shell/switcher/sections`), `ede_connect {action:
-//! start|code|open|cancel, instance?}` (Connect Exponential: `/connecting`,
+//! Exponential app; a Local desktop's issue opens that desktop first); #EXP-2782: no
+//! account or team switcher: `/shell/local` {open, name, desktops} is the Local desktop
+//! the person opened (none = the login, every team), `ede_connect {action:
+//! begin|start|code|open|cancel, instance?}` (Connect Exponential: `/connecting`,
 //! `/accounts`; `exponential-shell connect <url>` is the scheme handler's
 //! command, forwarding the browser's callback to the running shell);
 //! #EDE-57: `ede_share {action: start|run|cancel, name?, account?}` (Share a
@@ -104,6 +104,7 @@ mod connect;
 mod session_account;
 mod control;
 mod dbus;
+mod device_applet;
 mod display_confirm;
 mod display_layout;
 mod inbox;
@@ -402,7 +403,8 @@ struct Shell {
     spaces: spaces::Spaces,
     /// The screen is locked (`session.locked` / `session.unlocked`): nothing is captured.
     locked: bool,
-    /// The first person output's x, y, width, height (a fullscreen window over it covers the view).
+    /// The primary person output's x, y, width, height (#EDE-318: the one
+    /// that says `primary`, else the first; a fullscreen window over it covers the view).
     first_output: Option<(i32, i32, i32, i32)>,
     /// #EDE-250: a Display page change waiting for Keep.
     display_confirm: display_confirm::Confirm,
@@ -447,6 +449,12 @@ struct Shell {
     connect: connect::Connect,
     /// #EDE-226: the installs waiting for approval, as the holder tells it.
     installs: session_account::Installs,
+    /// #EDE-293: this device as the server sees it (the holder's store).
+    device: device_applet::Device,
+    /// #EDE-293: the holder's install id, once its file exists.
+    device_id: Option<String>,
+    /// #EDE-293: a Reconnect not answered by an Online row yet.
+    device_pending: device_applet::Pending,
     /// #EDE-226: the account being signed out (Settings' button waits).
     signing_out: Option<String>,
     /// #EDE-226: a sign-out the shell did itself (the account's id).
@@ -455,9 +463,9 @@ struct Shell {
     share: share::Share,
     /// The Local desktop opened for a share (its store, blobs, identity).
     local: Option<Arc<elocal::LocalDesktop>>,
-    /// A team to make current once the account's teams shape carries it
-    /// (#EDE-223: or the signed-in account's first team).
-    pending_pick: accounts::Pending,
+    /// #EXP-2782: what the Engine runs now (`local:<id>`, `team:<id>`;
+    /// none: nothing booted), so a store change re-boots only when it moves.
+    engine_on: Option<String>,
     /// #VAPP-273: the apps on the Engine (their windows and widgets).
     engine: Option<engine::SharedEngine>,
     /// #EDE-141: the desktop agent's seats on the running apps: replaced at
@@ -893,17 +901,29 @@ impl HostPlugin for Host {
                         let back = self.shell.borrow_mut().display_confirm.revert();
                         apply_display(&self.shell, &back);
                     }
+                    // #EDE-318: Make primary applies and is written at once
+                    // (nothing to take back: the taskbar moves).
+                    _ if args.get("primary").is_some_and(|p| p.as_bool() == Some(true) || p.as_str() == Some("true")) => {
+                        if let Some(output) = args.get("name").and_then(Value::as_str) {
+                            with_ede(&self.shell, |ede| ede.set_output_with(output, &ede_protocol::OutputSet { primary: Some(true), ..Default::default() }));
+                            if let Err(e) = settings::persist_primary(output) {
+                                tracing::warn!("compositor.toml: {e}");
+                            }
+                        }
+                    }
                     _ => {
                         if let Some(output) = args.get("name").and_then(Value::as_str).map(String::from) {
                             let mode = args.get("mode").and_then(Value::as_str).map(String::from);
+                            let transform = args.get("transform").and_then(Value::as_str).filter(|t| !t.is_empty()).map(String::from);
                             let scale = args.get("scale").and_then(|s| s.as_f64().or_else(|| s.as_str().and_then(|t| t.parse().ok())));
                             let current = current_output_setting(&self.shell.borrow(), &output);
                             // A Select fires `change` as it opens (the value it has):
                             // no change, no question.
                             let same_mode = mode.is_none() || mode == current.mode;
                             let same_scale = scale.is_none_or(|s| current.scale.is_some_and(|c| (c - s).abs() < 0.001));
-                            if !(same_mode && same_scale) {
-                                let step = self.shell.borrow_mut().display_confirm.change(&output, current, display_confirm::OutputSetting { mode, scale, position: None });
+                            let same_transform = transform.is_none() || transform == current.transform;
+                            if !(same_mode && same_scale && same_transform) {
+                                let step = self.shell.borrow_mut().display_confirm.change(&output, current, display_confirm::OutputSetting { mode, scale, position: None, transform });
                                 display_step(&shell, step, cx);
                             }
                         }
@@ -1061,6 +1081,12 @@ impl HostPlugin for Host {
                 Some(voice_tray::Press::Act { action, item }) => voice_tray::act(action, item),
                 None => {}
             },
+            // #EDE-293: the device applet's Reconnect.
+            "ede_device" => {
+                if device_applet::press(args).is_some() {
+                    cx.defer(move |cx| device_reconnect(&shell, cx));
+                }
+            }
             // #EDE-266: the computer-use tray's presses (spaces.json `tray`).
             "ede_cu" => {
                 if let Some((press, space)) = spaces::tray_press(args) {
@@ -1108,45 +1134,6 @@ impl HostPlugin for Host {
                 Ok(settings_pages::Handled::Asks(change)) => cx.defer(move |cx| settings_time(&shell, change, cx)),
                 Err(e) => cx.defer(move |cx| failed_action(&shell, "save", "the setting", &e, cx)),
             },
-            "ede_switcher" => {
-                let args = args.clone();
-                cx.defer(move |cx| match args.get("action").and_then(Value::as_str) {
-                    Some("pick") => {
-                        let kind: Option<uicore_model::SwitcherKind> = args.get("kind").cloned().and_then(|k| serde_json::from_value(k).ok());
-                        if let (Some(entry_kind), Some(id)) = (kind, args.get("id").and_then(Value::as_str)) {
-                            // #EDE-65: the menu goes with the pick (it stayed open, the pick looked like nothing).
-                            let hosted = shell.borrow().surfaces.hosted_layers();
-                            uicore_gpui::dismiss_hosted(hosted, cx);
-                            switcher_picked(&shell, entry_kind, id, cx);
-                        }
-                    }
-                    Some("new") => {
-                        let created = shell.borrow_mut().workspaces.desktops.create(&next_desktop_name(&shell.borrow()));
-                        match created {
-                            Ok(entry) => {
-                                switcher_refresh_entries(&shell, cx);
-                                switcher_picked(&shell, uicore_model::SwitcherKind::Local, &entry.id, cx);
-                            }
-                            Err(e) => tracing::warn!("new local desktop: {e}"),
-                        }
-                    }
-                    // #EDE-226: one account per login: signed in, Connect is
-                    // Settings' Account page.
-                    Some("connect") if shell.borrow().workspaces.session_account().is_some() => settings_open_page(&shell, "account", cx),
-                    Some("connect") => {
-                        close(&shell, "start-menu", cx);
-                        close(&shell, "settings", cx);
-                        open_on_demand(&shell, "connect", cx);
-                        refresh(&shell, cx);
-                    }
-                    Some("share") => {
-                        settings_open_page(&shell, "share-desktop", cx);
-                        share_start(&shell, cx);
-                    }
-                    Some(other) => tracing::warn!(action = other, "unknown switcher action"),
-                    None => {}
-                });
-            }
             // #EDE-57: Share a Local desktop as a team.
             "ede_share" => {
                 let args = args.clone();
@@ -1171,6 +1158,19 @@ impl HostPlugin for Host {
                 let args = args.clone();
                 cx.defer(move |cx| {
                     let instance = args.get("instance").and_then(Value::as_str).unwrap_or("").to_string();
+                    // #EDE-226: one account per login: signed in, Connect is
+                    // Settings' Account page; else the Connect window opens.
+                    if args.get("action").and_then(Value::as_str) == Some("begin") {
+                        if shell.borrow().workspaces.session_account().is_some() {
+                            settings_open_page(&shell, "account", cx);
+                        } else {
+                            close(&shell, "start-menu", cx);
+                            close(&shell, "settings", cx);
+                            open_on_demand(&shell, "connect", cx);
+                            refresh(&shell, cx);
+                        }
+                        return;
+                    }
                     // #EDE-226: exactly one account: a second sign-in never starts.
                     let starts = matches!(args.get("action").and_then(Value::as_str), Some("start" | "code"));
                     if starts && shell.borrow().workspaces.session_account().is_some() {
@@ -1293,18 +1293,14 @@ impl HostPlugin for Host {
                 });
             }
             // #EDE-65: a start-menu issue opens in the Exponential app (until the shell shows issues).
-            // #EDE-65 J4: on another team or Local desktop, the switcher (and so the app) goes there first.
+            // #EXP-2782: a Local desktop's issue opens that desktop first; a team's just opens.
             "ede_issue" => {
                 if let Some(identifier) = args.get("identifier").and_then(Value::as_str).map(String::from) {
                     let source = issues::issue_source(&args);
                     cx.defer(move |cx| {
                         close(&shell, "start-menu", cx);
                         dispatch(&shell, ShellEvent::StartMenuClose, cx);
-                        let current = shell.borrow().model.switcher.current.clone();
-                        if let Some((kind, id)) = source.filter(|(kind, id)| !(current.kind == *kind && current.id == *id)) {
-                            switcher_picked(&shell, kind, &id, cx);
-                        }
-                        ide_open(&shell, Some(&issues::issue_deep_link(&identifier)));
+                        issue_open(&shell, source, &identifier, cx);
                     });
                 }
             }
@@ -1517,10 +1513,33 @@ fn settings_step(shell: &SharedShell, event: uicore_model::settings::SettingsEve
     }
 }
 
-/// #VAPP-273: the apps on the Engine for the current switcher entry: a
-/// Local desktop runs the installed packages over the local records; a
-/// connected team runs the team's published apps over its synced records
-/// as the member (`engine::synced`). Any earlier set goes first.
+/// #EXP-2782: what the Engine runs: the open Local desktop's packages, else
+/// (on the login: no team is current) the published apps of the login's
+/// first team, by name, that publishes any.
+fn engine_target(shell: &SharedShell) -> Option<String> {
+    let s = shell.borrow();
+    if let Some(open) = &s.model.local.open {
+        return Some(format!("local:{open}"));
+    }
+    let account = s.workspaces.session_account()?;
+    let store = s.workspaces.store(&account.id)?;
+    let apps_rows = sync::shapes::shape_by_name("apps").and_then(|spec| store.read_all(spec).ok()).unwrap_or_default();
+    s.workspaces.login_teams().into_iter().find(|(team, _)| !engine::synced::team_apps(&apps_rows, team).is_empty()).map(|(team, _)| format!("team:{team}"))
+}
+
+/// #EXP-2782: the Engine follows [`engine_target`] (a boot only when it moves).
+fn engine_follow(shell: &SharedShell, cx: &mut App) {
+    let target = engine_target(shell);
+    let running = shell.borrow().engine.is_some();
+    if target != shell.borrow().engine_on || (target.is_some() && !running) {
+        engine_boot(shell, cx);
+    }
+}
+
+/// #VAPP-273: the apps on the Engine ([`engine_target`]): a Local desktop
+/// runs the installed packages over the local records; a connected team
+/// runs the team's published apps over its synced records as the member
+/// (`engine::synced`). Any earlier set goes first.
 fn engine_boot(shell: &SharedShell, cx: &mut App) {
     if let Some(engine) = shell.borrow_mut().engine.take() {
         engine::shutdown(&engine, cx);
@@ -1530,35 +1549,38 @@ fn engine_boot(shell: &SharedShell, cx: &mut App) {
     let seats = shell.borrow().engine_seats.clone();
     seats.write().unwrap_or_else(|p| p.into_inner()).clear();
     shell.borrow_mut().team_stores = None;
-    let current = shell.borrow().model.switcher.current.clone();
+    let target = engine_target(shell);
+    shell.borrow_mut().engine_on = target.clone();
+    let Some(target) = target else { return };
     let connect: Arc<dyn engine::capabilities::Connect> = Arc::new(engine::capabilities::Minted::default());
     let capabilities = engine::capabilities::ede_capabilities(connect, shell.borrow().launchable.clone());
-    let (apps, stores) = if current.kind == uicore_model::SwitcherKind::Team {
-        let Some(account_id) = current.account.clone() else { return };
+    let (apps, stores) = if let Some(team_id) = target.strip_prefix("team:") {
         let (account, store) = {
             let s = shell.borrow();
-            (s.workspaces.account(&account_id), s.workspaces.store(&account_id))
+            let account = s.workspaces.session_account();
+            let store = account.as_ref().and_then(|a| s.workspaces.store(&a.id));
+            (account, store)
         };
         let (Some(account), Some(store)) = (account, store) else {
-            tracing::info!(team = %current.id, "no synced store for the team yet");
+            tracing::info!(team = %team_id, "no synced store for the team yet");
             return;
         };
         let apps_rows = sync::shapes::shape_by_name("apps").and_then(|spec| store.read_all(spec).ok()).unwrap_or_default();
         let members = sync::shapes::shape_by_name("team_members").and_then(|spec| store.read_all(spec).ok()).unwrap_or_default();
-        let team_apps = engine::synced::team_apps(&apps_rows, &current.id);
+        let team_apps = engine::synced::team_apps(&apps_rows, team_id);
         if team_apps.is_empty() {
             return;
         }
-        let team = match engine::synced::TeamStores::open(&shell.borrow().workspaces, &account, &current.id) {
+        let team = match engine::synced::TeamStores::open(&shell.borrow().workspaces, &account, team_id) {
             Ok(t) => Arc::new(t),
             Err(e) => {
-                tracing::warn!(team = %current.id, "team records: {e}");
+                tracing::warn!(team = %team_id, "team records: {e}");
                 return;
             }
         };
         team.feed(&store);
-        let identity: Arc<dyn eengine::Identity> = Arc::new(engine::synced::MemberIdentity(engine::synced::member_identity(&members, &account.user_id, &current.id)));
-        let data_dir = engine::data_dir().join("teams").join(&current.id);
+        let identity: Arc<dyn eengine::Identity> = Arc::new(engine::synced::MemberIdentity(engine::synced::member_identity(&members, &account.user_id, team_id)));
+        let data_dir = engine::data_dir().join("teams").join(team_id);
         let stores = match engine::Stores::open(data_dir, capabilities) {
             Ok(s) => s.connected(identity, team.clone()),
             Err(e) => {
@@ -1597,13 +1619,15 @@ fn engine_boot(shell: &SharedShell, cx: &mut App) {
     shell.borrow_mut().engine = Some(eng);
 }
 
-/// The current Local desktop, opened once (#EDE-57): the switcher's (the
-/// index's current is the IDE's pick too, #EDE-65).
+/// The open Local desktop, else the index's current, opened once
+/// (#EDE-57; the index's current is the IDE's too, #EDE-65).
 fn local_desktop(shell: &SharedShell) -> Option<Arc<elocal::LocalDesktop>> {
     let current = {
         let s = shell.borrow();
-        let picked = &s.model.switcher.current;
-        if picked.kind == uicore_model::SwitcherKind::Local { picked.id.clone() } else { s.workspaces.desktops.current()?.to_string() }
+        match &s.model.local.open {
+            Some(open) => open.clone(),
+            None => s.workspaces.desktops.current()?.to_string(),
+        }
     };
     if let Some(open) = shell.borrow().local.clone().filter(|d| d.entry.id == current) {
         return Some(open);
@@ -1650,8 +1674,8 @@ fn sharing_changed(shell: &SharedShell, cx: &mut App) {
     refresh(shell, cx);
 }
 
-/// The share is done: the desktop becomes the team (its file archived), the
-/// team takes its place in the switcher once the account's shape carries it.
+/// The share is done: the desktop becomes the team (its file archived) and
+/// the shell goes back to the login (#EXP-2782: the team is one of its teams).
 fn share_done(shell: &SharedShell, shared: elocal::share::Shared, cx: &mut App) {
     let (desktop_id, account) = {
         let s = shell.borrow();
@@ -1665,14 +1689,14 @@ fn share_done(shell: &SharedShell, shared: elocal::share::Shared, cx: &mut App) 
         }
         shell.borrow_mut().local = None;
     }
-    shell.borrow_mut().pending_pick = accounts::Pending { team: Some(shared.team_id), account: None };
-    switcher_refresh_entries(shell, cx);
+    tracing::info!(team = %shared.team_id, "shared as a team");
+    local_refresh(shell, cx);
 }
 
 /// #EDE-223: `accounts.json` moved under the shell (the app or the CLI signed
 /// in or out): the account's sync starts or stops, Settings' Account page
-/// follows; a sign-in with nothing saved moves a Local start onto the
-/// account's team once listed, a sign-out leaves its team for Local.
+/// follows; #EXP-2782: a sign-in goes to the login (every team, none
+/// current), a sign-out on the login opens the current Local desktop.
 fn account_changed(shell: &SharedShell, event: api::AuthEvent, cx: &mut App) {
     tracing::info!(?event, "accounts.json changed");
     match &event {
@@ -1685,9 +1709,9 @@ fn account_changed(shell: &SharedShell, event: api::AuthEvent, cx: &mut App) {
             if let Some(account) = account {
                 shell.borrow().workspaces.start_account(&account);
             }
-            let wait = shell.borrow().workspaces.nothing_saved() && on_local(shell) && !shell.borrow().pending_pick.is_some();
-            if wait {
-                shell.borrow_mut().pending_pick = accounts::Pending { team: None, account: Some(account_id.clone()) };
+            local_refresh(shell, cx);
+            if on_local(shell) {
+                local_close(shell, cx);
             }
         }
         api::AuthEvent::SignedOut { account_id } | api::AuthEvent::Unauthorized { account_id } => {
@@ -1698,19 +1722,7 @@ fn account_changed(shell: &SharedShell, event: api::AuthEvent, cx: &mut App) {
                 shell.borrow_mut().signing_out = None;
             }
             connect_reset(shell);
-            let pending = shell.borrow().pending_pick.account.as_ref() == Some(account_id);
-            if pending {
-                shell.borrow_mut().pending_pick = accounts::Pending::default();
-            }
-            let left = shell.borrow().model.switcher.current.account.as_ref() == Some(account_id);
-            if left {
-                switcher_refresh_entries(shell, cx);
-                let local = shell.borrow().workspaces.current_local();
-                if let Some(local) = local {
-                    switcher_picked(shell, uicore_model::SwitcherKind::Local, &local.id, cx);
-                }
-                shell.borrow().workspaces.forget_current();
-            }
+            local_refresh(shell, cx);
         }
     }
     accounts_feed(shell);
@@ -1813,6 +1825,61 @@ fn installs_follow(shell: &SharedShell, cx: &mut App) {
     }
 }
 
+/// #EDE-293: `/device`, this device's connection as the server sees it:
+/// its row in the session account's store (the holder's), read again each
+/// second since an unchanged row still ages out of the online window.
+/// `true` when the feed changed.
+fn device_follow(shell: &SharedShell) -> bool {
+    let now = now_ms();
+    let mut s = shell.borrow_mut();
+    if s.demo {
+        s.device = device_applet::demo(now);
+    } else {
+        if s.device_id.is_none() {
+            // The holder's own id file, read only: the shell never mints one.
+            s.device_id = std::fs::read_to_string(api::default_data_dir().join("device-id")).ok().map(|id| id.trim().to_string()).filter(|id| !id.is_empty());
+        }
+        let account = s.workspaces.session_account();
+        let device = match (account, s.device_id.as_deref()) {
+            (Some(account), Some(id)) => s.workspaces.store(&account.id).and_then(|store| device_applet::read(&store, id)).unwrap_or_default(),
+            _ => Default::default(),
+        };
+        s.device = device;
+    }
+    let online = s.device.online(now);
+    let pending = s.device_pending.look(Instant::now(), online);
+    let feed = device_applet::feed(&s.device, now, pending);
+    s.feed.set("/device", feed)
+}
+
+/// #EDE-293: the applet's Reconnect: the holder's watchdog reconnects now;
+/// no holder to take it is the failed action's toast.
+fn device_reconnect(shell: &SharedShell, cx: &mut App) {
+    shell.borrow_mut().device_pending.start(Instant::now());
+    device_follow(shell);
+    refresh(shell, cx);
+    if shell.borrow().demo {
+        return;
+    }
+    let (tx, rx) = flume::bounded::<bool>(1);
+    device_applet::reconnect(move |taken| {
+        let _ = tx.send(taken);
+    });
+    let shell = shell.clone();
+    cx.spawn(async move |cx| {
+        let taken = rx.recv_async().await.unwrap_or(false);
+        if !taken {
+            let _ = cx.update(|cx| {
+                shell.borrow_mut().device_pending = Default::default();
+                device_follow(&shell);
+                failed_action(&shell, "reconnect", "this device", "The Exponential app is not running", cx);
+                refresh(&shell, cx);
+            });
+        }
+    })
+    .detach();
+}
+
 /// `/needsYou`: the installs waiting for approval count too (the app's rule,
 /// `ui::install_approval::counted`); this install waiting shows the list.
 fn needs_feed(s: &Shell) -> Value {
@@ -1821,62 +1888,72 @@ fn needs_feed(s: &Shell) -> Value {
     feed
 }
 
-/// `Local`, then `Local 2`, `Local 3`… among the desktops that exist.
-fn next_desktop_name(shell: &Shell) -> String {
-    let taken: Vec<String> = shell.workspaces.desktops.active().iter().map(|d| d.name.clone()).collect();
-    if !taken.iter().any(|n| n == "Local") {
-        return "Local".into();
-    }
-    (2..).map(|n| format!("Local {n}")).find(|name| !taken.contains(name)).unwrap_or_else(|| "Local".into())
-}
-
-/// The switcher's entries from the desktops index and the accounts' teams
-/// (#EDE-56), into the model (the current entry stays when it is still listed).
-fn switcher_refresh_entries(shell: &SharedShell, cx: &mut App) {
-    // The index is the IDE's too (#EDE-65): its new or renamed desktops show.
+/// #EXP-2782: the Local desktops from the index (the IDE's too, #EDE-65:
+/// its new or renamed desktops show); the open one closes when it went.
+/// With no login and none open, the index's current opens (there is
+/// always somewhere to be); the Engine follows.
+fn local_refresh(shell: &SharedShell, cx: &mut App) {
     shell.borrow_mut().workspaces.desktops.reload();
-    let entries = shell.borrow().workspaces.entries();
-    if entries.is_empty() {
-        return;
+    let desktops = shell.borrow().workspaces.local_list();
+    if desktops != shell.borrow().model.local.desktops {
+        dispatch(shell, ShellEvent::LocalSet { desktops }, cx);
     }
-    let pending = shell.borrow().pending_pick.resolve(&entries);
-    dispatch(shell, ShellEvent::SwitcherSet { entries }, cx);
-    if let Some(id) = pending {
-        shell.borrow_mut().pending_pick = accounts::Pending::default();
-        switcher_picked(shell, uicore_model::SwitcherKind::Team, &id, cx);
+    let fallback = {
+        let s = shell.borrow();
+        (s.model.local.open.is_none() && s.workspaces.session_account().is_none() && !s.workspaces.demo()).then(|| s.workspaces.desktops.current().map(str::to_string)).flatten()
+    };
+    match fallback {
+        Some(id) => local_open(shell, &id, cx),
+        None => engine_follow(shell, cx),
     }
 }
 
-/// #EDE-65: a pick from the switcher (or a team that arrived for a pending
-/// one): the current entry, remembered across logins; the apps and
-/// the Exponential app follow it (a team: the app switches to it too).
-fn switcher_picked(shell: &SharedShell, entry_kind: uicore_model::SwitcherKind, id: &str, cx: &mut App) {
-    let picked_local = entry_kind == uicore_model::SwitcherKind::Local;
-    if picked_local {
-        // The desktops index remembers the current Local desktop.
-        if let Err(e) = shell.borrow_mut().workspaces.desktops.set_current(id) {
-            tracing::warn!("desktops.json: {e}");
-        }
+/// #EXP-2782: opens a Local desktop (a view: the login stays connected);
+/// the index remembers it, the Exponential app opens it too
+/// (`exponential://local/<id>`), the Engine runs its packages.
+fn local_open(shell: &SharedShell, id: &str, cx: &mut App) {
+    if let Err(e) = shell.borrow_mut().workspaces.desktops.set_current(id) {
+        tracing::warn!("desktops.json: {e}");
     }
-    dispatch(shell, ShellEvent::SwitcherPick { entry_kind, id: id.into() }, cx);
-    // The switcher lives in the start menu: the reducer closed it, the popup goes too.
+    dispatch(shell, ShellEvent::LocalOpen { id: id.into() }, cx);
+    // Opened from the start menu: the reducer closed it, the popup goes too.
     if !shell.borrow().model.start_menu.open {
         close(shell, "start-menu", cx);
     }
-    let current = shell.borrow().model.switcher.current.clone();
-    if current.id != id {
-        tracing::warn!(id, "the switcher does not list the pick");
+    if shell.borrow().model.local.open.as_deref() != Some(id) {
+        tracing::warn!(id, "no such Local desktop");
         return;
     }
-    shell.borrow().workspaces.save_current(&current);
-    accounts::ide_follow(if picked_local { uicore_model::SwitcherKind::Local } else { uicore_model::SwitcherKind::Team }, id);
-    // Another desktop or a team: the opened desktop goes.
-    let changed = shell.borrow().local.as_ref().is_some_and(|d| !picked_local || d.entry.id != id);
+    if !shell.borrow().workspaces.demo() && accounts::ide_send(&accounts::local_deep_link(id)) {
+        tracing::info!(id, "the Exponential app opens the Local desktop");
+    }
+    let changed = shell.borrow().local.as_ref().is_some_and(|d| d.entry.id != id);
     if changed {
         shell.borrow_mut().local = None;
     }
-    // #VAPP-273: the apps follow the desktop (local records or the team's).
-    engine_boot(shell, cx);
+    engine_follow(shell, cx);
+}
+
+/// #EXP-2782: back to the login from a Local desktop (nothing with no
+/// login: a Local desktop stays open).
+fn local_close(shell: &SharedShell, cx: &mut App) {
+    if shell.borrow().workspaces.session_account().is_none() && !shell.borrow().workspaces.demo() {
+        return;
+    }
+    dispatch(shell, ShellEvent::LocalClose, cx);
+    shell.borrow_mut().local = None;
+    engine_follow(shell, cx);
+}
+
+/// #EXP-2782: a start-menu issue: a Local desktop's opens that desktop
+/// first (its records are there); a team's opens on the login.
+fn issue_open(shell: &SharedShell, source: Option<(uicore_model::SourceKind, String)>, identifier: &str, cx: &mut App) {
+    match source {
+        Some((uicore_model::SourceKind::Local, id)) if shell.borrow().model.local.open.as_deref() != Some(id.as_str()) => local_open(shell, &id, cx),
+        Some((uicore_model::SourceKind::Team, _)) => holder_back_from_local(shell, cx),
+        _ => {}
+    }
+    ide_open(shell, Some(&issues::issue_deep_link(identifier)));
 }
 
 /// The Exponential app on `link` (its single-instance socket), else started.
@@ -2100,14 +2177,6 @@ fn decorate_shell(shell: &Shell, mut value: Value) -> Value {
         .map(|b| json!({"index": b.index, "label": format!("Workspace {}", b.index + 1), "active": b.active, "count": b.count, "countText": if b.count == 0 { String::new() } else { b.count.to_string() }}))
         .collect();
     value["workspaces"]["rows"] = Value::Array(workspaces);
-    // #EDE-65: Connect only without an account, Share as a team only on a Local desktop.
-    value["switcher"]["connection"] = accounts::connection_json(&shell.model.switcher.current, &shell.workspaces.signed_in());
-    if let Some(entries) = value["switcher"]["entries"].as_array_mut() {
-        for e in entries {
-            let current = e["kind"] == shell.model.switcher.current.kind.clone().into_json() && e["id"] == json!(shell.model.switcher.current.id);
-            e["current"] = json!(current);
-        }
-    }
     let current_category = shell.model.start_menu.category.clone();
     if let Some(categories) = value["startMenu"]["categories"].as_array_mut() {
         for c in categories {
@@ -2154,15 +2223,6 @@ fn start_menu_nav(shell: &Shell) -> Value {
     }
     start_menu::mark(&mut nav, &shell.menu_selection, &shell.model.start_menu.query);
     nav
-}
-
-trait IntoJson {
-    fn into_json(self) -> Value;
-}
-impl IntoJson for uicore_model::SwitcherKind {
-    fn into_json(self) -> Value {
-        serde_json::to_value(self).unwrap_or(Value::Null)
-    }
 }
 
 /// `/applets`: what the taskbar's applet buttons show, from the services.
@@ -2212,14 +2272,22 @@ fn popups_of(shell: &Shell, parent: &str, component: &str) -> Vec<String> {
         .collect()
 }
 
-/// The first output's logical size (the goldens' headless output, the
+/// #EDE-318: the primary output in `/outputs` (the one that says so, else
+/// the first): the taskbar's.
+fn primary_output_json(shell: &Shell) -> Option<&Value> {
+    let outputs = shell.feed.get("/outputs").and_then(Value::as_array)?;
+    outputs.iter().find(|o| o["primary"].as_bool() == Some(true)).or_else(|| outputs.first())
+}
+
+/// #EDE-318: the person's primary output (the one that says so, else the first).
+fn primary_of(outputs: &[ede_protocol::OutputInfo]) -> Option<&ede_protocol::OutputInfo> {
+    outputs.iter().filter(|o| o.is_persons()).find(|o| o.primary).or_else(|| outputs.iter().find(|o| o.is_persons()))
+}
+
+/// The primary output's logical size (the goldens' headless output, the
 /// session's primary), 1280×720 without a compositor.
 fn output_size(shell: &Shell) -> (u32, u32) {
-    shell
-        .feed
-        .get("/outputs")
-        .and_then(Value::as_array)
-        .and_then(|o| o.first())
+    primary_output_json(shell)
         .and_then(|o| Some((o["width"].as_u64()? as u32, o["height"].as_u64()? as u32)))
         .filter(|(w, h)| *w > 0 && *h > 0)
         .unwrap_or((1280, 720))
@@ -2925,11 +2993,12 @@ fn demo() -> bool {
     std::env::var_os("EDE_SHELL_DEMO").is_some_and(|v| !v.is_empty() && v != "0")
 }
 
-/// #EDE-65: the new-issue button: the Exponential app's new issue (on the
-/// current team), until issues come into eDE.
+/// #EDE-65: the new-issue button: the Exponential app's new issue, until
+/// issues come into eDE. #EXP-2782: on the login no team is current (the
+/// app's own default board); on a Local desktop its board.
 fn new_issue(shell: &SharedShell) {
     // #EDE-65 J3: a Local desktop's team id IS its desktop id, so the app opens the new issue there.
-    let link = accounts::new_issue_deep_link(Some(shell.borrow().model.switcher.current.id.as_str()).filter(|id| !id.is_empty()));
+    let link = accounts::new_issue_deep_link(shell.borrow().model.local.open.as_deref());
     hand_off(shell, &link);
 }
 
@@ -2971,9 +3040,9 @@ fn open_in_holder(shell: &SharedShell, link: Option<&str>) -> bool {
     matches!(reply, Some(Reply::Done))
 }
 
-/// Is the switcher on a Local desktop?
+/// Is a Local desktop open (#EXP-2782: else the login)?
 fn on_local(shell: &SharedShell) -> bool {
-    shell.borrow().model.switcher.current.kind == uicore_model::SwitcherKind::Local
+    shell.borrow().model.local.open.is_some()
 }
 
 /// A failed action the person just took (feedback-states.json `errors`):
@@ -3214,17 +3283,12 @@ fn start_menu_open(shell: &SharedShell, target: Value, cx: &mut App) {
         let source = issues::issue_source(&json!({"source": target["source"], "sourceId": target["sourceId"]}));
         close(shell, "start-menu", cx);
         dispatch(shell, ShellEvent::StartMenuClose, cx);
-        let current = shell.borrow().model.switcher.current.clone();
-        if let Some((kind, id)) = source.filter(|(kind, id)| !(current.kind == *kind && current.id == *id)) {
-            switcher_picked(shell, kind, &id, cx);
-        }
-        ide_open(shell, Some(&issues::issue_deep_link(&identifier)));
+        issue_open(shell, source, &identifier, cx);
     } else if let Some(desktop) = text("local") {
         close(shell, "start-menu", cx);
         dispatch(shell, ShellEvent::StartMenuClose, cx);
-        let current = shell.borrow().model.switcher.current.clone();
-        if !(current.kind == uicore_model::SwitcherKind::Local && current.id == desktop) {
-            switcher_picked(shell, uicore_model::SwitcherKind::Local, &desktop, cx);
+        if shell.borrow().model.local.open.as_deref() != Some(desktop.as_str()) {
+            local_open(shell, &desktop, cx);
         }
         let token = start_menu_token(shell);
         match text("board") {
@@ -3234,16 +3298,17 @@ fn start_menu_open(shell: &SharedShell, target: Value, cx: &mut App) {
     }
 }
 
-/// The holder on a Local desktop goes back to the person's account (the
-/// tree's pages are the account's).
+/// The holder on a Local desktop goes back to the login (the tree's pages
+/// are the login's). The Exponential app leaves the desktop on a team link
+/// (`exponential://team/<id>`: it reveals that team, none becomes current).
 fn holder_back_from_local(shell: &SharedShell, cx: &mut App) {
-    let (on_local, account_team) = {
-        let s = shell.borrow();
-        let team = s.model.switcher.entries.iter().find(|e| e.kind == uicore_model::SwitcherKind::Team).map(|e| e.id.clone());
-        (s.model.switcher.current.kind == uicore_model::SwitcherKind::Local, team)
-    };
-    if let (true, Some(team)) = (on_local, account_team) {
-        switcher_picked(shell, uicore_model::SwitcherKind::Team, &team, cx);
+    if !on_local(shell) || shell.borrow().workspaces.session_account().is_none() {
+        return;
+    }
+    local_close(shell, cx);
+    let team = shell.borrow().workspaces.login_teams().into_iter().next().map(|(id, _)| id);
+    if let Some(team) = team.filter(|_| !shell.borrow().workspaces.demo()) {
+        accounts::ide_send(&accounts::team_deep_link(&team));
     }
 }
 
@@ -3603,7 +3668,7 @@ fn thumbnail_windows(s: &Shell) -> Vec<String> {
 /// #EXP-2024: the first display as the live view's box reads it (`/outputs`).
 fn first_display(s: &Shell) -> uicore_model::spaces::Display {
     let (width, height) = output_size(s);
-    let scale = s.feed.get("/outputs").and_then(Value::as_array).and_then(|o| o.first()).and_then(|o| o["scale"].as_f64()).filter(|v| *v > 0.0).unwrap_or(1.0);
+    let scale = primary_output_json(s).and_then(|o| o["scale"].as_f64()).filter(|v| *v > 0.0).unwrap_or(1.0);
     uicore_model::spaces::Display { width, height, scale }
 }
 
@@ -4130,13 +4195,15 @@ fn current_output_setting(s: &Shell, name: &str) -> display_confirm::OutputSetti
         mode: o.and_then(|o| o["current"].as_str()).filter(|m| !m.is_empty()).map(String::from),
         scale: o.and_then(|o| o["scale"].as_f64()),
         position: o.and_then(|o| Some((o["x"].as_i64()? as i32, o["y"].as_i64()? as i32))),
+        transform: o.and_then(|o| o["transform"].as_str()).map(String::from),
     }
 }
 
 /// Apply each output's setting (a change, or a revert) over ede-protocol.
 fn apply_display(shell: &SharedShell, settings: &[(String, display_confirm::OutputSetting)]) {
     for (name, setting) in settings {
-        with_ede(shell, |ede| ede.set_output(name, setting.mode.as_deref(), setting.scale, setting.position));
+        let set = ede_protocol::OutputSet { mode: setting.mode.clone(), scale: setting.scale, position: setting.position, transform: setting.transform.clone(), primary: None };
+        with_ede(shell, |ede| ede.set_output_with(name, &set));
     }
 }
 
@@ -4166,6 +4233,7 @@ fn sync_display_layout(s: &mut Shell) {
                 y: o["y"].as_i64().unwrap_or(0) as i32,
                 width: o["width"].as_i64()? as i32,
                 height: o["height"].as_i64()? as i32,
+                primary: o["primary"].as_bool().unwrap_or(false),
             })
         })
         .collect();
@@ -4176,7 +4244,7 @@ fn sync_display_layout(s: &mut Shell) {
 
 /// A kept Display change into `compositor.toml`.
 fn persist_display(shell: &SharedShell, name: &str, setting: &display_confirm::OutputSetting, cx: &mut App) {
-    if let Err(e) = settings::persist_output(name, setting.mode.as_deref(), setting.scale, setting.position) {
+    if let Err(e) = settings::persist_output(name, setting.mode.as_deref(), setting.scale, setting.position, setting.transform.as_deref()) {
         let shell = shell.clone();
         cx.defer(move |cx| failed_action(&shell, "save", "the display setting", &e, cx));
     }
@@ -4233,13 +4301,13 @@ fn outputs_refresh_relayout(shell: &SharedShell, cx: &mut App) {
 fn outputs_refresh(shell: &SharedShell) {
     let outputs = with_ede(shell, |ede| ede.outputs()).unwrap_or_default();
     let mut s = shell.borrow_mut();
-    s.first_output = outputs.iter().find(|o| o.is_persons()).map(|o| (o.x, o.y, o.width, o.height));
+    s.first_output = primary_of(&outputs).map(|o| (o.x, o.y, o.width, o.height));
     s.person_outputs = person_outputs(&outputs);
     s.feed.set("/outputs", Value::Array(settings::outputs_json(&outputs)));
     sync_display_layout(&mut s);
     // #EDE-247: the tray's icons are drawn at the taskbar's output scale
-    // (the taskbar stands on the person's first output).
-    if let (Some(d), Some(o)) = (s.dbus.as_ref(), outputs.iter().find(|o| o.is_persons())) {
+    // (the taskbar stands on the person's primary output, #EDE-318).
+    if let (Some(d), Some(o)) = (s.dbus.as_ref(), primary_of(&outputs)) {
         d.tray_scale(o.scale);
     }
 }
@@ -4722,45 +4790,26 @@ fn main() {
         // #EDE-276: Group windows by application (on unless the file says off; on in the demo).
         let grouped = if demo { true } else { saved.get("grouped").and_then(Value::as_bool).unwrap_or(true) };
         model = reduce(&model, &ShellEvent::TaskbarGrouped { grouped });
-        // The switcher: the Local desktops and the accounts' teams, the
-        // index's current desktop selected.
-        let entries = workspaces.entries();
-        if !entries.is_empty() {
-            model = reduce(&model, &ShellEvent::SwitcherSet { entries });
-        }
-        // #EDE-223: the signed-in account's team (or the saved pick); a team
-        // not synced yet waits on Local, and the app is left where it is.
-        let start_on = workspaces.start_on();
-        let mut pending_pick = accounts::Pending::default();
-        let start = match start_on {
-            Some(accounts::StartOn::Local(entry)) => {
-                // A start on a Local desktop: a running Exponential app follows it too.
-                if !demo {
-                    accounts::ide_follow(entry.kind.clone(), &entry.id);
-                }
-                Some(entry)
+        // #EXP-2782: the Local desktops; the login when signed in (no team
+        // current), else the index's current desktop open.
+        model = reduce(&model, &ShellEvent::LocalSet { desktops: workspaces.local_list() });
+        model = reduce(&model, &ShellEvent::LocalClose);
+        if let Some(open) = workspaces.start_open() {
+            model = reduce(&model, &ShellEvent::LocalOpen { id: open.clone() });
+            // A start on a Local desktop: a running Exponential app opens it too.
+            if !demo {
+                accounts::ide_send(&accounts::local_deep_link(&open));
             }
-            Some(accounts::StartOn::Team(entry)) => {
-                if !demo {
-                    accounts::ide_follow(entry.kind.clone(), &entry.id);
-                }
-                Some(entry)
-            }
-            Some(accounts::StartOn::Wait(pending)) => {
-                tracing::info!(?pending, "the start waits for the account's teams");
-                pending_pick = pending;
-                workspaces.current_local()
-            }
-            None => None,
-        };
-        if let Some(current) = start {
-            model = reduce(&model, &ShellEvent::SwitcherPick { entry_kind: current.kind, id: current.id });
         }
         let menu_apps: Vec<StartMenuApp> = installed.iter().map(apps::App::start_menu_app).collect();
         let favourites = model.taskbar.pinned.clone();
         feed.set("/shell", uicore_data::shell_feed(&model, &menu_apps, &favourites));
         let applets = applets_json(feed.get("/services").unwrap_or(&Value::Null));
         feed.set("/applets", applets);
+        // #EDE-293: the device button and its applet from the first frame
+        // (a popup opened at start anchors at a button already laid out).
+        let device = if demo { device_applet::demo(now_ms()) } else { device_applet::Device::default() };
+        feed.set("/device", device_applet::feed(&device, now_ms(), false));
 
         let shell_cell: Rc<RefCell<Option<SharedShell>>> = Rc::new(RefCell::new(None));
         let plugin_for: uicore_gpui::PluginFor = {
@@ -4829,12 +4878,15 @@ fn main() {
             workspaces,
             connect,
             installs,
+            device: if demo { device_applet::demo(now_ms()) } else { Default::default() },
+            device_id: None,
+            device_pending: Default::default(),
             signing_out: None,
             signed_out_tx,
             share,
             local: None,
             // #EDE-65: the team picked last, once its account's teams are listed.
-            pending_pick,
+            engine_on: None,
             engine: None,
             engine_seats: engine::exposes::seats(Vec::new()),
             launches: system::LaunchGuard::default(),
@@ -4892,7 +4944,7 @@ fn main() {
             // #EDE-168: the output the taskbar's popups measure their room on.
             let outputs = with_ede(&shell, |ede| ede.outputs()).unwrap_or_default();
             let mut s = shell.borrow_mut();
-            s.first_output = outputs.iter().find(|o| o.is_persons()).map(|o| (o.x, o.y, o.width, o.height));
+            s.first_output = primary_of(&outputs).map(|o| (o.x, o.y, o.width, o.height));
             s.person_outputs = person_outputs(&outputs);
             // #EDE-256: the sample display at the output's real size, so the
             // layers fill a headless output of any size.
@@ -5109,6 +5161,10 @@ fn main() {
                 if last_installs.elapsed() >= Duration::from_secs(1) {
                     last_installs = Instant::now();
                     cx.update(|cx| installs_follow(&s, cx));
+                    // #EDE-293: the row's age moves with the clock, not only with the store.
+                    if device_follow(&s) {
+                        dirty = true;
+                    }
                 }
                 // #EDE-226: nobody signed in yet on this machine's eDE: Connect
                 // shows at the first login, once.
@@ -5145,7 +5201,7 @@ fn main() {
                     cx.update(|cx| sharing_changed(&s, cx));
                 }
                 if teams_changed {
-                    cx.update(|cx| switcher_refresh_entries(&s, cx));
+                    cx.update(|cx| local_refresh(&s, cx));
                 }
                 // #EDE-65: the tray's inbox and Needs you, at most once a second while a sync streams.
                 tray_pending |= tray_changed;
@@ -6139,6 +6195,38 @@ mod start_menu_document {
         let text = doc.to_string();
         assert!(!text.contains("ede_switcher") && !text.contains("/shell/switcher"), "no team switcher (#EDE-238)");
         assert!(text.contains("/shell/startMenu/assistant/messages"), "the Assistant pane");
+    }
+
+    /// #EXP-2782: no account or team switcher anywhere: no document calls
+    /// `ede_switcher` or reads `/shell/switcher` (the Alt+Tab window
+    /// switcher reads `/switcher`); Connect is `ede_connect {action: begin}`.
+    #[test]
+    fn no_document_has_an_account_switcher() {
+        for doc in uicore_docs::DOCS {
+            let text = doc.json().to_string();
+            assert!(!text.contains("ede_switcher") && !text.contains("/shell/switcher"), "{}", doc.name);
+            assert!(!text.contains("switcher_menu"), "{}", doc.name);
+        }
+        let settings = uicore_docs::doc("settings").expect("settings").json().to_string();
+        assert!(settings.contains("ede_connect"), "Connect Exponential");
+    }
+
+    /// #EXP-2782: a Local desktop opens and closes; the login is none open.
+    #[test]
+    fn a_local_desktop_opens_and_closes_with_no_team_current() {
+        use uicore_model::{reduce, ShellEvent, ShellState};
+        let desktops = vec![uicore_model::LocalDesktop::new("d1", "Local"), uicore_model::LocalDesktop::new("d2", "Work")];
+        let mut model = reduce(&ShellState::default(), &ShellEvent::LocalSet { desktops });
+        assert_eq!(model.local.open, None, "the initial desktop is gone: the login");
+        model = reduce(&model, &ShellEvent::LocalOpen { id: "d2".into() });
+        assert_eq!(model.local.open_desktop().map(|d| d.name.as_str()), Some("Work"));
+        model = reduce(&model, &ShellEvent::LocalOpen { id: "t1".into() });
+        assert_eq!(model.local.open.as_deref(), Some("d2"), "a team is never opened");
+        model = reduce(&model, &ShellEvent::LocalClose);
+        assert_eq!(model.local.open, None);
+        let feed = uicore_data::shell_feed(&model, &[], &[]);
+        assert_eq!(feed["local"]["name"], "");
+        assert!(feed.get("switcher").is_none());
     }
 
     /// #EDE-214: every tray popup's settings link opens Settings on its own

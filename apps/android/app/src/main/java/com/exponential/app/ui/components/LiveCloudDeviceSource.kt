@@ -103,7 +103,7 @@ class LiveCloudDeviceSource @Inject constructor(
     private var status by mutableStateOf<Pair<String, CloudStatus>?>(null)
 
     private val plan: CloudStatus?
-        get() = status?.takeIf { it.first == auth.activeAccountId.value }?.second
+        get() = status?.takeIf { it.first == auth.defaultAccountId.value }?.second
 
     override val enabled: Boolean
         get() = plan?.entitlement != null || snapshot.mine != null
@@ -121,7 +121,7 @@ class LiveCloudDeviceSource @Inject constructor(
     suspend fun run() {
         val dbFlow = accountDatabaseFlow(auth, holder)
         combine(
-            auth.activeAccountId,
+            auth.defaultAccountId,
             auth.userId,
             dbFlow.scopedQuery(emptyList<CloudDeviceEntity>()) { it.cloudDeviceDao().observeAll() },
             dbFlow.scopedQuery(emptyList<CloudBusyCount>()) { it.cloudDeviceDao().observeBusySessions() },
@@ -131,7 +131,7 @@ class LiveCloudDeviceSource @Inject constructor(
     }
 
     override suspend fun refresh() {
-        val accountId = auth.activeAccountId.value ?: return
+        val accountId = auth.defaultAccountId.value ?: return
         try {
             status = accountId to api.status(accountId)
         } catch (e: CancellationException) {
@@ -142,7 +142,7 @@ class LiveCloudDeviceSource @Inject constructor(
     }
 
     override suspend fun act(action: String, tier: String?, teamId: String?): Result<Unit> {
-        val accountId = auth.activeAccountId.value
+        val accountId = auth.defaultAccountId.value
             ?: return Result.failure(IllegalStateException(CloudDevice.Copy.TITLE))
         return try {
             when (action) {

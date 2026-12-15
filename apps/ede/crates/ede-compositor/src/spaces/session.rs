@@ -88,6 +88,17 @@ impl Session {
         format!("unix:path={};unix:abstract={}", dir.join("bus").display(), self.abstract_name)
     }
 
+    /// Its manager (or, without a user manager, its `dbus-daemon`) was
+    /// started: launches get its bus.
+    pub(crate) fn started(&self) -> bool {
+        self.child.is_some()
+    }
+
+    /// Its manager's (or plain bus's) process, while started.
+    pub(crate) fn pid(&self) -> Option<u32> {
+        self.child.as_ref().map(Child::id)
+    }
+
     /// Its manager is gone (or was never there); it is not waited for.
     pub(crate) fn take(&mut self) -> Option<Child> {
         self.child.take()
@@ -117,6 +128,16 @@ pub fn dbus_config(abstract_name: &str) -> String {
 </busconfig>
 "#
     )
+}
+
+/// #EDE-27: a space's bus where there is no user manager (a test's bare
+/// runtime directory, the gate's container): one `dbus-daemon` per space,
+/// started with its first launch, on the same two sockets
+/// ([`Session::address`]), so every launch and the space's owner reach one
+/// bus and its accessibility bus. Before, each launch had a bus of its own
+/// (`dbus-run-session`), which nobody else could reach.
+pub fn plain_dbus_config(dir: &Path, abstract_name: &str) -> String {
+    dbus_config(abstract_name).replace("  <listen>systemd:</listen>\n", &format!("  <listen>unix:path={}</listen>\n", dir.join("bus").display()))
 }
 
 /// The units of a space's manager, by name: the bus and what starts it.
@@ -154,6 +175,8 @@ pub(crate) fn prepare(dir: &Path, config: Option<&Path>, dbus_daemon: &Path, abs
     make(&dir.join(NOTHING))?;
     // dbus-daemon refuses a services directory others may write to.
     make(&dir.join("dbus-1/services"))?;
+    // #EDE-27: its `org.a11y.Bus` is ours, gated ([`super::a11y`]).
+    super::a11y::write_service(dir)?;
     let conf = dir.join("dbus.conf");
     write(&conf, &dbus_config(abstract_name))?;
     for (name, text) in unit_files(dbus_daemon, &conf) {
@@ -234,9 +257,71 @@ impl Ede {
         Ok(())
     }
 
+    /// #EDE-27: space `desk`'s bus where there is no user manager
+    /// ([`plain_dbus_config`]), started now unless it runs; `None` = no
+    /// `dbus-daemon` here (the launch has no bus, as before). Not waited
+    /// for: a launch waits for its socket in its own process
+    /// ([`super::launch`]'s accessibility stage).
+    pub(crate) fn space_plain_bus(&mut self, desk: DeskId) -> Option<()> {
+        if self.spaces.units.is_some() {
+            return None;
+        }
+        let daemon = super::launch::on_path("dbus-daemon")?;
+        let space = self.spaces.get_mut(desk)?;
+        if let Some(child) = &mut space.session.child {
+            if matches!(child.try_wait(), Ok(None)) {
+                return Some(());
+            }
+            space.session.child = None;
+        }
+        let (dir, abstract_name) = (space.dir.clone(), space.session.abstract_name.clone());
+        // What it activates (at-spi-bus-launcher) finds the bus it serves.
+        let address = space.session.address(&dir);
+        let conf = dir.join("dbus.conf");
+        let written = super::a11y::write_service(&dir).and_then(|()| {
+            let mut file = std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&conf)?;
+            std::io::Write::write_all(&mut file, plain_dbus_config(&dir, &abstract_name).as_bytes())
+        });
+        if let Err(e) = written {
+            tracing::warn!("{}: its bus could not be prepared: {e}", dir.display());
+            return None;
+        }
+        let _ = std::fs::remove_file(dir.join("bus"));
+        let environment = self.space_environment(desk, Profile::Space).ok()?;
+        let mut cmd = std::process::Command::new(daemon);
+        cmd.arg(format!("--config-file={}", conf.display())).args(["--nofork", "--nopidfile", "--nosyslog"]);
+        cmd.env_clear().envs(environment).env("DBUS_SESSION_BUS_ADDRESS", address).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null());
+        super::launch::own_group_dying_with_us(&mut cmd);
+        match cmd.spawn() {
+            Ok(child) => {
+                let space = self.spaces.get_mut(desk)?;
+                space.session.child = Some(child);
+                space.session.starts += 1;
+                Some(())
+            }
+            Err(e) => {
+                tracing::warn!("{}: its bus could not start: {e}", dir.display());
+                None
+            }
+        }
+    }
+
     /// Once a second: a space whose manager ended gets it once more (or
     /// closes); what closed spaces' managers left is reaped.
     pub(crate) fn space_sessions_tick(&mut self) {
+        // #EDE-27: without a user manager a space's bus that ended is
+        // forgotten with its socket: the next launch starts it again, and
+        // until then the space has no bus.
+        if self.spaces.units.is_none() {
+            for space in self.spaces.list.iter_mut() {
+                if space.session.child.as_mut().is_some_and(|child| !matches!(child.try_wait(), Ok(None))) {
+                    space.session.child = None;
+                    let _ = std::fs::remove_file(space.dir.join("bus"));
+                    tracing::warn!("{}: its bus ended", space.id.as_str());
+                }
+            }
+        }
+        self.space_a11y_tick();
         let ended: Vec<DeskId> = self
             .spaces
             .list

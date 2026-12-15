@@ -162,13 +162,19 @@ impl WlrLayerShellHandler for Ede {
         // #EDE-225: a shell overlay (Alt-Tab) that names no output opens
         // where the person works: the output of the focused window.
         let focused = || origin.shell_overlay.then(|| self.focused_window(DeskId::PERSON)).flatten().and_then(|w| crate::backend::primary_output(self, &w));
-        let Some(output) = wl_output.as_ref().and_then(Output::from_resource).or_else(focused).or_else(|| self.desk.space.outputs().next().cloned()) else {
+        let named = wl_output.as_ref().and_then(Output::from_resource).or_else(focused);
+        let on_primary = named.is_none();
+        // #EDE-318: one that names none (the taskbar) is the primary output's.
+        let Some(output) = named.or_else(|| self.primary_output()) else {
             // No output yet: nothing can show it.
             surface.send_close();
             return;
         };
         let layer = LayerSurface::new(surface, namespace);
         layer.user_data().insert_if_missing(|| origin);
+        if on_primary {
+            layer.user_data().insert_if_missing(|| crate::outputs::OnPrimary);
+        }
         // #EDE-250: its output's scale. Its wp_fractional_scale came before
         // the layer surface (gpui asks first), when it was on no output yet.
         crate::outputs::set_surface_scale(layer.wl_surface(), output.current_scale().fractional_scale());

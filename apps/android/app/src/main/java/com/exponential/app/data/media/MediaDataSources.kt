@@ -32,12 +32,12 @@ class MediaRequest(
 internal fun resolveMediaRequest(
     url: String,
     accounts: List<ServerAccount>,
-    activeAccountId: String?,
+    defaultAccountId: String?,
     activeInstanceUrl: String?,
 ): MediaRequest {
     val activeBase = activeInstanceUrl?.trimEnd('/')
     val absolute = if (url.startsWith("/") && activeBase != null) "$activeBase$url" else url
-    val token = resolveAccountForUrl(accounts, activeAccountId, absolute)?.token
+    val token = resolveAccountForUrl(accounts, defaultAccountId, absolute)?.token
     val headers = if (token != null) {
         mapOf(
             "Authorization" to "Bearer $token",
@@ -50,7 +50,7 @@ internal fun resolveMediaRequest(
 }
 
 fun AuthRepository.mediaRequest(url: String): MediaRequest =
-    resolveMediaRequest(url, accounts.value, activeAccountId.value, instanceUrl.value)
+    resolveMediaRequest(url, accounts.value, defaultAccountId.value, instanceUrl.value)
 
 /**
  * A plain `DefaultHttpDataSource` (HttpURLConnection; HTTP Range works

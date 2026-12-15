@@ -25,6 +25,10 @@ llama = ["dep:llama-cpp-2"]
 name = "turn"
 required-features = ["llama"]
 
+[[example]]
+name = "bench"
+required-features = ["llama"]
+
 [dependencies]
 # The agent core's `AgentProvider` and its in-process `LocalModel` (feature
 # `local-model`: eagent itself never links llama.cpp; this crate fills its

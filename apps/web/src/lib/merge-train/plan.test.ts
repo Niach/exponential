@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 import fixture from "@exp/domain-contract/fixtures/merge-train.json"
 import { trainRetry, type TrainVerdict } from "@exp/domain-contract/merge-train"
-import { buildUnits, decideRun, queuePositions, subtreeIdle, subtreeWorking, type PlanRun, type RunDecision } from "@/lib/merge-train/plan"
+import { buildUnits, decideRun, passClock, queuePositions, subtreeIdle, subtreeWorking, type PlanRun, type RunDecision } from "@/lib/merge-train/plan"
 
 // EXP-1709: the worker's run sequence replays merge-train.json `bisect`
 // (the contract's `trainRun` oracle) case by case.
@@ -150,5 +150,22 @@ describe(`queuePositions`, () => {
       [`b`, 1],
       [`c`, 2],
     ])
+  })
+})
+
+describe(`passClock: a rerun of a repository pass is later than the tick that started it`, () => {
+  const tick = new Date(`2026-12-15T14:54:00Z`)
+  const started = Date.parse(`2026-12-15T14:54:00.200Z`)
+  const backoffUntil = tick.getTime() + 10 * 60_000
+  it(`the first pass runs at the caller's clock`, () => {
+    expect(passClock(tick, started, started)).toEqual(tick)
+  })
+  it(`edges that keep the loop going 31 minutes move its clock past a 10-minute backoff`, () => {
+    const rerun = passClock(tick, started, started + 31 * 60_000)
+    expect(rerun.getTime()).toBe(tick.getTime() + 31 * 60_000)
+    expect(rerun.getTime()).toBeGreaterThan(backoffUntil)
+  })
+  it(`without a caller's clock every pass reads the wall clock`, () => {
+    expect(passClock(undefined, started, started + 5_000)).toEqual(new Date(started + 5_000))
   })
 })

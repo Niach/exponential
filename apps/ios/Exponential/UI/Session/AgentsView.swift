@@ -29,7 +29,13 @@ import SwiftUI
 /// trouble is the amber badge on its icon. A login belongs to the machine that
 /// holds it, and that is where it reads.
 struct AgentsView: View {
+    /// #EXP-2782: another signed-in server's devices inside the page (its
+    /// name over its sections, no page chrome or scroll of its own; the view
+    /// sits in that server's `accountScope`).
+    var embedded = false
+
     @Environment(AppDependencies.self) private var deps
+    @Environment(\.accountScopes) private var scopes
     @Environment(\.accountId) private var accountId
     @Environment(TeamState.self) private var teamState
     @Environment(\.horizontalSizeClass) private var sizeClass
@@ -100,17 +106,29 @@ struct AgentsView: View {
     }
 
     var body: some View {
-        ZStack {
-            AppBackground()
+        if embedded {
+            VStack(alignment: .leading, spacing: 0) {
+                ServerSectionHeader(accountId: accountId)
+                core
+            }
+        } else {
+            ZStack {
+                AppBackground()
+                core
+            }
+            // #EXP-2109: pushed from Settings › Devices.
+            .pageHeader(Chats.Copy.Headers.devices, pushed: true)
+            .tabSwitchContent(.devices, ready: viewModel?.devices != nil)
+            .tabSwitchContent(.devices, mark: "versions", ready: latestVersions != nil)
+        }
+    }
 
+    private var core: some View {
+        Group {
             if let vm = viewModel {
                 machinesContent(vm)
             }
         }
-        // #EXP-2109: pushed from Settings › Devices.
-        .pageHeader(Chats.Copy.Headers.devices, pushed: true)
-        .tabSwitchContent(.devices, ready: viewModel?.devices != nil)
-        .tabSwitchContent(.devices, mark: "versions", ready: latestVersions != nil)
         // A-16: the version compare's other side — instance config, never
         // polled: read when the page shows and its answer is stale.
         .task {
@@ -126,7 +144,7 @@ struct AgentsView: View {
             }
             if viewModel == nil {
                 viewModel = AgentsViewModel(
-                    accountId: accountId, userId: deps.auth.userId, db: deps.db
+                    accountId: accountId, userId: deps.auth.userId(forAccountId: accountId), db: deps.db
                 )
             }
             // EXP-1186: the list spans every member team — the VM observes
@@ -178,7 +196,7 @@ struct AgentsView: View {
     /// FEED-149: owners own the destructive surface (`resolveTeamAccess`) —
     /// only they drop a teammate's share; the server refuses everyone else.
     private func resolveOwnedTeams() async {
-        guard let userId = deps.auth.userId, let pool = try? deps.db.pool(forAccountId: accountId) else {
+        guard let userId = deps.auth.userId(forAccountId: accountId), let pool = try? deps.db.pool(forAccountId: accountId) else {
             ownedTeams = []
             return
         }
@@ -256,15 +274,25 @@ struct AgentsView: View {
 
     // MARK: - Machines content
 
+    /// The page scrolls; another server's block rides the page's scroll.
+    @ViewBuilder
+    private func scroller<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+        if embedded {
+            content()
+        } else {
+            ScrollView { content() }
+        }
+    }
+
     @ViewBuilder
     private func machinesContent(_ vm: AgentsViewModel) -> some View {
         // EXP-1560: a filled group band per section with its GRID of device
         // cards under it (`devices-list.json`). The section's content width
         // decides the grid's columns.
-        ScrollView {
+        scroller {
             LazyVStack(alignment: .leading, spacing: 12) {
                 // #EXP-1950: phones also list the installs waiting for approval here.
-                if sizeClass == .compact {
+                if sizeClass == .compact, !embedded {
                     // Web's `mb-6`: 12 + the stack's 12 = 24 under the band.
                     LivePendingInstalls()
                         .padding(.bottom, 12)
@@ -296,11 +324,19 @@ struct AgentsView: View {
                         deviceGrid(vm, teamDevices)
                     }
                 }
+                // #EXP-2782: every other signed-in server's devices follow
+                // (no switch: each acts in its own account).
+                if !embedded {
+                    ForEach(scopes?.others ?? [], id: \.accountId) { models in
+                        AgentsView(embedded: true)
+                            .accountScope(models.accountId)
+                    }
+                }
             }
             .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { width in
                 sectionWidth = width
             }
-            .padding()
+            .padding(embedded ? 0 : 16)
         }
         // Clearance for the floating tab bar (EXP-36) — on the SCROLLER
         // itself, so its content inset is the one that grows.

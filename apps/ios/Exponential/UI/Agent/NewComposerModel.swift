@@ -88,7 +88,11 @@ final class NewComposerModel {
         return model
     }
 
-    var me: String? { deps.auth.userId }
+    var me: String? { deps.auth.userId(forAccountId: accountId) }
+
+    /// #EXP-2782 (`teamFilterShown`): the team filter shows only on the issue
+    /// and device tabs, with more than one team.
+    var teamFilterShown: Bool { NewComposer.teamFilterShown(kind: kind, teamCount: teams.count) }
 
     /// THE row of this composer (`new:<userId>`).
     var draftKey: String? { me.map { ComposerDraft.Target.new($0).key } }
@@ -192,15 +196,15 @@ final class NewComposerModel {
         NewComposer.teamFilterLabel(teamFilter, teams: teams.map { (id: $0.id, name: $0.name) })
     }
 
-    /// The filter scopes the chat (the Assistant's teams, a launch's other
-    /// teams) and the issue's team options.
+    /// The filter scopes a device tab's chat (a launch's other teams) and the
+    /// issue's team options; #EXP-2782: never an agent tab's (the Assistant
+    /// and a team agent have no team scope).
     private func followTeams() {
         rebindIfNeeded()
         applyTeams(to: chat)
     }
 
     private func applyTeams(to model: AgentComposerModel) {
-        model.teamsPicked = teamFilter.teamIds
         model.plainPicked = teamFilter.teamIds ?? composerTeamId.map { [$0] } ?? []
     }
 

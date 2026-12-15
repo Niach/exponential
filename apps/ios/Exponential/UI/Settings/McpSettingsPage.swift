@@ -834,7 +834,7 @@ struct McpSettingsPage: View {
         guard specimen == nil else { return }
         guard let pool = try? deps.db.pool(forAccountId: accountId) else { return }
         let teamId = teamId
-        let userId = deps.auth.userId
+        let userId = deps.auth.userId(forAccountId: accountId)
         let read = try? await pool.read { db in
             (
                 try TeamEntity.fetchOne(db, key: teamId),

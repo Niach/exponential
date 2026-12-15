@@ -161,7 +161,7 @@ class ChatStoreManager internal constructor(
     ) : this(
         dataDir = File(context.noBackupFilesDir, STORE_DIR),
         tailFiles = SteerTailFiles(File(context.filesDir, "steer-tail")),
-        signedIn = combine(auth.activeAccountId, auth.accounts) { id, accounts ->
+        signedIn = combine(auth.defaultAccountId, auth.accounts) { id, accounts ->
             id?.takeIf { active -> accounts.any { it.id == active && it.token != null && it.userId != null } }
         },
         rows = DatabaseChatStoreRows(holder),

@@ -155,6 +155,7 @@ pub(crate) fn list_for(space: bool) -> Value {
     all.push(json!({ "name": "launch_app", "description": "Start a program in this space: `argv` is the command and its arguments (no shell). Its window opens here; take a screenshot to see it.", "inputSchema": { "type": "object", "properties": {
         "argv": { "type": "array", "items": { "type": "string" }, "minItems": 1, "description": "The command, then its arguments" },
         "cwd": { "type": "string", "description": "An absolute directory to start it in (default: the home directory)" } }, "required": ["argv"] } }));
+    all.extend(crate::ax::tools());
     tools
 }
 
@@ -573,6 +574,9 @@ fn dispatch(
             let pid = backend.launch(&argv, args.get("cwd").and_then(Value::as_str))?;
             Ok(ok(format!("Started {} (pid {pid}). Take a screenshot to see its window.", argv[0]), json!({ "pid": pid })))
         }
+        // #EDE-27: a space run's tools only; elsewhere they are no tools.
+        "ax_snapshot" if in_space(backend) => crate::ax::snapshot(backend.accessibility()?, args),
+        "ax_act" if in_space(backend) => crate::ax::act(backend.accessibility()?, args),
         // #EDE-126: a space's clipboard holds only what the run put there.
         "read_clipboard" if in_space(backend) => {
             let text = backend.clipboard()?.text()?.ok_or("The clipboard holds no text.")?;
@@ -1157,6 +1161,10 @@ pub(crate) mod tests {
             self.log.lock().unwrap().push(format!("launch {argv:?} {cwd:?}"));
             Ok(77)
         }
+        fn accessibility(&self) -> Result<crate::ax::Accessibility, String> {
+            let space = self.space.ok_or(crate::ax::ONLY_SPACES)?;
+            Ok(crate::ax::tests::recorded(&format!("fake-space-{space}")))
+        }
         fn char_stroke(&self, ch: char, down: bool) -> Result<(), String> {
             self.step(format!("stroke {ch} {}", if down { "down" } else { "up" }))
         }
@@ -1223,9 +1231,11 @@ pub(crate) mod tests {
         assert!(!names().contains(&"launch_app".to_string()));
         let space = list_for(true);
         let tools = space.as_array().unwrap();
-        assert_eq!(tools.len(), names().len() + 1);
-        assert_eq!(tools.last().unwrap()["name"], "launch_app");
-        assert_eq!(tools.last().unwrap()["inputSchema"]["required"], json!(["argv"]));
+        assert_eq!(tools.len(), names().len() + 3);
+        let launch = &tools[names().len()];
+        assert_eq!(launch["name"], "launch_app");
+        assert_eq!(launch["inputSchema"]["required"], json!(["argv"]));
+        assert_eq!(tools[names().len() + 1..].iter().map(|tool| tool["name"].as_str().unwrap()).collect::<Vec<_>>(), ["ax_snapshot", "ax_act"]);
         assert!(!space.to_string().contains("person"), "a space run reads nothing about the person's clipboard");
         let backend = FakeBackend { space: Some(44), ..Default::default() };
         let reply = one(&backend, "launch_app", json!({ "argv": ["foot", "-e", "top"], "cwd": "/tmp" }));
@@ -1240,6 +1250,22 @@ pub(crate) mod tests {
         // On the person's seat it is no tool at all.
         let person = FakeBackend::default();
         assert_eq!(one(&person, "launch_app", json!({ "argv": ["foot"] }))["isError"], true);
+        assert!(person.log.lock().unwrap().is_empty());
+    }
+
+    /// #EDE-27: `ax_snapshot` and `ax_act` are a space run's tools: listed,
+    /// read and acted through the backend's tree; on the person's seat they
+    /// are no tools and nothing is read.
+    #[test]
+    fn the_accessibility_tools_are_a_space_runs() {
+        let backend = FakeBackend { space: Some(45), ..Default::default() };
+        let listed = one(&backend, "ax_snapshot", json!({}));
+        assert!(listed["content"][0]["text"].as_str().unwrap().contains("[5] button \"Go\" {\"click\"}"), "{listed}");
+        let pressed = one(&backend, "ax_act", json!({ "node": 5, "action": "press" }));
+        assert_eq!(pressed["structuredContent"]["accepted"], true, "{pressed}");
+        let person = FakeBackend::default();
+        assert_eq!(one(&person, "ax_snapshot", json!({}))["isError"], true);
+        assert_eq!(one(&person, "ax_act", json!({ "node": 1, "action": "press" }))["isError"], true);
         assert!(person.log.lock().unwrap().is_empty());
     }
 

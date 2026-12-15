@@ -165,3 +165,13 @@ export function queuePositions<K>(queue: readonly K[][]): Map<K, number> {
   })
   return positions
 }
+
+/** The clock of one repository pass. A caller's clock (the watchdog's
+ *  tick) holds for the pass it started; a rerun (an edge marked the
+ *  running pass dirty) is as much later as the loop has run. Pinned, it
+ *  never moved: edges kept one loop going past 15:00 on 2026-12-15 and
+ *  the 10-minute backoff from a 14:54 pipeline error never ran out, so no
+ *  train composed. */
+export function passClock(given: Date | undefined, loopStartedMs: number, wallMs: number): Date {
+  return given ? new Date(given.getTime() + Math.max(0, wallMs - loopStartedMs)) : new Date(wallMs)
+}

@@ -128,3 +128,23 @@ fn a_corner_click_shows_the_desktop_and_brings_it_back() {
     h.with(|ede| ede.toggle_desktop());
     assert!(ipc.windows().unwrap().iter().all(|w| w.minimized), "hidden again, a included");
 }
+
+/// #EDE-318: the corners are the primary output's: made primary, the
+/// second screen's top-left corner runs Expo, the first's no longer does.
+#[test]
+fn the_corners_are_the_primary_outputs() {
+    let _ = tracing_subscriber::fmt().with_test_writer().with_env_filter("warn").try_init();
+    let config = Config { hot_corners: HotCorners { layout: ["expo:true:0", "scale:false:0", "scale:false:0", "desktop:false:0"].map(String::from).to_vec(), fullscreen: false }, ..Config::default() };
+    let h = Harness::start(config, &[(800, 600), (800, 600)]);
+    let mut shell = h.ipc();
+    shell.subscribe().unwrap();
+    shell.set_output_with("HEADLESS-2", &ede_protocol::OutputSet { primary: Some(true), ..Default::default() }).unwrap();
+    shell.set_read_timeout(Some(Duration::from_millis(300))).unwrap();
+    while shell.next_event().is_ok() {}
+    to(&h, 0.0, 0.0);
+    assert!(shell.next_event().is_err(), "the first screen's corner is off duty");
+    to(&h, 400.0, 300.0);
+    shell.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+    to(&h, 800.0, 0.0);
+    assert_eq!(next(&mut shell), "hotkey expo.toggle");
+}

@@ -422,8 +422,9 @@ private fun DiscChatRow(
     }
 }
 
-/** A chat row's text edge from the screen edge (both sides). */
-private val ChatRowEdge: Dp = 20.dp
+/** A chat row's text edge from the screen edge (both sides): 16, as on iOS and web
+ *  (#EXP-2776), so the Needs you glyph lines up with the cards' text. */
+private val ChatRowEdge: Dp = 16.dp
 
 /** The selected row's ground: the screen under the `fillActive` tint. */
 private val SelectedRowGround: Color = GlassTokens.RowFillActive.compositeOver(DesignTokens.Palette.Background)

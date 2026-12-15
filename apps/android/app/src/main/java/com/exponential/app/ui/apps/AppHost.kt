@@ -694,7 +694,7 @@ fun rememberAppHost(
         }
         val origin = auth.instanceUrl.value?.trimEnd('/')
         val ownHost = origin?.let { runCatching { java.net.URI(it).host }.getOrNull() }?.let { listOf(it) }
-        val mcpAccount = origin?.let { resolveAccountForUrl(auth.accounts.value, auth.activeAccountId.value, it) }
+        val mcpAccount = origin?.let { resolveAccountForUrl(auth.accounts.value, auth.defaultAccountId.value, it) }
         val token = mcpAccount?.token
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         // VAPP-201 (team-zone.json): dates in the TEAM zone, read live off
@@ -781,7 +781,7 @@ fun rememberAppHost(
                 // the shape reflects (or past the grace) leave.
                 val written = AppRecords.outboxWrittenIds(pending)
                 val touched = if (written.isEmpty()) emptyList() else records.filter { it.id in written }.map(AppRecords::row)
-                val account = auth.activeAccountId.value
+                val account = auth.defaultAccountId.value
                 if (account != null && pending.any { it.state == AppRecords.Outbox.ACKED_STATE }) outbox.reflect(account, pending.first().appId, touched)
                 val laid = AppRecords.outboxOverlay(touched, pending, me)
                 val overlay = RecordsOverlay(laid.upserts.map { shown(stored(it)) }, laid.deletes)
@@ -832,7 +832,7 @@ fun rememberAppHost(
             val id = upstreams?.bind()
             val job = scope.launch {
                 while (isActive) {
-                    val account = auth.activeAccountId.value
+                    val account = auth.defaultAccountId.value
                     if (appId != null && account != null) {
                         try {
                             val json = deps.appsApi().upstreamRead(account, appId, source.uri)
@@ -896,7 +896,7 @@ fun rememberAppHost(
         // the call fails; queued (offline, or behind pending entries) = the
         // answer from the entry (`{id}` / null / `{ids}`).
         suspend fun submit(function: String, args: Map<String, JsonValue>): AppRecordOutbox.Answer {
-            val account = auth.activeAccountId.value ?: error("Not signed in")
+            val account = auth.defaultAccountId.value ?: error("Not signed in")
             val app = appId ?: error("No app to keep records for")
             return outbox.submit(account, app, function, args)
         }
@@ -918,7 +918,7 @@ fun rememberAppHost(
             try {
                 val author = args["author"]?.string
                 if (author != null) {
-                    val account = auth.activeAccountId.value ?: error("Not signed in")
+                    val account = auth.defaultAccountId.value ?: error("Not signed in")
                     val app = appId ?: error("No app to keep records for")
                     val data = kotlinx.serialization.json.Json.parseToJsonElement((args["data"] ?: JsonValue.Obj(emptyMap())).json) as? kotlinx.serialization.json.JsonObject
                     val result = try {
@@ -976,7 +976,7 @@ fun rememberAppHost(
             when (val answer = submit("records_batch", args)) {
                 is AppRecordOutbox.Answer.Refused -> error(answer.message ?: "Couldn't save the record")
                 is AppRecordOutbox.Answer.Done -> {
-                    val account = auth.activeAccountId.value
+                    val account = auth.defaultAccountId.value
                     val app = appId
                     val eventIds = answer.answer?.get("eventIds")?.array.orEmpty().mapNotNull { it.string }
                     // VAPP-215: a package action's writes toast Undo for 10 s (app-records.json `history`).

@@ -12,7 +12,7 @@ use smithay::{
     desktop::{layer_map_for_output, Window},
     output::{Mode, Output, Scale},
     reexports::wayland_server::protocol::wl_surface::WlSurface,
-    utils::{Logical, Point, Rectangle},
+    utils::{Logical, Point, Rectangle, Transform},
     wayland::{compositor::with_states, fractional_scale::{with_fractional_scale, FractionalScaleHandler}},
 };
 
@@ -27,6 +27,37 @@ pub struct OutputChange {
     pub mode: Option<(i32, i32, i32)>,
     pub scale: Option<f64>,
     pub position: Option<(i32, i32)>,
+    /// #EDE-317: its rotation; the space lays it out turned (a 90° output
+    /// is as wide as its mode is high).
+    pub transform: Option<Transform>,
+    /// #EDE-318: `true` makes it the primary output, `false` hands that
+    /// back to the first one.
+    pub primary: Option<bool>,
+}
+
+/// An output whose transform is the backend's own (the winit window's GL
+/// flip): it does not rotate, and says it is upright (#EDE-317).
+pub struct FixedTransform;
+
+/// A layer surface that named no output: it lives on the primary output
+/// and moves with it (the shell's taskbar, #EDE-318).
+pub struct OnPrimary;
+
+/// The output the person made primary ([`Ede::primary_output`]).
+#[derive(Default)]
+struct Primary(Mutex<bool>);
+
+fn is_marked_primary(output: &Output) -> bool {
+    output.user_data().get::<Primary>().is_some_and(|p| *p.0.lock().unwrap())
+}
+
+/// `output`'s rotation as `set_output` names it, `None` = upright (and the
+/// winit window's, whose flip is its own).
+pub fn transform_of(output: &Output) -> Option<&'static str> {
+    if output.user_data().get::<FixedTransform>().is_some() {
+        return None;
+    }
+    Some(output.current_transform()).filter(|t| *t != Transform::Normal).map(crate::config::transform_name)
 }
 
 impl Ede {
@@ -48,6 +79,13 @@ impl Ede {
     /// Applies `change` to the output called `name`.
     pub fn set_output(&mut self, name: &str, change: &OutputChange) -> Result<(), String> {
         let output = self.output_named(name).ok_or_else(|| format!("no output {name}"))?;
+        // The winit window's output says it is upright: upright is no
+        // change, any rotation is refused.
+        let fixed = output.user_data().get::<FixedTransform>().is_some();
+        let transform = change.transform.filter(|t| !(fixed && *t == Transform::Normal));
+        if fixed && transform.is_some() {
+            return Err(format!("{name} cannot rotate (a nested window)"));
+        }
         let before = self.laid_out();
         if let Some(wanted) = change.mode {
             let mode = Self::find_mode(&output, wanted).ok_or_else(|| format!("{name} has no mode {}x{}@{}", wanted.0, wanted.1, wanted.2 as f64 / 1000.0))?;
@@ -64,6 +102,9 @@ impl Ede {
             }
             output.change_current_state(None, None, Some(Scale::Fractional(scale)), None);
         }
+        if let Some(t) = transform.filter(|t| *t != output.current_transform()) {
+            output.change_current_state(None, Some(t), None, None);
+        }
         if let Some(at) = change.position {
             pin_position(&output, at.into());
         }
@@ -77,8 +118,72 @@ impl Ede {
             set_surface_scale(l.wl_surface(), output.current_scale().fractional_scale());
         }
         self.update_x11_scale();
+        if let Some(primary) = change.primary {
+            self.set_primary(&output, primary);
+        }
         self.output_changed(name.to_string());
         Ok(())
+    }
+
+    /// #EDE-318: the primary output: the one made so (`[[outputs]]
+    /// primary`, `set_output`), else the first in the space. The taskbar's
+    /// output (layer surfaces that name none), the hot corners', where
+    /// windows of an output that went away reopen, and where absolute
+    /// pointer motion lands.
+    pub fn primary_output(&self) -> Option<Output> {
+        self.desk.space.outputs().find(|o| is_marked_primary(o)).or_else(|| self.desk.space.outputs().next()).cloned()
+    }
+
+    /// Makes `output` the primary one (`on`; the others stop being it) or
+    /// hands that back to the first output; the layer surfaces that named
+    /// no output move to the new primary.
+    pub fn set_primary(&mut self, output: &Output, on: bool) {
+        let was = self.primary_output();
+        for o in self.desk.space.outputs() {
+            let mark = if o == output { on } else { !on && is_marked_primary(o) };
+            o.user_data().insert_if_missing_threadsafe(Primary::default);
+            *o.user_data().get::<Primary>().unwrap().0.lock().unwrap() = mark;
+        }
+        let Some(now) = self.primary_output() else { return };
+        if was.as_ref() != Some(&now) {
+            self.rehome_primary_layers(&now);
+        }
+    }
+
+    /// The layer surfaces that named no output ([`OnPrimary`]) move onto
+    /// `to`; the outputs they left and `to` re-arrange.
+    fn rehome_primary_layers(&mut self, to: &Output) {
+        let mut moved = Vec::new();
+        let mut left = Vec::new();
+        for o in self.desk.space.outputs().filter(|o| *o != to).cloned().collect::<Vec<_>>() {
+            let mut map = layer_map_for_output(&o);
+            let layers: Vec<_> = map.layers().filter(|l| l.user_data().get::<OnPrimary>().is_some()).cloned().collect();
+            if layers.is_empty() {
+                continue;
+            }
+            for l in &layers {
+                map.unmap_layer(l);
+            }
+            map.arrange();
+            drop(map);
+            moved.extend(layers);
+            left.push(o);
+        }
+        if moved.is_empty() {
+            return;
+        }
+        let mut map = layer_map_for_output(to);
+        for l in &moved {
+            set_surface_scale(l.wl_surface(), to.current_scale().fractional_scale());
+            if let Err(e) = map.map_layer(l) {
+                tracing::warn!("a layer surface did not move to {}: {e}", to.name());
+            }
+        }
+        map.arrange();
+        drop(map);
+        for o in left.iter().chain(std::iter::once(to)) {
+            self.refit_tiles(o);
+        }
     }
 
     /// The backend changed `output`'s mode under it (hotplug: a VM window
@@ -219,7 +324,14 @@ impl Ede {
         let names: Vec<String> = self.desk.space.outputs().map(|o| o.name()).collect();
         for name in names {
             let Some(settings) = self.config.output(&name).cloned() else { continue };
-            let change = OutputChange { mode: settings.parsed_mode(), scale: settings.scale, position: settings.position.map(|[x, y]| (x, y)) };
+            let change = OutputChange {
+                mode: settings.parsed_mode(),
+                scale: settings.scale,
+                position: settings.position.map(|[x, y]| (x, y)),
+                // The nested window keeps its own (said once at start).
+                transform: settings.parsed_transform().filter(|_| self.output_named(&name).is_some_and(|o| o.user_data().get::<FixedTransform>().is_none())),
+                primary: settings.primary.then_some(true),
+            };
             if let Err(e) = self.set_output(&name, &change) {
                 tracing::warn!("output {name}: {e}");
             }
@@ -269,7 +381,7 @@ impl FractionalScaleHandler for Ede {
             .window_for_surface(&surface)
             .and_then(|w| self.desk.space.element_geometry(&w))
             .and_then(|g| self.output_at(g.loc.to_f64() + g.size.to_f64().to_point().downscale(2.0)))
-            .or_else(|| self.desk.space.outputs().next().cloned())
+            .or_else(|| self.primary_output())
             .map(|o| o.current_scale().fractional_scale())
             .unwrap_or(1.0);
         set_surface_scale(&surface, scale);

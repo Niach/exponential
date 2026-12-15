@@ -382,10 +382,9 @@ pub fn link_team_id(slug: &str, teams: &[(&str, Option<&str>, &[String])]) -> Op
 /// #EXP-1674: what opening a resolved in-app link does (`openCases`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LinkOpenOutcome {
-    /// Opens where it is.
+    /// Opens where it lives (#EXP-2782: any of the viewer's teams, no switch:
+    /// there is no active team).
     Open,
-    /// Found in another team of the viewer's: switch without asking, then open.
-    SwitchTeam,
     /// The viewer is not a member of the link's team: home + `copy.noAccess`.
     NoAccess,
     /// A page this client has no screen for: the browser.
@@ -405,18 +404,17 @@ pub fn card_link_opens(href: &str, origin: &str, team: Option<&str>) -> bool {
 }
 
 /// #EXP-1674: THE open rule ×4 (`openCases`), checked in this order.
-/// Unreadable looks exactly like missing.
-pub fn link_open_outcome(member: bool, active_team: bool, found: bool, web_only: bool) -> LinkOpenOutcome {
+/// Unreadable looks exactly like missing. #EXP-2782: no active team, so no
+/// switch: a readable link opens wherever it lives.
+pub fn link_open_outcome(member: bool, found: bool, web_only: bool) -> LinkOpenOutcome {
     if !member {
         LinkOpenOutcome::NoAccess
     } else if web_only {
         LinkOpenOutcome::Browser
     } else if !found {
         LinkOpenOutcome::NotFound
-    } else if active_team {
-        LinkOpenOutcome::Open
     } else {
-        LinkOpenOutcome::SwitchTeam
+        LinkOpenOutcome::Open
     }
 }
 
@@ -606,7 +604,6 @@ mod tests {
     #[serde(rename_all = "camelCase")]
     struct OpenInput {
         member: bool,
-        active_team: bool,
         found: bool,
         web_only: bool,
     }
@@ -689,14 +686,13 @@ mod tests {
         for case in fixture.open_cases {
             let want = match case.outcome.as_str() {
                 "open" => LinkOpenOutcome::Open,
-                "switchTeam" => LinkOpenOutcome::SwitchTeam,
                 "noAccess" => LinkOpenOutcome::NoAccess,
                 "browser" => LinkOpenOutcome::Browser,
                 "notFound" => LinkOpenOutcome::NotFound,
                 other => panic!("unknown fixture outcome {other}"),
             };
             let input = &case.input;
-            let got = link_open_outcome(input.member, input.active_team, input.found, input.web_only);
+            let got = link_open_outcome(input.member, input.found, input.web_only);
             assert_eq!(got, want, "{}", case.name);
         }
     }

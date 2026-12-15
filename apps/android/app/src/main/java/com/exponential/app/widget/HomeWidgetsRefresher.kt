@@ -144,7 +144,7 @@ class HomeWidgetsRefresher @Inject constructor(
         val digestCache = Chats.DigestMessagesCache(Chats.AgentTimes.None)
         val sessions = dbFlow.scopedQuery(emptyList<SessionEntity>()) { it.sessionDao().observeAll() }
         val issueInputs = combine(
-            dbFlow.scopedQuery(emptyList<IssueEntity>()) { it.issueDao().observeAll() },
+            dbFlow.scopedQuery(emptyList<IssueEntity>()) { it.issueDao().observeAllBrief() },
             dbFlow.scopedQuery(emptyList<BoardEntity>()) { it.boardDao().observeAll() },
             dbFlow.scopedQuery(emptyList<IssueStatusEntity>()) { it.issueStatusDao().observeAll() },
             dbFlow.scopedQuery(emptyList<TeamEntity>()) { it.teamDao().observeAll() },
@@ -225,7 +225,8 @@ class HomeWidgetsRefresher @Inject constructor(
         // THE Needs you rows (the Chats page's read; a widget row names no
         // chat, so no issue links).
         val sessionRows = sessionCache.read(chats.sessions)
-        val byId = digestCache.read(chats.sessions.map { it.id to it.digest })
+        // #EXP-2793: waiting cards and title lines only (no agent or app row here).
+        val byId = digestCache.read(chats.sessions.map { it.id to it.digest }, whole = emptySet())
         val messages = chats.sessions.flatMap { row -> byId[row.id].orEmpty() }
         val rows = needsYouRead(
             sessions = sessionRows,

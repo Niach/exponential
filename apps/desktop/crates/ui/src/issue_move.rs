@@ -67,7 +67,6 @@ fn pill(id: SharedString, board_id: &str, on_pick: OnScopePick, cx: &App) -> Sco
     ScopePill {
         id,
         surface: Surface::Move,
-        multi: false,
         value: ScopeValue { board_id: Some(current.clone()), ..Default::default() },
         resolved: None,
         only: only(board_id, cx),
@@ -75,7 +74,6 @@ fn pill(id: SharedString, board_id: &str, on_pick: OnScopePick, cx: &App) -> Sco
         flash: 0,
         host: None,
         subtle: false,
-        multi_pick: None,
         on_pick: Rc::new(move |board_id, window, cx| {
             if board_id != current {
                 on_pick(board_id, window, cx);

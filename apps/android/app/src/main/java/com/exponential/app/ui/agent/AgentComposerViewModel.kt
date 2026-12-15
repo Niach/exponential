@@ -150,8 +150,6 @@ internal fun agentForwardInput(
     attachmentIds: List<String>,
     issueIds: List<String>?,
     identifierOf: Map<String, String>,
-    /** #EXP-1715: the Assistant's Teams pick wire ([SessionsSendInput.scope]); null = not the Assistant. */
-    scopeTeamIds: kotlinx.serialization.json.JsonElement? = null,
     /** #FEED-316: the turn's Computer use key; null = omitted. */
     computerUse: Boolean? = null,
 ): SessionsSendInput = SessionsSendInput.toAgent(
@@ -159,7 +157,6 @@ internal fun agentForwardInput(
     text = SessionBrief.agentForwardText(text.orEmpty(), issueIds.orEmpty().mapNotNull(identifierOf::get)),
     attachmentIds = attachmentIds,
     issueIds = issueIds,
-    scopeTeamIds = scopeTeamIds,
     computerUse = computerUse,
 )
 
@@ -273,14 +270,21 @@ class AgentComposerViewModel @Inject constructor(
     composerDrafts: com.exponential.app.data.composer.ComposerDrafts,
     private val scopes: ScopeStore,
 ) : ViewModel() {
+    /** #EXP-2782: the account this screen shows: its route's, else the default. */
+    private val screenAccountId: kotlinx.coroutines.flow.StateFlow<String?> =
+        com.exponential.app.data.auth.screenAccountId(auth, savedStateHandle)
+    /** #EXP-2782: the viewer's userId on this screen's server. */
+    private val screenUserId: kotlinx.coroutines.flow.StateFlow<String?> =
+        com.exponential.app.data.auth.screenUserId(auth, screenAccountId)
+
 
     /** S-3: the viewer (the agent row's `me`). */
-    val me: StateFlow<String?> get() = auth.userId
+    val me: StateFlow<String?> get() = screenUserId
 
     /** S-3: the composer home calls `agents.ensureAssistant` on mount. */
     fun ensureAssistant() {
         viewModelScope.launch {
-            com.exponential.app.data.api.AssistantEnsurer.ensureForAccount(agentsApi, auth.activeAccountId.value)
+            com.exponential.app.data.api.AssistantEnsurer.ensureForAccount(agentsApi, screenAccountId.value)
         }
     }
 
@@ -288,7 +292,7 @@ class AgentComposerViewModel @Inject constructor(
     /** The route's one-shot preselection — applied once in `init`. */
     val seed: AgentComposerSeed = AgentComposerSeed.fromArgs(savedStateHandle)
 
-    private val dbFlow = accountDatabaseFlow(auth, holder)
+    private val dbFlow = accountDatabaseFlow(screenAccountId, holder)
 
     // ── S-3: the agent row's pick (the recipient) ───────────────────────────
     /** The picked team agent (null = Temporary session: today's launch). It
@@ -327,7 +331,7 @@ class AgentComposerViewModel @Inject constructor(
         scopeCues.value = ScopePicker.textCues(text).copy(repositoryId = seed.repositoryId)
     }
 
-    val chatRecents: StateFlow<List<ScopePicker.Entry>> = combine(auth.activeAccountId, memberTeams, scopes.version) { account, _, _ ->
+    val chatRecents: StateFlow<List<ScopePicker.Entry>> = combine(screenAccountId, memberTeams, scopes.version) { account, _, _ ->
         scopes.recents(account, ScopeSurface.Chat, ScopePicker.World(emptyList(), emptyList()))
     }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
@@ -336,10 +340,10 @@ class AgentComposerViewModel @Inject constructor(
 
     private suspend fun resolveScope(cues: ScopePicker.Cues): ScopePicker.Default? {
         val db = dbFlow.first() ?: return null
-        val account = auth.activeAccountId.value ?: return null
+        val account = screenAccountId.value ?: return null
         val route = scopeRoute.first()
         return scopes.resolve(
-            db, account, auth.userId.value, ScopePicker.Mode.TEAM, ScopeSurface.Chat,
+            db, account, screenUserId.value, ScopePicker.Mode.TEAM, ScopeSurface.Chat,
             context = ScopePicker.Context(teamId = route),
             cues = cues,
         ).let { if (it.teamId == null && route != null) it.copy(teamId = route, reason = "context") else it }
@@ -349,7 +353,7 @@ class AgentComposerViewModel @Inject constructor(
         viewModelScope.launch {
             combine(
                 dbFlow,
-                auth.activeAccountId,
+                screenAccountId,
                 memberTeams.map { rows -> rows.map { it.id } }.distinctUntilChanged(),
                 scopeRoute,
                 scopeCues,
@@ -397,15 +401,13 @@ class AgentComposerViewModel @Inject constructor(
         }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
-    // ── #EXP-1715: the Assistant's Teams pick (composer-menu.json `teamsPick`)
-    private val _teamsPick = MutableStateFlow<List<String>?>(null)
-    /** The pick while the recipient is the viewer's Assistant; null = every team. */
-    val teamsPick: StateFlow<List<String>?> = _teamsPick
+    // #EXP-2782: the Assistant has no Teams pick (composer-menu.json
+    // `teamsPick`): it always reads every team and sends no scopeTeamIds.
 
     /** #EXP-2094: whether the agent row picks the viewer's OWN Assistant
      *  (role assistant, owner = me). */
     private val toMyAssistant: Flow<Boolean> =
-        combine(_recipient, auth.userId, ::Pair).flatMapLatest { (agentId, me) ->
+        combine(_recipient, screenUserId, ::Pair).flatMapLatest { (agentId, me) ->
             if (agentId == null) {
                 flowOf(false)
             } else {
@@ -417,8 +419,8 @@ class AgentComposerViewModel @Inject constructor(
 
     /** #EXP-2079/#EXP-2094 (agent-settings.json `assistant.chatTeams`): the
      *  teams the `#` issues, `@` members, `/` prompts and the "+" issue search
-     *  read. Addressed to my Assistant: the chat teams with no own team (the
-     *  Teams pick ∩ the synced teams, else all of them). Else [teamId], unless
+     *  read. Addressed to my Assistant: every synced team (#EXP-2782: no
+     *  Teams pick). Else [teamId], unless
      *  that is the unsynced personal team (a start into the global
      *  Assistant's chat), then that chat root's turn teams. Uploads/starts
      *  keep [teamId]. */
@@ -427,7 +429,7 @@ class AgentComposerViewModel @Inject constructor(
             dbFlow,
             toMyAssistant,
             teamId,
-            _teamsPick,
+            flowOf(null),
             (routeSubject { savedStateHandle.get<String>(it) } as? com.exponential.app.data.RouteSubject.Chat)?.let { chat ->
                 dbFlow.scopedQuery<List<String>?>(null) { db -> db.sessionDao().observeById(chat.id).map { it?.scopeTeamIdList } }
             } ?: flowOf(null),
@@ -467,7 +469,7 @@ class AgentComposerViewModel @Inject constructor(
     // never-resolving placeholder (the composer sat on "CLI default" with a
     // disabled submit forever).
     init {
-        steerLaunch.attach(viewModelScope, teamId)
+        steerLaunch.attach(viewModelScope, teamId, screenAccountId)
     }
 
     /**
@@ -489,7 +491,7 @@ class AgentComposerViewModel @Inject constructor(
      * neither may be scoped to the picked issues.
      */
     val allIssues: StateFlow<List<IssueEntity>> =
-        dbFlow.scopedQuery(emptyList<IssueEntity>()) { it.issueDao().observeAll() }
+        dbFlow.scopedQuery(emptyList<IssueEntity>()) { it.issueDao().observeAllBrief() }
             .flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     private val allRelations: StateFlow<List<IssueRelationEntity>> =
@@ -526,7 +528,7 @@ class AgentComposerViewModel @Inject constructor(
 
     // ── Home (EXP-1253, composer-home.json) ─────────────────────────────────
     /** The caller's user-row name: the greeting's `{name}` (null = none synced). */
-    val userName: StateFlow<String?> = combine(dbFlow, auth.userId) { db, userId -> db to userId }
+    val userName: StateFlow<String?> = combine(dbFlow, screenUserId) { db, userId -> db to userId }
         .flatMapLatest { (db, userId) ->
             if (db == null || userId == null) flowOf(null) else db.userDao().observeById(userId).map { it?.name }
         }
@@ -652,10 +654,10 @@ class AgentComposerViewModel @Inject constructor(
         touchNew()
     }
 
-    /** The team filter (null = All teams): the Assistant's Teams pick and a plain chat's teams. */
+    /** The team filter (null = All teams): a plain chat's teams and the
+     *  issue tab's team options; #EXP-2782: never the Assistant's scope. */
     fun setTeamFilter(next: List<String>?, touch: Boolean = true) {
         _teamFilter.value = next
-        _teamsPick.value = next
         _plainPick.value = next
         if (touch) touchNew()
     }
@@ -906,7 +908,7 @@ class AgentComposerViewModel @Inject constructor(
      * selected team. Failures degrade to local-only.
      */
     suspend fun searchIssueRefs(query: String): List<IssueRefTarget> {
-        val accountId = auth.activeAccountId.value ?: return emptyList()
+        val accountId = screenAccountId.value ?: return emptyList()
         val teams = chatTeamIds.value.ifEmpty { return emptyList() }
         return try {
             com.exponential.app.ui.markdown.searchChatTeamIssueRefs(issuesApi, accountId, teams, query)
@@ -927,7 +929,7 @@ class AgentComposerViewModel @Inject constructor(
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), com.exponential.app.ui.markdown.IssueRefMenuPool.EMPTY)
 
     suspend fun searchIssueRefMenu(query: String): List<IssueRefTarget> =
-        com.exponential.app.ui.markdown.searchIssueRefMenu(issuesApi, auth.activeAccountId.value, issueRefMenu.value, query)
+        com.exponential.app.ui.markdown.searchIssueRefMenu(issuesApi, screenAccountId.value, issueRefMenu.value, query)
 
     /** The team's members — the `@` vocabulary (stored as the plain `@email`). */
     val mentionMembers: StateFlow<List<MentionMember>> = chatTeamIds
@@ -999,11 +1001,9 @@ class AgentComposerViewModel @Inject constructor(
             _subject.value = ComposerSubject.Issues(seed.effectiveIssueIds.distinct())
         }
         seed.deviceId?.let { id -> _launch.value = _launch.value.copy(requestedDeviceId = id) }
-        // #EXP-2109: a team's New › Chat, whoever the message goes to.
-        seed.teamId?.let { id ->
-            _teamsPick.value = listOf(id)
-            _plainPick.value = listOf(id)
-        }
+        // #EXP-2109: a team's New › Chat seeds a plain chat's team; #EXP-2782:
+        // never an Assistant scope (no active-team default).
+        seed.teamId?.let { id -> _plainPick.value = listOf(id) }
         val text = seed.text
         if (!text.isNullOrEmpty() && _draft.value.isBlank()) _draft.value = text
     }
@@ -1034,12 +1034,7 @@ class AgentComposerViewModel @Inject constructor(
     }
 
     // ── S-3: the agent row's pick (the recipient) ───────────────────────────
-    // (`_recipient` / `_teamsPick` are declared above [chatTeamIds], which
-    // reads them at init.)
-
-    fun setTeamsPick(next: List<String>?) {
-        _teamsPick.value = next
-    }
+    // (`_recipient` is declared above [chatTeamIds], which reads it at init.)
 
     /** The viewer's member teams, the pick's rows. */
     val pickTeams: StateFlow<List<PickTeam>> = memberTeams
@@ -1326,7 +1321,7 @@ class AgentComposerViewModel @Inject constructor(
                 dbFlow.scopedQuery<com.exponential.app.data.db.AgentDefinitionEntity?>(null) { it.agentDefinitionDao().observeById(id) }
             }
         }
-    private val agentComputerUsePick = agentComputerUseFlows(dbFlow, recipientAgent, auth.userId).let { (offered, seed) ->
+    private val agentComputerUsePick = agentComputerUseFlows(dbFlow, recipientAgent, screenUserId).let { (offered, seed) ->
         AgentComputerUsePick(viewModelScope, offered.flowOn(Dispatchers.Default), seed.flowOn(Dispatchers.Default), _recipient)
     }
     val agentComputerUseOffered: StateFlow<Boolean> = agentComputerUsePick.offered
@@ -1343,7 +1338,7 @@ class AgentComposerViewModel @Inject constructor(
                 _skillPick.value = null
                 _chatRepoId.value = ""
                 pickedRepoId.value = null
-                val accountId = auth.activeAccountId.value
+                val accountId = screenAccountId.value
                 if (team == null || accountId == null) return@collectLatest
                 val servers = runCatching { mcpServersApi.list(accountId, team) }
                     .onFailure { if (it is CancellationException) throw it }
@@ -1433,7 +1428,7 @@ class AgentComposerViewModel @Inject constructor(
         }
         val target = device.value ?: return
         val teamId = teamId.value ?: return
-        val accountId = auth.activeAccountId.value ?: return
+        val accountId = screenAccountId.value ?: return
         val label = target.deviceLabel.ifBlank { target.deviceId }
         // EXP-1537: what goes out is the composer as Send found it; the field
         // stays editable meanwhile.
@@ -1490,13 +1485,12 @@ class AgentComposerViewModel @Inject constructor(
      */
     private fun submitToAgent(agentId: String, issueIds: List<String>?) {
         val composerTeamId = teamId.value ?: return
-        val accountId = auth.activeAccountId.value ?: return
+        val accountId = screenAccountId.value ?: return
         val draftText = _draft.value
         val images = _images.value
         val subject = _subject.value
         val sentDraft = draftBinding.bound
-        val me = auth.userId.value
-        val teamsPicked = _teamsPick.value
+        val me = screenUserId.value
         val computerUse = agentComputerUsePick.sendKey()
         // #EXP-2696: the Assistant tab's model pick rides the turn.
         val agentModel = _agentModel.value?.takeIf { it.isNotEmpty() }
@@ -1504,9 +1498,9 @@ class AgentComposerViewModel @Inject constructor(
         store.launchDetached {
             _sending.value = true
             try {
-                // #EXP-1715: the viewer's Assistant carries the turn's teams
-                // (null = every team) and, #EXP-1714, takes the files into its
-                // own (personal) team, where its chat claims them.
+                // #EXP-1714: the viewer's Assistant takes the files into its
+                // own (personal) team, where its chat claims them (#EXP-2782:
+                // its turn carries no teams; it works in every team).
                 val agent = holder.database(forAccountId = accountId).agentDefinitionDao().observeById(agentId).first()
                 val assistant = agent != null && agent.isAssistant && agent.ownerId == me
                 val teamId = if (assistant) agent!!.teamId.ifEmpty { composerTeamId } else composerTeamId
@@ -1533,7 +1527,6 @@ class AgentComposerViewModel @Inject constructor(
                         attachmentIds = sent.mapNotNull { it.uploadedId },
                         issueIds = issueIds,
                         identifierOf = forwarded.associate { it.id to it.identifier },
-                        scopeTeamIds = if (assistant) SessionsSendInput.scope(teamsPicked) else null,
                         computerUse = computerUse,
                     ).copy(model = agentModel, effort = agentEffort),
                 ) != null
@@ -1550,7 +1543,7 @@ class AgentComposerViewModel @Inject constructor(
             com.exponential.app.data.composer.ComposerDraftWriter.StateWrite(newState().toJson(), newHasContent(text))
         }
         viewModelScope.launch {
-            combine(auth.activeAccountId, auth.userId, homeTeamId) { account, me, team -> Triple(account, me, team) }
+            combine(screenAccountId, screenUserId, homeTeamId) { account, me, team -> Triple(account, me, team) }
                 .collect { (account, me, team) ->
                     val target = me?.let { com.exponential.app.domain.ComposerDraft.Target(com.exponential.app.domain.ComposerDraft.Kind.New, it) }
                     // Read the synced row ONCE, before the binding follows it.

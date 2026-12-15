@@ -33,7 +33,7 @@ struct NeedsYouPage: View {
         ZStack {
             AppBackground()
             if lists.loaded {
-                let rows = lists.needsYou(me: deps.auth.userId, now: now)
+                let rows = lists.needsYou(me: deps.auth.userId(forAccountId: accountId), now: now)
                 let key = rows.map(\.messageId).sorted().joined(separator: ",")
                 // #EXP-1950: the installs waiting for this install's approval
                 // sit on top; this install waiting itself shows its code.

@@ -66,6 +66,7 @@ keeper() {
   env -u CARGO_TARGET_DIR PATH="$root/bin:$PATH" HOME="$root/home" XDG_STATE_HOME="$root/state" \
     DISK_KEEPER_REPOS="$root/repos" DISK_KEEPER_RUNNERS="" DISK_KEEPER_TMP="$root/tmp" \
     DISK_KEEPER_TARGET_GB=100000000 DISK_KEEPER_MIN_GB=0 EXP_SESSION_MANIFEST_DIR="$root/manifests" \
+    EXP_OWN_TARGET_ROOT="$root/own-targets" EXP_LANE_LOCK_ROOT="$root/locks" \
     bash "$here/disk-keeper.sh" "$@"
 }
 
@@ -110,6 +111,7 @@ capped() {
   env -u CARGO_TARGET_DIR PATH="$root/bin:$PATH" HOME="$root/home" XDG_STATE_HOME="$root/state" \
     DISK_KEEPER_REPOS="$root/repos" DISK_KEEPER_RUNNERS="" DISK_KEEPER_TMP="$root/tmp" \
     DISK_KEEPER_TARGET_GB=0 DISK_KEEPER_CI_TARGET_GB=0 EXP_SESSION_MANIFEST_DIR="$root/manifests" \
+    EXP_OWN_TARGET_ROOT="$root/own-targets" EXP_LANE_LOCK_ROOT="$root/locks" \
     bash "$here/disk-keeper.sh" "$@"
 }
 capped
@@ -138,5 +140,17 @@ keeper
 left="$(ls "$st/build/ffi" | tr '\n' ' ')"
 [ "$left" = "aaaaaaaaaaaaaaa4 bbbbbbbbbbbbbbb5 " ] && ok "a crate keeps its two newest hash dirs, older ones go" || no "a crate keeps its two newest hash dirs, older ones go (left: $left)"
 [ -e "$st/build/tiny/ccccccccccccccc1" ] && ok "a crate's only hash dir stays, however old" || no "a crate's only hash dir stays"
+
+# 0b. The lanes' own targets go every run, with plenty free: an idle one goes,
+# a fresh one stays (own-target.test.sh has the sweep's own rules).
+mkdir -p "$root/own-targets/aaaaaaaaaaaaaaaa" "$root/own-targets/bbbbbbbbbbbbbbbb" "$root/locks" "$root/wt-own"
+printf 'worktree=%s\nsession=-\nsession_from=-\nlast_use=%s\nlane_pid=-\n' "$root/wt-own" $(( $(date +%s) - 5 * 3600 )) > "$root/own-targets/aaaaaaaaaaaaaaaa/exp-target"
+printf 'worktree=%s\nsession=-\nsession_from=-\nlast_use=%s\nlane_pid=-\n' "$root/wt-own" "$(date +%s)" > "$root/own-targets/bbbbbbbbbbbbbbbb/exp-target"
+out="$(capped --dry-run)"
+grep -q "would remove .* $root/own-targets/aaaaaaaaaaaaaaaa (idle" <<<"$out" && [ -d "$root/own-targets/aaaaaaaaaaaaaaaa" ] && ok "a dry run names an idle own target and keeps it" || no "a dry run names an idle own target and keeps it ($out)"
+capped
+[ ! -e "$root/own-targets/aaaaaaaaaaaaaaaa" ] && ok "an idle own target goes, with plenty free" || no "an idle own target goes, with plenty free"
+[ -d "$root/own-targets/bbbbbbbbbbbbbbbb" ] && ok "a fresh own target stays" || no "a fresh own target stays"
+grep -q "own-target: removed .* $root/own-targets/aaaaaaaaaaaaaaaa" "$log" && ok "its removal is logged" || no "its removal is logged"
 
 [ "$fails" -eq 0 ] && echo "all disk keeper checks passed" || { echo "$fails disk keeper check(s) failed"; exit 1; }

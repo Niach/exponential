@@ -63,6 +63,7 @@ import { conclusionOf, jobDiff, rollupOf, runState, runnerLabels } from "@/lib/c
 import { withRepoRequired } from "@/lib/ci/required"
 import { prefixWorkflowChecks } from "@/lib/ci/check-names"
 import { capStoredSteps } from "@/lib/ci/sync-cap"
+import { changedFilesEnv, changedPaths, readWithin } from "@/lib/ci/changed-files"
 
 /** The device cap of a build that runs `ci_job` commands. */
 export const CI_RUNNER_CAP = `ci-runner`
@@ -165,10 +166,11 @@ async function teamHasRunner(teamId: string): Promise<boolean> {
   return Boolean(row)
 }
 
-/** The planned job's spec as a runner gets it. */
-function specOf(job: PlannedJob): CiJobSpec {
+/** The planned job's spec as a runner gets it; `extraEnv` = the run's own
+ *  (the changed paths), under the job's: a pipeline's env wins. */
+function specOf(job: PlannedJob, extraEnv: Record<string, string> = {}): CiJobSpec {
   return {
-    env: job.env,
+    env: { ...extraEnv, ...job.env },
     secrets: job.secrets,
     steps: job.steps.map((step) => ({
       name: step.name,
@@ -304,6 +306,9 @@ async function startOneRun(repo: RepoRow, input: StartRunInput, source: Pipeline
     return { started: false, reason: `exists` }
   }
 
+  // #EXP-2787: the paths this run changes, for its steps (changed-files.ts).
+  const runEnv = plan && plan.jobs.some((job) => !job.skip) ? changedFilesEnv(await runChangedPaths(repo, input)) : {}
+
   const now = new Date()
   const prTitle = input.pullRequestId
     ? ((await db.select({ title: pullRequests.title }).from(pullRequests).where(eq(pullRequests.id, input.pullRequestId)).limit(1))[0]?.title ?? null)
@@ -353,7 +358,7 @@ async function startOneRun(repo: RepoRow, input: StartRunInput, source: Pipeline
       // #ERR-52: the runner's and GitHub's caps hold for the planner too.
       steps: capStoredSteps(job.steps.map((step): CiStepState => ({ name: step.name, status: `queued`, conclusion: null, startedAt: null, completedAt: null }))),
       queuedAt: now,
-      spec: specOf(job),
+      spec: specOf(job, runEnv),
     }))
     if (rows.length > 0) await tx.insert(ciJobs).values(rows)
     // Planned skips (fork, paths) complete at once, by the spec's enqueue.
@@ -396,6 +401,32 @@ async function startOneRun(repo: RepoRow, input: StartRunInput, source: Pipeline
   await reportRun(runId, { all: true })
   await dispatchQueued({ teamId: repo.teamId })
   return { started: true, runId }
+}
+
+/** #EXP-2787: what a `pull_request` run (the PR against its base, at the
+ *  head the forge has now) or a `merge_train` run (the train ref against the
+ *  default branch) changes; null = unknown (another trigger, a failed or
+ *  slow read). An explicit `changedFiles` (tests, callers that know) wins. */
+async function runChangedPaths(repo: RepoRow, input: StartRunInput): Promise<string[] | null> {
+  if (input.changedFiles) return [...input.changedFiles].sort()
+  const at = forgeRepo(repo)
+  if (input.trigger === `pull_request` && input.pullRequestId) {
+    return readWithin(async () => {
+      const [pr] = await db.select({ number: pullRequests.number }).from(pullRequests).where(eq(pullRequests.id, input.pullRequestId!)).limit(1)
+      if (!pr) return null
+      return changedPaths(await (await forgeFor(at)).files(at, pr.number))
+    })
+  }
+  if (input.trigger === `merge_train` && input.ref) {
+    return readWithin(async () => {
+      const forge = await forgeFor(at)
+      const base = await forge.defaultBranch(at)
+      if (!base) return null
+      const files = await forge.branchFiles(at, { base, branch: input.ref! })
+      return files ? changedPaths(files) : null
+    })
+  }
+  return null
 }
 
 /** A `merge_train` run of ours at `sha`, pending or green, that holds every
