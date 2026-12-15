@@ -304,8 +304,9 @@ pub enum Request {
     TakeSecretRequest,
     /// #EDE-316 (review S5): on the open secret prompt's own channel only,
     /// what the compositor knows of agent space `space` a fill would type
-    /// into: `{space, session, window}` (the window holding that space's
-    /// keyboard, by title, else app id, `null` without one). Any other
+    /// into: [`secret::FillTarget`] `{space, session, window}` (`window` =
+    /// the window holding that space's keyboard: the compositor's id, the
+    /// title its app set and its app id; `null` without one). Any other
     /// connection: [`ErrorCode::Forbidden`]; no such space:
     /// [`ErrorCode::NotFound`].
     SecretFillTarget { space: u32 },
@@ -1600,11 +1601,10 @@ impl Client {
     }
 
     /// #EDE-316 ([`Request::SecretFillTarget`]): on the prompt's own
-    /// channel, `(space, session, window)` of agent space `space`, raw.
-    pub fn secret_fill_target(&mut self, space: u32) -> Result<(String, String, Option<String>), Error> {
+    /// channel, what agent space `space` a fill types into, raw.
+    pub fn secret_fill_target(&mut self, space: u32) -> Result<secret::FillTarget, Error> {
         let reply = self.call(Request::SecretFillTarget { space })?;
-        let text = |k: &str| reply[k].as_str().map(str::to_string);
-        Ok((text("space").unwrap_or_default(), text("session").unwrap_or_default(), text("window")))
+        serde_json::from_value(reply).map_err(|e| Error::Protocol(e.to_string()))
     }
 
     /// [`Request::RevokeGrant`]: `grant` = a token, or a bound grant's id.

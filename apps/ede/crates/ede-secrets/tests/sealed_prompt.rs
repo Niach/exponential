@@ -5,7 +5,7 @@
 mod policy_common;
 
 use ede_secrets::{
-    adapter::{BackendId, ItemId},
+    adapter::{BackendId, ItemId, ItemKind},
     grants::Holder,
     policy::*,
     sealed::*,
@@ -16,7 +16,7 @@ use policy_common::*;
 fn fixed() -> Prompt {
     let subject = PromptSubject::Use {
         consumer: Consumer::from_channel("session", Some("s-1"), None).unwrap(),
-        item: ShownItem { backend: "vault".into(), backend_name: "Passwords.kdbx".into(), id: "e1".into(), name: "Forge".into(), marked: false },
+        item: ShownItem { backend: "vault".into(), backend_name: "Passwords.kdbx".into(), id: "e1".into(), name: "Forge".into(), folder: vec!["Work".into(), "Git".into()], marked: false },
         operation: Operation::UseLogin,
         destination: Destination::Fill { space: 2, field: "password".into() },
         readable: Readable::Value,
@@ -27,14 +27,16 @@ fn fixed() -> Prompt {
     prompt
 }
 
-/// The digest's bytes did not move with the refactor that made the
-/// prompt's side share the function (pinned on #237's head, 713771c4).
+/// The digest's bytes are pinned: they moved once, deliberately, when the
+/// shown item gained its folder (review W5); before that the refactor that
+/// made the prompt's side share the function kept #237's bytes (713771c4:
+/// b11204fb…4787 without the folder).
 #[test]
 fn a_prompts_digest_is_what_it_was() {
     assert_eq!(fixed().digest.to_string(), PINNED);
 }
 
-const PINNED: &str = "b11204fb59a66ad2c66d79ebd9e83c81df18bb32d2a53c08eb402066cc804787";
+const PINNED: &str = "14d49f92b47c40060b8c6db84947fd466934fe0b73ab1ddb0038a442b52fd28b";
 
 fn shown(prompt: &Prompt) -> ShownPrompt {
     ShownPrompt::from_frame(&approve_frame(prompt, Some(Position { index: 1, of: 3 }))).expect("the prompt shows").0
@@ -55,7 +57,7 @@ fn the_prompt_reads_the_policys_prompt_and_its_answer_is_taken() {
         assert_eq!(read.compute_digest(), prompt.digest);
         assert_eq!(read.offered(), offered);
         // The answer as the prompt writes it is what the policy takes.
-        let answer: PromptAnswer = serde_json::from_slice(&serde_json::to_vec(&PromptAnswer { ticket: read.ticket, digest: read.compute_digest(), choice: AnswerChoice::Once }).unwrap()).unwrap();
+        let answer: PromptAnswer = serde_json::from_slice(&serde_json::to_vec(&PromptAnswer { ticket: read.ticket, digest: read.compute_digest(), choice: AnswerChoice::Once, window: None }).unwrap()).unwrap();
         let proof = rig.seat.answered(&prompt, answer.choice.answer());
         let Answer::Use(choice) = answer.choice.answer() else { unreachable!() };
         assert!(matches!(rig.policy.approve(answer.ticket, answer.digest, choice, proof, t), Ok(Approval::Granted { .. })));
@@ -133,7 +135,7 @@ fn a_text_that_fails_the_display_rule_is_refused_not_cut() {
             *readable = Readable::No;
         }
     };
-    assert_eq!(with(&readable).unwrap_err(), Refusal::Inconsistent);
+    assert!(matches!(with(&readable).unwrap_err(), Refusal::NotThePolicys(_)));
     let folder = Change::SetSetting { scope: Scope::Folder { backend: BackendId("vault".into()), path: vec!["Wo\u{200b}rk".into()] }, setting: Some(Setting::Ask) };
     let mut p = Prompt { subject: PromptSubject::Change { change: folder, item: None, readable: None }, ..fixed() };
     p.digest = p.compute_digest();
@@ -147,4 +149,145 @@ fn a_password_frame_names_its_file_and_its_copies() {
     assert_eq!(PasswordFrame::from_frame(&frame("Passwords.kdbx", 2)).unwrap().0.copies, 2);
     assert_eq!(PasswordFrame::from_frame(&frame("Pass\u{2028}words.kdbx", 2)).unwrap_err(), Refusal::Text("the file's name"));
     assert_eq!(PasswordFrame::from_frame(&frame("Passwords.kdbx", 0)).unwrap_err(), Refusal::Inconsistent);
+}
+
+/// Review W4: one prompt changed into what the policy never asks, digest
+/// recomputed: refused before anything shows.
+#[test]
+fn a_prompt_the_policy_never_makes_is_refused_even_with_its_digest() {
+    let refused = |p: Prompt| {
+        let mut p = p;
+        p.digest = p.compute_digest();
+        match ShownPrompt::from_frame(&approve_frame(&p, None)) {
+            Err(Refusal::NotThePolicys(_)) => {}
+            other => panic!("{:?}: {other:?}", p.subject),
+        }
+    };
+    let item = || ShownItem { backend: "vault".into(), backend_name: "Passwords.kdbx".into(), id: "e1".into(), name: "Forge".into(), folder: vec![], marked: false };
+    let use_ = |consumer: Consumer, operation: Operation, destination: Destination, payload: Option<String>| Prompt {
+        subject: PromptSubject::Use { consumer, item: item(), operation, readable: operation.readable(), destination, payload_sha256: payload },
+        ..fixed()
+    };
+    let hash = Some("ab".repeat(32));
+    // use:login with readable no.
+    let mut p = fixed();
+    if let PromptSubject::Use { readable, .. } = &mut p.subject {
+        *readable = Readable::No;
+    }
+    refused(p);
+    refused(use_(session("s1"), Operation::UseLogin, Destination::Clipboard, None));
+    refused(use_(session("s1"), Operation::Reveal, Destination::View, None));
+    refused(use_(package("aaaa1111"), Operation::UseLogin, Destination::Pipe, None));
+    refused(use_(session("s1"), Operation::Sign, Destination::Pipe, None));
+    refused(use_(session("s1"), Operation::UseLogin, Destination::Pipe, hash.clone()));
+    refused(use_(session("s1"), Operation::Sign, Destination::Pipe, Some("AB".repeat(32))));
+    refused(use_(session("s1"), Operation::GrantCreate, Destination::Pipe, None));
+    // Standing rules.
+    let standing = |holder: Holder, operations: &[Operation], destination: DestinationKind, field: Option<&str>, shown: Option<ShownItem>| {
+        let operations: std::collections::BTreeSet<Operation> = operations.iter().copied().collect();
+        let readable = operations.iter().map(|o| o.readable()).max();
+        let change = Change::CreateStanding { holder, item: item_ref("e1"), operations, destination, field: field.map(Into::into) };
+        Prompt { subject: PromptSubject::Change { change, item: shown, readable }, ..fixed() }
+    };
+    let app = || Holder::Package { id: "forge-wrapper".into(), hash: "aaaa1111".into() };
+    let other = ShownItem { id: "t1".into(), ..item() };
+    refused(standing(Holder::AnySession, &[Operation::UseLogin], DestinationKind::Pipe, None, Some(other)));
+    refused(standing(Holder::AnySession, &[Operation::UseLogin], DestinationKind::Pipe, None, None));
+    refused(standing(Holder::Person, &[Operation::UseLogin], DestinationKind::Pipe, None, Some(item())));
+    refused(standing(Holder::Session { id: SessionId("s1".into()) }, &[Operation::UseLogin], DestinationKind::Pipe, None, Some(item())));
+    refused(standing(Holder::AnySession, &[Operation::Reveal], DestinationKind::View, None, Some(item())));
+    refused(standing(Holder::AnySession, &[Operation::UseLogin], DestinationKind::Clipboard, None, Some(item())));
+    refused(standing(app(), &[Operation::UseLogin], DestinationKind::Fill, None, Some(item())));
+    refused(standing(app(), &[Operation::UseLogin], DestinationKind::Pipe, None, Some(item())));
+    refused(standing(Holder::AnySession, &[Operation::UseLogin], DestinationKind::Pipe, Some("password"), Some(item())));
+    refused(standing(Holder::AnySession, &[], DestinationKind::Pipe, None, Some(item())));
+    let mut wrong_readable = standing(Holder::AnySession, &[Operation::UseLogin, Operation::UseTotp], DestinationKind::Pipe, None, Some(item()));
+    if let PromptSubject::Change { readable, .. } = &mut wrong_readable.subject {
+        *readable = Some(Readable::Code);
+    }
+    refused(wrong_readable);
+    // A setting of one item showing another, of a folder showing one.
+    let setting = |scope: Scope, shown: Option<ShownItem>| Prompt { subject: PromptSubject::Change { change: Change::SetSetting { scope, setting: Some(Setting::Ask) }, item: shown, readable: None }, ..fixed() };
+    refused(setting(Scope::Item { backend: BackendId("vault".into()), id: ItemId("t1".into()) }, Some(item())));
+    refused(setting(Scope::Folder { backend: BackendId("vault".into()), path: vec!["Work".into()] }, Some(item())));
+    // And what the policy does make passes.
+    let mut ok = standing(app(), &[Operation::UseLogin], DestinationKind::Fill, Some("password"), Some(item()));
+    ok.digest = ok.compute_digest();
+    assert!(ShownPrompt::from_frame(&approve_frame(&ok, None)).is_ok());
+}
+
+/// Review W4: every prompt the policy makes over the fixture's items, for
+/// every consumer, operation, destination and standing rule it takes, is
+/// one the sealed prompt shows: the policy's rules and the prompt's
+/// [`ShownPrompt::well_formed`] cannot drift apart.
+#[test]
+fn every_prompt_the_policy_makes_is_well_formed() {
+    let t = t0();
+    let items: Vec<String> = fixture()["items"].as_array().unwrap().iter().map(|i| i["id"].as_str().unwrap().to_string()).collect();
+    let space = *own().iter().next().unwrap();
+    let destinations = [Destination::Pipe, Destination::Fill { space, field: "password".into() }, Destination::Clipboard, Destination::View];
+    let operations = [Operation::UseLogin, Operation::UseTotp, Operation::UsePasskey, Operation::Sign, Operation::Reveal];
+    let (mut uses, mut changes) = (0, 0);
+    for consumer in [session("s1"), package("aaaa1111"), person()] {
+        for id in &items {
+            for operation in operations {
+                for destination in &destinations {
+                    let mut rig = Rig::new();
+                    if let Decision::Ask { ticket } = rig.policy.decide(&consumer, &own(), request(id, operation, destination.clone()), t) {
+                        shown(&ticket);
+                        uses += 1;
+                    }
+                }
+            }
+        }
+    }
+    let holders = [Holder::AnySession, Holder::Package { id: "forge-wrapper".into(), hash: "aaaa1111".into() }, Holder::Person, Holder::Session { id: SessionId("s1".into()) }];
+    let sets: Vec<Vec<Operation>> = operations.iter().map(|o| vec![*o]).chain([vec![Operation::UseLogin, Operation::UseTotp]]).collect();
+    let mut rig = Rig::new();
+    for holder in &holders {
+        for id in &items {
+            for ops in &sets {
+                for destination in [DestinationKind::Pipe, DestinationKind::Fill, DestinationKind::Clipboard, DestinationKind::View] {
+                    for field in [None, Some("password".to_string())] {
+                        let change = Change::CreateStanding { holder: holder.clone(), item: item_ref(id), operations: ops.iter().copied().collect(), destination, field };
+                        if let Ok(prompt) = rig.policy.request_change(&person(), change, t) {
+                            shown(&prompt);
+                            changes += 1;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    for id in &items {
+        if let Ok(prompt) = rig.policy.request_change(&person(), Change::SetSetting { scope: Scope::Item { backend: BackendId("vault".into()), id: ItemId(id.clone()) }, setting: Some(Setting::Ask) }, t) {
+            shown(&prompt);
+            changes += 1;
+        }
+    }
+    for path in [vec![], vec!["Work".to_string()], vec!["Work".into(), "Git".into()]] {
+        shown(&rig.policy.request_change(&person(), Change::SetSetting { scope: Scope::Folder { backend: BackendId("vault".into()), path }, setting: None }, t).unwrap());
+        changes += 1;
+    }
+    assert!(uses >= 15 && changes >= 15, "the sweep made {uses} use and {changes} change prompts");
+}
+
+/// Review W5 and W6: the folder is shown and in the digest; an empty name
+/// is the policy's NO_NAME, marked, and shows.
+#[test]
+fn the_folder_is_shown_and_an_item_without_a_name_can_be_asked_about() {
+    let mut rig = Rig::new();
+    let prompt = rig.ask(&session("s1"), login("e1"), t0());
+    let PromptSubject::Use { item, .. } = &prompt.subject else { unreachable!() };
+    assert_eq!(item.folder, ["Work", "Git"]);
+    let mut moved = prompt.clone();
+    if let PromptSubject::Use { item, .. } = &mut moved.subject {
+        item.folder = vec!["Private".into()];
+    }
+    assert_eq!(ShownPrompt::from_frame(&approve_frame(&moved, None)).unwrap_err(), Refusal::Digest, "the folder is in the digest");
+    rig.catalog.0.lock().unwrap().0.push(ItemInfo { item: item_ref("x1"), name: String::new(), kind: ItemKind::Login, folder: vec![] });
+    let prompt = rig.ask(&session("s1"), login("x1"), t0());
+    let PromptSubject::Use { item, .. } = &prompt.subject else { unreachable!() };
+    assert_eq!((item.name.as_str(), item.marked), (NO_NAME, true));
+    assert_eq!(shown(&prompt).compute_digest(), prompt.digest);
 }

@@ -14,8 +14,10 @@
 //!   when any text it would show fails the display rule
 //!   ([`shown_valid`]) or the digest is not [`crate::policy::Prompt::compute_digest`]'s
 //!   function over what it parsed, renders only from it, and answers
-//!   [`PromptAnswer`] `{ticket, digest, choice}` with the digest it computed
-//!   over what it showed. `position` ("1 of 3") is outside the digest.
+//!   [`PromptAnswer`] `{ticket, digest, choice, window?}` with the digest it
+//!   computed over what it showed. `position` ("1 of 3") is outside the
+//!   digest. Before anything shows the prompt also checks the request is
+//!   one the policy makes ([`ShownPrompt::well_formed`], review W4).
 //! - Password, asker → prompt: [`PasswordFrame`] `{ticket, file, copies}`;
 //!   prompt → asker: one frame holding the password's bytes, nothing on
 //!   cancel.
@@ -25,7 +27,7 @@ use std::{fmt, io};
 use serde::{Deserialize, Serialize};
 
 use crate::policy::{
-    choice_offered, display_safe, prompt_digest, shown_text, Change, Choice, Destination, Digest, Nonce, Operation, Prompt, Readable, Scope, ShownItem, TicketId, UnixTime, MAX_TEXT,
+    choice_offered, display_safe, prompt_digest, shown_text, Change, Choice, Destination, Digest, Nonce, Operation, Prompt, Readable, Scope, ShownItem, TicketId, UnixTime, MAX_TEXT, NO_NAME,
 };
 use crate::grants::Holder;
 use crate::policy::Answer;
@@ -131,8 +133,12 @@ pub enum Refusal {
     Digest,
     /// "i of n" out of range.
     Position,
-    /// A use whose operation is a managing one, or the like.
+    /// A password frame's count, or a fill into a space the compositor
+    /// does not have.
     Inconsistent,
+    /// A prompt the policy never makes (named: why), digest or not
+    /// ([`ShownPrompt::well_formed`]).
+    NotThePolicys(&'static str),
 }
 
 impl fmt::Display for Refusal {
@@ -143,6 +149,7 @@ impl fmt::Display for Refusal {
             Self::Digest => f.write_str("its digest is not that of what it shows"),
             Self::Position => f.write_str("its position is out of range"),
             Self::Inconsistent => f.write_str("inconsistent"),
+            Self::NotThePolicys(why) => write!(f, "the policy never asks this: {why}"),
         }
     }
 }
@@ -168,6 +175,18 @@ pub fn shown_valid(text: &str) -> Option<bool> {
     }
     let (again, marked) = shown_text(&raw);
     (marked && again == text || cut && again == body).then_some(true)
+}
+
+/// A text [`shown_valid`] took that [`shown_text`] cut at [`MAX_TEXT`]
+/// (its `…` is the cut mark, not part of the name).
+pub fn was_cut(text: &str) -> bool {
+    !display_safe(text) && text.strip_suffix('…').and_then(unescape).is_some_and(|raw| raw.chars().count() == MAX_TEXT) && shown_valid(text) == Some(true)
+}
+
+/// A text [`shown_valid`] took that holds escapes (`\u{…}`, `\\`): a
+/// display-safe text has no backslash.
+pub fn escaped(text: &str) -> bool {
+    text.contains('\\')
 }
 
 /// The name `shown_text` escaped: `\\` and `\u{hex}` back to characters.
@@ -216,10 +235,33 @@ fn item_ok(item: &ShownItem) -> Result<(), Refusal> {
     for (text, what) in [(&item.backend, "the backend"), (&item.backend_name, "the backend's name"), (&item.id, "the item's id"), (&item.name, "the item's name")] {
         marked |= shown_valid(text).ok_or(Refusal::Text(what))?;
     }
-    if marked != item.marked {
+    for folder in &item.folder {
+        marked |= shown_valid(folder).ok_or(Refusal::Text("the item's folder"))?;
+    }
+    // An empty name is the policy's NO_NAME, marked (review W6): the
+    // placeholder is display-safe, the mark says it stands for nothing.
+    let unnamed = item.name == NO_NAME && item.marked;
+    if marked != item.marked && !unnamed {
         return Err(Refusal::Text("the item's mark"));
     }
     Ok(())
+}
+
+/// The shown item is the one `backend`/`id` names (as the policy shows ids).
+fn same_item(item: &Option<ShownItem>, backend: &str, id: &str) -> Result<(), Refusal> {
+    match item {
+        Some(i) if i.backend == shown_text(backend).0 && i.id == shown_text(id).0 => Ok(()),
+        Some(_) => Err(Refusal::NotThePolicys("the shown item is not the change's")),
+        None => Err(Refusal::NotThePolicys("a change of one item shows no item")),
+    }
+}
+
+fn policys(ok: bool, why: &'static str) -> Result<(), Refusal> {
+    if ok {
+        Ok(())
+    } else {
+        Err(Refusal::NotThePolicys(why))
+    }
 }
 
 impl ShownPrompt {
@@ -235,7 +277,7 @@ impl ShownPrompt {
             }
         }
         match &prompt.subject {
-            ShownSubject::Use { consumer, item, operation, destination, payload_sha256, readable } => {
+            ShownSubject::Use { consumer, item, destination, .. } => {
                 match consumer {
                     ShownConsumer::Session { id } => safe(id, "the session")?,
                     ShownConsumer::Package { id, hash } => {
@@ -245,16 +287,8 @@ impl ShownPrompt {
                     ShownConsumer::Person => {}
                 }
                 item_ok(item)?;
-                if operation.is_managing() || *readable != operation.readable() || !operation.destinations().contains(&destination.kind()) {
-                    return Err(Refusal::Inconsistent);
-                }
                 if let Destination::Fill { field, .. } = destination {
                     safe(field, "the field")?;
-                }
-                if let Some(hash) = payload_sha256 {
-                    if hash.len() != 64 || !hash.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) {
-                        return Err(Refusal::Text("the payload's hash"));
-                    }
                 }
             }
             ShownSubject::Change { change, item, .. } => {
@@ -274,7 +308,7 @@ impl ShownPrompt {
                             }
                         }
                     },
-                    Change::CreateStanding { holder, item: target, operations, field, .. } => {
+                    Change::CreateStanding { holder, item: target, field, .. } => {
                         match holder {
                             Holder::Session { id } => safe(&id.0, "the session")?,
                             Holder::Package { id, hash } => {
@@ -288,17 +322,73 @@ impl ShownPrompt {
                         if let Some(field) = field {
                             safe(field, "the field")?;
                         }
-                        if operations.is_empty() || operations.iter().any(|o| o.is_managing()) {
-                            return Err(Refusal::Inconsistent);
-                        }
                     }
                 }
             }
         }
+        prompt.well_formed()?;
         if prompt.compute_digest() != prompt.digest {
             return Err(Refusal::Digest);
         }
         Ok((prompt, frame.position))
+    }
+
+    /// Review W4: the prompt is one the policy makes, by the rules
+    /// `Policy::decide` and `Policy::request_change` enforce (the
+    /// `sealed_prompt` tests check every prompt the policy makes over the
+    /// fixture passes, so the two cannot drift): a use's readable is its
+    /// operation's, its destination one the operation has, the clipboard,
+    /// a view and a reveal the person's, a package's login and code a
+    /// fill, a payload hash exactly for a signature and a passkey; a
+    /// change's shown item is the one it names, a standing rule's holder
+    /// every agent session or a package, its uses no reveal and no
+    /// managing, each going where it may, never to the person's
+    /// destinations, its field there exactly for a fill, its readable the
+    /// most of its uses.
+    pub fn well_formed(&self) -> Result<(), Refusal> {
+        match &self.subject {
+            ShownSubject::Use { consumer, operation, destination, readable, payload_sha256, .. } => {
+                let person = matches!(consumer, ShownConsumer::Person);
+                let package = matches!(consumer, ShownConsumer::Package { .. });
+                let kind = destination.kind();
+                policys(!operation.is_managing(), "a use of a managing operation")?;
+                policys(*readable == operation.readable(), "what it says can be read is not the operation's")?;
+                policys(operation.destinations().contains(&kind), "a destination the operation does not have")?;
+                policys(person || !kind.person_only(), "the clipboard or a view for an agent or an app")?;
+                policys(person || *operation != Operation::Reveal, "a reveal for an agent or an app")?;
+                policys(!(package && operation.fill_only_for_packages()) || kind == crate::policy::DestinationKind::Fill, "an app's login or code not typed into its window")?;
+                let wants_payload = matches!(operation, Operation::Sign | Operation::UsePasskey);
+                policys(payload_sha256.is_some() == wants_payload, "a payload hash where none belongs, or none where one does")?;
+                if let Some(hash) = payload_sha256 {
+                    policys(hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)), "a payload hash that is not 64 lowercase hex digits")?;
+                }
+            }
+            ShownSubject::Change { change, item, readable } => match change {
+                Change::SetSetting { scope: Scope::Item { backend, id }, .. } => {
+                    same_item(item, &backend.0, &id.0)?;
+                    policys(readable.is_none(), "a setting with a readable")?;
+                }
+                Change::SetSetting { scope: Scope::Folder { .. }, .. } => {
+                    policys(item.is_none(), "a folder's setting showing an item")?;
+                    policys(readable.is_none(), "a setting with a readable")?;
+                }
+                Change::CreateStanding { holder, item: target, operations, destination, field } => {
+                    same_item(item, &target.backend.0, &target.id.0)?;
+                    let package = matches!(holder, Holder::Package { .. });
+                    policys(package || matches!(holder, Holder::AnySession), "a standing rule for the person or one session")?;
+                    policys(!operations.is_empty(), "a standing rule of no use")?;
+                    for op in operations {
+                        policys(!op.is_managing() && *op != Operation::Reveal, "a standing rule to reveal or to manage")?;
+                        policys(op.destinations().contains(destination), "a standing rule to a destination its use does not have")?;
+                        policys(!(package && op.fill_only_for_packages()) || *destination == crate::policy::DestinationKind::Fill, "an app's standing login or code not typed into its window")?;
+                    }
+                    policys(!destination.person_only(), "a standing rule to the clipboard or a view")?;
+                    policys(field.is_some() == (*destination == crate::policy::DestinationKind::Fill), "a fill rule without its field, or a field without a fill")?;
+                    policys(*readable == operations.iter().map(|o| o.readable()).max(), "what it says can be read is not the most of its uses")?;
+                }
+            },
+        }
+        Ok(())
     }
 
     /// The digest of what this prompt shows: the policy's function.
@@ -364,14 +454,21 @@ impl AnswerChoice {
     }
 }
 
-/// prompt → asker: `{ticket, digest, choice}`, the digest computed by the
-/// prompt over what it showed.
+/// prompt → asker: `{ticket, digest, choice, window?}`, the digest computed
+/// by the prompt over what it showed.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PromptAnswer {
     pub ticket: TicketId,
     pub digest: Digest,
     pub choice: AnswerChoice,
+    /// A fill's only (review W2): the compositor's id of the window the
+    /// prompt showed as the one holding the space's keyboard, as the
+    /// compositor told it (`secret_fill_target`), never from the asker.
+    /// Outside the digest. The fill types only while that window still
+    /// holds the space's keyboard and refuses otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub window: Option<String>,
 }
 
 /// asker → Password prompt: a KeePass file's password, to merge its
@@ -416,6 +513,19 @@ mod tests {
         for forged in ["a\u{2028}b", "x\\y", "\\u{41}", "\\u{0202e}", "\\u{202E}", "\u{ad}", ""] {
             assert_eq!(shown_valid(forged), None, "{forged:?}");
         }
+    }
+
+    /// Review W5: the prompt marks a name the policy cut, and one it
+    /// escaped, and nothing else.
+    #[test]
+    fn a_cut_name_and_an_escaped_one_are_told_apart() {
+        let (long, _) = shown_text(&"a".repeat(MAX_TEXT + 5));
+        assert!(was_cut(&long) && !escaped(&long));
+        let (codes, _) = shown_text("Bank\u{2028}");
+        assert!(escaped(&codes) && !was_cut(&codes));
+        assert!(!was_cut("ab…") && !escaped("ab…"));
+        let (both, _) = shown_text(&format!("\u{2028}{}", "a".repeat(MAX_TEXT)));
+        assert!(was_cut(&both) && escaped(&both));
     }
 
     #[test]

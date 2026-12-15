@@ -175,12 +175,13 @@ impl Ede {
         Ok((open.kind, fd))
     }
 
-    /// #EDE-316 (review S5): `secret_fill_target` on connection `conn`, the
-    /// open prompt's own: what the compositor knows of agent space `space`
-    /// a fill would type into, `{space, session, window}` (the window that
-    /// holds the space's keyboard: its title, else its app id; `null` when
-    /// none does). Raw: the prompt runs it through the display rule. Not
-    /// from the asker: a request names a space by its number only.
+    /// #EDE-316 (review S5, W2): `secret_fill_target` on connection `conn`,
+    /// the open prompt's own: what the compositor knows of agent space
+    /// `space` a fill would type into, [`ede_protocol::secret::FillTarget`]
+    /// (the window that holds the space's keyboard: its id, the title its
+    /// app set and its app id; `null` when none does). Raw: the prompt runs
+    /// it through the display rule. Not from the asker: a request names a
+    /// space by its number only.
     pub fn secret_fill_target(&mut self, conn: u64, space: u32) -> Result<serde_json::Value, Failure> {
         if !self.secret.open.as_ref().is_some_and(|o| o.conn == conn) {
             tracing::warn!(conn, "secret_fill_target from a connection that is no secret prompt's");
@@ -191,10 +192,13 @@ impl Ede {
             return Err(fail(ErrorCode::NotFound, "no such space"));
         };
         let focus = target.desk.seat.get_keyboard().and_then(|k| k.current_focus());
-        let window = focus.and_then(|focus| {
-            target.desk.space.elements().find(|w| smithay::wayland::seat::WaylandFocus::wl_surface(*w).is_some_and(|s| *s == focus)).map(crate::ipc::window_title_of)
+        let window = focus.and_then(|focus| target.desk.space.elements().find(|w| smithay::wayland::seat::WaylandFocus::wl_surface(*w).is_some_and(|s| *s == focus)).cloned());
+        let window = window.map(|w| {
+            let (title, app_id) = crate::ipc::window_title(&w);
+            ede_protocol::secret::FillWindow { id: crate::ipc::window_id(&w).to_string(), title, app_id }
         });
-        Ok(serde_json::json!({"space": target.id.to_string(), "session": target.owner.to_string(), "window": window.filter(|t| !t.is_empty())}))
+        let reply = ede_protocol::secret::FillTarget { space: target.id.to_string(), session: target.owner.to_string(), window };
+        Ok(serde_json::to_value(reply).expect("a fill target serialises"))
     }
 
     /// Once a second, and before a new one opens: a prompt that ended goes,

@@ -267,7 +267,8 @@ never agent-editable (`crates/ede-compositor/src/{text,frames,recovery}.rs`):
 - **Recovery screen**: while the shell is not subscribed to ede-protocol
   (never within 20 s of start, or gone for 8 s) every output shows what to
   do: Super+Shift+R, Ctrl+Alt+T (the compositor opens the terminal itself
-  then), Super+Shift+E.
+  then), Super+Shift+E. Not drawn while a sealed prompt is up (it would
+  cover what the prompt asks about, #EDE-316).
 - **Super+Shift+R**: `exponential-ui reset` (every factory document back, as
   commits; the person's edits stay in the history) and `systemctl --user
   restart exponential-shell.service`; `EDE_RESTORE_COMMAND` replaces the command.
@@ -473,19 +474,25 @@ driven, no input method), and trusts the lock client by the pid it spawned:
   `sealed/secret-password.json`): the secret manager's approval and the sync
   keeper's password prompt. Nothing starts them yet.
   - **What it shows is the policy's prompt** (`ede_secrets::sealed`, one
-    definition with the broker): who asks (the agent session's id, the
-    app's id and hash, or Keys for a change), what (a sentence the binary
-    composes from the operation), the item and its backend, a fill's field
-    and the space and window it types into as the COMPOSITOR names them
-    (`secret_fill_target`, the open prompt's own call), the data a
+    definition with the broker, and only one it makes: a request the policy
+    never asks, digest or not, is refused, `ShownPrompt::well_formed`): who
+    asks, always as its kind in our words (Agent session with its id, App,
+    You, Keys for a change), never a name it chose (an app's own name and
+    hash are labelled lines), what (a sentence the binary composes from the
+    operation), the item with its folder and backend, a fill's field and
+    the space and window it types into as the COMPOSITOR knows them
+    (`secret_fill_target`, the open prompt's own call: the window's title
+    labelled as set by the app, its app id on its own line, each cut at the
+    cap and marked), the data a
     signature covers, where it goes, and "The agent / app will be able to
     read this value / one current code". Buttons = the policy's choices:
     Deny · Allow once · Allow for this session (agent sessions) · Allow
     always (apps); a change Refuse · Accept. Every name is the policy's own
     escaped text in a paragraph of its own, isolated left to right; a text
     that fails the display rule or its cap is refused (exit 4), never cut.
-    The header and the actions stay; the body scrolls inside a card no
-    taller than the output. The password prompt says who asks and what for
+    The header and the footer (where it goes, what can be read, the
+    actions) stay; the body scrolls inside a card no taller and no wider
+    than the output. The password prompt says who asks and what for
     (Keys, the file, the conflict copies it merges).
   - **Who makes one appear**: only the compositor, on `open_secret_prompt`
     from the channel it started the helper `exponential-secrets` with (by
@@ -503,9 +510,15 @@ driven, no input method), and trusts the lock client by the pid it spawned:
     channel, once. The binary started by anything else (no channel, or a
     channel of its starter's) gets `forbidden` there, shows nothing and
     exits 3. Frames on that socket: `{prompt, position?}` (the policy's
-    `Prompt` as it serialises it) answered `{ticket, digest, choice}`, the
-    digest the policy's function over what was shown (a prompt whose digest
-    is not its content's is shown to nobody, exit 4); `{ticket, file,
+    `Prompt` as it serialises it) answered `{ticket, digest, choice,
+    window?}`, the digest the policy's function over what was shown (a
+    prompt whose digest is not its content's is shown to nobody, exit 4);
+    `window` (a fill's only, outside the digest) = the compositor's id of
+    the window the prompt showed as holding the space's keyboard, from
+    `secret_fill_target`, never from the asker. **The fill op's duty** (not
+    built yet): it takes that id and types only while that window still
+    holds the space's keyboard, refusing otherwise (a rename or a focus
+    change after the prompt showed types nothing); `{ticket, file,
     copies}` answered by one frame of the password's bytes, or a close for
     Cancel. Never argv, the environment, stdout or a file.
   - **Not drivable, not capturable**: black in every capture, driven input
@@ -517,8 +530,10 @@ driven, no input method), and trusts the lock client by the pid it spawned:
     through a filter fixed in code (never `RUST_LOG`), has no AccessKit
     adapter (nothing on the accessibility bus reads it or presses its
     buttons), drops Enter, Space and Tab, and takes an allowing press only
-    700 ms after it showed, after the pointer moved inside its card, and
-    right after the person's click into it.
+    700 ms after it showed, once the pointer moved inside its card after
+    that, and right after the person's click into it. A panic prints its
+    place only, never its message; a paste waits 300 ms for the clipboard's
+    owner.
 - Not done: a keyring prompt of our own (gnome-keyring unlocks at login
   through PAM and keeps its own prompter), the accent-only theming.
 
@@ -844,7 +859,7 @@ first; each op needs the Core capability it names:
 | `space_of_process {pid}` (#EDE-127: the agent space a process belongs to, `{space: {space, by, pid} or null, session, unscoped_launches, no_space}` with `by` = `cgroup` (#EDE-138, looked at first), `launch`, `group`, `client` or `environment`; #EDE-143: `session` = it runs in the compositor's own cgroup, `unscoped_launches` = a space has launches outside systemd scopes, `no_space` = no agent space exists (none open, none stopping, no launch alive); the polkit agent asks it) | `system` |
 | `space_busy` (#EXP-1514, D 10: the caller's space does not give way to a new one for 90 s; ePilot's keeper says it each round while the session's turn runs) | a space grant, its own space |
 | `space_readiness` (#EXP-1514, #EXP-2011: `{ready, block?, max?, signals?}`, whether a person's runs get an agent space now (`signals: "open"`, #EDE-157: a space's programs can signal the person's here; never a block); every compositor that makes spaces says `space-readiness` and answers from what holds now: `no_user_manager` (its tools, its private socket, memory and pids delegated to it), `guard` (the space guard installed and answering, polkit refusing a space's process), `session` (a space's session failed to start, until one starts); see "Agent spaces: readiness"; never a space grant's) | any person-scope grant |
-| `open_secret_prompt {kind: "approve" \| "password"}` (#EDE-316: the compositor starts the sealed secret prompt; the reply's descriptor is the asker's end of its socket, the frames `ede_secrets::sealed`), `take_secret_request` (the prompt's end, once), `secret_fill_target {space}` (what a fill types into, as the compositor knows it) | none: only the channel the compositor started `exponential-secrets` with, and only the prompt's own channel |
+| `open_secret_prompt {kind: "approve" \| "password"}` (#EDE-316: the compositor starts the sealed secret prompt; the reply's descriptor is the asker's end of its socket, the frames `ede_secrets::sealed`), `take_secret_request` (the prompt's end, once), `secret_fill_target {space}` (what a fill types into, as the compositor knows it: the window holding its keyboard by id, title and app id) | none: only the channel the compositor started `exponential-secrets` with, and only the prompt's own channel |
 | `launch_token` (#EDE-76: a one-shot token, good for 120 s, for the `XDG_ACTIVATION_TOKEN` and `DESKTOP_STARTUP_ID` of a launch the person made; that app's window takes the keyboard, by its process or over xdg-activation; any other new window opens behind the focused one) | the shell's root grant only |
 
 The compositor writes the root token (every capability) to

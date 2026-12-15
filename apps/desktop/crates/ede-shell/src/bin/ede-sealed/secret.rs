@@ -31,7 +31,7 @@
 //!   Escape denies or cancels;
 //! - a press it did not mean (S6): no allowing press counts until
 //!   [`ARMED_AFTER`] after the prompt showed AND the pointer moved inside
-//!   the card since, and only within [`CLICK_COUNTS`] of a click into it
+//!   the card after that, and only within [`CLICK_COUNTS`] of a click into it
 //!   (the compositor refuses driven input on it and drops virtual devices'
 //!   events while it is up).
 //!
@@ -52,7 +52,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use ede_protocol::secret::PromptKind;
+use ede_protocol::secret::{FillTarget, PromptKind};
 use ede_secrets::{
     grants::Holder,
     policy::{shown_text, Change, Destination, DestinationKind, Operation, Readable, Scope, Setting, ShownItem},
@@ -70,6 +70,9 @@ thread_local! {
     static FIRST_AT: Cell<Option<(f32, f32)>> = const { Cell::new(None) };
     static MOVED: Cell<bool> = const { Cell::new(false) };
 }
+
+/// How long a paste waits for the clipboard's owner.
+pub const CLIPBOARD_READ: Duration = Duration::from_millis(300);
 
 /// An allowing press counts only this soon after the person's click.
 pub const CLICK_COUNTS: Duration = Duration::from_millis(1500);
@@ -96,6 +99,8 @@ pub fn note_click() {
 
 /// The pointer is at `at`, `inside` the card or not. The first position
 /// is where it already was when the prompt came up (an enter, no move).
+/// Only a move once the prompt is armed counts (review W6): one made
+/// before [`ARMED_AFTER`] is part of what the person was doing already.
 pub fn note_move(at: (f32, f32), inside: bool) {
     let first = FIRST_AT.with(|f| {
         let first = f.get();
@@ -104,7 +109,8 @@ pub fn note_move(at: (f32, f32), inside: bool) {
         }
         first
     });
-    if first.is_some_and(|first| first != at) && inside {
+    let ready = SHOWN.with(Cell::get).is_some_and(|shown| shown.elapsed() >= ARMED_AFTER);
+    if first.is_some_and(|first| first != at) && inside && ready {
         MOVED.with(|m| m.set(true));
     }
 }
@@ -134,6 +140,16 @@ fn leave(code: i32) -> ! {
 /// from WARN, to stderr (the helpers' journal stream). No trace or debug
 /// of any dependency, ever: a text shaper's trace line held the password.
 pub fn init_log() {
+    // Review W6: a panic says where, never what: the default hook prints
+    // the message, and a slicing panic in the toolkit quotes the text it
+    // sliced (what the person typed).
+    std::panic::set_hook(Box::new(|info| {
+        let at = info.location().map(|l| format!("{}:{}", l.file(), l.line())).unwrap_or_default();
+        eprintln!("exponential-sealed secret: panicked at {at}");
+    }));
+    // Review W6: a paste waits this long for the clipboard's owner, not
+    // the toolkit's 4 s (the read blocks the prompt).
+    gpui_linux::set_clipboard_read_timeout(CLIPBOARD_READ);
     use tracing_subscriber::{filter::Targets, layer::SubscriberExt, util::SubscriberInitExt, Layer};
     let filter = Targets::new().with_default(tracing::Level::WARN).with_target("exponential_sealed", tracing::Level::INFO);
     let fmt = tracing_subscriber::fmt::layer().with_writer(std::io::stderr).with_ansi(false).with_filter(filter);
@@ -220,18 +236,11 @@ fn refused(why: sealed::Refusal) -> ! {
     leave(4);
 }
 
-/// What the compositor knows of the space a fill types into (raw).
-pub struct FillTarget {
-    pub space: String,
-    pub session: String,
-    pub window: Option<String>,
-}
-
 fn approve(mut stream: UnixStream, app: gpui::Application) {
     let (prompt, position) = ShownPrompt::from_frame(&request(&mut stream)).unwrap_or_else(|why| refused(why));
     let target = match &prompt.subject {
         ShownSubject::Use { destination: Destination::Fill { space, .. }, .. } => match control::with(|c| c.secret_fill_target(*space), || Err(ede_protocol::Error::Protocol("no channel".into()))) {
-            Ok((space, session, window)) => Some(FillTarget { space, session, window }),
+            Ok(target) => Some(target),
             // A fill into a space the compositor does not have.
             Err(_) => refused(sealed::Refusal::Inconsistent),
         },
@@ -239,6 +248,8 @@ fn approve(mut stream: UnixStream, app: gpui::Application) {
     };
     let offered = prompt.offered();
     let data = approve_data(&prompt, position, target.as_ref());
+    // Review W2: a fill's answer names the window the prompt showed.
+    let window = target.and_then(|t| t.window).map(|w| w.id);
     let gone = Arc::new(AtomicBool::new(false));
     match stream.try_clone() {
         Ok(reader) => watch_gone(reader, gone.clone()),
@@ -274,7 +285,7 @@ fn approve(mut stream: UnixStream, app: gpui::Application) {
                     tracing::warn!("an allowing press before the prompt was armed, or without the person's click, was ignored");
                     continue;
                 }
-                let answer = PromptAnswer { ticket: prompt.ticket, digest: prompt.compute_digest(), choice };
+                let answer = PromptAnswer { ticket: prompt.ticket, digest: prompt.compute_digest(), choice, window: window.clone() };
                 let written = serde_json::to_vec(&answer).map_err(std::io::Error::other).and_then(|bytes| sealed::write_frame(&mut writer, &bytes));
                 leave(if written.is_ok() { 0 } else { 1 });
             }
@@ -436,29 +447,66 @@ fn goes_kind(kind: DestinationKind) -> &'static str {
     }
 }
 
-/// The approval document's data for `prompt`.
+/// What the prompt says of a text the policy or the compositor had to
+/// change: escaped, cut at the display cap, or both (review W2, W5).
+pub fn mark_of(text: &str) -> &'static str {
+    match (sealed::escaped(text), sealed::was_cut(text)) {
+        (true, true) => "Shown as codes, shortened",
+        (true, false) => "Shown as codes",
+        (false, true) => "Shortened",
+        (false, false) => "",
+    }
+}
+
+/// A text from the compositor (a title, an app id: the app's own claims)
+/// as the prompt shows it: through the display rule, cut at its cap and
+/// marked (outside the digest, so cutting is allowed here).
+fn compositor_text(text: &str) -> String {
+    shown_text(text).0
+}
+
+/// The approval document's data for `prompt`. The heading is always who
+/// asks in our words ("Agent session", "App", "You", "Keys"), never a name
+/// the asker chose (review W1); an app's own name is a labelled line.
 pub fn approve_data(prompt: &ShownPrompt, position: Option<Position>, target: Option<&FillTarget>) -> Value {
     let mut lines: Vec<Value> = Vec::new();
+    // An empty value = the app set none: said by the mark, never by a
+    // value an app could set as well.
     let mut line = |label: &str, value: &str| {
         let id = lines.len().to_string();
-        lines.push(json!({"id": id, "label": label, "value": iso(value)}));
+        let (value, mark) = if value.is_empty() { (String::new(), "None set") } else { (iso(value), mark_of(value)) };
+        lines.push(json!({"id": id, "label": label, "value": value, "mark": mark}));
     };
     let (who, detail, ask, item, goes_text, readable) = match &prompt.subject {
         ShownSubject::Use { consumer, item, operation, destination, readable, payload_sha256 } => {
             let actor = actor(consumer);
             let (who, detail) = match consumer {
-                ShownConsumer::Session { id } => ("Agent session".to_string(), iso(id)),
-                ShownConsumer::Package { id, hash } => (iso(id), iso(hash)),
-                ShownConsumer::Person => ("You".to_string(), String::new()),
+                ShownConsumer::Session { id } => ("Agent session", iso(id)),
+                ShownConsumer::Package { id, hash } => {
+                    line("Name given by the app", id);
+                    line("Content hash", hash);
+                    ("App", String::new())
+                }
+                ShownConsumer::Person => ("You", String::new()),
             };
             if let Destination::Fill { field, .. } = destination {
                 line("Field", field);
                 if let Some(target) = target {
-                    // The compositor's texts, through the policy's display rule.
-                    line("Space", &shown_text(&target.space).0);
-                    line("Its session", &shown_text(&target.session).0);
+                    line("Space", &compositor_text(&target.space));
+                    line("Its session", &compositor_text(&target.session));
                     match &target.window {
-                        Some(window) => line("Window", &shown_text(window).0),
+                        Some(window) => {
+                            // Review W2: the title is the app's claim, the
+                            // app id what the compositor knows of it.
+                            match window.title.as_deref().filter(|t| !t.is_empty()) {
+                                Some(title) => line("Window title (set by the app)", &compositor_text(title)),
+                                None => line("Window title (set by the app)", ""),
+                            }
+                            match window.app_id.as_deref().filter(|a| !a.is_empty()) {
+                                Some(app_id) => line("App id", &compositor_text(app_id)),
+                                None => line("App id", ""),
+                            }
+                        }
                         None => line("Window", "No window has its keyboard"),
                     }
                 }
@@ -482,15 +530,15 @@ pub fn approve_data(prompt: &ShownPrompt, position: Option<Position>, target: Op
                     None => "As its folder says",
                 };
                 line("Setting", setting);
-                ("Keys".to_string(), String::new(), "asks to change a setting".to_string(), item.as_ref(), String::new(), String::new())
+                ("Keys", String::new(), "asks to change a setting".to_string(), item.as_ref(), String::new(), String::new())
             }
             Change::CreateStanding { holder, operations, destination, field, .. } => {
                 match holder {
                     Holder::AnySession => line("For", "Every agent session"),
                     Holder::Session { id } => line("For the agent session", &id.0),
                     Holder::Package { id, hash } => {
-                        line("For the app", id);
-                        line("At", hash);
+                        line("For the app named by itself", id);
+                        line("Content hash", hash);
                     }
                     Holder::Person => line("For", "You"),
                 }
@@ -500,7 +548,7 @@ pub fn approve_data(prompt: &ShownPrompt, position: Option<Position>, target: Op
                     line("Field", field);
                 }
                 let readable = readable.map(|r| readable_line(r, holder_actor(holder))).unwrap_or_default();
-                ("Keys".to_string(), String::new(), "asks to always allow".to_string(), item.as_ref(), goes_kind(*destination).to_string(), readable)
+                ("Keys", String::new(), "asks to always allow".to_string(), item.as_ref(), goes_kind(*destination).to_string(), readable)
             }
         },
     };
@@ -508,8 +556,23 @@ pub fn approve_data(prompt: &ShownPrompt, position: Option<Position>, target: Op
     let offer = |c: AnswerChoice| offered.contains(&c);
     let position = position.filter(|p| p.of > 1).map(|p| format!("{} of {}", p.index, p.of)).unwrap_or_default();
     let shown_item = |i: Option<&ShownItem>| match i {
-        Some(i) => json!({"visible": true, "name": iso(&i.name), "backend": iso(&i.backend_name), "marked": i.marked}),
-        None => json!({"visible": false, "name": "", "backend": "", "marked": false}),
+        Some(i) => {
+            // Review W5: the folder tells two entries of one title apart;
+            // a cut name says so.
+            let marks: Vec<&str> = [i.name.as_str(), i.backend_name.as_str()].into_iter().chain(i.folder.iter().map(String::as_str)).map(mark_of).collect();
+            let mark = if marks.iter().any(|m| m.contains("codes")) && marks.iter().any(|m| m.contains("hortened")) {
+                "Shown as codes, shortened"
+            } else if marks.iter().any(|m| m.contains("codes")) {
+                "Shown as codes"
+            } else if marks.iter().any(|m| m.contains("hortened")) {
+                "Shortened"
+            } else {
+                ""
+            };
+            let folder = if i.folder.is_empty() { String::new() } else { iso(&format!("In {}", i.folder.join(" / "))) };
+            json!({"visible": true, "name": iso(&i.name), "backend": iso(&i.backend_name), "folder": folder, "mark": mark})
+        }
+        None => json!({"visible": false, "name": "", "backend": "", "folder": "", "mark": ""}),
     };
     json!({
         "who": who,
@@ -549,7 +612,7 @@ mod tests {
     pub fn prompt(consumer: Consumer, destination: Destination) -> ShownPrompt {
         let subject = PromptSubject::Use {
             consumer,
-            item: ShownItem { backend: "vault".into(), backend_name: "Passwords.kdbx".into(), id: "e1".into(), name: "Hetzner".into(), marked: false },
+            item: ShownItem { backend: "vault".into(), backend_name: "Passwords.kdbx".into(), id: "e1".into(), name: "Hetzner".into(), folder: vec!["Work".into(), "Servers".into()], marked: false },
             operation: Operation::UseLogin,
             destination,
             readable: Readable::Value,
@@ -564,25 +627,83 @@ mod tests {
         Consumer::from_channel("session", Some("413560c9"), None).unwrap()
     }
 
+    fn target(title: Option<&str>, app_id: Option<&str>) -> FillTarget {
+        let window = Some(ede_protocol::secret::FillWindow { id: "w7".into(), title: title.map(Into::into), app_id: app_id.map(Into::into) });
+        FillTarget { space: "space-2".into(), session: "413560c9".into(), window }
+    }
+
+    fn lines(data: &Value) -> Vec<(String, String, String)> {
+        data["lines"].as_array().unwrap().iter().map(|l| (l["label"].as_str().unwrap().into(), l["value"].as_str().unwrap().into(), l["mark"].as_str().unwrap().into())).collect()
+    }
+
     #[test]
     fn the_prompt_says_who_what_which_and_where() {
-        let target = FillTarget { space: "space-2".into(), session: "413560c9".into(), window: Some("Hetzner Console \u{2014} Firefox".into()) };
+        let target = target(Some("Hetzner Console \u{2014} Firefox"), Some("firefox"));
         let data = approve_data(&prompt(session(), Destination::Fill { space: 2, field: "password".into() }), Some(Position { index: 1, of: 3 }), Some(&target));
         assert_eq!(data["who"], "Agent session");
         assert_eq!(data["whoDetail"], iso("413560c9"));
         assert_eq!(data["position"], "1 of 3");
         assert_eq!(data["item"]["backend"], iso("Passwords.kdbx"));
+        assert_eq!(data["item"]["folder"], iso("In Work / Servers"));
         assert_eq!(data["goes"], "Typed into a window");
         assert_eq!(data["readable"], "The agent will be able to read this value");
-        let lines: Vec<(String, String)> = data["lines"].as_array().unwrap().iter().map(|l| (l["label"].as_str().unwrap().into(), l["value"].as_str().unwrap().into())).collect();
-        assert_eq!(lines[0], ("Field".into(), iso("password")));
-        assert_eq!(lines[1], ("Space".into(), iso("space-2")));
-        assert_eq!(lines[3], ("Window".into(), iso("Hetzner Console \u{2014} Firefox")));
+        let lines = lines(&data);
+        assert_eq!(lines[0], ("Field".into(), iso("password"), "".into()));
+        assert_eq!(lines[1], ("Space".into(), iso("space-2"), "".into()));
+        assert_eq!(lines[3], ("Window title (set by the app)".into(), iso("Hetzner Console \u{2014} Firefox"), "".into()));
+        assert_eq!(lines[4], ("App id".into(), iso("firefox"), "".into()));
         let package = Consumer::from_channel("package", Some("hetzner-wrapper"), Some("aaaa1111")).unwrap();
         let data = approve_data(&prompt(package, Destination::Fill { space: 2, field: "password".into() }), None, None);
         assert_eq!(data["readable"], "The app will be able to read this value");
         assert_eq!(data["offer"]["standing"], true);
         assert_eq!(data["offer"]["session"], false);
+    }
+
+    /// Review W1: an app's id never becomes the heading: "You", "Keys" and
+    /// "Agent session" as ids are labelled lines under "App".
+    #[test]
+    fn an_app_cannot_name_itself_like_the_person_or_keys() {
+        for name in ["You", "Keys", "Agent session"] {
+            let package = Consumer::from_channel("package", Some(name), Some("aaaa1111")).unwrap();
+            let data = approve_data(&prompt(package, Destination::Fill { space: 2, field: "password".into() }), None, None);
+            assert_eq!(data["who"], "App");
+            assert_eq!(data["whoDetail"], "");
+            let lines = lines(&data);
+            assert_eq!(lines[0], ("Name given by the app".into(), iso(name), "".into()));
+            assert_eq!(lines[1], ("Content hash".into(), iso("aaaa1111"), "".into()));
+        }
+    }
+
+    /// Review W2: the title is the app's claim and says so; an empty one is
+    /// said by the mark, not shown as the app id; a long or escaped one is
+    /// cut and marked.
+    #[test]
+    fn a_window_title_is_labelled_cut_and_marked() {
+        let fill = || prompt(session(), Destination::Fill { space: 2, field: "password".into() });
+        let data = approve_data(&fill(), None, Some(&target(Some("Bank\u{2028}Allow always"), Some("firefox"))));
+        assert_eq!(lines(&data)[3], ("Window title (set by the app)".into(), iso("Bank\\u{2028}Allow always"), "Shown as codes".into()));
+        let data = approve_data(&fill(), None, Some(&target(Some(""), Some("firefox"))));
+        assert_eq!(lines(&data)[3], ("Window title (set by the app)".into(), "".into(), "None set".into()));
+        assert_eq!(lines(&data)[4].1, iso("firefox"));
+        let long = "a".repeat(4000);
+        let data = approve_data(&fill(), None, Some(&target(Some(&long), None)));
+        let (label, value, mark) = lines(&data)[3].clone();
+        assert_eq!((label.as_str(), mark.as_str()), ("Window title (set by the app)", "Shortened"));
+        assert!(value.chars().count() < 160, "cut at the cap");
+        assert_eq!(lines(&data)[4], ("App id".into(), "".into(), "None set".into()));
+    }
+
+    /// Review W5: a name cut at the cap says so on the item.
+    #[test]
+    fn a_cut_name_is_marked_on_the_item() {
+        let mut p = prompt(session(), Destination::Pipe);
+        if let ShownSubject::Use { item, .. } = &mut p.subject {
+            let (name, marked) = shown_text(&"b".repeat(300));
+            item.name = name;
+            item.marked = marked;
+        }
+        assert_eq!(approve_data(&p, None, None)["item"]["mark"], "Shortened");
+        assert_eq!(approve_data(&prompt(session(), Destination::Pipe), None, None)["item"]["mark"], "");
     }
 
     #[test]
@@ -592,13 +713,6 @@ mod tests {
         assert_eq!(shown.matches('\u{200b}').count(), 3);
         assert_eq!(shown.replace(['\u{200b}', '\u{2066}', '\u{2069}'], ""), hash);
         assert_eq!(iso("Hetzner Console"), "\u{2066}Hetzner Console\u{2069}");
-    }
-
-    #[test]
-    fn a_window_title_runs_through_the_display_rule() {
-        let target = FillTarget { space: "space-2".into(), session: "s".into(), window: Some("Bank\u{2028}Allow always".into()) };
-        let data = approve_data(&prompt(session(), Destination::Fill { space: 2, field: "password".into() }), None, Some(&target));
-        assert_eq!(data["lines"][3]["value"], iso("Bank\\u{2028}Allow always"));
     }
 
     /// The documents as eUI lays them out: each offered answer is a button
@@ -637,7 +751,7 @@ mod tests {
             assert!(use_.index_of(id).is_none(), "no {id} on an agent's use");
         }
         let package = Consumer::from_channel("package", Some("hetzner-wrapper"), Some("aaaa1111")).unwrap();
-        let mut app = surface(SECRET, approve_data(&prompt(package, Destination::Pipe), None, None));
+        let mut app = surface(SECRET, approve_data(&prompt(package, Destination::Fill { space: 2, field: "password".into() }), None, None));
         assert_eq!(press(&mut app, "standing").as_deref(), Some("standing"));
         assert!(app.index_of("session").is_none());
         let password = surface(SECRET_PASSWORD, password_data(&PasswordFrame { ticket: TicketId([3; 32]), file: "Passwords.kdbx".into(), copies: 2 }));
