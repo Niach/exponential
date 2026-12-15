@@ -2153,8 +2153,8 @@
         "file": "shots/composer-teams-menu/desktop.webp",
         "width": 1800,
         "height": 1125,
-        "bytes": 40252,
-        "sha256": "e0165192a14e6fc8f20ea442ffee51e2329045e403d370e1d4fe7e54931c788c"
+        "bytes": 40628,
+        "sha256": "f1264d3779d270fd31688d25e53b32548942ef9fe4b6931dfab88e9d299d1993"
       },
       "web": {
         "file": "shots/composer-teams-menu/web.webp",
@@ -6620,8 +6620,8 @@
         "file": "shots/new-composer-agent/desktop.webp",
         "width": 1800,
         "height": 1125,
-        "bytes": 39010,
-        "sha256": "a99fb7b381d6f7fc5a6a632b32d1a3f75e63b53271f979c1d2ddf2b4cca57f48"
+        "bytes": 39596,
+        "sha256": "7de539f08f3e8b45549ed0321be3348427aed8e169f3ef19990c12bfbd5e8820"
       },
       "ios": {
         "file": "shots/new-composer-agent/ios.webp",
@@ -6643,8 +6643,8 @@
         "file": "shots/new-composer-assistant/desktop.webp",
         "width": 1800,
         "height": 1125,
-        "bytes": 39208,
-        "sha256": "b9cd003216eed9cbce1c82dea0628d1b05bbb9405fc9f1413e55aa8dc6a33a65"
+        "bytes": 39726,
+        "sha256": "04c67d9985765b1cd445c115e3b4f37147b49633d536a7e2a4833d23d89d0f14"
       },
       "ios": {
         "file": "shots/new-composer-assistant/ios.webp",
@@ -6802,8 +6802,8 @@
         "file": "shots/new-composer-teams/desktop.webp",
         "width": 1800,
         "height": 1125,
-        "bytes": 39908,
-        "sha256": "529a7d505f8c1a8de1c1026e51699b84511baef6297b2fe8c8926d017f79a8fe"
+        "bytes": 41578,
+        "sha256": "ae2753eb696a5af7219b9129c6f3eb9f9dded824121f38514bf7689fe473f16a"
       },
       "ios": {
         "file": "shots/new-composer-teams/ios.webp",
@@ -9065,8 +9065,8 @@
         "file": "shots/sidebar-tree/desktop.webp",
         "width": 1800,
         "height": 1125,
-        "bytes": 36474,
-        "sha256": "7d2652de8976a535e19b7d02a6390e18ec1d368bb24616e17d1f4002f695daae"
+        "bytes": 38408,
+        "sha256": "897259280face899a1ce1419f3e33f2dd2e47b00cd26bf40142972210e086225"
       },
       "web": {
         "file": "shots/sidebar-tree/web.webp",
