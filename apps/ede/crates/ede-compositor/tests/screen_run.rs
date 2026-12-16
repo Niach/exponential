@@ -617,7 +617,10 @@ fn the_prompt_names_stop_only_for_a_run_with_a_tray_row() {
     let body = screen_run::body(&desk.summary, &desk.session, desk.space);
     assert!(!body.contains("Stop") && !body.contains("agent space"), "{body}");
     assert!(body.contains("Locking your screen, switching Computer use off or Esc while it types or clicks takes your screen back."), "{body}");
-    h.with(|ede| {
+    let dir = tempfile::tempdir().unwrap();
+    let spaces = dir.path().join("wayland-test.spaces");
+    h.with(move |ede| {
+        ede.spaces.open(spaces);
         ede.create_space(s("run-space"), 640, 480).expect("a space");
     });
     let space = h.with(|ede| ede.screen_run_question(&s("run-space"), "Book a table".into()));
