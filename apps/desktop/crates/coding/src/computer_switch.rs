@@ -203,6 +203,40 @@ pub fn settle(asked: bool) {
 }
 
 // ---------------------------------------------------------------------------
+// The child rule (every platform)
+// ---------------------------------------------------------------------------
+
+/// How a run was started, as the launcher knows it from the session's own
+/// row (never from its text).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RunStart {
+    /// The person's own account started it (no app, agent, other session or
+    /// trigger).
+    PersonsOwn,
+    /// Another session started it (a child, or a root over MCP), or an app,
+    /// a team agent or a trigger queued it.
+    Delegated {
+        /// That starting session's run is live on THIS host and holds the
+        /// person's yes for their screen right now.
+        starter_has_yes: bool,
+    },
+}
+
+/// #EXP-2805: THE device-side rule for every platform: whether a run gets
+/// the computer-use tools at all. Only while the switch is on here and the
+/// run did not opt out; a run the person started gets them (its first use
+/// of their screen still asks, per run); a delegated run only while the
+/// run that started it holds the person's yes, never because a row says so.
+pub fn run_gets_computer_use(switch_on: bool, opted_out: bool, start: RunStart) -> bool {
+    switch_on
+        && !opted_out
+        && match start {
+            RunStart::PersonsOwn => true,
+            RunStart::Delegated { starter_has_yes } => starter_has_yes,
+        }
+}
+
+// ---------------------------------------------------------------------------
 // The app's controller: when to ask
 // ---------------------------------------------------------------------------
 
@@ -694,6 +728,17 @@ mod tests {
         assert_eq!(push_value(true, false, false, false), Some(false), "off is always pushed");
         assert_eq!(push_value(true, true, true, true), Some(true));
         assert_eq!(push_value(false, false, true, false), Some(true), "unchanged where the switch is not held");
+    }
+
+    #[test]
+    fn a_delegated_run_gets_computer_use_only_under_its_starters_yes() {
+        use RunStart::*;
+        assert!(run_gets_computer_use(true, false, PersonsOwn));
+        assert!(!run_gets_computer_use(false, false, PersonsOwn), "the switch is off here");
+        assert!(!run_gets_computer_use(true, true, PersonsOwn), "the run opted out");
+        assert!(!run_gets_computer_use(true, false, Delegated { starter_has_yes: false }), "a row saying so is not consent");
+        assert!(run_gets_computer_use(true, false, Delegated { starter_has_yes: true }));
+        assert!(!run_gets_computer_use(false, false, Delegated { starter_has_yes: true }));
     }
 
     #[test]

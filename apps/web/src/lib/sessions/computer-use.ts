@@ -10,7 +10,8 @@ import { sandboxComputerUse } from "@exp/domain-contract/device-sandbox"
 // out (false); the launcher grants while the switch is on AND the session
 // follows (spec: composer-menu.json `computerUse`). #FEED-302: over MCP a
 // session may start another with it on its owner's own switched-on device
-// (`computerUse.agentStart`); every such start is logged.
+// (`computerUse.agentStart`); every such start is logged. #EXP-2805: an MCP
+// start without the key is off: nothing inherits computer use silently.
 
 type Exec = Pick<typeof db, `select`>
 type Writer = Pick<typeof db, `update`>
@@ -65,8 +66,8 @@ export function raisesComputerUse(args: {
 /** What a NEW session stores. `from` = the row it inherits from (a child's
  *  parent, a continuation's ended row; null = a new root), `caller` = the
  *  calling session's own value (null = none). A person's start follows the
- *  switch unless it opts out; over MCP an omitted key is the inherited value
- *  (a root: the caller's, none = off) and an explicit true that raises it
+ *  switch unless it opts out; over MCP an omitted key is off (#EXP-2805:
+ *  never inherited from the parent or the caller) and an explicit true that raises it
  *  ([`raisesComputerUse`]) needs `ownerStart`: [`assertAgentStart`] passed
  *  (#FEED-302). */
 export function computerUseAtStart(args: {
@@ -83,7 +84,9 @@ export function computerUseAtStart(args: {
     if (!args.ownerStart) refuse(args.caller === null ? `caller` : `owner`)
     return true
   }
-  return from ?? args.caller ?? false
+  // #EXP-2805: an omitted key over MCP is off; an explicit true that
+  // raises nothing (caller and parent both follow) stays on.
+  return pick === true
 }
 
 /** #FEED-302: the facts of [`agentStartVerdict`] for a start by `caller` as

@@ -34,13 +34,11 @@ describe(`computer use: what a new session stores`, () => {
     expect(computerUseAtStart({ viaMcp: false, caller: null, from: false, pick: true })).toBe(true)
   })
 
-  it(`a root a session starts over MCP takes the starting session's value`, () => {
-    expect(computerUseAtStart({ ...agent, caller: true, pick: undefined })).toBe(true)
+  // #EXP-2805: nothing started over MCP inherits computer use silently.
+  it(`a root or child a session starts over MCP without the key is off, whatever the caller or parent has`, () => {
+    expect(computerUseAtStart({ ...agent, caller: true, pick: undefined })).toBe(false)
     expect(computerUseAtStart({ ...agent, caller: false, pick: undefined })).toBe(false)
-  })
-
-  it(`a child started over MCP takes its parent's value`, () => {
-    expect(computerUseAtStart({ viaMcp: true, caller: true, from: true, pick: undefined })).toBe(true)
+    expect(computerUseAtStart({ viaMcp: true, caller: true, from: true, pick: undefined })).toBe(false)
     expect(computerUseAtStart({ viaMcp: true, caller: true, from: false, pick: undefined })).toBe(false)
   })
 
@@ -168,7 +166,11 @@ describe(`computer use: a send to an agent (#FEED-316)`, () => {
     )
   })
 
-  it(`the roots the conversation starts over MCP inherit the turn's pick`, () => {
-    expect(computerUseAtStart({ viaMcp: true, from: null, caller: true, pick: undefined })).toBe(true)
+  // #EXP-2805: the turn's pick reaches the roots the conversation starts
+  // only as an explicit true (which raises nothing from a conversation that
+  // follows the switch); without the key they are off.
+  it(`the roots the conversation starts over MCP get the turn's pick only when they ask for it`, () => {
+    expect(computerUseAtStart({ viaMcp: true, from: null, caller: true, pick: undefined })).toBe(false)
+    expect(computerUseAtStart({ viaMcp: true, from: null, caller: true, pick: true })).toBe(true)
   })
 })

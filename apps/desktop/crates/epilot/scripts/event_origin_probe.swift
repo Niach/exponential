@@ -7,6 +7,12 @@
 // fields read: plain, with its source pid forged to 0, and posted at the
 // session point. The per-run yes would trust "the person was at the
 // machine" only if a forged event can be told from a hardware one.
+//
+// Result (GitHub hosted macos-26, run 49691025339, 2026-12-16): the window
+// server stamps the REAL poster's pid into `eventSourceUnixProcessID`, also
+// when the event was posted with it forced to 0 (HID and session point);
+// `eventSourceStateID` read 1 for all. Hardware events reading 0 is Apple's
+// documented behaviour, checked on the release candidate.
 import ApplicationServices
 import CoreGraphics
 import Foundation

@@ -122,6 +122,8 @@ extern "C" {
 
 #[link(name = "Carbon", kind = "framework")]
 extern "C" {
+    /// #EXP-2805: a password field (the OS prompts' among them) has the keyboard.
+    fn IsSecureEventInputEnabled() -> u8;
     static kTISPropertyUnicodeKeyLayoutData: CFStringRef;
     fn TISCopyCurrentKeyboardLayoutInputSource() -> CFTypeRef;
     fn TISGetInputSourceProperty(source: CFTypeRef, key: CFStringRef) -> CFTypeRef;
@@ -416,10 +418,16 @@ impl Backend for Mac {
             self.click_state.set(if repeat { self.click_state.get() + 1 } else { 1 });
             self.last_press.set(Some((button, now)));
         }
+        let at = self.pointer()?;
+        // #EXP-2805: never a press into a protected window (a release always
+        // goes, so nothing stays held).
+        if down && protected_at(at.x, at.y) {
+            return Err(PROTECTED_INPUT.to_string());
+        }
         if button == Button::Left {
             self.left_down.set(down);
         }
-        let event = self.mouse(kind, self.pointer()?, cg_button)?;
+        let event = self.mouse(kind, at, cg_button)?;
         event.set_integer_value_field(EventField::MOUSE_EVENT_CLICK_STATE, self.click_state.get());
         self.post(event, CGEventFlags::CGEventFlagNull);
         Ok(())
@@ -441,6 +449,11 @@ impl Backend for Mac {
     }
 
     fn key(&self, key: Key, down: bool) -> Result<(), String> {
+        // #EXP-2805: never a keystroke into a protected window (a key up
+        // always goes, so nothing stays held).
+        if down && keyboard_protected() {
+            return Err(PROTECTED_INPUT.to_string());
+        }
         if let Key::Named(named) = key {
             if let Some(flag) = modifier_flag(named) {
                 let held = self.held.get();
@@ -475,6 +488,9 @@ impl Backend for Mac {
     }
 
     fn char_stroke(&self, ch: char, down: bool) -> Result<(), String> {
+        if down && keyboard_protected() {
+            return Err(PROTECTED_INPUT.to_string());
+        }
         self.unicode(&ch.to_string(), down)
     }
 
@@ -782,6 +798,108 @@ pub(crate) fn app_id(pid: u32) -> Option<String> {
     });
     *last = Some((pid, id.clone()));
     id
+}
+
+// ---------------------------------------------------------------------------
+// #EXP-2805: windows our input never reaches
+// ---------------------------------------------------------------------------
+
+/// The processes whose windows computer use never clicks or types into:
+/// macOS's password and Touch ID prompts, its alerts, its settings and the
+/// login window, and Exponential itself (where the person switches computer
+/// use on or allows a run). Another run that already works on the screen
+/// cannot answer those for itself.
+const PROTECTED_OWNERS: &[&str] = &[
+    "SecurityAgent",
+    "coreautha",
+    "coreauthd",
+    "LocalAuthenticationRemoteService",
+    "LocalAuthenticationUIService",
+    "UserNotificationCenter",
+    "System Settings",
+    "System Preferences",
+    "loginwindow",
+    "Exponential",
+    "Exponential (staging)",
+    "exp-desktop",
+];
+
+/// What a click or a keystroke into a protected window answers.
+pub(crate) const PROTECTED_INPUT: &str = "That is a macOS security prompt, System Settings or Exponential itself: computer use never clicks or types there. Nothing was done; ask the person to do it.";
+
+/// How a window under the pointer counts (pure).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Landing {
+    Protected,
+    /// Not a window a click lands on (our click-through banner, the window
+    /// server's own overlays): look below it.
+    Through,
+    Open,
+}
+
+pub(crate) fn under_kind(owner: &str, pid: Option<u32>, layer: i64, own_pid: u32) -> Landing {
+    let ours = pid == Some(own_pid) || ["Exponential", "Exponential (staging)", "exp-desktop"].contains(&owner);
+    if owner == "Window Server" || (ours && layer != 0) {
+        Landing::Through
+    } else if ours || PROTECTED_OWNERS.contains(&owner) {
+        Landing::Protected
+    } else {
+        Landing::Open
+    }
+}
+
+/// Whether the topmost window at `(x, y)` is protected.
+fn protected_at(x: f64, y: f64) -> bool {
+    let Some(list) = copy_window_info(kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements, kCGNullWindowID) else {
+        return false;
+    };
+    let own = std::process::id();
+    for item in list.iter() {
+        // SAFETY: every entry of the window list is a CFDictionary with
+        // CFString keys, alive as long as `list`.
+        let entry: CFDictionary<CFString, CFType> = unsafe { CFDictionary::wrap_under_get_rule(*item as CFDictionaryRef) };
+        let Some(bounds) = entry
+            .find(window_key(KeyName::Bounds))
+            .and_then(|bounds| bounds.downcast::<CFDictionary>())
+            .and_then(|bounds| CGRect::from_dict_representation(&bounds))
+        else {
+            continue;
+        };
+        let inside = x >= bounds.origin.x && y >= bounds.origin.y && x < bounds.origin.x + bounds.size.width && y < bounds.origin.y + bounds.size.height;
+        if !inside {
+            continue;
+        }
+        let owner = text(&entry, window_key(KeyName::OwnerName)).unwrap_or_default();
+        let pid = number(&entry, window_key(KeyName::OwnerPid)).and_then(|pid| u32::try_from(pid).ok());
+        let layer = number(&entry, window_key(KeyName::Layer)).unwrap_or(0);
+        match under_kind(&owner, pid, layer, own) {
+            Landing::Through => continue,
+            Landing::Protected => return true,
+            Landing::Open => return false,
+        }
+    }
+    false
+}
+
+/// Whether a keystroke now would reach a protected window: the app in front
+/// is one, or a password field has the keyboard while one of macOS's
+/// prompts is on screen.
+fn keyboard_protected() -> bool {
+    let Some(list) = copy_window_info(kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements, kCGNullWindowID) else {
+        return false;
+    };
+    let own = std::process::id();
+    let front = frontmost_pid();
+    // SAFETY: a plain query without arguments.
+    let secure = unsafe { IsSecureEventInputEnabled() } != 0;
+    list.iter().any(|item| {
+        // SAFETY: as in [`protected_at`].
+        let entry: CFDictionary<CFString, CFType> = unsafe { CFDictionary::wrap_under_get_rule(*item as CFDictionaryRef) };
+        let owner = text(&entry, window_key(KeyName::OwnerName)).unwrap_or_default();
+        let pid = number(&entry, window_key(KeyName::OwnerPid)).and_then(|pid| u32::try_from(pid).ok());
+        let protected = under_kind(&owner, pid, 0, own) == Landing::Protected;
+        protected && ((pid.is_some() && pid == front) || (secure && PROTECTED_OWNERS[..5].contains(&owner.as_str())))
+    })
 }
 
 /// The app in front, asked fresh (#EXP-1921): Accessibility's focused
@@ -1601,6 +1719,22 @@ fn held_now() -> HeldAtEngage<TAP_HELD> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #EXP-2805: what a click or a keystroke may land on.
+    #[test]
+    fn protected_windows_are_never_input_targets() {
+        let own = 4242;
+        for owner in ["SecurityAgent", "coreautha", "UserNotificationCenter", "System Settings", "loginwindow"] {
+            assert_eq!(under_kind(owner, Some(1), 0, own), Landing::Protected, "{owner}");
+            assert_eq!(under_kind(owner, Some(1), 1000, own), Landing::Protected, "{owner} at any layer");
+        }
+        assert_eq!(under_kind("Exponential", Some(7), 0, own), Landing::Protected, "the app's own window, from the daemon too");
+        assert_eq!(under_kind("anything", Some(own), 0, own), Landing::Protected, "this process's window");
+        assert_eq!(under_kind("Exponential", Some(own), 25, own), Landing::Through, "the click-through banner");
+        assert_eq!(under_kind("Window Server", Some(1), 0, own), Landing::Through);
+        assert_eq!(under_kind("Safari", Some(9), 0, own), Landing::Open);
+        assert!(PROTECTED_OWNERS[..5].iter().all(|owner| ["SecurityAgent", "coreautha", "coreauthd", "LocalAuthenticationRemoteService", "LocalAuthenticationUIService"].contains(owner)), "the first five are the OS prompts");
+    }
 
     /// The tests that publish [`PERSON_BUTTONS`] (the tap callback does), one
     /// at a time.
