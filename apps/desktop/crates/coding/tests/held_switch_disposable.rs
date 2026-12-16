@@ -12,7 +12,7 @@ use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use coding::computer_switch::{self as switch, macos::record_ok_on_disk, record_path, root_command, HeldStore as _};
+use coding::computer_switch::{self as switch, macos::record_ok_on_disk, record_path, root_command};
 
 const TREE: &str = "/Library/Application Support/Exponential";
 

@@ -69,10 +69,10 @@ fn held_switch(control: &mut coding::computer_switch::Controller, answer: &Promp
             crate::device_readiness::set_local_computer_use(false, cx);
         }
         Step::Prompt => {
-            let answer = answer.clone();
+            let slot = answer.clone();
             let spawned = std::thread::Builder::new().name("exp-computer-confirm".to_string()).spawn(move || {
                 let outcome = switch::store().request_on();
-                *answer.lock().unwrap_or_else(|p| p.into_inner()) = Some(outcome);
+                *slot.lock().unwrap_or_else(|p| p.into_inner()) = Some(outcome);
             });
             if let Err(err) = spawned {
                 *answer.lock().unwrap_or_else(|p| p.into_inner()) = Some(Err(switch::Refused::Failed(err.to_string())));
