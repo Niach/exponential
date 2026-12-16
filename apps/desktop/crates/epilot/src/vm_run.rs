@@ -457,10 +457,11 @@ fn vm_screen_memory_gate() {
     assert!(!run.failed.load(std::sync::atomic::Ordering::SeqCst), "a case failed: see RESULT lines");
 }
 
-/// A reader of the person's own account (never a computer grant).
+/// A reader as the app's is: an agent's conversation (never "from your
+/// account"), without a computer grant.
 fn reader(hosts: &Hosts, session: &str) {
     hosts.set_remembers(session, true);
-    crate::set_run_origin(session, "from your account (VM check)", true);
+    crate::set_run_origin(session, "queued by a team agent (VM check)", false);
 }
 
 /// The session's next turn, opened by the person's own message after an

@@ -1600,6 +1600,37 @@ mod tests {
         cx.update(|cx| global(cx).unwrap().read(cx).state.phase)
     }
 
+    /// #EXP-2818: a voice conversation outlives its utterances: the key
+    /// let go, a pause in speaking and the next hold are the SAME
+    /// conversation (only its 30 minutes at the desktop end it then);
+    /// Mute ends it, and the next utterance begins another one.
+    #[gpui::test]
+    async fn letting_the_key_go_never_ends_the_voice_conversation(cx: &mut gpui::TestAppContext) {
+        let rig = Rig::install(crate::test_support::settings(), cx);
+        let said = |text: &str, n: u32, cx: &mut gpui::TestAppContext| {
+            key(true, cx);
+            key(false, cx);
+            rig.worker(etalk::Event::Heard { id: format!("ptt-{n}"), text: text.into() }, cx);
+        };
+        let conversation = || epilot::voice_conversation(crate::test_support::CONVERSATION);
+        epilot::voice_over();
+        assert_eq!(conversation(), None);
+        said("what is on my screen", 1, cx);
+        let first = conversation().expect("the utterance began a voice conversation");
+        // The key is up, nothing is heard, the reply comes and goes.
+        rig.message(SENT, "user", "what is on my screen", 1, cx);
+        cx.run_until_parked();
+        assert_eq!(conversation(), Some(first.clone()), "a pause is no end");
+        said("and the window behind it", 2, cx);
+        assert_eq!(conversation(), Some(first.clone()), "the next utterance is the same conversation");
+        cx.update(|cx| mute_changed(true, cx));
+        assert_eq!(conversation(), None, "Mute ends it");
+        cx.update(|cx| mute_changed(false, cx));
+        said("once more", 3, cx);
+        assert!(conversation().is_some_and(|second| second != first), "another conversation");
+        epilot::voice_over();
+    }
+
     /// #EXP-1936: Stop on the capsule (the speaker's `stop`) ends Speaking:
     /// the capsule follows the speaker, which has to say that it stopped.
     #[gpui::test]

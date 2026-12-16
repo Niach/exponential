@@ -281,7 +281,7 @@ pub mod screen_run {
     /// minutes included ([`MEMORY`]: only a question that is `memory` is
     /// ever asked this way). Fixed words of the desktop's.
     pub fn voice_body(shown_summary: &str, session: &str) -> String {
-        format!("For this voice conversation, for up to {VOICE_MINUTES} minutes: \u{201c}{shown_summary}\u{201d} (as the app names it; session {session}). You are not asked again until the conversation ends or the {VOICE_MINUTES} minutes are over. Esc or Stop in the computer-use tray takes your screen back. {MEMORY}")
+        format!("For this voice conversation, for up to {VOICE_MINUTES} minutes: \u{201c}{shown_summary}\u{201d} (as the app names it; session {session}). Esc or Stop in the computer-use tray takes your screen back. {MEMORY}")
     }
 
     /// The body a question shows: [`voice_body`] for a voice
@@ -360,7 +360,7 @@ pub mod screen_run {
             // The voice conversation's question: its own fixed body and
             // button, only with the screen-memory words; a yes says so.
             let voice = super::Question { summary: "Your Assistant".into(), session: "ab12cd34".into(), memory: true, voice: true };
-            assert_eq!(super::body_of("Your Assistant", &voice), "For this voice conversation, for up to 30 minutes: \u{201c}Your Assistant\u{201d} (as the app names it; session ab12cd34). You are not asked again until the conversation ends or the 30 minutes are over. Esc or Stop in the computer-use tray takes your screen back. This includes what was on your screen in the last 10 minutes (Screen memory).");
+            assert_eq!(super::body_of("Your Assistant", &voice), "For this voice conversation, for up to 30 minutes: \u{201c}Your Assistant\u{201d} (as the app names it; session ab12cd34). Esc or Stop in the computer-use tray takes your screen back. This includes what was on your screen in the last 10 minutes (Screen memory).");
             assert_eq!(super::allow_of(&voice), "Allow for this conversation");
             let not_a_reader = super::Question { memory: false, ..voice.clone() };
             assert_eq!(super::body_of("Your Assistant", &not_a_reader), super::body("Your Assistant", "ab12cd34"), "never without the screen-memory words");

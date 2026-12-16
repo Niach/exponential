@@ -568,6 +568,12 @@ pub fn voice_said(session_id: &str) {
     screen_run::voice_said(session_id);
 }
 
+/// #EXP-2818: `session_id`'s voice conversation now (its id), if this
+/// device's microphone has one with it.
+pub fn voice_conversation(session_id: &str) -> Option<String> {
+    screen_run::voice_of(session_id)
+}
+
 /// #EXP-2818: every voice conversation of this device's microphone ended
 /// (listening ended or changed, Mute, a call took the microphone, sign-out):
 /// their yes ends at the desktop at once, and the next utterance begins

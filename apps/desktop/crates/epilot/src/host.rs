@@ -869,7 +869,10 @@ impl Hosts {
             asking.store(true, std::sync::atomic::Ordering::Release);
         }
         let (true, Some(id)) = (run.allowed, run.run) else { return };
-        let keep = screen_run::carries_over(session_id);
+        // #EXP-2818: a spoken turn's yes is parked for its voice
+        // conversation whoever started the run (the reader is an agent's
+        // conversation: its run is never "the person's own account's").
+        let keep = screen_run::carries_over(session_id) || self.talks(session_id).is_some();
         self.confirm().end(session_id, &id, keep);
         if keep {
             self.parked.lock().unwrap().insert(session_id.to_string(), id);
@@ -1009,7 +1012,12 @@ impl Hosts {
         // continues a parked yes; any other ends it, and asks.
         let opener = self.openers.lock().unwrap().get(session_id).copied();
         let own_turn = opener == Some(screen_run::Opener::Own);
-        if !own_turn {
+        // #EXP-2818: only the screen-memory reader's spoken turn, opened by
+        // the person's own message, names its voice conversation: every
+        // other turn is asked as one turn.
+        let voice = self.talks(session_id).filter(|_| own_turn);
+        // A turn that continues nothing ends what is parked.
+        if !own_turn || !(screen_run::carries_over(session_id) || voice.is_some()) {
             self.end_parked(session_id);
         }
         let (asking, id, continues) = {
@@ -1027,7 +1035,7 @@ impl Hosts {
             // Asking is never free: a session that got a no waits, and
             // nothing on this host asks twice within [`ASK_GAP`] (a turn
             // continuing a parked yes is not a new question).
-            let continues = if own_turn && screen_run::carries_over(session_id) { self.parked.lock().unwrap().remove(session_id) } else { None };
+            let continues = if own_turn && (screen_run::carries_over(session_id) || voice.is_some()) { self.parked.lock().unwrap().remove(session_id) } else { None };
             let now = Instant::now();
             if let Some((until, _)) = self.backoff.lock().unwrap().get(session_id).filter(|(until, _)| *until > now) {
                 return Answer::Later(until.saturating_duration_since(now).as_secs().max(1));
@@ -1048,10 +1056,6 @@ impl Hosts {
         // #EXP-2818: a session that holds screen memory is asked in the
         // words that include it, every time: one yes covers both.
         let memory = self.remembers.lock().unwrap().contains(session_id);
-        // #EXP-2818: only that session's spoken turn, opened by the
-        // person's own message in a run their own account started, names
-        // its voice conversation: every other turn is asked as one turn.
-        let voice = if memory && own_turn && screen_run::carries_over(session_id) && self.spoken.lock().unwrap().contains(session_id) { screen_run::voice_of(session_id) } else { None };
         let answer = confirm.ask(session_id, &id, &screen_run::summary(session_id, label, opener), continues.as_deref(), memory, voice.as_deref(), &stopped);
         *self.last_ask.lock().unwrap() = Some(Instant::now());
         let refused = matches!(answer, Answer::Declined | Answer::Timeout);
@@ -1133,6 +1137,14 @@ impl Hosts {
             self.forget_screen(session_id);
             self.openers.lock().unwrap().remove(session_id);
         }
+    }
+
+    /// #EXP-2818: the voice conversation of `session_id`'s running turn:
+    /// the screen-memory reader's, and the turn began with an utterance.
+    fn talks(&self, session_id: &str) -> Option<String> {
+        let reader = self.remembers.lock().unwrap().contains(session_id);
+        let spoken = self.spoken.lock().unwrap().contains(session_id);
+        if reader && spoken { screen_run::voice_of(session_id) } else { None }
     }
 
     /// #EXP-2818: `session_id`'s voice conversation ended (`None` = every
@@ -2513,7 +2525,9 @@ mod tests {
     fn only_the_readers_spoken_turns_name_their_voice_conversation() {
         use screen_run::Opener;
         let (hosts, fake) = asked_by(crate::screen_run::tests::FakeConfirm::answering(vec![Answer::Allowed; 6]));
-        crate::set_run_origin("talk-a", "from your account", true);
+        // The Assistant's conversation is an agent's: its run is never
+        // "from your account", and a turn's yes of it is never parked.
+        crate::set_run_origin("talk-a", "queued by a team agent", false);
         hosts.set_remembers("talk-a", true);
         turn(&hosts, "talk-a", true, Opener::Own);
         assert!(hosts.memory_gate("talk-a", "Assistant").is_none());
@@ -2532,7 +2546,9 @@ mod tests {
         turn(&hosts, "talk-a", false, Opener::Own);
         assert!(hosts.memory_gate("talk-a", "Assistant").is_none());
         assert_eq!(voiced(&fake), None, "nothing was spoken for this turn");
+        assert_eq!(fake.continued.lock().unwrap().last().cloned().unwrap(), None, "and it continues nothing");
         hosts.turn_ended("talk-a");
+        assert_eq!(fake.kept.lock().unwrap().last(), Some(&false), "one turn's yes of an agent's run is never parked");
         // An utterance was sent, but a child's report opens the turn: not
         // the conversation's, and the parked yes ends at the desktop.
         screen_run::voice_said("talk-a");
@@ -2543,7 +2559,7 @@ mod tests {
         assert!(hosts.memory_gate("talk-a", "Assistant").is_none());
         assert_eq!(voiced(&fake), None);
         assert_eq!(fake.continued.lock().unwrap().last().cloned().unwrap(), None, "asked, never continued");
-        assert_eq!(fake.kept.lock().unwrap()[ended..], [false], "the parked yes ended for good");
+        assert_eq!(fake.kept.lock().unwrap().len(), ended, "nothing was parked to end");
         hosts.turn_ended("talk-a");
         // The person's own message next to a teammate's in one turn.
         screen_run::voice_said("talk-a");
@@ -2557,9 +2573,8 @@ mod tests {
 
     /// ATTACK (#EXP-2818): nothing but the reader asks for a conversation.
     /// A coding run on the person's screen whose session this microphone
-    /// spoke to, and a reader whose run the person's own account did not
-    /// start (an agent's, another session's, a trigger's), are asked as one
-    /// turn, each turn.
+    /// spoke to is asked as one turn, each turn, and so is the reader's
+    /// spoken turn once a teammate's message or a wake is in it.
     #[test]
     fn a_run_that_is_not_the_reader_never_asks_for_a_conversation() {
         use screen_run::Opener;
@@ -2571,13 +2586,19 @@ mod tests {
         assert_eq!(voiced(&fake), None, "no screen memory: no conversation");
         assert_eq!(fake.memory_asked.lock().unwrap().as_slice(), [false]);
 
-        crate::set_run_origin("talk-agent", "queued by a team agent", false);
-        hosts.set_remembers("talk-agent", true);
-        turn(&hosts, "talk-agent", true, Opener::Own);
-        assert!(hosts.memory_gate("talk-agent", "Assistant").is_none());
-        assert_eq!(voiced(&fake), None, "not a run the person's own account started");
-        hosts.turn_ended("talk-agent");
-        assert_eq!(fake.kept.lock().unwrap().last(), Some(&false), "and its yes is never parked");
+        hosts.turn_ended("talk-coder");
+        // The same session's next spoken turn continues by the turn rule.
+        turn(&hosts, "talk-coder", true, Opener::Own);
+        assert!(hosts.person_gate("talk-coder", "EXP-1").is_none());
+        assert_eq!(voiced(&fake), None);
+
+        crate::set_run_origin("talk-woken", "queued by a team agent", false);
+        hosts.set_remembers("talk-woken", true);
+        turn(&hosts, "talk-woken", true, Opener::Other);
+        assert!(hosts.memory_gate("talk-woken", "Assistant").is_none());
+        assert_eq!(voiced(&fake), None, "a wake opened it");
+        hosts.turn_ended("talk-woken");
+        assert_eq!(fake.kept.lock().unwrap().last(), Some(&false), "and its yes is not parked");
     }
 
     /// #EXP-2818: the conversation's end ends its yes at the desktop at
@@ -2589,7 +2610,7 @@ mod tests {
     fn the_conversations_end_ends_its_yes_and_the_next_one_is_asked() {
         use screen_run::Opener;
         let (hosts, fake) = asked_by(crate::screen_run::tests::FakeConfirm::answering(vec![Answer::Allowed; 4]));
-        crate::set_run_origin("talk-b", "from your account", true);
+        crate::set_run_origin("talk-b", "queued by a team agent", false);
         hosts.set_remembers("talk-b", true);
         turn(&hosts, "talk-b", true, Opener::Own);
         assert!(hosts.memory_gate("talk-b", "Assistant").is_none());

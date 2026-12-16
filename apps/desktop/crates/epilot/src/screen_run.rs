@@ -190,7 +190,9 @@ pub(crate) fn carries_over(session: &str) -> bool {
 /// sign-out, Mute, the speech worker gone), a call takes the microphone,
 /// the session's run ends (its screen memory is handed back), Computer use
 /// is switched off, the app quits. The next utterance begins another one,
-/// with another id: its turn is asked.
+/// with another id: its turn is asked. The END OF AN UTTERANCE (the push to
+/// talk key let go, the wake turn heard) and a pause in speaking, however
+/// long, end nothing: only the desktop's 30 minutes do then.
 static VOICES: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<String, (String, bool)>>> = std::sync::LazyLock::new(Default::default);
 
 /// [`crate::voice_said`].
