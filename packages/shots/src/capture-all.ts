@@ -74,7 +74,8 @@ import {
   desktopWaitsForFeed,
   mintSessionToken,
   resolveBinary,
-  screenRecordingAllowed,
+  desktopCaptureAllowed,
+  desktopScreenKind,
 } from "./capture-desktop.ts"
 import { encodeShot } from "./encode.ts"
 import {
@@ -662,9 +663,9 @@ async function preflight(options: Options, scope: Scope): Promise<Check[]> {
   }
 
   if (laneViews(scope, `desktop`).length > 0) {
-    const allowed = await screenRecordingAllowed()
+    const allowed = await desktopCaptureAllowed()
     checks.push({
-      label: `macOS screen recording`,
+      label: desktopScreenKind() === `xvfb` ? `hidden Xvfb display` : `macOS screen recording`,
       ok: allowed.ok,
       detail: allowed.ok ? undefined : allowed.message,
     })
@@ -2589,7 +2590,7 @@ async function captureEval(options: Options, ids: string[]): Promise<number> {
         afterShot: (viewId) => store(`ios`, viewId, evalRawPath(`ios`, corpusOf(viewId))),
       })
     } else {
-      const allowed = await screenRecordingAllowed()
+      const allowed = await desktopCaptureAllowed()
       if (!allowed.ok) {
         outcomes.push({ platform: `desktop`, ok: false, detail: allowed.message, failedViews: views })
         continue

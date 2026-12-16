@@ -222,6 +222,15 @@ which is also how you find a rule that needs teaching (`IGNORED`, `BROAD`).
   (`screencapture -o -l<id>`, corners flattened onto black), so a macOS alert
   over it stays out of the shot; `SHOTS_DESKTOP_CAPTURE=rect` photographs the
   screen rect instead.
+- Desktop on Linux (#EXP-2825): the lane starts a hidden Xvfb of its own
+  (`packages/shots/src/desktop-xvfb.ts`) and runs the app there at 2x, with its
+  own HOME, no Wayland socket, no D-Bus and Mesa's software Vulkan; nothing
+  opens on, or is read from, the session you work in. Needs `xvfb`, `xdotool`,
+  `x11-utils`, `imagemagick` and `mesa-vulkan-drivers` (the preflight names
+  what is missing). No agent CLI is signed in under that HOME, so a composer
+  shows "Claude Code · Signed out"; `--manual` stays macOS-only. Build into an
+  own target:
+  `scripts/lanes/lane.sh heavy <owner> --own-target -- bun run shots -- --platform desktop --views <id> --skip-seed`.
 
 ## A throwaway capture stack
 
@@ -292,7 +301,8 @@ scripts/lanes/lane.sh heavy <owner> -- sh -c 'CARGO_TARGET_DIR=/tmp/<x> bun run 
   refuses another worktree's build or one older than the newest desktop
   source); copy it out of the shared cargo target before the run. The
   repo-backed views (`source-control`, `files`) read a fixture repo the run
-  builds at `/Users/Shared/Exponential/shots` unless `--repos-root` is given.
+  builds at `/Users/Shared/Exponential/shots` (Linux:
+  `/var/tmp/Exponential/shots`) unless `--repos-root` is given.
 - **Linux captures** (eUI conformance pixels, eDE under Xvfb, any by-hand
   shot): only `scripts/lanes/capture.sh <display> <out> [<WxH>]` (#EXP-2022),
   which refuses `:0`, `wayland-*` and the inherited display, captures a
@@ -304,7 +314,7 @@ scripts/lanes/lane.sh heavy <owner> -- sh -c 'CARGO_TARGET_DIR=/tmp/<x> bun run 
 | ---------- | -------------------------------------------------------------------- |
 | web        | `cd apps/web && bun run capture:views -- --form-factor web`          |
 | web-mobile | same, `--form-factor web-mobile` (440×956@3x, the iOS device)            |
-| desktop    | `packages/shots/src/capture-desktop.ts` — launches the gpui app per view via the `EXP_DEV_*` overrides and `screencapture`s the window; views marked `manual` in the catalog are skipped (six states inside a running app's surface, each view's `notes.desktop` holds the recipe: fill one with `--manual <view-id>` while the wanted state is on screen), and `--skip-relay` additionally skips the steering-dependent views rather than photographing a Reconnecting tab |
+| desktop    | `packages/shots/src/capture-desktop.ts` — launches the gpui app per view via the `EXP_DEV_*` overrides and `screencapture`s the window (Linux: `capture.sh` on a hidden Xvfb); views marked `manual` in the catalog are skipped (six states inside a running app's surface, each view's `notes.desktop` holds the recipe: fill one with `--manual <view-id>` while the wanted state is on screen), and `--skip-relay` additionally skips the steering-dependent views rather than photographing a Reconnecting tab |
 | ios        | `cd apps/ios && bundle exec fastlane screenshots && bundle exec fastlane styleguide_screenshots` |
 | android    | `cd apps/android && bundle exec fastlane screenshots && bundle exec fastlane styleguide_screenshots` |
 | ios `package` | `packages/exponential-ui-swift/Example` KitchenSink: `xcodebuild` once, then `simctl launch … -shot <view-id>` + `simctl io screenshot` per view |
