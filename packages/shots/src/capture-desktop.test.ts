@@ -12,10 +12,13 @@ import {
   windowCapture,
   assertBinaryFromCheckout,
   binaryCheckout,
+  desktopCaptureAllowed,
   desktopChangelogHeadId,
+  desktopScreenKind,
   desktopWaitsForFeed,
   makeDataDir,
 } from "./capture-desktop.ts"
+import { mainWindow, parseXwininfo, xvfbAppEnv, xvfbMissing } from "./desktop-xvfb.ts"
 import { viewsFor } from "@exp/view-catalog"
 
 describe(`makeDataDir`, () => {
@@ -142,5 +145,65 @@ describe(`desktopWaitsForFeed`, () => {
     expect(desktopWaitsForFeed({ drive: { kind: `screen`, value: `session:$session` } })).toBe(true)
     expect(desktopWaitsForFeed({ drive: { kind: `screen`, value: `chat:$chat` }, env: { EXP_DEV_WAIT_FEED: `1` } })).toBe(true)
     expect(desktopWaitsForFeed({ drive: { kind: `settings`, value: `profile` } })).toBe(false)
+  })
+})
+
+/**
+ * #EXP-2825: a Mac photographs its screen, a Linux machine a hidden Xvfb of
+ * the run's own, anything else is refused in the preflight.
+ */
+describe(`the desktop lane's screen`, () => {
+  test(`the platform picks it`, () => {
+    expect(desktopScreenKind(`darwin`)).toBe(`macos`)
+    expect(desktopScreenKind(`linux`)).toBe(`xvfb`)
+    expect(desktopScreenKind(`win32`)).toBeUndefined()
+  })
+
+  test(`another platform is refused by name`, async () => {
+    const allowed = await desktopCaptureAllowed(`win32`)
+    expect(allowed).toEqual({ ok: false, message: expect.stringContaining(`need macOS`) })
+    expect(allowed).toEqual({ ok: false, message: expect.stringContaining(`Linux (Xvfb)`) })
+  })
+
+  test(`Linux names every missing tool with its package`, async () => {
+    expect(await xvfbMissing(async () => true, `/icd/lvp_icd.json`)).toBeNull()
+    const missing = await xvfbMissing(async (tool) => tool !== `Xvfb` && tool !== `xdotool`, null)
+    expect(missing).toContain(`Xvfb (xvfb)`)
+    expect(missing).toContain(`xdotool (xdotool)`)
+    expect(missing).toContain(`mesa-vulkan-drivers`)
+    expect(missing).not.toContain(`xwininfo`)
+  })
+
+  test(`nothing of the person's session reaches the app`, () => {
+    const live = {
+      PATH: `/usr/bin`,
+      HOME: `/home/person`,
+      DISPLAY: `:0`,
+      WAYLAND_DISPLAY: `wayland-1`,
+      XAUTHORITY: `/run/user/1000/xauth`,
+      XDG_RUNTIME_DIR: `/run/user/1000`,
+      DBUS_SESSION_BUS_ADDRESS: `unix:path=/run/user/1000/bus`,
+      EXP_MCP_TOKEN: `secret`,
+    }
+    const env = xvfbAppEnv(live, `:190`, `/tmp/rig`, `/icd/lvp_icd.json`)
+    expect(env.PATH).toBe(`/usr/bin`)
+    expect(env.DISPLAY).toBe(`:190`)
+    expect(env.HOME).toBe(`/tmp/rig/home`)
+    expect(env.XDG_RUNTIME_DIR).toBe(`/tmp/rig/run`)
+    expect(env.VK_ICD_FILENAMES).toBe(`/icd/lvp_icd.json`)
+    for (const gone of [`WAYLAND_DISPLAY`, `XAUTHORITY`, `EXP_MCP_TOKEN`]) expect(env).not.toHaveProperty(gone)
+    expect(Object.values(env).filter((value) => /person|run\/user|^:0$/.test(value))).toEqual([])
+  })
+
+  test(`the main window is the largest mapped one, dialogs over it aside`, () => {
+    const info = (x: number, y: number, w: number, h: number, state = `IsViewable`) =>
+      `  Absolute upper-left X:  ${x}\n  Absolute upper-left Y:  ${y}\n  Width: ${w}\n  Height: ${h}\n  Map State: ${state}\n`
+    const main = parseXwininfo(`1`, info(80, 80, 2880, 1800))!
+    const dialog = parseXwininfo(`2`, info(1000, 500, 1040, 880))!
+    expect(main).toEqual({ id: `1`, x: 80, y: 80, width: 2880, height: 1800 })
+    expect(parseXwininfo(`3`, info(0, 0, 2880, 1800, `IsUnMapped`))).toBeUndefined()
+    expect(parseXwininfo(`4`, ``)).toBeUndefined()
+    expect(mainWindow([main, dialog])).toBe(main)
+    expect(mainWindow([{ id: `5`, x: 0, y: 0, width: 1, height: 1 }])).toBeUndefined()
   })
 })

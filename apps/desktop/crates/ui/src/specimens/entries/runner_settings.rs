@@ -14,5 +14,12 @@ pub(crate) fn render(window: &mut Window, cx: &mut App) -> Div {
         section.set_input(crate::ci_run::runner_specimen_input(), cx);
         section
     });
-    div().w_full().max_w(px(560.)).child(section)
+    // #EXP-2816 (`specimen.unsupported`): the desktop app on Windows, its
+    // runner off = the one muted line.
+    let unsupported = window.use_keyed_state(SharedString::from("specimen-runner-settings-unsupported"), cx, |window, cx| {
+        let mut section = crate::ci_run::RunnerSection::new("specimen-runner-settings-unsupported", window, cx);
+        section.set_input(crate::ci_run::runner_unsupported_specimen_input(), cx);
+        section
+    });
+    div().w_full().max_w(px(560.)).flex().flex_col().gap(px(24.)).child(section).child(unsupported)
 }

@@ -115,14 +115,26 @@ fun RunnerSettingsSpecimenScreen() {
                 .padding(16.dp)
                 .testTag(RunnerSettingsSpecimenTestId),
         ) {
-            RunnerSettingsView(
-                caps = RunnerSettings.SPECIMEN_CAPS,
-                kind = RunnerSettings.SPECIMEN_KIND,
-                platform = RunnerSettings.SPECIMEN_PLATFORM,
-                settings = settings,
-                owner = true,
-                onChange = { settings = it },
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(24.dp)) {
+                RunnerSettingsView(
+                    caps = RunnerSettings.SPECIMEN_CAPS,
+                    kind = RunnerSettings.SPECIMEN_KIND,
+                    platform = RunnerSettings.SPECIMEN_PLATFORM,
+                    settings = settings,
+                    owner = true,
+                    onChange = { settings = it },
+                )
+                // #EXP-2816 (`specimen.unsupported`): the desktop app on
+                // Windows, its runner off = the one muted line.
+                RunnerSettingsView(
+                    caps = RunnerSettings.SPECIMEN_CAPS,
+                    kind = RunnerSettings.SPECIMEN_UNSUPPORTED_KIND,
+                    platform = RunnerSettings.SPECIMEN_UNSUPPORTED_PLATFORM,
+                    settings = RunnerSettings.DEFAULTS,
+                    owner = true,
+                    onChange = {},
+                )
+            }
         }
     }
 }

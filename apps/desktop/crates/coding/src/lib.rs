@@ -93,6 +93,7 @@ pub mod managed_codex;
 pub mod logging;
 // #EDE-293: offline = reconnect, wedged or broken = restart.
 pub mod offline_watchdog;
+pub mod old_screen_memory;
 pub mod history_stats;
 pub mod mcp_gateway;
 pub mod mcp_json;
