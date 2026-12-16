@@ -464,7 +464,7 @@ pub mod macos {
         }
     }
 
-    fn lstat(path: &Path) -> Option<Node> {
+    pub(crate) fn lstat(path: &Path) -> Option<Node> {
         let meta = std::fs::symlink_metadata(path).ok()?;
         let kind = meta.file_type();
         let kind = if kind.is_dir() {
@@ -477,7 +477,7 @@ pub mod macos {
         Some(Node { kind, uid: meta.uid(), mode: meta.mode(), nlink: meta.nlink(), len: meta.len() })
     }
 
-    fn read(path: &Path) -> Option<String> {
+    pub(crate) fn read(path: &Path) -> Option<String> {
         use std::io::Read as _;
         use std::os::unix::fs::OpenOptionsExt as _;
         let mut file = std::fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW).open(path).ok()?;
@@ -674,6 +674,34 @@ mod tests {
         assert!(script.starts_with("do shell script \"/usr/bin/env -i"));
         assert!(script.contains("with administrator privileges"));
         assert!(script.contains("printf \\\"{\\\\\\\"v\\\\\\\""), "quotes and backslashes escaped for AppleScript: {script}");
+    }
+
+    /// The real `lstat`: files this test can make are never root's, so a
+    /// look-alike record, a symlink to one and a path through a symlinked
+    /// folder all read off; a root-owned system file is not a record
+    /// either (it names no user).
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn look_alikes_on_disk_read_off() {
+        use super::macos::{lstat, read};
+        // Canonical (no `/var` symlink above it): what rejects is ownership.
+        let dir = std::fs::canonicalize(std::env::temp_dir()).unwrap().join(format!("exp-held-switch-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let user = dir.join(UID.to_string());
+        std::fs::create_dir_all(&user).unwrap();
+        let fake = user.join(RECORD_FILE);
+        std::fs::write(&fake, format!("{{\"v\":1,\"uid\":{UID}}}\n")).unwrap();
+        assert!(!record_ok(&fake, UID, lstat, read), "a user-written look-alike");
+        let link = dir.join("link");
+        std::os::unix::fs::symlink(&fake, &link).unwrap();
+        assert!(!record_ok(&link, UID, lstat, read), "a symlink to it");
+        let through = dir.join("through");
+        std::os::unix::fs::symlink(&user, &through).unwrap();
+        assert!(!record_ok(&through.join(RECORD_FILE), UID, lstat, read), "a path through a symlinked folder");
+        assert!(!record_ok(Path::new("/etc/hosts"), UID, lstat, read), "/etc is a symlink on macOS");
+        assert!(!record_ok(Path::new("/private/etc/hosts"), UID, lstat, read), "root's file names no user");
+        assert!(lstat(Path::new("/Library")).is_some_and(|node| node.kind == NodeKind::Dir && node.uid == 0));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
