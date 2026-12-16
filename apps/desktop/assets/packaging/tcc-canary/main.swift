@@ -27,11 +27,12 @@ let fd = socket(AF_UNIX, SOCK_STREAM, 0)
 if fd >= 0 {
     var address = sockaddr_un()
     address.sun_family = sa_family_t(AF_UNIX)
-    let fits = socketPath.utf8.count < MemoryLayout.size(ofValue: address.sun_path)
+    let capacity = MemoryLayout.size(ofValue: address.sun_path)
+    let fits = socketPath.utf8.count < capacity
     if fits {
-        withUnsafeMutablePointer(to: &address.sun_path) { pointer in
-            pointer.withMemoryRebound(to: CChar.self, capacity: MemoryLayout.size(ofValue: address.sun_path)) { strncpy($0, socketPath, MemoryLayout.size(ofValue: address.sun_path) - 1) }
-        }
+        var bytes = [UInt8](repeating: 0, count: capacity)
+        for (index, byte) in socketPath.utf8.enumerated() { bytes[index] = byte }
+        withUnsafeMutableBytes(of: &address.sun_path) { raw in raw.copyBytes(from: bytes) }
         let connected = withUnsafePointer(to: &address) { pointer in
             pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) }
         }

@@ -56,10 +56,11 @@ It installs by `hdiutil attach -readonly` and `rsync -a --delete` of the `.app` 
 
 ## Limits
 
-- **An older copy that was already running when you updated keeps its access until it quits.** Log out or restart your Mac once after the update to be sure. In run 49725160094, a running old copy kept both readings after its grant was rewritten, through every daemon restart tried; freshly started copies were refused at once.
-- **A program that keeps re-seeding an old grant** gets the person asked again at each start: a nuisance, not a way in.
+Older copies of Exponential lose Screen Recording and Accessibility when you allow them again after this update. A copy that is already running keeps them until it quits; log out or restart your Mac once to be sure. A program on your Mac that interferes at the exact moment Exponential checks can, with luck, hide an older grant; when it fails you are asked again. If macOS asks again for Exponential and you didn't just update, say no.
 
-- **An old build can still make macOS ask for "Exponential" again.** That needs the person's click. If macOS asks again for Exponential and you didn't just update, say no.
+- **Running copies:** in run 49725160094 a running old copy kept both readings after its grant was rewritten, through every daemon restart tried; freshly started copies were refused at once.
+- **Moment of the check (review R1):** the canary is started suspended and checked before it runs. A program that resumes it in that instant could swap what runs. That needs exact timing, and a miss resets and asks again.
+- **Re-seeding:** a program that keeps re-seeding an old grant gets the person asked again at each start: a nuisance, not a way in.
 
 ## Release-candidate checks
 

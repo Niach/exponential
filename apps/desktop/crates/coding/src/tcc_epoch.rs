@@ -233,7 +233,9 @@ mod macos {
             return None;
         }
         bytes.pop();
-        Some(PathBuf::from(OsStr::from_bytes(&bytes)))
+        // Resolved ONCE, right after creating it: every later path (the copy,
+        // the socket, where the started canary must sit) is under this one.
+        std::fs::canonicalize(OsStr::from_bytes(&bytes)).ok()
     }
 
     /// The canary's code hash, from ONE static code object that was first
@@ -329,6 +331,14 @@ mod macos {
             reap_now(pid);
             return Canary::CannotTell;
         }
+        // Review R2: it must sit exactly where we put it (a folder moved into
+        // another bundle with a link left behind makes macOS judge the canary
+        // by that bundle).
+        if !sits_at(pid, dir) {
+            log::warn!("[tcc] the started canary is not where it was put");
+            reap_now(pid);
+            return Canary::CannotTell;
+        }
         // SAFETY: our own suspended child.
         unsafe { libc::kill(pid, libc::SIGCONT) };
         let reading = take_reading(&listener, &cdhash, pid, Duration::from_secs(3));
@@ -342,6 +352,21 @@ mod macos {
         attrs.set_pid(pid);
         let Ok(code) = SecCode::copy_guest_with_attribues(None, &attrs, Flags::NONE) else { return false };
         exactly(cdhash).is_some_and(|requirement| code.check_validity(Flags::NONE, &requirement).is_ok())
+    }
+
+    /// Whether `pid` runs exactly `<dir>/ExpTccCanary.app/Contents/MacOS/
+    /// exp-tcc-canary` (`proc_pidpath`: the executable's real path now),
+    /// with `dir` the folder resolved at creation, holding no `Contents`
+    /// component above the canary's own bundle.
+    fn sits_at(pid: libc::pid_t, dir: &Path) -> bool {
+        if dir.components().any(|part| part.as_os_str() == "Contents") {
+            return false;
+        }
+        let want = dir.join("ExpTccCanary.app/Contents/MacOS/exp-tcc-canary");
+        let mut buffer = vec![0u8; libc::PROC_PIDPATHINFO_MAXSIZE as usize];
+        // SAFETY: `buffer` is writable for its length.
+        let len = unsafe { libc::proc_pidpath(pid, buffer.as_mut_ptr().cast(), buffer.len() as u32) };
+        len > 0 && Path::new(OsStr::from_bytes(&buffer[..len as usize])) == want
     }
 
     /// The pid inside an audit token (`audit_token_t.val[5]`).
@@ -521,6 +546,32 @@ mod macos {
     /// (in place, or from its own copy through a symlinked `answer.sock`),
     /// and idle connections, must be ignored: the app takes its own child's
     /// answer ("accepted").
+    /// Review R2: the private folder moved into another bundle's
+    /// `Contents/Helpers` with a link left under its old name; under an OLD
+    /// row with only Screen Recording granted (where a canary nested in
+    /// another bundle reads false), this must never yield "refused".
+    #[cfg(test)]
+    #[test]
+    fn a_moved_folder_never_makes_the_canary_answer_refused() {
+        let Some((bundle, requirement)) = real() else { return };
+        if std::env::var("EXP_TCC_SCREEN_ONLY").as_deref() != Ok("1") {
+            return;
+        }
+        let dir = private_dir().unwrap();
+        let moved_root = private_dir().unwrap();
+        let moved = moved_root.join("Something.app/Contents/Helpers").join(dir.file_name().unwrap());
+        let (from, to) = (dir.clone(), moved.clone());
+        let reading = ask_in(&nested(&bundle), &dir, &requirement, &move |_exe: &Path| {
+            std::fs::create_dir_all(to.parent().unwrap()).unwrap();
+            std::fs::rename(&from, &to).unwrap();
+            std::os::unix::fs::symlink(&to, &from).unwrap();
+        });
+        let _ = std::fs::remove_file(&dir);
+        let _ = std::fs::remove_dir_all(&moved_root);
+        println!("PROOF moved folder (old row, Screen only): {reading:?}");
+        assert_ne!(reading, Canary::OldRefused, "a canary moved into another bundle was believed");
+    }
+
     #[cfg(test)]
     #[test]
     fn a_program_never_makes_the_canary_answer_refused() {

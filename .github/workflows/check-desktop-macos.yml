@@ -153,6 +153,14 @@ jobs:
           clang -O2 -o "$w/liar" apps/desktop/scripts/tcc-epoch-proof/liar.c
           apps/desktop/scripts/tcc-epoch-proof/set_rows.sh "$w" old
           EXP_TCC_LIAR="$w/liar" cargo test --locked --manifest-path apps/desktop/Cargo.toml -p coding --lib a_program_never_makes_the_canary_answer_refused -- --nocapture
+          # Review R2: the folder moved into another bundle, Screen Recording alone.
+          apps/desktop/scripts/tcc-epoch-proof/set_rows.sh "$w" old-screen
+          EXP_TCC_SCREEN_ONLY=1 cargo test --locked --manifest-path apps/desktop/Cargo.toml -p coding --lib a_moved_folder_never_makes_the_canary_answer_refused -- --nocapture
+      - name: review R1, what tells a never-run child (rows only)
+        if: always()
+        run: |
+          clang -O2 -o "$RUNNER_TEMP/r1_probe" apps/desktop/scripts/tcc-epoch-proof/r1_probe.c
+          "$RUNNER_TEMP/r1_probe"
       - name: tccd's lines
         if: always()
         uses: actions/upload-artifact@v4
