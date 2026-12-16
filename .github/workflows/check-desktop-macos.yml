@@ -100,3 +100,25 @@ jobs:
           test ! -e "$tree/ComputerUse/$(id -u)/on"
           "$bin" computer-use status | grep -q "Computer use is off."
           sudo rm -rf "$tree"
+
+  # #EXP-2805 PR 2: whether a program's synthetic input can pass for the
+  # person's own (the per-run yes's "person was at the machine"). Started by
+  # hand on a throwaway runner only; it posts mouse moves. No secrets.
+  event-origin:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: macos-26
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: what this runner lets a job's process do
+        run: |
+          set -u
+          ps -o pid,ppid,comm -p $$ -p $PPID || true
+          who || true
+          stat -f 'console owner uid=%u' /dev/console || true
+          for db in "$HOME/Library/Application Support/com.apple.TCC/TCC.db" "/Library/Application Support/com.apple.TCC/TCC.db"; do
+            echo "== $db"
+            sudo -n sqlite3 "$db" "select service, client, auth_value from access where service in ('kTCCServiceAccessibility','kTCCServiceListenEvent','kTCCServicePostEvent','kTCCServiceScreenCapture')" 2>&1 | head -40 || true
+          done
+      - name: the probe
+        run: swift apps/desktop/crates/epilot/scripts/event_origin_probe.swift
