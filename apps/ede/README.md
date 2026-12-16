@@ -1160,9 +1160,12 @@ nothing). `/usr/libexec/exponential-screen-permission withdraw|restore`
 writes or removes it, run only by pkexec
 (`at.exponential.desktop.screen-permission.policy`, one action per argument)
 for `PKEXEC_UID` alone: it takes no path, uid or environment, follows no
-link and renames a temporary file into place. `withdraw` needs no password;
-`restore` ("Allow Exponential to use your screen again") asks an
-administrator's password every time (`auth_admin`, never `_keep`), and
+link and renames a temporary file into place. `withdraw` needs no password,
+also from outside the active session (locked, switched to another seat
+or user, logged out with the daemon lingering: an off sent from a phone
+holds); `restore` ("Allow Exponential to use your screen again") asks an
+administrator's password every time in the active session (`auth_admin`,
+never `_keep`) and is refused outside it, and
 `00-00-exponential-agent-spaces.rules` refuses both to an agent space. The
 shell runs them off its UI loop (`ede_protocol::screen::{withdraw, restore,
 withdrawn}`). The compositor reads the record at every examination and
