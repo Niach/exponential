@@ -376,7 +376,7 @@ pub(crate) fn cancel_for_call(cx: &mut App) {
     let Some(entity) = global(cx) else { return };
     entity.update(cx, |this, cx| this.cancel(cx));
     // #EXP-2818: the microphone is the call's: the voice conversation is over.
-    epilot::voice_over();
+    crate::screen_voice::over();
 }
 
 /// `etalk::Event`s that belong to listening.
@@ -404,7 +404,7 @@ pub(crate) fn worker_changed(ready: bool, cx: &mut App) {
         // A new worker knows no wake word; one that exited holds no microphone.
         if !ready {
             // #EXP-2818: and the voice conversation is over.
-            epilot::voice_over();
+            crate::screen_voice::over();
         }
         this.wake_sent = None;
         this.wake_listening = false;
@@ -435,7 +435,7 @@ pub(crate) fn mute_changed(muted: bool, cx: &mut App) {
         this.muted = muted;
         if muted {
             // #EXP-2818: Mute ends the voice conversation.
-            epilot::voice_over();
+            crate::screen_voice::over();
         }
         this.sync_wake(cx);
     });
@@ -640,7 +640,7 @@ impl PushToTalk {
             self.cancel(cx);
             // #EXP-2818: listening ended or changed here: the voice
             // conversation (and its yes for the person's screen) is over.
-            epilot::voice_over();
+            crate::screen_voice::over();
         }
         let shortcut = |armed: &Option<Armed>| armed.as_ref().and_then(|armed| armed.shortcut.clone());
         let regrab = shortcut(&before) != shortcut(&armed);
@@ -1275,7 +1275,7 @@ impl PushToTalk {
         // #EXP-2818: this microphone's utterance for a session: its voice
         // conversation (`epilot::voice_said`).
         if let etalk::voice::UtteranceTarget::Session { session_id, .. } = &outgoing.target {
-            epilot::voice_said(session_id);
+            crate::screen_voice::said(session_id);
         }
         let key = self.turn_key.take();
         outgoing.client_message_id = key.clone();
@@ -1601,34 +1601,31 @@ mod tests {
     }
 
     /// #EXP-2818: a voice conversation outlives its utterances: the key
-    /// let go, a pause in speaking and the next hold are the SAME
-    /// conversation (only its 30 minutes at the desktop end it then);
-    /// Mute ends it, and the next utterance begins another one.
+    /// let go, a pause in speaking and the next hold tell the screen of
+    /// utterances only, never of an end (the SAME conversation goes on;
+    /// only its 30 minutes at the desktop end it then). Mute ends it.
     #[gpui::test]
     async fn letting_the_key_go_never_ends_the_voice_conversation(cx: &mut gpui::TestAppContext) {
+        use crate::screen_voice::told;
         let rig = Rig::install(crate::test_support::settings(), cx);
         let said = |text: &str, n: u32, cx: &mut gpui::TestAppContext| {
             key(true, cx);
             key(false, cx);
             rig.worker(etalk::Event::Heard { id: format!("ptt-{n}"), text: text.into() }, cx);
         };
-        let conversation = || epilot::voice_conversation(crate::test_support::CONVERSATION);
-        epilot::voice_over();
-        assert_eq!(conversation(), None);
+        let utterance = format!("said {}", crate::test_support::CONVERSATION);
+        told();
         said("what is on my screen", 1, cx);
-        let first = conversation().expect("the utterance began a voice conversation");
         // The key is up, nothing is heard, the reply comes and goes.
         rig.message(SENT, "user", "what is on my screen", 1, cx);
         cx.run_until_parked();
-        assert_eq!(conversation(), Some(first.clone()), "a pause is no end");
         said("and the window behind it", 2, cx);
-        assert_eq!(conversation(), Some(first.clone()), "the next utterance is the same conversation");
+        assert_eq!(told(), [utterance.clone(), utterance.clone()], "two utterances, no end between them");
         cx.update(|cx| mute_changed(true, cx));
-        assert_eq!(conversation(), None, "Mute ends it");
+        assert_eq!(told(), ["over"], "Mute ends it");
         cx.update(|cx| mute_changed(false, cx));
         said("once more", 3, cx);
-        assert!(conversation().is_some_and(|second| second != first), "another conversation");
-        epilot::voice_over();
+        assert_eq!(told(), [utterance], "the next utterance: epilot begins another conversation");
     }
 
     /// #EXP-1936: Stop on the capsule (the speaker's `stop`) ends Speaking:
