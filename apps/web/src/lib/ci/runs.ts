@@ -54,7 +54,7 @@ import {
   type DeviceRunnerSettings,
   type RepositoryCiConfig,
 } from "@/db/schema"
-import { forgeFor, type ForgeRepo } from "@/lib/ecode/forge"
+import { forgeFor, type ForgeFile, type ForgeRepo } from "@/lib/ecode/forge"
 import { repoInstallationId } from "@/lib/ecode/provider-config"
 import { writePullRequestChecks, type CheckInput } from "@/lib/integrations/pr-checks"
 import { writeCommitCheck } from "@/lib/merge-train/commit-checks"
@@ -291,12 +291,16 @@ async function startOneRun(repo: RepoRow, input: StartRunInput, source: Pipeline
       ? [`/: invalid_json`]
       : validatePipeline(file as never).map((e) => `${e.path || `/`}: ${e.code}`)
   const errors = errorLines ?? []
+  // #EXP-2826: the paths the run changes, read BEFORE planning, so a job's
+  // `paths` skips it (null = unknown: every job runs). #EXP-2787: its steps
+  // see the same list.
+  const changed = errors.length === 0 ? await runChangedPaths(repo, input) : null
   const plan = errors.length === 0 ? planPipeline(file as never, {
     kind: input.trigger,
     branch: input.trigger === `push` ? input.ref ?? null : null,
     base: input.base ?? null,
     tag: input.trigger === `tag` ? input.ref ?? null : null,
-    changedFiles: input.changedFiles ?? null,
+    changedFiles: changed,
     fork: input.fork === true,
   }) : null
   if (errors.length === 0 && !plan) return { started: false, reason: `not_triggered` }
@@ -307,7 +311,7 @@ async function startOneRun(repo: RepoRow, input: StartRunInput, source: Pipeline
   }
 
   // #EXP-2787: the paths this run changes, for its steps (changed-files.ts).
-  const runEnv = plan && plan.jobs.some((job) => !job.skip) ? changedFilesEnv(await runChangedPaths(repo, input)) : {}
+  const runEnv = plan && plan.jobs.some((job) => !job.skip) ? changedFilesEnv(changed) : {}
 
   const now = new Date()
   const prTitle = input.pullRequestId
@@ -405,16 +409,21 @@ async function startOneRun(repo: RepoRow, input: StartRunInput, source: Pipeline
 
 /** #EXP-2787: what a `pull_request` run (the PR against its base, at the
  *  head the forge has now) or a `merge_train` run (the train ref against the
- *  default branch) changes; null = unknown (another trigger, a failed or
- *  slow read). An explicit `changedFiles` (tests, callers that know) wins. */
+ *  default branch: every PR of the train together) changes; null = unknown
+ *  (a push or another trigger, a failed or slow read, a list GitHub may have
+ *  cut off). An explicit `changedFiles` (tests, callers that know) wins.
+ *  #EXP-2826: the planner skips by it, so a list that may be short must be
+ *  null, never a part. */
 async function runChangedPaths(repo: RepoRow, input: StartRunInput): Promise<string[] | null> {
   if (input.changedFiles) return [...input.changedFiles].sort()
   const at = forgeRepo(repo)
+  const whole = (files: ReadonlyArray<Pick<ForgeFile, `path` | `previousPath`>> | null) =>
+    files && !(repo.provider === `github` && files.length >= GITHUB_FILES_PAGE) ? changedPaths(files) : null
   if (input.trigger === `pull_request` && input.pullRequestId) {
     return readWithin(async () => {
       const [pr] = await db.select({ number: pullRequests.number }).from(pullRequests).where(eq(pullRequests.id, input.pullRequestId!)).limit(1)
       if (!pr) return null
-      return changedPaths(await (await forgeFor(at)).files(at, pr.number))
+      return whole(await (await forgeFor(at)).files(at, pr.number))
     })
   }
   if (input.trigger === `merge_train` && input.ref) {
@@ -422,12 +431,15 @@ async function runChangedPaths(repo: RepoRow, input: StartRunInput): Promise<str
       const forge = await forgeFor(at)
       const base = await forge.defaultBranch(at)
       if (!base) return null
-      const files = await forge.branchFiles(at, { base, branch: input.ref! })
-      return files ? changedPaths(files) : null
+      return whole(await forge.branchFiles(at, { base, branch: input.ref! }))
     })
   }
   return null
 }
+
+/** GitHub lists a PR's files one page of 100 (and a compare at most 300):
+ *  a list this long may be cut off. */
+const GITHUB_FILES_PAGE = 100
 
 /** A `merge_train` run of ours at `sha`, pending or green, that holds every
  *  check the push would run (a push-only job, a deploy, still runs). */
@@ -472,7 +484,12 @@ async function supersedeOlderRuns(args: { repositoryId: string; pullRequestId: s
         eq(ciRuns.trigger, `pull_request`),
         eq(ciRuns.provider, OWN_CI),
         eq(ciRuns.name, args.name),
-        eq(ciRuns.state, `pending`),
+        // #EXP-2377: a run already red still holds queued jobs (a failure
+        // rolls the run up at once): an older head's are cancelled too.
+        or(
+          eq(ciRuns.state, `pending`),
+          sql`EXISTS (SELECT 1 FROM ${ciJobs} WHERE ${ciJobs.runId} = ${ciRuns.id} AND ${ciJobs.status} <> 'completed')`
+        ),
         sql`${ciRuns.sha} <> ${args.sha}`,
         sql`${ciRuns.id} <> ${args.keep}`
       )
