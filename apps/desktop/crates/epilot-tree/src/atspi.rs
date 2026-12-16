@@ -591,7 +591,15 @@ impl AtspiBackend {
                         // A node that went while the level was read, or that
                         // its toolkit cannot answer for, is left out; the
                         // root's failing is the answer.
-                        Err(TreeError::Gone | TreeError::Toolkit(_) | TreeError::Unsupported { .. }) if parent.is_some() => continue,
+                        // It is marked on its parent as an unread child:
+                        // a reader must not take the rest for the whole.
+                        Err(TreeError::Gone | TreeError::Toolkit(_) | TreeError::Unsupported { .. }) if parent.is_some() => {
+                            if let Some(p) = parent {
+                                let node = &mut nodes[p].0;
+                                node.unread_children = Some(node.unread_children.unwrap_or(0) + 1);
+                            }
+                            continue;
+                        }
                         // An app that does not answer: left out, the rest read.
                         Err(TreeError::Timeout) if parent.is_some() => {
                             if !skipped.contains(&node_ref.app) {
@@ -794,7 +802,10 @@ impl AtspiBackend {
                 join_all(children.into_iter().map(|window| async move {
                     let (role, bits, name) = futures_util::join!(self.role_number(&window), self.state_bits(&window), self.string(&window, ACCESSIBLE, "Name"));
                     let states = states_of(&bits.unwrap_or_default());
-                    Some(WindowNode { role: top_level(role_of(role.ok()?, &states)), name: name.unwrap_or_default(), states, node: window })
+                    // A top-level whose role does not answer is kept as
+                    // Unknown: a reader judges it rather than never seeing it.
+                    let role = role.map(|r| top_level(role_of(r, &states))).unwrap_or(Role::Unknown);
+                    Some(WindowNode { role, name: name.unwrap_or_default(), states, node: window })
                 }))
                 .await
                 .into_iter()

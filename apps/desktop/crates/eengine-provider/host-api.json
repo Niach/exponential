@@ -2,7 +2,7 @@
   "$id": "https://exponential.at/schemas/provider-host-api-1.json",
   "title": "Exponential provider host API (Rhai)",
   "version": "1.0.0",
-  "description": "Everything a provider's Rhai script can call (EXP-2784; the package format is packages/eengine/fixtures/express-provider.json). The script runs in its own worker process with no file system, network, environment or clock: every effect is a host function below, and the host checks each call against the package's `ports` and the person's grants. Capabilities (a path slot, a secret handle) are typed values a script cannot make from a string. Helpers run inside the worker and need no port. A test (tests/spec.rs) fails when the functions the worker registers differ from this file.",
+  "description": "Everything a provider's Rhai script can call (EXP-2784; the package format is packages/eengine/fixtures/express-provider.json). The script runs in its own worker process with no file system, network, environment or clock: every effect is a host function below, and the host checks each call against the package's `ports` and the person's grants. Capabilities (a path slot, a secret handle, a locator) are typed values a script cannot make from a string. Helpers run inside the worker and need no port. A test (tests/spec.rs) fails when the functions the worker registers differ from this file.",
   "entry": {
     "description": "The `entry` asset defines one public fn per op of `interface`, named like the op, taking the op's params in order; helpers are `private fn`. The host calls one op per worker; the top level runs first. A `read` op returns a value of its declared `result` type (checked by the host; a mismatch is `bad_result`); an `effect` op's return value is ignored.",
     "example": "fn installedGames() {\n    let root = path_slot(\"steamRoot\");\n    let text = files_read(root, \"steamapps/libraryfolders.vdf\");\n    vdf_parse(text)\n}\n\nprivate fn helper(x) { x + 1 }"
@@ -15,7 +15,8 @@
     "PathSlot": "a capability from path_slot(); only files_* take it",
     "SecretHandle": "a capability from secret(); only a net_get query or header value takes it",
     "()": "the absent value (JSON null)",
-    "nesting": "data crossing to the host nests at most 64 deep (maps and arrays; VDF too)"
+    "nesting": "data crossing to the host nests at most 64 deep (maps and arrays; VDF too)",
+    "Locator": "a capability from locator(); only ui_* take it. A script cannot make one from a string or a map, and locator() hands out only names the package declares"
   },
   "errors": {
     "description": "A failing host function or helper throws a map #{kind, message} that try/catch can catch. Limit violations (operations, call depth, data size, wall-clock time, memory, host calls) end the worker and cannot be caught.",
@@ -55,7 +56,9 @@
       "files": "{slot: {relative path: text}}",
       "secrets": "{slot: test value}",
       "net": "[{request: {url}, response: {status, body: JSON or text}}]: the url with its whole query, compared as a set of pairs",
-      "expect": "{ok: value} (a read op) | {done: true, opened?: [url]} (an effect op) | {failure: kind, error?: a host error kind}"
+      "expect": "{ok: value} (a read op) | {done: true, opened?: [url]} (an effect op) | {failure: kind, error?: a host error kind, ui?: a ui failure code}; a GUI wrapper's test may add health: the instance's health after the call",
+      "tree": "a GUI wrapper's test only (run by epilot-wrap's runner): the app's recorded tree, an epilot-tree Node (a desktop holding the app, or the app)",
+      "pid": "a GUI wrapper's test only: the app's process in the recording (else it is recognised by its main window's name)"
     }
   },
   "functions": [
@@ -311,6 +314,293 @@
       "example": "open_url(`steam://rungameid/${appId}`);"
     },
     {
+      "name": "locator",
+      "kind": "capability",
+      "port": "ui",
+      "summary": "The typed value of a declared locator: the only way to name an element. The name is a string LITERAL checked at load (`locatorNotLiteral`, `locatorUndeclared`).",
+      "params": [
+        {
+          "name": "name",
+          "type": "string",
+          "description": "a locator of the package's `locators`, as a literal"
+        }
+      ],
+      "returns": {
+        "type": "Locator",
+        "description": "the locator"
+      },
+      "errors": [
+        {
+          "kind": "permission_denied",
+          "when": "the package declares no such locator, or the ui port is not granted"
+        },
+        {
+          "kind": "invalid_argument",
+          "when": "the locator takes {param}s: use locator(name, params)"
+        }
+      ],
+      "example": "let status = locator(\"status\");"
+    },
+    {
+      "name": "locator",
+      "kind": "capability",
+      "port": "ui",
+      "summary": "A declared locator whose name (or a `within` parent's) is a {param}, filled: exactly its params, as text.",
+      "params": [
+        {
+          "name": "name",
+          "type": "string",
+          "description": "a locator of the package's `locators`, as a literal"
+        },
+        {
+          "name": "params",
+          "type": "map",
+          "description": "#{param: text}"
+        }
+      ],
+      "returns": {
+        "type": "Locator",
+        "description": "the locator"
+      },
+      "errors": [
+        {
+          "kind": "permission_denied",
+          "when": "the package declares no such locator, or the ui port is not granted"
+        },
+        {
+          "kind": "invalid_argument",
+          "when": "other params than the locator's, or a value that is not text or an integer"
+        }
+      ],
+      "example": "let row = locator(\"rowNamed\", #{ title: \"Mail\" });"
+    },
+    {
+      "name": "ui_find",
+      "kind": "host",
+      "port": "ui",
+      "summary": "The element: #{role, name, id?, text?, value?, states} (an array of them for a `many` locator). No node reference.",
+      "params": [
+        {
+          "name": "loc",
+          "type": "Locator",
+          "description": "from locator()"
+        }
+      ],
+      "returns": {
+        "type": "map",
+        "description": "the element, or an array for `many`"
+      },
+      "errors": [
+        {
+          "kind": "permission_denied",
+          "when": "no granted ui port, or the locator is not the package's"
+        },
+        {
+          "kind": "not_bound",
+          "when": "no app is bound to the ui port"
+        }
+      ],
+      "example": "let save = ui_find(locator(\"save\"));"
+    },
+    {
+      "name": "ui_names",
+      "kind": "host",
+      "port": "ui",
+      "summary": "The names of the elements (one for a single locator).",
+      "params": [
+        {
+          "name": "loc",
+          "type": "Locator",
+          "description": "from locator()"
+        }
+      ],
+      "returns": {
+        "type": "array",
+        "description": "[string]"
+      },
+      "errors": [
+        {
+          "kind": "permission_denied",
+          "when": "no granted ui port, or the locator is not the package's"
+        },
+        {
+          "kind": "not_bound",
+          "when": "no app is bound to the ui port"
+        }
+      ],
+      "example": "let rows = ui_names(locator(\"rows\"));"
+    },
+    {
+      "name": "ui_read",
+      "kind": "host",
+      "port": "ui",
+      "summary": "The element's text, else its value, else its name. A password field is never read.",
+      "params": [
+        {
+          "name": "loc",
+          "type": "Locator",
+          "description": "from locator()"
+        }
+      ],
+      "returns": {
+        "type": "string",
+        "description": "the text"
+      },
+      "errors": [
+        {
+          "kind": "permission_denied",
+          "when": "no granted ui port, or the locator is not the package's"
+        },
+        {
+          "kind": "not_bound",
+          "when": "no app is bound to the ui port"
+        },
+        {
+          "kind": "invalid_argument",
+          "when": "a `many` locator: this reads one element"
+        },
+        {
+          "kind": "permission_denied",
+          "when": "a password field"
+        }
+      ],
+      "example": "let status = ui_read(locator(\"status\"));"
+    },
+    {
+      "name": "ui_table",
+      "kind": "host",
+      "port": "ui",
+      "summary": "The rows of a table, each a map by column header (an empty header = column<n>).",
+      "params": [
+        {
+          "name": "loc",
+          "type": "Locator",
+          "description": "from locator()"
+        }
+      ],
+      "returns": {
+        "type": "array",
+        "description": "[#{header: text}]"
+      },
+      "errors": [
+        {
+          "kind": "permission_denied",
+          "when": "no granted ui port, or the locator is not the package's"
+        },
+        {
+          "kind": "not_bound",
+          "when": "no app is bound to the ui port"
+        },
+        {
+          "kind": "invalid_argument",
+          "when": "a `many` locator: this reads one element"
+        }
+      ],
+      "example": "for row in ui_table(locator(\"entries\")) { log(\"debug\", row.Title); }"
+    },
+    {
+      "name": "ui_exists",
+      "kind": "host",
+      "port": "ui",
+      "summary": "Whether the locator resolves now (no auto-wait; still strict: ambiguous fails).",
+      "params": [
+        {
+          "name": "loc",
+          "type": "Locator",
+          "description": "from locator()"
+        }
+      ],
+      "returns": {
+        "type": "bool",
+        "description": "found or not"
+      },
+      "errors": [
+        {
+          "kind": "permission_denied",
+          "when": "no granted ui port, or the locator is not the package's"
+        },
+        {
+          "kind": "not_bound",
+          "when": "no app is bound to the ui port"
+        }
+      ],
+      "example": "if ui_exists(locator(\"banner\")) { log(\"info\", \"banner\"); }"
+    },
+    {
+      "name": "ui_wait_for",
+      "kind": "host",
+      "port": "ui",
+      "summary": "Waits until the locator resolves, at most timeout_ms and never past the call's deadline; else the call fails `timeout`.",
+      "params": [
+        {
+          "name": "loc",
+          "type": "Locator",
+          "description": "from locator()"
+        },
+        {
+          "name": "timeout_ms",
+          "type": "int",
+          "description": "milliseconds, not negative"
+        }
+      ],
+      "returns": {
+        "type": "()",
+        "description": "nothing"
+      },
+      "errors": [
+        {
+          "kind": "permission_denied",
+          "when": "no granted ui port, or the locator is not the package's"
+        },
+        {
+          "kind": "not_bound",
+          "when": "no app is bound to the ui port"
+        },
+        {
+          "kind": "invalid_argument",
+          "when": "a negative timeout"
+        }
+      ],
+      "example": "ui_wait_for(locator(\"list\"), 5000);"
+    },
+    {
+      "name": "ui_expect",
+      "kind": "host",
+      "port": "ui",
+      "summary": "Waits (auto-wait) until the element reads exactly `text`; else the call fails `mismatch` with what it read.",
+      "params": [
+        {
+          "name": "loc",
+          "type": "Locator",
+          "description": "from locator()"
+        },
+        {
+          "name": "text",
+          "type": "string",
+          "description": "the expected text"
+        }
+      ],
+      "returns": {
+        "type": "()",
+        "description": "nothing"
+      },
+      "errors": [
+        {
+          "kind": "permission_denied",
+          "when": "no granted ui port, or the locator is not the package's"
+        },
+        {
+          "kind": "not_bound",
+          "when": "no app is bound to the ui port"
+        },
+        {
+          "kind": "invalid_argument",
+          "when": "a `many` locator: this reads one element"
+        }
+      ],
+      "example": "ui_expect(locator(\"status\"), \"Ready\");"
+    },
+    {
       "name": "log",
       "kind": "host",
       "port": "log",
@@ -431,5 +721,10 @@
       ],
       "example": "let when = unix_to_datetime(1700000000);"
     }
-  ]
+  ],
+  "ui": {
+    "description": "The `ui` port of a GUI wrapper (express-provider.json `ui`; implemented by epilot-wrap over the app's accessibility tree). READ ONLY in this round: there is no action, and agents get a ui provider's read ops only until #EXP-2791 (the untrusted-text rule). Every call resolves its locator afresh in the wrapped app only: strictly (exactly one node, any number for `many`), inside its `within` parent's subtree, after the dialog guard, with auto-wait (2 s; ui_wait_for: its timeout) that ends before the call's deadline. Every string read from the app is sanitised (one line, no control, bidi or zero-width characters) and every result carries the label untrusted:<provider id>. A ui failure ENDS the call (failure kind `ui`, not catchable): a wrapper never hides drift from its caller.",
+    "failures": "express-provider.json ui.failures: not_found, ambiguous (each with the locator and up to six nodes of its role seen), unexpected_dialog, needs_login, update_available (with the dialog's name), timeout, mismatch, truncated, unavailable, protected",
+    "health": "starting, ready, needs_login, update_available, drifted (the same locator failed twice running), stopped"
+  }
 }

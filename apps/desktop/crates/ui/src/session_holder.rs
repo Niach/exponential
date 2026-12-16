@@ -147,8 +147,8 @@ pub(crate) fn publish(cx: &App) {
     }
     let Some(data_dir) = cx.try_global::<AuthContext>().map(|auth| auth.data_dir.clone()) else { return };
     let current = crate::enet_wiring::trusted(cx).map(|(account, keeper)| {
-        let names: Vec<(String, String)> = Store::try_global(cx)
-            .map(|store| store.collections().users.read(cx).iter().filter_map(|user| Some((user.id.clone(), user.name.clone()?))).collect())
+        let names: Vec<(String, String)> = crate::queries::login_rows(cx)
+            .map(|rows| rows.users.read(cx).iter().filter_map(|user| Some((user.id.clone(), user.name.clone()?))).collect())
             .unwrap_or_default();
         let name_of = |user: &str| names.iter().find(|(id, _)| id == user).map(|(_, name)| name.clone());
         let failed = FAILED.with(|f| f.borrow().clone());

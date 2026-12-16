@@ -70,9 +70,18 @@ export interface ReconciledUsage<T> extends DeviceUsageState {
   changed: boolean
 }
 
-function accountKey(agent: string, profile: DeviceAgentProfileEntry): string | null {
+/** The account a login names (agent + email). `reader` = only a signed-in
+ * login is a source of numbers; #EXP-2815:
+ * a signed-out login of the same account still TAKES them, because the
+ * weekly limits are the account's and its row keeps showing them. */
+function accountKey(
+  agent: string,
+  profile: DeviceAgentProfileEntry,
+  reader: boolean
+): string | null {
   const email = profile.email?.trim().toLowerCase()
-  if (!email || profile.signedIn !== true) return null
+  if (!email) return null
+  if (reader && profile.signedIn !== true) return null
   return `${agent}\n${email}`
 }
 
@@ -113,7 +122,7 @@ export function reconcileDeviceUsage<T extends DeviceUsageState>(
   for (const row of rows) {
     for (const [agent, account] of Object.entries(row.agentAccounts ?? {})) {
       for (const profile of account?.profiles ?? []) {
-        const key = accountKey(agent, profile)
+        const key = accountKey(agent, profile, true)
         const at = stampMs(profile.usage?.fetchedAt)
         if (!key || !profile.usage || at === null) continue
         if ((profile.usage.windows ?? []).length === 0) continue
@@ -134,7 +143,7 @@ export function reconcileDeviceUsage<T extends DeviceUsageState>(
       if (!account?.profiles) continue
       let profilesChanged = false
       const profiles = account.profiles.map((profile) => {
-        const key = accountKey(agent, profile)
+        const key = accountKey(agent, profile, false)
         const best = key ? newest.get(key) : undefined
         const own = stampMs(profile.usage?.fetchedAt)
         // A login the device deliberately collects nothing for keeps saying

@@ -712,7 +712,8 @@ struct DeviceAttentionSpecimens: View {
                         status: DevicesList.Copy.status(.needsRelogin),
                         usage: Self.usage,
                         pill: .init(label: DevicesList.Copy.signIn, icon: AppIcons.uiSignIn) {},
-                        onSignOut: {},
+                        // #EXP-2815: a login that signs in offers no Sign out.
+                        onSignOut: nil,
                         onRemove: {}
                     )
                 }

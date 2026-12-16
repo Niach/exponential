@@ -81,6 +81,23 @@ pub fn server_name(id: &str) -> String {
     out
 }
 
+/// Every running app's hub name: [`server_name`], and (#EXP-2782) for a
+/// package several teams publish the start of the server's app id after it,
+/// so each team's tools have their own names.
+pub fn server_names(apps: &[&super::EngineApp]) -> Vec<String> {
+    let names: Vec<String> = apps.iter().map(|a| server_name(&a.id)).collect();
+    apps.iter()
+        .zip(&names)
+        .map(|(app, name)| {
+            let shared = names.iter().filter(|n| *n == name).count() > 1;
+            let Some(key) = app.store_key.as_ref().filter(|_| shared) else { return name.clone() };
+            let short: String = key.chars().filter(char::is_ascii_alphanumeric).take(8).collect::<String>().to_lowercase();
+            let head: String = name.chars().take(31 - short.len()).collect();
+            format!("{}-{short}", head.trim_end_matches('-'))
+        })
+        .collect()
+}
+
 /// The exposes of a package this host lists: `records` and `action` runs,
 /// `read` and `write` access (the person's own agent holds write).
 fn listed(package: &Value) -> Vec<Value> {

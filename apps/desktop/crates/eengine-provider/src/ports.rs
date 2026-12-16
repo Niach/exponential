@@ -1,7 +1,8 @@
 //! The host ports v1 behind traits, so hosts bind real ones and tests
 //! inject fakes: [`Files`] (read-only path slots), [`Net`] (the transport),
 //! [`SecretSource`] (the secret broker of #EDE-316 once it is wired),
-//! [`Opener`] (the OS's URL handler) and [`LogSink`].
+//! [`Opener`] (the OS's URL handler), [`LogSink`], and [`Ui`] (a GUI
+//! wrapper's reads of its one app, implemented by epilot-wrap).
 
 use std::collections::BTreeMap;
 use std::path::{Component, Path, PathBuf};
@@ -416,4 +417,86 @@ pub struct NoLog;
 
 impl LogSink for NoLog {
     fn log(&self, _: &str, _: &str, _: &str) {}
+}
+
+/// The read functions of the `ui` port (host-api.json, port `ui`). READ
+/// ONLY in this round: no action exists until the action ladder.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum UiFunction {
+    Find,
+    Names,
+    Read,
+    Table,
+    Exists,
+    WaitFor,
+    Expect,
+}
+
+impl UiFunction {
+    pub const ALL: &[UiFunction] = &[UiFunction::Find, UiFunction::Names, UiFunction::Read, UiFunction::Table, UiFunction::Exists, UiFunction::WaitFor, UiFunction::Expect];
+
+    /// The host function's name (`ui_read`).
+    pub fn name(self) -> &'static str {
+        match self {
+            UiFunction::Find => "ui_find",
+            UiFunction::Names => "ui_names",
+            UiFunction::Read => "ui_read",
+            UiFunction::Table => "ui_table",
+            UiFunction::Exists => "ui_exists",
+            UiFunction::WaitFor => "ui_wait_for",
+            UiFunction::Expect => "ui_expect",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::ALL.iter().copied().find(|f| f.name() == name)
+    }
+}
+
+/// One ui call, checked by the host: the locator is one the package
+/// declares, with exactly the parameters its name (and its `within`
+/// chain) takes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UiCall {
+    pub function: UiFunction,
+    /// A declared locator's name.
+    pub locator: String,
+    /// Its `{param}` values.
+    pub params: BTreeMap<String, String>,
+    /// `ui_wait_for`'s timeout.
+    pub timeout_ms: Option<u64>,
+    /// `ui_expect`'s text.
+    pub text: Option<String>,
+}
+
+/// Why a ui call did not answer a value.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum UiError {
+    /// A host error thrown into the script (the script's mistake: a
+    /// password field read, one element's read on a `many` locator).
+    Host(HostError),
+    /// The typed failure: it ends the call (not catchable).
+    Failure(crate::error::UiFailure),
+}
+
+impl From<crate::error::UiFailure> for UiError {
+    fn from(f: crate::error::UiFailure) -> Self {
+        UiError::Failure(f)
+    }
+}
+
+/// The `ui` port: a GUI wrapper's reads of its one app (epilot-wrap's
+/// `UiPort`). `deadline` = the call's: the port answers before it (a port
+/// that does not is cut there and counted as hung).
+pub trait Ui: Send + Sync {
+    fn call(&self, call: &UiCall, deadline: std::time::Instant) -> Result<serde_json::Value, UiError>;
+}
+
+/// No ui port bound.
+pub struct NoUi;
+
+impl Ui for NoUi {
+    fn call(&self, _: &UiCall, _: std::time::Instant) -> Result<serde_json::Value, UiError> {
+        Err(UiError::Host(HostError::new(ErrorKind::NotBound, "no app is bound to the ui port")))
+    }
 }

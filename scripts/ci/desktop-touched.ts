@@ -19,7 +19,8 @@
 //   bun scripts/ci/desktop-touched.ts --plan     # print the cargo commands only
 //   (changed paths: stdin, one per line; scripts/ci/changed-files.sh)
 
-import { readFileSync } from "node:fs"
+import { mkdtempSync, readFileSync, rmSync } from "node:fs"
+import { availableParallelism, tmpdir } from "node:os"
 import { dirname, join, relative } from "node:path"
 import { fileURLToPath } from "node:url"
 
@@ -31,6 +32,33 @@ const LIB_ONLY = new Set([`coding`, `ui`, `enet-core`, `steer`])
 const EXTRA_TESTS: Record<string, string[]> = { eagent: [`dependency_gate`] }
 const SKIP_BINARIES: Record<string, string[]> = { "exponential-net-ffi": [`facade`] }
 const SKIP_TESTS = [`the_sweep_skips_a_download_in_progress_elsewhere`]
+/** Tests whose assertion is the process's own scheduling: mint's runner
+ *  already runs a job at nice 5 / SCHED_IDLE, so lowering a child's
+ *  priority changes nothing there (test.yml still runs them on GitHub's). */
+export const SHARED_RUNNER_SKIPS = [`idle_steps_run_at_sched_idle`, `spawn_lines_runs_the_child_at_background_priority`]
+
+/** The test processes' environment on the shared runner: its own
+ *  XDG_RUNTIME_DIR, and not the desktop session the runner lives in (an
+ *  eDE session's XDG_CURRENT_DESKTOP and Wayland socket made eDE's tests
+ *  and the shell's layout read mint's desktop). */
+export function testEnv(env: Record<string, string | undefined>, runtimeDir: string): Record<string, string> {
+  const out: Record<string, string> = {}
+  for (const [key, value] of Object.entries(env)) {
+    if (value === undefined || key === `XDG_CURRENT_DESKTOP` || key === `WAYLAND_DISPLAY`) continue
+    out[key] = value
+  }
+  out.XDG_RUNTIME_DIR = runtimeDir
+  return out
+}
+
+/** Test threads per crate: half the machine (the runner shares it with
+ *  every session; timing tests starved at a thread per core), at least 2;
+ *  EXP_CI_TEST_THREADS overrides. */
+export function testThreads(env: Record<string, string | undefined>, cores: number): number {
+  const set = Number(env.EXP_CI_TEST_THREADS)
+  if (Number.isInteger(set) && set > 0) return set
+  return Math.max(2, Math.floor(cores / 2))
+}
 
 export interface StepSpec {
   packages: string[]
@@ -182,14 +210,14 @@ export function select(changed: string[], crates: Crate[], stepPackages: string[
 }
 
 /** The cargo test invocations for a selection (the step's filter, mapped). */
-export function commands(selected: string[], step: StepSpec, crates: Crate[]): string[][] {
+export function commands(selected: string[], step: StepSpec, crates: Crate[], threads?: number): string[][] {
   if (step.filter !== NEXTEST_FILTER) {
     throw new Error(`test.yml's "${STEP}" filter changed; update NEXTEST_FILTER and its mapping in scripts/ci/desktop-touched.ts:\n  ${step.filter}`)
   }
   const crate = (name: string) => crates.find((c) => c.name === name)
   const featuresFor = (names: string[]) => step.features.filter((f) => names.includes(f.split(`/`)[0]!))
   const base = [`cargo`, `test`, `--locked`, `--no-fail-fast`]
-  const tail = SKIP_TESTS.length > 0 ? [`--`, ...SKIP_TESTS.flatMap((t) => [`--skip`, t])] : []
+  const tail = [`--`, ...[...SKIP_TESTS, ...SHARED_RUNNER_SKIPS].flatMap((t) => [`--skip`, t]), ...(threads ? [`--test-threads=${threads}`] : [])]
   const out: string[][] = []
   const invocation = (names: string[], targets: string[]) => {
     if (names.length === 0) return
@@ -238,19 +266,22 @@ async function main() {
     console.log(`nothing to test`)
     return
   }
-  const runs = commands(selection.packages, step, crates)
+  const runs = commands(selection.packages, step, crates, testThreads(process.env, availableParallelism()))
   for (const argv of runs) console.log(`$ ${argv.join(` `)}`)
   if (planOnly) return
   let failed = 0
+  const runtimeDir = mkdtempSync(join(tmpdir(), `exp-ci-runtime-`))
+  const env = testEnv(process.env, runtimeDir)
   for (const argv of runs) {
     console.log(`::group::${argv.slice(0, 8).join(` `)}…`)
-    const r = Bun.spawnSync(argv, { cwd: desktop, stdout: `inherit`, stderr: `inherit` })
+    const r = Bun.spawnSync(argv, { cwd: desktop, env, stdout: `inherit`, stderr: `inherit` })
     console.log(`::endgroup::`)
     if (r.exitCode !== 0) {
       failed++
       console.log(`##[error]failed (exit ${r.exitCode}): ${argv.join(` `)}`)
     }
   }
+  rmSync(runtimeDir, { recursive: true, force: true })
   if (failed > 0) process.exit(1)
 }
 

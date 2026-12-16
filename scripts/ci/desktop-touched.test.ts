@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
-import { commands, NEXTEST_FILTER, readStep, select, type Crate } from "./desktop-touched"
+import { commands, NEXTEST_FILTER, readStep, select, SHARED_RUNNER_SKIPS, testEnv, testThreads, type Crate } from "./desktop-touched"
 
 const crate = (name: string, pathDeps: string[] = [], extra: Partial<Crate> = {}): Crate => ({
   name,
@@ -52,13 +52,23 @@ describe(`#EXP-2787 desktop-touched: the step's crates a change touches`, () => 
 
   it(`maps the step's filter: lib-only crates, eagent's gate, net-ffi without facade, the flaky test skipped`, () => {
     const step = { packages: STEP, features: [`eagent/local-model`, `ecode/github`], filter: NEXTEST_FILTER }
-    expect(commands([`api`, `coding`, `eagent`, `exponential-net-ffi`], step, CRATES).map((c) => c.join(` `))).toEqual([
-      `cargo test --locked --no-fail-fast -p api --lib --bins --tests -- --skip the_sweep_skips_a_download_in_progress_elsewhere`,
-      `cargo test --locked --no-fail-fast -p coding --lib -- --skip the_sweep_skips_a_download_in_progress_elsewhere`,
-      `cargo test --locked --no-fail-fast -p eagent --features eagent/local-model --lib --test dependency_gate -- --skip the_sweep_skips_a_download_in_progress_elsewhere`,
-      `cargo test --locked --no-fail-fast -p exponential-net-ffi --lib --bin uniffi-bindgen --test seal -- --skip the_sweep_skips_a_download_in_progress_elsewhere`,
+    expect(commands([`api`, `coding`, `eagent`, `exponential-net-ffi`], step, CRATES, 4).map((c) => c.join(` `))).toEqual([
+      `cargo test --locked --no-fail-fast -p api --lib --bins --tests -- --skip the_sweep_skips_a_download_in_progress_elsewhere --skip idle_steps_run_at_sched_idle --skip spawn_lines_runs_the_child_at_background_priority --test-threads=4`,
+      `cargo test --locked --no-fail-fast -p coding --lib -- --skip the_sweep_skips_a_download_in_progress_elsewhere --skip idle_steps_run_at_sched_idle --skip spawn_lines_runs_the_child_at_background_priority --test-threads=4`,
+      `cargo test --locked --no-fail-fast -p eagent --features eagent/local-model --lib --test dependency_gate -- --skip the_sweep_skips_a_download_in_progress_elsewhere --skip idle_steps_run_at_sched_idle --skip spawn_lines_runs_the_child_at_background_priority --test-threads=4`,
+      `cargo test --locked --no-fail-fast -p exponential-net-ffi --lib --bin uniffi-bindgen --test seal -- --skip the_sweep_skips_a_download_in_progress_elsewhere --skip idle_steps_run_at_sched_idle --skip spawn_lines_runs_the_child_at_background_priority --test-threads=4`,
     ])
     expect(() => commands([`api`], { ...step, filter: `kind(lib)` }, CRATES)).toThrow(/filter changed/)
+  })
+
+  it(`#EXP-2787: on the shared runner the tests see neither its desktop session nor its runtime dir, and half its cores`, () => {
+    const env = testEnv({ HOME: `/home/ci`, XDG_CURRENT_DESKTOP: `Exponential`, WAYLAND_DISPLAY: `wayland-1`, XDG_RUNTIME_DIR: `/run/user/1000`, PATH: `/bin` }, `/tmp/exp-ci-runtime-x`)
+    expect(env).toEqual({ HOME: `/home/ci`, PATH: `/bin`, XDG_RUNTIME_DIR: `/tmp/exp-ci-runtime-x` })
+    expect(testThreads({}, 16)).toBe(8)
+    expect(testThreads({}, 2)).toBe(2)
+    expect(testThreads({ EXP_CI_TEST_THREADS: `3` }, 16)).toBe(3)
+    expect(testThreads({ EXP_CI_TEST_THREADS: `zero` }, 16)).toBe(8)
+    expect(SHARED_RUNNER_SKIPS).toEqual([`idle_steps_run_at_sched_idle`, `spawn_lines_runs_the_child_at_background_priority`])
   })
 
   it(`test.yml's step still has the filter this script maps`, () => {

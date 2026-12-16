@@ -982,8 +982,9 @@ pub(crate) fn health_badge(
 ///   `coding::agent_usage`), so this is a beat or two, not a resting state;
 /// * `Unmonitored` — the machine deliberately collects nothing for it (past
 ///   its own probe cap);
-/// * `None` — nothing to report at all: the login is signed out, and its chip
-///   offers a sign-in instead.
+/// * `None` — nothing to report at all: the login needs a sign-in and holds
+///   no numbers, and its chip offers a sign-in instead. `signed_in` is
+///   [`needs_sign_in`]'s negation at every call site.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum UsageState {
     Ready,
@@ -1000,8 +1001,11 @@ pub(crate) fn usage_state(
     unmonitored: bool,
     usage: Option<&AgentUsage>,
 ) -> UsageState {
+    let windows = usage.is_some_and(|usage| !usage.windows.is_empty());
+    // #EXP-2815: a login that needs a sign-in keeps the account's numbers it
+    // still holds (the limits are the account's, not this credential's).
     if !signed_in {
-        return UsageState::None;
+        return if windows { UsageState::Ready } else { UsageState::None };
     }
     if unmonitored {
         return UsageState::Unmonitored;
@@ -1078,18 +1082,28 @@ impl ChipAction {
 ///   on an existing login that does NOT sign in (the sign-in is the browser
 ///   login; persisting is an option on top of it) — `long_lived` is
 ///   `Some(holds a token)` for a claude login, else `None`;
-/// * EXP-1137, sign out: signed in — the row stays;
+/// * EXP-1137, sign out: a working login — the row stays (#EXP-2815: never
+///   beside a sign-in: an expired login has nothing left to sign out of);
 /// * remove: always (EXP-944: signed out or not — a dead login is the one
 ///   people most want gone).
 ///
 /// The caller asks only on an actionable device (mine, and this install or
 /// online); elsewhere the login is a STATEMENT, not a control.
+/// #EXP-2815 — a login with no working credential here: signed out, or one
+/// the device judged `signed_out` / `needs_relogin`. An older device reports
+/// an expired claude login as `signed_in: true` beside `health: signed_out`;
+/// the health wins. ×4 (web `accountNeedsSignIn`, iOS/Android `chipSignsIn`).
+pub(crate) fn needs_sign_in(signed_in: bool, health: coding::agent_accounts::Health) -> bool {
+    use coding::agent_accounts::Health;
+    !signed_in || matches!(health, Health::SignedOut | Health::NeedsRelogin)
+}
+
 pub(crate) fn chip_actions(
     signed_in: bool,
     health: coding::agent_accounts::Health,
     long_lived: Option<bool>,
 ) -> Vec<ChipAction> {
-    let signs_in = !signed_in || health == coding::agent_accounts::Health::NeedsRelogin;
+    let signs_in = needs_sign_in(signed_in, health);
     let mut out = Vec::new();
     if signs_in {
         out.push(ChipAction::SignIn);
@@ -1097,7 +1111,7 @@ pub(crate) fn chip_actions(
     if let Some(renew) = long_lived.filter(|_| !signs_in) {
         out.push(ChipAction::Persist { renew });
     }
-    if signed_in {
+    if !signs_in {
         out.push(ChipAction::SignOut);
     }
     out.push(ChipAction::Remove);
@@ -1155,7 +1169,7 @@ fn attention_bucket(
     health: coding::agent_accounts::Health,
     usage: Option<&AgentUsage>,
 ) -> u8 {
-    if !signed_in || health == coding::agent_accounts::Health::NeedsRelogin {
+    if needs_sign_in(signed_in, health) {
         0
     } else if peak_percent(usage) >= DANGER_PERCENT {
         1
@@ -1981,6 +1995,9 @@ mod tests {
         assert_eq!(usage_state(true, false, Some(&empty)), UsageState::Checking);
         assert_eq!(usage_state(true, true, Some(&fresh)), UsageState::Unmonitored);
         assert_eq!(usage_state(false, false, None), UsageState::None);
+        // #EXP-2815: a signed-out login keeps the account's numbers.
+        assert_eq!(usage_state(false, false, Some(&fresh)), UsageState::Ready);
+        assert_eq!(usage_state(false, false, Some(&empty)), UsageState::None);
 
         assert_eq!(usage_caption(UsageState::Ready, Some("as of 2 minutes ago")), None);
         assert_eq!(
@@ -2011,11 +2028,19 @@ mod tests {
         );
         // Healthy: sign out and remove (EXP-1158: no entry picks a start's login).
         assert_eq!(chip_actions(true, Health::Ok, None), vec![ChipAction::SignOut, ChipAction::Remove]);
-        // A revoked credential still signs out: that is how it leaves.
+        // #EXP-2815: an expired credential signs in, never out.
         assert_eq!(
             chip_actions(true, Health::NeedsRelogin, None),
-            vec![ChipAction::SignIn, ChipAction::SignOut, ChipAction::Remove]
+            vec![ChipAction::SignIn, ChipAction::Remove]
         );
+        // #EXP-2815: an older device's contradicting pair (signed in beside
+        // `signed_out`) reads as signed out: Sign in, no Persist, no Sign out.
+        assert_eq!(
+            chip_actions(true, Health::SignedOut, Some(false)),
+            vec![ChipAction::SignIn, ChipAction::Remove]
+        );
+        assert!(needs_sign_in(true, Health::SignedOut));
+        assert!(!needs_sign_in(true, Health::Unknown));
         // EXP-1626: a claude login that signs in signs in (the browser
         // login); one that does not offers Persist login, or its renewal
         // once it holds a token.
@@ -2025,7 +2050,7 @@ mod tests {
         );
         assert_eq!(
             chip_actions(true, Health::NeedsRelogin, Some(true)),
-            vec![ChipAction::SignIn, ChipAction::SignOut, ChipAction::Remove]
+            vec![ChipAction::SignIn, ChipAction::Remove]
         );
         assert_eq!(
             chip_actions(true, Health::Ok, Some(false)),
