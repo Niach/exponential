@@ -788,10 +788,10 @@ impl VoiceCall {
             return;
         }
         if let Some(over) = self.here.take() {
-            epilot::voice_call_ended(&over);
+            crate::screen_voice::call_ended(&over);
         }
         if let Some(began) = now.as_deref() {
-            epilot::voice_call_began(began);
+            crate::screen_voice::call_began(began);
         }
         self.here = now;
     }
@@ -1371,7 +1371,7 @@ impl VoiceCall {
             // #EXP-2818: an utterance of this microphone's own call: its
             // voice conversation (`epilot::voice_said`).
             if self.here.as_deref() == Some(session.as_str()) {
-                epilot::voice_said(&session);
+                crate::screen_voice::said(&session);
             }
             let text = match &outgoing.target {
                 etalk::voice::UtteranceTarget::Session { text, .. } | etalk::voice::UtteranceTarget::Agent { text, .. } => text.clone(),
@@ -2601,8 +2601,10 @@ mod tests {
     /// another desktop's) is never told, whatever it says.
     #[gpui::test]
     async fn only_a_call_on_this_devices_microphone_is_told_to_the_screen(cx: &mut gpui::TestAppContext) {
+        use crate::screen_voice::told;
         let rig = Rig::install(settings(), cx);
         rig.with_call_session("call-screen");
+        told();
         let (caller, _link) = rig.incoming_call();
         cx.update(|cx| on_ring("c-9".into(), AGENT.into(), None, cx));
         cx.run_until_parked();
@@ -2613,23 +2615,19 @@ mod tests {
         cx.executor().advance_clock(Duration::from_millis(VOICE_CALL.call_session.opening_wait_ms));
         cx.run_until_parked();
         rig.worker(etalk::Event::Said { id: id.clone(), text: "what is on my screen".into() }, cx);
-        assert!(!epilot::voice_call_here("call-screen"), "a streamed call is not this desk's");
-        assert_eq!(epilot::voice_conversation("call-screen"), None);
         caller.send(CallLinkEvent::Ended { reason: None }).unwrap();
         cx.run_until_parked();
+        assert_eq!(told(), ["over"], "a streamed call only takes the microphone: nothing of it is told");
 
         let id = rung(cx);
         cx.run_until_parked();
         answered(&rig, &id, cx);
         cx.executor().advance_clock(Duration::from_millis(VOICE_CALL.call_session.opening_wait_ms));
         cx.run_until_parked();
-        assert!(epilot::voice_call_here("call-screen"), "this microphone's own call");
         rig.worker(etalk::Event::Said { id: id.clone(), text: "what is on my screen".into() }, cx);
-        assert!(epilot::voice_conversation("call-screen").is_some(), "its utterance is the call's voice conversation");
         cx.update(|cx| end(cx));
         cx.run_until_parked();
-        assert!(!epilot::voice_call_here("call-screen"), "the hang-up");
-        assert_eq!(epilot::voice_conversation("call-screen"), None);
+        assert_eq!(told(), ["over", "call call-screen", "said call-screen", "call over call-screen"], "this microphone's own call: began, its utterance, the hang-up");
     }
 
     /// #EXP-1981: a call that ends while its session is still asked: the
