@@ -25,8 +25,8 @@ export interface ChangelogEntry {
 // Newest first.
 export const CHANGELOG: ChangelogEntry[] = [
   {
-    id: `2026-12-15-ede-ctrl-alt-delete`,
-    date: `2026-12-15`,
+    id: `2026-12-16-ede-ctrl-alt-delete`,
+    date: `2026-12-16`,
     title: `Exponential Desktop: Ctrl+Alt+Delete for its own prompts`,
     summary: `Exponential Desktop's consent, screen-share, secret and password prompts answer only after you press Ctrl+Alt+Delete; then read the line at the top of the screen.`,
     body: `- **Ctrl+Alt+Delete**: a consent, screen-share, secret or password prompt of Exponential Desktop takes your answer only after you press Ctrl+Alt+Delete. No app ever receives that key.
