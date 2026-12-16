@@ -128,6 +128,15 @@ pub fn ticket() -> Ticket {
     Ticket(STOPS.load(Ordering::Acquire))
 }
 
+/// #EXP-2827: while held, a start waits (the update's notice says why macOS
+/// is about to ask before anything asks); a stop meanwhile cancels it.
+static HELD: AtomicBool = AtomicBool::new(false);
+
+/// Hold every start until released (the app, around its update notice).
+pub fn hold_starts(on: bool) {
+    HELD.store(on, Ordering::SeqCst);
+}
+
 /// Start capturing into `data_dir/screen` (frames) + `data_dir/screen.sqlite`
 /// (index); a no-op while running. `Err` = this machine cannot capture.
 pub fn start(data_dir: PathBuf) -> Result<(), String> {
@@ -138,6 +147,12 @@ pub fn start(data_dir: PathBuf) -> Result<(), String> {
 /// ([`CANCELLED`]); one that comes while the capturer opens (the portal's
 /// dialog) does not wait for it: the capturer, once open, is closed at once.
 pub fn start_with(data_dir: PathBuf, ticket: Ticket) -> Result<(), String> {
+    while HELD.load(Ordering::SeqCst) {
+        if STOPS.load(Ordering::Acquire) != ticket.0 {
+            return Err(CANCELLED.to_string());
+        }
+        std::thread::sleep(std::time::Duration::from_millis(500));
+    }
     let state_dir = data_dir.clone();
     start_inner(data_dir, ticket, move || capture::open(&state_dir), Box::new(epilot::visible::screen_look), Box::new(epilot::visible::display_epoch))
 }

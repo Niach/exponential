@@ -132,8 +132,11 @@ ok "stand-in DMGs ready for the updater test"
 # stored row accepts old builds (reset and ask again), whatever any marker says.
 clang -O2 -o disclaim_run "$REPO/apps/desktop/scripts/tcc-epoch-proof/disclaim_run.c"
 mkdir -p canary canaried canaried2
-MACOS_SIGN_TIMESTAMP=none "$REPO/.github/actions/macos-app/bundle.sh" --binary standin --app-name ExpTccCanary \
-  --bundle-id "$BUNDLE_ID" --executable exp-tcc-canary --plist old.plist --out-dir canary --version 0.15.0 \
+# The release's own canary source and plist (assets/packaging/tcc-canary).
+swiftc -O "$REPO/apps/desktop/assets/packaging/tcc-canary/main.swift" -o canary-exe
+MACOS_SIGN_TIMESTAMP=none "$REPO/.github/actions/macos-app/bundle.sh" --binary canary-exe --app-name ExpTccCanary \
+  --bundle-id "$BUNDLE_ID" --executable exp-tcc-canary --plist "$REPO/apps/desktop/assets/packaging/tcc-canary/Info.plist" \
+  --out-dir canary --version 0.15.0 --lsuielement true \
   --identity "$IDENTITY" --requirement "$OLD_DR" >/dev/null
 CANARY_APP="$WORK/canary/ExpTccCanary.app"
 codesign -d -r- "$CANARY_APP" 2>&1 | grep -q ExpTccEpoch && fail "the canary carries the epoch"
@@ -149,7 +152,7 @@ codesign --verify --strict "$OUTER" && ok "the outer app verifies strictly with 
 codesign --verify --strict -R new.req "$OUTER" && ok "the outer app still meets the new requirement" || fail "outer requirement"
 codesign --verify --strict -R new.req "$NESTED" 2>/dev/null && fail "the nested canary meets the new requirement" || ok "the nested canary fails the new requirement"
 codesign --verify --strict -R old.req "$NESTED" && ok "the nested canary meets the old requirement" || fail "canary old requirement"
-canary() { "$WORK/disclaim_run" "$NESTED/Contents/MacOS/exp-tcc-canary"; }
+canary() { "$WORK/disclaim_run" "$NESTED/Contents/MacOS/exp-tcc-canary" </dev/null; }
 
 # The canary's readings, the threat shapes and the cache question are
 # canary_probe.sh's (rows only, nothing asserted there).

@@ -196,12 +196,29 @@ fn show_notice_once(cx: &mut App) {
     let shown = handle.update(cx, |_, window, cx| {
         let spec = crate::native_dialog::AlertSpec::new(title, body, ok)
             .without_cancel()
-            .on_closed(|_| NOTICE_DUE.store(false, std::sync::atomic::Ordering::SeqCst));
+            .on_closed(|_| {
+                coding::tcc_epoch::notice_dismissed();
+                coding::screen::hold_starts(false);
+                NOTICE_DUE.store(false, std::sync::atomic::Ordering::SeqCst);
+            });
         crate::native_dialog::open_alert(window, cx, spec);
     });
     if shown.is_ok() {
         NOTICE_SHOWN.store(true, Ordering::SeqCst);
         log::info!("[computer] the update's permission notice is shown");
+    }
+}
+
+/// #EXP-2827: ask the permission canary once more right before the OS is
+/// asked for either permission (a grant re-seeded since the start resets
+/// first; at most one reset per start), then ask.
+pub(crate) fn prepare_after_epoch_check() {
+    let spawned = std::thread::Builder::new().name("exp-permission-check".to_string()).spawn(|| {
+        coding::tcc_epoch::check();
+        coding::computer::prepare_in_background();
+    });
+    if spawned.is_err() {
+        coding::computer::prepare_in_background();
     }
 }
 
@@ -440,7 +457,7 @@ pub(crate) fn init(cx: &mut App) {
             }
             let on = coding::computer_switch::effective(asked);
             if on && !switch_on {
-                coding::computer::prepare_in_background();
+                prepare_after_epoch_check();
             } else if !on && switch_on {
                 cx.background_executor().spawn(async { coding::computer::shutdown() }).detach();
             }

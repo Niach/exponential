@@ -62,10 +62,9 @@ codesign -d -r- "$WORK/old/Exponential.app" 2>&1 | sed -n 's/^designated => //p'
 # (a) 0.14.x granted, the candidate started: it resets once, the old grant is gone.
 grant kTCCServiceScreenCapture "$WORK/old.req"; grant kTCCServiceAccessibility "$WORK/old.req"
 echo "old with its grant: $(ask "$WORK/old/Exponential.app")"
-rm -f "$HOME/Library/Application Support/Exponential/tcc-epoch-$BUNDLE_ID"
 echo "candidate, first start: $(ask "$APP")"
 [ "$(rows)" = 0 ] && ok "(a) the candidate's first start reset both grants" || fail "(a) grants left after the first start"
-grep -rq 'permissions reset for epoch 2' "$HOME/Library/Application Support/at.exponential/logs" 2>/dev/null \
+grep -rq 'permissions reset: the stored grant accepted older builds' "$HOME/Library/Application Support/at.exponential/logs" 2>/dev/null \
   && ok "(a) one log line says so" || echo "note: the reset's log line was not found under at.exponential/logs"
 grant kTCCServiceScreenCapture "$WORK/new.req"; grant kTCCServiceAccessibility "$WORK/new.req"
 ask "$APP" >/dev/null
@@ -77,6 +76,24 @@ ask "$APP" | grep -q 'accessibility=true screen=true' && ok "(b) the candidate i
 for old in elsewhere older; do
   ask "$WORK/$old/Exponential.app" | grep -q 'accessibility=false screen=false' && ok "(b) $old is refused" || fail "(b) $old is granted"
 done
+
+# The canary under our Developer ID: copied out of the candidate, started
+# disclaimed, under a row of the OLD requirement (accepted) and of the NEW one
+# (refused).
+clang -O2 -o "$WORK/disclaim_run" "$REPO/apps/desktop/scripts/tcc-epoch-proof/disclaim_run.c"
+CANARY_COPY="$(mktemp -d)/ExpTccCanary.app"
+ditto "$APP/Contents/Helpers/ExpTccCanary.app" "$CANARY_COPY"
+codesign -d --entitlements - --xml "$CANARY_COPY" 2>/dev/null | grep -q . && fail "the canary carries entitlements" || ok "the canary carries no entitlements"
+codesign --verify --strict -R "$WORK/old.req" "$CANARY_COPY" && ok "the canary meets the older requirement" || fail "the canary fails the older requirement"
+canary_reads() { "$WORK/disclaim_run" "$CANARY_COPY/Contents/MacOS/exp-tcc-canary" </dev/null | tail -1; }
+grant kTCCServiceScreenCapture "$WORK/old.req"; grant kTCCServiceAccessibility "$WORK/old.req"
+sudo killall tccd 2>/dev/null || true; killall tccd 2>/dev/null || true; sleep 3
+echo "canary, old row: $(canary_reads)"
+canary_reads | grep -q 'accessibility=true screen=true' && ok "the canary reads an old row as accepted" || fail "the canary misread an old row"
+grant kTCCServiceScreenCapture "$WORK/new.req"; grant kTCCServiceAccessibility "$WORK/new.req"
+sudo killall tccd 2>/dev/null || true; killall tccd 2>/dev/null || true; sleep 3
+echo "canary, new row: $(canary_reads)"
+canary_reads | grep -q 'accessibility=false screen=false' && ok "the canary reads a new row as refused" || fail "the canary misread a new row"
 
 # (c) the updater: OLD_VERSION → candidate, candidate → candidate2 (cargo
 # test in the workflow's next step reads these).

@@ -119,7 +119,7 @@ jobs:
   tcc-epoch-stand-ins:
     if: github.event_name == 'workflow_dispatch'
     runs-on: macos-26
-    timeout-minutes: 45
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/rust-toolchain
@@ -138,6 +138,17 @@ jobs:
         env:
           EXP_DISPOSABLE_MAC: "1"
         run: apps/desktop/scripts/tcc-epoch-proof/canary_probe.sh "$RUNNER_TEMP/tcc"
+      - name: the app's own canary code against the stored rows
+        env:
+          EXP_DISPOSABLE_MAC: "1"
+        run: |
+          set -euo pipefail
+          w="$RUNNER_TEMP/tcc"
+          export EXP_TCC_OUTER="$w/canaried/Exponential.app"
+          apps/desktop/scripts/tcc-epoch-proof/set_rows.sh "$w" old
+          EXP_TCC_EXPECT=accepted cargo test --locked --manifest-path apps/desktop/Cargo.toml -p coding --lib the_canary_reads_the_stored_row -- --nocapture
+          apps/desktop/scripts/tcc-epoch-proof/set_rows.sh "$w" new
+          EXP_TCC_EXPECT=refused cargo test --locked --manifest-path apps/desktop/Cargo.toml -p coding --lib the_canary_reads_the_stored_row -- --nocapture
       - name: tccd's lines
         if: always()
         uses: actions/upload-artifact@v4

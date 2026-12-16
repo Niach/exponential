@@ -54,6 +54,21 @@ inputs:
   volume-name:
     description: The .dmg volume name (default the app name).
     default: ""
+  helper-binary:
+    description: "Optional: an executable for ONE nested helper app (Contents/Helpers/<helper-name>.app), same bundle id, signed first with `helper-requirement` and NO entitlements. Empty → none (unchanged behaviour)."
+    default: ""
+  helper-name:
+    description: The helper app's name (and executable name, lowercased by the caller).
+    default: ""
+  helper-executable:
+    description: The helper's executable name.
+    default: ""
+  helper-plist:
+    description: The helper's Info.plist template.
+    default: ""
+  helper-requirement:
+    description: "Signed builds only: the helper's explicit designated requirement, as data."
+    default: ""
   designated-requirement:
     description: "Signed builds only: the app's explicit designated requirement (codesign -r), as data. Empty → codesign's default (unchanged behaviour)."
     default: ""
@@ -153,6 +168,11 @@ runs:
         OUT_DIR: ${{ inputs.output-dir }}
         IDENTITY: ${{ steps.cert.outputs.identity }}
         DESIGNATED_REQUIREMENT: ${{ inputs.designated-requirement }}
+        HELPER_BINARY: ${{ inputs.helper-binary }}
+        HELPER_NAME: ${{ inputs.helper-name }}
+        HELPER_EXECUTABLE: ${{ inputs.helper-executable }}
+        HELPER_PLIST: ${{ inputs.helper-plist }}
+        HELPER_REQUIREMENT: ${{ inputs.helper-requirement }}
       run: |
         set -euo pipefail
         args=(--app-name "$APP_NAME" --bundle-id "$BUNDLE_ID" --executable "$EXECUTABLE"
@@ -166,6 +186,18 @@ runs:
         # #EXP-2827: only for a signed build, and only when given.
         if [ -n "$IDENTITY" ] && [ -n "$DESIGNATED_REQUIREMENT" ]; then
           args+=(--requirement "$DESIGNATED_REQUIREMENT")
+        fi
+        # #EXP-2827: the nested helper, built and signed FIRST (no entitlements).
+        if [ -n "$HELPER_BINARY" ]; then
+          hargs=(--binary "$HELPER_BINARY" --app-name "$HELPER_NAME" --bundle-id "$BUNDLE_ID" --executable "$HELPER_EXECUTABLE"
+                 --plist "$HELPER_PLIST" --out-dir "$RUNNER_TEMP/macos-app-helper" --version "$APP_VERSION" --build "$APP_BUILD"
+                 --lsuielement true --identity "$IDENTITY")
+          if [ -n "$IDENTITY" ] && [ -n "$HELPER_REQUIREMENT" ]; then
+            hargs+=(--requirement "$HELPER_REQUIREMENT")
+          fi
+          mkdir -p "$RUNNER_TEMP/macos-app-helper"
+          helper="$("$GITHUB_ACTION_PATH/bundle.sh" "${hargs[@]}")"
+          args+=(--helper "$helper")
         fi
         app="$("$GITHUB_ACTION_PATH/bundle.sh" "${args[@]}")"
         echo "app=$app" >> "$GITHUB_OUTPUT"

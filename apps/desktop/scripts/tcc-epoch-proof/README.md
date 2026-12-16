@@ -2,13 +2,27 @@
 
 macOS keeps Screen Recording and Accessibility for an app's designated requirement. Until now ours named no version, so every older signed Exponential met it and kept the permissions Danny gave the app. From epoch 2, a Developer ID build is signed with today's requirement plus `info [ExpTccEpoch] = "2"` (`Info.plist`, `build-macos-app.sh`, the `designated-requirement` input of `.github/actions/macos-app`). No older build has that key. Staging gets the same, under its own bundle id.
 
-On its first start, the app resets its own two grants once per epoch (`tccutil reset ScreenCapture|Accessibility <own id>`, `app::macos_integration`). It logs one line, "permissions reset for epoch 2", and keeps the epoch in `~/Library/Application Support/Exponential/tcc-epoch-<id>`. The ordinary permission flow then asks again, so macOS stores the new requirement. Order of the first start in the combined release:
-1. the epoch reset;
-1. one notice that says why (`computer-use-banner.json` `updateNotice`; nothing asks until it is dismissed);
-2. the permission flow;
-3. the Computer use password question (#EXP-2805: the switch reads off until confirmed).
+Whether the stored grant still accepts OLDER builds is asked of the **canary** (`assets/packaging/tcc-canary`, `coding::tcc_epoch`): `Contents/Helpers/ExpTccCanary.app`. It has the app's own bundle id and signature but no epoch, so it meets only the older requirement. It is signed with that requirement, the hardened runtime and NO entitlements, so nothing can be loaded into it. It reads `AXIsProcessTrusted` and `CGPreflightScreenCaptureAccess`, prints them, waits for its stdin to close and exits. No argument or environment changes that.
 
-The CLI daemon, helper modes and test instances (`EXP_DATA_DIR`) never reset.
+The app does the following at its GUI start, and again right before it asks the OS for either permission:
+1. copies the canary OUT of its bundle into a fresh private folder (`mkdtemp`). Nested, macOS judges Screen Recording by the enclosing app; copied out, by the canary itself (run 49725160094);
+2. checks the copy's signature against the older requirement;
+3. starts it with its responsibility disclaimed;
+4. checks the RUNNING process's signature by pid;
+5. reads the line;
+6. deletes the folder.
+
+Either permission granted, or no clear answer, means the stored grant accepts older builds. The app then resets its own two grants (`tccutil reset ScreenCapture|Accessibility <own id>`), at most once per start, and logs one line ("permissions reset: the stored grant accepted older builds"). No marker decides it.
+
+Order of the first start in the combined release:
+1. the reset;
+2. ONE notice that says why (`computer-use-banner.json` `updateNotice`). It is shown only if the app held either permission before the reset or Computer use is on, and kept until dismissed, across a quit. Nothing asks (screen memory's capture included) until it is dismissed;
+3. the permission flow;
+4. the Computer use password question (#EXP-2805: the switch reads off until confirmed).
+
+The CLI daemon, helper modes, test instances (`EXP_DATA_DIR`) and builds without an epoch never reset.
+
+**Why the nested canary may hold Screen Recording.** Nested inside an epoch-2 app, the canary reads Screen Recording as granted under a new grant (shape (a) in run 49725160094). That is harmless: it can do nothing but read two booleans, and with the hardened runtime and no entitlements no code can be loaded into it. The stand-in job asserts that it carries no entitlements and has the runtime flag.
 
 ## The updater accepts it
 
@@ -42,8 +56,10 @@ It installs by `hdiutil attach -readonly` and `rsync -a --delete` of the `.app` 
 
 ## Limits
 
+- **An older copy that was already running when you updated keeps its access until it quits.** Log out or restart your Mac once after the update to be sure. In run 49725160094, a running old copy kept both readings after its grant was rewritten, through every daemon restart tried; freshly started copies were refused at once.
+- **A program that keeps re-seeding an old grant** gets the person asked again at each start: a nuisance, not a way in.
+
 - **An old build can still make macOS ask for "Exponential" again.** That needs the person's click. If macOS asks again for Exponential and you didn't just update, say no.
-- **A program that deletes the epoch marker** makes every start drop the two grants and ask again: a nuisance, not a way in. Whether a stored grant already carries the new requirement can't be read without Full Disk Access, so the reset is once per epoch.
 
 ## Release-candidate checks
 

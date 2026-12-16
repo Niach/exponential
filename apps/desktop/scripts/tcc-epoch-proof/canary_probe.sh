@@ -27,7 +27,7 @@ as_row() { # <new|old> → rows for both services, tccd fresh
   local hex="$HEX"; [ "$1" = old ] && hex="$OLDHEX"
   grant_hex kTCCServiceScreenCapture "$hex"; grant_hex kTCCServiceAccessibility "$hex"; fresh
 }
-run() { "$WORK/disclaim_run" "$1" 2>&1 | tail -1; }   # an executable, disclaimed
+run() { "$WORK/disclaim_run" "$1" </dev/null 2>&1 | tail -1; }   # an executable, disclaimed
 
 # The shapes (built once).
 CANARY_NESTED="$WORK/canaried/Exponential.app/Contents/Helpers/ExpTccCanary.app"
@@ -84,8 +84,27 @@ step "the system tccd restart" "sudo killall tccd"
 step "replayd restart" "sudo killall replayd"
 kill "$LOOP_PID" 2>/dev/null
 
+# The canary carries NO entitlements and the hardened runtime.
+ENTS="$(codesign -d --entitlements - --xml "$CANARY_NESTED" 2>/dev/null | tr -d '\n')"
+FLAGS="$(codesign -dv "$CANARY_NESTED" 2>&1 | sed -n 's/.*flags=\(0x[0-9a-f]*\)(\([a-z,-]*\)).*/\1 \2/p')"
+row "canary: entitlements" "${ENTS:-none}"
+row "canary: code flags" "$FLAGS"
+
 # 4. tccd's own lines, whole (artifact).
 sudo log show --style compact --start "$START" --predicate 'process == "tccd"' > "$WORK/tccd.log" 2>/dev/null
 grep -m3 'attempted to call' "$WORK/tccd.log" | cut -c1-1200
 echo "rows: $(wc -l < rows.txt); tccd.log: $(wc -l < "$WORK/tccd.log") lines"
-exit 0
+
+# The rows a later macOS must not change (they fail the job; every row above
+# printed first).
+bad=0
+want() { grep -qF "ROW | $(printf '%-58s' "$1") | $2" rows.txt || { echo "WANTED: $1 → $2"; bad=1; }; }
+want "new row: copied-out canary" "accessibility=false screen=false"
+want "old row: copied-out canary" "accessibility=true screen=true"
+for shape in "(b) old build dropped into a copy of epoch 2" "(c) old build in a folder named Exponential.app" "(d) old build next to epoch 2" "old build on its own"; do
+  want "new row: $shape" "accessibility=false screen=false"
+done
+want "new row: epoch 2 on its own" "accessibility=true screen=true"
+grep -qF "ROW | $(printf '%-58s' 'canary: entitlements') | none" rows.txt || { echo "WANTED: the canary has no entitlements"; bad=1; }
+grep -F "ROW | $(printf '%-58s' 'canary: code flags')" rows.txt | grep -q runtime || { echo "WANTED: the canary has the hardened runtime"; bad=1; }
+[ "$bad" = 0 ] && echo "PROOF ok: the canary rows hold" || { echo "PROOF FAILED: a canary row changed"; exit 1; }
