@@ -560,12 +560,13 @@ pub fn set_screen_memory_reader(session_id: &str, on: bool) {
 }
 
 /// #EXP-2818: this device's microphone sent an utterance to `session_id`
-/// (push to talk, the wake word): its voice conversation began, or goes
-/// on. On Exponential Desktop the screen-memory reader's spoken turns then
+/// (push to talk, the wake word) and the server stored it as the
+/// `messages` row `message_id`: its voice conversation began, or goes on,
+/// and only the turn THAT row opens is a spoken one. On Exponential Desktop the screen-memory reader's spoken turns then
 /// ask the person once for the conversation (30 minutes at most, the
 /// desktop's clock) instead of every turn; nothing else changes anywhere.
-pub fn voice_said(session_id: &str) {
-    screen_run::voice_said(session_id);
+pub fn voice_said(session_id: &str, message_id: &str) {
+    screen_run::voice_said(session_id, message_id);
 }
 
 /// #EXP-2818: `session_id`'s voice conversation now (its id), if this
@@ -605,8 +606,15 @@ pub fn screen_memory_gate(session_id: &str, label: &str) -> Result<(), String> {
 /// a yes for the person's screen continues into the next turn only when
 /// every prompt of it was the person's own.
 pub fn turn_prompt(session_id: &str, opener: Opener) {
+    turn_prompt_of(session_id, opener, None);
+}
+
+/// #EXP-2818: [`turn_prompt`] with the id of the `messages` row the prompt
+/// is (`None` = no row: a run's seed, a steer): only the turn of a row
+/// this device's microphone sent ([`voice_said`]) is a spoken turn.
+pub fn turn_prompt_of(session_id: &str, opener: Opener, message_id: Option<&str>) {
     if let Some(Ok(live)) = LIVE.get() {
-        live.host.turn_prompt(session_id, opener);
+        live.host.turn_prompt_of(session_id, opener, message_id);
     }
 }
 
