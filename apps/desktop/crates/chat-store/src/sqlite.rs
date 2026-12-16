@@ -6,17 +6,28 @@
 //! the candidates through it, a shorter one through `instr`; either way the
 //! core ([`crate::collect_hits`]) does the matching, so the answers never
 //! drift from the reference. Blocking: callers run it off their UI thread.
+//!
+//! #EXP-2803 SPACE: a doc's text is kept ONCE (`doc_rows.text`; the folded
+//! form the index and the short queries need is the `fold()` SQL function,
+//! the `docs` view gives it to the external-content FTS table), state slots
+//! keep only their newest, [`SqliteStore::maintain`] holds the size cap and
+//! hands freed pages back to the disk (incremental auto-vacuum; an older
+//! store converts by one VACUUM once it has room). Writes go through a write
+//! gate, so a long maintenance step (an index build, the VACUUM) runs on its
+//! own connection while reads go on.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
+use rusqlite::functions::FunctionFlags;
 use rusqlite::{params, Connection, OptionalExtension};
 
 use crate::catchup::{self, Answer, Ask, SeqRun};
 use crate::{
-    all_result, chat_result, collect_hits, docs_of_event, docs_of_message, text, AllResult, ChatResult, Doc, DocKind, Hit,
-    StoredEvent, StoredMessage, ToolKey,
+    all_result, below_floor, chat_result, collect_hits, docs_of_event, docs_of_message, slot_of, text, AllResult, ChatResult, Doc,
+    DocKind, Hit, StoredEvent, StoredMessage, ToolKey,
 };
 
 pub use rusqlite::Error;
@@ -52,7 +63,9 @@ CREATE TABLE IF NOT EXISTS messages (
     created_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS messages_root ON messages (root_id);
-CREATE TABLE IF NOT EXISTS docs (
+-- #EXP-2803: the text ONCE. `folded` stays empty (a store from before kept
+-- it filled; maintenance empties it); the folded form is `fold(text)`.
+CREATE TABLE IF NOT EXISTS doc_rows (
     id INTEGER PRIMARY KEY,
     root_id TEXT NOT NULL,
     session_id TEXT NOT NULL,
@@ -63,11 +76,14 @@ CREATE TABLE IF NOT EXISTS docs (
     tool_id TEXT,
     message_id TEXT,
     text TEXT NOT NULL,
-    folded TEXT NOT NULL
+    folded TEXT NOT NULL DEFAULT ''
 );
-CREATE INDEX IF NOT EXISTS docs_event ON docs (session_id, device_id, seq);
-CREATE INDEX IF NOT EXISTS docs_message ON docs (message_id);
-CREATE INDEX IF NOT EXISTS docs_root ON docs (root_id);
+CREATE INDEX IF NOT EXISTS docs_event ON doc_rows (session_id, device_id, seq);
+CREATE INDEX IF NOT EXISTS docs_message ON doc_rows (message_id);
+CREATE INDEX IF NOT EXISTS docs_root ON doc_rows (root_id);
+-- The FTS table's external content (it reads `folded` from here).
+CREATE VIEW IF NOT EXISTS docs AS
+    SELECT id, root_id, session_id, device_id, kind, at, seq, tool_id, message_id, text, fold(text) AS folded FROM doc_rows;
 CREATE VIRTUAL TABLE IF NOT EXISTS docs_fts USING fts5(folded, content='docs', content_rowid='id', tokenize='trigram');
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 "#;
@@ -83,6 +99,98 @@ pub struct Span {
 /// The store on disk (one per account).
 pub struct SqliteStore {
     conn: Mutex<Connection>,
+    /// #EXP-2803 THE WRITE GATE: every write takes it before the connection,
+    /// so maintenance can hold it over a long step on its own connection
+    /// while reads go on.
+    writes: Mutex<()>,
+    /// The file (`None` = in memory).
+    path: Option<PathBuf>,
+    /// #EXP-2803 FLOORS (`retention.floorCases`), per device.
+    floors: Mutex<HashMap<String, i64>>,
+    /// The longest a maintenance step held the store (ms), per step, this pass.
+    holds: Mutex<std::collections::BTreeMap<&'static str, u64>>,
+    /// #EXP-2803 REINDEX: `Some(cursor)` while a fresh full-text index
+    /// (`docs_fts_new`) is built up to `cursor` beside the old one, which
+    /// still answers (it may hold docs that are gone: the core matches every
+    /// candidate again) and is no longer told of deletes.
+    reindex: Mutex<Option<i64>>,
+}
+
+/// The `meta` key of a running REINDEX (its cursor).
+const REINDEX_KEY: &str = "maintenance.reindex";
+
+/// The `meta` key prefix of a device's floor.
+const FLOOR_KEY: &str = "retention.floor.";
+/// One-time sweeps, done once their key is set.
+const SLOTS_SWEPT: &str = "maintenance.slots.v1";
+const FOLDED_EMPTIED: &str = "maintenance.folded.v1";
+/// Pages one incremental-vacuum step hands back (4 MB at 4 KB pages).
+const VACUUM_STEP_PAGES: i64 = 1024;
+/// Room left on the disk beyond what a compaction needs.
+const DISK_MARGIN_BYTES: u64 = 256 * 1024 * 1024;
+/// The cap drops tool steps down to this share of it (no drop per write).
+const CAP_TARGET_PERCENT: u64 = 90;
+
+/// #EXP-2803 PACING of a maintenance step: each batch aims at
+/// [`PACE_TARGET`] of holding the store (its size halves after a slow one,
+/// doubles after a quick one), and the step then rests as long as the batch
+/// took, so a waiting read or write always gets its turn.
+struct Pace {
+    size: usize,
+    max: usize,
+}
+
+const PACE_TARGET: Duration = Duration::from_millis(150);
+
+impl Pace {
+    fn new(size: usize, max: usize) -> Pace {
+        Pace { size, max }
+    }
+
+    fn took(&mut self, started: Instant) {
+        let took = started.elapsed();
+        if took > PACE_TARGET * 2 {
+            self.size = (self.size / 2).max(1);
+        } else if took < PACE_TARGET / 2 {
+            self.size = (self.size * 2).min(self.max);
+        }
+        std::thread::sleep(took.max(Duration::from_millis(5)));
+    }
+}
+
+/// #EXP-2803 What one maintenance pass may do.
+#[derive(Clone, Debug, Default)]
+pub struct Maintenance {
+    /// Ms now.
+    pub now_ms: i64,
+    /// RETENTION window of tool steps (`None` = no window; phones and web).
+    pub window_days: Option<u32>,
+    /// SIZE CAP of the store's live bytes (`None` = no cap; the desktop).
+    pub cap_bytes: Option<u64>,
+    /// The ELIGIBLE devices: whose tool steps the cap may drop (their journal
+    /// still holds them).
+    pub eligible_devices: Vec<String>,
+}
+
+/// #EXP-2803 What a pass did.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Maintained {
+    /// Superseded state slots dropped (the one-time sweep).
+    pub slots_dropped: usize,
+    /// Tool steps the window or the cap dropped.
+    pub steps_dropped: usize,
+    /// Bytes the file gave back to the disk.
+    pub freed_bytes: u64,
+    /// The one-time compaction ran.
+    pub compacted: bool,
+    /// An older store waits for room to compact (tried again next pass).
+    pub waiting_for_room: bool,
+    /// The store's live bytes after the pass.
+    pub live_bytes: u64,
+    /// Per step: how long it took and the longest it held the store at
+    /// once (ms): what a write (or, for the steps on the store's own
+    /// connection, a read) waited at most.
+    pub steps: Vec<(&'static str, u64, u64)>,
 }
 
 impl SqliteStore {
@@ -93,37 +201,80 @@ impl SqliteStore {
         if let Some(parent) = path.parent() {
             let _ = std::fs::create_dir_all(parent);
         }
-        let conn = Connection::open(path)?;
+        let conn = connect(path)?;
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
             let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600));
         }
-        conn.execute_batch("PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA busy_timeout=5000;")?;
-        SqliteStore::with(conn)
+        SqliteStore::with(conn, Some(path.to_path_buf()))
     }
 
     /// A store in memory (tests, benches).
     pub fn open_in_memory() -> Result<SqliteStore, Error> {
-        SqliteStore::with(Connection::open_in_memory()?)
+        let conn = Connection::open_in_memory()?;
+        register_fold(&conn)?;
+        conn.execute_batch("PRAGMA auto_vacuum=INCREMENTAL;")?;
+        SqliteStore::with(conn, None)
     }
 
-    fn with(conn: Connection) -> Result<SqliteStore, Error> {
+    fn with(conn: Connection, path: Option<PathBuf>) -> Result<SqliteStore, Error> {
+        // #EXP-2803: a store from before kept its docs in a TABLE `docs`
+        // (text + folded): it becomes `doc_rows` (a rename, no copy) and
+        // `docs` the view over it.
+        let old_docs: bool =
+            conn.query_row("SELECT EXISTS (SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'docs')", [], |row| row.get(0))?;
+        if old_docs {
+            conn.execute_batch("ALTER TABLE docs RENAME TO doc_rows;")?;
+        }
         conn.execute_batch(SCHEMA)?;
-        Ok(SqliteStore { conn: Mutex::new(conn) })
+        let floors = read_floors(&conn)?;
+        let reindex: Option<i64> =
+            conn.query_row("SELECT value FROM meta WHERE key = ?1", params![REINDEX_KEY], |row| row.get::<_, String>(0)).optional()?.and_then(|value| value.parse().ok());
+        Ok(SqliteStore {
+            conn: Mutex::new(conn),
+            writes: Mutex::new(()),
+            path,
+            floors: Mutex::new(floors),
+            holds: Mutex::default(),
+            reindex: Mutex::new(reindex),
+        })
     }
 
     fn conn(&self) -> std::sync::MutexGuard<'_, Connection> {
         self.conn.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
+    /// THE WRITE GATE (held before [`Self::conn`], never after).
+    fn gate(&self) -> std::sync::MutexGuard<'_, ()> {
+        self.writes.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    fn reindexing(&self) -> Option<i64> {
+        *self.reindex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    fn floors(&self) -> HashMap<String, i64> {
+        self.floors.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone()
+    }
+
     /// Stores the events it does not hold yet (DEDUP by session + device +
     /// seq, first write wins) and indexes them; returns how many were new.
     pub fn put_events<'e>(&self, events: impl IntoIterator<Item = &'e StoredEvent>) -> Result<usize, Error> {
+        let floors = self.floors();
+        let _gate = self.gate();
+        let reindex = self.reindexing();
         let mut conn = self.conn();
         let tx = conn.transaction()?;
         let mut added = 0;
         {
+            // #EXP-2803 STATE SLOTS: a newer one of the slot already held.
+            let mut newer = tx.prepare_cached(
+                "SELECT EXISTS (SELECT 1 FROM events WHERE session_id = ?1 AND device_id = ?2 AND kind = ?3 AND seq > ?4 AND (?3 != 'workflow' OR ifnull(json_extract(event, '$.id'), '') = ?5))",
+            )?;
+            let mut superseded = tx.prepare_cached(
+                "DELETE FROM events WHERE session_id = ?1 AND device_id = ?2 AND kind = ?3 AND seq < ?4 AND (?3 != 'workflow' OR ifnull(json_extract(event, '$.id'), '') = ?5)",
+            )?;
             let mut insert = tx.prepare_cached(
                 "INSERT OR IGNORE INTO events (session_id, device_id, seq, root_id, kind, at, stored_at, event) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
             )?;
@@ -131,6 +282,16 @@ impl SqliteStore {
                 "INSERT INTO tools (session_id, device_id, tool_id, seq) VALUES (?1, ?2, ?3, ?4) ON CONFLICT (session_id, device_id, tool_id) DO UPDATE SET seq = min(seq, excluded.seq)",
             )?;
             for event in events {
+                // #EXP-2803 FLOOR: a tool step the cap dropped comes in again.
+                if below_floor(event, &floors) {
+                    continue;
+                }
+                let slot = slot_of(event);
+                if let Some((kind, id)) = slot {
+                    if newer.query_row(params![event.session_id, event.device_id, kind, event.seq as i64, id], |row| row.get::<_, bool>(0))? {
+                        continue;
+                    }
+                }
                 let json = serde_json::to_string(&event.event).unwrap_or_default();
                 let inserted = insert.execute(params![
                     event.session_id,
@@ -146,11 +307,14 @@ impl SqliteStore {
                     continue;
                 }
                 added += 1;
+                if let Some((kind, id)) = slot {
+                    superseded.execute(params![event.session_id, event.device_id, kind, event.seq as i64, id])?;
+                }
                 if let Some(id) = event.tool_id() {
                     tool.execute(params![event.session_id, event.device_id, id, event.seq as i64])?;
                 }
                 if let Some(doc) = docs_of_event(event) {
-                    insert_doc(&tx, &doc)?;
+                    insert_doc(&tx, &doc, reindex)?;
                 }
             }
         }
@@ -160,6 +324,8 @@ impl SqliteStore {
 
     /// Stores messages (latest wins, by id) and re-indexes them.
     pub fn put_messages<'m>(&self, messages: impl IntoIterator<Item = &'m StoredMessage>) -> Result<(), Error> {
+        let _gate = self.gate();
+        let reindex = self.reindexing();
         let mut conn = self.conn();
         let tx = conn.transaction()?;
         {
@@ -176,7 +342,7 @@ impl SqliteStore {
                     continue;
                 }
                 if held.is_some() {
-                    delete_docs(&tx, "message_id = ?1", params![message.id])?;
+                    delete_docs(&tx, reindex, "message_id = ?1", params![message.id])?;
                 }
                 upsert.execute(params![
                     message.id,
@@ -187,7 +353,7 @@ impl SqliteStore {
                     message.created_at
                 ])?;
                 if let Some(doc) = docs_of_message(message) {
-                    insert_doc(&tx, &doc)?;
+                    insert_doc(&tx, &doc, reindex)?;
                 }
             }
         }
@@ -334,11 +500,11 @@ impl SqliteStore {
         let root_filter = if root_id.is_some() { " AND d.root_id = ?2" } else { "" };
         let sql = if query.len() >= 3 {
             format!(
-                "SELECT d.root_id, d.session_id, d.device_id, d.kind, d.at, d.seq, d.tool_id, d.message_id, d.text FROM docs_fts JOIN docs d ON d.id = docs_fts.rowid WHERE docs_fts MATCH ?1{root_filter}"
+                "SELECT d.root_id, d.session_id, d.device_id, d.kind, d.at, d.seq, d.tool_id, d.message_id, d.text FROM docs_fts JOIN doc_rows d ON d.id = docs_fts.rowid WHERE docs_fts MATCH ?1{root_filter}"
             )
         } else {
             format!(
-                "SELECT d.root_id, d.session_id, d.device_id, d.kind, d.at, d.seq, d.tool_id, d.message_id, d.text FROM docs d WHERE instr(d.folded, ?1) > 0{root_filter}"
+                "SELECT d.root_id, d.session_id, d.device_id, d.kind, d.at, d.seq, d.tool_id, d.message_id, d.text FROM doc_rows d WHERE instr(fold(d.text), ?1) > 0{root_filter}"
             )
         };
         let pattern = if query.len() >= 3 { format!("\"{}\"", needle.replace('"', "\"\"")) } else { needle };
@@ -406,13 +572,16 @@ impl SqliteStore {
     pub fn apply_retention(&self, now_ms: i64, window_days: Option<u32>) -> Result<usize, Error> {
         let Some(days) = window_days else { return Ok(0) };
         let cutoff = now_ms - i64::from(days) * 86_400_000;
+        let _gate = self.gate();
+        let reindex = self.reindexing();
         let mut conn = self.conn();
         let tx = conn.transaction()?;
         // Prose always stays; any other event goes once its time is past.
         delete_docs(
             &tx,
-            "seq IS NOT NULL AND EXISTS (SELECT 1 FROM events e WHERE e.session_id = docs.session_id AND e.device_id = docs.device_id \
-             AND e.seq = docs.seq \
+            reindex,
+            "seq IS NOT NULL AND EXISTS (SELECT 1 FROM events e WHERE e.session_id = doc_rows.session_id AND e.device_id = doc_rows.device_id \
+             AND e.seq = doc_rows.seq \
              AND e.kind NOT IN ('user_message', 'narration') AND e.at < ?1)",
             params![cutoff],
         )?;
@@ -425,6 +594,495 @@ impl SqliteStore {
         )?;
         tx.commit()?;
         Ok(removed)
+    }
+
+    /// #EXP-2803 MAINTENANCE (one pass; desktop: off the UI thread, now and
+    /// then; phones: with their retention): drops superseded state slots and
+    /// empties the old `folded` copies once, applies the window, holds the
+    /// cap, compacts an older store once it has room and hands free pages
+    /// back to the disk. Every step is short transactions ([`Pace`]),
+    /// so a kill loses at most one batch and the next pass goes on; `stop`
+    /// is asked between them.
+    pub fn maintain(&self, plan: &Maintenance, stop: &dyn Fn() -> bool) -> Result<Maintained, Error> {
+        let mut done = Maintained::default();
+        self.holds.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clear();
+        let mut timed: Vec<(&'static str, u64)> = Vec::new();
+        let mut time = |step: &'static str, started: Instant| timed.push((step, started.elapsed().as_millis() as u64));
+        let file_at_start = self.file_bytes()?;
+        let started = Instant::now();
+        done.slots_dropped = self.sweep_slots(stop)?;
+        time("slots", started);
+        let started = Instant::now();
+        self.empty_folded(stop)?;
+        time("folded", started);
+        if plan.window_days.is_some() && !stop() {
+            let started = Instant::now();
+            done.steps_dropped += self.apply_retention(plan.now_ms, plan.window_days)?;
+            self.held("window", started);
+            time("window", started);
+        }
+        let incremental = self.auto_vacuum()? == 2;
+        if let Some(cap) = plan.cap_bytes.filter(|_| !stop()) {
+            let (mut over, mut target) = (cap, cap / 100 * CAP_TARGET_PERCENT);
+            // An older store compacts only with room for twice what is left:
+            // on a nearly full disk the cap goes lower, so it fits.
+            if !incremental {
+                if let Some(free) = self.path.as_deref().and_then(free_disk_bytes) {
+                    let fits = free.saturating_sub(DISK_MARGIN_BYTES) / 2;
+                    if fits < target {
+                        (over, target) = (fits, fits);
+                    }
+                }
+            }
+            let started = Instant::now();
+            done.steps_dropped += self.enforce_cap(over, target, !incremental, &plan.eligible_devices, stop)?;
+            time("cap", started);
+        }
+        // REINDEX (begun by the cap of an older store, or by a pass a kill
+        // cut short), before the compaction copies the store.
+        if self.reindexing().is_some() && !stop() {
+            let started = Instant::now();
+            self.build_index(stop)?;
+            time("reindex", started);
+        }
+        if self.reindexing().is_none() && !stop() {
+            let started = Instant::now();
+            self.drop_old_index(stop)?;
+            time("reindex.drop", started);
+        }
+        if !incremental && self.reindexing().is_none() && !self.has_table("docs_fts_old")? && !stop() {
+            let started = Instant::now();
+            self.compact(&mut done)?;
+            time("compact", started);
+            // Compacted, the live bytes are exact: the cap once more.
+            if let Some(cap) = plan.cap_bytes.filter(|_| done.compacted && !stop()) {
+                let started = Instant::now();
+                done.steps_dropped += self.enforce_cap(cap, cap / 100 * CAP_TARGET_PERCENT, false, &plan.eligible_devices, stop)?;
+                time("cap", started);
+            }
+        }
+        let started = Instant::now();
+        self.vacuum_steps(stop)?;
+        time("vacuum", started);
+        let (count, free, size) = pages(&self.conn())?;
+        done.live_bytes = (count - free) * size;
+        done.freed_bytes = file_at_start.saturating_sub(count * size);
+        let holds = self.holds.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone();
+        for (step, ms) in timed {
+            match done.steps.iter_mut().find(|(name, _, _)| *name == step) {
+                Some(entry) => entry.1 += ms,
+                None => done.steps.push((step, ms, holds.get(step).copied().unwrap_or(0))),
+            }
+        }
+        for (step, held) in holds {
+            if !done.steps.iter().any(|(name, _, _)| *name == step) {
+                done.steps.push((step, 0, held));
+            }
+        }
+        Ok(done)
+    }
+
+    /// Notes how long `step` held the store at once.
+    fn held(&self, step: &'static str, started: Instant) {
+        let ms = started.elapsed().as_millis() as u64;
+        let mut holds = self.holds.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let longest = holds.entry(step).or_insert(0);
+        *longest = (*longest).max(ms);
+    }
+
+    /// The store's live bytes (pages in use).
+    pub fn live_bytes(&self) -> Result<u64, Error> {
+        let (count, free, size) = pages(&self.conn())?;
+        Ok((count - free) * size)
+    }
+
+    /// The main file's bytes.
+    pub fn file_bytes(&self) -> Result<u64, Error> {
+        let (count, _, size) = pages(&self.conn())?;
+        Ok(count * size)
+    }
+
+    /// 0 = none (an older store), 1 = full, 2 = incremental.
+    fn auto_vacuum(&self) -> Result<i64, Error> {
+        self.conn().query_row("PRAGMA auto_vacuum", [], |row| row.get(0))
+    }
+
+    /// #EXP-2803 FLOORS: the catch-up's `minAt` for `device_id` (floor + 1).
+    pub fn min_at(&self, device_id: &str) -> Option<i64> {
+        self.floors().get(device_id).map(|floor| floor + 1)
+    }
+
+    /// ONE-TIME: every superseded state slot of a store from before (a newer
+    /// one of its slot is held), per session and device.
+    fn sweep_slots(&self, stop: &dyn Fn() -> bool) -> Result<usize, Error> {
+        if self.meta(SLOTS_SWEPT)?.is_some() {
+            return Ok(0);
+        }
+        // The list off a connection of its own (reads go on).
+        let listed = Instant::now();
+        let list = "SELECT DISTINCT session_id, device_id FROM events INDEXED BY events_kind";
+        let read = |conn: &Connection| -> Result<Vec<(String, String)>, Error> {
+            let mut stmt = conn.prepare(list)?;
+            let pairs = stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?.collect::<Result<_, _>>()?;
+            Ok(pairs)
+        };
+        let pairs = match &self.path {
+            Some(path) => read(&connect(path)?)?,
+            None => read(&self.conn())?,
+        };
+        self.held("slots.list", listed);
+        // Work: (pair, kind), `workflow` last; each transaction drops at most
+        // the pace's rows (a diff snapshot is hundreds of KB).
+        let mut work: Vec<(usize, &str)> = Vec::new();
+        for ix in 0..pairs.len() {
+            for kind in crate::open::SLOT_KINDS {
+                work.push((ix, kind));
+            }
+        }
+        let (mut dropped, mut next, mut pace) = (0, 0, Pace::new(32, 512));
+        while next < work.len() {
+            if stop() {
+                return Ok(dropped);
+            }
+            let started = Instant::now();
+            {
+                let _gate = self.gate();
+                let mut conn = self.conn();
+                let tx = conn.transaction()?;
+                {
+                    let mut older = tx.prepare_cached(
+                        "DELETE FROM events WHERE (session_id, device_id, seq) IN (SELECT session_id, device_id, seq FROM events \
+                         WHERE session_id = ?1 AND device_id = ?2 AND kind = ?3 AND seq < (SELECT max(seq) FROM events WHERE session_id = ?1 AND device_id = ?2 AND kind = ?3) LIMIT ?4)",
+                    )?;
+                    let mut workflows = tx.prepare_cached(
+                        "DELETE FROM events WHERE session_id = ?1 AND device_id = ?2 AND kind = 'workflow' AND seq < (SELECT max(e.seq) FROM events e \
+                         WHERE e.session_id = ?1 AND e.device_id = ?2 AND e.kind = 'workflow' AND ifnull(json_extract(e.event, '$.id'), '') = ifnull(json_extract(events.event, '$.id'), ''))",
+                    )?;
+                    let mut budget = pace.size;
+                    while next < work.len() && budget > 0 && started.elapsed() < PACE_TARGET {
+                        let (ix, kind) = work[next];
+                        let (session, device) = &pairs[ix];
+                        let gone = if kind == "workflow" {
+                            workflows.execute(params![session, device])?
+                        } else {
+                            older.execute(params![session, device, kind, budget as i64])?
+                        };
+                        dropped += gone;
+                        // This slot is done once a delete took less than it could.
+                        if kind == "workflow" || gone < budget {
+                            next += 1;
+                        }
+                        budget = budget.saturating_sub(gone.max(1));
+                    }
+                }
+                tx.commit()?;
+            }
+            self.held("slots", started);
+            pace.took(started);
+        }
+        let _gate = self.gate();
+        self.conn().execute("INSERT OR REPLACE INTO meta (key, value) VALUES (?1, '1')", params![SLOTS_SWEPT])?;
+        Ok(dropped)
+    }
+
+    /// ONE-TIME: empties the `folded` copies a store from before kept (the
+    /// index's folded form is `fold(text)` now), a range of ids at a time.
+    fn empty_folded(&self, stop: &dyn Fn() -> bool) -> Result<(), Error> {
+        if self.meta(FOLDED_EMPTIED)?.is_some() {
+            return Ok(());
+        }
+        let cursor_key = format!("{FOLDED_EMPTIED}.cursor");
+        let mut cursor: i64 = self.meta(&cursor_key)?.and_then(|value| value.parse().ok()).unwrap_or(0);
+        let last: i64 = self.conn().query_row("SELECT ifnull(max(id), 0) FROM doc_rows", [], |row| row.get(0))?;
+        let mut pace = Pace::new(256, 1024);
+        while cursor < last {
+            if stop() {
+                return Ok(());
+            }
+            let next = cursor + pace.size as i64;
+            let started = Instant::now();
+            {
+                let _gate = self.gate();
+                let mut conn = self.conn();
+                let tx = conn.transaction()?;
+                tx.execute("UPDATE doc_rows SET folded = '' WHERE id > ?1 AND id <= ?2 AND folded != ''", params![cursor, next])?;
+                tx.execute("INSERT OR REPLACE INTO meta (key, value) VALUES (?1, ?2)", params![cursor_key, next.to_string()])?;
+                tx.commit()?;
+            }
+            self.held("folded", started);
+            cursor = next;
+            pace.took(started);
+        }
+        let _gate = self.gate();
+        let conn = self.conn();
+        conn.execute("DELETE FROM meta WHERE key = ?1", params![cursor_key])?;
+        conn.execute("INSERT OR REPLACE INTO meta (key, value) VALUES (?1, '1')", params![FOLDED_EMPTIED])?;
+        Ok(())
+    }
+
+    /// SIZE CAP (`retention.evictCases`): over `over` live bytes, drops tool
+    /// steps of the eligible devices oldest first (time, session, device,
+    /// seq: the `events_at` index's own order, walked on from where the last
+    /// batch stopped) until the live bytes are at `target`; in a
+    /// `fragmented` store (not compacted yet: its pages free up later than
+    /// its rows go) also only until what it dropped (estimated: the event,
+    /// its doc thrice for the row and the index) covers the excess. Sets
+    /// each device's FLOOR. Returns how many events went.
+    fn enforce_cap(&self, over: u64, target: u64, fragmented: bool, eligible: &[String], stop: &dyn Fn() -> bool) -> Result<usize, Error> {
+        let live = self.live_bytes()?;
+        if live <= over || eligible.is_empty() {
+            return Ok(0);
+        }
+        self.ensure_at_index()?;
+        // A store from before drops most of its index at once: deleting entry
+        // by entry from the full-text index is slow and leaves it as big; a
+        // fresh one is built beside it instead (REINDEX).
+        if fragmented && self.reindexing().is_none() {
+            self.begin_reindex()?;
+        }
+        let excess = live - target;
+        let pick = format!(
+            "SELECT e.session_id, e.device_id, e.seq, e.at, e.kind, length(CAST(e.event AS BLOB)), \
+             ifnull((SELECT sum(length(CAST(d.text AS BLOB))) FROM doc_rows d WHERE d.session_id = e.session_id AND d.device_id = e.device_id AND d.seq = e.seq), 0) \
+             FROM events e INDEXED BY events_at WHERE (e.at, e.session_id, e.device_id, e.seq) > (?1, ?2, ?3, ?4) \
+             ORDER BY e.at, e.session_id, e.device_id, e.seq LIMIT ?5"
+        );
+        let (mut dropped, mut estimated, mut pace) = (0usize, 0u64, Pace::new(64, 1024));
+        let mut cursor: (i64, String, String, i64) = (i64::MIN, String::new(), String::new(), i64::MIN);
+        while !stop() && !(fragmented && estimated >= excess) && self.live_bytes()? > target {
+            let started = Instant::now();
+            let mut done_walking = false;
+            {
+                let _gate = self.gate();
+                let reindex = self.reindexing();
+                let mut conn = self.conn();
+                let tx = conn.transaction()?;
+                // The next rows in time order; prose and the devices not
+                // eligible are walked past, never dropped.
+                let rows: Vec<(String, String, i64, i64, String, i64, i64)> = {
+                    let mut stmt = tx.prepare_cached(&pick)?;
+                    let rows = stmt
+                        .query_map(params![cursor.0, cursor.1, cursor.2, cursor.3, (pace.size * 4) as i64], |row| {
+                            Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?, row.get(5)?, row.get(6)?))
+                        })?
+                        .collect::<Result<_, _>>()?;
+                    rows
+                };
+                self.held("cap.pick", started);
+                if rows.is_empty() {
+                    done_walking = true;
+                }
+                let mut floors: HashMap<String, i64> = HashMap::new();
+                let mut taken = 0;
+                {
+                    let mut tool = tx.prepare_cached("DELETE FROM tools WHERE session_id = ?1 AND device_id = ?2 AND seq = ?3")?;
+                    let mut event = tx.prepare_cached("DELETE FROM events WHERE session_id = ?1 AND device_id = ?2 AND seq = ?3")?;
+                    for (session, device, seq, at, kind, event_len, doc_len) in &rows {
+                        cursor = (*at, session.clone(), device.clone(), *seq);
+                        if crate::is_prose(kind) || !eligible.contains(device) {
+                            continue;
+                        }
+                        delete_docs(&tx, reindex, "session_id = ?1 AND device_id = ?2 AND seq = ?3", params![session, device, seq])?;
+                        tool.execute(params![session, device, seq])?;
+                        event.execute(params![session, device, seq])?;
+                        estimated += (*event_len + 3 * *doc_len).max(0) as u64;
+                        let floor = floors.entry(device.clone()).or_insert(*at);
+                        *floor = (*floor).max(*at);
+                        taken += 1;
+                        if taken == pace.size {
+                            break;
+                        }
+                    }
+                }
+                let mut held = self.floors.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+                for (device, at) in floors {
+                    let floor = held.entry(device.clone()).or_insert(at);
+                    *floor = (*floor).max(at);
+                    tx.execute("INSERT OR REPLACE INTO meta (key, value) VALUES (?1, ?2)", params![format!("{FLOOR_KEY}{device}"), floor.to_string()])?;
+                }
+                tx.commit()?;
+                dropped += taken;
+            }
+            self.held("cap", started);
+            if done_walking {
+                break;
+            }
+            pace.took(started);
+        }
+        Ok(dropped)
+    }
+
+    /// The cap's index (time order; a WITHOUT ROWID table's index carries
+    /// the key after it, so it is time, session, device, seq), built once,
+    /// under the write gate on a connection of its own so reads go on.
+    fn ensure_at_index(&self) -> Result<(), Error> {
+        let held: bool = self.conn().query_row("SELECT EXISTS (SELECT 1 FROM sqlite_schema WHERE type = 'index' AND name = 'events_at')", [], |row| row.get(0))?;
+        if held {
+            return Ok(());
+        }
+        let _gate = self.gate();
+        let started = Instant::now();
+        let sql = "CREATE INDEX IF NOT EXISTS events_at ON events (at)";
+        match &self.path {
+            Some(path) => connect(path)?.execute_batch(sql)?,
+            None => self.conn().execute_batch(sql)?,
+        }
+        self.held("cap.index", started);
+        Ok(())
+    }
+
+    fn has_table(&self, name: &str) -> Result<bool, Error> {
+        self.conn().query_row("SELECT EXISTS (SELECT 1 FROM sqlite_schema WHERE name = ?1)", params![name], |row| row.get(0))
+    }
+
+    /// REINDEX begins: the new index beside the old one.
+    fn begin_reindex(&self) -> Result<(), Error> {
+        let _gate = self.gate();
+        let mut conn = self.conn();
+        let tx = conn.transaction()?;
+        tx.execute_batch(
+            "CREATE VIRTUAL TABLE IF NOT EXISTS docs_fts_new USING fts5(folded, content='docs', content_rowid='id', tokenize='trigram');",
+        )?;
+        tx.execute("INSERT OR REPLACE INTO meta (key, value) VALUES (?1, '0')", params![REINDEX_KEY])?;
+        tx.commit()?;
+        *self.reindex.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(0);
+        Ok(())
+    }
+
+    /// REINDEX: takes the docs into the new index in small steps, then puts
+    /// it in the old one's place (one transaction on a connection of its
+    /// own: reads go on). A kill leaves the cursor; the next pass goes on.
+    fn build_index(&self, stop: &dyn Fn() -> bool) -> Result<(), Error> {
+        let mut pace = Pace::new(256, 2048);
+        while let Some(cursor) = self.reindexing() {
+            if stop() {
+                return Ok(());
+            }
+            let started = Instant::now();
+            {
+                let _gate = self.gate();
+                let mut conn = self.conn();
+                let last: i64 = conn.query_row("SELECT ifnull(max(id), 0) FROM doc_rows", [], |row| row.get(0))?;
+                if cursor >= last {
+                    drop(conn);
+                    // The old index moves aside (a rename, no copy) and is
+                    // emptied in small steps after ([`Self::drop_old_index`]).
+                    let swap = "BEGIN IMMEDIATE; ALTER TABLE docs_fts RENAME TO docs_fts_old; ALTER TABLE docs_fts_new RENAME TO docs_fts; \
+                                DELETE FROM meta WHERE key = 'maintenance.reindex'; COMMIT;";
+                    match &self.path {
+                        Some(path) => connect(path)?.execute_batch(swap)?,
+                        None => self.conn().execute_batch(swap)?,
+                    }
+                    *self.reindex.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
+                    self.held("reindex.swap", started);
+                    return Ok(());
+                }
+                let next = cursor + pace.size as i64;
+                let tx = conn.transaction()?;
+                tx.execute("INSERT INTO docs_fts_new (rowid, folded) SELECT id, fold(text) FROM doc_rows WHERE id > ?1 AND id <= ?2", params![cursor, next])?;
+                tx.execute("INSERT OR REPLACE INTO meta (key, value) VALUES (?1, ?2)", params![REINDEX_KEY, next.to_string()])?;
+                tx.commit()?;
+                *self.reindex.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(next);
+            }
+            self.held("reindex", started);
+            pace.took(started);
+        }
+        Ok(())
+    }
+
+    /// REINDEX, last: the old index (moved aside) emptied in small steps,
+    /// then dropped. Nothing reads it any more.
+    fn drop_old_index(&self, stop: &dyn Fn() -> bool) -> Result<(), Error> {
+        let held: bool = self.conn().query_row("SELECT EXISTS (SELECT 1 FROM sqlite_schema WHERE name = 'docs_fts_old')", [], |row| row.get(0))?;
+        if !held {
+            return Ok(());
+        }
+        let mut pace = Pace::new(64, 512);
+        loop {
+            if stop() {
+                return Ok(());
+            }
+            let started = Instant::now();
+            let gone = {
+                let _gate = self.gate();
+                let conn = self.conn();
+                // Its own shadow table: the index is never asked again.
+                conn.execute("DELETE FROM docs_fts_old_data WHERE id IN (SELECT id FROM docs_fts_old_data LIMIT ?1)", params![pace.size as i64])?
+            };
+            self.held("reindex.drop", started);
+            if gone == 0 {
+                break;
+            }
+            pace.took(started);
+        }
+        let _gate = self.gate();
+        self.conn().execute_batch("DROP TABLE docs_fts_old;")
+    }
+
+    /// ONE-TIME COMPACTION of a store from before (no auto-vacuum): one
+    /// in-place VACUUM that also turns incremental auto-vacuum on, only with
+    /// room for twice the live bytes (its copy and the WAL); without, it
+    /// waits for a later pass. On a connection of its own: reads go on,
+    /// writes wait for it (the write gate). A VACUUM cut short (killed, the
+    /// disk full) rolls back: the store stays as it was.
+    fn compact(&self, done: &mut Maintained) -> Result<(), Error> {
+        let live = self.live_bytes()?;
+        let Some(path) = self.path.clone() else {
+            let _gate = self.gate();
+            self.conn().execute_batch("PRAGMA auto_vacuum=INCREMENTAL; VACUUM;")?;
+            done.compacted = true;
+            return Ok(());
+        };
+        if free_disk_bytes(&path).is_some_and(|free| free < 2 * live + DISK_MARGIN_BYTES) {
+            done.waiting_for_room = true;
+            return Ok(());
+        }
+        let _gate = self.gate();
+        let started = Instant::now();
+        let conn = connect(&path)?;
+        // A small store builds its copy in memory (a phone's temp dir may
+        // not be writable); a big one in the temp dir.
+        let temp = if live < 512 * 1024 * 1024 { "MEMORY" } else { "DEFAULT" };
+        match conn.execute_batch(&format!("PRAGMA temp_store={temp}; PRAGMA auto_vacuum=INCREMENTAL; VACUUM;")) {
+            Ok(()) => {
+                let _ = conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);");
+                done.compacted = true;
+            }
+            Err(rusqlite::Error::SqliteFailure(err, _)) if matches!(err.code, rusqlite::ErrorCode::DiskFull | rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked) => {
+                done.waiting_for_room = true;
+            }
+            Err(err) => return Err(err),
+        }
+        self.held("compact", started);
+        Ok(())
+    }
+
+    /// INCREMENTAL: hands the free pages back, a few MB at a time.
+    fn vacuum_steps(&self, stop: &dyn Fn() -> bool) -> Result<(), Error> {
+        if self.auto_vacuum()? != 2 {
+            return Ok(());
+        }
+        let mut pace = Pace::new(256, VACUUM_STEP_PAGES as usize * 4);
+        loop {
+            if stop() {
+                return Ok(());
+            }
+            let started = Instant::now();
+            {
+                let _gate = self.gate();
+                let conn = self.conn();
+                let (_, free, _) = pages(&conn)?;
+                if free == 0 {
+                    break;
+                }
+                conn.execute_batch(&format!("PRAGMA incremental_vacuum({});", pace.size))?;
+            }
+            self.held("vacuum", started);
+            pace.took(started);
+        }
+        let _gate = self.gate();
+        let _ = self.conn().execute_batch("PRAGMA wal_checkpoint(TRUNCATE);");
+        Ok(())
     }
 
     /// The messages stored without a body (their chat key was missing): the
@@ -460,9 +1118,11 @@ impl SqliteStore {
     /// its messages, events, docs, tools and bookkeeping. A root's children
     /// are sessions of their own.
     pub fn forget_session(&self, session_id: &str) -> Result<(), Error> {
+        let _gate = self.gate();
+        let reindex = self.reindexing();
         let mut conn = self.conn();
         let tx = conn.transaction()?;
-        delete_docs(&tx, "session_id = ?1", params![session_id])?;
+        delete_docs(&tx, reindex, "session_id = ?1", params![session_id])?;
         for table in ["events", "tools", "messages"] {
             tx.execute(&format!("DELETE FROM {table} WHERE session_id = ?1"), params![session_id])?;
         }
@@ -480,6 +1140,7 @@ impl SqliteStore {
     }
 
     pub fn set_meta(&self, key: &str, value: &str) -> Result<(), Error> {
+        let _gate = self.gate();
         self.conn().execute("INSERT OR REPLACE INTO meta (key, value) VALUES (?1, ?2)", params![key, value]).map(|_| ())
     }
 
@@ -561,10 +1222,10 @@ fn complete_key(session_id: &str, device_id: &str) -> String {
     format!("catchup.complete.{session_id}.{device_id}")
 }
 
-fn insert_doc(tx: &rusqlite::Transaction<'_>, doc: &Doc) -> Result<(), Error> {
+fn insert_doc(tx: &rusqlite::Transaction<'_>, doc: &Doc, reindex: Option<i64>) -> Result<(), Error> {
     let folded = text::folded(&doc.text);
     tx.prepare_cached(
-        "INSERT INTO docs (root_id, session_id, device_id, kind, at, seq, tool_id, message_id, text, folded) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+        "INSERT INTO doc_rows (root_id, session_id, device_id, kind, at, seq, tool_id, message_id, text, folded) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, '')",
     )?
     .execute(params![
         doc.root_id,
@@ -575,23 +1236,100 @@ fn insert_doc(tx: &rusqlite::Transaction<'_>, doc: &Doc) -> Result<(), Error> {
         doc.seq.map(|seq| seq as i64),
         doc.tool_id,
         doc.message_id,
-        doc.text,
-        folded
+        doc.text
     ])?;
     let id = tx.last_insert_rowid();
     tx.prepare_cached("INSERT INTO docs_fts (rowid, folded) VALUES (?1, ?2)")?.execute(params![id, folded])?;
+    // REINDEX: the walk takes every id above its cursor; one at or below it
+    // (an id used again) goes into the new index here.
+    if reindex.is_some_and(|cursor| id <= cursor) {
+        tx.prepare_cached("INSERT INTO docs_fts_new (rowid, folded) VALUES (?1, ?2)")?.execute(params![id, folded])?;
+    }
     Ok(())
 }
 
 /// Removes the docs `filter` selects, from the index first (an external
 /// content table forgets a row only when told its old value).
-fn delete_docs(tx: &rusqlite::Transaction<'_>, filter: &str, args: impl rusqlite::Params + Clone) -> Result<(), Error> {
-    tx.execute(
-        &format!("INSERT INTO docs_fts (docs_fts, rowid, folded) SELECT 'delete', id, folded FROM docs WHERE {filter}"),
-        args.clone(),
-    )?;
-    tx.execute(&format!("DELETE FROM docs WHERE {filter}"), args)?;
+fn delete_docs(tx: &rusqlite::Transaction<'_>, reindex: Option<i64>, filter: &str, args: impl rusqlite::Params + Clone) -> Result<(), Error> {
+    match reindex {
+        // REINDEX: the old index is no longer told (it is dropped whole);
+        // the new one forgets what it took already.
+        Some(cursor) => {
+            tx.execute(
+                &format!("INSERT INTO docs_fts_new (docs_fts_new, rowid, folded) SELECT 'delete', id, fold(text) FROM doc_rows WHERE ({filter}) AND id <= {cursor}"),
+                args.clone(),
+            )?;
+        }
+        None => {
+            tx.execute(
+                &format!("INSERT INTO docs_fts (docs_fts, rowid, folded) SELECT 'delete', id, fold(text) FROM doc_rows WHERE {filter}"),
+                args.clone(),
+            )?;
+        }
+    }
+    tx.execute(&format!("DELETE FROM doc_rows WHERE {filter}"), args)?;
     Ok(())
+}
+
+/// A connection to the store's file, set up like every other: `fold()`,
+/// WAL, incremental auto-vacuum (taking effect on a new file; an older one
+/// converts by [`SqliteStore::maintain`]'s compaction), a WAL truncated back
+/// after a big step.
+fn connect(path: &Path) -> Result<Connection, Error> {
+    let conn = Connection::open(path)?;
+    register_fold(&conn)?;
+    conn.execute_batch(
+        "PRAGMA auto_vacuum=INCREMENTAL; PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA busy_timeout=5000; PRAGMA journal_size_limit=67108864;",
+    )?;
+    Ok(conn)
+}
+
+/// `fold(text)`: the folded form the index holds ([`text::folded`]).
+fn register_fold(conn: &Connection) -> Result<(), Error> {
+    conn.create_scalar_function("fold", 1, FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC, |ctx| {
+        Ok(ctx.get::<Option<String>>(0)?.map(|text| text::folded(&text)))
+    })
+}
+
+fn read_floors(conn: &Connection) -> Result<HashMap<String, i64>, Error> {
+    let mut stmt = conn.prepare("SELECT key, value FROM meta WHERE substr(key, 1, ?1) = ?2")?;
+    let rows = stmt.query_map(params![FLOOR_KEY.len() as i64, FLOOR_KEY], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)))?;
+    let mut floors = HashMap::new();
+    for row in rows {
+        let (key, value) = row?;
+        if let Ok(at) = value.parse() {
+            floors.insert(key[FLOOR_KEY.len()..].to_string(), at);
+        }
+    }
+    Ok(floors)
+}
+
+/// (page_count, freelist_count, page_size).
+fn pages(conn: &Connection) -> Result<(u64, u64, u64), Error> {
+    let get = |pragma: &str| conn.query_row(&format!("PRAGMA {pragma}"), [], |row| row.get::<_, i64>(0)).map(|n| n.max(0) as u64);
+    Ok((get("page_count")?, get("freelist_count")?, get("page_size")?))
+}
+
+/// The free bytes of the disk holding `path` (`None` = unknown).
+fn free_disk_bytes(path: &Path) -> Option<u64> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        let dir = path.parent().filter(|dir| !dir.as_os_str().is_empty()).unwrap_or(Path::new("."));
+        let c = std::ffi::CString::new(dir.as_os_str().as_bytes()).ok()?;
+        // SAFETY: statvfs fills a zeroed struct of its own type.
+        let mut stat: libc::statvfs = unsafe { std::mem::zeroed() };
+        if unsafe { libc::statvfs(c.as_ptr(), &mut stat) } != 0 {
+            return None;
+        }
+        #[allow(clippy::unnecessary_cast)]
+        Some(stat.f_bavail as u64 * stat.f_frsize as u64)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = path;
+        None
+    }
 }
 
 /// #EDE-120 SIGN-OUT: deletes `account`'s store files under `data_dir`
@@ -945,5 +1683,314 @@ mod tests {
         assert_eq!(delete_account_store(&data_dir, "..").unwrap(), Vec::<PathBuf>::new());
         assert_eq!(delete_account_store(&data_dir, ".").unwrap(), Vec::<PathBuf>::new());
         let _ = std::fs::remove_dir_all(&data_dir);
+    }
+
+    /// The schema of a store from before #EXP-2803 (docs kept twice).
+    const OLD_SCHEMA: &str = r#"
+CREATE TABLE IF NOT EXISTS events (
+    session_id TEXT NOT NULL,
+    device_id TEXT NOT NULL,
+    seq INTEGER NOT NULL,
+    root_id TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    at INTEGER NOT NULL,
+    stored_at INTEGER NOT NULL,
+    event TEXT NOT NULL,
+    PRIMARY KEY (session_id, device_id, seq)
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS events_root ON events (root_id);
+-- OPEN, bounded (`read_open`): the latest state slot of each kind by seek.
+CREATE INDEX IF NOT EXISTS events_kind ON events (session_id, device_id, kind, seq);
+CREATE TABLE IF NOT EXISTS tools (
+    session_id TEXT NOT NULL,
+    device_id TEXT NOT NULL,
+    tool_id TEXT NOT NULL,
+    seq INTEGER NOT NULL,
+    PRIMARY KEY (session_id, device_id, tool_id)
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS messages (
+    id TEXT PRIMARY KEY,
+    root_id TEXT NOT NULL,
+    session_id TEXT NOT NULL,
+    author_kind TEXT NOT NULL,
+    body TEXT,
+    created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS messages_root ON messages (root_id);
+CREATE TABLE IF NOT EXISTS docs (
+    id INTEGER PRIMARY KEY,
+    root_id TEXT NOT NULL,
+    session_id TEXT NOT NULL,
+    device_id TEXT,
+    kind TEXT NOT NULL,
+    at INTEGER NOT NULL,
+    seq INTEGER,
+    tool_id TEXT,
+    message_id TEXT,
+    text TEXT NOT NULL,
+    folded TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS docs_event ON docs (session_id, device_id, seq);
+CREATE INDEX IF NOT EXISTS docs_message ON docs (message_id);
+CREATE INDEX IF NOT EXISTS docs_root ON docs (root_id);
+CREATE VIRTUAL TABLE IF NOT EXISTS docs_fts USING fts5(folded, content='docs', content_rowid='id', tokenize='trigram');
+CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+"#;
+
+    fn temp_store_dir(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("chat-store-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    /// Generated chats: per session prose, tool steps with output, and a
+    /// big `diff` snapshot after every tool.
+    fn generated(session: &str, device: &str, at: i64, steps: u64, output: usize) -> Vec<StoredEvent> {
+        let mut out = Vec::new();
+        let mut seq = 0;
+        let mut push = |event: Value| {
+            seq += 1;
+            out.push(StoredEvent { root_id: format!("root-{session}"), session_id: session.into(), device_id: device.into(), seq, stored_at: at, event });
+        };
+        push(json!({ "kind": "user_message", "text": format!("please fix the wombat in {session}"), "at": at }));
+        for step in 0..steps {
+            let at = at + step as i64;
+            push(json!({ "kind": "tool", "name": "Bash", "id": format!("t{step}"), "detail": format!("cargo test {step}"), "at": at }));
+            let body: String = (0..output).map(|i| char::from(b'a' + ((i as u64 * 7 + step) % 26) as u8)).collect();
+            push(json!({ "kind": "tool_update", "id": format!("t{step}"), "status": "completed", "output": format!("step {step} of {session}: {body}"), "at": at }));
+            push(json!({ "kind": "diff", "text": format!("diff {step}"), "files": body.repeat(8), "at": at }));
+            push(json!({ "kind": "usage", "used": step, "at": at }));
+        }
+        push(json!({ "kind": "narration", "text": format!("Fixed the wombat in {session}."), "at": at + steps as i64 }));
+        out
+    }
+
+    /// Writes `events` the way a store from before did: every slot kept,
+    /// each doc's text twice, no auto-vacuum.
+    fn write_old_store(path: &Path, events: &[StoredEvent]) {
+        let conn = Connection::open(path).unwrap();
+        conn.execute_batch("PRAGMA journal_mode=WAL;").unwrap();
+        conn.execute_batch(OLD_SCHEMA).unwrap();
+        for event in events {
+            conn.execute(
+                "INSERT OR IGNORE INTO events (session_id, device_id, seq, root_id, kind, at, stored_at, event) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                params![event.session_id, event.device_id, event.seq as i64, event.root_id, event.kind(), event.at(), event.stored_at, event.event.to_string()],
+            )
+            .unwrap();
+            if let Some(id) = event.tool_id() {
+                conn.execute(
+                    "INSERT INTO tools (session_id, device_id, tool_id, seq) VALUES (?1, ?2, ?3, ?4) ON CONFLICT DO NOTHING",
+                    params![event.session_id, event.device_id, id, event.seq as i64],
+                )
+                .unwrap();
+            }
+            if let Some(doc) = docs_of_event(event) {
+                let folded = text::folded(&doc.text);
+                conn.execute(
+                    "INSERT INTO docs (root_id, session_id, device_id, kind, at, seq, tool_id, message_id, text, folded) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+                    params![doc.root_id, doc.session_id, doc.device_id, doc.kind.as_str(), doc.at, doc.seq.map(|seq| seq as i64), doc.tool_id, doc.message_id, doc.text, folded],
+                )
+                .unwrap();
+                conn.execute("INSERT INTO docs_fts (rowid, folded) VALUES (last_insert_rowid(), ?1)", params![folded]).unwrap();
+            }
+        }
+        conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);").unwrap();
+    }
+
+    fn file_len(path: &Path) -> u64 {
+        std::fs::metadata(path).map(|meta| meta.len()).unwrap_or(0)
+            + std::fs::metadata(path.with_extension("sqlite-wal")).map(|meta| meta.len()).unwrap_or(0)
+    }
+
+    fn integrity(store: &SqliteStore) {
+        let conn = store.conn();
+        let ok: String = conn.query_row("PRAGMA integrity_check", [], |row| row.get(0)).unwrap();
+        assert_eq!(ok, "ok");
+        conn.execute("INSERT INTO docs_fts (docs_fts) VALUES ('integrity-check')", []).unwrap();
+    }
+
+    /// #EXP-2803: a LARGE STORE FROM BEFORE shrinks after the update: the
+    /// superseded slots and the second copy of each text go, the file is
+    /// compacted (and incremental from then on), nothing a reader sees is
+    /// lost: every chat answers its searches exactly like the reference,
+    /// every slot's newest is there. A pass killed halfway goes on.
+    #[test]
+    fn a_large_old_store_shrinks_after_the_update() {
+        let dir = temp_store_dir("old-store");
+        let path = dir.join("chat-store.sqlite");
+        let mut events = Vec::new();
+        for n in 0..24 {
+            events.extend(generated(&format!("s{n:02}"), if n % 3 == 0 { "phone" } else { "laptop" }, 1_000 + n * 100, 40, 600));
+        }
+        write_old_store(&path, &events);
+        let before = file_len(&path);
+        assert!(before > 8 * 1024 * 1024, "the generated store is large: {before}");
+
+        // The reference: what a store following the rules holds.
+        let mut reference = crate::MemoryStore::new();
+        reference.put_events(events.clone());
+
+        // Killed halfway: the pass stops after the slot sweep, before the
+        // folded copies are all emptied; nothing breaks.
+        {
+            let store = SqliteStore::open(&path).unwrap();
+            let stop = || store.meta(SLOTS_SWEPT).unwrap().is_some();
+            store.maintain(&Maintenance { now_ms: 10_000, ..Maintenance::default() }, &stop).unwrap();
+            integrity(&store);
+            assert_eq!(store.auto_vacuum().unwrap(), 0, "not compacted yet");
+            assert!(store.meta(FOLDED_EMPTIED).unwrap().is_none() && store.meta(SLOTS_SWEPT).unwrap().is_some());
+        }
+        let store = SqliteStore::open(&path).unwrap();
+        let done = store.maintain(&Maintenance { now_ms: 10_000, ..Maintenance::default() }, &|| false).unwrap();
+        assert!(done.compacted && !done.waiting_for_room, "{done:?}");
+        integrity(&store);
+        let after = file_len(&path);
+        assert!(after * 2 < before, "{before} -> {after}");
+        assert_eq!(store.auto_vacuum().unwrap(), 2);
+        let empty: i64 = store.conn().query_row("SELECT count(*) FROM doc_rows WHERE folded != ''", [], |row| row.get(0)).unwrap();
+        assert_eq!(empty, 0);
+
+        // Every event the reference keeps, nothing else; the same answers.
+        for n in 0..24 {
+            let (session, device) = (format!("s{n:02}"), if n % 3 == 0 { "phone" } else { "laptop" });
+            let held: Vec<u64> = store.read_events(&session, device, None, None).unwrap().iter().map(|e| e.seq).collect();
+            let want: Vec<u64> = reference.read_events(&session, device, None, None).iter().map(|e| e.seq).collect();
+            assert_eq!(held, want, "{session}");
+            for query in ["wombat", "step 39 of", "cargo test 7", "zz", "fixed the"] {
+                assert_eq!(
+                    serde_json::to_value(store.search_chat(&format!("root-{session}"), query, 50).unwrap()).unwrap(),
+                    serde_json::to_value(reference.search_chat(&format!("root-{session}"), query, 50)).unwrap(),
+                    "{session} {query}"
+                );
+            }
+        }
+        assert_eq!(
+            serde_json::to_value(store.search_all("wombat", 50).unwrap()).unwrap(),
+            serde_json::to_value(reference.search_all("wombat", 50)).unwrap()
+        );
+        // A second pass has nothing left to do.
+        let again = store.maintain(&Maintenance { now_ms: 10_000, ..Maintenance::default() }, &|| false).unwrap();
+        assert_eq!((again.slots_dropped, again.steps_dropped, again.compacted), (0, 0, false));
+        drop(store);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// #EXP-2803: the SIZE CAP holds while chats keep coming in: after each
+    /// pass the store is under its cap and the file gives the space back;
+    /// prose stays and stays searchable, an ineligible device's steps stay,
+    /// a dropped step is not taken in again.
+    #[test]
+    fn the_size_cap_holds() {
+        let dir = temp_store_dir("cap");
+        let path = dir.join("chat-store.sqlite");
+        let store = SqliteStore::open(&path).unwrap();
+        let cap: u64 = 4 * 1024 * 1024;
+        let plan = |now: i64| Maintenance { now_ms: now, cap_bytes: Some(cap), eligible_devices: vec!["laptop".into()], ..Maintenance::default() };
+        let mut all = Vec::new();
+        for day in 0..12i64 {
+            let mut batch = Vec::new();
+            for n in 0..4 {
+                batch.extend(generated(&format!("d{day:02}-{n}"), "laptop", day * DAY, 30, 900));
+            }
+            store.put_events(&batch).unwrap();
+            all.extend(batch);
+            let done = store.maintain(&plan(day * DAY + 1), &|| false).unwrap();
+            assert!(done.live_bytes <= cap, "day {day}: {done:?}");
+            assert!(file_len(&path) <= cap + 70 * 1024 * 1024, "day {day}: the file gave the space back");
+        }
+        integrity(&store);
+        assert!(store.file_bytes().unwrap() <= cap + VACUUM_STEP_PAGES as u64 * 4096);
+        // Prose of every chat is held and found; the newest tool steps too.
+        for day in 0..12i64 {
+            let session = format!("d{day:02}-0");
+            let held = store.read_events(&session, "laptop", None, None).unwrap();
+            assert!(held.iter().any(|e| e.kind() == "user_message") && held.iter().any(|e| e.kind() == "narration"), "{session}");
+            assert_eq!(store.search_chat(&format!("root-{session}"), "wombat", 50).unwrap().total, 2, "{session}");
+        }
+        let newest = store.read_events("d11-3", "laptop", None, None).unwrap();
+        assert!(newest.iter().any(|e| e.kind() == "tool_update"));
+        let oldest = store.read_events("d00-0", "laptop", None, None).unwrap();
+        assert!(!oldest.iter().any(|e| e.kind() == "tool_update"), "the oldest steps went");
+        // A dropped step is not taken in again (a journal re-read, a page).
+        let old_steps: Vec<StoredEvent> = all.iter().filter(|e| e.session_id == "d00-0").cloned().collect();
+        assert_eq!(store.put_events(&old_steps).unwrap(), 0);
+        assert!(store.min_at("laptop").is_some() && store.min_at("phone").is_none());
+        // Another device's (not eligible) steps stay, whatever the cap.
+        store.put_events(&generated("other", "phone", 0, 30, 900)).unwrap();
+        store.maintain(&plan(12 * DAY), &|| false).unwrap();
+        let other = store.read_events("other", "phone", None, None).unwrap();
+        assert_eq!(other.iter().filter(|e| e.kind() == "tool_update").count(), 30);
+        // The floor survives a reopen.
+        drop(store);
+        let store = SqliteStore::open(&path).unwrap();
+        assert_eq!(store.put_events(&old_steps).unwrap(), 0);
+        drop(store);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    const DAY: i64 = 86_400_000;
+
+    /// #EXP-2803: an older store over the cap drops most of its tool steps
+    /// at once: its full-text index is built anew beside the old one (a kill
+    /// halfway goes on), searches answer all along, and the old index's
+    /// space comes back.
+    #[test]
+    fn an_old_store_over_the_cap_reindexes() {
+        let dir = temp_store_dir("reindex");
+        let path = dir.join("chat-store.sqlite");
+        let mut events = Vec::new();
+        for n in 0..24 {
+            events.extend(generated(&format!("s{n:02}"), "laptop", n * DAY, 40, 600));
+        }
+        write_old_store(&path, &events);
+        let fts_pages = |store: &SqliteStore| -> i64 {
+            store.conn().query_row("SELECT count(*) FROM docs_fts_data", [], |row| row.get(0)).unwrap()
+        };
+        let plan = Maintenance { now_ms: 30 * DAY, cap_bytes: Some(2 * 1024 * 1024), eligible_devices: vec!["laptop".into()], ..Maintenance::default() };
+        let before = {
+            let store = SqliteStore::open(&path).unwrap();
+            let before = fts_pages(&store);
+            // Killed while the new index is built.
+            let stop = || store.reindexing().is_some_and(|cursor| cursor > 0);
+            store.maintain(&plan, &stop).unwrap();
+            assert!(store.reindexing().is_some());
+            // Meanwhile: the old index answers, a new doc is found, a gone one is not.
+            assert_eq!(store.search_chat("root-s23", "wombat", 50).unwrap().total, 2);
+            store.put_events(&generated("late", "laptop", 29 * DAY, 2, 50)).unwrap();
+            assert_eq!(store.search_chat("root-late", "step 1 of late", 50).unwrap().total, 1);
+            assert_eq!(store.search_chat("root-s00", "step 3 of s00", 50).unwrap().total, 0);
+            store.forget_session("s22").unwrap();
+            before
+        };
+        let store = SqliteStore::open(&path).unwrap();
+        assert!(store.reindexing().is_some(), "the cursor survived");
+        let done = store.maintain(&plan, &|| false).unwrap();
+        assert!(store.reindexing().is_none() && done.compacted, "{done:?}");
+        integrity(&store);
+        assert!(fts_pages(&store) * 2 < before, "{} -> {}", before, fts_pages(&store));
+        for n in 0..24 {
+            let want = if n == 22 { 0 } else { 2 };
+            assert_eq!(store.search_chat(&format!("root-s{n:02}"), "wombat", 50).unwrap().total, want, "s{n:02}");
+        }
+        assert_eq!(store.search_chat("root-late", "step 1 of late", 50).unwrap().total, 1);
+        assert!(done.live_bytes <= 2 * 1024 * 1024, "{done:?}");
+        drop(store);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// #EXP-2803: a slot keeps only its newest; the store's text is kept once.
+    #[test]
+    fn slots_keep_their_newest_and_text_is_kept_once() {
+        let store = SqliteStore::open_in_memory().unwrap();
+        store.put_events(&generated("s", "d", 0, 10, 100)).unwrap();
+        let held = store.read_events("s", "d", None, None).unwrap();
+        assert_eq!(held.iter().filter(|e| e.kind() == "diff").count(), 1);
+        assert_eq!(held.iter().filter(|e| e.kind() == "usage").count(), 1);
+        assert_eq!(held.iter().find(|e| e.kind() == "diff").unwrap().event["text"], "diff 9");
+        let doubled: i64 = store.conn().query_row("SELECT count(*) FROM doc_rows WHERE folded != ''", [], |row| row.get(0)).unwrap();
+        assert_eq!(doubled, 0);
+        assert_eq!(store.search_chat("root-s", "STEP 3 OF S", 50).unwrap().total, 1);
+        integrity(&store);
     }
 }

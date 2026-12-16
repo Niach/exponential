@@ -8,7 +8,13 @@
       "desktop": null,
       "phone": 30,
       "web": 30
-    }
+    },
+    "capBytes": {
+      "desktop": 2147483648,
+      "phone": null,
+      "web": null
+    },
+    "recentDeviceDays": 7
   },
   "docs": {},
   "ingest": {},
@@ -271,6 +277,108 @@
           "id": "t2",
           "output": "fresh",
           "at": 2592000001
+        }
+      }
+    ],
+    "evictEvents": [
+      {
+        "rootId": "r1",
+        "sessionId": "s1",
+        "deviceId": "d1",
+        "seq": 1,
+        "storedAt": 10,
+        "event": {
+          "kind": "user_message",
+          "at": 10,
+          "text": "input"
+        }
+      },
+      {
+        "rootId": "r1",
+        "sessionId": "s1",
+        "deviceId": "d1",
+        "seq": 2,
+        "storedAt": 10,
+        "event": {
+          "kind": "tool",
+          "at": 10,
+          "id": "t1",
+          "name": "Bash"
+        }
+      },
+      {
+        "rootId": "r1",
+        "sessionId": "s1",
+        "deviceId": "d1",
+        "seq": 3,
+        "storedAt": 11,
+        "event": {
+          "kind": "tool_update",
+          "at": 11,
+          "id": "t1",
+          "output": "out"
+        }
+      },
+      {
+        "rootId": "r1",
+        "sessionId": "s1",
+        "deviceId": "d1",
+        "seq": 4,
+        "storedAt": 12,
+        "event": {
+          "kind": "diff",
+          "at": 12
+        }
+      },
+      {
+        "rootId": "r1",
+        "sessionId": "s2",
+        "deviceId": "d2",
+        "seq": 1,
+        "storedAt": 5,
+        "event": {
+          "kind": "tool",
+          "at": 5,
+          "id": "t2",
+          "name": "Read"
+        }
+      },
+      {
+        "rootId": "r1",
+        "sessionId": "s2",
+        "deviceId": "d2",
+        "seq": 2,
+        "storedAt": 20,
+        "event": {
+          "kind": "tool_update",
+          "at": 20,
+          "id": "t2",
+          "output": "read"
+        }
+      },
+      {
+        "rootId": "r1",
+        "sessionId": "s2",
+        "deviceId": "d2",
+        "seq": 3,
+        "storedAt": 1,
+        "event": {
+          "kind": "narration",
+          "at": 1,
+          "text": "old prose"
+        }
+      },
+      {
+        "rootId": "r1",
+        "sessionId": "s3",
+        "deviceId": "d3",
+        "seq": 1,
+        "storedAt": 1,
+        "event": {
+          "kind": "tool",
+          "at": 1,
+          "id": "t3",
+          "name": "Bash"
         }
       }
     ]
