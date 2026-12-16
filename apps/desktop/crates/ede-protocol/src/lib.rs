@@ -296,6 +296,12 @@ pub enum Request {
     /// principal or a space. [`ErrorCode::Unavailable`] = the compositor
     /// runs no services daemon (its units do: `services.sock`).
     OpenServices { capabilities: Vec<Capability> },
+    /// #EDE-316: which of the compositor's own helpers this connection is
+    /// (`{"helper": <name>, "pid": <its pid>}`). Only on the channel the
+    /// compositor started a helper with ([`ErrorCode::Forbidden`] on any
+    /// other): a helper that must not run under anyone else (the secret
+    /// manager) proves its parent is the compositor before it touches a file.
+    HelperHello,
     /// Global shortcuts for `owner` (the portal's session), replacing what
     /// it held (#EDE-15). Triggers follow the XDG shortcuts spec
     /// (`CTRL+SHIFT+a`, `LOGO+F5`); one that does not parse, takes a plain
@@ -818,6 +824,8 @@ impl Request {
             Request::OpenWayland => None,
             // #EDE-172 (P13): what the connection holds, the arm checks.
             Request::OpenServices { .. } => None,
+            // #EDE-316: the helper's own channel only (the arm checks).
+            Request::HelperHello => None,
             Request::FocusWindow { .. } | Request::CloseWindow { .. } | Request::MoveWindow { .. } | Request::MinimizeWindow { .. } | Request::RestoreWindow { .. } | Request::ToggleDesktop | Request::WindowAction { .. } | Request::SetKeyboardLayout { .. } | Request::SwitchWorkspace { .. } | Request::MoveToWorkspace { .. } | Request::BindShortcuts { .. } | Request::UnbindShortcuts { .. } => Some(Capability::Ui),
             Request::SetOutput { .. } => Some(Capability::System),
             Request::Capture { .. } | Request::PickRegion { .. } => Some(Capability::Capture),
@@ -847,7 +855,7 @@ impl Request {
             Request::WindowAction { .. } | Request::ListKeyboardLayouts | Request::SetKeyboardLayout { .. } => false,
             Request::Capture { .. } | Request::PickRegion { .. } | Request::Input { .. } | Request::PointerPosition | Request::HoldInput | Request::ReleaseInput => false,
             Request::ReloadConfig | Request::Lock | Request::Logout | Request::Unlock | Request::ListWorkspaces | Request::SwitchWorkspace { .. } | Request::MoveToWorkspace { .. } | Request::SetOutput { .. } => false,
-            Request::Subscribe | Request::MintGrant { .. } | Request::RevokeGrant { .. } | Request::OpenChannel { .. } | Request::OpenWayland | Request::OpenServices { .. } | Request::BindShortcuts { .. } | Request::UnbindShortcuts { .. } => false,
+            Request::Subscribe | Request::MintGrant { .. } | Request::RevokeGrant { .. } | Request::OpenChannel { .. } | Request::OpenWayland | Request::OpenServices { .. } | Request::HelperHello | Request::BindShortcuts { .. } | Request::UnbindShortcuts { .. } => false,
             Request::ClipboardSerial | Request::ClipboardSnapshot | Request::ClipboardSet { .. } | Request::ClipboardTaken { .. } | Request::ClipboardText | Request::LaunchToken => false,
             Request::CreateSpace { .. } | Request::DestroySpace { .. } | Request::ControlSpace { .. } | Request::ParkSession { .. } | Request::ListSpaces | Request::Launch { .. } | Request::SpaceOfProcess { .. } | Request::SpaceBusy | Request::SpaceAccessibility => false,
         }
@@ -871,7 +879,7 @@ impl Request {
             // The person's own hand on their own screen: never a space's.
             Request::PickRegion { .. } => false,
             Request::ReloadConfig | Request::Lock | Request::Logout | Request::Unlock | Request::MintGrant { .. } | Request::RevokeGrant { .. } | Request::LaunchToken => false,
-            Request::SpaceOfProcess { .. } | Request::SpaceReadiness | Request::OpenChannel { .. } | Request::OpenWayland | Request::OpenServices { .. } => false,
+            Request::SpaceOfProcess { .. } | Request::SpaceReadiness | Request::OpenChannel { .. } | Request::OpenWayland | Request::OpenServices { .. } | Request::HelperHello => false,
             // #EDE-266: the person's hand on a space, never the space's own.
             Request::ControlSpace { .. } | Request::ParkSession { .. } => false,
         }
@@ -1642,6 +1650,16 @@ impl Client {
         self.fds.clear();
         self.call(Request::OpenServices { capabilities })?;
         self.fds.pop_front().ok_or_else(|| Error::Protocol("open_services answered without a descriptor".into()))
+    }
+
+    /// #EDE-316 ([`Request::HelperHello`]): the helper this connection is
+    /// the channel of, and its pid, as the compositor that started it knows
+    /// them; [`ErrorCode::Forbidden`] on any other connection.
+    pub fn helper_hello(&mut self) -> Result<(String, u32), Error> {
+        let reply = self.call(Request::HelperHello)?;
+        let name = reply.get("helper").and_then(serde_json::Value::as_str).ok_or_else(|| Error::Protocol("helper_hello answered without a name".into()))?;
+        let pid = reply.get("pid").and_then(serde_json::Value::as_u64).and_then(|p| u32::try_from(p).ok()).ok_or_else(|| Error::Protocol("helper_hello answered without a pid".into()))?;
+        Ok((name.to_string(), pid))
     }
 
     /// [`Request::RevokeGrant`]: `grant` = a token, or a bound grant's id.
@@ -2582,13 +2600,14 @@ mod tests {
             (Request::OpenChannel { session_id: None, capabilities: vec![Capability::Space], expires_at: None }, false),
             (Request::OpenWayland, false),
             (Request::OpenServices { capabilities: vec![Capability::System] }, false),
+            (Request::HelperHello, false),
         ];
         let mut seen = std::collections::BTreeSet::new();
         for (request, allowed) in &table {
             assert_eq!(request.in_space(), *allowed, "{request:?}");
             seen.insert(listed(request));
         }
-        assert_eq!(seen.len(), 50, "one row per variant at least");
+        assert_eq!(seen.len(), 51, "one row per variant at least");
         // The new ops name `space`, or `system` where the person's side may ask.
         assert_eq!(Request::CreateSpace { width: 1, height: 1 }.capability(), Some(Capability::Space));
         assert_eq!(Request::Launch { argv: vec![], env: Default::default(), cwd: None }.capability(), Some(Capability::Space));
@@ -2659,6 +2678,7 @@ mod tests {
             Request::OpenChannel { .. } => "open_channel",
             Request::OpenWayland => "open_wayland",
             Request::OpenServices { .. } => "open_services",
+            Request::HelperHello => "helper_hello",
         }
     }
 
@@ -2798,6 +2818,7 @@ mod tests {
             (Request::RevokeGrant { token: token() }, serde_json::json!({"id": 1, "op": "revoke_grant", "token": "ab".repeat(32)})),
             (Request::OpenWayland, serde_json::json!({"id": 1, "op": "open_wayland"})),
             (Request::OpenServices { capabilities: vec![Capability::Ui, Capability::System] }, serde_json::json!({"id": 1, "op": "open_services", "capabilities": ["ui", "system"]})),
+            (Request::HelperHello, serde_json::json!({"id": 1, "op": "helper_hello"})),
         ] {
             let call = Call { id: 1, request };
             assert_eq!(serde_json::to_value(&call).unwrap(), json);
@@ -2924,6 +2945,7 @@ mod tests {
             Request::OpenChannel { session_id: None, capabilities: vec![], expires_at: None },
             Request::OpenWayland,
             Request::OpenServices { capabilities: vec![Capability::System] },
+            Request::HelperHello,
             Request::BindShortcuts { owner: "p".into(), shortcuts: vec![] },
             Request::UnbindShortcuts { owner: "p".into() },
             Request::ClipboardSerial,
@@ -2951,7 +2973,7 @@ mod tests {
             assert!(!request.anonymous(), "{request:?}");
             seen.insert(listed(request));
         }
-        assert_eq!(seen.len(), 50, "every op has a row");
+        assert_eq!(seen.len(), 51, "every op has a row");
     }
 
     /// #EDE-172: only a socket is taken as the inherited control connection.

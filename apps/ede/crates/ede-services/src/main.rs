@@ -51,7 +51,7 @@ fn main() -> ExitCode {
     };
     let registry = Arc::new(Registry::default());
     match args.first().map(String::as_str) {
-        Some("serve") => serve(registry),
+        Some("serve") => serve(),
         Some("list") => {
             for n in registry.names() {
                 println!("{n}");
@@ -78,21 +78,23 @@ fn main() -> ExitCode {
 /// The data source: over the compositor's intake when it handed one over,
 /// else on `services.sock` (unless this session's compositor runs the
 /// services itself: then a daemon started by hand is not it).
-fn serve(registry: Arc<Registry>) -> ExitCode {
+fn serve() -> ExitCode {
     let served = match take_intake() {
         Some(Ok(intake)) => {
             // No other process of the person reads this one from now on.
             if let Err(e) = ede_protocol::process::refuse_ptrace() {
                 tracing::warn!("PR_SET_DUMPABLE: {e}");
             }
-            socket::serve_intake(intake, registry)
+            // #EDE-316: only here, where every connection comes from the
+            // compositor with its principal, is the person's `secrets` domain.
+            socket::serve_intake(intake, Arc::new(Registry::new(ede_services::domains::served())))
         }
         Some(Err(e)) => Err(std::io::Error::other(e)),
         None if ede_protocol::process::helpers_spawned() => {
             eprintln!("exponential-services: no intake: this session's compositor runs the services itself ([session] helpers = \"compositor\"); a daemon started by hand is not it");
             return ExitCode::from(2);
         }
-        None => socket::serve(&ede_services::socket_path(), registry),
+        None => socket::serve(&ede_services::socket_path(), Arc::new(Registry::default())),
     };
     match served {
         Ok(()) => ExitCode::SUCCESS,

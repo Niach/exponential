@@ -71,6 +71,7 @@ fn requests(window: &WindowId) -> Vec<Request> {
         Request::RevokeGrant { token: Token::new("0".repeat(64)).unwrap() },
         Request::OpenChannel { session_id: None, capabilities: vec![], expires_at: None },
         Request::OpenWayland,
+        Request::HelperHello,
         Request::OpenServices { capabilities: vec![Capability::System] },
         Request::BindShortcuts { owner: "p".into(), shortcuts: vec![] },
         Request::UnbindShortcuts { owner: "p".into() },
@@ -93,7 +94,7 @@ fn requests(window: &WindowId) -> Vec<Request> {
         Request::PickRegion { mode: ede_protocol::PickMode::Area },
     ];
     let ops: std::collections::HashSet<std::mem::Discriminant<Request>> = all.iter().map(every).collect();
-    assert_eq!(ops.len(), 49, "one request per op at least");
+    assert_eq!(ops.len(), 50, "one request per op at least");
     all
 }
 
@@ -102,7 +103,7 @@ fn every(request: &Request) -> std::mem::Discriminant<Request> {
         Request::Hello { .. } | Request::ListWindows | Request::ListOutputs | Request::FocusWindow { .. } | Request::CloseWindow { .. } | Request::MoveWindow { .. } => {}
         Request::MinimizeWindow { .. } | Request::RestoreWindow { .. } | Request::ToggleDesktop | Request::WindowAction { .. } | Request::ListKeyboardLayouts | Request::SetKeyboardLayout { .. } | Request::Capture { .. } | Request::Input { .. } | Request::PointerPosition | Request::HoldInput => {}
         Request::ReleaseInput | Request::ReloadConfig | Request::Lock | Request::Logout | Request::Unlock | Request::ListWorkspaces | Request::SwitchWorkspace { .. } => {}
-        Request::MoveToWorkspace { .. } | Request::SetOutput { .. } | Request::Subscribe | Request::MintGrant { .. } | Request::RevokeGrant { .. } | Request::OpenChannel { .. } | Request::OpenWayland | Request::OpenServices { .. } => {}
+        Request::MoveToWorkspace { .. } | Request::SetOutput { .. } | Request::Subscribe | Request::MintGrant { .. } | Request::RevokeGrant { .. } | Request::OpenChannel { .. } | Request::OpenWayland | Request::OpenServices { .. } | Request::HelperHello => {}
         Request::BindShortcuts { .. } | Request::UnbindShortcuts { .. } | Request::ClipboardSerial | Request::ClipboardSnapshot | Request::ClipboardSet { .. } | Request::ClipboardTaken { .. } => {}
         Request::ClipboardText | Request::LaunchToken | Request::CreateSpace { .. } | Request::DestroySpace { .. } | Request::ControlSpace { .. } | Request::ParkSession { .. } | Request::ListSpaces | Request::Launch { .. } => {}
         Request::SpaceOfProcess { .. } | Request::SpaceReadiness | Request::SpaceBusy | Request::SpaceAccessibility | Request::PickRegion { .. } => {}

@@ -10,6 +10,7 @@ pub mod media;
 pub mod network;
 pub mod power;
 pub mod printers;
+pub mod secrets;
 pub mod sound;
 pub mod updates;
 
@@ -38,6 +39,18 @@ pub fn all() -> Vec<Box<dyn Service>> {
         Box::new(printers::Printers),
         Box::new(about::About),
     ]
+}
+
+/// #EDE-316: the daemon the compositor runs: every domain of [`all`] and
+/// the person's own, `secrets` (asked of `exponential-secrets`, the
+/// compositor's helper, over the link the compositor hands both when
+/// `[secrets] enabled` says so). The
+/// command line's `get`/`call` and the units' `services.sock` serve
+/// [`all`] only: neither can tell the person from an agent.
+pub fn served() -> Vec<Box<dyn Service>> {
+    let mut out = all();
+    out.push(Box::new(secrets::Secrets::from_env()));
+    out
 }
 
 /// `org.freedesktop.DBus.ObjectManager.GetManagedObjects` of `dest` at `path`.
@@ -188,6 +201,14 @@ pub fn command_within(program: &str, args: &[&str], limit: Duration) -> Option<S
 mod tests {
     use super::*;
     use std::sync::Arc;
+
+    /// #EDE-316: `PERSON_ONLY` names exactly the served person-only domains.
+    #[test]
+    fn person_only_names_the_served_person_only_domains() {
+        let marked: Vec<&str> = served().iter().filter(|s| s.person_only()).map(|s| s.name()).collect();
+        assert_eq!(marked, crate::PERSON_ONLY);
+        assert!(served().iter().filter(|s| !s.person_only()).all(|s| !crate::PERSON_ONLY.contains(&s.name())));
+    }
 
     /// A dbus-daemon of the test's own, never the machine's system bus.
     struct PrivateBus {
