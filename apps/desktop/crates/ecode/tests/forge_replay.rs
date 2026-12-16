@@ -273,6 +273,7 @@ fn replay(index: usize, case: &Value) {
 
 #[test]
 fn forge_fixture_replays_on_a_real_repo() {
+    plain_spawn_policy();
     if !ecode::git_available() {
         panic!("the replay needs git on PATH");
     }
@@ -282,4 +283,10 @@ fn forge_fixture_replays_on_a_real_repo() {
     for (index, case) in cases.iter().enumerate() {
         replay(index, case);
     }
+}
+
+/// #EXP-2820: a test process is no host: it spawns with the plain policy
+/// (a host installs the disclaiming one; without any, macOS refuses).
+fn plain_spawn_policy() {
+    ecode::spawn_policy::install(|_, _| Ok(()));
 }

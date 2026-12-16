@@ -539,6 +539,9 @@ pub fn spawn_lines(spec: &SpawnSpec, stderr: StderrPolicy) -> std::io::Result<Ch
         }
     }
 
+    // #EXP-2820: on macOS the agent answers for its own privacy requests,
+    // never with the app's grants (Screen Recording above all).
+    crate::disclaim::prepare(&mut cmd, crate::disclaim::BaseEnv::Inherited)?;
     let mut child = cmd.spawn()?;
     // The child's ends live in `cmd` until it drops: this process must
     // not hold them (the agent's EOF on stdout would never come).

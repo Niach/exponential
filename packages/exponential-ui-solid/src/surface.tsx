@@ -31,7 +31,7 @@ import {
   normalizeForcedStates,
 } from "@exponential_app/eui"
 import type { FormFactor, ModeName, ResolvedTheme, ScrollAlign, ThemeIssue, ThemeSource, UiNode, SurfaceCommand } from "@exponential_app/eui"
-import { BASE_CSS, CLIENT_FUNCTIONS, attachRowLongPress, attachRowRevealTab, compileNodeSheet, compiledTheme, memoFormatter, nodeSheetBatches, layoutSize, openAllowed, queryToken, setPointer, share, surfaceClass, walkNodes, type DataModel, type NodeSheetBatch } from "@exponential_app/eui/web"
+import { BASE_CSS, CLIENT_FUNCTIONS, attachRowLongPress, attachRowRevealTab, watchFocusModality, compileNodeSheet, compiledTheme, memoFormatter, nodeSheetBatches, layoutSize, openAllowed, queryToken, setPointer, share, surfaceClass, walkNodes, type DataModel, type NodeSheetBatch } from "@exponential_app/eui/web"
 import { SurfaceContext, type SurfaceContextValue } from "./context"
 import { extensionCatalogs, extensionMacroNames, registeredExtensions, type SolidExtension } from "./extensions"
 import type { HostPlugin } from "./host"
@@ -297,7 +297,8 @@ export function ExponentialSurface(input: ExponentialSurfaceProps): JSX.Element 
     const report = props.host?.onThemeIssues
     if (r.issues.length > 0) untrack(() => report?.(r.issues))
   })
-  const theme = createMemo(() => surfaceTheme(resolution().theme, props.density, props.contrast === `high` || (props.contrast === `system` && prefersContrast())))
+  const highContrast = () => props.contrast === `high` || (props.contrast === `system` && prefersContrast())
+  const theme = createMemo(() => surfaceTheme(resolution().theme, props.density, highContrast()))
   const extensions = createMemo(() => [...registeredExtensions(), ...(props.extensions ?? EMPTY)])
   const extensionDefs = createMemo(() => extensionCatalogs(extensions()))
   const macros = createMemo(() => extensionMacroNames(extensions()))
@@ -438,6 +439,10 @@ export function ExponentialSurface(input: ExponentialSurfaceProps): JSX.Element 
   // #EXP-2685: Tab inside a reveal Row reaches its controls.
   onMount(() => {
     if (rootEl) onCleanup(attachRowRevealTab(rootEl))
+  })
+  // #EDE-301: a text field rings only when the keyboard focused it.
+  onMount(() => {
+    if (rootEl) watchFocusModality(rootEl.ownerDocument)
   })
   onMount(() => {
     const el = rootEl
@@ -634,6 +639,7 @@ export function ExponentialSurface(input: ExponentialSurfaceProps): JSX.Element 
       data-xui-mode={mode()}
       data-xui-theme={theme().id}
       data-xui-density={props.density === `default` ? undefined : props.density}
+      data-xui-contrast={highContrast() ? `more` : undefined}
       data-xui-motion={reducedMotion() ? `reduce` : undefined}
       data-xq={xq() || undefined}
       data-xui-touch={layout().touch ? `` : undefined}

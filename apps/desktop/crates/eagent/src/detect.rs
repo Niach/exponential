@@ -202,7 +202,7 @@ pub fn probe_claude_auth_status_in(
     if let Some((key, dir)) = config {
         cmd.env(key, dir);
     }
-    let output = output_with_timeout(cmd, PROBE_TIMEOUT).ok()?;
+    let output = agent_output_with_timeout(cmd, PROBE_TIMEOUT).ok()?;
     parse_claude_auth_status_full(&String::from_utf8_lossy(&output.stdout))
 }
 
@@ -277,7 +277,7 @@ pub fn probe_codex_auth_in(program: &str, path_env: &str, config: Option<(&str, 
     if let Some((key, dir)) = config {
         cmd.env(key, dir);
     }
-    let output = output_with_timeout(cmd, PROBE_TIMEOUT).ok()?;
+    let output = agent_output_with_timeout(cmd, PROBE_TIMEOUT).ok()?;
     let combined = format!(
         "{}\n{}",
         String::from_utf8_lossy(&output.stdout),
@@ -324,7 +324,7 @@ pub fn parse_codex_version(line: &str) -> Option<(u32, u32, u32)> {
 pub fn check_tool(tool: Tool, program: &str, path_env: &str) -> ToolCheck {
     let mut cmd = background_command(program);
     cmd.env("PATH", path_env).arg("--version");
-    match output_with_timeout(cmd, PROBE_TIMEOUT) {
+    match agent_output_with_timeout(cmd, PROBE_TIMEOUT) {
         Ok(output) if output.status.success() => {
             let stdout = String::from_utf8_lossy(&output.stdout);
             match parse_version_output(tool, &stdout) {
@@ -354,6 +354,19 @@ pub fn output_with_timeout(
     cmd: std::process::Command,
     timeout: Duration,
 ) -> std::io::Result<std::process::Output> {
+    output_with_optional_stdin(cmd, None, timeout)
+}
+
+/// #EXP-2820: [`output_with_timeout`] for a command that runs an agent's
+/// own code (an agent CLI's `--version`, `auth status`, sign-out, its
+/// installer): on macOS it starts disclaimed ([`crate::disclaim`]), so it
+/// answers for its own privacy requests, never with the app's grants.
+/// Err = refused (this macOS cannot disclaim) or the program is missing.
+pub fn agent_output_with_timeout(
+    mut cmd: std::process::Command,
+    timeout: Duration,
+) -> std::io::Result<std::process::Output> {
+    crate::disclaim::prepare(&mut cmd, crate::disclaim::BaseEnv::Inherited)?;
     output_with_optional_stdin(cmd, None, timeout)
 }
 

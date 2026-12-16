@@ -33,6 +33,8 @@ import androidx.compose.ui.autofill.AutofillNode
 import androidx.compose.ui.autofill.AutofillType
 import androidx.compose.ui.composed
 import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -133,6 +135,8 @@ fun OwnedTextField(
         mutableStateOf(TextFieldValue(t, TextRange(t.length)))
     }
     var focused by remember(id) { mutableStateOf(false) }
+    // #EDE-301: Tab / an arrow focusing the field rings it (a tap never does).
+    val inputMode = LocalInputModeManager.current
     // VAPP-208: focus selects a seeded value, so typing replaces it. The tap
     // that focuses the field places its caret after the focus change: while
     // the window is open, a selection-only change keeps everything selected.
@@ -190,7 +194,7 @@ fun OwnedTextField(
                 .onFocusChanged {
                     if (it.isFocused != focused) {
                         focused = it.isFocused
-                        model.fieldFocused(index, it.isFocused)
+                        model.fieldFocused(index, it.isFocused, inputMode.inputMode == InputMode.Keyboard)
                     }
                 }
                 .onPreviewKeyEvent { e ->

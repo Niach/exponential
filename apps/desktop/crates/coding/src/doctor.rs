@@ -55,7 +55,7 @@ pub use eagent::detect::{
 // EXP-1426: the probes moved to `eagent::detect`; the
 // crate-internal callers keep these paths.
 pub(crate) use eagent::detect::{
-    output_with_stdin_timeout, output_with_timeout, probe_claude_auth_status_in,
+    agent_output_with_timeout, output_with_stdin_timeout, output_with_timeout, probe_claude_auth_status_in,
     probe_codex_auth_in, PROBE_TIMEOUT,
 };
 

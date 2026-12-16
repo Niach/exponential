@@ -1409,7 +1409,9 @@ layout decides the key) / `capture` / `list_windows`; its lock is
 as on X11.
 
 What this promises, and what not: a run sees and controls your screen
-only after you allow that run on Exponential Desktop's own prompt; the
+through ePilot's tools only after you allow that run on Exponential
+Desktop's own prompt (a program the run starts from its shell is not
+held to it yet: #EXP-2843); the
 yes ends with the reply, Esc, Stop, a lock or the run's end. While you
 keep chatting at the computer, the same chat's next reply continues
 without a new question, only when you typed the message that opened it.

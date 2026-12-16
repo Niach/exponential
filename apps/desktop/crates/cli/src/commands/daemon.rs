@@ -157,12 +157,12 @@ fn install(args: &[String]) -> CommandResult {
         } else {
             // Unload first (a no-op when it was never loaded): `load` on an
             // already-loaded label fails and would leave the old process.
-            let _ = std::process::Command::new("launchctl")
+            let _ = std::process::Command::new(terminal::process::system_tool("launchctl"))
                 .args(["unload"])
                 .arg(&plist)
                 .stderr(std::process::Stdio::null())
                 .status();
-            let loaded = std::process::Command::new("launchctl")
+            let loaded = std::process::Command::new(terminal::process::system_tool("launchctl"))
                 .args(["load", "-w"])
                 .arg(&plist)
                 .status()
@@ -268,7 +268,7 @@ fn ensure_linger() {
         .ok()
         .filter(|user| !user.is_empty())
         .or_else(|| {
-            std::process::Command::new("id")
+            std::process::Command::new(terminal::process::system_tool("id"))
                 .arg("-un")
                 .output()
                 .ok()
@@ -346,7 +346,7 @@ pub fn restart_service() -> anyhow::Result<bool> {
         }
         // `kickstart -k` restarts a loaded launchd service in place.
         let target = format!("gui/{}/at.exponential.cli", unsafe { libc::getuid() });
-        let status = std::process::Command::new("launchctl")
+        let status = std::process::Command::new(terminal::process::system_tool("launchctl"))
             .args(["kickstart", "-k", &target])
             .status()
             .context("run launchctl kickstart")?;
@@ -390,7 +390,7 @@ pub fn remove_service() -> anyhow::Result<()> {
         let plist = dirs::home_dir()
             .context("resolve home")?
             .join("Library/LaunchAgents/at.exponential.cli.plist");
-        let _ = std::process::Command::new("launchctl")
+        let _ = std::process::Command::new(terminal::process::system_tool("launchctl"))
             .args(["unload", "-w"])
             .arg(&plist)
             .status();

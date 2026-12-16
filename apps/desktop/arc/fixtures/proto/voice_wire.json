@@ -1,0 +1,109 @@
+{
+  "description": "ARC wire v1 amendments 14 (#ARC-21): phone <-> endpoint voice messages on eNet chat. bytes = \"AV1\" ‖ sealed plaintext (type byte + body). Byte strings are lowercase hex.",
+  "endpoint_to_phone": [
+    {
+      "bytes": "41563111a3617466766f69636573656974656d7381a3626964676275696c74696e646e616d65685374616e64617264646c616e67646175746f6764656661756c74676275696c74696e",
+      "fields": {
+        "default": "builtin",
+        "items": [
+          {
+            "id": "builtin",
+            "lang": "auto",
+            "name": "Standard"
+          }
+        ],
+        "t": "voices"
+      },
+      "name": "voices"
+    },
+    {
+      "bytes": "41563111a361746c766f6963652e73616d706c6565766f696365676275696c74696e637761765834524946462c00000057415645666d74201000000001000100803e0000007d00000200100064617461080000000000e803000018fc",
+      "fields": {
+        "t": "voice.sample",
+        "voice": "builtin",
+        "wav": "524946462c00000057415645666d74201000000001000100803e0000007d00000200100064617461080000000000e803000018fc"
+      },
+      "name": "voice.sample"
+    },
+    {
+      "bytes": "41563111a461746b766f6963652e6572726f72626f706664656c65746565766f696365676275696c74696e66726561736f6e676275696c74696e",
+      "fields": {
+        "op": "delete",
+        "reason": "builtin",
+        "t": "voice.error",
+        "voice": "builtin"
+      },
+      "name": "voice.error"
+    },
+    {
+      "bytes": "41563111a361746c766f6963652e6661696c65646677697a6172640766726561736f6e6462757379",
+      "fields": {
+        "reason": "busy",
+        "t": "voice.failed",
+        "wizard": 7
+      },
+      "name": "voice.failed"
+    }
+  ],
+  "magic": "415631",
+  "phone_to_endpoint": [
+    {
+      "bytes": "41563110a161746a766f696365732e676574",
+      "fields": {
+        "t": "voices.get"
+      },
+      "name": "voices.get"
+    },
+    {
+      "bytes": "41563110a361746c766f6963652e72656e616d6565766f6963657030313233343536373839616263646566646e616d656653747564696f",
+      "fields": {
+        "name": "Studio",
+        "t": "voice.rename",
+        "voice": "0123456789abcdef"
+      },
+      "name": "voice.rename"
+    },
+    {
+      "bytes": "41563110a261746c766f6963652e64656c65746565766f6963657030313233343536373839616263646566",
+      "fields": {
+        "t": "voice.delete",
+        "voice": "0123456789abcdef"
+      },
+      "name": "voice.delete"
+    },
+    {
+      "bytes": "41563110a261746d766f6963652e7072657669657765766f696365676275696c74696e",
+      "fields": {
+        "t": "voice.preview",
+        "voice": "builtin"
+      },
+      "name": "voice.preview"
+    },
+    {
+      "bytes": "41563110a3617469766f6963652e6e65776677697a61726407646c616e6762656e",
+      "fields": {
+        "lang": "en",
+        "t": "voice.new",
+        "wizard": 7
+      },
+      "name": "voice.new"
+    },
+    {
+      "bytes": "41563101010000f8fffe",
+      "fields": {
+        "opus": "f8fffe",
+        "seq": 0,
+        "stream": 1
+      },
+      "name": "audio_take"
+    },
+    {
+      "bytes": "41563102010100",
+      "fields": {
+        "frames": 1,
+        "stream": 1
+      },
+      "name": "audio_end_take"
+    }
+  ]
+}

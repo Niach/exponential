@@ -445,6 +445,8 @@ fn sh(scope: &LocalScope, args: &Value, deadline: Instant, cancelled: &AtomicBoo
     // Its own process group: the kill reaches what the command started.
     #[cfg(unix)]
     std::os::unix::process::CommandExt::process_group(&mut process, 0);
+    // #EXP-2820: the run's command, never with the app's privacy grants.
+    crate::spawn_policy::apply(&mut process).map_err(|err| format!("local.sh: could not start the shell: {err}"))?;
     let mut child = process.spawn().map_err(|err| format!("local.sh: could not start the shell: {err}"))?;
     let stdout = child.stdout.take().map(|stream| drain(stream, OUTPUT_MAX));
     let stderr = child.stderr.take().map(|stream| drain(stream, OUTPUT_MAX));
@@ -897,6 +899,23 @@ mod tests {
         assert!(started.elapsed() < Duration::from_secs(5), "{:?}", started.elapsed());
         let cancelled = AtomicBool::new(true);
         assert!(call(&scope, "sh", &json!({ "command": "sleep 5" }), Instant::now() + Duration::from_secs(9), &cancelled).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// #EXP-2820: `local.sh` goes through the host's spawn policy (on
+    /// macOS the hosts install `eagent::disclaim`, so the run's command never
+    /// carries the app's privacy grants). The hook here only marks the env;
+    /// other tests' shells may carry the mark too, harmlessly.
+    #[cfg(unix)]
+    #[test]
+    fn sh_goes_through_the_hosts_spawn_policy() {
+        crate::spawn_policy::install(|command| {
+            command.env("EXP2820_POLICY", "applied");
+            Ok(())
+        });
+        let dir = scratch("sh-policy");
+        let out = run(&scope(&dir), "sh", json!({ "command": "echo ${EXP2820_POLICY:-none}" })).unwrap();
+        assert_eq!(out["stdout"], json!("applied\n"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
