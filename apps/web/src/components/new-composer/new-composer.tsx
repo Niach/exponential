@@ -1,5 +1,5 @@
 import { kindIcon } from "@exp/domain-contract/cloud-device"
-import { useRef, useState, type ReactNode } from "react"
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react"
 import { SESSIONS_SEND_TEXT_MAX } from "@exp/db-schema/domain"
 import { NEW_COMPOSER, teamFilterLabel, teamFilterShown, type ComposerPresentation, type ComposerTab } from "@exp/domain-contract/new-composer"
 import {
@@ -266,6 +266,18 @@ export function NewComposer({
   )
 
   const grow = presentation === `fullscreen` || presentation === `expanded`
+  // #EXP-2841: expanded, the text has the dialog's room (no cap of its own).
+  const fill = presentation === `expanded`
+  // #EXP-2841: expanding or collapsing moves the scroll from the field to
+  // the box (or back): a caret at the end of the text stays in view.
+  const scrollBoxRef = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const box = scrollBoxRef.current
+    const field = box?.querySelector(`textarea`)
+    if (!box || !field || field.selectionEnd !== field.value.length) return
+    if (fill) box.scrollTop = box.scrollHeight
+    else field.scrollTop = field.scrollHeight
+  }, [fill])
 
   return (
     <div
@@ -304,7 +316,26 @@ export function NewComposer({
         )}
         {/* #EXP-2425: the `/` and `@` menus hang above this scroll box; while
             one is open the box must not clip it away. */}
-        <div className={cn(`relative min-h-0 overflow-y-auto px-4 has-[[data-slot=typeahead-menu]]:overflow-visible`, issueTab ? `pt-1.5` : `pt-3.5`, grow && `flex-1`)}>
+        {/* #EXP-2841: expanded, the box takes the room: the text grows
+            without its own cap and this box scrolls; a press on its blank
+            part below the text puts the caret at the end (iOS's
+            `onTapBlank`). */}
+        <div
+          ref={scrollBoxRef}
+          className={cn(`relative min-h-0 overflow-y-auto px-4 has-[[data-slot=typeahead-menu]]:overflow-visible`, issueTab ? `pt-1.5` : `pt-3.5`, grow && `flex-1`, fill && `cursor-text`)}
+          onMouseDown={
+            fill
+              ? (event) => {
+                  if (event.target !== event.currentTarget) return
+                  const field = event.currentTarget.querySelector(`textarea`)
+                  if (!field) return
+                  event.preventDefault()
+                  field.focus()
+                  field.setSelectionRange(field.value.length, field.value.length)
+                }
+              : undefined
+          }
+        >
           <ChipField
             ref={fieldRef}
             id="new-composer-field"
@@ -316,7 +347,7 @@ export function NewComposer({
             autoFocus={autoFocus && !issueTab}
             placeholder={newComposerPlaceholder(selectedTab)}
             maxLength={SESSIONS_SEND_TEXT_MAX}
-            className={cn(grow ? `min-h-40` : `min-h-16`, `max-h-[50vh]`)}
+            className={cn(grow ? `min-h-40` : `min-h-16`, !fill && `max-h-[50vh]`)}
             onKeyDown={(event) => {
               if (event.nativeEvent.isComposing) return
               if (menu.handleKeyDown(event)) return
