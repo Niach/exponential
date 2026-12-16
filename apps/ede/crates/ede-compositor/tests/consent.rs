@@ -1128,6 +1128,7 @@ fn in_unit(h: &Harness, unit: &str) -> UserManager {
     h.with(move |ede| {
         ede.ipc.consent.unit_stand_in = Some(ede_compositor::prompts::UnitStandIn { cgroup, mapped });
         ede.ipc.consent.manager = Some(access);
+        ede.ipc.consent.lasting_stand_in = Some(true);
     });
     manager
 }
@@ -1201,6 +1202,32 @@ fn the_clis_signed_daemon_uses_the_screen_without_asking_across_restarts_and_upd
     update(&cli, b"release 301");
     release(&releases, &signer, "0.14.301", &cli, None, None);
     assert!(said(&run(&h, &asks, &cli, "", &[], None), "hello").starts_with("ok"), "the updated release");
+}
+
+/// The lasting permission off ([`ede_compositor::unit_watch::LASTING`]):
+/// each start of the genuine daemon is asked once, says so, and an Allow is
+/// that process's alone.
+#[test]
+fn without_the_lasting_permission_every_start_is_asked() {
+    use ede_compositor::unit_watch::Reason;
+    let h = harness();
+    let dir = tempfile::tempdir().unwrap();
+    let asks = gated(&h, dir.path().join("no-policy.toml"));
+    let signer = signer();
+    let releases = dir.path().join("cli-release");
+    let manager = as_daemon(&h, &signer, &releases);
+    h.with(|ede| ede.ipc.consent.lasting_stand_in = Some(false));
+    let cli = copy_as(&dir.path().join("bin"), "exponential", b"release 300");
+    manager.serve(&cli);
+    release(&releases, &signer, "0.14.300", &cli, None, None);
+    for start in ["the first start", "a restart"] {
+        let run = run(&h, &asks, &cli, "", &[], Some((true, Duration::ZERO)));
+        assert!(said(&run, "hello").starts_with("ok"), "{start}: allowed");
+        let pid = run.pid;
+        let asking = run.asked.unwrap_or_else(|| panic!("{start}: asked")).asking;
+        assert!(matches!(asking.key, Key::Process(p, _) if p == pid), "{start}: {:?}", asking.key);
+        assert!(asking.body.ends_with(&format!(" {}", Reason::EachStart.sentence())), "{start}: {}", asking.body);
+    }
 }
 
 /// What is not the CLI's genuine, uninjected daemon run by its unit is asked:
