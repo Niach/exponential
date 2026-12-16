@@ -754,7 +754,17 @@ pub mod ede {
     /// Whether this process runs inside one of Exponential Desktop's agent
     /// spaces: polkit refuses a withdraw and a restore from there.
     pub fn in_agent_space() -> bool {
-        ede_protocol::process::space_by_cgroup(std::process::id()).is_some()
+        std::fs::read_to_string("/proc/self/cgroup").is_ok_and(|cgroup| in_spaces_cgroup(&cgroup))
+    }
+
+    /// A cgroup under any of the compositor's agent-space slices: a space's
+    /// own (`app-exponential_p<c>-s<n>.slice`) or their parent
+    /// (`app-exponential_p<c>.slice`, `ede_protocol::process::spaces_slice`).
+    pub fn in_spaces_cgroup(cgroup: &str) -> bool {
+        ede_protocol::process::space_in_cgroup(cgroup).is_some()
+            || cgroup.lines().flat_map(|line| line.rsplit(':').next().unwrap_or(line).split('/')).any(|unit| {
+                unit.strip_prefix("app-exponential_p").and_then(|rest| rest.strip_suffix(".slice")).is_some_and(|id| !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit()))
+            })
     }
 
     /// pkexec's exit 126 (the prompt dismissed: `run_helper` reads it
@@ -1018,6 +1028,15 @@ mod tests {
     fn a_dismissed_polkit_prompt_is_the_persons_no() {
         assert_eq!(ede::refused("restore: not authorized"), Refused::Declined);
         assert_eq!(ede::refused("restore: dismissed"), Refused::Declined);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn an_agent_space_is_told_by_its_slice() {
+        assert!(ede::in_spaces_cgroup("0::/user.slice/user-1000.slice/user@1000.service/app.slice/app-exponential_p999.slice/run-u7.scope"));
+        assert!(ede::in_spaces_cgroup("0::/user.slice/user-1000.slice/user@1000.service/app.slice/app-exponential_p41.slice/app-exponential_p41-s3.slice/exponential-p41-s3-2.scope"));
+        assert!(!ede::in_spaces_cgroup("0::/user.slice/user-1000.slice/user@1000.service/app.slice/exponential-cli-daemon.service"));
+        assert!(!ede::in_spaces_cgroup("0::/user.slice/user-1000.slice/session-2.scope"));
         assert!(matches!(ede::refused("restore: not authorized, or the helper could not run"), Refused::Failed(_)));
         assert!(matches!(ede::refused("restore: the helper is not installed"), Refused::Failed(_)));
     }
