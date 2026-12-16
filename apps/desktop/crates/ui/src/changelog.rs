@@ -50,15 +50,14 @@ pub(crate) struct ChangelogEntry {
 /// The head entry of the web `CHANGELOG` — see the module docs: this is a
 /// verbatim mirror, gated by a web-side test.
 pub(crate) const LATEST: ChangelogEntry = ChangelogEntry {
-    id: "2026-12-16-screen-memory-yes",
+    id: "2026-12-16-voice-conversation-yes",
     date: "2026-12-16",
-    title: "Exponential Desktop: your Assistant asks before it looks at screen memory",
-    summary: "Exponential Desktop: your Assistant reads Screen memory only after your yes on the desktop's own prompt, which now says that it includes the last 10 minutes.",
-    body: r##"- **Screen memory on Exponential Desktop**: your Assistant gets the stored pictures of your screen only after your yes on the desktop's own prompt for that reply. The prompt says "This includes what was on your screen in the last 10 minutes (Screen memory)."
-- **One yes**: the same yes covers your screen as it is now and the last 10 minutes. Locking the screen, Esc or Stop ends both.
-- **Agent space only**: nothing is asked and nothing is shown.
-- **Other sessions**: no other session gets screen memory, with or without a yes.
-- **macOS, Windows, X11**: unchanged, the Screen memory switch decides."##,
+    title: "Exponential Desktop: one yes for a voice conversation with your Assistant",
+    summary: "Exponential Desktop: when you talk to your Assistant, its screen prompt asks once for the voice conversation, for up to 30 minutes, instead of at every reply.",
+    body: r##"- **One yes while you talk**: when you speak to your Assistant (push to talk or the wake word), Exponential Desktop's prompt asks once: "For this voice conversation, for up to 30 minutes". Its button is **Allow for this conversation**, and it includes the last 10 minutes of Screen memory.
+- **30 minutes at most**: it ends 30 minutes after your yes, not after its last use; then you are asked again.
+- **It ends at once** on Esc, Stop, locking the screen, Mute, switching voice or Computer use off, a call, or signing out.
+- **Everything else asks as before**: typed messages, every other session and every coding session."##,
 };
 
 /// Whether the rail's "What's new" card renders, given the stored

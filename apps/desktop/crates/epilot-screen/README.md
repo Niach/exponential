@@ -105,8 +105,8 @@ What the yes does not do, stated plainly:
   minutes, also what was captured before a yes that ended or a question the
   person declined earlier. That is what the sentence says.
 - **Reading keeps the yes awake.** Each read counts as use of the yes at the
-  desktop, so it does not idle out while the run reads; it never outlives the
-  turn.
+  desktop, so it does not idle out while the run reads; a turn's yes never outlives
+  the turn, a voice conversation's never its 30 minutes.
 - **A lock just before a read.** The desktop is asked, then the store is
   read: a lock that falls between the two lets that one answer through. Its
   frames are from before the lock (capture shows the lock screen after).
@@ -116,15 +116,48 @@ What the yes does not do, stated plainly:
   per-run prompt at all) or older than the sentence never opens a stored
   frame; one with the prompt but without the sentence ignores the request's
   `memory` field and gives the live screen only.
-- **Someone who only speaks.** A next turn continues the yes without a prompt
-  only if the keyboard or pointer was used in the last 60 s, so a person who
-  only talks is asked every turn (Ctrl+Alt+Delete each time).
 
 The frames a yes opens were captured BEFORE it. That is the point of the tool
 ("what was I looking at when I said that"), so the prompt says it and the
 person decides with those words in front of them. Only the member's private
 conversation with their Assistant is ever handed the tool; every other run's
 yes is for the live screen.
+
+## One yes for a voice conversation (#EXP-2818)
+
+A next turn continues a turn's yes only if the keyboard or pointer was used in
+the last 60 s, so someone who only speaks would be asked every turn. For that
+case, and only for the conversation that holds screen memory, a spoken turn
+asks ONE yes for the voice conversation. The prompt says so in the desktop's
+words (30 minutes at most, the last 10 minutes included) and its button reads
+"Allow for this conversation".
+
+| Question | Answer |
+| --- | --- |
+| Which turns ask this way | A turn of the screen-memory reader that the person's own message opened after this device's microphone sent an utterance to it (push to talk, the wake word), in a run the person's own account started. |
+| How long it holds | Until 30 minutes after the yes, by the compositor's clock, not from its last use; then it ends, also in the middle of a turn, and the next turn is asked. |
+| What ends it at once | Esc during a hold, the tray's Stop, the lock, Computer use off, the conversation's end, the run's end, the app quitting. |
+| When the conversation ends | Listening ends or changes on this device (voice switched off or moved to another device, another agent or language, sign-out, Mute, the speech worker gone), a call takes the microphone, or the session's run ends. The next utterance begins another conversation, with a new id, which is asked. |
+| What is still asked every turn | A typed message, a turn a child, an event, a steer or an answered card opened, a call (its own session never holds screen memory), every coding run and every other session. |
+| Who enforces it | The compositor: it binds the yes to the conversation id, the session and the asking connection and keeps the 30 minutes. The app only names the conversation (`epilot::voice_said`) and says when it ended (`epilot::voice_over`). |
+
+Its limits:
+
+- **No banner between turns.** Between two turns the yes is parked: nothing
+  captures or drives, and no stored frame is read. The computer-use banner
+  shows, as for every yes, while a turn holds the keyboard and pointer; no
+  indicator says "a voice conversation's yes is parked".
+- **The app says what a spoken turn is.** The compositor cannot hear the
+  microphone. A program that holds the app's root grant on Exponential Desktop
+  can name a conversation as the app does; it still needs the person's
+  Ctrl+Alt+Delete yes on the sealed prompt, which says "voice conversation"
+  and "30 minutes", and it gets nothing the app could not ask for itself.
+- **An utterance and a typed message close together.** The app marks the
+  session when an utterance is sent, and the next turn the person's own
+  message opens takes the mark. A message typed (on any device) right after
+  speaking can be the one that takes it; both are the person's own.
+- **A dialled wake turn** (the wake word heard here, the turn run by another
+  desktop) and a call are asked as one turn.
 
 ## Who can read it (#EXP-2818)
 

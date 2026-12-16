@@ -390,6 +390,17 @@ pub enum Request {
         /// prompt only if it was given with those words too.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         memory: bool,
+        /// #EXP-2818: the turn is one of voice conversation `voice` (an id
+        /// the app made for it; only with `memory`, else ignored): the
+        /// prompt asks for the conversation
+        /// ([`prompt::screen_run::voice_body`]) and the yes holds for that
+        /// conversation's later turns (`continues`, the same `voice`, the
+        /// same connection) without the person's keyboard or pointer,
+        /// until `prompt::screen_run::VOICE_MINUTES` after the yes; the
+        /// reply's `voice` says so. A turn naming another conversation, or
+        /// one after that time, is asked.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        voice: Option<String>,
     },
     /// #EXP-2804: the run is over: session `session`'s yes ends and its
     /// per-run grants with it. `keep` (with `run`) = only the turn of run
@@ -1844,9 +1855,15 @@ impl Client {
     /// the app's screen memory (#EXP-2818): the reply's `memory` says the
     /// person was asked in those words.
     pub fn ask_screen_run(&mut self, session: SessionId, run: RunId, continues: Option<RunId>, summary: &str, memory: bool) -> Result<prompt::screen_run::Answer, Error> {
+        self.ask_screen_run_of(session, run, continues, summary, memory, None)
+    }
+
+    /// [`Client::ask_screen_run`]; `voice` = the turn's voice conversation
+    /// (#EXP-2818, [`Request::ConfirmScreenRun`]).
+    pub fn ask_screen_run_of(&mut self, session: SessionId, run: RunId, continues: Option<RunId>, summary: &str, memory: bool, voice: Option<&str>) -> Result<prompt::screen_run::Answer, Error> {
         let was = self.call_timeout;
         self.call_timeout = std::time::Duration::from_secs(prompt::screen_run::TIMEOUT_SECS + 10);
-        let reply = self.call(Request::ConfirmScreenRun { session, run, summary: summary.to_string(), continues, memory });
+        let reply = self.call(Request::ConfirmScreenRun { session, run, summary: summary.to_string(), continues, memory, voice: voice.map(str::to_string) });
         self.call_timeout = was;
         serde_json::from_value(reply?).map_err(|e| Error::Protocol(e.to_string()))
     }
@@ -2845,7 +2862,7 @@ mod tests {
             (Request::TakeSealedRequest, false),
             (Request::SealedArmed, false),
             (Request::LaunchEntry { entry: "/usr/share/applications/a.desktop".into(), token: None }, false),
-            (Request::ConfirmScreenRun { session: SessionId::new("run").unwrap(), run: RunId::new("r1").unwrap(), summary: "s".into(), continues: None, memory: false }, false),
+            (Request::ConfirmScreenRun { session: SessionId::new("run").unwrap(), run: RunId::new("r1").unwrap(), summary: "s".into(), continues: None, memory: false, voice: None }, false),
             (Request::EndScreenRun { session: SessionId::new("run").unwrap(), run: None, keep: false }, false),
             (Request::ScreenRunHolds { session: SessionId::new("run").unwrap(), run: RunId::new("r1").unwrap() }, false),
             (Request::SecretFillTarget { space: 1 }, false),
@@ -3079,12 +3096,13 @@ mod tests {
             (Request::HelperHello, serde_json::json!({"id": 1, "op": "helper_hello"})),
             (Request::SealedArmed, serde_json::json!({"id": 1, "op": "sealed_armed"})),
             (Request::LaunchEntry { entry: "/usr/share/applications/a.desktop".into(), token: Some("t".into()) }, serde_json::json!({"id": 1, "op": "launch_entry", "entry": "/usr/share/applications/a.desktop", "token": "t"})),
-            (Request::ConfirmScreenRun { session: SessionId::new("run-1").unwrap(), run: RunId::new("turn-7").unwrap(), summary: "Book a table".into(), continues: None, memory: false }, serde_json::json!({"id": 1, "op": "confirm_screen_run", "session": "run-1", "run": "turn-7", "summary": "Book a table"})),
+            (Request::ConfirmScreenRun { session: SessionId::new("run-1").unwrap(), run: RunId::new("turn-7").unwrap(), summary: "Book a table".into(), continues: None, memory: false, voice: None }, serde_json::json!({"id": 1, "op": "confirm_screen_run", "session": "run-1", "run": "turn-7", "summary": "Book a table"})),
             (Request::EndScreenRun { session: SessionId::new("run-1").unwrap(), run: None, keep: false }, serde_json::json!({"id": 1, "op": "end_screen_run", "session": "run-1"})),
             (Request::EndScreenRun { session: SessionId::new("run-1").unwrap(), run: Some(RunId::new("turn-7").unwrap()), keep: true }, serde_json::json!({"id": 1, "op": "end_screen_run", "session": "run-1", "run": "turn-7", "keep": true})),
-            (Request::ConfirmScreenRun { session: SessionId::new("run-1").unwrap(), run: RunId::new("turn-8").unwrap(), summary: "Book a table".into(), continues: Some(RunId::new("turn-7").unwrap()), memory: false }, serde_json::json!({"id": 1, "op": "confirm_screen_run", "session": "run-1", "run": "turn-8", "summary": "Book a table", "continues": "turn-7"})),
+            (Request::ConfirmScreenRun { session: SessionId::new("run-1").unwrap(), run: RunId::new("turn-8").unwrap(), summary: "Book a table".into(), continues: Some(RunId::new("turn-7").unwrap()), memory: false, voice: None }, serde_json::json!({"id": 1, "op": "confirm_screen_run", "session": "run-1", "run": "turn-8", "summary": "Book a table", "continues": "turn-7"})),
             (Request::ScreenRunHolds { session: SessionId::new("run-1").unwrap(), run: RunId::new("turn-9").unwrap() }, serde_json::json!({"id": 1, "op": "screen_run_holds", "session": "run-1", "run": "turn-9"})),
-            (Request::ConfirmScreenRun { session: SessionId::new("run-1").unwrap(), run: RunId::new("turn-9").unwrap(), summary: "Assistant".into(), continues: None, memory: true }, serde_json::json!({"id": 1, "op": "confirm_screen_run", "session": "run-1", "run": "turn-9", "summary": "Assistant", "memory": true})),
+            (Request::ConfirmScreenRun { session: SessionId::new("run-1").unwrap(), run: RunId::new("turn-9").unwrap(), summary: "Assistant".into(), continues: None, memory: true, voice: None }, serde_json::json!({"id": 1, "op": "confirm_screen_run", "session": "run-1", "run": "turn-9", "summary": "Assistant", "memory": true})),
+            (Request::ConfirmScreenRun { session: SessionId::new("run-1").unwrap(), run: RunId::new("turn-9").unwrap(), summary: "Assistant".into(), continues: None, memory: true, voice: Some("v1".into()) }, serde_json::json!({"id": 1, "op": "confirm_screen_run", "session": "run-1", "run": "turn-9", "summary": "Assistant", "memory": true, "voice": "v1"})),
         ] {
             let call = Call { id: 1, request };
             assert_eq!(serde_json::to_value(&call).unwrap(), json);
@@ -3218,7 +3236,7 @@ mod tests {
             Request::TakeSealedRequest,
             Request::SealedArmed,
             Request::LaunchEntry { entry: "/usr/share/applications/a.desktop".into(), token: None },
-            Request::ConfirmScreenRun { session: SessionId::new("run").unwrap(), run: RunId::new("r1").unwrap(), summary: "s".into(), continues: None, memory: false },
+            Request::ConfirmScreenRun { session: SessionId::new("run").unwrap(), run: RunId::new("r1").unwrap(), summary: "s".into(), continues: None, memory: false, voice: None },
             Request::EndScreenRun { session: SessionId::new("run").unwrap(), run: None, keep: false },
             Request::SecretFillTarget { space: 1 },
             Request::BindShortcuts { owner: "p".into(), shortcuts: vec![] },

@@ -1394,6 +1394,29 @@ it stands now and never asks the person (a parked or ended yes, a locked
 screen: no); the app asks it before every read of its stored screen, and a
 yes that holds counts as used. Root-grant holders only, like the question.
 
+**A voice conversation's yes (#EXP-2818).** `confirm_screen_run {…, memory:
+true, voice: "<id>"}`: the turn is a spoken one of voice conversation `<id>`
+(an id the app makes; without `memory` the field is ignored and the turn is
+asked as one turn). The prompt then says, in the compositor's words, "For
+this voice conversation, for up to 30 minutes: … You are not asked again
+until the conversation ends or the 30 minutes are over. … This includes what
+was on your screen in the last 10 minutes (Screen memory).", its button is
+"Allow for this conversation", and the reply says `voice: true`.
+
+| | A turn's yes | A voice conversation's yes |
+| --- | --- | --- |
+| Continued by the next turn (`continues`) | parked < 120 s, the person's own keyboard or pointer within 60 s, the same connection | the same `voice` id, the same connection; no keyboard or pointer needed |
+| Ends by time | 10 idle minutes in a turn; 120 s parked | 30 minutes after the yes (`screen_run::VOICE`, the compositor's clock, not from its last use), in a turn or parked; 10 idle minutes in a turn |
+| Ends at once | Esc during a hold, the tray's Stop, the lock, `end_screen_run`, the asking connection's end, a question for another run of the session | the same |
+
+A turn that names another conversation, another session, or asks on another
+connection is asked. A turn of the session that names no conversation is
+answered by the turn rule, and the yes is one turn's from then on. Between
+two turns the yes is parked and allows nothing (no capture, no input, no
+`screen_run_holds`). What "the conversation" is, is the app's to say
+(`apps/desktop/crates/epilot-screen/README.md`); the compositor binds the yes
+to the id, the session and the connection, and keeps the time.
+
 ### ePilot on eDE (#EDE-23)
 
 ePilot (`apps/desktop/crates/epilot`) drives an eDE session through this

@@ -375,6 +375,8 @@ pub fn signed_out(cx: &mut App) {
 pub(crate) fn cancel_for_call(cx: &mut App) {
     let Some(entity) = global(cx) else { return };
     entity.update(cx, |this, cx| this.cancel(cx));
+    // #EXP-2818: the microphone is the call's: the voice conversation is over.
+    epilot::voice_over();
 }
 
 /// `etalk::Event`s that belong to listening.
@@ -400,6 +402,10 @@ pub(crate) fn worker_changed(ready: bool, cx: &mut App) {
     entity.update(cx, |this, cx| {
         this.worker_ready = ready;
         // A new worker knows no wake word; one that exited holds no microphone.
+        if !ready {
+            // #EXP-2818: and the voice conversation is over.
+            epilot::voice_over();
+        }
         this.wake_sent = None;
         this.wake_listening = false;
         this.wake_reason = None;
@@ -427,6 +433,10 @@ pub(crate) fn mute_changed(muted: bool, cx: &mut App) {
     let Some(entity) = global(cx) else { return };
     entity.update(cx, |this, cx| {
         this.muted = muted;
+        if muted {
+            // #EXP-2818: Mute ends the voice conversation.
+            epilot::voice_over();
+        }
         this.sync_wake(cx);
     });
 }
@@ -628,6 +638,9 @@ impl PushToTalk {
         };
         if cancel {
             self.cancel(cx);
+            // #EXP-2818: listening ended or changed here: the voice
+            // conversation (and its yes for the person's screen) is over.
+            epilot::voice_over();
         }
         let shortcut = |armed: &Option<Armed>| armed.as_ref().and_then(|armed| armed.shortcut.clone());
         let regrab = shortcut(&before) != shortcut(&armed);
@@ -1259,6 +1272,11 @@ impl PushToTalk {
         let Some(mut outgoing) = host::outgoing(&turn_agent, &heard, cx) else {
             return;
         };
+        // #EXP-2818: this microphone's utterance for a session: its voice
+        // conversation (`epilot::voice_said`).
+        if let etalk::voice::UtteranceTarget::Session { session_id, .. } = &outgoing.target {
+            epilot::voice_said(session_id);
+        }
         let key = self.turn_key.take();
         outgoing.client_message_id = key.clone();
         let text = match &outgoing.target {

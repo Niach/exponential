@@ -559,6 +559,26 @@ pub fn set_screen_memory_reader(session_id: &str, on: bool) {
     }
 }
 
+/// #EXP-2818: this device's microphone sent an utterance to `session_id`
+/// (push to talk, the wake word): its voice conversation began, or goes
+/// on. On Exponential Desktop the screen-memory reader's spoken turns then
+/// ask the person once for the conversation (30 minutes at most, the
+/// desktop's clock) instead of every turn; nothing else changes anywhere.
+pub fn voice_said(session_id: &str) {
+    screen_run::voice_said(session_id);
+}
+
+/// #EXP-2818: every voice conversation of this device's microphone ended
+/// (listening ended or changed, Mute, a call took the microphone, sign-out):
+/// their yes ends at the desktop at once, and the next utterance begins
+/// another conversation, which is asked.
+pub fn voice_over() {
+    match LIVE.get() {
+        Some(Ok(live)) => live.host.voice_over(None),
+        _ => drop(screen_run::voice_ended(None)),
+    }
+}
+
 /// #EXP-2818: may `session_id` read the STORED screen (screen memory's
 /// last ten minutes) now? `Err` = the refusal the agent reads; nothing was
 /// read. The same decision as for seeing the person's live screen: on
