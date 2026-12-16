@@ -418,14 +418,67 @@ pub fn backoff(attempt: u32) -> Duration {
     BACKOFF_FIRST.saturating_mul(1 << attempt.min(8)).min(BACKOFF_LAST)
 }
 
-/// The compositor's screen permissions, told when they differ from the last;
-/// `false` = the shell stopped listening.
-fn told_screens(last: &mut Option<Vec<ede_protocol::ScreenRunInfo>>, list: Vec<ede_protocol::ScreenRunInfo>, tx: &mpsc::Sender<Out>) -> bool {
-    if last.as_ref() == Some(&list) {
-        return true;
+/// #EDE-340: the screen permissions in force, as the loop reads them.
+/// Only a compositor that does not know the op ([`ede_protocol::Error::Unsupported`],
+/// an older one) ends the reading: every other failure is said in the log,
+/// keeps the rows last told and is tried again with a back-off. A failed
+/// read is never told as "no permission".
+struct Permissions {
+    last: Option<Vec<ede_protocol::ScreenRunInfo>>,
+    known: bool,
+    failed: u32,
+    retry_at: Option<Instant>,
+}
+
+/// What came of one answer: go on, the connection is lost, or the shell
+/// stopped listening.
+#[derive(Debug, PartialEq)]
+enum Heard {
+    On,
+    Lost,
+    Closed,
+}
+
+impl Permissions {
+    fn new() -> Self {
+        Self { last: None, known: true, failed: 0, retry_at: None }
     }
-    *last = Some(list.clone());
-    tx.send(Out::Screens(list)).is_ok()
+
+    fn heard(&mut self, said: Result<Vec<ede_protocol::ScreenRunInfo>, ede_protocol::Error>, now: Instant, tx: &mpsc::Sender<Out>) -> Heard {
+        match said {
+            Ok(list) => {
+                if self.failed > 0 {
+                    tracing::info!(failed = self.failed, "the screen permissions are read again");
+                }
+                self.failed = 0;
+                self.retry_at = None;
+                if self.last.as_ref() != Some(&list) {
+                    self.last = Some(list.clone());
+                    if tx.send(Out::Screens(list)).is_err() {
+                        return Heard::Closed;
+                    }
+                }
+                Heard::On
+            }
+            Err(ede_protocol::Error::Io(_)) => Heard::Lost,
+            Err(ede_protocol::Error::Unsupported(e)) => {
+                tracing::info!("no screen permissions from this compositor: {e}");
+                self.known = false;
+                self.retry_at = None;
+                Heard::On
+            }
+            Err(e) => {
+                let again = backoff(self.failed);
+                // At the first failure, then about every five minutes.
+                if self.failed % 30 == 0 {
+                    tracing::error!(failed = self.failed + 1, "the screen permissions could not be read, the computer-use tray may miss one that is in force: {e}");
+                }
+                self.failed = self.failed.saturating_add(1);
+                self.retry_at = Some(now + again);
+                Heard::On
+            }
+        }
+    }
 }
 
 /// The loop: runs until [`Shared::stop`] or until the shell stops listening.
@@ -441,12 +494,9 @@ pub fn run(connect: impl Fn() -> Result<Client, ede_protocol::Error>, shared: &S
     // the read stops for good on a compositor that does not know the op.
     let mut parked: Option<Vec<String>> = None;
     let mut parks = true;
-    // #EDE-340: the screen permissions last told; read at the compositor's
-    // word and with every list (a word lost with a connection), and for
-    // good no more on a compositor that does not tell them. Such a shell
-    // has no row.
-    let mut screens: Option<Vec<ede_protocol::ScreenRunInfo>> = None;
-    let mut tells_screens = true;
+    // #EDE-340: read at the compositor's word and with every list (a word
+    // lost with a connection).
+    let mut screens = Permissions::new();
     let mut space_targets = false;
     let mut window_targets = false;
     // Asks wait for a connection.
@@ -512,6 +562,11 @@ pub fn run(connect: impl Fn() -> Result<Client, ede_protocol::Error>, shared: &S
             shared.wait(generation, until);
             continue;
         };
+        // #EDE-340: a failed read of the screen permissions, again.
+        if screens.retry_at.is_some_and(|at| now >= at) {
+            screens.retry_at = None;
+            asks.push(Ask::Screens);
+        }
         let mut lost = false;
         let mut pending = std::mem::take(&mut asks).into_iter();
         while let Some(ask) = pending.next() {
@@ -555,7 +610,7 @@ pub fn run(connect: impl Fn() -> Result<Client, ede_protocol::Error>, shared: &S
                     }
                 }
                 ask @ (Ask::Screens | Ask::TakeBack { .. }) => {
-                    if !tells_screens {
+                    if !screens.known {
                         continue;
                     }
                     let said = match &ask {
@@ -566,19 +621,15 @@ pub fn run(connect: impl Fn() -> Result<Client, ede_protocol::Error>, shared: &S
                         }
                         _ => client.screen_runs(),
                     };
-                    match said {
-                        Ok(list) => {
-                            if !told_screens(&mut screens, list, tx) {
-                                return;
-                            }
-                        }
-                        Err(ede_protocol::Error::Io(_)) => {
+                    match screens.heard(said, Instant::now(), tx) {
+                        Heard::On => {}
+                        Heard::Closed => return,
+                        Heard::Lost => {
                             lost = true;
                             asks.push(ask);
                             asks.extend(pending.by_ref());
                             break;
                         }
-                        Err(e) => tracing::warn!("screen permissions: {e}"),
                     }
                 }
                 Ask::Control { space, control, view } => {
@@ -600,7 +651,7 @@ pub fn run(connect: impl Fn() -> Result<Client, ede_protocol::Error>, shared: &S
         if !lost {
             match schedule.next(Instant::now()) {
                 Step::Wait(until) => {
-                    let until = [until, schedule.next_fallback()].into_iter().flatten().min();
+                    let until = [until, schedule.next_fallback(), screens.retry_at].into_iter().flatten().min();
                     shared.wait(generation, until);
                     continue;
                 }
@@ -633,18 +684,11 @@ pub fn run(connect: impl Fn() -> Result<Client, ede_protocol::Error>, shared: &S
                             }
                         }
                         // #EDE-340: and the screen permissions.
-                        if tells_screens && !lost {
-                            match client.screen_runs() {
-                                Ok(list) => {
-                                    if !told_screens(&mut screens, list, tx) {
-                                        return;
-                                    }
-                                }
-                                Err(ede_protocol::Error::Io(_)) => lost = true,
-                                Err(e) => {
-                                    tracing::info!("no screen permissions from this compositor: {e}");
-                                    tells_screens = false;
-                                }
+                        if screens.known && screens.retry_at.is_none() && !lost {
+                            match screens.heard(client.screen_runs(), Instant::now(), tx) {
+                                Heard::On => {}
+                                Heard::Closed => return,
+                                Heard::Lost => lost = true,
                             }
                         }
                     }
@@ -864,6 +908,8 @@ mod tests {
         /// a compositor that does not know the ops.
         screens: Mutex<Vec<String>>,
         old_desktop: std::sync::atomic::AtomicBool,
+        /// How many more reads of them are refused (`forbidden`).
+        refusals: AtomicU64,
     }
 
     impl Fake {
@@ -918,6 +964,11 @@ mod tests {
                         self.ops.lock().unwrap().push("screens refused".into());
                         // As one answers a call it cannot parse: without its id.
                         let _ = reply(&mut theirs, Message::Error { id: 0, error: Failure::new(ErrorCode::Invalid, "unknown op") });
+                        continue;
+                    }
+                    Request::ListScreenRuns | Request::TakeBackScreen { .. } if self.refusals.load(Ordering::SeqCst) > 0 => {
+                        self.refusals.fetch_sub(1, Ordering::SeqCst);
+                        let _ = reply(&mut theirs, Message::Error { id, error: Failure::new(ErrorCode::Forbidden, "only the shell") });
                         continue;
                     }
                     request @ (Request::ListScreenRuns | Request::TakeBackScreen { .. }) => {
@@ -1131,6 +1182,27 @@ mod tests {
         shared.ask(Ask::Close(SPACE.into()));
         assert!(until(&rx, Duration::from_secs(1), |o| matches!(o, Out::Spaces(l) if l.is_empty())).is_some());
         assert_eq!(fake.ops.lock().unwrap().iter().filter(|o| *o == "screens refused").count(), 1, "asked once");
+        assert_eq!(fake.hellos.load(Ordering::SeqCst), 1, "on the one connection");
+        shared.stop();
+        handle.join().unwrap();
+    }
+
+    /// #EDE-340 (review V1): a refused read is no "no permission" and not
+    /// the end of reading: the rows last told stay, it is tried again soon
+    /// (no list of the spaces is due for 10 s here), and a Stop that failed
+    /// leaves its row.
+    #[test]
+    fn a_refused_read_of_the_screen_permissions_is_tried_again() {
+        let fake = Arc::new(Fake::default());
+        fake.screens.lock().unwrap().push("s1".into());
+        fake.refusals.store(2, Ordering::SeqCst);
+        let (shared, rx, handle) = start(&fake);
+        assert!(until(&rx, Duration::from_secs(5), |o| *o == Out::Screens(vec![held("s1")])).is_some(), "refused twice, then read");
+        fake.refusals.store(1, Ordering::SeqCst);
+        shared.ask(Ask::TakeBack { session: "s1".into() });
+        assert!(until(&rx, Duration::from_millis(1500), |o| matches!(o, Out::Screens(_))).is_none(), "still in force, still its row");
+        shared.ask(Ask::TakeBack { session: "s1".into() });
+        assert!(until(&rx, Duration::from_secs(1), |o| *o == Out::Screens(vec![])).is_some(), "Stop works again");
         assert_eq!(fake.hellos.load(Ordering::SeqCst), 1, "on the one connection");
         shared.stop();
         handle.join().unwrap();

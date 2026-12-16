@@ -1446,8 +1446,15 @@ no backoff, no pause of the seat, and, unlike `park_session`, nothing is
 parked: an agent space of the session goes on. Both ops and the event are the
 shell's alone, by connection (the shell the compositor started): the app, any
 other holder of the root grant, a run, a space grant and an anonymous
-connection are refused. An older shell never asks; an older compositor
-refuses the op once and the shell shows no row.
+connection are refused. A Stop on a session without a permission in force (a
+stale row) does nothing. The minute shown follows the wall clock at the read
+(a moved wall clock moves it at the next one); the clock that ends the yes
+does not. The rows need a new shell and a new compositor, which ship in one
+package: an older shell never asks, an older compositor does not know the op
+and the shell stops asking. Any other failure of the read is an error in the
+shell's log, keeps the rows last told and is tried again (0.5 s doubling to
+10 s). With root's `[session] helpers = "units"` the compositor does not
+start the shell, so it refuses the read and the tray has no such rows.
 
 ### ePilot on eDE (#EDE-23)
 

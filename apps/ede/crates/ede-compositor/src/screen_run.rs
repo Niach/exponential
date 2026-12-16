@@ -570,6 +570,12 @@ impl Ede {
         "the person has not allowed this run to use their screen (confirm_screen_run)"
     }
 
+    /// #EDE-340: `session` has a permission in force.
+    pub(crate) fn screen_run_in_force(&self, session: &SessionId) -> bool {
+        let now = self.screen_run.now();
+        self.screen_run.allowed.iter().any(|y| &y.session == session && y.in_force(now))
+    }
+
     /// #EDE-340 (`list_screen_runs`): the permissions in force, as given.
     /// An end time is this clock's: what is left of it, added to the wall
     /// clock now and cut to the second, so never later than the real end.

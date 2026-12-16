@@ -1063,6 +1063,9 @@ fn stop_takes_one_permission_back_at_once_and_touches_nothing_else() {
     assert!(backoff(&h).is_none(), "no backoff");
     assert!(cu.confirm_screen_run(s("run-z"), r("t1"), "z").unwrap().allowed, "another session is asked at once");
     assert!(h.ipc().park_session(None).unwrap().is_empty(), "nothing is parked");
+    // A stale row's Stop (nothing in force): the session's next question is asked.
+    assert_eq!(tray.take_back_screen(s("run-new")).unwrap().len(), 2);
+    assert!(cu.confirm_screen_run(s("run-new"), r("t1"), "new").unwrap().allowed);
     // Parked between two turns: gone too, and the next turn cannot continue it.
     cu.end_screen_turn(s("run-b"), r("t1")).unwrap();
     here(&h);

@@ -1309,7 +1309,11 @@ impl Ede {
             Request::ListScreenRuns | Request::TakeBackScreen { .. } if principal != Principal::Root || !self.ipc_is_shell(id) => Err(fail(ErrorCode::Forbidden, "only the shell the compositor started reads the screen permissions in force or takes one back")),
             Request::ListScreenRuns => json(serde_json::to_value(self.screen_run_infos()).unwrap()),
             Request::TakeBackScreen { session } => {
-                self.screen_run_taken_back(&session, "the tray's Stop");
+                // A stale row's Stop: nothing to take back, so nothing that
+                // would decline the session's next question.
+                if self.screen_run_in_force(&session) {
+                    self.screen_run_taken_back(&session, "the tray's Stop");
+                }
                 json(serde_json::to_value(self.screen_run_infos()).unwrap())
             }
             Request::EndScreenRun { session, run, keep } => {
