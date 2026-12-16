@@ -737,6 +737,14 @@ jobs:
       - name: Cargo tests (ePilot, macOS)
         working-directory: apps/desktop
         run: cargo test --locked -p epilot --lib
+      # #EXP-2820: agent-side spawns start disclaimed (no run inherits the
+      # app's Screen Recording).
+      - name: Cargo tests (agent spawns disclaimed, macOS)
+        working-directory: apps/desktop
+        run: |
+          cargo test --locked -p eagent --test disclaim_macos --test spawn_guard
+          cargo test --locked -p eagent --lib -- disclaim::
+          cargo test --locked -p coding --test disclaim_hosts
 
   # EXP-1542 (#FEED-171): the Windows-only cases (leftover.rs's long-path
   # worktree removal past MAX_PATH) never run on the Linux or Mac jobs.

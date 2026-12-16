@@ -182,6 +182,8 @@ pub(crate) fn run_capped(
         use std::os::unix::process::CommandExt as _;
         cmd.process_group(0);
     }
+    // #EXP-2820: claude's own code, on claude's own privacy permissions.
+    eagent::disclaim::prepare(&mut cmd, eagent::disclaim::BaseEnv::Inherited).map_err(|err| format!("claude did not start: {err}"))?;
     let mut child = cmd.spawn().map_err(|err| format!("claude did not start: {err}"))?;
     // Feed stdin from its own thread and close it by dropping it: the CLI
     // reads to EOF, and a child that never reads must not block us.

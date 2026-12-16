@@ -587,7 +587,7 @@ pub fn tree_pids(table: &str, pid: u32) -> Vec<u32> {
 
 #[cfg(unix)]
 fn ps(args: &[&str]) -> Option<String> {
-    let out = std::process::Command::new("ps").args(args).stdin(std::process::Stdio::null()).output().ok()?;
+    let out = terminal::process::background_command(terminal::process::system_tool("ps")).args(args).stdin(std::process::Stdio::null()).output().ok()?;
     Some(String::from_utf8_lossy(&out.stdout).into_owned())
 }
 

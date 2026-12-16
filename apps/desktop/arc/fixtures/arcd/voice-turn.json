@@ -1,0 +1,214 @@
+{
+  "description": "arcd end to end (#ARC-6): the ARC (fixtures/registry/chain.json's seeds, ephemerals and certs) through a simulated phone relay (ArcLink, relay mode) to the hub as chain.json's runner endpoint. `script` drives the scripted speech and agent; `mic` = the turn's Opus frames (16 kHz mono, 20 ms); `steps` = what the ARC receives after each step: sealed EVENTs (glances by item count), TTS audio messages, DISPLAY messages and LOCAL messages.",
+  "script": {
+    "turn": 7,
+    "mic_frames": 60,
+    "heard_after_frames": 30,
+    "heard": [
+      "what's on my list",
+      "for today"
+    ],
+    "reply": "You have one task: ship ARC-6.",
+    "tts_ms": 1000
+  },
+  "mic": [
+    "48828791a26be1da05ca3dff196c8158e94d822d7ae22c567ca99404affe3ef242c023db5246ed7a0a33e9066abfb1cffe00271a5ffc69861ba4dcc8bf7a51413133c6f9437724a4b34cc3778ce1f99ec2bfdecb3e2a8c746ed71d2920",
+    "48a340184fdfc03deff7314fced5ae32399d7f69abb81b34e6b61ec360f441ec24d9819714ee38",
+    "489ba35f73236c8977436c114d1c6fda081b80410b44d14c730359517b7c55fbd9a8e3cde9b3cdc4",
+    "489ba039fc3b89cdff60c864fb0faedad1d64dd7c123d52ca0e5cecb56ef5b2da90cb26c22b3ca3e3b16",
+    "489ba361f1eeea9c9742bf0f6d0183630a31ef1ebec534863a61c09c67ee0e4a07cde60d",
+    "489ba039fc3b013229744da463a778dbe8c86e3a4b0d6ec112577f363c8dd297ebd790",
+    "489ba35f723a9a29415196d2fd5bc9921064ab3106a3dedb855b04b21d886025941e3f223a8145da5310",
+    "489ba35f7329206b09358b2536a7e0ea87aebd65cb5120a0c879a0dedb0ca5dabd81286a2cf9ce73b7f540",
+    "489ba039fc3ba378d0e8049c8f68d7f58df7685aca4d0f37fd0ee107ec6945a81d",
+    "489ba361f1eef510dc140de54ac14832401f00404a5fef7b3af08af7476a8e912fe659dee2f162624dd4a6bc",
+    "489ba039fc3b1d10d4b69c014e24a6e8d2ffaa3fbb2ad2a9856d411df37fed89d8b2",
+    "489ba361f1eef510e3c2f9d7571dbe756a6b7c605d2d671753ac54280467956ea6b0",
+    "489ba35f7329206b07469118f286e91672a1fbec4b3526d93bff3059392e556ba76b02dc1b3f1617c3",
+    "489ba361f1eeea9c868de54da7036e7c74431e13c9c79e9157bd5b232ecb8681fb2c2cc3",
+    "489ba35f73236c86e6fa7d573adb8cb2024e85f825e7730e95e867f34fee33d2b90af5a685b6d0",
+    "489ba35f732dd233551befbc07b65e5467040609a9897c8ce54ef65162809d6737ac09034a863ea11d29",
+    "489ba35f723a9a29c27e4d464b5f7b4f8737c1f0364a4fc989238ac4c9fa04fd1e5ffd65572fa64dd9dc9407eb51d8",
+    "489ba35f732dd2310ed7fff31211e48a30a018d1d9942eafeffaaeae206ddb2d06b4c75f108274b7",
+    "489ba35f7329206565702fc0b46694948526ce68d9a3e053abd1a4b734d0e21c162368080d2b70",
+    "489ba361f1eef510dc6e70be1246860c526c8f0e84a13e7ff91e1efb9f485007ffc6ab10",
+    "489ba35f732dd2335460672b3d459d75f65f23ca56bd0b9b8d39d259ebae40ce30d092225412844f9d3fc380",
+    "489ba361f1eeea9c69f3b28f91be213d5b7b078606cd63ec9e5ad04b3dbc25e2721ae8419643d8179633fe28612e20",
+    "489c1ba1f1eed17c8a08a71ecec8838b5dace2f3b0a388dd6ab5deeed619091fc7c8bec4c7002adaefb6c720c09ea88bddfb2cb0ae4aa254e3dd4aec69c0",
+    "489c1ba1f1eeea9c5b1d0ad786edeb19b868ed8dd80ae4d1c371b5fcde83193859c4d921e98101f153f05dcdedd47fb833626c80592305872b04",
+    "489c1ba1f1eeea9cacf3e5445de7a93f0d74252cfdc585bceb31fd4ea883eee22cfff5a158626b1d0fbc6db80a3c55bed488dc81359ad1eb1170",
+    "489c1ba1f1eeea9c84ae0d4e5ed43fb4a3b1cf3206a9ea45c30144d6a04be3218cc3fce5ae198f0c117dd0028a1730b9f8829accf002c0c160bc604c86bc",
+    "489c1ba1f1eeea9c55dd3ff4c2818f4ea86abe1d270a4988b703fed431b62dedc533de3e37eb209175233df7b190b79ffab24619d7ff37b7541a12ac55",
+    "489c1ba1f1eeea9c95558c6bb2fe1c48493d463de19937694df1773b9d5ce5d6a88680139a06ef277d1f531d6075f8cbad173d80ff9ab68fc0",
+    "489c1ba1f1eeea9c55dd4819395be65255bf2fe6cb9a9ecae7b4f626cf5e9e6bec28976f5519fee8247def7b22fdc130250870f20a06c18ac0ee4246",
+    "489c1ba1f1eeea9c961a193fba61992d8aed860f362eff808ea1107e5b8161989ccf5dc4cc91959be63961f780a260e44cb69ccfa99d40",
+    "489c1ba1f1eeea9c8140bcf3cf9185a380d2a8a54127e7e5c7c786c27971a69f22a1e4974ec159a7f081e352f24f204e7717ce69c78fbeb8860c443a",
+    "489c93e1f1eeea9c969569163f2a96907b885fead4f61a91a906700a04fcbb8097900d37e6b5d7cffa384f049d83cfe0",
+    "489c93e1f1eed17c16d3a51cc802f9128ad8a1c62ccc91f4c6e262a808d62393ac4437db48efe1259b1489d0f193448824c06274a278bccc",
+    "489c93e1f1eeea9c5eb941202b68ede667ee9f432088bad8d6a040b1ce55cb8525226b4046f3144c1e434c2234c515676a47a3f4af9a80",
+    "489c93e1f1eeea9cacf3e5a03de1a4efabe3a3f77c88f4d1522c27bd39d4888c6920067adb7bfd08ad1d62c483fe5fa8",
+    "489c93e1f1eed17c89fb6209f534da484399e76eb830c79689bd359eb0bc92d0dc280181b163ba397cad5424e382e5295080",
+    "489c93e1f1eeea9c5eb94100972ceaf3a7779e1f3e0985f716301eb6e16ce4fe3074094cedea9f2d92a70b6eff085cdf6338bc1b7ab8",
+    "489c93e1f1eed17c8a08a65e0cec400176a85262cdab746c94ace6aa2dd3f9fc0e2efc7416ca1b75c14f8e300b67a7cd01677d62",
+    "489c93e1f1eeea9cad4d58694cf090076fcd701ede70581440d4a9c7c274c10bc17620ea8ee715a0c2ca95fb32694b3e14d7c4aa",
+    "489c93e1f1eeea9c7bf84c0175a969e3fd4d5a8151322b4f6acd25496993729e9c9a1aefced1d3092156cda55ab428b8d0e5b4c0",
+    "48374cd1dc72826b7e7abe3b213a4063a6c85c684a39b46fa2c41607f5c15939b2307b726003379c8e7cf460bd2bf468aa2d5acab567d2c43027c4934be41b4190",
+    "48374cd1dc7282687e5ec70161d2725d4be979edddcdcf8609e72424fc2e1f9d35ccdfa057ddee85a47d7763bb3764d3d4fe27ca6fd7dc1f13d75295df28",
+    "48374cd1dc72828c4a38728ea6666af45b8ae2baf0ab5a927a5be22866a0eb8381291f319e8b469c7ed8a480cc4c4ee3120131aa5feb54a062d226507e40",
+    "48374cd1dc7282548b42febf94db4a3b81380b768a79ec7dda10725d3a01a60306e4819b63584074a8131f3423a3196d79df5881340cdaf847c4cb86b031fe",
+    "48374cd1dc72893740d3713cb5336ca922c1e5a6f893f825f99ff775289adb8bd49278fcceb1e5a801158eb0232b37ca607009d7a132e544580f718536b380",
+    "48376bde62ba36e9d8f9e662aa6e57412360be78d849285df38575885f57643926dae0a2f8060371d1bd596429c48db9dbe2a368171fee4d62f8a8",
+    "48381d41dc727ad9dcc5d7c0f7f4822c737dc56e3b5f462661a2840834ee84663e831daa31e73e3a2839fd8f8e03f53e0609e4aef1f840",
+    "48381d41dc7273ace8979fd5b08467d43c4de430a0ae0dfd9f3177735bed3ab4acc205ff462081307d4fc0fd08688ac37b557d08f42e9c",
+    "48381d41dc727adf2e0e3d4eb3cf306d8bef7375df17a2bb48725f50c3f75aca4b0853b815c1b030f36b2a99ac43e602a128ad236c833bfc",
+    "48381d41dc7288aa475192d916254457e2aab5b7a4cf1b574f8d6f37ded37e948b6e194a9e5c33229b9c9666a1fce3e4146bf1c4400b",
+    "48381d41dc7288cbb965d39f4664de4d972b3215de7867ca204f067bed180ff824d9e7dd51fe34a958c38299e5052b65c3e8c9ea6958d6",
+    "48381d41dc727ad9dba3dcc89c7579206e3b51b9adc76b9a02a612e0dbab5ec128bf3ef3343c9caeb06d25496b650d8d68c3b8f71e0130",
+    "48381d41dc72887db22fef461a6e2f5b856e10e62c5c1e64a9ffca09c321326a87c9ca1a385484e6595ed304b3d2997ccbf7f8807e3190",
+    "48381d41dc7281a296767c279f71e0b2ad6754b4c49033bba9f60964515f0b7cc537dba699b339e5f9c61eca5b8cf05bf10304d31a3c",
+    "48381d41dc7288aa475192d913f0b1f5f1f98f6c200df6c2ef332d1db253e57b392495a0d6a0402b550f43cee4881b5169b6d25272d790",
+    "48381d41dc72742a6723d3b741dfc93629bd21a92aff4cde9ba7619c533b0f8cf8a38f7daae744034d5f2422d7c74c233a2a6f30f2e068e8",
+    "48381d41dc7281b964be6090ec37ef44d403553f2db5779719d70810090091475a91a76f99698bcfee1a6ceea7d0e1f41764e38e2b27a8",
+    "48381d41dc72887db1df8e7884de14196d0da9e11d56462bdd011f1b6eec0eb8b4f30b6a2a115412bc15df8330cc2731a94e26284b12",
+    "48381d41dc727ae64c9d8c8571af3414991edb90df618f3cef0f1bb33ca75b57dbbd1c764fbf23217a150712092b1ac904802ca7cdb4632d",
+    "48381d41dc7288914719c7f79bde0d64eccb902aa22842f8619a8ef0ed8f5dcd83655a640144a99897a4752d4c14780c4f6eb69a62a6c230"
+  ],
+  "steps": [
+    {
+      "step": "sealed",
+      "events": [
+        {
+          "t": "state",
+          "s": "idle"
+        },
+        {
+          "t": "glance",
+          "g": "tasks",
+          "items": 1
+        },
+        {
+          "t": "glance",
+          "g": "ci",
+          "items": 0
+        }
+      ],
+      "audio": 0,
+      "display": 0,
+      "local": []
+    },
+    {
+      "step": "ping",
+      "events": [
+        {
+          "t": "pong"
+        }
+      ],
+      "audio": 0,
+      "display": 0,
+      "local": []
+    },
+    {
+      "step": "talk.start",
+      "events": [
+        {
+          "t": "state",
+          "s": "listening"
+        }
+      ],
+      "audio": 0,
+      "display": 0,
+      "local": []
+    },
+    {
+      "step": "mic",
+      "events": [
+        {
+          "t": "transcript",
+          "turn": 7,
+          "text": "what's on my list",
+          "final": false
+        }
+      ],
+      "audio": 0,
+      "display": 0,
+      "local": []
+    },
+    {
+      "step": "audio_end",
+      "events": [],
+      "audio": 0,
+      "display": 0,
+      "local": []
+    },
+    {
+      "step": "talk.end",
+      "events": [
+        {
+          "t": "transcript",
+          "turn": 7,
+          "text": "what's on my list for today",
+          "final": true
+        },
+        {
+          "t": "state",
+          "s": "thinking"
+        },
+        {
+          "t": "reply",
+          "turn": 7,
+          "text": "You have one task: ship ARC-6."
+        },
+        {
+          "t": "state",
+          "s": "speaking"
+        },
+        {
+          "t": "state",
+          "s": "idle"
+        }
+      ],
+      "audio": 51,
+      "display": 0,
+      "local": []
+    },
+    {
+      "step": "tick",
+      "events": [],
+      "audio": 0,
+      "display": 0,
+      "local": []
+    },
+    {
+      "step": "show",
+      "events": [],
+      "audio": 0,
+      "display": 1,
+      "local": []
+    },
+    {
+      "step": "display.refresh",
+      "events": [],
+      "audio": 0,
+      "display": 1,
+      "local": []
+    },
+    {
+      "step": "clear",
+      "events": [],
+      "audio": 0,
+      "display": 0,
+      "local": [
+        "display.clear"
+      ]
+    },
+    {
+      "step": "refresh_cleared",
+      "events": [],
+      "audio": 0,
+      "display": 0,
+      "local": [
+        "display.clear"
+      ]
+    }
+  ]
+}

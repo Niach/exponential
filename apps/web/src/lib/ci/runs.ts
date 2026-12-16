@@ -42,6 +42,7 @@ import {
   ciRuns,
   commitChecks,
   devices,
+  mergeTrains,
   pullRequestChecks,
   pullRequests,
   repositories,
@@ -498,22 +499,81 @@ async function supersedeOlderRuns(args: { repositoryId: string; pullRequestId: s
   for (const run of older) {
     await applyToRun(run.id, `cancel`, {}, now)
     const checks = (await db.select({ check: ciJobs.check }).from(ciJobs).where(eq(ciJobs.runId, run.id))).map((job) => job.check)
-    if (checks.length === 0) continue
-    await db.transaction(async (tx) => {
-      await tx
-        .delete(commitChecks)
-        .where(and(eq(commitChecks.repositoryId, args.repositoryId), eq(commitChecks.sha, run.sha), inArray(commitChecks.name, checks)))
-      await tx
-        .delete(pullRequestChecks)
-        .where(
-          and(
-            eq(pullRequestChecks.pullRequestId, args.pullRequestId),
-            eq(pullRequestChecks.headSha, run.sha),
-            inArray(pullRequestChecks.name, checks)
-          )
-        )
-    })
+    await dropCheckRows(args.repositoryId, args.pullRequestId, run.sha, checks)
   }
+}
+
+/** Deletes `checks`' rows at `sha` (commit, and the PR's when given): a
+ *  cancelled row counts as failing, so a cancelled stale job leaves none. */
+async function dropCheckRows(repositoryId: string, pullRequestId: string | null, sha: string, checks: readonly string[]): Promise<void> {
+  if (checks.length === 0) return
+  await db.transaction(async (tx) => {
+    await tx
+      .delete(commitChecks)
+      .where(and(eq(commitChecks.repositoryId, repositoryId), eq(commitChecks.sha, sha), inArray(commitChecks.name, [...checks])))
+    if (!pullRequestId) return
+    await tx
+      .delete(pullRequestChecks)
+      .where(
+        and(eq(pullRequestChecks.pullRequestId, pullRequestId), eq(pullRequestChecks.headSha, sha), inArray(pullRequestChecks.name, [...checks]))
+      )
+  })
+}
+
+/** #EXP-2824: jobs nobody can use any more stop (a running one at its next
+ *  beat, which the runner kills cleanly): every unfinished job of a merge
+ *  train's run once that train finished (landed, red, conflict, cancelled,
+ *  error), and the unfinished OPTIONAL jobs of a PR's run once the PR is
+ *  merged or closed or a newer head of it has a run of the same pipeline.
+ *  Their check rows go, as `supersedeOlderRuns`' do. → the jobs cancelled. */
+export async function cancelStaleJobs(now: Date = new Date(), scope: { teamId?: string } = {}): Promise<number> {
+  const unfinished = sql`EXISTS (SELECT 1 FROM ${ciJobs} WHERE ${ciJobs.runId} = ${ciRuns.id} AND ${ciJobs.status} <> 'completed')`
+  const inScope = scope.teamId ? sql`${ciRuns.repositoryId} IN (SELECT id FROM ${repositories} WHERE ${repositories.teamId} = ${scope.teamId})` : sql`TRUE`
+  const trainRuns = await db
+    .select({ id: ciRuns.id, repositoryId: ciRuns.repositoryId, sha: ciRuns.sha })
+    .from(ciRuns)
+    .innerJoin(mergeTrains, eq(mergeTrains.id, ciRuns.mergeTrainId))
+    .where(and(eq(ciRuns.provider, OWN_CI), sql`${mergeTrains.finishedAt} IS NOT NULL`, unfinished, inScope))
+    .limit(100)
+  const newer = db
+    .select({ one: sql`1` })
+    .from(sql`${ciRuns} AS newer`)
+    .where(
+      sql`newer.pull_request_id = ${ciRuns.pullRequestId} AND newer.name = ${ciRuns.name} AND newer.provider = ${ciRuns.provider}
+        AND newer.trigger = 'pull_request' AND newer.sha <> ${ciRuns.sha} AND newer.created_at > ${ciRuns.createdAt}`
+    )
+  const prRuns = await db
+    .select({ id: ciRuns.id, repositoryId: ciRuns.repositoryId, sha: ciRuns.sha, pullRequestId: ciRuns.pullRequestId, ciConfig: repositories.ciConfig })
+    .from(ciRuns)
+    .innerJoin(pullRequests, eq(pullRequests.id, ciRuns.pullRequestId))
+    .innerJoin(repositories, eq(repositories.id, ciRuns.repositoryId))
+    .where(
+      and(
+        eq(ciRuns.provider, OWN_CI),
+        eq(ciRuns.trigger, `pull_request`),
+        unfinished,
+        inScope,
+        or(inArray(pullRequests.state, [`merged`, `closed`]), sql`EXISTS (${newer})`)
+      )
+    )
+    .limit(100)
+  let cancelled = 0
+  const stop = async (run: { id: string; repositoryId: string; sha: string }, pullRequestId: string | null, keep: ReadonlySet<string>) => {
+    const jobs = (await db
+      .select({ id: ciJobs.id, check: ciJobs.check })
+      .from(ciJobs)
+      .where(and(eq(ciJobs.runId, run.id), sql`${ciJobs.status} <> 'completed'`)))
+      .filter((job) => !keep.has(job.check))
+    if (jobs.length === 0) return
+    const { changed } = await applyToRun(run.id, `cancel`, { jobs: jobs.map((job) => job.id) }, now)
+    cancelled += changed.length
+    await dropCheckRows(run.repositoryId, pullRequestId, run.sha, jobs.map((job) => job.check))
+  }
+  for (const run of trainRuns) await stop(run, null, new Set())
+  for (const run of prRuns) {
+    await stop(run, run.pullRequestId, new Set((run.ciConfig as RepositoryCiConfig | null)?.requiredChecks ?? []))
+  }
+  return cancelled
 }
 
 // ── results → check rows ────────────────────────────────────────────────
@@ -1391,7 +1451,10 @@ export async function rerunRun(args: { runId: string; failedOnly: boolean; userI
       })
       .returning({ id: ciRuns.id })
     const ids = new Map(old.map((job) => [job.id, crypto.randomUUID()]))
-    const keep = (job: CiJob) => args.failedOnly && job.status === `completed` && job.conclusion === `success`
+    // #EXP-2826: a job its paths skipped stays skipped (same commit, same
+    // paths), on a full re-run too; it never queues for a runner.
+    const skipped = (job: CiJob) => job.status === `completed` && job.conclusion === `skipped`
+    const keep = (job: CiJob) => skipped(job) || (args.failedOnly && job.status === `completed` && job.conclusion === `success`)
     if (old.length > 0) {
       await tx.insert(ciJobs).values(
         old.map((job) => ({
@@ -1410,8 +1473,8 @@ export async function rerunRun(args: { runId: string; failedOnly: boolean; userI
           ...(keep(job)
             ? {
                 status: `completed` as const,
-                conclusion: `success` as const,
-                reason: `reused`,
+                conclusion: skipped(job) ? (`skipped` as const) : (`success` as const),
+                reason: skipped(job) ? job.reason : `reused`,
                 steps: capStoredSteps(job.steps),
                 logKey: job.logKey,
                 logBytes: 0,
@@ -1457,6 +1520,7 @@ export async function rerunRun(args: { runId: string; failedOnly: boolean; userI
 /** fixtures/runner.json `tick` over every open run: timeouts, lost runners,
  *  the queued-too-long flag; then dispatch whatever is ready or stale. */
 export async function ciTick(now: Date = new Date()): Promise<number> {
+  await cancelStaleJobs(now)
   const open = await db
     .selectDistinct({ runId: ciJobs.runId })
     .from(ciJobs)

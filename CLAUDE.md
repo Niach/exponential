@@ -9,18 +9,18 @@ TanStack Start (React 19, TanStack Router/React DB) · PostgreSQL 18 via Drizzle
 ## Monorepo layout
 
 ```
-apps/web          TanStack Start app (src/lib/trpc = one file per router; routes/api/shapes = one proxy per synced table; lib/sessions = the session tree; lib/emcp = eMCP's server half)
+apps/web          TanStack Start app (src/lib/trpc = a file per router; routes/api/shapes = one proxy per synced table; lib/sessions = the session tree; lib/emcp = eMCP's server half)
 apps/push-relay   Hono/Bun   apps/steer-relay  presence + control + eTalk calls WS hub (Bun; VAPP-43: no session content but calls until #EXP-1941; viewers: eNet)
 apps/site         exponential.at (Astro + Starlight; /sdk/genui = catalogue)
 apps/ios   SwiftUI (Tuist + GRDB; ExpCore/ExpUI)   apps/android  Jetpack Compose
 apps/runner/{web,ios,android}  exported-app runners
 apps/ede          Exponential Desktop (eDE internally, #NEW-10; package + binaries exponential-*): own Cargo workspace; crates/ede-compositor = smithay compositor (winit nested for dev, headless pixman tests)
-apps/desktop      gpui IDE; crates/cli+runner = the `exponential` daemon; crates/eagent = Agents, the server-free agent core (never an app-crate dep); crates/eagent-hub-core = the pure orchestration reducer replaying packages/eagent's fixtures (+ `-wasm`, EXP-1509); crates/coding = the launcher (src/runbook.md); crates/engine = ACP engine; crates/elocal = Local desktops (EDE-55); crates/eui-* + exponential-ui-ffi = the eUI SDK
-packages/db-schema   Drizzle schema + zod/domain types (authoritative; never mirrored here)
+apps/desktop      gpui IDE; crates/cli+runner = the `exponential` daemon; crates/eagent = Agents, the server-free core (no app-crate dep); crates/eagent-hub-core = the pure orchestration reducer on packages/eagent's fixtures (+ `-wasm`, EXP-1509); crates/coding = the launcher (src/runbook.md); crates/engine = ACP engine; crates/elocal = Local desktops (EDE-55); crates/backend-arc + arc-* + device-registry = the ARC (`arcd`); crates/eui-* + exponential-ui-ffi = the eUI SDK
+packages/db-schema   Drizzle schema + zod/domain types (authoritative)
 packages/domain-contract  contract.json → per-language enums + the fixtures (×4 replay) + pure TS references
 packages/etalk            @exp/etalk: eTalk's contract (voice, voice-call, talk-listen, meeting fixtures ×4 + TS references); Rust = crates/etalk*
 packages/ecore            @exp/ecore: eCore's contract.json → Rust crate `ecore` + TS/Swift/Kotlin (ids, grants, verdicts, errors, envelope; types only, gated)
-packages/eagent           @exp/eagent: Agents' orchestration spec (tree, bus, wake-ups, reports, caps, watchdog fixtures + a pure TS reducer); the server (lib/sessions) and eagent-hub-core replay it
+packages/eagent           @exp/eagent: Agents' orchestration spec (tree, bus, wake-ups, reports, caps, watchdog fixtures + a TS reducer); lib/sessions + eagent-hub-core replay it
 packages/eengine          @exp/eengine: the Engine's contract (lifecycle, consent, ports, providers + App Express `express-*.json` fixtures, spec docs/spec/apps.md Part I; docs /docs/sdk/apps/express, skill exponential-express); Rust = crates eengine, eengine-core, eengine-gates
 packages/emcp             @exp/emcp: eMCP's contract (exposes, access, audit, vault, upstream fixtures + TS references); server half = apps/web/src/lib/emcp, Rust = crate emcp
 packages/ui               @exp/ui: theme, shadcn set, shared primitives, islands

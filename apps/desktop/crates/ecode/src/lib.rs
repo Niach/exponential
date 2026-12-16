@@ -30,6 +30,7 @@ mod forge;
 mod git;
 mod remote;
 mod secrets;
+pub mod spawn_policy;
 mod store;
 
 #[cfg(feature = "repo")]

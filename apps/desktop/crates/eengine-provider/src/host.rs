@@ -17,7 +17,7 @@ use serde_json::{json, Map, Value};
 
 use crate::body::{OpClass, PortScope, Spec};
 use crate::convert::{capability, LOCATOR, SECRET, SLOT};
-use crate::error::{ErrorKind, Failure, HostError, UiFailure};
+use crate::error::{ErrorKind, Failure, FailureKind, HostError, UiCode, UiFailure};
 use crate::ports::{redact_query, relative_path_ok, Files, LogSink, Net, Opener, Request, SecretSource, Ui, UiCall, UiError, UiFunction};
 use crate::Limits;
 
@@ -108,20 +108,47 @@ fn secret_forms(value: &str) -> Vec<String> {
     forms
 }
 
+/// Why a port call gave no answer ([`bounded`]).
+enum Missed {
+    /// Not before the deadline (its thread may still run).
+    Late,
+    /// It panicked: a bug in the port, never the script's. Its thread is
+    /// gone, so it is not a hung call.
+    Panicked,
+}
+
 /// Runs `f` on its own thread and waits until `deadline`: a port that
 /// blocks does not hold the call, nor the instance's queue, past its time.
 /// A port call that never returns keeps its thread (a thread cannot be
 /// killed): `in_flight` counts them per instance, and past
-/// `max_hung_port_calls` the instance refuses calls (`hung_ports`).
-fn bounded<T: Send + 'static>(deadline: Instant, in_flight: &Arc<AtomicUsize>, f: impl FnOnce() -> T + Send + 'static) -> Option<T> {
+/// `max_hung_port_calls` the instance refuses calls (`hung_ports`). A port
+/// that panics fails the call at once ([`Missed::Panicked`]) and counts as
+/// nothing: the panic never reaches the host's thread.
+fn bounded<T: Send + 'static>(deadline: Instant, in_flight: &Arc<AtomicUsize>, f: impl FnOnce() -> T + Send + 'static) -> Result<T, Missed> {
     let (tx, rx) = mpsc::sync_channel(1);
     in_flight.fetch_add(1, Ordering::SeqCst);
-    let count = in_flight.clone();
+    // Counted down however the thread ends (a panic too).
+    struct Done(Arc<AtomicUsize>);
+    impl Drop for Done {
+        fn drop(&mut self) {
+            self.0.fetch_sub(1, Ordering::SeqCst);
+        }
+    }
+    let done = Done(in_flight.clone());
     std::thread::spawn(move || {
-        let _ = tx.send(f());
-        count.fetch_sub(1, Ordering::SeqCst);
+        let _done = done;
+        let _ = tx.send(std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).map_err(|_| Missed::Panicked));
     });
-    rx.recv_timeout(deadline.saturating_duration_since(Instant::now())).ok()
+    match rx.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
+        Ok(r) => r,
+        Err(mpsc::RecvTimeoutError::Timeout) => Err(Missed::Late),
+        Err(mpsc::RecvTimeoutError::Disconnected) => Err(Missed::Panicked),
+    }
+}
+
+/// A port that panicked: the host's fault, said so.
+fn port_failed(port: &str) -> HostError {
+    HostError::new(ErrorKind::Host, format!("the {port} port failed (a bug in the host)"))
 }
 
 /// The longest value of a locator's `{param}`, in characters.
@@ -218,6 +245,11 @@ impl<'a> HostSide<'a> {
                 self.step(method, target, Some(ErrorKind::Host), start);
                 Reply::Stop(Failure::limit("timeout", format!("{method} did not answer in time")))
             }
+            Err(Cut::Broken(port)) => {
+                let e = port_failed(port);
+                self.step(method, target, Some(e.kind), start);
+                Reply::Stop(Failure { kind: FailureKind::Script, limit: None, error: Some(e.kind), message: e.message, ui: None })
+            }
             Err(Cut::Ui(mut f)) => {
                 // App text in a failure (what it read, saw, the dialog) is
                 // redacted like any other message: a window may show a secret.
@@ -300,8 +332,9 @@ impl<'a> HostSide<'a> {
                 }
             });
             match answer {
-                Some(r) => r.map_err(Cut::Error),
-                None => Err(Cut::Timeout),
+                Ok(r) => r.map_err(Cut::Error),
+                Err(Missed::Late) => Err(Cut::Timeout),
+                Err(Missed::Panicked) => Err(Cut::Broken("files")),
             }
         })();
         (target, r)
@@ -379,14 +412,15 @@ impl<'a> HostSide<'a> {
             let (net, max) = (self.ports.net.clone(), self.limits.max_http_body_bytes);
             let timeout = self.deadline.saturating_duration_since(Instant::now());
             let response = match bounded(self.deadline, &self.in_flight, move || net.fetch(&request, max, timeout)) {
-                None => return Err(Cut::Timeout),
+                Err(Missed::Late) => return Err(Cut::Timeout),
+                Err(Missed::Panicked) => return Err(Cut::Broken("net")),
                 // The transport's own text may name the URL in any encoding:
                 // it never passes, only its kind.
-                Some(Err(e)) => {
+                Ok(Err(e)) => {
                     let kind = if e.kind == ErrorKind::TooLarge { ErrorKind::TooLarge } else { ErrorKind::Net };
                     return Err(HostError::new(kind, format!("the request to {origin}{} failed ({})", url.path(), kind.name())).into());
                 }
-                Some(Ok(r)) => r,
+                Ok(Ok(r)) => r,
             };
             if response.body.len() > max {
                 return Err(HostError::new(ErrorKind::TooLarge, format!("the body has {} bytes", response.body.len())).into());
@@ -436,10 +470,13 @@ impl<'a> HostSide<'a> {
             let call = UiCall { function, locator: name.clone(), params: values, timeout_ms, text };
             let (port, deadline) = (self.ports.ui.clone(), self.deadline);
             match bounded(self.deadline, &self.in_flight, move || port.call(&call, deadline)) {
-                None => Err(Cut::Timeout),
-                Some(Ok(v)) => Ok(v),
-                Some(Err(UiError::Host(e))) => Err(Cut::Error(e)),
-                Some(Err(UiError::Failure(f))) => Err(Cut::Ui(f)),
+                Err(Missed::Late) => Err(Cut::Timeout),
+                // Typed like any ui failure: the call ends, the script
+                // cannot catch it, the caller sees the port is broken.
+                Err(Missed::Panicked) => Err(Cut::Ui(UiFailure { code: UiCode::Unavailable, locator: Some(name.clone()), seen: Vec::new(), dialog: None, detail: Some("the ui port failed (a bug in the host)".into()) })),
+                Ok(Ok(v)) => Ok(v),
+                Ok(Err(UiError::Host(e))) => Err(Cut::Error(e)),
+                Ok(Err(UiError::Failure(f))) => Err(Cut::Ui(f)),
             }
         })();
         (name, r)
@@ -461,8 +498,11 @@ impl<'a> HostSide<'a> {
             self.effects.pending = true;
             let (open, u) = (self.ports.open.clone(), url.clone());
             match bounded(self.deadline, &self.in_flight, move || open.open(&u)) {
-                None => Err(Cut::Timeout),
-                Some(r) => {
+                Err(Missed::Late) => Err(Cut::Timeout),
+                // Whether it opened is unknown: `pending` stays set, and
+                // the call ends (the script cannot catch it and try again).
+                Err(Missed::Panicked) => Err(Cut::Broken("open")),
+                Ok(r) => {
                     self.effects.pending = false;
                     match r {
                         Ok(()) => {
@@ -488,6 +528,9 @@ enum Cut {
     Timeout,
     /// The ui port's typed failure: the call ends.
     Ui(UiFailure),
+    /// A port panicked (a bug in the host): the call ends, the script
+    /// cannot catch it.
+    Broken(&'static str),
 }
 
 impl From<HostError> for Cut {

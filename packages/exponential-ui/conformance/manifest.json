@@ -255,6 +255,15 @@
       "unit": "case",
       "cases": 4,
       "check": "Reduce the case; the read-only pass disables exactly `disabled` (root, then each lifted template by key). A painting runner mounts it with `readOnly`: every `inert` id paints disabled, every `live` id enabled; without `readOnly` the `disabled` ids paint enabled."
+    },
+    {
+      "id": "focus-ring",
+      "files": [
+        "fixtures/focus-ring.json"
+      ],
+      "unit": "theme × mode × contrast × probe",
+      "cases": 192,
+      "check": "Focus each probe the way its `origin` says (keyboard = Tab, pointer = a press, autofocus = an opening overlay's focus) under the theme, mode and contrast: the painted focus outline (outer edge frame, corner radius, stroke width, colour) and the selected row's active marker equal the fixture, null = none painted. A native runner may check its painter's recipe function instead of pixels."
     }
   ]
 }
