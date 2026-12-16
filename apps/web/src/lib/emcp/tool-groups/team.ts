@@ -414,16 +414,17 @@ export function registerTeamTools(scope: ToolScope) {
   server.registerTool(
     `exponential_repositories_configure_ci`,
     {
-      description: `Switch Exponential's own CI on or off for a team repository (enabled); actionsRunners = the team's runner devices also serve its GitHub Actions (independent of enabled; runs-on: [self-hosted, exp-actions-runner]; the GitHub App needs Administration: write); requiredChecks = check names the merge train also requires (replaces the list). The member who shared the repository or a team owner. Logged as a repository.ci_configured team event.`,
+      description: `Switch Exponential's own CI on or off for a team repository (enabled); actionsRunners = the team's runner devices also serve its GitHub Actions (independent of enabled; runs-on: [self-hosted, exp-actions-runner]; the GitHub App needs Administration: write); requiredChecks = check names the merge train also requires (replaces the list); maxRunning = at most that many of its jobs run at once over all runners (0 = no cap). The member who shared the repository or a team owner. Logged as a repository.ci_configured team event.`,
       inputSchema: strictInput({
         repositoryId: uuidString,
         enabled: z.boolean(),
         actionsRunners: z.boolean().optional(),
         // #EXP-2377: the repository's own required checks (ci_config.requiredChecks).
         requiredChecks: z.array(z.string().min(1).max(255)).max(64).optional(),
+        maxRunning: z.number().int().min(0).max(64).optional(),
       }),
     },
-    async ({ repositoryId, enabled, actionsRunners, requiredChecks }) => {
+    async ({ repositoryId, enabled, actionsRunners, requiredChecks, maxRunning }) => {
       try {
         const [repo] = await db
           .select({ teamId: repositories.teamId, fullName: repositories.fullName })
@@ -437,6 +438,7 @@ export function registerTeamTools(scope: ToolScope) {
           enabled,
           ...(actionsRunners !== undefined ? { actionsRunners } : {}),
           ...(requiredChecks !== undefined ? { requiredChecks } : {}),
+          ...(maxRunning !== undefined ? { maxRunning } : {}),
         })
         const own = await loadCallerSession()
         await db.transaction((tx) =>
@@ -449,6 +451,7 @@ export function registerTeamTools(scope: ToolScope) {
               enabled,
               ...(actionsRunners !== undefined ? { actionsRunners } : {}),
               ...(requiredChecks !== undefined ? { requiredChecks } : {}),
+              ...(maxRunning !== undefined ? { maxRunning } : {}),
               userId: user.id,
               sessionId: own?.id ?? null,
             },

@@ -506,9 +506,14 @@ export function runnerSectionTree(input: {
 }): NestedNode {
   const copy = RUNNER_SETTINGS_COPY
   const ids = RUNNER_SETTINGS_TEST_IDS
+  // #EXP-2816: a device that can't run CI (and whose runner is off) gets
+  // one muted line instead of the section.
+  if (runnerUnsupported(input.kind, input.platform) && !input.settings.enabled) {
+    return { id: ids.section, component: `Text`, props: { text: copy.unavailable, variant: `muted` } }
+  }
   const disabled = !input.owner
   const notice = runnerNotice(input.client, input.caps, input.kind, input.platform)
-  const switchDisabled = disabled || (runnerUnsupported(input.kind, input.platform) && !input.settings.enabled)
+  const switchDisabled = disabled
   const os = runnerOsLabel(input.platform)
   const children: NestedNode[] = []
   if (notice) children.push(runnerInlineNotice(`runner-notice`, copy.notice[notice]))

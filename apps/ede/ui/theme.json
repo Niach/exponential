@@ -1,36 +1,36 @@
 {
-  "$comment": "Exponential Desktop's factory theme (#EDE-235): the Rerusted palette (rerusted design/tokens.json, #RUST-5/#RUST-15; generated, never transcribed) over the built-in exponential theme, dark, and the eDE spacing scale (Cinnamon / Mint-Y as the reference). eUI's `accent` is the hover surface, so it takes Rerusted's muted; the rust is on ring, strokeActive and chart1: fills and icons, never body text. People and agents edit their copy in ~/.config/exponential-desktop/ui; Version history undoes an edit.",
+  "$comment": "Exponential Desktop's factory theme (#EDE-301, replacing #EDE-235's Rerusted palette): a quiet zinc dark over the built-in exponential theme, and the eDE spacing, control and radius scales (Cinnamon / Mint-Y as the reference). eUI's `accent` is the hover surface; chroma is reserved for active marks (strokeActive), links and data (chart1). The ring is a neutral grey: theme tokens set colour, never the renderer's stroke width. People and agents edit their copy in ~/.config/exponential-desktop/ui; Version history undoes an edit.",
   "$schema": "https://ui.exponential.at/schemas/theme/v1.json",
-  "id": "ede-rerusted",
+  "id": "ede-exponential",
   "name": "Exponential Desktop",
   "extends": "exponential",
   "modes": {
     "dark": {
       "color": {
-        "background": "#0f0807",
-        "foreground": "#fcf9f7",
-        "card": "#1e1512",
-        "cardForeground": "#fcf9f7",
-        "popover": "#1e1512",
-        "popoverForeground": "#fcf9f7",
-        "primary": "#eae4e1",
-        "primaryForeground": "#1e1512",
-        "secondary": "#2f2320",
-        "secondaryForeground": "#fcf9f7",
-        "muted": "#2f2320",
-        "mutedForeground": "#b29b93",
-        "accent": "#2f2320",
-        "accentForeground": "#fcf9f7",
-        "ghostHover": "#2f2320",
-        "border": "#61463e",
-        "borderStrong": "#61463e",
-        "input": "#61463e",
-        "ring": "#ba4f1f",
-        "strokeActive": "#ba4f1f",
-        "chart1": "#ba4f1f",
-        "destructive": "#ff6467",
-        "link": "#e0875a",
-        "bubbleOwn": "#3b2018"
+        "background": "#141416",
+        "foreground": "#f2f2f4",
+        "card": "#1b1b1e",
+        "cardForeground": "#f2f2f4",
+        "popover": "#202023",
+        "popoverForeground": "#f2f2f4",
+        "primary": "#ededf0",
+        "primaryForeground": "#18181b",
+        "secondary": "#2d2d32",
+        "secondaryForeground": "#ededf0",
+        "muted": "#27272b",
+        "mutedForeground": "#aaaab4",
+        "accent": "#303035",
+        "accentForeground": "#fafafa",
+        "ghostHover": "#29292e",
+        "border": "#343439",
+        "borderStrong": "#4b4b53",
+        "input": "#494951",
+        "ring": "#a1a1aa",
+        "strokeActive": "#a9b5ff",
+        "chart1": "#9baaff",
+        "destructive": "#ff797e",
+        "link": "#b3bfff",
+        "bubbleOwn": "#303242"
       }
     }
   },
@@ -58,6 +58,12 @@
       "chip": 28,
       "toggle": 34,
       "menuItem": 28
+    },
+    "radius": {
+      "sm": 5,
+      "md": 7,
+      "lg": 9,
+      "xl": 12
     }
   }
 }

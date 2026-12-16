@@ -261,6 +261,9 @@ fn main() -> ExitCode {
     // permissions now, not mid-run.
     if matches!(command, "code" | "run" | "daemon") {
         let data_dir = context::data_dir();
+        // #EXP-2818: the plain screen memory files an older desktop app
+        // left go on a machine where only this service runs too.
+        coding::old_screen_memory::purge(&data_dir);
         let settings = coding::Settings::load(&coding::Settings::default_path(&data_dir));
         // NEW-59: the Work screen the computer hub gates by.
         coding::computer::set_work_display(settings.computer_use_display_id.clone());

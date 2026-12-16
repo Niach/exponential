@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
-import { and, asc, eq } from "drizzle-orm"
+import { and, asc, eq, inArray } from "drizzle-orm"
 import { db } from "@/db/connection"
 import {
   ciJobs,
@@ -465,6 +465,29 @@ describe.skipIf(!ready.ok)(`eCode CI`, { timeout: 30_000 }, () => {
     expect(await runs.releaseJob({ jobId: build.id, token: second!.token })).toEqual({ requeued: true })
     const [again] = await db.select().from(ciJobs).where(eq(ciJobs.id, build.id))
     expect([again.status, again.runnerDeviceId, again.conclusion]).toEqual([`queued`, null, null])
+  })
+
+  it(`#EXP-2377: a repository's maxRunning caps its jobs over every runner`, async () => {
+    const f = await fixture()
+    await db.update(devices).set({ lastSeenAt: new Date(), runner: { enabled: true, labels: [], slots: 2, timeoutMin: 60 } }).where(eq(devices.id, f.deviceRowId))
+    await db.update(repositories).set({ ciConfig: { enabled: true, maxRunning: 1 } }).where(eq(repositories.id, f.repositoryId))
+    const one = { ...PIPELINE, jobs: { build: PIPELINE.jobs.build } }
+    const a = await runs.startRun({ repositoryId: f.repositoryId, sha: `e1`.repeat(20), trigger: `push`, ref: `main`, file: one })
+    const b = await runs.startRun({ repositoryId: f.repositoryId, sha: `e2`.repeat(20), trigger: `push`, ref: `main`, file: one })
+    const [jobA] = await jobsOf((a as { runId: string }).runId)
+    const [jobB] = await jobsOf((b as { runId: string }).runId)
+    // Two free slots, one place: only one job is dispatched.
+    const dispatchedTo = async () =>
+      (await db.select().from(ciJobs).where(inArray(ciJobs.id, [jobA.id, jobB.id]))).filter((job) => job.dispatchedDeviceId !== null).length
+    await runs.dispatchQueued({ teamId: f.teamId })
+    expect(await dispatchedTo()).toBe(1)
+    // A claim past the cap is refused, whichever job it names.
+    expect(await runs.claimJob({ userId: f.userId, deviceId: f.deviceId, jobId: jobA.id })).not.toBeNull()
+    expect(await runs.claimJob({ userId: f.userId, deviceId: f.deviceId, jobId: jobB.id })).toBeNull()
+    // No cap: the second job runs beside the first.
+    await db.update(repositories).set({ ciConfig: { enabled: true } }).where(eq(repositories.id, f.repositoryId))
+    expect(await runs.claimJob({ userId: f.userId, deviceId: f.deviceId, jobId: jobB.id })).not.toBeNull()
+    expect([runs.repoMaxRunning({ maxRunning: 0 }), runs.repoMaxRunning({ maxRunning: 2 }), runs.repoMaxRunning({})]).toEqual([null, 2, null])
   })
 
   it(`secrets reach only default-branch, tag and merge-train runs unless the repo allows pull requests (#EXP-2180)`, async () => {
