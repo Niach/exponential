@@ -160,14 +160,9 @@ fn the_held_switch_on_a_throwaway_mac() {
     denied("re-create the record", std::fs::write(&record, format!("{{\"v\":1,\"uid\":{uid}}}\n")));
     assert!(!switch::effective(true), "asked on, no record, no grandfather: not on");
 
-    // The upgrade path, device-side: a grandfathered device is on with no
-    // record, its first off spends it, then on needs the record.
-    switch::note_grandfathered(Some(true));
-    assert!(switch::effective(true), "grandfathered: on without a record");
-    assert_eq!(switch::local_push_value(true), Some(true));
-    switch::settle(false);
-    switch::note_grandfathered(Some(true));
-    assert!(!switch::effective(true), "the first off spent it, whatever a later beat says");
+    // The update asks once: an asked "on" with no record is not on, before
+    // or after the first reconcile, until root's record is back.
+    assert!(!switch::effective(true), "no record: not on");
     assert_eq!(switch::local_push_value(true), Some(false), "an unconfirmed on is pushed as off");
     let status = Command::new("/bin/sh").args(["-c", &line]).status().unwrap();
     assert!(status.success());

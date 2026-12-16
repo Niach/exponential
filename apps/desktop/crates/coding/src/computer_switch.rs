@@ -12,9 +12,9 @@
 //!   copy, the file), needs the person's admin password in a prompt the OS
 //!   draws ([`HeldStore::request_on`]), raised at most once per ON edge and
 //!   backed off after a no ([`Controller`]); a no reverts the asked value;
-//! - an upgrade is not an off: a device the server knew as on before this
-//!   build counts as confirmed until its first off (the server-held
-//!   grandfather fact, [`note_grandfathered`]; no API can set it).
+//! - an update to a build that holds the switch asks once: a Mac that had
+//!   it on has no record yet, so its first start asks for the password
+//!   (nothing a server or a file says can stand in for it).
 //!
 //! The device pushes only the EFFECTIVE value up ([`push_value`]): a local
 //! "on" nobody confirmed never reaches the server as if a person had set it.
@@ -24,7 +24,7 @@
 //! same [`HeldStore`]. Elsewhere nothing is held and the asked value is the
 //! switch, as before.
 
-use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::atomic::Ordering;
 use std::time::{Duration, SystemTime};
 
 /// Whether this build holds the switch: macOS, built with the
@@ -40,17 +40,6 @@ pub enum Switch {
     On,
     /// Asked for, not confirmed on this machine yet ("Confirm on this Mac").
     NeedsConfirm,
-}
-
-/// The server's grandfather fact for this device's row, as this process
-/// last heard it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Grandfather {
-    /// No heartbeat answered yet: nothing is decided on it (no prompt, no
-    /// push of the switch).
-    Unknown,
-    No,
-    Yes,
 }
 
 /// Where the person's confirmation is held.
@@ -79,10 +68,10 @@ pub enum Refused {
 }
 
 /// The switch from its facts (pure).
-pub fn state_of(enforced: bool, asked: bool, held: bool, grandfather: Grandfather) -> Switch {
+pub fn state_of(enforced: bool, asked: bool, held: bool) -> Switch {
     if !asked {
         Switch::Off
-    } else if !enforced || held || grandfather == Grandfather::Yes {
+    } else if !enforced || held {
         Switch::On
     } else {
         Switch::NeedsConfirm
@@ -92,38 +81,28 @@ pub fn state_of(enforced: bool, asked: bool, held: bool, grandfather: Grandfathe
 /// [`state_of`] before this process's first defaults reconcile
 /// (`reconciled` false): nothing is on yet, so a server off still pending
 /// is applied (and drops the record) before any grant reads the switch.
-pub fn current_of(enforced: bool, reconciled: bool, asked: bool, held: bool, grandfather: Grandfather) -> Switch {
+pub fn current_of(enforced: bool, reconciled: bool, asked: bool, held: bool) -> Switch {
     if enforced && !reconciled {
         return if asked { Switch::NeedsConfirm } else { Switch::Off };
     }
-    state_of(enforced, asked, held, grandfather)
+    state_of(enforced, asked, held)
 }
 
 /// The value this device pushes as its row's `computerUse` (pure): the
-/// effective switch. `None` = not decidable yet (the grandfather fact is
-/// unknown): the push waits, so an upgrade's first push never reads as an
-/// off.
-pub fn push_value(enforced: bool, asked: bool, held: bool, grandfather: Grandfather) -> Option<bool> {
-    match state_of(enforced, asked, held, grandfather) {
+/// effective switch. `None` = not decidable yet (before this process's
+/// first reconcile): the push waits a beat.
+pub fn push_value(enforced: bool, reconciled: bool, asked: bool, held: bool) -> Option<bool> {
+    match current_of(enforced, reconciled, asked, held) {
         Switch::On => Some(true),
         Switch::Off => Some(false),
-        Switch::NeedsConfirm if grandfather == Grandfather::Unknown => None,
+        Switch::NeedsConfirm if enforced && !reconciled => None,
         Switch::NeedsConfirm => Some(false),
     }
 }
 
 // ---------------------------------------------------------------------------
-// The process's view (the store, the grandfather fact)
+// The process's view (the store, the first reconcile)
 // ---------------------------------------------------------------------------
-
-const GF_UNKNOWN: u8 = 0;
-const GF_NO: u8 = 1;
-const GF_YES: u8 = 2;
-/// An off was seen in this process: no later answer brings the grandfather
-/// back (the server clears it once the off reaches it).
-const GF_SPENT: u8 = 3;
-
-static GRANDFATHER: AtomicU8 = AtomicU8::new(GF_UNKNOWN);
 
 static RECONCILED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
@@ -136,27 +115,6 @@ pub fn note_reconciled() {
 /// Whether [`note_reconciled`] happened in this process.
 pub fn reconciled() -> bool {
     RECONCILED.load(Ordering::SeqCst)
-}
-
-/// A heartbeat's answer for this device's row (`None` = a server that does
-/// not say: no grandfather).
-pub fn note_grandfathered(value: Option<bool>) {
-    let next = if value == Some(true) { GF_YES } else { GF_NO };
-    let _ = GRANDFATHER.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |now| (now != GF_SPENT).then_some(next));
-}
-
-/// The grandfather fact as this process knows it.
-pub fn grandfather() -> Grandfather {
-    match GRANDFATHER.load(Ordering::SeqCst) {
-        GF_UNKNOWN => Grandfather::Unknown,
-        GF_YES => Grandfather::Yes,
-        _ => Grandfather::No,
-    }
-}
-
-/// An off was seen: the grandfather is spent for this process's life.
-fn spend_grandfather() {
-    GRANDFATHER.store(GF_SPENT, Ordering::SeqCst);
 }
 
 /// This machine's store: macOS's root-owned record; elsewhere none (the
@@ -191,7 +149,7 @@ impl HeldStore for NotHeld {
 /// The switch on this device for the asked value `asked`.
 pub fn current(asked: bool) -> Switch {
     let held = ENFORCED && asked && store().held();
-    current_of(ENFORCED, reconciled(), asked, held, grandfather())
+    current_of(ENFORCED, reconciled(), asked, held)
 }
 
 /// THE check every grant decision makes: is Computer use on here?
@@ -201,22 +159,15 @@ pub fn effective(asked: bool) -> bool {
 
 /// The `computerUse` this device pushes for the asked value ([`push_value`]).
 pub fn local_push_value(asked: bool) -> Option<bool> {
-    if ENFORCED && asked && !reconciled() {
-        return None;
-    }
     let held = ENFORCED && asked && store().held();
-    push_value(ENFORCED, asked, held, grandfather())
+    push_value(ENFORCED, reconciled(), asked, held)
 }
 
 /// Every host's half of an off, on each look at the asked value: an off
-/// spends the grandfather and drops a held record, whoever wrote the off.
-/// `held` = the store's answer now. `true` = the record must be cleared.
+/// drops a held record, whoever wrote the off. `held` = the store's answer
+/// now. `true` = the record must be cleared.
 pub fn observe_asked(asked: bool, held: bool) -> bool {
-    if asked {
-        return false;
-    }
-    spend_grandfather();
-    held
+    !asked && held
 }
 
 static SWITCHED_ON_HERE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -274,7 +225,7 @@ pub enum Step {
 }
 
 /// The app's half of the switch: raises the prompt at most once per ON
-/// edge, never while the grandfather fact is unknown, and after a no only
+/// edge, never before this process's first reconcile, and after a no only
 /// when the person clicks the switch in the app's own window until the
 /// backoff passes.
 #[derive(Debug, Default)]
@@ -304,16 +255,17 @@ impl Controller {
     /// One look: `asked` the asked value, `held` the store's answer,
     /// `clicked` = the person switched it on in the app's own window since
     /// the last look.
-    pub fn tick(&mut self, asked: bool, held: bool, grandfather: Grandfather, clicked: bool, now: SystemTime) -> Step {
+    /// `ready` = this process's first reconcile ran ([`reconciled`]).
+    pub fn tick(&mut self, asked: bool, held: bool, ready: bool, clicked: bool, now: SystemTime) -> Step {
         if !asked {
             self.edge_handled = false;
             return if held { Step::Clear } else { Step::Nothing };
         }
-        if state_of(true, asked, held, grandfather) == Switch::On {
+        if state_of(true, asked, held) == Switch::On {
             self.edge_handled = false;
             return Step::Nothing;
         }
-        if self.asking || grandfather == Grandfather::Unknown {
+        if self.asking || !ready {
             return Step::Nothing;
         }
         if clicked {
@@ -688,29 +640,22 @@ mod tests {
 
     #[test]
     fn off_is_off_and_on_needs_the_held_confirmation() {
-        use Grandfather::*;
-        for grandfather in [Unknown, No, Yes] {
-            for held in [false, true] {
-                assert_eq!(state_of(true, false, held, grandfather), Switch::Off, "an asked off is off, from any source");
-                assert_eq!(state_of(false, true, held, grandfather), Switch::On, "a platform that does not hold the switch: as asked");
-            }
+        for held in [false, true] {
+            assert_eq!(state_of(true, false, held), Switch::Off, "an asked off is off, from any source");
+            assert_eq!(state_of(false, true, held), Switch::On, "a platform that does not hold the switch: as asked");
         }
-        assert_eq!(state_of(true, true, true, No), Switch::On);
-        assert_eq!(state_of(true, true, false, Yes), Switch::On, "an upgrade is not an off");
-        assert_eq!(state_of(true, true, false, No), Switch::NeedsConfirm);
-        assert_eq!(state_of(true, true, false, Unknown), Switch::NeedsConfirm);
+        assert_eq!(state_of(true, true, true), Switch::On);
+        assert_eq!(state_of(true, true, false), Switch::NeedsConfirm, "an update to a holding build asks once");
     }
 
     /// #EXP-2805 (c) review: before this process's first reconcile a record
     /// alone grants nothing (a server off may still be on its way).
     #[test]
     fn nothing_is_on_before_the_first_reconcile() {
-        use Grandfather::*;
-        assert_eq!(current_of(true, false, true, true, No), Switch::NeedsConfirm, "a local record alone, no reconcile yet");
-        assert_eq!(current_of(true, false, true, false, Yes), Switch::NeedsConfirm);
-        assert_eq!(current_of(true, false, false, true, No), Switch::Off);
-        assert_eq!(current_of(true, true, true, true, No), Switch::On);
-        assert_eq!(current_of(false, false, true, false, Unknown), Switch::On, "unchanged where the switch is not held");
+        assert_eq!(current_of(true, false, true, true), Switch::NeedsConfirm, "a local record alone, no reconcile yet");
+        assert_eq!(current_of(true, false, false, true), Switch::Off);
+        assert_eq!(current_of(true, true, true, true), Switch::On);
+        assert_eq!(current_of(false, false, true, false), Switch::On, "unchanged where the switch is not held");
     }
 
     #[test]
@@ -733,61 +678,54 @@ mod tests {
 
     #[test]
     fn a_restored_backoff_holds_across_a_restart() {
-        use Grandfather::*;
         let now = SystemTime::now();
         let mut c = Controller::new();
-        assert_eq!(c.tick(true, false, No, false, now), Step::Prompt);
+        assert_eq!(c.tick(true, false, true, false, now), Step::Prompt);
         c.answered(&Err(Refused::Declined), now);
         let mut restarted = Controller::with_backoff(c.backoff());
-        assert_eq!(restarted.tick(true, false, No, false, now), Step::Revert, "a restart does not reset the backoff");
-        assert_eq!(restarted.tick(true, false, No, true, now), Step::Prompt, "the person's click still asks");
+        assert_eq!(restarted.tick(true, false, true, false, now), Step::Revert, "a restart does not reset the backoff");
+        assert_eq!(restarted.tick(true, false, true, true, now), Step::Prompt, "the person's click still asks");
     }
 
     #[test]
     fn only_the_effective_switch_is_pushed() {
-        use Grandfather::*;
-        assert_eq!(push_value(true, true, false, No), Some(false), "a local on nobody confirmed is pushed as off");
-        assert_eq!(push_value(true, true, false, Unknown), None, "before the grandfather is known: no push");
-        assert_eq!(push_value(true, false, false, Unknown), Some(false), "off is always pushed");
-        assert_eq!(push_value(true, true, true, No), Some(true));
-        assert_eq!(push_value(true, true, false, Yes), Some(true));
-        assert_eq!(push_value(false, true, false, Unknown), Some(true), "unchanged where the switch is not held");
+        assert_eq!(push_value(true, true, true, false), Some(false), "a local on nobody confirmed is pushed as off");
+        assert_eq!(push_value(true, false, true, true), None, "before the first reconcile: no push of an on");
+        assert_eq!(push_value(true, false, false, false), Some(false), "off is always pushed");
+        assert_eq!(push_value(true, true, true, true), Some(true));
+        assert_eq!(push_value(false, false, true, false), Some(true), "unchanged where the switch is not held");
     }
 
     #[test]
-    fn an_off_drops_the_record_and_spends_the_grandfather() {
+    fn an_off_drops_the_record() {
         assert!(!observe_asked(true, true), "on: nothing to drop");
         assert!(observe_asked(false, true), "off with a record: drop it");
         assert!(!observe_asked(false, false));
-        note_grandfathered(Some(true));
-        assert_eq!(grandfather(), Grandfather::No, "a stale beat never brings a spent grandfather back");
     }
 
     #[test]
     fn the_controller_asks_once_per_on_edge_and_backs_off_after_a_no() {
-        use Grandfather::*;
         let now = SystemTime::now();
         let mut c = Controller::new();
-        assert_eq!(c.tick(true, false, Unknown, false, now), Step::Nothing, "never before the grandfather is known");
-        assert_eq!(c.tick(true, false, No, false, now), Step::Prompt);
+        assert_eq!(c.tick(true, false, false, false, now), Step::Nothing, "never before the first reconcile");
+        assert_eq!(c.tick(true, false, true, false, now), Step::Prompt, "the update's one question");
         assert!(c.asking());
-        assert_eq!(c.tick(true, false, No, false, now), Step::Nothing, "one prompt at a time");
+        assert_eq!(c.tick(true, false, true, false, now), Step::Nothing, "one prompt at a time");
         assert_eq!(c.answered(&Err(Refused::Declined), now), Step::Revert, "a no reverts the asked value");
-        assert_eq!(c.tick(false, false, No, false, now), Step::Nothing);
-        assert_eq!(c.tick(true, false, No, false, now), Step::Revert, "a new edge inside the backoff: no prompt");
-        assert_eq!(c.tick(true, false, No, false, now), Step::Nothing, "and only once per edge");
-        assert_eq!(c.tick(true, false, No, true, now), Step::Prompt, "the person's own click asks even in the backoff");
+        assert_eq!(c.tick(false, false, true, false, now), Step::Nothing);
+        assert_eq!(c.tick(true, false, true, false, now), Step::Revert, "a new edge inside the backoff: no prompt");
+        assert_eq!(c.tick(true, false, true, false, now), Step::Nothing, "and only once per edge");
+        assert_eq!(c.tick(true, false, true, true, now), Step::Prompt, "the person's own click asks even in the backoff");
         assert_eq!(c.answered(&Err(Refused::Declined), now), Step::Revert);
         let later = now + BACKOFF_FIRST + Duration::from_secs(1); // past the first wait, inside the doubled one
-        assert_eq!(c.tick(false, false, No, false, later), Step::Nothing);
-        assert_eq!(c.tick(true, false, No, false, later), Step::Revert, "the backoff doubled");
+        assert_eq!(c.tick(false, false, true, false, later), Step::Nothing);
+        assert_eq!(c.tick(true, false, true, false, later), Step::Revert, "the backoff doubled");
         let much_later = later + BACKOFF_MAX;
-        assert_eq!(c.tick(false, false, No, false, much_later), Step::Nothing);
-        assert_eq!(c.tick(true, false, No, false, much_later), Step::Prompt);
+        assert_eq!(c.tick(false, false, true, false, much_later), Step::Nothing);
+        assert_eq!(c.tick(true, false, true, false, much_later), Step::Prompt);
         assert_eq!(c.answered(&Ok(()), much_later), Step::Nothing);
-        assert_eq!(c.tick(true, true, No, false, much_later), Step::Nothing, "held: on");
-        assert_eq!(c.tick(false, true, No, false, much_later), Step::Clear, "off drops the record");
-        assert_eq!(c.tick(true, false, Yes, false, much_later), Step::Nothing, "grandfathered: on, never asked");
+        assert_eq!(c.tick(true, true, true, false, much_later), Step::Nothing, "held: on");
+        assert_eq!(c.tick(false, true, true, false, much_later), Step::Clear, "off drops the record");
     }
 
     /// A fake file system for [`record_ok`].

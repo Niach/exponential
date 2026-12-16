@@ -1418,7 +1418,6 @@ export const devicesRouter = router({
           updateRequestedAt: devices.updateRequestedAt,
           launchDefaults: devices.launchDefaults,
           launchDefaultsUpdatedAt: devices.launchDefaultsUpdatedAt,
-          computerUseGrandfathered: devices.computerUseGrandfathered,
         })
       const row = updated[0]
       if (row) await notifySettled(ctx.session.user.id, settled)
@@ -1478,9 +1477,6 @@ export const devicesRouter = router({
         ok: true,
         updateRequested: Boolean(row.updateRequestedAt),
         commands: pending,
-        // #EXP-2805 (c): the device's grandfather fact (its Computer use
-        // switch was on before the device held it), on every beat.
-        computerUseGrandfathered: row.computerUseGrandfathered,
         ...(voice ? { voice } : {}),
         ...(wantsDefaults
           ? {

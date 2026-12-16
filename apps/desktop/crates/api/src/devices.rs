@@ -248,11 +248,6 @@ pub struct HeartbeatResult {
     /// re-register until the next launch (the server refuses it anyway).
     #[serde(default)]
     pub removed: bool,
-    /// #EXP-2805 (c): the row's grandfather fact (the Computer use switch
-    /// was on before the switch was held; spent by its first off). Absent =
-    /// a server that does not say.
-    #[serde(default)]
-    pub computer_use_grandfathered: Option<bool>,
 }
 
 /// `devices.heartbeat` — bump `last_seen_at`, report the live-session count

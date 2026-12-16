@@ -62,10 +62,8 @@ fn held_switch(control: &mut coding::computer_switch::Controller, answer: &Promp
     if step == Step::Nothing {
         let held = switch::store().held();
         // Nothing is decided before this process's first reconcile (a server
-        // off may still be on its way): the controller waits like it does
-        // for an unknown grandfather.
-        let grandfather = if switch::reconciled() { switch::grandfather() } else { switch::Grandfather::Unknown };
-        step = control.tick(asked, held, grandfather, switch::take_person_switched_on(), now);
+        // off may still be on its way).
+        step = control.tick(asked, held, switch::reconciled(), switch::take_person_switched_on(), now);
     }
     match step {
         Step::Nothing => {}

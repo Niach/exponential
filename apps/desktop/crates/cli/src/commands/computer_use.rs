@@ -43,7 +43,7 @@ pub fn run(args: &[String]) -> CommandResult {
         }
         "status" => {
             let held = switch::ENFORCED && switch::store().held();
-            let state = switch::state_of(switch::ENFORCED, settings.computer_use, held, switch::Grandfather::No);
+            let state = switch::state_of(switch::ENFORCED, settings.computer_use, held);
             println!(
                 "{}",
                 match state {

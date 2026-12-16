@@ -382,7 +382,6 @@ export const devicesColumns = {
   acpAgents: json.nullable() as unknown as z.ZodType<Row<typeof S.devices>["acpAgents"]>,
   launchDefaults: json.nullable() as unknown as z.ZodType<Row<typeof S.devices>["launchDefaults"]>,
   launchDefaultsUpdatedAt: z.date().nullable(),
-  computerUseGrandfathered: z.boolean(),
   agentAccounts: json.nullable() as unknown as z.ZodType<Row<typeof S.devices>["agentAccounts"]>,
   agentUsage: json.nullable() as unknown as z.ZodType<Row<typeof S.devices>["agentUsage"]>,
   agentSignOutNotified: json as unknown as z.ZodType<Row<typeof S.devices>["agentSignOutNotified"]>,

@@ -1217,13 +1217,6 @@ fn run_host(ctx: Arc<Ctx>, label_flag: Option<String>, worker: Option<&Worker>) 
                     if let (Some(voice), Some(settings)) = (&voice, backend_exponential::presence::beat_voice(&result)) {
                         voice.settings(settings);
                     }
-                    // #EXP-2805 (c): the row's grandfather fact, before this
-                    // beat's defaults reconcile reads the switch.
-                    if result.ok {
-                        coding::computer_switch::note_grandfathered(
-                            result.extra.get(backend_exponential::presence::BEAT_GRANDFATHERED).and_then(serde_json::Value::as_bool),
-                        );
-                    }
                     // Only an ACCEPTED beat updates the last-sent copies: a
                     // failed one must resend on the next tick.
                     if send_accounts {
