@@ -585,7 +585,7 @@ mod tests {
         assert_eq!(c.tick(true, false, No, false, now), Step::Nothing, "and only once per edge");
         assert_eq!(c.tick(true, false, No, true, now), Step::Prompt, "the person's own click asks even in the backoff");
         assert_eq!(c.answered(&Err(Refused::Declined), now), Step::Revert);
-        let later = now + BACKOFF_FIRST * 2 + Duration::from_secs(1);
+        let later = now + BACKOFF_FIRST + Duration::from_secs(1); // past the first wait, inside the doubled one
         assert_eq!(c.tick(false, false, No, false, later), Step::Nothing);
         assert_eq!(c.tick(true, false, No, false, later), Step::Revert, "the backoff doubled");
         let much_later = later + BACKOFF_MAX;
