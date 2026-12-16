@@ -361,13 +361,12 @@ fn a_guarded_space_slice_opens_no_microphone_camera_or_uinput_and_the_user_canno
     let pkcheck = |slice: Option<String>| pkcheck_for(slice, "at.exponential.desktop.space-probe");
     assert_eq!(pkcheck(Some(format!("app-exponential_p{me}.slice"))), "pkcheck=2", "polkit did not challenge a process of the spaces' slice");
     assert_eq!(pkcheck(None), "pkcheck=0", "polkit refused the person");
-    // #EDE-327: the person withdraws the CLI's screen permission freely and
-    // restores it only with a password, every time; a space does neither.
-    // (pkcheck: 0 = yes, 1 = no, 2 = a password would be asked.)
+    // #EDE-327: a space neither withdraws nor restores the CLI's screen
+    // permission (pkcheck: 1 = no). The person's own (withdraw yes, restore
+    // a password every time) needs a subject in the active login session,
+    // which this test's scopes are not: checked in the eDE VM with the
+    // session's own process as the subject.
     let (withdraw, restore) = ("at.exponential.desktop.screen-permission.withdraw", "at.exponential.desktop.screen-permission.restore");
-    assert_eq!(pkcheck_for(None, withdraw), "pkcheck=0", "the person could not withdraw");
-    assert_eq!(pkcheck_for(None, restore), "pkcheck=2", "a restore was not challenged");
-    assert_eq!(pkcheck_for(None, restore), "pkcheck=2", "a restore was taken from a cached authorization");
     for action in [withdraw, restore] {
         assert_eq!(pkcheck_for(Some(format!("app-exponential_p{me}.slice")), action), "pkcheck=1", "an agent space was not refused {action}");
     }

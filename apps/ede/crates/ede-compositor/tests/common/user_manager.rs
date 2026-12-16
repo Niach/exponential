@@ -37,6 +37,11 @@ pub struct Unit {
     pub environment_files: Vec<String>,
     pub manager_environment: Vec<String>,
     pub bind_paths: Vec<(String, String)>,
+    /// #EDE-327 (review N4): as a real user manager says them by default.
+    pub working_directory: String,
+    pub inaccessible_paths: Vec<String>,
+    pub protect_home: String,
+    pub selinux_context: (bool, String),
 }
 
 impl Default for Unit {
@@ -54,6 +59,10 @@ impl Default for Unit {
             environment_files: Vec::new(),
             manager_environment: vec!["PATH=/usr/local/bin:/usr/bin:/bin".into(), "LANG=C.UTF-8".into()],
             bind_paths: Vec::new(),
+            working_directory: format!("!{}", std::env::var("HOME").unwrap_or_default()),
+            inaccessible_paths: Vec::new(),
+            protect_home: "no".into(),
+            selinux_context: (false, String::new()),
         }
     }
 }
@@ -206,6 +215,41 @@ impl Service {
     #[zbus(property, name = "BindPaths")]
     fn bind_paths(&self) -> Vec<(String, String, bool, u64)> {
         self.unit.lock().unwrap().bind_paths.iter().map(|(a, b)| (a.clone(), b.clone(), false, 0)).collect()
+    }
+
+    #[zbus(property, name = "WorkingDirectory")]
+    fn working_directory(&self) -> String {
+        self.unit.lock().unwrap().working_directory.clone()
+    }
+
+    #[zbus(property, name = "InaccessiblePaths")]
+    fn inaccessible_paths(&self) -> Vec<String> {
+        self.unit.lock().unwrap().inaccessible_paths.clone()
+    }
+
+    #[zbus(property, name = "ProtectHome")]
+    fn protect_home(&self) -> String {
+        self.unit.lock().unwrap().protect_home.clone()
+    }
+
+    #[zbus(property, name = "ProtectProc")]
+    fn protect_proc(&self) -> String {
+        "default".into()
+    }
+
+    #[zbus(property, name = "MountFlags")]
+    fn mount_flags(&self) -> u64 {
+        0
+    }
+
+    #[zbus(property, name = "RestrictNamespaces")]
+    fn restrict_namespaces(&self) -> u64 {
+        u64::MAX
+    }
+
+    #[zbus(property, name = "SELinuxContext")]
+    fn selinux_context(&self) -> (bool, String) {
+        self.unit.lock().unwrap().selinux_context.clone()
     }
 }
 

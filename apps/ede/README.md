@@ -1187,8 +1187,13 @@ through root's record: pid 1 on the system bus names the main process of
 process is the unit's main process (`NotifyAccess=none`, no `PIDFile`: it
 stays so); `Type=simple`; one `ExecStart` running the file that was hashed,
 with exactly `daemon --foreground` (and the installer's `--label <name>`); no
-`ExecStartPre`/`ExecStartPost`/`ExecCondition`/`ExecReload`; no other root,
-image, bind mount, credential or working directory; no `EnvironmentFile`;
+`ExecStartPre`/`ExecStartPost`/`ExecCondition`/`ExecReload`; nothing of the
+family that changes what the process sees, read in one call and refused by
+the shape of the name, so that a property a newer systemd adds is in too
+(paths of every kind, `Protect*`, `Private*`, `Bind*`, `Root*`, `Mount*`,
+images, namespaces, credentials, `OpenFile`, users and groups, its state
+and runtime directories); its working directory the person's home (the
+manager's default) or none; no `EnvironmentFile`;
 and an environment (the manager's own, then the unit's) of allowed names
 only: the login's basics (`HOME` and the XDG base directories at the
 person's defaults; `PATH`, which only chooses which agent programs the daemon
@@ -1202,17 +1207,43 @@ and `EXP_*` (another server, data or config directory) is refused. The
 process itself must run no code that is no file's (an anonymous executable
 mapping; the vDSO and vsyscall pages aside) and none written over (an
 `Anonymous` size in a file's code mapping: a copied-on-write page, as a
-debugger's breakpoint or a uprobe leaves). With
+debugger's breakpoint or a uprobe leaves), and no object's
+read-only-after-relocation data (`PT_GNU_RELRO`, its GOT) may be writable
+again. The daemon's binary must be a PIE with full RELRO (`-z relro -z
+now`, checked at each examination; Rust's release builds are, and the CLI's
+release workflow asserts it), so its whole GOT is read-only once it runs.
+What is IN those pages cannot be seen from outside (they are all the
+process's own copies after relocation): a GOT entry rewritten and protected
+again is not. The daemon also states in its `hello` the data directory it
+uses and which `EXP_*` variables it started with, read first thing in
+`main`; it is trusted without a question only on `~/.local/share/exponential`
+and none. A preload's constructor runs before `main`, so configuration it
+plants in the process (`setenv`, then gone) is reported by the genuine
+program; to hide it, the program must lie, which needs code, which the
+mapping checks look for. It does not close a preload that plants
+configuration and patches the report too. With
 `kernel.yama.ptrace_scope` 0 (or no Yama) any program of the person's may
 attach after the check, so neither the signed app nor the daemon is trusted
 then: each login asks once, and `exponential-compositor doctor` says why.
 The cheap checks (untraced, the code mappings, still its unit's) run again
-at every `hello` and every mint of a trusted process; what fails ends what
-it holds and its next `hello` is asked. A manager that cannot be reached or
+at every call a process trusted without a question makes, and at every use
+of a grant it made (one `/proc/<pid>/smaps` read); what fails ends what it
+holds and its next `hello` is asked. A manager that cannot be reached or
 leaves an answer out trusts nothing: the per-login question, as before.
 
 The same facts key a dev build's Allow (its service, this login): a
 process its unit's manager did not start as above is asked about alone.
+
+The desktop treats a program as the untampered Exponential daemon only if
+systemd started it from the installed unit, nothing foreign is loaded into
+it and it runs no code that was written after start. This is checked at the
+moment it asks. It cannot see code that hides as data and is switched on
+later, nor settings a tampered start planted in the program's memory. Both
+need the attacker to control how the daemon was started. With Yama 0 or a
+debugger allowed, any program of yours can become the daemon. A program
+running as you that can change your user units or your service manager's
+settings and restart the daemon can make a tampered daemon look genuine;
+the per-run question at the machine is what then protects your screen.
 
 What this does not stop, said plainly: the permission is the daemon's, and
 anything running as the person can reach the screen through the daemon (its

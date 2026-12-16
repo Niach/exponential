@@ -82,8 +82,11 @@ pub struct Unit {
     pub exec_start: Vec<Command>,
     /// `ExecStartPre`, `ExecStartPost`, `ExecCondition`, `ExecReload`: the names of those set.
     pub extra_commands: Vec<String>,
-    /// Isolation and credential properties that are set (names).
+    /// The properties of the [`confines`] family that are set (names);
+    /// `WorkingDirectory` is judged on its own ([`judge`]).
     pub set_elsewhere: Vec<String>,
+    /// `WorkingDirectory` (`!` = may be missing; empty = the default).
+    pub working_directory: String,
     pub environment: Vec<String>,
     pub environment_files: Vec<String>,
     pub unset_environment: Vec<String>,
@@ -116,27 +119,13 @@ pub fn unit(access: &Access, unit: &str) -> Result<Unit, String> {
             extra_commands.push(name.to_string());
         }
     }
-    let mut set_elsewhere = Vec::new();
-    for name in [
-        "RootDirectory",
-        "RootImage",
-        "BindPaths",
-        "BindReadOnlyPaths",
-        "TemporaryFileSystem",
-        "MountImages",
-        "ExtensionImages",
-        "ExtensionDirectories",
-        "LoadCredential",
-        "LoadCredentialEncrypted",
-        "SetCredential",
-        "SetCredentialEncrypted",
-        "ImportCredential",
-        "WorkingDirectory",
-    ] {
-        if is_set(&conn, path, SERVICE, name)? {
-            set_elsewhere.push(name.to_string());
-        }
-    }
+    // #EDE-327 (review N4): the whole family that changes what the
+    // process sees of the file system, its namespaces, its credentials or
+    // its directory, read in one call and refused by family, not by name.
+    let all: std::collections::HashMap<String, OwnedValue> = call(&conn, path, "org.freedesktop.DBus.Properties", "GetAll", &(SERVICE,))?;
+    let mut set_elsewhere: Vec<String> = all.iter().filter(|(name, value)| confines(name) && !neutral(name, value)).map(|(name, _)| name.clone()).collect();
+    set_elsewhere.sort();
+    let working_directory = all.get("WorkingDirectory").and_then(|v| String::try_from(v.clone()).ok()).unwrap_or_default();
     let environment_files: Vec<(String, bool)> = get(&conn, path, SERVICE, "EnvironmentFiles")?;
     Ok(Unit {
         main_pid: get(&conn, path, SERVICE, "MainPID")?,
@@ -146,6 +135,7 @@ pub fn unit(access: &Access, unit: &str) -> Result<Unit, String> {
         exec_start: commands(&conn, path, "ExecStart")?,
         extra_commands,
         set_elsewhere,
+        working_directory,
         environment: get(&conn, path, SERVICE, "Environment")?,
         environment_files: environment_files.into_iter().map(|(f, _)| f).collect(),
         unset_environment: get(&conn, path, SERVICE, "UnsetEnvironment")?,
@@ -216,19 +206,40 @@ where
     T::try_from(v).map_err(|e| format!("{name}: {e}"))
 }
 
-/// Whether property `name` holds anything (a string, an array); one this
-/// systemd does not know cannot be set.
-fn is_set(conn: &zbus::blocking::Connection, path: &str, iface: &str, name: &str) -> Result<bool, String> {
+/// #EDE-327 (review N4): a `org.freedesktop.systemd1.Service` property of
+/// the families that change the process's view (mounts, paths, namespaces,
+/// root and images, credentials, users, its directories), by name's shape
+/// so that one a newer systemd adds is in too. The policies of images
+/// (which matter only with an image, itself refused) and directory modes
+/// are not.
+pub fn confines(name: &str) -> bool {
+    const PREFIXES: &[&str] = &["Protect", "Private", "Bind", "Root", "Mount", "Temporary", "Inaccessible", "ReadOnly", "ReadWrite", "Extension", "NoExec", "OpenFile", "Dynamic", "ProcSubset", "WorkingDirectory", "Supplementary", "User", "Group", "Personality", "SELinux", "AppArmor", "SmackProcess"];
+    const DIRECTORIES: &[&str] = &["RuntimeDirectory", "StateDirectory", "CacheDirectory", "LogsDirectory", "ConfigurationDirectory"];
+    // Restrictions only narrow what it may do; images' policies matter
+    // only with an image (itself refused); modes and times are no paths.
+    if name.starts_with("Restrict") || name.starts_with("Delegate") || name.ends_with("Policy") || name.ends_with("Mode") || name.contains("Timestamp") {
+        return false;
+    }
+    PREFIXES.iter().any(|p| name.starts_with(p)) || DIRECTORIES.contains(&name) || matches!(name, "ExecPaths" | "ExecSearchPath") || name.ends_with("Paths") || name.contains("Credential") || name.contains("Namespace")
+}
+
+/// The value a [`confines`] property has when nothing set it.
+/// `WorkingDirectory` is always "neutral" here: [`judge`] holds it to the
+/// person's home.
+fn neutral(name: &str, value: &zbus::zvariant::Value<'_>) -> bool {
     use zbus::zvariant::Value;
-    match value(conn, path, iface, name) {
-        Ok(v) => Ok(match &*v {
-            Value::Str(s) => !s.is_empty(),
-            Value::Array(a) => !a.is_empty(),
-            Value::Bool(b) => *b,
-            _ => true,
-        }),
-        Err(zbus::Error::MethodError(name_, _, _)) if name_.as_str() == "org.freedesktop.DBus.Error.UnknownProperty" || name_.as_str() == "org.freedesktop.DBus.Error.InvalidArgs" => Ok(false),
-        Err(e) => Err(format!("{name}: {e}")),
+    match value {
+        Value::Str(_) if name == "WorkingDirectory" => true,
+        Value::Str(s) => matches!(s.as_str(), "" | "no" | "default" | "all"),
+        Value::Array(a) => a.is_empty(),
+        Value::Bool(b) => !*b,
+        Value::U64(n) => *n == 0,
+        Value::U32(n) => *n == 0,
+        Value::I32(n) => *n == 0,
+        // `(bs)` (SELinuxContext, AppArmorProfile, SmackProcessLabel): unset is `(false, "")`.
+        Value::Structure(fields) => fields.fields().iter().all(|f| neutral(name, f)),
+        Value::Value(inner) => neutral(name, inner),
+        _ => false,
     }
 }
 
@@ -366,6 +377,12 @@ pub fn judge(unit: &Unit, pid: u32, exe: (u64, u64), needed: &[String], session:
     if !unit.set_elsewhere.is_empty() {
         return Err(format!("its unit sets {}", unit.set_elsewhere.join(", ")));
     }
+    // A user manager starts its services in the person's home (`!` = it
+    // may be missing): that, or nothing said, and no other directory.
+    let directory = unit.working_directory.strip_prefix('!').unwrap_or(&unit.working_directory);
+    if !(directory.is_empty() || directory == "~" || session.home.as_deref() == Some(directory)) {
+        return Err(format!("its unit starts it in {}", unit.working_directory));
+    }
     if !unit.environment_files.is_empty() {
         return Err("its unit reads an EnvironmentFile".into());
     }
@@ -427,53 +444,7 @@ pub fn home_of(uid: u32) -> Option<String> {
 
 /// The `DT_NEEDED` libraries of the ELF file `bytes` (64-bit, little-endian).
 pub fn needed(bytes: &[u8]) -> Result<Vec<String>, String> {
-    let u16_at = |o: usize| bytes.get(o..o + 2).map(|b| u16::from_le_bytes([b[0], b[1]]));
-    let u64_at = |o: usize| bytes.get(o..o + 8).map(|b| u64::from_le_bytes(b.try_into().unwrap()));
-    let u32_at = |o: usize| bytes.get(o..o + 4).map(|b| u32::from_le_bytes(b.try_into().unwrap()));
-    if bytes.get(..6) != Some(&[0x7f, b'E', b'L', b'F', 2, 1][..]) {
-        return Err("not a 64-bit little-endian ELF file".into());
-    }
-    let bad = || "a malformed ELF file".to_string();
-    let phoff = u64_at(0x20).ok_or_else(bad)? as usize;
-    let phentsize = u16_at(0x36).ok_or_else(bad)? as usize;
-    let phnum = u16_at(0x38).ok_or_else(bad)? as usize;
-    let mut loads = Vec::new();
-    let mut dynamic = None;
-    for i in 0..phnum.min(256) {
-        let at = phoff + i * phentsize;
-        let kind = u32_at(at).ok_or_else(bad)?;
-        let offset = u64_at(at + 8).ok_or_else(bad)?;
-        let vaddr = u64_at(at + 16).ok_or_else(bad)?;
-        let filesz = u64_at(at + 32).ok_or_else(bad)?;
-        match kind {
-            1 => loads.push((vaddr, offset, filesz)),
-            2 => dynamic = Some((offset as usize, filesz as usize)),
-            _ => {}
-        }
-    }
-    let Some((dyn_off, dyn_size)) = dynamic else { return Ok(Vec::new()) };
-    let mut strtab = None;
-    let mut wanted = Vec::new();
-    for i in 0..dyn_size / 16 {
-        let tag = u64_at(dyn_off + i * 16).ok_or_else(bad)?;
-        let val = u64_at(dyn_off + i * 16 + 8).ok_or_else(bad)?;
-        match tag {
-            0 => break,
-            1 => wanted.push(val as usize),
-            5 => strtab = Some(val),
-            _ => {}
-        }
-    }
-    let strtab = strtab.ok_or_else(bad)?;
-    let base = loads.iter().find(|(v, _, s)| strtab >= *v && strtab < v + s).map(|(v, o, _)| (strtab - v + o) as usize).ok_or_else(bad)?;
-    wanted
-        .into_iter()
-        .map(|off| {
-            let start = base + off;
-            let end = bytes.get(start..).and_then(|b| b.iter().position(|c| *c == 0)).ok_or_else(bad)?;
-            Ok(String::from_utf8_lossy(&bytes[start..start + end]).into_owned())
-        })
-        .collect()
+    crate::elf::parse(bytes).map(|elf| elf.needed)
 }
 
 #[cfg(test)]
@@ -497,6 +468,53 @@ mod tests {
 
     fn session() -> Session {
         Session { runtime_dir: Some("/run/user/1000".into()), wayland_display: Some("wayland-1".into()), display: Some(":0".into()), bus: None, desktop: Some("Exponential".into()), home: Some("/home/p".into()) }
+    }
+
+    /// #EDE-327: against a real user manager (the eDE VM, as the person):
+    /// what it says of `exponential-daemon.service` and how its main
+    /// process is judged; `EDE327_PIDS` = more processes whose code is
+    /// checked (the signed app).
+    #[test]
+    #[ignore = "a real user manager (the eDE VM)"]
+    fn a_real_manager_and_its_daemon() {
+        use std::os::unix::fs::MetadataExt;
+        // Safety: getuid has no preconditions.
+        let uid = unsafe { libc::getuid() };
+        let unit = unit(&Access::System { uid }, crate::signed::CLI_UNIT);
+        println!("@@ unit {unit:#?}");
+        let unit = unit.unwrap();
+        let exe = std::fs::metadata(format!("/proc/{}/exe", unit.main_pid)).unwrap();
+        let elf = crate::elf::parse(&std::fs::read(format!("/proc/{}/exe", unit.main_pid)).unwrap()).unwrap();
+        let var = |n: &str| std::env::var(n).ok();
+        let session = Session { runtime_dir: var("XDG_RUNTIME_DIR"), wayland_display: var("WAYLAND_DISPLAY"), display: var("DISPLAY"), bus: var("DBUS_SESSION_BUS_ADDRESS"), desktop: var("XDG_CURRENT_DESKTOP"), home: home_of(uid) };
+        println!("@@ judge {:?}", judge(&unit, unit.main_pid, (exe.dev(), exe.ino()), &elf.needed, &session, true));
+        println!("@@ hardened {:?}", elf.hardened());
+        println!("@@ injected {:?}", crate::signed::injected(unit.main_pid));
+        let started = std::time::Instant::now();
+        println!("@@ code_written {:?} ({:?})", crate::signed::code_written(unit.main_pid), started.elapsed());
+        for pid in var("EDE327_PIDS").unwrap_or_default().split_whitespace().filter_map(|p| p.parse::<u32>().ok()) {
+            let started = std::time::Instant::now();
+            println!("@@ pid {pid} code_written {:?} ({:?})", crate::signed::code_written(pid), started.elapsed());
+        }
+    }
+
+    #[test]
+    fn the_view_changing_family_is_refused_whole() {
+        use zbus::zvariant::{OwnedValue, Value};
+        for name in ["InaccessiblePaths", "ReadOnlyPaths", "ReadWritePaths", "ProtectHome", "ProtectSystem", "PrivateTmp", "PrivateMounts", "OpenFile", "LoadCredential", "ImportCredential", "BindPaths", "TemporaryFileSystem", "RootDirectory", "RootImage", "MountImages", "ExtensionDirectories", "NetworkNamespacePath", "ExecPaths", "NoExecPaths", "ExecSearchPath", "StateDirectory", "DynamicUser", "WorkingDirectory", "SomeFutureThingPaths", "User", "SELinuxContext"] {
+            assert!(confines(name), "{name}");
+        }
+        for name in ["ExecStart", "Environment", "MainPID", "RestrictNamespaces", "RootImagePolicy", "StateDirectoryMode", "RuntimeMaxUSec", "Nice"] {
+            assert!(!confines(name), "{name}");
+        }
+        let v = |v: Value<'static>| OwnedValue::try_from(v).unwrap();
+        assert!(neutral("ProtectHome", &v(Value::from("no"))) && !neutral("ProtectHome", &v(Value::from("read-only"))));
+        assert!(neutral("ProtectProc", &v(Value::from("default"))) && neutral("ProcSubset", &v(Value::from("all"))));
+        assert!(neutral("PrivateTmp", &v(Value::from(false))) && !neutral("PrivateTmp", &v(Value::from(true))));
+        assert!(neutral("InaccessiblePaths", &v(Value::from(Vec::<String>::new()))) && !neutral("InaccessiblePaths", &v(Value::from(vec!["/x".to_string()]))));
+        assert!(neutral("MountFlags", &v(Value::from(0u64))) && !neutral("MountFlags", &v(Value::from(1u64))));
+        assert!(neutral("SELinuxContext", &v(Value::from((false, String::new())))) && !neutral("SELinuxContext", &v(Value::from((true, "x".to_string())))));
+        assert!(!neutral("RootDirectory", &v(Value::from("/srv/root"))));
     }
 
     #[test]
@@ -524,6 +542,17 @@ mod tests {
         refused(&|u| u.exec_start.push(u.exec_start[0].clone()), "two commands");
         refused(&|u| u.extra_commands = vec!["ExecStartPre".into()], "ExecStartPre");
         refused(&|u| u.set_elsewhere = vec!["BindPaths".into()], "BindPaths");
+        refused(&|u| u.working_directory = "/tmp".into(), "another directory");
+        for home in ["", "~", "!~"] {
+            let mut u = good.clone();
+            u.working_directory = home.into();
+            assert_eq!(judge(&u, 42, id, &libc, &session(), true), Ok(()), "{home}");
+        }
+        if let Some(home) = session().home {
+            let mut u = good.clone();
+            u.working_directory = format!("!{home}");
+            assert_eq!(judge(&u, 42, id, &libc, &session(), true), Ok(()), "the manager's own default");
+        }
         refused(&|u| u.environment_files = vec!["/home/p/env".into()], "EnvironmentFile");
         for var in ["LD_PRELOAD=/tmp/x.so", "LD_LIBRARY_PATH=/tmp", "LD_AUDIT=/tmp/a.so", "GCONV_PATH=/tmp", "GLIBC_TUNABLES=x", "LOCPATH=/tmp", "EXP_SERVER=https://elsewhere", "EXP_DATA_DIR=/tmp", "OPENSSL_CONF=/tmp/c", "PYTHONPATH=/tmp", "NSS_X=1", "MALLOC_ARENA_MAX=1"] {
             refused(&|u| u.environment.push(var.into()), var);

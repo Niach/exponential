@@ -292,7 +292,7 @@ fn role_foreign() {
     match UnixStream::connect(&socket) {
         Ok(mut stream) => {
             stream.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
-            let _ = raw_call(&mut stream, 1, serde_json::to_value(Call { id: 0, request: Request::Hello { version: PROTOCOL_VERSION, token: None } }).unwrap());
+            let _ = raw_call(&mut stream, 1, serde_json::to_value(Call { id: 0, request: Request::Hello { version: PROTOCOL_VERSION, token: None, runs_on: None } }).unwrap());
             let input = Request::Input { event: InputEvent::Key { key: 30, pressed: true }, bindings: false, person: false };
             let output = Request::Capture { target: CaptureTarget::Output { name: "HEADLESS-1".into() }, since: None };
             for (n, request) in [input, output, Request::HoldInput].into_iter().enumerate() {

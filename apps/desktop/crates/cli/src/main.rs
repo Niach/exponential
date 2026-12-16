@@ -187,6 +187,10 @@ fn maybe_prompt_auto_update() {
 }
 
 fn main() -> ExitCode {
+    // #EDE-327 (review V8): before anything else, which `EXP_*` variables
+    // this process started with; the daemon states them to eDE.
+    #[cfg(target_os = "linux")]
+    ede_protocol::runs_on::started();
     // #EXP-2181: a CI step's namespace sandbox (`__ci-sandbox`): it unshares
     // namespaces, so before any thread, and it never returns.
     if let Some(code) = ci_runner::sandbox_main() {
