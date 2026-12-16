@@ -97,6 +97,8 @@ pub enum Out {
     /// #EDE-272: the sessions whose computer use the person stopped
     /// (`park_session`), when they changed.
     Parked(Vec<String>),
+    /// #EDE-340: the screen permissions in force, when they changed.
+    Screens(Vec<ede_protocol::ScreenRunInfo>),
 }
 
 /// What the shell asks the loop to do on its connection.
@@ -112,6 +114,11 @@ pub enum Ask {
     /// #EDE-272: park a session's computer use (the tray's Stop, before its
     /// Close) or let it go (Allow computer use again).
     Park { session: String, parked: bool },
+    /// #EDE-340: read the screen permissions in force (the compositor said
+    /// that they changed).
+    Screens,
+    /// #EDE-340: the Stop on a screen permission's row.
+    TakeBack { session: String },
 }
 
 /// What the shell's thread and the loop share.
@@ -411,6 +418,16 @@ pub fn backoff(attempt: u32) -> Duration {
     BACKOFF_FIRST.saturating_mul(1 << attempt.min(8)).min(BACKOFF_LAST)
 }
 
+/// The compositor's screen permissions, told when they differ from the last;
+/// `false` = the shell stopped listening.
+fn told_screens(last: &mut Option<Vec<ede_protocol::ScreenRunInfo>>, list: Vec<ede_protocol::ScreenRunInfo>, tx: &mpsc::Sender<Out>) -> bool {
+    if last.as_ref() == Some(&list) {
+        return true;
+    }
+    *last = Some(list.clone());
+    tx.send(Out::Screens(list)).is_ok()
+}
+
 /// The loop: runs until [`Shared::stop`] or until the shell stops listening.
 /// `connect` makes a connection (the root grant's: `control::connect`).
 pub fn run(connect: impl Fn() -> Result<Client, ede_protocol::Error>, shared: &Shared, tx: &mpsc::Sender<Out>) {
@@ -424,6 +441,12 @@ pub fn run(connect: impl Fn() -> Result<Client, ede_protocol::Error>, shared: &S
     // the read stops for good on a compositor that does not know the op.
     let mut parked: Option<Vec<String>> = None;
     let mut parks = true;
+    // #EDE-340: the screen permissions last told; read at the compositor's
+    // word and with every list (a word lost with a connection), and for
+    // good no more on a compositor that does not tell them. Such a shell
+    // has no row.
+    let mut screens: Option<Vec<ede_protocol::ScreenRunInfo>> = None;
+    let mut tells_screens = true;
     let mut space_targets = false;
     let mut window_targets = false;
     // Asks wait for a connection.
@@ -531,6 +554,33 @@ pub fn run(connect: impl Fn() -> Result<Client, ede_protocol::Error>, shared: &S
                         Err(e) => tracing::warn!("computer use park: {e}"),
                     }
                 }
+                ask @ (Ask::Screens | Ask::TakeBack { .. }) => {
+                    if !tells_screens {
+                        continue;
+                    }
+                    let said = match &ask {
+                        Ask::TakeBack { session } => {
+                            let Ok(id) = ede_protocol::SessionId::new(session) else { continue };
+                            tracing::info!("the person takes their screen back");
+                            client.take_back_screen(id)
+                        }
+                        _ => client.screen_runs(),
+                    };
+                    match said {
+                        Ok(list) => {
+                            if !told_screens(&mut screens, list, tx) {
+                                return;
+                            }
+                        }
+                        Err(ede_protocol::Error::Io(_)) => {
+                            lost = true;
+                            asks.push(ask);
+                            asks.extend(pending.by_ref());
+                            break;
+                        }
+                        Err(e) => tracing::warn!("screen permissions: {e}"),
+                    }
+                }
                 Ask::Control { space, control, view } => {
                     let Ok(id) = SpaceId::new(&space) else { continue };
                     match client.control_space(id, control, view.clone()) {
@@ -579,6 +629,21 @@ pub fn run(connect: impl Fn() -> Result<Client, ede_protocol::Error>, shared: &S
                                 Err(e) => {
                                     tracing::info!("no computer-use park on this compositor: {e}");
                                     parks = false;
+                                }
+                            }
+                        }
+                        // #EDE-340: and the screen permissions.
+                        if tells_screens && !lost {
+                            match client.screen_runs() {
+                                Ok(list) => {
+                                    if !told_screens(&mut screens, list, tx) {
+                                        return;
+                                    }
+                                }
+                                Err(ede_protocol::Error::Io(_)) => lost = true,
+                                Err(e) => {
+                                    tracing::info!("no screen permissions from this compositor: {e}");
+                                    tells_screens = false;
                                 }
                             }
                         }
@@ -795,6 +860,10 @@ mod tests {
         ops: Mutex<Vec<String>>,
         hellos: AtomicU64,
         parked: Mutex<Vec<String>>,
+        /// #EDE-340: the sessions with a screen permission; `old_desktop` =
+        /// a compositor that does not know the ops.
+        screens: Mutex<Vec<String>>,
+        old_desktop: std::sync::atomic::AtomicBool,
     }
 
     impl Fake {
@@ -844,6 +913,22 @@ mod tests {
                             }
                         }
                         serde_json::to_value(self.parked.lock().unwrap().clone()).unwrap()
+                    }
+                    Request::ListScreenRuns | Request::TakeBackScreen { .. } if self.old_desktop.load(Ordering::SeqCst) => {
+                        self.ops.lock().unwrap().push("screens refused".into());
+                        // As one answers a call it cannot parse: without its id.
+                        let _ = reply(&mut theirs, Message::Error { id: 0, error: Failure::new(ErrorCode::Invalid, "unknown op") });
+                        continue;
+                    }
+                    request @ (Request::ListScreenRuns | Request::TakeBackScreen { .. }) => {
+                        let mut list = self.screens.lock().unwrap();
+                        if let Request::TakeBackScreen { session } = request {
+                            self.ops.lock().unwrap().push(format!("take back {session}"));
+                            list.retain(|s| *s != session.as_str());
+                        } else {
+                            self.ops.lock().unwrap().push("screens".into());
+                        }
+                        serde_json::to_value(list.iter().map(|s| held(s)).collect::<Vec<_>>()).unwrap()
                     }
                     Request::Capture { target: CaptureTarget::Space { space }, since } => {
                         self.ops.lock().unwrap().push(format!("capture {space}"));
@@ -1002,6 +1087,51 @@ mod tests {
         shared.ask(Ask::Close(SPACE.into()));
         assert!(until(&rx, Duration::from_secs(1), |o| matches!(o, Out::Spaces(l) if l.is_empty())).is_some(), "listed again at once");
         assert!(fake.ops.lock().unwrap().contains(&format!("destroy {SPACE}")));
+        shared.stop();
+        handle.join().unwrap();
+    }
+
+    fn held(session: &str) -> ede_protocol::ScreenRunInfo {
+        ede_protocol::ScreenRunInfo { session: SessionId::new(session).unwrap(), label: "Your Assistant".into(), parked: false, voice: false, until: None }
+    }
+
+    /// #EDE-340: the screen permissions come at the connection's start and
+    /// at the compositor's word, not by a faster poll; the row's Stop takes
+    /// one back and the answer is the new list, told once.
+    #[test]
+    fn the_screen_permissions_follow_the_compositors_word_and_stop_takes_one_back() {
+        let fake = Arc::new(Fake::default());
+        fake.screens.lock().unwrap().push("s1".into());
+        let (shared, rx, handle) = start(&fake);
+        assert!(until(&rx, Duration::from_secs(2), |o| *o == Out::Screens(vec![held("s1")])).is_some(), "at the start");
+        fake.screens.lock().unwrap().push("s2".into());
+        assert!(until(&rx, Duration::from_millis(400), |o| matches!(o, Out::Screens(_))).is_none(), "nobody asks in between");
+        shared.ask(Ask::Screens);
+        assert!(until(&rx, Duration::from_secs(1), |o| *o == Out::Screens(vec![held("s1"), held("s2")])).is_some(), "at the compositor's word");
+        shared.ask(Ask::TakeBack { session: "s1".into() });
+        assert!(until(&rx, Duration::from_secs(1), |o| *o == Out::Screens(vec![held("s2")])).is_some(), "Stop");
+        assert!(fake.ops.lock().unwrap().contains(&"take back s1".to_string()));
+        shared.ask(Ask::Screens);
+        assert!(until(&rx, Duration::from_millis(400), |o| matches!(o, Out::Screens(_))).is_none(), "unchanged: nothing is said");
+        shared.stop();
+        handle.join().unwrap();
+    }
+
+    /// #EDE-340: a compositor older than the ops: asked once, no row, and
+    /// the spaces go on as before.
+    #[test]
+    fn an_older_compositor_has_no_screen_permissions_and_loses_nothing() {
+        let fake = Arc::new(Fake::default());
+        fake.old_desktop.store(true, Ordering::SeqCst);
+        fake.spaces.lock().unwrap().push(SPACE.into());
+        let (shared, rx, handle) = start(&fake);
+        assert!(until(&rx, Duration::from_secs(2), |o| matches!(o, Out::Spaces(l) if l.len() == 1)).is_some());
+        assert!(until(&rx, LIST_WITH_SPACES + Duration::from_millis(500), |o| matches!(o, Out::Screens(_))).is_none());
+        shared.ask(Ask::TakeBack { session: "s1".into() });
+        shared.ask(Ask::Close(SPACE.into()));
+        assert!(until(&rx, Duration::from_secs(1), |o| matches!(o, Out::Spaces(l) if l.is_empty())).is_some());
+        assert_eq!(fake.ops.lock().unwrap().iter().filter(|o| *o == "screens refused").count(), 1, "asked once");
+        assert_eq!(fake.hellos.load(Ordering::SeqCst), 1, "on the one connection");
         shared.stop();
         handle.join().unwrap();
     }

@@ -260,6 +260,12 @@ pub(crate) const MEMORY_SPACE_ONLY: &str = "This device's Work screen is set to 
 /// Exponential Desktop older than them).
 pub(crate) const MEMORY_NOT_ASKED: &str = "The person's yes for this turn does not cover what was on their screen earlier (they were not asked that, or their Exponential Desktop is too old to ask it). No stored screenshot was read. You may look at their screen as it is now; for the last ten minutes, ask again in your next turn.";
 
+/// #EDE-340: how the desktop says that the person took their screen back
+/// from the run (its refusals carry the words), and the reason for it
+/// [`memory_ended`] names.
+pub(crate) const TAKEN_BACK_WORDS: &str = "took their screen back";
+pub(crate) const TAKEN_BACK_WHY: &str = "they took their screen back";
+
 /// #EXP-2818: the desktop ended the turn's yes (or cannot say that it holds).
 pub(crate) fn memory_ended(why: &str) -> String {
     format!("The person's yes for their screen no longer holds ({why}). No stored screenshot was read; tell them what you need.")

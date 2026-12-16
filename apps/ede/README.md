@@ -1420,6 +1420,28 @@ two turns the yes is parked and allows nothing (no capture, no input, no
 (`apps/desktop/crates/epilot-screen/README.md`); the compositor binds the yes
 to the id, the session and the connection, and keeps the time.
 
+**The permissions in force (#EDE-340).** The computer-use tray has a row for
+every yes in force, in use or parked between two turns, also for a run
+without an agent space: the label the prompt showed, "Screen allowed" or (a
+voice conversation's) "Screen allowed until 14:32", and Stop.
+`list_screen_runs` answers them: `[{session, label, parked, voice, until}]`.
+`label` is the compositor's record of the question the person said yes to;
+nothing a run sends later changes it. `until` (epoch ms) is what is left on
+the clock that ends the yes, added to the wall clock at the read and cut to
+the second; the shell writes its minute, so a row never names a later time
+than the real end. `screen_runs.changed` (no data) tells the shell to read
+again; it also reads with every list of the spaces (2 s with a space, 10 s
+without), which heals a word lost with a connection and a moved wall clock.
+`take_back_screen {session}` is the row's Stop: that yes ends at once with its
+grants, the run is refused ("the person took their screen back from this
+run"), declined for good and its session's other runs for 30 s, as after Esc;
+no backoff, no pause of the seat, and, unlike `park_session`, nothing is
+parked: an agent space of the session goes on. Both ops and the event are the
+shell's alone, by connection (the shell the compositor started): the app, any
+other holder of the root grant, a run, a space grant and an anonymous
+connection are refused. An older shell never asks; an older compositor
+refuses the op once and the shell shows no row.
+
 ### ePilot on eDE (#EDE-23)
 
 ePilot (`apps/desktop/crates/epilot`) drives an eDE session through this

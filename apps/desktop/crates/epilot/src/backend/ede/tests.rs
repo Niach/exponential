@@ -602,6 +602,14 @@ fn a_space_that_ended_is_made_anew_and_told() {
     let _ = std::fs::remove_dir_all(&faked.dir);
 }
 
+/// #EDE-340: the compositor's refusal of a run the person took their screen
+/// back from carries the words the host tells it by.
+#[test]
+fn a_taken_back_refusal_carries_the_hosts_words() {
+    let said = ede_protocol::prompt::screen_run::TAKEN_BACK_REFUSAL;
+    assert!(said.contains(crate::screen_run::TAKEN_BACK_WORDS) && said.contains("(confirm_screen_run)"));
+}
+
 /// #EDE-272: Stop ended the space and parked the session: the next call
 /// is ONE tool error "stopped by user" (one `create_space`, no new
 /// space, no retry), as is a new run's first call; once the person

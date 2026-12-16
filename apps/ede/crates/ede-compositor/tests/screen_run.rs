@@ -6,7 +6,7 @@
 //! the tray's Stop, the person's Escape during a hold, the asking
 //! connection's end, ten idle minutes and another run's question; the
 //! person's Escape or Stop declines that run for good and the session for
-//! 30 s. The question: one at a time, none while locked, a timeout, a
+//! 30 s. The permissions in force are the shell's to read (#EDE-340). The question: one at a time, none while locked, a timeout, a
 //! backoff for unanswered ones that never pauses the seat.
 //!
 //! The prompt is the compositor's own sealed prompt; here either the
@@ -868,4 +868,183 @@ fn a_voice_conversations_yes_ends_at_once_like_a_turns() {
     let (h, cu) = spoken();
     drop(cu);
     wait("the asker's end ends the conversation's yes", || none(&h));
+}
+
+/// The person at their own keyboard now (a real device's event).
+fn here(h: &Harness) {
+    h.with(|ede| {
+        ede.arm.virtual_event = None;
+        ede.note_person_input();
+    });
+}
+
+/// #EDE-340: a connection of the shell the compositor started (the
+/// headless harness's stand-in for it).
+fn shell(h: &Harness) -> Client {
+    let pid = std::process::id();
+    h.with(move |ede| ede.shell_stand_in = Some(pid));
+    let client = h.ipc();
+    h.with(|ede| ede.shell_stand_in = None);
+    client
+}
+
+fn rows(shell: &mut Client) -> Vec<(String, String, bool, bool)> {
+    shell.screen_runs().unwrap().into_iter().map(|r| (r.session.to_string(), r.label, r.parked, r.until.is_some())).collect()
+}
+
+fn row(session: &str, label: &str, parked: bool, until: bool) -> (String, String, bool, bool) {
+    (session.into(), label.into(), parked, until)
+}
+
+/// #EDE-340 (`list_screen_runs`): every yes in force, with the label the
+/// question showed. Asking again or continuing the yes under another label
+/// changes nothing; only a new yes of the person's does.
+#[test]
+fn the_shell_reads_every_permission_in_force_with_the_label_the_person_read() {
+    let h = harness();
+    let (mut cu, mut tray) = (app(&h), shell(&h));
+    assert!(rows(&mut tray).is_empty());
+    answer_with(&h, Some(true));
+    assert!(cu.confirm_screen_run(s("run-a"), r("t1"), "EXP-1 Fix the login").unwrap().allowed);
+    assert!(cu.confirm_screen_run(s("run-b"), r("t1"), "Your Assistant").unwrap().allowed);
+    assert_eq!(rows(&mut tray), [row("run-a", "EXP-1 Fix the login", false, false), row("run-b", "Your Assistant", false, false)], "two permissions, two rows, no end time");
+    // The run asks again under another name: its own yes, its old label.
+    answer_with(&h, Some(false));
+    assert!(cu.confirm_screen_run(s("run-a"), r("t1"), "Something harmless").unwrap().allowed);
+    // Parked between two turns: still there (it can be continued, and stopped).
+    cu.end_screen_turn(s("run-a"), r("t1")).unwrap();
+    assert_eq!(rows(&mut tray)[0], row("run-a", "EXP-1 Fix the login", true, false));
+    here(&h);
+    assert!(cu.continue_screen_run(s("run-a"), r("t2"), Some(r("t1")), "Something harmless").unwrap().allowed);
+    assert_eq!(rows(&mut tray)[0], row("run-a", "EXP-1 Fix the login", false, false), "continued: the label the person said yes to");
+    // Every end takes the row with it: the turn rule's 120 s...
+    cu.end_screen_turn(s("run-a"), r("t2")).unwrap();
+    unattended(&h);
+    assert_eq!(rows(&mut tray), [row("run-b", "Your Assistant", false, false)]);
+    // ...ten idle minutes, the run's end (Computer use off), the asker's end, the lock.
+    h.with(|ede| {
+        for y in ede.screen_run.allowed.iter_mut() {
+            y.used -= IDLE;
+        }
+        ede.screen_run_tick();
+    });
+    assert!(rows(&mut tray).is_empty());
+    answer_with(&h, Some(true));
+    assert!(cu.confirm_screen_run(s("run-c"), r("t1"), "c").unwrap().allowed);
+    cu.end_screen_run(s("run-c")).unwrap();
+    assert!(rows(&mut tray).is_empty());
+    assert!(cu.confirm_screen_run(s("run-d"), r("t1"), "d").unwrap().allowed);
+    drop(cu);
+    wait("the asker's end ends its row", || rows(&mut tray).is_empty());
+    let mut cu = app(&h);
+    assert!(cu.confirm_screen_run(s("run-e"), r("t1"), "e").unwrap().allowed);
+    let mut locker = Session::connect(h.connect());
+    let _lock = locker.lock();
+    assert!(rows(&mut tray).is_empty(), "the lock");
+}
+
+/// #EDE-340: only a voice conversation's yes has an end time: this clock's,
+/// never later than the real end; over, it is no row, tick or no tick.
+#[test]
+fn a_voice_conversations_row_carries_the_time_it_really_ends() {
+    use ede_compositor::screen_run::VOICE;
+    let wall = || std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as i64;
+    let before = wall();
+    let (h, _cu) = spoken();
+    let mut tray = shell(&h);
+    let info = tray.screen_runs().unwrap().remove(0);
+    assert_eq!((info.label.as_str(), info.voice, info.parked), ("Your Assistant", true, true));
+    let (until, voice) = (info.until.unwrap(), VOICE.as_millis() as i64);
+    assert!(until % 1000 == 0 && until > before + voice - 2000 && until <= wall() + voice, "{until}");
+    given(&h, Duration::from_secs(600));
+    let later = tray.screen_runs().unwrap().remove(0).until.unwrap();
+    assert!((until - 602_000..=until - 598_000).contains(&later), "given ten minutes ago: ends ten minutes sooner");
+    given(&h, VOICE - Duration::from_secs(600));
+    assert!(rows(&mut tray).is_empty(), "over before the tick");
+}
+
+/// #EDE-340 (`take_back_screen`): the row's Stop. The permission ends at
+/// once, in use or parked, with its grants; the run is told that the person
+/// took it back and is not asked again; the asker is not backed off and the
+/// seat does not pause; nothing is parked, so the session's agent space
+/// goes on and no Stopped row appears.
+#[test]
+fn stop_takes_one_permission_back_at_once_and_touches_nothing_else() {
+    let h = harness();
+    let (mut cu, mut tray) = (app(&h), shell(&h));
+    answer_with(&h, Some(true));
+    assert!(cu.confirm_screen_run(s("run-a"), r("t1"), "a").unwrap().allowed);
+    assert!(cu.confirm_screen_run(s("run-b"), r("t1"), "b").unwrap().allowed);
+    let hands = mint(&mut cu, "run-a", Some("t1"), ALL.to_vec()).unwrap();
+    assert_eq!(screen(&h, &hands.token), None);
+    let left = tray.take_back_screen(s("run-a")).unwrap();
+    assert_eq!(left.iter().map(|r| r.session.as_str()).collect::<Vec<_>>(), ["run-b"], "answers what is left");
+    assert!(!allows(&h, "run-a", "t1") && !alive(&h, &hands.token));
+    // Told so, and not asked (a prompt would be answered yes here).
+    assert_eq!(cu.screen_run_holds(s("run-a"), r("t1")).unwrap(), Answer::no("taken_back"));
+    let Err(Error::Failed(refused)) = mint(&mut cu, "run-a", Some("t1"), vec![Capability::InputPerson]) else { panic!("refused") };
+    assert_eq!((refused.code, refused.message.as_str()), (ErrorCode::Forbidden, ede_protocol::prompt::screen_run::TAKEN_BACK_REFUSAL));
+    assert_eq!(cu.confirm_screen_run(s("run-a"), r("t1"), "a").unwrap(), Answer::no("declined"));
+    assert!(backoff(&h).is_none(), "no backoff");
+    assert!(cu.confirm_screen_run(s("run-z"), r("t1"), "z").unwrap().allowed, "another session is asked at once");
+    assert!(h.ipc().park_session(None).unwrap().is_empty(), "nothing is parked");
+    // Parked between two turns: gone too, and the next turn cannot continue it.
+    cu.end_screen_turn(s("run-b"), r("t1")).unwrap();
+    here(&h);
+    tray.take_back_screen(s("run-b")).unwrap();
+    assert_eq!(cu.continue_screen_run(s("run-b"), r("t2"), Some(r("t1")), "b").unwrap(), Answer::no("declined"));
+    // A voice conversation's: its next turn has to ask again.
+    let (h, mut cu) = spoken();
+    let mut tray = shell(&h);
+    assert!(tray.take_back_screen(s("talk")).unwrap().is_empty());
+    h.with(|ede| {
+        for t in ede.screen_run.taken_back.iter_mut() {
+            t.2 -= TAKEN_BACK_SESSION + Duration::from_secs(1);
+        }
+    });
+    answer_with(&h, Some(true));
+    assert_eq!(cu.ask_screen_run_of(s("talk"), r("t2"), Some(r("t1")), "Your Assistant", true, Some("v1")).unwrap(), Answer::yes_for(true, true));
+    assert_eq!(tray.screen_runs().unwrap().len(), 1, "a new yes, a new row");
+}
+
+/// ATTACK (#EDE-340): nobody but the shell the compositor started learns
+/// which runs have the person's yes, or ends one: not the app the person
+/// allowed, not another holder of the root token, not a run's own grant,
+/// not a space grant (nor an anonymous connection: `anonymous.rs`,
+/// `space_grants.rs`); and no one else hears that they changed.
+#[test]
+fn only_the_shell_reads_or_takes_back_and_hears() {
+    let h = harness();
+    let mut cu = app(&h);
+    answer_with(&h, Some(true));
+    let mut tray = shell(&h);
+    tray.subscribe().unwrap();
+    let mut root = h.ipc();
+    root.subscribe().unwrap();
+    assert!(cu.confirm_screen_run(s("run-a"), r("t1"), "secret plan").unwrap().allowed);
+    let hands = mint(&mut cu, "run-a", Some("t1"), ALL.to_vec()).unwrap();
+    let space = cu.mint(s("run-a"), vec![Capability::Space], None).unwrap();
+    for (who, client) in [("the app", &mut cu), ("a root token", &mut h.ipc()), ("the run", &mut h.ipc_with(hands.token.clone()).unwrap()), ("its space grant", &mut h.ipc_with(space.token).unwrap())] {
+        assert_eq!(code(client.screen_runs()), Some(ErrorCode::Forbidden), "{who} reads");
+        assert_eq!(code(client.take_back_screen(s("run-a"))), Some(ErrorCode::Forbidden), "{who} takes back");
+    }
+    assert!(allows(&h, "run-a", "t1"));
+    // The shell hears that they changed, and nothing of what.
+    let heard = loop {
+        let event = tray.next_event().unwrap();
+        if event.kind == ede_protocol::events::SCREEN_RUNS {
+            break event;
+        }
+    };
+    assert!(heard.data.is_null(), "{heard:?}");
+    // The other root subscriber: the lock's word comes, theirs never did.
+    let mut locker = Session::connect(h.connect());
+    let _lock = locker.lock();
+    loop {
+        let event = root.next_event().unwrap();
+        assert_ne!(event.kind, ede_protocol::events::SCREEN_RUNS);
+        if event.kind == ede_protocol::events::SESSION_LOCKED {
+            break;
+        }
+    }
 }

@@ -529,6 +529,7 @@ pub(crate) fn screen_run_holds(session: &Session, run: &str, question: &str) -> 
         Ok(answer) if answer.allowed => Ok(answer.memory),
         Ok(answer) => Err(match answer.reason.as_deref() {
             Some("locked") => "their screen is locked".to_string(),
+            Some(ede_protocol::prompt::screen_run::TAKEN_BACK) => crate::screen_run::TAKEN_BACK_WHY.to_string(),
             _ => "their desktop ended it".to_string(),
         }),
         Err(ede_protocol::Error::Unsupported(_)) => Ok(false),

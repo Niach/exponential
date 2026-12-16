@@ -302,6 +302,13 @@ pub mod screen_run {
         if question.voice && question.memory { ALLOW_VOICE } else { ALLOW }
     }
 
+    /// The [`Answer::reason`] of `screen_run_holds` for a run the person took
+    /// their screen back from (Esc, the tray's Stop).
+    pub const TAKEN_BACK: &str = "taken_back";
+    /// What such a run's calls are refused with: the app tells it by "took
+    /// their screen back".
+    pub const TAKEN_BACK_REFUSAL: &str = "the person took their screen back from this run (confirm_screen_run)";
+
     /// A session id's short form (its first 8 characters).
     pub fn short(session: &str) -> String {
         session.chars().take(8).collect()

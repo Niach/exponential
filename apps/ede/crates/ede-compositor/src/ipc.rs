@@ -824,7 +824,7 @@ impl Ede {
             }
             if self.ipc.cu_minted(&grant.token) {
                 if !self.screen_run_allows(&grant.session_id, grant.run_id.as_ref()) {
-                    return Err(fail(ErrorCode::Forbidden, "the person has not allowed this run to use their screen (confirm_screen_run)"));
+                    return Err(fail(ErrorCode::Forbidden, self.screen_run_refused(&grant.session_id, grant.run_id.as_ref())));
                 }
                 if matches!(request, Request::Input { .. } | Request::HoldInput) {
                     self.screen_run_used(&grant.session_id, grant.run_id.as_ref());
@@ -1103,7 +1103,7 @@ impl Ede {
                 }
                 // #EXP-2804: the person's hands only for a run they allowed.
                 if principal == Principal::ComputerUse && capabilities.contains(&Capability::InputPerson) && !self.screen_run_allows(&session_id, run_id.as_ref()) {
-                    return Err(fail(ErrorCode::Forbidden, "the person has not allowed this run to use their screen (confirm_screen_run)"));
+                    return Err(fail(ErrorCode::Forbidden, self.screen_run_refused(&session_id, run_id.as_ref())));
                 }
                 let minted = Grant { token: new_token(), session_id, run_id, capabilities, expires_at };
                 if principal == Principal::ComputerUse {
@@ -1201,7 +1201,7 @@ impl Ede {
                 // person's hands only for a run they allowed.
                 if let Some(s) = session_id.as_ref().filter(|_| capabilities.contains(&Capability::InputPerson) && (principal == Principal::ComputerUse || self.ipc.cu_minted(&grant.token))) {
                     if !self.screen_run_allows(s, grant.run_id.as_ref()) {
-                        return Err(fail(ErrorCode::Forbidden, "the person has not allowed this run to use their screen (confirm_screen_run)"));
+                        return Err(fail(ErrorCode::Forbidden, self.screen_run_refused(s, grant.run_id.as_ref())));
                     }
                 }
                 let opened = self.ipc_open_channel(&grant, session_id, capabilities, expires_at, now)?;
@@ -1233,7 +1233,7 @@ impl Ede {
                 // #EXP-2804: media and sound act on the person's machine
                 // with `ui` alone: a computer-use run's with the yes only.
                 if self.ipc.cu_minted(&grant.token) && !self.screen_run_allows(&grant.session_id, grant.run_id.as_ref()) {
-                    return Err(fail(ErrorCode::Forbidden, "the person has not allowed this run to use their screen (confirm_screen_run)"));
+                    return Err(fail(ErrorCode::Forbidden, self.screen_run_refused(&grant.session_id, grant.run_id.as_ref())));
                 }
                 let person = self.ipc_is_shell(id);
                 let fd = self.services_open(&grant.session_id, capabilities, person)?;
@@ -1302,6 +1302,15 @@ impl Ede {
                     return Err(fail(ErrorCode::Forbidden, "only the root grant's holders ask whether a run's yes holds"));
                 }
                 json(serde_json::to_value(self.screen_run_holds(&session, &run)).unwrap_or_default())
+            }
+            // #EDE-340: the computer-use tray's rows and their Stop: the
+            // shell the compositor started, by connection. No other holder
+            // of the root grant learns which runs have a yes.
+            Request::ListScreenRuns | Request::TakeBackScreen { .. } if principal != Principal::Root || !self.ipc_is_shell(id) => Err(fail(ErrorCode::Forbidden, "only the shell the compositor started reads the screen permissions in force or takes one back")),
+            Request::ListScreenRuns => json(serde_json::to_value(self.screen_run_infos()).unwrap()),
+            Request::TakeBackScreen { session } => {
+                self.screen_run_taken_back(&session, "the tray's Stop");
+                json(serde_json::to_value(self.screen_run_infos()).unwrap())
             }
             Request::EndScreenRun { session, run, keep } => {
                 if grant.session_id.as_str() != ROOT_SESSION {
@@ -1437,6 +1446,8 @@ impl Ede {
             Request::ControlSpace { .. } => true,
             // #EDE-272: the park is the person's say too; reading it is not.
             Request::ParkSession { session, parked } => session.is_some() || parked.is_some(),
+            // #EDE-340: the shell's tray alone.
+            Request::ListScreenRuns | Request::TakeBackScreen { .. } => true,
             Request::Input { bindings, person, .. } => *bindings || *person,
             _ => false,
         };

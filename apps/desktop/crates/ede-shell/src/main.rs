@@ -3816,6 +3816,21 @@ fn capture_out(shell: &SharedShell, out: captures::Out, cx: &mut App) {
             }
             spaces_feed(shell);
         }
+        // #EDE-340: the computer-use tray's rows for the screen permissions;
+        // its popup closes with the last thing it shows.
+        captures::Out::Screens(list) => {
+            let (was, shown) = {
+                let mut s = shell.borrow_mut();
+                let was = s.spaces.tray_shown();
+                s.spaces.held(&list);
+                (was, s.spaces.tray_shown())
+            };
+            spaces_feed(shell);
+            if was && !shown && shell.borrow().surfaces.is_open(spaces::TRAY) {
+                close(shell, spaces::TRAY, cx);
+            }
+            refresh(shell, cx);
+        }
         captures::Out::Gone { space } => {
             shell.borrow_mut().spaces.gone(&space);
             shell.borrow().captures.ask(captures::Ask::List);
@@ -3878,6 +3893,11 @@ fn cu_press(shell: &SharedShell, press: spaces::TrayPress, space: Option<String>
         }
         spaces::TrayPress::Allow(session) => {
             shell.borrow().captures.ask(captures::Ask::Park { session, parked: false });
+        }
+        // #EDE-340: the row goes when the compositor says the permission ended.
+        spaces::TrayPress::TakeBack(session) => {
+            shell.borrow().captures.ask(captures::Ask::TakeBack { session });
+            return;
         }
         spaces::TrayPress::Control(control) => {
             let Some((id, session)) = target else { return };
@@ -3976,7 +3996,8 @@ fn spaces_changed(shell: &SharedShell, cx: &mut App) {
     cu_control_sync(shell);
     spaces_feed(shell);
     // The last space ended: the list (and #EDE-266's tray popup) closes with its button.
-    if none && shell.borrow().surfaces.is_open(spaces::TRAY) {
+    // #EDE-340: not while a screen permission's row is in it.
+    if none && shell.borrow().spaces.screens.is_empty() && shell.borrow().surfaces.is_open(spaces::TRAY) {
         close(shell, spaces::TRAY, cx);
     }
     if none {
@@ -4439,6 +4460,11 @@ fn menu_event(shell: &SharedShell, kind: &str, data: Value, cx: &mut App) {
         shell.borrow().surfaces.command("taskbar", eui_core::surface::SurfaceCommand::Announce { text, live: Some("assertive".into()) }, cx);
         return;
     }
+    // #EDE-340: the capture loop reads them on its own connection.
+    if kind == ede_protocol::events::SCREEN_RUNS {
+        shell.borrow().captures.ask(captures::Ask::Screens);
+        return;
+    }
     if kind == ede_protocol::events::KEYBOARD_LAYOUT {
         let Ok(layouts) = serde_json::from_value::<ede_protocol::KeyboardLayouts>(data) else { return };
         shell.borrow_mut().feed.set("/keyboard", window_menu::keyboard_feed(&layouts));
@@ -4652,7 +4678,7 @@ fn main() {
                                 return false;
                             }
                         }
-                    } else if event.kind == ede_protocol::events::WINDOW_MENU || event.kind == ede_protocol::events::KEYBOARD_LAYOUT || event.kind == ede_protocol::events::ARM_NOTICE {
+                    } else if event.kind == ede_protocol::events::WINDOW_MENU || event.kind == ede_protocol::events::KEYBOARD_LAYOUT || event.kind == ede_protocol::events::ARM_NOTICE || event.kind == ede_protocol::events::SCREEN_RUNS {
                         if menus_tx.send((event.kind.clone(), event.data.clone())).is_err() {
                             return false;
                         }
@@ -6030,6 +6056,11 @@ mod layer_sizes {
         assert_eq!(press(json!({"action": "allow:s2"})), Some((TrayPress::Allow("s2".into()), None)));
         assert_eq!(press(json!({"action": "allow"})), None, "Allow names its session");
         assert_eq!(press(json!({"action": "allow:"})), None);
+        // #EDE-340: a screen permission's Stop, from its row and from the menu.
+        assert_eq!(press(json!({"action": "takeBack", "session": "s1"})), Some((TrayPress::TakeBack("s1".into()), None)));
+        assert_eq!(press(json!({"action": "takeBack:s2"})), Some((TrayPress::TakeBack("s2".into()), None)));
+        assert_eq!(press(json!({"action": "takeBack"})), None, "it names its session");
+        assert_eq!(press(json!({"action": "stop:s2"})), None);
     }
 
     /// #EDE-273: System Settings is one normal window of the shell
