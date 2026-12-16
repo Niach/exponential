@@ -1023,19 +1023,19 @@ describe.skipIf(!ready.ok)(`sessions.send — children, messages, continuation`,
     // #EXP-2818: a CALL's own session of that conversation reads as it does
     // (never `voicePolicy`: the cards' rule stays the root's); any other
     // child of it never.
-    const child = await sendSession({ userId: w.owner, input: { parentId: agent.sessionId, text: `c` } })
-    expect(await composeSessionBrief(child.sessionId)).toMatchObject({ voicePolicy: false, screenMemory: false })
+    const callChild = await sendSession({ userId: w.owner, input: { parentId: agent.sessionId, text: `c` } })
+    expect(await composeSessionBrief(callChild.sessionId)).toMatchObject({ voicePolicy: false, screenMemory: false })
     const voiceCall = { callId: `call-1`, startedAt: new Date().toISOString(), segmentStartedAt: new Date().toISOString(), endedAt: null, durationMs: 0, summaryPending: false, readUpTo: null }
-    await db.update(sessions).set({ voiceCall: voiceCall as never }).where(eq(sessions.id, child.sessionId))
-    expect(await composeSessionBrief(child.sessionId)).toMatchObject({ voicePolicy: false, screenMemory: true, call: true })
+    await db.update(sessions).set({ voiceCall: voiceCall as never }).where(eq(sessions.id, callChild.sessionId))
+    expect(await composeSessionBrief(callChild.sessionId)).toMatchObject({ voicePolicy: false, screenMemory: true, call: true })
     const elsewhere = await world()
     await db.update(devices).set({ sharedTeamIds: [elsewhere.teamId] }).where(eq(devices.deviceId, w.deviceId))
     expect(await composeSessionBrief(agent.sessionId)).toMatchObject({ voicePolicy: true, screenMemory: false })
-    expect((await composeSessionBrief(child.sessionId)).screenMemory).toBe(false)
+    expect((await composeSessionBrief(callChild.sessionId)).screenMemory).toBe(false)
     await db.update(devices).set({ sharedTeamIds: [] }).where(eq(devices.deviceId, w.deviceId))
     await db.update(sessions).set({ shared: true }).where(eq(sessions.id, agent.sessionId))
     expect(await composeSessionBrief(agent.sessionId)).toMatchObject({ voicePolicy: true, screenMemory: false })
-    expect((await composeSessionBrief(child.sessionId)).screenMemory).toBe(false)
+    expect((await composeSessionBrief(callChild.sessionId)).screenMemory).toBe(false)
     await db.update(sessions).set({ shared: false }).where(eq(sessions.id, agent.sessionId))
     // A teammate whose voice agent lives on the owner's shared box never
     // reads the owner's screen.
@@ -1046,7 +1046,7 @@ describe.skipIf(!ready.ok)(`sessions.send — children, messages, continuation`,
     await db.update(devices).set({ sharedTeamIds: [] }).where(eq(devices.deviceId, w.deviceId))
     await db.delete(userVoiceSettings).where(inArray(userVoiceSettings.userId, [w.owner, w.mate]))
     // No voice agent any more: the call's session reads nothing.
-    expect((await composeSessionBrief(child.sessionId)).screenMemory).toBe(false)
+    expect((await composeSessionBrief(callChild.sessionId)).screenMemory).toBe(false)
   })
 })
 
