@@ -154,6 +154,9 @@ pub use epilot as computer;
 /// #EXP-2805: the attacks on the local screen servers, as tests.
 #[cfg(all(test, target_os = "linux"))]
 mod local_endpoint_tests;
+/// #EXP-2804: the eDE VM check of `use_screen` over the local endpoint.
+#[cfg(all(test, target_os = "linux"))]
+mod vm_local_endpoint;
 pub use codemode;
 /// #EXP-2805: the hosts' `main`s dispatch the local servers' relay
 /// (`mcp_bridge::requested`) before anything else starts.
