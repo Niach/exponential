@@ -32,6 +32,8 @@ pub mod manager;
 #[cfg(feature = "gpui")]
 pub mod mouse;
 pub use eagent::process;
+/// #EXP-2820: macOS spawns that must not carry the app's privacy grants.
+pub use eagent::disclaim;
 pub mod pty;
 pub mod read_loop;
 pub mod session;

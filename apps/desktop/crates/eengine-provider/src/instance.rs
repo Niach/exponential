@@ -203,6 +203,9 @@ impl Instance {
         // script claims: done only when handed over and answered yes.
         let outcome = match (outcome, op.class) {
             (Ok(done), OpClass::Read) => self.result(op, &done.value),
+            // A port call whose answer never came (it panicked, or the
+            // script caught its failure): whatever the script returned.
+            (Ok(_), OpClass::Effect) if fx.pending => Err(Failure::new(FailureKind::UnknownOutcome, "the effect may have happened: its port did not answer")),
             (Ok(_), OpClass::Effect) if fx.failed > 0 => Err(Failure::new(FailureKind::EffectFailed, format!("{} of {} effects failed", fx.failed, fx.failed + fx.done))),
             (Ok(_), OpClass::Effect) => Ok(serde_json::json!({ "done": fx.done > 0 })),
             (Err(f), OpClass::Effect) if fx.pending || fx.done > 0 => Err(Failure {

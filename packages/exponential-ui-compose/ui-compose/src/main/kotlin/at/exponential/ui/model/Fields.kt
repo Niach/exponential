@@ -163,13 +163,17 @@ fun SurfaceModel.fieldCommitted(index: Int) {
     flushField(f, index, commit = true)
 }
 
-/** Focus moved into / out of the field (out = a commit). */
-fun SurfaceModel.fieldFocused(index: Int, focused: Boolean) {
+/**
+ * Focus moved into / out of the field (out = a commit). [fromKeyboard] =
+ * Tab / an arrow brought it (#EDE-301: only then the focus outline; the
+ * field's `strokeActive` edge shows for any focus).
+ */
+fun SurfaceModel.fieldFocused(index: Int, focused: Boolean, fromKeyboard: Boolean = false) {
     val f = field(index) ?: return
     val n = node(index) ?: return
     f.focused = focused
     focusedField = if (focused) n.id else if (focusedField == n.id) null else focusedField
-    focus(n.id, focused)
+    focus(n.id, focused, fromKeyboard)
     if (!focused) {
         fieldCommitted(index)
         // The core's blur (`validateOn: blur` checks, a NumberField's clamp).

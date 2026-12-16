@@ -118,6 +118,16 @@ type RepoRow = Pick<
 
 const backoff = new Map<string, number>()
 
+/** #EXP-2377 (merge-train.json `mergeNowRules.followUps`): a red run's
+ *  follow-up that yielded to a Merge now, per repository: it starts once no
+ *  Merge now waits, instead of the queue recomposing the same red batch (on
+ *  2026-12-16 two PRs red only together went red five times while Merge nows
+ *  waited, the isolation that would bounce one never ran). In memory like
+ *  `backoff`: a restart falls back to the queue. */
+const yielded = new Map<string, { plan: PlanRun<string>; base: string; bisectOf: string | null; at: number }>()
+/** A yielded follow-up older than this is dropped: the queue composes again. */
+const YIELDED_TTL_MS = 3 * 60 * 60_000
+
 function toMergePr(pr: PrRow): MergePr {
   return {
     state: pr.mergeState as PrMergeState,
@@ -1010,6 +1020,8 @@ async function pollRun(repo: RepoRow, run: RunRow, forge: Forge, now: Date): Pro
     const yields = mergeNowFollowUp({ followUp: true, mergeNowQueued: await mergeNowQueued(repo.id), runIsMergeNow: run.untested })
     if (yields === `merge_now`) {
       await requeue([...decision.next.units.flat(), ...decision.next.pending.flat(2)], run.base, now)
+      // #EXP-2377: the plan goes on after the Merge now (`yieldedPlan`).
+      yielded.set(repo.id, { plan: decision.next, base: run.base, bisectOf: decision.next.bisect ? run.id : null, at: now.getTime() })
       return false
     }
     await startRun(repo, forge, decision.next, { base: run.base, bisectOf: decision.next.bisect ? run.id : null, now })
@@ -1636,7 +1648,13 @@ export async function advanceRepository(repositoryId: string, now: Date = new Da
       const train = all.train.filter((_, i) => rides[i])
       const queue = trainQueue(train)
       const first = queue[0]
-      if (first) {
+      // #EXP-2377: a follow-up that yielded to a Merge now continues once
+      // none waits (its units are queued again; one that left is skipped).
+      const resume = yieldedPlan(repo.id, first?.mergeNow === true, now)
+      if (resume) {
+        await startRun(repo, forge, resume.plan, { base: resume.base, bisectOf: resume.bisectOf, now })
+        busy = true
+      } else if (first) {
         const byNumber = new Map(prs.map((pr) => [pr.number, pr]))
         const bottom = byNumber.get(first.members[0]!.number)!
         const base = bottom.base
@@ -1684,6 +1702,15 @@ export async function advanceRepository(repositoryId: string, now: Date = new Da
   } finally {
     await releaseFinished(repo, forge)
   }
+}
+
+/** #EXP-2377: the yielded follow-up to start now: none while a Merge now
+ *  heads the queue (it keeps waiting), none once stale (dropped). */
+function yieldedPlan(repositoryId: string, mergeNowFirst: boolean, now: Date) {
+  const entry = yielded.get(repositoryId)
+  if (!entry || mergeNowFirst) return null
+  yielded.delete(repositoryId)
+  return now.getTime() - entry.at <= YIELDED_TTL_MS ? entry : null
 }
 
 async function releaseTrains(repo: RepoRow, forge: Forge): Promise<void> {

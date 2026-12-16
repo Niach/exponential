@@ -93,8 +93,19 @@ impl TreeBackend for Million {
     }
     fn snapshot(&self, scope: &Scope, depth: u32) -> Result<Snapshot, TreeError> {
         let mut s = self.inner.snapshot(scope, depth)?;
-        // Only the list's own subtree is big (the window's read stops above it).
+        // Only the list's own subtree is big: the window's read stops above
+        // it (as AT-SPI's does at its child limit) and says so; reading the
+        // list on its own meets the million.
         if *scope != Scope::Node(NodeRef::new(APP, "/w/list")) {
+            fn stop_above(n: &mut Node) {
+                if n.node.path == "/w/list" {
+                    n.unread_children = Some(n.children.len() as u32);
+                    n.children.clear();
+                    return;
+                }
+                n.children.iter_mut().for_each(stop_above);
+            }
+            stop_above(&mut s.root);
             return Ok(s);
         }
         {
@@ -137,8 +148,13 @@ fn a_million_children_fail_truncated_instead_of_reading_them() {
         let f = failure(ui(&port, &call(UiFunction::Names, "rows"), 3000));
         assert_eq!((f.code, f.locator.as_deref()), (UiCode::Truncated, Some("rows")), "lie: {lie}");
         assert!(started.elapsed() < Duration::from_secs(1), "{:?}", started.elapsed());
-        // Locators scoped elsewhere are not touched by the big list.
-        assert_eq!(ui(&port, &call(UiFunction::Read, "status"), 3000).unwrap(), json!("Status: ready"));
+        // Every locator is found in a whole read of its window, so one the
+        // big list does not hold fails the same way (named, fast), never
+        // with a partial answer.
+        let started = Instant::now();
+        let f = failure(ui(&port, &call(UiFunction::Read, "status"), 3000));
+        assert_eq!((f.code, f.locator.as_deref()), (UiCode::Truncated, Some("status")), "lie: {lie}");
+        assert!(started.elapsed() < Duration::from_secs(1), "{:?}", started.elapsed());
     }
 }
 

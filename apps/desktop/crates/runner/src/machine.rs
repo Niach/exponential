@@ -34,7 +34,7 @@ use runner_core::backends::{self, Entry, Kinds, Registry, Worker, WorkerMode, EX
 pub const MACHINE_DATA_DIR_VAR: &str = "EXP_MACHINE_DATA_DIR";
 
 /// How often a running host or worker re-reads the registry.
-const LAYOUT_CHECK: Duration = Duration::from_secs(5);
+pub const LAYOUT_CHECK: Duration = Duration::from_secs(5);
 /// A worker that died is started again after this, doubling per failure in
 /// a row up to [`RESTART_BACKOFF_MAX`]; one that ran [`HEALTHY_RUN`] resets.
 const RESTART_BACKOFF: Duration = Duration::from_secs(5);

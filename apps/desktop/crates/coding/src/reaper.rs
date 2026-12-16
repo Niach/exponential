@@ -172,7 +172,7 @@ pub fn select(procs: &[Proc], marker: &str, self_pid: i32) -> Vec<i32> {
 /// reap must never block a quit.
 #[cfg(unix)]
 fn process_table() -> Option<Vec<Proc>> {
-    let out = std::process::Command::new("ps")
+    let out = terminal::process::background_command(terminal::process::system_tool("ps"))
         .args(["-ax", "-o", "pid=,ppid=,command="])
         .output()
         .ok()?;

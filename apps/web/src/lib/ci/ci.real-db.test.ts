@@ -273,7 +273,13 @@ describe.skipIf(!ready.ok)(`eCode CI`, { timeout: 30_000 }, () => {
     const prRun = (sha: string) =>
       runs.startRun({ repositoryId: f.repositoryId, sha, trigger: `pull_request`, ref: `site`, base: `main`, pullRequestId: pr!.id, fork: false, file: pipeline }) as Promise<{ runId: string }>
     try {
-      expect(await outcome((await prRun(`a1`.repeat(20))).runId)).toEqual({ site: `queued`, firmware: `skipped`, always: `queued` })
+      const first = await prRun(`a1`.repeat(20))
+      expect(await outcome(first.runId)).toEqual({ site: `queued`, firmware: `skipped`, always: `queued` })
+      // A re-run (failed only or all) keeps the skipped job skipped.
+      for (const failedOnly of [true, false]) {
+        const again = await runs.rerunRun({ runId: first.runId, failedOnly, userId: f.userId })
+        expect(await outcome(again)).toEqual({ site: `queued`, firmware: `skipped`, always: `queued` })
+      }
       // A whole page from GitHub may be cut off: nothing is skipped.
       prFiles = Array.from({ length: 100 }, (_, i) => file(`web/site/${i}.html`))
       expect(await outcome((await prRun(`a2`.repeat(20))).runId)).toEqual({ site: `queued`, firmware: `queued`, always: `queued` })
@@ -510,6 +516,35 @@ describe.skipIf(!ready.ok)(`eCode CI`, { timeout: 30_000 }, () => {
     expect([timedOut.conclusion, timedOut.reason]).toEqual([`timed_out`, null])
   })
 
+  it(`#EXP-2377: a job its restarted runner no longer runs is re-queued, though the device is online`, async () => {
+    const f = await fixture()
+    const started = await runs.startRun({ repositoryId: f.repositoryId, sha: `5a`.repeat(20), trigger: `push`, ref: `main`, file: PIPELINE })
+    const [build] = await jobsOf((started as { runId: string }).runId)
+    expect(await runs.claimJob({ userId: f.userId, deviceId: f.deviceId, jobId: build.id })).not.toBeNull()
+    // A live job that prints nothing for 15 minutes (a cargo link): its runner
+    // still beats it every 15 s (the step loop polls `cancelled()` every 250 ms,
+    // output or not), so it stays running.
+    await db.update(devices).set({ lastSeenAt: new Date() }).where(eq(devices.id, f.deviceRowId))
+    await db.update(ciJobs).set({ startedAt: new Date(Date.now() - 15 * 60_000), lastBeatAt: new Date(Date.now() - 15_000) }).where(eq(ciJobs.id, build.id))
+    await runs.ciTick(new Date())
+    const [live] = await db.select().from(ciJobs).where(eq(ciJobs.id, build.id))
+    expect([live.status, live.logBytes]).toEqual([`in_progress`, 0])
+    // The daemon died mid-job and came back: the device is seen, the job never beats again.
+    await db.update(ciJobs).set({ lastBeatAt: new Date(Date.now() - runs.JOB_SILENT_MS + 60_000) }).where(eq(ciJobs.id, build.id))
+    await runs.ciTick(new Date())
+    expect((await db.select().from(ciJobs).where(eq(ciJobs.id, build.id)))[0]!.status).toBe(`in_progress`)
+    await db.update(ciJobs).set({ lastBeatAt: new Date(Date.now() - runs.JOB_SILENT_MS - 60_000) }).where(eq(ciJobs.id, build.id))
+    await runs.ciTick(new Date())
+    const [requeued] = await db.select().from(ciJobs).where(eq(ciJobs.id, build.id))
+    expect([requeued.status, requeued.runnerDeviceId, requeued.requeuedAt !== null]).toEqual([`queued`, null, true])
+    // A second silence fails it, with its real runner kept.
+    expect(await runs.claimJob({ userId: f.userId, deviceId: f.deviceId, jobId: build.id })).not.toBeNull()
+    await db.update(ciJobs).set({ lastBeatAt: new Date(Date.now() - runs.JOB_SILENT_MS - 60_000) }).where(eq(ciJobs.id, build.id))
+    await runs.ciTick(new Date())
+    const [lost] = await db.select().from(ciJobs).where(eq(ciJobs.id, build.id))
+    expect([lost.status, lost.reason, lost.runnerDeviceId]).toEqual([`completed`, `runner_lost`, f.deviceRowId])
+  })
+
   it(`ci.release: a quitting runner hands its job back at once, every time (#EXP-2193, #EXP-2377)`, async () => {
     const f = await fixture()
     const started = await runs.startRun({ repositoryId: f.repositoryId, sha: `9`.repeat(40), trigger: `push`, ref: `main`, file: PIPELINE })
@@ -587,6 +622,71 @@ describe.skipIf(!ready.ok)(`eCode CI`, { timeout: 30_000 }, () => {
     await runs.dispatchQueued({ teamId: f.teamId })
     const third = (await dispatchedChecks()).filter((row) => row.runId === older.runId || row.runId === train.runId)
     expect(third.map((row) => row.runId)).toEqual([train.runId])
+  })
+
+  it(`#EXP-2824: a finished train's unfinished jobs stop; a merged or closed PR's optional ones do, its required ones not`, async () => {
+    const f = await fixture()
+    await db.update(repositories).set({ ciConfig: { enabled: true, requiredChecks: [`build`] } }).where(eq(repositories.id, f.repositoryId))
+    const file = { ...PIPELINE, on: { ...PIPELINE.on, merge_train: {} } }
+    const [train] = await db
+      .insert(mergeTrains)
+      .values({ teamId: f.teamId, repositoryId: f.repositoryId, base: `main`, units: [], state: `testing` })
+      .returning({ id: mergeTrains.id })
+    const trainRun = (await runs.startRun({ repositoryId: f.repositoryId, sha: `a8`.repeat(20), trigger: `merge_train`, ref: `exp-train/${train!.id}`, file })) as { runId: string }
+    const [pr] = await db
+      .insert(pullRequests)
+      .values({ teamId: f.teamId, repositoryId: f.repositoryId, number: 9, url: `https://github.com/org/${f.slug}/pull/9`, title: `t`, head: `feat`, base: `main` })
+      .returning({ id: pullRequests.id })
+    const prRun = (await runs.startRun({ repositoryId: f.repositoryId, sha: `b8`.repeat(20), trigger: `pull_request`, ref: `feat`, base: `main`, pullRequestId: pr!.id, fork: false, file })) as { runId: string }
+    const open = async (runId: string) => (await jobsOf(runId)).filter((job) => job.status !== `completed`).map((job) => job.check).sort()
+    // A live train and an open PR: nothing stops. (The sweep is global, so
+    // the test reads its own runs, never the count: other files run beside it.)
+    await runs.cancelStaleJobs(new Date(), { teamId: f.teamId })
+    expect(await open(trainRun.runId)).toEqual([`build`, `mac`, `test`])
+    expect(await open(prRun.runId)).toEqual([`build`, `mac`, `test`])
+    // The train finished: all of its run's jobs stop, required or not.
+    await db.update(mergeTrains).set({ state: `landed`, finishedAt: new Date() }).where(eq(mergeTrains.id, train!.id))
+    await runs.cancelStaleJobs(new Date(), { teamId: f.teamId })
+    expect(await open(trainRun.runId)).toEqual([])
+    expect(await open(prRun.runId)).toEqual([`build`, `mac`, `test`])
+    // The PR merged: its optional jobs stop, the required `build` stays; their check rows go.
+    await db.update(pullRequests).set({ state: `merged` }).where(eq(pullRequests.id, pr!.id))
+    await runs.cancelStaleJobs(new Date(), { teamId: f.teamId })
+    expect(await open(prRun.runId)).toEqual([`build`])
+    const rows = await db.select({ name: pullRequestChecks.name }).from(pullRequestChecks).where(eq(pullRequestChecks.pullRequestId, pr!.id))
+    expect(rows.map((row) => row.name).sort()).toEqual([`build`])
+  })
+
+  it(`#EXP-2377: one quick run never makes a long optional job short; a train's optional job waits for every required one`, async () => {
+    const f = await fixture()
+    await db.update(devices).set({ lastSeenAt: new Date(), runner: { enabled: true, labels: [], slots: 2, timeoutMin: 120 } }).where(eq(devices.id, f.deviceRowId))
+    await db.update(repositories).set({ ciConfig: { enabled: true, requiredChecks: [`gate`] } }).where(eq(repositories.id, f.repositoryId))
+    const job = (timeoutMin: number) => ({ runsOn: [`linux`], timeoutMin, steps: [{ name: `s`, run: `true` }] })
+    const file = { ...PIPELINE, on: { ...PIPELINE.on, merge_train: {} }, jobs: { touched: job(90) } }
+    const start = (sha: string, trigger: `push` | `merge_train` = `push`, pipeline: object = file) =>
+      runs.startRun({ repositoryId: f.repositoryId, sha, trigger, ref: trigger === `push` ? `main` : `exp-train/t-${sha.slice(0, 4)}`, file: pipeline }) as Promise<{ runId: string }>
+    const finish = async (runId: string, ms: number, at: Date) =>
+      db.update(ciJobs).set({ status: `completed`, conclusion: `success`, startedAt: new Date(at.getTime() - ms), completedAt: at, dispatchedDeviceId: null }).where(eq(ciJobs.runId, runId))
+    // History: a 30-minute run, then a 5-second one (no crate touched).
+    const long = await start(`a8`.repeat(20))
+    await finish(long.runId, 30 * 60_000, new Date(Date.now() - 120_000))
+    const quick = await start(`b8`.repeat(20))
+    await finish(quick.runId, 5_000, new Date(Date.now() - 60_000))
+    // Two queued `touched` jobs on a two-slot runner: still only one runs.
+    const c = await start(`c8`.repeat(20))
+    const d = await start(`d8`.repeat(20), `merge_train`)
+    await runs.dispatchQueued({ teamId: f.teamId })
+    const handed = async (runIds: string[]) =>
+      (await db.select({ check: ciJobs.check, runId: ciJobs.runId }).from(ciJobs).where(and(inArray(ciJobs.runId, runIds), sql`${ciJobs.dispatchedDeviceId} IS NOT NULL`)))
+    expect((await handed([c.runId, d.runId])).length).toBe(1)
+    // One slot: a single PR's required job goes before a train's optional one.
+    await db.update(ciJobs).set({ dispatchedDeviceId: null, dispatchedAt: null }).where(inArray(ciJobs.runId, [c.runId, d.runId]))
+    await db.update(ciJobs).set({ status: `completed`, conclusion: `cancelled`, completedAt: new Date() }).where(eq(ciJobs.runId, c.runId))
+    await db.update(devices).set({ runner: { enabled: true, labels: [], slots: 1, timeoutMin: 120 } }).where(eq(devices.id, f.deviceRowId))
+    const pr = await start(`e8`.repeat(20), `push`, { ...file, jobs: { gate: job(30) } })
+    await runs.dispatchQueued({ teamId: f.teamId })
+    expect((await handed([d.runId, pr.runId])).map((row) => row.check)).toEqual([`gate`])
+    expect([runs.claimRank(true, true), runs.claimRank(true, false), runs.claimRank(false, true), runs.claimRank(false, false)]).toEqual([0, 1, 2, 3])
   })
 
   it(`secrets reach only default-branch, tag and merge-train runs unless the repo allows pull requests (#EXP-2180)`, async () => {

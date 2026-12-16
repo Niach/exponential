@@ -90,6 +90,7 @@ fn sleeps_in(work: &Path) -> Vec<i32> {
 
 #[test]
 fn quitting_the_app_cuts_a_running_job_within_seconds() {
+    plain_spawn_policy();
     if !ecode::git_available() {
         return;
     }
@@ -172,4 +173,10 @@ fn quitting_the_app_cuts_a_running_job_within_seconds() {
     let left = sleeps_in(&work);
     let _ = std::fs::remove_dir_all(&root);
     assert!(left.is_empty(), "job processes outlived the cut: {left:?}");
+}
+
+/// #EXP-2820: a test process is no host: it spawns with the plain policy
+/// (a host installs the disclaiming one; without any, macOS refuses).
+fn plain_spawn_policy() {
+    ecode::spawn_policy::install(|_, _| Ok(()));
 }

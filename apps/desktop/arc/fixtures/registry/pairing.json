@@ -1,0 +1,11 @@
+{
+  "code": "X67NZ WXKCG",
+  "context": "device-registry/pair/v1",
+  "description": "Pairing (docs/registry.md#pairing). request sig = Ed25519(device key, context ‖ bytes before sig). code = enet-core install_code(hex device_pk). space = SHA-256(\"device-registry/space/v1\" ‖ user_pk).",
+  "device_pk": "4ed32f63bf35f0eeefcb25f28a2e1fbdc873ae2835671b0c9460f5f12e4556a8",
+  "device_seed": "2020202020202020202020202020202020202020202020202020202020202020",
+  "offer_message": "01241ac6eae0e0f6849a71b9344422b003bb53e74bb413bc4768cae67316ad6747",
+  "request": "014ed32f63bf35f0eeefcb25f28a2e1fbdc873ae2835671b0c9460f5f12e4556a80302000000074d6163426f6f6bbcc2e17e4c4fafc8dc5b839233acda0a76108d29f4e745c2ad5159facefaad0449e1038a1554663566b0b53fd8f5d1dca35cd6ab75876a6f67f279b62ea12902",
+  "space_id": "2a4b6be084a6f0535022eb363b95790d70ea547164f57d74a2173d5dc17bc38b",
+  "user_pk": "241ac6eae0e0f6849a71b9344422b003bb53e74bb413bc4768cae67316ad6747"
+}

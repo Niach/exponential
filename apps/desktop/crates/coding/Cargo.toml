@@ -131,3 +131,9 @@ harness = false
 [[test]]
 name = "exp_remote_sandbox"
 harness = false
+
+# #EXP-2820: a host's spawn policy as installed (its own main runs
+# `disclaim_agent_spawns` first, as the app's and the CLI's do).
+[[test]]
+name = "disclaim_hosts"
+harness = false

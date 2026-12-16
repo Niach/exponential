@@ -23,7 +23,7 @@ public enum DesignTokens {
         public static let destructive: Color = Color(red: 1.0000, green: 0.3922, blue: 0.4039, opacity: 1.0000)
         public static let border: Color = Color(red: 1.0000, green: 1.0000, blue: 1.0000, opacity: 0.1020)
         public static let input: Color = Color(red: 1.0000, green: 1.0000, blue: 1.0000, opacity: 0.1490)
-        public static let ring: Color = Color(red: 0.4510, green: 0.4510, blue: 0.4510, opacity: 1.0000)
+        public static let ring: Color = Color(red: 0.6314, green: 0.6314, blue: 0.6667, opacity: 1.0000)
         public static let sidebar: Color = Color(red: 0.0902, green: 0.0902, blue: 0.0902, opacity: 1.0000)
         public static let sidebarForeground: Color = Color(red: 0.9804, green: 0.9804, blue: 0.9804, opacity: 1.0000)
         public static let sidebarAccent: Color = Color(red: 0.1490, green: 0.1490, blue: 0.1490, opacity: 1.0000)

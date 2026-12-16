@@ -49,5 +49,5 @@ pub mod port;
 pub mod space;
 
 pub use health::Health;
-pub use port::UiPort;
-pub use space::{launch_env, Launched, RecordedSpace, SpaceHost, StaticSpace, ACCESSIBILITY_SWITCHES};
+pub use port::{process_start, Stopped, UiPort};
+pub use space::{launch_env, Launched, RecordedSpace, SpaceHost, SpaceWindow, SpaceWindows, StaticSpace, ACCESSIBILITY_SWITCHES};
