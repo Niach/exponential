@@ -120,7 +120,7 @@ fn person_shot(run: Option<&str>) -> Result<(), String> {
 fn continue_at_desktop(run: &Run, session: &str, parked: Option<&str>) -> (Answer, Duration) {
     run.want("deny", false);
     let at = Instant::now();
-    let answer = crate::backend::confirm_screen_run(session, &screen_run::run_id(), "VM check · continuing the parked yes", parked, &|| false);
+    let answer = crate::backend::confirm_screen_run(session, &screen_run::run_id(), "VM check · continuing the parked yes", parked, false, &|| false);
     (answer, at.elapsed())
 }
 

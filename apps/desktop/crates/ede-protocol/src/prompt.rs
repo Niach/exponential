@@ -244,11 +244,25 @@ pub mod screen_run {
         pub summary: String,
         /// The session's short id.
         pub session: String,
+        /// #EXP-2818: the yes also covers the app's screen memory (the
+        /// screen's last ten minutes): the body says so in [`MEMORY`].
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        pub memory: bool,
     }
 
     /// The body, around the label as shown.
     pub fn body(shown_summary: &str, session: &str) -> String {
         format!("For one run only: \u{201c}{shown_summary}\u{201d} (as the app names it; session {session}). It otherwise works in its own agent space. Esc or Stop in the computer-use tray takes your screen back.")
+    }
+
+    /// #EXP-2818: what the body adds when the yes also covers screen
+    /// memory. Fixed words of the desktop's, never the asker's.
+    pub const MEMORY: &str = "This includes what was on your screen in the last 10 minutes (Screen memory).";
+
+    /// [`body`], with [`MEMORY`] when the question is `memory`.
+    pub fn body_for(shown_summary: &str, session: &str, memory: bool) -> String {
+        let body = body(shown_summary, session);
+        if memory { format!("{body} {MEMORY}") } else { body }
     }
 
     /// A session id's short form (its first 8 characters).
@@ -267,15 +281,26 @@ pub mod screen_run {
         /// `timeout`.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub reason: Option<String>,
+        /// #EXP-2818: the yes was given to a question that said
+        /// [`MEMORY`]. Absent from a desktop older than the field, and
+        /// from a yes asked without it: such a yes is for the live screen
+        /// only.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        pub memory: bool,
     }
 
     impl Answer {
         pub fn yes() -> Self {
-            Answer { allowed: true, reason: None }
+            Answer { allowed: true, reason: None, memory: false }
+        }
+
+        /// A yes to a question that said [`MEMORY`] (`memory`).
+        pub fn yes_with(memory: bool) -> Self {
+            Answer { allowed: true, reason: None, memory }
         }
 
         pub fn no(reason: &str) -> Self {
-            Answer { allowed: false, reason: Some(reason.into()) }
+            Answer { allowed: false, reason: Some(reason.into()), memory: false }
         }
     }
 
@@ -285,6 +310,16 @@ pub mod screen_run {
         fn the_words_are_fixed_and_the_answer_round_trips() {
             assert_eq!(super::body("Book a table", "ab12cd34"), "For one run only: \u{201c}Book a table\u{201d} (as the app names it; session ab12cd34). It otherwise works in its own agent space. Esc or Stop in the computer-use tray takes your screen back.");
             assert_eq!(super::short("ab12cd34-5678"), "ab12cd34");
+            // #EXP-2818: the memory sentence is the desktop's own, after the
+            // unchanged body; a yes says whether it was asked with it, and
+            // an older desktop's yes (no field) reads as without.
+            assert_eq!(super::body_for("Book a table", "ab12cd34", false), super::body("Book a table", "ab12cd34"));
+            assert_eq!(super::body_for("Book a table", "ab12cd34", true), format!("{} This includes what was on your screen in the last 10 minutes (Screen memory).", super::body("Book a table", "ab12cd34")));
+            assert_eq!(serde_json::to_value(super::Answer::yes_with(true)).unwrap(), serde_json::json!({"allowed": true, "memory": true}));
+            assert!(!serde_json::from_value::<super::Answer>(serde_json::json!({"allowed": true})).unwrap().memory);
+            let plain = super::Question { summary: "s".into(), session: "ab12cd34".into(), memory: false };
+            assert_eq!(serde_json::to_value(&plain).unwrap(), serde_json::json!({"summary": "s", "session": "ab12cd34"}));
+            assert!(!serde_json::from_value::<super::Question>(serde_json::json!({"summary": "s", "session": "ab12cd34"})).unwrap().memory);
             assert_eq!(serde_json::to_value(super::Answer::yes()).unwrap(), serde_json::json!({"allowed": true}));
             assert_eq!(serde_json::to_value(super::Answer::no("timeout")).unwrap(), serde_json::json!({"allowed": false, "reason": "timeout"}));
         }

@@ -89,6 +89,8 @@ pub struct Pending {
     pub asker: AskerKey,
     pub session: SessionId,
     pub run: RunId,
+    /// #EXP-2818: the question says the yes also covers screen memory.
+    pub memory: bool,
     pub since: Instant,
     /// Why it ended, when the compositor ended it (`timeout`).
     pub ended: Option<&'static str>,
@@ -101,6 +103,9 @@ pub struct Yes {
     pub run: RunId,
     /// The connection that asked: the yes ends with it.
     pub conn: u64,
+    /// #EXP-2818: the person was asked in the words that include screen
+    /// memory (the screen's last ten minutes).
+    pub memory: bool,
     /// The last input, hold or capture of the run.
     pub used: Instant,
     /// Its turn ended (`end_screen_run {keep: true}`) at: it allows
@@ -156,7 +161,14 @@ impl ScreenRuns {
 impl Ede {
     /// `confirm_screen_run` on connection `conn`, call `call`: `Ok(None)`
     /// = the reply comes with the answer.
-    pub(crate) fn confirm_screen_run(&mut self, conn: u64, call: u64, session: SessionId, run: RunId, summary: String, continues: Option<RunId>) -> Result<Option<serde_json::Value>, Failure> {
+    ///
+    /// #EXP-2818: `memory` = the yes shall also cover the app's screen
+    /// memory. The prompt then says so, and the reply's `memory` is true
+    /// only for a yes the person gave to those words: a run that already
+    /// has a yes without them keeps that one (for the live screen), and a
+    /// parked yes without them is not continued: the person is asked.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn confirm_screen_run(&mut self, conn: u64, call: u64, session: SessionId, run: RunId, summary: String, continues: Option<RunId>, memory: bool) -> Result<Option<serde_json::Value>, Failure> {
         let answer = |a: screen_run::Answer| Ok(Some(serde_json::to_value(a).unwrap()));
         let now = Instant::now();
         if self.screen_run.open.is_some() {
@@ -173,19 +185,26 @@ impl Ede {
             return answer(screen_run::Answer::no("busy"));
         }
         if self.screen_run.allows(&session, Some(&run)) {
-            return answer(screen_run::Answer::yes());
+            let said = self.screen_run.allowed.iter().any(|y| y.session == session && y.run == run && y.memory);
+            return answer(screen_run::Answer::yes_with(memory && said));
         }
         // The chat's next turn: the parked yes of its previous run, the
         // same connection, the person at their keyboard or pointer.
         let present = self.screen_run.present.is_some_and(|at| now.duration_since(at) <= PRESENT);
         if let Some(previous) = continues {
-            let parked = self.screen_run.allowed.iter_mut().find(|y| y.session == session && y.run == previous && y.conn == conn && y.parked.is_some_and(|p| now.duration_since(p) < PARK));
+            // #EXP-2818: a yes given without the screen-memory words never
+            // grows into one with them.
+            let parked = self.screen_run.allowed.iter_mut().find(|y| {
+                y.session == session && y.run == previous && y.conn == conn && y.parked.is_some_and(|p| now.duration_since(p) < PARK) && (y.memory || !memory)
+            });
             if let (Some(yes), true) = (parked, present) {
                 yes.run = run;
                 yes.parked = None;
                 yes.used = now;
+                // The next turn has what it asked for, never more.
+                yes.memory = memory;
                 tracing::info!(session = %session, "a run's yes carried over to the chat's next turn");
-                return answer(screen_run::Answer::yes());
+                return answer(screen_run::Answer::yes_with(memory));
             }
         }
         // A yes for another run of the session ends here, whatever the
@@ -194,7 +213,7 @@ impl Ede {
             self.end_screen_run(&session, "another run of the session asks");
         }
         if let Some(yes) = self.screen_run.answer_with {
-            self.screen_run.open = Some(Pending { conn, call, asker, session, run, since: now, ended: None });
+            self.screen_run.open = Some(Pending { conn, call, asker, session, run, memory, since: now, ended: None });
             self.screen_run_answered(Some(yes));
             return Ok(None);
         }
@@ -217,9 +236,9 @@ impl Ede {
             self.screen_run_close_prompt();
             return answer(screen_run::Answer::no("unavailable"));
         }
-        let question = screen_run::Question { summary, session: screen_run::short(session.as_str()) };
+        let question = screen_run::Question { summary, session: screen_run::short(session.as_str()), memory };
         tracing::info!(session = %session, "the screen-use question asks the person");
-        self.screen_run.open = Some(Pending { conn, call, asker, session, run, since: now, ended: None });
+        self.screen_run.open = Some(Pending { conn, call, asker, session, run, memory, since: now, ended: None });
         let request = serde_json::to_vec(&question).unwrap_or_default();
         let spawned = std::thread::Builder::new().name("ede-screen-run".into()).spawn(move || {
             // An answer frame is the person's (allow, else deny); none =
@@ -245,9 +264,9 @@ impl Ede {
                 self.screen_run.answered(pending.asker);
                 self.prompts.ended(prompt_asker, true, now);
                 self.screen_run.allowed.retain(|y| y.session != pending.session);
-                self.screen_run.allowed.push(Yes { session: pending.session.clone(), run: pending.run.clone(), conn: pending.conn, used: now, parked: None });
-                tracing::info!(session = %pending.session, "the person allowed one run to use the screen");
-                screen_run::Answer::yes()
+                self.screen_run.allowed.push(Yes { session: pending.session.clone(), run: pending.run.clone(), conn: pending.conn, memory: pending.memory, used: now, parked: None });
+                tracing::info!(session = %pending.session, memory = pending.memory, "the person allowed one run to use the screen");
+                screen_run::Answer::yes_with(pending.memory)
             }
             // The person's own no: the seat's pause.
             (None, Some(false)) => {
@@ -374,6 +393,22 @@ impl Ede {
         for session in sessions {
             self.screen_run_taken_back(&session, "the person's Escape");
         }
+    }
+
+    /// #EXP-2818 (`screen_run_holds`): run `run` of `session` holds the
+    /// person's yes now (not parked, not ended, the screen not locked), and
+    /// whether it was given in the words that include screen memory. Never
+    /// a prompt. A yes that holds was just used.
+    pub(crate) fn screen_run_holds(&mut self, session: &SessionId, run: &RunId) -> screen_run::Answer {
+        if self.is_locked() {
+            return screen_run::Answer::no("locked");
+        }
+        if !self.screen_run.allows(session, Some(run)) {
+            return screen_run::Answer::no("ended");
+        }
+        let memory = self.screen_run.allowed.iter().any(|y| &y.session == session && &y.run == run && y.memory);
+        self.screen_run_used(session, Some(run));
+        screen_run::Answer::yes_with(memory)
     }
 
     /// May run `run` of `session` use the person's screen?

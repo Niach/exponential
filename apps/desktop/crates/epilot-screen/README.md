@@ -86,6 +86,25 @@ are work displays NOW (evenly picked across the range), each a `{at} Â· {app} â€
   matching window on a captured display is filled black before the hash and in
   the stored picture. No window list = no capture (fail closed).
 
+## The yes (#EXP-2818)
+
+Every `get_screenshots` call first passes `epilot::screen_memory_gate` for the
+run that calls: the stored frames are the person's screen, so they go out only
+under the same decision as seeing it live.
+
+| Where | What opens the stored ten minutes |
+| --- | --- |
+| Exponential Desktop | The turn's yes on the compositor's own per-run prompt. For the one run that holds screen memory the prompt adds, in the desktop's fixed words, "This includes what was on your screen in the last 10 minutes (Screen memory)." One yes covers the live screen and the frames captured before it. The compositor is asked at every call whether that yes still holds (`screen_run_holds`, never a prompt): the lock, its idle end, Esc and the tray's Stop end the reading too. |
+| Exponential Desktop, a yes without those words | Nothing: a yes given before the run held screen memory, or by a desktop older than the words, is for the live screen only. |
+| Work screen = Agent space only | Nothing, and nothing is asked. |
+| X11, macOS, Windows | The Screen memory switch, as before: no prompt exists there that a program could not press. |
+
+The frames a yes opens were captured BEFORE it. That is the point of the tool
+("what was I looking at when I said that"), so the prompt says it and the
+person decides with those words in front of them. Only the member's private
+conversation with their Assistant is ever handed the tool; every other run's
+yes is for the live screen.
+
 ## Who can read it (#EXP-2818)
 
 Every agent run on the machine has a shell as the same user, so a file of the

@@ -1288,11 +1288,19 @@ impl Ede {
             Request::SealedArmed => json(serde_json::json!({ "armed": self.sealed_armed(id)? })),
             // #EXP-2804: the root grant's holders (the app the person
             // allowed, the shell) ask for a run of theirs.
-            Request::ConfirmScreenRun { session, run, summary, continues } => {
+            Request::ConfirmScreenRun { session, run, summary, continues, memory } => {
                 if grant.session_id.as_str() != ROOT_SESSION {
                     return Err(fail(ErrorCode::Forbidden, "only the root grant's holders ask the person for a run's use of the screen"));
                 }
-                Ok(self.confirm_screen_run(id, call_id, session, run, summary, continues)?.map(|v| (v, None)))
+                Ok(self.confirm_screen_run(id, call_id, session, run, summary, continues, memory)?.map(|v| (v, None)))
+            }
+            // #EXP-2818: asked before every read of the app's stored screen;
+            // never a prompt.
+            Request::ScreenRunHolds { session, run } => {
+                if grant.session_id.as_str() != ROOT_SESSION {
+                    return Err(fail(ErrorCode::Forbidden, "only the root grant's holders ask whether a run's yes holds"));
+                }
+                json(serde_json::to_value(self.screen_run_holds(&session, &run)).unwrap_or_default())
             }
             Request::EndScreenRun { session, run, keep } => {
                 if grant.session_id.as_str() != ROOT_SESSION {

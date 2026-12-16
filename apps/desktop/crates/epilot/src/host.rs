@@ -639,6 +639,10 @@ pub(crate) struct Hosts {
     spaces: std::sync::atomic::AtomicU32,
     /// #EXP-2804: each run's yes (or no) for the person's screen.
     screens: Mutex<HashMap<String, ScreenRun>>,
+    /// #EXP-2818: the sessions that hold the app's screen memory (the
+    /// screen's last ten minutes): their question for the person's screen
+    /// says so, and only their yes ever covers it.
+    remembers: Mutex<HashSet<String>>,
     /// #EXP-2804: the runs the person's Esc aborted on their screen, as
     /// the person's host tells them (on its lock thread); their yes is
     /// dropped at the next call ([`Hosts::settle_escapes`]).
@@ -1022,7 +1026,10 @@ impl Hosts {
         let confirm = self.confirm();
         let stopped = || asking.load(std::sync::atomic::Ordering::Acquire);
         log::info!("[computer] asking the person for their screen for session {session_id}");
-        let answer = confirm.ask(session_id, &id, &screen_run::summary(session_id, label, opener), continues.as_deref(), &stopped);
+        // #EXP-2818: a session that holds screen memory is asked in the
+        // words that include it, every time: one yes covers both.
+        let memory = self.remembers.lock().unwrap().contains(session_id);
+        let answer = confirm.ask(session_id, &id, &screen_run::summary(session_id, label, opener), continues.as_deref(), memory, &stopped);
         *self.last_ask.lock().unwrap() = Some(Instant::now());
         let refused = matches!(answer, Answer::Declined | Answer::Timeout);
         let kept = {
@@ -1085,6 +1092,66 @@ impl Hosts {
         match self.ask(session_id, label) {
             Answer::Allowed => None,
             answer => Some(tools::error(screen_run::refusal(&answer))),
+        }
+    }
+
+    /// #EXP-2818: `session_id` holds (or no longer holds) the app's screen
+    /// memory. One that never had a computer grant has no run's end here:
+    /// its yes goes with its screen memory.
+    pub(crate) fn set_remembers(&self, session_id: &str, on: bool) {
+        if on {
+            self.remembers.lock().unwrap().insert(session_id.to_string());
+            return;
+        }
+        self.remembers.lock().unwrap().remove(session_id);
+        if self.home(session_id).is_none() {
+            self.forget_screen(session_id);
+            self.openers.lock().unwrap().remove(session_id);
+        }
+    }
+
+    /// #EXP-2818: what stands between a run and the STORED screen (screen
+    /// memory's last ten minutes): `None` = it may read. The same decision
+    /// as for the live screen, and never less:
+    /// - "Agent space only" refuses, and nothing is asked;
+    /// - where a desktop asks the person (Exponential Desktop), the turn's
+    ///   yes, asked in the words that include the last ten minutes, and
+    ///   still held by the desktop at this very read (the lock, the idle
+    ///   end, Esc and the tray's Stop end the reading too);
+    /// - elsewhere no prompt exists that a program could not press: the
+    ///   person's Screen memory switch is the consent, as before.
+    pub(crate) fn memory_gate(&self, session_id: &str, label: &str) -> Option<Value> {
+        self.settle_escapes();
+        if self.space_only() {
+            return Some(tools::error(screen_run::MEMORY_SPACE_ONLY));
+        }
+        let confirm = self.confirm();
+        if !confirm.needed() {
+            return None;
+        }
+        // Only a session screen memory was handed to is ever asked for it.
+        if !self.remembers.lock().unwrap().contains(session_id) {
+            return Some(tools::error(screen_run::MEMORY_NOT_ASKED));
+        }
+        // An Esc answers until the run's next turn; nothing is asked meanwhile.
+        if self.hosts.lock().unwrap().get(&Target::Person).is_some_and(|person| person.aborted(session_id)) {
+            return Some(tools::error(screen_run::ENDED_THIS_TURN));
+        }
+        match self.ask(session_id, label) {
+            Answer::Allowed => {}
+            answer => return Some(tools::error(screen_run::refusal(&answer))),
+        }
+        let Some(run) = self.screens.lock().unwrap().get(session_id).filter(|run| run.allowed).and_then(|run| run.run.clone()) else {
+            return Some(tools::error(screen_run::ENDED_THIS_TURN));
+        };
+        match confirm.holds(session_id, &run) {
+            Ok(true) => None,
+            Ok(false) => Some(tools::error(screen_run::MEMORY_NOT_ASKED)),
+            // The desktop ended it: an ended run, as on its live screen.
+            Err(why) => {
+                self.withdraw_screen(session_id);
+                Some(tools::error(screen_run::memory_ended(&why)))
+            }
         }
     }
 
@@ -2271,5 +2338,114 @@ mod tests {
         hosts.backoff.lock().unwrap().insert("s2".into(), (Instant::now(), BACKOFF_FIRST));
         hosts.call("s2", "EXP-1", "use_screen", to_person());
         assert!(!hosts.backoff.lock().unwrap().contains_key("s2"), "a yes clears the wait");
+    }
+
+    fn refused(reply: Option<Value>) -> String {
+        text(&reply.expect("refused")).to_string()
+    }
+
+    /// ATTACK (#EXP-2818): a run without the person's yes reads no stored
+    /// screen. The Assistant's conversation is asked in the words that
+    /// include the last ten minutes; a no is a no for the turn, and nothing
+    /// is asked twice.
+    #[test]
+    fn a_run_without_the_yes_reads_no_stored_screen() {
+        let (hosts, fake) = asked_by(crate::screen_run::tests::FakeConfirm::answering(vec![Answer::Declined]));
+        hosts.set_remembers("voice", true);
+        assert_eq!(refused(hosts.memory_gate("voice", "Assistant")), screen_run::DECLINED);
+        assert_eq!(fake.memory_asked.lock().unwrap().as_slice(), [true], "asked with the screen-memory words");
+        assert_eq!(refused(hosts.memory_gate("voice", "Assistant")), screen_run::DECLINED);
+        assert_eq!(asked(&fake), 1, "a no is not asked again in the turn");
+    }
+
+    /// #EXP-2818: the turn's yes opens the stored ten minutes, for that
+    /// turn; the desktop is asked whether it still holds at every read, so
+    /// a yes it ended (the lock, the idle end) ends the reading at once and
+    /// the turn asks no more. The next turn asks again.
+    #[test]
+    fn the_turns_yes_opens_the_stored_screen_until_the_desktop_or_the_turn_ends_it() {
+        let (hosts, fake) = asked_by(crate::screen_run::tests::FakeConfirm::answering(vec![Answer::Allowed, Answer::Allowed]));
+        hosts.set_remembers("voice", true);
+        crate::set_run_origin("voice", "queued by a team agent", false);
+        assert!(hosts.memory_gate("voice", "Assistant").is_none());
+        assert!(hosts.memory_gate("voice", "Assistant").is_none());
+        assert_eq!(asked(&fake), 1, "one yes for the turn");
+        // The desktop ends the yes (the screen locked).
+        fake.held.lock().unwrap().clear();
+        assert!(refused(hosts.memory_gate("voice", "Assistant")).contains("no longer holds"));
+        assert_eq!(refused(hosts.memory_gate("voice", "Assistant")), screen_run::WITHDRAWN);
+        assert_eq!(asked(&fake), 1, "an ended yes is not asked again in the turn");
+        // The next turn: asked again, and the turn's end ends the reading.
+        hosts.turn_ended("voice");
+        hosts.turn_started("voice");
+        rested(&hosts);
+        assert!(hosts.memory_gate("voice", "Assistant").is_none());
+        assert_eq!(asked(&fake), 2);
+        hosts.turn_ended("voice");
+        assert!(fake.held.lock().unwrap().is_empty(), "the turn's end ended the yes at the desktop");
+        hosts.turn_started("voice");
+        rested(&hosts);
+        assert_eq!(refused(hosts.memory_gate("voice", "Assistant")), screen_run::DECLINED, "a new turn, a new question (here: no)");
+    }
+
+    /// ATTACK (#EXP-2818): "Agent space only" never shows the person's
+    /// screen, its last ten minutes included, and nothing is asked.
+    #[test]
+    fn agent_space_only_reads_no_stored_screen_and_asks_nothing() {
+        let (hosts, fake) = asked_by(crate::screen_run::tests::FakeConfirm::answering(vec![Answer::Allowed]));
+        *hosts.pick.lock().unwrap() = Some(Some(crate::work_screen::SPACE_PICK.to_string()));
+        hosts.set_remembers("voice", true);
+        assert_eq!(refused(hosts.memory_gate("voice", "Assistant")), screen_run::MEMORY_SPACE_ONLY);
+        assert_eq!(asked(&fake), 0);
+    }
+
+    /// ATTACK (#EXP-2818): a yes for the LIVE screen never opens the stored
+    /// one. A run that was not handed screen memory is not even asked for
+    /// it; a yes given before the run held screen memory, or by a desktop
+    /// older than the words, stays a yes for the live screen.
+    #[test]
+    fn a_yes_for_the_live_screen_never_opens_the_stored_one() {
+        // A coding run the person allowed on their screen.
+        let (hosts, fake) = asked_by(crate::screen_run::tests::FakeConfirm::answering(vec![Answer::Allowed, Answer::Allowed]));
+        hosts.admit("coder", Target::Person);
+        assert!(hosts.person_gate("coder", "EXP-1").is_none());
+        assert_eq!(fake.memory_asked.lock().unwrap().as_slice(), [false]);
+        assert_eq!(refused(hosts.memory_gate("coder", "EXP-1")), screen_run::MEMORY_NOT_ASKED);
+        // A run never asked at all, and no reader: no question either.
+        assert_eq!(refused(hosts.memory_gate("stranger", "EXP-2")), screen_run::MEMORY_NOT_ASKED);
+        assert_eq!(asked(&fake), 1);
+        // The yes came first, screen memory after: still the live screen's.
+        hosts.set_remembers("coder", true);
+        assert_eq!(refused(hosts.memory_gate("coder", "EXP-1")), screen_run::MEMORY_NOT_ASKED);
+        assert!(hosts.person_gate("coder", "EXP-1").is_none(), "its live yes stands");
+        assert_eq!(asked(&fake), 1);
+
+        // An Exponential Desktop older than the screen-memory words.
+        let old = crate::screen_run::tests::FakeConfirm { old_desktop: true, ..crate::screen_run::tests::FakeConfirm::answering(vec![Answer::Allowed]) };
+        let (hosts, fake) = asked_by(old);
+        hosts.set_remembers("voice", true);
+        assert_eq!(refused(hosts.memory_gate("voice", "Assistant")), screen_run::MEMORY_NOT_ASKED);
+        assert_eq!(asked(&fake), 1);
+        assert!(fake.ended.lock().unwrap().is_empty(), "the yes it gave stays, for the live screen");
+    }
+
+    /// #EXP-2818: where no desktop can ask (X11, macOS, Windows) the Screen
+    /// memory switch is the consent, as before: nothing is asked. And a
+    /// session that loses screen memory without ever holding a computer
+    /// grant loses its yes with it.
+    #[test]
+    fn without_a_desktop_that_asks_the_switch_is_the_consent() {
+        let (hosts, fake) = asked_by(crate::screen_run::tests::FakeConfirm::default());
+        hosts.set_remembers("voice", true);
+        assert!(hosts.memory_gate("voice", "Assistant").is_none());
+        assert_eq!(asked(&fake), 0);
+
+        let (hosts, fake) = asked_by(crate::screen_run::tests::FakeConfirm::answering(vec![Answer::Allowed]));
+        hosts.set_remembers("voice", true);
+        assert!(hosts.memory_gate("voice", "Assistant").is_none());
+        hosts.set_remembers("voice", false);
+        assert_eq!(fake.ended.lock().unwrap().len(), 1, "the run's end ends its yes");
+        assert!(fake.held.lock().unwrap().is_empty());
+        assert_eq!(refused(hosts.memory_gate("voice", "Assistant")), screen_run::MEMORY_NOT_ASKED);
     }
 }

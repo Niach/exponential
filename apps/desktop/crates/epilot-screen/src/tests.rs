@@ -234,9 +234,10 @@ fn frames_flow_from_the_capturer_to_get_screenshots_within_the_cap() {
 
     // Through the endpoint, as a run sees it.
     let store = rig.memory.store.clone();
-    let server = server::serve(Arc::new(move |name: &str, arguments: &Value| {
-        tool::call(Some(&store), name, arguments, engine::now_ms(), &[1, 2])
-    }))
+    let server = server::serve(
+        Arc::new(move |name: &str, arguments: &Value| tool::call(Some(&store), name, arguments, engine::now_ms(), &[1, 2])),
+        server::tests::open(),
+    )
     .unwrap();
     let token = server.grant(&emcp::SessionId::new("voice-run").unwrap(), "voice-run");
     let live = server::tests::client(server.url(), token.as_str()).unwrap();
