@@ -11,7 +11,9 @@
 //! - **the login gap:** the daemon started before the person's login (it
 //!   lingers), and the manager loaded its units again after it started;
 //!   eDE's watch began only at the login and cannot tell what it ran from.
-//!   eDE writes a hint ([`HINT`]) naming this process. The hint can only
+//!   eDE writes a hint ([`HINT`]) naming this process (also when a watched
+//!   file changed or its watch was lost and a load followed: the same
+//!   restart heals those). The hint can only
 //!   ever make the daemon restart, never spare a question (eDE never reads
 //!   it), and the daemon restarts only after checking the manager itself:
 //!   it is the unit's main process and the manager loaded its units after
@@ -27,9 +29,13 @@ use std::time::{Duration, Instant};
 /// The unit's name.
 pub const UNIT: &str = "exponential-daemon.service";
 
-/// Where under `$XDG_RUNTIME_DIR` eDE names a daemon in the login gap
-/// ("<pid> <ExecMainStart µs> login_gap"; ede-compositor's `unit_watch::HINT`).
+/// Where under `$XDG_RUNTIME_DIR` eDE names a daemon it would ask now
+/// ("<pid> <ExecMainStart µs> <reason>"; ede-compositor's `unit_watch::HINT`).
 pub const HINT: &str = "exponential-desktop/screen-hint";
+
+/// The reasons eDE gives that a restart through the manager heals (the
+/// daemon then started after every load and change it knows of).
+pub const RESTART_HEALS: &[&str] = &["login_gap", "unit_changed", "watch_lost"];
 
 /// How often the daemon looks.
 pub const EVERY: Duration = Duration::from_secs(60);
@@ -88,7 +94,7 @@ pub struct Manager {
 pub fn restart_due(hint: Option<&str>, refreshed: bool, own_pid: u32, manager: Manager, idle: bool) -> bool {
     let named = hint.is_some_and(|hint| {
         let mut parts = hint.split_whitespace();
-        parts.next().and_then(|p| p.parse::<u32>().ok()) == Some(own_pid) && parts.next().and_then(|s| s.parse::<u64>().ok()) == Some(manager.started) && parts.next() == Some("login_gap")
+        parts.next().and_then(|p| p.parse::<u32>().ok()) == Some(own_pid) && parts.next().and_then(|s| s.parse::<u64>().ok()) == Some(manager.started) && parts.next().is_some_and(|reason| RESTART_HEALS.contains(&reason))
     });
     (named || refreshed) && manager.main_pid == own_pid && manager.main_pid != 0 && manager.units_loaded > manager.started && idle
 }
@@ -135,7 +141,13 @@ impl UnitRestart {
         if hint.is_none() && !self.refreshed {
             return;
         }
-        let Some(manager) = manager() else { return };
+        let Some(manager) = manager() else {
+            #[cfg(test)]
+            println!("@@ the manager could not be asked");
+            return;
+        };
+        #[cfg(test)]
+        println!("@@ tick: hint {:?} refreshed {} manager {manager:?} alone {}", hint.as_deref().map(str::trim), self.refreshed, alone_in_unit());
         // Nothing else in its cgroup either (an Actions runner, a helper):
         // the restart stops the whole unit.
         if !restart_due(hint.as_deref(), self.refreshed, std::process::id(), manager, alone_in_unit() && idle()) {
@@ -159,11 +171,29 @@ fn alone_in_unit() -> bool {
 }
 
 fn systemctl(args: &[&str]) -> bool {
-    std::process::Command::new("systemctl").arg("--user").args(args).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).status().is_ok_and(|s| s.success())
+    match std::process::Command::new("systemctl").arg("--user").args(args).stdin(std::process::Stdio::null()).output() {
+        Ok(out) if out.status.success() => true,
+        Ok(out) => {
+            log::warn!("systemctl --user {}: {} {}", args.join(" "), out.status, String::from_utf8_lossy(&out.stderr).trim());
+            #[cfg(test)]
+            println!("@@ systemctl --user {}: {} {}", args.join(" "), out.status, String::from_utf8_lossy(&out.stderr).trim());
+            false
+        }
+        Err(e) => {
+            log::warn!("systemctl --user {}: {e}", args.join(" "));
+            #[cfg(test)]
+            println!("@@ systemctl --user {}: {e}", args.join(" "));
+            false
+        }
+    }
 }
 
 fn show(args: &[&str]) -> Option<std::collections::HashMap<String, String>> {
     let out = std::process::Command::new("systemctl").arg("--user").arg("show").args(args).stdin(std::process::Stdio::null()).output().ok()?;
+    #[cfg(test)]
+    if !out.status.success() {
+        println!("@@ systemctl --user show {}: {}", args.join(" "), String::from_utf8_lossy(&out.stderr).trim());
+    }
     out.status.success().then(|| String::from_utf8_lossy(&out.stdout).lines().filter_map(|l| l.split_once('=')).map(|(k, v)| (k.to_string(), v.to_string())).collect())
 }
 
@@ -239,6 +269,9 @@ mod tests {
         assert!(!restart_due(Some("7 100 login_gap"), false, me, gap, true));
         assert!(!restart_due(Some(&format!("{me} 99 login_gap")), false, me, gap, true));
         assert!(!restart_due(Some(&format!("{me} 100 trusted")), false, me, gap, true));
+        assert!(!restart_due(Some(&format!("{me} 100 old_unit")), false, me, gap, true), "a restart does not heal an old unit");
+        assert!(restart_due(Some(&format!("{me} 100 unit_changed")), false, me, gap, true));
+        assert!(restart_due(Some(&format!("{me} 100 watch_lost")), false, me, gap, true));
         assert!(!restart_due(None, false, me, gap, true));
         // The refreshed old unit, confirmed by the manager.
         assert!(restart_due(None, true, me, gap, true));

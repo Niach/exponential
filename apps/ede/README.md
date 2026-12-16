@@ -1295,13 +1295,18 @@ reads, and taking it out of that view needs a reload after a change seen.
 Each such question says why in one sentence, from one table
 (`packages/ede/fixtures/screen-consent.json`): the login gap, an older
 CLI's unit (no `UnsetEnvironment=`), a watched name changed, the watch
-lost. Two of them heal themselves: the daemon rewrites an older CLI's unit
-that is byte for byte what that CLI wrote (one edited by hand stays as it
-is, and asked about), reloads its manager, and restarts through the
-manager once idle; and the compositor tells a daemon in the login gap so
-(`$XDG_RUNTIME_DIR/exponential-desktop/screen-hint`, written only: the
+lost. All but a hand-edited unit heal themselves: the daemon rewrites an
+older CLI's unit that is byte for byte what that CLI wrote (one edited by
+hand stays as it is, and asked about), reloads its manager, and restarts
+through the manager once idle; and the compositor tells the daemon whenever
+it would be asked for a reason a restart heals (the login gap, a watched
+name changed, the watch lost, each once a load follows:
+`$XDG_RUNTIME_DIR/exponential-desktop/screen-hint`, written only: the
 compositor never reads it back, so it can make the daemon restart, never
-spare a question). The daemon decides itself: it restarts only when the
+spare a question). Exponential Desktop's own theme bridge, when on, writes
+`~/.config/environment.d/90-ede-theme.conf` at each login and removes it at
+logout: a watched change, healed by one idle restart after the next
+reload. The daemon decides itself: it restarts only when the
 manager confirms it is the unit's main process and loaded its units after
 it started, and only when idle (no live session, none starting, no sign-in,
 agent update, CI job, update or member space in flight, no other process in

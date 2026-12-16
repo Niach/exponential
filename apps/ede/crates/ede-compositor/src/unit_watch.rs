@@ -78,9 +78,9 @@ impl Reason {
     }
 }
 
-/// Where, under `$XDG_RUNTIME_DIR`, the daemon is told it ran before this
-/// login's watch began ("<pid> <start µs> login_gap"): written only, read
-/// by the daemon alone, which checks everything itself before it restarts.
+/// Where, under `$XDG_RUNTIME_DIR`, the daemon is told it would be asked
+/// now and why ("<pid> <start µs> <reason>"): written only, read by the
+/// daemon alone, which checks everything itself before it restarts.
 pub const HINT: &str = "exponential-desktop/screen-hint";
 
 /// The names in a unit folder that change how `exponential-daemon.service`
@@ -472,22 +472,13 @@ fn run(config: &Config, shared: &Mutex<Seen>) {
     if let Err(why) = &baseline {
         tracing::info!("the CLI daemon's unit at the watch's start: {why}");
     }
-    // The daemon in the login gap: told so (it decides itself whether to
-    // restart; nothing reads this file back here).
-    if let Some(hint) = &config.hint {
-        if facts.main_pid > 0 && facts.units_loaded > facts.started {
-            if let Some(dir) = hint.parent() {
-                let _ = std::fs::create_dir_all(dir);
-            }
-            let _ = std::fs::write(hint, format!("{} {} {}\n", facts.main_pid, facts.started, Reason::LoginGap.code()));
-        } else {
-            let _ = std::fs::remove_file(hint);
-        }
-    }
     if let Ok(mut s) = shared.lock() {
         let resumed = s.resumed || s.lost;
         *s = Seen { since: Some(since), lost: false, resumed, baseline_loaded: facts.units_loaded, baseline_clean: baseline.is_ok(), changes: Vec::new(), loads: vec![facts.units_loaded] };
     }
+    tell(config, shared, Some(&facts));
+    let mut last_loaded = facts.units_loaded;
+    let mut last_look = std::time::Instant::now();
     let mountinfo = std::fs::File::open("/proc/self/mountinfo").ok();
     let mut pending_since: Option<u64> = None;
     let mut rearmed: Option<u64> = None;
@@ -497,7 +488,7 @@ fn run(config: &Config, shared: &Mutex<Seen>) {
         if let Some(m) = &mountinfo {
             fds.push(libc::pollfd { fd: m.as_raw_fd(), events: libc::POLLPRI, revents: 0 });
         }
-        let timeout = if pending_since.is_some() { 2_000 } else { -1 };
+        let timeout = if pending_since.is_some() { 2_000 } else { 60_000 };
         // Safety: valid pollfds.
         let n = unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as libc::nfds_t, timeout) };
         if n < 0 {
@@ -532,6 +523,17 @@ fn run(config: &Config, shared: &Mutex<Seen>) {
                 Err(why) => return lost(&why),
             }
         }
+        // Once a minute: a load nothing here caused (the daemon told when
+        // that load makes it asked).
+        if pending_since.is_none() && last_look.elapsed() >= Duration::from_secs(60) {
+            last_look = std::time::Instant::now();
+            if let Ok(loaded) = (config.loaded)() {
+                if loaded != last_loaded {
+                    last_loaded = loaded;
+                    tell(config, shared, None);
+                }
+            }
+        }
         // After a change: the next load, so that a daemon started after
         // it is judged from it.
         if let Some(at) = pending_since {
@@ -558,6 +560,10 @@ fn run(config: &Config, shared: &Mutex<Seen>) {
                 if new.unwrap_or(false) {
                     rearmed = None;
                 }
+                if loaded != last_loaded {
+                    last_loaded = loaded;
+                    tell(config, shared, None);
+                }
                 if loaded > at || now_monotonic().saturating_sub(at) > 120_000_000 {
                     pending_since = None;
                     rearmed = None;
@@ -574,6 +580,31 @@ struct Events {
     changed: bool,
     /// A rebuilt generator folder was watched again, at this time.
     rearmed: Option<u64>,
+}
+
+/// Tells the daemon (the hint, written only: nothing here reads it back)
+/// whether it would be asked now and why, so that it may restart through
+/// its manager when idle; it checks everything itself first.
+fn tell(config: &Config, shared: &Mutex<Seen>, facts: Option<&Facts>) {
+    let Some(hint) = &config.hint else { return };
+    let asked = match facts.cloned().map(Ok).unwrap_or_else(|| (config.facts)()) {
+        Ok(f) if f.main_pid > 0 => {
+            let seen = shared.lock().map(|s| s.clone()).unwrap_or_default();
+            verdict(Some(&seen), f.started, f.units_loaded).err().map(|r| (f.main_pid, f.started, r))
+        }
+        _ => None,
+    };
+    match asked {
+        Some((pid, started, reason)) => {
+            if let Some(dir) = hint.parent() {
+                let _ = std::fs::create_dir_all(dir);
+            }
+            let _ = std::fs::write(hint, format!("{pid} {started} {}\n", reason.code()));
+        }
+        None => {
+            let _ = std::fs::remove_file(hint);
+        }
+    }
 }
 
 /// Reads what is queued: whether a watched name changed; an error = lost.
@@ -891,7 +922,13 @@ mod tests {
             hint: Some(dir.join("watch-hint")),
             any_dirs: None,
         });
-        wait_for(&watch, "armed", |s| s.since.is_some() || s.lost);
+        for _ in 0..300 {
+            let s = watch.seen();
+            if s.since.is_some() || s.lost {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
         println!("@@ armed {:?}", watch.seen());
         while !dir.join("watch-stop").exists() {
             for entry in std::fs::read_dir(dir).unwrap().flatten() {
@@ -907,6 +944,29 @@ mod tests {
             }
             std::thread::sleep(Duration::from_millis(100));
         }
+    }
+
+    /// The hint names the daemon while it would be asked, and goes when
+    /// it would not.
+    #[test]
+    fn the_hint_says_when_the_daemon_would_be_asked() {
+        let root = tempfile::tempdir().unwrap();
+        let hint = root.path().join("exponential-desktop/screen-hint");
+        let config = |started: u64, units_loaded: u64| Config {
+            home: root.path().to_path_buf(),
+            runtime_dir: root.path().to_path_buf(),
+            facts: Arc::new(move || Ok(Facts { main_pid: 42, started, units_loaded, ..Facts::default() })),
+            loaded: Arc::new(move || Ok(units_loaded)),
+            hint: Some(hint.clone()),
+            any_dirs: Some(Vec::new()),
+        };
+        let mut s = seen(200, 50);
+        s.changes.push(250);
+        let shared = Mutex::new(s);
+        tell(&config(100, 300), &shared, None);
+        assert_eq!(std::fs::read_to_string(&hint).unwrap(), "42 100 unit_changed\n");
+        tell(&config(100, 100), &shared, None);
+        assert!(!hint.exists(), "no load since it started: not asked, no hint");
     }
 
     /// The hint is written for the daemon only: the verdict never reads it,
