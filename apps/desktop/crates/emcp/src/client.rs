@@ -402,7 +402,14 @@ impl Client {
                 .map_err(|_| ClientError::Transport(format!("{}: the {name} header is malformed", upstream.name)))?;
             headers.insert(name, value);
         }
-        let mut config = StreamableHttpClientTransportConfig::with_uri(upstream.url.clone()).custom_headers(headers);
+        // #EXP-2805: a `unix:<socket>` upstream is a local endpoint of this
+        // process's own (code mode's `tools.computer.*`): HTTP over the socket.
+        let socket = crate::local::socket_of(&upstream.url).map(std::path::Path::to_path_buf);
+        let uri = match &socket {
+            Some(_) => "http://localhost/mcp".to_string(),
+            None => upstream.url.clone(),
+        };
+        let mut config = StreamableHttpClientTransportConfig::with_uri(uri).custom_headers(headers);
         // rmcp sends `Authorization: Bearer <auth_header>`. The value is
         // the host's credential (an `expu_` key, an OAuth token), not always
         // an eCore token, so it is split verbatim, never `parse_bearer`ed.
@@ -420,8 +427,16 @@ impl Client {
                 }
             }
         }
-        let http = crate::runtime::http_client()
-            .connect_timeout(Duration::from_secs(10))
+        let mut http = crate::runtime::http_client().connect_timeout(Duration::from_secs(10));
+        #[cfg(unix)]
+        if let Some(socket) = socket {
+            http = http.unix_socket(socket);
+        }
+        #[cfg(not(unix))]
+        if socket.is_some() {
+            return Err(ClientError::Transport(format!("{}: no local endpoints on this platform", upstream.name)));
+        }
+        let http = http
             .build()
             .map_err(|err| ClientError::Transport(format!("{}: {err}", upstream.name)))?;
         Self::start(&upstream.name, client_name, capabilities, move || StreamableHttpClientTransport::with_client(http, config), timeout)

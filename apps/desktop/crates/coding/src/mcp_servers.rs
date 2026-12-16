@@ -90,6 +90,11 @@ pub struct ResolvedMcp {
     /// #NEW-148: secret values that no longer reach the spawn env (the
     /// routed servers' credentials, held by the hub) but stay redacted.
     pub redact: Vec<String>,
+    /// #EXP-2805: the device servers wired as LOCAL grants (an entry with no
+    /// credential in [`Self::servers`]) that this process's own
+    /// code mode still calls: their `unix:` URL and the host's bearer, which
+    /// never reaches the agent.
+    pub in_process: Vec<emcp::Upstream>,
 }
 
 impl ResolvedMcp {
@@ -109,57 +114,96 @@ impl ResolvedMcp {
     }
 }
 
-/// EXP-1196: the device's own computer-use server as one more wired entry:
-/// loopback HTTP, the run's token behind [`epilot::TOKEN_ENV`] like any
-/// bearer server (claude expands the header, codex reads
-/// `bearer_token_env_var`). The token joins [`ResolvedMcp::env`], so it
-/// reaches the spawn env and the steer redactor and nothing else.
+/// EXP-1196: the device's own computer-use server as one more wired entry.
+/// #EXP-2805: on Linux and macOS its grant is LOCAL
+/// ([`attach_device_server`]): reached by the run's own process tree (Linux:
+/// loopback with no header, macOS: this executable's `__mcp-bridge`), with
+/// no token in the agent's env, argv or config; code mode still calls it in-process
+/// ([`ResolvedMcp::in_process`]). Windows: loopback HTTP, the run's token
+/// behind [`epilot::TOKEN_ENV`] like any bearer server.
 pub fn attach_computer(resolved: &mut ResolvedMcp, grant: &epilot::Grant) {
-    let var = epilot::TOKEN_ENV.to_string();
-    resolved.servers.push(McpServerWire {
-        id: epilot::SERVER_NAME.to_string(),
-        name: epilot::SERVER_NAME.to_string(),
-        transport: McpWireTransport::Http { url: grant.url.clone() },
-        headers: vec![("Authorization".to_string(), format!("Bearer ${{{var}}}"))],
-        token_env: Some(var.clone()),
-        env: Vec::new(),
-        actor: None,
-    });
-    resolved.env.push((var, grant.token.clone()));
+    attach_device_server(resolved, epilot::SERVER_NAME, &grant.url, &grant.token, epilot::TOKEN_ENV, true);
 }
 
 /// EXP-1236: the device's code-mode server as one more wired entry, the
-/// twin of [`attach_computer`]: loopback HTTP, the run's token behind
-/// [`codemode::TOKEN_ENV`].
+/// twin of [`attach_computer`] (#EXP-2805: local for an unsandboxed run,
+/// [`codemode::grant_local`]; a sandboxed run's stays loopback HTTP behind
+/// [`codemode::TOKEN_ENV`], its scripts never reach the screen).
 pub fn attach_codemode(resolved: &mut ResolvedMcp, grant: &codemode::Grant) {
-    let var = codemode::TOKEN_ENV.to_string();
-    resolved.servers.push(McpServerWire {
-        id: codemode::SERVER_NAME.to_string(),
-        name: codemode::SERVER_NAME.to_string(),
-        transport: McpWireTransport::Http { url: grant.url.clone() },
-        headers: vec![("Authorization".to_string(), format!("Bearer ${{{var}}}"))],
-        token_env: Some(var.clone()),
-        env: Vec::new(),
-        actor: None,
-    });
-    resolved.env.push((var, grant.token.clone()));
+    attach_device_server(resolved, codemode::SERVER_NAME, &grant.url, &grant.token, codemode::TOKEN_ENV, false);
 }
 
 /// NEW-58: the voice device's screen memory as one more wired entry, the
-/// twin of [`attach_computer`]: loopback HTTP, the run's token behind
-/// [`epilot_screen::TOKEN_ENV`].
+/// twin of [`attach_computer`] (#EXP-2805: local where there is a local
+/// endpoint, else loopback HTTP behind [`epilot_screen::TOKEN_ENV`]).
 pub fn attach_screen(resolved: &mut ResolvedMcp, grant: &epilot_screen::Grant) {
-    let var = epilot_screen::TOKEN_ENV.to_string();
+    attach_device_server(resolved, epilot_screen::SERVER_NAME, &grant.url, &grant.token, epilot_screen::TOKEN_ENV, false);
+}
+
+/// One device server as a wired entry. A `unix:` URL (#EXP-2805, a local
+/// grant) becomes what [`emcp::local::run_endpoint`] says: on Linux the
+/// server's loopback URL with NO header (the run's process holding the
+/// connection is the credential), elsewhere the stdio relay
+/// `<this exe> __mcp-bridge <socket>`. The token is the host's own
+/// (redacted, and in [`ResolvedMcp::in_process`] when `upstream`, for code
+/// mode), never the agent's. Any other URL is loopback HTTP with the token
+/// behind `var` in the spawn env.
+fn attach_device_server(resolved: &mut ResolvedMcp, name: &str, url: &str, token: &str, var: &str, upstream: bool) {
+    if emcp::local::socket_of(url).is_some() {
+        resolved.redact.push(token.to_string());
+        let Some(endpoint) = emcp::local::run_endpoint(url, token) else {
+            log::warn!("mcp: {name}'s local endpoint {url} is not this process's; the run goes without it");
+            return;
+        };
+        install_peer_resolver();
+        let transport = match endpoint {
+            emcp::local::RunEndpoint::Http(url) => McpWireTransport::Http { url },
+            emcp::local::RunEndpoint::Stdio { command, args } => McpWireTransport::Stdio { command, args },
+        };
+        resolved.servers.push(McpServerWire {
+            id: name.to_string(),
+            name: name.to_string(),
+            transport,
+            headers: Vec::new(),
+            token_env: None,
+            env: Vec::new(),
+            actor: None,
+        });
+        if upstream {
+            resolved.in_process.push(emcp::Upstream {
+                name: name.to_string(),
+                url: url.to_string(),
+                headers: vec![("Authorization".to_string(), format!("Bearer {token}"))],
+            });
+        }
+        return;
+    }
     resolved.servers.push(McpServerWire {
-        id: epilot_screen::SERVER_NAME.to_string(),
-        name: epilot_screen::SERVER_NAME.to_string(),
-        transport: McpWireTransport::Http { url: grant.url.clone() },
+        id: name.to_string(),
+        name: name.to_string(),
+        transport: McpWireTransport::Http { url: url.to_string() },
         headers: vec![("Authorization".to_string(), format!("Bearer ${{{var}}}"))],
-        token_env: Some(var.clone()),
+        token_env: Some(var.to_string()),
         env: Vec::new(),
         actor: None,
     });
-    resolved.env.push((var, grant.token.clone()));
+    resolved.env.push((var.to_string(), token.to_string()));
+}
+
+/// #EXP-2805: this process answers who a local grant's peer is: the run
+/// whose agent process is its ancestor, and (Linux) the run whose process
+/// tree holds a loopback connection (`eagent::run_peers`). Set before the
+/// first local grant reaches a run.
+pub fn install_peer_resolver() {
+    static INSTALLED: std::sync::Once = std::sync::Once::new();
+    INSTALLED.call_once(|| {
+        emcp::local::set_resolver(|pid| eagent::run_peers::session_of(pid).and_then(|session| emcp::SessionId::new(session).ok()));
+        #[cfg(target_os = "linux")]
+        emcp::local::set_socket_resolver(|inode| {
+            let (pid, session) = eagent::run_peers::holder_of_socket(inode)?;
+            Some((pid, emcp::SessionId::new(session).ok()?))
+        });
+    });
 }
 
 /// #EXP-2524: the device's `generate_ui` server as one more wired entry,
@@ -237,6 +281,12 @@ pub fn codemode_upstreams(
     }];
     let mut direct_only = Vec::new();
     for server in &resolved.servers {
+        // #EXP-2805: a device server on a local grant is called in-process
+        // below (the host's bearer, its unix socket), whatever the agent's
+        // entry for it is.
+        if resolved.in_process.iter().any(|local| local.name == server.name) {
+            continue;
+        }
         match &server.transport {
             McpWireTransport::Http { url } => upstreams.push(codemode::Upstream {
                 name: server.name.clone(),
@@ -250,6 +300,7 @@ pub fn codemode_upstreams(
             McpWireTransport::Stdio { .. } => direct_only.push(server.name.clone()),
         }
     }
+    upstreams.extend(resolved.in_process.iter().cloned());
     Some((upstreams, direct_only))
 }
 
@@ -592,25 +643,54 @@ mod tests {
         }
     }
 
-    /// EXP-1196: the computer-use server rides like a bearer server, and a
-    /// team row cannot take its key.
+    /// #EXP-2805: a local grant's `unix:` URL, its socket recorded as a
+    /// server's at `http://127.0.0.1:4455/mcp` (what `Server::local_url` does).
+    fn local_grant_url(socket: &str) -> String {
+        emcp::local::remember_loopback(std::path::Path::new(socket), "http://127.0.0.1:4455/mcp");
+        format!("{}{socket}", emcp::local::URL_PREFIX)
+    }
+
+    /// The entry a run gets for a local grant on this platform.
+    fn run_transport(url: &str, token: &str) -> McpWireTransport {
+        match emcp::local::run_endpoint(url, token).unwrap() {
+            emcp::local::RunEndpoint::Http(url) => McpWireTransport::Http { url },
+            emcp::local::RunEndpoint::Stdio { command, args } => McpWireTransport::Stdio { command, args },
+        }
+    }
+
+    /// #EXP-2805: on a LOCAL grant the computer-use server is loopback with
+    /// no header (Linux) or a stdio relay of this executable: the run's config and env carry no token
+    /// (it stays redacted and in-process for code mode), and a team row
+    /// cannot take its key. Windows' loopback URL keeps the bearer env.
     #[test]
-    fn the_computer_server_is_wired_behind_its_token_env_and_its_key_is_reserved() {
+    fn the_computer_server_is_a_local_relay_without_a_token_and_its_key_is_reserved() {
         let mut resolved = ResolvedMcp::default();
-        let grant = epilot::Grant {
-            url: "http://127.0.0.1:4455/mcp".into(),
-            token: "secret-token".into(),
-        };
+        let grant = epilot::Grant { url: local_grant_url("/run/user/1/exponential-mcp/computer-1-0.sock"), token: "secret-token".into() };
         attach_computer(&mut resolved, &grant);
         let wire = &resolved.servers[0];
         assert_eq!(wire.name, "computer");
-        assert_eq!(wire.transport, McpWireTransport::Http { url: grant.url.clone() });
-        assert_eq!(
-            wire.headers,
-            vec![("Authorization".to_string(), "Bearer ${EXP_COMPUTER_TOKEN}".to_string())]
-        );
-        assert_eq!(wire.token_env.as_deref(), Some("EXP_COMPUTER_TOKEN"));
+        assert_eq!(wire.transport, run_transport(&grant.url, &grant.token));
+        if cfg!(target_os = "linux") {
+            let path = emcp::local::run_path("secret-token");
+            assert_eq!(wire.transport, McpWireTransport::Http { url: format!("http://127.0.0.1:4455/mcp/{path}") });
+            assert!(!path.contains("secret-token") && path.len() == 32);
+        } else {
+            let McpWireTransport::Stdio { command, args } = &wire.transport else { panic!("{:?}", wire.transport) };
+            assert_eq!(command, &std::env::current_exe().unwrap().to_string_lossy().into_owned());
+            assert_eq!(args, &[emcp::local::bridge::ARGV_MARKER.to_string(), "/run/user/1/exponential-mcp/computer-1-0.sock".to_string()]);
+        }
+        assert!(wire.headers.is_empty() && wire.env.is_empty() && wire.token_env.is_none());
+        assert!(resolved.env.is_empty(), "no token in the spawn env: {:?}", resolved.env);
         assert_eq!(resolved.secret_values(), vec!["secret-token".to_string()]);
+        assert_eq!(resolved.in_process[0].url, grant.url);
+        assert_eq!(resolved.in_process[0].headers, vec![("Authorization".to_string(), "Bearer secret-token".to_string())]);
+        let rendered = format!("{:?}{}", wire, eagent::engine::adapters::claude_wire::servers_mcp_config(&resolved.servers));
+        assert!(!rendered.contains("secret-token"), "{rendered}");
+
+        let mut windows = ResolvedMcp::default();
+        attach_computer(&mut windows, &epilot::Grant { url: "http://127.0.0.1:4455/mcp".into(), token: "secret-token".into() });
+        assert_eq!(windows.servers[0].token_env.as_deref(), Some("EXP_COMPUTER_TOKEN"));
+        assert_eq!(windows.env, vec![("EXP_COMPUTER_TOKEN".to_string(), "secret-token".to_string())]);
 
         let resolution = McpLaunchResolution {
             servers: vec![http("s1", "Computer", Vec::new())],
@@ -621,18 +701,19 @@ mod tests {
         assert!(resolved.warnings[0].contains("reserved"));
     }
 
-    /// NEW-58: the screen-memory entry mirrors the computer one, and a team
-    /// row may not pose as it.
+    /// NEW-58: the screen-memory entry mirrors the computer one (#EXP-2805:
+    /// local, no token; not an in-process upstream), and a team row may
+    /// not pose as it.
     #[test]
-    fn the_screen_server_is_wired_behind_its_token_env_and_its_key_is_reserved() {
+    fn the_screen_server_is_a_local_relay_and_its_key_is_reserved() {
         let mut resolved = ResolvedMcp::default();
-        let grant = epilot_screen::Grant { url: "http://127.0.0.1:4477/mcp".into(), token: "screen-token".into() };
+        let grant = epilot_screen::Grant { url: local_grant_url("/tmp/exponential-mcp-1/screen-1-0.sock"), token: "screen-token".into() };
         attach_screen(&mut resolved, &grant);
         let wire = &resolved.servers[0];
         assert_eq!(wire.name, "screen");
-        assert_eq!(wire.transport, McpWireTransport::Http { url: grant.url.clone() });
-        assert_eq!(wire.headers, vec![("Authorization".to_string(), "Bearer ${EXP_SCREEN_TOKEN}".to_string())]);
-        assert_eq!(wire.token_env.as_deref(), Some("EXP_SCREEN_TOKEN"));
+        assert_eq!(wire.transport, run_transport(&grant.url, &grant.token));
+        assert!(wire.headers.is_empty() && wire.token_env.is_none());
+        assert!(resolved.env.is_empty() && resolved.in_process.is_empty());
         assert_eq!(resolved.secret_values(), vec!["screen-token".to_string()]);
 
         let resolution = McpLaunchResolution {
@@ -656,10 +737,11 @@ mod tests {
         assert!(resolved.warnings[0].contains("reserved"));
     }
 
-    /// EXP-1236: the code-mode entry mirrors the computer one, and a team
-    /// row may not pose as it.
+    /// EXP-1236: the code-mode entry mirrors the computer one (#EXP-2805: a
+    /// sandboxed run's loopback grant keeps its bearer env, a local one is
+    /// a relay), and a team row may not pose as it.
     #[test]
-    fn the_codemode_server_is_wired_behind_its_token_env_and_its_key_is_reserved() {
+    fn the_codemode_server_is_wired_by_its_grant_and_its_key_is_reserved() {
         let mut resolved = ResolvedMcp::default();
         let grant = codemode::Grant { url: "http://127.0.0.1:4466/mcp".into(), token: "code-token".into() };
         attach_codemode(&mut resolved, &grant);
@@ -669,6 +751,16 @@ mod tests {
         assert_eq!(wire.headers, vec![("Authorization".to_string(), "Bearer ${EXP_CODEMODE_TOKEN}".to_string())]);
         assert_eq!(wire.token_env.as_deref(), Some("EXP_CODEMODE_TOKEN"));
         assert_eq!(resolved.secret_values(), vec!["code-token".to_string()]);
+
+        let mut local = ResolvedMcp::default();
+        let url = local_grant_url("/tmp/x/codemode-1-0.sock");
+        attach_codemode(&mut local, &codemode::Grant { url: url.clone(), token: "code-token".into() });
+        assert_eq!(local.servers[0].transport, run_transport(&url, "code-token"));
+        assert!(local.servers[0].headers.is_empty() && local.env.is_empty() && local.in_process.is_empty());
+        // A unix: URL this process never served is no entry at all.
+        let mut stray = ResolvedMcp::default();
+        attach_codemode(&mut stray, &codemode::Grant { url: "unix:/tmp/x/never-served.sock".into(), token: "code-token".into() });
+        assert!(cfg!(not(target_os = "linux")) || (stray.servers.is_empty() && stray.env.is_empty()));
 
         let resolution = McpLaunchResolution {
             servers: vec![http("s1", "Codemode", Vec::new())],
@@ -748,7 +840,7 @@ mod tests {
             env: vec![("EXP_MCP_TOKEN_1".into(), "linear-token".into())],
             ..ResolvedMcp::default()
         };
-        attach_computer(&mut resolved, &epilot::Grant { url: "http://127.0.0.1:4455/mcp".into(), token: "cu".into() });
+        attach_computer(&mut resolved, &epilot::Grant { url: local_grant_url("/tmp/x/computer-1-0.sock"), token: "cu".into() });
         let agent_mcp = crate::argv::AgentMcp::ClaudeInline {
             url: "https://app.example.com/api/mcp".into(),
             session_id: Some("run-1".into()),
@@ -765,6 +857,9 @@ mod tests {
             ]
         );
         assert_eq!(upstreams[1].headers, vec![("Authorization".to_string(), "Bearer linear-token".to_string())]);
+        // #EXP-2805: the computer's local endpoint, called in-process with
+        // the host's bearer; its relay entry is not a direct-only server.
+        assert_eq!(upstreams[2].url, "unix:/tmp/x/computer-1-0.sock");
         assert_eq!(upstreams[2].headers, vec![("Authorization".to_string(), "Bearer cu".to_string())]);
         assert_eq!(direct_only, vec!["playwright".to_string()]);
         assert!(!format!("{upstreams:?}").contains("linear-token"), "Debug never prints a value");

@@ -113,7 +113,6 @@ private const val MAX_DEVICE_LABEL = 255
 fun DeviceSettingsSheet(
     device: SteerDevice,
     onDismiss: () -> Unit,
-    viewModel: DeviceSettingsViewModel = hiltViewModel(),
     /**
      * The registry mutations Update and Remove ride (they were the row's, and
      * moved in here with the rest of curating a machine). On the Devices tab
@@ -121,12 +120,40 @@ fun DeviceSettingsSheet(
      * flight disables both surfaces at once.
      */
     agentsViewModel: AgentsViewModel = hiltViewModel(),
-    /** #EXP-2302: the viewer's own devices + their private `ui` models. */
-    modelsViewModel: DeviceModelsViewModel = hiltViewModel(),
     /** #EXP-2549: the device's settings as a PAGE of the settings list (the
      *  device's name in the top bar, its description first, [onDismiss] =
      *  back) instead of the sheet. */
     asPage: Boolean = false,
+) {
+    // #EXP-2782 (no active account): the Devices list holds every signed-in
+    // server's devices, so the sheet reads and writes the DEVICE's server:
+    // its view models (and every one inside) live in that account's scope.
+    val account = agentsViewModel.accountOf(device.deviceId)
+    if (account == null) {
+        DeviceSettingsSheetBody(device, onDismiss, hiltViewModel(), agentsViewModel, hiltViewModel(), asPage)
+    } else {
+        com.exponential.app.navigation.AccountScope(account) {
+            DeviceSettingsSheetBody(
+                device = device,
+                onDismiss = onDismiss,
+                viewModel = hiltViewModel(key = "device-settings:$account"),
+                agentsViewModel = agentsViewModel,
+                modelsViewModel = hiltViewModel(key = "device-models:$account"),
+                asPage = asPage,
+            )
+        }
+    }
+}
+
+@Composable
+private fun DeviceSettingsSheetBody(
+    device: SteerDevice,
+    onDismiss: () -> Unit,
+    viewModel: DeviceSettingsViewModel,
+    agentsViewModel: AgentsViewModel,
+    /** #EXP-2302: the viewer's own devices + their private `ui` models. */
+    modelsViewModel: DeviceModelsViewModel,
+    asPage: Boolean,
 ) {
 
     LaunchedEffect(device.rowId) { viewModel.bind(device.rowId) }

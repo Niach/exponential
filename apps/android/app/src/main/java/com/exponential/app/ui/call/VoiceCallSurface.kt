@@ -567,12 +567,12 @@ class AgentCallViewModel @Inject constructor(
 
     fun start(agentId: String, agentName: String, agentIcon: String?, agentColor: String?) {
         val t = target.value
-        controller.start(agentId, agentName, t.target.name.orEmpty(), t.language, agentIcon, agentColor, t.target.fallback)
+        controller.start(agentId, agentName, t.target.name.orEmpty(), t.language, agentIcon, agentColor, t.target.fallback, screenAccountId.value)
     }
 
     fun permissionDenied() {
         val t = target.value
-        controller.permissionDenied(t.target.name.orEmpty(), t.language)
+        controller.permissionDenied(t.target.name.orEmpty(), t.language, screenAccountId.value)
     }
 
     companion object {

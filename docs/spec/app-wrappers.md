@@ -391,10 +391,11 @@ This is format 7's own rule ("declared ⊆ granted": consent grants each port at
 
 ## 14. Build plan (phases 1 and 2)
 
-- [ ] `ede-compositor`, `ede-protocol`: accessibility on in a space before launch, the space's bus in `SpaceInfo`, window-to-pointer mapping, spaces owned by a wrapper.
-- [ ] `epilot-tree`: the neutral tree model, locators, the UI library, a recorded-tree backend for tests.
-- [ ] `epilot-tree`: the AT-SPI backend.
-- [ ] Computer use: `read_tree` and `act` tools in a space.
+- [x] `ede-compositor`, `ede-protocol`: accessibility on in a space before launch, `space_accessibility` for the space's grant holder, window positions; a space with a protected app has no accessibility bus (#EDE-27).
+- [ ] A space owned by a wrapper, and the launcher (section 17).
+- [x] `epilot-tree`: the neutral tree model, the sanitiser, the protected-app guard, a recorded-tree backend for tests (locators and the UI library are in `epilot-wrap`).
+- [x] `epilot-tree`: the AT-SPI backend.
+- [x] Computer use: `ax_snapshot` and `ax_act` in a space.
 - [x] `packages/eengine`: the `provider` kind (schema, refusals), replayed on every platform: `express-package.json` (`kindNotLoadable` in the engine and every SDK reader) and `express-provider.json` (the body).
 - [x] `eengine-provider`: loading, the Rhai worker, host ports (`files`, `net`, `secret`, `open`), the call queue, recorded tests, ops as MCP tools (not wired into sessions or a consent page yet, #VAPP-354; no real HTTP transport or secret broker yet).
 - [x] The Steam provider over its own routes (13.3), on synthetic fixtures: `samples/providers/steam`.
@@ -512,3 +513,46 @@ A client reads a list of catalogues, like package sources:
 - **Installed:** the same place where grants are seen and revoked.
 - The same look on web, desktop, iOS and Android, built from genUI components. The ARC has no store; installing for it happens on the phone or computer.
 - Open for the design: ratings and reports, paid packages, and who may publish to the public catalogue.
+
+## 17. Wrapper spaces: the interface between the wrapper runtime and the compositor
+
+Agreed with the eDE lead (session 72e7f14b) on 2026-12-16; reviewed by them before any code. It replaces the wrapper lines of section 3.4. Nothing here is built. It waits for the open compositor changes to what a grant may do and to the consent prompts (PRs 264, 282, 288), which touch `spaces/scope.rs`, not `CreateSpace`, `Launch` or `slice.rs`.
+
+**The compositor learns no wrapper concept.** It gets one generic second owner kind for a space and four small rules. Everything a wrapper is (its package, its idle time, its health) stays in the daemon's wrapper runtime (`epilot-wrap`).
+
+### 17.1 The owner
+
+- `SpaceOwner::Service { key, label }` beside the session owner.
+  - `key` is opaque to the compositor. The runtime uses `wrapper:<package id>@<hash>/<instance>`.
+  - `label` is what `/spaces` and the tray show: the package's name.
+- The grant is the existing space grant, minted and renewed the same way, held by the wrapper runtime instead of computer use's keeper.
+- Watch, Pause, Take over and Stop work as for an agent's space with no extra code. Take over is how a person logs in to the wrapped app.
+
+### 17.2 What the compositor does for a Service space
+
+1. **Quota.** It counts against `[spaces] wrappers = N`, never against the agents' count, and is never on the give-way list when the desktop is full (`full.rs`). **The default is 0: that is the switch that keeps wrappers off** until consent and the store exist (#VAPP-354). There is no second flag.
+2. **Profile.** Its XDG config, data, state and cache directories point at `$XDG_DATA_HOME/exponential-desktop/wrapper-homes/<sha256(key)>` (mode 0700), not at the per-space home, which is wiped at start and removed on close. The runtime directory and the bus stay per space as today. `close.rs` never touches the profile; only the runtime's uninstall, by key, deletes it. The disk keeper does not sweep `~/.local/share`; its header gets a line saying so. The compositor opens the profile directory without following symlinks and checks that it is owned by the user with mode 0700; otherwise it refuses it. Only one live space may hold a given key: a second `CreateSpace` with the same key is refused with `wrapper busy`, so two instances never share a profile.
+3. **Launch lock.** The first `Launch` by the owning grant pins the program (argv[0]). Any later launch, and any launch from a session, is refused with `wrapper space`. So exactly one app runs in the space.
+4. **Launch extras.** The caller may pin the language (`LANG`, `LANGUAGE`), the theme and the output size from the package's `app` block; the compositor checks them against an allowlist. The accessibility variables remain the compositor's alone. `Launched` returns the app's pid, which `epilot-wrap` requires to recognise the app.
+5. **Memory.** `SpaceReadiness` gains `memory_current`, read from the space's slice on request, never polled.
+
+Unchanged: a protected app closes the space's accessibility bus (#EDE-27), the space guard, the slice limits, the clipboard per space.
+
+### 17.3 What the runtime does
+
+- **Lifetime.** It creates the space at the first call, renews the grant while the wrapper is wanted (a call in the last idle period, or a bound feed), and lets it lapse or closes the space after that. The compositor has no idle timer.
+- **Launch.** It implements `SpaceHost` for real: `CreateSpace` with the Service owner, `Launch` with the package's argv and pinned settings, the pid from `Launched`, `space_accessibility` for the tree. A refused or failed launch backs off (already in `epilot-wrap`).
+- **Memory.** It reads `memory_current` when it reports health and stops an app past the package's limit.
+- **Uninstall.** It closes the space and deletes the profile by key.
+- **Consent.** The launch line of the consent sheet (the complete argv) is shown through the prompt kinds of PR 288, not a prompt of its own.
+
+### 17.4 Tests that decide it is done
+
+- A Service space with `wrappers = 0` is refused; with 1, a second one is refused and an agent's space is neither displaced by it nor displaces it.
+- A profile written in a Service space is there after the space closes, after the compositor restarts, and is gone after uninstall; a session's space never sees it.
+- A second Service space with the same key is refused while the first lives.
+- A profile that is a symlink, or open to others, is refused.
+- A second launch into a Service space, and `launch_app` from a session into it, are refused.
+- A pinned language reaches the app; an accessibility variable from the caller is refused.
+- The sample wrapper (`samples/providers/tree-fixture`) answers a call through the real `SpaceHost` in a headless compositor.
+

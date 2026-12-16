@@ -73,32 +73,45 @@ class AppIntentRunner @Inject constructor(
     }
 
     fun askAgent(spokenAgent: String?, text: String?) = run("send", "the message") {
-        val accountId = signedInAccount() ?: return@run toast(AppIntents.SIGNED_OUT)
+        val default = signedInAccount() ?: return@run toast(AppIntents.SIGNED_OUT)
         val message = text?.trim()?.takeIf { it.isNotEmpty() } ?: return@run
-        val me = auth.userId.value
-        val db = dbs.database(accountId)
-        val listed = SessionTree.listAgents(
-            db.agentDefinitionDao().observeAll().first().map(SessionTree::agentDefinition),
-            emptyList(),
-            teamId = null,
-            me = me,
-        )
-        val agents = listed.mapIndexed { index, a ->
-            AppIntents.Agent(
-                id = a.agentId,
-                name = a.name,
-                sortOrder = index,
-                role = if (a.assistant) DomainContract.agentRoleAssistant else DomainContract.agentRoleAgent,
-                ownerId = if (a.assistant) me else null,
-            )
-        }
         val spoken = spokenAgent.orEmpty()
-        val agentId = AppIntents.matchIntentAgent(agents, me, spoken)
+        // #EXP-2782: every signed-in server's agents in ONE match (an exact
+        // name anywhere beats a prefix on the default server), the default's
+        // first; each server's own Assistant counts as the viewer's. The
+        // message goes to the server of the agent the words name.
+        val accounts = auth.accounts.value.filter { it.token != null }
+            .sortedBy { if (it.id == default) 0 else 1 }
+        val owner = HashMap<String, String>()
+        val agents = ArrayList<AppIntents.Agent>()
+        for (account in accounts) {
+            val me = account.userId
+            SessionTree.listAgents(
+                dbs.database(account.id).agentDefinitionDao().observeAll().first().map(SessionTree::agentDefinition),
+                emptyList(),
+                teamId = null,
+                me = me,
+            ).forEach { a ->
+                if (owner.putIfAbsent(a.agentId, account.id) != null) return@forEach
+                agents += AppIntents.Agent(
+                    id = a.agentId,
+                    name = a.name,
+                    sortOrder = agents.size,
+                    role = if (a.assistant) DomainContract.agentRoleAssistant else DomainContract.agentRoleAgent,
+                    ownerId = if (a.assistant) VIEWER else null,
+                )
+            }
+        }
+        val agentId = AppIntents.matchIntentAgent(agents, VIEWER, spoken)
             ?: return@run toast(AppIntents.noAgent(spoken.trim()))
-        val result = sessionsApi.send(accountId, SessionsSendInput.toAgent(agentId, message))
+        val account = owner.getValue(agentId)
+        val result = sessionsApi.send(account, SessionsSendInput.toAgent(agentId, message))
         toast(AppIntents.sent(agents.first { it.id == agentId }.name))
-        deepLinks.openSession(result.sessionId, rooted = true)
+        deepLinks.openSession(result.sessionId, rooted = true, account = account)
     }
+
+    /** #EXP-2782: every server's own Assistant as the viewer's (user ids differ per server). */
+    private val VIEWER = "\u0000viewer"
 
     /** The active account when it holds a session, else null (signed out). */
     private fun signedInAccount(): String? {
