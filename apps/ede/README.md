@@ -1178,7 +1178,12 @@ the same way. Said plainly: **a program running as the person can switch
 it OFF at will** (a nuisance, never a way in; the person then needs their
 password to switch it on again), and none can switch it on without that
 password. A nested or headless compositor reads no record (never the
-person's home instead); its tests bring their own store.
+person's home instead); its tests bring their own store. Seen in the eDE
+VM (systemd 259, eDE 0.2.48): `loginctl lock-session` does not lock eDE
+0.2.48 (the session stays active, so a restore there asks as in an open
+session), and a restore from a seat switched to another console waits on a
+password question nobody sees until pkexec's own time runs out, rather than
+being refused at once (#EDE-332).
 
 **How it was started counts, not what the process says (review T1-T3).**
 A process's environment is its own memory, its mappings show what it left
@@ -1247,6 +1252,84 @@ debugger allowed, any program of yours can become the daemon. A program
 running as you that can change your user units or your service manager's
 settings and restart the daemon can make a tampered daemon look genuine;
 the per-run question at the machine is what then protects your screen.
+
+**The unit it started from (N1).** The manager's answers describe the unit
+as it holds it now, not necessarily as the daemon started: a drop-in, a
+reload, a restart, the drop-in taken back and a reload again leave a clean
+view behind a daemon started otherwise. So the unit must unset, after the
+manager's environment, every name of `ede_protocol::runs_on::UNSET` (the
+loader's `LD_*`, `GCONV_PATH`, `GETCONF_DIR`, `GLIBC_TUNABLES`,
+`HOSTALIASES`, `LOCALDOMAIN`, `LOCPATH`, `MALLOC_TRACE`, `NIS_PATH`,
+`NLSPATH`, `RESOLV_HOST_CONF`, `RES_OPTIONS`, `TMPDIR`, `TZDIR`,
+`OPENSSL_CONF`, `OPENSSL_ENGINES`, `OPENSSL_MODULES`: one list, read by the
+CLI's unit writer and by the judge), so that what `systemctl --user
+set-environment` or `ManagerEnvironment=` puts in and takes out again never
+reaches it. What the manager's environment can still steer: `PATH` (which
+agent programs the daemon starts; the daemon runs `systemctl` by name, and
+its session environment adopts only the display variables), proxy and CA
+variables (where it connects and whom it believes, no code), locale names.
+And the view is trusted only if the manager has not loaded its units since
+the daemon started, or the compositor's watch (`unit_watch.rs`) has
+followed, since the last load before that start, every name that changes
+this service, in every folder of the manager's unit path (transient and
+generator folders included), the person's and the system's generator and
+environment generator folders, `environment.d`, `user.conf` and
+`user.conf.d`, and every folder above them (one replaced, moved or mounted
+over counts), and none changed. A watch that cannot follow (the queue
+overflowed, a watched folder went, a FUSE mount on the paths, inotify's
+limits, no manager to ask) asks; so does a daemon that ran before the
+watch began while the manager loaded its units after it started (the login
+gap). Folders only root can change are left out: root is past all of this.
+systemd rebuilds `$XDG_RUNTIME_DIR/systemd/generator*` at every reload;
+those are watched again when they reappear and what they hold for this
+service counts (a clean regeneration holds none of its names: no system
+generator writes them, and the person's generators are watched). The
+manager loads nothing else while it reloads, so a folder watched again
+before that reload's load leaves no moment in which a file put there could
+be read unseen; one watched only after that load counts as a change. A file
+put in a generator folder after the watch is armed is a change it sees; one
+read when the unit is loaded afresh without a reload (an enabled unit never
+is, a stopped and disabled one may be) is in the manager's view the judge
+reads, and taking it out of that view needs a reload after a change seen.
+
+Each such question says why in one sentence, from one table
+(`packages/ede/fixtures/screen-consent.json`): the login gap, an older
+CLI's unit (no `UnsetEnvironment=`), a watched name changed, the watch
+lost. All but a hand-edited unit heal themselves: the daemon rewrites an
+older CLI's unit that is byte for byte what that CLI wrote (one edited by
+hand stays as it is, and asked about), reloads its manager, and restarts
+through the manager once idle; and the compositor tells the daemon whenever
+it would be asked for a reason a restart heals (the login gap, a watched
+name changed, the watch lost, each once a load follows:
+`$XDG_RUNTIME_DIR/exponential-desktop/screen-hint`, written only: the
+compositor never reads it back, so it can make the daemon restart, never
+spare a question). A hint restarts a daemon only after it has run ten
+minutes (`unit_restart::MIN_RAN`): something that rewrites a watched file
+again and again costs at most one restart every ten minutes, and the daemon
+is asked in between. Exponential Desktop's own theme bridge, when on, writes
+`~/.config/environment.d/90-ede-theme.conf` at each login (`exponential-theme
+sync`, whether or not its content changed) and removes it at logout: a
+watched change, so with the bridge on, every login costs one daemon restart
+(when idle, after the next reload).
+
+The manager is asked through a client of its own (`private_bus.rs`: zbus's
+peer-to-peer client panics on systemd 259's replies). systemd's manager
+drops a call that reaches it together with `BEGIN` or right after it,
+unanswered; so `BEGIN` goes on its own and the first call is sent again
+every 400 ms (a new serial, any answer taken) until one is answered, never
+past the 10 s the manager gets. Every call it makes only reads. Measured in
+the eDE VM (systemd 259), eight connections each:
+
+| The first call | Answered |
+| --- | --- |
+| in the same write as `BEGIN` | 0 of 8 (each after the full 10 s) |
+| in a write of its own right after `BEGIN` | 4 of 8 (run 10; 6 of 8 in run 9) |
+| 200 ms after `BEGIN` | 8 of 8 |
+| sent again until answered (shipped) | 8 of 8 (5 needed one resend, about 0.4 s) | The daemon decides itself: it restarts only when the
+manager confirms it is the unit's main process and loaded its units after
+it started, and only when idle (no live session, none starting, no sign-in,
+agent update, CI job, update or member space in flight, no other process in
+its unit), so a restart loses nothing of the person's.
 
 What this does not stop, said plainly: the permission is the daemon's, and
 anything running as the person can reach the screen through the daemon (its

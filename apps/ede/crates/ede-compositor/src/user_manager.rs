@@ -128,7 +128,45 @@ pub fn confining(all: &std::collections::HashMap<String, OwnedValue>) -> Vec<Str
     set
 }
 
+const MANAGER: &str = "org.freedesktop.systemd1.Manager";
+const ROOT: &str = "/org/freedesktop/systemd1";
+
+/// #EDE-327: what the unit watch reads when it begins
+/// ([`crate::unit_watch::Facts`]); a unit the manager has not loaded has
+/// no process and no files.
+pub fn facts(access: &Access, unit: &str) -> Result<crate::unit_watch::Facts, String> {
+    let mut conn = connect_manager(access)?;
+    let mut facts = crate::unit_watch::Facts {
+        unit_path: get(&mut conn, ROOT, MANAGER, "UnitPath")?,
+        units_loaded: get(&mut conn, ROOT, MANAGER, "UnitsLoadTimestampMonotonic")?,
+        units_loaded_realtime: get(&mut conn, ROOT, MANAGER, "UnitsLoadTimestamp")?,
+        ..Default::default()
+    };
+    let Ok(path) = call::<_, OwnedObjectPath>(&mut conn, ROOT, MANAGER, "GetUnit", &(unit,)) else { return Ok(facts) };
+    let path = path.as_str();
+    const SERVICE: &str = "org.freedesktop.systemd1.Service";
+    const UNIT: &str = "org.freedesktop.systemd1.Unit";
+    facts.main_pid = get(&mut conn, path, SERVICE, "MainPID")?;
+    facts.started = get(&mut conn, path, SERVICE, "ExecMainStartTimestampMonotonic")?;
+    facts.need_reload = get(&mut conn, path, UNIT, "NeedDaemonReload")?;
+    facts.files.push(get(&mut conn, path, UNIT, "FragmentPath")?);
+    facts.files.extend(get::<Vec<String>>(&mut conn, path, UNIT, "DropInPaths")?);
+    Ok(facts)
+}
+
+/// The manager's last load of its units (monotonic µs).
+pub fn units_loaded(access: &Access) -> Result<u64, String> {
+    let mut conn = connect_manager(access)?;
+    get(&mut conn, ROOT, MANAGER, "UnitsLoadTimestampMonotonic")
+}
+
 fn connect(access: &Access, unit: &str) -> Result<(Bus, OwnedObjectPath), String> {
+    let mut conn = connect_manager(access)?;
+    let path: OwnedObjectPath = call(&mut conn, ROOT, MANAGER, "GetUnit", &(unit,))?;
+    Ok((conn, path))
+}
+
+fn connect_manager(access: &Access) -> Result<Bus, String> {
     let (socket, manager) = match access {
         Access::System { uid } => (PathBuf::from(format!("/run/user/{uid}/systemd/private")), user_manager_pid(*uid)?),
         Access::StandIn { socket, manager } => (socket.clone(), *manager),
@@ -140,9 +178,7 @@ fn connect(access: &Access, unit: &str) -> Result<(Bus, OwnedObjectPath), String
     }
     stream.set_read_timeout(Some(MANAGER_TIMEOUT)).ok();
     stream.set_write_timeout(Some(MANAGER_TIMEOUT)).ok();
-    let mut conn = Bus::open(stream).map_err(|e| format!("the user manager: {e}"))?;
-    let path: OwnedObjectPath = call(&mut conn, "/org/freedesktop/systemd1", "org.freedesktop.systemd1.Manager", "GetUnit", &(unit,))?;
-    Ok((conn, path))
+    Bus::open(stream).map_err(|e| format!("the user manager: {e}"))
 }
 
 fn unit_over(conn: &mut Bus, path: &str) -> Result<Unit, String> {
@@ -371,6 +407,12 @@ pub fn environment(unit: &Unit) -> BTreeMap<String, String> {
     env
 }
 
+/// #EDE-327: the names of [`ede_protocol::runs_on::UNSET`] the unit does
+/// not unset (an older CLI's unit: all of them).
+pub fn not_unset(unit: &Unit) -> Vec<&'static str> {
+    ede_protocol::runs_on::UNSET.iter().copied().filter(|name| !unit.unset_environment.iter().any(|u| u == name)).collect()
+}
+
 /// What the daemon's arguments may be: `daemon --foreground`, with the
 /// installer's `--label <text>` (the device's shown name).
 pub fn cli_arguments(args: &[String]) -> bool {
@@ -424,16 +466,9 @@ pub fn judge(unit: &Unit, pid: u32, exe: (u64, u64), needed: &[String], session:
     if cli {
         // #EDE-327 (N1, N3): what the manager's environment may carry in
         // and take out again unseen never reaches the daemon.
-        let missing: Vec<&str> = ede_protocol::runs_on::UNSET.iter().copied().filter(|name| !unit.unset_environment.iter().any(|u| u == name)).collect();
+        let missing = not_unset(unit);
         if !missing.is_empty() {
             return Err(format!("its unit does not unset {}", missing.join(", ")));
-        }
-        // What is judged here is the unit as the manager holds it now; it
-        // is the unit the process started from only if the manager has
-        // not loaded its units again since (a drop-in or an edit, a
-        // reload, a restart, then both taken back).
-        if unit.units_loaded > unit.started {
-            return Err("its manager reloaded its units after it started".into());
         }
     }
     let env = environment(unit);
@@ -656,10 +691,8 @@ mod tests {
             assert!(judge(&u, 42, id, &libc, &session(), true).unwrap_err().contains("does not unset"), "{var}");
         }
         refused(&|u| u.unset_environment.clear(), "the old unit, no UnsetEnvironment");
-        refused(&|u| u.units_loaded = u.started + 1, "reloaded after it started");
-        let mut reloaded_before = good.clone();
-        reloaded_before.units_loaded = reloaded_before.started;
-        assert_eq!(judge(&reloaded_before, 42, id, &libc, &session(), true), Ok(()));
+        // Whether the unit judged is the one it started from is the unit
+        // watch's ([`crate::unit_watch::verdict`]), not the judge's.
         refused(&|u| u.environment.push("WAYLAND_DISPLAY=wayland-9".into()), "another display");
         refused(&|u| u.environment.push("DBUS_SESSION_BUS_ADDRESS=unix:path=/tmp/bus".into()), "another bus");
         refused(&|u| u.environment.push("XDG_CONFIG_HOME=/tmp/cfg".into()), "another config dir");

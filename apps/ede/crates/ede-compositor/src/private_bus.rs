@@ -17,9 +17,14 @@ use zbus::zvariant::{DynamicType, ObjectPath, Value, LE};
 pub struct Bus {
     stream: UnixStream,
     serial: u32,
-    /// `BEGIN`, sent with the first call (as sd-bus's own clients do).
+    /// `BEGIN` still to go out with the first call (the VM probe's `pipe`).
     begin: bool,
+    /// The first call is sent again until answered ([`Bus::open`]).
+    first: bool,
 }
+
+/// How long the first call waits before it is sent again.
+const RESEND: std::time::Duration = std::time::Duration::from_millis(400);
 
 const METHOD_CALL: u8 = 1;
 const METHOD_RETURN: u8 = 2;
@@ -37,22 +42,30 @@ impl Bus {
         if !line.starts_with("OK ") {
             return Err(format!("authentication refused: {line}"));
         }
-        // `BEGIN` goes out in one write with the first call: systemd's
-        // manager (sd-bus, systemd 259) sometimes left a call that came in a
-        // read of its own after `BEGIN` unanswered (seen in the eDE VM).
-        // The VM probe compares: `separate` = BEGIN on its own write,
-        // `gap` = the same and a pause before the first call.
+        // systemd's manager (sd-bus, systemd 259) drops a call that reaches
+        // it together with `BEGIN` or right after it, unanswered (the eDE
+        // VM: BEGIN in the call's write 8 of 8 times, in a write of its own
+        // 2 of 8, with a pause before the call 0 of 8). So `BEGIN` goes on
+        // its own and the first call is sent again (a new serial, any
+        // answer taken) until one is answered: these calls only read.
+        // The VM probe compares: `pipe` = BEGIN in the call's write,
+        // `separate` = no resend, `gap` = a pause instead.
         #[cfg(test)]
         if let Ok(mode) = std::env::var("EDE327_BEGIN") {
-            if mode == "separate" || mode == "gap" {
-                stream.write_all(b"BEGIN\r\n").map_err(|e| format!("authentication: {e}"))?;
-                if mode == "gap" {
-                    std::thread::sleep(std::time::Duration::from_millis(200));
+            match mode.as_str() {
+                "pipe" => return Ok(Self { stream, serial: 0, begin: true, first: false }),
+                "separate" | "gap" => {
+                    stream.write_all(b"BEGIN\r\n").map_err(|e| format!("authentication: {e}"))?;
+                    if mode == "gap" {
+                        std::thread::sleep(std::time::Duration::from_millis(200));
+                    }
+                    return Ok(Self { stream, serial: 0, begin: false, first: false });
                 }
-                return Ok(Self { stream, serial: 0, begin: false });
+                _ => {}
             }
         }
-        Ok(Self { stream, serial: 0, begin: true })
+        stream.write_all(b"BEGIN\r\n").map_err(|e| format!("authentication: {e}"))?;
+        Ok(Self { stream, serial: 0, begin: false, first: true })
     }
 
     /// Calls `iface.member` on `path` with `body` and returns the reply.
@@ -72,8 +85,6 @@ impl Bus {
     where
         B: serde::Serialize + DynamicType,
     {
-        self.serial += 1;
-        let serial = self.serial;
         let ctxt = Context::new_dbus(LE, 0);
         let body_bytes = zbus::zvariant::to_bytes(ctxt, body).map_err(|e| format!("{member}: {e}"))?.to_vec();
         let body_signature = body.signature().to_string_no_parens();
@@ -88,20 +99,33 @@ impl Bus {
         if !body_signature.is_empty() {
             field(&mut fields, 8, b'g', &body_signature);
         }
-        let mut message = vec![b'l', METHOD_CALL, 0, 1];
-        message.extend_from_slice(&(body_bytes.len() as u32).to_le_bytes());
-        message.extend_from_slice(&serial.to_le_bytes());
-        message.extend_from_slice(&(fields.len() as u32).to_le_bytes());
-        message.extend_from_slice(&fields);
-        message.resize(message.len().next_multiple_of(8), 0);
-        message.extend_from_slice(&body_bytes);
-        if std::mem::take(&mut self.begin) {
-            message.splice(0..0, b"BEGIN\r\n".iter().copied());
-        }
-        self.stream.write_all(&message).map_err(|e| format!("{member}: {e}"))?;
+        let message_for = |serial: u32| -> Vec<u8> {
+            let mut message = vec![b'l', METHOD_CALL, 0, 1];
+            message.extend_from_slice(&(body_bytes.len() as u32).to_le_bytes());
+            message.extend_from_slice(&serial.to_le_bytes());
+            message.extend_from_slice(&(fields.len() as u32).to_le_bytes());
+            message.extend_from_slice(&fields);
+            message.resize(message.len().next_multiple_of(8), 0);
+            message.extend_from_slice(&body_bytes);
+            message
+        };
+        let mut sent = Vec::new();
+        self.send(&message_for, &mut sent, member)?;
+        let resend = std::mem::take(&mut self.first);
+        let started = std::time::Instant::now();
+        let deadline = self.stream.read_timeout().ok().flatten().unwrap_or(std::time::Duration::from_secs(10));
         loop {
+            // The first call: sent again while nothing comes (polled, so a
+            // message is never cut by a read's timeout).
+            if resend && !readable(&self.stream, RESEND) {
+                if started.elapsed() >= deadline {
+                    return Err(format!("{member}: no answer within {deadline:?}"));
+                }
+                self.send(&message_for, &mut sent, member)?;
+                continue;
+            }
             let reply = self.read_message().map_err(|e| format!("{member}: {e}"))?;
-            if reply.reply_serial != Some(serial) || !matches!(reply.kind, METHOD_RETURN | ERROR) {
+            if !reply.reply_serial.is_some_and(|r| sent.contains(&r)) || !matches!(reply.kind, METHOD_RETURN | ERROR) {
                 continue;
             }
             if reply.kind == ERROR {
@@ -114,6 +138,17 @@ impl Bus {
             }
             return Ok((reply.body, reply.signature));
         }
+    }
+
+    fn send(&mut self, message_for: &dyn Fn(u32) -> Vec<u8>, sent: &mut Vec<u32>, member: &str) -> Result<(), String> {
+        self.serial += 1;
+        let mut message = message_for(self.serial);
+        if std::mem::take(&mut self.begin) {
+            message.splice(0..0, b"BEGIN\r\n".iter().copied());
+        }
+        self.stream.write_all(&message).map_err(|e| format!("{member}: {e}"))?;
+        sent.push(self.serial);
+        Ok(())
     }
 
     fn read_message(&mut self) -> Result<Message, String> {
@@ -183,4 +218,12 @@ fn read_line(stream: &mut UnixStream) -> Result<String, String> {
     }
     line.truncate(line.len() - 2);
     Ok(String::from_utf8_lossy(&line).into_owned())
+}
+
+/// Whether `stream` has something to read within `wait`.
+fn readable(stream: &UnixStream, wait: std::time::Duration) -> bool {
+    use std::os::fd::AsRawFd;
+    let mut fd = libc::pollfd { fd: stream.as_raw_fd(), events: libc::POLLIN, revents: 0 };
+    // Safety: one valid pollfd.
+    unsafe { libc::poll(&mut fd, 1, wait.as_millis() as libc::c_int) > 0 }
 }

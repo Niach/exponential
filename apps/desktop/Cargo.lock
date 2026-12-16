@@ -11585,6 +11585,7 @@ dependencies = [
  "sha2 0.10.9",
  "steer",
  "sync",
+ "tempfile",
  "terminal",
  "updater",
  "uuid",
