@@ -78,6 +78,24 @@
         "t": "listen.error"
       },
       "name": "listen.error"
+    },
+    {
+      "bytes": "41563111a361746c6c697374656e2e6572726f72666c697374656e0966726561736f6e67756e6b6e6f776e",
+      "fields": {
+        "listen": 9,
+        "reason": "unknown",
+        "t": "listen.error"
+      },
+      "name": "listen.error for an id the computer doesn't know"
+    },
+    {
+      "bytes": "41563111a361746c6c697374656e2e6572726f72666c697374656e0966726561736f6e6774696d656f7574",
+      "fields": {
+        "listen": 9,
+        "reason": "timeout",
+        "t": "listen.error"
+      },
+      "name": "listen.error after 10 s without audio"
     }
   ],
   "magic": "415631",
