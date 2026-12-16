@@ -751,10 +751,13 @@ pub mod ede {
         }
     }
 
-    /// pkexec's "not authorized" (exit 126: the prompt dismissed, a wrong
-    /// password) is the person's no; anything else failed.
+    /// pkexec's exit 126 (the prompt dismissed: `run_helper` reads it
+    /// "dismissed", before #298's last round "not authorized") is the
+    /// person's no; anything else failed. Either way the switch reverts to
+    /// off with the backoff. eDE 0.2.48's own dialog reports its Cancel as
+    /// 127, so there it reads Failed (the VM run, 2026-12-16).
     pub fn refused(why: &str) -> Refused {
-        match why.ends_with("not authorized") {
+        match why.ends_with("dismissed") || why.ends_with(": not authorized") {
             true => Refused::Declined,
             false => Refused::Failed(why.to_string()),
         }
@@ -1008,6 +1011,8 @@ mod tests {
     #[test]
     fn a_dismissed_polkit_prompt_is_the_persons_no() {
         assert_eq!(ede::refused("restore: not authorized"), Refused::Declined);
+        assert_eq!(ede::refused("restore: dismissed"), Refused::Declined);
+        assert!(matches!(ede::refused("restore: not authorized, or the helper could not run"), Refused::Failed(_)));
         assert!(matches!(ede::refused("restore: the helper is not installed"), Refused::Failed(_)));
     }
 }
