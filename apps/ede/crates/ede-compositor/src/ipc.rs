@@ -384,6 +384,7 @@ impl Ede {
             if let Some(home) = crate::user_manager::home_of(uid).map(PathBuf::from) {
                 let runtime_dir = runtime_dir.to_path_buf();
                 let facts_access = access.clone();
+                let feed_access = access.clone();
                 let loaded_access = access;
                 self.ipc.consent.unit_watch = Some(crate::unit_watch::Watch::start(crate::unit_watch::Config {
                     home,
@@ -392,6 +393,7 @@ impl Ede {
                     facts: std::sync::Arc::new(move || crate::user_manager::facts(&facts_access, crate::signed::CLI_UNIT)),
                     loaded: std::sync::Arc::new(move || crate::user_manager::units_loaded(&loaded_access)),
                     any_dirs: None,
+                    feed: Some(std::sync::Arc::new(move || crate::user_manager::Feed::open(&feed_access, crate::signed::CLI_UNIT))),
                 }));
             }
         }

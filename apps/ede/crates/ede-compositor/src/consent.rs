@@ -317,7 +317,7 @@ pub struct Examine {
     pub ptrace_scope: u32,
     /// #EDE-327 (N1): what the CLI daemon's unit watch has seen; none = no
     /// watch (trusted only with no reload since the daemon started).
-    pub watch: Option<crate::unit_watch::Seen>,
+    pub watch: Option<crate::unit_watch::Watch>,
 }
 
 /// Off the loop: what process `input` is, and why it is not more (for
@@ -357,11 +357,31 @@ pub fn examine_why(input: &Examine) -> (Examined, Vec<String>, Option<crate::uni
         return (Examined::Injected(written), why, None);
     }
     let unit_name = crate::signed::service_unit(crate::signed::cgroup_path(&input.cgroup), input.uid);
-    let unit = match (&unit_name, &input.manager) {
+    let mut unit = match (&unit_name, &input.manager) {
         (Some(name), Some(access)) => crate::user_manager::unit(access, name).map_err(|e| format!("its user manager: {e}")),
         (Some(_), None) => Err("its user manager is not asked here".to_string()),
         (None, _) => Err("it is no service of the user manager".to_string()),
     };
+    // What the watch has seen, once it has read the load the unit was just
+    // read at: a watch behind its manager vouches for nothing. The manager
+    // is asked for its load again after that: one that moved on meanwhile
+    // has the unit read anew, and one that keeps reloading leaves no record
+    // to go by (asked).
+    let mut seen = None;
+    if let (Some(crate::signed::CLI_UNIT), Some(access), Some(watch)) = (unit_name.as_deref(), &input.manager, &input.watch) {
+        for _ in 0..3 {
+            let Ok(u) = &unit else { break };
+            let caught = watch.caught_up(u.started, u.units_loaded);
+            match crate::user_manager::units_loaded(access) {
+                Ok(now) if now == u.units_loaded => {
+                    seen = Some(caught);
+                    break;
+                }
+                Ok(_) => unit = crate::user_manager::unit(access, crate::signed::CLI_UNIT).map_err(|e| format!("its user manager: {e}")),
+                Err(_) => break,
+            }
+        }
+    }
     let elf = std::fs::read(format!("/proc/{}/exe", input.pid)).map_err(|e| e.to_string()).and_then(|b| crate::elf::parse(&b));
     let judged = |cli: bool| -> Result<(), String> {
         let unit = unit.as_ref().map_err(Clone::clone)?;
@@ -374,17 +394,25 @@ pub fn examine_why(input: &Examine) -> (Examined, Vec<String>, Option<crate::uni
         crate::user_manager::judge(unit, input.pid, (input.exe.dev, input.exe.ino), &elf.needed, &input.session, cli)?;
         // #EDE-327 (N1): the unit judged is the one it started from.
         if cli {
-            crate::unit_watch::verdict(input.watch.as_ref(), unit.started, unit.units_loaded).map_err(|r| format!("its unit may not be the one it started from ({})", r.code()))?;
+            if !crate::unit_watch::LASTING {
+                return Err("every start of the CLI's daemon is asked (the lasting permission is off)".into());
+            }
+            crate::unit_watch::verdict(seen.as_ref(), unit.started, unit.units_loaded, Some(unit)).map_err(|r| format!("its unit may not be the one it started from ({})", r.code()))?;
         }
         Ok(())
     };
     // Why the prompt says it asks (the CLI's unit only).
     if unit_name.as_deref() == Some(crate::signed::CLI_UNIT) {
         if let Ok(u) = &unit {
-            reason = if !crate::user_manager::not_unset(u).is_empty() {
-                Some(crate::unit_watch::Reason::OldUnit)
+            reason = if !crate::unit_watch::LASTING {
+                Some(crate::unit_watch::Reason::EachStart)
+            } else if !crate::user_manager::not_unset(u).is_empty() {
+                // An older CLI's unit: no `UnsetEnvironment=` at all and no
+                // drop-in (a drop-in that resets it is no older CLI's, and
+                // no restart heals it: no sentence then).
+                (u.unset_environment.is_empty() && u.drop_ins.is_empty()).then_some(crate::unit_watch::Reason::OldUnit)
             } else {
-                crate::unit_watch::verdict(input.watch.as_ref(), u.started, u.units_loaded).err()
+                crate::unit_watch::verdict(seen.as_ref(), u.started, u.units_loaded, Some(u)).err()
             };
         }
     }
@@ -778,7 +806,7 @@ impl Gate {
             mapped: mapped.clone(),
         });
         let ptrace_scope = crate::signed::ptrace_scope(self.ptrace_scope_path.as_deref().unwrap_or(Path::new(crate::signed::PTRACE_SCOPE)));
-        Some(Examine { pid: peer.pid, start: peer.start, uid: peer.uid, exe: peer.exe.clone()?, hash, cgroup, app_key: self.signing_key.clone(), cli, mapped, manager: self.manager.clone(), session, ptrace_scope, watch: self.unit_watch.as_ref().map(crate::unit_watch::Watch::seen) })
+        Some(Examine { pid: peer.pid, start: peer.start, uid: peer.uid, exe: peer.exe.clone()?, hash, cgroup, app_key: self.signing_key.clone(), cli, mapped, manager: self.manager.clone(), session, ptrace_scope, watch: self.unit_watch.clone() })
     }
 
     /// #EDE-327 (review): the asker of `asking` left while the person was

@@ -1292,6 +1292,35 @@ read when the unit is loaded afresh without a reload (an enabled unit never
 is, a stopped and disabled one may be) is in the manager's view the judge
 reads, and taking it out of that view needs a reload after a change seen.
 
+Events alone are not enough (#EDE-327 B1): a file written through a shared
+mapping raises none, and its times may not move (a page already dirty, or
+tmpfs). So the watch also keeps a connection to the manager open and, at
+each load, reads the unit as that load left it (everything the judge reads
+of it but the process, its start and the manager's environment, read
+between two reads of the load's time). The daemon is trusted only if the
+view of the last load before its start was read and equals the view now:
+what counts is what the manager loaded, on any file system. The manager
+sends its signals and replies on that connection in the order it makes
+them, so the count of its `Reloading` signals when a view's first answer
+arrives says whether a load went by unread (two reloads in a row faster
+than one view); a daemon started between the two loads read around it is
+asked. A view read after the daemon started is still the view of the load
+it started from, as long as both reads of the load's time agree: between two
+loads the loaded unit cannot change, and the signal count catches every load
+between. So a compositor stopped or starved across "hostile load, restart,
+clean load" reads two reloads at once and asks. The examination itself may
+run before the watch has read its queue (found in the eDE VM with 3,000
+reloads queued on a stopped compositor), so the record counts only once it
+holds the manager's load of now, as the judge has just read it: it waits up
+to two seconds for the watch, asks the manager for its load again, and asks
+the person if the two never meet. The files are never read for
+this: the inotify events are only a cheap first test (a change after the
+load asks), and the old check of file times at the watch's start is gone
+(mapped writes move neither ctime nor mtime, on ext4 and on tmpfs). One view
+costs about 20 calls on the private socket, once per load; the verdict
+compares in memory. `unit_watch::LASTING` is the one switch for all of this:
+off, every start of the daemon is asked once, with its own sentence.
+
 Each such question says why in one sentence, from one table
 (`packages/ede/fixtures/screen-consent.json`): the login gap, an older
 CLI's unit (no `UnsetEnvironment=`), a watched name changed, the watch
