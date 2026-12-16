@@ -4,6 +4,7 @@ macOS keeps Screen Recording and Accessibility for an app's designated requireme
 
 On its first start, the app resets its own two grants once per epoch (`tccutil reset ScreenCapture|Accessibility <own id>`, `app::macos_integration`). It logs one line, "permissions reset for epoch 2", and keeps the epoch in `~/Library/Application Support/Exponential/tcc-epoch-<id>`. The ordinary permission flow then asks again, so macOS stores the new requirement. Order of the first start in the combined release:
 1. the epoch reset;
+1. one notice that says why (`computer-use-banner.json` `updateNotice`; nothing asks until it is dismissed);
 2. the permission flow;
 3. the Computer use password question (#EXP-2805: the switch reads off until confirmed).
 

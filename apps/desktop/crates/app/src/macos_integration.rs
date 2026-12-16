@@ -133,16 +133,17 @@ fn epoch_marker(bundle_id: &str) -> Option<std::path::PathBuf> {
 /// then asks again and macOS stores the new requirement. Only the user's
 /// app: never a test instance (`EXP_DATA_DIR`), the CLI daemon or a helper
 /// mode (they never reach here).
-pub fn reset_permissions_for_new_epoch() {
-    let Some(bundle_id) = main_bundle_identifier() else { return };
+/// `true` = reset now (the app explains it before anything asks).
+pub fn reset_permissions_for_new_epoch() -> bool {
+    let Some(bundle_id) = main_bundle_identifier() else { return false };
     if std::env::var_os("EXP_DATA_DIR").is_some() {
-        return;
+        return false;
     }
     let epoch = info_string(EPOCH_KEY);
-    let Some(marker) = epoch_marker(&bundle_id) else { return };
+    let Some(marker) = epoch_marker(&bundle_id) else { return false };
     let stored = std::fs::read_to_string(&marker).ok();
     if !epoch_needs_reset(epoch.as_deref(), stored.as_deref()) {
-        return;
+        return false;
     }
     let epoch = epoch.unwrap_or_default();
     for service in ["ScreenCapture", "Accessibility"] {
@@ -163,6 +164,7 @@ pub fn reset_permissions_for_new_epoch() {
     if let Err(err) = std::fs::write(&marker, &epoch) {
         log::warn!("[tcc] the epoch marker could not be written: {err}");
     }
+    true
 }
 
 /// A string value of the main bundle's Info.plist.

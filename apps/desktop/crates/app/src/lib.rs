@@ -207,7 +207,9 @@ pub fn run(mode: Mode) {
     // #EXP-2827: a new permission epoch drops this app's own Screen
     // Recording and Accessibility once, before anything asks for them.
     #[cfg(target_os = "macos")]
-    macos_integration::reset_permissions_for_new_epoch();
+    if macos_integration::reset_permissions_for_new_epoch() {
+        ui::computer_indicator::note_permissions_epoch_reset();
+    }
     #[cfg(target_os = "macos")]
     macos_integration::ensure_scheme_registered();
     #[cfg(target_os = "macos")]
