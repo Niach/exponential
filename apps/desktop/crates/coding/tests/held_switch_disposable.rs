@@ -64,6 +64,9 @@ fn the_held_switch_on_a_throwaway_mac() {
     assert!(status.success(), "the root command: {line}");
     assert!(record_ok_on_disk(&record, uid), "the real record reads on");
     assert!(switch::store().held());
+    assert!(!switch::effective(true), "a record alone grants nothing before this process's first reconcile");
+    switch::note_reconciled();
+    assert!(switch::effective(true), "after it: on");
     let meta = std::fs::symlink_metadata(&record).unwrap();
     assert_eq!(meta.permissions().mode() & 0o7777, 0o644);
 
