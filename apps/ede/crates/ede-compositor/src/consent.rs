@@ -23,7 +23,9 @@
 //! - #EDE-327: the CLI's genuine daemon, told by its release's signed
 //!   checksums, run by its unit, uninjected ([`crate::signed::check_cli`]):
 //!   the `computer-use` principal, no prompt, across restarts, logins and
-//!   updates, until the person withdraws it in Settings ([`Gate::withdraw`]).
+//!   updates, until the person withdraws it in Settings ([`Gate::withdraw`]),
+//!   while [`crate::unit_watch::LASTING`] is on; off (this release), asked
+//!   once at every start, an Allow being that process's alone.
 //! - Any other executable named `exp-desktop` or `exponential` (the app's, inside
 //!   its AppImage mount, and the CLI's; both the person's own files): the
 //!   sealed consent (the path is shown, never the key: an AppImage mounts
