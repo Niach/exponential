@@ -211,9 +211,15 @@ impl Bus {
                 _ => {}
             }
         }
-        // `Reloading(b)`: false = a reload finished.
-        if kind == SIGNAL && interface == "org.freedesktop.systemd1.Manager" && member == "Reloading" && message.signature == "b" && message.body.get(..4) == Some(&[0, 0, 0, 0]) {
-            self.reloads_done += 1;
+        // `Reloading(b)`: false = a reload finished. One that does not read
+        // as that breaks the count: an error, so the connection is given up
+        // (the unit watch then asks about every daemon it cannot vouch for).
+        if kind == SIGNAL && interface == "org.freedesktop.systemd1.Manager" && member == "Reloading" {
+            match (message.signature.as_str(), message.body.get(..4)) {
+                ("b", Some([0, 0, 0, 0])) => self.reloads_done += 1,
+                ("b", Some([1, 0, 0, 0])) => {}
+                _ => return Err(format!("a Reloading signal this client cannot read ({:?})", message.signature)),
+            }
         }
         Ok(message)
     }
