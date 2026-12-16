@@ -11,6 +11,7 @@ use std::path::Path;
 
 use crate::git_worktree::run_git;
 use crate::prune::{worktree_dirty_state, DirtyState};
+use crate::worktree_guard as guard;
 
 /// The message every saved WIP commit carries.
 pub const WIP_COMMIT_MESSAGE: &str =
@@ -70,6 +71,17 @@ fn save(worktree: &Path, add: &[&str], message: &str) -> WipSave {
     if !worktree.join(".git").exists() {
         return WipSave::NotARepo;
     }
+    // #FEED-405: never while the worktree is being removed or made.
+    let _lock = match guard::lock(worktree, guard::LONG_WAIT) {
+        Ok(lock) => lock,
+        Err(detail) => return WipSave::Failed(detail),
+    };
+    if !worktree.join(".git").exists() {
+        return WipSave::NotARepo;
+    }
+    if let Err(detail) = guard::settle(worktree) {
+        return WipSave::Failed(detail);
+    }
     let tracked_only = add.contains(&"-u");
     let nothing_to_save = |state: DirtyState| match state {
         DirtyState::Clean => true,
@@ -96,6 +108,15 @@ fn save(worktree: &Path, add: &[&str], message: &str) -> WipSave {
         Ok(stale) => stale,
         Err(detail) => return WipSave::Failed(detail),
     };
+    match guard::incomplete(worktree) {
+        Ok(None) => {}
+        Ok(Some(why)) => {
+            log::warn!("WIP save in {} refused: {why}", worktree.display());
+            crate::auto_push::tell_incomplete(worktree, &why);
+            return WipSave::Failed(why);
+        }
+        Err(detail) => return WipSave::Failed(detail),
+    }
     let mut message = message.to_string();
     if let Some(stale) = &stale {
         log::warn!("WIP save in {}: {}", worktree.display(), stale.note());

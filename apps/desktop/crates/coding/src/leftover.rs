@@ -21,6 +21,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use crate::git_worktree::{run_git, GitError};
+use crate::worktree_guard as guard;
 use crate::worktree_lifecycle::is_build_output_name;
 
 /// Files the launcher itself drops into a checkout (regenerable, never
@@ -494,21 +495,27 @@ fn removal_refused(clone: &Path, worktree: &Path, verified: &Verified) -> Option
 /// since `verified` was taken, is refused. Then its content goes (build
 /// output, then the rest), `.git` and git's registration last through
 /// `git -c core.longpaths=true worktree remove --force`. Any failure
-/// restores the tracked files (`git checkout`), so the folder left behind
-/// is still a valid worktree on its branch.
+/// restores the tracked files ([`guard::settle`]), so the folder left behind
+/// is still a valid worktree on its branch. #FEED-405: under the worktree's
+/// lock, noted in its git dir until it is done.
 pub fn remove_worktree(clone: &Path, worktree: &Path, op: &str, verified: &Verified) -> Result<(), GitError> {
+    // #FEED-405: never while a save reads the tree; a save that got here
+    // first moved `HEAD`, which the guards below see.
+    let refused = |detail: String| GitError { op: op.to_string(), detail };
+    let _lock = guard::lock(worktree, guard::SHORT_WAIT).map_err(refused)?;
+    guard::settle(worktree).map_err(refused)?;
     if let Some(detail) = removal_refused(clone, worktree, verified) {
         return Err(GitError { op: op.to_string(), detail });
     }
     let restore = |detail: String| {
-        let _ = run_git(
-            Some(worktree),
-            &["-c", "core.longpaths=true", "checkout", "--", "."],
-            None,
-            "git checkout (restore after a failed removal)",
-        );
+        // A restore that fails keeps the note: the next save or removal
+        // tries again.
+        if let Err(err) = guard::settle(worktree) {
+            log::warn!("{}: not restored after a failed removal: {err}", worktree.display());
+        }
         GitError { op: op.to_string(), detail }
     };
+    guard::mark_removing(worktree).map_err(refused)?;
     if let Err(err) = remove_contents(worktree) {
         return Err(restore(err.to_string()));
     }

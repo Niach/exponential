@@ -679,6 +679,9 @@ fn create_worktree_once(
 ) -> Result<CreatedWorktree, GitError> {
     use crate::leftover::{classify, clear_leftover, Leftover};
     let layout = worktree_path(clone, branch);
+    // #FEED-405: no save or removal while the worktree is made or reused;
+    // one whose removal was cut short gets its files back first.
+    let _lock = settled(&layout)?;
     let made = |path: PathBuf| CreatedWorktree { path, note: None };
     match classify(clone, &layout, &leftover_refs(branch, base_ref)) {
         Leftover::Absent | Leftover::Worktree => {}
@@ -710,6 +713,17 @@ fn create_worktree_once(
     }
 }
 
+/// `worktree`'s lock for a launch ([`crate::worktree_guard`]), with a removal
+/// that was cut short undone.
+fn settled(worktree: &Path) -> Result<crate::worktree_guard::WorktreeLock, GitError> {
+    let failed = |detail: String| GitError { op: format!("prepare {}", worktree.display()), detail };
+    let lock = crate::worktree_guard::lock(worktree, crate::worktree_guard::LONG_WAIT).map_err(failed)?;
+    if worktree.join(".git").exists() {
+        crate::worktree_guard::settle(worktree).map_err(failed)?;
+    }
+    Ok(lock)
+}
+
 /// The run's worktree in the first free sibling of `layout`
 /// (`<layout>-2`, `-3`, …): an absent or clearable one, or one already on
 /// `branch` (an earlier launch's own beside-path). Folders it may not touch
@@ -728,6 +742,7 @@ fn create_beside(
         let mut name = layout.file_name().unwrap_or_default().to_os_string();
         name.push(format!("-{n}"));
         let beside = layout.with_file_name(name);
+        let _lock = settled(&beside)?;
         let usable = match classify(clone, &beside, &leftover_refs(branch, base_ref)) {
             Leftover::Absent => true,
             Leftover::Clearable => clear_leftover(&beside).is_ok(),
